@@ -170,8 +170,9 @@ class FakeL4Engine:
         def tx_pending(self):
             return self.out.get_tx_buff_len
 
-    def __init__(self, wire, peers, node_call, result=None, end_at_once=False):
+    def __init__(self, wire, peers, node_call, result=None, end_at_once=False, origin=None):
         self.wire = wire
+        self.origin = origin            # origin node the partner sees (None: the caller's node)
         self.peers = peers
         self.node_call = node_call
         self.result = result            # e.g. (None, 'no route')
@@ -194,6 +195,8 @@ class FakeL4Engine:
         if other is None:
             return handle               # no answer: never up
         inc = FakeConn(self.wire, own_call, port_id=None)
+        inc.net_label = 'NET/ROM'                           # like NetRomL4Session
+        inc.circuit = SimpleNamespace(origin_node=self.origin or own_call)
         out.peer, inc.peer = inc, out
         inc.cli = NodeCLI(inc, other.lc)
         out.l3_state_id = inc.l3_state_id = 5
@@ -264,8 +267,28 @@ class TestPermLinks(unittest.TestCase):
     def test_accept_only_is_never_dialed(self):
         self.p.configure([link_cfg('md2nod', 'MD2NOD', mode='accept')])
         self.assertEqual(self.p.due(), [])
-        self.assertIsNotNone(self.p.match_incoming('MD2NOD-7'))
-        self.assertIsNone(self.p.match_incoming('MD3XYZ'))
+        self.assertIsNotNone(self.p.match_incoming('MD2NOD-7', 'l2', 0))
+        self.assertIsNone(self.p.match_incoming('MD3XYZ', 'l2', 0))
+
+    def test_incoming_only_over_the_configured_way(self):
+        """ Review R21: a partner call alone is not enough """
+        self.p.configure([link_cfg('md2nod', 'MD2NOD', port_id=1), link_cfg('md3nod', 'MD3NOD', mode='accept'),
+                          link_cfg('md4nod', 'MD4NOD', mode='l4', port_id=-1),
+                          link_cfg('md5nod', 'MD5NOD', mode='l4', port_id=2)])
+        m = self.p.match_incoming
+        self.assertIsNotNone(m('MD2NOD', 'l2', 1))
+        self.assertIsNone(m('MD2NOD', 'l2', 0))                         # other port
+        self.assertIsNone(m('MD2NOD', 'l4', None, 'MD2NOD'))            # 'l2' partner over NET/ROM
+        self.assertIsNone(m('MD2NOD', 'l2'))                            # port unknown
+        self.assertIsNotNone(m('MD3NOD', 'l4', None, 'MD3NOD-1'))       # 'accept': either way
+        self.assertIsNotNone(m('MD3NOD', 'l2', 0))
+        self.assertIsNotNone(m('MD4NOD-3', 'l4', None, 'MD4NOD'))
+        self.assertIsNone(m('MD4NOD', 'l4', None, 'MD6XYZ'))            # faked call from another node
+        self.assertIsNone(m('MD4NOD', 'l4', None, ''))
+        self.assertIsNone(m('MD4NOD', 'l2', 0))                         # 'l4' without a port: no AX.25
+        self.assertIsNotNone(m('MD5NOD', 'l2', 2))                      # 'l4' with a port: its neighbour
+        self.assertIsNone(m('MD5NOD', 'l2', 0))
+        self.assertIsNone(m('MD5NOD', 'telnet', 2))
 
     def test_configure_keeps_state(self):
         self.p.configure([link_cfg('md2nod', 'MD2NOD')])
@@ -303,7 +326,7 @@ class TestTransport(unittest.TestCase):
         self.A = station('md1nod', self.wire, self.clock,
                          cfg(host_links=[link_cfg('md2nod', 'MD2NOD', port_id=1, via=['MD5DIG'])]), self.peers)
         self.B = station('md2nod', self.wire, self.clock,
-                         cfg(host_links=[link_cfg('md1nod', 'MD1NOD', mode='accept')]), self.peers)
+                         cfg(host_links=[link_cfg('md1nod', 'MD1NOD', mode='accept', port_id=1)]), self.peers)
 
     def tick(self, seconds=1):
         self.clock.t += seconds
@@ -379,7 +402,7 @@ class TestTransport(unittest.TestCase):
         self.assertFalse(self.B.lc.accept_host_link(conn))
 
     def test_partner_without_host_line_times_out(self):
-        conn = FakeConn(self.wire, 'MD1NOD-2')
+        conn = FakeConn(self.wire, 'MD1NOD-2', 1)
         conn.l3_state_id = 5
         self.assertTrue(self.B.lc.accept_host_link(conn))
         self.tick(61)
@@ -401,6 +424,19 @@ class TestTransport(unittest.TestCase):
         engine = FakeL4Engine(self.wire, self.peers, 'MD3NOD', **kw)
         a.lc._port_handler.get_routing_engine.return_value = engine
         return a, engine
+
+    def test_l4_faked_partner_call_is_a_user(self):
+        """ Review R21: the partner call over a circuit from another node is no host link """
+        a, engine = self._l4_station(origin='MD6XYZ')
+        with self.assertLogs('', 'WARNING') as logs:
+            for _ in range(4):
+                self.tick()
+                a.lc.tick()
+                self.wire.pump()
+        self.assertEqual(engine.calls, [('MD3NOD', 'MD2NOD-4')])
+        self.assertEqual(self.B.lc.engine.link_items(), [])
+        self.assertNotEqual([r['state'] for r in self.B.lc.link_rows() if r['name'] == 'md3nod'], ['up'])
+        self.assertTrue(any('came another way' in line for line in logs.output))
 
     def test_l4_host_link(self):
         """ NET/ROM: the same handshake over a service circuit; users meet; loss and redial """
@@ -535,8 +571,8 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(len(self.A.dialed), 1)
 
     def test_tnn_caller_sends_convers_and_host_in_one_frame(self):
-        inc = FakeConn(self.wire, 'MD1NOD', 0)
-        tnn = FakeConn(self.wire, 'MD2NOD', 0)
+        inc = FakeConn(self.wire, 'MD1NOD', 1)
+        tnn = FakeConn(self.wire, 'MD2NOD', 1)
         inc.peer, tnn.peer = tnn, inc
         inc.l3_state_id = tnn.l3_state_id = 5
         inc.cli = NodeCLI(inc, self.B.lc)
@@ -559,7 +595,7 @@ class TestTransport(unittest.TestCase):
         # a line is taken as it is (review R17 NIT); only before /..HOST is a prompt cut off
 
     def test_prompt_before_host_on_the_accepting_side(self):
-        conn = FakeConn(self.wire, 'MD1NOD')
+        conn = FakeConn(self.wire, 'MD1NOD', 1)
         conn.l3_state_id = 5
         self.assertTrue(self.B.lc.accept_host_link(conn))
         conn.cli.cli_exec(b'MD1NOD (12:00)>/\xff\x80HOST md1nod 3.14t Admpun\r')
@@ -743,9 +779,63 @@ class TestSysopInterface(TestTransport):
 
     def test_status(self):
         self.connect()
-        self.assertEqual(self.A.lc.host_status(), {'enabled': True, 'hostname': 'md1nod', 'ssid': 0,
+        self.assertEqual(self.A.lc.host_status(), {'state': 'up', 'active': 1, 'reason': '',
+                                                   'enabled': True, 'hostname': 'md1nod', 'ssid': 0,
                                                    'links': 1, 'up': 1, 'locked': 0, 'trace': False})
         self.assertEqual(self.A.lc.restart_links(), (True, 'restarted'))
+
+    def test_summary_state(self):
+        """ One word for the settings tab and the system schema (user report R23) """
+        self.assertEqual(self.A.lc.host_status()['state'], 'connecting')      # first try not yet made
+        self.tick()
+        self.assertEqual(self.A.lc.host_status()['state'], 'connecting')
+        self.connect()
+        self.assertEqual(self.A.lc.host_status()['state'], 'up')
+        self.A.lc._permlinks.get('md2nod').handle.conn_disco()
+        self.wire.pump()
+        status = self.A.lc.host_status()
+        self.assertEqual((status['state'], status['up'], status['active']), ('error', 0, 1))
+        self.assertTrue(status['reason'])
+        self.A.lc._host_enabled = False
+        self.assertEqual(self.A.lc.host_status()['state'], 'off')
+        self.A.lc._host_enabled = True
+        self.A.lc._permlinks.configure([link_cfg('md2nod', 'MD2NOD', port_id=1, enabled=False)])
+        self.assertEqual(self.A.lc.host_status()['state'], 'none')
+
+
+class TestStateLog(unittest.TestCase):
+    """ User report R23: a partner was active, the master switch off - and the log said nothing """
+
+    def setUp(self):
+        patcher = patch('cli.cli_main.cliMain.DefaultCLI.__init__', lambda self, conn: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.wire = Wire()
+        self.clock = Clock()
+
+    def test_master_off_with_active_partner_is_logged(self):
+        with self.assertLogs('', 'INFO') as logs:
+            station('md3nod', self.wire, self.clock,
+                    cfg(host_enabled=False, host_links=[link_cfg('md9zzz', 'MD9ZZZ', mode='l4', port_id=-1)]), {})
+        text = '\n'.join(logs.output)
+        self.assertIn('host links off, 1 of 1 partners active', text)
+        self.assertIn('WARNING', text)
+        self.assertIn('master switch', text)
+
+    def test_state_line_without_warning(self):
+        with self.assertLogs('', 'INFO') as logs:
+            station('md3nod', self.wire, self.clock, cfg(host_links=[link_cfg('md9zzz', 'MD9ZZZ')]), {})
+        self.assertTrue(any('host links on, 1 of 1 partners active' in line for line in logs.output))
+        self.assertFalse(any(line.startswith('WARNING') for line in logs.output))
+
+    def test_no_node_call_is_logged_once(self):
+        s = station('md3nod', self.wire, self.clock, cfg(host_links=[link_cfg('md9zzz', 'MD9ZZZ')]), {})
+        s.lc._own_call = lambda: ''
+        with self.assertLogs('', 'WARNING') as logs:
+            for _ in range(3):
+                s.lc._permlinks.get('md9zzz').retrytime = 0
+                s.lc.tick()
+        self.assertEqual(sum('not dialed: no node call' in line for line in logs.output), 1)
 
 
 if __name__ == '__main__':

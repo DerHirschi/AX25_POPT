@@ -98,6 +98,18 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(M.state_key({'state': 'off', 'locked': False}), 'cv_state_off')
         self.assertEqual(M.state_key({'state': 'idle', 'locked': False}), 'cv_state_idle')
 
+    def test_master_off_and_summary(self):
+        self.assertEqual(M.master_off_partners(False, [partner(), partner(enabled=False)]), 1)
+        self.assertEqual(M.master_off_partners(True, [partner()]), 0)
+        self.assertEqual(M.summary(None), ('off', 'cv_sum_nodata', ()))
+        self.assertEqual(M.summary({'state': 'off'}), ('off', 'cv_sum_off', ()))
+        self.assertEqual(M.summary({'state': 'none'}), ('off', 'cv_sum_none', ()))
+        self.assertEqual(M.summary({'state': 'up', 'up': 2, 'active': 2}), ('up', 'cv_sum_up', (2, 2)))
+        self.assertEqual(M.summary({'state': 'connecting', 'up': 1, 'active': 2}),
+                         ('wait', 'cv_sum_connecting', (1, 2)))
+        self.assertEqual(M.summary({'state': 'error', 'up': 0, 'active': 1, 'reason': 'busy'}),
+                         ('down', 'cv_sum_error', (0, 1, 'busy')))
+
     def test_strings(self):
         for key, texts in STR_TABLE_CONVERSE.items():
             self.assertEqual(len(texts), 11, key)
@@ -194,13 +206,17 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         tab._e_call.set('md2nod-3')
         tab._e_port.set('Port 0: AXIP')
         tab._e_via.set('md5dig')
+        self.assertFalse(tab._e_active.get())                           # off by default (review R21)
+        tab._e_active.set(True)
         tab.set_from_editor()
         self.assertEqual(tab.errors, [])
         self.assertEqual(tab._tree.get_children(), ('md2nod',))
-        self.assertEqual(tab._tree.set('md2nod', 'state'), STR_TABLE['cv_state_new'][tab._lang])
+        self.assertEqual(tab._tree.set('md2nod', 'state'), STR_TABLE['cv_state_master_off'][tab._lang])
         self.assertEqual(self.cfg.get_converse_cfg()['host_links'], [])     # nothing before "Save"
         self.assertTrue(tab.has_changes())
         tab._host_enabled.set(True)
+        tab._fill_list()
+        self.assertEqual(tab._tree.set('md2nod', 'state'), STR_TABLE['cv_state_new'][tab._lang])
         self.assertTrue(tab.save_config())
         cfg = self.cfg.get_converse_cfg()
         self.assertTrue(cfg['host_enabled'])
@@ -222,6 +238,43 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(tab._tree.get_children(), ())
         self.assertTrue(tab.save_config())
         self.assertEqual(self.cfg.get_converse_cfg()['host_links'], [])
+        tab.destroy_win()
+
+    def test_active_partner_with_master_switch_off(self):
+        """ User report R23: never silent - warning, list state, question on save """
+        tab = self._tab()
+        self.assertEqual(tab._master_warn.cget('text'), '')
+        tab._e_call.set('md2nod')
+        tab._e_port.set('Port 0: AXIP')
+        tab._e_active.set(True)
+        tab.set_from_editor()
+        self.assertIn(STR_TABLE['cv_master_off_warn'][tab._lang].format(1), tab._master_warn.cget('text'))
+        self.assertEqual(tab._tree.set('md2nod', 'state'), STR_TABLE['cv_state_master_off'][tab._lang])
+        asked = []
+        tab._ask_master_on = lambda count: asked.append(count) or False         # "No": saved as it is
+        self.assertTrue(tab.save_config())
+        self.assertEqual(asked, [1])
+        self.assertFalse(self.cfg.get_converse_cfg()['host_enabled'])
+        self.assertTrue(self.cfg.get_converse_cfg()['host_links'][0]['enabled'])
+        tab._rate_lines.set('30')
+        tab._ask_master_on = lambda count: asked.append(count) or True          # "Yes": switched on
+        self.assertTrue(tab.save_config())
+        self.assertEqual(asked, [1, 1])
+        self.assertTrue(self.cfg.get_converse_cfg()['host_enabled'])
+        self.assertTrue(tab._host_enabled.get())
+        self.assertEqual(tab._master_warn.cget('text'), '')
+        # switch off in the form: the warning is back at once, no question for an inactive partner
+        tab._host_enabled.set(False)
+        tab._fill_list()
+        self.assertTrue(tab._master_warn.cget('text'))
+        tab.destroy_win()
+
+    def test_state_line(self):
+        tab = self._tab()
+        self.assertEqual(tab._status.cget('text').split(' ', 1)[1], STR_TABLE['cv_sum_nodata'][tab._lang])
+        self.conv.host_status = lambda: {'state': 'error', 'up': 0, 'active': 1, 'reason': 'no route'}
+        tab._show_status()
+        self.assertIn(STR_TABLE['cv_sum_error'][tab._lang].format(0, 1, 'no route'), tab._status.cget('text'))
         tab.destroy_win()
 
     def test_errors_keep_the_config(self):

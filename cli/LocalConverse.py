@@ -8,6 +8,7 @@ Host links (V2b): configured partners (POPT_CFG converse 'host_links', master sw
 'host_enabled', off by default) are dialed over AX.25 (L2 with digis) and accepted when they
 type 'convers'. Transport only; the protocol is in converse/hostcmds.py.
 """
+import logging
 import threading
 import time
 
@@ -82,6 +83,7 @@ class LocalConverse:
         self._host_enabled = False
         self._host_ssid    = 0
         self._l4_warned    = set()
+        self._logged       = {}     # (topic, key) -> (text, time): repeated log lines throttled
         self.reload_cfg(limits)
         get_coord = getattr(port_handler, 'get_shutdown_coordinator', None)
         if callable(get_coord):
@@ -242,6 +244,32 @@ class LocalConverse:
         if dropped:
             logger.warning(f"Converse: {len(dropped)} host link entries are invalid and not used")
         self._close_orphans()
+        self._log_state()
+
+    def _log_once(self, topic: str, key: str, level: int, text: str, every: float = 600.0):
+        """ A log line, repeated for the same topic/key only after `every` s or with a new text """
+        now = self._engine._clock()
+        with self._plock:
+            last = self._logged.get((topic, key))
+            if last is not None and last[0] == text and now - last[1] < every:
+                return
+            self._logged[(topic, key)] = (text, now)
+        logger.log(level, text)
+
+    def _log_state(self):
+        """ Start and every save: the state of the host links in one line (never silent, review R23) """
+        with self._plock:
+            items = self._permlinks.items()
+        active = sum(1 for p in items if p.cfg['enabled'])
+        name = self._engine.hostname or ConverseEngine.name_of(self._node_call()) or '-'
+        own = self._own_call() or '-'
+        logger.info(f"Converse: host links {'on' if self._host_enabled else 'off'}, "
+                    f"{active} of {len(items)} partners active, converse name {name}, node call {own}")
+        if active and not self._host_enabled:
+            logger.warning(f"Converse: {active} host link partner(s) active, but the master switch "
+                           f"(host links on) is off: nothing is dialed or accepted")
+        elif active and self._host_enabled and own == '-':
+            logger.warning("Converse: host links on, but there is no node call: nothing is dialed")
 
     def _close_orphans(self):
         """ Connections of partners that were removed, switched off or changed (or all, with the
@@ -267,8 +295,27 @@ class LocalConverse:
         from UserDB.rights_manager import fixed_rights_level
         if fixed_rights_level(connection):
             return False        # L3: never for a telnet guest
-        return self._host_enabled and \
-            self._permlinks.match_incoming(str(getattr(connection, 'to_call_str', ''))) is not None
+        return self._host_enabled and self._match_incoming(connection) is not None
+
+    def _match_incoming(self, connection):
+        """ The partner of an incoming connection, only over its configured way (review R21):
+        a NET/ROM circuit must start at the partner node, an AX.25 link come in on its port """
+        call = str(getattr(connection, 'to_call_str', ''))
+        if getattr(connection, 'net_label', '') == 'NET/ROM':
+            circuit = getattr(connection, 'circuit', None)
+            kind, origin = 'l4', str(getattr(circuit, 'origin_node', '') or '')
+        else:
+            kind, origin = 'l2', ''
+        port_id = getattr(connection, 'port_id', None)
+        with self._plock:
+            p = self._permlinks.match_incoming(call, kind, port_id, origin)
+            named = p is None and self._permlinks.match_incoming(call, 'call') is not None
+        if named:
+            where = f"NET/ROM from node {origin or '?'}" if kind == 'l4' else f"AX.25 on port {port_id}"
+            self._log_once('wrong-way', f"{call} {where}", logging.WARNING,
+                           f"Converse: {call} is a host partner but came another way ({where}): "
+                           f"handled as a user")
+        return p
 
     def accept_host_link(self, connection) -> bool:
         """ An incoming connection typed 'convers': a configured partner becomes a host link
@@ -278,8 +325,7 @@ class LocalConverse:
         from UserDB.rights_manager import fixed_rights_level
         if fixed_rights_level(connection):
             return False        # L3: a telnet guest claiming a partner's call is a user
-        with self._plock:
-            p = self._permlinks.match_incoming(str(getattr(connection, 'to_call_str', '')))
+        p = self._match_incoming(connection)
         if p is None:
             return False
         from cli.cli_frontends.cliConvLink import ConverseLinkCLI, CLI_TYP_CONV_LINK
@@ -401,8 +447,10 @@ class LocalConverse:
             return
         cm = getattr(self._port_handler, 'connection_manager', None)
         if not own or cm is None:
+            reason = 'no node call' if not own else 'no connection manager'
             with self._plock:
-                self._permlinks.failed(p, 'no node call')
+                self._permlinks.failed(p, reason)
+            self._log_once('dial', p.name, logging.WARNING, f"Converse: host link {p.name} not dialed: {reason}")
             return
         try:
             res = cm.new_outgoing_connection(dest_call=p.call, own_call=own, via_calls=list(p.cfg['via']),
@@ -456,12 +504,16 @@ class LocalConverse:
                                                   peer=p.name, outgoing=True):
                         self._closer(conn)('refused')
                 elif now - sent_at > float(self._engine.limits['host_timeout']):
+                    logger.info(f"Converse: host link {p.name}: no answer from the partner's convers")
                     self._closer(conn)('no link')
                 continue
             if states.get(conn) == 'host' and p.state != 'up':
                 with self._plock:
-                    if p.handle is conn:
+                    is_up = p.handle is conn
+                    if is_up:
                         self._permlinks.up(p, conn)
+                if is_up:
+                    logger.info(f"Converse: host link {p.name} is up")
         if self._host_enabled and not self._engine.closed:
             with self._plock:
                 due = self._permlinks.due()
@@ -631,13 +683,34 @@ class LocalConverse:
 
     def host_status(self) -> dict:
         rows = self.link_rows()
-        return {'enabled': self._host_enabled,
+        return {'state': self._summary_state(rows),
+                'active': sum(1 for r in rows if r['enabled']),
+                'reason': next((r['reason'] for r in rows if r['enabled'] and r['state'] != 'up'
+                                and r['reason']), ''),
+                'enabled': self._host_enabled,
                 'hostname': self._engine.hostname or ConverseEngine.name_of(self._node_call()),
                 'ssid': self._host_ssid,
                 'links': len(rows),
                 'up': sum(1 for r in rows if r['state'] == 'up'),
                 'locked': sum(1 for r in rows if r['locked']),
                 'trace': bool(self._engine.limits.get('trace'))}
+
+    def _summary_state(self, rows: list) -> str:
+        """ One word for all host links (settings tab, system schema):
+        off: master switch off | none: no active partner | up: every active partner up |
+        connecting: one is being dialed or waits for its HOST | error: an active partner is down """
+        if not self._host_enabled:
+            return 'off'
+        active = [r for r in rows if r['enabled']]
+        if not active:
+            return 'none'
+        if all(r['state'] == 'up' for r in active):
+            return 'up'
+        if any(r['state'] == 'connecting' for r in active):
+            return 'connecting'
+        if any(r['reason'] or r['locked'] for r in active if r['state'] != 'up'):
+            return 'error'
+        return 'connecting'         # waiting for the first try / an 'accept' partner not yet in
 
     ##########################################
     def user_rows(self) -> list:

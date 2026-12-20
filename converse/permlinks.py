@@ -13,7 +13,7 @@ WAIT_LOCKED   = 3600
 WAIT_MAX      = 3 * 3600
 LOOP_REASON   = 'loop detect'
 
-__all__ = ['PermLinks', 'PermLink', 'normalize_link', 'base_call', 'MAX_LINKS', 'MODES', 'LOOP_REASON']
+__all__ = ['PermLinks', 'PermLink', 'normalize_link', 'base_call', 'MAX_LINKS', 'MODES', 'LOOP_REASON', 'route_ok']
 
 
 class PermLink:
@@ -47,6 +47,20 @@ class PermLink:
         return self.cfg['enabled'] and self.mode != 'accept'
 
 
+def route_ok(p: PermLink, kind: str, port_id=None, origin: str = '') -> bool:
+    """ Does an incoming connection come the way the partner is configured? """
+    if kind == 'call':
+        return True                 # lookup by call only (log of a caller that came another way)
+    if kind == 'l4':
+        return p.mode in ('l4', 'accept') and bool(origin) and base_call(origin) == base_call(p.call)
+    if kind != 'l2':
+        return False
+    port = p.cfg.get('port_id')
+    if not isinstance(port, int) or port < 0:
+        return False
+    return port_id == port
+
+
 class PermLinks:
 
     def __init__(self, clock):
@@ -77,12 +91,15 @@ class PermLinks:
     def get(self, name: str):
         return self._links.get(name)
 
-    def match_incoming(self, call: str):
-        """ The partner a caller belongs to (base call, as TNN cmpcal), else None """
+    def match_incoming(self, call: str, kind: str = 'l2', port_id=None, origin: str = ''):
+        """ The partner a caller belongs to (base call, as TNN cmpcal), else None.
+        Only over the configured way (review R21): a call alone can be faked.
+        kind 'l2': AX.25 on port_id - partners 'l2'/'accept' on their port, 'l4' only with a port set;
+        kind 'l4': NET/ROM circuit - partners 'l4'/'accept' whose node call is the origin node. """
         base = base_call(call)
         for p in self._links.values():
             if p.cfg['enabled'] and base_call(p.call) == base:
-                return p
+                return p if route_ok(p, kind, port_id, origin) else None
         return None
 
     def due(self) -> list:

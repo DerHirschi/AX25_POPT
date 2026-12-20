@@ -131,3 +131,28 @@ def state_key(row) -> str:
         return 'cv_state_locked'
     return {'up': 'cv_state_up', 'connecting': 'cv_state_connecting',
             'off': 'cv_state_off'}.get(row.get('state'), 'cv_state_idle')
+
+
+def master_off_partners(host_enabled: bool, links) -> int:
+    """ Active partners that do nothing because the master switch is off (0 = nothing to warn) """
+    if host_enabled:
+        return 0
+    return sum(1 for link in links or [] if link.get('enabled'))
+
+
+def summary(status) -> tuple:
+    """ LocalConverse.host_status() -> (look, string key, format args) of the state line.
+    look is a state of gui/settings/port_settings/common.show_state (up, wait, down, off). """
+    if not isinstance(status, dict):
+        return 'off', 'cv_sum_nodata', ()
+    state = status.get('state')
+    up, active = int(status.get('up', 0) or 0), int(status.get('active', 0) or 0)
+    if state == 'up':
+        return 'up', 'cv_sum_up', (up, active)
+    if state == 'connecting':
+        return 'wait', 'cv_sum_connecting', (up, active)
+    if state == 'error':
+        return 'down', 'cv_sum_error', (up, active, status.get('reason') or '?')
+    if state == 'none':
+        return 'off', 'cv_sum_none', ()
+    return 'off', 'cv_sum_off', ()

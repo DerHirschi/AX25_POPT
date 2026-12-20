@@ -161,6 +161,16 @@ Neu:
   Befehl, in der Sprache des Nutzers (Deutsch, Englisch; sonst Englisch). Eigene Texte des
   Sysops unter data/userdata/help/<sprache>/converse/. /restart (Sysop) baut die Host-Links
   neu auf und hebt Sperren auf.
+- Converse-Host-Links: Ist ein Partner aktiv, der Hauptschalter "Host-Links einschalten" aber aus,
+  zeigt das Tab "Converse" einen Hinweis und in der Liste "aus (Host-Links aus)"; beim Speichern
+  fragt PoPT, ob der Hauptschalter eingeschaltet werden soll, und sagt, was dann gesendet wird.
+  Neue Zeile "Zustand" (aus, verbunden, baut auf, Fehler mit Grund). Im Log stehen beim Start und
+  nach jedem Speichern der Zustand der Host-Links (Hauptschalter, aktive Partner, Hostname,
+  Node-Rufzeichen), dazu Aufbau, Erfolg und Fehler je Link; Wiederholungen gedrosselt.
+  Neue Partner sind im Tab ab Werk nicht aktiv.
+- Converse-Host-Links: Ein Partner wird nur Host-Link, wenn er über den eingetragenen Weg kommt:
+  über AX.25 auf seinem Port, über NET/ROM nur von seinem eigenen Knoten. Wer nur das Rufzeichen
+  eines Partners benutzt, bleibt ein normaler Teilnehmer (mit Warnung im Log).
 - BW-Plot im Seitenframe überarbeitet: Farben wie das Theme (hell/dunkel) und wie die Statistik-Diagramme,
   „jetzt“ rechts, y-Achse passt sich an (10/25/50/100 %), Legende über dem Plot mit dem Mittel der letzten
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die

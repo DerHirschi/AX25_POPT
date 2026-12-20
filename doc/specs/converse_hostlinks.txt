@@ -75,6 +75,19 @@ Abweichungen stehen in Abschnitt 9.
   CONV C / H / R / S (nur mit SYS-Login, Syntax wie TNN, siehe
   data/help/<lang>/conv.txt). Änderungen gelten sofort (reload_cfg).
 
+  Zustand und Log (nie still):
+    host_status()['state']  off | none | connecting | up | error, dazu
+                            up/active (verbunden/aktiv) und reason;
+                            Zeile "Zustand" im Tab, Quelle für das
+                            Systemschema.
+    Log beim Start und nach jedem Speichern (reload_cfg): eine INFO-Zeile
+    mit Hauptschalter, aktiven Partnern, Hostname und Node-Rufzeichen;
+    WARNING, wenn Partner aktiv sind und der Hauptschalter aus ist oder
+    das Node-Rufzeichen fehlt. Je Link: Anruf, "is up", Ende mit Grund;
+    gleiche Fehlerzeilen höchstens alle 10 min (_log_once).
+    Tab: aktiver Partner bei ausgeschaltetem Hauptschalter -> Hinweis,
+    "aus (Host-Links aus)" in der Liste und Rückfrage beim Speichern.
+
 
 3. Rahmen
 ══════════════════════════════════════════════════════════════════════════
@@ -104,7 +117,13 @@ Abweichungen stehen in Abschnitt 9.
   Annehmende Seite (B):
     - Wer am Node-Prompt CONV/CONVERS eingibt und ein eingetragener,
       eingeschalteter Partner ist (Rufzeichen ohne SSID), wird Host-Link
-      (accept_host_link); alle anderen sind Nutzer. Telnet-Gäste mit dem
+      (accept_host_link); alle anderen sind Nutzer. Das Rufzeichen allein
+      reicht nicht, der Weg muss passen (permlinks.route_ok):
+        AX.25:   nur auf dem eingetragenen Port des Partners ('l2',
+                 'accept'; 'l4' nur, wenn ein Port eingetragen ist);
+        NET/ROM: nur 'l4'/'accept', und der Ursprungsknoten der
+                 L4-Verbindung ist der Knoten des Partners.
+      Sonst Nutzer, mit Warnung im Log. Telnet-Gäste mit dem
       Rufzeichen eines Partners bleiben Nutzer. Gesperrte Stationen (L12)
       kommen weder als Nutzer noch als Link hinein.
     - Wartet host_timeout Sekunden auf HOST, sonst Trennung.
