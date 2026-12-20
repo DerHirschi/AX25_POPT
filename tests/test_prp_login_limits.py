@@ -113,6 +113,32 @@ class TestLoginLimits(unittest.TestCase):
         self.assertEqual(_try(Root(core), 'falsch'), PRP_NACK)      # good login started again
         self.assertEqual(_try(Root(core), PW), PRP_ACK)
 
+    def test_wait_also_checked_before_the_response(self):
+        # R19: challenges fetched on several connections before the failures counted
+        core = Core()
+        roots = [Root(core, f'MD2XYZ-{i}') for i in range(3)]
+        auths = [PRPAuthHandler(r) for r in roots]
+        for auth in auths:
+            auth.handle_login_req(True, b'')                       # 3 challenges, no wait yet
+        for _ in range(FAIL_FREE):
+            _try(Root(core, 'MD2XYZ-9'), 'falsch')                 # now the base call waits
+        nonce = roots[0].last(PRP_OPT_LOGIN_REQ, False)
+        auths[0].handle_login_resp(True, hashlib.sha256(hashlib.sha256(PW.encode()).digest() + nonce).digest())
+        self.assertEqual(roots[0].last(PRP_OPT_LOGIN_RESP, False), PRP_NACK)   # right, but not checked
+        self.assertFalse(roots[0].own.get('login_ok'))
+        self.assertEqual(self.kinds().count('login_fail'), FAIL_FREE)          # and not counted
+
+    def test_local_wait_per_base_call_and_not_evicted(self):
+        core = Core()
+        for i in range(FAIL_FREE):
+            _try(Root(core, f'MD2XYZ-{i}'), 'falsch')              # different SSIDs: one counter
+        self.assertEqual(_try(Root(core, 'MD2XYZ'), PW), PRP_NACK)
+        waits = prp_auth_handler._instance_state(Root(core))[1]
+        with mock.patch.object(prp_auth_handler, 'WAIT_ENTRIES', 3):
+            for i in range(10):
+                waits.fail(f'MD{i}FL')                              # flood of other calls
+        self.assertGreater(waits.wait('MD2XYZ-3'), 0)              # the wait stays
+
     def test_wait_has_a_maximum(self):
         core = Core()
         for _ in range(FAIL_FREE + 20):

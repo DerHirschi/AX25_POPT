@@ -28,37 +28,71 @@ NONCE_TTL_S  = 600
 NONCE_MAX    = 1024
 
 
+# R19 (KOORDINATION>PRP-28): the registry must not be emptied by a flood of LOGIN requests (over 1024 our
+# old challenge was evicted and could be reflected again). It holds only challenges still pending on a
+# server handler and never evicts one: when full, or too many/too fast for one base call, a new challenge is
+# refused. Answered/replaced challenges are accepted nowhere any more; they stay in a separate list for a while
+# (still refused as reflection), which may be evicted - that is harmless.
+NONCE_PER_CALL = 4         # pending challenges per base call (connections)
+NONCE_RATE     = 10        # challenges per base call ...
+NONCE_RATE_S   = 60.0      # ... within this time
+
+
+def _base_call(call) -> str:
+    return str(call or '').strip().upper().split('-')[0][:10]
+
+
 class _NonceRegistry:
-    """ challenges this PoPT instance issued as server (all PRP connections), until verified/expired """
+    """ challenges this PoPT instance issued as server (all PRP connections), while they can be answered """
     def __init__(self):
         self._lock   = threading.Lock()
-        self._issued = {}          # nonce -> expiry (monotonic)
+        self._issued = {}          # nonce -> (expiry (monotonic), base call) - open, never evicted
+        self._used   = {}          # nonce -> expiry - answered/replaced, may be evicted
+        self._rate   = {}          # base call -> [times of the last challenges]
 
     def _purge(self, now):
-        for n in [n for n, exp in self._issued.items() if exp <= now]:
+        for n in [n for n, (exp, _c) in self._issued.items() if exp <= now]:
             del self._issued[n]
-        while len(self._issued) > NONCE_MAX:
-            del self._issued[next(iter(self._issued))]
+        for n in [n for n, exp in self._used.items() if exp <= now]:
+            del self._used[n]
+        for c in [c for c, times in self._rate.items() if not times or now - times[-1] >= NONCE_RATE_S]:
+            del self._rate[c]
 
-    def issue(self, nonce: bytes):
-        now = time.monotonic()
+    def issue(self, nonce: bytes, call='') -> str:
+        """ registers a new challenge -> '' or the reason it is refused (nothing is evicted) """
+        now, base = time.monotonic(), _base_call(call)
         with self._lock:
             self._purge(now)
-            self._issued[bytes(nonce)] = now + NONCE_TTL_S
+            if len(self._issued) >= NONCE_MAX or (base not in self._rate and len(self._rate) >= NONCE_MAX):
+                return 'too many open logins'
+            if sum(1 for _e, c in self._issued.values() if c == base) >= NONCE_PER_CALL:
+                return 'too many open logins of this call'
+            times = [t for t in self._rate.get(base, ()) if now - t < NONCE_RATE_S]
+            if len(times) >= NONCE_RATE:
+                return 'too many login requests'
+            self._rate[base] = times + [now]
+            self._issued[bytes(nonce)] = (now + NONCE_TTL_S, base)
+            return ''
 
     def is_ours(self, nonce: bytes) -> bool:
         now = time.monotonic()
         with self._lock:
             self._purge(now)
+            return bytes(nonce) in self._issued or bytes(nonce) in self._used
+
+    def is_open(self, nonce: bytes) -> bool:
+        with self._lock:
             return bytes(nonce) in self._issued
 
     def done(self, nonce):
-        # verified (or failed): stays a while as 'ours', so a late reflection is still refused
+        """ answered, replaced or connection gone: no server accepts it any more """
         if nonce is None:
             return
         with self._lock:
-            if bytes(nonce) in self._issued:
-                self._issued[bytes(nonce)] = time.monotonic() + NONCE_TTL_S
+            if self._issued.pop(bytes(nonce), None) is not None:
+                self._used[bytes(nonce)] = time.monotonic() + NONCE_TTL_S
+                while len(self._used) > NONCE_MAX:
+                    del self._used[next(iter(self._used))]
 
 
 # L25: failed PRP logins slow the next attempt down. One counter (KOORDINATION>PRP-26): the login wait of
@@ -70,6 +104,7 @@ FAIL_FREE   = 5
 WAIT_BASE   = 30.0
 WAIT_MAX    = 900.0
 WAIT_FORGET = 3600.0
+WAIT_ENTRIES = 10000
 
 
 def _sec_login_wait(call):
@@ -94,7 +129,7 @@ class _LoginWait:
 
     @staticmethod
     def _key(call):
-        return str(call or '').strip().upper()[:12]
+        return _base_call(call)                  # R19: per base call (all SSIDs)
 
     @staticmethod
     def _delay(count) -> float:
@@ -119,12 +154,23 @@ class _LoginWait:
         with self._lock:
             rec = self._get(key, now)
             if rec is None:
+                if len(self._fails) >= WAIT_ENTRIES and not self._make_room(now):
+                    logger.error(f"PRP Auth: login wait table full, failure of {key} not counted")
+                    return
                 rec = self._fails[key] = [0, now]
-                if len(self._fails) > NONCE_MAX:
-                    old = next(k for k in self._fails if k != key)
-                    del self._fails[old]
             rec[0] += 1
             rec[1] = now
+
+    def _make_room(self, now) -> bool:
+        """ R19: only entries without a running wait go (oldest first) - a flood of other calls never
+        lifts the wait of a call """
+        for key in list(self._fails):
+            rec = self._get(key, now)
+            if rec is not None and rec[1] + self._delay(rec[0]) <= now:
+                del self._fails[key]
+            if len(self._fails) < WAIT_ENTRIES:
+                return True
+        return len(self._fails) < WAIT_ENTRIES
 
     def ok(self, call):
         with self._lock:
@@ -246,15 +292,21 @@ class PRPAuthHandler:
     # ===================================================================
     # Interne Logik
     # ===================================================================
-    def _login_refusal(self):
-        """ L25: server checks before a challenge -> None or reason """
-        if not getattr(self._prp_root, 'is_handshake', True):
-            return 'no handshake'
+    def _wait_refusal(self):
         left = _sec_login_wait(self._call)
         if left is None:
             left = self._fails.wait(self._call)
         if left > 0:
             return f'login wait ({int(left) + 1} s left)'
+        return None
+
+    def _login_refusal(self):
+        """ L25: server checks before a challenge -> None or reason """
+        if not getattr(self._prp_root, 'is_handshake', True):
+            return 'no handshake'
+        wait = self._wait_refusal()
+        if wait:
+            return wait
         rights = getattr(self._prp_root, 'prp_rights', None)
         is_blocked = getattr(rights, 'is_blocked', None)
         if callable(is_blocked):
@@ -272,11 +324,19 @@ class PRPAuthHandler:
         if reason:
             # SECURITY>PRP-6: no login_fail - nothing was checked (would only lengthen the wait)
             logger.warning(f"PRP Auth: login request refused: {reason} ({self._prp_root.uid})")
+            self._nonces.done(self._srv_nonce)
             self._srv_nonce = None
             self._send_login_ack(False)
             return
-        self._srv_nonce = os.urandom(16)
-        self._nonces.issue(self._srv_nonce)
+        self._nonces.done(self._srv_nonce)                   # a new challenge replaces the open one
+        self._srv_nonce = None
+        nonce = os.urandom(16)
+        refused = self._nonces.issue(nonce, self._call)
+        if refused:
+            logger.warning(f"PRP Auth: login request refused: {refused} ({self._prp_root.uid})")
+            self._send_login_ack(False)
+            return
+        self._srv_nonce = nonce
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_REQ, tx_flag=False, data=self._srv_nonce, prio=True)
         logger.debug(f"PRP Auth: Challenge (Nonce) gesendet – UID: {self._prp_root.uid}")
 
@@ -314,6 +374,15 @@ class PRPAuthHandler:
             logger.warning(f"PRP Auth: no nonce for verification ({self._prp_root.uid})")
             return
         self._nonces.done(nonce)
+        # R19: the wait also before the check - challenges fetched on several connections before the
+        # failures counted are not checked while the call waits (not counted, nothing was checked)
+        wait = self._wait_refusal()
+        if wait:
+            logger.warning(f"PRP Auth: login response not checked: {wait} ({self._prp_root.uid})")
+            self.admin_sig.set_rx_key(None)
+            self._state_manager.set_own('login_ok', False)
+            self._send_login_ack(False)
+            return
 
         server_pw = self._server_password
         if not server_pw:
@@ -378,6 +447,8 @@ class PRPAuthHandler:
 
     def _confirm_logout(self):
         """Server: Bestätigt Logout"""
+        self._nonces.done(self._srv_nonce)
+        self._srv_nonce = None
         self._state_manager.set_own('login_ok', False)
         self.admin_sig.set_rx_key(None)
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGOUT, tx_flag=False, data=b'', prio=True)

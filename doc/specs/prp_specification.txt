@@ -92,6 +92,12 @@ OPT-ID | Richtung TX (CMD)         | Richtung RX (RESP/ACK)      | Payload
   login_fail/login_ok-Meldungen); ohne aktives Sicherheitssystem intern im selben Muster
   (nach 5 Fehlversuchen 30 s, je weiterem doppelt, höchstens 900 s, nach 3600 s ohne
   Fehlversuch vergessen). Absagen vor der Challenge sind keine login_fail-Meldung.
+  R19: Die Wartezeit wird auch vor der Prüfung einer Antwort geprüft (eine früher
+  geholte Challenge wird dann nicht geprüft und nicht gezählt). Interner Rückfall je
+  Basis-Rufzeichen (alle SSIDs); bei voller Tabelle fallen nur Einträge ohne laufende
+  Wartezeit weg. Offene Challenges: je Verbindung eine (eine neue ersetzt die alte),
+  höchstens 4 je Basis-Rufzeichen und 10 je Basis-Rufzeichen pro 60 s, 1024 insgesamt;
+  darüber Login-NACK ohne Challenge. Offene Challenges werden nie verdrängt.
  25    | Logout                    | ACK Logout                 | leer
  26    | State Update              | ACK State Update           | Binäres State-Update (siehe 5.1) / b'OK' oder b'FAIL'
  27    | PRP-Admin                 | ACK/NACK                   | Admin-spezifisch
@@ -264,7 +270,7 @@ Eingreifende Sub-OPs (Server-Regel ab der ersten PoPT-Version nach 2.127.32, una
   Eintrag derselben Liste lokal schon hat, bleibt erlaubt (Einträge löschen/verschieben),
   ein neuer Eintrag mit nicht leerem Feld wird abgelehnt. Ganz gesperrt:
   ext_process, db_cfg, db_maint_cfg, security, web, routing, stat_cfgs (L17;
-  Stationstexte bleiben lesbar). block_list ist nach Login schreibbar, eigene Rufzeichen
+  Stationstexte bleiben lesbar; zentrale Liste: cfg/schema LOCAL_ONLY_SECTIONS). block_list ist nach Login schreibbar, eigene Rufzeichen
   (Stationen, Stations-Calls der Ports, Node-Call; ohne SSID) lassen sich darüber aber
   nicht sperren. Lesen von web nur enabled/port je
   Bereich (kein Host, keine TLS-Pfade, kein Proxy). stat_cfgs.<CALL>: CALL muss ein gültiges
