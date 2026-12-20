@@ -12,6 +12,7 @@ PRP or other remote ways (PLAN_PROTOKOLL §3.5.4).
 import copy
 import math
 
+from core.ext_process import direwolf_conf as dwc
 from core.ext_process.manager import (RESTART_BACKOFF, RESTART_MAX, RESTART_WINDOW, STOP_TIMEOUT,
                                       check_restart_params)
 
@@ -29,6 +30,8 @@ EXT_PROCESS_KEYS = dict(
     restart_max=RESTART_MAX,
     restart_window=RESTART_WINDOW,
     stop_timeout=STOP_TIMEOUT,
+    conf_mode=dwc.CONF_MODE_OWN,
+    gen=dwc.new_gen(),
 )
 EXT_PROCESS_MAX = 16
 
@@ -62,6 +65,9 @@ def _norm_one(raw: dict):
             out[key] = list(val) if key == 'restart_backoff' else val
         except ValueError:
             pass
+    mode = raw.get('conf_mode', dwc.CONF_MODE_OWN)
+    out['conf_mode'] = mode if mode in dwc.CONF_MODES else dwc.CONF_MODE_OWN
+    out['gen'] = dwc.normalize_gen(raw.get('gen'))
     if not out['name']:
         return None
     return out

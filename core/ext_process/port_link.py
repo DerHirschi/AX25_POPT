@@ -131,7 +131,7 @@ def ensure_ready(manager, port_id: int, port_cfg: dict, timeout: Optional[float]
 
 def sync_instance(manager, name: str, cfg_list) -> bool:
     """ Take over a changed instance config (GUI save -> port reinit). True if replaced/added. """
-    from core.ext_process.profiles import check_cfg, PROFILES
+    from core.ext_process.profiles import check_cfg, prepare_cfg, PROFILES
     for cfg in cfg_list or []:
         if isinstance(cfg, dict) and cfg.get('name') == name:
             errors, warnings, info = check_cfg(cfg)
@@ -141,6 +141,11 @@ def sync_instance(manager, name: str, cfg_list) -> bool:
                 return False
             for warn in warnings:
                 logger.warning(f"ExtProc {name}: {warn}")
+            cfg, errors = prepare_cfg(cfg)
+            if errors:
+                for err in errors:
+                    logger.error(f"ExtProc {name}: {err} - config not taken over")
+                return False
             return manager.replace_instance(PROFILES[cfg['profile']].build_spec(cfg, info))
     return False
 
