@@ -115,6 +115,8 @@ def _last_line(text: str) -> str:
     return lines[-1] if lines else ''
 
 
+_ALIAS = r'[A-Z0-9#_-]{1,9}'
+
 # Old PoPT SYS servers ask 'Enter password chars> 2 5 1 4 3' (BayCom only, without call)
 LEGACY_POPT_PROMPT = 'ENTER PASSWORD CHARS>'
 
@@ -125,8 +127,9 @@ def _prompt_rest(line: str, expected_call: str):
     base = str(expected_call or '').upper().split('-')[0]
     if not base:
         return None
-    match = re.match(r'^\s*(?:[A-Z0-9#_]{1,9}:)?' + re.escape(base) +
-                     r'(?:-\d{1,2})?(?::[A-Z0-9#_]{1,9})?>\s*', line.upper())
+    # TNN aliases may contain '-' (e.g. 'DB0XX-GW'); max. 6 in TNN, 9 allowed here
+    match = re.match(r'^\s*(?:' + _ALIAS + r':)?' + re.escape(base) +
+                     r'(?:-\d{1,2})?(?::' + _ALIAS + r')?>\s*', line.upper())
     if match:
         return line[match.end():]
     if line.upper().lstrip().startswith(LEGACY_POPT_PROMPT):
