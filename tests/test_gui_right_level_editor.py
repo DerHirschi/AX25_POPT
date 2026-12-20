@@ -112,10 +112,11 @@ class RightLevelHelpersTest(unittest.TestCase):
         self.assertEqual(level_edit_error('basic', 'basic', delete=True), 'error_delete_standard_level')
         self.assertEqual(level_edit_error('basic', 'basic', delete=False), '')
         self.assertEqual(level_edit_error('friends', 'basic', delete=True), '')
+        self.assertEqual(level_edit_error('minimal', 'basic', delete=True), 'error_level_minimal_protected')
 
     def test_strings_exist_in_all_languages(self):
         from cfg.string_tab import STR_TABLE
-        for key in ('error_level_guest_protected', 'level_delete_affected', 'level_rename_affected'):
+        for key in ('error_level_guest_protected', 'error_level_minimal_protected', 'level_delete_affected', 'level_rename_affected'):
             self.assertIn(key, STR_TABLE)
             self.assertEqual(len(STR_TABLE[key]), len(STR_TABLE['ask_delete_level']))
             self.assertTrue(all(STR_TABLE[key]))

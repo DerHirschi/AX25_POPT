@@ -312,6 +312,27 @@ for el in CLI_DEF_CMD_BASIC + CLI_DEF_CMD_SYSOP + CLI_DEF_CMD_NODE + CLI_DEF_CMD
 
 CLI_DEF_CMD_ALL = sorted(CLI_DEF_CMD_ALL)
 
+# User decision N54 (like TNN): commands of the level 'guest' = unknown stations (default_level of new configs).
+# Reading and using the node: yes. Changing the station's state, sending on the air/net, C!, AXIP: no.
+# Changes inside a listed command (routing, IP, ALIAS, DXLIST reset ...) still need the SYS login.
+CLI_GUEST_CMDS = [
+    'QUIT', 'BYE', 'Q', 'HELP', '?', 'ECHO', 'SYS', 'LOGOUT', 'VERSION', 'POPT',
+    # information, statistics
+    'INFO', 'LINFO', 'NEWS', 'USER', 'UDB', 'PATH', 'PORT', 'PSTAT', 'BWSTAT', 'RTT', 'CSTAT', 'CHIST',
+    'LCSTATUS', 'MH', 'LMH', 'DXLIST', 'WX', 'ATR',
+    # routing and IP display (no PING: it sends)
+    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3MHEARD', 'ROUTING',
+    'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT', 'KERNELIF',
+    # connect (not C!), converse, channels, monitor
+    'CONNECT', 'CONV', 'CONVERS', 'L', 'H', 'U', 'ALIAS', 'BELL', 'CH', 'MONITOR', 'CHLIST', 'CHINFO', 'AMSGS',
+    # mailbox: reading only (no SP/SB/SR/K/KM/MR, no ALTER)
+    'LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO',
+    # own session and own profile (R2a-2)
+    'LANG', 'UMLAUT', 'ENCODER', 'OP', 'NAME', 'QTH', 'LOC', 'ZIP',
+    'GAME', 'POKER',
+]
+
+
 # New commands for the STORED right levels 'basic' and 'extended' (cfg/popt_config.py
 # _migrate_cli_rights, DEV-Config): (version, 'no_login'|'with_login', [commands]).
 # Append only, never change or reuse a version: each version runs once per installation, so a

@@ -13,7 +13,7 @@ PRP_ADMIN_FNC           = 'prp_admin'  # PRP-Admin Funktion
 
 CUSTOM_CLI_RIGHTS = 2      # version of the routing/IP commands merged into custom rights
 # U17: levels the rights editor must not delete or rename (every fallback ends there)
-PROTECTED_LEVELS = ('guest',)
+PROTECTED_LEVELS = ('guest', 'minimal')   # N54: 'minimal' holds stations the sysop restricted (old 'guest')
 
 
 def _explicit_rights(entry):
@@ -82,7 +82,7 @@ def _base_call_of(call_str: str) -> str:
 def level_edit_error(level: str, default_level: str, delete: bool) -> str:
     """ Why a level must not be renamed/deleted in the rights editor: string-tab key, '' = allowed. """
     if level in PROTECTED_LEVELS:
-        return 'error_level_guest_protected'
+        return 'error_level_minimal_protected' if level == 'minimal' else 'error_level_guest_protected'
     if delete and level == default_level:
         return 'error_delete_standard_level'
     return ''
@@ -222,7 +222,7 @@ class PRPRightsManager:
             if not allowed and custom:
                 # Fallback: Custom-Rechte überschreiben vordefinierte nicht vollständig.
                 # Wenn die Funktion im Custom-Dict fehlt, im vordefinierten Level suchen.
-                allowed = _check_rights(self._level_rights(level))
+                allowed = _check_rights(self._custom_base_rights())
         if not allowed:
             msg = f"Function <{function}> not allowed for your access level"
             self._send_denied_response(msg)
@@ -258,7 +258,7 @@ class PRPRightsManager:
         # Custom-Rechte mit vordefiniertem Level mergen (als Ergänzung) - on a copy: the stored custom
         # rights of the entry stay as the sysop set them
         if custom:
-            predefined = self._level_rights(level)
+            predefined = self._custom_base_rights()
             rights = {k: _as_list(rights.get(k)) for k in ('no_login', 'with_login')}
             for k in ('no_login', 'with_login'):
                 for cmd in predefined.get(k, []):
@@ -388,6 +388,17 @@ class PRPRightsManager:
             warned.add(level)
             logger.warning(f"PoPT Rights: rights level '{level}' and level 'guest' are missing - no rights")
         return {}
+
+    def _custom_base_rights(self) -> dict:
+        """ What custom rights per call are merged with. Before N54 that was the 'guest' fallback of the
+        level name 'custom' (= quit/help); the new 'guest' has the read-only commands, so custom rights take
+        the level 'minimal' (the old guest) - a station with custom rights gains nothing. """
+        levels = self._predefined_levels if isinstance(self._predefined_levels, dict) else {}
+        for name in ('custom', 'minimal'):
+            if isinstance(levels.get(name), dict):
+                return levels[name]
+        from cli.cli_const import CLI_DEF_CMD_BASIC
+        return {'no_login': list(CLI_DEF_CMD_BASIC), 'with_login': []}
 
     @staticmethod
     def _base_call(call_str: str) -> str:

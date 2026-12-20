@@ -196,5 +196,59 @@ class N54PrpAdminOnlyAdminTest(RightsCase):
         self.assertFalse(hasattr(rights_manager.PRPRightsManager, '_ensure_prp_admin_rights'))
 
 
+
+class N54FactoryValuesTest(RightsCase):
+    """ N54 rule 3: new configs - unknown stations are guests with the TNN-like read-only commands. """
+    default_level = 'guest'
+
+    def test_factory_default_level_is_guest(self):
+        from cfg.default_config import getNew_globalRights
+        self.assertEqual(getNew_globalRights()['default_level'], 'guest')
+
+    def test_unknown_station_is_guest(self):
+        rm = self.manager({})
+        cmds = self.cmds(rm, 'MD9NEW')
+        for cmd in ('MH', 'NODES', 'ROUTES', 'LINKS', 'INFO', 'HELP', 'USER', 'CONNECT', 'MONITOR', 'GAME',
+                    'NAME', 'QUIT'):
+            self.assertIn(cmd, cmds)
+        for cmd in ('C!', 'AXIP', 'SEC', 'PING', 'ACHAT', 'ACLEAR', 'PRMAIL', 'EMAIL', 'WEB'):
+            self.assertNotIn(cmd, cmds)
+        self.assertFalse(rm.is_cli_right('MD9NEW', 'routing_sysop', True))
+
+    def test_guest_in_the_mailbox_reads_only(self):
+        cmds = self.cmds(self.manager({}), 'MD9NEW', typ=CLI_TYP_BOX)
+        for cmd in ('LB', 'LN', 'LL', 'R'):
+            self.assertIn(cmd, cmds)
+        for cmd in ('SP', 'SB', 'SR', 'K', 'KM', 'MR', 'ALTER'):
+            self.assertNotIn(cmd, cmds)
+
+    def test_guest_login_adds_nothing(self):
+        rm = self.manager({})
+        self.assertEqual(self.cmds(rm, 'MD9NEW'), self.cmds(rm, 'MD9NEW', login=True))
+
+    def test_guest_list_names_only_known_commands(self):
+        from cli.cli_const import CLI_GUEST_CMDS, CLI_DEF_CMD_ALL
+        self.assertLessEqual(set(CLI_GUEST_CMDS), set(CLI_DEF_CMD_ALL))
+        self.assertEqual(len(CLI_GUEST_CMDS), len(set(CLI_GUEST_CMDS)))
+
+    def test_minimal_is_the_old_guest(self):
+        from cli.cli_const import CLI_DEF_CMD_BASIC
+        self.assertEqual(self.levels['minimal']['no_login'], CLI_DEF_CMD_BASIC)
+        self.assertIsNot(self.levels['minimal']['no_login'], CLI_DEF_CMD_BASIC)
+        rm = self.manager({'MD1BOT': entry(rights='minimal')})
+        self.assertEqual(self.cmds(rm, 'MD1BOT'), {'QUIT', 'BYE', 'HELP', '?'})
+
+    def test_custom_rights_gain_nothing_from_the_new_guest(self):
+        custom = {'no_login': ['MH'], 'with_login': [], 'cli_rights': 2}
+        for drop_minimal in (False, True):          # True: an old config before the migration step 4
+            if drop_minimal:
+                self.levels.pop('minimal')
+            rm = self.manager({'MD3ABC': entry(rights=custom)})
+            self.assertEqual(self.cmds(rm, 'MD3ABC'), {'MH', 'QUIT', 'BYE', 'HELP', '?'}, drop_minimal)
+
+    def test_basic_has_no_prp_admin(self):
+        self.assertNotIn('prp_admin', getNew_RightLevelTab()['basic']['with_login'])
+
+
 if __name__ == '__main__':
     unittest.main()
