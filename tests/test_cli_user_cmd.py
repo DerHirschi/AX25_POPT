@@ -133,36 +133,39 @@ class TestCollect(unittest.TestCase):
                         tx=2, rtt=1.5, time=60, chain=(), hidden=False),
                    dict(session=out, kind='l4', node='DBX:MD9XYZ', user='MD1DEF', st='SET', win=4, rx=0,
                         tx=0, rtt=0.0, time=1, chain=(), hidden=False)]
-        engine = SimpleNamespace(user_rows=lambda: rows_l4, local_stations=lambda: [])
+        engine = SimpleNamespace(user_rows=lambda timeout=0.2: rows_l4, local_stations=lambda: [])
         rows = in_thread(C.collect, handler([user], l4=[incoming, out], engine=engine), telnet_ips={})
         got = {r['up']: r for r in rows}
         self.assertEqual([got['MD1ABC'][k] for k in ('st', 'win', 'rx', 'tx', 'rtt', 'via')],
                          ['CON', 4, 0, 2, 1.5, 'NOD:MD1NOD'])
         self.assertEqual(got['MD1DEF']['state'], 'setup')
 
-    def test_netrom_user_rows_not_in_main_thread(self):
-        # hotfix KOORDINATION>CLI-43: the GUI schema calls collect() in the Tk main thread; user_rows()
-        # may wait for the routing db.lock -> never called there; in a port/worker thread it is
+    def test_netrom_user_rows_timeout(self):
+        # KOORDINATION>CLI-43/44, NETROM>CLI-12: user_rows(timeout) waits at most timeout for db.lock;
+        # the Tk main thread never waits (0), a port thread 0.2 s or l4_timeout; None = lock busy
         import threading
         calls = []
         incoming = Conn('MD1ABC', uid='NR-1', incoming=True)
         rows_l4 = [dict(session=incoming, kind='l4', node='NOD:MD1NOD', user='MD1ABC', st='CON', win=4, rx=0,
                         tx=2, rtt=1.5, time=60, chain=(), hidden=False)]
-        engine = SimpleNamespace(user_rows=lambda: calls.append(1) or rows_l4, local_stations=lambda: [])
+        engine = SimpleNamespace(user_rows=lambda timeout: calls.append(timeout) or rows_l4,
+                                 local_stations=lambda: [])
         h = handler([], l4=[incoming], engine=engine)
         self.assertIs(threading.current_thread(), threading.main_thread())
-        rows = C.collect(h, telnet_ips={})
-        self.assertEqual(calls, [])
-        self.assertEqual([(r['up'], r['win']) for r in rows], [('MD1ABC', None)])
-        out = []
-        th = threading.Thread(target=lambda: out.extend(C.collect(h, telnet_ips={})))
-        th.start()
-        th.join(5)
-        self.assertEqual(calls, [1])
-        self.assertEqual([(r['up'], r['win']) for r in out], [('MD1ABC', 4)])
+        rows = C.collect(h, telnet_ips={}, l4_timeout=5)
+        self.assertEqual(calls, [0])                                        # main thread: no waiting
+        self.assertEqual([(r['up'], r['win']) for r in rows], [('MD1ABC', 4)])
+        rows = in_thread(C.collect, h, telnet_ips={})
+        self.assertEqual(calls, [0, 0.2])
+        self.assertEqual([(r['up'], r['win']) for r in rows], [('MD1ABC', 4)])
+        in_thread(C.collect, h, telnet_ips={}, l4_timeout=0)
+        self.assertEqual(calls, [0, 0.2, 0])
+        engine.user_rows = lambda timeout: None                             # db.lock stayed busy
+        rows = in_thread(C.collect, h, telnet_ips={})
+        self.assertEqual([(r['up'], r['st'], r['win']) for r in rows], [('MD1ABC', 'CON', None)])
 
     def test_netrom_user_rows_broken(self):
-        def boom():
+        def boom(timeout=0.2):
             raise RuntimeError('changed interface')
         incoming = Conn('MD1ABC', uid='NR-1', incoming=True)
         engine = SimpleNamespace(user_rows=boom, local_stations=lambda: [])
