@@ -8,6 +8,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import format_number, conv_timestamp_delta, get_kb_str_fm_bytes, get_strTab
 
 from gui.guiMain.frames.guiMain_AX25StatusFrame import AX25StatusFrame
+from gui.guiToplevelBase import apply_theme_background
 from gui.guiMain.frames.guiMain_BwPlotFrame import BwPlotFrame
 from gui.guiMain.frames.guiMain_ChBtnFrame import ChBtnFrame
 from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
@@ -76,6 +77,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                 self.style.theme_use(self.style_name)
 
         logger.info(self._logTag + f'Using style_name: {self.style_name}')
+        apply_theme_background(self.main_win)     # GUI-64: no light borders around the ttk widgets
         #################################################################
         self.main_win.title(f"P.ython o.ther P.acket T.erminal {VER}")
         guiCfg = POPT_CFG.load_guiPARM_main()

@@ -17,6 +17,18 @@ Neu:
   popt_cfg.popt in eigene Dateien auszulagern (Autosave V2, Schritt 1). Noch zieht nichts um;
   beim Umzug wird vorher ein Backup angelegt, alte Konfigurationen laden weiter.
 Fixes:
+- Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
+  aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
+  einer Gruppe stecken (sonst Hinweis im Monitor).
+- Dual-Port (künftig Portgruppe): Empfang auf dem Sekundärport setzt jetzt auch die Sendepause (TXD) des
+  Primärports. Vorher durfte der Primärport sofort senden, wenn nur der Sekundärport etwas gehört hatte.
+- Dual-Port (künftig Portgruppe): Eigene Aussendungen, die der andere Empfänger hört, werden jetzt sicher
+  ausgefiltert, auch wenn über den Sekundärport gesendet wurde (z. B. Bake) und auch nach vielen Frames in
+  Folge (vorher nur die letzten 7, ohne Zeit). Ein Echo zählt 4 s lang als eigenes Frame.
+- Dual-Port (künftig Portgruppe): Der Doppelfilter merkte sich nur das letzte Frame, ohne Port und ohne Zeit.
+  Wiederholte eine Station dasselbe Frame (z. B. SABM nach T1), ging die Wiederholung als „doppelt“ verloren; kam
+  zwischen zwei Kopien ein anderes Frame, wurde die Kopie zweimal verarbeitet (REJ, doppelter Digi). Jetzt gilt ein
+  Frame nur als Kopie, wenn es vom ANDEREN Port innerhalb von 1,5 s kommt.
 - Autosave: Mit GUI wurde die Hauptkonfiguration je Autosave und beim Beenden zweimal
   aufbereitet (je etwa 0,3 s bei großen Konfigurationen, Überlast-Warnungen im Tasker). Jetzt
   einmal, nach dem GUI-Zustand. Ohne GUI unverändert.
@@ -117,6 +129,19 @@ Fixes:
   als Kacheln mit den Kennzahlen dieser Ansicht statt als leerer Graph.
 - Statistik-Fenster: Der Hinweis, warum ein Bereich nicht verfügbar ist, bleibt in der Statuszeile stehen
   und wird nicht mehr von später eintreffenden Daten überschrieben.
+- Statistik-Fenster: Keine weißen Ränder mehr unter dunklen Themes (awdark): Zwischen den Leisten schien
+  der helle Fensterhintergrund durch; die Graphen haben keinen hellen Fokusrahmen mehr.
+- Statistik-Fenster (Vorbereitung Laufzeit je NET/ROM-Link): Auswahl der Links/Ports zum Anhaken (bei mehr
+  als 5 sind die ersten 5 vorgewählt), eine Linie je Link mit Band min–max, Marken für Ausfälle und
+  Timeouts, Verteilung als Histogramm und Tagesprofil eines Links als Mittelwert. Die Routing-Daten liefert
+  DEV-NetRom mit dem Anbieter 'routing'.
+- Statistik-Fenster, Ports: Auswertung je Port. Ports zum Anhaken, neue Ansicht „Ports im Vergleich“
+  (Frames und Belegung je Port, Port-Tabelle), Belegung und REJ-Anteil als eine Linie je Port. Die
+  Belegung in % mehrerer Ports wird jetzt gemittelt statt addiert; Stunden ohne Frames zählen bei einem
+  aktiven Port als 0 % (Leerlauf) statt als Lücke.
+- MH/Port-Statistik: Die zweite Kopie eines Frames, das eine Portgruppe (Dual-Port) auf beiden Ports
+  empfängt, zählt nur noch in der Kanallast ihres Ports, nicht mehr doppelt in der MH (Pakete/Bytes, letzter
+  Port). Der Aufruf kommt von DEV-AX25.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des
@@ -324,6 +349,7 @@ Optimierung/Änderungen:
   Hinweis am Sekundärport ergänzt, neuer Abschnitt Dual-Port Monitor.
 - Handbuch DE/EN/NL: neue Kapitel Sicherheit (IP-Sperren), Gesamtsystem (Systemschema) und
   Statistik; USER im Node-CLI. README: Sicherheit, Hilfeseiten und tests/cli_gen.py.
+- Handbuch DE/EN/NL: Dual Port – Hinweis auf bekannten Fehler G1 (Auto-TX-Modus nach Speichern).
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
