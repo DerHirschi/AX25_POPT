@@ -1,9 +1,10 @@
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.constant import COLOR_MAP, FONT_STAT_BAR, TEXT_SIZE_STATUS, STATION_TYPS, STAT_BAR_TXT_CLR, STAT_BAR_CLR, \
+from cfg.constant import COLOR_MAP, FONT_STAT_BAR, STATION_TYPS, STAT_BAR_TXT_CLR, STAT_BAR_CLR, \
     ENCODINGS, CLI_TYP_DIGI, CLI_TYP_PIPE
 from cfg.logger_config import logger
+from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact
 from fnc.str_fnc import get_time_delta
 
 
@@ -30,6 +31,7 @@ class ConnStatusBar(ttk.Frame):
 
         # ================================
         self._init_frame()
+        compact(self)                   # GUI-79 (a): no vertical padding
 
     # ================================
     def _init_frame(self):
@@ -63,7 +65,7 @@ class ConnStatusBar(ttk.Frame):
                                border=0,
                                # fg=fg,
                                # bg=bg,
-                               font=(FONT_STAT_BAR, TEXT_SIZE_STATUS, 'bold')
+                               font=(FONT_STAT_BAR, STAT_BAR_SIZE, 'bold')
 
                                )
         name_label.pack()
@@ -75,7 +77,7 @@ class ConnStatusBar(ttk.Frame):
                              height=1,
                              borderwidth=0,
                              border=0,
-                             font=(FONT_STAT_BAR, TEXT_SIZE_STATUS)
+                             font=(FONT_STAT_BAR, STAT_BAR_SIZE)
                              )
         qth_label.bind('<Button-1>', self._toplevelMng.open_user_db_win)
         qth_label.pack()
@@ -86,7 +88,7 @@ class ConnStatusBar(ttk.Frame):
                              height=1,
                              borderwidth=0,
                              border=0,
-                             font=(FONT_STAT_BAR, TEXT_SIZE_STATUS)
+                             font=(FONT_STAT_BAR, STAT_BAR_SIZE)
                              )
         loc_label.bind('<Button-1>', self._toplevelMng.open_user_db_win)
         loc_label.pack()
@@ -105,7 +107,7 @@ class ConnStatusBar(ttk.Frame):
             height=1,
             borderwidth=0,
             border=0,
-            font=(FONT_STAT_BAR, TEXT_SIZE_STATUS,),
+            font=(FONT_STAT_BAR, STAT_BAR_SIZE,),
             relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
             highlightthickness=0,
         )
@@ -119,7 +121,7 @@ class ConnStatusBar(ttk.Frame):
                  height=1,
                  borderwidth=0,
                  border=0,
-                 font=(FONT_STAT_BAR, TEXT_SIZE_STATUS),
+                 font=(FONT_STAT_BAR, STAT_BAR_SIZE),
                  relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
                  highlightthickness=0,
                  ).pack(fill='x', expand=True, padx=6)
@@ -131,7 +133,7 @@ class ConnStatusBar(ttk.Frame):
                                      height=1,
                                      borderwidth=0,
                                      border=0,
-                                     font=(FONT_STAT_BAR, TEXT_SIZE_STATUS,),
+                                     font=(FONT_STAT_BAR, STAT_BAR_SIZE,),
                                      relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
                                      highlightthickness=0,
                                      width=7
@@ -147,7 +149,7 @@ class ConnStatusBar(ttk.Frame):
                   border=0,
                   # bg="steel blue",
                   # fg="red3",
-                  font=(FONT_STAT_BAR, TEXT_SIZE_STATUS,)
+                  font=(FONT_STAT_BAR, STAT_BAR_SIZE,)
                   ).pack(fill='x', expand=True)
         opt = ENCODINGS
         txt_encoding_ent = tk.OptionMenu(
@@ -162,7 +164,7 @@ class ConnStatusBar(ttk.Frame):
             width=8,
             borderwidth=0,
             border=0,
-            font=(FONT_STAT_BAR, TEXT_SIZE_STATUS - 1,),
+            font=(FONT_STAT_BAR, STAT_BAR_SIZE - 1,),
             relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
             highlightthickness=0,
         )

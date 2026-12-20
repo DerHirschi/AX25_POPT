@@ -1,7 +1,7 @@
 """
 DEV-GUI texts for the monitor filter (G4), autoscroll (G5), view (G6), DX alarm table (G7), QSO export (G8) and row menus (RM), merged into cfg/string_tab.STR_TABLE.
 
-Prefixes: monf_, asc_, view_, dxa_, qexp_, splash_, web_ (settings tab Web), rm_ (rm_ also for other teams' tables). (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
+Prefixes: monf_, asc_, view_, dxa_, qexp_, splash_, web_ (settings tab Web), sbar_ (status bars on/off), rm_ (rm_ also for other teams' tables). (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand in _DE_EN; the other nine languages in _TR_MON were translated by an AI agent
 and keep placeholders ({}) and technical terms (PID, SSID). A key missing in _TR_MON falls back to English.
 """
@@ -174,6 +174,10 @@ _DE_EN = {
     'rm_filter_call': ('Monitor: nur dieses Rufzeichen', 'Monitor: only this call'),
     'rm_goto_channel': ('Zum Kanal wechseln', 'Go to channel'),
     # Settings tab "Web" (PRIO 21, B-0155); field labels and help come from cfg/schema/web.py
+    'monf_fbar_open': ('Schnellfilter öffnen (Strg+Umschalt+F)', 'Open quick filter (Ctrl+Shift+F)'),
+    'monf_fbar_close': ('Schließen (Esc, Strg+Umschalt+F)', 'Close (Esc, Ctrl+Shift+F)'),
+    'sbar_top': ('Statusleiste oben', 'Status bar top'),
+    'sbar_bottom': ('Statusleiste unten', 'Status bar bottom'),
     'web_settings': ('Web', 'Web'),
     'web_grp_conn': ('Verbindung', 'Connection'),
     'web_grp_limits': ('Grenzwerte', 'Limits'),
@@ -202,6 +206,20 @@ _DE_EN = {
 
 _TR_MON = {
     # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+    'monf_fbar_open': ('Snelfilter openen (Ctrl+Shift+F)', 'Ouvrir le filtre rapide (Ctrl+Maj+F)',
+                       'Otevřít rychlý filtr (Ctrl+Shift+F)', 'Otwórz szybki filtr (Ctrl+Shift+F)',
+                       'Abrir filtro rápido (Ctrl+Shift+F)', 'Apri filtro rapido (Ctrl+Maiusc+F)',
+                       'Открыть быстрый фильтр (Ctrl+Shift+F)', 'Відкрити швидкий фільтр (Ctrl+Shift+F)',
+                       'Abrir filtro rápido (Ctrl+Mayús+F)'),
+    'monf_fbar_close': ('Sluiten (Esc, Ctrl+Shift+F)', 'Fermer (Échap, Ctrl+Maj+F)', 'Zavřít (Esc, Ctrl+Shift+F)',
+                        'Zamknij (Esc, Ctrl+Shift+F)', 'Fechar (Esc, Ctrl+Shift+F)', 'Chiudi (Esc, Ctrl+Maiusc+F)',
+                        'Закрыть (Esc, Ctrl+Shift+F)', 'Закрити (Esc, Ctrl+Shift+F)', 'Cerrar (Esc, Ctrl+Mayús+F)'),
+    'sbar_top': ('Statusbalk boven', 'Barre d’état en haut', 'Stavový řádek nahoře', 'Pasek stanu u góry',
+                 'Barra de estado em cima', 'Barra di stato in alto', 'Строка состояния сверху',
+                 'Рядок стану зверху', 'Barra de estado arriba'),
+    'sbar_bottom': ('Statusbalk onder', 'Barre d’état en bas', 'Stavový řádek dole', 'Pasek stanu u dołu',
+                    'Barra de estado em baixo', 'Barra di stato in basso', 'Строка состояния снизу',
+                    'Рядок стану знизу', 'Barra de estado abajo'),
     'web_settings': ('Web', 'Web', 'Web', 'Web', 'Web', 'Web', 'Веб', 'Веб', 'Web'),
     'web_grp_conn': ('Verbinding', 'Connexion', 'Spojení', 'Połączenie', 'Ligação', 'Connessione', 'Соединение',
                      'З’єднання', 'Conexión'),

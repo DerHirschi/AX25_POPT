@@ -406,6 +406,17 @@ class SideTabbedFrame:
                         variable=self._root_class.setting_rx_echo,
                         command=self._set_rx_echo
                         ).place(x=10, y=160)
+        # GUI-79: channel status bars on/off (all channels, at once, saved)
+        ttk.Checkbutton(tab4_settings,
+                        text=self._getTabStr('sbar_top'),
+                        variable=self._root_class.setting_stat_bar_top,
+                        command=self._root_class.apply_status_bars,
+                        ).place(x=10, y=185)
+        ttk.Checkbutton(tab4_settings,
+                        text=self._getTabStr('sbar_bottom'),
+                        variable=self._root_class.setting_stat_bar_bottom,
+                        command=self._root_class.apply_status_bars,
+                        ).place(x=10, y=210)
         ############
         # CH ECHO
         # self._chk_btn_default_clr = self._autotracer_chk_btn.cget('bg')
