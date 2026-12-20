@@ -476,6 +476,19 @@ class NetRomL4:
         session, cir.session = cir.session, None
         self.e.l4_event(cir, reason, session=session)
 
+    def abort(self, cir: Circuit):
+        """PoPT shutdown (engine.l4_shutdown_force): end the circuit here and now. The other node
+        gets one DISREQ without waiting for its DISACK (like a hard DISC on L2)."""
+        if cir.state == DISCONNECTED:
+            return
+        if cir.state in (CONNECTED, DISC_REQUEST):
+            try:
+                self._sdisrq(cir)
+            except Exception as ex:
+                logger.warning(f'NetRom L4: circuit {cir.index} DISREQ at shutdown failed: {ex}')
+        cir.end_cause = 'shutdown'
+        self._end(cir, 'aborted')
+
     def node_lost(self, call: str):
         """l3tol4(): destination node removed from the node table."""
         for cir in self.active():

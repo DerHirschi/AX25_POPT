@@ -137,6 +137,7 @@ class RoutingEngine:
         self.counters = {}
         self._user_rows_errors = set()     # causes already logged by user_rows()
         self.services = {}                 # uid -> ServiceLink (L4 service circuits, core/routing/l4_service.py)
+        self._shutting_down = False        # PoPT ends (l4_shutdown_begin): no new L4 circuits
         self._calls_lock = threading.Lock()
         self._calls_waiting = 0           # run_locked() changes queued for the worker
         self.trace_buf = deque(maxlen=TRACE_MAX)
@@ -479,7 +480,7 @@ class RoutingEngine:
         """Worker: CONREQ of a NET/ROM circuit (refused with a choked CONACK on False). A blocked
         station (global block list, user DB, base call too) gets no circuit: neither a session on
         an own station nor a downlink (review L9)."""
-        if not self.enabled:
+        if not self.enabled or self._shutting_down:
             return False
         try:
             from UserDB.rights_manager import is_blocked
@@ -959,11 +960,17 @@ class RoutingEngine:
             self._gui_action(*event[1:])
         elif kind == 'call':
             self._run_call(event[1])
+        elif kind == 'l4_shutdown':
+            self._l4_shutdown(event[1])
         elif kind == 'peer_quality':
             self._set_peer_quality(*event[1:])
         elif kind == 'l4_connect':
             session, dest, user_call = event[1:4]
             uplink_via = event[4] if len(event) > 4 else None
+            if self._shutting_down:             # PoPT ends: no new circuit (PRIO 34)
+                session.circuit = None
+                session.on_netrom_disconnect('failure')
+                return
             cir = self.l4.connect(session, dest, user_call, uplink_via=uplink_via,
                                   port_ok=getattr(session, 'port_ok', None))
             if cir is None:
@@ -1284,6 +1291,82 @@ class RoutingEngine:
     def l4_disconnect(self, cir):
         self.l4.request_disconnect(cir)
         self._q.put(('wake',))
+
+    # ================================================================ shutdown (PRIO 34)
+    # DEV-Core DisconnectAllStep (core/shutdown_disconnect.py): begin -> pending (poll) -> force.
+    # port_id None = PoPT ends (all circuits), port_id n = port reinit (circuits whose next hop
+    # is a link on port n).
+    def _shutdown_scope(self, port_id) -> list:
+        """Caller holds db.lock: the active circuits in scope."""
+        circuits = self.l4.active()
+        if port_id is None:
+            return circuits
+        out = []
+        for cir in circuits:
+            _q, peer = self.db.find_best(cir.l3node, port_ok=cir.port_ok)
+            if peer is not None and peer.port_id == int(port_id):
+                out.append(cir)
+        return out
+
+    def l4_shutdown_begin(self, port_id=None):
+        """Any thread, never blocks: end the circuits gracefully (data still queued goes out,
+        then DISREQ, DISACK awaited by the worker). port_id None: from now on no new circuit
+        (incoming CONREQ choked, connects refused)."""
+        if port_id is None:
+            self._shutting_down = True
+            for cir in self.l4.active():        # flag only: works even while the worker is busy
+                self.l4.request_disconnect(cir)
+        self._q.put(('l4_shutdown', port_id))
+
+    def _l4_shutdown(self, port_id):
+        """Worker: graceful end of the circuits in scope."""
+        circuits = self._shutdown_scope(port_id)
+        for cir in circuits:
+            self.l4.request_disconnect(cir)
+        if circuits:
+            where = 'all ports' if port_id is None else f'port {port_id}'
+            logger.info(f'Routing: shutdown ({where}), ending {len(circuits)} L4 circuit(s)')
+
+    def l4_shutdown_pending(self, port_id=None) -> list:
+        """Any thread (splash, status line): one short text per circuit still open, e.g.
+        'L4 MD8USR>MD2NOD'. Waits at most 0.2 s for the routing lock: ['L4 (routing busy)']."""
+        try:
+            with read_lock(self.db, 'l4_shutdown_pending', 0.2, quiet=True):
+                return [f'L4 {cir.user_call}>{cir.l3node}' for cir in self._shutdown_scope(port_id)]
+        except RoutingBusy:
+            return ['L4 (routing busy)']
+
+    def l4_shutdown_force(self, port_id=None) -> int:
+        """Any thread, after the time limit: close the circuits still open here and now (one
+        DISREQ each, no wait). Number closed; -1 if the routing lock stayed busy (nothing closed,
+        the circuits die with their links)."""
+        try:
+            with read_lock(self.db, 'l4_shutdown_force', CLI_WAIT):
+                circuits = self._shutdown_scope(port_id)
+                for cir in circuits:
+                    self.l4.abort(cir)
+        except RoutingBusy:
+            logger.warning('Routing: shutdown, db lock busy - L4 circuits not closed')
+            return -1
+        if circuits:
+            logger.info(f'Routing: shutdown, {len(circuits)} L4 circuit(s) closed without DISACK')
+        return len(circuits)
+
+    def l4_carrier_busy(self, conn) -> bool:
+        """Any thread: does the L2 link connection `conn` still carry open circuits (it is the
+        next hop of one)? True while the routing lock stays busy (ask again in the next poll)."""
+        try:
+            with read_lock(self.db, 'l4_carrier_busy', 0.2, quiet=True):
+                peer = self.db.find_peer_by_conn(conn)
+                if peer is None:
+                    return False
+                for cir in self.l4.active():
+                    _q, best = self.db.find_best(cir.l3node, port_ok=cir.port_ok)
+                    if best is peer:
+                        return True
+                return False
+        except RoutingBusy:
+            return True
 
     # ================================================================ GUI snapshot
     def snapshot(self) -> dict:
