@@ -406,6 +406,34 @@ class BBS:
         self._port_handler.api.set_pmsMailAlarm()
 
     #############################################
+    # Forward refused on the way (KOORDINATION>BBS-42)
+    def note_refused_fwd(self, call: str, fwd_cfg: dict, reason: str):
+        """ One sysop PN per partner and reason while running: which setting refuses the forward. """
+        base = str(call).upper().split('-')[0]
+        key = (base, reason)
+        noted = getattr(self, '_refused_fwd_noted', None)
+        if noted is None:
+            noted = self._refused_fwd_noted = set()
+        if key in noted:
+            return False
+        noted.add(key)
+        dest = str((fwd_cfg or {}).get('dest_call', '') or base)
+        if reason == 'way L4 not allowed':
+            fix = (f"Forward settings, partner {base}: tick 'Forward auch über NET/ROM-L4 annehmen' / "
+                   f"'Accept the forward over NET/ROM L4 too' (fwd_in_l4).")
+        elif reason.startswith('call '):
+            fix = f"Forward settings, partner {base}: the call is set to {dest}, it came as {call}."
+        elif reason.startswith('port ') or reason.startswith('AXIP'):
+            fix = f"Forward settings, partner {base}: check port and AXIP address ({reason})."
+        else:
+            fix = f"Forward settings, partner {base}: {reason}."
+        msg = (f"{call} tried to forward, refused ({reason}).\r{fix}\r"
+               f"The partner got '*** ...' and was disconnected.\r")
+        BBS_LOG.warning(self._logTag + f'Forward of {call} refused ({reason})')
+        self.send_sysop_msg(topic=f'FORWARD REFUSED {base}', msg=msg)
+        return True
+
+    #############################################
     # System PN to a user (BBS-Web, DEV-Web B-0230)
     WEB_PN_Q_MAX = 50
 
