@@ -46,7 +46,8 @@ def _norm_one(raw: dict):
     kp = raw.get('kiss_port', 0)
     out['kiss_port'] = kp if isinstance(kp, int) and not isinstance(kp, bool) and 0 <= kp <= 65535 else 0
     for key in ('autostart', 'restart'):
-        out[key] = bool(raw.get(key, out[key]))
+        val = raw.get(key, out[key])
+        out[key] = val if isinstance(val, bool) else out[key]    # only real bools ('False' is no True)
     try:
         rt = float(raw.get('ready_timeout', out['ready_timeout']))
         out['ready_timeout'] = rt if math.isfinite(rt) and 1.0 <= rt <= 120.0 else EXT_PROCESS_KEYS['ready_timeout']

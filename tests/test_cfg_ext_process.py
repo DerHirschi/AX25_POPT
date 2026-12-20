@@ -68,6 +68,45 @@ class ExtProcessCfgTest(TmpDataDirMixin, unittest.TestCase):
                                   modes={'extproc': cfg_transfer.MODE_REPLACE})
         self.assertEqual([i['name'] for i in cfg.get_ext_process_cfg()], ['dw1'])
 
+    def test_bool_fields_only_real_bools(self):
+        # CONFIG>DIREWOLF-2 S1: the string 'False' must not become True
+        cfg = Main_CFG()
+        cfg.set_ext_process_cfg([dict(DW, autostart='False', restart='yes'),
+                                 dict(DW, name='dw2', autostart=1, restart=False)])
+        got = cfg.get_ext_process_cfg()
+        self.assertEqual([(i['autostart'], i['restart']) for i in got], [(False, True), (False, False)])  # default: no autostart, restart on
+
+    def test_import_switches_autostart_off(self):
+        # CONFIG>DIREWOLF-2 S2: imported paths are checked before anything starts
+        cfg = Main_CFG()
+        cfg.set_ext_process_cfg([dict(DW, name='local')])
+        doc = cfg_transfer.build_export(cfg, ['extproc'])
+        doc['sections']['extproc']['ext_process'] = [DW, 'garbage', dict(DW, name=5)]
+        prev = cfg_transfer.preview_import(cfg, doc)
+        self.assertTrue(prev['extproc']['restart'])
+        result = cfg_transfer.apply_import(cfg, doc, sections=['extproc'], backup=False)
+        self.assertEqual(result['review'], ['dw1'])
+        got = {i['name']: i['autostart'] for i in cfg.get_ext_process_cfg()}
+        self.assertEqual(got, {'local': True, 'dw1': False})
+        self.assertTrue(DW['autostart'])            # the document itself is not changed
+        cfg_transfer.apply_import(cfg, doc, sections=['extproc'], backup=False,
+                                  modes={'extproc': cfg_transfer.MODE_REPLACE})
+        self.assertEqual([(i['name'], i['autostart']) for i in cfg.get_ext_process_cfg()], [('dw1', False)])
+
+    def test_import_other_sections_no_review(self):
+        cfg = Main_CFG()
+        cfg.set_ext_process_cfg([DW])
+        doc = cfg_transfer.build_export(cfg, ['extproc', 'gui'])
+        result = cfg_transfer.apply_import(cfg, doc, sections=['gui'], backup=False)
+        self.assertEqual(result['review'], [])
+        self.assertTrue(cfg.get_ext_process_cfg()[0]['autostart'])
+
+    def test_review_text_all_languages(self):
+        from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
+        texts = STR_TABLE_DIREWOLF['dw_import_review']
+        self.assertEqual(len(texts), 11)
+        self.assertTrue(all(t.count('{}') == 1 for t in texts))
+
     def test_section_label_all_languages(self):
         self.assertEqual(len(_DE_EN['cfg_sec_extproc']), 2)
         self.assertEqual(len(_TR_CONFIG['cfg_sec_extproc']), 9)

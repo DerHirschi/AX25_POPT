@@ -472,6 +472,25 @@ def _restore_stripped(old_payload, new_payload, paths):
             continue
 
 
+def _ext_process_no_autostart(imported) -> list:
+    """ Copy of imported program instances with autostart switched off """
+    result = copy.deepcopy(imported) if isinstance(imported, list) else []
+    for item in result:
+        if isinstance(item, dict):
+            item['autostart'] = False
+    return result
+
+
+def _ext_process_review(doc, names) -> list:
+    """ Names of imported program instances the user has to check (and start by hand) """
+    if 'extproc' not in names:
+        return []
+    items = doc['sections'].get('extproc', {}).get('ext_process', [])
+    if not isinstance(items, list):
+        return []
+    return [item.get('name') for item in items if isinstance(item, dict) and isinstance(item.get('name'), str)]
+
+
 def _new_section(cfg, name, payload, mode, stripped_paths):
     old = _read_section(cfg, name)
     new = {}
@@ -499,8 +518,10 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
                 links = links_from_cfg(old[key]) + links
             new[key] = cfg_from_links(links)
         elif key == 'ext_process':
-            # managed programs (DEV-Direwolf): merge by instance name, the file wins
-            new[key] = _merge_by_name(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
+            # managed programs (DEV-Direwolf): merge by instance name, the file wins.
+            # Imported instances never start by themselves: paths from a foreign file are checked first.
+            imported = _ext_process_no_autostart(imported)
+            new[key] = _merge_by_name(old[key], imported) if mode == MODE_MERGE else imported
         elif isinstance(imported, list):
             new[key] = _merge_list(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
         elif isinstance(imported, dict):
@@ -610,7 +631,8 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
     """
     Writes the chosen sections (all of the document when None) into cfg and saves.
     Stations and ports in the file are added or replaced; existing ones that are
-    not in the file stay. Returns dict(backup=<dir or ''>, sections=[...], restart=bool).
+    not in the file stay. Returns dict(backup=<dir or ''>, sections=[...], restart=bool,
+    review=[...]): review = imported program instances, autostart switched off, to be checked.
     """
     modes = _check_modes(modes)
     names = list(doc['sections'].keys()) if sections is None else list(sections)
@@ -633,4 +655,5 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
         cfg.save_MAIN_CFG_to_file()
         if any(name == 'ports' for name, _, _ in planned):
             cfg.save_PORT_CFG_to_file()
-    return dict(backup=backup_dir, sections=[n for n, _, _ in planned], restart=restart)
+    done = [n for n, _, _ in planned]
+    return dict(backup=backup_dir, sections=done, restart=restart, review=_ext_process_review(doc, done))

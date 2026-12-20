@@ -55,6 +55,8 @@ _DE_EN = {
     'dw_last_rc': ('Letzter Exit-Code', 'Last exit code'),
     'dw_last_error': ('Fehler', 'Error'),
     'dw_note': ('Hinweis', 'Note'),
+    'dw_import_review': ('Importierte externe Programme starten nicht automatisch, bitte prüfen und von Hand starten: {}',
+                         'Imported external programs do not start by themselves, please check and start by hand: {}'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -191,6 +193,15 @@ _TR_DIREWOLF = {
                    'Останній код виходу', 'Último código de salida'),
     'dw_last_error': ('Fout', 'Erreur', 'Chyba', 'Błąd', 'Erro', 'Errore', 'Ошибка', 'Помилка', 'Error'),
     'dw_note': ('Opmerking', 'Remarque', 'Poznámka', 'Uwaga', 'Nota', 'Nota', 'Примечание', 'Примітка', 'Nota'),
+    'dw_import_review': ('Geïmporteerde externe programma’s starten niet vanzelf, controleer en start ze handmatig: {}',
+                         'Les programmes externes importés ne démarrent pas seuls ; vérifiez-les et lancez-les à la main : {}',
+                         'Importované externí programy se nespouštějí samy, zkontrolujte je a spusťte ručně: {}',
+                         'Zaimportowane programy zewnętrzne nie uruchamiają się same, sprawdź je i uruchom ręcznie: {}',
+                         'Programas externos importados não iniciam sozinhos; verifique e inicie manualmente: {}',
+                         'I programmi esterni importati non partono da soli, controllali e avviali a mano: {}',
+                         'Импортированные внешние программы не запускаются сами, проверьте и запустите вручную: {}',
+                         'Імпортовані зовнішні програми не запускаються самі, перевірте й запустіть вручну: {}',
+                         'Los programas externos importados no arrancan solos; revíselos e inícielos a mano: {}'),
 }
 
 

@@ -23,7 +23,7 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(o['exe'], '')
         self.assertEqual(o['extra_args'], ['-q', 'd'])
         self.assertEqual(o['kiss_port'], 0)
-        self.assertIs(o['autostart'], True)
+        self.assertIs(o['autostart'], False)     # 1 is no bool: factory value (CONFIG>DIREWOLF-2 S1)
         self.assertEqual(o['ready_timeout'], 10.0)
         self.assertEqual(o['profile'], 'direwolf')
         o = normalize_ext_process_cfg([dict(name='a', restart_backoff=[2, 4], restart_max=9,
