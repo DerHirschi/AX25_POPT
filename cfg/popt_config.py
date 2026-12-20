@@ -171,7 +171,7 @@ class Main_CFG:
         """ Main CFGs """
         self._load_CFG_fm_file()        # Other Configs
         migrate_main_cfg(self._config)  # schema check, backup, one-time migrations
-        self._init_runtime_files()      # runtime data in own files (Autosave V2)
+        runtime_moved = self._init_runtime_files()  # runtime data in own files (Autosave V2)
         self._set_all_default_CFGs()
         self._clean_old_CFGs()
         self._update_old_CFGs()
@@ -194,6 +194,10 @@ class Main_CFG:
             print('------------------------')
         """
 
+        if runtime_moved:
+            # the moved keys leave the file now, not only at the first autosave (else every
+            # start until then would move and back up again)
+            self.save_MAIN_CFG_to_file()
         logger.debug(f"Main CFG: sections {_cfg_sizes(self._config)}")
         logger.info(f"Main CFG: Init complete, {len(self._config)} sections, "
                     f"{len(self._config.get('stat_cfgs', {}))} stations, {len(self._config.get('port_cfgs', {}))} ports")
@@ -406,6 +410,7 @@ class Main_CFG:
         """ Load the runtime files of RUNTIME_FILES; move their keys out of an old main config.
         If a runtime file cannot be written, its keys stay in the main config (next start again). """
         backup_done = []
+        moved = 0
 
         def backup():
             if not backup_done:
@@ -418,10 +423,11 @@ class Main_CFG:
             store.load()
             self._runtime[name] = store
             try:
-                move_keys(self._config, store, spec.keys, backup=backup)
+                moved += move_keys(self._config, store, spec.keys, backup=backup)
             except Exception as ex:
                 logger.error(f'Main CFG: runtime data {name} not moved to {spec.filename}: {ex!r} '
                              f'- stays in {CFG_MAIN_data_file}', exc_info=True)
+        return moved
 
     def runtime_file(self, name: str) -> RuntimeFile:
         """ Runtime data file of RUNTIME_FILES (KeyError if unknown). Access: see cfg/runtime_store.py """
@@ -485,6 +491,9 @@ class Main_CFG:
         state never replaces a newer, synchronously saved one (_saved_gen). """
         if path != CFG_data_path + CFG_MAIN_data_file:
             write_file_atomic(path, write)          # runtime data file (Autosave V2)
+            for store in list(self._runtime.values()):
+                if store.path == path:
+                    store.written()
             return
         t_start = time.monotonic()
         with self._save_lock:

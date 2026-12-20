@@ -4,13 +4,16 @@ Autosave V2 S1 (KOORDINATION>CONFIG-26, plan DEV-Config/berichte/BAUPLAN_V2_LAUF
 runtime data files with their own lock, saved only when changed, and the move of keys out of an
 old popt_cfg.popt (new file first, idempotent, merge).
 """
+import datetime
 import os
 import pickle
 import threading
 import unittest
+from collections import deque
 from unittest import mock
 
-from cfg import popt_config, runtime_store
+from cfg import cfg_backup, popt_config, runtime_store
+from cfg.cfg_writer import BackgroundFileWriter
 from cfg.constant import CFG_data_path, CFG_MAIN_data_file
 from cfg.popt_config import Main_CFG
 from cfg.runtime_store import RuntimeFile, RuntimeSpec, move_keys
@@ -64,15 +67,31 @@ class RuntimeFileTest(TmpDataDirMixin, unittest.TestCase):
             self.assertFalse(store.load())
         self.assertEqual(self.read_bytes(store.path), b'no pickle')
 
+    def test_unreadable_file_kept_as_bad_copy_after_save(self):
+        with open(CFG_data_path + 't.popt', 'wb') as file:
+            file.write(b'no pickle')
+        store = RuntimeFile('t', 't.popt')
+        with self.assertLogs('PoPT', 'ERROR') as logs:
+            store.load()
+        bad = [f for f in os.listdir(CFG_data_path) if f.startswith('t.popt.bad-')]
+        self.assertEqual(len(bad), 1)
+        self.assertIn(bad[0], logs.output[0])
+        store.replace({'x': 1})
+        store.save_now()                                    # replaces the unreadable file ...
+        self.assertEqual(read_pickle(store.path), {'x': 1})
+        self.assertEqual(self.read_bytes(CFG_data_path + bad[0]), b'no pickle')    # ... copy stays
+
     def test_request_save_only_when_changed(self):
         store = RuntimeFile('t', 't.popt')
         writer = FakeWriter()
         self.assertFalse(store.request_save(writer))
         store.replace({'x': 1})
         self.assertTrue(store.request_save(writer))
-        self.assertFalse(store.request_save(writer))
         self.assertEqual(len(writer.submits), 1)
         self.assertEqual(pickle.loads(writer.submits[0][1]), {'x': 1})
+        store.written()                                     # the writer confirms the file
+        self.assertFalse(store.request_save(writer))
+        self.assertEqual(len(writer.submits), 1)
 
     def test_request_save_with_producer_pickles_later(self):
         store = RuntimeFile('t', 't.popt')
@@ -85,6 +104,7 @@ class RuntimeFileTest(TmpDataDirMixin, unittest.TestCase):
         path, produce = writer.producers[0]
         self.assertEqual(path, store.path)
         self.assertEqual(pickle.loads(produce()), {'x': 2})
+        store.written()
         self.assertIsNone(produce())                        # nothing changed since
 
     def test_producer_holds_the_owner_lock(self):
@@ -100,6 +120,39 @@ class RuntimeFileTest(TmpDataDirMixin, unittest.TestCase):
             self.assertTrue(t.is_alive())                   # waits for the owner
         t.join(WAIT)
         self.assertEqual(pickle.loads(result[0]), {'x': 1})
+
+    def test_failed_background_write_is_repeated(self):
+        # N1: real writer, first write fails -> the next request writes again
+        fails = [OSError('disk')]
+
+        def write_fn(path, write):
+            if fails:
+                raise fails.pop()
+            popt_config.write_file_atomic(path, write)
+            store.written()
+
+        writer = BackgroundFileWriter('T-Writer', write_fn=write_fn)
+        self.addCleanup(writer.stop, WAIT)
+        store = RuntimeFile('t', 't.popt')
+        store.replace({'x': 1})
+        with self.assertLogs('PoPT', 'ERROR'):
+            store.request_save(writer)
+            self.assertTrue(writer.flush(WAIT))
+        self.assertFalse(os.path.exists(store.path))
+        self.assertTrue(store.changed)                      # still to be saved
+        self.assertTrue(store.request_save(writer))
+        self.assertTrue(writer.flush(WAIT))
+        self.assertEqual(read_pickle(store.path), {'x': 1})
+        self.assertFalse(store.changed)
+
+    def test_change_while_writing_stays_changed(self):
+        store = RuntimeFile('t', 't.popt')
+        store.replace({'x': 1})
+        raw = store._produce()
+        store.replace({'x': 2})                             # after the bytes were made
+        store.written()
+        self.assertTrue(store.changed)
+        self.assertEqual(pickle.loads(raw), {'x': 1})
 
     def test_failed_save_counts_as_changed(self):
         store = RuntimeFile('t', 't.popt')
@@ -158,6 +211,50 @@ class MoveKeysTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(backups, [])
         self.assertFalse(os.path.exists(store.path))
 
+    def test_v2_old_version_v2_keeps_newer_data(self):
+        # M1: V2 -> older PoPT version (learns in the main config) -> V2 again
+        day = datetime.datetime(2026, 12, 1)
+        store = RuntimeFile('aprs', 'aprs_runtime.popt')
+        store.replace({
+            'aprs_node_tab': {'MD1ABC': {'rx_time': day, 'v': 'runtime'},
+                              'MD2ABC': {'rx_time': day + datetime.timedelta(days=5), 'v': 'runtime'},
+                              'MD3ABC': {'rx_time': day, 'v': 'runtime'}},
+            'aprs_IGate_tab': {'MD5ABC': {'last': {'rx_time': day}, 'v': 'runtime'}},
+            'aprs_msg_pool': {'message': [{'id': 1}, {'id': 2}], 'bulletin': []},
+            'aprs_msg_ack_c': 7,
+            'be_tracer_traced_packets': {'k': deque([1, 2], maxlen=3)},
+        })
+        store.save_now()
+        store.load()
+        config = {
+            'aprs_node_tab': {'MD1ABC': {'rx_time': day + datetime.timedelta(days=40), 'v': 'old'},
+                              'MD2ABC': {'rx_time': day, 'v': 'old'},
+                              'MD4ABC': {'rx_time': day, 'v': 'old'}},
+            'aprs_IGate_tab': {'MD5ABC': {'last': {'rx_time': day + datetime.timedelta(days=1)}, 'v': 'old'}},
+            'aprs_ais': {'aprs_msg_pool': {'message': [{'id': 2}, {'id': 3}], 'bulletin': [{'id': 9}]},
+                         'aprs_msg_ack_c': 12,
+                         'be_tracer_traced_packets': {'k': deque([2, 3, 4], maxlen=3), 'n': deque([5])}},
+        }
+        keys = (('aprs_node_tab',), ('aprs_IGate_tab',), ('aprs_ais', 'aprs_msg_pool'),
+                ('aprs_ais', 'aprs_msg_ack_c'), ('aprs_ais', 'be_tracer_traced_packets'))
+        move_keys(config, store, keys)
+        data = read_pickle(store.path)
+        nodes = data['aprs_node_tab']
+        self.assertEqual({call: e['v'] for call, e in nodes.items()},
+                         {'MD1ABC': 'old', 'MD2ABC': 'runtime', 'MD3ABC': 'runtime', 'MD4ABC': 'old'})
+        self.assertEqual(data['aprs_IGate_tab']['MD5ABC']['v'], 'old')
+        self.assertEqual(data['aprs_msg_pool'], {'message': [{'id': 1}, {'id': 2}, {'id': 3}],
+                                                 'bulletin': [{'id': 9}]})
+        self.assertEqual(data['aprs_msg_ack_c'], 12)
+        self.assertEqual(list(data['be_tracer_traced_packets']['k']), [2, 3, 4])   # maxlen kept
+        self.assertEqual(list(data['be_tracer_traced_packets']['n']), [5])
+
+    def test_merge_without_time_runtime_wins(self):
+        merge = runtime_store.MERGE_RULES['aprs_node_tab']
+        self.assertEqual(merge({'A': {'v': 1}}, {'A': {'v': 2, 'rx_time': None}, 'B': {'v': 3}}),
+                         {'A': {'v': 1}, 'B': {'v': 3}})
+        self.assertEqual(merge({'A': {'rx_time': 'x'}}, {'A': {'rx_time': 5}}), {'A': {'rx_time': 'x'}})
+
     def test_crash_before_main_saved_is_idempotent(self):
         store = RuntimeFile('aprs', 'aprs_runtime.popt')
         store.load()
@@ -189,6 +286,30 @@ class MoveKeysTest(TmpDataDirMixin, unittest.TestCase):
 
 class MainCfgRuntimeTest(TmpDataDirMixin, unittest.TestCase):
     SPEC = {'t': RuntimeSpec('t_runtime.popt', dict, (('t_old',),))}
+
+    def test_backup_contains_runtime_files(self):
+        with open(CFG_data_path + 't_runtime.popt', 'wb') as file:
+            file.write(b'runtime')
+        with mock.patch.object(runtime_store, 'RUNTIME_FILES', self.SPEC):
+            target = cfg_backup.make_backup(tag='t')
+        self.assertEqual(self.read_bytes(os.path.join(target, 't_runtime.popt')), b'runtime')
+
+    def test_start_after_move_saves_main_once(self):
+        # N7: the first start writes the main config without the moved key; the next start
+        # moves nothing and makes no new backup
+        with open(CFG_data_path + CFG_MAIN_data_file, 'wb') as file:
+            pickle.dump({'t_old': {'k': 1}}, file, 2)
+        with mock.patch.object(popt_config, 'RUNTIME_FILES', self.SPEC), \
+                mock.patch.object(runtime_store, 'RUNTIME_FILES', self.SPEC):
+            cfg = self.new_cfg()
+            self.assertNotIn('t_old', read_pickle(CFG_data_path + CFG_MAIN_data_file))
+            cfg2 = self.new_cfg()
+            with cfg2.runtime_file('t').locked() as data:
+                self.assertEqual(data, {'t_old': {'k': 1}})
+        backups = [d for d in os.listdir(CFG_data_path + 'backup') if d.endswith('-runtime')]
+        self.assertEqual(len(backups), 1)
+        self.assertTrue(os.path.isfile(os.path.join(CFG_data_path, 'backup', backups[0], 't_runtime.popt'))
+                        is False)                       # backup taken before the file existed
 
     def new_cfg(self):
         cfg = Main_CFG()
@@ -223,6 +344,7 @@ class MainCfgRuntimeTest(TmpDataDirMixin, unittest.TestCase):
         cfg.request_save()
         self.assertTrue(cfg.flush_saves(WAIT))
         self.assertEqual(read_pickle(store.path), {'n': 1})
+        self.assertFalse(store.changed)                     # confirmed by the writer
 
     def test_close_saves_writes_late_change(self):
         cfg = self.new_cfg()
