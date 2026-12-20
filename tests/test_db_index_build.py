@@ -7,7 +7,9 @@ import threading
 import unittest
 from unittest import mock
 
-from db_fixtures import _bare_database, lock_is_free, make_memory_db
+import time
+
+from db_fixtures import _bare_database, lock_is_free, make_memory_db, make_mysql_db
 from sql_db import db_index_build
 from sql_db.sql_str import SQLITE_APRS_TABLES
 from sql_db.sqlite import SQL_DB
@@ -61,9 +63,14 @@ class TestOwnConnection(unittest.TestCase):
         self.assertTrue(self.db.wait_index_build(60))
 
     def test_check_does_not_wait(self):
-        gate = threading.Event()
-        self.db.index_progress = lambda p: gate.wait(10)                     # holds the builder at its first report
+        gate, entered = threading.Event(), threading.Event()
+
+        def hold(p):                                                        # holds the builder at its first report
+            entered.set()
+            gate.wait(10)
+        self.db.index_progress = hold
         self.db.check_tables_exists('aprs')
+        self.assertTrue(entered.wait(10))
         self.assertTrue(self.db.index_build_running())
         self.assertEqual(index_names(self.db.db.conn), [])
         self.assertEqual(self.db.pending_indexes(), ['idx_aprswx_time_call'])
@@ -87,6 +94,7 @@ class TestOwnConnection(unittest.TestCase):
         self.assertFalse(self.db.start_index_build())
 
     def test_reads_go_on_writes_wait(self):
+        self.db._write_wait_max = 60                                        # no giving way in this test
         seen = {}
 
         def during_build(p):
@@ -149,8 +157,118 @@ class TestOwnConnection(unittest.TestCase):
         self.assertEqual(self.db.aprsWX_delete_call('MD1WX'), N_ROWS // 300 + 1)
 
 
-class TestSharedConnection(unittest.TestCase):
-    """ In-memory SQLite (and MySQL): built on PoPT's connection under the lock. """
+class TestGiveWay(unittest.TestCase):
+    """ DB-S1: a write waits at most _write_wait_max, then the build gives way; later only at night. """
+
+    def setUp(self):
+        TestOwnConnection.setUp(self)
+        self.db._write_wait_max = 0.2
+        for name, value in (('PROGRESS_OPS', 500), ('PROGRESS_EVERY', 0), ('RETRY_AFTER', 0), ('NIGHT_POLL', 0.02)):
+            patch = mock.patch.object(db_index_build, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.writers = []
+
+    build = TestOwnConnection.build
+
+    def write(self):
+        def run():
+            start = time.monotonic()
+            self.db.aprsWX_delete_call('MD7WX')
+            self.writers.append(time.monotonic() - start)
+        thread = threading.Thread(target=run)
+        thread.start()
+        return thread
+
+    def states(self, name):
+        return [p.state for p in self.events if p.name == name and p.state != 'running']
+
+    def test_build_gives_way_and_tries_again(self):
+        started = []
+
+        def during_build(p):
+            if not started:
+                started.append(self.write())
+                self.db._index_yield.wait(10)                               # the build is still running then
+        self.build(during_build)
+        started[0].join(10)
+        self.assertEqual(len(self.writers), 1)
+        self.assertLess(self.writers[0], 5)
+        self.assertEqual(self.states('idx_aprswx_call_time'), ['start', 'yielded', 'start', 'done'])
+        self.assertEqual(index_names(self.db.db.conn), ['idx_aprswx_call_time', 'idx_aprswx_time_call'])
+        self.assertTrue(self.db._writes_open.is_set())
+
+    def test_after_max_tries_only_at_night(self):
+        clock = [db_index_build.datetime(2026, 12, 20, 12, 0)]
+        self.db._index_clock = lambda: clock[0]
+        waiting, night_writer = threading.Event(), []
+
+        def progress(p):
+            self.events.append(p)
+            if p.state == 'waiting':
+                waiting.set()
+            elif p.state == 'running' and clock[0].hour == 12 and len(self.writers) == len(self.events_writers):
+                self.events_writers.append(self.write())
+                self.db._index_yield.wait(10)                               # the build is still running then
+            elif p.state == 'running' and clock[0].hour == 4 and not night_writer:
+                night_writer.append(self.write())
+        self.events_writers = []
+        with mock.patch.object(db_index_build, 'MAX_DAY_TRIES', 2):
+            self.db.index_progress = progress
+            self.db.check_tables_exists('aprs')
+            self.assertTrue(waiting.wait(30))
+            self.assertTrue(self.db.index_build_running())
+            self.assertEqual(index_names(self.db.db.conn), [])
+            self.assertEqual(self.states('idx_aprswx_call_time'), ['start', 'yielded', 'start', 'yielded', 'waiting'])
+            clock[0] = db_index_build.datetime(2026, 12, 21, 4, 0)
+            self.assertTrue(self.db.wait_index_build(60))
+        for thread in self.events_writers + night_writer:
+            thread.join(10)
+        self.assertEqual(self.states('idx_aprswx_call_time')[-2:], ['start', 'done'])  # at night: no giving way
+        self.assertEqual(index_names(self.db.db.conn), ['idx_aprswx_call_time', 'idx_aprswx_time_call'])
+
+    def test_stop_while_waiting_for_the_night(self):
+        self.db._index_clock = lambda: db_index_build.datetime(2026, 12, 20, 12, 0)
+        with mock.patch.object(db_index_build, 'MAX_DAY_TRIES', 0):
+            self.db.index_progress = self.events.append
+            self.db.check_tables_exists('aprs')
+            time.sleep(0.2)
+            self.assertTrue(self.db.stop_index_build(5))
+        self.assertEqual(self.db.pending_indexes(), ['idx_aprswx_call_time', 'idx_aprswx_time_call'])
+        self.assertEqual(index_names(self.db.db.conn), [])
+
+
+class TestThreadReference(unittest.TestCase):
+    """ DB-S2: a builder that ends does not clear the reference to a builder started right after it. """
+
+    def test_second_builder_stays_visible(self):
+        TestOwnConnection.setUp(self)
+        hold, second = threading.Event(), []
+        orig = self.db._next_index
+
+        def next_index(me, stop):
+            job = orig(me, stop)
+            if job is None and not second:            # the first builder is about to end: a new index comes
+                self.db._pending_indexes.append(('APRSwx', 'idx_late', "CREATE INDEX idx_late ON APRSwx(port_id);"))
+                second.append(self.db.start_index_build(lambda p: hold.wait(10)))
+                second.append(self.db._index_build_thread)
+            return job
+        with mock.patch.object(self.db, '_next_index', next_index):
+            self.db._pending_indexes = [('APRSwx', 'idx_first', "CREATE INDEX idx_first ON APRSwx(to_call);")]
+            self.assertTrue(self.db.start_index_build())
+            first = self.db._index_build_thread
+            first.join(10)
+            self.assertFalse(first.is_alive())
+            self.assertTrue(second[0])
+            self.assertIs(self.db._index_build_thread, second[1])
+            self.assertTrue(self.db.index_build_running())
+            hold.set()
+            self.assertTrue(self.db.wait_index_build(30))
+        self.assertIn('idx_late', index_names(self.db.db.conn))
+
+
+class TestAtOnce(unittest.TestCase):
+    """ Small tables, in-memory SQLite and MySQL (DB-S3) get the index at once, no thread. """
 
     def setUp(self):
         small = mock.patch.object(db_index_build, 'SMALL_TABLE_ROWS', 100)
@@ -161,21 +279,26 @@ class TestSharedConnection(unittest.TestCase):
         db = make_memory_db(with_data=False)
         fill_wx(db.db.conn, 100)
         db.background_indexes = True
+        db._db_file = 'popt_db'                                             # as if it were a file
         db.check_tables_exists('aprs')
         self.assertIsNone(db._index_build_thread)
         self.assertEqual(index_names(db.db.conn), ['idx_aprswx_call_time', 'idx_aprswx_time_call'])
 
-    def test_memory_db(self):
+    def test_memory_db_at_once(self):
         db = make_memory_db(with_data=False)
         fill_wx(db.db.conn, 2000)
         db.background_indexes = True
-        events = []
-        db.index_progress = events.append
         db.check_tables_exists('aprs')
-        self.assertTrue(db.wait_index_build(30))
+        self.assertIsNone(db._index_build_thread)
         self.assertEqual(index_names(db.db.conn), ['idx_aprswx_call_time', 'idx_aprswx_time_call'])
-        self.assertEqual(events[-1].state, 'finished')
-        self.assertTrue(lock_is_free(db))
+
+    def test_mysql_at_once(self):
+        db, fake = make_mysql_db(self, result=[(1,)])
+        db.background_indexes = True
+        with mock.patch.object(db, '_ensure_index') as ensure:
+            db._want_index('APRSwx', 'idx_x', 'CREATE INDEX idx_x ON APRSwx(port_id);')
+        ensure.assert_called_once_with('APRSwx', 'idx_x', 'CREATE INDEX idx_x ON APRSwx(port_id);')
+        self.assertIsNone(db._index_build_thread)
 
     def test_default_is_synchronous(self):
         db = make_memory_db(with_data=False)
@@ -183,14 +306,15 @@ class TestSharedConnection(unittest.TestCase):
         self.assertEqual(index_names(db.db.conn), ['idx_aprswx_call_time', 'idx_aprswx_time_call'])
         self.assertFalse(db.start_index_build())
 
+
+class TestDisplay(unittest.TestCase):
+
     def test_broken_progress_display(self):
-        db = make_memory_db(with_data=False)
-        fill_wx(db.db.conn, 200)
-        db.background_indexes = True
-        db.index_progress = lambda p: 1 / 0
-        db.check_tables_exists('aprs')
-        self.assertTrue(db.wait_index_build(30))
-        self.assertEqual(len(index_names(db.db.conn)), 2)
+        TestOwnConnection.setUp(self)
+        self.db.index_progress = lambda p: 1 / 0
+        self.db.check_tables_exists('aprs')
+        self.assertTrue(self.db.wait_index_build(30))
+        self.assertEqual(len(index_names(self.db.db.conn)), 2)
 
 
 if __name__ == '__main__':

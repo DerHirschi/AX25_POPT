@@ -483,9 +483,10 @@ Fixes:
   immer der ganze Name; unbekannte Namen bleiben stehen.
 - Datenbank: Neue Indizes (BBS, APRS-Wetter, Statistik, Verbindungsliste) werden beim ersten Start nach dem
   Update im Hintergrund angelegt. PoPT startet sofort. Bei großen SQLite-Datenbanken dauert das einige
-  Sekunden bis Minuten (auf einem Pi mit SD-Karte länger). Lesen geht in der Zeit weiter, Schreiben in die
-  Datenbank wartet, bis der jeweilige Index fertig ist. Fortschritt und Dauer stehen im Log. Wird PoPT
-  vorher beendet, geht es beim nächsten Start weiter.
+  Sekunden bis Minuten (auf einem Pi mit SD-Karte länger). Lesen geht in der Zeit weiter. Muss PoPT
+  schreiben, wartet es höchstens 2 s; dann wird der Index später neu versucht, nach drei Versuchen nur noch
+  nachts (03:30–07:30). Bei MySQL und kleinen Datenbanken entstehen die Indizes wie bisher sofort beim Start.
+  Fortschritt und Dauer stehen im Log. Wird PoPT vorher beendet, geht es beim nächsten Start weiter.
 Fixes:
 - APRS-Wetter (CLI): Die Entfernung der Wetterstation zeigte die Port-Nummer statt der km. Die Messwerte
   einer Station kommen jetzt zeitlich sortiert.
