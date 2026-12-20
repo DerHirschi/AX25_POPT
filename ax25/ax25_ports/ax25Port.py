@@ -404,8 +404,8 @@ class AX25Port(object):
             if self._rx_conn_handler(ax25_frame=ax25_frame):
                 return True
             return self._rx_new_conn_handler(ax25_frame=ax25_frame, digi_call=node_call)
-        if ax25_frame.ctl_byte.flag != 'SABM':
-            return False
+        if ax25_frame.ctl_byte.flag not in ('SABM', 'SABME'):
+            return False                # SABME (EAX.25) opens a routed link like SABM (PLAN_PROTOKOLL P3f)
         try:
             route = engine.digi_route(next_call)
         except Exception as ex:

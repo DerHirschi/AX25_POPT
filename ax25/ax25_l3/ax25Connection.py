@@ -53,6 +53,7 @@ class AX25Conn:
     _eax_sent = False       # last connect request was SABME (P3c/P3d)
     _eax_tries = 0          # SABME sent on this connection
     _eax_fallen = False     # eax_mode 'try' fell back to SABM
+    eax_request = False     # onward link of a digi whose caller used SABME (P3f): 'accept' calls like 'try'
 
     def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = ''):
         """ AX25 L3 Connection
@@ -417,10 +418,16 @@ class AX25Conn:
             eax_peer_set(self.to_call_str, False, time.time())     # SABME unanswered, SABM taken: 2.0
         self.set_modulo(128 if self._eax_sent else 8)
 
+    def _eax_call_mode(self, cfg: dict) -> str:
+        mode = cfg['parm_eax_mode']
+        if mode == 'accept' and self.eax_request:
+            return 'try'
+        return mode
+
     def _eax_wanted(self) -> bool:
         """ P3d: connect (or reset the link) with SABME? """
         cfg = self.eax_cfg()
-        mode = cfg['parm_eax_mode']
+        mode = self._eax_call_mode(cfg)
         if mode == 'off' or self._eax_fallen:
             return False
         if self.modulo == 128 or mode == 'only':
@@ -448,7 +455,7 @@ class AX25Conn:
         if not self._eax_sent or self._eax_fallen:
             return False
         cfg = self.eax_cfg()
-        if cfg['parm_eax_mode'] != 'try' or self.modulo == 128:
+        if self._eax_call_mode(cfg) != 'try' or self.modulo == 128:
             return False
         if reason == 'DM' and not cfg['parm_eax_dm_fallback']:
             return False
