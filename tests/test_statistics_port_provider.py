@@ -79,6 +79,7 @@ class TestPortProvider(unittest.TestCase):
         self.assertEqual(by['n_I'], [6.0, 1.0, None])
         self.assertEqual(by['rej_ratio'], [50.0, 0.0, None])
         self.assertAlmostEqual(by['busy_pct'][0], 832 / (150 * 3600) * 100, places=3)
+        self.assertEqual(by['busy_pct'][2], 0.0)       # active port, hour without frames: idle (review STATISTIK-24)
         self.assertEqual(res.coverage, [round(2 / 60, 4), round(1 / 60, 4), 0.0])
         # one DB range query per port, not per metric
         self.assertEqual(len(self.mh.calls), 1)
@@ -86,6 +87,10 @@ class TestPortProvider(unittest.TestCase):
     def test_series_all_ports(self):
         res = self.prov.series(Query(['frames'], T, T + 3600, 'hour'))
         self.assertEqual([(s.entity_id, s.values) for s in res.series], [('0', [12.0]), ('1', [5.0])])
+
+    def test_busy_of_a_port_without_any_data_stays_unknown(self):
+        res = self.prov.series(Query(['busy_pct'], T + 30 * 86400, T + 30 * 86400 + 3600, 'hour', ['0']))
+        self.assertEqual(res.series[0].values, [None])
 
     def test_types_table(self):
         tab = self.prov.table('types', T, T + 3 * 3600)
