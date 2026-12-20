@@ -18,7 +18,7 @@ import time
 
 from ax25.ax25_netrom.codec import norm_call
 from cfg.logger_config import logger
-from cli.cli_commands.cli_cmd_routing import CliCmdRouting, busy_safe
+from cli.cli_commands.cli_cmd_routing import BUSY_TEXT, CliCmdRouting, busy_safe
 from cli.cli_help.registry import CliCmd
 from core.routing.admin import AdminError
 from core.routing.constants import INP
@@ -265,6 +265,8 @@ class CliCmdIp(CliCmdRouting):
         if not have_ip:
             return f'\r{prefix}No own IP address (IPA)\r'
         token = engine.ip_ping(address, requester=self._to_call_str)
+        if token is None:
+            return BUSY_TEXT
         if not token:
             return f'\r{prefix}No route to {int2ip(address)}\r'
         self._pending_pings[token] = time.time()
