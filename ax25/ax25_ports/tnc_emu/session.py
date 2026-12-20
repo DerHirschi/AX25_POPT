@@ -385,13 +385,26 @@ class TncSession:
         if self.table.active_count() < self.state.v['Y']:
             ch = self.table.first_free()
         if ch is None:
-            self.table.ch0_status.put_status(connect_request_text(call, digis), self.clock())
-            self._terminal_flush()
+            self.note_connect_request(call, digis)
             return 0
         ch.mycall = own_call
         ch.dest, ch.digis, ch.active = call, list(digis), True
         self._incoming.add(ch.number)
         return ch.number
+
+    def note_connect_request(self, call: str, digis=()):
+        """ A connect that was refused (DM): 'CONNECT REQUEST fm' on channel 0 (spec §7.5). """
+        if not self._active():
+            return
+        self.table.ch0_status.put_status(connect_request_text(call, digis), self.clock())
+        self._terminal_flush()
+
+    def free_links(self) -> int:
+        """ How many incoming links the session would take now (0 without client or in KISS). """
+        if not self._active():
+            return 0
+        limit = min(int(self.state.v['Y']), self.channel_count)
+        return max(0, limit - self.table.active_count())
 
     def on_monitor(self, kind: str, calls, header: str, info=None):
         """
