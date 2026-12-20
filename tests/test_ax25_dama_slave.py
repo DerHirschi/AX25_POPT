@@ -159,6 +159,12 @@ class TestPortHooks(unittest.TestCase):
         self.assertEqual(port._dama_master(), 'MD9DIG')
         return port
 
+    def test_port_defaults_match_model(self):
+        from cfg.default_config import getNew_port_cfg
+        cfg = dama_cfg_from_port(getNew_port_cfg())
+        self.assertEqual(cfg, normalize_dama_slave_cfg({}))
+        self.assertEqual(cfg['dama_slave_mode'], 'off')
+
     def test_cfg_from_port(self):
         cfg = dama_cfg_from_port(dict(parm_dama_slave_mode='auto', parm_dama_lost_s=30, parm_other=1))
         self.assertEqual((cfg['dama_slave_mode'], cfg['dama_lost_s']), ('auto', 30.0))
@@ -202,6 +208,62 @@ class TestPortHooks(unittest.TestCase):
         port._dama_any_poll -= 2.0
         self.assertFalse(port._dama_may_send(SimpleNamespace(uid='MD1AAA:MD9DIG', t1=0), _frames('I')))
         self.assertFalse(port._dama_others_may_send())
+
+
+class _TxFrame:
+    def __init__(self, flag):
+        self.ctl_byte = SimpleNamespace(flag=flag)
+
+    def encode_ax25frame(self):
+        pass
+
+
+class TestAX25PortHook(unittest.TestCase):
+    """ the hooks in AX25Port: _tx_connection_buf / _tx_handler hold back, a poll lets the link go """
+
+    def port(self, **cfg):
+        from ax25.ax25_ports.ax25Port import AX25Port
+        port = AX25Port.__new__(AX25Port)      # no device, no thread
+        port._port_cfg = dict(cfg)
+        port.port_id = 0
+        port._group_hold = []
+        port.sent = []
+        port.tx = lambda frame: port.sent.append(frame.ctl_byte.flag)
+        port._tx_pipe_buf = lambda: port.sent.append('pipe') and False
+        port._tx_UI_buf = lambda: False
+        port._tx_digi_buf = lambda: False
+        port._tx_rxecho_buf = lambda: False
+        port.connections = {}
+        port._dama_init(own_calls=('MD1AAA',))
+        conn = SimpleNamespace(uid='MD1AAA:MD9DIG', t1=0, t2=0, digi_call='', REJ_is_set=False,
+                               tx_buf_ctl=[], tx_buf_2send=[_TxFrame('I'), _TxFrame('I')])
+        port.connections[conn.uid] = conn
+        return port, conn
+
+    def test_off_unchanged(self):
+        port, conn = self.port()
+        self.assertTrue(port._tx_handler())
+        self.assertEqual(port.sent, ['I', 'I'])
+
+    def test_slave_holds_until_poll(self):
+        port, conn = self.port(parm_dama_slave_mode='fixed', parm_dama_masters=['MD9DIG'])
+        for ctl in (0x73, 0x01, 0x21):
+            port._dama_rx(_master_frame(ctl, cmd=False))
+        self.assertFalse(port._tx_handler())
+        self.assertEqual((port.sent, len(conn.tx_buf_2send)), ([], 2))       # nothing lost, pipe etc. not asked
+        port._dama_rx(_master_frame(0x31))                                     # RR1 command with P: poll
+        self.assertTrue(port._tx_handler())
+        self.assertEqual(port.sent, ['I', 'I'])
+
+    def test_poll_on_link_of_other_call(self):
+        """ to_call is not a station call (link/alias), but the connection exists: still our poll """
+        port, conn = self.port(parm_dama_slave_mode='fixed', parm_dama_masters=['MD9DIG'])
+        port._dama.own_calls = set()
+        for ctl in (0x73, 0x01, 0x21):
+            port._dama_rx(_master_frame(ctl, cmd=False))
+        self.assertEqual(port._dama_master(), 'MD9DIG')
+        port._dama_rx(_master_frame(0x31))
+        self.assertTrue(port._tx_handler())
 
 
 if __name__ == '__main__':

@@ -76,6 +76,15 @@ Neu:
   Digipeater mit Verbindungsführung (verwalteter Digi, Routing-Digi): Ein SABME wird jetzt wie ein SABM
   behandelt, statt ignoriert zu werden. Die Weiterverbindung ruft dann ebenfalls mit SABME (mit Rückfall auf SABM),
   außer der Ausgangsport steht auf 'off'. Jede Seite hat ihren eigenen Modulus.
+- DAMA-Slave (neu, ab Werk aus): Ein Port kann als Slave an einem DAMA-Knoten (TNN, FlexNet) arbeiten. Einstellung
+  je Port parm_dama_slave_mode: 'off' (Standard), 'fixed' (nur die Master aus parm_dama_masters, Platz 1 bevorzugt)
+  oder 'auto' (auch unbekannte Master). Ein Master gilt erst als „unser Master“, wenn er uns geantwortet oder
+  gepollt hat und mindestens 3 DAMA-Frames in 60 s sendet; reines Mithören zählt nie (Schutz gegen Überreichweiten).
+  ACHTUNG, geändertes Verhalten auf Funk, nur auf diesem Port und nur solange ein Master aktiv ist: PoPT sendet
+  I- und S-Frames einer Verbindung nur nach einem Poll des Masters auf dieser Verbindung (1 s Fenster), Baken,
+  UI-Frames, Digi- und Pipe-Frames nur direkt nach einem Poll; T1 ruht. Verbindungsauf- und -abbau (SABM, DISC)
+  gehen weiter per CSMA. Hört PoPT den Master 120 s nicht, fällt der Port auf normalen Betrieb oder den nächsten
+  Master der Liste zurück; zum bevorzugten Master geht es erst nach 5 min durchgehender Erreichbarkeit zurück.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer

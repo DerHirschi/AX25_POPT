@@ -107,7 +107,7 @@ class DamaSlave:
         call = str(conf.get('from_call_str', '')).upper()
         if not call:
             return False
-        to_us = str(conf.get('to_call_str', '')).upper() in self.own_calls
+        to_us = bool(conf.get('to_us')) or str(conf.get('to_call_str', '')).upper() in self.own_calls
         flag = conf.get('ctl_flag', '')
         poll = to_us and bool(conf.get('ctl_cmd')) and bool(conf.get('ctl_pf'))
         with self._lock:
@@ -226,8 +226,11 @@ class DamaSlavePortMixin:
     """ DAMA slave behaviour of a port: while a master is active, our frames go only after his poll """
 
     def _dama_init(self, own_calls=()):
+        """ own_calls: list or callable (asked only when the slave is on) """
         cfg = dama_cfg_from_port(getattr(self, '_port_cfg', None))
-        self._dama = DamaSlave(cfg, own_calls=own_calls) if cfg['dama_slave_mode'] != 'off' else None
+        self._dama = None
+        if cfg['dama_slave_mode'] != 'off':
+            self._dama = DamaSlave(cfg, own_calls=own_calls() if callable(own_calls) else own_calls)
         self._dama_polled = {}          # conn uid -> time of the master's poll
         self._dama_any_poll = 0.0
         self._dama_held = 0
@@ -242,9 +245,11 @@ class DamaSlavePortMixin:
                         ctl_flag=ctl.flag, ctl_cmd=ctl.cmd, ctl_pf=ctl.pf, dama=bool(getattr(ax25_frame, 'dama_hint', False)))
         except AttributeError:
             return
+        uid = reverse_uid(str(getattr(ax25_frame, 'addr_uid', '')))
+        conf['to_us'] = uid in (getattr(self, 'connections', None) or {})     # also links/aliases of other calls
         if dama.rx_frame(conf):
             now = dama._clock()
-            self._dama_polled[reverse_uid(str(ax25_frame.addr_uid))] = now
+            self._dama_polled[uid] = now
             self._dama_any_poll = now
 
     def _dama_master(self):
