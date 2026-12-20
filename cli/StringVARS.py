@@ -3,6 +3,7 @@ import datetime
 from cfg.constant import VER
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from fnc.one_wire_fnc import get_1wire_value
 from fnc.str_fnc import get_timedelta_CLIstr, str_to_datetime
 
 """
@@ -261,11 +262,10 @@ def replace_StringVARS(input_string: str,
                                                      user_db=user_db))
     # 1-Wire
     wire_cfg = POPT_CFG.get_1wire_sensor_cfg()
-    for key, device_cfg in wire_cfg.items():
-        device_cfg: dict
+    for key in wire_cfg.keys():
         if not key in input_string:
             continue
-        val = device_cfg.get('device_value', 'n/a')
+        val = get_1wire_value(key)          # runtime value (W1), not stored in the config
         if val is None:
             val = 'n/a'
         input_string = input_string.replace(key, val)

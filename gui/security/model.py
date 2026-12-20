@@ -20,7 +20,7 @@ from fnc.str_fnc import get_strTab
 # Event groups of the watch strip and the statistics (kinds: core/security/stats.py): symbol, stipple
 _GROUP_LOOK = {'garbage': ('░', 'gray50'), 'probe': ('◇', 'gray75'), 'login': ('✕', ''), 'flood': ('≋', 'gray25'),
                'calls': ('☎', 'gray50'), 'knock': ('○', 'gray12')}
-GROUPS = tuple((group, kinds) + _GROUP_LOOK[group] for group, kinds in EVENT_GROUPS)
+GROUPS = tuple((group, kinds) + _GROUP_LOOK.get(group, ('•', '')) for group, kinds in EVENT_GROUPS)
 GROUP_SYMBOL = {group: sym for group, _k, sym, _st in GROUPS}
 GROUP_STIPPLE = {group: st for group, _k, _sym, st in GROUPS}
 

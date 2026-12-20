@@ -10,6 +10,30 @@ Neu:
 - Neuer Port-Typ MESHCORE: dasselbe für ein MeshCore-Mesh (Companion-Firmware per TCP oder
   USB). AX.25-UI-Frames als Kanal-Datagramme, Kanal-Chat in die lokale Konsole. Keine
   Direktnachrichten, daher keine Converse-Brücke. Braucht kein Zusatzpaket.
+- Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
+  Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
+  schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
+  lesbar geschrieben (0600). Startet ein zweites PoPT auf demselben Verzeichnis, steht eine Warnung im Log.
+- Ohne GUI: Zugangspasswort setzen mit PoPT.py --set-password RUFZEICHEN --for prp|telnet (fragt ohne Echo;
+  für Skripte --password-stdin; nie als Parameter). Ersten Port anlegen mit --add-port (fragt) bzw.
+  --add-port AXIP,0.0.0.0,10093 / KISSTCP,HOST,PORT / KISSSER,GERÄT,BAUD[,NAME]; mit --setup --call …
+  in einem Aufruf kombinierbar. Damit ist eine Station ohne GUI erreichbar und per PRP-Admin fernwartbar.
+- Konfiguration ohne GUI übertragen: PoPT.py --export-cfg DATEI bzw. --import-cfg DATEI (mit
+  --sections stations,ports, --replace, --dry-run zur Vorschau; vor dem Import wird gesichert). So lässt sich
+  eine Station samt Ports am PC einrichten und auf einen Server ohne Bildschirm übernehmen. Läuft statt des
+  Starts und beendet sich; PoPT vorher stoppen.
+- Ohne GUI (--nogui): alle 15 Minuten eine Statuszeile im Log (Laufzeit, Ports laufend/eingerichtet,
+  Verbindungen, Threads, Speicher). Abstand mit --heartbeat MIN, 0 = aus.
+- Portgruppe: Auswahl des Sendeports je Station. Eine Verbindung wechselt den Sendeport nicht mehr mitten in
+  einer Übertragung (erst wenn nichts mehr offen ist und 10 s nichts gesendet wurde). „Last-RX“ wechselt erst,
+  wenn ein anderer Port die Station zweimal hintereinander zuerst hörte. Maßgeblich ist bei Digi-Pfaden der
+  nächste Digi, nicht das Ziel. Ein Port, der nur empfangen darf (z. B. SDR), sendet nie. Neu vorbereitet
+  (Fenster folgt): Modus „am häufigsten gehört“ und fester Sendeport je Station.
+- Portgruppe (bisher Dual-Port): Es sendet immer nur ein Port der Gruppe. Will ein anderer Port der Gruppe
+  senden, während einer auf Sendung ist, wartet er die geschätzte Sendezeit (TXD, Länge, Baud, Tail) plus
+  150 ms ab; seine Frames gehen danach in der richtigen Reihenfolge raus. Die Sperre ist fest eingebaut.
+  Die Einstellungen werden beim ersten Start einmal übernommen (neuer Konfig-Schlüssel, alte Versionen
+  lesen die Datei weiter). Gruppen mit mehr als zwei Ports und das neue Fenster folgen.
 - Converse: neuer Kern im Stil des TNN-conversd (Ping-Pong). Mehrere Kanäle (0..32767) je
   Teilnehmer, Befehle und Abkürzungen wie bei TNN (/join, /leave, /who, /list, /msg, /me,
   /query, /topic, /away, /personal, /nickname, /mode, /invite, /filter, /notify,
@@ -17,14 +41,97 @@ Neu:
   Zeichensatz je Teilnehmer, Flutschutz (20 Zeilen in 10 s). Name ist das Rufzeichen
   ohne SSID; eine zweite Anmeldung desselben Rufzeichens wird abgewiesen.
   Achtung: /L listet jetzt die Host-Links (wie TNN), die Kanäle zeigt /LIST bzw. /WHO.
-  Verbindungen zu anderen Converse-Hosts und IRC folgen später und sind ab Werk aus.
+  IRC folgt später und ist ab Werk aus.
+- Converse: Host-Links zu anderen Converse-Hosts (Ping-Pong-Protokoll wie TNN-conversd) über
+  AX.25, auch mit Digipeatern. Teilnehmer, Kanäle, Themen, Modi, Away und private Nachrichten
+  gehen durch das ganze Hostnetz. Schleifen werden erkannt (Partner dann 1 h gesperrt); ein
+  verlorener Link wird nach 9 s, sonst mit wachsendem Abstand bis 3 h neu aufgebaut. Nur
+  eingetragene Partner werden Host; der Partnername muss dem Hostnamen des Partners entsprechen
+  (ab Werk Node-Rufzeichen ohne SSID). Ab Werk aus (Hauptschalter, nur Sysop). Neu im Converse:
+  /hosts # (alle Ziele mit Weg), /hosts <ziel> (Route), /links @host (Linkliste eines anderen
+  Hosts), /links als TNN-Tabelle mit Partnern, Zustand und nächstem Versuch. NET/ROM als Weg
+  folgt später.
 - AXIP-MCast-Server: Zustand für Systemschema und Statistik: Mitglieder (davon aktiv), gelernte
   Stationen, Mitglieder je Kanal sowie Zähler seit Start (empfangene Frames, weitergeleitete
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
+- Verbindungs-Historie (Connect-History) liegt jetzt in der Datenbank (Tabelle ConnHistory, SQLite und
+  MySQL) und wird über Jahre geführt. Beim ersten Start wird die bisherige Liste aus popt_cfg.popt
+  übernommen (doppelte Einträge werden übersprungen). Danach bleiben in popt_cfg.popt nur die letzten
+  500 Einträge (für ältere PoPT-Versionen) und alle, die noch nicht in der Datenbank sind. Der Autosave
+  wird dadurch bei großen Historien deutlich schneller (21 000 Einträge: ca. 0,1 s weniger).
+  Die Tabellen zeigen die neuesten 2000 bis 4000 Einträge; CHIST/CSTAT und die Historie im UserDB-Fenster
+  lesen ältere Einträge aus der Datenbank. Ohne Datenbank bleibt alles wie bisher.
+  Achtung: Wer die Datenbank wechselt (MySQL <-> SQLite) oder die DB-Datei löscht, behält von der
+  Historie nur die letzten 500 Einträge aus popt_cfg.popt.
 - PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
   PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
+- Konfiguration: Grundlage, um große Laufzeitdaten (APRS-Knoten, Verbindungs-Historie) aus
+  popt_cfg.popt in eigene Dateien auszulagern (Autosave V2, Schritt 1). Noch zieht nichts um;
+  beim Umzug wird vorher ein Backup angelegt, alte Konfigurationen laden weiter.
+- PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
+  PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
+- Konfiguration: Datenbank-Art und Zugangsdaten stehen jetzt in der Konfiguration (Schlüssel
+  db_cfg) statt fest im Code. Beim ersten Start werden die bisherigen Werte übernommen, PoPT
+  startet also unverändert. Export-Bereich "Datenbank"; das Passwort wird nur mit der Option
+  für Geheimnisse exportiert. Wirkt nach einem Neustart, sobald die Datenbank es liest.
 Fixes:
+- Sicherheit: Die Zeile "*** connected to …" wird nur noch auf Verbindungen ausgewertet, die PoPT selbst
+  aufgebaut hat. Auf eingehenden Verbindungen ändert sie Rufzeichen, Rechte und SYS-Autologin nicht mehr.
+- Datenschutz: Maskierte Adressen (host-…) in Logs, Statistik und Routing-Debug-Paket nutzen jetzt einen
+  geheimen Schlüssel je Installation (data/host_mask.key, wird beim ersten Start angelegt). Die alte Maske
+  ließ sich bei IPv4-Adressen leicht zurückrechnen. Die Masken unterscheiden sich deshalb von denen in
+  älteren Logs. Die Datei nicht weitergeben.
+- Monitor/MH: Frames fremder EAX.25-Verbindungen (Modulo 128, erkennbar am gelöschten Bit 0x40 der
+  Absender-SSID) werden jetzt richtig angezeigt: zwei Steuer-Oktette, N(S)/N(R) 0..127, richtige PID und Nutzdaten
+  (vorher wurde das zweite Steuer-Oktett als PID gelesen). Kennzeichnung [EAX]; [EAX?], wenn bei einem I- oder
+  S-Frame das Bit gelöscht ist, die Bytes aber nicht zu Modulo 128 passen. Frames eines DAMA-Masters (Bit 0x20
+  gelöscht) tragen [DAMA]. Stationen, die beide reservierten Bits als 0 senden, gelten weder als EAX noch als DAMA.
+  Die MH-Liste zählt bei EAX-Frames die richtige Nutzdatenlänge. Eigene Verbindungen bleiben Modulo 8.
+- AX.25: Ein Verbindungswunsch mit SABME (EAX.25, Modulo 128) wird jetzt mit DM beantwortet, solange PoPT
+  Modulo 128 nicht kann (AX.25 2.2, 4.3.3.2). Vorher kam keine Antwort; die Gegenstelle (z. B. Dire Wolf, Linux,
+  TNN mit EAX) wiederholte SABME bis zu ihrem eigenen Rückfall. Jetzt fällt sie sofort auf SABM zurück und die
+  Verbindung steht schneller. Geändertes Verhalten auf Funk: ein zusätzliches DM-Frame je SABME. Eine Gegenstelle,
+  die sich streng an die 2.2-Ablaufbeschreibung hält, wertet DM als Abweisung und bricht ab, statt zurückzufallen.
+- Ohne GUI lief der Monitorpuffer der GUI voll (niemand liest ihn). Danach stand jede Minute eine
+  WARNING „monitor buffer full“ im Log. Ohne GUI wird er jetzt nicht mehr gefüllt; PRP- und
+  CLI-Monitor bekommen die Frames weiter.
+- APRS-Bake: Variablen wie $time wurden nur beim ersten Senden ersetzt. Danach ging immer derselbe Text raus
+  (bis zum nächsten Speichern der Baken-Einstellungen). Jetzt wird bei jedem Senden neu ersetzt.
+- 1-Wire: Die Messwerte stehen nur noch im Speicher und nicht mehr in der Konfiguration. Sie wurden aus einem
+  Thread ohne Sperre hineingeschrieben und landeten im Autosave. Bis zur ersten Messung nach dem Start (ca. 10 s)
+  zeigt $1wire-<n> „n/a“ statt eines alten gespeicherten Werts.
+- GPIO: Die Aufgaben der GPIO-Funktionen stauten sich ohne GUI ab 3 Pins (mit GUI ab 6) in einer
+  Warteschlange ohne Grenze. Folgen waren wachsende Verzögerung und wachsender Speicher. Jetzt wartet je Pin
+  höchstens eine Aufgabe.
+- GPIO: Ein Lese- oder Schreibfehler am Pin erzeugte statt einer Logzeile einen TypeError. Jetzt wird
+  er geloggt und die Funktion des Pins angehalten.
+- GPIO: Beim Beenden gehen Ausgänge auf ihren Ruhewert („aus“ gemäß Polarität). Vorher
+  blieb z. B. ein Alarm-Relais nach dem Programmende an. Die Pin-Option reset_on_close=False behält
+  den letzten Zustand.
+- GPIO: Warnung im Log, wenn ohne pinctrl über /sys/class/gpio geschaltet wird und der GPIO-Chip nicht bei 0
+  beginnt (ab Kernel 6.6 meist 512). Die Pin-Nummern würden dann nicht stimmen.
+- Portgruppe: Fielen zwei Ports einer Gruppe gleichzeitig aus (z. B. derselbe TNC-Rechner), konnten beide
+  Port-Threads für immer hängen bleiben. Das Speichern der Gruppen wartet nicht mehr auf einen Port, dessen
+  Senden hängt. Kommt der eigentliche Primärport zurück, während über den Ersatz-Port noch Verbindungen laufen,
+  übernimmt er erst, wenn diese beendet sind (vorher brach er sie mit DM ab).
+- Portgruppe: Das alte Dual-Port-Fenster überschreibt beim Speichern keine Gruppe mehr, die es nicht darstellen
+  kann (mehr als 2 Ports, nur Empfang, feste Sendeports je Station). RX-Echo leitet doppelt gehörte und eigene
+  Frames nicht mehr weiter, und eine RX-Echo-Regel zwischen Ports derselben Gruppe ist abgeschaltet (Warnung im
+  Log). Grenze der Sendesperre: Sie rechnet mit der geschätzten Sendezeit (Baudrate, TXD, Tail). Ein TNC, der
+  wegen Kanalbelegung später tastet, ist nur durch die Schutzzeit (Vorgabe 150 ms, bis 2 s) abgedeckt.
+- Portgruppe: Nach dem Neustart oder Schließen eines Mitgliedsports (z. B. beim Speichern der Port-Einstellungen)
+  zerfiel die Gruppe, und die Ports konnten gleichzeitig senden. Jetzt bleiben die übrigen Ports eine Gruppe,
+  der neu gestartete Port kommt wieder dazu, und die Sendesperre bleibt dabei erhalten. Läuft ein Mitglied
+  nicht, arbeiten die anderen als Gruppe weiter; fehlt der Primärport, übernimmt der nächste sendefähige
+  Port. Eine kaputte Gruppen-Einstellung hält den Start nicht mehr an. Ein gelöschter Port wird aus seiner
+  Gruppe entfernt.
+- Portgruppe (bisher Dual-Port): Hörten beide Ports dasselbe Frame, zählte die MH-Liste Pakete und Bytes doppelt
+  und zeigte als Port den, der es SPÄTER brachte (Auto-TX „Last-RX“ wählte so den langsameren Empfänger).
+  Die zweite Kopie zählt jetzt nur noch in der Port-Statistik.
+- Portgruppe (bisher Dual-Port): Frames, die nur ein anderer Port der Gruppe empfing, wurden im Thread dieses
+  Ports verarbeitet, gleichzeitig mit dem Primärport an derselben Verbindung. Jetzt verarbeitet nur noch der
+  Primärport (seltene Zählerfehler/REJ bei gleichzeitigem Empfang auf beiden Ports).
 - Dual-Port-Einstellungen: Bei eingeschaltetem Auto-TX zeigte die Modus-Auswahl „True“ und beim Speichern wurde
   aus Last-RX First-RX. Löschen einer Gruppe ab Port 10 traf die falsche Gruppe. Ein Port kann jetzt nur noch in
   einer Gruppe stecken (sonst Hinweis im Monitor).
@@ -237,6 +344,11 @@ Fixes:
   Baken, Digi, I-Gate je Richtung mit Zählern der letzten 10 Minuten).
 - APRS: aprs_state() zeigt geänderte Baken auch ohne Neuinitialisierung (spätestens nach 10 s);
   ein Verbindungsabbruch beim Senden an APRS-IS kann keinen AttributeError in anderen Threads mehr auslösen.
+- APRS: Laufzeitdaten (Stationsliste, I-Gate-Liste, Tracer, Nachrichten) liegen jetzt in
+  data/aprs_runtime.popt statt in popt_cfg.popt; der Autosave schreibt sie im Hintergrund und nur bei Änderung.
+  Beim ersten Start werden sie einmalig übernommen (mit Sicherung). Stationen, die 30 Tage Betriebszeit lang nicht
+  gehört wurden, werden entfernt (Einstellung aprs_node_keep_days, 0 = nie); Zeiten, in denen PoPT aus war,
+  zählen nicht mit.
 - OSM-Tiles werden wieder geladen
   Ursache war ein zu generischer User-Agent ("TkinterMapView"),
   der von den OpenStreetMap-Servern blockiert wurde.
@@ -347,6 +459,19 @@ Optimierung/Änderungen:
 - Beenden: Warten auf Port-Threads und übrige Threads ist begrenzt (Port 10 s, Threads 30 s),
   PoPT hängt nicht mehr, wenn ein Gerät nicht schließt. Dienste (z. B. BBS-Forward) beenden
   ihre Arbeit vor dem Beenden und vor dem Neustart eines Ports (höchstens 5 s).
+- Port-Einstellungen: Ein Port startet beim Speichern nur noch neu, wenn es nötig ist. Name und
+  Monitorfarben gelten sofort; Ports, die Werte live übernehmen können (zuerst Telnet), bleiben
+  mit ihren Verbindungen bestehen. Muss ein Port neu starten, werden nur seine eigenen
+  Verbindungen getrennt, nicht mehr die aller Ports. Neuer Name und neue Monitorfarben werden
+  nach dem Speichern sofort angezeigt (auch wenn nur eine Farbe geändert wurde). Startet ein
+  Multi-CH-TNC-Master neu, werden seine Slave-Ports vorher geschlossen und danach wieder gestartet
+  (vorher blieben sie ohne Gerät). Port-Neustarts laufen nacheinander.
+- Datenbank (SQLite): Nachtjob für Sicherung und Prüfung. Im Nachtfenster ab der eingestellten
+  Zeit (Vorgabe 03:30, 4 Stunden lang) einmal täglich eine Sicherung im laufenden Betrieb mit
+  Rotation (3 tägliche, 2 wöchentliche, mindestens 1), einmal wöchentlich (Vorgabe Sonntag) ein
+  quick_check. Außerhalb des Fensters wird nichts nachgeholt. Ab Werk ist nur die Prüfung an, die
+  Sicherung aus. Nicht in den ersten 10 Minuten nach dem Start; je Ergebnis eine Log-Zeile,
+  Fehler einmal als ERROR. Bei MySQL läuft nichts.
 - CLI-Rechte: Neue CLI-Befehle kommen bei bestehenden Installationen automatisch in die
   gespeicherten Rechtestufen 'basic' und 'extended' (einmal je Version, Hinweis im Log).
   Befehle, die der Sysop dort entfernt hat, bleiben entfernt.
@@ -363,6 +488,25 @@ Optimierung/Änderungen:
 - Handbuch DE/EN/NL: Dual Port – Hinweis auf bekannten Fehler G1 (Auto-TX-Modus nach Speichern).
 - Handbuch DE/EN/NL: L2 nach REJ, Timer T1/T2 bei AXIP, Statistik je Port und Laufzeit je Link
   (Bereich Routing), awdark; Hinweis G1 entfernt (mit D0 behoben); NL: Systemschema-Texte jetzt niederländisch.
+- Installation (doc/Scripts): Installer verlangt Python 3.10 mit klarer Meldung, bricht als root ab, nutzt einen
+  vorhandenen PoPT-Ordner statt eines zweiten Klons, apt-get update, schlanke Paketliste (ohne Pillow/matplotlib
+  aus apt), start_popt.sh reicht Argumente durch (--nogui), Desktop-Ordner über xdg-user-dir, notify-send
+  bricht über SSH nicht mehr ab, awthemes nur mit passender SHA-256. DE und EN sind eine Logik (nur INST_LANG).
+- update_popt.sh liegt jetzt im Repo (doc/Scripts) und wird bei jedem Update erneuert: zuerst Datensicherung
+  von data/ nach backups/ (die letzten 5), dann git (nur Fast-Forward, Abbruch bei lokalen Änderungen), erst
+  danach das venv (wird nur bei neuer Python-Version neu gebaut); alte venv_backup_* werden entfernt. Menü
+  master / ai-dev, bei ai-dev -> master Warnung.
+- popt.service: venv-Python statt System-Python, eigener Dienstbenutzer, gehärtet (ProtectSystem, NoNewPrivileges
+  u. a.), Hinweise zu dialout, gpio, TUN und Capabilities.
+- exportUserDBtoCSV.py liest data/UserDB.json und exportiert nur freigegebene Felder (Whitelist).
+- requirements.txt: Pillow 12 nur ab Python 3.10, darunter Pillow 10.4–11 (Code bleibt 3.8-fähig); numpy
+  ausdrücklich. .gitignore: venv, Backups, Start-/Update-Skript, data/bbs/, data/popt_cfg.json.
+- popt.service (Review R17): ProtectClock entfernt (sperrte über DeviceAllow KISS-tty, TUN und GPIO), UMask=0077,
+  keine Capabilities (CapabilityBoundingSet= leer), ProtectProc, SystemCallArchitectures; Installation nach
+  /opt/popt und Update-Weg im Kopf beschrieben. Neu: popt-tun.service legt das TUN-Gerät beim Booten an.
+- update_popt.sh bricht ab, wenn PoPT oder der Dienst läuft; Datensicherungen nur für den Besitzer lesbar.
+  Installer warnt, wenn die PoPT-Version noch kein update_popt.sh hat; awthemes-Archive mit Links werden
+  abgelehnt. exportUserDBtoCSV.py schützt vor Formeln in Tabellenkalkulationen.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
@@ -482,7 +626,9 @@ Neue Implementierungen / Funktionen:
   (ab Werk nur melden).
 - Statistik: neuer Bereich "Sicherheit" im Statistikfenster – Ereignisse je Gruppe und je Dienst,
   Verbindungen, Sperren, Alarme, Tagesprofil, Tabellen (Ereignisarten, Dienste, Sperren je Regel,
-  häufigste Hosts nur maskiert, Traffic). Nur für den Sysop.
+  häufigste Hosts nur maskiert, Traffic). Nur für den Sysop. Sperren als Balken; die Hosttabelle
+  zählt die neuesten Ereignisse (bei sehr vielen begrenzt, die Summenzeile sagt es), "jetzt gesperrt"
+  berücksichtigt auch Netzsperren; die Zahl aktiver Sperren ist auch über 2000 richtig.
 - Sicherheit: Der MCast-Server meldet sich beim Sicherheitssystem an; das Systemschema zeigt seine
   Schutzleitung auch ohne Ereignisse.
 - Sicherheit: Reiter "Schema" im Sicherheitsfenster (nach "Übersicht"): Systemschema mit den
@@ -649,6 +795,27 @@ Neue Implementierungen / Funktionen:
   mehrdeutig/nicht erlaubt). Schalter log_cfg 'cmd_log', Standard an; nicht im Hauptlog.
   Freitext und SYS nur als Länge, IPs/Hosts maskiert, nie SYS-Antworten oder Nachrichtentexte.
   Das Sicherheitssystem kann die Ereignisse auswerten.
+- User-DB: USER <call> und UDB zeigen fremden Stationen nur noch öffentliche Felder (Name, QTH,
+  Locator, PLZ, Land, Home-BBS, Typ, Software, Web) aus einer festen Freigabeliste der User-DB.
+  Personendaten kommen bei Rufzeichen mit SSID vom Basisrufzeichen. Die Entfernung erscheint nur,
+  wenn eigener und fremder Locator plausibel sind. Der Sysop sieht zusätzlich die privaten
+  Felder, nie Passwörter. Die Suche UDB <präfix>* zeigt höchstens 20 Treffer.
+- Rechte: Eine SSID ohne eigene Rechte bekommt die Rechte des Basisrufzeichens. Bisher galt für
+  eine Station, die einmal mit SSID gehört wurde, auf dieser SSID weiter das Standard-Level, auch
+  wenn der Sysop das Basisrufzeichen beschränkt hatte. Ausdrücklich gesetzte Rechte einer SSID
+  bleiben unverändert. Die Sperre des Basisrufzeichens gilt für alle SSIDs, ebenso ein Eintrag der
+  globalen Sperrliste. Das PRP-Passwort gilt für das Basisrufzeichen. Leere Rechte ('' bzw. {})
+  gelten als nicht gesetzt (bisher: 'guest'). Der Rechte-Reiter speichert das Level, das ein Eintrag
+  ohnehin erben würde (Standard-Level bzw. Level des Basisrufzeichens), als "nicht gesetzt".
+- Rechte-Editor: Das Level 'guest' lässt sich nicht mehr löschen oder umbenennen (danach scheiterte
+  jede Rechteprüfung). Fehlt ein Level, gilt 'guest', ohne 'guest' gelten keine Rechte. Beim
+  Umbenennen zieht das Standard-Level mit, User-DB und Konfiguration werden sofort gespeichert und
+  die geänderten Einträge angezeigt. Beim Löschen zeigt die Rückfrage die betroffenen Einträge; sie
+  bekommen danach die Rechte des Basisrufzeichens bzw. das Standard-Level.
+- PRP-Admin: SET_USERDB setzt nur noch die Felder, die der Editor liest, mit Typprüfung; Rechte,
+  Passwörter, Zugangsdaten und Rufzeichen-Felder sind nicht mehr fernschreibbar.
+- User-DB: "Sysop-Daten übernehmen" kopiert keine Rechte, Sperre, Passwörter und Zugangsdaten mehr
+  auf Node-/BBS-Einträge.
 
 ###########################################################################################################
 ###########################################################################################################

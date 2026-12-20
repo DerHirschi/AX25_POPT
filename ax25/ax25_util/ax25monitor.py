@@ -11,6 +11,42 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import try_decode
 
 
+def eax_mon_view(ax25_frame_conf: dict):
+    """
+    (conf, marker) for the monitor. A frame whose source SSID has bit 0x40 cleared belongs to a
+    modulo-128 connection of other stations (PE1CHL): its control field has two octets. The codec
+    keeps the modulo-8 reading for L2 and adds the modulo-128 reading as conf['eax']; the monitor
+    shows that one. Marker: ' [EAX]', ' [EAX?]' (I/S frame with the bit cleared whose bytes do not
+    fit modulo 128), ' [DAMA]'. U frames keep one control octet at modulo 128 too: their modulo-8
+    reading is right, they get ' [EAX]' without a second reading.
+    """
+    marker = ''
+    if 'eax' in ax25_frame_conf:
+        view = ax25_frame_conf.get('eax')
+        if view:
+            ax25_frame_conf = dict(ax25_frame_conf)
+            ax25_frame_conf.update(
+                ctl_mon_str=view.get('mon_str', ''),
+                ctl_hex=view.get('ctl_hex', ''),
+                ctl_nr=view.get('nr', -1),
+                ctl_ns=view.get('ns', -1),
+                ctl_pf=view.get('pf', False),
+                pid_hex=view.get('pid_hex', '0x0'),
+                pid_flag=view.get('pid_flag', ''),
+                payload=view.get('payload', b''),
+                payload_len=view.get('payload_len', 0),
+                netrom_cfg=view.get('netrom_cfg', {}),
+            )
+            marker += ' [EAX]'
+        elif ax25_frame_conf.get('ctl_type') in ('I', 'S'):
+            marker += ' [EAX?]'
+        else:
+            marker += ' [EAX]'
+    if ax25_frame_conf.get('dama'):
+        marker += ' [DAMA]'
+    return ax25_frame_conf, marker
+
+
 def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
     """
     mon_cfg     = {
@@ -33,12 +69,13 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
     # port_name   = port_cfg.get('parm_PortName', '')
     own_loc     = POPT_CFG.get_guiCFG_locator()
 
+    ax25_frame_conf, eax_marker = eax_mon_view(ax25_frame_conf)
     hex_str     = ''
     aprs_data   = ''
     ctl_flag    = ax25_frame_conf.get('ctl_flag', '')
     ctl_cmd     = ax25_frame_conf.get('ctl_cmd', '')
     ctl_hex     = ax25_frame_conf.get('ctl_hex', '')
-    ctl_mon_str = ax25_frame_conf.get('ctl_mon_str', '')
+    ctl_mon_str = ax25_frame_conf.get('ctl_mon_str', '') + eax_marker
     pid_flag    = ax25_frame_conf.get('pid_flag', '')
     pid_hex     = ax25_frame_conf.get('pid_hex', '')
     from_call   = ax25_frame_conf.get('from_call_str', '')
@@ -246,10 +283,11 @@ def cli_monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
 
     decoding     = mon_cfg.get('decoding' , 'Auto')
 
+    ax25_frame_conf, eax_marker = eax_mon_view(ax25_frame_conf)
     #ctl_flag    = ax25_frame_conf.get('ctl_flag', '')
     ctl_cmd     = ax25_frame_conf.get('ctl_cmd', '')
     ctl_hex     = ax25_frame_conf.get('ctl_hex', '')
-    ctl_mon_str = ax25_frame_conf.get('ctl_mon_str', '')
+    ctl_mon_str = ax25_frame_conf.get('ctl_mon_str', '') + eax_marker
     pid_flag    = ax25_frame_conf.get('pid_flag', '')
     pid_hex     = ax25_frame_conf.get('pid_hex', '')
     from_call   = ax25_frame_conf.get('from_call_str', '')

@@ -1,7 +1,9 @@
 from cfg.popt_config import POPT_CFG
-from poptGPIO.gpio_fnc import is_gpio_device, set_gpio_dir, setup_gpio, set_gpio_val, close_gpio, get_gpio_val
+from poptGPIO.gpio_fnc import is_gpio_device, set_gpio_dir, setup_gpio, set_gpio_val, close_gpio, get_gpio_val, \
+    get_sysfs_gpio_base
 from poptGPIO.pinctl_fnc import is_pinctrl_device, set_pinctrl_dir, set_pinctrl_val, get_pinctrl_val
 from cfg.logger_config import logger
+from poptGPIO.poptGPIO_fnc import PIN_VALUE_DEFAULT
 from poptGPIO.poptGPIO_fnc import GPIO_DXAlarmOUT, GPIO_ConnAlarmOUT, GPIO_PMSAlarmOUT, GPIO_APRS_PMAlarmOUT, \
     GPIO_SYSOP_AlarmOUT
 
@@ -16,6 +18,8 @@ class poptGPIO_main:
             logger.warning(self._logTag + f"No GPIO Device found !")
             logger.warning(self._logTag + "Init failed !")
             raise IOError('No GPIO Device found !')
+        if not self._is_pinctrl:
+            self._warn_sysfs_base()
 
         ##################################
         self._is_pms_alarm      = False
@@ -36,11 +40,20 @@ class poptGPIO_main:
             sysop_alarm     =GPIO_SYSOP_AlarmOUT,
             #custom_cli_cmd  =GPIO_CUSTOM_CLI_CMD,
         )
-        self._gpio_task_q = []
+        self._gpio_task_q = []          # [(pin_name, task)] - at most one entry per pin (G2)
         self._gpio_tasks  = {}
         self._init_tasker_fm_conf()
 
         logger.info(self._logTag + "Init done..")
+
+    def _warn_sysfs_base(self):
+        """ G4: since kernel 6.6 the sysfs number of a Pi GPIO is BCM + chip base (mostly 512).
+        The config holds BCM numbers, so sysfs access would hit the wrong (or no) line. """
+        base = get_sysfs_gpio_base()
+        if base:
+            logger.warning(self._logTag + f"sysfs GPIO chip base is {base}, not 0 (kernel >= 6.6). "
+                                          f"Pin numbers are BCM numbers - sysfs access may fail or hit "
+                                          f"other lines. Install 'pinctrl' (Raspberry Pi OS) to use it instead.")
 
     def _init_fm_conf(self):
         logger.info(self._logTag + "Init Pins fm Config..")
@@ -88,7 +101,7 @@ class poptGPIO_main:
     def gpio_tasker_q(self):
         if not self._gpio_task_q:
             return False
-        task = self._gpio_task_q.pop(0)
+        _pin_name, task = self._gpio_task_q.pop(0)
         task()
         return True
 
@@ -103,7 +116,11 @@ class poptGPIO_main:
                 del self._gpio_tasks[pin_name]
                 continue
             if hasattr(pin_fnc, 'gpioFNC_tasker'):
-                self._gpio_task_q.append(pin_fnc.gpioFNC_tasker)
+                # G2: one pending task per pin. The queue is drained one task per core loop
+                # (0.1 s with GUI, 0.25 s without); appending every 0.5 s per pin let it grow
+                # without bound from 3 pins on (6 with GUI).
+                if not any(name == pin_name for name, _task in self._gpio_task_q):
+                    self._gpio_task_q.append((pin_name, pin_fnc.gpioFNC_tasker))
             else:
                 del self._gpio_tasks[pin_name]
                 continue
@@ -137,7 +154,7 @@ class poptGPIO_main:
     def _setup_pinctrl_pin(self, pin_conf: dict):
         pin = pin_conf.get('pin', 0)
         pin_dir_in = pin_conf.get('pin_dir_in', False)
-        value = pin_conf.get('value', True)
+        value = pin_conf.get('value', PIN_VALUE_DEFAULT)
         res = set_pinctrl_dir(pin, pin_dir_in)
         # time.sleep(0.05)
         if not res:
@@ -152,7 +169,7 @@ class poptGPIO_main:
     def _setup_gpio_pin(self, pin_conf: dict):
         pin = pin_conf.get('pin', 0)
         pin_dir_in = pin_conf.get('pin_dir_in', False)
-        value = pin_conf.get('value', True)
+        value = pin_conf.get('value', PIN_VALUE_DEFAULT)
         res = setup_gpio(pin)
         if not res:
             logger.error(self._logTag + f"_setup_gpio_pin, setup_gpio(): {res}")
@@ -244,8 +261,31 @@ class poptGPIO_main:
         self._is_sysop_alarm = bool(alarm)
 
     #####################################################################
+    def _reset_outputs(self):
+        """ G5: set every output pin that was set up back to its rest value (config 'value', the
+        state it got at init) before PoPT ends, so an alarm LED/relay does not stay on.
+        Pin option 'reset_on_close': False keeps the last state. """
+        for pin_name, pin_conf in dict(self._pin_cfg).items():
+            if pin_conf.get('pin_dir_in', False):
+                continue
+            if not pin_conf.get('reset_on_close', True):
+                continue
+            rest = pin_conf.get('value', PIN_VALUE_DEFAULT)
+            if rest is None:
+                continue
+            try:
+                ok = self.set_pin_val(pin_conf.get('pin', 0), bool(rest))
+            except IOError as e:
+                ok = False
+                logger.error(f"{self._logTag}reset {pin_name}: {e}")
+            if not ok:
+                logger.warning(self._logTag + f"CLosing GPIO - {pin_name}: rest value not set")
+
     def close_gpio_pins(self):
         logger.info(self._logTag + "CLosing GPIO")
+        self._gpio_task_q = []
+        self._gpio_tasks  = {}
+        self._reset_outputs()
         if self._is_pinctrl:
             logger.info(self._logTag + f"CLosing GPIO done ! pinctrl: {self._is_pinctrl}")
             return True
