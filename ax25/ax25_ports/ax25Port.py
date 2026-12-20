@@ -1518,6 +1518,9 @@ class AX25Port(object):
             self._disco_now(conn, hard)
             return
         self._disco_requests.append((conn, bool(hard)))
+        if not getattr(self, '_loop_is_running', False):
+            # the loop ended between the check and the append: nobody else takes it (review R22a)
+            self._disco_drain()
 
     def _disco_drain(self):
         queue = self._disco_requests
@@ -1714,6 +1717,9 @@ class AX25Port(object):
             # idle: a longer pause (TX from other threads waits at most LOOP_IDLE_SLEEP_S, << TXD)
             idle = 0 if active else idle + 1
             time.sleep(LOOP_SLEEP_S if idle < LOOP_IDLE_ROUNDS else LOOP_IDLE_SLEEP_S)
+        if getattr(self, '_disco_requests', None):
+            # requests queued while the loop ended: done here, not left behind (review R22a)
+            self._disco_drain()
 
     ##########################################################
     # Port/Connection Tasker
