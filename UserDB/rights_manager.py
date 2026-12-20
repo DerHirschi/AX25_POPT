@@ -47,6 +47,34 @@ def rights_to_store(user_db, call_str: str, chosen):
     return chosen
 
 
+def blocked_reason(call_str: str, user_db=None, global_rights=None) -> str:
+    """ Why a station is blocked: '' = not blocked, 'block_list' = global block list (the call or its base
+    call), 'user_db' = blocked flag on the base call's entry or the call's own entry.
+    No global PRP switch, no PRP answer - one check for PRP, telnet, BBS web and GUI login. """
+    call = str(call_str or '').upper()
+    if not call:
+        return ''
+    base_call = _base_call_of(call)
+    if global_rights is None:
+        global_rights = POPT_CFG.global_rights
+    block_list = [str(c).upper() for c in (global_rights.get('block_list') or [])]
+    if call in block_list or base_call in block_list:
+        return 'block_list'
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    for key in (base_call, call):
+        entry = user_db.get_entry(key, add_new=False)
+        if entry and bool(getattr(entry, 'blocked', False)):
+            return 'user_db'
+    return ''
+
+
+def is_blocked(call_str: str, user_db=None, global_rights=None) -> bool:
+    """ True if the station must not get access (see blocked_reason). Defaults: USER_DB, POPT_CFG. """
+    return bool(blocked_reason(call_str, user_db, global_rights))
+
+
 def _base_call_of(call_str: str) -> str:
     return call_tuple_fm_call_str(str(call_str or ''))[0]
 
@@ -127,20 +155,21 @@ class PRPRightsManager:
             #self._send_denied_response("Remote access globally disabled")
             return False
 
-        # U8 / F6: an entry of the block list also blocks all SSIDs of that call
-        block_list = [str(c).upper() for c in self._global_rights.get('block_list', [])]
-        if call_str.upper() in block_list or self._base_call(call_str) in block_list:
+        # U8 / F6: the block list and the base call's flag also block all SSIDs (one check: blocked_reason)
+        reason = blocked_reason(call_str, self._user_db, self._global_rights)
+        if reason == 'block_list':
             logger.info(f"PoPT Rights: Remote blockiert (globale Blockliste): {call_str}")
             self._send_denied_response("Blocked by global blocklist")
             return False
-
-        # User-spezifische Blockierung (gekapselt); U8: the base call's flag counts for every SSID
-        if self._is_blocked_in_db(call_str):
+        if reason:
             logger.info(f"PoPT Rights: Remote blockiert (User-DB): {call_str}")
             self._send_denied_response("Blocked in user database")
             return False
 
         return True
+
+    def is_blocked(self, call_str: str) -> bool:
+        return bool(blocked_reason(call_str, self._user_db, self._global_rights))
 
     def is_function_allowed(self, call_str: str, function: str):
         """Prüft eine spezifische Funktion (z. B. 'remote_monitor')"""
@@ -353,10 +382,6 @@ class PRPRightsManager:
         base = self._user_db.get_entry(self._base_call(call_str), add_new=False)
         entry = self._user_db.get_entry(call_str, add_new=False)
         return base or None, entry or None
-
-    def _is_blocked_in_db(self, call_str: str) -> bool:
-        base, entry = self._rights_entries(call_str)
-        return any(bool(getattr(src, 'blocked', False)) for src in (base, entry) if src is not None)
 
     def _get_user_level(self, call_str: str):
         """Holt Level oder custom Dict aus User-DB (gekapselt).
