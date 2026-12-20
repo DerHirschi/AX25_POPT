@@ -21,10 +21,12 @@ flags in FWD Q Tab
 SW  = (BBS is already receiving MSG fm other BBS) Try again on next connect. Still connected
 S=  = Send (BBS is already receiving MSG fm other BBS) Try again on next connect.
 """
+import threading
 import time
 from datetime import datetime
 
 from bbs.bbs_fwd_partner import partner_cfg, why_not_partner
+from bbs import bbs_web_notify
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, GET_MSG_STRUC, LF, CR, CNTRL_Z
 # from bbs.bbs_email_server import BBSMailServer
@@ -98,6 +100,8 @@ class BBS:
         # CTL / CONN / FWD-Q
         self._fwd_connections       = []   # Connects using FWD Port
         self._fwd_alarm_state       = None # last state sent to the FWD icon (None: unknown)
+        self._web_pn_q              = []   # (call, event, info) from the BBS-Web thread (web_notify)
+        self._web_pn_lock           = threading.Lock()
         # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
@@ -300,6 +304,7 @@ class BBS:
     def main_cron(self):
         """ 2 Sec. called fm PortInit Loop """
         self._prune_dead_fwd_conns()
+        self._web_pn_task()
         if self._pms_cfg_hasChanged:
             if self._reinit():
                 return
@@ -399,6 +404,63 @@ class BBS:
         BBS_LOG.info(log_tag + f"MID: {mid}")
         BBS_LOG.info(log_tag + f"Msg: {msg}")
         self._port_handler.api.set_pmsMailAlarm()
+
+    #############################################
+    # System PN to a user (BBS-Web, DEV-Web B-0230)
+    WEB_PN_Q_MAX = 50
+
+    def web_notify(self, call: str, event: str, info=None):
+        """ notify hook of web/register.py: (call, event, info) -> PN to the owner of the web account.
+            Called from the web thread: only queued here, written by main_cron (2 s). Never raises. """
+        try:
+            with self._web_pn_lock:
+                if len(self._web_pn_q) >= self.WEB_PN_Q_MAX:
+                    BBS_LOG.warning(self._logTag + 'Web PN queue full, PN dropped')
+                    return
+                self._web_pn_q.append((str(call or ''), str(event or ''), dict(info or {})))
+        except Exception as ex:
+            logger.error(self._logTag + f'web_notify: {ex!r}')
+
+    def _web_pn_task(self):
+        if not getattr(self, '_web_pn_q', None):
+            return
+        with self._web_pn_lock:
+            todo, self._web_pn_q[:] = list(self._web_pn_q), []
+        for call, event, info in todo:
+            try:
+                base = call.upper().split('-')[0]
+                pn = bbs_web_notify.build_pn(event, base, info, self._user_lang(base))
+                if pn is None:
+                    BBS_LOG.warning(self._logTag + f'Web PN: unknown event {event!r} for {base}')
+                    continue
+                self.send_user_pn(base, pn[0], pn[1])
+            except Exception as ex:
+                logger.error(self._logTag + f'Web PN to {call}: {ex!r}')
+
+    def _user_lang(self, call: str) -> str:
+        try:
+            ent = self.get_userDB().get_entry(call, add_new=False)
+            return bbs_web_notify.LANG_BY_INDEX.get(int(getattr(ent, 'Language', 1)), 'en')
+        except Exception:
+            return 'en'
+
+    def send_user_pn(self, call: str, topic: str, msg: str):
+        """ Local system PN from the BBS to `call` (like send_sysop_msg). """
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(
+            message_type    = 'P',
+            sender          = str(self._pms_cfg.get('user', '')),
+            sender_bbs      = str(self._own_bbs_address),
+            receiver        = str(call).upper(),
+            recipient_bbs   = '',
+            subject         = str(topic)[:79],
+            msg             = msg.encode('UTF-8', 'ignore').replace(LF, CR),
+            flag            = 'S+'
+        ))
+        mid = self.new_msg(out_msg)
+        self.add_local_msg_to_fwd_by_id(mid=mid)
+        BBS_LOG.info(self._logTag + f'System PN to {call}: {topic} (MID {mid})')
+        return mid
 
     #############################################
     # Add preconfigured Mail to the system

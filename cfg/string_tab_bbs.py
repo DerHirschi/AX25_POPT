@@ -47,6 +47,12 @@ _DE_EN = {
     'bbs_fwd_sf_pw_hint': ('Passwort = BBS-Passwort des Partners in der UserDB',
                            "Password = the partner's BBS password in the UserDB"),
     'bbs_fwd_in_l4': ('Forward auch über NET/ROM-L4 annehmen', 'Accept the forward over NET/ROM L4 too'),
+    # BOX command WEBCODE (BBS-Web W2, DEV-Web): own texts only where no web module answers
+    'cmd_webcode': ('Web-Anmeldung bestätigen (WEBCODE <Code>)', 'Confirm the web registration (WEBCODE <code>)'),
+    'bbs_webcode_off': ('\r # Web-Anmeldung per Funk ist abgeschaltet.\r',
+                        '\r # Web registration by radio is switched off.\r'),
+    'bbs_webcode_way': ('\r # WEBCODE nur über Funk oder Telnet mit Passwort.\r',
+                        '\r # WEBCODE only over radio or Telnet with password.\r'),
     'bbs_alter_pw_short': ('\r # Für BAYCOM mind. 5 Zeichen ohne Leerzeichen nötig.\r',
                            '\r # BAYCOM needs at least 5 characters without blanks.\r'),
 }
