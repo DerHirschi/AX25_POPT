@@ -120,7 +120,8 @@ Neu:
 - Statistikfenster: neuer Bereich „Portgruppen“. „Ports der Gruppe“ zeigt je Port, wie viel er empfangen hat,
   was er zuerst hatte, Doppel, Echos und was nur dieser Port gehört hat (lohnt sich die Antenne?). „Gehört auf“
   zeigt je Station, auf welchem Port sie wie oft und wann zuletzt gehört wurde und über welchen Port PoPT ihr
-  sendet. Nur Stand jetzt (seit Start bzw. 24 h), kein Verlauf. Summenzeilen der Tabellen sind übersetzt.
+  sendet. Die Ansicht „Verlauf je Port“ zeigt je Stunde (48 h), wie viel jeder Port empfangen, zuerst und
+  allein gehört hat. Summenzeilen der Tabellen sind übersetzt.
 - Statistik-Hub (für Entwickler): hub.lookup() liefert wie cached() das letzte Ergebnis und dazu, ob noch ein
   Rückruf kommt; Fenster brauchen dann keine Fristen für ausstehende Aufträge.
 - Die übrigen Diagrammfenster (alter APRS-Wetterplot, Routing-Statistik, MH-Verbindungspfade, BBS-Weiterleitung)

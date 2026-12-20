@@ -168,21 +168,26 @@ busy_pct_peak_10s, busy_basis ('rx' bis S2c), baud. public = True.
 
 Anbieter 'portgroup' (core/statistics/portgroup_provider.py, D3, order 15)
   Wer wird auf welchem Port einer Portgruppe gehört (DEV-AX25,
-  ax25/ax25_ports/port_group.py). Nur Zustand JETZT: Tabellen und KPIs nur
-  für einen Zeitraum, der jetzt endet (sonst None / keine KPIs).
+  ax25/ax25_ports/port_group.py). Tabellen und KPIs nur für einen Zeitraum,
+  der jetzt endet (sonst None / keine KPIs); Verlauf aus history().
   Quelle: port_manager.get_port_groups() -> {Hauptport: PortGroup}
     snapshot()     name, primary, tx_mode, stations, members [{port, rx,
                    first, dup, echo, only_here, tx, rx_only}]
     station_rows() [{call, ports {port: frames}, first {port: n},
                    only_here {port: n}, last_port, tx_port, tx_reason,
                    age_s, last_s {port: s} (optional)}]
+    history()      optional (D3 F1): [{hour_ts, ports {port: {rx, first,
+                   dup, only_here}}}] älteste zuerst, 48 h; Stunden ohne
+                   Frames fehlen und werden ab der ältesten Stunde als 0 gezeigt
   Ohne last_s hat nur der zuletzt hörende Port eine Zeit.
-  Entitäten: group (Hauptport, Name), station (Rufzeichen).
+  Metriken (Stunde/Tag, Entität member = Port-ID): rx, first, dup,
+  only_here (counter); ohne history(): keine Reihen.
+  Entitäten: group (Hauptport, Name), station (Rufzeichen), member (Port).
   Tabellen: members (Zähler je Port, * = Hauptport, (RX) = nur Empfang),
   member_hist, stations (je Station und Port: Frames, zuerst hier, nur
   hier, zuletzt vor s, sendet hierüber = stat_pg_tx_<Grund>, ◀ = zuletzt
   gehört), station_ports (Histogramm). KPIs groups, stations,
-  only_here_pct. Ansichten: Ports der Gruppe, Gehört auf.
+  only_here_pct. Ansichten: Ports der Gruppe, Verlauf je Port, Gehört auf.
   snapshot().state['portgroup'][Hauptport]: name, tx_mode, stations,
   members {port: {rx, first, dup, echo, only_here, tx}}. public = True.
   Ohne aktive Gruppe: available() = (False, 'stat_no_portgroup').
