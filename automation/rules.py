@@ -169,6 +169,10 @@ def validate_rule(rule: dict) -> tuple:
             errors.append(f"action {idx + 1}: pin missing")
         elif kind == 'beacon' and not act.get('beacon_id'):
             errors.append(f"action {idx + 1}: beacon_id missing")
+        elif kind == 'aprs_beacon' and not act.get('from_call'):
+            errors.append(f"action {idx + 1}: from_call missing")
+        elif kind == 'automail' and not act.get('subject'):
+            errors.append(f"action {idx + 1}: subject missing")
         elif kind == 'var' and not _VAR_NAME.match(str(act.get('name', ''))):
             errors.append(f"action {idx + 1}: variable name must be 1-16 letters/digits/_ (no $)")
         elif kind == 'gpio_pulse' and not _finite(act.get('seconds', 1.0)):
@@ -184,12 +188,18 @@ def validate_rule(rule: dict) -> tuple:
         return errors + ['brake values must be numbers'], warnings
     if not (math.isfinite(interval) and math.isfinite(per_hour)):
         return errors + ['brake values must be finite numbers'], warnings
+    if not per_hour.is_integer():
+        errors.append('brake: sends per hour must be a whole number')
+    if not is_radio_rule(rule):
+        # review R21b: the brake only acts on radio actions; a local rule (GPIO, $Var, message)
+        # is never refused because of its brake values
+        return errors, warnings
     if interval < BRAKE_HARD_MIN or not 1 <= per_hour <= BRAKE_HARD_MAX_PER_HOUR:
         errors.append(f'brake cannot be switched off (interval at least {int(BRAKE_HARD_MIN)} s, '
                       f'1 to {BRAKE_HARD_MAX_PER_HOUR} per hour)')
     if rule.get('source') == 'remote' and interval < BRAKE_REMOTE_MIN:
         errors.append(f'from remote the brake interval is at least {int(BRAKE_REMOTE_MIN)} s')
-    elif interval < BRAKE_WARN_BELOW and is_radio_rule(rule):
+    elif interval < BRAKE_WARN_BELOW:
         warnings.append(f'brake interval under {int(BRAKE_WARN_BELOW)} s: risk of flooding the channel')
     return errors, warnings
 
