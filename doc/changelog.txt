@@ -573,6 +573,10 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- Sound: Ohne Audiogerät oder Abspieler gibt es keine Fehler mehr (eine Warnung im Log, dann still).
+  Sprachausgabe läuft in einem Hintergrund-Thread nacheinander, Google-Abruf mit 10 s Zeitlimit;
+  PoPT-Beenden wartet nicht mehr auf hängende Ansagen. Alarm-Klänge werden beim Beenden/Abschalten
+  gestoppt. Netzfehler schalten die Sprache nicht mehr still ab.
 - Abhängigkeiten: crcmod wird nicht mehr gebraucht; die Prüfsummen (AX.25/AXIP/KISS, SMACK)
   rechnet PoPT selbst (gleiche Werte, Vergleichstest gegen crcmod).
 - Logs: Der PoPT-Banner steht wieder oben in jeder Hauptlog-Datei (einmal je Start, mit

@@ -1,42 +1,65 @@
+"""
+PoPT sound: alarm sounds (WAV) and speech output.
+
+Public API (unchanged): SOUND singleton, master_sound_on / master_sprech_on, sound_play(), sprech(),
+the *_sound() shortcuts, sound_tasker(), close_sound(), get_sound_thread(), is_quit(), is_gTTS().
+
+Rules (PRIO 26 U1, DEV-Logs/berichte/ANALYSE_LIBS_SOUND.md):
+    - never raises into the caller: no player library or no audio device -> one WARNING, then silent (S1)
+    - speech runs in ONE daemon worker thread, one text after the other; gTTS with a timeout, so
+      closing PoPT never waits for the network (S2, S5, S6)
+    - every started sound is kept until it ends, close_sound() stops all of them (S8)
+"""
+import collections
+import logging
+import os
 import threading
+import time
 
 from sound.sound_const import CFG_sound_DICO, CFG_sound_CONN, CFG_sound_RX_BEEP, CFG_sound_BELL, CFG_sound_APRS_MAIL, \
     CFG_sound_BBS_MAIL
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
-from fnc.os_fnc import get_root_dir, is_linux, is_macos
+from fnc.os_fnc import get_root_dir
 
-# gTTS
+# gTTS (optional, online: Google)
 try:
     from gtts import gTTS
     GTTS_AVAILABLE = True
 except ImportError:
-    logger.info("gTTS ist nicht installiert – Sprachausgabe (Text-to-Speech) deaktiviert.")
-    logger.info("   → Installiere es mit: pip install gtts")
+    logger.info("Sound: gTTS not installed, speech output disabled (pip install gtts)")
     GTTS_AVAILABLE = False
     gTTS = None
-# playsound
-#from playsound3 import playsound
 
+# Player: playsound3, else the old playsound; none -> sound off (no exception at import, S1)
 try:
     from playsound3 import playsound
-except ImportError as e:
-    if is_linux() and not is_macos():
-        logger.info("Can't find playsound3. Using playsound instead.")
+except ImportError:
+    try:
         from playsound import playsound
-    else:
-        raise e
+        logger.info("Sound: playsound3 not found, using playsound")
+    except ImportError:
+        playsound = None
+        logger.warning("Sound: neither playsound3 nor playsound installed, sound output disabled")
+
+GTTS_TIMEOUT    = 10        # s, the Google request must never block closing PoPT (S2)
+SPEECH_Q_MAX    = 20        # texts waiting; older ones are dropped
+JOIN_TIMEOUT    = 2.0       # s, close_sound() waits at most this long for the speech worker
+_SPEECH_FILE    = os.path.join('data', 'speech.mp3')
 
 
 class POPT_Sound:
     def __init__(self):
         self._quit          = False
         self._root_dir      = get_root_dir()
-        self._root_dir      = self._root_dir.replace('/', '//')
 
-        self._speech_tasks  = []
-        self._bg_sound_th   = []    # Mixed/Multiple Sounds like Noty
-        self._sound_th      = None  # Blocked Sounds like speech
+        self._lock          = threading.Lock()
+        self._speech_q      = collections.deque()      # texts, prio ones in front
+        self._speech_event  = threading.Event()
+        self._speech_th     = None                     # the one speech worker (daemon)
+        self._speech_abort  = False                    # stop the running text (prio text or sound off)
+        self._sounds        = []                       # playing sound objects (playsound3: is_alive/stop)
 
         self._lang_tab = {
             0: 'de',
@@ -58,139 +81,160 @@ class POPT_Sound:
         self.master_sprech_on = guiCfg.get('gui_cfg_sprech', False)
 
     ##########################################
-    # Tasker
+    # Tasker (core tasker, 0.1 s)
     def sound_tasker(self):
         if self._quit:
             return False
-        self._sound_stop_tasker()
-        return self._speech_tasker_q()
-
-    def _sound_stop_tasker(self):
-        if self.master_sound_on:
-            return
-        if (
-            self._sound_th or
-            self._bg_sound_th,
-        ):
-            self._stop_all_sound()
-
-    def _speech_tasker_q(self):
-        if not self._speech_tasks:
-            return False
-        if not (
-                self.master_sound_on and
-                self.master_sprech_on
-        ):
-            self._speech_tasks = []
-            return False
-        if hasattr(self._sound_th, 'is_alive'):
-            if self._sound_th.is_alive():
-                return False
-        text  = self._speech_tasks.pop(0)
-        # sound = self._do_speech(text)
-        sound = threading.Thread(target=self._do_speech, args=(text,))
-        sound.start()
-        if hasattr(sound, 'is_alive'):
-            self._sound_th = sound
-        return True
-
-    def _add_speech_task(self, text, prio=False):
-        if prio:
-            sound = threading.Thread(target=self._do_speech, args=(text, ))
-            sound.start()
-            if hasattr(sound, 'is_alive'):
-                self._bg_sound_th.append(sound)
-            return
-        if text in self._speech_tasks:
-            return
-        self._speech_tasks.append(text)
-
-    ##########################################
-    def _do_speech(self, text: str):
-        global GTTS_AVAILABLE
-        if self._quit:
-            return None
-        if not GTTS_AVAILABLE:
-            return None
-
-        if not (
-                self.master_sprech_on and
-                self.master_sound_on  and
-                text
-        ):
-            return None
-
-        lang_cfg = self._get_speech_lang()
-        try:
-            tts = gTTS(text=text,
-                       lang=lang_cfg,
-                       slow=False)
-            tts.save('data/speech.mp3')
-        except Exception as ex:
-            logger.error(f"gTTS Error: {ex} – Sprachausgabe deaktiviert")
-            self.master_sprech_on = False
-            GTTS_AVAILABLE = False
-            return None
-        self._bg_sound_th.append(playsound(self._root_dir + '//data//speech.mp3', block=True))
-        return True
-
-    ##########################################
-    def sound_play(self, snd_file: str, prio=True):
-        if self._quit:
-            return False
+        self._prune_sounds()
         if not self.master_sound_on:
+            # S4: was 'if (a or b,):' - a tuple, always true
+            if self._sounds or self._speech_q or self._speech_busy():
+                self._stop_all_sound()
             return False
-        if prio:
-            playsound(snd_file, block=False)
-            return True
-        if hasattr(self._sound_th, 'is_alive'):
-            if self._sound_th.is_alive():
-                logger.warning("Sound: _sound_th still alive !!")
-                return False
-        sound = playsound(snd_file, block=False)
+        if not self.master_sprech_on and (self._speech_q or self._speech_busy()):
+            self._clear_speech()
+        return bool(self._speech_q)
+
+    ##########################################
+    # Playing
+    def _play(self, snd_file: str, block=False):
+        """ Starts a sound; never raises. Returns the sound object or None. """
+        if playsound is None:
+            return None
+        try:
+            sound = playsound(snd_file, block=block)
+        except Exception as ex:     # no audio backend/device, file missing, player error (S1)
+            log_throttled(logger, logging.WARNING, 'sound_play', f"Sound: playing {os.path.basename(snd_file)} "
+                                                                 f"failed: {type(ex).__name__}: {ex}")
+            return None
         if hasattr(sound, 'is_alive'):
-            self._sound_th = sound
-            return True
-        return False
+            with self._lock:
+                self._sounds.append(sound)
+        return sound
 
+    def _prune_sounds(self):
+        with self._lock:
+            self._sounds = [s for s in self._sounds if self._alive(s)]
+
+    @staticmethod
+    def _alive(sound) -> bool:
+        try:
+            return bool(sound.is_alive())
+        except Exception:
+            return False
+
+    @staticmethod
+    def _stop(sound):
+        try:
+            sound.stop()
+        except Exception as ex:
+            logger.debug(f"Sound: stop failed: {ex!r}")
+
+    def sound_play(self, snd_file: str, prio=True):
+        if self._quit or not self.master_sound_on:
+            return False
+        if not prio:
+            self._prune_sounds()
+            if self._sounds:
+                logger.debug("Sound: still playing, sound skipped")
+                return False
+        return self._play(snd_file, block=False) is not None
+
+    ##########################################
+    # Speech
     def sprech(self, text: str, wait=True):
-        global GTTS_AVAILABLE
-        if self._quit:
+        if self._quit or not GTTS_AVAILABLE:
             return False
-        if not GTTS_AVAILABLE:
-            return False
-
-        if not (
-            self.master_sprech_on and
-            self.master_sound_on  and
-            text
-        ):
+        if not (self.master_sprech_on and self.master_sound_on and text):
             return False
         if wait:
-            text = text.replace('\r', '\n')
-            text_line = text.split('\r')
-            for line in text_line:
-                line = line.replace('****', '*')
-                line = line.replace('***', '*')
-                line = line.replace('++++', '+')
-                line = line.replace('+++', '+')
-                line = line.replace('----', '-')
-                line = line.replace('---', '-')
-                line = line.replace('____', '_')
-                line = line.replace('___', '_')
-                line = line.replace('####', '#')
-                line = line.replace('###', '#')
-                line = line.replace('====', '=')
-                line = line.replace('===', '=')
-                line = line.replace('>>>', '>')
-                line = line.replace('<<<', '<')
-                self._add_speech_task(line, prio=False)
-
+            # S7: was replace('\r', '\n') and then split('\r') - never split
+            for line in text.replace('\r', '\n').split('\n'):
+                line = self._clean_line(line)
+                if line.strip():
+                    self._add_speech_task(line, prio=False)
             return True
-        text = text.replace('\n', '').replace('\r', '')
-        self._add_speech_task(text, prio=True)
+        self._add_speech_task(text.replace('\n', ' ').replace('\r', ' ').strip(), prio=True)
         return True
 
+    @staticmethod
+    def _clean_line(line: str) -> str:
+        for long, short in (('****', '*'), ('***', '*'), ('++++', '+'), ('+++', '+'), ('----', '-'), ('---', '-'),
+                            ('____', '_'), ('___', '_'), ('####', '#'), ('###', '#'), ('====', '='),
+                            ('===', '='), ('>>>', '>'), ('<<<', '<')):
+            line = line.replace(long, short)
+        return line
+
+    def _add_speech_task(self, text, prio=False):
+        if not text:
+            return
+        with self._lock:
+            if prio:
+                # in front, and the running normal text gives way (was: a parallel thread, S6)
+                self._speech_q.appendleft(text)
+                self._speech_abort = True
+            else:
+                if text in self._speech_q:
+                    return
+                self._speech_q.append(text)
+                while len(self._speech_q) > SPEECH_Q_MAX:
+                    self._speech_q.pop()
+        self._start_speech_worker()
+        self._speech_event.set()
+
+    def _start_speech_worker(self):
+        if self._speech_th is not None and self._speech_th.is_alive():
+            return
+        self._speech_th = threading.Thread(target=self._speech_worker, name='PoPT-Speech', daemon=True)
+        self._speech_th.start()
+
+    def _speech_busy(self) -> bool:
+        return self._speech_th is not None and self._speech_th.is_alive() and self._speech_event.is_set()
+
+    def _clear_speech(self):
+        with self._lock:
+            self._speech_q.clear()
+            self._speech_abort = True
+
+    def _speech_worker(self):
+        """ One text after the other; ends with close_sound() """
+        while not self._quit:
+            self._speech_event.wait(0.5)
+            with self._lock:
+                text = self._speech_q.popleft() if self._speech_q else None
+                self._speech_abort = False
+                if text is None:
+                    self._speech_event.clear()
+            if text is None or self._quit:
+                continue
+            try:
+                self._do_speech(text)
+            except Exception as ex:     # never let the worker die
+                logger.error(f"Sound: speech failed: {ex!r}", exc_info=True)
+
+    def _do_speech(self, text: str):
+        if self._quit or not GTTS_AVAILABLE:
+            return None
+        if not (self.master_sprech_on and self.master_sound_on and text):
+            return None
+        path = os.path.join(self._root_dir, _SPEECH_FILE)
+        try:
+            gTTS(text=text, lang=self._get_speech_lang(), slow=False, timeout=GTTS_TIMEOUT).save(path)
+        except Exception as ex:
+            # external cause (network, Google): WARNING, speech stays on and tries again with the next text
+            log_throttled(logger, logging.WARNING, 'sound_gtts', f"Sound: gTTS failed: {type(ex).__name__}: {ex}")
+            return None
+        sound = self._play(path, block=False)
+        if sound is None:
+            return None
+        while self._alive(sound):
+            if self._quit or self._speech_abort or not (self.master_sound_on and self.master_sprech_on):
+                self._stop(sound)
+                break
+            time.sleep(0.1)
+        return True
+
+    ##########################################
     def new_conn_sound(self):
         self.sound_play(self._root_dir + CFG_sound_CONN)
 
@@ -213,16 +257,24 @@ class POPT_Sound:
 
     # =======================================
     def _stop_all_sound(self):
-        for sound in self.get_sound_thread():
-            if hasattr(sound, 'stop'):
-                sound.stop()
+        self._clear_speech()
+        with self._lock:
+            sounds, self._sounds = self._sounds, []
+        for sound in sounds:
+            self._stop(sound)
 
     def get_sound_thread(self):
-        return [self._sound_th] + self._bg_sound_th
+        """ Speech worker and playing sounds (for the GUI thread collector) """
+        with self._lock:
+            return [th for th in [self._speech_th] if th is not None] + list(self._sounds)
 
     def close_sound(self):
         self._quit = True
         self._stop_all_sound()
+        self._speech_event.set()
+        th = self._speech_th
+        if th is not None and th.is_alive() and th is not threading.current_thread():
+            th.join(JOIN_TIMEOUT)
 
     def is_quit(self):
         return self._quit
@@ -230,5 +282,6 @@ class POPT_Sound:
     @staticmethod
     def is_gTTS():
         return GTTS_AVAILABLE
+
 
 SOUND = POPT_Sound()
