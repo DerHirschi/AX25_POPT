@@ -136,6 +136,18 @@ Grundregeln
       detail: nur kurze, JSON-fähige Werte (str, int, float, bool).
       Übliche Schlüssel: call, attempt, size, probe, reason.
 
+  sec.login_wait(service, call) -> float          (Review L25)
+      Sekunden, bis der nächste Login-Versuch von call geprüft werden darf
+      (0.0 = jetzt). Gespeist aus report(…, 'login_fail'|'login_ok',
+      call=…) – report_conn tut das –, je (Dienst, Grundrufzeichen ohne SSID;
+      alle SSIDs teilen eine Wartezeit), auch ohne IP
+      (Funk). Nach 5 Fehlversuchen 30 s, je weiterer Fehlversuch doppelt,
+      höchstens 15 min; nach 1 h ohne Fehlversuch vergessen. Wartezeit statt
+      harter Sperre (Rufzeichen sind fälschbar, N43f). Während der Wartezeit
+      den Versuch NICHT prüfen und NICHT als login_fail melden (die Wartezeit
+      würde sonst nie enden). Sysop: snapshot()['login_waits'],
+      admin.login_unlock(service, call) (mit Audit). 0.0, wenn das System aus ist.
+
   sec.audit(service, action, call='', ip='', **detail)
       Audit-Kanal (A5): was ein Benutzer in einem Dienst getan hat, z. B.
       audit('web_sys', 'cfg_set', call=…, ip=…, path='security.rules').
@@ -199,6 +211,7 @@ Grundregeln
   (so lässt sich eine Vorgabe löschen); fehlt es, gelten die Vorgaben:
 
     login_fail   web_sys  3 / 3600 s (ban)   Nutzer N47 F2
+                 prp      3 / 3600 s (ban)   wie web_sys (Admin-Zugriff; nur mit IP)
                  web_bbs 10 / 900 s (warn)   NAT bei Klubs und Mobilfunk
     http_abuse   web_sys 10 / 60 s (warn)    Nutzer N47 F1
     flood        web_bbs  2 Anfragen/s über 60 s, web_sys 5/s über 60 s

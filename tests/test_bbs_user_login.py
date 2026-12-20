@@ -94,13 +94,35 @@ class TestUserLogin(unittest.TestCase):
         self.assertEqual(login.feed('x' * 1100), (False, ''))
 
 
+class FakeSecurity:
+    """ Like core.security (report, login_wait of the LoginGuard: a wait after 5 failures per call). """
+    active = True
+
+    def __init__(self, reports):
+        self.engine = SimpleNamespace(enabled=True)
+        self.reports = reports
+        self.seen = []                      # (ip, call) of every report
+        self.fails = {}
+
+    def report(self, service, ip, kind, port_id=-1, call='', **kw):
+        self.reports.append((service, kind, kw))
+        self.seen.append((ip, call))
+        if kind == 'login_fail':
+            self.fails[(service, call)] = self.fails.get((service, call), 0) + 1
+        elif kind == 'login_ok':
+            self.fails.pop((service, call), None)
+
+    def login_wait(self, service, call):
+        return 30.0 if self.fails.get((service, call), 0) >= 5 else 0.0
+
+
 class TestBoxLogin(unittest.TestCase):
     def setUp(self):
         ul.reset()
         self.reports = []
+        self.sec = FakeSecurity(self.reports)
         patches = (
-            patch('cli.cli_frontends.cliBOX.report_conn',
-                  side_effect=lambda conn, service, kind, **kw: self.reports.append((service, kind, kw))),
+            patch('cli.cli_frontends.cliBOX.get_security', return_value=self.sec),
             patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', return_value=['MD1NODE']),
         )
         for p in patches:
@@ -185,17 +207,21 @@ class TestBoxLogin(unittest.TestCase):
         self.assertNotIn('MD1BBS>', self.out(sent))            # no question while locked
         self.assertEqual(c._crone_state_index, 100)
 
-    def test_own_station_is_never_asked_on_the_local_way(self):
-        c, sent = self.box(call='MD1NODE-5', entries={'MD1NODE': ent()})
-        c._connection.is_local_link = lambda: True
-        c._s0()
-        self.assertIn('Welcome C-TEXT', self.out(sent))
-        for _ in range(6):
-            ul.note_fail('MD1NODE')
+    def test_own_station_is_asked_but_never_locked(self):
+        """ Review R19: the local link proves nothing (any remote user opens NODE -> BBS); own calls
+            are asked like others, but never locked (user decision BBS-28). """
+        for _ in range(5):
+            c, sent = self.box(call='MD1NODE-5', entries={'MD1NODE': ent()})
+            c._connection.is_local_link = lambda: True
+            c._s0()
+            self.assertEqual(c.state_index, 15)
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.feed(c, 'wrong\r')
+        self.assertFalse(ul.is_locked('MD1NODE'))
         c, sent = self.box(call='MD1NODE', entries={'MD1NODE': ent()})
-        c._connection.is_local_link = lambda: True
         c._s0()
-        self.assertIn('Welcome C-TEXT', self.out(sent))       # never locked
+        self.assertNotIn('Login locked', self.out(sent))          # never the hard lock ...
+        self.assertIn('try again in', self.out(sent))              # ... but the rising wait (R19d)
 
     def test_own_call_over_a_port_is_asked(self):
         """ Review R17b S1: over radio the own call can be faked. """
@@ -236,18 +262,89 @@ class TestBoxLogin(unittest.TestCase):
             c, sent = self.box()
             c._connection.own_port.port_kind = 'TELNET'
             c._s0()
+            if c.state_index == 15:
+                with self.assertLogs('PoPT', level='WARNING'):
+                    self.feed(c, 'wrong\r')
+        self.assertFalse(ul.is_locked('MD3USR'))
+        self.assertEqual(len(self.reports), 5)                  # the security system counts ...
+        self.assertIn('try again in 30 s', self.out(sent))       # ... and the 6th attempt has to wait
+
+    def test_parallel_sessions_cannot_get_around_the_wait(self):
+        """ Review R19g SOLL 1: challenges sent before the 5th failure are not checked afterwards. """
+        boxes = []
+        for _ in range(8):
+            c, sent = self.box()
+            c._connection.own_port.port_kind = 'TELNET'
+            c._s0()
+            self.assertEqual(c.state_index, 15)
+            boxes.append((c, sent))
+        c, sent = boxes[-1]
+        pos = lp.parse_login_prompt(self.out(sent))['baycom']
+        for c, sent in boxes[:-1]:
             with self.assertLogs('PoPT', level='WARNING'):
                 self.feed(c, 'wrong\r')
-        self.assertFalse(ul.is_locked('MD3USR'))
-        self.assertEqual(len(self.reports), 6)                  # the security system still counts
+        c, sent = boxes[-1]
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.feed(c, lp.baycom_expected(PW, pos) + '\r')      # right answer, but the wait runs
+        self.assertNotIn('Welcome', self.out(sent))
+        self.assertNotIn(('bbs_login', 'login_ok', {'method': 'BAYCOM'}), self.reports)
+
+    def test_telnet_without_security_gets_the_call_lock(self):
+        """ Review R19g SOLL 2: security switched off -> no endless guessing over Telnet. """
+        self.sec.engine.enabled = False
+        self.sec.login_wait = lambda service, call: 0.0          # like the engine while off
+        for _ in range(ul.LOCK_FAILS):
+            c, sent = self.box()
+            c._connection.own_port.port_kind = 'TELNET'
+            c._s0()
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.feed(c, 'wrong\r')
+        self.assertTrue(ul.is_locked('MD3USR'))
+        c, sent = self.box()
+        c._connection.own_port.port_kind = 'TELNET'
+        with self.assertLogs('PoPT', level='INFO'):
+            c._s0()
+        self.assertIn('Login locked', self.out(sent))
+
+    def test_telnet_guest_behind_local_link_has_to_wait(self):
+        """ Review R19d: Telnet guest -> C BBS cannot guess the BBS password without end. """
+        outs = []
+        for _ in range(7):
+            c, sent = self.box(call='MD3USR-7')
+            origin = SimpleNamespace(to_call_str='MD3USR-7', is_local_link=None, axip_add=('', 0), via_calls=[],
+                                     own_port=SimpleNamespace(port_kind='TELNET', get_telnet_sessions=lambda: [
+                                         dict(call='MD3USR-7', ip='198.51.100.23')]))
+            c._connection.is_local_link = lambda: True
+            c._connection._wire = SimpleNamespace(LINK_Connection=origin)
+            c._s0()
+            if c.state_index == 15:
+                with self.assertLogs('PoPT', level='WARNING'):
+                    self.feed(c, 'wrong\r')
+            outs.append(self.out(sent))
+        self.assertEqual(len(self.reports), 5)
+        self.assertTrue(all('try again in' in out for out in outs[5:]))
+        self.assertEqual(set(self.sec.seen), {('198.51.100.23', 'MD3USR')})   # telnet IP, base call
 
     def test_forward_partner_is_not_asked(self):
         c, sent = self.box(call='MD7BOX', entries={'MD7BOX': ent()})
         bbs = c._port_handler.get_bbs.return_value
-        bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST', 'fwd_bbs_cfg': {'MD7BOX': {}}}
+        bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST',
+                                        'fwd_bbs_cfg': {'MD7BOX': {'dest_call': 'MD7BOX', 'port_id': 0}}}
         bbs.features_flag = ['F', 'M', 'H']
+        c._connection.circuit = None
         c._s0()
         self.assertNotIn('MD1BBS>', self.out(sent))
+
+    def test_other_ssid_of_a_partner_is_asked(self):
+        """ Rights review L7: only the exact partner call skips the login. """
+        c, sent = self.box(call='MD7BOX-5', entries={'MD7BOX': ent()})
+        bbs = c._port_handler.get_bbs.return_value
+        bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST',
+                                        'fwd_bbs_cfg': {'MD7BOX': {'dest_call': 'MD7BOX', 'port_id': 0}}}
+        c._connection.circuit = None
+        with self.assertLogs('PoPT', level='WARNING'):
+            c._s0()
+        self.assertEqual(c.state_index, 15)
 
 
 class TestAlterNotLogged(unittest.TestCase):
@@ -270,11 +367,17 @@ class FakeEntryDB(FakeUserDB):
         return self.entries.get(call)
 
 
+def proven(**kw):
+    """ Entry of a user who logs in over Telnet with his own telnet password (call proven, L18). """
+    return SimpleNamespace(**dict(dict(bbs_pw='', bbs_pw_type='OFF', telnet_access='password',
+                                       telnet_pw_hash='pbkdf2$x', blocked=False), **kw))
+
+
 class TestAlter(unittest.TestCase):
-    def box(self, call='MD3USR-2', entries=None, telnet=False):
+    def box(self, call='MD3USR-2', entries=None, telnet=True):
         c, sent = make_cli('BOX', call=call)
         c._to_call = call.split('-')[0]
-        self.db = FakeEntryDB(entries if entries is not None else {})
+        self.db = FakeEntryDB(entries if entries is not None else {'MD3USR': proven()})
         c._user_db = self.db
         c._connection.own_port.port_kind = 'TELNET' if telnet else 'AXIP'
         return c, sent
@@ -288,7 +391,6 @@ class TestAlter(unittest.TestCase):
         out = self.alter(c, 'PW k3x9q')
         self.assertIn('5 characters', out)
         self.assertIn('A LO BAYCOM', out)                  # hint: still off
-        self.assertIn('over radio', out)
         self.alter(c, 'PW Zt7')                            # OpenBCM: appends
         ent = self.db.entries['MD3USR']                    # always the base call entry
         self.assertEqual(ent.bbs_pw, 'k3x9qZt7')
@@ -311,15 +413,59 @@ class TestAlter(unittest.TestCase):
         c, _ = self.box(telnet=True)
         self.assertNotIn('over radio', self.alter(c, 'PW k3x9qZt7'))
 
+    def test_radio_note_when_changed_over_radio(self):
+        c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='k3x9q', bbs_pw_type='MD5')}, telnet=False)
+        self.assertIn('over radio', self.alter(c, 'PW Zt7'))
+        self.assertEqual(self.db.entries['MD3USR'].bbs_pw, 'k3x9qZt7')      # change after login: ok
+
+    def test_first_password_only_with_proven_call(self):
+        """ Rights review L18: a faked call must not set the first password and lock out the owner. """
+        for telnet, entries in ((False, {}),                                       # radio, unknown call
+                                (False, {'MD3USR': proven()}),                     # radio
+                                (True, {}),                                        # Telnet guest
+                                (True, {'MD3USR': proven(telnet_access='call')}),  # Telnet by call only
+                                (True, {'MD3USR': proven(telnet_pw_hash=None)}),
+                                (True, {'MD3USR': proven(blocked=True)})):
+            with self.subTest(telnet=telnet, entries=entries):
+                c, _ = self.box(entries=entries, telnet=telnet)
+                self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
+                self.assertEqual(getattr(self.db.entries.get('MD3USR'), 'bbs_pw', ''), '')
+
+    def local_link(self, c, origin_kind, origin_call='MD3USR-2'):
+        """ c._connection becomes the BBS side of a local link NODE -> BBS (like core/routing/local_link). """
+        origin = SimpleNamespace(to_call_str=origin_call, own_port=SimpleNamespace(port_kind=origin_kind),
+                                 is_local_link=None)
+        uplink = SimpleNamespace(LINK_Connection=origin)
+        c._connection.is_local_link = lambda: True
+        c._connection._wire = uplink
+        c._connection.own_port.port_kind = ''
+        return origin
+
+    def test_local_link_proves_nothing(self):
+        """ Review R19 (L18): NODE -> BBS over the local link counts as the way the user came in on. """
+        c, _ = self.box(entries={'MD3USR': proven()}, telnet=False)
+        self.local_link(c, 'KISS')                                              # radio user via node
+        self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
+        c, _ = self.box(entries={'MD3USR': proven()}, telnet=False)
+        self.local_link(c, 'TELNET')                                            # telnet user via node
+        self.assertIn('stored', self.alter(c, 'PW k3x9qZt7'))
+        c, _ = self.box(entries={'MD3USR': proven()}, telnet=False)
+        self.local_link(c, 'TELNET', origin_call='MD9EVL')                      # other call at the origin
+        self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
+        c, _ = self.box(entries={'MD3USR': proven()}, telnet=False)
+        c._connection.is_local_link = lambda: True                              # unknown origin
+        c._connection._wire = None
+        self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
+
     def test_delete(self):
         for line in ('PW OFF', 'PW'):
-            c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='k3x9qZt7', bbs_pw_type='BAYCOM')})
+            c, _ = self.box(entries={'MD3USR': proven(bbs_pw='k3x9qZt7', bbs_pw_type='BAYCOM')})
             self.assertIn('deleted', self.alter(c, line))
             self.assertEqual((self.db.entries['MD3USR'].bbs_pw, self.db.entries['MD3USR'].bbs_pw_type),
                              ('', 'OFF'))
 
     def test_limits_and_errors(self):
-        c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='x' * 35, bbs_pw_type='OFF')})
+        c, _ = self.box(entries={'MD3USR': proven(bbs_pw='x' * 35)})
         self.assertIn('too long', self.alter(c, 'PW abcde'))
         self.assertEqual(self.db.entries['MD3USR'].bbs_pw, 'x' * 35)          # unchanged
         c, _ = self.box()

@@ -1,7 +1,7 @@
 """
 DEV-GUI texts for the monitor filter (G4), autoscroll (G5), view (G6), DX alarm table (G7), QSO export (G8) and row menus (RM), merged into cfg/string_tab.STR_TABLE.
 
-Prefixes: monf_, asc_, view_, dxa_, qexp_, splash_, rm_ (rm_ also for other teams' tables). (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
+Prefixes: monf_, asc_, view_, dxa_, qexp_, splash_, web_ (settings tab Web), sbar_ (status bars on/off), sprech_gtts (Google voice), rm_ (rm_ also for other teams' tables). (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand in _DE_EN; the other nine languages in _TR_MON were translated by an AI agent
 and keep placeholders ({}) and technical terms (PID, SSID). A key missing in _TR_MON falls back to English.
 """
@@ -58,6 +58,9 @@ _DE_EN = {
     'sy_host': ('HOST', 'HOST'),
     'sy_router': ('ROUTER', 'ROUTER'),
     'sy_digi': ('DIGI', 'DIGI'),
+    'sy_rx_echo': ('RX-ECHO', 'RX-ECHO'),
+    'sy_rules': ('Regeln', 'rules'),
+    'sy_all': ('alle', 'all'),
     'sy_security': ('SECURITY', 'SECURITY'),
     'sy_local': ('LOKAL-LINK', 'LOCAL LINK'),
     'sy_bbs': ('BBS / FWD', 'BBS / FWD'),
@@ -173,9 +176,179 @@ _DE_EN = {
     'rm_open_userdb': ('In User-DB öffnen', 'Open in user DB'),
     'rm_filter_call': ('Monitor: nur dieses Rufzeichen', 'Monitor: only this call'),
     'rm_goto_channel': ('Zum Kanal wechseln', 'Go to channel'),
+    # Settings tab "Web" (PRIO 21, B-0155); field labels and help come from cfg/schema/web.py
+    'monf_fbar_open': ('Schnellfilter öffnen (Strg+Umschalt+F)', 'Open quick filter (Ctrl+Shift+F)'),
+    'monf_fbar_close': ('Schließen (Esc, Strg+Umschalt+F)', 'Close (Esc, Ctrl+Shift+F)'),
+    'sprech_gtts': ('Google-Stimme (online)', 'Google voice (online)'),
+    'sprech_gtts_hint': ('Die Google-Stimme schickt jeden gesprochenen Text (Rufzeichen, Namen, Kanaltext) über das '
+                         'Internet an Google. Die lokale Stimme arbeitet offline.\n\nGoogle-Stimme einschalten?',
+                         'The Google voice sends every spoken text (calls, names, channel text) over the Internet to '
+                         'Google. The local voice works offline.\n\nSwitch on the Google voice?'),
+    'sprech_gtts_missing': ('Google-Stimme: gTTS ist nicht installiert (pip install gTTS)',
+                            'Google voice: gTTS is not installed (pip install gTTS)'),
+    'sbar_top': ('Statusleiste oben', 'Status bar top'),
+    'sbar_bottom': ('Statusleiste unten', 'Status bar bottom'),
+    'web_settings': ('Web', 'Web'),
+    'web_grp_conn': ('Verbindung', 'Connection'),
+    'web_grp_limits': ('Grenzwerte', 'Limits'),
+    'web_restart_note': ('Nur hier lokal einstellbar, nie per Fernwartung. Änderungen gelten beim nächsten Start '
+                         'des Web-Servers.',
+                         'Can only be set here, locally, never by remote admin. Changes take effect when the web '
+                         'server starts next.'),
+    'web_plain_confirm_title': ('System-Web ohne TLS', 'System web without TLS'),
+    'web_plain_confirm': ('{}\n\nWirklich erlauben?', '{}\n\nReally allow this?'),
+    'web_hint_off': ('Ausgeschaltet.', 'Switched off.'),
+    'web_hint_local': ('Nur von diesem Rechner erreichbar (127.0.0.1).', 'Reachable from this computer only (127.0.0.1).'),
+    'web_hint_tls': ('Über das Netz erreichbar, verschlüsselt (TLS).', 'Reachable over the network, encrypted (TLS).'),
+    'web_hint_plain': ('Über das Netz erreichbar, UNVERSCHLÜSSELT.', 'Reachable over the network, UNENCRYPTED.'),
+    'web_hint_needs_tls': ('Startet so nicht: Adresse außerhalb von 127.0.0.1 braucht TLS-Zertifikat und '
+                           '-Schlüssel (oder „Ohne TLS erlauben“).',
+                           'Will not start like this: an address outside 127.0.0.1 needs a TLS certificate and '
+                           'key (or "Allow without TLS").'),
+    'web_err_number': ('{}: keine Zahl.', '{}: not a number.'),
+    'web_err_range': ('{}: erlaubt sind {} bis {}.', '{}: allowed are {} to {}.'),
+    'web_err_host': ('{}: keine gültige Adresse.', '{}: not a valid address.'),
+    'web_err_hosts': ('{}: ungültig: {}', '{}: invalid: {}'),
+    'web_err_hosts_many': ('{}: höchstens {} Einträge.', '{}: at most {} entries.'),
+    'web_err_tls_pair': ('{}: TLS braucht Zertifikat und Schlüssel, beide oder keins.',
+                         '{}: TLS needs certificate and key, both or none.'),
 }
 
 _TR_MON = {
+    # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+    'sy_rx_echo': ('RX-ECHO',) * 9,
+    'sy_rules': ('regels', 'règles', 'pravidla', 'reguły', 'regras', 'regole', 'правила', 'правила', 'reglas'),
+    'sy_all': ('alle', 'tous', 'všechny', 'wszystkie', 'todas', 'tutte', 'все', 'усі', 'todas'),
+    'monf_fbar_open': ('Snelfilter openen (Ctrl+Shift+F)', 'Ouvrir le filtre rapide (Ctrl+Maj+F)',
+                       'Otevřít rychlý filtr (Ctrl+Shift+F)', 'Otwórz szybki filtr (Ctrl+Shift+F)',
+                       'Abrir filtro rápido (Ctrl+Shift+F)', 'Apri filtro rapido (Ctrl+Maiusc+F)',
+                       'Открыть быстрый фильтр (Ctrl+Shift+F)', 'Відкрити швидкий фільтр (Ctrl+Shift+F)',
+                       'Abrir filtro rápido (Ctrl+Mayús+F)'),
+    'monf_fbar_close': ('Sluiten (Esc, Ctrl+Shift+F)', 'Fermer (Échap, Ctrl+Maj+F)', 'Zavřít (Esc, Ctrl+Shift+F)',
+                        'Zamknij (Esc, Ctrl+Shift+F)', 'Fechar (Esc, Ctrl+Shift+F)', 'Chiudi (Esc, Ctrl+Maiusc+F)',
+                        'Закрыть (Esc, Ctrl+Shift+F)', 'Закрити (Esc, Ctrl+Shift+F)', 'Cerrar (Esc, Ctrl+Mayús+F)'),
+    'sprech_gtts': ('Google-stem (online)', 'Voix Google (en ligne)', 'Hlas Google (online)', 'Głos Google (online)',
+                    'Voz Google (online)', 'Voce Google (online)', 'Голос Google (онлайн)', 'Голос Google (онлайн)',
+                    'Voz de Google (en línea)'),
+    'sprech_gtts_hint': (
+        'De Google-stem stuurt elke uitgesproken tekst (roepnamen, namen, kanaaltekst) via internet naar Google. '
+        'De lokale stem werkt offline.\n\nGoogle-stem inschakelen?',
+        'La voix Google envoie chaque texte prononcé (indicatifs, noms, texte du canal) à Google via Internet. '
+        'La voix locale fonctionne hors ligne.\n\nActiver la voix Google ?',
+        'Hlas Google posílá každý vyslovený text (značky, jména, text kanálu) přes internet společnosti Google. '
+        'Místní hlas funguje offline.\n\nZapnout hlas Google?',
+        'Głos Google wysyła każdy wypowiadany tekst (znaki, imiona, tekst kanału) przez internet do Google. '
+        'Głos lokalny działa offline.\n\nWłączyć głos Google?',
+        'A voz Google envia cada texto falado (indicativos, nomes, texto do canal) pela Internet para a Google. '
+        'A voz local funciona offline.\n\nLigar a voz Google?',
+        'La voce Google invia ogni testo pronunciato (nominativi, nomi, testo del canale) a Google via Internet. '
+        'La voce locale funziona offline.\n\nAttivare la voce Google?',
+        'Голос Google отправляет каждый произносимый текст (позывные, имена, текст канала) через интернет в Google. '
+        'Локальный голос работает офлайн.\n\nВключить голос Google?',
+        'Голос Google надсилає кожен вимовлений текст (позивні, імена, текст каналу) через інтернет до Google. '
+        'Локальний голос працює офлайн.\n\nУвімкнути голос Google?',
+        'La voz de Google envía cada texto hablado (indicativos, nombres, texto del canal) por Internet a Google. '
+        'La voz local funciona sin conexión.\n\n¿Activar la voz de Google?'),
+    'sprech_gtts_missing': ('Google-stem: gTTS is niet geïnstalleerd (pip install gTTS)',
+                            'Voix Google : gTTS n’est pas installé (pip install gTTS)',
+                            'Hlas Google: gTTS není nainstalován (pip install gTTS)',
+                            'Głos Google: gTTS nie jest zainstalowany (pip install gTTS)',
+                            'Voz Google: gTTS não está instalado (pip install gTTS)',
+                            'Voce Google: gTTS non è installato (pip install gTTS)',
+                            'Голос Google: gTTS не установлен (pip install gTTS)',
+                            'Голос Google: gTTS не встановлено (pip install gTTS)',
+                            'Voz de Google: gTTS no está instalado (pip install gTTS)'),
+    'sbar_top': ('Statusbalk boven', 'Barre d’état en haut', 'Stavový řádek nahoře', 'Pasek stanu u góry',
+                 'Barra de estado em cima', 'Barra di stato in alto', 'Строка состояния сверху',
+                 'Рядок стану зверху', 'Barra de estado arriba'),
+    'sbar_bottom': ('Statusbalk onder', 'Barre d’état en bas', 'Stavový řádek dole', 'Pasek stanu u dołu',
+                    'Barra de estado em baixo', 'Barra di stato in basso', 'Строка состояния снизу',
+                    'Рядок стану знизу', 'Barra de estado abajo'),
+    'web_settings': ('Web', 'Web', 'Web', 'Web', 'Web', 'Web', 'Веб', 'Веб', 'Web'),
+    'web_grp_conn': ('Verbinding', 'Connexion', 'Spojení', 'Połączenie', 'Ligação', 'Connessione', 'Соединение',
+                     'З’єднання', 'Conexión'),
+    'web_grp_limits': ('Grenzen', 'Limites', 'Limity', 'Limity', 'Limites', 'Limiti', 'Ограничения', 'Обмеження',
+                       'Límites'),
+    'web_restart_note': (
+        'Alleen hier lokaal in te stellen, nooit via beheer op afstand. Wijzigingen gelden bij de volgende start van '
+        'de webserver.',
+        'Réglable uniquement ici, en local, jamais à distance. Les modifications prennent effet au prochain '
+        'démarrage du serveur web.',
+        'Lze nastavit jen zde, místně, nikdy vzdáleně. Změny platí při příštím spuštění webového serveru.',
+        'Można ustawić tylko tutaj, lokalnie, nigdy zdalnie. Zmiany działają od następnego startu serwera WWW.',
+        'Só pode ser definido aqui, localmente, nunca remotamente. As alterações valem no próximo arranque do '
+        'servidor web.',
+        'Impostabile solo qui, in locale, mai da remoto. Le modifiche valgono al prossimo avvio del server web.',
+        'Настраивается только здесь, локально, никогда удалённо. Изменения вступают в силу при следующем запуске '
+        'веб-сервера.',
+        'Налаштовується лише тут, локально, ніколи віддалено. Зміни діють з наступного запуску веб-сервера.',
+        'Solo se puede ajustar aquí, en local, nunca a distancia. Los cambios valen al próximo arranque del '
+        'servidor web.'),
+    'web_plain_confirm_title': ('Systeem-web zonder TLS', 'Web système sans TLS', 'Systémový web bez TLS',
+                                'Web systemowy bez TLS', 'Web do sistema sem TLS', 'Web di sistema senza TLS',
+                                'Системный веб без TLS', 'Системний веб без TLS', 'Web del sistema sin TLS'),
+    'web_plain_confirm': ('{}\n\nEcht toestaan?', '{}\n\nVraiment autoriser ?', '{}\n\nOpravdu povolit?',
+                          '{}\n\nNa pewno zezwolić?', '{}\n\nPermitir mesmo?', '{}\n\nConsentire davvero?',
+                          '{}\n\nДействительно разрешить?', '{}\n\nСправді дозволити?', '{}\n\n¿Permitir de verdad?'),
+    'web_hint_off': ('Uitgeschakeld.', 'Désactivé.', 'Vypnuto.', 'Wyłączone.', 'Desligado.', 'Disattivato.',
+                     'Выключено.', 'Вимкнено.', 'Desactivado.'),
+    'web_hint_local': ('Alleen bereikbaar vanaf deze computer (127.0.0.1).',
+                       'Accessible uniquement depuis cet ordinateur (127.0.0.1).',
+                       'Dostupné jen z tohoto počítače (127.0.0.1).',
+                       'Dostępne tylko z tego komputera (127.0.0.1).',
+                       'Acessível apenas a partir deste computador (127.0.0.1).',
+                       'Raggiungibile solo da questo computer (127.0.0.1).',
+                       'Доступно только с этого компьютера (127.0.0.1).',
+                       'Доступно лише з цього комп’ютера (127.0.0.1).',
+                       'Accesible solo desde este ordenador (127.0.0.1).'),
+    'web_hint_tls': ('Bereikbaar via het netwerk, versleuteld (TLS).', 'Accessible par le réseau, chiffré (TLS).',
+                     'Dostupné přes síť, šifrovaně (TLS).', 'Dostępne przez sieć, szyfrowane (TLS).',
+                     'Acessível pela rede, cifrado (TLS).', 'Raggiungibile in rete, cifrato (TLS).',
+                     'Доступно по сети, с шифрованием (TLS).', 'Доступно мережею, із шифруванням (TLS).',
+                     'Accesible por la red, cifrado (TLS).'),
+    'web_hint_plain': ('Bereikbaar via het netwerk, ONVERSLEUTELD.', 'Accessible par le réseau, NON CHIFFRÉ.',
+                       'Dostupné přes síť, NEŠIFROVANĚ.', 'Dostępne przez sieć, BEZ SZYFROWANIA.',
+                       'Acessível pela rede, SEM CIFRA.', 'Raggiungibile in rete, NON CIFRATO.',
+                       'Доступно по сети, БЕЗ ШИФРОВАНИЯ.', 'Доступно мережею, БЕЗ ШИФРУВАННЯ.',
+                       'Accesible por la red, SIN CIFRAR.'),
+    'web_hint_needs_tls': (
+        'Start zo niet: een adres buiten 127.0.0.1 heeft een TLS-certificaat en -sleutel nodig (of "Zonder TLS '
+        'toestaan").',
+        'Ne démarre pas ainsi : une adresse hors de 127.0.0.1 exige un certificat et une clé TLS (ou « Autoriser '
+        'sans TLS »).',
+        'Takto se nespustí: adresa mimo 127.0.0.1 potřebuje certifikát a klíč TLS (nebo „Povolit bez TLS“).',
+        'Tak się nie uruchomi: adres spoza 127.0.0.1 wymaga certyfikatu i klucza TLS (lub „Zezwól bez TLS”).',
+        'Assim não arranca: um endereço fora de 127.0.0.1 precisa de certificado e chave TLS (ou "Permitir sem '
+        'TLS").',
+        'Così non si avvia: un indirizzo fuori da 127.0.0.1 richiede certificato e chiave TLS (o "Consenti senza '
+        'TLS").',
+        'Так не запустится: адресу вне 127.0.0.1 нужны сертификат и ключ TLS (или «Разрешить без TLS»).',
+        'Так не запуститься: адресі поза 127.0.0.1 потрібні сертифікат і ключ TLS (або «Дозволити без TLS»).',
+        'Así no arranca: una dirección fuera de 127.0.0.1 necesita certificado y clave TLS (o "Permitir sin TLS").'),
+    'web_err_number': ('{}: geen getal.', '{} : pas un nombre.', '{}: není číslo.', '{}: to nie liczba.',
+                       '{}: não é um número.', '{}: non è un numero.', '{}: не число.', '{}: не число.',
+                       '{}: no es un número.'),
+    'web_err_range': ('{}: toegestaan is {} tot {}.', '{} : autorisé de {} à {}.', '{}: povoleno {} až {}.',
+                      '{}: dozwolone od {} do {}.', '{}: permitido de {} a {}.', '{}: consentito da {} a {}.',
+                      '{}: допустимо от {} до {}.', '{}: дозволено від {} до {}.', '{}: se permite de {} a {}.'),
+    'web_err_host': ('{}: geen geldig adres.', '{} : adresse non valide.', '{}: neplatná adresa.',
+                     '{}: nieprawidłowy adres.', '{}: endereço inválido.', '{}: indirizzo non valido.',
+                     '{}: недопустимый адрес.', '{}: недійсна адреса.', '{}: dirección no válida.'),
+    'web_err_hosts': ('{}: ongeldig: {}', '{} : non valide : {}', '{}: neplatné: {}', '{}: nieprawidłowe: {}',
+                      '{}: inválido: {}', '{}: non valido: {}', '{}: недопустимо: {}', '{}: недійсне: {}',
+                      '{}: no válido: {}'),
+    'web_err_hosts_many': ('{}: hoogstens {} items.', '{} : au plus {} entrées.', '{}: nejvýše {} položek.',
+                           '{}: najwyżej {} wpisów.', '{}: no máximo {} entradas.', '{}: al massimo {} voci.',
+                           '{}: не более {} записей.', '{}: не більше {} записів.', '{}: como máximo {} entradas.'),
+    'web_err_tls_pair': ('{}: TLS heeft certificaat en sleutel nodig, beide of geen.',
+                         '{} : TLS exige certificat et clé, les deux ou aucun.',
+                         '{}: TLS potřebuje certifikát i klíč, oba nebo žádný.',
+                         '{}: TLS wymaga certyfikatu i klucza, obu albo żadnego.',
+                         '{}: TLS precisa de certificado e chave, ambos ou nenhum.',
+                         '{}: TLS richiede certificato e chiave, entrambi o nessuno.',
+                         '{}: для TLS нужны сертификат и ключ, оба или ни одного.',
+                         '{}: для TLS потрібні сертифікат і ключ, обидва або жодного.',
+                         '{}: TLS necesita certificado y clave, ambos o ninguno.'),
     'splash_exit_title': ('PoPT wordt afgesloten …', 'Fermeture de PoPT …', 'PoPT se ukončuje …',
                           'PoPT jest zamykany …', 'PoPT está a fechar …', 'Chiusura di PoPT …',
                           'PoPT завершает работу …', 'PoPT завершує роботу …', 'PoPT se está cerrando …'),

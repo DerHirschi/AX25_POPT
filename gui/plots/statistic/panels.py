@@ -2,20 +2,24 @@
     PoPT - statistics window: panels (DEV-Statistik S4c).
 
     ChartPanel   matplotlib Figure (no pyplot) for timeseries, stacked, bar, heatmap/profile, pie;
-                 comparison period dashed; drag on a time chart zooms (model.zoom)
+                 comparison period dashed; drag on a time chart zooms (model.zoom); compact toolbar
+                 (gui/plots/compact_toolbar.py: back, pan, zoom, save; zoom kept over refreshes)
     TablePanel   sortable table (gui/routing/common.SortableTree) with row menu (copy rows)
     KpiTiles     dashboard tiles: value, unit, change against the comparison period
     EventsPanel  events of all providers
     Theme like gui/routing/tab_stats._apply_theme (DEV-GUI): background, text, grid and series colours.
 """
 import tkinter as tk
+import warnings
 from datetime import datetime
 from tkinter import ttk
 
 from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator
 from matplotlib.widgets import SpanSelector
 
 from gui import FigureCanvasTkAgg
+from gui.plots.compact_toolbar import CompactToolbar
 from gui.plots.statistic import fmt
 from gui.routing.common import SortableTree, is_dark, palette, theme_background
 
@@ -24,6 +28,7 @@ PIE_TOP = 6
 SEVERITY_TAG = {'warn': ('wait',), 'alarm': ('down',)}     # palette tags of SortableTree
 BAND_MAX_LINES = 2          # by_entity: min..max band only while at most this many lines are shown
 MARKS_WITH_LINES = 12       # more event marks in one chart: triangles only
+METRIC_STYLES = ('-', ':', '-.')   # by_entity with several metrics: colour = entity, line style = metric
 SERIES_COLORS = ('static', 'up', 'wait', 'down', 'own', 'hidden', 'probation', 'off')
 
 
@@ -31,16 +36,16 @@ def raw_cell(value, unit):
     """ table cell: plain numbers (the table sorts by the first number), units in the header """
     if value is None:
         return '–'
-    if unit in ('count', 'bytes'):
-        try:
-            return str(int(value))
-        except (TypeError, ValueError):
-            return str(value)
-    if unit in ('percent', 'ms', 's', 'humidity'):
-        return f'{float(value):.1f}'
-    if unit == 'text':
+    if unit == 'text' or isinstance(value, str):      # text, or '' / a label in a total row
         return str(value)
-    return fmt.fmt_value(value, unit)
+    try:
+        if unit in ('count', 'bytes'):
+            return str(int(value))
+        if unit in ('percent', 'ms', 's', 'humidity'):
+            return f'{float(value):.1f}'
+        return fmt.fmt_value(value, unit)
+    except (TypeError, ValueError, OverflowError):
+        return str(value)
 
 
 class _Themed:
@@ -78,6 +83,13 @@ class ChartPanel(ttk.Frame, _Themed):
         self.canvas = FigureCanvasTkAgg(self.fig, master=self)
         # tk.Canvas: no light focus frame, theme colour behind the figure (awdark)
         self.canvas.get_tk_widget().configure(highlightthickness=0, borderwidth=0, background=self.bg)
+        # zoom/pan/back/save; while the toolbar zooms or pans, dragging does not choose the period
+        self.toolbar = CompactToolbar(self.canvas, self, on_mode=self._toolbar_mode, save_name=self._save_name(),
+                                      tr=tr)
+        self.toolbar.pack(side=tk.TOP, anchor=tk.E)
+        self._view_key = None               # chart layout of the last draw: zoom is kept while it is the same
+        self._tick_labels = None            # time chart: (axes, x positions, labels) for _place_ticks
+        self.canvas.mpl_connect('resize_event', self._resized)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self.result = None
         self.compare = None
@@ -101,6 +113,20 @@ class ChartPanel(ttk.Frame, _Themed):
             if ser.entity_id is not None:
                 return ser.entity_id
         return None
+
+    def _save_name(self) -> str:
+        refs = self.panel.get('refs') or []
+        return 'popt_stat_' + '_'.join([str(self.panel.get('type') or 'chart')] + [str(r) for r in refs[:2]])
+
+    def _toolbar_mode(self, name: str):
+        """ toolbar zoom/pan on: the period selection by dragging is off """
+        if self._selector is not None:
+            self._selector.set_active(not name)
+
+    def _layout_key(self) -> tuple:
+        buckets = self._buckets
+        step = buckets[1] - buckets[0] if len(buckets) > 1 else None
+        return self.panel.get('type'), len(buckets), step, self.result is None
 
     def dispose(self):
         """ free the figure and its Tk image (window close, Tk thread) """
@@ -142,6 +168,8 @@ class ChartPanel(ttk.Frame, _Themed):
         ax.set_yticks([])
 
     def draw(self):
+        views = self.toolbar.keep_view()            # the user's zoom survives a refresh of the same period
+        self._tick_labels = None
         self.fig.clear()
         ax = self.fig.add_subplot(111)
         self._style(ax)
@@ -162,9 +190,14 @@ class ChartPanel(ttk.Frame, _Themed):
         else:
             self._empty(ax, ptype or '?')
         try:
-            self.fig.tight_layout()
+            with warnings.catch_warnings():
+                warnings.simplefilter('ignore', UserWarning)    # drawn before the panel has its size
+                self.fig.tight_layout()
         except (ValueError, RuntimeError):
             pass                                    # too small: keep the default layout
+        key, self._view_key = self._view_key, self._layout_key()
+        self.toolbar.reset(views if key == self._view_key else None)
+        self._toolbar_mode(self.toolbar.mode_name())
         self.canvas.draw_idle()
 
     # ---------------------------------------------------------------- time charts
@@ -197,6 +230,9 @@ class ChartPanel(ttk.Frame, _Themed):
             ax.set_xticklabels(names, fontsize=7)
             self._buckets = []
             return
+        elif ptype == 'bar' and self._opt('by_entity') and self._draw_bar_by_entity(ax, result, refs[0], unit, xs):
+            self._finish_time(ax, result, unit, xs, legend=True)
+            return
         elif ptype == 'bar':
             ax.bar(xs, [v or 0.0 for v in conv[0]], width=0.85, color=self.colors[0])
         else:
@@ -222,16 +258,17 @@ class ChartPanel(ttk.Frame, _Themed):
         band = sum(len(r) for r in rows.values()) <= BAND_MAX_LINES       # more lines: bands only clutter
         conv = lambda row: [float('nan') if v is None else fmt.to_display(v, unit, self._unit_cfg)  # noqa: E731
                             for v in row[:len(xs)]]
-        for ref in refs:
+        for ref_idx, ref in enumerate(refs):
             mname = self._tr(self._metrics.get(ref, {}).get('title_key', ref))
+            style = METRIC_STYLES[ref_idx % len(METRIC_STYLES)]       # '--' stays for the comparison
             for ent, values, vmin, vmax in rows[ref]:
-                color = self.colors[idx % len(self.colors)]
+                color = self.entity_color(ent, idx)
                 idx += 1
                 label = self.entity_labels.get(ent, ent or '')
                 if len(refs) > 1:
                     label = f'{label} {mname}'
                 ys = conv(values)
-                ax.plot(xs[:len(ys)], ys, label=label, color=color, linewidth=1.2)
+                ax.plot(xs[:len(ys)], ys, label=label, color=color, linewidth=1.2, linestyle=style)
                 if band and vmin and vmax:
                     lo, hi = conv(vmin), conv(vmax)
                     width = min(len(lo), len(hi))
@@ -239,6 +276,28 @@ class ChartPanel(ttk.Frame, _Themed):
                 if (ref, ent) in cmp_rows:
                     row = conv(cmp_rows[(ref, ent)])
                     ax.plot(range(len(row)), row, linestyle='--', linewidth=1.0, color=color, alpha=0.7)
+
+    def _draw_bar_by_entity(self, ax, result, ref, unit, xs) -> bool:
+        """ bar + by_entity: bars stacked by entity (refs[0]), colour per entity; False: no series per entity """
+        rows = fmt.by_entity(result, ref, self.entity_order)
+        if not rows:
+            return False
+        bottom = [0.0] * len(xs)
+        for idx, (ent, values, _vmin, _vmax) in enumerate(rows):
+            ys = [fmt.to_display(v, unit, self._unit_cfg) or 0.0 for v in values[:len(xs)]]
+            ys += [0.0] * (len(xs) - len(ys))
+            if not any(ys):
+                continue                    # an entity without any value: no empty legend entry
+            ax.bar(xs, ys, width=0.85, bottom=bottom, color=self.entity_color(ent, idx),
+                   label=self.entity_labels.get(ent, ent or ''))
+            bottom = [b + y for b, y in zip(bottom, ys)]
+        return True
+
+    def entity_color(self, entity_id, fallback_idx: int = 0) -> str:
+        """ one colour per entity in every chart of the view: by its place in the window's entity list """
+        order = list(self.entity_labels)
+        idx = order.index(entity_id) if entity_id in order else fallback_idx
+        return self.colors[idx % len(self.colors)]
 
     def _draw_events(self, ax):
         """ options events: vertical marks (alarm red, warn yellow) of the selected entities """
@@ -264,13 +323,16 @@ class ChartPanel(ttk.Frame, _Themed):
         lim = ax.dataLim
         if lim.y0 == 0 and lim.y1 == 0:
             ax.set_ylim(0, 1)               # only zeros: no axis around 0 with negative values
+        if unit == 'count':
+            ax.yaxis.set_major_locator(MaxNLocator(integer=True))     # counts: no 0.25 steps
         if self._opt('events'):
             self._draw_events(ax)
-        labels = fmt.bucket_labels(self._buckets, result.resolution)
-        step = max(1, n // 6, -(-n // self._max_ticks(ax, labels)))
-        ax.set_xticks(xs[::step])
-        ax.set_xticklabels(labels[::step], fontsize=7)
+            if self.marks:                  # triangles sit on the upper edge: title a bit higher
+                ax.set_title(ax.get_title(), pad=11, color=self.fg, fontsize=9)
+        self._tick_labels = (ax, list(xs), fmt.bucket_labels(self._buckets, result.resolution))
         ax.set_xlim(-0.5, n - 0.5)
+        self._place_ticks()
+        ax.callbacks.connect('xlim_changed', lambda _ax: self._place_ticks())     # toolbar zoom/pan
         suffix = fmt.axis_unit(unit, self._unit_cfg)
         if suffix:
             ax.set_ylabel(suffix, color=self.fg, fontsize=8)
@@ -282,6 +344,25 @@ class ChartPanel(ttk.Frame, _Themed):
         if self._on_zoom and n > 2:
             self._selector = SpanSelector(ax, self._zoomed, 'horizontal', useblit=False, minspan=1.0,
                                           props={'alpha': 0.2, 'facecolor': self.colors[0]})
+
+    def _place_ticks(self, _event=None):
+        """ x labels of a time chart: as many as fit next to each other in the visible part (after drawing,
+        resizing the window and toolbar zoom/pan) """
+        if not self._tick_labels:
+            return
+        ax, xs, labels = self._tick_labels
+        lo, hi = ax.get_xlim()
+        shown = [i for i, x in enumerate(xs) if lo <= x <= hi] or list(range(len(xs)))
+        first, last, n = shown[0], shown[-1] + 1, len(shown)
+        step = max(1, n // 6, -(-n // self._max_ticks(ax, labels)))
+        ax.set_xticks(xs[first:last:step])
+        ax.set_xticklabels(labels[first:last:step], fontsize=7)
+        ax.set_xlim(lo, hi, emit=False)             # set_xticks may widen the view; no new xlim_changed
+
+    def _resized(self, _event=None):
+        if self._tick_labels:
+            self._place_ticks()
+            self.canvas.draw_idle()
 
     def _max_ticks(self, ax, labels) -> int:
         """ how many x labels fit next to each other (font size 7, about 5 px per character) """
@@ -336,6 +417,10 @@ class ChartPanel(ttk.Frame, _Themed):
         ax.grid(False)
         bar = self.fig.colorbar(image, ax=ax)
         bar.ax.tick_params(colors=self.fg, labelsize=7)
+        suffix = fmt.axis_unit(unit, self._unit_cfg)
+        name = self._tr(self._metrics.get(refs[0], {}).get('title_key', refs[0]))
+        how = self._tr('stat_win_hour_mean' if mean else 'stat_win_hour_sum')
+        bar.set_label(f'{name}{f" [{suffix}]" if suffix else ""}, {how}', color=self.fg, fontsize=7)
 
     # ---------------------------------------------------------------- histogram
     def _draw_histogram(self, ax, table):

@@ -1,8 +1,9 @@
 # PoPT CLI help (sec, en) - lines <= 79 chars, see data/help/README.txt
 @short Security system: bans, call blocks, events
 @syntax SEC
-@syntax SEC BANS [ip] | CALLS | EV [n] | TRAFFIC | RULES
+@syntax SEC BANS [ip] | CALLS | EV [n] | TRAFFIC | RULES | WAITS
 @syntax SEC BAN <ip|net> [min|P] [reason]
+@syntax SEC UNLOCK <call> [service]
 @syntax SEC UNBAN <ip|net>
 @syntax SEC CALL <call> I|R [port|*] [min]
 @see SYS
@@ -15,6 +16,7 @@ SEC CALLS        call block list
 SEC EV [n]       last n events (default 20)
 SEC TRAFFIC      traffic per service, top IPs
 SEC RULES        rules, with the own values per service
+SEC WAITS        calls that wait after failed logins
 SEC BAN <ip|net> [min|P] [reason]
                  ban an address or network (P = permanent, without
                  minutes: next step of the ban ladder)
@@ -23,6 +25,7 @@ SEC UNBAN <ip|net>  lift a ban
 SEC CALL <call> I|R [port|*] [min]
                  block a call (I = ignore, R = reject)
 SEC CALL <call> - [port|*]  unblock a call
-Short forms: SEC B, C, E, T (BAN, UNBAN and CALL must be written out).
+SEC UNLOCK <call> [service]  lift the wait after failed logins
+Short forms: SEC B, C, E, T, R, W (BAN, UNBAN, CALL, UNLOCK written out).
 Example:
   SEC BAN 192.0.2.0/24 60 scan

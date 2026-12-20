@@ -49,7 +49,7 @@ class CliCmdTelnet(CliModulBase):
         return None
 
     def cmd_tnlog(self):
-        if not getattr(self._cliMain, 'is_sysop_auth', False):
+        if not getattr(self._cliMain, 'is_sysop_login', False):          # SYS only (L13)
             return '\r # Sysop login (SYS) required\r'
         words = self._args()
         if words and words[0].upper() in ('S', 'SESSIONS'):

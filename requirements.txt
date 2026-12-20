@@ -13,6 +13,8 @@ requests~=2.32.3
 # gTTS>=2.3.1
 # Fallback sound player; PoPT plays sounds without it (winsound / afplay / pw-play, paplay, aplay)
 # playsound3>=3.2.8
+# Meshtastic port type: see requirements-meshtastic.txt (GPL-3.0, never bundle it)
+# meshtastic>=2.3
 # MySQL database backend
 # mysql-connector-python~=8.1.0
 # MQTT client (mqtt_client/): optional, not connected to PoPT yet

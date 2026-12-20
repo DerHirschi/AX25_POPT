@@ -7,9 +7,11 @@ from cfg import constant
 from cfg.constant import MYSQL, SQL_TIME_FORMAT
 from fnc.sql_fnc import search_sql_injections
 from fnc.str_fnc import convert_str_to_datetime
+from sql_db.db_aprs_wx import AprsWxDBMixin
 from sql_db.db_base import DBBase
 from sql_db.db_bbs_read import BbsReadDBMixin
 from sql_db.db_conn_hist import ConnHistDBMixin
+from sql_db.db_index_build import IndexBuildMixin
 from sql_db.db_maint import sqlite_db_file
 from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
 from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, SQL_BBS_TABLES, \
@@ -47,11 +49,12 @@ def db_settings() -> dict:
     }
 
 
-class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
+class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin, AprsWxDBMixin, IndexBuildMixin):
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
         self._init_base()
+        self.background_indexes = True      # SOLL S2: a missing index is built in the background
         logger.info("Database: Init")
         # ##########
         self.error = False
@@ -109,6 +112,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
         self._bbs_trash_fwdQ()
 
     def close_db(self):
+        if not self.stop_index_build():
+            logger.warning(self._logTag + 'index build still running, closing anyway')
         if self.db:
             logger.info(self._logTag + 'wird beendet')
             self._db_commit()
@@ -153,7 +158,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
                 for table, name, sqlite_ddl, mysql_ddl in GROUP_INDEXES.get(group, ()):
                     ddl = mysql_ddl if self.MYSQL else sqlite_ddl
                     if ddl:
-                        self._ensure_index(table, name, ddl)
+                        self._want_index(table, name, ddl)
                 # self.create_db_var()
 
     def _index_exists(self, table: str, name: str) -> bool:
@@ -1715,10 +1720,10 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin):
                  "locator, "
                  "latitude, "
                  "longitude, "
-                 "rx_time "
+                 "rx_time, "
                  "distance, "
                  "port_id "
-                 "FROM APRSwx WHERE `from_call`=%s;")
+                 "FROM APRSwx WHERE `from_call`=%s ORDER BY rx_time, ID;")
         ret = self._send_query_bin(query, (call,))
         if not ret:
             return []

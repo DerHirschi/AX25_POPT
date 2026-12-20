@@ -5,6 +5,7 @@ from tkinter import ttk
 
 from cfg.constant import PARAM_MAX_MON_TREE_ITEMS, MON_BATCH_TO_PROCESS
 from cfg.logger_config import logger
+from ax25.ax25_util.ax25monitor import eax_mon_view
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
@@ -174,6 +175,8 @@ class MonitorTreeFrame(ttk.Frame):
             ):
                 continue
 
+            # EAX.25 (modulo 128) of other stations: N(R)/N(S), P/F and payload of the modulo-128 reading
+            ax25pack_conf, eax_marker = eax_mon_view(ax25pack_conf)
             via = [f"{call}{'*' if c_bit else ''}" for call, c_bit in ax25pack_conf.get('via_calls_str_c_bit', [])]
             ns_nr = f"{'' if ax25pack_conf.get('ctl_nr', -1) == -1 else ax25pack_conf.get('ctl_nr', -1)}"
             ns_nr += f"/{'' if ax25pack_conf.get('ctl_ns', -1) == -1 else ax25pack_conf.get('ctl_ns', -1)}"
@@ -185,7 +188,7 @@ class MonitorTreeFrame(ttk.Frame):
             payload = payload.replace('\n', ' ')
             from_dist = user_db.get_distance(ax25pack_conf.get('from_call_str', -1))
             to_dist = user_db.get_distance(ax25pack_conf.get('to_call_str', -1))
-            ctl = ax25pack_conf.get('ctl_flag', '')
+            ctl = ax25pack_conf.get('ctl_flag', '') + eax_marker
             pid = ax25pack_conf.get('pid_flag', '')
             # ctl_pack_filter  = self._mon_tree_ctl_packet_filter_var.get()
             # pid_pack_filter  = self._mon_tree_pid_packet_filter_var.get()

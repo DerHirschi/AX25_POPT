@@ -3,7 +3,7 @@ Mach mit,
 mach nach,
 mach besser.
 """
-VER = '2.127.35'
+VER = '2.127.37'
 
 CONSOLE_LOG     = True
 DEBUG_LOG       = False
@@ -183,11 +183,13 @@ FT_MODES = [
     'AutoBin',
     'Yapp',
     'YappC',
+    'DIDADIT',      # DEV-FileTransfer S4 (ax25/ax25_ft/ft_didadit.py)
 ]
 
 FT_RX_HEADERS = [
     b'#BIN#',  # BIN/AUTOBIN
     b'\x05\x01',  # YAPP SI
+    b'#DIDADIT#',  # DIDADIT (line '<CR>#DIDADIT#<CR>', then the INFO block)
     # b'\x05\x02',     # YAPP RI - Server Mode
 ]
 
