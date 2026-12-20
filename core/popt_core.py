@@ -247,12 +247,15 @@ class PoPTCore(object):
             self._mh.save_conn_hist()
             self._mh.save_pacman_data()
             self._mh.save_netplan_data()
+        # True: the GUI task requests the config save after its state (no second pickle, CONFIG-24)
+        gui_saves_cfg = False
         if hasattr(self._gui, 'add_save_all_data_task'):
-            self._gui.add_save_all_data_task()
+            gui_saves_cfg = self._gui.add_save_all_data_task() is True
 
         USER_DB.save_data()
         self._mcast_server.mcast_save_cfgs()
-        POPT_CFG.request_save()     # K2: written by the background writer (cfg/cfg_writer.py)
+        if not gui_saves_cfg:
+            POPT_CFG.request_save()     # K2: written by the background writer (cfg/cfg_writer.py)
 
     #######################################################################
     # BBS

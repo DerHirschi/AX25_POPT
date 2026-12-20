@@ -14,6 +14,9 @@ Neu:
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 Fixes:
+- Autosave: Mit GUI wurde die Hauptkonfiguration je Autosave und beim Beenden zweimal
+  aufbereitet (je etwa 0,3 s bei großen Konfigurationen, Überlast-Warnungen im Tasker). Jetzt
+  einmal, nach dem GUI-Zustand. Ohne GUI unverändert.
 - AX.25 L2: Nach einem REJ (z. B. weil die Gegenstelle ein Frame doppelt geschickt hat) hielt PoPT eigene neue
   Daten bis zum Ablauf von T1 zurück (Poll, Warten auf Final). Jetzt gehen sie wie bei TNN sofort raus.
   Im NET/ROM-Live-Test kam das L3RTT-Echo dadurch 9-13 s zu spät. Betrifft alle Ports, auch Funk.
