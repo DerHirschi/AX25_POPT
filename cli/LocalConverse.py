@@ -14,7 +14,7 @@ import time
 from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, SERVICE_CH_START
 from cfg.logger_config import logger
 from converse.engine import ConverseEngine
-from cfg.converse_cfg import normalize_host_link, normalize_hostname, MAX_HOST_LINKS
+from cfg.converse_cfg import normalize_host_link, normalize_hostname, base_call, MAX_HOST_LINKS
 from converse.permlinks import PermLinks, LOOP_REASON
 from core.shutdown_steps import ShutdownStep
 
@@ -426,17 +426,21 @@ class LocalConverse:
         return ok, text
 
     def remove_link(self, name: str) -> tuple:
+        """ By name, or like TNN '/link - <call>' by call (SSID ignored) """
         name = str(name or '').strip().lower()
 
         def change(cfg):
             links = [l for l in cfg['host_links'] if l['name'] != name]
             if len(links) == len(cfg['host_links']):
+                links = [l for l in cfg['host_links'] if base_call(l['call']) != base_call(name)]
+            if len(links) != len(cfg['host_links']) - 1:
                 return False, 'unknown name'
+            removed = [l['name'] for l in cfg['host_links'] if l not in links][0]
             cfg['host_links'] = links
-            return True, name
+            return True, removed
         ok, text = self._store(change)
         if ok:
-            logger.info(f"Converse: host link {name} removed")
+            logger.info(f"Converse: host link {text} removed")
         return ok, text
 
     def enable_link(self, name: str, on: bool) -> tuple:

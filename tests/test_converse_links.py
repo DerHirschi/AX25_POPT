@@ -481,7 +481,7 @@ class TestSysopInterface(TestTransport):
         self.assertEqual(self.A.lc.link_rows()[0]['state'], 'idle')
         self.assertEqual(self.A.lc.set_link({'name': 'md2nod', 'call': 'MD2NOD', 'port_id': 2})[0], True)
         self.assertFalse(self.store['host_links'][0]['enabled'])    # 'enabled' kept on change
-        self.assertEqual(self.A.lc.remove_link('md2nod'), (True, 'md2nod'))
+        self.assertEqual(self.A.lc.remove_link('MD2NOD-5'), (True, 'md2nod'))     # TNN: by call
         self.assertEqual(self.A.lc.link_rows(), [])
         self.assertEqual(self.A.lc.remove_link('md2nod'), (False, 'unknown name'))
         self.assertEqual(self.A.lc.enable_link('xx', True), (False, 'unknown name'))
