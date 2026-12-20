@@ -111,10 +111,23 @@ class TestSecurityLines(unittest.TestCase):
         self.assertEqual(v.edge('port:3', 'security').proto, 'UDP')
         self.assertIsNone(v.edge('port:2', 'security'))
 
+    def test_detail_says_whether_the_port_is_registered(self):
+        """GUI-59: the click on a port box tells why it has (no) line over security."""
+        v = view_at(1, ports=self.PORTS, security=self.SEC)
+        self.assertIn('sy_sec_reg', v.nodes['port:1'].notes)          # TNC-EMU server registered
+        self.assertIn('sy_sec_outgoing', v.nodes['port:2'].notes)     # KISSTCP client
+        self.assertIn('sy_sec_unreg', v.nodes['port:4'].notes)        # serial: radio, no registration
+        unreg = view_at(1, ports=self.PORTS, security=self.SEC[1:])   # TNC-EMU did not register (device down)
+        e = unreg.edge('port:1', 'security')                          # its line stays, 'not watched'
+        self.assertEqual((e.proto, e.sec_text), ('TCP', 'sy_not_watched'))
+        self.assertIn('sy_sec_unreg_ip', unreg.nodes['port:1'].notes)
+        nodata = view_at(1, ports=self.PORTS, security=None)
+        self.assertIn('Security: sy_no_data', nodata.nodes['port:1'].notes)
+
     def test_entry_of_another_port_is_not_taken(self):
         sec = [dict(self.SEC[0], port_id=9)]
         v = view_at(1, ports=self.PORTS, security=sec)
-        self.assertIsNone(v.edge('port:1', 'security'))                      # radio side, not registered
+        self.assertEqual(v.edge('port:1', 'security').sec_text, 'sy_not_watched')   # server: line, not watched
         self.assertEqual(v.edge('port:3', 'security').sec_text, 'sy_not_watched')
 
 

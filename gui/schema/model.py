@@ -56,11 +56,12 @@ MAX_SIDE_PORTS = 6      # boxes per side; more are folded into one "+n" box
 
 
 class SchemaNode:
-    __slots__ = ('id', 'kind', 'title', 'lines', 'state', 'slot', 'side')
+    __slots__ = ('id', 'kind', 'title', 'lines', 'state', 'slot', 'side', 'notes')
 
     def __init__(self, node_id: str, kind: str, title: str, slot: Tuple[int, int], side: str = ''):
         self.id, self.kind, self.title, self.slot, self.side = node_id, kind, title, slot, side
         self.lines: List[str] = []
+        self.notes: List[str] = []      # only in the detail panel (click on the box), not in the box
         self.state = OK
 
     def __repr__(self):
@@ -245,6 +246,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
                 view.edges.append(edge)
             if p is not None:
                 sec = security_line_of(p, sec_lines)
+                node.notes.append(security_note(p, sec, sec_lines, tr))
                 if sec is not None:
                     edge = SchemaEdge(node.id, 'security', sec[1])
                     edge.sec_service = sec[0]
@@ -343,10 +345,23 @@ def _aprs(node: SchemaNode, a: Optional[dict], tr):
     node.state = OK
 
 
+def security_note(p: dict, sec: Optional[Tuple[str, str]], sec_lines: Optional[list], tr) -> str:
+    """Detail line of a port box (GUI-59): is this port registered with security, and how."""
+    if sec_lines is None:
+        return f"Security: {tr('sy_no_data')}"
+    if sec is not None:
+        registered = any(str(x.get('service', '')) == sec[0] and x.get('port_id') == p.get('id') for x in sec_lines)
+        return tr('sy_sec_reg' if registered else 'sy_sec_unreg_ip').format(f'{sec[0]} / {sec[1]}')
+    if str(p.get('typ', '')) in OUTGOING_TYPES:
+        return tr('sy_sec_outgoing')
+    return tr('sy_sec_unreg')
+
+
 def security_line_of(p: dict, sec_lines: Optional[list]) -> Optional[Tuple[str, str]]:
     """(service, PROTO) of the port's line to the security box, or None.
-    line_states known: the transport entry registered for this port id (proto from register_service);
-    an IP port without one still gets its line ('not watched'). No line_states: table by port type."""
+    line_states known: the transport entry registered for this port id (proto from register_service).
+    A server port for IP clients (SECURED_TYPES: AXIP, Telnet, TNC-EMU server) always has its line: without
+    a registration it is shown 'not watched' (GUI-59), never left out. No line_states: '?'."""
     typ = str(p.get('typ', ''))
     fallback = SECURED_TYPES.get(typ)
     if sec_lines is not None:
@@ -355,7 +370,7 @@ def security_line_of(p: dict, sec_lines: Optional[list]) -> Optional[Tuple[str, 
             if service not in OWN_BOX_SERVICES and x.get('port_id') == p.get('id'):
                 proto = str(x.get('proto') or (fallback[1] if fallback else '')).upper()
                 return service, proto
-    if fallback is not None and (sec_lines is None or port_side(typ) == 'ip'):
+    if fallback is not None:
         return fallback
     return None
 

@@ -59,7 +59,7 @@ def pick_detail(kind: str, ident: str, view: m.SchemaView, tr) -> str:
         if node is None:
             return ''
         mark = m.STATE_MARK.get(node.state, '')
-        return '\n'.join([f'{node.title} {mark}'.strip(), tr(f'sy_state_{node.state}')] + node.lines)
+        return '\n'.join([f'{node.title} {mark}'.strip(), tr(f'sy_state_{node.state}')] + node.lines + node.notes)
     a, _, b = ident.partition('|')
     e = view.edge(a, b)
     if e is None:
