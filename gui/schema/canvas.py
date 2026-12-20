@@ -64,8 +64,31 @@ def demo_colors(c: dict) -> dict:
 
 
 OUTER_PREFIX = ('port:', 'mcast', 'aprsis', 'more:')
-LANE_FIRST, LANE_MAX, LANE_MIN = 26.0, 8.0, 3.0     # px: first lane beside a box, lane spacing max/min
+LANE_FIRST, LANE_MAX, LANE_MIN = 26.0, 12.0, 10.0   # px: first lane beside a box, lane spacing max/min (GUI-62)
+SEC_GAP = 16.0                                      # px more between the AX.25 lanes and the security lanes
 INNER_STEP = 6.0                                    # px between lines that share a middle between columns
+
+
+def lane_weights(view: m.SchemaView, width: float) -> list:
+    """Column weights with room for the lanes (GUI-62): the gaps beside the port columns grow until every
+    line leaving that column has LANE_MAX px (plus SEC_GAP before the security lines); the other columns
+    get a little narrower for it."""
+    weights = list(COL_WEIGHTS)
+    col_of = {n.id: n.slot[0] for n in view.nodes.values()}
+    for col, gap_i in ((0, 1), (4, 5)):
+        lines = [e for e in view.edges if col_of.get(e.a) == col and e.a.startswith(OUTER_PREFIX)]
+        if not lines:
+            continue
+        secured = any(e.b == 'security' for e in lines) and any(e.b != 'security' for e in lines)
+        need = LANE_FIRST + LANE_MAX * len(lines) + (SEC_GAP if secured else 0.0) + 12.0
+        for _ in range(3):              # the unit changes with the weights: a few rounds are enough
+            unit = width / sum(weights)
+            box_w = min(190.0, (unit - 10) * BOX_SCALE)
+            room = weights[gap_i] * unit + (unit - box_w)        # gap column + the margins of both boxes
+            if room >= need:
+                break
+            weights[gap_i] += (need - room) / unit
+    return weights
 
 
 def box_sides(a, b):
@@ -141,10 +164,13 @@ def edge_routes(view: m.SchemaView, boxes: Dict[str, tuple]) -> list:
             room = min([x - x1 for x in lefts if x > x1 + 1] or [80.0])
         else:
             room = min([x1 - x for x in rights if x < x1 - 1] or [80.0])
-        step = max(LANE_MIN, min(LANE_MAX, (room - LANE_FIRST - 8) / max(1, len(lst))))
+        mixed = any(it['e'].b == 'security' for it in lst) and any(it['e'].b != 'security' for it in lst)
+        gap = SEC_GAP if mixed else 0.0
+        step = max(LANE_MIN, min(LANE_MAX, (room - LANE_FIRST - gap - 8) / max(1, len(lst))))
         sign = 1 if side == 'r' else -1
-        for n, it in enumerate(lst):
-            it['lane_x'] = x1 + sign * (LANE_FIRST + step * n)
+        for n, it in enumerate(lst):        # security lines: a group of their own, clearly apart (GUI-62)
+            extra = gap if it['e'].b == 'security' else 0.0
+            it['lane_x'] = x1 + sign * (LANE_FIRST + step * n + extra)
     detours = sorted((it for it in items if it['detour']), key=lambda it: it['p1'][1])
     for n, it in enumerate(detours):
         it['detour_n'] = n
@@ -267,8 +293,9 @@ class SchemaCanvas(tk.Canvas):
     # ---------------------------------------------------------------- layout
     def _layout(self, view: m.SchemaView, width: int, height: int, line_h: int = 15) -> Dict[str, tuple]:
         rows = max([5] + [n.slot[1] + 1 for n in view.nodes.values()])
-        unit = width / sum(COL_WEIGHTS)
-        starts = [sum(COL_WEIGHTS[:i]) * unit for i in range(len(COL_WEIGHTS))]
+        weights = lane_weights(view, width)
+        unit = width / sum(weights)
+        starts = [sum(weights[:i]) * unit for i in range(len(weights))]
         row_h = (height - HEADER_H - LEGEND_H) / rows
         compact = width < COMPACT_W or height < COMPACT_H
         box_w = min(190.0, (unit - 10) * BOX_SCALE)
