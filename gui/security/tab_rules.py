@@ -378,7 +378,7 @@ class RulesTab(ttk.Frame):
 
         def run():
             merged, overwritten = model.merge_cfg(base, edit, admin.get_cfg())
-            return admin.set_cfg(merged), overwritten
+            return admin.set_cfg(merged, who='GUI'), overwritten
 
         def done(result, error):
             if error is not None:

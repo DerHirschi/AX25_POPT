@@ -326,6 +326,42 @@ def call_detail(entry: dict, now=None, s=tr, bans=None) -> list:
 
 
 # ---------------------------------------------------------------------- events
+def audit_detail(detail) -> str:
+    """ 'key=value' pairs of an audit record; config changes (c1, c2 ...) as their text. """
+    parts = []
+    for key, val in (detail or {}).items():
+        if val in (None, ''):
+            continue
+        parts.append(str(val) if key[:1] == 'c' and key[1:].isdigit() else f'{key}={val}')
+    return '; '.join(parts)
+
+
+def audit_origins(records: list) -> list:
+    return sorted({r.get('service', '') for r in records if r.get('service')})
+
+
+def audit_rows(records: list, now=None, origin='', text='', limit=MAX_EVENT_ROWS) -> list:
+    """ Audit records (snapshot 'audit' or archive), newest first, filtered (C1). IPs in plain text:
+        the window is for the sysop only. """
+    now = now or time.time()
+    text = (text or '').strip().upper()
+    rows = []
+    for idx in range(len(records) - 1, -1, -1):
+        rec = records[idx]
+        if origin and rec.get('service') != origin:
+            continue
+        detail = audit_detail(rec.get('detail'))
+        fields = (rec.get('action', ''), rec.get('call', ''), rec.get('ip', ''), detail)
+        if text and not any(text in str(f).upper() for f in fields):
+            continue
+        stamp = fmt_clock(rec.get('t'), now) + (time.strftime(':%S', time.localtime(rec['t'])) if rec.get('t') else '')
+        rows.append((f'u{idx}', (stamp, rec.get('service', ''), rec.get('action', ''), rec.get('call', '') or '–',
+                                 rec.get('ip', '') or '–', detail), ()))
+        if len(rows) >= limit:
+            break
+    return rows
+
+
 def event_rows(events: list, now=None, s=tr, service='', group='', text='', limit=MAX_EVENT_ROWS) -> list:
     """ Live events (snapshot) or archive minute records ('n' = count). Newest first, filtered. """
     now = now or time.time()

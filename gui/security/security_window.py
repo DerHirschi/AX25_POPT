@@ -24,7 +24,7 @@ from gui.routing.common import theme_background
 from gui.security.model import tr
 from gui.security.widgets import sec_palette
 from gui.security.tab_overview import OverviewTab
-from gui.security.tab_lists import BansTab, CallsTab, EventsTab
+from gui.security.tab_lists import AuditTab, BansTab, CallsTab, EventsTab
 from gui.security.tab_analysis import StatsTab, TrafficTab
 from gui.security.tab_rules import RulesTab
 
@@ -43,7 +43,7 @@ def _schema_tab(book, win):
         return None
 
 
-TAB_ORDER = ('overview', 'schema', 'bans', 'calls', 'events', 'stats', 'traffic', 'rules')
+TAB_ORDER = ('overview', 'schema', 'bans', 'calls', 'events', 'stats', 'traffic', 'audit', 'rules')
 
 
 class SecurityWindow:
@@ -80,7 +80,7 @@ class SecurityWindow:
         self.tabs = {}
         for key, cls in (('overview', OverviewTab), ('schema', _schema_tab), ('bans', BansTab),
                          ('calls', CallsTab), ('events', EventsTab), ('stats', StatsTab),
-                         ('traffic', TrafficTab), ('rules', RulesTab)):
+                         ('traffic', TrafficTab), ('audit', AuditTab), ('rules', RulesTab)):
             frame = cls(self._book, self)
             if frame is None:
                 continue

@@ -301,6 +301,20 @@ _DE_EN = {
     'sec_rule_changed': ('Geändert – mit „Speichern“ übernehmen.', 'Changed – apply with "Save".'),
     'sec_rule_for_service': ('   nur {}', '   only {}'),
     'sec_proxies': ('Reverse-Proxy je Web-Dienst', 'Reverse proxy per web service'),
+    'sec_tab_audit': ('Audit', 'Audit'),
+    'sec_audit_intro': ('Wer hat was geändert: Sperren, Regeln, Listen und Einstellungen der Sicherheit sowie '
+                        'Admin-Aktionen anderer Bereiche (z. B. Web). Herkunft: gui, cli, web_sys …',
+                        'Who changed what: bans, rules, lists and settings of the security system and admin actions '
+                        'of other areas (e.g. web). Origin: gui, cli, web_sys …'),
+    'sec_lbl_origin': ('Herkunft', 'Origin'),
+    'sec_lbl_audit_search': ('Suche', 'Search'),
+    'sec_col_origin': ('Herkunft', 'Origin'),
+    'sec_col_action': ('Aktion', 'Action'),
+    'sec_no_audit': ('Noch keine Admin-Aktionen. Jede Änderung erscheint hier mit Zeit und Herkunft.',
+                     'No admin actions yet. Every change appears here with time and origin.'),
+    'sec_audit_live': ('{} Admin-Aktionen (live, die letzten 100).', '{} admin actions (live, the last 100).'),
+    'sec_audit_archive': ('{} von {} Admin-Aktionen aus dem Archiv.', '{} of {} admin actions from the archive.'),
+    'sec_period_360d': ('360 Tage', '360 days'),
     'sec_login_waits': ('Wartezeit nach Fehllogins', 'Wait after failed logins'),
     'sec_no_login_waits': ('Kein Rufzeichen muss gerade warten.', 'No call has to wait right now.'),
     'sec_col_fails': ('Fehler', 'Fails'),
@@ -403,6 +417,59 @@ _OTHER = {
     'sec_svc_bbs_login': ('BBS-login', 'Connexion BBS', 'BBS přihlášení', 'Logowanie BBS', 'Login BBS',
                           'Accesso BBS', 'Вход BBS', 'Вхід BBS', 'Inicio de sesión BBS'),
     'sec_svc_meshtastic': ('Meshtastic',) * 9,
+    'sec_tab_audit': ('Audit', 'Audit', 'Audit', 'Audyt', 'Auditoria', 'Audit', 'Аудит', 'Аудит', 'Auditoría'),
+    'sec_audit_intro': (
+        'Wie wat heeft gewijzigd: blokkades, regels, lijsten en instellingen van de beveiliging en beheeracties van '
+        'andere delen (bijv. web). Herkomst: gui, cli, web_sys …',
+        'Qui a modifié quoi : bannissements, règles, listes et réglages de la sécurité et actions d\'administration '
+        'd\'autres domaines (p. ex. web). Origine : gui, cli, web_sys …',
+        'Kdo co změnil: blokace, pravidla, seznamy a nastavení zabezpečení a správcovské akce jiných oblastí '
+        '(např. web). Původ: gui, cli, web_sys …',
+        'Kto co zmienił: blokady, reguły, listy i ustawienia zabezpieczeń oraz akcje administracyjne innych '
+        'obszarów (np. web). Pochodzenie: gui, cli, web_sys …',
+        'Quem alterou o quê: bloqueios, regras, listas e definições da segurança e ações de administração de '
+        'outras áreas (p. ex. web). Origem: gui, cli, web_sys …',
+        'Chi ha cambiato cosa: blocchi, regole, liste e impostazioni della sicurezza e azioni di amministrazione '
+        'di altre aree (es. web). Origine: gui, cli, web_sys …',
+        'Кто что изменил: блокировки, правила, списки и настройки безопасности, а также действия администратора '
+        'в других разделах (например, веб). Источник: gui, cli, web_sys …',
+        'Хто що змінив: блокування, правила, списки й налаштування безпеки та дії адміністратора в інших '
+        'розділах (напр., веб). Джерело: gui, cli, web_sys …',
+        'Quién cambió qué: bloqueos, reglas, listas y ajustes de la seguridad y acciones de administración de '
+        'otras áreas (p. ej. web). Origen: gui, cli, web_sys …'),
+    'sec_lbl_origin': ('Herkomst', 'Origine', 'Původ', 'Pochodzenie', 'Origem', 'Origine', 'Источник', 'Джерело',
+                       'Origen'),
+    'sec_lbl_audit_search': ('Zoeken', 'Recherche', 'Hledat', 'Szukaj', 'Pesquisa', 'Cerca', 'Поиск', 'Пошук',
+                             'Buscar'),
+    'sec_col_origin': ('Herkomst', 'Origine', 'Původ', 'Pochodzenie', 'Origem', 'Origine', 'Источник', 'Джерело',
+                       'Origen'),
+    'sec_col_action': ('Actie', 'Action', 'Akce', 'Akcja', 'Ação', 'Azione', 'Действие', 'Дія', 'Acción'),
+    'sec_no_audit': (
+        'Nog geen beheeracties. Elke wijziging verschijnt hier met tijd en herkomst.',
+        'Aucune action d\'administration. Chaque modification apparaît ici avec l\'heure et l\'origine.',
+        'Zatím žádné správcovské akce. Každá změna se zde objeví s časem a původem.',
+        'Brak akcji administracyjnych. Każda zmiana pojawi się tu z czasem i pochodzeniem.',
+        'Ainda sem ações de administração. Cada alteração aparece aqui com hora e origem.',
+        'Ancora nessuna azione di amministrazione. Ogni modifica appare qui con ora e origine.',
+        'Действий администратора пока нет. Каждое изменение появится здесь со временем и источником.',
+        'Дій адміністратора ще немає. Кожна зміна з’явиться тут із часом і джерелом.',
+        'Aún no hay acciones de administración. Cada cambio aparece aquí con hora y origen.'),
+    'sec_audit_live': ('{} beheeracties (live, de laatste 100).', '{} actions d\'administration (direct, les 100 '
+                       'dernières).', '{} správcovských akcí (živě, posledních 100).',
+                       '{} akcji administracyjnych (na żywo, ostatnie 100).',
+                       '{} ações de administração (ao vivo, as últimas 100).',
+                       '{} azioni di amministrazione (dal vivo, le ultime 100).',
+                       '{} действий администратора (сейчас, последние 100).',
+                       '{} дій адміністратора (наживо, останні 100).',
+                       '{} acciones de administración (en vivo, las últimas 100).'),
+    'sec_audit_archive': ('{} van {} beheeracties uit het archief.', '{} sur {} actions d\'administration de '
+                          'l\'archive.', '{} z {} správcovských akcí z archivu.',
+                          '{} z {} akcji administracyjnych z archiwum.', '{} de {} ações de administração do arquivo.',
+                          '{} di {} azioni di amministrazione dall\'archivio.',
+                          '{} из {} действий администратора из архива.', '{} з {} дій адміністратора з архіву.',
+                          '{} de {} acciones de administración del archivo.'),
+    'sec_period_360d': ('360 dagen', '360 jours', '360 dní', '360 dni', '360 dias', '360 giorni', '360 дней',
+                        '360 днів', '360 días'),
     'sec_login_waits': ('Wachttijd na mislukte logins', 'Attente après échecs de connexion',
                         'Čekání po neúspěšných přihlášeních', 'Oczekiwanie po nieudanych logowaniach',
                         'Espera após logins falhados', 'Attesa dopo accessi falliti', 'Ожидание после неудачных входов',

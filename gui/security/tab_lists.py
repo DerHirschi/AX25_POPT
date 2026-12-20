@@ -165,35 +165,35 @@ class BansTab(ttk.Frame):
         if not target:
             self._win.set_status(tr('sec_err_target'), 'login')
             return
-        self._win.submit(self._win.sec.ban, target, duration, reason=reason, force=force, on_done=done)
+        self._win.submit(self._win.sec.ban, target, duration, reason=reason, force=force, who='GUI', on_done=done)
 
     def _extend(self):
         ban = self._selected()
         if ban:
-            self._win.submit(self._win.sec.ban, ban['key'], None, reason=ban.get('reason', ''), force=True,
+            self._win.submit(self._win.sec.ban, ban['key'], None, reason=ban.get('reason', ''), force=True, who='GUI',
                              done_text=tr('sec_done_extend').format(ban['key']))
 
     def _permanent(self):
         ban = self._selected()
         if ban:
-            self._win.submit(self._win.sec.ban, ban['key'], 0, reason=ban.get('reason', ''), force=True,
+            self._win.submit(self._win.sec.ban, ban['key'], 0, reason=ban.get('reason', ''), force=True, who='GUI',
                              done_text=tr('sec_done_permanent').format(ban['key']))
 
     def _unban(self):
         ban = self._selected()
         if ban:
-            self._win.submit(self._win.sec.unban, ban['key'], done_text=tr('sec_done_unban').format(ban['key']))
+            self._win.submit(self._win.sec.unban, ban['key'], who='GUI', done_text=tr('sec_done_unban').format(ban['key']))
 
     def _reset(self):
         ban = self._selected()
         if ban and self._win.admin is not None:
-            self._win.submit(self._win.admin.reset_history, ban['key'],
+            self._win.submit(self._win.admin.reset_history, ban['key'], who='GUI',
                              done_text=tr('sec_done_reset').format(ban['key']))
 
     def _save_note(self):
         ban = self._selected()
         if ban and self._win.admin is not None:
-            self._win.submit(self._win.admin.set_ban_note, ban['key'], self._note_var.get().strip(),
+            self._win.submit(self._win.admin.set_ban_note, ban['key'], self._note_var.get().strip(), who='GUI',
                              done_text=tr('sec_done_note'))
 
 
@@ -349,18 +349,18 @@ class CallsTab(ttk.Frame):
                     self._win.set_status(tr('sec_err_block_call').format(call), 'login')
 
         self._win.submit(self._win.sec.block_call, call, self._state.get(), ports, duration or None,
-                         self._reason.get().strip(), on_done=done)
+                         self._reason.get().strip(), who='GUI', on_done=done)
 
     def _unblock(self):
         entry = self._selected()
         if entry:
-            self._win.submit(self._win.sec.unblock_call, entry['call'], [entry['port_id']],
+            self._win.submit(self._win.sec.unblock_call, entry['call'], [entry['port_id']], who='GUI',
                              done_text=tr('sec_done_unblock_call').format(entry['call'], entry['port_id']))
 
     def _unblock_all(self):
         entry = self._selected()
         if entry:
-            self._win.submit(self._win.sec.unblock_call, entry['call'], 'all',
+            self._win.submit(self._win.sec.unblock_call, entry['call'], 'all', who='GUI',
                              done_text=tr('sec_done_unblock_all').format(entry['call']))
 
     def _ban_ip(self):
@@ -372,6 +372,8 @@ class CallsTab(ttk.Frame):
 
 # ============================================================================== events
 PERIODS = ('live', '24h', '7d', '30d', '180d')
+AUDIT_PERIODS = {'live': 0, '24h': 86400, '7d': 7 * 86400, '30d': 30 * 86400, '180d': 180 * 86400,
+                 '360d': 360 * 86400}      # the audit archive keeps 360 days
 
 
 class EventsTab(ttk.Frame):
@@ -487,3 +489,81 @@ class EventsTab(ttk.Frame):
             if ip and ip != '–':
                 kind = self._tree.tree.set(iid, 'kind')
                 self._win.show('bans', target=ip, reason=kind.split(' ', 1)[-1])
+
+
+# ============================================================================== audit (C1)
+class AuditTab(ttk.Frame):
+    """ Who changed what: the audit channel (A5) of the security system and the other areas. """
+
+    def __init__(self, master, win):
+        super().__init__(master, padding=8)
+        self._win = win
+        self.pending_select = ''
+        self._archive = None            # loaded archive records or None (= live)
+        self._snap = {}
+        ttk.Label(self, text=tr('sec_audit_intro'), wraplength=900, justify=tk.LEFT).pack(anchor='w', pady=(0, 4))
+        bar = ttk.Frame(self)
+        bar.pack(fill=tk.X, pady=(0, 6))
+        self._origin = tk.StringVar(self, value='')
+        self._search = tk.StringVar(self)
+        ttk.Label(bar, text=tr('sec_lbl_period')).pack(side=tk.LEFT)
+        period = ttk.Combobox(bar, state='readonly', width=8, values=[tr(f'sec_period_{p}') for p in AUDIT_PERIODS])
+        period.current(0)
+        period.pack(side=tk.LEFT, padx=(4, 12))
+        period.bind('<<ComboboxSelected>>', lambda _e: self._period_changed(period.current()))
+        ttk.Label(bar, text=tr('sec_lbl_origin')).pack(side=tk.LEFT)
+        self._origin_box = ttk.Combobox(bar, width=10, state='readonly', values=(tr('sec_all'),))
+        self._origin_box.current(0)
+        self._origin_box.pack(side=tk.LEFT, padx=(4, 12))
+        self._origin_box.bind('<<ComboboxSelected>>', lambda _e: (
+            self._origin.set('' if self._origin_box.current() <= 0 else self._origin_box.get()), self._redraw()))
+        ttk.Label(bar, text=tr('sec_lbl_audit_search')).pack(side=tk.LEFT)
+        ttk.Entry(bar, textvariable=self._search, width=18, font='TkFixedFont').pack(side=tk.LEFT, padx=(4, 0))
+        self._search.trace_add('write', lambda *_a: self._redraw())
+        self._info = ttk.Label(self, text='')
+        self._info.pack(anchor='w', pady=(0, 4))
+        self._tree = _tree(self, [
+            ('time', tr('sec_col_time'), 110), ('origin', tr('sec_col_origin'), 70),
+            ('action', tr('sec_col_action'), 140), ('call', tr('sec_col_call'), 90),
+            ('ip', tr('sec_col_ip'), 130), ('detail', tr('sec_col_detail'), 420),
+        ], height=20)
+        self._tree.pack(fill=tk.BOTH, expand=True)
+
+    def update_snapshot(self, snap: dict):
+        self._snap = snap
+        records = self._archive if self._archive is not None else snap.get('audit', [])
+        origins = [tr('sec_all')] + model.audit_origins(records)
+        if tuple(self._origin_box.cget('values')) != tuple(origins):
+            self._origin_box.configure(values=origins)
+        if self._archive is None:
+            self._redraw()
+
+    def _period_changed(self, index: int):
+        key = list(AUDIT_PERIODS)[index]
+        if key == 'live':
+            self._archive = None
+            self.update_snapshot(self._snap)
+            return
+        since = time.time() - AUDIT_PERIODS[key]
+        self._info.configure(text=tr('sec_loading'))
+
+        def done(result, error):
+            if error is None:
+                self._archive = result or []
+                self.update_snapshot(self._snap)
+                self._redraw()
+
+        self._win.submit(self._win.sec.load_archive, 'audit', since, None, None, model.MAX_EVENT_ROWS * 5,
+                         on_done=done)
+
+    def _redraw(self):
+        records = self._archive if self._archive is not None else self._snap.get('audit', [])
+        rows = model.audit_rows(records, origin=self._origin.get(), text=self._search.get())
+        self._tree.set_rows(rows)
+        if not records:
+            info = tr('sec_no_audit')
+        elif self._archive is None:
+            info = tr('sec_audit_live').format(len(rows))
+        else:
+            info = tr('sec_audit_archive').format(len(rows), len(self._archive))
+        self._info.configure(text=info)

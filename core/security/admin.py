@@ -23,6 +23,32 @@ from core.security.config import normalize_security_cfg, validate_security_cfg, 
 from core.security.rules import RULE_DEFS, MODES, rule_keys
 
 REFRESH_SEC = 600
+AUDIT_CHANGES = 12          # changed config paths written per audit record (C1), the rest is counted
+
+
+def who_parts(who: str):
+    """ 'GUI' -> ('gui', ''), 'CLI MD8TES' -> ('cli', 'MD8TES'), '' -> ('api', ''). The first word names
+        where the action came from (audit 'service'), the rest is the call of the person. """
+    head, _sep, rest = str(who or '').strip().partition(' ')
+    return (head.lower()[:16] or 'api'), rest.strip()[:12]
+
+
+def _flat(value, path='', out=None):
+    """ {'rules': {'flood': {'mode': 'ban'}}} -> {'rules.flood.mode': 'ban'}; lists stay whole. """
+    out = {} if out is None else out
+    if isinstance(value, dict) and value:
+        for key, val in value.items():
+            _flat(val, f'{path}.{key}' if path else str(key), out)
+    else:
+        out[path] = value
+    return out
+
+
+def cfg_changes(old: dict, new: dict) -> list:
+    """ ['path: old -> new', ...] of a config change (sorted by path). """
+    a, b = _flat(old or {}), _flat(new or {})
+    return [f'{path}: {a.get(path, "-")!s} -> {b.get(path, "-")!s}' for path in sorted(set(a) | set(b))
+            if a.get(path) != b.get(path)]
 
 
 class SecurityAdmin:
@@ -45,27 +71,41 @@ class SecurityAdmin:
     def get_cfg(self) -> dict:
         return copy.deepcopy(self._engine.cfg)
 
-    def set_cfg(self, cfg: dict, save: bool = True) -> list:
-        """ Apply a complete config. Returns errors [(path, msg)]; nothing changes if there are any. """
+    # ------------------------------------------------------------------ audit (C1)
+    def _audit(self, action: str, who: str = '', **detail):
+        """ Every change by a person goes to the audit channel (A5): where from, who, what. """
+        origin, call = who_parts(who)
+        self._engine.audit(origin, action, call=call, **detail)
+
+    def set_cfg(self, cfg: dict, save: bool = True, who: str = '', action: str = 'sec_cfg', **detail) -> list:
+        """ Apply a complete config. Returns errors [(path, msg)]; nothing changes if there are any.
+            who: 'GUI', 'CLI <call>', 'PRP <call>' ... - written with the changed paths to the audit. """
         errors = validate_security_cfg(cfg)
         if errors:
             return errors
         with self._lock:
+            old = self._engine.cfg
             new = normalize_security_cfg(cfg)
+            changes = cfg_changes(old, new)
             self._engine.apply_cfg(new)
             if self._cfg_set is not None:
                 self._cfg_set(copy.deepcopy(new))
+        if changes:
+            lines = {f'c{i + 1}': text for i, text in enumerate(changes[:AUDIT_CHANGES])}
+            if len(changes) > AUDIT_CHANGES:
+                lines['more'] = len(changes) - AUDIT_CHANGES
+            self._audit(action, who, changed=len(changes), **detail, **lines)
         if save:
             self._save_async()
         return []
 
-    def update(self, save: bool = True, **changes) -> list:
+    def update(self, save: bool = True, who: str = '', **changes) -> list:
         cfg = self.get_cfg()
         cfg.update(changes)
-        return self.set_cfg(cfg, save=save)
+        return self.set_cfg(cfg, save=save, who=who)
 
     def set_rule(self, rule_id: str, mode=None, count=None, window=None, pps=None, pps_window=None,
-                 save: bool = True, service: str = '') -> list:
+                 save: bool = True, service: str = '', who: str = '') -> list:
         """ Values of a rule; with `service` the own values of that service (A3, created if missing). """
         if rule_id not in RULE_DEFS:
             return [(f'rules.{rule_id}', 'unknown rule')]
@@ -81,26 +121,26 @@ class SecurityAdmin:
                 if key in ('pps', 'pps_window') and key not in rule_keys(rule_id):
                     return [(f'rules.{rule_id}.{key}', 'not a parameter of this rule')]
                 ent[key] = value
-        return self.set_cfg(cfg, save=save)
+        return self.set_cfg(cfg, save=save, who=who, action='sec_rule', rule=rule_id, svc=service)
 
-    def drop_rule_service(self, rule_id: str, service: str, save: bool = True) -> bool:
+    def drop_rule_service(self, rule_id: str, service: str, save: bool = True, who: str = '') -> bool:
         """ The service uses the values of the rule again. False: it had no own values. """
         cfg = self.get_cfg()
         per = (cfg['rules'].get(rule_id) or {}).get('per_service') or {}
         if service not in per:
             return False
         del per[service]
-        return not self.set_cfg(cfg, save=save)
+        return not self.set_cfg(cfg, save=save, who=who, action='sec_rule', rule=rule_id, svc=service)
 
-    def protect_add(self, net: str, note: str = '', save: bool = True) -> list:
+    def protect_add(self, net: str, note: str = '', save: bool = True, who: str = '') -> list:
         if parse_net(net) is None:
             return [('protect', f'invalid network {net!r}')]
         cfg = self.get_cfg()
         key = str(parse_net(net))
         cfg['protect'] = [e for e in cfg['protect'] if e['net'] != key] + [{'net': key, 'note': note}]
-        return self.set_cfg(cfg, save=save)
+        return self.set_cfg(cfg, save=save, who=who, action='sec_protect')
 
-    def protect_remove(self, net: str, save: bool = True) -> bool:
+    def protect_remove(self, net: str, save: bool = True, who: str = '') -> bool:
         cfg = self.get_cfg()
         net_obj = parse_net(net)
         key = str(net_obj) if net_obj is not None else str(net)
@@ -108,16 +148,16 @@ class SecurityAdmin:
         if len(new) == len(cfg['protect']):
             return False
         cfg['protect'] = new
-        return not self.set_cfg(cfg, save=save)
+        return not self.set_cfg(cfg, save=save, who=who, action='sec_protect')
 
-    def set_whitelist(self, service: str, enabled: bool, nets=None, save: bool = True) -> list:
+    def set_whitelist(self, service: str, enabled: bool, nets=None, save: bool = True, who: str = '') -> list:
         cfg = self.get_cfg()
         ent = cfg['whitelist'].get(service, {'enabled': False, 'nets': []})
         ent['enabled'] = bool(enabled)
         if nets is not None:
             ent['nets'] = [n if isinstance(n, dict) else {'net': n, 'note': ''} for n in nets]
         cfg['whitelist'][service] = ent
-        return self.set_cfg(cfg, save=save)
+        return self.set_cfg(cfg, save=save, who=who, action='sec_whitelist', svc=service)
 
     def _save_async(self):
         if self._cfg_save is None:
@@ -132,7 +172,7 @@ class SecurityAdmin:
         threading.Thread(target=_run, name='PoPT-SecurityCfgSave', daemon=True).start()
 
     # ------------------------------------------------------------------ bans (delegated, with checks)
-    def ban(self, target, duration=None, reason='', note='', source='manual', force: bool = False):
+    def ban(self, target, duration=None, reason='', note='', source='manual', force: bool = False, who: str = ''):
         """ Manual ban. A protected address needs force=True (GUI asks, CLI needs '!').
         Returns (ban_dict | None, error_text). """
         key, net = norm_target(target)
@@ -146,23 +186,51 @@ class SecurityAdmin:
                 if hits:
                     more = f' (+{len(hits) - 3})' if len(hits) > 3 else ''
                     return None, f'{key} contains protected addresses: {", ".join(hits[:3])}{more}'
-        return self._engine.ban(key, duration, reason=reason, source=source, note=note), ''
+        ban = self._engine.ban(key, duration, reason=reason, source=source, note=note)
+        if ban is not None:
+            self._audit('sec_ban', who or note, target=key, until=ban.get('until', 0), reason=reason,
+                        forced=bool(force))
+        return ban, ''
 
-    def unban(self, target, source='manual') -> bool:
-        return self._engine.unban(target, source=source)
-
-    def login_unlock(self, service: str, call: str, source: str = 'manual') -> bool:
-        """ Lift the login wait of a call (sysop). False: the call had no failed logins. """
-        done = self._engine.logins.unlock(service, call)
+    def unban(self, target, source='manual', who: str = '') -> bool:
+        done = self._engine.unban(target, source=source)
         if done:
-            self._engine.audit(service, 'login_unlock', call=call, source=source)
+            self._audit('sec_unban', who, target=str(target))
         return done
 
-    def reset_history(self, target) -> bool:
-        return self._engine.bans.reset_history(target)
+    def login_unlock(self, service: str, call: str, source: str = 'manual') -> bool:
+        """ Lift the login wait of a call (sysop). False: the call had no failed logins.
+            source: who did it ('GUI', 'CLI <call>'); the waiting call goes to the detail. """
+        done = self._engine.logins.unlock(service, call)
+        if done:
+            self._audit('login_unlock', source, svc=service, target=str(call)[:12], source=source)
+        return done
 
-    def set_ban_note(self, target, note: str) -> bool:
-        return self._engine.bans.set_note(target, note)
+    def reset_history(self, target, who: str = '') -> bool:
+        done = self._engine.bans.reset_history(target)
+        if done:
+            self._audit('sec_reset_history', who, target=str(target))
+        return done
+
+    def set_ban_note(self, target, note: str, who: str = '') -> bool:
+        done = self._engine.bans.set_note(target, note)
+        if done:
+            self._audit('sec_ban_note', who, target=str(target), note=note)
+        return done
+
+    def block_call(self, call, state=1, ports='all', duration=None, reason='', source='manual', note='',
+                   who: str = ''):
+        done = self._engine.block_call(call, state, ports, duration, reason, source, note)
+        if done:
+            self._audit('sec_call_block', who or note, target=str(call)[:12], state=state,
+                        ports=','.join(str(p) for p in done), duration=duration or 0, reason=reason)
+        return done
+
+    def unblock_call(self, call, ports='all', source='manual', who: str = ''):
+        done = self._engine.unblock_call(call, ports, source)
+        if done:
+            self._audit('sec_call_unblock', who, target=str(call)[:12], ports=','.join(str(p) for p in done))
+        return done
 
     # ------------------------------------------------------------------ auto protection list
     def refresh_partners(self, force: bool = False):

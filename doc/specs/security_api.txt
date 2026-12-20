@@ -161,6 +161,19 @@ Grundregeln
       token, cookie, key, hash, salt oder otp werden verworfen – trotzdem nie
       Geheimnisse übergeben. Löst nie eine Ausnahme beim Aufrufer aus.
       Lesen: load_archive('audit', …) / iter_archive_newest('audit', …).
+      C1 (Security Center): Jede Änderung durch eine Person über admin/API
+      schreibt selbst ein Audit. Die Funktionen nehmen who= ('GUI',
+      'CLI <call>', 'PRP <call>', 'WEB <call>'; erstes Wort = Herkunft, wird
+      service, der Rest = call; ohne who: 'api'):
+        sec.ban / unban / block_call / unblock_call(…, who='')
+        admin.set_cfg / update / set_rule / drop_rule_service / protect_add /
+        protect_remove / set_whitelist / reset_history / set_ban_note(…, who='')
+      Aktionen: sec_cfg, sec_rule, sec_protect, sec_whitelist, sec_ban,
+      sec_unban, sec_call_block, sec_call_unblock, sec_reset_history,
+      sec_ban_note, login_unlock. Konfig-Änderungen: detail changed=<Anzahl>,
+      c1…c12 = 'pfad: alt -> neu', more=<Rest>. Nichts geändert oder Fehler:
+      kein Satz. Automatische Sperren der Regeln stehen weiter nur in actions.
+      Wer fremde Dienste ändert (PRP-Admin, Web), gibt who mit.
 
   Hilfen für AX.25-Verbindungen:
       from core.security import report_conn, conn_ip

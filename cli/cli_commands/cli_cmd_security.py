@@ -145,7 +145,7 @@ class CliCmdSecurity(CliModulBase):
     def _unban(self, sec, args) -> str:
         if not args:
             return '\r # SEC UNBAN <ip|net>\r'
-        if not sec.unban(args[0]):
+        if not sec.unban(args[0], who=self._who()):
             return f'\r # {args[0]} is not banned\r'
         logger.info(f'Security: {self._who()} unbanned {args[0]}')
         return f'\r # {args[0]} unbanned\r'
@@ -178,7 +178,7 @@ class CliCmdSecurity(CliModulBase):
             ports = 'all' if rest[0] == '*' else [int(rest[0])]
             rest = rest[1:]
         if action == '-':
-            done = sec.unblock_call(call, ports, source='manual')
+            done = sec.unblock_call(call, ports, source='manual', who=self._who())
             if not done:
                 return f'\r # {call} is not blocked\r'
             return f'\r # {call} unblocked on port {",".join(str(p) for p in done)}\r'

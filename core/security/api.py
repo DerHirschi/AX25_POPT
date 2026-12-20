@@ -152,14 +152,15 @@ class SecurityAPI:
         return self._engine.store.iter_newest(name, since, until, match)
 
     # ------------------------------------------------------------------ admin
-    def ban(self, target, duration=None, reason='', note='', source='manual', force=False):
-        return self.admin.ban(target, duration, reason=reason, note=note, source=source, force=force)
+    # who: 'GUI', 'CLI <call>', 'PRP <call>', 'WEB <call>' ... - every change is written to the audit (C1)
+    def ban(self, target, duration=None, reason='', note='', source='manual', force=False, who=''):
+        return self.admin.ban(target, duration, reason=reason, note=note, source=source, force=force, who=who)
 
-    def unban(self, target, source='manual') -> bool:
-        return self.admin.unban(target, source=source)
+    def unban(self, target, source='manual', who='') -> bool:
+        return self.admin.unban(target, source=source, who=who)
 
-    def block_call(self, call, state=1, ports='all', duration=None, reason='', source='manual', note=''):
-        return self._engine.block_call(call, state, ports, duration, reason, source, note)
+    def block_call(self, call, state=1, ports='all', duration=None, reason='', source='manual', note='', who=''):
+        return self.admin.block_call(call, state, ports, duration, reason, source, note, who=who)
 
-    def unblock_call(self, call, ports='all', source='manual'):
-        return self._engine.unblock_call(call, ports, source)
+    def unblock_call(self, call, ports='all', source='manual', who=''):
+        return self.admin.unblock_call(call, ports, source, who=who)
