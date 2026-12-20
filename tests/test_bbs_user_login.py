@@ -1,0 +1,292 @@
+"""BBS login S3 (PLAN_BBS_LOGIN): password before the C-text, wrong answer ends the connection,
+5 failed logins within 1 h lock the call for 1 h, own station calls are never asked.
+Invented calls and passwords only."""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import random
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from bbs import bbs_user_login as ul
+from cli.cli_main import login_pw as lp
+from cli_fake import make_cli
+
+PW = 'k3x9qZt7mWb2'
+
+
+class FakeUserDB:
+    def __init__(self, entries):
+        self.entries = entries
+        self.asked = []
+
+    def get_entry(self, call, add_new=True):
+        self.asked.append((call, add_new))
+        return self.entries.get(call)
+
+
+def ent(pw=PW, typ='BAYCOM'):
+    return SimpleNamespace(bbs_pw=pw, bbs_pw_type=typ)
+
+
+class TestPwCfg(unittest.TestCase):
+    def test_base_call_entry_only(self):
+        db = FakeUserDB({'MD3USR': ent(), 'MD3USR-2': ent(pw='', typ='OFF')})
+        self.assertEqual(ul.user_pw_cfg(db, 'MD3USR-2'), ('BAYCOM', PW))      # SSID does not get around it
+        self.assertEqual(db.asked, [('MD3USR', False)])                         # never creates an entry
+
+    def test_off_cases(self):
+        for entry in (None, ent(pw=''), ent(typ='OFF'), ent(typ='nonsense'), ent(pw='    ')):
+            self.assertEqual(ul.user_pw_cfg(FakeUserDB({'MD3USR': entry}), 'MD3USR'), ('OFF', ''), entry)
+        self.assertEqual(ul.user_pw_cfg(FakeUserDB({'MD3USR': ent(typ='md5')}), 'MD3USR'), ('MD5', PW))
+
+
+class TestLock(unittest.TestCase):
+    def setUp(self):
+        ul.reset()
+
+    def test_five_fails_lock_for_one_hour(self):
+        t = 1000000.0
+        for i in range(4):
+            ul.note_fail('MD3USR-1', now=t + i * 60)
+        self.assertFalse(ul.is_locked('MD3USR', now=t + 300))
+        self.assertEqual(ul.note_fail('MD3USR-7', now=t + 600), 5)                # any SSID counts
+        self.assertTrue(ul.is_locked('MD3USR-3', now=t + 601))
+        self.assertTrue(ul.is_locked('MD3USR', now=t + 600 + 3599))
+        self.assertFalse(ul.is_locked('MD3USR', now=t + 600 + 3601))
+        self.assertFalse(ul.is_locked('MD4OTH', now=t + 601))
+
+    def test_spread_fails_do_not_lock(self):
+        t = 1000000.0
+        for i in range(10):
+            ul.note_fail('MD3USR', now=t + i * 1000)                              # 5 fails take > 1 h
+        self.assertFalse(ul.is_locked('MD3USR', now=t + 9 * 1000 + 1))
+
+    def test_ok_resets(self):
+        for i in range(4):
+            ul.note_fail('MD3USR', now=100.0 + i)
+        ul.note_ok('MD3USR-1')
+        self.assertEqual(ul.note_fail('MD3USR', now=110.0), 1)
+
+
+class TestUserLogin(unittest.TestCase):
+    def test_baycom(self):
+        login = ul.UserLogin('BAYCOM', PW, 'MD1BBS', rng=random.Random(3))
+        line = login.challenge()
+        self.assertTrue(line.startswith('MD1BBS> ') and line.endswith('\r'))
+        pos = lp.parse_login_prompt(line)['baycom']
+        answer = 'zz' + lp.baycom_expected(PW, pos) + 'yy'
+        self.assertIsNone(login.feed(answer[:4]))                                 # line not complete
+        self.assertEqual(login.feed(answer[4:] + '\rLB\r'), (True, 'LB\r'))
+
+    def test_md5(self):
+        login = ul.UserLogin('MD5', PW, 'MD1BBS')
+        line = login.challenge()
+        ch = lp.parse_login_prompt(line)['md5']
+        self.assertEqual(line, f'MD1BBS> [{ch}]\r')
+        self.assertEqual(login.feed(lp.md5_response(ch, PW).upper() + '\n'), (True, ''))
+        login2 = ul.UserLogin('MD5', PW, 'MD1BBS')
+        login2.challenge()
+        self.assertEqual(login2.feed(lp.md5_response(ch, PW) + '\r'), (False, ''))   # old challenge
+
+    def test_no_line_end_is_judged_at_1k(self):
+        login = ul.UserLogin('BAYCOM', PW, 'MD1BBS')
+        login.challenge()
+        self.assertEqual(login.feed('x' * 1100), (False, ''))
+
+
+class TestBoxLogin(unittest.TestCase):
+    def setUp(self):
+        ul.reset()
+        self.reports = []
+        patches = (
+            patch('cli.cli_frontends.cliBOX.report_conn',
+                  side_effect=lambda conn, service, kind, **kw: self.reports.append((service, kind, kw))),
+            patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', return_value=['MD1NODE']),
+        )
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def box(self, call='MD3USR-2', entries=None):
+        c, sent = make_cli('BOX', call=call)
+        c._user_db = FakeUserDB(entries if entries is not None else {'MD3USR': ent()})
+        bbs = c._port_handler.get_bbs.return_value
+        bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST', 'fwd_bbs_cfg': {}}
+        bbs.bbs_id_flag = b'[PoPT-2.127-BFHM$]'
+        bbs.get_new_pn_count_by_call.return_value = 0
+        c._aprs_chat_cmds = MagicMock()
+        c._aprs_chat_cmds.aprs_cText_noty.return_value = ''
+        c._c_text = 'Welcome C-TEXT\r'
+        c._user_db_ent.PRmail = 'MD3USR@MD1BBS.TEST'
+        return c, sent
+
+    def feed(self, c, text):
+        c._raw_input = text.encode()
+        c._s_user_login()
+
+    def out(self, sent):
+        return b''.join(sent).decode()
+
+    def test_no_password_no_question(self):
+        c, sent = self.box(entries={})
+        c._s0()
+        self.assertIn('Welcome C-TEXT', self.out(sent))
+        self.assertEqual(c.state_index, 1)
+
+    def test_right_answer_then_ctext_and_command(self):
+        c, sent = self.box()
+        c._s0()
+        prompt = self.out(sent)
+        self.assertNotIn('Welcome', prompt)
+        self.assertNotIn('PoPT', prompt)                       # only the question before the login
+        self.assertEqual(c.state_index, 15)
+        pos = lp.parse_login_prompt(prompt)['baycom']
+        sent.clear()
+        with patch.object(type(c), 'exec_cmd', return_value='CMD-OUT\r') as exe:
+            self.feed(c, 'ab' + lp.baycom_expected(PW, pos) + 'cd\rLB\r')
+        out = self.out(sent)
+        self.assertIn('Welcome C-TEXT', out)
+        self.assertIn('[PoPT-2.127-BFHM$]', out)
+        self.assertIn('CMD-OUT', out)
+        exe.assert_called_once()
+        self.assertEqual(c.state_index, 1)
+        self.assertEqual(self.reports, [('bbs_login', 'login_ok', {'method': 'BAYCOM'})])
+
+    def test_md5_answer(self):
+        c, sent = self.box(entries={'MD3USR': ent(typ='MD5')})
+        c._s0()
+        ch = lp.parse_login_prompt(self.out(sent))['md5']
+        self.feed(c, lp.md5_response(ch, PW) + '\r')
+        self.assertIn('Welcome C-TEXT', self.out(sent))
+
+    def test_wrong_answer_ends_connection_and_is_reported(self):
+        c, sent = self.box()
+        c._s0()
+        sent.clear()
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            self.feed(c, 'totally-wrong\r')
+        self.assertIn('Login failed', self.out(sent))
+        self.assertNotIn('Welcome', self.out(sent))
+        self.assertEqual(c._crone_state_index, 100)
+        self.assertEqual(c.state_index, 5)
+        self.assertFalse(any('totally-wrong' in line for line in logs.output))   # answer never logged
+        self.assertEqual(self.reports, [('bbs_login', 'login_fail', {'method': 'BAYCOM'})])
+
+    def test_fifth_fail_locks_the_call(self):
+        for _ in range(5):
+            c, sent = self.box()
+            c._s0()
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.feed(c, 'wrong\r')
+        c, sent = self.box(call='MD3USR-9')
+        with self.assertLogs('PoPT', level='INFO'):
+            c._s0()
+        self.assertIn('Login locked', self.out(sent))
+        self.assertNotIn('MD1BBS>', self.out(sent))            # no question while locked
+        self.assertEqual(c._crone_state_index, 100)
+
+    def test_own_station_is_never_asked(self):
+        c, sent = self.box(call='MD1NODE-5', entries={'MD1NODE': ent()})
+        c._s0()
+        self.assertIn('Welcome C-TEXT', self.out(sent))
+        for _ in range(6):
+            ul.note_fail('MD1NODE')
+        c, sent = self.box(call='MD1NODE', entries={'MD1NODE': ent()})
+        c._s0()
+        self.assertIn('Welcome C-TEXT', self.out(sent))       # never locked
+
+    def test_forward_partner_is_not_asked(self):
+        c, sent = self.box(call='MD7BOX', entries={'MD7BOX': ent()})
+        bbs = c._port_handler.get_bbs.return_value
+        bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST', 'fwd_bbs_cfg': {'MD7BOX': {}}}
+        bbs.features_flag = ['F', 'M', 'H']
+        c._s0()
+        self.assertNotIn('MD1BBS>', self.out(sent))
+
+
+class FakeEntryDB(FakeUserDB):
+    """ get_entry with add_new creates the entry (like UserDB). """
+    def get_entry(self, call, add_new=True):
+        self.asked.append((call, add_new))
+        if call not in self.entries and add_new:
+            self.entries[call] = SimpleNamespace(bbs_pw='', bbs_pw_type='OFF')
+        return self.entries.get(call)
+
+
+class TestAlter(unittest.TestCase):
+    def box(self, call='MD3USR-2', entries=None, telnet=False):
+        c, sent = make_cli('BOX', call=call)
+        c._to_call = call.split('-')[0]
+        self.db = FakeEntryDB(entries if entries is not None else {})
+        c._user_db = self.db
+        c._connection.own_port.port_kind = 'TELNET' if telnet else 'AXIP'
+        return c, sent
+
+    def alter(self, c, line):
+        c.set_parameter([w.encode() for w in line.split(' ') if w])
+        return c._cmd_box_alter()
+
+    def test_set_append_and_switch_on(self):
+        c, _ = self.box()
+        out = self.alter(c, 'PW k3x9q')
+        self.assertIn('5 characters', out)
+        self.assertIn('A LO BAYCOM', out)                  # hint: still off
+        self.assertIn('over radio', out)
+        self.alter(c, 'PW Zt7')                            # OpenBCM: appends
+        ent = self.db.entries['MD3USR']                    # always the base call entry
+        self.assertEqual(ent.bbs_pw, 'k3x9qZt7')
+        self.assertEqual(ent.bbs_pw_type, 'OFF')
+        out = self.alter(c, 'LO md5')
+        self.assertEqual(ent.bbs_pw_type, 'MD5')
+        self.assertIn('LOGINPWTYPE: MD5', out)
+        c.set_parameter([])
+        self.assertIn('PW: set', c._cmd_box_alter())
+
+    def test_password_never_in_log_or_answer(self):
+        c, _ = self.box()
+        c.set_parameter([b'PW', b'geheimXY'])
+        with self.assertLogs('PoPT', level='DEBUG') as logs:
+            out = c._cmd_box_alter()
+        self.assertNotIn('geheimXY', out)
+        self.assertFalse(any('geheimXY' in line for line in logs.output))
+
+    def test_telnet_no_radio_note(self):
+        c, _ = self.box(telnet=True)
+        self.assertNotIn('over radio', self.alter(c, 'PW k3x9qZt7'))
+
+    def test_delete(self):
+        for line in ('PW OFF', 'PW'):
+            c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='k3x9qZt7', bbs_pw_type='BAYCOM')})
+            self.assertIn('deleted', self.alter(c, line))
+            self.assertEqual((self.db.entries['MD3USR'].bbs_pw, self.db.entries['MD3USR'].bbs_pw_type),
+                             ('', 'OFF'))
+
+    def test_limits_and_errors(self):
+        c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='x' * 35, bbs_pw_type='OFF')})
+        self.assertIn('too long', self.alter(c, 'PW abcde'))
+        self.assertEqual(self.db.entries['MD3USR'].bbs_pw, 'x' * 35)          # unchanged
+        c, _ = self.box()
+        self.assertIn('Set a password first', self.alter(c, 'LO BAYCOM'))
+        self.alter(c, 'PW ab cd')
+        self.assertIn('at least 5', self.alter(c, 'LO BAYCOM'))
+        self.assertIn('LOGINPWTYPE: MD5', self.alter(c, 'LOGINPWTYPE MD5'))   # long form
+        c.set_parameter([b'LO', b'MD2'])
+        self.assertIn('Invalid Parameter', c._cmd_box_alter())
+        c.set_parameter([b'XYZ'])
+        self.assertIn('Invalid Parameter', c._cmd_box_alter())
+
+    def test_show(self):
+        c, _ = self.box()
+        c.set_parameter([])
+        out = c._cmd_box_alter()
+        self.assertIn('PW: none', out)
+        self.assertIn('LOGINPWTYPE: OFF', out)
+
+    def test_a_resolves_to_alter_in_box(self):
+        from cli_fake import resolve
+        c, _ = make_cli('BOX')
+        self.assertEqual(resolve(c, 'A'), 'ALTER')
+
+
+if __name__ == '__main__':
+    unittest.main()

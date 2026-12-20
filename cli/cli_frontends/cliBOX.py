@@ -1,13 +1,17 @@
 from datetime import datetime
 
+from bbs import bbs_user_login
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, EOM
 from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
 from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
 from cfg.logger_config import logger, BBS_LOG
+from cfg.popt_config import POPT_CFG
+from core.security import report_conn
 from cli.StringVARS import replace_StringVARS
 from cli.cli_help.registry import CliCmd
+from cli.cli_main import login_pw as lp
 from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
 from fnc.ax25_fnc import validate_ax25Call
@@ -40,6 +44,7 @@ class BoxCLI(DefaultCLI):
         CliCmd('K',       1, '_cmd_box_k',       short_key='cmd_k',       area='bbs'),
         CliCmd('MR',      2, '_cmd_box_mr',      short_key='cmd_mr',      area='bbs'),
         CliCmd('FWDINFO', 4, '_cmd_box_fwdinfo', short_key='cmd_fwdinfo', area='bbs'),
+        CliCmd('ALTER',   1, '_cmd_box_alter',   short='Own BBS login password (A PW, A LO)', area='bbs'),
     )
 
     def __init__(self, connection):
@@ -70,6 +75,9 @@ class BoxCLI(DefaultCLI):
         self._no_fwd_warned     = False
         # N18/7, BBS-10: new PN count when the user left over a sysop alias (None = not away)
         self._pn_count_at_exit = None
+        # BBS login with BayCom/MD5 password (PLAN_BBS_LOGIN S3)
+        self._user_login        = None
+        self._user_login_done   = False
 
     def init(self):
         self._register(self, self.CMDS_BOX)
@@ -79,6 +87,7 @@ class BoxCLI(DefaultCLI):
         self._StateManager.add_state(2, self._s2)
         self._StateManager.add_state(8, self._s8)
         self._StateManager.add_state(9, self._s9)
+        self._StateManager.add_state(self._USER_LOGIN_STATE, self._s_user_login)
 
     ###########################################################
     # States
@@ -125,6 +134,13 @@ class BoxCLI(DefaultCLI):
             if not self.rights_manager.is_remote_access_allowed(self._connection.to_call_str):
                 self._crone_state_index = 100  # Quit State
             return ''
+
+        # BBS login with password (off by default, per user)
+        if not self._user_login_done:
+            if self._start_user_login():
+                return ''
+            if self._crone_state_index == 100:
+                return ''
 
         ret += self._c_text
 
@@ -176,6 +192,73 @@ class BoxCLI(DefaultCLI):
         ret += '\r'
         self.send_output(ret + self.get_ts_prompt(), env_vars=True)
 
+        return ''
+
+    ###########################################################
+    # BBS login with BayCom/MD5 password (PLAN_BBS_LOGIN S3)
+    _USER_LOGIN_STATE = 15
+
+    def _is_own_station(self) -> bool:
+        """ Sysop at the terminal / loopback: one of our own station calls is never asked. """
+        try:
+            own = {bbs_user_login.base_call(call) for call in POPT_CFG.get_stat_CFG_keys()}
+        except Exception:
+            own = set()
+        return bbs_user_login.base_call(self._to_call) in own
+
+    def _user_login_quit(self, text: str):
+        self.send_output(text, env_vars=False)
+        self.change_cli_state(5)                # no more input
+        self._crone_state_index = 100           # Quit State
+
+    def _start_user_login(self) -> bool:
+        """ True: the challenge went out, the answer comes in _s_user_login.
+            False: no password (or own station); with _crone_state_index 100 the call is locked. """
+        self._user_login_done = True
+        if self._is_own_station():
+            return False
+        pw_type, password = bbs_user_login.user_pw_cfg(self._user_db, self._to_call)
+        if not password:
+            return False
+        if bbs_user_login.is_locked(self._to_call):
+            logger.info(self._logTag + f"BBS login of {self._to_call} locked (too many failed logins)")
+            BBS_LOG.info(self._logTag + f"BBS login of {self._to_call} locked (too many failed logins)")
+            self._user_login_quit(self._getTabStr_CLI('bbs_login_locked'))
+            return False
+        self._user_login = bbs_user_login.UserLogin(pw_type, password, self._bbs_call or self._my_call_str)
+        self._user_login_done = False
+        self.can_sidestop = False
+        self.change_cli_state(self._USER_LOGIN_STATE)
+        self.send_output(self._user_login.challenge(), env_vars=False)
+        return True
+
+    def _s_user_login(self):
+        if self._user_login is None or not self._raw_input:
+            return ''
+        res = self._user_login.feed(self._raw_input.decode(self._encoding[0], 'ignore'))
+        if res is None:
+            return ''
+        ok, rest = res
+        pw_type = self._user_login.pw_type
+        self._user_login = None
+        self.can_sidestop = BoxCLI.can_sidestop
+        if not ok:
+            # Never log the answer. The security system counts the event (IP only over AXIP).
+            count = bbs_user_login.note_fail(self._to_call)
+            logger.warning(self._logTag + f"BBS login ({pw_type}) of {self._to_call_str} failed "
+                                          f"({count} within 1 h)")
+            BBS_LOG.warning(self._logTag + f"BBS login ({pw_type}) of {self._to_call_str} failed")
+            report_conn(self._connection, 'bbs_login', 'login_fail', method=pw_type)
+            self._user_login_quit(self._getTabStr_CLI('bbs_login_failed'))
+            return ''
+        bbs_user_login.note_ok(self._to_call)
+        logger.info(self._logTag + f"BBS login ({pw_type}) of {self._to_call_str} ok")
+        report_conn(self._connection, 'bbs_login', 'login_ok', method=pw_type)
+        self._user_login_done = True
+        self._s0()
+        if rest.strip() and self.state_index == 1:
+            self.set_input(rest.encode(self._encoding[0], 'ignore'))
+            self.send_output(self.exec_cmd(), self._env_var_cmd)
         return ''
 
     def _s1(self):
@@ -1107,6 +1190,69 @@ class BoxCLI(DefaultCLI):
         self._send_msg_state = 1
         ret_msg = self._getTabStr_CLI('box_cmd_sr_enter_msg').format(f"{from_call}@{from_bbs}") + self._getTabStr_CLI('box_cmd_sp_enter_msg')
         return ret_msg
+
+    ###########################################################
+    # ALTER: own BBS login password, OpenBCM compatible (PLAN_BBS_LOGIN S4)
+    #   A                       show the setting
+    #   A PW <string>           set the password, a second A PW appends (max. 39 characters)
+    #   A PW OFF / A PW         delete the password, login without password
+    #   A LO BAYCOM|MD5|OFF     login procedure (LO = LOGINPWTYPE)
+    def _alter_entry(self):
+        try:
+            return self._user_db.get_entry(bbs_user_login.base_call(self._to_call), add_new=True)
+        except Exception:
+            return None
+
+    def _alter_show(self, ent) -> str:
+        pw_set = self._getTabStr_CLI('bbs_alter_pw_set') if getattr(ent, 'bbs_pw', '') \
+            else self._getTabStr_CLI('bbs_alter_pw_none')
+        pw_type = lp.norm_pw_type(getattr(ent, 'bbs_pw_type', lp.PW_TYPE_OFF))
+        return f"\r # PW: {pw_set}\r # LOGINPWTYPE: {pw_type}\r"
+
+    def _cmd_box_alter(self):
+        ent = self._alter_entry()
+        if not ent:
+            return "\r # USER-DB Error !\r"
+        params = [par.decode(self._encoding[0], 'ignore').strip() for par in self._parameter if par]
+        if not params:
+            return self._alter_show(ent)
+        sub = params[0].upper()
+        if 'PASSWORD'.startswith(sub) and len(sub) >= 2 or sub == 'PW':
+            return self._alter_pw(ent, params[1:])
+        if 'LOGINPWTYPE'.startswith(sub) and len(sub) >= 2:
+            return self._alter_lo(ent, params[1:])
+        return self._getTabStr_CLI('box_parameter_error')
+
+    def _alter_pw(self, ent, args) -> str:
+        if not args or (len(args) == 1 and args[0].upper() == 'OFF'):
+            ent.bbs_pw, ent.bbs_pw_type = '', lp.PW_TYPE_OFF
+            logger.info(self._logTag + f"BBS login password of {self._to_call} deleted by the user")
+            return self._getTabStr_CLI('bbs_alter_pw_deleted')
+        new_pw = str(getattr(ent, 'bbs_pw', '') or '') + ' '.join(args)
+        if len(new_pw) > lp.USER_PW_MAX:
+            return self._getTabStr_CLI('bbs_alter_pw_too_long').format(lp.USER_PW_MAX)
+        ent.bbs_pw = new_pw
+        # Never log the password. Over radio it was readable for everyone: say so.
+        logger.info(self._logTag + f"BBS login password of {self._to_call} set by the user")
+        ret = self._getTabStr_CLI('bbs_alter_pw_stored').format(len(new_pw))
+        if lp.norm_pw_type(getattr(ent, 'bbs_pw_type', '')) == lp.PW_TYPE_OFF:
+            ret += self._getTabStr_CLI('bbs_alter_lo_hint')
+        if getattr(getattr(self._connection, 'own_port', None), 'port_kind', '') != 'TELNET':
+            ret += self._getTabStr_CLI('bbs_alter_pw_radio')
+        return ret
+
+    def _alter_lo(self, ent, args) -> str:
+        if len(args) != 1 or args[0].upper() not in lp.PW_TYPES:
+            return self._getTabStr_CLI('box_parameter_error')
+        pw_type = args[0].upper()
+        if pw_type != lp.PW_TYPE_OFF:
+            if not getattr(ent, 'bbs_pw', ''):
+                return self._getTabStr_CLI('bbs_alter_pw_first')
+            if pw_type == lp.PW_TYPE_BAYCOM and len(ent.bbs_pw.replace(' ', '')) < lp.BAYCOM_POSITIONS:
+                return self._getTabStr_CLI('bbs_alter_pw_short')
+        ent.bbs_pw_type = pw_type
+        logger.info(self._logTag + f"BBS login type of {self._to_call} set to {pw_type} by the user")
+        return self._alter_show(ent)
 
     def _cmd_box_fwdinfo(self):
         if not self._bbs:
