@@ -262,6 +262,14 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         for secret in ('192.0.2.7', 'x.pem', 'x.key', 'behind_proxy'):
             self.assertNotIn(secret, text)
 
+    def test_hashes_and_private_keys_masked(self):
+        self.cfg.set_CFG_by_key('db_cfg', {'pw_hash': 'h1', 'web_pw_hash': 'h2', 'salt': 's1', 'tls_key': 'k1',
+                                           'private_key': 'k2', 'tls_cert': 'public.pem', 'host': 'db.example'})
+        val = self._get('db_cfg')['value']
+        for k in ('pw_hash', 'web_pw_hash', 'salt', 'tls_key', 'private_key'):
+            self.assertEqual(val[k], '********', k)
+        self.assertEqual(val['tls_cert'], 'public.pem')
+
     def test_get_masks_db_password_and_aprs_passcode(self):
         self.cfg.set_CFG_by_key('db_cfg', {'host': 'db.example', 'user': 'popt', 'password': 'geheim123'})
         ais = self.cfg.get_CFG_aprs_ais()

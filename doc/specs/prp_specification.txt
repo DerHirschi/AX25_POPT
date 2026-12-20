@@ -266,7 +266,7 @@ Eingreifende Sub-OPs (Server-Regel ab der ersten PoPT-Version nach 2.127.32, una
   Ungültige mh_cfg-Werte werden abgelehnt (nichts gespeichert).
   reset nur für conn_history, bbs_fwd_statistics, aprs_node_tab, netplan.
   GET_CONFIG maskiert Geheimnisse (Schlüssel wie *_pass, password, secret, token,
-  api_key, *_pw, *_pwd; nicht leer) als "********". SET mit "********" an einer
+  api_key, *_pw, *_pwd, *_hash, *_salt, tls_key, private_key; nicht leer) als "********". SET mit "********" an einer
   solchen Stelle behält den gespeicherten Wert.
 
 v2-Antwort, Daten:

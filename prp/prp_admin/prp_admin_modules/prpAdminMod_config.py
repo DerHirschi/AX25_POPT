@@ -178,7 +178,8 @@ def keep_local_prp_values(value, current):
 # (cfg/cfg_transfer.SECRET_KEY, DEV-Config) plus *_pw/*_pwd. A SET that carries the mask back
 # keeps the stored secret.
 SECRET_MASK = '********'
-_EXTRA_SECRET_KEY = re.compile(r'(^|_)(pw|pwd)($|_)', re.I)
+# also password hashes/salts and private TLS keys (DEV-Koordination on SECURITY>PRP-4), wherever they are
+_EXTRA_SECRET_KEY = re.compile(r'(^|_)(pw|pwd|hash|salt|tls_key|private_key|priv_key)($|_)', re.I)
 
 
 def is_secret_key(key) -> bool:
