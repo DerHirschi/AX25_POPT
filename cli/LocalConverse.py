@@ -16,9 +16,11 @@ from cfg.logger_config import logger
 from converse.engine import ConverseEngine
 from cfg.converse_cfg import normalize_host_link, normalize_hostname, base_call, MAX_HOST_LINKS
 from converse.permlinks import PermLinks, LOOP_REASON
+from converse.hostproto import PREFIX as _HOST_PREFIX
 from core.shutdown_steps import ShutdownStep
 
 # Settings of converse_cfg that go into the engine limits
+_HOST_PREFIX_BYTES = _HOST_PREFIX.encode('latin-1')
 _ENGINE_KEYS = ('rate_lines', 'rate_window', 'trace')
 _HOST_LIMIT_KEYS = ('link_rate_lines', 'link_rate_window', 'link_queue', 'remote_users_max', 'dests_max')
 
@@ -255,10 +257,14 @@ class LocalConverse:
             waiting = connection in self._host_wait
         if waiting:
             # before our /..HOST: node texts of the partner are ignored, TNN refuses a locked link
-            if line.strip() == b'Locked!':
+            if line.strip().endswith(b'Locked!'):
                 self._closer(connection)('locked by partner')
                 return False
             return True
+        cut = line.find(_HOST_PREFIX_BYTES)
+        if cut > 0:
+            # a node prompt of the partner (no CR) in front of a host command
+            line = line[cut:]
         return self._engine.link_input(connection, line)
 
     def link_lost(self, connection):
@@ -334,6 +340,10 @@ class LocalConverse:
                     conn.send_data(b'convers\r', use_prp=False)
                 elif self._tx_idle(conn) and now > sent_at:
                     self._ensure_hostname()
+                    # what came before our /..HOST is node text; its last line has no CR (prompt)
+                    reset = getattr(getattr(conn, 'cli', None), 'reset_input', None)
+                    if callable(reset):
+                        reset()
                     with self._plock:
                         self._host_wait.pop(conn, None)
                         self._opened.add(conn)

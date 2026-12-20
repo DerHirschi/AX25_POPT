@@ -145,6 +145,8 @@ class Station:
         inc.cli = NodeCLI(inc, other.lc)
         out.l3_state_id = inc.l3_state_id = 5
         other.incoming.append(inc)
+        # like the PoPT/TNN node: greeting and a prompt WITHOUT CR right after the connect
+        inc.send_data(b'{PoPTNode-9.9}\r\rMD2NOD (12:00)>')
         return out, 'ok'
 
 
@@ -383,6 +385,15 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(len(tnn.frames), 1)
         self.assertEqual([l['state'] for l in self.B.lc.engine.link_items()], ['host'])
         self.assertTrue(tnn.cli is not None)
+
+    def test_partner_prompt_is_not_part_of_host_line(self):
+        """ Local AXIP test 2026-12-20: the node prompt (no CR) was glued to the HOST answer """
+        self.connect()
+        self.assertEqual([l['state'] for l in self.A.lc.engine.link_items()], ['host'])
+        out = self.A.lc._permlinks.get('md2nod').handle
+        self.assertTrue(out.cli.cli_exec(b'MD2NOD (12:01)>/\xff\x80PING 5\r') == '')
+        self.wire.pump()
+        self.assertTrue(any(f.startswith(b'/\xff\x80PONG ') for f in out.frames))    # answered
 
     def test_partner_says_locked(self):
         self.tick(), self.tick()
