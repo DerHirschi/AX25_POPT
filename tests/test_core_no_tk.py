@@ -34,6 +34,10 @@ MODULES = (
     'core.console_setup',
     'core.core_buffers',
     'core.qso_store',
+    'core.headless_status',
+    'core.console_cfg',
+    'core.console_access',
+    'core.console_port',
 )
 
 
