@@ -49,7 +49,7 @@ def wx_purge_old(db, keep_days: int = None, now: datetime = None, should_stop=No
         return 0
     deleted = db.aprsWX_delete_older(cutoff, should_stop=should_stop) or 0
     if deleted:
-        logger.info(f"APRS-WX: {deleted} packets older than {keep_days} days deleted")
+        logger.debug(f"APRS-WX: {deleted} packets older than {keep_days} days deleted")   # DB-Nightjob logs INFO
     return deleted
 
 
