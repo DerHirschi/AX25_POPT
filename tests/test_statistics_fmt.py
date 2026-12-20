@@ -54,6 +54,37 @@ class TestChartData(unittest.TestCase):
         self.assertEqual(m[0][10], 5.0)
         self.assertIsNone(m[6][23])
 
+    def test_combine_by_kind_and_entity(self):
+        ss = SeriesSet(resolution='hour', buckets=[0, 3600], series=[
+            Series('rtt', [100.0, None], 'MD1AAA', vmin=[80.0, None], vmax=[150.0, None]),
+            Series('rtt', [300.0, 50.0], 'MD2BBB'),
+            Series('n', [1.0, 2.0], 'MD1AAA'), Series('n', [3.0, None], 'MD2BBB')])
+        kinds = {'rtt': 'gauge', 'n': 'counter', 'p': 'peak'}
+        out = fmt.combine_by_metric(ss, ['rtt', 'n'], kinds)
+        self.assertEqual(out, {'rtt': [200.0, 50.0], 'n': [4.0, 2.0]})             # gauge: mean, counter: sum
+        self.assertEqual(fmt.combine_by_metric(ss, ['rtt'], kinds, entity_id='MD1AAA'), {'rtt': [100.0, None]})
+        ss.series.append(Series('p', [5.0, 1.0], 'MD1AAA'))
+        ss.series.append(Series('p', [7.0, None], 'MD2BBB'))
+        self.assertEqual(fmt.combine_by_metric(ss, ['p'], kinds), {'p': [7.0, 1.0]})   # peak: max
+        rows = fmt.by_entity(ss, 'rtt')
+        self.assertEqual([r[0] for r in rows], ['MD1AAA', 'MD2BBB'])
+        self.assertEqual(rows[0][2:], ([80.0, None], [150.0, None]))
+        self.assertIsNone(rows[1][2])
+        self.assertEqual([r[0] for r in fmt.by_entity(ss, 'rtt', ['MD2BBB', 'MD1AAA'])], ['MD2BBB', 'MD1AAA'])
+
+    def test_bucket_pos(self):
+        buckets = [1000.0, 4600.0, 8200.0]
+        self.assertEqual(fmt.bucket_pos(buckets, 1000.0), -0.5)
+        self.assertEqual(fmt.bucket_pos(buckets, 4600.0 + 1800), 1.0)
+        self.assertIsNone(fmt.bucket_pos(buckets, 999.0))
+        self.assertIsNone(fmt.bucket_pos(buckets, 8200.0 + 3600))
+        self.assertIsNone(fmt.bucket_pos([], 5.0))
+
+    def test_weekday_hour_matrix_mean(self):
+        mon_10 = datetime(2026, 12, 14, 10).timestamp()
+        m = fmt.weekday_hour_matrix([mon_10, mon_10 + 7 * 86400], [2.0, 4.0], mean=True)
+        self.assertEqual(m[0][10], 3.0)
+
     def test_labels(self):
         ts = datetime(2026, 12, 19, 7, 5).timestamp()
         self.assertEqual(fmt.bucket_labels([ts], 'minute'), ['07:05'])

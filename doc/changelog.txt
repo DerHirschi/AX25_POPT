@@ -113,6 +113,10 @@ Fixes:
   und wird nicht mehr von später eintreffenden Daten überschrieben.
 - Statistik-Fenster: Keine weißen Ränder mehr unter dunklen Themes (awdark): Zwischen den Leisten schien
   der helle Fensterhintergrund durch; die Graphen haben keinen hellen Fokusrahmen mehr.
+- Statistik-Fenster (Vorbereitung Laufzeit je NET/ROM-Link): Auswahl der Links/Ports zum Anhaken (bei mehr
+  als 5 sind die ersten 5 vorgewählt), eine Linie je Link mit Band min–max, Marken für Ausfälle und
+  Timeouts, Verteilung als Histogramm und Tagesprofil eines Links als Mittelwert. Die Routing-Daten liefert
+  DEV-NetRom mit dem Anbieter 'routing'.
 - Port-Einstellungen: Ein Multiport-Slave (KISS seriell) speicherte eine leere Geräte-Angabe; beim
   nächsten Start schloss er dadurch das serielle Gerät seines Master-Ports. Slaves speichern jetzt das
   Gerät des Masters. (Der Dual-Port-Sekundärport speichert weiter keine Stationen: es gelten die des

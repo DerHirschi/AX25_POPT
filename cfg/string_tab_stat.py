@@ -116,6 +116,15 @@ _MCAST = {
     'stat_k_mcast_members': ('Mitglieder', 'Members', 'Leden'),
     'stat_k_mcast_learned': ('Gelernte Stationen', 'Learned stations', 'Geleerde stations'),
 }
+# DEV-Statistik S5 (link run times): window texts, DE/EN/NL
+_S5 = {
+    'stat_win_entities': ('Auswahl:', 'Selection:', 'Selectie:'),
+    'stat_win_all_entities': ('Alle', 'All', 'Alle'),
+}
+for _key, (_de, _en, _nl) in _S5.items():
+    _DE_EN[_key] = (_de, _en)
+    _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)
+
 for _key, (_de, _en, _nl) in _MCAST.items():
     _DE_EN[_key] = (_de, _en)
     _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)

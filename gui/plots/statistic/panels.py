@@ -22,6 +22,7 @@ from gui.routing.common import SortableTree, is_dark, palette, theme_background
 TIME_SERIES = ('timeseries', 'stacked', 'bar')
 PIE_TOP = 6
 SEVERITY_TAG = {'warn': ('wait',), 'alarm': ('down',)}     # palette tags of SortableTree
+BAND_MAX_LINES = 2          # by_entity: min..max band only while at most this many lines are shown
 SERIES_COLORS = ('static', 'up', 'wait', 'down', 'own', 'hidden', 'probation', 'off')
 
 
@@ -53,6 +54,7 @@ class _Themed:
         except tk.TclError:
             self.bg = '#333333' if dark else '#ffffff'
         pal = palette(self)
+        self.palette = dict(pal)
         self.colors = [pal[k] for k in SERIES_COLORS if k in pal]
 
 
@@ -78,6 +80,26 @@ class ChartPanel(ttk.Frame, _Themed):
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self.result = None
         self.compare = None
+        self.events = None                  # [(provider id, Event)] for options['events'] marks
+        self.entity_labels = {}             # entity id -> label (window, from the entity list)
+        self.entity_order = None            # selected entity ids (None: all, provider order)
+
+    def _opt(self, name, default=None):
+        return (self.panel.get('options') or {}).get(name, default)
+
+    def _kinds(self) -> dict:
+        return {mid: m.get('kind', 'counter') for mid, m in self._metrics.items()}
+
+    def _single_entity(self, result):
+        """ options single_entity: the first selected entity (or the first one with data) """
+        if not self._opt('single_entity'):
+            return None
+        if self.entity_order:
+            return self.entity_order[0]
+        for ser in (result.series if result else []):
+            if ser.entity_id is not None:
+                return ser.entity_id
+        return None
 
     def dispose(self):
         """ free the figure and its Tk image (window close, Tk thread) """
@@ -89,7 +111,7 @@ class ChartPanel(ttk.Frame, _Themed):
         if self.panel.get('title_key'):
             return self._tr(self.panel['title_key'])
         refs = self.panel.get('refs') or []
-        if self.panel.get('type') == 'pie' and refs and refs[0] in self._tables:
+        if self.panel.get('type') in ('pie', 'histogram') and refs and refs[0] in self._tables:
             return self._tr(self._tables[refs[0]].get('title_key', refs[0]))
         names = [self._tr(self._metrics.get(r, {}).get('title_key', r)) for r in refs]
         return ', '.join(names[:3]) + (' …' if len(names) > 3 else '')
@@ -130,6 +152,8 @@ class ChartPanel(ttk.Frame, _Themed):
             self._empty(ax, self._tr('stat_win_no_data'))
         elif ptype == 'pie':
             self._draw_pie(ax, result)
+        elif ptype == 'histogram':
+            self._draw_histogram(ax, result)
         elif ptype in ('heatmap', 'profile'):
             self._draw_heatmap(ax, result, ptype)
         elif ptype in TIME_SERIES:
@@ -146,13 +170,18 @@ class ChartPanel(ttk.Frame, _Themed):
     def _draw_time(self, ax, result, ptype):
         refs = list(self.panel.get('refs') or [])
         unit = self._unit()
-        data = fmt.sum_by_metric(result, refs)
+        kinds = self._kinds()
+        data = fmt.combine_by_metric(result, refs, kinds)
         self._buckets = list(result.buckets)
         n = len(self._buckets)
-        if not n or not any(fmt.totals(v) for v in data.values()):
+        if not n or not any(v is not None for row in data.values() for v in row):
             self._empty(ax, self._tr('stat_win_no_data'))
             return
         xs = list(range(n))
+        if ptype == 'timeseries' and self._opt('by_entity'):
+            self._draw_by_entity(ax, result, refs, unit, xs)
+            self._finish_time(ax, result, unit, xs, legend=True)
+            return
         names = [self._tr(self._metrics.get(r, {}).get('title_key', r)) for r in refs]
         conv = [[fmt.to_display(v, unit, self._unit_cfg) for v in data[r]] for r in refs]
         if ptype == 'stacked':
@@ -174,11 +203,62 @@ class ChartPanel(ttk.Frame, _Themed):
                 ax.plot(xs, [float('nan') if v is None else v for v in row], label=names[i],
                         color=self.colors[i % len(self.colors)], linewidth=1.2)
         if self.compare is not None and ptype != 'stacked':
-            cmp = fmt.sum_by_metric(self.compare, refs)
+            cmp = fmt.combine_by_metric(self.compare, refs, kinds)
             for i, ref in enumerate(refs):
                 row = [fmt.to_display(v, unit, self._unit_cfg) for v in cmp[ref]][:n]
                 ax.plot(range(len(row)), [float('nan') if v is None else v for v in row], linestyle='--',
                         linewidth=1.0, color=self.colors[i % len(self.colors)], alpha=0.7)
+        self._finish_time(ax, result, unit, xs, legend=len(refs) > 1)
+
+    def _draw_by_entity(self, ax, result, refs, unit, xs):
+        """ options by_entity: one line per (metric, entity), band vmin..vmax, comparison dashed """
+        cmp_rows = {}
+        for ref in refs:
+            for ent, values, _vmin, _vmax in fmt.by_entity(self.compare, ref, self.entity_order):
+                cmp_rows[(ref, ent)] = values
+        idx = 0
+        rows = {ref: fmt.by_entity(self.result, ref, self.entity_order) for ref in refs}
+        band = sum(len(r) for r in rows.values()) <= BAND_MAX_LINES       # more lines: bands only clutter
+        conv = lambda row: [float('nan') if v is None else fmt.to_display(v, unit, self._unit_cfg)  # noqa: E731
+                            for v in row[:len(xs)]]
+        for ref in refs:
+            mname = self._tr(self._metrics.get(ref, {}).get('title_key', ref))
+            for ent, values, vmin, vmax in rows[ref]:
+                color = self.colors[idx % len(self.colors)]
+                idx += 1
+                label = self.entity_labels.get(ent, ent or '')
+                if len(refs) > 1:
+                    label = f'{label} {mname}'
+                ys = conv(values)
+                ax.plot(xs[:len(ys)], ys, label=label, color=color, linewidth=1.2)
+                if band and vmin and vmax:
+                    lo, hi = conv(vmin), conv(vmax)
+                    width = min(len(lo), len(hi))
+                    ax.fill_between(xs[:width], lo[:width], hi[:width], color=color, alpha=0.15, linewidth=0)
+                if (ref, ent) in cmp_rows:
+                    row = conv(cmp_rows[(ref, ent)])
+                    ax.plot(range(len(row)), row, linestyle='--', linewidth=1.0, color=color, alpha=0.7)
+
+    def _draw_events(self, ax):
+        """ options events: vertical marks (alarm red, warn yellow) of the selected entities """
+        self.marks = []
+        sev_color = {'alarm': self.palette.get('down', 'red'), 'warn': self.palette.get('wait', 'orange')}
+        for _pid, ev in self.events or []:
+            if self.entity_order and ev.entity_id is not None and ev.entity_id not in self.entity_order:
+                continue
+            pos = fmt.bucket_pos(self._buckets, ev.ts)
+            if pos is None:
+                continue
+            color = sev_color.get(ev.severity, self.fg)
+            ax.axvline(pos, color=color, linewidth=1.4, alpha=0.9)
+            ax.plot([pos], [1.0], marker='v', markersize=7, color=color, transform=ax.get_xaxis_transform(),
+                    clip_on=False)
+            self.marks.append((pos, ev.kind, ev.entity_id))
+
+    def _finish_time(self, ax, result, unit, xs, legend=False):
+        n = len(xs)
+        if self._opt('events'):
+            self._draw_events(ax)
         labels = fmt.bucket_labels(self._buckets, result.resolution)
         step = max(1, n // 6)
         ax.set_xticks(xs[::step])
@@ -187,8 +267,8 @@ class ChartPanel(ttk.Frame, _Themed):
         suffix = fmt.axis_unit(unit, self._unit_cfg)
         if suffix:
             ax.set_ylabel(suffix, color=self.fg, fontsize=8)
-        if len(refs) > 1:
-            legend = ax.legend(fontsize=7, loc='upper left', ncol=min(4, len(refs)), framealpha=0.5)
+        if legend and ax.get_legend_handles_labels()[0]:
+            legend = ax.legend(fontsize=7, loc='upper left', ncol=4, framealpha=0.5)
             legend.get_frame().set_facecolor(self.bg)
             for text in legend.get_texts():
                 text.set_color(self.fg)
@@ -210,13 +290,27 @@ class ChartPanel(ttk.Frame, _Themed):
     # ---------------------------------------------------------------- heatmap / profile
     def _draw_heatmap(self, ax, result, ptype):
         refs = list(self.panel.get('refs') or [])
-        data = fmt.sum_by_metric(result, refs[:1]).get(refs[0] if refs else '', [])
-        if not fmt.totals(data):
+        kinds = self._kinds()
+        entity = self._single_entity(result)
+        data = fmt.combine_by_metric(result, refs[:1], kinds, entity_id=entity).get(refs[0] if refs else '', [])
+        if entity is not None:
+            ax.set_title(f'{self.title()} – {self.entity_labels.get(entity, entity)}')
+        if not any(v is not None for v in data):
             self._empty(ax, self._tr('stat_win_no_data'))
             return
-        matrix = fmt.weekday_hour_matrix(result.buckets, data)
+        mean = kinds.get(refs[0], 'counter') != 'counter'
+        unit = self._unit()
+        data = [None if v is None else fmt.to_display(v, unit, self._unit_cfg) for v in data]
+        matrix = fmt.weekday_hour_matrix(result.buckets, data, mean=mean)
+        self.matrix = matrix
         if ptype == 'profile':
-            hours = [sum(row[h] or 0 for row in matrix) for h in range(24)]
+            if mean:
+                hours = []
+                for h in range(24):
+                    vals = [row[h] for row in matrix if row[h] is not None]
+                    hours.append(sum(vals) / len(vals) if vals else 0)
+            else:
+                hours = [sum(row[h] or 0 for row in matrix) for h in range(24)]
             ax.bar(range(24), hours, color=self.colors[0])
             ax.set_xticks(range(0, 24, 2))
             return
@@ -229,6 +323,30 @@ class ChartPanel(ttk.Frame, _Themed):
         ax.grid(False)
         bar = self.fig.colorbar(image, ax=ax)
         bar.ax.tick_params(colors=self.fg, labelsize=7)
+
+    # ---------------------------------------------------------------- histogram
+    def _draw_histogram(self, ax, table):
+        """ refs[0] = table: column 0 entity text, the other columns class counts (grouped bars) """
+        refs = self.panel.get('refs') or []
+        cols = (self._tables.get(refs[0], {}) if refs else {}).get('columns', [])[1:]
+        rows = [r for r in (table.rows or []) if len(r) > 1]
+        if self.entity_order:
+            rows = [r for r in rows if r[0] in self.entity_order] or rows
+        if not rows or not cols or not any(any(v for v in r[1:] if isinstance(v, (int, float))) for r in rows):
+            self._empty(ax, self._tr('stat_win_no_data'))
+            return
+        width = 0.8 / len(rows)
+        for i, row in enumerate(rows):
+            vals = [float(v) if isinstance(v, (int, float)) else 0.0 for v in row[1:1 + len(cols)]]
+            ax.bar([c + (i - (len(rows) - 1) / 2) * width for c in range(len(vals))], vals, width=width,
+                   color=self.colors[i % len(self.colors)], label=self.entity_labels.get(row[0], str(row[0])))
+        ax.set_xticks(range(len(cols)))
+        ax.set_xticklabels([c.get('cli_label') or self._tr(c.get('title_key', '')) for c in cols], fontsize=7)
+        if len(rows) > 1:
+            legend = ax.legend(fontsize=7, loc='upper right', framealpha=0.5)
+            legend.get_frame().set_facecolor(self.bg)
+            for text in legend.get_texts():
+                text.set_color(self.fg)
 
     # ---------------------------------------------------------------- pie
     def _draw_pie(self, ax, table):
