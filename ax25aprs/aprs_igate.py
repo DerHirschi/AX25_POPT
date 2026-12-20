@@ -103,7 +103,7 @@ class APRSiGate:
             self._why(raw0, 'ig_internet', via)
             return None
 
-        if any(p.upper() in ['TCPIP', 'TCPXX', 'NOGATE', 'RFONLY'] for p in path):
+        if any(p.rstrip('*').upper() in ['TCPIP', 'TCPXX', 'NOGATE', 'RFONLY'] for p in path):   # N59: also 'TCPIP*'
             self._why(raw0, 'ig_nogate')
             return None
 
@@ -111,6 +111,12 @@ class APRSiGate:
         # 2. Thirdparty unwrap
         # =========================
         if packet_format == 'thirdparty':
+            # N59: the usual rule for third party packets - the inner path must not mark it as internet
+            # or 'not for the internet' either (before only the outer path was checked)
+            inner_path = (aprs_pack.get('subpacket') or {}).get('path') or []
+            if any(str(p).rstrip('*').upper() in ['TCPIP', 'TCPXX', 'NOGATE', 'RFONLY'] for p in inner_path):
+                self._why(raw0, 'ig_nogate')
+                return None
             aprs_pack = self._unwrap_thirdparty(aprs_pack)
             if not aprs_pack:
                 self._why(raw0, 'ig_thirdparty_empty')
@@ -127,11 +133,9 @@ class APRSiGate:
             # via = aprs_pack.get('via', '') or ''
 
         # =========================
-        # 3. Nur "echte RF Pakete"
+        # 3. (removed, user decision N59) packets heard directly - no used digi in the path - are gated
+        #    like every IGate does; internet packets are excluded by step 1 (TCPIP/TCPXX/q constructs)
         # =========================
-        if not any('*' in p for p in path):
-            self._why(raw0, 'ig_not_digipeated')
-            return None
 
         # =========================
         # 4. Rate Limit

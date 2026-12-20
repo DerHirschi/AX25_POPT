@@ -112,6 +112,9 @@ Neu:
   z. B. „nicht wiederholt: Duplikat“ oder „RF→IS: NOGATE im Pfad“. Das ist nur Anzeige, das Sende-
   verhalten ist unverändert.
 Fixes:
+- APRS-IGate: Direkt gehörte Stationen (ohne benutzten Digi im Pfad) wurden nie ins APRS-IS weitergegeben;
+  jetzt schon, wie bei üblichen IGates. Weiterhin nicht: Pakete mit TCPIP, TCPXX, NOGATE oder RFONLY im Pfad
+  (auch mit *), bei Third-Party-Paketen auch im inneren Pfad; Duplikate wie bisher.
 - APRS-Wettergraph: Fehlende Messwerte wurden entfernt und am Ende mit 0 aufgefüllt; dadurch rutschten die
   übrigen Werte auf falsche Zeitpunkte, und es erschienen erfundene Nullen. Jetzt bleibt eine Lücke an ihrer Stelle,
   die Werte stehen nach Zeit sortiert, und die Infozeile zeigt die neueste Messung.

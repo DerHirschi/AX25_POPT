@@ -3,7 +3,7 @@ Every case also checks that what is sent stays exactly as before (same frames as
 import threading
 import unittest
 
-from aprs_fakes import CfgStore, FakeHandler, aprs_cfg_patch, ax25_conf, digi_cfg, igate_cfg, make_aprs_main
+from aprs_fakes import CfgStore, FakeHandler, FakeIS, aprs_cfg_patch, ax25_conf, digi_cfg, igate_cfg, make_aprs_main
 
 from ax25aprs.aprs_decisions import DIGI_CODES, IGATE_CODES, DecisionLog, is_sent
 
@@ -136,10 +136,55 @@ class TestIGateReasons(_Base):
         self.rx(['MD1DIG*', 'WIDE2-1'])
         self.assertEqual(self.codes(raw, 'igate'), ['ig_is_ok', 'ig_dupe'])
         raw = self.rx(['WIDE1-1'], '>direct')
-        self.assertEqual(self.codes(raw, 'igate'), ['ig_not_digipeated'])
+        self.assertEqual(self.codes(raw, 'igate'), ['ig_is_ok'])                # N59: heard direct -> gated
         raw = self.rx(['MD1DIG*', 'NOGATE'], '>nogate')
         self.assertEqual(self.codes(raw, 'igate'), ['ig_nogate'])
         self.assertEqual(self.port.sent, [])                            # IGate never sends on RF here
+
+
+class TestIGateDirectHeard(_Base):
+    """ N59 (user decision): packets heard directly go to APRS-IS; TCPIP/TCPXX/NOGATE/RFONLY never """
+    DIGI = dict(digi_ports=[])
+    IGATE = dict(igate_ports=[0])
+
+    def setUp(self):
+        super().setUp()
+        self.ais = FakeIS()
+        self.main._ais = self.ais
+
+    def test_direct_heard_gated(self):
+        for path, info in ((['WIDE1-1', 'WIDE2-1'], '>direct wide'), ([], '>no path')):
+            with self.subTest(path=path):
+                self.rx(path, info)
+                self.assertTrue(self.ais.lines[-1].startswith('MD1AAA>APRS'), self.ais.lines)
+                self.assertIn(',qAR,MD9DIG:' + info, self.ais.lines[-1])
+        self.assertEqual(self.port.sent, [])                            # nothing on RF
+
+    def test_digipeated_still_gated(self):
+        self.rx(['MD1DIG*', 'WIDE2-1'])
+        self.assertEqual(len(self.ais.lines), 1)
+
+    def test_excluded_paths_not_gated(self):
+        cases = (['TCPIP'], ['TCPIP*'], ['TCPXX*'], ['NOGATE'], ['RFONLY'], ['WIDE1-1', 'NOGATE'])
+        for n, path in enumerate(cases):
+            with self.subTest(path=path):
+                raw = self.rx(path, f'>x{n}')
+                self.assertIn(self.codes(raw, 'igate')[-1], ('ig_nogate', 'ig_internet'))
+        self.assertEqual(self.ais.lines, [])
+
+    def test_thirdparty_inner_path_checked(self):
+        for info in ('}MD2BBB>APRS,TCPIP,MD7GW*:>inner', '}MD2CCC>APRS,NOGATE:>inner2'):
+            raw = self.rx(['WIDE1-1'], info)
+            self.assertEqual(self.main.ais_rx_buff[-1].get('format'), 'thirdparty')
+            self.assertEqual(self.codes(raw, 'igate'), ['ig_nogate'])
+        self.assertEqual(self.ais.lines, [])
+        self.rx(['WIDE1-1'], '}MD2DDD>APRS,MD7DIG*:>inner ok')                  # inner path clean: gated
+        self.assertEqual(len(self.ais.lines), 1)
+
+    def test_dupe_still_blocked(self):
+        self.rx(['WIDE1-1'], '>same')
+        self.rx(['WIDE1-1'], '>same')
+        self.assertEqual(len(self.ais.lines), 1)
 
 
 class TestIGateOffReason(_Base):

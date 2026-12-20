@@ -94,7 +94,7 @@ class _AIS:
 
     def get_decisions(self, raw):
         if raw.startswith('MD4POS'):
-            return {'igate': [(T0.timestamp(), 'ig_not_digipeated', '')],
+            return {'igate': [(T0.timestamp(), 'ig_nogate', '')],
                     'digi': [(T0.timestamp(), 'digi_ok', 'MD9DIG*')]}
         return {'igate': [], 'digi': []}
 

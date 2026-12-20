@@ -146,8 +146,6 @@ _APRS = {
                            'RF→IS: NOGATE/RFONLY/TCPIP in pad'),
     'aprs_dec_ig_thirdparty_empty': ('RF→IS: Third-Party ohne Inhalt', 'RF→IS: third party without content',
                                      'RF→IS: third party zonder inhoud'),
-    'aprs_dec_ig_not_digipeated': ('RF→IS: kein benutzter Digi im Pfad (*)', 'RF→IS: no used digi in path (*)',
-                                   'RF→IS: geen gebruikte digi in pad (*)'),
     'aprs_dec_ig_rate': ('RF→IS: Ratenlimit', 'RF→IS: rate limit', 'RF→IS: snelheidslimiet'),
     'aprs_dec_ig_dupe': ('RF→IS: Duplikat', 'RF→IS: duplicate', 'RF→IS: duplicaat'),
     'aprs_dec_ig_query': ('RF→IS: Abfrage', 'RF→IS: query', 'RF→IS: query'),
