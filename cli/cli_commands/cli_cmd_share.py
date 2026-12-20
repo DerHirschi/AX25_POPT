@@ -11,10 +11,17 @@ Commands (names as OpenBCM filesurf, PLAN_DATEI Anhang A6):
     BGET / RPRG <file> AutoBIN       YGET / RYAPP <file> YAPP       DGET <file> DIDADIT
     INFO <file>        name, size, date
     NEW [days]         files changed in the last days (default 7)
+    PUT [name]         upload one file (any protocol; YPUT/WYAPP, BPUT/WPRG, DPUT name it) - SYS login only
+    UPL                own uploads waiting in the quarantine (file sysop: all)
+    RELEASE <call> <file>  file sysop: move an upload into the current directory of the area
+    UDEL <file> / UDEL <call> <file>  delete an own upload / (file sysop) any upload
     HELP / ?           this help
     QUIT / EXIT / Q    leave the mode;  //<cmd> runs a normal CLI command
 
-Read only; uploads come later (S5b, login only). Rights: the CLI right 'FS'. It is in the levels basic and
+Uploads (S5b, share_upload.py): only with ft_cfg share_upload_enabled and after the SYS login; the file goes to
+the quarantine data/ft_share_upload/<CALL>/, never straight into the area. Releasing and deleting uploads of
+others needs the SYS login and the right 'file_sysop' (RIGHT_FILE_SYSOP; level admin: 'all').
+Rights: the CLI right 'FS'. It is in the levels basic and
 extended, not in the guest list: unknown stations (N54 guest) cannot use FS unless the sysop grants it
 (decision DEV-Koordination, review R19e FT-S8).
 Files are opened without following links and must be the listed ones (share_area.ShareOpener), read up to
@@ -28,6 +35,7 @@ from cfg.log_helpers import safe_text
 from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 from ax25.ax25_ft.share_area import ShareArea, ShareOpener, rel_text
+from ax25.ax25_ft import share_upload
 from cfg.ft_cfg import SHARE_MAX_KB
 
 PROTO_AUTOBIN, PROTO_YAPP, PROTO_DIDADIT = 'AutoBin', 'Yapp', 'DIDADIT'
@@ -37,6 +45,14 @@ GET_CMDS = {
     'YGET': PROTO_YAPP, 'RYAPP': PROTO_YAPP,
     'DGET': PROTO_DIDADIT,
 }
+PUT_CMDS = {
+    'PUT': '', 'UPLOAD': '',
+    'BPUT': PROTO_AUTOBIN, 'WPRG': PROTO_AUTOBIN,
+    'YPUT': PROTO_YAPP, 'WYAPP': PROTO_YAPP,
+    'DPUT': PROTO_DIDADIT,
+}
+PROTO_TEXT = {PROTO_AUTOBIN: 'AutoBIN', PROTO_YAPP: 'YAPP', PROTO_DIDADIT: 'DIDADIT'}
+RIGHT_FILE_SYSOP = 'file_sysop'     # user right: release / delete uploads (with the SYS login)
 LEAVE_CMDS = ('QUIT', 'EXIT', 'Q')
 NEW_LIMIT = 30
 _gets = {}          # base call -> [time of each GET] (all connections, rate limit)
@@ -78,6 +94,7 @@ class CliCmdShare(CliModulBase):
             ' GET <file>    send (DIDADIT or AutoBIN)\r'
             ' BGET <file>   AutoBIN        YGET <file>  YAPP        DGET <file>  DIDADIT\r'
             ' INFO <file>   size and date  NEW [days]   new files\r'
+            ' PUT [name]    upload (after SYS login)    UPL          own uploads\r'
             ' QUIT          leave          //<cmd>      CLI command\r')
 
     def __init__(self, cli_main, area=None):
@@ -98,6 +115,24 @@ class CliCmdShare(CliModulBase):
         if not self._area.available():
             return ' # File area not available\r'
         return ''
+
+    def _logged_in(self) -> bool:
+        """ SYS login on this connection (BaycomAuth), like cli_cmd_security """
+        auth = getattr(self._cliMain, '_BaycomAuth_srv', None)
+        return bool(getattr(auth, 'is_auth', False))
+
+    def _file_sysop(self) -> bool:
+        """ release / delete uploads of others: SYS login and the right 'file_sysop' ('all' included) """
+        if not self._logged_in():
+            return False
+        check = getattr(getattr(self._cliMain, 'rights_manager', None), 'is_cli_right', None)
+        if not callable(check):
+            return False
+        try:
+            return bool(check(self._connection.to_call_str, RIGHT_FILE_SYSOP, True))
+        except Exception as ex:
+            logger.warning(f"FT-SHARE: rights check failed: {ex}")
+            return False
 
     def _args(self):
         self._decode_param()
@@ -140,6 +175,14 @@ class CliCmdShare(CliModulBase):
             return self._info(self._rest(parts))
         if cmd in ('NEW', 'N'):
             return self._new(parts[0] if parts else '')
+        if cmd in PUT_CMDS:
+            return self._put(self._rest(parts), PUT_CMDS[cmd])
+        if cmd in ('UPL', 'UPLOADS'):
+            return self._uploads(parts[0] if parts else '')
+        if cmd in ('RELEASE', 'REL'):
+            return self._release(parts)
+        if cmd == 'UDEL':
+            return self._udel(parts)
         if cmd in ('HELP', 'H', '?'):
             return self._cliMain.help_page('FS') or self.HELP
         return f" # Unknown command {safe_text(cmd)[:12]!r}, HELP for help\r"
@@ -231,6 +274,67 @@ class CliCmdShare(CliModulBase):
                     f"({e.size} bytes, {proto})")
         return f" # Sending {e.name} ({e.size} bytes) with {proto}\r"
 
+    # ---------------------------------------------------------------- uploads
+    def _put(self, name: str, proto: str) -> str:
+        cfg = _load_cfg()
+        if not cfg.get('share_upload_enabled'):
+            return ' # Uploads are not enabled\r'
+        if not self._logged_in():
+            return ' # Upload only after the login (SYS)\r'
+        conn = self._connection
+        if not hasattr(conn, 'ft_queue'):
+            return ' # No file transfer on this connection\r'
+        if getattr(conn, 'ft_obj', None) is not None or conn.ft_queue:
+            return ' # A transfer is running, try again later\r'
+        if name:
+            from ax25.ax25_ft.ft_rx_guard import sanitize_filename
+            if not sanitize_filename(name):
+                return ' # Bad file name\r'
+        grant, reason = share_upload.grant_upload(conn, self._to_call_str, cfg, name, proto)
+        if grant is None:
+            return f" # {reason}\r"
+        how = PROTO_TEXT.get(proto, 'YAPP, AutoBIN or DIDADIT')
+        logger.info(f"FT-SHARE: {self._to_call_str} may upload one file ({grant.max_bytes} bytes, "
+                    f"{proto or 'any protocol'})")
+        return (f" # Ready: send the file with {how} within {share_upload.GRANT_WAIT_S} s "
+                f"(at most {grant.max_bytes // 1024} KB).\r"
+                f" # It waits in the quarantine until the sysop releases it.\r")
+
+    def _uploads(self, call: str) -> str:
+        if self._file_sysop():
+            found = share_upload.list_uploads(call or None)
+        else:
+            found = share_upload.list_uploads(self._to_call_str)
+        if not found:
+            return ' # No uploads waiting\r'
+        lines = [' Uploads in the quarantine:']
+        for folder, e in found[:100]:
+            lines.append(f" {(folder + '/' + e.name)[:50]:<50} {_fmt_size(e.size):>7}  {_fmt_date(e.mtime)}")
+        return '\r'.join(lines) + '\r'
+
+    def _release(self, parts) -> str:
+        if not self._file_sysop():
+            return ' # Only for the file sysop (SYS login)\r'
+        if len(parts) < 2:
+            return ' # RELEASE <call> <file>\r'
+        ok, text = share_upload.release(parts[0], self._rest(parts[1:]), self._area, self._rel)
+        if not ok:
+            return f" # {text}\r"
+        return f" # Released as {rel_text(self._rel + (text,))}\r"
+
+    def _udel(self, parts) -> str:
+        if not parts:
+            return ' # UDEL <file>\r'
+        if self._file_sysop() and len(parts) >= 2 and share_upload.call_dir_name(parts[0]) \
+                and share_upload.list_uploads(parts[0]):
+            call, name = parts[0], self._rest(parts[1:])
+        elif self._logged_in():
+            call, name = self._to_call_str, self._rest(parts)
+        else:
+            return ' # Only after the login (SYS)\r'
+        ok, text = share_upload.discard(call, name)
+        return ' # Deleted\r' if ok else f" # {text}\r"
+
     # ----------------------------------------------------------- CLI state 30
     def share_state(self):
         """ CLI state: input lines in file surf mode """
@@ -263,4 +367,6 @@ class CliCmdShare(CliModulBase):
 
     def cleanup(self):
         self._rel = ()
+        if self._connection is not None:
+            share_upload.cancel_grant(self._connection)
         self._leave()

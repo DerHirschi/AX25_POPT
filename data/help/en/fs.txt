@@ -11,5 +11,12 @@ FS:/dir> - the commands work as in OpenBCM filesurf:
  NEW [days]     new files (default 7 days)
  QUIT           leave the file area   //<cmd>      normal CLI command
 FS <command> runs one command without the mode, e.g. FS GET readme.txt
-Start your terminal's receiver (YAPP) before YGET. The area is read only;
-files per hour and file size are limited by the sysop.
+Start your terminal's receiver (YAPP) before YGET. Files per hour and file
+size are limited by the sysop.
+Upload (only after the SYS login, if the sysop allows it):
+ PUT [name]     send one file (YPUT/WYAPP, BPUT/WPRG, DPUT name the
+                protocol); then start sending within 120 s
+ UPL            own uploads waiting for release
+ UDEL <file>    delete an own upload
+Uploads stay in a quarantine until the sysop releases them with
+RELEASE <call> <file> into the current directory.

@@ -18,6 +18,8 @@ from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, load_ft_cfg, peer_calls, REASON_DENIED, REASON_BATCH, \
     REASON_STORE
 from ax25.ax25_ft.ft_resume import ResumableRxFile
+from ax25.ax25_ft import share_upload
+from cfg.ft_cfg import base_call
 from ax25.ax25_ft.ft_rx_guard import _free_bytes as rx_free_bytes, _min_free as rx_min_free
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
@@ -490,6 +492,7 @@ class FileTransport(object):
         if self.class_protocol is not None:
             self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
         self._release_rnr()
+        share_upload.done_grant(getattr(self, 'upload_grant', None))
         self.done = True
 
     def ft_abort(self):
@@ -860,8 +863,20 @@ class DefaultMODE(object):
             logger.warning(f"{tag} {what} from {who} refused: {reason}")
 
     def accept_rx(self, size=None, cfg=None):
-        """ RX policy for the peer (and the announced size). False: self.reject_reason is set. """
+        """
+        RX policy for the peer (and the announced size). False: self.reject_reason is set.
+        An upload granted by the file area (share_upload, S5b) replaces the policy by the grant.
+        """
         cfg = load_ft_cfg() if cfg is None else cfg
+        grant = share_upload.take_grant(self.ft_root)
+        if grant is not None:
+            reason = self._upload_reason(cfg, size, grant)
+            if reason:
+                self.reject_reason = reason
+                self._log_refused(size, f"{reason} (upload, limit {grant.max_bytes} bytes)")
+                share_upload.done_grant(grant)
+                return False
+            return True
         trusted, calls = peer_calls(self.ft_root.connection)
         accept, reason = decide_rx(cfg, trusted, size, calls)
         if not accept:
@@ -892,6 +907,9 @@ class DefaultMODE(object):
         self.close_file()
         cfg = load_ft_cfg()
         size = self.ft_root.raw_data_len        # announced by the header: exact (0 = empty file)
+        grant = share_upload.take_grant(self.ft_root)
+        if grant is not None:
+            return self.accept_rx(size, cfg) and self._open_upload(cfg, size, grant)
         if not self.accept_rx(size, cfg) or not self._batch_ok(cfg, size):
             return False
         trusted, _calls = peer_calls(self.ft_root.connection)
@@ -900,6 +918,36 @@ class DefaultMODE(object):
                                       self.ft_root.rx_header_date, self.ft_root.rx_header_crc, resume_back)
         else:
             rx_file = RxFile(cfg, self.filename, size)
+        return self._opened(rx_file, size)
+
+    def _upload_reason(self, cfg, size, grant) -> str:
+        """ '' if the granted upload may come (one file, the granted call, not denied, size), else why not """
+        trusted, calls = peer_calls(self.ft_root.connection)
+        deny = cfg.get('rx_deny_calls', [])
+        if grant.used:
+            return REASON_BATCH                     # one file per upload command
+        if share_upload.call_dir_name(trusted) != grant.call or \
+                any(base_call(c) in deny for c in (trusted,) + tuple(calls) if base_call(c)):
+            return REASON_DENIED
+        if size is not None and (size < 0 or size > grant.max_bytes):
+            return REASON_SIZE
+        return ''
+
+    def _open_upload(self, cfg, size, grant) -> bool:
+        """
+        RX granted by the file area command PUT (share_upload, S5b): one file into the quarantine of the
+        uploader, with the limit of the grant instead of the reception rule (accept_rx). No resume.
+        """
+        grant.used = True
+        rx_file = share_upload.UploadRxFile(cfg, self.filename, size, grant)
+        if not self._opened(rx_file, size):
+            share_upload.done_grant(grant)
+            return False
+        logger.info(f"{self.ft_root.log_prefix()} upload of {grant.call} goes to the quarantine "
+                    f"(a sysop releases it into the file area)")
+        return True
+
+    def _opened(self, rx_file, size) -> bool:
         reason = rx_file.open()
         if reason:
             self.reject_reason = reason

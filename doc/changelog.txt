@@ -246,6 +246,15 @@ Fixes:
     durch eine Verknüpfung, bricht der Versand ab. Die Größengrenze gilt auch beim Lesen; höchstens 8 MiB.
   - Liegt der Download-Ordner (rx_dir) im Dateibereich, nimmt PoPT keine Dateien an. Sonst würde jede
     empfangene Datei sofort weitergegeben.
+  - Hochladen (FS PUT, auch YPUT/WYAPP, BPUT/WPRG, DPUT): nur nach dem SYS-Login und nur, wenn der Sysop es
+    einschaltet (ft_cfg share_upload_enabled, ab Werk aus). Je Befehl eine Datei, die innerhalb von 120 s
+    kommen muss.
+  - Hochgeladene Dateien landen nie direkt im Bereich, sondern in der Quarantäne data/ft_share_upload/<CALL>/.
+    Andere sehen sie erst, wenn ein Sysop sie freigibt (FS RELEASE <call> <datei>, in den aktuellen Ordner,
+    nie überschreibend). Freigeben und fremde Uploads löschen braucht den SYS-Login und das Recht file_sysop
+    (Stufe admin: alles). Der Uploader sieht (UPL) und löscht (UDEL) nur seine eigenen Dateien.
+  - Grenzen: je Datei (share_upload_max_file_kb, 1024), je Call (share_upload_call_kb, 4096) und für die
+    ganze Quarantäne (share_upload_total_kb, 32768). Die Sperrliste (rx_deny_calls) gilt auch hier.
 - Neues Übertragungsprotokoll DIDADIT (Version 0.9.1, wie OpenBCM und LinKT), in der Auswahl „DIDADIT“:
   - Die Datei geht in Blöcken mit Prüfsumme. Kommt ein Block nicht oder beschädigt an, fordert der Empfänger am
     Ende nur die fehlenden Teile neu an. Die fertige Datei wird mit MD5 geprüft. Passt sie nicht, wird sie nicht
