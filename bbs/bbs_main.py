@@ -1479,8 +1479,8 @@ class BBS:
                 dead = True
             if not dead:
                 continue
-            BBS_LOG.warning(self._logTag + f'Removing dead forward session {bbs_conn.get_dest_bbs_call()}')
             try:
+                BBS_LOG.warning(self._logTag + f'Removing dead forward session {bbs_conn.get_dest_bbs_call()}')
                 bbs_conn.abandon()
             except Exception as ex:
                 logger.error(self._logTag + f'abandon forward session: {ex!r}')
