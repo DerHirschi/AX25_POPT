@@ -20,7 +20,7 @@ from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
-from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP
+from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
@@ -47,6 +47,27 @@ def split_cmd_line(data: bytes):
     return data, b''
 
 
+def split_frame_lines(data: bytes) -> list:
+    """ Lines of one frame, in order, each with its end of line (CR, LF or CRLF); empty lines left out.
+        A last piece without end of line is a line too (as before). [(line, rest after it), ...] """
+    data = bytes(data)
+    out, start, i, n = [], 0, 0, len(data)
+    while i < n:
+        ch = data[i]
+        if ch in (13, 10):
+            end = i + 1
+            if ch == 13 and data[end:end + 1] == b'\n':
+                end += 1
+            if data[start:i].strip():
+                out.append((data[start:end], data[end:]))
+            start = i = end
+            continue
+        i += 1
+    if data[start:].strip():
+        out.append((data[start:], b''))
+    return out
+
+
 def _norm_call(call) -> str:
     """ 'md2xyz-0 ' -> 'MD2XYZ' (SSID 0 is the same station in AX.25) """
     call = str(call or '').strip().upper()
@@ -60,6 +81,10 @@ class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
     prefix        = b'//'
+    # PRIO 25: several command lines in one frame run line by line (TNN). Only CLI types that
+    # switch it on (NODE); BOX (forward SID/FB lines) and MCAST stay as before until their owners agree.
+    split_frame_lines = False
+    max_frame_lines   = CLI_MAX_FRAME_LINES
     sw_id         = ''
     can_sidestop  = True
     new_aprs_msg_noty = False
@@ -1137,7 +1162,41 @@ class DefaultCLI(object):
     ##############################################
     def cli_exec(self, inp=b''):
         """ Exec on RX """
-        self._raw_input = bytes(inp)
+        data = bytes(inp)
+        if not self._splits_frame():
+            self._exec_input(data)
+            return
+        lines = split_frame_lines(data)
+        if not lines:
+            self._exec_input(data)
+            return
+        # PRIO 25 (TNN): several lines in one frame run line by line, in order, empty lines skipped
+        for nr, (line, rest) in enumerate(lines):
+            if nr >= self.max_frame_lines:
+                logger.debug(self._logTag + f"CLI: more than {self.max_frame_lines} lines in a frame, rest dropped")
+                self.send_output(f'\r # Max. {self.max_frame_lines} lines per frame\r', env_vars=False)
+                return
+            # CR, LF and CRLF alike: the command sees one CR (a CRLF client was 'unknown command')
+            self._exec_input(line.rstrip(b'\r\n') + b'\r' if line[-1:] in (b'\r', b'\n') else line)
+            new_cli = getattr(self._connection, 'cli', self)
+            if new_cli is not self and new_cli is not None:
+                # e.g. CONV: the rest of the frame belongs to the new CLI, unchanged
+                if rest:
+                    new_cli.cli_exec(rest)
+                return
+            if self._crone_state_index == 100 or self.state_index != 1:
+                # quit, blocked, or a dialog started (SYS login, connect ...): the rest unchanged to
+                # the dialog in one piece, as before; never more commands
+                if rest and self._crone_state_index != 100 and self.state_index not in (4, 5):
+                    self._exec_input(rest)
+                return
+
+    def _splits_frame(self) -> bool:
+        """ Line by line only for a CLI without prefix that allows it, in the command state (1) """
+        return self.split_frame_lines and not self.prefix and self.state_index == 1
+
+    def _exec_input(self, data: bytes):
+        self._raw_input = bytes(data)
         ret = self._StateManager.state_exec()
         if ret:
             self.send_output(ret, env_vars=False)

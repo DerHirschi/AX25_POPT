@@ -9,6 +9,7 @@ class NodeCLI(DefaultCLI):
     cli_name = CLI_TYP_NODE  # DON'T CHANGE !
     service_cli = True
     prefix = b''
+    split_frame_lines = True      # PRIO 25: several lines in one frame, line by line (TNN)
     sw_id = 'PoPTNode'
     can_sidestop = True
     new_aprs_msg_noty = True
