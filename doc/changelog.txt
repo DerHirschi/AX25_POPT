@@ -26,6 +26,9 @@ Fixes:
   Wiederholte eine Station dasselbe Frame (z. B. SABM nach T1), ging die Wiederholung als „doppelt“ verloren; kam
   zwischen zwei Kopien ein anderes Frame, wurde die Kopie zweimal verarbeitet (REJ, doppelter Digi). Jetzt gilt ein
   Frame nur als Kopie, wenn es vom ANDEREN Port innerhalb von 1,5 s kommt.
+- Autosave: Mit GUI wurde die Hauptkonfiguration je Autosave und beim Beenden zweimal
+  aufbereitet (je etwa 0,3 s bei großen Konfigurationen, Überlast-Warnungen im Tasker). Jetzt
+  einmal, nach dem GUI-Zustand. Ohne GUI unverändert.
 - AX.25 L2: Nach einem REJ (z. B. weil die Gegenstelle ein Frame doppelt geschickt hat) hielt PoPT eigene neue
   Daten bis zum Ablauf von T1 zurück (Poll, Warten auf Final). Jetzt gehen sie wie bei TNN sofort raus.
   Im NET/ROM-Live-Test kam das L3RTT-Echo dadurch 9-13 s zu spät. Betrifft alle Ports, auch Funk.
