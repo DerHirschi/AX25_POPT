@@ -1,0 +1,237 @@
+import cli  # noqa: F401  (import order: avoids circular imports)
+"""
+Settings tab "Converse" (DEV-Converse, PRIO 9): Tk-free model and the tab under xvfb.
+Made-up values only: callsigns MD<n>xxx, no network.
+"""
+import os
+import unittest
+from unittest.mock import patch
+
+from cfg.converse_cfg import getNew_converse_cfg
+from cfg.popt_config import Main_CFG
+from cfg.string_tab import STR_TABLE
+from cfg.string_tab_converse import STR_TABLE_CONVERSE
+from cfg_tmpdir import TmpDataDirMixin
+from gui.settings import converse_model as M
+
+PORT_IDS = [0, 2]
+
+
+def partner(**kw):
+    entry = {'name': 'md2nod', 'call': 'MD2NOD', 'mode': 'l2', 'port_id': 0, 'via': [], 'enabled': True}
+    entry.update(kw)
+    return entry
+
+
+class ModelTest(unittest.TestCase):
+    def test_form_from_cfg_normalizes(self):
+        form = M.form_from_cfg({'host_links': [partner(), {'call': 'bad call!'}], 'rate_lines': 999})
+        self.assertEqual(form['rate_lines'], 200)
+        self.assertFalse(form['host_enabled'])                          # off by default
+        self.assertEqual([l['name'] for l in form['links']], ['md2nod'])
+
+    def test_parse_main(self):
+        texts = {'rate_lines': '20', 'rate_window': '10', 'host_ssid': '3', 'hostname': ' MyHost ',
+                 'host_enabled': True, 'trace': False}
+        values, errors = M.parse_main(texts)
+        self.assertEqual(errors, [])
+        self.assertEqual((values['hostname'], values['host_ssid'], values['host_enabled']), ('myhost', 3, True))
+        values, errors = M.parse_main(dict(texts, hostname='', host_ssid='16', rate_lines='x'))
+        self.assertEqual(values['hostname'], '')                        # '' = node call
+        self.assertEqual(sorted(e[0] for e in errors), ['host_ssid', 'rate_lines'])
+        self.assertEqual(errors[0][1:], ('cv_err_range', (0, 200)))
+        _values, errors = M.parse_main(dict(texts, hostname='1234'))     # no letter
+        self.assertEqual(errors, [('hostname', 'cv_err_hostname', ())])
+
+    def test_parse_partner(self):
+        entry, errors = M.parse_partner('', 'md2nod-3', 'l2', 0, 'md5dig, MD6DIG-1', True, PORT_IDS)
+        self.assertEqual(errors, [])
+        self.assertEqual(entry, {'name': 'md2nod', 'call': 'MD2NOD-3', 'mode': 'l2', 'port_id': 0,
+                                 'via': ['MD5DIG', 'MD6DIG-1'], 'enabled': True})
+        entry, errors = M.parse_partner('Other', 'MD3NOD', 'accept', None, 'MD5DIG', False, PORT_IDS)
+        self.assertEqual((entry['name'], entry['port_id'], entry['via'], entry['enabled']),
+                         ('other', -1, [], False))                      # digis only when calling
+        cases = (
+            (('', 'bad!', 'l2', 0, ''), 'call'),
+            (('na me', 'MD2NOD', 'l2', 0, ''), 'name'),
+            (('', 'MD2NOD', 'l2', 0, 'X! Y'), 'via'),
+            (('', 'MD2NOD', 'l2', 0, ' '.join('MD%dDIG' % i for i in range(1, 9))), 'via'),
+            (('', 'MD2NOD', 'l2', 1, ''), 'port'),                      # port 1 is not a radio port
+            (('', 'MD2NOD', 'l2', None, ''), 'port'),
+            (('', 'MD2NOD', 'xx', 0, ''), 'mode'),
+        )
+        for args, field in cases:
+            entry, errors = M.parse_partner(*args, True, PORT_IDS)
+            self.assertIsNone(entry, args)
+            self.assertIn(field, [e[0] for e in errors], args)
+
+    def test_set_and_remove_partner(self):
+        links, errors = M.set_partner([], partner())
+        self.assertEqual((len(links), errors), (1, []))
+        links, errors = M.set_partner(links, partner(call='MD2NOD-5'))          # same name: replaced
+        self.assertEqual([l['call'] for l in links], ['MD2NOD-5'])
+        links, _ = M.set_partner(links, partner(name='md3nod', call='MD3NOD'))
+        links2, errors = M.set_partner(links, partner(name='md3nod'), old_name='md2nod')   # rename onto another
+        self.assertEqual(errors, [('name', 'cv_err_name_used', ('md3nod',))])
+        self.assertEqual(links2, links)
+        links, errors = M.set_partner(links, partner(name='md9nod'), old_name='md2nod')    # rename
+        self.assertEqual([l['name'] for l in links], ['md9nod', 'md3nod'])
+        full = [partner(name='md%dxx' % i, call='MD%dXX' % i) for i in range(10)]
+        _links, errors = M.set_partner(full, partner(name='md9zz'))
+        self.assertEqual(errors, [('name', 'cv_err_too_many', (10,))])
+        self.assertEqual([l['name'] for l in M.remove_partner(links, 'md9nod')], ['md3nod'])
+
+    def test_build_cfg_keeps_other_keys(self):
+        old = dict(getNew_converse_cfg(), host_limits={'links_max': 3}, future_key='x')
+        values, _ = M.parse_main({'rate_lines': '5', 'rate_window': '10', 'host_ssid': '0', 'hostname': '',
+                                  'host_enabled': True, 'trace': False})
+        cfg = M.build_cfg(old, values, [partner()])
+        self.assertEqual((cfg['future_key'], cfg['host_limits'], cfg['rate_lines']), ('x', {'links_max': 3}, 5))
+        self.assertEqual(cfg['host_links'], [partner()])
+        self.assertTrue(M.same_cfg(cfg, dict(cfg)))
+        self.assertFalse(M.same_cfg(cfg, old))
+
+    def test_state_key(self):
+        self.assertEqual(M.state_key(None), 'cv_state_new')
+        self.assertEqual(M.state_key({'state': 'up', 'locked': False}), 'cv_state_up')
+        self.assertEqual(M.state_key({'state': 'idle', 'locked': True}), 'cv_state_locked')
+        self.assertEqual(M.state_key({'state': 'off', 'locked': False}), 'cv_state_off')
+        self.assertEqual(M.state_key({'state': 'idle', 'locked': False}), 'cv_state_idle')
+
+    def test_strings(self):
+        for key, texts in STR_TABLE_CONVERSE.items():
+            self.assertEqual(len(texts), 11, key)
+            self.assertIs(STR_TABLE[key], texts)
+        import re
+        src = ''.join(open(os.path.join(os.path.dirname(M.__file__), f), encoding='utf-8').read()
+                      for f in ('guiConverseSettings.py', 'converse_model.py'))
+        used = set(re.findall(r"'(cv_[a-z0-9_]+)'", src)) - {'cv_mode_', 'cv_state_'}
+        used |= {'cv_mode_' + m for m in ('l2', 'l4', 'accept')}
+        self.assertEqual(sorted(used - set(STR_TABLE_CONVERSE)), [])
+
+
+class FakeConverse:
+    def __init__(self):
+        self.reloads = 0
+        self.rows = []
+
+    def link_rows(self):
+        return list(self.rows)
+
+    def reload_cfg(self):
+        self.reloads += 1
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+class TabTest(TmpDataDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        import tkinter as tk
+        from tkinter import ttk
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.root.withdraw()
+        self.cfg = Main_CFG()
+        ports = {0: {'parm_PortName': 'AXIP', 'parm_PortTyp': 'AXIP'},
+                 1: {'parm_PortName': 'TN', 'parm_PortTyp': 'TELNET'},
+                 2: {'parm_PortName': '', 'parm_PortTyp': 'KISSSER'}}
+        self._patches = [patch(name + '.POPT_CFG', self.cfg) for name in (
+            'gui.settings.guiConverseSettings', 'gui.settings.settings_base')]
+        self._patches.append(patch.object(self.cfg, 'get_port_CFGs', return_value=ports))
+        for p in self._patches:
+            p.start()
+        self.notebook = ttk.Notebook(self.root)
+        self.notebook.pack()
+        self.conv = FakeConverse()
+        conv = self.conv
+
+        class Handler:
+            @staticmethod
+            def get_loConverse():
+                return conv
+
+        class SettingsWin:
+            @staticmethod
+            def get_popt_handler():
+                return Handler
+        self.win = SettingsWin()
+
+    def tearDown(self):
+        for p in self._patches:
+            p.stop()
+        self.root.destroy()
+        super().tearDown()
+
+    def _tab(self):
+        from gui.settings.guiConverseSettings import ConverseSettings
+        tab = ConverseSettings(self.notebook, self.win)
+        self.notebook.add(tab, text='x')
+        self.root.update()
+        return tab
+
+    def test_ports_without_telnet(self):
+        tab = self._tab()
+        self.assertEqual(tab._port_ids, [0, 2])
+        self.assertEqual(tab._port_texts, {0: 'Port 0: AXIP', 2: 'Port 2'})
+        self.assertFalse(tab.has_changes())
+        self.assertFalse(tab.save_config())
+        self.assertEqual(self.conv.reloads, 0)
+        tab.destroy_win()
+
+    def test_partner_and_master_switch_apply_on_save(self):
+        tab = self._tab()
+        tab._e_call.set('md2nod-3')
+        tab._e_port.set('Port 0: AXIP')
+        tab._e_via.set('md5dig')
+        tab.set_from_editor()
+        self.assertEqual(tab.errors, [])
+        self.assertEqual(tab._tree.get_children(), ('md2nod',))
+        self.assertEqual(tab._tree.set('md2nod', 'state'), STR_TABLE['cv_state_new'][tab._lang])
+        self.assertEqual(self.cfg.get_converse_cfg()['host_links'], [])     # nothing before "Save"
+        self.assertTrue(tab.has_changes())
+        tab._host_enabled.set(True)
+        self.assertTrue(tab.save_config())
+        cfg = self.cfg.get_converse_cfg()
+        self.assertTrue(cfg['host_enabled'])
+        self.assertEqual(cfg['host_links'], [partner(call='MD2NOD-3', via=['MD5DIG'])])
+        self.assertEqual(self.conv.reloads, 1)
+        self.assertFalse(tab.has_changes())
+        # state column from the converse
+        self.conv.rows = [{'name': 'md2nod', 'state': 'up', 'locked': False}]
+        tab._refresh()
+        self.assertEqual(tab._tree.set('md2nod', 'state'), STR_TABLE['cv_state_up'][tab._lang])
+        # edit: select, change, apply; then remove
+        tab._tree.selection_set('md2nod')
+        self.root.update()
+        self.assertEqual(tab._e_call.get(), 'MD2NOD-3')
+        tab._e_name.set('home')
+        tab.set_from_editor()
+        self.assertEqual(tab._tree.get_children(), ('home',))
+        tab.remove_selected()
+        self.assertEqual(tab._tree.get_children(), ())
+        self.assertTrue(tab.save_config())
+        self.assertEqual(self.cfg.get_converse_cfg()['host_links'], [])
+        tab.destroy_win()
+
+    def test_errors_keep_the_config(self):
+        tab = self._tab()
+        tab._e_call.set('bad!')
+        tab.set_from_editor()
+        self.assertEqual(tab.errors[0][0], 'call')
+        self.assertTrue(tab._error_label.cget('text'))
+        tab.clear_editor()
+        self.assertEqual(tab._error_label.cget('text'), '')
+        tab._hostname.set('x')
+        tab._rate_lines.set('500')
+        self.assertTrue(tab.has_changes())
+        self.assertFalse(tab.save_config())
+        self.assertEqual(sorted(e[0] for e in tab.errors), ['hostname', 'rate_lines'])
+        self.assertEqual(self.cfg.get_converse_cfg(), getNew_converse_cfg())
+        self.assertEqual(self.conv.reloads, 0)
+        tab.destroy_win()
+
+
+if __name__ == '__main__':
+    unittest.main()

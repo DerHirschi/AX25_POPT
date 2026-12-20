@@ -13,6 +13,7 @@ from fnc.str_fnc import get_strTab, lob_gen
 from gui.settings.cfg_transfer.tab import ConfigTransferTab
 from gui.settings.gui1WireSettings import OneWireSettings
 from gui.settings.guiBeaconSettings import BeaconSettings
+from gui.settings.guiConverseSettings import ConverseSettings
 from gui.settings.guiDigiSettings import DIGI_SettingsWin
 from gui.settings.guiFTextSettings import FTextSettings
 from gui.settings.guiGPIO_Settings import GPIOSettings
@@ -66,6 +67,7 @@ class SettingsMain(tk.Toplevel):
             'F-Text'            : FTextSettings,
             'MCast'             : MulticastSettings,
             'RX-Echo'           : RxEchoSettings,
+            'converse_settings' : ConverseSettings,    # DEV-Converse, host links (PRIO 9)
             'cfg_monc_tab'      : MonColorSettings,     # DEV-GUI G6b
             'cfg_transfer_tab'  : ConfigTransferTab,
         }

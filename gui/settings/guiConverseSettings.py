@@ -1,0 +1,284 @@
+"""
+Settings tab "Converse" (DEV-Converse, PRIO 9): flood limit of the local converse and the
+conversd host links (TNN permlinks) for replacing a TNN node.
+
+Everything applies on "Save"/"OK" of the settings window: the tab writes POPT_CFG['converse']
+and LocalConverse.reload_cfg() takes it over (dials, closes, renames). The host links stay off
+by default (host_enabled). Values and checks in the Tk-free model gui/settings/converse_model.py.
+The state column is read from LocalConverse.link_rows() every 2 s while the tab exists.
+"""
+import tkinter as tk
+from tkinter import ttk
+
+from cfg.logger_config import logger
+from cfg.popt_config import POPT_CFG
+from gui.settings import converse_model as model
+from gui.settings.port_settings.common import show_state, state_color
+from gui.settings.port_settings.radio_ports import radio_cfg_ids
+from gui.settings.settings_base import SettingsTab
+
+_MODES = ('l2', 'l4', 'accept')
+_REFRESH_MS = 2000
+
+
+class ConverseSettings(SettingsTab):
+    def __init__(self, tabctl, root_win=None):
+        SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
+        self._popt_handler = root_win.get_popt_handler() if root_win is not None else None
+        self._start_cfg = POPT_CFG.get_converse_cfg()
+        form = model.form_from_cfg(self._start_cfg)
+        self._links = form['links']
+        self._edit_name = None
+        self._after_id = None
+        port_cfgs = POPT_CFG.get_port_CFGs() or {}
+        self._port_ids = radio_cfg_ids(port_cfgs)
+        self._port_texts = {pid: self._port_text(pid, port_cfgs.get(pid, {})) for pid in self._port_ids}
+        self._mode_texts = {m: self._get('cv_mode_' + m) for m in _MODES}
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(3, weight=1)
+
+        self._build_local(form)
+        self._build_hosts(form)
+        self._build_editor()
+        self._build_list()
+        error_label = ttk.Label(self, anchor='w', justify='left')
+        error_label.grid(row=4, column=0, sticky='we', pady=(4, 0))
+        self.set_error_label(error_label)
+        self._fill_list()
+        self._refresh()
+
+    @staticmethod
+    def _port_text(port_id, cfg) -> str:
+        name = str((cfg or {}).get('parm_PortName', '') or '')
+        return 'Port {}: {}'.format(port_id, name) if name else 'Port {}'.format(port_id)
+
+    def _hint(self, parent, key, **grid):
+        label = ttk.Label(parent, text=self._get(key), foreground=state_color(self, 'off'),
+                          wraplength=900, justify='left')
+        label.grid(**grid)
+        return label
+
+    # ------------------------------------------------------------------ widgets
+    def _build_local(self, form):
+        frame = ttk.LabelFrame(self, text=self._get('cv_local'), padding=(10, 4))
+        frame.grid(row=0, column=0, sticky='we')
+        ttk.Label(frame, text=self._get('cv_rate')).grid(row=0, column=0, sticky='w', padx=(0, 6))
+        self._rate_lines = tk.StringVar(self, str(form['rate_lines']))
+        ttk.Spinbox(frame, from_=0, to=200, width=5, textvariable=self._rate_lines).grid(row=0, column=1)
+        ttk.Label(frame, text=self._get('cv_rate_lines')).grid(row=0, column=2, padx=6)
+        self._rate_window = tk.StringVar(self, str(form['rate_window']))
+        ttk.Spinbox(frame, from_=1, to=120, width=5, textvariable=self._rate_window).grid(row=0, column=3)
+        ttk.Label(frame, text=self._get('cv_rate_window')).grid(row=0, column=4, padx=6, sticky='w')
+
+    def _build_hosts(self, form):
+        frame = ttk.LabelFrame(self, text=self._get('cv_hosts'), padding=(10, 4))
+        frame.grid(row=1, column=0, sticky='we', pady=(6, 0))
+        self._host_enabled = tk.BooleanVar(self, form['host_enabled'])
+        ttk.Checkbutton(frame, text=self._get('cv_host_enabled'), variable=self._host_enabled).grid(
+            row=0, column=0, columnspan=2, sticky='w')
+        self._hint(frame, 'cv_host_enabled_hint', row=0, column=2, columnspan=3, sticky='w', padx=(10, 0))
+        ttk.Label(frame, text=self._get('cv_hostname')).grid(row=1, column=0, sticky='w', padx=(0, 8), pady=(4, 0))
+        self._hostname = tk.StringVar(self, form['hostname'])
+        ttk.Entry(frame, textvariable=self._hostname, width=12).grid(row=1, column=1, sticky='w', pady=(4, 0))
+        self._hint(frame, 'cv_hostname_hint', row=1, column=2, sticky='w', padx=(10, 0), pady=(4, 0))
+        ttk.Label(frame, text=self._get('cv_ssid')).grid(row=2, column=0, sticky='w', padx=(0, 8), pady=(4, 0))
+        self._ssid = tk.StringVar(self, str(form['host_ssid']))
+        ttk.Spinbox(frame, from_=0, to=15, width=4, textvariable=self._ssid).grid(
+            row=2, column=1, sticky='w', pady=(4, 0))
+        self._trace = tk.BooleanVar(self, form['trace'])
+        ttk.Checkbutton(frame, text=self._get('cv_trace'), variable=self._trace).grid(
+            row=2, column=2, sticky='w', padx=(10, 0), pady=(4, 0))
+        self._hint(frame, 'cv_axip_hint', row=3, column=0, columnspan=5, sticky='w', pady=(4, 0))
+
+    def _build_editor(self):
+        frame = ttk.LabelFrame(self, text=self._get('cv_partner'), padding=(10, 4))
+        frame.grid(row=2, column=0, sticky='we', pady=(6, 0))
+        self._e_name = tk.StringVar(self, '')
+        self._e_call = tk.StringVar(self, '')
+        self._e_mode = tk.StringVar(self, self._mode_texts['l2'])
+        port_values = [self._get('cv_port_none')] + [self._port_texts[p] for p in self._port_ids]
+        self._e_port = tk.StringVar(self, port_values[1] if len(port_values) > 1 else port_values[0])
+        self._e_via = tk.StringVar(self, '')
+        self._e_active = tk.BooleanVar(self, True)
+        cells = (
+            ('cv_call', ttk.Entry(frame, textvariable=self._e_call, width=11)),
+            ('cv_name', ttk.Entry(frame, textvariable=self._e_name, width=12)),
+            ('cv_mode', ttk.Combobox(frame, textvariable=self._e_mode, state='readonly', width=24,
+                                     values=[self._mode_texts[m] for m in _MODES])),
+            ('cv_port', ttk.Combobox(frame, textvariable=self._e_port, state='readonly',
+                                     width=max(len(v) for v in port_values) + 1, values=port_values)),
+        )
+        for col, (key, widget) in enumerate(cells):
+            ttk.Label(frame, text=self._get(key)).grid(row=0, column=col, sticky='w', padx=(0, 10))
+            widget.grid(row=1, column=col, sticky='w', padx=(0, 10))
+        ttk.Checkbutton(frame, text=self._get('cv_active'), variable=self._e_active).grid(
+            row=1, column=len(cells), sticky='w')
+        self._hint(frame, 'cv_name_hint', row=2, column=1, columnspan=2, sticky='w')
+        ttk.Label(frame, text=self._get('cv_via')).grid(row=3, column=0, sticky='w', pady=(4, 0))
+        ttk.Entry(frame, textvariable=self._e_via, width=50).grid(
+            row=3, column=1, columnspan=3, sticky='we', pady=(4, 0))
+        self._hint(frame, 'cv_via_hint', row=4, column=1, columnspan=4, sticky='w')
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=5, column=0, columnspan=5, sticky='w', pady=(4, 0))
+        for col, (key, cmd) in enumerate((('cv_set', self.set_from_editor), ('cv_new', self.clear_editor),
+                                          ('cv_remove', self.remove_selected))):
+            ttk.Button(buttons, text=self._get(key), command=cmd).grid(row=0, column=col, padx=(0, 6))
+        self._unsaved = ttk.Label(buttons, anchor='w')
+        self._unsaved.grid(row=0, column=3, padx=(10, 0), sticky='w')
+
+    def _build_list(self):
+        frame = ttk.Frame(self)
+        frame.grid(row=3, column=0, sticky='nsew', pady=(6, 0))
+        frame.rowconfigure(0, weight=1)
+        frame.columnconfigure(0, weight=1)
+        columns = (('name', 'cv_name', 110), ('call', 'cv_call', 100), ('mode', 'cv_mode', 190),
+                   ('port', 'cv_port', 150), ('via', 'cv_via', 200), ('active', 'cv_active', 60),
+                   ('state', 'cv_state', 160))
+        self._tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show='headings', height=5,
+                                  selectmode='browse')
+        for col, key, width in columns:
+            self._tree.heading(col, text=self._get(key))
+            self._tree.column(col, width=width, stretch=col == 'via', anchor='w')
+        self._tree.grid(row=0, column=0, sticky='nsew')
+        scroll = ttk.Scrollbar(frame, orient='vertical', command=self._tree.yview)
+        scroll.grid(row=0, column=1, sticky='ns')
+        self._tree.configure(yscrollcommand=scroll.set)
+        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._load_selected())
+        self._empty = ttk.Label(frame, text=self._get('cv_empty'), foreground=state_color(self, 'off'))
+
+    # ------------------------------------------------------------------ list
+    def _rows(self) -> dict:
+        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
+        try:
+            return {r['name']: r for r in (conv.link_rows() if conv is not None else [])}
+        except Exception as ex:
+            logger.debug(f"Converse settings: link rows not readable: {ex}")
+            return {}
+
+    def _values(self, link, row) -> tuple:
+        port = self._port_texts.get(link['port_id'], self._get('cv_port_none'))
+        return (link['name'], link['call'], self._mode_texts[link['mode']], port, ' '.join(link['via']),
+                self._get('cv_yes') if link['enabled'] else self._get('cv_no'), self._get(model.state_key(row)))
+
+    def _fill_list(self):
+        rows = self._rows()
+        sel = self._tree.selection()
+        self._tree.delete(*self._tree.get_children())
+        for link in self._links:
+            self._tree.insert('', 'end', iid=link['name'], values=self._values(link, rows.get(link['name'])))
+        if sel and self._tree.exists(sel[0]):
+            self._tree.selection_set(sel[0])
+        if self._links:
+            self._empty.grid_forget()
+        else:
+            self._empty.grid(row=1, column=0, sticky='w', pady=(4, 0))
+        if self.has_changes():
+            show_state(self._unsaved, 'wait', self._get('cv_unsaved'))
+        else:
+            self._unsaved.configure(text='')
+
+    def _refresh(self):
+        """ State column every 2 s (the converse changes it, not the form) """
+        rows = self._rows()
+        for link in self._links:
+            if self._tree.exists(link['name']):
+                self._tree.set(link['name'], 'state', self._get(model.state_key(rows.get(link['name']))))
+        self._after_id = self.after(_REFRESH_MS, self._refresh)
+
+    # ------------------------------------------------------------------ editor
+    def _mode_of(self, text: str) -> str:
+        for mode, mode_text in self._mode_texts.items():
+            if mode_text == text:
+                return mode
+        return ''
+
+    def _port_of(self, text: str):
+        for port_id, port_text in self._port_texts.items():
+            if port_text == text:
+                return port_id
+        return None
+
+    def _load_selected(self):
+        sel = self._tree.selection()
+        link = next((l for l in self._links if sel and l['name'] == sel[0]), None)
+        if link is None:
+            return
+        self._edit_name = link['name']
+        self._e_name.set(link['name'])
+        self._e_call.set(link['call'])
+        self._e_mode.set(self._mode_texts[link['mode']])
+        self._e_port.set(self._port_texts.get(link['port_id'], self._get('cv_port_none')))
+        self._e_via.set(' '.join(link['via']))
+        self._e_active.set(link['enabled'])
+
+    def clear_editor(self):
+        self._edit_name = None
+        self._tree.selection_remove(*self._tree.selection())
+        for var in (self._e_name, self._e_call, self._e_via):
+            var.set('')
+        self._e_mode.set(self._mode_texts['l2'])
+        self._e_active.set(True)
+        self.errors = []
+        self.show_errors()
+
+    def set_from_editor(self):
+        entry, self.errors = model.parse_partner(
+            self._e_name.get(), self._e_call.get(), self._mode_of(self._e_mode.get()),
+            self._port_of(self._e_port.get()), self._e_via.get(), self._e_active.get(), self._port_ids)
+        if not self.errors:
+            self._links, self.errors = model.set_partner(self._links, entry, self._edit_name)
+        self.show_errors()
+        if self.errors:
+            return
+        self._edit_name = entry['name']
+        self._fill_list()
+        self._tree.selection_set(entry['name'])
+
+    def remove_selected(self):
+        sel = self._tree.selection()
+        if not sel:
+            return
+        self._links = model.remove_partner(self._links, sel[0])
+        self.clear_editor()
+        self._fill_list()
+
+    # ------------------------------------------------------------------ settings window
+    def _form_values(self):
+        return model.parse_main({
+            'rate_lines': self._rate_lines.get(), 'rate_window': self._rate_window.get(),
+            'host_ssid': self._ssid.get(), 'hostname': self._hostname.get(),
+            'host_enabled': bool(self._host_enabled.get()), 'trace': bool(self._trace.get())})
+
+    def has_changes(self) -> bool:
+        values, errors = self._form_values()
+        if errors:
+            return True
+        return not model.same_cfg(model.build_cfg(self._start_cfg, values, self._links), self._start_cfg)
+
+    def save_config(self) -> bool:
+        values, self.errors = self._form_values()
+        self.show_errors()
+        if self.errors:
+            return False
+        cfg = model.build_cfg(POPT_CFG.get_converse_cfg(), values, self._links)
+        if model.same_cfg(cfg, self._start_cfg):
+            return False
+        POPT_CFG.set_converse_cfg(cfg)
+        self._start_cfg = POPT_CFG.get_converse_cfg()
+        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
+        if conv is not None:
+            try:
+                conv.reload_cfg()
+            except Exception as ex:
+                logger.error(f"Converse settings: reload failed: {ex}", exc_info=True)
+        self._fill_list()
+        return True
+
+    def destroy_win(self):
+        if self._after_id is not None:
+            try:
+                self.after_cancel(self._after_id)
+            except tk.TclError:
+                pass
+            self._after_id = None
+        self.destroy()
