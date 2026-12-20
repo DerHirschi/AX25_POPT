@@ -10,7 +10,7 @@ import copy
 import tkinter as tk
 from tkinter import ttk
 
-from core.security.config import parse_net
+from core.security.config import parse_net, proxy_net_problem, proxy_net_wide
 from core.security.rules import MODES, KNOWN_SERVICES
 from gui.routing.common import SortableTree, Tooltip
 from gui.security import model
@@ -133,6 +133,18 @@ class RulesTab(ttk.Frame):
         self._wl_text.bind('<FocusOut>', lambda _e: self._wl_store())
         ttk.Label(wl, text=tr('sec_wl_hint'), wraplength=360, justify=tk.LEFT).grid(row=2, column=0, columnspan=2,
                                                                                     sticky='w')
+        # ---- trusted reverse proxies (A4): only for the web services
+        px = ttk.LabelFrame(right, text=tr('sec_proxies'), padding=6)
+        px.pack(fill=tk.X, pady=(10, 0))
+        self._px_service = tk.StringVar(self, value=model.PROXY_SERVICES[0])
+        self._px_shown = self._px_service.get()
+        pbox = ttk.Combobox(px, textvariable=self._px_service, values=model.PROXY_SERVICES, state='readonly', width=10)
+        pbox.grid(row=0, column=0, sticky='w')
+        pbox.bind('<<ComboboxSelected>>', lambda _e: self._px_switch())
+        self._px_text = tk.Text(px, height=2, width=36, font='TkFixedFont')
+        self._px_text.grid(row=1, column=0, sticky='ew', pady=(4, 0))
+        self._px_text.bind('<FocusOut>', lambda _e: self._px_store())
+        ttk.Label(px, text=tr('sec_proxies_hint'), wraplength=360, justify=tk.LEFT).grid(row=2, column=0, sticky='w')
         # ---- dangerous
         danger = danger_frame(right, tr('sec_danger'))
         danger.pack(fill=tk.X, pady=(10, 0))
@@ -167,6 +179,7 @@ class RulesTab(ttk.Frame):
         self._show_rules()
         self._show_protect()
         self._wl_show()
+        self._px_show()
         self._state.configure(text=tr('sec_rules_intro'))
 
     def _show_rules(self, select: str = ''):
@@ -305,6 +318,44 @@ class RulesTab(ttk.Frame):
             self._edit['whitelist'][svc] = new
         return True
 
+    def _px_show(self):
+        self._px_shown = self._px_service.get()
+        nets = self._edit.setdefault('trusted_proxies', {}).get(self._px_shown, [])
+        self._px_text.delete('1.0', tk.END)
+        self._px_text.insert('1.0', '\n'.join(n['net'] + (f"  {n['note']}" if n.get('note') else '') for n in nets))
+
+    def _px_switch(self):
+        new = self._px_service.get()
+        self._px_service.set(self._px_shown)            # store the text under the service it was shown for
+        if self._px_store():
+            self._px_service.set(new)
+            self._px_show()
+
+    def _px_store(self) -> bool:
+        """ Text -> edit copy. Networks wider than a proxy can be are refused (review R18 S2). """
+        nets, wide = [], []
+        for line in self._px_text.get('1.0', tk.END).splitlines():
+            parts = line.strip().split(None, 1)
+            if not parts:
+                continue
+            problem = proxy_net_problem(parts[0])
+            if problem:
+                self._win.set_status(tr('sec_err_proxy_net').format(parts[0]), 'login')
+                return False
+            net = str(parse_net(parts[0]))
+            if proxy_net_wide(net):
+                wide.append(net)
+            nets.append({'net': net, 'note': parts[1] if len(parts) > 1 else ''})
+        proxies = self._edit.setdefault('trusted_proxies', {})
+        if nets != proxies.get(self._px_shown, []):
+            if nets:
+                proxies[self._px_shown] = nets
+            else:
+                proxies.pop(self._px_shown, None)
+            self._win.set_status(tr('sec_proxy_wide').format(', '.join(wide)) if wide else tr('sec_rule_changed'),
+                                 'knock' if wide else 'garbage')
+        return True
+
     # ---- save
     def _collect(self) -> bool:
         try:
@@ -317,7 +368,7 @@ class RulesTab(ttk.Frame):
                          (self._protect_private, 'protect_private'), (self._enabled, 'enabled'),
                          (self._tx_block, 'tx_block')):
             self._edit[key] = bool(var.get())
-        return self._wl_store()
+        return self._wl_store() and self._px_store()
 
     def _save(self):
         if self._edit is None or not self._collect():
