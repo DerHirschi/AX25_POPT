@@ -573,6 +573,8 @@ Optimierung/Änderungen:
   erscheinen höchstens einmal je Minute mit Zähler statt bei jedem Paket. IP-Adressen und
   Hostnamen stehen nicht mehr auf INFO (Telnet, AXIP, Pipe, APRS-IS, TNC-EMU), in Fehler-
   und DEBUG-Zeilen nur maskiert (host-<kennung>); Sicherheitsereignisse nennen sie weiter.
+- Abhängigkeiten: crcmod wird nicht mehr gebraucht; die Prüfsummen (AX.25/AXIP/KISS, SMACK)
+  rechnet PoPT selbst (gleiche Werte, Vergleichstest gegen crcmod).
 - Logs: Der PoPT-Banner steht wieder oben in jeder Hauptlog-Datei (einmal je Start, mit
   Version, ohne Zeitstempel-Spalte). POPT_BANNER ohne ungültige Escape-Folgen (keine
   SyntaxWarning mehr ab Python 3.12), Inhalt und GUI-Monitor unverändert.
