@@ -110,8 +110,18 @@ Grundregeln
       eingetragener Proxy des Dienstes ist (Konfig 'trusted_proxies':
       {service: [{'net', 'note'}]}). Dann gilt der RECHTESTE Eintrag, der
       kein eigener Proxy ist – links davon schreibt der Client und kann
-      fälschen. Kaputter Eintrag: Abbruch, letzte sichere Adresse gilt.
+      fälschen. Kaputter Eintrag: Abbruch, letzte sichere Adresse gilt
+      (WARNING im Log, höchstens alle 10 min je Dienst).
       Eingetragene Proxys stehen immer auf der Schutzliste (nie gesperrt).
+      PFLICHT für den Betreiber (Review R18 S3): Der Proxy muss die Adresse,
+      die er sieht, ANHÄNGEN (nginx: proxy_set_header X-Forwarded-For
+      $proxy_add_x_forwarded_for; HAProxy: option forwardfor; Apache
+      mod_proxy macht es von selbst). Reicht er den Kopf des Clients
+      unverändert durch, wählt der Client seine Adresse selbst; schreibt er
+      Unsinn, zählt jede Anfrage für den Proxy – niemand wird gesperrt.
+      Netze (R18 S2): IPv4 mindestens /16, IPv6 mindestens /48, sonst
+      Fehler (validate) bzw. verworfen (normalize). Weiter als /24 bzw. /64:
+      WARNING beim Übernehmen. Ein Proxy ist ein Rechner, kein Netz.
       accept() bekommt die Socket-Adresse (den Proxy), allow()/count()/
       report() je Anfrage die Client-Adresse.
   sec.is_trusted_proxy(service, ip) -> bool

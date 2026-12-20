@@ -82,6 +82,28 @@ def parse_net(text):
         return None
 
 
+# Trusted reverse proxies (review R18 S2): a proxy is a few hosts, never a whole provider. Wider networks
+# would make any address of it a 'proxy' (believed X-Forwarded-For, protection list): refused. Wider than
+# PROXY_WARN_PREFIX is allowed but logged.
+PROXY_MIN_PREFIX = {4: 16, 6: 48}
+PROXY_WARN_PREFIX = {4: 24, 6: 64}
+
+
+def proxy_net_problem(net) -> str:
+    """ '' if the network may be a trusted proxy, else the reason. """
+    net = parse_net(net)
+    if net is None:
+        return 'invalid network'
+    if net.prefixlen < PROXY_MIN_PREFIX[net.version]:
+        return f'too wide for a proxy (at least /{PROXY_MIN_PREFIX[net.version]})'
+    return ''
+
+
+def proxy_net_wide(net) -> bool:
+    net = parse_net(net)
+    return net is not None and net.prefixlen < PROXY_WARN_PREFIX[net.version]
+
+
 def _norm_net_list(entries) -> list:
     ret, seen = [], set()
     for ent in entries or []:
@@ -129,7 +151,7 @@ def normalize_security_cfg(cfg) -> dict:
     new['whitelist'] = whitelist
     proxies = {}
     for service, nets in (cfg.get('trusted_proxies', {}) or {}).items():
-        nets = _norm_net_list(nets)
+        nets = [ent for ent in _norm_net_list(nets) if not proxy_net_problem(ent['net'])]
         if nets:
             proxies[str(service)] = nets
     new['trusted_proxies'] = proxies
@@ -215,8 +237,9 @@ def validate_security_cfg(cfg: dict) -> list:
     for service, nets in (cfg.get('trusted_proxies', {}) or {}).items():
         for idx, net_ent in enumerate(nets or []):
             net = net_ent.get('net', '') if isinstance(net_ent, dict) else net_ent
-            if parse_net(net) is None:
-                errors.append((f'trusted_proxies.{service}[{idx}]', f'invalid network {net!r}'))
+            problem = proxy_net_problem(net)
+            if problem:
+                errors.append((f'trusted_proxies.{service}[{idx}]', f'{problem}: {net!r}'))
     for rule_id, ent in (cfg.get('rules', {}) or {}).items():
         if rule_id not in RULE_DEFS:
             errors.append((f'rules.{rule_id}', 'unknown rule'))

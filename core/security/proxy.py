@@ -8,12 +8,33 @@ X-Forwarded-For is believed only if the socket peer is a trusted proxy of the se
 'trusted_proxies', also on the protection list). Every proxy APPENDS the address it saw, so only the
 right end of the header is written by our own proxies; everything left of it comes from the client and
 can be forged. The client is therefore the rightmost entry that is not one of our proxies. Without a
-trusted peer, or with a broken entry on the way, the header is ignored and the peer address counts.
+trusted peer the header is ignored and the peer address counts.
+
+The proxy MUST APPEND the address it saw (nginx: $proxy_add_x_forwarded_for; Apache mod_proxy and
+HAProxy 'option forwardfor' do it). A proxy that passes the header of the client unchanged lets the
+client choose its address; one that writes garbage makes every client the proxy - and the proxy is on
+the protection list, nobody can be banned (review R18 S3). A broken entry is therefore logged
+(at most every LOG_EVERY seconds per service); the last trusted address counts.
 Tk-free, no I/O, cheap enough for every request.
 """
+import time
+
+from cfg.logger_config import logger
 from core.security.bans import hot_ip, norm_ip
 
 MAX_XFF_ENTRIES = 32        # longer headers: only the right end is looked at
+LOG_EVERY = 600             # seconds between two warnings about broken headers of one service
+_last_warn = {}             # service -> time of the last warning
+
+
+def _warn_broken(service: str, entry: str):
+    now = time.monotonic()
+    if now - _last_warn.get(service, -LOG_EVERY) < LOG_EVERY:
+        return
+    _last_warn[service] = now
+    logger.warning(f'Security: {service}: X-Forwarded-For from the trusted proxy has a broken entry '
+                   f'({entry.strip()[:40]!r}); the request counts for the proxy, which is never banned. '
+                   f'The proxy must append the client address (nginx: $proxy_add_x_forwarded_for)')
 
 
 def _entry_ip(text: str) -> str:
@@ -43,6 +64,7 @@ def client_ip(service: str, peer_ip, xff=None, sec=None) -> str:
     for part in reversed(parts):
         ip = _entry_ip(part)
         if not ip:
+            _warn_broken(service, part)
             return last                         # broken entry: nothing left of it can be trusted
         if not sec.is_trusted_proxy(service, ip):
             return ip

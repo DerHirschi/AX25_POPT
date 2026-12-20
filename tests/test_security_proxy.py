@@ -81,5 +81,28 @@ class ProxyCase(unittest.TestCase):
         self.assertEqual([e[0] for e in errors], ['trusted_proxies.web_bbs[0]'])
 
 
+    def test_r18_s2_proxy_networks_limited(self):
+        cfg = normalize_security_cfg({'trusted_proxies': {'web_bbs': ['0.0.0.0/0', '198.51.0.0/15', '::/0',
+                                                                      '2001:db8::/32', '198.51.0.0/16',
+                                                                      '2001:db8::/48']}})
+        self.assertEqual([e['net'] for e in cfg['trusted_proxies']['web_bbs']], ['198.51.0.0/16', '2001:db8::/48'])
+        errors = validate_security_cfg({'trusted_proxies': {'web_bbs': ['0.0.0.0/0', '198.51.100.0/24',
+                                                                        '2001:db8::/32']}})
+        self.assertEqual([e[0] for e in errors], ['trusted_proxies.web_bbs[0]', 'trusted_proxies.web_bbs[2]'])
+        self.assertIn('too wide', errors[0][1])
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            self.eng.apply_cfg(dict(self.eng.cfg, trusted_proxies={'web_bbs': ['198.51.0.0/16']}))
+        self.assertIn('198.51.0.0/16 of web_bbs is wide', '\n'.join(logs.output))
+
+    def test_r18_s3_broken_entry_is_logged_rarely(self):
+        from core.security import proxy
+        proxy._last_warn.clear()
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            self.assertEqual(self.ip(PROXY, f'{CLIENT}, unknown'), PROXY)
+            self.assertEqual(self.ip(PROXY, 'junk'), PROXY)               # second one within LOG_EVERY: silent
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn('must append', logs.output[0])
+
+
 if __name__ == '__main__':
     unittest.main()

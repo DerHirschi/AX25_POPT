@@ -27,7 +27,7 @@ from cfg.log_helpers import mask_host
 from cfg.logger_config import logger
 from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
 from core.security.calls import CallBlockList, norm_call
-from core.security.config import normalize_security_cfg, PRIVATE_NETS
+from core.security.config import normalize_security_cfg, proxy_net_wide, PRIVATE_NETS
 from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
 from core.security.rules import build_rules, rules_for
@@ -142,6 +142,11 @@ class SecurityEngine:
                 whitelists[service] = NetSet(ent.get('nets', []))
         self._whitelists = whitelists
         self._proxies = {service: NetSet(nets) for service, nets in cfg['trusted_proxies'].items()}
+        for service, nets in cfg['trusted_proxies'].items():
+            for ent in nets:
+                if proxy_net_wide(ent['net']):
+                    logger.warning(f"Security: trusted proxy network {ent['net']} of {service} is wide: every "
+                                   f"address in it may set X-Forwarded-For and is never banned")
         self._rebuild_protect()
 
     def set_auto_protect(self, entries: list):
