@@ -464,6 +464,14 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
+  (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
+  Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;
+  der 29. Februar wird auch nach 2028 wieder gefunden. Alle anderen Termine bleiben gleich.
+- Zeitplan: Versatz 59 s schaltete die Aufgabe still ab. Sie läuft jetzt in Sekunde 59 der Minute.
+- Zeitplan: Wurden Baken-, APRS-Baken- oder AutoMail-Einstellungen (auch per PRP-Admin) gespeichert, während
+  der Planer lief, konnten einzelne Aufgaben übersprungen werden. Die Aufgabenliste ist jetzt gesperrt.
+- Zeitplan: Manuelles Starten einer Aufgabe startet jetzt die Aufgabe ihres Typs (bisher immer einen Connect).
 - TNC2-Emulator: Startet die Gegenstelle eine EAX.25-Verbindung (Modulo 128) neu (SABME), meldet der Emulator
   jetzt den Neustart wie bei SABM. Steht der Port auf EAX.25 „aus“, wird SABME wie bisher ignoriert.
 - Routing-Alias auf eine TNC2-EMU-Station: Ein Connect auf den Alias wird jetzt mit DM abgelehnt (Logbuch-
