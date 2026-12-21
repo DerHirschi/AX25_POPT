@@ -19,8 +19,12 @@ Taken over (router):
   PORT <port> ... L4AUTO=<0..4>                         -> auto.ports
   IPADDR <a.b.c.d>[/bits]                               -> ip.my_ip / ip.my_bits
   #I <call> <alias> (ESC I, host as local station)      -> local
-Everything else is listed with the area that takes it over by hand (ports, text beacons, converse,
-security, IP routes, AXIP). SYSPASS is never repeated in the report.
+  ROUTES <call> QUAL=n CONSTATUS=n (TNN dump 'R ...')   -> route_quality / links.constatus
+  AXIPR R + <call> <host> [U <udp>] (also ADD ... UDP)  -> links.axip_ip / axip_port of that call
+ROUTES and AXIPR are matched with the links after the whole file (the TNB may list them first).
+Everything else is listed with the place in PoPT where it is taken over by hand (window -> field,
+manual_list()); links on an AXIP port without a fixed address get a hint (TNN learns those
+routes, PoPT learns them from heard frames, MH). SYSPASS is never repeated in the report.
 
 TNN port numbers are not PoPT port ids: port_map {tnn_port: popt_port_id} translates them; a port
 without an entry keeps its number and is marked in the report.
@@ -31,8 +35,8 @@ import copy
 import re
 
 from core.routing.admin import L4PARMS_TAB, PARMS_TAB, find_param
-from core.routing.config import (BEACON_LIMITS, LINK_TYPES, getNew_routing_cfg, norm_alias, normalize_link,
-                                 normalize_routing_cfg)
+from core.routing.config import (BEACON_LIMITS, LINK_TYPES, ROUTE_QUALITY_RANGE, getNew_routing_cfg, norm_alias,
+                                 normalize_link, normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
 
 # TNN command table order; only the names, for the abbreviation rule
@@ -45,33 +49,56 @@ COMMANDS = ('?', 'A', 'ALIAS', 'ARP', 'AXIPR', 'ATTACH', '//ECHO', 'BYE', 'BOX',
             'SETSHELL', 'SPARAM', 'SPEECH', 'SYSOP', 'SYSPASS', 'START', 'SUSPEND', 'TALK', 'TEST', 'TELNET',
             'TIME')
 
-# command -> (area, owner) for lines PoPT does not take over automatically
+# command -> (area, owner, place in PoPT) for lines PoPT does not take over automatically
 MANUAL = {
-    'PORT': ('Port-Einstellungen', 'DEV-AX25'),
-    'BEACON': ('Baken-Task', 'DEV-Scheduler'),
-    'CONVERS': ('Converse', 'DEV-Converse'),
-    'IPCONVERS': ('Converse', 'DEV-Converse'),
-    'SUSPEND': ('Sicherheit', 'DEV-Security'),
-    'KILL': ('Sicherheit', 'DEV-Security'),
-    'SYSPASS': ('Sysop-Passwort', 'Sysop'),
-    'ALIAS': ('CLI-Aliase', 'DEV-CLI'),
-    'MAILBOX': ('CLI-Aliase', 'DEV-CLI'),
-    'DXCLUSTER': ('CLI-Aliase', 'DEV-CLI'),
-    'MYHOST': ('CLI-Aliase', 'DEV-CLI'),
-    'PROMPT': ('Node-CLI', 'DEV-CLI'),
-    'SPEECH': ('Node-CLI', 'DEV-CLI'),
-    'MHEARD': ('MH-Einstellungen', 'DEV-Core'),
-    'AXIPR': ('AXIP-Routen', 'DEV-AX25'),
-    'IPROUTE': ('IP-Routen', 'DEV-NetRom (Routing-Fenster IP)'),
-    'ARP': ('IP/ARP', 'DEV-NetRom (Routing-Fenster IP)'),
-    'KERNELIF': ('IP/TUN', 'DEV-NetRom (Routing-Fenster IP)'),
-    'HTTPD': ('nicht in PoPT', '-'),
-    'PACSAT': ('nicht in PoPT', '-'),
+    'PORT': ('Port-Einstellungen', 'DEV-AX25', 'Einstellungen → Port → Port {port}'),
+    'BEACON': ('Baken-Task', 'DEV-Scheduler', 'Einstellungen → Baken: neue Bake (Port, Intervall, Ziel, Text)'),
+    'CONVERS': ('Converse', 'DEV-Converse', 'Einstellungen → Converse: Host-Name / Host-Links'),
+    'IPCONVERS': ('Converse', 'DEV-Converse', 'Converse über TCP (IPCONV) gibt es in PoPT nicht: '
+                                              'Host-Link über AX.25/NET/ROM (Einstellungen → Converse)'),
+    'SUSPEND': ('Sicherheit', 'DEV-Security', 'Sperren: als Sysop an der Node-CLI neu eintragen'),
+    'KILL': ('Sicherheit', 'DEV-Security', 'Sperren: als Sysop an der Node-CLI neu eintragen'),
+    'SYSPASS': ('Sysop-Passwort', 'Sysop', 'Sysop-Passwort in PoPT neu vergeben (wird nicht übertragen)'),
+    'ALIAS': ('CLI-Aliase', 'DEV-CLI', 'CLI-Aliase: Befehls-Alias anlegen'),
+    'MAILBOX': ('CLI-Aliase', 'DEV-CLI', 'CLI-Aliase: Alias für den Connect zur Box (z. B. M)'),
+    'DXCLUSTER': ('CLI-Aliase', 'DEV-CLI', 'CLI-Aliase: Alias für den Connect zum DX-Cluster'),
+    'MYHOST': ('CLI-Aliase', 'DEV-CLI', 'CLI-Aliase: Alias für den Connect zum Sysop-Rechner'),
+    'PROMPT': ('Node-CLI', 'DEV-CLI', 'Node-CLI: Prompt ist fest (Rufzeichen (Zeit)>)'),
+    'SPEECH': ('Node-CLI', 'DEV-CLI', 'Node-CLI: Sprache mit LANG bzw. Einstellungen → Allgemein'),
+    'MHEARD': ('MH-Einstellungen', 'DEV-Core', 'MH-Liste: Größe in den MH-Einstellungen'),
+    'AXIPR': ('AXIP-Routen', 'DEV-AX25', 'Benutzer-DB → Eintrag {call} → AXIP-Adresse'),
+    'IPROUTE': ('IP-Routen', 'DEV-NetRom (Routing-Fenster IP)', 'Routing-Fenster → IP → IP-Routen'),
+    'ARP': ('IP/ARP', 'DEV-NetRom (Routing-Fenster IP)', 'Routing-Fenster → IP → ARP'),
+    'KERNELIF': ('IP/TUN', 'DEV-NetRom (Routing-Fenster IP)', 'Routing-Fenster → IP → Kernel-Interface'),
+    'HTTPD': ('nicht in PoPT', '-', 'nicht in PoPT (Web-Zugang: Einstellungen → Web)'),
+    'PACSAT': ('nicht in PoPT', '-', 'nicht in PoPT'),
+    'TELNET': ('Telnet-Port', 'DEV-AX25', 'Einstellungen → Port → neuer Port Typ TELNET'),
 }
+# TNN PORT keys (dump l7utils) -> PoPT port field; {v} = value, units noted where they differ
+PORT_FIELDS = {
+    'NAME': 'Port-Name (parm_PortName) = {v}',
+    'MODE': 'Baud (parm_baud) = {v}',
+    'TXD': 'KISS TX-Delay (parm_kiss_TXD) = {v} (10 ms wie TNN)',
+    'TAIL': 'KISS Tail (parm_kiss_Tail) = {v}',
+    'MAX': 'MaxFrame (parm_MaxFrame) = {v}',
+    'PERS': 'KISS Persistenz (parm_kiss_Pers) = {v}',
+    'SLOT': 'KISS Slottime (parm_kiss_Slot) = {v}',
+    'T2': 'T2 (parm_T2) = {ms} ms (TNN: {v} × 10 ms)',
+    'RETRY': 'N2 (parm_N2) = {v}',
+    'PACLEN': 'PacLen (parm_PacLen) = {v}',
+    'T3': 'T3 (parm_T3) = {v} s',
+    'EAXMAXF': 'EAX-Fenster (parm_eax_maxframe) = {v}',
+    'EAXMODE': 'EAX-Modus (parm_eax_mode): TNN-Modus {v}, in PoPT off/accept/try/only wählen',
+    'IRTT': 'IRTT: PoPT rechnet T1 selbst (aus TXD und Baud), kein Feld',
+    'DAMA': 'DAMA {v}: DAMA-Einstellungen des Ports',
+    'CTEXT': 'C-Text {v}: Stationstexte je Port (Befehl TEXT)',
+}
+PORT_SKIP = ('MH', 'SYSOP', 'L4AUTO')        # MH always on in PoPT; SYSOP no field; L4AUTO taken over
+
 # commands without lasting effect in a start file (display, connects, files)
 NO_EFFECT = ('?', 'HELP', 'INFO', 'NODES', 'ROUTES', 'DEST', 'L3MHEARD', 'STAT', 'NEWS', 'DATE', 'TIME',
              'TALK', 'CQ', 'CONNECT', 'C!', 'BYE', 'QUIT', 'PING', 'GRAPH', 'BUFFER', 'DCD', 'MONITOR',
-             'SPARAM', 'TEST', 'TELNET', 'PROFIL', 'PROFILE', 'SYSOP')
+             'SPARAM', 'TEST', 'PROFIL', 'PROFILE', 'SYSOP')
 
 TAKEN, MANUAL_ROW, IGNORED, ERROR = 'taken', 'manual', 'ignored', 'error'
 STATUSBAKE = (16, 'Statusbake')                          # TNN PARMS 16, like TNN Statusbake
@@ -89,29 +116,35 @@ def match_command(word: str) -> str:
     return ''
 
 
-def _row(rows, num, text, status, target='', note=''):
-    rows.append(dict(line=num, text=text, status=status, target=target, note=note))
+def _row(rows, num, text, status, target='', note='', where='', what=()):
+    """where: place in PoPT (window -> field) for a line taken over by hand, what: the values there."""
+    row = dict(line=num, text=text, status=status, target=target, note=note, where=where, what=list(what))
+    rows.append(row)
+    return row
 
 
 def parse_tnb(text: str, base: dict | None = None, port_map: dict | None = None) -> dict:
     """-> {'routing': proposal (normalized), 'rows': [report row], 'counts': {status: n}}"""
     routing = normalize_routing_cfg(copy.deepcopy(base) if isinstance(base, dict) else getNew_routing_cfg())
     port_map = {int(k): int(v) for k, v in dict(port_map or {}).items()}
-    rows = []
+    rows, later = [], []
     for num, raw in enumerate(str(text or '').splitlines(), start=1):
         line = raw.split(';', 1)[0].strip()
         if not line:
             continue
         try:
-            _line(routing, rows, num, line, port_map)
+            _line(routing, rows, num, line, port_map, later)
         except (ValueError, IndexError) as ex:
             shown = 'SYSPASS ****' if match_command(line.split()[0]) == 'SYSPASS' else line
             _row(rows, num, shown, ERROR, note=str(ex))
+    for fnc, args in later:                     # ROUTES / AXIPR: after all LINKS lines
+        fnc(routing, *args)
+    hints = _axip_hints(routing, later)
     routing = normalize_routing_cfg(routing)
     counts = {}
     for row in rows:
         counts[row['status']] = counts.get(row['status'], 0) + 1
-    return dict(routing=routing, rows=rows, counts=counts)
+    return dict(routing=routing, rows=rows, counts=counts, hints=hints)
 
 
 def _port(port_map, value: str):
@@ -121,7 +154,7 @@ def _port(port_map, value: str):
     return tnn, f'TNN-Port {tnn} ohne Zuordnung, Nummer übernommen'
 
 
-def _line(routing, rows, num, line, port_map):
+def _line(routing, rows, num, line, port_map, later):
     if line.startswith('#'):                                     # ESC = host command
         words = line[1:].split()
         if words and words[0].upper() == 'I' and len(words) >= 2:
@@ -145,6 +178,12 @@ def _line(routing, rows, num, line, port_map):
         _beacon(routing, rows, num, line, args, port_map)
     elif cmd == 'PORT':
         _port_line(routing, rows, num, line, args, port_map)
+    elif cmd == 'ROUTES':
+        _routes(rows, num, line, args, later)
+    elif cmd == 'AXIPR':
+        _axipr(rows, num, line, args, later)
+    elif cmd in ('TELNET', 'HTTPD', 'IPCONVERS'):
+        _tcp_server(rows, num, line, cmd, args)
     elif cmd == 'IPADDR' and args:
         match = _IP_RE.match(args[0])
         if not match:
@@ -154,9 +193,10 @@ def _line(routing, rows, num, line, port_map):
             routing['ip']['my_bits'] = int(match.group(2))
         _row(rows, num, line, TAKEN, 'ip.my_ip')
     elif cmd in MANUAL:
-        area, owner = MANUAL[cmd]
+        area, owner, where = MANUAL[cmd]
         shown = 'SYSPASS ****' if cmd == 'SYSPASS' else line
-        _row(rows, num, shown, MANUAL_ROW, area, f'von Hand übernehmen ({owner})')
+        _row(rows, num, shown, MANUAL_ROW, area, f'von Hand übernehmen ({owner})', where,
+             () if cmd == 'SYSPASS' else (' '.join(args),))
     elif cmd in NO_EFFECT:
         _row(rows, num, line, IGNORED, note='ohne bleibende Wirkung')
     else:
@@ -234,8 +274,8 @@ def _beacon(routing, rows, num, line, args, port_map):
         _row(rows, num, line, TAKEN, 'beacon.status_ports',
              '; '.join(n for n in ('STATUS-Bake; die Text-Bake dieses Ports von Hand (Baken-Task)', note) if n))
         return
-    area, owner = MANUAL['BEACON']
-    _row(rows, num, line, MANUAL_ROW, area, f'von Hand übernehmen ({owner})')
+    area, owner, where = MANUAL['BEACON']
+    _row(rows, num, line, MANUAL_ROW, area, f'von Hand übernehmen ({owner})', where, (' '.join(args),))
 
 
 def _port_line(routing, rows, num, line, args, port_map):
@@ -244,14 +284,177 @@ def _port_line(routing, rows, num, line, args, port_map):
         key, _, value = word.partition('=')
         if key.upper().startswith('L4A') and value.isdigit():
             auto = int(value)
-    area, owner = MANUAL['PORT']
-    if auto is None or not args or not args[0].isdigit():
-        _row(rows, num, line, MANUAL_ROW, area, f'von Hand übernehmen ({owner})')
+    area, owner, where = MANUAL['PORT']
+    if not args or not args[0].isdigit():
+        _row(rows, num, line, MANUAL_ROW, area, f'von Hand übernehmen ({owner})', where.format(port='?'))
         return
     port_id, note = _port(port_map, args[0])
-    routing['auto'].setdefault('ports', {})[port_id] = auto
-    _row(rows, num, line, TAKEN, 'auto.ports',
-         '; '.join(n for n in (f'L4AUTO übernommen, übrige Port-Werte von Hand ({owner})', note) if n))
+    what = _port_fields(args[1:])
+    if auto is not None:
+        routing['auto'].setdefault('ports', {})[port_id] = auto
+        _row(rows, num, line, TAKEN, 'auto.ports',
+             '; '.join(n for n in (f'L4AUTO übernommen, übrige Port-Werte von Hand ({owner})', note) if n),
+             where.format(port=port_id) if what else '', what)
+        return
+    _row(rows, num, line, MANUAL_ROW, area, '; '.join(n for n in (f'von Hand übernehmen ({owner})', note) if n),
+         where.format(port=port_id), what)
+
+
+def _port_fields(words) -> list:
+    """PORT key=value words -> what to enter in the PoPT port settings (one text per key)."""
+    what = []
+    for word in words:
+        key, sep, value = word.partition('=')
+        key = key.upper()
+        if not sep or key in PORT_SKIP:
+            continue
+        value = value.strip()
+        auto = value.endswith('a') and value[:-1].isdigit()
+        number = value[:-1] if auto else value
+        if key == 'MODE':
+            digits = ''.join(ch for ch in number if ch.isdigit())
+            number = digits or number
+        if key == 'DAMA' and number.strip() in ('0', ''):
+            continue
+        text = PORT_FIELDS.get(key)
+        if text is None:
+            what.append(f'{key}={value}: ohne Gegenstück in PoPT')
+            continue
+        ms = int(number) * 10 if number.isdigit() else number
+        entry = text.format(v=number, ms=ms)
+        if auto and key != 'IRTT':
+            entry += ' (TNN führt den Wert automatisch nach, PoPT: fester Wert' + \
+                     (', MaxFrame automatisch einschalten)' if key == 'MAX' else ')')
+        what.append(entry)
+    return what
+
+
+def _tcp_server(rows, num, line, cmd, args):
+    """TELNET/HTTPD/IPCONV P <tcp port> | L <loglevel> (TNN DumpTCP)."""
+    sub = args[0].upper() if args else ''
+    if sub == 'P' and len(args) > 1 and args[1].isdigit():
+        area, owner, where = MANUAL['TELNET' if cmd == 'TELNET' else cmd]
+        what = (f'TCP-Port {args[1]} (parm_PortParm)',) if cmd == 'TELNET' else (f'TCP-Port {args[1]}',)
+        _row(rows, num, line, MANUAL_ROW, area, f'von Hand übernehmen ({owner})', where, what)
+    elif sub == 'L':
+        _row(rows, num, line, IGNORED, note='Log-Stufe des TNN-Servers; PoPT protokolliert im eigenen Log')
+    elif cmd == 'IPCONVERS' and args:
+        area, owner, where = MANUAL[cmd]
+        _row(rows, num, line, MANUAL_ROW, area, f'von Hand übernehmen ({owner})', where, (' '.join(args),))
+    else:
+        _row(rows, num, line, IGNORED, note='nur Anzeige')
+
+
+def _assignments(args) -> dict:
+    """'QUAL=40 CONSTATUS=1', 'Q 40 C 1' (TNN RoutesL4Para: first letter counts) -> {'Q': 40, 'C': 1}"""
+    tokens = ' '.join(args).replace('=', ' ').split()
+    values = {}
+    for key, value in zip(tokens[::2], tokens[1::2]):
+        if key[:1].upper() in ('Q', 'C') and value.isdigit():
+            values[key[:1].upper()] = int(value)
+    return values
+
+
+def _routes(rows, num, line, args, later):
+    values = _assignments(args[1:]) if args else {}
+    if not values:
+        _row(rows, num, line, IGNORED, note='nur Anzeige')
+        return
+    row = _row(rows, num, line, IGNORED)
+    later.append((_apply_routes, (row, normalize_link(dict(call=args[0])) or {}, values)))
+
+
+def _apply_routes(routing, row, link, values):
+    call = link.get('call', '')
+    links = [lk for lk in routing['links'] if lk.get('call') == call]
+    if not links:
+        row['note'] = f'Ziel {call or "?"} steht nicht in der Linkliste – bei TNN ebenfalls ohne Wirkung'
+        return
+    targets, notes = [], []
+    if 'Q' in values:
+        low, high = ROUTE_QUALITY_RANGE
+        if low <= values['Q'] <= high:
+            routing.setdefault('route_quality', {})[call] = values['Q']
+            targets.append('route_quality')
+        else:
+            notes.append(f'QUAL {values["Q"]} außerhalb {low}–{high}, Min-Quality gilt')
+    if values.get('C') in (0, 1):
+        for lk in links:
+            lk['constatus'] = bool(values['C'])
+        targets.append('links.constatus')
+    if any(lk.get('typ') != 'N-' for lk in links):
+        notes.append('QUAL/CONSTATUS wirken nur bei Linktyp N- (TheNet)')
+    row.update(status=TAKEN if targets else IGNORED, target=', '.join(targets), note='; '.join(notes))
+
+
+def _axipr(rows, num, line, args, later):
+    """AXIPR R + <call> <host> [U <udp>] | ADD <call> <host> [UDP <udp>] | U/MYUDP <port> | T/TIMEOUT <s> | ..."""
+    words = [w.upper() for w in args]
+    if words[:2] in (['R', '+'], ['ROUTE', '+']) or words[:1] == ['ADD']:
+        rest = args[2:] if words[0] != 'ADD' else args[1:]
+        if len(rest) < 2 or rest[0].upper() == 'DEFAULT':
+            area, owner, _where = MANUAL['AXIPR']
+            _row(rows, num, line, MANUAL_ROW, area, f'von Hand übernehmen ({owner})',
+                 'AXIP-Default-Route gibt es in PoPT nicht: Adressen je Link eintragen', (' '.join(args),))
+            return
+        udp = 0
+        if len(rest) >= 4 and rest[2].upper() in ('U', 'UDP') and rest[3].isdigit():
+            udp = int(rest[3])
+        row = _row(rows, num, line, IGNORED)
+        later.append((_apply_axipr, (row, normalize_link(dict(call=rest[0])) or {}, rest[1], udp)))
+    elif words[:1] in (['U'], ['MYUDP']) and len(args) > 1:
+        _row(rows, num, line, MANUAL_ROW, 'AXIP-Port', 'von Hand übernehmen (DEV-AX25)',
+             'Einstellungen → Port → AXIP-Port', (f'eigener UDP-Port {args[1]}',))
+    elif words[:1] in (['T'], ['TIMEOUT']):
+        _row(rows, num, line, IGNORED, note='Haltezeit gelernter AXIP-Routen; PoPT lernt die Adressen über '
+                                            'die MH-Liste und behält sie')
+    else:
+        _row(rows, num, line, IGNORED, note='ohne bleibende Wirkung in PoPT')
+
+
+def _apply_axipr(routing, row, link, host, udp):
+    call = link.get('call', '')
+    links = [lk for lk in routing['links'] if lk.get('call') == call]
+    area, owner, where = MANUAL['AXIPR']
+    if not udp:
+        row.update(status=MANUAL_ROW, target=area, note=f'von Hand übernehmen ({owner})',
+                   where='AXIP über IP-Protokoll (ohne UDP) gibt es in PoPT nicht', what=[f'{call} {host}'])
+        return
+    if not links:
+        row.update(status=MANUAL_ROW, target=area, note=f'von Hand übernehmen ({owner}); kein Link mit {call}',
+                   where=where.format(call=call), what=[f'{host} UDP {udp}'])
+        return
+    for lk in links:
+        lk['axip_ip'], lk['axip_port'] = host, udp
+    row.update(status=TAKEN, target='links.axip_ip/axip_port')
+
+
+def _axip_hints(routing, later) -> list:
+    """Links on a port that has fixed AXIP addresses, but none of their own: TNN reaches them over a
+    learned (dynamic) route. -> one hint each for the hand list."""
+    axip_ports = {lk.get('port_id') for lk in routing['links'] if lk.get('axip_ip')}
+    hints = []
+    for lk in routing['links']:
+        if lk.get('port_id') in axip_ports and not lk.get('axip_ip') and lk.get('enabled', True):
+            hints.append(dict(
+                line=0, status=MANUAL_ROW, text=f"LINKS {lk.get('typ')} {lk.get('port_id')} {lk.get('call')}",
+                target='links.axip_ip', note='AXIP-Adresse fehlt',
+                where=f"Routing-Fenster → Links → {lk.get('call')} bearbeiten → AXIP-IP / UDP-Port",
+                what=['in der TNB keine feste AXIP-Route (bei TNN gelernt). PoPT lernt die Adresse aus '
+                      'empfangenen Frames (MH-Liste) und nutzt sie für den Link; bis sich der Nachbar einmal '
+                      'gemeldet hat, ist er nicht erreichbar. Ist die Adresse bekannt: fest eintragen.']))
+    return hints
+
+
+def manual_list(result: dict) -> list:
+    """Everything to take over by hand: [(where, [(line, what), ...]), ...] in order of first appearance."""
+    groups = {}
+    for row in list(result.get('rows', [])) + list(result.get('hints', [])):
+        if not row.get('where'):
+            continue                            # also TAKEN rows with a rest by hand (PORT ... L4AUTO=)
+        items = row.get('what') or [row['text']]
+        groups.setdefault(row['where'], []).extend((row['line'], item) for item in items)
+    return list(groups.items())
 
 
 def report_text(result: dict) -> str:
@@ -260,7 +463,14 @@ def report_text(result: dict) -> str:
     lines = [f"{marks.get(r['status'], '?')} {r['line']:4d}  {r['text'][:60]:<60}  {r['target']}"
              + (f"  ({r['note']})" if r['note'] else '') for r in result['rows']]
     counts = ', '.join(f'{k} {v}' for k, v in sorted(result['counts'].items()))
-    return '\n'.join(lines + ['', f'+ übernommen  ! von Hand  - ohne Wirkung  E Fehler   ({counts})'])
+    lines += ['', f'+ übernommen  ! von Hand  - ohne Wirkung  E Fehler   ({counts})']
+    hand = manual_list(result)
+    if hand:
+        lines += ['', 'Bitte von Hand übernehmen (Ort in PoPT, Zeile der TNB, Wert):']
+        for where, items in hand:
+            lines.append(f'  {where}')
+            lines += [f"    {f'Z. {num}' if num else '':>7}  {item}" for num, item in items]
+    return '\n'.join(lines)
 
 
 if __name__ == '__main__':          # preview only: python3 -m core.routing.tnb_import <file.tnb> [tnn=popt ...]

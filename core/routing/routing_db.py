@@ -70,6 +70,7 @@ class Peer:
         self.enabled = bool(cfg.get('enabled', True))
         self.info = str(cfg.get('info', '') or '')
         self.constatus = bool(cfg.get('constatus', True))  # THENETMOD: N- link only on demand
+        self.cfg_quality = 0         # ROUTES <call> QUAL= from the config (N- only, 0 = Min-Quality)
         self.no_export_via = frozenset(norm_call(c) for c in cfg.get('no_export_via', []) or [])
         self.no_transit_with = frozenset(norm_call(c) for c in cfg.get('no_transit_with', []) or [])
         self.export_self_only = bool(cfg.get('export_self_only', False))
