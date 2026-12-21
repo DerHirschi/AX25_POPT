@@ -18,7 +18,8 @@ PORT_IDS = [0, 2]
 
 
 def partner(**kw):
-    entry = {'name': 'md2nod', 'call': 'MD2NOD', 'mode': 'l2', 'port_id': 0, 'via': [], 'enabled': True}
+    entry = {'name': 'md2nod', 'call': 'MD2NOD', 'mode': 'l2', 'port_id': 0, 'via': [], 'enabled': True,
+             'host': ''}
     entry.update(kw)
     return entry
 
@@ -47,7 +48,10 @@ class ModelTest(unittest.TestCase):
         entry, errors = M.parse_partner('', 'md2nod-3', 'l2', 0, 'md5dig, MD6DIG-1', True, PORT_IDS)
         self.assertEqual(errors, [])
         self.assertEqual(entry, {'name': 'md2nod', 'call': 'MD2NOD-3', 'mode': 'l2', 'port_id': 0,
-                                 'via': ['MD5DIG', 'MD6DIG-1'], 'enabled': True})
+                                 'via': ['MD5DIG', 'MD6DIG-1'], 'enabled': True, 'host': ''})
+        entry, errors = M.parse_partner('', 'md2nod', 'l2', 0, '', True, PORT_IDS, host=' MD9 ')
+        self.assertEqual((errors, entry['host']), ([], 'md9'))
+        self.assertEqual(M.parse_partner('', 'md2nod', 'l2', 0, '', True, PORT_IDS, host='m d')[1][0][0], 'host')
         entry, errors = M.parse_partner('Other', 'MD3NOD', 'accept', None, 'MD5DIG', False, PORT_IDS)
         self.assertEqual((entry['name'], entry['port_id'], entry['via'], entry['enabled']),
                          ('other', -1, [], False))                      # digis only when calling
@@ -289,6 +293,32 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.conv.l4_available = lambda: True
         tab = self._tab()
         self.assertEqual(tab._mode_texts['l4'], STR_TABLE['cv_mode_l4'][tab._lang])
+        tab.destroy_win()
+
+    def test_take_the_announced_name_over(self):
+        """ KOORDINATION>CONVERSE-20/21: refused for its name - state names it, one click takes it """
+        tab = self._tab()
+        tab._host_enabled.set(True)
+        tab._e_call.set('md9nod')
+        tab._e_port.set('Port 0: AXIP')
+        tab._e_host.set('md9old')
+        tab.set_from_editor()
+        self.assertEqual(tab._tree.set('md9nod', 'host'), 'md9old')
+        self.conv.rows = [{'name': 'md9nod', 'state': 'idle', 'locked': False, 'reason': 'wrong host: md9'}]
+        tab._refresh()
+        self.assertEqual(tab._tree.set('md9nod', 'state'),
+                         STR_TABLE['cv_state_wrong_host'][tab._lang].format('md9'))
+        tab._tree.selection_set('md9nod')
+        self.root.update()
+        tab.take_announced_host()
+        self.assertEqual(tab._links[0]['host'], 'md9')
+        self.assertTrue(tab.has_changes())
+        tab.clear_editor()
+        self.assertEqual(tab._e_host.get(), '')
+        tab._e_call.set('md8nod')
+        tab._e_port.set('Port 0: AXIP')
+        tab.set_from_editor()
+        self.assertEqual(tab._tree.set('md8nod', 'host'), STR_TABLE['cv_host_auto'][tab._lang])
         tab.destroy_win()
 
     def test_state_line(self):

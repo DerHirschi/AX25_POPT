@@ -63,9 +63,12 @@ def parse_via(text: str) -> list:
     return [part.upper() for part in _SPLIT.split(str(text or '').strip()) if part]
 
 
-def parse_partner(name: str, call: str, mode: str, port_id, via_text: str, enabled: bool, port_ids):
-    """ Editor fields -> (entry, errors). port_id None = no port chosen. """
+def parse_partner(name: str, call: str, mode: str, port_id, via_text: str, enabled: bool, port_ids,
+                  host: str = ''):
+    """ Editor fields -> (entry, errors). port_id None = no port chosen. host: converse name of the
+    partner, '' = automatic (taken at the first link). """
     errors = []
+    host = str(host or '').strip().lower()
     call = str(call or '').strip().upper()
     name = str(name or '').strip().lower() or base_call(call).lower()
     via = parse_via(via_text)
@@ -80,11 +83,14 @@ def parse_partner(name: str, call: str, mode: str, port_id, via_text: str, enabl
         errors.append(('via', 'cv_err_via', ()))
     if mode == 'l2' and port_id not in port_ids:
         errors.append(('port', 'cv_err_port', ()))
+    if host and normalize_host_link(dict(probe, host=host)) is None:
+        errors.append(('host', 'cv_err_name', ()))
     if errors:
         return None, errors
     entry = normalize_host_link({'name': name, 'call': call, 'mode': mode,
                                  'port_id': port_id if port_id is not None else -1,
-                                 'via': via if mode == 'l2' else [], 'enabled': enabled is not False})
+                                 'via': via if mode == 'l2' else [], 'enabled': enabled is not False,
+                                 'host': host})
     if entry is None:                       # not reached: every rule is checked above
         return None, [('call', 'cv_err_call', ())]
     return entry, []
@@ -131,8 +137,16 @@ def state_key(row) -> str:
         return 'cv_state_locked'
     if row.get('no_l4'):
         return 'cv_state_no_l4'
+    if wrong_host(row) and row.get('state') != 'up':
+        return 'cv_state_wrong_host'
     return {'up': 'cv_state_up', 'connecting': 'cv_state_connecting',
             'off': 'cv_state_off'}.get(row.get('state'), 'cv_state_idle')
+
+
+def wrong_host(row) -> str:
+    """ The name a partner announced when it was refused for its name, else '' """
+    reason = str((row or {}).get('reason', '') or '')
+    return reason[len('wrong host: '):] if reason.startswith('wrong host: ') else ''
 
 
 def master_off_partners(host_enabled: bool, links) -> int:

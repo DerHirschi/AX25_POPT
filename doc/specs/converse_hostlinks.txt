@@ -55,7 +55,16 @@ Abweichungen stehen in Abschnitt 9.
                  Buchstabe); leer = Node-Rufzeichen klein ohne SSID
   host_ssid      SSID des Rufzeichens beim Wählen (0..15)
   host_links     bis zu 10 Partner, je:
-                   name     Hostname des Partners (1..15 Zeichen)
+                   name     Name des Eintrags (Schlüssel, 1..15 Zeichen;
+                            leer = Rufzeichen ohne SSID)
+                   host     Converse-Name, den der Partner in /..HOST
+                            nennt; leer = automatisch: beim ersten HOST
+                            übernommen und gespeichert, danach fest (wie
+                            TNN p->cname). Nennt er sich später anders:
+                            Abbruch 'wrong host: <name>', WARNING mit
+                            beiden Namen, im Tab Knopf 'Namen übernehmen'.
+                            Belegt ein anderer Link den Namen schon:
+                            'host in use: <name>'.
                    call     Rufzeichen des Partners
                    mode     'l2'     über AX.25 (port_id, via)
                             'l4'     über NET/ROM (L4-Verbindung)
@@ -134,8 +143,11 @@ Abweichungen stehen in Abschnitt 9.
   Eintrag bei TNN im Converse als Sysop: /l <hostname> <port> [via]. Der
   Hostname ist bei TNN zugleich das Rufzeichen, das TNN anruft; daher
   passt bei PoPT hostname '' (= Node-Rufzeichen ohne SSID). Umgekehrt muss
-  der Partnername bei PoPT der Converse-Hostname des TNN sein (Kopfzeile
-  "conversd @ <name>"), nicht unbedingt sein Rufzeichen.
+  sein Converse-Name bei PoPT der Converse-Hostname des TNN sein (Kopf-
+  zeile "conversd @ <name>"); leer lassen, dann übernimmt PoPT ihn.
+  Hostnamen von 1..15 Zeichen werden angenommen (TNN host_ok will 4,
+  TNNs CONV H erlaubt aber 1..9); der eigene Hostname bleibt 4..9, damit
+  TNN-Partner unsere Nutzer annehmen.
   Ablauf: A sendet HOST -> B antwortet HOST + Bestandsliste -> A sendet
   seine Bestandsliste. Eine zweite Verbindung desselben Partners löst
   die alte ab ('link reorg').

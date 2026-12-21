@@ -68,9 +68,9 @@ class ConverseNormalizeTest(unittest.TestCase):
         ]})['host_links']
         self.assertEqual(links, [
             {'name': 'md2nod', 'call': 'MD2NOD-3', 'mode': 'l2', 'port_id': 1, 'via': ['MD5DIG'],
-             'enabled': True},
+             'enabled': True, 'host': ''},
             {'name': 'md4nod', 'call': 'MD4NOD', 'mode': 'accept', 'port_id': -1, 'via': [],
-             'enabled': True},
+             'enabled': True, 'host': ''},
         ])
         many = [{'call': f'MD{i % 10}N{chr(65 + i)}', 'port_id': 0} for i in range(15)]
         self.assertEqual(len(normalize_converse_cfg({'host_links': many})['host_links']), 10)

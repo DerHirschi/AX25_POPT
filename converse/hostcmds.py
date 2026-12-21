@@ -53,13 +53,16 @@ class ConverseHost:
     ##########################################################
     # Transport API
     def link_open(self, link_id, sink, closer=None, peer: str = '', outgoing: bool = False,
-                  encoding: str = hp.LINK_ENCODING) -> bool:
+                  encoding: str = hp.LINK_ENCODING, expect: str = '') -> bool:
         """ A transport link is up. outgoing=True: we connected, so we send /..HOST first
-        (the transport has sent 'convers' before). False: refused (closed, full, id in use). """
+        (the transport has sent 'convers' before). False: refused (closed, full, id in use).
+        expect: the host name the partner must announce; '' = the announced name is taken and
+        reported to host_learned(peer, host) (KOORDINATION>CONVERSE-21). """
         with self._lock:
             if self._closed or link_id in self._links or len(self._links) >= int(self.limits['links_max']):
                 return False
             link = HostLink(link_id, sink, closer, peer, outgoing, encoding, self._clock())
+            link.expect = str(expect or '').lower()
             self._links[link_id] = link
             if outgoing:
                 self._lsend(link, self._host_line_out())
@@ -329,11 +332,21 @@ class ConverseHost:
         if self._is_looped(link, host):
             self._link_drop(link, 'loop detect')
             return
-        if link.peer and host != link.peer:
-            # only configured partners become hosts, under their configured name
-            logger.warning(f"Converse: host link {link.peer} announced another host name, refused")
-            self._link_drop(link, 'wrong host')
+        if link.expect and host != link.expect:
+            # a fixed name: a partner that calls itself otherwise is refused (the facade warns
+            # with both names, throttled)
+            logger.debug(f"Converse: host link {link.peer} announced {host}, expected {link.expect}")
+            self._link_drop(link, 'wrong host: ' + host)
             return
+        if link.peer and not link.expect:
+            used = next((o for o in self._links.values()
+                         if o is not link and o.state == ST_HOST and o.host == host and o.peer != link.peer), None)
+            if used is not None:
+                self._link_drop(link, 'host in use: ' + host)
+                return
+            learned = self.host_learned
+            if callable(learned):
+                learned(link.peer, host)        # facade: records only (lock order engine -> facade)
         for other in list(self._links.values()):
             if other is link:
                 continue

@@ -47,6 +47,12 @@ class PermLink:
         return self.cfg['enabled'] and self.mode != 'accept'
 
 
+def _learned_only(old: dict, new: dict) -> bool:
+    """ Only the host name was filled in (learned at the first /..HOST) """
+    return not old.get('host') and bool(new.get('host')) and \
+        {k: v for k, v in old.items() if k != 'host'} == {k: v for k, v in new.items() if k != 'host'}
+
+
 def route_ok(p: PermLink, kind: str, port_id=None, origin: str = '') -> bool:
     """ Does an incoming connection come the way the partner is configured? """
     if kind == 'call':
@@ -77,7 +83,8 @@ class PermLinks:
                 dropped.append(raw)
                 continue
             old = self._links.get(cfg['name'])
-            if old is not None and old.cfg == cfg:
+            if old is not None and (old.cfg == cfg or _learned_only(old.cfg, cfg)):
+                old.cfg = cfg                   # a learned host name keeps the running link
                 new[cfg['name']] = old
             else:
                 new[cfg['name']] = PermLink(cfg, now)

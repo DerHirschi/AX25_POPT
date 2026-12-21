@@ -428,6 +428,7 @@ class TestTransport(unittest.TestCase):
                     cfg(host_links=[link_cfg('md2nod', 'MD2NOD-4', mode='l4', port_id=-1)]), self.peers)
         self.B.lc.reload_cfg = lambda *x: None
         self.B.lc._permlinks.configure([link_cfg('md3nod', 'MD3NOD', mode='accept')])
+        a.lc.reload_cfg = lambda *x: None       # TestSysopInterface: never the shared store
         engine = FakeL4Engine(self.wire, self.peers, 'MD3NOD', **kw)
         a.lc._port_handler.get_routing_engine.return_value = engine
         return a, engine
@@ -708,6 +709,31 @@ class TestSysopInterface(TestTransport):
             patcher = patch(f'cfg.popt_config.POPT_CFG.{name}', side_effect=fn)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def test_host_name_learned_and_stored(self):
+        """ KOORDINATION>CONVERSE-21: partner named 'tnn' calls itself md2nod: taken over, stored,
+        the link stays up; afterwards the name is fixed and another one is refused with a warning """
+        self.store['host_links'] = [link_cfg('tnn', 'MD2NOD', port_id=1, via=['MD5DIG'])]
+        self.A.lc.reload_cfg()
+        with self.assertLogs('', 'INFO') as logs:
+            self.connect()
+            self.tick()
+        self.assertEqual(self.store['host_links'][0]['host'], 'md2nod')
+        self.assertTrue(any("calls itself 'md2nod', taken over" in line for line in logs.output))
+        rows = self.A.lc.link_rows()
+        self.assertEqual([(r['name'], r['state'], r['host']) for r in rows], [('tnn', 'up', 'md2nod')])
+        # fixed now: the partner renamed (here: we expect another name) -> refused, both names logged
+        self.assertTrue(self.A.lc.set_link(dict(link_cfg('tnn', 'MD2NOD', port_id=1, via=['MD5DIG']),
+                                                host='md2xx'))[0])
+        with self.assertLogs('', 'WARNING') as logs:
+            for _ in range(6):
+                self.tick()
+        row = self.A.lc.link_rows()[0]
+        self.assertEqual(row['reason'], 'wrong host: md2nod')
+        warn = [line for line in logs.output if 'calls itself' in line]
+        self.assertEqual(len(warn), 1)
+        self.assertIn("'md2nod'", warn[0])
+        self.assertIn("'md2xx'", warn[0])
 
     def test_set_link_validates_and_stores(self):
         lc = self.A.lc

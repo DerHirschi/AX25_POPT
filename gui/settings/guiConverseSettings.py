@@ -122,6 +122,7 @@ class ConverseSettings(SettingsTab):
         self._e_port = tk.StringVar(self, port_values[1] if len(port_values) > 1 else port_values[0])
         self._e_via = tk.StringVar(self, '')
         self._e_active = tk.BooleanVar(self, False)     # off by default (review R21)
+        self._e_host = tk.StringVar(self, '')           # '' = automatic (CONVERSE-21)
         cells = (
             ('cv_call', ttk.Entry(frame, textvariable=self._e_call, width=11)),
             ('cv_name', ttk.Entry(frame, textvariable=self._e_name, width=12)),
@@ -140,20 +141,25 @@ class ConverseSettings(SettingsTab):
         ttk.Entry(frame, textvariable=self._e_via, width=50).grid(
             row=3, column=1, columnspan=3, sticky='we', pady=(4, 0))
         self._hint(frame, 'cv_via_hint', row=4, column=1, columnspan=4, sticky='w')
+        ttk.Label(frame, text=self._get('cv_host')).grid(row=5, column=0, sticky='w', pady=(4, 0))
+        ttk.Entry(frame, textvariable=self._e_host, width=16).grid(row=5, column=1, sticky='w', pady=(4, 0))
+        self._hint(frame, 'cv_host_hint', row=5, column=2, columnspan=3, sticky='w', pady=(4, 0))
         buttons = ttk.Frame(frame)
-        buttons.grid(row=5, column=0, columnspan=5, sticky='w', pady=(4, 0))
+        buttons.grid(row=6, column=0, columnspan=5, sticky='w', pady=(4, 0))
         for col, (key, cmd) in enumerate((('cv_set', self.set_from_editor), ('cv_new', self.clear_editor),
-                                          ('cv_remove', self.remove_selected))):
+                                          ('cv_remove', self.remove_selected),
+                                          ('cv_take_host', self.take_announced_host))):
             ttk.Button(buttons, text=self._get(key), command=cmd).grid(row=0, column=col, padx=(0, 6))
         self._unsaved = ttk.Label(buttons, anchor='w')
-        self._unsaved.grid(row=0, column=3, padx=(10, 0), sticky='w')
+        self._unsaved.grid(row=0, column=4, padx=(10, 0), sticky='w')
 
     def _build_list(self):
         frame = ttk.Frame(self)
         frame.grid(row=3, column=0, sticky='nsew', pady=(6, 0))
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
-        columns = (('name', 'cv_name', 110), ('call', 'cv_call', 100), ('mode', 'cv_mode', 220),
+        columns = (('name', 'cv_name', 100), ('call', 'cv_call', 90), ('host', 'cv_host_col', 90),
+                   ('mode', 'cv_mode', 200),
                    ('port', 'cv_port', 150), ('via', 'cv_via', 170), ('active', 'cv_active', 80),
                    ('state', 'cv_state', 160))
         self._tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show='headings', height=5,
@@ -180,11 +186,15 @@ class ConverseSettings(SettingsTab):
     def _state_text(self, link, row) -> str:
         if link['enabled'] and not self._host_enabled.get():
             return self._get('cv_state_master_off')       # never just 'off' when the partner is on
-        return self._get(model.state_key(row))
+        key = model.state_key(row)
+        if key == 'cv_state_wrong_host':
+            return self._get(key).format(model.wrong_host(row))
+        return self._get(key)
 
     def _values(self, link, row) -> tuple:
         port = self._port_texts.get(link['port_id'], self._get('cv_port_none'))
-        return (link['name'], link['call'], self._mode_texts[link['mode']], port, ' '.join(link['via']),
+        return (link['name'], link['call'], link.get('host') or self._get('cv_host_auto'),
+                self._mode_texts[link['mode']], port, ' '.join(link['via']),
                 self._get('cv_yes') if link['enabled'] else self._get('cv_no'), self._state_text(link, row))
 
     def _show_master_warning(self):
@@ -258,11 +268,12 @@ class ConverseSettings(SettingsTab):
         self._e_port.set(self._port_texts.get(link['port_id'], self._get('cv_port_none')))
         self._e_via.set(' '.join(link['via']))
         self._e_active.set(link['enabled'])
+        self._e_host.set(link.get('host', ''))
 
     def clear_editor(self):
         self._edit_name = None
         self._tree.selection_remove(*self._tree.selection())
-        for var in (self._e_name, self._e_call, self._e_via):
+        for var in (self._e_name, self._e_call, self._e_via, self._e_host):
             var.set('')
         self._e_mode.set(self._mode_texts['l2'])
         self._e_active.set(False)
@@ -272,7 +283,8 @@ class ConverseSettings(SettingsTab):
     def set_from_editor(self):
         entry, self.errors = model.parse_partner(
             self._e_name.get(), self._e_call.get(), self._mode_of(self._e_mode.get()),
-            self._port_of(self._e_port.get()), self._e_via.get(), self._e_active.get(), self._port_ids)
+            self._port_of(self._e_port.get()), self._e_via.get(), self._e_active.get(), self._port_ids,
+            host=self._e_host.get())
         if not self.errors:
             self._links, self.errors = model.set_partner(self._links, entry, self._edit_name)
         self.show_errors()
@@ -281,6 +293,18 @@ class ConverseSettings(SettingsTab):
         self._edit_name = entry['name']
         self._fill_list()
         self._tree.selection_set(entry['name'])
+
+    def take_announced_host(self):
+        """ 'Take the name over': the name the selected partner announced when it was refused """
+        sel = self._tree.selection()
+        if not sel:
+            return
+        name = model.wrong_host(self._rows().get(sel[0]))
+        if not name:
+            return
+        self._load_selected()
+        self._e_host.set(name)
+        self.set_from_editor()
 
     def remove_selected(self):
         sel = self._tree.selection()

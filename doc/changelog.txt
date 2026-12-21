@@ -228,6 +228,11 @@ Neu:
   Node-Rufzeichen), dazu Aufbau, Erfolg und Fehler je Link; Wiederholungen gedrosselt.
   Neue Partner sind im Tab ab Werk nicht aktiv. Fehlt der NET/ROM-Weg (noch), steht das bei Partnern
   der Art NET/ROM in der Auswahl, im Zustand und in CONV C ("NET/ROM not available").
+- Converse-Host-Links: Der Converse-Name eines Partners wird automatisch übernommen (neues Feld
+  "Converse-Name", leer = automatisch, auch für bestehende Partner): beim ersten Link gespeichert,
+  danach fest. Nennt sich ein Partner anders, steht sein Name im Log, im Zustand ("falscher Name:
+  Partner nennt sich …") und bei CONV C; der Knopf "Namen übernehmen" trägt ihn ein. Hostnamen von
+  Partnern mit 1 bis 3 Zeichen (bei TNN möglich) werden angenommen, ihre Nutzer sind sichtbar.
 - Converse-Host-Links: Ein Partner wird nur Host-Link, wenn er über den eingetragenen Weg kommt:
   über AX.25 auf seinem Port, über NET/ROM nur von seinem eigenen Knoten. Wer nur das Rufzeichen
   eines Partners benutzt, bleibt ein normaler Teilnehmer (mit Warnung im Log).
