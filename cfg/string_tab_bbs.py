@@ -100,7 +100,32 @@ _DE_EN = {
     'bbs_fwd_now_cancel': ('Abbrechen', 'Cancel'),
 }
 
-_TR_BBS = {}
+_TR_BBS = {
+    # NL, FR, CZ, PL, PT, IT, RU, UA, ESP (DEV-GUI R34, AI translated)
+    'bbs_fwd_now': ('Forward nu starten …', 'Lancer le forward maintenant …', 'Spustit forward nyní …',
+                    'Uruchom forward teraz …', 'Iniciar forward agora …', 'Avvia forward ora …',
+                    'Запустить forward сейчас …', 'Запустити forward зараз …', 'Iniciar forward ahora …'),
+    'bbs_fwd_now_title': ('Forward nu starten', 'Lancer le forward maintenant', 'Spustit forward nyní',
+                          'Uruchom forward teraz', 'Iniciar forward agora', 'Avvia forward ora',
+                          'Запустить forward сейчас', 'Запустити forward зараз', 'Iniciar forward ahora'),
+    'bbs_fwd_now_all': ('Alle partner-BBS', 'Toutes les BBS partenaires', 'Všechny partnerské BBS',
+                        'Wszystkie partnerskie BBS', 'Todas as BBS parceiras', 'Tutte le BBS partner',
+                        'Все партнёрские BBS', 'Усі партнерські BBS', 'Todas las BBS asociadas'),
+    'bbs_fwd_now_pick': ('Of kies afzonderlijke partners:', 'Ou choisir des partenaires :',
+                         'Nebo vyberte jednotlivé partnery:', 'Lub wybierz pojedynczych partnerów:',
+                         'Ou escolher parceiros individuais:', 'Oppure scegli singoli partner:',
+                         'Или выберите отдельных партнёров:', 'Або виберіть окремих партнерів:',
+                         'O elija socios concretos:'),
+    'bbs_fwd_now_none': ('Geen partner-BBS ingesteld.', 'Aucune BBS partenaire configurée.',
+                         'Není nastavena žádná partnerská BBS.', 'Brak skonfigurowanych partnerskich BBS.',
+                         'Nenhuma BBS parceira configurada.', 'Nessuna BBS partner configurata.',
+                         'Партнёрские BBS не настроены.', 'Партнерські BBS не налаштовано.',
+                         'No hay BBS asociadas configuradas.'),
+    'bbs_fwd_now_start': ('Starten', 'Lancer', 'Spustit', 'Uruchom', 'Iniciar', 'Avvia', 'Запустить',
+                          'Запустити', 'Iniciar'),
+    'bbs_fwd_now_cancel': ('Annuleren', 'Annuler', 'Zrušit', 'Anuluj', 'Cancelar', 'Annulla', 'Отмена',
+                           'Скасувати', 'Cancelar'),
+}
 
 
 def _build() -> dict:
