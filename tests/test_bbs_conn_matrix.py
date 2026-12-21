@@ -190,7 +190,6 @@ class TestWelcome(_Base):
                 *_x, out = self.welcome(way, role='neighbour', call=NEIGHBOUR + '-2')
                 self.assertIn(CTEXT, out)
 
-    @unittest.expectedFailure
     def test_neighbour_as_human_gets_ctext(self):
         """ FINDING B1 (the live bug in the BBS): a routing neighbour calling as a human under its peer call
         gets no C-text on any way. cliMain._ctext_suppressed (PRIO 52, TNN send_ctext) also runs for
@@ -427,7 +426,6 @@ class TestSend(_Base):
         self.feed(c, conn, 'Text\x1a\r')
         self.assertEqual(len(bbs.stored), 1)
 
-    @unittest.expectedFailure
     def test_end_mark_split_over_frames(self):
         """ FINDING B5: '/EX' and its CR in two frames (frame boundary in a mail sent in one go) do not
         end the message: the '/EX' without CR goes into the body. FBB/OpenBCM read whole lines. """
