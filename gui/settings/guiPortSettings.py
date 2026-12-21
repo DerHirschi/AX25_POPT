@@ -47,12 +47,15 @@ class PortSettingsWin(ttk.Frame):
                               relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
                               highlightthickness=0,
                               )
-        new_port_bt.place(x=20, y=win_height - 590)
-        del_st_bt.place(x=win_width - 141, y=win_height - 590)
+        # R33 (user): grid instead of place, the port notebook grows with the window (was fixed ~460 px)
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+        new_port_bt.grid(row=0, column=0, sticky='w', padx=20, pady=(10, 6))
+        del_st_bt.grid(row=0, column=0, sticky='e', padx=20, pady=(10, 6))
 
-        # Root Tab
+        # Root Tab (height/width: requested size only)
         self._tabControl = ttk.Notebook(self, height=win_height - 140, width=win_width - 40)
-        self._tabControl.place(x=20, y=win_height - 550)
+        self._tabControl.grid(row=1, column=0, sticky='nsew', padx=20, pady=(0, 10))
         # Tab Vars
         self._tab_list: {int: ttk.Frame} = {}
         # Tab Frames ( Port Settings )

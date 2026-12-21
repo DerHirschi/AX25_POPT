@@ -24,6 +24,7 @@ from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings.port_settings import tnc2emu_model
 from gui.settings.port_settings.tnc2emu_views import Tnc2EmuView, FIELD_LABELS as TNC2EMU_LABELS
@@ -88,6 +89,11 @@ class PortSetTab:
         self._build_header()
         self._error_label = ttk.Label(self.tab, anchor='w', justify='left', wraplength=960)
         self._error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
+        # R33 (user): the body fills the window and scrolls when it is higher (DIREWOLF, AGWPE, KISS)
+        self._scroll = ScrollFrame(self.tab)
+        self._scroll.grid(row=1, column=0, sticky='nsew')
+        self._scroll.inner.columnconfigure(0, weight=1)
+        self._scroll.inner.rowconfigure(0, weight=1)
         self._build_body()
 
     # ================================================================== header
@@ -126,8 +132,8 @@ class PortSetTab:
             self._body.destroy()
         self._tnc2emu_view = None
         self._vars = {}
-        self._body = ttk.Frame(self.tab)
-        self._body.grid(row=1, column=0, sticky='nsew')
+        self._body = ttk.Frame(self._scroll.inner)
+        self._body.grid(row=0, column=0, sticky='nsew')
         groups = model.groups_of(self._form['choice'])
         if 'telnet' in groups:
             self._build_telnet_body(self._body, groups)
