@@ -116,9 +116,12 @@ def test_keys_of_hidden_groups_and_deny():
     assert set(agw_model.DEFAULTS) <= model.keys_of_groups({agw_model.GROUP})
     assert model.keys_of_groups({'ax25', 'colors'}) == set()
     original = {}.get
-    # not locked on the server (P1a editor), but refused from the form when the group is hidden
+    # two layers: locked on the server too (R37, R17b) ...
     paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_tnc_probe': True}, original, 0)
-    assert 'port_cfgs.0.parm_tnc_probe' in paths and refused == []
+    assert paths == {} and refused == [('port_cfgs.0.parm_tnc_probe', fields.LOCK_LOCAL)]
+    # ... and refused from the form when the group is hidden (a key of the group the server does not lock)
+    paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_T2': 2700}, original, 0, deny={'parm_T2'})
+    assert refused == [('port_cfgs.0.parm_T2', fields.LOCK_LOCAL)]
     paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_tnc_probe': True, 'parm_T2': 2700}, original, 0,
                                        deny=keys)
     assert refused == [('port_cfgs.0.parm_tnc_probe', fields.LOCK_LOCAL)]
