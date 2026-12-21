@@ -419,6 +419,12 @@ class PRPAdminWindow(tk.Toplevel):
             lights.set('handshake', 'off', tip=tr('prpa_led_hs_off'))
 
         # == Anmeldung
+        # R37: our own server's challenge came over a foreign way (node): no answer comes, say why now
+        auth = getattr(prp, 'prp_auth', None)
+        if self._login_sent and getattr(auth, 'login_refusal', '') == 'own_route':
+            self._login_sent = 0.0
+            self._login_failed = now
+            self.set_status(tr('prpa_login_own_route'), 'danger')
         login_ok = bool(rem.get('login_ok'))
         waiting = bool(self._login_sent) and now - self._login_sent < LOGIN_WAIT_S and not login_ok
         if not prp.is_handshake:

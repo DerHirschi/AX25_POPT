@@ -39,10 +39,12 @@ PAYLOAD (ab Byte 7):
 
 """
 import json
+import logging
 import threading
 from collections import deque
 from datetime import datetime
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
 from prp.prp_const import PRP_OPT_PRP_ADMIN, PRP_FNC_PRP_ADMIN
 
@@ -90,12 +92,13 @@ SUB_OP_NAME = {v: k for k, v in ADMIN_SUB_OP.items()}
 # So führt z.B. CLEAR_LOGS ohne 'op' kein GET aus und GET_LOGS mit op='clear' wird abgelehnt.
 SUB_OP_OPS = {
     0:  ('get',            ('get', 'list', 'info')),    # GET_CONFIG
-    1:  ('set',            ('set', 'reset')),           # SET_CONFIG
+    1:  ('set',            ('set', 'reset',             # SET_CONFIG
+                            'confirm', 'pending')),     # P3: access port change confirm / open ones
     2:  ('get',            ('get', 'list')),            # GET_USERDB
     3:  ('set',            ('set',)),                   # SET_USERDB
     4:  ('get',            ('get', 'list')),            # GET_STATS (list: nur die Calls)
     5:  ('clear',          ('clear',)),                 # CLEAR_STATS
-    6:  ('get',            ('get',)),                   # GET_LOGS
+    6:  ('get',            ('get', 'files', 'fetch')),  # GET_LOGS (files/fetch: log download, P4)
     7:  ('clear',          ('clear',)),                 # CLEAR_LOGS
     8:  ('disconnect_all', ('disconnect_all',)),        # DISCONNECT_ALL
     9:  ('restart',        ('restart',                  # RESTART_POPT
@@ -425,7 +428,9 @@ class PRPAdminHandler:
             conn = getattr(self._prp_root, 'connection', None) or self._prp_root
             report_conn(conn, 'prp', 'cmd_denied', cmd=SUB_OP_NAME.get(sub_op_id, str(sub_op_id)))
         except Exception as ex:      # the security layer must never break the admin protocol
-            logger.debug(f"PRP Admin: security report failed: {ex!r}")
+            # SECURITY>PRP-13 (3): visible, else cmd_probe silently stops counting
+            log_throttled(logger, logging.WARNING, ('prp_report_denied', type(ex).__name__),
+                          f"PRP Admin: security report cmd_denied failed ({type(ex).__name__})")
 
     def _normalize_request(self, uid, sub_op_id, payload, request_seq):
         """

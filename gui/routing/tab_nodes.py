@@ -7,6 +7,8 @@ from core.routing.constants import rtt2qual
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, fmt_ms, fmt_age
 from gui.gui_classes.row_menu_model import call_from_shown
+from gui.gui_classes.guiCL_tooltip import CellTip
+from gui.routing import locks_model
 
 NODE_COLUMNS = [
     ('node', 'rt_col_alias_call', 150),
@@ -16,6 +18,7 @@ NODE_COLUMNS = [
     ('via', 'rt_col_via_link', 90, tk.CENTER),
     ('port', 'rt_col_port', 45, tk.CENTER),
     ('routes', 'rt_col_ways', 45, tk.CENTER),
+    ('locks', 'rt_col_locks', 70, tk.CENTER),     # PRIO 10: Rn Pn of the core
     ('ip', 'IP', 120),
     ('age', 'rt_col_known_since', 90, tk.CENTER),
 ]
@@ -33,7 +36,7 @@ ROUTE_COLUMNS = [
 
 
 class NodesTab(ttk.Frame):
-    parts = ('nodes', 'peers')
+    parts = ('nodes', 'peers', 'locks')
 
     def __init__(self, master, window):
         super().__init__(master)
@@ -66,6 +69,9 @@ class NodesTab(ttk.Frame):
         self.routes.pack(fill=tk.BOTH, expand=True)
         pane.add(self.nodes, weight=3)
         pane.add(frame, weight=1)
+        ttk.Label(self, text=s('rtl_legend')).pack(fill=tk.X, padx=6, pady=(0, 4))
+        self.nodes.heading_tips({'locks': s('rtl_heading_tip')})
+        self.lock_tip = CellTip(self.nodes.tree, self._lock_tip)
         self.nodes.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_routes())
         self.nodes.row_menu([('action', 'rt_btn_check_route', self._check_route),
                              ('action', 'rt_btn_trace', lambda _c: self._trace()),
@@ -76,6 +82,11 @@ class NodesTab(ttk.Frame):
 
     def _mark(self):
         self.dirty = True
+
+    def sort_by_column(self, column: str):
+        """PRIO 10 (P10-4): sorted by locks from the system schema. Most first: the codes sort as text and an
+        empty cell before 'R..', so reverse puts the destinations with locks on top."""
+        self.nodes.set_sort(column, reverse=True)
 
     def select_item(self, iid: str):
         if self.nodes.tree.exists(iid):
@@ -100,11 +111,18 @@ class NodesTab(ttk.Frame):
             rows.append((node['call'], (
                 name, fmt_ms(node['best_quality']), rtt2qual(node['best_quality']) if node['best_quality'] else 0,
                 node['hops'], node['best_peer'] or '-', port,
-                sum(1 for r in node['routes'] if r['quality']), node['ip'], fmt_age(node['first_seen']),
+                sum(1 for r in node['routes'] if r['quality']),
+                locks_model.dest_codes(snap.get('locks'), node['call']), node['ip'], fmt_age(node['first_seen']),
             ), (tag,)))
         self.nodes.set_rows(rows)
         self._count.configure(text=s('rt_nodes_count').format(shown=len(rows), total=len(snap.get('nodes', []))))
         self._show_routes()
+
+    def _lock_tip(self, iid: str, column: str) -> str:
+        """ PRIO 10: tooltip of the locks cell: blocked ways and ways on probation with source and time """
+        if column != 'locks' or not iid or not locks_model.dest_codes(self._snap.get('locks'), iid):
+            return ''
+        return '\n'.join(locks_model.dest_lines(self._snap.get('locks'), iid, self._getTabStr))
 
     def _show_routes(self):
         call = self.nodes.selected()

@@ -18,7 +18,7 @@ import time
 from datetime import datetime
 from typing import Callable, Optional
 
-ROUTING_PARTS = ('status', 'peers')
+ROUTING_PARTS = ('status', 'peers', 'locks')
 SEC_FIELDS = ('service', 'port_id', 'proto', 'level', 'alarm', 'sentence')
 APRS_FIELDS = ('igate', 'rf_to_is', 'is_to_rf', 'is_to_rf_locked', 'rf_to_is_pkts', 'is_to_rf_pkts', 'beacon',
                'digi', 'rx_per_min', 'tx_per_min')
@@ -31,6 +31,8 @@ PATH_TOKEN = {'digi': 'digi', 'axip': 'security', 'telnet': 'security', 'netrom'
 SLOW_S = 0.05               # a source slower than this in the Tk thread is skipped for a while
 SKIP_TICKS = 5              # ticks (2 s each) a slow source is skipped
 STALE_S = 10.0              # a background source busy for longer: its last value is no longer shown
+DIGI_HOLD_S = 10.0          # L2 digi (frame only repeated): box and line stay lit this long after a repeat
+DIGI_WINDOW_S = 60.0        # L2 repeated frames and the mode of a port are counted over this window
 
 
 def _log_warning(text: str):
@@ -84,6 +86,10 @@ class Background:
             self._warned = False
 
 
+def _as_count(value) -> Optional[int]:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
 def _safe(fnc: Callable, *args):
     try:
         return fnc(*args)
@@ -105,7 +111,9 @@ class SchemaSources:
         self._mono = mono
         self._skip = {}             # source -> ticks it is still skipped
         self._last = {}             # source -> its last value
+        self._digi_hist = {}        # port id -> {'tx': [(mono, frames tx)], 'l2': mono, 'l3': mono} (L2 digi activity)
         self._conns_bg = Background('conns', self._conns, start=start)
+        self._converse_bg = Background('converse', self._converse, start=start)     # takes the partner lock
 
     def _timed(self, key: str, fnc: Callable, *args):
         """Run a Tk-thread source; slower than SLOW_S: warn and skip it for SKIP_TICKS ticks (GUI-54)."""
@@ -129,24 +137,27 @@ class SchemaSources:
         timed = self._timed
         sec = timed('security', self._security, sec_snap) or (None, None)
         ports_raw = timed('port_objects', self._port_objects) or {}
+        digi = timed('digi', self._digi, ports_raw)
         stat = timed('port_stat', self._port_stat)
         ts = getattr(stat, 'ts', None) if stat is not None else None
         engine = _safe(lambda: core.get_routing_engine())
         return {
             'ts': float(ts) if isinstance(ts, (int, float)) else self._clock(),
             'host': timed('host', self._host, engine),
-            'ports': timed('ports', self._ports, ports_raw, stat),
+            'ports': timed('ports', self._ports, ports_raw, stat, digi),
             'conns': self._conns_bg.get(),          # core lock (user_rows): never in the Tk thread
             'router': timed('router', self._router, engine),
             'security': sec[0],
             'security_state': sec[1],
             'local': timed('local', self._local, engine),
-            'digi': timed('digi', self._digi, ports_raw),
+            'digi': digi,
             'rx_echo': timed('rx_echo', self._rx_echo),
             'telnet': None,
             'mcast': timed('mcast', self._mcast),
             'aprs': timed('aprs', self._aprs),
             'bbs': timed('bbs', self._bbs),
+            'web': timed('web', self._web),             # status(): one short lock, no I/O (DEV-Web)
+            'converse': self._converse_bg.get(),
         }
 
     # ---------------------------------------------------------------- host, ports
@@ -172,26 +183,28 @@ class SchemaSources:
         return {'call': call, 'running': True, 'uptime': uptime}
 
     @staticmethod
-    def _ports(ports: dict, stat) -> list:
+    def _ports(ports: dict, stat, digi: Optional[dict] = None) -> list:
         counters = {}
         if stat is not None:
             counters = dict((getattr(stat, 'state', None) or {}).get('ports') or {})
         out = []
         for pid in sorted(ports, key=str):
             port = ports[pid]
-            digi = _safe(port.digi_snapshot) if hasattr(port, 'digi_snapshot') else None
+            dport = ((digi or {}).get('ports') or {}).get(pid) or {}
             cnt = counters.get(str(pid)) or {}
             out.append({'id': pid, 'typ': str(getattr(port, 'port_typ', '') or ''),
                         'name': str(getattr(port, 'portname', '') or ''),
                         'running': bool(getattr(port, 'device_is_running', False)),
-                        'digi': bool(digi and digi.get('active')),
+                        'digi': bool(dport),                            # digi traffic in the last minute
+                        'digi_active': bool(dport.get('active')),        # ... and now (L3 link or recent L2)
                         'rx_bytes': cnt.get('rx_bytes'), 'tx_bytes': cnt.get('tx_bytes')})
         return out
 
     # ---------------------------------------------------------------- connections (DEV-CLI collect)
     def _conns(self) -> list:
         from cli.cli_user_collect import collect
-        return [conn_input(row) for row in collect(self._core) or ()]
+        peers = routing_peers(_safe(lambda: self._core.get_routing_engine()))
+        return [conn_input(row, peers) for row in collect(self._core) or ()]
 
     # ---------------------------------------------------------------- routing, local, digi
     @staticmethod
@@ -206,7 +219,8 @@ class SchemaSources:
         peers = list(snap.get('peers') or [])
         return {'enabled': bool(status.get('enabled')), 'links': len(peers),
                 'links_up': sum(1 for p in peers if p.get('link_state') in LINK_UP),
-                'nodes': status.get('num_nodes', 0), 'circuits': status.get('num_circuits', 0)}
+                'nodes': status.get('num_nodes', 0), 'circuits': status.get('num_circuits', 0),
+                'locks': lock_counts(snap.get('locks'))}
 
     def _local(self, engine) -> Optional[dict]:
         if engine is None or not hasattr(engine, 'local_stations'):
@@ -217,14 +231,58 @@ class SchemaSources:
                      if getattr(s, 'is_local_link', False) and getattr(s, 'cli_uplink', False))
         return {'stations': len(stations), 'open': opened}
 
-    @staticmethod
-    def _digi(ports: dict) -> Optional[dict]:
-        snaps = [_safe(p.digi_snapshot) for p in ports.values() if hasattr(p, 'digi_snapshot')]
-        snaps = [s for s in snaps if isinstance(s, dict)]
+    def _digi(self, ports: dict) -> Optional[dict]:
+        """digi_snapshot() of the ports (DEV-AX25). L3 (managed digi): its links ('active', 'routes'). L2 (frame
+        only repeated, H bit): the port counts every frame sent from its digi buffer (frames['tx']); the
+        managed digi's own links do not go through that buffer. From the counter: repeated frames of the last
+        DIGI_WINDOW_S, lit for DIGI_HOLD_S after a repeat, and the mode of each port (L2, L3, L2+L3)."""
+        now = self._mono()
+        snaps = {pid: _safe(p.digi_snapshot) for pid, p in ports.items() if hasattr(p, 'digi_snapshot')}
+        snaps = {pid: s for pid, s in snaps.items() if isinstance(s, dict)}
         if not snaps:
             return None
-        return {'active': sum(int(s.get('active') or 0) for s in snaps),
-                'routes': [r for s in snaps for r in s.get('routes') or ()]}
+        out_ports = {}
+        for pid, s in snaps.items():
+            h = self._digi_hist.setdefault(pid, {'tx': [], 'l2': None, 'l3': None})
+            tx = _as_count(((s.get('frames') or {}).get('tx')))
+            hist = h['tx']
+            if tx is not None:
+                if hist and tx < hist[-1][1]:
+                    hist.clear()                        # port restarted: counter from 0
+                if hist and tx > hist[-1][1]:
+                    h['l2'] = now
+                hist.append((now, tx))
+                while len(hist) > 1 and hist[1][0] <= now - DIGI_WINDOW_S:
+                    hist.pop(0)
+            l3 = int(s.get('active') or 0)
+            if l3:
+                h['l3'] = now
+            l2_min = hist[-1][1] - hist[0][1] if len(hist) > 1 else 0
+            recent_l2 = h['l2'] is not None and now - h['l2'] <= DIGI_HOLD_S
+            mode = '+'.join(k for k, t in (('L2', h['l2']), ('L3', h['l3']))
+                            if t is not None and now - t <= DIGI_WINDOW_S)
+            if mode:
+                out_ports[pid] = {'mode': mode, 'l2_min': l2_min, 'l3': l3, 'active': bool(l3 or recent_l2)}
+        for pid in list(self._digi_hist):
+            if pid not in snaps:
+                del self._digi_hist[pid]
+        return {'active': sum(int(s.get('active') or 0) for s in snaps.values()),
+                'routes': [r for s in snaps.values() for r in s.get('routes') or ()],
+                'l2_min': sum(p['l2_min'] for p in out_ports.values()),
+                'l2_active': any(p['active'] and p['l2_min'] for p in out_ports.values()),
+                'ports': out_ports, 'cfg_mode': self._digi_cfg_mode()}
+
+    def _digi_cfg_mode(self) -> Optional[str]:
+        """Mode of the enabled digi stations: 'L3' (managed), 'L2' (simple), 'L2+L3', '' none (from the config);
+        None: no config to ask (the model then does not switch the box off)."""
+        if self._cfg is None:
+            return None
+        cfg = _call(self._cfg, 'get_digi_CFG')
+        kinds = set()
+        for station in (cfg or {}).values() if isinstance(cfg, dict) else ():
+            if isinstance(station, dict) and station.get('digi_enabled'):
+                kinds.add('L3' if station.get('managed_digi', True) else 'L2')
+        return '+'.join(sorted(kinds))
 
     def _rx_echo(self) -> Optional[dict]:
         """RX-Echo rules as they run (PortManager.rx_echo: rx_echo[dst].rx_ports[src] = calls), copied - the
@@ -271,9 +329,94 @@ class SchemaSources:
         state = _call(_call(self._core, 'get_bbs'), 'fwd_state')
         return dict(state) if isinstance(state, dict) else None
 
+    @staticmethod
+    def _web() -> Optional[dict]:
+        """DEV-Web status() per area; not started yet (or never switched on) = every area off, not 'no data'."""
+        try:
+            from web import service
+        except ImportError:
+            return None
+        svc = service.get_web_service()
+        if svc is None:
+            areas = {area: {'running': False, 'problem': 'off'} for area in service.AREAS}
+        else:
+            areas = {area: dict(st) for area, st in svc.status().items()}
+        return {'areas': areas, 'sys_available': bool(getattr(service, 'SYS_AVAILABLE', True))}
 
-def map_path(tokens, bbs: bool = False) -> list:
-    """DEV-CLI path tokens -> schema boxes, ending at the stage the connection serves."""
+    def _converse(self) -> Optional[dict]:
+        """DEV-Converse host_status() and the number of participants (a count, no calls)."""
+        conv = _call(self._core, 'get_loConverse')
+        state = _call(conv, 'host_status')
+        if not isinstance(state, dict):
+            return None
+        out = dict(state)
+        count = _call(conv, 'get_participant_count')
+        if isinstance(count, int):
+            out['participants'] = count
+        out.update(converse_details(_call(conv, 'snapshot'), _call(conv, 'link_rows')))
+        rows = _call(conv, 'user_rows')
+        if isinstance(rows, list):          # PRIO 48: users in the converse over the BBS web page (bridge 'web')
+            out['web'] = sum(1 for r in rows if isinstance(r, dict) and r.get('via') == 'web')
+        return out
+
+
+def converse_details(snap, rows) -> dict:
+    """PRIO 47: what the converse box shows besides the host status, from DEV-Converse snapshot() and
+    link_rows() (counts and partner names only, no user texts, no calls of users):
+    users (local participants), remote (users at the partners), channels (open channels),
+    partners [{'name', 'call', 'state', 'locked', 'reason', 'remote'}] (state as link_rows: idle | connecting | up
+    | off | held). A missing or broken source leaves its keys out (the box shows what it had before)."""
+    out = {}
+    if isinstance(snap, dict):
+        users, remote, channels = snap.get('users'), snap.get('remote_users'), snap.get('channels')
+        if isinstance(users, list):
+            out['users'] = len(users)
+        if isinstance(remote, list):
+            out['remote'] = len(remote)
+        if isinstance(channels, list):
+            out['channels'] = len(channels)
+    if isinstance(rows, list):
+        per_link = {}
+        for r in (snap or {}).get('remote_users') or () if isinstance(snap, dict) else ():
+            if isinstance(r, dict):
+                per_link[r.get('via')] = per_link.get(r.get('via'), 0) + 1
+        out['partners'] = [{'name': str(r.get('name', '')), 'call': str(r.get('call', '')),
+                            'state': str(r.get('state', '')), 'locked': bool(r.get('locked')),
+                            'reason': str(r.get('reason') or ''), 'remote': per_link.get(r.get('name'), 0)}
+                           for r in rows if isinstance(r, dict)]
+    return out
+
+
+def lock_counts(locks) -> Optional[dict]:
+    """PRIO 10 (P10-4): number of locks per kind of the snapshot part 'locks' (DEV-NetRom core/routing/locks.py):
+    {'E': export, 'T': transit, 'R': blocked ways, 'P': ways on probation}; None while the part is not there."""
+    if not isinstance(locks, dict):
+        return None
+    out = {'E': 0, 'T': 0, 'R': 0, 'P': 0}
+    letter = {'export': 'E', 'transit': 'T', 'route': 'R', 'penalty': 'P'}
+    for entry in locks.get('entries') or ():
+        key = letter.get(entry.get('kind') if isinstance(entry, dict) else None)
+        if key:
+            out[key] += 1
+    return out
+
+
+def routing_peers(engine) -> set:
+    """(CALL, port_id) of the routing links in the last routing snapshot (no lock, no wait); empty without one.
+    A connection to or from such a neighbour is a routing link, never a user at the CLI (R34 user report)."""
+    snap = _safe(lambda: engine.latest_snapshot()) if engine is not None else None
+    out = set()
+    for p in (snap or {}).get('peers') or ():
+        call = str(p.get('call', '') or '').upper()
+        if call:
+            out.add((call, p.get('port_id')))
+    return out
+
+
+def map_path(tokens, bbs: bool = False, link: bool = False) -> list:
+    """DEV-CLI path tokens -> schema boxes, ending at the stage the connection serves.
+    The token 'host' comes for the sysop terminal and for outgoing connections without a user (link setup,
+    forward, beacon): the host itself serves them, not the CLI. link: a routing link, it ends at the router."""
     out = []
     for tok in tokens or ():
         tok = str(tok)
@@ -282,14 +425,22 @@ def map_path(tokens, bbs: bool = False) -> list:
             out.append(node)
     if not out or 'digi' in out:        # digipeated: port -> digi (-> port), no stage of this host
         return out
+    if out == ['router']:               # a NET/ROM circuit that ends here: a user at the node (R34)
+        return out + ['host', 'bbs' if bbs else 'cli']
     if out[-1] not in ('router', 'local'):
-        if 'host' not in out:
+        served_by_host = 'host' in out
+        if not served_by_host:
             out.append('host')
-        out.append('bbs' if bbs else 'cli')
+        if link:
+            out.append('router')
+        elif bbs:
+            out.append('bbs')
+        elif not served_by_host:
+            out.append('cli')
     return out
 
 
-def conn_input(row: dict) -> dict:
+def conn_input(row: dict, peers: Optional[set] = None) -> dict:
     """One collect() row -> the connection row of the model. Remote call: 'up', for an outgoing connection
     without uplink 'target' (DEV-CLI conn_row). Addresses ('host') are never copied."""
     outgoing = row.get('state') == 'out'
@@ -300,6 +451,12 @@ def conn_input(row: dict) -> dict:
            'link': bool(row.get('calls')) and not row.get('digi') and not outgoing}
     if row.get('uid'):
         out['uid'] = str(row['uid'])
+    out['outgoing'] = outgoing
+    out['terminal'] = row.get('target') == 'Term'      # cli_user_collect.TERMINAL: the sysop's own terminal
+    remote = str((row.get('target') if outgoing else row.get('up')) or '').upper()
+    # routing link (link setup out, or the neighbour in): never a user at the CLI, ends at the router
+    out['routing_link'] = bool(peers) and out['kind'] == 'l2' and not out['digi'] and not out['bbs'] \
+        and (remote, row.get('port')) in peers
     if row.get('path'):
-        out['path'] = map_path(row['path'], out['bbs'])
+        out['path'] = map_path(row['path'], out['bbs'], link=out['routing_link'])
     return out

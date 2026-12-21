@@ -18,6 +18,7 @@ from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_DIGI_Tab import APRSmonDIGIMonTree
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_IGate_Tab import IGateTab
 from gui.aprs.guiAPRS_Monitor.mon_stats_tab import MonStatsFrame
+from gui.aprs.guiAPRS_Monitor.telem_tab import TelemFrame
 from gui.aprs.guiAPRS_Monitor.mon_tabs import TABLES, MonDetailFrame, MonFilterBar, load_filter_cfg, \
     make_table, save_filter_cfg, table_add
 from gui.aprs.guiAPRS_Monitor.detail_model import newest_packet_of
@@ -134,7 +135,8 @@ class AISmonitor(tk.Toplevel):
         # G4: details of the chosen packet, first tab on the right (SKIZZE_APRS_GUI §3.4)
         self._detail = MonDetailFrame(tab2, get_buffer=lambda: self._ais_obj.ais_rx_buff,
                                       get_decisions=self._get_decisions,
-                                      on_filter_call=lambda call: self._filter_bar.filter_call(call))
+                                      on_filter_call=lambda call: self._filter_bar.filter_call(call),
+                                      get_telemetry=lambda: getattr(self._ais_obj, 'telemetry', None))
         mon_tab_f = ttk.Frame(tab2)
         map_tab_f = ttk.Frame(tab2)
         sms_tab_f = APRSChatFrame(tab2, self._popt_handler)
@@ -148,6 +150,12 @@ class AISmonitor(tk.Toplevel):
         self._right_tabs = tab2
         self._stats_tab  = MonStatsFrame(tab2, get_stats=lambda: getattr(self._ais_obj, 'mon_stats', None))
         tab2.add(self._stats_tab, text=self._getTabStr('aprs_mon_tab_analysis'))
+        # PRIO 37 T2: telemetry (receive only), refreshed like the analysis while visible
+        self._telem_tab  = TelemFrame(tab2, get_store=lambda: getattr(self._ais_obj, 'telemetry', None),
+                                      on_filter_call=lambda call: self._filter_bar.filter_call(call),
+                                      on_show_map=self._show_call_on_map)
+        self._map_tab_f  = map_tab_f
+        tab2.add(self._telem_tab, text=self._getTabStr('aprs_mon_tab_telemetry'))
         tab2.add(mon_tab_f, text="Monitor")
         tab2.add(map_tab_f, text="Map")
         tab2.add(sms_tab_f, text="SMS")
@@ -321,15 +329,16 @@ class AISmonitor(tk.Toplevel):
             self._tasker_q_dropped = 0
 
     def _refresh_stats_tab(self):
-        stats_tab = getattr(self, '_stats_tab', None)
-        if stats_tab is None:
-            return
-        try:
-            if self._right_tabs.select() != str(stats_tab):
+        """ analysis and telemetry tab: only the visible one reads the core """
+        for tab in (getattr(self, '_stats_tab', None), getattr(self, '_telem_tab', None)):
+            if tab is None:
+                continue
+            try:
+                if self._right_tabs.select() != str(tab):
+                    continue
+            except tk.TclError:
                 return
-        except tk.TclError:
-            return
-        stats_tab.refresh()
+            tab.refresh()
 
     def _update_counts(self):
         table = self._tables.get('nodes')
@@ -557,7 +566,18 @@ class AISmonitor(tk.Toplevel):
             return
         pack = table.row_pack(selected[0]) or {}
         call = str(table.row_key(selected[0]) or pack.get('from', '') or '').strip()
+        self._connect_to_call(call)
 
+    def _show_call_on_map(self, call: str):
+        """ PRIO 37 T2: 'show on the map' from the telemetry tab - line to the station, map tab in front;
+        -> False when its position is unknown """
+        shown = self._connect_to_call(call)
+        if shown:
+            self._right_tabs.select(self._map_tab_f)
+        return shown
+
+    def _connect_to_call(self, call: str) -> bool:
+        """ line from the own position to call (position from the user DB); False: no position """
         # Alten Pfad löschen, falls vorhanden
         if self._current_path:
             self._current_path.delete()
@@ -567,15 +587,15 @@ class AISmonitor(tk.Toplevel):
             self._map_widget.set_position(lat, lon)
             self._map_widget.set_zoom(8)
         if not call:
-            return
+            return False
 
         user_db = self._get_userDB()
         if not user_db:
-            return
+            return False
 
         target_lat, target_lon, target_loc = user_db.get_location(call)
         if not target_lat and not target_lon:
-            return  # Position unbekannt
+            return False  # Position unbekannt
 
         # Linie zeichnen
         path_coords = [(self._own_lat, self._own_lon), (target_lat, target_lon)]
@@ -619,6 +639,7 @@ class AISmonitor(tk.Toplevel):
         east_lon = max_lon + padding
 
         self._map_widget.fit_bounding_box((north_lat, west_lon), (south_lat, east_lon))
+        return True
     #######################################
     def _update_marker(self, node_id, lat, lon, symbol_table, symbol, last_update):
         if not node_id or lat is None or lon is None:

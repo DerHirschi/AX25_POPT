@@ -8,6 +8,7 @@ from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_AIS import APRSaisSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Beacon import APRSbeaconSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Digi import APRSdigiSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_IGate import APRSigateSettings
+from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Monitor import APRSmonitorSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Tracer import APRStracerSettings
 
 
@@ -49,6 +50,7 @@ class APRSSettingsMain(tk.Toplevel):
             'igate_settings'      : APRSigateSettings,
             'aprs_digi_settings'  : APRSdigiSettings,
             'aprs_tracer_settings': APRStracerSettings,
+            'aprs_monitor_settings': APRSmonitorSettings,      # PRIO 37 T4: telemetry limits
         }
         ###############################################################
         main_f = ttk.Frame(self)
@@ -116,7 +118,7 @@ class APRSSettingsMain(tk.Toplevel):
                 )
         if  POPT_CFG.get_CFG_aprs_ais() != self._ais_cfg:
             POPT_CFG.set_CFG_aprs_ais(self._ais_cfg)
-            POPT_CFG.save_MAIN_CFG_to_file()
+            POPT_CFG.request_save()     # background writer, the GUI does not wait for the disk (R28 S1)
 
         if reinit:
             try:

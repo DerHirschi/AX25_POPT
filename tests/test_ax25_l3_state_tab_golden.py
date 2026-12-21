@@ -57,6 +57,7 @@ class RecordingConn:
         self.l2_end_reason = ''
         self.to_call_str = 'MD1ABC'
         self.app_bind = None        # like AX25Conn without an app binding (TNC2 emulator)
+        self.is_RNR = state_id in (8, 10, 11, 13, 14, 16)     # own busy: the states 'self not ready'
         self._i_ok = i_ok
         self.state = state_id
         self.exec = state_tab.AX25L3_STATE_TAB[state_id][0](self)

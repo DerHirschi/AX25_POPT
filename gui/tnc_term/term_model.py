@@ -1,15 +1,16 @@
 """
 TNC terminal window (PRIO 35), Tk free: the window of PoPT as the client of a TNC2-EMU port in TF terminal mode.
 
-The port side is TNC2EMUPort.attach_local() (ax25/ax25_ports/ax25Port_TNC2EMU.py): first come, first served,
-one client per port. This model only talks to the LocalTransport it gets there; the window polls it from the
-Tk main loop (gui/tnc_term/term_win.py).
+The model only talks to a target (gui/tnc_term/targets.py, PRIO 35c): today a TNC2-EMU port, whose local client
+it is (TNC2EMUPort.attach_local: first come, first served, one client per port); later a real TNC as well. The
+window polls the model from the Tk main loop (gui/tnc_term/term_win.py).
 Messages are (string tab key, args) so the model needs no language.
 """
 import re
 from collections import deque
 
-from ax25.ax25_ports.tnc_emu.config import PORT_TYPE
+from gui.tnc_term.host_trace import HostTrace
+from gui.tnc_term.targets import TARGET_KINDS, EmuTarget, find_targets
 
 MAX_LINES = 2000            # lines kept in the window
 HISTORY_MAX = 50            # input lines kept for up/down
@@ -99,81 +100,155 @@ class History:
 
 def tnc_ports(port_handler) -> dict:
     """ {port_id: port} of the running TNC2-EMU ports. """
-    try:
-        ports = port_handler.get_all_ports() if port_handler is not None else {}
-    except Exception:
-        return {}
-    return {pid: port for pid, port in sorted((ports or {}).items())
-            if getattr(port, 'port_kind', '') == PORT_TYPE and getattr(port, 'device_is_running', False)}
+    return {pid: target.port for pid, target in find_targets(port_handler, (EmuTarget,)).items()}
 
 
 class TermModel:
-    def __init__(self, port_handler):
+    """ One terminal: input/output of the chosen target (targets.py). """
+    def __init__(self, port_handler, kinds=TARGET_KINDS):
         self._ph = port_handler
+        self._kinds = kinds
         self.port_id = None
-        self._port = None
-        self._local = None
+        self.target = None
         self.decoder = TermDecoder()
         self.history = History()
         self.lines = deque(maxlen=MAX_LINES)        # complete lines shown so far (tests, copy)
         self._partial = ''
         self.message = ('t2e_term_disconnected', ())
+        self.tap_target = None          # PRIO 35d: host mode tap (read only), off by default
+        self._tap = None
+        self.trace = HostTrace()
+        self._tap_dropped = 0
+        self._returning = None          # PRIO 45d: the exclusive target given back last (its return result)
 
-    # ------------------------------------------------------------------ ports
+    # ------------------------------------------------------------------ targets
+    def targets(self) -> dict:
+        return find_targets(self._ph, self._kinds)
+
     def ports(self) -> list:
         """ [(port_id, label)] for the port choice. """
-        out = []
-        for pid, port in tnc_ports(self._ph).items():
-            name = str(getattr(port, 'portname', '') or '')
-            out.append((pid, f'{pid}: {name}' if name else str(pid)))
-        return out
+        found = {pid: target.label for pid, target in self.targets().items()}
+        if self.target is not None and self.port_id not in found:
+            found[self.port_id] = self.target.label     # PRIO 45c: a lent port is not in the port list meanwhile
+        return sorted(found.items())
 
     def occupant(self, port_id) -> str:
-        port = tnc_ports(self._ph).get(port_id)
-        return port.occupant() if port is not None else ''
+        target = self.targets().get(port_id)
+        return target.occupant() if target is not None else ''
+
+    def confirm_text(self, port_id) -> tuple:
+        """ (text key, args) to ask before connect() (exclusive target: PoPT loses the device), else () """
+        target = self.targets().get(port_id)
+        return target.confirm_text() if target is not None and target.exclusive else ()
+
+    # ------------------------------------------------------------------ host mode tap (PRIO 35d)
+    @property
+    def tapping(self) -> bool:
+        return self._tap is not None
+
+    def tap_supported(self, port_id) -> bool:
+        target = self.targets().get(port_id)
+        return target is not None and target.supports_tap
+
+    def start_tap(self, port_id, hide_polls: bool = True) -> bool:
+        """ watch the host mode traffic of a port (read only; not while the window is the terminal) """
+        self.stop_tap()
+        target = self.targets().get(port_id)
+        if self.connected or target is None or not target.supports_tap:
+            return False
+        tap = target.start_tap()
+        if tap is None:
+            return False
+        self.port_id, self.tap_target, self._tap = port_id, target, tap
+        self.trace, self._tap_dropped = HostTrace(hide_polls), 0
+        self.message = ('t2e_term_tap_on', (port_id,))
+        return True
+
+    def stop_tap(self, message=('t2e_term_tap_off', ())):
+        """ stop watching; the copy in memory is forgotten (lines shown so far too) """
+        if self._tap is None:
+            return
+        self.tap_target.stop_tap(self._tap)
+        self.tap_target = self._tap = None
+        self.trace = HostTrace()
+        self.lines.clear()
+        self._partial = ''
+        self.message = message
+
+    def tap_waiting(self) -> bool:
+        """ tapping, but the port is not in host mode right now (nothing to see) """
+        return self.tapping and self.tap_target.mode() != 'host'
+
+    def _check_return(self):
+        """ PRIO 45d: the port could not be opened again after the terminal: say so in the window """
+        returning = self._returning
+        if returning is None:
+            return
+        result = returning.return_message()
+        if result is None:
+            return
+        self._returning = None
+        if result:
+            self.message = result
+
+    def _poll_tap(self) -> str:
+        tap = self._tap
+        lines = self.trace.decode(tap.take())
+        if tap.dropped != self._tap_dropped:
+            self._tap_dropped = tap.dropped
+            lines.append(f'... {tap.dropped} B')
+        if tap.stopped:
+            self.stop_tap(('t2e_term_closed', (self.port_id,)))
+            return ''
+        if not lines:
+            return ''
+        self.lines.extend(lines)
+        return '\n'.join(lines) + '\n'
 
     # ------------------------------------------------------------------ connection
     @property
     def connected(self) -> bool:
-        return self._local is not None
+        return self.target is not None
 
     def connect(self, port_id) -> bool:
+        self.stop_tap()
         self.disconnect()
-        port = tnc_ports(self._ph).get(port_id)
-        if port is None:
+        target = self.targets().get(port_id)
+        if target is None:
             self.message = ('t2e_term_stopped', (port_id,))
             return False
-        local, why = port.attach_local()
-        if local is None:
-            key = 't2e_term_stopped' if why == 'stopped' else 't2e_term_busy'
-            self.message = (key, (port_id,) if why == 'stopped' else (port_id, why))
+        refused = target.attach()
+        if refused:
+            self.message = refused
             return False
-        self.port_id, self._port, self._local = port_id, port, local
+        self.port_id, self.target = port_id, target
         self.decoder = TermDecoder()
         self.message = ('t2e_term_connected', (port_id,))
         return True
 
     def disconnect(self):
-        if self._local is not None:
-            self._port.detach_local(self._local)
-        self._port = self._local = None
+        if self.target is not None:
+            self.target.detach()
+            if self.target.exclusive:
+                self._returning = self.target
+        self.target = None
         self.message = ('t2e_term_disconnected', ())
 
     # ------------------------------------------------------------------ state
     def mode(self) -> str:
-        session = getattr(self._port, 'session', None)
-        return str(getattr(session, 'mode', '') or '')
+        return self.target.mode() if self.target is not None else ''
 
     def channel(self) -> int:
-        cmds = getattr(getattr(self._port, 'session', None), 'cmds', None)
-        return int(getattr(cmds, 'selected', 0) or 0)
+        return self.target.channel() if self.target is not None else 0
 
     def channel_count(self) -> int:
-        session = getattr(self._port, 'session', None)
-        return int(getattr(session, 'channel_count', 0) or 0)
+        return self.target.channel_count() if self.target is not None else 0
 
     def locked(self) -> tuple:
         """ ('t2e_term_locked', (mode,)) while the port is not in terminal mode (start mode host), else (). """
+        pending = self.target.pending() if self.target is not None else ()
+        if pending:
+            return pending                  # PRIO 45c: the port is still being taken over
         mode = self.mode()
         if self.connected and mode and mode != MODE_TERMINAL:
             return 't2e_term_locked', (mode,)
@@ -181,13 +256,13 @@ class TermModel:
 
     # ------------------------------------------------------------------ input
     def _send(self, data: bytes) -> bool:
-        if self._local is None:
+        if self.target is None:
             self.message = ('t2e_term_disconnected', ())
             return False
         if self.locked():
             self.message = self.locked()
             return False
-        if not self._local.send(data):
+        if not self.target.send(data):
             self.message = ('t2e_term_full', ())
             return False
         return True
@@ -214,15 +289,19 @@ class TermModel:
     # ------------------------------------------------------------------ output
     def poll(self) -> str:
         """ New text for the window ('' if none). Notices the port going away. """
-        local = self._local
-        if local is None:
+        if self._tap is not None:
+            return self._poll_tap()
+        target = self.target
+        if target is None:
+            self._check_return()
             return ''
-        text = self.decoder.decode(local.take())
-        if local.closed:
-            port_id = self.port_id
-            self._port = self._local = None
-            busy_with = getattr(local, 'busy_with', '')
-            self.message = ('t2e_term_busy', (port_id, busy_with)) if busy_with else ('t2e_term_closed', (port_id,))
+        text = self.decoder.decode(target.take())
+        if target.closed:
+            self.message = target.closed_message()
+            if target.exclusive:
+                target.detach()             # PRIO 45c: the lent port goes back to PoPT
+                self._returning = target
+            self.target = None              # emulator: the port side ended it, nothing to detach (as before 35c)
         if text:
             parts = (self._partial + text).split('\n')
             self._partial = parts.pop()

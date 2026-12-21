@@ -10,6 +10,7 @@ from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_port_ids
 from ax25aprs.aprs_dec import is_cq_call
+from ax25aprs.aprs_msg_store import MSG_STATE_SYMBOL, msg_status
 from ax25aprs.aprs_sms import clean_tx_path
 
 TX_PATH_PRESETS = ('WIDE1-1>WIDE2-1', 'WIDE1-1', 'WIDE2-1', 'WIDE2-2')
@@ -206,16 +207,9 @@ class APRSChatFrame(ttk.Frame):
         msg_no = msg.get("msgNo")
         if not msg_no:
             return ""
-        state = msg.get("ack_state")            # PRIO 32 E2: set by the core on ack / rej
-        if state == "rej":
-            return "⛔"
-        if state == "ack":
-            return "✔"
-        if state == "timeout":                 # M2: given up after the last try
-            return "❌"
-        if msg_no in self._aprs_main.get_spooler_buffer():
-            return "⏳"
-        return "✔"
+        # PRIO 32 E2/M2: status per message from the core (ack, rej, sent, timeout, resent ...)
+        state = msg_status(msg, in_spooler=msg_no in self._aprs_main.get_spooler_buffer())
+        return MSG_STATE_SYMBOL.get(state, "")
 
     # =====================================================
     def _reload_chat(self):

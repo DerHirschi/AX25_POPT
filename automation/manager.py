@@ -12,6 +12,11 @@ automail (radio, S4d; only after the send brake of the engine). connect_cmd has 
 same gates as the scheduler (global beacon switch, enabled, own call set).
 Nothing here blocks: GPIO writes are queued for the GPIO thread, values go to the sensor store,
 UI frames and mails go to the port handler / BBS queues.
+
+Alarm flags (S4d2): PMS mail, APRS mail and sysop bell are set by core_api through set_alarm and
+live here, not in the GPIO object, so rules see them without a GPIO device. set_alarm only stores
+the flag; rules read it in the next tick. The constructor only builds plain objects ("manager
+always there", DEV-Core): loading rules and configuration happens in tick() under try/except.
 """
 import copy
 import logging
@@ -31,6 +36,8 @@ VAR_MAX_LEN = 40
 PULSE_MIN_S = 0.1
 PULSE_MAX_S = 3600.0
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
+# alarms set from outside through set_alarm (core_api); dx, conn and fwd are read from the core
+SET_ALARMS = ('pms', 'aprs', 'sysop')
 
 
 def beacon_key(conf: dict) -> str:
@@ -66,6 +73,7 @@ class AutomationManager:
         self._dirty = True
         self._stopped = False
         self._pulses = {}               # (rule id, pin): time to switch off
+        self._alarms = dict.fromkeys(SET_ALARMS, False)     # set_alarm: plain assignment, no lock
         self._follow = GpioFollowExecutor(self._pin_get, self._pin_set, clock=clock)
         facts = Facts(gpio=self._fact_gpio, alarms=self._fact_alarm, sensor=self._store.value, now=now)
         self.engine = RuleEngine([], facts=facts, clock=clock, executors={
@@ -101,9 +109,25 @@ class AutomationManager:
         gen = getattr(gpio, 'cfg_generation', None) if gpio is not None else None
         if self._dirty or gen != self._gpio_gen:
             self._gpio_gen, self._dirty = gen, False
-            self._reload(gpio)
+            try:
+                self._reload(gpio)
+            except Exception as ex:             # a broken config must not stop the core loop
+                log_throttled(logger, logging.ERROR, 'automation_reload', LOG_TAG + f"reload: {ex}")
         self.engine.tick()
         self._pulse_tick()
+
+    # ------------------------------------------------------------ alarms
+    def set_alarm(self, name, value=True):
+        """ PMS/APRS mail, sysop bell (core_api; port threads and GUI). Only stores the flag,
+        never runs a rule and never raises. Unknown names are ignored. """
+        try:
+            if name in self._alarms:
+                self._alarms[name] = bool(value)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'automation_set_alarm', LOG_TAG + f"set_alarm {name!r}: {ex}")
+
+    def get_alarm(self, name) -> bool:
+        return bool(self._alarms.get(name, False))
 
     def stop(self):
         """ PoPT ends: no more actions (before GPIO close, which sets the rest values) """
@@ -124,7 +148,6 @@ class AutomationManager:
 
     def _fact_alarm(self, name):
         ph = self._get_ph()
-        gpio = self._get_gpio()
         if name == 'dx':
             api = getattr(ph, 'api', None)
             return bool(api.get_dxAlarm()) if api is not None else False
@@ -133,8 +156,7 @@ class AutomationManager:
         if name == 'fwd':
             bbs = ph.get_bbs() if hasattr(ph, 'get_bbs') else None
             return bool(bbs.fwd_active()) if hasattr(bbs, 'fwd_active') else False
-        getter = getattr(gpio, f'get_{name}_alarm', None)       # pms, aprs, sysop
-        return bool(getter()) if getter is not None else False
+        return self.get_alarm(name)                             # pms, aprs, sysop (set_alarm)
 
     # ------------------------------------------------------------ executors
     def _pin_get(self, pin):

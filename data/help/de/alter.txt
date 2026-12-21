@@ -18,6 +18,8 @@ A LO MD5          die Box sendet 10 Ziffern, z. B. 'MD1BBS> [1234567890]'.
 A LO OFF          keine Abfrage, das Passwort bleibt gespeichert.
 BAYCOM schützt nur gegen Ausprobieren, nicht gegen Mithören auf der Frequenz.
 MD5 bevorzugen.
+Für MD5 ein langes, zufälliges Passwort nehmen (bis 39 Zeichen). Wer Challenge
+und Antwort mithört, kann ein kurzes Passwort offline erraten.
 A LO BAYCOM und A LO MD5 brauchen ein gespeichertes Passwort, BAYCOM eins mit
 mind. 5 Zeichen ohne Leerzeichen.
 Kurzform: A oder ALT; AL ist ALIAS. A allein zeigt die Einstellung;

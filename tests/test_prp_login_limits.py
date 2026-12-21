@@ -173,6 +173,47 @@ class TestLoginLimits(unittest.TestCase):
                 _try(Root(core), 'falsch')
             self.assertEqual(_try(Root(core), PW), PRP_NACK)
 
+    def test_raising_security_uses_the_local_wait_and_logs_throttled(self):
+        """ B-0318 / SECURITY P1: login_wait raises on an internal error -> local counter brakes, one log line """
+        from cfg.log_helpers import Throttle
+        def boom(service, call):
+            raise RuntimeError('broken MD2XYZ-1')
+        sec = SimpleNamespace(active=True, engine=SimpleNamespace(enabled=True), login_wait=boom)
+        with mock.patch.object(prp_auth_handler, 'get_security', return_value=sec), \
+                mock.patch('cfg.log_helpers._THROTTLE', Throttle()), \
+                self.assertLogs(prp_auth_handler.logger, level='ERROR') as logs:
+            core = Core()
+            for _ in range(FAIL_FREE):
+                self.assertEqual(_try(Root(core), 'falsch'), PRP_NACK)
+            self.assertEqual(_try(Root(core), PW), PRP_NACK)               # the local brake holds
+        lines = [line for line in logs.output if 'login_wait failed' in line]
+        self.assertEqual(len(lines), 1)
+        self.assertNotIn('MD2XYZ', lines[0])
+
+    def test_core_without_weakref_shares_one_state(self):
+        """ SECURITY>PRP-13 (1): a core that is no weak key must not get a new counter per connection,
+        else no brake at all when the security wait fails too """
+        from cfg.log_helpers import Throttle
+
+        class SlotCore:
+            __slots__ = ()                  # no __weakref__: weakref raises TypeError
+
+        def boom(service, call):
+            raise RuntimeError('down')
+        sec = SimpleNamespace(active=True, engine=SimpleNamespace(enabled=True), login_wait=boom)
+        fallback = (prp_auth_handler._NonceRegistry(), prp_auth_handler._LoginWait())
+        with mock.patch.object(prp_auth_handler, 'get_security', return_value=sec), \
+                mock.patch.object(prp_auth_handler, '_FALLBACK_STATE', fallback), \
+                mock.patch('cfg.log_helpers._THROTTLE', Throttle()), \
+                self.assertLogs(prp_auth_handler.logger, level='ERROR') as logs:
+            core = SlotCore()
+            self.assertIs(prp_auth_handler._instance_state(Root(core)), fallback)
+            for _ in range(FAIL_FREE + 1):
+                self.assertEqual(_try(Root(core), 'falsch'), PRP_NACK)
+            self.assertGreater(fallback[1].wait('MD2XYZ-1'), 0)
+            self.assertEqual(_try(Root(core), PW), PRP_NACK)               # the brake holds
+        self.assertEqual(len([line for line in logs.output if 'no own login state' in line]), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -7,6 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, patch
 
+from cfg.converse_cfg import getNew_converse_cfg
 from cli.LocalConverse import LocalConverse
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli.cli_const import CLI_DEF_CMD_CONV
@@ -58,6 +59,19 @@ def text(sent):
 
 
 TS = r'\*\*\* \([ \d]\d:\d\d\) '
+
+_CFG_PATCH = patch('cfg.popt_config.POPT_CFG.get_converse_cfg', side_effect=getNew_converse_cfg)
+
+
+def setUpModule():
+    """ The converse settings are the defaults, whatever config the process loaded from its data/
+    directory (a left over data/popt_cfg.popt with host partners made these tests depend on the
+    directory and on earlier runs, U2 review). Single tests patch it again where they need values. """
+    _CFG_PATCH.start()
+
+
+def tearDownModule():
+    _CFG_PATCH.stop()
 
 
 class _Base(unittest.TestCase):
@@ -113,6 +127,52 @@ class TestFrontend(_Base):
         c.cli_exec(b'MH\r')
         prev.cli_exec.assert_called_once_with(b'MH\r')
         self.assertIs(conn_c.cli, prev)
+
+    def test_refused_login_leaves_no_language_behind(self):
+        """ Review R21c: a refused login keeps no entry in _langs (nor _bridges) """
+        c, conn_c, sent_c = make_conv_cli(self.lc, 3, 'MD1AAA-9')
+        self.assertIn('none login possible', text(sent_c))
+        self.assertNotIn(conn_c, self.lc._langs)
+        self.assertFalse(self.lc.bridge_login('h9', 'MD1AAA', lambda _d: None))
+        self.assertNotIn('h9', self.lc._langs)
+        self.assertNotIn('h9', self.lc._bridges)
+
+    def test_bridge_refuses_a_blocked_station(self):
+        """ L12 for bridges (KOORDINATION, security fix): blocked -> refused, fail-closed on errors """
+        got = []
+        with patch('UserDB.rights_manager.is_blocked', side_effect=lambda c: c.upper().startswith('MD7')):
+            with self.assertLogs(level='WARNING') as log:
+                self.assertFalse(self.lc.bridge_login('b1', 'MD7BAD-2', got.append, bridge='web'))
+            self.assertIn('MD7BAD-2', '\n'.join(log.output))
+            self.assertTrue(self.lc.bridge_login('b2', 'MD5OK', got.append, bridge='web'))
+        self.assertNotIn('b1', self.lc._bridges)
+        self.assertNotIn('md7bad', [r['call'].lower() for r in self.lc.user_rows()])
+        with patch('UserDB.rights_manager.is_blocked', side_effect=RuntimeError('db gone')):
+            with self.assertLogs(level='ERROR'):
+                self.assertFalse(self.lc.bridge_login('b3', 'MD5NEW', got.append, bridge='web'))
+        self.assertNotIn('b3', self.lc._bridges)
+
+    def test_web_bridge_users(self):
+        """ PRIO 42: bridge 'web' -> '(web)' in /who; host network only with web_hostnet (default off) """
+        from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
+        self.assertFalse(getNew_converse_cfg()['web_hostnet'])
+        self.assertFalse(normalize_converse_cfg({'web_hostnet': 'yes'})['web_hostnet'])
+        got = []
+        self.assertTrue(self.lc.bridge_login('w1', 'MD1WEB', got.append, bridge='web'))
+        self.assertTrue(self.lc.bridge_login('m1', 'MD1MSH', got.append, bridge='mesh'))
+        users = {u.name: u for u in self.lc.engine.channel_members(0).values()}
+        self.assertEqual((users['md1web'].tag, users['md1web'].local_only), ('web', True))
+        self.assertEqual((users['md1msh'].tag, users['md1msh'].local_only), ('', False))
+        self.assertIn('md1web(web)', self.lc.online_text().decode())
+        self.assertNotIn('md1msh(', self.lc.online_text().decode())
+        cfg = dict(getNew_converse_cfg(), web_hostnet=True)
+        with patch('cfg.popt_config.POPT_CFG.get_converse_cfg', return_value=cfg):
+            self.lc.reload_cfg()
+        self.assertTrue(self.lc.bridge_login('w2', 'MD2WEB', got.append, bridge='web'))
+        users = {u.name: u for u in self.lc.engine.channel_members(0).values()}
+        self.assertEqual((users['md2web'].tag, users['md2web'].local_only), ('web', False))
+        rows = self.lc.channel_rows()
+        self.assertEqual([(r['channel'], r['users']) for r in rows], [(0, 5)])   # 2 AX.25, 2 web, 1 mesh
 
     def test_refused_login_keeps_previous_cli(self):
         from ax25.ax25_l3.ax25Connection import AX25Conn

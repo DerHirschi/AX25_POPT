@@ -59,7 +59,10 @@ def pick_detail(kind: str, ident: str, view: m.SchemaView, tr) -> str:
         if node is None:
             return ''
         mark = m.STATE_MARK.get(node.state, '')
-        return '\n'.join([f'{node.title} {mark}'.strip(), tr(f'sy_state_{node.state}')] + node.lines + node.notes)
+        from gui.schema.detail_win import DETAILS
+        hint = [tr('sy_d_hint')] if ident in DETAILS else []       # PRIO 49: right-click -> detail schema
+        return '\n'.join([f'{node.title} {mark}'.strip(), tr(f'sy_state_{node.state}')] + node.lines + node.notes
+                         + hint)
     a, _, b = ident.partition('|')
     e = view.edge(a, b)
     if e is None:
@@ -97,7 +100,8 @@ class SystemSchemaFrame(ttk.Frame):
         self._style_var = tk.BooleanVar(self, value=(style != 'dark'))
         tr = self._tr
 
-        self.canvas = SchemaCanvas(self, tr, style=style, on_pick=self._on_pick, demo=self._demo)
+        self.canvas = SchemaCanvas(self, tr, style=style, on_pick=self._on_pick, demo=self._demo,
+                                   on_open=self._on_open, on_menu=self._on_menu)
         self._closed = False
         self._loop_id = None
         if win is not None:          # tab: no manager tasker, own loop
@@ -286,6 +290,45 @@ class SystemSchemaFrame(ttk.Frame):
                 return
             kind = 'edge'
         self._detail_var.set(pick_detail(kind, ident, self._view, self._tr))
+
+    def _on_open(self, node_id: str):
+        """Double-click on a box. PRIO 10 (P10-4): router -> routing window, tab Destinations sorted by locks;
+        PRIO 47: converse -> converse window.
+        The compact view opens the full window on the first click already."""
+        if getattr(self, '_compact', False):
+            return
+        manager = getattr(self._gui_root, 'toplevel_manager', None)
+        if node_id == 'router' and hasattr(manager, 'open_RoutingTab_win'):
+            manager.open_RoutingTab_win('operation', 'nodes', sort='locks')
+        elif node_id == 'converse' and hasattr(manager, 'open_converse_win'):
+            manager.open_converse_win()                 # PRIO 47: converse window (DEV-Converse, R36)
+
+    def menu_items(self, node_id: str) -> list:
+        """PRIO 49: right-click menu of a box: [(text key, callback)]; empty = no menu (Tk-free)."""
+        if getattr(self, '_compact', False):
+            return []
+        from gui.schema.detail_win import DETAILS
+        manager = getattr(self._gui_root, 'toplevel_manager', None)
+        if manager is None or node_id not in DETAILS:
+            return []
+        items = [('sy_d_open', lambda: manager.open_schema_detail(node_id))]
+        if node_id == 'router':
+            items.append(('sy_d_routing', lambda: self._on_open(node_id)))
+        elif node_id == 'converse':
+            items.append(('sy_d_converse_win', lambda: self._on_open(node_id)))
+        return items
+
+    def _on_menu(self, node_id: str, x_root: int, y_root: int):
+        items = self.menu_items(node_id)
+        if not items:
+            return
+        menu = tk.Menu(self, tearoff=False)
+        for key, callback in items:
+            menu.add_command(label=self._tr(key), command=callback)
+        try:
+            menu.tk_popup(x_root, y_root)
+        finally:
+            menu.grab_release()
 
     def _open_full(self):
         """Compact view (side tab): open the system schema window or bring it to the front."""

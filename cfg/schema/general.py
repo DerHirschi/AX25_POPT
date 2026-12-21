@@ -1,8 +1,10 @@
 """
 Schema of general settings: log files (config key 'log_cfg', cfg/logger_config.py) and units
 (config key 'unit_cfg', cfg/units.py). Ranges come from those modules, no second source.
+Guestbook of the node CLI (key 'guestbook', cfg/guestbook_cfg.py, DEV-CLI).
 Log settings are not remote: shorter retention from afar could wipe the traces of an intrusion.
 """
+from cfg.guestbook_cfg import LIMITS as GUESTBOOK_LIMITS
 from cfg.logger_config import LOG_LIMITS
 from cfg.schema import P
 from cfg.units import IMPERIAL, METRIC, UNIT_SYSTEMS, WIND_UNITS
@@ -11,6 +13,7 @@ GROUPS = {
     'general':       ('Allgemein', 'General'),
     'general.log':   ('Logdateien', 'Log files'),
     'general.units': ('Einheiten', 'Units'),
+    'general.guestbook': ('Gästebuch (Node-CLI)', 'Guestbook (node CLI)'),
 }
 
 # = core/shutdown_disconnect.DISCONNECT_TIMEOUT_MAX (DEV-Core); not imported: cfg does not load core
@@ -38,6 +41,22 @@ ENTRIES = [
       ('Beim Beenden werden alle Verbindungen erst sauber getrennt, nach dieser Zeit hart. 0 = sofort hart.',
        'At shutdown all links are first disconnected cleanly, after this time hard. 0 = hard at once.'),
       'int', range=(0, DISCONNECT_TIMEOUT_MAX), unit='s', owner='DEV-Core'),
+    # guestbook (cfg/guestbook_cfg.py): the switch stays local, an import never switches it on
+    P('guestbook.on', 'general.guestbook', ('Gästebuch ein', 'Guestbook on'),
+      ('Besucher können sich im Node ins Gästebuch eintragen. Ab Werk aus.',
+       'Visitors can sign the guestbook of the node. Off by default.'),
+      'bool', owner='DEV-CLI'),
+    P('guestbook.flood_interval_min', 'general.guestbook', ('Abstand je Rufzeichen', 'Interval per call'),
+      ('Höchstens ein Eintrag je Rufzeichen in dieser Zeit, 0 = keine Grenze.',
+       'At most one entry per call in this time, 0 = no limit.'),
+      'int', range=GUESTBOOK_LIMITS['flood_interval_min'], unit='min', remote=True, owner='DEV-CLI'),
+    P('guestbook.flood_per_day', 'general.guestbook', ('Einträge je Rufzeichen und Tag', 'Entries per call and day'),
+      ('Höchstens so viele Einträge je Rufzeichen in 24 h, 0 = keine Grenze.',
+       'At most this many entries per call in 24 h, 0 = no limit.'),
+      'int', range=GUESTBOOK_LIMITS['flood_per_day'], remote=True, owner='DEV-CLI'),
+    P('guestbook.keep', 'general.guestbook', ('Gespeicherte Einträge', 'Entries kept'),
+      ('So viele Einträge bleiben gespeichert, ältere werden gelöscht.', 'This many entries are kept, older ones are deleted.'),
+      'int', range=GUESTBOOK_LIMITS['keep'], remote=True, owner='DEV-CLI'),
     P('unit_cfg.unit_system', 'general.units', ('Einheitensystem', 'Unit system'), None,
       'choice', choices=tuple((name, _SYSTEM_NAMES.get(name, (name, name))) for name in UNIT_SYSTEMS),
       owner=_OWNER),

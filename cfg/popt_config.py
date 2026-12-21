@@ -17,6 +17,8 @@ from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, w
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
+from cfg.guestbook_cfg import getNew_guestbook_cfg, normalize_guestbook_cfg
+from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
 from cfg.ext_process_cfg import normalize_ext_process_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
@@ -104,6 +106,7 @@ class Main_CFG:
             'unit_cfg': getNew_unit_cfg,
             'shutdown_cfg': getNew_shutdown_cfg,   # disconnect time limit at shutdown (core/shutdown_disconnect.py)
             'converse': getNew_converse_cfg,   # Converse settings (cfg/converse_cfg.py, DEV-Converse)
+            'guestbook': getNew_guestbook_cfg,     # node CLI guestbook, default off (cfg/guestbook_cfg.py, DEV-CLI)
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
             'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
@@ -335,6 +338,16 @@ class Main_CFG:
     def set_converse_cfg(self, converse_cfg: dict):
         """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
         self._config['converse'] = normalize_converse_cfg(converse_cfg)
+
+    # Guestbook of the node CLI (DEV-CLI; cfg/guestbook_cfg.py)
+    def get_guestbook_cfg(self) -> dict:
+        """ {'on': bool, 'flood_interval_min': int, 'flood_per_day': int, 'keep': int}, a normalized copy """
+        return normalize_guestbook_cfg(self._config.get('guestbook', {}))
+
+    @_locked
+    def set_guestbook_cfg(self, guestbook_cfg: dict):
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
+        self._config['guestbook'] = normalize_guestbook_cfg(guestbook_cfg)
 
     # Managed external programs (DEV-Direwolf; cfg/ext_process_cfg.py). Local only, never set remotely.
     def get_ext_process_cfg(self) -> list:
@@ -1021,6 +1034,24 @@ class Main_CFG:
         if not call:
             return {}
         return dict(self._config.get('stat_cfgs', {}).get(call, {}))
+
+    # Station text variants (PRIO 52, DEV-CLI; cfg/station_text_cfg.py), part of the station config
+    def get_station_text_cfg(self, call) -> dict:
+        """ Normalized copy; {} = no variants (texts exactly as before) """
+        stat_cfg = self._config.get('stat_cfgs', {}).get(call, {}) if call else {}
+        return normalize_station_text_cfg(stat_cfg.get(STATION_TEXT_KEY))
+
+    def set_station_text_cfg(self, call, text_cfg: dict) -> bool:
+        """ Normalized into the station config and saved with it; False if there is no such station """
+        conf = self.get_stat_CFG_fm_call(call)
+        if not conf:
+            return False
+        value = normalize_station_text_cfg(text_cfg)
+        if value:
+            conf[STATION_TEXT_KEY] = value
+        else:
+            conf.pop(STATION_TEXT_KEY, None)
+        return bool(self.set_stat_CFG_fm_conf(conf))
 
     def get_stat_CFG_keys(self):
         return list(self._config.get('stat_cfgs', {}))

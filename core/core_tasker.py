@@ -96,9 +96,6 @@ class PoPTCoreTasker:
             self._tasker_q = ListBuffer()
             return
         self._last_tick = time.monotonic()
-        if self._routing_wake:
-            self._routing_wake = False
-            self._add_task_to_q(self._routing_task)
         if self._tasker_q.length > 15:
             log_throttled(logger, logging.WARNING, 'core_tasker_q',
                           f"Core-Tasker: task queue backlog, {self._tasker_q.length} tasks waiting")
@@ -108,6 +105,13 @@ class PoPTCoreTasker:
         self._1sec_task()
         self._2sec_task()
         self._30sec_task()
+        if self._routing_wake:
+            # after the timed tasks: the 0.5 s tick may have queued the routing task in this round
+            # already - then nothing to add and no "still queued" warning (R32, DEV-NetRom). A task
+            # left over from an overloaded round is still reported by the tick.
+            self._routing_wake = False
+            if self._routing_task not in self._tasker_q.buffer_get:
+                self._tasker_q.buffer_write(self._routing_task)
         t_delta = time.time() - start_timer
         n   = 0
         fnc = None
@@ -153,6 +157,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._popt_handler.update_remote_monitor_task)
             self._add_task_to_q(self._CliMon_manager_task)
             self._add_task_to_q(self._converse_task)
+            self._add_task_to_q(self._prp_guard_task)
             """"""
             self._task_timer_1sec = time.time() + 1
             return True
@@ -182,6 +187,16 @@ class PoPTCoreTasker:
             self._task_timer_30sec = time.time() + 30
             return True
         return False
+    def _prp_guard_task(self):
+        """ PRP remote admin (PRIO 17 P3): roll back an access port change not confirmed in time, also one
+        from before a restart (data/prp_rollback.json) """
+        try:
+            from prp.prp_admin.port_guard import guard_task
+            guard_task(self._popt_handler)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'core_prp_guard',
+                          f"Core-Tasker: PRP port guard failed ({type(ex).__name__})")
+
     # ===================================
     # Tasker Q
     def _add_task_to_q(self, fnc):

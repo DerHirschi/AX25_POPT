@@ -24,8 +24,9 @@ import logging
 import time
 from collections import OrderedDict, deque
 
-from fnc.ax25_fnc import reverse_uid
 from ax25.ax25_l3.eax_config import dama_master_wanted
+from ax25.ax25_ports.dama_slave import dama_conn_key, dama_frame_key
+from cfg.log_helpers import log_throttled
 
 logger = logging.getLogger(__name__)
 
@@ -389,7 +390,7 @@ class DamaMasterPortMixin:
     def _dama_master_init(self):
         cfg = getattr(self, '_port_cfg', None) or {}
         self._dama_m = None
-        self._dama_m_open = None        # uid whose frames may go now (one batch per poll)
+        self._dama_m_open = None        # connections key whose frames may go now (one batch per poll)
         self._dama_m_quiet_until = 0.0  # pause window: UI/digi/... may go
         self._dama_m_idle = True        # nobody due: UI/digi/... may go
         if cfg.get('parm_dama_master', False) is not True:
@@ -468,7 +469,9 @@ class DamaMasterPortMixin:
             try:
                 conn.conn_disco()
             except Exception as ex:
-                logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master drop {uid}: {ex!r}")
+                log_throttled(logger, logging.WARNING,
+                              ('dama_m_drop', getattr(self, 'port_id', None), type(ex).__name__),
+                              f"Port {getattr(self, 'port_id', '?')}: DAMA master drop {uid}: {ex!r}")
 
     def _dama_m_step(self):
         if not self._dama_m_active():
@@ -495,12 +498,14 @@ class DamaMasterPortMixin:
                 conn.t2 = 0
                 self._dama_m_open = uid
         except Exception as ex:     # never end the port thread
-            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master step: {ex!r}")
+            log_throttled(logger, logging.WARNING,
+                          ('dama_m_step', getattr(self, 'port_id', None), type(ex).__name__),
+                          f"Port {getattr(self, 'port_id', '?')}: DAMA master step: {ex!r}")
 
     def _dama_m_may_send(self, conn, frames) -> bool:
         if not self._dama_m_active():
             return True
-        uid = str(conn.uid)
+        uid = dama_conn_key(getattr(self, 'connections', None), conn)     # conn.uid is reversed on incoming links
         mark = _dama_m_marks(conn)
         if uid == self._dama_m_open:
             self._dama_m_open = None
@@ -524,7 +529,7 @@ class DamaMasterPortMixin:
         try:
             master = self._dama_m
             master.heard()                              # the silence timer starts again
-            uid = reverse_uid(str(getattr(ax25_frame, 'addr_uid', '')))
+            uid = dama_frame_key(getattr(self, 'connections', None), ax25_frame)
             if uid not in master.users:
                 return
             ctl = ax25_frame.ctl_byte
@@ -533,7 +538,9 @@ class DamaMasterPortMixin:
                          info_frames=1 if ctl.flag == 'I' else 0, nbytes=nbytes) == 'drop':
                 self._dama_m_drop(uid, 'polls by itself')
         except Exception as ex:
-            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master RX: {ex!r}")
+            log_throttled(logger, logging.WARNING,
+                          ('dama_m_rx', getattr(self, 'port_id', None), type(ex).__name__),
+                          f"Port {getattr(self, 'port_id', '?')}: DAMA master RX: {ex!r}")
 
     def _dama_m_tx_done(self):
         """ called by ports that know the real end of their transmission (DAMA_TX_FEEDBACK, 6PACK) """
@@ -542,7 +549,9 @@ class DamaMasterPortMixin:
         try:
             self._dama_m.tx_done()
         except Exception as ex:
-            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master TX done: {ex!r}")
+            log_throttled(logger, logging.WARNING,
+                          ('dama_m_tx_done', getattr(self, 'port_id', None), type(ex).__name__),
+                          f"Port {getattr(self, 'port_id', '?')}: DAMA master TX done: {ex!r}")
 
     def dama_master_snapshot(self):
         if getattr(self, '_dama_m', None) is None:

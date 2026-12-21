@@ -1,0 +1,160 @@
+"""
+Main menu bar of the main window as data (PRIO 11, DEV-GUI/berichte/SKIZZE_PRIO11_MENUELEISTE.md).
+Tk-free: GuiUtilities.init_menubar() builds the tk.Menu from MENUBAR and maps every action id to a callable.
+
+Entry forms:
+  (label_key, action_id)                 command
+  (label_key, action_id, accelerator)    command with the key shown next to it (the binding is set elsewhere)
+  SEP                                    separator
+  CHECK_VIEW                             the view mode checkbuttons (full screen, menu bar), only with a view mode
+A label_key starting with '=' is shown as is (names like 'Pipe-Tool').
+"""
+
+SEP = None
+CHECK_VIEW = 'check_view'
+
+# accelerators: text only; the bindings are in GuiUtilities.set_keybinds() and ViewMode.bind_keys()
+ACCEL_NEW_CONN   = 'Esc / Alt+C'
+ACCEL_DISCONNECT = 'Alt+D'
+ACCEL_COPY       = 'Ctrl+C'
+ACCEL_MONITOR    = 'F12'
+ACCEL_FONT_UP    = 'Ctrl++'
+ACCEL_FONT_DOWN  = 'Ctrl+-'
+
+MENUBAR = (
+    ('connections', (
+        ('new_conn', 'new_conn', ACCEL_NEW_CONN),
+        ('disconnect', 'disconnect', ACCEL_DISCONNECT),
+        ('disconnect_all', 'disconnect_all'),
+        SEP,
+        ('port_unblock_all', 'port_unblock_all'),
+        ('port_block_ignore_all', 'port_block_ignore_all'),
+        ('port_block_reject_all', 'port_block_reject_all'),
+        SEP,
+        ('quit', 'quit'),
+    )),
+    ('edit', (
+        ('copy', 'copy', ACCEL_COPY),
+        ('past', 'paste'),
+        ('past_qso_f_file', 'paste_from_file'),
+        SEP,
+        ('save_qso_to_file', 'save_qso'),
+        ('qexp_menu', 'qso_export'),
+        ('save_mon_to_file', 'save_monitor'),
+        SEP,
+        ('clean_qso_win', 'clear_qso'),
+        ('clean_mon_win', 'clear_monitor'),
+        ('clean_all_qso_win', 'clear_all_qso'),
+    )),
+    ('mb_view', (
+        ('mb_monitor', 'show_monitor', ACCEL_MONITOR),
+        ('monf_menu', 'monitor_filter'),
+        CHECK_VIEW,
+        SEP,
+        ('mb_font_bigger', 'font_bigger', ACCEL_FONT_UP),
+        ('mb_font_smaller', 'font_smaller', ACCEL_FONT_DOWN),
+    )),
+    ('mb_stations', (
+        ('mb_mh', 'mh'),
+        ('user_db', 'user_db'),
+        ('mb_userdb_tree', 'user_db_tree'),
+        SEP,
+        ('locator_calc', 'locator_calc'),
+    )),
+    ('mb_network', (
+        ('=Routing (NET/ROM, INP, FlexNet)', 'routing'),
+        ('sy_menu', 'system_schema'),
+        ('cv_win_menu', 'converse_win'),
+        ('statistic', 'statistic'),
+        SEP,
+        ('mb_pg_monitor', 'port_group_monitor'),
+        ('=PRP-Admin', 'prp_admin'),
+        ('mesh_chat', 'mesh_chat'),
+    )),
+    ('mb_files_tools', (
+        ('mb_ft_manager', 'ft_manager'),
+        ('send_file', 'send_file'),
+        SEP,
+        ('linkholder', 'linkholder'),
+        ('=Pipe-Tool', 'pipe_tool'),
+        ('=Priv', 'priv'),
+        SEP,
+        ('t2e_term_title', 'tnc_terminal'),
+    )),
+    ('=APRS', (
+        ('aprs_mon', 'aprs_monitor'),
+        SEP,
+        ('wx_window', 'wx_stations'),
+        ('pn_msg', 'aprs_private_msg'),
+        SEP,
+        ('mb_aprs_settings', 'aprs_settings'),
+    )),
+    ('=PMS/BBS', (
+        ('new_msg', 'bbs_new_msg'),
+        ('msg_center', 'bbs_msg_center'),
+        SEP,
+        ('fwd_list', 'bbs_fwd_queue'),
+        ('fwd_path', 'bbs_fwd_routes'),
+        SEP,
+        ('bbs_fwd_now', 'bbs_auto_fwd'),
+        SEP,
+        ('mb_bbs_settings', 'bbs_settings'),
+    )),
+    ('settings', (
+        ('mb_settings_all', 'settings'),
+        ('wz_sc_menu', 'setup_center'),
+        ('wz_pw_menu', 'wizard_port'),
+        ('wz_bw_menu', 'wizard_beacon'),
+        ('wz_aw_menu', 'wizard_aprs'),
+        ('wz_rn_menu', 'wizard_node'),
+        ('wz_nl_menu', 'wizard_netrom'),
+        ('wz_cw_menu', 'wizard_converse'),
+        SEP,
+        ('pg_menu', 'port_group'),
+        ('right_level_editor', 'right_level_editor'),
+        ('mb_security', 'security'),
+    )),
+    ('help', (
+        ('keybind', 'keybinds'),
+        SEP,
+        ('mb_about', 'about'),
+        SEP,
+        ('mb_coffee', 'coffee'),
+    )),
+)
+
+# Menu entries of the old menu bar (before PRIO 11) and where they are now; 'Block List' opened the same
+# security window as 'Security' (now its tab Calls) and 'Dual-Port' the old port group window (PG-4).
+MERGED = {
+    'block_list': 'security',
+    'dual_port_settings': 'port_group',
+}
+OLD_ACTIONS = (
+    'new_conn', 'disconnect', 'disconnect_all', 'port_unblock_all', 'port_block_ignore_all', 'port_block_reject_all',
+    'quit', 'copy', 'paste', 'paste_from_file', 'save_qso', 'qso_export', 'save_monitor', 'clear_qso',
+    'clear_monitor', 'monitor_filter', 'clear_all_qso', 'mh', 'statistic', 'system_schema', 'user_db_tree', 'user_db',
+    'locator_calc', 'ft_manager', 'send_file', 'linkholder', 'pipe_tool', 'priv', 'prp_admin', 'port_group_monitor',
+    'mesh_chat', 'tnc_terminal', 'right_level_editor', 'security', 'block_list', 'routing', 'coffee', 'settings',
+    'setup_center', 'wizard_port', 'wizard_beacon', 'wizard_aprs', 'wizard_node', 'wizard_netrom', 'wizard_converse',
+    'dual_port_settings', 'port_group', 'aprs_monitor', 'wx_stations', 'aprs_private_msg', 'aprs_settings',
+    'bbs_new_msg', 'bbs_msg_center', 'bbs_fwd_queue', 'bbs_fwd_routes', 'bbs_auto_fwd', 'bbs_settings', 'keybinds',
+    'about',
+)
+
+
+def entries(menu=MENUBAR):
+    """ (head_key, label_key, action_id, accelerator) of every command in the menu bar """
+    for head, items in menu:
+        for item in items:
+            if item in (SEP, CHECK_VIEW):
+                continue
+            yield head, item[0], item[1], item[2] if len(item) > 2 else ''
+
+
+def actions(menu=MENUBAR) -> list:
+    return [action for _h, _l, action, _a in entries(menu)]
+
+
+def label(key: str, tr) -> str:
+    """ menu text: '=' keys as they are, the others through the string table """
+    return key[1:] if key.startswith('=') else tr(key)

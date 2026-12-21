@@ -81,6 +81,27 @@ class MultiChannelTNC:
             logger.warning(self._logTag + f"Tasker: Slave Port {port_id} will be disabled...")
             self.remove_slave_port(port_id)
     # =========================================
+    # X3b: device restart of the master
+    def slave_ports(self) -> list:
+        """ Master: its slave ports (none for a slave or a single channel port) """
+        if not self.is_multi_ch_tnc or self.is_multi_ch_slave:
+            return []
+        return list(dict(self._multi_ch_slave_ports).values())
+
+    def master_reopened(self):
+        """ Master after a device restart: the slaves use the new handle, their channel parameters go out
+            again. The slaves are not closed, they mirror the master's device state """
+        for slave_port in self.slave_ports():
+            slave_port.device = self._my_port.device
+            slave_port.device_is_running = self._my_port.device_is_running
+            if slave_port.port_get_port_cfg().get('parm_set_kiss_param', True):
+                try:
+                    slave_port.set_kiss_parm()
+                except Exception as ex:
+                    logger.warning(self._logTag + f"slave port {slave_port.port_id}: KISS parameters after "
+                                                  f"restart failed: {ex}")
+
+    # =========================================
     # TX
     def multi_ch_tx(self, ax25frame):
         if not self.is_multi_ch_slave:

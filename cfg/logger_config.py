@@ -114,6 +114,14 @@ main_log_handler.setFormatter(_formatter())
 main_log_handler.addFilter(_MainLogFilter())
 logging.basicConfig(handlers=[main_log_handler], level=log_level)
 
+# PRIO 71 A2 (DEV-Statistik): cleaned ring of the newest warnings/errors for the events area of the statistics
+# window (core/statistics/log_ring.py). Level WARNING, fixed size, the text is cleaned before it is stored.
+try:
+    from core.statistics.log_ring import install as _install_log_ring
+    _install_log_ring()
+except Exception as _ring_ex:     # the statistics must never stop the logging
+    logging.getLogger('PoPT').warning(f'Log ring for the statistics not installed: {_ring_ex!r}')
+
 ###########################################
 # Logger
 logger = logging.getLogger('PoPT')

@@ -32,6 +32,8 @@ class LocalUser:
         self.lines_rx   = 0
         self.lines_tx   = 0
         self.dropped    = 0             # lines dropped by the flood protection
+        self.tag        = ''            # shown in /who on this host, e.g. 'web' (PRIO 42)
+        self.local_only = False         # True: nothing of this user goes to the host links
         self._rate      = deque()
         self._rate_warned = False
 

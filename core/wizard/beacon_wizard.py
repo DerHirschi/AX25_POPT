@@ -257,7 +257,9 @@ def apply(state: dict, ctx=None) -> list:
     tasks = list(cfg.get_Beacon_tasks())
     tasks.append(beacon)
     cfg.set_Beacon_tasks(tasks)
-    cfg.save_MAIN_CFG_to_file()
+    # in the background (R28 S1): the GUI does not wait for the disk; fakes without request_save: synchronous
+    saver = getattr(cfg, 'request_save', None)
+    saver() if callable(saver) else cfg.save_MAIN_CFG_to_file()
     results.append(ApplyResult(True, 'wz_res_bw_saved', (beacon['own_call'], beacon['dest_call'],
                                                          beacon['port_id'])))
     popt_handler = ctx.get('popt_handler')

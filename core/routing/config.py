@@ -47,7 +47,34 @@ def getNew_routing_cfg() -> dict:
         check=getNew_check_cfg(),
         auto=getNew_auto_cfg(),
         debug=getNew_debug_cfg(),
+        beacon=getNew_beacon_cfg(),
+        route_quality={},
     )
+
+
+# ---- status beacon (TNN BEACON_STATUS, PAR Statusbake; core/routing/status_beacon.py) -----------
+# (default, low, high); status_ports: radio ports that send it, empty = off (TNN: BEACON metric 3)
+BEACON_LIMITS = dict(status_interval=(300, 300, 3600))
+
+
+def getNew_beacon_cfg() -> dict:
+    cfg = {key: value[0] for key, value in BEACON_LIMITS.items()}
+    cfg.update(status_ports=[])
+    return cfg
+
+
+def normalize_beacon_cfg(beacon) -> dict:
+    beacon = beacon if isinstance(beacon, dict) else {}
+    result = getNew_beacon_cfg()
+    for key, (default, low, high) in BEACON_LIMITS.items():
+        result[key] = max(low, min(high, _int(beacon.get(key, default), default)))
+    ports = []
+    for port_id in list(beacon.get('status_ports', []) or []):
+        port_id = _int(port_id, -1)
+        if port_id >= 0 and port_id not in ports:
+            ports.append(port_id)
+    result['status_ports'] = sorted(ports)
+    return result
 
 
 # ---- autorouting (TNN L4AUTO, core/routing/auto_route.py) ----------------------
@@ -280,6 +307,23 @@ def normalize_routing_cfg(routing) -> dict:
     result['check'] = normalize_check_cfg(routing.get('check', {}))
     result['auto'] = normalize_auto_cfg(routing.get('auto', {}))
     result['debug'] = normalize_debug_cfg(routing.get('debug', {}))
+    result['beacon'] = normalize_beacon_cfg(routing.get('beacon', {}))
+    result['route_quality'] = normalize_route_quality(routing.get('route_quality', {}))
+    return result
+
+
+# ---- ROUTES <call> QUAL= (TNN RoutesL4Para, stored like the TNN dump 'R <call> QUAL=n') ---------
+ROUTE_QUALITY_RANGE = (10, 255)       # TNN: 9 < quality < 256, only for N- (THENET) links
+
+
+def normalize_route_quality(table) -> dict:
+    """{call: quality} of N- links; calls normalised, values outside 10..255 dropped."""
+    low, high = ROUTE_QUALITY_RANGE
+    result = {}
+    for call, value in dict(table if isinstance(table, dict) else {}).items():
+        call, quality = _norm_call(call), _int(value)
+        if call and low <= quality <= high:
+            result[call] = quality
     return result
 
 

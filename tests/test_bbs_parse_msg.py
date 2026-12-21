@@ -175,6 +175,14 @@ class TestParseMsg(unittest.TestCase):
                 self.assertEqual([], c.kept_rx_errors)
                 self.assertEqual(max(1, len(stored[0]['msg'])), stored[0]['message_size'])
 
+    def test_w0rli_size_zero_not_logged(self):
+        """ TESTBBS>BBS-17: the size '0' of an SP line is no value worth a log line (cosmetic). """
+        from bbs.bbs_fwd_connection import _head_log_value
+        self.assertFalse(_head_log_value('message_size', '0'))
+        self.assertTrue(_head_log_value('message_size', '120'))
+        self.assertTrue(_head_log_value('mid', '0'))
+        self.assertFalse(_head_log_value('subject', ''))
+
     def test_fbb_size_kept(self):
         c, stored = _conn({'3C0MD7BOX00S': _hdr('MD7BOX', 'TEST', 'DEU')})
         c._parse_msg_safe(CR.join([b'Titel', R1, b'', b'Text']))

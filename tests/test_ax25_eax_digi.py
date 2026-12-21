@@ -30,6 +30,7 @@ class TestRoutingDigiSabme(unittest.TestCase):
             _popt_handler=SimpleNamespace(get_routing_engine=lambda: self.engine),
             _digi_connections={}, connections={}, port_id=1, _block_incoming_conn=False, _logTag='test: ')
         self.port._routing_call_blocked = lambda *a, **kw: False
+        self.port._routing_node_unconfigured = lambda *a: False      # node station missing: test_ax25_node_e2e_sim
         for name, value in (('get_digi_is_enabled', False), ('get_stationCalls_fm_port', [])):
             patcher = mock.patch.object(ax25Port.POPT_CFG, name, return_value=value)
             patcher.start()

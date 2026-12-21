@@ -1,86 +1,136 @@
+import fcntl
+import os
 import socket
+import struct
+import sys
 
-from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail
+from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, AX25DecodingERROR, log_device_fail
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l2.ax25Kiss import Kiss
-from .ax25Port import AX25Port
+from .ax25Port import AX25Port, wait_readable
 from .ax25Port_Classes import RxBuf
+from .device_reopen import DeviceReopenMixin
 from cfg.logger_config import logger
+from cfg.popt_config import POPT_CFG
 
 
-class AX25KernelDEV(AX25Port):
+KERNEL_SEND_TIMEOUT = 0.2      # socket timeout for send (as before R29); reads block at most RX_POLL_S
+KERNEL_RX_MAX = 4096           # G5 (N6): one packet; before 999, frames reach 2048+ (EAX, large PacLen)
+# G5 (F4/K7): what another program sends on the interface (PACKET_OUTGOING, e.g. `beacon`). PoPT's own
+# frames never come back to its socket.
+KERNEL_OUTGOING_MODES = ('monitor', 'ignore', 'rx')    # monitor only (default), drop, as a reception (before G5)
+KERNEL_OUTGOING_DEFAULT = 'monitor'
+PACKET_OUTGOING = getattr(socket, 'PACKET_OUTGOING', 4)
+SIOCGIFHWADDR = 0x8927
+
+
+def outgoing_mode(port_cfg: dict) -> str:
+    mode = str((port_cfg or {}).get('parm_kernel_outgoing', KERNEL_OUTGOING_DEFAULT))
+    return mode if mode in KERNEL_OUTGOING_MODES else KERNEL_OUTGOING_DEFAULT
+
+
+def ax25_hw_call(hwaddr: bytes) -> str:
+    """ 'CALL' or 'CALL-SSID' from the 7 byte AX.25 hardware address of an interface ('' if none) """
+    if len(hwaddr) < 7:
+        return ''
+    call = ''.join(chr(b >> 1) for b in hwaddr[:6]).strip()
+    ssid = (hwaddr[6] >> 1) & 0x0F
+    if not call:
+        return ''
+    return f'{call}-{ssid}' if ssid else call
+
+
+def _base(call: str) -> str:
+    call = str(call or '').upper().strip()
+    return call[:-2] if call.endswith('-0') else call
+
+
+def raw_right_hint() -> str:
+    """ how to give the interpreter the right for raw sockets (no root for PoPT) """
+    return (f'PoPT needs the right CAP_NET_RAW for the AX.25 kernel port. Give it to the interpreter once, '
+            f'e.g.: setcap cap_net_raw=ep {os.path.realpath(sys.executable)}')
+
+
+class AX25KernelDEV(DeviceReopenMixin, AX25Port):
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
         try:
             self.init()
         except AX25DeviceFAIL:
-            # raise AX25DeviceFAIL(self)  # TODO in PortINIT
+            self._start_failed()
             log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
             # print("KISS TCP INIT")
             logger.info(f'Port {self.port_id}: AX25-Kernel INIT')
-            sock_timeout = 0.2
             ETH_P_ALL = 3
             try:
                 self.device = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))
             except PermissionError as e:
-                logger.error(f'Port {self.port_id}:Error. Cant connect to KISS TCP Device {self._port_param}')
-                logger.error('{}'.format(e))
-                self._loop_is_running = False
+                # G5: say what is missing and how to give it, not only the errno
+                self._init_failed(f'Port {self.port_id}: AX25 kernel socket for {self._port_param} failed: {e}. '
+                                  f'{raw_right_hint()}')
+                self.device = None
+                raise AX25DeviceFAIL
+            except OSError as e:
+                self._init_failed(f'Port {self.port_id}: AX25 kernel socket for {self._port_param} failed: {e}')
                 self.device = None
                 raise AX25DeviceFAIL
             try:
                 self.device.bind((self._port_param[0], 0))
-                self.device.settimeout(sock_timeout)
+                self.device.settimeout(KERNEL_SEND_TIMEOUT)     # send; reads wait with wait_readable (R29)
                 self.device_is_running = True
 
             except (OSError, ConnectionRefusedError, ConnectionError) as e:
-                logger.error(f'Port {self.port_id}:Error. Cant connect to KISS TCP Device {self._port_param}')
-                logger.error('{}'.format(e))
-                self.close_device()
+                self._init_failed(f'Port {self.port_id}: AX25 kernel interface {self._port_param} failed: {e}')
+                self._close_handle(final=False)
                 raise AX25DeviceFAIL
 
             else:
+                self._check_interface_call()
                 if all((self.tnc_protocol.is_enabled, self.tnc_protocol.set_param)):
                     self.set_kiss_parm()
                 return
 
+    def _interface_call(self) -> str:
+        try:
+            ifreq = struct.pack('256s', str(self._port_param[0]).encode()[:15])
+            answer = fcntl.ioctl(self.device.fileno(), SIOCGIFHWADDR, ifreq)
+        except (OSError, ValueError, AttributeError, TypeError) as e:
+            logger.debug(f'Port {self.port_id}: interface call of {self._port_param[0]} not read: {e}')
+            return ''
+        return ax25_hw_call(answer[18:25])           # ifr_hwaddr.sa_data after name (16) and sa_family (2)
 
-    def __del__(self):
-        # self.device.shutdown(socket.SHUT_RDWR)
-        self.close_device()
-
-    def close_device(self):
-        self._loop_is_running = False
-        if self.device is None:
-            self.device_is_running = False
+    def _check_interface_call(self):
+        """ G5 (K12): the kernel AX.25 stack keeps running beside PoPT. If the interface has the call of a PoPT
+            station, the kernel answers frames to it too (SABM taken or DM): two answers on the air. """
+        call = self._interface_call()
+        if not call or getattr(self, '_if_call_warned', '') == call:
             return
         try:
-            # Deactivate KISS Mode on TNC
-            """
-            if self.kiss.is_enabled:
-                self.device.sendall(self.kiss.device_kiss_end())
-            """
-            # self.device.shutdown(socket.SHUT_RDWR)
-            self.device.close()
-        except (OSError, ConnectionRefusedError, ConnectionError, AttributeError) as e:
-            logger.error(f"Port {self.port_id}: Error while closing Port !")
-            logger.error(f"Port {self.port_id}: {e}")
-            self.device_is_running = False
-            if self.device is not None:
-                try:
-                    self.device.close()
-                except (OSError, ConnectionRefusedError, ConnectionError, AttributeError) as e:
-                    logger.error(f"Port {self.port_id}: Error while closing Port !")
-                    logger.error(f"Port {self.port_id}: {e}")
-                    return
-        finally:
-            self.device_is_running = False
-            if self.device is not None:
-                self.device.close()
-            # print("KISS TCP FINALLY")
+            own = {_base(c) for c in POPT_CFG.get_stat_CFG_keys()}
+        except Exception as e:
+            logger.debug(f'Port {self.port_id}: station calls not read: {e}')
+            return
+        if _base(call) in own:
+            self._if_call_warned = call
+            logger.warning(f'Port {self.port_id}: interface {self._port_param[0]} has the call {call} of a PoPT '
+                           f'station. The kernel AX.25 stack answers frames to it as well (two answers on the '
+                           f'air). Give the interface another call in axports/kissattach.')
+
+
+    def _close_handle(self, final=True):
+        """ X3b: the socket only (never the loop flag); any number of calls """
+        device, self.device = self.device, None
+        self.device_is_running = False
+        if device is None:
+            return
+        try:
+            device.close()
+        except (OSError, AttributeError) as e:
+            logger.error(f"Port {self.port_id}: closing the kernel socket failed: {e}")
 
     def set_kiss_parm(self):
         if self.tnc_protocol.protocol_name != 'KISS':
@@ -97,19 +147,29 @@ class AX25KernelDEV(AX25Port):
 
     def _rx(self):
         #self.port_w_dog = time.time()
+        device = self.device
+        if device is None:
+            raise AX25DeviceERROR('no kernel socket', self)
         try:
-            recv_buff = self.device.recv(999)
+            if not wait_readable(device):
+                return None             # R29: nothing within RX_POLL_S (no device error), the loop sends now
+            recv_buff, addr = device.recvfrom(KERNEL_RX_MAX)
         except socket.timeout:
             return None
-        except OSError as e:
+        except (OSError, ValueError) as e:      # ValueError: poll()/select() on a closed socket
             raise AX25DeviceERROR(e, self)
 
         if recv_buff:
+            outgoing = len(addr) > 2 and addr[2] == PACKET_OUTGOING     # another program sent it (G5)
+            mode = outgoing_mode(self._port_cfg) if outgoing else 'rx'
+            if mode == 'ignore':
+                return None
             de_kiss_fr = self.tnc_protocol.de_kiss_ax25kernel(recv_buff)
             if de_kiss_fr is not None:
                 ret = RxBuf()
                 ret.raw_data = bytes(de_kiss_fr)
                 ret.kiss_frame = bytes(recv_buff)
+                ret.monitor_only = mode == 'monitor'
                 return ret
             if self.tnc_protocol.unknown_kiss_frame(recv_buff):
                 return None
@@ -117,14 +177,25 @@ class AX25KernelDEV(AX25Port):
         else:
             return None
 
-    def _tx_device(self, frame, tnc_channel=0):
+    def _process_rx_buf(self, buf):
+        if not getattr(buf, 'monitor_only', False):
+            super()._process_rx_buf(buf)
+            return
+        # G5: sent by another program on this interface: shown in the monitor (as sent), no reception
+        frame = AX25Frame()
         try:
-            self.device.sendall(self.tnc_protocol.kiss_ax25kernel(frame.data_bytes))
-        except (OSError, ConnectionRefusedError, ConnectionError, socket.timeout) as e:
-            logger.error(f'Port {self.port_id}: Error. Cant send Packet to KISS TCP Device. Try Reinit Device {self._port_param}')
-            logger.error('{}'.format(e))
-            try:
-                self.init()
-            except AX25DeviceFAIL:
-                logger.error(f'Port {self.port_id}: Error. Reinit Failed !! {self._port_param}')
-                raise AX25DeviceFAIL
+            frame.decode_ax25frame(buf.raw_data)
+        except AX25DecodingERROR as ex:
+            logger.debug(f'Port {self.port_id}: foreign outgoing frame not decoded: {ex}')
+            return
+        self._update_monitor(ax25frame=frame, tx=True)
+
+    def _tx_device(self, frame, tnc_channel=0):
+        device = self.device
+        if device is None:
+            raise AX25DeviceERROR('no kernel socket', self)
+        try:
+            device.sendall(self.tnc_protocol.kiss_ax25kernel(frame.data_bytes))
+        except (OSError, socket.timeout) as e:
+            # X3b: no inline init() any more; the port thread restarts the device
+            raise AX25DeviceERROR(e, self)

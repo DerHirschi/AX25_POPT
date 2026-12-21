@@ -122,14 +122,52 @@ class RightLevelEditorTest(_Case):
         self.assertEqual(set(saved['no_login']), {'QUIT', 'NODES', 'mesh_console', 'XYZOTHER'})
         self.assertEqual(saved['with_login'], ['all'])
 
+    def test_notes_per_level(self):
+        """ R5': each level tab shows what today's rules do with it (display only) """
+        t = self.win._getTabStr
+        friends = self.win._note_labels['friends'].cget('text')
+        self.assertIn(t('rights_note_default'), friends)        # default level 'friends'
+        self.assertIn(t('rights_note_all_with_login'), friends)
+        self.assertIn(t('rights_note_no_prp_admin'), friends)
+        self.assertNotIn(t('rights_note_default'), self.win._note_labels['guest'].cget('text'))
+        self.win._default_level_var.set('guest')
+        self.win._save_glb_rights()
+        self.assertIn(t('rights_note_default'), self.win._note_labels['guest'].cget('text'))
+
+    def test_saving_global_rights_keeps_the_block_list(self):
+        from cfg.popt_config import POPT_CFG
+        with mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
+                               return_value={'default_level': 'friends', 'block_list': ['MD9BAD'], 'other': 1}):
+            self.win._save_glb_rights()
+        saved = self.set_glb.call_args[0][0]
+        self.assertEqual(saved['block_list'], ['MD9BAD'])
+        self.assertEqual(saved['other'], 1)
+
+    def test_report(self):
+        from types import SimpleNamespace
+        self.user_db.db = {'MD1ADM': SimpleNamespace(rights='admin', blocked=False),
+                           'MD1FRI': SimpleNamespace(rights='friends', blocked=False),
+                           'MD1BLK': SimpleNamespace(rights='admin', blocked=True),
+                           'MD1NEW': SimpleNamespace(rights=None, blocked=False)}
+        self.win._levels['admin'] = {'no_login': ['all'], 'with_login': []}
+        text = self.win._report_text()
+        self.assertIn('MD1ADM (admin)', text)
+        self.assertIn('MD1FRI (friends)', text)
+        self.assertNotIn('MD1BLK', text)
+        self.assertIn('1', text.splitlines()[-1])       # MD1NEW follows the default level
+        self.assertLess(text.index('MD1ADM'), text.index('MD1FRI'))     # without login first
+        self.win._show_report()
+        self.msg.showinfo.assert_called_once()
+
 
 class RightLevelHelpersTest(unittest.TestCase):
     def test_function_rights_match_the_commands(self):
         from cli.cli_const import CLI_FUNCTION_RIGHTS, CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP, \
             CLI_RIGHT_MESH_CONSOLE
         from cli.cli_commands.cli_cmd_share import RIGHT_FILE_SYSOP
+        from cli.cli_commands.cli_cmd_text import RIGHT_STATION_TEXT
         self.assertEqual(set(CLI_FUNCTION_RIGHTS), {CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP,
-                                                    CLI_RIGHT_MESH_CONSOLE, RIGHT_FILE_SYSOP})
+                                                    CLI_RIGHT_MESH_CONSOLE, RIGHT_FILE_SYSOP, RIGHT_STATION_TEXT})
 
     def test_level_edit_error(self):
         from UserDB.rights_manager import level_edit_error
@@ -143,7 +181,7 @@ class RightLevelHelpersTest(unittest.TestCase):
     def test_strings_exist_in_all_languages(self):
         from cfg.string_tab import STR_TABLE
         for key in ('error_level_guest_protected', 'error_level_minimal_protected', 'error_level_telnet_guest_protected',
-                    'level_delete_affected', 'level_rename_affected'):
+                    'level_delete_affected', 'level_rename_affected', 'rights_note_default', 'rights_report_more'):
             self.assertIn(key, STR_TABLE)
             self.assertEqual(len(STR_TABLE[key]), len(STR_TABLE['ask_delete_level']))
             self.assertTrue(all(STR_TABLE[key]))

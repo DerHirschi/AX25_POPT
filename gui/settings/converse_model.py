@@ -16,10 +16,11 @@ An error is (field, string key, format args), as in gui/settings/settings_base.p
 import re
 
 from cfg.converse_cfg import (LIMITS, LINK_MODES, MAX_HOST_LINKS, base_call, normalize_converse_cfg,
-                              normalize_host_link, normalize_hostname)
+                              normalize_host_link, normalize_hostname, normalize_station_call)
 
 _SPLIT = re.compile(r'[\s,;]+')
-MAIN_KEYS = ('rate_lines', 'rate_window', 'host_enabled', 'hostname', 'host_ssid', 'trace')
+MAIN_KEYS = ('rate_lines', 'rate_window', 'host_enabled', 'hostname', 'host_ssid', 'station_call', 'trace',
+             'web_hostnet')
 
 
 def form_from_cfg(cfg) -> dict:
@@ -51,12 +52,24 @@ def parse_main(texts: dict):
         'host_ssid':    _int_text(texts.get('host_ssid', ''), 'host_ssid', 'host_ssid', errors),
         'host_enabled': texts.get('host_enabled') is True,
         'trace':        texts.get('trace') is True,
+        'web_hostnet':  texts.get('web_hostnet') is True,
     }
     hostname = str(texts.get('hostname', '') or '').strip().lower()
     if hostname and not normalize_hostname(hostname):
         errors.append(('hostname', 'cv_err_hostname', ()))
     values['hostname'] = hostname
+    # PRIO 55: '' = node call with host_ssid (choice 'none' of the list)
+    values['station_call'] = normalize_station_call(texts.get('station_call', ''))
     return values, errors
+
+
+def station_choices(conv_calls, current: str) -> list:
+    """ Calls for the converse station list: the CONV stations, sorted, and the set one even when it is
+    no CONV station (any more), so the form never changes it unasked; '' (node call) is not in it """
+    calls = sorted({str(c).upper() for c in conv_calls if c})
+    if current and current not in calls:
+        calls.append(current)
+    return calls
 
 
 def parse_via(text: str) -> list:
@@ -133,6 +146,8 @@ def state_key(row) -> str:
     """ Row of LocalConverse.link_rows -> string key of its state for the list """
     if not row:
         return 'cv_state_new'
+    if row.get('state') == 'held':
+        return 'cv_state_held'          # the sysop's hold comes first (converse window)
     if row.get('locked'):
         return 'cv_state_locked'
     if row.get('no_l4'):
@@ -140,7 +155,7 @@ def state_key(row) -> str:
     if wrong_host(row) and row.get('state') != 'up':
         return 'cv_state_wrong_host'
     return {'up': 'cv_state_up', 'connecting': 'cv_state_connecting',
-            'off': 'cv_state_off'}.get(row.get('state'), 'cv_state_idle')
+            'off': 'cv_state_off', 'held': 'cv_state_held'}.get(row.get('state'), 'cv_state_idle')
 
 
 def wrong_host(row) -> str:

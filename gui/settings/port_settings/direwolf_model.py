@@ -164,11 +164,25 @@ def _float(text):
         return None
 
 
-def gen_from_form(form: dict, port_cfg=None):
-    """ -> (gen dict, errors) from the g_<key> fields; MYCALL from the port """
+# PRIO 39 D1: taken from the KISS parameters of the port, not from the form (one source)
+FROM_PORT_KISS = tuple(key for key, _parm in dwc.PORT_KISS_KEYS) + ('fulldup',)
+
+
+def port_kiss_summary(port_cfg) -> tuple:
+    """ (TXDELAY, PERSIST, SLOTTIME, TXTAIL, full duplex) the generated conf takes from the port """
+    gen = dwc.with_port_kiss(dwc.new_gen(), port_cfg)
+    return gen['txdelay'], gen['persist'], gen['slottime'], gen['txtail'], gen['fulldup']
+
+
+def gen_from_form(form: dict, port_cfg=None, from_port_kiss: bool = True):
+    """ -> (gen dict, errors) from the g_<key> fields; MYCALL from the port.
+        from_port_kiss (generated mode): the KISS timing from the port, not from the form.
+        Off ('own' mode): the stored g_ values are kept as they are (no change, no reinit). """
     errors = []
     gen = dwc.new_gen(mycall=port_mycall(port_cfg))
     for key in GEN_INT_FIELDS:
+        if from_port_kiss and key in FROM_PORT_KISS:
+            continue
         val = _float(form.get(f'g_{key}', gen[key]))
         if val is None or val != int(val):
             errors.append((f'dw_g_{key}', 'tn_err_number', ()))
@@ -177,7 +191,10 @@ def gen_from_form(form: dict, port_cfg=None):
     for key in GEN_STR_FIELDS:
         gen[key] = str(form.get(f'g_{key}', gen[key]) or '').strip()
     for key in GEN_BOOL_FIELDS:
-        gen[key] = bool(form.get(f'g_{key}', gen[key]))
+        if not (from_port_kiss and key in FROM_PORT_KISS):
+            gen[key] = bool(form.get(f'g_{key}', gen[key]))
+    if from_port_kiss:
+        gen.update(dwc.port_kiss_values(port_cfg))
     return gen, errors
 
 
@@ -213,7 +230,7 @@ def instance_from_form(form: dict, port_cfg=None):
     inst['restart_backoff'] = waits
     mode = form.get('conf_mode', dwc.CONF_MODE_OWN)
     inst['conf_mode'] = mode if mode in dwc.CONF_MODES else dwc.CONF_MODE_OWN
-    inst['gen'], gen_errors = gen_from_form(form, port_cfg)
+    inst['gen'], gen_errors = gen_from_form(form, port_cfg, inst['conf_mode'] == dwc.CONF_MODE_POPT)
     if inst['conf_mode'] == dwc.CONF_MODE_POPT:
         errors += gen_errors
         inst['kiss_port'] = port_tcp(port_cfg)

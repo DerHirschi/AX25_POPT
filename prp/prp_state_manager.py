@@ -1,6 +1,8 @@
 # prp/prp_state_manager.py
 import copy
+import logging
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_ACK, PRP_NACK, PRP_IS_ACK
 
@@ -425,6 +427,29 @@ class PRPStateManager:
         # == CLI-ESC Sync
         if 'cli_esc' in changed:
             self.set_remote('cli_esc', changed['cli_esc'])
+
+    def drop_unallowed(self):
+        """ R34: after the other station's logout - switch off every subscription it may no longer have
+        (right only with login). B-0318 fail-closed: an error in the rights check switches it off, too.
+        Returns the keys switched off. """
+        changed = {}
+        for key in self._check_rights:
+            if self._own_states.get(key) is not True:
+                continue
+            try:
+                allowed = self.is_key_allowed(key, True)
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('prp_drop_unallowed', key),
+                              f"PRPStateManager: rights check for '{key}' failed, switched off: {ex!r}")
+                allowed = False
+            if not allowed:
+                self._own_states[key] = False
+                changed[key] = False
+        if changed:
+            logger.info(f"PRP State: after logout switched off {sorted(changed)} "
+                        f"({getattr(self._prp_root, 'uid', '-')})")
+            self._response_state_update(changed)
+        return changed
 
     # ===================================================================
     # Rechte / Plausibilität

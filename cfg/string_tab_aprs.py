@@ -102,6 +102,55 @@ _APRS = {
     'aprs_mon_tab_details': ('Details', 'Details', 'Details'),
     # monitor analysis tab (G5)
     'aprs_mon_tab_analysis': ('Analyse', 'Analysis', 'Analyse'),
+    # telemetry tab (PRIO 37 T2)
+    'aprs_mon_tab_telemetry': ('Telemetrie', 'Telemetry', 'Telemetrie'),
+    'aprs_tel_c_call': ('Station', 'Station', 'Station'),
+    'aprs_tel_c_title': ('Projekt', 'Project', 'Project'),
+    'aprs_tel_c_seq': ('Folge', 'Seq.', 'Volgnr.'),
+    'aprs_tel_c_chan': ('Kanäle', 'Channels', 'Kanalen'),
+    'aprs_tel_c_src': ('Quelle', 'Source', 'Bron'),
+    'aprs_tel_no_def': ('– (keine Definition)', '– (no definition)', '– (geen definitie)'),
+    'aprs_tel_select': ('Station oben auswählen', 'Choose a station above', 'Kies hierboven een station'),
+    'aprs_tel_no_values': ('Keine Werte im Zeitraum', 'No values in this period', 'Geen waarden in deze periode'),
+    'aprs_tel_p_1h': ('1 h', '1 h', '1 u'),
+    'aprs_tel_p_24h': ('24 h', '24 h', '24 u'),
+    'aprs_tel_p_all': ('alles', 'all', 'alles'),
+    'aprs_tel_bits': ('Bits:', 'Bits:', 'Bits:'),
+    'aprs_tel_seq': ('Telemetrie Nr.', 'Telemetry no.', 'Telemetrie nr.'),
+    'aprs_tel_raw': ('roh', 'raw', 'ruw'),
+    'aprs_tel_def_for': ('Telemetrie-Definition für', 'Telemetry definition for', 'Telemetriedefinitie voor'),
+    'aprs_tel_m_filter': ('Im Monitor filtern', 'Filter in the monitor', 'Filteren in de monitor'),
+    'aprs_tel_m_copy_call': ('Rufzeichen kopieren', 'Copy callsign', 'Roepnaam kopiëren'),
+    'aprs_tel_m_copy_raw': ('Letzten Bericht kopieren (T#)', 'Copy last report (T#)', 'Laatste rapport kopiëren (T#)'),
+    'aprs_tel_m_map': ('Auf der Karte zeigen', 'Show on the map', 'Op de kaart tonen'),
+    'aprs_tel_m_new_win': ('In neuem Fenster', 'In a new window', 'In nieuw venster'),
+    'aprs_msg_c_state': ('Status', 'Status', 'Status'),
+    'aprs_monitor_settings': ('Monitor', 'Monitor', 'Monitor'),
+    'aprs_set_telem': ('Telemetrie (nur Empfang)', 'Telemetry (receive only)', 'Telemetrie (alleen ontvangst)'),
+    'aprs_set_telem_reports': ('Berichte je Station', 'Reports per station', 'Rapporten per station'),
+    'aprs_set_telem_stations': ('Stationen', 'Stations', 'Stations'),
+    'aprs_set_telem_reports_tip': (
+        'So viele T#-Berichte hält der Telemetrie-Tab je Station im Speicher ({lo}–{hi}, Vorgabe {default}). '
+        'Der älteste Bericht geht zuerst.',
+        'The telemetry tab keeps this many T# reports per station in memory ({lo}–{hi}, default {default}). '
+        'The oldest report goes first.',
+        'Zoveel T#-rapporten houdt het telemetrietabblad per station in het geheugen ({lo}–{hi}, standaard '
+        '{default}). Het oudste rapport gaat eerst.'),
+    'aprs_set_telem_stations_tip': (
+        'So viele Telemetrie-Stationen werden gehalten ({lo}–{hi}, Vorgabe {default}). Die am längsten nicht '
+        'mehr gehörte Station geht zuerst.',
+        'This many telemetry stations are kept ({lo}–{hi}, default {default}). The station not heard for the '
+        'longest time goes first.',
+        'Zoveel telemetriestations worden bewaard ({lo}–{hi}, standaard {default}). Het station dat het langst '
+        'niet gehoord is gaat eerst.'),
+    'aprs_set_telem_note': (
+        'Telemetrie-Berichte liegen nur im Speicher und sind nach einem Neustart weg. Die Definitionen '
+        '(PARM/UNIT/EQNS/BITS) bleiben erhalten. Kleinere Werte gelten sofort nach dem Speichern.',
+        'Telemetry reports are kept in memory only and are gone after a restart. The definitions '
+        '(PARM/UNIT/EQNS/BITS) are kept. Smaller values apply as soon as you save.',
+        'Telemetrierapporten staan alleen in het geheugen en zijn na een herstart weg. De definities '
+        '(PARM/UNIT/EQNS/BITS) blijven bewaard. Kleinere waarden gelden direct na het opslaan.'),
+    'aprs_msg_resend': ('Neu senden', 'Send again', 'Opnieuw verzenden'),
     'aprs_ana_window': ('Zeitraum:', 'Period:', 'Periode:'),
     'aprs_ana_w_10m': ('10 min', '10 min', '10 min'),
     'aprs_ana_w_1h': ('1 h', '1 h', '1 u'),

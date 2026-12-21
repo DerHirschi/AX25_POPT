@@ -42,10 +42,11 @@ class TabBase(ttk.Frame):
         """ Alle 250 ms im Tk-Thread """
 
     # ------------------------------------------------------------------
-    def request(self, sub_op, args=None, label='', cache_key=None, on_done=None, expect_bytes=None):
+    def request(self, sub_op, args=None, label='', cache_key=None, on_done=None, expect_bytes=None, ask_cost=True):
         """
         Auftrag starten. Ist die Größe bekannt (expect_bytes oder Cache) und dauert der Abruf
-        länger als ASK_ABOVE_SECONDS, wird vorher mit Größe und Zeit nachgefragt.
+        länger als ASK_ABOVE_SECONDS, wird vorher mit Größe und Zeit nachgefragt (nicht mit ask_cost=False:
+        Teile eines Ablaufs, der als Ganzes gestartet wurde).
         """
         if self.client is None:
             return None
@@ -68,7 +69,7 @@ class TabBase(ttk.Frame):
         if expect_bytes is None and cache_key is not None:
             entry = self.client.cached(cache_key)
             expect_bytes = entry.get('wire_bytes') if entry else None
-        if expect_bytes:
+        if expect_bytes and ask_cost:
             seconds = self.client.seconds_for(expect_bytes)
             if seconds > ASK_ABOVE_SECONDS:
                 msg = tr('prpa_ask_cost').format(label, fmt_bytes(expect_bytes), fmt_duration(seconds))

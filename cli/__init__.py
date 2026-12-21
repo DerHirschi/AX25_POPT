@@ -15,9 +15,10 @@ _FRONTENDS = {
     'UserCLI':  'cli.cli_frontends.cliSYSOP',
     'MCastCLI': 'cli.cli_frontends.cliMCAST',
     'BoxCLI':   'cli.cli_frontends.cliBOX',
+    'ConverseStationCLI': 'cli.cli_frontends.cliConv',     # station type CONV (PRIO 55, DEV-Converse)
 }
 
-__all__ = ['CLI_OPT', 'NoneCLI', 'NodeCLI', 'UserCLI', 'MCastCLI', 'BoxCLI']
+__all__ = ['CLI_OPT', 'NoneCLI', 'NodeCLI', 'UserCLI', 'MCastCLI', 'BoxCLI', 'ConverseStationCLI']
 
 
 def _build_cli_opt():
@@ -27,6 +28,7 @@ def _build_cli_opt():
     node_cli = __getattr__('NodeCLI')
     mcast_cli = __getattr__('MCastCLI')
     box_cli = __getattr__('BoxCLI')
+    conv_cli = __getattr__('ConverseStationCLI')
     return {
         user_cli.cli_name:  user_cli,
         node_cli.cli_name:  node_cli,
@@ -34,6 +36,7 @@ def _build_cli_opt():
         CLI_TYP_PIPE:       none_cli,
         mcast_cli.cli_name: mcast_cli,
         box_cli.cli_name:   box_cli,
+        conv_cli.cli_name:  conv_cli,
     }
 
 

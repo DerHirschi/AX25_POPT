@@ -21,12 +21,14 @@ flags in FWD Q Tab
 SW  = (BBS is already receiving MSG fm other BBS) Try again on next connect. Still connected
 S=  = Send (BBS is already receiving MSG fm other BBS) Try again on next connect.
 """
+import logging
 import threading
 import time
 from datetime import datetime
 
 from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, why_not_partner
 from bbs import bbs_web_notify
+from bbs import bbs_user_login
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, GET_MSG_STRUC, LF, CR, CNTRL_Z
 # from bbs.bbs_email_server import BBSMailServer
@@ -37,10 +39,14 @@ from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
 from bbs.bbs_mail_import import get_mail_import
 from bbs import bbs_mail_beacon as mail_beacon
+from bbs.bbs_passive_fwd import PassiveForward, heard_calls
+from bbs.bbs_status import BBSStatus
+from bbs.bbs_bid import OwnBids
 from cfg.cfg_fnc import init_bbs_dir
 from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
 from fnc.str_fnc import format_number, find_eol, get_strTab
@@ -62,6 +68,9 @@ class BBS:
         self._pms_cfg: dict      = POPT_CFG.get_BBS_cfg()
         self._fwd_cfg            = self._pms_cfg.get('fwd_bbs_cfg',  {})
         prime_hosts(self._fwd_cfg)      # AXIP host names, off the CLI thread (R19d SOLL 1)
+        # call locks of the BBS login in the security window (SKIZZE_CALL_SPERRE_GUI, variant A)
+        from core.security import get_security
+        bbs_user_login.register_lock_provider(get_security())
         self._fwd_port_cfg       = self._pms_cfg.get('fwd_port_cfg', {})
         self._pms_cfg_hasChanged = False
         if not self._pms_cfg.get('enable_fwd', True):
@@ -106,11 +115,17 @@ class BBS:
         self._fwd_alarm_state       = None # last state sent to the FWD icon (None: unknown)
         self._web_pn_q              = []   # (call, event, info) from the BBS-Web thread (web_notify)
         self._web_pn_lock           = threading.Lock()
+        self._sys_pn_q              = []   # (call, topic, text) from any thread (queue_system_pn)
+        self._sys_pn_lock           = threading.Lock()
         # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
         self._last_fwd_error        = None
         self._incoming_fwd_bids     = []   # Incoming FWD BIDs
+        # PRIO 57: passive forward (listens only, off by default; hooked by main_cron)
+        self._passive_fwd           = PassiveForward(self)
+        # PRIO 58b: status overview (side frame tab, FWDINFO STATUS), memory only
+        self._status                = BBSStatus()
 
         self._fwd_BBS_q             = {}   # BBS FWD Q
         self._fwd_ports             = {}   # Ports equivalent to port handler ports
@@ -297,6 +312,9 @@ class BBS:
         self._update_fwd_alarm()
 
     def close(self):
+        passive = getattr(self, '_passive_fwd', None)
+        if passive is not None:
+            passive.close()
         self._save_bbs_statistic()
         # self._email_server.stop()
         pass
@@ -310,14 +328,28 @@ class BBS:
         """ 2 Sec. called fm PortInit Loop """
         self._prune_dead_fwd_conns()
         self._web_pn_task()
+        self._sys_pn_task()
         self._l4_hint_task()
         self._mail_beacon_task()
         self._mail_beacon_rx_task()
+        self._passive_fwd_task()
         if self._pms_cfg_hasChanged:
             if self._reinit():
                 return
         self._60sec_task()
         # self._30sec_task()
+
+    def _passive_fwd_task(self):
+        passive = getattr(self, '_passive_fwd', None)
+        if passive is None:
+            return
+        try:
+            passive.cron()
+        except Exception:
+            logger.exception(self._logTag + 'passive forward')
+
+    def get_passive_fwd(self):
+        return getattr(self, '_passive_fwd', None)
 
     ###################################
     # Task Q
@@ -366,6 +398,18 @@ class BBS:
             self._var_task_60sec = time.time() + 60
             self._mail_import()
             self._check_msg2fwd()
+            self._status_counts_task()
+
+    def _status_counts_task(self):
+        """ PRIO 58b: mailbox counts for the overview, in the BBS worker (never in the Tk thread) """
+        try:
+            new = self._db.bbs_web_in_count('P', exclude_flags=('DL', 'H'), new_only=True)
+            total = self._db.bbs_count_active(exclude_flags=())
+            hold = total - self._db.bbs_count_active(exclude_flags=('H',))
+        except Exception as ex:
+            BBS_LOG.debug(self._logTag + f'status counts: {ex!r}')
+            return
+        self._st().set_counts(new=new, hold=max(0, hold))
 
     def _30sec_task(self):
         """ Dynamic Timing """
@@ -766,6 +810,62 @@ class BBS:
         return mid
 
     #############################################
+    # Local system PN from any thread (notify target PR-Mail, DEV-Plan-Headless R31)
+    SYS_PN_Q_MAX = 50
+
+    def queue_system_pn(self, call: str, topic: str, text: str) -> bool:
+        """ Thread safe: queues a local P mail to `call`, written by main_cron (2 s). Delivered on this
+            box only: never forwarded, no redirect to the home BBS of `call`. False when the queue is
+            full or `call` is no call. Never raises. """
+        try:
+            call = str(call or '').strip().upper()
+            if not call or not call.replace('-', '').isalnum() or len(call) > 9:
+                log_throttled(BBS_LOG, logging.WARNING, 'sys_pn_call', self._logTag + 'System PN: no valid call, dropped')
+                return False
+            with self._sys_pn_lock:
+                if len(self._sys_pn_q) >= self.SYS_PN_Q_MAX:
+                    log_throttled(BBS_LOG, logging.WARNING, 'sys_pn_full', self._logTag + 'System PN queue full, PN dropped')
+                    return False
+                self._sys_pn_q.append((call, str(topic or ''), str(text or '')))
+            return True
+        except Exception as ex:
+            logger.error(self._logTag + f'queue_system_pn: {ex!r}')
+            return False
+
+    def _sys_pn_task(self):
+        if not getattr(self, '_sys_pn_q', None):
+            return
+        with self._sys_pn_lock:
+            todo, self._sys_pn_q[:] = list(self._sys_pn_q), []
+        for call, topic, text in todo:
+            try:
+                self._deliver_local_pn(call.split('-')[0], topic, text)
+            except Exception as ex:
+                log_throttled(BBS_LOG, logging.ERROR, 'sys_pn_write', self._logTag + f'System PN to {call}: {ex!r}')
+
+    def _deliver_local_pn(self, call: str, topic: str, text: str):
+        """ Like send_user_pn, but stored in this box only (the local branch of add_local_msg_to_fwd_by_id
+            without the home BBS redirect and without the CC list). """
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(
+            message_type    = 'P',
+            sender          = str(self._pms_cfg.get('user', '')),
+            sender_bbs      = str(self._own_bbs_address),
+            receiver        = call,
+            recipient_bbs   = '',
+            subject         = topic[:79],
+            msg             = text.encode('UTF-8', 'ignore').replace(LF, CR),
+            flag            = 'S+'
+        ))
+        mid = self.new_msg(out_msg)
+        msg_fm_db = self._db.bbs_get_msg_fm_outTab_by_mid(mid)
+        if not msg_fm_db:
+            raise ValueError(f'MID {mid} not in the out table')
+        self._db.bbs_insert_msg_fm_fwd(msg_struc=build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid))
+        BBS_LOG.info(self._logTag + f'Local system PN to {call}: {topic[:79]} (MID {mid})')
+        return mid
+
+    #############################################
     # Add preconfigured Mail to the system
     def send_scheduled_mail(self, conf: dict):
         log_tag = self._logTag + 'Send Scheduled MSG> '
@@ -831,7 +931,7 @@ class BBS:
         if not msg_fm_db:
             BBS_LOG.error(log_tag + 'No msg_fm_db')
             return False
-        new_msg = build_msg_header(msg_fm_db, self._own_bbs_address)
+        new_msg = build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid)
 
         bid     = new_msg.get('bid_mid', '')
         msg_typ = new_msg.get('message_type', '')
@@ -903,7 +1003,7 @@ class BBS:
         if not msg_fm_db:
             BBS_LOG.error(log_tag + 'No msg_fm_db')
             return None
-        new_msg     = build_msg_header(msg_fm_db, self._own_bbs_address)
+        new_msg     = build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid)
 
         bid         = new_msg.get('bid_mid', '')
         msg_typ     = new_msg.get('message_type', '')
@@ -1286,6 +1386,8 @@ class BBS:
             if self._is_block_limit(port_id):
                 BBS_LOG.debug(log_tag + f"Block limit Port {port_id}.. Skipping.")
                 continue
+            if self._st().is_blocked(bbs_call):
+                continue
             if bbs_fwd_timeout > time.time():
                 # Timeout Check ..
                 #BBS_LOG.debug(log_tag + f"{bbs_call} wait for Timeout. Skipping.")
@@ -1605,6 +1707,9 @@ class BBS:
                     # Timeout Check ..
                     BBS_LOG.debug(log_tag + f"{to_bbs_call} wait for BBS-Timeout.")
                     continue
+                if self._st().is_blocked(to_bbs_call):
+                    BBS_LOG.debug(log_tag + f"{to_bbs_call} forward blocked by the sysop.")
+                    continue
                 if noConnect:
                     BBS_LOG.debug(log_tag + f"{to_bbs_call} no outgoing connect. Skipping.")
                     continue
@@ -1748,6 +1853,10 @@ class BBS:
             # Leave the list first: an error in the cleanup must not keep the FWD icon on (bug report)
             self._fwd_connections.remove(bbs_conn)
             self._update_fwd_alarm()
+            try:
+                self._st().session_end(bbs_conn.get_dest_bbs_call(), getattr(bbs_conn, '_created', 0.0))
+            except Exception as ex:
+                logger.debug(logTag + f'status: {ex!r}')
             try:
                 fwd_header_bids = bbs_conn.get_fwd_header()
                 bbs_call        = bbs_conn.get_dest_bbs_call()
@@ -1900,11 +2009,21 @@ class BBS:
             return True
         return False
 
+    def _path_and_heard(self, msg: dict) -> list:
+        """ Calls on the R: path, plus the stations a passively heard mail was taken from (R37): those have it
+            already, like a BBS on the path. """
+        path_list = get_pathlist_fm_header(msg.get('path', []))
+        try:
+            heard = heard_calls(self._db.bbs_get_in_marks(msg.get('bid_mid', '')))
+        except Exception as ex:
+            BBS_LOG.error(self._logTag + f"Passive marks of {msg.get('bid_mid', '')}: {ex!r}")
+            heard = []
+        return path_list + [c for c in heard if c not in path_list]
+
     # PN #######################################################
     def _get_fwd_bbs_pn(self, msg: dict):
         log_tag = self._logTag + 'Forward Lookup PN> '
         mid             = msg.get('mid',                0)
-        path            = msg.get('path',               [])
         recv_call       = msg.get('receiver',           '')
         recv_bbs        = msg.get('recipient_bbs',      '')
         recv_bbs_call   = msg.get('recipient_bbs_call', '')
@@ -1921,7 +2040,7 @@ class BBS:
             BBS_LOG.warning(log_tag + f"Msg: {mid} - Global Rule - CALL-Rejected/Blocked: {recv_call} global")
             return ''
 
-        path_list = get_pathlist_fm_header(path)
+        path_list = self._path_and_heard(msg)
         # FWD Config Lookup
         for fwd_bbs, fwd_cfg in self._fwd_cfg.items():
             fwd_cfg: dict
@@ -2085,7 +2204,6 @@ class BBS:
         log_tag             = self._logTag + 'Forward Lookup BL> '
         mid                 = msg.get('mid', 0)
         subj                = msg.get('subject', '')
-        path                = msg.get('path', [])
         topic               = msg.get('receiver', '')
         distributor         = msg.get('recipient_bbs', '')
         # F10/B0.9: the GUI writes block_bbs/block_call (default_config), reject_* is only read as legacy
@@ -2102,7 +2220,7 @@ class BBS:
             BBS_LOG.warning(log_tag + f"Msg: {mid} - Global Rule - Topic-Rejected/Blocked: {topic} global")
             return []
 
-        path_list = get_pathlist_fm_header(path)
+        path_list = self._path_and_heard(msg)
         ret       = []
 
         # Prüfen, ob irgendeine BBS-Konfiguration cfg_dist oder cfg_topic enthält
@@ -2449,8 +2567,24 @@ class BBS:
     def is_bid_in_db(self, bid_mid: str):
         if not bid_mid:
             return FWD_RESP_ERR
-        ret = self._db.bbs_check_mid_exists(bid_mid)
+        # PRIO 58a: also BIDs of mails no longer stored (BID table: own and foreign)
+        ret = bool(self._db.bbs_check_mid_exists(bid_mid)) or self._bids().known(bid_mid)
         return FWD_RESP_TAB[ret]    # +/-
+
+    # PRIO 58a: own BIDs from the BID table (bbs/bbs_bid.py)
+    def _bids(self) -> OwnBids:
+        bids = getattr(self, '_own_bids', None)
+        call = str((getattr(self, '_pms_cfg', {}) or {}).get('user', '') or '')
+        if bids is None or bids._db is not self._db or bids._call != call.split('-')[0].upper():
+            bids = self._own_bids = OwnBids(self._db, call)
+        return bids
+
+    def _new_own_bid(self, mid) -> str:
+        return self._bids().new_bid(mid)
+
+    def note_rx_bid(self, bid, msg_ref=None):
+        """ A foreign mail was stored: its BID stays known after the mail is gone """
+        self._bids().note_foreign(bid, msg_ref)
 
     def update_msg(self, msg_struc: dict):
         # Called fm guiBBS_newMSG._save_msg()
@@ -2463,6 +2597,51 @@ class BBS:
     def note_fwd_error(self, bbs_call: str, text: str):
         """ Last forward error for fwd_state() (system schema), memory only """
         self._last_fwd_error = (f"{bbs_call}: {text}"[:80], time.time())
+        self._st().note_error(bbs_call, text)
+
+    # PRIO 58b: status overview and the sysop actions of its partner lines
+    def _st(self) -> BBSStatus:
+        """ The overview model; created on first use for BBS objects built without __init__ (tests) """
+        status = getattr(self, '_status', None)
+        if status is None:
+            status = self._status = BBSStatus()
+        return status
+
+    def get_status_snapshot(self) -> dict:
+        """ Overview from memory (no DB), any thread; cached for 1 s """
+        now = time.time()
+        cached = getattr(self, '_status_snap', None)
+        if cached is not None and now - cached['ts'] < 1.0:
+            return cached
+        snap = self._st().snapshot(self, now)
+        self._status_snap = snap
+        return snap
+
+    def fwd_now(self, bbs_call: str) -> bool:
+        """ Sysop: forward to this partner now (also while blocked or waiting for the timeout) """
+        if bbs_call not in self._fwd_cfg:
+            return False
+        self._st().event('fwd_now', bbs_call, 'forward started by sysop')
+        if bbs_call in self._fwd_BBS_q:
+            self._fwd_BBS_q[bbs_call]['bbs_fwd_timeout'] = time.time()
+        self._status_snap = None
+        return self.start_autoFwd(bbs_call) is not None
+
+    def fwd_block(self, bbs_call: str) -> bool:
+        """ Sysop: no outgoing forward connect to this partner until fwd_unblock (memory only) """
+        if bbs_call not in self._fwd_cfg:
+            return False
+        self._status_snap = None
+        return self._st().block(bbs_call)
+
+    def fwd_unblock(self, bbs_call: str) -> bool:
+        """ Sysop: release the block and the error timeout of this partner """
+        if bbs_call not in self._fwd_cfg:
+            return False
+        released = self._st().unblock(bbs_call)
+        self._status_snap = None
+        self.reset_bbs_timeout_fnc(bbs_call)
+        return released
 
     def fwd_state(self) -> dict:
         """ GUI-35 system schema: cheap state from memory, no DB access, safe from any thread.
@@ -2498,6 +2677,10 @@ class BBS:
 
     ####################################################################################
     # Get it
+    def get_fwd_partner_calls(self) -> list:
+        """ Calls of the configured forward partners, sorted (menu 'Start forward now ...') """
+        return sorted(str(call) for call, cfg in dict(getattr(self, '_fwd_cfg', {}) or {}).items() if cfg)
+
     def get_fwdCfg(self, fwd_bbs_call: str):
         return self._fwd_cfg.get(fwd_bbs_call, {})
 

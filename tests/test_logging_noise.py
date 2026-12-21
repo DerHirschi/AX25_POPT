@@ -2,6 +2,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import errno
 import logging
 import unittest
+from unittest import mock
 
 from fnc import str_fnc
 from ax25.ax25_ports import ax25Port_KISS
@@ -55,29 +56,26 @@ class _Frame:
 
 
 class TestKissTcpTxThrottled(unittest.TestCase):
-    """ L9: a dead KISS TCP device gave 2 ERROR lines per frame plus 2 per failed reinit """
-    def test_one_warning_one_error_per_frame(self):
+    """ L9: a dead KISS TCP device gave 2 ERROR lines per frame plus 2 per failed reinit.
+        X3b (PRIO 39 G1): no inline reinit in _tx_device any more - the driver raises AX25DeviceERROR
+        without a line of its own; the port thread logs the loss once and restarts the device """
+    def test_no_line_per_frame(self):
         from cfg import log_helpers
-        from ax25.ax25Error import AX25DeviceFAIL
+        from ax25.ax25Error import AX25DeviceERROR
         log_helpers._THROTTLE.reset()
         port = ax25Port_KISS.KissTCP.__new__(ax25Port_KISS.KissTCP)
         port.port_id = 5
         port.device = _FailSock()
         port.tnc_protocol = _Proto()
         port._port_param = ('192.0.2.7', 10093)
-
-        def _init():
-            raise OSError('connection refused')
-        port.init = _init
+        port.init = mock.Mock(side_effect=AssertionError('no inline init'))
         with LogCapture('PoPT') as cap:
             for _ in range(3):
-                with self.assertRaises(AX25DeviceFAIL):
+                with self.assertRaises(AX25DeviceERROR):
                     port._tx_device(_Frame())
-        self.assertEqual(len(cap.messages(logging.WARNING)), 1)
-        errors = cap.messages(logging.ERROR)
-        self.assertEqual(len(errors), 3)
-        self.assertNotIn('192.0.2.7', ' '.join(errors))
-
+        self.assertEqual(cap.messages(logging.WARNING), [])
+        self.assertEqual(cap.messages(logging.ERROR), [])
+        port.init.assert_not_called()
 
 if __name__ == '__main__':
     unittest.main()

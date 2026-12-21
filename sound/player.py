@@ -11,6 +11,8 @@ Backends, the first that works is used:
     any         playsound3 if installed (optional fallback)
 External players run as an argument list (no shell) and are killed after MAX_PLAY_TIME.
 Only files below the allowed folders are played (data/sound, the speech folder, system sounds).
+data/sound is looked up in the working folder first, then in the program folder (R1: PoPT started
+from another folder still finds its sounds).
 """
 import os
 import shutil
@@ -20,7 +22,10 @@ import tempfile
 import threading
 import time
 
+import logging
+
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 
 MAX_PLAY_TIME   = 60.0      # s, a player still running after this is killed
 _WAV            = ('.wav',)
@@ -44,6 +49,9 @@ _SYSTEM_SOUND_DIRS = (
     os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'Media'),
 )
 
+# the program folder (parent of sound/), where data/sound comes with PoPT
+PROGRAM_DIR     = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 try:
     from playsound3 import playsound as _playsound3
 except ImportError:
@@ -53,6 +61,28 @@ try:
     import winsound
 except ImportError:
     winsound = None
+
+
+def sound_dirs(root_dir: str) -> list:
+    """ data/sound below root_dir (working folder), then below the program folder; no duplicates """
+    dirs = []
+    for base in (root_dir, PROGRAM_DIR):
+        path = os.path.realpath(os.path.join(base, 'data', 'sound'))
+        if path not in dirs:
+            dirs.append(path)
+    return dirs
+
+
+def sound_file(root_dir: str, name: str) -> str:
+    """ Path of a PoPT sound file: the first data/sound folder that has it; else the first folder
+    (play() then says 'file not found') """
+    name = os.path.basename(str(name).replace('\\', '/').rstrip('/'))
+    dirs = sound_dirs(root_dir)
+    for folder in dirs:
+        path = os.path.join(folder, name)
+        if os.path.isfile(path):
+            return path
+    return os.path.join(dirs[0], name)
 
 
 def speech_dir(create: bool = True) -> str:
@@ -121,8 +151,7 @@ def _wav_duration(path: str) -> float:
 class Player:
     def __init__(self, root_dir: str, platform: str = None):
         self._platform  = platform or sys.platform
-        self._allowed   = [os.path.realpath(os.path.join(root_dir, 'data', 'sound')),
-                           os.path.realpath(speech_dir(create=False))] + \
+        self._allowed   = sound_dirs(root_dir) + [os.path.realpath(speech_dir(create=False))] + \
                           [os.path.realpath(d) for d in _SYSTEM_SOUND_DIRS]
         self._lock      = threading.Lock()
         self._broken    = set()     # programs that failed to start
@@ -152,11 +181,14 @@ class Player:
 
     def play(self, path: str):
         """ Starts playing; returns a handle (is_alive/stop) or None. Never raises. """
+        # R1: both come with every call (rx_beep on every frame): once a minute per file
         if not path or not os.path.isfile(path):
-            logger.warning(f"Sound: file not found: {os.path.basename(str(path))}")
+            log_throttled(logger, logging.WARNING, ('sound_missing', str(path)),
+                          f"Sound: file not found: {os.path.basename(str(path))}")
             return None
         if not self._is_allowed(path):
-            logger.warning(f"Sound: file outside the sound folders refused: {os.path.basename(path)}")
+            log_throttled(logger, logging.WARNING, ('sound_refused', str(path)),
+                          f"Sound: file outside the sound folders refused: {os.path.basename(path)}")
             return None
         ext = os.path.splitext(path)[1].lower()
         if self._platform.startswith('win') and winsound is not None and ext in _WAV:

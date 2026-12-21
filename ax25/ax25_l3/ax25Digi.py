@@ -85,16 +85,48 @@ class AX25DigiConnection:
         """ log prefix: digi call and uid of the caller's first frame """
         return f"DIGI {getattr(self, '_digi_call', '')} {getattr(self, '_digi_key', '')}: "
 
+    def _stat_cfg_fallback(self) -> str:
+        """ Station config both links of the digi borrow (no CLI on them). Neither link ends at a PoPT station:
+            the caller's side is addressed to the target, the onward side comes from the caller. Routing digi:
+            the node station (also when the path names the routing alias, which has no config). Alias (D5): its
+            station. Else the digi call itself, set_station_cfg also tries it without SSID. R34: before, a managed
+            digi under its own call passed no fallback and AX25Conn.__init__ raised ConnectionError ('No Station
+            Config for <target>'): no connect went through. """
+        return str(self._station or self._digi_call)
+
+    def _next_hop(self) -> str:
+        """ Call the onward link sends to: the first via after our digi call, else the target """
+        vias = [str(v) for v in self._ax25_conf.get('via_calls_str', [])]
+        own = str(self._digi_call)
+        if own in vias:
+            rest = vias[vias.index(own) + 1:]
+            if rest:
+                return rest[0]
+        return str(self._ax25_conf.get('to_call_str', ''))
+
+    def _next_hop_axip(self) -> tuple:
+        """ R35 B2: AXIP address of the next hop (user DB, MH). The connection manager looks up via_calls[0]
+            when it gets none: on a digi that is the digi call itself (or an earlier digi), so a digi onward link
+            on an AXIP port failed with 'No AXIP Address'. ('', 0) if unknown: the manager does as before. """
+        mh = getattr(self._port_handler, 'get_MH', None)
+        lookup = getattr(mh, 'get_AXIP_fm_DB_MH', None)
+        if not callable(lookup):
+            return '', 0
+        try:
+            addr = lookup(self._next_hop())
+        except Exception as ex:
+            logger.warning(f"{self._tag}AXIP lookup of {self._next_hop()} failed: {ex!r}")
+            return '', 0
+        return tuple(addr) if addr and addr[0] else ('', 0)
+
     def _init_digi_conn(self, ax25_frame):
         logger.debug(f"{self._tag}set up")
-        # routing digi: the connection ends at no PoPT station, borrow the node call's config (no CLI)
-        self._rx_conn = AX25Conn(ax25_frame, port=self._rx_port,
-                                 stat_cfg_fallback=self._digi_call if self._route else self._station)
-        all_conn =  self._port_handler.get_all_connections()
-        ch_id = 11
-        while ch_id in all_conn:
-            ch_id += 1
-        self._rx_conn.ch_index = ch_id
+        self._rx_conn = AX25Conn(ax25_frame, port=self._rx_port, stat_cfg_fallback=self._stat_cfg_fallback())
+        # R35 B3: no own channel here. The caller's link gets its service channel when it goes into the port
+        # (add_rx_conn_cron -> insert_new_connection_PH, under the manager's lock). Before, it took the first
+        # free one from 11 while not yet listed, the onward link got the same one and the manager moved it (ERROR).
+        # Its SABM in AX25Conn.__init__ took a user channel (1..) as no digi link yet: back to 0 (no channel)
+        self._rx_conn.ch_index = 0
         self._rx_conn.cli.change_cli_state(5)
         self._rx_conn.is_link_remote = False
         self._rx_conn.cli_remote = False
@@ -123,7 +155,7 @@ class AX25DigiConnection:
                 axip_add=tuple(self._route.get('axip', ('', 0))),
                 exclusive=True,
                 is_service=True,
-                stat_cfg_fallback=self._digi_call,
+                stat_cfg_fallback=self._stat_cfg_fallback(),
             )
         else:
             if self._conf_short_via:
@@ -140,9 +172,10 @@ class AX25DigiConnection:
                 own_call=self._ax25_conf.get('from_call_str', ''),
                 via_calls=self._ax25_conf.get('via_calls_str', []),  # Auto lookup in MH if not exclusive Mode
                 port_id=tx_port_id,                                  # -1 Auto lookup in MH list
+                axip_add=self._next_hop_axip(),                      # R35 B2: AXIP of the next hop, not via[0]
                 exclusive=True,                                      # True = no lookup in MH list
                 is_service=True,
-                stat_cfg_fallback=self._station,                     # alias: config of its station (R25A)
+                stat_cfg_fallback=self._stat_cfg_fallback(),         # the caller's call has no config (R34)
             )
         if not tx_conn[0]:
             # any other refusal of the onward link (rights, call, AXIP address): DM as well (S10)

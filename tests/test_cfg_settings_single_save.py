@@ -56,7 +56,8 @@ class SingleSaveTest(unittest.TestCase):
 
     def test_window_saves_once(self):
         src = _read(MAIN)
-        self.assertEqual(src.count('POPT_CFG.save_MAIN_CFG_to_file()'), 1)
+        self.assertEqual(src.count('POPT_CFG.request_save()'), 1)      # background writer (R28 S1)
+        self.assertEqual(src.count('POPT_CFG.save_MAIN_CFG_to_file()'), 0)
         self.assertEqual(src.count('POPT_CFG.save_PORT_CFG_to_file()'), 1)
 
 

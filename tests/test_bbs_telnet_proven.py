@@ -43,5 +43,43 @@ class TelnetProven(unittest.TestCase):
         self.assertEqual(self.db.entries['MD3USR'].bbs_pw, 'k3x9qZt7')
 
 
+
+class RealTelnetLogin(unittest.TestCase):
+    """ Review P19R S2 (with DEV-Telnet 2e4ac5c6): the real TelnetPort notes the mode of THIS login on the
+        connection; the BOX CLI on that connection proves the call only for a password login. """
+    import test_telnet_port as _ttp
+    setUp = _ttp.TestTelnetPort.setUp
+    run_port = _ttp.TestTelnetPort.run_port
+    login = _ttp.TestTelnetPort.login
+    PORT_ID = _ttp.TestTelnetPort.PORT_ID
+
+    def box_on(self, conn):
+        from cli_fake import make_cli
+        from ax25.ax25_ports.telnet import telnet_auth
+        db = self.port.popt_handler.userDB
+        entry = db.get_entry(self._ttp.USER, add_new=True)
+        telnet_auth.set_access(entry, telnet_auth.TN_ACCESS_PASSWORD)      # the entry says 'password' today
+        entry.telnet_pw_hash = 'pbkdf2$x'
+        entry.blocked = False
+        c, _ = make_cli('BOX', call=self._ttp.USER)
+        c._connection = conn
+        c._to_call = self._ttp.USER
+        c._user_db = db
+        return c
+
+    def conn(self):
+        return self.port.connections[f'{self._ttp.USER}:{self._ttp.NODE}']
+
+    def test_call_login_proves_nothing(self):
+        self.login(mode='call')
+        c = self.box_on(self.conn())
+        self.assertEqual(c._origin_kind(), 'TELNET')
+        self.assertFalse(c._telnet_call_proven_now())
+
+    def test_password_login_proves_the_call(self):
+        self.login(mode='password')
+        c = self.box_on(self.conn())
+        self.assertTrue(c._telnet_call_proven_now())
+
 if __name__ == '__main__':
     unittest.main()

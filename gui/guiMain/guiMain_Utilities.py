@@ -9,6 +9,7 @@ from fnc.str_fnc import get_strTab, zeilenumbruch_lines, zeilenumbruch
 from gui.guiMsgBoxes import save_file_dialog, open_file_dialog
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
 from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
+from gui.guiMain import menubar_model as mb
 
 
 class GuiUtilities:
@@ -50,6 +51,22 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'APRS wizard: {ex!r}', exc_info=True)
 
+    def _open_converse_wizard(self):
+        """ Settings > Converse assistant (DEV-Wizard W15); imported late like the port wizard. """
+        try:
+            from gui.wizard.converse_app import open_converse_wizard
+            open_converse_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Converse wizard: {ex!r}', exc_info=True)
+
+    def _open_node_wizard(self):
+        """ Settings > Node assistant (DEV-Wizard W10); imported late like the port wizard. """
+        try:
+            from gui.wizard.node_app import open_node_wizard
+            open_node_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Node wizard: {ex!r}', exc_info=True)
+
     def _open_netrom_wizard(self):
         """ Settings > NET/ROM link assistant (DEV-Wizard W6); imported late like the port wizard. """
         try:
@@ -69,231 +86,100 @@ class GuiUtilities:
     # ===================================
     # Main Menu Bar
     def init_menubar(self):
+        """ PRIO 11: the menu bar from gui/guiMain/menubar_model.MENUBAR """
         menubar = tk.Menu(self._main_win, tearoff=False)
         self._main_win.config(menu=menubar)
         self.menubar = menubar              # G6: the view mode hides/shows it
-        #########################################################################
-        # Menü 1 "Verbindungen"
-        MenuVerb = tk.Menu(menubar, tearoff=False)
-        MenuVerb.add_command(label=self._getTabStr('new_conn'), command=self._toplevelMng.open_new_conn_win)
-        MenuVerb.add_command(label=self._getTabStr('disconnect'), command=self._root_cl.disco_conn)
-        MenuVerb.add_separator()
-        MenuVerb.add_command(label=self._getTabStr('disconnect_all'), command=self._root_cl.disco_all)
-        MenuVerb.add_separator()
-        MenuVerb.add_command(label=self._getTabStr('port_unblock_all'),
-                             command=lambda: self._root_cl.set_port_blocking(0) )
-        MenuVerb.add_command(label=self._getTabStr('port_block_ignore_all'),
-                             command=lambda: self._root_cl.set_port_blocking(1))
-        MenuVerb.add_command(label=self._getTabStr('port_block_reject_all'),
-                             command=lambda: self._root_cl.set_port_blocking(2))
-        MenuVerb.add_separator()
-        MenuVerb.add_command(label=self._getTabStr('quit'), command=self._root_cl.quit_popt)
-        menubar.add_cascade(label=self._getTabStr('connections'), menu=MenuVerb, underline=0)
-        #####################################################################
-        # Menü 2 "Bearbeiten"
-        MenuEdit = tk.Menu(menubar, tearoff=False)
-        MenuEdit.add_command(label=self._getTabStr('copy'), command=self._copy_select, underline=0)
-        MenuEdit.add_command(label=self._getTabStr('past'), command=self._clipboard_past, underline=1)
-        MenuEdit.add_separator()
-        MenuEdit.add_command(label=self._getTabStr('past_qso_f_file'), command=self._insert_fm_file,
-                             underline=0)
-        MenuEdit.add_command(label=self._getTabStr('save_qso_to_file'), command=self._save_to_file,
-                             underline=1)
-        MenuEdit.add_command(label=self._getTabStr('qexp_menu'),
-                             command=lambda: self._toplevelMng.open_window('qso_export'))     # G8b
-        MenuEdit.add_command(label=self._getTabStr('save_mon_to_file'), command=self._save_monitor_to_file,
-                             underline=1)
-        MenuEdit.add_separator()
-        MenuEdit.add_command(label=self._getTabStr('clean_qso_win'), command=self._guiChannels.clear_channel_vars,
-                             underline=0)
-        MenuEdit.add_command(label=self._getTabStr('clean_mon_win'), command=self._clear_monitor_data,
-                             underline=0)
-        MenuEdit.add_command(label=self._getTabStr('monf_menu'),                       # GUI-71
-                             command=lambda: self._toplevelMng.open_window('mon_filter'))
-
-        MenuEdit.add_separator()
-        MenuEdit.add_command(label=self._getTabStr('clean_all_qso_win'), command=self._guiChannels.clear_all_Channel_vars,
-                             underline=0)
-        menubar.add_cascade(label=self._getTabStr('edit'), menu=MenuEdit, underline=0)
-        ####################################################################
-        # Menü 3 "Tools"
-        MenuTools = tk.Menu(menubar, tearoff=False)
-        MenuTools.add_command(label="MH", command=self._toplevelMng.open_MH_win, underline=0)
-        MenuTools.add_command(label=self._getTabStr('statistic'),
-                              command=lambda: self._toplevelMng.open_window('PortStat'),
-                              underline=1)
-        MenuTools.add_command(label=self._getTabStr('sy_menu'),                       # SY2 system schema
-                              command=lambda: self._toplevelMng.open_window('system_schema'))
-        MenuTools.add_separator()
-        MenuTools.add_command(label="User-DB Tree",
-                              command=lambda: self._toplevelMng.open_window('userDB_tree'),
-                              underline=0)
-        MenuTools.add_command(label=self._getTabStr('user_db'),
-                              command=lambda: self._toplevelMng.open_user_db_win(),
-                              underline=0)
-        MenuTools.add_separator()
-        MenuTools.add_command(label=self._getTabStr('locator_calc'),
-                              command=lambda: self._toplevelMng.open_window('locator_calc'),
-                              underline=0)
-        MenuTools.add_separator()
-
-        MenuTools.add_command(label="FT-Manager",
-                              command=lambda: self._toplevelMng.open_settings_window('ft_manager'),
-                              underline=0)
-        MenuTools.add_command(label=self._getTabStr('send_file'),
-                              command=lambda: self._toplevelMng.open_window('ft_send'),
-                              underline=0)
-        MenuTools.add_separator()
-        MenuTools.add_command(label=self._getTabStr('linkholder'),
-                              command=lambda: self._toplevelMng.open_settings_window('l_holder'),
-                              underline=0)
-        MenuTools.add_command(label='Pipe-Tool',
-                              command=lambda: self._toplevelMng.open_settings_window('pipe_sett'),
-                              underline=0)
-        MenuTools.add_separator()
-
-        MenuTools.add_command(label='Priv',
-                              command=lambda: self._toplevelMng.open_settings_window('priv_win'),
-                              underline=0)
-        MenuTools.add_separator()
-        MenuTools.add_command(label='PRP-Admin',
-                              command=lambda: self._toplevelMng.open_window('prp_admin'),
-                              underline=0)
-        MenuTools.add_command(label='Dual-Port Monitor',
-                              command=lambda: self._toplevelMng.open_window('dualPort_monitor'),
-                              underline=0)
-        MenuTools.add_command(label=self._getTabStr('mesh_chat'),                     # mesh console (Meshtastic)
-                              command=lambda: self._toplevelMng.open_window('mesh_chat'))
-        MenuTools.add_command(label=self._getTabStr('t2e_term_title'),                # TNC2-EMU terminal (DEV-TNC)
-                              command=lambda: self._toplevelMng.open_window('tnc_term'))
-        MenuTools.add_separator()
-        MenuTools.add_command(label=self._getTabStr('right_level_editor'),
-                              command=lambda: self._toplevelMng.open_window('right_level_editor'),
-                              underline=0)
-        MenuTools.add_command(label=self._getTabStr('sec_menu'),
-                              command=lambda: self._toplevelMng.open_security_win(),
-                              underline=0)
-        MenuTools.add_command(label='Block List',
-                              command=lambda: self._toplevelMng.open_BlockList_win(),
-                              underline=0)
-        MenuTools.add_separator()
-
-        MenuTools.add_command(label='Routing (NET/ROM, INP, FlexNet)',
-                              command=lambda: self._toplevelMng.open_RoutingTab_win(),
-                              underline=0)
-        MenuTools.add_command(label='Kaffèmaschine',
-                              command=lambda: self._root_cl.kaffee(),
-                              underline=0)
-
-        menubar.add_cascade(label=self._getTabStr('tools'), menu=MenuTools, underline=0)
-
-        ###################################################################
-        # Menü 4 Einstellungen
-        MenuSettings = tk.Menu(menubar, tearoff=False)
-
-        MenuSettings.add_command(label=self._getTabStr('settings'),
-                                 command=lambda: self._toplevelMng.open_settings_window('all_sett'),
-                                 underline=0)
-        MenuSettings.add_command(label=self._getTabStr('wz_sc_menu'),
-                                 command=self._open_setup_center,
-                                 underline=0)
-        MenuSettings.add_command(label=self._getTabStr('wz_pw_menu'),
-                                 command=self._open_port_wizard,
-                                 underline=0)
-        MenuSettings.add_command(label=self._getTabStr('wz_bw_menu'),
-                                 command=self._open_beacon_wizard,
-                                 underline=0)
-        MenuSettings.add_command(label=self._getTabStr('wz_aw_menu'),
-                                 command=self._open_aprs_wizard,
-                                 underline=0)
-        MenuSettings.add_command(label=self._getTabStr('wz_nl_menu'),
-                                 command=self._open_netrom_wizard,
-                                 underline=0)
-        MenuSettings.add_separator()
-
-        MenuSettings.add_command(label='Dual-Port',
-                                 command=lambda: self._toplevelMng.open_window('dualPort_settings'),
-                                 underline=0)
+        actions = self._menu_actions()
         view_mode = getattr(self._root_cl, 'view_mode', None)
-        if view_mode is not None:
-            # G6: full screen / menu bar (see gui/guiMain/guiMain_ViewMode.py)
-            MenuSettings.add_separator()
-            MenuSettings.add_checkbutton(label=self._getTabStr('view_fullscreen'), accelerator=ACCEL_FULLSCREEN,
+        for head, items in mb.MENUBAR:
+            menu = tk.Menu(menubar, tearoff=False)
+            for item in items:
+                if item is mb.SEP:
+                    menu.add_separator()
+                elif item == mb.CHECK_VIEW:
+                    if view_mode is None:
+                        continue
+                    # G6: full screen / menu bar (see gui/guiMain/guiMain_ViewMode.py)
+                    menu.add_separator()
+                    menu.add_checkbutton(label=self._getTabStr('view_fullscreen'), accelerator=ACCEL_FULLSCREEN,
                                          variable=view_mode.fullscreen_var, command=view_mode.apply_menu_vars)
-            MenuSettings.add_checkbutton(label=self._getTabStr('view_menubar'), accelerator=ACCEL_MENUBAR,
+                    menu.add_checkbutton(label=self._getTabStr('view_menubar'), accelerator=ACCEL_MENUBAR,
                                          variable=view_mode.menubar_var, command=view_mode.apply_menu_vars)
+                else:
+                    key, action = item[0], item[1]
+                    menu.add_command(label=mb.label(key, self._getTabStr), command=actions[action],
+                                     accelerator=item[2] if len(item) > 2 else '')
+            menubar.add_cascade(label=mb.label(head, self._getTabStr), menu=menu, underline=0)
 
-        menubar.add_cascade(label=self._getTabStr('settings'), menu=MenuSettings, underline=0)
-        ########################################################################
-        # APRS Menu
-        MenuAPRS = tk.Menu(menubar, tearoff=False)
-        MenuAPRS.add_command(label=self._getTabStr('aprs_mon'),
-                             command=lambda: self._toplevelMng.open_window('aprs_mon'),
-                             underline=0)
-        #MenuAPRS.add_command(label="Beacon Tracer", command=self.open_be_tracer_win,
-        #                     underline=0)
-        MenuAPRS.add_separator()
-        MenuAPRS.add_command(label=self._getTabStr('wx_window'),
-                             command=lambda: self._toplevelMng.open_window('wx_win'),
-                             underline=0)
-        MenuAPRS.add_command(label=self._getTabStr('pn_msg'),
-                             command=lambda: self._toplevelMng.open_window('aprs_msg'),
-                             underline=0)
-        MenuAPRS.add_separator()
-        MenuAPRS.add_command(label=self._getTabStr('settings'),
-                             command=lambda: self._toplevelMng.open_settings_window('aprs_sett'),
-                             underline=0)
-        # MenuAPRS.add_separator()
-        menubar.add_cascade(label="APRS", menu=MenuAPRS, underline=0)
-        ################################################################
-        # BBS/PMS
-        MenuBBS = tk.Menu(menubar, tearoff=False)
-        MenuBBS.add_command(label=self._getTabStr('new_msg'),
-                            command=lambda: self._toplevelMng.open_window('pms_new_msg'),
-                            underline=0)
-        MenuBBS.add_command(label=self._getTabStr('msg_center'),
-                            command=lambda: self._toplevelMng.open_window('pms_msg_center'),
-                            underline=0)
-
-        MenuBBS.add_separator()
-        MenuBBS.add_command(label=self._getTabStr('fwd_list'),
-                            command=lambda: self._toplevelMng.open_window('pms_fwq_q'),
-                            underline=0)
-        MenuBBS.add_command(label=self._getTabStr('fwd_path'),
-                            command=lambda: self._toplevelMng.open_window('fwdPath'),
-                            underline=0)
-        MenuBBS.add_separator()
-        """
-        MenuBBS.add_command(label=self._getTabStr('start_fwd'),
-                            command=self._do_pms_fwd,
-                            underline=0)
-        """
-
-        MenuBBS.add_command(label=self._getTabStr('start_auto_fwd'),
-                            command=self._do_pms_autoFWD,
-                            underline=0)
-        MenuBBS.add_separator()
-        """
-        MenuBBS.add_command(label='Old Settings',
-                            command=lambda: self._toplevelMng.open_settings_window('pms_setting'),
-                            underline=0) # pms_all_sett
-        """
-        MenuBBS.add_command(label=self._getTabStr('settings'),
-                            command=lambda: self._toplevelMng.open_settings_window('pms_all_sett'),
-                            underline=0)
-        menubar.add_cascade(label='PMS/BBS', menu=MenuBBS, underline=0)
-        #########################################################################
-        # Menü 5 Hilfe
-        MenuHelp = tk.Menu(menubar, tearoff=False)
-        # MenuHelp.add_command(label="Hilfe", command=lambda: False, underline=0)
-        MenuHelp.add_command(label=self._getTabStr('keybind'),
-                             command=lambda: self._toplevelMng.open_settings_window('keybinds'),
-                             underline=0)
-        MenuHelp.add_separator()
-        MenuHelp.add_command(label=self._getTabStr('about'),
-                             command=lambda: self._toplevelMng.open_settings_window('about'),
-                             underline=0)
-        menubar.add_cascade(label=self._getTabStr('help'), menu=MenuHelp, underline=0)
+    def _menu_actions(self) -> dict:
+        """ action id of menubar_model -> callable (every id of MENUBAR must be here, see the test) """
+        tm = self._toplevelMng
+        win = tm.open_window
+        sett = tm.open_settings_window
+        return {
+            'new_conn':              tm.open_new_conn_win,
+            'disconnect':            self._root_cl.disco_conn,
+            'disconnect_all':        self._root_cl.disco_all,
+            'port_unblock_all':      lambda: self._root_cl.set_port_blocking(0),
+            'port_block_ignore_all': lambda: self._root_cl.set_port_blocking(1),
+            'port_block_reject_all': lambda: self._root_cl.set_port_blocking(2),
+            'quit':                  self._root_cl.quit_popt,
+            'copy':                  self._copy_select,
+            'paste':                 self._clipboard_past,
+            'paste_from_file':       self._insert_fm_file,
+            'save_qso':              self._save_to_file,
+            'qso_export':            lambda: win('qso_export'),                 # G8b
+            'save_monitor':          self._save_monitor_to_file,
+            'clear_qso':             self._guiChannels.clear_channel_vars,
+            'clear_monitor':         self._clear_monitor_data,
+            'clear_all_qso':         self._guiChannels.clear_all_Channel_vars,
+            'show_monitor':          lambda: self._root_cl.switch_channel(0),   # like F12
+            'monitor_filter':        lambda: win('mon_filter'),                 # GUI-71
+            'font_bigger':           self._increase_textsize,
+            'font_smaller':          self._decrease_textsize,
+            'mh':                    tm.open_MH_win,
+            'user_db':               lambda: tm.open_user_db_win(),
+            'user_db_tree':          lambda: win('userDB_tree'),
+            'locator_calc':          lambda: win('locator_calc'),
+            'routing':               lambda: tm.open_RoutingTab_win(),
+            'system_schema':         lambda: win('system_schema'),              # SY2
+            'converse_win':          lambda: tm.open_converse_win(),            # DEV-Converse window
+            'statistic':             lambda: win('PortStat'),
+            'port_group_monitor':    lambda: win('dualPort_monitor'),
+            'prp_admin':             lambda: win('prp_admin'),
+            'mesh_chat':             lambda: win('mesh_chat'),                  # Meshtastic console
+            'ft_manager':            lambda: sett('ft_manager'),
+            'send_file':             lambda: win('ft_send'),
+            'linkholder':            lambda: sett('l_holder'),
+            'pipe_tool':             lambda: sett('pipe_sett'),
+            'priv':                  lambda: sett('priv_win'),
+            'tnc_terminal':          lambda: win('tnc_term'),                   # TNC2-EMU terminal (DEV-TNC)
+            'aprs_monitor':          lambda: win('aprs_mon'),
+            'wx_stations':           lambda: win('wx_win'),
+            'aprs_private_msg':      lambda: win('aprs_msg'),
+            'aprs_settings':         lambda: sett('aprs_sett'),
+            'bbs_new_msg':           lambda: win('pms_new_msg'),
+            'bbs_msg_center':        lambda: win('pms_msg_center'),
+            'bbs_fwd_queue':         lambda: win('pms_fwq_q'),
+            'bbs_fwd_routes':        lambda: win('fwdPath'),
+            'bbs_auto_fwd':          self._do_pms_autoFWD,
+            'bbs_settings':          lambda: sett('pms_all_sett'),
+            'settings':              lambda: sett('all_sett'),
+            'setup_center':          self._open_setup_center,
+            'wizard_port':           self._open_port_wizard,
+            'wizard_beacon':         self._open_beacon_wizard,
+            'wizard_aprs':           self._open_aprs_wizard,
+            'wizard_node':           self._open_node_wizard,
+            'wizard_netrom':         self._open_netrom_wizard,
+            'wizard_converse':       self._open_converse_wizard,
+            'port_group':            lambda: win('port_group'),                 # PRIO 12 / PG-4
+            'right_level_editor':    lambda: win('right_level_editor'),
+            'security':              lambda: tm.open_security_win(),            # tab Calls: was 'Block List'
+            'keybinds':              lambda: sett('keybinds'),
+            'about':                 lambda: sett('about'),
+            'coffee':                lambda: self._root_cl.kaffee(),
+        }
 
     # ===================================
     # R-Click Menu
@@ -651,4 +537,9 @@ class GuiUtilities:
 
     # ===================================
     def _do_pms_autoFWD(self):
-        self._popt_handler.get_bbs().start_man_autoFwd()
+        bbs = self._popt_handler.get_bbs()
+        if bbs is None:         # BBS init failed (DEV-Core STARTREIHENFOLGE P4)
+            return
+        # R34 (DEV-BBS): 'Start forward now ...', all partners preselected = the former 'Start AutoFWD'
+        from gui.bbs_gui.guiBBS_fwd_start import FwdStartDialog
+        FwdStartDialog(self._main_win, bbs)

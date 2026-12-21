@@ -14,6 +14,7 @@ FlexNet (F, ax25_flexnet/flexnet_l3.py).
 """
 from __future__ import annotations
 import functools
+import logging
 import os
 import queue
 import threading
@@ -27,8 +28,10 @@ from ax25.ax25_netrom.l4 import NetRomL4, CONNECTED, LINK_SETUP
 from ax25.ax25_netrom.netrom_l3 import NetRomL3
 from ax25.ax25_netrom.nrr import NetRomNRR
 from cfg.constant import VER, SERVICE_CH_START, CFG_data_path
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
+from core.routing.status_beacon import StatusBeacon
 from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids
 from core.routing.constants import (
     DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
@@ -131,6 +134,7 @@ class RoutingEngine:
         self.flex = FlexNetL3(self)
         self.l3 = NetRomL3(self)
         self.l4 = NetRomL4(self)
+        self.status_beacon = StatusBeacon(self)
         self.nrr = NetRomNRR(self)
         self.check = RouteCheck(self)    # route check / stabilisation (Phase 7)
         self.auto = AutoRoute(self)      # autorouting (TNN L4AUTO) with distance filter
@@ -271,6 +275,7 @@ class RoutingEngine:
             self.links.setup_static_routes()
             self.check.configure(routing.get('check', {}))
             DEBUG_LOG.configure(routing.get('debug', {}))
+            self.status_beacon.configure(routing.get('beacon', {}))
             check_cfg = routing.get('check', {})
             self.history.keep_days = int(check_cfg.get('keep_days', 180))
             self.history.enabled = bool(check_cfg.get('history', True)) and self.popt is not None
@@ -350,6 +355,23 @@ class RoutingEngine:
         if len(digis) > 8:
             return None
         return dict(call=call, peer=best, digis=digis)
+
+    @_busy(lambda: [])
+    def ui_axip_targets(self, port_id: int) -> list:
+        """Port thread: AXIP addresses of the routing links on an AXIP port, for UI frames without an address of their
+        own (STATUS/MAIL beacons ...): TNN sends broadcasts over AXIP to its routes. Fixed and learned links alike,
+        each address once; [] if routing is off or the port has no link with an address."""
+        if not self.enabled:
+            return []
+        with read_lock(self.db, 'ui_axip_targets', PORT_WAIT):
+            peers = [peer for peer in self.db.peers
+                     if peer.port_id == port_id and peer.enabled and not getattr(peer, 'internal', False)]
+        out = []
+        for peer in peers:
+            addr = tuple(self.links.resolve_axip(peer))
+            if addr and addr[0] and addr not in out:
+                out.append(addr)
+        return out
 
     @_busy(lambda: None)
     def digi_route(self, next_call: str):
@@ -827,10 +849,13 @@ class RoutingEngine:
         self.l4.second_tick()
         self.nrr.second_tick()
         self.check.tick()
+        self._guarded('status_beacon', self.status_beacon.tick)
         if second % 10 == 0:
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
             self._guarded('locks', self._locks)     # first-seen times of new locks (10 s resolution)
+        if second % 30 == 0:
+            self._guarded('node_call', self._check_node_call)
         if second % 60 == 0:
             if THENETMOD:
                 self.l3.broadcast_bake()
@@ -1205,7 +1230,9 @@ class RoutingEngine:
             try:
                 linked = bool(to_link(data))
             except Exception as ex:
-                logger.error(f'Routing: L4 session link rx error: {ex}', exc_info=True)
+                # once per minute and error type (a broken link side fails on every L4 frame)
+                log_throttled(logger, logging.ERROR, ('l4_link_rx', type(ex).__name__),
+                              f'Routing: L4 session link rx error: {ex}', exc_info=True)
         self._post_session(session, 'data', (bytes(data), linked))
 
     # ---- session events: worker -> core thread -------------------------------------------------
@@ -1572,6 +1599,7 @@ class RoutingEngine:
                 num_peers=len(self.db.peers), num_nodes=len(self.db.nodes),
                 num_circuits=len(self.l4.active()), check=self.check.counts(),
                 last_change=self.db.changes[-1][0] if self.db.changes else 0.0,
+                **self._link_health(),
             )
         if 'ip' in parts:
             snap['ip'] = self.ip.snapshot()
@@ -1591,6 +1619,34 @@ class RoutingEngine:
         snap['time'] = time.time()
         return snap
 
+    # PRIO 36: status icon of the main window (no logic in the GUI)
+    PROBLEM_GRACE = 180     # s after start without any link up: still starting, no problem yet
+
+    def _link_health(self, now: float = None) -> dict:
+        """Caller holds db.lock. links_up / links_total: enabled configured links to other nodes
+        (no local stations, no own PoPT stations); auto_up: auto links up. problem: None or a short code
+        for a yellow icon - 'not_running' (enabled, worker stopped), 'no_links_up' (no link up,
+        though one should be), 'neighbour_lost' (a link that was up is down again; N- on demand
+        links come and go, they never count as lost)."""
+        now = time.time() if now is None else now
+        links = [p for p in self.db.peers
+                 if p.enabled and not p.internal and p.soll_typ not in (LOCAL, LOCAL_M)]
+        configured = [p for p in links if not p.auto]
+        up = [p for p in configured if p.is_up]
+        problem = None
+        if self.enabled:
+            expected = [p for p in configured if not p.on_demand and (self.links.needs_l2_link(p) or p.contime)]
+            lost = [p for p in configured if p.contime and not p.is_up and not p.on_demand]
+            if not self._running:
+                problem = 'not_running'
+            elif expected and not up and not any(p.auto and p.is_up for p in links) \
+                    and (any(p.contime for p in configured) or now - self._started >= self.PROBLEM_GRACE):
+                problem = 'no_links_up'
+            elif lost:
+                problem = 'neighbour_lost'
+        return dict(links_up=len(up), links_total=len(configured),
+                    auto_up=sum(1 for p in links if p.auto and p.is_up), problem=problem)
+
     def _locks(self) -> dict:
         """Worker (holds db.lock; updates lock_seen): all export, transit and route locks with
         source and time (core/routing/locks.py), plain data. Readers: snapshot part 'locks'."""
@@ -1601,6 +1657,18 @@ class RoutingEngine:
         Same data as the snapshot part 'locks', but changes nothing (first-seen times are only
         read). The GUI never calls this (Tk thread, NETROM-60): it takes the snapshot part."""
         return build_locks(self.db.peers, self.check, self.db, self.lock_seen, observe=False)
+
+    def _check_node_call(self):
+        """Worker, every 30 s: the node station was deleted or is no longer of CLI type NODE while
+        routing runs (station settings do not reload the routing config). Without a station config
+        the routing digi and the L2->L4 bridge cannot take connects (R37 R3, DEV-AX25): reload, the
+        engine then stops with status no_node_call. The reload is the state change, logged once."""
+        from cfg.popt_config import POPT_CFG
+        if not self.node_call or self.node_call in get_node_stations(POPT_CFG):
+            return
+        logger.warning(f'Routing: node station {self.node_call} no longer exists as NODE station, '
+                       f'routing config reloaded')
+        self.load_config()
 
     def _guarded(self, name: str, fnc, *args):
         """Worker: an optional step of the second tick; its error must not stop the steps after

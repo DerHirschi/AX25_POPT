@@ -190,6 +190,10 @@ class PRPremote:
             self._log_stream.close()
         except Exception as ex:
             logger.warning(f"PRP [{self._uid}]: closing the log stream failed: {ex!r}", exc_info=True)
+        try:
+            self._remote_monitor.close()
+        except Exception as ex:
+            logger.warning(f"PRP [{self._uid}]: closing the remote monitor failed: {ex!r}", exc_info=True)
 
     # ===================================================================
     # == Tasker (ax25Conn)

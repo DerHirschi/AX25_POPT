@@ -14,9 +14,11 @@ from datetime import datetime
 from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
+from core.statistics import audit
 from gui.guiToplevelBase import PoPTToplevel
-from gui.plots.statistic.model import COMPARE_MODES, ENTITY_PANEL, OVERVIEW, PERIOD_NAMES, RESOLUTIONS, StatViewModel
-from gui.plots.statistic.panels import ChartPanel, EventsPanel, KpiTiles, TablePanel
+from gui.plots.statistic.model import (AUDIT, COMPARE_MODES, ENTITY_PANEL, FIXED_AREAS, OVERVIEW, PERIOD_NAMES,
+                                       RESOLUTIONS, StatViewModel)
+from gui.plots.statistic.panels import AuditPanel, ChartPanel, EventsPanel, KpiTiles, TablePanel
 from gui.routing.common import palette, theme_background
 
 REFRESH_MS = 30000          # preset periods follow the clock
@@ -24,6 +26,7 @@ POLL_MS = 100               # results from the hub thread
 DEFAULT_ENTITIES = 5        # more entities than this and none chosen: the provider's first ones are preselected
 ICONIC_POLL_MS = 1000       # minimised: results wait in the queue, poll only checks the state
 TIME_FMT = '%d.%m.%Y %H:%M'
+AUDIT_COLORS = {'alarm': 'down', 'warn': 'wait', 'info': 'static'}     # palette names of the severities
 
 
 def get_hub(root_win):
@@ -217,7 +220,7 @@ class StatWindow(PoPTToplevel):
             nav.delete(iid)
         self._reasons = {}
         for area in self.model.nav():
-            if area['available'] and area['id'] != OVERVIEW and not area['views']:
+            if area['available'] and area['id'] not in FIXED_AREAS and not area['views']:
                 continue        # a provider without views (e.g. only overview KPIs): no empty node (APRS>STATISTIK-5)
             tags = () if area['available'] else ('off',)
             nav.insert('', tk.END, iid=area['id'], text=s(area['title_key']), open=True, tags=tags)
@@ -239,7 +242,7 @@ class StatWindow(PoPTToplevel):
             self._update_status()
             return
         self._note = ''
-        if not self.model.select(area, view_id) or (area != OVERVIEW and not view_id):
+        if not self.model.select(area, view_id) or (area not in FIXED_AREAS and not view_id):
             self._sync_nav()                    # area row: show its first view as selected
 
     # ================================================================ period bar
@@ -254,6 +257,9 @@ class StatWindow(PoPTToplevel):
         self._cmp.current(COMPARE_MODES.index(m.compare))
 
     def _model_changed(self, what):
+        if what == 'filter':                # audit filters: same data, other rows
+            self._show_audit()
+            return
         if what == 'view':
             self._note = ''
             self._sync_nav()
@@ -262,7 +268,7 @@ class StatWindow(PoPTToplevel):
 
     def _sync_nav(self):
         """ tree selection follows the model (view chosen in code, zoom history) """
-        current = self.model.area if self.model.area == OVERVIEW else f'{self.model.area}:{self.model.view_id}'
+        current = self.model.area if self.model.area in FIXED_AREAS else f'{self.model.area}:{self.model.view_id}'
         if self._nav.exists(current) and self._nav.selection() != (current,):
             self._nav.selection_set(current)
             self._nav.see(current)
@@ -374,6 +380,9 @@ class StatWindow(PoPTToplevel):
             self._events = EventsPanel(self.body, tr)
             self._events.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 4))
             return
+        if self.model.area == AUDIT:
+            self._build_audit()
+            return
         panels = self.model.panels()
         if not panels:
             ttk.Label(self.body, text=tr('stat_win_no_view')).pack(padx=8, pady=8)
@@ -391,10 +400,17 @@ class StatWindow(PoPTToplevel):
         grid = self._scroll.inner
         row = col = 0
         weights = {}                                # row -> weight (charts 2, tables 1, tiles 0)
+        lone = None                                 # chart alone in the left column of the current row
+
+        def widen():                                # a chart without a neighbour takes the whole row
+            if lone is not None:
+                lone.grid_configure(columnspan=2)
+
         for idx, panel in enumerate(panels):
             refs = panel.get('refs') or []
             if panel.get('type') == 'kpi':
                 if col:
+                    widen()
                     row, col = row + 1, 0
                 widget = KpiTiles(grid, tr)
                 widget.refs = list(refs)            # the view shows only these KPIs of its provider
@@ -403,6 +419,7 @@ class StatWindow(PoPTToplevel):
                 row += 1
             elif panel.get('type') == 'table' and refs and refs[0] in tables:
                 if col:
+                    widen()
                     row, col = row + 1, 0
                 widget = TablePanel(grid, tables[refs[0]], tr)
                 widget.grid(row=row, column=0, columnspan=2, sticky='nsew', padx=3, pady=3)
@@ -412,10 +429,13 @@ class StatWindow(PoPTToplevel):
                 widget = ChartPanel(grid, panel, metrics, tr, on_zoom=self._zoom, tables=tables)
                 widget.grid(row=row, column=col, sticky='nsew', padx=3, pady=3)
                 weights[row] = 2
+                lone = widget if col == 0 else None
                 col += 1
                 if col == 2:
                     row, col = row + 1, 0
             self._widgets[idx] = widget
+        if col:
+            widen()
         for r, weight in weights.items():
             grid.rowconfigure(r, weight=weight)
         grid.columnconfigure(0, weight=1, uniform='col')
@@ -440,6 +460,11 @@ class StatWindow(PoPTToplevel):
             logger.warning(f'Statistics window: {req.kind} for panel {req.panel} not shown: {ex!r}')
 
     def _show_result(self, req, result):
+        if self.model.area == AUDIT:
+            if req.kind == 'audit':
+                self._audit_data = result or {}
+                self._show_audit()
+            return
         if self.model.area == OVERVIEW:
             if req.kind == 'kpis':
                 if req.compare:
@@ -481,6 +506,99 @@ class StatWindow(PoPTToplevel):
                 widget.set_data(keep=True)
         else:
             widget.set_data(result)
+
+    # ================================================================ audit area (PRIO 71)
+    def _build_audit(self):
+        """ filter bar, tiles, events per hour by severity, event list """
+        tr = self._getTabStr
+        m = self.model
+        self._audit_data = None
+        bar = ttk.Frame(self.body)
+        bar.pack(fill=tk.X, padx=4, pady=(4, 2))
+        ttk.Label(bar, text=tr('stat_audit_severity')).pack(side=tk.LEFT, padx=(2, 4))
+        self._sev_vars = {}
+        for sev in audit.AUDIT_SEVERITIES:
+            var = tk.BooleanVar(bar, value=sev in m.ev_severities)
+            ttk.Checkbutton(bar, text=tr(f'stat_audit_sev_{sev}'), variable=var,
+                            command=self._audit_sev_toggled).pack(side=tk.LEFT, padx=2)
+            self._sev_vars[sev] = var
+        self._area_btn = ttk.Menubutton(bar, text=tr('stat_audit_areas'))
+        self._area_menu = tk.Menu(self._area_btn, tearoff=False)
+        self._area_btn.configure(menu=self._area_menu)
+        self._area_btn.pack(side=tk.LEFT, padx=(12, 0))
+        self._area_vars = {}
+        ttk.Label(bar, text=tr('stat_audit_search')).pack(side=tk.LEFT, padx=(12, 4))
+        self._search_var = tk.StringVar(bar, value=m.ev_text)
+        ttk.Entry(bar, textvariable=self._search_var, width=24).pack(side=tk.LEFT)
+        self._since_lbl = ttk.Label(bar, text='', anchor=tk.E)     # 'data only from …' (e.g. logs since start)
+        self._since_lbl.pack(side=tk.RIGHT, padx=4)
+        self._search_var.trace_add('write', lambda *_a: self._call(self.model.set_event_filter, None, ...,
+                                                                     self._search_var.get()))
+        self._audit_tiles = KpiTiles(self.body, tr)
+        self._audit_tiles.pack(fill=tk.X, padx=4)
+        metrics = {sev: {'id': sev, 'title_key': f'stat_audit_sev_{sev}', 'unit': 'count', 'kind': 'counter'}
+                   for sev in audit.AUDIT_SEVERITIES}
+        panel = {'type': 'stacked', 'refs': list(audit.AUDIT_SEVERITIES), 'title_key': 'stat_audit_chart',
+                 'options': {'colors': dict(AUDIT_COLORS)}}
+        self._audit_chart = ChartPanel(self.body, panel, metrics, tr, on_zoom=self._zoom)
+        self._audit_chart.pack(fill=tk.X, padx=4, pady=2)
+        self._widgets[0] = self._audit_chart        # disposed with the panels
+        self._audit_list = AuditPanel(self.body, tr)
+        self._audit_list.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 4))
+
+    def _audit_sev_toggled(self):
+        self._call(self.model.set_event_filter, [s for s, v in self._sev_vars.items() if v.get()])
+
+    def _audit_area_toggled(self):
+        ids = [pid for pid, var in self._area_vars.items() if var.get()]
+        all_or_none = not ids or len(ids) == len(self._area_vars)
+        self._call(self.model.set_event_filter, None, None if all_or_none else ids)
+
+    def _fill_area_menu(self, events):
+        """ one entry per area with events (and every chosen one), 'all' first """
+        tr = self._getTabStr
+        m = self.model
+        ids = audit.areas(events)
+        ids += sorted(a for a in (m.ev_areas or ()) if a not in ids)
+        if ids == list(self._area_vars):
+            for pid, var in self._area_vars.items():
+                var.set(m.ev_areas is None or pid in m.ev_areas)
+            return
+        menu = self._area_menu
+        menu.delete(0, tk.END)
+        menu.add_command(label=tr('stat_audit_all_areas'),
+                         command=lambda: self._call(self.model.set_event_filter, None, None))
+        menu.add_separator()
+        self._area_vars = {}
+        for pid in ids:
+            var = tk.BooleanVar(menu, value=m.ev_areas is None or pid in m.ev_areas)
+            menu.add_checkbutton(label=self._area_titles.get(pid, pid), variable=var,
+                                 command=self._audit_area_toggled)
+            self._area_vars[pid] = var
+
+    def _show_audit(self):
+        """ draw the audit area from the last hub result with the model's filters (Tk thread, no locks) """
+        m = self.model
+        if m is None or m.area != AUDIT or not hasattr(self, '_audit_list'):
+            return
+        data = getattr(self, '_audit_data', None)
+        if data is None:
+            return
+        tr = self._getTabStr
+        events = data.get('events') or []
+        for sev, var in self._sev_vars.items():
+            var.set(sev in m.ev_severities)
+        self._fill_area_menu(events)
+        chosen = audit.filter_events(events, m.ev_severities, m.ev_areas, m.ev_text, tr, self._area_titles)
+        titles = dict(self._area_titles)
+        titles[''] = tr('stat_area_audit')
+        self._audit_tiles.set_data(audit.tiles(events, data.get('notices'), m.ev_areas), None, titles)
+        self._audit_chart.set_data(audit.per_bucket(chosen, m.start, m.end, m.ev_severities))
+        self._audit_list.set_data(chosen, self._area_titles, total=len(events))
+        since = data.get('since') or {}
+        parts = [f"{self._area_titles.get(pid, pid)} {datetime.fromtimestamp(ts).strftime(TIME_FMT)}"
+                 for pid, ts in sorted(since.items(), key=lambda kv: kv[1])]
+        self._since_lbl.configure(text=tr('stat_audit_since').format(', '.join(parts)) if parts else '')
 
     # ================================================================ entity selection
     def _selected_entities(self) -> list:

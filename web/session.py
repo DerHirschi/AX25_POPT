@@ -124,6 +124,13 @@ class SessionStore:
         self.drop(token)
         return self.create(user, role, ip)
 
+    def alive(self, sid_hash: str) -> bool:
+        """ Does the session still exist (not dropped, not expired)? Does not touch it. """
+        now = self._clock()
+        with self._lock:
+            sess = self._sessions.get(sid_hash)
+            return sess is not None and not self._expired(sess, now)
+
     def drop(self, token):
         if not isinstance(token, str) or not token:
             return

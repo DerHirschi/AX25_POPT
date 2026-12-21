@@ -24,6 +24,8 @@ CLI_SYSOP_ONLY_CMDS = {
     'MESH':    CLI_RIGHT_MESH_CONSOLE,      # DEV-Meshtastic
     'EXTPROC': '',                          # DEV-Direwolf, external programs (DIREWOLF>CLI-1)
     'WEBUSER': '',                          # BBS web accounts (PLAN_WEB W2, B-0230)
+    'FT':      '',                          # file transfers; the handler also needs file_sysop (F5.3)
+    'TEXT':    'station_text',              # station text variants (PRIO 52), right ex works for nobody
 }
 CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines of one frame run (flood guard)
 # Security system (cli_cmd_security.py): shows IP addresses of other users -> after the SYS login
@@ -38,6 +40,7 @@ CLI_FUNCTION_RIGHTS = {
     CLI_RIGHT_SECURITY_SYSOP: 'Security ohne SYS: ansehen, sperren und entsperren (security_sysop)',
     CLI_RIGHT_MESH_CONSOLE:   'Mesh-Konsole ohne SYS (mesh_console)',
     'file_sysop':             'Dateibereich: Uploads freigeben (file_sysop)',
+    'station_text':           'Stationstext-Varianten umschalten ohne SYS (station_text)',   # TEXT, PRIO 52
 }
 
 CLI_DEF_CMD_CONV  = ['L', 'H', 'Q', 'U']
@@ -197,6 +200,8 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'UDB',
                      'CONVERS',
                      'FS',
+                     'SHOUT',
+                     'GUEST',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -378,4 +383,5 @@ CLI_RIGHTS_MIGRATION = (
     (4, 'no_login', ['ALTER']),     # BBS login password A PW / A LO (DEV-BBS, PRIO 19, KOORDINATION>BBS-28)
     (5, 'no_login', ['FS']),
     (6, 'no_login', ['WEBCODE']),  # BBS-Web registration by radio (DEV-BBS for DEV-Web, B-0230)
+    (7, 'no_login', ['SHOUT', 'GUEST']),
 )

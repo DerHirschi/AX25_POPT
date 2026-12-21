@@ -21,6 +21,9 @@ from gui.settings.port_settings import tnc2emu_model
 from cfg.constant import KISSDEVICES, MULTI_CH_TNC_DEV, CLI_TYP_NODE
 from gui.settings.port_settings import mesh_model
 from gui.settings.port_settings import direwolf_model
+from gui.settings.port_settings import agw_model
+from gui.settings.port_settings import device_model
+from gui.settings.port_settings import protocol_model
 
 MASTER_PREFIX = 'Multiport(Master-Port): '
 SLAVE_PREFIX = 'Multiport(Slave): '
@@ -131,6 +134,9 @@ def groups_of(choice: str) -> set:
     groups = set(GROUPS[kind_of(choice)])
     if 'kiss' in groups and not kiss_button_enabled(choice):
         groups.discard('kiss')
+    if agw_model.shows(choice):
+        groups.add(agw_model.GROUP)         # PRIO 39 G6: AGW port, flow control
+    groups |= device_model.groups(choice)   # R34: serial lines, device restart
     return groups
 
 
@@ -198,6 +204,9 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         telnet=telnet_form(cfg.get('parm_telnet', {})),
         mesh=mesh_model.mesh_form_of(cfg),
         direwolf=direwolf_model.dw_form_of(cfg),
+        agw=agw_model.form_of(cfg),
+        device=device_model.form_of(cfg),
+        protocol=protocol_model.form_of(cfg),
         tnc2emu=tnc2emu_model.tnc2emu_form(cfg.get('parm_tnc2emu', {})),
     )
 
@@ -330,6 +339,11 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         new['parm_telnet'] = telnet_cfg
         new.update(FIXED_PORT_PARAMS)
         new['parm_StationCalls'] = [telnet_cfg['station']] if telnet_cfg['station'] else []
+    if agw_model.shows(choice):
+        agw_model.apply_to_cfg(new, form.get('agw', {}), errors)
+    device_model.apply_to_cfg(new, cfg, form.get('device', device_model.form_of(cfg)), errors, choice)
+    if protocol_model.shows(groups_of(choice)):      # R35: EAX.25, DAMA
+        protocol_model.apply_to_cfg(new, cfg, form.get('protocol', protocol_model.form_of(cfg)), errors)
     if kind in mesh_model.KINDS:
         mesh_model.apply_to_cfg(new, form, errors, kind)
     if kind == direwolf_model.KIND:
@@ -507,3 +521,33 @@ def log_rows(get, entries, limit: int = 1000) -> list:
                      get(EVENT_KEYS[kind]) if kind in EVENT_KEYS else kind,
                      str(entry.get('c') or '-'), str(entry.get('ip') or '-'), event_detail(get, entry), tag))
     return rows
+
+
+def _same(a, b) -> bool:
+    """ equal also when one side is a tuple and the other a list (JSON) """
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    return a == b
+
+
+def mask_changes(base: dict, new: dict) -> dict:
+    """ PRIO 17 P1b: {key: value} of new that differ from base. base = collect() of the unchanged form, so
+    defaults collect() fills in (keys the stored config lacks, tuple vs list) are no change. """
+    return {key: value for key, value in new.items() if key not in base or not _same(base[key], value)}
+
+
+def keys_of_groups(groups) -> set:
+    """ PRIO 17 P1b: config keys the field groups of device_model/agw_model write (R34, 45a, G6). The PRP
+    admin form refuses changes of these keys when their group is not shown remotely (local device matters
+    such as the TNC probe). """
+    keys = set()
+    for _field, key, group in device_model._BOOL_FIELDS:
+        if group in groups:
+            keys.add(key)
+    if device_model.GROUP_DEVICE in groups:
+        keys.add('parm_dev_backoff_max')
+    if agw_model.GROUP in groups:
+        keys |= set(agw_model.DEFAULTS)
+    return keys

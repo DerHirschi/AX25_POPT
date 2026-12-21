@@ -1,5 +1,8 @@
 """
 TNC2 emulator port GUI texts (DEV-TNC T8), merged into cfg/string_tab.STR_TABLE.
+Also the AGWPE part of the port settings (PRIO 39 G6, prefix t2e_agw_: DEV-TNC texts in the port window) and
+the device part (R34: t2e_serial_apply_lines, t2e_dev_*, t2e_kiss_smack_tip) and the EAX.25 / DAMA part
+(R35: _PROTO below, every language).
 
 Prefix t2e_. Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand; the other nine languages fall back to the English text until they are translated
@@ -125,10 +128,1171 @@ _DE_EN = {
                          'KISS does not work in this window. Connect a KISS program for it.'),
     't2e_term_locked': ('Der Port ist im Modus {}. Das Fenster bedient nur den Terminalmodus.',
                         'The port is in {} mode. This window only works in terminal mode.'),
+    # ------------------------------------------------------------ port settings, AGWPE (PRIO 39 G6)
+    't2e_agw_port': ('AGW-Port:', 'AGW port:'),
+    't2e_agw_port_tip': ('-1 (ab Werk): senden auf AGW-Port 0, Frames aller AGW-Ports annehmen, wie bisher. '
+                          'Ab 0: senden auf diesem AGW-Port und nur dessen Frames annehmen. Für ein Soundmodem '
+                          'mit mehreren Funkkanälen je Kanal einen PoPT-Port anlegen.',
+                          '-1 (default): send on AGW port 0 and take the frames of every AGW port, as before. '
+                          'From 0: send on this AGW port and take only its frames. For a soundmodem with several '
+                          'radio channels create one PoPT port per channel.'),
+    't2e_agw_flow': ('Flusskontrolle (y)', 'Flow control (y)'),
+    't2e_agw_flow_tip': ('Gibt keine Frames an den Server, solange dort so viele wie „Höchstens offen“ auf den '
+                          'Funk warten (Abfrage „y“). T1 läuft dabei weiter; bei langem Stau bricht eine '
+                          'Verbindung nach N2 × T1 ab. Mit DAMA-Master auf diesem Port pausiert auch der Master; '
+                          'verzögerte Antworten der Slaves können dann als „keine Antwort“ zählen. Antwortet der '
+                          'Server 5 s nicht auf „y“, schaltet PoPT die Flusskontrolle für diese Verbindung ab '
+                          '(Warnung im Log). Ab Werk aus.',
+                          'Hands no frames to the server while as many as "Max. outstanding" wait for the air '
+                          "there ('y' query). T1 keeps running; a long jam drops a link after N2 x T1. With a DAMA "
+                          'master on this port the master pauses too; delayed slave answers may then count as '
+                          '"no answer". If the server does not answer \'y\' for 5 s, PoPT switches the flow '
+                          'control off for this connection (warning in the log). Off by default.'),
+    't2e_agw_outstanding': ('Höchstens offen:', 'Max. outstanding:'),
+    # R34: device settings of a port (gui/settings/port_settings/device_model.py)
+    't2e_serial_apply_lines': ('Leitungen setzen', 'Apply lines'),
+    't2e_serial_apply_lines_tip': ('Ab Werk aus: unter Linux und Windows setzt PoPT DTR, RTS und XON/XOFF nicht, '
+                                   'es gilt die Vorgabe des Treibers, wie bisher. An: die Haken DTR, RTS und '
+                                   'XON/XOFF werden beim Öffnen gesetzt. Unter macOS werden sie immer gesetzt.',
+                                   'Off by default: on Linux and Windows PoPT does not set DTR, RTS and XON/XOFF, '
+                                   'the driver default applies, as before. On: the DTR, RTS and XON/XOFF boxes '
+                                   'are applied when the port opens. On macOS they are always applied.'),
+    't2e_dev_reconnect': ('Gerät neu öffnen', 'Reopen device'),
+    't2e_dev_reconnect_tip': ('Ab Werk an: Bricht die Verbindung zum Gerät ab (TNC, Soundmodem, '
+                              'Kernel-Interface), öffnet PoPT es wieder, mit wachsender Pause. Bestehende '
+                              'Verbindungen bleiben stehen. Aus: der Port bleibt nach einem Abbruch zu.',
+                              'On by default: if the link to the device breaks (TNC, soundmodem, kernel '
+                              'interface), PoPT opens it again, with a growing pause. Existing links stay. '
+                              'Off: the port stays closed after a break.'),
+    't2e_dev_backoff': ('Längste Pause (s):', 'Longest pause (s):'),
+    't2e_dev_backoff_tip': ('Die Pausen zwischen den Versuchen wachsen 1, 2, 5, 10, 30 s. Ein kleinerer Wert '
+                            'kürzt sie (5 = höchstens 5 s). Ab Werk 30, erlaubt 1 bis 30.',
+                            'The pauses between attempts grow 1, 2, 5, 10, 30 s. A smaller value cuts them '
+                            '(5 = at most 5 s). Default 30, allowed 1 to 30.'),
+    't2e_kiss_smack_tip': ('SMACK = KISS mit Prüfsumme (CRC). auto (ab Werk): PoPT sendet mit CRC, sobald der '
+                           'TNC so sendet. on: PoPT beginnt sofort mit CRC, nur für TNCs, die SMACK können. '
+                           'off: nie mit CRC senden.',
+                           'SMACK = KISS with checksum (CRC). auto (default): PoPT sends with CRC as soon as '
+                           'the TNC does. on: PoPT starts with CRC at once, only for TNCs that know SMACK. '
+                           'off: never send with CRC.'),
 }
 
-# other languages: (NL, FR, CZ, PL, PT, IT, RU, UA, ESP) - none yet, English is used
+# other languages: (NL, FR, CZ, PL, PT, IT, RU, UA, ESP); keys missing here fall back to English
 _TR_TNC2EMU = {}
+
+# R35: EAX.25 / DAMA part of the port settings (gui/settings/port_settings/protocol_model.py), every language:
+# (DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+_PROTO = {
+    't2e_grp_protocol': ("EAX.25 / DAMA",) * 11,
+    't2e_proto_expert': ("Expertenwerte zeigen", "Show expert values", "Expertwaarden tonen",
+                         "Afficher les valeurs expert", "Zobrazit expertní hodnoty", "Pokaż wartości eksperckie",
+                         "Mostrar valores avançados", "Mostra valori esperti", "Показать экспертные значения",
+                         "Показати експертні значення", "Mostrar valores expertos"),
+    't2e_grp_eax': ("EAX.25",) * 11,
+    't2e_grp_dama_slave': ("DAMA-Slave", "DAMA slave", "DAMA-slave", "DAMA esclave", "DAMA slave", "DAMA slave",
+                           "DAMA escravo", "DAMA slave", "DAMA-ведомый", "DAMA-ведений", "DAMA esclavo"),
+    't2e_grp_dama_master': ("DAMA-Master", "DAMA master", "DAMA-master", "DAMA maître", "DAMA master",
+                            "DAMA master", "DAMA mestre", "DAMA master", "DAMA-мастер", "DAMA-майстер",
+                            "DAMA maestro"),
+    # -- EAX.25
+    't2e_eax_mode': ("EAX.25-Modus", "EAX.25 mode", "EAX.25-modus", "Mode EAX.25", "Režim EAX.25", "Tryb EAX.25",
+                     "Modo EAX.25", "Modalità EAX.25", "Режим EAX.25", "Режим EAX.25", "Modo EAX.25"),
+    't2e_eax_mode_tip': (
+        "Modulo 128 (SABME). Ein ankommendes SABM wird immer angenommen. Auf einem DAMA-Master-Port gilt immer „nie“.",
+        "Modulo 128 (SABME). An incoming SABM is always accepted. On a DAMA master port “never” always applies.",
+        "Modulo 128 (SABME). Een binnenkomende SABM wordt altijd geaccepteerd. Op een DAMA-masterpoort geldt altijd "
+        "“nooit”.",
+        "Modulo 128 (SABME). Un SABM entrant est toujours accepté. Sur un port maître DAMA, « jamais » s'applique "
+        "toujours.",
+        "Modulo 128 (SABME). Příchozí SABM je vždy přijat. Na portu DAMA master platí vždy „nikdy“.",
+        "Modulo 128 (SABME). Przychodzący SABM jest zawsze przyjmowany. Na porcie DAMA master zawsze obowiązuje "
+        "„nigdy”.",
+        "Módulo 128 (SABME). Um SABM recebido é sempre aceite. Numa porta mestre DAMA aplica-se sempre “nunca”.",
+        "Modulo 128 (SABME). Un SABM in arrivo è sempre accettato. Su una porta master DAMA vale sempre “mai”.",
+        "Модуль 128 (SABME). Входящий SABM принимается всегда. На порту DAMA-мастера всегда действует «никогда».",
+        "Модуль 128 (SABME). Вхідний SABM приймається завжди. На порту DAMA-майстра завжди діє «ніколи».",
+        "Módulo 128 (SABME). Un SABM entrante se acepta siempre. En un puerto maestro DAMA siempre rige “nunca”."),
+    't2e_eax_mode_off': ("nie", "never", "nooit", "jamais", "nikdy", "nigdy", "nunca", "mai", "никогда", "ніколи",
+                         "nunca"),
+    't2e_eax_mode_accept': ("nur wenn Gegenstelle", "only if the peer starts", "alleen als tegenstation begint",
+                            "si la station distante commence", "jen když začne protistanice",
+                            "tylko gdy zacznie stacja zdalna", "só se a estação remota começar",
+                            "solo se inizia la stazione remota", "только если начинает корреспондент",
+                            "лише якщо починає кореспондент", "solo si empieza la estación remota"),
+    't2e_eax_mode_try': ("bevorzugt", "preferred", "voorkeur", "préféré", "preferováno", "preferowany", "preferido",
+                         "preferito", "предпочтительно", "переважно", "preferido"),
+    't2e_eax_mode_only': ("nur EAX", "EAX only", "alleen EAX", "EAX seulement", "jen EAX", "tylko EAX", "só EAX",
+                          "solo EAX", "только EAX", "лише EAX", "solo EAX"),
+    't2e_eax_maxframe': ("MaxFrame EAX (k)",) * 11,
+    't2e_eax_maxframe_tip': (
+        "Unbestätigte I-Frames je Verbindung bei Modulo 128. Ab Werk 32.",
+        "Unacknowledged I frames per link at modulo 128. Default 32.",
+        "Onbevestigde I-frames per verbinding bij modulo 128. Standaard 32.",
+        "Trames I non acquittées par liaison en modulo 128. Par défaut 32.",
+        "Nepotvrzené I-rámce na spojení při modulo 128. Výchozí 32.",
+        "Niepotwierdzone ramki I na połączenie przy modulo 128. Domyślnie 32.",
+        "Tramas I não confirmadas por ligação em módulo 128. Predefinição 32.",
+        "Trame I non confermate per collegamento con modulo 128. Predefinito 32.",
+        "Неподтверждённые I-кадры на соединение при модуле 128. По умолчанию 32.",
+        "Непідтверджені I-кадри на з’єднання при модулі 128. Типово 32.",
+        "Tramas I sin confirmar por enlace con módulo 128. Por defecto 32."),
+    't2e_eax_fallback_tries': ("SABME-Versuche", "SABME tries", "SABME-pogingen", "Essais SABME", "Pokusy SABME",
+                               "Próby SABME", "Tentativas SABME", "Tentativi SABME", "Попытки SABME", "Спроби SABME",
+                               "Intentos SABME"),
+    't2e_eax_fallback_tries_tip': (
+        "Bei „bevorzugt“: so viele SABME (je T1), dann ruft PoPT mit SABM. Ab Werk 2.",
+        "With “preferred”: this many SABME (one T1 each), then PoPT calls with SABM. Default 2.",
+        "Bij “voorkeur”: zoveel SABME (elk één T1), daarna roept PoPT met SABM. Standaard 2.",
+        "Avec « préféré » : autant de SABME (un T1 chacun), puis PoPT appelle avec SABM. Par défaut 2.",
+        "Při „preferováno“: tolik SABME (každý jeden T1), pak PoPT volá s SABM. Výchozí 2.",
+        "Przy „preferowany”: tyle SABME (każdy jeden T1), potem PoPT wywołuje SABM. Domyślnie 2.",
+        "Com “preferido”: tantos SABME (um T1 cada), depois o PoPT chama com SABM. Predefinição 2.",
+        "Con “preferito”: tanti SABME (un T1 ciascuno), poi PoPT chiama con SABM. Predefinito 2.",
+        "При «предпочтительно»: столько SABME (по одному T1), затем PoPT вызывает с SABM. По умолчанию 2.",
+        "При «переважно»: стільки SABME (по одному T1), потім PoPT викликає з SABM. Типово 2.",
+        "Con “preferido”: tantos SABME (un T1 cada uno), luego PoPT llama con SABM. Por defecto 2."),
+    't2e_eax_burst_max_s': ("Längster I-Frame-Block (s)", "Longest I frame block (s)", "Langste I-frameblok (s)",
+                            "Bloc de trames I max (s)", "Nejdelší blok I-rámců (s)", "Najdłuższy blok ramek I (s)",
+                            "Bloco de tramas I máximo (s)", "Blocco di trame I massimo (s)",
+                            "Самый длинный блок I-кадров (с)", "Найдовший блок I-кадрів (с)",
+                            "Bloque de tramas I máximo (s)"),
+    't2e_eax_burst_max_s_tip': (
+        "Längste Sendezeit eines Blocks von I-Frames am Stück. Ab Werk 10 s.",
+        "Longest air time of one block of I frames. Default 10 s.",
+        "Langste zendtijd van één blok I-frames. Standaard 10 s.",
+        "Durée d'émission maximale d'un bloc de trames I. Par défaut 10 s.",
+        "Nejdelší doba vysílání jednoho bloku I-rámců. Výchozí 10 s.",
+        "Najdłuższy czas nadawania jednego bloku ramek I. Domyślnie 10 s.",
+        "Tempo de emissão máximo de um bloco de tramas I. Predefinição 10 s.",
+        "Tempo di trasmissione massimo di un blocco di trame I. Predefinito 10 s.",
+        "Наибольшее время передачи одного блока I-кадров. По умолчанию 10 с.",
+        "Найбільший час передавання одного блоку I-кадрів. Типово 10 с.",
+        "Tiempo de emisión máximo de un bloque de tramas I. Por defecto 10 s."),
+    't2e_eax_dm_fallback': ("Bei DM sofort SABM", "SABM at once on DM", "Bij DM direct SABM",
+                            "SABM immédiat sur DM", "Při DM ihned SABM", "Przy DM od razu SABM",
+                            "Com DM, SABM de imediato", "Con DM subito SABM", "При DM сразу SABM",
+                            "При DM одразу SABM", "Con DM, SABM de inmediato"),
+    't2e_eax_dm_fallback_tip': (
+        "Bei „bevorzugt“: Antwortet die Gegenstelle auf SABME mit DM, ruft PoPT sofort mit SABM. Ab Werk an.",
+        "With “preferred”: if the peer answers SABME with DM, PoPT calls with SABM at once. On by default.",
+        "Bij “voorkeur”: antwoordt het tegenstation op SABME met DM, dan roept PoPT direct met SABM. Standaard aan.",
+        "Avec « préféré » : si la station distante répond DM à SABME, PoPT appelle aussitôt avec SABM. Activé par "
+        "défaut.",
+        "Při „preferováno“: odpoví-li protistanice na SABME s DM, PoPT ihned volá s SABM. Výchozí zapnuto.",
+        "Przy „preferowany”: gdy stacja zdalna odpowie na SABME przez DM, PoPT od razu wywołuje SABM. Domyślnie "
+        "włączone.",
+        "Com “preferido”: se a estação remota responder DM ao SABME, o PoPT chama de imediato com SABM. Ligado por "
+        "predefinição.",
+        "Con “preferito”: se la stazione remota risponde DM a SABME, PoPT chiama subito con SABM. Attivo per default.",
+        "При «предпочтительно»: если корреспондент отвечает на SABME кадром DM, PoPT сразу вызывает с SABM. По "
+        "умолчанию вкл.",
+        "При «переважно»: якщо кореспондент відповідає на SABME кадром DM, PoPT одразу викликає з SABM. Типово увімк.",
+        "Con “preferido”: si la estación remota responde DM a SABME, PoPT llama de inmediato con SABM. Activado por "
+        "defecto."),
+    't2e_eax_xid': ("XID senden", "Send XID", "XID verzenden", "Envoyer XID", "Posílat XID", "Wysyłaj XID",
+                    "Enviar XID", "Invia XID", "Отправлять XID", "Надсилати XID", "Enviar XID"),
+    't2e_eax_xid_tip': (
+        "Nach UA auf eigenes SABME die eigenen Werte per XID melden. Wer XID mit FRMR oder DM ablehnt, bekommt keins "
+        "mehr. Ab Werk an.",
+        "After UA to our SABME, report our values with XID. Stations that refuse XID with FRMR or DM get none again. "
+        "On by default.",
+        "Na UA op eigen SABME de eigen waarden met XID melden. Wie XID met FRMR of DM weigert, krijgt er geen meer. "
+        "Standaard aan.",
+        "Après UA à notre SABME, annoncer nos valeurs par XID. Qui refuse XID par FRMR ou DM n'en reçoit plus. Activé "
+        "par défaut.",
+        "Po UA na vlastní SABME oznámit vlastní hodnoty přes XID. Kdo XID odmítne s FRMR nebo DM, už žádné nedostane. "
+        "Výchozí zapnuto.",
+        "Po UA na własne SABME podać własne wartości przez XID. Kto odrzuci XID przez FRMR lub DM, nie dostanie go "
+        "więcej. Domyślnie włączone.",
+        "Após UA ao nosso SABME, comunicar os nossos valores por XID. Quem recusar XID com FRMR ou DM não recebe mais. "
+        "Ligado por predefinição.",
+        "Dopo UA al nostro SABME, comunicare i nostri valori con XID. Chi rifiuta XID con FRMR o DM non ne riceve più. "
+        "Attivo per default.",
+        "После UA на наш SABME сообщить свои значения через XID. Кто отклоняет XID кадром FRMR или DM, больше его не "
+        "получит. По умолчанию вкл.",
+        "Після UA на наш SABME повідомити свої значення через XID. Хто відхиляє XID кадром FRMR або DM, більше його "
+        "не отримає. Типово увімк.",
+        "Tras UA a nuestro SABME, comunicar nuestros valores con XID. Quien rechace XID con FRMR o DM no recibe más. "
+        "Activado por defecto."),
+    # -- DAMA slave
+    't2e_dama_slave_mode': ("DAMA-Slave", "DAMA slave", "DAMA-slave", "DAMA esclave", "DAMA slave", "DAMA slave",
+                            "DAMA escravo", "DAMA slave", "DAMA-ведомый", "DAMA-ведений", "DAMA esclavo"),
+    't2e_dama_slave_mode_tip': (
+        "aus (ab Werk): normales CSMA. feste Master: nur die eingetragenen Master gelten. automatisch: ein Master gilt, "
+        "wenn er genug DAMA-Frames sendet und uns geantwortet hat. Mit Master sendet PoPT nur, wenn er pollt.",
+        "off (default): normal CSMA. fixed masters: only the listed masters count. automatic: a master counts when it "
+        "sends enough DAMA frames and has answered us. With a master PoPT sends only when polled.",
+        "uit (standaard): normaal CSMA. vaste masters: alleen de ingevoerde masters tellen. automatisch: een master "
+        "telt als hij genoeg DAMA-frames zendt en ons heeft geantwoord. Met master zendt PoPT alleen als hij pollt.",
+        "arrêt (défaut) : CSMA normal. maîtres fixes : seuls les maîtres listés comptent. automatique : un maître "
+        "compte s'il envoie assez de trames DAMA et nous a répondu. Avec un maître, PoPT n'émet que s'il est "
+        "interrogé.",
+        "vyp (výchozí): běžné CSMA. pevní mastři: platí jen zapsaní mastři. automaticky: master platí, když vysílá "
+        "dost rámců DAMA a odpověděl nám. S masterem PoPT vysílá jen na výzvu.",
+        "wył. (domyślnie): zwykłe CSMA. stali mastery: liczą się tylko wpisani mastery. automatycznie: master liczy "
+        "się, gdy wysyła dość ramek DAMA i nam odpowiedział. Z masterem PoPT nadaje tylko po odpytaniu.",
+        "desligado (predefinição): CSMA normal. mestres fixos: só contam os mestres indicados. automático: um mestre "
+        "conta se enviar tramas DAMA suficientes e nos tiver respondido. Com mestre, o PoPT só emite quando "
+        "sondado.",
+        "spento (predefinito): CSMA normale. master fissi: valgono solo i master elencati. automatico: un master vale "
+        "se invia abbastanza trame DAMA e ci ha risposto. Con un master PoPT trasmette solo quando interrogato.",
+        "выкл (по умолчанию): обычный CSMA. фиксированные мастера: учитываются только указанные. автоматически: "
+        "мастер учитывается, если шлёт достаточно DAMA-кадров и ответил нам. С мастером PoPT передаёт только по "
+        "опросу.",
+        "вимк (типово): звичайний CSMA. фіксовані майстри: враховуються лише вказані. автоматично: майстер "
+        "враховується, якщо надсилає досить DAMA-кадрів і відповів нам. З майстром PoPT передає лише за "
+        "опитуванням.",
+        "apagado (por defecto): CSMA normal. maestros fijos: solo cuentan los maestros indicados. automático: un "
+        "maestro cuenta si envía suficientes tramas DAMA y nos ha respondido. Con maestro, PoPT solo emite cuando "
+        "lo sondean."),
+    't2e_dama_slave_mode_off': ("aus", "off", "uit", "arrêt", "vyp", "wył.", "desligado", "spento", "выкл", "вимк",
+                                "apagado"),
+    't2e_dama_slave_mode_fixed': ("feste Master", "fixed masters", "vaste masters", "maîtres fixes", "pevní mastři",
+                                  "stali mastery", "mestres fixos", "master fissi", "фиксированные мастера",
+                                  "фіксовані майстри", "maestros fijos"),
+    't2e_dama_slave_mode_auto': ("automatisch", "automatic", "automatisch", "automatique", "automaticky",
+                                 "automatycznie", "automático", "automatico", "автоматически", "автоматично",
+                                 "automático"),
+    't2e_dama_masters': ("Master-Rufzeichen", "Master calls", "Master-roepnamen", "Indicatifs des maîtres",
+                         "Značky masterů", "Znaki masterów", "Indicativos dos mestres", "Nominativi dei master",
+                         "Позывные мастеров", "Позивні майстрів", "Indicativos de maestros"),
+    't2e_dama_masters_tip': (
+        "Rufzeichen mit SSID, durch Leerzeichen oder Komma getrennt; der erste ist der bevorzugte.",
+        "Calls with SSID, separated by spaces or commas; the first is preferred.",
+        "Roepnamen met SSID, gescheiden door spaties of komma's; de eerste heeft voorkeur.",
+        "Indicatifs avec SSID, séparés par espaces ou virgules ; le premier est préféré.",
+        "Značky se SSID oddělené mezerou nebo čárkou; první je preferovaný.",
+        "Znaki z SSID, oddzielone spacją lub przecinkiem; pierwszy jest preferowany.",
+        "Indicativos com SSID, separados por espaços ou vírgulas; o primeiro é o preferido.",
+        "Nominativi con SSID, separati da spazi o virgole; il primo è il preferito.",
+        "Позывные с SSID через пробел или запятую; первый — предпочтительный.",
+        "Позивні з SSID через пробіл або кому; перший — пріоритетний.",
+        "Indicativos con SSID, separados por espacios o comas; el primero es el preferido."),
+    't2e_dama_min_frames': ("Mindestzahl Frames", "Minimum frames", "Minimum aantal frames", "Trames minimum",
+                            "Minimum rámců", "Minimum ramek", "Mínimo de tramas", "Trame minime", "Минимум кадров",
+                            "Мінімум кадрів", "Mínimo de tramas"),
+    't2e_dama_min_frames_tip': (
+        "So viele DAMA-Frames muss ein Master im Zeitfenster senden. Ab Werk 3.",
+        "A master must send this many DAMA frames within the window. Default 3.",
+        "Zoveel DAMA-frames moet een master binnen het venster zenden. Standaard 3.",
+        "Nombre de trames DAMA qu'un maître doit émettre dans la fenêtre. Par défaut 3.",
+        "Tolik rámců DAMA musí master v okně vyslat. Výchozí 3.",
+        "Tyle ramek DAMA master musi wysłać w oknie. Domyślnie 3.",
+        "Um mestre tem de enviar este número de tramas DAMA na janela. Predefinição 3.",
+        "Un master deve inviare tante trame DAMA nella finestra. Predefinito 3.",
+        "Столько DAMA-кадров мастер должен передать в окне. По умолчанию 3.",
+        "Стільки DAMA-кадрів майстер має передати у вікні. Типово 3.",
+        "Un maestro debe enviar tantas tramas DAMA en la ventana. Por defecto 3."),
+    't2e_dama_window_s': ("Zeitfenster (s)", "Window (s)", "Venster (s)", "Fenêtre (s)", "Okno (s)", "Okno (s)",
+                          "Janela (s)", "Finestra (s)", "Окно (с)", "Вікно (с)", "Ventana (s)"),
+    't2e_dama_window_s_tip': (
+        "Zeitfenster für die Mindestzahl Frames. Ab Werk 60 s.", "Window for the minimum frames. Default 60 s.",
+        "Venster voor het minimum aantal frames. Standaard 60 s.", "Fenêtre pour le minimum de trames. Par défaut 60 s.",
+        "Okno pro minimum rámců. Výchozí 60 s.", "Okno dla minimum ramek. Domyślnie 60 s.",
+        "Janela para o mínimo de tramas. Predefinição 60 s.", "Finestra per le trame minime. Predefinito 60 s.",
+        "Окно для минимума кадров. По умолчанию 60 с.", "Вікно для мінімуму кадрів. Типово 60 с.",
+        "Ventana para el mínimo de tramas. Por defecto 60 s."),
+    't2e_dama_lost_s': ("Master verloren nach (s)", "Master lost after (s)", "Master verloren na (s)",
+                        "Maître perdu après (s)", "Master ztracen po (s)", "Master utracony po (s)",
+                        "Mestre perdido após (s)", "Master perso dopo (s)", "Мастер потерян через (с)",
+                        "Майстра втрачено через (с)", "Maestro perdido tras (s)"),
+    't2e_dama_lost_s_tip': (
+        "So lange kein Frame vom Master: zurück zu CSMA oder zum nächsten Master. Ab Werk 120 s.",
+        "No frame from the master for this long: back to CSMA or to the next master. Default 120 s.",
+        "Zo lang geen frame van de master: terug naar CSMA of naar de volgende master. Standaard 120 s.",
+        "Aucune trame du maître pendant ce temps : retour en CSMA ou au maître suivant. Par défaut 120 s.",
+        "Tak dlouho žádný rámec od mastera: zpět na CSMA nebo k dalšímu masteru. Výchozí 120 s.",
+        "Tak długo brak ramki od mastera: powrót do CSMA lub do następnego mastera. Domyślnie 120 s.",
+        "Sem tramas do mestre durante este tempo: volta a CSMA ou ao mestre seguinte. Predefinição 120 s.",
+        "Nessuna trama dal master per questo tempo: ritorno a CSMA o al master successivo. Predefinito 120 s.",
+        "Нет кадров от мастера столько времени: назад к CSMA или к следующему мастеру. По умолчанию 120 с.",
+        "Немає кадрів від майстра стільки часу: назад до CSMA або до наступного майстра. Типово 120 с.",
+        "Sin tramas del maestro durante este tiempo: vuelta a CSMA o al siguiente maestro. Por defecto 120 s."),
+    't2e_dama_back_s': ("Zurück zum bevorzugten nach (s)", "Back to preferred after (s)",
+                        "Terug naar voorkeur na (s)", "Retour au préféré après (s)", "Zpět k preferovanému po (s)",
+                        "Powrót do preferowanego po (s)", "Voltar ao preferido após (s)",
+                        "Ritorno al preferito dopo (s)", "Возврат к предпочтительному через (с)",
+                        "Повернення до пріоритетного через (с)", "Volver al preferido tras (s)"),
+    't2e_dama_back_s_tip': (
+        "Nach dieser Zeit wechselt PoPT zurück zu einem weiter vorn eingetragenen Master. Ab Werk 300 s.",
+        "After this time PoPT goes back to a master listed further up. Default 300 s.",
+        "Na deze tijd gaat PoPT terug naar een master die hoger in de lijst staat. Standaard 300 s.",
+        "Après ce délai, PoPT revient à un maître placé plus haut dans la liste. Par défaut 300 s.",
+        "Po této době se PoPT vrátí k masteru zapsanému výše. Výchozí 300 s.",
+        "Po tym czasie PoPT wraca do mastera wpisanego wyżej. Domyślnie 300 s.",
+        "Após este tempo o PoPT volta a um mestre mais acima na lista. Predefinição 300 s.",
+        "Dopo questo tempo PoPT torna a un master più in alto nella lista. Predefinito 300 s.",
+        "Через это время PoPT возвращается к мастеру выше по списку. По умолчанию 300 с.",
+        "Через цей час PoPT повертається до майстра вище у списку. Типово 300 с.",
+        "Tras este tiempo PoPT vuelve a un maestro situado más arriba en la lista. Por defecto 300 s."),
+    # -- DAMA master
+    't2e_dama_master': ("Als DAMA-Master arbeiten", "Work as DAMA master", "Als DAMA-master werken",
+                        "Fonctionner en maître DAMA", "Pracovat jako DAMA master", "Pracuj jako DAMA master",
+                        "Funcionar como mestre DAMA", "Funziona come master DAMA", "Работать DAMA-мастером",
+                        "Працювати DAMA-майстром", "Funcionar como maestro DAMA"),
+    't2e_dama_master_tip': (
+        "Ab Werk aus. An: PoPT bestimmt als Master, wann die Stationen auf diesem Kanal senden dürfen. Nur mit "
+        "Einverständnis der Nutzer des Kanals. Ein eingeschalteter DAMA-Slave hat Vorrang. EAX.25 ist auf dem Port "
+        "dann aus.",
+        "Off by default. On: PoPT as master decides when the stations on this channel may send. Only with the consent "
+        "of the users of the channel. A DAMA slave mode that is on wins. EAX.25 is off on the port then.",
+        "Standaard uit. Aan: PoPT bepaalt als master wanneer de stations op dit kanaal mogen zenden. Alleen met "
+        "instemming van de gebruikers van het kanaal. Een ingeschakelde DAMA-slave heeft voorrang. EAX.25 is dan uit "
+        "op de poort.",
+        "Désactivé par défaut. Activé : PoPT, en maître, décide quand les stations de ce canal peuvent émettre. "
+        "Seulement avec l'accord des utilisateurs du canal. Un mode esclave DAMA actif a priorité. EAX.25 est alors "
+        "désactivé sur le port.",
+        "Výchozí vyp. Zap: PoPT jako master určuje, kdy smějí stanice na tomto kanálu vysílat. Jen se souhlasem "
+        "uživatelů kanálu. Zapnutý DAMA slave má přednost. EAX.25 je pak na portu vypnuto.",
+        "Domyślnie wył. Wł.: PoPT jako master decyduje, kiedy stacje na tym kanale mogą nadawać. Tylko za zgodą "
+        "użytkowników kanału. Włączony DAMA slave ma pierwszeństwo. EAX.25 jest wtedy na porcie wyłączone.",
+        "Desligado por predefinição. Ligado: o PoPT, como mestre, decide quando as estações deste canal podem emitir. "
+        "Só com o consentimento dos utilizadores do canal. Um modo escravo DAMA ligado tem prioridade. O EAX.25 fica "
+        "então desligado na porta.",
+        "Spento per default. Acceso: PoPT come master decide quando le stazioni di questo canale possono trasmettere. "
+        "Solo con il consenso degli utenti del canale. Un DAMA slave attivo ha la precedenza. EAX.25 è allora spento "
+        "sulla porta.",
+        "По умолчанию выкл. Вкл: PoPT как мастер решает, когда станциям этого канала можно передавать. Только с "
+        "согласия пользователей канала. Включённый DAMA-ведомый имеет приоритет. EAX.25 на порту тогда выключен.",
+        "Типово вимк. Увімк: PoPT як майстер вирішує, коли станціям цього каналу можна передавати. Лише за згодою "
+        "користувачів каналу. Увімкнений DAMA-ведений має пріоритет. EAX.25 на порту тоді вимкнено.",
+        "Apagado por defecto. Encendido: PoPT, como maestro, decide cuándo pueden emitir las estaciones de este canal. "
+        "Solo con el consentimiento de los usuarios del canal. Un modo esclavo DAMA activo tiene prioridad. EAX.25 "
+        "queda entonces apagado en el puerto."),
+    't2e_dama_master_on': (
+        "DAMA-Master an: PoPT steuert den Kanal. EAX.25 ist auf diesem Port aus.",
+        "DAMA master on: PoPT controls the channel. EAX.25 is off on this port.",
+        "DAMA-master aan: PoPT stuurt het kanaal. EAX.25 is uit op deze poort.",
+        "Maître DAMA actif : PoPT pilote le canal. EAX.25 est désactivé sur ce port.",
+        "DAMA master zap: PoPT řídí kanál. EAX.25 je na tomto portu vypnuto.",
+        "DAMA master wł.: PoPT steruje kanałem. EAX.25 jest na tym porcie wyłączone.",
+        "Mestre DAMA ligado: o PoPT controla o canal. O EAX.25 está desligado nesta porta.",
+        "Master DAMA acceso: PoPT controlla il canale. EAX.25 è spento su questa porta.",
+        "DAMA-мастер вкл: PoPT управляет каналом. EAX.25 на этом порту выключен.",
+        "DAMA-майстер увімк: PoPT керує каналом. EAX.25 на цьому порту вимкнено.",
+        "Maestro DAMA activo: PoPT controla el canal. EAX.25 está apagado en este puerto."),
+    't2e_dama_master_slave_wins': (
+        "DAMA-Master wirkt nicht: der DAMA-Slave-Modus ist an und hat Vorrang.",
+        "DAMA master has no effect: the DAMA slave mode is on and wins.",
+        "DAMA-master werkt niet: de DAMA-slavemodus staat aan en heeft voorrang.",
+        "Le maître DAMA est sans effet : le mode esclave DAMA est actif et a priorité.",
+        "DAMA master nepůsobí: režim DAMA slave je zapnutý a má přednost.",
+        "DAMA master nie działa: tryb DAMA slave jest włączony i ma pierwszeństwo.",
+        "O mestre DAMA não tem efeito: o modo escravo DAMA está ligado e tem prioridade.",
+        "Il master DAMA non ha effetto: la modalità DAMA slave è attiva e ha la precedenza.",
+        "DAMA-мастер не действует: режим DAMA-ведомого включён и имеет приоритет.",
+        "DAMA-майстер не діє: режим DAMA-веденого увімкнено, він має пріоритет.",
+        "El maestro DAMA no tiene efecto: el modo esclavo DAMA está activo y tiene prioridad."),
+    't2e_dama_tout_s': ("Pause nach Poll (s)", "Pause after poll (s)", "Pauze na poll (s)",
+                        "Pause après interrogation (s)", "Pauza po výzvě (s)", "Przerwa po odpytaniu (s)",
+                        "Pausa após sondagem (s)", "Pausa dopo il poll (s)", "Пауза после опроса (с)",
+                        "Пауза після опитування (с)", "Pausa tras sondeo (s)"),
+    't2e_dama_tout_s_tip': (
+        "Stille nach einem Poll, bevor der nächste Nutzer dran ist. Ab Werk 1 s.",
+        "Silence after a poll before the next user. Default 1 s.",
+        "Stilte na een poll voordat de volgende gebruiker aan de beurt is. Standaard 1 s.",
+        "Silence après une interrogation avant l'utilisateur suivant. Par défaut 1 s.",
+        "Ticho po výzvě, než přijde na řadu další uživatel. Výchozí 1 s.",
+        "Cisza po odpytaniu przed kolejnym użytkownikiem. Domyślnie 1 s.",
+        "Silêncio após uma sondagem antes do utilizador seguinte. Predefinição 1 s.",
+        "Silenzio dopo un poll prima dell'utente successivo. Predefinito 1 s.",
+        "Тишина после опроса перед следующим пользователем. По умолчанию 1 с.",
+        "Тиша після опитування перед наступним користувачем. Типово 1 с.",
+        "Silencio tras un sondeo antes del siguiente usuario. Por defecto 1 s."),
+    't2e_dama_max_prio': ("Längster Poll-Abstand (s)", "Longest poll interval (s)", "Langste poll-interval (s)",
+                          "Intervalle d'interrogation max (s)", "Nejdelší interval výzev (s)",
+                          "Najdłuższy odstęp odpytań (s)", "Intervalo de sondagem máximo (s)",
+                          "Intervallo di poll massimo (s)", "Наибольший интервал опроса (с)",
+                          "Найбільший інтервал опитування (с)", "Intervalo de sondeo máximo (s)"),
+    't2e_dama_max_prio_tip': (
+        "Längster Abstand zwischen zwei Polls eines Nutzers ohne Daten. Ab Werk 15 s.",
+        "Longest interval between two polls of a user without data. Default 15 s.",
+        "Langste tijd tussen twee polls van een gebruiker zonder data. Standaard 15 s.",
+        "Intervalle maximal entre deux interrogations d'un utilisateur sans données. Par défaut 15 s.",
+        "Nejdelší interval mezi dvěma výzvami uživatele bez dat. Výchozí 15 s.",
+        "Najdłuższy odstęp między dwoma odpytaniami użytkownika bez danych. Domyślnie 15 s.",
+        "Intervalo máximo entre duas sondagens de um utilizador sem dados. Predefinição 15 s.",
+        "Intervallo massimo tra due poll di un utente senza dati. Predefinito 15 s.",
+        "Наибольший интервал между опросами пользователя без данных. По умолчанию 15 с.",
+        "Найбільший інтервал між опитуваннями користувача без даних. Типово 15 с.",
+        "Intervalo máximo entre dos sondeos de un usuario sin datos. Por defecto 15 s."),
+    't2e_dama_idle_after_s': ("Ruhend nach (s)", "Idle after (s)", "Inactief na (s)", "Inactif après (s)",
+                              "Nečinný po (s)", "Bezczynny po (s)", "Inativo após (s)", "Inattivo dopo (s)",
+                              "Неактивен через (с)", "Неактивний через (с)", "Inactivo tras (s)"),
+    't2e_dama_idle_after_s_tip': (
+        "So lange keine Daten in beide Richtungen: der Nutzer gilt als ruhend. Ab Werk 600 s.",
+        "No data both ways for this long: the user counts as idle. Default 600 s.",
+        "Zo lang geen data in beide richtingen: de gebruiker geldt als inactief. Standaard 600 s.",
+        "Aucune donnée dans les deux sens pendant ce temps : l'utilisateur est inactif. Par défaut 600 s.",
+        "Tak dlouho žádná data oběma směry: uživatel je nečinný. Výchozí 600 s.",
+        "Tak długo brak danych w obu kierunkach: użytkownik jest bezczynny. Domyślnie 600 s.",
+        "Sem dados nos dois sentidos durante este tempo: o utilizador fica inativo. Predefinição 600 s.",
+        "Nessun dato in entrambe le direzioni per questo tempo: l'utente è inattivo. Predefinito 600 s.",
+        "Нет данных в обе стороны столько времени: пользователь считается неактивным. По умолчанию 600 с.",
+        "Немає даних в обидва боки стільки часу: користувач вважається неактивним. Типово 600 с.",
+        "Sin datos en ambos sentidos durante este tiempo: el usuario queda inactivo. Por defecto 600 s."),
+    't2e_dama_idle_poll_s': ("Poll-Abstand ruhend (s)", "Poll interval idle (s)", "Poll-interval inactief (s)",
+                             "Interrogation si inactif (s)", "Interval výzev nečinných (s)",
+                             "Odstęp odpytań bezczynnych (s)", "Intervalo de sondagem inativo (s)",
+                             "Intervallo di poll inattivo (s)", "Интервал опроса неактивных (с)",
+                             "Інтервал опитування неактивних (с)", "Intervalo de sondeo inactivo (s)"),
+    't2e_dama_idle_poll_s_tip': (
+        "Ruhende Nutzer werden nur so oft gepollt. Ab Werk 60 s.",
+        "Idle users are polled only this often. Default 60 s.",
+        "Inactieve gebruikers worden slechts zo vaak gepolld. Standaard 60 s.",
+        "Les utilisateurs inactifs ne sont interrogés qu'à cet intervalle. Par défaut 60 s.",
+        "Nečinní uživatelé dostávají výzvu jen takto často. Výchozí 60 s.",
+        "Bezczynni użytkownicy są odpytywani tylko tak często. Domyślnie 60 s.",
+        "Os utilizadores inativos só são sondados com este intervalo. Predefinição 60 s.",
+        "Gli utenti inattivi sono interrogati solo con questo intervallo. Predefinito 60 s.",
+        "Неактивных пользователей опрашивают только с этим интервалом. По умолчанию 60 с.",
+        "Неактивних користувачів опитують лише з цим інтервалом. Типово 60 с.",
+        "Los usuarios inactivos solo se sondean con este intervalo. Por defecto 60 s."),
+    't2e_dama_pause_every_s': ("Connect-Pause alle (s)", "Connect pause every (s)", "Connect-pauze elke (s)",
+                               "Pause de connexion toutes les (s)", "Pauza pro spojení každých (s)",
+                               "Przerwa na połączenia co (s)", "Pausa para ligações a cada (s)",
+                               "Pausa per connessioni ogni (s)", "Пауза для соединений каждые (с)",
+                               "Пауза для з’єднань кожні (с)", "Pausa para conexiones cada (s)"),
+    't2e_dama_pause_every_s_tip': (
+        "So oft eine stille Pause für neue Verbindungen. 0 = keine. Ab Werk 30 s.",
+        "This often a silent pause for new connects. 0 = none. Default 30 s.",
+        "Zo vaak een stille pauze voor nieuwe verbindingen. 0 = geen. Standaard 30 s.",
+        "À cet intervalle, une pause silencieuse pour de nouvelles connexions. 0 = aucune. Par défaut 30 s.",
+        "Takto často tichá pauza pro nová spojení. 0 = žádná. Výchozí 30 s.",
+        "Tak często cicha przerwa na nowe połączenia. 0 = brak. Domyślnie 30 s.",
+        "Com este intervalo, uma pausa silenciosa para novas ligações. 0 = nenhuma. Predefinição 30 s.",
+        "Con questo intervallo una pausa silenziosa per nuove connessioni. 0 = nessuna. Predefinito 30 s.",
+        "С этим интервалом тихая пауза для новых соединений. 0 = нет. По умолчанию 30 с.",
+        "З цим інтервалом тиха пауза для нових з’єднань. 0 = немає. Типово 30 с.",
+        "Con este intervalo, una pausa silenciosa para nuevas conexiones. 0 = ninguna. Por defecto 30 s."),
+    't2e_dama_n2': ("Polls ohne Antwort", "Polls without answer", "Polls zonder antwoord",
+                    "Interrogations sans réponse", "Výzvy bez odpovědi", "Odpytania bez odpowiedzi",
+                    "Sondagens sem resposta", "Poll senza risposta", "Опросы без ответа",
+                    "Опитування без відповіді", "Sondeos sin respuesta"),
+    't2e_dama_n2_tip': (
+        "So viele Polls ohne Antwort, dann wird die Verbindung getrennt. Ab Werk 10.",
+        "This many polls without an answer, then the link is dropped. Default 10.",
+        "Zoveel polls zonder antwoord, dan wordt de verbinding verbroken. Standaard 10.",
+        "Après autant d'interrogations sans réponse, la liaison est coupée. Par défaut 10.",
+        "Tolik výzev bez odpovědi, pak se spojení ukončí. Výchozí 10.",
+        "Tyle odpytań bez odpowiedzi, potem połączenie jest rozłączane. Domyślnie 10.",
+        "Após tantas sondagens sem resposta, a ligação é cortada. Predefinição 10.",
+        "Dopo tanti poll senza risposta il collegamento viene chiuso. Predefinito 10.",
+        "После стольких опросов без ответа соединение разрывается. По умолчанию 10.",
+        "Після стількох опитувань без відповіді з’єднання розривається. Типово 10.",
+        "Tras tantos sondeos sin respuesta, se corta el enlace. Por defecto 10."),
+    't2e_dama_max_poll_violations': ("Senden ohne Poll: trennen nach", "Sending unpolled: drop after",
+                                     "Zenden zonder poll: verbreken na", "Émission non sollicitée : couper après",
+                                     "Vysílání bez výzvy: odpojit po", "Nadawanie bez odpytania: rozłącz po",
+                                     "Emissão sem sondagem: cortar após", "Trasmissione senza poll: chiudi dopo",
+                                     "Передача без опроса: разрыв после", "Передавання без опитування: розрив після",
+                                     "Emisión sin sondeo: cortar tras"),
+    't2e_dama_max_poll_violations_tip': (
+        "Nutzer, die ohne Poll senden, nach so vielen Verstößen trennen. 0 = nur zählen (ab Werk).",
+        "Drop users that send without a poll after this many violations. 0 = only count (default).",
+        "Gebruikers die zonder poll zenden na zoveel overtredingen verbreken. 0 = alleen tellen (standaard).",
+        "Couper les utilisateurs qui émettent sans interrogation après autant d'infractions. 0 = compter seulement "
+        "(défaut).",
+        "Uživatele vysílající bez výzvy odpojit po tolika porušeních. 0 = jen počítat (výchozí).",
+        "Rozłączaj użytkowników nadających bez odpytania po tylu naruszeniach. 0 = tylko licz (domyślnie).",
+        "Cortar utilizadores que emitem sem sondagem após tantas infrações. 0 = só contar (predefinição).",
+        "Chiudere gli utenti che trasmettono senza poll dopo tante violazioni. 0 = solo contare (predefinito).",
+        "Отключать пользователей, передающих без опроса, после стольких нарушений. 0 = только считать (по "
+        "умолчанию).",
+        "Відключати користувачів, що передають без опитування, після стількох порушень. 0 = лише рахувати (типово).",
+        "Cortar a los usuarios que emiten sin sondeo tras tantas infracciones. 0 = solo contar (por defecto)."),
+    't2e_dama_mc_rotation': ("Eine Verbindung je Station und Runde", "One link per station and round",
+                             "Eén verbinding per station en ronde", "Une liaison par station et par tour",
+                             "Jedno spojení na stanici a kolo", "Jedno połączenie na stację i rundę",
+                             "Uma ligação por estação e ronda", "Un collegamento per stazione e giro",
+                             "Одно соединение на станцию за круг", "Одне з’єднання на станцію за коло",
+                             "Un enlace por estación y ronda"),
+    't2e_dama_mc_rotation_tip': (
+        "Hat eine Station mehrere Verbindungen, kommt je Runde nur eine dran. Ab Werk an.",
+        "If a station has several links, only one gets a turn per round. On by default.",
+        "Heeft een station meerdere verbindingen, dan komt er per ronde maar één aan de beurt. Standaard aan.",
+        "Si une station a plusieurs liaisons, une seule passe par tour. Activé par défaut.",
+        "Má-li stanice více spojení, přijde v každém kole na řadu jen jedno. Výchozí zapnuto.",
+        "Gdy stacja ma kilka połączeń, w każdej rundzie obsługiwane jest tylko jedno. Domyślnie włączone.",
+        "Se uma estação tiver várias ligações, só uma é atendida por ronda. Ligado por predefinição.",
+        "Se una stazione ha più collegamenti, solo uno viene servito per giro. Attivo per default.",
+        "Если у станции несколько соединений, за круг обслуживается только одно. По умолчанию вкл.",
+        "Якщо станція має кілька з’єднань, за коло обслуговується лише одне. Типово увімк.",
+        "Si una estación tiene varios enlaces, solo uno tiene turno por ronda. Activado por defecto."),
+    # -- errors
+    't2e_err_float': ("Bitte eine Zahl eingeben.", "Please enter a number.", "Voer een getal in.",
+                      "Veuillez saisir un nombre.", "Zadejte číslo.", "Wpisz liczbę.", "Introduza um número.",
+                      "Inserire un numero.", "Введите число.", "Введіть число.", "Introduzca un número."),
+    't2e_err_call': ("Ungültiges Rufzeichen: {}", "Invalid call: {}", "Ongeldige roepnaam: {}",
+                     "Indicatif invalide : {}", "Neplatná značka: {}", "Nieprawidłowy znak: {}",
+                     "Indicativo inválido: {}", "Nominativo non valido: {}", "Неверный позывной: {}",
+                     "Неправильний позивний: {}", "Indicativo no válido: {}"),
+}
+for _key, _texts in _PROTO.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+# PRIO 35c: TNC terminal window, the other languages (NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+_TR_TNC2EMU.update({
+    't2e_term_title': ("TNC-terminal", "Terminal TNC", "TNC terminál", "Terminal TNC", "Terminal TNC",
+                       "Terminale TNC", "TNC-терминал", "TNC-термінал", "Terminal TNC"),
+    't2e_term_open': ("Terminal openen", "Ouvrir le terminal", "Otevřít terminál", "Otwórz terminal",
+                      "Abrir terminal", "Apri terminale", "Открыть терминал", "Відкрити термінал", "Abrir terminal"),
+    't2e_term_port': ("Poort:", "Port :", "Port:", "Port:", "Porta:", "Porta:", "Порт:", "Порт:", "Puerto:"),
+    't2e_term_connect': ("Verbinden", "Connecter", "Připojit", "Połącz", "Ligar", "Connetti", "Подключить",
+                         "Під’єднати", "Conectar"),
+    't2e_term_disconnect': ("Verbreken", "Déconnecter", "Odpojit", "Rozłącz", "Desligar", "Disconnetti",
+                            "Отключить", "Від’єднати", "Desconectar"),
+    't2e_term_channel': ("Kanaal:", "Canal :", "Kanál:", "Kanał:", "Canal:", "Canale:", "Канал:", "Канал:",
+                         "Canal:"),
+    't2e_term_esc': ("ESC",) * 9,
+    't2e_term_esc_hint': (
+        "ESC: de regel is een TNC-commando (Esc-toets schakelt om)",
+        "ESC : la ligne est une commande TNC (la touche Échap bascule)",
+        "ESC: řádek je příkaz TNC (klávesa Esc přepíná)",
+        "ESC: wiersz jest poleceniem TNC (klawisz Esc przełącza)",
+        "ESC: a linha é um comando TNC (a tecla Esc alterna)",
+        "ESC: la riga è un comando TNC (il tasto Esc commuta)",
+        "ESC: строка — команда TNC (клавиша Esc переключает)",
+        "ESC: рядок — команда TNC (клавіша Esc перемикає)",
+        "ESC: la línea es un comando TNC (la tecla Esc alterna)"),
+    't2e_term_send': ("Verzenden", "Envoyer", "Odeslat", "Wyślij", "Enviar", "Invia", "Отправить", "Надіслати",
+                      "Enviar"),
+    't2e_term_no_ports': ("Er draait geen TNC2-EMU-poort.", "Aucun port TNC2-EMU actif.",
+                          "Neběží žádný port TNC2-EMU.", "Nie działa żaden port TNC2-EMU.",
+                          "Nenhuma porta TNC2-EMU ativa.", "Nessuna porta TNC2-EMU attiva.",
+                          "Нет работающего порта TNC2-EMU.", "Немає робочого порту TNC2-EMU.",
+                          "No hay ningún puerto TNC2-EMU activo."),
+    't2e_term_connected': ("Verbonden met poort {}.", "Connecté au port {}.", "Připojeno k portu {}.",
+                           "Połączono z portem {}.", "Ligado à porta {}.", "Connesso alla porta {}.",
+                           "Подключено к порту {}.", "Під’єднано до порту {}.", "Conectado al puerto {}."),
+    't2e_term_disconnected': ("Niet verbonden.", "Non connecté.", "Nepřipojeno.", "Nie połączono.",
+                              "Não ligado.", "Non connesso.", "Не подключено.", "Не під’єднано.",
+                              "No conectado."),
+    't2e_term_busy': ("Poort {} is bezet: {}", "Le port {} est occupé : {}", "Port {} je obsazen: {}",
+                      "Port {} jest zajęty: {}", "A porta {} está ocupada: {}", "La porta {} è occupata: {}",
+                      "Порт {} занят: {}", "Порт {} зайнятий: {}", "El puerto {} está ocupado: {}"),
+    't2e_term_stopped': ("Poort {} draait niet.", "Le port {} n'est pas actif.", "Port {} neběží.",
+                         "Port {} nie działa.", "A porta {} não está ativa.", "La porta {} non è attiva.",
+                         "Порт {} не работает.", "Порт {} не працює.", "El puerto {} no está activo."),
+    't2e_term_closed': ("Poort {} is gestopt.", "Le port {} a été arrêté.", "Port {} byl ukončen.",
+                        "Port {} został zatrzymany.", "A porta {} foi parada.", "La porta {} è stata fermata.",
+                        "Порт {} остановлен.", "Порт {} зупинено.", "El puerto {} se ha detenido."),
+    't2e_term_full': (
+        "De poort neemt nu niets aan, verzend het nog eens.",
+        "Le port n'accepte rien pour le moment, veuillez renvoyer.",
+        "Port teď nic nepřijímá, odešlete prosím znovu.",
+        "Port teraz nic nie przyjmuje, wyślij ponownie.",
+        "A porta não aceita nada neste momento, envie de novo.",
+        "La porta al momento non accetta nulla, inviare di nuovo.",
+        "Порт сейчас ничего не принимает, отправьте ещё раз.",
+        "Порт зараз нічого не приймає, надішліть ще раз.",
+        "El puerto no acepta nada ahora, envíe de nuevo."),
+    't2e_term_no_host': (
+        "Hostmode werkt niet in dit venster. Sluit daarvoor een hostmode-programma aan.",
+        "Le mode hôte ne fonctionne pas dans cette fenêtre. Connectez pour cela un programme en mode hôte.",
+        "Hostmode v tomto okně nefunguje. Připojte k tomu program pro hostmode.",
+        "Hostmode nie działa w tym oknie. Podłącz do tego program hostmode.",
+        "O modo host não funciona nesta janela. Para isso ligue um programa de modo host.",
+        "Il modo host non funziona in questa finestra. Collegare a tale scopo un programma host mode.",
+        "Режим хоста в этом окне не работает. Для этого подключите программу режима хоста.",
+        "Режим хоста в цьому вікні не працює. Для цього під’єднайте програму режиму хоста.",
+        "El modo host no funciona en esta ventana. Para ello conecte un programa de modo host."),
+    't2e_term_no_kiss': (
+        "KISS werkt niet in dit venster. Sluit daarvoor een KISS-programma aan.",
+        "KISS ne fonctionne pas dans cette fenêtre. Connectez pour cela un programme KISS.",
+        "KISS v tomto okně nefunguje. Připojte k tomu program KISS.",
+        "KISS nie działa w tym oknie. Podłącz do tego program KISS.",
+        "O KISS não funciona nesta janela. Para isso ligue um programa KISS.",
+        "KISS non funziona in questa finestra. Collegare a tale scopo un programma KISS.",
+        "KISS в этом окне не работает. Для этого подключите программу KISS.",
+        "KISS у цьому вікні не працює. Для цього під’єднайте програму KISS.",
+        "KISS no funciona en esta ventana. Para ello conecte un programa KISS."),
+    't2e_term_locked': (
+        "De poort staat in modus {}. Het venster bedient alleen de terminalmodus.",
+        "Le port est en mode {}. La fenêtre ne gère que le mode terminal.",
+        "Port je v režimu {}. Okno obsluhuje jen terminálový režim.",
+        "Port jest w trybie {}. Okno obsługuje tylko tryb terminala.",
+        "A porta está no modo {}. A janela só trabalha no modo terminal.",
+        "La porta è in modalità {}. La finestra gestisce solo la modalità terminale.",
+        "Порт в режиме {}. Окно работает только в режиме терминала.",
+        "Порт у режимі {}. Вікно працює лише в режимі термінала.",
+        "El puerto está en modo {}. La ventana solo trabaja en modo terminal."),
+})
+
+# PRIO 35d: watch the host mode in the TNC terminal window, every language (DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+_TAP = {
+    't2e_term_tap': ("Hostmode mitlesen", "Watch host mode", "Hostmode meelezen", "Suivre le mode hôte",
+                     "Sledovat hostmode", "Podgląd hostmode", "Acompanhar modo host", "Segui modo host",
+                     "Следить за режимом хоста", "Стежити за режимом хоста", "Seguir modo host"),
+    't2e_term_tap_tip': (
+        "Nur lesen: zeigt den Hostmode-Verkehr des gewählten Ports, wenn ein Programm (z. B. ein Node) ihn nutzt. "
+        "Ab Werk aus. Die Mitschrift bleibt im Speicher, nie in Log oder Datei, und wird beim Ausschalten und "
+        "Schließen gelöscht. Sie kann Texte von Nutzern enthalten.",
+        "Read only: shows the host mode traffic of the chosen port while a program (e.g. a node) uses it. Off by "
+        "default. The trace stays in memory, never in a log or file, and is deleted when switched off or closed. "
+        "It can contain texts of users.",
+        "Alleen lezen: toont het hostmode-verkeer van de gekozen poort als een programma (bijv. een node) die "
+        "gebruikt. Standaard uit. De registratie blijft in het geheugen, nooit in log of bestand, en wordt bij "
+        "uitschakelen en sluiten gewist. Ze kan teksten van gebruikers bevatten.",
+        "Lecture seule : affiche le trafic en mode hôte du port choisi lorsqu'un programme (p. ex. un nœud) "
+        "l'utilise. Désactivé par défaut. La trace reste en mémoire, jamais dans un journal ou un fichier, et est "
+        "effacée à la désactivation et à la fermeture. Elle peut contenir des textes d'utilisateurs.",
+        "Jen čtení: zobrazuje provoz hostmode zvoleného portu, když jej používá program (např. node). Výchozí "
+        "vyp. Záznam zůstává v paměti, nikdy v logu ani souboru, a při vypnutí a zavření se smaže. Může "
+        "obsahovat texty uživatelů.",
+        "Tylko odczyt: pokazuje ruch hostmode wybranego portu, gdy używa go program (np. node). Domyślnie wył. "
+        "Zapis zostaje w pamięci, nigdy w logu ani pliku, i jest usuwany przy wyłączeniu i zamknięciu. Może "
+        "zawierać teksty użytkowników.",
+        "Só leitura: mostra o tráfego em modo host da porta escolhida quando um programa (p. ex. um node) a usa. "
+        "Desligado por predefinição. O registo fica em memória, nunca em log ou ficheiro, e é apagado ao desligar "
+        "e ao fechar. Pode conter textos de utilizadores.",
+        "Sola lettura: mostra il traffico in modo host della porta scelta mentre un programma (p. es. un nodo) la "
+        "usa. Spento per default. La traccia resta in memoria, mai in log o file, e viene cancellata allo "
+        "spegnimento e alla chiusura. Può contenere testi degli utenti.",
+        "Только чтение: показывает обмен в режиме хоста выбранного порта, когда его использует программа "
+        "(например, узел). По умолчанию выкл. Запись хранится только в памяти, никогда в логе или файле, и "
+        "удаляется при выключении и закрытии. Может содержать тексты пользователей.",
+        "Лише читання: показує обмін у режимі хоста вибраного порту, коли його використовує програма "
+        "(наприклад, вузол). Типово вимк. Запис зберігається лише в пам’яті, ніколи в лозі чи файлі, і "
+        "видаляється при вимкненні та закритті. Може містити тексти користувачів.",
+        "Solo lectura: muestra el tráfico en modo host del puerto elegido mientras un programa (p. ej. un nodo) lo "
+        "usa. Apagado por defecto. La traza queda en memoria, nunca en log ni archivo, y se borra al apagar y al "
+        "cerrar. Puede contener textos de usuarios."),
+    't2e_term_tap_polls': ("Polls ausblenden", "Hide polls", "Polls verbergen", "Masquer les interrogations",
+                           "Skrýt dotazy", "Ukryj odpytania", "Ocultar sondagens", "Nascondi poll",
+                           "Скрыть опросы", "Приховати опитування", "Ocultar sondeos"),
+    't2e_term_tap_polls_tip': (
+        "Blendet die ständigen G-Abfragen des Programms und leere OK-Antworten aus.",
+        "Hides the program's constant G polls and empty OK answers.",
+        "Verbergt de voortdurende G-polls van het programma en lege OK-antwoorden.",
+        "Masque les interrogations G permanentes du programme et les réponses OK vides.",
+        "Skryje stálé dotazy G programu a prázdné odpovědi OK.",
+        "Ukrywa ciągłe odpytania G programu i puste odpowiedzi OK.",
+        "Oculta as sondagens G constantes do programa e as respostas OK vazias.",
+        "Nasconde i continui poll G del programma e le risposte OK vuote.",
+        "Скрывает постоянные G-опросы программы и пустые ответы OK.",
+        "Приховує постійні G-опитування програми та порожні відповіді OK.",
+        "Oculta los sondeos G constantes del programa y las respuestas OK vacías."),
+    't2e_term_tap_on': ("Hostmode von Port {} wird mitgelesen (nur lesen).",
+                        "Watching the host mode of port {} (read only).",
+                        "Hostmode van poort {} wordt meegelezen (alleen lezen).",
+                        "Suivi du mode hôte du port {} (lecture seule).",
+                        "Sleduje se hostmode portu {} (jen čtení).",
+                        "Podgląd hostmode portu {} (tylko odczyt).",
+                        "A acompanhar o modo host da porta {} (só leitura).",
+                        "Si segue il modo host della porta {} (sola lettura).",
+                        "Слежение за режимом хоста порта {} (только чтение).",
+                        "Стеження за режимом хоста порту {} (лише читання).",
+                        "Siguiendo el modo host del puerto {} (solo lectura)."),
+    't2e_term_tap_wait': ("Port {} ist gerade nicht im Hostmode. Die Mitschrift beginnt, sobald ein Programm "
+                          "JHOST1 sendet.",
+                          "Port {} is not in host mode right now. The trace starts as soon as a program sends "
+                          "JHOST1.",
+                          "Poort {} staat nu niet in hostmode. De registratie begint zodra een programma JHOST1 "
+                          "zendt.",
+                          "Le port {} n'est pas en mode hôte. La trace commence dès qu'un programme envoie JHOST1.",
+                          "Port {} teď není v hostmode. Záznam začne, jakmile program pošle JHOST1.",
+                          "Port {} nie jest teraz w hostmode. Zapis zacznie się, gdy program wyśle JHOST1.",
+                          "A porta {} não está em modo host. O registo começa assim que um programa enviar JHOST1.",
+                          "La porta {} non è in modo host. La traccia inizia appena un programma invia JHOST1.",
+                          "Порт {} сейчас не в режиме хоста. Запись начнётся, как только программа пошлёт JHOST1.",
+                          "Порт {} зараз не в режимі хоста. Запис почнеться, щойно програма надішле JHOST1.",
+                          "El puerto {} no está en modo host. La traza empieza en cuanto un programa envíe JHOST1."),
+    't2e_term_tap_off': ("Mitlesen beendet, Mitschrift gelöscht.", "Watching ended, trace deleted.",
+                         "Meelezen beëindigd, registratie gewist.", "Suivi terminé, trace effacée.",
+                         "Sledování ukončeno, záznam smazán.", "Podgląd zakończony, zapis usunięty.",
+                         "Acompanhamento terminado, registo apagado.", "Monitoraggio terminato, traccia cancellata.",
+                         "Слежение завершено, запись удалена.", "Стеження завершено, запис видалено.",
+                         "Seguimiento terminado, traza borrada."),
+}
+for _key, _texts in _TAP.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+# PRIO 45a: probe the TNC when the port opens (port window), every language (DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+_PROBE = {
+    't2e_tnc_probe': ("TNC beim Öffnen prüfen", "Probe the TNC when opening", "TNC bij openen controleren",
+                      "Sonder le TNC à l'ouverture", "Při otevření zjistit TNC", "Sprawdź TNC przy otwarciu",
+                      "Verificar o TNC ao abrir", "Verifica il TNC all'apertura", "Проверять TNC при открытии",
+                      "Перевіряти TNC під час відкриття", "Comprobar el TNC al abrir"),
+    't2e_tnc_probe_tip': (
+        "Ab Werk aus. An: PoPT fragt beim Öffnen, in welchem Modus der TNC steht und welche Firmware er hat "
+        "(TheFirmware, TAPR-artig), und zeigt das Ergebnis hier. Die Probe sendet erst ^C ^C ^C mit Pausen "
+        "(Kommandomodus), nie eine leere Zeile: der TNC sendet dabei nichts auf Funk. Für TNCs mit "
+        "Werkseinstellungen. Nicht erkannt: ein TNC im WA8DED-Hostmode. Das Öffnen dauert etwa 4 s länger.",
+        "Off by default. On: when the port opens PoPT asks which mode the TNC is in and which firmware it has "
+        "(TheFirmware, TAPR-like) and shows the result here. The probe first sends ^C ^C ^C with pauses (command "
+        "mode), never an empty line: the TNC sends nothing on the air. For TNCs with factory settings. Not "
+        "recognised: a TNC in WA8DED host mode. Opening takes about 4 s longer.",
+        "Standaard uit. Aan: bij het openen vraagt PoPT in welke modus de TNC staat en welke firmware hij heeft "
+        "(TheFirmware, TAPR-achtig) en toont het resultaat hier. De test zendt eerst ^C ^C ^C met pauzes "
+        "(commandomodus), nooit een lege regel: de TNC zendt daarbij niets uit. Voor TNC's met "
+        "fabrieksinstellingen. Niet herkend: een TNC in WA8DED-hostmode. Openen duurt ongeveer 4 s langer.",
+        "Désactivé par défaut. Activé : à l'ouverture, PoPT demande dans quel mode est le TNC et quel firmware il "
+        "a (TheFirmware, type TAPR) et affiche le résultat ici. Le sondage envoie d'abord ^C ^C ^C avec des "
+        "pauses (mode commande), jamais une ligne vide : le TNC n'émet rien. Pour des TNC aux réglages d'usine. "
+        "Non reconnu : un TNC en mode hôte WA8DED. L'ouverture prend environ 4 s de plus.",
+        "Výchozí vyp. Zap: při otevření PoPT zjistí, v jakém režimu TNC je a jaký má firmware (TheFirmware, typ "
+        "TAPR), a ukáže výsledek zde. Test nejprve pošle ^C ^C ^C s pauzami (příkazový režim), nikdy prázdný "
+        "řádek: TNC přitom nic nevysílá. Pro TNC s továrním nastavením. Nerozpozná: TNC v hostmode WA8DED. "
+        "Otevření trvá asi o 4 s déle.",
+        "Domyślnie wył. Wł.: przy otwarciu PoPT sprawdza, w jakim trybie jest TNC i jaki ma firmware "
+        "(TheFirmware, typu TAPR), i pokazuje wynik tutaj. Test najpierw wysyła ^C ^C ^C z przerwami (tryb "
+        "poleceń), nigdy pustej linii: TNC niczego nie nadaje. Dla TNC z ustawieniami fabrycznymi. Nie "
+        "rozpoznaje: TNC w hostmode WA8DED. Otwarcie trwa ok. 4 s dłużej.",
+        "Desligado por predefinição. Ligado: ao abrir, o PoPT pergunta em que modo está o TNC e que firmware tem "
+        "(TheFirmware, tipo TAPR) e mostra o resultado aqui. A sondagem envia primeiro ^C ^C ^C com pausas (modo "
+        "de comando), nunca uma linha vazia: o TNC não transmite nada. Para TNCs com definições de fábrica. Não "
+        "reconhecido: um TNC em modo host WA8DED. Abrir demora cerca de 4 s mais.",
+        "Spento per default. Acceso: all'apertura PoPT chiede in che modo è il TNC e che firmware ha "
+        "(TheFirmware, tipo TAPR) e mostra qui il risultato. La prova invia prima ^C ^C ^C con pause (modo "
+        "comandi), mai una riga vuota: il TNC non trasmette nulla. Per TNC con impostazioni di fabbrica. Non "
+        "riconosciuto: un TNC in modo host WA8DED. L'apertura dura circa 4 s in più.",
+        "По умолчанию выкл. Вкл.: при открытии PoPT выясняет, в каком режиме TNC и какая у него прошивка "
+        "(TheFirmware, типа TAPR), и показывает результат здесь. Проверка сначала посылает ^C ^C ^C с паузами "
+        "(командный режим), никогда пустую строку: TNC ничего не передаёт в эфир. Для TNC с заводскими "
+        "настройками. Не распознаётся: TNC в режиме хоста WA8DED. Открытие длится примерно на 4 с дольше.",
+        "Типово вимк. Увімк.: під час відкриття PoPT з'ясовує, у якому режимі TNC і яка в нього прошивка "
+        "(TheFirmware, типу TAPR), і показує результат тут. Перевірка спочатку надсилає ^C ^C ^C з паузами "
+        "(командний режим), ніколи порожній рядок: TNC нічого не передає в ефір. Для TNC із заводськими "
+        "налаштуваннями. Не розпізнається: TNC у режимі хоста WA8DED. Відкриття триває приблизно на 4 с довше.",
+        "Apagado por defecto. Encendido: al abrir, PoPT pregunta en qué modo está el TNC y qué firmware tiene "
+        "(TheFirmware, tipo TAPR) y muestra aquí el resultado. La prueba envía primero ^C ^C ^C con pausas (modo "
+        "comando), nunca una línea vacía: el TNC no transmite nada. Para TNC con ajustes de fábrica. No "
+        "reconocido: un TNC en modo host WA8DED. Abrir tarda unos 4 s más."),
+    't2e_tnc_probe_kiss_exit': ("Version auch im KISS-Modus", "Version also in KISS mode",
+                                "Versie ook in KISS-modus", "Version aussi en mode KISS", "Verze i v režimu KISS",
+                                "Wersja także w trybie KISS", "Versão também em modo KISS",
+                                "Versione anche in modo KISS", "Версия и в режиме KISS", "Версія і в режимі KISS",
+                                "Versión también en modo KISS"),
+    't2e_tnc_probe_kiss_exit_tip': (
+        "Ab Werk aus. Nur mit der Prüfung: antwortet der TNC nicht (KISS), holt PoPT ihn mit C0 FF C0 kurz aus "
+        "KISS, liest die Version und schaltet ihn auf dem Weg der Firmware zurück (TF: ESC @K, TAPR-artig: "
+        "RESTART). Klappt das nicht, steht eine Warnung im Log. Reine KISS-Geräte bleiben unberührt. PoPT "
+        "speichert dabei nichts im TNC.",
+        "Off by default. Only with the probe: if the TNC does not answer (KISS), PoPT takes it out of KISS with "
+        "C0 FF C0 for a moment, reads the version and switches it back the firmware's way (TF: ESC @K, TAPR-like: "
+        "RESTART). If that fails, a warning is logged. KISS-only devices are not touched. PoPT stores nothing in "
+        "the TNC.",
+        "Standaard uit. Alleen met de test: antwoordt de TNC niet (KISS), dan haalt PoPT hem met C0 FF C0 even "
+        "uit KISS, leest de versie en schakelt hem op de manier van de firmware terug (TF: ESC @K, TAPR-achtig: "
+        "RESTART). Lukt dat niet, dan staat er een waarschuwing in het log. Pure KISS-apparaten blijven "
+        "onaangeroerd. PoPT slaat daarbij niets op in de TNC.",
+        "Désactivé par défaut. Seulement avec le sondage : si le TNC ne répond pas (KISS), PoPT le sort un instant "
+        "de KISS avec C0 FF C0, lit la version et le remet à la manière du firmware (TF : ESC @K, type TAPR : "
+        "RESTART). En cas d'échec, un avertissement est journalisé. Les appareils purement KISS ne sont pas "
+        "touchés. PoPT n'enregistre rien dans le TNC.",
+        "Výchozí vyp. Jen s testem: když TNC neodpovídá (KISS), PoPT ho pomocí C0 FF C0 na chvíli vyvede z KISS, "
+        "přečte verzi a vrátí ho cestou firmwaru (TF: ESC @K, typ TAPR: RESTART). Když se to nepovede, je v logu "
+        "varování. Čistá KISS zařízení zůstanou nedotčena. PoPT přitom do TNC nic neukládá.",
+        "Domyślnie wył. Tylko z testem: gdy TNC nie odpowiada (KISS), PoPT na chwilę wyprowadza go z KISS przez "
+        "C0 FF C0, czyta wersję i przełącza z powrotem sposobem firmware (TF: ESC @K, typu TAPR: RESTART). Gdy "
+        "się nie uda, w logu jest ostrzeżenie. Czyste urządzenia KISS pozostają nietknięte. PoPT niczego nie "
+        "zapisuje w TNC.",
+        "Desligado por predefinição. Só com a sondagem: se o TNC não responder (KISS), o PoPT tira-o por um "
+        "momento do KISS com C0 FF C0, lê a versão e volta a pô-lo pela via do firmware (TF: ESC @K, tipo TAPR: "
+        "RESTART). Se falhar, fica um aviso no log. Aparelhos só KISS não são tocados. O PoPT não grava nada no "
+        "TNC.",
+        "Spento per default. Solo con la prova: se il TNC non risponde (KISS), PoPT lo fa uscire un attimo da "
+        "KISS con C0 FF C0, legge la versione e lo riporta indietro nel modo del firmware (TF: ESC @K, tipo TAPR: "
+        "RESTART). Se non riesce, c'è un avviso nel log. I dispositivi solo KISS non vengono toccati. PoPT non "
+        "salva nulla nel TNC.",
+        "По умолчанию выкл. Только вместе с проверкой: если TNC не отвечает (KISS), PoPT ненадолго выводит его "
+        "из KISS через C0 FF C0, читает версию и возвращает способом прошивки (TF: ESC @K, типа TAPR: RESTART). "
+        "Если не получилось, в логе предупреждение. Чистые KISS-устройства не затрагиваются. PoPT ничего не "
+        "сохраняет в TNC.",
+        "Типово вимк. Лише разом із перевіркою: якщо TNC не відповідає (KISS), PoPT ненадовго виводить його з "
+        "KISS через C0 FF C0, читає версію і повертає способом прошивки (TF: ESC @K, типу TAPR: RESTART). Якщо "
+        "не вдалося, у лозі попередження. Чисті KISS-пристрої не зачіпаються. PoPT нічого не зберігає в TNC.",
+        "Apagado por defecto. Solo con la prueba: si el TNC no responde (KISS), PoPT lo saca un momento de KISS "
+        "con C0 FF C0, lee la versión y lo devuelve a la manera del firmware (TF: ESC @K, tipo TAPR: RESTART). "
+        "Si falla, queda un aviso en el log. Los aparatos solo KISS no se tocan. PoPT no guarda nada en el TNC."),
+    't2e_tnc_probe_found': ("Zuletzt erkannt: {}", "Last found: {}", "Laatst herkend: {}",
+                            "Dernier résultat : {}", "Naposledy zjištěno: {}", "Ostatnio wykryto: {}",
+                            "Último resultado: {}", "Ultimo risultato: {}", "Последний результат: {}",
+                            "Останній результат: {}", "Último resultado: {}"),
+}
+for _key, _texts in _PROBE.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+# PRIO 45b: auto KISS and consent for stored TNC commands (port window), every language
+_AUTO = {
+    't2e_tnc_auto_kiss': ("TNC automatisch in KISS", "Switch the TNC to KISS", "TNC automatisch naar KISS",
+                          "Passer le TNC en KISS", "Přepnout TNC do KISS", "Przełącz TNC w KISS",
+                          "Pôr o TNC em KISS", "Porta il TNC in KISS", "Переключать TNC в KISS",
+                          "Перемикати TNC у KISS", "Pasar el TNC a KISS"),
+    't2e_tnc_auto_kiss_tip': (
+        "Ab Werk aus. Nur mit der Prüfung: steht der TNC im Kommando- oder Terminalmodus, schaltet PoPT ihn in KISS "
+        "und prüft das. TheFirmware: ESC @K (der TNC merkt sich das nicht). TAPR-artig: KISS ON und RESTART, das "
+        "merkt sich der TNC auch nach dem Ausschalten: nur mit der Zustimmung rechts.",
+        "Off by default. Only with the probe: if the TNC is in command or terminal mode, PoPT switches it to KISS "
+        "and checks it. TheFirmware: ESC @K (not kept by the TNC). TAPR-like: KISS ON and RESTART, which the TNC "
+        "keeps after a power-off: only with the consent on the right.",
+        "Standaard uit. Alleen met de test: staat de TNC in commando- of terminalmodus, dan schakelt PoPT hem naar "
+        "KISS en controleert dat. TheFirmware: ESC @K (de TNC onthoudt dat niet). TAPR-achtig: KISS ON en RESTART, "
+        "dat onthoudt de TNC ook na uitschakelen: alleen met de toestemming rechts.",
+        "Désactivé par défaut. Seulement avec le sondage : si le TNC est en mode commande ou terminal, PoPT le "
+        "passe en KISS et le vérifie. TheFirmware : ESC @K (non mémorisé par le TNC). Type TAPR : KISS ON et "
+        "RESTART, que le TNC garde même éteint : seulement avec l'accord à droite.",
+        "Výchozí vyp. Jen s testem: je-li TNC v příkazovém nebo terminálovém režimu, PoPT ho přepne do KISS a "
+        "ověří to. TheFirmware: ESC @K (TNC si to nepamatuje). Typ TAPR: KISS ON a RESTART, to si TNC pamatuje i "
+        "po vypnutí: jen se souhlasem vpravo.",
+        "Domyślnie wył. Tylko z testem: gdy TNC jest w trybie poleceń lub terminala, PoPT przełącza go w KISS i "
+        "to sprawdza. TheFirmware: ESC @K (TNC tego nie zapamiętuje). Typu TAPR: KISS ON i RESTART, co TNC "
+        "pamięta także po wyłączeniu: tylko ze zgodą po prawej.",
+        "Desligado por predefinição. Só com a sondagem: se o TNC estiver em modo de comando ou terminal, o PoPT "
+        "põe-no em KISS e verifica. TheFirmware: ESC @K (o TNC não guarda). Tipo TAPR: KISS ON e RESTART, que o "
+        "TNC guarda mesmo desligado: só com o consentimento à direita.",
+        "Spento per default. Solo con la prova: se il TNC è in modo comandi o terminale, PoPT lo porta in KISS e "
+        "lo verifica. TheFirmware: ESC @K (il TNC non lo memorizza). Tipo TAPR: KISS ON e RESTART, che il TNC "
+        "conserva anche da spento: solo con il consenso a destra.",
+        "По умолчанию выкл. Только вместе с проверкой: если TNC в командном или терминальном режиме, PoPT "
+        "переключает его в KISS и проверяет. TheFirmware: ESC @K (TNC это не запоминает). Типа TAPR: KISS ON и "
+        "RESTART, это TNC помнит и после выключения: только с согласием справа.",
+        "Типово вимк. Лише разом із перевіркою: якщо TNC у командному чи термінальному режимі, PoPT перемикає "
+        "його в KISS і перевіряє. TheFirmware: ESC @K (TNC це не запам'ятовує). Типу TAPR: KISS ON і RESTART, "
+        "це TNC пам'ятає і після вимкнення: лише зі згодою праворуч.",
+        "Apagado por defecto. Solo con la prueba: si el TNC está en modo comando o terminal, PoPT lo pasa a KISS y "
+        "lo comprueba. TheFirmware: ESC @K (el TNC no lo guarda). Tipo TAPR: KISS ON y RESTART, que el TNC guarda "
+        "incluso apagado: solo con el consentimiento de la derecha."),
+    't2e_tnc_store_ok': ("Dauerhafte TNC-Befehle erlaubt", "Stored TNC commands allowed",
+                         "Blijvende TNC-commando's toegestaan", "Commandes TNC mémorisées autorisées",
+                         "Trvalé příkazy TNC povoleny", "Trwałe polecenia TNC dozwolone",
+                         "Comandos TNC guardados permitidos", "Comandi TNC memorizzati consentiti",
+                         "Разрешены сохраняемые команды TNC", "Дозволено збережувані команди TNC",
+                         "Comandos TNC guardados permitidos"),
+    't2e_tnc_store_ok_tip': (
+        "Ab Werk aus. Zustimmung für diesen Port: PoPT darf Befehle senden, die der TNC dauerhaft speichert (KISS "
+        "ON). Ausschalten nimmt die Zustimmung zurück.",
+        "Off by default. Consent for this port: PoPT may send commands the TNC stores (KISS ON). Switching it off "
+        "takes the consent back.",
+        "Standaard uit. Toestemming voor deze poort: PoPT mag commando's zenden die de TNC blijvend opslaat (KISS "
+        "ON). Uitschakelen trekt de toestemming in.",
+        "Désactivé par défaut. Accord pour ce port : PoPT peut envoyer des commandes que le TNC mémorise (KISS "
+        "ON). Désactiver retire l'accord.",
+        "Výchozí vyp. Souhlas pro tento port: PoPT smí posílat příkazy, které si TNC trvale uloží (KISS ON). "
+        "Vypnutím se souhlas odvolá.",
+        "Domyślnie wył. Zgoda dla tego portu: PoPT może wysyłać polecenia, które TNC trwale zapisuje (KISS ON). "
+        "Wyłączenie cofa zgodę.",
+        "Desligado por predefinição. Consentimento para esta porta: o PoPT pode enviar comandos que o TNC guarda "
+        "(KISS ON). Desligar retira o consentimento.",
+        "Spento per default. Consenso per questa porta: PoPT può inviare comandi che il TNC memorizza (KISS ON). "
+        "Spegnere ritira il consenso.",
+        "По умолчанию выкл. Согласие для этого порта: PoPT может посылать команды, которые TNC сохраняет (KISS "
+        "ON). Выключение отзывает согласие.",
+        "Типово вимк. Згода для цього порту: PoPT може надсилати команди, які TNC зберігає (KISS ON). Вимкнення "
+        "відкликає згоду.",
+        "Apagado por defecto. Consentimiento para este puerto: PoPT puede enviar comandos que el TNC guarda (KISS "
+        "ON). Apagarlo retira el consentimiento."),
+    't2e_tnc_store_ok_ask': (
+        "PoPT darf an diesem Port einen TAPR-artigen TNC mit KISS ON in KISS schalten. Der TNC speichert das: er "
+        "startet danach auch ohne PoPT in KISS, bis jemand im Terminal KISS OFF eingibt. Zustimmen?",
+        "PoPT may switch a TAPR-like TNC on this port to KISS with KISS ON. The TNC stores this: it then starts in "
+        "KISS also without PoPT, until someone enters KISS OFF in a terminal. Agree?",
+        "PoPT mag een TAPR-achtige TNC op deze poort met KISS ON naar KISS schakelen. De TNC slaat dat op: hij "
+        "start daarna ook zonder PoPT in KISS, tot iemand in een terminal KISS OFF invoert. Akkoord?",
+        "PoPT peut passer un TNC de type TAPR de ce port en KISS avec KISS ON. Le TNC le mémorise : il démarre "
+        "ensuite en KISS même sans PoPT, jusqu'à ce que quelqu'un tape KISS OFF dans un terminal. D'accord ?",
+        "PoPT smí na tomto portu přepnout TNC typu TAPR příkazem KISS ON do KISS. TNC si to uloží: pak startuje "
+        "v KISS i bez PoPT, dokud někdo v terminálu nezadá KISS OFF. Souhlasíte?",
+        "PoPT może na tym porcie przełączyć TNC typu TAPR poleceniem KISS ON w KISS. TNC to zapisuje: potem "
+        "startuje w KISS także bez PoPT, dopóki ktoś w terminalu nie wpisze KISS OFF. Zgoda?",
+        "O PoPT pode pôr um TNC tipo TAPR desta porta em KISS com KISS ON. O TNC guarda isso: depois arranca em "
+        "KISS também sem o PoPT, até alguém escrever KISS OFF num terminal. Concorda?",
+        "PoPT può portare in KISS un TNC tipo TAPR su questa porta con KISS ON. Il TNC lo memorizza: poi parte in "
+        "KISS anche senza PoPT, finché qualcuno non digita KISS OFF in un terminale. D'accordo?",
+        "PoPT может переключить TNC типа TAPR на этом порту в KISS командой KISS ON. TNC это сохранит: потом он "
+        "стартует в KISS и без PoPT, пока кто-нибудь не введёт KISS OFF в терминале. Согласны?",
+        "PoPT може перемкнути TNC типу TAPR на цьому порту в KISS командою KISS ON. TNC це збереже: потім він "
+        "стартує в KISS і без PoPT, доки хтось не введе KISS OFF у терміналі. Згодні?",
+        "PoPT puede pasar a KISS un TNC tipo TAPR de este puerto con KISS ON. El TNC lo guarda: después arranca "
+        "en KISS también sin PoPT, hasta que alguien escriba KISS OFF en un terminal. ¿De acuerdo?"),
+}
+_AUTO['t2e_tnc_probe_ask'] = (
+    "Die Probe ist nur für TNCs mit dem Befehlszeichen ^C (Werkseinstellung) gedacht. Wurde es im TNC geändert, "
+    "kann ein TAPR-artiger TNC die Zeichen der Probe senden, unverbunden auch als UI-Paket. Probe einschalten?",
+    "The probe is meant for TNCs with the command character ^C (factory setting). If it was changed in the TNC, a "
+    "TAPR-like TNC can send the probe characters, when not connected even as UI frame. Switch the probe on?",
+    "De test is alleen bedoeld voor TNC's met het commandoteken ^C (fabrieksinstelling). Is dat in de TNC "
+    "gewijzigd, dan kan een TAPR-achtige TNC de testtekens zenden, onverbonden zelfs als UI-pakket. Test "
+    "inschakelen?",
+    "Le sondage est prévu pour des TNC avec le caractère de commande ^C (réglage d'usine). S'il a été modifié dans "
+    "le TNC, un TNC de type TAPR peut émettre les caractères du sondage, hors connexion même en trame UI. Activer "
+    "le sondage ?",
+    "Test je určen jen pro TNC s příkazovým znakem ^C (tovární nastavení). Byl-li v TNC změněn, může TNC typu TAPR "
+    "znaky testu vyslat, bez spojení i jako UI rámec. Zapnout test?",
+    "Test jest przeznaczony tylko dla TNC ze znakiem poleceń ^C (ustawienie fabryczne). Jeśli zmieniono go w TNC, "
+    "TNC typu TAPR może nadać znaki testu, bez połączenia nawet jako ramkę UI. Włączyć test?",
+    "A sondagem destina-se só a TNCs com o carácter de comando ^C (definição de fábrica). Se foi alterado no TNC, "
+    "um TNC tipo TAPR pode transmitir os caracteres da sondagem, sem ligação até como trama UI. Ligar a sondagem?",
+    "La prova è pensata solo per TNC con il carattere di comando ^C (impostazione di fabbrica). Se è stato cambiato "
+    "nel TNC, un TNC tipo TAPR può trasmettere i caratteri della prova, senza connessione anche come trama UI. "
+    "Attivare la prova?",
+    "Проверка рассчитана только на TNC с командным символом ^C (заводская настройка). Если его изменили в TNC, "
+    "TNC типа TAPR может передать символы проверки, без соединения даже как UI-кадр. Включить проверку?",
+    "Перевірка розрахована лише на TNC з командним символом ^C (заводське налаштування). Якщо його змінили в TNC, "
+    "TNC типу TAPR може передати символи перевірки, без з'єднання навіть як UI-кадр. Увімкнути перевірку?",
+    "La prueba está pensada solo para TNC con el carácter de comando ^C (ajuste de fábrica). Si se cambió en el "
+    "TNC, un TNC tipo TAPR puede transmitir los caracteres de la prueba, sin conexión incluso como trama UI. "
+    "¿Activar la prueba?")
+for _key, _texts in _AUTO.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+# PRIO 45c: TNC terminal on a real TNC (port lent to the window), every language
+_LEND = {
+    't2e_term_lend_ask': (
+        "Port {} wird für das Terminal abgeschaltet, bis du trennst oder das Fenster schließt. {} Verbindung(en) "
+        "werden vorher getrennt. Danach öffnet PoPT den Port wieder und schaltet den TNC in KISS. Fortfahren?",
+        "Port {} is switched off for the terminal until you disconnect or close the window. {} link(s) are ended "
+        "first. Afterwards PoPT opens the port again and switches the TNC to KISS. Continue?",
+        "Poort {} wordt voor de terminal uitgeschakeld tot je verbreekt of het venster sluit. {} verbinding(en) "
+        "worden eerst verbroken. Daarna opent PoPT de poort weer en schakelt de TNC naar KISS. Doorgaan?",
+        "Le port {} est coupé pour le terminal jusqu'à la déconnexion ou la fermeture de la fenêtre. {} liaison(s) "
+        "sont d'abord terminées. Ensuite PoPT rouvre le port et repasse le TNC en KISS. Continuer ?",
+        "Port {} se pro terminál vypne, dokud neodpojíš nebo nezavřeš okno. {} spojení se nejprve ukončí. Potom "
+        "PoPT port znovu otevře a přepne TNC do KISS. Pokračovat?",
+        "Port {} zostanie wyłączony dla terminala, aż rozłączysz lub zamkniesz okno. Najpierw zostanie zakończonych "
+        "{} połączeń. Potem PoPT ponownie otworzy port i przełączy TNC w KISS. Kontynuować?",
+        "A porta {} é desligada para o terminal até desligares ou fechares a janela. Antes terminam {} ligação(ões). "
+        "Depois o PoPT volta a abrir a porta e põe o TNC em KISS. Continuar?",
+        "La porta {} viene spenta per il terminale finché non disconnetti o chiudi la finestra. Prima vengono chiusi "
+        "{} collegamenti. Poi PoPT riapre la porta e riporta il TNC in KISS. Continuare?",
+        "Порт {} отключается для терминала, пока вы не разъедините или не закроете окно. Сначала будут разорваны "
+        "соединения: {}. Затем PoPT снова откроет порт и переключит TNC в KISS. Продолжить?",
+        "Порт {} вимикається для термінала, доки ви не роз'єднаєте або не закриєте вікно. Спочатку буде розірвано "
+        "з'єднання: {}. Потім PoPT знову відкриє порт і перемкне TNC у KISS. Продовжити?",
+        "El puerto {} se apaga para el terminal hasta que desconectes o cierres la ventana. Antes se terminan {} "
+        "enlace(s). Después PoPT vuelve a abrir el puerto y pasa el TNC a KISS. ¿Continuar?"),
+    't2e_term_lending': ("Port {} wird übernommen (Verbindungen trennen, Gerät schließen) …",
+                         "Taking over port {} (ending links, closing the device) …",
+                         "Poort {} wordt overgenomen (verbindingen verbreken, apparaat sluiten) …",
+                         "Reprise du port {} (fin des liaisons, fermeture de l'appareil) …",
+                         "Port {} se přebírá (ukončení spojení, zavření zařízení) …",
+                         "Przejmowanie portu {} (kończenie połączeń, zamykanie urządzenia) …",
+                         "A assumir a porta {} (terminar ligações, fechar o aparelho) …",
+                         "Presa della porta {} (chiusura collegamenti e dispositivo) …",
+                         "Порт {} перехватывается (разрыв соединений, закрытие устройства) …",
+                         "Порт {} перехоплюється (розрив з'єднань, закриття пристрою) …",
+                         "Tomando el puerto {} (terminar enlaces, cerrar el aparato) …"),
+    't2e_term_lend_failed': ("Port {} konnte nicht übernommen werden ({}). Er läuft weiter wie vorher.",
+                             "Port {} could not be taken over ({}). It keeps running as before.",
+                             "Poort {} kon niet worden overgenomen ({}). Hij loopt verder als voorheen.",
+                             "Le port {} n'a pas pu être repris ({}). Il continue comme avant.",
+                             "Port {} se nepodařilo převzít ({}). Běží dál jako předtím.",
+                             "Nie udało się przejąć portu {} ({}). Działa dalej jak wcześniej.",
+                             "Não foi possível assumir a porta {} ({}). Continua como antes.",
+                             "Impossibile prendere la porta {} ({}). Continua come prima.",
+                             "Не удалось перехватить порт {} ({}). Он работает как прежде.",
+                             "Не вдалося перехопити порт {} ({}). Він працює як раніше.",
+                             "No se pudo tomar el puerto {} ({}). Sigue como antes."),
+    't2e_term_serial_lost': ("Verbindung zum TNC an Port {} verloren. PoPT öffnet den Port wieder.",
+                             "Lost the line to the TNC on port {}. PoPT opens the port again.",
+                             "Verbinding met de TNC op poort {} verloren. PoPT opent de poort weer.",
+                             "Liaison avec le TNC du port {} perdue. PoPT rouvre le port.",
+                             "Spojení s TNC na portu {} ztraceno. PoPT port znovu otevře.",
+                             "Utracono łącze z TNC na porcie {}. PoPT ponownie otworzy port.",
+                             "Perdida a ligação ao TNC na porta {}. O PoPT volta a abrir a porta.",
+                             "Persa la linea verso il TNC sulla porta {}. PoPT riapre la porta.",
+                             "Потеряна связь с TNC на порту {}. PoPT снова откроет порт.",
+                             "Втрачено зв'язок з TNC на порту {}. PoPT знову відкриє порт.",
+                             "Perdida la línea con el TNC del puerto {}. PoPT vuelve a abrir el puerto."),
+    # PRIO 45d: a configured serial port that does not run
+    't2e_term_port_stopped': ("{}: {} (gestoppt)", "{}: {} (stopped)", "{}: {} (gestopt)", "{}: {} (arrêté)",
+                              "{}: {} (zastaven)", "{}: {} (zatrzymany)", "{}: {} (parada)", "{}: {} (fermata)",
+                              "{}: {} (остановлен)", "{}: {} (зупинено)", "{}: {} (detenido)"),
+    't2e_term_stopped_ask': (
+        "Port {} läuft nicht. Das Terminal öffnet die Schnittstelle direkt. Beim Trennen versucht PoPT, den Port "
+        "wieder zu starten. Fortfahren?",
+        "Port {} is not running. The terminal opens the interface directly. When you disconnect, PoPT tries to "
+        "start the port again. Continue?",
+        "Poort {} draait niet. De terminal opent de interface direct. Bij het verbreken probeert PoPT de poort "
+        "weer te starten. Doorgaan?",
+        "Le port {} ne tourne pas. Le terminal ouvre l'interface directement. À la déconnexion, PoPT essaie de "
+        "redémarrer le port. Continuer ?",
+        "Port {} neběží. Terminál otevře rozhraní přímo. Po odpojení se PoPT pokusí port znovu spustit. "
+        "Pokračovat?",
+        "Port {} nie działa. Terminal otwiera interfejs bezpośrednio. Po rozłączeniu PoPT spróbuje ponownie "
+        "uruchomić port. Kontynuować?",
+        "A porta {} não está a funcionar. O terminal abre a interface diretamente. Ao desligar, o PoPT tenta "
+        "voltar a iniciar a porta. Continuar?",
+        "La porta {} non è attiva. Il terminale apre direttamente l'interfaccia. Alla disconnessione PoPT prova "
+        "a riavviare la porta. Continuare?",
+        "Порт {} не работает. Терминал открывает интерфейс напрямую. При отключении PoPT попробует снова "
+        "запустить порт. Продолжить?",
+        "Порт {} не працює. Термінал відкриває інтерфейс напряму. Під час від'єднання PoPT спробує знову "
+        "запустити порт. Продовжити?",
+        "El puerto {} no está en marcha. El terminal abre la interfaz directamente. Al desconectar, PoPT intenta "
+        "arrancar el puerto de nuevo. ¿Continuar?"),
+    't2e_term_return_failed': (
+        "Port {} ließ sich nicht wieder öffnen. PoPT versucht es mit Pausen weiter, wenn der Geräte-Neustart "
+        "eingeschaltet ist.",
+        "Port {} could not be opened again. PoPT keeps trying with pauses if the device restart is on.",
+        "Poort {} kon niet opnieuw worden geopend. PoPT blijft het met pauzes proberen als de apparaatherstart "
+        "aan staat.",
+        "Le port {} n'a pas pu être rouvert. PoPT réessaie avec des pauses si le redémarrage de l'appareil est "
+        "activé.",
+        "Port {} se nepodařilo znovu otevřít. PoPT to zkouší dál s pauzami, pokud je restart zařízení zapnutý.",
+        "Nie udało się ponownie otworzyć portu {}. PoPT próbuje dalej z przerwami, jeśli restart urządzenia jest "
+        "włączony.",
+        "Não foi possível voltar a abrir a porta {}. O PoPT continua a tentar com pausas se o reinício do "
+        "dispositivo estiver ligado.",
+        "Impossibile riaprire la porta {}. PoPT continua a provare con pause se il riavvio del dispositivo è "
+        "attivo.",
+        "Порт {} не удалось открыть снова. PoPT продолжает попытки с паузами, если перезапуск устройства "
+        "включён.",
+        "Порт {} не вдалося відкрити знову. PoPT продовжує спроби з паузами, якщо перезапуск пристрою "
+        "увімкнено.",
+        "No se pudo abrir de nuevo el puerto {}. PoPT sigue intentándolo con pausas si el reinicio del "
+        "dispositivo está activado."),
+}
+for _key, _texts in _LEND.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+
+# PRIO 50 (DEV-AX25): T2 learning and answers before the wait after RX, port window expert part
+# order: de, en, nl, fr, cs, pl, pt, it, ru, uk, es
+_ACKW = {
+    't2e_grp_ack': ("Quittung", "Acknowledge", "Bevestiging", "Acquittement", "Potvrzení", "Potwierdzenie",
+                    "Confirmação", "Conferma", "Подтверждение", "Підтвердження", "Confirmación"),
+    't2e_t2_learn': ("T2 lernen", "Learn T2", "T2 leren", "Apprendre T2", "Učit se T2", "Ucz się T2",
+                     "Aprender T2", "Apprendi T2", "Обучать T2", "Навчати T2", "Aprender T2"),
+    't2e_t2_learn_tip': (
+        "Ab Werk aus. An: Wiederholt die Gegenstelle ein I-Frame, bevor unser T2 abgelaufen ist, senkt PoPT T2 "
+        "dieser Verbindung auf den halben Wiederholabstand (mindestens 10 ms). Ändert nur die eigene Antwortzeit.",
+        "Off by default. On: if the peer repeats an I frame before our T2 ran out, PoPT lowers T2 of that link to "
+        "half the repeat interval (at least 10 ms). Only our own answer time changes.",
+        "Standaard uit. Aan: herhaalt het tegenstation een I-frame voordat onze T2 verlopen is, dan verlaagt PoPT "
+        "T2 van die verbinding tot de helft van de herhaalafstand (minstens 10 ms). Alleen de eigen antwoordtijd "
+        "verandert.",
+        "Désactivé par défaut. Activé : si la station distante répète une trame I avant la fin de notre T2, PoPT "
+        "abaisse T2 de cette liaison à la moitié de l'intervalle de répétition (au moins 10 ms). Seul notre temps "
+        "de réponse change.",
+        "Výchozí vypnuto. Zapnuto: zopakuje-li protistanice I-rámec dřív, než vyprší naše T2, sníží PoPT T2 "
+        "tohoto spojení na polovinu intervalu opakování (nejméně 10 ms). Mění se jen vlastní doba odpovědi.",
+        "Domyślnie wyłączone. Włączone: gdy stacja zdalna powtórzy ramkę I przed upływem naszego T2, PoPT obniża "
+        "T2 tego połączenia do połowy odstępu powtórzeń (co najmniej 10 ms). Zmienia się tylko własny czas "
+        "odpowiedzi.",
+        "Desligado por predefinição. Ligado: se a estação remota repetir uma trama I antes de o nosso T2 acabar, "
+        "o PoPT baixa o T2 dessa ligação para metade do intervalo de repetição (no mínimo 10 ms). Só muda o "
+        "nosso tempo de resposta.",
+        "Spento per default. Acceso: se la stazione remota ripete un frame I prima che scada il nostro T2, PoPT "
+        "abbassa il T2 di quel collegamento a metà dell'intervallo di ripetizione (almeno 10 ms). Cambia solo il "
+        "nostro tempo di risposta.",
+        "По умолчанию выкл. Вкл.: если корреспондент повторяет I-кадр раньше, чем истёк наш T2, PoPT снижает "
+        "T2 этого соединения до половины интервала повтора (не меньше 10 мс). Меняется только наше время "
+        "ответа.",
+        "Типово вимк. Увімк.: якщо кореспондент повторює I-кадр раніше, ніж минув наш T2, PoPT знижує T2 "
+        "цього з'єднання до половини інтервалу повтору (не менше 10 мс). Змінюється лише наш час відповіді.",
+        "Apagado por defecto. Encendido: si la estación remota repite una trama I antes de que acabe nuestro "
+        "T2, PoPT baja el T2 de ese enlace a la mitad del intervalo de repetición (al menos 10 ms). Solo cambia "
+        "nuestro tiempo de respuesta."),
+    't2e_rx_wait_bypass': ("Vor Ende der Wartezeit", "Before the wait ends", "Voor einde wachttijd",
+                           "Avant la fin de l'attente", "Před koncem čekání", "Przed końcem oczekiwania",
+                           "Antes do fim da espera", "Prima della fine dell'attesa", "До конца ожидания",
+                           "До кінця очікування", "Antes del fin de la espera"),
+    't2e_rx_wait_bypass_tip': (
+        "Nach jedem Empfang wartet PoPT TXD, bevor es sendet. aus (ab Werk): alles wartet. Poll-Antwort: die "
+        "Antwort auf einen Poll der Gegenstelle geht sofort. Mit Quittung: dazu jede fällige Quittung (RR/RNR). "
+        "I-Frames, UI, Digi und RX-Echo warten immer; nicht mit DAMA. Auf Simplex-Funk wird ein dritter Sender "
+        "nicht geschützt: für Kabel, Pty, AXIP und schnelle Strecken.",
+        "After each reception PoPT waits TXD before it sends. off (default): everything waits. poll answer: the "
+        "answer to a poll of the peer goes at once. with ack: also every due ack (RR/RNR). I frames, UI, digi and "
+        "RX echo always wait; not with DAMA. On a simplex radio channel a third station is not guarded: for "
+        "cable, pty, AXIP and fast links.",
+        "Na elke ontvangst wacht PoPT TXD voordat het zendt. uit (standaard): alles wacht. Poll-antwoord: het "
+        "antwoord op een poll gaat direct. Met bevestiging: ook elke verschuldigde bevestiging (RR/RNR). I-frames, "
+        "UI, digi en RX-echo wachten altijd; niet met DAMA. Op simplex-radio wordt een derde zender niet "
+        "beschermd: voor kabel, pty, AXIP en snelle verbindingen.",
+        "Après chaque réception, PoPT attend TXD avant d'émettre. arrêt (défaut) : tout attend. Réponse au poll : "
+        "la réponse à un poll part aussitôt. Avec acquittement : aussi chaque acquittement dû (RR/RNR). Trames I, "
+        "UI, digi et écho RX attendent toujours ; pas avec DAMA. Sur une voie radio simplex, une troisième station "
+        "n'est pas protégée : pour câble, pty, AXIP et liaisons rapides.",
+        "Po každém příjmu PoPT čeká TXD, než vysílá. vyp (výchozí): vše čeká. Odpověď na poll: odpověď na poll "
+        "jde ihned. S potvrzením: navíc každé splatné potvrzení (RR/RNR). I-rámce, UI, digi a RX echo čekají "
+        "vždy; ne s DAMA. Na simplexním rádiu není chráněna třetí stanice: pro kabel, pty, AXIP a rychlé trasy.",
+        "Po każdym odbiorze PoPT czeka TXD, zanim nada. wył. (domyślnie): wszystko czeka. Odpowiedź na poll: "
+        "odpowiedź na poll idzie od razu. Z potwierdzeniem: także każde należne potwierdzenie (RR/RNR). Ramki I, "
+        "UI, digi i echo RX czekają zawsze; nie z DAMA. Na radiu simplex trzecia stacja nie jest chroniona: dla "
+        "kabla, pty, AXIP i szybkich łączy.",
+        "Após cada receção, o PoPT espera TXD antes de emitir. desligado (predefinição): tudo espera. Resposta ao "
+        "poll: a resposta a um poll sai de imediato. Com confirmação: também cada confirmação devida (RR/RNR). "
+        "Tramas I, UI, digi e eco RX esperam sempre; não com DAMA. Em rádio simplex uma terceira estação não é "
+        "protegida: para cabo, pty, AXIP e ligações rápidas.",
+        "Dopo ogni ricezione PoPT attende TXD prima di trasmettere. spento (default): tutto attende. Risposta al "
+        "poll: la risposta a un poll parte subito. Con conferma: anche ogni conferma dovuta (RR/RNR). Frame I, UI, "
+        "digi ed eco RX attendono sempre; non con DAMA. Su radio simplex una terza stazione non è protetta: per "
+        "cavo, pty, AXIP e collegamenti veloci.",
+        "После каждого приёма PoPT ждёт TXD перед передачей. выкл (по умолчанию): всё ждёт. Ответ на опрос: "
+        "ответ на опрос уходит сразу. С подтверждением: также каждое положенное подтверждение (RR/RNR). I-кадры, "
+        "UI, дигипитер и RX-эхо ждут всегда; не с DAMA. На симплексном радиоканале третья станция не защищена: "
+        "для кабеля, pty, AXIP и быстрых линий.",
+        "Після кожного прийому PoPT чекає TXD перед передаванням. вимк (типово): усе чекає. Відповідь на "
+        "опитування: відповідь іде одразу. З підтвердженням: також кожне належне підтвердження (RR/RNR). "
+        "I-кадри, UI, дигіпітер і RX-луна чекають завжди; не з DAMA. На симплексному радіоканалі третя станція "
+        "не захищена: для кабелю, pty, AXIP і швидких ліній.",
+        "Tras cada recepción PoPT espera TXD antes de transmitir. apagado (por defecto): todo espera. Respuesta "
+        "al poll: la respuesta a un poll sale enseguida. Con confirmación: también cada confirmación debida "
+        "(RR/RNR). Tramas I, UI, digi y eco RX esperan siempre; no con DAMA. En radio símplex una tercera estación "
+        "no queda protegida: para cable, pty, AXIP y enlaces rápidos."),
+    't2e_rx_wait_bypass_off': ("aus", "off", "uit", "arrêt", "vyp", "wył.", "desligado", "spento", "выкл", "вимк",
+                               "apagado"),
+    't2e_rx_wait_bypass_poll': ("Poll-Antwort", "poll answer", "poll-antwoord", "réponse au poll",
+                                "odpověď na poll", "odpowiedź na poll", "resposta ao poll", "risposta al poll",
+                                "ответ на опрос", "відповідь на опитування", "respuesta al poll"),
+    't2e_rx_wait_bypass_ack': ("Poll-Antwort + Quittung", "poll answer + ack", "poll-antwoord + bevestiging",
+                               "réponse au poll + acquittement", "odpověď na poll + potvrzení",
+                               "odpowiedź na poll + potwierdzenie", "resposta ao poll + confirmação",
+                               "risposta al poll + conferma", "ответ на опрос + подтверждение",
+                               "відповідь на опитування + підтвердження", "respuesta al poll + confirmación"),
+    # PRIO 9 L3 (2): UI gateway ALIAS-n
+    't2e_grp_gateway': ("UI-Gateway", "UI gateway", "UI-gateway", "Passerelle UI", "UI brána", "Bramka UI",
+                        "Gateway UI", "Gateway UI", "UI-шлюз", "UI-шлюз", "Pasarela UI"),
+    't2e_ui_gateway': ("UI über ALIAS-n weitergeben", "Pass UI via ALIAS-n on", "UI via ALIAS-n doorgeven",
+                       "Relayer l'UI via ALIAS-n", "Předávat UI přes ALIAS-n", "Przekazuj UI przez ALIAS-n",
+                       "Passar UI via ALIAS-n", "Inoltra UI via ALIAS-n", "Передавать UI через ALIAS-n",
+                       "Передавати UI через ALIAS-n", "Pasar UI vía ALIAS-n"),
+    't2e_ui_gateway_tip': (
+        "Ab Werk aus; an beiden Ports nötig. Ein UI-Frame (PID F0) über den Routing-Alias mit SSID n, z. B. die "
+        "MAIL-Bake einer Box, geht auf Port n erneut raus, wie bei TNN. Nie auf den Empfangsport. Nur mit Routing. "
+        "Fremde können damit auf Port n senden.",
+        "Off by default; needed on both ports. A UI frame (PID F0) via the routing alias with SSID n, e.g. the MAIL "
+        "beacon of a BBS, goes out again on port n, as in TNN. Never on the receiving port. Only with routing. "
+        "Others can send on port n with it.",
+        "Standaard uit; op beide poorten nodig. Een UI-frame (PID F0) via de routing-alias met SSID n, bijv. de "
+        "MAIL-baken van een box, gaat opnieuw uit op poort n, zoals bij TNN. Nooit op de ontvangstpoort. Alleen "
+        "met routing. Anderen kunnen zo op poort n zenden.",
+        "Désactivé par défaut ; nécessaire sur les deux ports. Une trame UI (PID F0) via l'alias de routage avec "
+        "SSID n, p. ex. la balise MAIL d'une BBS, repart sur le port n, comme avec TNN. Jamais sur le port de "
+        "réception. Seulement avec le routage. D'autres peuvent ainsi émettre sur le port n.",
+        "Výchozí vypnuto; nutné na obou portech. UI-rámec (PID F0) přes směrovací alias se SSID n, např. MAIL "
+        "maják BBS, odejde znovu na port n, jako u TNN. Nikdy na přijímací port. Jen se směrováním. Cizí tak mohou "
+        "vysílat na portu n.",
+        "Domyślnie wyłączone; potrzebne na obu portach. Ramka UI (PID F0) przez alias routingu z SSID n, np. "
+        "boja MAIL skrzynki, wychodzi ponownie na porcie n, jak w TNN. Nigdy na port odbioru. Tylko z routingiem. "
+        "Obcy mogą tak nadawać na porcie n.",
+        "Desligado por predefinição; necessário nas duas portas. Uma trama UI (PID F0) via o alias de routing com "
+        "SSID n, p. ex. o farol MAIL de uma BBS, sai de novo na porta n, como no TNN. Nunca na porta de receção. "
+        "Só com routing. Outros podem assim emitir na porta n.",
+        "Spento per default; serve su entrambe le porte. Un frame UI (PID F0) via l'alias di routing con SSID n, "
+        "p. es. il beacon MAIL di una BBS, riparte sulla porta n, come in TNN. Mai sulla porta di ricezione. Solo "
+        "con il routing. Altri possono così trasmettere sulla porta n.",
+        "По умолчанию выкл; нужно на обоих портах. UI-кадр (PID F0) через алиас маршрутизации с SSID n, напр. "
+        "MAIL-маяк BBS, снова уходит на порт n, как в TNN. Никогда на порт приёма. Только с маршрутизацией. "
+        "Чужие станции могут так передавать на порту n.",
+        "Типово вимк; потрібно на обох портах. UI-кадр (PID F0) через аліас маршрутизації з SSID n, напр. "
+        "MAIL-маяк BBS, знову йде на порт n, як у TNN. Ніколи на порт прийому. Лише з маршрутизацією. Чужі "
+        "станції можуть так передавати на порту n.",
+        "Apagado por defecto; hace falta en ambos puertos. Una trama UI (PID F0) vía el alias de routing con SSID "
+        "n, p. ej. la baliza MAIL de una BBS, sale de nuevo por el puerto n, como en TNN. Nunca por el puerto de "
+        "recepción. Solo con routing. Otros pueden así transmitir por el puerto n."),
+}
+for _key, _texts in _ACKW.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
 
 
 def _build() -> dict:

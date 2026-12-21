@@ -30,6 +30,8 @@ def install(hub):
 def uninstall():
     global _instance
     _instance = None
+    from core.notify import bbs_mail
+    bbs_mail.set_bbs_provider(None)
 
 
 def publish(category: str, text: str = '', detail: str = '', key: str = '') -> bool:
@@ -102,6 +104,11 @@ def create_notify(popt_cfg, popt_core=None, security=None):
         status = lambda: status_line(popt_core, _time.monotonic() - t_start).replace('Headless: ', '')  # noqa: E731
     hub = NotifyHub(popt_cfg.get_notify_cfg, lang=lang, station_call=station_call, port_probe=probe,
                     status_fnc=status)
+    from core.notify import bbs_mail, popup
+    is_gui = getattr(popt_core, 'is_gui_app', None)
+    popup.set_gui_app(bool(is_gui()) if callable(is_gui) else False)      # without GUI: popups dropped
+    get_bbs = getattr(popt_core, 'get_bbs', None)
+    bbs_mail.set_bbs_provider(get_bbs if callable(get_bbs) else None)
     engine = getattr(security, 'engine', None)
     if engine is not None and hasattr(engine, 'add_alert_callback'):
         engine.add_alert_callback(hub.on_security_alert)

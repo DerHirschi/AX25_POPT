@@ -7,8 +7,12 @@ remote admin's own link (protect 'access_port'). Not described: port type/device
 parm_PortParm), monitor colours (GUI), parm_telnet (DEV-Telnet), parm_ext_instance (DEV-Direwolf),
 multicast (DEV-Multicast) and the dict settings station_tx / dist_km of a group (no schema type yet).
 """
+from ax25.ax25_l2.ax25Kiss import SMACK_MODES
+from ax25.ax25_ports.ax25Port_AX25Kernel import KERNEL_OUTGOING_MODES
+from ax25.ax25_l3.eax_config import EAX_LIMITS, EAX_MODES
+from ax25.ax25_ports import dama_master, dama_slave
 from ax25.ax25_ports.port_group import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES
-from ax25.ax25_ports.port_limits import PORT_LIMITS
+from ax25.ax25_ports.port_limits import PORT_LIMITS, RX_WAIT_BYPASS_MODES
 from cfg.constant import MAX_PORTS
 from cfg.schema import P
 
@@ -18,12 +22,42 @@ GROUPS = {
     'ax25.kiss': ('KISS / TNC', 'KISS / TNC'),
     'ax25.serial': ('Serielle Schnittstelle', 'Serial line'),
     'ax25.axip': ('AXIP', 'AXIP'),
+    'ax25.agwpe': ('AGWPE', 'AGWPE'),
+    'ax25.device': ('Gerät', 'Device'),
+    'ax25.tnc': ('TNC-Erkennung', 'TNC detection'),
+    'ax25.eax': ('EAX.25 (Modulo 128)', 'EAX.25 (modulo 128)'),
+    'ax25.dama_slave': ('DAMA-Slave', 'DAMA slave'),
+    'ax25.dama_master': ('DAMA-Master', 'DAMA master'),
     'ax25.group': ('Portgruppe', 'Port group'),
 }
 
 _OWNER = 'DEV-AX25'
 _PORT = 'port_cfgs.*.'
 _GROUP = 'portGroup_cfg.*.'
+
+_KERNEL_OUT_NAMES = {
+    'monitor': ('nur Monitor', 'monitor only'),
+    'ignore': ('ignorieren', 'ignore'),
+    'rx': ('als Empfang', 'as reception'),
+}
+
+_SMACK_NAMES = {
+    'auto': ('auto (TNC beginnt)', 'auto (TNC starts)'),
+    'on': ('an (PoPT beginnt)', 'on (PoPT starts)'),
+    'off': ('aus', 'off'),
+}
+
+_EAX_NAMES = {
+    'off': ('nie', 'never'),
+    'accept': ('nur wenn Gegenstelle', 'only if the peer starts'),
+    'try': ('bevorzugt', 'preferred'),
+    'only': ('nur EAX', 'EAX only'),
+}
+_DAMA_SLAVE_NAMES = {
+    'off': ('aus', 'off'),
+    'fixed': ('feste Master', 'fixed masters'),
+    'auto': ('automatisch', 'automatic'),
+}
 
 _TX_MODES = {
     'primary': ('immer Hauptport', 'always the primary port'),
@@ -35,6 +69,13 @@ _TX_MODES = {
 }
 
 
+_RX_WAIT_BYPASS_NAMES = {
+    'off': ('aus', 'off'),
+    'poll': ('Poll-Antwort', 'poll answer'),
+    'ack': ('Poll-Antwort und Quittung', 'poll answer and ack'),
+}
+
+
 def _port_int(key, group, label, help_, unit=''):
     return P(_PORT + key, group, label, help_, 'int', range=PORT_LIMITS[key], unit=unit, restart=True,
              protect='access_port', owner=_OWNER)
@@ -42,6 +83,19 @@ def _port_int(key, group, label, help_, unit=''):
 
 def _port_bool(key, group, label, help_):
     return P(_PORT + key, group, label, help_, 'bool', restart=True, protect='access_port', owner=_OWNER)
+
+
+def _port_num(key, group, label, help_, unit, limits):
+    """ int or float entry, limits (low, high) from the driver module (one source) """
+    low, high = limits
+    typ = 'float' if isinstance(low, float) or isinstance(high, float) else 'int'
+    return P(_PORT + key, group, label, help_, typ, range=(low, high), unit=unit, restart=True,
+             protect='access_port', owner=_OWNER)
+
+
+def _eax_limits(key):
+    _default, low, high = EAX_LIMITS[key]
+    return low, high
 
 
 def _group_int(key, label, help_, unit):
@@ -64,6 +118,15 @@ ENTRIES = [
     _port_int('parm_baud', 'ax25.l2', ('Baudrate (Timer)', 'Baud rate (timers)'),
               ('Übertragungsrate für die Berechnung von T1/T2, nicht die Rate des seriellen Geräts.',
                'Rate used to compute T1/T2, not the rate of the serial device.'), 'Bd'),
+    _port_bool('parm_ui_gateway', 'ax25.l2', ('UI-Gateway (ALIAS-n)', 'UI gateway (ALIAS-n)'),
+               ('Ab Werk aus. An (an beiden Ports nötig): Ein UI-Frame mit PID F0 über den Routing-Alias mit SSID n '
+                '(z. B. die MAIL-Bake einer Box) geht auf Port n erneut raus, wie bei TNN. Nie auf den Empfangsport; '
+                'im Pfad steht danach der Alias mit dem Empfangsport als SSID, damit Antworten zurückfinden. Läuft nur '
+                'mit Routing. Fremde können damit auf Port n senden.',
+                'Off by default. On (needed on both ports): a UI frame with PID F0 via the routing alias with SSID n '
+                '(e.g. the MAIL beacon of a BBS) goes out again on port n, as in TNN. Never on the receiving port; the '
+                'path then shows the alias with the receiving port as SSID so that answers find the way back. Only '
+                'with routing. Others can send on port n with it.')),
     _port_bool('parm_full_duplex', 'ax25.l2', ('Vollduplex (AXIP)', 'Full duplex (AXIP)'),
                ('Senden ohne auf das Ende des Empfangs zu warten. Nur für AXIP.',
                 'Send without waiting for reception to end. AXIP only.')),
@@ -77,6 +140,24 @@ ENTRIES = [
     _port_int('parm_T2', 'ax25.timer', ('T2 (Antwortverzögerung)', 'T2 (response delay)'), (), 'ms'),
     _port_bool('parm_T2_auto', 'ax25.timer', ('T2 automatisch', 'T2 automatic'),
                ('T2 aus der Baudrate berechnen.', 'Compute T2 from the baud rate.')),
+    _port_bool('parm_T2_learn', 'ax25.timer', ('T2 lernen', 'Learn T2'),
+               ('Ab Werk aus. An: Wiederholt die Gegenstelle ein I-Frame, bevor unser T2 abgelaufen ist (ihr T1 ist '
+                'kürzer als unser T2), senkt PoPT T2 dieser Verbindung auf den halben Wiederholabstand (mindestens '
+                '10 ms). Ändert nur die eigene Antwortzeit. Gegenstellen mit langem T1 merken nichts.',
+                'Off by default. On: if the peer repeats an I frame before our T2 ran out (its T1 is shorter than our '
+                'T2), PoPT lowers T2 of that link to half the repeat interval (at least 10 ms). Only our own answer '
+                'time changes. Peers with a long T1 notice nothing.')),
+    P(_PORT + 'parm_rx_wait_bypass', 'ax25.timer', ('Antwort vor Ende der Wartezeit', 'Answer before the wait ends'),
+      ('Nach jedem Empfang wartet PoPT TXD, bevor es sendet (eigener Kanalschutz). aus (ab Werk): alles wartet. '
+       'Poll: die Antwort auf einen Poll der Gegenstelle (RR/RNR/REJ mit F) geht sofort. Quittung: dazu jede fällige '
+       'Quittung (RR/RNR nach T2). I-Frames, UI, Digi und RX-Echo warten immer. Nicht mit DAMA. Auf Simplex-Funk '
+       'wird ein dritter Sender, der gerade sendet, nicht geschützt: für Kabel, Pty, AXIP und schnelle Strecken.',
+       'After each reception PoPT waits TXD before it sends (own channel guard). off (default): everything waits. '
+       'poll: the answer to a poll of the peer (RR/RNR/REJ with F) goes at once. ack: also every due ack (RR/RNR '
+       'after T2). I frames, UI, digi and RX echo always wait. Not with DAMA. On a simplex radio channel a third '
+       'station that is sending is not guarded: for cable, pty, AXIP and fast links.'),
+      'choice', choices=tuple((mode, _RX_WAIT_BYPASS_NAMES[mode]) for mode in RX_WAIT_BYPASS_MODES),
+      restart=True, protect='access_port', owner=_OWNER),
     _port_int('parm_T3', 'ax25.timer', ('T3 (Leerlauf-Prüfung)', 'T3 (inactive link check)'), (), 's'),
     # == KISS
     _port_bool('parm_set_kiss_param', 'ax25.kiss', ('KISS-Parameter setzen', 'Set KISS parameters'),
@@ -94,14 +175,198 @@ ENTRIES = [
               ('0 = Halbduplex, 1 = Vollduplex.', '0 = half duplex, 1 = full duplex.'), ''),
     _port_int('parm_kiss_channel', 'ax25.kiss', ('KISS-Kanal', 'KISS channel'),
               ('Kanal eines Mehrkanal-TNC.', 'Channel of a multi channel TNC.'), ''),
+    P(_PORT + 'parm_kiss_smack', 'ax25.kiss', ('SMACK', 'SMACK'),
+      ('SMACK = KISS mit Prüfsumme (CRC). auto (ab Werk): PoPT sendet mit CRC, sobald der TNC so sendet. '
+       'an: PoPT beginnt sofort mit CRC, nur für TNCs, die SMACK können. aus: nie mit CRC senden.',
+       'SMACK = KISS with checksum (CRC). auto (default): PoPT sends with CRC as soon as the TNC does. '
+       'on: PoPT starts with CRC at once, only for TNCs that know SMACK. off: never send with CRC.'),
+      'choice', choices=tuple((mode, _SMACK_NAMES[mode]) for mode in SMACK_MODES), restart=True,
+      protect='access_port', owner=_OWNER),
     # == serial line
     _port_bool('parm_serial_rts', 'ax25.serial', ('RTS', 'RTS'), ()),
     _port_bool('parm_serial_dtr', 'ax25.serial', ('DTR', 'DTR'), ()),
     _port_bool('parm_serial_xonxoff', 'ax25.serial', ('XON/XOFF', 'XON/XOFF'), ()),
+    _port_bool('parm_serial_apply_lines', 'ax25.serial', ('Leitungen setzen', 'Apply line settings'),
+               ('Ab Werk aus: unter Linux und Windows setzt PoPT DTR, RTS und XON/XOFF nicht, es gilt die '
+                'Vorgabe des Treibers (wie bisher). An: die Werte von DTR, RTS und XON/XOFF werden beim Öffnen '
+                'gesetzt. Unter macOS werden sie immer gesetzt.',
+                'Off by default: on Linux and Windows PoPT does not set DTR, RTS and XON/XOFF, the driver '
+                'default applies (as before). On: the DTR, RTS and XON/XOFF values are set when the port opens. '
+                'On macOS they are always set.')),
     # == AXIP
     _port_int('parm_axip_fail', 'ax25.axip', ('AXIP Fehlversuche', 'AXIP failures'),
               ('Fehlversuche bis eine AXIP-Gegenstelle als nicht erreichbar gilt.',
                'Failures until an AXIP peer counts as unreachable.'), ''),
+    # == AGWPE (PRIO 39 G4/G6, driver DEV-TNC)
+    _port_int('parm_agw_port', 'ax25.agwpe', ('AGW-Port', 'AGW port'),
+              ('-1: senden auf AGW-Port 0, Frames aller AGW-Ports annehmen (wie bisher). Ab 0: senden auf diesem '
+               'AGW-Port und nur dessen Frames annehmen (ein PoPT-Port je Funkkanal des Soundmodems).',
+               '-1: send on AGW port 0, take the frames of every AGW port (as before). From 0: send on this AGW '
+               'port and take only its frames (one PoPT port per radio channel of the soundmodem).'), ''),
+    _port_bool('parm_agw_flow', 'ax25.agwpe', ('AGWPE-Flusskontrolle', 'AGWPE flow control'),
+               ('Ab Werk aus. Keine Frames an den Server, solange dort so viele wie „Höchstens offene Frames“ '
+                'auf den Funk warten (Abfrage „y“). Bei Stau läuft T1 weiter. Mit DAMA-Master auf dem Port '
+                'pausiert auch der Master; verzögerte Antworten der Slaves können dann als „keine Antwort“ '
+                'zählen. Antwortet der Server 5 s nicht auf „y“, schaltet PoPT die Flusskontrolle für diese '
+                'Verbindung ab (Warnung im Log).',
+                'Off by default. No frames to the server while as many as "Max. outstanding frames" wait for '
+                "the air there ('y' query). T1 keeps running while held. With a DAMA master on the port the "
+                'master pauses too; delayed slave answers may then count as "no answer". If the server does '
+                "not answer 'y' for 5 s, PoPT switches the flow control off for this connection (warning in "
+                'the log).')),
+    _port_int('parm_agw_outstanding', 'ax25.agwpe', ('Höchstens offene Frames', 'Max. outstanding frames'),
+              ('Grenze für die AGWPE-Flusskontrolle. Wirkt nur mit AGWPE-Flusskontrolle an. Ab Werk 8.',
+               'Limit of the AGWPE flow control. Only with AGWPE flow control on. Default 8.'), ''),
+    # == device restart (X3b, drivers KISS TCP/serial, AGWPE, AX.25 kernel)
+    _port_bool('parm_dev_reconnect', 'ax25.device', ('Gerät neu öffnen', 'Reopen device'),
+               ('Ab Werk an: Bricht die Verbindung zum Gerät ab (TNC, Soundmodem, Kernel-Interface), öffnet '
+                'PoPT es wieder, mit wachsender Pause bis „Längste Pause“. Aus: der Port bleibt zu. '
+                'Mehrkanal-Slaves folgen ihrem Master.',
+                'On by default: if the link to the device breaks (TNC, soundmodem, kernel interface), PoPT '
+                'opens it again, with a growing pause up to "Longest pause". Off: the port stays closed. '
+                'Multi channel slaves follow their master.')),
+    _port_int('parm_dev_backoff_max', 'ax25.device', ('Längste Pause', 'Longest pause'),
+              ('Längste Wartezeit zwischen zwei Versuchen. Die Pausen wachsen 1, 2, 5, 10, 30 s; ein kleinerer '
+               'Wert kürzt sie (5 = höchstens 5 s). Ab Werk 30.',
+               'Longest wait between two attempts. The pauses grow 1, 2, 5, 10, 30 s; a smaller value cuts them '
+               '(5 = at most 5 s). Default 30.'), 's'),
+    # == AX.25 kernel port (G5, ax25/ax25_ports/ax25Port_AX25Kernel.py)
+    P(_PORT + 'parm_kernel_outgoing', 'ax25.device', ('Fremde Sendungen (Kernel)', 'Foreign frames (kernel)'),
+      ('Nur AX.25-Kernel-Port: was andere Programme auf dem Interface senden (z. B. beacon). Monitor (ab Werk): '
+       'nur im Monitor zeigen. Ignorieren: gar nicht zeigen. Empfang: wie bis R37 als Empfang behandeln.',
+       'AX.25 kernel port only: what other programs send on the interface (e.g. beacon). Monitor (default): '
+       'show it in the monitor only. Ignore: do not show it. Reception: treat it as received, as up to R37.'),
+      'choice', choices=tuple((mode, _KERNEL_OUT_NAMES[mode]) for mode in KERNEL_OUTGOING_MODES), restart=True,
+      protect='access_port', owner=_OWNER),
+    # == TNC probe at open (PRIO 45a, KISS serial, ax25/ax25_ports/tnc_probe.py)
+    _port_bool('parm_tnc_probe', 'ax25.tnc', ('TNC beim Öffnen prüfen', 'Probe the TNC when opening'),
+               ('Ab Werk aus. An: PoPT fragt beim Öffnen, in welchem Modus der TNC steht und welche Firmware er hat '
+                '(TheFirmware, TAPR-artig), und zeigt das Ergebnis. Die Probe sendet erst ^C ^C ^C mit Pausen '
+                '(Kommandomodus), nie eine leere Zeile; der TNC sendet dabei nichts auf Funk. Für TNCs mit '
+                'Werkseinstellungen. Nicht erkannt: ein TNC im WA8DED-Hostmode. Das Öffnen dauert etwa 4 s länger.',
+                'Off by default. On: when the port opens PoPT asks which mode the TNC is in and which firmware it '
+                'has (TheFirmware, TAPR-like) and shows the result. The probe first sends ^C ^C ^C with pauses '
+                '(command mode), never an empty line; the TNC sends nothing on the air. For TNCs with factory '
+                'settings. Not recognised: a TNC in WA8DED host mode. Opening takes about 4 s longer.')),
+    _port_bool('parm_tnc_probe_kiss_exit', 'ax25.tnc', ('Version auch im KISS-Modus', 'Version also in KISS mode'),
+               ('Ab Werk aus. Nur mit der Prüfung: antwortet der TNC nicht (KISS), holt PoPT ihn mit C0 FF C0 kurz '
+                'aus KISS, liest die Version und schaltet ihn auf dem Weg der Firmware zurück (TF: ESC @K, '
+                'TAPR-artig: RESTART). Klappt das nicht, steht eine Warnung im Log. Reine KISS-Geräte bleiben '
+                'unberührt. PoPT speichert dabei nichts im TNC.',
+                'Off by default. Only with the probe: if the TNC does not answer (KISS), PoPT takes it out of KISS '
+                'with C0 FF C0 for a moment, reads the version and switches it back the firmware\'s way (TF: ESC '
+                '@K, TAPR-like: RESTART). If that fails, a warning is logged. KISS-only devices are not touched. '
+                'PoPT stores nothing in the TNC.')),
+    _port_bool('parm_tnc_auto_kiss', 'ax25.tnc', ('TNC automatisch in KISS', 'Switch the TNC to KISS'),
+               ('Ab Werk aus. Nur mit der Prüfung: steht der TNC im Kommando- oder Terminalmodus, schaltet PoPT ihn '
+                'in KISS und prüft das. TheFirmware: ESC @K (der TNC merkt sich das nicht). TAPR-artig: KISS ON und '
+                'RESTART, das merkt sich der TNC auch nach dem Ausschalten: nur mit der Zustimmung unten.',
+                'Off by default. Only with the probe: if the TNC is in command or terminal mode, PoPT switches it to '
+                'KISS and checks it. TheFirmware: ESC @K (not kept by the TNC). TAPR-like: KISS ON and RESTART, '
+                'which the TNC keeps after a power-off: only with the consent below.')),
+    _port_bool('parm_tnc_store_ok', 'ax25.tnc', ('Dauerhafte TNC-Befehle erlaubt', 'Stored TNC commands allowed'),
+               ('Ab Werk aus. Zustimmung für diesen Port: PoPT darf Befehle senden, die der TNC dauerhaft speichert '
+                '(KISS ON). Danach startet der TNC auch ohne PoPT in KISS; zurück mit KISS OFF im Terminal. '
+                'Ausschalten nimmt die Zustimmung zurück.',
+                'Off by default. Consent for this port: PoPT may send commands the TNC stores (KISS ON). Then the '
+                'TNC also starts in KISS without PoPT; back with KISS OFF in a terminal. Switching it off takes the '
+                'consent back.')),
+    # == EAX.25 (ax25/ax25_l3/eax_config.py, PLAN_PROTOKOLL P3)
+    P(_PORT + 'parm_eax_mode', 'ax25.eax', ('EAX.25', 'EAX.25'),
+      ('Modulo 128 (SABME). nie: SABME wird mit DM abgelehnt. nur wenn Gegenstelle (ab Werk): SABME wird '
+       'angenommen, PoPT ruft selbst mit SABM. bevorzugt: PoPT ruft mit SABME und fällt auf SABM zurück. nur EAX: '
+       'PoPT ruft nur mit SABME. Ein ankommendes SABM wird immer angenommen. Auf einem DAMA-Master-Port gilt '
+       'immer „nie“.',
+       'Modulo 128 (SABME). never: SABME is refused with DM. only if the peer starts (default): SABME is '
+       'accepted, PoPT calls with SABM. preferred: PoPT calls with SABME and falls back to SABM. EAX only: '
+       'PoPT calls with SABME only. An incoming SABM is always accepted. On a DAMA master port "never" '
+       'applies.'),
+      'choice', choices=tuple((mode, _EAX_NAMES[mode]) for mode in EAX_MODES), restart=True,
+      protect='access_port', owner=_OWNER),
+    _port_num('parm_eax_maxframe', 'ax25.eax', ('MaxFrame EAX (k)', 'MaxFrame EAX (k)'),
+              ('Unbestätigte I-Frames je Verbindung bei Modulo 128. Ab Werk 32.',
+               'Unacknowledged I frames per link at modulo 128. Default 32.'), '', _eax_limits('parm_eax_maxframe')),
+    _port_num('parm_eax_fallback_tries', 'ax25.eax', ('SABME-Versuche', 'SABME tries'),
+              ('Bei „bevorzugt“: so viele SABME (je T1), bevor PoPT mit SABM ruft. Ab Werk 2.',
+               'With "preferred": this many SABME (one T1 each) before PoPT calls with SABM. Default 2.'), '',
+              _eax_limits('parm_eax_fallback_tries')),
+    _port_bool('parm_eax_dm_fallback', 'ax25.eax', ('Bei DM sofort SABM', 'SABM at once on DM'),
+               ('Bei „bevorzugt“: Antwortet die Gegenstelle auf SABME mit DM, ruft PoPT sofort mit SABM. Ab Werk an.',
+                'With "preferred": if the peer answers SABME with DM, PoPT calls with SABM at once. On by '
+                'default.')),
+    _port_num('parm_eax_burst_max_s', 'ax25.eax', ('Längster I-Frame-Block', 'Longest I frame block'),
+              ('Längste Sendezeit eines Blocks von I-Frames am Stück. Ab Werk 10 s.',
+               'Longest air time of one block of I frames. Default 10 s.'), 's', _eax_limits('parm_eax_burst_max_s')),
+    _port_bool('parm_eax_xid', 'ax25.eax', ('XID senden', 'Send XID'),
+               ('Nach UA auf eigenes SABME die eigenen Werte per XID melden. Stationen, die XID mit FRMR oder DM '
+                'ablehnen, bekommen keins mehr. Ab Werk an.',
+                'After UA to our SABME, report our values with XID. Stations that refuse XID with FRMR or DM get '
+                'none again. On by default.')),
+    # == DAMA slave (ax25/ax25_ports/dama_slave.py, PLAN_PROTOKOLL P7)
+    P(_PORT + 'parm_dama_slave_mode', 'ax25.dama_slave', ('DAMA-Slave', 'DAMA slave'),
+      ('aus (ab Werk): normales CSMA. feste Master: nur die eingetragenen Master gelten. automatisch: ein Master '
+       'gilt, wenn er genug DAMA-Frames sendet und uns geantwortet hat. Mit Master sendet PoPT nur, wenn er '
+       'pollt.',
+       'off (default): normal CSMA. fixed masters: only the listed masters count. automatic: a master counts '
+       'when it sends enough DAMA frames and has answered us. With a master PoPT sends only when polled.'),
+      'choice', choices=tuple((mode, _DAMA_SLAVE_NAMES[mode]) for mode in dama_slave.DAMA_SLAVE_MODES),
+      restart=True, protect='access_port', owner=_OWNER),
+    P(_PORT + 'parm_dama_masters', 'ax25.dama_slave', ('DAMA-Master', 'DAMA masters'),
+      ('Rufzeichen mit SSID, der erste ist der bevorzugte.', 'Calls with SSID, the first is preferred.'),
+      'list', item_type='call', restart=True, protect='access_port', owner=_OWNER),
+    _port_num('parm_dama_min_frames', 'ax25.dama_slave', ('Mindestzahl Frames', 'Minimum frames'),
+              ('So viele DAMA-Frames muss ein Master im Zeitfenster senden. Ab Werk 3.',
+               'A master must send this many DAMA frames within the window. Default 3.'), '',
+              dama_slave.RANGES['dama_min_frames']),
+    _port_num('parm_dama_window_s', 'ax25.dama_slave', ('Zeitfenster', 'Window'),
+              ('Zeitfenster für die Mindestzahl Frames. Ab Werk 60 s.', 'Window for the minimum frames. Default 60 s.'),
+              's', dama_slave.RANGES['dama_window_s']),
+    _port_num('parm_dama_lost_s', 'ax25.dama_slave', ('Master verloren nach', 'Master lost after'),
+              ('So lange kein Frame vom Master: zurück zu CSMA oder zum nächsten Master. Ab Werk 120 s.',
+               'No frame from the master for this long: back to CSMA or to the next master. Default 120 s.'),
+              's', dama_slave.RANGES['dama_lost_s']),
+    _port_num('parm_dama_back_s', 'ax25.dama_slave', ('Zurück zum bevorzugten nach', 'Back to preferred after'),
+              ('Nach dieser Zeit wechselt PoPT zurück zu einem weiter vorn eingetragenen Master. Ab Werk 300 s.',
+               'After this time PoPT goes back to a master listed further up. Default 300 s.'),
+              's', dama_slave.RANGES['dama_back_s']),
+    # == DAMA master (ax25/ax25_ports/dama_master.py, PLAN_PROTOKOLL P11)
+    _port_bool('parm_dama_master', 'ax25.dama_master', ('DAMA-Master', 'DAMA master'),
+               ('Ab Werk aus. An: PoPT steuert als Master, wann die Stationen auf diesem Kanal senden dürfen. Nur '
+                'mit Einverständnis der Nutzer des Kanals. Ein eingeschalteter DAMA-Slave hat Vorrang. EAX.25 ist '
+                'auf dem Port dann aus.',
+                'Off by default. On: PoPT as master decides when the stations on this channel may send. Only with '
+                'the consent of the users of the channel. A DAMA slave mode that is on wins. EAX.25 is off on the '
+                'port then.')),
+    _port_num('parm_dama_tout_s', 'ax25.dama_master', ('Pause nach Poll', 'Pause after poll'),
+              ('Stille nach einem Poll, bevor der nächste Nutzer dran ist. Ab Werk 1 s.',
+               'Silence after a poll before the next user. Default 1 s.'), 's', dama_master.RANGES['dama_tout_s']),
+    _port_num('parm_dama_max_prio', 'ax25.dama_master', ('Längster Poll-Abstand', 'Longest poll interval'),
+              ('Längster Abstand zwischen zwei Polls eines Nutzers ohne Daten. Ab Werk 15 s.',
+               'Longest interval between two polls of a user without data. Default 15 s.'), 's',
+              dama_master.RANGES['dama_max_prio']),
+    _port_num('parm_dama_idle_after_s', 'ax25.dama_master', ('Ruhend nach', 'Idle after'),
+              ('So lange keine Daten in beide Richtungen: der Nutzer gilt als ruhend. Ab Werk 600 s.',
+               'No data both ways for this long: the user counts as idle. Default 600 s.'), 's',
+              dama_master.RANGES['dama_idle_after_s']),
+    _port_num('parm_dama_idle_poll_s', 'ax25.dama_master', ('Poll-Abstand ruhend', 'Poll interval idle'),
+              ('Ruhende Nutzer werden nur so oft gepollt. Ab Werk 60 s.', 'Idle users are polled only this often. '
+               'Default 60 s.'), 's', dama_master.RANGES['dama_idle_poll_s']),
+    _port_num('parm_dama_pause_every_s', 'ax25.dama_master', ('Connect-Pause alle', 'Connect pause every'),
+              ('So oft eine stille Pause für neue Verbindungen. 0 = keine. Ab Werk 30 s.',
+               'This often a silent pause for new connects. 0 = none. Default 30 s.'), 's',
+              dama_master.RANGES['dama_pause_every_s']),
+    _port_num('parm_dama_n2', 'ax25.dama_master', ('Polls ohne Antwort', 'Polls without answer'),
+              ('So viele Polls ohne Antwort, dann wird die Verbindung getrennt. Ab Werk 10.',
+               'This many polls without an answer, then the link is dropped. Default 10.'), '',
+              dama_master.RANGES['dama_n2']),
+    _port_num('parm_dama_max_poll_violations', 'ax25.dama_master', ('Eigenmächtiges Senden', 'Unpolled sending'),
+              ('Nutzer, die ohne Poll senden: nach so vielen Verstößen trennen. 0 = nur zählen (ab Werk).',
+               'Users sending without a poll: drop after this many. 0 = only count (default).'), '',
+              dama_master.RANGES['dama_max_poll_violations']),
+    _port_bool('parm_dama_mc_rotation', 'ax25.dama_master', ('Eine Verbindung je Station und Runde',
+                                                             'One link per station and round'),
+               ('Hat eine Station mehrere Verbindungen, kommt je Runde nur eine dran. Ab Werk an.',
+                'If a station has several links, only one gets a turn per round. On by default.')),
     # == port group
     P(_GROUP + 'name', 'ax25.group', ('Name', 'Name'), (), 'str', max_len=32, remote=True, owner=_OWNER),
     P(_GROUP + 'primary', 'ax25.group', ('Hauptport', 'Primary port'),
