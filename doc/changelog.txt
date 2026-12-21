@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Stationstexte nach Zeitplan und je Port: C-, Bye-, Info-, Langinfo- und News-Text einer eigenen Station
+  können Varianten haben (Dateien <Call>.<Variante>.ctx usw.). Welche gilt, bestimmt ein Zeitplan (z. B.
+  nachts kurz), der Einstiegsport oder ein von Hand gesetzter Zustand. Ein Port kann ganz ohne C-Text sein.
+  Der Port-Text ersetzt den Text, wahlweise wird er angehängt (wie bei TNN). Ohne Einstellung bleibt alles wie
+  vorher. Die Variantendateien gehen bei Export und Import mit. Neuer Sysop-Befehl TEXT (zeigt die Wahl,
+  TEXT VAR <Name>|AUTO schaltet um), nach SYS oder mit dem Recht station_text, das ab Werk niemand hat.
 - Systemprofile fremder Software (erster Schritt): PoPT liest Eigenheiten anderer Knoten- und Box-Software aus
   Textdateien in cfg/sysprofile/ statt aus festen Werten im Code. Dabei sind Profile für BPQ und PoPT selbst.
   Der BPQ-Login (Befehl, Antwortform, Erfolgstext) kommt jetzt aus dem Profil, das Verhalten bleibt gleich.
@@ -911,6 +917,8 @@ Neu:
   lokal“); unverschlüsselt im Netz warnt er wie bisher. Läuft ein Bereich, steht der andere mit ○ darunter, so
   sind BBS und SYS immer zu sehen. Unter BBS steht, wie viele User über die BBS-Webseite im Converse sind.
 Fixes:
+- Node-CLI: Routing-Nachbarn und eingetragene Converse-Hosts bekommen beim Connect keinen C-Text mehr, nur
+  die Stationskennung (wie bei TNN).
 - Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
   bis das Routing nach dem Löschen oder Umstellen der Node-Station anhält, blieb ein SABM über das Node-Rufzeichen
   (Routing-Digi und L2→NET/ROM-Übergang) unbeantwortet, und jeder Versuch schrieb einen ERROR „No Station Config“

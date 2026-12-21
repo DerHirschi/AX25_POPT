@@ -186,6 +186,10 @@ class DefaultCLI(object):
             self._stat_identifier_str = self._user_db_ent.software_str
             if self._user_db_ent.CText:
                 self._c_text          = str(self._user_db_ent.CText)
+        # PRIO 52 (TNN send_ctext): no C-text on a port switched off for it ('-'), and none for routing
+        # neighbours and converse hosts; the station ident still goes out (PRP handshake)
+        if self._c_text and self._ctext_suppressed():
+            self._c_text = ''
 
         # ==== Set Default CLI Language
         if self._user_db_ent.Language == -1:
@@ -665,14 +669,35 @@ class DefaultCLI(object):
         self._cmd = b''
         return False
 
+    def _station_text_cfg(self) -> dict:
+        getter = getattr(POPT_CFG, 'get_station_text_cfg', None)
+        return getter(self._stat_cfg_index_call) if callable(getter) else {}
+
+    def _ctext_suppressed(self) -> bool:
+        """ True: this connection gets no C-text (port switch, routing neighbour, converse host) """
+        try:
+            port_id = getattr(self._own_port, 'port_id', None)
+            if station_texts.ctext_off(self._station_text_cfg(), port_id):
+                return True
+            return station_texts.is_link_partner(self._to_call_str, self._routing_peer_calls(),
+                                                 POPT_CFG.get_converse_cfg().get('host_links', []))
+        except Exception as ex:      # never break a connect because of this check
+            logger.error(self._logTag + f"C-text check failed: {ex!r}")
+            return False
+
+    def _routing_peer_calls(self) -> list:
+        get_engine = getattr(self._port_handler, 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        peers = getattr(getattr(engine, 'db', None), 'peers', None) or ()
+        return [getattr(peer, 'call', '') for peer in list(peers)]
+
     def load_station_text(self, kind: str) -> str:
         """ C-/bye-/info-text of the own station ('ctx', 'btx', 'itx', 'litx', 'atx') with its
             variants (cli/station_texts.py: state, schedule, port); without a variant configuration
             exactly load_fm_file('<Call>.<kind>') as before. """
         call = self._stat_cfg_index_call
         try:
-            getter = getattr(POPT_CFG, 'get_station_text_cfg', None)
-            cfg = getter(call) if callable(getter) else {}
+            cfg = self._station_text_cfg()
             port_id = getattr(getattr(self, '_own_port', None), 'port_id', None)
             return station_texts.pick_text(cfg, call, kind, self.load_fm_file, port_id=port_id)
         except Exception as ex:      # never lose the text because of a variant configuration

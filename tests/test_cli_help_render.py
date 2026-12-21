@@ -200,7 +200,7 @@ class TestCliHelpCommands(HelpDirs):
         self.assertEqual(self.run_cmd(user, 'cmd_help', 'TNLOG'), "\rNo HELP available for 'TNLOG'.\r")
         self.assertEqual(self.run_cmd(user, 'cmd_help', 'XYZ'), "\rNo HELP available for 'XYZ'.\r")
         sysop = self.cli(sysop=True)
-        self.assertIn('=== TNLOG ===', self.run_cmd(sysop, 'cmd_help', 'TNLOG'))
+        self.assertIn('=== TNLOG (T) ===', self.run_cmd(sysop, 'cmd_help', 'TNLOG'))
 
     def test_sysop_part(self):
         self.put(self.shipped, 'en', 'connect.txt', CONNECT_EN)
