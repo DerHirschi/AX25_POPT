@@ -269,10 +269,11 @@ class AX25DigiConnection:
         return True
 
     def _disco_tx_conn(self):
+        # the onward link may be on another port: DISC in its port loop (D6/S7)
         if self._tx_conn:
             if self._tx_conn.l3_state_id:
                 if self._tx_conn.is_tx_buff_empty:
-                    self._tx_conn.conn_disco()
+                    self._tx_conn.request_conn_disco('digi end')
 
     def _disco_rx_conn(self):
         if self._rx_conn:
@@ -413,18 +414,19 @@ class AX25DigiConnection:
             logger.error(f"{self._tag}_set_TxConn_RNR: link is gone")
             self._state_0_error()
             return
-        if self._tx_conn.is_RNR:
+        if self._tx_conn.is_RNR and getattr(self._tx_conn, '_rnr_wanted', True):
             return
-        self._tx_conn.set_RNR()
+        # in the port loop of the onward link (D6/S7); also when is_RNR: a pending "off" is overruled
+        self._tx_conn.request_rnr(True)
 
     def _unset_TxConn_RNR(self):
         if not self._tx_conn:
             logger.error(f"{self._tag}_unset_TxConn_RNR: link is gone")
             self._state_0_error()
             return
-        if not self._tx_conn.is_RNR:
+        if not self._tx_conn.is_RNR and not getattr(self._tx_conn, '_rnr_wanted', False):
             return
-        self._tx_conn.unset_RNR()
+        self._tx_conn.request_rnr(False)
 
     def _set_RxConn_RNR(self):
         if not self._rx_conn:

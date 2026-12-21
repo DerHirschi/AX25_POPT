@@ -124,6 +124,11 @@ class AX25Port(DamaSlavePortMixin):
         # Primary: new frames received by other members; L2 work only in the primary's thread (B4)
         self._group_rx_queue        = deque(maxlen=GROUP_RX_QUEUE_MAX)
         self._disco_requests        = deque()   # (conn, hard) from other threads, done in the port loop
+        # D6 (S7): jobs for links of this port from other threads (digi on another port, NET/ROM, shutdown)
+        self._conn_tasks            = deque()   # (conn, fn, args, key), done in the port loop
+        self._conn_task_keys        = set()     # (id(conn), key) of pending jobs: one per kind and link
+        self._conn_task_lock        = threading.Lock()
+        self._loop_thread           = None      # thread of _port_loop (slaves: the master's)
         self.dualPort_monitor_buf   = []   # Prim: [[prim entry, other entry], ...]; under dualPort_monitor_lock
         self.dualPort_monitor_lock  = threading.Lock()
         """ MCast Server """
@@ -1625,6 +1630,56 @@ class AX25Port(DamaSlavePortMixin):
             # the loop ended between the check and the append: nobody else takes it (review R22a)
             self._disco_drain()
 
+    def _port_thread(self):
+        """ The thread that works on the links of this port: the port loop, for a multi channel slave the
+        loop of its master. None: no loop was started (tests, simulations). """
+        thread = getattr(self, '_loop_thread', None)
+        if thread is None:
+            mc = getattr(self, 'multi_ch_tnc', None)
+            master = getattr(mc, 'multi_ch_master_port', None) if getattr(mc, 'is_multi_ch_slave', False) else None
+            if master is not None and master is not self:
+                thread = getattr(master, '_loop_thread', None)
+        return thread
+
+    def request_conn_task(self, conn, fn, args=(), key=None) -> bool:
+        """ D6 (S7): a job for a link of this port (fn(*args), e.g. RNR, end of the linked side, CLI state)
+        from any thread - the digi on another port, the NET/ROM core or routing worker, the shutdown.
+        Done in the port loop like request_disco; at once when called in the port thread already, when no
+        loop runs (closed, shutdown) or none was started (tests, simulations).
+        key: at most one pending job of this kind per link. False: dropped, the same job is pending. """
+        thread = self._port_thread()
+        if thread is None or thread is threading.current_thread() or not getattr(self, '_loop_is_running', False):
+            self._conn_task_run(conn, fn, args)
+            return True
+        with self._conn_task_lock:
+            if key is not None:
+                if (id(conn), key) in self._conn_task_keys:
+                    return False
+                self._conn_task_keys.add((id(conn), key))
+            self._conn_tasks.append((conn, fn, tuple(args), key))
+        if not getattr(self, '_loop_is_running', False):
+            # the loop ended between the check and the append: nobody else takes it (as request_disco)
+            self._conn_task_drain()
+        return True
+
+    def _conn_task_drain(self):
+        while True:
+            with self._conn_task_lock:
+                if not self._conn_tasks:
+                    return
+                conn, fn, args, key = self._conn_tasks.popleft()
+                if key is not None:
+                    self._conn_task_keys.discard((id(conn), key))
+            self._conn_task_run(conn, fn, args)
+
+    def _conn_task_run(self, conn, fn, args):
+        try:
+            fn(*args)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('conn_task', self.port_id),
+                          f"Port {self.port_id}: job {getattr(fn, '__name__', fn)} for "
+                          f"{getattr(conn, 'uid', '?')} failed: {ex!r}", exc_info=True)
+
     def _disco_drain(self):
         queue = self._disco_requests
         while queue:
@@ -1793,6 +1848,7 @@ class AX25Port(DamaSlavePortMixin):
             self.ende = True
 
     def _port_loop(self):
+        self._loop_thread = threading.current_thread()
         idle = 0
         errors_in_row = 0
         first_error = 0.0
@@ -1847,6 +1903,8 @@ class AX25Port(DamaSlavePortMixin):
         if getattr(self, '_disco_requests', None):
             # requests queued while the loop ended: done here, not left behind (review R22a)
             self._disco_drain()
+        if getattr(self, '_conn_tasks', None):
+            self._conn_task_drain()
 
     def _loop_error(self, where: str, ex: Exception) -> bool:
         """ Unexpected error in the port loop: count, log (throttled per port and place), go on """
@@ -1862,6 +1920,8 @@ class AX25Port(DamaSlavePortMixin):
         """ Execute Port related Cronjob like Beacon sending"""
         if getattr(self, '_disco_requests', None):
             self._disco_drain()
+        if getattr(self, '_conn_tasks', None):
+            self._conn_task_drain()
         if self._group_rx_queue:
             """ Port group: frames received by the other members (B4) """
             self._group_rx_drain()

@@ -502,6 +502,10 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- Digipeater (verwaltet) und Verbindungen über zwei Ports: RNR, Trennen und Annehmen auf der Verbindung des
+  anderen Ports liefen im fremden Port-Thread. Jetzt erledigt sie der Port-Thread der Verbindung selbst
+  (Auftrag wie beim Trennen beim Beenden). Gleiches Verhalten auf Funk, weniger Gefahr von Wettläufen.
+  Auch NET/ROM-Circuits trennen ihre AX.25-Seite künftig so (mit DEV-NetRom).
 - Digipeater (verwaltet): Verworfene UI-Frames mit der Sendeport-Regel „MH-Liste“ erzeugen keine Warnung je
   Frame mehr; der Port zählt sie getrennt (ui_mh_drop) statt als „kein Sendeport“.
 - AXIP: Beim Beenden stand „Port N: AXIP closed“ zweimal im Log. Jetzt nur noch einmal.
