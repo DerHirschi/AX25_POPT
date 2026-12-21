@@ -387,6 +387,15 @@ class TestDefaultsOff(Base):
         self.assertEqual(self.req('GET', '/api/me', None, who[0])[1]['mail'],
                          {'manage': True, 'send': False, 'send_bulletins': False})
 
+    def test_bulletins_only_on_top_of_pn(self):
+        self.listener.cfg.update(send=False, send_bulletins=True)
+        who = self.login()
+        self.assertEqual(self.req('GET', '/api/me', None, who[0])[1]['mail'],
+                         {'manage': True, 'send': False, 'send_bulletins': False})
+        self.assertEqual(self.post('/api/mail/send', self.mail_body(typ='B', to='ALLE'), who)[0], 404)
+        self.assertEqual(self.post('/api/mail/check', {'typ': 'B', 'to': 'ALLE'}, who)[0], 404)
+        self.assertEqual(self.bbs.sent, [])
+
     def test_m5_import_never_switches_on(self):
         from cfg.cfg_transfer import IMPORT_NEVER_SWITCHED_ON, _never_switched_on
         self.assertIn(('bbs', 'send'), IMPORT_NEVER_SWITCHED_ON['web'])

@@ -15,7 +15,8 @@ to any other host - the browser only talks to PoPT).
   tiles at once and TILE_RATE per second (429, not counted as a bad request: panning is bursty).
   K3, 'fetch' (local switch with a confirmation in the GUI only): a missing tile up to FETCH_ZMAX is fetched by
   the PoPT server - never by the browser - through the same cache (OSM user agent, stored 7 days), at most
-  FETCH_RATE per second for the whole server and FETCH_PARALLEL at once; otherwise an empty tile at once.
+  FETCH_RATE per second for the whole server and FETCH_PARALLEL at once; otherwise nothing is fetched and the
+  answer is 404 at once (the page shows the grid there and asks again later).
 
 Everything from APRS came over radio or the internet and is hostile: only whitelisted fields leave, numbers
 checked, texts cleaned of control characters and cut. No positions or calls in the log; the audit has one
@@ -55,7 +56,7 @@ TILE_MODES = ('off', 'cache', 'fetch')
 FETCH_ZMAX = 16                 # K3: no fetching above this zoom
 FETCH_RATE = 2.0                # tiles per second fetched for the whole server (OSM Tile Usage Policy: modest)
 FETCH_BURST = 4
-FETCH_PARALLEL = 2              # requests to the tile server at once; more -> empty tile at once
+FETCH_PARALLEL = 2              # requests to the tile server at once; more -> 404 at once
 TILE_ZMAX = 18
 TILE_MAX_BYTES = 512 * 1024
 TILE_CACHE = 'private, max-age=604800'

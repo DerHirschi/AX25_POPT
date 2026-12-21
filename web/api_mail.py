@@ -100,7 +100,9 @@ class MailApi:
     # ------------------------------------------------------------------ switches and state (M3)
     def switches(self) -> dict:
         cfg = getattr(self.listener, 'cfg', None) or {}
-        return {'send': cfg.get('send') is True, 'send_bulletins': cfg.get('send_bulletins') is True}
+        send = cfg.get('send') is True
+        # bulletins come on top of PN (schema help): send_bulletins alone switches nothing on
+        return {'send': send, 'send_bulletins': send and cfg.get('send_bulletins') is True}
 
     def _bbs(self):
         bbs = self._get_bbs() if callable(self._get_bbs) else None
