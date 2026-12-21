@@ -1147,8 +1147,9 @@ Fixes:
   KISS-TCP mit wachsender Wartezeit neu, die Verbindungen bleiben stehen. Fehler auf dem Weg zu einer Gegenstelle
   (ICMP, Netz kurz weg) verwerfen nur das eine Frame und öffnen nichts neu. Das gilt für jede ICMP-Meldung, die
   jemand fälschen könnte, und auch für eine Gegenstelle mit ungeeigneter Adresse. Bei unbekannten Fehlern öffnet
-  AXIP erst neu, wenn eine Minute lang kein Senden und kein Empfangen geklappt hat. Die eigene Adresse wird bei
-  jedem Öffnen neu ermittelt.
+  AXIP erst neu, wenn eine Minute lang kein Senden bzw. kein Empfangen geklappt hat (Senden und Empfangen getrennt
+  betrachtet). Die eigene Adresse wird bei jedem Öffnen neu ermittelt, und alle 30 s prüft AXIP, ob die gebundene
+  Adresse noch zum Rechner gehört (feste Adresse nach Zwangstrennung, neue DHCP-Adresse); wenn nicht, öffnet es neu.
 - AXIP fragt Hostnamen von Gegenstellen nicht mehr bei jedem Frame im DNS nach. Bisher hing bei einem langsamen
   Namensdienst der ganze Port, auch der Empfang. Jetzt merkt sich AXIP die Adresse 5 Minuten lang, einen
   Fehlschlag 1 Minute lang. Die erste Abfrage läuft im Hintergrund, bis dahin wiederholt L2 das Frame.

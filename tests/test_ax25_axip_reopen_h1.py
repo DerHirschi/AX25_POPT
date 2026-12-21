@@ -253,14 +253,83 @@ class TestErrnoKinds(unittest.TestCase):
             with self.assertRaises(AX25DeviceERROR):
                 self._send(port)
 
-    def test_unknown_errno_with_working_calls_in_between_stays(self):
+    def test_rx_working_does_not_hide_tx_failing(self):
+        """ SECURITY>AX25-7 NIT-1 a: the idle receive (empty buffer) resets only the RX side; a send side that
+        only fails still reaches its own safety net (before: never, every idle poll reset the one timer) """
         port = self._port(errno.EIO)
-        port.device.recvfrom.side_effect = BlockingIOError()     # the socket still answers
+        port.device.recvfrom.side_effect = BlockingIOError()     # RX fine
+        with mock.patch.object(ax25Port_AXIP, 'AXIP_ERR_REOPEN_S', 0.2):
+            self._send(port)
+            port._rx()
+            time.sleep(0.25)
+            port._rx()
+            with self.assertRaises(AX25DeviceERROR):
+                self._send(port)
+
+    def test_a_working_send_resets_the_tx_side(self):
+        port = self._port(errno.EIO)
+        port.device.recvfrom.side_effect = BlockingIOError()
         with mock.patch.object(ax25Port_AXIP, 'AXIP_ERR_REOPEN_S', 0.2):
             for _ in range(4):
-                self._send(port)
-                port._rx()
+                self._send(port)                       # fails (EIO), dropped
+                port.device.sendto.side_effect = None
+                self._send(port)                       # works: TX side starts again
+                port.device.sendto.side_effect = OSError(errno.EIO, 'EIO')
                 time.sleep(0.1)
+
+
+class TestBindCheck(unittest.TestCase):
+    """ SECURITY>AX25-7 NIT-1 b: the bound address gone (fixed address, ISP reconnect, new DHCP lease) """
+
+    def _port(self, host):
+        port = AXIP.__new__(AXIP)
+        port.port_id = 5
+        port._port_param = (host, 10093)
+        port.device = mock.Mock()
+        port.device.recvfrom.side_effect = BlockingIOError()
+        return port
+
+    def _probe_raises(self, err):
+        probe = mock.Mock()
+        probe.bind.side_effect = OSError(err, errno.errorcode.get(err, '?'))
+        fake = types.SimpleNamespace(**{k: getattr(socket, k) for k in dir(socket) if not k.startswith('__')})
+        fake.socket = mock.Mock(return_value=probe)
+        return mock.patch.object(ax25Port_AXIP, 'socket', fake), probe
+
+    def test_address_gone_is_a_device_loss(self):
+        port = self._port('192.0.2.50')
+        patcher, probe = self._probe_raises(errno.EADDRNOTAVAIL)
+        with patcher, self.assertRaises(AX25DeviceERROR):
+            port._rx()
+        probe.close.assert_called_once()
+
+    def test_checked_only_every_interval(self):
+        port = self._port('192.0.2.50')
+        patcher, probe = self._probe_raises(errno.EADDRNOTAVAIL)
+        port._axip_bind_check_t = time.monotonic() + 30
+        with patcher:
+            for _ in range(5):
+                port._rx()                     # not due: no probe
+        probe.bind.assert_not_called()
+
+    def test_wildcard_and_other_errors_never(self):
+        for host, err in (('', errno.EADDRNOTAVAIL), ('0.0.0.0', errno.EADDRNOTAVAIL), ('192.0.2.50', errno.EACCES)):
+            with self.subTest(host=host, err=err):
+                port = self._port(host)
+                patcher, _probe = self._probe_raises(err)
+                with patcher:
+                    port._rx()                 # no AX25DeviceERROR
+
+    def test_real_local_address_passes(self):
+        port = self._port('127.0.0.1')
+        port._rx()                             # a real probe bind on 127.0.0.1:0
+        self.assertGreater(port._axip_bind_check_t, time.monotonic())
+
+    def test_after_open_no_probe_at_once(self):
+        """ init() sets the next check: the bind has just worked """
+        port = make_port(AXIP, port_cfg(7, 'AXIP', ('127.0.0.1', 0), parm_axip_watch=False))
+        self.addCleanup(port.close_device)
+        self.assertGreater(port._axip_bind_check_t, time.monotonic() + 20)
 
 
 class TestHostNames(unittest.TestCase):
