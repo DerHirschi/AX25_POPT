@@ -665,6 +665,14 @@ class TestLocalServer(unittest.TestCase):
         c = raw_client(self.port)                     # says nothing
         self.addCleanup(c.close)
         self.assertTrue(wait_for(lambda: B.lc._tcp_pending, timeout=10))
+        # NIT-2: more empty connections - only the newest one waits
+        more = [raw_client(self.port) for _ in range(2)]
+        for m in more:
+            self.addCleanup(m.close)
+        self.assertTrue(closed_by_server(c))
+        self.assertTrue(closed_by_server(more[0]))
+        self.assertTrue(wait_for(lambda: len(B.lc._tcp_pending) == 1, timeout=10))
+        c = more[1]
         for _ in range(17):
             self.tick(A, B)
         self.assertTrue(closed_by_server(c))
