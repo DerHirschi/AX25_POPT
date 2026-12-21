@@ -18,8 +18,8 @@ Nachrichten mit Wiederholung und Acks sowie den Tracer; alle eigenen Frames trag
 Digipeater und IGate (Funk → APRS-IS) sind eingebaut, ab Werk aber auf keinem Port aktiv, weil die Portlisten
 leer sind. Der Weg APRS-IS → Funk ist im Code fest gesperrt. Der eingebaute Server ist nur lesend: Nichts, was
 ein Client schickt, geht auf Funk oder ins APRS-IS. Getestet ist alles nur mit Fakes und auf 127.0.0.1 – nicht
-über Funk, nicht gegen das echte APRS-IS und nicht mit Xastir, YAAC oder APRSIS32. Offene Fragen sind mit
-„(known deviation, not changed)“ markiert.
+über Funk, nicht gegen das echte APRS-IS und nicht mit Xastir, YAAC oder APRSIS32. Bekannte Abweichungen ohne Auftrag sind mit
+„(known deviation, not changed)“ markiert; die Ersetzung des Ziels beim Digi (D1) wartet auf die Entscheidung des Nutzers.
 
 ## 1. Purpose
 
