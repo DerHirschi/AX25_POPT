@@ -17,6 +17,11 @@ Neu:
   60 min) eine Zeile mit dem Laufzustand nach data/logs/popt_dump.jsonl: je Port Zustand und Warteschlangen, je
   Verbindung L2-Zustand, V(S)/V(R), unbestätigte Frames, Puffergrößen, Timer, N2 und Zähler. Nur Zahlen und
   Zustände, keine Nutzdaten, keine Adressen. Die Datei ist gedeckelt (3 Dateien zu je 5 MB) und rotiert.
+- Stations-Debug (Grundlage, ab Werk aus): Für bis zu 4 Stationen lassen sich zeitlich begrenzt (höchstens
+  60 min, danach schaltet es sich selbst ab) die internen L2-Entscheidungen von PoPT mitschreiben, z. B.
+  Zustandswechsel, T1-Abläufe, Wiederholungen und REJ, nach data/logs/station_debug.log (gedeckelt, rotiert,
+  nicht im Hauptlog). Nur Zahlen und Zustände, keine Nutzdaten und keine Passwörter; höchstens 50 Einträge je
+  Sekunde und Station. Einschalten über Sysop-Befehl und Stations-Monitor folgt.
 - Stationstexte nach Zeitplan und je Port: C-, Bye-, Info-, Langinfo- und News-Text einer eigenen Station
   können Varianten haben (Dateien <Call>.<Variante>.ctx usw.). Welche gilt, bestimmt ein Zeitplan (z. B.
   nachts kurz), der Einstiegsport oder ein von Hand gesetzter Zustand. Ein Port kann ganz ohne C-Text sein.
