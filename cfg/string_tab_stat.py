@@ -135,6 +135,13 @@ _S5 = {
     'stat_win_entities': ('Auswahl:', 'Selection:', 'Selectie:'),
     'stat_win_all_entities': ('Alle', 'All', 'Alle'),
 }
+# ports: public KPIs (d90fb588), DE/EN/NL (NL by DEV-Doku, DOKU>STATISTIK-1)
+_PORT_KPI = {
+    'stat_k_connects_in': ('Connects ein', 'Connects in', 'Connects in'),
+    'stat_k_connects_out': ('Connects aus', 'Connects out', 'Connects uit'),
+    'stat_k_stations_heard': ('Stationen gehört', 'Stations heard', 'Stations gehoord'),
+}
+_S5.update(_PORT_KPI)
 for _key, (_de, _en, _nl) in _S5.items():
     _DE_EN[_key] = (_de, _en)
     _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)

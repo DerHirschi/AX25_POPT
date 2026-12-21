@@ -12,6 +12,8 @@ Not a test module itself (no test_ prefix): tests/test_ax25_digi_sim.py uses it.
 Calls are free inventions (MD<n>xxx).
 """
 import logging
+import threading
+from collections import deque
 from types import SimpleNamespace
 from unittest import mock
 
@@ -159,10 +161,13 @@ class DigiSim:
       a_connects    False: A does not connect (UI tests); send frames with send_from_a()
       block         port block list of D {base call: 1 ignore | 2 reject}
       a_via         A's path (default [digi_call]), e.g. an alias of D
+      threaded      True: every port acts as if its loop ran in a thread of its own (D6): jobs for its links
+                    (request_conn_task) wait for its next port task, also those from its own digi
     """
 
     def __init__(self, digi_cfg=None, ports=(1,), digi_ssid=1, c_present=True, c_refuses=False, loss=0.0,
-                 seed=1, baud=1200, paclen=128, maxframe=3, n2=10, a_connects=True, block=None, a_via=None):
+                 seed=1, baud=1200, paclen=128, maxframe=3, n2=10, a_connects=True, block=None, a_via=None,
+                 threaded=False):
         self.clock = Clock()
         self.medium = Medium(self.clock, seed=seed)
         self.conn_kw = dict(paclen=paclen, maxframe=maxframe, n2=n2, baud=baud)
@@ -200,6 +205,12 @@ class DigiSim:
             port._unProto_buf = ListBuffer()
             port.tx_out = lambda fr, ch=0, name=name: self.medium.radios[name].send(bytes(fr.data_bytes))
             self.medium.add(Radio(name, baud=baud), lambda raw, port=port: self._d_rx(port, raw))
+            if threaded:
+                port._loop_thread = threading.Thread(target=lambda: None, name=f'sim-port-{pid}')  # never started
+                port._loop_is_running = True
+                port._conn_tasks = deque()
+                port._conn_task_keys = set()
+                port._conn_task_lock = threading.Lock()
         self.medium.add(Radio('A', baud=baud), self._a_rx)
         self.medium.add(Radio('C', baud=baud), self._c_rx)
         first = f'D{ports[0]}'
@@ -264,6 +275,10 @@ class DigiSim:
         self.c_rx_frames.append(frame)
         if frame.to_call.call_str != CALL_C or not frame.is_digipeated:
             return
+        if self.c is not None and self.c.closed and frame.ctl_byte.flag == 'DISC':
+            # disconnected: a DISC (e.g. a repeat after our UA was lost) gets DM, as on air (AX.25 2.2 6.3.4)
+            self._c_dm(frame)
+            return
         if self.c is None:
             if frame.ctl_byte.flag not in ('SABM', 'SABME'):
                 return
@@ -281,6 +296,14 @@ class DigiSim:
             self.c.set_T3()
         if not self.c.closed:
             self.c.handle_rx(frame)
+
+    def _c_dm(self, frame):
+        dm = AX25Frame(dict(from_call_str=CALL_C, to_call_str=frame.from_call.call_str,
+                            via_calls=[ca.call_str for ca in reversed(frame.via_calls)]))
+        dm.ctl_byte.DMcByte()
+        dm.ctl_byte.pf = True
+        dm.encode_ax25frame()
+        self.medium.radios['C'].send(bytes(dm.data_bytes))
 
     @staticmethod
     def _frames(conn):

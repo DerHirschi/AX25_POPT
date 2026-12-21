@@ -1,0 +1,25 @@
+# PoPT protocol specifications
+
+Specifications of the protocols PoPT defines itself, or adds to foreign protocols. Each file starts with a
+header table (status, version, owner, code, tests) and a short German summary ("Kurzfassung").
+Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports from 10093.
+
+| File | Topic |
+|---|---|
+| `cli_station_ident_login.md` | station identification `{PoPT-…}`, PoPT login, CLI control lines |
+| `web_json_api.md` | web BBS JSON API |
+| `converse_hostlink.md` | Converse host link |
+| `tnc2_emulator.md` | TNC2 / TF host-mode emulator: deviations |
+| `mcast_server.md` | AXIP multicast server (MCast) |
+| `aprs_tracer.md` | APRS tracer (experimental identifier APZPOP) |
+| `file_transfer_popt.md` | PoPT additions around file transfer (FS share area, YAPP RI, `BIN-TX OK`) |
+| `foreign_protocols_file_transfer.md` | compatibility notes: AutoBIN, YAPP, DIDADIT |
+| `prp.md` | PoPT Remote Protocol (PRP), with appendix PRP-L3 transport (experimental) |
+| `telnet_login.md` | Telnet login and virtual L2 station |
+| `mesh_envelope.md` | mesh envelope: AX.25 over Meshtastic and MeshCore |
+| `netrom_popt_deviations.md` | PoPT additions and deviations in NET/ROM, INP and IP routing |
+| `bbs_forward.md` | BBS: SID `[PoPTBOX-…]`, forwarding (FBB/W0RLI) and PoPT additions |
+| `mqtt.md` | MQTT – experimental, not active (planned framework) |
+
+`doc/specs/telnet_port.txt` and
+`doc/specs/meshtastic_port.txt` stay as internal specifications (configuration, client API).

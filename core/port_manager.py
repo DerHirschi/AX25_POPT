@@ -243,10 +243,7 @@ class PortManager:
             port.set_block_incoming_conn(0)
         except Exception as ex:
             logger.error(f'PortManager: port reinit failed: {ex!r}', exc_info=True)
-        if hasattr(self._popt_handler, 'pipe_manager'):
-            self._popt_handler.pipe_manager.pipeTool_init_by_port(port_id)
-        ##########################
-        # Pipe-Tool Init
+        # pipes: init_port() has started them already (a second init made every pipe twice, pipe P1 M13)
 
     def _run_shutdown_steps(self, port_id: int):
         """

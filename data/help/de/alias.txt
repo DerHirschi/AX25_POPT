@@ -9,6 +9,8 @@ für eine lokale Station. Die lokale Station wird im Host verbunden, nichts
 geht über Funk. Zurück mit B oder QUIT: '*** Reconnected to ...'.
 Höchstens 3 lokale Sprünge. Befehle haben immer Vorrang vor Aliassen
 (ganzes Wort, keine Abkürzung).
+'*** Failure with ...': Station aus, ohne CLI, Schleife, mehr als 3
+Sprünge oder du bist schon lokal verbunden.
 In der BBS gibt es kein C: nur Aliase des Sysops führen hinaus.
 '# Not possible now': beim Beenden (Quit), beim Schreiben einer Mail,
 bei der Registrierung oder während eines Forwards auf dieser Verbindung.
@@ -19,6 +21,7 @@ inzwischen neue persönliche Mail eingegangen ist.
 @sysop
 ALIAS + <alias> <befehlszeile>   Alias für diesen CLI-Typ setzen
 ALIAS - <alias>                  Alias löschen
+'# <alias>: command X wins': der Name gehört schon zum Befehl X.
 Ein Alias 'C <eigene Station>' verbindet ohne CONNECT-Recht; in der BBS
 ist er der einzige Weg hinaus (ab Werk keiner).
 Lokale Stationen: * = für Benutzer verborgen, - = abgeschaltet.

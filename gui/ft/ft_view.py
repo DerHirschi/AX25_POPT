@@ -5,8 +5,11 @@ the accept bar, the send dialog. The windows only format what these functions re
 The GUI never changes a FileTransport: it reads attributes and getters (snapshot) and sends commands through
 request_* (port thread applies them, F1.6). Accept questions come from ax25.ax25_ft.ft_ask (copies).
 
-    active_rows(connections)      rows of running and queued transfers (+ open questions)
+    active_rows(connections)      rows of running and queued transfers (+ open questions); plain values only
+    find_ft(connections, key)     the FileTransport of a row, looked up when a command is given (request_*)
     history_rows(entries)         rows of ft_history.entries()
+    reason_text(reason, get)      a reason of the core/peer in the GUI language (unknown peer text unchanged)
+    fmt_size(n, get)              '812 B', '12.50 KiB', '8.70 MiB' (one format for all FT windows)
     pending_ask(ch_index)         open question of a channel or None (DEV-GUI: QsoFrame / channel button)
     asks_by_channel()             {ch_index: question} of all open questions
     auto_protocol(conn)           (protocol, reason key) for 'automatic' in the send dialog
@@ -45,6 +48,82 @@ def progress_bar(pct, width: int = BAR_WIDTH) -> str:
         pct = 0.0
     full = int(round(pct / 100 * width))
     return f"{'█' * full}{'░' * (width - full)} {pct:5.1f} %"
+
+
+def fmt_size(nbytes, get=None) -> str:
+    """ size for the FT windows (GUI>FILETRANSFER-2 SOLL-3): below 1 KiB bytes, below 1 MiB KiB, else MiB;
+    get: string table getter (get(key) -> text) for the units, default English """
+    get = get or (lambda key: _UNITS_EN[key])
+    try:
+        n = max(0, int(nbytes or 0))
+    except (TypeError, ValueError, OverflowError):
+        n = 0
+    if n < 1024:
+        return f"{n} {get('ft_unit_b')}"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.2f} {get('ft_unit_kib')}"
+    return f"{n / (1024 * 1024):.2f} {get('ft_unit_mib')}"
+
+
+_UNITS_EN = {'ft_unit_b': 'B', 'ft_unit_kib': 'KiB', 'ft_unit_mib': 'MiB'}
+
+# reasons the core writes (ft_rx_guard.REASON_*, YAPP/DIDADIT engines, DIDADIT check) -> string key
+# (GUI>FILETRANSFER-2 SOLL-1). Compared in lower case; anything else came from the peer and stays as it is.
+REASON_KEYS = {
+    'not accepted': 'ft_rsn_denied',
+    'file too large': 'ft_rsn_size',
+    'file too large for didadit': 'ft_rsn_size',
+    'not enough space': 'ft_rsn_space',
+    'not enough space to unpack': 'ft_rsn_space',
+    'cannot store file': 'ft_rsn_store',
+    'cannot store the file': 'ft_rsn_store',
+    'no file': 'ft_rsn_store',
+    'write': 'ft_rsn_store',
+    'bad header': 'ft_rsn_header',
+    'too many files': 'ft_rsn_batch',
+    'not ready': 'ft_rsn_not_ready',
+    'cancelled': 'ft_rsn_cancelled',
+    'timeout': 'ft_rsn_timeout',
+    'protocol error': 'ft_rsn_protocol',
+    'unexpected block': 'ft_rsn_protocol',
+    'bad req': 'ft_rsn_protocol',
+    'req rounds': 'ft_rsn_protocol',
+    'bad start': 'ft_rsn_protocol',
+    'bad data': 'ft_rsn_protocol',
+    'gaps': 'ft_rsn_protocol',
+    'bad resume': 'ft_rsn_resume',
+    'partmd5': 'ft_rsn_resume',
+    'checksum error': 'ft_rsn_checksum',
+    'md5 of the received file differs': 'ft_rsn_checksum',
+    'incomplete file': 'ft_rsn_incomplete',
+    'compression': 'ft_rsn_compress',
+    'gzip data damaged': 'ft_rsn_compress',
+    'unpacked size differs from size': 'ft_rsn_compress',
+    'internal error': 'ft_rsn_internal',
+}
+REASON_PREFIX_KEYS = {
+    'cannot read the partial file': 'ft_rsn_store',
+}
+_WHO_KEYS = {'local': 'ft_rsn_local', 'peer': 'ft_rsn_peer'}     # 'local: Timeout', 'peer: <text of the peer>'
+
+
+def reason_text(reason, get) -> str:
+    """ a reason of the history in the GUI language; get(key) -> text. The raw English text stays in the log """
+    text = str(reason or '').strip()
+    if not text:
+        return ''
+    low = text.lower()
+    who, sep, rest = text.partition(':')
+    if who.strip().lower() in _WHO_KEYS:
+        head = get(_WHO_KEYS[who.strip().lower()])
+        rest = rest.strip()
+        return f"{head}: {reason_text(rest, get)}" if sep and rest else head
+    if low in _WHO_KEYS:
+        return get(_WHO_KEYS[low])
+    key = REASON_KEYS.get(low)
+    if key is None:
+        key = next((k for prefix, k in REASON_PREFIX_KEYS.items() if low.startswith(prefix)), None)
+    return get(key) if key else text
 
 
 def file_name(path) -> str:
@@ -99,27 +178,52 @@ def _progress(ft):
         return 0.0, 0, total, 0, None, 0
 
 
+def _jobs(conn) -> list:
+    """ transfers of a connection: the running one first (not a YAPP RI answer), then the queue """
+    jobs = list(getattr(conn, 'ft_queue', None) or ())
+    running = getattr(conn, 'ft_obj', None)
+    if running is not None and not getattr(running, 'ri_spec', None):
+        jobs = [running] + jobs
+    return jobs
+
+
+def find_ft(connections, key):
+    """ the FileTransport of an active row (key = id()), None when it ended - looked up for a command only,
+    rows carry plain values (R22c NIT-1) """
+    for conn in (connections or {}).values():
+        for ft in _jobs(conn):
+            if id(ft) == key:
+                return ft
+    return None
+
+
+def _target(ft) -> str:
+    """ RX: name of the file on disk (it may differ from the announced one) """
+    if getattr(ft, 'dir', '') != 'RX':
+        return ''
+    rx_file = getattr(getattr(ft, 'class_protocol', None), 'file', None)
+    return str(getattr(rx_file, 'name', '') or '') if rx_file is not None else ''
+
+
 def active_rows(connections) -> list:
     """
     connections: {ch_index: connection}. One dict per transfer (running first, then queued) of every channel.
-    key: id() of the FileTransport (stable while it lives), ft: the object (for request_* only).
+    key: id() of the FileTransport (stable while it lives). Only plain values: a command looks the transfer
+    up again with find_ft() (R22c NIT-1).
     """
     asks = asks_by_channel()
     rows = []
     for ch in sorted(connections or {}):
         conn = connections[ch]
-        jobs = list(getattr(conn, 'ft_queue', None) or ())
         running = getattr(conn, 'ft_obj', None)
-        if running is not None and not getattr(running, 'ri_spec', None):
-            jobs = [running] + jobs
         call, direct = peer(conn)
-        for ft in jobs:
+        for ft in _jobs(conn):
             ask = asks.get(ch) if ft is running and getattr(ft, 'dir', '') == 'RX' and \
                 getattr(ft, 'ask_req', None) is not None else None
             pct, done, total, spent, left, baud = _progress(ft)
             st = state_key(ft, ask)
             rows.append(dict(
-                key=id(ft), ft=ft, ch=ch, dir=str(getattr(ft, 'dir', '')), call=call, direct=direct,
+                key=id(ft), ch=ch, dir=str(getattr(ft, 'dir', '')), call=call, direct=direct, target=_target(ft),
                 name=file_name(getattr(ft, 'param_filename', '')), proto=str(getattr(ft, 'param_protocol', '')),
                 pct=pct, done=done, size=total, spent=spent, left=left, baud=baud,
                 bar=progress_bar(pct) if st in ('ft_st_run', 'ft_st_pause', 'ft_st_check') else '',

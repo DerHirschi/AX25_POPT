@@ -747,6 +747,30 @@ class TestSysopInterface(TestTransport):
         self.A.lc._store_learned()
         self.assertEqual(self.store['host_links'][0]['host'], 'musterstadt')
 
+    def test_hostname_command_of_the_sysop(self):
+        """ /hostname in the converse (TNN): through set_hostname, stored like CONV H """
+        class UserConn:                     # a local user: output goes through PRP
+            def __init__(self, call):
+                self.to_call_str, self.my_call_str, self.sent = call, 'MD1NOD', []
+
+            def send_data(self, data, use_prp=True, **_kw):
+                self.sent.append(bytes(data))
+        sysop, user = UserConn('MD1SYS'), UserConn('MD1AAA')
+        lc = self.A.lc
+        self.assertTrue(lc.add_participant(sysop, sysop=True))
+        self.assertTrue(lc.add_participant(user))
+        out = lambda c: b''.join(c.sent).decode('latin-1')
+        lc.on_line(user, b'/hostname md1abc')
+        self.assertIn('You must be an operator', out(user))
+        lc.on_line(sysop, b'/hostname md1abc')
+        self.assertIn('changed to md1abc', out(sysop))
+        self.assertEqual((self.store['hostname'], lc.engine.hostname), ('md1abc', 'md1abc'))
+        self.connect()
+        sysop.sent.clear()
+        lc.on_line(sysop, b'/hostname md1xyz')
+        self.assertIn('Not while host links are open', out(sysop))
+        self.assertEqual(self.store['hostname'], 'md1abc')
+
     def test_set_link_validates_and_stores(self):
         lc = self.A.lc
         self.assertEqual(lc.set_link({'call': 'bad call', 'port_id': 0}), (False, 'bad entry'))
@@ -912,6 +936,135 @@ class TestSysopInterface(TestTransport):
         conds = self.A.lc.conditions()
         self.assertEqual([(c['key'], c['title_key'], c['params']) for c in conds],
                          [('wrong_host:tnn', 'cv_cond_wrong_host', ('tnn', 'md2nod'))])
+
+
+class TestConditionsMatrix(TestTransport):
+    """ Test matrix of LocalConverse.conditions(), the 'converse' provider of the status hub
+    (KOORDINATION>CONVERSE-27, preparation of round 26). A = md1nod calls B = md2nod (l2).
+
+    case                                     expected conditions of A
+    ---------------------------------------  ------------------------------------------------
+    up                                       none (only 'learned' info after the 1st link)
+    link lost, back within DOWN_GRACE        none; host_status since None once up again
+    link lost longer                         down:md2nod, key and since stable while it lasts
+    rebuilt, lost again                      down:md2nod again with a new since
+    two partners announce the same host      host_in_use:<second>; the first stays clean
+    master switch off                        only master_off (no down/wrong host), none
+                                             without an active partner; gone when on again
+    partner switched off (enabled False)     never a condition, also when down
+    no node call                             no_call
+    NET/ROM partner, no NET/ROM service      no_l4:<partner> at once (no grace)
+    loop detected                            locked:<partner>
+    'accept' partner never comes (side B)    down:<partner> after DOWN_GRACE
+    always                                   keys unique; every field present
+    """
+
+    FIELDS = {'key', 'title_key', 'params', 'severity', 'entity_id', 'since', 'view'}
+
+    def problems(self, lc=None):
+        conds = (lc or self.A.lc).conditions()
+        for c in conds:
+            self.assertEqual(set(c), self.FIELDS)
+            self.assertIn(c['severity'], ('info', 'warn', 'alarm'))
+        keys = [c['key'] for c in conds]
+        self.assertEqual(len(keys), len(set(keys)), keys)
+        return {c['key']: c for c in conds if c['severity'] != 'info'}
+
+    def lose_link(self):
+        self.A.lc._permlinks.get('md2nod').handle.conn_disco()
+        self.wire.pump()
+
+    def wait(self, seconds, step=10):
+        for _ in range(int(seconds // step)):
+            self.tick(step)
+
+    def test_up_and_short_loss(self):
+        self.connect()
+        self.assertEqual(self.problems(), {})
+        self.lose_link()
+        self.tick()
+        self.assertEqual(self.problems(), {})               # within the grace time
+        self.assertIsNotNone(self.A.lc.host_status()['since'])
+        self.wait(60)                                       # redialed after a few seconds
+        self.assertEqual(self.A.lc.link_rows()[0]['state'], 'up')
+        self.assertEqual((self.problems(), self.A.lc.host_status()['since']), ({}, None))
+
+    def test_long_loss_stable_key_then_new_since(self):
+        self.connect()
+        self.B.lc._host_enabled = False                     # the partner refuses for a while
+        self.lose_link()
+        self.tick()
+        self.wait(pl_grace() + 10)
+        first = self.problems()
+        self.assertEqual(list(first), ['down:md2nod'])
+        self.wait(120)
+        again = self.problems()
+        self.assertEqual(again['down:md2nod']['since'], first['down:md2nod']['since'])   # stable
+        self.B.lc._host_enabled = True
+        self.wait(400)                                      # back off: next try within minutes
+        self.assertEqual(self.problems(), {})
+        self.B.lc._host_enabled = False
+        self.lose_link()
+        self.tick()
+        self.wait(pl_grace() + 10)
+        self.assertGreater(self.problems()['down:md2nod']['since'], first['down:md2nod']['since'])
+
+    def test_two_partners_announce_the_same_host(self):
+        self.C = station('md3nod', self.wire, self.clock,
+                         cfg(hostname='md2nod', host_links=[link_cfg('md1nod', 'MD1NOD', mode='accept', port_id=1)]),
+                         self.peers)
+        self.A.lc._permlinks.configure([link_cfg('md2nod', 'MD2NOD', port_id=1, via=['MD5DIG']),
+                                        link_cfg('md3nod', 'MD3NOD', port_id=1)])
+        for _ in range(6):
+            self.tick()
+            self.C.lc.tick()
+        problems = self.problems()
+        self.assertEqual(list(problems), ['host_in_use:md3nod'])
+        self.assertEqual(problems['host_in_use:md3nod']['params'], ('md3nod', 'md2nod'))
+        self.assertEqual({r['name']: r['state'] for r in self.A.lc.link_rows()}['md2nod'], 'up')
+
+    def test_master_switch_off(self):
+        self.connect()
+        self.lose_link()
+        self.A.lc._host_enabled = False
+        self.wait(pl_grace() + 10)
+        self.assertEqual(list(self.problems()), ['master_off'])
+        self.A.lc._permlinks.configure([link_cfg('md2nod', 'MD2NOD', port_id=1, enabled=False)])
+        self.assertEqual(self.problems(), {})               # nothing active: nothing to say
+        self.A.lc._permlinks.configure([link_cfg('md2nod', 'MD2NOD', port_id=1, via=['MD5DIG'])])
+        self.A.lc._host_enabled = True
+        self.assertNotIn('master_off', self.problems())
+
+    def test_partner_switched_off_is_never_a_condition(self):
+        self.A.lc._permlinks.configure([link_cfg('md2nod', 'MD2NOD', port_id=1, enabled=False)])
+        self.wait(pl_grace() + 60)
+        self.assertEqual(self.problems(), {})
+
+    def test_no_node_call(self):
+        self.A.lc._node_call = lambda: ''
+        self.assertIn('no_call', self.problems())
+
+    def test_netrom_partner_without_service(self):
+        self.A.lc._permlinks.configure([link_cfg('md2nod', 'MD2NOD', mode='l4', port_id=-1)])
+        self.tick()
+        self.assertEqual(list(self.problems()), ['no_l4:md2nod'])
+
+    def test_loop_locks_the_partner(self):
+        self.connect()
+        p = self.A.lc._permlinks.get('md2nod')
+        self.A.lc._permlinks.down(p, pl.LOOP_REASON)
+        self.tick()
+        self.assertEqual(list(self.problems()), ['locked:md2nod'])
+
+    def test_accept_partner_that_never_comes(self):
+        self.A.lc._host_enabled = False                     # A never calls B
+        self.wait(pl_grace() + 10)
+        self.assertEqual(list(self.problems(self.B.lc)), ['down:md1nod'])
+
+
+def pl_grace():
+    from cli.LocalConverse import DOWN_GRACE
+    return DOWN_GRACE
 
 
 class TestStateLog(unittest.TestCase):

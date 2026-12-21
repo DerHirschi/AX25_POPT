@@ -640,9 +640,13 @@ def _lock_time(ts, now: float) -> str:
 
 def _lock_text(e: dict) -> str:
     kind = e['kind']
+    if kind == 'export' and e.get('self_only'):
+        return f"{e['other']} exports only itself"
     if kind == 'export':
         text = f"{e['link']} gets none via {e['other']}"
         return text + (' (both ways)' if e.get('both') else '')
+    if kind == 'transit' and e.get('self_only'):
+        return f"{e['link']} only own traffic"
     if kind == 'transit':
         return f"{e['link']} <> {e['other']}"
     if kind == 'penalty':

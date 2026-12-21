@@ -101,6 +101,13 @@ class BoxCLI(DefaultCLI):
     ###########################################################
     # States
     def _s0(self):  # C-Text
+        if getattr(self, '_tn_proven', None) is None:
+            # freeze it at the FIRST _s0 of this BBS session; _s0 runs again after the BBS login and
+            # must not take the entry of now (R19d NIT 1, review P19R S3)
+            try:
+                self._telnet_call_proven()
+            except Exception:
+                self._tn_proven = False
         bbs = self._port_handler.get_bbs()
         if any((
                 not hasattr(bbs, 'get_new_pn_count_by_call'),
@@ -155,7 +162,7 @@ class BoxCLI(DefaultCLI):
                     ret += f"{lang}*> {k}\r"
                 else:
                     ret += f"{lang} > {k}\r"
-            ret += '>'
+            ret += '>\r'     # prompt line with CR: an FBB caller sends its SID only then (F-R3)
             #ret += self._getTabStr('bbs_new_user_reg1')
             self._user_db_ent.bbs_newUser = False
 
@@ -644,6 +651,10 @@ class BoxCLI(DefaultCLI):
 
     def _s9(self):
         """ New User """
+        if self._input_has_bbs_sid():
+            # F-R3: an unknown BBS calls (first contact) and answers the language menu with its SID:
+            # refuse at once, it would wait for our proposals until its timeout (FBB: 5 min, every 15 min)
+            return self._refuse_fwd()
         eol = find_eol(self._raw_input)
         if self._s9_state == 0:
             # Language
@@ -668,7 +679,7 @@ class BoxCLI(DefaultCLI):
                             ret += f"{lang}*> {k}\r"
                         else:
                             ret += f"{lang} > {k}\r"
-                    ret += '>'
+                    ret += '>\r'
                     self.send_output(ret)
                     return
                 if lang_opt not in LANG_IND.values():
@@ -680,7 +691,7 @@ class BoxCLI(DefaultCLI):
                             ret += f"{lang}*> {k}\r"
                         else:
                             ret += f"{lang} > {k}\r"
-                    ret += '>'
+                    ret += '>\r'
                     self.send_output(ret)
                     return
                 self.set_cli_lang(lang_opt)
@@ -1506,14 +1517,27 @@ class BoxCLI(DefaultCLI):
 
     def _telnet_call_proven(self) -> bool:
         """ The user came in over Telnet (also behind NODE -> BBS) and logged in there with the telnet
-            password of this very call. """
+            password of this very call. Review R19d NIT 1: the login mode of THAT login counts, not the
+            mode of the UserDB entry today. The Telnet port may note it on the connection
+            (telnet_login_mode); without it the answer is frozen at the first question in this session,
+            so a later switch of the entry to 'password' proves nothing here. """
+        proven = getattr(self, '_tn_proven', None)
+        if proven is None:
+            proven = self._tn_proven = self._telnet_call_proven_now()
+        return proven
+
+    def _telnet_call_proven_now(self) -> bool:
         origin = self._origin_conn()
         if origin is None or self._origin_kind() != 'TELNET':
             return False
         if bbs_user_login.base_call(getattr(origin, 'to_call_str', '')) != bbs_user_login.base_call(self._to_call):
             return False
+        from ax25.ax25_ports.telnet import telnet_auth
+        login_mode = getattr(origin, 'telnet_login_mode', None)
+        if isinstance(login_mode, str) and login_mode:
+            if telnet_auth.normalize_access(login_mode) != telnet_auth.TN_ACCESS_PASSWORD:
+                return False
         try:
-            from ax25.ax25_ports.telnet import telnet_auth
             ent = self._user_db.get_entry(bbs_user_login.base_call(self._to_call), add_new=False)
         except Exception:
             return False
@@ -1532,6 +1556,7 @@ class BoxCLI(DefaultCLI):
             logger.info(self._logTag + f"BBS login password of {self._to_call}: first set refused "
                                        f"(no proven call on this way)")
             return self._getTabStr_CLI('bbs_alter_pw_first_way')
+        # OpenBCM: 'A PW' APPENDS (a long password over several lines); a new one needs 'A PW OFF' first
         new_pw = str(getattr(ent, 'bbs_pw', '') or '') + ' '.join(args)
         if len(new_pw) > lp.USER_PW_MAX:
             return self._getTabStr_CLI('bbs_alter_pw_too_long').format(lp.USER_PW_MAX)
@@ -1546,6 +1571,8 @@ class BoxCLI(DefaultCLI):
         return ret
 
     def _alter_lo(self, ent, args) -> str:
+        if not args:
+            return self._getTabStr_CLI('bbs_alter_lo_choose')        # review P19 SOLL-1: suggest MD5
         if len(args) != 1 or args[0].upper() not in lp.PW_TYPES:
             return self._getTabStr_CLI('box_parameter_error')
         pw_type = args[0].upper()
@@ -1556,6 +1583,8 @@ class BoxCLI(DefaultCLI):
                 return self._getTabStr_CLI('bbs_alter_pw_short')
         ent.bbs_pw_type = pw_type
         logger.info(self._logTag + f"BBS login type of {self._to_call} set to {pw_type} by the user")
+        if pw_type == lp.PW_TYPE_BAYCOM:
+            return self._alter_show(ent) + self._getTabStr_CLI('bbs_alter_baycom_weak')
         return self._alter_show(ent)
 
     def _cmd_box_fwdinfo(self):

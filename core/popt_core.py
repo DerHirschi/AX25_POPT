@@ -19,7 +19,10 @@ from core.port_manager import PortManager
 from core.qso_store import QsoStore
 from core.shutdown_steps import ShutdownCoordinator
 from core.thread_manager import ThreadManager
+from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
+# no GPIO pins configured (DEV-Plan-Automation, subclass of IOError); () while that module has none
+GpioNotConfigured = getattr(_gpio_module, 'GpioNotConfigured', ())
 from schedule.popt_sched_tasker import PoPTSchedule_Tasker
 from sound.null_sound import NullSound
 from sql_db.db_main import SQL_Database
@@ -188,7 +191,9 @@ class PoPTCore(object):
         logger.info("PH: PoPT-GPIO Init")
         try:
             self._gpio = poptGPIO_main(self)
-        except IOError as e:
+        except GpioNotConfigured as e:     # no pins set up: normal, the GPIO module logs it itself
+            logger.debug(f"PH: PoPT-GPIO Init: {e}")
+        except IOError as e:                # pins set up, device missing/failing
             logger.warning(f"PH: PoPT-GPIO Init: {e}")
 
         #######################################################
@@ -618,6 +623,22 @@ class PoPTCore(object):
     @property
     def get_core_tasker(self):
         return self._core_tasker
+
+    def core_tasker_running(self) -> bool:
+        """ True while the core tasker still runs its rounds (engine.core_task, bbs tasker, ...).
+        False during the core start, at GUI exit (GUI loop stopped) and after close: then work
+        queued for the tasker must be done by the caller (DEV-NetRom D6/S1). Any thread. """
+        tasker = getattr(self, '_core_tasker', None)
+        try:
+            return bool(tasker is not None and tasker.is_ticking())
+        except Exception:
+            return False
+
+    def wake_routing_task(self):
+        """ Any thread: engine.core_task runs in the next tasker round (not up to 0.5 s later) """
+        tasker = getattr(self, '_core_tasker', None)
+        if tasker is not None:
+            tasker.wake_routing()
 
     def get_gui(self):
         return self._gui

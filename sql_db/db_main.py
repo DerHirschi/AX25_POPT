@@ -156,7 +156,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin, AprsWxDBMixin, Stati
                 tables = dict(tables, **(stat_tables(self.MYSQL) if group == 'port_stat' else {}), **SCHEMA_TABLES)
                 for tab in tables.keys():
                     if tab not in ret:
-                        logger.warning(self._logTag + f"Table {tab} not exists !! Creating new Table.")
+                        # Expected after an update; a failing CREATE is logged as ERROR by the query layer
+                        logger.info(self._logTag + f"Table {tab} missing, creating it")
                         self.create_db_tables(tables[tab])
                 for table, name, sqlite_ddl, mysql_ddl in GROUP_INDEXES.get(group, ()):
                     ddl = mysql_ddl if self.MYSQL else sqlite_ddl
