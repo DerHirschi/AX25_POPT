@@ -430,6 +430,40 @@ class TestStationWiring(unittest.TestCase):
                 self.assertEqual(aprs.srv_apply(), (False, 'no_secret'))
 
 
+class TestSecurityFailsClosed(unittest.TestCase):
+    """ SECURITY>APRS-6 MUSS-1 (B-0318): a raising get_security() never lets anything through """
+
+    def test_get_security_raises(self):
+        def boom():
+            raise RuntimeError('broken')
+        sec = APRSServerSecurity(get_security=boom)
+        self.assertFalse(sec.admit('203.0.113.5'))
+        self.assertFalse(sec.check_first('203.0.113.5', b'user MD1ABC'))
+        self.assertFalse(sec.allow_tx('203.0.113.5'))
+        self.assertFalse(sec.external)
+        for _ in range(5):
+            sec.login_fail('203.0.113.5', 'MD1ABC', 'bad_secret')
+        self.assertGreater(sec.login_wait('203.0.113.5', 'MD1ABC'), 0)     # own brake locks
+
+    def test_active_system_without_method(self):
+        sec = APRSServerSecurity(get_security=lambda: type('S', (), {'active': True})())
+        self.assertFalse(sec.admit('203.0.113.5'))
+        self.assertFalse(sec.allow_tx('203.0.113.5'))
+
+    def test_documented_off_state_passes(self):
+        sec = APRSServerSecurity(get_security=lambda: type('S', (), {'active': False})())
+        self.assertTrue(sec.admit('192.168.1.5'))
+        self.assertTrue(sec.check_first('192.168.1.5', b'user MD1ABC'))
+        self.assertEqual(sec.login_wait('192.168.1.5', 'MD1ABC'), 0.0)
+
+    def test_not_allowed_is_reported(self):
+        stub = SecStub()
+        srv = APRSServer(dict(getNew_APRS_srv_cfg(), bind='192.168.1.2', secret='x', allow=['192.168.1.0/24']),
+                         'MD9SRV-10', security=APRSServerSecurity(get_security=lambda: stub))
+        self.assertFalse(srv._allowed_addr('203.0.113.5'))
+        srv.sec.not_allowed('::ffff:203.0.113.5')
+        self.assertEqual(stub.names('report')[-1][1], ('aprs_srv', '203.0.113.5', 'not_whitelisted'))
+
 class TestPublicNotice(unittest.TestCase):
     def test_notice_once_and_done(self):
         stub = SecStub()

@@ -338,7 +338,13 @@ class APRSServer:
             return
         ip = norm_ip(addr[0])
         # SECURITY>APRS-4: sec.accept before any byte; refused -> close without a byte
-        if not self._allowed_addr(ip) or not self.sec.admit(ip):
+        if not self._allowed_addr(ip):
+            if not is_loopback_bind(str(self._cfg.get('bind', ''))):
+                self.sec.not_allowed(ip)        # a loopback bind never sees outside addresses
+            self.counts['refused'] += 1
+            sock.close()
+            return
+        if not self.sec.admit(ip):
             self.counts['refused'] += 1
             sock.close()
             return

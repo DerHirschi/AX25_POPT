@@ -90,20 +90,26 @@ class APRSServerSecurity:
         self._notice_id = 0
 
     def _sec(self):
+        """ None: the documented state 'no security system' (not importable, active False);
+        _FAILED: get_security() raised - never treated as 'allowed' (B-0318, SECURITY>APRS-6 MUSS-1) """
         if self._get_security is None:
             return None
         try:
             sec = self._get_security()
-        except Exception as ex:     # noqa: BLE001 - documented state "no security system": own FailLock
+        except Exception as ex:     # noqa: BLE001 - fail closed, see _call
             log_throttled(logger, logging.ERROR, ('aprs_srv_sec_get', type(ex).__name__),
-                          f'APRS server: security system not available, own lock in use: {ex}')
+                          f'APRS server: security system failed, refusing: {ex}')
+            return _FAILED
+        if sec is None:
             return None
         return sec if getattr(sec, 'active', True) else None
 
     def _call(self, name, *args, fail=None, **kwargs):
         sec = self._sec()
-        if sec is None or not hasattr(sec, name):
+        if sec is None:
             return None
+        if sec is _FAILED or not hasattr(sec, name):
+            return fail                     # active system without the method: also fail closed
         try:
             return getattr(sec, name)(*args, **kwargs)
         except Exception as ex:     # noqa: BLE001 - the caller decides fail closed via `fail`
@@ -113,7 +119,8 @@ class APRSServerSecurity:
 
     @property
     def external(self) -> bool:
-        return self._sec() is not None
+        sec = self._sec()
+        return sec is not None and sec is not _FAILED
 
     # ------------------------------------------------------------------ service
     def register(self, local: tuple):
@@ -146,6 +153,9 @@ class APRSServerSecurity:
         sec = self._sec()
         if sec is None:
             return FAIL_LOCK if self.faillock.is_locked(ip) else 0.0
+        if sec is _FAILED:
+            self._local_brake_until = self._clock() + LOCAL_BRAKE_SEC
+            return FAIL_LOCK if self.faillock.is_locked(ip) else 0.0
         base = str(call or '').upper().split('-')[0]
         waits = [self._call('login_wait', SERVICE, base, fail=_FAILED),
                  self._call('login_wait_ip', SERVICE, ip, fail=_FAILED)]
@@ -158,6 +168,10 @@ class APRSServerSecurity:
             self._local_brake_until = self._clock() + LOCAL_BRAKE_SEC
             return 0.0
 
+    def not_allowed(self, ip):
+        """ address outside the allowed networks (SECURITY>APRS-6 SOLL-1): counted by the rule set """
+        self._call('report', SERVICE, norm_ip(ip), 'not_whitelisted')
+
     def login_ok(self, ip, call: str):
         ip = norm_ip(ip)
         self.faillock.ok(ip)
@@ -166,7 +180,8 @@ class APRSServerSecurity:
     def login_fail(self, ip, call: str, reason: str):
         """ every login without a valid server password from outside loopback (SECURITY>APRS-3 SOLL-1) """
         ip = norm_ip(ip)
-        local = self._sec() is None or self._clock() < self._local_brake_until
+        sec = self._sec()
+        local = sec is None or sec is _FAILED or self._clock() < self._local_brake_until
         self.faillock.fail(ip, lock=local)
         self._call('report', SERVICE, ip, 'login_fail', call=str(call or '')[:12], reason=str(reason)[:16])
 
