@@ -36,11 +36,13 @@ class ConverseCommands:
         ('bye',          '_c_quit',     'QUIT', False),
         ('channel',      '_c_channel',  'JOIN', False),
         ('charset',      '_c_charset',  'CHAR', False),
+        ('cstat',        '_c_cstat',    'CSTA', False),
         ('destinations', '_c_hosts',    'DEST', False),
         ('exit',         '_c_quit',     'QUIT', False),
         ('exclude',      '_c_imsg',     'EXCL', False),
         ('filter',       '_c_filter',   'FILT', False),
         ('help',         '_c_help',     'HELP', False),
+        ('hostname',     '_c_hostname', 'HOST', False),
         ('hosts',        '_c_hosts',    'DEST', False),
         ('invite',       '_c_invite',   'INVI', False),
         ('imsg',         '_c_imsg',     'EXCL', False),
@@ -56,12 +58,14 @@ class ConverseCommands:
         ('nonickname',   '_c_nonick',   'NONICK', False),
         ('notify',       '_c_notify',   'NOTI', False),
         ('note',         '_c_pers',     'PERS', False),
+        ('online',       '_c_list',     'WHO',  False),
         ('personal',     '_c_pers',     'PERS', False),
         ('prompt',       '_c_prompt',   'PROM', False),
         ('quit',         '_c_quit',     'QUIT', False),
         ('query',        '_c_query',    'QUER', False),
         ('restart',      '_c_restart',  None,   True),
         ('send',         '_c_msg',      'MSG',  False),
+        ('sysinfo',      '_c_sysinfo',  'SYSI', False),
         ('topic',        '_c_topic',    'TOPI', False),
         ('users',        '_c_list',     'WHO',  False),
         ('uptime',       '_c_uptime',   'UPTI', False),
@@ -602,6 +606,58 @@ class ConverseCommands:
                    f"    {ch.topic}\r"
         self._channel_notice(number, note, exclude=user)
         self._lflood(hp.fmt('topi', user.name, self.hostname, when, number, ch.topic))
+
+    def _c_cstat(self, user, arg):
+        """ TNN /cstat: /links and /hosts in one; '/cstat #' only the destinations with rtt """
+        if arg.split()[:1] == ['#']:
+            self._c_hosts(user, '#')
+            return
+        self._c_links(user, '')
+        self._c_hosts(user, '')
+
+    _HOSTNAME_REASONS = {
+        'bad name':   "*** The hostname must have 4 to 9 characters a-z 0-9 . -\r",
+        'links open': "*** Not while host links are open (the name is their identity).\r",
+        'fixed name': "*** The hostname is fixed for this converse.\r",
+    }
+
+    def _c_hostname(self, user, arg):
+        """ TNN /hostname: shows the converse host name; the sysop sets it ('-' = node call).
+        Unlike TNN only the sysop may change it (TNN complains and changes it anyway). """
+        if not arg:
+            self._emit(user, f"*** Hostname is {self.hostname or '-'}.\r")
+            return
+        if not user.sysop:
+            self._emit(user, "*** You must be an operator!\r")
+            return
+        hook = getattr(self, 'hostname_hook', None)
+        if not callable(hook):
+            self._emit(user, "*** The hostname cannot be changed here.\r")
+            return
+        try:
+            ok, text = hook(arg.split()[0])     # lock order engine -> facade, like /restart
+        except Exception as ex:
+            logger.warning(f"Converse: /hostname failed: {ex}")
+            ok, text = False, ''
+        if ok:
+            self._emit(user, f"*** Convers hostname changed to {self.hostname}.\r")
+        else:
+            self._emit(user, self._HOSTNAME_REASONS.get(text, "*** Hostname not changed.\r"))
+
+    def _c_sysinfo(self, user, arg):
+        """ TNN /sysinfo: version, the system text of the sysop (help page SYSI, own text in
+        data/userdata/help/<lang>/converse/sysi.txt) and the run time """
+        self._c_version(user, '')
+        provider = getattr(self, 'help_provider', None)
+        text = ''
+        if callable(provider):
+            try:
+                text = provider('sysinfo', user) or ''
+            except Exception as ex:
+                logger.debug(f"Converse: system text not available: {ex}")
+        if text:
+            self._emit(user, text if text.endswith('\r') else text + '\r')
+        self._c_uptime(user, '')
 
     def _c_uptime(self, user, arg):
         self._emit(user, f"*** {self.hostname} is up for {texts.duration(self._clock() - self.start_time)}.\r")

@@ -247,10 +247,16 @@ Neu:
   danach fest. Nennt sich ein Partner anders, steht sein Name im Log, im Zustand ("falscher Name:
   Partner nennt sich …") und bei CONV C; der Knopf "Namen übernehmen" trägt ihn ein. Hostnamen von
   Partnern mit 1 bis 3 Zeichen (bei TNN möglich) werden angenommen, ihre Nutzer sind sichtbar.
+- Converse: neue Befehle wie bei TNN: /cstat (Host-Links und erreichbare Hosts auf einen Blick),
+  /online (wie /who), /sysinfo (Version, Systemtext des Sysops, Laufzeit; eigener Text in
+  data/userdata/help/<sprache>/converse/sysi.txt) und /hostname (zeigt den Hostnamen; der Sysop
+  ändert ihn, gespeichert wie in den Einstellungen, nur ohne offene Host-Links).
 - Converse-Host-Links: Probleme stehen im Tab "Converse" in der Warnzeile (falscher Name, Name
   schon vergeben, kein NET/ROM, Schleife, Partner länger als 5 min nicht verbunden; das wichtigste
   zuerst, dazu die Zahl der weiteren). Ein übernommener Converse-Name steht dort 10 min als Hinweis.
   Dieselben Zustände stehen dem gemeinsamen Warnsymbol und dem Statistikfenster zur Verfügung.
+  Nennen sich zwei eingetragene Partner gleich, wird der zweite abgelehnt ("Name schon vergeben")
+  statt als Schleife eine Stunde gesperrt.
 - Converse-Host-Links: Ein Partner wird nur Host-Link, wenn er über den eingetragenen Weg kommt:
   über AX.25 auf seinem Port, über NET/ROM nur von seinem eigenen Knoten. Wer nur das Rufzeichen
   eines Partners benutzt, bleibt ein normaler Teilnehmer (mit Warnung im Log).
