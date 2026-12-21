@@ -12,8 +12,11 @@ GAME takes you to the game lobby; with a table of your own, to your table.
 GAME L only lists the games and open tables. GAME <game> opens a new table,
 AI = with n computer players (default 1). J <no> joins a table, W <no> watches,
 R returns to your own table.
-At a table: ? = help, . = board, EXIT = leave, //<cmd> = CLI command,
-'text to the table, ''text to the lobby.
+Games: POKER CHESS DAME MILL C4 BS CODE TTT (rules: GAME RULES <game>)
+At a table: ? help, . board, WHO players, AUTO board after own move too,
+EXIT leave, //<cmd> CLI command, 'text to the table, ''text to the lobby.
+After the game: NEW = rematch.
+If the link drops, your seat is kept for 10 min; GAME takes you back.
 @sub LOBBY
 The lobby shows who is playing or in the lobby (only those calls, never a
 list of all connections) and which tables are open.

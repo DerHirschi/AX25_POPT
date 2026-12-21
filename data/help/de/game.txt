@@ -12,8 +12,11 @@ GAME führt in die Spielelobby; wer einen Tisch hat, kommt an seinen Tisch.
 GAME L listet nur die Spiele und offenen Tische. GAME <spiel> eröffnet einen
 neuen Tisch, AI = mit n Computerspielern (Standard 1). J <nr> setzt dich
 an einen Tisch, W <nr> schaut zu, R führt zurück an den eigenen Tisch.
-Am Tisch: ? = Hilfe, . = Brett, EXIT = verlassen, //<cmd> = CLI-Befehl,
-'text an den Tisch, ''text an die Lobby.
+Spiele: POKER CHESS DAME MILL C4 BS CODE TTT (Regeln: GAME RULES <spiel>)
+Am Tisch: ? Hilfe, . Brett, WHO Spieler, AUTO Brett auch nach eigenem Zug,
+EXIT verlassen, //<cmd> CLI-Befehl, 'text an den Tisch, ''text an die Lobby.
+Nach dem Spiel: NEW = Revanche.
+Bricht die Verbindung ab, bleibt dein Platz 10 min frei; GAME führt zurück.
 @sub LOBBY
 In der Lobby siehst du, wer gerade spielt oder in der Lobby ist (nur diese
 Rufzeichen, keine Liste aller Verbindungen) und welche Tische offen sind.
