@@ -171,6 +171,15 @@ def test_list_entries_checked_before_sending():
     assert moved_paths('beacon_tasks', old, [old[1], old[0]], changes) == ['beacon_tasks.1.text']  # reordered
     assert moved_paths('beacon_tasks', old, None, changes) == ['beacon_tasks.1.text']              # unreadable
     assert moved_paths('beacon_tasks', old, ['x', 'y'], changes) == ['beacon_tasks.1.text']
+    # GUI>PRP-8 KANN: same call and port, told apart by destination and kind
+    old = [{'own_call': 'MD1ABC', 'port_id': 1, 'dest_call': 'BEACON', 'typ': 'Text'},
+           {'own_call': 'MD1ABC', 'port_id': 1, 'dest_call': 'MAIL', 'typ': 'Text'},
+           {'own_call': 'MD1ABC', 'port_id': 1, 'dest_call': 'MAIL', 'typ': 'File'}]
+    changes = {'beacon_tasks.1.text': 'x', 'beacon_tasks.2.dest_call': 'NEU'}
+    assert moved_paths('beacon_tasks', old, [dict(e) for e in old], changes) == []      # own change: no move
+    assert moved_paths('beacon_tasks', old, [old[0], old[2], old[1]], changes) == [
+        'beacon_tasks.1.text', 'beacon_tasks.2.dest_call']                              # swapped over there
+    assert moved_paths('beacon_tasks', old, [old[1], old[0], old[2]], changes) == ['beacon_tasks.1.text']
 
 
 # unittest: run the test functions above (tests/fn_testcase.py)

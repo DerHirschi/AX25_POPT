@@ -14,7 +14,7 @@ import copy
 import threading
 
 from ax25.ax25_netrom.codec import norm_call
-from core.routing.config import LINK_TYPES, normalize_link, norm_alias
+from core.routing.config import LINK_TYPES, ROUTE_QUALITY_RANGE, normalize_link, norm_alias
 from core.routing.constants import PARAM_LIMITS, INP
 from core.routing.config_saver import ConfigSaver
 from cfg.logger_config import logger
@@ -298,9 +298,18 @@ class RoutingAdmin:
 
     # ---- ROUTES <call> QUAL= / CONSTATUS= (RoutesL4Para) -----------------
     def peer_l4para(self, call: str, port_id: int, quality: int | None = None, constatus: int | None = None):
+        """ROUTES <call> QUAL=/CONSTATUS=: applied at once and stored in the config (TNN keeps
+        both in its start file, 'R <call> QUAL=n CONSTATUS=n')."""
         if constatus in (0, 1):
             self.link_set(call, port_id, constatus=bool(constatus))
         if quality is not None:
+            low, high = ROUTE_QUALITY_RANGE
+            if low <= int(quality) <= high:
+                key = norm_call(call)
+
+                def fnc(routing):
+                    routing.setdefault('route_quality', {})[key] = int(quality)
+                self._change(fnc)
             self.e.post('peer_quality', norm_call(call), int(port_id), int(quality))
 
     # ---- IP (TNN IPADDR, IPROUTE, ARP, KERNELIF) ---------------------------

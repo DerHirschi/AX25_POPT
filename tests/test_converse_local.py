@@ -7,6 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, patch
 
+from cfg.converse_cfg import getNew_converse_cfg
 from cli.LocalConverse import LocalConverse
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli.cli_const import CLI_DEF_CMD_CONV
@@ -58,6 +59,19 @@ def text(sent):
 
 
 TS = r'\*\*\* \([ \d]\d:\d\d\) '
+
+_CFG_PATCH = patch('cfg.popt_config.POPT_CFG.get_converse_cfg', side_effect=getNew_converse_cfg)
+
+
+def setUpModule():
+    """ The converse settings are the defaults, whatever config the process loaded from its data/
+    directory (a left over data/popt_cfg.popt with host partners made these tests depend on the
+    directory and on earlier runs, U2 review). Single tests patch it again where they need values. """
+    _CFG_PATCH.start()
+
+
+def tearDownModule():
+    _CFG_PATCH.stop()
 
 
 class _Base(unittest.TestCase):

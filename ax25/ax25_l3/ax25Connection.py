@@ -1622,7 +1622,16 @@ class AX25Conn:
     # ##############
     # DISCO
     def conn_disco(self):
-        """ 2'nd time called = HardDisco """
+        """ 2'nd time called = HardDisco.
+        State 1: the link is already down (the peer sent DISC and got UA, or DM; or it never came up). Like
+        AX.25 2.2 (a disconnect request while disconnected sends no frame) and TNN: no own DISC after that. The
+        cron takes the connection to state 0 once the UA is out. Before (TESTBBS>AX25-12): the BBS forward end
+        called this from end_connection() of the peer's DISC, state 1 -> 4 sent a DISC right after the UA. """
+        if self.l3_state_id == 1:
+            self._del_pipe()
+            self._bbsFwd_disc()
+            self._await_disco = False
+            return
         if self.l3_state_id:
             self._del_pipe()
             self._bbsFwd_disc()  # TODO return "is_"self.bbs_connection

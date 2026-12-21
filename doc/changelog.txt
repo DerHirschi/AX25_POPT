@@ -1,18 +1,32 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
+  „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
+  begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
+  Nutzer und Passwort in Adressen, IP-Adressen (verschleiert wie im Log) und E-Mail-Adressen sind nie zu
+  sehen. Zeilen aus Logbuch, Befehls-Log, Dateiübertragung und PRP-Admin zeigen nur Stufe und Quelle. Die
+  Daten reichen bis zum Start von PoPT zurück; das Fenster sagt, ab wann sie vollständig sind.
 - Statistikfenster: neuer Bereich „Ereignisse“ direkt unter der Übersicht. Er zeigt die Ereignisse und
   Warnungen aller Bereiche in einer Zeitleiste, heute vor allem Routing (Link ausgefallen und wieder da,
   Laufzeit-Timeout) und Security (Sperren, Alarme). Filter nach Schwere (ab Werk Alarm und Warnung, Info lässt
   sich zuschalten), nach Bereichen und mit Suchtext. Oben Kacheln mit Alarmen, Warnungen, ausgefallenen
   Links und offenen Security-Hinweisen, darunter Ereignisse je Stunde als Balken und die Liste, neueste
   zuerst. Der Bereich zeigt nur; Hinweise quittieren und Sperren aufheben geht weiter im Security Center.
+- Stations-Dump für Dauerläufe (ab Werk aus): Auf Wunsch schreibt PoPT in einem einstellbaren Abstand (ab Werk
+  60 min) eine Zeile mit dem Laufzustand nach data/logs/popt_dump.jsonl: je Port Zustand und Warteschlangen, je
+  Verbindung L2-Zustand, V(S)/V(R), unbestätigte Frames, Puffergrößen, Timer, N2 und Zähler. Nur Zahlen und
+  Zustände, keine Nutzdaten, keine Adressen. Die Datei ist gedeckelt (3 Dateien zu je 5 MB) und rotiert.
 - Stationstexte nach Zeitplan und je Port: C-, Bye-, Info-, Langinfo- und News-Text einer eigenen Station
   können Varianten haben (Dateien <Call>.<Variante>.ctx usw.). Welche gilt, bestimmt ein Zeitplan (z. B.
   nachts kurz), der Einstiegsport oder ein von Hand gesetzter Zustand. Ein Port kann ganz ohne C-Text sein.
   Der Port-Text ersetzt den Text, wahlweise wird er angehängt (wie bei TNN). Ohne Einstellung bleibt alles wie
   vorher. Die Variantendateien gehen bei Export und Import mit. Neuer Sysop-Befehl TEXT (zeigt die Wahl,
   TEXT VAR <Name>|AUTO schaltet um), nach SYS oder mit dem Recht station_text, das ab Werk niemand hat.
+- Einstellungen › Stationen: neuer Reiter „Textvarianten“ je Station. Dort legt man Varianten an (Texte je
+  Textart), stellt je Port den C-Text ein (normal, Variante oder kein C-Text), wählt „ersetzen“ oder „anhängen“
+  und pflegt den Zeitplan. Eine Vorschau zeigt, welcher Text bei welchem Port, welcher Uhrzeit und welcher von
+  Hand gesetzten Variante gilt und warum. Gespeichert und gelöscht wird erst mit dem Speichern der Station.
 - Systemprofile fremder Software (erster Schritt): PoPT liest Eigenheiten anderer Knoten- und Box-Software aus
   Textdateien in cfg/sysprofile/ statt aus festen Werten im Code. Dabei sind Profile für BPQ und PoPT selbst.
   Der BPQ-Login (Befehl, Antwortform, Erfolgstext) kommt jetzt aus dem Profil, das Verhalten bleibt gleich.
@@ -28,6 +42,8 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: MAIL-Bake: Datum und Uhrzeit ($d, $T) stehen jetzt in UTC wie bei FBB. Hinweise der Box an den
+  eigenen Sysop (z. B. neue Benutzeranmeldung) nennen ihn nicht mehr in der Liste „Messages for“.
 - BBS: Eigene BIDs sind jetzt netzweit eindeutig und höchstens 12 Zeichen lang. Neue Form: Zähler zur Basis 36 mit
   einem Buchstaben vorn, dann das BBS-Rufzeichen (z. B. A0001KMD4BBS). Sie kann nie mit einer alten BID
   (000123MD4BBS) zusammenfallen. Der Zähler hängt nicht mehr an der Mail-Nummer und wird vor jeder Vergabe gegen
@@ -58,6 +74,14 @@ Neu:
   Sysop-Passwort wird nie angezeigt. Die TNN-Portnummern ordnet man den PoPT-Ports zu. Es wird nichts
   gespeichert. Aufruf vorerst: python3 -m core.routing.tnb_import <datei.tnb> [tnnport=poptport ...]; die
   Übernahme im Routing-Fenster folgt.
+  Die Vorschau übernimmt jetzt auch ROUTES-Zeilen (QUAL=/CONSTATUS= eines Links, auch wenn sie vor den LINKS
+  stehen) und feste AXIP-Routen (AXIPR) als AXIP-Adresse des Links mit diesem Rufzeichen. Am Ende steht eine
+  Liste „Bitte von Hand übernehmen“: je Ort in PoPT (Fenster und Feld) die Werte aus der TNB, bei Ports mit
+  umgerechneten Einheiten, dazu die TELNET-Portzeile. Links auf einem AXIP-Port ohne feste Adresse (bei TNN
+  gelernte Routen) bekommen einen Hinweis: PoPT lernt die Adresse aus empfangenen Frames (MH-Liste) und behält
+  sie auch über einen Neustart; bis sich der Nachbar einmal meldet, ist er nicht erreichbar.
+- Routing: ROUTES <call> QUAL=n (Qualität eines N--Links, 10–255) wird jetzt gespeichert, wie in der
+  TNN-Startdatei, und gilt nach einem Neustart weiter. Bisher galt der Wert nur bis zum Neustart.
 - Routing: STATUS-Bake wie bei TheNetNode (BEACON_STATUS). Die Routing-Konfiguration hat dafür den neuen Abschnitt
   „Status-Bake“ mit den Funkports und dem Intervall (300–3600 s, Vorgabe 300), einzustellen im
   Routing-Fenster unter Konfiguration › Parameter. Die Bake geht vom Node-Rufzeichen an „STATUS“, ohne
@@ -714,7 +738,8 @@ Neu:
     Meldung nennt die Felder.
   - Die Maske liest und schreibt nie die eigene Konfiguration.
   - Ebenso mit Maske: Digipeater (digi_cfg), Allgemein (gui_main_parm, unit_cfg, log_cfg, shutdown_cfg,
-    guestbook; fehlende Teile werden beim Öffnen geladen) und Baken (beacon_tasks). Bei den Baken lassen sich
+    guestbook; fehlende Teile werden beim Öffnen geladen; ohne die Gruppen Darstellung und Farben, die nur den
+    Bildschirm der Station selbst betreffen) und Baken (beacon_tasks). Bei den Baken lassen sich
     nur bestehende Baken ändern, neue und gelöschte gehen weiter über den Editor; die Textdatei bleibt eine
     Sache der Station selbst. Stationen sind fern ganz gesperrt und haben keine Maske.
 - PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen
@@ -972,6 +997,17 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Direwolf-Port mit erzeugter direwolf.conf: Dire Wolf 1.7 öffnete neben dem KISS-Port von PoPT zusätzlich
+  seinen Standardport 8001 auf allen Netzwerkschnittstellen. Die erzeugte Datei schaltet ihn jetzt ab
+  (KISSPORT 0 vor dem Port von PoPT). PoPT schreibt die Datei beim nächsten Abgleich neu (Befund U2c).
+- L2, ACHTUNG, Funkverhalten geändert: Auf ein DISC der Gegenstelle antwortet PoPT nur noch mit UA. Vorher kam
+  direkt danach noch ein eigenes DISC, z. B. am Ende einer Weiterleitung mit FBB (Befund Testnetz R37). Das kostete
+  einen Frame und konnte bei anderen Gegenstellen ein DM auslösen. Wie AX.25 2.2 und TNN: Ist die Verbindung schon
+  abgebaut, sendet ein Trennwunsch keinen Frame mehr.
+- Digi-Zähler (Gesamtschema „aktiv n/min“, Digi-Zeilen): Eigene DM-Antworten des Nodes zählen nicht mehr als
+  Digi-Verkehr. Das betrifft das DM bei einem Connect über das Node-Rufzeichen ohne Stationseinstellung und das DM
+  des Managed-Digi bei fehlgeschlagenem Weiterlink. Gezählt wird nur, was wirklich für andere wiederholt wird.
+  Vorher stand der Digi auch bei abgeschalteten Digis auf „aktiv“ (Nutzerbefund R37).
 - UI-Gateway ALIAS-n wie bei TNN (neu, Port-Schalter „UI über ALIAS-n weitergeben“, Experte → UI-Gateway, ab
   Werk aus, an beiden Ports nötig, nur mit Routing), ACHTUNG, Funkverhalten geändert, aber nur mit Schalter: Ein
   UI-Frame mit PID F0 über den Routing-Alias mit SSID n (z. B. die MAIL-Bake einer Box) geht auf Port n erneut
@@ -996,6 +1032,14 @@ Fixes:
   die Stationskennung (wie bei TNN).
 - Port-Fenster (EAX.25 / DAMA) und Mesh-Chat: Ein geleerter Hinweis zeigte noch ein einsames „○“, zum Beispiel über
   „Expertenwerte zeigen“. Ohne Hinweistext bleibt die Zeile jetzt leer.
+- PRP-Admin: Die Anmeldung von einer eigenen Station auf eine andere eigene Station derselben PoPT-Instanz
+  scheiterte immer. Die Reflexionssperre hielt die Challenge des eigenen Servers für eine zurückgespiegelte, und
+  jeder Versuch zählte als Fehlanmeldung gegen 127.0.0.1. Jetzt gilt:
+  - Direkt verbunden klappt die Anmeldung. Beantwortet wird nur eine Challenge, die nachweisbar auf der
+    Gegenverbindung genau dieser Verbindung ausgegeben wurde.
+  - Über einen fremden Node bleibt sie gesperrt; das Admin-Fenster sagt „bitte direkt verbinden“. Dabei gibt es
+    keine Fehlanmeldung und keine Wartezeit, aber einen Hinweis im Security-Fenster.
+  - Eine echte Reflexion bleibt gesperrt und zählt wie bisher als Fehlanmeldung.
 - Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
   bis das Routing nach dem Löschen oder Umstellen der Node-Station anhält, blieb ein SABM über das Node-Rufzeichen
   (Routing-Digi und L2→NET/ROM-Übergang) unbeantwortet, und jeder Versuch schrieb einen ERROR „No Station Config“

@@ -58,6 +58,7 @@ class LinkManager:
                     self._take_over_auto(prev)
                 peer = prev
             peers.append(peer)
+        self.apply_route_quality(peers, routing_cfg.get('route_quality', {}))
         for local in routing_cfg.get('local', []):
             if not local.get('enabled', True):
                 continue
@@ -74,6 +75,18 @@ class LinkManager:
                 peer = prev
             peers.append(peer)
         return peers
+
+    @staticmethod
+    def apply_route_quality(peers, table: dict):
+        """ROUTES <call> QUAL= from the config (like the TNN start file 'R <call> QUAL=n'): the
+        quality of an N- link. A running N- link takes it at once, a new one with its first broadcast
+        (netrom_l3: instead of Min-Quality)."""
+        table = dict(table or {})
+        for peer in peers:
+            quality = int(table.get(peer.call, 0) or 0)
+            peer.cfg_quality = quality
+            if quality and peer.typ == THENET and peer.quality > 0:
+                peer.quality = quality
 
     def _take_over_auto(self, peer: Peer):
         """An auto link is now a configured link (GUI 'take over' / 'switch off', LINKS +):

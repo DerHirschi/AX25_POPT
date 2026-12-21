@@ -652,6 +652,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     'security': (('own_call_guard', 'measure'),),
     # guestbook: guests write into this node; a decision of the sysop, not of a foreign export (R35)
     'guestbook': (('on',),),
+    # station dump (PRIO 65 D2c): writes to the disk at an interval, a decision of the local sysop (CONFIG>LOGS-5)
+    'log_cfg': (('dump_on',),),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 

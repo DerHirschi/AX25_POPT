@@ -626,7 +626,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             except AX25EncodingERROR as ex:
                 logger.warning(self._logTag + f"UI gateway: encoding failed: {ex}")
                 return True
-            target.send_digi_frame(frame)
+            target.add_frame_to_digiBuff(frame)     # repeated for others: digi traffic of port n
             sent += 1
         if sent:
             self._ui_gateway_sent = getattr(self, '_ui_gateway_sent', 0) + sent
@@ -1224,14 +1224,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def digi_count(self, key: str):
         """ D5 counters of frames the digi does not repeat: blocked, vias (too many), dupe (UI duplicate),
-        no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off).
+        no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off); answer (own DM
+        answers sent via send_digi_frame, GUI>AX25-11).
         In digi_snapshot()['frames']. """
         frames = self.__dict__.setdefault('_digi_frames', {})
         frames[key] = frames.get(key, 0) + 1
 
     def send_digi_frame(self, ax25frame):
         """ An encoded frame the managed digi answers itself (DM to the caller, S10): goes out with the
-        digi wait like digipeated frames, not counted as a digipeated frame. """
+        digi wait like digipeated frames, not counted as a digipeated frame: _tx_digi_buf counts it as
+        'answer', not as 'tx'/'ui' (GUI>AX25-11: the digi box showed traffic with all digis off). """
+        ax25frame.digi_answer = True
         self._digi_buf.buffer_write(ax25frame)
 
     def add_frame_to_digiBuff(self, ax25frame):
@@ -1622,9 +1625,12 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 self.tx(frame=fr)
             except AX25DeviceFAIL as e:
                 raise e
-            self._digi_frames['tx'] += 1
-            if getattr(getattr(fr, 'ctl_byte', None), 'flag', '') == 'UI':
-                self._digi_frames['ui'] += 1
+            if getattr(fr, 'digi_answer', False):
+                self.digi_count('answer')       # own answer (DM), no digi traffic
+            else:
+                self._digi_frames['tx'] += 1
+                if getattr(getattr(fr, 'ctl_byte', None), 'flag', '') == 'UI':
+                    self._digi_frames['ui'] += 1
             n += 1
         return True
 

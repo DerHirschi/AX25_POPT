@@ -160,15 +160,16 @@ def _first_text(call, kind, loader, order) -> str:
     return ''
 
 
-def choice(cfg: dict, call: str, kind: str, port_id=None, now: datetime = None) -> str:
+def choice(cfg: dict, call: str, kind: str, port_id=None, now: datetime = None, state_variant=None) -> str:
     """ Why which text: 'off', 'state:<v>', 'schedule:<v>', 'port:<v>' or 'normal' (TEXT command).
-        Names the configured choice, not whether its file exists. """
+        Names the configured choice, not whether its file exists. state_variant: None = the active
+        state of the station, else this one ('' = none; the preview of the settings tab) """
     cfg = cfg if isinstance(cfg, dict) else {}
     if kind == 'ctx' and ctext_off(cfg, port_id):
         return 'off'
     if kind not in cfg.get('kinds', TEXT_KINDS):
         return 'normal'
-    state = get_active_variant(call)
+    state = get_active_variant(call) if state_variant is None else state_variant
     if state and _known(cfg, state):
         return f'state:{state}'
     for entry in cfg.get('schedule') or ():
@@ -180,7 +181,8 @@ def choice(cfg: dict, call: str, kind: str, port_id=None, now: datetime = None) 
     return 'normal'
 
 
-def pick_text(cfg: dict, call: str, kind: str, loader, port_id=None, now: datetime = None) -> str:
+def pick_text(cfg: dict, call: str, kind: str, loader, port_id=None, now: datetime = None,
+              state_variant=None) -> str:
     """ The text of kind (TEXT_KINDS) for the own station call: the first variant whose file gives
         a text, else the normal file. loader(file_name) -> str ('' = missing). Without configuration
         and without active state, or for a kind not in cfg['kinds'], this is exactly
@@ -191,9 +193,10 @@ def pick_text(cfg: dict, call: str, kind: str, loader, port_id=None, now: dateti
     kinds = cfg.get('kinds', TEXT_KINDS)
     if kind not in kinds:
         return loader(file_name(call, kind))
+    state = get_active_variant(call) if state_variant is None else state_variant
     if cfg.get('port_mode') != 'append':
-        return _first_text(call, kind, loader, variant_order(cfg, port_id, now, get_active_variant(call)))
-    text = _first_text(call, kind, loader, variant_order(cfg, port_id, now, get_active_variant(call), False))
+        return _first_text(call, kind, loader, variant_order(cfg, port_id, now, state))
+    text = _first_text(call, kind, loader, variant_order(cfg, port_id, now, state, False))
     port = _port_value(cfg, port_id)
     if not port or not _known(cfg, port):
         return text

@@ -36,6 +36,7 @@ from cfg.string_tab_aprs import STR_TABLE_APRS
 from cfg.string_tab_automation import STR_TABLE_AUTOMATION
 from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cfg.string_tab_notify import STR_TABLE_NOTIFY
+from cfg.string_tab_stationtext import STR_TABLE_STATIONTEXT
 
 STR_TABLE = {
     #  GER
@@ -6922,6 +6923,8 @@ STR_TABLE.update(STR_TABLE_NOTIFY)
 STR_TABLE.update(STR_TABLE_FT)
 # DEV-Rechte (R5': notes and report in the rights level editor), see cfg/string_tab_rights.py
 STR_TABLE.update(STR_TABLE_RIGHTS)
+# DEV-CLI (PRIO 52 P52-4, station settings tab "Text variants"), see cfg/string_tab_stationtext.py
+STR_TABLE.update(STR_TABLE_STATIONTEXT)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 
