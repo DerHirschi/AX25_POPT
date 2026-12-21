@@ -27,6 +27,7 @@ class Manager(PortManager):
         self.ax25_ports = dict(ports)
         self._reinit_lock = threading.RLock()
         self._lent = {}
+        self._closing = False
         self.steps = []
 
     def _run_shutdown_steps(self, port_id):
@@ -65,6 +66,94 @@ class TestLendPort(unittest.TestCase):
         self.pm.steps.clear()
         self.pm._reinit_port(4)                                  # no reinit while lent
         self.assertEqual(self.pm.steps, [])
+
+    def test_close_fails_port_not_left_lent(self):
+        """ review DEV-Core M1 """
+        def close_fails(port_id, timeout=0):
+            self.pm.steps.append(('close', port_id))
+            self.pm.ax25_ports.pop(port_id, None)
+            if port_id == 4:
+                raise RuntimeError('device hangs')
+        self.pm.close_port = close_fails
+        with self.assertLogs(level='ERROR'):
+            self.assertFalse(self.pm.lend_port(4))
+        self.assertFalse(self.pm.is_lent(4) or self.pm.is_lent(5))
+        self.assertEqual(self.pm.steps[-2:], [('start', 4), ('start', 5)])     # restarted like a reinit
+
+    def test_return_init_raises(self):
+        """ review DEV-Core S3 """
+        self.pm.lend_port(4)
+        with mock.patch.object(Manager, 'init_port', side_effect=RuntimeError('boom')), \
+                self.assertLogs(level='ERROR'):
+            self.assertFalse(self.pm.return_port(4))
+        self.assertFalse(self.pm.is_lent(4))
+
+    def test_slave_not_running_is_lent_too(self):
+        del self.pm.ax25_ports[5]
+        self.assertTrue(self.pm.lend_port(4))
+        self.assertEqual(self.pm.steps, [('services', 4), ('close', 4)])
+        self.assertTrue(self.pm.is_lent(5))
+
+    def test_closing_race(self):
+        """ review DEV-Core A: after close_all_ports no lend, no return (no init), no reinit """
+        self.pm._popt_handler = SimpleNamespace(api=SimpleNamespace(sysmsg_to_gui=lambda text: None))
+        self.pm.lend_port(6)
+        self.pm.close_all_ports()
+        self.assertTrue(self.pm._closing)
+        self.pm.steps.clear()
+        self.assertFalse(self.pm.lend_port(4))
+        with mock.patch.object(Manager, 'init_port', side_effect=AssertionError('opened')):
+            self.assertFalse(self.pm.return_port(6))
+            self.pm._reinit_port(4)
+        self.assertEqual(self.pm.steps, [])
+
+    def test_shutdown_while_lending(self):
+        """ review DEV-Core M2: close_all_ports during a lend waits for it and hands the line back (on_shutdown) """
+        self.pm._popt_handler = SimpleNamespace(api=SimpleNamespace(sysmsg_to_gui=lambda text: None))
+        closing, release, calls = threading.Event(), threading.Event(), []
+        plain_close = self.pm.close_port
+
+        def slow_close(port_id, timeout=0):
+            if port_id == 4:
+                closing.set()
+                release.wait(2)
+            plain_close(port_id)
+        self.pm.close_port = slow_close
+        lender = threading.Thread(target=self.pm.lend_port, args=(4, lambda: calls.append('closed')))
+        lender.start()
+        self.assertTrue(closing.wait(2))
+        stopper = threading.Thread(target=self.pm.close_all_ports)
+        stopper.start()
+        release.set()
+        lender.join(2)
+        stopper.join(2)
+        self.assertEqual(calls, ['closed'])
+        self.assertFalse(self.pm.is_lent(4))
+        with mock.patch.object(Manager, 'init_port', side_effect=AssertionError('opened')):
+            self.assertFalse(self.pm.return_port(4))
+
+    def test_shutdown_while_returning(self):
+        """ a return running when PoPT ends finishes first; close_all_ports then closes the reopened port """
+        self.pm._popt_handler = SimpleNamespace(api=SimpleNamespace(sysmsg_to_gui=lambda text: None))
+        self.pm.lend_port(6)
+        opening, release = threading.Event(), threading.Event()
+
+        def slow_init(me, port_id):
+            opening.set()
+            release.wait(2)
+            me.ax25_ports[port_id] = object()
+            return True
+        with mock.patch.object(Manager, 'init_port', autospec=True, side_effect=slow_init):
+            returner = threading.Thread(target=self.pm.return_port, args=(6,))
+            returner.start()
+            self.assertTrue(opening.wait(2))
+            stopper = threading.Thread(target=self.pm.close_all_ports)
+            stopper.start()
+            release.set()
+            returner.join(2)
+            stopper.join(2)
+        self.assertNotIn(6, self.pm.ax25_ports)
+        self.assertIn(('close', 6), self.pm.steps)
 
     def test_unknown_port(self):
         self.assertFalse(self.pm.lend_port(9))
@@ -239,6 +328,16 @@ class TestSerialTarget(unittest.TestCase):
         target._worker.join(2)
         self.assertTrue(self.line.closed)
         self.assertEqual(self.manager.calls, [('lend', 4), ('return', 4)])
+
+    def test_lend_raises_target_not_stuck(self):
+        def boom(port_id, on_shutdown=None):
+            raise RuntimeError('boom')
+        self.manager.lend_port = boom
+        self.model.connect(4)
+        self.wait()
+        self.model.poll()
+        self.assertFalse(self.model.connected)
+        self.assertEqual(self.model.message[0], 't2e_term_lend_failed')
 
     def test_popt_shutdown_closes_the_line(self):
         self.model.connect(4)

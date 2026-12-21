@@ -216,7 +216,12 @@ class SerialTncTarget(TermTarget):
 
     def _lend(self, manager):
         """ worker: take the port from PoPT, open the line; on any failure give the port back """
-        if not manager.lend_port(self.port_id, on_shutdown=self._shutdown):
+        try:
+            lent = manager.lend_port(self.port_id, on_shutdown=self._shutdown)
+        except Exception as ex:                 # the worker must never leave the target 'lending'
+            logger.error(f'Port {self.port_id}: TNC terminal: lending failed: {ex!r}')
+            lent = False
+        if not lent:
             self._set('failed', 'lend')
             return
         try:
