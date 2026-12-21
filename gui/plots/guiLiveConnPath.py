@@ -10,7 +10,7 @@ import networkx as nx
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 
-from gui import plt
+from matplotlib.figure import Figure
 
 class LiveConnPath(ttk.Frame):
     def __init__(self, gui_root_cl, tabctl):
@@ -44,7 +44,9 @@ class LiveConnPath(ttk.Frame):
         g_frame = ttk.Frame(self)
         g_frame.pack(fill='both', expand=True)
 
-        self._fig, self._plot1 = plt.subplots(dpi=50)
+        # PRIO 28 G2: a plain Figure, not registered in pyplot
+        self._fig = Figure(dpi=50)
+        self._plot1 = self._fig.add_subplot(111)
         # self._plot2 = self._plot1.twinx()
         self._fig.subplots_adjust(top=1.00, bottom=0.00, left=0.00, right=1.00, hspace=0.00)
         self._canvas = FIGc(self._fig, master=g_frame)
@@ -64,6 +66,9 @@ class LiveConnPath(ttk.Frame):
         self._plot1.axis('off')
         self._fig.set_facecolor('#191621')
         self._canvas.draw()
+        # PRIO 28 G6: a hidden tab does not draw; catch up when it is shown again
+        self._pending_ch = None
+        self.bind('<Map>', self._on_map, add='+')
 
     # ======================================
     def add_LivePath_plot_task(self, arg: tuple):
@@ -100,16 +105,29 @@ class LiveConnPath(ttk.Frame):
         #self._path_data[self._gui_root.channel_index] = dict(path_data), str(last_hop), int(seed)
         self._mh.pacman_new_ch_seed_(self._gui_root.channel_index)
 
+    def _visible(self) -> bool:
+        try:
+            return bool(self.winfo_viewable()) and self.winfo_toplevel().state() != 'iconic'
+        except Exception:
+            return False
+
+    def _on_map(self, event=None):
+        if self._pending_ch is not None:
+            ch_id, self._pending_ch = self._pending_ch, None
+            self._update_Graph(ch_id)
+
     def _update_Graph(self, ch_id: int):
-        # self._init_vars_fm_raw_data()
+        # PRIO 28 G6: the spring layout costs CPU in the Tk thread on every channel switch; skip it while the
+        # tab is hidden and draw once when it is shown
+        if not self._visible():
+            self._pending_ch = ch_id
+            return
+        self._pending_ch = None
         self._update_Node_pos(ch_id)
         self._update_node_label()
         self._plot1.axis('off')
-        # self._fig.set_facecolor('#191621')
-        self._canvas.draw()
-        #self._fig.canvas.draw()
-        #self._fig.canvas.flush_events()
-        self._canvas.flush_events()
+        # PRIO 28 G1: draw_idle, no flush_events (it ran Tk events in the middle of a channel switch)
+        self._canvas.draw_idle()
 
     def _update_node_label(self):
         if not self._pos:

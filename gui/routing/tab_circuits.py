@@ -9,7 +9,7 @@ from gui.gui_classes.row_menu_model import call_from_shown
 
 COLUMNS = [
     ('cir', 'rt_col_cir', 110, tk.CENTER),
-    ('dir', 'rt_col_direction', 60, tk.CENTER),
+    ('dir', 'rt_col_setup', 105, tk.CENTER),    # who set the circuit up (cir['outgoing']), not the data flow
     ('state', 'rt_col_state', 65, tk.CENTER),
     ('user', 'User', 90),
     ('local', 'rt_col_local', 80),
@@ -43,6 +43,7 @@ class CircuitsTab(ttk.Frame):
         self.table.row_menu([('copy', 'rt_copy_user', 'user', call_from_shown),
                              ('copy', 'rt_copy_l3_partner', 'node', call_from_shown),
                              ('copy', 'rm_copy_station', 'local', call_from_shown), ('copy_rows', 'rm_copy_rows')])
+        self._setup_tip = self.table.heading_tips({'dir': lambda: self._getTabStr('rt_col_setup_tip')})
         self.table.pack(fill=tk.BOTH, expand=True, padx=4, pady=2)
 
     def select_item(self, iid: str):

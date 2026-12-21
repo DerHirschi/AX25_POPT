@@ -2,6 +2,7 @@ from cfg.constant import CFG_gui_icon_path, CFG_aprs_icon_path, CFG_gui_conn_his
     CLI_TYP_DIGI, CLI_TYP_PIPE, CLI_TYP_BOX, CLI_TYP_TASK_FWD, CLI_TYP_CONVERSE, CLI_TYP_NO_CLI
 from cfg.logger_config import logger
 from fnc.gui_fnc import build_aprs_icon_tab, get_image
+from gui.guiMain import conn_icons
 
 
 class GuiIcons:
@@ -25,6 +26,10 @@ class GuiIcons:
             'rx-dx':    get_image(CFG_gui_icon_path + '/dx_rx.png',              size=(32, 16)),
             'rx-block': get_image(CFG_gui_icon_path + '/block_rx.png',           size=(32, 16)),
         }
+        # GUI-91: link (0-82) and Converse (0-04), made at run time from the arrows and the APRS icons
+        self.rx_tx_icons.update(_photos(conn_icons.rx_tx_images(
+            CFG_gui_icon_path + '/pfeil_rechts_gruen.png', CFG_gui_icon_path + '/pfeil_links_rot.png',
+            CFG_aprs_icon_path)))
         logger.info("GuiIcons: InitConnection-Typ-Icon Tab 16x16 & 32x16")
         self.conn_typ_icons = {
             # Connection Tab
@@ -34,7 +39,8 @@ class GuiIcons:
             CLI_TYP_PIPE:       get_image(CFG_aprs_icon_path + '/1-26.png', size=(16, 16)),
             CLI_TYP_BOX:        get_image(CFG_aprs_icon_path + '/0-34.png', size=(16, 16)),
             CLI_TYP_TASK_FWD:   get_image(CFG_aprs_icon_path + '/0-61.png', size=(16, 16)),
-            CLI_TYP_CONVERSE:   get_image(CFG_aprs_icon_path + '/1-54.png', size=(16, 16)),
+            CLI_TYP_CONVERSE:   get_image(CFG_aprs_icon_path + '/' + conn_icons.CONV_ICON, size=(16, 16)),
+            conn_icons.LINK:    get_image(CFG_aprs_icon_path + '/' + conn_icons.LINK_ICON, size=(16, 16)),
             # Connection History Tab
             f'{CLI_TYP_SYSOP}-CONN-OUT':  get_image(CFG_gui_conn_hist_path + '/term_conn_out.png', size=(32, 16)),
             f'{CLI_TYP_SYSOP}-CONN-IN':   get_image(CFG_gui_conn_hist_path + '/term_conn_in.png', size=(32, 16)),
@@ -80,6 +86,9 @@ class GuiIcons:
                                                          size=(32, 16)),
 
         }
+        # GUI-91: history composites (arrow + APRS icon) for LINK-*, CONV-* and old 'Task: CONV-*' entries;
+        # they replace the old conv_*.png pictures, old DIGI/USER entries keep theirs
+        self.conn_typ_icons.update(_photos(conn_icons.history_images(CFG_gui_conn_hist_path, CFG_aprs_icon_path)))
         logger.info("GuiIcons: Init FWD-Q-Tree-Icon Tab 16x16")
         self.fwd_q_flag_icons = {
             'F':  get_image(CFG_aprs_icon_path + '/1-26.png',       size=(16, 16)),
@@ -115,3 +124,15 @@ class GuiIcons:
     def get_fwd_q_icon_16(self):
         return self.fwd_q_flag_icons
 
+
+
+def _photos(images: dict) -> dict:
+    """ PIL images -> PhotoImages (needs the Tk root); a broken one is left out """
+    from PIL import ImageTk
+    ret = {}
+    for key, img in images.items():
+        try:
+            ret[key] = ImageTk.PhotoImage(img)
+        except Exception:
+            pass                        # no icon for this key (the table shows the row without one)
+    return ret
