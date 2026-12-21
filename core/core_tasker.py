@@ -175,6 +175,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._CliMon_manager_task)
             self._add_task_to_q(self._converse_task)
             self._add_task_to_q(self._prp_guard_task)
+            self._add_task_to_q(self._dx_mode_task)
             """"""
             self._task_timer_1sec = time.time() + 1
             return True
@@ -204,6 +205,12 @@ class PoPTCoreTasker:
             self._task_timer_30sec = time.time() + 30
             return True
         return False
+    def _dx_mode_task(self):
+        """ DX mode (PRIO 53): tail after the DX alarm, maximum time """
+        dx = getattr(self._popt_handler, 'get_dx_mode', lambda: None)()
+        if dx is not None:
+            dx.tick()
+
     def _prp_guard_task(self):
         """ PRP remote admin (PRIO 17 P3): roll back an access port change not confirmed in time, also one
         from before a restart (data/prp_rollback.json) """
