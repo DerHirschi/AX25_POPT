@@ -290,6 +290,29 @@ class TestTraffic(_Two):
         self.B.link_input('from-md1nod', b'/\xff\x80CMSG md1aaa 0 bad\x07\x1b[2Jtext')
         self.assertEqual(self.b.out(), '<md1aaa>: bad[2Jtext\r')
 
+    def test_tnn_sender_with_nickname_and_blanks(self):
+        """ TestBBS r37 (TNN TEST02): TNN sends 'call:Nick' unquoted, the nickname may contain blanks:
+        CMSG md5gst:MD5GST Testnutze 0 text / UMSG md5gst:MD5GST Testnutze md2bbb text. Both arrive. """
+        self.B.link_input('from-md1nod', b'/\xff\x80CMSG md5gst:MD5GST Testnutze 0 Testtext 4 im Kanal 0')
+        self.assertIn('Testtext 4 im Kanal 0', self.b.out())
+        self.B.link_input('from-md1nod', b'/\xff\x80UMSG md5gst:MD5GST Testnutze md2bbb Testtext 5 privat')
+        out = self.b.out()
+        self.assertIn('Testtext 5 privat', out)
+        self.assertIn('md5gst', out)
+        # without blanks and without a nickname unchanged
+        self.B.link_input('from-md1nod', b'/\xff\x80CMSG md5gst:Max 0 eins')
+        self.assertIn('eins', self.b.out())
+        self.B.link_input('from-md1nod', b'/\xff\x80UMSG md5gsv md2bbb zwei')
+        self.assertIn('zwei', self.b.out())
+
+    def test_message_that_reaches_nobody_is_logged(self):
+        """ never silent, but without the text (user data) """
+        with self.assertLogs('', level='WARNING') as logs:
+            self.B.link_input('from-md1nod', b'/\xff\x80UMSG md5gst:Max md9xxx geheim')
+        self.assertIn('umsg from md5gst:max', ' '.join(logs.output).lower())
+        self.assertNotIn('geheim', ' '.join(logs.output))
+        self.assertEqual(self.b.out(), '')
+
     def test_latin1_on_the_wire(self):
         self.a.say('Grüße')
         self.net.pump()

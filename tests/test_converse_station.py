@@ -8,6 +8,7 @@ from unittest import mock
 import cli
 from cfg.constant import CLI_TYP_CONVERSE
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
+from cfg.popt_config import POPT_CFG
 from cli.LocalConverse import LocalConverse
 from cli.cli_frontends.cliConv import ConverseStationCLI
 from node_e2e_sim import CALL_A, CALL_C, NodeSim, STATION
@@ -22,8 +23,14 @@ class _Sim:
         self.sim = NodeSim(mode=mode, **kw)
         self.sim.cfg['stat_cfgs'][STATION]['stat_parm_cli'] = CLI_TYP_CONVERSE
         self.sim.cfg['converse'] = normalize_converse_cfg(dict(getNew_converse_cfg(), **(converse or {})))
+        # Never write the config file: a learned partner name is stored (LocalConverse._store ->
+        # request_save) and would land in data/popt_cfg.popt of the current directory, where later
+        # test runs read it (U2 review: test_converse_local red after this test ran in the worktree).
+        self.patches = [mock.patch.object(POPT_CFG, 'request_save', return_value=True),
+                        mock.patch.object(POPT_CFG, 'save_MAIN_CFG_to_file', return_value=None)]
         # cli_opt False: an older PoPT without the CONV entry (patch.dict restores it afterwards)
-        self.patches = [] if cli_opt else [mock.patch.dict(cli.CLI_OPT)]
+        if not cli_opt:
+            self.patches.append(mock.patch.dict(cli.CLI_OPT))
         for p in self.patches:
             p.start()
         if not cli_opt:
