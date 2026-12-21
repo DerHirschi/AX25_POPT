@@ -17,6 +17,7 @@ FILE_CAP = 'C'                  # case (b): file of a BBS
 UNKNOWN_FILE_CAP = 'I'          # case (b): file without known origin
 MAX_NEW = 500                   # new entries per sync
 FUTURE_SLACK = 86400            # times more than a day ahead are set to now (rule 7)
+MIN_TS = 1577836800             # 2020-01-01: older times are set to this (they could not be sent on, TESTWACHE>USERDB-1)
 LOCAL_TYPS = frozenset(('SYSOP',))  # local key in STATION_TYPS: never sent, never taken (SECURITY>USERDB-3 SOLL-1)
 
 # Item.action
@@ -82,7 +83,7 @@ def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[
     new_bases: Set[str] = set()
     for record in msg.records:
         for f in record.fields:
-            ts = min(int(f.ts), now) if int(f.ts) > now + FUTURE_SLACK else int(f.ts)
+            ts = min(int(f.ts), now) if int(f.ts) > now + FUTURE_SLACK else max(int(f.ts), MIN_TS)
             src = udb_meta.capped(f.src if f.src in udb_meta.RANKS else 'I', cap)
             origin = (f.origin or msg.sender).upper()
             origin = '' if origin.split('-', 1)[0] in own else origin[:udb_meta.ORIGIN_MAX]

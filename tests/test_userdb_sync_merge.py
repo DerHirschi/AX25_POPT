@@ -139,6 +139,8 @@ class SyncTest(TmpDataDirMixin, unittest.TestCase):
                      self.rec('MD6ABC', uds1.Field('zip', 'Z' * 30, T0, 'U')))
         items = self.items(m)
         self.assertEqual([it.action for it in items], [merge.INVALID] * 4 + [merge.NEW])
+        lone = self.items(self.msg(self.rec('MD5ABC', uds1.Field('home_bbs', '@MD1BBS.#XX.EU', T0, 'U'))))
+        self.assertEqual(lone[0].action, merge.INVALID)                       # '@...' names no station
         self.assertEqual(items[4].value, 'Z' * 10)                            # text fields are cut
         self.assertEqual(merge.apply(self.db, items), 1)
         self.assertIsNone(self.db.get_entry('MD5ABC', add_new=False))
@@ -148,6 +150,8 @@ class SyncTest(TmpDataDirMixin, unittest.TestCase):
                               uds1.Field('qth', 'Zurueck', T0, 'R', 0, 'MD1AAA-3')))
         items = self.items(m)
         self.assertEqual(items[0].ts, NOW)
+        old = self.items(self.msg(self.rec('MD5ABC', uds1.Field('name', 'Alt', -10 ** 12, 'U'))))
+        self.assertEqual(old[0].ts, merge.MIN_TS)                             # very old: set to 2020
         self.assertEqual(items[1].origin, '')                                 # our own value came back
 
     def test_home_bbs_of_local_user_goes_to_check_list(self):
