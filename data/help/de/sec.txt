@@ -2,8 +2,10 @@
 @short Sicherheitssystem: Sperren, Rufzeichen-Blocks, Ereignisse
 @syntax SEC
 @syntax SEC BANS [ip] | CALLS | EV [n] | TRAFFIC | RULES | WAITS
+@syntax SEC NOTICES | OWNCALL
 @syntax SEC BAN <ip|netz> [min|P] [grund]
 @syntax SEC UNLOCK <call> [dienst]
+@syntax SEC ACK <id>|ALL
 @syntax SEC UNBAN <ip|netz>
 @syntax SEC CALL <call> I|R [port|*] [min]
 @see SYS
@@ -17,6 +19,8 @@ SEC EV [n]       letzte n Ereignisse (Standard 20)
 SEC TRAFFIC      Verkehr je Dienst, häufigste IPs
 SEC RULES        Regeln, mit eigenen Werten je Dienst
 SEC WAITS        Rufzeichen, die nach Fehllogins warten müssen
+SEC NOTICES      offene Meldungen (Alarme, Hinweise)
+SEC OWNCALL      eigene Calls von fremden Wegen (nur Messung)
 SEC BAN <ip|netz> [min|P] [grund]
                  Adresse oder Netz sperren (P = dauerhaft, ohne Minuten:
                  nächste Stufe der Sperrleiter)
@@ -26,6 +30,7 @@ SEC CALL <call> I|R [port|*] [min]
                  Rufzeichen sperren (I = ignorieren, R = abweisen)
 SEC CALL <call> - [port|*]  Rufzeichen-Sperre aufheben
 SEC UNLOCK <call> [dienst]  Wartezeit nach Fehllogins aufheben
-Kurzformen: SEC B, C, E, T, R, W (BAN, UNBAN, CALL, UNLOCK ausschreiben).
+SEC ACK <id>|ALL     Meldungen als gesehen markieren
+Kurzformen: SEC B, C, E, T, R, W, N (BAN, UNBAN, CALL, UNLOCK, ACK voll).
 Beispiel:
   SEC BAN 192.0.2.0/24 60 scan

@@ -6,7 +6,7 @@ port object carries ``is_virtual_port``. Without such ports nothing changes.
 No Tk, no config singleton: callers pass the dicts they already use.
 """
 
-VIRTUAL_PORT_TYPES = ('TELNET',)
+VIRTUAL_PORT_TYPES = ('TELNET', 'TNC2-EMU', 'INTERN')
 
 
 def is_virtual_port(port=None, cfg=None) -> bool:

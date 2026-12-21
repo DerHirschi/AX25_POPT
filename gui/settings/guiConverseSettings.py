@@ -1,0 +1,405 @@
+"""
+Settings tab "Converse" (DEV-Converse, PRIO 9): flood limit of the local converse and the
+conversd host links (TNN permlinks) for replacing a TNN node.
+
+Everything applies on "Save"/"OK" of the settings window: the tab writes POPT_CFG['converse']
+and LocalConverse.reload_cfg() takes it over (dials, closes, renames). The host links stay off
+by default (host_enabled). Values and checks in the Tk-free model gui/settings/converse_model.py.
+The state column is read from LocalConverse.link_rows() every 2 s while the tab exists, the state
+line from LocalConverse.host_status(). Active partners with the master switch off are never silent
+(user report R23): a warning beside the switch, 'off (host links off)' in the list and a question
+on save.
+"""
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+from cfg.logger_config import logger
+from cfg.popt_config import POPT_CFG
+from gui.settings import converse_model as model
+from gui.settings.port_settings.common import show_state, state_color
+from gui.settings.port_settings.radio_ports import radio_cfg_ids
+from gui.settings.settings_base import SettingsTab
+
+_MODES = ('l2', 'l4', 'accept')
+_REFRESH_MS = 2000
+
+
+class ConverseSettings(SettingsTab):
+    def __init__(self, tabctl, root_win=None):
+        SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
+        self._popt_handler = root_win.get_popt_handler() if root_win is not None else None
+        self._start_cfg = POPT_CFG.get_converse_cfg()
+        form = model.form_from_cfg(self._start_cfg)
+        self._links = form['links']
+        self._edit_name = None
+        self._after_id = None
+        self._conds = []            # LocalConverse.conditions() (warning line)
+        port_cfgs = POPT_CFG.get_port_CFGs() or {}
+        self._port_ids = radio_cfg_ids(port_cfgs)
+        self._port_texts = {pid: self._port_text(pid, port_cfgs.get(pid, {})) for pid in self._port_ids}
+        self._mode_texts = {m: self._get('cv_mode_' + m) for m in _MODES}
+        if not self._l4_available():
+            self._mode_texts['l4'] = self._get('cv_mode_l4_na')     # never silent (CONVERSE-16)
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(3, weight=1)
+
+        self._build_local(form)
+        self._build_hosts(form)
+        self._build_editor()
+        self._build_list()
+        error_label = ttk.Label(self, anchor='w', justify='left')
+        error_label.grid(row=4, column=0, sticky='we', pady=(4, 0))
+        self.set_error_label(error_label)
+        self._fill_list()
+        self._refresh()
+
+    def _l4_available(self) -> bool:
+        """ NET/ROM service there? Without a running converse (no handler) the plain text is shown """
+        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
+        check = getattr(conv, 'l4_available', None)
+        try:
+            return bool(check()) if callable(check) else True
+        except Exception as ex:
+            logger.debug(f"Converse settings: NET/ROM state not readable: {ex}")
+            return True
+
+    @staticmethod
+    def _port_text(port_id, cfg) -> str:
+        name = str((cfg or {}).get('parm_PortName', '') or '')
+        return 'Port {}: {}'.format(port_id, name) if name else 'Port {}'.format(port_id)
+
+    def _hint(self, parent, key, **grid):
+        label = ttk.Label(parent, text=self._get(key), foreground=state_color(self, 'off'),
+                          wraplength=900, justify='left')
+        label.grid(**grid)
+        return label
+
+    # ------------------------------------------------------------------ widgets
+    def _build_local(self, form):
+        frame = ttk.LabelFrame(self, text=self._get('cv_local'), padding=(10, 2))
+        frame.grid(row=0, column=0, sticky='we')
+        ttk.Label(frame, text=self._get('cv_rate')).grid(row=0, column=0, sticky='w', padx=(0, 6))
+        self._rate_lines = tk.StringVar(self, str(form['rate_lines']))
+        ttk.Spinbox(frame, from_=0, to=200, width=5, textvariable=self._rate_lines).grid(row=0, column=1)
+        ttk.Label(frame, text=self._get('cv_rate_lines')).grid(row=0, column=2, padx=6)
+        self._rate_window = tk.StringVar(self, str(form['rate_window']))
+        ttk.Spinbox(frame, from_=1, to=120, width=5, textvariable=self._rate_window).grid(row=0, column=3)
+        ttk.Label(frame, text=self._get('cv_rate_window')).grid(row=0, column=4, padx=6, sticky='w')
+
+    def _build_hosts(self, form):
+        frame = ttk.LabelFrame(self, text=self._get('cv_hosts'), padding=(10, 2))
+        frame.grid(row=1, column=0, sticky='we', pady=(4, 0))
+        self._host_enabled = tk.BooleanVar(self, form['host_enabled'])
+        ttk.Checkbutton(frame, text=self._get('cv_host_enabled'), variable=self._host_enabled,
+                        command=self._fill_list).grid(row=0, column=0, columnspan=2, sticky='w')
+        self._hint(frame, 'cv_host_enabled_hint', row=0, column=2, columnspan=3, sticky='w', padx=(10, 0))
+        ttk.Label(frame, text=self._get('cv_hostname')).grid(row=1, column=0, sticky='w', padx=(0, 8), pady=(4, 0))
+        self._hostname = tk.StringVar(self, form['hostname'])
+        ttk.Entry(frame, textvariable=self._hostname, width=12).grid(row=1, column=1, sticky='w', pady=(4, 0))
+        self._hint(frame, 'cv_hostname_hint', row=1, column=2, sticky='w', padx=(10, 0), pady=(4, 0))
+        ttk.Label(frame, text=self._get('cv_ssid')).grid(row=2, column=0, sticky='w', padx=(0, 8), pady=(4, 0))
+        self._ssid = tk.StringVar(self, str(form['host_ssid']))
+        ttk.Spinbox(frame, from_=0, to=15, width=4, textvariable=self._ssid).grid(
+            row=2, column=1, sticky='w', pady=(4, 0))
+        self._trace = tk.BooleanVar(self, form['trace'])
+        ttk.Checkbutton(frame, text=self._get('cv_trace'), variable=self._trace).grid(
+            row=2, column=2, sticky='w', padx=(10, 0), pady=(4, 0))
+        self._hint(frame, 'cv_axip_hint', row=3, column=0, columnspan=5, sticky='w', pady=(2, 0))
+        # state and master switch warning share one row: the partner list needs the height (CONVERSE-26)
+        status = ttk.Frame(frame)
+        status.grid(row=4, column=0, columnspan=5, sticky='w', pady=(2, 0))
+        ttk.Label(status, text=self._get('cv_status')).grid(row=0, column=0, sticky='w', padx=(0, 6))
+        self._status = ttk.Label(status, anchor='w')
+        self._status.grid(row=0, column=1, sticky='w')
+        self._master_warn = ttk.Label(status, anchor='w', justify='left', wraplength=860)
+        self._master_warn.grid(row=0, column=2, sticky='w', padx=(16, 0))
+
+    def _build_editor(self):
+        frame = ttk.LabelFrame(self, text=self._get('cv_partner'), padding=(10, 2))
+        frame.grid(row=2, column=0, sticky='we', pady=(4, 0))
+        self._e_name = tk.StringVar(self, '')
+        self._e_call = tk.StringVar(self, '')
+        self._e_mode = tk.StringVar(self, self._mode_texts['l2'])
+        port_values = [self._get('cv_port_none')] + [self._port_texts[p] for p in self._port_ids]
+        self._e_port = tk.StringVar(self, port_values[1] if len(port_values) > 1 else port_values[0])
+        self._e_via = tk.StringVar(self, '')
+        self._e_active = tk.BooleanVar(self, False)     # off by default (review R21)
+        self._e_host = tk.StringVar(self, '')           # '' = automatic (CONVERSE-21)
+        cells = (
+            ('cv_call', ttk.Entry(frame, textvariable=self._e_call, width=11)),
+            ('cv_name', ttk.Entry(frame, textvariable=self._e_name, width=12)),
+            ('cv_mode', ttk.Combobox(frame, textvariable=self._e_mode, state='readonly', width=24,
+                                     values=[self._mode_texts[m] for m in _MODES])),
+            ('cv_port', ttk.Combobox(frame, textvariable=self._e_port, state='readonly',
+                                     width=max(len(v) for v in port_values) + 1, values=port_values)),
+            (None, ttk.Checkbutton(frame, text=self._get('cv_active'), variable=self._e_active)),
+            ('cv_host_col', ttk.Entry(frame, textvariable=self._e_host, width=14)),
+        )
+        # one row for all short fields: the partner list below needs the height (CONVERSE-26)
+        for col, (key, widget) in enumerate(cells):
+            if key:
+                ttk.Label(frame, text=self._get(key)).grid(row=0, column=col, sticky='w', padx=(0, 10))
+            widget.grid(row=1, column=col, sticky='w', padx=(0, 10))
+        self._hint(frame, 'cv_name_hint', row=2, column=1, columnspan=2, sticky='nw')
+        host_hint = self._hint(frame, 'cv_host_hint', row=2, column=3, columnspan=3, sticky='nw')
+        host_hint.configure(wraplength=560)
+        ttk.Label(frame, text=self._get('cv_via')).grid(row=3, column=0, sticky='w', pady=(2, 0))
+        ttk.Entry(frame, textvariable=self._e_via, width=50).grid(
+            row=3, column=1, columnspan=3, sticky='we', pady=(2, 0))
+        self._hint(frame, 'cv_via_hint', row=4, column=1, columnspan=5, sticky='w')
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=5, column=0, columnspan=6, sticky='w', pady=(2, 0))
+        for col, (key, cmd) in enumerate((('cv_set', self.set_from_editor), ('cv_new', self.clear_editor),
+                                          ('cv_remove', self.remove_selected),
+                                          ('cv_take_host', self.take_announced_host))):
+            ttk.Button(buttons, text=self._get(key), command=cmd).grid(row=0, column=col, padx=(0, 6))
+        self._unsaved = ttk.Label(buttons, anchor='w')
+        self._unsaved.grid(row=0, column=4, padx=(10, 0), sticky='w')
+
+    def _build_list(self):
+        frame = ttk.Frame(self)
+        frame.grid(row=3, column=0, sticky='nsew', pady=(4, 0))
+        frame.rowconfigure(0, weight=1)
+        frame.columnconfigure(0, weight=1)
+        columns = (('name', 'cv_name', 100), ('call', 'cv_call', 90), ('host', 'cv_host_col', 115),
+                   ('mode', 'cv_mode', 175),
+                   ('port', 'cv_port', 150), ('via', 'cv_via', 170), ('active', 'cv_active', 80),
+                   ('state', 'cv_state', 160))
+        self._tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show='headings', height=5,
+                                  selectmode='browse')
+        for col, key, width in columns:
+            self._tree.heading(col, text=self._get(key))
+            self._tree.column(col, width=width, stretch=col == 'via', anchor='w')
+        self._tree.grid(row=0, column=0, sticky='nsew')
+        scroll = ttk.Scrollbar(frame, orient='vertical', command=self._tree.yview)
+        scroll.grid(row=0, column=1, sticky='ns')
+        self._tree.configure(yscrollcommand=scroll.set)
+        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
+        self._empty = ttk.Label(frame, text=self._get('cv_empty'), foreground=state_color(self, 'off'))
+
+    # ------------------------------------------------------------------ list
+    def _rows(self) -> dict:
+        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
+        try:
+            return {r['name']: r for r in (conv.link_rows() if conv is not None else [])}
+        except Exception as ex:
+            logger.debug(f"Converse settings: link rows not readable: {ex}")
+            return {}
+
+    def _state_text(self, link, row) -> str:
+        if link['enabled'] and not self._host_enabled.get():
+            return self._get('cv_state_master_off')       # never just 'off' when the partner is on
+        key = model.state_key(row)
+        if key == 'cv_state_wrong_host':
+            return self._get(key).format(model.wrong_host(row))
+        return self._get(key)
+
+    def _values(self, link, row) -> tuple:
+        port = self._port_texts.get(link['port_id'], self._get('cv_port_none'))
+        return (link['name'], link['call'], link.get('host') or self._get('cv_host_auto'),
+                self._mode_texts[link['mode']], port, ' '.join(link['via']),
+                self._get('cv_yes') if link['enabled'] else self._get('cv_no'), self._state_text(link, row))
+
+    def _show_master_warning(self):
+        """ The warning line: master switch off in the form, else the current host link problems
+        (LocalConverse.conditions(), the same the system warning icon shows; CONVERSE-27) """
+        count = model.master_off_partners(bool(self._host_enabled.get()), self._links)
+        if count:
+            show_state(self._master_warn, 'wait', self._get('cv_master_off_warn').format(count))
+            return
+        line = model.condition_line(self._conds)
+        if line is None:
+            self._master_warn.configure(text='')
+            return
+        look, key, params, more = line
+        try:
+            text = self._get(key).format(*params)
+        except (IndexError, KeyError, ValueError):
+            text = key
+        if more:
+            text += self._get('cv_cond_more').format(more)
+        show_state(self._master_warn, look, text)
+
+    def _show_status(self):
+        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
+        status = None
+        get = getattr(conv, 'host_status', None)
+        if callable(get):
+            try:
+                status = get()
+            except Exception as ex:
+                logger.debug(f"Converse settings: host status not readable: {ex}")
+        look, key, args = model.summary(status)
+        show_state(self._status, look, self._get(key).format(*args))
+        conds = []
+        get = getattr(conv, 'conditions', None)
+        if callable(get):
+            try:
+                conds = get()
+            except Exception as ex:
+                logger.debug(f"Converse settings: host link conditions not readable: {ex}")
+        if conds != self._conds:
+            self._conds = conds
+            self._show_master_warning()
+
+    def _fill_list(self):
+        rows = self._rows()
+        sel = self._selected_name()
+        self._tree.delete(*self._tree.get_children())
+        for link in self._links:
+            self._tree.insert('', 'end', iid=link['name'], values=self._values(link, rows.get(link['name'])))
+        if sel is not None and self._tree.exists(sel):
+            self._tree.selection_set(sel)
+        if self._links:
+            self._empty.grid_forget()
+        else:
+            self._empty.grid(row=1, column=0, sticky='w', pady=(4, 0))
+        if self.has_changes():
+            show_state(self._unsaved, 'wait', self._get('cv_unsaved'))
+        else:
+            self._unsaved.configure(text='')
+        self._show_master_warning()
+
+    def _refresh(self):
+        """ State column every 2 s (the converse changes it, not the form) """
+        rows = self._rows()
+        for link in self._links:
+            if self._tree.exists(link['name']):
+                self._tree.set(link['name'], 'state', self._state_text(link, rows.get(link['name'])))
+        self._show_status()
+        self._after_id = self.after(_REFRESH_MS, self._refresh)
+
+    # ------------------------------------------------------------------ editor
+    def _mode_of(self, text: str) -> str:
+        for mode, mode_text in self._mode_texts.items():
+            if mode_text == text:
+                return mode
+        return ''
+
+    def _port_of(self, text: str):
+        for port_id, port_text in self._port_texts.items():
+            if port_text == text:
+                return port_id
+        return None
+
+    def _selected_name(self):
+        """ Name of the selected partner or None. CONVERSE-26: older Tk (Debian 12, Pi OS; see GUI-80)
+        returns Tcl_Obj items, which never equal a str - the click then loaded nothing, silently. """
+        sel = self._tree.selection()
+        return str(sel[0]) if sel else None
+
+    def _on_select(self):
+        """ <<TreeviewSelect>>: a failure goes to the log, not only to stderr (CONVERSE-26) """
+        try:
+            self._load_selected()
+        except Exception as ex:
+            logger.error(f"Converse settings: partner not loaded into the editor: {ex!r}", exc_info=True)
+
+    def _load_selected(self):
+        name = self._selected_name()
+        link = next((l for l in self._links if name is not None and l['name'] == name), None)
+        if link is None:
+            return
+        self._edit_name = link['name']
+        self._e_name.set(link['name'])
+        self._e_call.set(link['call'])
+        self._e_mode.set(self._mode_texts[link['mode']])
+        self._e_port.set(self._port_texts.get(link['port_id'], self._get('cv_port_none')))
+        self._e_via.set(' '.join(link['via']))
+        self._e_active.set(link['enabled'])
+        self._e_host.set(link.get('host', ''))
+
+    def clear_editor(self):
+        self._edit_name = None
+        self._tree.selection_remove(*self._tree.selection())
+        for var in (self._e_name, self._e_call, self._e_via, self._e_host):
+            var.set('')
+        self._e_mode.set(self._mode_texts['l2'])
+        self._e_active.set(False)
+        self.errors = []
+        self.show_errors()
+
+    def set_from_editor(self):
+        entry, self.errors = model.parse_partner(
+            self._e_name.get(), self._e_call.get(), self._mode_of(self._e_mode.get()),
+            self._port_of(self._e_port.get()), self._e_via.get(), self._e_active.get(), self._port_ids,
+            host=self._e_host.get())
+        if not self.errors:
+            self._links, self.errors = model.set_partner(self._links, entry, self._edit_name)
+        self.show_errors()
+        if self.errors:
+            return
+        self._edit_name = entry['name']
+        self._fill_list()
+        self._tree.selection_set(entry['name'])
+
+    def take_announced_host(self):
+        """ 'Take the name over': the name the selected partner announced when it was refused """
+        selected = self._selected_name()
+        if selected is None:
+            return
+        name = model.wrong_host(self._rows().get(selected))
+        if not name:
+            return
+        self._load_selected()
+        self._e_host.set(name)
+        self.set_from_editor()
+
+    def remove_selected(self):
+        name = self._selected_name()
+        if name is None:
+            return
+        self._links = model.remove_partner(self._links, name)
+        self.clear_editor()
+        self._fill_list()
+
+    # ------------------------------------------------------------------ settings window
+    def _form_values(self):
+        return model.parse_main({
+            'rate_lines': self._rate_lines.get(), 'rate_window': self._rate_window.get(),
+            'host_ssid': self._ssid.get(), 'hostname': self._hostname.get(),
+            'host_enabled': bool(self._host_enabled.get()), 'trace': bool(self._trace.get())})
+
+    def has_changes(self) -> bool:
+        values, errors = self._form_values()
+        if errors:
+            return True
+        return not model.same_cfg(model.build_cfg(self._start_cfg, values, self._links), self._start_cfg)
+
+    def save_config(self) -> bool:
+        values, self.errors = self._form_values()
+        self.show_errors()
+        if self.errors:
+            return False
+        cfg = model.build_cfg(POPT_CFG.get_converse_cfg(), values, self._links)
+        if model.same_cfg(cfg, self._start_cfg):
+            return False
+        count = model.master_off_partners(values['host_enabled'], self._links)
+        if count and self._ask_master_on(count):
+            values['host_enabled'] = True
+            self._host_enabled.set(True)
+            cfg = model.build_cfg(POPT_CFG.get_converse_cfg(), values, self._links)
+        POPT_CFG.set_converse_cfg(cfg)
+        self._start_cfg = POPT_CFG.get_converse_cfg()
+        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
+        if conv is not None:
+            try:
+                conv.reload_cfg()
+            except Exception as ex:
+                logger.error(f"Converse settings: reload failed: {ex}", exc_info=True)
+        self._fill_list()
+        return True
+
+    def _ask_master_on(self, count: int) -> bool:
+        """ Active partners, master switch off: ask before saving (never silent) """
+        return bool(messagebox.askyesno(self._get('cv_ask_title'), self._get('cv_ask_text').format(count),
+                                        parent=self))
+
+    def destroy_win(self):
+        if self._after_id is not None:
+            try:
+                self.after_cancel(self._after_id)
+            except tk.TclError:
+                pass
+            self._after_id = None
+        self.destroy()

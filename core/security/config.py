@@ -14,6 +14,7 @@ The config holds only settings; bans, history and statistics live in data/securi
       'ban_forget_days':  30,
       'ban_permanent_after': 0,      # n-th ban becomes permanent (0 = never)
       'retention_days':   360,       # decision 10: event/statistics archive
+      'notice_keep_days': 30,        # acknowledged notices are forgotten after this (Security Center C2)
       'f2b_log':          False,     # decision 8: fail2ban compatible log data/logs/security.log
       'auto_protect':     True,      # decision 3: known partners on the protection list
       'protect_private':  True,      # private/loopback networks on the protection list
@@ -29,6 +30,7 @@ The config holds only settings; bans, history and statistics live in data/securi
 import copy
 import ipaddress
 
+from core.security.own_calls import getNew_own_call_guard_cfg, normalize_guard_cfg
 from core.security.rules import (RULE_DEFS, MODES, COUNT_RANGE, WINDOW_RANGE, PPS_RANGE, PPS_WINDOW_RANGE,
                                  MAX_RULE_SERVICES, SERVICE_NAME_LEN, default_rules_cfg, rule_keys)
 
@@ -48,6 +50,7 @@ _RANGES = {
     'ban_forget_days': (0, 3650),
     'ban_permanent_after': (0, 1000),
     'retention_days': (1, 3650),
+    'notice_keep_days': (1, 3650),
     'cli_rights': (0, 100),
 }
 
@@ -63,12 +66,14 @@ def getNew_security_cfg() -> dict:
         'ban_forget_days': 30,
         'ban_permanent_after': 0,
         'retention_days': 360,
+        'notice_keep_days': 30,
         'f2b_log': False,
         'auto_protect': True,
         'protect_private': True,
         'protect': [],
         'whitelist': {},
         'trusted_proxies': {},
+        'own_call_guard': getNew_own_call_guard_cfg(),
         'rules': default_rules_cfg(),
         'cli_rights': 0,        # migration step of the CLI right levels (cfg/popt_config.py)
     }
@@ -155,6 +160,7 @@ def normalize_security_cfg(cfg) -> dict:
         if nets:
             proxies[str(service)] = nets
     new['trusted_proxies'] = proxies
+    new['own_call_guard'] = normalize_guard_cfg(cfg.get('own_call_guard'))
     rules = new['rules']
     for rule_id, ent in (cfg.get('rules', {}) or {}).items():
         if rule_id not in RULE_DEFS or not isinstance(ent, dict):

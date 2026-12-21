@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (topi, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Thema des Kanals zeigen oder setzen
+@syntax /topic [#kanal] [text]
+Ohne Text: das Thema. Mit Text: neues Thema (bei +t nur Operatoren).

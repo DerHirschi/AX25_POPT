@@ -58,6 +58,10 @@ class AdminSystemModule(PRPAdminModuleBase):
             'sysinfo': self._handle_sysinfo,
             'ping': self._handle_ping,
             'run': self._handle_run_command,
+            'extproc_list': self._handle_extproc_list,
+            'extproc_start': self._handle_extproc_control,
+            'extproc_stop': self._handle_extproc_control,
+            'extproc_restart': self._handle_extproc_control,
         }
         handler = handler_map.get(op)
         if handler:
@@ -238,7 +242,8 @@ class AdminSystemModule(PRPAdminModuleBase):
     # == Zugang (N41): eingreifende Aktionen nur nach Login, RUN_COMMAND zusätzlich nur signiert.
     # Unabhängig von der Rechtestufe: auch wenn ein Betreiber prp_admin in eine no_login-Stufe setzt.
     # R17b P3-M1: disconnect_all too (the handler also refuses every op outside NO_LOGIN_OPS)
-    OPS_LOGIN_REQUIRED  = frozenset({'restart', 'reboot', 'shutdown', 'run', 'disconnect_all'})
+    OPS_LOGIN_REQUIRED  = frozenset({'restart', 'reboot', 'shutdown', 'run', 'disconnect_all',
+                                     'extproc_list', 'extproc_start', 'extproc_stop', 'extproc_restart'})
     OPS_SIGNED_REQUIRED = frozenset({'run'})
 
     def _check_access(self, op):
@@ -248,6 +253,62 @@ class AdminSystemModule(PRPAdminModuleBase):
         if op in self.OPS_SIGNED_REQUIRED and not self._signed:
             return "signed request required (PoPT >= 2.127.15)"
         return None
+
+    # == Managed external programs (DEV-Direwolf S5, plan P-11)
+    # Only list/status and start/stop/restart by name. Paths, arguments, conf and autostart are never
+    # settable from remote (ext_cfg is local only). "End a leftover instance" is local only, no op.
+    # Status comes through core/ext_process/remote.py: fixed fields, no paths, texts shortened.
+    # Actions run in a worker thread of the facade, the answer is at once ('started'); the result
+    # shows in the next extproc_list. Rights: has_admin_rights (handle) + login (OPS_LOGIN_REQUIRED).
+    EXTPROC_ACTIONS = {
+        'extproc_start':   'start',
+        'extproc_stop':    'stop',
+        'extproc_restart': 'restart',
+    }
+
+    def _ext_remote(self):
+        """ -> the shared ExtProcessRemote of the core's manager, or None if PoPT has no remote facade """
+        try:
+            from core.ext_process.remote import get_remote
+        except ImportError:
+            return None
+        core = getattr(self._prp_root, 'port_handler', None)
+        get_mgr = getattr(core, 'get_ext_process', None)
+        try:
+            mgr = get_mgr() if callable(get_mgr) else None
+        except Exception as ex:
+            logger.error(f"AdminSystem [{self._uid}]: ext_process manager: {ex!r}")
+            mgr = None
+        return get_remote(mgr)
+
+    def _handle_extproc_list(self, req):
+        rem = self._ext_remote()
+        if rem is None or not rem.available:
+            return json.dumps({"status": "ok", "available": False, "extproc": []}).encode('utf-8')
+        return json.dumps({"status": "ok", "available": True, "extproc": rem.list_status()}).encode('utf-8')
+
+    def _handle_extproc_control(self, req):
+        op = req.get('op')
+        action = self.EXTPROC_ACTIONS[op]
+        text = req.get('name')
+        rem = self._ext_remote()
+        if rem is None or not rem.available:
+            return json.dumps({"status": "error", "reason": "unavailable"}).encode('utf-8')
+        name = rem.resolve_name(text)
+        if name is None:
+            logger.warning(f"AdminSystem [{self._uid}]: {op} from {self._prp_admin_root.remote_key}: "
+                           f"unknown program {str(text)[:64]!r}")
+            return json.dumps({"status": "error", "reason": "unknown"}).encode('utf-8')
+        try:
+            result = rem.control(action, name)
+        except (RuntimeError, ValueError) as ex:
+            logger.error(f"AdminSystem [{self._uid}]: {op} {name!r} failed: {ex}")
+            return json.dumps({"status": "error", "reason": "failed", "name": name}).encode('utf-8')
+        logger.warning(f"AdminSystem [{self._uid}]: {op} {name!r} from {self._prp_admin_root.remote_key}"
+                       f" -> {result}")
+        if result != 'started':
+            return json.dumps({"status": "error", "reason": result, "name": name}).encode('utf-8')
+        return json.dumps({"status": "ok", "action": action, "name": name, "result": result}).encode('utf-8')
 
     # == RUN_COMMAND (S1, N41)
     # Standardmäßig AUS. Freigabe nur lokal in den PRP-Einstellungen (prp_cfg):

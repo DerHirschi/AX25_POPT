@@ -16,6 +16,7 @@ import unittest
 from datetime import datetime
 
 from sql_db import sql_str
+from sql_db.db_statistic import stat_tables
 from sql_db.db_main import SQL_Database
 from sql_db.sql_Error import SQLIntegrityError, SQLSyntaxError
 from db_fixtures import (DEST_BBS, OTHER, OWN, OWN_BBS, STAT_TIME, lock_is_free, make_memory_db, make_mysql_db,
@@ -45,6 +46,10 @@ PUBLIC_METHODS = [
     'bbs_trash_in_msg_by_MID', 'bbs_trash_out_msg_by_MID', 'bbs_unhold_msg_by_BID', 'bbs_update_out_msg',
     'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_in_page', 'bbs_web_out_page', 'bbs_web_rubrics',
     'index_build_running', 'pending_indexes', 'start_index_build', 'stop_index_build', 'wait_index_build',
+    'schema_marker_get', 'schema_marker_set', 'stat_delete_older', 'stat_drop_duplicate_minutes',
+    'stat_duplicate_minutes', 'stat_oldest', 'stat_roll_up', 'stat_rows', 'stat_station_day_add',
+    'stat_station_day_delete_older', 'stat_station_day_list', 'stat_uptime_delete_older', 'stat_uptime_list',
+    'stat_uptime_seen', 'stat_uptime_start',
     'check_tables_exists', 'close_db', 'conn_hist_count', 'conn_hist_delete_all', 'conn_hist_import',
     'conn_hist_insert', 'conn_hist_page', 'create_db_tables', 'db_commit', 'fwd_node_get', 'pms_copy_outMsg_by_MID',
     'pms_get_active_fwd_q', 'pms_get_active_fwd_q_for_GUI', 'pms_get_bid', 'pms_save_outMsg_by_MID',
@@ -133,6 +138,7 @@ class TestSchemaParity(unittest.TestCase):
         (sql_str.APRS_TABLES, sql_str.SQLITE_APRS_TABLES),
         (sql_str.PORT_STATISTIK_TAB, sql_str.SQLITE_PORT_STATISTIK_TAB),
         (sql_str.CONN_HIST_TABLES, sql_str.SQLITE_CONN_HIST_TABLES),
+        (stat_tables(True), stat_tables(False)),
     ]
 
     def test_same_tables_and_columns(self):
@@ -145,6 +151,8 @@ class TestSchemaParity(unittest.TestCase):
         conn = make_sqlite_backend().conn
         for _, sqlite_tabs in self.PAIRS:
             for tab, ddl in sqlite_tabs.items():
+                if 'IF NOT EXISTS' in ddl:
+                    conn.execute(ddl)                   # tables make_sqlite_backend does not create (S2b)
                 real = [r[1] for r in conn.execute(f"PRAGMA table_info(`{tab}`)")]
                 self.assertEqual(table_columns(ddl), real, tab)
 

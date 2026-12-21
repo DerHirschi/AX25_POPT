@@ -110,6 +110,15 @@ class TestPrompt(unittest.TestCase):
             'MD2NOD:MD2BBS-1> 23 67 19 47 2\r': ([23, 67, 19, 47, 2], None),             # TNN ALIAS:CALL>
             'MD2BBS:MD2NOD> 1 2 3 4 5\r': ([1, 2, 3, 4, 5], None),                       # CALL:ALIAS>
             'Enter password chars> 2 5 1 4 3\r': ([2, 5, 1, 4, 3], None),               # old PoPT SYS
+            # TNN alias with '-' (live bug 2.127.39)
+            'MD2-GW:MD2BBS>  65 45 60 76 42\r': ([65, 45, 60, 76, 42], None),           # ALIAS-X:CALL>
+            'MD2-GW:MD2BBS-7> 1 2 3 4 5\r': ([1, 2, 3, 4, 5], None),                    # with SSID
+            'MD2BBS:MD2-GW> 1 2 3 4 5\r': ([1, 2, 3, 4, 5], None),                      # CALL:ALIAS-X>
+            'MD2BBS-7:MD2-GW> 1 2 3 4 5\r': ([1, 2, 3, 4, 5], None),
+            'de MD2BBS (12:34)\rMD2-GW:MD2BBS> 1 2 3 4 5\r': ([1, 2, 3, 4, 5], None),  # TNN, line before
+            'MD2GW:MD2BBS} 1 2 3 4 5\r': ([1, 2, 3, 4, 5], None),                      # BPQ ALIAS:CALL}
+            'MD2-GW:MD2BBS-7}  65 45 60 76 42\r': ([65, 45, 60, 76, 42], None),
+            'MD2BBS} [1234567890]\r': (None, '1234567890'),
         }
         for text, (bay, md5) in good.items():
             self.assertEqual(lp.parse_login_prompt(text, 'MD2BBS'), {'baycom': bay, 'md5': md5}, text)
@@ -121,7 +130,17 @@ class TestPrompt(unittest.TestCase):
                 'MD2BBS> [1234567890] bitte\r',
                 'xx MD2BBS> [1234567890]\r',
                 'Enter password chars> [1234567890]\r',          # old PoPT prompt: BayCom only
-                'Mail 1 2 3 4 5\r')
+                'Mail 1 2 3 4 5\r',
+                'MD2-GW:MD9EVL> 1 2 3 4 5\r',                   # alias with '-', foreign call
+                'MD9EVL:MD2-GW> 1 2 3 4 5\r',
+                'MD9EVL-1:MD2-GW> 1 2 3 4 5\r',
+                'MD2-GW:MD2BBS-GW> 1 2 3 4 5\r',                # '-' only in the alias, not the SSID
+                'MD2-GW:MD2BBS> 1 2 3 4 5 Mail\r',
+                'TOO-LONG-AL:MD2BBS> 1 2 3 4 5\r',
+                'MD2GW:MD9EVL} 1 2 3 4 5\r',                     # BPQ, foreign call
+                'MD2GW:MD2BBS} Ok\r',                            # BPQ, no challenge
+                'MD2GW:MD2BBS} 1 2 3 4 5 Mail\r',
+                'MD2GW:MD2BBS) 1 2 3 4 5\r')
         for text in none:
             self.assertEqual(lp.parse_login_prompt(text, 'MD2BBS'), {'baycom': None, 'md5': None}, text)
         self.assertEqual(lp.parse_login_prompt('MD2BBS> [1234567890]\r', ''), {'baycom': None, 'md5': None})

@@ -178,6 +178,20 @@ class KISSSerial(_KissStreamRx, AX25Port):
         self.device_is_running = False
         # self.ende = True
 
+    def set_kiss_access(self, pers: int, slot: int) -> bool:
+        """ DAMA slave (PLAN_PROTOKOLL P7d): persistence/slot time only; never ends the port (WARNING) """
+        if self.tnc_protocol.protocol_name != 'KISS' or not self.tnc_protocol.is_enabled or self.device is None:
+            return False
+        data = self.tnc_protocol.access_frames(pers, slot)
+        if not data:
+            return False
+        try:
+            self.device.write(data)
+        except Exception as e:
+            logger.warning(f"Port {self.port_id}: setting KISS persistence/slot failed: {e}")
+            return False
+        return True
+
     def set_kiss_parm(self):
         if self.tnc_protocol.protocol_name != 'KISS':
             return
@@ -335,6 +349,20 @@ class KissTCP(_KissStreamRx, AX25Port):
                 self.device.close()
             # print("KISS TCP FINALLY")
         #self.ende = True
+
+    def set_kiss_access(self, pers: int, slot: int) -> bool:
+        """ DAMA slave (PLAN_PROTOKOLL P7d): persistence/slot time only; never ends the port (WARNING) """
+        if self.tnc_protocol.protocol_name != 'KISS' or not self.tnc_protocol.is_enabled or self.device is None:
+            return False
+        data = self.tnc_protocol.access_frames(pers, slot)
+        if not data:
+            return False
+        try:
+            self.device.sendall(data)
+        except Exception as e:
+            logger.warning(f"Port {self.port_id}: setting KISS persistence/slot failed: {e}")
+            return False
+        return True
 
     def set_kiss_parm(self):
         if self.tnc_protocol.protocol_name != 'KISS':

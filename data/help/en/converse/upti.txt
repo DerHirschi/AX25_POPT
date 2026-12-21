@@ -1,0 +1,3 @@
+# PoPT converse help (upti, en) - /help in the converse, lines <= 79 chars
+@short run time of this converse
+@syntax /uptime

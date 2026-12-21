@@ -12,8 +12,13 @@ main { padding: .75rem 1rem; max-width: 72rem; margin: 0 auto; }
 button, input, select { font: inherit; padding: .35rem .6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
 button { cursor: pointer; }
 button[aria-current="page"], button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-form#login { display: grid; gap: .75rem; max-width: 22rem; }
-form#login label { display: grid; gap: .2rem; }
+form#login, .card { display: grid; gap: .75rem; max-width: 26rem; }
+form#login label, .card label { display: grid; gap: .2rem; }
+.card h2 { font-size: 1.05rem; margin: 0; }
+.card label.check { display: flex; gap: .5rem; align-items: center; }
+.card p { margin: 0; }
+button.link { border: 0; padding: 0; background: none; color: var(--accent); text-decoration: underline; justify-self: start; }
+p.cmd { font: 600 1.4rem/1.2 ui-monospace, monospace; letter-spacing: .08em; padding: .5rem .75rem; border: 1px dashed var(--accent); justify-self: start; user-select: all; }
 form#filter { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; }
 .mute { color: var(--mute); }
 table#list { width: 100%; border-collapse: collapse; }

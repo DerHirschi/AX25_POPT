@@ -1,0 +1,3 @@
+# PoPT-Converse-Hilfe (vers, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Version dieses Converse
+@syntax /version

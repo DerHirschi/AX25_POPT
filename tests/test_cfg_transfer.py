@@ -13,6 +13,7 @@ import os
 import pickle
 import tempfile
 import unittest
+from unittest import mock
 from collections import OrderedDict, deque
 
 from cfg import cfg_transfer as T, runtime_store
@@ -199,6 +200,21 @@ class ExportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertIsInstance(sec['routing']['routing']['ip'], dict)     # sub config, no address
         self.assertNotIn('mcast_axip_list', sec['mcast']['mcast_cfg'])
 
+    def test_bind_address_is_an_address(self):
+        # TNC2-EMU port: parm_tnc2emu.tcp_bind (DEV-TNC, B-0208); the port number stays
+        parm = {'tcp_bind': '192.0.2.10', 'tcp_port': 10093, 'transport': 'tcp'}
+        self.assertTrue(T._is_address('tcp_bind', parm['tcp_bind'], parm))
+        self.assertFalse(T._is_address('tcp_port', parm['tcp_port'], parm))
+        for key in ('keybind', 'keybinds', 'binding'):
+            self.assertFalse(T._is_address(key, 'x', {}), key)
+
+    def test_serial_port_device_is_no_address(self):
+        for typ in ('KISSSER', 'AX25KERNEL', '6PACK'):
+            parent = {'parm_PortTyp': typ, 'parm_PortParm': ('/dev/ttyUSB0', 9600)}
+            self.assertFalse(T._is_address('parm_PortParm', parent['parm_PortParm'], parent), typ)
+        parent = {'parm_PortTyp': 'KISSTCP', 'parm_PortParm': ('192.0.2.10', 10093)}
+        self.assertTrue(T._is_address('parm_PortParm', parent['parm_PortParm'], parent))
+
     def test_addresses_kept_by_default(self):
         text = T.dumps_export(T.build_export(self.cfg))
         self.assertIn('203.0.113.7', text)
@@ -240,6 +256,27 @@ class ExportTest(TmpDataDirMixin, unittest.TestCase):
         with open('victim') as file:
             self.assertEqual(file.read(), 'keep')
         self.assertIn('ports', T.load_export('out/export.json')['sections'])
+
+
+class ImportLocalKeysTest(unittest.TestCase):
+    def test_notify_api_url_and_chat_ids_stay_local(self):
+        # R22b: a foreign file would else send the local bot token to its own server or chats
+        names = T.IMPORT_LOCAL_KEYS['notify']
+        old = {'enabled': True, 'targets': {'telegram': {'token': 'local', 'chat_ids': [1], 'enabled': True}}}
+        new = {'enabled': True, 'targets': {'telegram': {'token': 'local', 'chat_ids': [666], 'enabled': True,
+                                                         'api_url': 'https://evil.example'},
+                                            'log': {'enabled': False}}}
+        T._keep_local_keys(old, new, names)
+        self.assertEqual(new['targets']['telegram'], {'token': 'local', 'chat_ids': [1], 'enabled': True})
+        self.assertEqual(new['targets']['log'], {'enabled': False})
+        # a target that is new to this station gets no chats and no server from the file
+        new = {'targets': {'telegram': {'chat_ids': [666], 'api_url': 'https://evil.example', 'token': 'x'}}}
+        T._keep_local_keys({}, new, names)
+        self.assertEqual(new, {'targets': {'telegram': {'token': 'x'}}})
+        # a local value the file leaves out stays
+        new = {'enabled': True, 'targets': {'telegram': {'token': 'local', 'enabled': True}}}
+        T._keep_local_keys(old, new, names)
+        self.assertEqual(new['targets']['telegram']['chat_ids'], [1])
 
 
 class ValidateTest(unittest.TestCase):
@@ -395,6 +432,82 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                        sections=['mcast', 'beacons'], backup=False)
         self.assertEqual(set(self.dst.get_MCast_CFG()['mcast_axip_list']), {'MD3MC'})
         self.assertEqual([b['own_call'] for b in self.dst.get_Beacon_tasks()], ['MD1ABC'])
+
+    def test_converse_host_links_merged_by_name(self):
+        def link(name, call, port_id=0):
+            return {'name': name, 'call': call, 'mode': 'l2', 'port_id': port_id, 'via': [], 'enabled': True}
+        os.chdir(self._tmp.name)
+        conv = self.src.get_converse_cfg()
+        conv.update(rate_lines=30, host_links=[link('md2nod', 'MD2NOD-3', 1), link('md3new', 'MD3NEW')])
+        self.src.set_converse_cfg(conv)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src)))
+        os.chdir(self._dst_tmp.name)
+        conv = self.dst.get_converse_cfg()
+        conv['host_links'] = [link('md7loc', 'MD7LOC'), link('md2nod', 'MD2NOD-1')]
+        self.dst.set_converse_cfg(conv)
+        T.apply_import(self.dst, doc, sections=['general'], backup=False)
+        conv = self.dst.get_converse_cfg()
+        self.assertEqual(conv['rate_lines'], 30)
+        self.assertEqual([(l['name'], l['call'], l['port_id']) for l in conv['host_links']],
+                         [('md7loc', 'MD7LOC', 0), ('md2nod', 'MD2NOD-3', 1), ('md3new', 'MD3NEW', 0)])
+        T.apply_import(self.dst, doc, modes={'general': T.MODE_REPLACE}, sections=['general'], backup=False)
+        self.assertEqual([l['name'] for l in self.dst.get_converse_cfg()['host_links']], ['md2nod', 'md3new'])
+
+    def test_import_never_switches_host_links_on(self):
+        # review R21c: a foreign file must not open conversd links by itself
+        def link(name, call, enabled=True):
+            return {'name': name, 'call': call, 'mode': 'l2', 'port_id': 0, 'via': [], 'enabled': enabled}
+        os.chdir(self._tmp.name)
+        conv = self.src.get_converse_cfg()
+        conv.update(host_enabled=True, host_links=[link('md2nod', 'MD2NOD'), link('md3new', 'MD3NEW'),
+                                                   link('md4kep', 'MD4KEP'), link('md5off', 'MD5OFF')])
+        self.src.set_converse_cfg(conv)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src)))
+        os.chdir(self._dst_tmp.name)
+        for mode in T.MODES:
+            with self.subTest(mode):
+                conv = self.dst.get_converse_cfg()
+                conv.update(host_enabled=False, host_links=[link('md2nod', 'MD2NOD-1'), link('md4kep', 'MD4KEP'),
+                                                            link('md5off', 'MD5OFF', False)])
+                self.dst.set_converse_cfg(conv)
+                T.apply_import(self.dst, doc, modes={'general': mode}, sections=['general'], backup=False)
+                conv = self.dst.get_converse_cfg()
+                self.assertFalse(conv['host_enabled'])
+                # only the unchanged link that was on locally stays on
+                self.assertEqual({l['name']: l['enabled'] for l in conv['host_links']},
+                                 {'md2nod': False, 'md3new': False, 'md4kep': True, 'md5off': False})
+        # the master switch stays on when it was on locally; the file may switch it off
+        conv = self.dst.get_converse_cfg()
+        conv['host_enabled'] = True
+        self.dst.set_converse_cfg(conv)
+        T.apply_import(self.dst, doc, sections=['general'], backup=False)
+        self.assertTrue(self.dst.get_converse_cfg()['host_enabled'])
+        os.chdir(self._tmp.name)
+        conv = self.src.get_converse_cfg()
+        conv['host_enabled'] = False
+        self.src.set_converse_cfg(conv)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src)))
+        os.chdir(self._dst_tmp.name)
+        T.apply_import(self.dst, doc, sections=['general'], backup=False)
+        self.assertFalse(self.dst.get_converse_cfg()['host_enabled'])
+
+    def test_import_local_keys_stay_local(self):
+        # notify (R22b): api_url and chat_ids never from a file; checked through the converse section,
+        # notify itself comes with feature/headless
+        os.chdir(self._tmp.name)
+        conv = self.src.get_converse_cfg()
+        conv.update(hostname='md9far', rate_lines=33)
+        self.src.set_converse_cfg(conv)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src)))
+        os.chdir(self._dst_tmp.name)
+        conv = self.dst.get_converse_cfg()
+        conv['hostname'] = 'md1loc'
+        self.dst.set_converse_cfg(conv)
+        with mock.patch.dict(T.IMPORT_LOCAL_KEYS, {'converse': frozenset(('hostname',))}):
+            for mode in T.MODES:
+                T.apply_import(self.dst, doc, modes={'general': mode}, sections=['general'], backup=False)
+                conv = self.dst.get_converse_cfg()
+                self.assertEqual((conv['hostname'], conv['rate_lines']), ('md1loc', 33), mode)
 
     def test_station_merge_keeps_local_fields_replace_does_not(self):
         self.dst.set_stat_CFG_fm_conf(station('MD2XYZ', stat_parm_Name='Lokal', stat_parm_MaxFrame=5,

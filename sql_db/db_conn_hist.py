@@ -34,6 +34,8 @@ _IMPORT_ROWS_PER_STATEMENT = 50
 def _time_text(value):
     """ datetime or time text -> stored text; None if it cannot be read. """
     if isinstance(value, datetime):
+        if value.tzinfo is None and value.year >= 1000:
+            return value.isoformat(' ', 'microseconds')     # = strftime(CONN_HIST_TIME_FORMAT), 2x faster
         return value.strftime(CONN_HIST_TIME_FORMAT)
     text = str(value or '')
     for fmt in (CONN_HIST_TIME_FORMAT, '%Y-%m-%d %H:%M:%S'):
@@ -77,6 +79,14 @@ def conn_hist_to_row(ent: dict):
     return tuple(values[c][:n] if n else values[c] for c, n in _COLS)
 
 
+def _parse_time(text: str) -> datetime:
+    """ Stored text -> datetime. fromisoformat reads the fixed format ~40x faster than strptime. """
+    try:
+        return datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return datetime.strptime(text, CONN_HIST_TIME_FORMAT)
+
+
 def conn_hist_from_row(row) -> tuple:
     """ (ID, *columns) -> (ID, history entry as getNew_ConnHistory_struc builds it). """
     d = dict(zip(_COL_NAMES, row[1:]))
@@ -91,7 +101,7 @@ def conn_hist_from_row(row) -> tuple:
         distance=int(d['distance']),
         typ=d['typ'],
         conn_incoming=bool(d['conn_incoming']),
-        time=datetime.strptime(d['time'], CONN_HIST_TIME_FORMAT),
+        time=_parse_time(d['time']),
         disco=disco,
         inter_connect=bool(d['inter_connect']),
         duration=timedelta(seconds=float(d['duration_s'] or 0)) if disco else 0,

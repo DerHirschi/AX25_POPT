@@ -2,8 +2,10 @@
 @short Security system: bans, call blocks, events
 @syntax SEC
 @syntax SEC BANS [ip] | CALLS | EV [n] | TRAFFIC | RULES | WAITS
+@syntax SEC NOTICES | OWNCALL
 @syntax SEC BAN <ip|net> [min|P] [reason]
 @syntax SEC UNLOCK <call> [service]
+@syntax SEC ACK <id>|ALL
 @syntax SEC UNBAN <ip|net>
 @syntax SEC CALL <call> I|R [port|*] [min]
 @see SYS
@@ -17,6 +19,8 @@ SEC EV [n]       last n events (default 20)
 SEC TRAFFIC      traffic per service, top IPs
 SEC RULES        rules, with the own values per service
 SEC WAITS        calls that wait after failed logins
+SEC NOTICES      open notices (alerts, hints)
+SEC OWNCALL      own calls heard from foreign paths (measuring)
 SEC BAN <ip|net> [min|P] [reason]
                  ban an address or network (P = permanent, without
                  minutes: next step of the ban ladder)
@@ -26,6 +30,7 @@ SEC CALL <call> I|R [port|*] [min]
                  block a call (I = ignore, R = reject)
 SEC CALL <call> - [port|*]  unblock a call
 SEC UNLOCK <call> [service]  lift the wait after failed logins
-Short forms: SEC B, C, E, T, R, W (BAN, UNBAN, CALL, UNLOCK written out).
+SEC ACK <id>|ALL     mark notices as seen
+Short forms: SEC B C E T R W N (BAN, UNBAN, CALL, UNLOCK, ACK in full).
 Example:
   SEC BAN 192.0.2.0/24 60 scan

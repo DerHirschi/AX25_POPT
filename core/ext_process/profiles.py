@@ -23,6 +23,18 @@ def check_cfg(cfg: dict, check_files: bool = True):
     return prof.check_instance_cfg(cfg, check_files=check_files)
 
 
+def prepare_cfg(cfg: dict):
+    """ (cfg to build the spec from, errors): profile step after the check, e.g. write a
+        generated conf (Dire Wolf conf_mode 'popt') """
+    prep = getattr(PROFILES.get(cfg.get('profile', '')), 'prepare_instance', None)
+    if prep is None:
+        return cfg, []
+    try:
+        return prep(cfg)
+    except Exception as ex:
+        return cfg, [f"prepare failed: {ex!r}"]
+
+
 def load_instances(manager, cfg_list: List[dict], check_files: bool = True) -> Dict[str, dict]:
     """ Add all valid instances to the manager. Returns {name: {errors, warnings, loaded}} """
     report = {}
@@ -37,6 +49,9 @@ def load_instances(manager, cfg_list: List[dict], check_files: bool = True) -> D
         if not errors and manager.get_instance(name) is not None:
             errors.append('name: used twice')
         loaded = False
+        if not errors and check_files:
+            cfg, prep_errors = prepare_cfg(cfg)
+            errors.extend(prep_errors)
         if not errors:
             spec = PROFILES[cfg['profile']].build_spec(cfg, info)
             manager.add_instance(spec)

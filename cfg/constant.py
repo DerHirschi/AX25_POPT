@@ -3,7 +3,7 @@ Mach mit,
 mach nach,
 mach besser.
 """
-VER = '2.127.37'
+VER = '2.127.42'
 
 CONSOLE_LOG     = True
 DEBUG_LOG       = False
@@ -481,3 +481,4 @@ CLI_TYP_CONVERSE = 'CONV'
 CLI_TYP_MCAST    = 'MCAST'
 CLI_TYP_NO_CLI   = 'NO-CLI'
 CLI_TYP_TASK_FWD = 'Task: FWD'
+CLI_TYP_TNC      = 'TNC'      # station served by a TNC2-EMU port (DEV-TNC): no CLI, app binding

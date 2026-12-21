@@ -115,18 +115,23 @@ def _last_line(text: str) -> str:
     return lines[-1] if lines else ''
 
 
+_ALIAS = r'[A-Z0-9#_-]{1,9}'
+
 # Old PoPT SYS servers ask 'Enter password chars> 2 5 1 4 3' (BayCom only, without call)
 LEGACY_POPT_PROMPT = 'ENTER PASSWORD CHARS>'
 
 
 def _prompt_rest(line: str, expected_call: str):
     """ The text after the prompt of the expected station or None.
-        OpenBCM/FBB 'CALL[-SSID]> ', TNN 'ALIAS:CALL[-SSID]> ' or 'CALL[-SSID]:ALIAS> '. """
+        OpenBCM/FBB 'CALL[-SSID]> ', TNN 'ALIAS:CALL[-SSID]> ' or 'CALL[-SSID]:ALIAS> ',
+        BPQ 'ALIAS:CALL[-SSID]} '. """
     base = str(expected_call or '').upper().split('-')[0]
     if not base:
         return None
-    match = re.match(r'^\s*(?:[A-Z0-9#_]{1,9}:)?' + re.escape(base) +
-                     r'(?:-\d{1,2})?(?::[A-Z0-9#_]{1,9})?>\s*', line.upper())
+    # BPQ ends the prompt with '}' ('ALIAS:CALL} ')
+    # TNN aliases may contain '-' (e.g. 'MD2-GW'); max. 6 in TNN, 9 allowed here
+    match = re.match(r'^\s*(?:' + _ALIAS + r':)?' + re.escape(base) +
+                     r'(?:-\d{1,2})?(?::' + _ALIAS + r')?[>}]\s*', line.upper())
     if match:
         return line[match.end():]
     if line.upper().lstrip().startswith(LEGACY_POPT_PROMPT):

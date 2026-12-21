@@ -229,6 +229,7 @@ class PRPLogStream:
         self._dropped = 0
         self._last_sent_key = None
         self._subscribed = False
+        self._closed = False         # set by close(): connection is gone, never subscribe again (F3)
         self._timer = 0.0
         self._ratio = 2.5            # geschätzte Kompression roh/komprimiert
         self.tx_frames = 0
@@ -278,6 +279,8 @@ class PRPLogStream:
                               'send_text': True})
 
     def start(self):
+        if self._closed:
+            return
         if not self._subscribed:
             self._hub.subscribe(self)
             self._subscribed = True
@@ -298,6 +301,19 @@ class PRPLogStream:
             # Empfänger verwirft das angefangene Frame
             self._prp_root.prp_tx(opt_id=PRP_OPT_21, tx_flag=False, data=b'', prio=True)
 
+    def close(self):
+        """ Connection is gone (conn_cleanup): leave the hub, drop buffers. No OPT 21 frame - nobody to send it to.
+            Idempotent. Final: start() and task() do nothing afterwards. """
+        self._closed = True
+        if self._subscribed:
+            self._hub.unsubscribe(self)
+            self._subscribed = False
+        with self._lock:
+            self._buf.clear()
+            self._dropped = 0
+            self._last_sent_key = None
+        self._tx_buffer.del_tx_buff(PRP_OPT_LOG_STREAM)
+
     def _wait(self):
         try:
             return max(LOG_WAIT_RANGE[0], min(LOG_WAIT_RANGE[1], int(self._own('log_wait'))))
@@ -312,6 +328,9 @@ class PRPLogStream:
 
     def task(self):
         """ PRP-Tasker (ax25Conn-Thread) """
+        if self._closed:
+            # A tasker tick after conn_cleanup must not re-attach the hub (F3)
+            return
         if not self.is_active:
             if self._subscribed:
                 self.stop()

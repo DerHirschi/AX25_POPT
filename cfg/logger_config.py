@@ -58,9 +58,10 @@ f_mode = 'a'
 # Size limits and retention (config key 'logging', see getNew_logging_cfg / apply_logging_cfg)
 LOG_LIMITS = dict(retention_days=(30, 1, 3650), max_mb=(20, 1, 1000), files=(5, 1, 50))
 # log files that prune_old_logs may delete (own writers like routing.log/security.log rotate themselves)
-LOG_PRUNE_PREFIXES = ('popt', 'log_book', 'bbs', 'admin', 'netrom_traffic', 'cmd')
+LOG_PRUNE_PREFIXES = ('popt', 'log_book', 'bbs', 'admin', 'netrom_traffic', 'cmd', 'ft')
 # switches in 'log_cfg' (bool, default)
-LOG_SWITCHES = dict(cmd_log=True)      # CLI command log cmd<yymmdd>.log (written by cli/)
+LOG_SWITCHES = dict(cmd_log=True,       # CLI command log cmd<yymmdd>.log (written by cli/)
+                    ft_log=False)       # FT protocol log ft<yymmdd>.log (ax25/ax25_ft/ft_log.py, D14)
 
 
 def getNew_logging_cfg() -> dict:
@@ -83,11 +84,11 @@ def normalize_logging_cfg(cfg) -> dict:
 
 
 class _MainLogFilter(logging.Filter):
-    """ Main log: the log book and the CLI command log have own files; BBS and PRP admin only
+    """ Main log: the log book, the CLI command log and the FT protocol log have own files; BBS and PRP admin only
     from WARNING on (their complete logs have own files). A filter on the file handler, not propagate=False: the PRP
     log stream hangs at the root logger and needs these records. """
     def filter(self, record):
-        if record.name in ('Logbook', 'CmdLog'):
+        if record.name in ('Logbook', 'CmdLog', 'FileTransfer'):
             return False
         if record.name in ('BBS', 'PRP-Admin'):
             return record.levelno >= logging.WARNING
@@ -200,6 +201,12 @@ def _open_log_files() -> set:
     return names
 
 
+def _is_popt_log_base(base: str) -> bool:
+    """ PoPT log names are prefix + date digits (popt261221-1430, ft261221): a digit must follow the prefix,
+    so 'ft' does not catch foreign files like 'ftp_client.log'. """
+    return any(base.startswith(p) and base[len(p):len(p) + 1].isdigit() for p in LOG_PRUNE_PREFIXES)
+
+
 def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> list:
     """ Deletes PoPT log files (LOG_PRUNE_PREFIXES, *.log and rotated *.log.N) whose last change
     is older than retention_days. Open log files are kept. Returns the deleted names. """
@@ -216,7 +223,7 @@ def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> li
         return deleted
     for name in names:
         base, _sep, suffix = name.partition('.log')
-        if not _sep or not base.startswith(LOG_PRUNE_PREFIXES) or (suffix and not suffix[1:].isdigit()):
+        if not _sep or not _is_popt_log_base(base) or (suffix and not suffix[1:].isdigit()):
             continue
         if name in keep:
             continue
@@ -246,7 +253,7 @@ dt_str  = datetime.now().strftime('%y%m%d')
 # Log Book # TODO LogBook FNC
 LOG_BOOK        = logging.getLogger('Logbook')
 formatter       = logging.Formatter('%(asctime)s - %(name)s: %(message)s')
-fileHandler     = logging.FileHandler(f'{CFG_logging_path}log_book{dt_str}.log', mode='a')
+fileHandler     = logging.FileHandler(f'{CFG_logging_path}log_book{dt_str}.log', mode='a', encoding='utf-8')
 fileHandler.setFormatter(formatter)
 LOG_BOOK.setLevel(logging.INFO)
 LOG_BOOK.addHandler(fileHandler)
@@ -259,7 +266,7 @@ if CONSOLE_LOG:
 # BBS Log #
 BBS_LOG         = logging.getLogger('BBS')
 # formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_bbs = logging.FileHandler(f'{CFG_logging_path}bbs{dt_str}.log', mode='a')
+fileHandler_bbs = logging.FileHandler(f'{CFG_logging_path}bbs{dt_str}.log', mode='a', encoding='utf-8')
 fileHandler_bbs.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
 # BBS_LOG.setLevel(logging.INFO)
 if BBS_DEBUG_LOG:
@@ -277,7 +284,7 @@ if CONSOLE_LOG:
 # PRP-Admin Log #
 PRP_ADMIN_LOG         = logging.getLogger('PRP-Admin')
 # formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_prp_admin = logging.FileHandler(f'{CFG_logging_path}admin{dt_str}.log', mode='a')
+fileHandler_prp_admin = logging.FileHandler(f'{CFG_logging_path}admin{dt_str}.log', mode='a', encoding='utf-8')
 fileHandler_prp_admin.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
 # BBS_LOG.setLevel(logging.INFO)
 if BBS_DEBUG_LOG:
@@ -302,13 +309,27 @@ if not CMD_LOG.handlers:
     CMD_LOG.addHandler(fileHandler_cmd)
 
 ###########################################
+# FT protocol log # trace of every file transfer, written by ax25/ax25_ft/ft_log.py (switch log_cfg['ft_log'],
+# off by default; agreed with DEV-Logs, LOGS>FILETRANSFER-2). Not in the main log (_MainLogFilter), not in
+# the PRP log stream (unknown source name there). delay=True: no file until a line is written.
+FT_LOG = logging.getLogger('FileTransfer')
+if not FT_LOG.handlers:
+    fileHandler_ft = logging.handlers.RotatingFileHandler(
+        f'{CFG_logging_path}ft{dt_str}.log', mode='a', maxBytes=5 * 1024 * 1024, backupCount=3,
+        encoding='utf-8', delay=True)
+    fileHandler_ft.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
+                                                  datefmt=LOG_DATEFMT))
+    FT_LOG.setLevel(logging.INFO)
+    FT_LOG.addHandler(fileHandler_ft)
+
+###########################################
 # NetRom Traffic Log #
 NETROM_TRAFFIC_LOG = logging.getLogger('NetRomTraffic')
 if not NETROM_TRAFFIC_LOG.handlers:
     # delay=True: the file is only created when a line is written (no empty file per day; since NET/ROM
     # phase 2 nothing writes here - DEV-NetRom may add a raw traffic log again)
     fileHandler_netrom = logging.FileHandler(f'{CFG_logging_path}netrom_traffic{dt_str}.log', mode='a',
-                                             delay=True)
+                                             delay=True, encoding='utf-8')
     fileHandler_netrom.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     NETROM_TRAFFIC_LOG.setLevel(logging.DEBUG)
     NETROM_TRAFFIC_LOG.addHandler(fileHandler_netrom)

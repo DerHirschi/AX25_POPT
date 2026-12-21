@@ -206,7 +206,7 @@ class TFCommands:
         if problem:
             return err(problem)         # [PoPT] the core refused (e.g. no free SSID, port down)
         ch.mycall = own
-        ch.dest, ch.digis, ch.active = dest, list(digis), True
+        ch.dest, ch.digis, ch.active, ch.up = dest, list(digis), True, False
         return ok()
 
     def channel_path(self, channel) -> Result:

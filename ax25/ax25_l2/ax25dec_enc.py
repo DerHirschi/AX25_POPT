@@ -339,6 +339,7 @@ class CByte:
                 elif mmm == '101' and mm == '11':
                     self.mon_str = 'XID' + bl2str(pf)  # XID Frame
                     self.flag = 'XID'
+                    self.info = True                    # parameter field (ax25_xid), P4; before: dropped
                 else:
                     raise AX25DecodingERROR(reason=f'unknown U frame control byte {hex(in_byte)}')
 
@@ -494,6 +495,16 @@ class CByte:
         self.pf = True
         self.cmd = False
         self.pid = True
+        self.info = True
+        self.mon_str = self.flag + bl2str(self.pf)
+
+    def XIDcByte(self):
+        """ XID command or response with an information field (ax25_xid.encode_xid_info), PLAN_PROTOKOLL P4.
+            Set pf and cmd first: the octet is 0xAF, 0xBF with P/F. """
+        self.hex = hex(0xBF if self.pf else 0xAF)
+        self.type = 'U'
+        self.flag = 'XID'
+        self.pid = False
         self.info = True
         self.mon_str = self.flag + bl2str(self.pf)
 
@@ -728,8 +739,10 @@ class AX25Frame:
         return conf
 
     def _get_frame_conf(self):
-
-        return copy.deepcopy(dict(
+        # every value is built fresh here (str/int/bool/bytes/tuple, new lists); only the decoded NET/ROM
+        # dict is shared with the frame and copied deep. Before: deepcopy of the whole dict, the largest
+        # cost per received frame (load test S7, port group: twice per reception)
+        return dict(
             uid=str(self.addr_uid),
             axip_add=(str(self.axip_add[0]), int(self.axip_add[1])),
             from_call=str(self.from_call.call),
@@ -765,10 +778,10 @@ class AX25Frame:
             payload_len=int(self.data_len),
             ax25_raw=bytes(self.data_bytes),
 
-            netrom_cfg=self._netrom_cfg,
+            netrom_cfg=copy.deepcopy(self._netrom_cfg),
 
             rx_time=self.rx_time,
-        ))
+        )
 
     def _build_uid(self, dec=True):
 
@@ -1050,6 +1063,8 @@ class AX25Frame:
         :param h_bit_enc: bool: Set H-Bit of call and encode Packet for digipeating
         :param call: str: Call we're looking for
         :return: bool:
+        With h_bit_enc, H is also set on earlier digis that have not repeated (N4 of the digi review). The
+        callers only get here with all earlier digis repeated (is_digipeated_pre_digi), so it does not happen.
         """
         if h_bit_enc:
             self._set_check_h_bits(dec=False)
@@ -1065,16 +1080,15 @@ class AX25Frame:
         return False
 
     def short_via_calls(self, call: str):
-        ind = 0
-        search_ind = 0
-        for el in self.via_calls:
-            if call in el.call_str:
-                search_ind = int(ind)
-                ind += 1
-            else:
-                ind += 1
-        if search_ind:
-            self.via_calls = self.via_calls[search_ind:]
+        """ Drop the digis before our own entry: the first entry that is exactly call and has only
+        repeated digis before it (before: substring match and the last hit - 'MD1DI' also took 'MD1DIG') """
+        for ind, el in enumerate(self.via_calls):
+            if el.call_str == call:
+                if ind:
+                    self.via_calls = self.via_calls[ind:]
+                return
+            if not el.c_bit:
+                return
 
 
 def via_calls_fm_str(inp_str: str):

@@ -1,0 +1,224 @@
+"""
+TNC terminal window ('tnc_term', PRIO 35): operate the TF terminal of a TNC2-EMU port inside PoPT.
+All logic is in the Tk free TermModel (gui/tnc_term/term_model.py); this window only polls it from the Tk main
+loop (thread rule of gui/guiToplevelBase.py). Opened with open_tnc_term(): Tools menu and button on the
+TNC2-EMU port settings page (both via the shared files, hook berichte/PRIO35_TERM_HOOK.diff, round 22).
+"""
+import tkinter as tk
+from tkinter import ttk
+from tkinter import scrolledtext
+
+from cfg.logger_config import logger
+from gui.guiToplevelBase import PoPTToplevel, theme_scrolled_text
+from gui.settings.port_settings.common import show_state, text_colors
+from gui.tnc_term.term_model import TermModel, MAX_LINES
+
+POLL_MS = 50
+POLL_IDLE_MS = 250          # not connected: only the port list may change (review GUI>TNC-2)
+WAIT_KEYS = ('t2e_term_full', 't2e_term_no_host', 't2e_term_no_kiss')     # hints: input refused
+MANAGER_ATTR = 'tnc_term_win'
+
+
+def open_tnc_term(root_win, port_id=None):
+    """ Open the window (or bring the open one up), optionally on a port. """
+    manager = getattr(root_win, 'toplevel_manager', None)
+    win = getattr(manager, MANAGER_ATTR, None) if manager is not None else None
+    if win is None:
+        win = TncTermWin(root_win)
+    else:
+        try:
+            win.lift()
+        except tk.TclError:
+            win = TncTermWin(root_win)
+    if port_id is not None:
+        win.choose_port(port_id)
+    return win
+
+
+class TncTermWin(PoPTToplevel):
+    def __init__(self, root_win, model: TermModel = None):
+        super().__init__(root_win, size=(760, 480), manager_attr=MANAGER_ATTR)
+        self.title(self._getTabStr('t2e_term_title'))
+        self.minsize(460, 260)
+        port_handler = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
+        self._model = model or TermModel(port_handler)
+        self._after_id = None
+        self._closed = False
+        self._port_ids = []
+        self._shown = None              # last state put on the widgets (review GUI>TNC-2: no 50 ms rebuild)
+        self._build()
+        self._refresh_ports()
+        self._update_state()
+        self._after_id = self.after(POLL_MS, self._poll)
+
+    # ------------------------------------------------------------------ widgets
+    def _build(self):
+        tab = self._getTabStr
+        top = ttk.Frame(self)
+        top.pack(fill='x', padx=6, pady=4)
+        ttk.Label(top, text=tab('t2e_term_port')).pack(side='left')
+        self._port_var = tk.StringVar(self)
+        self._port_box = ttk.Combobox(top, textvariable=self._port_var, state='readonly', width=22,
+                                      postcommand=self._refresh_ports)
+        self._port_box.pack(side='left', padx=4)
+        self._conn_btn = ttk.Button(top, text=tab('t2e_term_connect'), command=self._on_connect)
+        self._conn_btn.pack(side='left', padx=4)
+        ttk.Label(top, text=tab('t2e_term_channel')).pack(side='left', padx=(12, 0))
+        self._ch_var = tk.StringVar(self, value='0')
+        self._ch_box = ttk.Combobox(top, textvariable=self._ch_var, state='disabled', width=4)
+        self._ch_box.pack(side='left', padx=4)
+        self._ch_box.bind('<<ComboboxSelected>>', lambda _e: self._on_channel())
+        for name in ('Q', 'S', 'R'):              # packed from the right: shows ^R ^S ^Q
+            ttk.Button(top, text=f'^{name}', width=4,
+                       command=lambda n=name: self._model.send_ctrl(n) or self._update_state()
+                       ).pack(side='right', padx=1)
+
+        self._text = scrolledtext.ScrolledText(self, wrap='char', height=12, state='disabled', font='TkFixedFont')
+        theme_scrolled_text(self._text)
+        fg, bg, _cursor = text_colors(self)
+        self._text.configure(foreground=fg, background=bg)
+        self._text.pack(fill='both', expand=True, padx=6)
+
+        entry = ttk.Frame(self)
+        entry.pack(fill='x', padx=6, pady=4)
+        self._esc_var = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(entry, text=tab('t2e_term_esc'), variable=self._esc_var,
+                        style='Toolbutton').pack(side='left', padx=(0, 4))
+        self._entry_var = tk.StringVar(self)
+        self._entry = ttk.Entry(entry, textvariable=self._entry_var, font='TkFixedFont')
+        self._entry.pack(side='left', fill='x', expand=True)
+        self._entry.bind('<Return>', lambda _e: self._on_send())
+        self._entry.bind('<KP_Enter>', lambda _e: self._on_send())
+        self._entry.bind('<Escape>', lambda _e: self._esc_var.set(not self._esc_var.get()))
+        self._entry.bind('<Up>', lambda _e: self._history(self._model.history.prev()))
+        self._entry.bind('<Down>', lambda _e: self._history(self._model.history.next()))
+        for name in ('r', 's', 'q', 'R', 'S', 'Q'):          # upper case too: Caps Lock
+            self._entry.bind(f'<Control-{name}>', lambda _e, n=name.upper(): self._ctrl(n))
+        ttk.Button(entry, text=tab('t2e_term_send'), command=self._on_send).pack(side='left', padx=(4, 0))
+
+        self._state_label = ttk.Label(self, text=tab('t2e_term_esc_hint'))
+        self._state_label.pack(fill='x', padx=6, pady=(0, 4))
+        self._entry.focus_set()
+
+    # ------------------------------------------------------------------ actions
+    def choose_port(self, port_id):
+        self._refresh_ports()
+        if port_id in self._port_ids:
+            self._port_box.current(self._port_ids.index(port_id))
+            if not self._model.connected or self._model.port_id != port_id:
+                self._on_connect()
+
+    def _refresh_ports(self):
+        ports = self._model.ports()
+        self._port_ids = [pid for pid, _label in ports]
+        self._port_box.configure(values=[label for _pid, label in ports])
+        if self._model.connected and self._model.port_id in self._port_ids:
+            self._port_box.current(self._port_ids.index(self._model.port_id))
+        elif ports and self._port_box.current() < 0:
+            self._port_box.current(0)
+
+    def _selected_port(self):
+        index = self._port_box.current()
+        return self._port_ids[index] if 0 <= index < len(self._port_ids) else None
+
+    def _on_connect(self):
+        if self._model.connected:
+            self._model.disconnect()
+        else:
+            port_id = self._selected_port()
+            if port_id is None:
+                self._model.message = ('t2e_term_no_ports', ())
+            else:
+                self._model.connect(port_id)
+        self._update_state()
+
+    def _on_channel(self):
+        try:
+            self._model.select_channel(int(self._ch_var.get()))
+        except ValueError:
+            pass
+        self._update_state()
+
+    def _on_send(self):
+        if self._model.send_line(self._entry_var.get(), command=self._esc_var.get()):
+            self._entry_var.set('')
+            self._esc_var.set(False)
+        self._update_state()
+        return 'break'
+
+    def _ctrl(self, name):
+        self._model.send_ctrl(name)
+        self._update_state()
+        return 'break'
+
+    def _history(self, line):
+        command = line.startswith('\x1b')
+        self._esc_var.set(command)
+        self._entry_var.set(line[1:] if command else line)
+        self._entry.icursor('end')
+        return 'break'
+
+    # ------------------------------------------------------------------ display
+    def _append(self, text):
+        at_bottom = self._text.yview()[1] >= 0.999
+        self._text.configure(state='normal')
+        self._text.insert('end', text)
+        lines = int(self._text.index('end-1c').split('.')[0])
+        if lines > MAX_LINES:
+            self._text.delete('1.0', f'{lines - MAX_LINES + 1}.0')
+        self._text.configure(state='disabled')
+        if at_bottom:                   # the user scrolled up to read: leave the view there
+            self._text.see('end')
+
+    def _update_state(self):
+        model = self._model
+        tab = self._getTabStr
+        count = model.channel_count() if model.connected else 0
+        shown = (model.connected, count, model.channel() if model.connected else 0, model.locked(), model.message)
+        if shown == self._shown:
+            return
+        self._shown = shown
+        self._conn_btn.configure(text=tab('t2e_term_disconnect' if model.connected else 't2e_term_connect'))
+        self._port_box.configure(state='disabled' if model.connected else 'readonly')
+        self._ch_box.configure(values=[str(n) for n in range(count + 1)],
+                               state='readonly' if count else 'disabled')
+        if model.connected and self.focus_get() is not self._ch_box:
+            self._ch_var.set(str(model.channel()))
+        key, args = model.locked() or model.message
+        if model.connected:
+            state = 'wait' if model.locked() or key in WAIT_KEYS else 'up'
+        else:
+            state = 'down' if key in ('t2e_term_busy', 't2e_term_stopped', 't2e_term_closed') else 'off'
+        try:
+            text = tab(key).format(*args)
+        except (IndexError, KeyError):
+            text = tab(key)
+        show_state(self._state_label, state, text)
+
+    def _poll(self):
+        self._after_id = None
+        if self._closed:
+            return
+        try:
+            was_connected = self._model.connected
+            text = self._model.poll()
+            if text:
+                self._append(text)
+            if was_connected or self._model.connected:
+                self._update_state()
+        except tk.TclError:
+            return
+        except Exception as ex:
+            logger.error(f'TNC terminal window: {ex!r}', exc_info=True)
+        self._after_id = self.after(POLL_MS if self._model.connected else POLL_IDLE_MS, self._poll)
+
+    def destroy_win(self):
+        self._closed = True
+        if self._after_id is not None:
+            try:
+                self.after_cancel(self._after_id)
+            except tk.TclError:
+                pass
+            self._after_id = None
+        self._model.disconnect()
+        super().destroy_win()

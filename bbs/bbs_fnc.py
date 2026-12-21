@@ -221,6 +221,20 @@ def parse_forward_header(header):
 
 
 
+_EX_LINE_RE = re.compile(rb'(^|\r\n|\r|\n)(/ex)', re.IGNORECASE)
+
+
+def guard_text_eom(content: bytes) -> bytes:
+    """ F-R2: text forward (FB without B, W0RLI/MBL). FBB and OpenBCM end a mail at every line that starts
+        with '/EX' (any case), BPQ at a line '/EX', and FBB at a ^Z. Such text lines would cut the mail at
+        the partner and the rest is read as protocol (FBB: '*** Protocol error', disconnect). FBB, OpenBCM
+        and BPQ never store such a line (their input ends there), so they never need this. We keep the text:
+        a blank before '/EX' at the line start, a ^Z in the text is dropped. Binary forward is not affected. """
+    if not content:
+        return content
+    return _EX_LINE_RE.sub(lambda m: m.group(1) + b' ' + m.group(2), content.replace(b'\x1a', b''))
+
+
 def join_fwd_header_text(header: bytes, text: bytes) -> bytes:
     """ Header lines + exactly one blank line + text, like FBB (F-A, FBB test 2026-12-20).
         The stored header may or may not end with CR LF. """

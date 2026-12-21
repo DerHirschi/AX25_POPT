@@ -21,16 +21,18 @@ flags in FWD Q Tab
 SW  = (BBS is already receiving MSG fm other BBS) Try again on next connect. Still connected
 S=  = Send (BBS is already receiving MSG fm other BBS) Try again on next connect.
 """
+import threading
 import time
 from datetime import datetime
 
 from bbs.bbs_fwd_partner import partner_cfg, why_not_partner
+from bbs import bbs_web_notify
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, GET_MSG_STRUC, LF, CR, CNTRL_Z
 # from bbs.bbs_email_server import BBSMailServer
 from bbs.bbs_charset import subject_to_bytes
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
-    join_fwd_header_text
+    join_fwd_header_text, guard_text_eom
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
 from bbs.bbs_mail_import import get_mail_import
@@ -42,6 +44,8 @@ from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
 from fnc.str_fnc import format_number, find_eol, get_strTab
 
+
+_REFUSED_LOCK = threading.Lock()
 
 class BBS:
     def __init__(self, port_handler):
@@ -97,6 +101,9 @@ class BBS:
         ####################
         # CTL / CONN / FWD-Q
         self._fwd_connections       = []   # Connects using FWD Port
+        self._fwd_alarm_state       = None # last state sent to the FWD icon (None: unknown)
+        self._web_pn_q              = []   # (call, event, info) from the BBS-Web thread (web_notify)
+        self._web_pn_lock           = threading.Lock()
         # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
@@ -284,6 +291,7 @@ class BBS:
                 # Make sure it does not block the next run
                 if bbs_conn in self._fwd_connections:
                     self._fwd_connections.remove(bbs_conn)
+        self._update_fwd_alarm()
 
     def close(self):
         self._save_bbs_statistic()
@@ -297,6 +305,9 @@ class BBS:
 
     def main_cron(self):
         """ 2 Sec. called fm PortInit Loop """
+        self._prune_dead_fwd_conns()
+        self._web_pn_task()
+        self._l4_hint_task()
         if self._pms_cfg_hasChanged:
             if self._reinit():
                 return
@@ -396,6 +407,155 @@ class BBS:
         BBS_LOG.info(log_tag + f"MID: {mid}")
         BBS_LOG.info(log_tag + f"Msg: {msg}")
         self._port_handler.api.set_pmsMailAlarm()
+
+    #############################################
+    # Forward refused on the way (KOORDINATION>BBS-42)
+    def note_refused_fwd(self, call: str, fwd_cfg: dict, reason: str):
+        """ One sysop PN per partner and reason while running: which setting refuses the forward. """
+        base = str(call).upper().split('-')[0]
+        key = (base, reason)
+        with _REFUSED_LOCK:     # port threads of several links (review R23d NIT)
+            noted = getattr(self, '_refused_fwd_noted', None)
+            if noted is None:
+                noted = self._refused_fwd_noted = set()
+            if key in noted:
+                return False
+            noted.add(key)
+        dest = str((fwd_cfg or {}).get('dest_call', '') or base)
+        if reason == 'way L4 not allowed':
+            fix = (f"Forward settings, partner {base}: tick 'Forward auch über NET/ROM-L4 annehmen' / "
+                   f"'Accept the forward over NET/ROM L4 too' (fwd_in_l4).")
+        elif reason.startswith('call '):
+            fix = f"Forward settings, partner {base}: the call is set to {dest}, it came as {call}."
+        elif reason.startswith('port ') or reason.startswith('AXIP'):
+            fix = f"Forward settings, partner {base}: check port and AXIP address ({reason})."
+        else:
+            fix = f"Forward settings, partner {base}: {reason}."
+        msg = (f"{call} tried to forward, refused ({reason}).\r{fix}\r"
+               f"The partner got '*** ...' and was disconnected.\r")
+        BBS_LOG.warning(self._logTag + f'Forward of {call} refused ({reason})')
+        self.send_sysop_msg(topic=f'FORWARD REFUSED {base}', msg=msg)
+        return True
+
+    # Once per partner (KOORDINATION>BBS-42, migration of rights review L7): a partner reachable over
+    # NET/ROM with 'fwd_in_l4' off may have forwarded over L4 before the update and is refused now.
+    L4_HINT_FIRST = 180     # s after start: the routing table fills from the NODES broadcasts
+    L4_HINT_EVERY = 600     # s: partners that become reachable later
+    L4_HINT_FIELD = 'l4_hint_sent'
+
+    def _l4_hint_task(self, now=None):
+        now = time.time() if now is None else now
+        due = getattr(self, '_l4_hint_next', None)
+        if due is None:
+            self._l4_hint_next = now + self.L4_HINT_FIRST
+            return
+        if now < due:
+            return
+        self._l4_hint_next = now + self.L4_HINT_EVERY
+        try:
+            self._l4_hint_check()
+        except Exception as ex:
+            logger.error(self._logTag + f'L4 hint: {ex!r}')
+
+    def _l4_hint_check(self) -> list:
+        """ Sysop PN for each partner reachable as NET/ROM node with fwd_in_l4 off, once (flag in the
+            partner config). Returns the base calls noted. """
+        get_engine = getattr(self._port_handler, 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        if engine is None or not getattr(engine, 'enabled', False):
+            return []
+        bbs_cfg = POPT_CFG.get_BBS_cfg()
+        noted = []
+        for base, cfg in dict(bbs_cfg.get('fwd_bbs_cfg', {}) or {}).items():
+            if not isinstance(cfg, dict) or cfg.get('fwd_in_l4', False) or cfg.get(self.L4_HINT_FIELD, False):
+                continue
+            dest = str(cfg.get('dest_call', '') or base).upper()
+            node = ''
+            for call in dict.fromkeys((dest, str(base).upper())):
+                try:
+                    node = engine.l4_target(call)
+                except Exception:
+                    node = ''
+                if node:
+                    break
+            if not node:
+                continue
+            self.send_sysop_msg(
+                topic=f'FORWARD OVER L4? {base}',
+                msg=(f"Forward partner {dest} is reachable over NET/ROM ({node}).\r"
+                     f"Incoming forward over NET/ROM L4 is OFF for it (since the rights update), such a "
+                     f"forward is refused.\r"
+                     f"If {base} forwards to us over NET/ROM: Forward settings, partner {base}: tick "
+                     f"'Forward auch über NET/ROM-L4 annehmen' / 'Accept the forward over NET/ROM L4 too' "
+                     f"(fwd_in_l4).\rThis note comes only once.\r"))
+            BBS_LOG.warning(self._logTag + f'Partner {base} reachable over NET/ROM, fwd_in_l4 off: sysop noted')
+            cfg[self.L4_HINT_FIELD] = True
+            own = (getattr(self, '_fwd_cfg', None) or {}).get(base)
+            if isinstance(own, dict):
+                own[self.L4_HINT_FIELD] = True
+            noted.append(base)
+        if noted:
+            POPT_CFG.set_BBS_cfg(bbs_cfg)
+            # write it now: after a crash the PN must not come again (review R23d SOLL 1)
+            POPT_CFG.request_save()
+        return noted
+
+    #############################################
+    # System PN to a user (BBS-Web, DEV-Web B-0230)
+    WEB_PN_Q_MAX = 50
+
+    def web_notify(self, call: str, event: str, info=None):
+        """ notify hook of web/register.py: (call, event, info) -> PN to the owner of the web account.
+            Called from the web thread: only queued here, written by main_cron (2 s). Never raises. """
+        try:
+            with self._web_pn_lock:
+                if len(self._web_pn_q) >= self.WEB_PN_Q_MAX:
+                    BBS_LOG.warning(self._logTag + 'Web PN queue full, PN dropped')
+                    return
+                self._web_pn_q.append((str(call or ''), str(event or ''), dict(info or {})))
+        except Exception as ex:
+            logger.error(self._logTag + f'web_notify: {ex!r}')
+
+    def _web_pn_task(self):
+        if not getattr(self, '_web_pn_q', None):
+            return
+        with self._web_pn_lock:
+            todo, self._web_pn_q[:] = list(self._web_pn_q), []
+        for call, event, info in todo:
+            try:
+                base = call.upper().split('-')[0]
+                pn = bbs_web_notify.build_pn(event, base, info, self._user_lang(base))
+                if pn is None:
+                    BBS_LOG.warning(self._logTag + f'Web PN: unknown event {event!r} for {base}')
+                    continue
+                self.send_user_pn(base, pn[0], pn[1])
+            except Exception as ex:
+                logger.error(self._logTag + f'Web PN to {call}: {ex!r}')
+
+    def _user_lang(self, call: str) -> str:
+        try:
+            ent = self.get_userDB().get_entry(call, add_new=False)
+            return bbs_web_notify.LANG_BY_INDEX.get(int(getattr(ent, 'Language', 1)), 'en')
+        except Exception:
+            return 'en'
+
+    def send_user_pn(self, call: str, topic: str, msg: str):
+        """ Local system PN from the BBS to `call` (like send_sysop_msg). """
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(
+            message_type    = 'P',
+            sender          = str(self._pms_cfg.get('user', '')),
+            sender_bbs      = str(self._own_bbs_address),
+            receiver        = str(call).upper(),
+            recipient_bbs   = '',
+            subject         = str(topic)[:79],
+            msg             = msg.encode('UTF-8', 'ignore').replace(LF, CR),
+            flag            = 'S+'
+        ))
+        mid = self.new_msg(out_msg)
+        self.add_local_msg_to_fwd_by_id(mid=mid)
+        BBS_LOG.info(self._logTag + f'System PN to {call}: {topic} (MID {mid})')
+        return mid
 
     #############################################
     # Add preconfigured Mail to the system
@@ -772,8 +932,11 @@ class BBS:
             eol = find_eol(msg_header)
             msg_header   = msg_header.replace(subject_to_bytes(msg_sub) + eol, b'')
             mail_content = join_fwd_header_text(msg_header, msg_raw)
+            # ^Z on a line of its own (<CR>^Z<CR>, OpenBCM/MBL expect it; R22d N3)
+            eom_sep      = b'' if mail_content.endswith((CR, LF)) else CR
+            # F-R2: a text line '/EX...' or a ^Z would end the mail at the partner (binary is not affected)
             text_msg     = (subject_to_bytes(msg_sub) + CR + LF +
-                            mail_content + CNTRL_Z + CR)
+                            guard_text_eom(mail_content) + eom_sep + CNTRL_Z + CR)
 
             if self._pms_cfg.get('bin_mode', True):
                 # Bin Mode
@@ -1333,7 +1496,7 @@ class BBS:
         if bbs_conn.e:
             return None
         self._fwd_connections.append(bbs_conn)
-        self._port_handler.api.set_pmsFwdAlarm(True)
+        self._update_fwd_alarm()
         return bbs_conn
 
     ###################################
@@ -1350,7 +1513,7 @@ class BBS:
         if conn.e:
             return None
         self._fwd_connections.append(conn)
-        self._port_handler.api.set_pmsFwdAlarm(True)
+        self._update_fwd_alarm()
         return conn
 
     def init_fwd_conn(self, ax25_conn):
@@ -1368,24 +1531,60 @@ class BBS:
         if conn.e:
             return None
         self._fwd_connections.append(conn)
-        self._port_handler.api.set_pmsFwdAlarm(True)
+        self._update_fwd_alarm()
         return conn
 
     def end_fwd_conn(self, bbs_conn):
         logTag = self._logTag + "End FWD-Conn > "
         if bbs_conn in self._fwd_connections:
-            fwd_header_bids = bbs_conn.get_fwd_header()
-            bbs_call        = bbs_conn.get_dest_bbs_call()
-            # Cleanup Global FWD Headers
-            for bid in fwd_header_bids:
-                if not self.delete_incoming_fwd_bid(bid):
-                    BBS_LOG.error(logTag + f'Error, delete_incoming_fwd_bid() - {bbs_call} - BID: {bid}')
+            # Leave the list first: an error in the cleanup must not keep the FWD icon on (bug report)
             self._fwd_connections.remove(bbs_conn)
-            if not self._fwd_connections:
-                self._port_handler.api.set_pmsFwdAlarm(False)
+            self._update_fwd_alarm()
+            try:
+                fwd_header_bids = bbs_conn.get_fwd_header()
+                bbs_call        = bbs_conn.get_dest_bbs_call()
+                # Cleanup Global FWD Headers
+                for bid in fwd_header_bids:
+                    if not self.delete_incoming_fwd_bid(bid):
+                        BBS_LOG.error(logTag + f'Error, delete_incoming_fwd_bid() - {bbs_call} - BID: {bid}')
+            except Exception as ex:
+                logger.error(logTag + f'BID cleanup failed: {ex!r}')
             self._check_msg2fwd()
             return True
+        self._update_fwd_alarm()
         return False
+
+    def _update_fwd_alarm(self):
+        """ FWD icon on while a forward session is in the list, off with the last one. Kept here for
+            every way a session starts or ends (incoming, outgoing, reverse, abort, stop_fwd); sent
+            only on a change. """
+        state = bool(self._fwd_connections)
+        if state == getattr(self, '_fwd_alarm_state', None):
+            return
+        self._fwd_alarm_state = state
+        try:
+            self._port_handler.api.set_pmsFwdAlarm(state)
+        except Exception as ex:
+            logger.error(self._logTag + f'set_pmsFwdAlarm failed: {ex!r}')
+
+    def _prune_dead_fwd_conns(self):
+        """ Sessions that cannot run any more (closed, or their link no longer points to them) leave
+            the list without a disconnect: the link may already be gone or be in use for other things. """
+        for bbs_conn in list(self._fwd_connections):
+            try:
+                dead = bbs_conn.is_dead()
+            except Exception:
+                dead = True
+            if not dead:
+                continue
+            try:
+                BBS_LOG.warning(self._logTag + f'Removing dead forward session {bbs_conn.get_dest_bbs_call()}')
+                bbs_conn.abandon()
+            except Exception as ex:
+                logger.error(self._logTag + f'abandon forward session: {ex!r}')
+            if bbs_conn in self._fwd_connections:
+                self.end_fwd_conn(bbs_conn)
+        self._update_fwd_alarm()
 
     ###################################
     # Auto FWD
@@ -2024,6 +2223,11 @@ class BBS:
             BBS_LOG.error(log_tag + f"{e}")
             BBS_LOG.error(log_tag + f"  ret:  {ret}")
             return b'', ret_bids
+
+    def get_fwd_q_msg(self, bbs_call: str, bid: str) -> dict:
+        """ Copy of a queue entry without the mail bytes (W0RLI forward builds its SEND line from it) """
+        msg2fwd = self._fwd_BBS_q.get(bbs_call, {}).get('bbs_fwd_q', {}).get(bid, {})
+        return {k: val for k, val in msg2fwd.items() if k not in ('comp_msg', 'text_msg')}
 
     def bbs_get_msg2fwd_by_BID(self, bbs_call: str, bid: str):
         msg2fwd = self._fwd_BBS_q.get(bbs_call, {}).get('bbs_fwd_q', {}).get(bid, {})

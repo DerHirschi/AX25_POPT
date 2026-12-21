@@ -1,0 +1,5 @@
+# PoPT-Converse-Hilfe (pers, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short persönlicher Text (auch /note)
+@syntax /personal [text]
+Erscheint bei /who hinter deinem Namen, z. B. Name und QTH. Ohne
+Angabe wird der gespeicherte Text gezeigt.

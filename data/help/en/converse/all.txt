@@ -1,0 +1,4 @@
+# PoPT converse help (all, en) - /help in the converse, lines <= 79 chars
+@short send a text to all channels you are in
+@syntax /all <text>
+Like normal text, but to each of your channels.

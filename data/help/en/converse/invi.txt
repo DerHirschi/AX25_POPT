@@ -1,0 +1,5 @@
+# PoPT converse help (invi, en) - /help in the converse, lines <= 79 chars
+@short invite someone to a channel
+@syntax /invite <name> [channel]
+Invites to the current or the given channel, also users of other
+hosts. The way into private channels (+p).
