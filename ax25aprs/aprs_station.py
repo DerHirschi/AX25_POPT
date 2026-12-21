@@ -110,9 +110,24 @@ class APRSmain(object):
         if now >= self._runtime_purge_timer:
             self._runtime_purge_timer = now + APRS_RUNTIME_PURGE_INTERVAL
             try:
-                purge_runtime()
+                dropped = purge_runtime()
+                self._retention_last = dict(ts=now, result='ok', reason=f'{int(dropped or 0)}')
             except Exception as ex:
+                self._retention_last = dict(ts=now, result='error', reason=type(ex).__name__)
                 logger.exception(f"APRS: retention failed: {ex}")
+
+    def plan_status(self) -> list:
+        """ PRIO 69 S3 (schedule/plan_observe.py): the APRS retention for the planner view. Display only,
+        cheap, never blocks; the timing stays here. last.reason of an ok run: number of dropped stations. """
+        from ax25aprs.aprs_runtime import node_keep_days
+        try:
+            keep = int(node_keep_days() or 0)
+        except (TypeError, ValueError):
+            keep = 0
+        last = getattr(self, '_retention_last', None)
+        return [dict(eid='job:aprs_retention', title='APRS-Aufbewahrung', next_due=self._runtime_purge_timer,
+                     rule_text=f'alle {APRS_RUNTIME_PURGE_INTERVAL // 60} min', note='' if keep else 'aus',
+                     enabled=bool(keep), port_ids=(), last=[dict(last)] if last else [])]
 
     def _save_telem_runtime(self):
         return put_if_changed(aprs_telem_defs=self.telemetry.defs_snapshot())
