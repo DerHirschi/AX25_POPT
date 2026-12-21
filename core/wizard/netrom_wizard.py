@@ -25,7 +25,7 @@ WIZARD_ID = 'netrom'
 TYPES = ('N', 'N-', 'I', 'F')        # link dialog offers N-, N, N+, I, F; N+ is detected by N
 DEFAULT_TYPE = 'N'
 MAX_DIGIS = 2
-VIRTUAL_PORT_TYPES = ('TELNET',)
+VIRTUAL_PORT_TYPES = ('TELNET', 'INTERN')    # no radio: never offered as routing port
 SAVE_TIMEOUT = 15.0
 
 

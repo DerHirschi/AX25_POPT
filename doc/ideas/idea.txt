@@ -30,12 +30,12 @@ Ideas/TODO's :
   ✓ $fwdPartner = Pakete Länge Einstellungen    - Bake
 
   ✓ Raspberry 1Wire Sensoren                    - Bake
-  - Raspberry BME280-Wettersensor               - Bake
-  - Raspberry GPIO Zustand                      - Bake
-  - CPU-Temp/System-Daten                       - Bake
+  ✓ Raspberry BME280-Wettersensor               - Bake   ($sens.bme280.temp/.press/.hum über Kernel IIO)
+  ✓ Raspberry GPIO Zustand                      - Bake   ($gpio17 usw.)
+  ✓ CPU-Temp/System-Daten                       - Bake   ($cpuTemp, $load, $memFree, $diskFree, $uptimeSys)
 
-- Freedom Units
-  - Distanzen (k-Gunter's Chain oder k-Tablespoons/ 5/8Zoll Schlauch)
+✓ Freedom Units (Einstellungen > Allgemein > Einheiten: metrisch/imperial)
+  ✓ Distanzen (Meilen statt Gunter's Chain; auch Temperatur, Luftdruck, Wind)
   - Datum
 
 - 79 Zeichen Zeilenumbruch (Dos-PRG kompatibilität)
@@ -48,29 +48,32 @@ Ideas/TODO's :
   ✓ C-Text, I-Text, ...
 
 - Erweiterte C-Texte
-  - Mehrere C-Texte
+  ✓ Mehrere C-Texte (Varianten je Station, auch für Bye-/Info-/News-Text: <Call>.<variante>.ctx)
+    - Eingabe nur in der Konfiguration, GUI fehlt noch
   - C-Texte umschaltbar in "global Settings (Seiten Frame)"
-  - C-Texte umschaltbar nach PoPT-Scheduler
+  ✓ C-Texte umschaltbar nach Zeitplan (Zeitfenster je Wochentag) und je Port
   - C-Texte automatisch umschaltbar je nach sysop aktivität (autom. AFK C-TEXT)
+    (Kern kennt schon "aktive Variante", z. B. für einen späteren DX-Modus)
   ✓ UmgebungVARS
 
 ✓ Config System überarbeiten
 ✓ alle alten configs zu ins neue System übertragen ohne Datenverlust
 - nötigen configs lesbar machen
-- nötigen configs einheitlich in/exportierbar machen
+  (begonnen: zentrales Konfig-Schema mit Klartext-Namen und Wertebereichen)
+✓ nötigen configs einheitlich in/exportierbar machen (Export/Import in der GUI und --export-cfg/--import-cfg)
 ✓ Port Configs/Inits aufräumen/optimieren
 ✓ Port Configs/Inits aufräumen/optimieren (Threading)
 ✓ Port Configs/Inits aufräumen/optimieren (Var OPT/ Code OPT)
 - GUI Command Log
-- Command Log
+✓ Command Log (logs/cmd<JJMMTT>.log, abschaltbar)
 
 - Soundsystem überarbeiten
-  ✓ Sprachausgabe überarbeiten
+  ✓ Sprachausgabe überarbeiten (eigene Abspieler, espeak-ng, Google-Stimme optional; ohne GUI stumm)
   - Beep
 
 ✓ Haupt GUI überarbeiten
   ✓ Schluss Prozedur überarbeiten (Disco alle Stationen, Warten bis Ports geschlossen usw.)
-    - Splash Screen für Start, Beenden & Port-Reinit
+    ✓ Splash Screen für Start, Beenden & Port-Reinit
   ✓ ttk Styles (AW-Themes)
   ✓ Einstellung GUI überarbeiten (OnePager)
     ✓ Individuelle Farben (Vorschreib Fenster)
@@ -78,7 +81,7 @@ Ideas/TODO's :
     - Individuelle Farben (APRS)
     ✓ Sprache auswählbar
     ✓ F-Texte
-  - Titelleiste & Menüleiste ausblendbar (Vollbildmodus ?) für kleine Monitore(Auflösungen)
+  ✓ Titelleiste & Menüleiste ausblendbar (Vollbild F11, Menüleiste Strg+F11) für kleine Monitore(Auflösungen)
 
 ✓ Loop Port oder einfach localhost via AXIP
   ✓ einfach 127.0.0.1 und eigenen AXIP Port die eigene Station/Node connecten)
@@ -87,7 +90,7 @@ Performance/Opt:
 - ax25dec_enc.py überarbeiten
 - ax25Connection.py aufräumen
 ✓ ax25Statistics aufräumen
-- ax25Statistics überarbeiten
+✓ ax25Statistics überarbeiten (Statistik-Hub und neues Statistikfenster mit Bereichen je Dienst)
 
 ✓ KISS
   ✓ kompatibilität TNC nur teilweise
@@ -98,9 +101,9 @@ Performance/Opt:
     ✓ TX/Decoding
     ✓ Config / TX usw.
 
-- GUI zum konfigurieren und starten/stopen von Direwolf
-  - Direwolf Port in dem alle Einstellungen und die DW-Inztanz
-    gemanaged wird.
+✓ GUI zum konfigurieren und starten/stopen von Direwolf
+  ✓ Direwolf Port in dem alle Einstellungen und die DW-Inztanz
+    gemanaged wird. (Porttyp DIREWOLF, Konsole EXTPROC, auch per PRP-Admin)
 
 ✓ Telnet Port
 ✓ TCP-Server/Kiss Device Port (Pseudo TNC-EMU)
@@ -113,10 +116,11 @@ Performance/Opt:
     ** "Automode" sendet Paket an über den Port über den der Call zuletzt empfangen wurde.
   ✓ Dual-Port Monitor
   - Auto-TX: Port nach Entfernung wählbar
-  - Auto-TX: Port nach Station wählbar
+  ✓ Auto-TX: Port nach Station wählbar (fester Sendeport je Station, Modus „am häufigsten gehört“)
   ✓ Auto-TX: Port nach First Seen wählbar
 
 - "Multi-TNC/Multi-Port/Mesh-TNC" mehrere TNC's via KISSTCP zusammenschalten. Siehe Dual-TNC
+  ✓ Portgruppe (bisher Dual-Port) mit mehr als 2 Ports, nur ein Port sendet
 
 ✓ AXIP-Multicast überarbeiten
   ✓ ! LOOP-Preventer !
@@ -129,7 +133,7 @@ Performance/Opt:
   - Remote CMDs Registrieren
   ✓ Remote CMDs IP/DNS Eingeben
   ✓ Feste DN bevorzugen
-  - StringVars
+  ✓ StringVars (Begrüßungstext für Nicht-Mitglieder)
   ✓ Baken
   - Baken an Kanal
   ✓ Private Channel
@@ -167,10 +171,11 @@ Performance/Opt:
   - GUI Ausgabe/Auswertung
 
 ✓ Converse Mode intern
-  - mehrere Converse-Kanäle
-  - erweiterte Funktionen/Kommandos
+  ✓ mehrere Converse-Kanäle (0..32767, wie TNN-conversd)
+  ✓ erweiterte Funktionen/Kommandos (/join, /msg, /topic, /away ... mit Hilfe je Befehl)
 
-- Ping-Pong Converse
+✓ Ping-Pong Converse (Host-Links zu anderen Converse-Hosts, ab Werk aus)
+  - NET/ROM als Weg für Host-Links
 
 - QSO Fenster/Tool
 - Debugging Tool
@@ -234,8 +239,9 @@ Performance/Opt:
   - News-Feed von Webseiten (z.B. WX-Daten, Wetterwarnungen)
   - FWD-Net-Plot Übersicht für jeweiligen FWD-Routen
   - Standalone BBS GUI (PoPT "Nur BBS Modus")
-  - Login Verfahren
+  ✓ Login Verfahren (BBS-Passwort mit ALTER PW, BBS-Login; S&F-Passwort BAYCOM/MD5 je Partner)
   - Passwortvergabe evtl. via E-Mail
+    (stattdessen BBS-Web: Freischaltung per Funk mit WEBCODE)
   - E-Mail Weilterleitung
   - Abonieren von Bulletin (Weiterleitung oder Benachrichtigung
     via PN oder E-Mail)
@@ -244,12 +250,12 @@ Performance/Opt:
   - Optional Header in Datei schreiben für jeden Frame
   - Optional Remote-CMD für Disco u.Ä.
 
-- Remote Steuerung für andere PoPT-Terms (z.B. PoPT ohne GUI)
-  - Host GUI zeigt/manipuliert Daten der Remotestation
+✓ Remote Steuerung für andere PoPT-Terms (z.B. PoPT ohne GUI) – PRP / PRP-Admin
+  ✓ Host GUI zeigt/manipuliert Daten der Remotestation (PRP-Admin-Fenster)
   - Effektives Protokoll (HF) (Komp u. Crypto ?)
-  - IT-Sicherheit (Syspw, Token o.Ä.)
-  - Remote Config    (Von Host GUI aus)
-  - Remote Steuerung (Von Host GUI aus)
+  ✓ IT-Sicherheit (Passwort gehasht, Challenge/HMAC-Signatur, Sperren nach Fehllogins)
+  ✓ Remote Config    (Von Host GUI aus)
+  ✓ Remote Steuerung (Von Host GUI aus; Befehle ausführen nur nach lokaler Freigabe)
   ✓ Remote Monitor (Monitor Ausgabe erfolgt über Host GUI)
 
 - Remote-GPIO Tool für PI (Idee von Lars)
@@ -264,27 +270,32 @@ Performance/Opt:
   ✓ GPIO setzen wenn neue Mail im PMS
   ✓ GPIO setzen wenn neue APRS-Mail
   ✓ GPIO setzen wenn Sysop gerufen wird (//BELL)
-  - GPIO setzen für individuellen CLI-Befehl
+  ✓ GPIO setzen für individuellen CLI-Befehl (*)
 
-  - GPIO-Funktionen nach Zeitpaln aktivieren
-  - GPIO pinctrl Übersicht GUI
+  ** (*) Regel-Kern (Auslöser → Bedingung → Aktion, Sendebremse): läuft, eigene Regeln
+  **     aber nur über die Konfiguration; die Eingabe im GUI fehlt noch.
+  ✓ GPIO-Funktionen nach Zeitpaln aktivieren (*)
+  - GPIO pinctrl Übersicht GUI (teilweise: GPIO-Einstellungen zeigen belegte Pins und Bus-Pins)
   - GPIO pinctrl Übersicht CLI (!Rechte!)
   - GPIO Übersicht CLI (!Rechte!)
-  - GPIO (high/low) lesen und als $textVar setzen
-  - Bake senden wenn GPIO (high/low) gesetzt ist
-  - Auto-Connect und Befehl senden wenn GPIO (high/low) gesetzt ist
-  - PMS senden wenn GPIO (high/low) gesetzt ist
-  - APRS-Bake senden wenn GPIO (high/low) gesetzt ist
+  ✓ GPIO (high/low) lesen und als $textVar setzen ($gpio17)
+  ✓ Bake senden wenn GPIO (high/low) gesetzt ist (*)
+  ✓ Auto-Connect und Befehl senden wenn GPIO (high/low) gesetzt ist (*)
+  ✓ PMS senden wenn GPIO (high/low) gesetzt ist (*)
+  ✓ APRS-Bake senden wenn GPIO (high/low) gesetzt ist (*)
 
 ✓ PoPT-Scheduler
   ✓ Autoconnect
     ✓ PMS abfrage AutoFWD
-    - Zeitgesteuerte connects und Kommando senden (MH Liste abfragen o.Ä.)
+    ✓ Zeitgesteuerte connects und Kommando senden (MH Liste abfragen o.Ä.) (Regel-Kern, siehe GPIO-Tool (*))
     ✓ Beacon System überarbeiten/umstellen auf PoPT-Scheduler
     - Zeitgesteuertes Erstellen und exportieren von Plots (Port-Stat/FWD-Pfade/MH-Routen)
 
-- EAX25
-- DAMA
+✓ EAX25 (Verbindungen mit Modulo 128 annehmen; Monitor/MH erkennen fremde EAX-Verbindungen)
+✓ DAMA
+  ✓ Monitor/MH: DAMA-Master und -Nutzer erkennen (Spalte EAX/DAMA)
+  ✓ DAMA-Slave je Port (ab Werk aus, noch nicht in Portgruppen)
+  - DAMA-Master
 ✓ NetROM (nach Vorbild TheNetNode-CB)
   ✓ decoding / encoding (L3/L4, NODES, INP RIF/RIP, L3RTT)
   ✓ grafische & tabellarische Auswertung der Routen/Routingtabellen (Routing GUI, Netzkarte)
@@ -312,9 +323,11 @@ Performance/Opt:
     (Eine Textzeile plus Umbruch)
 
 ✓ Yapp
-- Yapp Server Modes
-- Yapp Resume
-- Didadit
+✓ Yapp Server Modes (YAPP-Server über den Dateibereich FS)
+✓ Yapp Resume
+✓ Didadit (mit Resume und MD5-Prüfung)
+✓ AutoBin Resume
+✓ Dateibereich (FS, wie Filesurf einer Mailbox), FT-Manager, Annahme-Richtlinie
 
 - APRS
   ✓ APRS decoding
@@ -329,21 +342,22 @@ Performance/Opt:
   ✓ APRS Baken
   ✓ APRS Map
   ✓ APRS Monitor
+    ✓ Filterleiste, Details (Pfad, Entscheidung IGate/Digi), Analyse
 
 ✓ Optionale zusätzliche Monitorausgabe als Hex
 - Filter für Monitorausgabe
   ✓ PortFilter
   ✓ Call-Filter - Monitor-Tabellenansicht
-  - Call-Filter
-  - U/UI - Frame Filter
+  ✓ Call-Filter
+  ✓ U/UI - Frame Filter (Frametyp und PID, "nur zeigen" oder "ausblenden")
 
 - Daten Komprimierung (Hufman ??)
 - Daten Verschlüsselung (AES/RSA)
 ✓ ordentliches Noden System bzw CLI überarbeiten
 - DX-Alarm überarbeiten
-- Autoscrolling überarbeiten.
-- Optional nur als Konsolen Anwendung ohne GUI.
-- Drucker Ausgabe vom QSO
+✓ Autoscrolling überarbeiten.
+✓ Optional nur als Konsolen Anwendung ohne GUI. (--nogui / PoPT_core.py, Einrichten per Konsole)
+✓ Drucker Ausgabe vom QSO (QSO als Textdatei für den Drucker exportieren)
   - kompatibel mit Nadeldrucker
 - ANSI-Color support
 
@@ -354,8 +368,41 @@ Performance/Opt:
   - Scheduler
 
 - MQTT
+  (begonnen: MQTT-Client und Regel-Kern mit Auslöser/Aktion MQTT, noch nicht eingebunden)
   - Homeassistant API
 
 Evtl. später mal.
 - Web-GUI
+  (begonnen: BBS-Web mit Anmeldung über Funk/WEBCODE und WEBUSER; Webserver startet mit PoPT, System-Web folgt)
 - Persönlichen Telegram Bot als UI
+  ✓ Stufe 1: Benachrichtigungen an erlaubte Chats und /status
+
+Neue Ideen (Stand 21.12.2026, geparkt, Reihenfolge noch offen):
+- Haupt-GUI optisch und in der Bedienung überarbeiten, kleine Werkzeuge für ein PR-Terminal (Grundaufbau bleibt)
+- BBS-Einstellungsfenster neu ordnen (Klartext, Tooltips, Wertebereiche, Prüfung vor dem Speichern)
+- BBS „passiver Forward“: fremden Forward mithören und vollständige Mails übernehmen
+- BBS-Auto-Modus (Partnervorschlag, Lastverteilung), BBS-Status im Seitenframe, BID-Zähler
+- BBS-Ideen: Gästebuch, Plugins, ASCII-Info-Seite
+- Converse als eigene Station mit eigenem Call (Baken, MH, Connect-Annahme über diesen Call)
+- IRC-Server mit Brücke zum Converse (ab Werk aus)
+- Scheduler überarbeiten: ein Planer für alles Zeitgesteuerte, Fenster mit den nächsten und den
+  ausgelösten Ereignissen (auch per CLI/PRP lesbar)
+- Stationstexte (C-/Info-/Bye-Text) nach Zeitplan und je Port auch in der GUI einstellen
+- DX-Modus: bei DX-Alarm oder von Hand Baken/BBS-FWD aus, NODES seltener, Dateiübertragungen pausieren,
+  eigene C-Texte, PACLEN/MAXFRAME umschalten; danach alles zurück
+- Security: Warnung, wenn ein eigener Call von einem fremden Host/Weg auftaucht
+- Security Center: alle Sicherheitsereignisse und Hinweise an einer Stelle sehen und auditen
+- Statistikfenster als zentrales Audit-Fenster für alle Ereignisse und Warnungen
+- Systemschema: Block Web-Zugang; weitere Ansichten Routing (Circuits), MCast-Server, Converse-Hostverbund
+- Routing-GUI: „nur gemessene Routen“, Ziele ohne Route ausblenden, Zoom im Schema
+- Routing: bei Linkstörung aktiv auf eine Alternativroute umschalten, möglichst auch laufende Circuits
+- Netz-Lagebild / Netz-Inventar getrennt von der User-DB
+- DAMA-Master, Master-Verbund über IP, Schutz gegen Überreichweiten
+- User-DB-Sync (per PR-Mail oder direkt, komprimiert)
+- Debugger mit Dump je Station (wie tcpdump), eigener Stations-Monitor
+- Spielebereich mit Lobby, Chat und Einladung
+- Verschlüsselung je Port
+- Eingebauter APRS-Server (APRS-IS-kompatibel) und APRS-Karte im Webserver
+- Android-App als Client der Fern-Schnittstelle (vorher prüfen: reicht die Web-GUI als PWA?)
+- PRP-Ausbau: PRP über UI-Frames, Rücksicht auf das Band, passiver Dateitransfer, signierte Updates
+- PRP-Admin optional mit Zugriff auf die Linux-Konsole (nur lokal freischaltbar, nie root, alles im Audit-Log)

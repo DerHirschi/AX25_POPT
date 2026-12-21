@@ -34,10 +34,17 @@ _DE_EN = {
     'cv_partner': ('Partner', 'Partner'),
     'cv_name': ('Name', 'Name'),
     'cv_name_hint': ('leer = Rufzeichen ohne SSID', 'empty = call without SSID'),
+    'cv_host_col': ('Converse-Name', 'Converse name'),
+    'cv_host_auto': ('(automatisch)', '(automatic)'),
+    'cv_host_hint': ('leer = automatisch: wird beim ersten Link vom Partner übernommen',
+                     'empty = automatic: taken from the partner at the first link'),
+    'cv_take_host': ('Namen übernehmen', 'Take name over'),
+    'cv_state_wrong_host': ('falscher Name: Partner nennt sich {}', 'wrong name: partner calls itself {}'),
     'cv_call': ('Rufzeichen', 'Callsign'),
     'cv_mode': ('Art', 'Type'),
     'cv_mode_l2': ('anrufen (AX.25)', 'call (AX.25)'),
-    'cv_mode_l4': ('anrufen (NET/ROM, folgt)', 'call (NET/ROM, follows)'),
+    'cv_mode_l4': ('anrufen (NET/ROM)', 'call (NET/ROM)'),
+    'cv_mode_l4_na': ('anrufen (NET/ROM, Weg noch nicht verfügbar)', 'call (NET/ROM, not available yet)'),
     'cv_mode_accept': ('nur annehmen', 'accept only'),
     'cv_port': ('Port', 'Port'),
     'cv_port_none': ('–', '–'),
@@ -58,6 +65,34 @@ _DE_EN = {
     'cv_state_idle': ('getrennt', 'disconnected'),
     'cv_state_off': ('aus', 'off'),
     'cv_state_locked': ('gesperrt (Schleife)', 'locked (loop)'),
+    'cv_state_no_l4': ('NET/ROM-Weg noch nicht verfügbar', 'NET/ROM not available yet'),
+    'cv_state_master_off': ('aus (Host-Links aus)', 'off (host links off)'),
+    'cv_master_off_warn': ('{} Partner aktiv, aber die Host-Links sind ausgeschaltet: '
+                           'Es wird niemand angerufen oder angenommen.',
+                           '{} partner(s) active, but host links are switched off: '
+                           'nobody is called or accepted.'),
+    'cv_ask_title': ('Host-Links einschalten?', 'Switch on host links?'),
+    'cv_ask_text': ('{} Partner sind aktiv, aber der Hauptschalter „Host-Links einschalten“ ist aus. '
+                    'So passiert nichts.\n\n'
+                    'Jetzt einschalten?\n\n'
+                    'Ja: PoPT ruft die aktiven Partner mit dem Node-Rufzeichen an, sendet dort „convers“ und '
+                    'danach das Host-Protokoll (/HOST). Partner dürfen auch hier anrufen. Über die Links gehen '
+                    'Nutzer, Kanäle und Texte dieses Converse an die Partner und weiter in deren Netz.\n\n'
+                    'Nein: Es wird so gespeichert, und die Host-Links bleiben aus.',
+                    '{} partner(s) are active, but the master switch "Enable host links" is off. '
+                    'Then nothing happens.\n\n'
+                    'Switch it on now?\n\n'
+                    'Yes: PoPT calls the active partners with the node call, sends "convers" there and then '
+                    'the host protocol (/HOST). Partners may call here too. The links carry the users, '
+                    'channels and texts of this converse to the partners and on into their network.\n\n'
+                    'No: saved as it is, the host links stay off.'),
+    'cv_status': ('Zustand:', 'State:'),
+    'cv_sum_off': ('aus', 'off'),
+    'cv_sum_none': ('ein, kein Partner aktiv', 'on, no partner active'),
+    'cv_sum_up': ('verbunden ({} von {})', 'connected ({} of {})'),
+    'cv_sum_connecting': ('baut auf ({} von {} verbunden)', 'connecting ({} of {} connected)'),
+    'cv_sum_error': ('Fehler ({} von {} verbunden): {}', 'error ({} of {} connected): {}'),
+    'cv_sum_nodata': ('kein Zustand (Converse läuft nicht)', 'no state (converse not running)'),
     'cv_unsaved': ('Änderungen gelten mit „Speichern“ bzw. „OK“.', 'Changes apply with "Save" or "OK".'),
     # ------------------------------------------------------------ errors
     'cv_err_range': ('Bitte eine Zahl von {} bis {} eingeben.', 'Please enter a number from {} to {}.'),
@@ -145,6 +180,26 @@ _TR_CONVERSE = {
         'Los puertos Telnet no sirven para enlaces de host.'),
     'cv_partner': ('Partner', 'Partenaire', 'Partner', 'Partner', 'Parceiro', 'Partner', 'Партнёр', 'Партнер', 'Socio'),
     'cv_name': ('Naam', 'Nom', 'Název', 'Nazwa', 'Nome', 'Nome', 'Имя', 'Ім\'я', 'Nombre'),
+    'cv_host_col': ('Converse-naam', 'Nom converse', 'Název converse', 'Nazwa converse', 'Nome converse',
+                    'Nome converse', 'Имя converse', 'Ім\'я converse', 'Nombre converse'),
+    'cv_host_auto': ('(automatisch)', '(automatique)', '(automaticky)', '(automatycznie)', '(automático)',
+                     '(automatico)', '(автоматически)', '(автоматично)', '(automático)'),
+    'cv_host_hint': ('leeg = automatisch: bij de eerste link van de partner overgenomen',
+                     'vide = automatique : repris du partenaire au premier lien',
+                     'prázdné = automaticky: převezme se od partnera při prvním spojení',
+                     'puste = automatycznie: przejęte od partnera przy pierwszym łączu',
+                     'vazio = automático: tomado do parceiro no primeiro link',
+                     'vuoto = automatico: preso dal partner al primo link',
+                     'пусто = автоматически: берётся у партнёра при первом линке',
+                     'порожньо = автоматично: береться від партнера при першому лінку',
+                     'vacío = automático: se toma del socio en el primer enlace'),
+    'cv_take_host': ('Naam overnemen', 'Reprendre le nom', 'Převzít název', 'Przejmij nazwę', 'Usar o nome',
+                     'Usa il nome', 'Принять имя', 'Прийняти ім\'я', 'Tomar el nombre'),
+    'cv_state_wrong_host': ('verkeerde naam: partner noemt zich {}', 'nom erroné : le partenaire s\'appelle {}',
+                            'chybný název: partner se jmenuje {}', 'zła nazwa: partner nazywa się {}',
+                            'nome errado: o parceiro chama-se {}', 'nome errato: il partner si chiama {}',
+                            'неверное имя: партнёр называет себя {}', 'хибне ім\'я: партнер називає себе {}',
+                            'nombre erróneo: el socio se llama {}'),
     'cv_name_hint': ('leeg = roepnaam zonder SSID', 'vide = indicatif sans SSID', 'prázdné = značka bez SSID',
                      'puste = znak bez SSID', 'vazio = indicativo sem SSID', 'vuoto = nominativo senza SSID',
                      'пусто = позывной без SSID', 'порожньо = позивний без SSID', 'vacío = indicativo sin SSID'),
@@ -152,9 +207,17 @@ _TR_CONVERSE = {
     'cv_mode': ('Soort', 'Type', 'Druh', 'Rodzaj', 'Tipo', 'Tipo', 'Тип', 'Тип', 'Tipo'),
     'cv_mode_l2': ('bellen (AX.25)', 'appeler (AX.25)', 'volat (AX.25)', 'wywołaj (AX.25)', 'chamar (AX.25)',
                    'chiama (AX.25)', 'вызывать (AX.25)', 'викликати (AX.25)', 'llamar (AX.25)'),
-    'cv_mode_l4': ('bellen (NET/ROM, volgt)', 'appeler (NET/ROM, à venir)', 'volat (NET/ROM, připravuje se)',
-                   'wywołaj (NET/ROM, wkrótce)', 'chamar (NET/ROM, em breve)', 'chiama (NET/ROM, in arrivo)',
-                   'вызывать (NET/ROM, скоро)', 'викликати (NET/ROM, згодом)', 'llamar (NET/ROM, próximamente)'),
+    'cv_mode_l4': ('bellen (NET/ROM)', 'appeler (NET/ROM)', 'volat (NET/ROM)', 'wywołaj (NET/ROM)',
+                   'chamar (NET/ROM)', 'chiama (NET/ROM)', 'вызывать (NET/ROM)', 'викликати (NET/ROM)',
+                   'llamar (NET/ROM)'),
+    'cv_mode_l4_na': ('bellen (NET/ROM, nog niet beschikbaar)', 'appeler (NET/ROM, pas encore disponible)',
+                      'volat (NET/ROM, zatím nedostupné)', 'wywołaj (NET/ROM, jeszcze niedostępne)',
+                      'chamar (NET/ROM, ainda indisponível)', 'chiama (NET/ROM, non ancora disponibile)',
+                      'вызывать (NET/ROM, пока недоступно)', 'викликати (NET/ROM, ще недоступно)',
+                      'llamar (NET/ROM, aún no disponible)'),
+    'cv_state_no_l4': ('NET/ROM nog niet beschikbaar', 'NET/ROM pas encore disponible', 'NET/ROM zatím nedostupné',
+                       'NET/ROM jeszcze niedostępny', 'NET/ROM ainda indisponível', 'NET/ROM non ancora disponibile',
+                       'NET/ROM пока недоступен', 'NET/ROM ще недоступний', 'NET/ROM aún no disponible'),
     'cv_mode_accept': ('alleen aannemen', 'accepter seulement', 'jen přijímat', 'tylko przyjmuj', 'só aceitar',
                        'solo accetta', 'только принимать', 'лише приймати', 'solo aceptar'),
     'cv_port': ('Poort', 'Port', 'Port', 'Port', 'Porta', 'Porta', 'Порт', 'Порт', 'Puerto'),
@@ -219,6 +282,102 @@ _TR_CONVERSE = {
                     'Nome inválido: até 15 caracteres a-z 0-9 . -', 'Nome non valido: fino a 15 caratteri a-z 0-9 . -',
                     'Неверное имя: до 15 символов a-z 0-9 . -', 'Невірне ім\'я: до 15 символів a-z 0-9 . -',
                     'Nombre no válido: hasta 15 caracteres a-z 0-9 . -'),
+    'cv_state_master_off': ('uit (host-links uit)', 'désactivé (liens hôtes désactivés)', 'vypnuto (host-linky vypnuty)',
+                            'wył. (łącza hostów wyłączone)', 'desligado (links de host desligados)',
+                            'spento (link host spenti)', 'выкл. (хост-линки выключены)',
+                            'вимк. (хост-лінки вимкнені)', 'apagado (enlaces de host apagados)'),
+    'cv_master_off_warn': (
+        '{} partner(s) actief, maar host-links zijn uitgeschakeld: niemand wordt gebeld of aangenomen.',
+        '{} partenaire(s) actif(s), mais les liens hôtes sont désactivés : personne n\'est appelé ni accepté.',
+        '{} partner(ů) aktivní, ale host-linky jsou vypnuté: nikdo se nevolá ani nepřijímá.',
+        '{} partner(ów) aktywnych, ale łącza hostów są wyłączone: nikt nie jest wywoływany ani przyjmowany.',
+        '{} parceiro(s) ativo(s), mas os links de host estão desligados: ninguém é chamado nem aceito.',
+        '{} partner attivi, ma i link host sono spenti: nessuno viene chiamato o accettato.',
+        'Активных партнёров: {}, но хост-линки выключены: никто не вызывается и не принимается.',
+        'Активних партнерів: {}, але хост-лінки вимкнені: нікого не викликають і не приймають.',
+        '{} socio(s) activo(s), pero los enlaces de host están apagados: no se llama ni se acepta a nadie.'),
+    'cv_ask_title': ('Host-links inschakelen?', 'Activer les liens hôtes ?', 'Zapnout host-linky?',
+                     'Włączyć łącza hostów?', 'Ligar os links de host?', 'Accendere i link host?',
+                     'Включить хост-линки?', 'Увімкнути хост-лінки?', '¿Encender los enlaces de host?'),
+    'cv_ask_text': (
+        '{} partner(s) zijn actief, maar de hoofdschakelaar "Host-links inschakelen" staat uit. '
+        'Dan gebeurt er niets.\n\nNu inschakelen?\n\n'
+        'Ja: PoPT belt de actieve partners met de node-roepnaam, stuurt daar "convers" en daarna het '
+        'hostprotocol (/HOST). Partners mogen ook hierheen bellen. De links brengen gebruikers, kanalen en '
+        'teksten van deze converse naar de partners en verder in hun netwerk.\n\n'
+        'Nee: zo opgeslagen, de host-links blijven uit.',
+        '{} partenaire(s) actif(s), mais l\'interrupteur principal « Activer les liens hôtes » est désactivé. '
+        'Alors rien ne se passe.\n\nL\'activer maintenant ?\n\n'
+        'Oui : PoPT appelle les partenaires actifs avec l\'indicatif du nœud, y envoie « convers » puis le '
+        'protocole hôte (/HOST). Les partenaires peuvent aussi appeler ici. Les liens transmettent les '
+        'utilisateurs, canaux et textes de ce converse aux partenaires et dans leur réseau.\n\n'
+        'Non : enregistré tel quel, les liens hôtes restent désactivés.',
+        '{} partner(ů) je aktivních, ale hlavní vypínač „Zapnout host-linky“ je vypnutý. '
+        'Pak se nic nestane.\n\nZapnout teď?\n\n'
+        'Ano: PoPT volá aktivní partnery značkou uzlu, pošle tam „convers“ a potom hostitelský protokol '
+        '(/HOST). Partneři smí volat i sem. Linky přenášejí uživatele, kanály a texty tohoto converse '
+        'k partnerům a dál do jejich sítě.\n\n'
+        'Ne: uloží se tak, host-linky zůstanou vypnuté.',
+        '{} partner(ów) jest aktywnych, ale główny przełącznik „Włącz łącza hostów” jest wyłączony. '
+        'Wtedy nic się nie dzieje.\n\nWłączyć teraz?\n\n'
+        'Tak: PoPT wywołuje aktywnych partnerów znakiem węzła, wysyła tam „convers”, a potem protokół '
+        'hosta (/HOST). Partnerzy mogą też dzwonić tutaj. Łącza przenoszą użytkowników, kanały i teksty '
+        'tego converse do partnerów i dalej do ich sieci.\n\n'
+        'Nie: zapisane tak, łącza hostów pozostają wyłączone.',
+        '{} parceiro(s) ativo(s), mas o interruptor principal "Ligar links de host" está desligado. '
+        'Assim nada acontece.\n\nLigar agora?\n\n'
+        'Sim: o PoPT chama os parceiros ativos com o indicativo do nó, envia lá "convers" e depois o '
+        'protocolo de host (/HOST). Os parceiros também podem chamar aqui. Os links levam utilizadores, '
+        'canais e textos deste converse aos parceiros e para a rede deles.\n\n'
+        'Não: guardado assim, os links de host ficam desligados.',
+        '{} partner attivi, ma l\'interruttore principale "Accendi i link host" è spento. '
+        'Così non succede nulla.\n\nAccenderlo ora?\n\n'
+        'Sì: PoPT chiama i partner attivi con il nominativo del nodo, invia lì "convers" e poi il '
+        'protocollo host (/HOST). Anche i partner possono chiamare qui. I link portano utenti, canali e '
+        'testi di questo converse ai partner e nella loro rete.\n\n'
+        'No: salvato così, i link host restano spenti.',
+        'Активных партнёров: {}, но главный выключатель «Включить хост-линки» выключен. '
+        'Тогда ничего не происходит.\n\nВключить сейчас?\n\n'
+        'Да: PoPT вызывает активных партнёров позывным узла, отправляет там «convers», затем '
+        'хост-протокол (/HOST). Партнёры тоже могут вызывать сюда. Линки передают пользователей, каналы '
+        'и тексты этого converse партнёрам и дальше в их сеть.\n\n'
+        'Нет: сохранено как есть, хост-линки остаются выключенными.',
+        'Активних партнерів: {}, але головний вимикач «Увімкнути хост-лінки» вимкнений. '
+        'Тоді нічого не відбувається.\n\nУвімкнути зараз?\n\n'
+        'Так: PoPT викликає активних партнерів позивним вузла, надсилає там «convers», потім '
+        'хост-протокол (/HOST). Партнери теж можуть викликати сюди. Лінки передають користувачів, канали '
+        'і тексти цього converse партнерам і далі в їхню мережу.\n\n'
+        'Ні: збережено як є, хост-лінки залишаються вимкненими.',
+        '{} socio(s) activo(s), pero el interruptor principal "Encender enlaces de host" está apagado. '
+        'Así no pasa nada.\n\n¿Encenderlo ahora?\n\n'
+        'Sí: PoPT llama a los socios activos con el indicativo del nodo, envía allí "convers" y después el '
+        'protocolo de host (/HOST). Los socios también pueden llamar aquí. Los enlaces llevan usuarios, '
+        'canales y textos de este converse a los socios y a su red.\n\n'
+        'No: se guarda así, los enlaces de host siguen apagados.'),
+    'cv_status': ('Toestand:', 'État :', 'Stav:', 'Stan:', 'Estado:', 'Stato:', 'Состояние:', 'Стан:', 'Estado:'),
+    'cv_sum_off': ('uit', 'désactivé', 'vypnuto', 'wył.', 'desligado', 'spento', 'выкл.', 'вимк.', 'apagado'),
+    'cv_sum_none': ('aan, geen partner actief', 'activé, aucun partenaire actif', 'zapnuto, žádný partner aktivní',
+                    'wł., brak aktywnego partnera', 'ligado, nenhum parceiro ativo', 'acceso, nessun partner attivo',
+                    'вкл., нет активных партнёров', 'увімк., немає активних партнерів',
+                    'encendido, ningún socio activo'),
+    'cv_sum_up': ('verbonden ({} van {})', 'connecté ({} sur {})', 'spojeno ({} z {})', 'połączono ({} z {})',
+                  'ligado ({} de {})', 'connesso ({} di {})', 'соединено ({} из {})', 'з\'єднано ({} з {})',
+                  'conectado ({} de {})'),
+    'cv_sum_connecting': ('bezig ({} van {} verbonden)', 'connexion ({} sur {} connectés)',
+                          'navazuje se ({} z {} spojeno)', 'łączenie ({} z {} połączonych)',
+                          'a ligar ({} de {} ligados)', 'in connessione ({} di {} connessi)',
+                          'соединение ({} из {} соединены)', 'з\'єднання ({} з {} з\'єднані)',
+                          'conectando ({} de {} conectados)'),
+    'cv_sum_error': ('fout ({} van {} verbonden): {}', 'erreur ({} sur {} connectés) : {}',
+                     'chyba ({} z {} spojeno): {}', 'błąd ({} z {} połączonych): {}',
+                     'erro ({} de {} ligados): {}', 'errore ({} di {} connessi): {}',
+                     'ошибка ({} из {} соединены): {}', 'помилка ({} з {} з\'єднані): {}',
+                     'error ({} de {} conectados): {}'),
+    'cv_sum_nodata': ('geen toestand (converse draait niet)', 'pas d\'état (converse non démarré)',
+                      'žádný stav (converse neběží)', 'brak stanu (converse nie działa)',
+                      'sem estado (converse não está a correr)', 'nessuno stato (converse non attivo)',
+                      'нет состояния (converse не запущен)', 'немає стану (converse не запущено)',
+                      'sin estado (converse no está en marcha)'),
     'cv_err_name_used': ('De naam {} is al in gebruik.', 'Le nom {} est déjà utilisé.', 'Název {} je již použit.',
                          'Nazwa {} jest już zajęta.', 'O nome {} já está em uso.', 'Il nome {} è già in uso.',
                          'Имя {} уже занято.', 'Ім\'я {} вже зайняте.', 'El nombre {} ya está en uso.'),

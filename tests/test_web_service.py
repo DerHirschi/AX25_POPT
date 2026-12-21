@@ -130,6 +130,45 @@ class TestCoreHook(unittest.TestCase):
         self.assertIsInstance(service._config_web_cfg(), dict)
 
 
+class TestApplyWeb(unittest.TestCase):
+    """ KOORDINATION>WEB-7: apply after saving, reasons visible, one log line per area. """
+    def setUp(self):
+        self.addCleanup(register.set_active, None)
+        self.addCleanup(stop_web)
+        stop_web()
+
+    def test_without_service_none(self):
+        self.assertIsNone(service.apply_web())
+        self.assertEqual(service.area_problems(), {})
+
+    def test_apply_starts_and_reports(self):
+        cfg = Cfg()
+        with self.assertLogs('PoPT', level='INFO') as logs:
+            start_web(None, get_cfg=cfg, listener_factory=factory, accounts=MemAccounts())
+        self.assertTrue(any('Web bbs: off' in line for line in logs.output))
+        cfg.value = {'bbs': {'enabled': True, 'host': LOCAL}, 'sys': {'enabled': True, 'host': LOCAL}}
+        status = service.apply_web()
+        self.assertTrue(status['bbs']['running'])
+        self.assertEqual(service.area_problems(), {'sys': SYS_NOT_BUILT})
+        cfg.value = {'bbs': {'enabled': False}}
+        self.assertFalse(service.apply_web()['bbs']['running'])
+        self.assertEqual(service.area_problems(), {})
+
+    def test_refused_area_listed(self):
+        start_web(None, get_cfg=Cfg(bbs={'enabled': True, 'host': '192.0.2.1'}), listener_factory=factory,
+                  accounts=MemAccounts())
+        self.assertIn('TLS', service.area_problems()['bbs'])
+
+    def test_apply_never_raises(self):
+        svc = start_web(None, get_cfg=Cfg(), listener_factory=factory, accounts=MemAccounts())
+
+        def boom():
+            raise RuntimeError('cfg broken')
+        svc._get_cfg = boom
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertIsNone(service.apply_web())
+
+
 class TestNotifyHook(unittest.TestCase):
     """ R21c: the owner PN goes to the BBS's web_notify once DEV-BBS has it; injected one wins. """
     def setUp(self):

@@ -223,6 +223,11 @@ class PoPTCore(object):
                 self.port_manager.unblock_all_ports()
 
         #######################################################
+        # Web interface (DEV-Web, KOORDINATION>CORE-16): last, security and BBS already run.
+        # Every area off (default) -> nothing listens. Never stops the core start.
+        self._start_web()
+
+        #######################################################
         logger.info("PH: Init Complete")
 
     #######################################################################
@@ -237,6 +242,25 @@ class PoPTCore(object):
         self._thread_manager.add_thread(thread)
 
     #######################################################################
+    # Web interface (web/service.py, DEV-Web)
+    def _start_web(self):
+        """ start_web(self); an error (also a missing web package) is logged, never raised """
+        try:
+            from web.service import start_web
+            start_web(self)
+        except Exception as ex:
+            logger.error(f"PH: Web Init: {ex!r}", exc_info=True)
+
+    @staticmethod
+    def _stop_web():
+        """ stop_web(); never raises """
+        try:
+            from web.service import stop_web
+            stop_web()
+        except Exception as ex:
+            logger.error(f"PH: Web stop: {ex!r}", exc_info=True)
+
+    #######################################################################
     # Closing
     def close_popt(self):
         if self._closing:
@@ -244,6 +268,8 @@ class PoPTCore(object):
             return
         self._closing   = True
         logger.info("PH: Closing PoPT")
+        # Web first: no new web logins/requests while the rest closes (KOORDINATION>CORE-16)
+        self._stop_web()
         # Notifications first: the stop message goes out, closing ports are no 'port down'
         notify_hub = getattr(self, '_notify', None)
         if notify_hub is not None:

@@ -9,6 +9,7 @@ PORT_LIMITS = dict(
     parm_PacLen=(30, 256),            # same lower limit as the port settings window
     parm_MaxFrame=(1, 63),
     parm_TXD=(0, 5000),               # ms, own TX delay for the RTT/T1 estimate
+    parm_digi_TXD_factor=(0, 20),     # digi wait = parm_TXD x factor (PRIO 38 D4)
     parm_baud=(50, 1000000),          # baud for the timer estimate
     parm_T2=(0, 60000),               # ms
     parm_T3=(0, 86400),               # s
