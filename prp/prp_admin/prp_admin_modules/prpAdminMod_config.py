@@ -232,7 +232,11 @@ def allowlist_refusal(top_key: str, section, current, extra_local=None):
     check = getattr(cfg_schema, 'check_remote_set', None)
     if check is None:
         return f"'{top_key}': remote allow list not available", section
-    allowed, refused, errors = check(top_key, section, current, extra_local=extra_local)
+    try:
+        allowed, refused, errors = check(top_key, section, current, extra_local=extra_local)
+    except Exception as e:      # B-0318: an error never allows; the answer carries no exception text
+        logger.error(f"AdminConfig: allow list check of '{top_key}' failed ({type(e).__name__})")
+        return f"'{top_key}': remote allow list check failed", section
     reasons = []
     if refused:
         reasons.append('not writable remotely: ' + ', '.join(sorted(str(p) for p in refused)))

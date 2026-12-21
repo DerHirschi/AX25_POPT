@@ -368,6 +368,7 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
         from ax25.ax25_ports.telnet.config import getNew_telnet_cfg
         from ax25.ax25_ports.tnc_emu.config import getNew_tnc2emu_cfg
         from core.ext_process.direwolf import new_instance_cfg
+        from cfg.ft_cfg import getNew_ft_cfg
         port = dict(dc.getNew_port_cfg(), parm_meshtastic=getNew_mesh_cfg(), parm_meshcore=getNew_mesh_cfg())
         port['parm_telnet'], port['parm_tnc2emu'] = getNew_telnet_cfg(), getNew_tnc2emu_cfg()
         return {
@@ -379,6 +380,7 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
             'bbs_main': dict(dc.getNew_BBS_cfg(), fwd=dc.getNew_BBS_FWD_cfg()),
             '1wire_cfg': dict(dc.getNew_1wire_cfg(), sensor_cfg={'$1wire-1': dc.getNew_1wire_device_cfg('28-0')}),
             'ext_process': {'instances': {'dw1': new_instance_cfg()}},
+            'ft_cfg': getNew_ft_cfg(),
         }
 
     @staticmethod
@@ -397,8 +399,9 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
 
     def test_every_locked_field_is_in_the_default_config(self):
         defaults = self._defaults()
-        self.assertEqual(set(prpAdminMod_config._LOCAL_ONLY_FIELDS), set(defaults))
         for section, fields in prpAdminMod_config._LOCAL_ONLY_FIELDS.items():
+            # a new section in cfg/schema LOCAL_FIELDS needs its defaults in _defaults() above
+            self.assertIn(section, defaults, f'{section}: add its default config to _defaults()')
             keys = self._keys(defaults[section], set())
             for field in fields - self.NOT_IN_DEFAULTS:
                 self.assertTrue(self._match(field, keys), f'{section}: {field} not in the default config')
