@@ -328,6 +328,10 @@ Neu:
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
   wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
+- Converse-Host-Links: Antwortet ein TNN-Partner nicht auf HOST, nennt der Hinweis im Log jetzt den
+  passenden Eintrag für TNN: "/l + <name> <rufzeichen> 254". Port 254 heißt bei TNN "trusted host": TNN
+  nimmt PoPT dann nur an und ruft nicht selbst an. Gegen einen TNN-Testknoten geprüft; Hinweise zum
+  Einrichten auf der TNN-Seite in doc/specs/converse_hostlinks.txt.
 - Converse-Host-Links: Probleme stehen im Tab "Converse" in der Warnzeile (falscher Name, Name
   schon vergeben, kein NET/ROM, Schleife, Partner länger als 5 min nicht verbunden; das wichtigste
   zuerst, dazu die Zahl der weiteren). Ein übernommener Converse-Name steht dort 10 min als Hinweis.
