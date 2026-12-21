@@ -2066,7 +2066,14 @@ class AX25Conn:
         if self.LINK_Connection:
             self._linked_cli_state(self.LINK_Connection, 5)     # other port: in its loop (D6)
             logger.debug(f"Conn {self.uid}: accept_digi_connection is LINK")
-            # if self.digi_call in self._port_cfg.parm_Digi_calls:
+            if self.is_digi:
+                # onward link of a digi (L3 digi, routing digi; set by AX25DigiConnection before the UA): join the
+                # caller's side, nothing goes into the caller's stream (TNN via connect: no message). Before it was
+                # recognised by digi_cfg of digi_call only: the routing digi (node call) and a digi call with SSID
+                # ('MD2DIG-1', digi_cfg under 'MD2DIG') got '*** Connected to' (R37 R2/D1)
+                if not self.accept_digi_connection():
+                    logger.debug(f"Conn {self.uid}: accept_digi_connection: caller's side not joined yet")
+                return
             if POPT_CFG.get_digi_is_enabled(self.digi_call):
                 logger.debug(f"Conn {self.uid}: accept_digi_connection")
                 if self.accept_digi_connection():
