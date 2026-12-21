@@ -25,4 +25,19 @@ ENTRIES = [
     P('mh_cfg.parm_alarm_ports', 'mh', ('Alarm-Ports', 'Alarm ports'),
       ('Ports, auf denen der DX-Alarm gilt.', 'Ports the DX alarm applies to.'),
       'list', item_type='port_id', remote=True, owner=_OWNER),
+    # Retention (DEV-Cleanup 13g); ranges = ax25MHList.MH_LIMITS. Not remote: a low value deletes MH entries.
+    P('mh_cfg.parm_mh_max_entries', 'mh', ('MH: höchstens Einträge', 'MH: at most entries'),
+      ('Einträge (Station je Port) über alle Ports; die am längsten nicht gehörten gehen zuerst. '
+       'AXIP-Stationen, eigene Stationen und die DX-Alarm-Liste bleiben immer.',
+       'Entries (station per port) over all ports; those heard longest ago go first. '
+       'AXIP stations, own stations and the DX alarm list always stay.'),
+      'int', range=(100, 100000), owner=_OWNER),
+    P('mh_cfg.parm_mh_max_routes', 'mh', ('MH: Wege je Station', 'MH: routes per station'),
+      ('Gespeicherte Digipeater-Wege je Eintrag, die ältesten gehen zuerst.',
+       'Stored digipeater routes per entry, the oldest go first.'),
+      'int', range=(5, 1000), owner=_OWNER),
+    P('mh_cfg.parm_mh_max_to_calls', 'mh', ('MH: Ziele je Station', 'MH: destinations per station'),
+      ('Gespeicherte Ziele je Eintrag, die am längsten nicht gesehenen gehen zuerst.',
+       'Stored destinations per entry, those seen longest ago go first.'),
+      'int', range=(5, 1000), owner=_OWNER),
 ]

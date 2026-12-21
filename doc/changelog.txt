@@ -309,6 +309,18 @@ Neu:
   lesen ältere Einträge aus der Datenbank. Ohne Datenbank bleibt alles wie bisher.
   Achtung: Wer die Datenbank wechselt (MySQL <-> SQLite) oder die DB-Datei löscht, behält von der
   Historie nur die letzten 500 Einträge aus popt_cfg.popt.
+- ACHTUNG, geändertes Verhalten (MH-Liste): Die MH-Liste wächst nicht mehr ohne Grenze. Sie behält
+  höchstens 500 Einträge (Station je Port: eine Station auf 3 Ports belegt 3 Einträge) über alle Ports;
+  die am längsten nicht gehörten Stationen fallen zuerst heraus (geprüft beim Start, beim Speichern und
+  alle 10 Minuten). Nie entfernt werden Stationen mit AXIP-Adresse, eigene Stationen und Stationen aus der
+  DX-Alarm-Liste. Je Station werden höchstens 20 Wege und 50 Ziele gemerkt (die neuesten). Eine
+  herausgefallene Station gilt beim nächsten Hören als neu (DX-Alarm „neue Station“ statt „seit n Tagen
+  nicht gehört“).
+  * Vor dem ersten Kürzen wird die alte MH-Datei einmalig gesichert: data/mh_data.popt.pre_retention
+    (wird nie überschrieben). Klappt die Sicherung nicht, wird nicht gekürzt.
+  * Die Grenzen sind in der Konfiguration einstellbar (mh_cfg: parm_mh_max_entries 100–100000,
+    parm_mh_max_routes 5–1000, parm_mh_max_to_calls 5–1000; nicht über PRP-Fernwartung). Eine Änderung
+    gilt sofort.
 - PRP-Admin RUN_COMMAND abgesichert. ACHTUNG, Verhaltensänderung: Wer "Befehle ausführen erlauben"
   eingeschaltet und die Liste der erlaubten Befehle LEER hat, kann ab jetzt KEINEN Befehl mehr ausführen.
   Alle Befehle erlaubt nur noch '*' in der Liste (Einstellungen > PRP). Außerdem:
