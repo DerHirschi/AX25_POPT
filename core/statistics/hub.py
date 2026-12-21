@@ -46,6 +46,7 @@ DEFAULT_PROVIDERS = (
     'ax25aprs.aprs_stat_provider:make',         # DEV-APRS PRIO 23: weather stations (G1), monitor (G5)
     'core.statistics.aprs_provider:make',       # APRS packets, stations, messages, IGate, digi (no weather)
     'automation.stat_provider:make',            # DEV-Automation S3b: sensors
+    'core.statistics.log_provider:make',        # PRIO 71 A2: warnings/errors of the log (cleaned ring)
 )
 CACHE_MAX_AGE = 30.0
 CACHE_MAX_KEYS = 200
@@ -124,6 +125,11 @@ class StatisticsHub:
             log_throttled(logger, logging.WARNING, ('stat', getattr(prov, 'id', '?'), method),
                           f'Statistics: provider {getattr(prov, "id", "?")}.{method}() failed', exc_info=True)
             return None
+
+    def coverage(self, provider_id: str) -> dict:
+        """ {resolution: oldest epoch second with data} of a provider ({} if unknown or failing) """
+        prov = self.get_provider(provider_id)
+        return (self._call(prov, 'coverage') if prov else None) or {}
 
     def resolve_resolution(self, provider_id: str, query: Query) -> str:
         if query.resolution != 'auto':

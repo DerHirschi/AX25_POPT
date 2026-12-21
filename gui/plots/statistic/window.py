@@ -530,6 +530,8 @@ class StatWindow(PoPTToplevel):
         ttk.Label(bar, text=tr('stat_audit_search')).pack(side=tk.LEFT, padx=(12, 4))
         self._search_var = tk.StringVar(bar, value=m.ev_text)
         ttk.Entry(bar, textvariable=self._search_var, width=24).pack(side=tk.LEFT)
+        self._since_lbl = ttk.Label(bar, text='', anchor=tk.E)     # 'data only from …' (e.g. logs since start)
+        self._since_lbl.pack(side=tk.RIGHT, padx=4)
         self._search_var.trace_add('write', lambda *_a: self._call(self.model.set_event_filter, None, ...,
                                                                      self._search_var.get()))
         self._audit_tiles = KpiTiles(self.body, tr)
@@ -593,6 +595,10 @@ class StatWindow(PoPTToplevel):
         self._audit_tiles.set_data(audit.tiles(events, data.get('notices'), m.ev_areas), None, titles)
         self._audit_chart.set_data(audit.per_bucket(chosen, m.start, m.end, m.ev_severities))
         self._audit_list.set_data(chosen, self._area_titles, total=len(events))
+        since = data.get('since') or {}
+        parts = [f"{self._area_titles.get(pid, pid)} {datetime.fromtimestamp(ts).strftime(TIME_FMT)}"
+                 for pid, ts in sorted(since.items(), key=lambda kv: kv[1])]
+        self._since_lbl.configure(text=tr('stat_audit_since').format(', '.join(parts)) if parts else '')
 
     # ================================================================ entity selection
     def _selected_entities(self) -> list:

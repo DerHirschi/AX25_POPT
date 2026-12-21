@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
+  „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
+  begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
+  Nutzer und Passwort in Adressen, IP-Adressen (verschleiert wie im Log) und E-Mail-Adressen sind nie zu
+  sehen. Zeilen aus Logbuch, Befehls-Log, Dateiübertragung und PRP-Admin zeigen nur Stufe und Quelle. Die
+  Daten reichen bis zum Start von PoPT zurück; das Fenster sagt, ab wann sie vollständig sind.
 - Statistikfenster: neuer Bereich „Ereignisse“ direkt unter der Übersicht. Er zeigt die Ereignisse und
   Warnungen aller Bereiche in einer Zeitleiste, heute vor allem Routing (Link ausgefallen und wieder da,
   Laufzeit-Timeout) und Security (Sperren, Alarme). Filter nach Schwere (ab Werk Alarm und Warnung, Info lässt
@@ -68,6 +74,14 @@ Neu:
   Sysop-Passwort wird nie angezeigt. Die TNN-Portnummern ordnet man den PoPT-Ports zu. Es wird nichts
   gespeichert. Aufruf vorerst: python3 -m core.routing.tnb_import <datei.tnb> [tnnport=poptport ...]; die
   Übernahme im Routing-Fenster folgt.
+  Die Vorschau übernimmt jetzt auch ROUTES-Zeilen (QUAL=/CONSTATUS= eines Links, auch wenn sie vor den LINKS
+  stehen) und feste AXIP-Routen (AXIPR) als AXIP-Adresse des Links mit diesem Rufzeichen. Am Ende steht eine
+  Liste „Bitte von Hand übernehmen“: je Ort in PoPT (Fenster und Feld) die Werte aus der TNB, bei Ports mit
+  umgerechneten Einheiten, dazu die TELNET-Portzeile. Links auf einem AXIP-Port ohne feste Adresse (bei TNN
+  gelernte Routen) bekommen einen Hinweis: PoPT lernt die Adresse aus empfangenen Frames (MH-Liste) und behält
+  sie auch über einen Neustart; bis sich der Nachbar einmal meldet, ist er nicht erreichbar.
+- Routing: ROUTES <call> QUAL=n (Qualität eines N--Links, 10–255) wird jetzt gespeichert, wie in der
+  TNN-Startdatei, und gilt nach einem Neustart weiter. Bisher galt der Wert nur bis zum Neustart.
 - Routing: STATUS-Bake wie bei TheNetNode (BEACON_STATUS). Die Routing-Konfiguration hat dafür den neuen Abschnitt
   „Status-Bake“ mit den Funkports und dem Intervall (300–3600 s, Vorgabe 300), einzustellen im
   Routing-Fenster unter Konfiguration › Parameter. Die Bake geht vom Node-Rufzeichen an „STATUS“, ohne
@@ -983,6 +997,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Direwolf-Port mit erzeugter direwolf.conf: Dire Wolf 1.7 öffnete neben dem KISS-Port von PoPT zusätzlich
+  seinen Standardport 8001 auf allen Netzwerkschnittstellen. Die erzeugte Datei schaltet ihn jetzt ab
+  (KISSPORT 0 vor dem Port von PoPT). PoPT schreibt die Datei beim nächsten Abgleich neu (Befund U2c).
 - L2, ACHTUNG, Funkverhalten geändert: Auf ein DISC der Gegenstelle antwortet PoPT nur noch mit UA. Vorher kam
   direkt danach noch ein eigenes DISC, z. B. am Ende einer Weiterleitung mit FBB (Befund Testnetz R37). Das kostete
   einen Frame und konnte bei anderen Gegenstellen ein DM auslösen. Wie AX.25 2.2 und TNN: Ist die Verbindung schon
