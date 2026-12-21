@@ -122,3 +122,10 @@ class ConverseCfgTest(TmpDataDirMixin, unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestHostAuto(unittest.TestCase):
+    def test_auto_means_learned(self):
+        from cfg.converse_cfg import normalize_host_link
+        got = normalize_host_link({'name': 'md2nod', 'call': 'MD2NOD', 'mode': 'l2', 'port_id': 0, 'host': 'AUTO'})
+        self.assertEqual(got['host'], '')

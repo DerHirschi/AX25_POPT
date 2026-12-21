@@ -103,6 +103,8 @@ def normalize_host_link(raw):
     # converse host name the partner announces in /..HOST; '' = learned at the first link (like
     # TNN, which keeps it per partner: cvs_cmds.c h_host_command, p->cname). Not the key: that is 'name'.
     host = str(raw.get('host', '') or '').strip().lower()
+    if host == 'auto':
+        host = ''                   # 'auto' = learned at the first link, like ''
     if host and not _LINK_NAME_RE.match(host):
         return None
     return {'name': name, 'call': call, 'mode': mode, 'port_id': port_id, 'via': via,

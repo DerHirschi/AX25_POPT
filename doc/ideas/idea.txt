@@ -241,7 +241,7 @@ Performance/Opt:
   - Standalone BBS GUI (PoPT "Nur BBS Modus")
   ✓ Login Verfahren (BBS-Passwort mit ALTER PW, BBS-Login; S&F-Passwort BAYCOM/MD5 je Partner)
   - Passwortvergabe evtl. via E-Mail
-    (stattdessen BBS-Web: Freischaltung per Funk mit WEBCODE; Webserver noch nicht gestartet)
+    (stattdessen BBS-Web: Freischaltung per Funk mit WEBCODE)
   - E-Mail Weilterleitung
   - Abonieren von Bulletin (Weiterleitung oder Benachrichtigung
     via PN oder E-Mail)
@@ -373,7 +373,7 @@ Performance/Opt:
 
 Evtl. später mal.
 - Web-GUI
-  (begonnen: BBS-Web mit Anmeldung über Funk/WEBCODE und WEBUSER; Webserver noch nicht gestartet)
+  (begonnen: BBS-Web mit Anmeldung über Funk/WEBCODE und WEBUSER; Webserver startet mit PoPT, System-Web folgt)
 - Persönlichen Telegram Bot als UI
   ✓ Stufe 1: Benachrichtigungen an erlaubte Chats und /status
 
