@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routing: Vorschau für den Umzug von TheNetNode. Eine TNN-Startdatei (TNN179.TNB) wird gelesen und auf die
+  Routing-Konfiguration abgebildet: Links, PARMS/L4PARMS, STATUS-Bake, L4AUTO je Port, eigene IP und lokale Hosts.
+  Alles andere (Ports, Text-Baken, Converse, Sperren, Passwort) steht in einer Liste zum Übernehmen von Hand; das
+  Sysop-Passwort wird nie angezeigt. Die TNN-Portnummern ordnet man den PoPT-Ports zu. Es wird nichts
+  gespeichert. Aufruf vorerst: python3 -m core.routing.tnb_import <datei.tnb> [tnnport=poptport ...]; die
+  Übernahme im Routing-Fenster folgt.
 - Routing: STATUS-Bake wie bei TheNetNode (BEACON_STATUS). Die Routing-Konfiguration hat dafür den neuen Abschnitt
   „Status-Bake“ mit den Funkports und dem Intervall (300–3600 s, Vorgabe 300); das Eingabefeld im Routing-Fenster
   folgt. Die Bake geht vom Node-Rufzeichen an

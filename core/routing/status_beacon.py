@@ -20,8 +20,6 @@ Longer than 256 bytes: TNN cuts the text into UI frames of 229 bytes (first) and
 others). PoPT does the same, at most 127 frames. The layout of the text follows TNN so that scripts
 of other stations that read 'STATUS' keep working; the code is PoPT's own.
 """
-from __future__ import annotations
-
 import time
 
 from cfg.logger_config import logger
