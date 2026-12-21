@@ -73,7 +73,7 @@ def parse_r_line(line):
                       int(stamp[7:9]), int(stamp[9:11]), tzinfo=timezone.utc)
         ts = dt.timestamp()
     except (ValueError, IndexError):
-        pass
+        pass        # stamp unreadable: the hop still counts, only without a time
     return call, address, ts
 
 
