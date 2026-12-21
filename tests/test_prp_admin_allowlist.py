@@ -182,7 +182,7 @@ class TestAllowListPRPExtras(_AllowListBase):
         """ skizze §10: the PRP additions are passed as extra_local """
         self.check.side_effect = lambda *a, **kw: (a[1], [], [])
         self._set('bbs_main', self.cfg.get_CFG_by_key('bbs_main'))
-        self.assertEqual(self.check.call_args[1].get('extra_local'), frozenset({'conn_script'}))
+        self.assertEqual(self.check.call_args[1].get('extra_local'), frozenset({'conn_script', 'web_bl_dist'}))
 
 
 if __name__ == '__main__':
