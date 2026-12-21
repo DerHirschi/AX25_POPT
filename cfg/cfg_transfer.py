@@ -69,7 +69,8 @@ SECTIONS = OrderedDict([
     ('extproc',  ('ext_process',)),
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
-                  'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg', 'planner_cfg')),
+                  'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg', 'planner_cfg',
+                  'printer_cfg')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.
@@ -78,6 +79,7 @@ RUNTIME_KEYS = RUNTIME_SECTIONS
 # export must not show where received files go). The import keeps the local value (LOCAL_FIELDS).
 NOT_EXPORTED_SUBKEYS = {
     'ft_cfg': ('rx_dir',),
+    'printer_cfg': ('target', 'device', 'serial_port', 'file', 'lpr_queue', 'custom_init', 'custom_exit'),
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
@@ -655,6 +657,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     'security': (('own_call_guard', 'measure'),),
     # guestbook: guests write into this node; a decision of the sysop, not of a foreign export (R35)
     'guestbook': (('on',),),
+    # printer: printing and echo printing are a decision at this station (CONFIG>TNC-5)
+    'printer_cfg': (('on',), ('monitor',)),
     # network inventory (PRIO 63 B2): collects and stores data of the net, a decision of the local sysop
     'net_inventory': (('enabled',),),
     # DX mode (PRIO 53): starting by itself with a DX alarm is a decision of the local sysop (X1)
@@ -1135,6 +1139,8 @@ def _write_section(cfg, name, new):
             cfg.set_dx_mode_cfg(value)          # normalized (cfg/dx_mode_cfg.py)
         elif key == 'planner_cfg':
             cfg.set_planner_cfg(value)          # normalized (cfg/planner_cfg.py)
+        elif key == 'printer_cfg':
+            cfg.set_printer_cfg(value)          # normalized (cfg/printer_cfg.py)
         elif key == 'ft_cfg':
             cfg.set_ft_cfg(value)               # normalized (cfg/ft_cfg.py)
         elif key == 'cli_alias':
