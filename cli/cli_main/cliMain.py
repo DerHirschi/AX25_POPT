@@ -13,6 +13,7 @@ from cli.cli_commands.cli_cmd_security import CliCmdSecurity
 from cli.cli_commands.cli_cmd_game import CliCmdGame
 from cli.cli_commands.cli_cmd_share import CliCmdShare
 from cli.cli_main.BaycomLogin import BaycomLogin
+from cli.cli_main.login_pw import is_login_ok
 from cli.StringVARS import replace_StringVARS
 from cli.cliStationIdent import get_station_id_obj
 from cfg.constant import STATION_ID_ENCODING_REV, VER, CFG_data_path, CFG_usertxt_path, CLI_TYP_SYSOP, CLI_TYP_BOX
@@ -1389,7 +1390,7 @@ class DefaultCLI(object):
             return ""
 
         inp = self._raw_input.decode(self._encoding[0], 'ignore')
-        if 'OK\r' in inp:
+        if 'OK\r' in inp or is_login_ok(inp, self._to_call_str):      # BPQ: 'ALIAS:CALL} Ok'
             del self._sys_login
             self._sys_login = None
             # print("END")
@@ -1450,7 +1451,7 @@ class DefaultCLI(object):
             return ""
 
         inp = self._raw_input.decode(self._encoding[0], 'ignore')
-        if 'OK\r' in inp:
+        if 'OK\r' in inp or is_login_ok(inp, self._to_call_str):      # BPQ: 'ALIAS:CALL} Ok'
             del self._sys_login
             self._sys_login = None
             # print("END")

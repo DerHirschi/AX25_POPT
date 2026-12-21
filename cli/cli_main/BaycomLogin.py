@@ -36,7 +36,8 @@ def get_random_string(length: int):
 
 class BaycomLogin(object):
     """ Login at a remote station. pw_type BAYCOM (positions, fill and fake answers as set in
-        sys_pw_parm) or MD5 (answer MD5(digits + password) to '[dddddddddd]', one answer only). """
+        sys_pw_parm) or MD5 (answer MD5(digits + password) to '[dddddddddd]', one answer only).
+        A BPQ challenge ('ALIAS:CALL} n n n n n') gets one answer '<command> <5 characters>'. """
     # Auto login: input blocks after the connect in which the prompt may come (review R17b M3)
     MAX_WAIT_BLOCKS = 3
 
@@ -81,6 +82,8 @@ class BaycomLogin(object):
         if self.pw_type == lp.PW_TYPE_MD5:
             return self._step_md5(inp)
 
+        if self._expected_call is not None and lp.is_bpq_prompt(inp, self._expected_call):
+            return self._step_bpq(inp)
         if self._expected_call is not None:
             positions = lp.parse_login_prompt(inp, self._expected_call, self._legacy_prompt)['baycom']
             res = lp.baycom_expected(self._sys_pw, positions) if positions else ''
@@ -111,6 +114,20 @@ class BaycomLogin(object):
         if self.attempt_count < self.attempts:
             return ret + self._sys_cmd
         return ret
+
+    def _step_bpq(self, inp: str):
+        """ BPQ node: one answer '<command> <5 characters>', no fill, no fake answers (BPQ takes the
+            line exactly; a fake answer would only cost the one try). """
+        positions = lp.parse_login_prompt(inp, self._expected_call, False)['baycom']
+        res = lp.baycom_expected(self._sys_pw, positions) if positions else ''
+        if not res:
+            self.fail_counter += 1
+            return ''
+        self.fail_counter = 0
+        self.attempts = 1
+        self.attempt_count = 1
+        cmd = self._sys_cmd.strip() or lp.BPQ_LOGIN_CMD
+        return cmd + ' ' + res + '\r'
 
     def _step_md5(self, inp: str):
         challenge = None

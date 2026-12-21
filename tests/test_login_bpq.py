@@ -1,7 +1,7 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """
-BPQ node login (KOORDINATION>CLI-62/71): prepared tests for the answer form, built only with a real
-BPQ32 capture (DEV-TestBBS, TESTBBS-15). They run as soon as login_pw.is_bpq_prompt exists.
+BPQ node login (KOORDINATION>CLI-62/71). Forms confirmed by the BPQ32 4.09b capture of DEV-TestBBS
+(TESTBBS>CLI-1: challenge with a trailing blank, positions up to 256, 'Ok', silence when wrong).
 
 Behaviour of the BPQ node command PASSWORD (BPQ docs, described in own words):
   PASSWORD                      -> 'ALIAS:CALL} n n n n n'   (positions from 1, may have a leading 0)
@@ -19,14 +19,12 @@ PW = 'ABCDEFGHIJKLM'
 CALL = 'MD2BBS'
 PROMPT = 'MD2GW:MD2BBS} 04 02 05 06 03\r'
 ANSWER = 'PASSWORD DBEFC\r'
-WAITS = 'waits for the BPQ32 capture (TESTBBS-15), then login_pw.is_bpq_prompt'
 
 
 def client(parm=(5, 80, 'PASSWORD'), login_cmd='PASSWORD'):
     return BaycomLogin(sys_pw=PW, sys_pw_parm=list(parm), login_cmd=login_cmd, expected_call=CALL)
 
 
-@unittest.skipUnless(hasattr(lp, 'is_bpq_prompt'), WAITS)
 class TestBpqPrompt(unittest.TestCase):
     def test_bpq_prompt_detected(self):
         self.assertTrue(lp.is_bpq_prompt(PROMPT, CALL))
@@ -35,11 +33,16 @@ class TestBpqPrompt(unittest.TestCase):
         self.assertFalse(lp.is_bpq_prompt('MD2GW:MD9EVL} 04 02 05 06 03\r', CALL))     # foreign station
         self.assertFalse(lp.is_bpq_prompt('MD2GW:MD2BBS} Ok\r', CALL))                 # no challenge
 
+    def test_capture_form(self):
+        # 4.09b: blank after the last number, positions up to 256
+        text = 'MD4GW:MD2BBS} 64 20 46 19 77 \r'
+        self.assertTrue(lp.is_bpq_prompt(text, CALL))
+        self.assertEqual(lp.parse_login_prompt(text, CALL)['baycom'], [64, 20, 46, 19, 77])
+
     def test_positions_with_leading_zero(self):
         self.assertEqual(lp.parse_login_prompt(PROMPT, CALL)['baycom'], [4, 2, 5, 6, 3])
 
 
-@unittest.skipUnless(hasattr(lp, 'is_bpq_prompt'), WAITS)
 class TestBpqAnswer(unittest.TestCase):
     def test_answer_is_command_plus_characters_once(self):
         login = client()
