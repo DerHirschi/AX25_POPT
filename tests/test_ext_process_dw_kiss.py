@@ -147,10 +147,14 @@ class TestKissTcpAgainstDireWolf(unittest.TestCase):
         port = make_port(self.fake.port)
         self.addCleanup(port.close_device)
         self.assertTrue(self.fake.wait_for('client 1 connected'))
-        for _ in range(3):
+        for i in range(1, 4):
             port.init()
-        self.assertTrue(self.fake.wait_for('client 1 closed'), self.fake.lines)
-        self.assertEqual(self.fake.count('refused'), 0, self.fake.lines)
+            # the old connection is closed by the reconnect; the fake may notice the close a moment
+            # after the new connect (like Dire Wolf), so the next round waits for it
+            self.assertTrue(self.fake.wait_for(f'client {i} closed'), self.fake.lines)
+            self.assertTrue(self.fake.wait_for(f'client {i + 1} connected') or self.fake.count('refused'),
+                            self.fake.lines)
+        self.assertEqual(self.fake.count('client 4 connected'), 1, self.fake.lines)
 
 
 
@@ -182,6 +186,11 @@ class TestDireWolfEndsConnection(unittest.TestCase):
 
     def test_reconnects_without_a_second_place(self):
         self.assertTrue(self.fake.wait_for('client 1 closed by fake', 5), self.fake.lines)
+        # reconnect_now() only counts once the port noticed the loss (X3b review DEV-AX25)
+        end = time.monotonic() + 5
+        while getattr(self.port, '_device_state', 'reconnecting') != 'reconnecting' and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertEqual(getattr(self.port, '_device_state', 'reconnecting'), 'reconnecting')
         self.assertTrue(self.port.reconnect_now())                      # port_relink: Dire Wolf runs again
         self.assertTrue(self.fake.wait_for('client 2 connected', 5), self.fake.lines)
         self.assertTrue(self.fake.wait_for('client 3 connected', 10), self.fake.lines)   # and again

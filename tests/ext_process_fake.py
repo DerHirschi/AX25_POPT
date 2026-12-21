@@ -92,6 +92,7 @@ def _kiss_loop(a, srv):
     srv.setblocking(False)
     while a.exit_after < 0 or time.monotonic() - t0 < a.exit_after:
         ready, _w, _x = select.select([srv] + list(clients), [], [], 0.05)
+        ready.sort(key=lambda sock: sock is srv)       # closes and data first, then new clients
         for s in ready:
             if s is srv:
                 try:
