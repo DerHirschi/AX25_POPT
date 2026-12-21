@@ -35,6 +35,19 @@ def test_login_nack_feedback(setup):
     assert s.win._login_failed > 0.0
 
 
+def test_login_own_route_message(setup):
+    """ R37: our own server's challenge came back over a foreign way - the window says why at once """
+    from cfg.string_tab_prp import STR_TABLE_PRP
+    s = setup
+    _hs(s)
+    s.win._login_sent = time.time()
+    s.a.prp.prp_auth.login_refusal = 'own_route'
+    s.win._update_lights(time.time())
+    assert s.win._login_sent == 0.0 and s.win._login_failed > 0.0
+    texts = STR_TABLE_PRP['prpa_login_own_route']
+    assert s.win._status.cget('text') in texts
+
+
 def test_editor_changes_lost_without_login(setup):
     s = setup
     _hs(s)
