@@ -7,7 +7,8 @@ import time
 from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
-    getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_shutdown_cfg
+    getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_shutdown_cfg, \
+    getNew_APRS_srv_cfg
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
 from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
 
@@ -21,6 +22,7 @@ from cfg.guestbook_cfg import getNew_guestbook_cfg, normalize_guestbook_cfg
 from cfg.net_inventory_cfg import getNew_net_inventory_cfg, normalize_net_inventory_cfg
 from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
+from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
 from cfg.ext_process_cfg import normalize_ext_process_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
@@ -139,6 +141,7 @@ class Main_CFG:
             'aprs_ais':   getNew_APRS_ais_cfg,
             'aprs_igate': getNew_APRS_IGate_cfg,
             'aprs_digi':  getNew_APRS_DIGI_cfg,
+            'aprs_srv':   getNew_APRS_srv_cfg,      # built-in APRS server (PRIO 74, local only)
             ##########################
             # -- GUI
             # GUI Main
@@ -786,6 +789,14 @@ class Main_CFG:
     @_locked
     def set_CFG_aprs_ais(self, data: dict):
         self._config['aprs_ais'] = copy.deepcopy(data)
+
+    def get_CFG_aprs_srv(self):
+        """ normalized copy (cfg/aprs_srv_cfg.py, CONFIG>APRS-7) """
+        return normalize_aprs_srv_cfg(self._config.get('aprs_srv', {}))
+
+    @_locked
+    def set_CFG_aprs_srv(self, data: dict):
+        self._config['aprs_srv'] = normalize_aprs_srv_cfg(data)
 
     def get_APRS_beacon_cfg(self):
         return copy.deepcopy(self._config.get('aprs_ais', getNew_APRS_ais_cfg()).get('aprs_beacons', {}))

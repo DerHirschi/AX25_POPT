@@ -12,6 +12,15 @@ _APRS = {
     'stat_aprs_no_db': ('keine Datenbank', 'no database', 'geen database'),
     'stat_t_aprs_wx_stations': ('Wetterstationen', 'Weather stations', 'Weerstations'),
     'stat_k_aprs_rx_10m': ('APRS-Pakete (10 min)', 'APRS packets (10 min)', 'APRS-pakketten (10 min)'),
+    # PRIO 71 A4: APRS-IS events in the statistics timeline
+    'stat_e_aprs_ais_up': ('APRS-IS verbunden', 'APRS-IS connected', 'APRS-IS verbonden'),
+    'stat_e_aprs_ais_lost': ('APRS-IS-Verbindung verloren', 'APRS-IS connection lost', 'APRS-IS-verbinding verloren'),
+    'stat_e_aprs_ais_login_fail': ('APRS-IS-Anmeldung fehlgeschlagen', 'APRS-IS login failed',
+                                   'APRS-IS-aanmelding mislukt'),
+    'stat_e_aprs_ais_connect_fail': ('APRS-IS nicht erreichbar', 'APRS-IS not reachable',
+                                     'APRS-IS niet bereikbaar'),
+    'stat_e_aprs_ais_watchdog': ('APRS-IS ohne Daten, neu verbinden', 'APRS-IS silent, reconnecting',
+                                 'APRS-IS zonder data, opnieuw verbinden'),
     'stat_m_wx_temp': ('Temperatur', 'Temperature', 'Temperatuur'),
     'stat_m_wx_pressure': ('Luftdruck', 'Air pressure', 'Luchtdruk'),
     'stat_m_wx_humidity': ('Luftfeuchte', 'Humidity', 'Luchtvochtigheid'),
@@ -250,6 +259,89 @@ _APRS = {
     'aprs_mon_m_filter_call': ('Filter auf diese Station', 'Filter on this station', 'Filter op dit station'),
     'aprs_wx_keep_days': ('Wetterdaten behalten (Tage, 0 = immer)', 'Keep weather data (days, 0 = forever)',
                           'Weergegevens bewaren (dagen, 0 = altijd)'),
+    # CORE>APRS-4: station list limits (settings tab 'Monitor')
+    'aprs_set_nodes': ('Stationsliste', 'Station list', 'Stationslijst'),
+    'aprs_set_nodes_keep': ('Behalten (Tage, 0 = immer)', 'Keep (days, 0 = forever)', 'Bewaren (dagen, 0 = altijd)'),
+    'aprs_set_nodes_max': ('Höchstens Stationen', 'Most stations', 'Maximaal stations'),
+    'aprs_set_nodes_note': (
+        'Sind es mehr, fallen die am längsten nicht gehörten Stationen weg; eigene Rufzeichen bleiben. '
+        'Gilt beim Speichern sofort.',
+        'If there are more, the stations not heard for the longest time go first; own calls stay. '
+        'Takes effect at once when saved.',
+        'Zijn het er meer, dan vallen de langst niet gehoorde stations weg; eigen roepnamen blijven. '
+        'Geldt direct bij opslaan.'),
+    # PRIO 74: built-in APRS server (settings tab 'Server', security notice)
+    'aprs_srv_settings': ('Server', 'Server', 'Server'),
+    'aprs_srv_frame': ('Eingebauter APRS-Server (nur lesen)', 'Built-in APRS server (read only)',
+                       'Ingebouwde APRS-server (alleen lezen)'),
+    'aprs_srv_on': ('Server an', 'Server on', 'Server aan'),
+    'aprs_srv_bind': ('Adresse', 'Address', 'Adres'),
+    'aprs_srv_port': ('Port', 'Port', 'Poort'),
+    'aprs_srv_allow': ('Erlaubte Netze (CIDR)', 'Allowed networks (CIDR)', 'Toegestane netwerken (CIDR)'),
+    'aprs_srv_max': ('Höchstzahl Programme', 'Maximum programs', 'Maximum programma\'s'),
+    'aprs_srv_feed_is': ('Auch APRS-IS-Empfang weitergeben', 'Also pass on APRS-IS reception',
+                         'Ook APRS-IS-ontvangst doorgeven'),
+    'aprs_srv_pw': ('Server-Passwort', 'Server password', 'Serverwachtwoord'),
+    'aprs_srv_pw2': ('Wiederholen', 'Repeat', 'Herhalen'),
+    'aprs_srv_pw_set': ('Passwort ist gesetzt', 'Password is set', 'Wachtwoord is ingesteld'),
+    'aprs_srv_pw_unset': ('Kein Passwort (nur dieser Rechner)', 'No password (this computer only)',
+                          'Geen wachtwoord (alleen deze computer)'),
+    'aprs_srv_pw_clear': ('Passwort löschen', 'Clear password', 'Wachtwoord wissen'),
+    'aprs_srv_note': (
+        'Eigene APRS-Programme (Xastir, YAAC, APRSIS32 …) verbinden sich mit PoPT statt mit dem APRS-IS und '
+        'bekommen, was PoPT über Funk hört. Die Programme lesen nur: nichts geht über Funk oder ins APRS-IS. '
+        '127.0.0.1 = nur dieser Rechner; jede andere Adresse braucht das Server-Passwort (mind. 12 Zeichen).',
+        'Own APRS programs (Xastir, YAAC, APRSIS32 …) connect to PoPT instead of the APRS-IS and get what PoPT '
+        'hears on RF. The programs only read: nothing goes on air or into the APRS-IS. '
+        '127.0.0.1 = this computer only; any other address needs the server password (at least 12 characters).',
+        'Eigen APRS-programma\'s (Xastir, YAAC, APRSIS32 …) verbinden met PoPT in plaats van met APRS-IS en '
+        'krijgen wat PoPT via de radio hoort. De programma\'s lezen alleen: niets gaat de lucht in of naar '
+        'APRS-IS. 127.0.0.1 = alleen deze computer; elk ander adres vereist het serverwachtwoord '
+        '(minstens 12 tekens).'),
+    'aprs_srv_status_run': ('Läuft – {clients} Programm(e) verbunden', 'Running – {clients} program(s) connected',
+                            'Actief – {clients} programma(\'s) verbonden'),
+    'aprs_srv_status_off': ('Aus', 'Off', 'Uit'),
+    'aprs_srv_err_off': ('Aus', 'Off', 'Uit'),
+    'aprs_srv_err_bad_port': ('Port muss zwischen 1024 und 65535 liegen', 'Port must be between 1024 and 65535',
+                              'Poort moet tussen 1024 en 65535 liggen'),
+    'aprs_srv_err_bad_bind': ('Adresse ungültig (IP-Adresse angeben)', 'Invalid address (enter an IP address)',
+                              'Ongeldig adres (IP-adres opgeven)'),
+    'aprs_srv_err_bad_allow': ('Netz ungültig: {0}', 'Invalid network: {0}', 'Ongeldig netwerk: {0}'),
+    'aprs_srv_err_no_secret': ('Außerhalb von 127.0.0.1 nur mit Server-Passwort',
+                               'Outside 127.0.0.1 only with server password',
+                               'Buiten 127.0.0.1 alleen met serverwachtwoord'),
+    'aprs_srv_err_pw_short': ('Passwort zu kurz (mind. 12 Zeichen)', 'Password too short (at least 12 characters)',
+                              'Wachtwoord te kort (minstens 12 tekens)'),
+    'aprs_srv_err_pw_differ': ('Passwörter stimmen nicht überein', 'Passwords do not match',
+                               'Wachtwoorden komen niet overeen'),
+    'aprs_srv_err_not_confirmed': ('Öffentliche Netze nicht bestätigt – Server nicht gestartet',
+                                   'Public networks not confirmed – server not started',
+                                   'Openbare netwerken niet bevestigd – server niet gestart'),
+    'aprs_srv_err_bind_failed': ('Port belegt oder Adresse nicht vorhanden', 'Port in use or address not present',
+                                 'Poort bezet of adres niet aanwezig'),
+    'aprs_srv_err_error': ('Server wegen Fehler beendet (siehe Log)', 'Server stopped by an error (see log)',
+                           'Server door fout gestopt (zie log)'),
+    'aprs_srv_pub_title': ('Öffentliche Netze', 'Public networks', 'Openbare netwerken'),
+    'aprs_srv_pub_ask1': (
+        'Mit diesen Einstellungen ist der APRS-Server aus dem Internet erreichbar.\n\n'
+        'Programme von dort lesen nur und brauchen das Server-Passwort. Fehlversuche werden gebremst und '
+        'dem Sicherheitssystem gemeldet.\n\nFortfahren?',
+        'With these settings the APRS server can be reached from the internet.\n\n'
+        'Programs from there only read and need the server password. Failed logins are slowed down and '
+        'reported to the security system.\n\nContinue?',
+        'Met deze instellingen is de APRS-server vanaf internet bereikbaar.\n\n'
+        'Programma\'s van daar lezen alleen en hebben het serverwachtwoord nodig. Mislukte pogingen worden '
+        'afgeremd en aan het beveiligingssysteem gemeld.\n\nDoorgaan?'),
+    'aprs_srv_pub_ask2': (
+        'Wirklich für öffentliche Netze öffnen?\n\nSolange er offen ist, zeigt das Sicherheitssystem einen '
+        'Hinweis.',
+        'Really open to public networks?\n\nWhile it is open the security system shows a notice.',
+        'Echt openen voor openbare netwerken?\n\nZolang hij open is, toont het beveiligingssysteem een '
+        'melding.'),
+    'sec_ntc_aprs_srv_public': ('APRS-Server ist aus öffentlichen Netzen erreichbar (nur lesen, Server-Passwort)',
+                                'APRS server is reachable from public networks (read only, server password)',
+                                'APRS-server is bereikbaar vanuit openbare netwerken (alleen lezen, '
+                                'serverwachtwoord)'),
 }
 
 

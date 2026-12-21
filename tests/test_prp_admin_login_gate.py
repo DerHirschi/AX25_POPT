@@ -398,6 +398,7 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
             'port_cfgs': port,
             'beacon_tasks': dc.getNew_BEACON_cfg(),
             'aprs_ais': dc.getNew_APRS_ais_cfg(),
+            'aprs_srv': dc.getNew_APRS_srv_cfg(),
             'mcast_cfg': dc.getNew_mcast_cfg(),
             'bbs_main': dict(dc.getNew_BBS_cfg(), fwd=dc.getNew_BBS_FWD_cfg()),
             '1wire_cfg': dict(dc.getNew_1wire_cfg(), sensor_cfg={'$1wire-1': dc.getNew_1wire_device_cfg('28-0')}),

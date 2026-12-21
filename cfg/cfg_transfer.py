@@ -59,7 +59,7 @@ SECTIONS = OrderedDict([
     ('pipes',    ('pipe_cfgs',)),
     ('mcast',    ('mcast_cfg',)),
     ('bbs',      ('bbs_main',)),
-    ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi')),
+    ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi', 'aprs_srv')),
     ('routing',  ('routing',)),
     ('security', ('security',)),
     ('web',      ('web',)),         # allow_plain is never imported (local GUI only, N51)
@@ -78,6 +78,7 @@ RUNTIME_KEYS = RUNTIME_SECTIONS
 # export must not show where received files go). The import keeps the local value (LOCAL_FIELDS).
 NOT_EXPORTED_SUBKEYS = {
     'ft_cfg': ('rx_dir',),
+    'aprs_srv': ('bind', 'allow'),      # the LAN of this computer (CONFIG>APRS-7 KANN-2); import keeps them local
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
