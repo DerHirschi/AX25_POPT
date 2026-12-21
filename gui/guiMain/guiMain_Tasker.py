@@ -3,12 +3,13 @@ import threading
 import time
 
 from cfg.constant import GUI_TASKER_NOT_BURN_DELAY, GUI_TASKER_Q_RUNTIME, GUI_TASKER_TIME_D_UNTIL_BURN, \
-    GUI_TASKER_BURN_DELAY
+    GUI_TASKER_BURN_DELAY, CFG_logging_path
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from classes.CLbuffers import ListBuffer
+from gui.guiMain import tasker_profile
 from sound.popt_sound import SOUND
 
 
@@ -50,6 +51,8 @@ class GuiTasker:
         # ================================
         # 0.25 Sec Flip
         self._flip025 = True
+        # opt-in profiling of slow loops (POPT_GUI_PROFILE, KOORDINATION>GUI-88)
+        self._profiler = tasker_profile.make(CFG_logging_path, GUI_TASKER_TIME_D_UNTIL_BURN)
         # ================================
         # Main Loop
         #self._gui_main_win.after(GUI_TASKER_NOT_BURN_DELAY, self._tasker)
@@ -57,10 +60,14 @@ class GuiTasker:
 
     # ================================
     def tasker(self):  # MAINLOOP
+        if self._profiler is not None:
+            self._profiler.start()
         timer_overall    = time.time()
         self._win_gc_tasker()
         if self.quit:
             if self._tasker_quit():
+                if self._profiler is not None:
+                    self._profiler.stop(0.0)        # never leave the profiler running
                 return
             self._tasker_queue(timer_overall)
 
@@ -81,6 +88,8 @@ class GuiTasker:
                 self._gui_main_win.update_idletasks()
 
         t_delta      = time.time() - timer_overall
+        if self._profiler is not None:
+            self._profiler.stop(t_delta)
         if t_delta > GUI_TASKER_TIME_D_UNTIL_BURN:
             log_throttled(logger, logging.WARNING, 'gui_tasker_overload',
                           self._logTag + f"overload, loop took {round(t_delta, 2)} s")

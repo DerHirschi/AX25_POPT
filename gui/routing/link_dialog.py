@@ -8,6 +8,8 @@ from ax25.ax25_netrom.codec import is_valid_call, norm_call
 from cfg.popt_config import POPT_CFG
 from core.routing.config import getNew_link_cfg, normalize_link, norm_alias, LOCAL_LINK_TYPES
 from fnc.str_fnc import get_strTab
+from gui.routing.common import param_tip
+from gui.routing.param_tips import link_key
 from gui.routing.port_model import routing_ports, running_ports
 
 TYPE_CHOICES = [
@@ -61,25 +63,35 @@ class LinkDialog(tk.Toplevel):
 
         def label(text):
             nonlocal row
-            ttk.Label(frm, text=text).grid(row=row, column=0, sticky='w', pady=2, padx=(0, 8))
+            widget = ttk.Label(frm, text=text)
+            widget.grid(row=row, column=0, sticky='w', pady=2, padx=(0, 8))
+            return widget
 
-        label(s('rt_lbl_call'))
+        def tip(field, *widgets):
+            param_tip(link_key(field, local_only), *widgets)
+
+        lbl = label(s('rt_lbl_call'))
         self._call = tk.StringVar(self, value=data['call'])
-        ttk.Entry(frm, textvariable=self._call, width=12).grid(row=row, column=1, sticky='w')
+        entry = ttk.Entry(frm, textvariable=self._call, width=12)
+        entry.grid(row=row, column=1, sticky='w')
+        tip('call', lbl, entry)
         row += 1
-        label('Alias:')
+        lbl = label('Alias:')
         self._alias = tk.StringVar(self, value=data['alias'])
-        ttk.Entry(frm, textvariable=self._alias, width=8).grid(row=row, column=1, sticky='w')
+        entry = ttk.Entry(frm, textvariable=self._alias, width=8)
+        entry.grid(row=row, column=1, sticky='w')
+        tip('alias', lbl, entry)
         row += 1
-        label(s('rt_lbl_type'))
+        lbl = label(s('rt_lbl_type'))
         self._typ = ttk.Combobox(frm, state='readonly', width=44, values=[s(t[1]) for t in self._choices])
         codes = [t[0] for t in self._choices]
         default = codes.index('N') if 'N' in codes else 0
         self._typ.current(codes.index(data['typ']) if data['typ'] in codes else default)
         self._typ.grid(row=row, column=1, columnspan=3, sticky='w')
         self._typ.bind('<<ComboboxSelected>>', lambda _e: self._update_state())
+        tip('typ', lbl, self._typ)
         row += 1
-        label('Port:')
+        lbl = label('Port:')
         port_values = [f'{pid}: {name} ({typ})' for pid, (name, typ) in sorted(ports.items())]
         self._port = ttk.Combobox(frm, state='readonly', width=30, values=port_values)
         ids = sorted(ports)
@@ -89,38 +101,51 @@ class LinkDialog(tk.Toplevel):
             self._port.current(0)
         self._port.grid(row=row, column=1, columnspan=3, sticky='w')
         self._port.bind('<<ComboboxSelected>>', lambda _e: self._update_state())
+        tip('port_id', lbl, self._port)
         row += 1
-        label(s('rt_lbl_digis'))
+        lbl = label(s('rt_lbl_digis'))
         self._digis = tk.StringVar(self, value=' '.join(data['digis']))
-        ttk.Entry(frm, textvariable=self._digis, width=20).grid(row=row, column=1, columnspan=2, sticky='w')
+        entry = ttk.Entry(frm, textvariable=self._digis, width=20)
+        entry.grid(row=row, column=1, columnspan=2, sticky='w')
+        tip('digis', lbl, entry)
         row += 1
         self._axip_frame = ttk.LabelFrame(frm, text=s('rt_lbl_axip'), padding=4)
         self._axip_frame.grid(row=row, column=0, columnspan=4, sticky='ew', pady=4)
-        ttk.Label(self._axip_frame, text=s('rt_lbl_axip_host')).grid(row=0, column=0, padx=2)
+        lbl = ttk.Label(self._axip_frame, text=s('rt_lbl_axip_host'))
+        lbl.grid(row=0, column=0, padx=2)
         self._axip_ip = tk.StringVar(self, value=data['axip_ip'])
         self._axip_ip_entry = ttk.Entry(self._axip_frame, textvariable=self._axip_ip, width=22)
         self._axip_ip_entry.grid(row=0, column=1, padx=2)
-        ttk.Label(self._axip_frame, text=s('rt_lbl_axip_port')).grid(row=0, column=2, padx=2)
+        tip('axip_ip', lbl, self._axip_ip_entry)
+        lbl = ttk.Label(self._axip_frame, text=s('rt_lbl_axip_port'))
+        lbl.grid(row=0, column=2, padx=2)
         self._axip_port = tk.StringVar(self, value=str(data['axip_port'] or ''))
         self._axip_port_entry = ttk.Entry(self._axip_frame, textvariable=self._axip_port, width=7)
         self._axip_port_entry.grid(row=0, column=3, padx=2)
+        tip('axip_port', lbl, self._axip_port_entry)
         ttk.Label(self._axip_frame, text=s('rt_hint_axip_empty')).grid(row=1, column=0, columnspan=4, sticky='w',
                                                                         padx=2)
         row += 1
         self._hidden = tk.BooleanVar(self, value=data['hidden'])
-        ttk.Checkbutton(frm, text=s('rt_chk_hidden'), variable=self._hidden).grid(
-            row=row, column=0, columnspan=4, sticky='w')
+        hidden = ttk.Checkbutton(frm, text=s('rt_chk_hidden'), variable=self._hidden)
+        hidden.grid(row=row, column=0, columnspan=4, sticky='w')
+        tip('hidden', hidden)
         row += 1
         self._constatus = tk.BooleanVar(self, value=data.get('constatus', True))
         self._constatus_cb = ttk.Checkbutton(frm, text=s('rt_chk_constatus'), variable=self._constatus)
         self._constatus_cb.grid(row=row, column=0, columnspan=4, sticky='w')
+        tip('constatus', self._constatus_cb)
         row += 1
         self._enabled = tk.BooleanVar(self, value=data['enabled'])
-        ttk.Checkbutton(frm, text=s('rt_chk_enabled'), variable=self._enabled).grid(row=row, column=0, sticky='w')
+        enabled = ttk.Checkbutton(frm, text=s('rt_chk_enabled'), variable=self._enabled)
+        enabled.grid(row=row, column=0, sticky='w')
+        tip('enabled', enabled)
         row += 1
-        label('Info:')
+        lbl = label('Info:')
         self._info = tk.StringVar(self, value=data['info'])
-        ttk.Entry(frm, textvariable=self._info, width=44).grid(row=row, column=1, columnspan=3, sticky='w')
+        entry = ttk.Entry(frm, textvariable=self._info, width=44)
+        entry.grid(row=row, column=1, columnspan=3, sticky='w')
+        tip('info', lbl, entry)
         row += 1
         # export filter: links whose destinations are never announced on this link
         exp = ttk.LabelFrame(frm, text=s('rt_lbl_export_filter'), padding=4)
@@ -135,6 +160,7 @@ class LinkDialog(tk.Toplevel):
             if call in data.get('no_export_via', []):
                 self._export.selection_set(index)
         self._export.pack(fill=tk.X, pady=2)
+        tip('no_export_via', self._export)
         if not calls:
             ttk.Label(exp, text=s('rt_hint_export_no_links')).pack(anchor='w')
         row += 1
@@ -151,6 +177,7 @@ class LinkDialog(tk.Toplevel):
             if call in data.get('no_transit_with', []):
                 self._transit.selection_set(index)
         self._transit.pack(fill=tk.X, pady=2)
+        tip('no_transit_with', self._transit)
         if not t_calls:
             ttk.Label(tra, text=s('rt_hint_export_no_links')).pack(anchor='w')
         row += 1

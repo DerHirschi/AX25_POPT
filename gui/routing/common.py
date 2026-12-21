@@ -8,8 +8,9 @@ from cfg.popt_config import POPT_CFG
 from core.routing.constants import rtt2qual
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_tables import bind_deselect
-from gui.gui_classes.guiCL_tooltip import Tooltip, tip_colors   # shared tooltip (PRIO 40); routing users import it here
+from gui.gui_classes.guiCL_tooltip import Tooltip, HeadingTip, tip_colors   # shared tooltip (PRIO 40); routing users import it here
 from gui.gui_classes.tooltip_model import tip_position
+from gui.routing.param_tips import tip as param_tip_text
 from gui.routing.status_model import link_state
 
 # State colours (light theme, dark theme). Colour is never the only signal: every
@@ -32,6 +33,18 @@ LINK_STATE_TAG = {'up': 'up', 'static': 'static', 'connecting': 'wait', 'down': 
 def get_str(key: str) -> str:
     """Routing GUI texts from the PoPT string table (cfg/string_tab_routing.py)."""
     return get_strTab(key, POPT_CFG.get_guiCFG_language())
+
+
+def param_tip(key: str, *widgets):
+    """Tooltip from the router parameter reference (core/routing/param_doc) on each widget; the text is
+    read when the tip opens, so it follows a language change. Unknown key: no tip."""
+    for widget in widgets:
+        Tooltip(widget, lambda: param_tip_text(key, POPT_CFG.get_guiCFG_language()))
+
+
+def heading_tips(table, keys: dict):
+    """Parameter tooltips on the column headings of a SortableTree: {column: parameter key}."""
+    return HeadingTip(table.tree, lambda col: param_tip_text(keys.get(col, ''), POPT_CFG.get_guiCFG_language()))
 
 
 def is_dark(widget) -> bool:

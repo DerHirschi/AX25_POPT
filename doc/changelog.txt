@@ -503,12 +503,22 @@ Neu:
   bzw. Ziel sind.
 - Oberfläche: Einheitliche Tooltips (auch über die Tastatur, im dunklen Thema gut lesbar) und ein „?“-Knopf
   für längere Hilfe; zuerst im Routing-Fenster.
+- Routing-Fenster: Jedes Feld der Konfiguration (Node, Parameter, Autorouting, Export, IP), der Prüfung, des
+  Debug-Logs und des Link-Dialogs erklärt sich im Tooltip: Kurztext, Bereich, Standard und Einheit. Auch die
+  Spaltenköpfe der Link-, Stations-, Routen- und ARP-Tabellen haben Tooltips. Die Texte stammen aus der neuen
+  Parameter-Referenz, in Deutsch und Englisch; andere Sprachen sehen Englisch.
 - Verbindungsdialog: Die Adressliste behält höchstens die letzten 100 Einträge, die ältesten fallen heraus.
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 - Routing-Fenster, Betrieb › Circuits: Die Spalte „Richtung“ heißt jetzt „Aufbau“ und zeigt „ausgehend“
   (von uns aufgebaut) bzw. „eingehend“ (vom Partner) statt „aus“/„ein“, das wie „ausgeschaltet“ gelesen wurde.
   Ein Tooltip auf dem Spaltenkopf erklärt das.
+  Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt. Das Abschlussbild
+  zeigt die längste noch offene Wartezeit aller Schritte. Es sieht jetzt aus wie das Startbild: PoPT-Logo,
+  kein Fensterrahmen mehr (der zeigte nur ein leeres Programm-Symbol), bleibt im Vordergrund. Auch das Startbild
+  hat keinen Rahmen mehr.
+- Einstellungen › Allgemein: neues Feld „Verbindungen trennen, max. (s)“ (0–120 s, Standard 10). So lange
+  wartet PoPT beim Beenden auf das saubere Trennen, danach trennt es hart; 0 = sofort hart. Gilt ohne Neustart.
 Fixes:
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
