@@ -798,6 +798,12 @@ Neu:
   seit 2025 auskommentierte Punkt „FWD Starten“ (Reverse-Forward im aktuellen Kanal) kommt nicht zurück: Den
   Reverse startet PoPT bei verbundenen Partnern selbst.
 Fixes:
+- Gesamtsystem-Schema, Digipeater: Der Kasten „DIGI“ und seine Leitung wurden nur bei L3-Digi-Verkehr (verwaltet)
+  aktiv, bei L2-Digi (Frame nur wiederholen) blieben beide dunkel. Jetzt leuchten sie auch, wenn der Port in den
+  letzten 10 s Frames wiederholt hat, und zwar nur die Leitung zum Port des Verkehrs. „aktiv“ zeigt bei L2 die
+  wiederholten Frames der letzten Minute (z. B. „aktiv 12/min“), L3 wie bisher die Anzahl der Verbindungen. Neu
+  zeigt der Kasten den Modus je Port (L2, L3 oder L2+L3); ohne Verkehr den Modus der eingeschalteten
+  Digi-Stationen.
 - Gesamtsystem-Schema: Der Kasten „CLI / NODE“ zählte ausgehende Link-Verbindungen (Link Setup des Routings),
   Verbindungen vom Sysop-Terminal und andere ausgehende Verbindungen ohne Nutzer als „User“ und stand dann
   dauerhaft auf aktiv. Jetzt zählen nur echte Sitzungen am Node bzw. CLI (auch über NET/ROM ankommende);
