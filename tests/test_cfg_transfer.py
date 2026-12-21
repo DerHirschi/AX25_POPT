@@ -745,6 +745,32 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
             self.assertEqual(data['aprs_msg_pool']['bulletin'], [('local', 'bln')])
             self.assertEqual(data['aprs_msg_pool']['message'], [])
 
+    def test_mh_runtime_and_rx_dir(self):
+        # central tables (cfg/schema): mh_cfg alarm history and last_alive are runtime data (not exported,
+        # the local ones stay); ft_cfg.rx_dir is a local field that is not even exported (R17 SOLL-5)
+        os.chdir(self._tmp.name)
+        mh = dict(self.src.get_CFG_MH(), dx_alarm_hist=['MD6HIS'], last_alive=1234, parm_distance_alarm=77)
+        self.src.set_CFG_MH(mh)
+        self.src.set_ft_cfg(dict(self.src.get_ft_cfg(), rx_dir='src_dir'))
+        doc = T.build_export(self.src, sections=['general'])
+        os.chdir(self._dst_tmp.name)
+        self.assertFalse({'dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive'} & set(doc['sections']['general']['mh_cfg']))
+        self.assertNotIn('rx_dir', doc['sections']['general']['ft_cfg'])
+        self.dst.set_CFG_MH(dict(self.dst.get_CFG_MH(), dx_alarm_hist=['MD7LOC'], last_alive=99))
+        self.dst.set_ft_cfg(dict(self.dst.get_ft_cfg(), rx_dir='dst_dir'))
+        doc = T.loads_export(T.dumps_export(doc))
+        doc['sections']['general']['mh_cfg']['last_alive'] = 0          # a hand-made file
+        doc['sections']['general']['ft_cfg']['rx_dir'] = 'foreign_dir'
+        for mode in T.MODES:
+            with self.subTest(mode):
+                result = T.apply_import(self.dst, doc, modes={'general': mode}, sections=['general'], backup=False)
+                got = self.dst.get_CFG_MH()
+                self.assertEqual((got['dx_alarm_hist'], got['last_alive'], got['parm_distance_alarm']),
+                                 (['MD7LOC'], 99, 77))
+                self.assertEqual(self.dst.get_ft_cfg()['rx_dir'], 'dst_dir')
+                self.assertIn('ft_cfg.rx_dir', result['kept_local'])
+        os.chdir(self._tmp.name)
+
     def test_old_runtime_subkeys_in_import_stay_out(self):
         doc = T.loads_export(self.text_full)
         doc['sections']['aprs']['aprs_ais']['aprs_msg_pool'] = {'message': [('old', 'msg')]}

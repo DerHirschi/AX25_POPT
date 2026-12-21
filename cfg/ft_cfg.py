@@ -51,7 +51,7 @@ activity_timeout_s  a transfer (RX and TX) without any progress for this long is
 bin_tx_ok_line      #BIN# sender: 'BIN-TX OK #<crc>' line at the end ('on' / 'off' / 'auto': not to
                     stations of type BBS/NODE/... in the user DB; Anhang A1.5)
 rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
-                    Machine-local: not part of the config export/import (cfg_transfer RUNTIME_SUBKEYS)
+                    Machine-local: not exported, an import keeps it (cfg/schema LOCAL_FIELDS, cfg_transfer NOT_EXPORTED_SUBKEYS)
 
 Allow everything (user decision N48): set ft_cfg.rx_policy = 'always' locally (ft_cfg is a local-only
 section, not writable by PRP-Admin / web; until the settings tab: config export/import)
