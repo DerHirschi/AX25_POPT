@@ -256,6 +256,15 @@ Neu:
   auf „…“. Englisch „Paste“ statt „Past“ und „input“ statt „Prescription window“. In den anderen Sprachen fehlende
   oder falsche Menütexte ergänzt (u. a. User-Datenbank, Spanisch). Die Rechtsklick-Menüs von QSO, Eingabe und
   Monitor zeigen dieselben Texte.
+- Portgruppen-Fenster: Texte der Sendemodi und Gründe an das Verhalten angepasst (gegengelesen von DEV-AX25), z.
+  B. „wer zuletzt am schnellsten hörte“, „beibehalten (Link aktiv)“, „Station fest zugeordnet“, „Kopien-Fenster
+  (ms)“. Steht als Grund „Primärport“, obwohl ein anderer Sendemodus gewählt ist, heißt es jetzt „Primärport
+  (Rückfall)“ (noch nichts gehört oder der gewählte Port kann nicht senden). Die Spalte „zuerst“ hat einen
+  Tooltip.
+- Übersetzungen: Portgruppen-Fenster, Sperren im Routing-Fenster und die neuen Menüs gibt es jetzt in allen
+  Sprachen von PoPT (Niederländisch, Französisch, Tschechisch, Polnisch, Portugiesisch, Italienisch, Russisch,
+  Ukrainisch, Spanisch; maschinell übersetzt). Das Fenster „Dual-Port Monitor“ heißt jetzt „Portgruppen-Monitor“,
+  in allen Sprachen.
 - Sicherheit: neue Dienste für Webinterface (BBS-Web, System-Web), BBS-Login und Meshtastic-Textbrücke.
   Sie erscheinen mit Namen im Sicherheitsfenster, im Systemschema und in der Statistik; die Web-Dienste haben
   eine eigene Whitelist.
