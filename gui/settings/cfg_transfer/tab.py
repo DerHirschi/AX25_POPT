@@ -227,7 +227,9 @@ class ConfigTransferTab(ttk.Frame):
 
     def _refresh_rows(self, select=None):
         try:
-            self._rows = model.import_rows(POPT_CFG, self._doc, self._import_form)
+            get_handler = getattr(self._settings_win, 'get_popt_handler', None)
+            self._rows = model.import_rows(POPT_CFG, self._doc, self._import_form,
+                                           popt_handler=get_handler() if callable(get_handler) else None)
         except T.TransferError as e:
             self._rows = []
             self.errors = [('file', 'cfg_err_invalid', (str(e),))]

@@ -40,7 +40,9 @@ LOCAL_FIELDS = {
     'ext_process':  frozenset(('exe', 'conf', 'extra_args', 'gen', 'conf_mode', 'autostart', 'kiss_port')),
     'beacon_tasks': frozenset(('text_filename',)),                # a 'File' beacon sends the file on air
     'aprs_ais':     frozenset(('ais_host',)),
-    'mcast_cfg':    frozenset(('mcast_axip_list',)),
+    # addresses and which of them are fixed (sysop/SETAXIP): only together, else a fixed local address
+    # loses its protection against redirection (MULTICAST>CONFIG-8 a)
+    'mcast_cfg':    frozenset(('mcast_axip_list', 'mcast_fixed_add')),
     'bbs_main':     frozenset(('axip_add',)),                     # BBS forward via AXIP
     '1wire_cfg':    frozenset(('device_path',)),                  # goes into a file path (SECURITY-58 L5)
     'ft_cfg':       frozenset(('rx_dir',)),     # machine-local path: an import must not redirect received files
