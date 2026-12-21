@@ -45,6 +45,14 @@ Grundregeln
   bbs_login  BBS-Login im BOX-CLI               DEV-BBS (meist Funk, ip '')
   meshtastic Meshtastic-Textbrücke               DEV-Meshtastic (Node-IDs,
              keine IP: ip '', Absender im Detail node=, call=)
+  converse_tcp Converse-Host-Links über TCP     DEV-Converse (S2): ab Werk aus,
+             nur eingetragene Partner (sonst not_whitelisted), erste Zeile
+             über check_data(expect='text'), kein Passwort (TNN/conversd),
+             login_fail erst mit S4 (Nutzer-Clients).
+  aprs_srv   APRS-Server für Clients (TCP)      DEV-APRS (PRIO 74): ab Werk aus, nur
+             lesend, auch öffentliche Netze erlaubt (Notice srv_public).
+             login_fail warnt ab Werk; Fehlversuche bremsen über
+             login_wait_ip (S8), Sperre nur als Option im Regelwerk.
 
   Neue Dienste: Name in core/security/rules.py KNOWN_SERVICES eintragen
   (TCP-Dienste zusätzlich in TCP_SERVICES), sonst zeigt die GUI ihn nur
@@ -161,6 +169,27 @@ Grundregeln
       Fehler: Ausnahme (gezählt, gedrosselt geloggt) – der Aufrufer nimmt seine
       eigene Sperre oder lehnt ab, nie „keine Wartezeit“ (B-0318).
 
+  sec.call_allowed(port_id, call, kind='sabm', station='') -> str   (R39)
+      Allowlist je Port für eingehende Connects, ab Werk aus. Aufruf NACH der
+      Blockliste (gesperrt schlägt erlaubt). Rückgabe '' = annehmen,
+      'reject' = DM senden, 'ignore' = nichts senden (kind 'digi': beides
+      verwerfen; kind 'l4': beides = choked CONACK). kind: 'sabm' (Connect an
+      eigene Station/Routing-Alias, station = deren Call), 'digi' (fremder
+      Connect über den Port als Digi), 'l4' (NET/ROM-CONREQ, Port des
+      L3-Nachbarn, call = user_call). Einträge: MD7ABC-3 genau diese SSID,
+      MD7ABC alle SSIDs, Platzhalter * ? im Grundcall; ein '*' allein ist
+      verboten. Wirft nie; interner Fehler bei eingeschalteter Liste ergibt
+      die Aktion des Ports (B-0318). Logbuch-Zeile (je Port und Call einmal
+      in 60 s) und Ereignis 'call_not_allowed' (nur zählen, nie sperren)
+      schreibt call_allowed selbst. '' bei ausgeschaltetem System und bei
+      NullSecurity. Ausgehende Connects, laufende Verbindungen und UI-Frames
+      werden nie geprüft. Konfiguration security['port_allow'] (LOCAL_ONLY),
+      Admin: admin.port_allow_set/port_allow_add/port_allow_remove (mit Audit).
+
+  sec.port_allow_state(port_id) -> dict
+      {'on', 'action', 'calls' (Anzahl), 'stations', 'digi', 'netrom',
+      'refused' (seit Start)} für Portanzeige und CLI.
+
   sec.audit(service, action, call='', ip='', **detail)
       Audit-Kanal (A5): was ein Benutzer in einem Dienst getan hat, z. B.
       audit('web_sys', 'cfg_set', call=…, ip=…, path='security.rules').
@@ -222,7 +251,7 @@ Grundregeln
       Anlaufzeit (startup_grace_s), lokale Porttypen (Telnet, INTERN, TNC-Emus),
       bekannte Geräte (known: call, path, until). Geteilte Ports (shared_ports)
       und Mesh senken die Stärke. Fremde SSIDs nur mit foreign_ssid.
-      Konfig security.own_call_guard, measure ab Werk aus (GUI Reiter Regeln).
+      Konfig security.own_call_guard, measure ab Werk aus (GUI Reiter Regeln > System).
       Ausgabe nur Log (eine INFO-Zeile je call|path, dann höchstens stündlich)
       und snapshot()['own_call']; CLI SEC OWNCALL. AXIP-Hosts stehen schon im
       Weg nur als mask_host. O1b: solange gemessen wird, liegen Zähler und

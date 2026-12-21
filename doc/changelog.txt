@@ -1,9 +1,24 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- DX-Modus, Kern (Grundlage für PRIO 53): Kommt DX, kann PoPT den Funkkanal frei machen und danach genau den
+  Zustand von vorher zurückbringen. Die Einstellungen werden dabei nie geändert, und ein Neustart beendet den Modus.
+  Ab Werk schaltet nur der Nutzer ihn ein; bei DX-Alarm nur, wenn eingestellt. Er endet nach einem Nachlauf nach dem
+  DX-Alarm, spätestens nach 2 Stunden. Baken, Forward, NODES und Dateiübertragungen hängen sich nach und nach ein.
 - DX-Modus: Baken und APRS-Baken setzen auf den Ports im DX-Modus aus (Einstellung „Baken aus“, ab Werk an).
   Ein ausgefallener Termin wird nicht nachgeholt: Nach dem DX-Ende sendet jede Bake zu ihrem nächsten regulären
   Termin, es gibt keinen Bakenschwall. Eine APRS-Bake mit mehreren Ports sendet weiter auf den Ports ohne DX.
+- DX-Modus, AX.25-Teil: Ist der DX-Modus an einem Port aktiv und dort PacLen/MaxFrame für DX eingestellt, bekommen
+  neue Verbindungen höchstens diese Werte, auch im EAX.25-Fenster. Kleinere eigene Werte (Station, Benutzer) bleiben.
+  Laufende Verbindungen behalten ihre Werte; Pipes und der TNC2-Emulator sind ausgenommen.
+  ACHTUNG, Funkverhalten geändert (nur bei eingeschaltetem DX-Modus).
+- Sicherheit: Allowlist je Port für eingehende Verbindungen (ab Werk aus). Ist sie an, nimmt der Port
+  Connects nur von eingetragenen Rufzeichen an (mit SSID genau diese, ohne SSID alle, Platzhalter * ?).
+  Die Blockliste hat Vorrang; ausgehende Verbindungen und Baken sind nie betroffen. Abgewiesene Connects
+  stehen im Logbuch und im Sicherheits-Ereignislog. Grundlage im Sicherheitssystem; Anschluss an Port,
+  Digi und NET/ROM folgen. Bedienung: Sicherheitsfenster, Reiter „Calls“ > „Allowlist je Port“ (Ein/Aus,
+  andere abweisen oder ignorieren, Digi, NET/ROM, nur für bestimmte eigene Stationen, Einträge) und
+  CLI SEC ALLOW. Der Reiter „Lage“ zeigt, an wie vielen Ports die Liste gilt und wie oft sie abwies.
 - DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
   Nur zum Ansehen, aktualisiert alle 2 s.
   - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
@@ -30,6 +45,9 @@ Neu:
 - Node-CLI: neue TNN-Befehle TIME (Datum und Uhrzeit des Knotens, Ortszeit und UTC) und TALK <Rufzeichen>
   <Text> (eine Zeile an einen anderen Nutzer des Knotens, wie CH, aber nach Rufzeichen). Beide stehen in den
   Rechtestufen basic und extended.
+- Sicherheitsfenster: Der Reiter „Regeln“ scrollt nicht mehr. Er hat drei Unterreiter: „Regeln und Sperrzeit“,
+  „Schutz und Freigaben“ und „System (eigene Calls, Ein/Aus)“. Speichern und Verwerfen gelten für alle drei.
+  Die Messung „Eigene Calls von fremden Stationen“ steht unter Regeln > System.
 - Sicherheitssystem: neue Ereignisart „PRP-UI: falsche Signatur“ (prp_ui_bad_tag) für PRP über UI. Sie wird gezählt
   (Gruppe Login), löst aber keine Regel und keine Sperre aus.
 - Sicherheitssystem: Login-Bremse je IP-Adresse (`login_wait_ip`). Wer von einer Adresse viele Rufzeichen oder
@@ -60,6 +78,32 @@ Neu:
   beim Darüberfahren; der PN-Weg ist eine Auswahl mit Text statt 0/1/2. Die Mail-Nummer (MID) wird nur noch
   nach einer Rückfrage gesetzt, weil das sofort wirkt. Reiter „Ports“: eine Zeile je Funkport statt eines
   Unterreiters je Port, mit den erlaubten Bereichen.
+- PRP über UI (ab Werk aus): Zwei PoPT-Stationen tauschen kurze Befehle und Antworten ohne Verbindung aus, je
+  ein UI-Frame. Kopf und Inhalt sind für alle lesbar; ein Prüfwert (HMAC) belegt nur, wer gesendet hat. Den
+  Schlüssel je Stationspaar trägt man an beiden Stationen selbst ein (Einstellungen › PRP, Abschnitt „PRP über
+  UI“, mit „Neuer Schlüssel“); er wird nie gesendet, auch nicht per PRP-Admin. Eine wiederholte oder
+  aufgezeichnete Anfrage wird nicht noch einmal ausgeführt. Gesendet wird nur, wenn auf dem Kanal eine Weile
+  niemand anderes gesendet hat, in kleinen Bursts mit festen Obergrenzen (mindestens 3 s Ruhe, höchstens 7
+  Frames je Burst und 30 je Minute und Port); die Sendeart (zurückhaltend, normal, zügig) ist einstellbar. Der
+  Monitor zeigt diese Frames lesbar an. Noch ohne Dienst: der erste (Fern-GPIO) folgt. Beschreibung:
+  doc/protokolle/prp.md, Anhang B.
+- Statistik: Die Kennzahl-Kacheln passen sich der Fensterbreite an (mehr Spalten, flacher). Die Übersicht passt
+  so auch bei 1280×720 ohne abgeschnittene Teile ins Fenster.
+- Statistik, Bereich APRS: neue Ansicht „Nachrichten & Baken“. Sie zeigt gesendete und empfangene Nachrichten,
+  Bestätigungen, Ablehnungen, unbeantwortete und neu gesendete Nachrichten je Stunde, die Bestätigungsquote,
+  die noch offenen Nachrichten und die gesendeten Baken.
+- Neues Fenster „Routen-Audit“ (erster Teil): Es zeigt alle bekannten AX.25-Wege zu Stationen, gehört und
+  aus der Verbindungshistorie, mit Port, zuletzt gehört, Zahl der Connects und wie viele davon gelungen sind
+  (mindestens 30 s mit Daten). Ein Klick auf einen Weg zeigt ihn als Kette (Ich ─ Digi ─ … ─ Station) mit
+  seinen Connects. Filter nach Port und Rufzeichen; Export als CSV, Rufzeichen dabei nur auf Wunsch, sonst
+  als „Station 1, 2 …“. Das Fenster zeigt nur und ändert nichts. APRS-, NET/ROM- und BBS-Wege sowie
+  Verbesserungsvorschläge folgen.
+- Statistikfenster, Bereich „Ereignisse“: Jetzt melden sich auch BBS-Forward (Abbrüche, keine Verbindung,
+  Fehler, abgelehnte Mails je Partner), Dateiübertragung (Abbrüche und Fehler), externe Programme (Abstürze,
+  Startfehler, Neustarts), die Automatik (Sendebremse, fehlgeschlagene Aktionen) und APRS (I-Gate-Sendegrenze,
+  Digi-Schleifen, unlesbare Pakete, nur als Anzahl). Diese Bereiche zählen je Stunde, die Liste zeigt eine
+  Zeile je Stunde. Neu: Filter nach Art, Export der gefilterten Liste als CSV, und ein Doppelklick (oder
+  Rechtsklick › Bereich öffnen) springt ins passende Fenster, z. B. bei einer Sperre ins Security Center.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
@@ -106,6 +150,15 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: DX-Modus (PRIO 53): Auf Ports im DX-Modus fällt die MAIL-Bake aus; ihr Takt läuft weiter, nach
+  dem Ende wird nichts nachgeholt. Der Forward auf diesen Ports ruht, bis der DX-Modus endet.
+- BBS: Netzdaten (PRIO 58c, Teil 1): Die BBS merkt sich aus den R:-Zeilen empfangener Mails, welche Boxen
+  einander Post zustellen und wie lange das dauert, und über welchen Partner die Post einer Box bei uns
+  ankommt. Mitgehörte Mails zählen nur für die Wege zwischen den Boxen. Es wird nichts gesendet; die Daten
+  bleiben 400 Tage. Die Partnervorschläge darauf folgen in den Einstellungen.
+- BBS: Forward-Partner: Ein Timeout für tote Verbindungen von 0 Minuten schaltete die Prüfung ganz ab. Ein
+  Partner, der die Verbindung hält und schweigt, blockierte damit den Port auf Dauer. 0 (oder weniger) gilt
+  jetzt als 5 Minuten und wird beim Laden so gespeichert, mit einem Hinweis im Log; die Untergrenze ist 1 Minute.
 - BBS: Dauerbetrieb: Scheitert ein Teilschritt der BBS-Zeitaufgaben dauerhaft (z. B. der Mail-Import),
   laufen die übrigen weiter; vorher konnte so der Forward still stehen bleiben. Der Fehler steht mit dem
   Namen des Schritts im Log.
@@ -1146,8 +1199,9 @@ Fixes:
   KISS-TCP mit wachsender Wartezeit neu, die Verbindungen bleiben stehen. Fehler auf dem Weg zu einer Gegenstelle
   (ICMP, Netz kurz weg) verwerfen nur das eine Frame und öffnen nichts neu. Das gilt für jede ICMP-Meldung, die
   jemand fälschen könnte, und auch für eine Gegenstelle mit ungeeigneter Adresse. Bei unbekannten Fehlern öffnet
-  AXIP erst neu, wenn eine Minute lang kein Senden und kein Empfangen geklappt hat. Die eigene Adresse wird bei
-  jedem Öffnen neu ermittelt.
+  AXIP erst neu, wenn eine Minute lang kein Senden bzw. kein Empfangen geklappt hat (Senden und Empfangen getrennt
+  betrachtet). Die eigene Adresse wird bei jedem Öffnen neu ermittelt, und alle 30 s prüft AXIP, ob die gebundene
+  Adresse noch zum Rechner gehört (feste Adresse nach Zwangstrennung, neue DHCP-Adresse); wenn nicht, öffnet es neu.
 - AXIP fragt Hostnamen von Gegenstellen nicht mehr bei jedem Frame im DNS nach. Bisher hing bei einem langsamen
   Namensdienst der ganze Port, auch der Empfang. Jetzt merkt sich AXIP die Adresse 5 Minuten lang, einen
   Fehlschlag 1 Minute lang. Die erste Abfrage läuft im Hintergrund, bis dahin wiederholt L2 das Frame.

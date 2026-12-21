@@ -115,6 +115,8 @@ class GuiUtilities:
                                          variable=view_mode.menubar_var, command=view_mode.apply_menu_vars)
                 else:
                     key, action = item[0], item[1]
+                    if not mb.available(action):
+                        continue
                     menu.add_command(label=mb.label(key, self._getTabStr), command=actions[action],
                                      accelerator=item[2] if len(item) > 2 else '')
             menubar.add_cascade(label=mb.label(head, self._getTabStr), menu=menu, underline=0)
@@ -153,6 +155,7 @@ class GuiUtilities:
             'system_schema':         lambda: win('system_schema'),              # SY2
             'converse_win':          lambda: tm.open_converse_win(),            # DEV-Converse window
             'statistic':             lambda: win('PortStat'),
+            'route_audit':           lambda: win('route_audit'),                # PRIO 73 (DEV-Statistik)
             'port_group_monitor':    lambda: win('dualPort_monitor'),
             'prp_admin':             lambda: win('prp_admin'),
             'mesh_chat':             lambda: win('mesh_chat'),                  # Meshtastic console
@@ -183,6 +186,7 @@ class GuiUtilities:
             'wizard_tnn':            self._open_tnn_wizard,
             'port_group':            lambda: win('port_group'),                 # PRIO 12 / PG-4
             'dama_diag':             lambda: win('dama_diag'),                  # PRIO 46
+            'dx_mode':               lambda: win('dx_mode'),                    # PRIO 53 (DEV-Plan-Automation)
             'right_level_editor':    lambda: win('right_level_editor'),
             'security':              lambda: tm.open_security_win(),            # tab Calls: was 'Block List'
             'keybinds':              lambda: sett('keybinds'),

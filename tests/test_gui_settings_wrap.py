@@ -105,7 +105,7 @@ class TestFlowAndScroll(_Tk):
 
 
 class TestPortTab(_Tk):
-    def make_tab(self, width):
+    def make_tab(self, width, height=600):
         import tkinter as tk
         from tkinter import ttk
         from types import SimpleNamespace
@@ -130,16 +130,30 @@ class TestPortTab(_Tk):
         from gui.settings.guiPortSettings import PortSetTab
         top = tk.Toplevel(self.root)
         self.addCleanup(top.destroy)
-        top.geometry(f'{width}x600+0+0')
+        top.geometry(f'{width}x{height}+0+0')
+        self.top = top
         nb = ttk.Notebook(top)
         nb.pack(fill='both', expand=True)
         tab = PortSetTab(main, POPT_CFG._config['port_cfgs'][1], nb, 1)
         nb.add(tab.tab, text='Port 1')
         tab._vars['p_expert'].set(True)
         tab._show_proto_expert()
+        tab._inner_nb.select(1)         # EAX.25 / DAMA: the expert groups are on their own tab
         for _ in range(3):
             top.update()
         return tab
+
+    def test_main_frame_does_not_scroll(self):
+        """ user rule 21.12.: port tab with the expert groups open, every inner tab, at the room the settings
+        window leaves at 1280x720 and 1536x810 (minus side tabs and buttons) - nothing to scroll, nothing cut """
+        from gui.gui_classes import guiCL_fit
+        for width, height in ((1280 - 216, 720 - 150), (1536 - 216, 810 - 150)):
+            tab = self.make_tab(width, height)
+            rows = []
+            for path in guiCL_fit.each_tab(self.top):
+                rows += [(width, path, row) for row in guiCL_fit.overflow(self.top)]
+            self.assertEqual(rows, [])
+            self.assertEqual(tab._proto_flow.columns() >= 2, True, width)
 
     def check_fits(self, width):
         tab = self.make_tab(width)

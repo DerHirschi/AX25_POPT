@@ -108,8 +108,12 @@ class TestDeadConnTimeout(unittest.TestCase):
         self.assertEqual(1, c._ax25_conn.disco)
         self.assertEqual(1, c._bbs.calls.count('end_fwd_conn'))
 
-    def test_zero_disables_timeout(self):
+    def test_zero_means_default_5_min(self):
+        # KOORDINATION decision: 0 no longer switches the timeout off (a silent partner blocked the port for good)
         c = _conn(2, idle_s=10 ** 6, dead_min=0)
+        c._check_conn_timeout()
+        self.assertTrue(c._closed)
+        c = _conn(2, idle_s=4 * 60, dead_min=0)
         c._check_conn_timeout()
         self.assertFalse(c._closed)
 

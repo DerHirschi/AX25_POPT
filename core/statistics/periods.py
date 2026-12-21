@@ -28,6 +28,16 @@ def period(name: str, now: float = None):
     return start.timestamp(), end
 
 
+
+def month_range(year: int, month: int):
+    """ Calendar month in local time: (start, end) epoch seconds, end exclusive (first second of the next
+    month). month 1..12, else ValueError. """
+    if not 1 <= int(month) <= 12:
+        raise ValueError(f'month {month!r} not in 1..12')
+    start = datetime(int(year), int(month), 1)
+    end = datetime(int(year) + (month == 12), 1 if month == 12 else int(month) + 1, 1)
+    return start.timestamp(), end.timestamp()
+
 def auto_resolution(start: float, end: float, oldest: dict = None) -> str:
     """ Finest resolution with at most MAX_POINTS buckets that still has data at start
     (oldest: {resolution: oldest epoch second} from the provider's coverage()). """
