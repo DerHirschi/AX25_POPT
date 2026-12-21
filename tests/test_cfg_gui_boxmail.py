@@ -26,6 +26,20 @@ class BoxmailSwitchTest(unittest.TestCase):
         self.assertEqual((entry['type'], entry['remote']), ('bool', False))
 
 
+class StatusBarSizeTest(unittest.TestCase):
+    # GUI>CONFIG-17: upper and lower status bar, font size and padding, default as before
+    def test_defaults_and_schema(self):
+        from cfg.schema.gui import STAT_BAR_PAD_RANGE, STAT_BAR_SIZE_RANGE
+        gui = getNew_maniGUI_parm()
+        for where in ('top', 'bottom'):
+            size, pad = 'gui_parm_stat_bar_%s_size' % where, 'gui_parm_stat_bar_%s_pad' % where
+            self.assertEqual((gui[size], gui[pad]), (9, 0))
+            self.assertEqual(S.find('gui_main_parm.' + size)['range'], STAT_BAR_SIZE_RANGE)
+            self.assertEqual(S.find('gui_main_parm.' + pad)['range'], STAT_BAR_PAD_RANGE)
+            self.assertFalse(S.find('gui_main_parm.' + size)['remote'])
+            self.assertFalse(S.validate('gui_main_parm.' + size, 30)[0])
+
+
 class BoxmailNotExportedTest(TmpDataDirMixin, unittest.TestCase):
     def test_export_leaves_boxmail_out(self):
         cfg = Main_CFG()

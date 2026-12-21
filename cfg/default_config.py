@@ -551,6 +551,13 @@ def getNew_maniGUI_parm():
         #################
         # Box mail list: keep mail lists and mails a remote box prints in the QSO window (DEV-GUI, GUI>CONFIG-15)
         gui_parm_boxmail_on         = True,
+        #################
+        # Status bars: font size (pt) and padding top/bottom (px), upper AX25StatusFrame and lower
+        # ConnStatusBar (DEV-GUI, GUI>CONFIG-17; default as before)
+        gui_parm_stat_bar_top_size      = 9,
+        gui_parm_stat_bar_top_pad       = 0,
+        gui_parm_stat_bar_bottom_size   = 9,
+        gui_parm_stat_bar_bottom_pad    = 0,
     )
 
 
