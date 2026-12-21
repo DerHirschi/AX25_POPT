@@ -47,7 +47,7 @@ nach der Protokollbeschreibung und nimmt beim Empfang auch die Form des Linux-Tr
 |---|---|---|---|
 | S1 | Checksum | The protocol description includes the channel number; the Linux 6pack driver leaves it out. On channel 0 both agree | **Sends per the protocol description** and **accepts both forms on receive**. It counts which form matched (statistic `cs_linux`) |
 | S2 | Timing | Linux resynchronises after 1.5 s in synchronous operation | PoPT resynchronises after 3 s. The keep-alive command goes out every 0.5 s |
-| S3 | Ring of several TNCs | The protocol allows several TNCs on one ring | **Not available yet.** Several TNCs as one PoPT port per channel (multi-channel) is only a sketch, awaiting approval. Today: one TNC per port; TXD, persistence, slot and full duplex apply to the whole link |
+| S3 | Ring of several TNCs | The protocol allows up to 8 TNCs on one ring | **Not available yet.** Several TNCs as one PoPT port per channel (multi-channel) is only a sketch, awaiting approval. Today: one TNC per port; TXD, persistence, slot and full duplex apply to the whole link |
 
 ## 4. Configuration keys (port)
 
