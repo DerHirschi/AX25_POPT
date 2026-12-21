@@ -30,7 +30,7 @@ class TestConnHistSchema(unittest.TestCase):
     def test_created_on_start_with_indexes(self):
         db = make_memory_db(with_data=False)
         db.db.conn.execute("DROP TABLE ConnHistory")
-        with self.assertLogs('PoPT', 'WARNING'):
+        with self.assertLogs('PoPT', 'INFO'):
             db.check_tables_exists('conn_hist')
         conn = db.db.conn
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE tbl_name='ConnHistory'")}
