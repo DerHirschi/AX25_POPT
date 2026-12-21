@@ -28,6 +28,8 @@ from datetime import datetime
 from cfg.logger_config import logger
 from cfg.notify_cfg import REPORT_TOPIC_DEFAULT as TOPIC_DEFAULT, clean_topic, normalize_report_cfg  # noqa: F401
 from core.notify.targets import mask_ips
+# one calendar for all statistics (DEV-Statistik 4fccd6d4): (start, end) local time, end exclusive
+from core.statistics.periods import month_range  # noqa: F401  (public here as before)
 
 LINE_MAX    = 79
 SIZE_MAX    = 6144              # bytes; about 50 s forward on 1200 Bd
@@ -128,13 +130,6 @@ _TXT = {
 
 
 # ---------------------------------------------------------------- calendar
-def month_range(year: int, month: int) -> tuple:
-    """ (start, end) of a calendar month in local time, as epoch seconds """
-    start = datetime(year, month, 1)
-    end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
-    return time.mktime(start.timetuple()), time.mktime(end.timetuple())
-
-
 def prev_month(dt: datetime) -> tuple:
     return (dt.year - 1, 12) if dt.month == 1 else (dt.year, dt.month - 1)
 
