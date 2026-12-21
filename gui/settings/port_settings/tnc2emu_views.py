@@ -112,19 +112,23 @@ class Tnc2EmuView:
         ttk.Label(frame, text=self._label('t2e_radio_port')).grid(row=0, column=0, sticky='w', pady=3)
         box = ttk.Combobox(frame, textvariable=var, values=list(radio_choices), state='readonly', width=22)
         box.grid(row=0, column=1, sticky='w', padx=(6, 18), pady=3)
-        box.bind('<<ComboboxSelected>>', self._changed)
+        box.bind('<<ComboboxSelected>>', lambda _e: (self._changed(), self._show_radio_hint()))
         self._entry(frame, 'channels', 0, 2, 4)
-        self._entry(frame, 'mycalls', 1, 0, 30)
+        self._radio_choices = list(radio_choices)
+        self._radio_hint = ttk.Label(frame, wraplength=460, justify='left')
+        self._radio_hint.grid(row=1, column=0, columnspan=4, sticky='w', pady=(0, 2))
+        self._show_radio_hint()
+        self._entry(frame, 'mycalls', 2, 0, 30)
         ttk.Label(frame, text=self._get('t2e_mycalls_hint'), wraplength=460, justify='left'
-                  ).grid(row=2, column=0, columnspan=4, sticky='w')
-        self._combo(frame, 'start_mode', START_MODES, START_KEYS, 3, 0, 't2e_start_mode')
-        self._entry(frame, 'resync_timeout', 3, 2, 5)
-        self._combo(frame, 'radio_params', RADIO_PARAMS, RP_KEYS, 4, 0, 't2e_radio_params')
-        self._combo(frame, 'kiss_mode', KISS_MODES, KISS_KEYS, 5, 0, 't2e_kiss_mode', command=self._show_kiss_hint)
+                  ).grid(row=3, column=0, columnspan=4, sticky='w')
+        self._combo(frame, 'start_mode', START_MODES, START_KEYS, 4, 0, 't2e_start_mode')
+        self._entry(frame, 'resync_timeout', 4, 2, 5)
+        self._combo(frame, 'radio_params', RADIO_PARAMS, RP_KEYS, 5, 0, 't2e_radio_params')
+        self._combo(frame, 'kiss_mode', KISS_MODES, KISS_KEYS, 6, 0, 't2e_kiss_mode', command=self._show_kiss_hint)
         self._kiss_hint = ttk.Label(frame, wraplength=460, justify='left')
-        self._kiss_hint.grid(row=6, column=0, columnspan=4, sticky='w', pady=(2, 2))
+        self._kiss_hint.grid(row=7, column=0, columnspan=4, sticky='w', pady=(2, 2))
         self._error_label = ttk.Label(frame, wraplength=460, justify='left')
-        self._error_label.grid(row=7, column=0, columnspan=4, sticky='w', pady=(2, 0))
+        self._error_label.grid(row=8, column=0, columnspan=4, sticky='w', pady=(2, 0))
         return frame
 
     def _show_transport(self):
@@ -136,6 +140,10 @@ class Tnc2EmuView:
                 frame.grid_remove()
         state, key = m.transport_hint({'transport': transport, 'tcp_bind': self._vars['tcp_bind'].get()})
         show_state(self._transport_hint, state, self._get(key))
+
+    def _show_radio_hint(self):
+        state, key = m.radio_hint(self._radio_choices, self._vars['radio_port'].get())
+        show_state(self._radio_hint, state, self._get(key))
 
     def _show_kiss_hint(self):
         state, key = m.kiss_hint({'kiss_mode': self._value('kiss_mode')})
@@ -153,7 +161,9 @@ class Tnc2EmuView:
 
     def set_errors(self, errors):
         """ errors: [(field, key, args)] of tnc2emu_model """
-        lines = [f"{self._get(FIELD_LABELS.get(field, 't2e_grp_tnc')).rstrip(':')}: {self._get(key).format(*args)}"
+        radio_key = m.radio_error_key(getattr(self, '_radio_choices', ()))
+        lines = [f"{self._get(FIELD_LABELS.get(field, 't2e_grp_tnc')).rstrip(':')}: "
+                 f"{self._get(radio_key if key == 't2e_err_radio' else key).format(*args)}"
                  for field, key, args in errors]
         show_state(self._error_label, 'down' if lines else 'off', '  '.join(lines))
         return lines

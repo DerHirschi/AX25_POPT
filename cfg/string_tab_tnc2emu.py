@@ -52,10 +52,12 @@ _DE_EN = {
                         'als Absender werden verworfen.',
                         'KISS bridge: the program sends over the radio port. Frames with a PoPT callsign as '
                         'sender are dropped.'),
-    't2e_hint_virtual': ('KISS virtuell: Das Programm ist eine Station an diesem Port und erreicht das Netz '
-                         'über PoPTs Node und Digi. Stationen dieses Ports rechts wählen.',
-                         'KISS virtual: the program is a station on this port and reaches the network through '
-                         'PoPT\'s node and digi. Choose the stations of this port on the right.'),
+    't2e_hint_virtual': ('KISS virtuell (gilt nur nach ESC @K): Das Programm ist eine Station an diesem '
+                         'Emulator-Port und erreicht das Netz über PoPTs Node und Digi. Stationen dieses Ports '
+                         'rechts wählen. Der Funkport oben wird für Terminal und Hostmode trotzdem gebraucht.',
+                         'KISS virtual (only after ESC @K): the program is a station on this emulator port and '
+                         'reaches the network through PoPT\'s node and digi. Choose the stations of this port on '
+                         'the right. The radio port above is still needed for terminal and host mode.'),
     't2e_err_number': ('keine Zahl', 'not a number'),
     't2e_err_range': ('erlaubt {} bis {}', 'allowed {} to {}'),
     't2e_err_bind': ('andere Adresse als 127.0.0.1 nur mit aktiver Security-Whitelist „tnc_emu“',
@@ -64,10 +66,40 @@ _DE_EN = {
     't2e_err_ser_dev': ('kein Gerät angegeben', 'no device given'),
     't2e_err_baud': ('Baudrate nicht unterstützt', 'baud rate not supported'),
     't2e_err_ser_format': ('Format wie 8N1', 'format like 8N1'),
-    't2e_err_radio': ('keinen Funkport gewählt', 'no radio port chosen'),
+    't2e_err_radio': ('keinen Funkport gewählt. Der Emulator braucht ihn in jedem Modus, auch bei KISS '
+                      '„virtuelle Station“.',
+                      'no radio port chosen. The emulator needs one in every mode, also with KISS '
+                      '"virtual station".'),
+    't2e_err_no_radio': ('es gibt noch keinen Port, an dem der Emulator arbeiten kann. Zuerst einen Funkport '
+                         'anlegen (KISS, AXIP, AGWPE, Kernel …).',
+                         'there is no port yet the emulator can work on. Create a radio port first '
+                         '(KISS, AXIP, AGWPE, kernel …).'),
+    't2e_hint_radio': ('Über diesen Port laufen die Verbindungen der Kanäle; dort werden die Rufzeichen des '
+                       'Clients angelegt. Das gilt auch im KISS-Modus „virtuelle Station“.',
+                       'The connections of the channels run over this port; the callsigns of the client are '
+                       'created there. This also holds in KISS mode "virtual station".'),
+    't2e_hint_no_radio': ('Keine Ports zur Auswahl: Der Emulator braucht einen Funkport (KISS, AXIP, AGWPE, '
+                          'Kernel …). Bitte zuerst einen solchen Port anlegen.',
+                          'No ports to choose: the emulator needs a radio port (KISS, AXIP, AGWPE, kernel …). '
+                          'Please create such a port first.'),
     't2e_err_call': ('kein gültiges Rufzeichen: {}', 'not a valid callsign: {}'),
     't2e_err_no_call': ('mindestens ein Rufzeichen nötig', 'at least one callsign needed'),
     't2e_err_call_used': ('{} ist schon eine PoPT-Station (CLI {})', '{} is a PoPT station already (CLI {})'),
+    # T11: port type INTERN (port pair in memory)
+    't2e_radio_intern': ('neu, ohne Funk', 'new, no radio'),
+    't2e_hint_intern': ('Beim Speichern legt PoPT zwei INTERN-Ports an (intern, ohne Funk): einen für den Emulator, '
+                        'einen für PoPT. Über den PoPT-Port connectest du das Client-Rufzeichen (Vorgabe TNC2).',
+                        'On saving PoPT creates two INTERN ports (internal, no radio): one for the emulator, '
+                        'one for PoPT. Over the PoPT port you connect the client call (default TNC2).'),
+    't2e_err_no_free_port': ('für „intern“ fehlen zwei freie Port-Nummern', 'two free port numbers are needed for "internal"'),
+    't2e_intern_name_a': ('TNC {} intern (PoPT)', 'TNC {} internal (PoPT)'),
+    't2e_intern_name_b': ('TNC {} intern (TNC)', 'TNC {} internal (TNC)'),
+    't2e_intern_done': ('Port {} (TNC {} intern): Neue Ports {} (PoPT-Seite) und {} (TNC-Seite) angelegt. '
+                        'PoPT connectet {} über Port {}.',
+                        'Port {} (TNC {} internal): new ports {} (PoPT side) and {} (TNC side) created. '
+                        'PoPT connects {} over port {}.'),
+    't2e_intern_peer': ('Gegenport (intern, ohne Funk):', 'Other port (internal, no radio):'),
+    't2e_intern_err_peer': ('Nummer des anderen INTERN-Ports angeben', 'give the number of the other INTERN port'),
     # PRIO 35: TNC terminal window
     't2e_term_title': ('TNC-Terminal', 'TNC terminal'),
     't2e_term_open': ('Terminal öffnen', 'Open terminal'),

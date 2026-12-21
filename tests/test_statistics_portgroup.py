@@ -15,8 +15,10 @@ NOW = 1_800_000_000.0
 class FakeGroup:
     """ snapshot()/station_rows() as PortGroup returns them """
 
-    def __init__(self, primary, members, stations, name='', last_s=True):
+    def __init__(self, primary, members, stations, name='', last_s=True, history=None):
         self.primary = primary
+        if history is not None:
+            self.history = lambda: [dict(h, ports={p: dict(c) for p, c in h['ports'].items()}) for h in history]
         self._members = members
         self._stations = stations
         self._name = name
@@ -135,8 +137,55 @@ class TestPortGroupProvider(unittest.TestCase):
         hub = StatisticsHub(None, factories=())
         hub.register(provider())
         desc = hub.describe('portgroup')
-        self.assertEqual([v['id'] for v in desc['views']], ['members', 'stations'])
+        self.assertEqual([v['id'] for v in desc['views']], ['members', 'history', 'stations'])
         hub.stop(1.0)
+
+
+
+
+def hist_groups():
+    from core.statistics.hourly import hour_start
+    h0 = hour_start(NOW) - 3 * 3600
+    hist = [dict(hour_ts=h0, ports={1: dict(rx=10, first=8, dup=2, only_here=3), 3: dict(rx=5, first=2, dup=3,
+                                                                                         only_here=0)}),
+            # h0 + 1 h: no frames (missing in history)
+            dict(hour_ts=h0 + 2 * 3600, ports={1: dict(rx=4, first=4, dup=0, only_here=1)})]
+    gs = groups()
+    gs[1] = FakeGroup(1, {1: counters(120, 90, 30, 4, 20, 40), 3: counters(80, 30, 50, 2, 6, 10)}, [],
+                      history=hist)
+    return gs, h0
+
+
+class TestPortGroupHistory(unittest.TestCase):
+    def test_series_per_member_hour_gaps_are_zero(self):
+        from core.statistics.types import Query
+        gs, h0 = hist_groups()
+        prov = provider(gs)
+        self.assertEqual([e.id for e in prov.entities('member')], ['1', '3', '4', '9'])
+        self.assertEqual(prov.coverage()['hour'], h0)
+        res = prov.series(Query(['first', 'only_here'], h0 - 3600, h0 + 4 * 3600, resolution='hour'))
+        by = {(s.metric_id, s.entity_id): s.values for s in res.series}
+        self.assertEqual(by[('first', '1')], [None, 8.0, 0.0, 4.0, 0.0])    # before the ring: no data
+        self.assertEqual(by[('first', '3')], [None, 2.0, 0.0, 0.0, 0.0])
+        self.assertEqual(by[('only_here', '1')], [None, 3.0, 0.0, 1.0, 0.0])
+        self.assertEqual(by[('first', '4')], [None, 0.0, 0.0, 0.0, 0.0])      # group without history: 0
+        only = prov.series(Query(['rx'], h0, h0 + 3 * 3600, resolution='hour', entity_ids=['3']))
+        self.assertEqual([(s.entity_id, s.values) for s in only.series], [('3', [5.0, 0.0, 0.0])])
+        day = prov.series(Query(['rx'], h0, h0 + 3 * 3600, resolution='day', entity_ids=['1']))
+        self.assertEqual(sum(v or 0 for v in day.series[0].values), 14.0)
+
+    def test_without_history_no_series(self):
+        from core.statistics.types import Query
+        prov = provider()
+        self.assertIsNone(prov.series(Query(['rx'], NOW - 3600, NOW, resolution='hour')))
+        self.assertEqual(prov.coverage(), {})
+
+    def test_broken_history_is_ignored(self):
+        from core.statistics.types import Query
+        gs, h0 = hist_groups()
+        gs[4].history = lambda: 1 / 0
+        prov = provider(gs)
+        self.assertIsNotNone(prov.series(Query(['rx'], h0, h0 + 3600, resolution='hour')))
 
 
 class TestRealPortGroup(unittest.TestCase):
@@ -198,7 +247,7 @@ class TestPortGroupWindow(unittest.TestCase):
         return False
 
     def test_every_view_loads(self):
-        for view in ('members', 'stations'):
+        for view in ('members', 'history', 'stations'):
             self.assertTrue(self.win.model.select('portgroup', view))
             self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
             self.assertTrue(self.pump(lambda: self.win._pending == 0))

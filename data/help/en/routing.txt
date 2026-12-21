@@ -3,7 +3,7 @@
 @syntax ROUTING [STAT]
 @syntax ROUTING CIRCUITS
 @syntax ROUTING LOG [n]
-@syntax ROUTING CHECK | AUTO | DEBUG | FLAP
+@syntax ROUTING CHECK | AUTO | DEBUG | FLAP | LOCKS
 @see LINKS, ROUTES, NODES
 ROUTING shows the state of the NET/ROM routing: node, links up, nodes,
 circuits and counters. CIRCUITS lists the L4 circuits, LOG [n] the last
@@ -52,3 +52,11 @@ ROUTING FLAP [1..24] lists the nodes that disappeared and came back
 within 10 minutes ("flapping") in the last hours (default 1), with the
 count and the link they are reached over. The counts are also stored
 per hour in data/routing/hours_*.jsonl.
+@sub LOCKS
+ROUTING LOCKS [call] lists every routing lock: export and transit locks
+of the links, blocked ways and ways on probation, each with its source
+(link_cfg, auto, manual, check, probation) and time ("start": it already
+existed when PoPT started). Marks per link and destination: E< gets not
+all nodes, E> its nodes are held back, T transit lock, Rn blocked ways,
+Pn ways on probation.
+With <call> only the locks that concern this link or destination.

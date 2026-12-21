@@ -6,17 +6,23 @@
       group.snapshot()      name, primary, tx_mode, members [{port, rx, first, dup, echo, tx, only_here, rx_only}]
       group.station_rows()  [{call, ports {port: frames}, first {port: n}, only_here {port: n}, last_port,
                               tx_port, tx_reason, age_s, last_s {port: age s} (optional, D3 contract)}]
-    No history: tables and KPIs answer only for a period that ends now (else None / no KPIs).
+      group.history()       optional (D3 F1): [{hour_ts, ports {port: {rx, first, dup, only_here}}}] oldest
+                            first, 48 h, hours without frames missing -> hourly series per member port
+    Tables and KPIs answer only for a period that ends now (else None / no KPIs); series come from history().
     Hub thread only (the group methods take the group lock briefly).
 """
 import time
+from datetime import datetime
 
+from core.statistics.periods import bucket_of, bucket_starts
 from core.statistics.provider import StatProvider
-from core.statistics.types import ColumnDef, Entity, Kpi, PanelDef, Snapshot, Table, TableDef, ViewDef
+from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Snapshot, Table,
+                                   TableDef, ViewDef)
 
 NOW_SLACK_S = 120.0         # a period ending this close to now counts as "now"
 TX_REASONS = ('station', 'held', 'fixed', 'first_rx', 'last_rx', 'best', 'distance', 'distance_fallback',
               'recent', 'primary')     # PortGroup._tx_port reasons; text: string table stat_pg_tx_<reason>
+HISTORY_METRICS = ('rx', 'first', 'dup', 'only_here')     # PortGroup.history() counters per member and hour
 
 
 class PortGroupStatProvider(StatProvider):
@@ -42,7 +48,13 @@ class PortGroupStatProvider(StatProvider):
         return True, ''
 
     def metrics(self):
-        return []
+        res = ['hour', 'day']
+        return [
+            MetricDef('rx', 'stat_m_pg_rx', 'count', 'counter', 'member', res, cli_label='RX'),
+            MetricDef('first', 'stat_m_pg_first', 'count', 'counter', 'member', res, cli_label='First'),
+            MetricDef('dup', 'stat_m_pg_dup', 'count', 'counter', 'member', res, cli_label='Dup'),
+            MetricDef('only_here', 'stat_m_pg_only_here', 'count', 'counter', 'member', res, cli_label='Only here'),
+        ]
 
     def tables(self):
         return [
@@ -85,6 +97,12 @@ class PortGroupStatProvider(StatProvider):
                 PanelDef('kpi', ['groups', 'stations', 'only_here_pct']),
                 PanelDef('histogram', ['member_hist']),
                 PanelDef('table', ['members']),
+            ]),
+            ViewDef('history', 'stat_v_pg_history', [
+                PanelDef('bar', ['first'], {'by_entity': True}),
+                PanelDef('bar', ['only_here'], {'by_entity': True}),
+                PanelDef('timeseries', ['rx'], {'by_entity': True}),
+                PanelDef('timeseries', ['dup'], {'by_entity': True}),
             ]),
             ViewDef('stations', 'stat_v_pg_stations', [
                 PanelDef('histogram', ['station_ports']),
@@ -138,7 +156,74 @@ class PortGroupStatProvider(StatProvider):
             out += [(str(primary), row) for row in rows]
         return out
 
+    @staticmethod
+    def _history(group) -> list:
+        fn = getattr(group, 'history', None)
+        if not callable(fn):
+            return []
+        try:
+            return list(fn() or [])
+        except Exception:
+            return []
+
+    def _member_ports(self) -> list:
+        """ member port ids of all groups, primary first per group """
+        out = []
+        for _gid, snap, _group in self._snapshots():
+            for mem in snap.get('members') or []:
+                port = mem.get('port')
+                if port is not None and port not in out:
+                    out.append(port)
+        return out
+
+    def coverage(self) -> dict:
+        oldest = None
+        for _primary, group in self._groups().items():
+            hours = self._history(group)
+            if hours:
+                ts = float(hours[0].get('hour_ts') or 0)
+                if ts and (oldest is None or ts < oldest):
+                    oldest = ts
+        if oldest is None:
+            return {}
+        return {'minute': self._clock(), 'hour': oldest, 'day': oldest}     # no minutes: 'auto' takes hours
+
+    def series(self, query):
+        res = 'hour' if query.resolution == 'minute' else query.resolution
+        wanted = [m for m in query.metric_ids if m in HISTORY_METRICS]
+        groups = self._groups()
+        hist = {primary: self._history(g) for primary, g in groups.items()}
+        if not wanted or not any(hist.values()):
+            return None
+        buckets = bucket_starts(query.start, query.end, res)
+        index = {b: i for i, b in enumerate(buckets)}
+        members = [p for p in self._member_ports() if not query.entity_ids or str(p) in query.entity_ids]
+        values = {(m, p): [None] * len(buckets) for m in wanted for p in members}
+        for hours in hist.values():
+            for hour in hours:
+                ts = float(hour.get('hour_ts') or 0)
+                idx = index.get(bucket_of(datetime.fromtimestamp(ts), res)) if ts else None
+                if idx is None:
+                    continue
+                for port, counts in (hour.get('ports') or {}).items():
+                    for m in wanted:
+                        if (m, port) not in values:
+                            continue
+                        cur = values[(m, port)][idx]
+                        v = float(counts.get(m, 0) or 0)
+                        values[(m, port)][idx] = v if cur is None else cur + v
+        # hours without frames are missing in history(): 0 between the first and the last hour of the ring
+        first = min((float(h[0].get('hour_ts') or 0) for h in hist.values() if h), default=0.0)
+        for key, row in values.items():
+            for i, b in enumerate(buckets):
+                if row[i] is None and first <= b <= self._clock():
+                    row[i] = 0.0
+        out = [Series(m, values[(m, p)], str(p)) for m in wanted for p in members]
+        return SeriesSet(res, buckets, out, source='port groups (memory, 48 h)')
+
     def entities(self, entity_type='group', start=0.0, end=0.0):
+        if entity_type == 'member':
+            return [Entity(str(p), self._port_name(p)) for p in self._member_ports()]
         if entity_type == 'group':
             return [Entity(gid, self._group_label(int(gid), snap)) for gid, snap, _g in self._snapshots()]
         if entity_type == 'station':

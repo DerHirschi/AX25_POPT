@@ -1,8 +1,10 @@
 """Status icons of the main window for security, router and web server (PRIO 36) - Tk-free.
 
 Cheap reads only (GUI tasker, Tk thread, about once a second):
-* security: SecurityAPI.snapshot() returns the engine's published dict (no copy, no lock); active while it
-  runs and is switched on - the same rule as the security window (gui/security/model.state_sentence);
+* security: sec.state() of the Security Center (SECURITY>GUI-8, doc/specs/security_api.txt): level
+  off|ok|warn|alarm|none and the number of open notices - cheap, any thread, never raises. Older cores
+  without state(): SecurityAPI.snapshot() (the engine's published dict), on while it runs and is switched on
+  (the rule of gui/security/model.state_sentence);
 * router:   RoutingEngine.enabled (routing switched on and a node call set);
 * web:      web.service.get_web_service().status() (short lock): active when one area listens. Without the
             web package (DEV-Web, feature/web) the icon stays off.
@@ -28,6 +30,23 @@ def security_active(core) -> bool:
     return bool(status.get('running', True)) and bool(status.get('enabled', True))
 
 
+SEC_LEVELS = ('off', 'ok', 'warn', 'alarm')
+
+
+def security_level(core) -> tuple:
+    """ (level, open notices): level off|ok|warn|alarm ('none'/unknown -> 'off') """
+    sec = _call(core, 'get_security')
+    if hasattr(sec, 'state'):
+        st = sec.state() or {}
+        level = str(st.get('level', 'off'))
+        try:
+            notices = max(0, int(st.get('notices_open', 0) or 0))
+        except (TypeError, ValueError):
+            notices = 0
+        return (level if level in SEC_LEVELS else 'off'), notices
+    return ('ok' if security_active(core) else 'off'), 0
+
+
 def router_active(core) -> bool:
     return bool(getattr(_call(core, 'get_routing_engine'), 'enabled', False))
 
@@ -41,6 +60,18 @@ def web_active(service=None) -> bool:
         service = get_web_service()
     status = _call(service, 'status') or {}
     return any(bool((area or {}).get('running')) for area in status.values())
+
+
+def web_problems(service=None) -> Dict[str, str]:
+    """ {area: reason} of web areas switched on but not listening (tooltip of the web icon, WEB-7). """
+    try:
+        from web.service import area_problems
+    except ImportError:
+        return {}
+    try:
+        return dict(area_problems(service))
+    except Exception:
+        return {}
 
 
 def service_states(core, web_service=None) -> Dict[str, Optional[bool]]:

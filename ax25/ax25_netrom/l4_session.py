@@ -63,6 +63,7 @@ class _DummyUser:
     is_new = True
     # read by cliMain.__init__ (a CLI is built for every session, also for unknown calls)
     Encoding = 'UTF-8'
+    cli_sidestop = 0          # read by cliMain.send_output (0 = no paging)
     software_str = ''
     CText = ''
     Name = ''
@@ -83,7 +84,7 @@ class NetRomL4Session:
     ft_stepwise = True         # file transfers send in pieces (the circuit queue has no room for a file)
 
     def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None,
-                 incoming: bool = False):
+                 incoming: bool = False, fixed_rights_level: str = ''):
         self._popt_handler = popt_handler
         self._userDB = popt_handler.userDB
         self.port_id = int(port_id)
@@ -95,6 +96,9 @@ class NetRomL4Session:
         # Direction first: the CLI reads it while it is built (BBS auto login only on our own
         # outgoing connections, review R18).
         self._incoming_conn = bool(incoming)
+        # Fixed rights level bound to the connection (UserDB.rights_manager.fixed_rights_level), e.g.
+        # a telnet guest that came over a local link stays a guest. Set before PRP and the CLI exist.
+        self.fixed_rights_level = str(fixed_rights_level or '')
         self.uid = f"NR-{int(time.time() * 1000)}-{id(self) & 0xFFFF:04X}"
         self.to_call_str_add = str(dest_call or '').upper()
         self.to_call_str = str(dest_call or '').upper()
@@ -271,7 +275,8 @@ class NetRomL4Session:
 
     @property
     def _is_service_connection(self):
-        return False
+        # like AX25Conn: the CLI decides (BOX/NODE: service channel >= 11, SYSOP/CONV: normal channel)
+        return bool(getattr(self.cli, 'service_cli', False))
 
     @property
     def prp(self):
@@ -449,7 +454,15 @@ class NetRomL4Session:
         return True
 
     def enter_converse_cli(self, channel=None):
-        return False
+        """ CONV / CONVERS at the node prompt, like AX25Conn: a configured converse host partner
+        (TNN conversd over NET/ROM, its port 255) becomes a host link, everybody else a user.
+        channel: join this converse channel instead of 0 (CONV <channel>). Proposal DEV-Converse. """
+        from cli.cli_frontends.cliConv import ConverseCLI
+        cli = ConverseCLI(self, channel=channel)
+        # host link: accept_host_link has set ConverseLinkCLI; refused login: the old CLI is back
+        if not cli.has_left():
+            self.cli = cli
+        return True
 
     def conn_disco(self):
         """ User/CLI wants to disconnect: DISREQ is sent by the L4 after the TX queue is empty """
@@ -543,6 +556,12 @@ class NetRomL4Session:
                 self.cli.cli_conn_cleanup()
             except Exception:
                 pass
+        prp_close = getattr(getattr(self, '_prp_remote', None), 'close', None)
+        if callable(prp_close):
+            try:
+                prp_close()     # PRP log stream leaves the log hub (F3); _DummyPRP has none
+            except Exception as ex:
+                logger.error(f'NetRomL4Session: PRP close failed: {ex}', exc_info=True)
 
     def clear_tx_buff(self):
         self.tx_buf_rawData.buffer_clear()

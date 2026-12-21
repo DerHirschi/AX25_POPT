@@ -64,9 +64,17 @@ BRAKE_HARD_MIN = 10.0           # local: hard lower limit of the interval (revie
 BRAKE_HARD_MAX_PER_HOUR = 60    # per rule: hard upper limit of sends per hour
 
 _HHMM = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
+_VAR_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,15}$')
 
 
 # ---------------------------------------------------------------------------- helpers
+def _finite(value) -> bool:
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError):
+        return False
+
+
 def parse_hhmm(text):
     m = _HHMM.match(str(text or '').strip())
     if not m:
@@ -161,6 +169,14 @@ def validate_rule(rule: dict) -> tuple:
             errors.append(f"action {idx + 1}: pin missing")
         elif kind == 'beacon' and not act.get('beacon_id'):
             errors.append(f"action {idx + 1}: beacon_id missing")
+        elif kind == 'aprs_beacon' and not act.get('from_call'):
+            errors.append(f"action {idx + 1}: from_call missing")
+        elif kind == 'automail' and not act.get('subject'):
+            errors.append(f"action {idx + 1}: subject missing")
+        elif kind == 'var' and not _VAR_NAME.match(str(act.get('name', ''))):
+            errors.append(f"action {idx + 1}: variable name must be 1-16 letters/digits/_ (no $)")
+        elif kind == 'gpio_pulse' and not _finite(act.get('seconds', 1.0)):
+            errors.append(f"action {idx + 1}: seconds must be a number")
     trig = (rule.get('trigger') or {}).get('type')
     if trig == 'mqtt' and is_radio_rule(rule) and not rule.get('mqtt_radio_ok'):
         errors.append('MQTT may trigger radio actions only with mqtt_radio_ok (F13)')
@@ -172,12 +188,18 @@ def validate_rule(rule: dict) -> tuple:
         return errors + ['brake values must be numbers'], warnings
     if not (math.isfinite(interval) and math.isfinite(per_hour)):
         return errors + ['brake values must be finite numbers'], warnings
+    if not per_hour.is_integer():
+        errors.append('brake: sends per hour must be a whole number')
+    if not is_radio_rule(rule):
+        # review R21b: the brake only acts on radio actions; a local rule (GPIO, $Var, message)
+        # is never refused because of its brake values
+        return errors, warnings
     if interval < BRAKE_HARD_MIN or not 1 <= per_hour <= BRAKE_HARD_MAX_PER_HOUR:
         errors.append(f'brake cannot be switched off (interval at least {int(BRAKE_HARD_MIN)} s, '
                       f'1 to {BRAKE_HARD_MAX_PER_HOUR} per hour)')
     if rule.get('source') == 'remote' and interval < BRAKE_REMOTE_MIN:
         errors.append(f'from remote the brake interval is at least {int(BRAKE_REMOTE_MIN)} s')
-    elif interval < BRAKE_WARN_BELOW and is_radio_rule(rule):
+    elif interval < BRAKE_WARN_BELOW:
         warnings.append(f'brake interval under {int(BRAKE_WARN_BELOW)} s: risk of flooding the channel')
     return errors, warnings
 

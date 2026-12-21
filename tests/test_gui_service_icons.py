@@ -39,6 +39,23 @@ class TestStates(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'web': None, 'web.service': None}):
             self.assertFalse(ss.web_active())                           # no web package (before feature/web)
 
+    def test_web_problems(self):
+        svc = NS(status=lambda: {'bbs': {'running': False, 'problem': 'bind: Address already in use'},
+                                 'sys': {'running': False, 'problem': 'off'}})
+        self.assertEqual(ss.web_problems(svc), {'bbs': 'bind: Address already in use'})
+        self.assertEqual(ss.web_problems(NS(status=lambda: {'bbs': {'running': True, 'problem': ''}})), {})
+        with mock.patch.dict(sys.modules, {'web': None, 'web.service': None}):
+            self.assertEqual(ss.web_problems(), {})                    # no web package
+
+    def test_security_level_from_state(self):
+        def with_state(st):
+            return NS(get_security=lambda: NS(state=lambda: st, snapshot=lambda: {}))
+        self.assertEqual(ss.security_level(with_state({'level': 'alarm', 'notices_open': 2})), ('alarm', 2))
+        self.assertEqual(ss.security_level(with_state({'level': 'warn', 'notices_open': 'x'})), ('warn', 0))
+        self.assertEqual(ss.security_level(with_state({'level': 'none'})), ('off', 0))        # NullSecurity
+        self.assertEqual(ss.security_level(core({'status': {'running': True}})), ('ok', 0))  # core without state()
+        self.assertEqual(ss.security_level(core(False)), ('off', 0))
+
     def test_a_failing_read_is_off(self):
         def boom():
             raise RuntimeError('core going down')
@@ -55,7 +72,7 @@ class TestIconFrame(unittest.TestCase):
         from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
         self.opened = []
         self.settings = NS(show_tab=lambda key: self.opened.append(('tab', key)))
-        tm = NS(open_security_win=lambda: self.opened.append('security'),
+        tm = NS(open_security_win=lambda tab='': self.opened.append('security' + tab),
                 open_RoutingTab_win=lambda: self.opened.append('routing'),
                 open_settings_window=lambda key: self.opened.append(key),
                 get_settings_windows=lambda: [self.settings],
@@ -80,6 +97,28 @@ class TestIconFrame(unittest.TestCase):
             self.core.get_routing_engine = lambda: NS(enabled=True)
             self.frame.service_icons_tasker()
             self.assertEqual([c.args for c in setter.call_args_list], [('router', True)])
+
+    def test_security_levels_colour_and_blink(self):
+        icon = self.frame._status_frame.icon_tab['security']
+        alarms = self.frame._status_frame._active_alarms
+        shown = []
+        for level, notices in (('ok', 0), ('warn', 1), ('alarm', 2), ('off', 0)):
+            self.frame.show_security_level(level, notices)
+            blinking = any('security' in icons for icons in alarms.values())
+            shown.append((icon.icon.cget('foreground'), icon.icon_state, blinking))
+        self.assertEqual(shown, [('#18e002', True, False), ('orange', True, False), ('#fa2020', True, True),
+                                 ('#18e002', False, False)])
+        self.frame.show_security_level('warn', 3)
+        self.assertIn('3', self.frame._tips['security']._text)
+
+    def test_click_goes_to_notices_when_open(self):
+        seen = []
+        self.frame._toplevel_manager.open_security_win = lambda t='': seen.append(t)
+        self.frame.show_security_level('warn', 1)
+        self.frame.open_security()
+        self.frame.show_security_level('ok', 0)
+        self.frame.open_security()
+        self.assertEqual(seen, ['notices', ''])
 
     def test_clicks_open_the_windows(self):
         tab = self.frame._status_frame.icon_tab

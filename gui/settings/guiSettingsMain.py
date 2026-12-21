@@ -25,6 +25,7 @@ from gui.settings.guiRxEchoSettings import RxEchoSettings
 from gui.settings.guiMonColorSettings import MonColorSettings
 from gui.settings.guiStationSettings import StationSettingsWin
 from gui.settings.guiWebSettings import WebSettings
+from gui.settings.guiFTSettings import FTSettings
 
 
 class SettingsMain(tk.Toplevel):
@@ -71,6 +72,7 @@ class SettingsMain(tk.Toplevel):
             'converse_settings' : ConverseSettings,    # DEV-Converse, host links (PRIO 9)
             'cfg_monc_tab'      : MonColorSettings,     # DEV-GUI G6b
             'web_settings'      : WebSettings,          # DEV-GUI, PRIO 21 (B-0155), local only
+            'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
             'cfg_transfer_tab'  : ConfigTransferTab,
         }
         # 1-Wire

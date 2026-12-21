@@ -119,12 +119,14 @@ def run_new(cfg, alarms, fail_at=None):
 
 
 class MigrationTest(unittest.TestCase):
-    def test_every_old_task_has_an_alarm(self):
-        """ FNC_TAB of poptGPIO_main and ALARM_TASKS name the same five tasks """
-        with open('poptGPIO/poptGPIO_main.py', encoding='utf-8') as fh:
+    def test_every_offered_task_has_an_alarm(self):
+        """ the pin setup window offers exactly the five task names the rule core knows
+        (since S4c poptGPIO_main has no task table any more) """
+        import re
+        with open('gui/settings/guiGPIO_PinSetup.py', encoding='utf-8') as fh:
             src = fh.read()
-        for task in ALARM_TASKS:
-            self.assertIn(f"{task}", src)
+        offered = set(re.findall(r'^\s+(\w+_alarm)\s*=self\._setup_output_pins', src, re.M))
+        self.assertEqual(offered, set(ALARM_TASKS))
         self.assertEqual(set(ALARM_TASKS.values()) - set(R.ALARMS), set())
         self.assertEqual(len(ALARM_TASKS), 5)
 

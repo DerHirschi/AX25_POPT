@@ -7,10 +7,12 @@ import http.client
 import json
 import shutil
 import socket
+import ssl
 import tempfile
 import time
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from core.security import install, uninstall
 from core.security.admin import SecurityAdmin
@@ -19,6 +21,7 @@ from core.security.config import getNew_security_cfg
 from core.security.engine import SecurityEngine
 from web.app import App, json_response
 from web.security_hook import WebSecurity
+from web import server as web_server
 from web.server import AreaHTTPServer, ConnState, WebListener
 
 LOCAL = '127.0.0.1'
@@ -629,6 +632,187 @@ class TestRealEngine(WebEnv):
         self.eng.protect.replace([])
         s = self.raw(b'GET / HTTP/1.1\r\nHost: ' + self.host().encode() + b'\r\n\r\n')
         self.assertEqual(self.read_all(s), b'')
+
+
+class TestReviewR20b(WebEnv):
+    """ R20b W-S1 (500 as account oracle), W-S2 (silent connection), NITs W-N1/-N2/-N5/-N7. """
+    extra_cfg = {'max_conn': 3, 'max_conn_ip': 3}
+
+    def make_listener(self, extra, hook=None):
+        listener = super().make_listener(extra, hook)
+
+        def boom(req):
+            raise RuntimeError('handler broken')
+        listener.app.route('GET', '/api/boom', boom)
+        return listener
+
+    def test_silent_connection_ends_with_slow_client(self):
+        start = time.monotonic()
+        s = self.raw()                                  # not a single byte
+        self.assertEqual(self.read_all(s, 3), b'')
+        self.assertLess(time.monotonic() - start, 2.0)  # head_timeout 1 s from the accept, not keepalive
+        time.sleep(0.3)
+        self.assertEqual(len(self.sec.reports('slow_client')), 1)
+
+    def test_silent_sockets_per_ip_limited(self):
+        a, b = self.raw(), self.raw()
+        time.sleep(0.2)
+        third = self.raw()                              # 3rd silent socket of the IP: refused at once
+        self.assertEqual(self.read_all(third, 0.5), b'')
+        self.assertEqual(self.listener.open_connections(), 2)
+        a.close()
+        time.sleep(0.3)
+        c = self.conn()                                 # one silent socket left: the IP gets service again
+        c.request('GET', '/api/health', headers={'Host': self.host()})
+        self.assertEqual(c.getresponse().status, 200)
+
+    def test_head_deadline_counts_from_accept(self):
+        s = self.raw()
+        time.sleep(0.7)
+        s.sendall(b'GET / HTTP/1.1\r\n')               # first byte late, head never ends
+        start = time.monotonic()
+        self.assertEqual(self.read_all(s, 3), b'')
+        self.assertLess(time.monotonic() - start, 0.9)
+
+    def test_full_listener_drops_idle_keepalive(self):
+        idle = []
+        for _ in range(3):
+            c = self.conn()
+            c.request('GET', '/api/health', headers={'Host': self.host()})
+            c.getresponse().read()
+            idle.append(c)
+        c = self.conn()                                 # 4th: an idle one makes room
+        c.request('GET', '/api/health', headers={'Host': self.host()})
+        self.assertEqual(c.getresponse().status, 200)
+
+    def test_empty_transfer_encoding_refused(self):
+        s = self.raw(b'POST /api/echo HTTP/1.1\r\nHost: ' + self.host().encode() +
+                     b'\r\nTransfer-Encoding:\r\nContent-Length: 2\r\n\r\n{}')
+        self.assertTrue(self.read_all(s).startswith(b'HTTP/1.1 501'))
+
+    def test_keepalive_ends_when_security_off(self):
+        c = self.conn()
+        c.request('GET', '/api/health', headers={'Host': self.host()})
+        self.assertEqual(c.getresponse().read() != b'', True)
+        self.listener.security_on = False
+        c.request('GET', '/api/health', headers={'Host': self.host()})
+        with self.assertRaises((http.client.HTTPException, OSError)):
+            c.getresponse()
+
+    def test_handler_error_is_http_bad_internal(self):
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            c = self.conn()
+            c.request('GET', '/api/boom', headers={'Host': self.host()})
+            self.assertEqual(c.getresponse().status, 500)
+        self.assertEqual(self.sec.reports('http_bad')[-1][2]['reason'], 'internal')
+        self.assertFalse(any('Traceback' in line for line in logs.output))
+
+    def test_deep_json_no_500(self):
+        c = self.conn()
+        cookie, csrf = self.session(c)
+        c.request('POST', '/api/echo', body=b'[' * 60000,
+                  headers={'Host': self.host(), 'Cookie': cookie, 'X-CSRF': csrf, 'Content-Type': 'application/json'})
+        r = c.getresponse()
+        self.assertEqual((r.status, json.loads(r.read())), (200, {'got': None}))
+
+    def test_account_recheck_ends_session(self):
+        c = self.conn()
+        token, sess = self.listener.sessions.create('MD1ABC', 'bbs_user')
+        cookie = f'{self.listener.cookie_name}={token}'
+        allowed = {'MD1ABC': True}
+        self.listener.account_check = lambda user: allowed.get(user, False)
+        c.request('GET', '/api/me', headers={'Host': self.host(), 'Cookie': cookie})
+        self.assertEqual(c.getresponse().read(), b'{"user":"MD1ABC"}')
+        allowed['MD1ABC'] = False                        # blocked meanwhile
+        sess.data['checked'] = 0.0                       # SESSION_RECHECK over
+        c.request('GET', '/api/me', headers={'Host': self.host(), 'Cookie': cookie})
+        r = c.getresponse()
+        r.read()
+        self.assertEqual(r.status, 401)
+        self.assertIsNone(self.listener.sessions.get(token))
+
+
+class _NoHandshake:
+    """ Stands in for the SSLContext (no certificate in the tests). """
+    def __init__(self):
+        self.wrapped = 0
+
+    def wrap_socket(self, sock, server_side=True):
+        """ Like a handshake with a stalled client: read until the reaper closes the socket. """
+        self.wrapped += 1
+        try:
+            while sock.recv(64):
+                pass
+        except OSError:
+            pass
+        raise ssl.SSLError('test: no certificate')
+
+
+class TestReviewR21cTls(WebEnv):
+    """ R21c W-S2 on TLS: silent sockets get the first-byte deadline and count for SILENT_PER_IP,
+    the handshake gets head_timeout from the accept once a byte came. No certificate needed. """
+    extra_cfg = {'max_conn': 4, 'max_conn_ip': 4}
+
+    def setUp(self):
+        patcher = mock.patch.object(web_server, 'FIRST_BYTE_TIMEOUT', 0.3)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+        self.ctx = self.listener.ssl_ctx = _NoHandshake()
+
+    def test_silent_tls_socket_first_byte_deadline(self):
+        start = time.monotonic()
+        s = self.raw()                                  # TLS port, not a single byte
+        self.assertEqual(self.read_all(s, 3), b'')
+        self.assertLess(time.monotonic() - start, 0.8)  # 0.3 s first byte, not head_timeout 1 s
+        time.sleep(0.3)
+        self.assertEqual(len(self.sec.reports('slow_client')), 1)
+        self.assertEqual(self.ctx.wrapped, 0)
+
+    def test_silent_tls_sockets_per_ip_limited(self):
+        a, b = self.raw(), self.raw()
+        time.sleep(0.1)
+        states = list(self.listener.server._conns.values())
+        self.assertEqual(sorted(st.phase for st in states), ['first', 'first'])
+        third = self.raw()                              # 3rd silent socket of the IP: refused at once
+        self.assertEqual(self.read_all(third, 0.2), b'')
+        self.assertEqual(self.listener.open_connections(), 2)
+
+    def test_handshake_byte_gets_head_timeout_from_accept(self):
+        s = self.raw()
+        time.sleep(0.15)
+        s.sendall(b'\x16')                             # ClientHello starts, then the client stalls
+        time.sleep(0.1)
+        states = list(self.listener.server._conns.values())
+        self.assertEqual([st.phase for st in states], ['head'])
+        start = time.monotonic()
+        self.assertEqual(self.read_all(s, 3), b'')
+        self.assertGreater(time.monotonic() - start, 0.4)   # past the 0.3 s first-byte deadline
+        self.assertLess(time.monotonic() - start, 1.3)      # head_timeout 1 s counted from the accept
+        time.sleep(0.3)
+        self.assertEqual(len(self.sec.reports('slow_client')), 1)
+
+
+class TestAcceptGzip(unittest.TestCase):
+    def test_explicit_gzip_wins(self):
+        from web.server import _accepts_gzip
+        self.assertTrue(_accepts_gzip('*;q=0, gzip'))
+        self.assertFalse(_accepts_gzip('gzip;q=0, *'))
+        self.assertTrue(_accepts_gzip('br, *'))
+        self.assertFalse(_accepts_gzip('br'))
+
+
+class TestIpGroup(unittest.TestCase):
+    def test_ipv6_per_64(self):
+        from web.session import SessionStore, ip_group
+        self.assertEqual(ip_group('2001:db8:1:2::5'), ip_group('2001:db8:1:2:ffff::9'))
+        self.assertNotEqual(ip_group('2001:db8:1:2::5'), ip_group('2001:db8:1:3::5'))
+        self.assertEqual(ip_group('192.0.2.7'), '192.0.2.7')
+        store = SessionStore(60, 600, max_anon_ip=2)
+        first = store.create(ip='2001:db8:1:2::1')[0]
+        for i in range(2, 5):
+            store.create(ip='2001:db8:1:2::%d' % i)
+        self.assertIsNone(store.get(first))              # the /64 only pushes out its own
 
 
 if __name__ == '__main__':
