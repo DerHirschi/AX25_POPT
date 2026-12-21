@@ -230,6 +230,80 @@ def test_config_editor_labels_locks_and_review(setup):
         assert reqs[1][0]['value'] == 500
 
 
+def test_config_editor_access_port_guard(setup):
+    """ PRIO 17 P3: a change on the access port asks for the rollback and sends one guarded SET;
+    the answer leaves a confirm bar, confirm sends op 'confirm' """
+    from unittest import mock
+    from tkinter import ttk
+    from gui.prp.admin import tab_editor
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    cfg = s.win._tabs[2][0]
+    tab_editor.PENDING_GUARDS.clear()
+    port = {'parm_PortName': 'P0', 'parm_T2': 1500, 'parm_dama_master': False, 'parm_kiss_TXD': (1, 2)}
+    with mock.patch.object(tab_editor, 'gui_lang', return_value=0):
+        cfg._take_value('port_cfgs', {'value': {'0': port, '1': dict(port)}})
+        cfg._show('port_cfgs')
+        s.root.update()
+        cfg._guard_access = (cfg.prp, {0})
+        sent = []
+
+        def fake_request(sub_op, args=None, label='', on_done=None, **kw):
+            sent.append(args)
+            return None
+        with mock.patch.object(cfg, 'request', side_effect=fake_request):
+            # other port: no dialog
+            cfg._changes = {'port_cfgs.1.parm_dama_master': True}
+            cfg._guard_then_send()
+            assert cfg._guard_dialog is None and sent[-1]['key'] == 'port_cfgs.1.parm_dama_master'
+            assert 'guard' not in sent[-1]
+            # access port, dangerous key: dialog without "without rollback"
+            cfg._changes = {'port_cfgs.0.parm_dama_master': True, 'port_cfgs.0.parm_T2': 1700}
+            cfg._guard_then_send()
+            s.root.update()
+            win = cfg._guard_dialog
+            assert win is not None
+            texts = [w.cget('text') for w in win.winfo_children()[0].winfo_children()[-1].winfo_children()]
+            assert tab_editor.tr('prpa_guard_without') not in texts and tab_editor.tr('prpa_guard_with') in texts
+            btn = [w for w in win.winfo_children()[0].winfo_children()[-1].winfo_children()
+                   if w.cget('text') == tab_editor.tr('prpa_guard_with')][0]
+            btn.invoke()
+            s.root.update()
+            req = sent[-1]
+            assert req['key'] == 'port_cfgs.0' and req['guard'] == {'timeout': 300}
+            assert req['value']['parm_dama_master'] is True and req['value']['parm_T2'] == 1700
+            assert req['value']['parm_kiss_TXD'] == {'__t__': 't', 'v': [1, 2]}      # typed like the original
+            # warning only: "without rollback" offered
+            n = len(sent)
+            cfg._changes = {'port_cfgs.0.parm_T2': 1800}
+            cfg._guard_then_send()
+            s.root.update()
+            win = cfg._guard_dialog
+            btns = win.winfo_children()[0].winfo_children()[-1].winfo_children()
+            [w for w in btns if w.cget('text') == tab_editor.tr('prpa_guard_without')][0].invoke()
+            assert len(sent) == n + 1 and 'guard' not in sent[-1]
+            # two ports at once on the access port without knowing it: refused
+            cfg._guard_access = None
+            cfg._changes = {'port_cfgs.0.parm_dama_master': True, 'port_cfgs.1.parm_dama_master': True}
+            with mock.patch.object(cfg, '_guard_query', side_effect=lambda then=None: then()), \
+                    mock.patch.object(tab_editor.messagebox, 'showwarning') as warn:
+                cfg._guard_then_send()
+            assert warn.called and len(sent) == n + 1
+        # answer with guard -> confirm bar, confirm request
+        job = mock.Mock(ok=True, result={'status': 'ok', 'apply': 'live', 'guard': {'id': 'abc123', 'timeout': 300,
+                                                                                    'deadline': 0}},
+                        args={'key': 'port_cfgs.0'}, label='x')
+        cfg._on_set(job, 'port_cfgs', {'port_cfgs.0.parm_dama_master': True})
+        assert tab_editor.PENDING_GUARDS[cfg.call.split('-')[0].upper()]['id'] == 'abc123'
+        cfg._guard_tick(0)
+        s.root.update()
+        assert cfg._guard_bar.winfo_manager() == 'grid'
+        with mock.patch.object(cfg, 'request', side_effect=fake_request):
+            cfg._guard_confirm()
+        assert sent[-1] == {'op': 'confirm', 'id': 'abc123'}
+    tab_editor.PENDING_GUARDS.clear()
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 

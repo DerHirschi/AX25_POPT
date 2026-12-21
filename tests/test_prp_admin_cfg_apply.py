@@ -122,7 +122,7 @@ class PRPAdminCfgApplyTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual((ret['status'], ret['apply']), ('ok', 'restart'))
         self.assertIn('failed', ret['note'])
 
-    def test_ports_answer_restart_until_p3(self):
+    def test_ports_answer_restart_without_a_port_manager(self):
         ret = self._set('port_cfgs.0.parm_T2', 1700)
         self.assertEqual((ret['status'], ret['apply']), ('ok', 'restart'))
 

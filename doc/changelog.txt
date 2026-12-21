@@ -543,6 +543,20 @@ Neu:
   Einstellungen sind aus der Ferne weder sichtbar noch änderbar. Im PRP-Admin-Fenster neuer Reiter
   „Programme“ (Strg+9): Zustand, PID, Laufzeit, Neustarts, letzter Fehler; jede Aktion mit Rückfrage
   (Rufzeichen eintippen), das Ergebnis zeigt „Aktualisieren“.
+- PRP-Admin: Schutz des Zugangsports mit Rückfall. Port-Einstellungen, die per Fernwartung geändert werden,
+  wirken jetzt sofort (wenn nötig startet der Port neu), nicht erst nach einem Neustart von PoPT.
+  - Ändert man den Port, über den die eigene PRP-Verbindung läuft (oder einen Port seiner Portgruppe bzw.
+    seines Multi-CH-TNC), fragt das Admin-Fenster nach: „Ändern mit Rückfall“. Die Station merkt sich die alten
+    Werte. Bestätigt man die Änderung nicht rechtzeitig über eine neue Verbindung („Änderung bestätigen“),
+    nimmt sie sie von selbst zurück. Die Zeit ist 2–30 min, voreingestellt 5 min.
+  - Das gilt auch, wenn PoPT in der Zwischenzeit neu startet oder abstürzt (Datei data/prp_rollback.json,
+    nur für den Eigentümer lesbar, nie per Fernwartung abrufbar).
+  - Bei T2, T3, N2, PacLen, MaxFrame und TXD ist der Rückfall vorgewählt, aber nicht Pflicht. Bei allen
+    anderen Einstellungen des Zugangsports verlangt die Station ihn; ältere Admin-Programme ohne Rückfall
+    werden dort abgelehnt.
+  - Ändert der Sysop denselben Port vorher selbst, gilt seine Änderung, der Rückfall entfällt.
+  - Gerät, Adresse, Baudrate, KISS-Werte, Rufzeichen des Ports und Ähnliches bleiben wie bisher nur an der
+    Station selbst einstellbar.
 - PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen
   Einstellungen, nach Gruppen geordnet, mit Einheit; der Variablenname steht klein dahinter. Der Tooltip zeigt
   Hilfe und erlaubten Bereich. Felder ohne Beschreibung stehen unter „Weitere (Expertenansicht)“.
