@@ -206,13 +206,15 @@ class APRSChatFrame(ttk.Frame):
         msg_no = msg.get("msgNo")
         if not msg_no:
             return ""
-
-        spool = self._aprs_main.get_spooler_buffer()
-
-        if msg_no in spool:
-            N = spool[msg_no]["N"]
-            return "❌" if N >= 3 else "⏳"
-
+        state = msg.get("ack_state")            # PRIO 32 E2: set by the core on ack / rej
+        if state == "rej":
+            return "⛔"
+        if state == "ack":
+            return "✔"
+        if state == "timeout":                 # M2: given up after the last try
+            return "❌"
+        if msg_no in self._aprs_main.get_spooler_buffer():
+            return "⏳"
         return "✔"
 
     # =====================================================

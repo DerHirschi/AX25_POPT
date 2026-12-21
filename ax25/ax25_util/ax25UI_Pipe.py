@@ -1,10 +1,11 @@
+import ipaddress
 import socket
 import threading
 import time
 
 import serial
 
-from cfg.default_config import getNew_pipe_cfg
+from cfg.default_config import getNew_pipe_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.logger_config import logger
 from ax25.ax25Error import fmt_addr
 from core.security import get_security
@@ -14,6 +15,54 @@ from fnc.ax25_fnc import validate_ax25Call, build_ax25uid
 
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, via_calls_fm_str
 from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
+
+
+def _close_quiet(dev, shut=False):
+    """ Close a socket or serial device, never raises. shut: socket shutdown first (ignored where unsupported) """
+    if dev is None:
+        return
+    if shut and isinstance(dev, socket.socket):
+        try:
+            dev.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass                                 # not connected (listening socket) / already closed
+    close = getattr(dev, 'close', None)
+    if not callable(close):
+        return
+    try:
+        close()
+    except Exception as ex:
+        logger.warning(f"Pipe: error at close: {ex!r}")
+
+
+def is_loopback(host) -> bool:
+    """ True for 127.0.0.0/8 and ::1; anything else (0.0.0.0, LAN, names) counts as reachable from outside """
+    try:
+        return ipaddress.ip_address(str(host).strip()).is_loopback
+    except ValueError:
+        return str(host).strip().lower() == 'localhost'
+
+
+def warn_pipe_server_not_loopback(host, port, port_id=-1) -> bool:
+    """ SECURITY-57: a pipe TCP server that does not listen on loopback only is an open way to send on air
+    (no login). Warning in the log and a security notice for the sysop; the address is masked, the
+    wildcard is named as such. Returns True when it warned. Never raises. """
+    if is_loopback(host):
+        return False
+    try:
+        unspecified = ipaddress.ip_address(str(host).strip()).is_unspecified
+    except ValueError:
+        unspecified = False
+    where = f'all addresses ({host}):{port}' if unspecified else fmt_addr((host, port))
+    text = (f"Pipe TCP server on port {port_id} listens on {where}, not only on loopback: whoever reaches it "
+            f"can send on air with this station's call (no login). Use 127.0.0.1 or a whitelist.")
+    logger.warning(text)
+    try:
+        get_security().notice('pipe', 'open_service', text=text, severity='warn', ref=f'port:{port_id}',
+                              key=f'pipe|open_service|{port_id}|{where}')
+    except Exception as ex:
+        logger.error(f"Pipe: security notice failed: {ex!r}")
+    return True
 
 
 class AX25Pipe(object):
@@ -288,8 +337,7 @@ class AX25Pipe(object):
     # ====================================================================
     # Pipe <> TCP Server
     def _be_tcp_server_init(self):
-        server_ip, server_port = self._pipe_cfg.get('pipe_be_address', ('0.0.0.0', 8023))
-        # server_ip, server_port = ('0.0.0.0', 25522)
+        server_ip, server_port = self._pipe_cfg.get('pipe_be_address', PIPE_TCP_DEFAULT_ADDR)
 
         if not all((check_ip_add_format(server_ip), server_port)):
             logger.error(f"Pipe ({self._backend_typ}): no valid server address/port configured "
@@ -305,6 +353,7 @@ class AX25Pipe(object):
             raise ex
         get_security().register_service('pipe', proto='tcp', port_id=self._sec_port_id(),
                                         local=(server_ip, server_port))
+        warn_pipe_server_not_loopback(server_ip, server_port, self._sec_port_id())
         self._is_running = True
 
     def _be_tcp_server_cron(self):
@@ -695,14 +744,10 @@ class AX25Pipe(object):
         except Exception as ex:
             logger.warning(f"Pipe: error while closing: {ex!r}")
         self._is_running = False
-        try:
-            self._tcp_connection.shutdown(socket.SHUT_RDWR)
-            self._device.shutdown(socket.SHUT_RDWR)
-            self._device.close()
-        except (OSError, AttributeError):
-            pass
-        except Exception as ex:
-            logger.warning(f"Pipe: error at shutdown: {ex!r}")
+        # each resource on its own: a missing TCP client must not leave the server socket or
+        # the serial device open ("Address in use" / port busy at the next init)
+        _close_quiet(self._tcp_connection, shut=True)
+        _close_quiet(self._device, shut=True)
         if disco_ax25:
             if hasattr(self._connection, 'conn_disco'):
                 self._connection.conn_disco()

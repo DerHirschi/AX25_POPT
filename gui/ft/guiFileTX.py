@@ -13,8 +13,8 @@ from tkinter import ttk
 
 from ax25.ax25_ft.ax25FileTransfer import FileTransport
 from cfg.constant import FT_MODES
-from fnc.str_fnc import get_kb_str_fm_bytes
 from gui.ft import ft_view
+from gui.ft.ft_tkfont import text_width
 from gui.guiToplevelBase import PoPTToplevel
 from gui.settings.port_settings.common import show_state
 
@@ -63,18 +63,22 @@ class FileSend(PoPTToplevel):
 
         files = ttk.LabelFrame(main, text=self._getTabStr('ft_send_files'), padding=(8, 6))
         files.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
-        self._tree = ttk.Treeview(files, columns=('file', 'size'), show='headings', height=5, selectmode='extended')
-        self._tree.heading('file', text=self._getTabStr('ft_col_file'))
-        self._tree.heading('size', text=self._getTabStr('ft_col_size'))
-        self._tree.column('file', width=480, stretch=True)
-        self._tree.column('size', width=100, stretch=False, anchor='e')
-        self._tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        # the buttons are packed first: they keep their text width, the list takes the rest (GUI>FILETRANSFER-2)
         side = ttk.Frame(files)
-        side.pack(side=tk.LEFT, fill=tk.Y, padx=(6, 0))
+        side.pack(side=tk.RIGHT, fill=tk.Y, padx=(6, 0))
         self._add_btn = ttk.Button(side, text=self._getTabStr('ft_btn_add'), command=self._select_files)
         self._add_btn.pack(fill=tk.X)
         ttk.Button(side, text=self._getTabStr('ft_btn_remove'), command=self._remove_files).pack(fill=tk.X,
                                                                                                 pady=(4, 0))
+        self._tree = ttk.Treeview(files, columns=('file', 'size'), show='headings', height=5, selectmode='extended')
+        self._tree.heading('file', text=self._getTabStr('ft_col_file'))
+        self._tree.heading('size', text=self._getTabStr('ft_col_size'))
+        self._tree.column('file', width=300, minwidth=120, stretch=True)
+        self._tree.column('size', width=text_width(self, (self._getTabStr('ft_col_size'),
+                                                          ft_view.fmt_size(1023 * 1024 * 1024, self._getTabStr)),
+                                                   90),
+                          stretch=False, anchor='e')
+        self._tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         proto = ttk.LabelFrame(main, text=self._getTabStr('ft_send_proto'), padding=(8, 6))
         proto.pack(fill=tk.X, pady=(8, 0))
@@ -129,7 +133,7 @@ class FileSend(PoPTToplevel):
         if size is None:
             show_state(self._msg, 'down', self._getTabStr('ft_send_unreadable').format(os.path.basename(path)))
             return
-        iid = self._tree.insert('', tk.END, values=(path, get_kb_str_fm_bytes(size)))
+        iid = self._tree.insert('', tk.END, values=(path, ft_view.fmt_size(size, self._getTabStr)))
         self._files[iid] = (path, size)
 
     def _remove_files(self):

@@ -101,6 +101,7 @@ class BBS_FWD_Settings(ttk.Frame):
         conn_timeout_var      = tk.StringVar(self, value=cfg.get('t_o_next_conn',        '5'))
         dead_conn_timeout_var = tk.StringVar(self, value=cfg.get('t_o_dead_conn',        '5'))
         fwd_in_l4_var         = tk.BooleanVar(self, value=bool(cfg.get('fwd_in_l4',     False)))
+        fwd_on_beacon_var     = tk.BooleanVar(self, value=bool(cfg.get('fwd_on_beacon', False)))
         sf_pw_type_var        = tk.StringVar(self, value=norm_pw_type(cfg.get('sf_pw_type', PW_TYPE_OFF)))
         fwd_mode_var          = tk.StringVar(self, value=norm_fwd_mode(cfg.get('fwd_mode')))
 
@@ -275,6 +276,11 @@ class BBS_FWD_Settings(ttk.Frame):
         ttk.Checkbutton(fwd_in_l4_f,
                         variable=fwd_in_l4_var,
                         text=self._getTabStr('bbs_fwd_in_l4')).pack(side=tk.LEFT, expand=False)
+        ttk.Checkbutton(fwd_in_l4_f,
+                        variable=fwd_on_beacon_var,
+                        text=self._getTabStr('bbs_fwd_on_beacon')).pack(side=tk.TOP, anchor=tk.W, expand=False)
+        ttk.Label(fwd_in_l4_f, text=self._getTabStr('bbs_fwd_way_hint'),
+                  wraplength=420, justify=tk.LEFT).pack(side=tk.TOP, anchor=tk.W, expand=False)
 
         #################
         # sf_pw_f: password protected S&F (OpenBCM SFPWTYPE, PRIO 19)
@@ -314,6 +320,7 @@ class BBS_FWD_Settings(ttk.Frame):
             'conn_timeout_var'      : conn_timeout_var,
             'dead_conn_timeout_var' : dead_conn_timeout_var,
             'fwd_in_l4_var'         : fwd_in_l4_var,
+            'fwd_on_beacon_var'     : fwd_on_beacon_var,
             'sf_pw_type_var'        : sf_pw_type_var,
             'fwd_mode_var'          : fwd_mode_var,
         }
@@ -404,6 +411,7 @@ class BBS_FWD_Settings(ttk.Frame):
             fwd_bbs_cfg['t_o_next_conn']       = conn_timeout
             fwd_bbs_cfg['t_o_dead_conn']       = dead_conn_timeout
             fwd_bbs_cfg['fwd_in_l4']           = bool(self._bbs_vars[k]['fwd_in_l4_var'].get())
+            fwd_bbs_cfg['fwd_on_beacon']       = bool(self._bbs_vars[k]['fwd_on_beacon_var'].get())
             fwd_bbs_cfg['sf_pw_type']          = norm_pw_type(self._bbs_vars[k]['sf_pw_type_var'].get())
             fwd_bbs_cfg['fwd_mode']            = norm_fwd_mode(self._bbs_vars[k]['fwd_mode_var'].get())
             if k != dest_call:

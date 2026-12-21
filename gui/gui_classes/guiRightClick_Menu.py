@@ -1,5 +1,9 @@
 """
 by Grok3 AI
+KOORDINATION>GUI-92 round 1: tk_popup closes the menu itself, so the menu no longer binds <Button-1>/<FocusOut>
+on the window (its unbind removed every other binding of these events there), no longer disables the menu bar,
+and binds with add='+' (Button-3; on macOS Button-2 and Ctrl+click). Plain Cut/Copy/Paste menus for fields
+without a menu of their own come from gui/gui_classes/guiCL_text_menu.py.
 """
 import tkinter as tk
 
@@ -9,8 +13,7 @@ class ContextMenu:
         self._widget = widget
         self._root = widget.winfo_toplevel()
         self._menu = tk.Menu(widget, tearoff=0)
-        self.is_menu_active = False  # Flag, um den Menüstatus zu verfolgen
-        self._original_menu = None  # Speichert die ursprüngliche Menüleiste
+        self.is_menu_active = False  # True while the menu is shown
         self._bind_context_menu()
 
     def add_item(self, label, command):
@@ -28,105 +31,33 @@ class ContextMenu:
 
     def add_submenu(self, label):
         """Fügt ein Untermenü hinzu und gibt das Untermenü-Objekt zurück"""
-        """
-        actions_submenu = self.context_menu.add_submenu("Aktionen")
-        actions_submenu.add_command(label="Kopieren", command=self.copy_item)
-        actions_submenu.add_command(label="Ausschneiden", command=self.cut_item)
-        actions_submenu.add_separator()
-        actions_submenu.add_command(label="Duplizieren", command=self.duplicate_item)
-        """
         submenu = tk.Menu(self._menu, tearoff=0)
         self._menu.add_cascade(label=label, menu=submenu)
         return submenu
 
     def _show(self, event):
         """Zeigt das Kontextmenü an der Mausposition"""
+        self.is_menu_active = True
         try:
-            # Speichere und deaktiviere die Menüleiste
-            self._original_menu = self._root.cget("menu")
-            if self._original_menu:
-                try:
-                    # Deaktiviere Menüleisten-Einträge statt Entfernen
-                    for i in range(self._original_menu.index("end") + 1):
-                        self._original_menu.entryconfig(i, state="disabled")
-                except ValueError:
-                    pass
-
-            # Öffne das Kontextmenü
             self._menu.tk_popup(event.x_root, event.y_root)
-            self.is_menu_active = True
-
-            # Bindungen für Linksklick und Fokusverlust
-            self._root.bind("<Button-1>", self._close_on_left_click)
-            self._root.bind("<FocusOut>", self._close_on_focus_out)
-        except ValueError:
+        except tk.TclError:
             self._cleanup()
-
-    def _close_on_left_click(self, event):
-        """Schließt das Menü bei einem Linksklick außerhalb"""
-        if not self.is_menu_active:
-            return
-
-        try:
-            # Prüfe, ob der Klick außerhalb des Menüs erfolgt
-            menu_x = self._menu.winfo_rootx()
-            menu_y = self._menu.winfo_rooty()
-            menu_width = self._menu.winfo_width()
-            menu_height = self._menu.winfo_height()
-
-            click_x = event.x_root
-            click_y = event.y_root
-
-            # Wenn der Klick außerhalb des Menübereichs liegt, Menü schließen
-            if not (menu_x <= click_x <= menu_x + menu_width and
-                    menu_y <= click_y <= menu_y + menu_height):
-                self._menu.unpost()  # Menü schließen
-                self._cleanup()
-        except ValueError:
-            # print(f"Fehler in _close_on_left_click: {e}")
-            self._cleanup()
-
-    def _close_on_focus_out(self, event):
-        """Schließt das Menü, wenn das Fenster den Fokus verliert"""
-        if not self.is_menu_active:
-            return
-
-        # Verzögere die Prüfung, um Fokuswechsel beim Öffnen zu vermeiden
-        self._root.after(100, self._check_focus_out)
-
-    def _check_focus_out(self):
-        """Prüft, ob das Menü geschlossen werden soll"""
-        if not self.is_menu_active:
-            return
-
-        # Prüfe, ob das Root-Fenster den Fokus hat
-        try:
-            if self._root.focus_get() is None:
-                self._menu.unpost()  # Menü schließen
-                self._cleanup()
-        except KeyError:
-            self._menu.unpost()  # Menü schließen
-            self._cleanup()
+        finally:
+            try:
+                self._menu.grab_release()
+            except tk.TclError:
+                pass
+        return 'break'
 
     def _cleanup(self):
-        """Entfernt Bindings, stellt Menüleiste wieder her und setzt Status zurück"""
-        if not self.is_menu_active:
-            return
-
+        """ the menu is closed """
         self.is_menu_active = False
-        try:
-            # Stelle die Menüleisten-Einträge wieder her
-            if self._original_menu:
-                for i in range(self._original_menu.index("end") + 1):
-                    self._original_menu.entryconfig(i, state="normal")
-            # Entferne Bindings
-            self._root.unbind("<Button-1>")
-            self._root.unbind("<FocusOut>")
-        except ValueError:
-            pass
 
     def _bind_context_menu(self):
         """Bindet das Rechtsklick-Event an das Widget"""
-        # Plattformunabhängige Rechtsklick-Bindung
-        self._widget.bind("<Button-3>", self._show)  # Windows & Linux
-        self._widget.bind("<Control-Button-1>", self._show)  # MacOS
+        if self._widget.tk.call('tk', 'windowingsystem') == 'aqua':
+            seqs = ('<Button-2>', '<Control-Button-1>')
+        else:
+            seqs = ('<Button-3>',)
+        for seq in seqs:
+            self._widget.bind(seq, self._show, add='+')

@@ -132,5 +132,73 @@ class TestPortProvider(unittest.TestCase):
         self.assertEqual([e.id for e in make(core).entities('port')], ['0'])
 
 
+
+class TestConnAndHeardKpis(unittest.TestCase):
+    """ public KPIs connects_in/out (connection history) and stations_heard (MH, only up to now) """
+
+    def setUp(self):
+        from datetime import timedelta
+        self.mh = FakeMH()
+        t0 = datetime.fromtimestamp(T)
+        e = lambda m, inc, disco=False, inter=False: dict(time=t0 + timedelta(minutes=m), conn_incoming=inc,
+                                                         disco=disco, inter_connect=inter)
+        hist = [e(1, True), e(2, True, disco=True), e(3, False), e(4, True, inter=True), e(5, True)]
+        self.mh.get_conn_hist_range = MagicMock(side_effect=lambda a, b: [h for h in hist if a <= h['time'] < b])
+        self.mh.heard_calls_since = MagicMock(return_value={'MD1AAA', 'MD1AAA-2', 'MD2BBB'})
+        self.now = T + 3600
+        self.prov = PortStatProvider(lambda: self.mh, lambda: {0: _port('DW')},
+                                     get_port_cfgs=lambda: {0: {'parm_baud': 1200}}, clock=lambda: self.now)
+
+    def kpis(self, start, end):
+        return {k.id: k.value for k in self.prov.kpis(start, end)}
+
+    def test_connects_and_heard_up_to_now(self):
+        k = self.kpis(T, self.now)
+        self.assertEqual((k['connects_in'], k['connects_out'], k['stations_heard']), (2.0, 1.0, 3.0))
+        self.mh.heard_calls_since.assert_called_once_with(datetime.fromtimestamp(T))
+
+    def test_past_range_has_connects_but_no_heard(self):
+        k = self.kpis(T, T + 150)                   # ends 57.5 min before now: MH cannot answer
+        self.assertEqual((k['connects_in'], k['connects_out']), (1.0, 0.0))
+        self.assertNotIn('stations_heard', k)
+
+    def test_old_mh_without_methods_keeps_the_three_kpis(self):
+        del self.mh.get_conn_hist_range, self.mh.heard_calls_since
+        self.assertEqual(set(self.kpis(T, self.now)), {'frames', 'bytes', 'active_ports'})
+
+    def test_mh_error_leaves_the_kpi_out(self):
+        self.mh.get_conn_hist_range.side_effect = RuntimeError('db')
+        self.assertNotIn('connects_in', self.kpis(T, self.now))
+
+    def test_kpis_are_public_through_the_hub(self):
+        hub = StatisticsHub(factories=[])
+        hub.register(self.prov)
+        ids = {k.id for _pid, k in hub.kpis(T, self.now, public_only=True)}
+        self.assertTrue({'connects_in', 'connects_out', 'stations_heard'} <= ids)
+
+
+class TestMHAccessors(unittest.TestCase):
+    """ ax25MHList.heard_calls_since and ax25Statistics.MH.get_conn_hist_range (memory, no database) """
+
+    def test_heard_calls_since(self):
+        from types import SimpleNamespace
+        from ax25.ax25_util.ax25MHList import MHList
+        mh = MHList.__new__(MHList)
+        t0 = datetime(2026, 12, 19, 10, 0, 0)
+        mh._MH_db = {0: {'MD1AAA': SimpleNamespace(last_seen=t0), 'MD2BBB': SimpleNamespace(last_seen=None)},
+                     1: {'MD1AAA': SimpleNamespace(last_seen=t0), 'MD3CCC-1': SimpleNamespace(last_seen=t0.replace(hour=9))}}
+        self.assertEqual(mh.heard_calls_since(t0), {'MD1AAA'})
+        self.assertEqual(mh.heard_calls_since(t0.replace(hour=8)), {'MD1AAA', 'MD3CCC-1'})
+
+    def test_conn_hist_range_without_database(self):
+        from datetime import timedelta
+        from ax25.ax25_util.ax25Statistics import MH
+        t0 = datetime(2026, 12, 19, 10, 0, 0)
+        mh = MH.__new__(MH)
+        mh._init_conn_hist_state([{'time': t0 + timedelta(minutes=m), 'from_call': 'MD1AAA'} for m in range(5)])
+        got = mh.get_conn_hist_range(t0 + timedelta(minutes=1), t0 + timedelta(minutes=3))
+        self.assertEqual([e['time'].minute for e in got], [1, 2])
+
+
 if __name__ == '__main__':
     unittest.main()

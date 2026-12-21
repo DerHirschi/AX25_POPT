@@ -1,0 +1,91 @@
+"""
+Schema of the BBS settings (config key 'bbs_main', cfg/default_config.getNew_BBS_cfg; forward partners
+bbs_main.fwd_bbs_cfg.<call>, getNew_BBS_FWD_cfg), DEV-BBS. So far only the MAIL beacon (PRIO 9, B-0293,
+bbs/bbs_mail_beacon.py, read by bbs/bbs_main.py); the other BBS keys follow with DEV-BBS (SC2).
+Only keys the defaults have get an entry, so the file fits branches with and without the MAIL beacon
+(like cfg/schema/ft.py). Nothing is remote: the beacon sends on air, a partner beacon starts a forward.
+An import never switches a port's beacon or fwd_on_beacon on (cfg/cfg_transfer.IMPORT_NEVER_SWITCHED_ON).
+Read by the BBS cron at every run: no restart.
+"""
+from cfg.default_config import getNew_BBS_cfg, getNew_BBS_FWD_cfg
+from cfg.schema import P
+
+try:
+    from bbs import bbs_mail_beacon as _mail_beacon
+except ImportError:                     # pragma: no cover - branch without the MAIL beacon
+    _mail_beacon = None
+
+# Limits of the MAIL beacon tab (gui/bbs_gui/bbs_settings/guiBBS_MailBeacon_Settings.collect); DEV-BBS may
+# publishes them as bbs_mail_beacon.RANGES (BBS>CONFIG-1, same values), those win.
+_RANGES_FALLBACK = {
+    'mail_beacon_calls': (1, 50),
+    'mail_beacon_days': (1, 60),
+    'mail_beacon_fwd_delay': (0, 3600),
+}
+RANGES = dict(_RANGES_FALLBACK, **(getattr(_mail_beacon, 'RANGES', None) or {}))
+# BEACONx.SYS text; FBB has no limit, the beacon is cut into PacLen frames (BBS>CONFIG-1)
+BEACON_TEXT_MAX = getattr(_mail_beacon, 'TEXT_MAX', None) or 2000
+
+GROUPS = {
+    'bbs.mail_beacon': ('BBS: MAIL-Bake', 'BBS: MAIL beacon'),
+}
+
+_OWNER = 'DEV-BBS'
+_G = 'bbs.mail_beacon'
+_BBS_KEYS = frozenset(getNew_BBS_cfg())
+_FWD_KEYS = frozenset(getNew_BBS_FWD_cfg())
+
+_ALL = [
+    P('bbs_main.mail_beacon.*.enabled', _G, ('MAIL-Bake senden', 'Send MAIL beacon'),
+      ('Je Port: die BBS sendet die MAIL-Bake (Format FBB BEACONx.SYS). Ab Werk aus.',
+       'Per port: the BBS sends the MAIL beacon (format FBB BEACONx.SYS). Off by default.'),
+      'bool', owner=_OWNER),
+    P('bbs_main.mail_beacon.*.send_if_empty', _G, ('Auch ohne neue Mail senden', 'Send also without new mail'),
+      ('Je Port: die Bake geht auch raus, wenn keine ungelesene Mail wartet.',
+       'Per port: the beacon also goes out when no unread mail is waiting.'),
+      'bool', owner=_OWNER),
+    P('bbs_main.mail_beacon.*.text', _G, ('Baken-Text', 'Beacon text'),
+      ('Je Port, Format FBB BEACONx.SYS: %<n> Abstand in Minuten (mindestens 10), !<Ziel> [V <Digis>] Weg, '
+       '$-Variablen wie $Q (Rufzeichen mit neuer Mail). Leer = Beispiel aus dem FBB-Handbuch.',
+       'Per port, format FBB BEACONx.SYS: %<n> interval in minutes (at least 10), !<dest> [V <digis>] path, '
+       '$ variables like $Q (calls with new mail). Empty = example of the FBB manual.'),
+      'text', max_len=BEACON_TEXT_MAX, owner=_OWNER),
+    P('bbs_main.mail_beacon_calls', _G, ('Höchstens Rufzeichen je Bake', 'At most calls per beacon'),
+      ('So viele Rufzeichen nennt $Q in einer Bake; die nächste Bake macht danach weiter.',
+       '$Q names this many calls in one beacon; the next beacon goes on after them.'),
+      'int', range=RANGES['mail_beacon_calls'], owner=_OWNER),
+    P('bbs_main.mail_beacon_days', _G, ('Mail höchstens so alt', 'Mail at most this old'),
+      ('Nur ungelesene private Mail, die jünger ist, kommt in die Bake.',
+       'Only unread private mail younger than this is listed in the beacon.'),
+      'int', range=RANGES['mail_beacon_days'], unit='d', owner=_OWNER),
+    P('bbs_main.mail_beacon_rx', _G, ('Baken anderer Boxen auswerten', 'Read beacons of other boxes'),
+      ('Meldung „neue Mail für <eigenes Rufzeichen> bei <BBS>“ aus den MAIL-Baken anderer Boxen.',
+       'Note "new mail for <own call> at <BBS>" from the MAIL beacons of other boxes.'),
+      'bool', owner=_OWNER),
+    P('bbs_main.mail_beacon_rx_known_only', _G, ('Nur bekannte Boxen', 'Known boxes only'),
+      ('Nur Baken der Forward-Partner und der weiteren Boxen zählen.',
+       'Only beacons of the forward partners and of the further boxes count.'),
+      'bool', owner=_OWNER),
+    P('bbs_main.mail_beacon_rx_calls', _G, ('Weitere Boxen', 'Further boxes'),
+      ('Rufzeichen, deren Baken neben den Forward-Partnern zählen.',
+       'Calls whose beacons count besides the forward partners.'),
+      'list', item_type='call', owner=_OWNER),
+    P('bbs_main.mail_beacon_fwd_delay', _G, ('Forward-Verzögerung (von, bis)', 'Forward delay (from, to)'),
+      ('Zufällige Wartezeit, bevor ein Forward startet, den die Bake eines Partners auslöst.',
+       'Random wait before a forward that a partner beacon starts.'),
+      'list', item_type='int', max_len=2, range=RANGES['mail_beacon_fwd_delay'], unit='s', owner=_OWNER),
+    P('bbs_main.fwd_bbs_cfg.*.fwd_on_beacon', _G, ('Forward auf Bake', 'Forward on beacon'),
+      ('Je Partner: Forward starten, wenn seine MAIL-Bake uns nennt. Ab Werk aus.',
+       'Per partner: start a forward when its MAIL beacon lists us. Off by default.'),
+      'bool', owner=_OWNER),
+]
+
+
+def _known(entry) -> bool:
+    parts = entry['path'].split('.')
+    if parts[1] == 'fwd_bbs_cfg':
+        return parts[-1] in _FWD_KEYS
+    return parts[1] in _BBS_KEYS
+
+
+ENTRIES = [entry for entry in _ALL if _known(entry)]

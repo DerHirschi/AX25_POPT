@@ -29,6 +29,7 @@ from ax25.ax25_ports.mesh.text_bridge import CHUNK as BRIDGE_CHUNK, TextBridge
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from core.statistics.hourly import HourlyCounters
 
 MAX_PACKETS_PER_RX = 20         # mesh packets handled per _rx() call (the rest waits in the link queue)
 NODE_TABLE_MAX = 512            # learned call -> mesh node entries (runtime only)
@@ -80,6 +81,7 @@ class MeshPortBase(AX25Port):
         self.mesh_stats = dict(rx_ax25=0, rx_text=0, rx_foreign=0, rx_unknown=0, rx_other_channel=0,
                                tx_ax25=0, tx_dropped=0, tx_refused_conn=0, tx_too_long=0, tx_blocked_pid=0,
                                tx_refused_digi=0)
+        self.mesh_hourly = HourlyCounters()     # per hour for the statistics window (core/statistics/mesh_provider)
         try:
             self.init()
         except AX25DeviceFAIL:
@@ -252,10 +254,13 @@ class MeshPortBase(AX25Port):
             if not self._for_us(pkt):
                 self.mesh_stats['rx_other_channel'] += 1
                 continue
+            if pkt.from_id != UNKNOWN_NODE:     # MeshCore datagrams carry no sender: not one node for all
+                self.mesh_hourly.seen('nodes', pkt.from_id)
             if pkt.portnum in rx_portnums:
                 kind, ptype, body = codec.classify(pkt.payload)
                 if kind == codec.KIND_POPT and ptype == codec.TYPE_AX25:
                     self.mesh_stats['rx_ax25'] += 1
+                    self.mesh_hourly.add('rx_ax25')
                     self._learn_node(body, pkt)
                     buf = RxBuf()
                     buf.raw_data = body
@@ -293,13 +298,16 @@ class MeshPortBase(AX25Port):
     def _rx_mesh_text(self, pkt):
         """ Chat text from the mesh (phone apps) -> text bridge (if on). The text itself is never logged. """
         self.mesh_stats['rx_text'] += 1
+        self.mesh_hourly.add('rx_text')
         logger.debug(f'Port {self.port_id}: {self.backend_name}: text from {pkt.from_id}, {len(pkt.payload)} bytes')
         bridge = self.bridge
         if bridge is not None:
             try:
                 bridge.on_text(pkt)
             except Exception as ex:
-                logger.error(f'Port {self.port_id}: {self.backend_name}: text bridge failed: {ex!r}', exc_info=True)
+                log_throttled(logger, logging.ERROR, ('mesh_bridge_fail', self.port_id),
+                              f'Port {self.port_id}: {self.backend_name}: text bridge failed: {type(ex).__name__}',
+                              exc_info=True)
 
     def tx(self, frame):
         """ Checked before tx_out(): a refused frame never shows up as sent in the monitor or the MH. """
@@ -349,8 +357,10 @@ class MeshPortBase(AX25Port):
                                           channel=self.mesh_cfg.get('channel_index', 0),
                                           hop_limit=self.mesh_cfg.get('hop_limit', 3)):
             self.mesh_stats['tx_ax25'] += 1
+            self.mesh_hourly.add('tx_ax25')
         else:
             self.mesh_stats['tx_dropped'] += 1
+            self.mesh_hourly.add('tx_dropped')
             log_throttled(logger, logging.WARNING, ('mesh_tx_drop', self.port_id),
                           f'Port {self.port_id}: {self.backend_name}: frame dropped '
                           f'(device {getattr(link, "state", "missing")})')
@@ -364,7 +374,8 @@ class MeshPortBase(AX25Port):
 
     # ------------------------------------------------------------------ AX25Port overrides (phase 1: UI only)
     def _new_connection(self, ax25_frame, stat_cfg_fallback: str = ''):
-        logger.warning(f'Port {self.port_id}: {self.backend_name}: connections are not possible in mode UI')
+        log_throttled(logger, logging.WARNING, ('mesh_no_conn', self.port_id),        # per attempt (LOGS M3)
+                      f'Port {self.port_id}: {self.backend_name}: connections are not possible in mode UI')
         return False
 
     def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):

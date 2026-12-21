@@ -1,0 +1,173 @@
+# Foreign protocols: file transfer (AutoBIN, YAPP, DIDADIT)
+
+| | |
+|---|---|
+| Status | compatibility notes (foreign protocols) – draft, content DEV-FileTransfer (FILETRANSFER>DOKU-2), text DEV-Doku; reviewed by DEV-FileTransfer (FILETRANSFER>DOKU-3) |
+| Version | AutoBIN (#BIN#, SP extension 1994), YAPP 1.1 + TPK/FBB extensions, DIDADIT v0.91 – document 2026-12-21 (`feature/filetransfer` @75340bfd, VER 2.127.41) |
+| Owner | DEV-FileTransfer |
+| Code | `ax25/ax25_ft/ft_bin.py` (#BIN# header/answer), `ax25/ax25_ft/ft_yapp.py` (`YappEngine`), `ax25/ax25_ft/ft_didadit.py` (`DidaditEngine`), `ax25/ax25_ft/ax25FileTransfer.py` (`DefaultMODE`, `YappMODE`, `DidaditMODE`) |
+| Layer | AX.25 L7 (I frames, PID 0xF0) on an existing connection |
+| Tests | `tests/test_ft_bin.py`, `tests/test_ft_rx_header.py`, `tests/test_ft_streaming.py`, `tests/test_ft_yapp.py`, `tests/test_ft_yapp_ri.py`, `tests/test_ft_didadit.py` |
+
+This is the file transfer part of the collection file for foreign protocols (category C,
+`doc/protokolle/fremde_protokolle.md`). PoPT-own additions (share area `FS`, YAPP RI server, success line,
+delayed answer, resume rule) are in `file_transfer_popt.md`; the flag `D` is in `cli_station_ident_login.md`.
+
+> **No real interop captures yet.** All three protocols are built from their specifications (DIDADIT: gaps
+> decided from the OpenBCM code) and tested only in loopback PoPT↔PoPT, including abort in every state,
+> resume, loss and duplication. Captures against FBB, BPQ, TNN, OpenBCM or LinKT are missing
+> (planned). Every "compatible" for FBB, OpenBCM, LinKT and BPQ below means
+> **"per specification, not measured"**.
+
+## Kurzfassung (Deutsch)
+
+PoPT überträgt Dateien mit drei fremden Protokollen: AutoBIN (#BIN#, versteht fast jede Station), YAPP (mit
+den Erweiterungen von TPK/FBB und YappC) und DIDADIT v0.91 (Blöcke mit Wiederholung und Kompression, Auswahl
+über das Flag `D` der PoPT-Kennung). PoPT folgt den Spezifikationen; die Abweichungen (DIDADIT-Blockgröße 2048,
+strenges Lesen des #BIN#-Kopfs, Erfolgszeile nur außerhalb von BBS/Knoten, verzögerte Antwort bei Rückfrage)
+stehen in Abschnitt 3. Getestet ist bisher nur PoPT↔PoPT im Loopback; Gegentests mit FBB, OpenBCM, LinKT und
+BPQ fehlen, dort heißt „kompatibel“ nur „nach Spezifikation, nicht gemessen“. Einstellungen: Zeitgeber und
+Kompression in `ft_cfg` (Abschnitt 2).
+
+## 1. AutoBIN / #BIN# (SP extension 1994)
+
+| | |
+|---|---|
+| Code | `ax25/ax25_ft/ft_bin.py` (header/answer, `build_bin_header`, `is_chat_frame`), `ax25FileTransfer.py` (`DefaultMODE`, AutoBin/Bin) |
+| Source | #BIN# protocol, SP extension 1994 |
+| Tests | `tests/test_ft_bin.py`, `tests/test_ft_rx_header.py`, `tests/test_ft_streaming.py` |
+
+Frames (own words):
+
+- Header from the sender: CR, `#BIN#`, the length, then optional fields: `#|<crc>`, `#$<dosdate>` with an
+  optional `?` (resume offer), `#<name>`; CR at the end.
+
+  ```
+  header = CR "#BIN#" len ["#|" crc] ["#$" dosdate ["?"]] ["#" name] CR
+  ```
+
+  PoPT always sends `#BIN#<len>#|<crc>#$<8 hex>[?]#<name>` with a leading CR (`build_bin_header`). CRC decimal
+  (16 bit, `fnc.crc_fnc.get_crc`), date = DOS ftime as 8 hex digits.
+- Answer from the receiver: `#OK#`, `#OK#<name>`, `#OK#<name>#$<n>#<crc>` (resume), `#NO#<reason>`.
+- Abort, both sides: `<CR>#ABORT#<CR>` as a frame of its own.
+- Chat while sending: frames that start with `SP\-` and end with CR are text (at most 80 characters). PoPT sends
+  a chat frame alone (file data waits). Evaluated only while a #BIN# reception is running.
+
+Timer: `activity_timeout_s` 600 s (0–86400; 0 = never) without progress → abort.
+
+PoPT deviations and notes:
+
+- Strict reading: broken optional fields → no transfer (better QSO text than a wrongly read file).
+- Risk: a data frame that by chance starts with `SP\-` and ends with CR is read as text and is missing in
+  the file; the CRC reports the damage (`ft_bin.is_chat_frame`).
+- Optional success line `BIN-TX OK #<crc>` after the transfer: not part of #BIN#, see `file_transfer_popt.md`
+  2.3 (`bin_tx_ok_line`, default `auto`: not to BBS/nodes).
+- Resume and delayed answer while the operator decides: `file_transfer_popt.md` 3.2, 3.3.
+
+## 2. YAPP (1.1 + TPK/FBB extensions)
+
+| | |
+|---|---|
+| Code | `ax25/ax25_ft/ft_yapp.py` (`YappEngine`), `ax25FileTransfer.py` (`YappMODE`) |
+| Source | YAPP specification 1.1 |
+| Tests | `tests/test_ft_yapp.py`, `tests/test_ft_yapp_ri.py` |
+
+Frames (own words), packet types as in the specification:
+
+| Packet | Bytes | Meaning |
+|---|---|---|
+| SI | `05 01` | send init |
+| RI | `05 02 <len> <filespec>` | receive init (server request, see `file_transfer_popt.md` 2.2) |
+| HD | `01 <len> …` | header |
+| DT | `02 <len> …` | data |
+| EF | `03 01` | end of file |
+| ET | `04 01` | end of transmission |
+| RR, RF, AF, AT, CA, RT | `06 xx` | acknowledgements: RR receive ready, RF ready for file, AF ack EOF, AT ack EOT, CA cancel ack, RT receive TPK/YappC |
+| NR, CN | with reason text | NR not ready / CN cancel |
+
+- Extended header: `name NUL size NUL <date 4 hex><time 4 hex> NUL`.
+- YappC: the receiver answers RT to an extended header when `yappc` is on (default); then an 8-bit checksum
+  follows each DT packet.
+- RE (resume): −256 bytes (as FBB, `RESUME_BACK`), only with the extended header.
+
+Timers:
+
+| Case | Value | Key |
+|---|---|---|
+| Tc | 120 s (0–3600, 0 = never) | `yapp_timeout_s` |
+| SI repeats | 2 | – |
+| wait for CA after own CN | at most 30 s | – |
+
+PoPT notes: PoPT before S3 sent the placeholder `4E4E4E4E` as date; new code recognises it (`OLD_POPT_DATE`) and
+treats it as "no date, no YappC". While the operator decides, PoPT does not answer HD (state `RA`).
+
+## 3. DIDADIT v0.91
+
+| | |
+|---|---|
+| Code | `ax25/ax25_ft/ft_didadit.py` (`DidaditEngine`), `ax25FileTransfer.py` (`DidaditMODE`) |
+| Source | DIDADIT specification v0.91; gaps decided from the behaviour of OpenBCM |
+| Tests | `tests/test_ft_didadit.py` |
+
+Frames (own words):
+
+- Start: sender `<CR>#DIDADIT#<CR>`; receiver `<CR>#OK#<CR>`, then START, or `<CR>#ABORT#<CR>`.
+- Blocks are stuffed like KISS: FEND `0xC0`, FESC `0xDB`, TFEND `0xDC`, TFESC `0xDD`.
+- Little endian; CRC (as AutoBIN) over TYPE + MD5 + DATA; MD5 in blocks binary (16 bytes, whole file).
+
+| Type | Name | Type | Name |
+|---|---|---|---|
+| 1 | INFO | 7 | FIN-ACK |
+| 2 | START | 9 | ECHO-REQUEST |
+| 3 | ERR | 10 | ECHO-REPLY |
+| 4 | DATA | 11 | ABORT |
+| 5 | FIN | 12 | CHAT |
+| 6 | REQ | | |
+
+Limits and timers:
+
+| Case | Value | Key |
+|---|---|---|
+| block size | PoPT 2048 (OpenBCM 4096; max. 8192); about 17 s per block at 1200 Bd | – |
+| repeat of the expected block | 5 times, then abort | – |
+| REQ/FIN rounds | at most 20 | – |
+| ranges per REQ | at most 64 | – |
+| gaps | at most 512, else ERR 104 | – |
+| timeout | 120 s (0–3600, 0 = never) | `didadit_timeout_s` |
+| compression | gzip via `COMPRESS=`, on | `didadit_compress` |
+
+PoPT deviations and decisions:
+
+- **FIN = 5, REQ = 6 as OpenBCM/LinKT** (the specification contradicts itself here).
+- ABORT is sent **with** MD5 (as OpenBCM); read with or without.
+- Block size 2048 instead of 4096 (air time).
+- Compression: the sender offers, the receiver chooses; the original file is always stored. LZH (FBB LZHUF) not
+  yet → a peer that only knows LZH gets the file uncompressed.
+- Resume: `OFFSET` / `PARTMD5` (also reads `PART_MD5`) → `file_transfer_popt.md` 3.3.
+- Choice via flag `D` → `cli_station_ident_login.md`. Refusal: `#ABORT#` instead of `#OK#` (DIDADIT v0.91,
+  chapter 33.4).
+
+## 4. Compatibility table
+
+"per spec" = per specification, **not measured** (no interop captures yet).
+
+| System | AutoBIN | YAPP | DIDADIT | FS / RI |
+|---|---|---|---|---|
+| FBB | per spec | YappC and RE −256 B per FBB behaviour, per spec | – (FBB does not know it) | RI per spec |
+| OpenBCM | per spec (`BGET`/`RPRG`/`BPUT`) | `RYAPP`/`WYAPP` per spec | spec gaps decided from OpenBCM code, per spec | `FS` names after OpenBCM filesurf (PoPT is server, not client) |
+| LinKT | – | – | FIN/REQ as LinKT, per spec | – |
+| BPQ | not tested | not tested | – | – |
+| TNN | not affected (node only passes through) | not affected | not affected | – |
+| PoPT ↔ PoPT | loopback tested | loopback tested | loopback tested (loss/duplication) | tested |
+
+Deliberate deviations: DIDADIT block size 2048 instead of 4096 (air time); strict reading of the #BIN# header;
+success line only outside BBS/node connections; the answer is delayed while the operator decides
+(`file_transfer_popt.md` 3.2).
+
+## 5. References
+
+- Content: DEV-FileTransfer, internal contribution (section C).
+- AutoBIN: #BIN# protocol, SP extension 1994 (named, not copied).
+- YAPP: YAPP specification, version 1.1 (named, not copied).
+- DIDADIT: DIDADIT specification v0.91, OpenBCM (behaviour only, nothing copied).
+- `file_transfer_popt.md` (PoPT-own parts), `cli_station_ident_login.md` (flag `D`).

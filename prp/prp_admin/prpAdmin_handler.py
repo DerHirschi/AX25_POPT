@@ -219,7 +219,7 @@ class PRPAdminHandler:
         self._module_map[14] = sys_mod    # SYS_INFO
         self._module_map[15] = sys_mod    # PING
         self._module_map[16] = sys_mod    # RUN_COMMAND
-        logger.info(f"PRP Admin: {len(self._module_map)} Sub-OPs registriert")
+        logger.debug('PRP Admin: %d sub-ops registered', len(self._module_map))
 
     @property
     def prp_root(self):

@@ -38,6 +38,7 @@ DAMA_SLAVE_DEFAULTS = dict(
 )
 _LIMITS = dict(dama_min_frames=(1, 100), dama_window_s=(5.0, 3600.0), dama_lost_s=(10.0, 3600.0),
                dama_back_s=(0.0, 86400.0))
+RANGES = _LIMITS     # public: cfg/schema reads the limits from here (one source, DEV-Config SC2)
 PROOF_FLAGS = ('UA', 'DM', 'I', 'RR', 'RNR', 'REJ', 'SREJ')
 CANDIDATES_MAX = 50
 
@@ -103,9 +104,13 @@ class DamaSlave:
 
     # ---- input
     def rx_frame(self, conf: dict, now=None) -> bool:
-        """ every received frame (frame conf of the codec). True if it was a poll of our active master to us. """
-        if self.cfg['dama_slave_mode'] == 'off' or not conf.get('dama'):
+        """ every received frame (frame conf of the codec). True if it was a poll of our active master to us.
+            A command with P to us repeated by our active master as digi (via_rep) is a poll too: the master polls
+            digi links without the DAMA bit, their frames carry the caller as source (P11b review, 3b). """
+        if self.cfg['dama_slave_mode'] == 'off':
             return False
+        if not conf.get('dama'):
+            return self._rx_via_master(conf)
         now = self._clock() if now is None else now
         call = str(conf.get('from_call_str', '')).upper()
         if not call:
@@ -131,6 +136,17 @@ class DamaSlave:
             if is_poll:
                 self.polls_rx += 1
             return is_poll
+
+    def _rx_via_master(self, conf: dict) -> bool:
+        via = str(conf.get('via_rep', '') or '').upper()
+        to_us = bool(conf.get('to_us')) or str(conf.get('to_call_str', '')).upper() in self.own_calls
+        if not via or not (to_us and conf.get('ctl_cmd') and conf.get('ctl_pf')):
+            return False
+        with self._lock:
+            if via != self._master:
+                return False
+            self.polls_rx += 1
+            return True
 
     # ---- state
     def _meets(self, cand, now) -> str:
@@ -253,6 +269,8 @@ class DamaSlavePortMixin:
             ctl = ax25_frame.ctl_byte
             conf = dict(from_call_str=ax25_frame.from_call.call_str, to_call_str=ax25_frame.to_call.call_str,
                         ctl_flag=ctl.flag, ctl_cmd=ctl.cmd, ctl_pf=ctl.pf, dama=bool(getattr(ax25_frame, 'dama_hint', False)))
+            repeated = [v.call_str for v in (getattr(ax25_frame, 'via_calls', None) or []) if v.c_bit]
+            conf['via_rep'] = repeated[-1] if repeated else ''
         except AttributeError:
             return
         uid = reverse_uid(str(getattr(ax25_frame, 'addr_uid', '')))

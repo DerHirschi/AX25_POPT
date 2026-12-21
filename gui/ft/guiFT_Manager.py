@@ -19,8 +19,8 @@ from tkinter import messagebox, ttk
 from ax25.ax25_ft import ft_ask, ft_history, share_upload
 from ax25.ax25_ft.share_area import ShareArea
 from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
-from fnc.str_fnc import get_kb_str_fm_bytes
 from gui.ft import ft_view
+from gui.ft.ft_tkfont import text_width
 from gui.ft.guiFT_AskBar import AskBar
 from gui.guiToplevelBase import PoPTToplevel
 from gui.settings.port_settings.common import show_state
@@ -55,7 +55,7 @@ def sync_tree(tree, rows: dict) -> None:
 
 class FileTransferManager(PoPTToplevel):
     def __init__(self, root_win):
-        PoPTToplevel.__init__(self, root_win, size=(1060, 640), manager_attr='settings_win')
+        PoPTToplevel.__init__(self, root_win, size=(1120, 640), manager_attr='settings_win')
         self.title(self._getTabStr('ft_mgr_title'))
         self._popt_handler = root_win.get_PH_mainGUI()
         self._rows = {}                 # iid -> active row (ft_view.active_rows)
@@ -84,17 +84,38 @@ class FileTransferManager(PoPTToplevel):
         self._refresh(force=True)
 
     # ================================================================ build
-    def _tree(self, parent, cols, heads, widths):
+    def _tree(self, parent, cols, heads, widths, samples=None):
+        """ samples: {col: texts the column shows}; a column is never narrower than its widest text """
         frame = ttk.Frame(parent)
         tree = ttk.Treeview(frame, columns=cols, show='headings', selectmode='browse', height=8)
+        samples = samples or {}
         for col, head, width in zip(cols, heads, widths):
-            tree.heading(col, text=self._getTabStr(head))
-            tree.column(col, width=width, stretch=col in ('file', 'reason'))
+            head_text = self._getTabStr(head)
+            tree.heading(col, text=head_text)
+            stretch = col in ('file', 'reason')
+            if not stretch:
+                width = text_width(self, (head_text,) + tuple(samples.get(col, ())), width)
+            tree.column(col, width=width, stretch=stretch)
         bar = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=tree.yview)
         tree.configure(yscrollcommand=bar.set)
         tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         bar.pack(side=tk.RIGHT, fill=tk.Y)
         return frame, tree
+
+    def _samples(self, *names) -> dict:
+        """ texts the columns can show (for their width) """
+        get = self._getTabStr
+        known = dict(
+            dir=[get('ft_dir_TX'), get('ft_dir_RX')],
+            proto=[ft_view.PROTO_AUTOBIN, ft_view.PROTO_YAPP, ft_view.PROTO_DIDADIT],
+            progress=[ft_view.progress_bar(100)],
+            rest=['0:00:00'],
+            state=[get(k) for k in ft_view.STATE_KIND],
+            result=[get('ft_st_' + r) for r in ('DONE', 'REFUSED', 'ABORT', 'ERROR')],
+            size=[ft_view.fmt_size(1023 * 1023, get), ft_view.fmt_size(1023 * 1024 * 1024, get)],
+            time=['00.00. 00:00'],
+        )
+        return {n: known[n] for n in names}
 
     def _build_active(self, nb):
         page = ttk.Frame(nb, padding=6)
@@ -104,7 +125,7 @@ class FileTransferManager(PoPTToplevel):
             page, ACTIVE_COLS,
             ('ft_col_dir', 'ft_col_call', 'ft_col_file', 'ft_col_proto', 'ft_col_progress', 'ft_col_rest',
              'ft_col_state'),
-            (110, 110, 220, 80, 170, 70, 190))
+            (110, 110, 220, 80, 170, 70, 190), self._samples('dir', 'proto', 'progress', 'rest', 'state'))
         frame.pack(fill=tk.BOTH, expand=True)
         self._tree_act.bind('<<TreeviewSelect>>', lambda e: self._show_details())
 
@@ -147,7 +168,7 @@ class FileTransferManager(PoPTToplevel):
             page, HIST_COLS,
             ('ft_col_time', 'ft_col_dir', 'ft_col_call', 'ft_col_file', 'ft_col_proto', 'ft_col_size',
              'ft_col_result', 'ft_col_reason'),
-            (100, 100, 100, 200, 70, 95, 110, 190))
+            (100, 100, 100, 160, 70, 95, 110, 250), self._samples('time', 'dir', 'proto', 'size', 'result'))
         frame.pack(fill=tk.BOTH, expand=True)
         self._tree_hist.bind('<<TreeviewSelect>>', lambda e: self._hist_buttons())
         btns = ttk.Frame(page)
@@ -173,7 +194,7 @@ class FileTransferManager(PoPTToplevel):
         ttk.Label(page, text=self._getTabStr('ft_share_quar')).pack(anchor='w')
         frame, self._tree_share = self._tree(page, SHARE_COLS,
                                              ('ft_col_call', 'ft_col_file', 'ft_col_size', 'ft_col_time'),
-                                             (120, 320, 90, 130))
+                                             (120, 320, 90, 130), self._samples('size', 'time'))
         frame.pack(fill=tk.BOTH, expand=True)
         btns = ttk.Frame(page)
         btns.pack(fill=tk.X, pady=(6, 0))
@@ -236,7 +257,7 @@ class FileTransferManager(PoPTToplevel):
             set_if_changed(self._det, self._shown, 'det', None, lambda v: self._clear_details())
             return
         det = (row['key'], row['state'], row['done'], row['size'], int(row['spent']), row['rest'], row['wait'],
-               row['can_pause'], row['can_abort'], (row['ask'] or {}).get('remaining'))
+               row['can_pause'], row['can_abort'], (row['ask'] or {}).get('remaining'), row['target'])
         set_if_changed(self._det, self._shown, 'det', det, lambda v: self._fill_details(row))
 
     def _clear_details(self):
@@ -253,9 +274,8 @@ class FileTransferManager(PoPTToplevel):
             row['call'], where, f"{row['port_id']} {row['port_name']}".strip(), row['ch'], row['proto']))
         text = self._getTabStr('ft_det_bytes').format(
             row['done'], row['size'], int(row['baud']), ft_view.fmt_secs(row['spent']), row['rest'] or '--:--')
-        rx_file = getattr(getattr(row['ft'], 'class_protocol', None), 'file', None)
-        if row['dir'] == 'RX' and rx_file is not None:
-            text += '\n' + self._getTabStr('ft_det_target').format(getattr(rx_file, 'name', '') or row['name'])
+        if row['dir'] == 'RX' and row['target']:
+            text += '\n' + self._getTabStr('ft_det_target').format(row['target'])
         self._det_bytes.configure(text=text)
         # show_state puts its own symbol in front: drop the one of the state word
         show_state(self._det_state, ft_view.STATE_KIND.get(row['state'], 'off'),
@@ -288,8 +308,10 @@ class FileTransferManager(PoPTToplevel):
         sync_tree(self._tree_hist, {})          # order matters here (newest first): rebuild
         sync_tree(self._tree_hist, {iid: (r['time'], self._getTabStr('ft_dir_' + r['dir']) if r['dir'] in
                                           ('TX', 'RX') else r['dir'], r['call'], r['name'], r['proto'],
-                                          get_kb_str_fm_bytes(r['size']), self._getTabStr(r['result']),
-                                          r['reason']) for iid, r in self._hist.items()})
+                                          ft_view.fmt_size(r['size'], self._getTabStr),
+                                          self._getTabStr(r['result']),
+                                          ft_view.reason_text(r['reason'], self._getTabStr))
+                                    for iid, r in self._hist.items()})
         self._hist_msg.configure(text='' if rows else self._getTabStr('ft_hist_empty'))
         self._hist_buttons()
 
@@ -338,7 +360,7 @@ class FileTransferManager(PoPTToplevel):
         rows = {}
         for call, e in share_upload.list_uploads():
             when = time.strftime('%d.%m. %H:%M', time.localtime(e.mtime)) if e.mtime else ''
-            rows[f"{call}/{e.name}"] = (call, e.name, get_kb_str_fm_bytes(e.size), when)
+            rows[f"{call}/{e.name}"] = (call, e.name, ft_view.fmt_size(e.size, self._getTabStr), when)
         sync_tree(self._tree_share, rows)
 
     def _delete_upload(self):
@@ -356,24 +378,30 @@ class FileTransferManager(PoPTToplevel):
         self._refresh_share()
 
     # ================================================================ commands (port thread applies them)
-    def _abort_btn_cmd(self, event=None):
+    def _selected_ft(self):
+        """ the transfer of the selected row, looked up now (rows hold no live object, R22c NIT-1) """
         row = self._selected_row()
-        if row is not None:
-            row['ft'].request_abort()
+        return ft_view.find_ft(self._connections(), row['key']) if row is not None else None
+
+    def _abort_btn_cmd(self, event=None):
+        ft = self._selected_ft()
+        if ft is not None:
+            ft.request_abort()
 
     def _pause_btn_cmd(self, event=None):
-        row = self._selected_row()
-        if row is not None:
-            row['ft'].request_pause()
+        ft = self._selected_ft()
+        if ft is not None:
+            ft.request_pause()
 
     def _tx_wait_combox_cmd(self, event=None):
         row = self._selected_row()
-        if row is None:
+        ft = self._selected_ft()
+        if row is None or ft is None:
             return
         try:
-            row['ft'].request_wait(max(0, int(self._tx_wait_var.get())))
+            ft.request_wait(max(0, int(self._tx_wait_var.get())))
         except ValueError:                  # PRIO 28: the box can be typed into
-            self._tx_wait_var.set(str(row['ft'].param_wait))
+            self._tx_wait_var.set(str(row['wait']))
 
     def _open_send(self):
         self._root_win.toplevel_manager.open_window('ft_send')

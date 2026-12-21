@@ -7,7 +7,7 @@ import serial.tools.list_ports
 
 from ax25.ax25_l2.ax25dec_enc import PIDByte
 from cfg.constant import COLOR_MAP
-from cfg.default_config import getNew_pipe_cfg
+from cfg.default_config import getNew_pipe_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_port_ids
 from cfg.logger_config import logger
@@ -199,7 +199,7 @@ class PipeTab:
         self.lbl_addr = ttk.Label(self.frm_net, text=f"{self._getTabStr('address')} / {self._getTabStr('port')}:")
         self.lbl_addr.grid(row=row, column=0, sticky="w", padx=8, pady=4)
         self.addr_var = tk.StringVar()
-        addr = self.pipe_cfg.get('pipe_be_address', ('0.0.0.0', 8023))
+        addr = self.pipe_cfg.get('pipe_be_address', PIPE_TCP_DEFAULT_ADDR)
         self.addr_var.set(f"{addr[0]}:{addr[1]}" if isinstance(addr, (tuple, list)) else str(addr))
         self.ent_addr = ttk.Entry(self.frm_net, textvariable=self.addr_var, width=30)
         self.ent_addr.grid(row=row, column=1, columnspan=2, sticky="we", padx=8)

@@ -16,6 +16,7 @@ A LO BAYCOM       after the connect the box asks for 5 characters of the
 A LO MD5          the box sends 10 digits, e.g. 'MD1BBS> [1234567890]'.
                   Answer with MD5(digits + password) as 32 hex digits.
 A LO OFF          no question, the password stays stored.
+BAYCOM only stops guessing, not listening on the air. Prefer MD5.
 A LO BAYCOM and A LO MD5 need a stored password, BAYCOM one of at least
 5 characters without blanks.
 Short form: A or ALT; AL is ALIAS. A alone shows the setting; with

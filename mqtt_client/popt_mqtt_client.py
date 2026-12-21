@@ -56,10 +56,10 @@ else:
 
     # ======
     mqtt_conf = dict(
-        BROKER_addr="192.168.1.30",
+        BROKER_addr="",
         BROKER_port=1883,
-        BROKER_user="popt",
-        BROKER_pass="1234567890",
+        BROKER_user="",
+        BROKER_pass="",
     )
 
 

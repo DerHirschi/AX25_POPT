@@ -208,6 +208,17 @@ class TestStatic(unittest.TestCase):
                     self.assertNotIn('https://', body)
                 if path.endswith('.js'):
                     self.assertNotIn('innerHTML', item.body.decode('utf-8'))
+            # tab icons (cleared: APRS symbol set, credit in the footer); small copies in common/
+            for icon in ('/icon_in.png', '/icon_out.png'):
+                self.assertEqual(files[icon].ctype, 'image/png')
+                self.assertLess(len(files[icon].body), 16 * 1024)
+            if area == 'bbs':
+                js = files['/bbs.js'].body.decode('utf-8')
+                self.assertIn("P: '/icon_in.png', O: '/icon_out.png'", js)
+                self.assertIn('github.com/hessu/aprs-symbols (licenses per symbol)', js)
+            for img in ('/popt_logo.png', '/favicon.png'):              # logo in both areas (common/)
+                self.assertEqual(files[img].ctype, 'image/png')
+                self.assertIsNone(files[img].gz)
 
 
 class TestSecurityHookCapabilities(unittest.TestCase):

@@ -29,6 +29,16 @@ CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines o
 # Security system (cli_cmd_security.py): shows IP addresses of other users -> after the SYS login
 # (right level 'basic': with_login), or with the user right 'security_sysop'
 CLI_RIGHT_SECURITY_SYSOP = 'security_sysop'
+# Function rights of sysop commands (is_cli_right), shown in the rights level editor and the User-DB rights tab
+# with these texts (RECHTE>USERDB-1). Factory: only through 'all' (level admin, after the login).
+# 'file_sysop' = cli_cmd_share.RIGHT_FILE_SYSOP (DEV-Filetransfer, FILETRANSFER>RECHTE-3)
+CLI_FUNCTION_RIGHTS = {
+    CLI_RIGHT_ROUTING_SYSOP:  'Routing ändern ohne SYS (routing_sysop)',
+    # every SEC command, also BAN/BAN!/UNBAN/CALL/UNLOCK/ACK (SECURITY>RECHTE-1)
+    CLI_RIGHT_SECURITY_SYSOP: 'Security ohne SYS: ansehen, sperren und entsperren (security_sysop)',
+    CLI_RIGHT_MESH_CONSOLE:   'Mesh-Konsole ohne SYS (mesh_console)',
+    'file_sysop':             'Dateibereich: Uploads freigeben (file_sysop)',
+}
 
 CLI_DEF_CMD_CONV  = ['L', 'H', 'Q', 'U']
 

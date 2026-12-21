@@ -2,7 +2,9 @@
 Port group on level 3 (review R16 S10): two real KissTCP ports with their real port loops, connected over
 real sockets on 127.0.0.1 to two fake TNCs on the SAME simulated channel. Checks on the TNC side what
 went on air: never two members at once (TX lock, N35 F9), and a frame heard by both TNCs reaches L2 once.
-Test ports from 10093 on (the next free one).
+The fake TNCs listen on a free loopback port from the OS: fixed ports could collide with parallel suites.
+The on-air check takes the times where the port hands the frame to its device (_tx_device), not when the
+fake TNC reads it: socket latency under load moved the read by more than the tolerance (test flaky on ws).
 """
 import socket
 import threading
@@ -43,15 +45,9 @@ def ui_frame(dst, text=b'x'):
 
 class FakeTnc:
     """ KISS TCP server standing in for one TNC: logs the data frames it is given to send """
-    def __init__(self, n_from):
+    def __init__(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        for n in range(n_from, n_from + 50):
-            try:
-                self.sock.bind((HOST, 10093 + n))
-                break
-            except OSError:
-                continue
+        self.sock.bind((HOST, 0))                   # free port from the OS
         self.port = self.sock.getsockname()[1]
         self.sock.listen(1)
         self.sock.settimeout(5)
@@ -101,8 +97,7 @@ class FakeTnc:
 
 class TestPortGroupOverKissTcp(unittest.TestCase):
     def setUp(self):
-        self.tncs = {1: FakeTnc(0)}
-        self.tncs[2] = FakeTnc(self.tncs[1].port - 10093 + 1)
+        self.tncs = {1: FakeTnc(), 2: FakeTnc()}
         cfgs = {p: port_cfg(p, tnc.port) for p, tnc in self.tncs.items()}
         handler = SimpleNamespace(is_running=True, get_MH=None,
                                   port_manager=SimpleNamespace(rx_echo={}, rx_echo_on=False))
@@ -121,6 +116,9 @@ class TestPortGroupOverKissTcp(unittest.TestCase):
         self.assertEqual(errors, [])
         self.group = PortGroup(groups[1])
         self.assertTrue(self.ports[1].set_portGroup(self.group, dict(self.ports)))
+        self.sent = []          # (time, port_id, raw ax25) when the port hands the frame to its device
+        for port in self.ports.values():
+            port._tx_device = self._log_tx(port)
         self.loops = [threading.Thread(target=port._port_loop, daemon=True) for port in self.ports.values()]
         for th in self.loops:
             th.start()
@@ -134,6 +132,14 @@ class TestPortGroupOverKissTcp(unittest.TestCase):
             port.close_device()
         for tnc in self.tncs.values():
             tnc.close()
+
+    def _log_tx(self, port):
+        orig = port._tx_device
+
+        def tx_device(frame, tnc_channel=0):
+            self.sent.append((time.monotonic(), port.port_id, bytes(frame.data_bytes)))
+            return orig(frame, tnc_channel)
+        return tx_device
 
     def wait_for(self, cond, timeout=10.0):
         end = time.monotonic() + timeout
@@ -153,16 +159,16 @@ class TestPortGroupOverKissTcp(unittest.TestCase):
         self.assertEqual(len(self.tncs[1].got), 2)          # MD9DST: primary
         self.assertEqual(len(self.tncs[2].got), 2)          # MD8DST: station_tx -> member 2
         air = []
-        for port_id, tnc in self.tncs.items():
-            for t, raw in tnc.got:
-                fr = AX25Frame()
-                fr.decode_ax25frame(raw)
-                air.append((t, t + self.ports[port_id]._group_airtime(fr), port_id))
+        for t, port_id, raw in self.sent:
+            fr = AX25Frame()
+            fr.decode_ax25frame(raw)
+            air.append((t, t + self.ports[port_id]._group_airtime(fr), port_id))
         air.sort()
+        self.assertEqual(len(air), 4)
         for (s1, e1, p1), (s2, _e2, p2) in zip(air, air[1:]):
             if p1 != p2:
-                # socket latency may shift a start by some ms; the guard (150 ms) is far larger
-                self.assertGreaterEqual(s2, e1 - 0.02, f"port {p2} keyed while port {p1} was on air")
+                # times from the port itself (no socket latency); the guard (150 ms) is far larger
+                self.assertGreaterEqual(s2, e1 - 0.005, f"port {p2} keyed while port {p1} was on air")
 
     def test_frame_heard_by_both_tncs_reaches_l2_once(self):
         raw = bytes(ui_frame('MD7DST', b'from the channel').data_bytes)

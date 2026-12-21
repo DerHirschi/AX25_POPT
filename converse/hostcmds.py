@@ -329,6 +329,14 @@ class ConverseHost:
             return
         rev = hp.clean(a.cs(), 8) or '?'
         features = hp.clean(a.cs(), 16)
+        if link.peer and host != self.hostname and any(
+                o is not link and o.state == ST_HOST and o.host == host and o.peer != link.peer
+                for o in self._links.values()):
+            # another configured partner already IS this host (direct link): two partners with one
+            # name are a setup error, not a loop - refused, never locked for an hour (CONVERSE-21,
+            # test matrix round 26). Our own name and hosts known only further away stay loops (TNN).
+            self._link_drop(link, 'host in use: ' + host)
+            return
         if self._is_looped(link, host):
             self._link_drop(link, 'loop detect')
             return
@@ -339,11 +347,6 @@ class ConverseHost:
             self._link_drop(link, 'wrong host: ' + host)
             return
         if link.peer and not link.expect:
-            used = next((o for o in self._links.values()
-                         if o is not link and o.state == ST_HOST and o.host == host and o.peer != link.peer), None)
-            if used is not None:
-                self._link_drop(link, 'host in use: ' + host)
-                return
             learned = self.host_learned
             if callable(learned):
                 learned(link.peer, host)        # facade: records only (lock order engine -> facade)

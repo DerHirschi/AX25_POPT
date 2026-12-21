@@ -112,7 +112,11 @@ class TestLocalLink(unittest.TestCase):
         self.popt.connection_manager = self.cm
         self.popt.userDB = SimpleNamespace(get_entry=lambda c, add_new=True: None)
         self.popt.get_gui = lambda: None
-        self.eng = SimpleNamespace(node_call='MD1NOD', alias='POPTNO', popt=self.popt)
+        # the whole test runs as the core thread (run_core = engine.core_task): session requests
+        # (D6 request_*) are done at once, like in the real core thread
+        self.eng = SimpleNamespace(node_call='MD1NOD', alias='POPTNO', popt=self.popt, in_core_thread=lambda: True,
+                                   post_session_call=lambda *a, **k: self.fail('queued from the core thread'))
+        self.popt.get_routing_engine = lambda: self.eng
         self.user = FakeUser()
 
     def run_core(self, rounds=8):
