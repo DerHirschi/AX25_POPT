@@ -590,6 +590,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             route=dict(port_id=int(route['port_id']), via_calls=onward, axip=tuple(route['axip']),
                        dest_call=ax25_frame.to_call.call_str),
         )
+        if self._routing_node_unconfigured(ax25_frame, node_call, 'digi'):
+            return True
         if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
             return False
         try:
@@ -617,6 +619,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if self._block_incoming_conn:
             LOG_BOOK.info(f"*** Connection ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
             return True
+        if self._routing_node_unconfigured(ax25_frame, node_call, 'L4 uplink'):
+            return True
         if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
             return False
         if self._routing_call_blocked(ax25_frame, 'Connection', reject=True):
@@ -636,6 +640,31 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             conn.conn_disco()
             return True
         LOG_BOOK.info(f"*** Routing L2 -> NET/ROM: {ax25_frame.from_call.call_str} > {dest} via {node_call}")
+        return True
+
+    def _routing_node_unconfigured(self, ax25_frame, node_call: str, what: str) -> bool:
+        """ R37 R3: the links of a routing digi / L2 -> NET/ROM uplink borrow the config of the node station. The
+        node call is always a NODE station (DEV-NetRom resolve_node_call); after that station was deleted or changed
+        the engine stops routing within 30 s (626ddaab). In that window: the SABM gets a DM (AX.25: a connect we
+        cannot take is answered, not ignored) and a WARNING once a minute per caller, instead of an ERROR
+        'No Station Config' on every try. True = handled (refused). """
+        if POPT_CFG.get_stat_CFG_fm_call(node_call) or POPT_CFG.get_stat_CFG_fm_call(node_call.split('-')[0]):
+            return False
+        caller = ax25_frame.from_call.call_str
+        log_throttled(logger, logging.WARNING, ('routing_no_node_station', node_call, caller),
+                      self._logTag + f"Routing {what}: node call {node_call} has no station config, "
+                                     f"DM to {caller}")
+        vias = [ca.call_str for ca in ax25_frame.via_calls]
+        vias.reverse()
+        frame = AX25Frame(dict(from_call_str=ax25_frame.to_call.call_str, to_call_str=caller, via_calls=vias,
+                               axip_add=tuple(ax25_frame.axip_add)))
+        frame.ctl_byte.DMcByte()
+        try:
+            if not frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+                frame.encode_ax25frame()
+        except AX25EncodingERROR:
+            return True
+        self.send_digi_frame(frame)
         return True
 
     def _routing_call_blocked(self, ax25_frame, what: str, reject: bool) -> bool:
