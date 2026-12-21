@@ -21,6 +21,7 @@ Taken over (router):
   #I <call> <alias> (ESC I, host as local station)      -> local
   ROUTES <call> QUAL=n CONSTATUS=n (TNN dump 'R ...')   -> route_quality / links.constatus
   AXIPR R + <call> <host> [U <udp>] (also ADD ... UDP)  -> links.axip_ip / axip_port of that call
+CONV/CONVERS, IPCONV and PAR ConvSSID go to converse/tnb_conv.py (converse proposal, CONV station).
 ROUTES and AXIPR are matched with the links after the whole file (the TNB may list them first).
 Everything else is listed with the place in PoPT where it is taken over by hand (window -> field,
 manual_list()); links on an AXIP port without a fixed address get a hint (TNN learns those
@@ -38,6 +39,7 @@ from core.routing.admin import L4PARMS_TAB, PARMS_TAB, find_param
 from core.routing.config import (BEACON_LIMITS, LINK_TYPES, ROUTE_QUALITY_RANGE, getNew_routing_cfg, norm_alias,
                                  normalize_link, normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
+from converse import tnb_conv
 
 # TNN command table order; only the names, for the abbreviation rule
 COMMANDS = ('?', 'A', 'ALIAS', 'ARP', 'AXIPR', 'ATTACH', '//ECHO', 'BYE', 'BOX', 'BEACON', 'BUFFER', 'CONNECT',
@@ -123,17 +125,21 @@ def _row(rows, num, text, status, target='', note='', where='', what=()):
     return row
 
 
-def parse_tnb(text: str, base: dict | None = None, port_map: dict | None = None) -> dict:
-    """-> {'routing': proposal (normalized), 'rows': [report row], 'counts': {status: n}}"""
+def parse_tnb(text: str, base: dict | None = None, port_map: dict | None = None, node_call: str = '',
+              base_converse: dict | None = None) -> dict:
+    """-> {'routing': proposal (normalized), 'rows': [report row], 'counts': {status: n}, 'hints': [row],
+    'converse': converse proposal, 'station': proposed CONV station or None (converse/tnb_conv.py)}"""
     routing = normalize_routing_cfg(copy.deepcopy(base) if isinstance(base, dict) else getNew_routing_cfg())
     port_map = {int(k): int(v) for k, v in dict(port_map or {}).items()}
+    conv = tnb_conv.new_state(base_converse, node_call or routing.get('node_call', ''))
     rows, later = [], []
     for num, raw in enumerate(str(text or '').splitlines(), start=1):
         line = raw.split(';', 1)[0].strip()
         if not line:
             continue
         try:
-            _line(routing, rows, num, line, port_map, later)
+            if line.startswith('#') or not tnb_conv.import_line(conv, rows, num, line, port_map):
+                _line(routing, rows, num, line, port_map, later)       # CONV/IPCONV/PAR ConvSSID: converse
         except (ValueError, IndexError) as ex:
             shown = 'SYSPASS ****' if match_command(line.split()[0]) == 'SYSPASS' else line
             _row(rows, num, shown, ERROR, note=str(ex))
@@ -144,7 +150,9 @@ def parse_tnb(text: str, base: dict | None = None, port_map: dict | None = None)
     counts = {}
     for row in rows:
         counts[row['status']] = counts.get(row['status'], 0) + 1
-    return dict(routing=routing, rows=rows, counts=counts, hints=hints)
+    converse = tnb_conv.finish(conv, [])
+    return dict(routing=routing, rows=rows, counts=counts, hints=hints, converse=converse['converse'],
+                station=converse['station'])
 
 
 def _port(port_map, value: str):
