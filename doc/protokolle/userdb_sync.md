@@ -200,8 +200,8 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
   - HMAC-SHA256, truncated to 8 bytes, sent as 16 hex characters in `s=`.
   - Signed are the header line **without** ` s=…`, then LF, then the body **as transmitted** (i.e. compressed)
     (not final).
-  - Key per partner, entered by the sysop, stored in `data/UserDB_sync.json` with file mode 0600 (agreed with
-    DEV-Security).
+  - Key per partner, entered by the sysop, stored in `data/UserDB_sync.json` with file mode 0600 (to be agreed
+    with DEV-Security; not final).
 - The signature is mandatory on the mail path. In PRP it is optional, because the session is already logged in.
   Files from case (b) are unsigned and therefore get rank cap `C`.
 - **Rights:**
