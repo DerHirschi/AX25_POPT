@@ -73,6 +73,9 @@ class TestGateway(_Base):
         # the alias carries the receiving port (0) as SSID and the H bit: an F6FBB box answers via ALIAS-0
         self.assertEqual([(ca.call_str, ca.c_bit) for ca in frame.via_calls], [(ALIAS, True)])
         self.assertEqual((self.sent(0), self.sent(2)), ([], []))
+        # repeated for others: digi traffic of port 1 (GUI>AX25-11: own DM answers are not)
+        frames = self.sim.ports[1].digi_snapshot()['frames']
+        self.assertEqual((frames['rx'], frames['tx'], frames['ui'], frames.get('answer', 0)), (1, 1, 1, 0))
 
     def test_ssid_of_the_receiving_port_and_further_digis(self):
         self.assertTrue(self.rx(_ui([f'{ALIAS}-2', 'MD7DGI']), port_id=1))
