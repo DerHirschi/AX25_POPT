@@ -14,6 +14,7 @@ Rules for an INCOMING connection (our own outgoing forward is not checked here):
 - Telnet and the local link: never.
 Pure module, no Tk.
 """
+import logging
 import threading
 import time
 
@@ -45,9 +46,12 @@ def _is_l4_session(conn) -> bool:
 # Host names of AXIP partners, resolved off the CLI/port thread (review R19d SOLL 1): a slow DNS must
 # not stall an incoming connect. {host: (ips, resolved_at)}; a name not resolved yet does not match.
 DNS_TTL = 600           # s, then resolved again in the background (the old IPs count meanwhile)
+DNS_NEG_TTL = 30        # s after a FAILED lookup until the next try (review P19R S1)
+DNS_WARN_EVERY = 3600   # s, one log line per host name and hour for a failed lookup
 DNS_WAIT = 0.5          # s the caller waits at most for the FIRST lookup of a name (cache miss)
 _dns_cache = {}
 _dns_pending = {}       # host -> Event, set when the lookup is done
+_dns_warned = {}        # host -> time of the last log line about a failed lookup
 _dns_lock = threading.Lock()
 
 
@@ -57,10 +61,22 @@ def _resolve(host: str):
         ips = frozenset(info[4][0] for info in socket.getaddrinfo(host, None))
     except (OSError, UnicodeError):
         ips = None
+    now = time.time()
+    warn = False
     with _dns_lock:
         done = _dns_pending.pop(host, None)
-        if ips is not None or host not in _dns_cache:
-            _dns_cache[host] = (ips or frozenset(), time.time())
+        if ips is not None:
+            _dns_cache[host] = (ips, now)
+        else:
+            # failed: keep old IPs, try again after DNS_NEG_TTL (stamp backdated, review P19R S1/N2)
+            old = _dns_cache.get(host, (frozenset(), 0))[0]
+            _dns_cache[host] = (old, now - DNS_TTL + DNS_NEG_TTL)
+            if now - _dns_warned.get(host, 0) >= DNS_WARN_EVERY:
+                _dns_warned[host] = now
+                warn = True
+    if warn:
+        logging.getLogger('PoPT').warning(f'BBS: AXIP address {host} of a forward partner not resolved '
+                                          f'(DNS), the partner is refused until it is (retry in {DNS_NEG_TTL} s)')
     if done is not None:
         done.set()
 
@@ -93,10 +109,16 @@ def resolve_later(host: str, now=None):
 
 def prime_hosts(fwd_cfgs: dict) -> None:
     """ BBS start / config change: look up the AXIP host names of all partners in the background. """
+    hosts = set()
     for cfg in dict(fwd_cfgs or {}).values():
         axip = (cfg or {}).get('axip_add') or ('', 0)
         host = str(axip[0] if isinstance(axip, (list, tuple)) and axip else '').strip()
+        if host:
+            hosts.add(host)
         resolve_later(host)
+    with _dns_lock:                     # names of removed partners (review P19R N3)
+        for host in [h for h in _dns_cache if h not in hosts and h not in _dns_pending]:
+            del _dns_cache[host]
 
 
 def _same_host(cfg_host: str, conn_host: str) -> bool:

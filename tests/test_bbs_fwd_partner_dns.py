@@ -21,6 +21,7 @@ class DnsCache(unittest.TestCase):
         with fp._dns_lock:
             fp._dns_cache.clear()
             fp._dns_pending.clear()
+            fp._dns_warned.clear()
 
     def wait_lookups(self):
         for t in list(threading.enumerate()):
@@ -70,8 +71,36 @@ class DnsCache(unittest.TestCase):
             self.wait_lookups()
         self.assertTrue(fp._same_host(HOST, IP))                # old IPs still count
 
+    def test_failed_first_lookup_retried_soon(self):
+        """ Review P19R S1: no DNS at start must not refuse the partner for 10 min. """
+        with patch('socket.getaddrinfo', side_effect=OSError('no dns')), self.assertLogs('PoPT', 'WARNING') as lg:
+            fp.resolve_later(HOST)
+            self.wait_lookups()
+        self.assertIn(HOST, lg.output[0])
+        stamp = fp._dns_cache[HOST][1]
+        self.assertLessEqual(stamp + fp.DNS_TTL, time.time() + fp.DNS_NEG_TTL)      # due in 30 s, not 10 min
+        with patch('socket.getaddrinfo', return_value=_infos(IP)) as gai:
+            fp.resolve_later(HOST, now=stamp + fp.DNS_TTL - 1)     # within the 30 s
+            gai.assert_not_called()
+            fp.resolve_later(HOST, now=stamp + fp.DNS_TTL + 1)
+            self.wait_lookups()
+        self.assertTrue(fp._same_host(HOST, IP))
+
+    def test_one_warning_per_hour(self):
+        with patch('socket.getaddrinfo', side_effect=OSError('no dns')), self.assertLogs('PoPT', 'WARNING') as lg:
+            for _ in range(3):
+                fp._resolve(HOST)
+        self.assertEqual(len(lg.output), 1)
+
+    def test_prime_drops_removed_partners(self):
+        with patch('socket.getaddrinfo', return_value=_infos(IP)):
+            fp.prime_hosts({'MD2BBS': {'axip_add': (HOST, 10093)}})
+            self.wait_lookups()
+            fp.prime_hosts({})
+        self.assertNotIn(HOST, fp._dns_cache)
+
     def test_unknown_name_never_matches(self):
-        with patch('socket.getaddrinfo', side_effect=OSError('nxdomain')):
+        with patch('socket.getaddrinfo', side_effect=OSError('nxdomain')), self.assertLogs('PoPT', 'WARNING'):
             fp._same_host(HOST, IP)
             self.wait_lookups()
             self.assertFalse(fp._same_host(HOST, IP))

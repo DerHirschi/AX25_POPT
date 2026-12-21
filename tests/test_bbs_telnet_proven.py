@@ -20,6 +20,19 @@ class TelnetProven(unittest.TestCase):
         self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
         self.assertEqual(self.db.entries['MD3USR'].bbs_pw, '')
 
+    def test_s0_again_after_the_bbs_login_keeps_it(self):
+        """ Review P19R S3: _s0 runs again after a successful BBS login. """
+        c, _ = self.box(entries={'MD3USR': proven(telnet_access='call')})
+        c._tn_proven = None
+        self.assertFalse(c._telnet_call_proven())                   # first _s0 of the session
+        self.db.entries['MD3USR'].telnet_access = 'password'
+        try:
+            c._s0()                                                 # second _s0 (after the login)
+        except Exception:
+            pass                                                    # the fake BBS may stop it later
+        self.assertFalse(c._tn_proven)
+        self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
+
     def test_login_mode_of_the_telnet_connection_counts(self):
         c, _ = self.box()                                           # entry says 'password' today
         c._connection.telnet_login_mode = 'call'                    # noted by the Telnet port at login

@@ -101,11 +101,13 @@ class BoxCLI(DefaultCLI):
     ###########################################################
     # States
     def _s0(self):  # C-Text
-        self._tn_proven = None
-        try:
-            self._telnet_call_proven()  # freeze it at the start of this BBS session (R19d NIT 1)
-        except Exception:
-            self._tn_proven = False
+        if getattr(self, '_tn_proven', None) is None:
+            # freeze it at the FIRST _s0 of this BBS session; _s0 runs again after the BBS login and
+            # must not take the entry of now (R19d NIT 1, review P19R S3)
+            try:
+                self._telnet_call_proven()
+            except Exception:
+                self._tn_proven = False
         bbs = self._port_handler.get_bbs()
         if any((
                 not hasattr(bbs, 'get_new_pn_count_by_call'),
@@ -1508,13 +1510,12 @@ class BoxCLI(DefaultCLI):
             return False
         if bbs_user_login.base_call(getattr(origin, 'to_call_str', '')) != bbs_user_login.base_call(self._to_call):
             return False
+        from ax25.ax25_ports.telnet import telnet_auth
         login_mode = getattr(origin, 'telnet_login_mode', None)
         if isinstance(login_mode, str) and login_mode:
-            from ax25.ax25_ports.telnet import telnet_auth
             if telnet_auth.normalize_access(login_mode) != telnet_auth.TN_ACCESS_PASSWORD:
                 return False
         try:
-            from ax25.ax25_ports.telnet import telnet_auth
             ent = self._user_db.get_entry(bbs_user_login.base_call(self._to_call), add_new=False)
         except Exception:
             return False
@@ -1533,6 +1534,7 @@ class BoxCLI(DefaultCLI):
             logger.info(self._logTag + f"BBS login password of {self._to_call}: first set refused "
                                        f"(no proven call on this way)")
             return self._getTabStr_CLI('bbs_alter_pw_first_way')
+        # OpenBCM: 'A PW' APPENDS (a long password over several lines); a new one needs 'A PW OFF' first
         new_pw = str(getattr(ent, 'bbs_pw', '') or '') + ' '.join(args)
         if len(new_pw) > lp.USER_PW_MAX:
             return self._getTabStr_CLI('bbs_alter_pw_too_long').format(lp.USER_PW_MAX)
