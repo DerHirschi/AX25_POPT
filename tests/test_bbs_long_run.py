@@ -141,5 +141,44 @@ class TestStepsKeepRunning(unittest.TestCase):
         self.assertEqual(self.calls, ['exec', 'build'])
 
 
+class TestDeadConnTimeout(unittest.TestCase):
+    """ KOORDINATION: t_o_dead_conn 0 switched the timeout off; now 0 / below 1 -> 5 min, at least 1 min """
+    def test_rule(self):
+        from bbs.bbs_cfg_check import dead_conn_minutes
+        for value, minutes in ((0, 5), (-3, 5), ('x', 5), (None, 5), (1, 1), (3, 3), (30, 30), ('5', 5)):
+            self.assertEqual(dead_conn_minutes(value), minutes, value)
+
+    def test_fixed_on_load_and_written_back_once(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        box = object.__new__(BBS)
+        box._logTag = 'test: '
+        box._pms_cfg = dict(fwd_bbs_cfg={A: dict(t_o_dead_conn=0), B: dict(t_o_dead_conn=3), 'MD4BBS': {}})
+        box._fwd_cfg = box._pms_cfg['fwd_bbs_cfg']
+        with mock.patch('bbs.bbs_main.POPT_CFG') as cfg:
+            self.assertEqual(box._fix_dead_conn_timeouts(), [A])
+            cfg.set_BBS_cfg.assert_called_once()
+            cfg.request_save.assert_called_once()
+            self.assertEqual(cfg.set_BBS_cfg.call_args[0][0]['fwd_bbs_cfg'][A]['t_o_dead_conn'], 5)
+            self.assertEqual(box._fwd_cfg[B]['t_o_dead_conn'], 3)
+            cfg.reset_mock()
+            self.assertEqual(box._fix_dead_conn_timeouts(), [])
+            cfg.set_BBS_cfg.assert_not_called()
+
+    def test_session_with_zero_times_out(self):
+        """ a silent session with t_o_dead_conn 0 ends after 5 min (before: never) """
+        from bbs.bbs_fwd_connection import BBSConnection
+        conn = object.__new__(BBSConnection)
+        conn._fwd_cfg = dict(t_o_dead_conn=0)
+        conn._dest_bbs_call = A
+        conn._state = 3
+        conn._rx_total = 0
+        conn.end_conn = mock.Mock()
+        conn._timeout_reason = lambda: 'silent'
+        conn._conn_to_timer = 0.0                     # last activity long ago
+        conn._check_conn_timeout()
+        conn.end_conn.assert_called_once()
+
+
 if __name__ == '__main__':
     unittest.main()
