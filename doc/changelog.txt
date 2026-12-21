@@ -243,6 +243,10 @@ Neu:
   Primärport vertritt; Zähler zurücksetzen. Stationen: wo eine Station gehört wird, über welchen Port PoPT ihr
   sendet und warum; Rechtsklick „Immer über Port N“ bzw. „Zuordnung lösen“. Das alte Dual-Port-Fenster und
   sein Menüeintrag sind entfallen; Einstellungen › Portgruppe … öffnet das neue Fenster.
+- Menütexte vereinheitlicht: „Trennen“ statt „Disconnecten“, „Beenden“ statt „Quit“, „Neue Verbindung …“, „QSO und
+  Eingabe leeren“, Bindestriche (User-Datenbank, Locator-Rechner, Nachrichten-Center …), Fenster mit Dialog enden
+  auf „…“. Englisch „Paste“ statt „Past“ und „input“ statt „Prescription window“. In den anderen Sprachen fehlende
+  oder falsche Menütexte ergänzt (u. a. User-Datenbank, Spanisch).
 - Sicherheit: neue Dienste für Webinterface (BBS-Web, System-Web), BBS-Login und Meshtastic-Textbrücke.
   Sie erscheinen mit Namen im Sicherheitsfenster, im Systemschema und in der Statistik; die Web-Dienste haben
   eine eigene Whitelist.
