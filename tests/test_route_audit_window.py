@@ -187,6 +187,24 @@ class TestRouteAuditFindings(TestRouteAuditWindow):
         self.root.update()
         self.assertFalse(self.win._other_box.winfo_ismapped())
 
+    def test_long_tile_titles_do_not_widen_the_window(self):
+        # fit smoke (NETROM>STATISTIK-14): a long KPI title made a tile 38-45 px too wide
+        from core.statistics.types import Kpi
+        prov = self.hub.get_provider('nr_fake')
+        prov.kpis = lambda start, end: [Kpi(f'k{n}', 'ra_lb_hops_unknown', float(n)) for n in range(6)]
+        self.win.deiconify()
+        self.open_area()
+        for geometry in ('1280x720+0+0', '1536x810+0+0'):
+            self.win.geometry(geometry)
+            self.root.update()
+            tiles = self.win._tiles
+            with self.subTest(geometry=geometry):
+                self.assertTrue(self.pump(lambda: tiles.winfo_width() > 1))
+                self.root.update()
+                for tile in tiles._frames:
+                    self.assertLessEqual(tile.winfo_reqwidth(), tiles.winfo_width() // tiles.cols + 1)
+                self.assertLessEqual(self.win.content.winfo_reqwidth(), self.win.content.winfo_width())
+
     def test_fits_without_scrolling(self):
         # GUI rule B-0400: the main frame does not scroll at 1280x720 / 1536x810, on both kinds of sub tab
         from core.statistics.route_findings import NEIGHBOUR_TABLE
