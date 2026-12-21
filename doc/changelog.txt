@@ -7,7 +7,9 @@ Neu:
   - Sie sendet dabei nie. Beide Enden der Sitzung müssen eingetragen sein. Ab Werk aus, Liste leer.
   - Übernommen wird nur lückenlos Gehörtes mit gültiger Prüfsumme (B1/B2 auch CRC). Eine Lücke verwirft
     den Rest des Vorschlagsblocks.
-  - Mitgehörte private Mails bleiben ab Werk gehalten, bis der Sysop sie freigibt.
+  - Mitgehörte private Mails bleiben ab Werk gehalten, bis der Sysop sie freigibt. Mails ohne CRC (FB-Text
+    und einfaches B) werden immer gehalten, auch Bulletins; nur B1/B2 mit bestandener CRC gehen direkt
+    weiter. Gehaltene Mails werden erst nach der Freigabe weitergeforwardet.
   - Bietet der Partner die Mail später regulär an, lehnt PoPT sie mit "-" ab: Es wird nur der Mailtext
     gespart, nicht der Forward.
   - Aus mitgehörten Mails werden keine Routen gelernt. Ein Import schaltet den passiven Forward nie ein.

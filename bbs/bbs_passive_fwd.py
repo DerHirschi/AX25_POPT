@@ -9,6 +9,8 @@ forward sessions between two listed stations on a shared channel and takes compl
   confirm a frame we never heard. After a gap the rest of that block is dropped; the stream syncs again
   at the next proposal block (or FF/FQ) of the other side.
 - Binary mails (FA) need the block checksum; with B1/B2 (both SIDs) also the CRC16 of the compressed data.
+- Only B1/B2 mails with a passed CRC16 go on by themselves; every other passive mail (FB text, plain B) is
+  held until the sysop releases it, bulletins too (R37 condition: a damaged mail must never spread).
 - Only mails for us: private mail to the own BBS / local distributors / local users; bulletins as in the
   regular forward (reject table). Private mail is held by default (AX.25 senders can be faked).
 - No routes and no UserDB entries from passive mails (like DPBox' monitor import).
@@ -514,6 +516,7 @@ class PassiveForward:
         prop = dict(entry.prop)
         bid = str(prop.get('bid_mid', ''))
         bbs = self._bbs
+        crc16 = False
         if prop.get('bin_mode'):
             crc16 = bool(_B1_RE.search(here.features) and _B1_RE.search(there.features))
             res = decode_passive_bin(mail, crc16)
@@ -523,6 +526,10 @@ class PassiveForward:
             prop['subject'], text = res
         else:
             text = mail
+        # R37 condition: only a mail with a passed CRC16 (B1/B2) may go on by itself. Text mails (FB) and plain
+        # B (8 bit block sum only) are always held, bulletins too: a damaged mail must never spread, and a held
+        # mail is forwarded only after the sysop released it (flag 'H' -> '$').
+        hold = bool(entry.hold or not crc16)
         try:
             # the regular forward may have been faster, or receives it right now
             if bbs.is_bid_in_db(bid) != FWD_RESP_OK or bid in (bbs.get_incoming_fwd_bids() or []):
@@ -532,9 +539,9 @@ class PassiveForward:
             parse_rx_mail(headers, text, _LOG_TAG)
             msg = headers[bid]
             msg['fwd_path'] = []        # no routes from passive mails
-            msg['hold'] = entry.hold
+            msg['hold'] = hold
             cfg = getattr(bbs, '_pms_cfg', {}) or {}
-            if entry.hold:
+            if hold:
                 msg['flag'] = 'H'
             elif cfg.get('enable_fwd', True):
                 msg['flag'] = '$'
@@ -548,7 +555,7 @@ class PassiveForward:
         _STATS.add('rx_' + str(prop.get('message_type', '')))
         self.stored = (self.stored + [bid])[-50:]
         BBS_LOG.info(_LOG_TAG + f"stored {bid} ({prop.get('message_type', '')}, {len(text)} bytes, "
-                                f"{here.call}>{there.call}, port {sess.port_id}{', held' if entry.hold else ''})")
+                                f"{here.call}>{there.call}, port {sess.port_id}{', held' if hold else ''})")
         try:
             bbs.get_port_handler().api.set_pmsMailAlarm(True)
         except Exception as ex:         # no GUI/core in headless or tests: the mail is stored anyway
