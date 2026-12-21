@@ -31,6 +31,7 @@ from cfg.constant import VER, SERVICE_CH_START, CFG_data_path
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
+from core.routing.status_beacon import StatusBeacon
 from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids
 from core.routing.constants import (
     DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
@@ -133,6 +134,7 @@ class RoutingEngine:
         self.flex = FlexNetL3(self)
         self.l3 = NetRomL3(self)
         self.l4 = NetRomL4(self)
+        self.status_beacon = StatusBeacon(self)
         self.nrr = NetRomNRR(self)
         self.check = RouteCheck(self)    # route check / stabilisation (Phase 7)
         self.auto = AutoRoute(self)      # autorouting (TNN L4AUTO) with distance filter
@@ -273,6 +275,7 @@ class RoutingEngine:
             self.links.setup_static_routes()
             self.check.configure(routing.get('check', {}))
             DEBUG_LOG.configure(routing.get('debug', {}))
+            self.status_beacon.configure(routing.get('beacon', {}))
             check_cfg = routing.get('check', {})
             self.history.keep_days = int(check_cfg.get('keep_days', 180))
             self.history.enabled = bool(check_cfg.get('history', True)) and self.popt is not None
@@ -352,6 +355,23 @@ class RoutingEngine:
         if len(digis) > 8:
             return None
         return dict(call=call, peer=best, digis=digis)
+
+    @_busy(lambda: [])
+    def ui_axip_targets(self, port_id: int) -> list:
+        """Port thread: AXIP addresses of the routing links on an AXIP port, for UI frames without an address of their
+        own (STATUS/MAIL beacons ...): TNN sends broadcasts over AXIP to its routes. Fixed and learned links alike,
+        each address once; [] if routing is off or the port has no link with an address."""
+        if not self.enabled:
+            return []
+        with read_lock(self.db, 'ui_axip_targets', PORT_WAIT):
+            peers = [peer for peer in self.db.peers
+                     if peer.port_id == port_id and peer.enabled and not getattr(peer, 'internal', False)]
+        out = []
+        for peer in peers:
+            addr = tuple(self.links.resolve_axip(peer))
+            if addr and addr[0] and addr not in out:
+                out.append(addr)
+        return out
 
     @_busy(lambda: None)
     def digi_route(self, next_call: str):
@@ -829,10 +849,13 @@ class RoutingEngine:
         self.l4.second_tick()
         self.nrr.second_tick()
         self.check.tick()
+        self._guarded('status_beacon', self.status_beacon.tick)
         if second % 10 == 0:
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
             self._guarded('locks', self._locks)     # first-seen times of new locks (10 s resolution)
+        if second % 30 == 0:
+            self._guarded('node_call', self._check_node_call)
         if second % 60 == 0:
             if THENETMOD:
                 self.l3.broadcast_bake()
@@ -1634,6 +1657,18 @@ class RoutingEngine:
         Same data as the snapshot part 'locks', but changes nothing (first-seen times are only
         read). The GUI never calls this (Tk thread, NETROM-60): it takes the snapshot part."""
         return build_locks(self.db.peers, self.check, self.db, self.lock_seen, observe=False)
+
+    def _check_node_call(self):
+        """Worker, every 30 s: the node station was deleted or is no longer of CLI type NODE while
+        routing runs (station settings do not reload the routing config). Without a station config
+        the routing digi and the L2->L4 bridge cannot take connects (R37 R3, DEV-AX25): reload, the
+        engine then stops with status no_node_call. The reload is the state change, logged once."""
+        from cfg.popt_config import POPT_CFG
+        if not self.node_call or self.node_call in get_node_stations(POPT_CFG):
+            return
+        logger.warning(f'Routing: node station {self.node_call} no longer exists as NODE station, '
+                       f'routing config reloaded')
+        self.load_config()
 
     def _guarded(self, name: str, fnc, *args):
         """Worker: an optional step of the second tick; its error must not stop the steps after

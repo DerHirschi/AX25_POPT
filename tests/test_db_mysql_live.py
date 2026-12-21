@@ -22,6 +22,7 @@ from sql_db.db_main import SQL_Database
 from sql_db.db_statistic import SCHEMA_TABLES, stat_tables
 from db_fixtures import lock_is_free
 from test_db_characterization import FWD_MSG, WX
+from test_db_bbs_bid import BidCases
 from test_db_guestbook import GuestbookCases
 from test_db_conn_hist import T0, entry
 from test_db_statistic import minute
@@ -304,6 +305,12 @@ class TestGuestbookLive(GuestbookCases, LiveCase):
         self.assertIn('cli_guestbook', self.tables())
         for name in ('idx_gb_ts', 'idx_gb_call'):
             self.assertTrue(self.db._index_exists('cli_guestbook', name), name)
+
+
+
+class TestBidLive(BidCases, LiveCase):
+    """ PRIO 58a: BID table and counter on a real server (created at the first use; pms tables for the backfill). """
+    groups = ('bbs',)
 
 
 if __name__ == '__main__':

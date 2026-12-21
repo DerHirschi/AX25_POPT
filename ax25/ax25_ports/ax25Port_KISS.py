@@ -9,6 +9,7 @@ from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
 from .ax25Port import AX25Port, RX_POLL_S, wait_readable
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
+from .tnc_probe import TncProbe, serial_io, SILENT
 from cfg.logger_config import logger
 from fnc.os_fnc import is_linux, is_macos
 
@@ -53,6 +54,8 @@ class _KissStreamRx:
 
 
 class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
+    tnc_info = None                 # PRIO 45a: tnc_probe.ProbeResult of the last open (parm_tnc_probe), memory only
+
     def __init__(self, port_id: int, popt_handler):
         super().__init__(port_id, popt_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
@@ -91,6 +94,8 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
                     # R30: device lost while the TNC banner is read: a clean open failure (restart), no crash
                     self._init_step_failed('reading the TNC banner', e)
                 logger.info(self._logTag + f"TNC-Banner: {tnc_banner}")
+                if self._port_cfg.get('parm_tnc_probe', False):
+                    self._tnc_probe(tnc_banner)
                 kiss_start_cmd = self.tnc_protocol.device_start()
                 if self.tnc_protocol.is_enabled:
                     try:
@@ -108,6 +113,39 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
                     self.device.timeout = RX_POLL_S     # pyserial reconfigures the open port: can fail too
                 except Exception as e:
                     self._init_step_failed('setting the read timeout', e)
+
+    def _tnc_probe(self, banner: str):
+        """ PRIO 45a (off by default): which TNC, which mode (tnc_probe.py: never makes the TNC send a frame).
+            Result in self.tnc_info (memory only) and one INFO line. """
+        probe = TncProbe(*serial_io(self.device))
+        try:
+            if self._port_cfg.get('parm_tnc_probe_kiss_exit', False):
+                result = probe.run_kiss_exit(banner)
+            else:
+                result = probe.run(banner)
+        except Exception as e:
+            self._init_step_failed('TNC probe', e)
+            return
+        if self._port_cfg.get('parm_tnc_auto_kiss', False):
+            try:
+                result.auto_kiss = probe.auto_kiss(result, bool(self._port_cfg.get('parm_tnc_store_ok', False)))
+            except Exception as e:
+                self._init_step_failed('TNC auto KISS', e)
+                return
+        self.tnc_info = result
+        logger.info(self._logTag + f"TNC probe: {result.text()}")
+        if result.auto_kiss == 'consent':
+            logger.warning(self._logTag + "TNC probe: TAPR-like TNC in command mode; KISS ON is stored by the TNC "
+                                          "and needs the consent in the port settings: not sent")
+        elif result.auto_kiss == 'failed':
+            logger.warning(self._logTag + "TNC probe: auto KISS sent, but the TNC did not go into KISS")
+        if result.back_in_kiss is False:
+            logger.warning(self._logTag + "TNC probe: the TNC did not go back into KISS after the version read; "
+                                          "the KISS start commands of the port follow")
+        if (result.mode != SILENT and result.auto_kiss != 'kiss'
+                and not (self.tnc_protocol.is_enabled and self.tnc_protocol.device_start())):
+            logger.warning(self._logTag + "TNC probe: the TNC is in command mode and the port sends no KISS start "
+                                          "command: no frames will arrive")
 
     def _init_step_failed(self, step: str, e: Exception):
         """ R30: a failed step after the open (device lost meanwhile): one line, handle closed, AX25DeviceFAIL

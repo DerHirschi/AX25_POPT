@@ -241,7 +241,8 @@ def join_fwd_header_text(header: bytes, text: bytes) -> bytes:
     return header.rstrip(CR + LF) + CR + LF + CR + LF + text
 
 
-def build_msg_header(msg_struc: dict, fwd_bbs_address: str):
+def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
+    """ new_bid(mid) -> own BID from the BID table (PRIO 58a); '' or None: the old decimal form """
     #print(f"build_fwd_msg_header - BID: {msg_struc.get('bid_mid', '')}")
     #print(msg_struc)
     bbs_address              = fwd_bbs_address
@@ -263,7 +264,8 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str):
     if type(old_path) == str:
         old_path             = convert_sql_list(old_path)
     if not bid:
-        msg_struc['bid_mid'] = f"{str(msg_struc['mid']).rjust(6, '0')}{bbs_call}"
+        bid = new_bid(msg_struc['mid']) if new_bid is not None else ''
+        msg_struc['bid_mid'] = bid or f"{str(msg_struc['mid']).rjust(6, '0')}{bbs_call}"
         BBS_LOG.debug(f"No BID.. New BID: {msg_struc['bid_mid']}")
 
     utc = datetime.now(timezone.utc)

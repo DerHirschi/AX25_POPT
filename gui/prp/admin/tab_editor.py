@@ -15,18 +15,23 @@ Tk-freier Teil: prp/prp_admin/prpAdmin_fields.py.
 """
 import copy
 import json
+import logging
 import time
 import tkinter as tk
 from collections import OrderedDict
 from datetime import datetime, timedelta
 from tkinter import ttk, messagebox
 
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from prp.prp_admin import prpAdmin_fields as fields
 from prp.prp_admin import port_guard
 
 from .common import TabBase
+from .port_mask import PortMaskDialog, port_item_of
+from .section_mask import SectionMaskDialog, area_of, sections_of, list_tops, moved_paths
 from .theme import tr, palette, theme_bg, fmt_duration
 
 MODE_CONFIG = 'config'
@@ -205,9 +210,17 @@ class EditorTab(TabBase):
         self._path = ttk.Label(top, style='PRPTitle.TLabel')
         self._path.grid(row=0, column=0, sticky='w')
         self._reload_btn = ttk.Button(top, text=tr('prpa_refresh'), command=self._reload_current, state='disabled')
-        self._reload_btn.grid(row=0, column=1, sticky='e')
+        self._reload_btn.grid(row=0, column=2, sticky='e')
+        # P1b: the local settings form for a port (only config mode, only port_cfgs.<id>)
+        self._mask_btn = ttk.Button(top, text=tr('prpa_ed_mask'), command=self._open_mask, state='disabled')
+        self._mask_btn.grid(row=0, column=1, sticky='e', padx=(0, 8))
+        Tooltip(self._mask_btn, tr('prpa_ed_mask_tip'))
+        self._mask = None
+        self._mask_item = None
+        self._mask_area = None
+        self._mask_wait = None
         self._path_info = ttk.Label(top, style='PRPQuiet.TLabel')
-        self._path_info.grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 6))
+        self._path_info.grid(row=1, column=0, columnspan=3, sticky='w', pady=(2, 6))
 
         form_f = ttk.Frame(self)
         form_f.grid(row=1, column=1, sticky='nsew')
@@ -391,6 +404,9 @@ class EditorTab(TabBase):
         self._take_value(top, job.result)
         if self._tree.exists(top):
             self._tree.item(top, tags=('cached',))
+        wait = getattr(self, '_mask_wait', None)
+        if wait is not None and top in sections_of(wait) and all(k in self._values for k in sections_of(wait)):
+            self._open_section_mask(wait)
         if self._current == top:
             self._show(top)
 
@@ -405,6 +421,9 @@ class EditorTab(TabBase):
         parts = path.split('.')
         value = self._values.get(parts[0])
         for part in parts[1:]:
+            if isinstance(value, (list, tuple)) and part.isdigit():
+                value = value[int(part)] if int(part) < len(value) else None      # beacon_tasks.0.text
+                continue
             if not isinstance(value, dict):
                 return None
             value = value.get(part)
@@ -423,6 +442,16 @@ class EditorTab(TabBase):
         self._current = path.split('.')[0]
         self._clear_form()
         self._path.configure(text=path)
+        self._mask_item = port_item_of(path) if self.mode == MODE_CONFIG else None
+        if self._mask_item is not None and not isinstance(self._get_path_value(f'port_cfgs.{self._mask_item}'),
+                                                          dict):
+            self._mask_item = None
+        # a whole section with a settings form (Digi, ...), loaded
+        self._mask_area = area_of(path) if self.mode == MODE_CONFIG and self._mask_item is None else None
+        if self._mask_area is not None and not isinstance(self._values.get(self._current), (dict, list)):
+            self._mask_area = None
+        has_mask = self._mask_item is not None or self._mask_area is not None
+        self._mask_btn.configure(state='normal' if has_mask else 'disabled')
         value = self._get_path_value(path)
         self._rows_left = MAX_ROWS
         if isinstance(value, dict):
@@ -649,6 +678,66 @@ class EditorTab(TabBase):
         if sel:
             self._show(sel[0])
 
+    # ------------------------------------------------------------------
+    # P1b: settings form (gui/prp/admin/port_mask.py)
+    def remote_value(self, top):
+        return self._values.get(top)
+
+    def remote_path_value(self, path):
+        return self._get_path_value(path)
+
+    def pending_changes(self) -> dict:
+        return dict(self._changes)
+
+    def _open_mask(self):
+        item = getattr(self, '_mask_item', None)
+        area = getattr(self, '_mask_area', None)
+        if item is None and area is None:
+            return
+        if self._mask is not None:
+            try:
+                self._mask.lift()
+                return
+            except tk.TclError:
+                self._mask = None
+        if item is not None:
+            self._mask = PortMaskDialog(self, item, self.call, gui_lang())
+            return
+        self._open_section_mask(area)
+
+    def _open_section_mask(self, area):
+        missing = [key for key in sections_of(area) if key not in self._values]
+        if missing:
+            # the form reads several sections (Allgemein): load them, then open
+            self._mask_wait = area
+            self.win.set_status(tr('prpa_ed_loading'), 'quiet')
+            for key in missing:
+                self._request_item(key)
+            return
+        self._mask_wait = None
+        self._mask = SectionMaskDialog(self, area, self.call, gui_lang())
+
+    def take_mask_changes(self, paths: dict, shown=None) -> int:
+        """ checked {path: value} of the form -> changes (a value back at the original drops the change) """
+        for path, value in paths.items():
+            original = self._get_path_value(path)
+            if value == original or (isinstance(original, (list, tuple)) and isinstance(value, (list, tuple))
+                                     and list(value) == list(original)):
+                self._changes.pop(path, None)
+            else:
+                self._changes[path] = value
+            self._invalid.discard(path)
+            self._errors.pop(path, None)
+        self._mask = None
+        self._mark_tree()
+        self._update_footer()
+        sel = self._tree.selection()
+        if shown and self._tree.exists(shown):
+            self._show(shown)
+        elif sel:
+            self._show(sel[0])
+        return len(paths)
+
     def review_rows(self):
         """ P1a: Vorher -> Nachher je Änderung (Tk-frei berechnet) """
         return fields.diff_rows(self._changes, self._get_path_value, gui_lang())
@@ -663,6 +752,35 @@ class EditorTab(TabBase):
                 return
             except tk.TclError:
                 self._review = None
+        tops = sorted(list_tops(self._changes))
+        if tops:
+            self._check_lists(tops)
+            return
+        self._ask_send(self.review_rows(), self._guard_then_send)
+
+    def _check_lists(self, tops):
+        """ GUI>PRP-7: fetch list sections changed by index again; send only when every entry is the same """
+        top, rest = tops[0], tops[1:]
+        self.request(self._sub_get, {'op': 'get', 'key': top}, label=tr('prpa_job_cfg_get').format(top),
+                     on_done=lambda job: self._on_list_check(job, top, rest))
+
+    def _on_list_check(self, job, top, rest):
+        if not job.ok:
+            self.win.report_error(job)
+            return
+        try:
+            fresh = decode_typed(job.result.get('value'))
+            moved = moved_paths(top, self._values.get(top), fresh, self._changes)
+        except Exception as ex:                       # B-0318: unchecked never goes out
+            log_throttled(logger, logging.WARNING, 'prp_admin_list_check',
+                          f"PRP-Admin: list check {top} failed ({type(ex).__name__}), not sent")
+            moved = [p for p in self._changes if p.split('.')[0] == top]
+        if moved:
+            messagebox.showerror(tr('prpa_ed_send'), tr('prpa_ed_list_moved').format('\n'.join(moved)), parent=self)
+            return
+        if rest:
+            self._check_lists(rest)
+            return
         self._ask_send(self.review_rows(), self._guard_then_send)
 
     # ------------------------------------------------------------------

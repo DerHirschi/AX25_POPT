@@ -243,6 +243,13 @@ class TestMonitorModel(unittest.TestCase):
         self.assertEqual(dict(self.m.detail_rows(pos, lambda c: None, tr))['A1'], '1472')
 
 
+    def test_raw_line(self):
+        self.assertEqual(self.m.raw_line(parse_report('T#005,199,000,255,073,123,01101001')),
+                         'T#005,199,0,255,73,123,01101001')
+        self.assertEqual(self.m.raw_line(parse_report('T#1,5')), 'T#1,5,,,,')
+        self.assertEqual(self.m.raw_line(parse_base91('|ss11|')), 'T#7544,1472,,,,')
+        self.assertEqual(self.m.raw_line(None), '')
+
 class TestReceive(unittest.TestCase):
 
     def setUp(self):

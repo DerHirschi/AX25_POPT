@@ -1,5 +1,7 @@
 """
-Port settings, protocol part (R35, DEV-TNC): EAX.25 (parm_eax_*) and DAMA (parm_dama_*) of a radio port.
+Port settings, protocol part (R35, DEV-TNC): EAX.25 (parm_eax_*) and DAMA (parm_dama_*) of a radio port;
+PRIO 50 (DEV-AX25): T2 learning and answers before the wait after RX (parm_T2_learn, parm_rx_wait_bypass);
+PRIO 9 L3 (2) (DEV-AX25): UI gateway ALIAS-n (parm_ui_gateway).
 Tk-free; the widgets are built in tab.py (_build_protocol). Types and limits come from the config schema
 (cfg/schema/ax25.py), which reads them from the drivers (eax_config.EAX_LIMITS, dama_slave/dama_master.RANGES):
 one source for schema, window and driver.
@@ -12,6 +14,7 @@ import re
 
 from ax25.ax25_l3.eax_config import EAX_MODES, eax_mode_of
 from ax25.ax25_ports.dama_slave import DAMA_SLAVE_MODES
+from ax25.ax25_ports.port_limits import RX_WAIT_BYPASS_MODES
 from cfg import cfg_schema
 
 GROUP = 'protocol'
@@ -30,10 +33,15 @@ EXPERT_MASTER = (('dama_tout_s', 'parm_dama_tout_s'), ('dama_max_prio', 'parm_da
                  ('dama_pause_every_s', 'parm_dama_pause_every_s'), ('dama_n2', 'parm_dama_n2'),
                  ('dama_max_poll_violations', 'parm_dama_max_poll_violations'),
                  ('dama_mc_rotation', 'parm_dama_mc_rotation'))
-EXPERT = EXPERT_EAX + EXPERT_SLAVE + EXPERT_MASTER
+# PRIO 50 (DEV-AX25): T2 learning, answers before the wait after RX (ax25Conn._t2_learn_check, AX25Port._tx_bypass_rx_wait)
+EXPERT_ACK = (('t2_learn', 'parm_T2_learn'), ('rx_wait_bypass', 'parm_rx_wait_bypass'))
+# PRIO 9 L3 (2) (DEV-AX25): UI gateway ALIAS-n (AX25Port._rx_ui_gateway)
+EXPERT_GW = (('ui_gateway', 'parm_ui_gateway'),)
+EXPERT_AX25 = EXPERT_ACK + EXPERT_GW                     # DEV-AX25 groups (not EAX/DAMA)
+EXPERT = EXPERT_EAX + EXPERT_SLAVE + EXPERT_MASTER + EXPERT_AX25
 FIELDS = MAIN + EXPERT
 KEY_OF = dict(FIELDS)
-CHOICES = dict(eax_mode=EAX_MODES, dama_slave_mode=DAMA_SLAVE_MODES)
+CHOICES = dict(eax_mode=EAX_MODES, dama_slave_mode=DAMA_SLAVE_MODES, rx_wait_bypass=RX_WAIT_BYPASS_MODES)
 FIELD_LABELS = {field: f't2e_{field}' for field, _key in FIELDS}
 _SPLIT = re.compile(r'[\s,;]+')
 
@@ -73,7 +81,7 @@ def _choice_of(field: str, value) -> str:
     if field == 'eax_mode':
         return eax_mode_of(value)
     value = str(value).strip().lower()
-    return value if value in DAMA_SLAVE_MODES else 'off'
+    return value if value in CHOICES[field] else 'off'
 
 
 def _calls_of(value) -> list:

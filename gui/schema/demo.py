@@ -55,7 +55,7 @@ def demo_inputs(ts: float, step: int = 0) -> dict:
              'sentence': 'Web BBS: schützt'},
         ],
         'local': {'stations': 3, 'open': 1},
-        'digi': {'active': 1, 'routes': [(0, 0, 'TEST02', 'MD2XYZ')]},
+        'digi': {'active': 1, 'routes': [(0, 0, 'TEST02', 'MD2XYZ')], 'cfg_mode': 'L3'},
         'rx_echo': {'on': True, 'rules': [(0, 1, ()), (1, 0, ('MD2XYZ',))]},
         'telnet': [{'call': 'MD4DEF', 'since': 300, 'rx': 800, 'tx': 4000}],
         'mcast': {'active': True, 'members': 11, 'members_active': 7, 'channels': {0: 6, 1: 3, 2: 2},
@@ -70,5 +70,12 @@ def demo_inputs(ts: float, step: int = 0) -> dict:
                                   'tls': False, 'loopback': False, 'proxy': False}},
                 'sys_available': False},
         'converse': {'state': 'up', 'up': 2, 'active': 2, 'links': 3, 'locked': 0, 'reason': '', 'since': None,
-                     'enabled': True, 'hostname': 'TEST01', 'ssid': 0, 'trace': False, 'participants': 5},
+                     'enabled': True, 'hostname': 'TEST01', 'ssid': 0, 'trace': False, 'participants': 5,
+                     'users': 3, 'remote': 4, 'channels': 2, 'web': 1,                          # PRIO 47/48
+                     'partners': [{'name': 'md2xyz', 'call': 'MD2XYZ-3', 'state': 'up', 'locked': False,
+                                   'reason': '', 'remote': 3},
+                                  {'name': 'test02', 'call': 'TEST02-1', 'state': 'up', 'locked': False,
+                                   'reason': '', 'remote': 1},
+                                  {'name': 'test03', 'call': 'TEST03-1', 'state': 'off', 'locked': False,
+                                   'reason': '', 'remote': 0}]},
     }

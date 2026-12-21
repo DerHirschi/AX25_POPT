@@ -23,8 +23,15 @@ PAD_GROUP = dict(padx=(0, 10), pady=(0, 8))
 
 
 class GeneralSettings(SettingsTab):
-    def __init__(self, tabctl, root_win=None):
-        SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
+    # P1b: form part -> config section (the remote form reads and changes these)
+    SECTIONS = (('gui', 'gui_main_parm'), ('unit', 'unit_cfg'), ('log', 'log_cfg'),
+                ('shutdown', model.SHUTDOWN_CFG_KEY), ('guestbook', 'guestbook'))
+    # P1b KANN 1: the groups Anzeige and Farben are about the local screen of that station - not shown in the
+    # remote form, their keys are never sent and their errors never block it
+    REMOTE_HIDDEN = ('gui_parm_style_name', 'gui_cfg_txtWin_pos') + tuple(model.COLOR_KEYS)
+
+    def __init__(self, tabctl, root_win=None, source=None):
+        SettingsTab.__init__(self, tabctl, root_win, source=source, padding=(14, 8))
         self._root_win = root_win
         self._vars = {}
         form = model.form_from_cfg(*self._current())
@@ -45,8 +52,13 @@ class GeneralSettings(SettingsTab):
         right.columnconfigure(0, weight=1)
         self._build_location(left, form)
         self._build_units(left, form)
-        self._build_display(left, form)
-        self._build_colors(left)
+        if self._remote:
+            self._var('text_win', form['text_win'])         # kept unchanged, without a widget
+            self._var('style', form['style'])
+            self._preview = None
+        else:
+            self._build_display(left, form)
+            self._build_colors(left)
         self._build_autosave(right, form)
         self._build_shutdown(right, form)
         self._build_guestbook(right, form)
@@ -55,6 +67,8 @@ class GeneralSettings(SettingsTab):
         error_label.grid(row=1, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
         self._start_form = self.get_form()
+        # P1b: collected start values (collect() normalizes: that is no change)
+        self._remote_base = model.collect(self._start_form, *self._current())[0] if self._remote else None
 
     # ------------------------------------------------------------------ helpers
     def _var(self, name: str, value, kind=tk.StringVar):
@@ -178,6 +192,8 @@ class GeneralSettings(SettingsTab):
 
     def _update_preview(self):
         text = self._preview
+        if text is None:
+            return
         text.configure(state='normal', background=self._colors['gui_cfg_vor_bg_col'],
                        foreground=self._colors['gui_cfg_vor_col'])
         text.delete('1.0', tk.END)
@@ -207,6 +223,8 @@ class GeneralSettings(SettingsTab):
         self._update_preview()
 
     def _current(self):
+        if self._remote:
+            return tuple(self._src.section(key) for _part, key in self.SECTIONS)
         return (POPT_CFG.load_guiPARM_main(), POPT_CFG.get_unit_cfg(), POPT_CFG.get_logging_cfg(),
                 POPT_CFG.get_CFG_by_key(model.SHUTDOWN_CFG_KEY), POPT_CFG.get_guestbook_cfg())
 
@@ -214,7 +232,27 @@ class GeneralSettings(SettingsTab):
         """ Changed by the user since the tab was built. """
         return self.get_form() != self._start_form
 
+    def remote_changes(self) -> tuple:
+        """ P1b: {<section>.<key>: value} the user changed in this remote form """
+        from gui.settings.port_settings.model import mask_changes
+        if not self._remote:
+            return {}, []
+        result, errors = model.collect(self.get_form(), *self._current())
+        self.errors = [err for err in errors if err[0] not in self.REMOTE_HIDDEN]
+        self.show_errors()
+        if self.errors:
+            return {}, self.errors
+        paths = {}
+        for part, key in self.SECTIONS:
+            for sub, value in mask_changes(self._remote_base.get(part, {}), result.get(part, {})).items():
+                if part == 'gui' and sub.split('.')[0] in self.REMOTE_HIDDEN:
+                    continue
+                paths[f'{key}.{sub}'] = value
+        return paths, []
+
     def save_config(self) -> bool:
+        if self._remote:
+            return False            # P1b: a remote form never writes the local config
         current = self._current()
         result, self.errors = model.collect(self.get_form(), *current)
         self.show_errors()

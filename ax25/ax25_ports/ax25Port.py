@@ -19,6 +19,7 @@ from cfg.log_helpers import log_ctx, log_throttled, fmt_hex
 from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
+from ax25.ax25_ports.port_limits import RX_WAIT_BYPASS_MODES
 from core.security import get_security
 from ax25.ax25_ports.dama_master import DamaMasterPortMixin
 from ax25.ax25_ports.dama_slave import DamaSlavePortMixin
@@ -26,6 +27,30 @@ from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, RX_NEW, RX_
                                         HAND_BACK_CHECK_S)
 
 GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary's thread
+UI_GATEWAY_DUPE_S = 30.0       # UI gateway (PRIO 9 L3 (2)): the same frame to the same port once in this time
+UI_GATEWAY_DUPE_MAX = 512
+_ui_gateway_seen = {}
+_ui_gateway_lock = threading.Lock()
+
+
+def _ui_gateway_first(from_call: str, to_call: str, payload: bytes, port_id: int) -> bool:
+    """ True: not sent to that port in the last UI_GATEWAY_DUPE_S (all ports share it: a beacon heard on two
+    ports goes out once); bounded table """
+    now = time.monotonic()
+    key = (from_call, to_call, hash(payload), port_id)
+    with _ui_gateway_lock:
+        if len(_ui_gateway_seen) >= UI_GATEWAY_DUPE_MAX:
+            for old_key in [k for k, t in _ui_gateway_seen.items() if now - t > UI_GATEWAY_DUPE_S]:
+                del _ui_gateway_seen[old_key]
+            if len(_ui_gateway_seen) >= UI_GATEWAY_DUPE_MAX:
+                _ui_gateway_seen.clear()
+        last = _ui_gateway_seen.get(key)
+        if last is not None and now - last < UI_GATEWAY_DUPE_S:
+            return False
+        _ui_gateway_seen[key] = now
+        return True
+
+
 LOOP_SLEEP_S = 0.001       # port loop pause while frames come and go
 LOOP_IDLE_ROUNDS = 50      # after this many rounds without RX/TX ...
 LOOP_IDLE_SLEEP_S = 0.01   # ... the pause grows: idle CPU of a port 6 % -> ~1 % (CLEANUP>AX25-2)
@@ -371,6 +396,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 if self._rx_link_handler(ax25_frame=ax25_frame):
                     # Link Connection Handler
                     return True
+            if isUI and self._rx_ui_gateway(ax25_frame):
+                # UI gateway ALIAS-n (TNN gateway_ui, PRIO 9 L3 (2))
+                return True
             if self._rx_digi_handler(ax25_frame=ax25_frame):
                 # DIGI
                 return True
@@ -518,6 +546,110 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return ''
         return node_call
 
+    @staticmethod
+    def _routing_digi_via(engine, node_call: str, via) -> str:
+        """ Our call as the next open digi stands in the path: the node call, or the routing alias with any SSID
+        (like TNN, where the node takes connects via its call or its alias). '' = not us. An alias that is also a
+        PoPT digi call, a managed digi alias (D5) or an own PoPT station stays with it. """
+        via_call = str(via.call_str)
+        if via_call == node_call:
+            return via_call
+        alias = str(getattr(engine, 'alias', '') or '').upper()
+        if not alias or str(via.call).upper() != alias:
+            return ''
+        if POPT_CFG.get_digi_is_enabled(via_call) or POPT_CFG.get_digi_is_enabled(alias):
+            return ''
+        if via_call.upper() in AX25Port._digi_alias_map(dict(POPT_CFG.get_digi_CFG() or {})):
+            return ''
+        if any(call != node_call and POPT_CFG.get_stat_CFG_fm_call(call) for call in (via_call, alias)):
+            return ''      # an own PoPT station of that call keeps it (review AX25>NETROM-14)
+        return via_call
+
+    ########################################################
+    # UI gateway ALIAS-n (PRIO 9 L3 (2), TNN l2misc.c gateway_ui)
+    def _rx_ui_gateway(self, ax25_frame) -> bool:
+        """ UI frame with PID F0 whose next open digi is the routing alias with SSID n: sent again on port n
+        (e.g. the MAIL beacon of a BBS on one port reaches the users of the other ports). Like TNN: n is not the
+        receiving port, the alias in the path gets the receiving port as SSID and the H bit (the answer of an
+        F6FBB box finds the way back), further digis stay. PoPT: off by default, parm_ui_gateway must be on at the
+        receiving and at the sending port (it lets anyone send on port n); the routing engine must run (it owns
+        the alias, compared like _routing_digi_via); an alias that is also a PoPT digi call or an own PoPT station
+        stays with it. True = taken (sent or refused). """
+        if not self._port_cfg.get('parm_ui_gateway', False):
+            return False
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        engine = get_engine() if get_engine else None
+        if engine is None or not getattr(engine, 'enabled', False):
+            return False
+        alias = str(getattr(engine, 'alias', '') or '').strip().upper()
+        vias = list(ax25_frame.via_calls)
+        index = next((i for i, ca in enumerate(vias) if not ca.c_bit), None)
+        if not alias or index is None or str(vias[index].call).upper() != alias:
+            return False
+        via_call = str(vias[index].call_str)
+        if POPT_CFG.get_digi_is_enabled(via_call) or POPT_CFG.get_digi_is_enabled(alias):
+            return False                # a PoPT digi of that call keeps it
+        if via_call.upper() in AX25Port._digi_alias_map(dict(POPT_CFG.get_digi_CFG() or {})):
+            return False
+        node_call = str(getattr(engine, 'node_call', '') or '')
+        if any(call != node_call and POPT_CFG.get_stat_CFG_fm_call(call) for call in (via_call, alias)):
+            return False                # an own PoPT station of that call keeps it (as _routing_digi_via, 5214f0f6)
+        caller = ax25_frame.from_call.call_str
+        target_id = int(vias[index].ssid)
+        refused = self._ui_gateway_refused(ax25_frame, target_id)
+        if refused:
+            log_throttled(logger, logging.INFO, ('ui_gateway_refused', self.port_id, caller, target_id),
+                          self._logTag + f"UI gateway: {caller} > {ax25_frame.to_call.call_str} via {via_call} "
+                                         f"not sent on port {target_id}: {refused}")
+            return True
+        target = self._popt_handler.port_manager.get_port_by_id(target_id)
+        payload = bytes(ax25_frame.payload)
+        if not _ui_gateway_first(caller, ax25_frame.to_call.call_str, payload, target_id):
+            return True                 # the same beacon again within UI_GATEWAY_DUPE_S (also from another port)
+        new_vias = [ca.call_str for ca in vias]
+        new_vias[index] = f'{alias}-{int(self.port_id)}' if int(self.port_id) else alias
+        addresses = [('', 0)]
+        if getattr(target, 'port_typ', '') == 'AXIP' and getattr(target, '_mcast_server', None) is None:
+            # no address in a UI frame: to the AXIP addresses of the routing links of that port (B1, 3d0260aa)
+            addresses = AX25Port._ui_routing_targets(target, ax25_frame.to_call.call_str)
+        sent = 0
+        for address in addresses:
+            frame = AX25Frame(dict(from_call_str=caller, to_call_str=ax25_frame.to_call.call_str,
+                                   via_calls=list(new_vias), axip_add=tuple(address)))
+            frame.ctl_byte.UIcByte()
+            frame.pid_byte.text()
+            frame.ctl_byte.cmd, frame.ctl_byte.pf = bool(ax25_frame.ctl_byte.cmd), bool(ax25_frame.ctl_byte.pf)
+            frame.payload = payload
+            try:
+                if not frame.digi_check_and_encode(call=new_vias[index], h_bit_enc=True):
+                    continue
+            except AX25EncodingERROR as ex:
+                logger.warning(self._logTag + f"UI gateway: encoding failed: {ex}")
+                return True
+            target.add_frame_to_digiBuff(frame)     # repeated for others: digi traffic of port n
+            sent += 1
+        if sent:
+            self._ui_gateway_sent = getattr(self, '_ui_gateway_sent', 0) + sent
+            log_throttled(logger, logging.INFO, ('ui_gateway', self.port_id, caller, target_id),
+                          self._logTag + f"UI gateway: {caller} > {ax25_frame.to_call.call_str} via {via_call} "
+                                         f"-> port {target_id} ({sent} frame{'s' if sent > 1 else ''})")
+        return True
+
+    def _ui_gateway_refused(self, ax25_frame, target_id: int) -> str:
+        """ reason the UI gateway does not send the frame, '' = may go """
+        if int(getattr(ax25_frame.pid_byte, 'hex', 0) or 0) != 0xF0:
+            return 'PID is not F0'
+        if target_id == int(self.port_id):
+            return 'port n is the receiving port'
+        manager = getattr(self._popt_handler, 'port_manager', None)
+        get_port = getattr(manager, 'get_port_by_id', None)
+        target = get_port(target_id) if get_port else None
+        if target is None:
+            return 'no such port'
+        if not (getattr(target, '_port_cfg', None) or {}).get('parm_ui_gateway', False):
+            return 'UI gateway off on that port'
+        return ''
+
     ########################################################
     # Routing digi: connects 'USER > DEST via ... NODECALL [...]' (FlexNet path passing)
     def _rx_routing_digi(self, ax25_frame) -> bool:
@@ -530,28 +662,39 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return False        # a configured PoPT digi of that call keeps working as before
         vias = list(ax25_frame.via_calls)
         index = next((i for i, ca in enumerate(vias) if not ca.c_bit), None)
-        if index is None or vias[index].call_str != node_call:
+        if index is None:
+            return False
+        via_call = AX25Port._routing_digi_via(engine, node_call, vias[index])   # class: tests use stand-in ports
+        if not via_call:
             return False
         uid = str(ax25_frame.addr_uid)
         if uid in self._digi_connections:
-            if ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+            if ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
                 self._digi_connections[uid].digi_rx_handle(ax25_frame)
             return True
+        cm = getattr(self._popt_handler, 'connection_manager', None)
+        link = (getattr(cm, 'link_connections', None) or {}).get(uid)
+        if link and str(link[1]) in (node_call, via_call):
+            # running link of the node call (routing digi; node connect of that station): _rx_link_handler gives it
+            # to its own side, it checks the same call (other entries stay with the branches below, as before).
+            # Both sides of a digi on one port have mirrored uids, the branch below gave the target's frames to
+            # the caller's side and the link stood still after the first I frame (R36 R1)
+            return False
         last = index == len(vias) - 1
         next_call = ax25_frame.to_call.call_str if last else vias[index + 1].call_str
         if last and reverse_uid(uid) in self.connections:
             # running connection that ends here (own station or L2 -> NET/ROM bridge); connections
             # are keyed by the uid of the encoded (TX direction) frame, see _rx_conn_handler()
-            if ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+            if ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
                 return self._rx_conn_handler(ax25_frame=ax25_frame)
             return False
         if last and next_call in POPT_CFG.get_stationCalls_fm_port(self.port_id):
             # own PoPT station: we are its digi, the connection ends here
-            if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+            if not ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
                 return False
             if self._rx_conn_handler(ax25_frame=ax25_frame):
                 return True
-            return self._rx_new_conn_handler(ax25_frame=ax25_frame, digi_call=node_call)
+            return self._rx_new_conn_handler(ax25_frame=ax25_frame, digi_call=via_call)
         if ax25_frame.ctl_byte.flag not in ('SABM', 'SABME'):
             return False                # SABME (EAX.25) opens a routed link like SABM (PLAN_PROTOKOLL P3f)
         try:
@@ -561,7 +704,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return False
         if route is None:
             if last:
-                return self._rx_routing_l4(ax25_frame, engine, node_call, vias[:index])
+                return self._rx_routing_l4(ax25_frame, engine, node_call, vias[:index], via_call)
             return False
         if self._block_incoming_conn:
             LOG_BOOK.info(f"*** DIGI ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
@@ -569,20 +712,23 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if self._routing_call_blocked(ax25_frame, 'DIGI', reject=False):
             return True
         rest = [ca.call_str for ca in vias[index + 1:]]
-        onward = [node_call] + list(route['digis'])
+        # the path keeps the digi call as the caller wrote it (node call or alias): one digi call encodes both sides
+        onward = [via_call] + list(route['digis'])
         if not last:
             # further digis after the routed one stay in the path (behind the route)
-            onward = [node_call] + list(route['digis']) + rest
+            onward = [via_call] + list(route['digis']) + rest
         if len(onward) > 8:
             return False
         digi_cfg = dict(
-            rx_port=self, digi_call=node_call, digi_ssid=0,
+            rx_port=self, digi_call=via_call, digi_ssid=0, digi_station=node_call,
             ax25_conf=dict(ax25_frame.get_frame_conf()),
             short_via_calls=False, max_buff=10, max_n2=5,
             route=dict(port_id=int(route['port_id']), via_calls=onward, axip=tuple(route['axip']),
                        dest_call=ax25_frame.to_call.call_str),
         )
-        if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+        if self._routing_node_unconfigured(ax25_frame, node_call, 'digi', via_call):
+            return True
+        if not ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
             return False
         try:
             digi_conn = AX25DigiConnection(digi_cfg)
@@ -593,12 +739,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return True
         self._digi_connections[uid] = digi_conn
         LOG_BOOK.info(f"*** Routing digi: {ax25_frame.from_call.call_str} > {ax25_frame.to_call.call_str} "
-                      f"via {node_call} -> Port {route['port_id']} via {' '.join(onward[1:]) or '-'}")
+                      f"via {via_call} -> Port {route['port_id']} via {' '.join(onward[1:]) or '-'}")
         return True
 
-    def _rx_routing_l4(self, ax25_frame, engine, node_call: str, uplink_via: list) -> bool:
+    def _rx_routing_l4(self, ax25_frame, engine, node_call: str, uplink_via: list, via_call: str = '') -> bool:
         """SABM 'USER > NODE via ... NODECALL' where DEST is a NET/ROM node: accept the L2
-        connection and carry it on as L4 circuit (TNN conprm2() CP_L4CON)."""
+        connection and carry it on as L4 circuit (TNN conprm2() CP_L4CON). via_call: our call as it
+        stands in the path (node call or routing alias), default the node call."""
+        via_call = via_call or node_call
         try:
             dest = engine.l4_target(ax25_frame.to_call.call_str)
         except Exception as ex:
@@ -609,7 +757,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if self._block_incoming_conn:
             LOG_BOOK.info(f"*** Connection ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
             return True
-        if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+        if self._routing_node_unconfigured(ax25_frame, node_call, 'L4 uplink', via_call):
+            return True
+        if not ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
             return False
         if self._routing_call_blocked(ax25_frame, 'Connection', reject=True):
             return True
@@ -619,7 +769,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         except Exception as ex:
             logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}', exc_info=True)
             return True
-        conn.digi_call = node_call
+        conn.digi_call = via_call
         self.connections[uid] = conn
         try:
             engine.l2_uplink_to_l4(conn, dest, [ca.call_str for ca in uplink_via])
@@ -627,7 +777,32 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}', exc_info=True)
             conn.conn_disco()
             return True
-        LOG_BOOK.info(f"*** Routing L2 -> NET/ROM: {ax25_frame.from_call.call_str} > {dest} via {node_call}")
+        LOG_BOOK.info(f"*** Routing L2 -> NET/ROM: {ax25_frame.from_call.call_str} > {dest} via {via_call}")
+        return True
+
+    def _routing_node_unconfigured(self, ax25_frame, node_call: str, what: str, via_call: str = '') -> bool:
+        """ R37 R3: the links of a routing digi / L2 -> NET/ROM uplink borrow the config of the node station. The
+        node call is always a NODE station (DEV-NetRom resolve_node_call); after that station was deleted or changed
+        the engine stops routing within 30 s (626ddaab). In that window: the SABM gets a DM (AX.25: a connect we
+        cannot take is answered, not ignored) and a WARNING once a minute per caller, instead of an ERROR
+        'No Station Config' on every try. True = handled (refused). """
+        if POPT_CFG.get_stat_CFG_fm_call(node_call) or POPT_CFG.get_stat_CFG_fm_call(node_call.split('-')[0]):
+            return False
+        caller = ax25_frame.from_call.call_str
+        log_throttled(logger, logging.WARNING, ('routing_no_node_station', node_call, caller),
+                      self._logTag + f"Routing {what}: node call {node_call} has no station config, "
+                                     f"DM to {caller}")
+        vias = [ca.call_str for ca in ax25_frame.via_calls]
+        vias.reverse()
+        frame = AX25Frame(dict(from_call_str=ax25_frame.to_call.call_str, to_call_str=caller, via_calls=vias,
+                               axip_add=tuple(ax25_frame.axip_add)))
+        frame.ctl_byte.DMcByte()
+        try:
+            if not frame.digi_check_and_encode(call=via_call or node_call, h_bit_enc=True):
+                frame.encode_ax25frame()
+        except AX25EncodingERROR:
+            return True
+        self.send_digi_frame(frame)
         return True
 
     def _routing_call_blocked(self, ax25_frame, what: str, reject: bool) -> bool:
@@ -1049,14 +1224,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def digi_count(self, key: str):
         """ D5 counters of frames the digi does not repeat: blocked, vias (too many), dupe (UI duplicate),
-        no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off).
+        no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off); answer (own DM
+        answers sent via send_digi_frame, GUI>AX25-11).
         In digi_snapshot()['frames']. """
         frames = self.__dict__.setdefault('_digi_frames', {})
         frames[key] = frames.get(key, 0) + 1
 
     def send_digi_frame(self, ax25frame):
         """ An encoded frame the managed digi answers itself (DM to the caller, S10): goes out with the
-        digi wait like digipeated frames, not counted as a digipeated frame. """
+        digi wait like digipeated frames, not counted as a digipeated frame: _tx_digi_buf counts it as
+        'answer', not as 'tx'/'ui' (GUI>AX25-11: the digi box showed traffic with all digis off). """
+        ax25frame.digi_answer = True
         self._digi_buf.buffer_write(ax25frame)
 
     def add_frame_to_digiBuff(self, ax25frame):
@@ -1079,6 +1257,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._task_Port()
         if time.monotonic() > self._TXD:
             self._tx_handler()
+        elif self._rx_wait_bypass != 'off':
+            self._tx_bypass_rx_wait()
 
     def multi_ch_process_rx_buf(self, rx_buffer: RxBuf):
         if self.tnc_channel != rx_buffer.tnc_channel:
@@ -1350,6 +1530,59 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return True # CHECKME !!! Just one connection at fnc-call ??
         return False
 
+    @property
+    def _rx_wait_bypass(self) -> str:
+        """ PRIO 50, port switch parm_rx_wait_bypass (off by default): which answers may go before the wait
+        after RX (parm_TXD) ran out. Read each time: a change in the port window applies at once. """
+        mode = str((getattr(self, '_port_cfg', None) or {}).get('parm_rx_wait_bypass', 'off')).strip().lower()
+        return mode if mode in RX_WAIT_BYPASS_MODES else 'off'
+
+    def _bypass_frames(self, conn, mode: str) -> list:
+        """ frames of tx_buf_ctl that may go before the wait after RX: responses with F to a poll of the peer
+        (RR/RNR/REJ F; 'poll' and 'ack'), and with 'ack' a due ack RR/RNR. Never I frames, commands (our own
+        poll), U frames or frames of a link that is not up. """
+        if getattr(conn, 'l3_state_id', 0) < 5 or time.time() < conn.t2:
+            return []
+        frames = []
+        for frame in list(conn.tx_buf_ctl):
+            ctl = frame.ctl_byte
+            if ctl.cmd or ctl.flag not in ('RR', 'RNR', 'REJ'):
+                continue
+            if ctl.pf or (mode == 'ack' and ctl.flag in ('RR', 'RNR')):
+                frames.append(frame)
+        return frames
+
+    def _tx_bypass_rx_wait(self) -> bool:
+        """ PRIO 50 (Teil 2/3): during the wait after RX (parm_TXD, PoPT's own channel guard, in no standard)
+        an answer the peer waits for goes out at once: AX.25 2.2 answers a poll at the earliest opportunity;
+        TNN and Linux know no wait after RX. Only that answer: I frames of the link, UI, pipe, digi and RX echo
+        keep waiting, and _TXD stays. Not with DAMA (it rules the channel), held port group frames or a device
+        that asks to wait. Risk (why it is off by default): on a simplex channel a third station whose burst is
+        still running is not guarded. """
+        mode = self._rx_wait_bypass
+        if mode == 'off' or getattr(self, '_dama', None) is not None or getattr(self, '_dama_m', None) is not None:
+            return False
+        if getattr(self, '_group_hold', None) or not self._device_tx_ready():
+            return False
+        for conn in list(self.connections.values()):
+            frames = self._bypass_frames(conn, mode)
+            if not frames:
+                continue
+            conn.tx_buf_ctl = [frame for frame in conn.tx_buf_ctl if frame not in frames]
+            conn.REJ_is_set = conn.REJ_is_set and not any(f.ctl_byte.flag == 'REJ' for f in frames)
+            for frame in frames:
+                try:
+                    if conn.digi_call:
+                        frame.digi_check_and_encode(call=conn.digi_call, h_bit_enc=True)
+                    else:
+                        frame.encode_ax25frame()
+                except Exception as ex:
+                    logger.error(f"Port {self.port_id}: encoding frame failed: {ex!r}", exc_info=True)
+                    continue
+                self.tx(frame=frame)
+            return True
+        return False
+
     def _tx_pipe_buf(self):
         tr = False
         for uid in self.pipes.keys():
@@ -1392,9 +1625,12 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 self.tx(frame=fr)
             except AX25DeviceFAIL as e:
                 raise e
-            self._digi_frames['tx'] += 1
-            if getattr(getattr(fr, 'ctl_byte', None), 'flag', '') == 'UI':
-                self._digi_frames['ui'] += 1
+            if getattr(fr, 'digi_answer', False):
+                self.digi_count('answer')       # own answer (DM), no digi traffic
+            else:
+                self._digi_frames['tx'] += 1
+                if getattr(getattr(fr, 'ctl_byte', None), 'flag', '') == 'UI':
+                    self._digi_frames['ui'] += 1
             n += 1
         return True
 
@@ -1948,31 +2184,61 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 axip_add = self._mh.get_AXIP_fm_DB_MH(call_str=via_calls[0])
             else:
                 axip_add = self._mh.get_AXIP_fm_DB_MH(call_str=dest_call)
-
-        frame = AX25Frame(
-            dict(
-                from_call_str=str(own_call),
-                to_call_str=str(dest_call),
-                via_calls=list(via_calls),
-                axip_add=tuple(axip_add),
+        targets = [tuple(axip_add)]
+        if (self.port_typ == 'AXIP' and not (axip_add and axip_add[0])
+                and getattr(self, '_mcast_server', None) is None):
+            # no address (beacon to STATUS/MAIL/ID ...): to the AXIP addresses of the routing links of this port,
+            # like TNN sends broadcasts over AXIP to its routes (B1, R37); a multicast port stays as before
+            targets = AX25Port._ui_routing_targets(self, via_calls[0] if via_calls else dest_call)
+            if not targets:
+                return False
+        sent = False
+        for target in targets:
+            frame = AX25Frame(
+                dict(
+                    from_call_str=str(own_call),
+                    to_call_str=str(dest_call),
+                    via_calls=list(via_calls),
+                    axip_add=tuple(target),
+                )
             )
-        )
-        frame.ctl_byte.UIcByte()
-        if pid in frame.pid_byte.pac_types.keys():
-            frame.pid_byte.pac_types[pid]()
-        else:
-            frame.pid_byte.text()
-        frame.ctl_byte.cmd, frame.ctl_byte.pf = cmd_poll
-        frame.payload = text
-        frame.from_call.call_str = own_call
-        frame.to_call.call_str = dest_call
-        try:
-            frame.encode_ax25frame(digi=digi)
-        except AX25EncodingERROR:
-            return False
-        else:
+            frame.ctl_byte.UIcByte()
+            if pid in frame.pid_byte.pac_types.keys():
+                frame.pid_byte.pac_types[pid]()
+            else:
+                frame.pid_byte.text()
+            frame.ctl_byte.cmd, frame.ctl_byte.pf = cmd_poll
+            frame.payload = text
+            frame.from_call.call_str = own_call
+            frame.to_call.call_str = dest_call
+            try:
+                frame.encode_ax25frame(digi=digi)
+            except AX25EncodingERROR:
+                return False
             self._unProto_buf.buffer_write(frame)
-            return True
+            sent = True
+        return sent
+
+    def _ui_routing_targets(self, dest_call: str) -> list:
+        """ AXIP port, UI frame without address: AXIP addresses of the routing links of this port (DEV-NetRom,
+        engine.ui_axip_targets). None: one WARNING per port and destination, the frame is not sent (before: dropped
+        without a word). Never an address of the user DB that is no routing link. """
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        engine = get_engine() if get_engine else None
+        targets = []
+        if engine is not None and getattr(engine, 'enabled', False):
+            try:
+                targets = [tuple(t) for t in engine.ui_axip_targets(self.port_id)]
+            except Exception as ex:
+                logger.error(self._logTag + f'AXIP: routing link addresses for UI failed: {ex!r}', exc_info=True)
+                targets = []
+        if not targets:
+            warned = self.__dict__.setdefault('_ui_no_axip_warned', set())
+            if dest_call not in warned:
+                warned.add(dest_call)
+                logger.warning(self._logTag + f'AXIP: UI to {dest_call} not sent, no AXIP address and no routing '
+                                              f'link on port {self.port_id}')
+        return targets
 
     def send_app_frame(self, frame) -> bool:
         """ Ready frame of an application for this port (TNC2-EMU KISS bridge, DEV-TNC PRIO 29):
@@ -2106,6 +2372,16 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 except Exception as ex:
                     # before: the port thread ended without close() (review R16 S2)
                     logger.error(f"Port {self.port_id}: TX handler failed: {ex!r}", exc_info=True)
+            elif self._rx_wait_bypass != 'off':
+                try:
+                    active = bool(self._tx_bypass_rx_wait()) or active
+                except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
+                    if self._loop_is_running:
+                        logger.error(f"Port {self.port_id}: port loop stopped (TX): {ex}")
+                        self._note_device_lost(ex, 'TX')
+                    break
+                except Exception as ex:
+                    logger.error(f"Port {self.port_id}: TX bypass failed: {ex!r}", exc_info=True)
             # idle: a longer pause (TX from other threads waits at most LOOP_IDLE_SLEEP_S, << TXD)
             idle = 0 if active else idle + 1
             time.sleep(LOOP_SLEEP_S if idle < LOOP_IDLE_ROUNDS else LOOP_IDLE_SLEEP_S)

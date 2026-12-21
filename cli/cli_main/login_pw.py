@@ -199,10 +199,11 @@ def is_bpq_prompt(text: str, expected_call: str) -> bool:
     return re.fullmatch(r'\s*\d{1,3}(?:[ \t]+\d{1,3}){4}[ \t]*', rest) is not None
 
 
-def is_login_ok(text: str, expected_call: str) -> bool:
-    """ 'Ok' of the expected station after a BPQ login ('ALIAS:CALL} Ok'). """
+def is_login_ok(text: str, expected_call: str, ok_text: str = 'Ok') -> bool:
+    """ Success text of the expected station after a BPQ login ('ALIAS:CALL} Ok'); ok_text from the
+        system profile (cli/cli_main/login_profile.py). """
     rest = _bpq_rest(text, expected_call)
-    return rest is not None and rest.strip().upper() == 'OK'
+    return rest is not None and bool(ok_text) and rest.strip().upper() == str(ok_text).strip().upper()
 
 
 def login_answer(pw_type: str, password: str, prompt: str, expected_call: str):

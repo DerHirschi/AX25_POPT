@@ -30,7 +30,7 @@ class TestSystemPn(unittest.TestCase):
     def setUp(self):
         logging.disable(logging.CRITICAL)
         self.addCleanup(logging.disable, logging.NOTSET)
-        p = mock.patch('bbs.bbs_main.build_msg_header', side_effect=lambda row, addr: {'mid': row[1], 'addr': addr})
+        p = mock.patch('bbs.bbs_main.build_msg_header', side_effect=lambda row, addr, *_bid: {'mid': row[1], 'addr': addr})
         self.header = p.start()
         self.addCleanup(p.stop)
 

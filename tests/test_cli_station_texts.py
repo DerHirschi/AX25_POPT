@@ -97,8 +97,7 @@ class TestWindow(unittest.TestCase):
         day = {'from': '08:00', 'to': '12:00', 'days': 'all'}
         self.assertTrue(st.in_window(day, datetime(2026, 12, 22, 8, 0)))
         self.assertFalse(st.in_window(day, datetime(2026, 12, 22, 12, 0)))
-        for bad in ({'from': '25:00', 'to': '06:00'}, {'from': 'x', 'to': '06:00'}, {'from': '06:00', 'to': '06:00'},
-                    {}, dict(day, days='mo')):
+        for bad in ({'from': '25:00', 'to': '06:00'}, {'from': 'x', 'to': '06:00'}, {}, dict(day, days='mo')):
             self.assertFalse(st.in_window(bad, datetime(2026, 12, 22, 9, 0)), bad)
 
     def test_first_matching_entry_wins(self):

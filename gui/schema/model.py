@@ -14,7 +14,8 @@ inputs = {
   'ports': [{'id', 'typ', 'name', 'running', 'rx_bytes', 'tx_bytes', 'digi': bool, 'digi_active': bool}],
   'conns': [row],      # rows like DEV-CLI cli_user_collect: kind l2|l4|host, up, dst, port, time, rx_bytes,
                        # tx_bytes, rtt, state; optional uid, path (list of node ids), digi, link, bbs
-  'router': {'enabled', 'links_up', 'links', 'nodes', 'circuits'},
+  'router': {'enabled', 'links_up', 'links', 'nodes', 'circuits',
+             'locks': {'E', 'T', 'R', 'P'} counts or None},     # PRIO 10 (P10-4)
   'security': [line_states entry: service, port_id, level empty|half|full, alarm calm|busy|alert, sentence],
   'security_state': (text, 'ok'|'busy'|'off'|'down'),   # system_state() of DEV-Security, optional
   'local': {'stations': int, 'open': int},
@@ -30,6 +31,8 @@ inputs = {
   'web': {'areas': {area: web.service status() entry: running, address, sessions, problem, tls, loopback,
                     proxy}, 'sys_available': bool},                                   # DEV-Web (SW1)
   'converse': LocalConverse.host_status() + 'participants': n,                        # DEV-Converse (SC1)
+              + optional 'users', 'remote', 'channels': n, 'partners': [{'name', 'call', 'state', 'locked',
+              'reason', 'remote'}]                                     # PRIO 47 (sources.converse_details)
 }
 """
 from typing import Callable, Dict, List, Optional, Tuple
@@ -81,7 +84,8 @@ class SchemaNode:
 
 
 class SchemaEdge:
-    __slots__ = ('a', 'b', 'proto', 'state', 'rate', 'sec_level', 'sec_alarm', 'sec_text', 'sec_service', 'arrow')
+    __slots__ = ('a', 'b', 'proto', 'state', 'rate', 'sec_level', 'sec_alarm', 'sec_text', 'sec_service', 'arrow',
+                 'label_dx')
 
     def __init__(self, a: str, b: str, proto: str = '', state: str = OK):
         self.a, self.b, self.proto, self.state = a, b, proto, state
@@ -91,6 +95,7 @@ class SchemaEdge:
         self.sec_text = ''
         self.sec_service = ''               # service of line_states (click: events of this service)
         self.arrow = 'both'                 # both|first (towards a)|last (towards b)|none: direction of the data
+        self.label_dx = 0                   # protocol label: characters further right (inner lines)
 
     @property
     def key(self) -> Tuple[str, str]:
@@ -247,7 +252,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
         view.nodes[node.id] = node
     # services on the IP side without an own port box
     ip_row = min(len(ip), MAX_SIDE_PORTS)
-    _web(view, inputs.get('web'), (4, ip_row), tr)
+    _web(view, inputs.get('web'), (4, ip_row), tr, inputs.get('converse'))
     _mcast(view, inputs.get('mcast'), (4, ip_row + 1), prev, tr)
     _aprsis(view, inputs.get('aprs'), (4, ip_row + 2), tr)
 
@@ -280,14 +285,16 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
             edge = SchemaEdge('aprsis', 'aprs', 'TCP')
             edge.arrow = igate_arrow(inputs.get('aprs'))
             view.edges.append(edge)
-    for p in ports or []:
-        if p.get('digi') and f"port:{p.get('id')}" in view.nodes:
+    digi_on = not digi_off(inputs.get('digi'))
+    for p in ports or []:           # a digi connects ports only: no line to the host, none while it is off
+        if digi_on and p.get('digi') and f"port:{p.get('id')}" in view.nodes:
             view.edges.append(SchemaEdge(f"port:{p.get('id')}", 'digi', 'AX.25'))
     view.edges += rx_echo_edges(inputs.get('rx_echo'), view.nodes)
-    for a, b, proto in (('security', 'host', ''), ('router', 'host', 'L3/L4'), ('digi', 'host', ''),
+    for a, b, proto in (('security', 'host', ''), ('router', 'host', 'L3/L4'),
                         ('host', 'local', 'LL'), ('host', 'bbs', 'FWD'), ('host', 'cli', ''), ('host', 'aprs', ''),
                         ('host', 'converse', '')):
         view.edges.append(SchemaEdge(a, b, proto))
+    view.edge('host', 'local').label_dx = 1        # R37 user: 'LL' under CONVERSE one character off the line
     for e in view.edges:
         e.state = _edge_state(view.nodes.get(e.a), view.nodes.get(e.b))
         e.rate = sum(view.rates.get(e.a, (0.0, 0.0)))     # outer lines: rate of their port
@@ -335,7 +342,22 @@ def _router(node: SchemaNode, r: Optional[dict], tr):
     up, links = _as_int(r.get('links_up')), _as_int(r.get('links'))
     node.lines = [f"{tr('sy_links')} {up}/{links}", f"{tr('sy_nodes')} {r.get('nodes', 0)}",
                   f"{tr('sy_circuits')} {r.get('circuits', 0)}"]
+    locks = lock_line(r.get('locks'))
+    if locks:                       # PRIO 10 (P10-4): 'Sperren E2 T1 R3'; double-click -> routing window
+        node.lines.append(f"{tr('sy_locks')} {locks}")
+        node.notes.append(tr('sy_locks_hint'))
     node.state = WARN if links and up < links else (ACTIVE if r.get('circuits') else OK)
+
+
+LOCK_ORDER = ('E', 'T', 'R', 'P')
+
+
+def lock_line(counts) -> str:
+    """'E2 T1 R3' - only kinds with locks, '' without any. Letter and count like the marks of the core (R2 P1),
+    short enough for the box (the line is clipped in a narrow window, the detail panel shows it whole)."""
+    if not isinstance(counts, dict):
+        return ''
+    return ' '.join(f'{k}{_as_int(counts.get(k))}' for k in LOCK_ORDER if _as_int(counts.get(k)) > 0)
 
 
 def _local(node: SchemaNode, ll: Optional[dict], tr):
@@ -345,8 +367,18 @@ def _local(node: SchemaNode, ll: Optional[dict], tr):
     node.state = ACTIVE if ll.get('open') else (OK if ll.get('stations') else OFF)
 
 
+def digi_off(d: Optional[dict]) -> bool:
+    """No digi switched on: no enabled digi station in the config ('cfg_mode' '') and no managed digi link
+    still running. Counted frames do not light it then: the port's digi buffer also sends frames that are no
+    digipeat (DM answers, send_digi_frame). Without 'cfg_mode' (no config to ask) the box stays as counted."""
+    return isinstance(d, dict) and d.get('cfg_mode') == '' and not _as_int(d.get('active'))
+
+
 def _digi(node: SchemaNode, d: Optional[dict], tr):
     if _nodata(node, d, tr):
+        return
+    if digi_off(d):
+        node.state, node.lines = OFF, [tr('sy_off')]
         return
     active = _as_int(d.get('active'))                  # L3: links of the managed digi
     l2_min = _as_int(d.get('l2_min'))                  # L2: frames repeated in the last minute
@@ -490,14 +522,28 @@ def web_plain(area: dict) -> bool:
         and not area.get('proxy')
 
 
-def _web(view: SchemaView, w: Optional[dict], slot, tr):
-    """SW1: one service box for the web access (areas BBS and sys); addresses only in the detail panel."""
+def web_protection(area: dict, tr) -> str:
+    """PRIO 48: how a running area is reached, short for the box: TLS | Proxy (TLS at the reverse proxy) |
+    local (only this computer); '' = unencrypted on the network (the box warns in its own line)"""
+    if area.get('tls'):
+        return 'TLS'
+    if area.get('proxy'):
+        return 'Proxy'
+    if area.get('loopback'):
+        return tr('sy_web_local')
+    return ''
+
+
+def _web(view: SchemaView, w: Optional[dict], slot, tr, conv: Optional[dict] = None):
+    """SW1: one service box for the web access (areas BBS and sys); addresses only in the detail panel.
+    PRIO 48: per running area its protection (TLS / Proxy / local) in the box, an area that is off gets a line
+    too while another one runs, and the converse users over the BBS web page (PRIO 42, converse 'web')."""
     node = SchemaNode('web', 'service', 'WEB', slot, 'ip')
     view.nodes['web'] = node
     if _nodata(node, w, tr):
         return
     areas = w.get('areas') or {}
-    states, lines = [], []
+    states, lines, idle = [], [], []
     for area in ('bbs', 'sys'):
         st = areas.get(area) or {}
         label = area.upper()
@@ -505,8 +551,11 @@ def _web(view: SchemaView, w: Optional[dict], slot, tr):
         if st.get('running'):
             view.web_services.append(WEB_SERVICES[area])
             n = _as_int(st.get('sessions'))
-            lines.append(f"{label} ●{NBSP + str(n) if n else ''}")
+            how = web_protection(st, tr)
+            lines.append(f"{label} ●{NBSP + str(n) if n else ''}" + (f" · {how}" if how else ''))
             states.append(ACTIVE if n else OK)
+            if area == 'bbs' and isinstance(conv, dict) and _as_int(conv.get('web')):
+                lines.append(f"↳ Converse {_as_int(conv.get('web'))}")
             addr = st.get('address') or ['', '']
             node.notes.append(f"{label}: {addr[0]}:{addr[1]}, {tr('sy_web_sessions')} {n}, "
                               f"TLS {_onoff(bool(st.get('tls')), tr)}"
@@ -518,31 +567,82 @@ def _web(view: SchemaView, w: Optional[dict], slot, tr):
             lines.append(f"{label} ✖ {tr('sy_web_no_start')}")
             states.append(WARN)
             node.notes.append(f"{label}: {problem}")
+        else:
+            idle.append(f"{label} ○")
         if area == 'sys' and not w.get('sys_available', True):
             node.notes.append(tr('sy_web_sys_na'))
     if not states:
         node.state, node.lines = OFF, [tr('sy_off')]
         return
-    node.lines = lines
+    node.lines = lines + idle               # the areas that are off last, so both areas are always named
     for state in (WARN, ACTIVE, OK):
         if state in states:
             node.state = state
             break
 
 
+CONV_MARK = {'up': '●', 'connecting': '◐', 'idle': '✕', 'off': '○', 'held': '■'}   # readable without colour
+CONV_BOX_PARTNERS = 3           # partner lines in the box; all of them in the detail panel
+
+
 def _converse(node: SchemaNode, c: Optional[dict], ts: float, tr):
     """SC1: host links of the converse (DEV-Converse host_status()); up = ACTIVE, dialing longer than 60 s or
-    an error = WARN (like APRS-IS, CONVERSE>GUI-2 C1). Host name and partners only in the detail panel."""
+    an error = WARN (like APRS-IS, CONVERSE>GUI-2 C1).
+    PRIO 47: with the details of sources.converse_details() also the local users, the users at the partners,
+    the channels and one line per host partner; the box is no longer 'off' while local users talk."""
     if _nodata(node, c, tr):
         return
+    details = any(k in c for k in ('users', 'remote', 'channels', 'partners'))
+    state = str(c.get('state', 'off'))
+    if state in ('off', 'none') and not details:
+        node.state, node.lines = OFF, [tr('sy_off' if state == 'off' else 'sy_conv_none')]
+        return
+    if state in ('off', 'none'):
+        node.state = OFF
+        node.lines = [f"Host {tr('sy_off')}" if state == 'off' else tr('sy_conv_none')]
+    else:
+        _converse_host(node, c, ts, tr)
+    if details:
+        _converse_details(node, c, tr)
+    host = str(c.get('hostname') or '')
+    if host:
+        node.notes.append(f"Host {host}-{_as_int(c.get('ssid'))}" if c.get('ssid') else f"Host {host}")
+
+
+def _converse_details(node: SchemaNode, c: dict, tr):
+    users, remote = c.get('users'), c.get('remote')
+    if users is not None or remote is not None:
+        line = f"{tr('sy_users')} {_as_int(users)}"
+        if _as_int(remote):
+            line += f" · {tr('sy_conv_remote')} {_as_int(remote)}"
+        node.lines.append(line)
+    if c.get('channels') is not None:
+        node.lines.append(f"{tr('sy_channels')} {_as_int(c.get('channels'))}")
+    partners = [p for p in c.get('partners') or () if isinstance(p, dict)]
+    for p in partners[:CONV_BOX_PARTNERS]:
+        node.lines.append(f"{CONV_MARK.get(p.get('state'), '?')} {p.get('name', '')}"
+                          + (f" {_as_int(p.get('remote'))}" if _as_int(p.get('remote')) else ''))
+    if len(partners) > CONV_BOX_PARTNERS:
+        node.lines.append(f"+{len(partners) - CONV_BOX_PARTNERS}")
+    for p in partners:
+        word = tr(f"sy_conv_st_{p.get('state')}") if p.get('state') in CONV_MARK else str(p.get('state', ''))
+        text = f"{CONV_MARK.get(p.get('state'), '?')} {p.get('name', '')} {p.get('call', '')}: {word}"
+        if _as_int(p.get('remote')):
+            text += f", {tr('sy_users')} {_as_int(p.get('remote'))}"
+        if p.get('locked'):
+            text += f", {tr('sy_locked')}"
+        if p.get('reason') and p.get('state') != 'up':
+            text += f" – {first_sentence(str(p['reason']))}"
+        node.notes.append(text)
+    if node.state == OFF and (_as_int(users) or _as_int(remote)):
+        node.state = ACTIVE                 # host links off, but local users talk: not 'off' (user picture)
+    node.notes.append(tr('sy_conv_hint'))
+
+
+def _converse_host(node: SchemaNode, c: dict, ts: float, tr):
+    """host line and state of the box while host linking is on (SC1, unchanged)"""
     state = str(c.get('state', 'off'))
     up, active, locked = _as_int(c.get('up')), _as_int(c.get('active')), _as_int(c.get('locked'))
-    if state == 'off':
-        node.state, node.lines = OFF, [tr('sy_off')]
-        return
-    if state == 'none':
-        node.state, node.lines = OFF, [tr('sy_conv_none')]
-        return
     links = f"Links {up}/{active}"
     since = c.get('since')
     waited = ts - since if isinstance(since, (int, float)) and ts else 0
@@ -555,15 +655,12 @@ def _converse(node: SchemaNode, c: Optional[dict], ts: float, tr):
         node.state, node.lines = WARN, [f"⚠ {links}"]
         if c.get('reason'):
             node.notes.append(first_sentence(str(c.get('reason'))))
-    if c.get('participants') is not None:
+    if c.get('participants') is not None and c.get('users') is None:     # without details: the count (SC1)
         node.lines.append(f"{tr('sy_users')} {_as_int(c.get('participants'))}")
     if locked:
         node.lines.append(f"{tr('sy_locked')} {locked}")
         if node.state in (OK, ACTIVE):
             node.state = WARN
-    host = str(c.get('hostname') or '')
-    if host:
-        node.notes.append(f"Host {host}-{_as_int(c.get('ssid'))}" if c.get('ssid') else f"Host {host}")
 
 
 def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):

@@ -18,7 +18,7 @@ import time
 from datetime import datetime
 from typing import Callable, Optional
 
-ROUTING_PARTS = ('status', 'peers')
+ROUTING_PARTS = ('status', 'peers', 'locks')
 SEC_FIELDS = ('service', 'port_id', 'proto', 'level', 'alarm', 'sentence')
 APRS_FIELDS = ('igate', 'rf_to_is', 'is_to_rf', 'is_to_rf_locked', 'rf_to_is_pkts', 'is_to_rf_pkts', 'beacon',
                'digi', 'rx_per_min', 'tx_per_min')
@@ -219,7 +219,8 @@ class SchemaSources:
         peers = list(snap.get('peers') or [])
         return {'enabled': bool(status.get('enabled')), 'links': len(peers),
                 'links_up': sum(1 for p in peers if p.get('link_state') in LINK_UP),
-                'nodes': status.get('num_nodes', 0), 'circuits': status.get('num_circuits', 0)}
+                'nodes': status.get('num_nodes', 0), 'circuits': status.get('num_circuits', 0),
+                'locks': lock_counts(snap.get('locks'))}
 
     def _local(self, engine) -> Optional[dict]:
         if engine is None or not hasattr(engine, 'local_stations'):
@@ -271,9 +272,12 @@ class SchemaSources:
                 'l2_active': any(p['active'] and p['l2_min'] for p in out_ports.values()),
                 'ports': out_ports, 'cfg_mode': self._digi_cfg_mode()}
 
-    def _digi_cfg_mode(self) -> str:
-        """Mode of the enabled digi stations: 'L3' (managed), 'L2' (simple), 'L2+L3', '' none (from the config)."""
-        cfg = _call(self._cfg, 'get_digi_CFG') if self._cfg is not None else None
+    def _digi_cfg_mode(self) -> Optional[str]:
+        """Mode of the enabled digi stations: 'L3' (managed), 'L2' (simple), 'L2+L3', '' none (from the config);
+        None: no config to ask (the model then does not switch the box off)."""
+        if self._cfg is None:
+            return None
+        cfg = _call(self._cfg, 'get_digi_CFG')
         kinds = set()
         for station in (cfg or {}).values() if isinstance(cfg, dict) else ():
             if isinstance(station, dict) and station.get('digi_enabled'):
@@ -349,7 +353,52 @@ class SchemaSources:
         count = _call(conv, 'get_participant_count')
         if isinstance(count, int):
             out['participants'] = count
+        out.update(converse_details(_call(conv, 'snapshot'), _call(conv, 'link_rows')))
+        rows = _call(conv, 'user_rows')
+        if isinstance(rows, list):          # PRIO 48: users in the converse over the BBS web page (bridge 'web')
+            out['web'] = sum(1 for r in rows if isinstance(r, dict) and r.get('via') == 'web')
         return out
+
+
+def converse_details(snap, rows) -> dict:
+    """PRIO 47: what the converse box shows besides the host status, from DEV-Converse snapshot() and
+    link_rows() (counts and partner names only, no user texts, no calls of users):
+    users (local participants), remote (users at the partners), channels (open channels),
+    partners [{'name', 'call', 'state', 'locked', 'reason', 'remote'}] (state as link_rows: idle | connecting | up
+    | off | held). A missing or broken source leaves its keys out (the box shows what it had before)."""
+    out = {}
+    if isinstance(snap, dict):
+        users, remote, channels = snap.get('users'), snap.get('remote_users'), snap.get('channels')
+        if isinstance(users, list):
+            out['users'] = len(users)
+        if isinstance(remote, list):
+            out['remote'] = len(remote)
+        if isinstance(channels, list):
+            out['channels'] = len(channels)
+    if isinstance(rows, list):
+        per_link = {}
+        for r in (snap or {}).get('remote_users') or () if isinstance(snap, dict) else ():
+            if isinstance(r, dict):
+                per_link[r.get('via')] = per_link.get(r.get('via'), 0) + 1
+        out['partners'] = [{'name': str(r.get('name', '')), 'call': str(r.get('call', '')),
+                            'state': str(r.get('state', '')), 'locked': bool(r.get('locked')),
+                            'reason': str(r.get('reason') or ''), 'remote': per_link.get(r.get('name'), 0)}
+                           for r in rows if isinstance(r, dict)]
+    return out
+
+
+def lock_counts(locks) -> Optional[dict]:
+    """PRIO 10 (P10-4): number of locks per kind of the snapshot part 'locks' (DEV-NetRom core/routing/locks.py):
+    {'E': export, 'T': transit, 'R': blocked ways, 'P': ways on probation}; None while the part is not there."""
+    if not isinstance(locks, dict):
+        return None
+    out = {'E': 0, 'T': 0, 'R': 0, 'P': 0}
+    letter = {'export': 'E', 'transit': 'T', 'route': 'R', 'penalty': 'P'}
+    for entry in locks.get('entries') or ():
+        key = letter.get(entry.get('kind') if isinstance(entry, dict) else None)
+        if key:
+            out[key] += 1
+    return out
 
 
 def routing_peers(engine) -> set:

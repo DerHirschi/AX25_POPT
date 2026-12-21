@@ -394,7 +394,17 @@ class FakeRawSocket:
         self._sync_ready()
         if isinstance(item, BaseException):
             raise item
+        if isinstance(item, tuple):         # G5: (data, pkttype)
+            item = item[0]
         return item[:n]
+
+    def recvfrom(self, n):
+        """ G5: (data, (ifname, proto, pkttype, hatype, hwaddr)); a script item (data, pkttype) sets pkttype """
+        pkttype = 0                         # PACKET_HOST
+        if self.script and isinstance(self.script[0], tuple):
+            pkttype = self.script[0][1]
+        data = self.recv(n)
+        return data, (str((self.bound or ('ax0',))[0]), 3, pkttype, 3, b'')
 
     def sendall(self, data):
         self.sent.append(bytes(data))

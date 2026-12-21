@@ -580,6 +580,67 @@ for _key, _texts in _APRS_TRAFFIC.items():
     _TR_STAT[_key] = _texts[2:]
 
 
+# PRIO 71 A1: audit area "events" (core/statistics/audit.py): DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_AUDIT = {
+    'stat_area_audit': ('Ereignisse', 'Events', 'Gebeurtenissen', 'Événements', 'Události', 'Zdarzenia',
+                        'Eventos', 'Eventi', 'События', 'Події', 'Eventos'),
+    'stat_audit_severity': ('Schwere:', 'Severity:', 'Ernst:', 'Gravité :', 'Závažnost:', 'Waga:',
+                            'Gravidade:', 'Gravità:', 'Важность:', 'Важливість:', 'Gravedad:'),
+    'stat_audit_sev_alarm': ('Alarm', 'Alarm', 'Alarm', 'Alarme', 'Poplach', 'Alarm', 'Alarme', 'Allarme',
+                             'Тревога', 'Тривога', 'Alarma'),
+    'stat_audit_sev_warn': ('Warnung', 'Warning', 'Waarschuwing', 'Avertissement', 'Varování', 'Ostrzeżenie',
+                            'Aviso', 'Avviso', 'Предупреждение', 'Попередження', 'Aviso'),
+    'stat_audit_sev_info': ('Info', 'Info', 'Info', 'Info', 'Info', 'Info', 'Info', 'Info', 'Инфо', 'Інфо',
+                            'Info'),
+    'stat_audit_areas': ('Bereiche ▾', 'Areas ▾', 'Gebieden ▾', 'Domaines ▾', 'Oblasti ▾', 'Obszary ▾',
+                         'Áreas ▾', 'Aree ▾', 'Области ▾', 'Області ▾', 'Áreas ▾'),
+    'stat_audit_all_areas': ('Alle Bereiche', 'All areas', 'Alle gebieden', 'Tous les domaines',
+                             'Všechny oblasti', 'Wszystkie obszary', 'Todas as áreas', 'Tutte le aree',
+                             'Все области', 'Усі області', 'Todas las áreas'),
+    'stat_audit_search': ('Suche:', 'Search:', 'Zoeken:', 'Recherche :', 'Hledat:', 'Szukaj:', 'Procurar:',
+                          'Cerca:', 'Поиск:', 'Пошук:', 'Buscar:'),
+    'stat_audit_chart': ('Ereignisse nach Schwere', 'Events by severity', 'Gebeurtenissen naar ernst',
+                         'Événements par gravité', 'Události podle závažnosti', 'Zdarzenia według wagi',
+                         'Eventos por gravidade', 'Eventi per gravità', 'События по важности',
+                         'Події за важливістю', 'Eventos por gravedad'),
+    'stat_audit_c_severity': ('Schwere', 'Severity', 'Ernst', 'Gravité', 'Závažnost', 'Waga', 'Gravidade',
+                              'Gravità', 'Важность', 'Важливість', 'Gravedad'),
+    'stat_audit_c_entity': ('Betrifft', 'Concerns', 'Betreft', 'Concerne', 'Týká se', 'Dotyczy', 'Refere-se',
+                            'Riguarda', 'Касается', 'Стосується', 'Afecta'),
+    'stat_audit_more': ('{} weitere ausgeblendet - Filter enger stellen',
+                        '{} more hidden - narrow the filter',
+                        '{} meer verborgen - filter verfijnen',
+                        '{} masqués en plus - affiner le filtre',
+                        'dalších {} skryto - zužte filtr',
+                        '{} kolejnych ukrytych - zawęź filtr',
+                        'mais {} ocultos - restrinja o filtro',
+                        'altri {} nascosti - restringere il filtro',
+                        'ещё {} скрыто - сузьте фильтр',
+                        'ще {} приховано - звузьте фільтр',
+                        '{} más ocultos - ajuste el filtro'),
+    'stat_audit_count': ('{} von {} Ereignissen', '{} of {} events', '{} van {} gebeurtenissen',
+                         '{} sur {} événements', '{} z {} událostí', '{} z {} zdarzeń', '{} de {} eventos',
+                         '{} di {} eventi', '{} из {} событий', '{} з {} подій', '{} de {} eventos'),
+    'stat_k_audit_alarms': ('Alarme', 'Alarms', 'Alarmen', 'Alarmes', 'Poplachy', 'Alarmy', 'Alarmes',
+                            'Allarmi', 'Тревоги', 'Тривоги', 'Alarmas'),
+    'stat_k_audit_warnings': ('Warnungen', 'Warnings', 'Waarschuwingen', 'Avertissements', 'Varování',
+                              'Ostrzeżenia', 'Avisos', 'Avvisi', 'Предупреждения', 'Попередження',
+                              'Avisos'),
+    'stat_k_audit_links_down': ('Links ausgefallen', 'Links down', 'Links uitgevallen', 'Liens coupés',
+                                'Spoje vypadly', 'Łącza niedostępne', 'Ligações em baixo', 'Link caduti',
+                                'Линки упали', 'Лінки впали', 'Enlaces caídos'),
+    'stat_k_audit_notices': ('Offene Security-Hinweise', 'Open security notices',
+                             'Open beveiligingsmeldingen', 'Avis de sécurité ouverts',
+                             'Otevřená bezpečnostní upozornění', 'Otwarte powiadomienia bezpieczeństwa',
+                             'Avisos de segurança abertos', 'Avvisi di sicurezza aperti',
+                             'Открытые уведомления безопасности', 'Відкриті сповіщення безпеки',
+                             'Avisos de seguridad abiertos'),
+}
+for _key, _texts in _AUDIT.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():

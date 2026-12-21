@@ -94,6 +94,9 @@ class ToplevelManager:
         self.prp_admin_win          = None
         self.right_level_win        = None
         self.schema_win             = None   # SY2 system schema
+        self.schema_detail_circuits = None   # PRIO 49 detail schemas (gui/schema/detail_win.py)
+        self.schema_detail_converse = None
+        self.schema_detail_mcast    = None
         self.port_group_win         = None   # PRIO 12 port group window
         self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
         # ================================
@@ -183,6 +186,12 @@ class ToplevelManager:
         if hasattr(self.schema_win, 'tasker'):
             task = self.schema_win.tasker()
             tasker_ret = task or tasker_ret
+
+        # PRIO 49 detail schemas (every 2 s while open)
+        for detail_win in (self.schema_detail_circuits, self.schema_detail_converse, self.schema_detail_mcast):
+            if hasattr(detail_win, 'tasker'):
+                task = detail_win.tasker()
+                tasker_ret = task or tasker_ret
 
         # PRIO 12 port group window (status/stations every 2 s while visible)
         if hasattr(self.port_group_win, 'tasker'):
@@ -374,13 +383,28 @@ class ToplevelManager:
         if tab:
             self.security_win.show(tab)
 
-    def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = ''):
+    def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = '', sort: str = ''):
         if not hasattr(self.routingTab_win, 'lift'):
             RoutingWindow(self._gui_root, self._popt_handler)
         else:
             self.routingTab_win.lift()
         if area and hasattr(self.routingTab_win, 'show'):
-            self.routingTab_win.show(area, key, select=select)
+            if sort:                    # PRIO 10 (P10-4): system schema router box -> destinations by locks
+                self.routingTab_win.show(area, key, select=select, sort=sort)
+            else:
+                self.routingTab_win.show(area, key, select=select)
+
+    def open_schema_detail(self, box_id: str):
+        """PRIO 49: detail schema behind a box of the overall system (right-click menu); one window per kind."""
+        from gui.schema.detail_win import DETAILS
+        cls = DETAILS.get(box_id)
+        if cls is None:
+            return
+        win = getattr(self, f'schema_detail_{cls.KIND}', None)
+        if hasattr(win, 'lift'):
+            win.lift()
+            return
+        cls(self._gui_root)
 
     def open_converse_win(self):
         """ Converse window: host links, destinations, users, statistics, trace (DEV-Converse) """
@@ -414,6 +438,9 @@ class ToplevelManager:
             self.mon_filter_win,
             self.qso_export_win,
             self.schema_win,
+            self.schema_detail_circuits,
+            self.schema_detail_converse,
+            self.schema_detail_mcast,
             self.port_group_win,
             self.converse_win,
             self.mesh_chat_win,

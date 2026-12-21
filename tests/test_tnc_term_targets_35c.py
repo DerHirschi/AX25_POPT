@@ -84,7 +84,7 @@ class TestFindTargets(unittest.TestCase):
         self.assertEqual(list(found), [1, 3])
         self.assertTrue(all(isinstance(t, EmuTarget) for t in found.values()))
         self.assertEqual(found[1].label, '1: A')
-        self.assertEqual(TARGET_KINDS, (EmuTarget,))
+        self.assertEqual(TARGET_KINDS[0], EmuTarget)          # 45c: SerialTncTarget follows
 
     def test_more_kinds_and_broken_handler(self):
         ports = {1: emu_port(), 4: SimpleNamespace(port_kind='KISSSER', device_is_running=True)}

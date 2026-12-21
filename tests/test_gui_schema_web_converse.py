@@ -55,12 +55,13 @@ class TestWebBox(unittest.TestCase):
         self.assertEqual(view(web=web(bbs=area())).nodes['web'].state, m.OK)
         node = view(web=web(bbs=area(sessions=2))).nodes['web']
         self.assertEqual(node.state, m.ACTIVE)
-        self.assertEqual(node.lines, [f'BBS ●{m.NBSP}2'])
+        # PRIO 48: protection, converse over the web (demo: 1), both areas
+        self.assertEqual(node.lines, [f'BBS ●{m.NBSP}2 · TLS', '↳ Converse 1', 'SYS ○'])
 
     def test_switched_on_but_not_started_warns(self):
         node = view(web=web(bbs=area(running=False, problem='port in use'))).nodes['web']
         self.assertEqual(node.state, m.WARN)
-        self.assertEqual(node.lines, ['BBS ✖ sy_web_no_start'])
+        self.assertEqual(node.lines, ['BBS ✖ sy_web_no_start', 'SYS ○'])
         self.assertIn('BBS: port in use', node.notes)
 
     def test_unencrypted_on_the_network_warns(self):

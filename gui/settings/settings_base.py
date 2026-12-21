@@ -10,20 +10,28 @@ DEV-GUI). Old tabs keep working without this class; SettingsMain only uses what 
     errors                      list of (field, string key, format args), shown by show_errors().
     destroy_win()               close (alias name like every PoPT window).
 
+PRIO 17 P1b: a tab may take a config source (gui/settings/cfg_source.py, keyword source=). Without one it
+is POPT_CFG as before. With a remote source (PRP admin) save_config() never writes; remote_changes()
+gives {config path: new value} of what the user changed.
+
 Values are checked in a Tk-free model per tab (e.g. gui/settings/general_model.py).
 """
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.settings.cfg_source import LocalCfgSource
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 
 
 class SettingsTab(ttk.Frame):
-    def __init__(self, tabctl, settings_win=None, **kw):
+    def __init__(self, tabctl, settings_win=None, source=None, **kw):
         ttk.Frame.__init__(self, tabctl, **kw)
         self._settings_win = settings_win
-        self._lang = POPT_CFG.get_guiCFG_language()
+        self._src = source if source is not None else LocalCfgSource(None)
+        self._remote = bool(getattr(self._src, 'remote', False))
+        # without a source exactly as before (POPT_CFG of this module)
+        self._lang = self._src.language() if source is not None else POPT_CFG.get_guiCFG_language()
         self.errors = []
         self._error_label = None
 
@@ -36,6 +44,10 @@ class SettingsTab(ttk.Frame):
 
     def has_changes(self) -> bool:
         return False
+
+    def remote_changes(self) -> tuple:
+        """ P1b, remote source only: ({config path: new value}, errors); a tab without it offers no form """
+        return {}, []
 
     # -------------------------------------------------------------- errors
     def set_error_label(self, label):

@@ -9,6 +9,7 @@ Messages are (string tab key, args) so the model needs no language.
 import re
 from collections import deque
 
+from gui.tnc_term.host_trace import HostTrace
 from gui.tnc_term.targets import TARGET_KINDS, EmuTarget, find_targets
 
 MAX_LINES = 2000            # lines kept in the window
@@ -114,6 +115,11 @@ class TermModel:
         self.lines = deque(maxlen=MAX_LINES)        # complete lines shown so far (tests, copy)
         self._partial = ''
         self.message = ('t2e_term_disconnected', ())
+        self.tap_target = None          # PRIO 35d: host mode tap (read only), off by default
+        self._tap = None
+        self.trace = HostTrace()
+        self._tap_dropped = 0
+        self._returning = None          # PRIO 45d: the exclusive target given back last (its return result)
 
     # ------------------------------------------------------------------ targets
     def targets(self) -> dict:
@@ -121,7 +127,10 @@ class TermModel:
 
     def ports(self) -> list:
         """ [(port_id, label)] for the port choice. """
-        return [(pid, target.label) for pid, target in self.targets().items()]
+        found = {pid: target.label for pid, target in self.targets().items()}
+        if self.target is not None and self.port_id not in found:
+            found[self.port_id] = self.target.label     # PRIO 45c: a lent port is not in the port list meanwhile
+        return sorted(found.items())
 
     def occupant(self, port_id) -> str:
         target = self.targets().get(port_id)
@@ -132,12 +141,77 @@ class TermModel:
         target = self.targets().get(port_id)
         return target.confirm_text() if target is not None and target.exclusive else ()
 
+    # ------------------------------------------------------------------ host mode tap (PRIO 35d)
+    @property
+    def tapping(self) -> bool:
+        return self._tap is not None
+
+    def tap_supported(self, port_id) -> bool:
+        target = self.targets().get(port_id)
+        return target is not None and target.supports_tap
+
+    def start_tap(self, port_id, hide_polls: bool = True) -> bool:
+        """ watch the host mode traffic of a port (read only; not while the window is the terminal) """
+        self.stop_tap()
+        target = self.targets().get(port_id)
+        if self.connected or target is None or not target.supports_tap:
+            return False
+        tap = target.start_tap()
+        if tap is None:
+            return False
+        self.port_id, self.tap_target, self._tap = port_id, target, tap
+        self.trace, self._tap_dropped = HostTrace(hide_polls), 0
+        self.message = ('t2e_term_tap_on', (port_id,))
+        return True
+
+    def stop_tap(self, message=('t2e_term_tap_off', ())):
+        """ stop watching; the copy in memory is forgotten (lines shown so far too) """
+        if self._tap is None:
+            return
+        self.tap_target.stop_tap(self._tap)
+        self.tap_target = self._tap = None
+        self.trace = HostTrace()
+        self.lines.clear()
+        self._partial = ''
+        self.message = message
+
+    def tap_waiting(self) -> bool:
+        """ tapping, but the port is not in host mode right now (nothing to see) """
+        return self.tapping and self.tap_target.mode() != 'host'
+
+    def _check_return(self):
+        """ PRIO 45d: the port could not be opened again after the terminal: say so in the window """
+        returning = self._returning
+        if returning is None:
+            return
+        result = returning.return_message()
+        if result is None:
+            return
+        self._returning = None
+        if result:
+            self.message = result
+
+    def _poll_tap(self) -> str:
+        tap = self._tap
+        lines = self.trace.decode(tap.take())
+        if tap.dropped != self._tap_dropped:
+            self._tap_dropped = tap.dropped
+            lines.append(f'... {tap.dropped} B')
+        if tap.stopped:
+            self.stop_tap(('t2e_term_closed', (self.port_id,)))
+            return ''
+        if not lines:
+            return ''
+        self.lines.extend(lines)
+        return '\n'.join(lines) + '\n'
+
     # ------------------------------------------------------------------ connection
     @property
     def connected(self) -> bool:
         return self.target is not None
 
     def connect(self, port_id) -> bool:
+        self.stop_tap()
         self.disconnect()
         target = self.targets().get(port_id)
         if target is None:
@@ -155,6 +229,8 @@ class TermModel:
     def disconnect(self):
         if self.target is not None:
             self.target.detach()
+            if self.target.exclusive:
+                self._returning = self.target
         self.target = None
         self.message = ('t2e_term_disconnected', ())
 
@@ -170,6 +246,9 @@ class TermModel:
 
     def locked(self) -> tuple:
         """ ('t2e_term_locked', (mode,)) while the port is not in terminal mode (start mode host), else (). """
+        pending = self.target.pending() if self.target is not None else ()
+        if pending:
+            return pending                  # PRIO 45c: the port is still being taken over
         mode = self.mode()
         if self.connected and mode and mode != MODE_TERMINAL:
             return 't2e_term_locked', (mode,)
@@ -210,13 +289,19 @@ class TermModel:
     # ------------------------------------------------------------------ output
     def poll(self) -> str:
         """ New text for the window ('' if none). Notices the port going away. """
+        if self._tap is not None:
+            return self._poll_tap()
         target = self.target
         if target is None:
+            self._check_return()
             return ''
         text = self.decoder.decode(target.take())
         if target.closed:
             self.message = target.closed_message()
-            self.target = None              # the port side ended it: nothing to detach (as before 35c)
+            if target.exclusive:
+                target.detach()             # PRIO 45c: the lent port goes back to PoPT
+                self._returning = target
+            self.target = None              # emulator: the port side ended it, nothing to detach (as before 35c)
         if text:
             parts = (self._partial + text).split('\n')
             self._partial = parts.pop()

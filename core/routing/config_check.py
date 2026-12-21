@@ -16,7 +16,8 @@ import sys
 from dataclasses import dataclass, field
 
 from ax25.ax25_netrom.codec import is_valid_call
-from core.routing.config import LINK_TYPES, LOCAL_LINK_TYPES, CHECK_LIMITS, AUTO_LIMITS, norm_alias
+from core.routing.config import LINK_TYPES, LOCAL_LINK_TYPES, CHECK_LIMITS, AUTO_LIMITS, BEACON_LIMITS, \
+    norm_alias
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import ip2int, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE
@@ -135,6 +136,13 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
                 add(Problem(WARNING, where, 'rt_val_transit_self'))
             elif other not in link_calls:
                 add(Problem(WARNING, where, 'rt_val_transit_unknown', dict(call=other)))
+    if node_ports is not None:
+        # PRIO 9 L3 (3): a port takes connects to the node call / routing alias only where the node station is
+        # set up; a link on another port cannot be connected from the neighbour (TNN: every port is the node's)
+        link_ports = {_int(lk.get('port_id', 0)) for lk in links if lk.get('enabled', True)}
+        for port_id in sorted(p for p in link_ports - set(node_ports) - virtual_ports
+                              if p is not None and p >= 0 and (ports is None or p in ports)):
+            add(Problem(WARNING, 'node', 'rt_val_link_port_not_node', dict(port=port_id)))
 
     # ---- parameters --------------------------------------------------------------
     for key, value in dict(draft.get('params', {}) or {}).items():
@@ -184,6 +192,19 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
     max_km = _int(auto.get('max_km', 0))
     if own_locator is not None and auto_ports and max_km and not str(own_locator).strip():
         add(Problem(WARNING, 'auto', 'rt_val_auto_km_no_locator', dict(km=max_km)))
+
+    # ---- status beacon (like TNN Statusbake) -----------------------------------------
+    beacon = draft.get('beacon', {}) if isinstance(draft.get('beacon'), dict) else {}
+    for key, (_default, low, high) in BEACON_LIMITS.items():
+        if key not in beacon:
+            continue
+        number = _int(beacon.get(key))
+        if number is None or not low <= number <= high:
+            add(Problem(ERROR, f'beacon {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
+                                                                           value=beacon.get(key))))
+    beacon_ports = sorted({_int(p) for p in list(beacon.get('status_ports', []) or []) if _int(p) is not None})
+    for port_id in [p for p in beacon_ports if p in virtual_ports]:
+        add(Problem(WARNING, 'beacon', 'rt_val_beacon_port_virtual', dict(port=port_id)))
 
     # ---- IP -------------------------------------------------------------------
     ip_cfg = draft.get('ip', {}) if isinstance(draft.get('ip'), dict) else {}

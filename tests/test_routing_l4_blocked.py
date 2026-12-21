@@ -135,12 +135,13 @@ class TestPortRoutingWays(BlockBase):
             _digi_connections={}, connections={}, port_id=1, _block_incoming_conn=False, _logTag='test: ',
             send_DM_frame=lambda ax25_frame_cfg: self.dm.append(ax25_frame_cfg),
             _report_call_blocked=lambda frame, state: self.reports.append(state))
-        for name in ('_rx_routing_l4', '_routing_call_blocked'):
+        for name in ('_rx_routing_l4', '_routing_call_blocked', '_routing_node_unconfigured'):
             setattr(self.port, name, types.MethodType(getattr(ax25Port.AX25Port, name), self.port))
         self.port_block = {}
         for target, kw in ((ax25Port.POPT_CFG, dict(get_digi_is_enabled=False)),
                            (ax25Port.POPT_CFG, dict(get_stationCalls_fm_port=[])),
-                           (ax25Port.POPT_CFG, dict(get_block_list_by_id=None))):
+                           (ax25Port.POPT_CFG, dict(get_block_list_by_id=None)),
+                           (ax25Port.POPT_CFG, dict(get_stat_CFG_fm_call={'stat_parm_Call': NODE}))):
             name, value = list(kw.items())[0]
             p = mock.patch.object(target, name, return_value=value)
             m = p.start()
