@@ -7,6 +7,8 @@ Tk thread only.
 from collections import deque
 from typing import Iterable, Optional, Sequence
 
+from gui.gui_classes.guiCL_bind import bind_class_owned
+
 
 class BoundedTree:
     """Treeview with at most ``max_rows`` rows, newest on top; the oldest row goes first.
@@ -131,8 +133,9 @@ def bind_deselect(tree, on_clear=None):
     if tag not in tags:
         tags.insert(1, tag)
         tree.bindtags(tuple(tags))
-    tree.bind_class(tag, '<Button-1>', press)
-    tree.bind_class(tag, '<Double-1>', double)
-    tree.bind_class(tag, '<Escape>', escape)
+    # PRIO 28: bind_class() keeps its command (and through it the table and its window) until PoPT ends
+    bind_class_owned(tree, tag, '<Button-1>', press)
+    bind_class_owned(tree, tag, '<Double-1>', double)
+    bind_class_owned(tree, tag, '<Escape>', escape)
     tree.bind('<Destroy>', lambda _e: cancel(), add='+')
     return tag
