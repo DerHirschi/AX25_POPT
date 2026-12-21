@@ -141,3 +141,17 @@ def merge_beacon_tasks(tasks: list, proposals: list) -> tuple:
         new.append(beacon)
         added.append(beacon)
     return new, added, skipped
+
+
+def sending_texts(proposals: list, tasks=None) -> list:
+    """ -> [(path, text)] for the confirmation before applying (tnb_import.sending_changes): the beacons
+    of the proposals that are on and not yet in the beacon tasks; texts German """
+    _new, added, _skipped = merge_beacon_tasks(tasks, proposals)
+    found = []
+    for beacon in added:
+        if beacon.get('is_enabled'):
+            minutes = (beacon.get('scheduler_cfg') or {}).get('repeat_min', 0)
+            via = f" via {' '.join(beacon['via_calls'])}" if beacon.get('via_calls') else ''
+            found.append(('beacon_tasks', f"Text-Bake auf Port {beacon['port_id']} alle {minutes:g} min "
+                                          f"an {beacon['dest_call']}{via}"))
+    return found

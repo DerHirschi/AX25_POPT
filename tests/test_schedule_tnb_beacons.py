@@ -116,5 +116,17 @@ class TnbBeaconTest(unittest.TestCase):
             self.assertNotEqual(PoPTSchedule(p['beacon']['scheduler_cfg'])._next_run, float('inf'))
 
 
+class SendingChangesTest(unittest.TestCase):
+    def test_sending_changes_lists_new_text_beacons(self):
+        text = ('BEACON 0 = Hallo\nBEACON 0 20 0 QST via md5dig*\nBEACON 1 = Aus\nBEACON 1 0 0 QST\n'
+                'BEACON 2 = Schon da\nBEACON 2 30 0 ID\nBEACON 3 = Weg\nBEACON 3 10 0 QST\n')
+        res = T.parse_tnb(text, port_map={0: 1, 1: 2, 2: 3, 3: None}, node_call='MD9NOD')
+        existing = [p['beacon'] for p in res['beacons'] if p['tnn_port'] == 2]
+        found = T.sending_changes(None, res['routing'], res['beacons'], existing)
+        self.assertEqual(found, [('beacon_tasks', 'Text-Bake auf Port 1 alle 20 min an QST via MD5DIG')])
+        self.assertEqual(T.sending_changes(None, res['routing']), [])
+        self.assertEqual([r['status'] for r in res['rows'][-2:]], [B.IGNORED, B.IGNORED])   # port 3 not taken
+
+
 if __name__ == '__main__':
     unittest.main()
