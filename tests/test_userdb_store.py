@@ -21,6 +21,7 @@ OLD_FIELDS = (
     'prp_handshake_always', 'rights', 'routes', 'software_str', 'sys_pw', 'sys_pw_autologin', 'sys_pw_parm', 'sys_pw_type',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
+    'sys_profile', 'sys_profile_seen',      # PRIO 62 SP1 (local only)
 )
 
 
