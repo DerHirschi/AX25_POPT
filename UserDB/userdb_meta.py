@@ -1,0 +1,131 @@
+"""User-DB model v2 (A3 S0, DEV-UserDB/berichte/SKIZZE_USERDB_SYNC.md section 4): source and time per public field.
+
+Tk-free, stdlib only. The UserDB keeps on each Client:
+    meta = {key: [ts, src, origin, hops, crc]}   only for the public fields (FIELDS below)
+        ts      Unix seconds UTC of the value
+        src     source rank letter (RANKS)
+        origin  call of the station that recorded the value ('' = this station)
+        hops    number of hand-overs (sync, later)
+        crc     CRC32 (8 hex) of the value: a value changed by an old writer (direct attribute
+                assignment, older PoPT) is noticed and recorded with source 'I'
+    rev  = local change number of the last public change (for deltas)
+
+Rank rule per field (report section 6.7, sketch 4.1):
+    M (sysop here) always wins and is never replaced by anything else;
+    U (the person) is only replaced by a newer U;
+    otherwise the higher rank wins, on the same rank the newer time, then the smaller origin.
+An empty value deletes only a value of the same origin (never an M of an other source).
+Older PoPT versions load a v2 file without error: they ignore meta and rev (set_obj_att_fm_dict only takes known
+attributes) and drop them when saving; the values themselves stay. The next start of a new version records the
+values again (source I) - nothing is lost but the source.
+"""
+import time
+import zlib
+
+from cfg.constant import STATION_TYPS
+
+# source ranks, highest first (report 6.7 + plan 3)
+RANKS = 'MUWCFRBAKI'
+SOURCE_NAMES = {'M': 'sysop', 'U': 'self', 'W': 'wp', 'C': 'directory', 'F': 'from', 'R': 'r-line', 'B': 'wp-bulletin',
+                'A': 'aprs', 'K': 'ctext', 'I': 'import'}
+# public fields with meta: key -> (Client attribute, max length); same keys as PUBLIC_*_FIELDS of UserDBmain
+FIELDS = {
+    'name': ('Name', 20), 'qth': ('QTH', 40), 'loc': ('LOC', 8), 'zip': ('ZIP', 10), 'land': ('Land', 30),
+    'home_bbs': ('PRmail', 40), 'http': ('HTTP', 40),
+    'typ': ('TYP', 15), 'software': ('Software', 30),
+}
+PERSONAL_KEYS = frozenset(('name', 'qth', 'loc', 'zip', 'land', 'home_bbs', 'http'))   # belong to the base call
+ORIGIN_MAX = 9
+
+
+def rank(src: str) -> int:
+    """ 0 = highest; unknown sources rank below I """
+    pos = RANKS.find(src) if isinstance(src, str) and len(src) == 1 else -1
+    return pos if pos >= 0 else len(RANKS)
+
+
+def capped(src: str, cap) -> str:
+    """ The lower of source and cap (a cap of None changes nothing). """
+    if cap is None or rank(cap) <= rank(src):
+        return src
+    return cap
+
+
+def value_crc(value) -> str:
+    return format(zlib.crc32(str(value if value is not None else '').encode('utf-8', 'replace')) & 0xFFFFFFFF, '08x')
+
+
+def clean_meta(raw) -> dict:
+    """ Stored meta -> valid dict (broken items dropped: their values are recorded again as I). """
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for key, item in raw.items():
+        if key not in FIELDS or not isinstance(item, (list, tuple)) or len(item) != 5:
+            continue
+        ts, src, origin, hops, crc = item
+        if isinstance(ts, bool) or not isinstance(ts, (int, float)) or src not in RANKS \
+                or not isinstance(origin, str) or len(origin) > ORIGIN_MAX \
+                or isinstance(hops, bool) or not isinstance(hops, int) or hops < 0 \
+                or not isinstance(crc, str) or len(crc) != 8:
+            continue
+        out[key] = [int(ts), src, origin, hops, crc]
+    return out
+
+
+def check_value(key: str, value):
+    """ Value of a public field as stored, or None if not acceptable. '' = delete. """
+    from UserDB.UserDBmain import _clean_text, plausible_locator     # same cleaning as public_info
+    if key not in FIELDS:
+        return None
+    if value is None:
+        return None
+    text = _clean_text(value, FIELDS[key][1])
+    if not text:
+        return '' if str(value).strip() == '' else None
+    if key == 'loc':
+        return plausible_locator(text) or None
+    if key == 'home_bbs':
+        return text.upper()
+    if key == 'typ':
+        return text if text in STATION_TYPS else None
+    if key == 'http':
+        return text if text.lower().startswith(('http://', 'https://')) else None
+    return text
+
+
+def wins(cur, src: str, ts: int, origin: str, empty: bool) -> bool:
+    """ May a value of (src, ts, origin) replace the field with the meta item cur? """
+    if cur is None:
+        return not empty
+    cur_ts, cur_src, cur_origin = cur[0], cur[1], cur[2]
+    if empty:
+        return src == 'M' or (cur_src != 'M' and cur_origin == origin)
+    if src == 'M':
+        return True
+    if cur_src == 'M':
+        return False
+    if cur_src == 'U':
+        return src == 'U' and ts > cur_ts
+    r_new, r_cur = rank(src), rank(cur_src)
+    if r_new != r_cur:
+        return r_new < r_cur
+    if ts != cur_ts:
+        return ts > cur_ts
+    return origin < cur_origin
+
+
+def migrated_source(entry, key: str) -> str:
+    """ Sketch N2 (decided): values present before v2 count as kept by the sysop (M) for name, QTH, locator and
+        home BBS of entries the sysop visibly edited (Info or Sysop call set); everything else is import (I).
+        TYP is no sign: the station ident sets it automatically. """
+    if key in ('name', 'qth', 'loc', 'home_bbs'):
+        info = getattr(entry, 'Info', '')
+        sysop = getattr(entry, 'Sysop_Call', '')
+        if (isinstance(info, str) and info.strip()) or (isinstance(sysop, str) and sysop.strip()):
+            return 'M'
+    return 'I'
+
+
+def now() -> int:
+    return int(time.time())
