@@ -180,8 +180,9 @@ class FileSend(PoPTToplevel):
         self._ok_btn.configure(state='normal' if self._files and usable(self.conn) else 'disabled')
 
     def _zip_wanted(self) -> bool:
+        var = getattr(self, 'zip_var', None)
         try:
-            return bool(self.zip_var.get())
+            return bool(var.get()) if var is not None else False
         except tk.TclError:
             return False
 
@@ -200,15 +201,15 @@ class FileSend(PoPTToplevel):
 
     def _ok_btn_cmd(self):
         objs = []
-        if self._zip_wanted():
-            paths = self._paths()
+        paths = FileSend._paths(self)
+        if FileSend._zip_wanted(self):
             error = ft_zip.check(paths)         # a stat per file, no read
             if error:
                 show_state(self._msg, 'down', self._getTabStr('ft_send_zip_error').format(error))
                 return
             groups = [self._new_zip_obj(paths)]
         else:
-            groups = [self._new_file_obj(path) for path in self._paths()]
+            groups = [self._new_file_obj(path) for path in paths]
         for ft in groups:
             if not ft.e:
                 ft.ft_init()
