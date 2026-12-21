@@ -430,7 +430,7 @@ class PoPTCore(object):
         except Exception as ex:
             logger.error(f"PH: DX mode init failed: {ex!r}", exc_info=True)
             return None
-        for owner, setter, query in ((self._bbs, 'set_port_quiet_query', dx.is_active),
+        for owner, setter, query in ((self._bbs, 'set_port_quiet_query', dx.beacons_quiet),
                                      (self._routing_engine, 'set_dx_factor_query', dx.nodes_factor)):
             fnc = getattr(owner, setter, None)
             if callable(fnc):

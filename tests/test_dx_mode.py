@@ -144,6 +144,21 @@ class TestOnOffTable(_Base):
         dx.stop()
         self.assertEqual(self.active_var, {'MD1ABC': 'nacht', 'MD1ABC-2': ''})
 
+    def test_beacons_quiet_follows_beacons_off(self):
+        """ PLAN-AUTOMATION>CORE-8: beacons_off False -> mode on, beacons go on """
+        dx = self.dx()
+        dx.start([1])
+        self.assertTrue(dx.beacons_quiet(1))
+        self.assertFalse(dx.beacons_quiet(2))
+        dx.stop()
+        self.assertFalse(dx.beacons_quiet(1))
+        self.cfg['beacons_off'] = False
+        dx.start([1])
+        self.assertTrue(dx.is_active(1))
+        self.assertFalse(dx.beacons_quiet(1))
+        dx.close()
+        self.assertFalse(dx.beacons_quiet(1))
+
     def test_no_radio_port_no_start(self):
         dx = self.dx()
         self.assertFalse(dx.start([3]))
@@ -228,6 +243,14 @@ class TestRestartAndReaders(_Base):
         dx2.start([1])
         dx2.stop()
         self.assertEqual(self.dx().was_active, 0.0)
+        dx3 = self.dx()
+        dx3.start([1])
+        dx3.close()
+        dx4 = self.dx()
+        self.assertTrue(dx4.was_active)
+        dx4.ack_was_active()                                   # hint shown and acknowledged
+        self.assertEqual(dx4.was_active, 0.0)
+        self.assertEqual(self.dx().was_active, 0.0)
 
     def test_readers_never_wait_for_the_writer_lock(self):
         dx = self.dx()
@@ -276,7 +299,7 @@ class TestCoreWiring(unittest.TestCase):
         with mock.patch.object(DxMode, '_read_state', return_value=0.0):
             dx = core._start_dx_mode()
         self.assertIsInstance(dx, DxMode)
-        self.assertEqual(got['bbs'], dx.is_active)
+        self.assertEqual(got['bbs'], dx.beacons_quiet)
         self.assertEqual(got['eng'], dx.nodes_factor)
         core._bbs, core._routing_engine = None, object()       # owners without hooks: nothing happens
         with mock.patch.object(DxMode, '_read_state', return_value=0.0):

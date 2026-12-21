@@ -4,7 +4,8 @@ DX mode (PRIO 53, sketch planung/AUTOMATION/SKIZZE_DXMODUS.md, version 2): when 
 afterwards exactly the state from before comes back.
 
 Rule: the configuration is never changed. The areas ask at run time:
-    is_active(port_id) -> bool          scheduler, BBS MAIL beacon / forward start (E2-E4)
+    is_active(port_id) -> bool          DX mode on for the port (GUI, forward start E4)
+    beacons_quiet(port_id) -> bool      beacons/MAIL beacon/APRS beacons skip (E2, E3, X4); False when beacons_off is off
     overlay(port_id) -> None | Mapping  'paclen', 'maxframe', 'eax_maxframe' for NEW connections (E8, DEV-AX25)
     nodes_factor(port_id) -> int        NODES broadcast stretch, 1 = normal (E5, DEV-NetRom limits it per neighbour)
 These three read exactly one field each (frozenset / dict replaced as a whole when the mode switches): no lock, no
@@ -62,6 +63,7 @@ class DxMode:
         self._lock = threading.RLock()          # writers only (start/stop/alarm/tick); readers never take it
         # ---- the fields the readers see (replaced as a whole, never changed in place)
         self._ports = frozenset()
+        self._quiet = frozenset()                # ports whose beacons pause (only with beacons_off)
         self._overlay = _EMPTY
         self._factor = _EMPTY
         # ---- writer state
@@ -79,6 +81,9 @@ class DxMode:
 
     def is_active(self, port_id) -> bool:
         return port_id in self._ports
+
+    def beacons_quiet(self, port_id) -> bool:
+        return port_id in self._quiet
 
     def overlay(self, port_id):
         return self._overlay.get(port_id)
@@ -161,6 +166,7 @@ class DxMode:
             self._tail_until = 0.0
             ports_now = self._ports | frozenset(chosen)
             self._overlay, self._factor = self._fields(ports_now, cfg)
+            self._quiet = ports_now if cfg.get('beacons_off', True) else frozenset()
             self._ports = ports_now              # last: the readers see the whole new state
             variant = str(cfg.get('text_variant') or '')
             until = self._until
@@ -189,6 +195,7 @@ class DxMode:
             if not ports:
                 return False
             self._ports = frozenset()
+            self._quiet = frozenset()
             self._overlay = _EMPTY
             self._factor = _EMPTY
             since, self._since, self._until, self._tail_until = self._since, 0.0, 0.0, 0.0
@@ -242,10 +249,18 @@ class DxMode:
         """ PoPT ends: the mode ends with it (nothing in the config to undo), no pushes into closing areas """
         with self._lock:
             was = bool(self._ports)
-            self._ports, self._overlay, self._factor = frozenset(), _EMPTY, _EMPTY
+            self._ports, self._quiet, self._overlay, self._factor = frozenset(), frozenset(), _EMPTY, _EMPTY
             self._variant_calls = ()
         if was:
             logger.info("DX mode: ended with PoPT")
+
+    def ack_was_active(self):
+        """ GUI/CLI showed the hint 'was on when PoPT ended': clear it (also in the state file) """
+        if not self.was_active:
+            return
+        self.was_active = 0.0
+        if not self._ports:
+            self._write_state(False)
 
     def status(self) -> dict:
         """ for GUI/CLI: {'ports', 'by', 'since', 'until', 'left_s', 'tail_until'} """
