@@ -110,6 +110,22 @@ class WebService:
             self.apis[area] = api
             if getattr(listener, 'cfg', {}).get('converse') is True:     # PRIO 42, default off
                 self._install_converse(listener, api)
+            if getattr(listener, 'cfg', {}).get('aprs_map') is True:     # PRIO 66, default off
+                self._install_map(listener, api)
+
+    def _install_map(self, listener, api):
+        """ APRS map on the BBS page; data from DEV-APRS (APRSmain.map_snapshot). """
+        from web.api_map import install_map_api
+        core = self.popt_core
+
+        def snapshot(bbox, max_age_s, limit):
+            get_ais = getattr(core, 'get_aprs_ais', None) if core is not None else None
+            ais = get_ais() if callable(get_ais) else None
+            fn = getattr(ais, 'map_snapshot', None)
+            return fn(bbox=bbox, max_age_s=max_age_s, limit=limit) if callable(fn) else None
+        install_map_api(listener, snapshot, listener.cfg.get('map_max_age_min', 120))
+        api.aprs_map = True
+        logger.info('Web bbs: APRS map on')
 
     def _install_converse(self, listener, api):
         """ Converse over the BBS page: web users join the converse of this PoPT as bridge users. """
