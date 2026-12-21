@@ -104,6 +104,26 @@ Neu:
   Digi-Schleifen, unlesbare Pakete, nur als Anzahl). Diese Bereiche zählen je Stunde, die Liste zeigt eine
   Zeile je Stunde. Neu: Filter nach Art, Export der gefilterten Liste als CSV, und ein Doppelklick (oder
   Rechtsklick › Bereich öffnen) springt ins passende Fenster, z. B. bei einer Sperre ins Security Center.
+- Routing: Wechselt der Weg zu einem Ziel, während Daten einer Verbindung über das Netz (Circuit) noch
+  unquittiert sind, bekommen diese einmal neue Versuche über den neuen Weg. Vorher brach die Verbindung ab,
+  wenn der Wechsel erst nach dem letzten Versuch kam. Höchstens einmal je Minute und Verbindung.
+- Routing: neuer Parameter „Gestörte Links umgehen“ (Konfiguration › Parameter, ab Werk aus). Eingeschaltet
+  zählt ein Link, der keine Frames mehr durchbringt (Gerät weg, T1 3-mal in Folge abgelaufen oder ältester
+  unquittierter Frame seit 60 s), sofort als unerreichbar. PoPT nimmt dann einen Ersatzweg und meldet das den
+  Nachbarn, statt bis zu 3 Minuten auf die Laufzeitmessung zu warten. Der Link wird nicht getrennt und zählt
+  nach 60 s ohne Störung wieder. PoPT-eigen, TheNetNode kennt das nicht. Damit eine Verbindung über das Netz
+  den Ausfall übersteht, muss der Parameter auch am anderen Ende an sein: Sonst schickt die Gegenseite ihre
+  Quittungen weiter über den gestörten Link, bis ihr eigenes AX.25 aufgibt.
+- Routing, Allowlist je Port für NET/ROM: Ist sie an einem Port an und dort die Option NET/ROM gesetzt, bekommt
+  eine Verbindung über das Netz (L4) nur ein Rufzeichen der Liste, das über einen Nachbarn an diesem Port kommt.
+  Andere werden abgewiesen (beschäftigt), auch bei der Aktion „ignorieren“. Achtung: Das Rufzeichen steht nur im
+  Frame und ist nicht geprüft; die Liste hält Gelegenheitsnutzer fern, schützt aber nicht vor gefälschten Calls.
+  Ab Werk aus.
+- Routing, Auto-Routing: neuer Wert „C-Text zurückhalten“ (Konfiguration › Auto-Routing, ab Werk 3 s, 0 = aus).
+  Auf Ports mit Auto-Routing gehen Kennung, C-Text und Prompt nach einem Connect an das Knotenrufzeichen erst hinaus,
+  wenn das erste Frame zeigt, dass ein Mensch anruft, oder nach dieser Zeit. Ruft ein Knoten an, geht kein Text
+  hinaus, wie bei TheNetNode. Ports ohne Auto-Routing senden wie bisher sofort. (Wirksam mit dem Gegenstück in
+  der AX.25-Verbindung.)
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
