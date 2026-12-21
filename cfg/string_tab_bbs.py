@@ -90,6 +90,14 @@ _DE_EN = {
                      'Forward after a partner beacon, random delay min/max (s):'),
     'bbs_fwd_on_beacon': ('Forward starten, wenn die MAIL-Bake dieses Partners uns nennt',
                           "Start the forward when this partner's MAIL beacon lists us"),
+    # Main menu PMS/BBS: start the forward now (R34, before 'AutoFWD starten', same action bbs_auto_fwd)
+    'bbs_fwd_now': ('Forward jetzt starten …', 'Start forward now …'),
+    'bbs_fwd_now_title': ('Forward jetzt starten', 'Start forward now'),
+    'bbs_fwd_now_all': ('Alle Partner-BBS', 'All partner BBS'),
+    'bbs_fwd_now_pick': ('Oder einzelne Partner wählen:', 'Or pick single partners:'),
+    'bbs_fwd_now_none': ('Keine Partner-BBS eingerichtet.', 'No partner BBS configured.'),
+    'bbs_fwd_now_start': ('Starten', 'Start'),
+    'bbs_fwd_now_cancel': ('Abbrechen', 'Cancel'),
 }
 
 _TR_BBS = {}
