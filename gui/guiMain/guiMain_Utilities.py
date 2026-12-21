@@ -236,6 +236,8 @@ class GuiUtilities:
         MenuSettings.add_command(label='Dual-Port',
                                  command=lambda: self._toplevelMng.open_window('dualPort_settings'),
                                  underline=0)
+        MenuSettings.add_command(label=self._getTabStr('pg_menu'),                      # PRIO 12 (old one until PG-4)
+                                 command=lambda: self._toplevelMng.open_window('port_group'))
         view_mode = getattr(self._root_cl, 'view_mode', None)
         if view_mode is not None:
             # G6: full screen / menu bar (see gui/guiMain/guiMain_ViewMode.py)

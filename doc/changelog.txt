@@ -226,6 +226,15 @@ Neu:
   150 ms ab; seine Frames gehen danach in der richtigen Reihenfolge raus. Die Sperre ist fest eingebaut.
   Die Einstellungen werden beim ersten Start einmal übernommen (neuer Konfig-Schlüssel, alte Versionen
   lesen die Datei weiter). Gruppen mit mehr als zwei Ports und das neue Fenster folgen.
+- Neues Fenster „Portgruppe“ (Menü Einstellungen › Portgruppe …): links die Gruppen, rechts drei Reiter.
+  Einstellungen: Mitglieder, Primärport und „nur Empfang“ je Funkport (andere Porttypen erscheinen nicht; Ports
+  einer anderen Gruppe sind grau mit „in Gruppe X“), Sendeport-Modus mit festem Port bzw. Entfernungsbereichen,
+  Doppel- und Echo-Fenster, Pause nach dem Senden. „Prüfen“ zeigt Fehler rot (dann wird nicht gespeichert) und
+  Hinweise gelb; „Speichern“ übernimmt die Gruppen sofort. Status: je Port Empfang, zuerst gehört, Kopien, nur
+  hier, Echos, Senden und Warnungen (z. B. „hört nichts seit 25 min“), wer gerade sendet und ob ein Port den
+  Primärport vertritt; Zähler zurücksetzen. Stationen: wo eine Station gehört wird, über welchen Port PoPT ihr
+  sendet und warum; Rechtsklick „Immer über Port N“ bzw. „Zuordnung lösen“. Das alte Dual-Port-Fenster bleibt
+  vorerst.
 - Sicherheit: neue Dienste für Webinterface (BBS-Web, System-Web), BBS-Login und Meshtastic-Textbrücke.
   Sie erscheinen mit Namen im Sicherheitsfenster, im Systemschema und in der Statistik; die Web-Dienste haben
   eine eigene Whitelist.
@@ -539,6 +548,12 @@ Neu:
   RF/APRS-IS, Sortierung als Zahl; Kontextmenü: Graphen in neuem Fenster, CSV-Export, Daten einer Station löschen.
   Menü Daten: Aufbewahrung der Wetterdaten in Tagen. Die Daten kommen im Hintergrund, das Fenster friert nicht ein.
   Das alte Wetterfenster und das alte Plot-Fenster je Station sind entfernt.
+- Karten (APRS, Routing, MH, Locator-Rechner, Benutzerdatenbank): Kartenkacheln werden auf der Platte
+  zwischengespeichert (data/map_tiles), für alle Kartenfenster gemeinsam. Eine Kachel gilt mindestens 7 Tage (oder
+  länger, wenn der Kartenserver es sagt), wie es die Nutzungsregeln von OpenStreetMap verlangen; danach fragt PoPT
+  nur nach, ob sie sich geändert hat. Ist der Server oder das Netz weg, zeigt die Karte die gespeicherte Kachel
+  statt einer leeren Fläche. Größe einstellbar (Karten-Zwischenspeicher, Vorgabe 500 MB, 0 = aus); ist er voll,
+  gehen die am längsten nicht genutzten Kacheln.
 - APRS-Monitor: Neue Filterleiste für Tabellen und Monitor (Rufzeichen mit * und mehreren Einträgen, Pakettyp,
   Quelle RF/APRS-IS, Port, Digi/Pfad, Text oder Regex; wahlweise nur für die Tabellen oder nur den Monitor).
   Der Filter wirkt auch auf schon angezeigte Zeilen und den bisherigen Monitortext und bleibt gespeichert.

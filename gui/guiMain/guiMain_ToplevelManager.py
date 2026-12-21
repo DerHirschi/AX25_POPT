@@ -21,6 +21,7 @@ from gui.guiNewConnWin import NewConnWin
 from gui.guiPriv import PrivilegWin
 from gui.guiRightLevelEditor import RightLevelEditor
 from gui.schema.window import SystemSchemaWin
+from gui.portgroup.window import PortGroupWin
 from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.statistic.window import StatWindow
@@ -95,6 +96,7 @@ class ToplevelManager:
         self.prp_admin_win          = None
         self.right_level_win        = None
         self.schema_win             = None   # SY2 system schema
+        self.port_group_win         = None   # PRIO 12 port group window
         # ================================
 
     # ================================
@@ -181,6 +183,11 @@ class ToplevelManager:
         # SY2 system schema (every 2 s while visible)
         if hasattr(self.schema_win, 'tasker'):
             task = self.schema_win.tasker()
+            tasker_ret = task or tasker_ret
+
+        # PRIO 12 port group window (status/stations every 2 s while visible)
+        if hasattr(self.port_group_win, 'tasker'):
+            task = self.port_group_win.tasker()
             tasker_ret = task or tasker_ret
 
         return tasker_ret
@@ -310,6 +317,7 @@ class ToplevelManager:
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
             'right_level_editor': (self.right_level_win, RightLevelEditor),
             'system_schema': (self.schema_win, SystemSchemaWin),
+            'port_group': (self.port_group_win, PortGroupWin),
             'mon_filter': (self.mon_filter_win, MonFilterWin),
             'qso_export': (self.qso_export_win, QsoExportWin),
             'mesh_chat': (self.mesh_chat_win, MeshChatWin),
@@ -401,6 +409,7 @@ class ToplevelManager:
             self.mon_filter_win,
             self.qso_export_win,
             self.schema_win,
+            self.port_group_win,
             self.mesh_chat_win,
             self.tnc_term_win,
         ]:
