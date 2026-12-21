@@ -1,4 +1,5 @@
 import socket
+import threading
 import time
 from collections import deque
 from types import MappingProxyType
@@ -25,6 +26,10 @@ from .aprs_rate import RateCounter
 from .aprs_sms import APRSsms
 from .aprs_tracer import APRSTracer
 from .aprs_wx import APRSwx
+
+
+AIS_EVENTS_MAX = 200
+AIS_EVENT_KINDS = ('ais_up', 'ais_lost', 'ais_login_fail', 'ais_connect_fail', 'ais_watchdog')
 
 
 class APRSmain(object):
@@ -54,6 +59,9 @@ class APRSmain(object):
         self._digi              = APRSDigiPeater(self)
         """ Monitor analysis (G5): counts only, read by the GUI and the statistics provider """
         self.mon_stats          = APRSmonStats()
+        # PRIO 71 A4: APRS-IS connection history for the statistics timeline (time and kind only, no host)
+        self._ais_events        = deque(maxlen=AIS_EVENTS_MAX)
+        self._ais_events_lock   = threading.Lock()
         self._digi.decisions.listener   = lambda code: self.mon_stats.add_decision('digi', code)
         self._i_gate.decisions.listener = lambda code: self.mon_stats.add_decision('igate', code)
         """ Telemetry (PRIO 37): receive only, reports in memory, definitions in the runtime store """
@@ -191,6 +199,7 @@ class APRSmain(object):
             else:
                 kind = 'Login Error' if isinstance(ex, aprslib.LoginError) else 'Connection Error'
                 logger.error(f"APRS-IS: Connecting to APRS-Server failed! {kind} !")
+                self._ais_event('ais_login_fail' if isinstance(ex, aprslib.LoginError) else 'ais_connect_fail')
             self._ais = None
             return False
         if self._ais_stopped:                   # closed while logging in
@@ -203,6 +212,7 @@ class APRSmain(object):
         # finally:
         #     self.ais.close()
         logger.info("APRS-IS: APRS-Server Login successful")
+        self._ais_event('ais_up')
         # self.loop_is_running = True
         return True
 
@@ -218,6 +228,7 @@ class APRSmain(object):
             self._watchdog_reset()
             return
         logger.warning("APRS-IS: Watchdog: No APRS-Server activity detected! ")
+        self._ais_event('ais_watchdog')
         if self.loop_is_running:
             logger.warning("APRS-IS: Watchdog: Try to close old connection!")
             self._close_connection()
@@ -293,17 +304,30 @@ class APRSmain(object):
                         logger.debug(f"APRS-IS: consumer ended while closing: {ex!r}")
                     elif isinstance(ex, aprslib.LoginError):
                         logger.error(f"APRS-IS: consumer stopped, login error: {ex}")
+                        self._ais_event('ais_login_fail')
                     elif isinstance(ex, (aprslib.ConnectionError, OSError, ValueError)):
                         # server/network side: not our error, the watchdog reconnects
                         logger.warning(f"APRS-IS: consumer stopped, connection lost: {ex!r}")
+                        self._ais_event('ais_lost')
                     else:
                         logger.error(f"APRS-IS: consumer stopped: {ex!r}", exc_info=True)
+                        self._ais_event('ais_lost')
 
                 self.loop_is_running = False
 
                 if self._ais is not None:
                     self._ais.close()
                 logger.info("APRS-IS: consumer stopped")
+
+    def _ais_event(self, kind: str):
+        """ PRIO 71 A4: one entry of the APRS-IS connection history (memory only, bounded) """
+        with self._ais_events_lock:
+            self._ais_events.append((time.time(), kind))
+
+    def ais_events(self) -> list:
+        """ copy of the APRS-IS connection history [(epoch, kind)], oldest first; kinds: AIS_EVENT_KINDS """
+        with self._ais_events_lock:
+            return list(self._ais_events)
 
     def ais_tx(self, ais_pack):
         """ Returns True if the line was handed to the APRS-IS connection """

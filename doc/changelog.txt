@@ -1450,6 +1450,10 @@ Fixes:
   Nachrichten an die eigene Station, gesendete Nachrichten (je Nachricht, nicht je Versuch), Bestätigungen,
   Ablehnungen, aufgegebene und neu gesendete Nachrichten sowie gesendete Baken (je Port). Dazu kommt die
   Zahl der eigenen Nachrichten, die noch auf Antwort warten. Am Senden ändert sich nichts.
+- Statistikfenster, Bereich „Ereignisse“: Neu sind die Ereignisse der APRS-IS-Verbindung: verbunden,
+  Verbindung verloren, Anmeldung fehlgeschlagen, Server nicht erreichbar sowie „ohne Daten, neu
+  verbinden“ (Watchdog). PoPT hält die letzten 200 davon im Speicher. Gespeichert werden nur Zeitpunkt
+  und Art, keine Serveradresse.
 - APRS-Monitor: Die Zähler des Monitors (Pakete Funk/APRS-IS, Typen, Duplikate, Stationen, Digis,
   Digi-/IGate-Entscheidungen) werden zusätzlich je Stunde für die letzten 48 Stunden gehalten. Das
   Statistikfenster kann daraus die APRS-Werte für frei gewählte Zeiträume zeigen.
