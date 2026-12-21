@@ -33,6 +33,8 @@ COUNT_SEC = 1.0                # security traffic counter interval
 MAX_INPUT_QUEUED = 64 * 1024   # input handed to the port but not processed yet: above -> stop reading (T3)
 RESUME_INPUT = 16 * 1024       # ... read again below this
 LISTEN_BACKLOG = 16
+ACCEPT_PAUSE = 1.0             # accept() failed (e.g. EMFILE): stop listening this long, no busy loop
+ACCEPT_LOG_SEC = 60.0          # ... and log it at most once per this time
 
 LOGIN = 'login'
 ONLINE = 'online'
@@ -237,6 +239,9 @@ class TelnetServer:
         self._auth_thread = None
         self._next_count = 0.0
         self.local_addr = None
+        self._accept_paused_until = 0.0
+        self._accept_logged = -ACCEPT_LOG_SEC
+        self._accept_errors = 0
 
     # ------------------------------------------------------------------ life
     def start(self):
@@ -307,6 +312,8 @@ class TelnetServer:
                     else:
                         self._guarded(key.data, self._read)
                 now = self._clock()
+                if self._accept_paused_until and now >= self._accept_paused_until:
+                    self._resume_accept()
                 self._auth_results(now)
                 for session in list(self._sessions.values()):
                     self._guarded(session, self._service, now)
@@ -360,8 +367,38 @@ class TelnetServer:
         except (BlockingIOError, InterruptedError):
             return
         except OSError as ex:
-            logger.warning(f'Port {self.port_id}: Telnet accept: {ex}')
+            self._accept_failed(ex)
             return
+        try:
+            self._accept_new(sock, addr)
+        except Exception as ex:
+            logger.error(f'Port {self.port_id}: Telnet accept error: {ex}', exc_info=True)
+            self._hard_close(sock)
+
+    def _accept_failed(self, ex):
+        """ The pending connection stays in the backlog: without a pause select() reports it again
+        at once - a busy loop with one log line per round (hardening). """
+        now = self._clock()
+        self._accept_errors += 1
+        if now - self._accept_logged >= ACCEPT_LOG_SEC:
+            more = f' ({self._accept_errors} times)' if self._accept_errors > 1 else ''
+            logger.warning(f'Port {self.port_id}: Telnet accept: {ex}{more}')
+            self._accept_logged = now
+            self._accept_errors = 0
+        try:
+            self._sel.unregister(self._listen)
+        except (KeyError, ValueError, OSError):
+            pass
+        self._accept_paused_until = now + ACCEPT_PAUSE
+
+    def _resume_accept(self):
+        self._accept_paused_until = 0.0
+        try:
+            self._sel.register(self._listen, selectors.EVENT_READ, None)
+        except (KeyError, ValueError, OSError):
+            pass
+
+    def _accept_new(self, sock, addr):
         ip = str(addr[0])
         cfg = self._port.telnet_cfg
         reason = self.security.admit(ip)

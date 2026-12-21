@@ -201,6 +201,33 @@ class TestServerFuzz(_ServerCase):
 
 
 class TestServerErrors(_ServerCase):
+    def test_accept_error_does_not_spin(self):
+        """ accept() failing (e.g. EMFILE: no file handles left) must neither spin the loop nor
+        flood the log; the server serves again once accept works. """
+        import errno
+        self.start()
+        listen = self.server._listen
+        real_accept = listen.accept
+        calls = []
+
+        def failing_accept():
+            calls.append(1)
+            raise OSError(errno.EMFILE, 'Too many open files')
+        sock = None
+        try:
+            with patch.object(type(listen), 'accept', lambda self_: failing_accept()), \
+                    self.assertLogs('PoPT', level='WARNING') as logs:
+                sock = socket.create_connection(self.server.local_addr, timeout=2)
+                time.sleep(1.5)
+            self.assertGreater(len(calls), 0)
+            self.assertLess(len(calls), 10, f'{len(calls)} accept calls in 1.5 s')
+            self.assertEqual(len([line for line in logs.output if 'accept' in line]), 1)
+        finally:
+            if sock is not None:
+                sock.close()
+        del real_accept
+        self.assert_alive_and_serving()
+
     def test_error_in_one_session_does_not_stop_the_server(self):
         """ An unexpected exception while serving one client closes that client only. """
         self.start()
