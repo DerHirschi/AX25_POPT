@@ -2012,6 +2012,11 @@ class AX25Conn:
             self.set_modulo(modulo)
         self.vs = self.vr = 0
         self._nr = -1
+        # what the old link left: frames kept out of order (P3g) would be delivered with their old N(S) as
+        # new data once V(R) reaches it, an XID window of the old link does not count (P4). set_modulo drops
+        # both only on a modulus change, SABME on a modulo-128 link keeps it (review DEV-Plan-Protokoll)
+        self.__dict__.pop('_reseq', None)
+        self.__dict__.pop('_k_peer', None)
         self.n2 = 0
         self.REJ_is_set = False
         self.set_T1(stop=True)

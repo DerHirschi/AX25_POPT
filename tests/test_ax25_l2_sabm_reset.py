@@ -92,6 +92,25 @@ class TestSabmReset(unittest.TestCase):
             self.assertEqual(b.modulo, 128)
             self._check(b, 5, False)                # requeued, not dropped by the modulus change
 
+    def test_sabme_on_modulo_128_link_drops_old_link_state(self):
+        """ review DEV-Plan-Protokoll SOLL 1: a frame kept out of order on the old link must not be delivered
+        as new data once V(R) of the new link reaches its N(S); the XID window of the old link is gone too """
+        with Sim() as sim:
+            b = self._link(sim)
+            b.eax_mode = lambda: 'accept'
+            b.handle_rx(_rx(sim, 'SABME'))                     # now modulo 128
+            b._reseq = {3: (0xF0, b'OLD-DATA')}
+            b._k_peer = 2
+            b.handle_rx(_rx(sim, 'SABME'))                     # reset, same modulus
+            self.assertNotIn('_reseq', b.__dict__)
+            self.assertNotIn('_k_peer', b.__dict__)
+            got = []
+            b._process_recv_data = lambda data: got.append(bytes(data))
+            for ns in range(4):                                 # the new link delivers 0..3
+                b.vr, b._ns = ns, ns
+                b._reseq_drain()
+            self.assertEqual(got, [])
+
     def test_sabm_on_modulo_128_link(self):
         with Sim() as sim:
             b = self._link(sim)

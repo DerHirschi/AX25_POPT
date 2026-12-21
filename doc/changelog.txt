@@ -630,13 +630,17 @@ Neu:
   der TNC ein gültiges SMACK-Frame geschickt hat. „on“: PoPT sendet von Anfang an mit CRC und stößt SMACK damit
   bei einem TNC an, der auf den Rechner wartet. „off“: PoPT sendet nie mit CRC.
 Fixes:
+- Serielle Ports (KISS seriell, 6PACK): Ist pyserial nicht installiert, meldet der Port das beim Öffnen klar
+  („pyserial is not installed“, einmal pro Minute) statt mit einem Importfehler. Erster Schritt dazu, dass PoPT
+  auch ohne pyserial startet (nur Netz-Ports).
 - AX.25, Funkverhalten geändert: SABM (oder SABME) auf einer bestehenden Verbindung setzt sie jetzt in allen
   Zuständen zurück, nicht nur im Normalzustand (wie AX.25 2.2 und Linux). Bisher bekam die Gegenstelle in den
   übrigen Zuständen (z. B. nach einem Poll, bei Busy, nach REJ) nur ein UA, die Zähler liefen aber weiter.
   Dann passten die Folgenummern nicht mehr zusammen. Jetzt:
   - ein UA, auch wenn SABM mehrfach kommt;
   - Zähler auf 0;
-  - unbestätigte Daten gehen einmal neu raus;
+  - unbestätigte Daten gehen einmal neu raus (wie Linux; AX.25 2.2 verwirft sie);
+  - außer der Reihe gehaltene Frames und die per XID ausgehandelte Fenstergröße des alten Links verfallen;
   - Busy der Gegenstelle und REJ sind gelöscht;
   - ist PoPT selbst busy, folgt gleich ein RNR;
   - SABM schaltet auf Modulo 8, SABME auf 128, ohne Daten zu verlieren.
