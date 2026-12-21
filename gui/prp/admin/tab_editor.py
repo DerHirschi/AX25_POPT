@@ -15,12 +15,15 @@ Tk-freier Teil: prp/prp_admin/prpAdmin_fields.py.
 """
 import copy
 import json
+import logging
 import time
 import tkinter as tk
 from collections import OrderedDict
 from datetime import datetime, timedelta
 from tkinter import ttk, messagebox
 
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from prp.prp_admin import prpAdmin_fields as fields
@@ -28,7 +31,7 @@ from prp.prp_admin import port_guard
 
 from .common import TabBase
 from .port_mask import PortMaskDialog, port_item_of
-from .section_mask import SectionMaskDialog, area_of, sections_of
+from .section_mask import SectionMaskDialog, area_of, sections_of, list_tops, moved_paths
 from .theme import tr, palette, theme_bg, fmt_duration
 
 MODE_CONFIG = 'config'
@@ -749,6 +752,35 @@ class EditorTab(TabBase):
                 return
             except tk.TclError:
                 self._review = None
+        tops = sorted(list_tops(self._changes))
+        if tops:
+            self._check_lists(tops)
+            return
+        self._ask_send(self.review_rows(), self._guard_then_send)
+
+    def _check_lists(self, tops):
+        """ GUI>PRP-7: fetch list sections changed by index again; send only when every entry is the same """
+        top, rest = tops[0], tops[1:]
+        self.request(self._sub_get, {'op': 'get', 'key': top}, label=tr('prpa_job_cfg_get').format(top),
+                     on_done=lambda job: self._on_list_check(job, top, rest))
+
+    def _on_list_check(self, job, top, rest):
+        if not job.ok:
+            self.win.report_error(job)
+            return
+        try:
+            fresh = decode_typed(job.result.get('value'))
+            moved = moved_paths(top, self._values.get(top), fresh, self._changes)
+        except Exception as ex:                       # B-0318: unchecked never goes out
+            log_throttled(logger, logging.WARNING, 'prp_admin_list_check',
+                          f"PRP-Admin: list check {top} failed ({type(ex).__name__}), not sent")
+            moved = [p for p in self._changes if p.split('.')[0] == top]
+        if moved:
+            messagebox.showerror(tr('prpa_ed_send'), tr('prpa_ed_list_moved').format('\n'.join(moved)), parent=self)
+            return
+        if rest:
+            self._check_lists(rest)
+            return
         self._ask_send(self.review_rows(), self._guard_then_send)
 
     # ------------------------------------------------------------------

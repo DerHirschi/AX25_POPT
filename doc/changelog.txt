@@ -663,6 +663,8 @@ Neu:
   - Ändert der Sysop denselben Port vorher selbst, gilt seine Änderung, der Rückfall entfällt.
   - Gerät, Adresse, Baudrate, KISS-Werte, Rufzeichen des Ports und Ähnliches bleiben wie bisher nur an der
     Station selbst einstellbar.
+  - Ebenso die TNC-Schalter von KISS seriell (Probe, KISS-Ausstieg, Auto-KISS, Zustimmung zu dauerhaften
+    TNC-Befehlen): fern nicht setzbar, auch nicht von einer älteren oder fremden Admin-GUI.
 - PRP-Admin, Reiter „Konfiguration“: Ports in derselben Maske wie in den lokalen Einstellungen. Wählt man
   einen Port (port_cfgs › Nummer), öffnet „Maske …“ den gewohnten Port-Reiter mit den Werten der Gegenstation.
   - Gesendet wird aus der Maske nichts. „In die Änderungen übernehmen“ legt die geänderten Felder in die
