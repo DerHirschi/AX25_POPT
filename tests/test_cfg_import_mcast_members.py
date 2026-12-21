@@ -35,6 +35,14 @@ class MergeMembersTest(unittest.TestCase):
         every = [call for calls in got.values() for call in calls]
         self.assertEqual(len(every), len(set(every)))                  # one channel per member (B17)
 
+    def test_call_in_two_file_channels(self):
+        # MULTICAST>CONFIG-14: a file against B17 (one call in two channels) gives it only its first channel
+        old = {'mcast_ch_conf': channels(ch0=[])}
+        new = {'mcast_ch_conf': channels(ch0=['MD1AAA'], ch1=['MD1AAA', 'MD2BBB'])}
+        T._merge_mcast_members(old, new)
+        self.assertEqual({ch: c['ch_members'] for ch, c in new['mcast_ch_conf'].items()},
+                         {0: ['MD1AAA'], 1: ['MD2BBB']})
+
     def test_file_without_members(self):
         old = {'mcast_ch_conf': channels(ch0=['MD1AAA'])}
         new = {'mcast_ch_conf': {0: {'ch_name': 'x'}}}
