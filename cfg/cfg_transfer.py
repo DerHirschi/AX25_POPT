@@ -667,6 +667,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     # PRP (CONFIG>PRP-18): PRP over UI opens the station to datagrams, RUN_COMMAND runs programs - both only
     # by the local sysop, like the remote admin lock (_PROTECTED_PRP_PREFIX); a file may switch them off
     'prp_cfg': (('ui_enabled',), ('admin_run_cmd',)),
+    # webmail (SECURITY>WEB-12 M5): writing mails over the web page is a decision of the local sysop
+    'web': (('bbs', 'send'), ('bbs', 'send_bulletins')),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 

@@ -1,5 +1,6 @@
 // PoPT BBS-Web (W1: login, read mailbox and bulletins; W2: account by radio confirmation, password change;
-// webmail stage 1: folders, list with pages, reading pane, keys - the frame never scrolls).
+// webmail stage 1: folders, list with pages, reading pane, keys - the frame never scrolls; stages 2/3: read mark,
+// delete own PN, write and answer - the server checks everything again, the page only offers).
 // Every text from the server came over radio and is hostile: it only goes into the page via textContent.
 'use strict';
 (function () {
@@ -11,6 +12,8 @@
   const page = { cursors: [null], idx: 0, next: null, total: null, offsets: [0], items: [] };
   let shown = [];               // items of the page after filter and sort, as rows
   let sel = -1;                 // index in shown
+  let mailFlags = { manage: false, send: false, send_bulletins: false };   // from /api/me
+  let current = null;           // mail in the reading pane
 
   // Icons on the tabs (KOORDINATION, logo task): bbs_rx/bbs_tx of data/image/gui_png, cut by the user from
   // the APRS symbol set github.com/hessu/aprs-symbols (cleared with the user). 64x32 copies in
@@ -65,6 +68,9 @@
   function showLogin() {
     only('login');
     $('who').textContent = '';
+    $('compose').hidden = true;
+    $('compose-btn').hidden = true;
+    mailFlags = { manage: false, send: false, send_bulletins: false };
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     convStop('');
     $('tab-C').hidden = true;
@@ -78,6 +84,10 @@
     loadRubrics();
     refreshCount();
     api('GET', '/api/me').then(function (m) {
+      const f = m.status === 200 && m.data.mail ? m.data.mail : {};
+      mailFlags = { manage: f.manage === true, send: f.send === true, send_bulletins: f.send_bulletins === true };
+      $('compose-btn').hidden = !mailFlags.send;
+      $('c-typ-b').hidden = !mailFlags.send_bulletins;
       $('tab-C').hidden = !(m.status === 200 && m.data.converse === true);
       $('tab-M').hidden = !(m.status === 200 && m.data.aprs_map === true && window.PoptMap);
     });
@@ -259,7 +269,7 @@
       page.idx += 1;
       page.cursors[page.idx] = page.next;
     } else if (dir === -1 && page.idx > 0) { page.idx -= 1; }
-    else if (dir !== 0) { return; }
+    else if (dir !== 0) { return Promise.resolve(); }
     const before = page.cursors[page.idx];
     const q = $('q').value.trim();
     let path;
@@ -272,7 +282,7 @@
       if (q) { p.set('q', q); }
       path = '/api/mail?' + p.toString();
     }
-    api('GET', path).then(function (r) {
+    return api('GET', path).then(function (r) {
       if (r.status === 401) { showLogin(); return; }
       if (r.status !== 200) { status('Liste nicht verfügbar.'); return; }
       status('');
@@ -393,6 +403,12 @@
   }
 
   function showMail(m) {
+    current = m;
+    $('r-reply').hidden = !mailFlags.send || box === 'O' || !m.from;
+    $('r-del').hidden = !mailFlags.manage || box !== 'P';
+    if (box === 'P' && mailFlags.manage && sel >= 0 && shown[sel] && shown[sel].mid === m.mid && shown[sel].new) {
+      markRead(shown[sel]);
+    }
     $('r-subj').textContent = m.subject || '(ohne Betreff)';
     const head = $('head');
     clear(head);
@@ -414,6 +430,7 @@
 
   function closeReader() {
     readGen += 1;
+    current = null;
     $('reader-mail').hidden = true;
     $('reader-empty').hidden = false;
     $('app').classList.remove('reading');
@@ -451,10 +468,184 @@
   $('text').classList.add('wrap');
   $('keyhelp').addEventListener('click', function () { $('keys').showModal(); });
 
+  // ------------------------------------------------------------------ stage 2: read mark, delete own PN
+  function markRead(item) {
+    api('POST', '/api/mail/mark', { mid: item.mid }).then(function (r) {
+      if (r.status !== 200) { return; }
+      item.new = false;
+      const rows = $('list').tBodies[0].rows;
+      shown.forEach(function (m, i) { if (m === item && rows[i]) { rows[i].classList.remove('new'); } });
+      refreshCount();
+    });
+  }
+
+  function deleteCurrent() {
+    if (!current || box !== 'P' || !mailFlags.manage) { return; }
+    if (!window.confirm('Nachricht „' + (current.subject || '') + '“ löschen? Sie wird nur hier gelöscht, nicht bei anderen Mailboxen.')) { return; }
+    api('POST', '/api/mail/delete', { mid: current.mid }).then(function (r) {
+      if (r.status === 200) {
+        closeReader();
+        load(0).then(function () { status('Gelöscht.'); });
+        refreshCount();
+      } else if (r.status === 401) { showLogin(); }
+      else { status(mailError(r.data.key, r.data.args) || 'Löschen hat nicht geklappt.'); }
+    });
+  }
+
+  // ------------------------------------------------------------------ stage 3: write, answer
+  // Texts of the error keys (server: web/api_mail.py, BBS: cfg/string_tab_bbs.py). {0}, {1}: args.
+  const MAIL_TEXT = {
+    bbs_err_invalid_call: 'Das ist kein gültiges Rufzeichen.',
+    bbs_err_invalid_bbs_call: 'Das BBS-Rufzeichen ist ungültig.',
+    bbs_err_address: 'Die Zieladresse ist ungültig.',
+    box_error_invalid_dist: 'Unbekannter Verteiler – bitte die volle Adresse angeben (z. B. MD1BBS.#HES.DEU.EU).',
+    bbs_err_msg_type: 'Unbekannte Nachrichtenart.',
+    bbs_err_no_user_db: 'Die Mailbox ist gerade nicht bereit.',
+    bbs_err_no_subject: 'Bitte einen Betreff eingeben.',
+    bbs_err_subject_ctrl: 'Der Betreff enthält Steuerzeichen.',
+    bbs_err_text_ctrl: 'Der Text enthält Steuerzeichen.',
+    bbs_err_text_long: 'Der Text ist zu lang ({0} Bytes, höchstens {1}).',
+    bbs_err_text_eom: 'Zeile {0}: Eine Zeile nur mit /EX (oder ein Strg-Z) würde die Nachricht beim Weiterleiten beenden. Bitte die Zeile ändern.',
+    bbs_err_store: 'Die Nachricht konnte nicht gespeichert werden. Bitte den Sysop informieren.',
+    bbs_err_fwd: 'Gespeichert, aber nicht weitergeleitet. Bitte den Sysop informieren.',
+    bbs_err_web_bl_dist: 'In den Verteiler „{0}“ darf über die Webseite nicht geschrieben werden.',
+    mail_rate: 'Zu viele Nachrichten in kurzer Zeit – bitte später noch einmal.',
+    mail_charset: 'Das Zeichen „{0}“ gibt es im Zeichensatz deines Kontos ({1}) nicht.',
+    mail_subject_long: 'Der Betreff ist zu lang (höchstens {0} Zeichen).',
+    mail_field: 'Ungültige Anfrage.',
+    mail_token: 'Ungültige Anfrage – bitte die Seite neu laden.',
+    mail_typ: 'Unbekannte Nachrichtenart.',
+    read_only: 'Dein Konto darf nicht senden (Freigabe durch den Sysop fehlt).',
+    off: 'Senden über die Webseite ist abgeschaltet.',
+    denied: 'Kein Zugang.',
+    mail_unavailable: 'Die Mailbox ist gerade nicht erreichbar.'
+  };
+  function mailError(key, args) {
+    let t = MAIL_TEXT[key];
+    if (!t) { return key ? 'Nicht möglich (' + key + ').' : ''; }
+    (args || []).forEach(function (a, i) { t = t.split('{' + i + '}').join(String(a)); });
+    return t;
+  }
+
+  let token = '';
+  let checkTimer = null;
+  function newToken() {
+    const b = new Uint8Array(18);
+    window.crypto.getRandomValues(b);
+    return btoa(String.fromCharCode.apply(null, b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function ctyp() { return document.querySelector('input[name="c-typ"]:checked').value; }
+
+  function openCompose(pre) {
+    if (!mailFlags.send) { return; }
+    pre = pre || {};
+    token = newToken();
+    $('c-title').textContent = pre.title || 'Neue Nachricht';
+    document.querySelector('input[name="c-typ"][value="' + (pre.typ || 'P') + '"]').checked = true;
+    $('c-to').value = pre.to || '';
+    $('c-at').value = pre.at || '';
+    $('c-subj').value = pre.subject || '';
+    $('c-text').value = pre.text || '';
+    $('c-msg').textContent = '';
+    typChanged();
+    count();
+    $('compose').hidden = false;
+    menu(false);
+    (pre.to ? $('c-text') : $('c-to')).focus();
+    if (pre.to) { $('c-text').setSelectionRange(0, 0); $('c-text').scrollTop = 0; checkAddress(); }
+  }
+
+  function closeCompose(ask) {
+    if (ask && $('c-text').value.trim() && !window.confirm('Die Nachricht verwerfen?')) { return; }
+    $('compose').hidden = true;
+  }
+
+  function typChanged() {
+    const bl = ctyp() === 'B';
+    $('c-to-lbl').textContent = bl ? 'Rubrik' : 'An';
+    $('c-at').placeholder = bl ? 'Verteiler' : 'BBS (optional)';
+    $('c-route').textContent = '';
+    $('c-route').className = 'wide route';
+  }
+
+  function count() {
+    const n = new Blob([$('c-text').value]).size;
+    $('c-count').textContent = n + ' / 32768 Bytes';
+  }
+
+  function checkAddress() {
+    if (checkTimer) { clearTimeout(checkTimer); }
+    checkTimer = setTimeout(function () {
+      const to = $('c-to').value.trim();
+      if (!to) { $('c-route').textContent = ''; return; }
+      api('POST', '/api/mail/check', { typ: ctyp(), to: to, at: $('c-at').value.trim() }).then(function (r) {
+        const el2 = $('c-route');
+        if (r.status === 200 && r.data.ok) {
+          el2.textContent = r.data.route === 'fwd' ? '✓ wird weitergeleitet' : '✓ bleibt in dieser Mailbox';
+          el2.className = 'wide route ok';
+        } else if (r.status === 200) {
+          el2.textContent = '✕ ' + mailError(r.data.key, r.data.args);
+          el2.className = 'wide route bad';
+        } else {
+          el2.textContent = r.status === 429 ? '' : mailError(r.data.key, r.data.args);
+          el2.className = 'wide route';
+        }
+      });
+    }, 400);
+  }
+
+  function quote(text) {
+    return String(text || '').split('\n').map(function (l) { return '> ' + l; }).join('\n');
+  }
+
+  function replyCurrent() {
+    if (!current || !mailFlags.send || box === 'O' || !current.from) { return; }
+    const subj = String(current.subject || '');
+    openCompose({
+      title: 'Antwort',
+      typ: 'P',                                                   // to a bulletin: PN to its author (like SR)
+      to: current.from,
+      at: current.from_bbs || '',
+      subject: (/^\s*re\s*:/i.test(subj) ? subj : 'Re: ' + subj).slice(0, 79),
+      text: '\n\n' + current.from + ' schrieb am ' + (current.time || '') + ':\n' + quote(current.text)
+    });
+  }
+
+  $('compose').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    $('c-msg').textContent = '';
+    $('c-send').disabled = true;
+    api('POST', '/api/mail/send', { typ: ctyp(), to: $('c-to').value.trim(), at: $('c-at').value.trim(),
+      subject: $('c-subj').value, text: $('c-text').value, token: token }).then(function (r) {
+      $('c-send').disabled = false;
+      if (r.status === 200 && r.data.ok) {
+        closeCompose(false);
+        const done = 'Nachricht angenommen (Nr. ' + r.data.mid + '). Die Weiterleitung folgt in wenigen Sekunden – siehe „Gesendet“.';
+        if (box === 'O') { load(null).then(function () { status(done); }); } else { status(done); }
+      } else if (r.status === 401) {
+        showLogin();
+      } else {
+        $('c-msg').textContent = mailError(r.data.key, r.data.args) || 'Senden hat nicht geklappt.';
+      }
+    }).catch(function () { $('c-send').disabled = false; $('c-msg').textContent = 'Server nicht erreichbar.'; });
+  });
+  $('compose-btn').addEventListener('click', function () { openCompose(null); });
+  $('c-close').addEventListener('click', function () { closeCompose(true); });
+  $('c-to').addEventListener('input', checkAddress);
+  $('c-at').addEventListener('input', checkAddress);
+  $('c-typ').addEventListener('change', function () { typChanged(); checkAddress(); });
+  $('c-text').addEventListener('input', count);
+  $('compose').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') { ev.preventDefault(); closeCompose(true); }
+    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); $('compose').requestSubmit(); }
+  });
+  $('r-reply').addEventListener('click', replyCurrent);
+  $('r-del').addEventListener('click', deleteCurrent);
+
   // ------------------------------------------------------------------ keys (like common webmail)
   let gPrefix = 0;
   document.addEventListener('keydown', function (ev) {
-    if (ev.ctrlKey || ev.metaKey || ev.altKey || $('shell').hidden || $('keys').open) { return; }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || $('shell').hidden || $('keys').open || !$('compose').hidden) { return; }
     const t = ev.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) {
       if (ev.key === 'Escape' && t === $('q')) { t.blur(); }
@@ -478,6 +669,9 @@
       case 'n': ev.preventDefault(); load(1); break;
       case 'p': ev.preventDefault(); load(-1); break;
       case '/': ev.preventDefault(); $('q').focus(); $('q').select(); break;
+      case 'c': if (mailFlags.send) { ev.preventDefault(); openCompose(null); } break;
+      case 'r': if (reading || current) { ev.preventDefault(); replyCurrent(); } break;
+      case '#': ev.preventDefault(); deleteCurrent(); break;
       default: break;
     }
   });

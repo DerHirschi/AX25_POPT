@@ -36,6 +36,8 @@ Only 'bbs' (B-0230, DEV-Web W2):
     converse        converse over the BBS page for full accounts (PRIO 42, default off)
     aprs_map        APRS map tab on the BBS page for logged-in accounts (PRIO 66, default off)
     map_max_age_min the map shows what was heard in the last so many minutes (15..1440)
+    send            webmail: full accounts write PNs over the BBS page (user order 21.12., default off, local only)
+    send_bulletins  webmail: bulletins too, into the sysop list web_bl_dist of the BBS only (default off)
     map_tiles       map background: 'off' (grid only), 'cache' (tiles the GUI map already has on disk, no
                     request to any other host), 'fetch' (missing tiles are fetched by the PoPT server from the
                     tile server of the GUI map; local switch only, with a confirmation in the GUI)
@@ -51,7 +53,7 @@ MAX_ALLOWED_HOSTS = 64
 _AREA_DEFAULTS = {
     'bbs': dict(enabled=False, host=LOOPBACK_HOST, port=10081, idle_minutes=60, reg_radio=True, reg_approve=True,
                 converse=False, aprs_map=False, map_max_age_min=120,
-                map_tiles='off'),
+                map_tiles='off', send=False, send_bulletins=False),
     'sys': dict(enabled=False, host=LOOPBACK_HOST, port=10082, idle_minutes=15),
 }
 

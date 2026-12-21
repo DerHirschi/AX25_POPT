@@ -92,6 +92,18 @@ _BBS_FIELDS = (
       'gehen, stellt der Converse-Tab ein (ab Werk nur lokal).',
       'Approved web users can join the converse (tab "Converse"). Whether their texts go over host links is set '
       'in the converse tab (local only by default).')),
+    ('send', ('Mails schreiben über die Webseite', 'Write mails over the web page'),
+     ('Freigegebene Web-Nutzer schreiben und beantworten persönliche Nachrichten (PN). Absender ist immer das '
+      'angemeldete Rufzeichen; Prüfung und Weiterleitung wie am Prompt. Grenzen: 5 in 10 Minuten, 30 am Tag. '
+      'Ein Import oder Fernzugriff schaltet das nie ein.',
+      'Approved web users write and answer personal messages (PN). The sender is always the logged-in call; '
+      'checks and forward as at the prompt. Limits: 5 in 10 minutes, 30 a day. An import or remote access never '
+      'switches this on.')),
+    ('send_bulletins', ('Bulletins schreiben über die Webseite', 'Write bulletins over the web page'),
+     ('Dazu auch Bulletins, nur in die Verteiler der BBS-Liste „Web-Bulletins: Verteiler“ (leer = keine). '
+      'Höchstens 3 am Tag je Konto.',
+      'Bulletins too, only into the distributors of the BBS list "web bulletins: distributors" (empty = none). '
+      'At most 3 a day per account.')),
 )
 
 

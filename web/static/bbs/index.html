@@ -54,6 +54,7 @@
 
   <div id="shell" class="shell" hidden>
     <aside id="folders" class="folders">
+      <button type="button" id="compose-btn" class="primary compose-btn" hidden>✎ Schreiben</button>
       <nav id="nav" aria-label="Ordner">
         <button type="button" data-box="P" id="tab-P">Postfach <span id="newcount" class="n"></span></button>
         <button type="button" data-box="O" id="tab-O">Gesendet</button>
@@ -105,6 +106,8 @@
               <h2 id="r-subj"></h2>
               <dl id="head"></dl>
               <div class="tools">
+                <button type="button" id="r-reply" class="primary" hidden>↩ Antworten</button>
+                <button type="button" id="r-del" hidden>Löschen</button>
                 <button type="button" id="wrap" aria-pressed="true">Umbruch</button>
                 <button type="button" id="rlines" aria-pressed="false">R:-Zeilen</button>
               </div>
@@ -163,6 +166,32 @@
     </div>
   </div>
 
+  <form id="compose" class="compose" aria-labelledby="c-title" hidden>
+    <div class="cbar"><strong id="c-title">Neue Nachricht</strong>
+      <button type="button" id="c-close" aria-label="Schließen">✕</button></div>
+    <div class="cfields">
+      <span class="lbl">Art</span>
+      <div class="wide" id="c-typ">
+        <label><input type="radio" name="c-typ" value="P" checked> Persönlich (PN)</label>
+        <label id="c-typ-b"><input type="radio" name="c-typ" value="B"> Bulletin</label>
+      </div>
+      <label class="lbl" for="c-to" id="c-to-lbl">An</label>
+      <input id="c-to" autocomplete="off" autocapitalize="characters" maxlength="12" required>
+      <label class="lbl at" for="c-at">@</label>
+      <input id="c-at" autocomplete="off" autocapitalize="characters" maxlength="40" placeholder="BBS (optional)">
+      <span id="c-route" class="wide route" role="status"></span>
+      <label class="lbl" for="c-subj">Betreff</label>
+      <input id="c-subj" class="wide" maxlength="79" required>
+    </div>
+    <textarea id="c-text" aria-label="Text" spellcheck="true"></textarea>
+    <div class="cfoot">
+      <button type="submit" id="c-send" class="primary">Senden</button>
+      <span id="c-msg" class="cmsg" role="alert"></span>
+      <span class="grow"></span>
+      <span id="c-count" class="mute"></span>
+    </div>
+  </form>
+
   <dialog id="keys" aria-labelledby="keys-title">
     <h2 id="keys-title">Tastenkürzel</h2>
     <dl class="keylist">
@@ -175,6 +204,9 @@
       <dt>g dann i</dt><dd>Postfach</dd>
       <dt>g dann s</dt><dd>Gesendet</dd>
       <dt>g dann b</dt><dd>Bulletins</dd>
+      <dt>c</dt><dd>schreiben</dd>
+      <dt>r</dt><dd>antworten</dd>
+      <dt>#</dt><dd>löschen (eigene PN)</dd>
       <dt>?</dt><dd>diese Hilfe</dd>
     </dl>
     <form method="dialog"><button>Schließen</button></form>

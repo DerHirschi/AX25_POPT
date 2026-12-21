@@ -64,14 +64,15 @@ def _area_cfg(cfg: dict, area: str) -> dict:
 
 class WebService:
     """ get_cfg: callable -> {'bbs': {...}, 'sys': {...}}; popt_core: for the database (facade);
-    accounts/facade/notify: injected in tests (None = the real ones). """
+    accounts/facade/notify/get_bbs: injected in tests (None = the real ones). """
 
     def __init__(self, popt_core=None, get_cfg=None, accounts=None, facade=None, notify=None,
-                 listener_factory=None):
+                 listener_factory=None, get_bbs=None):
         self.popt_core = popt_core
         self._get_cfg = get_cfg or _config_web_cfg
         self._accounts = accounts
         self._facade = facade
+        self._get_bbs = get_bbs
         self._notify = notify
         self._listener_factory = listener_factory
         self._lock = threading.RLock()
@@ -114,6 +115,17 @@ class WebService:
                 self._install_converse(listener, api)
             if getattr(listener, 'cfg', {}).get('aprs_map') is True:     # PRIO 66, default off
                 self._install_map(listener, api)
+            self._install_mail(listener, api)
+
+    def _install_mail(self, listener, api):
+        """ Webmail stages 2/3: read mark, delete own, write (switches checked on every request). """
+        from web.api_mail import install_mail_api
+        core = self.popt_core
+
+        def get_bbs():
+            fn = getattr(core, 'get_bbs', None) if core is not None else None
+            return fn() if callable(fn) else None
+        api.mail_api = install_mail_api(listener, api.accounts, self._get_bbs or get_bbs)
 
     def _install_map(self, listener, api):
         """ APRS map on the BBS page; data from DEV-APRS (APRSmain.map_snapshot). """
