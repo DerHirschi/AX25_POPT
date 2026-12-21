@@ -190,5 +190,96 @@ class TestFromTheAX25Side(unittest.TestCase):
         self.assertEqual(rec.seen, [('end', 'local', 'Port')])
 
 
+
+def bare_session(engine, cli_calls, link=None):
+    """Real NetRomL4Session methods on a session built without __init__ (no port, no CLI setup)."""
+    session = NetRomL4Session.__new__(NetRomL4Session)
+    cm = SimpleNamespace(del_link=lambda uid: cli_calls.append(('cm_del_link', uid)))
+    session._popt_handler = SimpleNamespace(connection_manager=cm, get_routing_engine=lambda: engine)
+    session.uid, session.LINK_Connection, session.is_link = 'NR-1', link, link is not None
+    session._disconnected, session.end_pending, session.circuit = False, False, None
+    rec = (lambda name: (lambda *a, **k: cli_calls.append((name, threading.current_thread().name) + a)))
+    session.cli = SimpleNamespace(change_cli_state=rec('state'), send_output=rec('out'), send_prompt=rec('prompt'))
+    session.conn_disco = lambda: cli_calls.append(('conn_disco', threading.current_thread().name))
+    return session
+
+
+class TestSessionAsLinkedSide(unittest.TestCase):
+    """DEV-AX25 f5d741a9: AX25Conn.link_disco tells a linked side through request_link_disco /
+    request_cli_state / request_unlink when it has them. The L4 session has them and does the work in the
+    core thread, never in the port thread of the AX25Conn."""
+    def setUp(self):
+        S.WIRE.clear()
+        S.ENGINES.clear()
+        self.eng = S.make_engine('AAA', 'NODEA', [])
+        self.eng.popt = SimpleNamespace(core_tasker_running=lambda: True)
+        self.calls = []
+        self.session = bare_session(self.eng, self.calls, link=object())
+
+    def in_port_thread(self, fnc):
+        t = threading.Thread(target=fnc, name='Port')
+        t.start()
+        t.join(5)
+
+    def test_back_to_node_cli_in_the_core_thread(self):
+        self.in_port_thread(lambda: self.session.request_cli_state(1, prompt=True, unlink=True))
+        self.assertEqual(self.calls, [])                    # nothing in the port thread
+        self.eng.dispatch_sessions()
+        me = threading.current_thread().name
+        self.assertEqual(self.calls, [('cm_del_link', 'NR-1'), ('state', me, 1), ('prompt', me)])
+        self.assertIsNone(self.session.LINK_Connection)
+        self.assertFalse(self.session.is_link)
+
+    def test_cli_state_with_text_order(self):
+        self.session.request_cli_state(5, text='hello', prompt=False)
+        self.eng.dispatch_sessions()
+        self.assertEqual([c[0] for c in self.calls], ['state', 'out'])
+        self.assertEqual(self.calls[1][2], 'hello')
+
+    def test_cli_state_after_the_end_is_dropped(self):
+        self.session.request_cli_state(1, prompt=True)
+        self.session.end_pending = True                     # circuit ended before the core thread ran
+        self.eng.dispatch_sessions()
+        self.assertEqual(self.calls, [])
+
+    def test_link_disco_ends_the_session_in_the_core_thread(self):
+        self.in_port_thread(lambda: self.session.request_link_disco('link ended', unlink=True))
+        self.assertEqual(self.calls, [])
+        self.eng.dispatch_sessions()
+        self.assertEqual(self.calls, [('cm_del_link', 'NR-1'), ('conn_disco', threading.current_thread().name)])
+
+    def test_unlink(self):
+        self.in_port_thread(self.session.request_unlink)
+        self.assertEqual(self.calls, [])
+        self.eng.dispatch_sessions()
+        self.assertEqual(self.calls, [('cm_del_link', 'NR-1')])
+
+    def test_without_core_at_once(self):
+        self.eng.popt = SimpleNamespace(core_tasker_running=lambda: False)
+        self.in_port_thread(lambda: self.session.request_link_disco('x'))
+        self.assertEqual(self.calls, [('conn_disco', 'Port')])
+
+    def test_without_engine_at_once(self):
+        session = bare_session(None, self.calls)
+        self.assertTrue(session.request_cli_state(1, prompt=True))
+        self.assertEqual([c[0] for c in self.calls], ['state', 'prompt'])
+
+    def test_order_with_other_session_events(self):
+        """Requests and L4 data of the same session keep their order."""
+        seen = []
+        self.session.receive_netrom_data = lambda data, link_done=False: seen.append(('data', data))
+        self.session.cli.change_cli_state = lambda s: seen.append(('state', s))
+        self.eng._post_session(self.session, 'data', (b'a', False))
+        self.session.request_cli_state(1)
+        self.eng._post_session(self.session, 'data', (b'b', False))
+        self.eng.dispatch_sessions()
+        self.assertEqual(seen, [('data', b'a'), ('state', 1), ('data', b'b')])
+
+    def test_dev_ax25_link_disco_uses_them(self):
+        """The duck typing of DEV-AX25 (getattr(link, 'request_link_disco'/'request_cli_state')) finds them."""
+        for name in ('request_link_disco', 'request_cli_state', 'request_unlink'):
+            self.assertTrue(callable(getattr(self.session, name, None)), name)
+
+
 if __name__ == '__main__':
     unittest.main()

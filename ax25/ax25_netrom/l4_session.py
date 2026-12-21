@@ -507,6 +507,44 @@ class NetRomL4Session:
             return
         engine.post_session_call(self, 'conn_disco')
 
+    # D6, the same names as DEV-AX25 AX25Conn.request_*: a linked AX25Conn (link_disco in its port
+    # thread) tells this session through them, and it is done in the core thread like all session work.
+    def _in_core(self, method: str, *args, **kwargs) -> bool:
+        engine = self._get_engine()
+        if engine is None or not hasattr(engine, 'post_session_call'):
+            getattr(self, method)(*args, **kwargs)
+        else:
+            engine.post_session_call(self, method, *args, **kwargs)
+        return True
+
+    def request_link_disco(self, reason: str = '', unlink: bool = False) -> bool:
+        """Any thread: the linked AX.25 side ended, end this session (and drop the link)."""
+        return self._in_core('_linked_side_ended', unlink)
+
+    def _linked_side_ended(self, unlink: bool):
+        if unlink:
+            self.del_link()
+        self.conn_disco()
+
+    def request_cli_state(self, state: int, text: str = '', prompt: bool = False, unlink: bool = False) -> bool:
+        """Any thread: back to (or on to) a CLI state, e.g. the node CLI after 'C <call>' ended."""
+        return self._in_core('_set_cli_state', int(state), text, prompt, unlink)
+
+    def _set_cli_state(self, state: int, text: str, prompt: bool, unlink: bool):
+        if unlink:
+            self.del_link()
+        if self._disconnected or getattr(self, 'end_pending', False) or self.cli is None:
+            return
+        self.cli.change_cli_state(state)
+        if text:
+            self.cli.send_output(text, env_vars=False)
+        if prompt:
+            self.cli.send_prompt()
+
+    def request_unlink(self) -> bool:
+        """Any thread: forget the linked side (del_link in the core thread)."""
+        return self._in_core('del_link')
+
     @staticmethod
     def _request_cli_state(user, state: int, text: str = '', prompt: bool = False, unlink: bool = False):
         """D6: the CLI of a linked AX25Conn is changed in its port thread (DEV-AX25

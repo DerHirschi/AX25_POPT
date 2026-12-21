@@ -1212,10 +1212,10 @@ class RoutingEngine:
         if not self.core_running():
             self.dispatch_sessions()
 
-    def post_session_call(self, session, method: str):
-        """Any thread (D6): run session.<method>() in the core thread. Without a core tasker it
-        runs here and now (with what is queued before it, in order)."""
-        self._post_session(session, 'call', method)
+    def post_session_call(self, session, method: str, *args, **kwargs):
+        """Any thread (D6): run session.<method>(*args, **kwargs) in the core thread. Without a core
+        tasker it runs here and now (with what is queued before it, in order)."""
+        self._post_session(session, 'call', (method, args, kwargs) if args or kwargs else method)
         if not self.core_running():
             self.dispatch_sessions()
 
@@ -1267,7 +1267,11 @@ class RoutingEngine:
                     elif kind == 'end':
                         session.on_netrom_disconnect(arg)
                     elif kind == 'call':
-                        getattr(session, arg)()
+                        if isinstance(arg, tuple):
+                            method, args, kwargs = arg
+                            getattr(session, method)(*args, **kwargs)
+                        else:
+                            getattr(session, arg)()
                 except Exception as ex:
                     what = 'disconnect' if kind == 'end' else kind
                     logger.error(f'Routing: L4 session {what} failed: {ex}', exc_info=True)
