@@ -128,6 +128,12 @@ Neu:
   - NET/ROM-Link hinzufügen: Nachbar und Alias, Link-Art (N, N-, I, F) mit Erklärung, Port (ohne Telnet),
     AXIP-Adresse, höchstens 2 Digipeater. Gespeichert wird wie im Link-Dialog (Prüfung, dann Neuladen des
     Routings); Link und Routing bleiben aus, außer der Haken ist gesetzt.
+  - APRS einrichten: Rufzeichen, Standort aus dem Locator (Fehler werden angezeigt statt still verworfen),
+    Kartensymbol, dazu wahlweise APRS-Bake (Ports, Weg, Abstand, Kommentar), APRS-IS (Passcode verdeckt und nie in
+    der Vorschau, Filter „Umkreis um meinen Standort“) und I-Gate Funk → Internet. Internet → Funk bietet der
+    Assistent nicht an. Bake und I-Gate bleiben aus, außer der Haken ist gesetzt. Gespeichert wird wie im
+    APRS-Fenster; andere APRS-Einstellungen bleiben erhalten.
+  - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
   - Fenster „Einrichtung & Assistenten“: Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
     liest (z. B. Station an keinem Port, Telnet offen mit Gästen, Bake zu oft, IS→RF an). Zu jedem Fund ein
     Knopf, der den passenden Assistenten oder die Einstellungen öffnet.

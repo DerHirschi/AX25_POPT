@@ -42,6 +42,14 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'Beacon wizard: {ex!r}', exc_info=True)
 
+    def _open_aprs_wizard(self):
+        """ Settings > APRS assistant (DEV-Wizard W4); imported late like the port wizard. """
+        try:
+            from gui.wizard.aprs_app import open_aprs_wizard
+            open_aprs_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'APRS wizard: {ex!r}', exc_info=True)
+
     def _open_netrom_wizard(self):
         """ Settings > NET/ROM link assistant (DEV-Wizard W6); imported late like the port wizard. """
         try:
@@ -194,6 +202,9 @@ class GuiUtilities:
                                  underline=0)
         MenuSettings.add_command(label=self._getTabStr('wz_bw_menu'),
                                  command=self._open_beacon_wizard,
+                                 underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_aw_menu'),
+                                 command=self._open_aprs_wizard,
                                  underline=0)
         MenuSettings.add_command(label=self._getTabStr('wz_nl_menu'),
                                  command=self._open_netrom_wizard,
