@@ -616,15 +616,19 @@ class StatusReportJob:
         if not callable(hand_in):
             self._log_problem('BBS not running' if bbs is None else 'BBS cannot take system bulletins')
             return False                    # again at the next check, no try counted
-        call = ((collect_station(self._core) or {}).get('call') if self._core is not None else '') or ''
         try:
+            call = ((collect_station(self._core) or {}).get('call') if self._core is not None else '') or ''
             if cfg['dist']:                 # into the network: only when the sysop set it (tab asks first)
-                ok = bool(hand_in(cfg['topic'], subject, text, bid(call, period), dist=cfg['dist']))
+                try:
+                    ok = bool(hand_in(cfg['topic'], subject, text, bid(call, period), dist=cfg['dist']))
+                except TypeError:           # BBS without the distributor parameter
+                    self._log_problem('BBS cannot send to a distributor')
+                    return False
             else:
                 ok = bool(hand_in(cfg['topic'], subject, text, bid(call, period)))
-        except TypeError:                   # BBS without the distributor parameter
-            self._log_problem('BBS cannot send to a distributor')
-            return False
+        except Exception as ex:             # e.g. BBS DB error: counts as a try, the worker must not die
+            logger.warning(f"Status report {period_text(period)}: not handed to the BBS: {ex!r}")
+            return self._failed(period)
         if not ok:
             return self._failed(period)
         self._problem = None
