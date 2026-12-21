@@ -62,6 +62,18 @@ def web_active(service=None) -> bool:
     return any(bool((area or {}).get('running')) for area in status.values())
 
 
+def web_problems(service=None) -> Dict[str, str]:
+    """ {area: reason} of web areas switched on but not listening (tooltip of the web icon, WEB-7). """
+    try:
+        from web.service import area_problems
+    except ImportError:
+        return {}
+    try:
+        return dict(area_problems(service))
+    except Exception:
+        return {}
+
+
 def service_states(core, web_service=None) -> Dict[str, Optional[bool]]:
     """ {'security': bool, 'router': bool, 'web': bool}; a failing read is False """
     out = {}
