@@ -157,10 +157,11 @@ class DigiSim:
       c_refuses     True: C answers SABM with DM
       loss          frame loss on every link (seeded)
       a_connects    False: A does not connect (UI tests); send frames with send_from_a()
+      block         port block list of D {base call: 1 ignore | 2 reject}
     """
 
     def __init__(self, digi_cfg=None, ports=(1,), digi_ssid=1, c_present=True, c_refuses=False, loss=0.0,
-                 seed=1, baud=1200, paclen=128, maxframe=3, n2=10, a_connects=True):
+                 seed=1, baud=1200, paclen=128, maxframe=3, n2=10, a_connects=True, block=None):
         self.clock = Clock()
         self.medium = Medium(self.clock, seed=seed)
         self.conn_kw = dict(paclen=paclen, maxframe=maxframe, n2=n2, baud=baud)
@@ -181,7 +182,7 @@ class DigiSim:
             mock.patch.object(port_mod.POPT_CFG, 'get_digi_is_enabled', lambda c: str(c).split('-')[0] in self.cfg
                               and self.cfg[str(c).split('-')[0]].get('digi_enabled')),
             mock.patch.object(port_mod.POPT_CFG, 'get_stationCalls_fm_port', lambda pid: []),
-            mock.patch.object(port_mod.POPT_CFG, 'get_block_list_by_id', lambda pid: {}),
+            mock.patch.object(port_mod.POPT_CFG, 'get_block_list_by_id', lambda pid: dict(block or {})),
             mock.patch.object(ax25Digi, 'AX25Conn', self._digi_rx_conn),
         ]
         for p in self._patches:

@@ -504,6 +504,7 @@ def getNew_digi_cfg():
         digi_ssid_port=True,    # DIGI SSID = TX-Port
         # OR
         digi_auto_port=True,    # Get TX-Port fm MH-List
+        max_vias=8,             # AX.25: at most 8 digis in the path; frames with more are not digipeated
     )
 
 #######################################

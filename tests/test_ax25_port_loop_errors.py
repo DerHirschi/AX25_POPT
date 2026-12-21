@@ -138,6 +138,7 @@ class TestManagedDigiSetupFails(unittest.TestCase):
         uid = 'MD1AAA:MD2BBB:MD1DIG'
         frame = SimpleNamespace(
             via_calls=[_Call('MD1DIG')], ctl_byte=SimpleNamespace(flag='SABM'),
+            from_call=SimpleNamespace(call='MD1AAA', call_str='MD1AAA'),
             get_frame_conf=lambda: {'uid': uid, 'via_calls_str_c_bit': [('MD1DIG', False)]},
             digi_check_and_encode=lambda call, h_bit_enc=False: True)
 
@@ -150,6 +151,7 @@ class TestManagedDigiSetupFails(unittest.TestCase):
 
         cfg = {'MD1DIG': dict(digi_enabled=True, managed_digi=True)}
         with mock.patch.object(port_mod.POPT_CFG, 'get_digi_CFG', return_value=cfg), \
+                mock.patch.object(port_mod.POPT_CFG, 'get_block_list_by_id', return_value={}), \
                 mock.patch.object(port_mod, 'AX25DigiConnection', Broken):
             self.assertTrue(port._rx_managed_digi(frame))
         self.assertEqual(port._digi_connections, {})

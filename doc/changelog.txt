@@ -353,6 +353,15 @@ Neu:
 - BBS-Web: Mailbox-Befehl WEBCODE <code> bestätigt eine Anmeldung im BBS-Web für das eigene Rufzeichen (bei
   gesetztem BBS-Passwort erst nach dem BBS-Login; über Telnet nur mit dem Telnet-Passwort dieses Rufzeichens).
 Fixes:
+- Digipeater (verwaltet), Funkverhalten geändert: UI-Frames gingen ohne gesetztes H-Bit raus; Empfänger hielten
+  sie für noch nicht wiederholt. Jetzt wird das eigene H-Bit gesetzt wie beim einfachen Digipeater.
+- Digipeater, Funkverhalten geändert: Frames mit mehr als 8 Digipeatern im Pfad (AX.25-Grenze) werden nicht
+  mehr wiederholt, einmal je Station und Minute steht ein Hinweis im Log. Die Grenze ist je Digi-Rufzeichen
+  einstellbar (digi_cfg max_vias, Vorgabe 8).
+- Digipeater, Funkverhalten geändert: Die Sperrliste des Ports gilt jetzt auch für den einfachen und den
+  verwalteten Digipeater (bisher nur für den Routing-Digi); gesperrte Stationen werden nicht wiederholt.
+- Digipeater: Das Kürzen des Pfads (short_via_calls) verglich Rufzeichen als Teilstring („MD1DI“ traf auch
+  „MD1DIG“) und konnte die eigene Station aus dem Pfad nehmen. Jetzt genauer Vergleich.
 - Ports: Ein unerwarteter Fehler beim Empfang (z. B. im Digipeater) beendete den Port still; er empfing und
   sendete danach nichts mehr, ohne Meldung. Jetzt wird der Fehler geloggt und der Port läuft weiter. Erst
   nach 100 Fehlern in Folge endet der Port und wird sauber geschlossen.

@@ -319,6 +319,11 @@ class AX25DigiConnection:
         if not port:
             logger.warning(f"UI-DIGI ERROR: No Port: {tx_port_id} - DIGI: {self._digi_call} - SSID: {self._digi_ssid}")
             return
+        # set our H bit and encode: before, the UI went out unchanged and receivers took it as not
+        # repeated (PRIO 38 D2/M4)
+        if not ax25_frame.digi_check_and_encode(call=str(self._digi_call), h_bit_enc=True):
+            logger.warning(f"UI-DIGI: {self._digi_call} not in the path, not digipeated")
+            return
         port.add_frame_to_digiBuff(ax25_frame)
 
     def _digi_fallback(self, ax25_frame):

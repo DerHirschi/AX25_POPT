@@ -26,6 +26,7 @@ LOOP_SLEEP_S = 0.001       # port loop pause while frames come and go
 LOOP_IDLE_ROUNDS = 50      # after this many rounds without RX/TX ...
 LOOP_IDLE_SLEEP_S = 0.01   # ... the pause grows: idle CPU of a port 6 % -> ~1 % (CLEANUP>AX25-2)
 LOOP_ERROR_MAX = 100         # unexpected errors in a row: the port loop gives up and closes the port (D1)
+DIGI_MAX_VIAS = 8            # AX.25: at most 8 repeaters in the address field (digi_cfg 'max_vias', D3)
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
 GROUP_MON_SLACK    = 500    # trimmed in steps (no copy of the whole list per frame, B10)
 
@@ -515,6 +516,36 @@ class AX25Port(object):
             gui.set_port_block_warning()
         return True
 
+    def _digi_blocked(self, ax25_frame) -> bool:
+        """ Block list for the L2 digi, simple and managed (PRIO 38 D3, the check of the routing digi): a
+        blocked caller is not digipeated. Connect and UI frames are logged (log book, GUI warning), other
+        frames of a blocked caller are dropped quietly. """
+        if ax25_frame.ctl_byte.flag in ('SABM', 'SABME', 'UI'):
+            return AX25Port._routing_call_blocked(self, ax25_frame, 'DIGI', reject=False)
+        if (POPT_CFG.get_block_list_by_id(self.port_id) or {}).get(ax25_frame.from_call.call, 0) in (1, 2):
+            return True
+        try:
+            from UserDB.rights_manager import is_blocked
+            return bool(is_blocked(ax25_frame.from_call.call_str))
+        except Exception as ex:
+            logger.error(self._logTag + f' Digi block check failed: {type(ex).__name__} {ex}', exc_info=True)
+            return True                 # fail closed, like the routing digi
+
+    def _digi_too_many_vias(self, ax25_frame, digi_cfg: dict) -> bool:
+        """ AX.25: at most 8 repeaters in the address field. More: not digipeated, logged once per station
+        and minute (PRIO 38 D3). digi_cfg 'max_vias' (default DIGI_MAX_VIAS) """
+        try:
+            limit = max(1, int(digi_cfg.get('max_vias', DIGI_MAX_VIAS)))
+        except (TypeError, ValueError):
+            limit = DIGI_MAX_VIAS
+        n = len(ax25_frame.via_calls)
+        if n <= limit:
+            return False
+        call = ax25_frame.from_call.call_str
+        log_throttled(logger, logging.WARNING, ('digi_max_vias', self.port_id, call),
+                      self._logTag + f"DIGI: {call} with {n} digis (max {limit}) not digipeated")
+        return True
+
     def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):
         # New Incoming Connection
         alias_of = ''
@@ -639,8 +670,13 @@ class AX25Port(object):
                 continue
             # if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
             if is_digipeated_pre_digi(ax25_conf=dict(ax25_conf), call=str(call.call_str)):
+                # helpers called on the class: tests run this method on stand-in ports
+                if AX25Port._digi_too_many_vias(self, ax25_frame, tmp_cfg):
+                    return True
                 if tmp_cfg.get('managed_digi', False):
                     if uid not in self._digi_connections.keys():
+                        if AX25Port._digi_blocked(self, ax25_frame):
+                            return True
                         if self._block_incoming_conn:
                             LOG_BOOK.info(
                                 f"*** DIGI ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
@@ -701,7 +737,8 @@ class AX25Port(object):
                     return True
 
                 if ax25_conf.get('uid', '') not in self._digi_connections.keys():
-                    # logger.debug(self._logTag + f" S-Digi: digi_check_and_encode {ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True)}")
+                    if AX25Port._digi_blocked(self, ax25_frame):
+                        return True
                     if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
                         if self._block_incoming_conn:
                             LOG_BOOK.info(

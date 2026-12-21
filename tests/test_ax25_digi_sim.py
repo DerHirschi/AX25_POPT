@@ -113,15 +113,14 @@ class TestManagedTargetFails(unittest.TestCase):
 
 
 class TestUI(unittest.TestCase):
-    def test_managed_ui_goes_out_without_h_bit(self):
-        # today: a UI frame through the managed digi is sent unchanged, H bit NOT set - receivers take it as
-        # not repeated (finding M4, D3 changes this test)
+    def test_managed_ui_repeated_once_with_h_bit(self):
+        # D3 (finding M4): before, the UI went out unchanged (H bit not set), receivers took it as not repeated
         with DigiSim(a_connects=False) as sim:
             sim.send_from_a('UI')
             sim.run_for(10)
-            self.assertEqual(sim.mon('D1'), [f'{CALL_A}>{CALL_C},MD2DIG-1 UI'])
+            self.assertEqual(sim.mon('D1'), [f'{CALL_A}>{CALL_C},MD2DIG-1* UI'])
             self.assertEqual(sim.digi_entries(), 0)
-            self.assertEqual([f.is_digipeated for f in sim.c_rx_frames], [False])
+            self.assertEqual([f.is_digipeated for f in sim.c_rx_frames], [True])
 
     def test_simple_ui_repeated_once_with_h_bit(self):
         with DigiSim(digi_cfg=dict(managed_digi=False), a_connects=False) as sim:
@@ -129,13 +128,42 @@ class TestUI(unittest.TestCase):
             sim.run_for(10)
             self.assertEqual(sim.mon('D1'), [f'{CALL_A}>{CALL_C},MD2DIG-1* UI'])
 
-    def test_more_than_8_vias_repeated(self):
-        # today: no limit on the number of digis (finding S2, D3: max_vias, default 8)
+    def test_more_than_8_vias_not_repeated(self):
+        # D3 (finding S2): AX.25 allows 8 repeaters; before, any number was repeated. digi_cfg 'max_vias'
         vias = ['MD2DIG-1'] + [f'MD4XX{i}' for i in range(8)]
+        for managed in (False, True):
+            with DigiSim(digi_cfg=dict(managed_digi=managed), a_connects=False) as sim:
+                sim.send_from_a('UI', vias=vias)
+                sim.send_from_a('SABM', vias=vias)
+                sim.run_for(10)
+                self.assertEqual(sim.mon('D1'), [], managed)
+            with DigiSim(digi_cfg=dict(managed_digi=managed, max_vias=9), a_connects=False) as sim:
+                sim.send_from_a('UI', vias=vias)
+                sim.run_for(10)
+                self.assertEqual(len(sim.mon('D1')), 1, managed)
+        vias8 = vias[:8]
         with DigiSim(digi_cfg=dict(managed_digi=False), a_connects=False) as sim:
-            sim.send_from_a('UI', vias=vias)
+            sim.send_from_a('UI', vias=vias8)
             sim.run_for(10)
             self.assertEqual(len(sim.mon('D1')), 1)
+
+
+class TestBlockList(unittest.TestCase):
+    """ D3: the port block list counts for the simple and the managed digi too (before: routing digi only) """
+
+    def test_blocked_caller_not_digipeated(self):
+        for managed in (False, True):
+            for state in (1, 2):
+                with DigiSim(digi_cfg=dict(managed_digi=managed), block={'MD1AAA': state}) as sim:
+                    sim.send_from_a('UI')
+                    sim.run_for(30)                 # A also keeps calling with SABM
+                    self.assertEqual(sim.mon('D1'), [], (managed, state))
+                    self.assertEqual(sim.d_conns(), [])
+                    self.assertEqual(sim.digi_entries(), 0)
+
+    def test_other_caller_still_digipeated(self):
+        with DigiSim(block={'MD9ZZZ': 1}) as sim:
+            self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
 
 
 class TestSimpleDigi(unittest.TestCase):
