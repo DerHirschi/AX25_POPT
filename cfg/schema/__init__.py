@@ -64,9 +64,11 @@ RUNTIME_SUBKEYS = {
 
 # Config keys a remote admin writes through cfg_schema.check_remote_set (allowlist, draft
 # DEV-PRP/berichte/SKIZZE_FREIGABELISTE_REMOTE.md): every changed leaf needs a schema entry with remote=True.
-# Kept by hand, one area per round, each accepted by DEV-Security (decision DEV-Koordination). Empty: the
-# remote admin keeps its own block lists.
-REMOTE_ALLOWLIST_AREAS = frozenset()
+# Kept by hand, one area per round, each accepted by DEV-Security (decision DEV-Koordination). Areas not
+# listed: the remote admin keeps its own block lists.
+REMOTE_ALLOWLIST_AREAS = frozenset((
+    'mh_cfg',       # pilot (R28): test matrix DEV-PRP 33/33 against 2e3fc320 (PRP>CONFIG-16)
+))
 
 
 def is_local_field(name, fields) -> bool:
