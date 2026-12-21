@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from ax25.ax25_ports.telnet import telnet_auth
@@ -200,6 +201,108 @@ class TestParallelSessions(_Stack):
         for c in clients:
             c.close()
         self.assert_all_gone()
+
+
+class TestServerLoopErrors(_Stack):
+    """ CLEANUP>TELNET-1 L1: an error outside a session never leaves the port without a server. """
+
+    def setUp(self):
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset()
+        super().setUp()
+
+    def test_single_error_server_goes_on(self):
+        server = self.port.server
+        real = server._count_traffic
+        calls = []
+
+        def broken():
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError('counter broken')
+            return real()
+        server._count_traffic = broken
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertTrue(wait_until(lambda: len(calls) >= 2, 5))
+        self.assertTrue(server._thread.is_alive())
+        self.assertEqual(server.failed, '')
+        self.login(USERS[0]).close()
+        self.assert_all_gone()
+
+    def test_lasting_error_server_restarted_by_port(self):
+        from ax25.ax25Error import AX25DeviceERROR
+        from ax25.ax25_ports.telnet import telnet_server
+        old = self.port.server
+        c = self.login(USERS[0])
+        self._stop.set()                                       # the test drives the port thread now
+        self._thread.join(2)
+        with unittest.mock.patch.object(telnet_server, 'LOOP_ERROR_MAX', 3), \
+                unittest.mock.patch.object(old._sel, 'select', side_effect=OSError('select broken')), \
+                self.assertLogs('PoPT', level='ERROR'):
+            self.assertTrue(wait_until(lambda: old.failed, 10))
+        old._thread.join(3)
+        self.assertFalse(old._thread.is_alive())
+        self.assertTrue(c.closed(5))                           # its client is gone with it
+        c.close()
+        with self.assertRaises(AX25DeviceERROR):               # the port loop sees a lost device ...
+            self.port._rx()
+        self.assertTrue(self.port._reconnect_enabled())        # ... and restarts it (X3b)
+        self.port._device_reopen()
+        self.assertIsNot(self.port.server, old)
+        self.assertTrue(self.port.device_is_running)
+        self.assertEqual(self.port.session_count(), 0)
+        self.assertFalse(self.port._reserved)
+        self.addr = self.port.server.local_addr
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, daemon=True, name='test_port_loop')
+        self._thread.start()
+        c = self.login(USERS[0])                               # the same call logs in again
+        c.close()
+        self.assert_all_gone()
+
+
+class TestAccessLogWriter(unittest.TestCase):
+    """ CLEANUP>TELNET-1 L2: an entry json cannot write never ends the writer or costs other entries. """
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_tn_alog_')
+        self.log = TelnetAccessLog(self.dir)
+
+    def tearDown(self):
+        self.log.stop()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def lines(self):
+        out = []
+        for name in os.listdir(self.dir):
+            with open(os.path.join(self.dir, name), encoding='utf-8') as f:
+                out += f.read().splitlines()
+        return out
+
+    def test_odd_detail_value_written_as_text(self):
+        self.log.log('connect', 6, '192.0.2.50', note=object())
+        self.log.log('connect', 6, '192.0.2.51')
+        self.log.stop()
+        self.assertEqual(len(self.lines()), 2)
+
+    def test_entry_that_cannot_be_written_is_dropped_alone(self):
+        import json as json_mod
+        from ax25.ax25_ports.telnet import access_log
+        real = json_mod.dumps
+
+        def dumps(obj, **kwargs):
+            if obj.get('ip') == '192.0.2.66':
+                raise ValueError('circular')
+            return real(obj, **kwargs)
+        with unittest.mock.patch.object(access_log.json, 'dumps', side_effect=dumps), \
+                self.assertLogs('PoPT', level='ERROR'):
+            for ip in ('192.0.2.65', '192.0.2.66', '192.0.2.67'):
+                self.log.log('connect', 6, ip)
+            self.log.stop()                                    # writer and the rest flushed
+        self.assertEqual(len(self.lines()), 2)
+        self.log.log('connect', 6, '192.0.2.68')               # the writer still works
+        self.log.stop()
+        self.assertEqual(len(self.lines()), 3)
 
 
 if __name__ == '__main__':

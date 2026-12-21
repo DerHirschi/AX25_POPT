@@ -44,6 +44,8 @@ KEEPALIVE_INTVL = 30
 KEEPALIVE_CNT = 4
 ACCEPT_PAUSE = 1.0             # accept() failed (e.g. EMFILE): stop listening this long, no busy loop
 ACCEPT_LOG_SEC = 60.0          # ... and log it at most once per this time
+LOOP_ERROR_MAX = 20           # errors in a row outside a session (select, counters): the server gives up and the
+                               # port restarts it (X3b device restart, CLEANUP>TELNET-1 L1)
 SHUTDOWN_SEND_SEC = 0.5        # stop: goodbye to one client at most this long ...
 SHUTDOWN_TOTAL_SEC = 1.5       # ... and to all of them together (inside stop()'s join of 3 s)
 
@@ -279,6 +281,7 @@ class TelnetServer:
         self._stop = threading.Event()
         self._thread = None
         self._auth_thread = None
+        self.failed = ''                  # set when the server loop gave up (the port restarts the server)
         self._next_count = 0.0
         self.local_addr = None
         self._accept_paused_until = 0.0
@@ -355,26 +358,43 @@ class TelnetServer:
 
     # ------------------------------------------------------------------ server loop
     def _loop(self):
+        errors = 0
         try:
             while not self._stop.is_set():
-                for key, _mask in self._sel.select(SELECT_SEC):
-                    if key.data is None:
-                        self._accept()
-                    else:
-                        self._guarded(key.data, self._read)
-                now = self._clock()
-                if self._accept_paused_until and now >= self._accept_paused_until:
-                    self._resume_accept()
-                self._auth_results(now)
-                for session in list(self._sessions.values()):
-                    self._guarded(session, self._service, now)
-                if now >= self._next_count:
-                    self._next_count = now + COUNT_SEC
-                    self._count_traffic()
-        except Exception as ex:
-            logger.error(f'Port {self.port_id}: Telnet server loop error: {ex}', exc_info=True)
+                try:
+                    self._loop_once()
+                    errors = 0
+                except Exception as ex:
+                    # an error outside a session (select, counters): log, go on; many in a row -> give up, the
+                    # port sees self.failed and restarts the server (CLEANUP>TELNET-1 L1: before, the server ended
+                    # here and the port went on without listener)
+                    errors += 1
+                    log_throttled(logger, logging.ERROR, ('telnet_srv_loop', self.port_id, type(ex).__name__),
+                                  f'Port {self.port_id}: Telnet server loop error ({errors} in a row): {ex!r}',
+                                  exc_info=True)
+                    if errors >= LOOP_ERROR_MAX:
+                        self.failed = f'server loop: {ex!r}'
+                        logger.error(f'Port {self.port_id}: Telnet server stopped after {errors} errors in a row')
+                        break
+                    self._stop.wait(SELECT_SEC)          # no busy loop on a lasting error
         finally:
             self._shutdown()
+
+    def _loop_once(self):
+        for key, _mask in self._sel.select(SELECT_SEC):
+            if key.data is None:
+                self._accept()
+            else:
+                self._guarded(key.data, self._read)
+        now = self._clock()
+        if self._accept_paused_until and now >= self._accept_paused_until:
+            self._resume_accept()
+        self._auth_results(now)
+        for session in list(self._sessions.values()):
+            self._guarded(session, self._service, now)
+        if now >= self._next_count:
+            self._next_count = now + COUNT_SEC
+            self._count_traffic()
 
     def _guarded(self, session, fnc, *args):
         """ An unexpected error while serving one client closes that client, never the server
