@@ -1,6 +1,7 @@
 """Tests of the converse host link transport (V2b): permlink table, dialing, accepting, link CLI,
 shutdown step. Two LocalConverse facades joined by fake AX.25 connections; no PoPT, no network.
 Host names, callsigns and ports are invented (MD<n>xxx)."""
+import logging
 import unittest
 from collections import deque
 from types import SimpleNamespace
@@ -839,7 +840,8 @@ class TestSysopInterface(TestTransport):
         self.connect()
         self.assertEqual(self.A.lc.host_status(), {'state': 'up', 'active': 1, 'reason': '',
                                                    'enabled': True, 'hostname': 'md1nod', 'ssid': 0,
-                                                   'links': 1, 'up': 1, 'locked': 0, 'trace': False})
+                                                   'links': 1, 'up': 1, 'locked': 0, 'since': None,
+                                                   'trace': False})
         self.assertEqual(self.A.lc.restart_links(), (True, 'restarted'))
 
     def test_summary_state(self):
@@ -859,6 +861,57 @@ class TestSysopInterface(TestTransport):
         self.A.lc._host_enabled = True
         self.A.lc._permlinks.configure([link_cfg('md2nod', 'MD2NOD', port_id=1, enabled=False)])
         self.assertEqual(self.A.lc.host_status()['state'], 'none')
+
+    def test_conditions_for_the_status_hub(self):
+        """ KOORDINATION>CONVERSE-27: the host link problems as conditions (provider 'converse' of the
+        status hub, DEV-Statistik): stable key while the problem lasts, gone when it is solved """
+        lc = self.A.lc
+        keys = lambda: [c['key'] for c in lc.conditions() if c['severity'] != 'info']
+        self.assertEqual(keys(), [])                    # not up yet, but not long enough
+        self.connect()
+        self.assertEqual([c['key'] for c in lc.conditions()], ['learned:md2nod'])     # name taken (info)
+        self.assertEqual((keys(), lc.host_status()['since']), ([], None))
+        self.B.lc._host_enabled = False                 # the partner stops answering
+        lc._permlinks.get('md2nod').handle.conn_disco()
+        self.wire.pump()
+        self.tick()
+        since = lc.host_status()['since']
+        self.assertIsNotNone(since)
+        self.tick(100)
+        self.assertEqual(keys(), [])
+        for _ in range(25):
+            self.tick(10)
+        conds = [c for c in lc.conditions() if c['severity'] != 'info']
+        self.assertEqual([(c['key'], c['title_key'], c['severity'], c['entity_id'], c['since'], c['view'])
+                          for c in conds],
+                         [('down:md2nod', 'cv_cond_down', 'warn', 'md2nod', since, ('converse_settings', 'md2nod'))])
+        self.assertEqual(conds[0]['params'][0], 'md2nod')
+        self.assertEqual(lc.host_status()['since'], since)
+        lc._host_enabled = False
+        self.assertEqual([(c['key'], c['params']) for c in lc.conditions()], [('master_off', (1,))])
+        lc._host_enabled = True
+        self.B.lc._host_enabled = True
+        for _ in range(40):
+            self.tick(10)
+        self.assertEqual((keys(), lc.host_status()['since']), ([], None))     # up again: gone
+
+    def test_conditions_name_learned_then_refused(self):
+        """ info while a learned name is new; a fixed other name: warning with both names """
+        self.store['host_links'] = [link_cfg('tnn', 'MD2NOD', port_id=1, via=['MD5DIG'])]
+        self.A.lc.reload_cfg()
+        self.connect()
+        self.tick()
+        conds = self.A.lc.conditions()
+        self.assertEqual([(c['key'], c['severity'], c['params']) for c in conds],
+                         [('learned:tnn', 'info', ('tnn', 'md2nod'))])
+        self.tick(700)
+        self.assertEqual(self.A.lc.conditions(), [])
+        self.A.lc.set_link(dict(link_cfg('tnn', 'MD2NOD', port_id=1, via=['MD5DIG']), host='md2xx'))
+        for _ in range(6):
+            self.tick()
+        conds = self.A.lc.conditions()
+        self.assertEqual([(c['key'], c['title_key'], c['params']) for c in conds],
+                         [('wrong_host:tnn', 'cv_cond_wrong_host', ('tnn', 'md2nod'))])
 
 
 class TestStateLog(unittest.TestCase):
@@ -894,6 +947,30 @@ class TestStateLog(unittest.TestCase):
                 s.lc._permlinks.get('md9zzz').retrytime = 0
                 s.lc.tick()
         self.assertEqual(sum('not dialed: no node call' in line for line in logs.output), 1)
+
+    def test_core_start_before_the_routing_engine(self):
+        """ Live 2.127.41: LocalConverse is built before the routing engine (PoPTCore.__init__);
+        get_routing_engine() then raises AttributeError. No warning, no provisional host name:
+        the node call of the routing is taken once it is there """
+        class Core:
+            def get_routing_engine(self):
+                return self._routing_engine           # not built yet: AttributeError
+        core = Core()
+        with self.assertLogs('', 'INFO') as logs, \
+                patch('cfg.popt_config.POPT_CFG.get_converse_cfg',
+                      return_value=cfg(host_links=[link_cfg('md9zzz', 'MD9ZZZ')])), \
+                patch('cfg.popt_config.POPT_CFG.get_stat_CFGs_by_typ', return_value=['MD8STA']):
+            lc = LocalConverse(core, clock=self.clock)
+            logging.getLogger('').info('marker')
+        self.assertEqual([line for line in logs.output if 'WARNING' in line or 'host links' in line], [])
+        self.assertEqual(lc.engine.hostname, '')      # not the NODE station as a stand-in
+        core._routing_engine = SimpleNamespace(node_call='MD7NOD')
+        core.connection_manager = MagicMock()
+        with self.assertLogs('', 'INFO') as logs:
+            lc.tick()
+        self.assertEqual(lc.engine.hostname, 'md7nod')
+        self.assertEqual(sum('host links on, 1 of 1 partners active' in line for line in logs.output), 1)
+        self.assertFalse(any(line.startswith('WARNING') and 'node call' in line for line in logs.output))
 
 
 if __name__ == '__main__':

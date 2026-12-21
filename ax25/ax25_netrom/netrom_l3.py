@@ -17,7 +17,7 @@ from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
 from core.routing.constants import (
     INP, TNN, THENET, NETROM, LEARN, HORIZON, DIRTY, DEFAULT_LT, LEARNQUAL, L3_RTT_TIME,
-    L3_RTT_TIMEOUT, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
+    L3_RTT_TIMEOUT, L3_RTT_FAST_TIME, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
     LOCAL, LOCAL_M, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO, DEMAND_QUEUE_MAX,
 )
 
@@ -236,7 +236,11 @@ class NetRomL3:
                 if self.db.add_route(peer, peer.call, 1) is not None:
                     self.db.update_lt(peer, peer.call, 1)
                 peer.rttstart = 0
-                peer.rtt_time = L3_RTT_TIME
+                if getattr(peer, 'rtt_fast', 0) > 0:     # new link: measure in quickly (PoPT)
+                    peer.rtt_fast -= 1
+                    peer.rtt_time = L3_RTT_FAST_TIME
+                else:
+                    peer.rtt_time = L3_RTT_TIME
                 if rtt['srtt'] == 0 and rtt['rtt'] == 0:
                     self.send_l3srtt_frame(peer)
             return

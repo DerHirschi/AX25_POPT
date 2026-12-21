@@ -1,6 +1,6 @@
 """
-Settings tab "General" (K7): language and location, units, display, autosave, log files,
-colours of the pre-write window.
+Settings tab "General" (K7): language and location, units, display, autosave, disconnect time at
+shutdown (PRIO 34), log files, colours of the pre-write window.
 
 Layout with grid and field groups; values and checks in the Tk-free model
 gui/settings/general_model.py. Writes only through the setters of POPT_CFG.
@@ -26,8 +26,7 @@ class GeneralSettings(SettingsTab):
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
         self._root_win = root_win
         self._vars = {}
-        form = model.form_from_cfg(POPT_CFG.load_guiPARM_main(), POPT_CFG.get_unit_cfg(),
-                                   POPT_CFG.get_logging_cfg())
+        form = model.form_from_cfg(*self._current())
         self._colors = {key: form[key] for key in model.COLOR_KEYS}
         self.columnconfigure(0, weight=1, uniform='col')
         self.columnconfigure(1, weight=1, uniform='col')
@@ -41,6 +40,7 @@ class GeneralSettings(SettingsTab):
         self._build_units(left, form)
         self._build_display(left, form)
         self._build_autosave(right, form)
+        self._build_shutdown(right, form)
         self._build_logs(right, form)
         self._build_colors(right)
         error_label = ttk.Label(self, anchor='w', justify='left')
@@ -122,8 +122,16 @@ class GeneralSettings(SettingsTab):
                     textvariable=self._var('autosave', form['autosave'])).grid(row=0, column=1, sticky='w', pady=2)
         self._hint(frame, 1, 'cfg_gen_autosave_hint')
 
+    def _build_shutdown(self, parent, form):
+        frame = self._group(parent, 1, 'cfg_gen_shutdown')
+        self._label(frame, 0, 'cfg_gen_shutdown_timeout')
+        ttk.Spinbox(frame, from_=model.SHUTDOWN_LIMITS[0], to=model.SHUTDOWN_LIMITS[1], width=7,
+                    textvariable=self._var('shutdown_timeout', form['shutdown_timeout'])).grid(
+            row=0, column=1, sticky='w', pady=2)
+        self._hint(frame, 1, 'cfg_gen_shutdown_hint')
+
     def _build_logs(self, parent, form):
-        frame = self._group(parent, 1, 'cfg_gen_logs')
+        frame = self._group(parent, 2, 'cfg_gen_logs')
         for row, key in enumerate(model.LOG_FIELDS):
             _default, low, high = model.LOG_LIMITS[key]
             self._label(frame, row, 'cfg_gen_log_' + key)
@@ -133,7 +141,7 @@ class GeneralSettings(SettingsTab):
         self._hint(frame, len(model.LOG_FIELDS), 'cfg_gen_logs_hint')
 
     def _build_colors(self, parent):
-        frame = self._group(parent, 2, 'cfg_gen_colors')
+        frame = self._group(parent, 3, 'cfg_gen_colors')
         frame.columnconfigure(0, weight=1)
         self._preview = tk.Text(frame, height=3, width=34, font=('Courier New', 11, 'bold'), relief='flat',
                                 padx=8, pady=4, takefocus=0)
@@ -178,19 +186,20 @@ class GeneralSettings(SettingsTab):
         self._update_preview()
 
     def _current(self):
-        return POPT_CFG.load_guiPARM_main(), POPT_CFG.get_unit_cfg(), POPT_CFG.get_logging_cfg()
+        return (POPT_CFG.load_guiPARM_main(), POPT_CFG.get_unit_cfg(), POPT_CFG.get_logging_cfg(),
+                POPT_CFG.get_CFG_by_key(model.SHUTDOWN_CFG_KEY))
 
     def has_changes(self) -> bool:
         """ Changed by the user since the tab was built. """
         return self.get_form() != self._start_form
 
     def save_config(self) -> bool:
-        gui_cfg, unit_cfg, log_cfg = self._current()
-        result, self.errors = model.collect(self.get_form(), gui_cfg, unit_cfg, log_cfg)
+        gui_cfg, unit_cfg, log_cfg, shutdown_cfg = self._current()
+        result, self.errors = model.collect(self.get_form(), gui_cfg, unit_cfg, log_cfg, shutdown_cfg)
         self.show_errors()
         if self.errors:
             return False
-        parts = model.changed_parts(result, gui_cfg, unit_cfg, log_cfg)
+        parts = model.changed_parts(result, gui_cfg, unit_cfg, log_cfg, shutdown_cfg)
         if 'gui' in parts:
             POPT_CFG.set_guiPARM_main(result['gui'])
             self._apply_autosave()
@@ -198,6 +207,8 @@ class GeneralSettings(SettingsTab):
             POPT_CFG.set_unit_cfg(result['unit'])
         if 'log' in parts:
             POPT_CFG.set_logging_cfg(result['log'])
+        if 'shutdown' in parts:
+            POPT_CFG.set_CFG_by_key(model.SHUTDOWN_CFG_KEY, result['shutdown'])
         self._start_form = self.get_form()
         return bool(parts)
 
