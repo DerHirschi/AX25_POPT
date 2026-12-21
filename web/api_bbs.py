@@ -22,7 +22,7 @@ import hashlib
 from urllib.parse import parse_qs
 
 from web.app import json_response, error_response
-from web.auth import RESULT_BUSY, RESULT_OK, STATE_LIMITED, UserDBAccounts, WebAuth, encodable
+from web.auth import RESULT_BUSY, RESULT_OK, STATE_FULL, STATE_LIMITED, UserDBAccounts, WebAuth, encodable
 from web.register import BOX_COMMAND, REG_BUSY, REG_OK, REG_OFF, REG_WAIT, Registrations, set_active
 from web.text import decode_line, decode_radio
 
@@ -68,6 +68,7 @@ class BbsApi:
                                            enabled=cfg.get('reg_radio', True),
                                            approve=cfg.get('reg_approve', True))
         self.accounts = accounts
+        self.converse = False                           # set by web/service.py when the converse is installed
         listener.account_check = self._account_ok       # blocked/switched off -> sessions end (W-N5)
         app = listener.app
         app.route('POST', '/api/login', self.login)
@@ -105,7 +106,10 @@ class BbsApi:
 
     def me(self, req):
         sess = req.session
-        return json_response({'user': sess.user, 'state': sess.data.get('state', STATE_LIMITED)})
+        state = sess.data.get('state', STATE_LIMITED)
+        # converse tab only with the switch on and a full account (PRIO 42; limited never, no read-only mode)
+        return json_response({'user': sess.user, 'state': state,
+                              'converse': bool(self.converse) and state == STATE_FULL})
 
 
     # ------------------------------------------------------------------ account (W2)

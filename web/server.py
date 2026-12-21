@@ -41,6 +41,7 @@ from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
 
 METHODS = ('GET', 'HEAD', 'POST', 'DELETE')
 REAPER_INTERVAL = 0.2
+TICK_INTERVAL = 1.0                 # tick_hooks of the area APIs (converse: idle members, ended sessions)
 SECURITY_CHECK_INTERVAL = 5.0     # seconds between two checks of security.enabled
 FIRST_BYTE_TIMEOUT = 5.0          # seconds from accept to the first byte (R20b W-S2); head_timeout caps it
 SILENT_PER_IP = 2                 # connections of one IP that have not sent a byte yet (R20b W-S2)
@@ -540,6 +541,9 @@ class WebListener:
         self.security_on = False            # real security system with enabled = True (R18 S4)
         self.account_check = None          # callable(user, session data) -> bool, set by the area API (W-N5)
         self._recheck_now = {}             # user -> monotonic time until every request rechecks (B10)
+        self.tick_hooks = []                # callables, about once a second from the reaper (PRIO 42 converse)
+        self.stop_hooks = []                # callables, first thing in stop() (end long-polls, leave the converse)
+        self._ticked = 0.0
         self._recheck_lock = threading.Lock()
         self._security_checked = 0.0
         self.security_headers = [
@@ -606,9 +610,18 @@ class WebListener:
                     f'{" (TLS)" if self.ssl_ctx else ""}{" (proxy)" if self.cfg["behind_proxy"] else ""}')
         return ''
 
+    def _run_hooks(self, hooks, what: str):
+        for hook in list(hooks):
+            try:
+                hook()
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('web_hook', self.area, what, ex.__class__.__name__),
+                              f'Web {self.area}: {what} hook failed ({ex.__class__.__name__})', exc_info=True)
+
     def stop(self):
         if self.server is None:
             return
+        self._run_hooks(self.stop_hooks, 'stop')
         self._running.clear()
         self.server.shutdown()
         self.server.close_all()
@@ -631,6 +644,9 @@ class WebListener:
                 break
             now = time.monotonic()
             server.reap(now)
+            if self.tick_hooks and now - self._ticked >= TICK_INTERVAL:
+                self._ticked = now
+                self._run_hooks(self.tick_hooks, 'tick')
             if now - self._security_checked >= SECURITY_CHECK_INTERVAL:
                 self._security_checked = now
                 self.check_security()

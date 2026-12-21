@@ -106,7 +106,21 @@ class WebService:
     def _install(self, area: str, listener):
         if area == 'bbs':
             from web.api_bbs import install_bbs_api
-            self.apis[area] = install_bbs_api(listener, self._accounts, self._facade_for_bbs(), self._notify_hook())
+            api = install_bbs_api(listener, self._accounts, self._facade_for_bbs(), self._notify_hook())
+            self.apis[area] = api
+            if getattr(listener, 'cfg', {}).get('converse') is True:     # PRIO 42, default off
+                self._install_converse(listener, api)
+
+    def _install_converse(self, listener, api):
+        """ Converse over the BBS page: web users join the converse of this PoPT as bridge users. """
+        from web.api_conv import install_conv_api
+        from web.conv_hub import ConvHub
+        core = self.popt_core
+        get_conv = getattr(core, 'get_loConverse', None) if core is not None else None
+        hub = ConvHub(get_conv, api.accounts, listener.security, lang=_core_lang())
+        install_conv_api(listener, hub)
+        api.converse = True
+        logger.info(f'Web bbs: converse over the web page on ({"converse ready" if callable(get_conv) else "no converse yet"})')
 
     def _notify_hook(self):
         """ PN to the owner of a web account (R21c): injected, or the BBS's web_notify(call, event, info)
@@ -219,6 +233,15 @@ class WebService:
                     'proxy': listener is not None and bool(getattr(listener, 'cfg', {}).get('behind_proxy')),
                 }
             return ret
+
+
+def _core_lang() -> int:
+    """ Language index of the station for /help in the converse (0 = DE). """
+    try:
+        from cfg.popt_config import POPT_CFG
+        return int(POPT_CFG.get_guiCFG_language())
+    except Exception:
+        return 1
 
 
 # ---------------------------------------------------------------------- setup check (SECURITY>WEB-5)
