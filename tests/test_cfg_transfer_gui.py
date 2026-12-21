@@ -156,6 +156,22 @@ class ModelTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(other.get_port_CFG_fm_id(0)['parm_PortName'], 'P0')
         self.assertEqual(other.get_stat_CFGs(), {})
 
+    def test_kept_local_in_rows_and_text(self):
+        # pipe finding M10: the dialog names the local fields the import does not take
+        src = Main_CFG()
+        ais = src.get_CFG_aprs_ais()
+        ais['ais_host'] = ('aprs.example.org', 10093)
+        src.set_CFG_aprs_ais(ais)
+        doc = T.loads_export(T.dumps_export(T.build_export(src, sections=['aprs'])))
+        ais['ais_host'] = ('aprs.example.net', 10094)
+        src.set_CFG_aprs_ais(ais)
+        rows = model.import_rows(src, doc, model.import_form(doc))
+        self.assertEqual(rows[0]['kept_local'], ['aprs_ais.ais_host'])
+        self.assertEqual(model.kept_local_text(['a', 'b', 'c'], limit=2), 'a, b, … (+1)')
+        self.assertEqual(model.kept_local_text([]), '')
+        for row in STR_TABLE['cfg_import_kept_local']:
+            self.assertIn('{}', row)
+
     def test_import_reloads_the_running_mcast_server(self):
         # MULTICAST>CONFIG-6: the server keeps its own copy and wrote it back at shutdown
         self.cfg.set_MCast_CFG(dict(self.cfg.get_MCast_CFG(), mcast_member_timeout=77))

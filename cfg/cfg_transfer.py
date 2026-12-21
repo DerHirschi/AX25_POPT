@@ -34,6 +34,7 @@ from cfg.cfg_fnc import write_file_atomic, is_safe_call_dirname
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
+from cfg.schema import LOCAL_FIELDS, is_local_field
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 
 FORMAT_NAME = 'popt-config'
@@ -578,7 +579,89 @@ def _ext_process_review(doc, names) -> list:
     return [item.get('name') for item in items if isinstance(item, dict) and isinstance(item.get('name'), str)]
 
 
-def _new_section(cfg, name, payload, mode, stripped_paths):
+_MISSING = object()
+
+
+def _local_field_defaults(cfg, key) -> dict:
+    """ Defaults of the LOCAL_FIELDS of config key: used when a field has no local value (new entry) """
+    from cfg.default_config import getNew_pipe_cfg, getNew_BEACON_cfg, getNew_BBS_FWD_cfg, getNew_1wire_device_cfg
+    from cfg.ext_process_cfg import EXT_PROCESS_KEYS
+    entry = dict(pipe_cfgs=getNew_pipe_cfg, beacon_tasks=getNew_BEACON_cfg, bbs_main=getNew_BBS_FWD_cfg,
+                 ext_process=lambda: copy.deepcopy(EXT_PROCESS_KEYS),
+                 **{'1wire_cfg': lambda: getNew_1wire_device_cfg('')}).get(key)
+    result = {}
+    default = cfg.get_default_CFG_by_key(key)
+    if isinstance(default, dict):
+        result.update(default)
+    if entry is not None:
+        result.update(entry())
+    return result
+
+
+def _is_empty_value(value) -> bool:
+    """ '' / None / 0 / empty container, also ('', 0): nothing worth a review note """
+    if isinstance(value, (list, tuple)):
+        return all(_is_empty_value(item) for item in value)
+    if isinstance(value, dict):
+        return not value
+    return value in ('', None, 0, False)
+
+
+def _same_value(a, b) -> bool:
+    """ equal as JSON: a tuple from the local config equals the list from the file """
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def _local_entry_id(key, item):
+    """ how an imported list entry finds its local counterpart (None: no match by content) """
+    if key == 'ext_process':
+        return item.get('name')
+    if key == 'beacon_tasks':
+        return item.get('port_id'), item.get('own_call'), item.get('dest_call'), item.get('typ')
+    return None
+
+
+def _keep_local_fields(key, old, new, fields, defaults, kept, path):
+    """
+    Sets the LOCAL_FIELDS (fields) in new back to their value in old, at any depth; dict entries pair
+    by key, list entries by _local_entry_id. Without a local value: the default, else the field is
+    removed (the code default applies). kept gets the path of every field whose value from the file
+    was not taken (pipe finding M10).
+    """
+    if isinstance(new, list):
+        olds = [item for item in old if isinstance(item, dict)] if isinstance(old, list) else []
+        for index, item in enumerate(new):
+            if not isinstance(item, dict):
+                continue
+            ident = _local_entry_id(key, item)
+            before = next((o for o in olds if ident is not None and _local_entry_id(key, o) == ident), None)
+            label = item.get('name') if isinstance(item.get('name'), str) else index
+            _keep_local_fields(key, before, item, fields, defaults, kept, f'{path}[{label}]')
+        return
+    if not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    old_by_text = {str(k): v for k, v in old.items()}
+    for name in list(new):
+        before = old[name] if name in old else old_by_text.get(str(name), _MISSING)
+        if not is_local_field(name, fields):
+            _keep_local_fields(key, None if before is _MISSING else before, new[name], fields, defaults, kept,
+                               f'{path}.{name}')
+            continue
+        value = before if before is not _MISSING else defaults.get(name, _MISSING)
+        if not _same_value(new[name], value) and not _is_empty_value(new[name]):
+            kept.append(f'{path}.{name}')
+        if value is _MISSING:
+            del new[name]
+        else:
+            new[name] = copy.deepcopy(value)
+    for name, value in old.items():
+        if name not in new and is_local_field(name, fields):
+            new[name] = copy.deepcopy(value)
+
+
+def _new_section(cfg, name, payload, mode, stripped_paths, kept=None):
+    """ -> (old, new) of section name; kept (list) gets the LOCAL_FIELDS paths not taken from the file """
     old = _read_section(cfg, name)
     new = {}
     for key in SECTIONS[name]:
@@ -636,6 +719,10 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
     for key, names in IMPORT_LOCAL_KEYS.items():
         if key in new and key in payload:
             _keep_local_keys(old.get(key), new[key], names)
+    for key, fields in LOCAL_FIELDS.items():
+        if key in new and key in payload:
+            _keep_local_fields(key, old.get(key), new[key], fields, _local_field_defaults(cfg, key),
+                               kept if kept is not None else [], key)
     for key, paths in IMPORT_NEVER_SWITCHED_ON.items():
         if key in new and key in payload:
             for path in paths:
@@ -681,17 +768,20 @@ def _check_modes(modes):
 
 
 def preview_import(cfg, doc, modes=None) -> OrderedDict:
-    """ Per section: mode, list of (kind, path) changes and whether a restart is needed. """
+    """ Per section: mode, list of (kind, path) changes, whether a restart is needed and kept_local:
+    paths of local fields (LOCAL_FIELDS) the import does not take from the file, to check locally. """
     modes = _check_modes(modes)
     result = OrderedDict()
     for name, payload in doc['sections'].items():
         mode = modes.get(name, MODE_MERGE)
-        old, new = _new_section(cfg, name, payload, mode, doc.get('stripped', {}).get(name, []))
+        kept = []
+        old, new = _new_section(cfg, name, payload, mode, doc.get('stripped', {}).get(name, []), kept)
         changes = _diff(old, new)
         result[name] = dict(
             mode=mode,
             changes=changes,
             restart=bool(changes) and name in RESTART_SECTIONS,
+            kept_local=kept,
         )
     return result
 
@@ -751,7 +841,9 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     Writes the chosen sections (all of the document when None) into cfg and saves.
     Stations and ports in the file are added or replaced; existing ones that are
     not in the file stay. Returns dict(backup=<dir or ''>, sections=[...], restart=bool,
-    review=[...]): review = imported program instances, autostart switched off, to be checked.
+    review=[...], kept_local=[...]): review = imported program instances, autostart switched off, to be
+    checked; kept_local = paths of local fields (files, devices, programs, network endpoints; LOCAL_FIELDS)
+    whose value in the file was not taken: the local value stays, to be checked locally (pipe M10).
     on_written(name) is called for each written section after the save: a part of the running
     program that keeps its own copy of the config reloads it there (MCast server, MULTICAST>CONFIG-6),
     else it would write its old copy back. The core here knows no running objects.
@@ -762,10 +854,11 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     if missing:
         raise TransferError('Bereiche nicht in der Datei: {}'.format(', '.join(missing)))
     planned = []
+    kept = []
     for name in names:
         mode = modes.get(name, MODE_MERGE)
         old, new = _new_section(cfg, name, doc['sections'][name], mode,
-                                doc.get('stripped', {}).get(name, []))
+                                doc.get('stripped', {}).get(name, []), kept)
         planned.append((name, old, new))
     backup_dir = make_backup() if backup and planned else ''
     restart = False
@@ -781,4 +874,5 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     if on_written is not None:
         for name in done:
             on_written(name)
-    return dict(backup=backup_dir, sections=done, restart=restart, review=_ext_process_review(doc, done))
+    return dict(backup=backup_dir, sections=done, restart=restart, review=_ext_process_review(doc, done),
+                kept_local=kept)

@@ -135,8 +135,18 @@ def import_rows(cfg, doc: dict, form: dict) -> list:
             restart=info['restart'],
             details=change_lines(changes),
             more=max(0, len(changes) - MAX_DETAIL_LINES),
+            kept_local=list(info.get('kept_local', ())),
         ))
     return rows
+
+
+def kept_local_text(kept, limit=MAX_DETAIL_LINES) -> str:
+    """ paths of local fields the import does not take (pipe M10) -> 'a, b, … (+n)' """
+    kept = list(kept or ())
+    text = ', '.join(kept[:limit])
+    if len(kept) > limit:
+        text += f', … (+{len(kept) - limit})'
+    return text
 
 
 # Sections a running part keeps its own copy of: getter on the popt handler, method that reloads the
