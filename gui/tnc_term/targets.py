@@ -12,6 +12,9 @@ or the window:
   closes it and returns the port (PortManager.return_port: the port opens again and its start commands put the
   TNC back into KISS). The model asks the window to confirm first (confirm_text). Lending and returning block
   for seconds: they run in a worker thread; until the line is open the target is `pending`.
+  PRIO 45d: also a configured serial KISS port that does not run (its TNC hangs, the open failed): nothing to
+  take away (the port is only marked lent), the confirm text says so; giving it back tries to open the port, a
+  failure shows in the window (return_message) and PortManager keeps trying with the device backoff.
 
 Thread rule: every method runs in the GUI thread; the port side behind it is thread safe (LocalTransport; the
 worker of SerialTncTarget only hands over the opened device under a lock).
@@ -22,6 +25,7 @@ import threading
 from ax25.ax25_ports.ax25Port_KISS import KISSSerial
 from ax25.ax25_ports.serial_opt import serial
 from ax25.ax25_ports.tnc_emu.config import PORT_TYPE as EMU_PORT_TYPE
+from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
 from fnc.os_fnc import is_macos
 
@@ -174,17 +178,22 @@ class SerialTncTarget(TermTarget):
     exclusive = True
     READ_MAX = 4096
 
-    def __init__(self, port_id, port, opener=None):
+    def __init__(self, port_id, port, opener=None, manager=None, cfg=None):
         super().__init__(port_id, port)
         self._lock = threading.Lock()
+        self._mgr = manager                 # PRIO 45d: a stopped port has no port object to ask
+        self.stopped = port is None
+        self._returned = None               # PRIO 45d: result of the return thread (None: running / none)
         self._opener = opener or self._open_serial
         self._device = None
         self._state = 'idle'            # idle, lending, open, failed, closed, returned
         self._why = ''
         self._worker = None
         self._wanted = False            # the window still wants the line (False after detach)
-        self._param = tuple(getattr(port, '_port_param', ('', 0)) or ('', 0))
-        self._cfg = dict(getattr(port, '_port_cfg', {}) or {})
+        if cfg is None:
+            cfg = dict(getattr(port, '_port_cfg', {}) or {})
+        self._cfg = dict(cfg)
+        self._param = tuple(getattr(port, '_port_param', None) or cfg.get('parm_PortParm', ('', 0)) or ('', 0))
 
     @classmethod
     def matches(cls, port) -> bool:
@@ -192,11 +201,29 @@ class SerialTncTarget(TermTarget):
             return False
         return not port.is_multi_ch_slave()
 
+    @staticmethod
+    def matches_cfg(port_id, cfg) -> bool:
+        """ PRIO 45d: a configured serial KISS port (no Multi-CH slave) """
+        if not isinstance(cfg, dict) or cfg.get('parm_PortTyp', '') != 'KISSSER':
+            return False
+        master = cfg.get('parm_kiss_multi_master', -1)
+        return not (cfg.get('parm_kiss_multi_ch', False) and master not in (-1, port_id))
+
+    @property
+    def label(self):
+        if not self.stopped:
+            return super().label
+        return 't2e_term_port_stopped', (self.port_id, str(self._cfg.get('parm_PortName', '') or ''))
+
     def _manager(self):
+        if self._mgr is not None:
+            return self._mgr
         handler = getattr(self.port, 'popt_handler', None)
         return getattr(handler, 'port_manager', None)
 
     def confirm_text(self) -> tuple:
+        if self.stopped:
+            return 't2e_term_stopped_ask', (self.port_id,)
         links = len(getattr(self.port, 'connections', {}) or {})
         return 't2e_term_lend_ask', (self.port_id, links)
 
@@ -273,10 +300,28 @@ class SerialTncTarget(TermTarget):
         if device is not None:
             self._close_device(device)
         if state in ('open', 'lost'):
-            manager = self._manager()
-            threading.Thread(target=manager.return_port, args=(self.port_id,), daemon=True,
+            threading.Thread(target=self._give_back, args=(self._manager(),), daemon=True,
                              name=f'tnc_term_return-{self.port_id}').start()
         # 'lending': the worker sees _wanted False and gives the port back itself
+
+    def _give_back(self, manager):
+        """ thread: return the port; the result stays for the window (return_message) """
+        try:
+            ok = bool(manager.return_port(self.port_id))
+        except Exception as ex:
+            logger.error(f'Port {self.port_id}: TNC terminal: return failed: {ex!r}')
+            ok = False
+        with self._lock:
+            self._returned = ok
+
+    def return_message(self):
+        """ PRIO 45d: None while the return runs (or none was started), () when the port is open again, else
+            the message for the window (the PortManager keeps trying with the device backoff) """
+        with self._lock:
+            ok = self._returned
+        if ok is None:
+            return None
+        return () if ok else ('t2e_term_return_failed', (self.port_id,))
 
     @property
     def closed(self) -> bool:
@@ -339,4 +384,24 @@ def find_targets(port_handler, kinds=TARGET_KINDS) -> dict:
             if kind.matches(port):
                 found[port_id] = kind(port_id, port)
                 break
+    if SerialTncTarget in kinds:
+        found.update(_stopped_serial(port_handler, ports or {}))
+    return dict(sorted(found.items()))
+
+
+def _stopped_serial(port_handler, running) -> dict:
+    """ PRIO 45d: configured serial KISS ports that do not run and are not lent """
+    manager = getattr(port_handler, 'port_manager', None)
+    if manager is None or not hasattr(manager, 'lend_port'):
+        return {}
+    found = {}
+    try:
+        cfgs = POPT_CFG.get_port_CFGs()
+        for port_id, cfg in sorted(cfgs.items()):
+            if port_id in running or manager.is_lent(port_id) or not SerialTncTarget.matches_cfg(port_id, cfg):
+                continue
+            found[port_id] = SerialTncTarget(port_id, None, manager=manager, cfg=cfg)
+    except Exception as ex:    # config read while it changes: show none this time
+        logger.warning(f'TNC terminal: stopped serial ports not listed: {ex!r}')
+        return {}
     return found

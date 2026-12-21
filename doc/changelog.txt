@@ -64,6 +64,10 @@ Neu:
       Startbefehle schalten den TNC zurück in KISS. Solange der Port ausgeliehen ist, öffnet ihn nichts anderes
       (kein Neustart, kein Reinit). Beendet sich PoPT, schließt das Fenster die Schnittstelle. ESC JHOST1 und
       ESC @K lehnt das Fenster auch hier ab.
+    · Neu: das Terminal auch an einem seriellen KISS-Port, der nicht läuft, etwa weil der TNC hängt. Die
+      Portliste zeigt ihn als „gestoppt“. Es wird nichts geschlossen; beim Trennen versucht PoPT, den Port zu
+      starten. Klappt das nicht, sagt es das Fenster, und PoPT versucht es mit den üblichen Pausen des
+      Geräte-Neustarts weiter.
     · Neu: Schalter „Hostmode mitlesen“ (zur Fehlersuche, ab Werk aus). Nutzt ein Programm (z. B. ein Node) den
       Port im Hostmode, zeigt das Fenster dessen Blöcke lesbar an: „->“ Programm an TNC, „<-“ TNC an Programm,
       mit Kanal und Art. Die ständigen G-Abfragen lassen sich ausblenden. Das Fenster liest nur mit und ändert

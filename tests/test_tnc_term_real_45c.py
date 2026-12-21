@@ -5,6 +5,8 @@ a KISSSerial shell, the serial line a fake over the TF behaviour of PoPT's TNC2 
   return reopens master and slaves, PoPT shutdown hands the line back to the borrower (nothing reopened);
 * SerialTncTarget: confirm text, pending while lending, terminal I/O, detach returns the port, failures
   (lend refused, open failed, line lost, window gave up while lending) always end with the port given back.
+* PRIO 45d: a configured serial port that does not run (TNC hangs): offered, only marked lent; a failed return
+  is shown in the window and retried with the device backoff.
 """
 import cli  # noqa: F401  (import order: avoids circular imports)
 import threading
@@ -14,6 +16,7 @@ from unittest import mock
 
 from ax25.ax25_ports.ax25Port_KISS import KISSSerial
 from core import port_manager as pm_mod
+from cfg.popt_config import POPT_CFG
 from core.port_manager import PortManager
 from gui.tnc_term.targets import SerialTncTarget, TARGET_KINDS, find_targets
 from gui.tnc_term.term_model import TermModel
@@ -46,10 +49,17 @@ class TestLendPort(unittest.TestCase):
     def setUp(self):
         for target, name, kw in ((pm_mod.time, 'sleep', {}),
                                  (pm_mod, 'multi_ch_slave_ids', {'side_effect': lambda cfgs, mid: [5] if mid == 4 else []}),
-                                 (pm_mod.POPT_CFG, 'get_port_CFGs', {'return_value': {}})):
+                                 (pm_mod.POPT_CFG, 'get_port_CFGs', {'return_value': {}}),
+                                 (pm_mod.POPT_CFG, 'get_port_CFG_fm_id', {'side_effect': lambda port_id: self.cfg})):
             p = mock.patch.object(target, name, **kw)
             p.start()
             self.addCleanup(p.stop)
+        self.cfg = {}
+        self.retries = []
+        p = mock.patch.object(Manager, '_start_return_retry', autospec=True,
+                              side_effect=lambda me, port_id, slaves: self.retries.append((port_id, slaves)))
+        p.start()
+        self.addCleanup(p.stop)
         self.pm = Manager({4: object(), 5: object(), 6: object()})
 
     def test_lend_order_and_locks(self):
@@ -155,6 +165,51 @@ class TestLendPort(unittest.TestCase):
         self.assertNotIn(6, self.pm.ax25_ports)
         self.assertIn(('close', 6), self.pm.steps)
 
+    # -- PRIO 45d
+    def test_lend_stopped_port_only_marks(self):
+        del self.pm.ax25_ports[6]
+        self.assertFalse(self.pm.lend_port(6))                   # not configured
+        self.cfg = {'parm_PortTyp': 'KISSSER'}
+        self.assertTrue(self.pm.lend_port(6))
+        self.assertEqual(self.pm.steps, [])                      # nothing to close
+        self.assertTrue(self.pm.is_lent(6))
+        with mock.patch.object(Manager, 'init_port', autospec=True,
+                               side_effect=lambda me, port_id: me.steps.append(('init', port_id)) or True):
+            self.assertTrue(self.pm.return_port(6))
+        self.assertEqual(self.pm.steps, [('init', 6), ('start', 6)])
+
+    def test_return_fails_retries_with_backoff(self):
+        self.pm.lend_port(4)
+        with mock.patch.object(Manager, 'init_port', return_value=False):
+            self.assertFalse(self.pm.return_port(4))
+        self.assertEqual(self.retries, [(4, [5])])
+        self.assertFalse(self.pm.is_lent(4))
+
+    def test_return_retry_loop(self):
+        self.pm.lend_port(4)
+        self.pm.steps.clear()
+        answers, sleeps = [False, False, True], []
+        with mock.patch.object(Manager, 'init_port', autospec=True,
+                               side_effect=lambda me, port_id: me.steps.append(('init', port_id)) or answers.pop(0)):
+            self.pm._lent.clear()
+            self.pm._return_retry(4, [5], [1, 2], sleep=sleeps.append)
+        self.assertEqual(self.pm.steps, [('init', 4)] * 3 + [('start', 4), ('start', 5)])
+        self.assertEqual(sum(sleeps), 1 + 2 + 2)                 # backoff 1, 2, then capped at 2
+
+    def test_return_retry_ends(self):
+        with mock.patch.object(Manager, 'init_port', side_effect=AssertionError('opened')):
+            self.pm._closing = True                              # PoPT ends
+            self.pm._return_retry(7, [], [1], sleep=lambda s: None)
+            self.pm._closing = False
+            self.pm._lent[7] = ([], None)                        # lent again meanwhile
+            self.pm._return_retry(7, [], [1], sleep=lambda s: None)
+
+    def test_return_backoff_cfg(self):
+        self.cfg = {'parm_dev_backoff_max': 10}
+        self.assertEqual(Manager._return_backoff(4), ([1, 2, 5, 10, 10], True))
+        self.cfg = {'parm_dev_reconnect': False}
+        self.assertFalse(Manager._return_backoff(4)[1])
+
     def test_unknown_port(self):
         self.assertFalse(self.pm.lend_port(9))
         self.assertFalse(self.pm.return_port(9))
@@ -194,7 +249,13 @@ class FakeManager:
     def return_port(self, port_id):
         self.calls.append(('return', port_id))
         self.returned.set()
-        return True
+        return self.return_ok
+
+    return_ok = True
+    lent = ()
+
+    def is_lent(self, port_id):
+        return port_id in self.lent
 
 
 class FakeLine:
@@ -349,10 +410,65 @@ class TestSerialTarget(unittest.TestCase):
         self.assertNotIn(('return', 4), self.manager.calls)
 
 
+class TestStoppedSerial(unittest.TestCase):
+    """ PRIO 45d: configured serial KISS ports that do not run """
+    CFGS = {1: {'parm_PortTyp': 'KISSSER', 'parm_PortName': 'TNC', 'parm_PortParm': ('/dev/ttyS9', 9600)},
+            2: {'parm_PortTyp': 'KISSSER', 'parm_kiss_multi_ch': True, 'parm_kiss_multi_master': 1},
+            3: {'parm_PortTyp': 'KISSTCP'},
+            5: {'parm_PortTyp': 'KISSSER'},
+            6: {'parm_PortTyp': 'KISSSER'}}
+
+    def setUp(self):
+        self.manager = FakeManager()
+        self.manager.lent = (6,)
+        self.line = FakeLine()
+        self.handler = Handler({5: kiss_port(self.manager)})
+        self.handler.port_manager = self.manager
+        for target, name, kw in ((SerialTncTarget, '_open_serial', {'autospec': True,
+                                                                     'side_effect': lambda me: self.line}),
+                                 (POPT_CFG, 'get_port_CFGs', {'return_value': self.CFGS})):
+            p = mock.patch.object(target, name, **kw)
+            p.start()
+            self.addCleanup(p.stop)
+        self.model = TermModel(self.handler)
+
+    def test_offered(self):
+        found = find_targets(self.handler)
+        self.assertEqual(sorted(found), [1, 5])                  # no slave, no TCP, running once, not lent
+        self.assertTrue(found[1].stopped)
+        self.assertFalse(found[5].stopped)
+        self.assertEqual(found[1].label, ('t2e_term_port_stopped', (1, 'TNC')))
+        self.assertEqual(found[1].confirm_text(), ('t2e_term_stopped_ask', (1,)))
+        self.assertEqual(found[1]._param, ('/dev/ttyS9', 9600))
+
+    def _connect_and_leave(self):
+        self.model.connect(1)
+        self.model.target._worker.join(2)
+        self.model.poll()
+        self.assertEqual(self.manager.calls, [('lend', 1)])
+        self.model.disconnect()
+        self.assertTrue(self.manager.returned.wait(2))
+        for _ in range(100):
+            if self.model._returning is None or self.model._returning.return_message() is not None:
+                break
+            threading.Event().wait(0.01)
+        self.model.poll()
+
+    def test_return_failed_shown(self):
+        self.manager.return_ok = False
+        self._connect_and_leave()
+        self.assertEqual(self.model.message, ('t2e_term_return_failed', (1,)))
+
+    def test_return_ok_quiet(self):
+        self._connect_and_leave()
+        self.assertEqual(self.model.message, ('t2e_term_disconnected', ()))
+
+
 class TestTexts(unittest.TestCase):
     def test_every_language(self):
         from fnc.str_fnc import get_strTab
-        for key in ('t2e_term_lend_ask', 't2e_term_lending', 't2e_term_lend_failed', 't2e_term_serial_lost'):
+        for key in ('t2e_term_lend_ask', 't2e_term_lending', 't2e_term_lend_failed', 't2e_term_serial_lost',
+                    't2e_term_port_stopped', 't2e_term_stopped_ask', 't2e_term_return_failed'):
             texts = [get_strTab(key, lang) for lang in range(11)]
             self.assertTrue(all(texts), key)
             self.assertGreater(len(set(texts)), 8, key)
