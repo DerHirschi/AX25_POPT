@@ -25,6 +25,7 @@ import time
 from datetime import datetime
 
 from automation.gpio_actions import GpioFollowExecutor, rules_from_gpio_cfg
+from automation.plan_provider import RuleProvider
 from automation.rules import Facts, RuleEngine
 from automation.sensors import STORE, TEXT
 from cfg.log_helpers import Throttle, log_throttled
@@ -87,6 +88,9 @@ class AutomationManager:
             'aprs_beacon': self._exec_aprs_beacon,
             'automail': self._exec_automail,
         })
+        # PRIO 69 S3: rules with a time trigger as observe entries in the planner (display only)
+        self.plan_provider = RuleProvider(self.engine.rules, clock)
+        self.engine.on_result = self.plan_provider.on_result
 
     # ------------------------------------------------------------ rules
     def set_user_rules(self, rules):
@@ -114,8 +118,25 @@ class AutomationManager:
                 self._reload(gpio)
             except Exception as ex:             # a broken config must not stop the core loop
                 log_throttled(logger, logging.ERROR, 'automation_reload', LOG_TAG + f"reload: {ex}")
+            self._plan_sync()
+        elif self.plan_provider.planner is None:
+            self._plan_sync()
         self.engine.tick()
         self._pulse_tick()
+
+    def _plan_sync(self):
+        """ register at the planner of the scheduler tasker (once it exists), then keep it up to date """
+        try:
+            prov = self.plan_provider
+            if prov.planner is None:
+                tasker = getattr(self._get_ph(), 'get_scheduled_tasker', lambda: None)()
+                planner = getattr(tasker, 'get_planner', lambda: None)() if tasker is not None else None
+                if planner is None or not prov.attach(planner):
+                    return
+            prov.sync()
+        except Exception as ex:                 # the planner is display only: never stop the rules
+            log_throttled(logger, logging.ERROR, 'automation_planner', LOG_TAG + f"planner: {ex!r}",
+                          throttle=self._throttle)
 
     # ------------------------------------------------------------ alarms
     def set_alarm(self, name, value=True):
