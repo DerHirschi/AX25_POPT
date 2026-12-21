@@ -59,6 +59,7 @@ class TestHistory(unittest.TestCase):
         with ft_env(self.dl):
             self.send('DIDADIT')
             path = ft_history._path
+            self.assertTrue(ft_history.flush())         # written by the background writer (R22c NIT-2)
             with open(path, encoding='utf-8') as fh:
                 saved = json.load(fh)
             self.assertEqual(len(saved), 2)
@@ -88,6 +89,31 @@ class TestHistory(unittest.TestCase):
                 ft_history.record(object())         # logged, not raised
             self.send('Yapp')
             self.assertEqual(len(ft_history.entries()), 2)
+
+    def test_written_in_the_background(self):
+        # R22c NIT-2: the port thread only hands a copy over; JSON and disk happen in the writer thread
+        with ft_env(self.dl), mock.patch.object(ft_history, '_get_writer') as gw:
+            self.send('Yapp')
+            calls = gw.return_value.submit_producer.call_args_list
+            self.assertEqual(len(calls), 2)                     # one per transfer (RX and TX)
+            path, produce = calls[-1][0]
+            self.assertEqual(path, ft_history._path)
+            self.assertFalse(os.path.exists(path))              # nothing written in this thread
+            self.assertEqual(len(json.loads(produce().decode('utf-8'))), 2)
+
+    def test_long_path_kept_whole(self):
+        # R22c NIT-3: 'show file' needs the whole path; a path too long to keep is dropped, never cut
+        deep = os.path.join(self.base, *(['d' * 60] * 5))
+        self.assertGreater(len(deep), ft_history.MAX_FIELD)
+        self.assertEqual(ft_history._path_text(deep), deep)
+        self.assertEqual(ft_history._path_text('/x' * 3000), '')
+        self.assertEqual(ft_history._path_text('/tmp/a\x1b[31m'), '')
+        dl = os.path.join(deep, 'dl')
+        os.makedirs(dl)
+        with ft_env(dl):
+            self.send('Yapp')
+            rx = [e for e in ft_history.entries() if e['dir'] == 'RX'][0]
+        self.assertEqual(rx['path'], os.path.join(dl, 'src.bin'))
 
     def test_peer_text_is_cleaned(self):
         with ft_env(self.dl):

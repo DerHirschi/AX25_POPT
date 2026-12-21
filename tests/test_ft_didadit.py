@@ -841,6 +841,33 @@ class TestCheckThread(_Base):
         self.assertFalse(os.path.exists(os.path.join(self.dl, 'c.bin')))
         self.assertEqual([n for n in self.store() if n.endswith('.json')], [])    # half unpacked: no resume
 
+    def test_worker_that_does_not_stop_in_time(self):
+        # R22c NIT-4: the port thread waits only CHECK_STOP_S; the worker keeps the file and forgets it itself
+        hold = threading.Event()
+        self.addCleanup(hold.set)
+
+        def stuck(mode, rx_file, info, compressed):
+            hold.wait(5)                    # a long piece without a check point
+            mode._check_point()
+            return ''
+        with mock.patch.object(ftm.DidaditMODE, '_rx_check', stuck), ft_env(self.dl):
+            lb = FtLoopback()
+            ft, _md5 = self.start(lb, TEXT, gz=True)
+            mode = ft.class_protocol
+            thread, rx_file = mode._check_thread, mode.file
+            began = time.monotonic()
+            ft.ft_abort()
+            self.assertLess(time.monotonic() - began, 2.0)
+            self.assertTrue(thread.is_alive())
+            self.assertIsNone(mode.file)                        # nothing in the port thread touches it now
+            self.assertIsNotNone(rx_file._fh)
+            hold.set()
+            thread.join(5)
+            self.assertEqual(mode._check_result, 'cancelled')
+            self.assertIsNone(rx_file._fh)                      # closed by the worker
+        self.assertFalse(os.path.exists(os.path.join(self.dl, 'c.bin')))
+        self.assertEqual([n for n in self.store() if n.endswith('.json')], [])    # never continued
+
     def test_peer_abort_stops_worker(self):
         with ft_env(self.dl):
             lb = FtLoopback()

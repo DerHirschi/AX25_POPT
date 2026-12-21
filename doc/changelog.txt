@@ -926,12 +926,18 @@ Fixes:
   Nie gefragt wird: Bekannte Rufzeichen werden sofort angenommen, gesperrte Rufzeichen und zu große Dateien
   sofort abgelehnt. Ist der FT-Manager geschlossen, entscheidet wie bisher sofort die Ersatzregel „Wenn niemand
   antwortet“, auch für bekannte Rufzeichen: Steht sie auf „Nie“, werden auch diese abgelehnt. Die Leiste
-  über dem QSO-Fenster und das Blinken des Kanalknopfs folgen von DEV-GUI.
+  über dem QSO-Fenster und das Blinken des Kanalknopfs folgen von DEV-GUI. Achtung, sobald diese Leiste da ist:
+  Dann kann PoPT immer fragen, auch wenn der FT-Manager geschlossen ist. Bei „Nachfragen“ wartet jede
+  eingehende Datei (außer von bekannten oder gesperrten Rufzeichen) auf Ihre Antwort; ohne Antwort gilt nach
+  der Frist die Ersatzregel. Wer das nicht möchte, stellt die Annahme auf „Nur bekannte Rufzeichen“ oder „Immer“.
 - Dateiübertragung, Verlauf: Jede Übertragung bekommt einen Eintrag mit Ergebnis (fertig, abgelehnt mit Grund,
   abgebrochen, Fehler) in data/ft_history.json, höchstens history_max (200) Einträge und history_days (30) Tage.
   Der Reiter „Verlauf“ im FT-Manager zeigt ihn: Datei zeigen, abgelehntes Rufzeichen freigeben, Verlauf leeren
   (die Dateien bleiben). Der Reiter „Freigaben“ zeigt, ob Dateibereich und Uploads an sind, und die Uploads in
-  der Quarantäne (löschen, Ordner öffnen).
+  der Quarantäne (löschen, Ordner öffnen). Der Grund steht in der Sprache der Oberfläche; ein Text der
+  Gegenstelle bleibt, wie er kam (der englische Originaltext steht im Log). Größen zeigen alle FT-Fenster gleich:
+  Bytes, ab 1 KiB in KiB, ab 1 MiB in MiB. Die Spalten sind mindestens so breit wie ihr längster Text, auch in
+  anderen Sprachen. Der Verlauf wird im Hintergrund gespeichert und hält den ganzen Pfad der Datei.
 - Datei senden: Mehrere Dateien auf einmal. „Automatisch“ wählt DIDADIT, wenn die Gegenstelle es in ihrer
   Kennung meldet, sonst AutoBIN. Das Fenster zeigt eine grobe Dauer aus der Baudrate des Ports. Die Dateien
   gehen immer an die Verbindung, die beim Öffnen des Fensters gewählt war.

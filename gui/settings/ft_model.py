@@ -35,7 +35,7 @@ GROUPS = {
         ('rx_max_size_kb', 'int', 'ft_unit_kib'),
         ('rx_batch_max_files', 'int', None),
         ('rx_batch_max_kb', 'int', 'ft_unit_kib'),
-        ('rx_min_free_mb', 'int', 'ft_unit_mb'),
+        ('rx_min_free_mb', 'int', 'ft_unit_mib'),
         ('rx_part_keep_days', 'int', 'ft_unit_days'),
         ('rx_part_max', 'int', None),
         ('rx_resume', 'bool', None),

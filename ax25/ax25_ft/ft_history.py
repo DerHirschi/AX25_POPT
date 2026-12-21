@@ -3,28 +3,35 @@ History of file transfers (DEV-FileTransfer S6, SKIZZE_FT_GUI section 1 'Verlauf
 their result, kept in data/ft_history.json (local data, never exported). At most ft_cfg history_max entries
 (default 200) and none older than history_days (default 30).
 
-    record(ft)      core thread, FileTransport.ft_end: one entry per transfer (never raises)
+    record(ft)      core thread, FileTransport.ft_end: one entry per transfer (never raises); the file is
+                    written by a background writer (cfg_writer.BackgroundFileWriter), never in the port thread
     entries()       any thread: list of dict copies, newest first (GUI reads this)
     clear()         operator: empty the history
+    flush(timeout)  wait until the file is written (tests, shutdown: also registered with atexit)
 
 Entry: time, start, dir 'RX'/'TX', call, direct (call checked: L2), name, proto, size, bytes, result
 ('DONE', 'REFUSED', 'ABORT', 'ERROR'), reason, port_id, ch, path (RX: the stored file, '' if none).
 """
+import atexit
 import json
 import os
 import threading
 import time
 
+from cfg.cfg_writer import BackgroundFileWriter
 from cfg.constant import CFG_data_path
 from cfg.logger_config import logger
 from cfg.log_helpers import safe_text
 
 HISTORY_FILE = os.path.join(CFG_data_path, 'ft_history.json')
 MAX_FIELD = 200             # characters of a text field (names, reasons of a peer)
+MAX_PATH = 4096             # a longer stored path is dropped ('show file' off), never cut (R22c NIT-3)
+FLUSH_EXIT_S = 2.0
 
 _lock = threading.Lock()
 _entries = None             # list, newest last; loaded on first use
 _path = HISTORY_FILE
+_writer = None              # BackgroundFileWriter, created on the first save
 
 
 def _cfg() -> dict:
@@ -39,6 +46,14 @@ def _text(value) -> str:
     return safe_text(str(value or ''))[:MAX_FIELD]
 
 
+def _path_text(value) -> str:
+    """ the stored file as it is (our own path): never cut, a path that would need it is dropped """
+    path = str(value or '')
+    if len(path) > MAX_PATH or not path.isprintable():
+        return ''
+    return path
+
+
 def _load() -> list:
     try:
         with open(_path, 'r', encoding='utf-8') as fh:
@@ -51,15 +66,30 @@ def _load() -> list:
     return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
 
 
+def _get_writer() -> BackgroundFileWriter:
+    global _writer
+    if _writer is None:
+        _writer = BackgroundFileWriter('FT-History')
+        atexit.register(flush, FLUSH_EXIT_S)
+    return _writer
+
+
 def _save(entries: list):
-    tmp = _path + '.tmp'
+    """ hand a copy to the background writer (R22c NIT-2): JSON and disk in its thread, not in the port thread """
+    path, data = _path, list(entries)
+
+    def produce():
+        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+        return json.dumps(data, ensure_ascii=False).encode('utf-8')
     try:
-        os.makedirs(os.path.dirname(_path) or '.', exist_ok=True)
-        with open(tmp, 'w', encoding='utf-8') as fh:
-            json.dump(entries, fh, ensure_ascii=False)
-        os.replace(tmp, _path)
-    except OSError as ex:
-        logger.warning(f"FT: history not saved: {ex!r}")
+        _get_writer().submit_producer(path, produce)
+    except RuntimeError as ex:          # writer stopped (shutdown)
+        logger.warning(f"FT: history not saved: {ex}")
+
+
+def flush(timeout: float = 5.0) -> bool:
+    """ wait until the history file is written; True if nothing is pending """
+    return _writer.flush(timeout) if _writer is not None else True
 
 
 def _prune(entries: list, cfg: dict) -> list:
@@ -111,7 +141,7 @@ def _entry(ft) -> dict:
                 name=_text(ft.param_filename), proto=_text(ft.param_protocol), size=int(ft.raw_data_len or 0),
                 bytes=int(done), result=result, reason=_text(reason),
                 port_id=int(getattr(conn, 'port_id', -1) if getattr(conn, 'port_id', None) is not None else -1),
-                ch=int(getattr(conn, 'ch_index', 0) or 0), path=_text(path))
+                ch=int(getattr(conn, 'ch_index', 0) or 0), path=_path_text(path))
 
 
 def record(ft):
@@ -141,6 +171,7 @@ def clear():
 def use_file(path: str):
     """ tests: another history file (and forget the loaded entries) """
     global _path, _entries
+    flush()
     with _lock:
         _path = path
         _entries = None
