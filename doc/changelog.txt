@@ -502,6 +502,10 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- Digi: Drei Logzeilen kamen bei jedem Frame, solange die Konfiguration nicht passt oder eine fremde Station
+  es auslöst: „UI: no sending port“, „UI: not in the path“ sowie „no onward link“ mit der Meldung an den
+  Anrufer. Jetzt höchstens einmal pro Minute je Digi und Port, mit der Zahl der unterdrückten Zeilen. Die
+  Zähler zählen weiter jedes Frame.
 - AX.25, Funkverhalten geändert (Testnetz, KISS-TCP-Port zu TNN): Bestätigungen kamen erst nach ~3,5 s, der
   UA erst nach 1,2 s, und TNN wiederholte jedes Frame mehrfach. Ursachen und Änderungen:
   - Nach jedem Empfang wartete der Port parm_TXD (400 ms) und begann bei jeder Wiederholung der Gegenstelle

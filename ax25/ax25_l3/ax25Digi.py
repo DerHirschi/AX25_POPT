@@ -1,6 +1,8 @@
+import logging
 import time
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 
 
 DIGI_RNR_FRAMES_FACTOR = 2      # RNR when more than 2 x MaxFrame frames wait (digi_cfg 'rnr_frames_factor')
@@ -293,13 +295,17 @@ class AX25DigiConnection:
             return
         port = self._port_handler.port_manager.get_port_by_id(tx_port_id)
         if not port:
-            logger.warning(f"{self._tag}UI: no sending port {tx_port_id} (SSID {self._digi_ssid})")
+            # once a minute per digi and port: comes with every UI while the config is wrong (DEV-Logs F1)
+            log_throttled(logger, logging.WARNING, ('digi_no_port', str(self._digi_call), tx_port_id),
+                          f"{self._tag}UI: no sending port {tx_port_id} (SSID {self._digi_ssid})")
             self._count('no_port')
             return
         # set our H bit and encode: before, the UI went out unchanged and receivers took it as not
         # repeated (PRIO 38 D2/M4)
         if not ax25_frame.digi_check_and_encode(call=str(self._digi_call), h_bit_enc=True):
-            logger.warning(f"{self._tag}UI: not in the path, not digipeated")
+            # foreign stations can cause it with every frame (DEV-Logs F2)
+            log_throttled(logger, logging.WARNING, ('digi_not_in_path', str(self._digi_call)),
+                          f"{self._tag}UI: not in the path, not digipeated")
             return
         port.add_frame_to_digiBuff(ax25_frame)
 
@@ -343,8 +349,13 @@ class AX25DigiConnection:
         if count is not None:
             count(key)
 
+    def _rx_port_id(self):
+        return getattr(self._rx_port, 'port_id', None)
+
     def _fail_setup(self, reason: str):
-        logger.error(f"{self._tag}no onward link: {reason}")
+        # every SABM of the caller comes here while the config is wrong (DEV-Logs F3)
+        log_throttled(logger, logging.ERROR, ('digi_setup', str(self._digi_call), self._rx_port_id()),
+                      f"{self._tag}no onward link: {reason}")
         self._state = 2
         self._fail_to_caller(reason=reason)
 
@@ -371,8 +382,9 @@ class AX25DigiConnection:
         setup - the onward link failed, or the caller was quiet for last_rx_fail_sec while it still tried.
         Before: no answer, the caller only stopped by its own N2. digi_cfg 'digi_dm_on_fail' (default on). """
         reason = reason or getattr(self._tx_conn, 'l2_end_reason', '') or 'gone'
-        logger.info(f"{self._tag}onward link to {self._ax25_conf.get('to_call_str', '')} "
-                    f"failed ({reason}), DM to caller: {self._conf_dm_on_fail}")
+        log_throttled(logger, logging.INFO, ('digi_fail', str(self._digi_call), self._rx_port_id()),
+                      f"{self._tag}onward link to {self._ax25_conf.get('to_call_str', '')} "
+                      f"failed ({reason}), DM to caller: {self._conf_dm_on_fail}")
         if self._conf_dm_on_fail and self._rx_conn:
             try:
                 frame = self._rx_conn._get_new_ax25frame()      # return path of the caller, via us
