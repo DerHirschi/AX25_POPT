@@ -62,3 +62,15 @@ def feed(gui_root, conn, kind: str, data):
     except Exception as ex:      # noqa: BLE001 - must not break the QSO output
         from cfg.logger_config import logger
         logger.warning(f"Box mail: observer failed: {ex!r}")
+
+
+def tick(gui_root):
+    """ settles finished reads also while the side tab is hidden (side frame tasker) """
+    hub = getattr(gui_root, '_boxmail_hub', None)
+    if hub is None:
+        return
+    try:
+        hub.observer.tick()
+    except Exception as ex:      # noqa: BLE001 - must not break the side frame tasker
+        from cfg.logger_config import logger
+        logger.warning(f"Box mail: tick failed: {ex!r}")

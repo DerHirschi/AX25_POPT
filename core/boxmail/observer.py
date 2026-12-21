@@ -15,6 +15,7 @@ from core.boxmail.store import MAX_MSG_BYTES
 
 MIN_INCOMPLETE_LINES = 3     # an unfinished answer shorter than this (e.g. 'not found') is not kept
 READ_TIMEOUT = 180.0          # s, an 'R n' answer that takes longer is stored as incomplete
+END_SETTLE = 3.0              # s after the end marker: a later marker with the same number wins (quoted mail)
 MAX_LIST_ROWS = 2000          # rows of one list block
 _READ_CMD = re.compile(r'^\s*[Rr]\s+(\d{1,9})\s*$')
 
@@ -25,7 +26,8 @@ def box_key(call: str) -> str:
 
 
 class _Chan:
-    __slots__ = ('own', 'box', 'rest', 'fmt', 'rows', 'read_nr', 'read_lines', 'read_bytes', 'read_t0')
+    __slots__ = ('own', 'box', 'rest', 'fmt', 'rows', 'read_nr', 'read_lines', 'read_bytes', 'read_t0',
+                 'read_end_at', 'read_end_t')
 
     def __init__(self, own, box):
         self.own, self.box = own, box
@@ -36,6 +38,8 @@ class _Chan:
         self.read_lines = []
         self.read_bytes = 0
         self.read_t0 = 0.0
+        self.read_end_at = None     # number of text lines before the last end marker seen
+        self.read_end_t = 0.0
 
 
 class BoxMailObserver:
@@ -84,6 +88,7 @@ class BoxMailObserver:
             if m:
                 ch.read_nr = int(m.group(1))
                 ch.read_lines, ch.read_bytes, ch.read_t0 = [], 0, self._clock()
+                ch.read_end_at = None
 
     def close(self, key):
         """ the connection is gone: keep what was seen """
@@ -103,7 +108,9 @@ class BoxMailObserver:
         if ch.read_nr is not None:
             for fmt in FORMATS.values():
                 if fmt.read_end(line) == ch.read_nr:
-                    self._finish_read(ch, complete=True)
+                    # the last marker with this number counts: a quoted mail may carry one (DEV-BBS hint)
+                    ch.read_end_at, ch.read_end_t = len(ch.read_lines), self._clock()
+                    ch.read_lines.append(line)
                     return
             ch.read_lines.append(line)
             ch.read_bytes += len(line) + 1
@@ -136,12 +143,20 @@ class BoxMailObserver:
             self._changed(ch)
 
     def _check_read_timeout(self, ch: _Chan):
-        if ch.read_nr is not None and self._clock() - ch.read_t0 > READ_TIMEOUT:
+        if ch.read_nr is None:
+            return
+        now = self._clock()
+        if ch.read_end_at is not None and now - ch.read_end_t > END_SETTLE:
+            self._finish_read(ch, complete=True)
+        elif now - ch.read_t0 > READ_TIMEOUT:
             self._finish_read(ch, complete=False)
 
     def _finish_read(self, ch: _Chan, complete: bool):
+        """ with an end marker seen, the text up to the last one is complete, whatever ends the reading """
         nr, lines = ch.read_nr, ch.read_lines
-        ch.read_nr, ch.read_lines, ch.read_bytes = None, [], 0
+        if ch.read_end_at is not None:
+            lines, complete = lines[:ch.read_end_at], True
+        ch.read_nr, ch.read_lines, ch.read_bytes, ch.read_end_at = None, [], 0, None
         while lines and not lines[0].strip():
             lines.pop(0)
         while lines and not lines[-1].strip():

@@ -20,6 +20,7 @@ from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.status_view import RoutingStatusView
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
+from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
 from sound.popt_sound import SOUND
 
@@ -903,6 +904,7 @@ class SideTabbedFrame:
                 pass
 
     def tasker(self):
+        boxmail_tick(self._root_class)          # box mail: a finished 'R n' is kept also with the tab hidden
         try:
             ind = self._tabControl.index(self._tabControl.select())
         except TclError:

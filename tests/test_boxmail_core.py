@@ -11,7 +11,7 @@ import unittest
 from cfg.string_tab import STR_TABLE
 from core.boxmail import store as st
 from core.boxmail.formats import FORMATS, ListRow
-from core.boxmail.observer import BoxMailObserver, READ_TIMEOUT, box_key
+from core.boxmail.observer import BoxMailObserver, END_SETTLE, READ_TIMEOUT, box_key
 
 POPT = FORMATS['popt']
 RULE = "===== ==== ====== ====== ====== ====== ====/==== ======"
@@ -115,9 +115,15 @@ def popt_read(nr, body='Hello\rsecond line'):
 
 
 class TestObserverRead(_Base):
+    def settle(self):
+        self.now[0] += END_SETTLE + 1
+        self.obs.tick()
+
     def test_read_complete(self):
         self.obs.feed_tx(1, 'MD1USR', 'MD1BBS', 'R 12\r')
         self.obs.feed_rx(1, 'MD1USR', 'MD1BBS', popt_read(12))
+        self.assertEqual(self.store.read_msg('MD1BBS', 12), '')       # waits for a later marker
+        self.settle()
         text = self.store.read_msg('MD1BBS', 12)
         self.assertIn('From         : MD2ABC@MD1BBS\n', text)
         self.assertTrue(text.endswith('second line\n'))
@@ -132,6 +138,17 @@ class TestObserverRead(_Base):
         self.obs.feed_tx(1, 'MD1USR', 'MD1BBS', 'L')                 # next command: incomplete
         self.assertIn('Message #    : 6', self.store.read_msg('MD1BBS', 5))
         self.assertFalse(self.store.rows('MD1BBS')[5]['complete'])
+
+    def test_quoted_marker_last_wins(self):
+        foot = STR_TABLE['box_msg_foter'][0].format(12, 'MD2ABC', 'MD1USR', '12_MD1BBS')
+        quoted = 'my answer\r> old mail' + foot + '> quoted end\rbye'
+        self.obs.feed_tx(1, 'MD1USR', 'MD1BBS', 'R 12')
+        self.obs.feed_rx(1, 'MD1USR', 'MD1BBS', popt_read(12, body=quoted))
+        self.obs.feed_tx(1, 'MD1USR', 'MD1BBS', 'L')          # next command ends the settling at once
+        text = self.store.read_msg('MD1BBS', 12)
+        self.assertIn('> quoted end\nbye\n', text)
+        self.assertNotIn('End of message', text)
+        self.assertTrue(self.store.rows('MD1BBS')[12]['complete'])
 
     def test_not_found_is_not_kept(self):
         self.obs.feed_tx(1, 'MD1USR', 'MD1BBS', 'R 99')
@@ -150,6 +167,7 @@ class TestObserverRead(_Base):
         self.obs.feed_tx(1, 'MD1USR', 'MD1BBS', 'R 12')
         self.obs.feed_rx(2, 'MD1USR', 'MD2BBS', popt_list(ROWS))
         self.obs.feed_rx(1, 'MD1USR', 'MD1BBS', popt_read(12))
+        self.settle()
         self.assertEqual(len(self.store.rows('MD2BBS')), 3)
         self.assertTrue(self.store.rows('MD1BBS')[12]['complete'])
 

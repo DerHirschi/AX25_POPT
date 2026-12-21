@@ -56,6 +56,14 @@ class TestHook(_Base):
         bad = NS(user_db_ent=None)               # no calls, no channel: logged, QSO output goes on
         hook.feed(self.root_ns, bad, 'RX', b'x\r')
 
+    def test_tick_settles_with_tab_hidden(self):
+        hook.feed(self.root_ns, self.conn, 'TX', b'R 12\r')
+        hook.feed(self.root_ns, self.conn, 'RX', popt_read(12).encode())
+        self.hub.observer._clock = lambda: 1e12
+        hook.tick(self.root_ns)
+        hook.tick(NS())                                  # no hub yet: nothing happens
+        self.assertTrue(self._store('MD1USR').rows('MD1BBS')[12]['complete'])
+
     def test_not_bytes_ignored(self):
         hook.feed(self.root_ns, self.conn, 'RX', 'text')
 
@@ -75,6 +83,7 @@ class TestHook(_Base):
         self.conn.rx_tx_buf_guiData = NS(buffer_read_all=lambda: [('TX', b'R 12\r'),
                                                                   ('RX', popt_read(12).encode())])
         frame._update_qso_spooler(self.conn)
+        self.hub.observer.close(1)                    # connection gone: the read with its end marker is kept
         self.assertEqual([c[0] for c in calls], ['tx', 'rx'])
         self.assertTrue(self._store('MD1USR').rows('MD1BBS')[12]['complete'])
 
@@ -160,6 +169,7 @@ class TestView(_Base):
         self.assertEqual(self.conn.sent, [b'R 12\r'])
         hook.feed(self.root_ns, self.conn, 'TX', self.conn.sent[0])  # TX echo, as the spooler gives it
         hook.feed(self.root_ns, self.conn, 'RX', popt_read(12).encode('CP437'))
+        self.hub.observer._clock = lambda: 1e12        # end marker settled
         self._tick()
         self.assertEqual(self.view._tree.selection(), ('12',))
         self.assertIn('✓', self.view._tree.item('12', 'values')[1])
