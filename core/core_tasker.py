@@ -42,6 +42,7 @@ class PoPTCoreTasker:
         self._parm_save_data_task_timer = guiCfg.get('param_autosave', 60)  # min
         self._get_save_data_task_timer  = lambda: time.time() + self._parm_save_data_task_timer * 60
         self._save_data_task_timer      = self._get_save_data_task_timer()
+        self._autosave_last             = None      # (ts, 'ok'|'error', reason) for plan_status()
 
         self._tasker_q = ListBuffer()     # must exist before the non-GUI tasker thread starts
         self._last_tick     = None        # monotonic time of the last popt_core_task() run (is_ticking)
@@ -263,8 +264,23 @@ class PoPTCoreTasker:
         if time.time() < self._save_data_task_timer:
             return
         logger.info("Core-Tasker: Autosave all Data")
-        self._popt_handler.save_popt_data()
+        try:
+            self._popt_handler.save_popt_data()
+        except Exception as ex:
+            self._autosave_last = (time.time(), 'error', repr(ex)[:120])
+            raise                   # the tasker logs it as before
+        self._autosave_last = (time.time(), 'ok', '')
         self.set_parm_autosave()
+
+    def plan_status(self) -> list:
+        """ PRIO 69 S3 (schedule/plan_observe.py): the autosave for the planner view; cheap, never blocks """
+        minutes = self._parm_save_data_task_timer
+        on = bool(self._save_data_task_timer) and bool(minutes)
+        last = self._autosave_last
+        return [dict(eid='job:autosave', title='Autosave',
+                     next_due=self._save_data_task_timer if on else None,
+                     rule_text=f'alle {minutes} min', note='' if on else 'aus', enabled=on, port_ids=(),
+                     last=[dict(ts=last[0], result=last[1], reason=last[2])] if last else [])]
 
     def set_parm_autosave(self):
         guiCfg = POPT_CFG.load_guiPARM_main()
