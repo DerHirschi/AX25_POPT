@@ -8,6 +8,7 @@ CLI command SEC: view and control of the security system (core/security).
     SEC CALL <call> I|R [port|*] [min]  SEC CALL <call> - [port|*]
     SEC WAITS   login waits after failed logins      SEC UNLOCK <call> [service]
     SEC NOTICES open notices (C2)                    SEC ACK <id>|ALL
+    SEC OWNCALL own calls heard from foreign paths (O1, measuring)
 
 The output shows IP addresses of other users: every SEC command needs the security sysop
 (SYS login, or the user right 'security_sysop' / 'all'). Views come from the published
@@ -26,7 +27,7 @@ def _is_number(word: str) -> bool:
     """ Plain ASCII digits only ('²'.isdigit() is True, int('²') fails - review S11). """
     return bool(word) and word.isascii() and word.isdecimal() and len(word) <= 9
 
-SUB_CMDS = ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'RULES', 'WAITS', 'NOTICES', 'UNLOCK', 'ACK', 'BAN', 'BAN!', 'UNBAN', 'CALL', 'HELP', '?')
+SUB_CMDS = ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'RULES', 'WAITS', 'NOTICES', 'OWNCALL', 'UNLOCK', 'ACK', 'BAN', 'BAN!', 'UNBAN', 'CALL', 'HELP', '?')
 
 
 class CliCmdSecurity(CliModulBase):
@@ -107,6 +108,8 @@ class CliCmdSecurity(CliModulBase):
             return self._unlock(sec, args, snap)
         if sub == 'NOTICES':
             return cli_view.show_notices(snap)
+        if sub == 'OWNCALL':
+            return cli_view.show_own_calls(snap)
         if sub == 'ACK':
             return self._ack(sec, args, snap)
         if sub == 'RULES':

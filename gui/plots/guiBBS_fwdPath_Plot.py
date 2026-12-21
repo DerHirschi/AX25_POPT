@@ -20,8 +20,7 @@ from fnc.str_fnc import convert_str_to_datetime
 #import matplotlib
 
 #matplotlib.use('Agg')
-#from matplotlib import pyplot as plt
-from gui import plt
+from matplotlib.figure import Figure
 
 DEFAULT_COUNTRY_CFG = {
     'DEU': ((51.0, 9.6), 1.2, 'red'),
@@ -140,7 +139,9 @@ class FwdGraph(tk.Toplevel):
         g_frame = tk.Frame(self)
         g_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        self._fig, self._plot1 = plt.subplots()
+        # PRIO 28 G2: a plain Figure, not registered in pyplot (freed with the window)
+        self._fig = Figure()
+        self._plot1 = self._fig.add_subplot(111)
         self._plot2 = self._plot1.twinx()
         self._fig.subplots_adjust(top=1.00, bottom=0.00, left=0.00, right=1.00, hspace=0.00)
         self._canvas = FigureCanvasTkAgg(self._fig, master=g_frame)
@@ -482,7 +483,9 @@ class FwdGraph(tk.Toplevel):
         self._plot2.clear()
         self._g.clear()
         self._fig.clear()
-        plt.close(self._fig)
         self._canvas.get_tk_widget().destroy()
         self._root_win.toplevel_manager.fwd_Path_plot_win = None
         self.destroy()
+
+    # PRIO 28 G4: 'close all windows' (ToplevelManager) calls destroy_win
+    destroy_win = _destroy_plot

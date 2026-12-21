@@ -12,11 +12,13 @@ after `retention_days` (user decision 10: 360 days). Reading (load_range) is blo
 callers run it in a worker, never in the Tk thread or a port thread.
 """
 import json
+import logging
 import os
 import queue
 import threading
 import time
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 MAX_EVENT_LINES_DAY = 100000    # event records per day (~15 MB) - flood of spoofed source IPs (review S4)
@@ -86,7 +88,7 @@ class SecurityStore:
             return True
         except OSError as ex:
             self.errors += 1
-            logger.error(f'Security: saving bans failed: {ex}')
+            log_throttled(logger, logging.ERROR, ('sec_store', 'bans'), f'Security: saving bans failed: {ex}')
             return False
 
     # ------------------------------------------------------------------ archive (writer thread)
@@ -163,7 +165,8 @@ class SecurityStore:
                 self.written += len(lines)
         except OSError as ex:
             self.errors += 1
-            logger.error(f'Security: archive write to {self.path} failed: {ex}')
+            log_throttled(logger, logging.ERROR, ('sec_store', 'write'),
+                          f'Security: archive write to {self.path} failed: {ex}')
 
     def cleanup(self, now=None):
         """ Delete month files whose month ended more than retention_days ago. """
