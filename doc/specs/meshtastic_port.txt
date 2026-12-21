@@ -52,6 +52,9 @@ Dateien
 
   Schlüssel          Standard  Grenzen       Bedeutung
   conn               tcp       tcp|serial
+  driver             library   library|builtin  Python-Paket meshtastic oder eigener Code
+                                           (§10, MS3a: wählbar; Standard builtin erst
+                                           mit MS3b nach Lese- und Sendetest am Gerät)
   mode               ui        ui            Phase 1: nur UI
   ax25_portnum       private   private|text  PRIVATE_APP (256) oder TEXT_MESSAGE_APP (1)
   channel_index      0         0..7          Mesh-Kanal für AX.25 und Brücke
@@ -240,7 +243,7 @@ Dateien
                nicht.
 
 
-10. Eigener Meshtastic-Code ohne Lib (MS1/MS2, noch nicht wählbar)
+10. Eigener Meshtastic-Code ohne Lib (MS1/MS2, wählbar seit MS3a)
 ══════════════════════════════════════════════════════════════════════════
 
   Quelle: nur Schnittstellenfakten (Feldnummern, Aufbau, Rahmen) aus
@@ -266,7 +269,10 @@ Dateien
 
   Am Gerät noch zu prüfen (Lesetest beim Nutzer, vor MS3): Paket ohne
   'from', Heartbeat-Abstand seriell, Baudrate, Debug-Text beim Öffnen.
-  MS3: Auswahl builtin/library im Port, eigener Code als Standard.
+  MS3a: Option driver = builtin im Port (GUI: Treiber „PoPT (eingebaut,
+  Test)“); dann prüft der Port die Lib nicht, mesh_status() zeigt
+  driver und die Gerätezähler als dev_*. MS3b (nach Lese- und Sendetest
+  des Nutzers): builtin wird Standard, auch für bestehende Ports.
 
   Herkunft der Feldnummern (nur Quellenangabe; keine .proto im Repo,
   nichts davon kopiert oder generiert, abgerufen 2026-12-20):

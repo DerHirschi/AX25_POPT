@@ -78,6 +78,46 @@ class TestShutdownCoordinator(unittest.TestCase):
         self.assertNotIn(('force', None), ok.calls)
         self.assertTrue(any(e['phase'] == 'force' and e['step'] == 'hang' for e in events))
 
+    def test_own_deadline_per_step(self):
+        # PRIO 34: 'disconnect_all' brings its own limit (10 s), the others keep 5 s
+        slow = _Step('disconnect_all', done_after=8.0)
+        slow.deadline = 10.0
+        hang = _Step('hang', done_after=None)
+        co, clock, events = self._coord(slow, hang)
+        res = co.run()
+        self.assertEqual(res['done'], ['disconnect_all'])
+        self.assertEqual(res['forced'], ['hang'])
+        self.assertAlmostEqual(clock.t, 8.0)
+        force = [e for e in events if e['phase'] == 'force']
+        self.assertEqual([e['step'] for e in force], ['hang'])
+        begin = {e['step']: e['remaining'] for e in events if e['phase'] == 'begin'}
+        self.assertEqual(begin, {'disconnect_all': 10.0, 'hang': 5.0})
+
+    def test_own_deadline_forced_late(self):
+        slow = _Step('disconnect_all', done_after=None)
+        slow.deadline = 10.0
+        co, clock, _events = self._coord(slow)
+        res = co.run()
+        self.assertEqual(res['forced'], ['disconnect_all'])
+        self.assertAlmostEqual(clock.t, 10.0)
+
+    def test_deadline_zero_forces_at_once(self):
+        now = _Step('disconnect_all', done_after=None)
+        now.deadline = 0
+        co, clock, _events = self._coord(now)
+        res = co.run()
+        self.assertEqual(res['forced'], ['disconnect_all'])
+        self.assertEqual(clock.t, 0.0)
+
+    def test_invalid_deadline_uses_default(self):
+        bad = _Step('x', done_after=None)
+        bad.deadline = 'soon'
+        co, clock, _events = self._coord(bad)
+        from core import shutdown_steps
+        with self.assertLogs(shutdown_steps.logger, 'ERROR'):
+            co.run()
+        self.assertAlmostEqual(clock.t, 5.0)
+
     def test_failing_step_and_listener_do_not_stop(self):
         class Bad(ShutdownStep):
             name = 'bad'

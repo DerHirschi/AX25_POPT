@@ -137,6 +137,24 @@ class TestPortLocal(unittest.TestCase):
         self.sock = socket.create_connection(self.port.transport.local_address, timeout=2)
         self.assertTrue(self.loop(lambda: self.port.transport.connected))
 
+    def test_tcp_client_faster_than_takeover(self):
+        """ review R21a NIT-2: a TCP client accepted between attach_local's check and 'suspended' keeps the
+        port; the window is told 'in use' instead of sharing it """
+        lt, _ = self.port.attach_local()
+        self.port.transport.suspended = False           # as if _accept had read 'suspended' just before
+        self.sock = socket.create_connection(self.port.transport.local_address, timeout=2)
+        end = time.monotonic() + 2
+        while time.monotonic() < end and self.port.transport.client is None:
+            self.port.transport.poll(0.01)
+        self.assertIsNotNone(self.port.transport.client)
+        self.port._rx()
+        self.assertTrue(lt.closed)
+        self.assertEqual(lt.busy_with, 'tcp 127.0.0.1')
+        self.assertFalse(lt.connected)
+        self.assertEqual(self.port.occupant(), 'tcp 127.0.0.1')
+        self.assertTrue(self.port.session.client)
+        self.assertFalse(self.port.transport.suspended)
+
     def test_port_close_closes_window_transport(self):
         lt, _ = self.port.attach_local()
         self.loop(lambda: lt.connected)

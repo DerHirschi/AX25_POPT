@@ -595,6 +595,7 @@ class LocalTransport(BaseTransport):
         self._lock = threading.Lock()
         self.out_dropped = 0
         self.closed = False
+        self.busy_with = ''         # set when the port refused it after all (an external client was faster)
 
     # GUI thread
     def send(self, data: bytes) -> bool:

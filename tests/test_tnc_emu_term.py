@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 
 import cli  # noqa: F401  import order (circular imports in PoPT)
-from gui.tnc_term.term_model import TermDecoder, History, TermModel, refused_command, MAX_LINES
+from gui.tnc_term.term_model import TermDecoder, History, TermModel, refused_command, refused_line, MAX_LINES
 from tests.test_tnc_emu_port import PORT_ID, setup_port_cfg, make_handler
 
 
@@ -31,6 +31,14 @@ class TestHistory(unittest.TestCase):
 
 
 class TestRefused(unittest.TestCase):
+    def test_esc_inside_pasted_text(self):
+        """ review R21a/R22a SOLL-1: TF starts a command at any ESC of a line, not only at its start """
+        self.assertEqual(refused_line('hallo\x1bJHOST1'), 't2e_term_no_host')
+        self.assertEqual(refused_line('\x1bjhost 1'), 't2e_term_no_host')
+        self.assertEqual(refused_line('x\x1bI MD1ABC\x1b@K'), 't2e_term_no_kiss')
+        self.assertEqual(refused_line('JHOST1'), '')                  # plain text without ESC: data, harmless
+        self.assertEqual(refused_line('\x1bI MD1ABC'), '')
+
     def test_host_and_kiss_refused(self):
         for line in ('JHOST1', 'jhost 1', ' JHOST01', '@K', '@k'):
             self.assertTrue(refused_command(line), line)
@@ -88,6 +96,16 @@ class TestModelOnPort(unittest.TestCase):
         self.assertEqual(self.model.channel(), 2)
         self.assertEqual(self.model.history.prev(), '\x1bI MD1XYZ')
 
+    def test_pasted_esc_jhost_refused(self):
+        """ the bypass from review R21a: ESC JHOST1 pasted into a text line """
+        self.model.connect(PORT_ID)
+        self.run_port(lambda t: 'Channel' in t)
+        self.assertFalse(self.model.send_line('\x1bJHOST1'))
+        self.assertFalse(self.model.send_line('I MD1ABC\x1bJHOST1', command=True))
+        self.assertEqual(self.model.message, ('t2e_term_no_host', ()))
+        self.run_port(lambda t: False, 0.2)
+        self.assertEqual(self.port.session.mode, 'terminal')
+
     def test_jhost_refused_input_kept(self):
         self.model.connect(PORT_ID)
         self.assertFalse(self.model.send_line('JHOST1', command=True))
@@ -118,6 +136,16 @@ class TestModelOnPort(unittest.TestCase):
         self.model.poll()
         self.assertFalse(self.model.connected)
         self.assertEqual(self.model.message, ('t2e_term_closed', (PORT_ID,)))
+
+    def test_refused_at_takeover_shows_busy(self):
+        """ review R21a NIT-2: the port refused the window after all (a TCP client was faster) """
+        self.model.connect(PORT_ID)
+        local = self.model._local
+        local.busy_with = 'tcp 127.0.0.1'
+        local.close()
+        self.model.poll()
+        self.assertFalse(self.model.connected)
+        self.assertEqual(self.model.message, ('t2e_term_busy', (PORT_ID, 'tcp 127.0.0.1')))
 
     def test_disconnect_frees_port(self):
         self.model.connect(PORT_ID)
@@ -180,10 +208,31 @@ class TestWindow(unittest.TestCase):
         self.assertLessEqual(int(win._text.index('end-1c').split('.')[0]), MAX_LINES + 1)
         win.destroy_win()
         self.assertIsNone(self.manager.tnc_term_win)
+        self.assert_port_free()
+
+    def assert_port_free(self):
         end = time.monotonic() + 2
         while time.monotonic() < end and self.port.occupant():
             self.port._rx()
         self.assertEqual(self.port.occupant(), '')
+
+    def test_no_widget_work_without_change(self):
+        """ review GUI>TNC-2 SOLL: polling does not rebuild the channel list while nothing changed """
+        from gui.tnc_term.term_win import open_tnc_term
+        win = open_tnc_term(self.root_win, PORT_ID)
+        self.pump(win, lambda: 'Channel' in win._text.get('1.0', 'end'))
+        calls = []
+        configure = win._ch_box.configure
+        win._ch_box.configure = lambda *a, **k: calls.append(k) or configure(*a, **k)
+        for _ in range(5):
+            win._poll()
+        self.assertEqual(calls, [])
+        win._model.select_channel(2)
+        self.pump(win, lambda: calls)
+        self.assertTrue(calls)                              # channel changed: shown again
+        self.assertEqual(win._ch_var.get(), '2')
+        win.destroy_win()
+        self.assert_port_free()
 
 
 if __name__ == '__main__':

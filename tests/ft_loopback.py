@@ -17,7 +17,18 @@ _ft_handle_rx, _ft_queue_handling, _ft_cron). Frames are cut at pac_len like I-f
 Data that is not consumed by a transfer ends up in `qso_rx` (what the QSO window shows).
 Not a test module itself (no test_ prefix).
 """
+import atexit as _atexit
+import os as _os
+import shutil as _shutil
+import tempfile as _tempfile
+
 from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup
+from ax25.ax25_ft import ft_history as _ft_history
+
+# every FT test imports this module: the transfer history never goes to data/ of the checkout
+_HIST_DIR = _tempfile.mkdtemp(prefix='ft_hist_')
+_ft_history.use_file(_os.path.join(_HIST_DIR, 'ft_history.json'))
+_atexit.register(_shutil.rmtree, _HIST_DIR, True)
 
 
 class FakeFtConn:
@@ -246,6 +257,7 @@ def autobin_raw_send(lb: FtLoopback, name: bytes, data: bytes, size=None, crc=0,
 def ft_env(dl_dir: str, **cfg):
     """
     Context manager: the FT core reads this configuration instead of POPT_CFG ft_cfg.
+    The transfer history (ft_history) goes to a temp file, never to data/.
     Default for tests: receive into dl_dir, policy 'always', free space: only the fixed floor;
     keyword arguments override single keys (e.g. rx_policy='ask', rx_max_size_kb=1).
     """
@@ -262,9 +274,19 @@ def ft_env(dl_dir: str, **cfg):
 
     @contextlib.contextmanager
     def env():
+        import os
+        import tempfile
+        from ax25.ax25_ft import ft_history
+        hist_dir = tempfile.mkdtemp(prefix='ft_hist_')
         with mock.patch.object(ft_mod, 'load_ft_cfg', load), \
-                mock.patch.object(guard_mod, 'load_ft_cfg', load):
-            yield raw
+                mock.patch.object(guard_mod, 'load_ft_cfg', load), \
+                mock.patch.object(ft_history, '_path', os.path.join(hist_dir, 'ft_history.json')), \
+                mock.patch.object(ft_history, '_entries', None):
+            try:
+                yield raw
+            finally:
+                import shutil
+                shutil.rmtree(hist_dir, ignore_errors=True)
 
     return env()
 

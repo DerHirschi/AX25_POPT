@@ -138,6 +138,39 @@ class TestWebAuth(unittest.TestCase):
         self.assertEqual(work('MD9UNK'), known)
         self.assertEqual(work('MD6NOP'), known)
 
+    def test_surrogate_password_same_as_wrong(self):
+        # R20b W-S1: a lone surrogate (from JSON) must not raise: 401 path, same work, reported, backoff
+        real = hashlib.pbkdf2_hmac
+        rounds = []
+
+        def counting(name, pw, salt, iterations, *args):
+            rounds.append(int(iterations))
+            return real(name, pw, salt, iterations, *args)
+        for call in ('MD1ABC', 'MD9UNK'):
+            rounds.clear()
+            with mock.patch('hashlib.pbkdf2_hmac', counting):
+                self.assertEqual(self.auth.login(call, 'abc\ud800def-xyz', '192.0.2.1'), (RESULT_FAIL, None))
+            self.assertEqual(rounds, [WEB_ITERATIONS], call)
+            self.assertEqual(self.sec.events[-1][0], 'fail')
+        self.assertFalse(verify_web_password('\udfff', HASH))
+        self.assertEqual(check_web_password('MD1ABC', 'gut-genug\ud800x'), 'web_pw_chars')
+
+    def test_bad_call_without_hash(self):
+        # R20b W-N4: a string that is no call costs no PBKDF2 (it says nothing about accounts)
+        with mock.patch('hashlib.pbkdf2_hmac', side_effect=AssertionError('no hash')):
+            self.assertEqual(self.auth.login('not a call', PW, '192.0.2.1'), (RESULT_FAIL, None))
+        self.assertEqual(self.sec.events[-1][3], 'bad_call')
+
+    def test_ip_backoff(self):
+        ip = '192.0.2.44'
+        for n in range(20):
+            self.auth.login('MD9U%02d' % n if n < 10 else 'not a call', 'falsch-falsch', ip)
+        self.assertEqual(self.auth.login('MD1ABC', PW, ip)[0], RESULT_FAIL)       # this IP waits
+        self.assertEqual(self.sec.events[-1][3], 'ip_wait')
+        self.assertEqual(self.auth.login('MD1ABC', PW, '192.0.2.45')[0], RESULT_OK)   # others not
+        self.clock.now += 11
+        self.assertEqual(self.auth.login('MD1ABC', PW, ip)[0], RESULT_OK)
+
     def test_parallel_limit(self):
         gate = threading.Event()
         inside = []

@@ -34,6 +34,7 @@ from gui.settings.guiPipeToolSettings import PipeToolSettings
 from gui.settings.guiSettingsMain import SettingsMain
 from gui.guiToplevelBase import close_toplevel
 from gui.mesh.guiMeshChat import MeshChatWin
+from gui.tnc_term.term_win import TncTermWin
 
 # Windows opened through open_settings_window(); each key has its own slot.
 SETTINGS_WINDOWS = {
@@ -78,6 +79,7 @@ class ToplevelManager:
         self.aprs_mon_win           = None
         self.aprs_pn_msg_win        = None
         self.mesh_chat_win          = None
+        self.tnc_term_win           = None   # PRIO 35 TNC terminal (DEV-TNC)
         self.aprs_pn_msg_frame      = []
         self.userdb_win             = None
         self.userDB_tree_win        = None
@@ -311,6 +313,7 @@ class ToplevelManager:
             'mon_filter': (self.mon_filter_win, MonFilterWin),
             'qso_export': (self.qso_export_win, QsoExportWin),
             'mesh_chat': (self.mesh_chat_win, MeshChatWin),
+            'tnc_term': (self.tnc_term_win, TncTermWin),
 
             # TODO .......
 
@@ -399,6 +402,7 @@ class ToplevelManager:
             self.qso_export_win,
             self.schema_win,
             self.mesh_chat_win,
+            self.tnc_term_win,
         ]:
             if hasattr(wn, 'destroy_win'):
                 wn.destroy_win()

@@ -25,6 +25,7 @@ from ax25.ax25_l3 import ax25Connection, ax25_L3_StateTab, ax25RTT
 from ax25.ax25_ports import ax25Port as port_mod
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
+from classes.CLbuffers import ListBuffer
 from core import port_manager as pm_mod
 from core.port_manager import PortManager
 from test_ax25_l2_two_station_sim import SimConn
@@ -218,6 +219,11 @@ def _make_port(pid: int, baud: int):
     p._port_cfg = {'parm_TXD': 400, 'parm_baud': baud, 'parm_kiss_TXD': 30, 'parm_kiss_Tail': 15}
     p._parm_digi_TXD = 1600
     p._TXD = p._digi_TXD = 0.0
+    p._digi_buf = ListBuffer()
+    p._digi_frames = {'rx': 0, 'tx': 0, 'ui': 0}
+    p._digi_connections = {}
+    p._block_incoming_conn = 0
+    p._port_cfg['parm_MaxFrame'] = 7
     p._mh_input = lambda conf, tx, copy=False: None
     p._update_monitor = lambda **kw: None
     p._rx_echo = lambda **kw: None
@@ -239,7 +245,7 @@ class GroupSim:
     """
 
     def __init__(self, members=(1, 2, 3), group=None, hear_b=None, b_hears=None, a_calls=True, baud=1200,
-                 paclen=128, maxframe=7, n2=20, seed=1, members_hear_each_other=True):
+                 paclen=128, maxframe=7, n2=20, seed=1, members_hear_each_other=True, digi_call=None):
         self.clock = Clock()
         self.medium = Medium(self.clock, seed=seed)
         self.baud = baud
@@ -248,6 +254,12 @@ class GroupSim:
         self._conn_kw = dict(paclen=paclen, maxframe=maxframe, n2=n2, baud=baud)
         self._patches = [mock.patch.object(m, 'time', SimpleNamespace(time=self.clock, monotonic=self.clock))
                          for m in (ax25Connection, ax25_L3_StateTab, ax25RTT, port_mod)]
+        # A as a plain (not managed) digi under digi_call: the port's real digi path and digi buffer
+        self.digi_call = digi_call
+        if digi_call:
+            digi_cfg = {digi_call: dict(digi_enabled=True, managed_digi=False)}
+            self._patches += [mock.patch.object(port_mod.POPT_CFG, 'get_digi_CFG', lambda: dict(digi_cfg)),
+                              mock.patch.object(port_mod.POPT_CFG, 'get_digi_is_enabled', lambda c: c in digi_cfg)]
         for p in self._patches:
             p.start()
         logging.disable(logging.WARNING)
@@ -310,6 +322,8 @@ class GroupSim:
 
     def _a_l2(self, frame):
         self.a_rx_l2.append(frame)
+        if self._a_digi(frame):
+            return
         if frame.to_call.call_str != CALL_A:
             return
         if self.a is None:
@@ -321,6 +335,11 @@ class GroupSim:
             self.a.set_T3()
         if not self.a.closed:
             self.a.handle_rx(frame)
+
+    def _a_digi(self, frame) -> bool:
+        if not self.digi_call or frame.is_digipeated or not frame.via_calls:
+            return False
+        return bool(self.primary._rx_digi_handler(ax25_frame=frame))
 
     # --- station B
     def _b_rx(self, raw):
@@ -363,6 +382,8 @@ class GroupSim:
         self.primary._group_rx_drain()
         for frame in self._conn_frames(self.a, may_send=now >= self.primary._TXD):
             self.primary.tx(frame)
+        if self.digi_call:
+            self.primary._tx_digi_buf()
         for frame in self._conn_frames(self.b):
             self.medium.radios['B'].send(bytes(frame.data_bytes))
         self.clock.now += TICK

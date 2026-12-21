@@ -1,4 +1,4 @@
-// PoPT BBS-Web (W1: login, read mailbox and bulletins).
+// PoPT BBS-Web (W1: login, read mailbox and bulletins; W2: account by radio confirmation, password change).
 // Every text from the server came over radio and is hostile: it only goes into the page via textContent.
 'use strict';
 (function () {
@@ -32,14 +32,17 @@
   function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
 
   // ------------------------------------------------------------------ session
+  const PANES = ['login', 'register', 'code', 'pwform', 'app'];
+  function only(id) { PANES.forEach(function (p) { $(p).hidden = p !== id; }); }
+
   function showLogin() {
-    $('login').hidden = false; $('app').hidden = true; $('nav').hidden = true; $('logout').hidden = true;
+    only('login'); $('nav').hidden = true; $('logout').hidden = true; $('pwbtn').hidden = true;
     $('who').textContent = '';
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   }
 
   function showApp(user, state) {
-    $('login').hidden = true; $('app').hidden = false; $('nav').hidden = false; $('logout').hidden = false;
+    only('app'); $('nav').hidden = false; $('logout').hidden = false; $('pwbtn').hidden = false;
     $('who').textContent = user + (state === 'limited' ? ' (nur lesen, Freigabe steht aus)' : '');
     selectBox('P');
     refreshCount();
@@ -79,6 +82,83 @@
 
   $('logout').addEventListener('click', function () {
     api('POST', '/api/logout').then(function () { csrf = ''; start(); });
+  });
+
+  // ------------------------------------------------------------------ account (W2)
+  const PW_TEXT = {
+    web_pw_short: 'Das Passwort ist zu kurz (mindestens 10 Zeichen).',
+    web_pw_call: 'Das Passwort darf das Rufzeichen nicht enthalten.',
+    web_pw_old: 'Das bisherige Passwort stimmt nicht.',
+    web_pw_empty: 'Bitte ein Passwort eingeben.',
+    web_pw_long: 'Das Passwort ist zu lang.',
+    web_pw_ctrl: 'Das Passwort enthält Steuerzeichen.',
+    web_pw_space: 'Das Passwort darf nicht mit Leerzeichen beginnen oder enden.',
+    web_pw_chars: 'Das Passwort enthält ungültige Zeichen.',
+    bad_call: 'Das ist kein gültiges Rufzeichen.',
+    owner: 'Bitte bestätige, dass du Inhaber des Rufzeichens bist.',
+    pending: 'Für dieses Rufzeichen läuft schon ein Code (höchstens 30 Minuten). Bitte später erneut versuchen.'
+  };
+  function pwError(key) { return PW_TEXT[key] || 'Das Passwort ist nicht erlaubt (' + key + ').'; }
+
+  function showRegister(forgot) {
+    only('register');
+    status('');
+    $('reg-title').textContent = forgot ? 'Passwort vergessen: neues Passwort über Funk bestätigen' : 'Web-Zugang einrichten';
+    $('reg-call').value = $('call').value.trim();
+    $('reg-call').focus();
+  }
+  $('toreg').addEventListener('click', function () { showRegister(false); });
+  $('toforgot').addEventListener('click', function () { showRegister(true); });
+  $('reg-back').addEventListener('click', function () { status(''); showLogin(); });
+  $('code-done').addEventListener('click', function () { status(''); showLogin(); });
+
+  $('register').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if ($('reg-pw').value !== $('reg-pw2').value) { status('Die beiden Passwörter sind verschieden.'); return; }
+    status('Einen Moment …');
+    const call = $('reg-call').value.trim().toUpperCase();
+    api('POST', '/api/register', { call: call, password: $('reg-pw').value, owner: $('reg-owner').checked }).then(function (r) {
+      if (r.status === 200) {
+        $('reg-pw').value = ''; $('reg-pw2').value = '';
+        status('');
+        $('code-call').textContent = call;
+        $('code-cmd').textContent = r.data.cmd;
+        $('code-min').textContent = String(Math.round((r.data.valid || 1800) / 60));
+        only('code');
+      } else if (r.status === 400) {
+        status(pwError(r.data.key));
+      } else if (r.status === 429) {
+        status('Zu viele Anmeldungen von hier – bitte später noch einmal.');
+      } else if (r.status === 404) {
+        status('Die Einrichtung über Funk ist bei dieser Mailbox abgeschaltet. Bitte an den Sysop wenden.');
+      } else if (r.status === 503) {
+        status('Gerade viel los – bitte gleich noch einmal.');
+      } else {
+        status('Das hat nicht geklappt.');
+      }
+    });
+  });
+
+  $('pwbtn').addEventListener('click', function () { only('pwform'); status(''); $('pw-old').focus(); });
+  $('pw-back').addEventListener('click', function () { status(''); only('app'); });
+  $('pwform').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if ($('pw-new').value !== $('pw-new2').value) { status('Die beiden neuen Passwörter sind verschieden.'); return; }
+    status('Einen Moment …');
+    api('POST', '/api/password', { old: $('pw-old').value, new: $('pw-new').value }).then(function (r) {
+      $('pw-old').value = ''; $('pw-new').value = ''; $('pw-new2').value = '';
+      if (r.status === 200) {
+        csrf = r.data.csrf || csrf;
+        status('Passwort geändert.');
+        only('app');
+      } else if (r.status === 400) {
+        status(pwError(r.data.key));
+      } else if (r.status === 401) {
+        showLogin();
+      } else {
+        status('Das hat nicht geklappt.');
+      }
+    });
   });
 
   // ------------------------------------------------------------------ lists

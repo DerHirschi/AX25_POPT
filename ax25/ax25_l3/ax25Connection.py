@@ -17,7 +17,8 @@ from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25Error import AX25DecodingERROR
-from ax25.ax25_l3.eax_config import normalize_eax_cfg, eax_peer, eax_peer_set
+from ax25.ax25_l3.eax_config import normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set
+from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook
@@ -140,6 +141,7 @@ class AX25Conn:
         self.t3  = 0   # Connection Hold
         self.n2  = 0   # Fail Counter / No Response Counter
         self._await_disco = False
+        self.cleanup_force = False   # hard disconnect (shutdown, PRIO 34): leave without waiting for the GUI
         """ S-Packet / CTL Vars"""
         self.REJ_is_set: bool = False
         self.is_RNR: bool     = False
@@ -448,6 +450,8 @@ class AX25Conn:
         self._MaxFrameCFG = 0
         self._autoMaxFrameScore = 0
         self.modulo = modulo
+        self.__dict__.pop('_reseq', None)
+        self.__dict__.pop('_k_peer', None)     # an XID of the old link does not count for the new one
         self.vs = self.vr = 0
         self._nr = -1
         if self.tx_buf_unACK:
@@ -458,6 +462,8 @@ class AX25Conn:
         """ S2: the UA answers what we sent last, SABME (modulo 128) or SABM (8) """
         if self._eax_sent:
             eax_peer_set(self.to_call_str, True, time.time())
+            # P4b (P-5): own XID only on links we set up with SABME; sent from the cron once the link is up
+            self._xid_due = bool(self.eax_cfg()['parm_eax_xid']) and not xid_refused(self.to_call_str, time.time())
         elif self._eax_fallen:
             eax_peer_set(self.to_call_str, False, time.time())     # SABME unanswered, SABM taken: 2.0
         self.set_modulo(128 if self._eax_sent else 8)
@@ -512,9 +518,132 @@ class AX25Conn:
 
     def k_max(self) -> int:
         """ frames in flight at most: the configured MaxFrame, clamped to the modulus (L5: a MaxFrame > 7
-            on a modulo-8 link would reuse N(S) values that are still unacknowledged) """
+            on a modulo-8 link would reuse N(S) values that are still unacknowledged). Modulo 128 on radio
+            also by air time (PLAN 3.1.3, P-4): a block of k frames takes at most parm_eax_burst_max_s. """
         cap = K_MAX_MOD128 if self.modulo == 128 else K_MAX_MOD8
-        return max(1, min(int(self.parm_MaxFrame), cap))
+        k = max(1, min(int(self.parm_MaxFrame), cap))
+        k_peer = self.__dict__.get('_k_peer')
+        if k_peer:
+            k = min(k, k_peer)          # receive window the peer gave in XID (P4)
+        if self._eax_on_air():
+            k = min(k, self._k_air())
+        return k
+
+    # ====== XID (AX.25 2.2 4.3.3.7, PLAN_PROTOKOLL P4)
+    XID_N1_RX = 256         # longest I field we take (octets); PoPT has no smaller limit
+
+    def handle_XID(self, cmd: bool, pf: bool):
+        """ XID on an established link: take the peer's values, answer a command with ours (P-5: always).
+            A field that does not parse is ignored (DEBUG; FRMR is abolished in 2.2).
+            Only on modulo-128 links (R22a): a modulo-8 link (AX.25 2.0 peer) ignores XID as before, its values
+            (N2, window, N1) stay. """
+        if self.modulo != 128:
+            logger.debug(f"Conn {self.uid}: XID on a modulo-8 link ignored")
+            return
+        peer = decode_xid_info(bytes(self._frame_payload))
+        if peer is None:
+            logger.debug(f"Conn {self.uid}: XID with unreadable parameter field ignored")
+            return
+        self._xid_apply(peer)
+        if cmd:
+            self.send_XID(cmd=False, pf=pf)
+        else:
+            self._xid_pending = False           # answer to our XID (P4b)
+
+    def _xid_apply(self, peer: dict):
+        """ negotiation (2.2 4.3.3.7): our TX window <= the peer's RX window, our I field <= its N1, N2 the
+            greater but never above the port's parm_N2 (R22a); T1 stays ours (PoPT computes it); no SREJ offered, so REJ stays """
+        self.xid_peer = dict(peer)
+        k_rx = peer.get('k_rx')
+        if k_rx:
+            self._k_peer = int(k_rx)
+        n1_rx = peer.get('n1_rx')
+        if n1_rx:
+            self.parm_PacLen = max(1, min(int(self.parm_PacLen), int(n1_rx)))
+        n2 = peer.get('n2')
+        if n2:
+            # R22a: never above the port's N2 (a peer must not keep a dead link alive longer than the sysop set)
+            port_n2 = int(self._port_cfg.get('parm_N2', 20) or 20)
+            self.parm_N2 = min(max(int(self.parm_N2), int(n2)), port_n2)
+        logger.info(f"Conn {self.uid}: XID from {self.to_call_str}: k {self.k_max()}, "
+                    f"N1 {self.parm_PacLen}, N2 {self.parm_N2}")
+
+    # P4b: own XID command, TM201 = T1 of the link, NM201 tries
+    XID_NM201 = 3
+
+    def _xid_cron(self):
+        if self.__dict__.get('_xid_due') and self.l3_state_id == 5:
+            self._xid_due = False
+            self._xid_tries = 0
+            self._xid_pending = True
+            self._xid_t = 0.0
+        if not self.__dict__.get('_xid_pending') or time.time() < self._xid_t:
+            return
+        if self._xid_tries >= self.XID_NM201:
+            self._xid_pending = False           # no answer: 2.0 values, the link stays
+            logger.info(f"Conn {self.uid}: no XID answer from {self.to_call_str}, values unchanged")
+            return
+        self._xid_tries += 1
+        self.send_XID(cmd=True, pf=True)
+        self._xid_t = time.time() + max(float(self._get_rtt()) * 3 / 1000, 1.0)
+
+    def _xid_refused_by(self, flag: str) -> bool:
+        """ FRMR or DM while our XID is open: the peer does not take XID (TNN-EAX: FRMR). Not a protocol
+            error of the link (PLAN P4, R2/R3): 2.0 values, the link stays, no XID to this station again. """
+        if not self.__dict__.get('_xid_pending'):
+            return False
+        self._xid_pending = False
+        xid_refused_set(self.to_call_str, time.time())
+        logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}), values unchanged")
+        return True
+
+    def _xid_info(self) -> bytes:
+        try:
+            t1_ms = int(float(self._get_rtt()) * 3)
+        except Exception:       # noqa: values for the air, never break the RX path
+            t1_ms = 3000
+        return encode_xid_info(half_duplex=not self._port_cfg.get('parm_full_duplex', False), rej=True,
+                               srej=False, modulo=self.modulo, n1_rx=max(int(self.parm_PacLen), self.XID_N1_RX),
+                               k_rx=K_MAX_MOD128 if self.modulo == 128 else K_MAX_MOD8,
+                               t1_ms=max(0, min(t1_ms, 0xFFFF)), n2=max(0, min(int(self.parm_N2), 0xFF)))
+
+    def send_XID(self, cmd: bool, pf: bool):
+        new_axFrame = self._get_new_ax25frame()
+        new_axFrame.ctl_byte.cmd = bool(cmd)
+        new_axFrame.ctl_byte.pf = bool(pf)
+        new_axFrame.ctl_byte.XIDcByte()
+        new_axFrame.payload = self._xid_info()
+        if cmd:
+            self.tx_buf_2send.append(new_axFrame)
+        else:
+            self.tx_buf_ctl.append(new_axFrame)
+
+    def _eax_on_air(self) -> bool:
+        """ modulo-128 link on a radio port (AXIP: air time means nothing, k_cfg rules) """
+        return self.modulo == 128 and not self._is_axip_link()
+
+    def _i_frame_bytes(self) -> int:
+        """ one full I frame at modulo 128: address 14 + 7 per digi, 2 control octets, PID, PacLen """
+        return 17 + 7 * len(self.via_calls) + int(self.parm_PacLen)
+
+    def _airtime(self, nbytes: int, txd: bool = False) -> float:
+        from ax25.ax25_ports.port_group import estimate_airtime     # lazy: the ax25_ports package imports us
+        if not txd:
+            return estimate_airtime(nbytes, self._parm_baud)
+        return estimate_airtime(nbytes, self._parm_baud, self._parm_Kiss_TXD * 10, self._parm_Kiss_Tail * 10)
+
+    def _k_air(self) -> int:
+        """ k_eff = floor(burst_max_s / air time of one full I frame), at least 1 (1200 Bd PacLen 160: 7) """
+        burst = self.eax_cfg()['parm_eax_burst_max_s']
+        return max(1, int(burst // self._airtime(self._i_frame_bytes())))
+
+    def _t1_block_s(self) -> float:
+        """ PLAN 3.1.3: T1 >= our block of unacknowledged frames + the answer (RR) + 2 TXD + reserve (T2 of
+            the peer, estimated with ours); otherwise T1 runs out in the middle of our own block """
+        frames = max(1, len(self.tx_buf_unACK))
+        return (self._airtime(frames * self._i_frame_bytes(), txd=True)
+                + self._airtime(17 + 7 * len(self.via_calls), txd=True)
+                + float(self._parm_T2))
 
     def _frame_for_modulo(self, ax25_frame):
         """ The port decodes every frame modulo 8 (it does not know the connection yet). On a modulo-128
@@ -549,6 +678,10 @@ class AX25Conn:
                 return
             if ax25_frame.ctl_byte.flag == 'SABM':
                 self.set_modulo(8)      # SABM sets the link up (again) modulo 8, also after EAX
+        if (ax25_frame.ctl_byte.flag in ('DM', 'FRMR') and not ax25_frame.ctl_byte.cmd
+                and self.__dict__.get('_xid_pending') and self._xid_refused_by(ax25_frame.ctl_byte.flag)):
+            self.set_T3()
+            return
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
@@ -567,11 +700,39 @@ class AX25Conn:
             self.vr = self.seq_inc(self.vr)
             self._process_recv_data(bytearray(self._frame_payload))
             self._frame_payload = bytearray()
+            if self.modulo == 128:
+                self._reseq_drain()
             self.delUNACK()  # ACKs verarbeiten
             return True
-        else:
-            # Duplikat oder außerhalb Fenster → stillschweigend ignorieren
-            return False
+        if self.modulo == 128:
+            self._reseq_store()
+        # Duplikat oder außerhalb Fenster → stillschweigend ignorieren (modulo 128: ahead in the window is kept)
+        return False
+
+    # ====== Resequencing (PLAN_PROTOKOLL P3g, PE1CHL; modulo 128 only, P-6)
+    def _reseq_store(self):
+        """ An I frame ahead of V(R) within the window is kept; the REJ still goes out (the state machine
+            sends it), and when the missing frame arrives the kept ones are delivered with it - the peer
+            then only repeats what was really lost. Behind V(R) (duplicate) nothing changes. """
+        dist = self.seq_dist(self.vr, self._ns)
+        if not 0 < dist < K_MAX_MOD128 + 1:
+            return
+        reseq = self.__dict__.setdefault('_reseq', {})
+        for ns in [ns for ns in reseq if not 0 < self.seq_dist(self.vr, ns) < K_MAX_MOD128 + 1]:
+            del reseq[ns]
+        if self._ns not in reseq:
+            reseq[self._ns] = (int(self._rx_pid), bytes(self._frame_payload))
+        self._frame_payload = bytearray()
+        self.delUNACK()     # its N(R) acknowledges our frames all the same
+
+    def _reseq_drain(self):
+        reseq = self.__dict__.get('_reseq')
+        while reseq and self.vr in reseq:
+            pid, payload = reseq.pop(self.vr)
+            self.vr = self.seq_inc(self.vr)
+            self._rx_pid = pid
+            self._process_recv_data(bytearray(payload))
+            self.reseq_count = getattr(self, 'reseq_count', 0) + 1
 
     def _process_recv_data(self, data: bytearray):
         """ Called fm self.process_I_frame() """
@@ -736,6 +897,25 @@ class AX25Conn:
             # RTT
             self.RTT_Timer.rtt_rx(i)
 
+    def resend_SREJ(self, pf: bool):
+        """ SREJ N(R): repeat only frame N(R). With P/F = 1 it also acknowledges up to N(R) - 1, with 0 nothing
+            (AX.25 2.2 4.3.2.4). Only on modulo-128 links (R22a): a modulo-8 link ignores SREJ as before. """
+        if self.modulo != 128:
+            logger.debug(f"Conn {self.uid}: SREJ on a modulo-8 link ignored")
+            return
+        self.n2 = 0
+        if pf:
+            self.delUNACK()
+        pac = self.tx_buf_unACK.get(self._nr)
+        if pac is None:
+            return
+        pac.ctl_byte.nr = self.vr
+        if pac not in self.tx_buf_2send:
+            self.tx_buf_2send.append(pac)
+        self.RTT_Timer.discard(self._nr)            # Karn: no RTT sample from a repeated frame
+        self.set_T1()
+        self._is_resented = True
+
     def resend_unACK_buf(self, max_pac=None):
         if not self.tx_buf_unACK:
             return
@@ -812,6 +992,7 @@ class AX25Conn:
         self._app_cron()
         """ Zustandstabelle Crone """
         self._l3_state_exec.cron()
+        self._xid_cron()
         if self.l3_state_id == 0:
             self.conn_cleanup()
             return
@@ -1342,12 +1523,18 @@ class AX25Conn:
         if self.tx_buf_ctl:
             #logger.debug(f'NO CLeanup: {self.uid}: tx_buf_ctl')
             return
-        if not self.rx_tx_buf_guiData.is_empty:
+        if not self.rx_tx_buf_guiData.is_empty and not getattr(self, 'cleanup_force', False):
             #logger.debug(f'NO CLeanup: {self.uid}: rx_tx_buf_guiData')
             return
         self._link_cleanup()
         self._bbsFwd_disc()
         self._l3_link_event(up=False)
+        prp_close = getattr(getattr(self, '_prp_remote', None), 'close', None)
+        if callable(prp_close):
+            try:
+                prp_close()     # PRP log stream leaves the log hub (F3)
+            except Exception as ex:
+                logger.error(f"conn_cleanup {self.uid}: PRP close failed: {ex!r}", exc_info=True)
         self.own_port.del_connections(conn=self)
         self._popt_handler.connection_manager.end_connection(self)   # Doppelt ..
         # TODO def is_conn_cleanup(self) -> return"
@@ -1445,6 +1632,8 @@ class AX25Conn:
             self.t1 = float(((srtt * (n2 + 4))  / 1000) + time.time())
         else:
             self.t1 = float(((srtt * 3)         / 1000) + time.time())
+        if self.tx_buf_unACK and self._eax_on_air():
+            self.t1 = max(self.t1, time.time() + self._t1_block_s())
         """
         if self.t1 > 0:
             print('t1 > {}'.format(self.t1 - time.time()))
@@ -1585,7 +1774,11 @@ class AX25Conn:
     # Build AX25 Frames
     # ====== AX25 Max Pac
     def build_I_fm_raw_buf(self):
-        if self.tx_buf_unACK or not self._is_tx_buffer():
+        """ Modulo 8: new I frames only when everything is acknowledged (as before). Modulo 128: sliding window
+            (PLAN 3.1.3, P-7), refilled up to k_max() as soon as part of it is acknowledged. """
+        if not self._is_tx_buffer():
+            return
+        if self.tx_buf_unACK and self.modulo != 128:
             return
         while (len(self.tx_buf_unACK) < self.k_max() and
                self._is_tx_buffer()):

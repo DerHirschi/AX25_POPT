@@ -88,6 +88,7 @@
   "USER",
   "VERSION",
   "WEB",
+  "WEBCODE",
   "WX",
   "ZIP"
  ],
@@ -114,6 +115,7 @@
   "BELL",
   "FWDINFO",
   "ALTER",
+  "WEBCODE",
   "INFO",
   "LINFO",
   "NEWS",

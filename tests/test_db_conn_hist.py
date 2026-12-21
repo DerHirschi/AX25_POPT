@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 from cfg.default_config import getNew_ConnHistory_struc
 from sql_db import sql_str
-from sql_db.db_conn_hist import conn_hist_to_row
+from sql_db.db_conn_hist import CONN_HIST_TIME_FORMAT, _parse_time, _time_text, conn_hist_to_row
 from sql_db.sql_Error import SQLSyntaxError
 from db_fixtures import lock_is_free, make_memory_db, make_mysql_db
 
@@ -196,6 +196,35 @@ class TestConnHistData(unittest.TestCase):
         self.assertIsNone(self.db.conn_hist_insert(entry(1)))
         self.assertEqual(self.db.conn_hist_page(), [])
         self.assertEqual(self.db.conn_hist_count(), 0)
+
+
+class TestConnHistTimeText(unittest.TestCase):
+    """ Fast path (isoformat/fromisoformat, CLEANUP>DB-7) gives exactly what strftime/strptime gave. """
+
+    TIMES = (T0, datetime(2026, 1, 2, 3, 4, 5, 6), datetime(2026, 12, 31, 23, 59, 59, 999999),
+             datetime(1000, 1, 1), datetime(9999, 12, 31, 23, 59, 59, 1))
+
+    def test_write_same_as_strftime(self):
+        for t in self.TIMES:
+            self.assertEqual(_time_text(t), t.strftime(CONN_HIST_TIME_FORMAT))
+        self.assertEqual(_time_text(T0), '2026-12-20 10:00:00.000000')
+
+    def test_read_same_as_strptime(self):
+        for t in self.TIMES:
+            text = t.strftime(CONN_HIST_TIME_FORMAT)
+            self.assertEqual(_parse_time(text), datetime.strptime(text, CONN_HIST_TIME_FORMAT))
+            self.assertIsNone(_parse_time(text).tzinfo)
+
+    def test_read_falls_back_to_strptime(self):
+        # 1-5 fraction digits: fromisoformat before Python 3.11 refuses them, strptime reads them
+        self.assertEqual(_parse_time('2026-12-20 10:00:00.5'), datetime(2026, 12, 20, 10, 0, 0, 500000))
+        with self.assertRaises(ValueError):
+            _parse_time('not a time')
+
+    def test_aware_time_written_as_before(self):
+        from datetime import timezone
+        t = datetime(2026, 12, 20, 10, 0, 0, 7, tzinfo=timezone.utc)
+        self.assertEqual(_time_text(t), '2026-12-20 10:00:00.000007')
 
 
 class TestConnHistMySql(unittest.TestCase):

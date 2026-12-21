@@ -1,0 +1,14 @@
+# PoPT CLI-Hilfe (webcode, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Web-Anmeldung bestätigen (WEBCODE <Code>)
+@syntax WEBCODE <Code>
+@see ALTER, WEB
+Bestätigt deine Anmeldung im BBS-Web dieser Station. Bei der Anmeldung im
+Browser bekommst du einen Code; schick ihn hier mit WEBCODE <Code>. Damit
+zeigst du, dass dir das Rufzeichen gehört.
+Es zählt immer das Rufzeichen dieser Verbindung (die SSID ist egal), nie ein
+getipptes. Über Telnet geht WEBCODE nur, wenn du dort mit deinem eigenen
+Telnet-Passwort angemeldet bist. Hast du ein BBS-Passwort (ALTER), musst du
+vorher mit ihm angemeldet sein.
+Der Code gilt nur kurz und nur für eine Anmeldung; nach mehreren falschen
+Codes musst du dich im Browser neu anmelden.
+Kurzform: WEBC. Läuft kein BBS-Web, meldet die Box das.

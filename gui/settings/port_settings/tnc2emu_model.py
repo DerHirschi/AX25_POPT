@@ -176,6 +176,19 @@ def kiss_hint(form: dict):
     return ('wait', 't2e_hint_bridge') if form.get('kiss_mode') == 'bridge' else ('up', 't2e_hint_virtual')
 
 
+def radio_hint(radio_choices) -> tuple:
+    """ (state, text key) under the radio port box (user report 21.12.: 'virtual' read as 'no radio port needed').
+        No port to choose: say so instead of an empty list. """
+    if not radio_choices:
+        return 'down', 't2e_hint_no_radio'
+    return 'up', 't2e_hint_radio'
+
+
+def radio_error_key(radio_choices) -> str:
+    """ Text key of the 'radio port' error: none chosen, or none there to choose """
+    return 't2e_err_radio' if radio_choices else 't2e_err_no_radio'
+
+
 # ------------------------------------------------------------------ callsigns -> PoPT stations
 def plan_mycalls(mycalls, stat_cfgs: dict, radio_station_calls=()):
     """ -> (stations to create [call], StationCalls of the radio port, errors [(field, key, args)]).
