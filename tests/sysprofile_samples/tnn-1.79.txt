@@ -1,0 +1,9 @@
+# TNN 1.79 in the test network (DEV-TestBBS, r37_conv), user session, shortened and generalised.
+# Lines as the remote station sends them; >>> marks what PoPT sends.
+MD5GST de MD1TNN (19:50)>
+>>> C MD7NOD
+TST1:MD1TNN> Downlink setup (axip) ...
+*** Connected to MD7NOD
+>>> C MD7XYZ
+TST1:MD1TNN> Failure with MD7XYZ
+*** Reconnected to TST1:MD1TNN

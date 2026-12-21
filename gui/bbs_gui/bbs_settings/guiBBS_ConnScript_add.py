@@ -1,10 +1,30 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
-from cfg.default_config import getNew_BBS_FWD_cfg
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import get_strTab
+
+
+def without_rows(conn_script: list, iids) -> list:
+    """ conn_script without the lines whose tree ids (= index, see _update_tree) are given (BS0 F5) """
+    drop = set()
+    for iid in iids or ():
+        try:
+            drop.add(int(iid))
+        except (TypeError, ValueError):
+            continue
+    return [line for index, line in enumerate(conn_script or []) if index not in drop]
+
+
+def save_script(pms_cfg: dict, dest_call: str, conn_script: list) -> bool:
+    """ Writes the script into the partner dest_call of the window's config; False (nothing written) if the
+        partner is not there (BS0 F5: before, it went into a throw-away dict) """
+    partner = (pms_cfg or {}).get('fwd_bbs_cfg', {}).get(dest_call)
+    if not isinstance(partner, dict):
+        return False
+    partner['conn_script'] = [dict(line) for line in conn_script or []]
+    return True
 
 class BBSaddConnScript(tk.Toplevel):
     def __init__(self, root_win, dest_call: str):
@@ -39,8 +59,10 @@ class BBSaddConnScript(tk.Toplevel):
         # CFG
         self._dest_call     = dest_call
         self._pms_cfg: dict = self._root_win.get_root_pms_cfg()
-        self._fwd_bbs_cfg   = self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, getNew_BBS_FWD_cfg())
-        self._conn_script   = self._fwd_bbs_cfg.get('conn_script', [])
+        # BS0 F5: a copy - 'Cancel' must not keep what was added (before, the list of the config was changed)
+        partner             = self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call)
+        self._conn_script   = [dict(line) for line in (partner or {}).get('conn_script', []) or []
+                               if isinstance(line, dict)]
         """
         self._conn_script   = [
             {'cmd': 'c celle',  'dest_call': 'CEN0DE', 'wait': 0},
@@ -114,7 +136,7 @@ class BBSaddConnScript(tk.Toplevel):
                 line.get('cmd', ''),
                 str(line.get('wait', 0)),
             ]
-            self._tree.insert('', 'end', values=val, )
+            self._tree.insert('', 'end', iid=str(len(self._tree.get_children())), values=val, )
 
 
     def _add_btn(self):
@@ -137,13 +159,16 @@ class BBSaddConnScript(tk.Toplevel):
         self._update_tree()
 
     def _delete_btn(self):
-        if not self._conn_script:
-            return
-        self._conn_script = self._conn_script[:-1]
+        # BS0 F5: delete the selected lines (before: always the last line); nothing selected = nothing deleted
+        self._conn_script = without_rows(self._conn_script, self._tree.selection())
         self._update_tree()
 
     def _save_btn(self):
-        self._fwd_bbs_cfg['conn_script'] = list(self._conn_script)
+        if not save_script(self._pms_cfg, self._dest_call, self._conn_script):
+            # BS0 F5: the partner is not saved yet (new tab) or was renamed - said, not dropped silently
+            logger.warning(f"BBSaddConnScript: no partner {self._dest_call}: connect script not saved")
+            if hasattr(self._root_win, 'sysMsg_to_monitor'):
+                self._root_win.sysMsg_to_monitor(f"{self._dest_call}: Connect Script - BBS ?")
         self.destroy_win()
 
     def _abort_btn(self):

@@ -24,7 +24,8 @@ from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from gui.gui_classes.guiCL_bind import bind_all_owned, trace_owned
+from gui.gui_classes import guiCL_wheel
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side, req_width
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings.port_settings.common import show_state, text_colors
@@ -55,7 +56,7 @@ def _disable_all(widget):
     for child in widget.winfo_children():
         try:
             child.configure(state='disabled')
-        except tk.TclError:
+        except tk.TclError:  # expected: frames/labels without a 'state' option stay as they are
             pass
         _disable_all(child)
 
@@ -112,6 +113,8 @@ class PortSetTab:
                                    if call not in self._station_keys]
         self._form = model.form_from_cfg(self.port_setting, _platform(), self._station_keys,
                                          station_list=self._dual_primary is None)
+        if self._is_new and not self._remote:
+            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
 
         self.tab = ttk.Frame(tabclt, padding=(10, 6))
         self.tab.columnconfigure(0, weight=1)
@@ -152,8 +155,20 @@ class PortSetTab:
             type_box.configure(state='disabled')        # the port type is set at the station only
             show_state(self._state_label, 'off', self._get('prpa_mask_remote_state'))
             return
+        self._show_port_state()
+
+    def _show_port_state(self):
+        """ header state; while the device restarts it follows the attempts (U2c B1, every 2 s) """
+        label = self._state_label
+        try:
+            if not label.winfo_exists():
+                return
+        except tk.TclError:
+            return
         tag, key = model.port_state(self._port_obj, self._is_new)
-        show_state(self._state_label, tag, self._get(key))
+        show_state(label, tag, self._get(key).format(*model.port_state_args(self._port_obj)))
+        if tag == 'wait':
+            label.after(2000, self._show_port_state)
 
     # ================================================================== body
     def _kind(self) -> str:
@@ -866,19 +881,14 @@ class PortSetTab:
             canvas.configure(width=inner.winfo_reqwidth(), height=row_h * (rows_visible + 1),
                              scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
 
-        def wheel(event):
-            step = -1 if getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0 else 1
+        def wheel(step: int) -> bool:
             canvas.yview_scroll(step, 'units')
+            return True
 
         inner.bind('<Configure>', fit)
-        for widget in (canvas, inner):
-            # PRIO 28: bind_all() would register a new Tcl command per <Enter> that holds the window for good
-            widget.bind('<Enter>', lambda _e: (bind_all_owned(canvas, '<MouseWheel>', wheel),
-                                               bind_all_owned(canvas, '<Button-4>', wheel),
-                                               bind_all_owned(canvas, '<Button-5>', wheel)))
-            widget.bind('<Leave>', lambda _e: (canvas.unbind_all('<MouseWheel>'),
-                                               canvas.unbind_all('<Button-4>'),
-                                               canvas.unbind_all('<Button-5>')))
+        # one wheel for all windows: over the list only the list scrolls, the page around it stays (user bug R38;
+        # before, bind_all on <Enter> and unbind_all on <Leave> took the page's wheel away)
+        guiCL_wheel.register(canvas, wheel)
         self._port_canvas = canvas
         return inner
 
@@ -940,6 +950,8 @@ class PortSetTab:
 
     def _on_type_change(self, _event=None):
         self._sync_form()
+        if self._is_new and not self._remote:
+            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
         kind = self._kind()
         param1, param2 = model.connection_values(kind, self.port_setting, _platform())
         if param1 is not None:
@@ -1032,6 +1044,7 @@ class PortSetTab:
             self._start_intern_pair(intern_ids, new_cfg['parm_tnc2emu'])
         if model.needs_reinit(old_cfg, self.port_setting):
             self._need_reinit = True
+        self._is_new = False                # saved: a later type change keeps the values (U2c B3, CONFIG>TNC-3)
         return True
 
     def _create_intern_pair(self, parm: dict):

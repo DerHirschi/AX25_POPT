@@ -58,13 +58,13 @@ class AX25KernelDEV(DeviceReopenMixin, AX25Port):
         try:
             self.init()
         except AX25DeviceFAIL:
-            self._start_failed()
-            log_device_fail(self)
+            if not self._start_failed():        # U2c: no ERROR when the port goes on trying
+                log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
             # print("KISS TCP INIT")
-            logger.info(f'Port {self.port_id}: AX25-Kernel INIT')
+            self._init_log(f'Port {self.port_id}: AX25-Kernel INIT')
             ETH_P_ALL = 3
             try:
                 self.device = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))

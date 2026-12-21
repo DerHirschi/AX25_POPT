@@ -103,6 +103,9 @@ class BBSSettingsMain(tk.Toplevel):
 
     ################################################
     def _reinit_fwdBBS_tabs(self):
+        if getattr(self, '_saving', False):     # BS0 F4: not in the middle of a save, see _save_cfg
+            self._reinit_pending = True
+            return
         # Tab, der neu geladen werden soll
         refresh_tab = 'routing_settings'
 
@@ -152,13 +155,24 @@ class BBSSettingsMain(tk.Toplevel):
             self._reinit_fwdBBS_tabs()
 
     def _save_cfg(self):
-        for strTab_name, tab in self._tab_list.items():
-            if not (hasattr(tab, 'save_config')):
-                continue
-            if tab.save_config():
-                self._root_win.sysMsg_to_monitor(
-                    self._getTabStr('setting_saved').format(self._getTabStr(strTab_name))
-                )
+        # BS0 F4: the FWD tab is saved before the routing tab; a changed partner list rebuilt the routing tab
+        # right then, before its own values were read - they were lost. Rebuild only after all tabs are saved.
+        self._saving, self._reinit_pending = True, False
+        try:
+            for strTab_name, tab in list(self._tab_list.items()):
+                if not (hasattr(tab, 'save_config')):
+                    continue
+                if tab.save_config():
+                    self._root_win.sysMsg_to_monitor(
+                        self._getTabStr('setting_saved').format(self._getTabStr(strTab_name))
+                    )
+                if getattr(tab, 'save_note', ''):   # BS0: a value the tab did not take is said, never dropped
+                    self._root_win.sysMsg_to_monitor(f"{self._getTabStr(strTab_name)}: {tab.save_note}")
+        finally:
+            self._saving = False
+        if self._reinit_pending:
+            self._reinit_pending = False
+            self._reinit_fwdBBS_tabs()
         if 'NOCALL' in self._pms_cfg.get('fwd_bbs_cfg', {}).keys():
             del self._pms_cfg['fwd_bbs_cfg']['NOCALL']
         # Flags the BBS sets while this window is open (one-time sysop note 'l4_hint_sent', BBS-42):
@@ -191,6 +205,10 @@ class BBSSettingsMain(tk.Toplevel):
         for strTab_name, tab in self._tab_list.items():
             if hasattr(tab, 'update_win'):
                 tab.update_win()
+
+    def sysMsg_to_monitor(self, msg: str):
+        """ for the tabs (BS0: notes of a save) """
+        self._root_win.sysMsg_to_monitor(msg)
 
     def get_popt_handler(self):
         return self._popt_handler
