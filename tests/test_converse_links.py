@@ -735,6 +735,17 @@ class TestSysopInterface(TestTransport):
         self.assertIn("'md2nod'", warn[0])
         self.assertIn("'md2xx'", warn[0])
 
+    def test_learned_name_the_settings_cannot_keep(self):
+        """ A name with characters the settings refuse is never stored (that would drop the partner) """
+        self.A.lc._host_learned('md2nod', 'muster_stadt')
+        with self.assertLogs('', 'WARNING') as logs:
+            self.A.lc._store_learned()
+        self.assertEqual([(l['name'], l['host']) for l in self.store['host_links']], [('md2nod', '')])
+        self.assertTrue(any('cannot be stored' in line for line in logs.output))
+        self.A.lc._host_learned('md2nod', 'musterstadt')
+        self.A.lc._store_learned()
+        self.assertEqual(self.store['host_links'][0]['host'], 'musterstadt')
+
     def test_set_link_validates_and_stores(self):
         lc = self.A.lc
         self.assertEqual(lc.set_link({'call': 'bad call', 'port_id': 0}), (False, 'bad entry'))

@@ -561,6 +561,13 @@ class LocalConverse:
         with self._plock:
             learned, self._learned = self._learned, {}
         for peer, cv_name in learned.items():
+            if normalize_host_link({'call': 'MD1AAA', 'mode': 'accept', 'host': cv_name}) is None:
+                # a name the settings cannot keep (characters): the link runs, nothing is stored
+                self._log_once('learn', peer, logging.WARNING,
+                               f"Converse: host link {peer}: partner name '{cv_name}' cannot be stored "
+                               f"(only a-z 0-9 . -), taken for this link only")
+                continue
+
             def change(cfg, _peer=peer, _host=cv_name):
                 for entry in cfg.get('host_links', []):
                     if entry.get('name') == _peer and not entry.get('host'):

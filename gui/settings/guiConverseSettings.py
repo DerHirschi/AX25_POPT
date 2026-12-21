@@ -75,7 +75,7 @@ class ConverseSettings(SettingsTab):
 
     # ------------------------------------------------------------------ widgets
     def _build_local(self, form):
-        frame = ttk.LabelFrame(self, text=self._get('cv_local'), padding=(10, 4))
+        frame = ttk.LabelFrame(self, text=self._get('cv_local'), padding=(10, 2))
         frame.grid(row=0, column=0, sticky='we')
         ttk.Label(frame, text=self._get('cv_rate')).grid(row=0, column=0, sticky='w', padx=(0, 6))
         self._rate_lines = tk.StringVar(self, str(form['rate_lines']))
@@ -86,8 +86,8 @@ class ConverseSettings(SettingsTab):
         ttk.Label(frame, text=self._get('cv_rate_window')).grid(row=0, column=4, padx=6, sticky='w')
 
     def _build_hosts(self, form):
-        frame = ttk.LabelFrame(self, text=self._get('cv_hosts'), padding=(10, 4))
-        frame.grid(row=1, column=0, sticky='we', pady=(6, 0))
+        frame = ttk.LabelFrame(self, text=self._get('cv_hosts'), padding=(10, 2))
+        frame.grid(row=1, column=0, sticky='we', pady=(4, 0))
         self._host_enabled = tk.BooleanVar(self, form['host_enabled'])
         ttk.Checkbutton(frame, text=self._get('cv_host_enabled'), variable=self._host_enabled,
                         command=self._fill_list).grid(row=0, column=0, columnspan=2, sticky='w')
@@ -103,18 +103,19 @@ class ConverseSettings(SettingsTab):
         self._trace = tk.BooleanVar(self, form['trace'])
         ttk.Checkbutton(frame, text=self._get('cv_trace'), variable=self._trace).grid(
             row=2, column=2, sticky='w', padx=(10, 0), pady=(4, 0))
-        self._hint(frame, 'cv_axip_hint', row=3, column=0, columnspan=5, sticky='w', pady=(4, 0))
-        self._master_warn = ttk.Label(frame, anchor='w', justify='left', wraplength=900)
-        self._master_warn.grid(row=4, column=0, columnspan=5, sticky='w', pady=(4, 0))
+        self._hint(frame, 'cv_axip_hint', row=3, column=0, columnspan=5, sticky='w', pady=(2, 0))
+        # state and master switch warning share one row: the partner list needs the height (CONVERSE-26)
         status = ttk.Frame(frame)
-        status.grid(row=5, column=0, columnspan=5, sticky='w', pady=(4, 0))
+        status.grid(row=4, column=0, columnspan=5, sticky='w', pady=(2, 0))
         ttk.Label(status, text=self._get('cv_status')).grid(row=0, column=0, sticky='w', padx=(0, 6))
         self._status = ttk.Label(status, anchor='w')
         self._status.grid(row=0, column=1, sticky='w')
+        self._master_warn = ttk.Label(status, anchor='w', justify='left', wraplength=860)
+        self._master_warn.grid(row=0, column=2, sticky='w', padx=(16, 0))
 
     def _build_editor(self):
-        frame = ttk.LabelFrame(self, text=self._get('cv_partner'), padding=(10, 4))
-        frame.grid(row=2, column=0, sticky='we', pady=(6, 0))
+        frame = ttk.LabelFrame(self, text=self._get('cv_partner'), padding=(10, 2))
+        frame.grid(row=2, column=0, sticky='we', pady=(4, 0))
         self._e_name = tk.StringVar(self, '')
         self._e_call = tk.StringVar(self, '')
         self._e_mode = tk.StringVar(self, self._mode_texts['l2'])
@@ -130,22 +131,23 @@ class ConverseSettings(SettingsTab):
                                      values=[self._mode_texts[m] for m in _MODES])),
             ('cv_port', ttk.Combobox(frame, textvariable=self._e_port, state='readonly',
                                      width=max(len(v) for v in port_values) + 1, values=port_values)),
+            (None, ttk.Checkbutton(frame, text=self._get('cv_active'), variable=self._e_active)),
+            ('cv_host_col', ttk.Entry(frame, textvariable=self._e_host, width=14)),
         )
+        # one row for all short fields: the partner list below needs the height (CONVERSE-26)
         for col, (key, widget) in enumerate(cells):
-            ttk.Label(frame, text=self._get(key)).grid(row=0, column=col, sticky='w', padx=(0, 10))
+            if key:
+                ttk.Label(frame, text=self._get(key)).grid(row=0, column=col, sticky='w', padx=(0, 10))
             widget.grid(row=1, column=col, sticky='w', padx=(0, 10))
-        ttk.Checkbutton(frame, text=self._get('cv_active'), variable=self._e_active).grid(
-            row=1, column=len(cells), sticky='w')
-        self._hint(frame, 'cv_name_hint', row=2, column=1, columnspan=2, sticky='w')
-        ttk.Label(frame, text=self._get('cv_via')).grid(row=3, column=0, sticky='w', pady=(4, 0))
+        self._hint(frame, 'cv_name_hint', row=2, column=1, columnspan=2, sticky='nw')
+        host_hint = self._hint(frame, 'cv_host_hint', row=2, column=3, columnspan=3, sticky='nw')
+        host_hint.configure(wraplength=560)
+        ttk.Label(frame, text=self._get('cv_via')).grid(row=3, column=0, sticky='w', pady=(2, 0))
         ttk.Entry(frame, textvariable=self._e_via, width=50).grid(
-            row=3, column=1, columnspan=3, sticky='we', pady=(4, 0))
-        self._hint(frame, 'cv_via_hint', row=4, column=1, columnspan=4, sticky='w')
-        ttk.Label(frame, text=self._get('cv_host')).grid(row=5, column=0, sticky='w', pady=(4, 0))
-        ttk.Entry(frame, textvariable=self._e_host, width=16).grid(row=5, column=1, sticky='w', pady=(4, 0))
-        self._hint(frame, 'cv_host_hint', row=5, column=2, columnspan=3, sticky='w', pady=(4, 0))
+            row=3, column=1, columnspan=3, sticky='we', pady=(2, 0))
+        self._hint(frame, 'cv_via_hint', row=4, column=1, columnspan=5, sticky='w')
         buttons = ttk.Frame(frame)
-        buttons.grid(row=6, column=0, columnspan=5, sticky='w', pady=(4, 0))
+        buttons.grid(row=5, column=0, columnspan=6, sticky='w', pady=(2, 0))
         for col, (key, cmd) in enumerate((('cv_set', self.set_from_editor), ('cv_new', self.clear_editor),
                                           ('cv_remove', self.remove_selected),
                                           ('cv_take_host', self.take_announced_host))):
@@ -155,11 +157,11 @@ class ConverseSettings(SettingsTab):
 
     def _build_list(self):
         frame = ttk.Frame(self)
-        frame.grid(row=3, column=0, sticky='nsew', pady=(6, 0))
+        frame.grid(row=3, column=0, sticky='nsew', pady=(4, 0))
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
-        columns = (('name', 'cv_name', 100), ('call', 'cv_call', 90), ('host', 'cv_host_col', 90),
-                   ('mode', 'cv_mode', 200),
+        columns = (('name', 'cv_name', 100), ('call', 'cv_call', 90), ('host', 'cv_host_col', 115),
+                   ('mode', 'cv_mode', 175),
                    ('port', 'cv_port', 150), ('via', 'cv_via', 170), ('active', 'cv_active', 80),
                    ('state', 'cv_state', 160))
         self._tree = ttk.Treeview(frame, columns=[c[0] for c in columns], show='headings', height=5,
@@ -171,7 +173,7 @@ class ConverseSettings(SettingsTab):
         scroll = ttk.Scrollbar(frame, orient='vertical', command=self._tree.yview)
         scroll.grid(row=0, column=1, sticky='ns')
         self._tree.configure(yscrollcommand=scroll.set)
-        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._load_selected())
+        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
         self._empty = ttk.Label(frame, text=self._get('cv_empty'), foreground=state_color(self, 'off'))
 
     # ------------------------------------------------------------------ list
@@ -218,12 +220,12 @@ class ConverseSettings(SettingsTab):
 
     def _fill_list(self):
         rows = self._rows()
-        sel = self._tree.selection()
+        sel = self._selected_name()
         self._tree.delete(*self._tree.get_children())
         for link in self._links:
             self._tree.insert('', 'end', iid=link['name'], values=self._values(link, rows.get(link['name'])))
-        if sel and self._tree.exists(sel[0]):
-            self._tree.selection_set(sel[0])
+        if sel is not None and self._tree.exists(sel):
+            self._tree.selection_set(sel)
         if self._links:
             self._empty.grid_forget()
         else:
@@ -256,9 +258,22 @@ class ConverseSettings(SettingsTab):
                 return port_id
         return None
 
-    def _load_selected(self):
+    def _selected_name(self):
+        """ Name of the selected partner or None. CONVERSE-26: older Tk (Debian 12, Pi OS; see GUI-80)
+        returns Tcl_Obj items, which never equal a str - the click then loaded nothing, silently. """
         sel = self._tree.selection()
-        link = next((l for l in self._links if sel and l['name'] == sel[0]), None)
+        return str(sel[0]) if sel else None
+
+    def _on_select(self):
+        """ <<TreeviewSelect>>: a failure goes to the log, not only to stderr (CONVERSE-26) """
+        try:
+            self._load_selected()
+        except Exception as ex:
+            logger.error(f"Converse settings: partner not loaded into the editor: {ex!r}", exc_info=True)
+
+    def _load_selected(self):
+        name = self._selected_name()
+        link = next((l for l in self._links if name is not None and l['name'] == name), None)
         if link is None:
             return
         self._edit_name = link['name']
@@ -296,10 +311,10 @@ class ConverseSettings(SettingsTab):
 
     def take_announced_host(self):
         """ 'Take the name over': the name the selected partner announced when it was refused """
-        sel = self._tree.selection()
-        if not sel:
+        selected = self._selected_name()
+        if selected is None:
             return
-        name = model.wrong_host(self._rows().get(sel[0]))
+        name = model.wrong_host(self._rows().get(selected))
         if not name:
             return
         self._load_selected()
@@ -307,10 +322,10 @@ class ConverseSettings(SettingsTab):
         self.set_from_editor()
 
     def remove_selected(self):
-        sel = self._tree.selection()
-        if not sel:
+        name = self._selected_name()
+        if name is None:
             return
-        self._links = model.remove_partner(self._links, sel[0])
+        self._links = model.remove_partner(self._links, name)
         self.clear_editor()
         self._fill_list()
 

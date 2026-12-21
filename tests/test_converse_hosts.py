@@ -367,6 +367,20 @@ class TestTree(unittest.TestCase):
         self.A.link_input('x', b'/\xff\x80USER md9tnn md9 1800000000 -1 0 Hi')
         self.assertIsNotNone(self.A._remote_find('md9tnn', 'md9'))           # users of a 3-char host
 
+    def test_pingpong_partner_with_a_place_name(self):
+        """ Live 21.12. (KOORDINATION>CONVERSE-22): ping-pong conversd 3.14t announces a free name
+        with a capital letter; taken (lower case, as names are compared), its users are kept """
+        closed, learned = [], []
+        self.A.host_learned = lambda peer, host: learned.append((peer, host))
+        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md9nod', outgoing=False))
+        self.A.link_input('x', b'/\xff\x80HOST Musterstadt PP-3.14t Admpun')
+        self.assertEqual((closed, learned), ([], [('md9nod', 'musterstadt')]))
+        link = [l for l in self.A.link_items() if l['id'] == 'x'][0]
+        self.assertEqual((link['host'], link['rev'], link['features'], link['state']),
+                         ('musterstadt', 'PP-3.14t', 'Admpun', 'host'))
+        self.A.link_input('x', b'/\xff\x80USER md9abc Musterstadt 1800000000 -1 0 Hallo')
+        self.assertIsNotNone(self.A._remote_find('md9abc', 'musterstadt'))
+
     def test_learned_name_of_another_link_is_refused(self):
         closed = []
         self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md4nod'))
