@@ -67,7 +67,7 @@ class TestPopt(ShippedCase):
         self.assertEqual(p.get('login', 'fake_answers_ok'), 'yes')
 
     def test_detected_from_ident(self):
-        for ident, version in (('PoPTNode-2.127.51-4D', '2.127.51-4D'), ('PoPT-2.127.51-4D', '2.127.51-4D')):
+        for ident, version in (('PoPTNode-2.127.51-4D', '2.127.51'), ('PoPT-2.127.51-4D', '2.127.51')):
             res = detect(self.profiles, DetectInput(ident=ident))
             self.assertEqual((res.profile_id, res.version), ('popt', version), ident)
 
@@ -78,8 +78,11 @@ class TestPopt(ShippedCase):
 class TestAll(ShippedCase):
 
     def test_only_agreed_profiles(self):
-        # new profiles only with an observation (sketch §11.3 rule 4); fbb/openbcm/baycom wait for one
-        self.assertEqual([p.id for p in self.profiles], ['generic', 'bpq', 'popt'])
+        # new profiles only with an observation (sketch §11.3 rule 4); baycom, xrouter, tf wait for one
+        # (PRIO 62 next stage: tests/test_sysprofile_profiles_62.py)
+        self.assertEqual([p.id for p in self.profiles],
+                         ['generic', 'bpq', 'bpq-6', 'bpq-bbs', 'fbb', 'openbcm', 'popt', 'tnn', 'tnn-bcmnet',
+                          'tnn-cb'])
 
     def test_nothing_unknown(self):
         res = detect(self.profiles, DetectInput(banner_lines=('MD1ABC some text',), ident='Other-1.0'))

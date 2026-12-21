@@ -1,6 +1,53 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
+  Nur zum Ansehen, aktualisiert alle 2 s.
+  - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
+    gehörten Master mit dem Grund, warum PoPT sie nicht übernimmt (zum Beispiel „hat uns nie gepollt oder
+    geantwortet“ oder „nicht in der Master-Liste des Ports“).
+  - Master: Zyklus, gerade gepollter Nutzer, Zykluszeit, Poll-Last, Nutzer mit Zustand, Polls, Versuchen und
+    Verstößen.
+  - Ereignisse von Slave und Master, die neuesten zuerst.
+  - Ein Port ohne DAMA erscheint, wenn die MH-Liste dort einen DAMA-Master kennt („Master gehört, Slave aus“).
+- MH-Liste, Spalte „EAX/DAMA“: Auf eigenen DAMA-Ports steht jetzt DAMA-M● für den Master, dem unser Slave gerade
+  folgt, und DAMA-S für Nutzer unseres eigenen Master-Zyklus (sicher, statt nur „DAMA-S?“). Der Tooltip der
+  Spaltenüberschrift erklärt die Zeichen.
+- CLI-Aliase (N99): Ein Alias des Sysops, genau als Wort eingegeben (Groß/klein egal), geht jetzt vor einer
+  Befehlsabkürzung, nie vor einem vollen Befehlsnamen. Beispiel: Alias M für die Mailbox wie bei TNN, MH bleibt MH.
+  ALIAS + warnt, welche Abkürzungen der Alias ersetzt. Ab Werk gibt es keine Aliase, es ändert sich also nichts.
+- CLI: Zeilen anderer Nutzer (CH, TALK, später Spielelobby) kommen nur noch im Befehlszustand an. Schreibt der
+  Empfänger gerade eine Mail, eine Datei oder ist im Login, wartet die Zeile bis zu seinem nächsten Prompt
+  (höchstens 5 Zeilen). Vorher landete sie mitten in seiner Eingabe.
+- Node-CLI: neue TNN-Befehle TIME (Datum und Uhrzeit des Knotens, Ortszeit und UTC) und TALK <Rufzeichen>
+  <Text> (eine Zeile an einen anderen Nutzer des Knotens, wie CH, aber nach Rufzeichen). Beide stehen in den
+  Rechtestufen basic und extended.
+- Sicherheitssystem: neue Ereignisart „PRP-UI: falsche Signatur“ (prp_ui_bad_tag) für PRP über UI. Sie wird gezählt
+  (Gruppe Login), löst aber keine Regel und keine Sperre aus.
+- Sicherheitssystem: Login-Bremse je IP-Adresse (`login_wait_ip`). Wer von einer Adresse viele Rufzeichen oder
+  viele Verbindungen durchprobiert, wartet ab dem 10. Fehlversuch 10 s, danach doppelt so lange, höchstens 5 min.
+  Adressen der Schutzliste (Loopback, LAN) warten nie. Telnet nutzt sie zusammen mit der Bremse je Rufzeichen.
+- Sicherheitsfenster: Der erste Reiter heißt jetzt „Lage“. Neben Zustand, 24-Stunden-Streifen und Zahlen zeigt er
+  die Liste „Zu tun“ aus den offenen Meldungen (Alarm vor Warnung, höchstens 10, mit „Zur Ursache“, „Gesehen“ und
+  „Beheben …“ mit Rückfrage) und die letzten fünf Änderungen aus dem Audit. Ein Klick auf eine Zahl öffnet den
+  passenden Reiter. Ist der Zustand nicht lesbar, sagt der Reiter das, statt „läuft“ zu zeigen.
+- Stationstexte (PRIO 52): Neue Regel-Aktion „Textvariante“ (text_variant). Eine Regel schaltet damit die Texte einer
+  eigenen Station auf eine Variante um, zum Beispiel bei DX-Alarm oder über einen GPIO-Eingang. Beim Ende der Regel
+  gelten wieder die normalen Texte, außer es wurde inzwischen von Hand (TEXT VAR) eine andere Variante gewählt.
+  Die Aktion sendet nichts und unterliegt deshalb nicht der Sendebremse.
+- Baken vom Typ „Datei“ folgen der aktiven Textvariante ihrer Station: Bei Variante „dx“ wird statt bake.txt die
+  Datei bake.dx.txt gesendet, wenn es sie im Ordner data/beacon gibt; sonst bleibt es bei der normalen Datei.
+- TNB-Import (Umstieg von TheNetNode): Textbaken der TNB (BEACON <Port> = <Text> und BEACON <Port> <min> <Metric>
+  <Ziel> [via]) kommen jetzt als Vorschlag für einen Baken-Task mit Port, Knoten-Call, Ziel, Via, Text und Intervall,
+  statt in der Liste „von Hand übernehmen“. Eingeschaltet ist ein Vorschlag nur, wenn die TNB die Bake einschaltet;
+  ein Text ohne Einschaltzeile, eine Bake mit 0 Minuten und ein Port mit Status-Bake ergeben einen ausgeschalteten
+  Vorschlag mit Hinweis. Gleiche Baken werden beim Übernehmen nicht doppelt angelegt.
+- Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
+  „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
+  begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
+  Nutzer und Passwort in Adressen, IP-Adressen (verschleiert wie im Log) und E-Mail-Adressen sind nie zu
+  sehen. Zeilen aus Logbuch, Befehls-Log, Dateiübertragung und PRP-Admin zeigen nur Stufe und Quelle. Die
+  Daten reichen bis zum Start von PoPT zurück; das Fenster sagt, ab wann sie vollständig sind.
 - Statistikfenster: neuer Bereich „Ereignisse“ direkt unter der Übersicht. Er zeigt die Ereignisse und
   Warnungen aller Bereiche in einer Zeitleiste, heute vor allem Routing (Link ausgefallen und wieder da,
   Laufzeit-Timeout) und Security (Sperren, Alarme). Filter nach Schwere (ab Werk Alarm und Warnung, Info lässt
@@ -13,6 +60,10 @@ Neu:
   Der Port-Text ersetzt den Text, wahlweise wird er angehängt (wie bei TNN). Ohne Einstellung bleibt alles wie
   vorher. Die Variantendateien gehen bei Export und Import mit. Neuer Sysop-Befehl TEXT (zeigt die Wahl,
   TEXT VAR <Name>|AUTO schaltet um), nach SYS oder mit dem Recht station_text, das ab Werk niemand hat.
+- Einstellungen › Stationen: neuer Reiter „Textvarianten“ je Station. Dort legt man Varianten an (Texte je
+  Textart), stellt je Port den C-Text ein (normal, Variante oder kein C-Text), wählt „ersetzen“ oder „anhängen“
+  und pflegt den Zeitplan. Eine Vorschau zeigt, welcher Text bei welchem Port, welcher Uhrzeit und welcher von
+  Hand gesetzten Variante gilt und warum. Gespeichert und gelöscht wird erst mit dem Speichern der Station.
 - Systemprofile fremder Software (erster Schritt): PoPT liest Eigenheiten anderer Knoten- und Box-Software aus
   Textdateien in cfg/sysprofile/ statt aus festen Werten im Code. Dabei sind Profile für BPQ und PoPT selbst.
   Der BPQ-Login (Befehl, Antwortform, Erfolgstext) kommt jetzt aus dem Profil, das Verhalten bleibt gleich.
@@ -28,6 +79,8 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: MAIL-Bake: Datum und Uhrzeit ($d, $T) stehen jetzt in UTC wie bei FBB. Hinweise der Box an den
+  eigenen Sysop (z. B. neue Benutzeranmeldung) nennen ihn nicht mehr in der Liste „Messages for“.
 - BBS: Eigene BIDs sind jetzt netzweit eindeutig und höchstens 12 Zeichen lang. Neue Form: Zähler zur Basis 36 mit
   einem Buchstaben vorn, dann das BBS-Rufzeichen (z. B. A0001KMD4BBS). Sie kann nie mit einer alten BID
   (000123MD4BBS) zusammenfallen. Der Zähler hängt nicht mehr an der Mail-Nummer und wird vor jeder Vergabe gegen
@@ -58,6 +111,14 @@ Neu:
   Sysop-Passwort wird nie angezeigt. Die TNN-Portnummern ordnet man den PoPT-Ports zu. Es wird nichts
   gespeichert. Aufruf vorerst: python3 -m core.routing.tnb_import <datei.tnb> [tnnport=poptport ...]; die
   Übernahme im Routing-Fenster folgt.
+  Die Vorschau übernimmt jetzt auch ROUTES-Zeilen (QUAL=/CONSTATUS= eines Links, auch wenn sie vor den LINKS
+  stehen) und feste AXIP-Routen (AXIPR) als AXIP-Adresse des Links mit diesem Rufzeichen. Am Ende steht eine
+  Liste „Bitte von Hand übernehmen“: je Ort in PoPT (Fenster und Feld) die Werte aus der TNB, bei Ports mit
+  umgerechneten Einheiten, dazu die TELNET-Portzeile. Links auf einem AXIP-Port ohne feste Adresse (bei TNN
+  gelernte Routen) bekommen einen Hinweis: PoPT lernt die Adresse aus empfangenen Frames (MH-Liste) und behält
+  sie auch über einen Neustart; bis sich der Nachbar einmal meldet, ist er nicht erreichbar.
+- Routing: ROUTES <call> QUAL=n (Qualität eines N--Links, 10–255) wird jetzt gespeichert, wie in der
+  TNN-Startdatei, und gilt nach einem Neustart weiter. Bisher galt der Wert nur bis zum Neustart.
 - Routing: STATUS-Bake wie bei TheNetNode (BEACON_STATUS). Die Routing-Konfiguration hat dafür den neuen Abschnitt
   „Status-Bake“ mit den Funkports und dem Intervall (300–3600 s, Vorgabe 300), einzustellen im
   Routing-Fenster unter Konfiguration › Parameter. Die Bake geht vom Node-Rufzeichen an „STATUS“, ohne
@@ -277,8 +338,15 @@ Neu:
     Einstellungen sofort. Wahlweise ein eigenes Converse-Rufzeichen (Station vom Typ CONV, Vorschlag eigenes
     Rufzeichen mit SSID 6) mit seinen Ports: wer es connectet, landet direkt im Converse; die Station ruft
     selbst niemanden an.
+  - Von TNN umsteigen: liest die Startdatei (TNB) eines TheNetNode, ordnet die TNN-Ports den PoPT-Ports zu
+    (ab Werk „nicht übernehmen“, außer Nummer und Name passen) und zeigt vor dem Speichern, was übernommen wird,
+    was von Hand bleibt und was ohne Wirkung ist, dazu den ganzen Bericht. Gespeichert wird nach einer Sicherung:
+    Links, Parameter, Converse-Einstellungen und die Converse-Station. Was senden würde (Routing ein, neue Links,
+    Status-Bake, Autorouting), bleibt aus, außer der Haken ist gesetzt; Host-Links bleiben immer aus. Am Ende
+    eine Liste zum Abhaken, was von Hand zu tun bleibt, auch als Textdatei.
   - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
-  - Fenster „Einrichtung & Assistenten“: Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
+  - Fenster „Einrichtung & Assistenten“ (Kacheln scrollen, wenn sie nicht passen; die Prüfung behält ihren
+    Platz): Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
     liest (z. B. Station an keinem Port, Telnet offen mit Gästen, Bake zu oft, IS→RF an). Zu jedem Fund ein
     Knopf, der den passenden Assistenten oder die Einstellungen öffnet.
 - DAMA-Slave (neu, ab Werk aus): Ein Port kann als Slave an einem DAMA-Knoten (TNN, FlexNet) arbeiten. Einstellung
@@ -451,6 +519,10 @@ Neu:
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
   wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
+- Converse: NODES-Alias für die Converse-Station (optional, ab Werk leer = aus), z. B. CONV wie bei xnet. Im
+  Tab Converse neben dem Hostnamen. Die Station erscheint damit im NET/ROM-Rundspruch als CONV:<Rufzeichen>,
+  und Connects über NET/ROM an sie kommen an. Braucht eine Converse-Station; ein eigener Eintrag in der
+  Routing-Liste „lokal“ für dasselbe Rufzeichen hat Vorrang.
 - Converse als eigene Station (optional, ab Werk aus): In der Stationsverwaltung gibt es den Typ CONV.
   Wer eine solche Station connectet, landet ohne Node-Prompt direkt im Converse (über AX.25 und
   NET/ROM); eingetragene Partner werden dort Host-Link. Baken, MH- und Verbindungsliste laufen wie bei
@@ -714,7 +786,8 @@ Neu:
     Meldung nennt die Felder.
   - Die Maske liest und schreibt nie die eigene Konfiguration.
   - Ebenso mit Maske: Digipeater (digi_cfg), Allgemein (gui_main_parm, unit_cfg, log_cfg, shutdown_cfg,
-    guestbook; fehlende Teile werden beim Öffnen geladen) und Baken (beacon_tasks). Bei den Baken lassen sich
+    guestbook; fehlende Teile werden beim Öffnen geladen; ohne die Gruppen Darstellung und Farben, die nur den
+    Bildschirm der Station selbst betreffen) und Baken (beacon_tasks). Bei den Baken lassen sich
     nur bestehende Baken ändern, neue und gelöschte gehen weiter über den Editor; die Textdatei bleibt eine
     Sache der Station selbst. Stationen sind fern ganz gesperrt und haben keine Maske.
 - PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen
@@ -921,6 +994,22 @@ Neu:
   („karte (2).txt“). Höchstens 100 Dateien und 64 MiB zusammen. Symbolische Links werden nicht gepackt. Gepackt
   wird im Hintergrund und nur im Arbeitsspeicher (keine Temp-Datei), die Oberfläche hängt dabei nicht. Die Option
   ist beim Öffnen des Fensters aus; eine Gegenstation kann kein ZIP anfordern.
+- Datei senden mit YAPP/YappC: Mehrere gewählte Dateien gehen jetzt in einer YAPP-Übertragung hinaus (einmal
+  Verbindungsaufbau, je Datei Kopf und Daten, am Ende ein Schluss), wie es die YAPP-Spezifikation vorsieht.
+  Jede Datei bleibt im FT-Manager und im Verlauf ein eigener Eintrag und lässt sich einzeln abbrechen; eine
+  abgebrochene Datei wird übersprungen, die nächste geht weiter. Ist die nächste Datei noch nicht gelesen, endet
+  die Übertragung wie bisher und die Datei folgt mit einer eigenen.
+  Fix: Ein YAPP-Start (SI) direkt nach einem Frame ohne Zeilenende, z. B. nach dem Ende einer vorigen
+  YAPP-Übertragung, wurde nicht erkannt; die zweite Sendung hing bis zum Timeout.
+- Dateiübertragung, Pause (Fixes):
+  - Einen AutoBIN-/BIN-Empfang anzuhalten machte die Übertragung kaputt; beim Fortsetzen brach sie ab. Jetzt
+    hält die Pause beim Empfang wie bei YAPP und DIDADIT die Gegenstation per RNR an.
+  - Die Sendepause (W) des Empfängers ging nach Pause und Fortsetzen verloren; ein in der Pause geänderter Wert
+    gilt jetzt nach dem Fortsetzen.
+  - Wurde eine angehaltene Empfangs-Übertragung durch das Ende der Verbindung abgebrochen, blieb das RNR der
+    Pause gesetzt.
+  - Intern: Eine Pause merkt sich, wer sie gesetzt hat (Bediener oder später der DX-Modus). Der Bediener kann
+    jede Pause aufheben; der DX-Modus setzt nur seine eigenen fort.
 - BBS-Forward, geändert: Haben beide Seiten nichts mehr und schickt die Gegenstelle FF, antwortet PoPT jetzt
   wie FBB mit FQ und trennt. Bisher schickte PoPT selbst FF und wartete auf FQ; ging dabei ein Frame verloren,
   hing die Sitzung bis zum Timeout (5 min).
@@ -972,6 +1061,38 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Converse-Host-Links zu TNN: Text und private Nachrichten von TNN-Nutzern mit Nickname kamen nicht an,
+  wenn der Nickname Leerzeichen enthält. Eine Nachricht von einem Partner, die niemanden erreicht, steht
+  jetzt als Warnung im Log (ohne den Text).
+- BBS-Einstellungen: Eingaben gingen beim Speichern still verloren, das ist behoben. Ein umbenannter
+  Forward-Partner verschwand ganz; jetzt wird er unter dem neuen Rufzeichen gespeichert, mit seinen
+  Routing-Regeln. Ein neuer Partner wird auch mit dem großen „Speichern“ übernommen, nicht nur mit dem Knopf im
+  Reiter. Ist ein Feld eines Partners ungültig (Port, Rufzeichen, AXIP-Port) oder das BBS-Rufzeichen im Reiter
+  Allgemein, bleibt der alte Wert und der Monitor sagt, was nicht übernommen wurde; die übrigen Felder werden
+  gespeichert. Ein leerer AXIP-Port gilt als 0. Löschen einer Routing-Regel traf manchmal eine andere Regel
+  (aus „#HH“ wurde „HH“), Löschen einer Reject/Hold-Regel mit Zahlen schlug fehl, im Connect-Skript löschte
+  „Löschen“ immer die letzte Zeile und „Abbrechen“ behielt neue Zeilen. Auto-Mails: nach einer fehlerhaften
+  Aufgabe fielen alle folgenden weg. Routing-Häkchen gingen verloren, wenn sich beim selben Speichern die
+  Partnerliste änderte. Ohne laufende BBS öffnet das Fenster jetzt. Die Bildlaufleisten bei Reject und CC
+  funktionieren.
+- Scheduler: Eine fehlerhafte Bake, APRS-Bake, Mail- oder Forward-Aufgabe oder eine Auto-Verbindung hält die anderen
+  nicht mehr an. Jede Aufgabe läuft für sich; ein Fehler steht mit Typ, Rufzeichen und Port im Log (gedrosselt),
+  eine Auto-Verbindung mit Fehler wird beendet. Vorher liefen nach einem solchen Fehler keine Baken und keine
+  Forward-Connects mehr, bis PoPT neu gestartet wurde.
+- Dauerbetrieb: Warf eine Aufgabe des Kern-Taskers einen Fehler, brach die ganze Runde ab, und die übrigen
+  Aufgaben warteten bis zur nächsten Runde. Wirft die Aufgabe jedes Mal, wurden sie dauerhaft verzögert. Jetzt läuft
+  die Runde weiter, und das Log nennt die Aufgabe, die gescheitert ist (gedrosselt je Aufgabe).
+- Direwolf-Port mit erzeugter direwolf.conf: Dire Wolf 1.7 öffnete neben dem KISS-Port von PoPT zusätzlich
+  seinen Standardport 8001 auf allen Netzwerkschnittstellen. Die erzeugte Datei schaltet ihn jetzt ab
+  (KISSPORT 0 vor dem Port von PoPT). PoPT schreibt die Datei beim nächsten Abgleich neu (Befund U2c).
+- L2, ACHTUNG, Funkverhalten geändert: Auf ein DISC der Gegenstelle antwortet PoPT nur noch mit UA. Vorher kam
+  direkt danach noch ein eigenes DISC, z. B. am Ende einer Weiterleitung mit FBB (Befund Testnetz R37). Das kostete
+  einen Frame und konnte bei anderen Gegenstellen ein DM auslösen. Wie AX.25 2.2 und TNN: Ist die Verbindung schon
+  abgebaut, sendet ein Trennwunsch keinen Frame mehr.
+- Digi-Zähler (Gesamtschema „aktiv n/min“, Digi-Zeilen): Eigene DM-Antworten des Nodes zählen nicht mehr als
+  Digi-Verkehr. Das betrifft das DM bei einem Connect über das Node-Rufzeichen ohne Stationseinstellung und das DM
+  des Managed-Digi bei fehlgeschlagenem Weiterlink. Gezählt wird nur, was wirklich für andere wiederholt wird.
+  Vorher stand der Digi auch bei abgeschalteten Digis auf „aktiv“ (Nutzerbefund R37).
 - UI-Gateway ALIAS-n wie bei TNN (neu, Port-Schalter „UI über ALIAS-n weitergeben“, Experte → UI-Gateway, ab
   Werk aus, an beiden Ports nötig, nur mit Routing), ACHTUNG, Funkverhalten geändert, aber nur mit Schalter: Ein
   UI-Frame mit PID F0 über den Routing-Alias mit SSID n (z. B. die MAIL-Bake einer Box) geht auf Port n erneut
@@ -996,6 +1117,14 @@ Fixes:
   die Stationskennung (wie bei TNN).
 - Port-Fenster (EAX.25 / DAMA) und Mesh-Chat: Ein geleerter Hinweis zeigte noch ein einsames „○“, zum Beispiel über
   „Expertenwerte zeigen“. Ohne Hinweistext bleibt die Zeile jetzt leer.
+- PRP-Admin: Die Anmeldung von einer eigenen Station auf eine andere eigene Station derselben PoPT-Instanz
+  scheiterte immer. Die Reflexionssperre hielt die Challenge des eigenen Servers für eine zurückgespiegelte, und
+  jeder Versuch zählte als Fehlanmeldung gegen 127.0.0.1. Jetzt gilt:
+  - Direkt verbunden klappt die Anmeldung. Beantwortet wird nur eine Challenge, die nachweisbar auf der
+    Gegenverbindung genau dieser Verbindung ausgegeben wurde.
+  - Über einen fremden Node bleibt sie gesperrt; das Admin-Fenster sagt „bitte direkt verbinden“. Dabei gibt es
+    keine Fehlanmeldung und keine Wartezeit, aber einen Hinweis im Security-Fenster.
+  - Eine echte Reflexion bleibt gesperrt und zählt wie bisher als Fehlanmeldung.
 - Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
   bis das Routing nach dem Löschen oder Umstellen der Node-Station anhält, blieb ein SABM über das Node-Rufzeichen
   (Routing-Digi und L2→NET/ROM-Übergang) unbeantwortet, und jeder Versuch schrieb einen ERROR „No Station Config“
@@ -1124,6 +1253,30 @@ Fixes:
   für DTR, RTS und XON/XOFF auch unter Linux und Windows, nach jedem Öffnen (auch beim Wiederanlauf). Ab Werk aus:
   Dort gelten wie bisher die Vorgaben von pyserial. Unter macOS werden die Werte wie bisher immer gesetzt. Ein
   Schalter in den Einstellungen folgt; bis dahin steht der Wert nur in der Port-Konfiguration.
+- Ports: Gab ein Port nach 100 unerwarteten Fehlern in Folge auf, blieb er bisher bis zum Neustart von
+  PoPT aus, ohne dass Port-Einstellungen oder Web es zeigten. Geräte-Ports (KISS-TCP, KISS seriell, AGWPE,
+  AX25-Kernel, Direwolf) mit „Gerät neu öffnen“ starten jetzt neu wie nach einem Geräteausfall (Pausen 1,
+  2, 5, 10, 30 s, danach alle 30 s) und zeigen „verbindet …“. Fällt der Port bald danach wieder aus, wartet
+  PoPT von Mal zu Mal länger. Andere Ports, und Geräte-Ports mit „Gerät neu öffnen“ aus, stehen danach
+  sichtbar auf „ausgefallen“. In beiden Fällen steht eine Warnung im Log.
+- Geräte-Ports (KISS-TCP, KISS seriell, AGWPE, AX25-Kernel, Direwolf): Ist das Gerät beim Start von PoPT
+  noch nicht da (z. B. Direwolf startet nach PoPT beim Hochfahren einer VM), gab PoPT den Port bisher für
+  immer auf. Jetzt versucht PoPT es weiter wie bei einem Ausfall im Betrieb (Pausen 1, 2, 5, 10, 30 s,
+  „Längste Pause“), sobald „Gerät neu öffnen“ an ist (ab Werk an). Die Port-Einstellungen zeigen dann
+  „verbindet … (Versuch n)“, der Monitor eine Systemmeldung. Solange das Gerät fehlt, sendet der Port
+  nichts; Baken, Digi- und RX-Echo-Frames sammeln sich nicht an, sondern gehen verloren wie auf Funk. Ein
+  Abschalten des Ports oder das Beenden von PoPT bricht das Warten sofort ab. Mit „Gerät neu öffnen“ aus
+  bleibt es wie bisher. Kanal-Ports eines Mehrkanal-TNC (z. B. Direwolf mit mehreren Kanälen), die ohne
+  Gerät nicht starten konnten, startet PoPT nach, sobald der Master-Port sein Gerät hat. Auch die
+  Startmeldung im Monitor sagt dann „verbindet …“. Außerdem:
+  - „NO KISS Frame“ (z. B. ein TNC, der nicht in KISS steht) steht höchstens einmal je Minute als Warnung
+    im Log, die Bytes nur noch auf Stufe DEBUG.
+  - Die Zeile „… INIT“ der Treiber steht bei Wiederanlauf-Versuchen nur noch auf Stufe DEBUG. Fehlt das
+    Gerät beim Start und PoPT probiert weiter, steht statt zweier Fehlerzeilen eine Warnung im Log.
+    „Set TNC-Parameter disabled !“ steht nicht mehr bei jedem Verbinden im Log (nur noch DEBUG).
+  - Neue KISS-TCP-Ports (Einstellungen, Assistenten, Konsole) senden ab Werk keinen KISS-Init mehr
+    („KISS-Init senden“ aus); KISS über TCP braucht keine TNC-Befehle, Direwolf antwortete darauf mit
+    „cmd:“. Bestehende Ports behalten ihren Wert.
 - AX25-Kernel-Port: Was andere Programme auf dem Interface senden (z. B. Baken von „beacon“), galt bisher als
   Empfang. Jetzt zeigt PoPT es ab Werk nur im Monitor (als gesendet). Neue Port-Einstellung
   parm_kernel_outgoing: „monitor“ (ab Werk), „ignore“ (gar nicht zeigen) oder „rx“ (wie bisher als Empfang).
@@ -1401,6 +1554,15 @@ Fixes:
 - APRS-Einstellungen: Neuer Reiter „Monitor“ mit den Grenzen der Telemetrie (Berichte je Station
   10–5000, Vorgabe 500; Stationen 10–2000, Vorgabe 300). Werte außerhalb werden auf den Bereich gesetzt.
   Die Änderung gilt beim Speichern sofort, ohne die APRS-Station neu zu starten.
+- APRS: Neue Lese-Schnittstelle für die APRS-Karte im Web. Sie liefert die gehörten Stationen,
+  Wetterstationen und Objekte mit Position, standardmäßig die der letzten 2 Stunden (höchstens 24 h).
+  Je Eintrag gibt es Symbol, Herkunft (Funk oder APRS-IS) und Kommentar (gesäubert, höchstens
+  120 Zeichen). Gelöschte Objekte, Pfade, Nachrichten und Telemetrie gibt die Schnittstelle nicht heraus.
+  Gesendet wird nichts.
+- APRS: Für den APRS-Bereich im Statistikfenster werden zusätzlich je Stunde gezählt: empfangene
+  Nachrichten an die eigene Station, gesendete Nachrichten (je Nachricht, nicht je Versuch), Bestätigungen,
+  Ablehnungen, aufgegebene und neu gesendete Nachrichten sowie gesendete Baken (je Port). Dazu kommt die
+  Zahl der eigenen Nachrichten, die noch auf Antwort warten. Am Senden ändert sich nichts.
 - APRS-Monitor: Die Zähler des Monitors (Pakete Funk/APRS-IS, Typen, Duplikate, Stationen, Digis,
   Digi-/IGate-Entscheidungen) werden zusätzlich je Stunde für die letzten 48 Stunden gehalten. Das
   Statistikfenster kann daraus die APRS-Werte für frei gewählte Zeiträume zeigen.

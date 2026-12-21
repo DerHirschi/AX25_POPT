@@ -50,7 +50,7 @@ from core.routing.routing_db import CLI_WAIT, READ_WAIT, RoutingBusy, RoutingDB,
 from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
-from core.routing.history import RoutingHistory
+from core.routing.history import BestTracker, RoutingHistory
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -140,6 +140,7 @@ class RoutingEngine:
         self.auto = AutoRoute(self)      # autorouting (TNN L4AUTO) with distance filter
         self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
         self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
+        self.best = BestTracker()         # route audit E2: change of the best neighbour per destination
         self._guard_errors = set()       # (step, error) already logged by _guarded()
         self._l4_refused = {}            # blocked L4 caller -> last log (monotonic), accept_l4()
         self._inventory_wanted = None    # monotonic time of the last take_inventory()
@@ -171,6 +172,7 @@ class RoutingEngine:
         self._running = False
         self._t0 = time.monotonic()
         self._local_calls = frozenset()
+        self._own_calls = frozenset()    # own_calls(): replaced as a whole on load_config
         self.virtual_ports = frozenset()    # ports without radio (Telnet): no links, no autorouting
         self._claim_map = {}            # (node_call, peer_call, port) -> True (read by port threads)
         self._snap_want = {}            # part -> monotonic time of the last request (GUI threads)
@@ -238,7 +240,7 @@ class RoutingEngine:
 
     def load_config(self):
         from cfg.popt_config import POPT_CFG
-        routing = POPT_CFG.get_routing_cfg()
+        routing = local_link.node_routing_cfg(POPT_CFG)     # + NODES alias of the converse station
         with self.db.lock:
             autoipr_before = int(self.params.get('autoipr', 3))
             self.params = dict(routing.get('params', DEFAULT_PARAMS))
@@ -269,6 +271,7 @@ class RoutingEngine:
                     self.links.disconnect(peer)
             self.db.set_peers(peers)
             self._local_calls = frozenset(p.call for p in peers if p.internal)
+            self._own_calls = frozenset(c for c in (norm_call(x) for x in (node_call, *self._local_calls)) if c)
             self.refresh_claim_map()
             if self.enabled:
                 self._auto_recheck()
@@ -458,7 +461,8 @@ class RoutingEngine:
         """Any thread: the PoPT stations of this host as local link targets (also without
         NET/ROM routing): dict(call, alias, cli, hidden, enabled)."""
         from cfg.popt_config import POPT_CFG
-        return local_link.local_stations(POPT_CFG, POPT_CFG.get_routing_cfg(), self.node_call, self.alias)
+        return local_link.local_stations(POPT_CFG, local_link.node_routing_cfg(POPT_CFG), self.node_call,
+                                         self.alias)
 
     def local_connect(self, conn, dest: str):
         """CLI thread: link the user connection `conn` to the local station `dest` (call or
@@ -701,6 +705,7 @@ class RoutingEngine:
         entry['count'] += 1
         entry['last'] = time.time()
         entry['digis'] = ' '.join(conf.get('via_calls_str', []) or [])
+        entry['digis_h'] = [call for call, bit in conf.get('via_calls_str_c_bit', []) or [] if bit]  # repeated
         try:
             dec = codec.decode_nodes_broadcast(payload)
             entry['alias'] = dec.get('node_id', '') or entry['alias']
@@ -861,6 +866,7 @@ class RoutingEngine:
                 self.l3.broadcast_bake()
                 self.l3.obs_tick()
             self.db.minute_tick(self.params['l3_max_lt'])
+            self._guarded('best', self.best.update, self.db, self._best_peer, self.db.log_change)
             for call in self.db.drop_unreachable_nodes():
                 self.l4.node_lost(call)
                 self.ip.node_removed(call)
@@ -1682,6 +1688,16 @@ class RoutingEngine:
                     self._guard_errors.add(key)
                 WLOG.error(f'{name} step failed: {ex!r}', exc_info=True)
             return None
+
+    def _best_peer(self, dest: str) -> str:
+        """Worker (db.lock held): call of the best neighbour to dest, '' = not reachable."""
+        quality, peer = self.db.find_best(dest, DG | 2 | 4)
+        return peer.call if quality and peer is not None else ''
+
+    def own_calls(self) -> frozenset:
+        """Any thread, no lock: node call and the calls of the internal links (L/L+), upper case with SSID,
+        without '-0', no alias. The network inventory gives these no sightings."""
+        return self._own_calls
 
     def take_inventory(self) -> list:
         """Any thread, no lock: batches for the network inventory (core/routing/inventory_feed.py),

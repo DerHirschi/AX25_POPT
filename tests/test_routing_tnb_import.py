@@ -27,7 +27,7 @@ IPR 198.51.100.0/24 + MD1INP
 #I MD6BBS BBS
 #R
 SYSPASS secret-word-here
-CONV C MD7CNV
+CONV C md7cnv MD7CNV
 SUSPEND + MD8BAD 0
 NODES
 """
@@ -73,9 +73,12 @@ class TestImport(unittest.TestCase):
 
     def test_beacons(self):
         self.assertEqual(self.r['beacon']['status_ports'], [3])
-        self.assertEqual(self.rows[14]['status'], T.MANUAL_ROW)             # text beacon
+        self.assertEqual((self.rows[14]['status'], self.rows[14]['target']), (T.TAKEN, 'beacon_tasks'))  # text
         self.assertEqual(self.rows[15]['status'], T.TAKEN)
-        self.assertEqual(self.rows[16]['status'], T.MANUAL_ROW)             # metric 0 -> beacon task
+        self.assertEqual((self.rows[16]['status'], self.rows[16]['target']), (T.TAKEN, 'beacon_tasks'))  # metric 0
+        # DEV-Scheduler (schedule/tnb_beacons): port 0 has a text and 10 min -> TNN sends it besides the status
+        # beacon -> proposal on; port 1 has no text -> no proposal
+        self.assertEqual([(p['tnn_port'], p['beacon']['is_enabled']) for p in self.res['beacons']], [(0, True)])
 
     def test_port_l4auto_and_manual_ports(self):
         self.assertEqual(self.r['auto']['ports'], {3: 2})
@@ -117,7 +120,9 @@ class TestImport(unittest.TestCase):
         text = T.report_text(self.res)
         self.assertIn('SYSPASS ****', text)
         self.assertNotIn('secret-word-here', text)
-        self.assertEqual(len(text.splitlines()), len(self.res['rows']) + 2)
+        table = text.split('\n\nBitte von Hand')[0]       # row table, then the hand list (U2 c)
+        self.assertEqual(len(table.splitlines()), len(self.res['rows']) + 2)
+        self.assertNotIn('secret-word-here', text.split('Bitte von Hand')[-1])
 
 
 if __name__ == '__main__':

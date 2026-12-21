@@ -114,6 +114,8 @@ class PortSetTab:
                                    if call not in self._station_keys]
         self._form = model.form_from_cfg(self.port_setting, _platform(), self._station_keys,
                                          station_list=self._dual_primary is None)
+        if self._is_new and not self._remote:
+            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
 
         self.tab = ttk.Frame(tabclt, padding=(10, 6))
         self.tab.columnconfigure(0, weight=1)
@@ -154,8 +156,20 @@ class PortSetTab:
             type_box.configure(state='disabled')        # the port type is set at the station only
             show_state(self._state_label, 'off', self._get('prpa_mask_remote_state'))
             return
+        self._show_port_state()
+
+    def _show_port_state(self):
+        """ header state; while the device restarts it follows the attempts (U2c B1, every 2 s) """
+        label = self._state_label
+        try:
+            if not label.winfo_exists():
+                return
+        except tk.TclError:
+            return
         tag, key = model.port_state(self._port_obj, self._is_new)
-        show_state(self._state_label, tag, self._get(key))
+        show_state(label, tag, self._get(key).format(*model.port_state_args(self._port_obj)))
+        if tag == 'wait':
+            label.after(2000, self._show_port_state)
 
     # ================================================================== body
     def _kind(self) -> str:
@@ -948,6 +962,8 @@ class PortSetTab:
 
     def _on_type_change(self, _event=None):
         self._sync_form()
+        if self._is_new and not self._remote:
+            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
         kind = self._kind()
         param1, param2 = model.connection_values(kind, self.port_setting, _platform())
         if param1 is not None:
@@ -1040,6 +1056,7 @@ class PortSetTab:
             self._start_intern_pair(intern_ids, new_cfg['parm_tnc2emu'])
         if model.needs_reinit(old_cfg, self.port_setting):
             self._need_reinit = True
+        self._is_new = False                # saved: a later type change keeps the values (U2c B3, CONFIG>TNC-3)
         return True
 
     def _create_intern_pair(self, parm: dict):

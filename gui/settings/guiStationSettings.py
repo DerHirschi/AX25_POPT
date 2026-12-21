@@ -1,3 +1,4 @@
+import os
 import tkinter as tk
 from tkinter import ttk, messagebox
 from tkinter import filedialog as fd
@@ -6,10 +7,11 @@ from tkinter.colorchooser import askcolor
 # Automatische Port-Erkennung
 import serial.tools.list_ports
 
-from cfg.constant import CFG_data_path, CFG_usertxt_path, COLOR_MAP, CLI_TYP_PIPE, CLI_TYP_NO_CLI
+from cfg.constant import CFG_data_path, CFG_usertxt_path, COLOR_MAP, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_CONVERSE
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
 from cli import CLI_OPT
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
@@ -17,6 +19,8 @@ from fnc.gui_fnc import text_widget_select_all
 from fnc.str_fnc import zeilenumbruch_lines, get_strTab, format_number
 from gui.guiMsgBoxes import AskMsg, call_vali_warning
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
+from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.settings.guiStationTextTab import StationTextTab
 
 
 class StatSetTab:
@@ -134,6 +138,11 @@ class StatSetTab:
         opt = [self._cli_select_var.get()] + opt
         cli = ttk.OptionMenu(cli_f, self._cli_select_var, *opt, command=self.chk_CLI)
         cli.pack(side='left')
+        # station type CONV (PRIO 55, DEV-Converse): short hint, the long text as tooltip
+        self._conv_hint = ttk.Label(cli_f, text='')
+        self._conv_hint.pack(side='left', padx=(8, 0))
+        Tooltip(self._conv_hint, lambda: self._getTabStr('stat_conv_tip'))
+        self._show_conv_hint()
         #################
         # Name
         ttk.Label(name_f, text=f'{self._getTabStr("name")}:').pack(side='left', padx=5)
@@ -421,6 +430,11 @@ class StatSetTab:
         self._textTab.add(tab_infotext,     text=self._getTabStr('i_text'))
         self._textTab.add(tab_loinfotext,   text=self._getTabStr('li_text'))
         self._textTab.add(tab_akttext,      text=self._getTabStr('news_text'))
+        # PRIO 52 P52-4: text variants per port / schedule (gui/settings/guiStationTextTab.py)
+        self.text_variant_tab = StationTextTab(
+            self._textTab, self._stat_call, POPT_CFG.get_station_text_cfg(self._stat_call),
+            self._load_fm_file, self._station_ports(), normal_texts=self._normal_texts)
+        self._textTab.add(self.text_variant_tab, text=self._getTabStr('stx_tab'))
         self._textTab.add(tab_pipe,         text='Pipe')
         self._textTab.add(tab_colors,       text=self._getTabStr('qso_win_color'))
 
@@ -534,6 +548,25 @@ class StatSetTab:
         tx_widget.see(tk.INSERT)
 
     #=============================================
+    @staticmethod
+    def _station_ports() -> list:
+        return [(port_id, str(cfg.get('parm_PortName', '') or ''))
+                for port_id, cfg in sorted(POPT_CFG.get_port_CFGs().items()) if isinstance(port_id, int)]
+
+    def _normal_texts(self) -> dict:
+        widgets = {'ctx': self._c_text_ent, 'btx': self._bye_text_ent, 'itx': self._info_text_ent,
+                   'litx': self._long_info_text_ent, 'atx': self._akt_info_text_ent}
+        return {kind: w.get('1.0', tk.END)[:-1] for kind, w in widgets.items()}
+
+    def _delete_file(self, filename: str):
+        file_n = CFG_data_path + CFG_usertxt_path + self._stat_call + '/' + filename
+        try:
+            os.remove(file_n)
+        except FileNotFoundError:
+            pass        # an empty variant text never had a file: nothing to delete
+        except OSError as ex:
+            logger.error(f"guiStationSettings: cannot delete {filename}: {ex}")
+
     def _load_fm_file(self, filename: str):
         file_n = CFG_data_path + \
                       CFG_usertxt_path + \
@@ -583,8 +616,14 @@ class StatSetTab:
             self._qso_fg_rx = str(col[1])
             self._color_example_text_rx.configure(fg=str(col[1]))
 
+    def _show_conv_hint(self):
+        hint = getattr(self, '_conv_hint', None)
+        if hint is not None:
+            is_conv = self._cli_select_var.get() == CLI_TYP_CONVERSE
+            hint.configure(text=self._getTabStr('stat_conv_hint') if is_conv else '')
+
     def chk_CLI(self, event=None):
-        # print(self._cli_select_var.get())
+        self._show_conv_hint()
         if self._cli_select_var.get() != CLI_TYP_PIPE:
             #self._loop_timer.configure(state='disabled')
             #self._tx_filename.configure(state='disabled')
@@ -746,6 +785,12 @@ class StatSetTab:
         self._save_to_file(self._stat_call + '.itx', self._info_text_ent.get('1.0', tk.END)[:-1])
         self._save_to_file(self._stat_call + '.litx', self._long_info_text_ent.get('1.0', tk.END)[:-1])
         self._save_to_file(self._stat_call + '.atx', self._akt_info_text_ent.get('1.0', tk.END)[:-1])
+        # text variants (PRIO 52): files written/deleted only now; errors were checked before (_text_vali)
+        text_cfg = self.text_variant_tab.apply(self._stat_call, self._save_to_file, self._delete_file)
+        if text_cfg:
+            self._new_station_setting[STATION_TEXT_KEY] = text_cfg
+        elif text_cfg is not None:
+            self._new_station_setting.pop(STATION_TEXT_KEY, None)
 
         #######################################################
         # New CFG
@@ -821,8 +866,18 @@ class StationSettingsWin(ttk.Frame):
                 return False
         return True
 
+    def _text_vali(self):
+        """ Text variants with errors: nothing is taken, like an invalid call (PRIO 52 P52-4) """
+        for el in self._tab_list:
+            if el.text_variant_tab.errors():
+                self._tabControl.select(self._tab_list.index(el))
+                messagebox.showerror(self._getTabStr('stx_tab'),
+                                     self._getTabStr('stx_save_err').format(el.call_var.get().upper()), parent=self)
+                return False
+        return True
+
     def _set_all_vars_to_cfg(self):
-        if not self._call_vali():
+        if not self._call_vali() or not self._text_vali():
             return
         dbl_calls = []
         for el in self._tab_list:

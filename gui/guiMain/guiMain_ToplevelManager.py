@@ -22,6 +22,7 @@ from gui.guiPriv import PrivilegWin
 from gui.guiRightLevelEditor import RightLevelEditor
 from gui.schema.window import SystemSchemaWin
 from gui.portgroup.window import PortGroupWin
+from gui.dama.window import DamaDiagWin
 from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.statistic.window import StatWindow
@@ -98,6 +99,7 @@ class ToplevelManager:
         self.schema_detail_converse = None
         self.schema_detail_mcast    = None
         self.port_group_win         = None   # PRIO 12 port group window
+        self.dama_diag_win          = None   # PRIO 46 DAMA diagnosis window
         self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
         # ================================
 
@@ -196,6 +198,11 @@ class ToplevelManager:
         # PRIO 12 port group window (status/stations every 2 s while visible)
         if hasattr(self.port_group_win, 'tasker'):
             task = self.port_group_win.tasker()
+            tasker_ret = task or tasker_ret
+
+        # PRIO 46 DAMA diagnosis window (every 2 s while visible)
+        if hasattr(self.dama_diag_win, 'tasker'):
+            task = self.dama_diag_win.tasker()
             tasker_ret = task or tasker_ret
 
         return tasker_ret
@@ -325,6 +332,7 @@ class ToplevelManager:
             'right_level_editor': (self.right_level_win, RightLevelEditor),
             'system_schema': (self.schema_win, SystemSchemaWin),
             'port_group': (self.port_group_win, PortGroupWin),
+            'dama_diag': (self.dama_diag_win, DamaDiagWin),
             'mon_filter': (self.mon_filter_win, MonFilterWin),
             'qso_export': (self.qso_export_win, QsoExportWin),
             'mesh_chat': (self.mesh_chat_win, MeshChatWin),
@@ -442,6 +450,7 @@ class ToplevelManager:
             self.schema_detail_converse,
             self.schema_detail_mcast,
             self.port_group_win,
+            self.dama_diag_win,
             self.converse_win,
             self.mesh_chat_win,
             self.tnc_term_win,

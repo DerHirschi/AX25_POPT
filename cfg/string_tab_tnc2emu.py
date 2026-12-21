@@ -1148,6 +1148,27 @@ _LEND = {
         "No se pudo abrir de nuevo el puerto {}. PoPT sigue intentándolo con pausas si el reinicio del "
         "dispositivo está activado."),
 }
+# U2c B1: device not reachable at start / while restarting (port settings header, system message)
+_DEV_WAIT = {
+    't2e_dev_start_wait': (
+        "Port {}: Gerät noch nicht erreichbar, PoPT verbindet weiter …",
+        "Port {}: device not reachable yet, PoPT keeps connecting …",
+        "Poort {}: apparaat nog niet bereikbaar, PoPT blijft verbinden …",
+        "Port {} : appareil pas encore joignable, PoPT continue de se connecter …",
+        "Port {}: zařízení zatím nedostupné, PoPT se dál připojuje …",
+        "Port {}: urządzenie jeszcze niedostępne, PoPT łączy się dalej …",
+        "Porta {}: dispositivo ainda inacessível, o PoPT continua a ligar …",
+        "Porta {}: dispositivo non ancora raggiungibile, PoPT continua a connettersi …",
+        "Порт {}: устройство пока недоступно, PoPT продолжает подключаться …",
+        "Порт {}: пристрій ще недоступний, PoPT продовжує підключатися …",
+        "Puerto {}: dispositivo aún no accesible, PoPT sigue conectando …"),
+    't2e_dev_state_reconnecting': (
+        "verbindet … (Versuch {})", "connecting … (attempt {})", "verbindt … (poging {})",
+        "connexion … (essai {})", "připojuje … (pokus {})", "łączy … (próba {})", "a ligar … (tentativa {})",
+        "connessione … (tentativo {})", "подключение … (попытка {})", "підключення … (спроба {})",
+        "conectando … (intento {})"),
+}
+_LEND.update(_DEV_WAIT)
 for _key, _texts in _LEND.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]

@@ -24,15 +24,22 @@ SECURITY_ID = 'security'                          # provider id of the security 
 
 
 def collect(hub, start: float, end: float, notice_counts: Optional[Callable[[], Optional[tuple]]] = None) -> dict:
-    """ hub thread: {'events': [(provider id, Event)] oldest first, 'notices': (open, alarm) or None} """
-    events = hub.events(start, end)
+    """ hub thread: {'events': [(provider id, Event)] oldest first, 'notices': (open, alarm) or None,
+    'since': {provider id: first second with data} for providers with events whose data start after start} """
+    events = list(hub.events(start, end) or [])
+    since = {}
+    for pid in areas(events):
+        cov = hub.coverage(pid) if hasattr(hub, 'coverage') else {}
+        first = min((v for v in (cov or {}).values() if v), default=None)
+        if first is not None and first > start:
+            since[pid] = first
     notices = None
     if notice_counts is not None:
         try:
             notices = notice_counts()
         except Exception:               # the security engine must never break the audit area
             notices = None
-    return {'events': list(events or []), 'notices': notices}
+    return {'events': events, 'notices': notices, 'since': since}
 
 
 def event_text(ev, tr: Callable[[str], str]) -> str:
