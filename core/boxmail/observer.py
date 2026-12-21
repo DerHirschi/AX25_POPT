@@ -3,17 +3,20 @@
 The GUI feeds every decoded RX text and the TX echo of a connection (in the Tk thread, from the QSO spooler):
   - a list block starts at a format's rule line and ends at the first blank or foreign line; its rows go into the
     store of (own call, box call);
+  - without a rule line (unknown box) a tolerant parser takes a block of LOOSE_MIN_BLOCK or more clear list lines;
+    shorter or unclear blocks are dropped, nothing is guessed (user, 22.12.);
   - 'R n' in the TX echo (typed by the user or sent by a double click) starts collecting the answer until the
-    format's end marker, the next command, MAX_READ_BYTES or READ_TIMEOUT; then the mail is stored (complete or not).
+    format's end marker (or else the box prompt), the next command, MAX_READ_BYTES or READ_TIMEOUT; then the mail
+    is stored (complete or not).
 Nothing is ever sent from here. """
 import re
 import time
 
 from cfg.logger_config import logger
-from core.boxmail.formats import FORMATS
+from core.boxmail.formats import FORMATS, is_prompt, loose_block_ok, parse_loose
 from core.boxmail.store import MAX_MSG_BYTES
 
-MIN_INCOMPLETE_LINES = 3     # an unfinished answer shorter than this (e.g. 'not found') is not kept
+MIN_INCOMPLETE_LINES = 3     # an answer without end marker shorter than this ('not found' ...) is no mail
 READ_TIMEOUT = 180.0          # s, an 'R n' answer that takes longer is stored as incomplete
 END_SETTLE = 3.0              # s after the end marker: a later marker with the same number wins (quoted mail)
 MAX_LIST_ROWS = 2000          # rows of one list block
@@ -27,7 +30,7 @@ def box_key(call: str) -> str:
 
 class _Chan:
     __slots__ = ('own', 'box', 'rest', 'fmt', 'rows', 'read_nr', 'read_lines', 'read_bytes', 'read_t0',
-                 'read_end_at', 'read_end_t')
+                 'read_end_at', 'read_end_t', 'read_end_kind', 'read_other_marker', 'loose')
 
     def __init__(self, own, box):
         self.own, self.box = own, box
@@ -40,6 +43,9 @@ class _Chan:
         self.read_t0 = 0.0
         self.read_end_at = None     # number of text lines before the last end marker seen
         self.read_end_t = 0.0
+        self.read_end_kind = ''     # 'marker' (format's end line) or 'prompt' (unknown box)
+        self.read_other_marker = False  # an end marker of another number: a prompt does not make it complete
+        self.loose = []             # rows of a possible list without rule line
 
 
 class BoxMailObserver:
@@ -72,6 +78,12 @@ class BoxMailObserver:
         ch.rest = lines.pop()
         for line in lines:
             self._line(ch, line)
+        if ch.rest and is_prompt(ch.rest):      # the prompt has no line end: it waits for input
+            if ch.read_nr is not None:
+                self._read_end(ch, 'prompt')
+            else:
+                self._close_list(ch)            # the box is done with its list
+                self._close_loose(ch)
         self._check_read_timeout(ch)
 
     def feed_tx(self, key, own: str, box: str, text: str):
@@ -83,12 +95,13 @@ class BoxMailObserver:
                 continue
             m = _READ_CMD.match(line)
             self._close_list(ch)
+            self._close_loose(ch)
             if ch.read_nr is not None:
                 self._finish_read(ch, complete=False)
             if m:
                 ch.read_nr = int(m.group(1))
                 ch.read_lines, ch.read_bytes, ch.read_t0 = [], 0, self._clock()
-                ch.read_end_at = None
+                ch.read_end_at, ch.read_end_kind, ch.read_other_marker = None, '', False
 
     def close(self, key):
         """ the connection is gone: keep what was seen """
@@ -107,11 +120,16 @@ class BoxMailObserver:
     def _line(self, ch: _Chan, line: str):
         if ch.read_nr is not None:
             for fmt in FORMATS.values():
-                if fmt.read_end(line) == ch.read_nr:
+                end_nr = fmt.read_end(line)
+                if end_nr == ch.read_nr:
                     # the last marker with this number counts: a quoted mail may carry one (DEV-BBS hint)
-                    ch.read_end_at, ch.read_end_t = len(ch.read_lines), self._clock()
+                    self._read_end(ch, 'marker')
                     ch.read_lines.append(line)
                     return
+                if end_nr is not None:
+                    ch.read_other_marker = True
+            if is_prompt(line):
+                self._read_end(ch, 'prompt')
             ch.read_lines.append(line)
             ch.read_bytes += len(line) + 1
             if ch.read_bytes >= MAX_MSG_BYTES:
@@ -126,8 +144,35 @@ class BoxMailObserver:
             self._close_list(ch)
         for fmt in FORMATS.values():
             if fmt.is_rule(line):
+                ch.loose = []               # a known format wins
                 ch.fmt, ch.rows = fmt, []
                 return
+        row = parse_loose(line)
+        if row is not None:
+            if len(ch.loose) < MAX_LIST_ROWS:
+                ch.loose.append(row)
+            return
+        self._close_loose(ch)
+
+    def _read_end(self, ch: _Chan, kind: str):
+        """ an end seen: the marker of the box format always counts, a prompt only without a marker """
+        if kind == 'prompt' and ch.read_end_kind == 'marker':
+            return
+        ch.read_end_at, ch.read_end_t, ch.read_end_kind = len(ch.read_lines), self._clock(), kind
+
+    def _close_loose(self, ch: _Chan):
+        rows, ch.loose = ch.loose, []
+        if not loose_block_ok(rows):
+            return                          # too few or unclear lines: nothing is guessed
+        store = self._store_for(ch.own)
+        if store is None:
+            return
+        try:
+            store.merge_rows(ch.box, rows)
+        except OSError as ex:
+            logger.warning(f"Box mail: list of {ch.box} not stored: {ex}")
+            return
+        self._changed(ch)
 
     def _close_list(self, ch: _Chan):
         rows, ch.rows = ch.rows, None
@@ -153,18 +198,20 @@ class BoxMailObserver:
 
     def _finish_read(self, ch: _Chan, complete: bool):
         """ with an end marker seen, the text up to the last one is complete, whatever ends the reading """
-        nr, lines = ch.read_nr, ch.read_lines
+        nr, lines, kind = ch.read_nr, ch.read_lines, ch.read_end_kind
         if ch.read_end_at is not None:
-            lines, complete = lines[:ch.read_end_at], True
-        ch.read_nr, ch.read_lines, ch.read_bytes, ch.read_end_at = None, [], 0, None
+            lines = lines[:ch.read_end_at]
+            complete = kind == 'marker' or not ch.read_other_marker
+        ch.read_nr, ch.read_lines, ch.read_bytes, ch.read_end_at, ch.read_end_kind = None, [], 0, None, ''
+        ch.read_other_marker = False
         while lines and not lines[0].strip():
             lines.pop(0)
         while lines and not lines[-1].strip():
             lines.pop()
         if nr is None or not lines:
             return
-        if not complete and sum(1 for ln in lines if ln.strip()) < MIN_INCOMPLETE_LINES:
-            return
+        if kind != 'marker' and sum(1 for ln in lines if ln.strip()) < MIN_INCOMPLETE_LINES:
+            return                  # 'not found' and the like: an answer this short is no mail
         store = self._store_for(ch.own)
         try:
             saved = store is not None and store.save_msg(ch.box, nr, '\n'.join(lines) + '\n', complete)
@@ -176,6 +223,7 @@ class BoxMailObserver:
 
     def _finish(self, ch: _Chan):
         self._close_list(ch)
+        self._close_loose(ch)
         if ch.read_nr is not None:
             self._finish_read(ch, complete=False)
 

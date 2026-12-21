@@ -108,6 +108,10 @@ class BoxMailStore:
                 old = {'stored': False, 'complete': False}
             old.update({'flag': r.flag, 'size': r.size, 'to': r.to, 'at': r.at, 'frm': r.frm,
                         'date': r.date, 'title': r.title, 'seen': now})
+            if getattr(r, 'raw', ''):
+                old['raw'] = r.raw          # tolerant parser: the line as the box sent it
+            else:
+                old.pop('raw', None)
             rows[r.nr] = old
         self._write_index(box)
         return new

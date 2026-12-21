@@ -50,7 +50,8 @@ def table_rows(rows: dict, only_local=False, only_new=False) -> list:
         if only_new and 'N' not in str(r.get('flag', '')):
             continue
         sym = (SYM_STORED if r.get('complete') else SYM_PART) if stored else SYM_NONE
-        out.append((nr, (nr, f"{r.get('flag', '')} {sym}".strip(), r.get('frm', ''), r.get('title', ''))))
+        title = r.get('title', '') or r.get('raw', '')        # unknown box: the line as sent
+        out.append((nr, (nr, f"{r.get('flag', '')} {sym}".strip(), r.get('frm', ''), title)))
     return out
 
 
@@ -62,7 +63,7 @@ def row_tip(row: dict, tr) -> str:
         f"{tr('bxm_from')}: {row.get('frm', '')}",
         f"{tr('bxm_date')}: {row.get('date', '')}   {tr('bxm_size')}: {row.get('size', '')}",
         row.get('title', ''),
-    ))
+    ) + ((row['raw'],) if row.get('raw') else ()))
 
 
 def can_read(sel_nr, view_box: tuple, conn_box_now: tuple) -> str:
