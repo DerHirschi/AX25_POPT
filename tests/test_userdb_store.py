@@ -22,6 +22,7 @@ OLD_FIELDS = (
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
     'sys_profile', 'sys_profile_seen',      # PRIO 62 SP1 (local only)
+    'game_invite',                          # PRIO 79 (local only)
 )
 
 

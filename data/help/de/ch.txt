@@ -3,6 +3,8 @@
 @syntax CH <kanal> <nachricht>
 @see LCSTATUS, CONV
 Sendet eine Zeile an die Station, die auf Terminalkanal <kanal> dieses PoPT
-verbunden ist (siehe LCSTATUS). Nicht an den eigenen Kanal.
+verbunden ist (siehe LCSTATUS). Nicht an den eigenen Kanal. Schreibt die
+Station gerade (Mail, Datei, Login), kommt die Zeile vor ihrem nächsten
+Prompt an. '# <Call> can not get messages now': z. B. im Converse.
 Beispiel:
   CH 3 Hallo, bist du da?

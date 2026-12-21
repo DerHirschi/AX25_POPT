@@ -24,6 +24,9 @@ from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.gui_classes import guiCL_wheel
+from gui.gui_classes.guiCL_bind import trace_owned
+from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side, req_width
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings.port_settings import tnc2emu_model
@@ -53,7 +56,7 @@ def _disable_all(widget):
     for child in widget.winfo_children():
         try:
             child.configure(state='disabled')
-        except tk.TclError:
+        except tk.TclError:  # expected: frames/labels without a 'state' option stay as they are
             pass
         _disable_all(child)
 
@@ -66,8 +69,8 @@ def _platform() -> str:
     return 'windows'
 
 
-# expert part of the protocol box: (row, column, rowspan) of EAX, DAMA slave, DAMA master, Acknowledge, UI gateway
-_PROTO_EXPERT_POS = ((0, 0, 1), (0, 1, 1), (0, 2, 2), (1, 1, 1), (1, 0, 1))
+# room the protocol box takes around its expert groups (padding and border of the LabelFrame)
+_PROTO_PAD = 30
 
 
 class PortSetTab:
@@ -89,6 +92,7 @@ class PortSetTab:
         self._mcast_locked = False          # another tab took the multicast port
         self._vars = {}
         self._body = None
+        self._inner_nb = None           # 'General' | 'EAX.25 / DAMA' when the port has protocol fields
         self._telnet_views = []
         self._mesh_view = None
         self._dw_view = None
@@ -110,6 +114,8 @@ class PortSetTab:
                                    if call not in self._station_keys]
         self._form = model.form_from_cfg(self.port_setting, _platform(), self._station_keys,
                                          station_list=self._dual_primary is None)
+        if self._is_new and not self._remote:
+            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
 
         self.tab = ttk.Frame(tabclt, padding=(10, 6))
         self.tab.columnconfigure(0, weight=1)
@@ -123,6 +129,9 @@ class PortSetTab:
         self._scroll.grid(row=1, column=0, sticky='nsew')
         self._scroll.inner.columnconfigure(0, weight=1)
         self._scroll.inner.rowconfigure(0, weight=1)
+        self._columns = None            # (left, right) of the two-column body; None for telnet/mesh
+        self._proto_flow = None         # expert groups that wrap (guiCL_flow)
+        self._scroll.on_width(self._reflow)
         self._build_body()
         # P1b: the start values of a remote tab, collected once (collect() fills in defaults; comparing
         # against this keeps those out of the changes)
@@ -147,8 +156,20 @@ class PortSetTab:
             type_box.configure(state='disabled')        # the port type is set at the station only
             show_state(self._state_label, 'off', self._get('prpa_mask_remote_state'))
             return
+        self._show_port_state()
+
+    def _show_port_state(self):
+        """ header state; while the device restarts it follows the attempts (U2c B1, every 2 s) """
+        label = self._state_label
+        try:
+            if not label.winfo_exists():
+                return
+        except tk.TclError:
+            return
         tag, key = model.port_state(self._port_obj, self._is_new)
-        show_state(self._state_label, tag, self._get(key))
+        show_state(label, tag, self._get(key).format(*model.port_state_args(self._port_obj)))
+        if tag == 'wait':
+            label.after(2000, self._show_port_state)
 
     # ================================================================== body
     def _kind(self) -> str:
@@ -168,6 +189,9 @@ class PortSetTab:
             self._body.destroy()
         self._tnc2emu_view = None
         self._vars = {}
+        self._columns = None
+        self._proto_flow = None
+        self._inner_nb = None
         self._body = ttk.Frame(self._scroll.inner)
         self._body.grid(row=0, column=0, sticky='nsew')
         groups = model.groups_of(self._form['choice'])
@@ -184,12 +208,31 @@ class PortSetTab:
             from gui.settings.port_settings.mesh_views import MeshSettingsView
             self._mesh_view = MeshSettingsView(self, self._body, groups)
             return
-        self._body.columnconfigure(0, weight=3, uniform='col')
-        self._body.columnconfigure(1, weight=2, uniform='col')
-        left = ttk.Frame(self._body)
+        # user rule 21.12. (the main frame does not scroll, 1280x720 / 1536x810): EAX.25 / DAMA with its expert
+        # groups gets a tab of its own (it was +439 px too high below connection and AX.25 at 1280x720)
+        host = self._body
+        proto_page = None
+        if protocol_model.shows(groups):
+            self._body.columnconfigure(0, weight=1)
+            self._body.rowconfigure(0, weight=1)
+            self._inner_nb = ttk.Notebook(self._body)
+            self._inner_nb.grid(row=0, column=0, sticky='nsew')
+            host = ttk.Frame(self._inner_nb, padding=(4, 6))
+            proto_page = ttk.Frame(self._inner_nb, padding=(4, 6))
+            proto_page.columnconfigure(0, weight=1)
+            self._inner_nb.add(host, text=self._get('port_inner_general'))
+            self._inner_nb.add(proto_page, text=self._get('t2e_grp_protocol'))
+        # user report (1536x810, expert values): no uniform columns - they made the right column 2/3 as wide
+        # as the left one, so the wide expert block pushed the whole page out to the right. _reflow() puts the
+        # right column below the left one and wraps the expert groups when the page is narrow.
+        host.columnconfigure(0, weight=3)
+        host.columnconfigure(1, weight=2)
+        left = ttk.Frame(host)
         left.grid(row=0, column=0, sticky='nsew', padx=(0, 8))
-        right = ttk.Frame(self._body)
+        right = ttk.Frame(host)
         right.grid(row=0, column=1, sticky='nsew')
+        self._columns = (left, right)
+        self._last_width = 0
         left.columnconfigure(0, weight=1)
         right.columnconfigure(0, weight=1)
         row = 0
@@ -210,16 +253,38 @@ class PortSetTab:
             row += 1
         if 'ax25' in groups:
             self._build_ax25(left).grid(row=row, column=0, sticky='we')
-        if protocol_model.shows(groups):
-            row += 1
-            self._build_protocol(left).grid(row=row, column=0, sticky='we', pady=(6, 0))
+        if proto_page is not None:
+            self._build_protocol(proto_page).grid(row=0, column=0, sticky='nwe')
         if 'stations' in groups:
             self._build_stations(right).grid(row=0, column=0, sticky='we', pady=(0, 8))
         if 'colors' in groups:
             self._build_colors(right).grid(row=1, column=0, sticky='we')
+            self._build_port_kind(right, row=2)
         if 'direwolf' in groups:
             from gui.settings.port_settings.direwolf_views import DirewolfView
             self._dw_view = DirewolfView(self, left, right, row + 1, self._form['direwolf'])
+        if self._scroll._width_seen:
+            self.tab.after_idle(self._reflow, self._scroll._width_seen)
+
+    def _reflow(self, width: int):
+        """ Lay the body out for the visible width: expert groups in as many columns as fit, the right column
+        (stations, colours) beside the left one while both fit, below it otherwise (guiCL_flow). """
+        if self._columns is None or not width:
+            return
+        left, right = self._columns
+        try:
+            if not left.winfo_exists():
+                return
+            avail = width - 4
+            if self._inner_nb is not None:
+                avail -= 12                 # notebook border and page padding
+            beside = avail - req_width(right) - 8
+            flow = self._proto_flow
+            if flow is not None:            # own tab: the expert groups have the whole width
+                flow.reflow(avail - _PROTO_PAD)
+            side_by_side(left, right, req_width(left) <= beside)
+        except tk.TclError:
+            pass        # tab rebuilt or closed meanwhile
 
     def _open_tnc_terminal(self):
         """ TNC terminal window on this TNC2-EMU port (PRIO 35, DEV-TNC). """
@@ -259,7 +324,7 @@ class PortSetTab:
             if kind == 'telnet':
                 self._bind_hint = ttk.Label(frame, wraplength=440, justify='left')
                 self._bind_hint.grid(row=1, column=0, columnspan=4, sticky='w', pady=(4, 0))
-                p1.trace_add('write', lambda *_a: self._show_bind_hint())
+                trace_owned(frame, p1, 'write', lambda *_a: self._show_bind_hint())
                 self._show_bind_hint()
         extra = ttk.Frame(frame)
         extra.grid(row=2, column=0, columnspan=4, sticky='w', pady=(4, 0))
@@ -522,7 +587,8 @@ class PortSetTab:
     def _build_protocol(self, parent):
         """ R35: EAX.25 and DAMA; fine values behind the expert switch (values: protocol_model) """
         form = self._protocol_form()
-        frame = ttk.LabelFrame(parent, text=self._get('t2e_grp_protocol'), padding=(10, 4))
+        # on its own tab now: the tab carries the title, a LabelFrame would only repeat it (and cost a line)
+        frame = ttk.Frame(parent, padding=(10, 0))
         self._proto_widgets = {}
         for row, (field, _key) in enumerate(protocol_model.MAIN[:2]):
             self._proto_widgets[field] = self._proto_widget(frame, field, row, 0)
@@ -533,18 +599,19 @@ class PortSetTab:
         expert_var = self._var('p_expert', tk.BooleanVar, form['expert_open'])
         ttk.Checkbutton(frame, text=self._get('t2e_proto_expert'), variable=expert_var,
                         command=self._show_proto_expert).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
-        self._proto_expert = ttk.Frame(frame)
+        # GUI>AX25-12 order; with three columns the tall DAMA master group keeps its column, Acknowledge and the
+        # UI gateway fill the gaps below; narrower: two columns or one (user report 1536x810)
+        self._proto_flow = FlowColumns(frame, max_cols=3)
+        self._proto_expert = self._proto_flow.frame
         for col, (title, fields) in enumerate((('t2e_grp_eax', protocol_model.EXPERT_EAX),
                                                ('t2e_grp_dama_slave', protocol_model.EXPERT_SLAVE),
                                                ('t2e_grp_dama_master', protocol_model.EXPERT_MASTER),
                                                ('t2e_grp_ack', protocol_model.EXPERT_ACK),
                                                ('t2e_grp_gateway', protocol_model.EXPERT_GW))):
-            sub = ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2))
-            # GUI>AX25-12: the tall DAMA master group spans both rows, the DEV-AX25 groups fill the gaps below
-            row_, col_, span = _PROTO_EXPERT_POS[col]
-            sub.grid(row=row_, column=col_, rowspan=span, sticky='nw', padx=(0, 6), pady=(0, 4))
+            sub = self._proto_flow.add(ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2)))
             for row, (field, _key) in enumerate(fields):
                 self._proto_widgets[field] = self._proto_widget(sub, field, row, 0)
+        self._proto_flow.reflow(10 ** 6)     # all side by side until the first _reflow() knows the width
         self._show_proto_expert()
         self._protocol_state()
         return frame
@@ -558,6 +625,8 @@ class PortSetTab:
             self._proto_expert.grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
         else:
             self._proto_expert.grid_remove()
+        if self._scroll._width_seen and self._columns is not None:
+            self.tab.after_idle(self._reflow, self._scroll._width_seen)
 
     def _protocol_state(self):
         """ EAX is off on a DAMA master port, the master is off with a slave mode: say so under the switch """
@@ -621,6 +690,25 @@ class PortSetTab:
         return frame
 
     # ------------------------------------------------------------------ monitor colours
+    def _build_port_kind(self, parent, row):
+        """ PRIO 43: 'port counts as' auto/radio/IP - statistics only, never remote (DEV-Config, port.stat) """
+        if self._remote:
+            return None
+        lang = self._src.language()
+        texts = model.port_kind_texts(lang)
+        self._port_kind_choices = model.port_kind_choices(self._form['choice'], self.port_setting, lang)
+        shown = dict(self._port_kind_choices)
+        frame = ttk.LabelFrame(parent, text=texts['group'], padding=(10, 4))
+        frame.grid(row=row, column=0, sticky='we', pady=(8, 0))
+        ttk.Label(frame, text=texts['label']).grid(row=0, column=0, sticky='w', padx=(0, 6))
+        var = self._var('port_kind', tk.StringVar, shown[self._form.get('port_kind', 'auto')])
+        texts_shown = [text for _value, text in self._port_kind_choices]
+        ttk.Combobox(frame, textvariable=var, state='readonly', values=texts_shown,
+                     width=max(len(text) for text in texts_shown)).grid(row=0, column=1, sticky='w')
+        ttk.Label(frame, text=texts['help'], wraplength=360, justify='left', foreground='grey'
+                  ).grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        return frame
+
     def _build_colors(self, parent):
         frame = ttk.LabelFrame(parent, text=self._get('mon_color'), padding=(10, 6))
         buttons = ttk.Frame(frame)
@@ -678,6 +766,7 @@ class PortSetTab:
         self._build_telnet_access(left).grid(row=1, column=0, sticky='we')
         self._build_telnet_banner(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
         self._build_colors(right).grid(row=1, column=0, sticky='we')
+        self._build_port_kind(right, row=2)
         left, right = limits
         self._build_telnet_limits(left).grid(row=0, column=0, sticky='we')
         self._build_telnet_links(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
@@ -825,18 +914,14 @@ class PortSetTab:
             canvas.configure(width=inner.winfo_reqwidth(), height=row_h * (rows_visible + 1),
                              scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
 
-        def wheel(event):
-            step = -1 if getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0 else 1
+        def wheel(step: int) -> bool:
             canvas.yview_scroll(step, 'units')
+            return True
 
         inner.bind('<Configure>', fit)
-        for widget in (canvas, inner):
-            widget.bind('<Enter>', lambda _e: (canvas.bind_all('<MouseWheel>', wheel),
-                                               canvas.bind_all('<Button-4>', wheel),
-                                               canvas.bind_all('<Button-5>', wheel)))
-            widget.bind('<Leave>', lambda _e: (canvas.unbind_all('<MouseWheel>'),
-                                               canvas.unbind_all('<Button-4>'),
-                                               canvas.unbind_all('<Button-5>')))
+        # one wheel for all windows: over the list only the list scrolls, the page around it stays (user bug R38;
+        # before, bind_all on <Enter> and unbind_all on <Leave> took the page's wheel away)
+        guiCL_wheel.register(canvas, wheel)
         self._port_canvas = canvas
         return inner
 
@@ -888,6 +973,9 @@ class PortSetTab:
             agw['agw_flow'] = bool(self._vars['agw_flow'].get())
             agw['agw_outstanding'] = self._vars['agw_outstanding'].get()
         self._sync_protocol()
+        if 'port_kind' in self._vars:
+            by_text = {text: value for value, text in getattr(self, '_port_kind_choices', ())}
+            form['port_kind'] = by_text.get(self._vars['port_kind'].get(), form.get('port_kind', 'auto'))
         device = self._device_form()
         for name in ('serial_apply_lines', 'dev_reconnect', 'tnc_probe', 'tnc_probe_kiss_exit', 'tnc_auto_kiss',
                      'tnc_store_ok'):
@@ -898,6 +986,8 @@ class PortSetTab:
 
     def _on_type_change(self, _event=None):
         self._sync_form()
+        if self._is_new and not self._remote:
+            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
         kind = self._kind()
         param1, param2 = model.connection_values(kind, self.port_setting, _platform())
         if param1 is not None:
@@ -990,6 +1080,7 @@ class PortSetTab:
             self._start_intern_pair(intern_ids, new_cfg['parm_tnc2emu'])
         if model.needs_reinit(old_cfg, self.port_setting):
             self._need_reinit = True
+        self._is_new = False                # saved: a later type change keeps the values (U2c B3, CONFIG>TNC-3)
         return True
 
     def _create_intern_pair(self, parm: dict):

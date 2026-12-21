@@ -1,0 +1,4 @@
+# LinFBB 7.0.15 in the test network (DEV-TestBBS, r27 / WISSEN_FBB), forward start, generalised.
+[FBB-7.0.15-AB1FHMRX$]
+FA P MD3SYS MD7PAS MD7SYP 130_MD3BBS 54
+F> B7

@@ -69,6 +69,7 @@ class BbsApi:
                                            approve=cfg.get('reg_approve', True))
         self.accounts = accounts
         self.converse = False                           # set by web/service.py when the converse is installed
+        self.aprs_map = False                           # set by web/service.py when the APRS map is installed
         listener.account_check = self._account_ok       # blocked/switched off -> sessions end (W-N5)
         app = listener.app
         app.route('POST', '/api/login', self.login)
@@ -109,7 +110,8 @@ class BbsApi:
         state = sess.data.get('state', STATE_LIMITED)
         # converse tab only with the switch on and a full account (PRIO 42; limited never, no read-only mode)
         return json_response({'user': sess.user, 'state': state,
-                              'converse': bool(self.converse) and state == STATE_FULL})
+                              'converse': bool(self.converse) and state == STATE_FULL,
+                              'aprs_map': bool(self.aprs_map)})     # PRIO 66: read-only accounts too
 
 
     # ------------------------------------------------------------------ account (W2)

@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
 from cfg.web_cfg import AREAS
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.common import Tooltip
 from gui.settings import web_model as wm
 from gui.settings.port_settings.common import show_state
@@ -95,7 +96,7 @@ class WebSettings(SettingsTab):
             if typ == 'path':
                 ttk.Button(cell, text='…', width=2,
                            command=lambda a=area, k=key: self._browse(a, k)).pack(side='left', padx=(4, 0))
-            var.trace_add('write', lambda *_a, a=area: self._update_hints(a))
+            trace_owned(self, var, 'write', lambda *_a, a=area: self._update_hints(a))
         self._vars[area][key] = var
         self._widgets[area][key] = widget
         self._tooltips.append(Tooltip(widget, wm.text_of(field['help'], self._lang)))

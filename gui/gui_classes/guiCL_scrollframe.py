@@ -4,29 +4,13 @@ Scroll frame for settings pages (KOORDINATION, R33: port settings tab cut off at
 ScrollFrame(master).inner is the content frame. It fills the visible area (columns/rows with weight grow with the
 window) and scrolls when the content needs more room than the window gives: vertical scroll bar and mouse wheel,
 a horizontal bar only when the content is wider than the window.
-The wheel scrolls the page while the pointer is over it, except over widgets that scroll themselves (text,
-lists, tables, combo/spin boxes).
+The wheel scrolls the page while the pointer is over it, except over elements that scroll themselves (text,
+lists, tables, combo/spin boxes, inner lists and scroll frames): gui/gui_classes/guiCL_wheel.py.
 """
 import tkinter as tk
 from tkinter import ttk
-
-# widget classes that use the wheel themselves; over them the page does not scroll
-OWN_WHEEL = ('Text', 'Listbox', 'Canvas', 'Treeview', 'TCombobox', 'TSpinbox', 'Spinbox', 'Scale', 'TScale')
-
-
-def wheel_steps(event) -> int:
-    """ -1 = up, 1 = down, 0 = nothing (Linux Button-4/5, Windows/macOS MouseWheel delta) """
-    num = getattr(event, 'num', None)
-    if num == 4:
-        return -1
-    if num == 5:
-        return 1
-    delta = getattr(event, 'delta', 0) or 0
-    if delta > 0:
-        return -1
-    if delta < 0:
-        return 1
-    return 0
+from gui.gui_classes import guiCL_wheel
+from gui.gui_classes.guiCL_wheel import wheel_steps  # noqa: F401  (kept importable from here)
 
 
 class ScrollFrame(ttk.Frame):
@@ -51,9 +35,40 @@ class ScrollFrame(ttk.Frame):
         self._item = self._canvas.create_window(0, 0, window=self.inner, anchor='nw')
         self.inner.bind('<Configure>', lambda _e: self.fit(), add='+')
         self.bind('<Configure>', lambda _e: self.fit(), add='+')
-        self.bind('<Enter>', lambda _e: self._wheel(True), add='+')
-        self.bind('<Leave>', self._leave, add='+')
-        self.bind('<Destroy>', lambda e: self._wheel(False) if e.widget is self else None, add='+')
+        guiCL_wheel.register(self, self.scroll_step)        # one wheel for all windows (no bind_all here)
+        self._width_cbs = []
+        self._width_seen = 0
+        self._width_job = None
+
+    # ------------------------------------------------------------ width for content that wraps
+    def on_width(self, fnc):
+        """fnc(width): called (Tk idle) with the width the content has without a horizontal bar, at once if
+        known and again whenever it changes; content that wraps (guiCL_flow) lays itself out for it."""
+        self._width_cbs.append(fnc)
+        if self._width_seen:
+            self.after_idle(fnc, self._width_seen)
+
+    def _width_changed(self, width: int):
+        if width == self._width_seen or not self._width_cbs:
+            return
+        self._width_seen = width
+        if self._width_job is None:
+            self._width_job = self.after_idle(self._run_width_cbs)
+
+    def _run_width_cbs(self):
+        self._width_job = None
+        for fnc in list(self._width_cbs):
+            try:
+                fnc(self._width_seen)
+            except tk.TclError:
+                pass        # content already destroyed (window closing)
+        # the content may now ask for less room: <Configure> only follows real size changes, so measure again
+        # once the geometry managers are through (they pass the new size up one level per idle round)
+        try:
+            self.update_idletasks()
+            self.fit()
+        except tk.TclError:
+            pass        # window closed meanwhile
 
     # ------------------------------------------------------------ size
     def needs_scroll(self) -> bool:
@@ -66,6 +81,7 @@ class ScrollFrame(ttk.Frame):
             return
         rw, rh = self.inner.winfo_reqwidth(), self.inner.winfo_reqheight()
         bar_w, bar_h = self._ysb.winfo_reqwidth(), self._xsb.winfo_reqheight()
+        self._width_changed(width - bar_w)      # the vertical bar's room always counts: no flip-flop
         # decide from the OUTER size (fixed while the bars come and go): no show/hide loop
         need_y = rh > height
         need_x = rw > width - (bar_w if need_y else 0)
@@ -84,39 +100,21 @@ class ScrollFrame(ttk.Frame):
             self._canvas.yview_moveto(0)
 
     # ------------------------------------------------------------ wheel
-    def _leave(self, event):
-        # <Leave> also comes when the pointer moves onto a child; only leaving the frame itself counts
-        try:
-            x, y = self.winfo_pointerxy()
-            inside = self.winfo_containing(x, y)
-        except (tk.TclError, KeyError):
-            inside = None
-        while inside is not None:
-            if inside is self:
-                return
-            inside = getattr(inside, 'master', None)
-        self._wheel(False)
-
-    def _wheel(self, on: bool):
-        try:
-            if not on:
-                for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
-                    self.unbind_all(seq)
-                return
-            for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
-                self.bind_all(seq, self.on_wheel)
-        except tk.TclError:
-            pass        # window already destroyed: nothing to bind or unbind
+    def scroll_step(self, step: int) -> bool:
+        """ guiCL_wheel: scroll the page; False when it has nothing to scroll (the frame around it may) """
+        if not step or not self.needs_scroll():
+            return False
+        self._canvas.yview_scroll(step, 'units')
+        return True
 
     def on_wheel(self, event):
+        """ a wheel event aimed at this page (kept for callers and tests; the wheel itself comes through
+        guiCL_wheel.dispatch) """
         widget = getattr(event, 'widget', None)
-        if isinstance(widget, tk.Misc) and widget is not self._canvas and widget.winfo_class() in OWN_WHEEL:
+        if (isinstance(widget, tk.Misc) and widget is not self and widget is not self._canvas
+                and guiCL_wheel.handles_itself(widget, guiCL_wheel._event_seq(event))):
             return None
-        step = wheel_steps(event)
-        if step and self.needs_scroll():
-            self._canvas.yview_scroll(step, 'units')
-            return 'break'
-        return None
+        return 'break' if self.scroll_step(wheel_steps(event)) else None
 
     def view(self) -> tuple:
         return self._canvas.yview()

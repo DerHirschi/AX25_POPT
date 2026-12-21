@@ -10,6 +10,7 @@ from unittest import mock
 from gui.guiMain.mon_color_model import (MonitorColors, normalize, default_config, CATEGORIES, tag_name,
                                          DEFAULT_FG, CFG_KEY, check)
 from gui.guiMain.frames import guiMain_MonFrame as mf
+from gui.guiMain import mon_format
 
 
 def frame(**kw):
@@ -152,14 +153,14 @@ class TestMonitorTags(unittest.TestCase):
         self.assertEqual(self.text.tag_cget(tag_name('pms'), 'foreground'), '')        # off: no colour
         batch = [dict(frame(to_call_str='APZ123', ctl_flag='UI'), port_conf={'parm_PortNr': 0}),
                  dict(frame(), port_conf={'parm_PortNr': 0})]
-        with mock.patch.object(mf, 'monitor_frame_inp', side_effect=['aprs line\n', 'plain line\n']):
+        with mock.patch.object(mon_format, 'monitor_frame_inp', side_effect=['aprs line\n', 'plain line\n']):
             mf.MonitorFrame.monitor_q_task(fake, batch)
         self.assertEqual([str(i) for i in self.text.tag_ranges(tag_name('aprs'))], ['1.0', '2.0'])
 
     def test_off_adds_no_tags(self):
         fake = self.fake(MonitorColors())
         mf.MonitorFrame.set_category_tags(fake)
-        with mock.patch.object(mf, 'monitor_frame_inp', return_value='x\n'):
+        with mock.patch.object(mon_format, 'monitor_frame_inp', return_value='x\n'):
             mf.MonitorFrame.monitor_q_task(fake, [dict(frame(to_call_str='APZ123', ctl_flag='UI'),
                                                        port_conf={'parm_PortNr': 0})])
         for cat in CATEGORIES:

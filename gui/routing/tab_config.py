@@ -21,6 +21,7 @@ from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.auto_model import mode_texts, collect_auto, link_from_auto, link_off_from_auto, auto_iid, \
     auto_peers_for_config, is_auto_link
 from gui.routing.common import SortableTree, palette, param_tip, heading_tips
@@ -144,7 +145,7 @@ class ConfigTab(ttk.Frame):
         alias_entry = ttk.Entry(node, textvariable=self._alias, width=8)
         alias_entry.grid(row=0, column=4)
         param_tip(pt.NODE['alias'], alias_label, alias_entry)
-        self._alias.trace_add('write', lambda *_a: self._mark())
+        trace_owned(self, self._alias, 'write', lambda *_a: self._mark())
         if not get_node_stations(POPT_CFG):
             ttk.Label(node, text=s('rt_hint_no_node_station')).grid(row=1, column=0, columnspan=5, sticky='w')
         if self._cfg.get('migrated_from'):
@@ -163,8 +164,8 @@ class ConfigTab(ttk.Frame):
         heading_tips(self._links, pt.LINK_COLUMN_KEYS)
         self._links.tree.bind('<Double-1>', lambda _e: self._edit_link())
 
-        lower = ttk.PanedWindow(pane, orient=tk.HORIZONTAL)
-        ext = ttk.LabelFrame(lower, text=s('rt_cfg_ext_local'))
+        # one below the other (not side by side): their button bars do not fit next to each other at 1536 px
+        ext = ttk.LabelFrame(pane, text=s('rt_cfg_ext_local'))
         bar = ttk.Frame(ext)
         bar.pack(fill=tk.X)
         ttk.Button(bar, text=s('rt_btn_new_local'), command=lambda: self._new_link(True)
@@ -176,7 +177,7 @@ class ConfigTab(ttk.Frame):
         heading_tips(self._ext, pt.EXT_COLUMN_KEYS)
         self._ext.tree.bind('<Double-1>', lambda _e: self._edit_link(True))
 
-        local = ttk.LabelFrame(lower, text=s('rt_cfg_own_local'))
+        local = ttk.LabelFrame(pane, text=s('rt_cfg_own_local'))
         bar = ttk.Frame(local)
         bar.pack(fill=tk.X)
         ttk.Button(bar, text=s('rt_btn_local_toggle'), command=self._toggle_local).pack(side=tk.LEFT, padx=2, pady=2)
@@ -187,10 +188,9 @@ class ConfigTab(ttk.Frame):
         self._local.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._local, pt.LOCAL_COLUMN_KEYS)
         self._local.tree.bind('<Double-1>', lambda _e: self._set_local_alias())
-        lower.add(ext, weight=1)
-        lower.add(local, weight=1)
         pane.add(links, weight=3)
-        pane.add(lower, weight=2)
+        pane.add(ext, weight=1)
+        pane.add(local, weight=1)
 
     def _build_params(self, frame):
         s = self._getTabStr
@@ -202,7 +202,7 @@ class ConfigTab(ttk.Frame):
             label = ttk.Label(box, text=s(text_key))
             label.grid(row=index, column=0, sticky='w', padx=2, pady=1)
             var = tk.StringVar(self)
-            var.trace_add('write', lambda *_a: self._mark())
+            trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=7)
             spin.grid(row=index, column=1, padx=4)
             ttk.Label(box, text=f'{low}…{high}').grid(row=index, column=2, sticky='w')
@@ -221,7 +221,7 @@ class ConfigTab(ttk.Frame):
         label = ttk.Label(box, text=s('rt_beacon_interval'))
         label.grid(row=1, column=0, sticky='w', padx=2, pady=1)
         self._beacon_interval = tk.StringVar(self)
-        self._beacon_interval.trace_add('write', lambda *_a: self._mark())
+        trace_owned(self, self._beacon_interval, 'write', lambda *_a: self._mark())
         spin = ttk.Spinbox(box, from_=low, to=high, increment=60, textvariable=self._beacon_interval, width=7)
         spin.grid(row=1, column=1, padx=4)
         ttk.Label(box, text=f'{low}…{high}').grid(row=1, column=2, sticky='w')
@@ -279,7 +279,7 @@ class ConfigTab(ttk.Frame):
         my_ip_entry = ttk.Entry(own, textvariable=self._my_ip, width=20)
         my_ip_entry.grid(row=0, column=1, padx=4)
         param_tip(pt.IP_MY, my_ip_label, my_ip_entry)
-        self._my_ip.trace_add('write', lambda *_a: self._mark())
+        trace_owned(self, self._my_ip, 'write', lambda *_a: self._mark())
         ttk.Label(own, text=s('rt_hint_my_ip'), wraplength=340, justify=tk.LEFT).grid(
             row=1, column=0, columnspan=3, sticky='w')
 
@@ -318,7 +318,7 @@ class ConfigTab(ttk.Frame):
             entry.grid(row=row, column=1, sticky='w')
             param_tip(pt.ip_kernel_key(key), label, entry)
         for var in (self._k_dev, self._k_ip):
-            var.trace_add('write', lambda *_a: self._mark())
+            trace_owned(self, var, 'write', lambda *_a: self._mark())
         ttk.Button(kernel, text=s('rt_btn_kernel_status'),
                    command=lambda: self._win.show('ip', 'ip', select='kernel')).grid(
             row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))
@@ -331,7 +331,7 @@ class ConfigTab(ttk.Frame):
             label = ttk.Label(limits, text=s(f'rt_lim_{key}'))
             label.grid(row=row, column=0, sticky='w')
             var = tk.StringVar(self)
-            var.trace_add('write', lambda *_a: self._mark())
+            trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(limits, from_=low, to=high, textvariable=var, width=6)
             spin.grid(row=row, column=1, padx=4)
             param_tip(pt.ip_limit_key(key), label, spin)
@@ -391,7 +391,7 @@ class ConfigTab(ttk.Frame):
             label = ttk.Label(limits, text=s(f'rt_auto_{key}'))
             label.grid(row=index, column=0, sticky='w', pady=1)
             var = tk.StringVar(self)
-            var.trace_add('write', lambda *_a: self._mark())
+            trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(limits, from_=low, to=high, textvariable=var, width=7)
             spin.grid(row=index, column=1, padx=4)
             param_tip(pt.auto_key(key), label, spin)

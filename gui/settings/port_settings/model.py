@@ -24,6 +24,8 @@ from gui.settings.port_settings import direwolf_model
 from gui.settings.port_settings import agw_model
 from gui.settings.port_settings import device_model
 from gui.settings.port_settings import protocol_model
+from cfg.port_kind import PORT_KIND_KEY, PORT_KINDS, KIND_AUTO, kind_of_type, normalize_port_kind
+from cfg.schema.port_stat import ENTRIES as PORT_KIND_ENTRIES, GROUPS as PORT_KIND_GROUPS
 
 MASTER_PREFIX = 'Multiport(Master-Port): '
 SLAVE_PREFIX = 'Multiport(Slave): '
@@ -208,7 +210,43 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         device=device_model.form_of(cfg),
         protocol=protocol_model.form_of(cfg),
         tnc2emu=tnc2emu_model.tnc2emu_form(cfg.get('parm_tnc2emu', {})),
+        port_kind=normalize_port_kind(cfg.get(PORT_KIND_KEY)),
     )
+
+
+# ------------------------------------------------------------------ port kind (PRIO 43, statistics only)
+# keys that only feed the statistics: a change never restarts the port
+STATS_ONLY_KEYS = (PORT_KIND_KEY,)
+
+
+def _schema_text(pair, lang: int) -> str:
+    """ (DE, EN) of the schema: DE for language index 0, else EN """
+    return pair[0] if lang == 0 else pair[1]
+
+
+def port_kind_texts(lang: int) -> dict:
+    """ group title, label and help of 'port counts as' (cfg/schema/port_stat.py) """
+    entry = PORT_KIND_ENTRIES[0]
+    return dict(group=_schema_text(PORT_KIND_GROUPS[entry['group']], lang),
+                label=_schema_text(entry['label'], lang),
+                help=_schema_text(entry['help'], lang))
+
+
+def type_of_choice(choice: str, cfg: dict) -> str:
+    """ the parm_PortTyp a type choice of the form stands for (as collect() saves it) """
+    kind = kind_of(choice)
+    if kind in ('master', 'slave'):
+        return str(cfg.get('parm_PortTyp', ''))
+    if kind == direwolf_model.KIND:
+        return direwolf_model.BASE_TYPE
+    return choice
+
+
+def port_kind_choices(choice: str, cfg: dict, lang: int) -> list:
+    """ [(value, shown text)] for the combobox; 'auto' shows what the CHOSEN type counts as """
+    names = {value: _schema_text(name, lang) for value, name in PORT_KIND_ENTRIES[0]['choices']}
+    auto_as = names[kind_of_type(type_of_choice(choice, cfg))]
+    return [(value, f'{names[value]}: {auto_as}' if value == KIND_AUTO else names[value]) for value in PORT_KINDS]
 
 
 # form fields that a saved TELNET port holds with FIXED_PORT_PARAMS (T10)
@@ -248,6 +286,21 @@ def _int(text):
         return int(str(text).strip())
     except (TypeError, ValueError):
         return None
+
+
+def apply_type_defaults(cfg: dict, choice: str) -> dict:
+    """ U2c B3 (review DEV-Config CONFIG>TNC-3): a NEW port (not saved yet) takes the factory values of the
+    chosen type (default_config.port_type_defaults) at the moment the type is chosen, into its config. So the KISS
+    window shows them, and a later choice of the user there wins. The values of the type chosen before go back to
+    getNew_port_cfg(). Never for a saved port. Returns cfg. """
+    from cfg.default_config import PORT_TYPE_DEFAULTS, getNew_port_cfg, port_type_defaults
+    base = getNew_port_cfg()
+    for values in PORT_TYPE_DEFAULTS.values():
+        for key in values:
+            cfg[key] = base.get(key)
+    typ = direwolf_model.BASE_TYPE if kind_of(choice) == direwolf_model.KIND else choice
+    cfg.update(port_type_defaults(typ))
+    return cfg
 
 
 def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
@@ -364,11 +417,14 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         new['parm_tnc2emu'] = tnc_cfg
         new['parm_PortParm'] = ('', 0)
         new['parm_kiss_is_on'] = False
+    port_kind = normalize_port_kind(form.get('port_kind', KIND_AUTO))
+    if port_kind != KIND_AUTO or PORT_KIND_KEY in cfg:      # an old config without the key stays as it was
+        new[PORT_KIND_KEY] = port_kind
     return new, errors
 
 
 def needs_reinit(old: dict, new: dict) -> bool:
-    return any(old.get(key, None) != value for key, value in new.items())
+    return any(old.get(key, None) != value for key, value in new.items() if key not in STATS_ONLY_KEYS)
 
 
 # ------------------------------------------------------------------ telnet
@@ -459,7 +515,18 @@ def port_state(port, is_new: bool = False):
         return 'down', 'pset_state_not_init'
     if getattr(port, 'device_is_running', False):
         return 'up', 'pset_state_running'
+    if getattr(port, 'device_state', '') == 'reconnecting':
+        return 'wait', 't2e_dev_state_reconnecting'     # U2c B1 (DEV-TNC): device restart with backoff
     return 'down', 'pset_state_not_running'
+
+
+def port_state_args(port) -> tuple:
+    """ format args of the port_state text (U2c B1: attempt number while reconnecting) """
+    if port is not None and getattr(port, 'device_state', '') == 'reconnecting':
+        status = getattr(port, 'device_status', None)
+        retries = status().get('retries', 0) if callable(status) else 0
+        return (int(retries or 0) + 1,)
+    return ()
 
 
 def fmt_duration(seconds) -> str:

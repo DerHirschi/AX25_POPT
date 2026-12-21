@@ -5,6 +5,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from core.routing.constants import rtt2qual
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.common import SortableTree, fmt_ms, fmt_age
 from gui.gui_classes.row_menu_model import call_from_shown
 from gui.gui_classes.guiCL_tooltip import CellTip
@@ -51,7 +52,7 @@ class NodesTab(ttk.Frame):
         self._only_reachable = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(top, text=s('rt_only_reachable'), variable=self._only_reachable,
                         command=self._mark).pack(side=tk.LEFT, padx=6)
-        self._filter.trace_add('write', lambda *_a: self._mark())
+        trace_owned(self, self._filter, 'write', lambda *_a: self._mark())
         self._count = ttk.Label(top, text='')
         self._count.pack(side=tk.LEFT, padx=10)
         ttk.Button(top, text=s('rt_btn_trace'), command=self._trace).pack(side=tk.RIGHT, padx=2)
