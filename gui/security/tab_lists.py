@@ -598,10 +598,24 @@ def fix_notice(win, ntc, parent) -> bool:
     """ One-click fix of a setup hint (C3), only after the question. Also used by "Lage" (C4). """
     if not model.is_fixable(ntc):
         return False
+    if ntc.get('area') == 'own_call':
+        return known_device(win, ntc, parent)
     kind = ntc.get('kind')
     if not messagebox.askyesno(tr('sec_confirm_title'), tr(f'sec_fix_confirm_{kind}'), parent=parent):
         return False
     win.submit(win.admin.fix_hint, kind, who='GUI', done_text=tr('sec_done_ntc_fix'))
+    return True
+
+
+def known_device(win, ntc, parent) -> bool:
+    """ O2: own call notice -> 'known device' (A8) after the question: this path only (yes) or every path (no) """
+    call, path = model.own_call_of(ntc)
+    answer = messagebox.askyesnocancel(tr('sec_confirm_title'),
+                                       tr('sec_own_call_known_confirm').format(call=call, path=path), parent=parent)
+    if answer is None:
+        return False
+    win.submit(win.admin.own_call_known, call, path if answer else '', who='GUI',
+               done_text=tr('sec_done_own_call_known').format(call))
     return True
 
 
@@ -674,7 +688,9 @@ class NoticesTab(ttk.Frame):
         return ntc.get('kind') if model.is_fixable(ntc) else ''
 
     def _update_fix(self):
-        self._fix_btn.configure(state=tk.NORMAL if self._fix_kind() else tk.DISABLED)
+        ids = self._selected_ids()
+        ntc = self._notices.get(ids[0]) if len(ids) == 1 else None
+        self._fix_btn.configure(state=tk.NORMAL if self._fix_kind() else tk.DISABLED, text=model.fix_label(ntc))
 
     def _check(self):
         self._win.submit(self._win.admin.run_checks, done_text=tr('sec_done_ntc_check'))

@@ -329,7 +329,7 @@ class PoPTCore(object):
             self._gpio.close_gpio_pins()
         # Pipes
         logger.info("PH: Closing Pipes")
-        self.pipe_manager.close_all_pipes()
+        self.pipe_manager.close_all()
         # Ports
         self.port_manager.close_all_ports()
         # Managed programs after the ports (KISS ports end cleanly first); only own ones (P-15)

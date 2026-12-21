@@ -17,7 +17,7 @@ from collections import deque
 
 from cli import cli_status_fmt as fmt
 
-PENDING_FLAGS = ('F', 'S=', '$', 'SW')   # queue entries still to send (bbs_main.FWD_Q_PENDING)
+PENDING_FLAGS = ('F', 'S=', '$', 'SW')   # queue entries still to send (bbs_main.FWD_Q_PENDING is this tuple)
 EVENTS_MAX = 50
 PARTNERS_MAX = 50
 

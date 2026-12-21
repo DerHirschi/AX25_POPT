@@ -1,0 +1,10 @@
+# PoPT CLI help (l, en) - lines <= 79 chars, see data/help/README.txt
+@short List the messages since your last L
+@syntax L
+@see LL, LN, LB, R
+Lists, like FBB, your personal messages and the bulletins that came into
+the mail box since your last L, newest first. A second L right after it
+therefore reports no new messages.
+After a restart of the mail box the first L lists all of them once.
+Example:
+  L

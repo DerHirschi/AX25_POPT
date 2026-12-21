@@ -78,6 +78,7 @@
   "ROUTES",
   "ROUTING",
   "RTT",
+  "S",
   "SB",
   "SETAXIP",
   "SHOUT",
@@ -162,7 +163,9 @@
   "SYS",
   "LOGOUT",
   "UDB",
-  "CONVERS"
+  "CONVERS",
+  "L",
+  "S"
  ],
  "CONV": [
   "L",

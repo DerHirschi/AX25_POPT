@@ -381,6 +381,8 @@ def notice_target(ref: str):
         return 'rules', {}
     if kind == 'service':
         return 'events', {'search': '', 'service': val}
+    if kind == 'owncall':                       # O2: switch and known devices live under Rules > System
+        return 'rules', {'section': 'system'}
     return None
 
 
@@ -408,9 +410,29 @@ def todo_rows(notices: list, now=None, s=tr, limit: int = TODO_LIMIT):
 
 
 def is_fixable(ntc) -> bool:
-    """ setup hint with a one-click fix (C3), still open or seen """
-    return bool(ntc) and ntc.get('area') == 'setup' and ntc.get('kind') in FIXABLE_HINTS \
-        and ntc.get('state') != 'done'
+    """ setup hint with a one-click fix (C3), or an own call notice ('known device', O2); still open or seen """
+    if not ntc or ntc.get('state') == 'done':
+        return False
+    if ntc.get('area') == 'own_call':
+        return ntc.get('kind') in OWN_CALL_KINDS and bool(own_call_of(ntc)[0])
+    return ntc.get('area') == 'setup' and ntc.get('kind') in FIXABLE_HINTS
+
+
+OWN_CALL_KINDS = ('foreign_use', 'foreign_ssid')
+
+
+def own_call_of(ntc) -> tuple:
+    """ O2 notice -> (call, path) from its ref 'owncall:CALL|path' """
+    kind, _sep, val = str((ntc or {}).get('ref') or '').partition(':')
+    if kind != 'owncall':
+        return '', ''
+    call, _sep, path = val.partition('|')
+    return call, path
+
+
+def fix_label(ntc) -> str:
+    """ text of the one-click button for this notice """
+    return tr('sec_btn_own_call_known') if (ntc or {}).get('area') == 'own_call' else tr('sec_btn_ntc_fix')
 
 
 def audit_detail(detail) -> str:
