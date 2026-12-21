@@ -51,6 +51,7 @@ SNAPSHOT_EVENTS = 300
 SNAPSHOT_AUDIT = 100
 SNAPSHOT_NOTICES = 200
 NOTICE_PRUNE_SEC = 3600
+OWN_CALL_FILE = 'own_call.json'   # O1b: counters of the own call measuring week
 NULL_STATE = {'enabled': False, 'level': 'none', 'notices_open': 0, 'notices_alarm': 0, 'bans': 0, 'generation': 0}
 SETUP_CHECK_SEC = 3600       # setup check (C3) once an hour
 SETUP_FIRST_SEC = 60         # the first one a minute after start (partner addresses resolved by then)
@@ -721,6 +722,21 @@ class SecurityEngine:
                 log_throttled(logger, logging.ERROR, ('sec_save', 'notices'),
                               f'Security: saving notices.json failed: {ex}')
             self._last_save = now
+        own = self.own_calls
+        if own.on:                                       # O1b: only while measuring
+            if not own.loaded:                           # switched on while running: keep the earlier counts
+                self._load_own_calls()
+            if own.dirty or force:
+                try:
+                    os.makedirs(self.store.path, exist_ok=True)
+                    own.dirty = False
+                    write_json_atomic(os.path.join(self.store.path, OWN_CALL_FILE), own.to_dict())
+                except OSError as ex:
+                    own.dirty = True
+                    self.errors += 1
+                    log_throttled(logger, logging.ERROR, ('sec_save', 'own_call'),
+                                  f'Security: saving {OWN_CALL_FILE} failed: {ex}')
+                self._last_save = now
         if self.calls.dirty or force:
             try:
                 os.makedirs(self.store.path, exist_ok=True)
@@ -735,6 +751,12 @@ class SecurityEngine:
         self.bans.load_dict(self.store.load_bans())
         self.calls.load_meta(read_json(os.path.join(self.store.path, 'call_bans.json'), {}) or {})
         self.notices.load_dict(read_json(os.path.join(self.store.path, 'notices.json'), {}) or {})
+        if self.own_calls.on:
+            self._load_own_calls()
+
+    def _load_own_calls(self):
+        """ O1b: earlier counts of the measuring week. A bad file is moved to .bad by read_json; counting goes on. """
+        self.own_calls.load_dict(read_json(os.path.join(self.store.path, OWN_CALL_FILE), None))
 
     # ================================================================== admin (any thread)
     def ban(self, target, duration=None, reason='', source='manual', note='', service=''):

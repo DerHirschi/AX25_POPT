@@ -133,8 +133,10 @@ class TestRx(GuardCase):
     def test_t16_axip_masked_in_log(self):
         with self.assertLogs('PoPT', level='INFO') as logs:
             self.g.rx(frame('MD2SAW-7', axip=('203.0.113.5', 10093)), 5, 'AXIP')
-        self.assertIn('MD2SAW-7|p5|direct|203.0.113.5', self.seen())
+        from cfg.log_helpers import mask_host
+        self.assertIn(f"MD2SAW-7|p5|direct|{mask_host('203.0.113.5')}", self.seen())
         self.assertNotIn('203.0.113.5', '\n'.join(logs.output))
+        self.assertNotIn('203.0.113.5', repr(self.g.snapshot()))
 
     def test_t20_log_throttle(self):
         with self.assertLogs('PoPT', level='DEBUG') as logs:
@@ -252,6 +254,72 @@ class TestEngineAndHooks(unittest.TestCase):
             port._process_rx_buf(buf)
             self.assertEqual(oc.rx.call_count, 1)
             self.assertEqual(oc.rx.call_args[0][1:], (3, 'KISSTCP'))
+
+    def _measure_some(self):
+        self.admin.update(save=False, own_call_guard={'measure': True, 'startup_grace_s': 0})
+        self.eng.own_calls.register('t', lambda: ['MD2SAW-7'])
+        self.eng.own_calls.refresh()
+        self.eng.own_calls.rx(frame('MD2SAW-7', axip=('203.0.113.7', 10094)), 5, 'AXIP')
+        self.eng.own_calls.rx(frame('MD2SAW-7', 'MD5XYZ', via=['MD1DIG'], hbits=1), 3, 'KISSTCP')
+
+    def _restart(self):
+        from tests.test_security_core import make_engine
+        self.eng._save(force=True)
+        self.eng.store.stop()
+        cfg = self.eng.cfg
+        self.eng = make_engine(self.clock, self.dir)
+        self.eng.apply_cfg(cfg)
+        self.eng._load()
+        return self.eng.own_calls.snapshot()
+
+    def test_o1b_saved_and_loaded_without_ip(self):
+        import os
+        self._measure_some()
+        self.eng._save(force=True)
+        path = os.path.join(self.dir, 'own_call.json')
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        self.assertNotIn('203.0.113.7', text)
+        snap = self._restart()
+        self.assertEqual(snap['counts']['q_digi'], 1)
+        self.assertEqual(len(snap['seen']), 2)
+        self.eng.own_calls.register('t', lambda: ['MD2SAW-7'])
+        self.eng.own_calls.refresh()
+        self.eng.own_calls.apply_cfg({'measure': True, 'startup_grace_s': 0}, True)
+        self.eng.own_calls.rx(frame('MD2SAW-7', 'MD5XYZ', via=['MD1DIG'], hbits=1), 3, 'KISSTCP')
+        ent = [e for e in self.eng.own_calls.snapshot()['seen'] if e['path'] == 'p3|MD1DIG'][0]
+        self.assertEqual(ent['n'], 2)                                    # counting goes on after the restart
+
+    def test_o1b_not_saved_when_off(self):
+        import os
+        self.eng.own_calls.rx(frame('MD2SAW-7'), 3, 'KISSTCP')
+        self.eng._save(force=True)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'own_call.json')))
+
+    def test_o1b_switched_on_later_keeps_old_counts(self):
+        import json
+        import os
+        with open(os.path.join(self.dir, 'own_call.json'), 'w', encoding='utf-8') as f:
+            json.dump({'version': 1, 'counts': {'own_rx': 7}, 'seen': []}, f)
+        self._measure_some()
+        self.eng._save(force=True)                                        # loads first, then writes
+        self.assertEqual(self.eng.own_calls.snapshot()['counts']['own_rx'], 9)
+
+    def test_o1b_bad_files(self):
+        import os
+        path = os.path.join(self.dir, 'own_call.json')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('{not json')
+        self._measure_some()
+        self.eng._save(force=True)
+        self.assertTrue(os.path.exists(path + '.bad'))
+        self.assertEqual(self.eng.own_calls.snapshot()['counts']['own_rx'], 2)
+        guard = self.eng.own_calls
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            guard.load_dict({'counts': 'x'})
+            guard.load_dict({'counts': {'a': 'b'}})
+        self.assertEqual(len(logs.output), 1)                             # warned once
+        self.assertEqual(guard.snapshot()['counts']['own_rx'], 2)
 
     def test_hook_cost_when_off(self):
         null = NullSecurity().own_calls
