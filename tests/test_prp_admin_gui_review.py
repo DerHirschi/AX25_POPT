@@ -374,6 +374,22 @@ def test_config_editor_port_mask(setup):
         # review list as before (labels from the schema)
         rows = cfg.review_rows()
         assert len(rows) == 1
+        # S1 (GUI>PRP-5): a KISS port - the KISS button is read only, the KISS dialog takes the remote source
+        kiss = dict(port, parm_PortNr=1, parm_PortName='P1', parm_PortTyp='KISSTCP')
+        cfg._take_value('port_cfgs', {'value': json.loads(json.dumps(_cfg_encode({0: port, 1: kiss})))})
+        cfg._changes.clear()
+        cfg._show('port_cfgs.1')
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        btns = [w for w in descendants(dlg) if isinstance(w, ttk.Button)
+                and w.cget('text') == dlg.port_tab._get('pset_kiss_btn')]
+        assert btns and all('disabled' in str(b.cget('state')) for b in btns)
+        from gui.settings.guiKISS_Settings import GuiKissSettings
+        kd = object.__new__(GuiKissSettings)
+        kd._src = dlg.port_tab._src
+        assert kd._master_cfg(0)['parm_PortName'] == 'P0' and kd._language() == 0
+        dlg.destroy()
 
 
 # unittest: run the test functions above (tests/fn_testcase.py)
