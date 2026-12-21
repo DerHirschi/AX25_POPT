@@ -29,6 +29,8 @@ class DefaultStat(object):
             'I':        self._rx_I,
             'FRMR':     self._rx_FRMR,
             'UI':       self._rx_UI,
+            'XID':      self._rx_XID,
+            'SREJ':     self._rx_SREJ,
         }
 
     def _change_state(self, zustand_id=1):
@@ -44,6 +46,24 @@ class DefaultStat(object):
         if getattr(self._ax25conn, 'app_bind', None) is not None:
             self._app_event(ax25_frame)
         self._ctl_tab[ax25_frame.ctl_byte.flag]()
+
+    def _rx_XID(self):
+        """ XID (AX.25 2.2 4.3.3.7, PLAN_PROTOKOLL P4): parameter negotiation on an established link; a command
+            is always answered (P-5). Before the link is up: ignored (DEBUG), as before P4 (then: WARNING).
+            Modulo 128 only (R22a): handle_XID ignores it on a modulo-8 link. """
+        if self.stat_index >= 5:
+            self._ax25conn.handle_XID(self._cmd, self._pf)
+        else:
+            logger.debug(f"XID in state {self.stat_index} ignored")
+
+    def _rx_SREJ(self):
+        """ SREJ (AX.25 2.2 4.3.2.4, PLAN_PROTOKOLL P4c): the peer asks for the one frame N(R). PoPT offers no
+            SREJ in XID, so a correct station does not send it; if one does, the frame goes again (P-5/X7c: "SREJ
+            without negotiation like REJ", which in PoPT also repeats one frame). Before: WARNING, no reaction. """
+        if self.stat_index >= 5:
+            self._ax25conn.resend_SREJ(self._pf)        # modulo 128 only, n2 reset there (R22a)
+        else:
+            logger.debug(f"SREJ in state {self.stat_index} ignored")
 
     def _app_event(self, ax25_frame):
         """ Remote link reset (SABM while connected, or SABME if EAX.25 takes it) and FRMR for an app binding

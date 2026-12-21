@@ -1,0 +1,874 @@
+"""
+Parameter reference of the router (PRIO 40): ONE source for the manual chapter, the GUI tooltips
+and the config schema texts (cfg/schema/routing.py). Tk-free, no gui.* import.
+
+DOC: key -> Doc. A key is the path below the config key 'routing' ('params.min_quality',
+'links.*.typ', 'bridge.netrom.inp'); '*' stands for one entry of a table (link, port, route).
+Texts are (DE, EN). Range and default are NOT stored here: range() reads the limit tables of
+the routing modules, default() the factory config (getNew_* / normalize_*), so nothing is kept
+twice. origin: the TheNetNode name with its source, else 'PoPT'. Names of other node programs
+(BPQ, XRouter) only with a source in the project; there is none yet (KOORDINATION>NETROM-70 F2).
+
+Manual:  python3 -m core.routing.param_doc --md de     (prints Markdown, writes nothing)
+"""
+from __future__ import annotations
+
+from core.routing.bridge import CLASSES
+from core.routing.config import (AUTO_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
+                                 normalize_routing_cfg)
+from core.routing.constants import PARAM_LIMITS
+from core.routing.debug_log import CATEGORIES, DEBUG_LIMITS
+from core.routing.ip.ip_config import LIMITS_RANGE
+
+DE, EN = 0, 1
+POPT = 'PoPT'
+
+
+class Doc:
+    __slots__ = ('group', 'name', 'short', 'text', 'effect', 'advice', 'unit', 'origin', 'cli', 'gui', 'rng')
+
+    def __init__(self, group, name, short, text, effect=('', ''), advice=('', ''), unit='', origin=POPT,
+                 cli='', gui=('', ''), rng=None):
+        self.group, self.name, self.short, self.text = group, tuple(name), tuple(short), tuple(text)
+        self.effect, self.advice, self.unit, self.origin = tuple(effect), tuple(advice), unit, origin
+        self.cli, self.gui, self.rng = cli, tuple(gui), rng
+
+
+# group -> (title DE, title EN, intro DE, intro EN); order = order in the manual
+GROUPS = {
+    'node': ('Node', 'Node',
+             'Rufzeichen und Alias, unter denen PoPT als Netzknoten auftritt, und der Hauptschalter.',
+             'Call and alias PoPT uses as a network node, and the main switch.'),
+    'l3': ('Ebene 3: Ziele und Rundsprüche', 'Layer 3: destinations and broadcasts',
+           'Wie PoPT Ziele aus den Meldungen der Nachbarn übernimmt und wie oft es selbst meldet. Diese Werte '
+           'bestimmen den größten Teil der Routing-Last auf dem Funkkanal.',
+           'How PoPT takes destinations from the reports of its neighbours and how often it reports itself. '
+           'These values cause most of the routing load on the radio channel.'),
+    'l4': ('Ebene 4: Verbindungen über das Netz (Circuits)', 'Layer 4: connections through the network (circuits)',
+           'Ende-zu-Ende-Verbindungen von Benutzern über NET/ROM. Die Timer rechnet PoPT wie TheNetNode aus der '
+           'gemessenen Laufzeit (SRTT) mal einem Faktor.',
+           'End-to-end connections of users over NET/ROM. PoPT computes the timers like TheNetNode: measured '
+           'round trip time (SRTT) times a factor.'),
+    'links': ('Links (Nachbarn)', 'Links (neighbours)',
+              'Je Eintrag ein Nachbar, mit dem PoPT Routing-Informationen austauscht. Der Typ legt das Protokoll fest.',
+              'One entry per neighbour PoPT exchanges routing information with. The type selects the protocol.'),
+    'local': ('Lokale Stationen', 'Local stations',
+              'Stationen ohne Routing-Protokoll (z. B. eine BBS oder eigene PoPT-Stationen), die als Ziel im Netz '
+              'erscheinen sollen.',
+              'Stations without a routing protocol (e.g. a BBS or own PoPT stations) that shall appear as a '
+              'destination in the network.'),
+    'bridge': ('Export zwischen Netzarten', 'Export between network types',
+               'Ob Ziele, die über eine Netzart gelernt wurden, an Nachbarn einer anderen Netzart gemeldet werden.',
+               'Whether destinations learned over one network type are reported to neighbours of another type.'),
+    'auto': ('Autorouting', 'Autorouting',
+             'Unbekannte Nachbarn werden zur Laufzeit als Link aufgenommen, wie TheNetNode PORT L4AUTO. Auto-Links '
+             'stehen nicht in der Konfiguration. PoPT baut zu ihnen nie selbst eine dauerhafte Verbindung auf.',
+             'Unknown neighbours are added as links at runtime, like TheNetNode PORT L4AUTO. Auto links are not '
+             'stored in the config. PoPT never sets up a permanent connection to them on its own.'),
+    'check': ('Wege-Prüfung', 'Route check',
+              'PoPT beobachtet je Ziel und Nachbar, ob der Weg trägt, und kann tote Wege sperren. Aktive Prüfungen '
+              'senden NRR-Frames und sind deshalb begrenzt; ab Werk ist nur das Beobachten an.',
+              'PoPT watches per destination and neighbour whether the way works and can lock dead ways. Active '
+              'checks send NRR frames and are therefore limited; out of the box only watching is on.'),
+    'ip': ('IP über NET/ROM und AX.25', 'IP over NET/ROM and AX.25',
+           'Eigene IP-Adresse, Routen und ARP wie bei TheNetNode, dazu optional ein TUN-Gerät zum Rechner.',
+           'Own IP address, routes and ARP like TheNetNode, optionally a TUN device to the host.'),
+    'debug': ('Diagnose', 'Diagnostics',
+              'Das Routing-Log data/logs/routing.log und das Debug-Paket für die Fehlersuche. Ändert nichts am Funk.',
+              'The routing log data/logs/routing.log and the debug bundle for troubleshooting. No effect on the radio.'),
+}
+
+_P = ('Konfiguration › Parameter', 'Configuration › parameters')
+_LINKDLG = ('Links › Link-Dialog', 'Links › link dialog')
+_CHECK = ('Prüfung', 'Check')
+_AUTO = ('Konfiguration › Autorouting', 'Configuration › autorouting')
+_IP = ('IP', 'IP')
+_DBG = ('Debug', 'Debug')
+_NODE = ('Konfiguration › Node', 'Configuration › node')
+
+DOC = {
+    # ---------------------------------------------------------------- node
+    'enabled': Doc(
+        'node', ('Routing ein', 'Routing on'),
+        ('Hauptschalter: PoPT arbeitet als NET/ROM-Knoten und sendet Rundsprüche.',
+         'Main switch: PoPT works as a NET/ROM node and sends broadcasts.'),
+        ('Eingeschaltet tauscht PoPT mit den Links Routing-Informationen aus, nimmt L4-Verbindungen an und meldet '
+         'seine Ziele. Ohne gültiges Node-Rufzeichen bleibt das Routing trotzdem aus.',
+         'When on, PoPT exchanges routing information with its links, accepts L4 connections and reports its '
+         'destinations. Without a valid node call routing stays off anyway.'),
+        ('Ein: NODES-Rundsprüche und Messframes auf allen Link-Ports.', 'On: NODES broadcasts and measuring frames '
+         'on all link ports.'),
+        ('Erst einschalten, wenn Links und Parameter stimmen.', 'Switch on only when links and parameters are right.'),
+        cli='ROUTING ON|OFF', gui=_NODE),
+    'node_call': Doc(
+        'node', ('Node-Rufzeichen', 'Node call'),
+        ('Rufzeichen des Knotens; muss eine PoPT-Station mit CLI-Typ NODE sein.',
+         'Call of the node; must be a PoPT station with CLI type NODE.'),
+        ('Unter diesem Rufzeichen ist PoPT im Netz bekannt. Leer bedeutet: die einzige Station mit CLI-Typ NODE; '
+         'gibt es mehrere, muss eins gewählt werden.',
+         'PoPT is known in the network under this call. Empty means: the only station with CLI type NODE; with '
+         'several of them one must be chosen.'),
+        origin='TheNetNode: Rufzeichen des Knotens / node call', gui=_NODE),
+    'alias': Doc(
+        'node', ('Node-Alias', 'Node alias'),
+        ('Kurzname des Knotens im Netz, höchstens 6 Zeichen.', 'Short name of the node in the network, at most '
+         '6 characters.'),
+        ('Der Alias steht in jedem NODES-Rundspruch und in den Ziellisten der anderen Knoten. Leer = die ersten '
+         '6 Zeichen des Rufzeichens ohne SSID. Ein Alias mit # am Anfang gilt in NET/ROM als versteckt.',
+         'The alias is part of every NODES broadcast and of the destination lists of the other nodes. Empty = '
+         'the first 6 characters of the call without SSID. An alias starting with # counts as hidden in NET/ROM.'),
+        origin='TheNetNode ALIAS', cli='ROUTING ALIAS', gui=_NODE),
+
+    # ---------------------------------------------------------------- layer 3
+    'params.min_quality': Doc(
+        'l3', ('Mindestqualität', 'Minimum quality'),
+        ('Ziele mit dieser oder schlechterer Qualität werden weder übernommen noch gemeldet; 0 = NET/ROM-Rundsprüche aus.',
+         'Destinations with this or a worse quality are neither taken over nor reported; 0 = NET/ROM broadcasts off.'),
+        ('Gilt für NET/ROM-Rundsprüche (UI-NODES und TheNetNode-Meldungen): Einträge mit einer Qualität bis zu '
+         'diesem Wert werden verworfen, und eigene Meldungen lassen solche Ziele weg. Bei 0 wertet PoPT empfangene '
+         'UI-NODES gar nicht aus. Ein N--Nachbar ohne eigene Qualität bekommt diesen Wert.',
+         'Applies to NET/ROM broadcasts (UI NODES and TheNetNode reports): entries with a quality up to this value '
+         'are dropped, and own reports leave such destinations out. With 0 PoPT ignores received UI NODES '
+         'completely. An N- neighbour without its own quality gets this value.'),
+        ('Höher: weniger, aber bessere Ziele und kürzere Rundsprüche.', 'Higher: fewer but better destinations and '
+         'shorter broadcasts.'),
+        unit='', origin='TheNetNode PARMS 17 Min-Quality (worqua)', cli='PARMS Min-Quality', gui=_P),
+    'params.l3_max_lt': Doc(
+        'l3', ('Höchste Hop-Zahl', 'Maximum hop count'),
+        ('Ziele, die mehr Hops entfernt sind, werden abgemeldet bzw. nicht übernommen.',
+         'Destinations more hops away are withdrawn or not taken over.'),
+        ('Jede Route trägt einen Hop-Zähler (Laufzeit-Stufe). Ist er größer als dieser Wert, setzt PoPT die Route '
+         'jede Minute auf Qualität 0; INP-Meldungen mit mehr Hops werden ungültig. Das begrenzt, wie weit sich '
+         'Ziele durchs Netz verbreiten.',
+         'Every route carries a hop counter. When it is greater than this value, PoPT sets the route to quality 0 '
+         'every minute; INP reports with more hops become invalid. This limits how far destinations spread '
+         'through the network.'),
+        ('Kleiner: kleinere Ziellisten, entfernte Knoten fehlen.', 'Smaller: smaller destination lists, distant '
+         'nodes are missing.'),
+        ('Nicht als Last-Regler benutzen; die Vorgabe passt für die meisten Netze.', 'Do not use it to control load; '
+         'the default suits most networks.'),
+        origin='TheNetNode PARMS 18 L3-MaxLT (max_lt)', cli='PARMS L3-MaxLT', gui=_P),
+    'params.infocast': Doc(
+        'l3', ('Infocast-Intervall', 'Infocast interval'),
+        ('Abstand der vollständigen Zielmeldungen an TheNetNode-Nachbarn (N+), in Schritten zu 10 s.',
+         'Interval of the full destination reports to TheNetNode neighbours (N+), in steps of 10 s.'),
+        ('Änderungen meldet PoPT sofort; zusätzlich geht nach Ablauf dieses Intervalls die ganze Zielliste an '
+         'jeden N+-Nachbarn. Der Wert zählt in 10-Sekunden-Schritten: 60 sind 10 Minuten.',
+         'Changes are reported at once; in addition the whole destination list goes to every N+ neighbour when '
+         'this interval runs out. The value counts in steps of 10 seconds: 60 are 10 minutes.'),
+        ('Kleiner: mehr Last auf den Links, Ziele schneller vollständig.', 'Smaller: more load on the links, '
+         'destinations complete faster.'),
+        unit='×10 s', origin='TheNetNode PARMS 19 Infocast (broint_i)', cli='PARMS Infocast', gui=_P),
+    'params.broadcast': Doc(
+        'l3', ('Broadcast-Intervall', 'Broadcast interval'),
+        ('Abstand der NODES-Rundsprüche: bei N--Nachbarn in Minuten, bei N-Nachbarn in Schritten zu 10 s.',
+         'Interval of the NODES broadcasts: minutes for N- neighbours, steps of 10 s for N neighbours.'),
+        ('Für N--Nachbarn (TheNet) sendet PoPT alle so viele Minuten je Port einen UI-NODES-Rundspruch. '
+         'Für Nachbarn vom Typ N zählt derselbe Wert in 10-Sekunden-Schritten bis zur nächsten vollen Meldung. '
+         'INP- und N+-Nachbarn nutzen ihn nicht.',
+         'For N- neighbours (TheNet) PoPT sends a UI NODES broadcast per port every that many minutes. For '
+         'neighbours of type N the same value counts in steps of 10 seconds until the next full report. INP and '
+         'N+ neighbours do not use it.'),
+        ('UI-Rundsprüche belegen den Funkkanal für alle; kleiner Wert = mehr Last.', 'UI broadcasts take up the '
+         'radio channel for everybody; small value = more load.'),
+        unit='min / ×10 s', origin='TheNetNode PARMS 20 Broadcast (broint_ui), THENETMOD L4PARMS 4',
+        cli='PARMS Broadcast, L4PARMS Broadcast', gui=_P),
+    'params.lifetime': Doc(
+        'l3', ('Lebensdauer eigener Frames', 'Lifetime of own frames'),
+        ('Startwert des TTL-Zählers in eigenen L3-Frames.', 'Start value of the TTL counter in own L3 frames.'),
+        ('Jeder Knoten zieht 1 ab und verwirft den Frame bei 0. Das beendet Schleifen im Netz. Gilt auch für '
+         'NRR-Anfragen (Routenverfolgung).',
+         'Every node subtracts 1 and drops the frame at 0. This ends loops in the network. Also used for NRR '
+         'requests (route trace).'),
+        unit='Hops', origin='TheNetNode PARMS 21 Lifetime (timliv)', cli='PARMS Lifetime', gui=_P),
+    'params.max_nodes': Doc(
+        'l3', ('Höchstzahl der Ziele', 'Maximum number of destinations'),
+        ('Größe der Zielliste; weitere Ziele werden nicht aufgenommen.', 'Size of the destination list; further '
+         'destinations are not added.'),
+        ('Schützt Speicher und Rechenzeit in großen Netzen. Ist die Liste voll, werden neue Ziele verworfen, bis '
+         'alte verschwinden.',
+         'Protects memory and CPU time in large networks. When the list is full, new destinations are dropped '
+         'until old ones disappear.'),
+        gui=_P),
+    'params.l3_max_time': Doc(
+        'l3', ('Höchste Laufzeit (MaxTime)', 'Maximum transport time (MaxTime)'),
+        ('Größte Laufzeit, die INP-Nachbarn uns noch melden sollen, in 10 ms; 0 = keine Vorgabe.',
+         'Longest transport time INP neighbours shall still report to us, in 10 ms; 0 = no limit.'),
+        ('PoPT teilt den Wert INP-Nachbarn in der Link-Messung mit ($M). Der Nachbar meldet dann keine Ziele mit '
+         'längerer Laufzeit, neue Ziele nur bis zur halben Laufzeit.',
+         'PoPT tells the value to INP neighbours in the link measurement ($M). The neighbour then reports no '
+         'destinations with a longer transport time, new ones only up to half of it.'),
+        ('Kleiner: weniger, aber schnellere Ziele über INP.', 'Smaller: fewer but faster destinations over INP.'),
+        unit='×10 ms', origin='TheNetNode PARMS 2 L3-MaxTime (mymaxtime)', cli='PARMS L3-MaxTime', gui=_P),
+    'params.autoipr': Doc(
+        'ip', ('Automatische IP-Routen (AutoIPR)', 'Automatic IP routes (AutoIPR)'),
+        ('IP-Routen aus INP-Meldungen: 0 aus, 1 ein, 2 mit Host-Prüfung, 3 zusätzlich nur gleiches /8.',
+         'IP routes from INP reports: 0 off, 1 on, 2 with host check, 3 additionally same /8 only.'),
+        ('INP-Nachbarn können zu einem Ziel dessen IP-Adresse melden. PoPT legt daraus Routen an; die Stufen 2 '
+         'und 3 lassen nur plausible Adressen zu.',
+         'INP neighbours can report the IP address of a destination. PoPT adds routes from it; levels 2 and 3 '
+         'accept only plausible addresses.'),
+        origin='TheNetNode PARMS 12 AutoIPR', cli='PARMS AutoIPR', gui=_P),
+
+    # ---------------------------------------------------------------- layer 4
+    'params.t_window': Doc(
+        'l4', ('L4-Fenster', 'L4 window'),
+        ('Wie viele L4-Frames unquittiert unterwegs sein dürfen.', 'How many L4 frames may be on their way '
+         'unacknowledged.'),
+        ('PoPT bietet diesen Wert beim Verbindungsaufbau an; es gilt der kleinere Wert beider Seiten.',
+         'PoPT offers this value when the circuit is set up; the smaller value of both sides applies.'),
+        ('Größer: schneller auf guten Wegen, mehr Wiederholungen auf schlechten.', 'Larger: faster on good ways, '
+         'more retries on bad ones.'),
+        unit='Frames', origin='TheNetNode PARMS 22 T-Window (trawir)', cli='PARMS T-Window', gui=_P),
+    'params.l4_retrans': Doc(
+        'l4', ('Faktor Wiederhol-Timer (T1)', 'Retransmit timer factor (T1)'),
+        ('T1 = gemessene Laufzeit (SRTT) × Faktor; danach wird ein L4-Frame wiederholt.',
+         'T1 = measured round trip time (SRTT) × factor; after it an L4 frame is sent again.'),
+        ('Kein Zähler: Die Anzahl der Versuche ist fest (3). Ab dem zweiten Versuch verdoppelt PoPT die Zeit.',
+         'Not a counter: the number of tries is fixed (3). From the second try on PoPT doubles the time.'),
+        ('Kleiner: schnellere Wiederholung, auf langsamen Wegen unnötige Doppel.', 'Smaller: faster retries, '
+         'needless duplicates on slow ways.'),
+        unit='× SRTT', origin='TheNetNode PARMS 24 L4-Retrans (l4_beta1)', cli='PARMS L4-Retrans', gui=_P),
+    'params.l4_acktim': Doc(
+        'l4', ('Faktor Quittungs-Timer (T2)', 'Ack timer factor (T2)'),
+        ('T2 = SRTT × Faktor: so lange wartet PoPT, bevor es empfangene Frames quittiert.',
+         'T2 = SRTT × factor: PoPT waits this long before it acknowledges received frames.'),
+        ('Wartet PoPT etwas, kann eine Quittung mehrere Frames abdecken oder mit Daten mitfahren.',
+         'When PoPT waits a little, one acknowledgement can cover several frames or ride along with data.'),
+        unit='× SRTT', origin='TheNetNode PARMS 25 L4-Acktim (l4_beta2)', cli='PARMS L4-Acktim', gui=_P),
+    'params.l4_bsytim': Doc(
+        'l4', ('Faktor Busy-Timer (T3)', 'Busy timer factor (T3)'),
+        ('T3 = SRTT × Faktor (mindestens 30 s): Wartezeit auf Aufbau, Abbau und das Ende eines „busy“.',
+         'T3 = SRTT × factor (at least 30 s): time to wait for set-up, disconnect and the end of a "busy".'),
+        ('Läuft T3 ab, gilt der Aufbau oder Abbau als gescheitert bzw. PoPT fragt beim Nachbarn nach.',
+         'When T3 runs out, the set-up or disconnect counts as failed, or PoPT asks the other side again.'),
+        unit='× SRTT', origin='TheNetNode PARMS 23 L4-Bsytim (l4_beta3), THENETMOD L4PARMS 5',
+        cli='PARMS L4-Bsytim, L4PARMS L4-Busytim', gui=_P),
+    'params.timeout': Doc(
+        'l4', ('Leerlauf-Timeout', 'Idle timeout'),
+        ('Eine L4-Verbindung ohne Verkehr wird nach dieser Zeit getrennt.', 'An L4 connection without traffic is '
+         'closed after this time.'),
+        ('Der Zähler beginnt bei jedem Frame neu. Er räumt vergessene Verbindungen ab, die sonst einen Circuit '
+         'belegen.',
+         'The counter restarts with every frame. It removes forgotten connections that would otherwise occupy a '
+         'circuit.'),
+        unit='s', origin='TheNetNode PARMS 13 Timeout (ininat)', cli='PARMS Timeout', gui=_P),
+    'params.l4_timeout': Doc(
+        'l4', ('Abbau N--Link bei Bedarf', 'Drop of an N- link on demand'),
+        ('Ein N--Link, der nur bei Bedarf besteht, wird nach dieser Zeit ohne L3-Verkehr getrennt.',
+         'An N- link that exists only on demand is disconnected after this time without L3 traffic.'),
+        ('Betrifft nur Links vom Typ N- mit „nur bei Bedarf verbinden“. Danach baut PoPT die Verbindung erst '
+         'wieder auf, wenn Verkehr ansteht.',
+         'Only for links of type N- with "connect only on demand". Afterwards PoPT sets the connection up again '
+         'only when traffic is waiting.'),
+        unit='s', origin='THENETMOD L4PARMS 6 L4-Timeout (L4Timeout)', cli='L4PARMS L4-Timeout', gui=_P),
+    'params.cir_hang': Doc(
+        'l4', ('Hänger-Schwelle', 'Hang threshold'),
+        ('Ein Circuit im Aufbau oder Abbau gilt nach dieser Zeit in der Anzeige als hängend.',
+         'A circuit in set-up or disconnect counts as hanging in the display after this time.'),
+        ('Nur Überwachung: Die Übersicht hebt solche Circuits hervor. Am Protokoll ändert sich nichts.',
+         'Monitoring only: the overview highlights such circuits. Nothing changes in the protocol.'),
+        unit='s', gui=_P),
+
+    # ---------------------------------------------------------------- local stations
+    'params.test_ssid': Doc(
+        'local', ('SSID der Messverbindung', 'SSID of the test connect'),
+        ('SSID, mit der PoPT L+-Stationen testweise connectet, um ihre Erreichbarkeit zu messen.',
+         'SSID PoPT uses for the test connect to L+ stations to measure whether they are reachable.'),
+        ('Alle 180 s baut PoPT zu jeder L+-Station eine kurze Verbindung mit Node-Rufzeichen und dieser SSID auf. '
+         'Die Antwortzeit wird zur Qualität des Ziels.',
+         'Every 180 s PoPT sets up a short connection to every L+ station with the node call and this SSID. The '
+         'answer time becomes the quality of the destination.'),
+        origin='TheNetNode PARMS 10 TestSSID (testid)', cli='PARMS TestSSID', gui=_P),
+    'local.*.call': Doc('local', ('Rufzeichen', 'Call'), ('Rufzeichen der lokalen Station.', 'Call of the local station.'),
+                        ('Meist eine eigene PoPT-Station oder eine BBS am selben Standort.',
+                         'Usually an own PoPT station or a BBS at the same site.'),
+                        origin='TheNetNode LINKS (Typ L/L+)'),
+    'local.*.alias': Doc('local', ('Alias', 'Alias'), ('Alias, unter dem das Ziel gemeldet wird.',
+                                                        'Alias the destination is reported with.'),
+                         ('Höchstens 6 Zeichen. Leer = kein Alias.', 'At most 6 characters. Empty = no alias.')),
+    'local.*.typ': Doc('local', ('Typ', 'Type'), ('L = ohne Messung, L+ = Erreichbarkeit wird gemessen.',
+                                                  'L = without measurement, L+ = reachability is measured.'),
+                       ('L meldet das Ziel immer. L+ meldet es nur, solange der Test-Connect gelingt '
+                        '(siehe SSID der Messverbindung).',
+                        'L always reports the destination. L+ reports it only while the test connect works (see '
+                        'SSID of the test connect).'),
+                       origin='TheNetNode LINKS L / L+'),
+    'local.*.hidden': Doc('local', ('Geheim', 'Hidden'), ('Das Ziel wird nicht an andere Knoten gemeldet.',
+                                                          'The destination is not reported to other nodes.'),
+                          ('Nur von diesem Knoten aus erreichbar.', 'Reachable from this node only.')),
+    'local.*.enabled': Doc('local', ('Aktiv', 'Enabled'), ('Aus = der Eintrag bleibt gespeichert, wirkt aber nicht.',
+                                                           'Off = the entry is kept but has no effect.'),
+                           ('Zum vorübergehenden Abschalten ohne Löschen.', 'To switch off for a while without '
+                            'deleting.')),
+
+    # ---------------------------------------------------------------- links
+    'links.*.call': Doc(
+        'links', ('Rufzeichen', 'Call'), ('Rufzeichen des Nachbarn (mit SSID).', 'Call of the neighbour (with SSID).'),
+        ('Zusammen mit dem Port bestimmt es den Link; dasselbe Rufzeichen kann auf zwei Ports je ein Link sein.',
+         'Together with the port it identifies the link; the same call can be one link each on two ports.'),
+        origin='TheNetNode LINKS', cli='LINKS +', gui=_LINKDLG),
+    'links.*.alias': Doc(
+        'links', ('Alias', 'Alias'), ('Alias des Nachbarn, nur zur Anzeige und für Typ L.',
+                                      'Alias of the neighbour, for display and for type L.'),
+        ('Bei NET/ROM-Nachbarn überschreibt der Alias aus deren Rundsprüchen diesen Wert.',
+         'For NET/ROM neighbours the alias from their broadcasts overrides this value.'),
+        origin='TheNetNode LINKS', gui=_LINKDLG),
+    'links.*.typ': Doc(
+        'links', ('Link-Typ', 'Link type'),
+        ('Protokoll des Nachbarn: L, L+, N-, N, N+, I (INP) oder F (FlexNet).',
+         'Protocol of the neighbour: L, L+, N-, N, N+, I (INP) or F (FlexNet).'),
+        ('N- ist altes NET/ROM mit UI-Rundsprüchen ohne Messung. N wird automatisch zu N+, wenn der Nachbar '
+         'misst. N+ ist TheNetNode mit Laufzeitmessung, I ist INP, F ist FlexNet. L und L+ sind Stationen ohne '
+         'Routing-Protokoll.',
+         'N- is old NET/ROM with UI broadcasts and no measurement. N becomes N+ automatically when the neighbour '
+         'measures. N+ is TheNetNode with round trip measurement, I is INP, F is FlexNet. L and L+ are stations '
+         'without a routing protocol.'),
+        ('Falscher Typ: kein oder einseitiger Routing-Austausch.', 'Wrong type: no or one-sided routing exchange.'),
+        ('Den Typ nehmen, den die Gegenstelle für uns eingetragen hat.', 'Use the type the other side has '
+         'entered for us.'),
+        origin='TheNetNode LINKS (L, L+, N-, N, N+, I, F)', gui=_LINKDLG),
+    'links.*.port_id': Doc(
+        'links', ('Port', 'Port'), ('Port, über den der Nachbar erreicht wird.', 'Port the neighbour is reached on.'),
+        ('Telnet-Ports sind für Links nicht erlaubt.', 'Telnet ports are not allowed for links.'),
+        origin='TheNetNode LINKS', gui=_LINKDLG),
+    'links.*.digis': Doc(
+        'links', ('Digipeater', 'Digipeaters'), ('Höchstens zwei Digipeater auf dem Weg zum Nachbarn.',
+                                                 'At most two digipeaters on the way to the neighbour.'),
+        ('Jeder Digipeater verlängert die Laufzeit und belegt den Kanal doppelt.', 'Every digipeater makes the '
+         'round trip longer and uses the channel twice.'),
+        origin='TheNetNode LINKS', gui=_LINKDLG),
+    'links.*.hidden': Doc(
+        'links', ('Geheim', 'Hidden'), ('Der Nachbar selbst wird nicht als Ziel weitergemeldet.',
+                                        'The neighbour itself is not reported on as a destination.'),
+        ('Andere Knoten erreichen ihn dann nur über eigene Links.', 'Other nodes then reach it only over their '
+         'own links.'), gui=_LINKDLG),
+    'links.*.enabled': Doc(
+        'links', ('Aktiv', 'Enabled'), ('Aus = der Link bleibt gespeichert, PoPT nutzt ihn aber nicht.',
+                                        'Off = the link is kept but PoPT does not use it.'),
+        ('Ein abgeschalteter Link wird auch nicht als Auto-Link übernommen.', 'A disabled link is not taken over '
+         'as an auto link either.'), cli='ROUTING ENABLE|DISABLE', gui=_LINKDLG),
+    'links.*.axip_ip': Doc(
+        'links', ('AXIP-Adresse', 'AXIP address'), ('Rechner des Nachbarn bei AX.25 über IP (AXIP-Port).',
+                                                     'Host of the neighbour for AX.25 over IP (AXIP port).'),
+        ('Nur auf AXIP-Ports nötig. Leer = PoPT sucht die Adresse in MH und UserDB. Logs zeigen sie maskiert, das '
+         'Debug-Paket nur mit „Adressen unkenntlich“.',
+         'Needed on AXIP ports only. Empty = PoPT looks the address up in MH and user DB. Logs show it masked, '
+         'the debug bundle only with "hide addresses".'), gui=_LINKDLG),
+    'links.*.axip_port': Doc(
+        'links', ('AXIP-UDP-Port', 'AXIP UDP port'), ('UDP-Port des Nachbarn bei AXIP.',
+                                                      'UDP port of the neighbour for AXIP.'),
+        ('Gehört zur AXIP-Adresse.', 'Belongs to the AXIP address.'), gui=_LINKDLG),
+    'links.*.info': Doc(
+        'links', ('Info', 'Info'), ('Freier Text zum Link, höchstens 80 Zeichen.', 'Free text about the link, at '
+                                    'most 80 characters.'),
+        ('Nur für den Sysop, wird nicht gesendet.', 'For the sysop only, never sent.'), gui=_LINKDLG),
+    'links.*.constatus': Doc(
+        'links', ('Nur bei Bedarf verbinden', 'Connect only on demand'),
+        ('Nur N-: Die L2-Verbindung besteht nur, solange L3-Verkehr sie braucht.',
+         'N- only: the L2 connection exists only while L3 traffic needs it.'),
+        ('Ohne Verkehr trennt PoPT nach dem L4-Timeout. Aus = die Verbindung wird gehalten.',
+         'Without traffic PoPT disconnects after the L4 timeout. Off = the connection is kept.'),
+        origin='THENETMOD ConStatus (constatus)', gui=_LINKDLG),
+    'links.*.no_export_via': Doc(
+        'links', ('Export-Sperre', 'Export lock'),
+        ('An DIESEN Link nicht melden, was über die genannten Links läuft.',
+         'Do not report to THIS link what runs over the links named here.'),
+        ('Ein Ziel, dessen bester Weg über einen der genannten Links geht, fehlt in den Meldungen an diesen Link. '
+         'So bleibt z. B. ein Testnetz aus dem Live-Netz heraus. In den Sperren-Kurzzeichen heißt das E<.',
+         'A destination whose best way runs over one of the named links is left out of the reports to this link. '
+         'This keeps e.g. a test network out of the live network. In the lock marks this is E<.'),
+        ('Wirkt nur auf Meldungen, nicht auf Verkehr.', 'Affects reports only, not traffic.'),
+        ('Am Link eintragen, der etwas NICHT bekommen soll.', 'Enter it on the link that shall NOT get something.'),
+        gui=_LINKDLG),
+    'links.*.no_transit_with': Doc(
+        'links', ('Transit-Sperre', 'Transit lock'),
+        ('Kein L3-, NRR- oder IP-Verkehr zwischen diesem Link und den genannten Links, in beide Richtungen.',
+         'No L3, NRR or IP traffic between this link and the links named here, in both directions.'),
+        ('Frames von diesem Link gehen nicht an die genannten Links weiter und umgekehrt. Eigener Verkehr des '
+         'Knotens ist nicht betroffen. In den Sperren-Kurzzeichen heißt das T.',
+         'Frames from this link are not forwarded to the named links and vice versa. Traffic of the node itself '
+         'is not affected. In the lock marks this is T.'),
+        gui=_LINKDLG),
+
+    # ---------------------------------------------------------------- autorouting
+    'auto.ports.*': Doc(
+        'auto', ('Modus je Port', 'Mode per port'),
+        ('0 aus, 1 THENET (N-), 2 INP, 3 FlexNet, 4 alle (Typ wird erkannt).',
+         '0 off, 1 THENET (N-), 2 INP, 3 FlexNet, 4 all (type is detected).'),
+        ('Ein Frame einer unbekannten Station mit passender Protokollkennung (NET/ROM oder FlexNet) macht sie zum '
+         'Auto-Link. Telnet-Ports bekommen nie Autorouting.',
+         'A frame of an unknown station with a matching protocol id (NET/ROM or FlexNet) makes it an auto link. '
+         'Telnet ports never get autorouting.'),
+        ('Neue Nachbarn ohne Zutun des Sysops.', 'New neighbours without the sysop doing anything.'),
+        ('Im Live-Netz nur mit Höchstabstand und Höchstzahl.', 'In the live network only with distance and number '
+         'limits.'), origin='TheNetNode PORT L4AUTO=0..4', gui=_AUTO),
+    'auto.max_km': Doc(
+        'auto', ('Höchstabstand', 'Maximum distance'), ('Nur Stationen bis zu dieser Entfernung; 0 = ohne Grenze.',
+                                                        'Only stations up to this distance; 0 = no limit.'),
+        ('Die Entfernung kommt aus dem eigenen Locator und dem Locator der Station in der UserDB.',
+         'The distance comes from the own locator and the locator of the station in the user DB.'),
+        unit='km', gui=_AUTO),
+    'auto.max_links': Doc(
+        'auto', ('Höchstzahl Auto-Links', 'Maximum auto links'), ('Mehr Auto-Links nimmt PoPT nicht auf.',
+                                                                  'PoPT adds no more auto links than this.'),
+        ('Konfigurierte Links zählen nicht mit.', 'Configured links do not count.'), gui=_AUTO),
+    'auto.idle_min': Doc(
+        'auto', ('Entfernen nach', 'Remove after'), ('Ein Auto-Link ohne Verbindung wird nach dieser Zeit entfernt.',
+                                                     'An auto link without connection is removed after this time.'),
+        ('Rundsprüche eines N--Nachbarn halten ihn am Leben.', 'Broadcasts of an N- neighbour keep it alive.'),
+        unit='min', gui=_AUTO),
+    'auto.unknown': Doc(
+        'auto', ('Unbekannte Entfernung zulassen', 'Allow unknown distance'),
+        ('Stationen ohne bekannte Entfernung werden trotzdem aufgenommen.',
+         'Stations without a known distance are added anyway.'),
+        ('Ohne eigenen Locator ist jede Entfernung unbekannt.', 'Without an own locator every distance is unknown.'),
+        gui=_AUTO),
+    'auto.lock_export': Doc(
+        'auto', ('Neue Auto-Links: Export sperren', 'New auto links: lock export'),
+        ('Ein Auto-Link bekommt keine Ziele anderer Links, und seine Ziele gehen an keinen anderen Link.',
+         'An auto link gets no destinations of other links, and its destinations go to no other link.'),
+        ('Eigene PoPT-Stationen sind ausgenommen. Gilt auch für schon bestehende Auto-Links.',
+         'Own PoPT stations are excepted. Also applies to existing auto links.'), gui=_AUTO),
+    'auto.lock_transit': Doc(
+        'auto', ('Neue Auto-Links: Transit sperren', 'New auto links: lock transit'),
+        ('Kein Durchgangsverkehr zwischen einem Auto-Link und anderen Links.',
+         'No transit traffic between an auto link and other links.'),
+        ('Eigene PoPT-Stationen sind ausgenommen. Gilt auch für schon bestehende Auto-Links.',
+         'Own PoPT stations are excepted. Also applies to existing auto links.'), gui=_AUTO),
+
+    # ---------------------------------------------------------------- route check
+    'check.passive': Doc(
+        'check', ('Beobachten', 'Watch'), ('Gelingende und scheiternde L4-Verbindungen zählen als Prüfung, ohne Funkverkehr.',
+                                           'Working and failing L4 connections count as checks, without radio traffic.'),
+        ('Ein einzelner Fehlschlag sperrt nie; dafür braucht es mindestens eine NRR-Prüfung.',
+         'A single failure never locks; that needs at least one NRR check.'), gui=_CHECK),
+    'check.on_demand': Doc(
+        'check', ('Bei Verdacht prüfen', 'Check on suspicion'), ('Ein verdächtiger Weg wird mit NRR nachgeprüft.',
+                                                                 'A suspect way is checked again with NRR.'),
+        ('Sendet NRR-Frames über den Weg; begrenzt durch Mindestabstand und Byte-Budget.',
+         'Sends NRR frames over the way; limited by the minimum gap and the byte budget.'), gui=_CHECK),
+    'check.cyclic': Doc(
+        'check', ('Zyklisch prüfen', 'Cyclic check'), ('Auch unverdächtige Ziele werden regelmäßig mit NRR geprüft.',
+                                                       'Unsuspicious destinations are also checked regularly with NRR.'),
+        ('Je Ziel höchstens alle „Abstand je Ziel“ Stunden.', 'Per destination at most every "interval per '
+         'destination" hours.'), ('Belastet den Kanal dauerhaft; im Live-Netz zurückhaltend.', 'Loads the channel '
+                                  'permanently; use with care in the live network.'), gui=_CHECK),
+    'check.alternatives': Doc(
+        'check', ('Ersatzwege mitprüfen', 'Check alternatives too'),
+        ('Bei Verdacht werden auch die anderen Wege zum Ziel geprüft.', 'On suspicion the other ways to the '
+         'destination are checked too.'), ('Hilft zu entscheiden, welcher Weg übernimmt.', 'Helps to decide which '
+                                           'way takes over.'), gui=_CHECK),
+    'check.effect': Doc(
+        'check', ('Tote Wege sperren', 'Lock dead ways'),
+        ('Ein toter Weg bekommt Qualität 0, Meldungen des Nachbarn für dieses Ziel werden ignoriert.',
+         'A dead way gets quality 0, reports of the neighbour for that destination are ignored.'),
+        ('Ohne Haken wird nur angezeigt („tot, ignoriert“). Manuelle Sperren wirken immer.',
+         'Without it the state is only shown ("dead, ignored"). Manual locks always act.'), gui=_CHECK),
+    'check.history': Doc(
+        'check', ('Verlauf speichern', 'Keep history'), ('Ereignisse der Prüfung in data/routing speichern.',
+                                                         'Store the check events in data/routing.'),
+        ('Monatsdateien; ältere als „Verlauf aufbewahren“ werden gelöscht.', 'Monthly files; files older than '
+         '"keep history" are deleted.'), gui=_CHECK),
+    'check.verify': Doc(
+        'check', ('Nachprüfung', 'Verification'),
+        ('Ein manuelles „no route“/„loop“ sperrt nicht sofort, sondern nach einer automatischen Nachprüfung.',
+         'A manual "no route"/"loop" does not lock at once but after one automatic check.'),
+        ('Kurz vor dem Ende einer Sperre geht außerdem eine NRR über den gesperrten Nachbarn.',
+         'Shortly before a lock ends one NRR also goes over the locked neighbour.'), gui=_CHECK),
+    'check.backoff': Doc(
+        'check', ('Sperre verdoppeln', 'Double the lock'),
+        ('Jede neue Sperre desselben Wegs nach gescheiterter Bewährung dauert doppelt so lang.',
+         'Every new lock of the same way after a failed probation lasts twice as long.'),
+        ('Bis zur längsten Sperre; eine bestandene Bewährung setzt zurück.', 'Up to the longest lock; a passed '
+         'probation resets it.'), gui=_CHECK),
+    'check.min_gap': Doc('check', ('Mindestabstand', 'Minimum gap'), ('Zwischen zwei NRR-Prüfungen liegt mindestens so viel Zeit.',
+                                                                    'At least this much time lies between two NRR checks.'),
+                         ('Gilt für alle Ziele zusammen; es läuft immer nur eine Prüfung.', 'Applies to all '
+                          'destinations together; only one check runs at a time.'), unit='s', gui=_CHECK),
+    'check.per_dest': Doc('check', ('Abstand je Ziel', 'Interval per destination'),
+                          ('Dasselbe Ziel wird höchstens alle so viele Stunden geprüft.',
+                           'The same destination is checked at most every that many hours.'),
+                          ('Gilt für zyklische Prüfungen und Ersatzwege, nicht für Nachprüfungen.',
+                           'Applies to cyclic checks and alternatives, not to rechecks.'), unit='h', gui=_CHECK),
+    'check.bytes_hour': Doc('check', ('Byte-Budget je Stunde', 'Byte budget per hour'),
+                            ('So viele Bytes dürfen NRR-Prüfungen je Stunde auf allen Hops zusammen kosten.',
+                             'NRR checks may cost this many bytes per hour on all hops together.'),
+                            ('PoPT schätzt die Kosten vorher und lässt Prüfungen aus, die das Budget sprengen.',
+                             'PoPT estimates the cost beforehand and skips checks that would exceed the budget.'),
+                            unit='B', gui=_CHECK),
+    'check.timeout': Doc('check', ('Antwort-Timeout', 'Answer timeout'), ('So lange wartet PoPT auf die NRR-Antwort.',
+                                                                          'PoPT waits this long for the NRR answer.'),
+                         ('Keine Antwort zählt als Fehlschlag.', 'No answer counts as a failure.'), unit='s', gui=_CHECK),
+    'check.fail_count': Doc('check', ('Fehler bis „tot“', 'Failures until "dead"'),
+                            ('So viele Fehlschläge im Zeitfenster machen einen Weg tot.',
+                             'This many failures within the window make a way dead.'),
+                            ('Mindestens einer davon muss aus einer NRR-Prüfung stammen. „no route“ oder „loop“ in '
+                             'der Antwort macht sofort tot.',
+                             'At least one of them must come from an NRR check. "no route" or "loop" in the answer '
+                             'makes it dead at once.'), gui=_CHECK),
+    'check.fail_window': Doc('check', ('Fehler-Zeitfenster', 'Failure window'), ('Zeitfenster für „Fehler bis tot“.',
+                                                                                  'Window for "failures until dead".'),
+                             ('Ältere Fehlschläge zählen nicht mehr.', 'Older failures no longer count.'),
+                             unit='min', gui=_CHECK),
+    'check.ok_count': Doc('check', ('Erfolge bis „ok“', 'Successes until "ok"'),
+                          ('So viele erfolgreiche Prüfungen geben einen toten Weg wieder frei.',
+                           'This many successful checks release a dead way.'),
+                          ('Eine neue Meldung nach einer Abmeldung gibt ebenfalls frei.', 'A new report after a '
+                           'withdrawal releases it too.'), gui=_CHECK),
+    'check.max_block': Doc('check', ('Sperrdauer', 'Lock time'), ('Jede Sperre endet spätestens nach dieser Zeit.',
+                                                                  'Every lock ends after this time at the latest.'),
+                           ('Mit Backoff wird sie bei Wiederholung länger.', 'With backoff it grows on repetition.'),
+                           unit='min', gui=_CHECK),
+    'check.keep_days': Doc('check', ('Verlauf aufbewahren', 'Keep history'), ('Alter, ab dem Verlaufsdateien gelöscht werden.',
+                                                                             'Age from which history files are deleted.'),
+                           ('Betrifft data/routing.', 'Concerns data/routing.'), unit='d', gui=_CHECK),
+    'check.probation_factor': Doc('check', ('Bewährung: Startfaktor', 'Probation: start factor'),
+                                  ('Ein freigegebener Weg gilt zunächst als so viel mal langsamer.',
+                                   'A released way first counts as this many times slower.'),
+                                  ('Der Faktor halbiert sich je Stufe bis 1, nur wenn es einen anderen Weg gibt. Ein '
+                                   'Fehler in der Bewährung sperrt wieder.',
+                                   'The factor halves per step down to 1, only if another way exists. A failure '
+                                   'during probation locks again.'), gui=_CHECK),
+    'check.probation_step': Doc('check', ('Bewährung: Stufe', 'Probation: step'), ('Minuten je Halbierung des Faktors.',
+                                                                                   'Minutes per halving of the factor.'),
+                                ('Nur mit „Tote Wege sperren“.', 'Only with "lock dead ways".'), unit='min', gui=_CHECK),
+    'check.backoff_max': Doc('check', ('Längste Sperre (Backoff)', 'Longest lock (backoff)'),
+                             ('Obergrenze für verdoppelte Sperren.', 'Upper limit for doubled locks.'),
+                             ('Nur mit „Sperre verdoppeln“.', 'Only with "double the lock".'), unit='min', gui=_CHECK),
+    'check.recheck_min': Doc('check', ('Nachprüfen alle', 'Recheck every'),
+                             ('Abstand zwischen zwei Nachprüfungen eines verdächtigen Wegs; 0 = automatisch.',
+                              'Interval between two rechecks of a suspect way; 0 = automatic.'),
+                             ('Automatisch = Fehler-Zeitfenster geteilt durch „Fehler bis tot“, nie kürzer als der '
+                              'Mindestabstand.',
+                              'Automatic = failure window divided by "failures until dead", never shorter than '
+                              'the minimum gap.'), unit='min', cli='ROUTING CHECK RECHECK', gui=_CHECK),
+    'check.links': Doc('check', ('Geprüfte Links', 'Checked links'), ('Nur Wege über diese Links prüfen; leer = alle.',
+                                                                      'Check only ways over these links; empty = all.'),
+                       ('Schützt langsame Links vor NRR-Verkehr.', 'Keeps NRR traffic off slow links.'), gui=_CHECK),
+    'check.blocked': Doc('check', ('Manuelle Sperren', 'Manual locks'), ('Paare aus Ziel und Nachbar, die immer gesperrt sind.',
+                                                                         'Pairs of destination and neighbour that are always locked.'),
+                         ('Wirken unabhängig von „Tote Wege sperren“. Im Sperren-Kurzzeichen R.',
+                          'Act independently of "lock dead ways". Lock mark R.'), cli='ROUTING BLOCK|UNBLOCK', gui=_CHECK),
+
+    # ---------------------------------------------------------------- IP
+    'ip.my_ip': Doc('ip', ('Eigene IP-Adresse', 'Own IP address'), ('IP-Adresse des Knotens; leer = IP aus.',
+                                                                     'IP address of the node; empty = IP off.'),
+                    ('Wird an INP-Nachbarn gemeldet (außer an Links ohne IP-Optionen).', 'Reported to INP neighbours '
+                     '(except links without IP options).'), origin='TheNetNode IPA', cli='IPADDR', gui=_IP),
+    'ip.my_bits': Doc('ip', ('Eigenes Netz (Bits)', 'Own subnet (bits)'), ('Präfixlänge des eigenen Netzes; 0 ohne Adresse.',
+                                                                           'Prefix length of the own subnet; 0 without address.'),
+                      ('Bestimmt, welches Netz PoPT als eigenes meldet.', 'Decides which subnet PoPT reports as its own.'),
+                      origin='TheNetNode IPA', gui=_IP, rng=(0, 32)),
+    'ip.kernel.enabled': Doc('ip', ('TUN zum Rechner', 'TUN to the host'), ('IP-Verkehr über ein TUN-Gerät an das Betriebssystem geben.',
+                                                                            'Pass IP traffic to the operating system over a TUN device.'),
+                             ('Braucht Rechte zum Anlegen des Geräts.', 'Needs the right to create the device.'), cli='KERNELIF', gui=_IP),
+    'ip.kernel.dev': Doc('ip', ('TUN-Gerät', 'TUN device'), ('Name des TUN-Geräts, höchstens 15 Zeichen.',
+                                                             'Name of the TUN device, at most 15 characters.'),
+                         ('Vorgabe popt0.', 'Default popt0.'), gui=_IP),
+    'ip.kernel.ip': Doc('ip', ('IP der Rechnerseite', 'IP of the host side'), ('Adresse des Rechners am TUN-Gerät.',
+                                                                              'Address of the host at the TUN device.'),
+                        ('PoPT legt dafür eine Route zum Rechner an.', 'PoPT adds a route to the host for it.'), gui=_IP),
+    'ip.kernel.bits': Doc('ip', ('Netz der Rechnerseite (Bits)', 'Subnet of the host side (bits)'),
+                          ('Präfixlänge der Route zum Rechner.', 'Prefix length of the route to the host.'),
+                          ('32 = nur der Rechner selbst.', '32 = only the host itself.'), gui=_IP, rng=(1, 32)),
+    'ip.no_ip_links': Doc('ip', ('Links ohne IP-Optionen', 'Links without IP options'),
+                          ('An diese Links keine IP-Angaben in INP-Meldungen.', 'No IP data in INP reports to these links.'),
+                          ('Für Nachbarn, die mit den Optionen nicht umgehen können.', 'For neighbours that cannot '
+                           'handle the options.'), gui=_IP),
+    'ip.limits.arp_per_min': Doc('ip', ('ARP-Anfragen je Minute', 'ARP requests per minute'),
+                                 ('Höchstens so viele ARP-Anfragen je Ziel und Minute.', 'At most this many ARP requests '
+                                  'per destination and minute.'), ('Schützt den Funkkanal.', 'Protects the radio channel.'),
+                                 gui=_IP),
+    'ip.limits.icmp_per_sec': Doc('ip', ('ICMP-Antworten je Sekunde', 'ICMP replies per second'),
+                                  ('Höchstens so viele ICMP-Fehlermeldungen je Sekunde; 0 = keine.',
+                                   'At most this many ICMP error messages per second; 0 = none.'),
+                                  ('Schützt vor Last durch fehlerhafte Pakete.', 'Protects against load from bad packets.'),
+                                  gui=_IP),
+    'ip.limits.netrom_queue': Doc('ip', ('IP-Frames in der Warteschlange', 'IP frames in the queue'),
+                                  ('Ist der Sendepuffer des Links voller, wird ein IP-Datagramm verworfen; 0 = ohne Grenze.',
+                                   'If the send buffer of the link holds more frames, an IP datagram is dropped; 0 = no limit.'),
+                                  ('Weitere werden verworfen statt den Kanal zu verstopfen.', 'Further ones are dropped '
+                                   'instead of clogging the channel.'), gui=_IP),
+    'ip.ports.*.ip': Doc('ip', ('IP auf dem Port', 'IP on the port'), ('IP-Datagramme auf diesem Port zulassen.',
+                                                                      'Allow IP datagrams on this port.'),
+                         ('Vorgabe an.', 'Default on.'), origin='TheNetNode IPpar ipMode', gui=_IP),
+    'ip.ports.*.arp': Doc('ip', ('ARP auf dem Port', 'ARP on the port'), ('ARP auf diesem Port zulassen.',
+                                                                         'Allow ARP on this port.'),
+                          ('Vorgabe an.', 'Default on.'), origin='TheNetNode IPpar ipMode', gui=_IP),
+    'ip.routes.*.dest': Doc('ip', ('Ziel', 'Destination'), ('Zielnetz der Route.', 'Destination network of the route.'),
+                            ('0.0.0.0 mit 0 Bits = Standardroute.', '0.0.0.0 with 0 bits = default route.'),
+                            origin='TheNetNode IPR', cli='IPROUTE', gui=_IP),
+    'ip.routes.*.bits': Doc('ip', ('Bits', 'Bits'), ('Präfixlänge des Zielnetzes.', 'Prefix length of the destination.'),
+                            ('0–32.', '0–32.'), origin='TheNetNode IPR', gui=_IP, rng=(0, 32)),
+    'ip.routes.*.iface': Doc('ip', ('Schnittstelle', 'Interface'), ('NETROM, KERNEL oder eine Port-Nummer.',
+                                                                    'NETROM, KERNEL or a port number.'),
+                             ('NETROM schickt über das Netz, KERNEL an den Rechner, ein Port direkt per AX.25.',
+                              'NETROM sends over the network, KERNEL to the host, a port directly over AX.25.'),
+                             origin='TheNetNode IPR', gui=_IP),
+    'ip.routes.*.gateway': Doc('ip', ('Gateway', 'Gateway'), ('Nächster Router; leer = Ziel direkt.',
+                                                              'Next router; empty = destination directly.'),
+                               ('Muss über die Schnittstelle erreichbar sein.', 'Must be reachable over the interface.'),
+                               origin='TheNetNode IPR', gui=_IP),
+    'ip.routes.*.metric': Doc('ip', ('Metrik', 'Metric'), ('Wird mitgeführt und angezeigt.', 'Kept and shown.'),
+                              ('Für die Wegwahl nutzt PoPT die längste passende Präfixlänge.', 'For the choice of '
+                               'way PoPT uses the longest matching prefix.'), origin='TheNetNode IPR', gui=_IP),
+    'ip.routes.*.dynamic': Doc('ip', ('Dynamisch', 'Dynamic'), ('Kennzeichen D wie bei TheNetNode.',
+                                                                'Flag D as in TheNetNode.'),
+                               ('Wird mitgeführt und angezeigt.', 'Kept and shown.'), origin='TheNetNode IPR', gui=_IP),
+    'ip.arp.*.ip': Doc('ip', ('IP-Adresse', 'IP address'), ('Adresse, zu der der Eintrag das Rufzeichen liefert.',
+                                                            'Address the entry gives the call for.'),
+                       ('Statische Einträge veralten nie.', 'Static entries never expire.'), origin='TheNetNode ARP',
+                       cli='ARP', gui=_IP),
+    'ip.arp.*.iface': Doc('ip', ('Schnittstelle', 'Interface'), ('NETROM oder eine Port-Nummer.', 'NETROM or a port number.'),
+                          ('Port: direkt per AX.25; NETROM: über das Netz.', 'Port: directly over AX.25; NETROM: over '
+                           'the network.'), origin='TheNetNode ARP', gui=_IP),
+    'ip.arp.*.call': Doc('ip', ('Rufzeichen', 'Call'), ('AX.25-Rufzeichen zur IP-Adresse.', 'AX.25 call of the IP address.'),
+                         ('Bei NETROM der Zielknoten.', 'With NETROM the destination node.'), origin='TheNetNode ARP',
+                         gui=_IP),
+    'ip.arp.*.digis': Doc('ip', ('Digipeater', 'Digipeaters'), ('Höchstens zwei Digipeater.', 'At most two digipeaters.'),
+                          ('Nur bei Port-Schnittstelle.', 'Only with a port interface.'), origin='TheNetNode ARP', gui=_IP),
+    'ip.arp.*.mode': Doc('ip', ('Sendeart', 'Send mode'), ('0 nach TOS, 1 Datagramm (UI), 2 Verbindung (VC).',
+                                                          '0 by TOS, 1 datagram (UI), 2 connection (VC).'),
+                         ('0: „Zuverlässigkeit“ ohne „geringe Verzögerung“ im TOS geht per Verbindung, sonst per UI.',
+                          '0: "reliability" without "low delay" in the TOS goes by connection, else by UI.'),
+                         origin='TheNetNode ARP', gui=_IP),
+    'ip.arp.*.publish': Doc('ip', ('Veröffentlichen', 'Publish'), ('PoPT beantwortet ARP-Anfragen für diese Adresse (Proxy-ARP).',
+                                                                   'PoPT answers ARP requests for this address (proxy ARP).'),
+                            ('Für Stationen, die selbst kein ARP können.', 'For stations that cannot do ARP themselves.'),
+                            origin='TheNetNode ARP (P)', gui=_IP),
+
+    # ---------------------------------------------------------------- diagnostics
+    'debug.categories': Doc('debug', ('Ausführlich für', 'Detailed for'),
+                            ('Bereiche, die mit DEBUG ins routing.log schreiben.', 'Areas that write to routing.log at '
+                             'DEBUG level.'),
+                            ('link, l3, l4, nrr, check, ip, cfg, worker. Ohne Auswahl nur INFO und höher.',
+                             'link, l3, l4, nrr, check, ip, cfg, worker. Without a choice only INFO and above.'),
+                            cli='ROUTING DEBUG', gui=_DBG),
+    'debug.frames': Doc('debug', ('Frames protokollieren', 'Log frames'), ('Alle Interlink-Frames ins routing.log.',
+                                                                          'All interlink frames to routing.log.'),
+                        ('Erzeugt schnell große Logs; mit „Frames nur von“ eingrenzen.', 'Produces large logs '
+                         'quickly; narrow it with "frames only of".'), cli='ROUTING DEBUG', gui=_DBG),
+    'debug.frame_calls': Doc('debug', ('Frames nur von', 'Frames only of'), ('Nur Frames dieser Links protokollieren; leer = alle.',
+                                                                             'Log frames of these links only; empty = all.'),
+                             ('Rufzeichen mit SSID wie im Link.', 'Calls with SSID as in the link.'), gui=_DBG),
+    'debug.log_mb': Doc('debug', ('Größe je Datei', 'Size per file'), ('Größe, ab der routing.log rotiert wird.',
+                                                                       'Size at which routing.log is rotated.'),
+                        ('Platzbedarf höchstens Größe × Anzahl.', 'Disk use at most size × number.'), unit='MB',
+                        cli='ROUTING DEBUG SIZE', gui=_DBG),
+    'debug.log_files': Doc('debug', ('Anzahl Dateien', 'Number of files'), ('So viele alte routing.log-Dateien bleiben.',
+                                                                            'This many old routing.log files are kept.'),
+                           ('Platzbedarf höchstens Größe × Anzahl.', 'Disk use at most size × number.'),
+                           cli='ROUTING DEBUG SIZE', gui=_DBG),
+    'debug.status_min': Doc('debug', ('Statusblock alle', 'Status block every'), ('Abstand des Statusblocks im routing.log; 0 = aus.',
+                                                                                  'Interval of the status block in routing.log; 0 = off.'),
+                            ('Der Block zeigt alle Links, Zähler, Warteschlange, Prüfung und Autorouting.', 'The block shows all '
+                             'links, counters, queue, check and autorouting.'), unit='min', gui=_DBG),
+    'debug.anonymize': Doc('debug', ('Adressen unkenntlich', 'Hide addresses'),
+                           ('AXIP-Adressen der Links im Debug-Paket unkenntlich machen.',
+                            'Hide the AXIP addresses of the links in the debug bundle.'),
+                           ('Vor dem Weitergeben eines Debug-Pakets an lassen.', 'Keep it on before passing a debug '
+                            'bundle on.'), gui=_DBG),
+}
+
+# ---- export between network types: one entry per (from, to), texts generated -----------------
+_CLASS_NAMES = {'local': ('lokalen Stationen', 'local stations'), 'netrom': ('NET/ROM', 'NET/ROM'),
+                'inp': ('INP', 'INP'), 'flexnet': ('FlexNet', 'FlexNet')}
+for _src in CLASSES:
+    for _dst in CLASSES:
+        if _dst == 'local':
+            continue
+        _s, _d = _CLASS_NAMES[_src], _CLASS_NAMES[_dst]
+        DOC[f'bridge.{_src}.{_dst}'] = Doc(
+            'bridge', (f'{_s[0]} → {_d[0]}', f'{_s[1]} → {_d[1]}'),
+            (f'Ziele, die über {_s[0]} gelernt wurden, an {_d[0]}-Nachbarn melden.',
+             f'Report destinations learned over {_s[1]} to {_d[1]} neighbours.'),
+            ('Aus = diese Ziele bleiben in dieser Netzart unsichtbar. Vorgabe überall an.',
+             'Off = these destinations stay invisible in that network type. Default on everywhere.'),
+            gui=('Konfiguration › Export', 'Configuration › export'))
+
+# Config keys with no entry: internal state, not set by the sysop.
+INTERNAL = ('version', 'cli_rights', 'migrated_from')
+
+# Fixed values (not adjustable), for the appendix of the manual: name -> (value, unit, origin, DE, EN)
+FIXED = {
+    'HORIZON': ('60000', '×10 ms', 'TheNetNode HORIZONT', 'Laufzeit ab 600 s gilt als unerreichbar.',
+                'A transport time from 600 s on counts as unreachable.'),
+    'AUTOQUAL': ('10', '', 'TheNetNode global.h', 'Umrechnung NET/ROM-Qualität ↔ Laufzeit.',
+                 'Conversion NET/ROM quality ↔ transport time.'),
+    'LEARNQUAL': ('2', '', 'TheNetNode', 'Qualität eines schnell gelernten Wegs (Fast-Learn).',
+                  'Quality of a fast-learned way.'),
+    'DEFAULT_LT': ('10', 'Hops', 'TheNetNode', 'Hop-Zahl für Ziele ohne Angabe.', 'Hop count of destinations '
+                   'without one.'),
+    'OBC_INI': ('60', 'min', 'THENETMOD obcini (L4PARMS OBS_Init)', 'Lebensdauer einer Route von einem N--Nachbarn.',
+                'Lifetime of a route from an N- neighbour.'),
+    'OBC_BRO': ('60', 'min', 'THENETMOD obcbro (L4PARMS OBS_Min)',
+                'Lebensdauer eines N--Nachbarn nach seinem letzten Rundspruch.',
+                'Lifetime of an N- neighbour after its last broadcast.'),
+    'L3_RTT_TIME': ('180', 's', 'TheNetNode', 'Abstand der Laufzeitmessungen je Link.',
+                    'Interval of the round trip measurements per link.'),
+    'L3_RTT_TIMEOUT': ('180', 's', 'TheNetNode', 'Ohne Messantwort so lange: Link wird zurückgesetzt.',
+                       'Without a measuring answer this long: the link is reset.'),
+    'MESSTIME': ('180', 's', 'TheNetNode l3local.h', 'Abstand der Test-Connects zu L+-Stationen.',
+                 'Interval of the test connects to L+ stations.'),
+    'L4_RETRY': ('3', '', 'TheNetNode', 'Versuche je L4-Frame.', 'Tries per L4 frame.'),
+    'L4_ACKDEL': ('2', 's', 'TheNetNode', 'Verzögerung der L4-Quittung.', 'Delay of the L4 acknowledgement.'),
+    'L4_BSYDEL': ('180', 's', 'TheNetNode', 'Wartezeit nach einem „busy“ der Gegenseite.',
+                  'Wait after a "busy" of the other side.'),
+    'L4_MAX_CIRCUITS': ('200', '', 'TheNetNode NUMCIR', 'Höchstzahl gleichzeitiger L4-Circuits.',
+                        'Maximum number of simultaneous L4 circuits.'),
+    'L4_MAX_TXQUEUE': ('150', 'Frames', 'TheNetNode itocir()', 'Überlastschutz je Circuit.',
+                       'Overload protection per circuit.'),
+    'DEMAND_QUEUE_MAX': ('50', 'Frames', 'PoPT', 'L3-Frames, die warten, während ein N--Link bei Bedarf aufgebaut '
+                         'wird.', 'L3 frames kept while an N- link is set up on demand.'),
+}
+
+
+# ---------------------------------------------------------------------------------------------
+def doc(key: str) -> Doc | None:
+    return DOC.get(str(key))
+
+
+def _limits_table(key: str):
+    section, _, name = key.partition('.')
+    if section == 'params':
+        return PARAM_LIMITS.get(name)
+    if section == 'auto' and name in AUTO_LIMITS:
+        return AUTO_LIMITS[name][1:]
+    if section == 'check' and name in CHECK_LIMITS:
+        return CHECK_LIMITS[name][1:]
+    if section == 'debug' and name in DEBUG_LIMITS:
+        return DEBUG_LIMITS[name][1:]
+    if key.startswith('ip.limits.'):
+        return LIMITS_RANGE.get(key.rsplit('.', 1)[1])
+    return None
+
+
+def value_range(key: str):
+    """(low, high) from the limit tables of the routing modules, else from the entry; None = none"""
+    rng = _limits_table(key)
+    if rng is None and key in DOC:
+        rng = DOC[key].rng
+    return tuple(rng) if rng is not None else None
+
+
+_TABLE_DEFAULTS = {
+    'local': dict(alias='', typ='L', hidden=False, enabled=True),
+    'auto.ports': 0,
+    'ip.ports': dict(ip=True, arp=True),
+    'ip.routes': dict(bits=32, iface='NETROM', gateway='', metric=0, dynamic=False),
+    'ip.arp': dict(iface='NETROM', digis=[], mode=0, publish=False),
+}
+_NO_DEFAULT = object()
+
+
+def default(key: str):
+    """Factory value (from getNew_*/normalize_*); _NO_DEFAULT for fields that must be filled in."""
+    parts = key.split('.')
+    if parts[0] == 'links' and len(parts) == 3:
+        return getNew_link_cfg().get(parts[2], _NO_DEFAULT)
+    if '*' in parts:
+        star = parts.index('*')
+        table = _TABLE_DEFAULTS.get('.'.join(parts[:star]), _NO_DEFAULT)
+        if star == len(parts) - 1 or not isinstance(table, dict):
+            return table
+        return table.get(parts[star + 1], _NO_DEFAULT)
+    value = normalize_routing_cfg(getNew_routing_cfg())
+    for part in parts:
+        if not isinstance(value, dict) or part not in value:
+            return _NO_DEFAULT
+        value = value[part]
+    return value
+
+
+def _lang(lang) -> int:
+    return DE if int(lang or 0) == DE else EN       # other languages: English
+
+
+def _fmt(value, lang: int) -> str:
+    if value is _NO_DEFAULT:
+        return '–'
+    if isinstance(value, bool):
+        return ('an', 'on')[lang] if value else ('aus', 'off')[lang]
+    if isinstance(value, (list, tuple)):
+        return ', '.join(str(v) for v in value) or ('leer', 'empty')[lang]
+    if value == '':
+        return ('leer', 'empty')[lang]
+    return str(value)
+
+
+def facts(key: str, lang=EN) -> str:
+    """'Range 0–255 · default 40 · unit' in the language"""
+    lang, entry = _lang(lang), DOC[key]
+    out = []
+    rng = value_range(key)
+    if rng is not None:
+        out.append(f"{('Bereich', 'Range')[lang]} {rng[0]}–{rng[1]}")
+    out.append(f"{('Standard', 'Default')[lang]} {_fmt(default(key), lang)}")
+    if entry.unit:
+        out.append(f"{('Einheit', 'Unit')[lang]} {entry.unit}")
+    return ' · '.join(out)
+
+
+def tooltip(key: str, lang=EN) -> str:
+    """Tooltip text for the GUI: short text and facts; '' for an unknown key."""
+    entry = DOC.get(str(key))
+    if entry is None:
+        return ''
+    lang = _lang(lang)
+    return f'{entry.short[lang]}\n{facts(key, lang)}'
+
+
+def keys(group: str = '') -> list:
+    return [k for k, d in DOC.items() if not group or d.group == group]
+
+
+def render_markdown(lang=DE) -> str:
+    """Manual chapter as Markdown (one language)."""
+    lang = _lang(lang)
+    t = (('Parameter-Referenz Router/NET/ROM', 'Parameter reference router/NET/ROM'),
+         ('Schlüssel', 'Key'), ('Herkunft', 'Origin'), ('Wirkung', 'Effect'), ('Empfehlung', 'Advice'),
+         ('Übersicht', 'Overview'), ('Feste Werte (nicht einstellbar)', 'Fixed values (not adjustable)'),
+         ('Name', 'Name'), ('Wert', 'Value'), ('Bedeutung', 'Meaning'), ('Ort', 'Place'))
+    tr = [x[lang] for x in t]
+    out = [f'# {tr[0]}', '',
+           ('Die Schlüssel stehen unter „routing“ in der Konfiguration; * steht für einen Eintrag einer Tabelle. '
+            'Herkunft nennt den Namen bei TheNetNode, PoPT = eigene Erweiterung.',
+            'The keys are below "routing" in the config; * stands for one entry of a table. Origin gives the '
+            'name in TheNetNode, PoPT = own extension.')[lang], '']
+    for group, (t_de, t_en, i_de, i_en) in GROUPS.items():
+        out += [f'## {(t_de, t_en)[lang]}', '', (i_de, i_en)[lang], '']
+        for key in keys(group):
+            d = DOC[key]
+            out += [f'### {d.name[lang]}', '']
+            line = [f'{tr[1]} `routing.{key}`']
+            if d.cli:
+                line.append(f'CLI `{d.cli}`')
+            if d.gui[lang]:
+                line.append(f'GUI {d.gui[lang]}')
+            out += [' · '.join(line) + '  ', f'{facts(key, lang)} · {tr[2]} {d.origin}', '']
+            out += [d.short[lang] + ' ' + d.text[lang], '']
+            if d.effect[lang]:
+                out += [f'*{tr[3]}:* {d.effect[lang]}', '']
+            if d.advice[lang]:
+                out += [f'*{tr[4]}:* {d.advice[lang]}', '']
+    out += [f'## {tr[5]}', '', f'| {tr[7]} | {tr[1]} | {("Bereich", "Range")[lang]} | {("Standard", "Default")[lang]} |',
+            '|---|---|---|---|']
+    for key, d in DOC.items():
+        rng = value_range(key)
+        out.append(f"| {d.name[lang]} | `{key}` | {f'{rng[0]}–{rng[1]}' if rng else ''} | "
+                   f"{_fmt(default(key), lang)} |")
+    out += ['', f'## {tr[6]}', '', f'| {tr[7]} | {tr[8]} | {tr[9]} | {tr[2]} |', '|---|---|---|---|']
+    for name, (value, unit, origin, de, en) in FIXED.items():
+        out.append(f"| {name} | {value} {unit} | {(de, en)[lang]} | {origin} |")
+    out.append('')
+    return '\n'.join(out)
+
+
+if __name__ == '__main__':      # pragma: no cover - manual generator
+    import sys
+    args = sys.argv[1:]
+    if args[:1] == ['--md']:
+        sys.stdout.write(render_markdown(EN if args[1:2] == ['en'] else DE))
+    else:
+        sys.stdout.write('usage: python3 -m core.routing.param_doc --md de|en\n')

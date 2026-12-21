@@ -10,12 +10,14 @@ import random
 import shutil
 import struct
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
 
 from ax25.ax25_ft import ft_didadit as dd
 from ax25.ax25_ft import ft_rx_guard as guard
+from ax25.ax25_ft import ax25FileTransfer as ftm
 from ax25.ax25_ft.ax25FileTransfer import ft_rx_header_lookup
 from ft_loopback import FtLoopback, ft_env, tree_files
 
@@ -753,6 +755,111 @@ class TestReviewR19f(_Base):
             self.assertTrue(lb.rx.is_RNR)
             ft.ft_abort()
             self.assertFalse(lb.rx.is_RNR)
+
+
+class TestCheckThread(_Base):
+    """ NIT R19: MD5 and gunzip at the end of a DIDADIT RX run in a worker thread, not in the port thread """
+
+    def setUp(self):
+        super().setUp()
+        self.release = threading.Event()
+        self.threads = []
+        real = ftm.DidaditMODE._rx_check
+        test = self
+
+        def gated(mode, rx_file, info, compressed):
+            test.threads.append(threading.current_thread())
+            while not test.release.wait(0.01):
+                mode._check_point()             # what the real loops do between two pieces
+            return real(mode, rx_file, info, compressed)
+        for patch in (mock.patch.object(ftm.DidaditMODE, '_rx_check', gated),
+                      mock.patch.object(ftm, 'CHECK_WAIT_S', 0)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(self.release.set)
+
+    def start(self, lb, data, gz=False):
+        payload = gzip.compress(data, 9, mtime=0) if gz else data
+        tags = dict(FILENAME='c.bin', SIZE=len(data), MD5=hashlib.md5(data).hexdigest())
+        if gz:
+            tags['COMPRESS'] = f"gzip,{len(payload)}"
+        lb.inject_rx(b'\r#DIDADIT#\r' + dd.build_block(dd.INFO, dd.text_block_data(tags.items())))
+        for _ in range(3):
+            lb.rx._ft_cron()
+        md5 = hashlib.md5(data).digest()
+        for off in range(0, len(payload), 1024):
+            lb.inject_rx(dd.build_block(dd.DATA, dd.pack_data(off, payload[off:off + 1024]), md5))
+        lb.inject_rx(dd.build_block(dd.FIN, md5=md5))
+        for _ in range(3):
+            lb.rx._ft_cron()
+            if lb.rx.ft_obj.class_protocol.engine.state != 'RECV':
+                break
+        return lb.rx.ft_obj, md5
+
+    def rx_types(self, lb):
+        return [t for t, _m, _d in blocks(bytes(lb.rx.tx_wire))]
+
+    def test_check_in_worker_then_finack(self):
+        for gz in (False, True):
+            with ft_env(self.dl):
+                lb = FtLoopback()
+                ft, md5 = self.start(lb, TEXT, gz)
+                eng = ft.class_protocol.engine
+                self.assertEqual(eng.compressed, gz)
+                self.assertEqual(eng.state, 'CHECK')
+                self.assertIsNot(self.threads[-1], threading.main_thread())
+                self.assertNotIn(dd.FINACK, self.rx_types(lb))
+                lb.inject_rx(dd.build_block(dd.FIN, md5=md5))       # sender repeats FIN: no error
+                ft._activity_at = 0
+                lb.rx._ft_cron()
+                self.assertEqual(eng.state, 'CHECK')
+                self.assertGreater(ft._activity_at, 0)               # checking counts as progress
+                self.release.set()
+                for _ in range(200):
+                    lb.rx._ft_cron()
+                    if eng.done:
+                        break
+                    time.sleep(0.005)
+                self.assertTrue(eng.ok, gz)
+                self.assertEqual(self.rx_types(lb)[-1], dd.FINACK)
+                self.assertNotIn(dd.ERR, self.rx_types(lb))
+            self.assertEqual(self.read('c.bin'), TEXT)
+            os.remove(os.path.join(self.dl, 'c.bin'))
+            self.release.clear()
+
+    def test_local_abort_stops_worker(self):
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            ft, _md5 = self.start(lb, TEXT, gz=True)
+            mode = ft.class_protocol
+            thread = mode._check_thread
+            self.assertTrue(thread.is_alive())
+            ft.ft_abort()
+            self.assertFalse(thread.is_alive())
+            self.assertIsNone(mode._check_thread)
+            self.assertEqual(mode._check_result, 'cancelled')
+        self.assertFalse(os.path.exists(os.path.join(self.dl, 'c.bin')))
+        self.assertEqual([n for n in self.store() if n.endswith('.json')], [])    # half unpacked: no resume
+
+    def test_peer_abort_stops_worker(self):
+        with ft_env(self.dl):
+            lb = FtLoopback()
+            ft, md5 = self.start(lb, TEXT)
+            thread = ft.class_protocol._check_thread
+            lb.inject_rx(dd.build_block(dd.ABORT, md5=md5))
+            lb.rx._ft_cron()
+            self.assertFalse(thread.is_alive())
+            self.assertTrue(ft.class_protocol.engine.done)
+        self.assertFalse(os.path.exists(os.path.join(self.dl, 'c.bin')))
+
+    def test_small_file_without_check_state(self):
+        self.release.set()
+        with mock.patch.object(ftm, 'CHECK_WAIT_S', 5):
+            with ft_env(self.dl):
+                lb = FtLoopback()
+                ft, _md5 = self.start(lb, DATA[:500])
+                self.assertTrue(ft.class_protocol.engine.ok)     # done within CHECK_WAIT_S, same pass
+        self.assertEqual(self.read('c.bin'), DATA[:500])
 
 
 class TestYappEarlyEnd(_Base):

@@ -6,10 +6,14 @@ alarms, sensor store) and the local action executors.
 Rules: the predefined alarm outputs of the GPIO settings (automation/gpio_actions.py, rebuilt
 when the GPIO configuration changes) plus own rules (set_user_rules; storage and editor follow).
 
-Executors of this step: gpio_follow, gpio_set, gpio_pulse, var, sysop_msg. Radio actions
-(beacon, aprs_beacon, automail, connect_cmd) have no executor yet: the engine logs them.
-Nothing here blocks: GPIO writes are queued for the GPIO thread, values go to the sensor store.
+Executors: gpio_follow, gpio_set, gpio_pulse, var, sysop_msg (local) and beacon, aprs_beacon,
+automail (radio, S4d; only after the send brake of the engine). connect_cmd has no executor yet
+(scheduler type CMD): the engine logs it. Radio actions use the existing configurations and the
+same gates as the scheduler (global beacon switch, enabled, own call set).
+Nothing here blocks: GPIO writes are queued for the GPIO thread, values go to the sensor store,
+UI frames and mails go to the port handler / BBS queues.
 """
+import copy
 import logging
 import re
 import time
@@ -29,6 +33,16 @@ PULSE_MAX_S = 3600.0
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
 
 
+def beacon_key(conf: dict) -> str:
+    """ id of a beacon of the beacon settings (they have no own id): 'port:OWN>DEST' """
+    return f"{conf.get('port_id', 0)}:{conf.get('own_call', '')}>{conf.get('dest_call', '')}".upper()
+
+
+def _popt_cfg():
+    from cfg.popt_config import POPT_CFG        # late: tests and tools without a config
+    return POPT_CFG
+
+
 def var_text(value) -> str:
     """ text of a rule variable: one line, no control characters, at most VAR_MAX_LEN """
     return _CTRL.sub(' ', str(value if value is not None else ''))[:VAR_MAX_LEN].strip()
@@ -40,7 +54,8 @@ class _NoGpio(IOError):
 
 class AutomationManager:
     def __init__(self, get_gpio=lambda: None, get_port_handler=lambda: None, store=STORE,
-                 clock=time.time, now=datetime.now):
+                 clock=time.time, now=datetime.now, cfg=None):
+        self._get_cfg = (lambda: cfg) if cfg is not None else _popt_cfg
         self._get_gpio = get_gpio
         self._get_ph = get_port_handler
         self._store = store
@@ -59,6 +74,9 @@ class AutomationManager:
             'gpio_pulse': self._exec_gpio_pulse,
             'var': self._exec_var,
             'sysop_msg': self._exec_sysop_msg,
+            'beacon': self._exec_beacon,
+            'aprs_beacon': self._exec_aprs_beacon,
+            'automail': self._exec_automail,
         })
 
     # ------------------------------------------------------------ rules
@@ -173,3 +191,54 @@ class AutomationManager:
         api = getattr(self._get_ph(), 'api', None)
         if hasattr(api, 'sysmsg_to_gui'):
             api.sysmsg_to_gui(f"Automation: {text}")
+
+    # ------------------------------------------------------------ radio (after the send brake)
+    def _skip(self, rule, text):
+        log_throttled(logger, logging.WARNING, ('radio_skip', rule['id'], text),
+                      LOG_TAG + f"rule {rule['id']!r}: {text}", throttle=self._throttle)
+
+    def _exec_beacon(self, act, event, rule):
+        if event != 'on':
+            return
+        cfg = self._get_cfg()
+        if not cfg.get_guiPARM_main_param_by_key('gui_cfg_beacon'):
+            return self._skip(rule, 'beacons are switched off')
+        want = str(act.get('beacon_id', '')).upper()
+        conf = next((b for b in cfg.get_Beacon_tasks() if beacon_key(b) == want), None)
+        if conf is None:
+            return self._skip(rule, f"beacon {want} not found")
+        if not conf.get('is_enabled', False) or conf.get('own_call', 'NOCALL') == 'NOCALL' \
+                or not conf.get('dest_call', ''):
+            return self._skip(rule, f"beacon {want} is disabled or incomplete")
+        from schedule.tasks.BeaconTask import BeaconTask
+        BeaconTask(self._get_ph(), copy.deepcopy(conf)).send_it()
+        logger.info(LOG_TAG + f"rule {rule['id']!r}: beacon {want} sent")
+
+    def _exec_aprs_beacon(self, act, event, rule):
+        if event != 'on':
+            return
+        call = str(act.get('from_call', '')).upper()
+        conf = dict(self._get_cfg().get_APRS_beacon_cfg() or {}).get(call)
+        if conf is None:
+            return self._skip(rule, f"APRS beacon {call} not found")
+        if not conf.get('be_enabled', False) or conf.get('be_from', 'NOCALL') == 'NOCALL' \
+                or not conf.get('be_ports', []):
+            return self._skip(rule, f"APRS beacon {call} is disabled or incomplete")
+        from schedule.tasks.APRSbeaconTask import APRSbeaconTask
+        APRSbeaconTask(self._get_ph(), copy.deepcopy(conf)).send_it()
+        logger.info(LOG_TAG + f"rule {rule['id']!r}: APRS beacon {call} sent")
+
+    def _exec_automail(self, act, event, rule):
+        if event != 'on':
+            return
+        subject = str(act.get('subject', ''))
+        task = next((t for t in self._get_cfg().get_BBS_AutoMail_cfg()
+                     if (t.get('msg_conf') or {}).get('subject', '') == subject), None)
+        if task is None:
+            return self._skip(rule, f"AutoMail {subject!r} not found")
+        ph = self._get_ph()
+        bbs = ph.get_bbs() if hasattr(ph, 'get_bbs') else None
+        if not hasattr(bbs, 'send_scheduled_mail'):
+            return self._skip(rule, 'no BBS')
+        bbs.send_scheduled_mail(conf=copy.deepcopy(task))
+        logger.info(LOG_TAG + f"rule {rule['id']!r}: AutoMail {subject!r} queued")

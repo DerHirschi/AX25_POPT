@@ -1,7 +1,8 @@
 """
 TNC terminal window ('tnc_term', PRIO 35): operate the TF terminal of a TNC2-EMU port inside PoPT.
 All logic is in the Tk free TermModel (gui/tnc_term/term_model.py); this window only polls it from the Tk main
-loop (thread rule of gui/guiToplevelBase.py). Opened from the Tools menu and from the TNC2-EMU port settings.
+loop (thread rule of gui/guiToplevelBase.py). Opened with open_tnc_term(): Tools menu and button on the
+TNC2-EMU port settings page (both via the shared files, hook berichte/PRIO35_TERM_HOOK.diff, round 22).
 """
 import tkinter as tk
 from tkinter import ttk

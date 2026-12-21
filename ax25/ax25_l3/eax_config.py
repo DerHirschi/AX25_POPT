@@ -23,6 +23,7 @@ EAX_LIMITS = dict(
 )
 EAX_BOOLS = dict(
     parm_eax_dm_fallback=True,              # 'try': DM on SABME -> call again with SABM at once
+    parm_eax_xid=True,                      # own XID after UA on links we set up with SABME (P4b, P-5)
 )
 
 
@@ -55,6 +56,30 @@ def eax_peer_set(call: str, capable: bool, now: float):
 
 def eax_peers_clear():
     _eax_peers.clear()
+    _xid_refused.clear()
+
+
+# Stations that answered our XID with FRMR or DM (TNN-EAX: FRMR, DEV-AX25 8.3 / PLAN R3): no XID to them again
+_xid_refused = {}   # call -> time
+
+
+def xid_refused(call: str, now: float) -> bool:
+    t = _xid_refused.get(call)
+    if t is None:
+        return False
+    if now - t > EAX_PEER_TTL_S:
+        _xid_refused.pop(call, None)
+        return False
+    return True
+
+
+def xid_refused_set(call: str, now: float):
+    if not call:
+        return
+    _xid_refused.pop(call, None)
+    _xid_refused[call] = now
+    while len(_xid_refused) > EAX_PEERS_MAX:
+        _xid_refused.pop(next(iter(_xid_refused)))
 
 
 def getNew_eax_cfg() -> dict:

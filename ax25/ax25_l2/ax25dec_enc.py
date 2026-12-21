@@ -339,6 +339,7 @@ class CByte:
                 elif mmm == '101' and mm == '11':
                     self.mon_str = 'XID' + bl2str(pf)  # XID Frame
                     self.flag = 'XID'
+                    self.info = True                    # parameter field (ax25_xid), P4; before: dropped
                 else:
                     raise AX25DecodingERROR(reason=f'unknown U frame control byte {hex(in_byte)}')
 
@@ -494,6 +495,16 @@ class CByte:
         self.pf = True
         self.cmd = False
         self.pid = True
+        self.info = True
+        self.mon_str = self.flag + bl2str(self.pf)
+
+    def XIDcByte(self):
+        """ XID command or response with an information field (ax25_xid.encode_xid_info), PLAN_PROTOKOLL P4.
+            Set pf and cmd first: the octet is 0xAF, 0xBF with P/F. """
+        self.hex = hex(0xBF if self.pf else 0xAF)
+        self.type = 'U'
+        self.flag = 'XID'
+        self.pid = False
         self.info = True
         self.mon_str = self.flag + bl2str(self.pf)
 

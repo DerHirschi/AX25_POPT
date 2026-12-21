@@ -1,5 +1,6 @@
 """Review R18 M3b: the auto login never answers on an INCOMING NET/ROM L4 session (MD5 oracle).
-Built like core.routing.engine._new_incoming_session: the CLI exists before _incoming_conn is set.
+Built like core.routing.engine._new_incoming_session: the direction is a constructor argument
+(incoming=, set before the CLI is built, cf9f1bab).
 Invented calls and passwords only."""
 import unittest
 from collections import deque
