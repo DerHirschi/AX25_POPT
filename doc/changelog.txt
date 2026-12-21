@@ -932,6 +932,14 @@ Fixes:
   für DTR, RTS und XON/XOFF auch unter Linux und Windows, nach jedem Öffnen (auch beim Wiederanlauf). Ab Werk aus:
   Dort gelten wie bisher die Vorgaben von pyserial. Unter macOS werden die Werte wie bisher immer gesetzt. Ein
   Schalter in den Einstellungen folgt; bis dahin steht der Wert nur in der Port-Konfiguration.
+- AX25-Kernel-Port: Was andere Programme auf dem Interface senden (z. B. Baken von „beacon“), galt bisher als
+  Empfang. Jetzt zeigt PoPT es ab Werk nur im Monitor (als gesendet). Neue Port-Einstellung
+  parm_kernel_outgoing: „monitor“ (ab Werk), „ignore“ (gar nicht zeigen) oder „rx“ (wie bisher als Empfang).
+  Eigene Sendungen von PoPT betrifft das nicht. Weitere Änderungen:
+  - Fehlt das Recht CAP_NET_RAW, sagt die Meldung im Log, wie man es dem Python-Interpreter gibt (setcap).
+  - Hat das Interface das Rufzeichen einer PoPT-Station, warnt PoPT beim Öffnen: Der AX.25-Stack des Kernels
+    antwortet sonst auch auf Frames an dieses Rufzeichen.
+  - Größere Frames (bis 4096 Byte, z. B. EAX.25 mit großer PacLen) werden nicht mehr abgeschnitten.
 - AGWPE-Ports, neue Port-Einstellungen (noch ohne Schalter in den Einstellungen, ab Werk wie bisher):
   - parm_agw_port: -1 (ab Werk) sendet wie bisher auf AGW-Port 0 und nimmt Frames aller AGW-Ports an. Mit einer
     Zahl ab 0 sendet PoPT auf diesem AGW-Port und nimmt nur dessen Frames an. Für ein Soundmodem mit mehreren
