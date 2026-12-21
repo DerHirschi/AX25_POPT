@@ -11,6 +11,7 @@ Session life:  accept -> (limits, ban, FailLock) -> login dialog -> auth worker 
                -> client closes / PoPT disconnects / idle timeout -> logout (access log)
 """
 import logging
+import math
 import queue
 import selectors
 import socket
@@ -51,7 +52,10 @@ ONLINE = 'online'
 CLOSING = 'closing'
 
 # correct credentials, but no session possible: access log only, no FailLock / security report
-NOT_A_LOGIN_FAIL = ('busy', 'no_node')
+NOT_A_LOGIN_FAIL = ('busy', 'no_node', 'wait')     # 'wait': no report, a stranger must not extend the wait
+MSG_WAIT = 'Too many failed logins, try again in {secs} s.'
+MSG_WAIT_LATER = 'Too many failed logins, try again later.'
+WAIT_SHOW_MAX = 60             # longer waits are shown without the number
 
 MSG_BUSY = 'Too many connections, try again later.'
 MSG_ALREADY = 'Already connected.'
@@ -67,6 +71,7 @@ class TelnetSession:
         self.ip = str(addr[0])
         self.remote_port = int(addr[1]) if len(addr) > 1 else 0
         self.login = login
+        self.login_wait = 0.0          # set by the auth worker before a 'wait' result (brute force brake)
         self.decoder = decoder
         self.editor = LineEditor()
         self.state = LOGIN
@@ -332,6 +337,13 @@ class TelnetServer:
                 return
             session, call, password = job
             try:
+                # brute force brake (SECURITY>TELNET-5 T-a): before the password check, also for unknown calls
+                # (no hint that a call is unknown); calls without password (call access, guest) never wait
+                wait = self.security.login_wait(session.ip, call) if self.auth.needs_password(call) else 0.0
+                if wait > 0:
+                    session.login_wait = wait
+                    self._result_q.put((session, False, 'wait'))
+                    continue
                 ok, reason = self.auth.authenticate(call, password)
             except Exception as ex:
                 # refused (fail closed); throttled - a broken check must not flood the log per login try
@@ -576,6 +588,12 @@ class TelnetServer:
         login = session.login
         call = login.call
         message = ''
+        if not ok and reason == 'wait':
+            secs = int(math.ceil(getattr(session, 'login_wait', 0.0)))
+            text = MSG_WAIT.format(secs=secs) if secs <= WAIT_SHOW_MAX else MSG_WAIT_LATER
+            session.send_raw(login.refuse('wait', text))
+            self._after_login_step(session)
+            return
         if ok and not self._port.reserve_call(call):
             ok, reason, message = False, 'busy', MSG_ALREADY
         if ok and not self._port.node_station():
