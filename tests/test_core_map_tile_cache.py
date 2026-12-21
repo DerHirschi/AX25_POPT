@@ -1,12 +1,12 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
-"""PRIO 27: disk cache for map tiles (gui/MapView/tile_disk_cache.py). Fake server and clock, temp folder."""
+"""PRIO 27: disk cache for map tiles (core/map/tile_disk_cache.py, before gui/MapView). Fake server and clock, temp folder."""
 import os
 import shutil
 import tempfile
 import threading
 import unittest
 
-from gui.MapView import tile_disk_cache as tdc
+from core.map import tile_disk_cache as tdc
 
 URL = 'https://tile.example.test/{z}/{x}/{y}.png'
 DAY = 24 * 3600
@@ -179,6 +179,18 @@ class TestShared(unittest.TestCase):
             self.assertTrue(cache.root.endswith('map_tiles'))
         finally:
             tdc._shared['cache'] = saved
+
+
+class TestMovedModule(unittest.TestCase):
+    """ PRIO 66: the old name gui.MapView.tile_disk_cache is the same module object as core.map.tile_disk_cache,
+    so the one shared cache stays one (GUI map and web map). """
+    def test_old_name_same_module(self):
+        import importlib
+        old = importlib.import_module('gui.MapView.tile_disk_cache')
+        self.assertIs(old, tdc)
+        self.assertIs(old.shared_cache, tdc.shared_cache)
+        from gui.MapView.tile_disk_cache import shared_cache
+        self.assertIs(shared_cache, tdc.shared_cache)
 
 
 if __name__ == '__main__':
