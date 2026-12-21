@@ -219,6 +219,74 @@ class TestUserDBAccounts(unittest.TestCase):
         self.assertEqual(acc.state, STATE_OFF)
 
 
+class TestFailClosedB0318(unittest.TestCase):
+    """ B-0318: every error in the login/lock path ends in 'no access' / 'blocked' with a log line. """
+    def setUp(self):
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset()
+
+    def login(self, accounts):
+        sec = SecRecorder()
+        result = WebAuth(accounts, sec, clock=Clock()).login('MD1ABC', PW, '192.0.2.1')
+        return result, sec.events
+
+    def test_db_read_raises(self):
+        class DB:
+            def get_entry(self, call, add_new=True):
+                raise OSError('disk gone')
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            (result, account), events = self.login(UserDBAccounts(DB(), global_rights={}))
+        self.assertEqual((result, account), (RESULT_FAIL, None))
+        self.assertEqual(events[0][3], 'unknown')
+        self.assertIn('user DB read failed (OSError)', logs.output[0])
+        self.assertNotIn(PW, '\n'.join(logs.output))
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset()                               # same key: next line would be throttled
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertIsNone(UserDBAccounts(DB(), global_rights={}).state('MD1ABC'))
+
+    def test_block_check_raises(self):
+        class DB:
+            def get_entry(self, call, add_new=True):
+                return SimpleNamespace(web_pw_hash=HASH, web_state='full', blocked=False)
+
+        def rights():
+            raise RuntimeError('config broken')
+        accounts = UserDBAccounts(DB(), global_rights=rights)
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            self.assertTrue(accounts.is_blocked('MD1ABC'))
+            (result, _), events = self.login(accounts)
+        self.assertEqual(result, RESULT_FAIL)
+        self.assertEqual(events[0][3], 'no_access')
+        self.assertIn('block check failed (RuntimeError)', logs.output[0])
+
+    def test_rights_manager_raises(self):
+        accounts = UserDBAccounts()
+        with mock.patch('UserDB.rights_manager.is_blocked', side_effect=RuntimeError('db')), \
+                self.assertLogs('PoPT', level='ERROR'):
+            self.assertTrue(accounts.is_blocked('MD1ABC'))
+
+    def test_hash_check_raises(self):
+        with mock.patch('web.auth.verify_password', side_effect=ValueError('bad')), \
+                self.assertLogs('PoPT', level='ERROR') as logs:
+            self.assertFalse(verify_web_password(PW, HASH))
+            (result, _), events = self.login(Accounts(MD1ABC=Account('MD1ABC', HASH, STATE_FULL)))
+        self.assertEqual(result, RESULT_FAIL)
+        self.assertEqual(events[0][3], 'password')
+        self.assertIn('password check failed (ValueError)', logs.output[0])
+
+    def test_db_write_raises(self):
+        class DB:
+            def get_entry(self, call, add_new=True):
+                return SimpleNamespace(web_pw_hash=HASH, web_state='full', blocked=False)
+
+            def save_data(self):
+                raise OSError('read only')
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            self.assertFalse(UserDBAccounts(DB(), global_rights={}).write('MD1ABC', web_state='full'))
+        self.assertIn('user DB write failed (OSError)', logs.output[0])
+
+
 class TestLoginOverHttp(unittest.TestCase):
     def setUp(self):
         self.sec = FakeSec()
