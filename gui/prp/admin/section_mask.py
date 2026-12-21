@@ -31,7 +31,9 @@ AREAS.update({key: _GENERAL for key in _GENERAL[2]})
 
 # GUI>PRP-7: list sections are changed by index. Before sending, the editor fetches the list again; an
 # index whose entry no longer has these values (the other station deleted or added one) is not sent.
-LIST_IDENTITY = {'beacon_tasks': ('own_call', 'port_id')}
+# Beacons: two of the same call and port differ by destination and kind (GUI>PRP-8 KANN). Compared is the
+# list as loaded, without our pending changes: changing dest_call or typ ourselves is no move.
+LIST_IDENTITY = {'beacon_tasks': ('own_call', 'port_id', 'dest_call', 'typ')}
 
 
 def list_tops(changes) -> set:
