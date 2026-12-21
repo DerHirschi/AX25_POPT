@@ -284,6 +284,12 @@ class AX25DigiConnection:
         if self._conf_UI_short_via:
             ax25_frame.short_via_calls(self._digi_call)
         tx_port_id = self._tx_port_id(ui=True)
+        if tx_port_id == -1:
+            # rule 'mh' without ui_mh_rx_port: a UI has no target to look up, dropped as before - an own
+            # counter on DEBUG, not 'no_port' with a warning per frame (R26)
+            logger.debug(f"{self._tag}UI: rule 'mh', not repeated (ui_mh_rx_port off)")
+            self._count('ui_mh_drop')
+            return
         port = self._port_handler.port_manager.get_port_by_id(tx_port_id)
         if not port:
             logger.warning(f"{self._tag}UI: no sending port {tx_port_id} (SSID {self._digi_ssid})")

@@ -93,7 +93,8 @@ class AX25Port(DamaSlavePortMixin):
         self._digi_TXD      = time.monotonic()
         self._digi_buf      = ListBuffer()     # RX/TX
         self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0,      # digi_snapshot(): frames into / out of the digi buffer
-                               'blocked': 0, 'vias': 0, 'dupe': 0, 'no_port': 0}    # not repeated (D5)
+                               'blocked': 0, 'vias': 0, 'dupe': 0, 'no_port': 0,    # not repeated (D5)
+                               'ui_mh_drop': 0}
         self._digi_ui_seen  = {}                                # UI duplicate window (D5): key -> time
         """ """
         self._digi_connections  = {}
@@ -916,7 +917,8 @@ class AX25Port(DamaSlavePortMixin):
 
     def digi_count(self, key: str):
         """ D5 counters of frames the digi does not repeat: blocked, vias (too many), dupe (UI duplicate),
-        no_port (no sending port). In digi_snapshot()['frames']. """
+        no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off).
+        In digi_snapshot()['frames']. """
         frames = self.__dict__.setdefault('_digi_frames', {})
         frames[key] = frames.get(key, 0) + 1
 

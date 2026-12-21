@@ -502,6 +502,8 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- Digipeater (verwaltet): Verworfene UI-Frames mit der Sendeport-Regel „MH-Liste“ erzeugen keine Warnung je
+  Frame mehr; der Port zählt sie getrennt (ui_mh_drop) statt als „kein Sendeport“.
 - AXIP: Beim Beenden stand „Port N: AXIP closed“ zweimal im Log. Jetzt nur noch einmal.
 - Digipeater: Gesperrte Stationen mit UI-Frames erzeugen nur noch eine Logbuch-Zeile je Station und Minute;
   ein Fehler der Sperrprüfung wird gedrosselt geloggt (bisher je Frame mit Traceback).

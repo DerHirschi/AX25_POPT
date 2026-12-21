@@ -90,9 +90,15 @@ class TestTxPortRule(unittest.TestCase):
         # as before: the UI looks up port -1 and is dropped (R25A SOLL-3: new radio behaviour only by option)
         with DigiSim(ports=(1, 2), digi_ssid=2, a_connects=False,
                      digi_cfg=dict(digi_ssid_port=False, digi_auto_port=True)) as sim:
-            sim.send_from_a('UI')
-            sim.run_for(5)
+            from unittest import mock
+            from ax25.ax25_l3 import ax25Digi
+            with mock.patch.object(ax25Digi, 'logger') as log:
+                sim.send_from_a('UI')
+                sim.run_for(5)
+            log.warning.assert_not_called()
             self.assertEqual(sim.mon('D1') + sim.mon('D2'), [])
+            frames = sim.ports[1].digi_snapshot()['frames']
+            self.assertEqual((frames.get('ui_mh_drop'), frames.get('no_port', 0)), (1, 0))   # R26: own counter
 
     def test_mh_rule_ui_on_the_receiving_port_by_option(self):
         with DigiSim(ports=(1, 2), digi_ssid=2, a_connects=False,
