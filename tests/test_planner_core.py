@@ -93,6 +93,18 @@ class CfgTest(unittest.TestCase):
         self.assertFalse(P.is_remote('gui'))
 
 
+class TickErrorTest(_Base):
+    def test_lasting_tick_error_logged_once(self):
+        """ CLEANUP>R39: an entry that fails in every tick (1.5 s) logs once, not a traceback per tick """
+        from unittest.mock import patch
+        self.prov.add('broken:r39')
+        self.pl.register(self.prov)
+        with patch.object(self.pl, '_tick_run', side_effect=RuntimeError('lasting')), \
+                self.assertLogs('PoPT', 'ERROR') as logs:
+            self.run_until(T0 + 30)
+        self.assertEqual(len([o for o in logs.output if 'tick broken:r39' in o]), 1)
+
+
 class RegisterTest(_Base):
     def test_p34_kinds(self):
         self.prov.add('a')
