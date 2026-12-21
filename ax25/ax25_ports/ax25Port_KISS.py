@@ -122,7 +122,10 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
                 time.sleep(1)
             if is_linux():
                 if final and hasattr(device, 'readall'):
-                    logger.info(self._logTag + f"TNC - REST: {device.readall()}")
+                    rest = bytes(device.readall() or b'')
+                    # log review R28 H2: length on INFO, the raw bytes (shortened) only on DEBUG
+                    logger.info(self._logTag + f"TNC rest after KISS end: {len(rest)} bytes")
+                    logger.debug(self._logTag + f"TNC rest: {rest[:80].hex()}")
             else:
                 if hasattr(device, 'flush'):
                     device.flush()
