@@ -365,6 +365,9 @@ def getNew_APRS_ais_cfg():
         'aprs_msg_retry_max': 6,
         'aprs_msg_path': 'WIDE1-1,WIDE2-1',
         'aprs_msg_port_paths': {},
+        # telemetry (PRIO 37, user decision Q1/Q2): received reports in memory only, per station / stations
+        'aprs_telem_max_reports': 500,
+        'aprs_telem_max_stations': 300,
 
     }
 
@@ -380,6 +383,7 @@ def getNew_aprs_runtime():
         'aprs_msg_pool':            {'message': [], 'bulletin': []},
         'aprs_msg_ack_c':           0,
         'aprs_retention':           {'last_run': None, 'pauses': []},   # running time for the retention
+        'aprs_telem_defs':          {},     # call -> telemetry definition (PARM/UNIT/EQNS/BITS, PRIO 37)
     }
 
 def getNew_APRS_beacon_cfg():

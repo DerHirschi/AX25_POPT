@@ -588,6 +588,13 @@ Fixes:
   Standardpfad (WIDE1-1,WIDE2-1, einstellbar mit aprs_msg_path bzw. je Port mit aprs_msg_port_paths, leer =
   direkt) statt über den umgedrehten Empfangspfad; eine feste Digi-Kette aus dem Empfang kam oft nicht an. Im
   Dialog „Neue Nachricht“ gilt ein eingetippter Pfad weiter, ohne Eingabe der Standardpfad.
+- APRS-Telemetrie: Telemetrie-Berichte (T#…) gingen verloren, über Funk und über APRS-IS; im Analyse-Tab
+  zählten sie als Parserfehler. Jetzt werden sie empfangen und mit den Definitionen der Station (PARM, UNIT,
+  EQNS, BITS) in Werte umgerechnet. Nur Empfang: Digi und IGate geben sie weiterhin nicht weiter. Gehalten
+  werden die letzten 500 Berichte je Station, höchstens 300 Stationen, nur im Speicher; die Definitionen
+  bleiben über einen Neustart erhalten (aprs_telem_max_reports, aprs_telem_max_stations). Die Anzeige im
+  APRS-Monitor folgt.
+- APRS-Monitor: Ankündigungen und Gruppen-Bulletins zählen im Filter und in der Analyse als Nachricht.
 - APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
   Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
   (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.
