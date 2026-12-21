@@ -114,13 +114,17 @@ class LocalConverse:
         def sink(data: bytes, _conn=connection):
             _conn.send_data(data, use_prp=True)
         self._ensure_hostname()
-        return self._engine.login(connection,
-                                  str(connection.to_call_str),
-                                  sink,
-                                  encoding=encoding,
-                                  channel=channel,
-                                  sysop=sysop,
-                                  host=str(getattr(connection, 'my_call_str', '') or ''))
+        ok = self._engine.login(connection,
+                                str(connection.to_call_str),
+                                sink,
+                                encoding=encoding,
+                                channel=channel,
+                                sysop=sysop,
+                                host=str(getattr(connection, 'my_call_str', '') or ''))
+        if not ok:
+            # set before the login (its greeting may already use /help), dropped again (review R21c)
+            self._langs.pop(connection, None)
+        return ok
 
     # Text bridges (DEV-Meshtastic and others): a user that is no AX.25 connection.
     def bridge_login(self, handle, call: str, sink, channel: int = 0, encoding: str = 'UTF-8',
