@@ -993,6 +993,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Dauerbetrieb: Warf eine Aufgabe des Kern-Taskers einen Fehler, brach die ganze Runde ab, und die übrigen
+  Aufgaben warteten bis zur nächsten Runde. Wirft die Aufgabe jedes Mal, wurden sie dauerhaft verzögert. Jetzt läuft
+  die Runde weiter, und das Log nennt die Aufgabe, die gescheitert ist (gedrosselt je Aufgabe).
 - Direwolf-Port mit erzeugter direwolf.conf: Dire Wolf 1.7 öffnete neben dem KISS-Port von PoPT zusätzlich
   seinen Standardport 8001 auf allen Netzwerkschnittstellen. Die erzeugte Datei schaltet ihn jetzt ab
   (KISSPORT 0 vor dem Port von PoPT). PoPT schreibt die Datei beim nächsten Abgleich neu (Befund U2c).
