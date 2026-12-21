@@ -343,6 +343,10 @@ class GuiTasker:
         mon_buff = self._popt_handler.get_monitor_data()
         if not mon_buff:
             return False
+        # PRIO 65 D4: station monitor windows get the raw frames (before port switches and main filter)
+        tm = getattr(self._gui_root, 'toplevel_manager', None)
+        if tm is not None and tm.station_monitors:
+            self._guarded('station_monitors', tm.feed_station_monitors, mon_buff)
         new_mon_buff = []
         mon_filter = getattr(self._gui_root, 'mon_filter', None)
         for axframe_conf in mon_buff:

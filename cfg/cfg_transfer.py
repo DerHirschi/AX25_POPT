@@ -654,6 +654,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     'guestbook': (('on',),),
     # network inventory (PRIO 63 B2): collects and stores data of the net, a decision of the local sysop
     'net_inventory': (('enabled',),),
+    # station dump (PRIO 65 D2c): writes to the disk at an interval, a decision of the local sysop (CONFIG>LOGS-5)
+    'log_cfg': (('dump_on',),),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 

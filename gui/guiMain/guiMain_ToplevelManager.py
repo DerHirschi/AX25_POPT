@@ -1,4 +1,8 @@
+import logging
 import tkinter as tk
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 
 from gui.UserDB.guiUserDB import UserDB
 from gui.UserDB.guiUserDBoverview import UserDBtreeview
@@ -101,6 +105,7 @@ class ToplevelManager:
         self.port_group_win         = None   # PRIO 12 port group window
         self.dama_diag_win          = None   # PRIO 46 DAMA diagnosis window
         self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
+        self.station_monitors       = {}     # PRIO 65 D4: {call: StationMonitorWin}, at most MAX_WINDOWS
         # ================================
 
     # ================================
@@ -214,6 +219,7 @@ class ToplevelManager:
 
     def tasker_1_sec(self):
         # TODO: Own Tasker Q
+        self._station_monitors_do('tick')     # PRIO 65 D4: lines, side panel, dump result
         for settings_win in self.get_settings_windows():
             if hasattr(settings_win, 'tasker'):
                 settings_win.tasker()
@@ -423,7 +429,59 @@ class ToplevelManager:
         ConverseWin(self._gui_root)
 
     # ================================
+    # PRIO 65 D4: station monitor windows (gui/station_monitor/window.py)
+    def open_station_monitor(self, call: str):
+        """ window of this station (a second open lifts it); None without a call or with MAX_WINDOWS open
+        (hint in the monitor instead) """
+        from gui.station_monitor.model import clean_call, MAX_WINDOWS
+        call = clean_call(str(call or '').strip().rstrip('*'))
+        if not call:
+            return None
+        for key, win in list(self.station_monitors.items()):
+            if not _win_alive(win):
+                del self.station_monitors[key]
+        win = self.station_monitors.get(call)
+        if win is not None:
+            win.deiconify()
+            win.lift()
+            return win
+        if len(self.station_monitors) >= MAX_WINDOWS:
+            from fnc.str_fnc import get_strTab
+            from cfg.popt_config import POPT_CFG
+            self._gui_root.sysMsg_to_monitor(
+                get_strTab('sm_max', POPT_CFG.get_guiCFG_language()).format(MAX_WINDOWS))
+            return None
+        from gui.station_monitor.window import StationMonitorWin
+        win = StationMonitorWin(self._gui_root, call)
+        self.station_monitors[call] = win
+        return win
+
+    def feed_station_monitors(self, mon_buff) -> int:
+        """ monitor tick, raw frames before port switches and the main filter; nothing without a window """
+        if not self.station_monitors:
+            return 0
+        return self._station_monitors_do('feed', mon_buff)
+
+    def _station_monitors_do(self, what: str, *args) -> int:
+        """ win.tick() / win.feed(...) for every window: one broken window does not stop the others nor the
+        rest of the tick (review DEV-Logs); windows that are gone leave the register """
+        n = 0
+        for call, win in list(self.station_monitors.items()):
+            if not _win_alive(win):
+                self.station_monitors.pop(call, None)
+                continue
+            try:
+                n += getattr(win, what)(*args) or 0
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, f'station_monitor_{what}:{call}',
+                              f"Station monitor {call}: {what} failed: {ex!r}", exc_info=True)
+        return n
+
+    # ================================
     def destroy_win(self):
+        for win in list(self.station_monitors.values()):
+            win.destroy_win()
+        self.station_monitors.clear()
         for wn in [
             self.new_conn_win,
             *self.get_settings_windows(),

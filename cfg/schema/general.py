@@ -5,7 +5,7 @@ Guestbook of the node CLI (key 'guestbook', cfg/guestbook_cfg.py, DEV-CLI).
 Log settings are not remote: shorter retention from afar could wipe the traces of an intrusion.
 """
 from cfg.guestbook_cfg import LIMITS as GUESTBOOK_LIMITS
-from cfg.logger_config import LOG_LIMITS
+from cfg.logger_config import LOG_LIMITS, DUMP_LIMITS
 from cfg.schema import P
 from cfg.units import IMPERIAL, METRIC, UNIT_SYSTEMS, WIND_UNITS
 
@@ -37,6 +37,15 @@ ENTRIES = [
     P('log_cfg.cmd_log', 'general.log', ('Befehls-Log', 'Command log'),
       ('Schreibt die Befehle der Benutzer in cmd<Datum>.log.', 'Writes the commands of the users to cmd<date>.log.'),
       'bool', owner='DEV-CLI'),
+    P('log_cfg.dump_on', 'general.log', ('Stations-Dump', 'Station dump'),
+      ('Schreibt im Abstand unten den Laufzustand (Ports, Verbindungen, Warteschlangen; nur Zahlen) nach '
+       'popt_dump.jsonl. Für Dauerläufe. Ab Werk aus.',
+       'Writes the running state (ports, links, queues; numbers only) to popt_dump.jsonl at the interval below. '
+       'For long runs. Off by default.'),
+      'bool', owner='DEV-Logs'),
+    P('log_cfg.dump_min', 'general.log', ('Abstand Stations-Dump', 'Station dump interval'),
+      ('So oft wird der Stations-Dump geschrieben.', 'How often the station dump is written.'),
+      'int', range=DUMP_LIMITS['dump_min'][1:], unit='min', owner='DEV-Logs'),
     P('shutdown_cfg.disconnect_timeout', 'general', ('Beenden: Zeit zum Trennen', 'Shutdown: time to disconnect'),
       ('Beim Beenden werden alle Verbindungen erst sauber getrennt, nach dieser Zeit hart. 0 = sofort hart.',
        'At shutdown all links are first disconnected cleanly, after this time hard. 0 = hard at once.'),
