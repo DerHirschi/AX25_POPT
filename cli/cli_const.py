@@ -24,6 +24,7 @@ CLI_SYSOP_ONLY_CMDS = {
     'MESH':    CLI_RIGHT_MESH_CONSOLE,      # DEV-Meshtastic
     'EXTPROC': '',                          # DEV-Direwolf, external programs (DIREWOLF>CLI-1)
     'WEBUSER': '',                          # BBS web accounts (PLAN_WEB W2, B-0230)
+    'FT':      '',                          # file transfers; the handler also needs file_sysop (F5.3)
 }
 CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines of one frame run (flood guard)
 # Security system (cli_cmd_security.py): shows IP addresses of other users -> after the SYS login

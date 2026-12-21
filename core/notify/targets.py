@@ -1,7 +1,8 @@
 """
 Targets of the notification interface (Headless S2). A target gets ready text and
 says whether it was delivered; the hub (core/notify/hub.py) does grouping, throttling,
-retries and the privacy filter. 'telegram' (S6) is built in, more through register_target_type().
+retries and the privacy filter. 'telegram' (S6), 'pr_mail' (local BBS mail) and 'popup' (GUI window)
+are built in, more through register_target_type().
 
 A target's send() runs in the notify worker thread, never in the port or GUI thread.
 It may block, but at most a few seconds (own timeout). Tk-free.
@@ -27,6 +28,7 @@ class NotifyTarget:
     """ Base class. cfg: the target's section of the 'notify' config """
     min_gap_s = 1.0         # least time between two messages of this target
     local     = False       # False = leaves this station (Telegram, mail): details without plain IPs
+    skip_categories = frozenset()   # categories never sent to this target (e.g. mail about mail)
 
     def __init__(self, name: str, cfg: dict):
         self.name = name
@@ -70,6 +72,12 @@ def _builtin(type_name):
     if type_name == 'telegram':
         from core.notify.telegram import TelegramTarget
         return TelegramTarget
+    if type_name == 'pr_mail':
+        from core.notify.bbs_mail import PrMailTarget
+        return PrMailTarget
+    if type_name == 'popup':
+        from core.notify.popup import PopupTarget
+        return PopupTarget
     return None
 
 

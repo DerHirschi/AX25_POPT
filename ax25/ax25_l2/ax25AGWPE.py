@@ -1,286 +1,219 @@
+"""
+AGWPE TCP interface (public protocol description; own code): frame building and decoding for the AGWPE port
+(ax25/ax25_ports/ax25Port_AGWPE_TCP.py). Every frame is a 36 byte header (AGW port, kind, PID, two calls, data
+length little endian at offset 28) and the data.
+
+PRIO 39 G4:
+* parm_agw_port: -1 (default, as before G4) sends on AGW port 0 and takes 'K' frames of every AGW port;
+  0..n sends on this AGW port and takes only its 'K' frames (a soundmodem with several radio channels:
+  one PoPT port per channel).
+* parm_agw_flow (default off, F5) with parm_agw_outstanding: the port stops handing frames to the server
+  while the server reports that many frames or more still waiting on the AGW port ('y'). A server that never
+  answers 'y' switches the flow control off (one warning).
+* 'G' (port list) and 'g' (port capabilities) are logged in one line each; a parm_agw_port the server does
+  not offer gives a warning.
+"""
+import time
+
 from cfg.logger_config import logger
+
+AGW_HEADER = 36
+AGW_PORT_ALL = -1                   # parm_agw_port default: TX on AGW port 0, RX from every AGW port
+AGW_PORT_MAX = 255                  # the port is one header byte
+AGW_OUTSTANDING_DEFAULT = 8
+AGW_OUTSTANDING_RANGE = (1, 64)
+AGW_Y_POLL_S = 0.1                  # flow control: ask again for the outstanding frames at most this often
+AGW_Y_SILENT_S = 5.0                # ... and give up the flow control after this long without any answer
+_AGW_BAUD = {0: 1200, 1: 2400, 2: 4800, 3: 9600}
+
+
+def agw_port_of(port_cfg: dict) -> int:
+    """ parm_agw_port as int: -1 (all, as before) or 0..AGW_PORT_MAX; anything else -> -1 """
+    try:
+        value = int(port_cfg.get('parm_agw_port', AGW_PORT_ALL))
+    except (TypeError, ValueError):
+        return AGW_PORT_ALL
+    return value if 0 <= value <= AGW_PORT_MAX else AGW_PORT_ALL
+
+
+def agw_outstanding_of(port_cfg: dict) -> int:
+    try:
+        value = int(port_cfg.get('parm_agw_outstanding', AGW_OUTSTANDING_DEFAULT))
+    except (TypeError, ValueError):
+        return AGW_OUTSTANDING_DEFAULT
+    return min(max(value, AGW_OUTSTANDING_RANGE[0]), AGW_OUTSTANDING_RANGE[1])
+
+
+def _calls(raw: bytes):
+    return (raw[8:18].rstrip(b'\x00').decode('ascii', errors='ignore'),
+            raw[18:28].rstrip(b'\x00').decode('ascii', errors='ignore'))
 
 
 class AGWPEHandler:
-    def __init__(self, port_cfg):
+    def __init__(self, port_cfg, log_tag: str = ''):
+        port_cfg = port_cfg or {}
         self.protocol_name = 'AGWPE'
-        self._agwpe_channel = 0
         self.is_enabled     = True
         self.set_param      = True
+        self._log_tag       = log_tag
+        self.agw_port       = agw_port_of(port_cfg)
+        self._agwpe_channel = max(0, self.agw_port)        # TX (and query) port
         call_from = 'PoPT-V2'[:9].ljust(10, '\x00')  # null-terminated + padded
         self._call_from = call_from.encode()[:10]
         self._app_name  = self._call_from  # App Name
+        # flow control ('y')
+        self.flow            = bool(port_cfg.get('parm_agw_flow', False))
+        self.outstanding_max = agw_outstanding_of(port_cfg)
+        self.outstanding     = 0         # last count from 'y' plus own 'K' frames since
+        self._y_asked        = 0.0       # monotonic time of the last 'y' query
+        self._y_unanswered   = 0.0       # first query without an answer since (0: none open)
+        # what the server told
+        self.server_ports    = None      # list of port names from 'G'
+        self.port_info       = None      # dict from 'g'
+        self.rx_other_port   = 0         # 'K' frames of other AGW ports, dropped
+
+    # ================================================================== building
+    def _frame(self, kind: str, data: bytes = b'', port: int = None) -> bytes:
+        header = bytearray(AGW_HEADER)
+        header[0] = self._agwpe_channel if port is None else port
+        header[4] = ord(kind)
+        header[8:18] = self._app_name
+        header[18:28] = self._call_from
+        header[28:32] = len(data).to_bytes(4, 'little')
+        return bytes(header) + bytes(data)
 
     def _R_frame(self):
-        # return b''
-        header = bytearray(36)  # 36 Header + 36 Data = 72 Bytes
-        header[0] = self._agwpe_channel
-        header[4] = 0x52  # 'R'
-        header[8:18] = self._app_name
-        header[18:28] = self._call_from  # User Call
-        header[28:32] = (0).to_bytes(4, 'little')  # DataLen = 36
-        header[32:36] = b'\x00\x00\x00\x00'  # Reserved
-
-        return bytes(header)
+        """ 'R': version of the server """
+        return self._frame('R')
 
     def _G_frame(self):
-        """AGWPE 'G' Frame: Request Capabilities (Ports, Channels, etc.)"""
-        header = bytearray(36)
-        header[0] = self._agwpe_channel
-        header[4] = 0x47  # 'G'
-        header[8:18] = self._app_name
-        header[18:28] = self._call_from
-        header[28:32] = (0).to_bytes(4, 'little')  # DataLen = 0
-        header[32:36] = b'\x00\x00\x00\x00'
-        return bytes(header)
+        """ 'G': list of the server's radio ports """
+        return self._frame('G')
+
+    def _g_frame(self):
+        """ 'g': capabilities of the TX port (baud, TX delay, persistence ...) - logged only """
+        return self._frame('g')
 
     def _k_frame(self):
-        """AGWPE 'k' Frame: Register Callsign (Login ohne Passwort)"""
-        header = bytearray(36)
-        header[0] = self._agwpe_channel
-        header[4] = 0x6B  # 'k'
-        header[8:18] = self._app_name
-        header[18:28] = self._call_from
-        header[28:32] = (0).to_bytes(4, 'little')  # DataLen = 0
-        header[32:36] = b'\x00\x00\x00\x00'
-        return bytes(header)
+        """ 'k': switch on the raw AX.25 frames ('K') of all ports (N1: no login, despite older notes) """
+        return self._frame('k')
 
-    """
-    def _P_frame(self):
-        # return b''
-        header = bytearray(36)  # 36 Header + 36 Data = 72 Bytes
-        header[0] = self._agwpe_channel
-        header[4] = 0x50  # 'P'
-        header[8:18] = self._app_name
-        header[18:28] = self._call_from  # User Call
-        header[28:32] = (510).to_bytes(4, 'little')  # DataLen = 36
-        header[32:36] = b'\x00\x00\x00\x00'  # Reserved
-
-        # --- 36 Bytes Data (beliebig, aber oft Version + Info) ---
-        user_name =  'test1'.ljust(255, '\x00').encode('ASCII', 'ignore')
-        passw     =  'test'.ljust(255, '\x00').encode('ASCII', 'ignore')
-
-        logger.debug(f"AGWPE LOGIN: Channel={self._agwpe_channel}, App='PoPT', Call='{self._call_from.decode().rstrip(chr(0))}'")
-        return bytes(header + user_name + passw)
-    """
+    def _y_frame(self):
+        """ 'y': how many frames still wait for the air on the TX port """
+        return self._frame('y')
 
     def _K_frame(self, ax25_frame: bytes):
-        """ Sending 'K' Frames with raw ax25-frame """
-        data_kind   = 0x4B  # Data Frame
-        data_len    = len(ax25_frame)
-        data_len += 1
-
-        # --- 36-Byte Header ---
-        header          = bytearray(36)
-        header[0]       = self._agwpe_channel
-        header[4]       = 0x4B  # 'K'
-        header[8:18]    = self._app_name  # App Name
-        header[18:28]   = self._call_from  # User Call
-        header[28:32]   = data_len.to_bytes(4, 'little')  # DataLen = 36
-        header[32:36]   = b'\x00\x00\x00\x00'  # Reserved
-
-        packet = header + b'\x00' + ax25_frame
-        logger.debug(f"AGWPE TX: Port={self._agwpe_channel}, Kind=0x{data_kind}, Len={data_len}")
-
-        return bytes(packet)
+        """ 'K': raw AX.25 frame; the data starts with the KISS port byte 0 """
+        logger.debug(f"AGWPE TX: Port={self._agwpe_channel}, Kind=K, Len={len(ax25_frame) + 1}")
+        return self._frame('K', b'\x00' + bytes(ax25_frame))
 
     def encode_tnc(self, ax25_frame: bytes):
+        if self.flow:
+            self.outstanding += 1        # until the next 'y' answer tells the real count
         return self._K_frame(ax25_frame)
 
-    #######################################################
-    # Decoding
+    # ================================================================== flow control
+    def tx_ready(self) -> bool:
+        """ False while flow control is on and the server holds parm_agw_outstanding frames or more """
+        return not self.flow or self.outstanding < self.outstanding_max
+
+    def y_query_due(self, now: float = None) -> bool:
+        """ flow control blocked: time for the next 'y'? Gives the flow control up when the server stays
+            silent for AGW_Y_SILENT_S (a server without 'y' would block the port for ever) """
+        if self.tx_ready():
+            return False
+        now = time.monotonic() if now is None else now
+        if self._y_unanswered and now - self._y_unanswered >= AGW_Y_SILENT_S:
+            logger.warning(self._log_tag + f"AGWPE: the server does not answer 'y' (outstanding frames) for "
+                                           f"{AGW_Y_SILENT_S:.0f} s - flow control off for this connection")
+            self.flow = False
+            return False
+        return now - self._y_asked >= AGW_Y_POLL_S
+
+    def y_query(self, now: float = None) -> bytes:
+        now = time.monotonic() if now is None else now
+        self._y_asked = now
+        if not self._y_unanswered:
+            self._y_unanswered = now
+        return self._y_frame()
+
+    def reset_link(self):
+        """ new connection to the server (device restart, X3b): nothing outstanding, nothing asked """
+        self.outstanding = 0
+        self._y_asked = 0.0
+        self._y_unanswered = 0.0
+
+    # ================================================================== decoding
     def decode_tnc(self, raw: bytes):
-        if len(raw) < 36:
+        """ one AGWPE frame -> AX.25 bytes of a 'K' frame of our AGW port, else None (answers are taken in) """
+        if len(raw) < AGW_HEADER:
             return None
-
-        data_kind = raw[4]
-
-        if data_kind == 0x4B:    # 'K'
-            return self._dec_K_frame(raw)
-        elif data_kind == 0x52:  # 'R'
-            return self._dec_R_frame(raw)
-        elif data_kind == 0x47:  # 'G'
-            return self._dec_G_frame(raw)
-        elif data_kind == 0x6B:  # 'k'
-            return self._dec_k_frame(raw)
-        else:
+        data_len = int.from_bytes(raw[28:32], 'little')
+        if len(raw) != AGW_HEADER + data_len:
+            logger.warning(self._log_tag + f"AGWPE RX {chr(raw[4])!r}: length mismatch: "
+                                           f"got {len(raw)}, expected {AGW_HEADER + data_len}")
             return None
-
-    @staticmethod
-    def _dec_K_frame(raw: bytes):
-        port            = raw[0]
-        pid             = raw[6]
-        call_from       = raw[8:18].rstrip(b'\x00').decode(errors='ignore')
-        call_to         = raw[18:28].rstrip(b'\x00').decode(errors='ignore')
-        data_len        = int.from_bytes(raw[28:32], 'little')
-        reserved        = raw[32:36]
-        expected_len    = 36 + data_len
-        if len(raw) != expected_len:
-            logger.warning(f"AGWPE RX K: Length mismatch: got {len(raw)}, expected {expected_len}")
-            return None
-
-        if reserved != b'\x00\x00\x00\x00':
-            logger.debug(f"AGWPE RX K: Non-zero reserved field: {reserved.hex()}")
-
-        # --- AX.25 Data extrahieren ---
-        ax25_data = raw[36:36 + data_len]
-        tnc_ch = ax25_data[0]
-        # recv_crc = raw[-2:]
-
-        # --- CRC prüfen ---
-        # calc_crc = crc_x25(ax25_data)
-        # if recv_crc != calc_crc:
-        #    logger.warning(f"AGWPE RX: CRC failed! recv={recv_crc}, calc={calc_crc}")
-        #    return None
-
-        # --- Erfolgreich! ---
-        logger.debug(
-            f"AGWPE RX K: {call_from} → {call_to} | Port {port} | Len {data_len} | PID 0x{pid:02X} | tnc_ch: {tnc_ch}")
-        return bytearray(ax25_data[1:])
-
-    @staticmethod
-    def _dec_R_frame(raw: bytes):
-        """
-
-        """
+        kind, data = raw[4], raw[AGW_HEADER:]
         try:
-            # --- Header parsen ---
-            port         = raw[0]
-            data_kind    = raw[4]           # muss 0x52 ('R') sein
-            pid          = raw[6]
-            call_from    = raw[8:18].rstrip(b'\x00').decode('ascii', errors='ignore')
-            call_to      = raw[18:28].rstrip(b'\x00').decode('ascii', errors='ignore')
-            data_len     = int.from_bytes(raw[28:32], 'little')
-            reserved     = raw[32:36]
-
-            # --- Länge prüfen ---
-            expected_len = 36 + data_len
-            if len(raw) != expected_len:
-                return None
-
-            # --- Daten extrahieren ---
-            data = raw[36:36 + data_len]
-
-            # --- Version parsen (falls vorhanden) ---
-            version = None
-            if data_len >= 4:
-                version = int.from_bytes(data[0:4], 'little')
-
-            # --- Nur geparste Daten loggen ---
-            logger.info(f"AGWPE R-Frame: Port={port}")
-            logger.info(f"  DataKind: 0x{data_kind:02X} ('R')")
-            logger.info(f"  PID:      0x{pid:02X}")
-            logger.info(f"  CallFrom: '{call_from}'")
-            logger.info(f"  CallTo:   '{call_to}'")
-            logger.info(f"  DataLen:  {data_len}")
-            logger.info(f"  Reserved: {reserved.hex()}")
-            if version is not None:
-                logger.info(f"  Version:  {version} (0x{version:04X})")
-            if data_len > 4:
-                logger.info(f"  Extra:    {data[4:].hex()}")
-
-            parsed_data = {
-                'port': port,
-                'data_kind': data_kind,
-                'pid': pid,
-                'call_from': call_from,
-                'call_to': call_to,
-                'data_len': data_len,
-                'reserved': reserved,
-                'version': version,
-                'extra_data': data[4:] if data_len > 4 else b''
-            }
-            return None
+            if kind == 0x4B:    # 'K'
+                return self._dec_K_frame(raw, data)
+            if kind == 0x79:    # 'y'
+                self._dec_y_frame(data)
+            elif kind == 0x52:  # 'R'
+                self._dec_R_frame(data)
+            elif kind == 0x47:  # 'G'
+                self._dec_G_frame(data)
+            elif kind == 0x67:  # 'g'
+                self._dec_g_frame(raw[0], data)
+            elif kind == 0x6B:  # 'k'
+                logger.debug(self._log_tag + "AGWPE k: raw frames on")
         except Exception as e:
-            logger.error(f"AGWPE R-Frame decode error: {e}")
-            return None
+            logger.error(self._log_tag + f"AGWPE {chr(kind)!r} decode error: {e!r}")
+        return None
 
-    @staticmethod
-    def _dec_G_frame(raw: bytes):
-        """Decoder für AGWPE 'G' Response (Capabilities)"""
+    def _dec_K_frame(self, raw: bytes, data: bytes):
+        port = raw[0]
+        if self.agw_port != AGW_PORT_ALL and port != self.agw_port:
+            self.rx_other_port += 1
+            return None
+        if not data:
+            return None
+        call_from, call_to = _calls(raw)
+        logger.debug(f"AGWPE RX K: {call_from} -> {call_to} | Port {port} | Len {len(data)} | tnc_ch: {data[0]}")
+        return bytearray(data[1:])
+
+    def _dec_y_frame(self, data: bytes):
+        if len(data) >= 4:
+            self.outstanding = int.from_bytes(data[:4], 'little')
+            self._y_unanswered = 0.0
+
+    def _dec_R_frame(self, data: bytes):
+        if len(data) >= 8:
+            major, minor = int.from_bytes(data[0:4], 'little'), int.from_bytes(data[4:8], 'little')
+            logger.info(self._log_tag + f"AGWPE server version {major}.{minor}")
+
+    def _dec_G_frame(self, data: bytes):
+        """ 'G': '<n>;<name 1>;<name 2>;...' """
+        fields = data.rstrip(b'\x00').decode('ascii', errors='ignore').split(';')
         try:
-            port         = raw[0]
-            data_kind    = raw[4]      # 0x47
-            pid          = raw[6]
-            call_from    = raw[8:18].rstrip(b'\x00').decode('ascii', errors='ignore')
-            call_to      = raw[18:28].rstrip(b'\x00').decode('ascii', errors='ignore')
-            data_len     = int.from_bytes(raw[28:32], 'little')
-            reserved     = raw[32:36]
+            count = int(fields[0])
+        except ValueError:
+            count = len([f for f in fields[1:] if f])
+        self.server_ports = [f for f in fields[1:] if f][:count] if count else []
+        logger.info(self._log_tag + f"AGWPE server ports ({count}): " + ' | '.join(self.server_ports))
+        if self.agw_port != AGW_PORT_ALL and self.agw_port >= count:
+            logger.warning(self._log_tag + f"AGWPE: parm_agw_port {self.agw_port} is not offered by the server "
+                                           f"({count} port(s), numbered from 0) - it will drop what PoPT sends")
 
-            if len(raw) != 36 + data_len:
-                return None
-
-            data = raw[36:36 + data_len]
-            capabilities = data.decode('ascii', errors='ignore').rstrip('\x00')
-
-            # Nur geparste Daten loggen
-            logger.info(f"AGWPE G-Frame: Port={port}")
-            logger.info(f"  DataKind:  0x{data_kind:02X} ('G')")
-            logger.info(f"  PID:       0x{pid:02X}")
-            logger.info(f"  CallFrom:  '{call_from}'")
-            logger.info(f"  CallTo:    '{call_to}'")
-            logger.info(f"  DataLen:   {data_len}")
-            logger.info(f"  Reserved:  {reserved.hex()}")
-            logger.info(f"  Ports:     {capabilities}")
-
-            decoded_data =  {
-                'port': port,
-                'data_kind': data_kind,
-                'pid': pid,
-                'call_from': call_from,
-                'call_to': call_to,
-                'data_len': data_len,
-                'reserved': reserved,
-                'capabilities': capabilities
-            }
-            return None
-
-        except Exception as e:
-            logger.error(f"AGWPE G-Frame decode error: {e}")
-            return None
-
-    @staticmethod
-    def _dec_k_frame(raw: bytes):
-        """Decoder für AGWPE 'k' Response (Register Callsign) – meist leer"""
-        try:
-            port         = raw[0]
-            data_kind    = raw[4]      # 0x6B
-            pid          = raw[6]
-            call_from    = raw[8:18].rstrip(b'\x00').decode('ascii', errors='ignore')
-            call_to      = raw[18:28].rstrip(b'\x00').decode('ascii', errors='ignore')
-            data_len     = int.from_bytes(raw[28:32], 'little')
-            reserved     = raw[32:36]
-
-            if len(raw) != 36 + data_len:
-                return None
-
-            data = raw[36:36 + data_len] if data_len > 0 else b''
-
-            logger.info(f"AGWPE k-Frame: Port={port}")
-            logger.info(f"  DataKind:  0x{data_kind:02X} ('k')")
-            logger.info(f"  PID:       0x{pid:02X}")
-            logger.info(f"  CallFrom:  '{call_from}'")
-            logger.info(f"  CallTo:    '{call_to}'")
-            logger.info(f"  DataLen:   {data_len}")
-            logger.info(f"  Reserved:  {reserved.hex()}")
-            if data_len > 0:
-                logger.info(f"  Data:      {data.decode('ascii', errors='ignore')}")
-
-            decoded_data = {
-                'port': port,
-                'data_kind': data_kind,
-                'pid': pid,
-                'call_from': call_from,
-                'call_to': call_to,
-                'data_len': data_len,
-                'reserved': reserved,
-                'response_data': data.decode('ascii', errors='ignore') if data_len > 0 else ''
-            }
-            return None
-
-        except Exception as e:
-            logger.error(f"AGWPE k-Frame decode error: {e}")
-            return None
+    def _dec_g_frame(self, port: int, data: bytes):
+        """ 'g': baud code, traffic level, TX delay, TX tail, persistence, slot time, MaxFrame, connections """
+        if len(data) < 8:
+            return
+        self.port_info = dict(port=port, baud=_AGW_BAUD.get(data[0], data[0]), txdelay=data[2], txtail=data[3],
+                              persist=data[4], slottime=data[5], maxframe=data[6], connections=data[7])
+        logger.info(self._log_tag + "AGWPE port {port}: baud {baud}, TX delay {txdelay}, TX tail {txtail}, "
+                                    "persistence {persist}, slot {slottime}, MaxFrame {maxframe}, "
+                                    "connections {connections}".format(**self.port_info))
 
     #####################################################
     @staticmethod
@@ -292,7 +225,10 @@ class AGWPEHandler:
         return b''
 
     def device_start(self):
-        return [self._R_frame(), self._G_frame(), self._k_frame()]
+        cmds = [self._R_frame(), self._G_frame(), self._k_frame(), self._g_frame()]
+        if self.flow:
+            cmds.append(self.y_query())
+        return cmds
 
     @staticmethod
     def set_kiss_param():
