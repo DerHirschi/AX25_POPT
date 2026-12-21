@@ -44,8 +44,9 @@ def _is_l4_session(conn) -> bool:
 
 
 # Host names of AXIP partners, resolved off the CLI/port thread (review R19d SOLL 1): a slow DNS must
-# not stall an incoming connect. {host: (ips, resolved_at)}; a name not resolved yet does not match.
+# not stall an incoming connect. {host: (ips, next_due_stamp, last_ok)}; a name not resolved yet does not match.
 DNS_TTL = 600           # s, then resolved again in the background (the old IPs count meanwhile)
+DNS_STALE_MAX = 3600    # s after the last successful lookup the old IPs count at most (review P19 SOLL-3)
 DNS_NEG_TTL = 30        # s after a FAILED lookup until the next try (review P19R S1)
 DNS_WARN_EVERY = 3600   # s, one log line per host name and hour for a failed lookup
 DNS_WAIT = 0.5          # s the caller waits at most for the FIRST lookup of a name (cache miss)
@@ -66,17 +67,23 @@ def _resolve(host: str):
     with _dns_lock:
         done = _dns_pending.pop(host, None)
         if ips is not None:
-            _dns_cache[host] = (ips, now)
+            _dns_cache[host] = (ips, now, now)
         else:
-            # failed: keep old IPs, try again after DNS_NEG_TTL (stamp backdated, review P19R S1/N2)
-            old = _dns_cache.get(host, (frozenset(), 0))[0]
-            _dns_cache[host] = (old, now - DNS_TTL + DNS_NEG_TTL)
+            # failed: keep old IPs up to DNS_STALE_MAX after the last good lookup (a DDNS address can
+            # belong to someone else by then, review P19 SOLL-3), try again after DNS_NEG_TTL
+            # (stamp backdated, review P19R S1/N2)
+            old, _stamp, last_ok = _dns_cache.get(host, (frozenset(), 0, 0))
+            if now - last_ok >= DNS_STALE_MAX:
+                old = frozenset()
+            _dns_cache[host] = (old, now - DNS_TTL + DNS_NEG_TTL, last_ok)
             if now - _dns_warned.get(host, 0) >= DNS_WARN_EVERY:
                 _dns_warned[host] = now
                 warn = True
     if warn:
         logging.getLogger('PoPT').warning(f'BBS: AXIP address {host} of a forward partner not resolved '
-                                          f'(DNS), the partner is refused until it is (retry in {DNS_NEG_TTL} s)')
+                                          f'(DNS), the old addresses count at most {DNS_STALE_MAX // 60} min '
+                                          f'after the last good lookup, then the partner is refused until it is '
+                                          f'(retry in {DNS_NEG_TTL} s)')
     if done is not None:
         done.set()
 
@@ -138,7 +145,10 @@ def _same_host(cfg_host: str, conn_host: str) -> bool:
         done.wait(DNS_WAIT)
         with _dns_lock:
             hit = _dns_cache.get(cfg_host)
-    return bool(hit) and conn_host in hit[0]
+    if not hit or conn_host not in hit[0]:
+        return False
+    # also when no lookup ran for long (e.g. a hanging resolver): no old address past DNS_STALE_MAX
+    return time.time() - hit[2] < DNS_STALE_MAX
 
 
 def conn_way(conn) -> str:

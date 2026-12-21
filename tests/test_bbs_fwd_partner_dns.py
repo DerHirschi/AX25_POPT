@@ -86,6 +86,30 @@ class DnsCache(unittest.TestCase):
             self.wait_lookups()
         self.assertTrue(fp._same_host(HOST, IP))
 
+    def test_old_ips_only_until_stale_max(self):
+        """ Review P19 SOLL-3: a DDNS address can belong to someone else later; after DNS_STALE_MAX
+            without a good lookup the old IPs no longer count (fail closed). """
+        with patch('socket.getaddrinfo', return_value=_infos(IP)):
+            fp._resolve(HOST)
+        ips, _stamp, ok_at = fp._dns_cache[HOST]
+        with patch('socket.getaddrinfo', side_effect=OSError('no dns')), self.assertLogs('PoPT', 'WARNING'):
+            with patch('time.time', return_value=ok_at + fp.DNS_STALE_MAX - 10):
+                fp._resolve(HOST)
+                self.assertTrue(fp._same_host(HOST, IP))           # within the limit: old IPs count
+            with patch('time.time', return_value=ok_at + fp.DNS_STALE_MAX + 10):
+                fp._resolve(HOST)
+                self.assertFalse(fp._same_host(HOST, IP))          # past it: refused
+        self.assertEqual(fp._dns_cache[HOST][0], frozenset())
+
+    def test_no_lookup_for_long_no_match(self):
+        with patch('socket.getaddrinfo', return_value=_infos(IP)):
+            fp._resolve(HOST)
+        ok_at = fp._dns_cache[HOST][2]
+        with patch('socket.getaddrinfo', side_effect=lambda *a: time.sleep(0.5)), \
+                patch('time.time', return_value=ok_at + fp.DNS_STALE_MAX + 10), \
+                patch.object(fp, 'DNS_WAIT', 0.05):
+            self.assertFalse(fp._same_host(HOST, IP))               # resolver hangs: cache too old
+
     def test_one_warning_per_hour(self):
         with patch('socket.getaddrinfo', side_effect=OSError('no dns')), self.assertLogs('PoPT', 'WARNING') as lg:
             for _ in range(3):
