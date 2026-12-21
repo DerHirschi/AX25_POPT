@@ -1,6 +1,7 @@
 """Tests of the converse host link transport (V2b): permlink table, dialing, accepting, link CLI,
 shutdown step. Two LocalConverse facades joined by fake AX.25 connections; no PoPT, no network.
 Host names, callsigns and ports are invented (MD<n>xxx)."""
+import logging
 import unittest
 from collections import deque
 from types import SimpleNamespace
@@ -946,6 +947,30 @@ class TestStateLog(unittest.TestCase):
                 s.lc._permlinks.get('md9zzz').retrytime = 0
                 s.lc.tick()
         self.assertEqual(sum('not dialed: no node call' in line for line in logs.output), 1)
+
+    def test_core_start_before_the_routing_engine(self):
+        """ Live 2.127.41: LocalConverse is built before the routing engine (PoPTCore.__init__);
+        get_routing_engine() then raises AttributeError. No warning, no provisional host name:
+        the node call of the routing is taken once it is there """
+        class Core:
+            def get_routing_engine(self):
+                return self._routing_engine           # not built yet: AttributeError
+        core = Core()
+        with self.assertLogs('', 'INFO') as logs, \
+                patch('cfg.popt_config.POPT_CFG.get_converse_cfg',
+                      return_value=cfg(host_links=[link_cfg('md9zzz', 'MD9ZZZ')])), \
+                patch('cfg.popt_config.POPT_CFG.get_stat_CFGs_by_typ', return_value=['MD8STA']):
+            lc = LocalConverse(core, clock=self.clock)
+            logging.getLogger('').info('marker')
+        self.assertEqual([line for line in logs.output if 'WARNING' in line or 'host links' in line], [])
+        self.assertEqual(lc.engine.hostname, '')      # not the NODE station as a stand-in
+        core._routing_engine = SimpleNamespace(node_call='MD7NOD')
+        core.connection_manager = MagicMock()
+        with self.assertLogs('', 'INFO') as logs:
+            lc.tick()
+        self.assertEqual(lc.engine.hostname, 'md7nod')
+        self.assertEqual(sum('host links on, 1 of 1 partners active' in line for line in logs.output), 1)
+        self.assertFalse(any(line.startswith('WARNING') and 'node call' in line for line in logs.output))
 
 
 if __name__ == '__main__':

@@ -91,6 +91,7 @@ class LocalConverse:
         self._learned      = {}     # partner name -> host name announced, not yet stored
         self._learned_at   = {}     # partner name -> (host name, time) stored (info condition)
         self._down_since   = {}     # partner name -> time since an active partner is not up
+        self._log_pending  = False  # state line waits for the routing engine (core start)
         self.reload_cfg(limits)
         get_coord = getattr(port_handler, 'get_shutdown_coordinator', None)
         if callable(get_coord):
@@ -111,8 +112,7 @@ class LocalConverse:
         self._langs[connection] = lang
         def sink(data: bytes, _conn=connection):
             _conn.send_data(data, use_prp=True)
-        if not self._engine.hostname:
-            self._engine.hostname = ConverseEngine.name_of(self._node_call())
+        self._ensure_hostname()
         return self._engine.login(connection,
                                   str(connection.to_call_str),
                                   sink,
@@ -197,11 +197,23 @@ class LocalConverse:
         self._engine.system_message(bytes(message).decode('UTF-8', 'replace').strip('\r'),
                                     exclude=connection)
 
+    def _routing_ready(self) -> bool:
+        """ False while the core is still being built: LocalConverse comes before the routing engine
+        (PoPTCore.__init__), get_routing_engine() then raises (live 2.127.41) """
+        if self._port_handler is None:
+            return True
+        try:
+            self._port_handler.get_routing_engine()
+        except AttributeError:
+            return False
+        return True
+
     def _node_call(self) -> str:
         """ Converse host name: the node call of the routing, else the first NODE station
         (sorted), else '' (then the engine takes the own call of the first login) """
         try:
-            engine = self._port_handler.get_routing_engine() if self._port_handler is not None else None
+            engine = self._port_handler.get_routing_engine() \
+                if self._port_handler is not None and self._routing_ready() else None
             call = str(getattr(engine, 'node_call', '') or '')
             if call:
                 return call
@@ -209,7 +221,7 @@ class LocalConverse:
             nodes = sorted(POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_NODE))
             return nodes[0] if nodes else ''
         except Exception as ex:
-            logger.warning(f"Converse: no node call for the host name: {ex}")
+            self._log_once('node_call', '', logging.WARNING, f"Converse: no node call for the host name: {ex}")
             return ''
 
     ##########################################
@@ -241,9 +253,11 @@ class LocalConverse:
             elif self._engine.link_items() or self.open_links():
                 # the name is the identity of the open host links: changed with the next start
                 logger.warning("Converse: new converse name not used while host links are open")
-            else:
+            elif hostname or self._routing_ready():
                 # '' = node call; without a node call yet it is taken at the first login/link
                 self._engine.hostname = hostname or node_name
+            # else: core start, routing engine not built yet: the node call is taken later
+            # (clock, first login or link; _ensure_hostname), never a provisional name
         # partners are kept with the master switch off too (shown as 'off', never dialed or accepted)
         entries = cfg.get('host_links', [])
         with self._plock:
@@ -251,7 +265,10 @@ class LocalConverse:
         if dropped:
             logger.warning(f"Converse: {len(dropped)} host link entries are invalid and not used")
         self._close_orphans()
-        self._log_state()
+        if self._routing_ready():
+            self._log_state()
+        else:
+            self._log_pending = True        # core start: logged at the first clock tick
 
     def _log_once(self, topic: str, key: str, level: int, text: str, every: float = 600.0):
         """ A log line, repeated for the same topic/key only after `every` s or with a new text """
@@ -292,7 +309,7 @@ class LocalConverse:
     ##########################################
     # Host links: transport
     def _ensure_hostname(self):
-        if not self._engine.hostname:
+        if not self._engine.hostname and self._routing_ready():
             self._engine.hostname = ConverseEngine.name_of(self._node_call())
 
     def _own_call(self) -> str:
@@ -883,6 +900,10 @@ class LocalConverse:
         """ 1-s clock (core tasker) """
         self._engine.tick()
         try:
+            self._ensure_hostname()
+            if self._log_pending and self._routing_ready():
+                self._log_pending = False
+                self._log_state()
             self._store_learned()
             self._links_tick()
             self._track_down()
