@@ -96,7 +96,9 @@ class UserDB(tk.Toplevel):
         self._bbs_pw_type_var = tk.StringVar(self, value='OFF')
         self._bbs_pw_hint_var = tk.StringVar(self, value='')
         self._bbs_pw_type_var.trace_add('write', lambda *_: self._update_bbs_pw_hint())
-        self._bbs_pw_var = tk.StringVar(self, value='')
+        self._bbs_pw_var = tk.StringVar(self, value='')     # only a NEW password; the stored one is never shown
+        self._bbs_pw_state_var = tk.StringVar(self, value='')
+        self._bbs_pw_clear = False                           # 'Delete' pressed, applied on save
         self._stations_node_var = tk.StringVar(self)
         self._stations_bbs_var = tk.StringVar(self)
         self._stations_other_var = tk.StringVar(self)
@@ -513,8 +515,12 @@ class UserDB(tk.Toplevel):
                      state='readonly', width=8).place(x=x + 170, y=y - 2)
         ttk.Label(tab3, text=self._getTabStr('userdb_bbs_pw')).place(x=x + 290, y=y)
         ttk.Entry(tab3, textvariable=self._bbs_pw_var, show='*', width=30).place(x=x + 400, y=y - 2)
+        # G2 (BBS-28/USERDB>BBS-7): stored password only as 'set / not set', plus 'Delete'
+        ttk.Label(tab3, textvariable=self._bbs_pw_state_var).place(x=x + 400, y=y + 30)
+        ttk.Button(tab3, text=self._getTabStr('userdb_bbs_pw_clear'),
+                   command=self._clear_bbs_pw).place(x=x + 290, y=y + 28)
         # P19 SOLL-1: BAYCOM only stops guessing, not listening on the air (shown while BAYCOM is selected)
-        ttk.Label(tab3, textvariable=self._bbs_pw_hint_var, wraplength=640).place(x=x, y=y + 30)
+        ttk.Label(tab3, textvariable=self._bbs_pw_hint_var, wraplength=640).place(x=x, y=y + 65)
 
         #######################
         # TAB4
@@ -803,7 +809,9 @@ class UserDB(tk.Toplevel):
             self._login_cmd_var.set(str(self.current_ent.sys_pw_parm[2]))
             self._sys_pw_type_var.set(norm_pw_type(getattr(self.current_ent, 'sys_pw_type', ''), 'BAYCOM'))
             self._bbs_pw_type_var.set(norm_pw_type(getattr(self.current_ent, 'bbs_pw_type', '')))
-            self._bbs_pw_var.set(str(getattr(self.current_ent, 'bbs_pw', '') or ''))
+            self._bbs_pw_var.set('')
+            self._bbs_pw_clear = False
+            self._update_bbs_pw_state()
             axip = self.current_ent.AXIP
             if not axip:
                 axip = '', 0
@@ -883,18 +891,48 @@ class UserDB(tk.Toplevel):
 
     def _save_bbs_pw(self):
         """ BBS login of this user (A PW / A LO). Same rules as the BOX command ALTER: BAYCOM needs at
-            least 5 characters without blanks, else the old setting stays (review R17b S4). """
+            least 5 characters without blanks, else the old setting stays (review R17b S4).
+            G2: the field only takes a NEW password; empty keeps the stored one (its type can still change).
+            'Delete' clears the password and sets the type to OFF, like A PW OFF. """
+        if getattr(self, '_bbs_pw_clear', False):
+            self.current_ent.bbs_pw, self.current_ent.bbs_pw_type = '', 'OFF'
+            self._bbs_pw_clear = False
+            self._after_bbs_pw_save()
+            return
         raw = str(self._bbs_pw_var.get()).strip('\r\n')
-        bbs_pw = raw[:USER_PW_MAX]
+        bbs_pw = raw[:USER_PW_MAX] if raw else str(getattr(self.current_ent, 'bbs_pw', '') or '')
         pw_type = norm_pw_type(self._bbs_pw_type_var.get()) if bbs_pw else 'OFF'
         if pw_type == 'BAYCOM' and len(bbs_pw.replace(' ', '')) < BAYCOM_POSITIONS:
             WarningMsg(self._getTabStr('userdb_bbs_pw'), self._getTabStr('userdb_bbs_pw_short'))
             return
         if len(raw) > USER_PW_MAX:
             InfoMsg(self._getTabStr('userdb_bbs_pw'), self._getTabStr('userdb_bbs_pw_cut').format(USER_PW_MAX))
-            self._bbs_pw_var.set(bbs_pw)
         self.current_ent.bbs_pw = bbs_pw
         self.current_ent.bbs_pw_type = pw_type
+        self._after_bbs_pw_save()
+
+    def _after_bbs_pw_save(self):
+        """ The new password leaves the field after saving; the window only shows 'set / not set'. """
+        self._bbs_pw_var.set('')
+        if hasattr(self, '_bbs_pw_state_var'):
+            self._update_bbs_pw_state()
+
+    def _clear_bbs_pw(self):
+        """ G2 'Delete': marks the BBS password for deletion (applied on save, type becomes OFF). """
+        self._bbs_pw_clear = True
+        self._bbs_pw_var.set('')
+        self._bbs_pw_type_var.set('OFF')
+        self._update_bbs_pw_state()
+
+    def _update_bbs_pw_state(self):
+        """ G2: 'set' / 'not set' / 'will be deleted' - never the password itself. """
+        if getattr(self, '_bbs_pw_clear', False):
+            key = 'userdb_bbs_pw_state_clear'
+        elif self.current_ent is not None and getattr(self.current_ent, 'bbs_pw', ''):
+            key = 'userdb_bbs_pw_state_set'
+        else:
+            key = 'userdb_bbs_pw_state_unset'
+        self._bbs_pw_state_var.set(self._getTabStr(key))
 
     def _update_bbs_pw_hint(self):
         """ P19 SOLL-1 (DEV-Security): show the BAYCOM hint only while BAYCOM is chosen for the BBS login. """
@@ -993,6 +1031,8 @@ class UserDB(tk.Toplevel):
         self._sys_pw_type_var.set('BAYCOM')
         self._bbs_pw_type_var.set('OFF')
         self._bbs_pw_var.set('')
+        self._bbs_pw_clear = False
+        self._bbs_pw_state_var.set('')
 
     def _ok_btn_cmd(self):
         self._save_vars()

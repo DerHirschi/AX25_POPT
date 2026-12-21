@@ -741,6 +741,7 @@ _DE_EN_K7C = {
     'cfg_ow_remove_missing': ('Fehlende entfernen', 'Remove missing'),
     'cfg_ow_reading': ('Lese den 1-Wire-Bus …', 'Reading the 1-Wire bus …'),
     'cfg_ow_no_sensor': ('Kein Sensor gefunden.', 'No sensor found.'),
+    'cfg_ow_read_error': ('Bus nicht lesbar – {}', 'Bus could not be read – {}'),
     'cfg_ow_found': ('{} Sensoren gefunden (höchstens {}).', '{} sensors found (at most {}).'),
     'cfg_ow_hint': ('Die Textvariablen ($1wire-1 …) zeigen in Texten die Temperatur des Sensors. Neue Sensoren '
                     'bekommen die nächste freie Variable; nicht gefundene bleiben, bis du sie entfernst.',
@@ -874,6 +875,10 @@ _TR_K7C = {
     'cfg_ow_no_sensor': ('Geen sensor gevonden.', 'Aucun capteur trouvé.', 'Nenalezeno žádné čidlo.',
                          'Nie znaleziono czujnika.', 'Nenhum sensor encontrado.', 'Nessun sensore trovato.',
                          'Датчик не найден.', 'Датчик не знайдено.', 'Ningún sensor encontrado.'),
+    'cfg_ow_read_error': ('Bus niet leesbaar – {}', 'Bus illisible – {}', 'Sběrnici nelze číst – {}',
+                          'Nie można odczytać magistrali – {}', 'Barramento ilegível – {}',
+                          'Bus non leggibile – {}', 'Шина не читается – {}', 'Шина не читається – {}',
+                          'Bus no legible – {}'),
     'cfg_ow_found': ('{} sensoren gevonden (hoogstens {}).', '{} capteurs trouvés (au plus {}).',
                      'Nalezeno čidel: {} (nejvýše {}).', 'Znaleziono czujników: {} (najwyżej {}).',
                      '{} sensores encontrados (no máximo {}).', '{} sensori trovati (al massimo {}).',

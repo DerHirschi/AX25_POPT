@@ -3,7 +3,7 @@ import socket
 import time
 from collections import deque
 
-import serial
+from ax25.ax25_ports.serial_opt import serial, SerialException, require_serial    # pyserial optional (F5)
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
@@ -67,6 +67,7 @@ class KISSSerial(_KissStreamRx, AX25Port):
     def init(self):
         if self._loop_is_running:
             logger.info(self._logTag + "KISS Serial INIT")
+            require_serial(self._logTag)
             try:
 
                 self.device = serial.Serial(self._port_param[0],
@@ -81,36 +82,6 @@ class KISSSerial(_KissStreamRx, AX25Port):
                     self.device.dtr      = self._port_cfg.get('parm_serial_dtr',    True)
                     self.device.rts      = self._port_cfg.get('parm_serial_rts',    True)
                     self.device.xonxoff  = self._port_cfg.get('parm_serial_xonxoff',False)
-                #self.device.dtr = True
-                #self.device.rts = True
-                #self.device.xonxoff = False
-                #self.device.parity   = self._port_cfg.get('parm_serial_parity', False)
-                #self.device.stopbits = self._port_cfg.get('parm_serial_stopBit', 1)
-                """
-                True
-                True
-                False
-                N
-                1
-                """
-                #print(self.device.dtr)
-                #print(self.device.rts)
-                #print(self.device.xonxoff)
-                #print(self.device.parity)
-                #print(self.device.stopbits)
-                """
-                PARITY_NONE, PARITY_EVEN, PARITY_ODD, PARITY_MARK, PARITY_SPACE = 'N', 'E', 'O', 'M', 'S'
-                STOPBITS_ONE, STOPBITS_ONE_POINT_FIVE, STOPBITS_TWO = (1, 1.5, 2)
-                FIVEBITS, SIXBITS, SEVENBITS, EIGHTBITS = (5, 6, 7, 8)
-                
-                PARITY_NAMES = {
-                    PARITY_NONE: 'None',
-                    PARITY_EVEN: 'Even',
-                    PARITY_ODD: 'Odd',
-                    PARITY_MARK: 'Mark',
-                    PARITY_SPACE: 'Space',
-                }
-                """
 
                 self.device_is_running = True
             except Exception as e:
@@ -217,7 +188,7 @@ class KISSSerial(_KissStreamRx, AX25Port):
             except Exception:
                 to_read = 1
             data = self.device.read(to_read)
-        except serial.SerialException:
+        except SerialException:
             # There is no new data from serial port
             return None
         except Exception as e:

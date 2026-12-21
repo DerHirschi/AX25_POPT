@@ -347,15 +347,19 @@ class SecurityEngine:
 
     def login_wait(self, service: str, call: str) -> float:
         """ Seconds the login of `call` on `service` has to wait (0.0 = check the attempt now). Logins
-            reported with a call raise it (login_guard); 0.0 while the system is off. Never raises. """
+            reported with a call raise it (login_guard); 0.0 while the system is off.
+            An internal error is raised after it is counted and logged (AP-10 A2, fail closed): 0.0 would
+            switch the brake off unseen. The caller then uses its own lock (PRP: local counter, BBS: call
+            lock) or refuses the attempt - never 'no wait'. """
         if not self._cfg['enabled']:
             return 0.0
         try:
             return self.logins.wait(service, call)
         except Exception as ex:
             self.errors += 1
-            logger.error(f'Security: login_wait failed: {ex!r}')
-            return 0.0
+            log_throttled(logger, logging.ERROR, ('sec_login_wait', type(ex).__name__),
+                          f'Security: login_wait failed, the caller uses its own lock: {ex!r}')
+            raise
 
     def accept(self, service: str, ip, port_id: int = -1) -> bool:
         """ TCP servers: call right after accept(). False = close the socket at once (banned or

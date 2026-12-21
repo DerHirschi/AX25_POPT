@@ -119,6 +119,25 @@ class TestIsFinite(unittest.TestCase):
         self.assertEqual(fmt.to_display(0, 'count'), 0)
 
 
+class TestTotalsBar(_Base):
+    def test_period_totals_of_counts_have_whole_ticks(self):       # security 'bans, unbans, alerts' (PRIO 15)
+        panel = self.panel('bar', ['a', 'b'], {})
+        panel.set_data(series_set([1.0, 0.0, 1.0], [0.0, 0.0, 1.0]), None)
+        self.root.update_idletasks()
+        panel.canvas.draw()
+        ticks = panel.fig.axes[0].get_yticks()
+        self.assertTrue(all(float(t).is_integer() for t in ticks), list(ticks))
+        panel.destroy()
+
+    def test_period_totals_all_zero(self):
+        panel = self.panel('bar', ['a', 'b'], {})
+        panel.set_data(series_set([0.0, 0.0]), None)
+        self.root.update_idletasks()
+        panel.canvas.draw()
+        self.assertEqual(panel.fig.axes[0].get_ylim(), (0.0, 1.0))
+        panel.destroy()
+
+
 class TestEveryChartWithOddData(_Base):
     def test_time_charts(self):
         for ptype, refs, options in CHARTS:

@@ -488,6 +488,16 @@ class TestReviewR19(_Base):
             lb.rx.tx_wire = bytearray()
         return out
 
+    def pump_rx_answer(self, lb, timeout=10.0):
+        """ pump until the receiver answers: the check runs in a worker, which is slow on a busy machine """
+        out = b''
+        end = time.monotonic() + timeout
+        while not blocks(out) and time.monotonic() < end:
+            out += self.pump_rx(lb, n=1)
+            if not blocks(out):
+                time.sleep(0.005)
+        return out
+
     def info_block(self, **tags):
         base = dict(FILENAME='a.bin', SIZE='100', MD5='0' * 32)
         base.update(tags)
@@ -621,7 +631,7 @@ class TestReviewR19(_Base):
                 for o in range(0, len(stream), 2048):
                     lb.inject_rx(dd.build_block(dd.DATA, dd.pack_data(o, stream[o:o + 2048]), md5))
                 lb.inject_rx(dd.build_block(dd.FIN, md5=md5))
-                ans = [t for t, _m, _d in blocks(self.pump_rx(lb))]
+                ans = [t for t, _m, _d in blocks(self.pump_rx_answer(lb))]
                 self.pump_rx(lb)
             self.assertEqual(ans, [dd.FINACK] if ok else [dd.ERR], (announced, extra))
             self.assertEqual(os.path.exists(os.path.join(self.dl, 'bomb.txt')), ok)

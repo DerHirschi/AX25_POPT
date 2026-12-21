@@ -110,9 +110,12 @@ class PortSetTab:
     def _kind(self) -> str:
         return model.kind_of(self._form['choice'])
 
-    def _build_body(self):
+    def _build_body(self, sync: bool = True):
+        """ sync=False: the caller has just synced the form and set new values in it (type change);
+        a second sync would write the old widget values back over them (MESHTASTIC>TELNET-2). """
         if self._body is not None:
-            self._sync_form()
+            if sync:
+                self._sync_form()
             for view in self._telnet_views:
                 view.stop()
             self._telnet_views = []
@@ -594,7 +597,7 @@ class PortSetTab:
             model.leave_telnet(self._form, self.port_setting)      # saved Telnet port: defaults again (T10)
             if not editable:
                 self._form['baud'] = baud_text
-        self._build_body()
+        self._build_body(sync=False)        # synced above; keep the values of the new type
         self.set_need_reinit()
 
     # ================================================================== multicast (AXIP)

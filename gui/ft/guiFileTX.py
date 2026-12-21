@@ -14,6 +14,7 @@ from tkinter import ttk
 from ax25.ax25_ft.ax25FileTransfer import FileTransport
 from cfg.constant import FT_MODES
 from gui.ft import ft_view
+from gui.ft.ft_rowtip import RowTip
 from gui.ft.ft_tkfont import text_width
 from gui.guiToplevelBase import PoPTToplevel
 from gui.settings.port_settings.common import show_state
@@ -79,6 +80,8 @@ class FileSend(PoPTToplevel):
                                                    90),
                           stretch=False, anchor='e')
         self._tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        # only the file name in the list, the whole path as the row's tooltip (GUI>FILETRANSFER-2 KANN-3)
+        self._row_tip = RowTip(self._tree, self.path_of)
 
         proto = ttk.LabelFrame(main, text=self._getTabStr('ft_send_proto'), padding=(8, 6))
         proto.pack(fill=tk.X, pady=(8, 0))
@@ -133,8 +136,13 @@ class FileSend(PoPTToplevel):
         if size is None:
             show_state(self._msg, 'down', self._getTabStr('ft_send_unreadable').format(os.path.basename(path)))
             return
-        iid = self._tree.insert('', tk.END, values=(path, ft_view.fmt_size(size, self._getTabStr)))
+        iid = self._tree.insert('', tk.END, values=(os.path.basename(path) or path,
+                                                    ft_view.fmt_size(size, self._getTabStr)))
         self._files[iid] = (path, size)
+
+    def path_of(self, iid) -> str:
+        """ whole path of a row in the list ('' if there is none) """
+        return self._files.get(iid, ('', None))[0]
 
     def _remove_files(self):
         for iid in self._tree.selection():

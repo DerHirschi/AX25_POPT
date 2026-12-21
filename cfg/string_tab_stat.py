@@ -146,9 +146,54 @@ for _key, (_de, _en, _nl) in _S5.items():
     _DE_EN[_key] = (_de, _en)
     _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)
 
+# MCast: the other eight languages (FR, CZ, PL, PT, IT, RU, UA, ESP), DEV-Multicast (PRIO 7, M4 texts)
+_MCAST_TR = {
+    'stat_area_mcast': ('Serveur MCast', 'Server MCast', 'Serwer MCast', 'Servidor MCast', 'Server MCast',
+                        'Сервер MCast', 'Сервер MCast', 'Servidor MCast'),
+    'stat_mcast_no_server': ('pas de serveur MCast', 'žádný server MCast', 'brak serwera MCast',
+                             'sem servidor MCast', 'nessun server MCast', 'нет сервера MCast',
+                             'немає сервера MCast', 'sin servidor MCast'),
+    'stat_mcast_inactive': ('Serveur MCast inactif (aucune station avec le type CLI MCAST)',
+                            'Server MCast neaktivní (žádná stanice s typem CLI MCAST)',
+                            'Serwer MCast nieaktywny (brak stacji z typem CLI MCAST)',
+                            'Servidor MCast inativo (nenhuma estação com tipo CLI MCAST)',
+                            'Server MCast inattivo (nessuna stazione con tipo CLI MCAST)',
+                            'Сервер MCast неактивен (нет станции с типом CLI MCAST)',
+                            'Сервер MCast неактивний (немає станції з типом CLI MCAST)',
+                            'Servidor MCast inactivo (ninguna estación con tipo CLI MCAST)'),
+    'stat_v_mcast_overview': ("Vue d'ensemble", 'Přehled', 'Przegląd', 'Visão geral', 'Panoramica', 'Обзор',
+                              'Огляд', 'Resumen'),
+    'stat_t_mcast_channels': ('Canaux', 'Kanály', 'Kanały', 'Canais', 'Canali', 'Каналы', 'Канали', 'Canales'),
+    'stat_c_mcast_ch': ('Canal', 'Kanál', 'Kanał', 'Canal', 'Canale', 'Канал', 'Канал', 'Canal'),
+    'stat_c_mcast_name': ('Nom', 'Název', 'Nazwa', 'Nome', 'Nome', 'Название', 'Назва', 'Nombre'),
+    'stat_c_mcast_active': ('Actif', 'Aktivní', 'Aktywny', 'Ativo', 'Attivo', 'Активно', 'Активно', 'Activo'),
+    'stat_c_mcast_private': ('Privé', 'Soukromý', 'Prywatny', 'Privado', 'Privato', 'Приватный', 'Приватний',
+                             'Privado'),
+    'stat_c_mcast_rx_feed': ('Station propre/écho RX', 'Vlastní stanice/RX echo', 'Własna stacja/echo RX',
+                             'Estação própria/eco RX', 'Stazione propria/eco RX', 'Своя станция/RX-эхо',
+                             'Власна станція/RX-ехо', 'Estación propia/eco RX'),
+    'stat_c_mcast_call': ('Indicatif', 'Značka', 'Znak', 'Indicativo', 'Nominativo', 'Позывной', 'Позивний',
+                          'Indicativo'),
+    'stat_c_mcast_idle': ('Entendu il y a', 'Naposledy slyšen před', 'Ostatnio słyszany', 'Ouvido há',
+                          'Ultimo ascolto', 'Последний раз слышен', 'Востаннє чути', 'Oído hace'),
+    'stat_c_mcast_fixed': ('Adresse fixe', 'Pevná adresa', 'Stały adres', 'Endereço fixo', 'Indirizzo fisso',
+                           'Фиксированный адрес', 'Фіксована адреса', 'Dirección fija'),
+    'stat_c_mcast_host': ('Hôte (masqué)', 'Host (maskovaný)', 'Host (zamaskowany)', 'Host (mascarado)',
+                          'Host (mascherato)', 'Хост (скрыт)', 'Хост (приховано)', 'Host (enmascarado)'),
+    'stat_k_mcast_members_active': ('Membres actifs', 'Aktivní členové', 'Aktywni członkowie', 'Membros ativos',
+                                    'Membri attivi', 'Активные участники', 'Активні учасники',
+                                    'Miembros activos'),
+    'stat_k_mcast_learned': ('Stations apprises', 'Naučené stanice', 'Poznane stacje', 'Estações aprendidas',
+                             'Stazioni apprese', 'Запомненные станции', "Запам'ятовані станції",
+                             'Estaciones aprendidas'),
+}
+_MCAST_MEMBERS = ('Membres', 'Členové', 'Członkowie', 'Membros', 'Membri', 'Участники', 'Учасники', 'Miembros')
+for _key in ('stat_v_mcast_members', 'stat_t_mcast_members', 'stat_c_mcast_members', 'stat_k_mcast_members'):
+    _MCAST_TR[_key] = _MCAST_MEMBERS
+
 for _key, (_de, _en, _nl) in _MCAST.items():
     _DE_EN[_key] = (_de, _en)
-    _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)
+    _TR_STAT.setdefault(_key, (_nl,) + _MCAST_TR.get(_key, (_en,) * 8))
 
 
 # DEV-NetRom: statistics provider 'routing' (core/routing/stat_provider.py, link round trip graph)

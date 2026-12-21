@@ -279,6 +279,26 @@ class TestProviderTexts(unittest.TestCase):
             for lang in (0, 1, 2):
                 self.assertTrue(row[lang], (key, lang))
 
+    # (key, language index) whose correct translation is the English word (loan words such as 'Host');
+    # list them here instead of choosing another word (DEV-Statistik, STATISTIK>MULTICAST-5)
+    SAME_AS_EN = frozenset()
+
+    def test_all_languages_translated(self):
+        """ PRIO 7 (M4 texts): every language of STR_TABLE has its own text, none falls back to English
+            (index 1) unless listed in SAME_AS_EN. Order DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP. """
+        from cfg.string_tab import STR_TABLE
+        from cfg.string_tab_stat import _MCAST
+        self.assertGreaterEqual(len(_MCAST), 20)
+        self.assertTrue(self._used_keys() <= set(_MCAST) | {'stat_area_mcast'})
+        for key in sorted(_MCAST):
+            row = STR_TABLE[key]
+            self.assertEqual(len(row), 11, key)
+            for lang in range(len(row)):
+                self.assertTrue(str(row[lang]).strip(), (key, lang))
+            for lang in range(2, len(row)):
+                if (key, lang) not in self.SAME_AS_EN:
+                    self.assertNotEqual(row[lang], row[1], (key, lang))
+
 
 class TestTkFree(unittest.TestCase):
     def test_provider_import_without_tk(self):
