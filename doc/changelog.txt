@@ -20,7 +20,15 @@ Neu:
   Alarm, Port ausgefallen/wieder da, Security-Alarm, PoPT gestartet/beendet laufen über eine gemeinsame
   Schnittstelle. Gleiche Meldungen innerhalb von 60 s werden zu einer zusammengefasst. Standard: aus, und ohne
   fremde Rufzeichen oder Texte (nur „Sysop-Glocke auf Kanal 3“); Details nur nach Einstellung. Erstes Ziel ist
-  das Log. Einstellung vorerst nur in der Konfiguration (Abschnitt notify) bzw. ohne GUI per Konsole.
+  das Log. Einstellung im neuen Reiter Einstellungen › Benachrichtigungen oder ohne GUI per Konsole.
+- Einstellungen › Benachrichtigungen (neu):
+  - Hauptschalter, Zeitfenster für gleiche Meldungen und eine Tabelle „Ereignis × Ziel“ (Log, Telegram).
+  - „Details senden“ je Ziel; ab Werk beim Log an, bei Telegram aus. Für Telegram nur nach Rückfrage.
+  - Telegram: Bot-Token (wird nie angezeigt, nur „gesetzt“; neu eingeben in verdecktem Feld, Löschen mit
+    Rückfrage), Chat-IDs (ungültige Einträge werden gemeldet, nicht still verworfen), /status beantworten.
+  - Testmeldung an alle eingeschalteten Ziele; der Knopf ist gesperrt, bis die Änderungen gespeichert sind.
+    Darunter steht der Zustand je Ziel (bereit, kein gültiger Token, keine Chat-ID …) und die Zähler.
+  - Nur lokal einstellbar, nie per Fernwartung. Änderungen gelten beim Speichern sofort.
 - Telegram (Stufe 1): Benachrichtigungen an erlaubte Chats und /status (Kurzbericht). Der Bot verbindet nur nach
   außen (kein offener Port). Einrichten ohne GUI: PoPT.py --notify-telegram CHAT_ID (fragt den Bot-Token ohne
   Echo; für Skripte --password-stdin), --notify on|off, --notify-test. Der Token steht nie im Log und wird nur
