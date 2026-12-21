@@ -798,6 +798,9 @@ Neu:
   seit 2025 auskommentierte Punkt „FWD Starten“ (Reverse-Forward im aktuellen Kanal) kommt nicht zurück: Den
   Reverse startet PoPT bei verbundenen Partnern selbst.
 Fixes:
+- Log: Ein PoPT ohne GUI (headless) schrieb bei Fern-Monitor-Daten über PRP etwa einmal pro Sekunde den
+  Fehler „Attribute Error handle_remote_monitor_rx: self._gui.“. Ohne GUI werden diese Daten jetzt still
+  verworfen (höchstens eine gedrosselte DEBUG-Zeile). Gleiches gilt für PRP-Antworten.
 - Einstellungen › Port: Der Reiter eines Ports wuchs nicht mit dem Fenster. Der Inhalt war bei etwa 430 px
   abgeschnitten, ohne Scrollbalken; bei langen Porttypen wie DIREWOLF, AGWPE oder KISS fehlten unten z. B.
   „Programm (Dire Wolf)“ und „Zustand und Log“. Jetzt füllt der Reiter das Fenster und rollt senkrecht
