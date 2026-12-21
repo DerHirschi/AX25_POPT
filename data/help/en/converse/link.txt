@@ -1,0 +1,8 @@
+# PoPT converse help (link, en) - /help in the converse, lines <= 79 chars
+@short host links of this or another host
+@syntax /links [@host]
+Table like TNN: host, state, quality, revision, since, next try,
+tries, queue, RX, TX. /links @host asks another host for its table.
+@sysop
+Sysops also see call, port and digis. Partners are set up at the
+node prompt with CONV C.

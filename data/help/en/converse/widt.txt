@@ -1,0 +1,4 @@
+# PoPT converse help (widt, en) - /help in the converse, lines <= 79 chars
+@short width of your terminal for long lines
+@syntax /width [columns]
+Without a number: the current width.

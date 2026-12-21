@@ -58,6 +58,7 @@ class MeshPortBase(AX25Port):
     is_mesh_port = True
     port_kind = 'MESH'
     backend_name = 'Mesh'
+    driver_kind = ''                # Meshtastic: 'library' | 'builtin' (property of the subclass)
     cfg_key = ''                    # port config key of the backend dict (e.g. 'parm_meshtastic')
     max_payload = codec.MESHTASTIC_MAX_PAYLOAD
     text_chunk = BRIDGE_CHUNK       # bytes per chat text packet
@@ -205,6 +206,13 @@ class MeshPortBase(AX25Port):
         result = dict(link.status()) if link is not None else dict(state='stopped')
         result.update(self.mesh_stats)
         result['backend'] = self.backend_name
+        result['driver'] = self.driver_kind
+        device_status = getattr(self._driver, 'device_status', None)
+        if callable(device_status):
+            try:
+                result.update({f'dev_{key}': value for key, value in device_status().items()})
+            except Exception as ex:
+                logger.debug(f'Port {self.port_id}: {self.backend_name}: device status: {ex!r}')
         result['nodes'] = len(self._nodes)
         bridge = self.bridge
         if bridge is not None:

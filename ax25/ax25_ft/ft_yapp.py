@@ -18,7 +18,8 @@ Tk-free, no IO: YappEngine drives the state tables of the spec and talks to a ho
     host.tx_seek(offset) -> bool            resume: skip offset bytes from the start
   RX:
     host.rx_accept() -> str                 '' = may send, else reason for NR (policy)
-    host.rx_open(name, size, date, resume) -> (reason, offset)     reason '' = open; offset > 0 = resumed
+    host.rx_open(name, size, date, resume) -> (reason, offset)     reason '' = open; offset > 0 = resumed;
+                                            reason None = the operator is asked (ft_ask): state RA, tick asks again
     host.rx_write(data) -> bool
     host.rx_finish() -> bool                EF: complete file (size check, rename); False: incomplete -> CN
     host.rx_close()                         stop, partial file stays
@@ -197,6 +198,7 @@ class YappEngine:
         self.refused = ''               # NR reason of the peer / our NR reason
         self.cancelled = ''             # 'peer' / 'local' + reason
         self.files_done = 0             # RX: files completed in this transfer
+        self._pending_hd = None         # RX: header payload while the operator is asked (state RA)
         self._idle = 0.0
         self._last = None
         self._si_tries = 0
@@ -252,6 +254,10 @@ class YappEngine:
             self._touch()               # our own packet not out yet: the peer can not answer
         if self.tx and self.state == 'SD':
             self._send_window()
+            return
+        if self.state == 'RA' and self._pending_hd is not None:
+            self._touch()               # we decide, not the peer: no timeout
+            self._rx_header(self._pending_hd)
             return
         limit = min(self.timeout_s or CW_TIMEOUT, CW_TIMEOUT) if self.state == 'CW' else self.timeout_s
         if limit and self._idle > limit:
@@ -416,6 +422,8 @@ class YappEngine:
             else:
                 return False
             return True
+        if st == 'RA':
+            return code in ('HD', 'SI')     # the sender repeats while the operator decides
         if st == 'RD':
             if code == 'DT':
                 data, ok = payload
@@ -454,6 +462,12 @@ class YappEngine:
         except UnicodeDecodeError:
             name = raw_name.decode('latin-1')
         reason, offset = self.host.rx_open(name, size, date, bool(date))
+        if reason is None:
+            # accept question open (ft_ask): no answer to HD yet, tick opens again (state RA)
+            self._pending_hd = payload
+            self.state = 'RA'
+            return
+        self._pending_hd = None
         if reason:
             self.refused = reason
             self._send(enc_nr(reason))

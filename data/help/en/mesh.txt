@@ -1,5 +1,5 @@
 # PoPT CLI help (mesh, en) - lines <= 79 characters, see data/help/README.txt
-@short Mesh chat (Sysop)
+@short Mesh chat (sysop)
 @syntax MESH
 @syntax MESH <port>
 @syntax MESH <port> S <text>

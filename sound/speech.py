@@ -74,6 +74,7 @@ class LocalSpeech:
             kwargs = {}
             if self._platform.startswith('win'):
                 kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            proc = None
             try:
                 proc = subprocess.Popen([exe, *args],
                                         stdin=subprocess.PIPE,
@@ -85,6 +86,8 @@ class LocalSpeech:
             except OSError as ex:
                 self._broken.add(prog)
                 logger.debug(f"Sound: {prog} failed: {ex!r}")
+                if proc is not None:
+                    _ProcHandle(proc).stop()     # started, but stdin failed: end and reap it
                 continue
             return _ProcHandle(proc)
         if not self._warned:

@@ -1,0 +1,3 @@
+# PoPT converse help (vers, en) - /help in the converse, lines <= 79 chars
+@short version of this converse
+@syntax /version

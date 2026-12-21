@@ -14,7 +14,7 @@ from cfg.logger_config import logger
 
 MONITOR_QUEUE = 512             # frames waiting for the port thread (oldest dropped)
 
-TF_U_TYPES = ('UI', 'DM', 'SABM', 'DISC', 'UA', 'FRMR')
+TF_U_TYPES = ('UI', 'DM', 'SABM', 'DISC', 'UA', 'FRMR', 'SABME')     # SABME: [PoPT] EAX.25, TF 2.7 shows ?6F/?7F
 TF_S_TYPES = ('RR', 'RNR', 'REJ')
 
 

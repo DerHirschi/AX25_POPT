@@ -88,6 +88,22 @@ def getNew_port_cfg():
         # Managed program behind a KISSTCP port ("Direwolf-Port"): instance name in
         # the 'ext_process' config, '' = none (core/ext_process/port_link.py)
         parm_ext_instance = '',
+        # TNC2 emulator (port type TNC2-EMU): ax25/ax25_ports/tnc_emu/config.py
+        parm_tnc2emu = {},
+        # EAX.25 (modulo 128), ax25/ax25_l3/eax_config.py: 'off' | 'accept' | 'try' | 'only'
+        parm_eax_mode           = 'accept',
+        parm_eax_maxframe       = 32,       # window at modulo 128, 1..63
+        parm_eax_fallback_tries = 2,        # 'try': SABME tries before SABM
+        parm_eax_dm_fallback    = True,     # 'try': DM on SABME -> SABM at once
+        parm_eax_burst_max_s    = 10.0,     # longest I-frame block on air, seconds
+        parm_eax_xid            = True,     # own XID after UA on links set up with SABME
+        # DAMA slave (PLAN_PROTOKOLL P7, ax25/ax25_ports/dama_slave.py; N21: off by default)
+        parm_dama_slave_mode    = 'off',    # 'off' / 'fixed' (only parm_dama_masters) / 'auto'
+        parm_dama_masters       = [],       # calls with SSID, first = preferred
+        parm_dama_min_frames    = 3,        # a master needs this many DAMA frames ...
+        parm_dama_window_s      = 60.0,     # ... within this time (and must have answered us)
+        parm_dama_lost_s        = 120.0,    # no frame for this long: back to CSMA / next master
+        parm_dama_back_s        = 300.0,    # back to a more preferred master after this time
     )
 
 #######################################
@@ -554,6 +570,13 @@ def getNew_mcast_channel_cfg(channel_id: int):
         ch_members=[],
         ch_rx_feed=False,               # feed own station/RX-Echo into the channel (DEV-Multicast M3)
     )
+#####################################################
+# Shutdown (DEV-Core PRIO 34, core/shutdown_disconnect.py reads it, clamps 0..120)
+def getNew_shutdown_cfg():
+    return dict(
+        disconnect_timeout=10,          # s: soft disconnect of all links, then hard; 0 = hard at once
+    )
+
 #####################################################
 # 1Wire
 def getNew_1wire_cfg():

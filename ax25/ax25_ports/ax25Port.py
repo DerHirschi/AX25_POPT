@@ -18,10 +18,14 @@ from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
 from core.security import get_security
+from ax25.ax25_ports.dama_slave import DamaSlavePortMixin
 from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, RX_NEW, RX_COPY, GROUP_CHANGE_LOCK,
                                         HAND_BACK_CHECK_S)
 
 GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary's thread
+LOOP_SLEEP_S = 0.001       # port loop pause while frames come and go
+LOOP_IDLE_ROUNDS = 50      # after this many rounds without RX/TX ...
+LOOP_IDLE_SLEEP_S = 0.01   # ... the pause grows: idle CPU of a port 6 % -> ~1 % (CLEANUP>AX25-2)
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
 GROUP_MON_SLACK    = 500    # trimmed in steps (no copy of the whole list per frame, B10)
 
@@ -32,7 +36,7 @@ _TNN_STATE_NAMES = {
 }
 
 
-class AX25Port(object):
+class AX25Port(DamaSlavePortMixin):
     def __init__(self, port_id: int, popt_handler):
         self._logTag = f"Port {port_id}: "
         #self.port_w_dog = time.time()   # Debuging
@@ -96,6 +100,7 @@ class AX25Port(object):
         self._group_tx_lock         = threading.RLock()
         # Primary: new frames received by other members; L2 work only in the primary's thread (B4)
         self._group_rx_queue        = deque(maxlen=GROUP_RX_QUEUE_MAX)
+        self._disco_requests        = deque()   # (conn, hard) from other threads, done in the port loop
         self.dualPort_monitor_buf   = []   # Prim: [[prim entry, other entry], ...]; under dualPort_monitor_lock
         self.dualPort_monitor_lock  = threading.Lock()
         """ MCast Server """
@@ -103,6 +108,8 @@ class AX25Port(object):
         """ Block incoming Connections """
         # Blocking incoming connection until PoPT Init is Done...
         self._block_incoming_conn   = 1     # 0 = no_blocking, 1 = ignore, 2 = reject, 3 = reject w msg.
+        # DAMA slave (PLAN_PROTOKOLL P7, ax25/ax25_ports/dama_slave.py): off unless parm_dama_slave_mode is set
+        self._dama_init(own_calls=lambda: POPT_CFG.get_stationCalls_fm_port(self.port_id))
         ##############
         # AXIP VARs
         # self.axip_anti_spam = {}
@@ -226,6 +233,7 @@ class AX25Port(object):
         """ Main RX-Handler """
         # print(ax25_frame.get_frame_conf())
         self._reset_ft_wait_timer(ax25_frame)
+        self._dama_rx(ax25_frame)
         # Monitor / MH / Port-Statistic
         # self._gui_monitor(ax25frame=ax25_frame, tx=False)
         isUI = False
@@ -404,8 +412,8 @@ class AX25Port(object):
             if self._rx_conn_handler(ax25_frame=ax25_frame):
                 return True
             return self._rx_new_conn_handler(ax25_frame=ax25_frame, digi_call=node_call)
-        if ax25_frame.ctl_byte.flag != 'SABM':
-            return False
+        if ax25_frame.ctl_byte.flag not in ('SABM', 'SABME'):
+            return False                # SABME (EAX.25) opens a routed link like SABM (PLAN_PROTOKOLL P3f)
         try:
             route = engine.digi_route(next_call)
         except Exception as ex:
@@ -535,10 +543,37 @@ class AX25Port(object):
             uid = str(ax25_frame.addr_uid)
             if uid not in self.connections.keys():
                 if not self._block_incoming_conn:
+                    app_binder = None
+                    if alias_of and self._is_tnc_station(alias_of):
+                        # routing alias onto a TNC2-EMU station: no unbound link without CLI (review R21a NIT-3)
+                        LOG_BOOK.info(f"*** Connection rejected (alias {ax25_frame.to_call.call_str} -> TNC2-EMU "
+                                      f"station {alias_of})! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
+                        self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                        return True
+                    if not alias_of and self._is_tnc_station(ax25_frame.to_call.call_str):
+                        # TNC2-EMU (DEV-TNC): the emulator takes the link or it is refused at once
+                        from ax25.ax25_ports.tnc_emu.core_adapter import claim_incoming
+                        app_binder = claim_incoming(self.port_id, ax25_frame.to_call.call_str,
+                                                    ax25_frame.from_call.call_str,
+                                                    [c.call_str for c in ax25_frame.via_calls])
+                        if app_binder is None:
+                            LOG_BOOK.info(f"*** Connection rejected (TNC2-EMU busy)! Port: {self.port_id}, "
+                                          f"Call: {ax25_frame.from_call.call}")
+                            self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                            return True
                     try:
                         self.connections[uid] = AX25Conn(ax25_frame, port=self, stat_cfg_alias_of=alias_of)
                     except ConnectionError:
+                        if app_binder is not None:
+                            app_binder.attach_failed()      # slot and channel back (review R19f TNC-S2)
                         return False
+                    if app_binder is not None and not app_binder.attach(self.connections[uid]):
+                        # not bound (e.g. the constructor took an L3 link): the emulator gives the channel
+                        # back, the link ends - it must not run unbound under the CLI type TNC
+                        logger.warning(f"Port {self.port_id}: TNC2-EMU: link {ax25_frame.from_call.call_str} "
+                                       f"could not be bound, disconnecting")
+                        app_binder.attach_failed()
+                        self.connections[uid].conn_disco()
                     if digi_call:
                         # connect arrived via our node call (FlexNet): replies carry it as repeated
                         self.connections[uid].digi_call = digi_call
@@ -557,6 +592,12 @@ class AX25Port(object):
                     self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
                     return True
         return False
+
+    @staticmethod
+    def _is_tnc_station(call_str: str) -> bool:
+        from cfg.constant import CLI_TYP_TNC
+        stat_cfg = POPT_CFG.get_stat_CFG_fm_call(call_str) or {}
+        return stat_cfg.get('stat_parm_cli', '') == CLI_TYP_TNC
 
     def _report_call_blocked(self, ax25_frame, block_state: int):
         """ Call block list hit -> security statistics (core/security, PLAN_SECURITY 2.8) """
@@ -868,7 +909,7 @@ class AX25Port(object):
         ax25frame_conf['port_id']   = int(self.port_id)
         # self._update_routingTab(ax25frame_conf)
         ax25frame.group_rx = RX_NEW
-        if not self._rx_dualPort_handler(ax25_frame=ax25frame):
+        if not self._rx_dualPort_handler(ax25_frame=ax25frame, frame_conf=ax25frame_conf):
             self._update_monitor(ax25frame=ax25frame, tx=False)
             self._mh_input(ax25frame_conf, tx=False)
             if hasattr(self._mcast_server, 'mcast_update_member_ip'):
@@ -880,13 +921,15 @@ class AX25Port(object):
             # port group: a copy or our own echo is no new frame for RX-Echo (§2.7, review R16 S8)
             self._rx_echo(ax25_frame=ax25frame)
 
-    def _rx_dualPort_handler(self, ax25_frame):
+    def _rx_dualPort_handler(self, ax25_frame, frame_conf=None):
         """ Port group member received a frame: copy/echo filter of the group (N members), then the
-        primary processes it. True: handled here (also when dropped). """
+        primary processes it. True: handled here (also when dropped).
+        frame_conf: get_frame_conf() of the frame if the caller has it already (built once per frame) """
         group = getattr(self, 'port_group', None)
         if group is None or self.dualPort_primaryPort is None:
             return False
-        result = group.rx_in(bytes(ax25_frame.data_bytes), self.port_id, call=self._group_heard_call(ax25_frame))
+        result = group.rx_in(bytes(ax25_frame.data_bytes), self.port_id, call=self._group_heard_call(ax25_frame),
+                             airtime_s=self._group_airtime(ax25_frame))
         ax25_frame.group_rx = result
         if result not in (RX_NEW, RX_COPY):
             # own TX heard back (echo) or not a member
@@ -896,7 +939,7 @@ class AX25Port(object):
             self._dualPort_monitor_input(ax25frame=ax25_frame, tx=False, double=True)
             # Port statistic only: the copy was on this channel, but it is not a new frame for the
             # MH list (before: packets/bytes counted twice, ent.port = port of the LATER copy, B5)
-            ax25frame_conf = ax25_frame.get_frame_conf()
+            ax25frame_conf = frame_conf if frame_conf is not None else ax25_frame.get_frame_conf()
             self._mh_input(ax25frame_conf, tx=False, copy=True)
             return True
         # Monitor
@@ -904,11 +947,14 @@ class AX25Port(object):
         # DualPort Monitor
         self._dualPort_monitor_input(ax25frame=ax25_frame, tx=False)
         # MH / Port-Statistic
-        ax25frame_conf = ax25_frame.get_frame_conf()
+        ax25frame_conf = frame_conf if frame_conf is not None else ax25_frame.get_frame_conf()
         self._mh_input(ax25frame_conf, tx=False)
         primary = self.dualPort_primaryPort
         if primary is self:
-            primary.rx_handler(ax25_frame)
+            # behind the frames other members heard before (their queue): L2 must see the order of the
+            # air, else a later frame heard here first overtakes an earlier one from a member -> REJ
+            primary._group_rx_queue.append(ax25_frame)
+            primary._group_rx_drain()
         else:
             # B4: connections, digi and pipes of the group live on the primary: no L2 work from
             # this member's thread, the primary takes the frame in its own loop (_task_Port)
@@ -1021,6 +1067,9 @@ class AX25Port(object):
         """All Connections"""
         if self._tx_connection_buf():
             return True
+        if not self._dama_others_may_send():
+            """ DAMA slave: pipe, UI/beacons, digi, RX echo wait for a poll of our master """
+            return False
         """Pipe-Tool"""
         if self._tx_pipe_buf():
             return True
@@ -1041,6 +1090,8 @@ class AX25Port(object):
                 continue
             snd_buf = list(conn.tx_buf_ctl) + list(conn.tx_buf_2send)
             if not snd_buf:
+                continue
+            if not self._dama_may_send(conn, snd_buf):
                 continue
             # TODO Buffer handling in ax25Conn
             conn.tx_buf_ctl = []
@@ -1262,12 +1313,13 @@ class AX25Port(object):
 
     def get_dualPort_txPort(self, call=''):
         """ Member that sends to call (next hop): PortGroup.choose_tx (§2.5, D2) """
-        if not self.check_dualPort():
+        # read once: a member closing in another thread sets these to None/{} (review R17b TOCTOU)
+        group, ports, primary = self.port_group, self.portGroup_ports, self.dualPort_primaryPort
+        if group is None or primary is None:
             return self
-        port_id, _reason = self.port_group.choose_tx(call, busy=self._group_link_busy(call))
-        port = self.portGroup_ports.get(port_id)
+        port_id, _reason = group.choose_tx(call, busy=self._group_link_busy(call))
+        port = ports.get(port_id)
         if port is None or not port._group_port_running():
-            primary = self.dualPort_primaryPort
             # a closing primary is no target either: its hold queue would never be sent (R17 nit)
             return primary if primary is not None and primary._group_port_running() else self
         return port
@@ -1472,6 +1524,45 @@ class AX25Port(object):
                 del self.connections[conn_uid]
                 return
 
+    def request_disco(self, conn, hard=False):
+        """ Disconnect conn from another thread (shutdown/reinit step, PRIO 34): done in the port loop.
+        soft: conn_disco() once - send what is queued, then DISC (T1/N2), the link leaves port.connections
+        with UA/DM or after N2. hard: DISC once without waiting; the link leaves at once, also with lines
+        not yet shown in the QSO window. Without a running port loop it is done here. """
+        if not getattr(self, '_loop_is_running', False):
+            self._disco_now(conn, hard)
+            return
+        self._disco_requests.append((conn, bool(hard)))
+        if not getattr(self, '_loop_is_running', False):
+            # the loop ended between the check and the append: nobody else takes it (review R22a)
+            self._disco_drain()
+
+    def _disco_drain(self):
+        queue = self._disco_requests
+        while queue:
+            conn, hard = queue.popleft()
+            try:
+                self._disco_now(conn, hard)
+            except Exception as ex:
+                logger.error(f"Port {self.port_id}: disconnect of {getattr(conn, 'uid', '?')} failed: {ex!r}",
+                             exc_info=True)
+
+    def _disco_now(self, conn, hard):
+        if getattr(conn, 'uid', None) not in self.connections:
+            return
+        if not hard:
+            if not getattr(conn, '_await_disco', False) and conn.l3_state_id != 4:
+                conn.conn_disco()       # once only: a second call would be the hard one
+            return
+        conn.cleanup_force = True
+        if conn.l3_state_id not in (2, 4) and not getattr(conn, '_await_disco', False):
+            conn.conn_disco()
+        conn.conn_disco()               # DISC once, state 1 -> conn_cleanup
+        if not getattr(self, '_loop_is_running', False):
+            # nobody sends the DISC any more: do not keep the link for it
+            conn.tx_buf_ctl = []
+            conn.conn_cleanup()
+
     def disco_all_conns(self):
         for uid, conn in dict(self.connections).items():
             conn: AX25Conn
@@ -1542,6 +1633,16 @@ class AX25Port(object):
             self._unProto_buf.buffer_write(frame)
             return True
 
+    def send_app_frame(self, frame) -> bool:
+        """ Ready frame of an application for this port (TNC2-EMU KISS bridge, DEV-TNC PRIO 29):
+        goes out on the TX path of the UI frames (port loop: CSMA, DAMA, port group, monitor).
+        frame: decoded AX25Frame with data_bytes; the caller has checked the sender.
+        Thread: any (ListBuffer is locked). False: port not running. """
+        if not self._loop_is_running or not self.device_is_running or not getattr(frame, 'data_bytes', b''):
+            return False
+        self._unProto_buf.buffer_write(frame)
+        return True
+
     def send_DM_frame(self, ax25_frame_cfg: dict):
         vias = list(ax25_frame_cfg.get('via_calls_str', []))
         vias.reverse()
@@ -1599,12 +1700,15 @@ class AX25Port(object):
         self.ende = True
 
     def _port_loop(self):
+        idle = 0
         while self._loop_is_running:
             self._loop_watchdog = time.time()
+            active = False
             try:
                 buf: RxBuf = self._rx()
                 if buf and buf.raw_data:
                     self._process_rx_buf(buf)
+                    active = True
             except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
                 # the exceptions do not log themselves any more: one line here; when the port is
                 # being closed (loop flag already off) the device error is expected -> DEBUG
@@ -1617,7 +1721,7 @@ class AX25Port(object):
             self._task_Port()
             if time.monotonic() > self._TXD:
                 try:
-                    self._tx_handler()
+                    active = bool(self._tx_handler()) or active
                 except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
                     if self._loop_is_running:
                         logger.error(f"Port {self.port_id}: port loop stopped (TX): {ex}")
@@ -1625,17 +1729,28 @@ class AX25Port(object):
                 except Exception as ex:
                     # before: the port thread ended without close() (review R16 S2)
                     logger.error(f"Port {self.port_id}: TX handler failed: {ex!r}", exc_info=True)
-            time.sleep(0.001)
+            # idle: a longer pause (TX from other threads waits at most LOOP_IDLE_SLEEP_S, << TXD)
+            idle = 0 if active else idle + 1
+            time.sleep(LOOP_SLEEP_S if idle < LOOP_IDLE_ROUNDS else LOOP_IDLE_SLEEP_S)
+        if getattr(self, '_disco_requests', None):
+            # requests queued while the loop ended: done here, not left behind (review R22a)
+            self._disco_drain()
 
     ##########################################################
     # Port/Connection Tasker
     def _task_Port(self):
         """ Execute Port related Cronjob like Beacon sending"""
+        if getattr(self, '_disco_requests', None):
+            self._disco_drain()
         if self._group_rx_queue:
             """ Port group: frames received by the other members (B4) """
             self._group_rx_drain()
         if self.port_group is not None:
-            self._group_hand_back()
+            try:
+                self._group_hand_back()
+            except Exception as ex:
+                # the port loop goes on, the group stays on the stand-in (review R17b)
+                logger.error(f"Port {self.port_id}: port group hand back failed: {ex!r}", exc_info=True)
         self._task_connections()
         self._digi_task()
         """ Multi Channel TNC """

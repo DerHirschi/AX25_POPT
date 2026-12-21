@@ -5,7 +5,7 @@ size and take the colours of the active theme (fg = text colour, accent = highli
 draw_icon(canvas, name, x, y, size, fg, accent) draws picture `name` into the square with the
 top left corner (x, y). Unknown names draw a neutral dot, so a new wizard never breaks the window.
 Names: station, tnc, modem, internet, later, language, network, preview, done, fail, info, warn,
-telnet, kernel, port.
+telnet, kernel, port, beacon, text, clock.
 """
 import math
 
@@ -189,9 +189,54 @@ def _port(c, x, y, s, fg, ac):
     c.create_line(x + s * 0.70, y + s * 0.20, x + s * 0.90, y + s * 0.20, fill=ac, width=w + 1)
 
 
+def _beacon(c, x, y, s, fg, ac):
+    w = _w(s)
+    # small mast (left) sending a text bubble (right) again and again (waves)
+    mx, top, foot = x + s * 0.22, y + s * 0.40, y + s * 0.92
+    c.create_line(mx, top, x + s * 0.10, foot, fill=fg, width=w)
+    c.create_line(mx, top, x + s * 0.34, foot, fill=fg, width=w)
+    c.create_line(x + s * 0.15, y + s * 0.70, x + s * 0.29, y + s * 0.70, fill=fg, width=max(1, w - 1))
+    c.create_oval(mx - s * 0.04, top - s * 0.04, mx + s * 0.04, top + s * 0.04, fill=ac, outline=ac)
+    for r in (0.12, 0.20):
+        rr = s * r
+        c.create_arc(mx - rr, top - rr, mx + rr, top + rr, start=-30, extent=60, style='arc', outline=ac, width=w)
+    # bubble with text lines
+    bx0, by0, bx1, by1 = x + s * 0.46, y + s * 0.10, x + s * 0.94, y + s * 0.52
+    c.create_rectangle(bx0, by0, bx1, by1, outline=fg, width=w)
+    c.create_polygon(bx0 + s * 0.06, by1, bx0 + s * 0.16, by1, bx0 - s * 0.02, by1 + s * 0.12,
+                     outline=fg, fill='', width=w)
+    for i, ln in enumerate((0.36, 0.28, 0.32)):
+        yy = by0 + s * (0.10 + i * 0.10)
+        c.create_line(bx0 + s * 0.06, yy, bx0 + s * (0.06 + ln), yy, fill=ac, width=w + 1)
+
+
+def _text(c, x, y, s, fg, ac):
+    w = _w(s)
+    # sheet with lines and a '$' (variables)
+    c.create_rectangle(x + s * 0.18, y + s * 0.08, x + s * 0.78, y + s * 0.92, outline=fg, width=w)
+    for i in range(5):
+        yy = y + s * (0.24 + i * 0.12)
+        c.create_line(x + s * 0.28, yy, x + s * (0.68 if i % 2 == 0 else 0.56), yy, fill=fg, width=w)
+    c.create_oval(x + s * 0.56, y + s * 0.60, x + s * 0.92, y + s * 0.96, fill=ac, outline=ac)
+    c.create_text(x + s * 0.74, y + s * 0.78, text='$', fill='white',
+                  font=('TkDefaultFont', max(6, int(s * 0.22)), 'bold'))
+
+
+def _clock(c, x, y, s, fg, ac):
+    w = _w(s)
+    # clock face with a 'repeat' arrow around it
+    _later(c, x + s * 0.12, y + s * 0.12, s * 0.76, fg, ac)
+    rr = s * 0.46
+    cx, cy = x + s * 0.5, y + s * 0.5
+    c.create_arc(cx - rr, cy - rr, cx + rr, cy + rr, start=20, extent=290, style='arc', outline=ac, width=w + 1)
+    ax, ay = cx + rr * math.cos(math.radians(20)), cy - rr * math.sin(math.radians(20))
+    c.create_polygon(ax - s * 0.08, ay - s * 0.02, ax + s * 0.07, ay - s * 0.04, ax, ay + s * 0.10,
+                     fill=ac, outline=ac)
+
+
 _DRAW = dict(station=_station, tnc=_tnc, modem=_modem, internet=_internet, later=_later, language=_language,
              network=_network, preview=_preview, done=_done, fail=_fail, info=_info, warn=_warn,
-             telnet=_telnet, kernel=_kernel, port=_port)
+             telnet=_telnet, kernel=_kernel, port=_port, beacon=_beacon, text=_text, clock=_clock)
 NAMES = tuple(_DRAW)
 
 

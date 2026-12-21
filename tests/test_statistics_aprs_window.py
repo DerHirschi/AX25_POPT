@@ -1,6 +1,7 @@
 """Statistics window with the REAL aprs provider (ax25aprs/aprs_stat_provider.py) under xvfb:
-one window test per provider (STATISTIK>APRS-1). The SQL DB is a fake with invented calls (MD<n>xxx);
-weather stations as entities, one line per station, gaps stay gaps (PRIO 23 G1)."""
+one window test per provider (STATISTIK>APRS-1). The SQL DB is a fake with invented calls (MD<n>xxx).
+User 20.12.: APRS weather is not shown in the statistics window (only in the WX window, tested in
+test_aprs_wx_window) - the provider has no view, the window must cope with that."""
 import cli  # noqa: F401  (import order: avoids circular imports)
 import time
 import tkinter as tk
@@ -75,36 +76,21 @@ class TestAprsProviderInWindow(unittest.TestCase):
             time.sleep(0.02)
         return False
 
-    def open(self):
-        self.assertTrue(self.win.model.select('aprs', 'wx'))
-        self.win.model.set_range(START, END)
-        self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
+    def test_no_weather_view(self):
+        area = next(a for a in self.win.model.nav() if a['id'] == 'aprs')
+        self.assertTrue(area['available'])
+        self.assertEqual(area['views'], [])
+        self.assertFalse(self.win.model.select('aprs', 'wx'))
+        # areas without a view are hidden in the navigation (statistik c4c9476a)
+        self.assertFalse(self.win._nav.exists('aprs'))
+
+    def test_click_on_area_keeps_overview(self):
+        # the aprs area is hidden (no view), so nothing can select it
+        self.assertFalse(self.win._nav.exists('aprs'))
+        self.win._nav_selected()
+        self.root.update()
+        self.assertEqual(self.win.model.area, 'overview')
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
-        return self.win.model.describe('aprs')['views'][0], self.win._widgets
-
-    def test_stations_in_selection_bar_newest_first(self):
-        self.open()
-        self.assertEqual([e.id for e in self.win._entity_list], ['MD1WXB', 'MD3WXA'])
-
-    def test_temperature_one_line_per_station_gap_kept(self):
-        view, widgets = self.open()
-        idx = next(i for i, p in enumerate(view['panels']) if p['refs'] == ['wx_temp'])
-        self.assertTrue(view['panels'][idx]['options'].get('by_entity'))
-        ax = widgets[idx].fig.axes[0]
-        lines = {ln.get_label(): ln for ln in ax.get_lines() if not ln.get_label().startswith('_')}
-        label = next(lb for lb in lines if 'MD3WXA' in lb)
-        self.assertTrue(any('MD1WXB' in lb for lb in lines), list(lines))
-        ys = [None if y != y else float(y) for y in lines[label].get_ydata()]    # NaN -> None
-        self.assertEqual(ys[:4], [4.0, 6.0, None, 8.0])                      # hour 2: gap, not 0
-        texts = [t.get_text() for t in ax.texts]
-        self.assertNotIn(self.win._getTabStr('stat_win_no_data'), texts)
-
-    def test_station_table(self):
-        view, widgets = self.open()
-        idx = next(i for i, p in enumerate(view['panels']) if p['type'] == 'table')
-        tree = widgets[idx].tree.tree
-        rows = [tree.item(iid, 'values') for iid in tree.get_children()]
-        self.assertEqual(sorted(str(r[0]) for r in rows), ['MD1WXB', 'MD3WXA'])
 
 
 if __name__ == '__main__':

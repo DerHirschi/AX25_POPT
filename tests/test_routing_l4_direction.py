@@ -15,6 +15,7 @@ import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular
 from cfg.popt_config import POPT_CFG
 from ax25.ax25_netrom.l4 import LINK_SETUP
 from ax25.ax25_netrom.l4_session import NetRomL4Session, _DummyPRP
+from ax25.ax25_netrom.local_link import LocalLinkSession
 from core.routing import local_link
 from core.routing.engine import RoutingEngine
 
@@ -29,6 +30,7 @@ class RecCLI:
     def __init__(self, conn):
         self.conn = conn
         self.built_incoming = conn.is_incoming_conn
+        self.built_level = getattr(conn, 'fixed_rights_level', None)
         self.states = []
         self._StateManager = SimpleNamespace(state_exec=lambda: '')
 
@@ -64,16 +66,20 @@ class DirectionBase(unittest.TestCase):
                                 last_conn=None, Name='', Language=-1)
         self.popt = mock.MagicMock()
         self.cm = SimpleNamespace(l4_sessions={}, del_link=lambda uid: None, end_connection=lambda c: None,
-                                  insert_new_connection_PH=lambda new_conn, ind=1: None,
+                                  insert_new_connection_PH=self._insert,
                                   accept_new_connection=lambda conn: None)
         self.popt.connection_manager = self.cm
         self.popt.userDB = SimpleNamespace(get_entry=lambda c, add_new=True: entry)
         self.popt.get_gui = lambda: None
         self.log = []
+        self.inserted = []
         self.eng = SimpleNamespace(
             popt=self.popt, node_call='MD1NOD', alias='POPTNO', _peer_port=lambda call: 0,
             db=SimpleNamespace(log_change=lambda *a: self.log.append(a)), post=lambda *a: self.log.append(a),
             l4=SimpleNamespace(request_disconnect=lambda cir: self.log.append(('disc', cir))))
+
+    def _insert(self, new_conn, ind=1, is_service=False):
+        self.inserted.append((new_conn, is_service))
 
     def assert_incoming(self, session):
         self.assertTrue(session.is_incoming_conn)
@@ -113,9 +119,70 @@ class TestLocalLinkPath(DirectionBase):
         self.assertFalse(uplink.is_incoming_conn)
         self.assertFalse(uplink.cli.built_incoming)
         self.assertEqual(uplink.cli.states, [6])               # own outgoing side keeps its auto login
+        self.assertEqual(target.cli.built_level, '')           # no fixed level: normal rights
+
+    def test_guest_level_reaches_the_target_before_its_cli(self):
+        user = SimpleNamespace(my_call_str='MD1NOD', to_call_str=USER, port_id=0, is_link=False,
+                               LINK_Connection=None, cli=None, fixed_rights_level='telnet_guest')
+        uplink, err = local_link.connect(self.eng, user, 'BBS')
+        self.assertEqual(err, '')
+        self.assertEqual(uplink._wire.cli.built_level, 'telnet_guest')
+        self.assertEqual(uplink._wire.fixed_rights_level, 'telnet_guest')
+
+
+class TestServiceChannel(DirectionBase):
+    """BBS>NETROM-9 (live): like AX25Conn the CLI decides the channel. An incoming BBS forward over
+    L4 (BOX CLI) goes to a service channel >= 11, never to channel 1 of the operator."""
+
+    def _incoming(self, service_cli):
+        cli_cls = type('SvcCLI', (RecCLI,), dict(service_cli=service_cli))
+        with mock.patch.object(NetRomL4Session, '_init_cli', lambda s: setattr(s, 'cli', cli_cls(s))):
+            cir = SimpleNamespace(user_call=USER, local_call='MD2BOX', l3node='MD3NBR', origin_node='MD3NBR')
+            RoutingEngine._new_incoming_session(self.eng, cir)
+        self.assertEqual(len(self.inserted), 1)
+        return self.inserted[0]
+
+    def test_box_cli_gets_a_service_channel(self):
+        session, is_service = self._incoming(True)
+        self.assertTrue(is_service)
+        self.assertTrue(session._is_service_connection)
+
+    def test_user_cli_keeps_a_normal_channel(self):
+        self.assertFalse(self._incoming(False)[1])
+
+    def test_cli_without_flag(self):
+        self.assertFalse(self._incoming(None)[1])          # RecCLI-like fakes: no service_cli
+
+    def test_local_link_target(self):
+        cli_cls = type('SvcCLI', (RecCLI,), dict(service_cli=True))
+        user = SimpleNamespace(my_call_str='MD1NOD', to_call_str=USER, port_id=0, is_link=False,
+                               LINK_Connection=None, cli=None)
+        with mock.patch.object(NetRomL4Session, '_init_cli', lambda s: setattr(s, 'cli', cli_cls(s))):
+            uplink, err = local_link.connect(self.eng, user, 'BBS')
+        self.assertEqual(err, '')
+        self.assertEqual([(c, s) for c, s in self.inserted], [(uplink._wire, True)])
+
+    def test_real_channel_manager(self):
+        """The real insert_new_connection_PH puts it at SERVICE_CH_START or above."""
+        from cfg.constant import SERVICE_CH_START
+        from core.connection_manager import ConnectionManager
+        cm = ConnectionManager.__new__(ConnectionManager)
+        cm.get_all_connections = lambda: {}
+        cm._gui = lambda: None
+        conn = SimpleNamespace(ch_index=0)
+        ConnectionManager.insert_new_connection_PH(cm, conn, ind=1, is_service=True)
+        self.assertGreaterEqual(conn.ch_index, SERVICE_CH_START)
 
 
 class TestConstructor(DirectionBase):
+    def test_fixed_rights_level(self):
+        self.assertEqual(NetRomL4Session(self.popt, USER, 'MD1NOD', port_id=0).fixed_rights_level, '')
+        s = NetRomL4Session(self.popt, USER, 'MD1NOD', port_id=0, incoming=True,
+                            fixed_rights_level='telnet_guest')
+        self.assertEqual(s.cli.built_level, 'telnet_guest')     # set before the CLI was built
+        s = LocalLinkSession(self.popt, USER, 'MD1NOD', port_id=0, incoming=True, fixed_rights_level=None)
+        self.assertEqual(s.fixed_rights_level, '')
+
     def test_default_is_outgoing(self):
         s = NetRomL4Session(self.popt, USER, 'MD1NOD', port_id=0)
         self.assertFalse(s.is_incoming_conn)

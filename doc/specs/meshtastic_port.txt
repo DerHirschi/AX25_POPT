@@ -52,6 +52,9 @@ Dateien
 
   Schlüssel          Standard  Grenzen       Bedeutung
   conn               tcp       tcp|serial
+  driver             library   library|builtin  Python-Paket meshtastic oder eigener Code
+                                           (§10, MS3a: wählbar; Standard builtin erst
+                                           mit MS3b nach Lese- und Sendetest am Gerät)
   mode               ui        ui            Phase 1: nur UI
   ax25_portnum       private   private|text  PRIVATE_APP (256) oder TEXT_MESSAGE_APP (1)
   channel_index      0         0..7          Mesh-Kanal für AX.25 und Brücke
@@ -240,7 +243,7 @@ Dateien
                nicht.
 
 
-10. Eigener Meshtastic-Code ohne Lib (MS1/MS2, noch nicht wählbar)
+10. Eigener Meshtastic-Code ohne Lib (MS1/MS2, wählbar seit MS3a)
 ══════════════════════════════════════════════════════════════════════════
 
   Quelle: nur Schnittstellenfakten (Feldnummern, Aufbau, Rahmen) aus
@@ -266,4 +269,48 @@ Dateien
 
   Am Gerät noch zu prüfen (Lesetest beim Nutzer, vor MS3): Paket ohne
   'from', Heartbeat-Abstand seriell, Baudrate, Debug-Text beim Öffnen.
-  MS3: Auswahl builtin/library im Port, eigener Code als Standard.
+  MS3a: Option driver = builtin im Port (GUI: Treiber „PoPT (eingebaut,
+  Test)“); dann prüft der Port die Lib nicht, mesh_status() zeigt
+  driver und die Gerätezähler als dev_*. MS3b (nach Lese- und Sendetest
+  des Nutzers): builtin wird Standard, auch für bestehende Ports.
+
+  Herkunft der Feldnummern (nur Quellenangabe; keine .proto im Repo,
+  nichts davon kopiert oder generiert, abgerufen 2026-12-20):
+    P  https://github.com/meshtastic/protobufs, Release v2.8.3,
+       Commit 62b09edf40711fd7bd17804b2fa62ba327fcea60,
+       meshtastic/mesh.proto und meshtastic/portnums.proto (GPL-3.0)
+    D  https://github.com/meshtastic/meshtastic (Quelle von
+       meshtastic.org/docs), Commit 5bd98e1e47a12b7b84da6c1318d14413c99e0763,
+       docs/development/device/client-api.mdx, „Streaming version“
+    W  Protobuf-Wire-Format: öffentliche Protobuf-Spezifikation (encoding)
+
+    Fakt                                   genutzt in              Quelle
+    Kopf 0x94 0xC3 + Länge MSB/LSB, ≤ 512  meshtastic_proto.frame  D
+    want_config → config_complete_id       meshtastic_stream       D, P
+    ToRadio 1 packet, 3 want_config_id,    to_packet/to_want_...   P ToRadio
+      4 disconnect, 7 heartbeat
+    Heartbeat 1 nonce                      to_heartbeat            P Heartbeat
+    FromRadio 2 packet, 3 my_info,         parse_from_radio        P FromRadio
+      4 node_info, 7 config_complete_id,
+      8 rebooted, 11 queueStatus
+    MeshPacket 1 from, 2 to (fixed32),     to_packet/              P MeshPacket
+      3 channel, 4 decoded, 5 encrypted,   parse_mesh_packet
+      6 id, 7 rx_time, 8 rx_snr (float),
+      9 hop_limit, 10 want_ack,
+      12 rx_rssi (int32), 15 hop_start
+    to = 0xFFFFFFFF: Kanal statt Knoten    BROADCAST_NUM           P MeshPacket.to
+    Data 1 portnum, 2 payload              parse_data/to_packet    P Data
+    DATA_PAYLOAD_LEN = 233                 DATA_PAYLOAD_LEN        P Constants
+    MyNodeInfo 1 my_node_num               parse_my_info           P MyNodeInfo
+    NodeInfo 1 num, 2 user; User 1 id,     parse_node_info         P NodeInfo, User
+      2 long_name, 3 short_name
+    QueueStatus 1 res, 2 free, 3 maxlen,   parse_queue_status      P QueueStatus
+      4 mesh_packet_id
+    TEXT_MESSAGE_APP 1, PRIVATE_APP 256    config.PORTNUM_*        P portnums.proto
+    Varint, fixed32/64, Längenfeld,        protowire               W
+      int32 negativ als 10-Byte-Varint
+
+  Node-IDs (Review R20b): nur '!' + genau 8 Hex-Ziffern einer Node
+  (config.is_node_id); '!ffffffff' (Broadcast-Nummer) und '!00000000'
+  (anonym) sind nie eine Node, Vorzeichen oder Leerzeichen nie gültig.
+  Broadcast nur als '^all'.

@@ -207,6 +207,8 @@ class MH(MHList):
         with self._conn_hist_lock:
             pickled = list(self._conn_hist)
         storable, unstorable = _split_storable(pickled)
+        if len(storable) > CONN_HIST_PICKLE_KEEP and not self._conn_hist_backup():
+            return
         try:
             sql_db.check_tables_exists('conn_hist')
             imported = sql_db.conn_hist_import(storable)
@@ -234,6 +236,19 @@ class MH(MHList):
             logger.warning(f"MH: Conn-History: {len(unstorable)} entries not storable in the database "
                            f"(no readable time), kept in popt_cfg.popt")
         logger.info(f"MH: Conn-History in database, {len(newest)} newest entries loaded ({ms} ms)")
+
+    @staticmethod
+    def _conn_hist_backup() -> bool:
+        """ More than CONN_HIST_PICKLE_KEEP entries in popt_cfg.popt: the first move into the database (or
+        entries an older PoPT version added). popt_cfg.popt still holds all of them, so the copy of the config
+        files is taken now, once per start (Autosave V2 migration, DEV-Config). No copy: no move. """
+        try:
+            backup_dir = POPT_CFG.backup_before_move()
+        except Exception as ex:
+            logger.error(f"MH: Conn-History: no backup of the config files, kept in popt_cfg.popt: {ex!r}")
+            return False
+        logger.info(f"MH: Conn-History: backup before the move into the database: {backup_dir}")
+        return True
 
     def add_conn_hist(self, his_ent: dict):
         """ Thread of the connection: memory only, the tasker writes it to the database. """

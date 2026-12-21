@@ -6,7 +6,7 @@ color groups are the tab's own builders.
 import tkinter as tk
 from tkinter import ttk
 
-from ax25.ax25_ports.mesh.config import MESH_LIMITS, CONN_TCP, CONN_SERIAL
+from ax25.ax25_ports.mesh.config import MESH_LIMITS, CONN_TCP, CONN_SERIAL, DRIVER_BUILTIN, DRIVER_LIBRARY
 from ax25.ax25_ports.mesh.link import INSTALL_GUIDE, install_command, library_available
 from gui.settings.port_settings import mesh_model
 from gui.settings.port_settings.common import show_state, text_colors
@@ -68,8 +68,35 @@ class MeshSettingsView:
         for col, (value, key) in enumerate(((CONN_TCP, 'mesh_conn_tcp'), (CONN_SERIAL, 'mesh_conn_serial'))):
             ttk.Radiobutton(radios, text=self._get(key), value=value, variable=conn,
                             command=self._tab.set_need_reinit).grid(row=0, column=col, sticky='w', padx=(0, 12))
-        self._limit_rows(frame, mesh_model.DEVICE_KEYS, start_row=1)
+        row = 1
+        if 'driver' not in self._hidden:
+            ttk.Label(frame, text=self._get('mesh_driver')).grid(row=row, column=0, sticky='w', pady=2)
+            driver = self._var('driver', tk.StringVar)
+            radios = ttk.Frame(frame)
+            radios.grid(row=row, column=1, sticky='w', padx=(6, 0))
+            for col, (value, key) in enumerate(((DRIVER_LIBRARY, 'mesh_driver_library'),
+                                                (DRIVER_BUILTIN, 'mesh_driver_builtin'))):
+                ttk.Radiobutton(radios, text=self._get(key), value=value, variable=driver,
+                                command=self._on_driver).grid(row=0, column=col, sticky='w', padx=(0, 12))
+            row += 1
+        self._limit_rows(frame, mesh_model.DEVICE_KEYS, start_row=row)
         return frame
+
+    def _on_driver(self):
+        self._tab.set_need_reinit()
+        self._update_library_hint()
+
+    def _update_library_hint(self):
+        hint = getattr(self, '_library_hint', None)
+        if hint is None:
+            return
+        driver = self._vars['driver'].get() if 'driver' in self._vars else ''
+        if mesh_model.library_hint_needed(self._tab._kind(), driver, library_available()[0]):
+            show_state(hint, 'down', self._get('mesh_no_library').format(install_command(), INSTALL_GUIDE))
+            hint.grid()
+        else:
+            hint.configure(text='')
+            hint.grid_remove()
 
     def _build_mesh(self, parent):
         frame = ttk.LabelFrame(parent, text=self._get('mesh_grp_mesh'), padding=(10, 4))
@@ -119,12 +146,10 @@ class MeshSettingsView:
         ttk.Label(frame, text=self._get('mesh_fixed_hint').format(mesh_model.fixed_hint(self._tab._kind())), wraplength=520,
                   justify='left').grid(row=1, column=0, sticky='w', pady=(2, 0))
         row = 2
-        ok, _reason = library_available() if not self._hidden else (True, '')
-        if not ok:
-            hint = ttk.Label(frame, wraplength=520, justify='left')
-            hint.grid(row=row, column=0, sticky='w', pady=(4, 0))
-            show_state(hint, 'down', self._get('mesh_no_library').format(install_command(), INSTALL_GUIDE))
-            row += 1
+        self._library_hint = ttk.Label(frame, wraplength=520, justify='left')
+        self._library_hint.grid(row=row, column=0, sticky='w', pady=(4, 0))
+        self._update_library_hint()
+        row += 1
         self._status = ttk.Label(frame, wraplength=520, justify='left')
         self._status.grid(row=row, column=0, sticky='w', pady=(4, 0))
         return frame

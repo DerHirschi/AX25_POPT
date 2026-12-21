@@ -1,0 +1,5 @@
+# PoPT-Converse-Hilfe (quit, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Converse verlassen (auch /bye, /exit)
+@syntax /quit [text]
+Der Text erscheint bei den anderen als Grund. Danach bist du wieder
+am Prompt der Station.

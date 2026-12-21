@@ -41,15 +41,21 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--for', dest='pw_for', choices=('prp', 'sys', 'telnet'), default='prp',
                        help="--set-password: PRP-Admin login (default), SYS login of the CLI or Telnet port login")
     tools.add_argument('--password-stdin', action='store_true',
-                       help="--set-password: read the password from the first line of stdin")
+                       help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
                             "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
+    notify = parser.add_argument_group('notifications (run instead of PoPT and exit; stop PoPT first)')
+    notify.add_argument('--notify-telegram', metavar='CHAT_ID[,ID]',
+                        help="set up Telegram for these chats (asks for the bot token, no echo) and switch on")
+    notify.add_argument('--notify', choices=('on', 'off'), help="switch notifications on or off")
+    notify.add_argument('--notify-test', action='store_true', help="send a test message to every enabled target")
     return parser.parse_args(argv)
 
 
 def has_console_tool(args):
-    return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None)
+    return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
+                or args.notify_telegram or args.notify or args.notify_test)
 
 
 def run_console_tools(args):
@@ -66,6 +72,16 @@ def run_console_tools(args):
     if args.add_port is not None:
         from core.console_port import run_add_port
         return run_add_port(POPT_CFG, args.add_port)
+    if args.notify_telegram or args.notify or args.notify_test:
+        from core import console_notify
+        rc = 0
+        if args.notify_telegram:
+            rc = console_notify.run_notify_telegram(POPT_CFG, args.notify_telegram, from_stdin=args.password_stdin)
+        if not rc and args.notify:
+            rc = console_notify.run_notify_switch(POPT_CFG, args.notify)
+        if not rc and args.notify_test:
+            rc = console_notify.run_notify_test(POPT_CFG)
+        return rc
     return None
 
 

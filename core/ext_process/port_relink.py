@@ -27,12 +27,21 @@ RELINK_DELAY = 1.0      # s after RUNNING before the reinit (Dire Wolf accepts K
 
 
 def ports_of(port_cfgs: dict, name: str) -> list:
-    """ Port ids whose config is bound to instance <name>, sorted """
+    """ Port ids whose config is bound to instance <name>, sorted. A Multi-CH slave whose
+        master is in the list is left out: the master reinit rebuilds its slaves
+        (port_manager._reinit_port, same rule as port_manager.multi_ch_slave_ids). """
     ret = []
     for port_id, cfg in (port_cfgs or {}).items():
         if isinstance(cfg, dict) and name and cfg.get('parm_ext_instance', '') == name:
             ret.append(port_id)
-    return sorted(ret)
+    out = []
+    for port_id in ret:
+        cfg = port_cfgs[port_id]
+        master = cfg.get('parm_kiss_multi_master', -1)
+        if cfg.get('parm_kiss_multi_ch', False) and master != port_id and master in ret:
+            continue
+        out.append(port_id)
+    return sorted(out)
 
 
 class PortRelinker:

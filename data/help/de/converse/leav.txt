@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (leav, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Kanal verlassen
+@syntax /leave [kanal]
+Ohne Angabe den aktuellen. Den letzten Kanal verlässt man mit /quit.

@@ -1,0 +1,7 @@
+# PoPT-Converse-Hilfe (mode, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Kanal-Flags oder Kanal-Operator
+@syntax /mode [kanal] <+|-><flags> | +o <name>
+Nur Kanal-Operatoren. Flags: s geheim, p privat (nur mit Einladung),
+t Thema nur durch Operatoren, i unsichtbar, m moderiert (nur
+Operatoren schreiben), l lokal (nicht über Host-Links).
++o <name> macht <name> zum Kanal-Operator.

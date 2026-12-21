@@ -27,6 +27,7 @@ from .tab_logs import LogsTab
 from .tab_files import FilesTab
 from .tab_system import SystemTab
 from .tab_console import ConsoleTab
+from .tab_extproc import ExtProcTab
 
 STATION_REFRESH_S = 1.0
 STATUS_HOLD_S     = 20.0
@@ -174,6 +175,7 @@ class PRPAdminWindow(tk.Toplevel):
             (FilesTab(self._nb, self), 'prpa_tab_files'),
             (SystemTab(self._nb, self), 'prpa_tab_system'),
             (ConsoleTab(self._nb, self), 'prpa_tab_console'),
+            (ExtProcTab(self._nb, self), 'prpa_tab_extproc'),     # P-11, last: indices/Ctrl keys stay
         ]
         for tab, key in self._tabs:
             self._nb.add(tab, text=tr(key))

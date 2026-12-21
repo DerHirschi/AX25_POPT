@@ -18,7 +18,9 @@ from cfg.string_tab_SP import STR_TABLE_SP
 from cfg.logger_config import logger
 
 from cfg.string_tab_telnet import STR_TABLE_TELNET
+from cfg.string_tab_converse import STR_TABLE_CONVERSE
 from cfg.string_tab_meshtastic import STR_TABLE_MESHTASTIC
+from cfg.string_tab_tnc2emu import STR_TABLE_TNC2EMU
 from cfg.string_tab_routing import STR_TABLE_ROUTING
 from cfg.string_tab_prp import STR_TABLE_PRP
 from cfg.string_tab_security import STR_TABLE_SECURITY
@@ -27,6 +29,7 @@ from cfg.string_tab_mon import STR_TABLE_MON
 from cfg.string_tab_stat import STR_TABLE_STAT
 from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
+from cfg.string_tab_ft import STR_TABLE_FT
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
@@ -6870,7 +6873,11 @@ for k, tpl_item in dict(STR_TABLE).items():
 
 # Telnet port / port settings: complete rows incl. ESP, see cfg/string_tab_telnet.py
 STR_TABLE.update(STR_TABLE_TELNET)
+# Converse settings tab: complete rows incl. ESP, see cfg/string_tab_converse.py
+STR_TABLE.update(STR_TABLE_CONVERSE)
 STR_TABLE.update(STR_TABLE_MESHTASTIC)      # mesh port settings, see cfg/string_tab_meshtastic.py
+# TNC2 emulator port settings (DEV-TNC T8): complete rows incl. ESP, see cfg/string_tab_tnc2emu.py
+STR_TABLE.update(STR_TABLE_TNC2EMU)
 # Routing GUI (phase 6): complete rows incl. ESP, see cfg/string_tab_routing.py
 STR_TABLE.update(STR_TABLE_ROUTING)
 # PRP-Admin: complete rows incl. ESP, see cfg/string_tab_prp.py
@@ -6895,6 +6902,8 @@ STR_TABLE.update(STR_TABLE_USERDB)
 STR_TABLE.update(STR_TABLE_APRS)
 # DEV-Automation (GPIO pin check): complete rows incl. ESP, see cfg/string_tab_automation.py
 STR_TABLE.update(STR_TABLE_AUTOMATION)
+# DEV-FileTransfer (S6 FT manager, send dialog, accept bar, settings tab), see cfg/string_tab_ft.py
+STR_TABLE.update(STR_TABLE_FT)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 
