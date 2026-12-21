@@ -10,6 +10,7 @@ The test button works on the saved config: locked while there are changes.
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.routing.common import Tooltip
 from gui.settings import notify_model as nm
@@ -222,7 +223,8 @@ class NotifySettings(SettingsTab):
             return None
         try:
             return hub.status()
-        except Exception:
+        except Exception as ex:     # the state line shows 'unknown' instead
+            logger.debug(f"Notify settings: status: {ex!r}")
             return None
 
     def _refresh_test(self):
@@ -230,7 +232,7 @@ class NotifySettings(SettingsTab):
         try:
             self._test_btn.state(['!disabled'] if enabled else ['disabled'])
             self._test_hint.configure(text=self._get(hint) if hint else '')
-        except tk.TclError:
+        except tk.TclError:         # tab already closed
             pass
 
     def _send_test(self):
@@ -241,7 +243,8 @@ class NotifySettings(SettingsTab):
             return
         try:
             hub.send_test()
-        except Exception:
+        except Exception as ex:     # hub stopped meanwhile: show 'unknown'
+            logger.warning(f"Notify settings: test message: {ex!r}")
             self._show_states(None)
             return
         self._test_hint.configure(text=self._get('notify_test_sent'))

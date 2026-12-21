@@ -6,7 +6,7 @@ Changes take effect without a restart: the hub reads the config every second.
 '*' in notify.targets.* is the name of a target ('log', 'telegram'). The global 'details' and
 'categories' are the defaults of a target that has none of its own.
 """
-from cfg.notify_cfg import CATEGORIES, CHAT_ID_RANGE, TELEGRAM_MAX_CHATS, TOKEN_MAX_LEN, WINDOW_RANGE
+from cfg.notify_cfg import CHAT_ID_RANGE, TELEGRAM_MAX_CHATS, TOKEN_MAX_LEN, WINDOW_RANGE
 from cfg.schema import P
 
 OWNER = 'DEV-Plan-Headless'
