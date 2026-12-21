@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Systemprofile fremder Software (erster Schritt): PoPT liest Eigenheiten anderer Knoten- und Box-Software aus
+  Textdateien in cfg/sysprofile/ statt aus festen Werten im Code. Dabei sind Profile für BPQ und PoPT selbst.
+  Der BPQ-Login (Befehl, Antwortform, Erfolgstext) kommt jetzt aus dem Profil, das Verhalten bleibt gleich.
+  Eigene Profile oder Änderungen legt der Sysop in data/userdata/sysprofile/ ab; sie gelten ohne Neustart.
+  Format und Regeln: cfg/sysprofile/README.txt.
 - BBS: passiver Forward (Einstellungen › Passiver Forward). Die BBS hört FBB-Forward zwischen zwei
   eingetragenen Stationen auf einem KISS-Port oder am AXIP-Port des eigenen MCast-Servers mit (andere AXIP-
   und Telnet-Ports nie) und übernimmt vollständige Mails für sich: private Mail an

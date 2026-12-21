@@ -22,7 +22,7 @@ Rules for shipped profiles
 
 Format
   INI, UTF-8. Comments only as whole lines starting with # or ;. No comment at the end of a line,
-  no %-variables. Text with blanks stands in double quotes.
+  no %-variables. Text with blanks stands in double quotes; the quotes are removed.
 
   [profile]
   format   = 1              required (in a file of your own only for a new id)
@@ -52,7 +52,15 @@ Format
 
   [login]
   style        = catalog: tnn_pos fbb_pos_md5 bpq_password bpq_sysoph xrouter_matrix popt_legacy none
-  further keys follow with the login (SP2)
+  cmd             = SYS       login command of the remote station
+  answer_form     = catalog: chars (only the characters) cmd_chars (command, blank, characters)
+  prompt_end      = catalog: > }
+  fill_ok         = yes/no    the answer may hide the characters between fill characters
+  fake_answers_ok = yes/no    extra wrong answers are accepted (the sysop's setting wins)
+  leading_zero    = yes/no    positions come with a leading zero (08)
+  md5             = yes/no
+  ok_text         = Ok        text of a successful login, empty = none
+  How the challenge is recognised and answered stays in the code.
 
   [connect] [commands] [forward] [converse] [features] [quirks]
   read by the parts of PoPT that use them; described when they do.
