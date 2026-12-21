@@ -6,6 +6,7 @@ from cli.cli_commands.cli_cmd_mesh import CliCmdMesh
 from cli.cli_commands.cli_cmd_webuser import CliCmdWebUser
 from cli.cli_commands.cli_cmd_extproc import CliCmdExtProc
 from cli.cli_commands.cli_cmd_guestbook import CliCmdGuestbook, guestbook_cfg
+from cli.cli_commands.cli_cmd_text import CliCmdText
 from cli.cli_main.cliMain import DefaultCLI, GUEST_NO_RADIO_TEXT
 
 
@@ -29,6 +30,7 @@ class NodeCLI(DefaultCLI):
         ('_webuser_cmds', CliCmdWebUser, 'CLI_CMDS'),   # BBS web accounts (SYS only)
         ('_extproc_cmds', CliCmdExtProc, 'CLI_CMDS'),   # external programs, e.g. Direwolf (SYS only)
         ('_guestbook_cmds', CliCmdGuestbook, 'CLI_CMDS'),  # SHOUT / GUEST, off by default
+        ('_text_cmds',    CliCmdText,    'CLI_CMDS'),   # TEXT: station text variants (SYS or right)
     )
 
     def init(self):
