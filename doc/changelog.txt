@@ -495,6 +495,16 @@ Neu:
     Grund, warum nicht); der Grund steht auch im Tooltip des Web-Symbols in der Statusleiste. System-Web ist
     ausgegraut, bis es fertig ist (Stufe W4). Wer einen Bereich ohne TLS ins Netz stellt, bekommt beim Speichern
     eine Warnung.
+- BBS-Web: Converse über die Webseite (ab Werk aus). Einschalten im Reiter Web, Bereich BBS-Web, Häkchen
+  „Converse über die Webseite“. Dann haben freigegebene Web-Nutzer den Reiter „Converse“: Kanal wählen, betreten,
+  lesen und schreiben wie im Converse (/who, /channel, /help …). Zugänge, die nur lesen dürfen, sehen den Reiter
+  nicht. In /who erscheinen Web-Nutzer mit „(web)“; ob ihre Texte über Host-Links gehen, stellt der Tab Converse
+  ein (ab Werk nur dieser Host).
+  · Schutz gegen Flut auf Funk: höchstens 3 Zeilen auf einmal und 5 Zeilen pro Sekunde; leere Zeilen und
+    Steuerzeichen werden verworfen, eine Zeile hat höchstens 250 Zeichen. Höchstens 16 Web-Nutzer gleichzeitig.
+  · Wer sich abmeldet, das Passwort ändert, gesperrt wird oder dessen Adresse das Sicherheitssystem sperrt, ist
+    binnen etwa einer Sekunde aus dem Converse. Wer 10 Minuten lang die Seite nicht mehr abruft, ebenso.
+  · Texte der Nutzer stehen nie im Log; Betreten und Verlassen stehen im Audit.
 - Direwolf-Port (Kern, Stufe 1): PoPT kann Dire Wolf (oder andere Hilfsprogramme) selbst starten, überwachen
   und beenden. Instanzen stehen im neuen Konfig-Schlüssel "ext_process" (Programm, eigene direwolf.conf, nur
   absolute lokale Pfade, nie per Fernzugriff). Ein KISSTCP-Port mit "parm_ext_instance" startet seine Instanz
