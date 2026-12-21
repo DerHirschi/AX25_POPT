@@ -59,7 +59,10 @@ def session(popt, call, real_cli=False):
         p.start()
     try:
         s = NetRomL4Session(popt, call, 'MD1NOD', port_id=0, incoming=True,
-                            circuit=SimpleNamespace(state=2, tx_in=deque(), numtx=0))
+                            # origin_node: the caller's node; a partner is a host link only from
+                            # its own node (review R21, DEV-Converse)
+                            circuit=SimpleNamespace(state=2, tx_in=deque(), numtx=0,
+                                                    origin_node=call.split('-')[0]))
     finally:
         for p in patches:
             p.stop()
