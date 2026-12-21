@@ -90,6 +90,36 @@ class TestRetryGrace(unittest.TestCase):
         self.assertEqual(session.state, 'disc:failure')
         self.assertEqual(bytes(remote.rx), b'one\r')
 
+    def test_route_change_before_first_repeat(self):
+        """the route moves while the open frame was sent only once (fast fault detection, A1): the first
+        repeat already goes the new way, its tries still count from the old one -> reset once"""
+        session = S.FakeSession()
+        cir = self.a.l4.connect(session, 'CCC', 'MD5USR')
+        S.pump()
+        self.advance(2)
+        self.a.l4.queue_user_data(cir, b'one\r')
+        self.advance(2)
+        first = cir.last_peer
+        first.conn.send_l3_frame = lambda payload, pid=0xCF: True          # first hop silent
+        self.a.l4.queue_user_data(cir, b'two\r')
+        self.advance(1)
+        self.assertEqual(cir.txq[0][4], 0)                                  # sent once, over the dead hop
+        other = next(p for p in self.a.db.peers if p is not first)
+        first.quality = 0
+        for entry in first.routes.values():
+            entry.quality = 0
+        self.assertIs(self.a.db.iscall('CCC')[1], other)
+        for _ in range(120):
+            self.advance(1)
+            if cir.grace_at is not None:
+                break
+        self.assertIsNotNone(cir.grace_at)
+        self.assertIs(cir.last_peer, other)
+        self.assertTrue(any(f'route {first.call}>{other.call}, retries reset' in x
+                            for _t, k, x in self.a.db.changes if k == 'l4'))
+        self.advance(60)
+        self.assertEqual(session.state, 'connected')
+
     def test_grace_once_per_gap(self):
         session, remote, cir = self._scenario()
         self.advance(3)

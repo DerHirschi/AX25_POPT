@@ -75,6 +75,7 @@ class Circuit:
         self.rtt = 0
         self.rttvs = 0
         self.last_peer = None       # PoPT (PRIO 64 A2): neighbour of the last INFO frame
+        self.sent_via = {}          # PoPT (PRIO 64 A2): seq -> neighbour of the frame's first send
         self.grace_at = None        # monotonic time of the last retry grace
 
     @property
@@ -208,6 +209,8 @@ class NetRomL4:
         transport = codec.l4_header(cir.part_idx, cir.part_id, seq & 0xFF, cir.vr & 0xFF, opcode) + data
         if self._to_l3(cir.l3node, transport, port_ok=cir.port_ok):
             cir.last_peer = getattr(self.e.l3, 'last_l4_peer', None)
+            if not item[4]:
+                cir.sent_via[seq & 0xFF] = cir.last_peer
         item[3] = self._t1(cir, item[4])
         cir.stats['tx_frames'] += 1
         cir.stats['tx_bytes'] += len(data)
@@ -219,20 +222,25 @@ class NetRomL4:
         to 0, they go out again at the next second, the running RTT measurement is dropped (it measured the
         old way). Only when a frame was already repeated, at most once per L4_GRACE_GAP and circuit, so a
         flapping route cannot keep a dead circuit alive (TNN would end it after L4_RETRY tries)."""
-        old = cir.last_peer
-        if old is None:
-            return
         open_frames = cir.txq[:cir.unacked]
-        if not any(entry[4] for entry in open_frames):
+        repeated = [entry for entry in open_frames if entry[4]]
+        if not repeated:
             return
         _node, peer, quality = self.e.db.iscall(cir.l3node, DG, cir.port_ok)
-        if peer is None or not quality or peer is old:
+        if peer is None or not quality:
+            return
+        # the way of a frame is the one of its first send: a repeat may already have gone the new way
+        # (the route changed before the first repeat), its tries still count from the old one
+        olds = [cir.sent_via.get(entry[2] & 0xFF, cir.last_peer) for entry in repeated]
+        old = next((p for p in olds if p is not None and p is not peer), None)
+        if old is None:
             return
         now = time.monotonic()
         if cir.grace_at is not None and now - cir.grace_at < L4_GRACE_GAP:
             return
         cir.grace_at = now
         cir.last_peer = peer
+        cir.sent_via = {entry[2] & 0xFF: peer for entry in open_frames}
         for entry in open_frames:
             entry[3] = 1
             entry[4] = 0
