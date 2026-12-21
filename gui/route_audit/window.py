@@ -282,6 +282,8 @@ class RouteAuditWindow(PoPTToplevel):
                 text = s(key).format(**params)
             except (KeyError, IndexError, ValueError):
                 text = s(key)
+            if isinstance(params.get('more'), int) and params['more'] > 0:     # NET/ROM: changes in between
+                text += ' ' + s('ra_d_nr_more').format(more=params['more'])
             rows.append((idx, [_time(when), text], ()))
         self._detail.set_rows(rows)
 

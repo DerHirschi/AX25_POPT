@@ -74,6 +74,14 @@ class TestBase(unittest.TestCase):
                                                                           'end': END}))
         self.assertIsNone(hub.routes('nothing', START, END))
 
+    def test_missing_provider_module_is_quiet(self):
+        # a provider of another branch that is not merged yet: INFO, no exception in the log
+        hub = StatisticsHub(None, factories=('core.statistics.no_such_module_x:make',))
+        with self.assertLogs(level='INFO') as logs:
+            self.assertEqual(hub.providers(), [])
+        self.assertFalse(any(r.levelname in ('ERROR', 'WARNING') for r in logs.records))
+        self.assertIn('core.routing.route_stat_provider:make', DEFAULT_PROVIDERS)
+
 
 class TestAx25Routes(unittest.TestCase):
     def rows(self, **filters):
@@ -185,6 +193,13 @@ class TestTexts(unittest.TestCase):
             self.assertEqual(len(STR_TABLE_STAT[key]), 11, key)
         for text in STR_TABLE_STAT['ra_d_connect_in'] + STR_TABLE_STAT['ra_d_connect_out']:
             text.format(state='x')
+        # keys of the NET/ROM provider (DEV-NetRom, core/routing/route_stat_provider.py)
+        for key in ('ra_kind_netrom', 'ra_d_nr_best', 'ra_d_nr_more', 'ra_d_nr_node_up', 'ra_d_nr_node_down',
+                    'ra_d_nr_link', 'ra_d_nr_check', 'ra_k_nr_destinations', 'ra_k_nr_alternatives',
+                    'ra_k_nr_best_changes', 'ra_k_nr_dead'):
+            self.assertEqual(len(STR_TABLE_STAT[key]), 11, key)
+            for text in STR_TABLE_STAT[key]:
+                text.format(old='a', new='b', more=2, text='t')
 
 
 if __name__ == '__main__':

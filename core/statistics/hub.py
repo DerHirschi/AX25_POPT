@@ -48,6 +48,7 @@ DEFAULT_PROVIDERS = (
     'automation.stat_provider:make',            # DEV-Automation S3b: sensors
     'core.statistics.log_provider:make',        # PRIO 71 A2: warnings/errors of the log (cleaned ring)
     'core.statistics.ax25_routes_provider:make',  # PRIO 73 R1: AX.25 routes (route audit window)
+    'core.routing.route_stat_provider:make',    # PRIO 73 R3: NET/ROM routes (DEV-NetRom)
 )
 CACHE_MAX_AGE = 30.0
 CACHE_MAX_KEYS = 200
@@ -92,6 +93,12 @@ class StatisticsHub:
                     provider = factory(self._popt)
                     if provider is not None:
                         self._add(provider)
+                except ModuleNotFoundError as ex:
+                    self._failed[path] = repr(ex)
+                    if ex.name != mod_name:
+                        logger.exception(f'Statistics: provider {path} could not be loaded')
+                    else:               # the module comes with another branch (e.g. not merged yet)
+                        logger.info(f'Statistics: provider module {mod_name} not present')
                 except Exception as ex:
                     self._failed[path] = repr(ex)
                     logger.exception(f'Statistics: provider {path} could not be loaded')

@@ -75,3 +75,13 @@ gewählten Wegs (Ich ─ Hop ─ … ─ Ziel), Connects und Hören des Wegs.
 Export CSV (eigener Thread): Rufzeichen nur mit Häkchen „Rufzeichen
 exportieren“, sonst „Station n“ (gleiches Rufzeichen, gleiche Nummer);
 Adressen und Geheimnisse immer über log_ring.scrub (mask_host).
+
+4. Weitere Anbieter
+──────────────────────────────────────────────────────────────────────────
+
+netrom_routes (DEV-NetRom, core/routing/route_stat_provider.py, R3): eine
+Zeile je (Ziel, Nachbar), path = [Nachbar], Güte = NET/ROM-Qualität q/255
+in %, connects/ok = None. Detail-Zeilen ra_d_nr_* (best mit {old} {new}
+{more}; more > 0 hängt ra_d_nr_more an). Texte in cfg/string_tab_stat.py.
+Fehlt das Modul eines eingetragenen Anbieters (anderer Zweig noch nicht
+gemergt), meldet der Hub das nur als INFO.
