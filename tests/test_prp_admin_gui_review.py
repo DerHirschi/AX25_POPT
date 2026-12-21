@@ -304,6 +304,78 @@ def test_config_editor_access_port_guard(setup):
     tab_editor.PENDING_GUARDS.clear()
 
 
+def test_config_editor_port_mask(setup):
+    """ PRIO 17 P1b: the local port form in the admin window - snapshot only, never the local config;
+    allowed fields go into the changes, a locked field takes over nothing """
+    import json
+    from unittest import mock
+    from tkinter import ttk
+    from cfg.default_config import getNew_port_cfg
+    from cfg.popt_config import POPT_CFG
+    from gui.prp.admin import tab_editor, port_mask
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_config import _cfg_encode
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    cfg = s.win._tabs[2][0]
+    port = getNew_port_cfg()
+    port.update(parm_PortNr=0, parm_PortName='P0', parm_PortTyp='AXIP', parm_PortParm=('192.0.2.10', 10093),
+                parm_StationCalls=['MD1ABC'], parm_T2=1500, parm_PacLen=128)
+    wire = json.loads(json.dumps(_cfg_encode({0: port})))
+
+    def descendants(w):
+        for c in w.winfo_children():
+            yield c
+            yield from descendants(c)
+    with mock.patch.object(tab_editor, 'gui_lang', return_value=0), \
+            mock.patch.object(POPT_CFG, 'set_port_CFG_fm_id', side_effect=AssertionError('local write')), \
+            mock.patch.object(POPT_CFG, 'get_port_CFG_fm_id', side_effect=AssertionError('local read')):
+        cfg._take_value('port_cfgs', {'value': wire})
+        cfg._show('port_cfgs')
+        assert str(cfg._mask_btn.cget('state')) == 'disabled'      # the section, not a port
+        cfg._show('port_cfgs.0')
+        assert str(cfg._mask_btn.cget('state')) == 'normal'
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        tab = dlg.port_tab
+        assert tab._remote and tab._port_obj is None
+        # type and connection read only, the 🔒 note is there
+        boxes = [w for w in descendants(dlg) if isinstance(w, ttk.Combobox)]
+        assert boxes and all('disabled' in str(b.cget('state')) for b in boxes[:1])
+        p1 = [w for w in descendants(dlg) if isinstance(w, ttk.Entry)
+              and str(w.cget('textvariable')) == str(tab._vars['param1'])]
+        assert p1 and 'disabled' in str(p1[0].cget('state'))
+        # allowed fields -> editor changes
+        tab._vars['t2'].set('2700')
+        tab._vars['paclen'].set('200')
+        assert dlg.apply() is True
+        assert cfg._changes == {'port_cfgs.0.parm_T2': 2700, 'port_cfgs.0.parm_PacLen': 200}
+        assert cfg._mask is None
+        # second opening shows what is pending; back to the original drops that change
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        assert dlg.port_tab._vars['t2'].get() == '2700'
+        dlg.port_tab._vars['t2'].set('1500')
+        assert dlg.apply() is True
+        assert cfg._changes == {'port_cfgs.0.parm_PacLen': 200}
+        # a locked field (address): nothing is taken over, the user is told
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        dlg.port_tab._vars['param1'].set('192.0.2.99')
+        dlg.port_tab._vars['n2'].set('7')
+        with mock.patch.object(port_mask.messagebox, 'showerror') as err:
+            assert dlg.apply() is False
+        assert err.called and 'parm_PortParm' in err.call_args[0][1]
+        assert cfg._changes == {'port_cfgs.0.parm_PacLen': 200}
+        dlg.destroy()
+        s.root.update()
+        # review list as before (labels from the schema)
+        rows = cfg.review_rows()
+        assert len(rows) == 1
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 

@@ -1,0 +1,111 @@
+"""
+PRIO 17 P1b (R37): the local port settings form in the PRP admin window - Tk-free parts.
+Config source (gui/settings/cfg_source.py), mask changes (port_settings/model.mask_changes) and the check
+of the changes before they go into the editor (prpAdmin_fields.mask_paths).
+"""
+from unittest import mock
+
+import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
+from cfg.default_config import getNew_port_cfg
+from gui.settings.cfg_source import LocalCfgSource, RemoteCfgSource
+from gui.settings.port_settings import model
+from prp.prp_admin import prpAdmin_fields as fields
+
+
+def _axip(pid=0):
+    cfg = getNew_port_cfg()
+    cfg.update(parm_PortNr=pid, parm_PortName=f'P{pid}', parm_PortTyp='AXIP',
+               parm_PortParm=('192.0.2.10', 10093), parm_StationCalls=['MD1ABC'])
+    return cfg
+
+
+def test_remote_source_keeps_its_snapshot():
+    snap = {'0': _axip(0), '3': _axip(3), 'x': {'a': 1}, '4': 'kein dict'}
+    src = RemoteCfgSource(snap, {'MD1ABC': {}}, language=2)
+    assert src.remote is True and src.language() == 2
+    assert sorted(src.port_cfgs()) == [0, 3]                      # int keys, junk dropped
+    got = src.port_cfg('3')
+    got['parm_T2'] = 99999
+    src.port_cfgs()[0]['parm_T2'] = 99999
+    assert src.port_cfg(3)['parm_T2'] != 99999                     # copies only
+    snap['0']['parm_PortName'] = 'geändert'
+    assert src.port_cfg(0)['parm_PortName'] == 'P0'                # copied at the start
+    assert src.port_obj(0) is None and src.port_manager is None and src.mcast_port() is None
+    assert src.dual_primary_of(0) is None and src.stat_cfgs() == {'MD1ABC': {}}
+
+
+def test_remote_source_multi_channel_masters_from_the_configs():
+    from cfg.constant import MULTI_CH_TNC_DEV
+    typ = sorted(MULTI_CH_TNC_DEV)[0]
+    master = dict(_axip(1), parm_PortTyp=typ, parm_kiss_multi_master=-1)
+    slave = dict(_axip(2), parm_PortTyp=typ, parm_kiss_multi_master=1)
+    src = RemoteCfgSource({'0': _axip(0), '1': master, '2': slave})
+    assert src.multi_ch_master_ids() == [1]
+
+
+def test_local_source_without_handler_is_harmless():
+    src = LocalCfgSource(None)
+    assert src.remote is False and src.port_manager is None and src.port_obj(0) is None
+    assert src.multi_ch_master_ids() == [] and src.dual_primary_of(0) is None
+
+
+def _wire(cfg):
+    """ the config as the admin window gets it (GET_CONFIG over the air; bytes are lossy there) """
+    import json
+    from gui.prp.admin.tab_editor import decode_typed
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_config import _cfg_encode
+    return decode_typed(json.loads(json.dumps(_cfg_encode(cfg))))
+
+
+def test_mask_changes_ignores_what_collect_fills_in():
+    for cfg in (_axip(0), _wire(_axip(0))):
+        base, errors = model.collect(cfg, model.form_from_cfg(cfg, 'linux', ['MD1ABC']), None, ['MD1ABC'])
+        assert errors == []
+        again, _e = model.collect(cfg, model.form_from_cfg(cfg, 'linux', ['MD1ABC']), None, ['MD1ABC'])
+        assert model.mask_changes(base, again) == {}
+        form = model.form_from_cfg(cfg, 'linux', ['MD1ABC'])
+        form['t2'] = '2700'
+        form['paclen'] = '200'
+        new, _e = model.collect(cfg, form, None, ['MD1ABC'])
+        assert model.mask_changes(base, new) == {'parm_T2': 2700, 'parm_PacLen': 200}
+    # tuple and list are the same value
+    assert model.mask_changes({'a': (1, [2, 3])}, {'a': [1, (2, 3)]}) == {}
+    assert model.mask_changes({'a': 1}, {'a': 1, 'b': 2}) == {'b': 2}
+
+
+def test_mask_paths_takes_allowed_and_refuses_locked_secret_invalid():
+    original = {'port_cfgs.0.parm_T2': 1500, 'port_cfgs.0.parm_PacLen': 128}
+    paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_T2': 2700}, original.get, 0)
+    assert paths == {'port_cfgs.0.parm_T2': 2700} and refused == []
+    # address, type, stations: set at the station only
+    paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_PortParm': ('192.0.2.11', 10094),
+                                                          'parm_PortTyp': 'KISSTCP',
+                                                          'parm_StationCalls': ['MD2ABC'],
+                                                          'parm_T2': 2700}, original.get, 0)
+    assert sorted(p for p, _r in refused) == ['port_cfgs.0.parm_PortParm', 'port_cfgs.0.parm_PortTyp',
+                                             'port_cfgs.0.parm_StationCalls']
+    assert all(r == fields.LOCK_LOCAL for _p, r in refused)
+    # a secret never goes from a form (it is shown masked there)
+    with mock.patch.object(fields.cfg_schema, 'is_secret', side_effect=lambda p: p.endswith('parm_T2')):
+        paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_T2': 2700}, original.get, 0)
+    assert paths == {} and refused == [('port_cfgs.0.parm_T2', 'secret')]
+    # the schema check of the editor applies, too
+    paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_PacLen': 9999}, original.get, 0)
+    assert paths == {} and refused and refused[0][0] == 'port_cfgs.0.parm_PacLen'
+
+
+def test_snapshot_with_changes_and_port_item():
+    from gui.prp.admin.port_mask import port_item_of, snapshot_with_changes
+    assert port_item_of('port_cfgs.3') == '3' and port_item_of('port_cfgs.3.parm_T2') == '3'
+    assert port_item_of('port_cfgs') is None and port_item_of('stat_cfgs.MD1ABC') is None
+    assert port_item_of('port_cfgs.x') is None and port_item_of(None) is None
+    ports = {'0': {'parm_T2': 1500}}
+    snap = snapshot_with_changes(ports, {'port_cfgs.0.parm_T2': 2700, 'port_cfgs.9.parm_T2': 1,
+                                         'beacon.x': 1})
+    assert snap == {'0': {'parm_T2': 2700}} and ports == {'0': {'parm_T2': 1500}}
+
+
+# unittest: run the test functions above (tests/fn_testcase.py)
+from tests.fn_testcase import function_test_case  # noqa: E402
+
+TestCase = function_test_case(globals())

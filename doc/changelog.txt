@@ -601,6 +601,17 @@ Neu:
   - Ändert der Sysop denselben Port vorher selbst, gilt seine Änderung, der Rückfall entfällt.
   - Gerät, Adresse, Baudrate, KISS-Werte, Rufzeichen des Ports und Ähnliches bleiben wie bisher nur an der
     Station selbst einstellbar.
+- PRP-Admin, Reiter „Konfiguration“: Ports in derselben Maske wie in den lokalen Einstellungen. Wählt man
+  einen Port (port_cfgs › Nummer), öffnet „Maske …“ den gewohnten Port-Reiter mit den Werten der Gegenstation.
+  - Gesendet wird aus der Maske nichts. „In die Änderungen übernehmen“ legt die geänderten Felder in die
+    Änderungsliste; danach gilt wie bisher: Vorher → Nachher prüfen, „Änderungen senden“, am Zugangsport der
+    Rückfall.
+  - Porttyp, Gerät, Adresse und Verbindung sind nur zu sehen, nicht änderbar. Stationen sowie die
+    Einstellungen von Telnet, Mesh, Dire Wolf und TNC2-EMU erscheinen nicht; ein 🔒-Hinweis sagt, dass sie nur
+    an der Station selbst einstellbar sind.
+  - Ist unter den Änderungen ein gesperrtes, geheimes oder ungültiges Feld, wird gar nichts übernommen; eine
+    Meldung nennt die Felder.
+  - Die Maske liest und schreibt nie die eigene Konfiguration.
 - PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen
   Einstellungen, nach Gruppen geordnet, mit Einheit; der Variablenname steht klein dahinter. Der Tooltip zeigt
   Hilfe und erlaubten Bereich. Felder ohne Beschreibung stehen unter „Weitere (Expertenansicht)“.
