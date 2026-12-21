@@ -34,6 +34,25 @@ class TestCheck(unittest.TestCase):
     def test_good_setup_has_no_findings(self):
         self.assertEqual(check_setup(GOOD_STATIONS, GOOD_PORTS, [GOOD_BEACON], 'JO62QM'), [])
 
+    def test_mcast_station_on_port(self):
+        """ User report R35: a port naming the MCAST server station is no 'unknown call'; a deleted
+        station still is. The MCAST station stays out of 'no own station' and 'station without port'. """
+        stations = dict(GOOD_STATIONS, MD9MC={'stat_parm_cli': 'MCAST'})
+        ports = dict(GOOD_PORTS)
+        ports[2] = {'parm_PortName': 'AXIP', 'parm_PortTyp': 'AXIP', 'parm_PortParm': ('0.0.0.0', 10093),
+                    'parm_StationCalls': ['MD9MC']}
+        out = check_setup(stations, ports, [GOOD_BEACON], 'JO62QM')
+        self.assertEqual(_keys(out), [])
+        ports[2] = dict(ports[2], parm_StationCalls=['MD9MC', 'MD7OLD'])          # MD7OLD was deleted
+        out = check_setup(stations, ports, [GOOD_BEACON], 'JO62QM')
+        self.assertEqual([(f.text_key, f.args) for f in out],
+                         [('wz_ck_port_unknown_call', (2, 'AXIP', 'MD7OLD'))])
+        # only an MCAST station: still no own station
+        self.assertIn('wz_ck_no_station', _keys(check_setup({'MD9MC': {'stat_parm_cli': 'MCAST'}}, ports, [], '')))
+        # an MCAST station on no port gets no 'station without port'
+        out = check_setup(stations, GOOD_PORTS, [GOOD_BEACON], 'JO62QM')
+        self.assertEqual(_keys(out), [])
+
     def test_empty_setup(self):
         out = check_setup({}, {}, [], '')
         self.assertEqual(_keys(out), ['wz_ck_no_station', 'wz_ck_no_port', 'wz_ck_no_locator'])
