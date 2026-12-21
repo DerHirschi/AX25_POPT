@@ -179,6 +179,7 @@ def check_general(pms_cfg: dict) -> tuple:
     if rerr:
         errors.append(('regio', rerr, regio))
     for field, fnc in (('local_dist', check_word_list), ('local_theme', check_word_list),
+                       ('web_bl_dist', check_word_list),
                        ('block_bbs', check_call_list), ('block_call', check_call_list)):
         _items, bad = fnc(pms.get(field, []))
         for item in bad:

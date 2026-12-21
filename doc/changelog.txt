@@ -174,6 +174,18 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Kommt '/EX' oder eine Textzeile über zwei Funkrahmen verteilt an (z. B. '/EX' und das Zeilenende
+  getrennt), endet die Mail jetzt trotzdem richtig. Vorher landete '/EX' im Text und die Eingabe hing.
+- BBS: Datenschutz: Ein Telnet-Gast ohne Login nennt sein Rufzeichen nur. Er sieht an der Box weder die Zahl
+  neuer persönlicher Mails dieses Rufzeichens noch kann er sie auflisten, lesen, löschen oder als gelesen
+  markieren; Bulletins bleiben sichtbar. Nach einem BBS-Login mit Passwort gilt das Rufzeichen als bewiesen.
+- BBS: Ein gemeinsamer Sendeweg für Mails am Box-Prompt und im BBS-Web (Vorbereitung Webmail): Adressprüfung,
+  Weg, Speichern und Forward laufen für beide gleich. Am Prompt endet der Text jetzt wie bei FBB auch bei
+  '/ex' in jeder Schreibweise und bei einem Strg-Z mitten in der Zeile (der Text davor bleibt); im Web wird
+  beides abgelehnt, weil es die Mail beim Forward vorzeitig beenden würde. Bulletins aus dem Web nur in
+  Verteiler der neuen Sysop-Liste web_bl_dist (ab Werk leer, also keine).
+  Steuerzeichen im Betreff werden am Prompt zu Leerzeichen (im Web abgelehnt); Empfänger und Adresse werden
+  ganz geprüft (A–Z, 0–9, '.', '#', '-', höchstens 40 Zeichen, nur ein '@').
 - BBS: DX-Modus (PRIO 53): Auf Ports im DX-Modus fällt die MAIL-Bake aus; ihr Takt läuft weiter, nach
   dem Ende wird nichts nachgeholt. Der Forward auf diesen Ports ruht, bis der DX-Modus endet.
 - BBS: Netzdaten (PRIO 58c, Teil 1): Die BBS merkt sich aus den R:-Zeilen empfangener Mails, welche Boxen
