@@ -524,6 +524,9 @@ IMPORT_LOCAL_PATHS = {
     'security': (('enabled',), ('tx_block',), ('auto_protect',), ('protect_private',), ('protect',),
                  ('whitelist',), ('trusted_proxies',), ('own_call_guard', 'known'),
                  ('own_call_guard', 'shared_ports')),
+    # web bulletin distributors (webmail, DEV-Security M2): a permission of the sysop, never widened by a foreign
+    # file (CONFIG>BBS-3)
+    'bbs_main': (('web_bl_dist',),),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes

@@ -470,6 +470,18 @@ class SecurityImportTest(unittest.TestCase):
         self.assertEqual((kept, new['protect'], new['own_call_guard']['known']),
                          ([], [{'net': '192.0.2.0/24', 'note': ''}], ['MD1ABC']))
 
+    def test_web_bl_dist_stays_local(self):
+        # CONFIG>BBS-3: the web bulletin distributors are a permission; a file never widens or sets them
+        for local, file_value in (([], ['WW', 'EU']), (['DEU'], ['DEU', 'WW']), (None, ['WW'])):
+            old = {'user': 'MD1BBS', 'local_dist': ['HOME']}
+            if local is not None:
+                old['web_bl_dist'] = local
+            new = {'user': 'MD1BBS', 'local_dist': ['LOKAL'], 'web_bl_dist': file_value}
+            kept = []
+            T._keep_local_paths('bbs_main', old, new, T.IMPORT_LOCAL_PATHS['bbs_main'], kept)
+            self.assertEqual((new.get('web_bl_dist'), new['local_dist'], kept),
+                             (local, ['LOKAL'], ['bbs_main.web_bl_dist']), local)
+
     def weaker(self, old, new):
         weaker = []
         rules_path, order, normalizer = T.IMPORT_WEAKER_MODES['security']
