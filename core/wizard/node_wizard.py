@@ -13,7 +13,7 @@ is never switched off here.
 Save in two steps (NETROM>PLAN-WIZARD-1), one 'finish' for the user: first the station (CLI type NODE) and the
 port assignment (parm_StationCalls, read live by the ports), then the routing config through
 RoutingAdmin.apply_config(draft, base=..., node_stations=get_node_stations(POPT_CFG)) - same checks as the
-routing window, one save, one reload. Without a running engine: validate + set_routing_cfg + save.
+routing window, one save, one reload. Without a running engine: validate + set_routing_cfg + request_save.
 A profile sets broadcast, infocast and min_quality together, never l3_max_lt. No autorouting here.
 """
 from __future__ import annotations
@@ -286,7 +286,9 @@ def apply(state: dict, ctx=None) -> list:
         if has_errors(problems):
             return results + [ApplyResult(False, 'wz_res_nl_fail', (problem_text(problems, ctx.get('lang', 0)),))]
         cfg.set_routing_cfg(new)
-        cfg.save_MAIN_CFG_to_file()
+        # in the background (R28 S1): the GUI does not wait for the disk; fakes without request_save: synchronous
+        saver = getattr(cfg, 'request_save', None)
+        saver() if callable(saver) else cfg.save_MAIN_CFG_to_file()
         results.append(ApplyResult(True, 'wz_res_rn_saved', (call,)))
         results.append(ApplyResult(True, 'wz_res_nl_next_start'))
         return results

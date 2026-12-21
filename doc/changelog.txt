@@ -159,7 +159,8 @@ Neu:
     APRS-Fenster; andere APRS-Einstellungen bleiben erhalten.
   - Knoten (Node) einrichten: Node-Rufzeichen (vorhandene Node-Station oder neue, Vorschlag eigenes Rufzeichen mit
     SSID 5), Alias, Ports (ohne Telnet), Rundsprüche „Standard (wie TNN)“; eigene Werte bleiben. Gespeichert wird
-    erst die Station mit den Ports, dann das Routing wie im Routing-Fenster. Routing bleibt aus, außer der Haken
+    erst die Station mit den Ports, dann das Routing wie im Routing-Fenster (läuft das Routing nicht, schreibt
+    PoPT die Einstellungen im Hintergrund, das Fenster wartet nicht). Routing bleibt aus, außer der Haken
     ist gesetzt; laufendes Routing bleibt an. Am Ende führt ein Knopf direkt zu „NET/ROM-Link hinzufügen“.
   - Converse einrichten: Flutschutz (empfohlen, streng, aus), Host-Name, dazu wahlweise ein Host-Link-Partner
     (über Funk mit Port und Digipeatern, über NET/ROM oder nur annehmen). Der neue Partner und die Host-Links

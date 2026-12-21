@@ -346,7 +346,7 @@ run = WizardRun(converse_wizard.build(POPT_CFG.get_converse_cfg(), ports, 'MD2NO
 while not run.is_preview():
     assert run.next(), run.errors
 print('finish', run.finish(), [r.text_key for r in run.results])
-POPT_CFG.save_MAIN_CFG_to_file()
+POPT_CFG.close_saves()      # as PoPT at shutdown: the wizard saves in the background (R28 S1)
 """
 
 REAL_READ = r"""
