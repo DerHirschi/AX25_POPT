@@ -248,12 +248,16 @@ def agw_frame(kind: str, port=0, data=b'', call_from=b'', call_to=b'', pid=0) ->
 
 
 class FakeAgwpe(_TcpFake):
-    """ AGWPE server. requests: kinds the port asked for ('R', 'G', 'k', ...); k_frames: [(agw port, raw ax25)] """
+    """ AGWPE server. requests: kinds the port asked for ('R', 'G', 'k', ...); k_frames: [(agw port, raw ax25)].
+        G4: asked: [(kind, agw port)]; 'g' answers fixed capabilities, 'y' answers `outstanding` (None: no
+        answer, like a server without 'y') """
 
-    def __init__(self, n_from=0, ports=('Port1 fake soundmodem',), answer=True):
+    def __init__(self, n_from=0, ports=('Port1 fake soundmodem',), answer=True, outstanding=0):
         self.ports = list(ports)
         self.answer = answer
+        self.outstanding = outstanding
         self.requests = []
+        self.asked = []
         self.k_frames = []
         self._deframer = AGWPEDeframer()
         super().__init__(n_from)
@@ -266,6 +270,7 @@ class FakeAgwpe(_TcpFake):
             frame = bytes(frame)
             kind = chr(frame[4])
             self.requests.append(kind)
+            self.asked.append((kind, frame[0]))
             if kind == 'K':
                 self.k_frames.append((frame[0], frame[AGW_HEADER + 1:]))
             elif self.answer and kind == 'R':
@@ -275,6 +280,11 @@ class FakeAgwpe(_TcpFake):
                 self.send(agw_frame('G', data=text.encode() + b'\x00'))
             elif self.answer and kind == 'k':
                 self.send(agw_frame('k', data=b''))
+            elif self.answer and kind == 'g':
+                # 9600 Bd, traffic, TX delay 30, tail 15, persistence 63, slot 10, MaxFrame 7, 0 links, rx bytes
+                self.send(agw_frame('g', port=frame[0], data=bytes([3, 0, 30, 15, 63, 10, 7, 0]) + bytes(4)))
+            elif self.answer and kind == 'y' and self.outstanding is not None:
+                self.send(agw_frame('y', port=frame[0], data=struct.pack('<I', self.outstanding)))
 
     def hear(self, raw: bytes, port=0):
         """ the soundmodem heard raw (one KISS port byte + ax25, like 'K' frames) """

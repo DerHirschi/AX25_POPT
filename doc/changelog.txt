@@ -706,6 +706,18 @@ Fixes:
   für DTR, RTS und XON/XOFF auch unter Linux und Windows, nach jedem Öffnen (auch beim Wiederanlauf). Ab Werk aus:
   Dort gelten wie bisher die Vorgaben von pyserial. Unter macOS werden die Werte wie bisher immer gesetzt. Ein
   Schalter in den Einstellungen folgt; bis dahin steht der Wert nur in der Port-Konfiguration.
+- AGWPE-Ports, neue Port-Einstellungen (noch ohne Schalter in den Einstellungen, ab Werk wie bisher):
+  - parm_agw_port: -1 (ab Werk) sendet wie bisher auf AGW-Port 0 und nimmt Frames aller AGW-Ports an. Mit einer
+    Zahl ab 0 sendet PoPT auf diesem AGW-Port und nimmt nur dessen Frames an. Für ein Soundmodem mit mehreren
+    Funkkanälen (z. B. Direwolf) legt man je Kanal einen PoPT-Port an. Funkverhalten geändert nur, wenn gesetzt:
+    Frames der anderen AGW-Ports kommen auf diesem PoPT-Port dann nicht mehr an.
+  - parm_agw_flow (ab Werk aus) mit parm_agw_outstanding (8): PoPT gibt keine Frames an den Server weiter,
+    solange dort so viele oder mehr auf den Funk warten (AGWPE-Abfrage „y“). Funkverhalten geändert, wenn an:
+    Bei Stau bleiben alle Frames des Ports in PoPT (Verbindungen, UI, Digi). T1 läuft dabei weiter. Dauert der
+    Stau länger als N2 × T1, bricht eine Verbindung ab wie auf einem überlasteten Kanal. Antwortet der Server
+    5 s lang nicht auf „y“, schaltet PoPT die Flusskontrolle für diese Verbindung ab (Warnung im Log).
+  - Beim Verbindungsaufbau stehen Version, Portliste und die Werte des AGW-Ports (Baud, TX-Delay, Persistenz …)
+    je in einer Logzeile. Bietet der Server den eingestellten AGW-Port nicht an, folgt eine Warnung.
 - Ports KISS-TCP, KISS seriell, AGWPE und AX25-Kernel: Fällt das Gerät aus (TNC/Soundmodem beendet die
   TCP-Verbindung, USB-Adapter gezogen, Schnittstelle weg), öffnet PoPT es selbst wieder. Wartezeit zwischen den
   Versuchen 1, 2, 5, 10, dann 30 s (parm_dev_backoff_max), ohne Begrenzung der Versuche. Abschalten:
