@@ -71,7 +71,7 @@ def demo_inputs(ts: float, step: int = 0) -> dict:
                 'sys_available': False},
         'converse': {'state': 'up', 'up': 2, 'active': 2, 'links': 3, 'locked': 0, 'reason': '', 'since': None,
                      'enabled': True, 'hostname': 'TEST01', 'ssid': 0, 'trace': False, 'participants': 5,
-                     'users': 3, 'remote': 4, 'channels': 2,                                    # PRIO 47
+                     'users': 3, 'remote': 4, 'channels': 2, 'web': 1,                          # PRIO 47/48
                      'partners': [{'name': 'md2xyz', 'call': 'MD2XYZ-3', 'state': 'up', 'locked': False,
                                    'reason': '', 'remote': 3},
                                   {'name': 'test02', 'call': 'TEST02-1', 'state': 'up', 'locked': False,

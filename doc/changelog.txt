@@ -842,6 +842,9 @@ Neu:
   Kanäle und je Host-Partner eine Zeile mit Zustand (● verbunden, ◐ verbindet, ✕ getrennt, ○ aus, ■ angehalten).
   Sind die Host-Links aus, steht „Host aus“ statt nur „aus“, und der Kasten bleibt aktiv, solange lokal jemand
   spricht. Ein Klick zeigt alle Partner mit Grund; ein Doppelklick öffnet das Converse-Fenster.
+- Gesamtsystem › WEB: Je laufendem Bereich steht jetzt im Kasten, wie er geschützt ist (TLS, Proxy oder „nur
+  lokal“); unverschlüsselt im Netz warnt er wie bisher. Läuft ein Bereich, steht der andere mit ○ darunter, so
+  sind BBS und SYS immer zu sehen. Unter BBS steht, wie viele User über die BBS-Webseite im Converse sind.
 Fixes:
 - Statistikfenster › Security › Übersicht: Die Summenzeile der Tabelle „Ereignisarten“ hatte keine Beschriftung;
   sie heißt jetzt wie in den übrigen Tabellen „Summe“.
