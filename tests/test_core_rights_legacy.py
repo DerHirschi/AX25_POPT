@@ -281,5 +281,34 @@ class LegacyMappingTest(unittest.TestCase):
         self.assertEqual(policy_from_legacy(levels, glb, entries, ssid_may_raise=False).effective_role(ident), 'user')
 
 
+class LevelNotesTest(unittest.TestCase):
+    """ R5' (display only): notes per level and the report about 'all' """
+    LEVELS = {'minimal': {'no_login': ['QUIT'], 'with_login': []},
+              'basic': {'no_login': ['QUIT', 'MH'], 'with_login': ['all']},
+              'admin': {'no_login': ['all'], 'with_login': []},
+              'telnet_guest': {'no_login': ['QUIT'], 'with_login': []},
+              'friends': {'no_login': ['all', 'prp_admin'], 'with_login': []}}
+
+    def test_level_notes(self):
+        from core.rights import legacy as lg
+        self.assertEqual(lg.level_notes(self.LEVELS, 'basic', 'basic'),
+                         [lg.NOTE_DEFAULT, lg.NOTE_ALL_WITH_LOGIN, lg.NOTE_NO_PRP_ADMIN])
+        self.assertEqual(lg.level_notes(self.LEVELS, 'admin', 'basic'), [lg.NOTE_ALL_NO_LOGIN, lg.NOTE_ALL_WITH_LOGIN])
+        self.assertEqual(lg.level_notes(self.LEVELS, 'minimal', 'basic'), [lg.NOTE_MINIMAL])
+        self.assertEqual(lg.level_notes(self.LEVELS, 'telnet_guest', 'basic'), [lg.NOTE_TELNET_GUEST])
+        self.assertIn(lg.NOTE_NO_PRP_ADMIN, lg.level_notes(self.LEVELS, 'friends', 'basic'))
+        self.assertEqual(lg.level_notes(self.LEVELS, 'missing', 'basic'), [])
+
+    def test_all_report(self):
+        from core.rights.legacy import all_report
+        entries = {'MD1ADM': entry(rights='admin'), 'MD1BAS': entry(rights='basic'), 'MD1MIN': entry(rights='minimal'),
+                   'MD1CUS': entry(rights={'no_login': ['all'], 'with_login': []}),
+                   'MD1BLK': entry(rights='admin', blocked=True), 'MD1NEW': entry(), 'MD1NEW-2': entry()}
+        report = all_report(self.LEVELS, {'default_level': 'basic'}, entries)
+        self.assertEqual(report['no_login'], [('MD1ADM', 'admin'), ('MD1CUS', 'custom')])
+        self.assertEqual(report['with_login'], [('MD1BAS', 'basic')])
+        self.assertEqual(report['default'], ('basic', 2))
+
+
 if __name__ == '__main__':
     unittest.main()

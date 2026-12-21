@@ -160,3 +160,63 @@ def policy_from_legacy(levels: dict, glb_rights: dict, entries: dict, registry=N
     registry = registry or default_registry()
     return Policy(registry, caps=caps, lookup=legacy_lookup(entries, levels, glb_rights, ssid_may_raise, registry),
                   role_tab=role_tab_from_levels(levels, registry), audit=audit)
+
+
+# ---------------------------------------------------------------- R5': notes for the rights level editor (display)
+# What today's rules do with a level that the lists alone do not show (N60: nothing of it changes). Keys of
+# cfg/string_tab_rights.py; the order is the order of the display.
+NOTE_DEFAULT = 'rights_note_default'                    # level of unknown stations (glb_rights.default_level)
+NOTE_MINIMAL = 'rights_note_minimal'                    # base of custom rights per call, fallback of a lost level
+NOTE_TELNET_GUEST = 'rights_note_telnet_guest'          # fixed for the anonymous telnet guest
+NOTE_ALL_NO_LOGIN = 'rights_note_all_no_login'          # 'all' without login = the no_login list of 'basic' (N54)
+NOTE_ALL_WITH_LOGIN = 'rights_note_all_with_login'      # 'all' after the login = everything
+NOTE_NO_PRP_ADMIN = 'rights_note_no_prp_admin'          # PRP admin only in the level 'admin' (N54)
+
+
+def level_notes(levels: dict, name: str, default_level: str = 'basic') -> list:
+    """ Note keys for the level `name` (R5', display only). """
+    rights = levels.get(name) if isinstance(levels, dict) else None
+    rights = rights if isinstance(rights, dict) else {}
+    no_login, with_login = _items(rights.get('no_login')), _items(rights.get('with_login'))
+    notes = []
+    if name == default_level:
+        notes.append(NOTE_DEFAULT)
+    if name == 'minimal':
+        notes.append(NOTE_MINIMAL)
+    if name == 'telnet_guest':
+        notes.append(NOTE_TELNET_GUEST)
+    if ALL in no_login:
+        notes.append(NOTE_ALL_NO_LOGIN)
+    if ALL in no_login or ALL in with_login:
+        notes.append(NOTE_ALL_WITH_LOGIN)
+    if name != 'admin' and (ALL in no_login or ALL in with_login or 'prp_admin' in no_login + with_login):
+        notes.append(NOTE_NO_PRP_ADMIN)
+    return notes
+
+
+def all_report(levels: dict, glb_rights: dict, entries: dict) -> dict:
+    """ R5' report: which calls get rights through 'all' - {'no_login': [(call, level)], 'with_login': [...],
+    'default': (level, number of entries without own rights)}. Blocked entries are left out; custom rights per
+    call are named 'custom'. """
+    glb_rights = glb_rights or {}
+    default_level = glb_rights.get('default_level', 'basic')
+    report = {'no_login': [], 'with_login': [], 'default': (default_level, 0)}
+    following = 0
+    for call in sorted(entries or {}):
+        entry = entries[call]
+        if getattr(entry, 'blocked', False):
+            continue
+        rights = _explicit(entry)
+        if rights is None:
+            following += 1
+            continue
+        if isinstance(rights, dict):
+            name, lists = 'custom', rights
+        else:
+            name, lists = str(rights), _level(levels, str(rights))
+        if ALL in _items(lists.get('no_login')):
+            report['no_login'].append((call, name))
+        elif ALL in _items(lists.get('with_login')):
+            report['with_login'].append((call, name))
+    report['default'] = (default_level, following)
+    return report
