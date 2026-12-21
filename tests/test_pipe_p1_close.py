@@ -11,7 +11,14 @@ from ax25.ax25_l3.ax25Connection import AX25Conn
 from core.port_manager import PortManager
 from core.pipe_manager import PipeManager
 
-TEST_PORT = 10093 + 7
+
+def _free_port() -> int:
+    """ A free loopback port from the OS: suites run in parallel on the test host, a fixed port collides """
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
 
 
 class _Sec:
@@ -22,7 +29,7 @@ class _Sec:
         pass
 
 
-def _cfg(port=TEST_PORT, dest='MD2XYZ'):
+def _cfg(port, dest='MD2XYZ'):
     cfg = up.getNew_pipe_cfg()
     cfg.update(pipe_parm_own_call='MD1ABC', pipe_parm_address_str=dest, pipe_parm_port=1,
                pipe_parm_Proto=False, pipe_parm_permanent=True, pipe_parm_backend='tcp-server',
@@ -43,6 +50,7 @@ def _can_bind(port) -> bool:
 
 class _SecMixin(unittest.TestCase):
     def setUp(self):
+        self.port = _free_port()
         p = mock.patch.object(up, 'get_security', return_value=_Sec())
         p.start()
         self.addCleanup(p.stop)
@@ -71,13 +79,13 @@ class TestCloseQuiet(unittest.TestCase):
 class TestClosePipe(_SecMixin):
 
     def test_server_without_client_frees_the_port(self):
-        pipe = up.AX25Pipe(pipe_cfg=_cfg())
-        self.assertFalse(_can_bind(TEST_PORT))
+        pipe = up.AX25Pipe(pipe_cfg=_cfg(self.port))
+        self.assertFalse(_can_bind(self.port))
         pipe.close_pipe()                           # no client: _tcp_connection is None
-        self.assertTrue(_can_bind(TEST_PORT))
+        self.assertTrue(_can_bind(self.port))
 
     def test_serial_device_closed(self):
-        pipe = up.AX25Pipe(pipe_cfg=_cfg())
+        pipe = up.AX25Pipe(pipe_cfg=_cfg(self.port))
         sock = pipe._device
         serial_dev = mock.Mock(spec=['close', 'read', 'write', 'settimeout'])
         pipe._device = serial_dev
@@ -99,20 +107,20 @@ class TestAddPipeReplaces(_SecMixin):
 
     def test_same_pipe_twice_closes_the_first(self):
         port = _FakePort()
-        first = port.add_pipe(pipe_cfg=_cfg())
+        first = port.add_pipe(pipe_cfg=_cfg(self.port))
         self.assertIsNotNone(first)
-        second = port.add_pipe(pipe_cfg=_cfg())     # GUI "OK" again / reinit: used to fail with EADDRINUSE
+        second = port.add_pipe(pipe_cfg=_cfg(self.port))     # GUI "OK" again / reinit: used to fail with EADDRINUSE
         self.assertIsNotNone(second)
         self.assertIsNot(first, second)
         self.assertEqual(list(port.pipes.values()), [second])
         self.assertFalse(first._is_running)
         second.close_pipe()
-        self.assertTrue(_can_bind(TEST_PORT))
+        self.assertTrue(_can_bind(self.port))
 
     def test_other_destination_untouched(self):
         port = _FakePort()
-        first = port.add_pipe(pipe_cfg=_cfg())
-        other = port.add_pipe(pipe_cfg=_cfg(port=TEST_PORT + 1, dest='MD3XYZ'))
+        first = port.add_pipe(pipe_cfg=_cfg(self.port))
+        other = port.add_pipe(pipe_cfg=_cfg(_free_port(), dest='MD3XYZ'))
         self.assertIsNotNone(other)
         self.assertTrue(first._is_running)
         self.assertEqual(len(port.pipes), 2)
@@ -122,10 +130,10 @@ class TestAddPipeReplaces(_SecMixin):
     def test_connection_pipe_is_not_replaced(self):
         port = _FakePort()
         conn_pipe = mock.Mock()
-        conn_pipe.get_cfg_fm_pipe.return_value = _cfg()
+        conn_pipe.get_cfg_fm_pipe.return_value = _cfg(self.port)
         conn_pipe.get_pipe_connection.return_value = object()
         port.pipes['conn'] = conn_pipe
-        port._close_same_pipes(_cfg())
+        port._close_same_pipes(_cfg(self.port))
         conn_pipe.close_pipe.assert_not_called()
 
 
