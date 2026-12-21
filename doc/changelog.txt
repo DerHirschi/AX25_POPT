@@ -727,6 +727,10 @@ Fixes:
   währenddessen ein Frame mit neuer Route kam. Die Diagramme hängen nicht mehr am globalen pyplot und werden
   mit dem Fenster freigegeben; „Alle Fenster schließen“ erreicht jetzt auch die BBS-Weiterleitungswege. Der
   Pacman-Reiter zeichnet beim Kanalwechsel nur noch, wenn er sichtbar ist.
+- BBS, Sicherheit: Fällt das Sicherheitssystem bei der Wartezeit für den BBS-Login aus, gilt jetzt die Sperre je
+  Rufzeichen (5 Fehlversuche, 1 h), auch über Telnet; bisher galt dann gar keine Wartezeit. Ein Forward-Partner
+  mit S&F-Passwort wird in diesem Fall abgewiesen und versucht es später wieder. Ist der UserDB-Eintrag nicht
+  lesbar, gibt es keinen Login ohne Prüfung mehr: Die Sitzung endet mit „Login gerade nicht möglich“.
 - BBS, Sicherheit: Ist ein BBS-Login-Passwort gespeichert, die Abfrage aber noch aus, konnte ein Anrufer mit
   fremdem Rufzeichen das Passwort mit A PW verlängern, mit A LO einschalten und so den Besitzer aussperren
   (oder es mit A PW OFF löschen). A PW und A LO ändern jetzt nur noch nach dem BBS-Login dieser Verbindung oder

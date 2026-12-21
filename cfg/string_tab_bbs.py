@@ -18,6 +18,8 @@ _DE_EN = {
                        '\r # Too many failed logins, try again in {} s.\r'),
     'bbs_login_locked': ('\r # Login gesperrt, bitte später wieder versuchen.\r',
                          '\r # Login locked, please try again later.\r'),
+    'bbs_login_error': ('\r # Login gerade nicht möglich, bitte später wieder versuchen.\r',
+                        '\r # Login not possible right now, please try again later.\r'),
     # UserDB editor, tab passwords (GUI)
     'userdb_sys_pw_type': ('Verfahren:', 'Procedure:'),
     'userdb_bbs_pw_type': ('BBS-Login hier:', 'BBS login here:'),

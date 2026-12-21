@@ -306,6 +306,48 @@ class TestBoxLogin(unittest.TestCase):
             c._s0()
         self.assertIn('Login locked', self.out(sent))
 
+    def test_failing_security_wait_falls_back_to_the_call_lock(self):
+        """ AP-10 A2: login_wait raises -> no 'no wait': the call lock counts (also over Telnet). """
+        def broken(service, call):
+            raise RuntimeError('guard broken')
+        self.sec.login_wait = broken
+        for _ in range(ul.LOCK_FAILS):
+            c, sent = self.box()
+            c._connection.own_port.port_kind = 'TELNET'
+            with self.assertLogs('PoPT', level='WARNING'):
+                c._s0()
+                self.assertEqual(c.state_index, 15)                 # still asked: nobody is shut out
+                self.feed(c, 'wrong\r')
+        self.assertTrue(ul.is_locked('MD3USR'))
+        c, sent = self.box()
+        c._connection.own_port.port_kind = 'TELNET'
+        with self.assertLogs('PoPT', level='INFO'):
+            c._s0()
+        self.assertIn('Login locked', self.out(sent))
+
+    def test_unreadable_security_state_logs(self):
+        """ AP-10 A2 (2): the state cannot be read -> False (call lock) and a log line. """
+        def broken():
+            raise RuntimeError('state broken')
+        self.sec.engine.enabled = broken
+        c, _ = self.box()
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertFalse(c._login_guard_on())
+
+    def test_unreadable_userdb_no_login(self):
+        """ AP-10 A1: the UserDB fails -> no login without the check, the session ends. """
+        c, sent = self.box()
+        def broken(call, add_new=True):
+            raise OSError('db gone')
+        c._user_db.get_entry = broken
+        with self.assertLogs('PoPT', level='ERROR'):
+            c._s0()
+        out = self.out(sent)
+        self.assertNotIn('Welcome', out)
+        self.assertIn('Login not possible right now', out)
+        self.assertEqual(c._crone_state_index, 100)
+        self.assertTrue(c._login_gate())                            # every later path stays closed
+
     def test_telnet_guest_behind_local_link_has_to_wait(self):
         """ Review R19d: Telnet guest -> C BBS cannot guess the BBS password without end. """
         outs = []

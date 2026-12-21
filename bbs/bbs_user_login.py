@@ -7,10 +7,13 @@ logins of one call within 1 h lock that call for 1 h (user decision F1). Own sta
 at the terminal, loopback) are never asked and never locked.
 No Tk, no core objects; the BOX CLI (cli/cli_frontends/cliBOX.py) drives it.
 """
+import logging
 import threading
 import time
 from collections import OrderedDict
 
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cli.cli_main import login_pw as lp
 
 LOCK_FAILS = 5
@@ -29,12 +32,20 @@ def base_call(call: str) -> str:
     return str(call or '').upper().split('-')[0]
 
 
+PW_DB_ERROR = 'DB_ERROR'         # not a procedure: the UserDB failed, no login (AP-10 A1)
+
+
 def user_pw_cfg(user_db, call: str):
-    """ -> (pw_type, password) for the base call; ('OFF', '') without a usable password. """
+    """ -> (pw_type, password) for the base call; ('OFF', '') without a usable password.
+        (PW_DB_ERROR, '') when the UserDB cannot be read: fail closed, the caller ends the session
+        instead of letting the user in without a check (AP-10 A1, like sf_pw_cfg). """
     try:
         ent = user_db.get_entry(base_call(call), add_new=False)
-    except Exception:
-        ent = None
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('bbs_user_pw_cfg', type(ex).__name__),
+                      f"BBS login: UserDB entry of {base_call(call)} not readable ({type(ex).__name__}), "
+                      f"login refused")
+        return PW_DB_ERROR, ''
     if not ent:
         return lp.PW_TYPE_OFF, ''
     password = str(getattr(ent, 'bbs_pw', '') or '')
