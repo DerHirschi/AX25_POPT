@@ -546,7 +546,7 @@ class ConfigTab(ttk.Frame):
         beacon = cfg.setdefault('beacon', normalize_beacon_cfg(None))
         beacon['status_interval'] = self._beacon_interval.get().strip()
         offered = set(self._beacon_ports)
-        beacon['status_ports'] = sorted([p for p in beacon.get('status_ports', []) if p not in offered] +
+        beacon['status_ports'] = sorted([p for p in normalize_beacon_cfg(beacon)['status_ports'] if p not in offered] +
                                         [p for p, var in self._beacon_ports.items() if var.get()])
         cfg['local'] = [item for item in cfg['local']
                         if item['enabled'] or item['hidden'] or item['typ'] != 'L' or item.get('alias')]
