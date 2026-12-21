@@ -6,6 +6,22 @@ from cfg.logger_config import logger
 DIGI_RNR_FRAMES_FACTOR = 2      # RNR when more than 2 x MaxFrame frames wait (digi_cfg 'rnr_frames_factor')
 
 
+TX_PORT_RULES = ('ssid', 'mh', 'rx')
+
+
+def tx_port_rule(digi_conf: dict) -> str:
+    """ D5: digi_cfg 'tx_port_rule' if set, else from the two old switches as before (digi_ssid_port wins
+    over digi_auto_port; same as gui/settings/digi_model.tx_port_mode) """
+    rule = str(digi_conf.get('tx_port_rule', '') or '')
+    if rule in TX_PORT_RULES:
+        return rule
+    if digi_conf.get('digi_ssid_port', True):
+        return 'ssid'
+    if digi_conf.get('digi_auto_port', True):
+        return 'mh'
+    return 'rx'
+
+
 def _int(value, default: int) -> int:
     try:
         return max(0, int(value))
@@ -24,6 +40,7 @@ class AX25DigiConnection:
         self._conf_last_rx_fail = digi_conf.get('last_rx_fail_sec', 20)
         self._conf_digi_ssid_port = digi_conf.get('digi_ssid_port', True)
         self._conf_digi_auto_port = digi_conf.get('digi_auto_port', True)
+        self._conf_tx_rule = tx_port_rule(digi_conf)
         self._ax25_conf = digi_conf.get('ax25_conf', {})
         self._digi_call = digi_conf.get('digi_call', '')
         self._digi_ssid = digi_conf.get('digi_ssid', 0)
@@ -116,14 +133,7 @@ class AX25DigiConnection:
         else:
             if self._conf_short_via:
                 ax25_frame.short_via_calls(self._digi_call)
-            if self._conf_digi_auto_port:
-                tx_port_id = -1
-            else:
-                tx_port_id = int(self._rx_port.port_id)
-
-            if self._conf_digi_ssid_port:
-                tx_port_id = int(self._digi_ssid)
-
+            tx_port_id = self._tx_port_id(ui=False)
             # print(f"DIGI INIT: axConf: {ax25_frame_conf}")
             tx_conn = self._port_handler.connection_manager.new_outgoing_connection(
                 dest_call=self._ax25_conf.get('to_call_str', ''),
@@ -135,8 +145,15 @@ class AX25DigiConnection:
                 # link_conn=self._rx_conn
             )
         if not tx_conn[0]:
+            # S11/D5: e.g. tx_port_rule 'ssid' and no port with that number - before: the caller got no
+            # answer at all; now a DM (digi_dm_on_fail) and a counter on the port
             logger.error(f"Digi-Error _init_digi_conn: {tx_conn[1]}")
-            self._state_0_error()
+            if 'Port' in str(tx_conn[1]):
+                count = getattr(self._rx_port, 'digi_count', None)
+                if count is not None:
+                    count('no_port')
+            self._state = 2
+            self._fail_to_caller(reason=str(tx_conn[1]))
             return
         self._tx_conn = tx_conn[0]
         # P3f: each side of the digi is its own link with its own modulus; a caller with SABME (EAX.25) makes
@@ -322,17 +339,13 @@ class AX25DigiConnection:
     def _UI_digi(self, ax25_frame):
         if self._conf_UI_short_via:
             ax25_frame.short_via_calls(self._digi_call)
-        if self._conf_digi_auto_port:
-            tx_port_id = -1
-        else:
-            tx_port_id = int(self._rx_port.port_id)
-
-        if self._conf_digi_ssid_port:
-            tx_port_id = int(self._digi_ssid)
-
+        tx_port_id = self._tx_port_id(ui=True)
         port = self._port_handler.port_manager.get_port_by_id(tx_port_id)
         if not port:
             logger.warning(f"UI-DIGI ERROR: No Port: {tx_port_id} - DIGI: {self._digi_call} - SSID: {self._digi_ssid}")
+            count = getattr(self._rx_port, 'digi_count', None)
+            if count is not None:
+                count('no_port')
             return
         # set our H bit and encode: before, the UI went out unchanged and receivers took it as not
         # repeated (PRIO 38 D2/M4)
@@ -391,6 +404,16 @@ class AX25DigiConnection:
                 """
                 self._check_RNR()
                 # self._check_RNR_reset()
+
+    def _tx_port_id(self, ui: bool) -> int:
+        """ Sending port by the rule (D5): 'ssid' = port number of the digi SSID, 'mh' = from the MH list of
+        the target (-1), 'rx' = the receiving port. A UI frame has no target to look up: 'mh' sends it on the
+        receiving port (before: get_port_by_id(-1), the UI was dropped). """
+        if self._conf_tx_rule == 'ssid':
+            return int(self._digi_ssid)
+        if self._conf_tx_rule == 'mh' and not ui:
+            return -1
+        return int(self._rx_port.port_id)
 
     def _onward_failed(self) -> bool:
         """ The onward link has failed for good: DM from the target ('busy'), N2 without an answer ('failed')

@@ -517,6 +517,10 @@ def getNew_digi_cfg():
         # OR
         digi_auto_port=True,    # Get TX-Port fm MH-List
         max_vias=8,             # AX.25: at most 8 digis in the path; frames with more are not digipeated
+        # PRIO 38 D5, all off by default
+        tx_port_rule='',        # '' = from digi_ssid_port/digi_auto_port; 'ssid' | 'mh' | 'rx' explicit
+        digi_alias='',          # extra call (exact, with SSID) this digi also repeats for
+        ui_dupe_sec=0,          # > 0: the same UI is repeated once within this many seconds
     )
 
 #######################################

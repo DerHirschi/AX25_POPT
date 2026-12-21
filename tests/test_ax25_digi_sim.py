@@ -49,13 +49,16 @@ class TestManagedConnect(unittest.TestCase):
             self.assertEqual(sim.mon('D1')[0], f'{CALL_C}>{CALL_A},MD2DIG-2* UA')
             self.assertEqual(sorted(c.port_id for c in sim.d_conns()), [1, 2])
 
-    def test_ssid_without_port_never_answers(self):
-        # today: SSID 0 with digi_ssid_port picks port 0, which does not exist -> A gets no answer at all
-        # (finding, D5 sending port rule)
+    def test_ssid_without_port_dm_to_a(self):
+        # S11/D5: SSID 0 with the rule 'ssid' picks port 0, which does not exist. Before: A got no answer at
+        # all; now a DM (digi_dm_on_fail) and the port counts it
         with DigiSim(digi_ssid=0) as sim:
             sim.run_for(30)
-            self.assertEqual(sim.mon('D1'), [])
+            self.assertEqual(sim.mon('D1')[0], f'{CALL_C}>{CALL_A},MD2DIG* DM')
             self.assertEqual(sim.d_conns(), [])
+            self.assertEqual(sim.digi_entries(), 0)
+            self.assertGreaterEqual(sim.ports[1].digi_snapshot()['frames']['no_port'], 1)
+            self.assertFalse(sim.a_up())
 
 
 class TestManagedData(unittest.TestCase):
