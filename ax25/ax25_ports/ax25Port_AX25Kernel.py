@@ -2,7 +2,7 @@ import socket
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail
 from ax25.ax25_l2.ax25Kiss import Kiss
-from .ax25Port import AX25Port
+from .ax25Port import AX25Port, RX_POLL_S
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
 from cfg.logger_config import logger
@@ -22,7 +22,6 @@ class AX25KernelDEV(DeviceReopenMixin, AX25Port):
         if self._loop_is_running:
             # print("KISS TCP INIT")
             logger.info(f'Port {self.port_id}: AX25-Kernel INIT')
-            sock_timeout = 0.2
             ETH_P_ALL = 3
             try:
                 self.device = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))
@@ -32,7 +31,7 @@ class AX25KernelDEV(DeviceReopenMixin, AX25Port):
                 raise AX25DeviceFAIL
             try:
                 self.device.bind((self._port_param[0], 0))
-                self.device.settimeout(sock_timeout)
+                self.device.settimeout(RX_POLL_S)     # R29: recv blocks at most RX_POLL_S (was 0.2 s)
                 self.device_is_running = True
 
             except (OSError, ConnectionRefusedError, ConnectionError) as e:

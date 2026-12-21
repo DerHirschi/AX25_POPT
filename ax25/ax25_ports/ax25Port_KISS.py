@@ -6,7 +6,7 @@ from ax25.ax25_ports.serial_opt import serial, require_serial    # pyserial opti
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
-from .ax25Port import AX25Port
+from .ax25Port import AX25Port, RX_POLL_S, wait_readable
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
 from cfg.logger_config import logger
@@ -70,7 +70,7 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
 
                 self.device = serial.Serial(self._port_param[0],
                                             self._port_param[1],
-                                            timeout=0.4,
+                                            timeout=RX_POLL_S,     # R29: was 0.4 s
                                             #write_timeout=0.3
                                             )
                 self._apply_serial_lines()
@@ -182,7 +182,7 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
         if device is None:
             raise AX25DeviceERROR('no serial device', self)
         try:
-            # K6: read what is waiting (at least one byte, blocking up to the 0.4 s timeout like before)
+            # K6: read what is waiting (at least one byte, blocking up to RX_POLL_S)
             try:
                 to_read = max(1, int(device.in_waiting))
             except Exception:
@@ -308,6 +308,8 @@ class KissTCP(DeviceReopenMixin, _KissStreamRx, AX25Port):
         if device is None:
             raise AX25DeviceERROR('no KISS TCP connection', self)
         try:
+            if not wait_readable(device):
+                return None             # nothing within RX_POLL_S: no device error, the loop sends now
             recv_buff = device.recv(4096)
         except socket.timeout:
             return None

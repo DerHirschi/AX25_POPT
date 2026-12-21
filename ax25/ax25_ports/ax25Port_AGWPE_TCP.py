@@ -3,7 +3,7 @@ from collections import deque
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25AGWPE import AGWPEHandler, AGWPEDeframer
-from .ax25Port import AX25Port
+from .ax25Port import AX25Port, wait_readable
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
 from cfg.logger_config import logger
@@ -90,6 +90,8 @@ class AGWPE_TCP(DeviceReopenMixin, AX25Port):
             if device is None:
                 raise AX25DeviceERROR('no AGWPE connection', self)
             try:
+                if not wait_readable(device):
+                    return None         # R29: nothing within RX_POLL_S (no device error), the loop sends now
                 recv_buff = device.recv(4096)
             except socket.timeout:
                 return None

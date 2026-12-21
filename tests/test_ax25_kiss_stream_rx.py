@@ -8,10 +8,12 @@ No device is opened: socket/serial objects are fakes; _rx() is called like the p
 import logging
 import socket
 import unittest
+from unittest import mock
 
 import cli  # noqa: import order (circular imports in PoPT)
 from ax25.ax25_l2.ax25AGWPE import AGWPEHandler, AGWPEDeframer
 from ax25.ax25_l2.ax25Kiss import Kiss, FEND
+from ax25.ax25_ports import ax25Port_AGWPE_TCP as agwpe_mod, ax25Port_KISS as kiss_mod
 from ax25.ax25_ports.ax25Port_AGWPE_TCP import AGWPE_TCP
 from ax25.ax25_ports.ax25Port_KISS import KissTCP, KISSSerial
 from collections import deque
@@ -20,11 +22,22 @@ AX25 = bytes(ord(c) << 1 for c in 'MD1ABC') + b'\xe0' + bytes(ord(c) << 1 for c 
 AX25_I = AX25[:-1] + b'\x00\xf0' + b'hallo \xc0\xdb welt'
 
 
+_PATCHERS = []
+
+
 def setUpModule():
     logging.disable(logging.WARNING)
+    # R29: the TCP drivers wait with select() (wait_readable) before recv(); FakeSocket has no fileno: always
+    # 'readable', its recv() raises socket.timeout when nothing is left, like before
+    for mod in (kiss_mod, agwpe_mod):
+        patcher = mock.patch.object(mod, 'wait_readable', lambda sock, timeout=None: True)
+        patcher.start()
+        _PATCHERS.append(patcher)
 
 
 def tearDownModule():
+    while _PATCHERS:
+        _PATCHERS.pop().stop()
     logging.disable(logging.NOTSET)
 
 

@@ -666,6 +666,11 @@ Neu:
   der TNC ein gültiges SMACK-Frame geschickt hat. „on“: PoPT sendet von Anfang an mit CRC und stößt SMACK damit
   bei einem TNC an, der auf den Rechner wartet. „off“: PoPT sendet nie mit CRC.
 Fixes:
+- ACHTUNG, Funkverhalten geändert: Ports senden jetzt pünktlich nach Ablauf der Wartezeit nach Empfang (parm_TXD)
+  bzw. T2. Bisher hing die Port-Schleife beim Lesen vom Gerät bis 0,2 s (KISS-TCP, AGWPE, AX25-Kernel) bzw. 0,4 s
+  (KISS seriell) und sendete erst danach. Antworten kamen so bis zu 0,2/0,4 s zu spät (Testnetz: Antwort auf Polls
+  von TNN nach 203 ms statt sofort). Das Lesen wartet jetzt höchstens 20 ms (6PACK: vorher 50 ms). Verbindungsaufbau
+  und Senden behalten ihre Timeouts; ein Lesen ohne Daten ist weiter kein Gerätefehler.
 - AX.25: Ein Connect (SABM) an eines unserer Rufzeichen wird sofort mit UA beantwortet. Bisher wartete PoPT nach
   dem Empfang erst parm_TXD (400 ms) ab; das ist genau die Wiederholzeit von TNN, deshalb kam fast jeder Connect
   doppelt, und vereinzelt gingen 2 UA und 2 Begrüßungen raus (Testnetz R27). Fremde Connects (Digi-Verkehr) warten
