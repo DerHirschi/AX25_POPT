@@ -47,7 +47,7 @@ DB_MAINT_DEFAULTS = {
 }
 CONN_HIST_DAYS_MAX = 36500
 STARTUP_GRACE_S = 600           # no job in the first 10 min after start (start already loads the disk)
-WINDOW_S        = 4 * 3600      # jobs start only within [time, time + 4 h), same as DEV-DB's DbMaintJob
+WINDOW_S        = 4 * 3600      # jobs start only within [time, time + 4 h)
 KEEP_MAX        = 366
 
 LEVEL_INFO  = 'info'
