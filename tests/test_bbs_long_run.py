@@ -2,6 +2,7 @@
 
 Bare BBS (object.__new__) with a stub DB; invented calls MD<n>xxx.
 """
+import logging
 import unittest
 from unittest import mock
 
@@ -80,6 +81,64 @@ class TestStatusCountsOpenOnly(unittest.TestCase):
         snap = BBSStatus().snapshot(bbs, now=1000.0)
         part = [p for p in snap['partners'] if p['call'] == A][0]
         self.assertEqual((part['q_pn'], part['q_bl']), (1, 1))
+
+
+class TestStepsKeepRunning(unittest.TestCase):
+    """ CLEANUP>BBS-7 H2: one failing step must not stop the later ones (forward standing still for days) """
+    def setUp(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        self.box = object.__new__(BBS)
+        self.box._logTag = 'test: '
+        self.calls = []
+
+    def _rec(self, name, fail=False):
+        def fnc(*_a):
+            self.calls.append(name)
+            if fail:
+                raise RuntimeError(name)
+        return fnc
+
+    def test_60sec_import_fails_forward_still_checked(self):
+        box = self.box
+        box._var_task_60sec = 0
+        box._mail_import = self._rec('import', fail=True)
+        box._check_msg2fwd = self._rec('check')
+        box._status_counts_task = self._rec('counts')
+        box._60sec_task()
+        self.assertEqual(self.calls, ['import', 'check', 'counts'])
+
+    def test_main_cron_early_step_fails(self):
+        box = self.box
+        for name in ('_web_pn_task', '_sys_pn_task', '_l4_hint_task', '_mail_beacon_task', '_mail_beacon_rx_task',
+                     '_passive_fwd_task', '_60sec_task'):
+            setattr(box, name, self._rec(name))
+        box._prune_dead_fwd_conns = self._rec('prune', fail=True)
+        box._pms_cfg_hasChanged = True
+        box._reinit = self._rec('reinit', fail=True)
+        box.main_cron()
+        self.assertEqual(self.calls[0], 'prune')
+        self.assertIn('_passive_fwd_task', self.calls)
+        self.assertEqual(self.calls[-2:], ['reinit', '_60sec_task'])
+
+    def test_task_lock_released_after_error(self):
+        box = self.box
+        box._check_task_lock = False
+        box._pms_cfg = dict(enable_fwd=True)
+        box._in_msg_fwd_check = self._rec('in', fail=True)
+        with self.assertRaises(RuntimeError):
+            box._check_msg2fwd()
+        self.assertFalse(box._check_task_lock)
+
+    def test_failing_task_in_queue(self):
+        box = self.box
+        box._tasker_q_prio = ['_exec_fwdQ', '_build_new_fwd_Q']
+        box._tasker_q = []
+        box._exec_fwdQ_task = self._rec('exec', fail=True)
+        box._build_new_fwd_Q_task = self._rec('build')
+        self.assertTrue(box._tasker_queue())
+        self.assertTrue(box._tasker_queue())
+        self.assertEqual(self.calls, ['exec', 'build'])
 
 
 if __name__ == '__main__':

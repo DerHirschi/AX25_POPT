@@ -326,17 +326,25 @@ class BBS:
         """ Main Loop(Port-Handler) Speed """
         return self._tasker_queue()
 
+    def _step(self, name: str, fnc, *args):
+        """ Long run (CLEANUP>BBS-7 H2): one failing step must not stop the steps after it - before, a
+            mail import failing for good stopped the forward silently. Logged per step, throttled. """
+        try:
+            return fnc(*args)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, f'bbs_step_{name}', self._logTag + f'{name} failed: {ex!r}',
+                          exc_info=True)
+            return None
+
     def main_cron(self):
         """ 2 Sec. called fm PortInit Loop """
-        self._prune_dead_fwd_conns()
-        self._web_pn_task()
-        self._sys_pn_task()
-        self._l4_hint_task()
-        self._mail_beacon_task()
-        self._mail_beacon_rx_task()
-        self._passive_fwd_task()
+        for name, fnc in (('prune_dead_fwd', self._prune_dead_fwd_conns), ('web_pn', self._web_pn_task),
+                          ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
+                          ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
+                          ('passive_fwd', self._passive_fwd_task)):
+            self._step(name, fnc)
         if self._pms_cfg_hasChanged:
-            if self._reinit():
+            if self._step('reinit', self._reinit):
                 return
         self._60sec_task()
         # self._30sec_task()
@@ -359,19 +367,19 @@ class BBS:
 
         if self._tasker_q_prio:
             task = self._tasker_q_prio.pop(0)
-            {
+            self._step(task, {
                 '_in_msg_fwd_check':        self._in_msg_fwd_check_task,
                 '_fwd_port_tasks':          self._fwd_port_task,
                 '_build_new_fwd_Q':         self._build_new_fwd_Q_task,
                 '_check_new_port_tasks':    self._check_new_port_task,
                 '_exec_fwdQ':               self._exec_fwdQ_task,
-            }[task]()
+            }[task])            # the schedulers queue it again (60 s check, 5 s ports)
             return True
         elif self._tasker_q:
             task = self._tasker_q.pop(0)
-            {
+            self._step(task, {
                 '_mail_import':         self._mail_import_task,
-            }[task]()
+            }[task])
             return True
         return False
 
@@ -392,15 +400,15 @@ class BBS:
     # Tasks
     def _5sec_task(self):
         if time.time() > self._var_task_5sec:
-            self._fwd_port_tasks()  # Checks Block Timer / Resets Block timer
             self._var_task_5sec = time.time() + 5
+            self._step('fwd_port_tasks', self._fwd_port_tasks)  # Checks Block Timer / Resets Block timer
 
     def _60sec_task(self):
         if time.time() > self._var_task_60sec:
             self._var_task_60sec = time.time() + 60
-            self._mail_import()
-            self._check_msg2fwd()
-            self._status_counts_task()
+            self._step('mail_import', self._mail_import)
+            self._step('check_msg2fwd', self._check_msg2fwd)
+            self._step('status_counts', self._status_counts_task)
 
     def _status_counts_task(self):
         """ PRIO 58b: mailbox counts for the overview, in the BBS worker (never in the Tk thread) """
@@ -422,15 +430,16 @@ class BBS:
         if self._check_task_lock:
             return
         self._check_task_lock = True
-
-        if self._pms_cfg.get('enable_fwd', True):
-            # BBS-Mode (S&F enabled)
-            self._in_msg_fwd_check()
-        self._fwd_port_tasks()          # Checks Block Timer / Resets Block timer
-        self._build_new_fwd_Q()
-        self._check_new_port_tasks()    # Check for new Port-Tasks
-        self._exec_fwdQ()
-        self._check_task_lock = False
+        try:
+            if self._pms_cfg.get('enable_fwd', True):
+                # BBS-Mode (S&F enabled)
+                self._in_msg_fwd_check()
+            self._fwd_port_tasks()          # Checks Block Timer / Resets Block timer
+            self._build_new_fwd_Q()
+            self._check_new_port_tasks()    # Check for new Port-Tasks
+            self._exec_fwdQ()
+        finally:
+            self._check_task_lock = False   # never left set: it would stop every later check
 
 
     ######################################
