@@ -6,6 +6,10 @@
 body { margin: 0; font: 16px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
 header { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .5rem 1rem; border-bottom: 1px solid var(--line); }
 header h1 { font-size: 1.1rem; margin: 0 .5rem 0 0; }
+header h1 { display: flex; align-items: center; gap: .5rem; }
+img.tab-icon { width: 32px; height: 16px; vertical-align: -3px; margin-right: .3rem; }
+footer { padding: .5rem 1rem; max-width: 72rem; margin: 0 auto; display: grid; gap: .2rem; border-top: 1px solid var(--line); }
+img.logo { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--line); flex: none; }
 nav { display: flex; gap: .25rem; }
 .grow { flex: 1; }
 main { padding: .75rem 1rem; max-width: 72rem; margin: 0 auto; }

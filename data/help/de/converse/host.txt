@@ -1,0 +1,8 @@
+# PoPT-Converse-Hilfe (host, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Hostname dieses Converse
+@syntax /hostname
+Zeigt den Namen, unter dem dieser Converse im Hostnetz bekannt ist.
+@sysop
+/hostname <name> ändert ihn (4 bis 9 Zeichen a-z 0-9 . -), /hostname -
+nimmt das Node-Rufzeichen. Nur ohne offene Host-Links, denn der Name ist
+ihre Kennung. Gespeichert wie in den Einstellungen und CONV H.

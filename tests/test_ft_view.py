@@ -45,6 +45,44 @@ class TestFormat(unittest.TestCase):
         self.assertIsNone(ft_view.estimate_seconds(None, 1200))
 
 
+GET_DE = lambda key: __import__('fnc.str_fnc', fromlist=['get_strTab']).get_strTab(key, 0)     # noqa: E731
+
+
+class TestSizeAndReason(unittest.TestCase):
+    """ GUI>FILETRANSFER-2 SOLL-1 and SOLL-3 """
+
+    def test_fmt_size(self):
+        self.assertEqual(ft_view.fmt_size(812), '812 B')
+        self.assertEqual(ft_view.fmt_size(12800), '12.50 KiB')
+        self.assertEqual(ft_view.fmt_size(9120000), '8.70 MiB')
+        self.assertEqual(ft_view.fmt_size(1024 * 1024), '1.00 MiB')             # from 1 MiB on: MiB
+        self.assertEqual(ft_view.fmt_size(None), '0 B')
+        self.assertEqual(ft_view.fmt_size('x'), '0 B')
+        self.assertTrue(ft_view.fmt_size(2048, GET_DE).endswith(' KiB'))
+
+    def test_reason_translated(self):
+        from ax25.ax25_ft import ft_rx_guard as g
+        for raw in (g.REASON_DENIED, g.REASON_SIZE, g.REASON_SPACE, g.REASON_STORE, g.REASON_HEADER,
+                    g.REASON_BATCH, 'not accepted', 'MD5 of the received file differs', 'gzip data damaged',
+                    'cannot read the partial file: [Errno 5] x'):
+            text = ft_view.reason_text(raw, GET_DE)
+            self.assertNotEqual(text, raw, raw)
+            self.assertFalse(text.startswith('ft_'), raw)                       # a key that exists
+        self.assertEqual(ft_view.reason_text('File too large', GET_DE), 'Datei zu groß')
+        self.assertEqual(ft_view.reason_text('local: Timeout', GET_DE),
+                         'hier abgebrochen: keine Antwort')
+        self.assertEqual(ft_view.reason_text('local', GET_DE), 'hier abgebrochen')
+        self.assertEqual(ft_view.reason_text('peer: Disk voll', GET_DE), 'Gegenstelle: Disk voll')  # peer text
+        self.assertEqual(ft_view.reason_text('Platte voll', GET_DE), 'Platte voll')
+        self.assertEqual(ft_view.reason_text('', GET_DE), '')
+
+    def test_every_reason_key_has_a_text(self):
+        from cfg.string_tab_ft import STR_TABLE_FT
+        keys = set(ft_view.REASON_KEYS.values()) | set(ft_view.REASON_PREFIX_KEYS.values()) | \
+            {'ft_rsn_local', 'ft_rsn_peer', 'ft_unit_b', 'ft_unit_kib', 'ft_unit_mib'}
+        self.assertEqual(sorted(k for k in keys if k not in STR_TABLE_FT), [])
+
+
 class TestActiveRows(unittest.TestCase):
     def setUp(self):
         ft_ask.clear()
@@ -59,6 +97,19 @@ class TestActiveRows(unittest.TestCase):
         self.assertTrue(rows[0]['bar'].endswith('25.0 %'))
         self.assertEqual((rows[1]['bar'], rows[1]['rest']), ('', ''))
         self.assertEqual(rows[0]['key'], id(run))
+        # R22c NIT-1: plain values only; a command finds the transfer again by its key
+        self.assertNotIn('ft', rows[0])
+        connections = {1: conn(running=run, queue=[queued])}
+        self.assertIs(ft_view.find_ft(connections, id(queued)), queued)
+        self.assertIsNone(ft_view.find_ft(connections, 12345))
+        self.assertIsNone(ft_view.find_ft(None, id(run)))
+
+    def test_rx_target_name(self):
+        rx = ft('ann.bin', direction='RX')
+        rx.class_protocol = SimpleNamespace(file=SimpleNamespace(name='ann_1.bin'))
+        rows = ft_view.active_rows({1: conn(running=rx)})
+        self.assertEqual(rows[0]['target'], 'ann_1.bin')
+        self.assertEqual(ft_view.active_rows({1: conn(running=ft())})[0]['target'], '')
 
     def test_pause_done_and_ri_placeholder(self):
         rows = ft_view.active_rows({1: conn(running=ft(pause=True)), 2: conn(ch=2, running=ft(done=True))})
@@ -154,6 +205,19 @@ class TestWindowsSmoke(unittest.TestCase):
             win._tabs.select(page)
             win._refresh(force=True)
         self.assertEqual(win._tree_act.selection(), (first,))
+        # commands look the transfer up now (NIT-1)
+        got = []
+        self.conn.ft_obj.request_pause = lambda: got.append('pause')
+        self.conn.ft_obj.request_abort = lambda: got.append('abort')
+        win._pause_btn_cmd()
+        win._abort_btn_cmd()
+        self.assertEqual(got, ['pause', 'abort'])
+        # SOLL-2: no fixed column narrower than its widest text
+        from tkinter import font as tkfont
+        fnt = tkfont.Font(root=win, name='TkDefaultFont', exists=True)
+        for col, key in (('result', 'ft_st_REFUSED'), ('proto', None), ('dir', 'ft_dir_RX')):
+            text = win._getTabStr(key) if key else 'DIDADIT'
+            self.assertGreaterEqual(int(win._tree_hist.column(col, 'width')), fnt.measure(text), col)
         win.destroy_win()
         self.assertFalse(ft_ask.available())
 
@@ -171,6 +235,13 @@ class TestWindowsSmoke(unittest.TestCase):
         self.assertEqual(win.chosen_protocol(), 'AutoBin')
         win.protocol_var.set('Yapp')
         self.assertEqual(win.chosen_protocol(), 'Yapp')
+        # SOLL-3: one size format; SOLL-2: the buttons keep their text width in a narrow window
+        self.assertTrue(win._tree.item(win._tree.get_children()[0], 'values')[1].endswith('KiB'))
+        # the button column is packed before the list: pack gives it its full width first (no window is mapped
+        # here - mapping one made a later Tk test crash on ws, Python 3.11)
+        files = win._tree.master
+        self.assertIs(files.pack_slaves()[0], win._add_btn.master)
+        self.assertEqual(win._add_btn.master.pack_info()['side'], 'right')
         win.destroy_win()
         self.assertIsNone(self.tm.FileSend_win)
 

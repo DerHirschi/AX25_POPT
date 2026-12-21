@@ -1,0 +1,219 @@
+# PoPT station identification, CLI line protocol and SYS login
+
+| | |
+|---|---|
+| Status | draft, reviewed by DEV-CLI (CLI>DOKU-4/-5) – text DEV-Doku |
+| Version | no version field; follows PoPT version (VER) – document 2026-12-21 |
+| Owner | DEV-CLI |
+| Code | `cli/cli_main/cliMain.py` (`_get_own_identy_str`, input loop), `cli/cliStationIdent.py` (detection), `cfg/constant.py` (`STATION_ID_ENCODING`), `cli/cli_main/BaycomLoginServer.py` (SYS server), `cli/cli_main/login_pw.py`, `cli/cli_main/BaycomLogin.py` (SYS client) |
+| Layer | AX.25 L7, text in I frames (PID 0xF0); same over NET/ROM L4 and Telnet |
+| Tests | `tests/test_cli_output_width.py`, BPQ login tests (prepared, skipped) |
+
+## Kurzfassung (Deutsch)
+
+Nach jedem Verbindungsaufbau schickt PoPT eine Kennzeile `{<Software>-<Version>-<Flags>}`. Sie sagt der
+Gegenstation, welcher Zeichensatz verwendet wird, ob DIDADIT-Dateien angenommen werden und ob PoPT die Station
+schon kennt. Die Mailbox sendet stattdessen eine BBS-SID `[PoPTBOX-…]`. Befehle enden mit CR, die
+Benutzer-CLI erwartet `//` vor Befehlen, die Node-CLI nicht, Converse `/`. Ausgaben sind höchstens 79 Zeichen
+breit. Der Sysop-Login `SYS` folgt dem BayCom-Verfahren (5 Zeichenpositionen des Passworts). Als Client
+beantwortet PoPT die Abfrage von OpenBCM, FBB, TNN und (Prompt-Erkennung) BPQ, automatisch aber nur auf eigenen
+ausgehenden Verbindungen zum selbst gerufenen Rufzeichen. Nichts davon ist verschlüsselt; auf Funk ist alles
+mitlesbar.
+
+## 1. Purpose
+
+- Tell the peer which software it talks to, so both sides can pick charset, file transfer protocol and the
+  PRP handshake (see `prp.md`).
+- Define how a line of input becomes a command and how output looks, for humans and for programs that talk to
+  a PoPT node (scripts, other nodes, converse host links).
+- Let a sysop gain rights on a PoPT node (server side) and let PoPT log in to other nodes and boxes
+  (client side) without sending the password itself.
+
+PoPT-own: the identification string with its flags, the multi-line frame rule of the node CLI and the
+output rules. The SYS procedure follows BayCom/TNN/OpenBCM/FBB conventions (described in own words).
+
+## 2. Frame format
+
+### 2.1 Station identification
+
+```
+ident   = "{" sw-id "-" version "-" flags "}" CR
+sw-id   = "PoPT" / "PoPTNode" / "PoPTMCast" / "PoPT-Conv"
+version = 1*(DIGIT / ".")                 ; PoPT VER, e.g. 2.127.41
+flags   = enc-digit [ "D" ] [ "?" ]
+```
+
+| Flag | Meaning |
+|---|---|
+| digit | charset PoPT uses towards this station: 0 CP437, 1 ASCII, 3 Latin-1, 4 UTF-8 (default), 5 KOI8-R, 6 KOI8-U |
+| `D` | PoPT accepts DIDADIT files (only in `{…}`, never in a BBS SID) |
+| `?` | PoPT does not know the peer (no name in the user DB) |
+
+| SW-ID | Sent by |
+|---|---|
+| `PoPT` | user and sysop CLI |
+| `PoPTNode` | node CLI |
+| `PoPTMCast` | MCast server |
+| `PoPT-Conv` | converse |
+| `[PoPTBOX-…]` | the mailbox sends an FBB-style SID instead (see `bbs_forward.md`) |
+
+Detection of a foreign identification (`cli/cliStationIdent.py`): a line in `{…}` with at least three parts
+separated by `-` and a known SW-ID is a node or user station; it is a node if the SW-ID is a node name or
+contains `NODE`. A line in `[…]` is a BBS SID.
+
+### 2.2 Input lines
+
+- A command line ends with CR; LF and CRLF are treated the same.
+- Prefix: user/sysop CLI `//` (text without prefix is QSO text), node CLI none, converse `/`.
+- Commands may be abbreviated; a fixed short word wins, otherwise the abbreviation must be unique.
+- Node CLI only: several lines in one frame are run one after the other, empty lines skipped, at most 10 per
+  frame; more gives ` # Max. 10 lines per frame` and the rest is dropped. If a command switches the CLI
+  (e.g. `CONV`), the new CLI gets the rest of the frame unchanged (needed for TNN host links: `convers` and
+  `/..HOST` in one frame).
+
+### 2.3 Output
+
+- Line end CR, at most 79 characters per line.
+- Charset of the station (flag digit). Characters the charset cannot show are rewritten (ä → ae, chart bars →
+  `#`, box lines → `-`) instead of dropped; UTF-8 and CP437 are sent unchanged.
+- Short status messages start with ` # `.
+
+### 2.4 Text control lines
+
+Code: `cli/cli_main/cliMain_StrCmds.py` (`CliStrCommands`). In normal input (not during the BBS login) PoPT checks
+every incoming line before command parsing. A line that starts with one of the marks below is a control line; the
+text after the mark is the value. Only the first control line per input counts. Used in the user, node, BBS and
+MCast CLI.
+
+| Line | Sent by | Effect |
+|---|---|---|
+| `#NAM# <name>` | peer | store the peer's name in the user DB (like `NAME`; no spaces) |
+| `#QTH# <qth>` | peer | store the peer's QTH (like `QTH`) |
+| `#LOC# <locator>` | peer | store the peer's locator (like `LOC`) |
+| `#REQUESTNAME:<abc>#` | peer | peer asks for our data; `<abc>` = three chars `+`/`-` for name, QTH, locator |
+| `//E #RTT#hh:mm:ss.mmm` | PoPT (command `RTT`) | the peer's echo command returns `#RTT#<time>` |
+| `#RTT#<time>` | peer (echo) | while an RTT measurement runs: show the round trip time; otherwise ignored |
+
+`#REQUESTNAME:` answer: PoPT sends the wanted lines `#NAM# …`, `#QTH# …`, `#LOC# …` (locator 6 characters, to PoPT
+stations in full). If PoPT itself lacks data of the peer, it appends its own `#REQUESTNAME:<abc>#`. Accepted
+combinations: `+++ ++- +-- +-+ --+ -++`; others are ignored. The values come from the station and GUI settings.
+The RTT time is the send time; the calculation is correct across midnight.
+
+Security: control lines only change the fields name, QTH and locator of the peer in the user DB and only send the
+own name, QTH and locator. The values are not checked and can be forged, like any callsign on air.
+
+## 3. Procedures
+
+### 3.1 Connect
+
+The called station (the one the CLI runs on) sends the identification as its first line, before the C
+text. A blocked station gets neither identification nor C text; it is disconnected.
+
+```
+MD1ABC -> MD2XYZ   SABM
+MD1ABC <- MD2XYZ   UA
+MD1ABC <- MD2XYZ   {PoPTNode-2.127.41-4D?}     ; PoPT node, UTF-8, takes DIDADIT, does not know MD1ABC
+MD1ABC <- MD2XYZ   <C text / prompt>
+```
+
+### 3.2 SYS login, PoPT is the server
+
+```
+MD1ABC -> MD2XYZ   SYS
+MD1ABC <- MD2XYZ   Enter password chars> 3 17 8 22 5
+MD1ABC -> MD2XYZ   x9Kq<5 chars>p2W            ; the 5 chars in a row within the first 80 chars, filler allowed
+                                               ; success: sysop rights for this connection; LOGOUT gives them back
+```
+
+- 5 different positions, counted from 1, never pointing to a space; they repeat only for very short passwords.
+- One answer per question. PoPT as server asks BayCom only, not MD5.
+
+### 3.3 SYS login, PoPT is the client
+
+Per station in the user DB: password, method (BAYCOM or MD5), login command (e.g. `SYS`), number of tries,
+filler length, switch "auto login".
+
+- Manual (`SYS` button/command): PoPT sends the login command and answers the question.
+- Automatic after connect: only on own outgoing connections and only to the call the user dialled; never on
+  incoming connections.
+- PoPT answers only the last non-empty line. It must start with the prompt of the expected station and contain
+  nothing but the question. Accepted prompts (SSID allowed, alias with hyphen allowed, e.g. `MD2-GW`):
+
+| Prompt | Typical for |
+|---|---|
+| `CALL> …` | OpenBCM, FBB |
+| `ALIAS:CALL> …`, `CALL:ALIAS> …` | TNN |
+| the same with `}` instead of `>` | BPQ |
+| `Enter password chars> …` (no call) | old PoPT format, manual SYS only |
+
+- Question: 5 numbers (BayCom), `[10 digits]` (MD5), or both in one line (FBB).
+- Answer BayCom: the 5 chars, optionally hidden in filler and with dummy answers (one real among several tries).
+- Answer MD5: MD5(digits + password) as 32 hex digits, exactly one answer, no dummies.
+
+## 4. States
+
+| State | Entered by | Leaves on | Next |
+|---|---|---|---|
+| no ident sent | connect up | ident sent (first line) | normal |
+| normal (user rights) | ident | `SYS` | waiting for SYS answer |
+| waiting for SYS answer | `Enter password chars>` sent | next input line | sysop (ok) / normal (failed, silent) |
+| sysop | correct answer | `LOGOUT`, disconnect | normal |
+
+Client side: idle → command sent → question seen (prompt matches) → answer(s) sent → done.
+
+## 5. Errors and timeouts
+
+| Case | Reaction |
+|---|---|
+| more than 10 lines in one node frame | ` # Max. 10 lines per frame`, rest dropped |
+| wrong SYS answer | silent (no text, no warning), back to the previous state |
+| no SYS password set, or 5 failures already | ` # Error: Login not allowed!` at once instead of a question |
+| 5 failures on one connection | ` # Error: Login not allowed!` |
+| series of failures per call | logged once and reported to the security system (threshold in the sysop manual only) |
+| prompt with extra text or from another call | client does not answer |
+
+## 6. Security
+
+- No encryption (amateur radio). The SYS procedure never sends the password, only 5 of its characters
+  (BayCom) or a hash (MD5); a listener who records many logins can still collect characters.
+- Auto login only towards the station the user called on an own outgoing link: a station that fakes a prompt
+  on an incoming link gets nothing.
+- Failures stay silent because of the BayCom procedure itself: sysops send dummy answers on purpose to hide
+  the real one, and PoPT accepts them without a message, like TNN (user decision 2026-12-19). That a caller
+  cannot probe is only a side effect.
+- Never document real passwords, questions or answers; examples are invented.
+
+## 7. Versions
+
+| PoPT | Change |
+|---|---|
+| 2.127.x | `D` and `?` flags; charset digit table; node multi-line frames (PRIO 25); BPQ prompt `}` (round 25); rewrite instead of drop for missing characters |
+
+The identification has no own version field; the PoPT version in it is the reference.
+
+## 8. Compatibility with FBB, TNN and BPQ
+
+| System | Status | Notes |
+|---|---|---|
+| FBB | compatible | BBS SID in FBB style (mailbox); SYS client answers FBB's combined BayCom/MD5 line |
+| TNN | compatible | prompts `ALIAS:CALL>`/`CALL:ALIAS>`; TNN(-CB) asks in one line `ALIAS:CALL> n n n n n`, no MD5, success and failure without text; node multi-line frames for converse host links |
+| BPQ | partly | prompt with `}` recognised; BPQ answer form `PASSWORD <5 chars>` not built yet |
+| OpenBCM | compatible | `CALL>` prompt, BayCom and MD5 |
+| XRouter | not supported | 5×5 matrix method |
+| others | not supported | MD2, two-line prompt of some BCM nets (format unknown) |
+
+## 9. Examples
+
+```
+{PoPT-2.127.41-4}          ; user CLI, UTF-8, knows the peer, no DIDADIT
+{PoPTNode-2.127.41-0D?}    ; node CLI, CP437, accepts DIDADIT, peer unknown
+MD2XYZ> 12 4 33 7 20       ; BayCom question of an OpenBCM-like box (client side)
+MD2:MD2XYZ> 12 4 33 7 20   ; TNN style
+MD2:MD2XYZ} 12 4 33 7 20   ; BPQ style
+MD2XYZ> [4711081512]       ; MD5 question
+```
+
+## 10. References
+
+- Code and tests as listed above; content from DEV-CLI, internal contribution.
+- Section 2.4 and corrections: DEV-CLI, CLI>DOKU-5.

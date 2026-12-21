@@ -12,6 +12,9 @@ An entry without a readable time is skipped (never a stand-in time: that would b
 
 Pages are ordered by (time, ID), newest first; IDs alone do not follow the time when older entries are
 imported after newer ones.
+
+Retention (KOORDINATION, 21.12.): conn_hist_keep_days, factory 365, 0 = never delete. The nightly job calls
+conn_hist_purge_old(); rows are deleted in short windows (conn_hist_delete_older); the job logs the count.
 """
 from datetime import datetime, timedelta
 
@@ -29,6 +32,9 @@ _COLS = (
 _COL_NAMES = tuple(c for c, _ in _COLS)
 # SQLite allows 999 bound values per statement in older versions: 50 rows x 18 columns
 _IMPORT_ROWS_PER_STATEMENT = 50
+CONN_HIST_KEEP_DAYS = 365       # factory retention in days; 0 = keep for ever
+CONN_HIST_KEEP_DAYS_MAX = 36500
+CONN_HIST_DELETE_BATCH = 1000   # rows per delete window (one short lock each)
 
 
 def _time_text(value):
@@ -206,6 +212,59 @@ class ConnHistDBMixin:
         ret = self._send_query("SELECT COUNT(*) FROM ConnHistory;")
         return int(ret[0][0]) if ret else 0
 
+    def conn_hist_delete_older(self, before, batch=CONN_HIST_DELETE_BATCH, should_stop=None) -> int:
+        """
+        Retention: deletes entries with time < before (datetime or time text), oldest first, in windows of
+        batch rows - one short transaction each (index on time), so PoPT keeps writing in between.
+        Stops when nothing old is left or should_stop() is true. Returns the number deleted; 0 if before is
+        None or the DB is off. Unreadable before: ValueError.
+        """
+        if before is None:
+            return 0
+        text = _time_text(before)
+        if text is None:
+            raise ValueError(f"ConnHistory: unreadable time {before!r}")
+        batch, total = max(1, int(batch)), 0
+        while not (should_stop and should_stop()):
+            with self.transaction():
+                rows = self._send_query_bin("SELECT ID FROM ConnHistory WHERE time < %s ORDER BY time, ID LIMIT %s;",
+                                            (text, batch))
+                if rows:
+                    placeholders, data = self._in_list(r[0] for r in rows)
+                    self._commit_query_bin(f"DELETE FROM ConnHistory WHERE ID IN {placeholders};", data)
+            if self.db is None:
+                break
+            total += len(rows or ())
+            if not rows or len(rows) < batch:
+                break
+        return total
+
     def conn_hist_delete_all(self):
         """ For the reset in the MH window. """
         self._commit_query("DELETE FROM ConnHistory;")
+
+
+def conn_hist_keep_days(value) -> int:
+    """ Setting -> days (0 = never delete); unreadable or negative -> factory value. """
+    try:
+        days = int(value)
+    except (TypeError, ValueError):
+        return CONN_HIST_KEEP_DAYS
+    if days < 0:
+        return CONN_HIST_KEEP_DAYS
+    return min(days, CONN_HIST_KEEP_DAYS_MAX)
+
+
+def conn_hist_purge_old(db, keep_days=CONN_HIST_KEEP_DAYS, now=None, should_stop=None) -> int:
+    """
+    For the nightly job (never the Tk thread): deletes connection history older than keep_days days.
+    keep_days 0 = never. Returns the number deleted; the nightly job logs the result line (CORE>DB-3).
+    """
+    days = conn_hist_keep_days(keep_days)
+    if not days or db is None or not hasattr(db, 'conn_hist_delete_older'):
+        return 0
+    cutoff = (now or datetime.now()) - timedelta(days=days)
+    deleted = db.conn_hist_delete_older(cutoff, should_stop=should_stop) or 0
+    if deleted:
+        logger.debug(f"ConnHistory: {deleted} entries older than {days} days deleted")   # DB-Nightjob logs INFO
+    return deleted

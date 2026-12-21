@@ -308,10 +308,15 @@ class TelnetPort(AX25Port):
         if call not in self._stations:
             return True         # only our own virtual stations may connect
         ok = super()._rx_new_conn_handler(ax25_frame, digi_call)
-        if getattr(self._stations[call][1], 'mode', '') == 'guest':
-            for conn in list(self.connections.values()):
-                if getattr(conn, 'to_call_str', '') == call:
-                    conn.fixed_rights_level = TELNET_GUEST_LEVEL   # L3: travels over local links/aliases
+        mode = getattr(self._stations[call][1], 'mode', '')
+        for conn in list(self.connections.values()):
+            if getattr(conn, 'to_call_str', '') != call:
+                continue
+            # mode of THIS login ('password'/'call'/'guest'): cliBOX proves the call for the first BBS
+            # password with it, not with the UserDB entry of today (BBS review P19 S2, R19d NIT 1)
+            conn.telnet_login_mode = str(mode or '')
+            if mode == 'guest':
+                conn.fixed_rights_level = TELNET_GUEST_LEVEL   # L3: travels over local links/aliases
         if ok and getattr(self, '_block_incoming_conn', 0):
             LOG_BOOK.info(f'*** Telnet login of {call} while port {self.port_id} is blocked')
         return ok

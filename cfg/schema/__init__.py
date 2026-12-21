@@ -26,6 +26,33 @@ LOCAL_ONLY_SECTIONS = frozenset((
 ))
 
 
+# Fields that name something on this computer (file, device, program) or a network endpoint data goes to
+# (pipe finding M10, R17b). A config import never takes them from the file: the local value stays, else
+# the default (a pipe without an address gets the code default, TCP server loopback only, SECURITY-57),
+# and the import reports them for a local check. Shared with the remote admin (PRP, CONFIG>PRP-9).
+# Key: top level config key; the names match a dict key at any depth below it ('*' at the end: every
+# key starting with the rest). Whole local only sections: LOCAL_ONLY_SECTIONS above.
+LOCAL_FIELDS = {
+    'pipe_cfgs':    frozenset(('pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_address',
+                               'pipe_be_send_at_init')),
+    # program, its config file and arguments, the generated config (devices, PTT) and whether PoPT writes
+    # it, start on launch, local KISS port (DEV-Security, SECURITY>CONFIG-2)
+    'ext_process':  frozenset(('exe', 'conf', 'extra_args', 'gen', 'conf_mode', 'autostart', 'kiss_port')),
+    'beacon_tasks': frozenset(('text_filename',)),                # a 'File' beacon sends the file on air
+    'aprs_ais':     frozenset(('ais_host',)),
+    'mcast_cfg':    frozenset(('mcast_axip_list',)),
+    'bbs_main':     frozenset(('axip_add',)),                     # BBS forward via AXIP
+    '1wire_cfg':    frozenset(('device_path',)),                  # goes into a file path (SECURITY-58 L5)
+}
+
+
+def is_local_field(name, fields) -> bool:
+    """ True if the dict key name is one of fields (LOCAL_FIELDS value, 'abc*' = prefix) """
+    if not isinstance(name, str):
+        return False
+    return any(name == field or (field.endswith('*') and name.startswith(field[:-1])) for field in fields)
+
+
 def section_of(path) -> str:
     """ top level config key of a dotted path ('web.sys.allow_plain' -> 'web') """
     return str(path).split('.', 1)[0].strip()

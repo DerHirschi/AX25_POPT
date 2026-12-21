@@ -94,6 +94,8 @@ class UserDB(tk.Toplevel):
         # BBS login (PLAN_BBS_LOGIN S6): procedure at the remote station, BBS login of this user here
         self._sys_pw_type_var = tk.StringVar(self, value='BAYCOM')
         self._bbs_pw_type_var = tk.StringVar(self, value='OFF')
+        self._bbs_pw_hint_var = tk.StringVar(self, value='')
+        self._bbs_pw_type_var.trace_add('write', lambda *_: self._update_bbs_pw_hint())
         self._bbs_pw_var = tk.StringVar(self, value='')
         self._stations_node_var = tk.StringVar(self)
         self._stations_bbs_var = tk.StringVar(self)
@@ -511,6 +513,8 @@ class UserDB(tk.Toplevel):
                      state='readonly', width=8).place(x=x + 170, y=y - 2)
         ttk.Label(tab3, text=self._getTabStr('userdb_bbs_pw')).place(x=x + 290, y=y)
         ttk.Entry(tab3, textvariable=self._bbs_pw_var, show='*', width=30).place(x=x + 400, y=y - 2)
+        # P19 SOLL-1: BAYCOM only stops guessing, not listening on the air (shown while BAYCOM is selected)
+        ttk.Label(tab3, textvariable=self._bbs_pw_hint_var, wraplength=640).place(x=x, y=y + 30)
 
         #######################
         # TAB4
@@ -891,6 +895,11 @@ class UserDB(tk.Toplevel):
             self._bbs_pw_var.set(bbs_pw)
         self.current_ent.bbs_pw = bbs_pw
         self.current_ent.bbs_pw_type = pw_type
+
+    def _update_bbs_pw_hint(self):
+        """ P19 SOLL-1 (DEV-Security): show the BAYCOM hint only while BAYCOM is chosen for the BBS login. """
+        pw_type = str(self._bbs_pw_type_var.get()).upper()
+        self._bbs_pw_hint_var.set(self._getTabStr('userdb_bbs_baycom_hint') if pw_type == 'BAYCOM' else '')
 
     def _save_vars(self):
         if self.current_ent is None:

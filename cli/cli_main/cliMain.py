@@ -13,6 +13,7 @@ from cli.cli_commands.cli_cmd_security import CliCmdSecurity
 from cli.cli_commands.cli_cmd_game import CliCmdGame
 from cli.cli_commands.cli_cmd_share import CliCmdShare
 from cli.cli_main.BaycomLogin import BaycomLogin
+from cli.cli_main.login_pw import is_login_ok
 from cli.StringVARS import replace_StringVARS
 from cli.cliStationIdent import get_station_id_obj
 from cfg.constant import STATION_ID_ENCODING_REV, VER, CFG_data_path, CFG_usertxt_path, CLI_TYP_SYSOP, CLI_TYP_BOX
@@ -27,6 +28,7 @@ from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
 from cli.cli_help.registry import CliCmd, resolve_cmd
+from cli.cli_help.help_render import transliterate
 from cli.cli_main.BaycomLoginServer import BaycomLoginServer
 from cli.cli_main.cliMain_StateManager import CliStateManager
 from cli.cli_main.cliMain_StrCmds import CliStrCommands
@@ -520,6 +522,9 @@ class DefaultCLI(object):
                                          connection=self._connection,
                                          user_db=self._user_db)
             # ret = zeilenumbruch_lines(ret)
+            # characters the user encoding cannot show are spelled out (ä -> ae, chart block -> #)
+            # instead of being dropped by 'ignore'; UTF-8 and CP437 stay unchanged
+            ret = transliterate(ret, self._encoding[0])
             ret = ret.encode(self._encoding[0], self._encoding[1])
             ret = ret.replace(b'\n', b'\r')
         if all((
@@ -1385,7 +1390,7 @@ class DefaultCLI(object):
             return ""
 
         inp = self._raw_input.decode(self._encoding[0], 'ignore')
-        if 'OK\r' in inp:
+        if 'OK\r' in inp or is_login_ok(inp, self._to_call_str):      # BPQ: 'ALIAS:CALL} Ok'
             del self._sys_login
             self._sys_login = None
             # print("END")
@@ -1405,7 +1410,7 @@ class DefaultCLI(object):
 
                 self.change_cli_state(1)
             return ""
-        if self._sys_login.attempt_count == self._sys_login.attempts:
+        if self._sys_login.attempt_count == self._sys_login.attempts and not self._sys_login.wait_ok:
             del self._sys_login
             self._sys_login = None
             # print("END")
@@ -1446,7 +1451,7 @@ class DefaultCLI(object):
             return ""
 
         inp = self._raw_input.decode(self._encoding[0], 'ignore')
-        if 'OK\r' in inp:
+        if 'OK\r' in inp or is_login_ok(inp, self._to_call_str):      # BPQ: 'ALIAS:CALL} Ok'
             del self._sys_login
             self._sys_login = None
             # print("END")
@@ -1470,7 +1475,7 @@ class DefaultCLI(object):
             # print("----")
             # self._sys_login.attempts += 1
             return ""
-        if self._sys_login.attempt_count == self._sys_login.attempts:
+        if self._sys_login.attempt_count == self._sys_login.attempts and not self._sys_login.wait_ok:
             del self._sys_login
             self._sys_login = None
             # print("END")

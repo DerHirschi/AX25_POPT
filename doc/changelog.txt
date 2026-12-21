@@ -72,6 +72,8 @@ Neu:
   lokale Konsole und (Direktnachrichten) in einen Converse-Kanal, nur für Rufzeichen aus der
   User-DB, mit Zeilenlimits. Braucht das optionale Python-Paket "meshtastic" (nicht
   mitgeliefert). Ab Werk ist die Brücke aus. Spezifikation: doc/specs/meshtastic_port.txt.
+  Neu und noch im Test: In den Port-Einstellungen lässt sich unter „Mesh-Gerät“ der Treiber
+  „PoPT (eingebaut)“ wählen; er braucht das Paket nicht. Ab Werk bleibt das Paket der Treiber.
 - Neuer Port-Typ MESHCORE: dasselbe für ein MeshCore-Mesh (Companion-Firmware per TCP oder
   USB). AX.25-UI-Frames als Kanal-Datagramme, Kanal-Chat in die lokale Konsole. Keine
   Direktnachrichten, daher keine Converse-Brücke. Braucht kein Zusatzpaket.
@@ -131,6 +133,12 @@ Neu:
   - NET/ROM-Link hinzufügen: Nachbar und Alias, Link-Art (N, N-, I, F) mit Erklärung, Port (ohne Telnet),
     AXIP-Adresse, höchstens 2 Digipeater. Gespeichert wird wie im Link-Dialog (Prüfung, dann Neuladen des
     Routings); Link und Routing bleiben aus, außer der Haken ist gesetzt.
+  - APRS einrichten: Rufzeichen, Standort aus dem Locator (Fehler werden angezeigt statt still verworfen),
+    Kartensymbol, dazu wahlweise APRS-Bake (Ports, Weg, Abstand, Kommentar), APRS-IS (Passcode verdeckt und nie in
+    der Vorschau, Filter „Umkreis um meinen Standort“) und I-Gate Funk → Internet. Internet → Funk bietet der
+    Assistent nicht an. Bake und I-Gate bleiben aus, außer der Haken ist gesetzt. Gespeichert wird wie im
+    APRS-Fenster; andere APRS-Einstellungen bleiben erhalten.
+  - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
   - Fenster „Einrichtung & Assistenten“: Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
     liest (z. B. Station an keinem Port, Telnet offen mit Gästen, Bake zu oft, IS→RF an). Zu jedem Fund ein
     Knopf, der den passenden Assistenten oder die Einstellungen öffnet.
@@ -146,6 +154,20 @@ Neu:
   Solange der Master aktiv ist, stellt PoPT am KISS-TNC Persistence 255 und Slot 0 ein (der Poll ist der
   Kanalzugang); danach wieder die Werte des Ports.
   Für Ports in einer Portgruppe ist der DAMA-Slave noch nicht freigegeben (bleibt dort aus).
+- DAMA-Master (neu, ab Werk aus, je Port mit parm_dama_master einschaltbar). ACHTUNG: Eingeschaltet steuert PoPT
+  die Stationen auf diesem Kanal – nur mit Einverständnis der Nutzer des Kanals, Funkbetrieb erst nach Test im
+  Testnetz. Ablauf wie TNN: Die Verbindungen kommen in der Reihenfolge ihrer Ankunft dran, je Schritt eine. Mit
+  Daten sendet PoPT seine I-Frames (P im letzten), sonst ein RR-Kommando mit P. Das Fenster schließt mit der
+  Final-Antwort oder nach parm_dama_tout_s (1 s) Ruhe. Stationen ohne Daten werden seltener gepollt (1 bis 15 s,
+  nach 10 min Ruhe alle 60 s). Nach parm_dama_n2 (10) Polls ohne Antwort wird die Verbindung getrennt. Alle 30 s
+  bleibt der Kanal kurz frei für neue Connects; Baken und UI gehen nur dann oder wenn niemand dran ist. T1 ruht.
+  Eigene Frames tragen das DAMA-Kennzeichen (Bit 0x20 der Absender-SSID gelöscht). Master und Slave schließen sich
+  aus (der Slave gewinnt); in Portgruppen noch nicht freigegeben. Auf einem Master-Port gibt es keine EAX.25-
+  Verbindungen (modulo 128; parm_eax_mode wirkt wie 'off'). Nach jedem gehörten Frame wartet der Master
+  parm_dama_tout_s Ruhe ab, bevor er die nächste Station pollt. Digi-Verbindungen werden mitgepollt, ihre Frames
+  tragen aber kein DAMA-Kennzeichen; ein PoPT-Slave wertet ein P-Kommando über seinen Master als Digi als Poll.
+  Auf 6PACK-Ports nutzt der Master das echte Sende-Ende (TX-Zähler des TNC) statt der geschätzten Sendedauer:
+  Die Wartezeit auf die Antwort läuft erst ab dem Ende der eigenen Sendung (meldet der TNC nichts, nach 10 s).
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
@@ -247,10 +269,18 @@ Neu:
   danach fest. Nennt sich ein Partner anders, steht sein Name im Log, im Zustand ("falscher Name:
   Partner nennt sich …") und bei CONV C; der Knopf "Namen übernehmen" trägt ihn ein. Hostnamen von
   Partnern mit 1 bis 3 Zeichen (bei TNN möglich) werden angenommen, ihre Nutzer sind sichtbar.
+- Converse: neue Befehle wie bei TNN: /cstat (Host-Links und erreichbare Hosts auf einen Blick),
+  /online (wie /who), /sysinfo (Version, Systemtext des Sysops, Laufzeit; eigener Text in
+  data/userdata/help/<sprache>/converse/sysi.txt) und /hostname (zeigt den Hostnamen; der Sysop
+  ändert ihn, gespeichert wie in den Einstellungen, nur ohne offene Host-Links).
+- Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
+  wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
 - Converse-Host-Links: Probleme stehen im Tab "Converse" in der Warnzeile (falscher Name, Name
   schon vergeben, kein NET/ROM, Schleife, Partner länger als 5 min nicht verbunden; das wichtigste
   zuerst, dazu die Zahl der weiteren). Ein übernommener Converse-Name steht dort 10 min als Hinweis.
   Dieselben Zustände stehen dem gemeinsamen Warnsymbol und dem Statistikfenster zur Verfügung.
+  Nennen sich zwei eingetragene Partner gleich, wird der zweite abgelehnt ("Name schon vergeben")
+  statt als Schleife eine Stunde gesperrt.
 - Converse-Host-Links: Ein Partner wird nur Host-Link, wenn er über den eingetragenen Weg kommt:
   über AX.25 auf seinem Port, über NET/ROM nur von seinem eigenen Knoten. Wer nur das Rufzeichen
   eines Partners benutzt, bleibt ein normaler Teilnehmer (mit Warnung im Log).
@@ -259,9 +289,12 @@ Neu:
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die
   Statistik „Ports › Belegung“. Nur Funk-Ports (AXIP und Telnet haben keine Baudrate). Gezeichnet wird nur,
   wenn der Reiter sichtbar ist und neue Daten da sind (spart CPU).
+- Statistikfenster, Bereich Ports: neue Kennzahlen „Connects ein“ und „Connects aus“ (aus der Verbindungshistorie)
+  und „Stationen gehört“ (verschiedene Rufzeichen; nur für Zeiträume bis jetzt).
 - Statistikfenster: neuer Bereich „Mesh (Meshtastic)“ für Meshtastic- und MeshCore-Ports: Zähler seit Start je
-  Port (Textnachrichten, AX.25 empfangen/gesendet, verworfen, abgelehnt) und die gehörten Knoten. Den Verlauf je
-  Stunde (Nachrichten, verschiedene Knoten) gibt es, sobald der Mesh-Port Stundenzähler führt.
+  Port (Textnachrichten, AX.25 empfangen/gesendet, verworfen, abgelehnt) und die gehörten Knoten, dazu der Verlauf
+  je Stunde (Nachrichten, AX.25 empfangen/gesendet, verworfen, verschiedene Knoten; Datagramme von MeshCore ohne
+  Absender zählen nicht als Knoten).
 - Statistikfenster: neuer Bereich „Dateiübertragung“: Übertragungen je Protokoll (Text, Bin, AutoBin, YAPP,
   DIDADIT …) und Richtung, fertig/abgebrochen/Fehler, Bytes, je Stunde und seit Start, dazu die Gründe für
   Abbrüche und Ablehnungen. Keine Dateinamen. Zählt, sobald die Dateiübertragung ihr Ende meldet.
@@ -286,7 +319,7 @@ Neu:
   allein gehört hat. Summenzeilen der Tabellen sind übersetzt.
 - Statistik-Hub (für Entwickler): hub.lookup() liefert wie cached() das letzte Ergebnis und dazu, ob noch ein
   Rückruf kommt; Fenster brauchen dann keine Fristen für ausstehende Aufträge.
-- Die übrigen Diagrammfenster (alter APRS-Wetterplot, Routing-Statistik, MH-Verbindungspfade, BBS-Weiterleitung)
+- Die übrigen Diagrammfenster (Routing-Statistik, MH-Verbindungspfade, BBS-Weiterleitung)
   haben jetzt auch die kleine Werkzeugleiste des Statistikfensters statt der großen matplotlib-Leiste.
 - Statistikfenster: Ansichten mit vielen Diagrammen (z. B. Sicherheit › Sperren) rollen jetzt, statt die
   Diagramme zusammenzudrücken. Eine Station/ein Dienst hat in allen Diagrammen einer Ansicht dieselbe Farbe,
@@ -301,7 +334,7 @@ Neu:
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 - Verbindungs-Historie (Connect-History) liegt jetzt in der Datenbank (Tabelle ConnHistory, SQLite und
-  MySQL) und wird über Jahre geführt. Beim ersten Start wird die bisherige Liste aus popt_cfg.popt
+  MySQL). Beim ersten Start wird die bisherige Liste aus popt_cfg.popt
   übernommen (doppelte Einträge werden übersprungen). Danach bleiben in popt_cfg.popt nur die letzten
   500 Einträge (für ältere PoPT-Versionen) und alle, die noch nicht in der Datenbank sind. Der Autosave
   wird dadurch bei großen Historien deutlich schneller (21 000 Einträge: ca. 0,1 s weniger).
@@ -309,6 +342,21 @@ Neu:
   lesen ältere Einträge aus der Datenbank. Ohne Datenbank bleibt alles wie bisher.
   Achtung: Wer die Datenbank wechselt (MySQL <-> SQLite) oder die DB-Datei löscht, behält von der
   Historie nur die letzten 500 Einträge aus popt_cfg.popt.
+- ACHTUNG, geändertes Verhalten (MH-Liste): Die MH-Liste wächst nicht mehr ohne Grenze. Sie behält
+  höchstens 500 Einträge (Station je Port: eine Station auf 3 Ports belegt 3 Einträge) über alle Ports;
+  die am längsten nicht gehörten Stationen fallen zuerst heraus (geprüft beim Start, beim Speichern und
+  alle 10 Minuten). Nie entfernt werden Stationen mit AXIP-Adresse, eigene Stationen und Stationen aus der
+  DX-Alarm-Liste. Je Station werden höchstens 20 Wege und 50 Ziele gemerkt (die neuesten). Eine
+  herausgefallene Station gilt beim nächsten Hören als neu (DX-Alarm „neue Station“ statt „seit n Tagen
+  nicht gehört“).
+  * Vor dem ersten Kürzen wird die alte MH-Datei einmalig gesichert: data/mh_data.popt.pre_retention
+    (wird nie überschrieben). Klappt die Sicherung nicht, wird nicht gekürzt.
+  * Die Grenzen sind in der Konfiguration einstellbar (mh_cfg: parm_mh_max_entries 100–100000,
+    parm_mh_max_routes 5–1000, parm_mh_max_to_calls 5–1000; nicht über PRP-Fernwartung). Eine Änderung
+    gilt sofort.
+  Aufbewahrung: Einträge älter als 365 Tage löscht der Nachtjob der Datenbank einmal je Nacht im
+  Nachtfenster, in kleinen Portionen (auch bei MySQL). Einstellbar über conn_hist_keep_days im Abschnitt
+  db_maint_cfg; 0 = nie löschen. Im Log steht nur die Anzahl der gelöschten Einträge.
 - PRP-Admin RUN_COMMAND abgesichert. ACHTUNG, Verhaltensänderung: Wer "Befehle ausführen erlauben"
   eingeschaltet und die Liste der erlaubten Befehle LEER hat, kann ab jetzt KEINEN Befehl mehr ausführen.
   Alle Befehle erlaubt nur noch '*' in der Liste (Einstellungen > PRP). Außerdem:
@@ -497,6 +545,21 @@ Neu:
   antwortet hinter ihrer SID; falsch: „*** pw failure“ und Trennung. Fehlversuche zählen beim Dienst
   BBS-Login der Sicherheit.
 - BBS: Forward über NET/ROM-L4 je Partner annehmbar (Forward-Einstellungen, ab Werk aus).
+- BBS: MAIL-Bake wie FBB (BBS-Einstellungen, neuer Reiter „MAIL-Bake“): je Port eine Bake mit den
+  Rufzeichen, für die ungelesene PN (jünger als 7 Tage) in der Box liegen, damit Terminals und PMS „neue
+  Mail“ anzeigen. Der Text hat das Format der FBB-Datei BEACONx.SYS (%Intervall, ! Ziel v Digi, $Q für die
+  Rufzeichen, Vorlage aus der FBB-Doku), Intervall mindestens 10 min. Ab Werk auf keinem Port aktiv; ohne
+  neue Mail wird nichts gesendet. Achtung: Die Bake nennt diese Rufzeichen öffentlich auf Funk.
+- BBS: Fremde MAIL-Baken (an MAIL/MAILS, FBB und OpenBCM) werden ausgewertet: Steht ein eigenes Rufzeichen
+  darin, gibt es einmal den Hinweis „New mail for <Rufzeichen> at <Box>“ (Log, Benachrichtigung „Neue
+  PMS-Mail“). Ab Werk nur von Forward-Partnern und einer eigenen Liste. Je Forward-Partner einschaltbar
+  (ab Werk aus): Nennt seine Bake uns, startet der Forward nach einem zufälligen Versatz (ab Werk 1–10 min),
+  höchstens alle 15 min.
+- BBS: Achtung, geändert: Ein eingehender Forward wird nur noch angenommen, wenn der Partner genau so kommt
+  wie eingetragen: Rufzeichen mit der eingetragenen SSID, über den eingetragenen Port, bei AXIP von der
+  eingetragenen Adresse (ein AXIP-Partner ohne Adresse wird abgewiesen), über NET/ROM-L4 nur mit Haken,
+  über Telnet nie. Bisher reichte das Grundrufzeichen auf jedem Weg. Abgewiesene Partner meldet die BBS dem
+  Sysop per PN. AXIP-Hostnamen werden im Hintergrund aufgelöst und zwischengespeichert.
 - BBS-Web: Mailbox-Befehl WEBCODE <code> bestätigt eine Anmeldung im BBS-Web für das eigene Rufzeichen (bei
   gesetztem BBS-Passwort erst nach dem BBS-Login; über Telnet nur mit dem Telnet-Passwort dieses Rufzeichens).
 - Oberfläche: Das Startbild zeigt das PoPT-Logo; Hauptfenster und alle Fenster haben das Logo als Symbol.
@@ -508,6 +571,24 @@ Neu:
   bzw. Ziel sind.
 - Oberfläche: Einheitliche Tooltips (auch über die Tastatur, im dunklen Thema gut lesbar) und ein „?“-Knopf
   für längere Hilfe; zuerst im Routing-Fenster.
+- Routing, Parameter-Referenz (Handbuch): Neue Angabe BPQ/XRouter. Sie nennt je Parameter den Namen mit
+  derselben Bedeutung in BPQ32/LinBPQ und XRouter (z. B. MINQUAL, NODESINTERVAL, L3TTL), mit Abweichungen
+  wie einer anderen Einheit; „–“, wo es kein Gegenstück gibt. Eigene Zuordnung nach der öffentlichen Doku
+  dieser Programme.
+- Routing: Neuer Schalter je Link „Nur den Nachbarn selbst melden“ (export_self_only, ab Werk aus).
+  Von allem, was über diesen Link gelernt wurde, meldet PoPT an andere Links nur den Nachbarn selbst. Gedacht
+  für einen Testknoten am Live-Netz: Er bleibt von draußen erreichbar, das Testnetz dahinter bleibt lokal.
+  Schon gemeldete Ziele dahinter zieht PoPT einmal zurück (INP/N+), in UI-NODES (N-) fehlen sie. Wirkt nur auf
+  Meldungen, nicht auf Verkehr; PoPT selbst kennt und nutzt weiter alle Ziele. Sperren-Kurzzeichen E>.
+  Einstellung vorerst in der Konfiguration (links), das Kästchen im Link-Dialog folgt.
+- Routing: Neuer Schalter je Link „Durchgang nur für den Nachbarn selbst“ (transit_self_only, ab Werk aus).
+  Zwischen diesem Link und anderen Links leitet PoPT nur Verkehr an den Nachbarn selbst (L3-Ziel) und von ihm
+  selbst (L3-Absender) weiter, für L3, NRR und IP über NET/ROM. Zusammen mit „Nur den Nachbarn selbst melden“
+  bleibt ein Testnetz hinter dem Testknoten vom Live-Netz getrennt, der Testknoten selbst bleibt in beiden
+  Richtungen erreichbar. Eigene Verbindungen von PoPT sind nicht betroffen. Sperren-Kurzzeichen T.
+- Node-CLI: PA ? <nummer|name> und L4 ? <nummer|name> erklären einen Routing-Parameter (Bedeutung, Bereich,
+  Standard, Wirkung, Namen bei TNN, BPQ und XRouter), mit denselben Texten wie die Tooltips im Routing-Fenster.
+  PA ? allein listet alle Parameter mit Kurztext. Für alle Benutzer lesbar; ändern weiter nur der Sysop.
 - Routing-Fenster: Jedes Feld der Konfiguration (Node, Parameter, Autorouting, Export, IP), der Prüfung, des
   Debug-Logs und des Link-Dialogs erklärt sich im Tooltip: Kurztext, Bereich, Standard und Einheit. Auch die
   Spaltenköpfe der Link-, Stations-, Routen- und ARP-Tabellen haben Tooltips. Die Texte stammen aus der neuen
@@ -527,6 +608,10 @@ Neu:
 - Verbindungen: NET/ROM-L4- und lokale Link-Verbindungen haben ein eigenes Symbol (Funkmast), Converse-Sitzungen
   und Converse-Host-Links eines mit Telefon; in der Connects-Liste und in allen Verbindungsverläufen (MH,
   Seitenleiste, UserDB). Ältere Verlaufseinträge behalten ihr bisheriges Symbol.
+- Rechtsklick: Jedes Textfeld und jede Eingabezeile hat jetzt ein Menü mit Ausschneiden, Kopieren, Einfügen und
+  Alles markieren (mit Tastenkürzeln), in allen Fenstern. Strg+A markiert alles im Feld, in dem der Cursor steht.
+  Felder mit eigenem Menü (Hauptfenster, BBS, Einstellungen) behalten es; diese Menüs sperren die Menüleiste
+  nicht mehr und stören keine anderen Mausklicks im Fenster.
 Fixes:
 - PRP-Admin (Sicherheit): Die Adresse einer Pipe (TCP-Ziel/-Bind-Adresse oder serielles Gerät) und der Text,
   den die Pipe beim Start sendet, ließen sich aus der Ferne ändern; die Sperre prüfte einen ungenutzten Schlüssel.
@@ -540,6 +625,33 @@ Fixes:
 - PRP-Admin: Wurde eine MCast-Einstellung aus der Ferne geändert (z. B. nur der Begrüßungstext), verlor der
   MCast-Server alles seit dem letzten Speichern: angemeldete Mitglieder, Kanalwechsel, per SETAXIP gesetzte
   und feste Adressen. Fernabfrage und Fernänderung nehmen jetzt den Stand des laufenden Servers.
+- Digi: Drei Logzeilen kamen bei jedem Frame, solange die Konfiguration nicht passt oder eine fremde Station
+  es auslöst: „UI: no sending port“, „UI: not in the path“ sowie „no onward link“ mit der Meldung an den
+  Anrufer. Jetzt höchstens einmal pro Minute je Digi und Port, mit der Zahl der unterdrückten Zeilen. Die
+  Zähler zählen weiter jedes Frame.
+- AX.25, Funkverhalten geändert (Testnetz, KISS-TCP-Port zu TNN): Bestätigungen kamen erst nach ~3,5 s, der
+  UA erst nach 1,2 s, und TNN wiederholte jedes Frame mehrfach. Ursachen und Änderungen:
+  - Nach jedem Empfang wartete der Port parm_TXD (400 ms) und begann bei jeder Wiederholung der Gegenstelle
+    von vorn. Ein Poll oder ein wiederholtes SABM für eine eigene Verbindung startet die Wartezeit jetzt
+    nicht mehr neu (die Gegenstelle wartet auf uns); alle anderen Frames wie bisher.
+  - Die Antwort mit Final-Bit auf ein Poll wartete zusätzlich auf T2. Jetzt geht sie sofort (wie bei TNN).
+  - Im REJ-Zustand bekam ein I-Frame mit Poll keine Antwort. Jetzt RR mit Final.
+  - Mehrere SABM hintereinander gaben je ein UA und jedes Mal die Begrüßung (I00) erneut. SABM auf einer
+    bestehenden Verbindung setzt sie jetzt zurück wie in AX.25 2.2 und unter Linux: ein UA, Zähler auf 0,
+    unbestätigte Daten gehen einmal neu raus.
+- Digipeater (verwaltet) und Verbindungen über zwei Ports: RNR, Trennen und Annehmen auf der Verbindung des
+  anderen Ports liefen im fremden Port-Thread. Jetzt erledigt sie der Port-Thread der Verbindung selbst
+  (Auftrag wie beim Trennen beim Beenden). Gleiches Verhalten auf Funk, weniger Gefahr von Wettläufen.
+  Auch NET/ROM-Circuits trennen ihre AX.25-Seite künftig so (mit DEV-NetRom).
+- Digipeater (verwaltet): Verworfene UI-Frames mit der Sendeport-Regel „MH-Liste“ erzeugen keine Warnung je
+  Frame mehr; der Port zählt sie getrennt (ui_mh_drop) statt als „kein Sendeport“.
+- Routing: NET/ROM-L4-Verbindungen rufen ihre Sitzung (Node-CLI, QSO-Fenster, PRP, Rückkehr zur Node-CLI)
+  nicht mehr aus dem Routing-Thread unter der Routing-Sperre auf, sondern im Core-Thread. Ein langsamer
+  CLI-Befehl eines L4-Benutzers hält das Routing nicht mehr an, und es gibt keine Sperren-Verschränkung
+  mehr. Die Reihenfolge der Daten je Verbindung bleibt erhalten. Daten einer durchgeschalteten Verbindung
+  (L4 <-> AX.25) gehen weiter ohne Verzögerung durch; Antworten der Node-CLI über L4 können bis zu 0,5 s
+  später kommen. Auch umgekehrt greift eine AX.25-Verbindung nicht mehr aus ihrem Port-Thread in eine
+  durchgeschaltete L4-Sitzung ein (Trennen, Rückkehr zur Node-CLI); das erledigt ebenfalls der Core-Thread.
 - Routing: Nach einem Neustart oder einem neuen Link meldete PoPT einen neuen Nachbarn an INP-Nachbarn mit
   MaxTime erst nach bis zu etwa 30 Minuten. So lange hatte deren Netz keinen Rückweg, und Verbindungen von
   diesem Nachbarn über PoPT bekamen keine Antwort. Ursache: Eine Erstmeldung braucht wie bei TNN eine
@@ -581,6 +693,8 @@ Fixes:
   (oder es mit A PW OFF löschen). A PW und A LO ändern jetzt nur noch nach dem BBS-Login dieser Verbindung oder
   über Telnet mit dem eigenen Telnet-Passwort. Ohne gespeichertes Passwort gilt wie bisher: das erste nur über
   Telnet mit Passwort oder durch den Sysop.
+- BBS: „A LO“ ohne Argument schlägt MD5 vor. Nach „A LO BAYCOM“ erscheint der Hinweis, dass BAYCOM nur gegen
+  Ausprobieren schützt, nicht gegen Mithören auf der Frequenz.
 - BBS-Forward W0RLI/MBL (Partner ohne F im SID, z. B. FBB mit „N 0“): Jede empfangene Mail wurde abgelehnt
   („DB insert failed“), obwohl schon OK gesendet war. Sie lag nur noch in data/bbs/rx_error. Die Größe kommt
   jetzt aus dem empfangenen Text.
@@ -590,6 +704,14 @@ Fixes:
   Leerzeichen davor hinaus, ein ^Z im Text entfällt. FBB, OpenBCM und BPQ speichern solche Zeilen gar nicht erst,
   weil ihre Eingabe dort endet. Der Binär-Forward ist nicht betroffen. Beim Empfang beendet bei PoPT nur eine
   Zeile, die genau „/EX“ lautet, oder ^Z mit Zeilenende die Mail.
+- BBS: Rief eine fremde Box (z. B. FBB) zum ersten Mal an und war hier kein Forward-Partner, hing die Verbindung
+  5 Minuten, alle 15 Minuten neu. Das Sprachmenü für neue Benutzer endete mit „>“ ohne Zeilenende, und FBB
+  schickt seine SID erst nach einer vollständigen Prompt-Zeile. Das Menü endet jetzt mit Zeilenende, und eine
+  SID an dieser Stelle wird sofort mit „*** No forward partner here“ und Trennen beantwortet.
+- BBS, Sicherheit: Hat ein Forward-Partner einen Hostnamen als AXIP-Adresse (z. B. DynDNS) und schlägt die
+  Auflösung fehl, gilt die alte Adresse nur noch bis 1 Stunde nach der letzten erfolgreichen Auflösung. Danach wird
+  der Partner abgelehnt, bis der Name wieder aufgelöst ist. Vorher galt sie unbegrenzt und konnte inzwischen einem
+  anderen Anschluss gehören.
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
   Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;
@@ -598,6 +720,8 @@ Fixes:
 - Zeitplan: Wurden Baken-, APRS-Baken- oder AutoMail-Einstellungen (auch per PRP-Admin) gespeichert, während
   der Planer lief, konnten einzelne Aufgaben übersprungen werden. Die Aufgabenliste ist jetzt gesperrt.
 - Zeitplan: Manuelles Starten einer Aufgabe startet jetzt die Aufgabe ihres Typs (bisher immer einen Connect).
+- Statistikfenster: Ein Fehler beim automatischen Auffrischen beendete die Auffrischung still bis zum
+  Neuöffnen. Jetzt läuft sie weiter, und der Fehler steht einmal im Log.
 - Digipeater (verwaltet), Funkverhalten geändert: Scheitert die Weiterverbindung (DM vom Ziel, keine Antwort
   nach N2, oder der Rufende ruft länger als last_rx_fail_sec nicht erneut), bekommt der Rufende jetzt ein DM
   (wie TNN/TF). Bisher bekam er keine Antwort und gab erst nach seinem eigenen N2 auf. Abschaltbar je
@@ -630,13 +754,22 @@ Fixes:
   eintrag); bisher entstand eine Verbindung ohne Programm dahinter, die nichts beantwortete.
 - Multiport-TNC (mehrere TNC-Kanäle über ein KISS-Gerät): Frames auf den Kanälen der Slave-Ports wurden
   verworfen, nur der Kanal des Master-Ports kam an. Jetzt gibt der Master sie an den Slave-Port des Kanals weiter.
+- Node-Konsole (nur nach SYS-Login): EXTPROC zeigt die von PoPT verwalteten externen Programme (z. B. Direwolf)
+  und startet, stoppt oder startet sie neu (EXTPROC START|STOP|RESTART <Name>).
 - Node-Konsole (nur nach SYS-Login): WEBUSER zeigt die BBS-Web-Konten und offenen Anmeldungen (WEBUSER O),
   WEBUSER <Call> FULL|LIMITED|OFF|RESET setzt ihren Zustand. MESH (Mesh-Konsole) gibt es jetzt auch hier,
   nach SYS-Login oder mit dem Recht mesh_console.
 Fixes:
 - SYS-Auto-Login: Bei einem TNN-Alias mit Bindestrich (z. B. „XX0-GW:CALL>“ oder „CALL:XX0-GW>“) erkannte
   PoPT den Prompt nicht und antwortete nicht. Die Prüfung, dass der Prompt zur gerufenen Station gehört, bleibt.
-- SYS-Auto-Login: Auch der BPQ-Prompt „ALIAS:CALL} “ (geschweifte Klammer statt „>“) wird erkannt, gleiche Prüfung. Die Anmeldung an BPQ selbst (Antwort „PASSWORD …“) folgt in einer späteren Version.
+- CLI-Ausgaben bei Stationen mit 7-Bit- oder anderem eingeschränkten Zeichensatz: Zeichen, die der Zeichensatz
+  nicht kann, werden umschrieben (ä → ae, Diagrammbalken → #, Linien → -) statt weggelassen. UTF-8 und CP437
+  bleiben unverändert.
+- SYS-Auto-Login: Auch der BPQ-Prompt „ALIAS:CALL} “ (geschweifte Klammer statt „>“) wird erkannt, gleiche Prüfung.
+- SYS-Login an BPQ-Knoten: Auf die Abfrage „ALIAS:CALL} n n n n n“ antwortet PoPT einmal mit
+  „PASSWORD <5 Zeichen>“ (eingetragener Login-Befehl, sonst PASSWORD), ohne Füllzeichen und Scheinantworten;
+  erst das „Ok“ der Station gibt den Sysop-Status (BPQ schweigt bei falscher Antwort). Login-Befehl in der
+  Station auf PASSWORD setzen.
 - BBS: Das FWD-Symbol blieb nach dem Ende eines Forwards manchmal an (Sitzung ohne Verbindung blieb in der
   Liste). Tote Forward-Sitzungen werden jetzt erkannt und entfernt, das Symbol folgt der Liste.
 - BBS: Eine Partner-SID mit Text dahinter (z. B. S&F-Passwort) wurde nicht als SID erkannt.
@@ -657,6 +790,36 @@ Fixes:
   WIDE2-1; WIDE2-2) plus die Wege früherer Nachrichten. Beim Senden von Nachrichten und Acks wird der Pfad
   bereinigt: Ein „*“ aus einem übernommenen Empfangspfad setzte das H-Bit, der Digi wiederholte dann nicht;
   APRS-IS-Teile (TCPIP, q-Konstrukt mit IGate) fliegen raus.
+- APRS-Nachrichten: Ankündigungen (BLNA–BLNZ) und Gruppen-Bulletins (z. B. BLN3WX) gingen still verloren; jetzt
+  stehen sie mit den Bulletins in der Liste. Ein Bulletin mit neuem Text ersetzt die alte Zeile desselben
+  Absenders mit derselben Kennung, Wiederholungen erscheinen nicht neu. Die Bulletin-Liste aktualisiert sich
+  jetzt beim Empfang.
+- APRS-Nachrichten: Eine Ablehnung (rej) galt wie eine Bestätigung. Jetzt wird die Nachricht als abgelehnt
+  markiert (im Chat ⛔). Ein Reply-Ack (APRS 1.1, „text{12}AB“) in der Antwort der Gegenstelle bestätigt jetzt
+  unsere Nachricht; die Nummer ohne schließende Klammer („text{12“) wird überall erkannt.
+- APRS-Nachrichten: Der Speicher war unbegrenzt. Jetzt werden Nachrichten nach 90 Tagen bzw. über 5000 Stück
+  und Bulletins 7 Tage nach dem letzten Empfang gelöscht (Einstellungen aprs_msg_keep_days, aprs_msg_max,
+  aprs_bln_keep_days; 0 = ohne Grenze). Die Warteschlange der ausgehenden Nachrichten ist gegen gleichzeitige
+  Änderungen aus mehreren Threads geschützt.
+- APRS-Nachrichten mit Bestätigung: Nach 3 Versuchen im Abstand von 60 s blieb eine unbestätigte Nachricht für
+  immer in der Warteschlange, und an dieselbe Station ging danach nichts mehr hinaus. Jetzt wird nach 30 s,
+  60 s, 120 s, 240 s und 480 s wiederholt (höchstens 6 Versuche); danach gilt die Nachricht als aufgegeben (im
+  Chat ❌) und die nächste Nachricht an die Station geht raus. Werte einstellbar (aprs_msg_retry_first,
+  aprs_msg_retry_cap, aprs_msg_retry_max).
+- APRS-Nachrichten: Bestätigungen (ack) und Nachrichten aus dem Nachrichtenfenster gehen jetzt über den eigenen
+  Standardpfad (WIDE1-1,WIDE2-1, einstellbar mit aprs_msg_path bzw. je Port mit aprs_msg_port_paths, leer =
+  direkt) statt über den umgedrehten Empfangspfad; eine feste Digi-Kette aus dem Empfang kam oft nicht an. Im
+  Dialog „Neue Nachricht“ gilt ein eingetippter Pfad weiter, ohne Eingabe der Standardpfad.
+- APRS-Nachrichten: Reply-Acks nach APRS 1.1 werden gesendet (Einstellung aprs_msg_reply_ack, ab Werk an):
+  nur an Stationen, die selbst Reply-Acks benutzen; die Bestätigung wird dann wörtlich zurückgegeben
+  („ack12}AB“), und unsere nächste Nachricht an die Station trägt deren letzte Nummer mit („{3}12“).
+- APRS-Telemetrie: Telemetrie-Berichte (T#…) gingen verloren, über Funk und über APRS-IS; im Analyse-Tab
+  zählten sie als Parserfehler. Jetzt werden sie empfangen und mit den Definitionen der Station (PARM, UNIT,
+  EQNS, BITS) in Werte umgerechnet. Nur Empfang: Digi und IGate geben sie weiterhin nicht weiter. Gehalten
+  werden die letzten 500 Berichte je Station, höchstens 300 Stationen, nur im Speicher; die Definitionen
+  bleiben über einen Neustart erhalten (aprs_telem_max_reports, aprs_telem_max_stations). Die Anzeige im
+  APRS-Monitor folgt.
+- APRS-Monitor: Ankündigungen und Gruppen-Bulletins zählen im Filter und in der Analyse als Nachricht.
 - APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
   Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
   (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.
@@ -938,12 +1101,18 @@ Fixes:
   Nie gefragt wird: Bekannte Rufzeichen werden sofort angenommen, gesperrte Rufzeichen und zu große Dateien
   sofort abgelehnt. Ist der FT-Manager geschlossen, entscheidet wie bisher sofort die Ersatzregel „Wenn niemand
   antwortet“, auch für bekannte Rufzeichen: Steht sie auf „Nie“, werden auch diese abgelehnt. Die Leiste
-  über dem QSO-Fenster und das Blinken des Kanalknopfs folgen von DEV-GUI.
+  über dem QSO-Fenster und das Blinken des Kanalknopfs folgen von DEV-GUI. Achtung, sobald diese Leiste da ist:
+  Dann kann PoPT immer fragen, auch wenn der FT-Manager geschlossen ist. Bei „Nachfragen“ wartet jede
+  eingehende Datei (außer von bekannten oder gesperrten Rufzeichen) auf Ihre Antwort; ohne Antwort gilt nach
+  der Frist die Ersatzregel. Wer das nicht möchte, stellt die Annahme auf „Nur bekannte Rufzeichen“ oder „Immer“.
 - Dateiübertragung, Verlauf: Jede Übertragung bekommt einen Eintrag mit Ergebnis (fertig, abgelehnt mit Grund,
   abgebrochen, Fehler) in data/ft_history.json, höchstens history_max (200) Einträge und history_days (30) Tage.
   Der Reiter „Verlauf“ im FT-Manager zeigt ihn: Datei zeigen, abgelehntes Rufzeichen freigeben, Verlauf leeren
   (die Dateien bleiben). Der Reiter „Freigaben“ zeigt, ob Dateibereich und Uploads an sind, und die Uploads in
-  der Quarantäne (löschen, Ordner öffnen).
+  der Quarantäne (löschen, Ordner öffnen). Der Grund steht in der Sprache der Oberfläche; ein Text der
+  Gegenstelle bleibt, wie er kam (der englische Originaltext steht im Log). Größen zeigen alle FT-Fenster gleich:
+  Bytes, ab 1 KiB in KiB, ab 1 MiB in MiB. Die Spalten sind mindestens so breit wie ihr längster Text, auch in
+  anderen Sprachen. Der Verlauf wird im Hintergrund gespeichert und hält den ganzen Pfad der Datei.
 - Datei senden: Mehrere Dateien auf einmal. „Automatisch“ wählt DIDADIT, wenn die Gegenstelle es in ihrer
   Kennung meldet, sonst AutoBIN. Das Fenster zeigt eine grobe Dauer aus der Baudrate des Ports. Die Dateien
   gehen immer an die Verbindung, die beim Öffnen des Fensters gewählt war.
@@ -1023,6 +1192,14 @@ Fixes:
   nachts (03:30–07:30). Bei MySQL und kleinen Datenbanken entstehen die Indizes wie bisher sofort beim Start.
   Fortschritt und Dauer stehen im Log. Wird PoPT vorher beendet, geht es beim nächsten Start weiter.
 Fixes:
+- Pipe-Tool, Sicherheit: Ein neuer Pipe-TCP-Server lauscht ab Werk nur noch auf 127.0.0.1 (bisher auf allen
+  Adressen, 0.0.0.0:8023). Wer den Server erreicht, sendet ohne Anmeldung mit dem eigenen Rufzeichen auf
+  Funk. Gespeicherte Pipes behalten ihre Adresse. Lauscht ein Pipe-Server nicht nur auf Loopback, steht
+  beim Start eine Warnung im Log und als Sicherheitsmeldung (Adresse maskiert).
+- Pipe-Tool: Beim Schließen bleiben der TCP-Server ohne Client, der TCP-Client und die serielle Schnittstelle
+  nicht mehr offen. Ein Port-Neustart legt die Pipes nur noch einmal an, und „OK“ im Pipe-Dialog schließt die
+  alte Pipe, bevor die neue startet. Damit kommt kein „Address in use“ oder „Port belegt“ mehr. Ein
+  Pipe-Fehler auf einer Verbindung führt nicht mehr zu einem Programmfehler nach dem Trennen.
 - APRS-Wetter (CLI): Die Entfernung der Wetterstation zeigte die Port-Nummer statt der km. Die Messwerte
   einer Station kommen jetzt zeitlich sortiert.
 - Statistik: Neuer Bereich „Sensoren“ im Statistikfenster. Er zeigt den Verlauf von Temperatur, Luftdruck,
@@ -1445,6 +1622,13 @@ Optimierung/Änderungen:
   „TNC-Terminal“ und „Ohne Funk: INTERN-Ports“.
 - Handbuch (DE/EN/NL): Converse mit Einstellungs-Tab und automatischem Converse-Namen, Direwolf-Port Stufe 2
   (direwolf.conf von PoPT erzeugen, EXTPROC, alte Instanz beenden), neuer Abschnitt 6PACK-Port.
+- Handbuch (DE/EN/NL) auf 2.127.42: neuer Abschnitt „Start und Beenden“ (Start- und Abschlussbild, Feld
+  „Verbindungen trennen, max. (s)“); Sicherheit: Messung „Eigene Calls von fremden Stationen“ (SEC OWNCALL);
+  Routing: schnelle L3RTT-Messung neuer Links; SYS-Auto-Login erkennt den BPQ-Prompt; Converse-Host-Links über
+  NET/ROM und Warnzeile im Tab Converse.
+- Handbuch (DE/EN/NL), Vorbereitung Runde 26: neuer Abschnitt „MAIL-Bake“; BBS-Login: A PW/A LO nur nach dem
+  Login, mit Hinweis für Sysops; APRS-Monitor: Telemetrie-Empfang; Rechtsklick-Menü in Textfeldern;
+  Parameter-Referenz neu erzeugt (BPQ/XRouter-Gegenstücke, feste Werte der schnellen L3RTT-Messung).
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.

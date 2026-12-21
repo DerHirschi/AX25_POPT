@@ -103,8 +103,34 @@ class RightLevelEditorTest(_Case):
         self.user_db.save_data.assert_called_once()
         self.request_save.assert_called()
 
+    def test_function_rights_are_shown(self):
+        """ RECHTE>USERDB-1: every right of CLI_FUNCTION_RIGHTS has a check box with its text """
+        from cli.cli_const import CLI_FUNCTION_RIGHTS
+        self.select('friends')
+        for right, text in CLI_FUNCTION_RIGHTS.items():
+            self.assertIn(right, self.win._functions)
+            self.assertIn(right, self.win._no_login_vars['friends'])
+            self.assertEqual(self.win._get_function_name(right), text)
+
+    def test_saving_keeps_entries_without_check_box(self):
+        """ a click in a level tab saved only the boxes: 'all' and other names were lost """
+        self.win._levels['friends'] = {'no_login': ['QUIT', 'mesh_console', 'XYZOTHER'], 'with_login': ['all']}
+        self.win._no_login_vars['friends']['NODES'].set(True)
+        self.win._no_login_vars['friends']['mesh_console'].set(True)     # has a box: comes from the box
+        self.win._save_level('friends')
+        saved = self.win._levels['friends']
+        self.assertEqual(set(saved['no_login']), {'QUIT', 'NODES', 'mesh_console', 'XYZOTHER'})
+        self.assertEqual(saved['with_login'], ['all'])
+
 
 class RightLevelHelpersTest(unittest.TestCase):
+    def test_function_rights_match_the_commands(self):
+        from cli.cli_const import CLI_FUNCTION_RIGHTS, CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP, \
+            CLI_RIGHT_MESH_CONSOLE
+        from cli.cli_commands.cli_cmd_share import RIGHT_FILE_SYSOP
+        self.assertEqual(set(CLI_FUNCTION_RIGHTS), {CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP,
+                                                    CLI_RIGHT_MESH_CONSOLE, RIGHT_FILE_SYSOP})
+
     def test_level_edit_error(self):
         from UserDB.rights_manager import level_edit_error
         self.assertEqual(level_edit_error('guest', 'basic', delete=True), 'error_level_guest_protected')

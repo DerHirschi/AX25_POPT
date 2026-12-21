@@ -17,7 +17,7 @@ unsupported_formats = {
         '.':'reserved',
         #'<':'station capabilities',
         '?':'general query format',
-        'T':'telemetry report',
+        #'T':'telemetry report',     # PRIO 37: parsed below (T#)
         '[':'maidenhead locator beacon',
         '\\':'unused',
         ']':'unused',
@@ -177,13 +177,12 @@ def _try_toparse_body(packet_type, body, parsed):
 
     # ==========================================================
     # Telemetry (T#)
-    elif body.startswith('T#'):
-        #logger.debug("Telemetry packet detected")
-
-        # rudimentärer Parser (aprslib kann das nicht gut)
+    # PRIO 37 B1: before, 'T' raised UnknownFormat above and this branch checked 'T#' after the type
+    # character had been cut off - telemetry never arrived. Split into values: aprs_telemetry.parse_report
+    elif packet_type == 'T' and body.startswith('#'):
         result.update({
             'format': 'telemetry',
-            'telemetry_raw': body
+            'telemetry_raw': packet_type + body
         })
 
     # ==========================================================

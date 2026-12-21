@@ -41,10 +41,13 @@ class PipeManager:
             logger.error(f"Pipe-Manager: AttributeError Port: {port_id}.")
             return False
         logger.info(f"Pipe-Manager: Closing Pipes on Port {port_id}")
-        port_pipes: dict = port.pipes
-        for pip_uid, pipe in port_pipes.items():
+        for pip_uid, pipe in list(port.pipes.items()):
             if hasattr(pipe, 'close_pipe'):
-                pipe.close_pipe(disco_ax25=True)
+                try:
+                    pipe.close_pipe(disco_ax25=True)
+                except Exception as ex:
+                    logger.error(f"Pipe-Manager: closing pipe {pip_uid} failed: {ex!r}")
+        # entries stay: the port thread walks port.pipes without a lock; the port object goes away anyway
         return True
 
     """ Tasker """

@@ -1,0 +1,6 @@
+# PoPT-Converse-Hilfe (sysi, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Version, Systeminfo des Sysops und Laufzeit
+@syntax /sysinfo
+Zeigt die Version, den Systemtext des Sysops und die Laufzeit.
+@sysop
+Eigenen Systemtext in data/userdata/help/de/converse/sysi.txt ablegen.

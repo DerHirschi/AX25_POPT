@@ -17,8 +17,9 @@ from core.wizard import setup_check
 from fnc.str_fnc import get_strTab
 from gui.wizard.icons import ACCENT, draw_icon
 
-WIN_W, WIN_H = 760, 560
+WIN_W, WIN_H = 760, 640
 TILE_PIC = 48
+TILE_COLS = 2       # assistant tiles per row (more assistants come: W9, W10, W15)
 ROW_PIC = 22
 LEVEL_ICON = {setup_check.LEVEL_ERROR: 'fail', setup_check.LEVEL_WARN: 'warn', setup_check.LEVEL_INFO: 'info'}
 
@@ -26,6 +27,7 @@ LEVEL_ICON = {setup_check.LEVEL_ERROR: 'fail', setup_check.LEVEL_WARN: 'warn', s
 ASSISTANTS = (
     ('port', 'wz_pw_title', 'wz_sc_port_help', 'port'),
     ('beacon', 'wz_bw_title', 'wz_sc_beacon_help', 'beacon'),
+    ('aprs', 'wz_aw_title', 'wz_sc_aprs_help', 'aprs'),
     ('netrom', 'wz_nl_title', 'wz_sc_netrom_help', 'network'),
 )
 
@@ -39,6 +41,9 @@ def _open_assistant(main_gui, name):
     if name == setup_check.FIX_BEACON:
         from gui.wizard.beacon_app import open_beacon_wizard
         return open_beacon_wizard(main_gui)
+    if name == 'aprs':
+        from gui.wizard.aprs_app import open_aprs_wizard
+        return open_aprs_wizard(main_gui)
     if name == 'netrom':
         from gui.wizard.netrom_app import open_netrom_wizard
         return open_netrom_wizard(main_gui)
@@ -148,16 +153,19 @@ class SetupCenter:
         tiles = ttk.Frame(outer)
         tiles.pack(fill='x', padx=18)
         self.tiles = {}
+        cols = min(len(ASSISTANTS), TILE_COLS)
         for i, (name, title_key, help_key, icon) in enumerate(ASSISTANTS):
+            col = i % cols
             tile = ttk.Frame(tiles, relief='groove', borderwidth=2, padding=8, cursor='hand2')
-            tile.grid(row=0, column=i, sticky='nsew', padx=(0, 10 if i < len(ASSISTANTS) - 1 else 0))
-            tiles.columnconfigure(i, weight=1)
+            tile.grid(row=i // cols, column=col, sticky='nsew', padx=(0, 10 if col < cols - 1 else 0),
+                      pady=(0, 8))
+            tiles.columnconfigure(col, weight=1, uniform='tiles')
             pic = self._icon(tile, icon, TILE_PIC)
             pic.grid(row=0, column=0, rowspan=2, padx=(0, 10))
             title = ttk.Label(tile, text=self._t(title_key), font=('TkDefaultFont', 11, 'bold'))
             title.grid(row=0, column=1, sticky='w')
             hint = ttk.Label(tile, text=self._t(help_key), foreground=self._muted(),
-                             wraplength=(WIN_W - 60) // len(ASSISTANTS) - TILE_PIC - 40, justify='left')
+                             wraplength=(WIN_W - 60) // cols - TILE_PIC - 40, justify='left')
             hint.grid(row=1, column=1, sticky='w')
             for widget in (tile, pic, title, hint):
                 widget.bind('<Button-1>', lambda e, n=name: self.open(n))

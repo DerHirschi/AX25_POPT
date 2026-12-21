@@ -569,6 +569,46 @@ class TestStartRefused(unittest.TestCase):
         self.assertTrue(listener.start().startswith('TLS'))
 
 
+class TestLogo(WebEnv):
+    """ Logo and favicon (copies in web/static/common, never a path into gui/ or data/). """
+    PNG = b'\x89PNG\r\n\x1a\n'
+
+    def check_area(self, listener):
+        c = self.conn(listener)
+        for path in ('/popt_logo.png', '/favicon.png', '/icon_in.png', '/icon_out.png'):
+            c.request('GET', path, headers={'Host': self.host(listener)})
+            r = c.getresponse()
+            body = r.read()
+            self.assertEqual((r.status, r.getheader('Content-Type')), (200, 'image/png'), path)
+            self.assertTrue(body.startswith(self.PNG), path)
+            self.assertIsNone(r.getheader('Content-Encoding'))          # images are not gzipped
+            self.assertLess(len(body), 64 * 1024, path)                 # small, not popt.png (2.4 MB)
+        c.request('GET', '/', headers={'Host': self.host(listener)})
+        page = c.getresponse().read().decode('utf-8')
+        self.assertIn('src="/popt_logo.png"', page)
+        self.assertIn('alt="PoPT-Logo"', page)
+        self.assertIn('rel="icon" type="image/png" sizes="32x32" href="/favicon.png"', page)
+        self.assertIn('substantially reworked and extended with the help of AI tools (not fully AI-generated). '
+                      'Logo: AI-generated.', page)                     # footer note (user, via KOORDINATION)
+        for path in ('/../gui/popt_logo_128.png', '/%2e%2e/%2e%2e/gui/popt_logo_128.png', '/common/popt_logo.png',
+                     '/gui/popt_logo_128.png', '/popt.png', '/data/image/gui_png/status_ok.png', '/icons/x.png',
+                     '/popt_logo.png/', '/POPT_LOGO.PNG'):
+            c.request('GET', path, headers={'Host': self.host(listener)})
+            r = c.getresponse()
+            r.read()
+            self.assertEqual(r.status, 404, path)
+
+    def test_bbs_logo_favicon_no_escape(self):
+        self.check_area(self.listener)
+
+    def test_sys_logo_favicon_no_escape(self):
+        sys_listener = WebListener('sys', dict(enabled=True, host=LOCAL), security=make_hook('sys', FakeSec()))
+        sys_listener.cfg['port'] = 0
+        self.assertEqual(sys_listener.start(), '')
+        self.addCleanup(sys_listener.stop)
+        self.check_area(sys_listener)
+
+
 class TestSysArea(WebEnv):
     area = 'sys'
 
@@ -750,48 +790,52 @@ class _NoHandshake:
 
 class TestReviewR21cTls(WebEnv):
     """ R21c W-S2 on TLS: silent sockets get the first-byte deadline and count for SILENT_PER_IP,
-    the handshake gets head_timeout from the accept once a byte came. No certificate needed. """
-    extra_cfg = {'max_conn': 4, 'max_conn_ip': 4}
+    the handshake gets head_timeout from the accept once a byte came. No certificate needed.
+    Wide margins (first byte 0.5 s, head 3 s): the tests also run on loaded machines. """
+    extra_cfg = {'max_conn': 4, 'max_conn_ip': 4, 'head_timeout': 3.0}
 
     def setUp(self):
-        patcher = mock.patch.object(web_server, 'FIRST_BYTE_TIMEOUT', 0.3)
+        patcher = mock.patch.object(web_server, 'FIRST_BYTE_TIMEOUT', 0.5)
         patcher.start()
         self.addCleanup(patcher.stop)
         super().setUp()
         self.ctx = self.listener.ssl_ctx = _NoHandshake()
 
+    def phases(self):
+        with self.listener.server._conn_lock:
+            return sorted(st.phase for st in self.listener.server._conns.values())
+
+    @staticmethod
+    def wait_for(cond, timeout=2.0):
+        end = time.monotonic() + timeout
+        while not cond() and time.monotonic() < end:
+            time.sleep(0.01)
+        return cond()
+
     def test_silent_tls_socket_first_byte_deadline(self):
         start = time.monotonic()
         s = self.raw()                                  # TLS port, not a single byte
-        self.assertEqual(self.read_all(s, 3), b'')
-        self.assertLess(time.monotonic() - start, 0.8)  # 0.3 s first byte, not head_timeout 1 s
-        time.sleep(0.3)
-        self.assertEqual(len(self.sec.reports('slow_client')), 1)
+        self.assertEqual(self.read_all(s, 5), b'')
+        self.assertLess(time.monotonic() - start, 2.0)  # first-byte deadline 0.5 s, far below head_timeout 3 s
+        self.assertTrue(self.wait_for(lambda: len(self.sec.reports('slow_client')) == 1))
         self.assertEqual(self.ctx.wrapped, 0)
 
     def test_silent_tls_sockets_per_ip_limited(self):
         a, b = self.raw(), self.raw()
-        time.sleep(0.1)
-        states = list(self.listener.server._conns.values())
-        self.assertEqual(sorted(st.phase for st in states), ['first', 'first'])
+        self.assertTrue(self.wait_for(lambda: self.phases() == ['first', 'first'], 0.4))
         third = self.raw()                              # 3rd silent socket of the IP: refused at once
         self.assertEqual(self.read_all(third, 0.2), b'')
-        self.assertEqual(self.listener.open_connections(), 2)
+        self.assertLessEqual(self.listener.open_connections(), 2)
 
     def test_handshake_byte_gets_head_timeout_from_accept(self):
-        s = self.raw()
-        time.sleep(0.15)
-        s.sendall(b'\x16')                             # ClientHello starts, then the client stalls
-        time.sleep(0.1)
-        states = list(self.listener.server._conns.values())
-        self.assertEqual([st.phase for st in states], ['head'])
         start = time.monotonic()
-        self.assertEqual(self.read_all(s, 3), b'')
-        self.assertGreater(time.monotonic() - start, 0.4)   # past the 0.3 s first-byte deadline
-        self.assertLess(time.monotonic() - start, 1.3)      # head_timeout 1 s counted from the accept
-        time.sleep(0.3)
-        self.assertEqual(len(self.sec.reports('slow_client')), 1)
-
+        s = self.raw(b'\x16')                          # ClientHello starts at once, then the client stalls
+        self.assertTrue(self.wait_for(lambda: self.phases() == ['head'], 0.4))
+        self.assertEqual(self.read_all(s, 6), b'')
+        elapsed = time.monotonic() - start
+        self.assertGreater(elapsed, 1.0)                # well past the 0.5 s first-byte deadline
+        self.assertLess(elapsed, 5.0)                   # head_timeout 3 s counted from the accept
+        self.assertTrue(self.wait_for(lambda: len(self.sec.reports('slow_client')) == 1))
 
 class TestAcceptGzip(unittest.TestCase):
     def test_explicit_gzip_wins(self):

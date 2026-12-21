@@ -28,6 +28,17 @@ import threading
 from collections import OrderedDict
 
 logger = logging.getLogger('PoPT')
+# LOGS-3 F4/F5: a provider fails at every refresh (60 s), a broken frame type at every frame -
+# one line per key and hour, the suppressed ones are counted in the next line
+_ERR_THROTTLE = None
+
+
+def _log_err(level: int, key, msg: str):
+    global _ERR_THROTTLE
+    from cfg.log_helpers import Throttle, log_throttled
+    if _ERR_THROTTLE is None:
+        _ERR_THROTTLE = Throttle(3600)
+    log_throttled(logger, level, key, msg, throttle=_ERR_THROTTLE)
 
 LOCAL_PORT_TYPES = frozenset(('TELNET', 'INTERN', 'TNC2-EMU', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL'))
 MESH_PORT_TYPES = frozenset(('MESHTASTIC', 'MESHCORE'))
@@ -174,7 +185,7 @@ class OwnCallGuard:
                 calls = list(fnc() or ())
             except Exception as ex:
                 self.errors += 1
-                logger.error(f'Security: own calls of {area!r} failed: {ex!r}')
+                _log_err(logging.ERROR, ('own_call_provider', area), f'Security: own calls of {area!r} failed: {ex!r}')
                 continue
             for call in calls:
                 parsed = split_call(call)
@@ -206,14 +217,14 @@ class OwnCallGuard:
                     self._ring.popitem(last=False)
         except Exception as ex:
             self.errors += 1
-            logger.debug(f'Security: own call TX: {ex!r}')
+            _log_err(logging.DEBUG, ('own_call_tx', type(ex).__name__), f'Security: own call TX: {ex!r}')
 
     def rx(self, frame, port_id=-1, port_typ=''):
         try:
             self._rx(frame, int(port_id), str(port_typ or '').upper())
         except Exception as ex:
             self.errors += 1
-            logger.debug(f'Security: own call RX: {ex!r}')
+            _log_err(logging.DEBUG, ('own_call_rx', type(ex).__name__), f'Security: own call RX: {ex!r}')
 
     def _rx(self, frame, port_id: int, port_typ: str):
         fc = frame.from_call
@@ -274,12 +285,9 @@ class OwnCallGuard:
             log_now = new or now - ent['logged'] >= LOG_REPEAT_SEC
             if log_now:
                 ent['logged'] = now
-        text = (f"Security: own call {caller} heard from a foreign path {self._log_path(path, ip)} "
-                f"({kind}, {LEVELS[level]}, {ent['n']}x) - measuring only")
-        if log_now:
-            logger.info(text)
-        else:
-            logger.debug(text)
+        if log_now:     # in between nothing (LOGS-3 F6): the count n is in the next line and in the snapshot
+            logger.info(f"Security: own call {caller} heard from a foreign path {self._log_path(path, ip)} "
+                        f"({kind}, {LEVELS[level]}, {ent['n']}x) - measuring only")
 
     @staticmethod
     def _path(frame, port_id: int) -> tuple:
