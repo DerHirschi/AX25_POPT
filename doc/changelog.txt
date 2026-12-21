@@ -1166,6 +1166,7 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Pipes: Wirft eine Pipe im Takt einen Fehler, laufen die übrigen Pipes weiter (Fehler gedrosselt im Log).
 - Pipe mit Datei: Fehlt die Sendedatei, gilt das nicht mehr als Fehler (nichts zu senden), statt die Pipe nach
   ein paar Runden abzuschalten. Die Empfangsdatei legt PoPT selbst an, wenn der Ordner existiert. Ein falscher
   Pfad (Ordner statt Datei) bricht den Empfang nicht mehr ab. Beim Beenden schließt PoPT auch die Pipes von

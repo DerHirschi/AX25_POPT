@@ -10,17 +10,20 @@ backends without fileno (file, serial reader thread) are asked every round. tick
 Everything that touches a backend runs in the loop thread: open, read, write, close. Never raises out of the loop.
 Tk-free, Python >= 3.8.
 """
+import logging
 import select
 import socket
 import threading
 import time
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.pipe.buffers import ByteQueue, DEFAULT_LIMIT
 
 SELECT_TIMEOUT_S = 0.2
 WRITE_CHUNK = 16 * 1024
 THREAD_NAME = 'PoPT-PipeLoop'
+READ_ERROR_PAUSE_S = 1.0        # a read that raised: the channel is not read again for this long (no busy loop)
 
 
 class Channel:
@@ -31,6 +34,7 @@ class Channel:
         self.to_ax25 = ByteQueue(limit)
         self.opened = False
         self.closed = False
+        self.read_pause_until = 0.0     # time.monotonic(); set after a read that raised
 
     def status(self) -> dict:
         b = self.backend
@@ -53,12 +57,18 @@ class PipeLoop:
         self._wake_r, self._wake_w = socket.socketpair()
         self._wake_r.setblocking(False)
         self._wake_w.setblocking(False)
+        self._stopped = False
         self.rounds = 0
 
     # ------------------------------------------------------------------ any thread
     def add(self, backend, limit=DEFAULT_LIMIT, name='') -> Channel:
+        """ RuntimeError after stop(): the wake socket is closed, a new loop is needed """
         ch = Channel(backend, limit, name)
+        if hasattr(backend, 'set_wake'):
+            backend.set_wake(self.wake)         # reader threads (serial) wake the loop when data came
         with self._lock:
+            if self._stopped:
+                raise RuntimeError('PipeLoop is stopped')
             self._channels.append(ch)
         self._ensure_thread()
         self.wake()
@@ -95,6 +105,7 @@ class PipeLoop:
     def stop(self, timeout=2.0):
         """ closes every channel in the loop thread, then ends the thread """
         with self._lock:
+            self._stopped = True
             self._closing.extend(self._channels)
             self._channels = []
         self._stop.set()
@@ -102,6 +113,10 @@ class PipeLoop:
         th = self._thread
         if th is not None and th is not threading.current_thread():
             th.join(timeout)
+            if th.is_alive():
+                # backends are closed only in the loop thread; it closes them when its round ends
+                logger.warning(f"PipeLoop: thread did not end within {timeout} s, it closes the backends itself")
+                return
         self._close_pending()
         for s in (self._wake_r, self._wake_w):
             try:
@@ -117,7 +132,7 @@ class PipeLoop:
         if not self._start_thread:
             return
         with self._lock:
-            if self._thread is not None and self._thread.is_alive():
+            if self._stopped or (self._thread is not None and self._thread.is_alive()):
                 return
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, name=THREAD_NAME, daemon=True)
@@ -140,6 +155,7 @@ class PipeLoop:
         chans = self.channels()
         now = self._clock()
         rmap, wmap = {self._wake_r.fileno(): None}, {}
+        mono = time.monotonic()
         for ch in chans:
             b = ch.backend
             if not ch.opened:
@@ -147,19 +163,28 @@ class PipeLoop:
                 self._call(ch, b.open)
             self._call(ch, b.tick, now)
             fd = self._fileno(ch, b.fileno)
-            if fd is None or self._call(ch, getattr(b, 'pending', lambda: False)):
+            readable_ok = mono >= ch.read_pause_until
+            if readable_ok and (fd is None or self._call(ch, getattr(b, 'pending', lambda: False))):
                 self._read(ch)                          # timer backend, or data waits in the backend
-            if fd is not None and (ch.to_ax25.room() > 0 or not getattr(b, 'client_connected', True)):
+            if readable_ok and fd is not None and (ch.to_ax25.room() > 0
+                                                   or not getattr(b, 'client_connected', True)):
                 rmap[fd] = ch                           # back-pressure: no read while to_ax25 is full
             wfd = self._fileno(ch, getattr(b, 'write_fileno', lambda: None))
-            if wfd is not None and (len(ch.to_backend) or getattr(b, 'wants_write', False)):
-                wmap[wfd] = ch
-            elif wfd is None and len(ch.to_backend):
-                self._write(ch)
+            if wfd is not None:
+                if len(ch.to_backend) or getattr(b, 'wants_write', False):
+                    wmap[wfd] = ch
+            else:
+                if getattr(b, 'wants_write', False):
+                    self._call(ch, getattr(b, 'on_writable', lambda: None))
+                if len(ch.to_backend):
+                    self._write(ch)
         try:
             readable, writable, _x = select.select(list(rmap), list(wmap), [], timeout)
         except (OSError, ValueError):
-            return                                      # a socket closed meanwhile: next round builds anew
+            # a socket closed meanwhile: next round builds anew; pause so a lasting error is no busy loop
+            if timeout:
+                time.sleep(timeout)
+            return
         for fd in readable:
             ch = rmap.get(fd)
             if ch is None:
@@ -174,7 +199,7 @@ class PipeLoop:
 
     def _read(self, ch):
         room = ch.to_ax25.room()
-        data = self._call(ch, ch.backend.read, room) or b''
+        data = self._call(ch, ch.backend.read, room, failed=ch) or b''
         if data:
             ch.to_ax25.put(data, partial=True)
 
@@ -196,13 +221,18 @@ class PipeLoop:
             return None
 
     @staticmethod
-    def _call(ch, fnc, *args):
+    def _call(ch, fnc, *args, failed=None):
+        """ failed: channel whose reading pauses READ_ERROR_PAUSE_S after an error (else select returns at once) """
         try:
             return fnc(*args)
         except Exception as ex:     # a broken backend sets its own state; nothing leaves the loop
             ch.backend.state = 'error'
             ch.backend.last_error = repr(ex)[:200]
-            logger.error(f"PipeLoop: {ch.name or ch.backend.kind}: {getattr(fnc, '__name__', '?')} failed: {ex!r}")
+            name = getattr(fnc, '__name__', '?')
+            log_throttled(logger, logging.ERROR, ('pipe_loop', ch.name, name, type(ex).__name__),
+                          f"PipeLoop: {ch.name or ch.backend.kind}: {name} failed: {ex!r}")
+            if failed is not None:
+                failed.read_pause_until = time.monotonic() + READ_ERROR_PAUSE_S
             return None
 
     def _drain_wake(self):
