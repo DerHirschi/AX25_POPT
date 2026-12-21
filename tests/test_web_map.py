@@ -359,6 +359,94 @@ class TestTileHttp(TestMapHttp):
         self.assertEqual((data['tiles'], data['attribution']), ('cache', api_map.TILE_ATTRIBUTION))
 
 
+class FakeCache:
+    """ peek/get like TileDiskCache; get records the call and the user agent. """
+    def __init__(self, stored=None):
+        self.stored = dict(stored or {})
+        self.gets = []
+        self.block = None
+
+    def peek(self, template, z, x, y):
+        return self.stored.get((z, x, y))
+
+    def get(self, template, z, x, y, user_agent):
+        self.gets.append((template, z, x, y, user_agent))
+        if self.block:
+            self.block.wait(5)
+        self.stored[(z, x, y)] = PNG
+        return PNG
+
+
+class TestFetch(unittest.TestCase):
+    """ K3 'fetch': PoPT (never the browser) fetches missing tiles, server-wide rate, 2 at once, z <= 16. """
+    def make(self, tiles='fetch', cache=None):
+        self.clock = [100.0]
+        self.cache = cache or FakeCache({(5, 1, 1): JPG})
+        api = api_map.MapApi(SimpleNamespace(app=SimpleNamespace(route=lambda *a, **k: None)), lambda *a: None,
+                             icons=ICONS, clock=lambda: self.clock[0], tiles=tiles, get_cache=lambda: self.cache)
+        return api
+
+    def req(self, api, z, x, y, sess=None):
+        sess = sess or SimpleNamespace(data={})
+        return api.tile(SimpleNamespace(query=f'z={z}&x={x}&y={y}', session=sess))
+
+    def test_missing_tile_fetched_with_user_agent(self):
+        from core.map.tile_disk_cache import USER_AGENT
+        api = self.make()
+        resp = self.req(api, 6, 3, 4)
+        self.assertEqual((resp.status, resp.body), (200, PNG))
+        self.assertEqual(self.cache.gets, [(api_map.TILE_TEMPLATE, 6, 3, 4, USER_AGENT)])
+        self.assertEqual(self.req(api, 5, 1, 1).status, 200)                    # stored: no request
+        self.assertEqual(len(self.cache.gets), 1)
+
+    def test_gui_map_uses_the_same_user_agent(self):
+        from core.map.tile_disk_cache import USER_AGENT
+        from gui.MapView import tkMapView_override
+        self.assertIs(tkMapView_override.USER_AGENT, USER_AGENT)
+
+    def test_cache_mode_never_fetches(self):
+        api = self.make('cache')
+        self.assertEqual(self.req(api, 6, 3, 4).status, 404)
+        self.assertEqual(self.cache.gets, [])
+
+    def test_no_fetch_above_zoom_16(self):
+        api = self.make()
+        self.assertEqual(self.req(api, 17, 3, 4).status, 404)
+        self.assertEqual(self.cache.gets, [])
+
+    def test_server_wide_rate(self):
+        api = self.make()
+        codes = [self.req(api, 8, x, 9).status for x in range(api_map.FETCH_BURST + 3)]     # other sessions each
+        self.assertEqual(codes, [200] * api_map.FETCH_BURST + [404] * 3)
+        self.assertEqual(len(self.cache.gets), api_map.FETCH_BURST)
+        self.clock[0] += 1.0                                                     # FETCH_RATE (2) per second
+        codes = [self.req(api, 8, 50 + x, 9).status for x in range(3)]
+        self.assertEqual(codes, [200, 200, 404])
+
+    def test_two_at_once_then_empty(self):
+        import threading
+        api = self.make()
+        self.cache.block = threading.Event()
+        threads = [threading.Thread(target=self.req, args=(api, 8, x, 1)) for x in range(2)]
+        for t in threads:
+            t.start()
+        for _ in range(100):
+            if len(self.cache.gets) == 2:
+                break
+            threading.Event().wait(0.02)
+        self.assertEqual(self.req(api, 8, 9, 1).status, 404)                    # both slots busy: no wait
+        self.cache.block.set()
+        for t in threads:
+            t.join(5)
+        self.assertEqual(len(self.cache.gets), 2)
+
+    def test_fetch_failure_404(self):
+        cache = FakeCache()
+        cache.get = lambda *a: None                                              # tile server said no
+        api = self.make(cache=cache)
+        self.assertEqual(self.req(api, 6, 3, 4).status, 404)
+
+
 class TestMapSwitch(unittest.TestCase):
     """ web.bbs.aprs_map (default off) installs the routes; /api/me tells the page. """
     def setUp(self):
@@ -405,7 +493,7 @@ class TestMapSwitch(unittest.TestCase):
     def test_tiles_default_off_no_route(self):
         from cfg.web_cfg import getNew_web_cfg, normalize_web_area_cfg
         self.assertEqual(getNew_web_cfg()['bbs']['map_tiles'], 'off')
-        for bad, want in (('fetch', 'off'), ('CACHE', 'off'), (1, 'off'), ('cache', 'cache')):
+        for bad, want in (('FETCH', 'off'), ('CACHE', 'off'), (1, 'off'), ('cache', 'cache'), ('fetch', 'fetch')):
             self.assertEqual(normalize_web_area_cfg('bbs', {'map_tiles': bad})['map_tiles'], want, bad)
         svc = self.service(SimpleNamespace(), aprs_map=True)
         self.assertNotIn(('GET', '/api/map/tile'), svc.listeners['bbs'].app.routes)
@@ -415,7 +503,7 @@ class TestMapSwitch(unittest.TestCase):
     def test_schema_entry(self):
         from cfg.schema.web import ENTRIES
         entry = [e for e in ENTRIES if e['path'] == 'web.bbs.map_tiles'][0]
-        self.assertEqual([c[0] for c in entry['choices']], ['off', 'cache'])
+        self.assertEqual([c[0] for c in entry['choices']], ['off', 'cache', 'fetch'])
         self.assertFalse(entry['remote'])
 
     def test_range_clamped(self):

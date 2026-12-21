@@ -1,6 +1,6 @@
 // PoPT BBS-Web: APRS map (PRIO 66, K1/K2). Own small map view, no outside library and no request to any other
 // host: Web Mercator, a Maidenhead grid as background, APRS symbols from /api/map/icon, with map tiles on
-// (K2, 'cache') the tiles PoPT has on disk from /api/map/tile under the grid. Everything from APRS came over
+// (K2 'cache', K3 'fetch') the tiles from /api/map/tile under the grid - fetched, if at all, by PoPT. Everything from APRS came over
 // radio or the internet and is hostile: texts only via textContent, numbers via Number().
 'use strict';
 (function () {
@@ -14,6 +14,7 @@
   const SUB = 'abcdefghijklmnopqrstuvwx';
   const TILE_KEEP = 400;      // tile images kept in memory
   const TILE_RETRY_MS = 30000;
+  const TILE_RETRY_FETCH_MS = 4000;   // 'fetch': PoPT fetches a few per second, ask again soon
 
   let api = null;
   let shown = false;
@@ -114,7 +115,7 @@
     const bg = css.getPropertyValue('--bg').trim() || '#fff';
     g.fillStyle = css.getPropertyValue('--hi').trim() || '#eef';
     g.fillRect(0, 0, b.w, b.h);
-    const withTiles = meta && meta.tiles === 'cache';
+    const withTiles = meta && meta.tiles !== 'off';
     if (withTiles) { drawTiles(g, b); }
     g.globalAlpha = withTiles ? 0.45 : 1;
     const st = gridStep();
@@ -168,7 +169,8 @@
   function tileImage(z, x, y) {
     const key = z + '/' + x + '/' + y;
     let t = tiles.get(key);
-    if (t && t.failed && Date.now() - t.failed > TILE_RETRY_MS) { tiles.delete(key); t = null; }
+    const retry = meta && meta.tiles === 'fetch' ? TILE_RETRY_FETCH_MS : TILE_RETRY_MS;
+    if (t && t.failed && Date.now() - t.failed > retry) { tiles.delete(key); t = null; }
     if (t) { tiles.delete(key); tiles.set(key, t); return t; }               // most recent last
     t = { img: new Image(), ok: false, failed: 0 };
     t.img.onload = function () { t.ok = true; scheduleRedraw(); };
@@ -318,10 +320,12 @@
       const d = r.data;
       data = { items: Array.isArray(d.items) ? d.items : [], own: d.own || null };
       meta = { enabled: d.enabled, max_age_min: d.max_age_min, truncated: d.truncated === true,
-        tiles: d.tiles === 'cache' ? 'cache' : 'off', attribution: typeof d.attribution === 'string' ? d.attribution : '' };
+        tiles: d.tiles === 'cache' || d.tiles === 'fetch' ? d.tiles : 'off', attribution: typeof d.attribution === 'string' ? d.attribution : '' };
       $('map-attr').textContent = meta.attribution;
       $('map-attr').hidden = !meta.attribution;
-      $('map-hint').textContent = meta.tiles === 'cache'
+      $('map-hint').textContent = meta.tiles === 'fetch'
+        ? 'Hintergrund: Kartenkacheln über PoPT; fehlende lädt der PoPT-Rechner nach und nach von OpenStreetMap. Der Browser fragt keinen fremden Server.'
+        : meta.tiles === 'cache'
         ? 'Hintergrund: Kartenkacheln, die PoPT gespeichert hat; wo keine liegen, das Maidenhead-Gitter. Der Browser fragt keinen fremden Server.'
         : 'Hintergrund: Maidenhead-Gitter (Felder, Quadrate, Unterquadrate). Keine Kartenkacheln, der Browser fragt keinen fremden Server.';
       if (!view) { firstView(); }

@@ -113,12 +113,17 @@ def _entries():
                  type='int', range=RANGES.get('map_max_age_min'), unit='min', remote=False, restart=True,
                  owner='DEV-Web'))
     names = {'off': ('Aus (nur Gitter)', 'Off (grid only)'),
-             'cache': ('Nur gespeicherte Kacheln', 'Stored tiles only')}
+             'cache': ('Nur gespeicherte Kacheln', 'Stored tiles only'),
+             'fetch': ('Fehlende Kacheln nachladen', 'Fetch missing tiles')}
     ret.append(P('web.bbs.map_tiles', group='web.bbs', label=('Karte: Hintergrund', 'Map: background'),
                  help=('Aus: nur das Maidenhead-Gitter. Nur gespeicherte: Kacheln, die die Karte der GUI schon geladen '
-                       'hat; der Browser fragt keinen fremden Server, es wird nichts nachgeladen.',
+                       'hat; der Browser fragt keinen fremden Server, es wird nichts nachgeladen. Nachladen: fehlende '
+                       'Kacheln holt der PoPT-Rechner beim Kachelserver der GUI-Karte (OpenStreetMap); der Server sieht '
+                       'dann die IP dieses Rechners und welche Gegend angesehen wird. Nur nach Rückfrage.',
                        'Off: Maidenhead grid only. Stored tiles: tiles the GUI map already loaded; the browser asks no '
-                       'other server, nothing is fetched.'),
+                       'other server, nothing is fetched. Fetch: the PoPT computer fetches missing tiles from the tile '
+                       'server of the GUI map (OpenStreetMap); that server then sees the IP of this computer and which '
+                       'area is looked at. Only after a confirmation.'),
                  type='choice', choices=tuple((v, names[v]) for v in CHOICES['map_tiles']), remote=False,
                  restart=True, owner='DEV-Web'))
     return ret

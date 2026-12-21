@@ -31,6 +31,8 @@ LIMIT_KEY = 'gui_parm_map_tile_cache_mb'        # gui_main_parm; missing -> DEFA
 TOUCH_S = 3600
 LOW_WATER = 0.9
 TIMEOUT_S = 10
+# OSM Tile Usage Policy: identify the application (GUI map and web map, moved here for PRIO 66 K3)
+USER_AGENT = "PoPT/2.x (AX25 Packet Terminal; https://github.com/DerHirschi/AX25_POPT; contact: cb0saw@e-mail.de)"
 
 _MAX_AGE = re.compile(r'(?:^|[,\s])max-age\s*=\s*"?(\d+)', re.IGNORECASE)
 

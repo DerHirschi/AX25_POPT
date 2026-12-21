@@ -13,6 +13,9 @@ to any other host - the browser only talks to PoPT).
   (core/map/tile_disk_cache, peek: never a request to the tile server). z, x, y are checked integers, the
   path is computed from them. Missing -> 404, the page shows the grid there. Per session at most TILE_BURST
   tiles at once and TILE_RATE per second (429, not counted as a bad request: panning is bursty).
+  K3, 'fetch' (local switch with a confirmation in the GUI only): a missing tile up to FETCH_ZMAX is fetched by
+  the PoPT server - never by the browser - through the same cache (OSM user agent, stored 7 days), at most
+  FETCH_RATE per second for the whole server and FETCH_PARALLEL at once; otherwise an empty tile at once.
 
 Everything from APRS came over radio or the internet and is hostile: only whitelisted fields leave, numbers
 checked, texts cleaned of control characters and cut. No positions or calls in the log; the audit has one
@@ -48,7 +51,11 @@ NUM_KEYS = ('course', 'speed', 'alt')
 # template gives the same folder in data/map_tiles, so the web map finds what the GUI map stored.
 TILE_TEMPLATE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 TILE_ATTRIBUTION = '© OpenStreetMap-Mitwirkende'
-TILE_MODES = ('off', 'cache')
+TILE_MODES = ('off', 'cache', 'fetch')
+FETCH_ZMAX = 16                 # K3: no fetching above this zoom
+FETCH_RATE = 2.0                # tiles per second fetched for the whole server (OSM Tile Usage Policy: modest)
+FETCH_BURST = 4
+FETCH_PARALLEL = 2              # requests to the tile server at once; more -> empty tile at once
 TILE_ZMAX = 18
 TILE_MAX_BYTES = 512 * 1024
 TILE_CACHE = 'private, max-age=604800'
@@ -182,6 +189,10 @@ class MapApi:
         self.max_age_min = int(max_age_min)
         self.tiles = tiles if tiles in TILE_MODES else 'off'
         self._get_cache = get_cache
+        self._fetch_slots = threading.BoundedSemaphore(FETCH_PARALLEL)
+        self._fetch_bucket = [float(FETCH_BURST), clock()]
+        if self.tiles == 'fetch':
+            logger.info('Web map: missing tiles are fetched from the tile server of the GUI map on demand')
         self.icons = load_icons() if icons is None else dict(icons)
         self._clock = clock
         self._lock = threading.Lock()
@@ -258,7 +269,10 @@ class MapApi:
         if not self._tile_allowed(req.session):
             return Response(429, b'{"error":429}', cache='no-store')
         try:
-            data = self._get_cache().peek(TILE_TEMPLATE, z, x, y)
+            cache = self._get_cache()
+            data = cache.peek(TILE_TEMPLATE, z, x, y)
+            if data is None and self.tiles == 'fetch' and z <= FETCH_ZMAX:
+                data = self._fetch(cache, z, x, y)
         except Exception as ex:     # noqa: BLE001 - fail closed: no tile, the grid shows
             log_throttled(logger, logging.ERROR, ('web_map', 'tile', ex.__class__.__name__),
                           f'Web map: tile cache not readable ({ex.__class__.__name__})')
@@ -267,6 +281,32 @@ class MapApi:
         if not ctype:
             return error_response(404)
         return Response(200, data, ctype, cache=TILE_CACHE)
+
+
+    def _fetch_allowed(self) -> bool:
+        """ Token bucket for the whole server: FETCH_BURST at once, FETCH_RATE per second. """
+        now = self._clock()
+        with self._lock:
+            tokens = min(float(FETCH_BURST), self._fetch_bucket[0] + (now - self._fetch_bucket[1]) * FETCH_RATE)
+            self._fetch_bucket[1] = now
+            if tokens < 1:
+                self._fetch_bucket[0] = tokens
+                return False
+            self._fetch_bucket[0] = tokens - 1
+            return True
+
+    def _fetch(self, cache, z, x, y):
+        """ K3: a missing tile from the tile server of the GUI map (TileDiskCache.get: OSM user agent, stored,
+        7 days fresh). Over the rate or with both slots busy: None at once - the page asks again later. """
+        from core.map.tile_disk_cache import USER_AGENT
+        if not self._fetch_allowed():
+            return None
+        if not self._fetch_slots.acquire(blocking=False):
+            return None
+        try:
+            return cache.get(TILE_TEMPLATE, z, x, y, USER_AGENT)
+        finally:
+            self._fetch_slots.release()
 
 
 def _int_or_none(value):

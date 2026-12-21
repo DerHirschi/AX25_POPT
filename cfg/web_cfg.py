@@ -37,7 +37,8 @@ Only 'bbs' (B-0230, DEV-Web W2):
     aprs_map        APRS map tab on the BBS page for logged-in accounts (PRIO 66, default off)
     map_max_age_min the map shows what was heard in the last so many minutes (15..1440)
     map_tiles       map background: 'off' (grid only), 'cache' (tiles the GUI map already has on disk, no
-                    request to any other host)
+                    request to any other host), 'fetch' (missing tiles are fetched by the PoPT server from the
+                    tile server of the GUI map; local switch only, with a confirmation in the GUI)
 
 Unknown keys are kept; invalid values fall back to the default.
 """
@@ -72,7 +73,7 @@ _COMMON_DEFAULTS = dict(
 
 # allowed values of the choice keys (anything else -> default)
 CHOICES = {
-    'map_tiles': ('off', 'cache'),
+    'map_tiles': ('off', 'cache', 'fetch'),
 }
 
 # (min, max) of the numeric keys
