@@ -55,7 +55,7 @@ flags   = enc-digit [ "D" ] [ "?" ]
 | `PoPTNode` | node CLI |
 | `PoPTMCast` | MCast server |
 | `PoPT-Conv` | converse |
-| `[PoPTBOX-…]` | the mailbox sends an FBB-style SID instead (see `bbs_sid.md`) |
+| `[PoPTBOX-…]` | the mailbox sends an FBB-style SID instead (see `bbs_forward.md`) |
 
 Detection of a foreign identification (`cli/cliStationIdent.py`): a line in `{…}` with at least three parts
 separated by `-` and a known SW-ID is a node or user station; it is a node if the SW-ID is a node name or

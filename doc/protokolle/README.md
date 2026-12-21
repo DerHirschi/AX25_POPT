@@ -18,7 +18,8 @@ Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports fro
 | `telnet_login.md` | Telnet login and virtual L2 station |
 | `mesh_envelope.md` | mesh envelope: AX.25 over Meshtastic and MeshCore |
 | `netrom_popt_deviations.md` | PoPT additions and deviations in NET/ROM, INP and IP routing |
+| `bbs_forward.md` | BBS: SID `[PoPTBOX-…]`, forwarding (FBB/W0RLI) and PoPT additions |
 | `mqtt.md` | MQTT – experimental, not active (planned framework) |
 
-More specifications (BBS) follow. `doc/specs/telnet_port.txt` and
+`doc/specs/telnet_port.txt` and
 `doc/specs/meshtastic_port.txt` stay as internal specifications (configuration, client API).
