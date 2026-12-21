@@ -274,20 +274,24 @@ Eingreifende Sub-OPs (Server-Regel ab der ersten PoPT-Version nach 2.127.32, una
   Absage geht als Sicherheitsereignis prp/cmd_denied (cmd=<SUB_OP>) an die Security.
   Per Fernwartung nie änderbar (auch nicht als ganzer Abschnitt, wenn der Wert vom
   lokalen abweicht): pipe_cfgs.*.pipe_parm_pipe_tx/_rx, pipe_parm_backend,
-  pipe_be_c_address; ft_cfg.rx_dir; port_cfgs.*.parm_ext_instance und bis zum
+  pipe_be_address (Ziel/Bind-Adresse bzw. serielles Gerät), pipe_be_send_at_init;
+  ft_cfg.rx_dir; port_cfgs.*.parm_ext_instance und bis zum
   Zugangsport-Schutz (PRIO 17 P3) die Gerätefelder der Ports: parm_PortNr, parm_PortTyp,
   parm_PortParm, parm_baud, parm_serial_*, parm_kiss_*, parm_set_kiss_param,
-  parm_full_duplex, parm_StationCalls, parm_telnet, parm_axip_*. Unveränderte
+  parm_full_duplex, parm_StationCalls, parm_telnet, parm_axip_*, parm_tnc2emu,
+  parm_meshtastic, parm_meshcore, parm_intern_peer. Unveränderte
   Werte dieser Felder in einem ganzen Abschnitt behalten den lokalen Wert (die
   Übertragung von Bytes, die kein UTF-8 sind, ist verlustbehaftet); fehlen sie im
   neuen Wert, bleibt der lokale Wert. Ebenso nur lokal (R18): beacon_tasks[].text_filename
   (Datei einer File-Bake; die Station liest sie nur aus data/beacon/, Name relativ
-  dazu, kein '..', keine Pfade/Symlinks nach außen), aprs_ais.ais_host, mcast_cfg.mcast_axip_list, bbs_main …axip_add.
+  dazu, kein '..', keine Pfade/Symlinks nach außen), aprs_ais.ais_host, mcast_cfg.mcast_axip_list, bbs_main …axip_add und …conn_script
+  (Verbindungsweg eines Forward-Partners), 1wire_cfg …device_path.
   In Listen gilt die Prüfung je Eintrag (Index zu Index); ein Wert, den ein anderer
   Eintrag derselben Liste lokal schon hat, bleibt erlaubt (Einträge löschen/verschieben),
   ein neuer Eintrag mit nicht leerem Feld wird abgelehnt. Ganz gesperrt:
   ext_process, db_cfg, db_maint_cfg, security, web, routing, stat_cfgs (L17;
-  Stationstexte bleiben lesbar), ft_cfg (Dateitransfer, auch rx_dir unter data/);
+  Stationstexte bleiben lesbar), ft_cfg (Dateitransfer, auch rx_dir unter data/), notify,
+  gpio_cfg (Pins schalten Hardware);
   maßgeblich ist die zentrale Liste cfg/schema LOCAL_ONLY_SECTIONS. block_list ist nach Login schreibbar, eigene Rufzeichen
   (Stationen, Stations-Calls der Ports, Node-Call; ohne SSID) lassen sich darüber aber
   nicht sperren. Lesen von web nur enabled/port je

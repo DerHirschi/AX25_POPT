@@ -81,21 +81,30 @@ def protected_cfg_reason(key: str):
 # filetransfer rx_dir -> ~/.ssh/authorized_keys) or open TCP servers/clients and serial devices.
 # Refused as a path and inside a whole section, if the value differs from the local one.
 _LOCAL_ONLY_FIELDS = {
-    'pipe_cfgs': frozenset({'pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_c_address'}),
+    # CORE>PRP-1: the pipe reads its TCP host/port or serial device/baud from pipe_be_address (the
+    # default config still names the unused pipe_be_c_address) and sends pipe_be_send_at_init to it
+    'pipe_cfgs': frozenset({'pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_address',
+                            'pipe_be_send_at_init'}),
     # (ft_cfg: the whole section is local only, CONFIG>PRP-6)
     # port_cfgs: binding to an external program, and (decision DEV-Koordination on SECURITY>PRP-3 KANN 2)
     # everything that names the device/address or decides whether the port works at all - remotely
     # only with the access port protection and rollback (PRIO 17 P3), until then local only.
     # 'name*' = every field starting with name. Still remote: name, colours, T2/T3/N2, PacLen, MaxFrame, TXD.
+    # CORE>KOORDINATION-31: also the backend dicts of TELNET, TNC2-EMU (TCP bind/port, pty, serial device,
+    # radio port), MESHTASTIC/MESHCORE (connection type) and the peer of an INTERN port pair.
     'port_cfgs': frozenset({'parm_ext_instance', 'parm_PortNr', 'parm_PortTyp', 'parm_PortParm', 'parm_baud',
                             'parm_serial_*', 'parm_kiss_*', 'parm_set_kiss_param', 'parm_full_duplex',
-                            'parm_StationCalls', 'parm_telnet', 'parm_axip_*'}),
+                            'parm_StationCalls', 'parm_telnet', 'parm_axip_*', 'parm_tnc2emu',
+                            'parm_meshtastic', 'parm_meshcore', 'parm_intern_peer'}),
     # R18 P4-M1: a 'File' beacon sends the file over the air -> the file name is local only (list entries)
     'beacon_tasks': frozenset({'text_filename'}),
     # R18 P4-S1: network endpoints (APRS-IS server, AXIP addresses of MCast members, BBS forward via AXIP)
     'aprs_ais':     frozenset({'ais_host'}),
     'mcast_cfg':    frozenset({'mcast_axip_list'}),
-    'bbs_main':     frozenset({'axip_add'}),
+    # SECURITY-58 L4: the connect path of a forward partner (redirects the forward and its mail)
+    'bbs_main':     frozenset({'axip_add', 'conn_script'}),
+    # SECURITY-58 L5: put into a file path below the 1-Wire folder unchecked
+    '1wire_cfg':    frozenset({'device_path'}),
 }
 
 

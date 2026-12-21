@@ -256,7 +256,7 @@ def apply_section(core, top_key: str, cfg):
         'aprs_igate':   ('aprs', lambda: _service(core, 'get_aprs_ais').reinit(), True, 'get_aprs_ais'),
         'bbs_main':     ('bbs', lambda: _service(core, 'get_bbs').set_pms_cfg(), False, 'get_bbs'),
         'converse':     ('converse', lambda: _service(core, 'get_loConverse').reload_cfg(), False, 'get_loConverse'),
-        'gpio_cfg':     ('gpio', lambda: _service(core, 'get_GPIO').reinit_gpio(), False, 'get_GPIO'),
+        # gpio_cfg: local only (cfg/schema LOCAL_ONLY_SECTIONS, SECURITY-58 L3), no remote hook
         'mcast_cfg':    ('mcast', lambda: _service(core, 'get_mcast_server').reinit_mcast_cfgs(), False,
                          'get_mcast_server'),
         'mh_cfg':       ('mh', lambda: None, False, 'get_MH'),     # taken over in check_section
