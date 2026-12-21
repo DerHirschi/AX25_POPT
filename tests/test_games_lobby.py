@@ -437,6 +437,146 @@ class InviteTest(Base):
         self.assertEqual(self.lobby.input(b, 'ACC 1'), TABLE)
 
 
+
+class PnAndOptInTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.opts = {}
+        self.pns = []
+        self.online_ok = False
+        self.lobby.opt_in = lambda call: self.opts.get(call, 'off')
+        self.lobby.notify_online = lambda call, fnc: self.online_ok
+        self.lobby.send_pn = lambda call, subj, text: self.pns.append((call, subj, text)) or True
+        self.lobby.set_opt_in = self._set
+        self.a = self.enter('MD1ABC')
+        self.a.take()
+
+    def _set(self, call, level):
+        self.opts[call] = level
+        return True
+
+    def test_pn_invitation(self):
+        self.opts['MD2XYZ'] = 'pn'
+        self.assertIsNone(self.lobby.input(self.a, 'INV MD2XYZ-1 CHESS'))   # inviter stays in the lobby
+        self.assertIn('als PN', self.a.take())
+        self.assertEqual(self.gm.tables, {})
+        call, subj, text = self.pns[0]
+        self.assertEqual(call, 'MD2XYZ')
+        self.assertIn('UTC', subj)
+        self.assertIn('Spieleinladung', subj)
+        self.assertIn('GAME ACC 1', text)
+        self.assertIn('GAME OPTIN OFF', text)
+        self.assertIn('invites you to Chess', text)
+        text.encode('ascii')
+
+    def test_online_preferred_over_pn(self):
+        self.opts['MD2XYZ'] = 'pn'
+        self.online_ok = True
+        self.assertEqual(self.lobby.input(self.a, 'INV MD2XYZ CHESS'), TABLE)
+        self.assertEqual(self.pns, [])
+
+    def test_online_level_never_pn(self):
+        self.opts['MD2XYZ'] = 'online'
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.assertIn('nimmt keine', self.a.take())
+        self.assertEqual(self.pns, [])
+
+    def test_pn_accept_opens_table_and_tells_inviter(self):
+        self.opts['MD2XYZ'] = 'pn'
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.a.take()
+        b = FakeLink('MD2XYZ')
+        self.assertEqual(self.lobby.accept(b), TABLE)
+        tb = self.gm.tables[1]
+        self.assertEqual(tb.owner, 'MD2XYZ')
+        self.assertEqual(tb.reserved, 'MD1ABC')
+        self.assertIn('nimmt deine Einladung an', self.a.take())
+        self.assertEqual(self.lobby.input(self.a, 'J 1'), TABLE)
+        self.assertEqual(tb.state, 'run')
+
+    def test_pn_accept_inviter_away_gets_it_later(self):
+        self.opts['MD2XYZ'] = 'pn'
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.lobby.input(self.a, 'EXIT')
+        self.lobby.accept(FakeLink('MD2XYZ'))
+        a2 = FakeLink('MD1ABC')
+        self.lobby.enter(a2)
+        self.assertIn('nimmt deine Einladung an', a2.take())
+
+    def test_pn_per_day(self):
+        for i, inviter in enumerate(('MD1ABC', 'MD3AAA', 'MD4BBB', 'MD5CCC')):
+            lk = self.a if i == 0 else self.enter(inviter)
+            self.opts['MD2XYZ'] = 'pn'
+            self.lobby.input(lk, 'INV MD2XYZ CHESS')
+        self.assertEqual(len(self.pns), 3)
+        self.clock.advance(86401)
+        lk = self.enter('MD6DDD')
+        self.lobby.input(lk, 'INV MD2XYZ CHESS')
+        self.assertEqual(len(self.pns), 4)
+
+    def test_open_limit(self):
+        for t in ('MD2AAA', 'MD3BBB', 'MD4CCC', 'MD5DDD'):
+            self.opts[t] = 'pn'
+            self.lobby.input(self.a, f'INV {t} CHESS')
+        self.assertEqual(len(self.pns), 3)
+        self.assertIn('Hoechstens 3', self.a.take())
+
+    def test_pn_expiry(self):
+        self.opts['MD2XYZ'] = 'pn'
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.clock.advance(12 * 3600 + 1)
+        b = FakeLink('MD2XYZ')
+        self.assertIsNone(self.lobby.accept(b))
+        self.assertIn('Keine offene', b.take())
+
+    def test_send_pn_fails(self):
+        self.opts['MD2XYZ'] = 'pn'
+        self.lobby.send_pn = lambda *a: False
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.assertIn('nimmt keine', self.a.take())
+        self.assertEqual(self.lobby.invites, {})
+
+    def test_pn_decline_tells_inviter(self):
+        self.opts['MD2XYZ'] = 'pn'
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.a.take()
+        self.lobby.decline(FakeLink('MD2XYZ'))
+        self.assertIn('abgelehnt', self.a.take())
+
+    def test_optin(self):
+        b = self.enter('MD2XYZ-5')
+        b.take()
+        self.lobby.input(b, 'OPTIN')
+        self.assertIn('aus', b.take())
+        self.lobby.input(b, 'OPTIN PN')
+        self.assertEqual(self.opts['MD2XYZ'], 'pn')           # base call, set by the user himself
+        self.assertIn('auch als PN', b.take())
+        self.lobby.input(b, 'OPTIN ON')
+        self.assertEqual(self.opts['MD2XYZ'], 'online')
+        self.lobby.input(b, 'OPTIN FOO')
+        self.assertIn('OPTIN ON|PN|OFF', b.take())
+
+    def test_optin_off_clears_invitations(self):
+        self.opts['MD2XYZ'] = 'pn'
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        b = self.enter('MD2XYZ')
+        self.lobby.input(b, 'OPTIN OFF')
+        self.assertEqual(self.lobby.invites, {})
+        self.assertEqual(self.opts['MD2XYZ'], 'off')
+
+    def test_optin_without_hook_or_error(self):
+        b = self.enter('MD2XYZ')
+        b.take()
+        self.lobby.set_opt_in = None
+        self.lobby.input(b, 'OPTIN ON')
+        self.assertIn('nicht moeglich', b.take())
+        def boom(call, level):
+            raise RuntimeError('db')
+        self.lobby.set_opt_in = boom
+        self.lobby.input(b, 'OPTIN ON')
+        self.assertIn('nicht moeglich', b.take())
+
+
 class ManagerIndependentTest(unittest.TestCase):
     def test_no_popt_imports(self):
         import games.lobby as mod

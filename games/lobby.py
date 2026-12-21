@@ -18,6 +18,7 @@ input() returns what the CLI has to do next:
     'exit'    the link left the lobby (CLI back to command state)
 """
 import re
+import time
 
 from games.game_base import parse_words, render
 from games.registry import find_game, game_list
@@ -50,6 +51,7 @@ TXT = {
         'J <nr> / W <nr>     mitspielen / zusehen\r'
         'INV <call> <spiel>  zu einem Spiel einladen\r'
         'ACC / DEC [nr]      Einladung an- / ablehnen\r'
+        'OPTIN [ON|PN|OFF]   Einladungen an mich\r'
         'WHO                 wer ist da\r'
         'QUIET               Kommen/Gehen-Zeilen aus/an\r'
         "'text               an alle in der Lobby\r"
@@ -60,6 +62,7 @@ TXT = {
         'J <no> / W <no>     join / watch\r'
         'INV <call> <game>   invite to a game\r'
         'ACC / DEC [no]      accept / decline an invitation\r'
+        'OPTIN [ON|PN|OFF]   invitations to me\r'
         'WHO                 who is here\r'
         'QUIET               come/go lines off/on\r'
         "'text               to everybody in the lobby\r"
@@ -98,6 +101,26 @@ TXT = {
     'inv_declined': ('{0} hat die Einladung abgelehnt.', '{0} declined the invitation.'),
     'inv_dec_ok': ('Einladung abgelehnt.', 'Invitation declined.'),
     'reserved':   ('reserv.', 'reserved'),
+    'inv_pn':     ('{0} ist nicht da: Einladung als PN, gilt bis {1} UTC.',
+                   '{0} is not here: invitation sent as PN, valid until {1} UTC.'),
+    'inv_pn_max': ('{0} hat heute schon genug Einladungen.', '{0} got enough invitations today.'),
+    'pn_subject': ('Spieleinladung (bis {0} UTC)', 'Game invitation (until {0} UTC)'),
+    'pn_text':    ('{0} laedt dich zu {1} ein.\r'
+                   'Annehmen: am Node GAME ACC {2} eingeben, ablehnen: GAME DEC {2}.\r'
+                   'Die Einladung gilt bis {3} UTC.\r'
+                   'Keine Einladungen mehr: GAME OPTIN OFF',
+                   '{0} invites you to {1}.\r'
+                   'Accept: enter GAME ACC {2} at the node, decline: GAME DEC {2}.\r'
+                   'The invitation is valid until {3} UTC.\r'
+                   'No more invitations: GAME OPTIN OFF'),
+    'acc_wait':   ('Tisch {0} wartet auf {1}.', 'Table {0} is waiting for {1}.'),
+    'acc_tell':   ('* {0} nimmt deine Einladung an: {1}, J {2}', '* {0} accepts your invitation: {1}, J {2}'),
+    'opt_now':    ('Einladungen: {0}  (OPTIN ON|PN|OFF)', 'Invitations: {0}  (OPTIN ON|PN|OFF)'),
+    'opt_off':    ('aus', 'off'),
+    'opt_online': ('nur bei Verbindung', 'only while connected'),
+    'opt_pn':     ('auch als PN', 'also as PN'),
+    'opt_set':    ('Einladungen jetzt: {0}', 'Invitations now: {0}'),
+    'opt_na':     ('Einstellung hier nicht moeglich.', 'Setting not possible here.'),
     'chat_hint':  ("'text an alle in der Lobby (am Tisch: ''text)",
                    "'text to everybody in the lobby (at a table: ''text)"),
 }
@@ -148,6 +171,8 @@ class Lobby:
     INV_PAIR    = 10 * 60       # one invitation per pair in 10 min
     INV_REFUSED = 60 * 60       # after DEC: no new invitation of this pair for 1 h
     INV_TTL     = 30 * 60       # online invitation (= waiting table)
+    PN_TTL      = 12 * 3600     # invitation as PN
+    PN_PER_DAY  = 3             # PN invitations per target and day, from anybody
 
     def __init__(self, manager):
         self._gm      = manager
@@ -164,6 +189,10 @@ class Lobby:
         # set by the CLI layer (the lobby imports nothing from PoPT):
         self.opt_in        = lambda call: OPT_OFF       # base call -> 'off' | 'online' | 'pn'
         self.notify_online = None                       # (call, text_fnc(lang)) -> bool, cli.offer_notice
+        self.send_pn       = None                       # (call, subject, text) -> bool, bbs.queue_system_pn
+        self.set_opt_in    = None                       # (base call, level) -> bool, UserDB field
+        self._pn_t    = {}      # target base -> [times of PN invitations]
+        self._later   = {}      # inviter base -> [lines for the next visit of the lobby]
 
     # ============================================================ queries
     def is_member(self, call):
@@ -313,6 +342,9 @@ class Lobby:
         if cmd in ('DEC', 'DECLINE', 'NEIN'):
             self._decline_locked(link, args)
             return None
+        if cmd == 'OPTIN':
+            self._optin_locked(link, args)
+            return None
         if cmd in ('NEW', 'NEU'):
             if not args:
                 gm._say_t(link, TXT, 'need_game')
@@ -438,18 +470,20 @@ class Lobby:
             return None
         # where is the target, how can it be told?
         tlink = self._link_of(target)
-        if tlink is not None:
-            way = 'lobby'
-        elif self._opt(target) in (OPT_ONLINE, OPT_PN):
-            way = 'online'
-        else:
+        opt = OPT_OFF if tlink is not None else self._opt(target)
+        if tlink is None and opt == OPT_OFF:
             gm._say_t(link, TXT, 'inv_no', target)       # opt-in off: nothing is sent at all
             return None
         nr = self._inv_nr + 1
         inviter = link.call
-        if way == 'lobby':
+        if tlink is not None:
+            way = 'lobby'
             gm._say_t(tlink, TXT, 'inv_got', inviter, gcls.name(tlink.lang), nr)
-        elif not self._notify(target, lambda lang: render(TXT, 'inv_got', (inviter, gcls.name(lang), nr), lang)):
+        elif self._notify(target, lambda lang: render(TXT, 'inv_got', (inviter, gcls.name(lang), nr), lang)):
+            way = 'online'
+        elif opt == OPT_PN:
+            return self._invite_pn(link, target, gcls, nr, pair, now)
+        else:
             gm._say_t(link, TXT, 'inv_no', target)       # not deliverable (no CLI, link gone)
             return None
         # the table, kept for the target
@@ -468,6 +502,85 @@ class Lobby:
         self.drop(link, announce=False)
         return TABLE
 
+    def _invite_pn(self, link, target, gcls, nr, pair, now):
+        """ (locked) the target is not connected and wants invitations as PN: a local system PN,
+        no table yet (the target opens it with ACC) """
+        gm = self._gm
+        tbase = base_call(target)
+        times = [t for t in self._pn_t.get(tbase, []) if now - t < 86400]
+        if len(times) >= self.PN_PER_DAY:
+            self._pn_t[tbase] = times
+            gm._say_t(link, TXT, 'inv_pn_max', target)
+            return None
+        until = time.strftime('%d.%m. %H:%M', time.gmtime(now + self.PN_TTL))
+        fnc = self.send_pn
+        ok = False
+        if fnc is not None:
+            try:
+                ok = bool(fnc(tbase, render(TXT, 'pn_subject', (until,), 0),
+                              render(TXT, 'pn_text', (link.call, gcls.name(0), nr, until), 0) + '\r\r' +
+                              render(TXT, 'pn_text', (link.call, gcls.name(1), nr, until), 1)))
+            except Exception as ex:
+                gm._log_err(f'lobby send_pn: {ex!r}')
+        if not ok:
+            gm._say_t(link, TXT, 'inv_no', target)
+            return None
+        times.append(now)
+        self._pn_t[tbase] = times
+        self._inv_nr = nr
+        self.invites[nr] = Invite(nr, link.call, target, gcls, None, now, 'pn')
+        self._pair_t[pair] = now
+        gm._say_t(link, TXT, 'inv_pn', target, until)
+        if self._log_ok():
+            gm._log.info(f'Games: invitation {link.call} -> {target} ({gcls.key}) as PN')
+        return None
+
+    def _log_ok(self):
+        return self._gm._log is not None
+
+    def _tell(self, call, key, *args):
+        """ (locked) a line to call: in the lobby/at a table, else online notice, else at the
+        next visit of the lobby """
+        gm = self._gm
+        lk = self._link_of(call)
+        if lk is not None:
+            gm._say_t(lk, TXT, key, *args)
+            return
+        if self._notify(call, lambda lang: render(TXT, key, args, lang)):
+            return
+        lines = self._later.setdefault(base_call(call), [])
+        lines.append((key, args, gm._clock()))
+        del lines[:-5]
+
+    def _optin_locked(self, link, args):
+        gm = self._gm
+        b = base_call(link.call)
+        if not args:
+            gm._say_t(link, TXT, 'opt_now', render(TXT, 'opt_' + self._opt(b), (), link.lang))
+            return
+        level = {'ON': OPT_ONLINE, 'ONLINE': OPT_ONLINE, 'AN': OPT_ONLINE, 'PN': OPT_PN,
+                 'OFF': OPT_OFF, 'AUS': OPT_OFF}.get(args[0].upper())
+        if level is None:
+            gm._say_t(link, TXT, 'opt_now', render(TXT, 'opt_' + self._opt(b), (), link.lang))
+            return
+        fnc, ok = self.set_opt_in, False
+        if fnc is not None:
+            try:
+                ok = bool(fnc(b, level))                # only the user himself: base call of the link
+            except Exception as ex:
+                gm._log_err(f'lobby set_opt_in: {ex!r}')
+        if not ok:
+            gm._say_t(link, TXT, 'opt_na')
+            return
+        if level == OPT_OFF:                            # OFF ends every open invitation to me
+            for nr, iv in list(self.invites.items()):
+                if base_call(iv.target) == b:
+                    del self.invites[nr]
+                    tb = gm.tables.get(iv.tid) if iv.tid is not None else None
+                    if tb is not None and tb.reserved == b:
+                        tb.reserved = None
+        gm._say_t(link, TXT, 'opt_set', render(TXT, 'opt_' + level, (), link.lang))
+
     def _mine(self, link, args):
         """ the open invitation for link: by number, else the newest one """
         b = base_call(link.call)
@@ -485,6 +598,20 @@ class Lobby:
             gm._say_t(link, TXT, 'inv_none')
             return None
         del self.invites[iv.nr]
+        if iv.tid is None:                              # PN invitation: the target opens the table
+            if gm.tables.get(gm._where.get(link.call)) is not None:
+                gm._say_t(link, TXT, 'inv_busy')
+                return None
+            if not gm.create(link, iv.gcls.key):
+                return None
+            tb = gm.tables.get(gm._where.get(link.call))
+            if tb is None:
+                return None
+            tb.reserved = base_call(iv.inviter)
+            gm._say_t(link, TXT, 'acc_wait', tb.id, iv.inviter)
+            self._tell(iv.inviter, 'acc_tell', link.call, iv.gcls.name(0), tb.id)
+            self.drop(link, announce=False)
+            return TABLE
         tb = gm.tables.get(iv.tid)
         if tb is None or tb.state != 'wait' or getattr(tb, 'reserved', None) != base_call(link.call):
             gm._say_t(link, TXT, 'inv_gone')
@@ -510,12 +637,17 @@ class Lobby:
         if tb is not None and getattr(tb, 'reserved', None) == base_call(link.call):
             tb.reserved = None
         gm._say_t(link, TXT, 'inv_dec_ok')
-        ilink = self._link_of(iv.inviter)
-        if ilink is not None:
-            gm._say_t(ilink, TXT, 'inv_declined', link.call)
+        if iv.way == 'pn':
+            self._tell(iv.inviter, 'inv_declined', link.call)
+        else:
+            ilink = self._link_of(iv.inviter)
+            if ilink is not None:
+                gm._say_t(ilink, TXT, 'inv_declined', link.call)
 
     def _show_invites(self, link):
         b = base_call(link.call)
+        for key, args, _t0 in self._later.pop(b, []):
+            self._gm._say_t(link, TXT, key, *args)
         for iv in sorted(self.invites.values(), key=lambda x: x.nr):
             if base_call(iv.target) == b:
                 self._gm._say_t(link, TXT, 'inv_got', iv.inviter, iv.gcls.name(link.lang), iv.nr)
@@ -526,13 +658,18 @@ class Lobby:
             tb = gm.tables.get(iv.tid) if iv.tid is not None else None
             gone = iv.tid is not None and (tb is None or tb.state != 'wait'
                                            or getattr(tb, 'reserved', None) != base_call(iv.target))
-            if gone or now - iv.t > self.INV_TTL:
+            ttl = self.PN_TTL if iv.way == 'pn' else self.INV_TTL
+            if gone or now - iv.t > ttl:
                 del self.invites[nr]
                 if tb is not None and getattr(tb, 'reserved', None) == base_call(iv.target):
                     tb.reserved = None
         for d, keep in ((self._pair_t, self.INV_PAIR), (self._refused, self.INV_REFUSED)):
             for k in [k for k, t in d.items() if now - t >= keep]:
                 del d[k]
+        for k in [k for k, ts in self._pn_t.items() if not ts or now - ts[-1] >= 86400]:
+            del self._pn_t[k]
+        for k in [k for k, ls in self._later.items() if not ls or now - ls[-1][2] >= self.PN_TTL]:
+            del self._later[k]
 
     # ============================================================ chat
     def chat_locked(self, link, text):
