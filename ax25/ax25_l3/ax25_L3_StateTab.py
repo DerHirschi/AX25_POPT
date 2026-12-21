@@ -721,10 +721,26 @@ class S7WaitForFinal(DefaultStat):
                 self._ax25conn.send_RR(pf_bit=self._pf, cmd_bit=False)
             elif self._ax25conn.is_tx_buff_empty:
                 self._ax25conn.send_RR(pf_bit=self._pf, cmd_bit=True)
+        elif self._pf:
+            # a repeated or out-of-sequence I frame with P is a poll as well: RR F with our V(R) (as S6).
+            # Before: no answer (B3 replay: TNN repeated its I frame with P until N2)
+            self._ax25conn.send_RR(pf_bit=True, cmd_bit=False)
+
+    def _poll_of_peer(self) -> bool:
+        """ A command with P = 1 is the peer's poll, not the final we wait for: answer it with F = 1 (AX.25 2.0
+            2.4.4.x / 2.2 SDL timer recovery: 'enquiry response') and keep waiting for our final. Only a response
+            with F = 1 ends the wait. Before, every RR/REJ/RNR with the P/F bit counted as our final: the peer's
+            poll went unanswered (KOORDINATION B3, replay of the live corpus: TNN polled again until its N2). """
+        if not (self._pf and self._cmd):
+            return False
+        self._ax25conn.send_RR(pf_bit=True, cmd_bit=False)
+        return True
 
     def _rx_REJ(self):
         self._ax25conn.n2 = 0
         self._delUNACK()
+        if self._poll_of_peer():
+            return
         #self._ax25conn.set_T1(stop=True)
         # Maybe all ? or Automode ?
         # self.ax25conn.set_T1()    ?????????
@@ -740,7 +756,8 @@ class S7WaitForFinal(DefaultStat):
     def _rx_RR(self):
         self._ax25conn.n2 = 0
         self._delUNACK()
-
+        if self._poll_of_peer():
+            return
         if self._pf:
             # self.rtt_timer.rtt_single_rx()
             self._ax25conn.set_T1(stop=True)
@@ -749,6 +766,9 @@ class S7WaitForFinal(DefaultStat):
 
     def _rx_RNR(self):
         self._delUNACK()
+        if self._poll_of_peer():
+            self._change_state(12)          # the peer is busy, our poll is still open
+            return
         if self._pf:
             # self.rtt_timer.rtt_single_rx()
             self._ax25conn.set_T1(stop=True)

@@ -47,6 +47,7 @@ def _norm_call(call) -> str:
 # EAX.25 (PLAN_PROTOKOLL P3): window limits per modulus. Modulo 128 at most 63 (half the modulus, PE1CHL:
 # frames out of order can be told from old ones; resequencing needs it)
 K_MAX_MOD8   = 7
+NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an acknowledged frame, then DISC
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
 
@@ -692,13 +693,14 @@ class AX25Conn:
             logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}), values unchanged")
         return True
 
-    def link_reset_own(self, frmr_info=None):
+    def link_reset_own(self, frmr_info=None, why: str = ''):
         """ FRMR from the peer on an established link: reset the link with SABM(E) instead of DISC (AX.25 2.0
             2.4.4.3 and 2.2 SDL 'FRMR received' in connected/timer recovery: establish data link; TNN answers
             SABM(E) in its frame reject state with UA, 'LINK RESET from', the session stays). The modulus stays;
             unacknowledged frames go out again from N(S) 0 after the UA (as link_reset_by_peer); the session is
             not set up again (no accept, no C text): S2 knows it by _own_link_reset.
-            frmr_info: decoded FRMR field for the log line; None: the one handle_rx kept (_rx_frmr_info) """
+            frmr_info: decoded FRMR field for the log line; None: the one handle_rx kept (_rx_frmr_info)
+            why: the reason for the log line instead of the FRMR (an invalid N(R), see _nr_error) """
         if frmr_info is None:
             frmr_info = self.__dict__.get('_rx_frmr_info')
         unacked = list(self.tx_buf_unACK.values())
@@ -717,8 +719,8 @@ class AX25Conn:
         self.n2 = 0
         self.tx_buf_ctl = []
         self._own_link_reset = True
-        why = describe_frmr(frmr_info) if frmr_info else 'FRMR'
-        logger.warning(f"Conn {self.uid}: {why} from {self.to_call_str}, link reset"
+        why = why or ((describe_frmr(frmr_info) if frmr_info else 'FRMR') + ' from')
+        logger.warning(f"Conn {self.uid}: {why} {self.to_call_str}, link reset"
                        + (f", {len(unacked)} unacknowledged frames go out again" if unacked else ''))
         self.send_connect()
         self.set_T1()
@@ -821,6 +823,8 @@ class AX25Conn:
             return
         self._rx_frmr_info = (getattr(ax25_frame, 'frmr_info', None)
                               if ax25_frame.ctl_byte.flag == 'FRMR' else None)
+        if AX25Conn._nr_error(self, ax25_frame):      # unbound: stand-in conns of tests
+            return
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
@@ -832,6 +836,40 @@ class AX25Conn:
         self.set_T3()
         if l3_reset and self.l3_state_id >= 5:
             self._l3_link_reset_event()
+
+    def _nr_error(self, ax25_frame) -> bool:
+        """ N(R) error recovery (AX.25 2.2 SDL 'N(R) error recovery': establish data link; Linux
+            ax25_std_nr_error_recovery; TNN 1.79 answers FRMR Z and the peer resets). On an established link an N(R)
+            must lie in V(A)..V(S): it may only acknowledge frames we sent. Live corpus (KOORDINATION B3): the peer
+            counted a repeated I frame twice and acknowledged one frame we never sent. Before, PoPT ignored such an
+            N(R) (delUNACK found nothing): with a peer that keeps doing it the link went round in circles (REJ,
+            repeat, poll) without progress or end. Now: link reset as after a FRMR from the peer (link_reset_own:
+            SABM(E), the unacknowledged frames go out again, the session stays). A peer that does it again and again
+            with no frame acknowledged in between (NR_ERROR_RESETS_MAX) gets DISC instead of an endless round of
+            resets. True = handled, frame dropped. """
+        ctl = ax25_frame.ctl_byte
+        # SREJ not: its N(R) names one frame to repeat and acknowledges nothing without F (resend_SREJ ignores
+        # an unknown one, P4c)
+        if ctl.flag not in ('I', 'RR', 'RNR', 'REJ') or self.l3_state_id < 5:
+            return False
+        if getattr(self, 'tx_buf_unACK', None) is None or getattr(self, 'vs', None) is None:
+            return False                    # a stand-in without the send state (tests)
+        nr = int(ctl.nr)
+        if nr < 0 or nr == int(self.vs) or nr in self.tx_buf_unACK:
+            return False
+        va = next(iter(self.tx_buf_unACK), self.vs)
+        what = f'invalid N(R) {nr} in {ctl.flag} (V(A) {va}, V(S) {self.vs}) from'
+        self._nr_err_resets = self.__dict__.get('_nr_err_resets', 0) + 1
+        if self._nr_err_resets > NR_ERROR_RESETS_MAX:
+            logger.warning(f"Conn {self.uid}: {what} {self.to_call_str} after {NR_ERROR_RESETS_MAX} link resets "
+                           f"without progress, disconnecting")
+            self.l2_end_reason = 'failed'
+            self._l3_state_exec._change_state(2)
+            self.conn_disco()               # state 2: DISC now, the link ends
+            return True
+        self.link_reset_own(why=what)
+        self._l3_state_exec._change_state(2)
+        return True
 
     def process_I_frame(self):
         self._t2_learn_check()
@@ -1063,6 +1101,7 @@ class AX25Conn:
             if i == self._nr:
                 break
             del self.tx_buf_unACK[i]
+            self._nr_err_resets = 0         # progress: an N(R) error before was a single one (_nr_error)
             # RTT
             self.RTT_Timer.rtt_rx(i)
 
