@@ -320,6 +320,20 @@ class TestWindow(_TabBase):
         self.assertIsNone(self.win._on_return(SimpleNamespace(widget=tk.Text(self.win))))
         self.bbs.apply_cfg.assert_not_called()
 
+    def test_return_on_button_list_table_is_no_ok(self):
+        """ review NIT 2: Return on a focused 'Cancel' button must not save """
+        for widget in (ttk.Button(self.win), tk.Listbox(self.win), ttk.Treeview(self.win)):
+            self.assertIsNone(self.win._on_return(SimpleNamespace(widget=widget)))
+        self.bbs.apply_cfg.assert_not_called()
+        self.assertEqual(self.win._on_return(SimpleNamespace(widget=ttk.Entry(self.win))), 'break')
+        self.bbs.apply_cfg.assert_called_once()
+
+    def test_error_line_wraps_with_window(self):
+        """ review NIT 1: the error line wraps at the window width, not at a fixed 1100 px """
+        self.win.geometry('920x600')
+        self.win.update()
+        self.assertLessEqual(int(str(self.win._msg_label.cget('wraplength'))), 920)
+
     def test_new_tabs_fit_1280x720(self):
         """ user rule: the main frame of the new tabs needs no scrolling at 1280x720 (window 1200x660) """
         for name in ('general_settings', 'fwd_port_settings'):

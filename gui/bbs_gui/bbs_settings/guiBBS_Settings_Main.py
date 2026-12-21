@@ -100,6 +100,8 @@ class BBSSettingsMain(tk.Toplevel):
         ###########################################
         # error / note line (symbol + text, never colour only)
         self._msg_label = ttk.Label(main_f, justify='left', wraplength=1100)
+        # wrap with the window width, never cut off (review GUI>MULTICAST-8 NIT 1)
+        main_f.bind('<Configure>', lambda e: self._msg_label.configure(wraplength=max(200, e.width - 24)), add='+')
         btn_frame = ttk.Frame(main_f, height=50)
         # bottom first (before= the notebook): a long error line never pushes the buttons out of the window
         btn_frame.pack(side=tk.BOTTOM, expand=False, fill=tk.X, padx=10, pady=(4, 10), before=self._tabControl)
@@ -258,9 +260,13 @@ class BBSSettingsMain(tk.Toplevel):
                 return True
         return self._pms_cfg != self._pms_cfg0
 
+    # Return means OK only in a field (review GUI>MULTICAST-8 NIT 2): on a focused button (Cancel!), a list or
+    # a table Return must not save
+    RETURN_OK_WIDGETS = (ttk.Entry, ttk.Spinbox, ttk.Combobox, ttk.Checkbutton, tk.Entry, tk.Checkbutton)
+
     def _on_return(self, event=None):
-        """ Return = OK, but not in a multi-line text field (there it is a new line) """
-        if isinstance(getattr(event, 'widget', None), tk.Text):
+        """ Return = OK in entry fields and switches; not in text fields, buttons, lists, tables """
+        if not isinstance(getattr(event, 'widget', None), self.RETURN_OK_WIDGETS):
             return None
         self._ok_btn()
         return 'break'
