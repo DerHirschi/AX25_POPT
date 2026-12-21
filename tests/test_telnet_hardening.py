@@ -70,6 +70,15 @@ class TestDecoderFuzz(unittest.TestCase):
             clean, _ = dec.feed(rest)
             self.assertTrue(clean.endswith(b'cd'), (tail, clean))
 
+    def test_long_subnegotiation_does_not_leak_into_input(self):
+        """ MUSS (hardening): an over-long SB is dropped up to its IAC SE; the payload never becomes
+        login input (else every 1024 bytes count as a failed login and lock the IP). """
+        dec = TelnetDecoder()
+        clean, _ = dec.feed(bytes((IAC, SB, 39)) + b'z' * 5000)
+        self.assertEqual(clean, b'')
+        clean, _ = dec.feed(b'z' * 100 + bytes((IAC, SE)) + b'MD1CAL\r')
+        self.assertEqual(clean, b'MD1CAL\r')
+
     def test_line_end_variants_and_nul(self):
         ed = LineEditor()
         self.assertEqual(ed.feed(b'a\r\x00b\r\nc\n\rd\x00e\r'), [b'a', b'b', b'c', b'', b'de'])
@@ -138,6 +147,14 @@ class TestServerFuzz(_ServerCase):
                 except OSError:
                     break
             c.close()
+        self.assert_alive_and_serving()
+
+    def test_iac_flood_and_endless_subnegotiation(self):
+        self.start()
+        c = self.client()
+        c.read_until(b'Call: ')
+        c.send(bytes((IAC, SB, 24)) + b'z' * 100000)
+        c.send(b''.join(bytes((IAC, DO, opt)) for opt in range(256)) * 20)
         self.assert_alive_and_serving()
 
     def test_very_long_lines(self):
