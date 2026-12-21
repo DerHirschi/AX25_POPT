@@ -1,9 +1,11 @@
 import copy
 import json
+import logging
 import os
 import re
 from collections import OrderedDict, deque
 from datetime import datetime, timedelta
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
 from cfg.constant import CFG_data_path, CFG_usertxt_path
@@ -15,6 +17,7 @@ from cfg.string_tab_config import STR_TABLE_CONFIG
 from fnc.file_fnc import get_str_fm_file
 from .prpAdminMod_Base import PRPAdminModuleBase
 from .. import cfg_apply
+from .. import port_guard
 
 logger = PRP_ADMIN_LOG
 
@@ -87,8 +90,9 @@ def protected_cfg_reason(key: str):
 # for the remote admin, but wanted in an import (moving ports or forward partners).
 _PRP_EXTRA_LOCAL_FIELDS = {
     # port_cfgs: binding to an external program, and (decision DEV-Koordination on SECURITY>PRP-3 KANN 2)
-    # everything that names the device/address or decides whether the port works at all - remotely
-    # only with the access port protection and rollback (PRIO 17 P3), until then local only.
+    # everything that names the device/address or decides whether the port works at all - locked remotely,
+    # also with the access port rollback (PRIO 17 P3); opening a field only after acceptance by DEV-Security
+    # (SECURITY>PRP-18), network services also need the user's decision.
     # 'name*' = every field starting with name. Still remote: name, colours, T2/T3/N2, PacLen, MaxFrame, TXD.
     # CORE>KOORDINATION-31: also the backend dicts of TELNET, TNC2-EMU (TCP bind/port, pty, serial device,
     # radio port), MESHTASTIC/MESHCORE (connection type) and the peer of an INTERN port pair.
@@ -423,6 +427,10 @@ class AdminConfigModule(PRPAdminModuleBase):
             if op == 'reset':
                 return self.login_refusal() or self._handle_reset(req)
 
+            if op in ('confirm', 'pending'):
+                # P3: confirm an access port change / list the open ones of this station (login)
+                return self.login_refusal() or self._handle_guard_op(op, req)
+
             key = req.get('key', '')
             if not key:
                 return json.dumps({"status": "error", "reason": "key fehlt"}).encode('utf-8')
@@ -486,7 +494,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                 if reason:
                     logger.warning(f"AdminConfig: SET {key} refused: {reason}")
                     return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
-                return self._handle_set(key, _cfg_decode(req.get('value')))
+                return self._handle_set(key, _cfg_decode(req.get('value')), req.get('guard'))
 
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             logger.error(f"AdminConfig: Fehler: {e}")
@@ -501,7 +509,7 @@ class AdminConfigModule(PRPAdminModuleBase):
         """ the section as the running program has it (mcast_cfg: the MCast server's own copy) """
         return cfg_apply.live_section(self._core(), top_key, POPT_CFG)
 
-    def _handle_set(self, key: str, value) -> bytes:
+    def _handle_set(self, key: str, value, guard=None) -> bytes:
         # mcast_cfg: under the server's state lock from reading to the reinit (KOORDINATION R27 race)
         with cfg_apply.section_lock(self._core(), key.split('.')[0]):
             reason = local_only_reason(key, value, self._section(key.split('.')[0]))
@@ -509,9 +517,64 @@ class AdminConfigModule(PRPAdminModuleBase):
                 logger.warning(f"AdminConfig: SET {key} refused: {reason}")
                 return self._error(reason)
             value = keep_local_only(key, value, self._section(key.split('.')[0]))
-            return self._handle_set_checked(key, value)
+            return self._handle_set_checked(key, value, guard)
 
-    def _handle_set_checked(self, key: str, value) -> bytes:
+    # ------------------------------------------------------------------
+    # P3: protection of the access port (prp/prp_admin/port_guard.py)
+    def _access_port_id(self):
+        conn = getattr(self._prp_root, 'connection', None)
+        return getattr(conn, 'port_id', None)
+
+    def _guard_port_change(self, current, section, guard):
+        """ -> (error answer or None, guard entry or None, changed port ids). Fail-closed: any error refuses. """
+        try:
+            changes = port_guard.port_changes(current, section)
+            if not changes:
+                return None, None, []
+            busy = port_guard.GUARD.busy_ports() & set(changes)
+            if busy:
+                logger.warning(f"AdminConfig: SET port_cfgs refused: port(s) {sorted(busy)} wait for a confirmation")
+                return self._error(port_guard.GUARD_BUSY), None, []
+            access = port_guard.access_ports(self._core(), self._access_port_id())
+            level, keys = port_guard.access_level(changes, access)
+            if guard is None:
+                if level >= port_guard.LEVEL_DANGER:
+                    logger.warning(f"AdminConfig: SET port_cfgs refused: {port_guard.GUARD_REQUIRED} ({', '.join(keys)})")
+                    return (json.dumps({'status': 'error', 'reason': port_guard.GUARD_REQUIRED, 'keys': keys,
+                                        'level': level}).encode('utf-8'), None, [])
+                return None, None, sorted(changes)
+            if not isinstance(guard, dict):
+                return self._error('guard: expects an object'), None, []
+            entry = port_guard.GUARD.open(self._prp_admin_root.remote_key, guard.get('timeout'), changes)
+            return None, entry, sorted(changes)
+        except port_guard.GuardError as e:
+            logger.warning(f"AdminConfig: SET port_cfgs refused: {e}")
+            return self._error(str(e)), None, []
+        except Exception as e:
+            log_throttled(logger, logging.ERROR, 'prp_guard_set',
+                          f"AdminConfig: port guard check failed ({type(e).__name__}), SET refused")
+            return self._error('access port check failed, nothing changed'), None, []
+
+    def _handle_guard_op(self, op, req) -> bytes:
+        call = self._prp_admin_root.remote_key
+        try:
+            if op == 'pending':
+                access = port_guard.access_ports(self._core(), self._access_port_id())
+                return json.dumps({'status': 'ok', 'pending': port_guard.GUARD.pending(call),
+                                   'access_ports': sorted(access) if access is not None else None,
+                                   'timeout': {'default': port_guard.TIMEOUT_DEFAULT, 'min': port_guard.TIMEOUT_MIN,
+                                               'max': port_guard.TIMEOUT_MAX}}).encode('utf-8')
+            reason = port_guard.GUARD.confirm(call, str(req.get('id', '')))
+        except Exception as e:
+            log_throttled(logger, logging.ERROR, 'prp_guard_op',
+                          f"AdminConfig: guard {op} failed ({type(e).__name__})")
+            return self._error(f'{op} failed')
+        if reason:
+            logger.warning(f"AdminConfig: confirm by {call} refused: {reason}")
+            return self._error(reason)
+        return json.dumps({'status': 'ok', 'confirmed': str(req.get('id', ''))}).encode('utf-8')
+
+    def _handle_set_checked(self, key: str, value, guard=None) -> bytes:
         """ P2: copy of the section -> change -> own setter -> save -> apply hook; the answer says
         whether the change is live or needs a restart (prp/prp_admin/cfg_apply.py) """
         parts = key.split('.')
@@ -553,16 +616,62 @@ class AdminConfigModule(PRPAdminModuleBase):
         if error:
             logger.warning(f"AdminConfig: SET {key} refused: {error}")
             return self._error(error)
+        if top_key == 'port_cfgs':
+            return self._set_ports(key, current, section, guard)
         cfg_apply.write_section(POPT_CFG, top_key, section)
         POPT_CFG.save_MAIN_CFG_to_file()
-        if top_key == 'port_cfgs':
-            # port configs live in data/port<N>.popt, not in the main config file
-            POPT_CFG.save_PORT_CFG_to_file()
         apply, note = cfg_apply.apply_section(self._core(), top_key, POPT_CFG)
         logger.info(f"AdminConfig: SET {key} stored, apply: {apply}{(' (' + note + ')') if note else ''}")
         resp = {"status": "ok", "apply": apply}
         if note:
             resp['note'] = note
+        return json.dumps(resp).encode('utf-8')
+
+    def _set_ports(self, key, current, section, guard) -> bytes:
+        """ P3: access port check -> store -> apply the changed ports (restart after the answer went out) """
+        before = copy.deepcopy(current)       # write_section replaces the port dicts of the live section
+        with port_guard.GUARD.locked():
+            refusal, entry, ports = self._guard_port_change(current, section, guard)
+            if refusal:
+                return refusal
+            written = False
+            try:
+                cfg_apply.write_section(POPT_CFG, 'port_cfgs', section)
+                written = True
+                POPT_CFG.save_MAIN_CFG_to_file()
+                # port configs live in data/port<N>.popt, not in the main config file
+                POPT_CFG.save_PORT_CFG_to_file()
+            except Exception:
+                if not written:
+                    if entry:
+                        port_guard.GUARD.cancel(entry['id'])
+                else:
+                    # SECURITY>PRP-18 SOLL-1: port files may be half written. The old values go back into
+                    # memory at once; a rollback entry stays, its tick saves and applies them (MUSS-1 path)
+                    try:
+                        cfg_apply.write_section(POPT_CFG, 'port_cfgs', before)
+                    except Exception as e:
+                        log_throttled(logger, logging.ERROR, 'prp_guard_restore',
+                                      f"AdminConfig: old port settings not restored ({type(e).__name__})")
+                raise
+        # a port restart only after the answer went out (the access port may go down with it)
+        applied = port_guard.apply_ports(self._core(), ports, getattr(self._prp_admin_root, 'schedule_after_tx', None))
+        restart = sorted(p for p, r in applied.items() if r == 'reinit')
+        stored = sorted(p for p, r in applied.items() if r == 'stored')
+        if stored:
+            apply, note = cfg_apply.APPLY_RESTART, 'port settings take effect after a restart of PoPT'
+        elif restart:
+            apply, note = cfg_apply.APPLY_LIVE, f"port(s) {', '.join(map(str, restart))} restart now"
+        else:
+            apply, note = cfg_apply.APPLY_LIVE, ''
+        logger.info(f"AdminConfig: SET {key} stored, ports {applied}"
+                    f"{', rollback ' + entry['id'] if entry else ''}")
+        resp = {'status': 'ok', 'apply': apply}
+        if note:
+            resp['note'] = note
+        if entry:
+            # only a client that sent 'guard' gets this: confirm with op 'confirm' and this id before deadline
+            resp['guard'] = {'id': entry['id'], 'deadline': entry['deadline'], 'timeout': entry['timeout']}
         return json.dumps(resp).encode('utf-8')
 
     _TEXT_FILE_KEYS = {

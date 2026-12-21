@@ -241,8 +241,21 @@ Neu:
   Hinweise gelb; „Speichern“ übernimmt die Gruppen sofort. Status: je Port Empfang, zuerst gehört, Kopien, nur
   hier, Echos, Senden und Warnungen (z. B. „hört nichts seit 25 min“), wer gerade sendet und ob ein Port den
   Primärport vertritt; Zähler zurücksetzen. Stationen: wo eine Station gehört wird, über welchen Port PoPT ihr
-  sendet und warum; Rechtsklick „Immer über Port N“ bzw. „Zuordnung lösen“. Das alte Dual-Port-Fenster bleibt
-  vorerst.
+  sendet und warum; Rechtsklick „Immer über Port N“ bzw. „Zuordnung lösen“. Das alte Dual-Port-Fenster und
+  sein Menüeintrag sind entfallen; Einstellungen › Portgruppe … öffnet das neue Fenster.
+- Menüleiste des Hauptfensters neu geordnet. Das große Menü „Tools“ ist aufgeteilt in „Stationen“ (MH,
+  User-Datenbank, User-DB-Baum, Locator-Rechner), „Netz“ (Routing, Gesamtsystem, Statistik, Portgruppen-Monitor,
+  PRP-Admin, Mesh-Chat) und „Dateien & Werkzeuge“ (Dateitransfer-Manager, Datei senden, Linkhalter, Pipe-Tool,
+  Priv, TNC-Terminal). Neu ist das Menü „Ansicht“: Monitor (F12), Monitor-Filter, Vollbild, Menüleiste, Schrift
+  größer/kleiner. Sicherheit und Rechte-Level-Editor stehen jetzt unter Einstellungen, die Kaffeemaschine ganz
+  unten in Hilfe. „Block List“ ist entfallen, weil es dasselbe Fenster wie „Sicherheit …“ öffnete (Reiter
+  Rufzeichen). Kein Menüpunkt ist sonst weggefallen, alle Tastenkürzel bleiben und stehen jetzt neben den
+  Einträgen (Esc/Alt+C, Alt+D, Ctrl+C, F12, F11, Ctrl+Plus/Minus).
+- Menütexte vereinheitlicht: „Trennen“ statt „Disconnecten“, „Beenden“ statt „Quit“, „Neue Verbindung …“, „QSO und
+  Eingabe leeren“, Bindestriche (User-Datenbank, Locator-Rechner, Nachrichten-Center …), Fenster mit Dialog enden
+  auf „…“. Englisch „Paste“ statt „Past“ und „input“ statt „Prescription window“. In den anderen Sprachen fehlende
+  oder falsche Menütexte ergänzt (u. a. User-Datenbank, Spanisch). Die Rechtsklick-Menüs von QSO, Eingabe und
+  Monitor zeigen dieselben Texte.
 - Sicherheit: neue Dienste für Webinterface (BBS-Web, System-Web), BBS-Login und Meshtastic-Textbrücke.
   Sie erscheinen mit Namen im Sicherheitsfenster, im Systemschema und in der Statistik; die Web-Dienste haben
   eine eigene Whitelist.
@@ -328,6 +341,10 @@ Neu:
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
   wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
+- Converse-Host-Links: Antwortet ein TNN-Partner nicht auf HOST, nennt der Hinweis im Log jetzt den
+  passenden Eintrag für TNN: "/l + <name> <rufzeichen> 254". Port 254 heißt bei TNN "trusted host": TNN
+  nimmt PoPT dann nur an und ruft nicht selbst an. Gegen einen TNN-Testknoten geprüft; Hinweise zum
+  Einrichten auf der TNN-Seite in doc/specs/converse_hostlinks.txt.
 - Converse-Host-Links: Probleme stehen im Tab "Converse" in der Warnzeile (falscher Name, Name
   schon vergeben, kein NET/ROM, Schleife, Partner länger als 5 min nicht verbunden; das wichtigste
   zuerst, dazu die Zahl der weiteren). Ein übernommener Converse-Name steht dort 10 min als Hinweis.
@@ -543,6 +560,20 @@ Neu:
   Einstellungen sind aus der Ferne weder sichtbar noch änderbar. Im PRP-Admin-Fenster neuer Reiter
   „Programme“ (Strg+9): Zustand, PID, Laufzeit, Neustarts, letzter Fehler; jede Aktion mit Rückfrage
   (Rufzeichen eintippen), das Ergebnis zeigt „Aktualisieren“.
+- PRP-Admin: Schutz des Zugangsports mit Rückfall. Port-Einstellungen, die per Fernwartung geändert werden,
+  wirken jetzt sofort (wenn nötig startet der Port neu), nicht erst nach einem Neustart von PoPT.
+  - Ändert man den Port, über den die eigene PRP-Verbindung läuft (oder einen Port seiner Portgruppe bzw.
+    seines Multi-CH-TNC), fragt das Admin-Fenster nach: „Ändern mit Rückfall“. Die Station merkt sich die alten
+    Werte. Bestätigt man die Änderung nicht rechtzeitig über eine neue Verbindung („Änderung bestätigen“),
+    nimmt sie sie von selbst zurück. Die Zeit ist 2–30 min, voreingestellt 5 min.
+  - Das gilt auch, wenn PoPT in der Zwischenzeit neu startet oder abstürzt (Datei data/prp_rollback.json,
+    nur für den Eigentümer lesbar, nie per Fernwartung abrufbar).
+  - Bei T2, T3, N2, PacLen, MaxFrame und TXD ist der Rückfall vorgewählt, aber nicht Pflicht. Bei allen
+    anderen Einstellungen des Zugangsports verlangt die Station ihn; ältere Admin-Programme ohne Rückfall
+    werden dort abgelehnt.
+  - Ändert der Sysop denselben Port vorher selbst, gilt seine Änderung, der Rückfall entfällt.
+  - Gerät, Adresse, Baudrate, KISS-Werte, Rufzeichen des Ports und Ähnliches bleiben wie bisher nur an der
+    Station selbst einstellbar.
 - PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen
   Einstellungen, nach Gruppen geordnet, mit Einheit; der Variablenname steht klein dahinter. Der Tooltip zeigt
   Hilfe und erlaubten Bereich. Felder ohne Beschreibung stehen unter „Weitere (Expertenansicht)“.
@@ -754,6 +785,11 @@ Neu:
   Benachrichtigungsziel PR-Mail. Die PN bleibt immer in der eigenen Box, wird nie weitergeleitet und nicht zur
   Heimat-BBS des Empfängers umgeleitet; die Warteschlange fasst höchstens 50 PNs.
 Fixes:
+- Einstellungen › Port: Der Reiter eines Ports wuchs nicht mit dem Fenster. Der Inhalt war bei etwa 430 px
+  abgeschnitten, ohne Scrollbalken; bei langen Porttypen wie DIREWOLF, AGWPE oder KISS fehlten unten z. B.
+  „Programm (Dire Wolf)“ und „Zustand und Log“. Jetzt füllt der Reiter das Fenster und rollt senkrecht
+  (Scrollbalken und Mausrad), wenn er höher ist als der Platz. Über Textfeldern, Listen und Auswahlfeldern rollt
+  das Mausrad weiter nur diese.
 - Log: Nach NET/ROM-Ereignissen (z. B. BBS-Forward, Converse-Login) stand oft die Warnung „Core-Tasker: task
   '_routing_task' still queued“, obwohl nichts hing. Die Routing-Aufgabe wurde nur zweimal eingereiht und lief
   trotzdem einmal. Der Fehlalarm ist weg; ein echter Rückstau wird weiterhin gemeldet.

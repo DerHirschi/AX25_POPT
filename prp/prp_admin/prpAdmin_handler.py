@@ -92,7 +92,8 @@ SUB_OP_NAME = {v: k for k, v in ADMIN_SUB_OP.items()}
 # So führt z.B. CLEAR_LOGS ohne 'op' kein GET aus und GET_LOGS mit op='clear' wird abgelehnt.
 SUB_OP_OPS = {
     0:  ('get',            ('get', 'list', 'info')),    # GET_CONFIG
-    1:  ('set',            ('set', 'reset')),           # SET_CONFIG
+    1:  ('set',            ('set', 'reset',             # SET_CONFIG
+                            'confirm', 'pending')),     # P3: access port change confirm / open ones
     2:  ('get',            ('get', 'list')),            # GET_USERDB
     3:  ('set',            ('set',)),                   # SET_USERDB
     4:  ('get',            ('get', 'list')),            # GET_STATS (list: nur die Calls)
