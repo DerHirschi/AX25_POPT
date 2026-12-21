@@ -285,7 +285,8 @@ class AX25Conn:
           'disconnected'  {'dir': 'fm' (remote or link ended it) | 'to' (we sent DISC),
                            'reason': '' | 'busy' (DM on our SABM) | 'failed' (N2 on our SABM)}
           'reset'         {'dir': 'fm' (SABM from the remote while connected) | 'to' (our SABM, N2)}
-          'frmr'          {'dir': 'fm', 'frmr': bytes (I-field, 3 bytes on modulo 8)}  """
+          'frmr'          {'dir': 'fm', 'frmr': bytes (I-field: 3 bytes on modulo 8, 5 on modulo 128),
+                           'frmr_text': describe_frmr() line (only for a decodable field)}  """
         binder = getattr(self, 'app_bind', None)
         if binder is None:
             return

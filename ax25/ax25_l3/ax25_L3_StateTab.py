@@ -3,6 +3,7 @@ PoPT - AX25 L3 State Tab
 """
 
 import time
+from ax25.ax25_l2.ax25dec_enc import describe_frmr
 from cfg.logger_config import logger
 
 ###########################################################################
@@ -75,7 +76,14 @@ class DefaultStat(object):
         if self.stat_index >= 5 and (flag == 'SABM' or (flag == 'SABME' and self._eax_accepted())):
             emit('reset', {'dir': 'fm'})
         elif flag == 'FRMR' and self.stat_index >= 2:
-            emit('frmr', {'dir': 'fm', 'frmr': bytes(getattr(ax25_frame, 'data_bytes', b''))[-3:]})
+            # the whole information field: 3 octets (modulo 8) or 5 (EAX.25, modulo 128); before always the
+            # last 3, wrong for EAX (TNC>AX25-22). Frames without frmr_raw (stand-ins): the last 3 as before
+            raw = getattr(ax25_frame, 'frmr_raw', None) or bytes(getattr(ax25_frame, 'data_bytes', b''))[-3:]
+            info = {'dir': 'fm', 'frmr': bytes(raw)}
+            frmr = getattr(ax25_frame, 'frmr_info', None)
+            if isinstance(frmr, dict):
+                info['frmr_text'] = describe_frmr(frmr)
+            emit('frmr', info)
 
     def _eax_accepted(self) -> bool:
         """ EAX.25 (PLAN_PROTOKOLL P3c): SABME is taken unless the port says eax_mode 'off' """

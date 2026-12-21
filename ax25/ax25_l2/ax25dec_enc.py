@@ -719,6 +719,7 @@ class AX25Frame:
         # the frame does not; EXTENDED.txt, Dire Wolf lm_data_indication). Default 8 = as before.
         self.modulo         = 8
         self.frmr_info      = None                                       # decode_frmr_info() of a received FRMR
+        self.frmr_raw       = b''                                        # its information field (3 / 5 octets)
         # reserved bits of the source SSID (passive, monitor/MH only): see _set_rbit_hints()
         self.eax_hint       = False
         self.dama_hint      = False
@@ -912,6 +913,7 @@ class AX25Frame:
         if self.ctl_byte.info:
             index += 1
             if self.ctl_byte.flag == 'FRMR':
+                self.frmr_raw = bytes(self.data_bytes[index:])
                 # the length tells the modulus (3 / 5 octets): the port decodes modulo 8 before it knows the link
                 self.frmr_info = (decode_frmr_info(self.data_bytes[index:], modulo)
                                   or frmr_info_of(self.data_bytes[index:]))
