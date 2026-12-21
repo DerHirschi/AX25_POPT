@@ -11,16 +11,6 @@ Neu:
   Felder, die bei der gewählten Forward-Art oder dem Port nicht gelten, sind grau. Falsche Eingaben werden beim
   Wechsel zum nächsten Partner genannt, statt still verworfen zu werden; ein ungültiger Rufzeichen-Name legt
   keinen Partner „NOCALL“ mehr an. Routing-Eingaben bleiben erhalten, wenn ein Partner dazukommt oder geht.
-- BBS-Einstellungen, ACHTUNG, Bedienung geändert: „OK“ speichert jetzt und schließt das Fenster, wie in den
-  anderen Einstellungsfenstern (vorher schloss OK nur). „Speichern“ speichert, ohne zu schließen. „Abbrechen“ und
-  das Schließen des Fensters fragen nach, wenn etwas geändert ist. Vor dem Speichern prüft PoPT die ganze
-  BBS-Konfiguration; ist etwas falsch, wird nichts gespeichert, und eine Zeile unten nennt das Feld (z. B.
-  „MD2BBS · port_id: Port gibt es nicht: 9“), der Reiter dazu kommt nach vorn. Läuft gerade ein Forward, gilt
-  die Änderung nach dessen Ende; ohne laufende BBS wird gespeichert und wirkt nach dem Neustart.
-  Reiter „Allgemein“ neu geordnet (Box, Forward, Mail-Nummer, Bleibt in der Box, Sperren), mit Erklärungen
-  beim Darüberfahren; der PN-Weg ist eine Auswahl mit Text statt 0/1/2. Die Mail-Nummer (MID) wird nur noch
-  nach einer Rückfrage gesetzt, weil das sofort wirkt. Reiter „Ports“: eine Zeile je Funkport statt eines
-  Unterreiters je Port, mit den erlaubten Bereichen.
 - DX-Modus, Kern (Grundlage für PRIO 53): Kommt DX, kann PoPT den Funkkanal frei machen und danach genau den
   Zustand von vorher zurückbringen. Die Einstellungen werden dabei nie geändert, und ein Neustart beendet den Modus.
   Ab Werk schaltet nur der Nutzer ihn ein; bei DX-Alarm nur, wenn eingestellt. Er endet nach einem Nachlauf nach dem
@@ -1189,6 +1179,8 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- MCast-Station: Der C-Text folgt jetzt derselben Regel wie bei NODE und BOX. Vorher bekam ein Converse-Host
+  über seinen Host-Link den C-Text der MCast-Station, weil sie ihn beim Start neu lud.
 - Converse-Host-Links zu TNN: Text und private Nachrichten von TNN-Nutzern mit Nickname kamen nicht an,
   wenn der Nickname Leerzeichen enthält. Eine Nachricht von einem Partner, die niemanden erreicht, steht
   jetzt als Warnung im Log (ohne den Text).
