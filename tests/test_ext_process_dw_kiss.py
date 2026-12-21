@@ -198,5 +198,153 @@ class TestDireWolfEndsConnection(unittest.TestCase):
         self.assertTrue(self.loop.is_alive())
 
 
+# ---------------------------------------------------------------------------------------------------------
+# U2c: long-run checks of the KISS TCP port (Dire Wolf on a node VM, days without operator).
+# The server is in-process here: it ends connections and sends exactly the TCP segments the test wants.
+
+def _addr(call, last=False):
+    return bytes((ord(x) << 1) for x in call.ljust(6)[:6]) + bytes([0x60 | (1 if last else 0)])
+
+
+def _ui(info: bytes) -> bytes:
+    return _addr('MD1AAA') + _addr('MD2BBB', last=True) + b'\x03\xf0' + info
+
+
+def _kiss(frame: bytes) -> bytes:
+    body = frame.replace(b'\xdb', b'\xdb\xdd').replace(b'\xc0', b'\xdb\xdc')
+    return b'\xc0\x00' + body + b'\xc0'
+
+
+class _KissServer:
+    """ minimal KISS TCP server: accepts, collects, sends in chunks, ends connections """
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.bind((HOST, 0))
+        self.sock.listen(3)
+        self.port = self.sock.getsockname()[1]
+        self.clients = []
+        self.connects = 0
+        self._lock = threading.Lock()
+        self._run = True
+        self._th = threading.Thread(target=self._accept, daemon=True)
+        self._th.start()
+
+    def _accept(self):
+        self.sock.settimeout(0.05)
+        while self._run:
+            try:
+                c, _a = self.sock.accept()
+            except (socket.timeout, OSError):
+                continue
+            with self._lock:
+                self.clients.append(c)
+                self.connects += 1
+
+    def send(self, data: bytes, chunk: int = 0, gap: float = 0.0):
+        with self._lock:
+            clients = list(self.clients)
+        for c in clients:
+            step = chunk or len(data)
+            for i in range(0, len(data), step):
+                c.sendall(data[i:i + step])
+                if gap:
+                    time.sleep(gap)
+
+    def kick(self):
+        """ Dire Wolf restart/crash: the connection ends from its side """
+        with self._lock:
+            old, self.clients = self.clients, []
+        for c in old:
+            try:
+                c.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            c.close()
+
+    def close(self):
+        self._run = False
+        self._th.join(2)
+        self.kick()
+        self.sock.close()
+
+
+def _open_fds():
+    try:
+        return len(os.listdir('/proc/self/fd'))
+    except OSError:
+        return None
+
+
+class TestKissTcpLongRun(unittest.TestCase):
+    """ U2c: port thread against a Dire Wolf that ends the connection again and again, and a byte stream
+        cut into arbitrary TCP segments. Loopback only, nothing goes on air. """
+    def setUp(self):
+        self.srv = _KissServer()
+        self.addCleanup(self.srv.close)
+        self.port = make_port(self.srv.port)
+        self.got = []
+        self.port._process_rx_buf = lambda buf: self.got.append(bytes(buf.raw_data))
+        self.port._update_monitor = lambda **kw: None
+        self.port._mh = SimpleNamespace(count_port_bytes=lambda *a, **k: None)
+        self.loop = threading.Thread(target=self.port.port_tasker, daemon=True)
+        self.loop.start()
+        self.addCleanup(self._stop)
+        self.assertTrue(self._wait(lambda: self.srv.connects == 1, 5))
+
+    def _stop(self):
+        self.port._loop_is_running = False
+        try:
+            self.port.close()
+        except Exception:
+            self.port.close_device()
+        self.loop.join(5)
+
+    @staticmethod
+    def _wait(cond, timeout):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if cond():
+                return True
+            time.sleep(0.02)
+        return cond()
+
+    def _up(self):
+        return getattr(self.port, '_device_state', '') == '' and self.port.device_is_running
+
+    @unittest.skipUnless(HAS_G1, 'needs the driver reconnect of DEV-TNC (G1)')
+    def test_restarts_without_leak(self):
+        """ connection ended 3 times: the port comes back each time by itself (backoff, no
+            reconnect_now: an unmanaged Dire Wolf), no socket or thread left behind, data flows """
+        fds = _open_fds()
+        threads = threading.active_count()
+        for i in range(3):
+            self.srv.kick()
+            self.assertTrue(self._wait(lambda: self.srv.connects == i + 2 and self._up(), 10),
+                            (i, self.srv.connects, self.port.device_error))
+        self.assertEqual(threading.active_count(), threads)
+        if fds is not None:
+            self.assertEqual(_open_fds(), fds)
+        self.srv.send(_kiss(_ui(b'after restart')))
+        self.assertTrue(self._wait(lambda: self.got == [_ui(b'after restart')], 3), self.got)
+
+    def test_frames_cut_into_segments(self):
+        frames = [_ui(b'plain'), _ui(b'esc \xc0 \xdb \xc0\xdb end'), _ui(bytes(range(256))),
+                  _ui(b'L' * 1500), _ui(b'\xc0' * 1000)]
+        stream = b''.join(_kiss(f) for f in frames)
+        for name, send in (('one segment', lambda: self.srv.send(stream)),
+                           ('7-byte segments', lambda: self.srv.send(stream, chunk=7, gap=0.002)),
+                           ('byte by byte', lambda: self.srv.send(b''.join(_kiss(f) for f in frames[:3]), chunk=1)),
+                           ('FEND runs', lambda: self.srv.send(b'\xc0' * 5 + _kiss(frames[0]) + b'\xc0' * 3
+                                                               + _kiss(frames[1]) + b'\xc0' * 9))):
+            with self.subTest(name):
+                del self.got[:]
+                want = {'byte by byte': frames[:3], 'FEND runs': frames[:2]}.get(name, frames)
+                send()
+                self.assertTrue(self._wait(lambda: len(self.got) >= len(want), 10), (name, len(self.got)))
+                time.sleep(0.1)
+                self.assertEqual(self.got, want)
+        self.assertTrue(self._up())
+
+
 if __name__ == '__main__':
     unittest.main()
