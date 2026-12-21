@@ -47,6 +47,16 @@ Neu:
   statt in der Liste „von Hand übernehmen“. Eingeschaltet ist ein Vorschlag nur, wenn die TNB die Bake einschaltet;
   ein Text ohne Einschaltzeile, eine Bake mit 0 Minuten und ein Port mit Status-Bake ergeben einen ausgeschalteten
   Vorschlag mit Hinweis. Gleiche Baken werden beim Übernehmen nicht doppelt angelegt.
+- BBS-Einstellungen, ACHTUNG, Bedienung geändert: „OK“ speichert jetzt und schließt das Fenster, wie in den
+  anderen Einstellungsfenstern (vorher schloss OK nur). „Speichern“ speichert, ohne zu schließen. „Abbrechen“ und
+  das Schließen des Fensters fragen nach, wenn etwas geändert ist. Vor dem Speichern prüft PoPT die ganze
+  BBS-Konfiguration; ist etwas falsch, wird nichts gespeichert, und eine Zeile unten nennt das Feld (z. B.
+  „MD2BBS · port_id: Port gibt es nicht: 9“), der Reiter dazu kommt nach vorn. Läuft gerade ein Forward, gilt
+  die Änderung nach dessen Ende; ohne laufende BBS wird gespeichert und wirkt nach dem Neustart.
+  Reiter „Allgemein“ neu geordnet (Box, Forward, Mail-Nummer, Bleibt in der Box, Sperren), mit Erklärungen
+  beim Darüberfahren; der PN-Weg ist eine Auswahl mit Text statt 0/1/2. Die Mail-Nummer (MID) wird nur noch
+  nach einer Rückfrage gesetzt, weil das sofort wirkt. Reiter „Ports“: eine Zeile je Funkport statt eines
+  Unterreiters je Port, mit den erlaubten Bereichen.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
