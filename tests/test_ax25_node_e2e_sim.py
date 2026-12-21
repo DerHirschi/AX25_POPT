@@ -193,5 +193,69 @@ class TestRoutingDigi(_Base):
             self.assertEqual(sum('no station config' in w for w in warnings), 1)
 
 
+
+class TestOnwardToTnnEax(_Base):
+    """ live report 21.12. (DEV-AX25/berichte/BEFUND_EAX_XID_FRMR_TNN.md): D connects onward with SABME and sends
+        XID (switched on here; off by default now); C answers like TNN 1.79: FRMR with 5 octets (modulo 128, W+X,
+        l2rx.c sdfrmr(0x03)), then FRMR to every frame until SABM(E). D reads the FRMR on its real port path,
+        resets the link, the session and the data go on. Before: the FRMR was 'XID refused, values unchanged', the
+        I frames went into the frame reject state, the next FRMR made D send DISC. """
+
+    def _tnn_c(self, sim):
+        from ax25.ax25_l2.ax25dec_enc import encode_frmr_info
+        from node_e2e_sim import decode
+        state = dict(frrej=False, frmr=0, seen=[])
+        orig = sim._c_rx
+
+        def frmr(rejected_ctl):
+            frame = sim.c._get_new_ax25frame()
+            frame.ctl_byte.cmd, frame.ctl_byte.pf = False, False
+            frame.ctl_byte.FRMRcByte()
+            frame.payload = encode_frmr_info(rejected_ctl, sim.c.vs, sim.c.vr, cr=False, w=True, x=True,
+                                             modulo=128)
+            sim.c.tx_buf_ctl.append(frame)
+            state['frmr'] += 1
+
+        def c_rx(raw):
+            frame = decode(raw)
+            mine = frame.to_call.call_str == CALL_C and not (frame.via_calls and not frame.is_digipeated)
+            if mine and sim.c is not None and not sim.c.closed:
+                flag = frame.ctl_byte.flag
+                state['seen'].append(flag)
+                if state['frrej']:
+                    if flag not in ('SABM', 'SABME', 'DISC'):
+                        if flag in ('I', 'RR', 'RNR', 'REJ', 'SREJ', 'XID'):
+                            frmr(b'\x00\x00' if flag == 'I' else b'\x01\x00')
+                        return
+                    state['frrej'] = False
+                elif flag == 'XID':
+                    frmr(b'\xaf')
+                    state['frrej'] = True
+                    return
+            elif mine and frame.ctl_byte.flag in ('SABM', 'SABME'):
+                state['seen'].append(frame.ctl_byte.flag)
+            orig(raw)
+        sim.medium.sinks['C'] = c_rx
+        return state
+
+    def test_xid_frmr_link_reset_on_the_onward_link(self):
+        with NodeSim(mode='node', heard={CALL_C: 0}) as sim:
+            sim.cfg['port_cfgs'][0].update(parm_eax_mode='try', parm_eax_xid=True)
+            tnn = self._tnn_c(sim)
+            self.assertTrue(sim.run_until(sim.a_up, max_s=60))
+            sim.run_for(5)
+            sim.a.tx_raw += b'C MD3CCC\r'
+            self.assertTrue(sim.run_until(sim.c_up, max_s=120))
+            self.assertTrue(sim.run_until(lambda: b'*** Connected to MD3CCC\r' in bytes(sim.a.rx_data), max_s=30))
+            text = bytes(sim.a.rx_data)
+            self.assertTrue(sim.run_until(lambda: tnn['frmr'] and sim.c_up() and not tnn['frrej'], max_s=60))
+            self._data_both_ways(sim, text_before=text)
+            self.assertEqual(tnn['seen'][:3], ['SABME', 'XID', 'SABME'])     # reset right after the FRMR
+            self.assertEqual(sim.c.modulo, 128)
+            self.assertNotIn('DISC', tnn['seen'])
+            self._clean_end(sim)
+            self._no_errors(sim)
+
+
 if __name__ == '__main__':
     unittest.main()

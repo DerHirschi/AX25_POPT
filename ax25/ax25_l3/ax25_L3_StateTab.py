@@ -86,7 +86,8 @@ class DefaultStat(object):
         """ EAX.25: like SABM, but the link runs modulo 128. eax_mode 'off': ignored as before """
         if not self._eax_accepted():
             return
-        if self.stat_index >= 5:
+        if self.stat_index >= 5 or (self.stat_index == 2 and getattr(self._ax25conn, '_own_link_reset', False)):
+            self._ax25conn._own_link_reset = False
             self._link_reset(128)
             return
         self._ax25conn.set_modulo(128)
@@ -149,6 +150,12 @@ class DefaultStat(object):
             self._prozess_I_frame()
 
     def _rx_FRMR(self):
+        if self.stat_index >= 5:
+            # connected (S5-S16): link reset, not DISC (AX.25 2.0 / 2.2 SDL; TNN in its frame reject state takes
+            # SABM(E) and keeps the session). Before: DISC, the session was gone (live report 21.12.)
+            self._ax25conn.link_reset_own(getattr(self._ax25conn, '_rx_frmr_info', None))
+            self._change_state(2)
+            return
         if self.stat_index:
             self._ax25conn.send_DISC()
             self._ax25conn.set_T1()
@@ -324,22 +331,46 @@ class S2Aufbau(DefaultStat):  # INIT TX
         """ NOT USED... CLEANUP !!!"""
         pass
 
+    def _own_reset(self) -> bool:
+        return bool(getattr(self._ax25conn, '_own_link_reset', False))
+
     def _rx_SABM(self):
+        if self._own_reset():
+            # both sides reset at once: take the peer's (UA), the session stays
+            self._ax25conn._own_link_reset = False
+            self._link_reset(8)
+            return
         self._accept()
 
     def _rx_DISC(self):
+        if self._own_reset():
+            self._ax25conn._own_link_reset = False
+            self._ax25conn.send_UA()
+            self.S1_end_connection()
+            return
         self._reject()
 
     def _rx_UA(self):
+        if self._own_reset():
+            # UA to our link reset after FRMR: no new session (no accept, C text, XID), data goes on
+            self._ax25conn.own_link_reset_done()
+            self._change_state(8 if self._ax25conn.is_RNR else 5)
+            return
         self._ax25conn.set_modulo_from_ua()     # UA answers our SABME (128) or SABM (8)
         self._accept()
 
     def _rx_DM(self):
+        if self._own_reset():
+            self._ax25conn._own_link_reset = False
+            self.S1_end_connection()            # the peer has no link any more
+            return
         if self._eax_fall_back('DM'):
             return
         self._reject()
 
     def _rx_FRMR(self):
+        if self._own_reset():
+            return                              # its frame reject state: our SABM(E) goes again with T1
         self._eax_fall_back('FRMR')
 
     def _rx_I(self):

@@ -956,6 +956,16 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- EAX.25 gegen TNN: Nach einem FRMR setzt PoPT den Link jetzt mit SABME bzw. SABM zurück (AX.25 2.0/2.2), statt
+  weiterzusenden oder die Verbindung zu trennen. Bisher schickte PoPT nach dem Aufbau mit SABME ein XID. TNN lehnte
+  es mit FRMR ab und nahm danach kein I-Frame mehr an, bis PoPT die Verbindung mit DISC beendete. Jetzt bleibt die
+  Sitzung bestehen: Unbestätigte Daten gehen nach dem UA neu hinaus, ohne neuen Connect-Text. ACHTUNG,
+  Funkverhalten geändert.
+- XID nach dem eigenen SABME ist ab Werk aus (Port-Schalter „XID senden“). Wer es einschaltet und auf eine Station
+  trifft, die XID mit FRMR ablehnt, bekommt einen Link-Reset; diese Station bekommt danach kein XID mehr.
+  ACHTUNG, Funkverhalten geändert.
+- Monitor: FRMR mit 5 Byte (EAX.25, modulo 128) wird jetzt gelesen, statt „Invalid I-Field length“ zu melden.
+  Die Anzeige nennt das abgelehnte Frame, V(S)/V(R) und die Gründe W/X/Y/Z im Klartext.
 - AXIP: PoPT erkennt jetzt Gegenstellen, deren UDP-Port nicht offen ist (neu, Port-Schalter „AXIP-Erreichbarkeit
   prüfen“, ab Werk an). Es gibt drei Zeichen dafür:
   - Die Gegenstelle antwortet mit ICMP „Port unreachable“ (nur Linux).

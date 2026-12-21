@@ -305,10 +305,12 @@ ENTRIES = [
               ('Längste Sendezeit eines Blocks von I-Frames am Stück. Ab Werk 10 s.',
                'Longest air time of one block of I frames. Default 10 s.'), 's', _eax_limits('parm_eax_burst_max_s')),
     _port_bool('parm_eax_xid', 'ax25.eax', ('XID senden', 'Send XID'),
-               ('Nach UA auf eigenes SABME die eigenen Werte per XID melden. Stationen, die XID mit FRMR oder DM '
-                'ablehnen, bekommen keins mehr. Ab Werk an.',
-                'After UA to our SABME, report our values with XID. Stations that refuse XID with FRMR or DM get '
-                'none again. On by default.')),
+               ('Nach UA auf eigenes SABME die eigenen Werte per XID melden. Ab Werk aus: TNN und andere '
+                'AX.25-2.0-Knoten lehnen XID mit FRMR ab. PoPT setzt den Link dann zurück und schickt dieser Station '
+                'kein XID mehr, es kostet aber einen Link-Reset.',
+                'After UA to our SABME, report our values with XID. Off by default: TNN and other AX.25 2.0 nodes '
+                'refuse XID with FRMR. PoPT then resets the link and sends that station no XID again, but it costs '
+                'a link reset.')),
     # == DAMA slave (ax25/ax25_ports/dama_slave.py, PLAN_PROTOKOLL P7)
     P(_PORT + 'parm_dama_slave_mode', 'ax25.dama_slave', ('DAMA-Slave', 'DAMA slave'),
       ('aus (ab Werk): normales CSMA. feste Master: nur die eingetragenen Master gelten. automatisch: ein Master '

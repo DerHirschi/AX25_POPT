@@ -15,7 +15,7 @@ from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
-from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set
 from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
@@ -610,14 +610,58 @@ class AX25Conn:
         self._xid_t = time.time() + max(float(self._get_rtt()) * 3 / 1000, 1.0)
 
     def _xid_refused_by(self, flag: str) -> bool:
-        """ FRMR or DM while our XID is open: the peer does not take XID (TNN-EAX: FRMR). Not a protocol
-            error of the link (PLAN P4, R2/R3): 2.0 values, the link stays, no XID to this station again. """
+        """ FRMR or DM while our XID is open: the peer does not take XID (TNN-EAX: FRMR). 2.0 values, no XID
+            to this station again. DM: the link stays as before. FRMR: the peer is in its frame reject state now
+            and answers every frame with FRMR until the link is reset (AX.25 2.0; TNN l2rx.c sdfrmr(0x03) 'U frame
+            with I field', state L2SFRREJ): the state table resets the link (DefaultStat._rx_FRMR). Before (live
+            report 21.12.): 'values unchanged', the link went on, TNN took no I frame, PoPT sent DISC. """
         if not self.__dict__.get('_xid_pending'):
             return False
         self._xid_pending = False
         xid_refused_set(self.to_call_str, time.time())
-        logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}), values unchanged")
+        if flag == 'FRMR':
+            logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} (FRMR), no XID to it again")
+        else:
+            logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}), values unchanged")
         return True
+
+    def link_reset_own(self, frmr_info=None):
+        """ FRMR from the peer on an established link: reset the link with SABM(E) instead of DISC (AX.25 2.0
+            2.4.4.3 and 2.2 SDL 'FRMR received' in connected/timer recovery: establish data link; TNN answers
+            SABM(E) in its frame reject state with UA, 'LINK RESET from', the session stays). The modulus stays;
+            unacknowledged frames go out again from N(S) 0 after the UA (as link_reset_by_peer); the session is
+            not set up again (no accept, no C text): S2 knows it by _own_link_reset. """
+        unacked = list(self.tx_buf_unACK.values())
+        self.tx_buf_2send = [f for f in self.tx_buf_2send if f.ctl_byte.flag not in ('I', 'XID')]
+        for frame in reversed(unacked):
+            self._tx_buf_l3.appendleft((int(frame.pid_byte.hex), bytes(frame.payload)))
+        for ns in list(self.tx_buf_unACK):
+            self.RTT_Timer.discard(ns)
+        self.tx_buf_unACK = {}
+        self.vs = self.vr = 0
+        self._nr = -1
+        self.__dict__.pop('_reseq', None)
+        self.__dict__.pop('_k_peer', None)
+        self._xid_due = self._xid_pending = False
+        self.REJ_is_set = False
+        self.n2 = 0
+        self.tx_buf_ctl = []
+        self._own_link_reset = True
+        why = describe_frmr(frmr_info) if frmr_info else 'FRMR'
+        logger.warning(f"Conn {self.uid}: {why} from {self.to_call_str}, link reset"
+                       + (f", {len(unacked)} unacknowledged frames go out again" if unacked else ''))
+        self.send_connect()
+        self.set_T1()
+
+    def own_link_reset_done(self):
+        """ S2: UA to our link reset (link_reset_own): V(S) = V(R) = 0 already, no XID, back to the session """
+        self._own_link_reset = False
+        self.n2 = 0
+        self.set_T1(stop=True)
+        self.set_T3()
+        logger.info(f"Conn {self.uid}: link to {self.to_call_str} reset (modulo {self.modulo})")
+        if getattr(self, 'l3_link', None) is not None:
+            self._l3_link_reset_event()     # as a reset by the peer (TNN: L2MLREST like L2MLRESF, reset_peer)
 
     def _xid_info(self) -> bytes:
         try:
@@ -701,9 +745,12 @@ class AX25Conn:
             if ax25_frame.ctl_byte.flag == 'SABM':
                 self.set_modulo(8)      # SABM sets the link up (again) modulo 8, also after EAX
         if (ax25_frame.ctl_byte.flag in ('DM', 'FRMR') and not ax25_frame.ctl_byte.cmd
-                and self.__dict__.get('_xid_pending') and self._xid_refused_by(ax25_frame.ctl_byte.flag)):
+                and self.__dict__.get('_xid_pending') and self._xid_refused_by(ax25_frame.ctl_byte.flag)
+                and ax25_frame.ctl_byte.flag == 'DM'):
             self.set_T3()
             return
+        self._rx_frmr_info = (getattr(ax25_frame, 'frmr_info', None)
+                              if ax25_frame.ctl_byte.flag == 'FRMR' else None)
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
