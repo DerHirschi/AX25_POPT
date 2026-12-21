@@ -33,7 +33,7 @@ OPT_ECHO = 1
 OPT_SGA = 3
 
 MAX_SB_LEN = 512          # sub negotiation longer than this is dropped up to its IAC SE (garbage / attack)
-MAX_LINE_LEN = 1024       # longer input lines are cut and sent as one line
+MAX_LINE_LEN = 1024       # longer input lines are split into pieces of this length (each one a line)
 
 _ST_DATA = 0
 _ST_IAC = 1
