@@ -391,5 +391,44 @@ class TestPnWindowResend(unittest.TestCase):
         self.win._update_resend_btn()
         self.assertEqual((len(self.calls), self.btn_state[-1]), (1, 'disabled'))
 
+
+class TestPnWindowPanes(unittest.TestCase):
+    """ B-0400 (main frame does not scroll): the spooler pane of the PN window keeps its width """
+
+    def test_rule(self):
+        from gui.aprs.guiAPRS_SMS.guiAPRS_pn_msg import keep_right_pane
+        self.assertIsNone(keep_right_pane(1200, 560, 870, 330))             # fits already
+        self.assertEqual(keep_right_pane(1200, 560, 1100, 330), (560, 870))  # lists give way
+        self.assertEqual(keep_right_pane(800, 560, 780, 330, 120), (350, 470))  # then the editor
+        self.assertIsNone(keep_right_pane(1, 0, 0, 330))                      # not mapped yet
+
+    def test_window_panes(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from types import SimpleNamespace
+        from gui.aprs.guiAPRS_SMS.guiAPRS_pn_msg import APRS_msg_SYS_PN
+        try:
+            root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.addCleanup(root.destroy)
+        root.geometry('1200x300')
+        pw = ttk.PanedWindow(root, orient=tk.HORIZONTAL)
+        pw.pack(fill=tk.BOTH, expand=True)
+        frames = [ttk.Frame(pw) for _ in range(3)]
+        tk.Frame(frames[0], width=560, height=10).pack()
+        tk.Frame(frames[1], width=900, height=10).pack()                       # wide message list
+        right_btn = ttk.Button(frames[2], text='Reset  Delete  ' * 3)
+        right_btn.pack()
+        for f in frames:
+            pw.add(f, weight=1)
+        win = SimpleNamespace(_paned_window=pw, _right_frame=frames[2])
+        pw.bind('<Configure>', lambda e: APRS_msg_SYS_PN._keep_right_pane(win), add='+')
+        for _ in range(5):
+            root.update()
+        self.assertLessEqual(right_btn.winfo_rootx() + right_btn.winfo_width(),
+                             pw.winfo_rootx() + pw.winfo_width())
+
+
 if __name__ == '__main__':
     unittest.main()

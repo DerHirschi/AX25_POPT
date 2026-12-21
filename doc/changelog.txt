@@ -1674,6 +1674,8 @@ Fixes:
   Verbindung verloren, Anmeldung fehlgeschlagen, Server nicht erreichbar sowie „ohne Daten, neu
   verbinden“ (Watchdog). PoPT hält die letzten 200 davon im Speicher. Gespeichert werden nur Zeitpunkt
   und Art, keine Serveradresse.
+- APRS-Nachrichten: Der Spooler-Bereich rechts wird nicht mehr aus dem Fenster geschoben; die Knöpfe
+  „Reset“ und „Löschen“ bleiben sichtbar. Wird es eng, wird zuerst die Nachrichtenliste schmaler.
 - APRS-Monitor: Die Zähler des Monitors (Pakete Funk/APRS-IS, Typen, Duplikate, Stationen, Digis,
   Digi-/IGate-Entscheidungen) werden zusätzlich je Stunde für die letzten 48 Stunden gehalten. Das
   Statistikfenster kann daraus die APRS-Werte für frei gewählte Zeiträume zeigen.
