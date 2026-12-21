@@ -1276,6 +1276,21 @@ Neu:
     Pause gesetzt.
   - Intern: Eine Pause merkt sich, wer sie gesetzt hat (Bediener oder später der DX-Modus). Der Bediener kann
     jede Pause aufheben; der DX-Modus setzt nur seine eigenen fort.
+- Dateiübertragung, Anregungen aus WinSTOP:
+  - DIDADIT: Blockgröße und Zeitlimit gelten getrennt für Funk- und IP-Ports (ab Werk Funk 2048 Bytes/120 s,
+    IP 4096 Bytes/60 s). Ob ein Port als Funk oder IP gilt, richtet sich nach „Port zählt als“ in den
+    Port-Einstellungen. Einzelne Ports lassen sich in der Konfiguration abweichend einstellen (didadit_port).
+    Geändert: Als Empfänger nimmt PoPT höchstens die eigene Blockgröße, auch wenn der Sender größere anbietet.
+  - DIDADIT: Weitere Kompressionsarten sind vorbereitet: LZH (FBB-LZHUF, Dateien bis 512 KiB) und LZMA. Ab Werk
+    bleibt nur gzip an, weil die Kennungen von WinSTOP noch nicht anhand eines Mitschnitts geprüft sind. Bietet
+    der Sender mehrere Arten an, nimmt PoPT die kleinste, die es kennt. Unbekannte Arten wie PPMd werden
+    übergangen.
+  - Ein abgebrochener AutoBIN-Empfang lässt sich per DIDADIT fortsetzen (gleiche Station, gleicher Name,
+    gleiche Größe), wenn der AutoBIN-Sender Fortsetzen angeboten hatte. Die letzten Bytes kommen dabei neu
+    (ab Werk 512, einstellbar), weil dort Reconnect-Text stehen kann. Der Sender prüft den Rest per MD5.
+  - Fix: Ein YAPP-Fortsetzen hing an eine andere Datei mit gleichem Namen, gleicher Größe und gleichem Datum an.
+    Jetzt werden die 256 Bytes, die beim Fortsetzen neu kommen, mit dem Rest verglichen. Weichen sie ab, bricht
+    PoPT ab, verwirft den Rest, und der nächste Versuch beginnt von vorn.
 - BBS-Forward, geändert: Haben beide Seiten nichts mehr und schickt die Gegenstelle FF, antwortet PoPT jetzt
   wie FBB mit FQ und trennt. Bisher schickte PoPT selbst FF und wartete auf FQ; ging dabei ein Frame verloren,
   hing die Sitzung bis zum Timeout (5 min).

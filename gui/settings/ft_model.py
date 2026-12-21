@@ -21,6 +21,9 @@ from cfg.ft_cfg import normalize_ft_cfg
 from fnc.str_fnc import get_strTab
 
 LOG_KEY = 'ft_log'          # switch in log_cfg (DEV-Logs), shown in this tab
+# ft_cfg keys without a field (config only): per port DIDADIT values; compression types beyond gzip are not yet
+# checked against WinSTOP (ax25/ax25_ft/ft_compress.py)
+CONFIG_ONLY = frozenset(('didadit_port', 'didadit_compress_types'))
 
 # type: bool | int | calls | path | choice; extra: unit string key (int) or the choices (choice)
 GROUPS = {
@@ -39,12 +42,16 @@ GROUPS = {
         ('rx_part_keep_days', 'int', 'ft_unit_days'),
         ('rx_part_max', 'int', None),
         ('rx_resume', 'bool', None),
+        ('didadit_resume_back', 'int', 'ft_unit_b'),
     ),
     'ft_grp_tx': (
         ('activity_timeout_s', 'int', 'ft_unit_s'),
         ('yapp_timeout_s', 'int', 'ft_unit_s'),
         ('yappc', 'bool', None),
         ('didadit_timeout_s', 'int', 'ft_unit_s'),
+        ('didadit_timeout_ip_s', 'int', 'ft_unit_s'),
+        ('didadit_blocksize', 'int', None),
+        ('didadit_blocksize_ip', 'int', None),
         ('didadit_compress', 'bool', None),
         ('bin_tx_ok_line', 'choice', BIN_TX_OK_LINE),
         ('history_max', 'int', 'ft_unit_entries'),

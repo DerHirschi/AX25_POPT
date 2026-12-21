@@ -27,13 +27,23 @@ rx_batch_max_files  files per transfer session (YAPP sends several files after o
 rx_batch_max_kb     KiB per transfer session, 0 = no limit besides rx_max_size_kb per file
 rx_part_keep_days   '.part' files of aborted transfers older than this are removed, 0 = keep
 rx_part_max         at most this many '.part' files are kept (oldest removed first), 0 = no limit
+didadit_resume_back DIDADIT continues an AutoBIN fragment of the same station, name and size (WinSTOP): this many
+                    bytes at its end are received again (reconnect text may stand there), 0..65536
 rx_resume           continue an aborted transfer where it stopped (#BIN# with '?' of the sender; same station,
                     name, size, date and CRC; the partial file waits in <rx_dir>/.popt_ft/)
                     YAPP: only with the extended header (date), RE 256 bytes before the end (fbb)
 yappc               YAPP receiver: answer RT (YappC, checksum per data packet) to an extended header
 yapp_timeout_s      YAPP Tc (crash timer): no answer for this long in a waiting state -> cancel, 0 = never
-didadit_timeout_s   DIDADIT: no answer for this long -> the awaited block again (5 times), then abort; 0 = never
-didadit_compress    DIDADIT: offer gzip (sender) / take it (receiver); stored is always the original file
+didadit_timeout_s   DIDADIT on a radio port: no answer for this long -> the awaited block again (5 times), then
+                    abort; 0 = never
+didadit_timeout_ip_s  the same on an IP port (AXIP, Telnet, ...; cfg/port_kind.py, 'Port counts as' wins)
+didadit_blocksize   DIDADIT block size on a radio port (64..8192; the receiver may ask for less)
+didadit_blocksize_ip  the same on an IP port
+didadit_port        per port, wins over the port kind: {'<port nr>': {'blocksize': n, 'timeout_s': n}},
+                    either key may be missing (then the port kind value); config only, no settings field
+didadit_compress    DIDADIT: offer compression (sender) / take it (receiver); stored is always the original file
+didadit_compress_types  the types for that (ax25/ax25_ft/ft_compress.py): 'gzip' (default), 'LZH' (FBB LZHUF,
+                    up to 512 KiB) and 'LZMA' are not yet checked against WinSTOP (OPEN), off by default
 share_enabled       file area (CLI 'FS'): connected stations list and fetch files of data/ft_share/ (read only,
                     fixed folder, created by the sysop). Off by default
 share_max_file_kb   largest file the area sends, 1..SHARE_MAX_KB (8192); 0 = SHARE_MAX_KB, never unlimited
@@ -64,9 +74,12 @@ Unknown keys are kept (settings of a newer PoPT); invalid values fall back to th
 import re
 import threading
 
+from cfg.port_kind import port_kind, KIND_IP
+
 RX_POLICIES = ('always', 'ask', 'known', 'never')
 RX_POLICIES_HEADLESS = ('always', 'known', 'never')
 BIN_TX_OK_LINE = ('auto', 'on', 'off')
+DIDADIT_COMPRESS_TYPES = ('gzip', 'LZH', 'LZMA')     # as ft_compress.KNOWN_NAMES (no import from ax25/ here)
 MAX_CALLS = 500
 MAX_SIZE_KB = 4 * 1024 * 1024       # 4 GiB
 MAX_FREE_MB = 1024 * 1024
@@ -93,6 +106,10 @@ RANGES = {
     'share_max_file_kb': (0, SHARE_MAX_KB),
     'share_gets_per_hour': (1, 1000),
     'didadit_timeout_s': (0, 3600),
+    'didadit_timeout_ip_s': (0, 3600),
+    'didadit_blocksize': (64, 8192),
+    'didadit_resume_back': (0, 65536),
+    'didadit_blocksize_ip': (64, 8192),
     'yapp_timeout_s': (0, 3600),
     'activity_timeout_s': (0, 86400),
     'share_upload_max_file_kb': (1, MAX_SIZE_KB),
@@ -124,7 +141,13 @@ def getNew_ft_cfg() -> dict:
         yapp_timeout_s=120,
         yappc=True,
         didadit_timeout_s=120,
+        didadit_timeout_ip_s=60,
+        didadit_blocksize=2048,     # 1200 Bd: about 17 s per block
+        didadit_blocksize_ip=4096,  # as OpenBCM
+        didadit_port={},
+        didadit_resume_back=512,
         didadit_compress=True,
+        didadit_compress_types=['gzip'],
         share_enabled=False,
         share_max_file_kb=1024,
         share_gets_per_hour=10,
@@ -171,6 +194,48 @@ def _int(raw, default: int, lo: int, hi: int) -> int:
     return default
 
 
+MAX_PORT_ENTRIES = 64
+
+
+def _didadit_port(raw) -> dict:
+    """ didadit_port: {'<port nr>': {'blocksize': n, 'timeout_s': n}}; invalid entries and values are dropped """
+    ret = {}
+    if not isinstance(raw, dict):
+        return ret
+    for port, ent in raw.items():
+        port = str(port).strip()
+        if not port.isdigit() or not isinstance(ent, dict) or len(ret) >= MAX_PORT_ENTRIES:
+            continue
+        val = {}
+        for key, rng in (('blocksize', RANGES['didadit_blocksize']), ('timeout_s', RANGES['didadit_timeout_s'])):
+            num = _int(ent.get(key), None, *rng)
+            if num is not None:
+                val[key] = num
+        if val:
+            ret[str(int(port))] = val
+    return ret
+
+
+def didadit_link_cfg(cfg: dict, port_cfg=None) -> tuple:
+    """
+    (blocksize, timeout_s) of DIDADIT for a port (WinSTOP: Afu/CB apart, here radio/IP):
+    didadit_port[<port nr>] first, then the port kind (cfg/port_kind.py: 'Port counts as', else the port type).
+    Without a port config (no port, tests): the radio values.
+    """
+    cfg = cfg if isinstance(cfg, dict) else {}
+    default = getNew_ft_cfg()
+    ip = isinstance(port_cfg, dict) and port_kind(port_cfg) == KIND_IP
+    sfx = '_ip' if ip else ''
+    blocksize = cfg.get('didadit_blocksize' + sfx, default['didadit_blocksize' + sfx])
+    timeout_s = cfg.get('didadit_timeout_ip_s' if ip else 'didadit_timeout_s',
+                        default['didadit_timeout_ip_s' if ip else 'didadit_timeout_s'])
+    if isinstance(port_cfg, dict):
+        ent = (cfg.get('didadit_port') or {}).get(str(port_cfg.get('parm_PortNr', '')), {})
+        blocksize = ent.get('blocksize', blocksize)
+        timeout_s = ent.get('timeout_s', timeout_s)
+    return blocksize, timeout_s
+
+
 def normalize_ft_cfg(raw) -> dict:
     """ a valid copy of raw; never raises """
     default = getNew_ft_cfg()
@@ -212,6 +277,12 @@ def normalize_ft_cfg(raw) -> dict:
     for key in ('share_upload_max_file_kb', 'share_upload_call_kb', 'share_upload_total_kb'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])      # never 0 = unlimited
     ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], *RANGES['didadit_timeout_s'])
+    for key in ('didadit_timeout_ip_s', 'didadit_blocksize', 'didadit_blocksize_ip', 'didadit_resume_back'):
+        ret[key] = _int(raw.get(key), default[key], *RANGES[key])
+    ret['didadit_port'] = _didadit_port(raw.get('didadit_port'))
+    types = raw.get('didadit_compress_types')
+    ret['didadit_compress_types'] = [t for t in DIDADIT_COMPRESS_TYPES if t in types] \
+        if isinstance(types, list) else list(default['didadit_compress_types'])
     ret['yapp_timeout_s'] = _int(raw.get('yapp_timeout_s'), default['yapp_timeout_s'], *RANGES['yapp_timeout_s'])
     ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], *RANGES['activity_timeout_s'])
     rx_dir = raw.get('rx_dir')
