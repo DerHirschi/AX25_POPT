@@ -288,10 +288,18 @@ class PortSetTab:
                                                                 form['tnc_probe_kiss_exit']))
         self._tnc_exit_box.grid(row=0, column=1, sticky='w')
         Tooltip(self._tnc_exit_box, self._get('t2e_tnc_probe_kiss_exit_tip'))
+        self._tnc_auto_box = ttk.Checkbutton(row, text=self._get('t2e_tnc_auto_kiss'), command=self.set_need_reinit,
+                                             variable=self._var('tnc_auto_kiss', tk.BooleanVar, form['tnc_auto_kiss']))
+        self._tnc_auto_box.grid(row=1, column=0, sticky='w', padx=(0, 18), pady=(2, 0))
+        Tooltip(self._tnc_auto_box, self._get('t2e_tnc_auto_kiss_tip'))
+        store = ttk.Checkbutton(row, text=self._get('t2e_tnc_store_ok'), command=self._on_tnc_store_ok,
+                                variable=self._var('tnc_store_ok', tk.BooleanVar, form['tnc_store_ok']))
+        store.grid(row=1, column=1, sticky='w', pady=(2, 0))
+        Tooltip(store, self._get('t2e_tnc_store_ok_tip'))
         found = device_model.probe_text(getattr(self, '_port_obj', None))
         if found:
             ttk.Label(row, text=self._get('t2e_tnc_probe_found').format(found)).grid(
-                row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
+                row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
         self._tnc_exit_state()
         return row
 
@@ -299,9 +307,30 @@ class PortSetTab:
         var = self._vars.get('tnc_probe')
         if var is not None and getattr(self, '_tnc_exit_box', None) is not None:
             on = device_model.kiss_exit_enabled(dict(tnc_probe=var.get()))
-            self._tnc_exit_box.configure(state='normal' if on else 'disabled')
+            for box in (self._tnc_exit_box, getattr(self, '_tnc_auto_box', None)):
+                if box is not None:
+                    box.configure(state='normal' if on else 'disabled')
+
+    def _on_tnc_store_ok(self):
+        """ PRIO 45b: switching the consent on asks first (once per port, kept); switching it off takes it back """
+        var = self._vars.get('tnc_store_ok')
+        if var is not None and var.get():
+            if not messagebox.askokcancel(self._get('t2e_tnc_store_ok'), self._get('t2e_tnc_store_ok_ask'),
+                                          parent=self._main_cl):
+                var.set(False)
+                return
+        self.set_need_reinit()
 
     def _on_tnc_probe(self):
+        """ 45a (coordination): switching the probe on asks first, Cancel is the default: with a COMMAND
+            character other than ^C a TAPR-like TNC could send the probe bytes """
+        var = self._vars.get('tnc_probe')
+        if var is not None and var.get():
+            if not messagebox.askokcancel(self._get('t2e_tnc_probe'), self._get('t2e_tnc_probe_ask'),
+                                          default=messagebox.CANCEL, parent=self._main_cl):
+                var.set(False)
+                self._tnc_exit_state()
+                return
         self._tnc_exit_state()
         self.set_need_reinit()
 
@@ -811,7 +840,8 @@ class PortSetTab:
             agw['agw_outstanding'] = self._vars['agw_outstanding'].get()
         self._sync_protocol()
         device = self._device_form()
-        for name in ('serial_apply_lines', 'dev_reconnect', 'tnc_probe', 'tnc_probe_kiss_exit'):
+        for name in ('serial_apply_lines', 'dev_reconnect', 'tnc_probe', 'tnc_probe_kiss_exit', 'tnc_auto_kiss',
+                     'tnc_store_ok'):
             if name in self._vars:
                 device[name] = bool(self._vars[name].get())
         if 'dev_backoff' in self._vars:
