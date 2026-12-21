@@ -61,6 +61,7 @@ LOOP_ERROR_WINDOW_S = 10.0   # ... once the row also lasts this long (R24a: 100 
 DIGI_BLOCK_LOG_S = 60.0      # log book line for a blocked UI caller at most once per port, call and minute
 DIGI_TXD_FACTOR = 4          # digi wait after RX = parm_TXD x factor (port key parm_digi_TXD_factor, D4)
 DIGI_MAX_VIAS = 8            # AX.25: at most 8 repeaters in the address field (digi_cfg 'max_vias', D3)
+LOOP_FAIL_RESET_S = 300.0     # M2: a loop failure within this time after the last one starts the backoff further on
 RECONNECT_BACKOFF_S = (1, 2, 5, 10, 30)   # X3b: wait before restart attempt 1, 2, ... (capped: parm_dev_backoff_max)
 RECONNECT_TICK_S    = 0.5                 # X3b: in the backoff, D6 jobs and the watchdog at least this often
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
@@ -2358,8 +2359,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             else:
                 errors_in_row = 0
             if errors_in_row >= LOOP_ERROR_MAX and time.monotonic() - first_error >= LOOP_ERROR_WINDOW_S:
-                logger.error(f"Port {self.port_id}: port loop stopped after {errors_in_row} errors in a row, "
-                             f"port closed: {getattr(self, 'loop_last_error', '')}")
+                self._note_loop_failed(errors_in_row)
                 break
             if time.monotonic() > self._TXD:
                 try:
@@ -2405,6 +2405,28 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self.device_error = f"{where}: {detail}"
         self._device_lost = True
 
+    def _note_loop_failed(self, errors: int):
+        """ LOOP_ERROR_MAX unexpected errors in a row (D1; review DEV-Cleanup M2): before, the port stayed off
+            without a state and without a restart. Now it counts as a device loss: device restart with backoff
+            (U2c) when the port has one, else DEVICE_FAILED (port_tasker finally) - never silent """
+        last = getattr(self, 'loop_last_error', '')
+        self.device_error = f"loop: {errors} errors in a row: {last}"
+        self._device_lost = True
+        now = time.monotonic()
+        # failing again soon after a restart: the next backoff starts further on (1-2-5-10-30 s), no fast loop
+        if now - getattr(self, '_loop_fail_t', -LOOP_FAIL_RESET_S) < LOOP_FAIL_RESET_S:
+            self._loop_fail_streak = getattr(self, '_loop_fail_streak', 0) + 1
+        else:
+            self._loop_fail_streak = 0
+        self._loop_fail_t = now
+        self._backoff_start = self._loop_fail_streak
+        if self._reconnect_enabled() and not self._close_requested():
+            logger.warning(f"Port {self.port_id}: port loop stopped after {errors} errors in a row, restarting "
+                           f"the port: {last}")
+        else:
+            logger.warning(f"Port {self.port_id}: port loop stopped after {errors} errors in a row, port off, "
+                           f"restart needed: {last}")
+
     def _reconnect_enabled(self) -> bool:
         if not self.supports_reconnect or not self._port_cfg.get('parm_dev_reconnect', True):
             return False
@@ -2438,6 +2460,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._device_state = DEVICE_RECONNECTING
         self._device_down_t = time.monotonic()
         self.device_retries = 0
+        start = getattr(self, '_backoff_start', 0)     # M2: loop failures again and again -> longer waits
+        self._backoff_start = 0
         self._reconnect_asap = False        # a reconnect_now() from before the loss does not count
         self._group_report_up(False)        # port group snapshot: 'down' at once (not at the first reopen)
         cap = self._backoff_max()
@@ -2445,7 +2469,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                        f"{cap:g} s; links stay")
         try:
             while True:
-                wait = min(cap, RECONNECT_BACKOFF_S[min(self.device_retries, len(RECONNECT_BACKOFF_S) - 1)])
+                wait = min(cap, RECONNECT_BACKOFF_S[min(self.device_retries + start, len(RECONNECT_BACKOFF_S) - 1)])
                 self.device_next_try = time.monotonic() + wait
                 if not self._backoff_wait(self.device_next_try):
                     return False

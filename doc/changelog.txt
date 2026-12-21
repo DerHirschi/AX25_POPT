@@ -1196,6 +1196,12 @@ Fixes:
   für DTR, RTS und XON/XOFF auch unter Linux und Windows, nach jedem Öffnen (auch beim Wiederanlauf). Ab Werk aus:
   Dort gelten wie bisher die Vorgaben von pyserial. Unter macOS werden die Werte wie bisher immer gesetzt. Ein
   Schalter in den Einstellungen folgt; bis dahin steht der Wert nur in der Port-Konfiguration.
+- Ports: Gab ein Port nach 100 unerwarteten Fehlern in Folge auf, blieb er bisher bis zum Neustart von
+  PoPT aus, ohne dass Port-Einstellungen oder Web es zeigten. Geräte-Ports (KISS-TCP, KISS seriell, AGWPE,
+  AX25-Kernel, Direwolf) mit „Gerät neu öffnen“ starten jetzt neu wie nach einem Geräteausfall (Pausen 1,
+  2, 5, 10, 30 s, danach alle 30 s) und zeigen „verbindet …“. Fällt der Port bald danach wieder aus, wartet
+  PoPT von Mal zu Mal länger. Andere Ports, und Geräte-Ports mit „Gerät neu öffnen“ aus, stehen danach
+  sichtbar auf „ausgefallen“. In beiden Fällen steht eine Warnung im Log.
 - Geräte-Ports (KISS-TCP, KISS seriell, AGWPE, AX25-Kernel, Direwolf): Ist das Gerät beim Start von PoPT
   noch nicht da (z. B. Direwolf startet nach PoPT beim Hochfahren einer VM), gab PoPT den Port bisher für
   immer auf. Jetzt versucht PoPT es weiter wie bei einem Ausfall im Betrieb (Pausen 1, 2, 5, 10, 30 s,
