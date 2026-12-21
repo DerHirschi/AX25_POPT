@@ -44,4 +44,10 @@ ENTRIES = [
     P('converse.host_ssid', 'converse.host', ('SSID beim Wählen', 'SSID when dialing'),
       ('SSID des Node-Rufzeichens für ausgehende Host-Links.', 'SSID of the node call for outgoing host links.'),
       'int', range=LIMITS['host_ssid'], owner=_OWNER),
+    P('converse.web_hostnet', 'converse.host', ('Web-Nutzer im Host-Netz sichtbar', 'Web users visible in the host network'),
+      ('Aus: Nutzer des Web-Converse und ihre Texte bleiben auf diesem Host (gehen nicht über Host-Links, '
+       'also auch nicht auf Funk). Gilt ab der nächsten Anmeldung.',
+       'Off: users of the web converse and their texts stay on this host (not over host links, so not on '
+       'the air). Applies from the next login.'),
+      'bool', owner=_OWNER),
 ]
