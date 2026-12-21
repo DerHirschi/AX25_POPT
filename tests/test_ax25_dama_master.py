@@ -486,5 +486,121 @@ class TestMasterPortHook(unittest.TestCase):
         self.assertEqual(port.dama_master_snapshot()['blocked'], 'port group (not checked yet)')
 
 
+
+class TestTxFeedback(unittest.TestCase):
+    """ real end of our transmission (6PACK TX counter, P10) instead of the airtime estimate """
+
+    def master(self, feedback=True):
+        self.clock = Clock()
+        self.clock.now = 100.0
+        m = DamaMaster(dict(dama_tout_s=1.0, dama_pause_every_s=0), clock=self.clock)
+        m.tx_feedback = feedback
+        m.add_link('MD1AAA:MD2BBB', 'MD2BBB')
+        m.add_link('MD1AAA:MD3CCC', 'MD3CCC')
+        step = m.next_step()
+        self.assertEqual(step[:2], ('poll', 'MD1AAA:MD2BBB'))
+        return m
+
+    def at(self, m, t):
+        self.clock.now = t
+        m.next_step()
+        return m.current
+
+    def test_late_tx_end(self):
+        """ the TNC sends later than estimated (busy channel, persistence): no timeout while it is on air """
+        m = self.master()
+        m.polled('MD1AAA:MD2BBB', airtime_s=0.5)
+        self.assertEqual(self.at(m, 101.6), 'MD1AAA:MD2BBB')       # estimate + tout over, still sending
+        self.clock.now = 102.0
+        m.tx_done()
+        self.assertEqual(self.at(m, 102.9), 'MD1AAA:MD2BBB')
+        self.assertIsNone(self.at(m, 103.1))                       # tout after the real end
+        self.assertEqual(m.snapshot()['tx_end_err_s'], dict(last=1.5, avg=1.5, n=1))
+
+    def test_early_tx_end(self):
+        m = self.master()
+        m.polled('MD1AAA:MD2BBB', airtime_s=2.0)
+        self.clock.now = 100.3
+        m.tx_done()
+        self.assertIsNone(self.at(m, 101.4))                       # not 103.0 as estimated
+
+    def test_never_reported_grace(self):
+        from ax25.ax25_ports.dama_master import DAMA_TX_DONE_GRACE_S
+        m = self.master()
+        m.polled('MD1AAA:MD2BBB', airtime_s=0.5)
+        self.assertEqual(self.at(m, 101.5 + DAMA_TX_DONE_GRACE_S - 0.1), 'MD1AAA:MD2BBB')
+        self.assertIsNone(self.at(m, 101.5 + DAMA_TX_DONE_GRACE_S + 0.1))
+
+    def test_without_feedback_unchanged(self):
+        m = self.master(feedback=False)
+        m.polled('MD1AAA:MD2BBB', airtime_s=0.5)
+        self.clock.now = 100.2
+        m.tx_done()                                                # ignored: the estimate counts
+        self.assertEqual(self.at(m, 101.4), 'MD1AAA:MD2BBB')
+        self.assertIsNone(self.at(m, 101.6))
+        self.assertEqual(m.snapshot()['tx_end_err_s']['n'], 0)
+
+    def test_heard_during_own_tx_kept(self):
+        """ someone else heard while we were sending (collision): his silence timer stays """
+        m = self.master()
+        m.polled('MD1AAA:MD2BBB', airtime_s=0.5)
+        self.clock.now = 100.4
+        m.heard()
+        self.clock.now = 100.5
+        m.tx_done()
+        self.assertGreaterEqual(m._busy_until, 101.4)
+
+
+class TestSixPackTxDone(unittest.TestCase):
+    """ SixPackSerial: TX counter of the TNC -> DamaMaster.tx_done (only when nothing of ours is left) """
+
+    def port(self, **cfg):
+        from ax25.ax25_ports.ax25Port_6PACK import SixPackSerial
+        port = SixPackSerial.__new__(SixPackSerial)
+        port._port_cfg = dict(cfg, parm_dama_pause_every_s=0)
+        port.port_id = 0
+        port.tnc_channel = 0
+        port._init_sixpack()
+        port._dama_init(own_calls=())
+        port._dama_master_init()
+        port.sixpack.start()
+        port.sixpack.rx_bytes(b'\xe9')                        # ring of one TNC
+        return port
+
+    def test_feedback_on_6pack_only(self):
+        port = self.port(parm_dama_master=True)
+        self.assertTrue(port._dama_m.tx_feedback)
+        self.assertTrue(port.dama_master_snapshot()['tx_feedback'])
+        kiss = TestMasterPortHook('test_cfg').port(parm_dama_master=True)
+        self.assertFalse(kiss._dama_m.tx_feedback)
+
+    def test_tx_counter_reaches_master(self):
+        port = self.port(parm_dama_master=True)
+        m = port._dama_m
+        m.add_link('MD1AAA:MD2BBB', 'MD2BBB')
+        m.next_step()
+        m.polled('MD1AAA:MD2BBB', airtime_s=0.5)
+        frame = _frame(0x11)
+        frame.encode_ax25frame()
+        port.sixpack.queue_tx(bytes(frame.data_bytes))
+        port.sixpack.queue_tx(bytes(frame.data_bytes))
+        self.assertTrue(port.sixpack.poll().startswith(b'\xa0'))
+        self.assertEqual(port.sixpack.ch[0].tx_pending, 2)
+        port.sixpack.rx_bytes(b'\xa0')                        # first frame on air: one still pending
+        self.assertTrue(m._tx_wait)
+        port.sixpack.rx_bytes(b'\xa0')                        # last one: the real end
+        self.assertFalse(m._tx_wait)
+        self.assertEqual(m.snapshot()['tx_end_err_s']['n'], 1)
+
+    def test_other_channel_and_master_off(self):
+        port = self.port(parm_dama_master=True)
+        port._dama_m._tx_wait = True
+        port._sixpack_tx_done(3)
+        self.assertTrue(port._dama_m._tx_wait)
+        off = self.port()
+        self.assertIsNone(off._dama_m)
+        off._sixpack_tx_done(0)                               # no master: nothing happens
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -44,6 +44,7 @@ _LIMITS = dict(dama_tout_s=(0.0, 10.0), dama_max_prio=(1, 60), dama_idle_after_s
                dama_max_poll_violations=(0, 1000))
 RANGES = _LIMITS     # public: cfg/schema reads the limits from here (one source, DEV-Config SC2)
 EVENTS_MAX = 500
+DAMA_TX_DONE_GRACE_S = 10.0     # real TX end expected (6PACK) but never reported: the window closes this much later
 USER_STATES = ('wartet', 'gepollt', 'sendet', 'inaktiv', 'getrennt')
 
 
@@ -108,6 +109,12 @@ class DamaMaster:
         self.cycle_no = 0
         self._cycle_start = clock()
         self.cycle_times = deque(maxlen=100)
+        # real end of our transmission (6PACK TX counter, P10): the window timeout counts from there
+        self.tx_feedback = False
+        self._tx_wait = False
+        self._est_end = 0.0
+        self._heard_until = 0.0
+        self.tx_end_err = deque(maxlen=50)     # real minus estimated end of our transmissions, s
         self._next_pause = clock() + self.cfg['dama_pause_every_s'] if self.cfg['dama_pause_every_s'] else None
         self.paused = False             # sysop: master paused (no polls)
         self.events = deque(maxlen=EVENTS_MAX)
@@ -146,7 +153,21 @@ class DamaMaster:
             after a final: frames may still follow, DEV-AX25 review P11b answer 2) """
         now = self._clock() if now is None else now
         self.channel_busy(now)
-        self._busy_until = max(self._busy_until, now + self.cfg['dama_tout_s'])
+        self._heard_until = now + self.cfg['dama_tout_s']
+        self._busy_until = max(self._busy_until, self._heard_until)
+
+    def tx_done(self, now=None):
+        """ the TNC reports the real end of our transmission (6PACK TX counter, P10). It replaces the airtime
+            estimate: the next step and the window timeout (dama_tout_s) count from here. Without it (TNC never
+            reports) the window closes DAMA_TX_DONE_GRACE_S after the estimate. """
+        now = self._clock() if now is None else now
+        if not self._tx_wait:
+            return
+        self._tx_wait = False
+        self.tx_end_err.append(now - self._est_end)
+        self._busy_until = max(now, self._heard_until)
+        if self.current is not None:
+            self._deadline = now + self.cfg['dama_tout_s']
 
     def _interval(self, user, now):
         if now - user.last_activity >= self.cfg['dama_idle_after_s']:
@@ -228,6 +249,10 @@ class DamaMaster:
         self.current = uid
         self._busy_until = max(self._busy_until, now + airtime_s)
         self._deadline = now + airtime_s + self.cfg['dama_tout_s']
+        if self.tx_feedback:
+            self._tx_wait = True
+            self._est_end = now + airtime_s
+            self._deadline += DAMA_TX_DONE_GRACE_S
         self._event(now, 'poll', user.call, f"{'I' if with_data else 'RR'} {frames}")
 
     def rx(self, uid, final=False, poll=False, info_frames=0, nbytes=0, now=None):
@@ -305,6 +330,10 @@ class DamaMaster:
                                       max=round(max(times), 1) if times else 0.0),
                     users=[u.as_dict(now) for u in self.users.values()], poll_load=self.poll_load(now),
                     channel_busy_est_until_s=round(max(0.0, self._busy_until - now), 1),
+                    tx_feedback=self.tx_feedback,
+                    tx_end_err_s=dict(last=round(self.tx_end_err[-1], 2) if self.tx_end_err else 0.0,
+                                      avg=round(sum(self.tx_end_err) / len(self.tx_end_err), 2)
+                                      if self.tx_end_err else 0.0, n=len(self.tx_end_err)),
                     events=list(self.events)[-50:])
 
 
@@ -370,6 +399,7 @@ class DamaMasterPortMixin:
                            f"the slave wins, master off")
             return
         self._dama_m = DamaMaster(dama_master_cfg_from_port(cfg))
+        self._dama_m.tx_feedback = bool(getattr(self, 'DAMA_TX_FEEDBACK', False))   # port reports the real TX end
         logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA MASTER ON - PoPT controls the stations "
                        f"on this channel (only with the consent of its users); EAX.25 (modulo 128) off")
 
@@ -504,6 +534,15 @@ class DamaMasterPortMixin:
                 self._dama_m_drop(uid, 'polls by itself')
         except Exception as ex:
             logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master RX: {ex!r}")
+
+    def _dama_m_tx_done(self):
+        """ called by ports that know the real end of their transmission (DAMA_TX_FEEDBACK, 6PACK) """
+        if not self._dama_m_active():
+            return
+        try:
+            self._dama_m.tx_done()
+        except Exception as ex:
+            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master TX done: {ex!r}")
 
     def dama_master_snapshot(self):
         if getattr(self, '_dama_m', None) is None:

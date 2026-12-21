@@ -155,6 +155,8 @@ Neu:
   Verbindungen (modulo 128; parm_eax_mode wirkt wie 'off'). Nach jedem gehörten Frame wartet der Master
   parm_dama_tout_s Ruhe ab, bevor er die nächste Station pollt. Digi-Verbindungen werden mitgepollt, ihre Frames
   tragen aber kein DAMA-Kennzeichen; ein PoPT-Slave wertet ein P-Kommando über seinen Master als Digi als Poll.
+  Auf 6PACK-Ports nutzt der Master das echte Sende-Ende (TX-Zähler des TNC) statt der geschätzten Sendedauer:
+  Die Wartezeit auf die Antwort läuft erst ab dem Ende der eigenen Sendung (meldet der TNC nichts, nach 10 s).
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer
