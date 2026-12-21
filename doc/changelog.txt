@@ -785,6 +785,13 @@ Neu:
   Benachrichtigungsziel PR-Mail. Die PN bleibt immer in der eigenen Box, wird nie weitergeleitet und nicht zur
   Heimat-BBS des Empfängers umgeleitet; die Warteschlange fasst höchstens 50 PNs.
 Fixes:
+- PRP Remote-Monitor: Monitor-Daten gehen nur noch an eine Gegenstation, die den Monitor ausdrücklich
+  abonniert hat (Remote-Monitor im PRP-Admin-Fenster, mit dem Recht dafür).
+  - Vorher sammelte der Sammelmodus („auto“ oder „an“) Pakete auch ohne dieses Abo und schickte sie später
+    mit, zum Beispiel wenn nur das CLI-Monitor-Merkmal gesetzt war. Das kostete Sendezeit auf Funk.
+  - Meldet sich die Gegenstation ab, endet ein Monitor-Abo, Log-Stream oder CLI-ESC, das nur mit Login erlaubt
+    war; schon gesammelte Pakete werden verworfen. Kann das Recht dabei nicht geprüft werden, endet es auch.
+  - Endet die Verbindung, wird nichts Gesammeltes mehr gesendet.
 - Einstellungen › Port: Der Reiter eines Ports wuchs nicht mit dem Fenster. Der Inhalt war bei etwa 430 px
   abgeschnitten, ohne Scrollbalken; bei langen Porttypen wie DIREWOLF, AGWPE oder KISS fehlten unten z. B.
   „Programm (Dire Wolf)“ und „Zustand und Log“. Jetzt füllt der Reiter das Fenster und rollt senkrecht
