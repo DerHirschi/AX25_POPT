@@ -31,11 +31,12 @@ SOURCE_NAMES = {'M': 'sysop', 'U': 'self', 'W': 'wp', 'C': 'directory', 'F': 'fr
 # public fields with meta: key -> (Client attribute, max length); same keys as PUBLIC_*_FIELDS of UserDBmain
 FIELDS = {
     'name': ('Name', 20), 'qth': ('QTH', 40), 'loc': ('LOC', 8), 'zip': ('ZIP', 10), 'land': ('Land', 30),
-    'home_bbs': ('PRmail', 40), 'http': ('HTTP', 40),
+    'home_bbs': ('PRmail', 64), 'http': ('HTTP', 80),
     'typ': ('TYP', 15), 'software': ('Software', 30),
 }
 PERSONAL_KEYS = frozenset(('name', 'qth', 'loc', 'zip', 'land', 'home_bbs', 'http'))   # belong to the base call
 ORIGIN_MAX = 9
+NEVER_CUT = frozenset(('home_bbs', 'http', 'loc'))     # refused when too long (SECURITY>USERDB-1 MUSS-2)
 
 
 def rank(src: str) -> int:
@@ -80,7 +81,13 @@ def check_value(key: str, value):
         return None
     if value is None:
         return None
-    text = _clean_text(value, FIELDS[key][1])
+    max_len = FIELDS[key][1]
+    text = _clean_text(value, max(max_len, 1024))
+    if len(text) > max_len:
+        # a cut address or link would be wrong (mail to the wrong place): refuse, the old value stays
+        if key in NEVER_CUT:
+            return None
+        text = text[:max_len]
     if not text:
         return '' if str(value).strip() == '' else None
     if key == 'loc':

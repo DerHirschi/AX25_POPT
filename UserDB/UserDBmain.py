@@ -40,7 +40,7 @@ LOCAL_ONLY_FIELDS = frozenset((
 # R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
 # Personal fields belong to the base call (F6); the technical ones come from the exact entry.
 PUBLIC_PERSONAL_FIELDS = (('name', 'Name', 20), ('qth', 'QTH', 40), ('loc', 'LOC', 8), ('zip', 'ZIP', 10),
-                          ('land', 'Land', 30), ('home_bbs', 'PRmail', 40), ('http', 'HTTP', 40))
+                          ('land', 'Land', 30), ('home_bbs', 'PRmail', 64), ('http', 'HTTP', 80))
 PUBLIC_TECH_FIELDS = (('typ', 'TYP', 15), ('software', 'Software', 30))
 # Only for the sysop, never passwords, hashes or PRP secrets
 SYSOP_FIELDS = (('email', 'Email', 40), ('info', 'Info', 200), ('sysop_call', 'Sysop_Call', 9),
@@ -639,7 +639,7 @@ class UserDB:
         ent = self.get_entry(call_str, add_new=False)
         if not ent:
             return ''
-        return ent.QTH
+        return ent.QTH or self._personal(call_str, 'QTH')
 
     def get_distance(self, call_str):
         ent = self.get_entry(call_str, add_new=False)
@@ -651,7 +651,7 @@ class UserDB:
         ent = self.get_entry(call_str, add_new=False)
         if not ent:
             return ''
-        return str(ent.LOC)
+        return str(ent.LOC or self._personal(call_str, 'LOC') or '')
 
     def get_location(self, call_str):
         ent = self.get_entry(call_str, add_new=False)
@@ -712,7 +712,7 @@ class UserDB:
         changes = {'home_bbs': address}
         if not ent.TYP:
             changes['typ'] = 'BBS'
-        self.update(ent.call_str, changes, 'R')
+        self.update(ent.call_str, changes, 'R', create=True)
 
     @_locked
     def set_PRmail_address(self, address: str, overwrite = False):
@@ -722,16 +722,17 @@ class UserDB:
         ent = self.get_entry(call, True)
         if not ent:
             return
-        if ent.PRmail and not overwrite:
+        if self.get_PRmail(ent.call_str) and not overwrite:
             return
         # learned from the From: line (source F), within the rank rule (A3 S0)
         if ent.TYP == 'BBS':
             bbs_address = address.split('@')[-1]
             if '.' in bbs_address:
-                self.update(ent.call_str, {'home_bbs': bbs_address}, 'F')
+                self.update(ent.call_str, {'home_bbs': bbs_address}, 'F', create=True)
             return
         if '@' in address:
-            self.update(ent.call_str, {'home_bbs': address}, 'F')
+            # personal field: on the base call, made if missing (SECURITY>USERDB-1 MUSS-1)
+            self.update(ent.call_str, {'home_bbs': address}, 'F', create=True)
 
     @_locked
     def get_all_PRmail(self):
@@ -744,7 +745,17 @@ class UserDB:
 
     @_locked
     def get_PRmail(self, call: str):
-        return self.db.get(call, Client).PRmail
+        """ Home BBS of the exact entry, else of the base call (A3 S0: personal fields are kept on the base call;
+            entries with SSID keep their old value). """
+        return self._personal(call, 'PRmail')
+
+    def _personal(self, call, att: str):
+        """ Value of a personal field: the exact entry if it has one, else the base call entry. """
+        call = str(call or '').upper()
+        value = getattr(self.db.get(call, Client), att, '')
+        if value or '-' not in call:
+            return value
+        return getattr(self.db.get(call_tuple_fm_call_str(call)[0], Client), att, '')
 
     ##########################################
     # Rechte
@@ -1041,7 +1052,8 @@ class UserDB:
                 ent.meta[key] = [ts, src, origin, hops, udb_meta.value_crc(value)]
             self._rev += 1
             ent.rev = self._rev
-            ent.last_edit = conv_time_DE_str()
+            if src in ('M', 'U'):           # learned values are no edit of the entry (SECURITY>USERDB-1 NIT)
+                ent.last_edit = conv_time_DE_str()
             done.append(key)
         return done
 

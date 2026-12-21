@@ -198,6 +198,39 @@ class UpdateTest(TmpDataDirMixin, unittest.TestCase):
         self.db.set_typ('MD1ABC', 'APRS-WX', overwrite=True)
         self.assertEqual(self.db.get_entry('MD1ABC', add_new=False).TYP, 'SYSOP')
 
+    def test_learned_home_bbs_of_ssid_call_not_lost(self):
+        """ SECURITY>USERDB-1 MUSS-1: the From: address of an SSID call lands on the (new) base call and is found
+            for the SSID call too, as the BBS delivery asks for it. """
+        self.db.set_PRmail_address('MD2XYZ-5@MD1BBS.#BAY.DEU.EU')
+        self.assertIsNotNone(self.db.get_entry('MD2XYZ', add_new=False))
+        self.assertEqual(self.db.get_PRmail('MD2XYZ-5'), 'MD2XYZ-5@MD1BBS.#BAY.DEU.EU')
+        self.assertEqual(self.db.get_PRmail('MD2XYZ'), 'MD2XYZ-5@MD1BBS.#BAY.DEU.EU')
+        self.db.set_PRmail_address('MD2XYZ-5@MD7BBS.#ZZ.DEU.EU')                         # known: not again
+        self.assertEqual(self.db.get_PRmail('MD2XYZ-5'), 'MD2XYZ-5@MD1BBS.#BAY.DEU.EU')
+        self.db.get_entry('MD2XYZ-5', add_new=False).PRmail = 'MD2XYZ@MD3BBS.#OLD.DEU.EU'   # old SSID value
+        self.assertEqual(self.db.get_PRmail('MD2XYZ-5'), 'MD2XYZ@MD3BBS.#OLD.DEU.EU')     # exact entry first
+        self.db.update('MD2XYZ', {'qth': 'Ort', 'loc': 'JO62QM'}, 'U')
+        self.assertEqual((self.db.get_qth('MD2XYZ-5'), self.db.get_locator('MD2XYZ-5')), ('Ort', 'JO62QM'))
+
+    def test_long_address_refused_not_cut(self):
+        """ SECURITY>USERDB-1 MUSS-2: a cut routing address would send mail to the wrong place. """
+        ok = 'MD1ABC@MD1BBS.#AAA.#BBB.#CCC.BAY.DEU.EU'
+        self.assertEqual(self.db.update('MD1ABC', {'home_bbs': ok}, 'F'), ['home_bbs'])
+        long_addr = 'MD1ABC@MD1BBS.#' + 'A' * 50 + '.DEU.EU'
+        self.assertGreater(len(long_addr), 64)
+        self.assertEqual(self.db.update('MD1ABC', {'home_bbs': long_addr, 'http': 'https://' + 'x' * 90}, 'U'), [])
+        self.assertEqual(self.db.get_PRmail('MD1ABC'), ok)
+        self.assertEqual(self.db.update('MD1ABC', {'qth': 'Q' * 50}, 'U'), ['qth'])        # plain text: cut
+        self.assertEqual(self.db.get_qth('MD1ABC'), 'Q' * 40)
+
+    def test_last_edit_only_for_own_edits(self):
+        ent = self.db.get_entry('MD1ABC', add_new=False)
+        ent.last_edit = 'vorher'
+        self.db.update('MD1ABC', {'qth': 'Ort'}, 'R', origin='MD1BBS')
+        self.assertEqual(ent.last_edit, 'vorher')
+        self.db.update('MD1ABC', {'qth': 'Neu'}, 'U')
+        self.assertNotEqual(ent.last_edit, 'vorher')
+
     def test_meta_is_local_and_not_copied(self):
         from UserDB.UserDBmain import LOCAL_ONLY_FIELDS
         self.assertTrue({'meta', 'rev'} <= LOCAL_ONLY_FIELDS)
