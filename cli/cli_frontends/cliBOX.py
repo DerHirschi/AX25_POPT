@@ -8,7 +8,7 @@ from bbs.bbs_constant import GET_MSG_STRUC, CNTRL_Z
 from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
 from bbs.bbs_status import format_cli as format_status_cli
-from bbs.bbs_submit import end_of_text, split_address
+from bbs.bbs_submit import end_of_text, is_abort, split_address
 from cfg.constant import BBS_SW_ID, LANG_IND, CLI_TYP_BOX
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
@@ -344,6 +344,17 @@ class BoxCLI(DefaultCLI):
             except Exception as ex:     # the registration must go on; the entry is stored anyway
                 logger.warning(self._logTag + f"UserDB note_local_edit: {ex!r}")
 
+    def _abort_msg(self):
+        """ U3: '/ABORT' while writing (like FBB): nothing is sent or stored, one log line """
+        receiver = self._out_msg.get('receiver', '')
+        BBS_LOG.info(self._logTag + f"{self._to_call}: mail to {receiver} aborted while writing (/ABORT)")
+        self._send_msg_state = 0
+        self._input = b''
+        self._out_msg = GET_MSG_STRUC()
+        self.change_cli_state(1)
+        self.send_output(self._getTabStr_CLI('box_cmd_sp_abort_msg').format(receiver) + self.get_ts_prompt(),
+                         env_vars=False)
+
     def _partner_typed_text(self) -> bool:
         """ The first input of a forward partner is text, not a SID: a human calls under the partner's call """
         if self._input_has_bbs_sid():
@@ -658,6 +669,8 @@ class BoxCLI(DefaultCLI):
                     msg_lines = [line]
                     break
 
+                if is_abort(line):
+                    return self._abort_msg()
                 # '/EX' in any case and Ctrl-Z end the text like in FBB/OpenBCM; the text before is kept
                 eom_found, keep = end_of_text(line)
                 msg += keep

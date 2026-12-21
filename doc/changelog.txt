@@ -150,6 +150,8 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Beim Schreiben einer Mail bricht eine Zeile '/ABORT' (Groß/klein egal) ab wie bei FBB: Die Mail wird
+  weder gesendet noch gespeichert, es geht zurück zum Prompt.
 - BBS: Wer an der Box Forward-Partner ist, entscheidet nur noch die Partnerliste (bzw. eine als BBS-Verbindung
   markierte Verbindung), nicht mehr der in der UserDB gespeicherte Stationstyp. Wer dort als NODE, BBS oder
   Digi geführt ist (z. B. weil sein Rufzeichen in Mail-Köpfen als BBS auftauchte), bekommt als Mensch wieder

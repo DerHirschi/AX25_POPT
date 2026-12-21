@@ -126,6 +126,14 @@ def end_of_text(line: bytes) -> tuple:
     return False, line
 
 
+def is_abort(line: bytes) -> bool:
+    """ Prompt (U3, DEV-Koordination 22.12., like FBB): a complete line '/ABORT' in any case, also with spaces
+        around, throws the mail away while it is written. A line without its end is never '/ABORT'. """
+    line = bytes(line or b'')
+    content = line.rstrip(b'\r\n')
+    return content != line and content.strip().upper() == b'/ABORT'
+
+
 def cut_at_end(body: bytes) -> bytes:
     """ The text up to the first end mark (end_of_text), line ends as typed """
     parts = _LINE_SPLIT.split(bytes(body or b''))
