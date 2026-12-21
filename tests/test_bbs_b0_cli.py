@@ -213,14 +213,20 @@ class TestPromptEndMarks(unittest.TestCase):
                             ((b'one\r\n/eX\r\n',), b'one\r\n'),
                             ((b'one\rtw\x1a\r',), b'one\rtw'),
                             ((b'one\r\x1a\r',), b'one\r'),
-                            ((b'one\rtwo\x1a',), b'one\rtwo')):
+                            ((b'one\rtwo\x1a',), b'one\rtwo'),
+                            # B5 (DEV-Plan-Wizard): the frame border lies inside a line
+                            ((b'one\r/EX', b'\r'), b'one\r'),
+                            ((b'one\r/e', b'x\r'), b'one\r'),
+                            ((b'one\rtw', b'o\r/EX\r'), b'one\rtwo\r'),
+                            ((b'one\rtw', b'o\x1a'), b'one\rtwo')):
             _c, got = self._send(*chunks)
             self.assertEqual([m['msg'] for m in got], [msg], chunks)
 
     def test_no_end_yet(self):
         c, got = self._send(b'one\r/EXIT\r', b'/EX')
         self.assertEqual((got, c._send_msg_state), ([], 1))
-        self.assertEqual(c._out_msg['msg'], b'one\r/EXIT\r/EX')
+        # a line without its end is held back, not taken into the text yet (B5)
+        self.assertEqual((c._out_msg['msg'], c._input), (b'one\r/EXIT\r', b'/EX'))
 
 
 if __name__ == '__main__':

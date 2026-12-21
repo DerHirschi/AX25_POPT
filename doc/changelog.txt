@@ -132,6 +132,8 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Kommt '/EX' oder eine Textzeile über zwei Funkrahmen verteilt an (z. B. '/EX' und das Zeilenende
+  getrennt), endet die Mail jetzt trotzdem richtig. Vorher landete '/EX' im Text und die Eingabe hing.
 - BBS: Datenschutz: Ein Telnet-Gast ohne Login nennt sein Rufzeichen nur. Er sieht an der Box weder die Zahl
   neuer persönlicher Mails dieses Rufzeichens noch kann er sie auflisten, lesen, löschen oder als gelesen
   markieren; Bulletins bleiben sichtbar. Nach einem BBS-Login mit Passwort gilt das Rufzeichen als bewiesen.

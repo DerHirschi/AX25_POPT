@@ -4,7 +4,7 @@ from datetime import datetime
 from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
 from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
-from bbs.bbs_constant import GET_MSG_STRUC
+from bbs.bbs_constant import GET_MSG_STRUC, CNTRL_Z
 from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
 from bbs.bbs_status import format_cli as format_status_cli
@@ -634,6 +634,10 @@ class BoxCLI(DefaultCLI):
                 msg_lines = msg_lines[1:]
                 if msg_lines:
                     line += eol
+                elif CNTRL_Z not in line:
+                    # B5: a line without its end waits for the rest (the next frame may bring '\r' after '/EX')
+                    msg_lines = [line]
+                    break
 
                 # '/EX' in any case and Ctrl-Z end the text like in FBB/OpenBCM; the text before is kept
                 eom_found, keep = end_of_text(line)
