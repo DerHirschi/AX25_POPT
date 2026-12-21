@@ -627,6 +627,8 @@ class FilesTab(TabBase):
                                                fmt_duration(time.time() - fetch.started))
             if fetch.masked:
                 text += ' ' + tr('prpa_logs_masked').format(fetch.masked)
+            if fetch.cut_lines:
+                text += ' ' + tr('prpa_logs_cut').format(fetch.cut_lines)
             if fetch.changed or fetch.truncated:
                 text += ' ' + tr('prpa_logs_partial')
             self._logs_state.configure(text=text, style='PRPReady.TLabel')

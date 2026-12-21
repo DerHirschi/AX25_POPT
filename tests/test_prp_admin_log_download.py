@@ -106,6 +106,11 @@ class TestNamesAndHelpers(unittest.TestCase):
         self.assertIn(b'password=***', out)
         self.assertIn(b'no secret here: port=8093 call=MD2XYZ\n', out)
 
+    def test_scrub_pw_as_own_word(self):
+        out, n = scrub_secrets(b'PW: geheim1 sys_pw=geheim2 pw="g 3" pwr=5 mpw=x\n')
+        self.assertEqual(n, 3)
+        self.assertEqual(out, b'PW: *** sys_pw=*** pw=*** pwr=5 mpw=x\n')
+
     def test_scrub_is_not_quadratic(self):
         line = b'a-' * 8000 + b'\n'
         t0 = time.monotonic()
@@ -283,13 +288,54 @@ class TestServerFetch(_LogDir):
         self.assertEqual(got, data.replace(b'geheim99', b'***'))
 
     def test_long_line_is_cut_not_stuck(self):
-        self.write('popt.log', b'x' * (DL_RANGE_MAX + 10) + b'\n')
+        """ SECURITY>PRP-16 SOLL-1: the start of an overlong line is sent, the rest skipped, next behind it """
+        self.write('popt.log', b'x' * (DL_RANGE_MAX + 100000) + b'\nnext line\n')
         res, text = call(make_module(), op='fetch', f='popt.log', off=0)
-        self.assertEqual(res['n'], DL_RANGE_MAX)
+        self.assertTrue(res['cut'])
+        self.assertEqual(text, b'x' * DL_RANGE_MAX)
+        self.assertEqual(res['next'], DL_RANGE_MAX + 100001)
+        self.assertEqual(res['n'], res['next'])
         self.assertFalse(res['eof'])
         res, text = call(make_module(), op='fetch', f='popt.log', off=res['next'])
         self.assertTrue(res['eof'])
-        self.assertEqual(text, b'x' * 10 + b'\n')
+        self.assertFalse(res['cut'])
+        self.assertEqual(text, b'next line\n')
+
+    def test_offset_inside_a_line_refused(self):
+        """ SECURITY>PRP-16 MUSS-1: no offset inside a line - otherwise 'word=Geheim123' without the key """
+        line = b'2026-12-21 INFO login password=Geheim123 PW: geheim9 sys_pw=geheim8 ok\n'
+        data = b'first line\n' + line + b'last\n'
+        self.write('popt.log', data)
+        starts = {0, len(b'first line\n'), len(b'first line\n') + len(line), len(data)}
+        for off in range(len(data) + 1):
+            with self.subTest(off=off):
+                if off in starts:
+                    res, text = call(make_module(), op='fetch', f='popt.log', off=off)
+                    self.assertEqual(res['status'], 'ok')
+                else:
+                    with self.assertLogs(prpAdminMod_log.logger, logging.WARNING):
+                        res, text = call(make_module(), op='fetch', f='popt.log', off=off)
+                    self.assertEqual(res, {'status': 'error', 'reason': 'off: line start'})
+                for secret in (b'Geheim123', b'geheim9', b'geheim8'):
+                    self.assertNotIn(secret, text)
+
+    def test_secret_at_the_range_border_of_a_long_line(self):
+        """ SECURITY>PRP-16 SOLL-1: 20 KiB line, secret across the 16 KiB border - no plain text in any range """
+        line = b'a' * (DL_RANGE_MAX - 5) + b'password=Geheim123' + b'b' * 4000 + b'\n'
+        self.write('popt.log', line + b'tail token=tok77\n')
+        off, got = 0, []
+        while True:
+            res, text = call(make_module(), op='fetch', f='popt.log', off=off)
+            self.assertEqual(res['status'], 'ok')
+            got.append(text)
+            off = res['next']
+            if res['eof']:
+                break
+        joined = b''.join(got)
+        self.assertNotIn(b'Geheim123', joined)
+        self.assertNotIn(b'eheim', joined)
+        self.assertNotIn(b'tok77', joined)
+        self.assertEqual(got[-1], b'tail token=***\n')
 
 
 class TestCompressed(unittest.TestCase):
@@ -479,6 +525,28 @@ class TestClientFetch(_LogDir):
         self.assertEqual(fetch.state, ST_DONE)
         self.assertEqual(fetch.changed, ['popt.log'])
         self.assertTrue(os.path.exists(os.path.join(fetch.dir, 'popt.log')))
+
+    def test_rotated_to_a_longer_file_is_changed_not_failed(self):
+        path = self.write('popt.log', log_text(900))
+        client = _FakeClient(make_module())
+        fetch = LogFetch(client, self.dest, 'MD1ABC').start()
+        client.run(limit=2)
+        with open(path, 'wb') as fh:
+            fh.write(b'y' * 70000)                          # offset now inside one long line
+        with self.assertLogs(prpAdminMod_log.logger, logging.WARNING):
+            client.run()
+        self.assertEqual(fetch.state, ST_DONE)
+        self.assertEqual(fetch.changed, ['popt.log'])
+
+    def test_cut_lines_are_counted(self):
+        self.write('popt.log', b'z' * (DL_RANGE_MAX + 50) + b'\nok\n')
+        client = _FakeClient(make_module())
+        fetch = LogFetch(client, self.dest, 'MD1ABC').start()
+        client.run()
+        self.assertEqual(fetch.state, ST_DONE)
+        self.assertEqual(fetch.cut_lines, 1)
+        with open(os.path.join(fetch.dir, 'popt.log'), 'rb') as fh:
+            self.assertEqual(fh.read(), b'z' * DL_RANGE_MAX + b'\nok\n')
 
     def test_stop(self):
         self.write('popt.log', log_text(900))

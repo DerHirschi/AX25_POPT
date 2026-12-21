@@ -528,6 +528,7 @@ Neu:
   - Was: nur Logdateien direkt im Logordner (*.log und *.log.<Zahl>). Keine Unterordner, keine Verknüpfungen,
     keine Debug-Pakete (*.zip), keine Konfiguration oder Benutzerdaten.
   - Geheime Werte in den Zeilen (Passwort, Token, Schlüssel) ersetzt die Gegenstation vor dem Senden durch ***.
+  - Eine Zeile über 16 kB kommt nur mit ihrem Anfang; die Zahl solcher Zeilen steht am Ende da.
 - Statistik: Neuer Bereich "APRS" mit den Wetterstationen (Temperatur, Luftdruck, Wind und Böen, Regen,
   Luftfeuchte je Station, Liste der Stationen mit den letzten Werten). Lücken bleiben Lücken; Wind in km/h bzw.
   nach der Einheiten-Einstellung.

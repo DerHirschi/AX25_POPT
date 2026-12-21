@@ -32,10 +32,13 @@ DL_FILES_MAX    = 500           # entries of one 'files' answer
 # The log writers mask passwords already (cli_cmd_log); this is the second line. The match starts at the key
 # word (whatever stands before it, 'prp_password' too), no open prefix: a line like 'a-a-a-...' from a remote
 # station must not make the regex quadratic.
+# 'pw' alone only as its own word ('PW:', 'sys_pw='), not inside 'pwr' or 'mpw'.
 _SECRET_RE = re.compile(
-    rb'(?i)((?:passw(?:or[dt])?|passwd|secret|token|api_?key|pw_hash|pwhash|priv_?key)[A-Za-z0-9_-]{0,20})'
+    rb'(?i)((?:passw(?:or[dt])?|passwd|secret|token|api_?key|pw_hash|pwhash|priv_?key)[A-Za-z0-9_-]{0,20}'
+    rb'|(?<![A-Za-z0-9])pw(?![A-Za-z0-9]))'
     rb'(["\']?\s*[=:]\s*)("[^"\r\n]*"|\'[^\'\r\n]*\'|[^\s,;)\]}]+)')
 SECRET_MASK     = b'***'
+SKIP_READ       = 64 * 1024     # reading ahead to the end of a cut line
 
 
 def is_log_name(name) -> bool:
@@ -176,10 +179,12 @@ class AdminLogModule(PRPAdminModuleBase):
 
     def _handle_dl_fetch(self, req):
         """
-        {f: name, off, len} -> ({f, off, n, next, size, mtime, crc32, eof, masked}, text)
-        Whole lines only (a range ends after the last newline, a line longer than a range is cut), so a
-        secret is never split; next = off of the following range (n raw bytes read). The text has the
-        secret values masked, crc32 is of the text sent.
+        {f: name, off, len} -> ({f, off, n, next, size, mtime, crc32, eof, masked, cut}, text)
+        Every range starts at a line start and ends after a newline, so a secret is never split and the
+        masking always sees the key word (SECURITY>PRP-16 MUSS-1): off must be 0 or follow a newline - checked
+        on the file, not taken from the client. A line longer than a range is cut (SOLL-1): its first
+        len bytes are sent (masked), the rest up to its newline is skipped, cut=True, next behind the line.
+        n = raw bytes covered (next - off). Only the end of the file may be an unfinished line.
         """
         name = str(req.get('f', ''))
         full = self._dl_path(name)
@@ -188,9 +193,11 @@ class AdminLogModule(PRPAdminModuleBase):
             return self._dl_error('not a log file')
         off = req.get('off', 0)
         length = req.get('len', DL_RANGE_MAX)
-        if not isinstance(off, int) or not isinstance(length, int) or isinstance(off, bool) or off < 0:
+        if (not isinstance(off, int) or not isinstance(length, int) or isinstance(off, bool)
+                or isinstance(length, bool) or off < 0):
             return self._dl_error('off/len: integers')
         length = max(1, min(length, DL_RANGE_MAX))
+        cut = False
         try:
             # O_NOFOLLOW + fstat: a file swapped for a symlink after the check is not followed (no TOCTOU)
             fd = os.open(full, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0))
@@ -198,25 +205,46 @@ class AdminLogModule(PRPAdminModuleBase):
                 st = os.fstat(fh.fileno())
                 if not stat.S_ISREG(st.st_mode):
                     raise OSError('not a regular file')
-                # off behind the end: the log was rotated (a new, shorter file under the name) - an empty
-                # answer with the size tells the client so
-                fh.seek(off)
-                data = fh.read(length) if off <= st.st_size else b''
+                size = int(st.st_size)
+                if off > size:
+                    # behind the end: the log was rotated (a new, shorter file under the name) - an empty
+                    # answer with the size tells the client so
+                    data, nxt = b'', off
+                else:
+                    if off > 0:
+                        fh.seek(off - 1)
+                        if fh.read(1) != b'\n':
+                            logger.warning(f"AdminLog [{self._uid}]: log {name}: offset {off} is no line start, "
+                                           f"refused")
+                            return self._dl_error('off: line start')
+                    fh.seek(off)
+                    data = fh.read(length)
+                    nxt = off + len(data)
+                    if nxt < size:
+                        end = data.rfind(b'\n') + 1
+                        if end:
+                            data, nxt = data[:end], off + end
+                        else:
+                            # one line longer than a range: send its start, skip the rest of it
+                            cut = True
+                            while nxt < size:
+                                chunk = fh.read(SKIP_READ)
+                                if not chunk:
+                                    break
+                                pos = chunk.find(b'\n')
+                                if pos >= 0:
+                                    nxt += pos + 1
+                                    break
+                                nxt += len(chunk)
         except OSError as ex:
             logger.warning(f"AdminLog [{self._uid}]: log {name} not readable ({type(ex).__name__})")
             return self._dl_error('log file not readable')
-        eof = off + len(data) >= st.st_size
-        if not eof:
-            cut = data.rfind(b'\n') + 1
-            if cut:
-                data = data[:cut]
-        nxt = off + len(data)
         text, masked = scrub_secrets(data)
         if masked:
             logger.info(f"AdminLog [{self._uid}]: log {name}: {masked} secret value(s) masked in the download")
-        return ({'status': 'ok', 'f': name, 'off': off, 'n': len(data), 'next': nxt, 'size': int(st.st_size),
+        return ({'status': 'ok', 'f': name, 'off': off, 'n': nxt - off, 'next': nxt, 'size': size,
                  'mtime': int(st.st_mtime), 'crc32': format(zlib.crc32(text) & 0xFFFFFFFF, '08x'),
-                 'eof': nxt >= st.st_size, 'masked': masked}, text)
+                 'eof': nxt >= size, 'masked': masked, 'cut': cut}, text)
 
     def _handle_get(self, req):
         if self._v2:

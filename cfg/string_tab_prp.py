@@ -378,6 +378,8 @@ STR_TABLE_PRP.update({
                                   'Dateien als eine Liste fasst (dann mit „ab Datum“ erneut holen).',
                                   'Not complete: a log was rotated meanwhile, or there were more files than '
                                   'one list holds (fetch again with "since").'),
+    'prpa_logs_cut':           _L('{} überlange Zeilen (über 16 kB) kamen nur mit ihrem Anfang.',
+                                  '{} overlong lines (over 16 kB) came with their start only.'),
     'prpa_logs_stopped':       _L('Logs holen abgebrochen. {} Dateien liegen in {}.',
                                   'Fetching logs stopped. {} files are in {}.'),
     'prpa_files_crc':          _L('Teil {} beschädigt angekommen. Download abgebrochen, bitte neu starten.',
@@ -796,6 +798,16 @@ _TR_PRPA = {
         '(завантажити знову з «з дати»).',
         'Incompleto: un registro se rotó entretanto, o había más archivos de los que caben en una lista '
         '(descargar de nuevo con "desde").'),
+    'prpa_logs_cut': (
+        '{} te lange regels (meer dan 16 kB) kwamen alleen met hun begin.',
+        '{} lignes trop longues (plus de 16 ko) ne sont arrivées que par leur début.',
+        '{} příliš dlouhých řádků (přes 16 kB) přišlo jen se začátkem.',
+        '{} zbyt długich wierszy (ponad 16 kB) przyszło tylko z początkiem.',
+        '{} linhas demasiado longas (mais de 16 kB) vieram só com o início.',
+        '{} righe troppo lunghe (oltre 16 kB) sono arrivate solo con l\'inizio.',
+        '{} слишком длинных строк (более 16 кБ) пришли только с началом.',
+        '{} задовгих рядків (понад 16 кБ) прийшли лише з початком.',
+        '{} líneas demasiado largas (más de 16 kB) llegaron solo con su comienzo.'),
     'prpa_logs_stopped': (
         'Logs ophalen afgebroken. {} bestanden staan in {}.',
         'Récupération des journaux arrêtée. {} fichiers sont dans {}.',

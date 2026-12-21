@@ -63,6 +63,7 @@ class LogFetch:
         self.text       = 0         # bytes of log text received (after masking)
         self.wire       = 0         # bytes of the answers on the link
         self.masked     = 0         # secret values the remote station masked
+        self.cut_lines  = 0         # lines longer than a range: only their start came (remote 'cut')
         self.total      = 0         # listed bytes
         self.started    = time.time()
         self.job        = None
@@ -165,11 +166,17 @@ class LogFetch:
     def _on_range(self, job):
         if not self.active or job.state == 'cancelled':
             return
+        name, size, _mtime = self.files[self.idx]
+        if not job.ok and 'line start' in self._reason(job):
+            # the file under the name changed (rotated, longer again): keep what was read
+            self.changed.append(name)
+            self.total -= size - min(size, self.off)
+            self._next_file()
+            return
         if not job.ok:
             self._fail(self._reason(job))
             return
         r = job.result
-        name, size, _mtime = self.files[self.idx]
         text = r.get(RAW_KEY, b'') or b''
         try:
             n, nxt, rsize = int(r.get('n', -1)), int(r.get('next', -1)), int(r.get('size', -1))
@@ -180,7 +187,8 @@ class LogFetch:
             self._fail(f'{name}: range {self.off} damaged')
             return
         try:
-            self._fh.write(text)
+            # a cut line (only its start came): end it, so the next line does not stick to it
+            self._fh.write(text + b'\n' if r.get('cut') and not text.endswith(b'\n') else text)
         except OSError as ex:
             self._fail(f'{name}: {ex.strerror or ex}')
             return
@@ -188,6 +196,7 @@ class LogFetch:
         self.text += len(text)
         self.wire += int(job.rx_total or 0)
         self.masked += int(r.get('masked') or 0)
+        self.cut_lines += 1 if r.get('cut') else 0
         self.off = nxt
         if rsize < self.off or (rsize < size and self.off < size):
             # rotated while fetching: the name is a new file now - keep what was read
