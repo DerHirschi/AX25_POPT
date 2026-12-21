@@ -11,21 +11,35 @@ check_text(subject, body, max_bytes) -> (subject, body, text_key, args)
 
 Writing (new_msg, forward) is BBS.submit_user_msg in bbs_main; this module has no state and no Tk.
 """
+import re
+
 from bbs.bbs_constant import CNTRL_Z, CR, LF
 from fnc.ax25_fnc import validate_ax25Call
 
 SUBJECT_MAX = 79
+ADDRESS_MAX = 40                # SECURITY>BBS-10 MUSS-2: the whole hierarchical address
+# strict ASCII on top of validate_ax25Call (that one lets non-ASCII capitals through and raises on 'A-1-2')
+CALL_RE = re.compile(r'[A-Z0-9]{2,6}(-(1[0-5]|[0-9]))?')
+ADDRESS_RE = re.compile(r'[A-Z0-9.#-]{1,%d}' % ADDRESS_MAX)
+_CTRL = {i for i in range(32)} | {0x7F}
 WEB_MAX_BYTES = 32768           # WEB>BBS-6 b): the web passes this, the prompt None (no limit, as before)
 
 ROUTE_LOCAL, ROUTE_FWD = 'local', 'fwd'
 
 
 def split_address(text: str) -> tuple:
-    """ 'call @ bbs.addr' (spaces anywhere) -> (CALL, BBS.ADDR or '') like the prompt (B7) """
-    parts = str(text or '').replace(' ', '').split('@')
+    """ 'call @ bbs.addr' (spaces anywhere) -> (CALL, BBS.ADDR or '') like the prompt (B7). A second '@' stays
+        in the address, so check_address refuses it (it used to be dropped silently). """
+    parts = str(text or '').replace(' ', '').split('@', 1)
     call = parts[0].upper()
     bbs_addr = parts[1].upper() if len(parts) > 1 else ''
     return call, bbs_addr
+
+
+def is_call(call: str) -> bool:
+    """ full call incl. SSID 0-15, ASCII only """
+    call = str(call or '')
+    return bool(CALL_RE.fullmatch(call)) and validate_ax25Call(call)
 
 
 def _result(ok, receiver='', recipient_bbs='', route='', text_key='', args=()):
@@ -46,9 +60,12 @@ def check_address(typ: str, call: str, bbs_addr: str = '', own_call: str = '', u
     call = str(call or '').upper()
     bbs_addr = str(bbs_addr or '').upper()
     bbs_call = bbs_addr.split('.')[0].upper() if bbs_addr else ''
-    if not validate_ax25Call(call):
+    if not is_call(call):
         return _result(False, text_key='bbs_err_invalid_call', args=(call,))
-    if bbs_call and not validate_ax25Call(bbs_call):
+    if bbs_addr and not ADDRESS_RE.fullmatch(bbs_addr):
+        # SECURITY>BBS-10 MUSS-2: the whole address goes into the forward header (S line, FA proposal)
+        return _result(False, text_key='bbs_err_address', args=(bbs_addr[:ADDRESS_MAX],))
+    if bbs_call and not is_call(bbs_call):
         return _result(False, text_key='bbs_err_invalid_bbs_call', args=(bbs_call,))
     if typ == 'B':
         if not bbs_addr or bbs_addr in (local_dist or ()) or call in (local_theme or ()):
@@ -86,7 +103,11 @@ def check_text(subject, body, max_bytes=None, normalize=False) -> tuple:
         keeps its text as typed. Subject: cut to 79 characters, never stripped (like the prompt). """
     if isinstance(subject, (bytes, bytearray)):
         subject = bytes(subject).decode('utf-8', 'ignore')
-    subject = str(subject or '').replace('\r', ' ').replace('\n', ' ')[:SUBJECT_MAX]
+    subject = str(subject or '')
+    if normalize and any(ord(c) in _CTRL for c in subject):
+        # SECURITY>BBS-10 MUSS-1: a Ctrl-Z in the subject ends the mail early in the forward (web: refused)
+        return '', b'', 'bbs_err_subject_ctrl', ()
+    subject = ''.join(' ' if ord(c) in _CTRL else c for c in subject)[:SUBJECT_MAX]
     if not subject:
         return subject, b'', 'bbs_err_no_subject', ()
     if isinstance(body, str):
@@ -99,4 +120,7 @@ def check_text(subject, body, max_bytes=None, normalize=False) -> tuple:
     for n, line in enumerate(_lines(body), 1):
         if CNTRL_Z in line or line.strip().upper() == b'/EX':
             return subject, b'', 'bbs_err_text_eom', (n,)
+        if normalize and any(b in _CTRL and b != 9 for b in line):
+            # SECURITY>BBS-10 2): web text without control characters other than CR, LF and TAB
+            return subject, b'', 'bbs_err_text_ctrl', (n,)
     return subject, body, '', ()

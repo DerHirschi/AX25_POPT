@@ -53,7 +53,6 @@ from cfg.popt_config import POPT_CFG
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
-from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import format_number, find_eol, get_strTab
 
 
@@ -965,9 +964,11 @@ class BBS:
     def submit_user_msg(self, sender: str, typ: str, to: str, at: str, subject, body,
                         max_bytes=submit.WEB_MAX_BYTES, sync: bool = False) -> dict:
         """ Web (any thread): address check, text check, store; the forward follows within 2 s (main_cron).
-            sender = the logged-in call (the caller makes sure). -> dict(ok, mid, bid, fwd_bbs, queued, text_key,
-            args); nothing is stored when ok is False before the store. """
-        if not validate_ax25Call(str(sender or '').upper().split('-')[0]):
+            sender = the logged-in call; callers must never take it from user input (SECURITY>BBS-10, the BBS
+            trusts the caller and checks only the form: full call incl. SSID).
+            -> dict(ok, mid, bid, fwd_bbs, queued, text_key, args); nothing is stored when ok is False before
+            the store. """
+        if not submit.is_call(str(sender or '').upper()):
             return self._submit_res(False, text_key='bbs_err_invalid_call', args=(sender,))
         addr = self.check_address(typ, to, at)
         if not addr['ok']:

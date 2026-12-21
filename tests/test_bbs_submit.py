@@ -48,7 +48,8 @@ class TestAddress(unittest.TestCase):
 
     def test_errors(self):
         self.assertEqual(chk('P', 'MD!X')['text_key'], 'bbs_err_invalid_call')
-        self.assertEqual(chk('P', 'MD8USR@X!')['text_key'], 'bbs_err_invalid_bbs_call')
+        self.assertEqual(chk('P', 'MD8USR@X!')['text_key'], 'bbs_err_address')
+        self.assertEqual(chk('P', 'MD8USR@X.#AB.DEU.EU')['text_key'], 'bbs_err_invalid_bbs_call')
         self.assertEqual(chk('P', 'MD8USR@MD9BBS')['text_key'], 'box_error_invalid_dist')
         self.assertEqual(chk('X', 'MD8USR')['text_key'], 'bbs_err_msg_type')
         r = sub.check_address('P', 'MD8USR', '', 'MD1BBS', None)
@@ -85,9 +86,41 @@ class TestText(unittest.TestCase):
         self.assertEqual(sub.check_text('S', 'ä')[1], 'ä'.encode())
 
     def test_texts(self):
-        for key in ('bbs_err_invalid_call', 'bbs_err_invalid_bbs_call', 'bbs_err_msg_type', 'bbs_err_no_user_db',
+        for key in ('bbs_err_address', 'bbs_err_subject_ctrl', 'bbs_err_text_ctrl',
+                    'bbs_err_invalid_call', 'bbs_err_invalid_bbs_call', 'bbs_err_msg_type', 'bbs_err_no_user_db',
                     'bbs_err_no_subject', 'bbs_err_text_long', 'bbs_err_text_eom', 'bbs_err_store', 'bbs_err_fwd'):
             self.assertIn(key, _DE_EN)
+
+
+class TestSecurity(unittest.TestCase):
+    """ SECURITY>BBS-10: MUSS-1 subject, MUSS-2 whole address, MUSS-3 full sender call; web text without
+        control characters """
+    def test_must1_subject_control_chars(self):
+        for subj in ('a\x1ab', 'a\x00b', 'a\x1bb', 'a\x7fb'):
+            self.assertEqual(sub.check_text(subj, b'x', normalize=True)[2], 'bbs_err_subject_ctrl', repr(subj))
+            self.assertEqual(sub.check_text(subj, b'x')[0], 'a b', repr(subj))          # prompt: replaced
+        self.assertEqual(sub.check_text('Grüße\tx', b'x')[0], 'Grüße x')
+
+    def test_must2_whole_address(self):
+        for to in ('MD8USR@MD9BBS.#AB.DEU.EU@X', 'MD8USR@MD9BBS.#AB\x1a.DEU.EU', 'MD8USR@MD9BBS.#AB;RM.DEU.EU',
+                   'MD8USR@MD9BBS.' + 'A' * 40, 'MD8USR@MD9BBS.#ÄB.DEU.EU'):
+            r = chk('P', to)
+            self.assertEqual((r['ok'], r['text_key']), (False, 'bbs_err_address'), repr(to))
+        self.assertTrue(chk('P', 'MD8USR@MD9BBS.#AB.DEU.EU')['ok'])
+        self.assertEqual(chk('B', 'TEST@EU;X')['text_key'], 'bbs_err_address')
+        for to in ('MD8ÜSR', 'MD8USR-1-2', 'MD8USR-16', 'MD\x1aUSR'):
+            self.assertEqual(chk('P', to)['text_key'], 'bbs_err_invalid_call', repr(to))
+        self.assertEqual(chk('B', 'T\x00ST@EU')['text_key'], 'bbs_err_invalid_call')
+
+    def test_must3_full_sender(self):
+        self.assertTrue(sub.is_call('MD2USR-15'))
+        for bad in ('MD2USR-16', 'MD2USR-\x1a', 'MD2USR-1-2', 'MD2ÜSR', 'MD2USR-'):
+            self.assertFalse(sub.is_call(bad), repr(bad))
+
+    def test_web_text_control_chars(self):
+        self.assertEqual(sub.check_text('S', b'a\tb\r\nc', normalize=True)[2], '')
+        self.assertEqual(sub.check_text('S', b'a\r\nb\x07c', normalize=True)[2:], ('bbs_err_text_ctrl', (2,)))
+        self.assertEqual(sub.check_text('S', b'a\r\nb\x07c')[2], '')                       # prompt as before
 
 
 class TestBBS(unittest.TestCase):
@@ -122,7 +155,10 @@ class TestBBS(unittest.TestCase):
                           (('MD2USR', 'P', 'MD!X', '', 'S', b'a'), 'bbs_err_invalid_call'),
                           (('MD2USR', 'P', 'MD4FAR', '', '', b'a'), 'bbs_err_no_subject'),
                           (('MD2USR', 'P', 'MD4FAR', '', 'S', b'a\r/EX\rb'), 'bbs_err_text_eom'),
-                          (('MD2USR', 'P', 'MD4FAR', '', 'S', b'x' * (sub.WEB_MAX_BYTES + 1)), 'bbs_err_text_long')):
+                          (('MD2USR', 'P', 'MD4FAR', '', 'S', b'x' * (sub.WEB_MAX_BYTES + 1)), 'bbs_err_text_long'),
+                          (('MD2USR-\x1a', 'P', 'MD4FAR', '', 'S', b'a'), 'bbs_err_invalid_call'),
+                          (('MD2USR', 'P', 'MD4FAR', '', 'S\x1a', b'a'), 'bbs_err_subject_ctrl'),
+                          (('MD2USR', 'P', 'MD8USR', 'MD9BBS.EU@X', 'S', b'a'), 'bbs_err_address')):
             r = self.bbs.submit_user_msg(*args)
             self.assertEqual((r['ok'], r['text_key']), (False, key), args)
         self.assertEqual(self.stored, [])

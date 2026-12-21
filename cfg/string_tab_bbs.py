@@ -308,6 +308,10 @@ _DE_EN = {
                          "line {}: '/EX' or Ctrl-Z would end the mail early in the forward. Please change it."),
     'bbs_err_store': ('Mail konnte nicht gespeichert werden. Bitte den Sysop verständigen.',
                       'The mail could not be stored. Please tell the sysop.'),
+    'bbs_err_address': ("ungültige Adresse (erlaubt: A–Z, 0–9, '.', '#', '-', höchstens 40 Zeichen): {}",
+                        "invalid address (allowed: A-Z, 0-9, '.', '#', '-', at most 40 characters): {}"),
+    'bbs_err_subject_ctrl': ('Betreff enthält Steuerzeichen', 'subject contains control characters'),
+    'bbs_err_text_ctrl': ('Zeile {}: Steuerzeichen im Text', 'line {}: control characters in the text'),
     'bbs_err_fwd': ('Mail gespeichert, aber kein Forward-Weg gefunden. Der Sysop ist informiert.',
                     'Mail stored, but no forward route found. The sysop has been told.'),
 }
