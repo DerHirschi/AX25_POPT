@@ -25,13 +25,12 @@ import time
 from datetime import datetime
 
 from cfg.logger_config import logger
+from cfg.notify_cfg import REPORT_TOPIC_DEFAULT as TOPIC_DEFAULT, clean_topic, normalize_report_cfg  # noqa: F401
 from core.notify.targets import mask_ips
 
 LINE_MAX    = 79
 SIZE_MAX    = 6144              # bytes; about 50 s forward on 1200 Bd
 SUBJECT_MAX = 79
-TOPIC_DEFAULT = 'POPTST'
-TOPIC_MAX   = 6                 # bulletin category (To field), FBB limit
 NOTE_MAX_LINES = 5
 REPORT_HOUR = 3                 # local time on the 1st
 CHECK_S     = 600.0             # how often the job looks whether a report is due
@@ -134,27 +133,7 @@ def bid(call: str, period: tuple) -> str:
     return f'PS{period[0] % 100:02d}{period[1]:02d}{base}'
 
 
-# ---------------------------------------------------------------- config
-def normalize_report_cfg(value) -> dict:
-    """ notify -> 'status_report' (cfg/notify_cfg.py keeps unknown keys; this is the strict view) """
-    value = value if isinstance(value, dict) else {}
-    topic = clean_topic(value.get('topic', TOPIC_DEFAULT)) or TOPIC_DEFAULT
-    note = value.get('note', '')
-    return {
-        'enabled': value.get('enabled') is True,
-        'topic':   topic,
-        'note':    note if isinstance(note, str) else '',
-    }
-
-
-def clean_topic(topic) -> str:
-    """ Bulletin category: A-Z/0-9, at most TOPIC_MAX; '' when nothing valid is left """
-    topic = str(topic or '').strip().upper()
-    if not topic or len(topic) > TOPIC_MAX or not topic.isalnum() or not topic.isascii():
-        return ''
-    return topic
-
-
+# ---------------------------------------------------------------- config (cfg/notify_cfg.py)
 def note_lines(note: str) -> list:
     out = []
     for line in str(note or '').replace('\r', '\n').split('\n'):
@@ -403,6 +382,19 @@ def guard(text: str) -> str:
 
 
 # ---------------------------------------------------------------- job (ticked by the notify hub)
+_current = None
+
+
+def set_current_job(job):
+    """ The job of the running PoPT (core/notify/__init__.create_notify), for the preview of the settings """
+    global _current
+    _current = job
+
+
+def current_job():
+    return _current
+
+
 class StatusReportJob:
     """ Builds and hands in the report once a month. tick() is cheap and never raises. """
 
@@ -456,10 +448,13 @@ class StatusReportJob:
         self._worker = threading.Thread(target=self.run, args=(period,), name='StatusReport', daemon=True)
         self._worker.start()
 
-    def build(self, period: tuple) -> tuple:
-        """ (subject, text) of a period, also for the preview """
-        cfg = self.cfg()
-        return render(collect(self._core, period, cfg['note']), self._lang())
+    def build(self, period: tuple, note: str = None) -> tuple:
+        """ (subject, text) of a period, also for the preview (note: the one of the form) """
+        note = self.cfg()['note'] if note is None else note
+        return render(collect(self._core, period, note), self._lang())
+
+    def preview_period(self) -> tuple:
+        return prev_month(datetime.fromtimestamp(self._clock()))
 
     def run(self, period: tuple) -> bool:
         cfg = self.cfg()

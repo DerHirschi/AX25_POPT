@@ -13,12 +13,15 @@ Rules (planung/HEADLESS/SKIZZE_GUI_BENACHRICHTIGUNGEN.md §5, §10):
   (Telegram) needs a confirmation (needs_confirm).
 * The test button works on the saved config only: locked while the form has changes.
 * Unknown keys (e.g. api_url of the tests) are kept.
+* Monthly report (PRIO 54, core/notify/status_report.py): switch, category and note in the form
+  ('report'); the preview builds the text from the running PoPT (report_preview, any thread but Tk).
 """
 import copy
 import re
 
 from cfg.log_helpers import safe_text
-from cfg.notify_cfg import CALL_MAX_LEN, CATEGORIES, CHAT_ID_RANGE, TELEGRAM_MAX_CHATS, WINDOW_RANGE, normalize_notify_cfg
+from cfg.notify_cfg import (CALL_MAX_LEN, CATEGORIES, CHAT_ID_RANGE, REPORT_NOTE_MAX, TELEGRAM_MAX_CHATS, WINDOW_RANGE,
+                            clean_topic, normalize_notify_cfg)
 from cfg.schema.notify import CATEGORY_TEXTS, ENTRIES, GROUPS
 
 KEEP = object()                 # collect(token=KEEP): the stored token stays
@@ -112,6 +115,7 @@ def form_from_cfg(notify_cfg: dict) -> dict:
             'commands': bool(tg.get('commands', TELEGRAM_DEFAULT['commands'])),
         },
         'pr_mail': {'call': str((cfg['targets'].get('pr_mail') or {}).get('call', '') or '')},
+        'report': dict(cfg['status_report']),
     }
 
 
@@ -216,7 +220,36 @@ def collect(notify_cfg: dict, form: dict, lang: int = 1, token=KEEP):
     pm = new['targets'].get('pr_mail')
     if pm is not None:
         _collect_pr_mail(pm, pm_form, lang, errors)
+    if 'report' in form:
+        _collect_report(new, form['report'], lang, errors)
     return normalize_notify_cfg(new), errors
+
+
+def _collect_report(new: dict, form: dict, lang: int, errors: list):
+    rep = new['status_report']
+    rep['enabled'] = bool(form.get('enabled'))
+    topic_in = str(form.get('topic', '') or '').strip()
+    topic = clean_topic(topic_in)
+    if topic_in and not topic:
+        errors.append(('notify.status_report.topic', 'notify_err_topic', (label('notify.status_report.topic', lang),)))
+    else:
+        rep['topic'] = topic or rep['topic']
+    note = str(form.get('note', '') or '').strip()
+    if len(note) > REPORT_NOTE_MAX:
+        errors.append(('notify.status_report.note', 'notify_err_note',
+                       (label('notify.status_report.note', lang), REPORT_NOTE_MAX)))
+    else:
+        rep['note'] = note
+
+
+def report_preview(note: str = None):
+    """ (subject, text) of the previous month from the running PoPT, or None without one. Slow (reads the
+    statistics of a month): call it outside the Tk thread. """
+    from core.notify import status_report
+    job = status_report.current_job()
+    if job is None:
+        return None
+    return job.build(job.preview_period(), note=note)
 
 
 def sysop_call() -> str:

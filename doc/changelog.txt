@@ -123,6 +123,14 @@ Neu:
   - Popup: Die Meldung erscheint in einem Fenster, das mit OK bestätigt wird. PoPT läuft dabei weiter. Mehrere
     Meldungen sammeln sich als Liste („OK“ für eine, „Alle OK“). Schließen über den Fensterrahmen legt das
     Fenster nur ab, die Meldungen bleiben. Ohne GUI (--nogui) fällt das Ziel weg; das Log sagt es beim Start.
+- Monatsbericht als Bulletin (ab Werk aus, Einstellungen > Benachrichtigungen > Monatsbericht): Am 1. des Monats
+  ab 03:00 legt PoPT einen Statusbericht des Vormonats als Bulletin in die eigene BBS (Rubrik einstellbar, Vorgabe
+  POPTST). Der Bericht wird nicht weitergeleitet. Er hat einen ASCII-Kopf und Tabellen, Zeilen bis 79 Zeichen, nur
+  7-Bit-ASCII, höchstens 6 KB. Inhalt sind nur öffentliche Zahlen: Funkports (Art, Baud, Frames, Last), Connects
+  auf Funkports, BBS-Summen, NET/ROM-Knoten und -Nachbarn wie in der Status-Bake, dazu ein kurzer Hinweis des
+  Sysops. IP-Ports, Adressen, Passwörter, Nutzer-Rufzeichen und Sicherheitszahlen kommen nie hinein. Jeder Monat
+  hat eine feste BID, ein Neustart erzeugt also kein zweites Bulletin. Der Knopf „Vorschau“ zeigt den Bericht,
+  ohne ihn zu senden. Unabhängig vom Hauptschalter der Benachrichtigungen.
 - Telegram (Stufe 1): Benachrichtigungen an erlaubte Chats und /status (Kurzbericht). Der Bot verbindet nur nach
   außen (kein offener Port). Einrichten ohne GUI: PoPT.py --notify-telegram CHAT_ID (fragt den Bot-Token ohne
   Echo; für Skripte --password-stdin), --notify on|off, --notify-test. Der Token steht nie im Log und wird nur

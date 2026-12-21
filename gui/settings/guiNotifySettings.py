@@ -7,11 +7,13 @@ Local only: no remote path writes this section. The bot token is never shown: on
 a new one is typed in a dialog with hidden input and taken over when saving.
 The test button works on the saved config: locked while there are changes.
 """
+import threading
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 from cfg.popt_config import POPT_CFG
-from gui.routing.common import Tooltip
+from gui.guiToplevelBase import set_popt_icon
+from gui.routing.common import Tooltip, theme_background, theme_foreground
 from gui.settings import notify_model as nm
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
@@ -19,6 +21,8 @@ from gui.settings.settings_base import SettingsTab
 WRAP = 760
 STATUS_POLL_MS = 1000           # after the test button: read hub.status() this often ...
 STATUS_POLLS = 15               # ... this many times (the hub sends in its own thread)
+PREVIEW_POLL_MS = 200           # the preview is built in a thread; the tab looks for the result this often
+NOTE_HEIGHT = 3
 TARGET_TITLES = {'log': 'Log', 'telegram': 'Telegram'}
 TARGET_TITLE_KEYS = {'pr_mail': 'notify_target_pr_mail', 'popup': 'notify_target_popup'}
 
@@ -41,6 +45,9 @@ class NotifySettings(SettingsTab):
         self._tooltips = []
         self._polls = 0
         self._poll_id = None           # after() id of the state query after the test button
+        self._preview_id = None        # after() id while the preview is being built
+        self._preview_out = None       # [result] filled by the preview thread
+        self._preview_win = None
         self._vars = {}
         self._build()
         self._show_token()
@@ -75,6 +82,7 @@ class NotifySettings(SettingsTab):
         side.columnconfigure(0, weight=1)
         self._build_telegram(side)
         self._build_pr_mail(side)
+        self._build_report(side)
 
         foot = ttk.Frame(self, padding=(10, 6))
         foot.pack(fill='x')
@@ -162,6 +170,113 @@ class NotifySettings(SettingsTab):
         ttk.Label(frame, text=self._get('notify_pr_mail_sysop').format(sysop), wraplength=260,
                   justify='left').grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
 
+    def _build_report(self, parent):
+        """ Monthly report (PRIO 54): independent of the master switch, off by default """
+        lang = self._lang
+        rep = self._form['report']
+        frame = ttk.LabelFrame(parent, text=nm.group_title('notify.status_report', lang), padding=(10, 6))
+        frame.grid(row=2, column=0, sticky='nsew', pady=(6, 0))
+        frame.columnconfigure(1, weight=1)
+        self._vars['report_on'] = tk.BooleanVar(self, value=rep['enabled'])
+        chk = ttk.Checkbutton(frame, text=nm.label('notify.status_report.enabled', lang),
+                              variable=self._vars['report_on'], command=self._changed)
+        chk.grid(row=0, column=0, columnspan=2, sticky='w')
+        self._tip(chk, nm.help_text('notify.status_report.enabled', lang))
+        ttk.Label(frame, text=nm.label('notify.status_report.topic', lang) + ':').grid(
+            row=1, column=0, sticky='w', pady=(4, 0))
+        self._vars['report_topic'] = tk.StringVar(self, value=rep['topic'])
+        ent = ttk.Entry(frame, textvariable=self._vars['report_topic'], width=8)
+        ent.grid(row=1, column=1, sticky='w', padx=(6, 0), pady=(4, 0))
+        self._tip(ent, nm.help_text('notify.status_report.topic', lang))
+        self._vars['report_topic'].trace_add('write', lambda *_a: self._changed())
+        lbl = ttk.Label(frame, text=nm.label('notify.status_report.note', lang) + ':')
+        lbl.grid(row=2, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        self._tip(lbl, nm.help_text('notify.status_report.note', lang))
+        self._note = tk.Text(frame, height=NOTE_HEIGHT, width=30, wrap='word', undo=True)
+        self._note.grid(row=3, column=0, columnspan=2, sticky='we')
+        self._note.insert('1.0', rep['note'])
+        self._note.edit_modified(False)
+        self._note.bind('<<Modified>>', self._on_note)
+        ttk.Label(frame, text=self._get('notify_report_hint'), wraplength=260, justify='left').grid(
+            row=4, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        self._preview_btn = ttk.Button(frame, text=self._get('notify_report_preview'), command=self._preview)
+        self._preview_btn.grid(row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
+
+    def _on_note(self, _event=None):
+        if self._note.edit_modified():
+            self._note.edit_modified(False)
+            self._changed()
+
+    def _note_text(self) -> str:
+        return self._note.get('1.0', 'end-1c').strip()
+
+    # ------------------------------------------------------------------ report preview
+    def _preview(self):
+        if self._preview_id is not None:
+            return                          # one preview at a time
+        self._preview_btn.state(['disabled'])
+        out = self._preview_out = []
+        note = self._note_text()
+
+        def work():
+            try:
+                out.append(nm.report_preview(note))
+            except Exception as ex:         # shown in the tab, nothing in the log (DEV-GUI)
+                out.append(ex)
+
+        threading.Thread(target=work, name='ReportPreview', daemon=True).start()
+        self._preview_id = self.after(PREVIEW_POLL_MS, self._preview_poll)
+
+    def _preview_poll(self):
+        self._preview_id = None
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        if not self._preview_out:
+            self._preview_id = self.after(PREVIEW_POLL_MS, self._preview_poll)
+            return
+        result = self._preview_out[0]
+        self._preview_btn.state(['!disabled'])
+        if not isinstance(result, tuple):
+            key = 'notify_report_no_core' if result is None else 'notify_report_failed'
+            messagebox.showinfo(self._get('notify_report_preview'), self._get(key), parent=self)
+            return
+        self._show_preview(*result)
+
+    def _show_preview(self, subject: str, text: str):
+        win = self._preview_win
+        try:
+            if win is None or not win.winfo_exists():
+                win = self._preview_win = tk.Toplevel(self)
+                win.transient(self.winfo_toplevel())
+                set_popt_icon(win)
+                win.title(self._get('notify_report_preview'))
+                frame = ttk.Frame(win, padding=6)
+                frame.pack(fill='both', expand=True)
+                win.subject = ttk.Label(frame)
+                win.subject.pack(fill='x')
+                body = ttk.Frame(frame)
+                body.pack(fill='both', expand=True, pady=(4, 0))
+                win.text = tk.Text(body, width=82, height=30, wrap='none', font='TkFixedFont',
+                                   background=theme_background(win), foreground=theme_foreground(win),
+                                   highlightthickness=0)
+                bar = ttk.Scrollbar(body, orient='vertical', command=win.text.yview)
+                win.text.configure(yscrollcommand=bar.set)
+                win.text.pack(side='left', fill='both', expand=True)
+                bar.pack(side='right', fill='y')
+                ttk.Button(frame, text='OK', command=win.destroy).pack(anchor='e', pady=(6, 0))
+            win.subject.configure(text=subject)
+            win.text.configure(state='normal')
+            win.text.delete('1.0', 'end')
+            win.text.insert('1.0', text)
+            win.text.configure(state='disabled')
+            win.deiconify()
+            win.lift()
+        except tk.TclError:                 # tab or window closed meanwhile
+            pass
+
     def _title(self, name: str) -> str:
         key = TARGET_TITLE_KEYS.get(name)
         return self._get(key) if key else TARGET_TITLES.get(name, name)
@@ -185,6 +300,8 @@ class NotifySettings(SettingsTab):
             'targets': targets,
             'telegram': {'chat_ids': self._vars['chat_ids'].get(), 'commands': bool(self._vars['commands'].get())},
             'pr_mail': {'call': self._vars['pr_call'].get()},
+            'report': {'enabled': bool(self._vars['report_on'].get()),
+                       'topic': self._vars['report_topic'].get().strip(), 'note': self._note_text()},
         }
 
     def _on_target(self, name, key):
@@ -297,6 +414,12 @@ class NotifySettings(SettingsTab):
 
     def destroy(self):
         self._cancel_poll()
+        if self._preview_id is not None:
+            try:
+                self.after_cancel(self._preview_id)
+            except tk.TclError:             # already run
+                pass
+            self._preview_id = None
         SettingsTab.destroy(self)
 
     def _show_states(self, status):
@@ -331,6 +454,11 @@ class NotifySettings(SettingsTab):
         self._vars['window_s'].set(self._form['window_s'])
         self._vars['chat_ids'].set(self._form['telegram']['chat_ids'])
         self._vars['pr_call'].set(self._form['pr_mail']['call'])
+        self._vars['report_topic'].set(self._form['report']['topic'])
+        if self._note_text() != self._form['report']['note']:
+            self._note.delete('1.0', 'end')
+            self._note.insert('1.0', self._form['report']['note'])
+            self._note.edit_modified(False)
         self._token = nm.KEEP
         self._show_token()
         self._refresh_test()

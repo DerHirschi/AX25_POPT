@@ -10,7 +10,10 @@ MQTT optional and off by default). Tk-free, standard library only.
       'details':    False,        # privacy: by default no foreign calls, no QSO/mail text
       'categories': {name: bool}, # which events are sent (CATEGORIES)
       'targets':    {name: {'enabled': bool, ...}},   # 'log'; 'telegram', 'pr_mail', 'popup' when set up
+      'status_report': {'enabled': False, 'topic': 'POPTST', 'note': ''},   # monthly bulletin (PRIO 54)
     }
+
+'status_report' does not depend on the master switch: it is its own feature (core/notify/status_report.py).
 
 Per target 'details' and 'categories' may be set, too; missing = the global value.
 Unknown keys are kept; invalid values fall back to the default.
@@ -45,6 +48,11 @@ TOKEN_MAX_LEN = 80
 # PR mail target (core/notify/bbs_mail.py): receiver call with SSID
 CALL_MAX_LEN = 9
 
+# Monthly status report (core/notify/status_report.py): bulletin category (To field) and sysop note
+REPORT_TOPIC_DEFAULT = 'POPTST'
+REPORT_TOPIC_MAX = 6            # FBB limit of a bulletin category
+REPORT_NOTE_MAX = 400           # characters; the report shows at most 5 lines
+
 
 def _default_targets() -> dict:
     return {
@@ -60,6 +68,7 @@ def getNew_notify_cfg() -> dict:
         'details':    False,
         'categories': dict(CATEGORIES),
         'targets':    _default_targets(),
+        'status_report': normalize_report_cfg(None),
     }
 
 
@@ -82,6 +91,25 @@ def _categories(value, defaults) -> dict:
             if name in CATEGORIES and isinstance(on, bool):
                 ret[name] = on
     return ret
+
+
+def clean_topic(topic) -> str:
+    """ Bulletin category: A-Z/0-9, at most REPORT_TOPIC_MAX; '' when not valid """
+    topic = str(topic or '').strip().upper()
+    if not topic or len(topic) > REPORT_TOPIC_MAX or not topic.isalnum() or not topic.isascii():
+        return ''
+    return topic
+
+
+def normalize_report_cfg(value) -> dict:
+    """ 'status_report': off by default; invalid values fall back to the default """
+    value = value if isinstance(value, dict) else {}
+    note = value.get('note', '')
+    return {
+        'enabled': value.get('enabled') is True,
+        'topic':   clean_topic(value.get('topic', REPORT_TOPIC_DEFAULT)) or REPORT_TOPIC_DEFAULT,
+        'note':    note[:REPORT_NOTE_MAX] if isinstance(note, str) else '',
+    }
 
 
 def normalize_notify_cfg(cfg) -> dict:
@@ -112,6 +140,7 @@ def normalize_notify_cfg(cfg) -> dict:
             else:
                 del tcfg['categories']
     ret['targets'] = targets
+    ret['status_report'] = normalize_report_cfg(cfg.get('status_report'))
     return ret
 
 

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from cfg import log_helpers
 from cfg.logger_config import logger
-from cfg.notify_cfg import getNew_notify_cfg
+from cfg.notify_cfg import getNew_notify_cfg, normalize_notify_cfg
 from cfg.popt_config import POPT_CFG
 from core import notify
 from core.notify import status_report as sr
@@ -75,7 +75,9 @@ class TestCalendar(unittest.TestCase):
 class TestConfig(unittest.TestCase):
     def test_defaults_off(self):
         self.assertEqual(sr.normalize_report_cfg(None), {'enabled': False, 'topic': 'POPTST', 'note': ''})
-        self.assertNotIn('status_report', getNew_notify_cfg())
+        self.assertEqual(getNew_notify_cfg()['status_report'], sr.normalize_report_cfg(None))
+        self.assertEqual(normalize_notify_cfg({'status_report': {'enabled': True, 'topic': 'x' * 9}})
+                         ['status_report'], {'enabled': True, 'topic': 'POPTST', 'note': ''})
 
     def test_topic_and_note(self):
         cfg = sr.normalize_report_cfg({'enabled': True, 'topic': 'stat', 'note': 5})
