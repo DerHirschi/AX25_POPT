@@ -48,13 +48,29 @@ class _NoticeLink:
         pass
 
 
+def _deliverable(cli_main) -> bool:
+    """ would cli.offer_notice take a line now (or keep it for the next prompt)? Only a CLI with
+        offer_notice; its own check _notice_target_ok (DEV-CLI) decides, if there is one. """
+    if not callable(getattr(cli_main, 'offer_notice', None)):
+        return False
+    ok = getattr(cli_main, '_notice_target_ok', None)
+    if not callable(ok):
+        return True
+    try:
+        return bool(ok())
+    except Exception as ex:
+        logger.debug(f'Games: notice target check: {ex!r}')
+        return False
+
+
 def _find_cli(call):
+    """ the first CLI of call (any SSID) that takes a notice now, else None """
     b = base_call(call)
     with _CLIS_LOCK:
         mods = list(_CLIS)
     for mod in mods:
         try:
-            if base_call(mod.player_call) == b and callable(getattr(mod.cli_main, 'offer_notice', None)):
+            if base_call(mod.player_call) == b and _deliverable(mod.cli_main):
                 return mod
         except AttributeError:
             continue

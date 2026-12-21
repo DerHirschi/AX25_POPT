@@ -1,5 +1,5 @@
 """
-Schiffe versenken / Battleship for two players, 10x10 (A-J, 1-10).
+Seeschlacht / Sea Battle for two players, 10x10 (A-J, 1-10).
 
 Fleet: 5, 4, 3, 3, 2 squares. Ships are placed at random and may not touch
 each other (not even diagonally). Before the first shot every player can

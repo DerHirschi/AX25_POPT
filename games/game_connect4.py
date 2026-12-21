@@ -1,5 +1,5 @@
 """
-Vier gewinnt / Connect Four: 7 columns x 6 rows, two players.
+Vierer-Reihe / Four in a Row: 7 columns x 6 rows, two players.
 
 Input: the column number 1-7. Four in a row (horizontal, vertical or
 diagonal) wins, a full board is a draw.

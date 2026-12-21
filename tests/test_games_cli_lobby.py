@@ -199,6 +199,27 @@ class TestOnlineNotice(unittest.TestCase):
         self.assertIn('nicht moeglich', text(sb))
 
 
+    def test_not_deliverable_falls_back_to_pn(self):
+        """ GAMES>PLAN-AUTOMATION-1 Auflage 1: a CLI that would refuse the line does not count """
+        b, sb = make_cli('MD2XYZ')
+        got = []
+        b.offer_notice = lambda t: got.append(t) or True
+        b._notice_target_ok = lambda: False               # e.g. outgoing connection, quitting
+        b._user_db = FakeUserDB()
+        b._user_db.levels['MD2XYZ'] = 'pn'
+        self.gm.lobby._cli_hooks = False
+        cli_cmd_game._install_lobby_hooks(self.gm, b)
+        pns = []
+        self.gm.lobby.send_pn = lambda c, s, t: pns.append(c) or True
+        a, sa = make_cli('MD1ABC')
+        a.cli_exec(b'GAME INV MD2XYZ C4\r')
+        self.assertEqual(got, [])
+        self.assertEqual(pns, ['MD2XYZ'])
+        self.assertEqual(a.state_index, 1)
+        self.assertEqual(self.gm.tables, {})
+        self.assertIn('als PN', text(sa))
+
+
 class TestNeutralNames(unittest.TestCase):
     def test_names_and_aliases(self):
         self.assertEqual(find_game('CODE').title, ('Codeknacker', 'Code Breaker'))

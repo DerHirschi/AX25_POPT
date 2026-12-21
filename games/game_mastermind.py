@@ -1,5 +1,5 @@
 """
-Mastermind for one player: guess the secret code of 4 digits 1-6
+Codeknacker / Code Breaker (Mastermind-like) for one player: guess the secret code of 4 digits 1-6
 (repetitions allowed) in at most 10 tries.
 
 Answer per guess: B = right digit on the right place, W = right digit on a

@@ -19,6 +19,7 @@ input() returns what the CLI has to do next:
 """
 import re
 import time
+import weakref
 
 from games.game_base import parse_words, render
 from games.registry import find_game, game_list
@@ -91,6 +92,8 @@ TXT = {
     'inv_max':    ('Hoechstens {0} offene Einladungen.', 'At most {0} open invitations.'),
     'inv_again':  ('{0} wurde gerade erst eingeladen, bitte spaeter.', '{0} was invited just now, try later.'),
     'inv_refused': ('{0} hat abgelehnt, bitte spaeter wieder.', '{0} declined, try again later.'),
+    'inv_playing': ('{0} spielt gerade, bitte spaeter einladen.', '{0} is playing right now, invite later.'),
+    'more_help':  ('? = alle Befehle', '? = all commands'),
     'inv_no':     ('{0} nimmt keine Einladungen an.', '{0} does not take invitations.'),
     'inv_busy':   ('Du sitzt schon an einem anderen Tisch.', 'You are at another table already.'),
     'inv_sent':   ('Einladung an {0} ({1}), Tisch {2} ist fuer {0} reserviert.',
@@ -185,6 +188,7 @@ class Lobby:
         self._went    = []
         self._last_ev = None
         self._chat_t  = {}      # call -> [times of the last chat lines]
+        self._seen    = weakref.WeakSet()   # links that got the command block (once per connection)
         self.invites  = {}      # nr -> Invite
         self._inv_nr  = 0
         self._pair_t  = {}      # (inviter base, target base) -> time of the last invitation
@@ -218,7 +222,8 @@ class Lobby:
         return sorted(res.items())
 
     # ============================================================ pictures
-    def picture(self, lang):
+    def picture(self, lang, full=True):
+        """ the lobby picture; full=False without the command block (radio load) """
         gm = self._gm
         lines = [_t('title', lang)]
         people = self.present()
@@ -241,7 +246,10 @@ class Lobby:
         lines += wrap_words([_t('games', lang, '').strip()] + [g.key for g in game_list()], indent='')
         lines.append(_t('rules_hint', lang))
         lines.append(_t('rule', lang))
-        lines += _t('cmds', lang).split('\r')
+        if full:
+            lines += _t('cmds', lang).split('\r')
+        else:
+            lines.append(_t('more_help', lang))
         lines.append(_t('end', lang))
         return '\r'.join(lines) + '\r'
 
@@ -264,7 +272,9 @@ class Lobby:
                 gm._send(old, '', detach=True)          # same call, second connection
             elif old is None:
                 self._event(self._came, self._went, link.call)
-            gm._send(link, self.picture(link.lang))
+            first = link not in self._seen
+            self._seen.add(link)
+            gm._send(link, self.picture(link.lang, full=first))
             self._show_invites(link)
             return True
         finally:
@@ -310,7 +320,7 @@ class Lobby:
             return None
         cmd, args = parse_words(line)
         if cmd in ('.', 'L', 'LOBBY'):
-            gm._send(link, self.picture(lang))
+            gm._send(link, self.picture(lang, full=False))
             return None
         if cmd in ('?', 'H', 'HELP'):
             gm._send(link, _t('cmds', lang) + '\r')
@@ -410,6 +420,22 @@ class Lobby:
         finally:
             gm._exit()
 
+    def _member_of(self, call):
+        b = base_call(call)
+        for c, lk in self.members.items():
+            if base_call(c) == b:
+                return lk
+        return None
+
+    def _at_table(self, call):
+        b = base_call(call)
+        for tb in self._gm.tables.values():
+            if any(not s.ai and not s.left and base_call(s.name) == b for s in tb.seats):
+                return True
+            if any(base_call(c) == b for c in tb.watchers):
+                return True
+        return False
+
     def _link_of(self, call):
         """ link of a call in the lobby or at a table (base call match), else None """
         b = base_call(call)
@@ -481,7 +507,10 @@ class Lobby:
             gm._say_t(link, TXT, 'inv_busy')
             return None
         # where is the target, how can it be told?
-        tlink = self._link_of(target)
+        if self._at_table(target):                      # playing or watching: never into a game
+            gm._say_t(link, TXT, 'inv_playing', target)
+            return None
+        tlink = self._member_of(target)                 # without opt-in: lobby members only
         opt = OPT_OFF if tlink is not None else self._opt(target)
         if tlink is None and opt == OPT_OFF:
             gm._say_t(link, TXT, 'inv_no', target)       # opt-in off: nothing is sent at all

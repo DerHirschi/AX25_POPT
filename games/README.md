@@ -40,7 +40,7 @@ Jede Zeile geht an das Spiel – kein Befehlsvorsatz, kein Zeitstempel-Prompt.
 |---|---|
 | Spielzug | z. B. `e2e4`, `c3-d4`, `4`, `R 20` – siehe die Spiele |
 | `.` | Brett/Tisch jederzeit anzeigen |
-| `AUTO` | Brett zusätzlich nach dem **eigenen** Zug an/aus (Standard: aus; bei Vier gewinnt/Tic-Tac-Toe an). Nach dem Zug des Gegners/der KI kommt das Brett immer |
+| `AUTO` | Brett zusätzlich nach dem **eigenen** Zug an/aus (Standard: aus; bei Vierer-Reihe/Tic-Tac-Toe an). Nach dem Zug des Gegners/der KI kommt das Brett immer |
 | `?` / `RULES` / `WHO` | Hilfe / Regeln / Spieler (`*` = am Zug) |
 | `'text` | Nachricht an alle am Tisch |
 | `START` / `AI` | Wartezimmer: Spiel starten (Eröffner) / Computerspieler hinzufügen |
@@ -55,7 +55,7 @@ Jede Zeile geht an das Spiel – kein Befehlsvorsatz, kein Zeitstempel-Prompt.
   anderen werden informiert. Nach dem Wiederverbinden genügt `GAME` – Brett und Status kommen einmal neu.
   Danach gilt das Spiel als aufgegeben (Poker: der Spieler steigt aus).
 * Dasselbe Rufzeichen auf einer zweiten Verbindung übernimmt den Platz (die alte Verbindung wird gelöst).
-* Zugzeit je Spiel (Poker 5, Schach/Dame 30, Mühle 20, sonst 15 Min., Mastermind 60). Zur Hälfte kommt eine
+* Zugzeit je Spiel (Poker 5, Schach/Dame 30, Mühle 20, sonst 15 Min., Codeknacker 60). Zur Hälfte kommt eine
   Erinnerung, danach verliert der Spieler (Poker: automatisch Check/Fold, nach 3 Timeouts in Folge raus).
 * Wartende Tische schließen nach 30 Minuten, beendete nach 5 Minuten (Revanche-Fenster).
 
@@ -107,7 +107,7 @@ ebenfalls übersetzt (z. B. Handnamen, „Weiß“). Die Spieltexte liegen bewus
 * `Out.to(seat, …)` erreicht nur diesen Sitz; `all`/`others` erreichen auch Zuschauer.
 * `view(seat, lang)` zeigt nur die Geheimnisse dieses Sitzes; `view(None, …)` (Zuschauer) keine.
 * Es gibt keine Debug-/Statusausgabe des Spielzustands an Spieler. Tests prüfen: Poker-Handkarten und die
-  Flotte bei Schiffe versenken erscheinen nie bei anderen Spielern oder Zuschauern.
+  Flotte bei Seeschlacht erscheinen nie bei anderen Spielern oder Zuschauern.
 
 ### Nebenläufigkeit
 CLI-Eingaben kommen aus den RX-Threads der Ports (echt parallel). Alle Zustandsänderungen laufen unter
@@ -248,9 +248,9 @@ Gemessen (Bytes Nutzdaten je Aktion, ohne AX.25-Overhead, Mittel über 12 Aktion
 | Schach | 343 | 10 | 222 | 195 |
 | Dame | 348 | 13 | 234 | 204 |
 | Mühle | 355 | 10 | 214 | 166 |
-| Vier gewinnt (AUTO an) | 298 | 136 | 152 | 126 |
-| Schiffe versenken | 561 | 21 | 349 | 343 |
-| Mastermind | 87 | 21 | – | 157 |
+| Vierer-Reihe (AUTO an) | 298 | 136 | 152 | 126 |
+| Seeschlacht | 561 | 21 | 349 | 343 |
+| Codeknacker | 87 | 21 | – | 157 |
 | Tic-Tac-Toe (AUTO an) | 226 | 71 | 85 | 56 |
 
 Grundsätze: Brett beim Start, beim Wiederverbinden, auf Anforderung, für den Spieler, der nach dem Zug des

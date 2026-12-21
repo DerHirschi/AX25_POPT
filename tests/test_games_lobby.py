@@ -577,6 +577,59 @@ class PnAndOptInTest(Base):
         self.assertIn('nicht moeglich', b.take())
 
 
+
+class ReviewGamesTest(Base):
+    """ GAMES>PLAN-AUTOMATION-1: target at a table is busy; command block once per connection """
+
+    def setUp(self):
+        super().setUp()
+        self.opts = {}
+        self.sent = []
+        self.lobby.opt_in = lambda call: self.opts.get(call, 'off')
+        self.lobby.notify_online = lambda call, fnc: self.sent.append(call) or True
+        self.a = self.enter('MD1ABC')
+        self.a.take()
+
+    def test_target_playing_gets_nothing(self):
+        p = FakeLink('MD2XYZ')
+        self.gm.create(p, 'C4', ai=True)
+        p.take()
+        self.opts['MD2XYZ'] = 'pn'                      # even with opt-in
+        self.assertIsNone(self.lobby.input(self.a, 'INV MD2XYZ TTT'))
+        self.assertIn('spielt gerade', self.a.take())
+        self.assertEqual(p.take(), '')
+        self.assertEqual(self.sent, [])
+        self.assertEqual(len(self.gm.tables), 1)           # nothing reserved
+        self.assertIn('MD1ABC', self.lobby.members)
+
+    def test_target_watching_is_busy(self):
+        p = FakeLink('MD3QRS')
+        self.gm.create(p, 'C4', ai=True)
+        w = FakeLink('MD2XYZ-2')
+        self.gm.watch(w, 1)
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.assertIn('spielt gerade', self.a.take())
+
+    def test_command_block_once_per_connection(self):
+        full = self.lobby.picture(0)
+        self.assertIn('INV <call>', full)
+        b = self.enter('MD2XYZ')
+        self.assertIn('INV <call>', b.take())
+        self.lobby.input(b, 'EXIT')
+        b.take()
+        self.lobby.enter(b)                                # same connection again
+        got = b.take()
+        self.assertNotIn('INV <call>', got)
+        self.assertIn('? = alle Befehle', got)
+        self.lobby.input(b, '.')
+        self.assertNotIn('INV <call>', b.take())
+        self.lobby.input(b, '?')
+        self.assertIn('INV <call>', b.take())
+        c = FakeLink('MD2XYZ')                              # new connection
+        self.lobby.enter(c)
+        self.assertIn('INV <call>', c.take())
+
+
 class ManagerIndependentTest(unittest.TestCase):
     def test_no_popt_imports(self):
         import games.lobby as mod
