@@ -250,11 +250,24 @@ def _int(text):
         return None
 
 
-def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=(), is_new: bool = False):
+def apply_type_defaults(cfg: dict, choice: str) -> dict:
+    """ U2c B3 (review DEV-Config CONFIG>TNC-3): a NEW port (not saved yet) takes the factory values of the
+    chosen type (default_config.port_type_defaults) at the moment the type is chosen, into its config. So the KISS
+    window shows them, and a later choice of the user there wins. The values of the type chosen before go back to
+    getNew_port_cfg(). Never for a saved port. Returns cfg. """
+    from cfg.default_config import PORT_TYPE_DEFAULTS, getNew_port_cfg, port_type_defaults
+    base = getNew_port_cfg()
+    for values in PORT_TYPE_DEFAULTS.values():
+        for key in values:
+            cfg[key] = base.get(key)
+    typ = direwolf_model.BASE_TYPE if kind_of(choice) == direwolf_model.KIND else choice
+    cfg.update(port_type_defaults(typ))
+    return cfg
+
+
+def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
     """ Form -> (new port config, errors). errors: [(field, error key, format args)]; with errors
-    the result must not be saved. port_cfg_of(port_id) -> dict gives the master port config.
-    is_new: a port not saved yet gets the factory values of its type (U2c B3, default_config.port_type_defaults);
-    a saved port never (also not on a type change). """
+    the result must not be saved. port_cfg_of(port_id) -> dict gives the master port config. """
     errors = []
     new = dict(cfg)
     choice = form.get('choice', '')
@@ -366,9 +379,6 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=(), is_new: bo
         new['parm_tnc2emu'] = tnc_cfg
         new['parm_PortParm'] = ('', 0)
         new['parm_kiss_is_on'] = False
-    if is_new:
-        from cfg.default_config import port_type_defaults
-        new.update(port_type_defaults(new.get('parm_PortTyp', '')))     # after the Direwolf hook: KISSTCP
     return new, errors
 
 

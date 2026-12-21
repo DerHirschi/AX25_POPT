@@ -28,7 +28,7 @@ from ax25.ax25_ports.ax25Port_Classes import DEVICE_RUNNING, DEVICE_RECONNECTING
 from ax25.ax25_ports.ax25Port_KISS import KissTCP, KISSSerial
 from core import port_manager as pm_mod
 from core.port_manager import PortManager
-from device_fakes import FakeKissTnc, FakeAgwpe, make_port, port_cfg, tx_frame, ui_frame_bytes, wait_for
+from device_fakes import FakeKissTnc, FakeAgwpe, make_port, minimal_handler, port_cfg, tx_frame, ui_frame_bytes, wait_for
 from gui.settings.port_settings import model as pset_model
 
 FRAME = ui_frame_bytes('MD1ABC', 'MD2XYZ', b'u2c test')
@@ -230,6 +230,118 @@ class TestPortManagerKeeps(unittest.TestCase):
         self.assertTrue(made[0].closed)
 
 
+class Slaves(PortManager):
+    """ PortManager without core for start_missing_slaves (review CORE>TNC-5 S1) """
+    def __init__(self, ports):
+        self.ax25_ports = dict(ports)
+        self._reinit_lock = threading.RLock()
+        self._lent, self._closing = {}, False
+        self.started = []
+
+    def _start_reinit_port(self, port_id):
+        self.started.append(port_id)
+        self.ax25_ports[port_id] = object()
+
+
+class TestMissingSlaves(unittest.TestCase):
+    def setUp(self):
+        for target, name, kw in ((pm_mod, 'multi_ch_slave_ids', {'side_effect': lambda cfgs, mid: [5, 6]}),
+                                 (pm_mod.POPT_CFG, 'get_port_CFGs', {'return_value': {}})):
+            patcher = mock.patch.object(target, name, **kw)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.pm = Slaves({4: SimpleNamespace(device_is_running=True), 6: object()})
+
+    def test_missing_slave_started(self):
+        self.pm._start_missing_slaves_now(4)
+        self.assertEqual(self.pm.started, [5])          # 6 runs already
+
+    def test_not_when_closing_lent_or_master_down(self):
+        self.pm._closing = True
+        self.pm._start_missing_slaves_now(4)
+        self.pm._closing = False
+        self.pm._lent[4] = ([5, 6], None)
+        self.pm._start_missing_slaves_now(4)
+        self.pm._lent.clear()
+        self.pm.ax25_ports[4] = SimpleNamespace(device_is_running=False)
+        self.pm._start_missing_slaves_now(4)
+        self.assertEqual(self.pm.started, [])
+
+    def test_threaded(self):
+        done = threading.Event()
+        with mock.patch.object(Slaves, '_start_missing_slaves_now', side_effect=lambda mid: done.set()):
+            self.pm.start_missing_slaves(4)
+            self.assertTrue(done.wait(2))
+
+    def test_master_reopened_triggers(self):
+        from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
+        calls = []
+        mc = SimpleNamespace(slave_ports=lambda: [], _my_port=SimpleNamespace(port_id=4), _logTag='',
+                             _popt_handler=SimpleNamespace(
+                                 port_manager=SimpleNamespace(start_missing_slaves=calls.append)))
+        mc._start_missing_slaves = lambda: MultiChannelTNC._start_missing_slaves(mc)
+        MultiChannelTNC.master_reopened(mc)
+        self.assertEqual(calls, [4])
+
+
+class ChannelManager(Slaves):
+    """ builds the real slave port objects (KissTCP channel ports of the master) like init_port """
+    def __init__(self, ports, handler, slave_cfgs):
+        super().__init__(ports)
+        self._handler, self._slave_cfgs = handler, slave_cfgs
+
+    def _start_reinit_port(self, port_id):
+        port = make_port(KissTCP, self._slave_cfgs[port_id], self._handler)
+        if port.device_is_running:              # init_port keeps only a running slave
+            self.ax25_ports[port_id] = port
+            self.started.append(port_id)
+
+
+class TestChannelsAfterMaster(_Case):
+    def test_master_missing_at_start_all_channels_run_later(self):
+        """ Koordination U2c: the master's device is missing at the start, its channel ports cannot start;
+            the device comes later -> the master runs and all channels run (same handle, their parameters) """
+        address = free_address(FakeKissTnc, 200)
+        handler = minimal_handler()
+        slave_cfgs = {sid: port_cfg(sid, 'KISSTCP', address, parm_kiss_multi_ch=True, parm_kiss_multi_master=7,
+                                    parm_kiss_channel=sid - 7) for sid in (8, 9)}
+        master = make_port(KissTCP, port_cfg(7, 'KISSTCP', address, parm_kiss_multi_ch=True), handler)
+        self.assertEqual(master.device_state, DEVICE_RECONNECTING)
+        handler.get_port_by_index = lambda port_id: master if port_id == 7 else None
+        manager = ChannelManager({7: master}, handler, slave_cfgs)
+        handler.port_manager = manager
+        for sid in (8, 9):                       # start of PoPT: the channel ports fail (master has no device)
+            manager._start_reinit_port(sid)
+        self.assertEqual(manager.started, [])
+        with mock.patch.object(pm_mod, 'multi_ch_slave_ids', side_effect=lambda cfgs, mid: [8, 9]), \
+                mock.patch.object(pm_mod.POPT_CFG, 'get_port_CFGs', return_value={}):
+            self.start(master)
+            tnc = self.later_server(FakeKissTnc, 200, address)
+            self.assertTrue(wait_for(lambda: master.device_state == DEVICE_RUNNING, 3))
+            self.assertTrue(wait_for(lambda: sorted(manager.started) == [8, 9], 3))
+        slaves = [manager.ax25_ports[sid] for sid in (8, 9)]
+        self.assertTrue(all(s.device_is_running and s.device is master.device for s in slaves))
+        self.assertEqual(sorted(p.port_id for p in master.multi_ch_tnc.slave_ports()), [8, 9])
+        self.assertTrue(tnc.wait_client())
+        self.assertTrue(wait_for(lambda: b'\xc0\x11' in bytes(tnc.raw_in) and b'\xc0\x21' in bytes(tnc.raw_in), 2))
+
+    def test_counterprobe_without_restart(self):
+        address = free_address(FakeKissTnc, 220)
+        handler = minimal_handler()
+        master = make_port(KissTCP, port_cfg(7, 'KISSTCP', address, parm_kiss_multi_ch=True), handler)
+        handler.get_port_by_index = lambda port_id: master if port_id == 7 else None
+        slave_cfgs = {8: port_cfg(8, 'KISSTCP', address, parm_kiss_multi_ch=True, parm_kiss_multi_master=7,
+                                  parm_kiss_channel=1)}
+        manager = ChannelManager({7: master}, handler, slave_cfgs)
+        handler.port_manager = SimpleNamespace(rx_echo={})          # a manager that cannot start slaves
+        with mock.patch.object(pm_mod, 'multi_ch_slave_ids', side_effect=lambda cfgs, mid: [8]):
+            self.start(master)
+            self.later_server(FakeKissTnc, 220, address)
+            self.assertTrue(wait_for(lambda: master.device_state == DEVICE_RUNNING, 3))
+            time.sleep(0.3)
+        self.assertEqual(manager.started, [])
+
+
 class TestGuiState(unittest.TestCase):
     def test_header_shows_connecting(self):
         port = SimpleNamespace(device_is_running=False, device_state=DEVICE_RECONNECTING,
@@ -261,6 +373,28 @@ class TestLogs(unittest.TestCase):
         self.assertNotIn('cmd:', warnings[0].args[1])
         log.warning.assert_not_called()
         self.assertEqual(log.debug.call_count, 20)
+
+    def test_start_without_device_no_error_lines(self):
+        """ DIREWOLF>TNC-6 NIT 1: the port goes on trying -> no ERROR lines (PortManager: one WARNING);
+            without restart the ERROR lines stay """
+        from ax25.ax25_ports import ax25Port_KISS as kiss_port_mod
+        from ax25.ax25_ports import device_reopen
+        address = free_address(FakeKissTnc, 180)
+        for reconnect, errors in ((True, 0), (False, 2)):
+            with mock.patch.object(device_reopen, 'logger') as log, \
+                    mock.patch.object(kiss_port_mod, 'log_device_fail') as fail:
+                make_port(KissTCP, port_cfg(7, 'KISSTCP', address, parm_dev_reconnect=reconnect))
+            self.assertEqual(log.error.call_count + fail.call_count, errors, reconnect)
+
+    def test_kiss_init_off_not_info(self):
+        """ NIT 2: 'init command off' at DEBUG (it came at INFO on every connect) """
+        kiss = Kiss({'parm_kiss_is_on': True, 'parm_kiss_send_init': False, 'parm_kiss_send_close': False,
+                     'parm_set_kiss_param': False})
+        with mock.patch.object(kiss_mod, 'logger') as log:
+            kiss.device_start()
+            kiss.device_end()
+            kiss.set_all_parameter()
+        log.info.assert_not_called()
 
     def test_init_line_debug_while_restarting(self):
         """ B4 """

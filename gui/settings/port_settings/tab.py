@@ -110,6 +110,8 @@ class PortSetTab:
                                    if call not in self._station_keys]
         self._form = model.form_from_cfg(self.port_setting, _platform(), self._station_keys,
                                          station_list=self._dual_primary is None)
+        if self._is_new and not self._remote:
+            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
 
         self.tab = ttk.Frame(tabclt, padding=(10, 6))
         self.tab.columnconfigure(0, weight=1)
@@ -910,6 +912,8 @@ class PortSetTab:
 
     def _on_type_change(self, _event=None):
         self._sync_form()
+        if self._is_new and not self._remote:
+            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
         kind = self._kind()
         param1, param2 = model.connection_values(kind, self.port_setting, _platform())
         if param1 is not None:
@@ -971,7 +975,7 @@ class PortSetTab:
         self._sync_form()
         old_cfg = dict(self.port_setting)
         new_cfg, self.errors = model.collect(self.port_setting, self._form, POPT_CFG.get_port_CFG_fm_id,
-                                             self._station_keys, is_new=self._is_new)
+                                             self._station_keys)
         tnc2emu = self._kind() == 'tnc2emu'
         if tnc2emu and not self.errors:
             # TNC2-EMU: callsigns -> PoPT stations (CLI TNC) on the radio port; check before saving
@@ -1002,6 +1006,7 @@ class PortSetTab:
             self._start_intern_pair(intern_ids, new_cfg['parm_tnc2emu'])
         if model.needs_reinit(old_cfg, self.port_setting):
             self._need_reinit = True
+        self._is_new = False                # saved: a later type change keeps the values (U2c B3, CONFIG>TNC-3)
         return True
 
     def _create_intern_pair(self, parm: dict):

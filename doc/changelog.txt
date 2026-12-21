@@ -1139,10 +1139,14 @@ Fixes:
   „verbindet … (Versuch n)“, der Monitor eine Systemmeldung. Solange das Gerät fehlt, sendet der Port
   nichts; Baken, Digi- und RX-Echo-Frames sammeln sich nicht an, sondern gehen verloren wie auf Funk. Ein
   Abschalten des Ports oder das Beenden von PoPT bricht das Warten sofort ab. Mit „Gerät neu öffnen“ aus
-  bleibt es wie bisher. Außerdem:
+  bleibt es wie bisher. Kanal-Ports eines Mehrkanal-TNC (z. B. Direwolf mit mehreren Kanälen), die ohne
+  Gerät nicht starten konnten, startet PoPT nach, sobald der Master-Port sein Gerät hat. Auch die
+  Startmeldung im Monitor sagt dann „verbindet …“. Außerdem:
   - „NO KISS Frame“ (z. B. ein TNC, der nicht in KISS steht) steht höchstens einmal je Minute als Warnung
     im Log, die Bytes nur noch auf Stufe DEBUG.
-  - Die Zeile „… INIT“ der Treiber steht bei Wiederanlauf-Versuchen nur noch auf Stufe DEBUG.
+  - Die Zeile „… INIT“ der Treiber steht bei Wiederanlauf-Versuchen nur noch auf Stufe DEBUG. Fehlt das
+    Gerät beim Start und PoPT probiert weiter, steht statt zweier Fehlerzeilen eine Warnung im Log.
+    „Set TNC-Parameter disabled !“ steht nicht mehr bei jedem Verbinden im Log (nur noch DEBUG).
   - Neue KISS-TCP-Ports (Einstellungen, Assistenten, Konsole) senden ab Werk keinen KISS-Init mehr
     („KISS-Init senden“ aus); KISS über TCP braucht keine TNC-Befehle, Direwolf antwortete darauf mit
     „cmd:“. Bestehende Ports behalten ihren Wert.

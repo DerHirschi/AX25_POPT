@@ -5,13 +5,11 @@ creates ports (port settings, port wizard, first start wizard, console). getNew_
 fills missing keys of old configs); a saved port keeps its value; KISSSER stays True.
 """
 import unittest
-from unittest import mock
 
 import cli  # noqa: F401  (import order: avoids circular imports)
 from cfg.default_config import getNew_port_cfg, port_type_defaults, PORT_TYPE_DEFAULTS
 from core import console_port
 from core.wizard import first_start, port_wizard
-from gui.settings.port_settings import direwolf_model
 from gui.settings.port_settings import model
 
 
@@ -37,34 +35,38 @@ class TestTable(unittest.TestCase):
 
 
 class TestEveryPlace(unittest.TestCase):
-    def test_port_settings_new_port(self):
-        cfg = port_cfg('KISSTCP', ('192.0.2.1', 10093))
-        new, errors = model.collect(cfg, model.form_from_cfg(cfg), is_new=True)
+    def test_port_settings_type_chosen(self):
+        """ a NEW port takes the type values when the type is chosen (review CONFIG>TNC-3): the KISS window
+            shows them, saving keeps them """
+        cfg = getNew_port_cfg()
+        model.apply_type_defaults(cfg, 'KISSTCP')
+        self.assertFalse(cfg['parm_kiss_send_init'])
+        cfg.update(parm_PortNr=1, parm_PortName='P1', parm_PortTyp='KISSTCP', parm_PortParm=('192.0.2.1', 10093))
+        new, errors = model.collect(cfg, model.form_from_cfg(cfg))
         self.assertEqual(errors, [])
         self.assertFalse(new['parm_kiss_send_init'])
+
+    def test_port_settings_user_choice_wins(self):
+        """ new KISSTCP port, the KISS window sets 'send init' True: saving gives True (also saving again) """
+        cfg = model.apply_type_defaults(getNew_port_cfg(), 'KISSTCP')
+        cfg.update(parm_PortNr=1, parm_PortName='P1', parm_PortTyp='KISSTCP', parm_PortParm=('192.0.2.1', 10093))
+        cfg['parm_kiss_send_init'] = True                   # GuiKissSettings OK
+        for _ in range(2):
+            new, _errors = model.collect(cfg, model.form_from_cfg(cfg))
+            self.assertTrue(new['parm_kiss_send_init'])
+            cfg = new
+
+    def test_port_settings_type_changed_back(self):
+        cfg = model.apply_type_defaults(getNew_port_cfg(), 'KISSTCP')
+        model.apply_type_defaults(cfg, 'KISSSER')
+        self.assertTrue(cfg['parm_kiss_send_init'])
+        model.apply_type_defaults(cfg, 'DIREWOLF')          # Direwolf port: saved as KISSTCP
+        self.assertFalse(cfg['parm_kiss_send_init'])
 
     def test_port_settings_saved_port_unchanged(self):
         cfg = port_cfg('KISSTCP', ('192.0.2.1', 10093))
         new, errors = model.collect(cfg, model.form_from_cfg(cfg))
         self.assertEqual(errors, [])
-        self.assertTrue(new['parm_kiss_send_init'])
-
-    def test_port_settings_direwolf_new_port(self):
-        """ Direwolf port: saved as KISSTCP by its hook, the type values come after it """
-        cfg = port_cfg('KISSTCP', ('127.0.0.1', 10093))
-        form = model.form_from_cfg(cfg)
-        form['choice'] = 'DIREWOLF'
-
-        def hook(new, form, errors, check_files=True):
-            new['parm_PortTyp'] = direwolf_model.BASE_TYPE
-        with mock.patch.object(direwolf_model, 'apply_to_cfg', side_effect=hook):
-            new, _errors = model.collect(cfg, form, is_new=True)
-        self.assertEqual(new['parm_PortTyp'], 'KISSTCP')
-        self.assertFalse(new['parm_kiss_send_init'])
-
-    def test_port_settings_kissser_stays(self):
-        cfg = port_cfg('KISSSER', ('/dev/ttyUSB0', 9600))
-        new, _errors = model.collect(cfg, model.form_from_cfg(cfg), is_new=True)
         self.assertTrue(new['parm_kiss_send_init'])
 
     def test_port_wizard(self):

@@ -66,8 +66,8 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
         try:
             self.init()
         except AX25DeviceFAIL:
-            self._start_failed()
-            log_device_fail(self)
+            if not self._start_failed():        # U2c: no ERROR when the port goes on trying
+                log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
@@ -278,8 +278,8 @@ class KissTCP(DeviceReopenMixin, _KissStreamRx, AX25Port):
         try:
             self.init()
         except AX25DeviceFAIL:
-            self._start_failed()
-            log_device_fail(self)
+            if not self._start_failed():        # U2c: no ERROR when the port goes on trying
+                log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:

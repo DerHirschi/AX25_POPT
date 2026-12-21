@@ -123,6 +123,8 @@ class PortManager:
             th = threading.Thread(target=temp.port_tasker, name=th_name)
             if not self._thread_manager.add_thread(th):
                 logger.error(f'PortManager: Could not start Port-Tasker Thread {port_id} !')
+                if getattr(temp, 'device_state', '') == DEVICE_RECONNECTING:
+                    temp._device_state = ''         # review CORE>TNC-5 K1: no thread, close() closes for good
                 temp.close()
                 return False
         ###########################################
@@ -259,6 +261,31 @@ class PortManager:
             if slave_id not in self.ax25_ports:
                 logger.info(f"PortManager: Reinit Port {port_id}: starting Multi-CH slave port {slave_id}")
                 self._start_reinit_port(slave_id)
+
+    def start_missing_slaves(self, master_id: int):
+        """ U2c (review DEV-Core CORE>TNC-5 S1): the Multi-CH master has its device again (start in the backoff,
+            device restart): configured slaves that do not run start now. Does not block (own thread) """
+        if self._closing:
+            return
+        threading.Thread(target=self._start_missing_slaves_now, args=(master_id,), daemon=True,
+                         name=f'start_slaves-{master_id}').start()
+
+    def _start_missing_slaves_now(self, master_id: int):
+        with self._reinit_lock:
+            if self._closing or self.is_lent(master_id):
+                return
+            master = self.ax25_ports.get(master_id)
+            if master is None or not getattr(master, 'device_is_running', False):
+                return
+            missing = [sid for sid in multi_ch_slave_ids(POPT_CFG.get_port_CFGs(), master_id)
+                       if sid not in self.ax25_ports and not self.is_lent(sid)]
+            for slave_id in missing:
+                logger.info(f'PortManager: Port {slave_id}: master port {master_id} has its device, '
+                            f'starting the channel port')
+                try:
+                    self._start_reinit_port(slave_id)
+                except Exception as ex:
+                    logger.error(f'PortManager: Port {slave_id}: start failed: {ex!r}', exc_info=True)
 
     def _start_reinit_port(self, port_id: int):
         """ After init_port() of a reinit: incoming connections on, pipes (also for Multi-CH slaves) """

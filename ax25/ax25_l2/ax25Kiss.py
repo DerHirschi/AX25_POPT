@@ -213,7 +213,7 @@ class Kiss:
     ######################################################################
     def set_all_parameter(self):
         if not self.set_param:
-            logger.info(f"Kiss: Set TNC-Parameter disabled !")
+            logger.debug("Kiss: KISS parameters off (parm_set_kiss_param)")
             return b''
         return b''.join([
             self._txd_frame,
@@ -235,7 +235,7 @@ class Kiss:
 
     def set_all_parameter_ax25kernel(self):
         if not self.set_param:
-            logger.info(f"Kiss: Set TNC-Parameter disabled !")
+            logger.debug("Kiss: KISS parameters off (parm_set_kiss_param)")
             return []
         # the kernel (mkiss) escapes itself: raw bytes without FEND here (G3 S1)
         return [self._unescape(frame[1:-1]) for frame in (
@@ -547,14 +547,14 @@ class Kiss:
     #############################################################################
     def device_end(self):
         if not self._send_end_cmd:
-            logger.info(f"Kiss: KISS-END: Set TNC-Parameter disabled !")
+            logger.debug("Kiss: KISS end command off (parm_kiss_send_close)")
             return b''
         # return b''.join([self.FEND, self.RETURN, self.FEND])
         return self._END_TNC_KISS
 
     def device_start(self):
         if not self._send_init_cmd:
-            logger.info(f"Kiss: KISS-Start: Set TNC-Parameter disabled !")
+            logger.debug("Kiss: KISS init command off (parm_kiss_send_init)")
             return b''
         return self._START_TNC_KISS
 

@@ -28,7 +28,9 @@ class DeviceReopenMixin:
         """ one line for a failed open: ERROR at start, DEBUG while restarting (the base class logs the
             attempts throttled) """
         self._init_error = text
-        if self._reopening:
+        if self._reopening or self._reconnect_enabled():
+            # restarting, or the first open at start with a restart to follow (U2c B1): the PortManager says it
+            # in one WARNING with this text (device_error), the attempts are logged throttled
             logger.debug(text)
         else:
             logger.error(text)
