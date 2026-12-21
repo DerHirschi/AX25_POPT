@@ -1,0 +1,7 @@
+# PoPT converse help (name, en) - /help in the converse, lines <= 79 chars
+@short login line of conversd programs (only changes the channel)
+@syntax /name <call> [channel]
+Some converse programs send "/name <call> <channel>" when they start.
+You are logged in already: the name does not change; with a channel you
+change to it like with /join. Without a channel it shows the channel.
+To set a nickname use /nickname.

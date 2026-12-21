@@ -531,8 +531,9 @@ class TestTnnCommands(_Two):
     def test_order_keeps_old_abbreviations(self):
         from converse.commands import ConverseCommands
         resolve = lambda w: ConverseCommands.resolve(w)[0]
-        self.assertEqual([resolve(w) for w in ('c', 'cs', 'h', 'ho', 'hosts', 'o', 's', 'sy')],
-                         ['channel', 'cstat', 'help', 'hostname', 'hosts', 'online', 'send', 'sysinfo'])
+        self.assertEqual([resolve(w) for w in ('c', 'cs', 'h', 'ho', 'hosts', 'n', 'ni', 'o', 's', 'sy')],
+                         ['channel', 'cstat', 'help', 'hostname', 'hosts', 'name', 'nickname', 'online',
+                          'send', 'sysinfo'])
 
     def test_cstat_is_links_and_hosts(self):
         self.a.say('/links')
@@ -552,6 +553,20 @@ class TestTnnCommands(_Two):
         self.a.say('/online')
         self.assertEqual(self.a.out(), who)
         self.assertIn('md1aaa', who.lower())
+
+    def test_name_only_changes_the_channel(self):
+        """ /name of conversd clients: the name is ignored, the channel joined like /join """
+        self.a.say('/name md1zzz 7')
+        self.a.out()
+        self.a.say('/channel')
+        out = self.a.out()
+        self.assertIn('channel 7', out)
+        self.a.say('/who')
+        who = self.a.out().lower()
+        self.assertIn('md1aaa', who)
+        self.assertNotIn('md1zzz', who)
+        self.a.say('/name md1zzz')
+        self.assertIn('channel 7', self.a.out())
 
     def test_sysinfo(self):
         asked = []
