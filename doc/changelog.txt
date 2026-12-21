@@ -667,6 +667,9 @@ Neu:
   der TNC ein gültiges SMACK-Frame geschickt hat. „on“: PoPT sendet von Anfang an mit CRC und stößt SMACK damit
   bei einem TNC an, der auf den Rechner wartet. „off“: PoPT sendet nie mit CRC.
 Fixes:
+- KISS seriell: Fällt das Gerät genau beim Öffnen weg (beim Lesen des TNC-Banners oder beim Umstellen der
+  Lesezeit), gilt das jetzt als normaler Öffnungsfehler: eine Logzeile, Gerät geschlossen, beim Wiederanlauf
+  der nächste Versuch nach der Wartezeit. Bisher konnte der Fehler den Port-Start bzw. den Wiederanlauf abbrechen.
 - ACHTUNG, Funkverhalten geändert: Ports senden jetzt pünktlich nach Ablauf der Wartezeit nach Empfang (parm_TXD)
   bzw. T2. Bisher hing die Port-Schleife beim Lesen vom Gerät bis 0,2 s (KISS-TCP, AGWPE, AX25-Kernel) bzw. 0,4 s
   (KISS seriell) und sendete erst danach. Antworten kamen so bis zu 0,2/0,4 s zu spät (Testnetz: Antwort auf Polls
