@@ -16,7 +16,8 @@ sends the line, in TAPR transparent mode any byte goes out after a pause. So:
      "cmd:" seen -> TAPR-like: VERSION CR; '*' echo after ESC -> TF: ESC V CR. Without proof: no CR at all,
      result 'silent' (KISS device, TF with echo off, dead line; not told apart).
 Bytes are only ever ^C, ^X, ESC, 'VERSION'/'V' + CR on a proven command line, and C0 FF C0 with the
-kiss-exit option. Nothing that changes a stored TNC setting (EEPROM, battery RAM) is ever sent here.
+kiss-exit option. Nothing that changes a stored TNC setting (EEPROM, battery RAM) is sent by the probe;
+auto_kiss() (PRIO 45b) sends 'KISS ON' only with the consent the user gave for this port.
 
 Limit (stated in the tooltip): a TNC left in WA8DED host mode is not recognised; its parser takes the probe
 bytes as the start of a block (as it takes the KISS start commands today). A TAPR-like TNC in transparent mode
@@ -35,6 +36,7 @@ CTRL_C, CTRL_X, ESC, CR = b'\x03', b'\x18', b'\x1b', b'\r'
 KISS_EXIT = b'\xc0\xff\xc0'
 TF_RETURN = b'\x1b@K\r'         # TF: KISS on (not stored by the TNC)
 TAPR_RETURN = b'RESTART\r'      # TAPR-like after C0 FF C0: KISS is still on in the TNC, a restart brings it back
+TAPR_STORE_KISS = b'KISS ON\r'  # PRIO 45b, stored by the TNC: only with the user's consent (store_ok)
 MAX_TEXT = 80
 
 SILENT, COMMAND, TERMINAL = 'silent', 'command', 'terminal'
@@ -42,7 +44,7 @@ TF, TAPR = 'tf', 'tapr'
 
 
 class ProbeResult:
-    __slots__ = ('mode', 'firmware', 'version', 'banner', 'kiss_exit', 'back_in_kiss')
+    __slots__ = ('mode', 'firmware', 'version', 'banner', 'kiss_exit', 'back_in_kiss', 'auto_kiss')
 
     def __init__(self, banner: str = ''):
         self.mode = SILENT          # silent / command (TAPR-like) / terminal (TF)
@@ -51,6 +53,7 @@ class ProbeResult:
         self.banner = _first_line(banner)
         self.kiss_exit = False      # the TNC was taken out of KISS for the version
         self.back_in_kiss = None    # after kiss_exit: True/False, else None
+        self.auto_kiss = ''         # PRIO 45b: outcome of TncProbe.auto_kiss ('' not run / nothing to do)
 
     def text(self) -> str:
         """ one line for the log and the port window """
@@ -61,6 +64,8 @@ class ProbeResult:
             parts.append(self.version)
         if self.kiss_exit:
             parts.append('KISS again' if self.back_in_kiss else 'NOT back in KISS')
+        if self.auto_kiss:
+            parts.append(f'auto KISS: {self.auto_kiss}')
         return ', '.join(parts)
 
 
@@ -144,12 +149,37 @@ class TncProbe:
         if result.mode == SILENT:
             return result                           # nothing answered: a KISS-only device, nothing to undo
         result.kiss_exit = True
-        self._send(TF_RETURN if result.firmware == TF else TAPR_RETURN)
-        after = self._listen(GUARD_S)               # TF echoes its command first; a new "cmd:" means: not KISS
-        self._send(CTRL_C * 3)                      # check: in KISS dropped, a TF terminal echoes them
-        check = self._listen(GUARD_S)
-        result.back_in_kiss = b'cmd:' not in after.lower() and not check.strip()
+        result.back_in_kiss = self._back_and_check(TF_RETURN if result.firmware == TF else TAPR_RETURN)
         return result
+
+    def _back_and_check(self, command: bytes) -> bool:
+        """ send the way into KISS, then the guard: in KISS it is dropped, a TF terminal echoes it, a TAPR-like
+            TNC prints "cmd:" (after RESTART without KISS stored) """
+        self._send(command)
+        after = self._listen(GUARD_S)               # TF echoes its command first; a new "cmd:" means: not KISS
+        self._send(CTRL_C * 3)
+        check = self._listen(GUARD_S)
+        return b'cmd:' not in after.lower() and not check.strip()
+
+    def auto_kiss(self, result: ProbeResult, store_ok: bool = False) -> str:
+        """ PRIO 45b (parm_tnc_auto_kiss, off by default): a TNC the probe found in command/terminal mode goes
+            into KISS. TF: ESC @K (not stored by the TNC). TAPR-like: only KISS ON + RESTART, which the TNC keeps
+            over a power-off: sent only with store_ok (consent of the user for this port, parm_tnc_store_ok).
+            Returns 'kiss' (done and checked), 'failed' (sent, check failed), 'consent' (TAPR-like, no consent:
+            nothing sent), '' (nothing to do: silent, unknown firmware, or already back in KISS). """
+        if result.mode == SILENT or result.back_in_kiss:
+            return ''
+        if result.firmware == TF:
+            command = TF_RETURN
+        elif result.firmware == TAPR:
+            if not store_ok:
+                return 'consent'
+            self._send(TAPR_STORE_KISS)
+            self._listen(ANSWER_S)                  # its answer ends with "cmd:": the check starts after RESTART
+            command = TAPR_RETURN
+        else:
+            return ''
+        return 'kiss' if self._back_and_check(command) else 'failed'
 
 
 def serial_io(device, clock=None):

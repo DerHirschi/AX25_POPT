@@ -917,6 +917,130 @@ for _key, _texts in _PROBE.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
 
+# PRIO 45b: auto KISS and consent for stored TNC commands (port window), every language
+_AUTO = {
+    't2e_tnc_auto_kiss': ("TNC automatisch in KISS", "Switch the TNC to KISS", "TNC automatisch naar KISS",
+                          "Passer le TNC en KISS", "Přepnout TNC do KISS", "Przełącz TNC w KISS",
+                          "Pôr o TNC em KISS", "Porta il TNC in KISS", "Переключать TNC в KISS",
+                          "Перемикати TNC у KISS", "Pasar el TNC a KISS"),
+    't2e_tnc_auto_kiss_tip': (
+        "Ab Werk aus. Nur mit der Prüfung: steht der TNC im Kommando- oder Terminalmodus, schaltet PoPT ihn in KISS "
+        "und prüft das. TheFirmware: ESC @K (der TNC merkt sich das nicht). TAPR-artig: KISS ON und RESTART, das "
+        "merkt sich der TNC auch nach dem Ausschalten: nur mit der Zustimmung rechts.",
+        "Off by default. Only with the probe: if the TNC is in command or terminal mode, PoPT switches it to KISS "
+        "and checks it. TheFirmware: ESC @K (not kept by the TNC). TAPR-like: KISS ON and RESTART, which the TNC "
+        "keeps after a power-off: only with the consent on the right.",
+        "Standaard uit. Alleen met de test: staat de TNC in commando- of terminalmodus, dan schakelt PoPT hem naar "
+        "KISS en controleert dat. TheFirmware: ESC @K (de TNC onthoudt dat niet). TAPR-achtig: KISS ON en RESTART, "
+        "dat onthoudt de TNC ook na uitschakelen: alleen met de toestemming rechts.",
+        "Désactivé par défaut. Seulement avec le sondage : si le TNC est en mode commande ou terminal, PoPT le "
+        "passe en KISS et le vérifie. TheFirmware : ESC @K (non mémorisé par le TNC). Type TAPR : KISS ON et "
+        "RESTART, que le TNC garde même éteint : seulement avec l'accord à droite.",
+        "Výchozí vyp. Jen s testem: je-li TNC v příkazovém nebo terminálovém režimu, PoPT ho přepne do KISS a "
+        "ověří to. TheFirmware: ESC @K (TNC si to nepamatuje). Typ TAPR: KISS ON a RESTART, to si TNC pamatuje i "
+        "po vypnutí: jen se souhlasem vpravo.",
+        "Domyślnie wył. Tylko z testem: gdy TNC jest w trybie poleceń lub terminala, PoPT przełącza go w KISS i "
+        "to sprawdza. TheFirmware: ESC @K (TNC tego nie zapamiętuje). Typu TAPR: KISS ON i RESTART, co TNC "
+        "pamięta także po wyłączeniu: tylko ze zgodą po prawej.",
+        "Desligado por predefinição. Só com a sondagem: se o TNC estiver em modo de comando ou terminal, o PoPT "
+        "põe-no em KISS e verifica. TheFirmware: ESC @K (o TNC não guarda). Tipo TAPR: KISS ON e RESTART, que o "
+        "TNC guarda mesmo desligado: só com o consentimento à direita.",
+        "Spento per default. Solo con la prova: se il TNC è in modo comandi o terminale, PoPT lo porta in KISS e "
+        "lo verifica. TheFirmware: ESC @K (il TNC non lo memorizza). Tipo TAPR: KISS ON e RESTART, che il TNC "
+        "conserva anche da spento: solo con il consenso a destra.",
+        "По умолчанию выкл. Только вместе с проверкой: если TNC в командном или терминальном режиме, PoPT "
+        "переключает его в KISS и проверяет. TheFirmware: ESC @K (TNC это не запоминает). Типа TAPR: KISS ON и "
+        "RESTART, это TNC помнит и после выключения: только с согласием справа.",
+        "Типово вимк. Лише разом із перевіркою: якщо TNC у командному чи термінальному режимі, PoPT перемикає "
+        "його в KISS і перевіряє. TheFirmware: ESC @K (TNC це не запам'ятовує). Типу TAPR: KISS ON і RESTART, "
+        "це TNC пам'ятає і після вимкнення: лише зі згодою праворуч.",
+        "Apagado por defecto. Solo con la prueba: si el TNC está en modo comando o terminal, PoPT lo pasa a KISS y "
+        "lo comprueba. TheFirmware: ESC @K (el TNC no lo guarda). Tipo TAPR: KISS ON y RESTART, que el TNC guarda "
+        "incluso apagado: solo con el consentimiento de la derecha."),
+    't2e_tnc_store_ok': ("Dauerhafte TNC-Befehle erlaubt", "Stored TNC commands allowed",
+                         "Blijvende TNC-commando's toegestaan", "Commandes TNC mémorisées autorisées",
+                         "Trvalé příkazy TNC povoleny", "Trwałe polecenia TNC dozwolone",
+                         "Comandos TNC guardados permitidos", "Comandi TNC memorizzati consentiti",
+                         "Разрешены сохраняемые команды TNC", "Дозволено збережувані команди TNC",
+                         "Comandos TNC guardados permitidos"),
+    't2e_tnc_store_ok_tip': (
+        "Ab Werk aus. Zustimmung für diesen Port: PoPT darf Befehle senden, die der TNC dauerhaft speichert (KISS "
+        "ON). Ausschalten nimmt die Zustimmung zurück.",
+        "Off by default. Consent for this port: PoPT may send commands the TNC stores (KISS ON). Switching it off "
+        "takes the consent back.",
+        "Standaard uit. Toestemming voor deze poort: PoPT mag commando's zenden die de TNC blijvend opslaat (KISS "
+        "ON). Uitschakelen trekt de toestemming in.",
+        "Désactivé par défaut. Accord pour ce port : PoPT peut envoyer des commandes que le TNC mémorise (KISS "
+        "ON). Désactiver retire l'accord.",
+        "Výchozí vyp. Souhlas pro tento port: PoPT smí posílat příkazy, které si TNC trvale uloží (KISS ON). "
+        "Vypnutím se souhlas odvolá.",
+        "Domyślnie wył. Zgoda dla tego portu: PoPT może wysyłać polecenia, które TNC trwale zapisuje (KISS ON). "
+        "Wyłączenie cofa zgodę.",
+        "Desligado por predefinição. Consentimento para esta porta: o PoPT pode enviar comandos que o TNC guarda "
+        "(KISS ON). Desligar retira o consentimento.",
+        "Spento per default. Consenso per questa porta: PoPT può inviare comandi che il TNC memorizza (KISS ON). "
+        "Spegnere ritira il consenso.",
+        "По умолчанию выкл. Согласие для этого порта: PoPT может посылать команды, которые TNC сохраняет (KISS "
+        "ON). Выключение отзывает согласие.",
+        "Типово вимк. Згода для цього порту: PoPT може надсилати команди, які TNC зберігає (KISS ON). Вимкнення "
+        "відкликає згоду.",
+        "Apagado por defecto. Consentimiento para este puerto: PoPT puede enviar comandos que el TNC guarda (KISS "
+        "ON). Apagarlo retira el consentimiento."),
+    't2e_tnc_store_ok_ask': (
+        "PoPT darf an diesem Port einen TAPR-artigen TNC mit KISS ON in KISS schalten. Der TNC speichert das: er "
+        "startet danach auch ohne PoPT in KISS, bis jemand im Terminal KISS OFF eingibt. Zustimmen?",
+        "PoPT may switch a TAPR-like TNC on this port to KISS with KISS ON. The TNC stores this: it then starts in "
+        "KISS also without PoPT, until someone enters KISS OFF in a terminal. Agree?",
+        "PoPT mag een TAPR-achtige TNC op deze poort met KISS ON naar KISS schakelen. De TNC slaat dat op: hij "
+        "start daarna ook zonder PoPT in KISS, tot iemand in een terminal KISS OFF invoert. Akkoord?",
+        "PoPT peut passer un TNC de type TAPR de ce port en KISS avec KISS ON. Le TNC le mémorise : il démarre "
+        "ensuite en KISS même sans PoPT, jusqu'à ce que quelqu'un tape KISS OFF dans un terminal. D'accord ?",
+        "PoPT smí na tomto portu přepnout TNC typu TAPR příkazem KISS ON do KISS. TNC si to uloží: pak startuje "
+        "v KISS i bez PoPT, dokud někdo v terminálu nezadá KISS OFF. Souhlasíte?",
+        "PoPT może na tym porcie przełączyć TNC typu TAPR poleceniem KISS ON w KISS. TNC to zapisuje: potem "
+        "startuje w KISS także bez PoPT, dopóki ktoś w terminalu nie wpisze KISS OFF. Zgoda?",
+        "O PoPT pode pôr um TNC tipo TAPR desta porta em KISS com KISS ON. O TNC guarda isso: depois arranca em "
+        "KISS também sem o PoPT, até alguém escrever KISS OFF num terminal. Concorda?",
+        "PoPT può portare in KISS un TNC tipo TAPR su questa porta con KISS ON. Il TNC lo memorizza: poi parte in "
+        "KISS anche senza PoPT, finché qualcuno non digita KISS OFF in un terminale. D'accordo?",
+        "PoPT может переключить TNC типа TAPR на этом порту в KISS командой KISS ON. TNC это сохранит: потом он "
+        "стартует в KISS и без PoPT, пока кто-нибудь не введёт KISS OFF в терминале. Согласны?",
+        "PoPT може перемкнути TNC типу TAPR на цьому порту в KISS командою KISS ON. TNC це збереже: потім він "
+        "стартує в KISS і без PoPT, доки хтось не введе KISS OFF у терміналі. Згодні?",
+        "PoPT puede pasar a KISS un TNC tipo TAPR de este puerto con KISS ON. El TNC lo guarda: después arranca "
+        "en KISS también sin PoPT, hasta que alguien escriba KISS OFF en un terminal. ¿De acuerdo?"),
+}
+_AUTO['t2e_tnc_probe_ask'] = (
+    "Die Probe ist nur für TNCs mit dem Befehlszeichen ^C (Werkseinstellung) gedacht. Wurde es im TNC geändert, "
+    "kann ein TAPR-artiger TNC die Zeichen der Probe senden, unverbunden auch als UI-Paket. Probe einschalten?",
+    "The probe is meant for TNCs with the command character ^C (factory setting). If it was changed in the TNC, a "
+    "TAPR-like TNC can send the probe characters, when not connected even as UI frame. Switch the probe on?",
+    "De test is alleen bedoeld voor TNC's met het commandoteken ^C (fabrieksinstelling). Is dat in de TNC "
+    "gewijzigd, dan kan een TAPR-achtige TNC de testtekens zenden, onverbonden zelfs als UI-pakket. Test "
+    "inschakelen?",
+    "Le sondage est prévu pour des TNC avec le caractère de commande ^C (réglage d'usine). S'il a été modifié dans "
+    "le TNC, un TNC de type TAPR peut émettre les caractères du sondage, hors connexion même en trame UI. Activer "
+    "le sondage ?",
+    "Test je určen jen pro TNC s příkazovým znakem ^C (tovární nastavení). Byl-li v TNC změněn, může TNC typu TAPR "
+    "znaky testu vyslat, bez spojení i jako UI rámec. Zapnout test?",
+    "Test jest przeznaczony tylko dla TNC ze znakiem poleceń ^C (ustawienie fabryczne). Jeśli zmieniono go w TNC, "
+    "TNC typu TAPR może nadać znaki testu, bez połączenia nawet jako ramkę UI. Włączyć test?",
+    "A sondagem destina-se só a TNCs com o carácter de comando ^C (definição de fábrica). Se foi alterado no TNC, "
+    "um TNC tipo TAPR pode transmitir os caracteres da sondagem, sem ligação até como trama UI. Ligar a sondagem?",
+    "La prova è pensata solo per TNC con il carattere di comando ^C (impostazione di fabbrica). Se è stato cambiato "
+    "nel TNC, un TNC tipo TAPR può trasmettere i caratteri della prova, senza connessione anche come trama UI. "
+    "Attivare la prova?",
+    "Проверка рассчитана только на TNC с командным символом ^C (заводская настройка). Если его изменили в TNC, "
+    "TNC типа TAPR может передать символы проверки, без соединения даже как UI-кадр. Включить проверку?",
+    "Перевірка розрахована лише на TNC з командним символом ^C (заводське налаштування). Якщо його змінили в TNC, "
+    "TNC типу TAPR може передати символи перевірки, без з'єднання навіть як UI-кадр. Увімкнути перевірку?",
+    "La prueba está pensada solo para TNC con el carácter de comando ^C (ajuste de fábrica). Si se cambió en el "
+    "TNC, un TNC tipo TAPR puede transmitir los caracteres de la prueba, sin conexión incluso como trama UI. "
+    "¿Activar la prueba?")
+for _key, _texts in _AUTO.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
 
 def _build() -> dict:
     table = {}

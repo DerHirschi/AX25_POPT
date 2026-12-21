@@ -109,7 +109,9 @@ def test_keys_of_hidden_groups_and_deny():
     """ R37 (45a): the TNC probe and other local device fields never go out of the remote form """
     from gui.settings.port_settings import device_model, agw_model
     keys = model.keys_of_groups({device_model.GROUP_TNC})
-    assert keys == {'parm_tnc_probe', 'parm_tnc_probe_kiss_exit'}
+    # every switch of the TNC group (45a probe, 45b auto KISS and consent, later ones too)
+    assert keys == {key for _f, key, group in device_model._BOOL_FIELDS if group == device_model.GROUP_TNC}
+    assert {'parm_tnc_probe', 'parm_tnc_probe_kiss_exit', 'parm_tnc_auto_kiss', 'parm_tnc_store_ok'} <= keys
     assert 'parm_dev_backoff_max' in model.keys_of_groups({device_model.GROUP_DEVICE})
     assert set(agw_model.DEFAULTS) <= model.keys_of_groups({agw_model.GROUP})
     assert model.keys_of_groups({'ax25', 'colors'}) == set()
@@ -120,6 +122,39 @@ def test_keys_of_hidden_groups_and_deny():
     paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_tnc_probe': True, 'parm_T2': 2700}, original, 0,
                                        deny=keys)
     assert refused == [('port_cfgs.0.parm_tnc_probe', fields.LOCK_LOCAL)]
+
+
+def test_section_helpers_and_mask_check():
+    from gui.prp.admin.section_mask import area_of, apply_changes
+    assert area_of('digi_cfg') == 'digi_cfg' and area_of('digi_cfg.MD1ABC.max_n2') == 'digi_cfg'
+    from gui.prp.admin.section_mask import sections_of
+    assert area_of('guestbook') == 'guestbook' and 'unit_cfg' in sections_of('guestbook')
+    assert sections_of('digi_cfg') == ('digi_cfg',) and sections_of('port_cfgs') == ()
+    assert area_of('port_cfgs') is None and area_of('stat_cfgs') is None and area_of(None) is None
+    digi = {'MD1ABC': {'max_n2': 4, 'digi_enabled': False}}
+    got = apply_changes('digi_cfg', digi, {'digi_cfg.MD1ABC.max_n2': 7, 'digi_cfg.MD9ABC.max_n2': 1,
+                                           'beacon_tasks.0.x': 1})
+    assert got == {'MD1ABC': {'max_n2': 7, 'digi_enabled': False}} and digi['MD1ABC']['max_n2'] == 4
+    beacons = [{'text': 'a', 'cmd_poll': (False, True)}, {'text': 'b'}]
+    got = apply_changes('beacon_tasks', beacons, {'beacon_tasks.1.text': 'c', 'beacon_tasks.5.text': 'x'})
+    assert got == [{'text': 'a', 'cmd_poll': (False, True)}, {'text': 'c'}] and beacons[1]['text'] == 'b'
+    assert fields.lock_reason('beacon_tasks.0.text_filename') == fields.LOCK_LOCAL
+    original = {'digi_cfg.MD1ABC.max_n2': 4}.get
+    paths, refused = fields.mask_check({'digi_cfg.MD1ABC.max_n2': 7}, original, 0)
+    assert paths == {'digi_cfg.MD1ABC.max_n2': 7} and refused == []
+    paths, refused = fields.mask_check({'digi_cfg.MD1ABC.max_n2': 7, 'stat_cfgs.MD1ABC.stat_parm_Name': 'x'},
+                                       original, 0)
+    assert refused                      # all or nothing: the dialog takes nothing when refused is not empty
+    assert ('stat_cfgs.MD1ABC.stat_parm_Name', fields.LOCK_LOCAL) in refused
+    paths, refused = fields.mask_check({'digi_cfg.MD1ABC.max_n2': 7}, original, 0, deny={'digi_cfg.MD1ABC.max_n2'})
+    assert paths == {} and refused == [('digi_cfg.MD1ABC.max_n2', fields.LOCK_LOCAL)]
+
+
+def test_remote_source_sections_are_copies():
+    src = RemoteCfgSource(language=1, sections={'digi_cfg': {'MD1ABC': {'max_n2': 4}}})
+    got = src.section('digi_cfg')
+    got['MD1ABC']['max_n2'] = 9
+    assert src.section('digi_cfg') == {'MD1ABC': {'max_n2': 4}} and src.section('beacon_tasks') is None
 
 
 # unittest: run the test functions above (tests/fn_testcase.py)

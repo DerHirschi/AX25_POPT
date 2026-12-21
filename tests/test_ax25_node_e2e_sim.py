@@ -4,9 +4,9 @@ L2 digi, L3 digi, routing digi and node connect, each A -> D -> C over one simul
 Real on D: port receive/send path, AX25Conn (station config, CLI, user DB, cleanup), ConnectionManager, POPT_CFG.
 Every green case also checks: data both ways byte for byte, clean disconnect from either end, nothing left on D,
 no ERROR/CRITICAL log line.
-Open findings of the report (DEV-AX25/berichte/BEFUND_L3DIGI_NODECONNECT.md) are expectedFailure with their
-number; a fix turns them into an unexpected success, then the decorator goes.
+Findings of the report (DEV-AX25/berichte/BEFUND_L3DIGI_NODECONNECT.md) carry their number; all fixed in R36/R37.
 """
+import logging
 import unittest
 
 from cfg.constant import SERVICE_CH_START
@@ -176,12 +176,21 @@ class TestRoutingDigi(_Base):
             sim.run_for(10)
             self.assertEqual(bytes(sim.a.rx_data), b'')
 
-    @unittest.expectedFailure
     def test_node_call_without_station_config(self):
-        """ Befund R3: node call is no PoPT station: 'No Station Config for <target>' on every SABM """
+        """ Befund R3 (R37, decision B): the node call is always a NODE station (DEV-NetRom); in the up to 30 s
+            after that station is gone the caller gets a DM, D logs one WARNING per caller and minute instead of
+            an ERROR 'No Station Config' on every SABM, and nothing is left on D """
         with NodeSim(mode='route') as sim:
-            self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
+            warnings = []
+            sim.errors.setLevel(logging.WARNING)
+            sim.errors.emit = lambda record: (warnings if record.levelno == logging.WARNING
+                                              else sim.errors.lines).append(record.getMessage())
+            self.assertTrue(sim.run_until(lambda: sim.a.closed, max_s=60))
+            self.assertEqual(sim.a.l3_state_id, 0)
+            self.assertIsNone(sim.c)
+            self.assertEqual((sim.d_conns(), sim.digi_entries()), ([], 0))
             self._no_errors(sim)
+            self.assertEqual(sum('no station config' in w for w in warnings), 1)
 
 
 if __name__ == '__main__':

@@ -194,17 +194,24 @@ def mask_paths(top_key, item, changes: dict, original_of, lang: int = 1, deny=()
     -> ({path: checked value}, [(path, reason)] refused). Refused: locked fields (LOCK_*), secrets (never sent
     from a mask: they are shown masked), keys in deny (fields the form does not show remotely, e.g. local
     device matters) and values the schema check rejects. Nothing refused is sent. """
+    deny_paths = {f'{top_key}.{item}.{key}' for key in deny}
+    return mask_check({f'{top_key}.{item}.{key}': value for key, value in changes.items()}, original_of, lang,
+                      deny_paths)
+
+
+def mask_check(changes: dict, original_of, lang: int = 1, deny=()) -> tuple:
+    """ P1b: {config path: new value} of a settings form -> ({path: checked value}, [(path, reason)] refused).
+    The same rules as mask_paths; deny holds full paths. """
     paths, refused = {}, []
-    for key in sorted(changes):
-        path = f'{top_key}.{item}.{key}'
-        reason = LOCK_LOCAL if key in deny else lock_reason(path)
+    for path in sorted(changes):
+        reason = LOCK_LOCAL if path in deny else lock_reason(path)
         if reason:
             refused.append((path, reason))
             continue
         if cfg_schema.is_secret(path):
             refused.append((path, 'secret'))
             continue
-        ok, checked, error = check(path, changes[key], original_of(path), lang)
+        ok, checked, error = check(path, changes[path], original_of(path), lang)
         if not ok:
             refused.append((path, error or 'invalid'))
             continue

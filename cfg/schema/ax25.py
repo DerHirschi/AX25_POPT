@@ -208,6 +208,20 @@ ENTRIES = [
                 'with C0 FF C0 for a moment, reads the version and switches it back the firmware\'s way (TF: ESC '
                 '@K, TAPR-like: RESTART). If that fails, a warning is logged. KISS-only devices are not touched. '
                 'PoPT stores nothing in the TNC.')),
+    _port_bool('parm_tnc_auto_kiss', 'ax25.tnc', ('TNC automatisch in KISS', 'Switch the TNC to KISS'),
+               ('Ab Werk aus. Nur mit der Prüfung: steht der TNC im Kommando- oder Terminalmodus, schaltet PoPT ihn '
+                'in KISS und prüft das. TheFirmware: ESC @K (der TNC merkt sich das nicht). TAPR-artig: KISS ON und '
+                'RESTART, das merkt sich der TNC auch nach dem Ausschalten: nur mit der Zustimmung unten.',
+                'Off by default. Only with the probe: if the TNC is in command or terminal mode, PoPT switches it to '
+                'KISS and checks it. TheFirmware: ESC @K (not kept by the TNC). TAPR-like: KISS ON and RESTART, '
+                'which the TNC keeps after a power-off: only with the consent below.')),
+    _port_bool('parm_tnc_store_ok', 'ax25.tnc', ('Dauerhafte TNC-Befehle erlaubt', 'Stored TNC commands allowed'),
+               ('Ab Werk aus. Zustimmung für diesen Port: PoPT darf Befehle senden, die der TNC dauerhaft speichert '
+                '(KISS ON). Danach startet der TNC auch ohne PoPT in KISS; zurück mit KISS OFF im Terminal. '
+                'Ausschalten nimmt die Zustimmung zurück.',
+                'Off by default. Consent for this port: PoPT may send commands the TNC stores (KISS ON). Then the '
+                'TNC also starts in KISS without PoPT; back with KISS OFF in a terminal. Switching it off takes the '
+                'consent back.')),
     # == EAX.25 (ax25/ax25_l3/eax_config.py, PLAN_PROTOKOLL P3)
     P(_PORT + 'parm_eax_mode', 'ax25.eax', ('EAX.25', 'EAX.25'),
       ('Modulo 128 (SABME). nie: SABME wird mit DM abgelehnt. nur wenn Gegenstelle (ab Werk): SABME wird '

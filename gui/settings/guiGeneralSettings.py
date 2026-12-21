@@ -23,8 +23,12 @@ PAD_GROUP = dict(padx=(0, 10), pady=(0, 8))
 
 
 class GeneralSettings(SettingsTab):
-    def __init__(self, tabctl, root_win=None):
-        SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
+    # P1b: form part -> config section (the remote form reads and changes these)
+    SECTIONS = (('gui', 'gui_main_parm'), ('unit', 'unit_cfg'), ('log', 'log_cfg'),
+                ('shutdown', model.SHUTDOWN_CFG_KEY), ('guestbook', 'guestbook'))
+
+    def __init__(self, tabctl, root_win=None, source=None):
+        SettingsTab.__init__(self, tabctl, root_win, source=source, padding=(14, 8))
         self._root_win = root_win
         self._vars = {}
         form = model.form_from_cfg(*self._current())
@@ -55,6 +59,8 @@ class GeneralSettings(SettingsTab):
         error_label.grid(row=1, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
         self._start_form = self.get_form()
+        # P1b: collected start values (collect() normalizes: that is no change)
+        self._remote_base = model.collect(self._start_form, *self._current())[0] if self._remote else None
 
     # ------------------------------------------------------------------ helpers
     def _var(self, name: str, value, kind=tk.StringVar):
@@ -207,6 +213,8 @@ class GeneralSettings(SettingsTab):
         self._update_preview()
 
     def _current(self):
+        if self._remote:
+            return tuple(self._src.section(key) for _part, key in self.SECTIONS)
         return (POPT_CFG.load_guiPARM_main(), POPT_CFG.get_unit_cfg(), POPT_CFG.get_logging_cfg(),
                 POPT_CFG.get_CFG_by_key(model.SHUTDOWN_CFG_KEY), POPT_CFG.get_guestbook_cfg())
 
@@ -214,7 +222,24 @@ class GeneralSettings(SettingsTab):
         """ Changed by the user since the tab was built. """
         return self.get_form() != self._start_form
 
+    def remote_changes(self) -> tuple:
+        """ P1b: {<section>.<key>: value} the user changed in this remote form """
+        from gui.settings.port_settings.model import mask_changes
+        if not self._remote:
+            return {}, []
+        result, self.errors = model.collect(self.get_form(), *self._current())
+        self.show_errors()
+        if self.errors:
+            return {}, self.errors
+        paths = {}
+        for part, key in self.SECTIONS:
+            for sub, value in mask_changes(self._remote_base.get(part, {}), result.get(part, {})).items():
+                paths[f'{key}.{sub}'] = value
+        return paths, []
+
     def save_config(self) -> bool:
+        if self._remote:
+            return False            # P1b: a remote form never writes the local config
         current = self._current()
         result, self.errors = model.collect(self.get_form(), *current)
         self.show_errors()

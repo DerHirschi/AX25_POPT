@@ -126,12 +126,24 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
         except Exception as e:
             self._init_step_failed('TNC probe', e)
             return
+        if self._port_cfg.get('parm_tnc_auto_kiss', False):
+            try:
+                result.auto_kiss = probe.auto_kiss(result, bool(self._port_cfg.get('parm_tnc_store_ok', False)))
+            except Exception as e:
+                self._init_step_failed('TNC auto KISS', e)
+                return
         self.tnc_info = result
         logger.info(self._logTag + f"TNC probe: {result.text()}")
+        if result.auto_kiss == 'consent':
+            logger.warning(self._logTag + "TNC probe: TAPR-like TNC in command mode; KISS ON is stored by the TNC "
+                                          "and needs the consent in the port settings: not sent")
+        elif result.auto_kiss == 'failed':
+            logger.warning(self._logTag + "TNC probe: auto KISS sent, but the TNC did not go into KISS")
         if result.back_in_kiss is False:
             logger.warning(self._logTag + "TNC probe: the TNC did not go back into KISS after the version read; "
                                           "the KISS start commands of the port follow")
-        if result.mode != SILENT and not (self.tnc_protocol.is_enabled and self.tnc_protocol.device_start()):
+        if (result.mode != SILENT and result.auto_kiss != 'kiss'
+                and not (self.tnc_protocol.is_enabled and self.tnc_protocol.device_start())):
             logger.warning(self._logTag + "TNC probe: the TNC is in command mode and the port sends no KISS start "
                                           "command: no frames will arrive")
 

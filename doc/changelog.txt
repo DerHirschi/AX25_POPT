@@ -2,7 +2,8 @@
 # 2.127.x
 Neu:
 - BBS: passiver Forward (Einstellungen › Passiver Forward). Die BBS hört FBB-Forward zwischen zwei
-  eingetragenen Stationen auf einem KISS-Port mit und übernimmt vollständige Mails für sich: private Mail an
+  eingetragenen Stationen auf einem KISS-Port oder am AXIP-Port des eigenen MCast-Servers mit (andere AXIP-
+  und Telnet-Ports nie) und übernimmt vollständige Mails für sich: private Mail an
   die eigene BBS, lokale Verteiler oder lokale Benutzer, Bulletins wie im regulären Forward.
   - Sie sendet dabei nie. Beide Enden der Sitzung müssen eingetragen sein. Ab Werk aus, Liste leer.
   - Übernommen wird nur lückenlos Gehörtes mit gültiger Prüfsumme (B1/B2 auch CRC). Eine Lücke verwirft
@@ -13,11 +14,16 @@ Neu:
   - Bietet der Partner die Mail später regulär an, lehnt PoPT sie mit "-" ab: Es wird nur der Mailtext
     gespart, nicht der Forward.
   - Aus mitgehörten Mails werden keine Routen gelernt. Ein Import schaltet den passiven Forward nie ein.
+- Routing: Vorschau für den Umzug von TheNetNode. Eine TNN-Startdatei (TNN179.TNB) wird gelesen und auf die
+  Routing-Konfiguration abgebildet: Links, PARMS/L4PARMS, STATUS-Bake, L4AUTO je Port, eigene IP und lokale Hosts.
+  Alles andere (Ports, Text-Baken, Converse, Sperren, Passwort) steht in einer Liste zum Übernehmen von Hand; das
+  Sysop-Passwort wird nie angezeigt. Die TNN-Portnummern ordnet man den PoPT-Ports zu. Es wird nichts
+  gespeichert. Aufruf vorerst: python3 -m core.routing.tnb_import <datei.tnb> [tnnport=poptport ...]; die
+  Übernahme im Routing-Fenster folgt.
 - Routing: STATUS-Bake wie bei TheNetNode (BEACON_STATUS). Die Routing-Konfiguration hat dafür den neuen Abschnitt
-  „Status-Bake“ mit den Funkports und dem Intervall (300–3600 s, Vorgabe 300); das Eingabefeld im Routing-Fenster
-  folgt. Die Bake geht vom Node-Rufzeichen an
-  „STATUS“, ohne Digipeater. Inhalt wie TheNetNode: Links, Convers, Dest/Nodes, Buffers (in PoPT die
-  L4-Verbindungen), Runtime und die Nachbarn mit Laufzeit; lange Texte werden wie bei TheNetNode geteilt.
+  „Status-Bake“ mit den Funkports und dem Intervall (300–3600 s, Vorgabe 300), einzustellen im
+  Routing-Fenster unter Konfiguration › Parameter. Die Bake geht vom Node-Rufzeichen an „STATUS“, ohne
+  Digipeater. Inhalt wie TheNetNode: Links, Convers, Dest/Nodes, Buffers (in PoPT die L4-Verbindungen), Runtime und die Nachbarn mit Qualität; lange Texte werden wie bei TheNetNode geteilt.
   Ab Werk ist kein Port eingetragen, es wird also nichts gesendet.
 - Node-Konsole: Gästebuch. SHOUT <Text> schreibt einen Eintrag (max. 140 Zeichen, Rufzeichen und Zeit aus der
   Verbindung), GUEST [n] zeigt die neuesten Einträge, GUEST DEL <Nr> löscht (nur Sysop nach SYS). Ab Werk aus;
@@ -92,6 +98,13 @@ Neu:
   TNC ohne Echo, tote Leitung). Wahlweise „Version auch im KISS-Modus“: PoPT holt den TNC mit C0 FF C0 kurz aus
   KISS und schaltet ihn auf dem Weg der Firmware zurück (TF ESC @K, TAPR-artig RESTART); misslingt das, steht
   eine Warnung im Log. PoPT speichert dabei nichts im TNC. Nicht erkannt wird ein TNC im WA8DED-Hostmode.
+  Beim Einschalten der Prüfung fragt das Fenster nach (Vorgabe Abbrechen): sie ist nur für TNCs mit dem
+  Befehlszeichen ^C (Werkseinstellung) gedacht, sonst kann ein TAPR-artiger TNC die Zeichen senden.
+  Neu dazu „TNC automatisch in KISS“ (ab Werk aus, nur mit der Prüfung): steht der TNC im Kommando- oder
+  Terminalmodus, schaltet PoPT ihn in KISS und prüft das (TheFirmware: ESC @K). Ein TAPR-artiger TNC braucht
+  KISS ON, das er dauerhaft speichert: das sendet PoPT nur mit der Zustimmung „Dauerhafte TNC-Befehle erlaubt“
+  für diesen Port. Das Fenster fragt beim Einschalten nach; Ausschalten nimmt die Zustimmung zurück. Ohne
+  Zustimmung steht eine Warnung im Log.
 - Neuer Porttyp INTERN (intern, ohne Funk): zwei INTERN-Ports bilden ein Paar, im Speicher über Kreuz verbunden.
   Was der eine sendet, empfängt der andere. Nichts geht auf Funk; kein Routing, keine NODES, kein Digi, keine
   Baken. Neue Verbindungen nimmt ein INTERN-Port nur von PoPT-Stationen an, direkt (ohne Digi-Weg).
@@ -649,6 +662,10 @@ Neu:
   - Ist unter den Änderungen ein gesperrtes, geheimes oder ungültiges Feld, wird gar nichts übernommen; eine
     Meldung nennt die Felder.
   - Die Maske liest und schreibt nie die eigene Konfiguration.
+  - Ebenso mit Maske: Digipeater (digi_cfg), Allgemein (gui_main_parm, unit_cfg, log_cfg, shutdown_cfg,
+    guestbook; fehlende Teile werden beim Öffnen geladen) und Baken (beacon_tasks). Bei den Baken lassen sich
+    nur bestehende Baken ändern, neue und gelöschte gehen weiter über den Editor; die Textdatei bleibt eine
+    Sache der Station selbst. Stationen sind fern ganz gesperrt und haben keine Maske.
 - PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen
   Einstellungen, nach Gruppen geordnet, mit Einheit; der Variablenname steht klein dahinter. Der Tooltip zeigt
   Hilfe und erlaubten Bereich. Felder ohne Beschreibung stehen unter „Weitere (Expertenansicht)“.
@@ -899,6 +916,10 @@ Neu:
   die bekannten Hosts mit ihrer Laufzeit. Angenommene Links ohne eingetragenen Partner sind gestrichelt. Gezeigt
   werden nur Hostnamen und Zahlen. Ein Doppelklick öffnet das Converse-Fenster.
 Fixes:
+- Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
+  bis das Routing nach dem Löschen oder Umstellen der Node-Station anhält, blieb ein SABM über das Node-Rufzeichen
+  (Routing-Digi und L2→NET/ROM-Übergang) unbeantwortet, und jeder Versuch schrieb einen ERROR „No Station Config“
+  ins Log. Jetzt bekommt der Anrufer ein DM, und im Log steht höchstens einmal pro Minute und Anrufer eine WARNING.
 - Digipeater (L3) und Routing-Digi, ACHTUNG, Funkverhalten geändert: Der Anrufer bekam beim Routing-Digi und
   beim L3-Digi über ein Rufzeichen mit SSID (z. B. MD2DIG-1) „*** Connected to …“ in seinen Datenstrom, obwohl
   der Digi für ihn unsichtbar sein soll (TNN schickt beim Connect über den Node nichts). Jetzt kommt kein Text

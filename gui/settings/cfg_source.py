@@ -7,6 +7,9 @@ written to the local POPT_CFG, there is no running port, no local program and no
 
   LocalCfgSource(popt_handler)        POPT_CFG + port manager of this PoPT (the local settings window)
   RemoteCfgSource(port_cfgs, ...)     snapshot of the other station (PRP admin, read only here)
+
+Areas beyond the ports read their section with section(key) (digi_cfg, beacon_tasks, ...). Writing never
+goes through a source: a remote tab gives its changes (remote_changes), the PRP admin editor sends them.
 """
 import copy
 
@@ -43,6 +46,10 @@ class LocalCfgSource:
     def stat_cfgs(self) -> dict:
         return self._cfg().get_stat_CFGs()
 
+    def section(self, key):
+        """ a copy of a config section (None: unknown) """
+        return copy.deepcopy(self._cfg().get_CFG_by_key(key))
+
     @property
     def port_manager(self):
         return getattr(self._handler, 'port_manager', None)
@@ -72,7 +79,7 @@ class RemoteCfgSource:
     the tab can never change the snapshot. """
     remote = True
 
-    def __init__(self, port_cfgs: dict, stat_cfgs: dict = None, language: int = 0):
+    def __init__(self, port_cfgs: dict = None, stat_cfgs: dict = None, language: int = 0, sections: dict = None):
         self._ports = {}
         for key, cfg in (port_cfgs or {}).items():
             pid = _port_id(key)
@@ -80,6 +87,7 @@ class RemoteCfgSource:
                 self._ports[pid] = copy.deepcopy(cfg)
         self._stats = copy.deepcopy(stat_cfgs) if isinstance(stat_cfgs, dict) else {}
         self._lang = language
+        self._sections = copy.deepcopy(sections) if isinstance(sections, dict) else {}
 
     def language(self) -> int:
         return self._lang
@@ -92,6 +100,9 @@ class RemoteCfgSource:
 
     def stat_cfgs(self) -> dict:
         return copy.deepcopy(self._stats)
+
+    def section(self, key):
+        return copy.deepcopy(self._sections.get(key))
 
     port_manager = None
 
