@@ -150,6 +150,47 @@ class TestFormCollect(unittest.TestCase):
             self.assertIn(key, _DE_EN, key)
 
 
+class TestBS3Additions(unittest.TestCase):
+    """ MULTICAST>BBS-5: pn_fwd_alter_path in the editor, has_bbs_pw for the window, texts """
+    def test_alter_path_in_form(self):
+        cfg = cfg_with(MD2BBS=dict(pn_fwd_alter_path=True))
+        form = pm.form_from_cfg(cfg, 'MD2BBS')
+        self.assertTrue(form['pn_fwd_alter_path'])
+        form['pn_fwd_alter_path'] = False
+        new, errors = pm.collect(cfg, 'MD2BBS', form, PORTS, OWN)
+        self.assertEqual(errors, [])
+        self.assertFalse(new['fwd_bbs_cfg']['MD2BBS']['pn_fwd_alter_path'])
+
+    def test_has_bbs_pw_yes_no_only(self):
+        import functools
+        import logging
+        from bbs.bbs_fwd_pw import has_bbs_pw
+        users = {'MD2BBS': types.SimpleNamespace(bbs_pw='secret-test'), 'MD3BBS': types.SimpleNamespace(bbs_pw='')}
+        db = types.SimpleNamespace(get_entry=lambda call, add_new=False: users.get(call))
+        fnc = functools.partial(has_bbs_pw, db)
+        self.assertIs(fnc('md2bbs-1'), True)
+        self.assertIs(fnc('MD3BBS'), False)
+        self.assertIs(fnc('MD9BBS'), False)
+        bad = types.SimpleNamespace(get_entry=lambda call, add_new=False: 1 / 0)
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        self.assertIs(has_bbs_pw(bad, 'MD2BBS'), False)
+        cfg = cfg_with(MD2BBS=dict(sf_pw_type='MD5'), MD3BBS=dict(sf_pw_type='MD5'))
+        self.assertEqual(pm.warnings(cfg, 'MD2BBS', PORTS, OWN, fnc), [])
+        self.assertEqual(len(pm.warnings(cfg, 'MD3BBS', PORTS, OWN, fnc)), 1)
+
+    def test_texts_bs3(self):
+        keys = ['bbs_tab_partner', 'bbs_p_none', 'bbs_p_delete_confirm', 'bbs_p_pw_missing', 'bbs_lbl_axip_port',
+                'bbs_lbl_pn_fwd_alter_path'] + [f'bbs_tip_{f}' for f in (
+                    'dest_call', 'via_calls', 'axip_add', 'port_id', 'fwd_mode', 'sf_pw_type', 'reverseFWD',
+                    'noConnect', 't_o_next_conn', 't_o_dead_conn', 't_o_increment', 'fwd_in_l4', 'fwd_on_beacon',
+                    'pn_fwd_alter_path')]
+        for key in keys:
+            de, en = _DE_EN[key]
+            self.assertTrue(de and en, key)
+        self.assertEqual(_DE_EN['bbs_p_delete_confirm'][0].count('{}'), 1)
+
+
 class TestFieldStates(unittest.TestCase):
     def test_3_8(self):
         st = pm.field_states(dict(fwd_mode='W0RLI', port_id='0', noConnect=True), PORTS)
