@@ -535,6 +535,8 @@ STR_TABLE_SP = {
     'port_plot_horizontal_bar':     'Barra Horizontal',
     'port_data_bytes':              'Bytes',
     'port_data_count':              'Cantidad',
+    'about_ai_note':                ('Reelaborado y ampliado sustancialmente con la ayuda de herramientas de IA '
+                                     '(no generado íntegramente por IA). Logotipo: generado por IA.'),
 }
 
 
