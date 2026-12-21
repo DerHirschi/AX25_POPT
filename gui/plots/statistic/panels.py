@@ -11,6 +11,7 @@
     Theme like gui/routing/tab_stats._apply_theme (DEV-GUI): background, text, grid and series colours.
 """
 import tkinter as tk
+import tkinter.font as tkfont
 import warnings
 from datetime import datetime
 from tkinter import ttk
@@ -24,6 +25,7 @@ from core.statistics.audit import LIST_MAX, event_text, severity
 from gui import FigureCanvasTkAgg
 from gui.plots.compact_toolbar import CompactToolbar
 from gui.plots.statistic import fmt
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.routing.common import SortableTree, is_dark, palette, theme_background
 
 TIME_SERIES = ('timeseries', 'stacked', 'bar')
@@ -536,6 +538,8 @@ class KpiTiles(ttk.Frame):
     B-0400): compact tiles - area as frame title, KPI title, value and change in one line below """
     TILE_MIN_W = 165            # px per column; the columns follow the width of the frame
     COLS_MAX = 8
+    TITLE_MAX_W = TILE_MIN_W - 20   # a longer KPI title is cut ('…', whole title as tooltip): it must not
+                                    # widen every (uniform) column nor add a line (R39 smoke, PortStat +47 px)
 
     def __init__(self, master, tr, unit_cfg=None):
         super().__init__(master)
@@ -549,8 +553,24 @@ class KpiTiles(ttk.Frame):
         self.cols = 0
         self.bind('<Configure>', self._on_resize, add='+')
 
+    def _fit_title(self, title: str) -> str:
+        try:
+            font = tkfont.nametofont('TkDefaultFont')
+        except tk.TclError:
+            return title
+        if font.measure(title) <= self.TITLE_MAX_W:
+            return title
+        while title and font.measure(title + '…') > self.TITLE_MAX_W:
+            title = title[:-1]
+        return title.rstrip() + '…'
+
+    def _tile_w(self) -> int:
+        """ px per column: the widest tile, at least TILE_MIN_W (a wide value must not push the row out) """
+        widths = [tile.winfo_reqwidth() for tile in self._frames]
+        return max([self.TILE_MIN_W] + [w + 6 for w in widths if w > 1])
+
     def _cols_for(self, width: int) -> int:
-        return max(1, min(self.COLS_MAX, len(self._frames) or 1, int(width) // self.TILE_MIN_W))
+        return max(1, min(self.COLS_MAX, len(self._frames) or 1, int(width) // self._tile_w()))
 
     def _on_resize(self, event=None):
         width = event.width if event is not None else self.winfo_width()
@@ -578,7 +598,12 @@ class KpiTiles(ttk.Frame):
             return
         for pid, kpi in kpis:
             tile = ttk.LabelFrame(self, text=(area_titles or {}).get(pid, pid))
-            ttk.Label(tile, text=self._tr(kpi.title_key)).pack(anchor=tk.W, padx=6)
+            title = self._tr(kpi.title_key)
+            shown = self._fit_title(title)
+            label = ttk.Label(tile, text=shown)
+            label.pack(anchor=tk.W, padx=6)
+            if shown != title:
+                Tooltip(label, title)
             line = ttk.Frame(tile)
             line.pack(fill=tk.X, padx=6, pady=(0, 2))
             value = fmt.fmt_value(kpi.value, kpi.unit, self._unit_cfg)
@@ -588,6 +613,7 @@ class KpiTiles(ttk.Frame):
                 ttk.Label(line, text=delta).pack(side=tk.LEFT, padx=(8, 0))
             self.tiles[(pid, kpi.id)] = value
             self._frames.append(tile)
+        self.update_idletasks()             # tile sizes for _tile_w()
         self._layout()
 
 
