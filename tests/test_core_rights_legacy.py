@@ -19,7 +19,7 @@ from UserDB.rights_manager import PRPRightsManager
 
 CLI_TYPES = (CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_SYSOP, CLI_TYP_MCAST, CLI_TYP_CONVERSE)
 FUNCTIONS = ('cli_esc', 'gui_rem_mon', 'cli_rem_mon', 'prp_admin')
-CLI_RIGHTS = ('routing_sysop', 'security_sysop')
+CLI_RIGHTS = ('routing_sysop', 'security_sysop', 'mesh_console', 'file_sysop')
 
 
 def entry(**kw):
@@ -39,11 +39,11 @@ ENTRIES = {
     'MD1FRI': entry(rights='friends'),                   # own level of the sysop
     'MD1TNG': entry(rights='telnet_guest'),              # sysop chose the telnet guest level for a call
     'MD1GON': entry(rights='deleted_level'),             # level that no longer exists
-    'MD1CUS': entry(rights={'no_login': ['MH', 'INFO'], 'with_login': ['NODES', 'SEC', 'routing_sysop'],
+    'MD1CUS': entry(rights={'no_login': ['MH', 'INFO'], 'with_login': ['NODES', 'SEC', 'routing_sysop', 'file_sysop'],
                             'cli_rights': 2}),
     'MD1ALL': entry(rights={'no_login': ['MH'], 'with_login': ['all'], 'cli_rights': 2}),
     'MD1ANY': entry(rights={'no_login': ['all'], 'with_login': [], 'cli_rights': 2}),
-    'MD1SEC': entry(rights={'no_login': ['SEC', 'gui_rem_mon', 'prp_admin', 'routing_sysop'], 'with_login': [],
+    'MD1SEC': entry(rights={'no_login': ['SEC', 'gui_rem_mon', 'prp_admin', 'routing_sysop', 'mesh_console'], 'with_login': [],
                             'cli_rights': 2}),
     'MD1BLK': entry(rights='admin', blocked=True),
     'MD1BLK-3': entry(rights='basic'),                   # base call blocked -> SSID blocked too
@@ -59,7 +59,7 @@ EXPECTED_FUNCTIONS = {
     ('MD1SEC', 'prp_admin', False),
 }
 # a grant never lifts the cap: sysop rights (min role admin) in custom rights without login
-EXPECTED_CLI_RIGHTS = {('MD1SEC', 'routing_sysop', False)}
+EXPECTED_CLI_RIGHTS = {('MD1SEC', 'routing_sysop', False), ('MD1SEC', 'mesh_console', False)}
 # CLI: no difference. (SEC without login in custom rights stays: SEC needs 'user' plus a login ex works,
 # a grant of the sysop counts without login - the cap is 'user' and not lifted.)
 EXPECTED_CLI = {}
@@ -279,6 +279,46 @@ class LegacyMappingTest(unittest.TestCase):
         entries = dict(ENTRIES, **{'MD1BAS-9': entry(rights='admin')})
         self.assertEqual(policy_from_legacy(levels, glb, entries).effective_role(ident), 'admin')
         self.assertEqual(policy_from_legacy(levels, glb, entries, ssid_may_raise=False).effective_role(ident), 'user')
+
+
+class LevelNotesTest(unittest.TestCase):
+    """ R5' (display only): notes per level and the report about 'all' """
+    LEVELS = {'minimal': {'no_login': ['QUIT'], 'with_login': []},
+              'basic': {'no_login': ['QUIT', 'MH'], 'with_login': ['all']},
+              'admin': {'no_login': ['all'], 'with_login': []},
+              'telnet_guest': {'no_login': ['QUIT'], 'with_login': []},
+              'friends': {'no_login': ['all', 'prp_admin'], 'with_login': []}}
+
+    def test_level_notes(self):
+        from core.rights import legacy as lg
+        self.assertEqual(lg.level_notes(self.LEVELS, 'basic', 'basic'),
+                         [lg.NOTE_DEFAULT, lg.NOTE_ALL_WITH_LOGIN, lg.NOTE_NO_PRP_ADMIN])
+        self.assertEqual(lg.level_notes(self.LEVELS, 'admin', 'basic'), [lg.NOTE_ALL_NO_LOGIN, lg.NOTE_ALL_WITH_LOGIN])
+        self.assertEqual(lg.level_notes(self.LEVELS, 'minimal', 'basic'), [lg.NOTE_MINIMAL])
+        self.assertEqual(lg.level_notes(self.LEVELS, 'telnet_guest', 'basic'), [lg.NOTE_TELNET_GUEST])
+        self.assertIn(lg.NOTE_NO_PRP_ADMIN, lg.level_notes(self.LEVELS, 'friends', 'basic'))
+        self.assertEqual(lg.level_notes(self.LEVELS, 'missing', 'basic'), [])
+
+    def test_all_report(self):
+        from core.rights.legacy import all_report
+        entries = {'MD1ADM': entry(rights='admin'), 'MD1BAS': entry(rights='basic'), 'MD1MIN': entry(rights='minimal'),
+                   'MD1CUS': entry(rights={'no_login': ['all'], 'with_login': []}),
+                   'MD1BLK': entry(rights='admin', blocked=True), 'MD1NEW': entry(), 'MD1NEW-2': entry()}
+        report = all_report(self.LEVELS, {'default_level': 'basic'}, entries)
+        self.assertEqual(report['no_login'], [('MD1ADM', 'admin'), ('MD1CUS', 'custom')])
+        self.assertEqual(report['with_login'], [('MD1BAS', 'basic')])
+        self.assertEqual(report['default'], ('basic', 2))
+
+    def test_entry_notes(self):
+        from core.rights import legacy as lg
+        self.assertEqual(lg.entry_notes('basic', self.LEVELS, 'basic', inherited='default'),
+                         [(lg.NOTE_FROM_DEFAULT, ('basic',)), (lg.NOTE_ALL_WITH_LOGIN, ()), (lg.NOTE_NO_PRP_ADMIN, ())])
+        self.assertEqual(lg.entry_notes('admin', self.LEVELS, 'basic', inherited='base', base_call='MD1ABC',
+                                        blocked=True)[:2],
+                         [(lg.NOTE_BLOCKED, ()), (lg.NOTE_FROM_BASE, ('MD1ABC',))])
+        self.assertEqual(lg.entry_notes({'no_login': ['all'], 'with_login': []}, self.LEVELS),
+                         [(lg.NOTE_CUSTOM_BASE, ()), (lg.NOTE_ALL_NO_LOGIN, ()), (lg.NOTE_ALL_WITH_LOGIN, ())])
+        self.assertEqual(lg.entry_notes('', self.LEVELS), [])
 
 
 if __name__ == '__main__':

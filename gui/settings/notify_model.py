@@ -1,0 +1,278 @@
+"""
+Settings tab "Notifications" (Headless S2/S6, decision E5 B-0304): Tk-free model.
+
+Labels, help texts and limits come from the schema cfg/schema/notify.py, values and defaults from
+cfg/notify_cfg.py. This module turns the config into a form (strings and bools for the widgets)
+and back, with error list (path, string key, args), like gui/settings/web_model.py.
+
+Rules (planung/HEADLESS/SKIZZE_GUI_BENACHRICHTIGUNGEN.md §5, §10):
+* The section is local only: this tab and the console are the only writers.
+* The bot token is never part of the form or of any display text: only "set" / "not set".
+  A new token is handed to collect() apart from the form; KEEP leaves it as it is.
+* "Details" is one tick per target; switching it on for a target that leaves the station
+  (Telegram) needs a confirmation (needs_confirm).
+* The test button works on the saved config only: locked while the form has changes.
+* Unknown keys (e.g. api_url of the tests) are kept.
+"""
+import copy
+import re
+
+from cfg.log_helpers import safe_text
+from cfg.notify_cfg import CATEGORIES, CHAT_ID_RANGE, TELEGRAM_MAX_CHATS, WINDOW_RANGE, normalize_notify_cfg
+from cfg.schema.notify import CATEGORY_TEXTS, ENTRIES, GROUPS
+
+KEEP = object()                 # collect(token=KEEP): the stored token stays
+DELETE = ''                     # collect(token=DELETE): the stored token is removed
+
+TARGETS = ('log', 'telegram')   # targets the tab offers, in this order; other targets of the config follow
+EXTERNAL = frozenset(('telegram',))   # targets that leave the station (details need a confirmation)
+TELEGRAM_DEFAULT = {'enabled': False, 'details': False, 'commands': True}
+
+# problem texts of the targets (English, never with the token) -> string key
+PROBLEM_KEYS = {
+    'no valid bot token':   'notify_prob_token',
+    'no chat id':           'notify_prob_chat',
+    'api_url not allowed':  'notify_prob_url',
+    'unknown target type':  'notify_prob_type',
+}
+
+_SPLIT = re.compile(r'[,;\s]+')
+
+
+def text_of(pair, lang: int) -> str:
+    """ (DE, EN) of the schema: DE for language index 0, else EN. """
+    return pair[0] if lang == 0 else pair[1]
+
+
+def entry(path: str) -> dict:
+    for item in ENTRIES:
+        if item['path'] == path:
+            return item
+    raise KeyError(path)
+
+
+def label(path: str, lang: int) -> str:
+    return text_of(entry(path)['label'], lang)
+
+
+def help_text(path: str, lang: int) -> str:
+    return text_of(entry(path)['help'] or entry(path)['label'], lang)
+
+
+def group_title(group: str, lang: int) -> str:
+    return text_of(GROUPS[group], lang)
+
+
+def categories() -> list:
+    """ category keys in the order of CATEGORIES """
+    return list(CATEGORIES)
+
+
+def category_label(cat: str, lang: int) -> str:
+    return text_of(CATEGORY_TEXTS[cat][0], lang)
+
+
+def category_help(cat: str, lang: int) -> str:
+    return text_of(CATEGORY_TEXTS[cat][1], lang)
+
+
+def target_names(cfg: dict) -> list:
+    """ columns of the event table: the offered targets, then other targets of the config """
+    cfg = normalize_notify_cfg(cfg)
+    return list(TARGETS) + sorted(n for n in cfg['targets'] if n not in TARGETS)
+
+
+# ---------------------------------------------------------------------- cfg -> form
+def _target_form(cfg: dict, name: str) -> dict:
+    tcfg = cfg['targets'].get(name)
+    if tcfg is None:
+        tcfg = TELEGRAM_DEFAULT if name == 'telegram' else {'enabled': False}
+    cats = tcfg.get('categories') or cfg['categories']
+    return {
+        'enabled': bool(tcfg.get('enabled')),
+        'details': bool(tcfg.get('details', cfg['details'])),
+        'categories': {cat: bool(cats.get(cat, False)) for cat in CATEGORIES},
+    }
+
+
+def form_from_cfg(notify_cfg: dict) -> dict:
+    """ The form: no token, chat ids as text. """
+    cfg = normalize_notify_cfg(notify_cfg)
+    tg = cfg['targets'].get('telegram') or {}
+    return {
+        'enabled':  bool(cfg['enabled']),
+        'window_s': str(cfg['window_s']),
+        'targets':  {name: _target_form(cfg, name) for name in target_names(cfg)},
+        'telegram': {
+            'chat_ids': ', '.join(str(c) for c in _chat_list(tg.get('chat_ids'))),
+            'commands': bool(tg.get('commands', TELEGRAM_DEFAULT['commands'])),
+        },
+    }
+
+
+def _chat_list(value) -> list:
+    if isinstance(value, (list, tuple)):
+        return [c for c in value if isinstance(c, int) and not isinstance(c, bool)]
+    return []
+
+
+def token_set(notify_cfg: dict) -> bool:
+    tg = normalize_notify_cfg(notify_cfg)['targets'].get('telegram') or {}
+    return bool(str(tg.get('token') or '').strip())
+
+
+# ---------------------------------------------------------------------- form -> cfg
+def parse_chat_ids(text: str):
+    """ '123, -100456' -> ([123, -100456], bad parts). Invalid parts are errors, not dropped silently. """
+    good, bad = [], []
+    lo, hi = CHAT_ID_RANGE
+    for part in _SPLIT.split(str(text or '')):
+        if not part:
+            continue
+        try:
+            chat = int(part)
+        except ValueError:
+            bad.append(safe_text(part, 20))
+            continue
+        if chat == 0 or not lo <= chat <= hi:
+            bad.append(safe_text(part, 20))
+        elif chat not in good:
+            good.append(chat)
+    return good, bad
+
+
+def _valid_token(token: str) -> bool:
+    from core.notify.telegram import valid_token     # network modules only when a token is checked
+    return valid_token(token)
+
+
+def collect(notify_cfg: dict, form: dict, lang: int = 1, token=KEEP):
+    """ (new config, errors). errors: (path, string key, args). token: KEEP, DELETE or a new token. """
+    old = normalize_notify_cfg(notify_cfg)
+    new = copy.deepcopy(old)
+    errors = []
+    new['enabled'] = bool(form.get('enabled', old['enabled']))
+    window = str(form.get('window_s', old['window_s'])).strip()
+    lo, hi = WINDOW_RANGE
+    try:
+        number = int(window)
+    except ValueError:
+        number = None
+    if number is None or not lo <= number <= hi:
+        errors.append(('notify.window_s', 'notify_err_range', (label('notify.window_s', lang), lo, hi)))
+    else:
+        new['window_s'] = number
+
+    tg_form = form.get('telegram', {})
+    for name, tform in form.get('targets', {}).items():
+        if name not in old['targets'] and name not in TARGETS:
+            continue
+        if name not in old['targets'] and not _touched(old, name, tform, tg_form, token):
+            continue                    # never set up: no empty entry in the config
+        tcfg = new['targets'].setdefault(name, {})
+        tcfg['enabled'] = bool(tform.get('enabled'))
+        # details/categories: written when the target has its own or the form differs from the global
+        # default (so an unchanged form gives the same config: has_changes stays False)
+        details = bool(tform.get('details'))
+        if 'details' in tcfg or details != old['details']:
+            tcfg['details'] = details
+        cats = {cat: bool(tform.get('categories', {}).get(cat)) for cat in CATEGORIES}
+        if 'categories' in tcfg or cats != old['categories']:
+            tcfg['categories'] = cats
+
+    tg = new['targets'].get('telegram')
+    if tg is not None:
+        chats, bad = parse_chat_ids(tg_form.get('chat_ids', ''))
+        if bad:
+            errors.append(('notify.targets.telegram.chat_ids', 'notify_err_chats',
+                           (label('notify.targets.*.chat_ids', lang), ', '.join(bad))))
+        elif len(chats) > TELEGRAM_MAX_CHATS:
+            errors.append(('notify.targets.telegram.chat_ids', 'notify_err_chats_many',
+                           (label('notify.targets.*.chat_ids', lang), TELEGRAM_MAX_CHATS)))
+        elif chats or 'chat_ids' in tg:
+            tg['chat_ids'] = chats
+        commands = bool(tg_form.get('commands', TELEGRAM_DEFAULT['commands']))
+        if 'commands' in tg or commands != TELEGRAM_DEFAULT['commands']:
+            tg['commands'] = commands
+        if token is not KEEP:
+            token = str(token or '').strip()
+            if not token:
+                tg.pop('token', None)
+            elif _valid_token(token):
+                tg['token'] = token
+            else:
+                errors.append(('notify.targets.telegram.token', 'notify_err_token', ()))
+        if tg.get('enabled') and not errors:
+            if not str(tg.get('token') or ''):
+                errors.append(('notify.targets.telegram.token', 'notify_err_token_missing', ()))
+            if not tg.get('chat_ids'):
+                errors.append(('notify.targets.telegram.chat_ids', 'notify_err_chats_missing', ()))
+    return normalize_notify_cfg(new), errors
+
+
+def _touched(old: dict, name: str, tform: dict, tg_form: dict, token) -> bool:
+    """ Did the user set anything for a target the config does not have yet? """
+    if token is not KEEP and str(token or '').strip():
+        return name == 'telegram'
+    if tform != _target_form(old, name):
+        return True
+    if name == 'telegram':
+        return (str(tg_form.get('chat_ids', '')).strip() != ''
+                or bool(tg_form.get('commands', True)) != TELEGRAM_DEFAULT['commands'])
+    return False
+
+
+def has_changes(notify_cfg: dict, form: dict) -> bool:
+    new, _errors = collect(notify_cfg, form)
+    return new != normalize_notify_cfg(notify_cfg) or form != form_from_cfg(notify_cfg)
+
+
+def needs_confirm(target: str, was_on: bool, now_on: bool) -> bool:
+    """ Details for a target that leaves the station: ask before switching on (§5.2) """
+    return target in EXTERNAL and now_on and not was_on
+
+
+# ---------------------------------------------------------------------- test button / state
+def test_button(hub, changes: bool):
+    """ (enabled, string key of the hint or '') """
+    if hub is None:
+        return False, 'notify_test_no_hub'
+    if changes:
+        return False, 'notify_test_save_first'
+    return True, ''
+
+
+def target_states(status, notify_cfg: dict) -> list:
+    """ [(target, state, string key, args)] for the state line; state for show_state (up/down/off/wait).
+        status: hub.status() or None. Never contains the token. """
+    cfg = normalize_notify_cfg(notify_cfg)
+    ret = []
+    for name in target_names(cfg):
+        tcfg = cfg['targets'].get(name)
+        if tcfg is None or not tcfg.get('enabled'):
+            ret.append((name, 'off', 'notify_state_off', ()))
+            continue
+        if status is None:
+            ret.append((name, 'wait', 'notify_state_unknown', ()))
+            continue
+        problem = (status.get('problems') or {}).get(name, '')
+        if problem:
+            key = PROBLEM_KEYS.get(problem)
+            if key:
+                ret.append((name, 'down', key, ()))
+            else:
+                ret.append((name, 'down', 'notify_prob_other', (safe_text(problem, 60),)))
+            continue
+        if not cfg['enabled']:
+            ret.append((name, 'off', 'notify_state_master_off', ()))
+            continue
+        ret.append((name, 'up', 'notify_state_ready', ()))
+    return ret
+
+
+def counts(status):
+    """ (string key, args) of the counter line of the hub (all targets together), None without hub """
+    if status is None:
+        return None
+    return 'notify_state_counts', (int(status.get('sent', 0)), int(status.get('failed', 0)),
+                                   int(status.get('queued', 0)))

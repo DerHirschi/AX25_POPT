@@ -249,10 +249,11 @@ class TestUnknownKissFrame(unittest.TestCase):
         self.assertFalse(k._is_smack)
         self.assertEqual(k._fcs_mode, 'off')
 
-    def test_other_channel_changes_tnc_channel(self):
+    def test_other_channel_keeps_tnc_channel(self):
+        """ G3 (N4): a frame of another channel is only logged; before it changed the parameter channel """
         k = kiss()
-        k.unknown_kiss_frame(b'\xc0\x30abc\xc0')
-        self.assertEqual(k._tnc_ch, 3)
+        self.assertTrue(k.unknown_kiss_frame(b'\xc0\x30abc\xc0'))
+        self.assertEqual(k._tnc_ch, 0)
 
 
 class TestAGWPE(unittest.TestCase):

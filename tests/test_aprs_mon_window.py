@@ -261,6 +261,57 @@ class TestAprsMonitorWindow(unittest.TestCase):
         self.mon.tasker()
         self.assertIn('MD6ANA', tab.text.get('1.0', 'end'))
 
+    def test_telemetry_tab(self):
+        # PRIO 37 T2: list of telemetry stations, curves of the chosen one, bits, detail rows; receive only
+        import aprslib
+        from ax25aprs.aprs_telemetry import TelemetryStore, parse_report
+        store = TelemetryStore(limits=(50, 10))
+        now = T0.timestamp()
+        for n, volt in enumerate((1200, 1210, 1190)):
+            store.add_report('MD1TEL', parse_report(f'T#{n:03},{volt},20,,,,10'), '1', 'RF', rx_time=now - 60 * (3 - n))
+        store.add_report('MD2RAW', parse_report('T#1,5'), 'I-NET', 'IS', rx_time=now)
+        for info in (':MD1TEL   :PARM.Akku,Temp,,,,Netz,Tuer', ':MD1TEL   :UNIT.V,C,,,,an,zu',
+                     ':MD1TEL   :EQNS.0,0.01,0,0,1,0', ':MD1TEL   :BITS.11111111,Relais Nord'):
+            store.add_definition('MD1TEL', aprslib.parse(f'MD1TEL>APRS:{info}'))
+        self.ais.telemetry = store
+        tab = self.mon._telem_tab
+        self.mon._1_sec_task_timer = 0.0
+        self.mon.tasker()
+        self.assertEqual(tab.content()['rows'], [])                       # not visible: not read
+        self.mon._right_tabs.select(tab)
+        self.mon._1_sec_task_timer = 0.0
+        self.mon.tasker()
+        self.root.update()
+        self.assertEqual(sorted(tab.content()['rows']), ['MD1TEL', 'MD2RAW'])
+        self.assertEqual(tab.table.tree.set('MD1TEL', 'title'), 'Relais Nord')
+        self.assertEqual(tab.table.tree.set('MD2RAW', 'src'), 'IS')
+        tab.select('MD1TEL')
+        shown = tab.content()
+        self.assertEqual(shown['panels'], ['Akku V', 'Temp C'])
+        self.assertIn('Akku 11.9 V', shown['info'])
+        self.assertEqual(shown['bits'], ['● Netz', '○ Tuer'])
+        self.assertEqual(shown['channels'][:3], ['Akku V', 'Temp C', 'A3'])
+        drawn = tab.draw_count
+        tab.redraw()
+        self.assertEqual(tab.draw_count, drawn)                           # nothing changed: no redraw
+        tab.chan_vars[1].set(False)
+        tab.redraw()
+        self.assertEqual(tab.content()['panels'], ['Akku V'])
+        tab.period_var.set('all')
+        tab.redraw()
+        tab.filter_call()
+        self.assertEqual(self.mon._filter_bar.calls_var.get(), 'MD1TEL')
+        tab.select('MD2RAW')
+        self.assertEqual(tab.content()['panels'], ['A1'])                 # no definition: raw value, A1
+        # detail tab: a T# packet converted with the definition of its station
+        self.mon._detail.show({'from': 'MD1TEL', 'to': 'APRS', 'port_id': '1', 'format': 'telemetry',
+                               'telemetry_raw': 'T#004,1234,21,,,,01', 'path': [],
+                               'raw': 'MD1TEL>APRS:T#004,1234,21,,,,01', 'rx_time': T0})
+        text = self.mon._detail.content()
+        self.assertIn('Relais Nord', text)
+        self.assertIn('12.34 V   (', text)                                # converted, raw value behind
+        self.assertIn('○ Netz  ● Tuer', text)
+
     def test_bad_regex_named_and_ignored(self):
         bar = self.mon._filter_bar
         bar.text_var.set('(a+)+')

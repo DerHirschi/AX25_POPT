@@ -176,6 +176,31 @@ class TestWrite(unittest.TestCase):
         with open(target) as f:
             self.assertEqual(f.read(), dwc.GEN_HEADER + '\n')
 
+    @unittest.skipUnless(hasattr(os, 'symlink') and os.name == 'posix', 'symlinks')
+    def test_tmp_symlink_not_followed(self):
+        """ R22b NIT: a link direwolf.conf.tmp in the data folder is removed, never written through """
+        target = os.path.join(self.tmp, 'victim')
+        with open(target, 'w') as f:
+            f.write('keep')
+        os.makedirs(os.path.dirname(self.path))
+        os.symlink(target, self.path + '.tmp')
+        self.assertEqual(dwc.write_conf(self.path, EXPECTED_DEFAULT), '')
+        with open(target) as f:
+            self.assertEqual(f.read(), 'keep')
+        self.assertFalse(os.path.islink(self.path))
+        self.assertFalse(os.path.lexists(self.path + '.tmp'))
+        with open(self.path) as f:
+            self.assertEqual(f.read(), EXPECTED_DEFAULT)
+
+    def test_stale_tmp_file_replaced(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path + '.tmp', 'w') as f:
+            f.write('half written')
+        self.assertEqual(dwc.write_conf(self.path, EXPECTED_DEFAULT), '')
+        self.assertFalse(os.path.lexists(self.path + '.tmp'))
+        with open(self.path) as f:
+            self.assertEqual(f.read(), EXPECTED_DEFAULT)
+
     def test_write_error(self):
         blocker = os.path.join(self.tmp, 'file')
         with open(blocker, 'w') as f:

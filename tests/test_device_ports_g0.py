@@ -28,6 +28,7 @@ from device_fakes import (FakeKissTnc, FakeAgwpe, PtySerial, FakeRawSocket, make
 
 HAS_PTY = hasattr(os, 'openpty') and sys.platform != 'win32'
 FRAME = ui_frame_bytes('MD1ABC', 'MD2XYZ', b'g0 test')
+FEND_B = b'\xc0'
 
 
 def setUpModule():
@@ -218,22 +219,112 @@ class TestTodaySerial(unittest.TestCase):
         self.assertTrue(port.device_is_running)
 
 
-class TestTodayKissParameters(unittest.TestCase):
-    def test_value_256_raises_value_error(self):
-        """ M5 TODAY: a parameter >= 256 raises ValueError in the constructor (not AX25DeviceFAIL). G3 changes it """
-        with self.assertRaises(ValueError):
-            Kiss({'parm_kiss_TXD': 256})
+class TestKissParametersG3(unittest.TestCase):
+    """ G3: KISS parameter frames (M5 clamp instead of ValueError, S1 FEND/FESC escaped) """
+
+    def setUp(self):
+        logging.disable(logging.NOTSET)               # module disables logging, the WARNINGs are checked here
+        self.addCleanup(logging.disable, logging.CRITICAL)
+
+    def test_defaults_unchanged(self):
+        """ valid values give the same bytes as before G3 """
+        params = Kiss({}).set_all_parameter()
+        self.assertEqual(params, bytes.fromhex('c00123c0' 'c002a0c0' 'c0031ec0' 'c0040fc0' 'c00500c0'))
+        params = Kiss({'parm_kiss_channel': 1, 'parm_kiss_F_Duplex': 1}).set_all_parameter()
+        self.assertIn(bytes.fromhex('c01501c0'), params)
+
+    def test_value_256_is_clamped(self):
+        """ M5: a parameter >= 256 is clamped to 255 with a WARNING, the port starts """
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            params = Kiss({'parm_kiss_TXD': 256, 'parm_kiss_Slot': -3, 'parm_kiss_F_Duplex': 7}).set_all_parameter()
+        self.assertIn(bytes.fromhex('c001ffc0'), params)
+        self.assertIn(bytes.fromhex('c00300c0'), params)
+        self.assertIn(bytes.fromhex('c00501c0'), params)
+        self.assertEqual(len([r for r in logs.output if 'out of range' in r]), 3)
         tnc = FakeKissTnc(0)
         self.addCleanup(tnc.close)
-        with self.assertRaises(ValueError):
-            make_port(KissTCP, port_cfg(7, 'KISSTCP', tnc.address, parm_kiss_TXD=300))
+        with self.assertLogs('PoPT', 'WARNING'):
+            port = make_port(KissTCP, port_cfg(7, 'KISSTCP', tnc.address, parm_kiss_TXD=300))
+        self.addCleanup(port.close_device)
+        self.assertEqual(port.tnc_protocol._txd_frame, bytes.fromhex('c001ffc0'))
 
-    def test_fend_value_is_not_escaped(self):
-        """ S1 TODAY: persistence 192 (0xC0) goes out unescaped, the TNC sees an empty frame. G3 changes it """
+    def test_foreign_channel_logged_throttled_without_raw_frame(self):
+        """ K1 (log check R27): frames of another KISS channel - one line, no raw bytes """
+        from cfg import log_helpers
+        k = Kiss({'parm_PortNr': 7})
+        raw = b'\xc0\x30' + b'MD1ABC-secret' + b'\xc0'
+        with mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle(60.0)):
+            with self.assertLogs('PoPT', 'WARNING') as logs:
+                for _ in range(20):
+                    self.assertTrue(k.unknown_kiss_frame(raw))
+        lines = [r for r in logs.output if 'TNC channel 3' in r]
+        self.assertEqual(len(lines), 1)
+        self.assertNotIn('secret', lines[0])
+        self.assertIn('(16 bytes)', lines[0])
+
+    def test_undecodable_and_unknown_frames_throttled(self):
+        """ K1: bad SMACK / command byte >= 0x80 and other unknown frames - one line per reason, no raw bytes """
+        from cfg import log_helpers
+        k = Kiss({'parm_PortNr': 7})
+        smack_bad = b'\xc0\x90' + b'MD1ABC-secret' + b'\x00\x00\xc0'
+        unknown = b'\xc0\x0f' + b'MD1ABC-secret' + b'\xc0'
+        with mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle(60.0)):
+            with self.assertLogs('PoPT', 'DEBUG') as logs:
+                for _ in range(20):
+                    self.assertTrue(k.unknown_kiss_frame(smack_bad))
+                    self.assertTrue(k.unknown_kiss_frame(unknown))
+        warnings = [r for r in logs.output if r.startswith('WARNING')]
+        self.assertEqual(len(warnings), 2)
+        self.assertFalse(any('secret' in r for r in warnings))
+        self.assertTrue(any('0x90' in r for r in warnings))
+
+    def test_not_a_number_uses_default(self):
+        with self.assertLogs('PoPT', 'WARNING'):
+            params = Kiss({'parm_kiss_Pers': 'abc'}).set_all_parameter()
+        self.assertIn(bytes.fromhex('c002a0c0'), params)
+
+    def test_fend_and_fesc_are_escaped(self):
+        """ S1: persistence 192 (0xC0) and 219 (0xDB) go out as FESC TFEND / FESC TFESC """
         params = Kiss({'parm_kiss_Pers': 192}).set_all_parameter()
-        self.assertIn(bytes.fromhex('c002c0c0'), params)
+        self.assertIn(bytes.fromhex('c002dbdcc0'), params)
+        self.assertNotIn(bytes.fromhex('c002c0c0'), params)
         params = Kiss({'parm_kiss_Pers': 219}).set_all_parameter()
-        self.assertIn(bytes.fromhex('c002dbc0'), params)
+        self.assertIn(bytes.fromhex('c002dbddc0'), params)
+
+    def test_kernel_gets_raw_bytes(self):
+        """ the AX25 kernel (mkiss) escapes itself: no FEND, no escape in its list """
+        params = Kiss({'parm_kiss_Pers': 192, 'parm_kiss_Slot': 219}).set_all_parameter_ax25kernel()
+        self.assertEqual(params[1:3], [bytes.fromhex('02c0'), bytes.fromhex('03db')])
+        self.assertEqual(Kiss({}).set_all_parameter_ax25kernel()[0], bytes.fromhex('0123'))
+
+
+class TestKissSmackModeG3(unittest.TestCase):
+    """ G3: parm_kiss_smack - auto (TNC starts SMACK, as before), on (host starts), off (never with CRC) """
+    def setUp(self):
+        from ax25.ax25_l2.ax25Kiss import crc16_smack
+        self.smack_rx = FEND_B + b'\x80' + FRAME + crc16_smack(b'\x80' + FRAME).to_bytes(2, 'little') + FEND_B
+
+    def test_auto_is_default_and_switches_on_valid_frame(self):
+        k = Kiss({})
+        self.assertEqual(k.encode_tnc(FRAME)[:2], FEND_B + b'\x00')
+        self.assertEqual(k.decode_tnc_multi_ch(self.smack_rx), (FRAME, 0))
+        self.assertEqual(k.encode_tnc(FRAME)[:2], FEND_B + b'\x80')
+
+    def test_on_sends_with_crc_from_start(self):
+        self.assertEqual(Kiss({'parm_kiss_smack': 'on'}).encode_tnc(FRAME)[:2], FEND_B + b'\x80')
+
+    def test_off_takes_smack_frames_but_sends_plain(self):
+        k = Kiss({'parm_kiss_smack': 'off'})
+        self.assertEqual(k.decode_tnc_multi_ch(self.smack_rx), (FRAME, 0))
+        self.assertEqual(k.encode_tnc(FRAME)[:2], FEND_B + b'\x00')
+
+    def test_unknown_value_is_auto(self):
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with self.assertLogs('PoPT', 'WARNING'):
+            k = Kiss({'parm_kiss_smack': 'maybe'})
+        self.assertEqual(k._smack_mode, 'auto')
+        self.assertEqual(Kiss({'parm_kiss_smack': ' ON '})._smack_mode, 'on')
 
 
 class TestTodayKernel(unittest.TestCase):

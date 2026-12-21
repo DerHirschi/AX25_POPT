@@ -187,7 +187,7 @@ Client side: idle → command sent → question seen (prompt matches) → answer
 
 | PoPT | Change |
 |---|---|
-| 2.127.x | `D` and `?` flags; charset digit table; node multi-line frames (PRIO 25); BPQ prompt `}` (round 25); rewrite instead of drop for missing characters |
+| 2.127.x | `D` and `?` flags; charset digit table; node multi-line frames (round 25); BPQ prompt `}` (round 25); rewrite instead of drop for missing characters |
 
 The identification has no own version field; the PoPT version in it is the reference.
 

@@ -337,3 +337,28 @@ class TestWithRealAX25ConnHelpers(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestLinkRxErrorThrottled(unittest.TestCase):
+    """LOGS>NETROM-6: a linked side whose rx_to_link fails on every L4 frame writes the ERROR (with
+    traceback) once per minute and error type, not once per frame; the data still goes on."""
+
+    def test_once_per_window(self):
+        from cfg.log_helpers import _THROTTLE
+        from cfg.logger_config import logger
+        from core.routing.engine import RoutingEngine
+        _THROTTLE.reset(('l4_link_rx', 'RuntimeError'))
+        self.addCleanup(_THROTTLE.reset, ('l4_link_rx', 'RuntimeError'))
+        eng = RoutingEngine(popt_handler=None)
+        posted = []
+        eng._post_session = lambda session, kind, arg=None: posted.append((kind, arg))
+
+        def broken(data):
+            raise RuntimeError('link side gone')
+        cir = SimpleNamespace(session=SimpleNamespace(rx_to_link=broken))
+        with self.assertLogs(logger, 'ERROR') as logs:
+            for _ in range(5):
+                eng.l4_deliver(cir, b'x')
+        self.assertEqual(len(logs.records), 1)
+        self.assertIsNotNone(logs.records[0].exc_info)
+        self.assertEqual(posted, [('data', (b'x', False))] * 5)

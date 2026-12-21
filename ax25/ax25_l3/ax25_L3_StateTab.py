@@ -86,8 +86,20 @@ class DefaultStat(object):
         """ EAX.25: like SABM, but the link runs modulo 128. eax_mode 'off': ignored as before """
         if not self._eax_accepted():
             return
+        if self.stat_index >= 5:
+            self._link_reset(128)
+            return
         self._ax25conn.set_modulo(128)
         self._rx_SABM()
+
+    def _link_reset(self, modulo: int):
+        """ SABM (modulo 8) / SABME (128) in a connected state (S5-S16): the peer resets the link (AX.25 2.2,
+            Linux). One UA, counters 0, unacknowledged data again, peer busy and REJ cleared: S5, or S8 while we
+            are busy ourselves (RNR after the UA). See AX25Conn.link_reset_by_peer. """
+        self._ax25conn.link_reset_by_peer(modulo)
+        new_state = 8 if self._ax25conn.is_RNR else 5
+        if new_state != self.stat_index:
+            self._change_state(new_state)
 
     def _rx_SABM(self):
         self._cleanup()
@@ -479,8 +491,7 @@ class S5Ready(DefaultStat):
     stat_index = 5  # BEREIT
 
     def _rx_SABM(self):
-        # link reset by the peer: one UA, counters 0, unacknowledged data again (TESTBBS N1)
-        self._ax25conn.link_reset_by_peer()
+        self._link_reset(8)     # link reset by the peer (TESTBBS N1)
 
     def _rx_UA(self):
         pass
@@ -585,8 +596,7 @@ class S6sendREJ(DefaultStat):
         self._ax25conn.build_I_fm_raw_buf()
 
     def _rx_SABM(self):
-        self._ax25conn.link_reset_by_peer()      # as in S5 (TESTBBS N1)
-        self._change_state(5)
+        self._link_reset(8)
 
     def _rx_I(self):
         if self._prozess_I_frame():
@@ -660,9 +670,7 @@ class S7WaitForFinal(DefaultStat):
     stat_index = 7  # Warten auf Final
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
-        self._change_state(5)
-        # self.rtt_timer.rtt_single_rx(stop=True)
+        self._link_reset(8)
 
     def _rx_I(self):
         if self._prozess_I_frame():
@@ -726,7 +734,7 @@ class S8SelfNotReady(DefaultStat):
     stat_index = 8  # nicht bereit
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
+        self._link_reset(8)
 
     def _rx_I(self):
         self._prozess_I_frame()
@@ -796,8 +804,7 @@ class S9DestNotReady(DefaultStat):
     stat_index = 9  # Gegenstelle nicht bereit
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
-        self._change_state(5)
+        self._link_reset(8)
 
     def _rx_I(self):
         if self._prozess_I_frame():
@@ -852,8 +859,7 @@ class S10BothNotReady(DefaultStat):
     stat_index = 10  # Beide Seiten nicht bereit
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
-        self._change_state(8)
+        self._link_reset(8)
 
     def _rx_I(self):
         self._prozess_I_frame()
@@ -905,8 +911,7 @@ class S11SelfNotReadyFinal(DefaultStat):
     stat_index = 11  # Selber nicht bereit und auf Final warten
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
-        self._change_state(8)
+        self._link_reset(8)
 
     def _rx_I(self):
         self._prozess_I_frame()
@@ -969,8 +974,7 @@ class S12DestNotReadyFinal(DefaultStat):
     stat_index = 12  # Gegenstelle nicht bereit und auf Final warten
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
-        self._change_state(5)
+        self._link_reset(8)
 
     def _rx_I(self):
         self._prozess_I_frame()
@@ -1022,8 +1026,7 @@ class S13BothNotReadyFinal(DefaultStat):
     stat_index = 13  # Beide Seiten nicht bereit und auf Final warten
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
-        self._change_state(8)
+        self._link_reset(8)
 
     def _rx_I(self):
         self._prozess_I_frame()
@@ -1073,8 +1076,7 @@ class S14sendREJselfNotReady(DefaultStat):  # TODO  /  / Testing
     stat_index = 14  # REJ ausgesandt u. Selbst nicht bereit
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
-        self._change_state(8)
+        self._link_reset(8)
 
     def _rx_I(self):
         self._prozess_I_frame()
@@ -1122,8 +1124,7 @@ class S15sendREJdestNotReady(DefaultStat):  # TODO  /  / Testing
     stat_index = 15  # REJ ausgesandt u. Gegenstelle nicht bereit
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
-        self._change_state(5)
+        self._link_reset(8)
 
     def _rx_I(self):
         self._prozess_I_frame()
@@ -1175,8 +1176,7 @@ class S16sendREJbothNotReady(DefaultStat):  # TODO  / / Testing
     stat_index = 16  # REJ ausgesandt u. beide Seiten nicht bereit
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
-        self._change_state(5)
+        self._link_reset(8)
 
     def _rx_I(self):
         self._prozess_I_frame()

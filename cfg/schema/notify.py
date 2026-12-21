@@ -1,0 +1,97 @@
+"""
+Schema of the config section 'notify' (cfg/notify_cfg.py, Headless S2/S6, settings tab
+gui/settings/guiNotifySettings.py). Local only (LOCAL_ONLY_SECTIONS, B-0224): no entry is remote.
+Changes take effect without a restart: the hub reads the config every second.
+
+'*' in notify.targets.* is the name of a target ('log', 'telegram'). The global 'details' and
+'categories' are the defaults of a target that has none of its own.
+"""
+from cfg.notify_cfg import CHAT_ID_RANGE, TELEGRAM_MAX_CHATS, TOKEN_MAX_LEN, WINDOW_RANGE
+from cfg.schema import P
+
+OWNER = 'DEV-Plan-Headless'
+
+GROUPS = {
+    'notify':          ('Benachrichtigungen', 'Notifications'),
+    'notify.events':   ('Ereignisse', 'Events'),
+    'notify.target':   ('Ziele', 'Targets'),
+    'notify.telegram': ('Telegram', 'Telegram'),
+}
+
+# category: (label DE/EN, help DE/EN). Same keys as CATEGORIES (test).
+CATEGORY_TEXTS = {
+    'sysop_bell': (('Sysop-Glocke', 'Sysop bell'),
+                   ('Eine verbundene Station läutet die Sysop-Glocke (//BELL).',
+                    'A connected station rings the sysop bell (//BELL).')),
+    'pms_mail':   (('Neue PMS-Mail', 'New PMS mail'),
+                   ('Neue persönliche Mail in PMS oder BBS.', 'New personal mail in the PMS or BBS.')),
+    'pms_fwd':    (('PMS-Forward', 'PMS forward'),
+                   ('Forward der PMS hat Mails ausgetauscht.', 'The PMS forward exchanged mail.')),
+    'aprs_mail':  (('Neue APRS-Nachricht', 'New APRS message'),
+                   ('APRS-Nachricht an diese Station.', 'APRS message to this station.')),
+    'dx_alarm':   (('DX-Alarm', 'DX alarm'),
+                   ('DX-Alarm der MH-Liste.', 'DX alarm of the MH list.')),
+    'tracer':     (('APRS-Tracer-Alarm', 'APRS tracer alarm'),
+                   ('Alarm des APRS-Tracers.', 'Alarm of the APRS tracer.')),
+    'port_down':  (('Port läuft nicht', 'Port not running'),
+                   ('Ein Port ist ausgefallen oder nicht gestartet.', 'A port stopped or did not start.')),
+    'port_up':    (('Port läuft wieder', 'Port running again'),
+                   ('Ein ausgefallener Port läuft wieder.', 'A port that had stopped runs again.')),
+    'security':   (('Security', 'Security'),
+                   ('Alarm oder Sperre der Security. IP-Adressen gehen nur maskiert hinaus.',
+                    'Alert or ban of the security layer. IP addresses only leave the station masked.')),
+    'station':    (('PoPT gestartet/beendet', 'PoPT started/stopped'),
+                   ('PoPT wurde gestartet oder beendet.', 'PoPT was started or stopped.')),
+}
+
+_DETAILS_HELP = ('Mit Details gehen fremde Rufzeichen und Texte (z. B. die Nachricht der Sysop-Glocke) an das '
+                 'Ziel. Telegram sieht alle Bot-Nachrichten (keine Ende-zu-Ende-Verschlüsselung). IP-Adressen '
+                 'gehen nie im Klartext hinaus.',
+                 'With details, other calls and texts (e.g. the message of the sysop bell) go to the target. '
+                 'Telegram sees every bot message (no end-to-end encryption). IP addresses never leave in '
+                 'plain text.')
+
+
+def _entries():
+    ret = [
+        P('notify.enabled', 'notify', ('Benachrichtigungen eingeschaltet', 'Notifications enabled'),
+          ('Hauptschalter für alle Ziele. Ab Werk aus.', 'Master switch for all targets. Off by default.'),
+          'bool', owner=OWNER),
+        P('notify.window_s', 'notify', ('Gleiche Meldungen zusammenfassen', 'Group equal messages'),
+          ('Gleiche Meldungen innerhalb dieser Zeit werden zu einer Meldung mit Anzahl.',
+           'Equal messages within this time become one message with a count.'),
+          'int', range=WINDOW_RANGE, unit='s', owner=OWNER),
+        P('notify.details', 'notify', ('Details (Vorgabe für neue Ziele)', 'Details (default for new targets)'),
+          _DETAILS_HELP, 'bool', owner=OWNER),
+    ]
+    for cat, (label, help_txt) in CATEGORY_TEXTS.items():
+        ret.append(P(f'notify.categories.{cat}', 'notify.events', label, help_txt, 'bool', owner=OWNER))
+    ret += [
+        P('notify.targets.*.enabled', 'notify.target', ('Ziel eingeschaltet', 'Target enabled'), None,
+          'bool', owner=OWNER),
+        P('notify.targets.*.details', 'notify.target', ('Details', 'Details'), _DETAILS_HELP, 'bool',
+          owner=OWNER),
+    ]
+    for cat, (label, help_txt) in CATEGORY_TEXTS.items():
+        ret.append(P(f'notify.targets.*.categories.{cat}', 'notify.target', label, help_txt, 'bool',
+                     owner=OWNER))
+    ret += [
+        P('notify.targets.*.token', 'notify.telegram', ('Bot-Token', 'Bot token'),
+          ('Token des eigenen Bots (von @BotFather). Wird nie angezeigt und nur mit „Geheimnisse“ exportiert.',
+           'Token of your own bot (from @BotFather). Never shown, exported only with "secrets".'),
+          'str', max_len=TOKEN_MAX_LEN, secret=True, owner=OWNER),
+        P('notify.targets.*.chat_ids', 'notify.telegram', ('Chat-IDs', 'Chat IDs'),
+          ('Chats, die Meldungen bekommen und /status fragen dürfen, durch Komma getrennt. Gruppen sind '
+           'negativ. Persönliche Kennungen: bleiben beim Konfig-Import lokal.',
+           'Chats that get messages and may ask /status, separated by commas. Groups are negative. '
+           'Personal ids: a config import keeps the local ones.'),
+          'list', item_type='int', range=CHAT_ID_RANGE, max_len=TELEGRAM_MAX_CHATS, secret=True, owner=OWNER),
+        P('notify.targets.*.commands', 'notify.telegram', ('/status beantworten', 'Answer /status'),
+          ('Der Bot beantwortet /status der erlaubten Chats mit einem Kurzbericht.',
+           'The bot answers /status of the allowed chats with a short report.'),
+          'bool', owner=OWNER),
+    ]
+    return ret
+
+
+ENTRIES = _entries()

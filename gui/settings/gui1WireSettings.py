@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.constant import ONE_WIRE_MAP, FONT
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cfg.units import fmt_temperature
 from fnc.one_wire_fnc import is_1wire_device, get_all_1wire_paths, get_1wire_temperature, get_max_1wire
@@ -33,6 +34,19 @@ def read_bus():
         except (IndexError, TypeError):
             readings[path] = None
     return readings, int(get_max_1wire())
+
+
+def read_result(read) -> tuple:
+    """ Worker thread: (readings, max sensors, error text). A failing read (no rights on the bus, module
+    missing) gives its reason - shown in the tab and logged once per read - instead of looking like
+    "no sensor" (AP-10 B9). """
+    try:
+        readings, max_sensors = read()
+    except Exception as ex:
+        error = f'{type(ex).__name__}: {ex}'
+        logger.warning(f'1-Wire settings: reading the bus failed: {error}')
+        return {}, 0, error
+    return readings, max_sensors, ''
 
 
 class OneWireSettings(SettingsTab):
@@ -103,20 +117,19 @@ class OneWireSettings(SettingsTab):
         self._after_id = self.after(POLL_MS, self._poll)
 
     def _read_worker(self):
-        try:
-            self._result = self.read_bus()
-        except Exception:
-            self._result = ({}, 0)
+        self._result = read_result(self.read_bus)
 
     def _poll(self):
         self._after_id = None
         if self._result is None:
             self._after_id = self.after(POLL_MS, self._poll)
             return
-        self._readings, self._max_sensors = self._result
+        self._readings, self._max_sensors, error = self._result
         self._sensors = model.merge_sensors(self._sensors, self._readings, self._max_sensors)
         self._read_btn.configure(state='normal')
-        if not self._readings:
+        if error:               # AP-10 B9: the reason (rights on the bus, module missing), not "no sensor"
+            show_state(self._state, 'error', self._get('cfg_ow_read_error').format(error))
+        elif not self._readings:
             show_state(self._state, 'off', self._get('cfg_ow_no_sensor'))
         else:
             max_text = str(self._max_sensors) if self._max_sensors else '?'

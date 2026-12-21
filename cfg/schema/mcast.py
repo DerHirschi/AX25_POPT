@@ -2,8 +2,9 @@
 Schema of the AXIP MCast server settings (config key 'mcast_cfg', cfg/default_config.getNew_mcast_cfg,
 read by ax25/ax25_ports/ax25Multicast.py and ax25/ax25_ports/mcast/limits.py). Channels and the
 address list (mcast_axip_list) are tables, not single fields: later with DEV-Multicast (SC2).
-No entry is remote yet: DEV-Multicast (MULTICAST>CONFIG-5) allows mcast_new_user_reg and mcast_welcome_text
-once the remote write keeps the server's runtime state (DEV-PRP); everything else stays local.
+remote=True only for mcast_new_user_reg and mcast_welcome_text (DEV-Multicast, MULTICAST>CONFIG-10: the
+remote write keeps the server's runtime state since round 26); everything else stays local. Effective
+once mcast_cfg is in REMOTE_ALLOWLIST_AREAS.
 mcast_server_call has no entry on purpose: the server sets it at every start and reinit from the station
 with CLI type MCAST (POPT_CFG.get_MCast_server_call), a field would have no effect.
 """
@@ -25,7 +26,7 @@ ENTRIES = [
     P('mcast_cfg.mcast_new_user_reg', 'mcast', ('Neue Teilnehmer melden sich an', 'New members register'),
       ('Neue Teilnehmer müssen sich erst beim Server anmelden. Aus: nur der Sysop trägt sie ein.',
        'New members have to register with the server first. Off: only the sysop adds them.'),
-      'bool', owner=_OWNER),
+      'bool', remote=True, owner=_OWNER),
     P('mcast_cfg.mcast_member_timeout', 'mcast', ('Teilnehmer-Zeitlimit', 'Member timeout'),
       ('Ohne Lebenszeichen gilt ein Teilnehmer nach dieser Zeit als weg.',
        'Without a sign of life a member counts as gone after this time.'),
@@ -50,5 +51,5 @@ ENTRIES = [
        'Nach dem Ersetzen geht höchstens ein UI-Frame mit 256 Byte raus, der Rest wird abgeschnitten.',
        'Empty = standard text DE/EN. Variables: $serverCall, $destCall, $ownCall and the beacon variables. '
        'After replacing them at most one UI frame of 256 bytes goes out, the rest is cut off.'),
-      'text', max_len=WELCOME_TEXT_MAX, owner=_OWNER),
+      'text', max_len=WELCOME_TEXT_MAX, remote=True, owner=_OWNER),
 ]

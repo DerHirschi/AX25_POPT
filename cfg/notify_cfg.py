@@ -37,10 +37,15 @@ CATEGORIES = {
 
 WINDOW_RANGE = (5, 3600)
 
+# Telegram target (core/notify/telegram.py): limits of the settings tab and the schema (cfg/schema/notify.py)
+TELEGRAM_MAX_CHATS = 20                         # chat ids of one bot
+CHAT_ID_RANGE = (-(10 ** 15), 10 ** 15)         # Telegram ids fit into 52 bits; groups are negative
+TOKEN_MAX_LEN = 80
+
 
 def _default_targets() -> dict:
     return {
-        'log': {'enabled': True},
+        'log': {'enabled': True, 'details': True},     # own log: details on (IPs masked in the line)
     }
 
 

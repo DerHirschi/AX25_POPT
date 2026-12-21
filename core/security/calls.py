@@ -15,8 +15,13 @@ until = 0: no end (as before). A timed block is removed by the security worker (
 Entries from older configs (former guiBlockList window) appear without extra data, source 'legacy'.
 """
 import copy
+import logging
 import threading
 import time
+
+from cfg.log_helpers import log_throttled
+
+logger = logging.getLogger('PoPT')
 
 IGNORE = 1
 REJECT = 2
@@ -52,7 +57,13 @@ class CallBlockList:
         """ 0 = not blocked, 1 = ignore, 2 = reject (same lookup as ax25Port). """
         try:
             return int(self._get().get(int(port_id), {}).get(norm_call(call), 0) or 0)
-        except (TypeError, ValueError, AttributeError):
+        except (TypeError, ValueError, AttributeError) as ex:
+            # AP-10 S1: broken block list data (the list is checked when loaded, so a program error).
+            # Stays 0 on purpose: 'blocked' for every call of the port would silence the whole port and the
+            # sysop on it; a call block is no login gate (the logins have their own locks). Logged instead.
+            log_throttled(logger, logging.ERROR, ('sec_call_state', type(ex).__name__),
+                          f'Security: call block list unreadable for port {port_id!r}, call counts as not '
+                          f'blocked: {ex!r}')
             return 0
 
     def list(self) -> list:

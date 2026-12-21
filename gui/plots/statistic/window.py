@@ -391,10 +391,17 @@ class StatWindow(PoPTToplevel):
         grid = self._scroll.inner
         row = col = 0
         weights = {}                                # row -> weight (charts 2, tables 1, tiles 0)
+        lone = None                                 # chart alone in the left column of the current row
+
+        def widen():                                # a chart without a neighbour takes the whole row
+            if lone is not None:
+                lone.grid_configure(columnspan=2)
+
         for idx, panel in enumerate(panels):
             refs = panel.get('refs') or []
             if panel.get('type') == 'kpi':
                 if col:
+                    widen()
                     row, col = row + 1, 0
                 widget = KpiTiles(grid, tr)
                 widget.refs = list(refs)            # the view shows only these KPIs of its provider
@@ -403,6 +410,7 @@ class StatWindow(PoPTToplevel):
                 row += 1
             elif panel.get('type') == 'table' and refs and refs[0] in tables:
                 if col:
+                    widen()
                     row, col = row + 1, 0
                 widget = TablePanel(grid, tables[refs[0]], tr)
                 widget.grid(row=row, column=0, columnspan=2, sticky='nsew', padx=3, pady=3)
@@ -412,10 +420,13 @@ class StatWindow(PoPTToplevel):
                 widget = ChartPanel(grid, panel, metrics, tr, on_zoom=self._zoom, tables=tables)
                 widget.grid(row=row, column=col, sticky='nsew', padx=3, pady=3)
                 weights[row] = 2
+                lone = widget if col == 0 else None
                 col += 1
                 if col == 2:
                     row, col = row + 1, 0
             self._widgets[idx] = widget
+        if col:
+            widen()
         for r, weight in weights.items():
             grid.rowconfigure(r, weight=weight)
         grid.columnconfigure(0, weight=1, uniform='col')
