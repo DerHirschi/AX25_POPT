@@ -501,6 +501,9 @@ Neu:
 - Verbindungsdialog: Die Adressliste behält höchstens die letzten 100 Einträge, die ältesten fallen heraus.
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
+- Routing-Fenster, Betrieb › Circuits: Die Spalte „Richtung“ heißt jetzt „Aufbau“ und zeigt „ausgehend“
+  (von uns aufgebaut) bzw. „eingehend“ (vom Partner) statt „aus“/„ein“, das wie „ausgeschaltet“ gelesen wurde.
+  Ein Tooltip auf dem Spaltenkopf erklärt das.
 Fixes:
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
