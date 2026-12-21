@@ -266,7 +266,12 @@ class ConverseHost:
         if host == self.hostname:
             return True
         d = self._dests.get(host)
-        return d is not None and d.link_id != link.link_id and bool(d.rtt)
+        if d is None or d.link_id == link.link_id or not d.rtt:
+            return False
+        # known over the running link of the same partner: a new link of it (TCP, kept until its
+        # HOST exchange - DEV-Security S2), not a loop; the reorg below drops the old one
+        return not (link.peer and any(o.link_id == d.link_id and o.peer == link.peer and o.host == host
+                                      for o in self._links.values()))
 
     def _dest_update(self, link, name: str, rtt: int, rev: str):
         """ TNN update_destinations() """

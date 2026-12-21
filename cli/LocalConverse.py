@@ -101,6 +101,7 @@ class LocalConverse:
         self._log_pending  = False  # state line waits for the routing engine (core start)
         self._tcp_server   = None   # cli.converse_tcp.TcpServer, made when the server is switched on
         self._tcp_login    = {}     # incoming TCP link -> time it came (login deadline)
+        self._tcp_pending  = {}     # incoming TCP link -> PermLink, while the partner's running link stays
         self._tcp_up       = {}     # TCP link -> partner name, audited 'link_up' (link_down follows)
         self.reload_cfg(limits)
         get_coord = getattr(port_handler, 'get_shutdown_coordinator', None)
@@ -399,12 +400,15 @@ class LocalConverse:
             logger.warning(f"Converse: host link from {p.name} over TCP refused (table full or closed)")
             return False
         with self._plock:
-            old = p.handle if p.handle is not None and p.handle in self._conn_peer else None
-            self._conn_peer[link] = p
-            self._permlinks.connecting(p, link)
+            running = p.handle is not None and p.handle in self._conn_peer
             self._tcp_login[link] = self._engine._clock()
-        if old is not None and old is not link:
-            self._closer(old)('link reorg')         # at most one link per partner: the new one wins
+            if running:
+                # the running link stays until the new one passed the HOST exchange (DEV-Security S2
+                # SOLL-1: an empty connection from a shared address must not drop it)
+                self._tcp_pending[link] = p
+            else:
+                self._conn_peer[link] = p
+                self._permlinks.connecting(p, link)
         link.start()
         from cfg.log_helpers import mask_host
         logger.info(f"Converse: incoming host link from {p.name} over TCP ({mask_host(ip)})")     # log rule 7
@@ -599,10 +603,14 @@ class LocalConverse:
             self._opened.discard(connection)
             self._host_wait.pop(connection, None)
             self._tcp_login.pop(connection, None)
+            was_pending = self._tcp_pending.pop(connection, None)
             audited = self._tcp_up.pop(connection, None)
             p = self._conn_peer.pop(connection, None)
         if audited is not None:
             self._tcp_audit('link_down', connection, audited)       # also a link replaced by a new one
+        if was_pending is not None:
+            logger.info(f"Converse: second host link {was_pending.name} over TCP ended ({reason or 'closed'})")
+            return
         with self._plock:
             if p is None or p.handle is not connection:
                 return
@@ -611,7 +619,9 @@ class LocalConverse:
                 self._permlinks.down(p, reason or 'link failure')
             else:
                 self._permlinks.failed(p, reason or 'no link')
-            if reason != LOOP_REASON and not p.held:
+            replaced = reason == 'link reorg' and p in self._tcp_pending.values()
+            if reason != LOOP_REASON and not p.held and not replaced:
+                # (a link replaced by a new TCP link of the partner: no fallback way)
                 self._permlinks.switch_way(p, bool(getattr(connection, 'direct_host', False)))
         logger.info(f"Converse: host link {p.name} ended ({reason or 'link failure'})")
         if reason.startswith('wrong host: '):
@@ -731,8 +741,31 @@ class LocalConverse:
             self._permlinks.connecting(p, conn)
         logger.info(f"Converse: dialing host link {p.name}")
 
+    def _tcp_pending_tick(self, states: dict, now: float):
+        """ Incoming TCP links of a partner whose link was running: replaced only after the HOST
+        exchange (the engine drops the old one then, 'link reorg'); else closed at the login time """
+        with self._plock:
+            pending = list(self._tcp_pending.items())
+        for link, p in pending:
+            if states.get(link) == 'host':
+                with self._plock:
+                    self._tcp_pending.pop(link, None)
+                    old = p.handle if p.handle is not link and p.handle in self._conn_peer else None
+                    self._conn_peer[link] = p
+                    self._permlinks.connecting(p, link)
+                if old is not None:
+                    self._closer(old)('link reorg')
+                continue
+            with self._plock:
+                came = self._tcp_login.get(link)
+            if came is not None and now - came > TCP_LOGIN:
+                logger.info(f"Converse: second host link {p.name} over TCP: no HOST exchange in time, "
+                            f"the running link stays")
+                self._closer(link)('login timeout')
+
     def _links_tick(self):
         states = {l['id']: l['state'] for l in self._engine.link_items()}
+        self._tcp_pending_tick(states, self._engine._clock())
         with self._plock:
             items = [(c, p) for c, p in self._conn_peer.items() if p.handle is c]
         now = self._engine._clock()

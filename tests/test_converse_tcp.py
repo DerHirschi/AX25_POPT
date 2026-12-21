@@ -651,6 +651,28 @@ class TestLocalServer(unittest.TestCase):
         self.assertIsNot(B.lc._permlinks.get('md1nod').handle, first)
         self.assertIn(('link_down', 'in'), self.audits)
 
+    def test_second_connection_without_host_keeps_the_link(self):
+        """ DEV-Security S2 SOLL-1: an empty connection from the partner's address (NAT, 127.0.0.1)
+        never drops the running link; it is closed at the login time """
+        B = self.server([dict(name='md1nod', call='', mode='accept', addr='127.0.0.1')])
+        A = station('md1nod', self.wire, self.clock,
+                    cfg(host_links=[dict(name='md2nod', call='', mode='tcp', addr='127.0.0.1', tcp_port=self.port)]),
+                    self.peers)
+        self.addCleanup(A.lc.shutdown)
+        up = lambda: A.lc.link_rows()[0]['state'] == 'up' and B.lc.link_rows()[0]['state'] == 'up'
+        self.assertTrue(wait_for(up, tick=lambda: self.tick(A, B)))
+        first = B.lc._permlinks.get('md1nod').handle
+        c = raw_client(self.port)                     # says nothing
+        self.addCleanup(c.close)
+        self.assertTrue(wait_for(lambda: B.lc._tcp_pending, timeout=10))
+        for _ in range(17):
+            self.tick(A, B)
+        self.assertTrue(closed_by_server(c))
+        self.assertFalse(first.ended)
+        self.assertIs(B.lc._permlinks.get('md1nod').handle, first)
+        self.assertEqual(B.lc.link_rows()[0]['state'], 'up')
+        self.assertEqual(B.lc._tcp_pending, {})
+
     def test_login_deadline(self):
         B = self.server([dict(name='md1nod', call='', mode='accept', addr='127.0.0.1')])
         c = raw_client(self.port)                     # says nothing

@@ -637,6 +637,16 @@ def is_public(ip: str) -> bool:
         return False
 
 
+def _same_address(ips: dict, ip: str, name: str):
+    """ Two partners with one address: only the last one can come over TCP (the HOST check keeps
+    them apart, so no security issue) - the sysop is told (DEV-Security S2 NIT-1) """
+    other = ips.get(ip)
+    if other and other != name:
+        log_throttled(logger, logging.WARNING, ('conv_tcp_same_addr', ip),
+                      f"Converse TCP: partners {other} and {name} have the same address, only {name} "
+                      f"can come in over TCP")
+
+
 class TcpServer:
     """ The server side of the TCP host links (PRIO 56 S2, default off).
 
@@ -712,6 +722,7 @@ class TcpServer:
         for name, addr in peers:
             ip = plain_ip(addr)
             if ip:
+                _same_address(ips, ip, name)
                 ips[ip] = name
             else:
                 names.append((name, addr))
@@ -731,7 +742,10 @@ class TcpServer:
         for name, addr in names:
             try:
                 for info in socket.getaddrinfo(addr, None, 0, socket.SOCK_STREAM):
-                    found[plain_ip(info[4][0])] = name
+                    ip = plain_ip(info[4][0])
+                    if found.get(ip) != name:
+                        _same_address(found, ip, name)
+                    found[ip] = name
             except (OSError, UnicodeError) as ex:
                 log_throttled(logger, logging.WARNING, ('conv_tcp_dns', name),
                               f"Converse TCP: address of partner {name} ({addr}) not found: {ex}")
