@@ -67,7 +67,7 @@ _DETAILS_HELP = ('Mit Details gehen fremde Rufzeichen und Texte (z. B. die Nachr
                  'With details, other calls and texts (e.g. the message of the sysop bell) go to the target. '
                  'Telegram sees every bot message (no end-to-end encryption). IP addresses never leave in '
                  'plain text.')
-# A PR mail may be forwarded and read on the air: like Telegram it counts as leaving the station.
+# A PR mail is never forwarded, but it can be read on the air: like Telegram it counts as leaving the station.
 
 
 def _entries():
