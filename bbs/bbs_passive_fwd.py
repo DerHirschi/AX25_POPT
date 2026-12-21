@@ -561,7 +561,7 @@ class PassiveForward:
                 _STATS.drop(DROP_HAVE, bid)
                 return
             headers = {bid: prop}
-            parse_rx_mail(headers, text, _LOG_TAG)
+            _bid, path_data, _from, _text = parse_rx_mail(headers, text, _LOG_TAG)
             msg = headers[bid]
             msg['fwd_path'] = []        # no routes from passive mails
             msg['hold'] = hold
@@ -578,6 +578,9 @@ class PassiveForward:
             db.bbs_add_in_marks(bid, heard_marks(here.call, there.call))
             if hasattr(bbs, 'note_rx_bid'):
                 bbs.note_rx_bid(bid)
+            if hasattr(bbs, 'note_rx_path'):     # PRIO 58c: edges between the boxes only (it never reached us)
+                bbs.note_rx_path([e.get('path_str', '') for e in path_data or ()], typ=prop.get('message_type', ''),
+                                 passive=True)
         except Exception:
             logger.exception(_LOG_TAG + f"store {bid}")
             _STATS.drop(DROP_PARSE, bid)

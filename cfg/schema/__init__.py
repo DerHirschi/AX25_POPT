@@ -24,6 +24,7 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'notify',           # notification targets and bot tokens: no remote redirect of alerts (B-0224)
     'gpio_cfg',         # pin direction and start values switch hardware (PTT, relays) (SECURITY-58 L3)
     'aprs_srv',         # built-in APRS server: listener, bind, allowed networks, password hash (PRIO 74)
+    'dx_mode_cfg',      # DX mode: stops beacons, forward and transfers on radio ports (PRIO 53, B-0403)
 ))
 
 

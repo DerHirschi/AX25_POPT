@@ -92,6 +92,7 @@ class PortSetTab:
         self._mcast_locked = False          # another tab took the multicast port
         self._vars = {}
         self._body = None
+        self._inner_nb = None           # 'General' | 'EAX.25 / DAMA' when the port has protocol fields
         self._telnet_views = []
         self._mesh_view = None
         self._dw_view = None
@@ -190,6 +191,7 @@ class PortSetTab:
         self._vars = {}
         self._columns = None
         self._proto_flow = None
+        self._inner_nb = None
         self._body = ttk.Frame(self._scroll.inner)
         self._body.grid(row=0, column=0, sticky='nsew')
         groups = model.groups_of(self._form['choice'])
@@ -206,14 +208,28 @@ class PortSetTab:
             from gui.settings.port_settings.mesh_views import MeshSettingsView
             self._mesh_view = MeshSettingsView(self, self._body, groups)
             return
+        # user rule 21.12. (the main frame does not scroll, 1280x720 / 1536x810): EAX.25 / DAMA with its expert
+        # groups gets a tab of its own (it was +439 px too high below connection and AX.25 at 1280x720)
+        host = self._body
+        proto_page = None
+        if protocol_model.shows(groups):
+            self._body.columnconfigure(0, weight=1)
+            self._body.rowconfigure(0, weight=1)
+            self._inner_nb = ttk.Notebook(self._body)
+            self._inner_nb.grid(row=0, column=0, sticky='nsew')
+            host = ttk.Frame(self._inner_nb, padding=(4, 6))
+            proto_page = ttk.Frame(self._inner_nb, padding=(4, 6))
+            proto_page.columnconfigure(0, weight=1)
+            self._inner_nb.add(host, text=self._get('port_inner_general'))
+            self._inner_nb.add(proto_page, text=self._get('t2e_grp_protocol'))
         # user report (1536x810, expert values): no uniform columns - they made the right column 2/3 as wide
         # as the left one, so the wide expert block pushed the whole page out to the right. _reflow() puts the
         # right column below the left one and wraps the expert groups when the page is narrow.
-        self._body.columnconfigure(0, weight=3)
-        self._body.columnconfigure(1, weight=2)
-        left = ttk.Frame(self._body)
+        host.columnconfigure(0, weight=3)
+        host.columnconfigure(1, weight=2)
+        left = ttk.Frame(host)
         left.grid(row=0, column=0, sticky='nsew', padx=(0, 8))
-        right = ttk.Frame(self._body)
+        right = ttk.Frame(host)
         right.grid(row=0, column=1, sticky='nsew')
         self._columns = (left, right)
         self._last_width = 0
@@ -237,13 +253,13 @@ class PortSetTab:
             row += 1
         if 'ax25' in groups:
             self._build_ax25(left).grid(row=row, column=0, sticky='we')
-        if protocol_model.shows(groups):
-            row += 1
-            self._build_protocol(left).grid(row=row, column=0, sticky='we', pady=(6, 0))
+        if proto_page is not None:
+            self._build_protocol(proto_page).grid(row=0, column=0, sticky='nwe')
         if 'stations' in groups:
             self._build_stations(right).grid(row=0, column=0, sticky='we', pady=(0, 8))
         if 'colors' in groups:
             self._build_colors(right).grid(row=1, column=0, sticky='we')
+            self._build_port_kind(right, row=2)
         if 'direwolf' in groups:
             from gui.settings.port_settings.direwolf_views import DirewolfView
             self._dw_view = DirewolfView(self, left, right, row + 1, self._form['direwolf'])
@@ -260,17 +276,13 @@ class PortSetTab:
             if not left.winfo_exists():
                 return
             avail = width - 4
+            if self._inner_nb is not None:
+                avail -= 12                 # notebook border and page padding
             beside = avail - req_width(right) - 8
             flow = self._proto_flow
-            shown = flow is not None and bool(self._proto_expert.winfo_manager())
-            if flow is not None:
-                flow.reflow(beside - _PROTO_PAD)
-            # beside only while the expert groups keep two columns there; one long column is worse than
-            # the stations and colours below the page
-            fits = req_width(left) <= beside and (not shown or flow.columns() >= 2)
-            if not fits and flow is not None:
+            if flow is not None:            # own tab: the expert groups have the whole width
                 flow.reflow(avail - _PROTO_PAD)
-            side_by_side(left, right, fits)
+            side_by_side(left, right, req_width(left) <= beside)
         except tk.TclError:
             pass        # tab rebuilt or closed meanwhile
 
@@ -575,7 +587,8 @@ class PortSetTab:
     def _build_protocol(self, parent):
         """ R35: EAX.25 and DAMA; fine values behind the expert switch (values: protocol_model) """
         form = self._protocol_form()
-        frame = ttk.LabelFrame(parent, text=self._get('t2e_grp_protocol'), padding=(10, 4))
+        # on its own tab now: the tab carries the title, a LabelFrame would only repeat it (and cost a line)
+        frame = ttk.Frame(parent, padding=(10, 0))
         self._proto_widgets = {}
         for row, (field, _key) in enumerate(protocol_model.MAIN[:2]):
             self._proto_widgets[field] = self._proto_widget(frame, field, row, 0)
@@ -677,6 +690,25 @@ class PortSetTab:
         return frame
 
     # ------------------------------------------------------------------ monitor colours
+    def _build_port_kind(self, parent, row):
+        """ PRIO 43: 'port counts as' auto/radio/IP - statistics only, never remote (DEV-Config, port.stat) """
+        if self._remote:
+            return None
+        lang = self._src.language()
+        texts = model.port_kind_texts(lang)
+        self._port_kind_choices = model.port_kind_choices(self._form['choice'], self.port_setting, lang)
+        shown = dict(self._port_kind_choices)
+        frame = ttk.LabelFrame(parent, text=texts['group'], padding=(10, 4))
+        frame.grid(row=row, column=0, sticky='we', pady=(8, 0))
+        ttk.Label(frame, text=texts['label']).grid(row=0, column=0, sticky='w', padx=(0, 6))
+        var = self._var('port_kind', tk.StringVar, shown[self._form.get('port_kind', 'auto')])
+        texts_shown = [text for _value, text in self._port_kind_choices]
+        ttk.Combobox(frame, textvariable=var, state='readonly', values=texts_shown,
+                     width=max(len(text) for text in texts_shown)).grid(row=0, column=1, sticky='w')
+        ttk.Label(frame, text=texts['help'], wraplength=360, justify='left', foreground='grey'
+                  ).grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        return frame
+
     def _build_colors(self, parent):
         frame = ttk.LabelFrame(parent, text=self._get('mon_color'), padding=(10, 6))
         buttons = ttk.Frame(frame)
@@ -734,6 +766,7 @@ class PortSetTab:
         self._build_telnet_access(left).grid(row=1, column=0, sticky='we')
         self._build_telnet_banner(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
         self._build_colors(right).grid(row=1, column=0, sticky='we')
+        self._build_port_kind(right, row=2)
         left, right = limits
         self._build_telnet_limits(left).grid(row=0, column=0, sticky='we')
         self._build_telnet_links(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
@@ -940,6 +973,9 @@ class PortSetTab:
             agw['agw_flow'] = bool(self._vars['agw_flow'].get())
             agw['agw_outstanding'] = self._vars['agw_outstanding'].get()
         self._sync_protocol()
+        if 'port_kind' in self._vars:
+            by_text = {text: value for value, text in getattr(self, '_port_kind_choices', ())}
+            form['port_kind'] = by_text.get(self._vars['port_kind'].get(), form.get('port_kind', 'auto'))
         device = self._device_form()
         for name in ('serial_apply_lines', 'dev_reconnect', 'tnc_probe', 'tnc_probe_kiss_exit', 'tnc_auto_kiss',
                      'tnc_store_ok'):

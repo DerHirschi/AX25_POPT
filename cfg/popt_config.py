@@ -20,6 +20,7 @@ from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
 from cfg.guestbook_cfg import getNew_guestbook_cfg, normalize_guestbook_cfg
 from cfg.net_inventory_cfg import getNew_net_inventory_cfg, normalize_net_inventory_cfg
+from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
 from cfg.ext_process_cfg import normalize_ext_process_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
@@ -34,8 +35,8 @@ from cfg.runtime_store import RUNTIME_FILES, RuntimeFile, move_keys
 
 # Station config keys that are not in getNew_station_cfg() (absent = feature not used) but must survive the
 # update to the current defaults at load: the text variants of PRIO 52 (cfg/station_text_cfg.py) and the prompt
-# template of a station (DEV-CLI U1, CLI>CONFIG-9)
-STAT_OPTIONAL_KEYS = (STATION_TEXT_KEY, 'stat_parm_prompt')
+# template of a station (DEV-CLI U1, CLI>CONFIG-9), the WinSTOP ticks of a station (DEV-CLI, CLI>CONFIG-10)
+STAT_OPTIONAL_KEYS = (STATION_TEXT_KEY, 'stat_parm_prompt', 'stat_parm_winstop')
 
 # Entries of conn_history kept in popt_cfg.popt; 0 = all. Autosave V2 S3 (history in the SQL DB)
 # keeps the newest 500 here for older PoPT versions.
@@ -115,6 +116,7 @@ class Main_CFG:
             'converse': getNew_converse_cfg,   # Converse settings (cfg/converse_cfg.py, DEV-Converse)
             'guestbook': getNew_guestbook_cfg,     # node CLI guestbook, default off (cfg/guestbook_cfg.py, DEV-CLI)
             'net_inventory': getNew_net_inventory_cfg,   # network inventory, default off (cfg/net_inventory_cfg.py, DEV-UserDB)
+            'dx_mode_cfg': getNew_dx_mode_cfg,   # DX mode, by hand only (cfg/dx_mode_cfg.py, DEV-Core PRIO 53)
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
             'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
@@ -347,6 +349,15 @@ class Main_CFG:
     def set_converse_cfg(self, converse_cfg: dict):
         """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
         self._config['converse'] = normalize_converse_cfg(converse_cfg)
+
+    # DX mode settings (PRIO 53, DEV-Core core/dx_mode.py; cfg/dx_mode_cfg.py). Local only.
+    def get_dx_mode_cfg(self) -> dict:
+        """ Normalized copy: known keys only, wrong types give the default, numbers clamped """
+        return normalize_dx_mode_cfg(self._config.get('dx_mode_cfg', {}))
+
+    @_locked
+    def set_dx_mode_cfg(self, dx_cfg: dict):
+        self._config['dx_mode_cfg'] = normalize_dx_mode_cfg(dx_cfg)
 
     # Network inventory switches (PRIO 63 B2, DEV-UserDB; cfg/net_inventory_cfg.py)
     def get_net_inventory_cfg(self) -> dict:

@@ -54,7 +54,7 @@ class TestParse(unittest.TestCase):
 
     def test_host_links(self):
         links = {e['name']: e for e in self.res['converse']['host_links']}
-        self.assertEqual(sorted(links), ['md3cnv', 'md4cnv', 'md5cnv'])
+        self.assertEqual(sorted(links), ['md3cnv', 'md4cnv', 'md5cnv', 'md8cnv'])
         self.assertEqual((links['md3cnv']['mode'], links['md3cnv']['port_id'], links['md3cnv']['host']),
                          ('l2', 2, 'md3cnv'))
         self.assertEqual((links['md4cnv']['mode'], links['md4cnv']['port_id']), ('l4', -1))
@@ -64,10 +64,18 @@ class TestParse(unittest.TestCase):
         self.assertFalse(self.res['converse']['host_enabled'])
         self.assertIn('bleiben aus', self.by_line[5]['note'])
 
-    def test_tcp_link_and_ipconv_are_manual(self):
-        self.assertEqual(self.by_line[8]['status'], T.MANUAL_ROW)
+    def test_tcp_link_is_taken_ipconv_is_manual(self):
+        self.assertEqual(self.by_line[8]['status'], T.TAKEN)
+        link = {e['name']: e for e in self.res['converse']['host_links']}['md8cnv']
+        self.assertEqual((link['mode'], link['addr'], link['tcp_port'], link['call'], link['to_radio']),
+                         ('tcp', 'conv.example.net', 3600, '', False))
         self.assertEqual(self.by_line[14]['status'], T.MANUAL_ROW)
-        self.assertNotIn('md8cnv', [e['name'] for e in self.res['converse']['host_links']])
+
+    def test_tcp_link_without_port_and_bad_address(self):
+        res = T.parse_converse('CONV C md9cnv 192.0.2.7\nCONV C mdacnv bad..name 3600\n')
+        link = res['converse']['host_links'][0]
+        self.assertEqual((link['addr'], link['tcp_port']), ('192.0.2.7', 3600))
+        self.assertEqual(res['rows'][1]['status'], T.MANUAL_ROW)
 
     def test_conv_ssid_gives_the_station(self):
         self.assertEqual(self.res['converse']['station_call'], 'MD2NOD-10')
@@ -84,7 +92,10 @@ class TestParse(unittest.TestCase):
         """ every row with something left for the sysop names the place in PoPT (routing import hand list) """
         self.assertIn('Host-Links einschalten', self.by_line[5]['where'])
         self.assertEqual(self.by_line[5]['what'], ['md3cnv (MD3CNV, l2)'])
-        self.assertIn('TCP', self.by_line[8]['where'])
+        self.assertIn('darf auf Funk', self.by_line[8]['where'])            # backbone hint (KOORDINATION)
+        self.assertIn('Host-Links einschalten', self.by_line[8]['where'])
+        self.assertIn('Backbone', self.by_line[8]['what'][0])
+        self.assertEqual(self.by_line[8]['what'][1], 'md8cnv (conv.example.net, tcp)')
         self.assertIn('TCP', self.by_line[14]['where'])
         self.assertIn('Typ CONV MD2NOD-10', self.by_line[13]['where'])
         self.assertEqual(self.by_line[4]['where'], '')         # hostname: nothing left
