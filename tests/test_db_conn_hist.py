@@ -273,12 +273,13 @@ class TestConnHistRetention(unittest.TestCase):
         self.assertEqual(self.db.conn_hist_delete_older(T0), 0)
 
     def test_purge_old(self):
-        with self.assertLogs('PoPT', 'INFO') as logs:
+        with self.assertLogs('PoPT', 'DEBUG') as logs:
             self.assertEqual(conn_hist_purge_old(self.db, keep_days=10, now=T0 + timedelta(hours=1)), 20)
-        lines = [line for line in logs.output if 'ConnHistory retention' in line]
+        lines = [r for r in logs.records if 'ConnHistory' in r.getMessage()]
         self.assertEqual(len(lines), 1)
-        self.assertIn('20 entries', lines[0])
-        self.assertNotIn('MD1ABC', lines[0])                               # count only, no data
+        self.assertEqual(lines[0].levelname, 'DEBUG')                     # the nightly job logs INFO (CORE>DB-3)
+        self.assertIn('20 entries', lines[0].getMessage())
+        self.assertNotIn('MD1ABC', lines[0].getMessage())                 # count only, no data
         self.assertEqual(self.db.conn_hist_count(), 10)
 
     def test_purge_never_and_defaults(self):
