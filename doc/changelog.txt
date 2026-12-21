@@ -993,6 +993,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Converse-Host-Links zu TNN: Text und private Nachrichten von TNN-Nutzern mit Nickname kamen nicht an,
+  wenn der Nickname Leerzeichen enthält. Eine Nachricht von einem Partner, die niemanden erreicht, steht
+  jetzt als Warnung im Log (ohne den Text).
 - Direwolf-Port mit erzeugter direwolf.conf: Dire Wolf 1.7 öffnete neben dem KISS-Port von PoPT zusätzlich
   seinen Standardport 8001 auf allen Netzwerkschnittstellen. Die erzeugte Datei schaltet ihn jetzt ab
   (KISSPORT 0 vor dem Port von PoPT). PoPT schreibt die Datei beim nächsten Abgleich neu (Befund U2c).

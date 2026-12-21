@@ -12,6 +12,10 @@ Rules taken from TNN:
 Deviations on purpose (user decision N27): remote MODE/OPER/TOPI act on channels only, a remote
 operator never gets local rights; limits against floods on links (TNN has none).
 """
+import logging
+import re
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from converse import hostproto as hp
 from converse import texts
@@ -477,10 +481,11 @@ class ConverseHost:
             self._remote.pop((link.link_id, name, host), None)
 
     def _h_cmsg(self, link, a):
-        frm = hp.clean(a.lc(), hp.FROM_LEN)
+        frm = hp.clean(a.sender(lambda w: re.match(r'^[+-]?\d+$', w) is not None), hp.FROM_LEN)
         number = a.num(-1)
         text = hp.clean(a.all(), int(self.limits['line']))
         if not frm or not text or not hp.channel_ok(number):
+            self._dropped(link, 'cmsg', frm, 'no channel number')
             return
         name, _, nick = frm.partition(':')
         if nick:
@@ -491,15 +496,26 @@ class ConverseHost:
                               conversd=(frm == 'conversd'), src_link=link)
 
     def _h_umsg(self, link, a):
-        frm = hp.clean(a.lc(), hp.FROM_LEN)
+        # the recipient ends a sender with a nickname: the first word that is a known user
+        frm = hp.clean(a.sender(lambda w: self.find_user(hp.cut_name(w.lower())) is not None), hp.FROM_LEN)
         to = hp.cut_name(a.lc())
         text = hp.clean(a.all(), int(self.limits['line']))
         if not frm or not to or not text:
+            self._dropped(link, 'umsg', frm, 'incomplete')
             return
         target = self.find_user(to)
         if target is None:
+            self._dropped(link, 'umsg', frm, 'unknown recipient')
             return                      # TNN: unknown recipient, silently dropped
         self._send_to_user(SenderView(frm, link), target, text)
+
+    @staticmethod
+    def _dropped(link, cmd: str, frm: str, why: str):
+        """ A message line from a link that reaches nobody: never silent (TestBBS r37). Only the
+        sender, never the text (user data). """
+        log_throttled(logger, logging.WARNING, ('converse-drop', link.link_id, cmd),
+                      f"Converse: {cmd.upper()} from {frm or '?'} via host link {link.name or link.link_id} "
+                      f"dropped ({why})")
 
     def _h_invi(self, link, a):
         frm = hp.cut_name(a.lc())
