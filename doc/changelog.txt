@@ -613,6 +613,10 @@ Neu:
   Felder mit eigenem Menü (Hauptfenster, BBS, Einstellungen) behalten es; diese Menüs sperren die Menüleiste
   nicht mehr und stören keine anderen Mausklicks im Fenster.
 Fixes:
+- AX.25: Ein Connect (SABM) an eines unserer Rufzeichen wird sofort mit UA beantwortet. Bisher wartete PoPT nach
+  dem Empfang erst parm_TXD (400 ms) ab; das ist genau die Wiederholzeit von TNN, deshalb kam fast jeder Connect
+  doppelt, und vereinzelt gingen 2 UA und 2 Begrüßungen raus (Testnetz R27). Fremde Connects (Digi-Verkehr) warten
+  wie bisher.
 - Port: Ein unerwarteter Fehler bei der Prüfung „Gegenstelle wartet auf Antwort“ steht jetzt als Warnung im Log
   (einmal pro Minute) statt still. Das Verhalten bleibt: normale Wartezeit nach dem Empfang.
 - Serielle Ports (KISS seriell, 6PACK): Ist pyserial nicht installiert, meldet der Port das beim Öffnen klar
