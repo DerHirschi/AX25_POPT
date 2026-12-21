@@ -306,6 +306,48 @@ class TestBoxLogin(unittest.TestCase):
             c._s0()
         self.assertIn('Login locked', self.out(sent))
 
+    def test_failing_security_wait_falls_back_to_the_call_lock(self):
+        """ AP-10 A2: login_wait raises -> no 'no wait': the call lock counts (also over Telnet). """
+        def broken(service, call):
+            raise RuntimeError('guard broken')
+        self.sec.login_wait = broken
+        for _ in range(ul.LOCK_FAILS):
+            c, sent = self.box()
+            c._connection.own_port.port_kind = 'TELNET'
+            with self.assertLogs('PoPT', level='WARNING'):
+                c._s0()
+                self.assertEqual(c.state_index, 15)                 # still asked: nobody is shut out
+                self.feed(c, 'wrong\r')
+        self.assertTrue(ul.is_locked('MD3USR'))
+        c, sent = self.box()
+        c._connection.own_port.port_kind = 'TELNET'
+        with self.assertLogs('PoPT', level='INFO'):
+            c._s0()
+        self.assertIn('Login locked', self.out(sent))
+
+    def test_unreadable_security_state_logs(self):
+        """ AP-10 A2 (2): the state cannot be read -> False (call lock) and a log line. """
+        def broken():
+            raise RuntimeError('state broken')
+        self.sec.engine.enabled = broken
+        c, _ = self.box()
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertFalse(c._login_guard_on())
+
+    def test_unreadable_userdb_no_login(self):
+        """ AP-10 A1: the UserDB fails -> no login without the check, the session ends. """
+        c, sent = self.box()
+        def broken(call, add_new=True):
+            raise OSError('db gone')
+        c._user_db.get_entry = broken
+        with self.assertLogs('PoPT', level='ERROR'):
+            c._s0()
+        out = self.out(sent)
+        self.assertNotIn('Welcome', out)
+        self.assertIn('Login not possible right now', out)
+        self.assertEqual(c._crone_state_index, 100)
+        self.assertTrue(c._login_gate())                            # every later path stays closed
+
     def test_telnet_guest_behind_local_link_has_to_wait(self):
         """ Review R19d: Telnet guest -> C BBS cannot guess the BBS password without end. """
         outs = []
@@ -324,6 +366,22 @@ class TestBoxLogin(unittest.TestCase):
         self.assertEqual(len(self.reports), 5)
         self.assertTrue(all('try again in' in out for out in outs[5:]))
         self.assertEqual(set(self.sec.seen), {('198.51.100.23', 'MD3USR')})   # telnet IP, base call
+
+    def test_origin_ip_two_sessions_same_call(self):
+        """ Review P19 NIT-4: the Telnet session is found by the call; with two sessions of this call and
+            different IPs no IP goes to the security system (not the wrong one). """
+        def origin_with(sessions):
+            return SimpleNamespace(to_call_str='MD3USR-7', is_local_link=None, axip_add=('', 0), via_calls=[],
+                                   own_port=SimpleNamespace(port_kind='TELNET', get_telnet_sessions=lambda: sessions))
+        for sessions, ip in (([dict(call='MD3USR-7', ip='198.51.100.23')], '198.51.100.23'),
+                             ([dict(call='MD3USR-7', ip='198.51.100.23'), dict(call='MD3USR-7', ip='203.0.113.9')], ''),
+                             ([dict(call='MD3USR-7', ip='198.51.100.23'), dict(call='MD3USR-7', ip='198.51.100.23'),
+                               dict(call='MD5ABC', ip='203.0.113.9')], '198.51.100.23')):
+            with self.subTest(sessions=sessions):
+                c, _ = self.box(call='MD3USR-7')
+                c._connection.is_local_link = lambda: True
+                c._connection._wire = SimpleNamespace(LINK_Connection=origin_with(sessions))
+                self.assertEqual(c._origin_ip(), ip)
 
     def test_forward_partner_is_not_asked(self):
         c, sent = self.box(call='MD7BOX', entries={'MD7BOX': ent()})

@@ -9,6 +9,7 @@ import time
 import unittest
 from unittest import mock
 
+from cfg import log_helpers
 from log_capture import LogCapture
 from sound import player as player_mod
 from sound.player import Player
@@ -37,6 +38,7 @@ class _Proc:
 
 class TestPlayer(unittest.TestCase):
     def setUp(self):
+        log_helpers._THROTTLE.reset()
         self.root = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.root, 'data', 'sound'))
         self.wav = os.path.join(self.root, 'data', 'sound', 'bell.wav')
@@ -184,6 +186,49 @@ class TestPlayer(unittest.TestCase):
                 time.sleep(0.02)
             self.assertFalse(handle.is_alive())
         self.assertIs(subprocess, player_mod.subprocess)
+
+
+class TestSoundFolders(unittest.TestCase):
+    """ R1 (ANALYSE_LIBS_SOUND 6.3): sounds found also when PoPT is started from another folder;
+    'file not found' once a minute per file, not with every call """
+    def setUp(self):
+        log_helpers._THROTTLE.reset()
+        self.cwd = tempfile.mkdtemp()           # working folder without data/sound
+        self.prog = tempfile.mkdtemp()          # program folder with data/sound
+        os.makedirs(os.path.join(self.prog, 'data', 'sound'))
+        self.wav = os.path.join(self.prog, 'data', 'sound', 'bell.wav')
+        open(self.wav, 'wb').close()
+        patch = mock.patch.object(player_mod, 'PROGRAM_DIR', self.prog)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def tearDown(self):
+        shutil.rmtree(self.cwd, ignore_errors=True)
+        shutil.rmtree(self.prog, ignore_errors=True)
+
+    def test_program_folder_fallback(self):
+        path = player_mod.sound_file(self.cwd, '//data//sound//bell.wav')     # sound_const style
+        self.assertEqual(path, os.path.realpath(self.wav))
+        procs = []
+        with mock.patch.object(player_mod.shutil, 'which', lambda prog: '/usr/bin/aplay' if prog == 'aplay' else None), \
+                mock.patch.object(player_mod.subprocess, 'Popen', lambda argv, **kw: procs.append(argv) or _Proc(argv)):
+            self.assertIsNotNone(Player(self.cwd, platform='linux').play(path))     # program folder is allowed
+        self.assertEqual(procs[0][-1], path)
+
+    def test_working_folder_first(self):
+        os.makedirs(os.path.join(self.cwd, 'data', 'sound'))
+        own = os.path.join(self.cwd, 'data', 'sound', 'bell.wav')
+        open(own, 'wb').close()
+        self.assertEqual(player_mod.sound_file(self.cwd, 'bell.wav'), os.path.realpath(own))
+
+    def test_missing_once_per_minute(self):
+        path = player_mod.sound_file(self.cwd, 'rx_beep.wav')               # in no folder
+        self.assertEqual(path, os.path.join(os.path.realpath(os.path.join(self.cwd, 'data', 'sound')), 'rx_beep.wav'))
+        pl = Player(self.cwd, platform='linux')
+        with LogCapture('PoPT') as cap:
+            for _ in range(10):
+                self.assertIsNone(pl.play(path))
+        self.assertEqual(len(cap.messages(logging.WARNING)), 1)
 
 
 if __name__ == '__main__':

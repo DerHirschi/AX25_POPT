@@ -1,0 +1,161 @@
+# Foreign protocols: NET/ROM family (NET/ROM L3/L4, N+, INP3, NRR, FlexNet, IP over NET/ROM, PID 0x08)
+
+| | |
+|---|---|
+| Status | compatibility notes (foreign protocols) – draft, content DEV-NetRom (NETROM>DOKU-15), text DEV-Doku; PID 0x08 section from the code (DEV-Doku) |
+| Version | wire format as spoken by TheNetNode-CB 1.79cb53 – document 2026-12-21 (based on VER 2.127.43, round 27) |
+| Owner | DEV-NetRom |
+| Code | `ax25/ax25_netrom/netrom_l3.py` (`NetRomL3`), `ax25/ax25_netrom/codec.py`, `ax25/ax25_netrom/l4.py` (`NetRomL4`), `ax25/ax25_netrom/l4_session.py`, `ax25/ax25_netrom/nrr.py` (`NetRomNRR`), `ax25/ax25_flexnet/flexnet_l3.py`, `core/routing/routing_db.py`, `core/routing/engine.py`, `core/routing/route_check.py`, `core/routing/ip/`, `ax25/ax25_l3/ax25Pid8.py` |
+| Layer | NET/ROM L3/L4 and INP3 over AX.25 (I frames PID 0xCF, UI NODES broadcasts); FlexNet (PID 0xCE); IP over NET/ROM |
+| Tests | `tests/test_routing_sim.py`, `tests/test_routing_export_self.py`, `tests/test_routing_l4_*.py`, `tests/test_l3_link_events.py`, `tests/test_routing_phase7.py`, `tests/test_routing_recheck_gap.py`, `tests/test_routing_flexnet_gate.py`, `tests/test_routing_ip.py`, `tests/test_routing_ip_shared.py` |
+
+PoPT's own additions and deliberate deviations are described in detail in `netrom_popt_deviations.md`. This file
+says per base protocol what PoPT speaks and how far that is tested. Parameter ranges, defaults and advice are in
+the parameter reference of the manual.
+
+**Test state overall:** measured against **TheNetNode-CB 1.79cb53 (Linux)** in a test network, links of type I and
+N+ over AXIP, and in live operation at a TNN neighbour (no recording). **BPQ32, XRouter, real FlexNet and classic
+NET/ROM (N-) are not tested**; "compatible" there means "built from the source, not measured".
+
+## Kurzfassung (Deutsch)
+
+PoPT spricht NET/ROM Level 3 und 4, die TNN-Erweiterungen (N+, Laufzeitmessung L3RTT), INP3, NRR, FlexNet und IP
+über NET/ROM im Drahtformat von TheNetNode-CB 1.79cb53. Gemessen ist nur gegen TNN; BPQ, XRouter, echtes FlexNet
+und klassisches NET/ROM sind nur nach Quelle gebaut. Was PoPT zusätzlich tut, ist auf dem Draht entweder
+unsichtbar oder zeigt sich nur als fehlende oder zurückgezogene Ziele, als Kennung im L3RTT-Text und als einige
+zusätzliche Messungen. Einzelheiten stehen in `netrom_popt_deviations.md`.
+
+## 1. NET/ROM layer 3 (network layer, PID 0xCF)
+
+| | |
+|---|---|
+| Source | NET/ROM protocol (1987) as spoken by TheNetNode-CB 1.79cb53 |
+| Code | `netrom_l3.py` (`NetRomL3`: `rx_l3`, forwarding, `send_l4`, broadcasts), `codec.py` (header, NODES), `routing_db.py` (`find_best`, destinations and neighbours) |
+| Keys | `routing.enabled` (off), `routing.node_call` / `alias` (empty), `routing.links` (empty), `params.lifetime` 30, `params.min_quality` 40, `params.broadcast` 30, `params.max_nodes` 500 |
+| Tested against | TNN 1.79cb53 (test network, AXIP) |
+
+What PoPT supports: read and write the L3 header (source, destination, TTL); forward frames, choosing the best
+neighbour per frame as TNN does; send and evaluate UI NODES broadcasts (classic NET/ROM, type N-); age
+destinations and limit loops by TTL.
+
+PoPT deviations: export filters per link (`no_export_via`, `export_self_only`, `hidden`; a neighbour only sees
+entries missing), transit filters (`no_transit_with`, `transit_self_only`; blocked frames are dropped silently),
+locks on single routes with probation (local only).
+
+## 2. NET/ROM layer 4 (transport layer, circuits)
+
+| | |
+|---|---|
+| Source | NET/ROM L4 as in TNN 1.79cb53 |
+| Code | `l4.py` (`NetRomL4`: setup, window, T1/T2/T3, retries), `l4_session.py` (connection to CLI, BBS, Converse) |
+| Keys | `params.t_window` 10, `params.l4_retrans` 3, `params.l4_acktim` 1, `params.l4_bsytim` 20, `params.timeout` 3600 s |
+| Tested against | TNN 1.79cb53 (connect through the node, data, disconnect) |
+
+What PoPT supports: setup, data, acknowledgement, choke (busy), disconnect; window negotiation (the smaller
+value of both sides applies); buffering of frames out of order; retries fixed at 3 as in TNN, times derived from
+the measured round-trip time.
+
+PoPT deviations: none in the wire format. Locally, hanging circuits are highlighted in the display.
+
+## 3. TheNetNode extensions (N+): L3RTT and broadcasts
+
+| | |
+|---|---|
+| Source | TheNetNode-CB 1.79cb53 (round-trip measurement L3RTT, destination reports to TNN neighbours) |
+| Code | `netrom_l3.py` (`l3rtt_service`, `brosrv10`, `inform_peer`), `engine.py` (`_link_down`) |
+| Keys | link type `N+`, `params.infocast` 60 (× 10 s) |
+| Tested against | TNN 1.79cb53 |
+
+What PoPT supports: round-trip measurement every 180 s; no answer for 180 s ends the link; changes are reported
+within 10 s; the full list goes out after the infocast interval.
+
+Visible to the neighbour: the ident `POPT<minor>` in the L3RTT text and more measurements in the first minutes of
+a new link (`netrom_popt_deviations.md` §2.1, §3.1).
+
+## 4. INP3 (internode protocol, link type I)
+
+| | |
+|---|---|
+| Source | INP3 specification as implemented by TheNetNode-CB 1.79cb53 (RIF/RIP, L3RTT, withdrawal with quality 0) |
+| Code | `netrom_l3.py` (build and evaluate RIF, `inform_peer`), `codec.py` (RIP fields), `routing_db.py` |
+| Keys | link type `I`, `params.l3_max_time` 0 (no limit), `params.l3_max_lt` 30 |
+| Tested against | TNN 1.79cb53 (type I over AXIP). XRouter and BPQ (INP3): **not tested** |
+
+What PoPT supports: report and take over destinations with round-trip time and hop count; report changes at once
+and withdraw with quality 0; split horizon / poison reverse as TNN; send the MaxTime value (`$M`); evaluate IP
+addresses in RIP (AutoIPR).
+
+PoPT deviations: the filters of section 1 (seen as missing or withdrawn destinations) and the fast first
+measurement of section 3.
+
+## 5. NRR (NET/ROM route record)
+
+| | |
+|---|---|
+| Source | NRR as in TheNetNode-CB 1.79cb53 (route tracing with a list of nodes in the frame) |
+| Code | `nrr.py` (`NetRomNRR`), `route_check.py` (route check) |
+| Keys | lifetime from `params.lifetime`; route check `check.*` (active checks off by default) |
+| Tested against | TNN 1.79cb53 (there and back through the test network) |
+
+What PoPT supports: send, answer and forward NRR; show the route.
+
+PoPT deviations: optionally an NRR over a chosen first hop; the route check can lock dead routes (off by default).
+
+## 6. FlexNet (PID 0xCE, link type F)
+
+| | |
+|---|---|
+| Source | FlexNet neighbour protocol as implemented by TheNetNode-CB (with its build options for RTT and routing fixes) |
+| Code | `ax25/ax25_flexnet/flexnet_l3.py` |
+| Keys | link type `F`; autorouting mode 3 per port (`auto.ports`, default 0 = off) |
+| Tested against | **not tested** against real FlexNet or TNN FlexNet |
+
+What PoPT supports: init, round-trip query, destination reports with token, route test. FlexNet neighbours get
+only local and FlexNet destinations (as TNN with its routing fix). PoPT presents itself as TNN.
+
+PoPT deviations: none known.
+
+## 7. IP over NET/ROM
+
+| | |
+|---|---|
+| Source | IP datagrams in NET/ROM L3 as in TheNetNode-CB 1.79cb53 (IP routes, ARP, AutoIPR) |
+| Code | `core/routing/ip/ip_netrom.py` (`NetromIpIface`), `core/routing/ip/` (routes, ARP, TUN) |
+| Keys | `ip.my_ip` empty (= IP off), `params.autoipr` 3, `ip.limits.*` (ARP 1/min, ICMP 1/s, queue 16), `ip.kernel.enabled` off |
+| Tested against | TNN 1.79cb53 in the test network, partly (TNN needs its kernel interface for this); no complete test report |
+
+What PoPT supports: routes and ARP per address; IP over NET/ROM and over AX.25 (UI); a TUN device to the host.
+
+PoPT deviations: the first reporter of a route wins; limits for ARP, ICMP and the queue; no AX.25 VC mode
+(`netrom_popt_deviations.md` §3.6).
+
+## 8. PID 0x08 (segmentation)
+
+| | |
+|---|---|
+| Source | AX.25 segmentation with PID 0x08 as used by TheNetNode-CB on routing interlinks |
+| Code | `ax25/ax25_l3/ax25Pid8.py` (`segment`, `Pid8Reassembler`), `ax25/ax25_l3/ax25Connection.py` (`send_l3_frame`) |
+| Tested against | unit tests only (`tests/test_routing_ip.py`); not measured against TNN |
+
+PoPT uses segmentation only on node interlinks (connections marked as L3 links), not on user connections.
+An L3 payload longer than 256 bytes (for example an IP datagram up to 1500 bytes; IP is not fragmented on
+NET/ROM routes) is sent as several I frames with PID 0x08 of at most 256 bytes. The first segment carries
+`0x80 | n` and the original PID, each following one `n`, where `n` is the number of segments still to come. The
+receiver collects the segments per link until `n` is 0. At most 127 following segments; a larger payload is not
+sent.
+
+## 9. Compatibility summary
+
+| System | Status |
+|---|---|
+| TNN 1.79cb53 (N+, I) | measured in a test network; compatible, visible differences as in `netrom_popt_deviations.md` §8 |
+| BPQ32 (classic NET/ROM, INP3) | not tested; built from the source. Filtered destinations only expire there by ageing |
+| XRouter (INP3) | not tested; built from the source |
+| FlexNet | not tested |
+| Classic NET/ROM (N-) | not tested; built from the source |
+
+## 10. References
+
+- NET/ROM protocol (1987), INP3 specification, TheNetNode-CB 1.79cb53 source (read for behaviour), FlexNet
+  neighbour protocol (all named, not copied).
+- Related: `netrom_popt_deviations.md`, `foreign_protocols_ax25.md`.

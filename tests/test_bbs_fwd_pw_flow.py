@@ -143,6 +143,19 @@ class TestPoptToPopt(FlowEnv):
         out = self.answer_with(called, called_conn, SID_POPT + ' ' + '0' * 32)
         self.assertIn(b'*** pw failure', out)
 
+    def test_failing_security_wait_refuses_the_try(self):
+        """ AP-10 A2 (3): login_wait raises -> this try is refused, the partner tries again later. """
+        sid_line, called, called_conn = self.called('MD5')
+        answer_line, _ = self.caller('MD5', partner_lines=sid_line)
+        def broken(service, call):
+            raise RuntimeError('guard broken')
+        self.sec.login_wait = broken
+        self.sec.reports.clear()
+        out = self.answer_with(called, called_conn, answer_line)
+        self.assertIn(b'*** pw failure', out)
+        self.assertEqual(called_conn.disco, [True])
+        self.assertEqual(self.sec.reports, [('bbs_login', 'login_fail', 'MD7BOX', 'FWD-MD5')])
+
     def test_off_stays_as_before(self):
         sid_line, called, called_conn = self.called('OFF')
         self.assertEqual(fp.split_sid_line(sid_line)[1], '')

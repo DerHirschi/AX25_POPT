@@ -26,6 +26,7 @@ from collections import OrderedDict, deque
 
 from fnc.ax25_fnc import reverse_uid
 from ax25.ax25_l3.eax_config import dama_master_wanted
+from cfg.log_helpers import log_throttled
 
 logger = logging.getLogger(__name__)
 
@@ -468,7 +469,9 @@ class DamaMasterPortMixin:
             try:
                 conn.conn_disco()
             except Exception as ex:
-                logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master drop {uid}: {ex!r}")
+                log_throttled(logger, logging.WARNING,
+                              ('dama_m_drop', getattr(self, 'port_id', None), type(ex).__name__),
+                              f"Port {getattr(self, 'port_id', '?')}: DAMA master drop {uid}: {ex!r}")
 
     def _dama_m_step(self):
         if not self._dama_m_active():
@@ -495,7 +498,9 @@ class DamaMasterPortMixin:
                 conn.t2 = 0
                 self._dama_m_open = uid
         except Exception as ex:     # never end the port thread
-            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master step: {ex!r}")
+            log_throttled(logger, logging.WARNING,
+                          ('dama_m_step', getattr(self, 'port_id', None), type(ex).__name__),
+                          f"Port {getattr(self, 'port_id', '?')}: DAMA master step: {ex!r}")
 
     def _dama_m_may_send(self, conn, frames) -> bool:
         if not self._dama_m_active():
@@ -533,7 +538,9 @@ class DamaMasterPortMixin:
                          info_frames=1 if ctl.flag == 'I' else 0, nbytes=nbytes) == 'drop':
                 self._dama_m_drop(uid, 'polls by itself')
         except Exception as ex:
-            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master RX: {ex!r}")
+            log_throttled(logger, logging.WARNING,
+                          ('dama_m_rx', getattr(self, 'port_id', None), type(ex).__name__),
+                          f"Port {getattr(self, 'port_id', '?')}: DAMA master RX: {ex!r}")
 
     def _dama_m_tx_done(self):
         """ called by ports that know the real end of their transmission (DAMA_TX_FEEDBACK, 6PACK) """
@@ -542,7 +549,9 @@ class DamaMasterPortMixin:
         try:
             self._dama_m.tx_done()
         except Exception as ex:
-            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master TX done: {ex!r}")
+            log_throttled(logger, logging.WARNING,
+                          ('dama_m_tx_done', getattr(self, 'port_id', None), type(ex).__name__),
+                          f"Port {getattr(self, 'port_id', '?')}: DAMA master TX done: {ex!r}")
 
     def dama_master_snapshot(self):
         if getattr(self, '_dama_m', None) is None:

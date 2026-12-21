@@ -65,6 +65,17 @@ MON_BUFFER_MAX        = 2000
 REMOTE_MON_BUFFER_MAX = 1000
 MON_DROP_REPORT_S     = 60      # at most one warning per minute about dropped monitor frames
 
+# Parts of the core that are built during __init__ and read through get_*(). They exist as None from the
+# first line on, so a part that asks too early gets None ("not ready yet") instead of an AttributeError
+# (start order P0, DEV-Core/berichte/STARTREIHENFOLGE_CORE.md). Public attributes (api, port_manager, ...)
+# are not listed: callers test them with hasattr().
+CORE_PART_SLOTS = (
+    '_db', '_statistics', '_gui', '_bbs', '_aprs_ais', '_gpio', '_shutdown', '_db_nightjob', '_userDB', '_mh',
+    '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
+    '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
+    '_core_tasker', '_qso_store',
+)
+
 
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
@@ -77,6 +88,8 @@ class PoPTCore(object):
                  (unless start_blocked), QSO data is kept in the QSO store.
         """
         logger.info("PH: Init")
+        for name in CORE_PART_SLOTS:        # P0: every late part reads as None until it is built
+            setattr(self, name, None)
         self._gui_app       = bool(gui_app)
         # log files older than the retention time (config key log_cfg) – once per start
         prune_old_logs(POPT_CFG.get_logging_cfg().get('retention_days'))
@@ -98,10 +111,6 @@ class PoPTCore(object):
         self._ph_end        = False
         self._closing       = False
         ###########################
-        self._gui           = None
-        self._bbs           = None
-        self._aprs_ais      = None
-        self._gpio          = None
         #######################################################
         self._monitor_buffer            = BoundedBuffer(MON_BUFFER_MAX)
         self._remote_monitor_buffer_tx  = BoundedBuffer(REMOTE_MON_BUFFER_MAX)
@@ -132,14 +141,15 @@ class PoPTCore(object):
         self.api                = CoreAPI(self)
         self.connection_manager = ConnectionManager(self)
         self.pipe_manager       = PipeManager(self)
+        #######################################################
+        # Routing engine: built before its users (LocalConverse, ports), started after the ports (P1).
+        # The constructor is passive (no thread, no port access).
+        logger.info("PH: Routing Engine Init")
+        self._routing_engine    = RoutingEngine(self)
         self._scheduled_tasker  = PoPTSchedule_Tasker(self)
         self._mcast_server      = ax25Multicast(self)
         self._local_conv_obj    = LocalConverse(self)
         self._cliMon_manager    = CliMonitorManager()
-        #######################################################
-        # Init Routing Table
-        logger.info("PH: Routing Engine Init")
-        self._routing_engine    = RoutingEngine(self)
         #######################################################
         # Security (IP bans, call block list) - before the ports: they ask it for every packet
         logger.info("PH: Security Init")
@@ -288,11 +298,8 @@ class PoPTCore(object):
         self._core_tasker.stop(timeout=5)
         self._routing_engine.stop()
         self._statistics.stop(timeout=2.0)
-        if self.close_sound_PH():
-            logger.info("PH: Sound Modul closed")
-        else:
-            # TODO Headless thread Garbage collector
-            logger.info("PH: Closing Sound Modul")
+        # close_sound_PH: True = was already closed, False = closing it now
+        logger.info("PH: sound module " + ("already closed" if self.close_sound_PH() else "closing"))
 
         # APRS
         logger.info("PH: Closing APRS-Client")

@@ -25,6 +25,9 @@ inputs = {
   'aprs': {'igate': 'off'|'connecting'|'up', 'rf_to_is': bool, 'is_to_rf': bool,   # I-Gate directions
            'beacon': 'ok'|'off', 'digi': bool, 'rx_per_min': n},                    # (proposed to DEV-APRS)
   'bbs': {'active', 'queued', 'held', 'last_error'},
+  'web': {'areas': {area: web.service status() entry: running, address, sessions, problem, tls, loopback,
+                    proxy}, 'sys_available': bool},                                   # DEV-Web (SW1)
+  'converse': LocalConverse.host_status() + 'participants': n,                        # DEV-Converse (SC1)
 }
 """
 from typing import Callable, Dict, List, Optional, Tuple
@@ -41,6 +44,10 @@ SECURED_TYPES = {'AXIP': ('axip', 'UDP'), 'TELNET': ('telnet', 'TCP'), 'TNC-EMU-
 OUTGOING_TYPES = ('KISSTCP', 'TNC-EMU-TCP-CL', 'AGWPE-TCP')    # TCP clients: no security line, 'outgoing'
 RADIO_SERVICE = 'ax25'
 OWN_BOX_SERVICES = ('ax25', 'mcast')                             # lines that are not a port's transport line
+WEB_LINE = 'web'                    # the one web -> security line; its level is the weaker of these services
+WEB_SERVICES = {'bbs': 'web_bbs', 'sys': 'web_sys'}             # web/security_hook.py SERVICES (DEV-Web)
+SEC_ORDER = ('empty', 'half', 'full')
+CONV_CONNECTING_WARN_S = 60     # a host link that dials longer than this turns the converse box yellow
 # fixed stages; slot = (column, row) in the grid of the drawing layer (columns: 0 radio ... 4 IP side)
 STAGES = {
     'host':     (2, 2),
@@ -52,6 +59,7 @@ STAGES = {
     'bbs':      (1, 4),
     'cli':      (2, 4),
     'aprs':     (3, 4),
+    'converse': (3, 2),         # SC1: right of the host (DEV-Converse host links); (1,3) shared a line end (GUI-61)
 }
 RATE_HIGH = 1000.0      # B/s: from here a line is drawn thick
 MAX_SIDE_PORTS = 6      # boxes per side; more are folded into one "+n" box
@@ -118,6 +126,7 @@ class SchemaView:
         self.sources: Dict[str, str] = {}           # source: ok|none
         self.counters: Dict[str, Tuple[int, int]] = {}  # node id: (rx_bytes, tx_bytes) for the next rates
         self.rates: Dict[str, Tuple[float, float]] = {}
+        self.web_services: List[str] = []           # security services of the running web areas (SW1)
 
     def edge(self, a: str, b: str) -> Optional[SchemaEdge]:
         for e in self.edges:
@@ -197,7 +206,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     ts = float(inputs.get('ts') or 0.0)
     view = SchemaView(ts)
     for src in ('host', 'ports', 'conns', 'router', 'security', 'local', 'digi', 'rx_echo', 'telnet', 'mcast',
-                'aprs', 'bbs'):
+                'aprs', 'bbs', 'web', 'converse'):
         view.sources[src] = 'none' if inputs.get(src) is None else 'ok'
 
     # ---- stages
@@ -210,6 +219,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     _rx_echo(view.nodes['rx_echo'], inputs.get('rx_echo'), tr)
     _bbs(view.nodes['bbs'], inputs.get('bbs'), tr)
     _aprs(view.nodes['aprs'], inputs.get('aprs'), tr)
+    _converse(view.nodes['converse'], inputs.get('converse'), ts, tr)
 
     # ---- ports
     ports = inputs.get('ports')
@@ -235,8 +245,9 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
         view.nodes[node.id] = node
     # services on the IP side without an own port box
     ip_row = min(len(ip), MAX_SIDE_PORTS)
-    _mcast(view, inputs.get('mcast'), (4, ip_row), prev, tr)
-    _aprsis(view, inputs.get('aprs'), (4, ip_row + 1), tr)
+    _web(view, inputs.get('web'), (4, ip_row), tr)
+    _mcast(view, inputs.get('mcast'), (4, ip_row + 1), prev, tr)
+    _aprsis(view, inputs.get('aprs'), (4, ip_row + 2), tr)
 
     # ---- lines
     port_of = {f"port:{p.get('id')}": p for p in ports or []}
@@ -255,6 +266,10 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
                     edge = SchemaEdge(node.id, 'security', sec[1])
                     edge.sec_service = sec[0]
                     view.edges.append(edge)
+        elif node.id == 'web':
+            edge = SchemaEdge('web', 'security', 'TCP')
+            edge.sec_service = WEB_LINE
+            view.edges.append(edge)
         elif node.id == 'mcast':
             edge = SchemaEdge('mcast', 'security', 'UDP')
             edge.sec_service = 'mcast'
@@ -268,7 +283,8 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
             view.edges.append(SchemaEdge(f"port:{p.get('id')}", 'digi', 'AX.25'))
     view.edges += rx_echo_edges(inputs.get('rx_echo'), view.nodes)
     for a, b, proto in (('security', 'host', ''), ('router', 'host', 'L3/L4'), ('digi', 'host', ''),
-                        ('host', 'local', 'LL'), ('host', 'bbs', 'FWD'), ('host', 'cli', ''), ('host', 'aprs', '')):
+                        ('host', 'local', 'LL'), ('host', 'bbs', 'FWD'), ('host', 'cli', ''), ('host', 'aprs', ''),
+                        ('host', 'converse', '')):
         view.edges.append(SchemaEdge(a, b, proto))
     for e in view.edges:
         e.state = _edge_state(view.nodes.get(e.a), view.nodes.get(e.b))
@@ -447,6 +463,89 @@ def _mcast(view: SchemaView, m: Optional[dict], slot, prev, tr):
     node.state = OK
 
 
+def web_plain(area: dict) -> bool:
+    """A running web area that listens unencrypted on the network: no TLS, not only on this computer and not
+    behind a reverse proxy (that one does TLS) - DEV-Web WEB>GUI-2/3."""
+    return bool(area.get('running')) and not area.get('tls') and not area.get('loopback') \
+        and not area.get('proxy')
+
+
+def _web(view: SchemaView, w: Optional[dict], slot, tr):
+    """SW1: one service box for the web access (areas BBS and sys); addresses only in the detail panel."""
+    node = SchemaNode('web', 'service', 'WEB', slot, 'ip')
+    view.nodes['web'] = node
+    if _nodata(node, w, tr):
+        return
+    areas = w.get('areas') or {}
+    states, lines = [], []
+    for area in ('bbs', 'sys'):
+        st = areas.get(area) or {}
+        label = area.upper()
+        problem = str(st.get('problem') or '')
+        if st.get('running'):
+            view.web_services.append(WEB_SERVICES[area])
+            n = _as_int(st.get('sessions'))
+            lines.append(f"{label} ●{NBSP + str(n) if n else ''}")
+            states.append(ACTIVE if n else OK)
+            addr = st.get('address') or ['', '']
+            node.notes.append(f"{label}: {addr[0]}:{addr[1]}, {tr('sy_web_sessions')} {n}, "
+                              f"TLS {_onoff(bool(st.get('tls')), tr)}"
+                              + (', proxy' if st.get('proxy') else ''))
+            if web_plain(st):
+                lines.append(f"⚠ {label} {tr('sy_web_plain')}")
+                states.append(WARN)
+        elif problem not in ('', 'off'):
+            lines.append(f"{label} ✖ {tr('sy_web_no_start')}")
+            states.append(WARN)
+            node.notes.append(f"{label}: {problem}")
+        if area == 'sys' and not w.get('sys_available', True):
+            node.notes.append(tr('sy_web_sys_na'))
+    if not states:
+        node.state, node.lines = OFF, [tr('sy_off')]
+        return
+    node.lines = lines
+    for state in (WARN, ACTIVE, OK):
+        if state in states:
+            node.state = state
+            break
+
+
+def _converse(node: SchemaNode, c: Optional[dict], ts: float, tr):
+    """SC1: host links of the converse (DEV-Converse host_status()); up = ACTIVE, dialing longer than 60 s or
+    an error = WARN (like APRS-IS, CONVERSE>GUI-2 C1). Host name and partners only in the detail panel."""
+    if _nodata(node, c, tr):
+        return
+    state = str(c.get('state', 'off'))
+    up, active, locked = _as_int(c.get('up')), _as_int(c.get('active')), _as_int(c.get('locked'))
+    if state == 'off':
+        node.state, node.lines = OFF, [tr('sy_off')]
+        return
+    if state == 'none':
+        node.state, node.lines = OFF, [tr('sy_conv_none')]
+        return
+    links = f"Links {up}/{active}"
+    since = c.get('since')
+    waited = ts - since if isinstance(since, (int, float)) and ts else 0
+    if state == 'up':
+        node.state, node.lines = ACTIVE, [links]
+    elif state == 'connecting':
+        node.state = WARN if waited > CONV_CONNECTING_WARN_S else OK
+        node.lines = [f"{tr('sy_igate_connecting')} {up}/{active}"]
+    else:                                   # error
+        node.state, node.lines = WARN, [f"⚠ {links}"]
+        if c.get('reason'):
+            node.notes.append(first_sentence(str(c.get('reason'))))
+    if c.get('participants') is not None:
+        node.lines.append(f"{tr('sy_users')} {_as_int(c.get('participants'))}")
+    if locked:
+        node.lines.append(f"{tr('sy_locked')} {locked}")
+        if node.state in (OK, ACTIVE):
+            node.state = WARN
+    host = str(c.get('hostname') or '')
+    if host:
+        node.notes.append(f"Host {host}-{_as_int(c.get('ssid'))}" if c.get('ssid') else f"Host {host}")
+
+
 def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):
     node = SchemaNode('aprsis', 'service', 'APRS-IS', slot, 'ip')
     view.nodes['aprsis'] = node
@@ -519,7 +618,11 @@ def _security(view: SchemaView, lines: Optional[list], ports: list, tr, state=No
     for e in view.edges:
         if not e.sec_service:
             continue
-        if e.sec_service in OWN_BOX_SERVICES:       # one line_states entry for all radio ports / MCast
+        if e.sec_service == WEB_LINE:               # web: the weaker protection of the running areas (W2)
+            found = [by_service[x] for x in view.web_services if x in by_service]
+            entry = min(found, key=lambda x: SEC_ORDER.index(x.get('level')) if x.get('level') in SEC_ORDER
+                        else 0) if found else None
+        elif e.sec_service in OWN_BOX_SERVICES:     # one line_states entry for all radio ports / MCast
             entry = by_service.get(e.sec_service)
         else:                                       # transport: exactly this port, never another one's
             entry = by_key.get((e.sec_service, pid_of.get(e.a)))

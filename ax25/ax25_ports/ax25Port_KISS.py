@@ -2,7 +2,7 @@ import socket
 import time
 from collections import deque
 
-import serial
+from ax25.ax25_ports.serial_opt import serial, SerialException, require_serial    # pyserial optional (F5)
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
@@ -65,6 +65,7 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
     def init(self):
         if self._loop_is_running:
             logger.info(self._logTag + "KISS Serial INIT")
+            require_serial(self._logTag)
             try:
 
                 self.device = serial.Serial(self._port_param[0],

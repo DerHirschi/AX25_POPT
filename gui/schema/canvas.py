@@ -63,7 +63,7 @@ def demo_colors(c: dict) -> dict:
     return out
 
 
-OUTER_PREFIX = ('port:', 'mcast', 'aprsis', 'more:')
+OUTER_PREFIX = ('port:', 'web', 'mcast', 'aprsis', 'more:')
 LANE_FIRST, LANE_MAX, LANE_MIN = 26.0, 12.0, 10.0   # px: first lane beside a box, lane spacing max/min (GUI-62)
 SEC_GAP = 16.0                                      # px more between the AX.25 lanes and the security lanes
 INNER_STEP = 6.0                                    # px between lines that share a middle between columns
@@ -382,7 +382,7 @@ class SchemaCanvas(tk.Canvas):
             else:
                 anchor, px, py = 'sw', mid[0] + 6, mid[1] - 12
             self.create_text(px, py, text=e.proto, anchor=anchor, fill=c['fg'], font=self._f_text, tags=tag)
-        if e.a.startswith(('port:', 'mcast')) and (e.sec_level or e.sec_text):
+        if e.a.startswith(('port:', 'web', 'mcast')) and (e.sec_level or e.sec_text):
             self._circle(mid[0], mid[1], e, col, c, tag)
 
     def _circle(self, x, y, e: m.SchemaEdge, col: str, c: dict, tag):
