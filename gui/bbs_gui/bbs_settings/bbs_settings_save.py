@@ -18,6 +18,7 @@ LABEL_KEY = {
     'pn_auto_path': 'bbs_lbl_pn_auto_path',
     'local_dist': 'bbs_sett_local_dist', 'local_theme': 'bbs_sett_local_theme',
     'block_bbs': 'bbs_sett_block_bbs', 'block_call': 'bbs_sett_block_call',
+    'web_bl_dist': 'bbs_lbl_web_bl_dist',
     'block_time': 'bbs_lbl_block_time', 'send_limit': 'bbs_lbl_send_limit', 'conn_limit': 'bbs_lbl_conn_limit',
     # partner (BS3)
     'dest_call': 'bbs_lbl_dest_call', 'via_calls': 'bbs_lbl_via_calls', 'axip_add': 'bbs_lbl_axip_host',

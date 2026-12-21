@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS-Einstellungen, Reiter „Allgemein“, neue Gruppe „Web“: Liste der Bulletin-Verteiler, in die Nutzer über
+  das Web Bulletins schreiben dürfen (z. B. DEU EU). Leer bedeutet: keine Bulletins aus dem Web.
 - BBS-Einstellungen, Reiter „Partner“ (ersetzt „Forward“ mit einem Unterreiter je Partner): links die Liste
   aller Forward-Partner mit Port, Forward-Art und Zustand (verbunden, wartet, Fehler, gesperrt, aus; mit Zeichen
   und Text, alle 2 s neu), rechts die Einstellungen des gewählten Partners in Gruppen (Verbindung, Zeiten,
