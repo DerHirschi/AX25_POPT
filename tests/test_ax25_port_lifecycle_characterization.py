@@ -64,7 +64,8 @@ class TestPortTasker(unittest.TestCase):
     def _port(self, loop):
         calls = []
         port = SimpleNamespace(port_id=0, ende=False, device='dev', _port_loop=loop,
-                               close=lambda: calls.append('close'))
+                               close=lambda: calls.append('close'),
+                               _want_reconnect=lambda: False)     # X3b: no device restart here
         return port, calls
 
     def test_normal_end(self):
@@ -87,10 +88,13 @@ class TestPortTasker(unittest.TestCase):
         def rx():
             state['rx'] += 1
             raise AX25DeviceERROR('gone')
+        lost = []
         port = SimpleNamespace(port_id=0, _loop_is_running=True, _loop_watchdog=0, _rx=rx,
-                               _process_rx_buf=None, _task_Port=None, _tx_handler=None, _TXD=0)
+                               _process_rx_buf=None, _task_Port=None, _tx_handler=None, _TXD=0,
+                               _note_device_lost=lambda ex, where: lost.append(where))
         AX25Port._port_loop(port)
         self.assertEqual(state['rx'], 1)
+        self.assertEqual(lost, ['RX'])          # X3b: the tasker decides on a restart
 
 
 class TestDiscoAllConns(unittest.TestCase):
