@@ -1309,6 +1309,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         else:
             self._set_rx_TXD()
         ax25frame.axip_add          = buf.axip_add
+        self._axip_rx_seen(ax25frame)
         ax25frame_conf              = ax25frame.get_frame_conf()
         ax25frame_conf['port_id']   = int(self.port_id)
         # self._update_routingTab(ax25frame_conf)
@@ -1327,6 +1328,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if own_calls.on:
                 own_calls.rx(ax25frame, self.port_id, self.port_typ)
             self._rx_echo(ax25_frame=ax25frame)
+
+    def _axip_rx_seen(self, ax25frame):
+        """ PRIO 44: AXIP port notes sender call and UDP source address (axip_watch); other ports: nothing """
+        return
 
     def _rx_dualPort_handler(self, ax25_frame, frame_conf=None):
         """ Port group member received a frame: copy/echo filter of the group (N members), then the

@@ -1,5 +1,8 @@
+import errno
 import logging
 import socket
+import struct
+import sys
 
 from ax25 import crc_x25
 from ax25.ax25Error import AX25DeviceFAIL, MCastInitError, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
@@ -7,18 +10,27 @@ from ax25.ax25_l2.ax25Kiss import Kiss
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
+from .axip_watch import AxipWatch
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from fnc.socket_fnc import get_ip_by_hostname
 from core.security import get_security
 
 AXIP_RX_SIZE = 800      # recvfrom() buffer; a datagram of this size was probably truncated
+# PRIO 44: ICMP errors of the UDP socket (Linux ip(7): IP_RECVERR, read with recvmsg(MSG_ERRQUEUE))
+IP_RECVERR = getattr(socket, 'IP_RECVERR', 11)
+MSG_ERRQUEUE = getattr(socket, 'MSG_ERRQUEUE', 0x2000)
+SO_EE_ORIGIN_ICMP = 2
+ICMP_DEST_UNREACH, ICMP_PORT_UNREACH = 3, 3
+ERRQUEUE_MAX = 16       # entries read per error
 
 
 class AXIP(AX25Port):
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
+        self._axip_watch = AxipWatch(self.port_id, logger,
+                                     block=lambda: bool((self._port_cfg or {}).get('parm_axip_watch_block', False)))
         try:
             self.init()
         except AX25DeviceFAIL:
@@ -43,6 +55,12 @@ class AXIP(AX25Port):
             self.device.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024 * 1024)
             # self.device.settimeout(1)
             self.device.setblocking(False)  # Nicht-blockierend
+            if self._axip_watch_on and sys.platform.startswith('linux'):
+                try:
+                    # PRIO 44: ICMP port unreachable of peers, also on this unconnected socket
+                    self.device.setsockopt(socket.IPPROTO_IP, IP_RECVERR, 1)
+                except OSError as e:
+                    logger.debug(f"Port {self.port_id}: AXIP IP_RECVERR not set: {e}")
             try:
                 self.device.bind(self._port_param)
             except Exception as e:
@@ -93,8 +111,54 @@ class AXIP(AX25Port):
             else:
                 logger.debug(f"Port {self.port_id}: AXIP closed again")
 
+    @property
+    def _axip_watch_on(self) -> bool:
+        """ PRIO 44 switch; False also for a port object without its watch (stand-ins built with __new__) """
+        if getattr(self, '_axip_watch', None) is None:
+            return False
+        return bool((getattr(self, '_port_cfg', None) or {}).get('parm_axip_watch', True))
+
+    def _axip_rx_seen(self, ax25frame):
+        if self._axip_watch_on and ax25frame.axip_add and ax25frame.axip_add[0]:
+            self._axip_watch.rx(ax25frame.from_call.call_str, tuple(ax25frame.axip_add))
+
+    def axip_unreachable(self, ip: str = '', call: str = '') -> bool:
+        """ PRIO 44 block query for the router (DEV-NetRom, not used yet: NETROM>AX25-19): True only with the port
+        key parm_axip_watch_block (off, not in the schema) and a peer reachable only after its own transmission
+        for a while (axip_watch finding C) """
+        return self._axip_watch_on and self._axip_watch.unreachable(ip=ip, call=call)
+
+    def axip_watch_snapshot(self) -> list:
+        return self._axip_watch.snapshot() if self._axip_watch_on else []
+
+    def _axip_icmp_error(self):
+        """ the socket reported an ICMP error (ECONNREFUSED on Linux with IP_RECVERR, WSAECONNRESET on Windows):
+        find the address it belongs to and tell axip_watch; never raises """
+        if not self._axip_watch_on:
+            return
+        if not sys.platform.startswith('linux'):
+            self._axip_watch.count_icmp()       # Windows: no address, only counted (SECURITY>AX25-3 KANN-2)
+            return
+        for _n in range(ERRQUEUE_MAX):
+            try:
+                _data, ancdata, _flags, addr = self.device.recvmsg(1, 512, MSG_ERRQUEUE)
+            except (BlockingIOError, InterruptedError):
+                return
+            except OSError as e:
+                logger.debug(f"Port {self.port_id}: AXIP error queue: {e!r}")
+                return
+            for level, typ, cdata in ancdata:
+                if level != socket.IPPROTO_IP or typ != IP_RECVERR or len(cdata) < 16:
+                    continue
+                ee_errno, origin, icmp_type, icmp_code = struct.unpack('=IBBB', cdata[:7])
+                if ee_errno == errno.ECONNREFUSED or (origin, icmp_type, icmp_code) == \
+                        (SO_EE_ORIGIN_ICMP, ICMP_DEST_UNREACH, ICMP_PORT_UNREACH):
+                    self._axip_watch.unreachable_icmp(addr)
+
     def _rx(self):
         #self.port_w_dog = time.time()
+        if self._axip_watch_on:
+            self._axip_watch.cron()
         try:
             udp_recv = self.device.recvfrom(AXIP_RX_SIZE)
             recv_buff = udp_recv[0]
@@ -124,6 +188,10 @@ class AXIP(AX25Port):
             return ret
         except BlockingIOError:
             return RxBuf()  # Keine Daten verfügbar
+        except (ConnectionRefusedError, ConnectionResetError):
+            # an earlier datagram of ours was refused (ICMP port unreachable): not an error of this port
+            self._axip_icmp_error()
+            return RxBuf()
         except Exception as e:
             log_throttled(logger, logging.ERROR, ('axip_rx', self.port_id),
                           f"Port {self.port_id}: AXIP RX failed: {e!r}")
@@ -156,8 +224,15 @@ class AXIP(AX25Port):
         calc_crc = bytes.fromhex(hex(calc_crc)[2:].zfill(4))[::-1]
         ###################################
         try:
-            self.device.sendto(frame.data_bytes + calc_crc, frame.axip_add)
+            try:
+                self.device.sendto(frame.data_bytes + calc_crc, frame.axip_add)
+            except ConnectionRefusedError:
+                # PRIO 44: the pending ICMP error of an earlier datagram, not of this one: note it, send again
+                self._axip_icmp_error()
+                self.device.sendto(frame.data_bytes + calc_crc, frame.axip_add)
             security.count('axip', axip_add, tx=len(frame.data_bytes) + 2, port_id=self.port_id)
+            if self._axip_watch_on:
+                self._axip_watch.tx(tuple(frame.axip_add))
             # self.device.settimeout(0.1)
         except (ConnectionRefusedError, ConnectionError, socket.timeout, socket.error) as e:
             log_throttled(logger, logging.WARNING, ('axip_tx', self.port_id),

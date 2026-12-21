@@ -197,6 +197,13 @@ ENTRIES = [
     _port_int('parm_axip_fail', 'ax25.axip', ('AXIP Fehlversuche', 'AXIP failures'),
               ('Fehlversuche bis eine AXIP-Gegenstelle als nicht erreichbar gilt.',
                'Failures until an AXIP peer counts as unreachable.'), ''),
+    _port_bool('parm_axip_watch', 'ax25.axip', ('AXIP-Erreichbarkeit prüfen', 'Check AXIP reachability'),
+               ('Ab Werk an. Warnt (gedrosselt, je Gegenstelle einmal pro Stunde), wenn der UDP-Port einer '
+                'Gegenstelle zu ist (ICMP), ihr Quellport ständig wechselt (NAT) oder sie nur kurz nach eigenem Senden '
+                'erreichbar ist (Firewall). Fehlende Frames allein lösen nichts aus.',
+                'On by default. Warns (throttled, once per peer and hour) when the UDP port of a peer is closed '
+                '(ICMP), its source port keeps changing (NAT) or it is only reachable shortly after its own '
+                'transmission (firewall). Missing frames alone trigger nothing.')),
     # == AGWPE (PRIO 39 G4/G6, driver DEV-TNC)
     _port_int('parm_agw_port', 'ax25.agwpe', ('AGW-Port', 'AGW port'),
               ('-1: senden auf AGW-Port 0, Frames aller AGW-Ports annehmen (wie bisher). Ab 0: senden auf diesem '
