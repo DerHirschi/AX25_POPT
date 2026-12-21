@@ -775,7 +775,8 @@ Fixes:
   (AutoBIN kein #OK#, YAPP keine Antwort auf den Kopf, DIDADIT kein START). Antwortet niemand innerhalb der
   Frist (rx_ask_timeout_s, Standard 60 s), gilt die Regel „Wenn niemand antwortet“ (rx_policy_headless).
   Nie gefragt wird: Bekannte Rufzeichen werden sofort angenommen, gesperrte Rufzeichen und zu große Dateien
-  sofort abgelehnt. Ist der FT-Manager geschlossen, entscheidet wie bisher sofort die Ersatzregel. Die Leiste
+  sofort abgelehnt. Ist der FT-Manager geschlossen, entscheidet wie bisher sofort die Ersatzregel „Wenn niemand
+  antwortet“, auch für bekannte Rufzeichen: Steht sie auf „Nie“, werden auch diese abgelehnt. Die Leiste
   über dem QSO-Fenster und das Blinken des Kanalknopfs folgen von DEV-GUI.
 - Dateiübertragung, Verlauf: Jede Übertragung bekommt einen Eintrag mit Ergebnis (fertig, abgelehnt mit Grund,
   abgebrochen, Fehler) in data/ft_history.json, höchstens history_max (200) Einträge und history_days (30) Tage.
