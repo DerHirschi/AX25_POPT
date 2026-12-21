@@ -3,9 +3,21 @@ from ax25.ax25_l3.ax25Connection import AX25Conn
 from cfg.logger_config import logger
 
 
+DIGI_RNR_FRAMES_FACTOR = 2      # RNR when more than 2 x MaxFrame frames wait (digi_cfg 'rnr_frames_factor')
+
+
+def _int(value, default: int) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return default
+
+
 class AX25DigiConnection:
     def __init__(self, digi_conf: dict):
-        self._conf_max_buff = digi_conf.get('max_buff', 10)     # BYTES waiting in the other side's TX buffer
+        self._conf_max_buff = digi_conf.get('max_buff', 10)     # BYTES, only with rnr_frames_factor 0
+        self._conf_rnr_factor = _int(digi_conf.get('rnr_frames_factor', DIGI_RNR_FRAMES_FACTOR), DIGI_RNR_FRAMES_FACTOR)
+        self._conf_dm_on_fail = bool(digi_conf.get('digi_dm_on_fail', True))
         self._conf_max_n2 = digi_conf.get('max_n2', 5)
         self._conf_short_via = digi_conf.get('short_via_calls', True)
         self._conf_UI_short_via = digi_conf.get('UI_short_via', True)
@@ -247,6 +259,9 @@ class AX25DigiConnection:
         if ax25_frame.ctl_byte.flag in ('SABM', 'SABME'):
             logger.debug('DIGI INIT SABM RX - state 2')
             self._last_rx = time.time()
+            if self._onward_failed():
+                self._fail_to_caller()
+                return
             if self._check_txConn_state():
                 """ IF AXIP is Faster than other Port """
                 # TODO Bad solution
@@ -359,6 +374,9 @@ class AX25DigiConnection:
         # logger.debug('--------Digi-Crone--------- #########')
         # print("Digi-Crone")
         if self._state == 2:
+            if self._onward_failed():
+                self._fail_to_caller()
+                return
             self._check_last_SABM()
             return
         if self._state == 3:
@@ -374,12 +392,45 @@ class AX25DigiConnection:
                 self._check_RNR()
                 # self._check_RNR_reset()
 
+    def _onward_failed(self) -> bool:
+        """ The onward link has failed for good: DM from the target ('busy'), N2 without an answer ('failed')
+        or it is gone (state 0). Only while waiting for it (state 2). """
+        tx = self._tx_conn
+        if tx is None:
+            return False                # _check_txConn_state handles a missing link
+        return getattr(tx, 'l2_end_reason', '') in ('busy', 'failed') or not tx.l3_state_id
+
+    def _fail_to_caller(self, reason: str = ''):
+        """ S10 (decision KOORDINATION-31, like TNN/TF): the caller gets a DM when the digi gives up the
+        setup - the onward link failed, or the caller was quiet for last_rx_fail_sec while it still tried.
+        Before: no answer, the caller only stopped by its own N2. digi_cfg 'digi_dm_on_fail' (default on). """
+        reason = reason or getattr(self._tx_conn, 'l2_end_reason', '') or 'gone'
+        logger.info(f"DIGI {self._digi_call}: onward link to {self._ax25_conf.get('to_call_str', '')} "
+                    f"failed ({reason}), DM to caller: {self._conf_dm_on_fail}")
+        if self._conf_dm_on_fail and self._rx_conn:
+            try:
+                frame = self._rx_conn._get_new_ax25frame()      # return path of the caller, via us
+                frame.ctl_byte.DMcByte()
+                if not frame.digi_check_and_encode(call=str(self._digi_call), h_bit_enc=True):
+                    frame.encode_ax25frame()
+                self._rx_port.send_digi_frame(frame)
+            except Exception as ex:
+                logger.error(f"DIGI {self._digi_call}: DM to caller failed: {ex!r}", exc_info=True)
+        self._abort_digi_conn()
+
+    def on_cleanup(self):
+        """ The port drops this digi (both sides ended). Still setting up: the onward link failed and took
+        the caller's side with it in the same round (N2, DM) - the caller is told (S10). """
+        if self._state == 2 and self._rx_conn is not None:
+            self._fail_to_caller()
+
     def _check_last_SABM(self):
         if self._state != 2:
             return
         if time.time() - self._last_rx > self._conf_last_rx_fail:
             logger.debug(f'DIGI _check_last_SABM: ABORT')
-            self._abort_digi_conn()
+            # the caller may only wait for its next try (T1 backoff, often > last_rx_fail_sec): tell it
+            self._fail_to_caller(reason='timeout')
 
     """
     def _check_RNR_reset(self):
@@ -437,36 +488,26 @@ class AX25DigiConnection:
         self._rx_conn.unset_RNR()
 
     def _check_buffer_limit_RxConn(self):
-        if all((
-            not self._conf_max_buff,
-            not self._conf_max_n2
-        )):
-            return False
-        if self._conf_max_n2:
-            if self._rx_conn.n2 >= self._conf_max_n2:
-                return True
-        if not self._conf_max_buff:
-            return False
-        if self._rx_conn.get_tx_buff_len > self._conf_max_buff:
-            return True
-        return False
+        return self._over_rnr_limit(self._rx_conn)
 
     def _check_buffer_limit_TxConn(self):
-        if all((
-            not self._conf_max_buff,
-            not self._conf_max_n2
-        )):
-            return False
-        if self._conf_max_n2:
-            if self._tx_conn.n2 >= self._conf_max_n2:      # same as the RX side (before: >, PRIO 38 D4/S6)
-                #print(f"RNR n2: {self._tx_conn.n2}")
-                return True
+        return self._over_rnr_limit(self._tx_conn)
+
+    def _over_rnr_limit(self, conn) -> bool:
+        """ True = the other side gets RNR: conn has max_n2 retries (both sides alike, before: > on the TX
+        side) or too much data waiting to go out on conn. Waiting data (PRIO 38 D4, decision KOORDINATION-31):
+        rnr_frames_factor > 0: more frames than factor x MaxFrame of conn (frames = bytes / PacLen, rounded up);
+        0: the old byte limit max_buff (bytes, default 10). max_buff 0 with factor 0 = no limit. """
+        if self._conf_max_n2 and conn.n2 >= self._conf_max_n2:
+            return True
+        waiting = conn.get_tx_buff_len
+        if self._conf_rnr_factor > 0:
+            paclen = int(getattr(conn, 'parm_PacLen', 0) or 0) or 128
+            maxframe = int(getattr(conn, 'parm_MaxFrame', 0) or 0) or 1
+            return -(-waiting // paclen) > self._conf_rnr_factor * maxframe
         if not self._conf_max_buff:
             return False
-        if self._tx_conn.get_tx_buff_len > self._conf_max_buff:
-            #print(f"RNR buff: {self._tx_conn.get_tx_buff_len()}")
-            return True
-        return False
+        return waiting > self._conf_max_buff
 
     def get_state(self):
         return self._state

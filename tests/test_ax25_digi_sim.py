@@ -70,7 +70,7 @@ class TestManagedData(unittest.TestCase):
                                           max_s=1500))
             self.assertEqual(bytes(sim.c.rx_data), da)
             self.assertEqual(bytes(sim.a.rx_data), dc)
-            # today: max_buff counts bytes (10) - every I frame sets RNR on the other side (finding S5, D4)
+            # RNR still flows: more than 2 x MaxFrame frames wait on a slow side (before D4: from 10 bytes on)
             self.assertGreater(_flags(f for _s, f in sim.medium.frames('D1')).count('RNR'), 0)
             sim.a.conn_disco()
             self.assertTrue(sim.run_until(lambda: sim.c.closed and sim.a.closed and not sim.d_conns(), max_s=120))
@@ -87,28 +87,39 @@ class TestManagedData(unittest.TestCase):
 
 
 class TestManagedTargetFails(unittest.TestCase):
-    def test_target_absent_a_gets_no_answer(self):
-        # today: D tries C, but never answers A (no DM, no UA). A's repeated SABMs keep D's setup alive
-        # (they reset the last_rx_fail_sec timer); D gives up (DISC) only after A stopped. A only ends by
-        # its own N2 (finding, D5/D3)
-        with DigiSim(c_present=False) as sim:
-            sim.run_for(150)
-            self.assertNotIn('DISC', _flags(f for _s, f in sim.medium.frames('D1')))
-            sim.run_for(250)
-            to_a = [f for _s, f in sim.medium.frames('D1') if f.to_call.call_str == CALL_A]
-            self.assertEqual(to_a, [])
-            flags = _flags(f for _s, f in sim.medium.frames('D1'))
-            self.assertIn('DISC', flags)
-            self.assertGreater(flags.count('SABM'), 2)
+    """ S10 (decision KOORDINATION-31): the caller gets a DM once the onward link fails for good. Before: no
+    answer, A's repeated SABMs kept D's setup alive and A only stopped by its own N2. """
 
-    def test_target_refuses_dm_not_passed_on(self):
-        # today: C's DM ends D's onward link, A is not told and keeps trying (finding, D5/D3)
+    def _dm_to_a(self, sim):
+        return [f for _s, f in sim.medium.frames('D1') if f.to_call.call_str == CALL_A]
+
+    def test_target_absent_a_gets_dm(self):
+        # D's onward link ends by its N2 and takes the caller's side along in the same round: the port
+        # cleanup tells A (on_cleanup). A SABM of A crossing the DM may start one more try, that ends with a
+        # DM as well (last_rx_fail_sec)
+        with DigiSim(c_present=False) as sim:
+            self.assertTrue(sim.run_until(lambda: self._dm_to_a(sim), max_s=300))
+            dm = self._dm_to_a(sim)
+            self.assertEqual(_flags(dm), ['DM'])
+            self.assertTrue(dm[0].is_digipeated)                    # H bit of D set
+            sim.run_for(150)
+            self.assertEqual(sim.digi_entries(), 0)
+            self.assertFalse(sim.a_up())
+            self.assertEqual(set(_flags(self._dm_to_a(sim))), {'DM'})
+
+    def test_target_refuses_dm_passed_on(self):
         with DigiSim(c_refuses=True) as sim:
-            sim.run_for(120)
+            self.assertTrue(sim.run_until(lambda: self._dm_to_a(sim), max_s=60))
             self.assertEqual(sim.mon('C'), [f'{CALL_C}>{CALL_A},MD2DIG-1 DM'])
-            to_a = [f for _s, f in sim.medium.frames('D1') if f.to_call.call_str == CALL_A]
-            self.assertEqual(to_a, [])
+            self.assertEqual(_flags(self._dm_to_a(sim)), ['DM'])
+            sim.run_for(60)
             self.assertEqual(sim.d_conns(), [])
+            self.assertEqual(sim.digi_entries(), 0)
+
+    def test_dm_off_as_before(self):
+        with DigiSim(c_refuses=True, digi_cfg=dict(digi_dm_on_fail=False)) as sim:
+            sim.run_for(120)
+            self.assertEqual(self._dm_to_a(sim), [])
             self.assertGreater(_flags(f for _s, f in sim.medium.frames('A')).count('SABM'), 2)
 
 

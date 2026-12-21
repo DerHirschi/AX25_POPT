@@ -508,7 +508,9 @@ def getNew_digi_cfg():
         # Managed-DIGI Parameter #######################################################
         short_via_calls=True,   # Short VIA Call in AX25 Address
         UI_short_via=True,      # UI-Frames Short VIA Call in AX25 Address
-        max_buff=10,            # bytes till RNR
+        max_buff=10,            # bytes till RNR, only with rnr_frames_factor 0 (before PRIO 38 D4)
+        rnr_frames_factor=2,    # RNR when more than factor x MaxFrame frames wait; 0 = max_buff bytes
+        digi_dm_on_fail=True,   # DM to the caller when the onward link fails (S10)
         max_n2=4,               # N2 till RNR
         last_rx_fail_sec=60,    # sec fail when no SABM and Init state
         digi_ssid_port=True,    # DIGI SSID = TX-Port

@@ -464,6 +464,14 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- Digipeater (verwaltet), Funkverhalten geändert: Scheitert die Weiterverbindung (DM vom Ziel, keine Antwort
+  nach N2, oder der Rufende ruft länger als last_rx_fail_sec nicht erneut), bekommt der Rufende jetzt ein DM
+  (wie TNN/TF). Bisher bekam er keine Antwort und gab erst nach seinem eigenen N2 auf. Abschaltbar je
+  Digi-Rufzeichen (digi_cfg digi_dm_on_fail, Vorgabe an).
+- Digipeater (verwaltet), Funkverhalten geändert: RNR an die Gegenseite erst, wenn mehr als 2 × MaxFrame
+  Frames warten (bisher schon ab 10 Byte, also bei fast jedem I-Frame). Übertragungen über den Digi werden
+  deutlich schneller. Einstellbar je Digi-Rufzeichen (digi_cfg rnr_frames_factor, 0 = alte Byte-Schwelle
+  max_buff).
 - Digipeater (verwaltet), Funkverhalten geändert: Die Sendeseite setzt RNR jetzt wie die Empfangsseite schon
   bei Erreichen von max_n2 Wiederholungen (bisher erst eine danach).
 - Digipeater: Die Wartezeit nach jedem Empfang (bisher fest 4 × TXD) ist je Port einstellbar

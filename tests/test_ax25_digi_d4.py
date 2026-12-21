@@ -2,7 +2,8 @@
 PRIO 38 D4 (DEV-AX25/berichte/BERICHT_DIGI_L2.md S4-S6): digi values settable, defaults as before.
 - digi wait after RX: parm_TXD x parm_digi_TXD_factor (port key, default 4 = before), clamped to PORT_LIMITS.
 - max_n2: the TX side compares like the RX side (>=; before: >).
-- max_buff stays in bytes (unit documented; a change of the default is a separate decision).
+- RNR threshold in frames (decision KOORDINATION-31): more than rnr_frames_factor x MaxFrame frames waiting
+  (default 2); factor 0 = the old byte limit max_buff (default 10).
 Calls are free inventions (MD<n>xxx).
 """
 import cli  # noqa: F401  (import order: avoids circular imports)
@@ -38,12 +39,14 @@ class TestDigiWait(unittest.TestCase):
 
 
 class TestRnrN2(unittest.TestCase):
-    def _digi(self, rx_n2, tx_n2, max_n2=4):
+    def _digi(self, rx_n2, tx_n2, max_n2=4, **cfg):
         rx_port = SimpleNamespace(popt_handler=object(), delete_digi_conn=mock.Mock())
-        digi = AX25DigiConnection(dict(ax25_conf={'uid': 'MD1AAA:MD3CCC:MD2DIG'}, digi_call='MD2DIG',
-                                       rx_port=rx_port, max_n2=max_n2, max_buff=0))
-        digi._rx_conn = SimpleNamespace(n2=rx_n2, get_tx_buff_len=0)
-        digi._tx_conn = SimpleNamespace(n2=tx_n2, get_tx_buff_len=0)
+        conf = dict(ax25_conf={'uid': 'MD1AAA:MD3CCC:MD2DIG'}, digi_call='MD2DIG', rx_port=rx_port,
+                    max_n2=max_n2, max_buff=0)
+        conf.update(cfg)
+        digi = AX25DigiConnection(conf)
+        digi._rx_conn = SimpleNamespace(n2=rx_n2, get_tx_buff_len=0, parm_PacLen=100, parm_MaxFrame=3)
+        digi._tx_conn = SimpleNamespace(n2=tx_n2, get_tx_buff_len=0, parm_PacLen=100, parm_MaxFrame=3)
         return digi
 
     def test_same_compare_both_sides(self):
@@ -54,13 +57,36 @@ class TestRnrN2(unittest.TestCase):
         self.assertFalse(digi._check_buffer_limit_RxConn())
         self.assertFalse(digi._check_buffer_limit_TxConn())
 
-    def test_max_buff_counts_bytes(self):
+    def test_frames_default_two_times_maxframe(self):
         digi = self._digi(rx_n2=0, tx_n2=0, max_n2=0)
+        digi._tx_conn.get_tx_buff_len = 600                         # 6 frames of 100 bytes = 2 x MaxFrame 3
+        self.assertFalse(digi._check_buffer_limit_TxConn())
+        digi._tx_conn.get_tx_buff_len = 601                         # 7 frames
+        self.assertTrue(digi._check_buffer_limit_TxConn())
+        digi._rx_conn.parm_MaxFrame = 7                             # the side the data waits on counts
+        digi._rx_conn.get_tx_buff_len = 1400
+        self.assertFalse(digi._check_buffer_limit_RxConn())
+        digi = self._digi(rx_n2=0, tx_n2=0, max_n2=0, rnr_frames_factor=1)
+        digi._tx_conn.get_tx_buff_len = 301
+        self.assertTrue(digi._check_buffer_limit_TxConn())
+        digi = self._digi(rx_n2=0, tx_n2=0, max_n2=0, rnr_frames_factor='x')     # broken value: default
+        self.assertEqual(digi._conf_rnr_factor, 2)
+
+    def test_factor_0_old_byte_limit(self):
+        digi = self._digi(rx_n2=0, tx_n2=0, max_n2=0, rnr_frames_factor=0)
         digi._conf_max_buff = 10
         digi._tx_conn.get_tx_buff_len = 11                          # bytes in the raw TX buffer
         self.assertTrue(digi._check_buffer_limit_TxConn())
         digi._tx_conn.get_tx_buff_len = 10
         self.assertFalse(digi._check_buffer_limit_TxConn())
+        digi._conf_max_buff = 0                                     # factor 0, max_buff 0: no limit
+        digi._tx_conn.get_tx_buff_len = 100000
+        self.assertFalse(digi._check_buffer_limit_TxConn())
+
+    def test_defaults_in_new_config(self):
+        from cfg.default_config import getNew_digi_cfg
+        cfg = getNew_digi_cfg()
+        self.assertEqual((cfg['rnr_frames_factor'], cfg['max_buff'], cfg['digi_dm_on_fail']), (2, 10, True))
 
 
 if __name__ == '__main__':

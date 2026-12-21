@@ -881,6 +881,10 @@ class AX25Port(DamaSlavePortMixin):
             # digi_conn.debug_out()
             if digi_conn.is_done():
                 # print(f"DIGI-CONN Cleanup {uid}")
+                try:
+                    getattr(digi_conn, 'on_cleanup', lambda: None)()     # S10: DM if the setup failed
+                except Exception as ex:
+                    logger.error(self._logTag + f"DIGI cleanup failed: {ex!r}", exc_info=True)
                 self.delete_digi_conn(uid)
 
     def _digi_task(self):
@@ -892,6 +896,11 @@ class AX25Port(DamaSlavePortMixin):
 
     def get_digi_conn(self):
         return self._digi_connections
+
+    def send_digi_frame(self, ax25frame):
+        """ An encoded frame the managed digi answers itself (DM to the caller, S10): goes out with the
+        digi wait like digipeated frames, not counted as a digipeated frame. """
+        self._digi_buf.buffer_write(ax25frame)
 
     def add_frame_to_digiBuff(self, ax25frame):
         # print(f"Add DIGI-BUFF: {ax25frame}")
