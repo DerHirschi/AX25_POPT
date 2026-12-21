@@ -19,6 +19,7 @@ from cfg.log_helpers import log_ctx, log_throttled, fmt_hex
 from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
+from ax25.ax25_ports.port_limits import RX_WAIT_BYPASS_MODES
 from core.security import get_security
 from ax25.ax25_ports.dama_master import DamaMasterPortMixin
 from ax25.ax25_ports.dama_slave import DamaSlavePortMixin
@@ -1116,6 +1117,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._task_Port()
         if time.monotonic() > self._TXD:
             self._tx_handler()
+        elif self._rx_wait_bypass != 'off':
+            self._tx_bypass_rx_wait()
 
     def multi_ch_process_rx_buf(self, rx_buffer: RxBuf):
         if self.tnc_channel != rx_buffer.tnc_channel:
@@ -1385,6 +1388,59 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 except AX25DeviceFAIL as e:
                     raise e
             return True # CHECKME !!! Just one connection at fnc-call ??
+        return False
+
+    @property
+    def _rx_wait_bypass(self) -> str:
+        """ PRIO 50, port switch parm_rx_wait_bypass (off by default): which answers may go before the wait
+        after RX (parm_TXD) ran out. Read each time: a change in the port window applies at once. """
+        mode = str((getattr(self, '_port_cfg', None) or {}).get('parm_rx_wait_bypass', 'off')).strip().lower()
+        return mode if mode in RX_WAIT_BYPASS_MODES else 'off'
+
+    def _bypass_frames(self, conn, mode: str) -> list:
+        """ frames of tx_buf_ctl that may go before the wait after RX: responses with F to a poll of the peer
+        (RR/RNR/REJ F; 'poll' and 'ack'), and with 'ack' a due ack RR/RNR. Never I frames, commands (our own
+        poll), U frames or frames of a link that is not up. """
+        if getattr(conn, 'l3_state_id', 0) < 5 or time.time() < conn.t2:
+            return []
+        frames = []
+        for frame in list(conn.tx_buf_ctl):
+            ctl = frame.ctl_byte
+            if ctl.cmd or ctl.flag not in ('RR', 'RNR', 'REJ'):
+                continue
+            if ctl.pf or (mode == 'ack' and ctl.flag in ('RR', 'RNR')):
+                frames.append(frame)
+        return frames
+
+    def _tx_bypass_rx_wait(self) -> bool:
+        """ PRIO 50 (Teil 2/3): during the wait after RX (parm_TXD, PoPT's own channel guard, in no standard)
+        an answer the peer waits for goes out at once: AX.25 2.2 answers a poll at the earliest opportunity;
+        TNN and Linux know no wait after RX. Only that answer: I frames of the link, UI, pipe, digi and RX echo
+        keep waiting, and _TXD stays. Not with DAMA (it rules the channel), held port group frames or a device
+        that asks to wait. Risk (why it is off by default): on a simplex channel a third station whose burst is
+        still running is not guarded. """
+        mode = self._rx_wait_bypass
+        if mode == 'off' or getattr(self, '_dama', None) is not None or getattr(self, '_dama_m', None) is not None:
+            return False
+        if getattr(self, '_group_hold', None) or not self._device_tx_ready():
+            return False
+        for conn in list(self.connections.values()):
+            frames = self._bypass_frames(conn, mode)
+            if not frames:
+                continue
+            conn.tx_buf_ctl = [frame for frame in conn.tx_buf_ctl if frame not in frames]
+            conn.REJ_is_set = conn.REJ_is_set and not any(f.ctl_byte.flag == 'REJ' for f in frames)
+            for frame in frames:
+                try:
+                    if conn.digi_call:
+                        frame.digi_check_and_encode(call=conn.digi_call, h_bit_enc=True)
+                    else:
+                        frame.encode_ax25frame()
+                except Exception as ex:
+                    logger.error(f"Port {self.port_id}: encoding frame failed: {ex!r}", exc_info=True)
+                    continue
+                self.tx(frame=frame)
+            return True
         return False
 
     def _tx_pipe_buf(self):
@@ -2143,6 +2199,16 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 except Exception as ex:
                     # before: the port thread ended without close() (review R16 S2)
                     logger.error(f"Port {self.port_id}: TX handler failed: {ex!r}", exc_info=True)
+            elif self._rx_wait_bypass != 'off':
+                try:
+                    active = bool(self._tx_bypass_rx_wait()) or active
+                except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
+                    if self._loop_is_running:
+                        logger.error(f"Port {self.port_id}: port loop stopped (TX): {ex}")
+                        self._note_device_lost(ex, 'TX')
+                    break
+                except Exception as ex:
+                    logger.error(f"Port {self.port_id}: TX bypass failed: {ex!r}", exc_info=True)
             # idle: a longer pause (TX from other threads waits at most LOOP_IDLE_SLEEP_S, << TXD)
             idle = 0 if active else idle + 1
             time.sleep(LOOP_SLEEP_S if idle < LOOP_IDLE_ROUNDS else LOOP_IDLE_SLEEP_S)

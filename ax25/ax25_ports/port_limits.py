@@ -5,6 +5,9 @@ AX.25 2.2: N1 (PacLen) at most 256; k (MaxFrame) 7 with modulo 8, 63 with modulo
 AX25Conn.k_max clamps to what the link uses). KISS parameters are one byte (KISS spec).
 """
 
+# PRIO 50: which answers may go before the wait after RX (parm_TXD) ran out; 'off' = factory default
+RX_WAIT_BYPASS_MODES = ('off', 'poll', 'ack')
+
 PORT_LIMITS = dict(
     parm_PacLen=(30, 256),            # same lower limit as the port settings window
     parm_MaxFrame=(1, 63),

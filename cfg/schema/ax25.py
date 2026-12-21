@@ -11,7 +11,7 @@ from ax25.ax25_l2.ax25Kiss import SMACK_MODES
 from ax25.ax25_l3.eax_config import EAX_LIMITS, EAX_MODES
 from ax25.ax25_ports import dama_master, dama_slave
 from ax25.ax25_ports.port_group import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES
-from ax25.ax25_ports.port_limits import PORT_LIMITS
+from ax25.ax25_ports.port_limits import PORT_LIMITS, RX_WAIT_BYPASS_MODES
 from cfg.constant import MAX_PORTS
 from cfg.schema import P
 
@@ -59,6 +59,13 @@ _TX_MODES = {
     'last_rx': ('zuletzt zuerst gehört', 'last heard first'),
     'best': ('am häufigsten zuerst gehört', 'most often heard first'),
     'distance': ('nach Entfernung', 'by distance'),
+}
+
+
+_RX_WAIT_BYPASS_NAMES = {
+    'off': ('aus', 'off'),
+    'poll': ('Poll-Antwort', 'poll answer'),
+    'ack': ('Poll-Antwort und Quittung', 'poll answer and ack'),
 }
 
 
@@ -117,6 +124,24 @@ ENTRIES = [
     _port_int('parm_T2', 'ax25.timer', ('T2 (Antwortverzögerung)', 'T2 (response delay)'), (), 'ms'),
     _port_bool('parm_T2_auto', 'ax25.timer', ('T2 automatisch', 'T2 automatic'),
                ('T2 aus der Baudrate berechnen.', 'Compute T2 from the baud rate.')),
+    _port_bool('parm_T2_learn', 'ax25.timer', ('T2 lernen', 'Learn T2'),
+               ('Ab Werk aus. An: Wiederholt die Gegenstelle ein I-Frame, bevor unser T2 abgelaufen ist (ihr T1 ist '
+                'kürzer als unser T2), senkt PoPT T2 dieser Verbindung auf den halben Wiederholabstand (mindestens '
+                '10 ms). Ändert nur die eigene Antwortzeit. Gegenstellen mit langem T1 merken nichts.',
+                'Off by default. On: if the peer repeats an I frame before our T2 ran out (its T1 is shorter than our '
+                'T2), PoPT lowers T2 of that link to half the repeat interval (at least 10 ms). Only our own answer '
+                'time changes. Peers with a long T1 notice nothing.')),
+    P(_PORT + 'parm_rx_wait_bypass', 'ax25.timer', ('Antwort vor Ende der Wartezeit', 'Answer before the wait ends'),
+      ('Nach jedem Empfang wartet PoPT TXD, bevor es sendet (eigener Kanalschutz). aus (ab Werk): alles wartet. '
+       'Poll: die Antwort auf einen Poll der Gegenstelle (RR/RNR/REJ mit F) geht sofort. Quittung: dazu jede fällige '
+       'Quittung (RR/RNR nach T2). I-Frames, UI, Digi und RX-Echo warten immer. Nicht mit DAMA. Auf Simplex-Funk '
+       'wird ein dritter Sender, der gerade sendet, nicht geschützt: für Kabel, Pty, AXIP und schnelle Strecken.',
+       'After each reception PoPT waits TXD before it sends (own channel guard). off (default): everything waits. '
+       'poll: the answer to a poll of the peer (RR/RNR/REJ with F) goes at once. ack: also every due ack (RR/RNR '
+       'after T2). I frames, UI, digi and RX echo always wait. Not with DAMA. On a simplex radio channel a third '
+       'station that is sending is not guarded: for cable, pty, AXIP and fast links.'),
+      'choice', choices=tuple((mode, _RX_WAIT_BYPASS_NAMES[mode]) for mode in RX_WAIT_BYPASS_MODES),
+      restart=True, protect='access_port', owner=_OWNER),
     _port_int('parm_T3', 'ax25.timer', ('T3 (Leerlauf-Prüfung)', 'T3 (inactive link check)'), (), 's'),
     # == KISS
     _port_bool('parm_set_kiss_param', 'ax25.kiss', ('KISS-Parameter setzen', 'Set KISS parameters'),
