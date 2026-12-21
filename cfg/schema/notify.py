@@ -3,10 +3,10 @@ Schema of the config section 'notify' (cfg/notify_cfg.py, Headless S2/S6, settin
 gui/settings/guiNotifySettings.py). Local only (LOCAL_ONLY_SECTIONS, B-0224): no entry is remote.
 Changes take effect without a restart: the hub reads the config every second.
 
-'*' in notify.targets.* is the name of a target ('log', 'telegram'). The global 'details' and
+'*' in notify.targets.* is the name of a target ('log', 'telegram', 'pr_mail', 'popup'). The global 'details' and
 'categories' are the defaults of a target that has none of its own.
 """
-from cfg.notify_cfg import CHAT_ID_RANGE, TELEGRAM_MAX_CHATS, TOKEN_MAX_LEN, WINDOW_RANGE
+from cfg.notify_cfg import CALL_MAX_LEN, CHAT_ID_RANGE, TELEGRAM_MAX_CHATS, TOKEN_MAX_LEN, WINDOW_RANGE
 from cfg.schema import P
 
 OWNER = 'DEV-Plan-Headless'
@@ -16,6 +16,7 @@ GROUPS = {
     'notify.events':   ('Ereignisse', 'Events'),
     'notify.target':   ('Ziele', 'Targets'),
     'notify.telegram': ('Telegram', 'Telegram'),
+    'notify.pr_mail':  ('PR-Mail an den Sysop', 'PR mail to the sysop'),
 }
 
 # category: (label DE/EN, help DE/EN). Same keys as CATEGORIES (test).
@@ -50,6 +51,7 @@ _DETAILS_HELP = ('Mit Details gehen fremde Rufzeichen und Texte (z. B. die Nachr
                  'With details, other calls and texts (e.g. the message of the sysop bell) go to the target. '
                  'Telegram sees every bot message (no end-to-end encryption). IP addresses never leave in '
                  'plain text.')
+# A PR mail may be forwarded and read on the air: like Telegram it counts as leaving the station.
 
 
 def _entries():
@@ -90,6 +92,12 @@ def _entries():
           ('Der Bot beantwortet /status der erlaubten Chats mit einem Kurzbericht.',
            'The bot answers /status of the allowed chats with a short report.'),
           'bool', owner=OWNER),
+        P('notify.targets.*.call', 'notify.pr_mail', ('Empfänger', 'Receiver'),
+          ('Rufzeichen, das die PR-Mail (persönliche lokale BBS-Mail) bekommt. Leer = Sysop-Call aus den '
+           'BBS-Einstellungen. Mails über neue Mails werden nie als Mail geschickt.',
+           'Call that gets the PR mail (personal local BBS mail). Empty = the sysop call of the BBS settings. '
+           'Notifications about new mail are never sent as mail.'),
+          'str', max_len=CALL_MAX_LEN, owner=OWNER),
     ]
     return ret
 

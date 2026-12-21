@@ -1,5 +1,6 @@
 """
 TNC2 emulator port GUI texts (DEV-TNC T8), merged into cfg/string_tab.STR_TABLE.
+Also the AGWPE part of the port settings (PRIO 39 G6, prefix t2e_agw_: DEV-TNC texts in the port window).
 
 Prefix t2e_. Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand; the other nine languages fall back to the English text until they are translated
@@ -125,6 +126,27 @@ _DE_EN = {
                          'KISS does not work in this window. Connect a KISS program for it.'),
     't2e_term_locked': ('Der Port ist im Modus {}. Das Fenster bedient nur den Terminalmodus.',
                         'The port is in {} mode. This window only works in terminal mode.'),
+    # ------------------------------------------------------------ port settings, AGWPE (PRIO 39 G6)
+    't2e_agw_port': ('AGW-Port:', 'AGW port:'),
+    't2e_agw_port_tip': ('-1 (ab Werk): senden auf AGW-Port 0, Frames aller AGW-Ports annehmen, wie bisher. '
+                          'Ab 0: senden auf diesem AGW-Port und nur dessen Frames annehmen. Für ein Soundmodem '
+                          'mit mehreren Funkkanälen je Kanal einen PoPT-Port anlegen.',
+                          '-1 (default): send on AGW port 0 and take the frames of every AGW port, as before. '
+                          'From 0: send on this AGW port and take only its frames. For a soundmodem with several '
+                          'radio channels create one PoPT port per channel.'),
+    't2e_agw_flow': ('Flusskontrolle (y)', 'Flow control (y)'),
+    't2e_agw_flow_tip': ('Gibt keine Frames an den Server, solange dort so viele wie „Höchstens offen“ auf den '
+                          'Funk warten (Abfrage „y“). T1 läuft dabei weiter; bei langem Stau bricht eine '
+                          'Verbindung nach N2 × T1 ab. Mit DAMA-Master auf diesem Port pausiert auch der Master; '
+                          'verzögerte Antworten der Slaves können dann als „keine Antwort“ zählen. Antwortet der '
+                          'Server 5 s nicht auf „y“, schaltet PoPT die Flusskontrolle für diese Verbindung ab '
+                          '(Warnung im Log). Ab Werk aus.',
+                          'Hands no frames to the server while as many as "Max. outstanding" wait for the air '
+                          "there ('y' query). T1 keeps running; a long jam drops a link after N2 x T1. With a DAMA "
+                          'master on this port the master pauses too; delayed slave answers may then count as '
+                          '"no answer". If the server does not answer \'y\' for 5 s, PoPT switches the flow '
+                          'control off for this connection (warning in the log). Off by default.'),
+    't2e_agw_outstanding': ('Höchstens offen:', 'Max. outstanding:'),
 }
 
 # other languages: (NL, FR, CZ, PL, PT, IT, RU, UA, ESP) - none yet, English is used

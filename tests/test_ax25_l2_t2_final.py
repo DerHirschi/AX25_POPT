@@ -209,6 +209,19 @@ class TestRxWait(unittest.TestCase):
         self.assertTrue(self._rx(self._with_link(state=1), _raw('SABM', True, True)))   # a new link
         self.assertTrue(self._rx(port, b'\x00garbage'))                 # not decodable
 
+    def test_sabm_for_a_new_link_to_us_does_not_wait(self):
+        # R28 (TESTBBS>AX25-4): before, the UA waited parm_TXD (0.4 s) = TNN's T1, every connect came twice
+        with mock.patch('ax25.ax25_ports.ax25Port.POPT_CFG.get_stationCalls_fm_port', return_value=['MD2BBB']):
+            self.assertFalse(self._rx(_port(), _raw('SABM', True, True)))
+            self.assertFalse(self._rx(_port(), _raw('SABME', True, True)))
+
+    def test_new_frames_not_for_us_still_wait(self):
+        with mock.patch('ax25.ax25_ports.ax25Port.POPT_CFG.get_stationCalls_fm_port', return_value=['MD9XXX']):
+            self.assertTrue(self._rx(_port(), _raw('SABM', True, True)))             # someone else's link
+        with mock.patch('ax25.ax25_ports.ax25Port.POPT_CFG.get_stationCalls_fm_port', return_value=['MD2BBB']):
+            self.assertTrue(self._rx(_port(), _raw('SABM', True, True, via=('MD3DIG',))))   # digi still to come
+            self.assertTrue(self._rx(_port(), _raw('I', True, True)))                # poll, but no link
+
 
 if __name__ == '__main__':
     unittest.main()

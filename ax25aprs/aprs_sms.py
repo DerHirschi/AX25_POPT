@@ -7,8 +7,8 @@ from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe, is_cq_call
 from ax25aprs.aprs_constant import APRS_SW_ID
-from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, bulletin_id, clean_tx_path, msg_default_path, prune, \
-    reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
+from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, MSG_FINAL_STATES, bulletin_id, can_resend, clean_tx_path, \
+    msg_default_path, prune, reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
 from ax25aprs.aprs_runtime import get_runtime, put_if_changed
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -336,6 +336,7 @@ class APRSsms:
                 pack['message_text'] = f"{el}"
                 pack['raw_message_text'] = f":{pack['addresse'].ljust(9)}:{el}" + "{" + f"{int(self._ack_counter)}"
                 pack = self._add_to_spooler(pack)
+                pack['ack_state'], pack['tries'] = 'queued', 0      # M2: status per message
             else:
                 pack['message_text'] = f"{el}"
                 pack['raw_message_text'] = f":{pack['addresse'].ljust(9)}:{el}"
@@ -420,7 +421,51 @@ class APRSsms:
             self._update_gui_aprs_msg_win(msg if msg is not None else pack)
         for pack in to_send:
             self._aprs_main.send_it(pack)
-            self._update_gui_aprs_msg_win(pack)
+            msg = self._note_try(pack, now)
+            self._update_gui_aprs_msg_win(msg if msg is not None else pack)
+
+    def _note_try(self, pack: dict, now: float):
+        """ M2: the pool message of a spooler entry gets 'sent' and the number of tries (a final state
+        that came in meanwhile stays) -> copy of the message or None """
+        own, dest, msg_no = pack.get('from', ''), pack.get('addresse', ''), str(pack.get('msgNo', ''))
+        with self._pool_lock:
+            for msg in reversed(self.aprs_msg_pool['message']):
+                if msg.get('from', '') == own and msg.get('addresse', '') == dest \
+                        and str(msg.get('msgNo', '')) == msg_no:
+                    if msg.get('ack_state', '') not in MSG_FINAL_STATES:
+                        msg['ack_state'] = 'sent'
+                    msg['tries'] = int(pack.get('N', 0))
+                    msg['last_tx'] = now
+                    return dict(msg)
+        return None
+
+    def resend_msg(self, own: str, dest: str, msg_no: str) -> bool:
+        """ M2 Neu-Senden (user decision Q2: given up -> resend by button): a rejected or given-up message
+        goes into the spooler again as a NEW message (new number, tries from 0, same port and path); the old
+        one is marked 'resent'. Only on a user action, never automatically. """
+        with self._pool_lock:
+            old = None
+            for msg in reversed(self.aprs_msg_pool['message']):
+                if msg.get('from', '') == own and msg.get('addresse', '') == dest \
+                        and str(msg.get('msgNo', '')) == str(msg_no):
+                    old = msg
+                    break
+            if old is None or not can_resend(old) or not old.get('port_id'):
+                return False
+            old['ack_state'] = 'resent'
+            pack = {k: old[k] for k in ('from', 'addresse', 'address', 'port_id', 'via', 'format', 'to')
+                    if k in old}
+            pack['path'] = list(old.get('path', []))
+            text = str(old.get('message_text', ''))
+        pack.setdefault('address', dest)
+        pack['rx_time'] = datetime.now()
+        logger.info(f"APRS-SMS: message {msg_no} to {dest} sent again (user)")
+        self.send_pn_msg(pack, text, with_ack=True)
+        with self._pool_lock:
+            old['resent_as'] = str(pack.get('msgNo', ''))
+            old_copy = dict(old)
+        self._update_gui_aprs_msg_win(old_copy)
+        return True
 
     def _send_ack(self, pack_to_resp):
         msg_no = pack_to_resp.get('msgNo', False)

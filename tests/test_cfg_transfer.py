@@ -780,6 +780,7 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
     def test_merge_and_replace(self):
         mcast = self.dst.get_MCast_CFG()
         mcast['mcast_axip_list'] = {'MD7LOC': ('198.51.100.2', 10093)}
+        mcast['mcast_fixed_add'] = ['MD7LOC']
         self.dst.set_MCast_CFG(mcast)
         local_beacon = getNew_BEACON_cfg()
         local_beacon.update(own_call='MD7LOC')
@@ -792,6 +793,8 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         T.apply_import(self.dst, doc, modes={'mcast': T.MODE_REPLACE, 'beacons': T.MODE_REPLACE},
                        sections=['mcast', 'beacons'], backup=False)
         self.assertEqual(set(self.dst.get_MCast_CFG()['mcast_axip_list']), {'MD7LOC'})
+        # the fixed marks belong to the addresses: local too (MULTICAST>CONFIG-8 a)
+        self.assertEqual(self.dst.get_MCast_CFG()['mcast_fixed_add'], ['MD7LOC'])
         self.assertEqual([b['own_call'] for b in self.dst.get_Beacon_tasks()], ['MD1ABC'])
 
     def test_converse_host_links_merged_by_name(self):

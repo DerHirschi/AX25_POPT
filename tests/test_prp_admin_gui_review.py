@@ -86,6 +86,150 @@ def test_files_switch_does_not_cancel(setup):
     assert job.seq not in s.a.prp.prp_admin._pending_requests
 
 
+def test_files_fetch_logs_end_to_end(setup):
+    """ PRIO 17 P4: 'Logs holen' over the real link: all log files, compressed, secrets masked """
+    import os
+    import shutil
+    import tempfile
+    from unittest import mock
+    from prp.prp_admin.prp_admin_modules import prpAdminMod_log
+    from gui.prp.admin import tab_files
+    from gui.prp.admin.theme import tr
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    tmp = tempfile.mkdtemp(prefix='popt_logs_gui_')
+    try:
+        logs, dest = os.path.join(tmp, 'logs'), os.path.join(tmp, 'dest')
+        os.makedirs(logs)
+        os.makedirs(dest)
+        text = ''.join(f'2026-12-21 10:00:{i % 60:02d} INFO PoPT: MD1ABC connected to MD2XYZ on port 1, '
+                       f'channel {i % 9}\n' for i in range(600)).encode()
+        with open(os.path.join(logs, 'popt.log'), 'wb') as fh:
+            fh.write(text + b'login password=geheim77\n')
+        with open(os.path.join(logs, 'popt.log.1'), 'wb') as fh:
+            fh.write(text)
+        with open(os.path.join(logs, 'popt_debug_X.zip'), 'wb') as fh:
+            fh.write(b'PK')
+        files = s.win._tabs[5][0]
+        with mock.patch.object(prpAdminMod_log, 'CFG_logging_path', logs + '/'), \
+                mock.patch.object(tab_files.filedialog, 'askdirectory', return_value=dest), \
+                mock.patch.object(tab_files, 'ASK_ABOVE_SECONDS', 0), \
+                mock.patch.object(tab_files.messagebox, 'askokcancel', return_value=True) as ask:
+            files._logs_start()
+            for _ in range(60):
+                s.pump(10)
+                if files._logs is not None and not files._logs.active:
+                    break
+        fetch = files._logs
+        assert fetch.state == 'done', fetch.error
+        assert ask.call_count == 1          # once for the whole download, not per range
+        assert sorted(os.listdir(fetch.dir)) == ['popt.log', 'popt.log.1']
+        with open(os.path.join(fetch.dir, 'popt.log'), 'rb') as fh:
+            got = fh.read()
+        assert b'geheim77' not in got and got.endswith(b'password=***\n')
+        assert fetch.ratio is not None and fetch.ratio < 50, (fetch.raw, fetch.wire)
+        assert str(files._logs_btn.cget('state')) == 'normal'
+        assert tr('prpa_logs_masked').format(1) in files._logs_state.cget('text')
+    finally:
+        shutil.rmtree(tmp, True)
+
+
+def test_files_fetch_logs_station_switch_cancels_on_the_old_station(setup):
+    import os
+    import shutil
+    import tempfile
+    from unittest import mock
+    from prp.prp_admin.prp_admin_modules import prpAdminMod_log
+    from gui.prp.admin import tab_files
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    tmp = tempfile.mkdtemp(prefix='popt_logs_gui_')
+    try:
+        logs = os.path.join(tmp, 'logs')
+        os.makedirs(logs)
+        with open(os.path.join(logs, 'popt.log'), 'wb') as fh:
+            fh.write(b'x' * 200 + b'\n')
+        files = s.win._tabs[5][0]
+        old_client = files.client
+        with mock.patch.object(prpAdminMod_log, 'CFG_logging_path', logs + '/'), \
+                mock.patch.object(tab_files.filedialog, 'askdirectory', return_value=tmp):
+            files._logs_start()
+            fetch = files._logs
+            job = fetch.job
+            assert job is not None and not job.is_final
+            s.win._select(None)              # station change while the list request runs
+        assert fetch.state == 'stopped'
+        assert job.is_final and job.state == 'cancelled'
+        assert old_client.get_jobs(include_final=False) == []
+        assert files._logs is None
+    finally:
+        shutil.rmtree(tmp, True)
+
+
+def test_config_editor_labels_locks_and_review(setup):
+    """ PRIO 17 P1a: schema labels, units, groups, locks, range check, review before sending """
+    from unittest import mock
+    from tkinter import ttk
+    from gui.prp.admin import tab_editor
+    from prp.prp_admin import prpAdmin_fields
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    cfg = s.win._tabs[2][0]
+    value = {'parm_distance_alarm': 0, 'parm_new_call_alarm': False, 'parm_mh_max_entries': 5000,
+             'parm_alarm_ports': [0], 'dx_alarm_hist': [], 'parm_unknown_x': 'a'}
+    with mock.patch.object(tab_editor, 'gui_lang', return_value=0), \
+            mock.patch.object(prpAdmin_fields, 'allowlist_areas', return_value=frozenset({'mh_cfg'})):
+        cfg._take_value('mh_cfg', {'value': value})
+        cfg._show('mh_cfg')
+        s.root.update()
+        texts = [w.cget('text') for w in cfg._form.winfo_children() if isinstance(w, ttk.Label)]
+        assert 'Alarm ab Entfernung' in texts and 'parm_distance_alarm' in texts and 'km' in texts
+        assert 'MH-Liste und DX-Alarm' in texts                     # group heading
+        assert tab_editor.tr('prpa_ed_expert') in texts             # unknown key below
+        assert any(t.endswith('MH: höchstens Einträge') and t.startswith('🔒') for t in texts)
+        # unknown key: below the expert heading, locked in an allowlist area (mh_cfg)
+        assert texts.index('Alarm ab Entfernung') < texts.index('🔒 parm_unknown_x')
+        # locked field: entry disabled
+        locked = [w for w in cfg._form.winfo_children() if isinstance(w, ttk.Entry)
+                  and str(w.cget('textvariable')) == str(cfg._form_vars['mh_cfg.parm_mh_max_entries'])]
+        assert locked and str(locked[0].cget('state')) == 'disabled'
+        # range check from the schema
+        cfg._form_vars['mh_cfg.parm_distance_alarm'].set('30000')
+        assert 'mh_cfg.parm_distance_alarm' in cfg._invalid and not cfg._changes
+        assert str(cfg._send_btn.cget('state')) == 'disabled'
+        cfg._form_vars['mh_cfg.parm_distance_alarm'].set('500')
+        assert cfg._changes == {'mh_cfg.parm_distance_alarm': 500} and not cfg._invalid
+        assert str(cfg._row_labels['mh_cfg.parm_distance_alarm'].cget('style')) == 'PRPAir.TLabel'
+        cfg._form_vars['mh_cfg.parm_alarm_ports'].set('0, 2')
+        assert cfg._changes['mh_cfg.parm_alarm_ports'] == [0, 2]       # typed like the original
+        assert cfg._item_text('mh_cfg', True) == 'MH-Liste und DX-Alarm (mh_cfg)  *'
+        assert cfg._item_text('no_such_cfg') == 'no_such_cfg'
+        # review first: the real window, cancel sends nothing
+        with mock.patch.object(cfg, '_do_send') as do_send:
+            cfg._send_changes()
+            s.root.update()
+            win = cfg._review
+            assert win is not None and win.winfo_exists()
+            tree = [w for w in win.winfo_children()[0].winfo_children() if isinstance(w, ttk.Treeview)][0]
+            rows = [tree.item(i) for i in tree.get_children()]
+            assert [r['text'] for r in rows] == ['Alarm-Ports (parm_alarm_ports)',
+                                                 'Alarm ab Entfernung (parm_distance_alarm)']
+            assert rows[1]['values'][0:2] == ['0 km', '500 km']
+            win.event_generate('<Escape>')
+            s.root.update()
+            assert cfg._review is None and not do_send.called
+            # OK sends
+            cfg._send_changes()
+            s.root.update()
+            btn = [w for w in cfg._review.winfo_children()[0].winfo_children()[-1].winfo_children()
+                   if str(w.cget('text')) == tab_editor.tr('prpa_ed_send')][0]
+            btn.invoke()
+            assert do_send.call_count == 1 and cfg._review is None
+        reqs = cfg._set_requests()
+        assert [a['key'] for a, _l, _t, _p in reqs] == ['mh_cfg.parm_alarm_ports', 'mh_cfg.parm_distance_alarm']
+        assert reqs[1][0]['value'] == 500
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 

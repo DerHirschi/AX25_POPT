@@ -201,6 +201,44 @@ class TestStationHooks(unittest.TestCase):
         self.assertEqual(self.main.mon_stats.snapshot('10m')['is'], 1)
 
 
+
+class TestCounterErrorsLogged(unittest.TestCase):
+    """ AP-10 B11 (DEV-Cleanup): an error in a counter is logged once per minute with the reason (no silent
+    pass), nothing is raised into the RX / decision path, and counting goes on afterwards """
+
+    def setUp(self):
+        from cfg.log_helpers import _THROTTLE
+        for name in ('add_packet', 'add_decision', 'add_parse_error'):
+            _THROTTLE.reset(('aprs_mon_stats', name))
+
+    def test_decision_error_logged_once_then_counting_goes_on(self):
+        clock = Clock()
+        stats = APRSmonStats(clock=clock)
+
+        class BadCode:
+            def __str__(self):
+                raise TypeError('bad code')
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            stats.add_decision('digi', BadCode())
+            stats.add_decision('digi', BadCode())                   # throttled: no second line
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn('add_decision failed', logs.output[0])
+        self.assertIn('bad code', logs.output[0])
+        stats.add_decision('digi', 'digi_ok')
+        self.assertEqual(stats.snapshot('start')['digi'].get('digi_ok'), 1)
+
+    def test_clock_error_in_parse_error_and_packet(self):
+        def broken():
+            raise RuntimeError('clock')
+        stats = APRSmonStats(clock=Clock())
+        stats._clock = broken                                      # the clock fails later
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            stats.add_parse_error('MD1AAA>APRS:!xx', 'bad', '0')
+            stats.add_packet(pack())
+        self.assertEqual(len(logs.records), 2)
+        self.assertTrue(all('clock' in line for line in logs.output))
+
+
 class TestModel(unittest.TestCase):
 
     def test_sparkline(self):

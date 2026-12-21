@@ -394,5 +394,43 @@ class GuiRoleTest(unittest.TestCase):
         self.assertEqual(set_gui_access('MD9NEW', '', None, db), 'gui_err_call')
 
 
+class DeniedResponseTest(unittest.TestCase):
+    """ Cleanup B4: a failing denied notice is logged (throttled) instead of swallowed silently. """
+
+    def _rm(self, prp_root):
+        rm = PRPRightsManager.__new__(PRPRightsManager)
+        rm._prp_root = prp_root
+        return rm
+
+    def _root(self, tx):
+        states = SimpleNamespace(pending_states={'x': True}, own={'cli_esc': False})
+        return SimpleNamespace(prp_state_manager=states, prp_tx=tx)
+
+    def test_failing_notice_is_logged_throttled(self):
+        def tx(*args, **kwargs):
+            raise OSError('link down')
+        rm = self._rm(self._root(tx))
+        with patch('UserDB.rights_manager.PRP_OPT_STATE_UPDATE', 'x'), \
+                patch('UserDB.rights_manager.log_throttled') as log:
+            rm._send_denied_response('test')
+        self.assertEqual(log.call_count, 1)
+        self.assertEqual(log.call_args[0][2], ('rights_denied_notice', 'OSError'))
+        self.assertFalse(rm._denied_recursion_guard)
+
+    def test_sent_notice_logs_nothing_extra(self):
+        sent = []
+        rm = self._rm(self._root(lambda *a, **k: sent.append(a)))
+        with patch('UserDB.rights_manager.PRP_OPT_STATE_UPDATE', 'x'), \
+                patch('UserDB.rights_manager.log_throttled') as log:
+            rm._send_denied_response('test')
+        self.assertEqual(len(sent), 1)
+        log.assert_not_called()
+
+    def test_no_prp_root_does_nothing(self):
+        with patch('UserDB.rights_manager.log_throttled') as log:
+            self._rm(None)._send_denied_response('test')
+        log.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

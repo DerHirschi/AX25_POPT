@@ -30,13 +30,15 @@ TILE_PIC = 52     # picture of a choice tile
 class WizardWindow:
 
     def __init__(self, run, master=None, lang_key='lang', lang=1, on_close=None, title_key='',
-                 theme_fnc=None, cancel_text_key='wz_cancel_ask', before_show=None):
+                 theme_fnc=None, cancel_text_key='wz_cancel_ask', before_show=None, followups=()):
         """
         run:      core.wizard.model.WizardRun
         lang_key: state key of a language field (texts switch at once), '' = fixed lang
         theme_fnc(name): applies a ttk theme live (preview only; saving is the wizard's job)
         on_close(run): called once when the window closes (finished or cancelled)
         before_show(window): called after the Tk window exists, before the content is built (theme)
+        followups: [(text_key, fnc)] buttons on the done page when everything went well (e.g. 'add a
+                   NET/ROM link' after the node setup); the button closes this window, then calls fnc()
         """
         self.run = run
         self._lang_key = lang_key
@@ -45,6 +47,7 @@ class WizardWindow:
         self._theme_fnc = theme_fnc
         self._cancel_text_key = cancel_text_key
         self._closed = False
+        self._followups = list(followups or ())
         self._vars = {}
         self._err_labels = {}
         self._probe_labels = {}
@@ -591,6 +594,20 @@ class WizardWindow:
                 self.win.after(300, lambda n=i, r=res: self._poll_result(n, r))
         ttk.Label(self._body, text=self._t('wz_done_next'), wraplength=WIN_W - SIDE_W - 60,
                   justify='left').pack(anchor='w', pady=(16, 0))
+        if ok and self._followups:
+            box = ttk.Frame(self._body)
+            box.pack(anchor='w', pady=(12, 0))
+            for text_key, fnc in self._followups:
+                ttk.Button(box, text=self._t(text_key), command=lambda f=fnc: self._follow(f)).pack(side='left',
+                                                                                              padx=(0, 8))
+
+    def _follow(self, fnc):
+        """ Done page: close this wizard, then open the next one. """
+        self.close()
+        try:
+            fnc()
+        except Exception as ex:
+            logger.error(f'Wizard follow-up failed: {ex!r}', exc_info=True)
 
     def _poll_result(self, i, res):
         """ Asks ApplyResult.poll until it answers (e.g. 'port runs'), shows the answer under the result. """

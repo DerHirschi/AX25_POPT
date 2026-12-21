@@ -348,7 +348,7 @@ class APRSmain(object):
             if sock is not None:
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
-                except OSError:
+                except OSError:     # socket already closed or never connected: nothing left to wake
                     pass
             ais.close()
 
@@ -548,6 +548,10 @@ class APRSmain(object):
 
     def get_spooler_buffer(self):
         return self.aprs_sms.get_spooler_buffer()
+
+    def resend_aprs_msg(self, own: str, dest: str, msg_no: str) -> bool:
+        """ PRIO 32 M2: send a rejected / given-up message again (user action) """
+        return self.aprs_sms.resend_msg(own, dest, msg_no)
 
     def get_pn_msg_for_call(self, call: str):
         return self.aprs_sms.get_pn_msg_for_call(call)

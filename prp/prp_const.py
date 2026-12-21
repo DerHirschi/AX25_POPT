@@ -92,6 +92,9 @@ PRP_L3_PRIO_TAB = {
 
 # == PRP Remote FNC
 PRP_FNC_PRP_ADMIN  = 'prp_admin'    # PRP-Admin Fnc
+# PRIO 17 P4: fetch the log files remotely. Own right on top of prp_admin + login: the level 'admin' gets it
+# through 'all', a custom right per call must name it (or 'all').
+PRP_FNC_LOG_DL     = 'prp_log_dl'
 ####################################################################################
 # Wichtige PRP-Funktionen (erweiterbar!)
 PRP_FNC_TAB = {
@@ -100,4 +103,5 @@ PRP_FNC_TAB = {
     'cli_esc': 'Komprimierter CLI-Stream',
     # == Kein PRP-State. Eintrag für POPT-Rechte-Manager
     PRP_FNC_PRP_ADMIN: 'PRP-Admin',
+    PRP_FNC_LOG_DL: 'PRP-Admin: Logs holen (Log-Download)',
 }

@@ -42,6 +42,11 @@ SERIAL_LINES = ('RTS', 'DTR')
 FX25_VALUES = (0, 16, 32, 64)                        # 0 = off
 IL2P_VALUES = (-1, 0, 1)                             # -1 = off
 TIMING_KEYS = ('txdelay', 'txtail', 'slottime', 'persist', 'dwait')
+# PRIO 39 D1: the port sends these as KISS parameters on connect and Dire Wolf takes them over -
+# so the generated conf takes them from the port too (one source). DWAIT has no KISS parameter.
+PORT_KISS_KEYS = (('txdelay', 'parm_kiss_TXD'), ('persist', 'parm_kiss_Pers'),
+                  ('slottime', 'parm_kiss_Slot'), ('txtail', 'parm_kiss_Tail'))
+PORT_KISS_DUPLEX = 'parm_kiss_F_Duplex'
 
 GEN_DEFAULTS = dict(
     adevice='plughw:1,0',
@@ -243,6 +248,29 @@ def write_conf(path: str, text: str) -> str:
                 pass
         return f"{GEN_FILE}: not written: {ex.strerror or ex}"
     return ''
+
+
+def port_kiss_values(port_cfg) -> dict:
+    """ {gen key: value} from the KISS parameters of the port (only valid ones: int 0-255;
+        F_Duplex as bool). Missing or broken values are left out (the gen value stays). """
+    out = {}
+    if not isinstance(port_cfg, dict):
+        return out
+    for key, parm in PORT_KISS_KEYS:
+        val = port_cfg.get(parm)
+        if isinstance(val, int) and not isinstance(val, bool) and 0 <= val <= 255:
+            out[key] = val
+    dup = port_cfg.get(PORT_KISS_DUPLEX)
+    if isinstance(dup, (int, bool)):
+        out['fulldup'] = bool(dup)
+    return out
+
+
+def with_port_kiss(gen: dict, port_cfg) -> dict:
+    """ copy of gen (normalized) with the timing values of the port's KISS parameters """
+    out = normalize_gen(gen)
+    out.update(port_kiss_values(port_cfg))
+    return out
 
 
 # == audio devices (F3)

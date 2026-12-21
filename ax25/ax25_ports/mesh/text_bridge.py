@@ -181,7 +181,7 @@ class TextBridge:
         """
         send_fn(payload: bytes, dest: str) -> bool        queue one mesh text packet (never blocks)
         user_db                                            object with get_entry(call, add_new=False)
-        converse_getter() -> LocalConverse or None        (engine property)
+        converse_getter() -> LocalConverse or None        (bridge_login / bridge_input / bridge_logout)
         security_getter() -> security API (core.security.get_security)
         block_getter() -> {call: state} of this port      (POPT_CFG block list)
         chunk                                              bytes per text packet of the backend
@@ -288,8 +288,7 @@ class TextBridge:
 
     def _to_converse(self, node: str, call: str, text: str):
         converse = self._converse_getter()
-        engine = getattr(converse, 'engine', None)
-        if engine is None:
+        if converse is None:
             return
         now = self._clock()
         with self._lock:
@@ -297,7 +296,9 @@ class TextBridge:
         if user is None:
             user = MeshConverseUser(self, node, call, now)
             channel = int(self.cfg.get('converse_channel', 0))
-            if not engine.login(user, call, user.sink, encoding='UTF-8', channel=channel):
+            # the converse bridge API checks the block list itself (fail-closed, CONVERSE>MESHTASTIC-2);
+            # False (blocked, double login, closed) is not explained to the sender
+            if not converse.bridge_login(user, call, user.sink, channel=channel, encoding='UTF-8', bridge='mesh'):
                 return
             with self._lock:
                 self._users[node] = user
@@ -309,7 +310,7 @@ class TextBridge:
                 user.sink(b'*** Command not available over the mesh.\r')
                 return
         self.stats['to_converse'] += 1
-        if not engine.on_line(user, text.encode('utf-8')):
+        if not converse.bridge_input(user, text.encode('utf-8')):
             self._drop_user(node, logout=False)
 
     # ------------------------------------------------------------------ PoPT -> mesh (any thread)
@@ -358,9 +359,9 @@ class TextBridge:
             user = self._users.pop(node, None)
         if user is None or not logout:
             return
-        engine = getattr(self._converse_getter(), 'engine', None)
-        if engine is not None:
-            engine.logout(user, reason)
+        converse = self._converse_getter()
+        if converse is not None:
+            converse.bridge_logout(user, reason)
 
     def converse_users(self) -> list:
         with self._lock:

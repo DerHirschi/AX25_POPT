@@ -69,6 +69,44 @@ def retry_interval(tries: int, first: int = RETRY_FIRST_DEFAULT, cap: int = RETR
     return min(cap, first * 2 ** max(0, min(tries - 1, 20)))
 
 
+# M2: status of one of our messages (pool field 'ack_state'; 'tries' = sends so far)
+#   noack    sent without ack request          queued  waits in the spooler, not sent yet
+#   sent     sent, waiting for ack / rej       ack     acknowledged       rej  rejected by the station
+#   timeout  given up after the last try       resent  sent again by the user as a new message
+#   old      stored before M2 (no status kept)
+MSG_FINAL_STATES = ('ack', 'rej', 'timeout', 'resent')
+MSG_RESEND_STATES = ('rej', 'timeout')
+MSG_STATE_SYMBOL = {'noack': '', 'queued': '⏳', 'sent': '⏳', 'ack': '✔', 'rej': '⛔', 'timeout': '❌',
+                    'resent': '↻', 'old': '✔'}
+
+
+def msg_status(msg: dict, in_spooler: bool = False) -> str:
+    """ status of a message from the pool (see above); in_spooler: its msgNo is in the spooler (only used
+    for messages from before M2 without a stored status) """
+    msg = msg or {}
+    state = msg.get('ack_state', '')
+    if state in MSG_STATE_SYMBOL:
+        return state
+    if not msg.get('msgNo'):
+        return 'noack'
+    return 'sent' if in_spooler else 'old'
+
+
+def msg_status_text(msg: dict, in_spooler: bool = False, max_tries: int = 0) -> str:
+    """ short text for lists: symbol and, while it is being sent, 'tries/max' """
+    state = msg_status(msg, in_spooler)
+    text = MSG_STATE_SYMBOL[state]
+    tries = int((msg or {}).get('tries', 0) or 0)
+    if state in ('sent', 'timeout') and tries:
+        text += f' {tries}/{max_tries}' if max_tries else f' {tries}'
+    return text
+
+
+def can_resend(msg: dict) -> bool:
+    """ Neu-Senden (Q2): only own messages with ack that were rejected or given up """
+    return bool(msg) and bool(msg.get('msgNo')) and msg.get('ack_state', '') in MSG_RESEND_STATES
+
+
 def clean_tx_path(path) -> list:
     """ path for sending (PRIO 32 S3): without '*' (it would set the H-bit, the digi would not repeat),
     without TCPIP/TCPXX and without q-constructs plus the IGate/server call that follows them """

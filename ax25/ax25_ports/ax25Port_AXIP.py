@@ -167,8 +167,6 @@ class AXIP(AX25Port):
             except AX25DeviceFAIL:
                 logger.error(f"Port {self.port_id}: AXIP reinit failed ({fmt_addr(self._port_param)})")
                 raise AX25DeviceFAIL
-        except OSError:
-            pass
         except TypeError as e:
             logger.error(f"Port {self.port_id}: AXIP TX to {fmt_addr(frame.axip_add)} failed: {e!r}")
             logger.debug(f"Port {self.port_id}: AXIP TX frame {frame.data_bytes + calc_crc!r}")

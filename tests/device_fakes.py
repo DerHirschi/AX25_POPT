@@ -111,12 +111,16 @@ class _TcpFake:
         self.raw_in = bytearray()       # every byte the port sent
         self._lock = threading.Lock()
         self._stop = threading.Event()
+        self._refusing = False
         self._th = threading.Thread(target=self._run, daemon=True)
         self._th.start()
 
     def _run(self):
         while not self._stop.is_set():
             if self.conn is None:
+                if self._refusing:
+                    time.sleep(0.02)
+                    continue
                 try:
                     conn, _addr = self.sock.accept()
                 except (socket.timeout, OSError):
@@ -178,6 +182,15 @@ class _TcpFake:
                 pass
         self._drop()
 
+    def refuse(self):
+        """ the TNC/soundmodem is gone: listening socket closed, every connect is refused (G1 backoff) """
+        self._refusing = True
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+        self.close_client()
+
     def wait_client(self, timeout=3.0, count=1) -> bool:
         return wait_for(lambda: self.conn is not None and self.accepted >= count, timeout)
 
@@ -235,12 +248,16 @@ def agw_frame(kind: str, port=0, data=b'', call_from=b'', call_to=b'', pid=0) ->
 
 
 class FakeAgwpe(_TcpFake):
-    """ AGWPE server. requests: kinds the port asked for ('R', 'G', 'k', ...); k_frames: [(agw port, raw ax25)] """
+    """ AGWPE server. requests: kinds the port asked for ('R', 'G', 'k', ...); k_frames: [(agw port, raw ax25)].
+        G4: asked: [(kind, agw port)]; 'g' answers fixed capabilities, 'y' answers `outstanding` (None: no
+        answer, like a server without 'y') """
 
-    def __init__(self, n_from=0, ports=('Port1 fake soundmodem',), answer=True):
+    def __init__(self, n_from=0, ports=('Port1 fake soundmodem',), answer=True, outstanding=0):
         self.ports = list(ports)
         self.answer = answer
+        self.outstanding = outstanding
         self.requests = []
+        self.asked = []
         self.k_frames = []
         self._deframer = AGWPEDeframer()
         super().__init__(n_from)
@@ -253,6 +270,7 @@ class FakeAgwpe(_TcpFake):
             frame = bytes(frame)
             kind = chr(frame[4])
             self.requests.append(kind)
+            self.asked.append((kind, frame[0]))
             if kind == 'K':
                 self.k_frames.append((frame[0], frame[AGW_HEADER + 1:]))
             elif self.answer and kind == 'R':
@@ -262,6 +280,11 @@ class FakeAgwpe(_TcpFake):
                 self.send(agw_frame('G', data=text.encode() + b'\x00'))
             elif self.answer and kind == 'k':
                 self.send(agw_frame('k', data=b''))
+            elif self.answer and kind == 'g':
+                # 9600 Bd, traffic, TX delay 30, tail 15, persistence 63, slot 10, MaxFrame 7, 0 links, rx bytes
+                self.send(agw_frame('g', port=frame[0], data=bytes([3, 0, 30, 15, 63, 10, 7, 0]) + bytes(4)))
+            elif self.answer and kind == 'y' and self.outstanding is not None:
+                self.send(agw_frame('y', port=frame[0], data=struct.pack('<I', self.outstanding)))
 
     def hear(self, raw: bytes, port=0):
         """ the soundmodem heard raw (one KISS port byte + ax25, like 'K' frames) """
@@ -325,7 +348,9 @@ class PtySerial:
 # ------------------------------------------------------------------ kernel (AF_PACKET)
 class FakeRawSocket:
     """ stand-in for socket.socket(AF_PACKET, SOCK_RAW, ETH_P_ALL): recv() plays `script`
-        (bytes, or an exception instance to raise), then socket.timeout. sendall() is logged. """
+        (bytes, or an exception instance to raise), then socket.timeout. sendall() is logged.
+        fileno(): a real descriptor (socketpair) that poll()/select() see readable while the script has
+        items (R29: the kernel port waits with wait_readable() before recv) """
     instances = []
 
     def __init__(self, *args, script=(), bind_error=None, **kwargs):
@@ -336,7 +361,23 @@ class FakeRawSocket:
         self.sent = []
         self.closed = False
         self.timeout = None
+        self._ready_r, self._ready_w = socket.socketpair()
+        self._ready = False
         FakeRawSocket.instances.append(self)
+
+    def _sync_ready(self):
+        if self.script and not self._ready:
+            self._ready_w.send(b'r')
+            self._ready = True
+        elif not self.script and self._ready:
+            self._ready_r.recv(1)
+            self._ready = False
+
+    def fileno(self):
+        if self.closed:
+            return -1
+        self._sync_ready()
+        return self._ready_r.fileno()
 
     def bind(self, address):
         if self.bind_error is not None:
@@ -350,6 +391,7 @@ class FakeRawSocket:
         if not self.script:
             raise socket.timeout
         item = self.script.pop(0)
+        self._sync_ready()
         if isinstance(item, BaseException):
             raise item
         return item[:n]
@@ -359,3 +401,5 @@ class FakeRawSocket:
 
     def close(self):
         self.closed = True
+        for sock in (self._ready_r, self._ready_w):
+            sock.close()

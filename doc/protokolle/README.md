@@ -20,6 +20,7 @@ Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports fro
 | `foreign_protocols_axip_agwpe.md` | AXIP (AXUDP over IPv4) and the AGWPE TCP interface (raw frames) |
 | `foreign_protocols_telegram.md` | Telegram Bot API for notifications (sendMessage, getUpdates) |
 | `foreign_protocols_netrom.md` | NET/ROM family: NET/ROM L3/L4, N+ (L3RTT), INP3, NRR, FlexNet, IP over NET/ROM |
+| `foreign_protocols_bbs_login.md` | BayCom and MD5 passwords: SYS login, BBS user login (`ALTER`), S&F password |
 | `prp.md` | PoPT Remote Protocol (PRP), with appendix PRP-L3 transport (experimental) |
 | `telnet_login.md` | Telnet login and virtual L2 station |
 | `mesh_envelope.md` | mesh envelope: AX.25 over Meshtastic and MeshCore |

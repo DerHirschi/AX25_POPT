@@ -58,6 +58,14 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'Converse wizard: {ex!r}', exc_info=True)
 
+    def _open_node_wizard(self):
+        """ Settings > Node assistant (DEV-Wizard W10); imported late like the port wizard. """
+        try:
+            from gui.wizard.node_app import open_node_wizard
+            open_node_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Node wizard: {ex!r}', exc_info=True)
+
     def _open_netrom_wizard(self):
         """ Settings > NET/ROM link assistant (DEV-Wizard W6); imported late like the port wizard. """
         try:
@@ -214,6 +222,9 @@ class GuiUtilities:
         MenuSettings.add_command(label=self._getTabStr('wz_aw_menu'),
                                  command=self._open_aprs_wizard,
                                  underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_rn_menu'),
+                                 command=self._open_node_wizard,
+                                 underline=0)
         MenuSettings.add_command(label=self._getTabStr('wz_nl_menu'),
                                  command=self._open_netrom_wizard,
                                  underline=0)
@@ -225,6 +236,8 @@ class GuiUtilities:
         MenuSettings.add_command(label='Dual-Port',
                                  command=lambda: self._toplevelMng.open_window('dualPort_settings'),
                                  underline=0)
+        MenuSettings.add_command(label=self._getTabStr('pg_menu'),                      # PRIO 12 (old one until PG-4)
+                                 command=lambda: self._toplevelMng.open_window('port_group'))
         view_mode = getattr(self._root_cl, 'view_mode', None)
         if view_mode is not None:
             # G6: full screen / menu bar (see gui/guiMain/guiMain_ViewMode.py)

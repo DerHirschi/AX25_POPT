@@ -1,6 +1,6 @@
 """
 Notification hub (Headless S2, user decision H11): events from the core -> targets
-(log now, Telegram with S6, more later).
+(log, Telegram, PR mail to the sysop, GUI popup).
 
     publish(category, text, detail='', key='')   one event (any thread, never blocks)
     alarm(category, on, text, ...)               alarm state: only the change to "on" is sent
@@ -295,6 +295,9 @@ class NotifyHub:
             for name in cfg.get('targets', {}):
                 if not target_wants(cfg, name, category):
                     continue
+                entry = self._targets.get(name)
+                if entry is not None and category in getattr(entry[1], 'skip_categories', ()):
+                    continue            # e.g. no PR mail about new mail (no loop)
                 body = txt
                 if detail and target_details(cfg, name):
                     if self._is_local(name):

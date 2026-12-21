@@ -1,12 +1,14 @@
 """
 Wizard W15 'set up converse' (DEV-Wizard, plan §5 W15, agreed with DEV-Converse: CONVERSE>PLAN-WIZARD-1). Tk-free.
 
-Steps: local (what converse is, flood protection) -> host name ('' = node call) -> host links yes/no
+Steps: local (what converse is, flood protection) -> host name ('' = node call) -> own converse call
+(optional: a station with CLI type CONV, whoever connects it lands in the converse; plus its ports) -> host links yes/no
 (only with partners you agreed with) -> one partner (call, way L2/NET-ROM/accept, port + digipeaters for L2,
 converse name '' = learned at the first link). Run the wizard again for more partners.
 
 Converse itself has no on/off switch (CONV command and CONV stations, DEV-Converse); the wizard explains it
-and offers nothing there. Radio rule: host links dial out. The master switch host_enabled and the 'enabled'
+and offers nothing there. The own converse call is made like the NODE station of W10 (node_wizard.new_station,
+new_port_cfgs: one way to add stations); it only answers calls and never dials out. Radio rule: host links dial out. The master switch host_enabled and the 'enabled'
 of the new partner only go on with the preview tick 'switch the host links on' (a sends-field, never on by
 default). Without it the partner is saved switched off.
 
@@ -14,7 +16,8 @@ The rules are the ones of the converse settings tab: cfg/converse_cfg (normalize
 normalize_hostname, LIMITS, MAX_HOST_LINKS). gui/settings/converse_model.parse_partner uses the same
 functions; the core does not import gui (B-0049).
 
-Apply like gui/settings/guiConverseSettings.save_config: read-modify-write of get_converse_cfg (unknown keys
+Apply: first the CONV station and its ports (set_stat_CFG_fm_conf, parm_StationCalls, read live by the ports),
+then like gui/settings/guiConverseSettings.save_config: read-modify-write of get_converse_cfg (unknown keys
 and other partners stay), set_converse_cfg, request_save, then the running converse reloads
 (popt_handler.get_loConverse().reload_cfg()).
 """
@@ -22,7 +25,9 @@ from __future__ import annotations
 
 from core.wizard import checks
 from core.wizard.model import (ApplyResult, Change, Choice, Field, Note, Step, Wizard,
-                               KIND_BOOL, KIND_CHOICE, KIND_INFO, KIND_TEXT)
+                               KIND_BOOL, KIND_CHOICE, KIND_INFO, KIND_LIST, KIND_TEXT)
+from core.wizard.netrom_wizard import routing_ports
+from core.wizard.node_wizard import new_port_cfgs, new_station, station_ports, suggest_call
 
 WIZARD_ID = 'converse'
 
@@ -33,6 +38,8 @@ LINKS_NO, LINKS_YES = 'no', 'yes'
 MODE_L2, MODE_L4, MODE_ACCEPT = 'l2', 'l4', 'accept'
 MAX_DIGIS = 7                       # cfg/converse_cfg.normalize_host_link
 VIRTUAL_PORT_TYPES = ('TELNET', 'INTERN')
+CONV_NONE, CONV_NEW = 'none', 'new'
+CONV_SSID = 6                       # suggestion only: own call with SSID 6 (or the next free one)
 
 
 def flood_key(cfg: dict) -> str:
@@ -99,12 +106,37 @@ def _wants_link(state) -> bool:
     return state.get('links') == LINKS_YES
 
 
+def conv_stations(stations: dict) -> list:
+    from cfg.constant import CLI_TYP_CONVERSE
+    return sorted(checks.clean_call(c) for c, cfg in (stations or {}).items()
+                  if str((cfg or {}).get('stat_parm_cli', '')).upper() == CLI_TYP_CONVERSE)
+
+
+def conv_call(state: dict) -> str:
+    """ The own converse call, '' for none. """
+    choice = state.get('conv', CONV_NONE)
+    if choice in (None, '', CONV_NONE):
+        return ''
+    if choice == CONV_NEW:
+        return checks.clean_call(state.get('conv_new_call'))
+    return checks.clean_call(choice)
+
+
+def _wants_conv(state) -> bool:
+    return state.get('conv', CONV_NONE) not in (None, '', CONV_NONE)
+
+
+def _conv_ports(state) -> list:
+    return sorted(checks.to_int(p) for p in (state.get('conv_ports') or []) if checks.to_int(p) is not None)
+
+
 def build(conv_cfg: dict = None, port_cfgs: dict = None, node_call: str = '', l4_available=None,
-          settings_open=None) -> Wizard:
+          settings_open=None, stations: dict = None) -> Wizard:
     """
     conv_cfg: POPT_CFG.get_converse_cfg(); port_cfgs: POPT_CFG.get_port_CFGs();
     node_call: the node call (automatic host name); l4_available: fnc() -> bool (LocalConverse.l4_available);
-    settings_open: fnc() -> True while a settings window is open (its 'save' would drop the changes).
+    settings_open: fnc() -> True while a settings window is open (its 'save' would drop the changes);
+    stations: POPT_CFG.get_stat_CFGs() (own converse call).
     """
     from cfg.converse_cfg import MAX_HOST_LINKS, base_call
     conv_cfg = dict(conv_cfg or {})
@@ -114,6 +146,39 @@ def build(conv_cfg: dict = None, port_cfgs: dict = None, node_call: str = '', l4
     ports = radio_ports(port_cfgs)
     cur_flood = flood_key(conv_cfg)
     has_l4 = (lambda: bool(l4_available())) if callable(l4_available) else (lambda: False)
+    stations = dict(stations or {})
+    convs = conv_stations(stations)
+    others = {checks.clean_call(c) for c in stations} - set(convs)
+    st_ports = routing_ports(port_cfgs)
+
+    def conv_choices(_state):
+        return ([Choice(CONV_NONE, 'wz_cw_conv_none', 'wz_cw_conv_none_help', icon='later')] +
+                [Choice(c, c, 'wz_cw_conv_existing', icon='converse') for c in convs] +
+                [Choice(CONV_NEW, 'wz_cw_conv_new', 'wz_cw_conv_new_help', icon='station')])
+
+    def conv_check(state):
+        if not _wants_conv(state) or state.get('conv') != CONV_NEW:
+            return []
+        call = conv_call(state)
+        if call in convs:
+            return [('conv_new_call', 'wz_err_cw_is_conv', (call,))]
+        if call in others:
+            return [('conv_new_call', 'wz_err_cw_taken', (call,))]
+        return []
+
+    def conv_port_choices(_state):
+        return [Choice(pid, f'{pid}: {name} ({typ})') for pid, (name, typ) in sorted(st_ports.items())]
+
+    def conv_default_ports(state):
+        have = [p for p in station_ports(port_cfgs, conv_call(state)) if p in st_ports]
+        return have or sorted(st_ports)
+
+    def conv_ports_check(state):
+        if not st_ports:
+            return [('', 'wz_err_cw_no_port', ())]
+        if not [p for p in _conv_ports(state) if p in st_ports]:
+            return [('conv_ports', 'wz_err_cw_conv_ports', ())]
+        return []
 
     def flood_choices(_state):
         out = [Choice(k, 'wz_cw_flood_' + k) for k in ('std', 'strict', 'off')]
@@ -161,6 +226,19 @@ def build(conv_cfg: dict = None, port_cfgs: dict = None, node_call: str = '', l4
             Field('host_auto', KIND_INFO, 'wz_cw_host_auto',
                   info_args=lambda s: (base_call(node_call).lower() or '?',)),
         ]),
+        Step('conv', 'wz_cw_conv_title', help_key='wz_cw_conv_help', image='converse', icon='converse',
+             check=conv_check, fields=[
+                 Field('conv', KIND_CHOICE, 'wz_cw_conv', choices=conv_choices,
+                       default=convs[0] if convs else CONV_NONE),
+                 Field('conv_new_call', KIND_TEXT, 'wz_cw_conv_new_call', help_key='wz_cw_conv_new_call_hint',
+                       required=True, check=checks.check_call, default=suggest_call(stations, CONV_SSID), width=12,
+                       visible=lambda s: s.get('conv') == CONV_NEW),
+             ]),
+        Step('conv_ports', 'wz_cw_conv_ports_title', help_key='wz_cw_conv_ports_help', icon='port',
+             visible=_wants_conv, check=conv_ports_check, fields=[
+                 Field('conv_ports', KIND_LIST, 'wz_cw_conv_ports', choices=conv_port_choices,
+                       default=conv_default_ports),
+             ]),
         Step('links', 'wz_cw_links_title', help_key='wz_cw_links_help', image='network', icon='network', fields=[
             Field('links', KIND_CHOICE, 'wz_cw_links', default=LINKS_NO,
                   choices=[Choice(LINKS_NO, 'wz_cw_links_no', 'wz_cw_links_no_help', icon='station'),
@@ -189,7 +267,7 @@ def build(conv_cfg: dict = None, port_cfgs: dict = None, node_call: str = '', l4
     ]
 
     def _plan(state):
-        return plan(state, conv_cfg, node_call)
+        return plan(state, conv_cfg, node_call, port_cfgs, convs)
 
     def _notes(state):
         return notes(state, conv_cfg, has_l4(), settings_open)
@@ -207,7 +285,7 @@ def _flood_values(state, conv_cfg) -> tuple:
     return conv_cfg.get('rate_lines', 20), conv_cfg.get('rate_window', 10)
 
 
-def plan(state: dict, conv_cfg: dict = None, node_call: str = '') -> list:
+def plan(state: dict, conv_cfg: dict = None, node_call: str = '', port_cfgs: dict = None, convs=()) -> list:
     from cfg.converse_cfg import base_call
     conv_cfg = conv_cfg or {}
     lines, window = _flood_values(state, conv_cfg)
@@ -217,6 +295,13 @@ def plan(state: dict, conv_cfg: dict = None, node_call: str = '') -> list:
                old=_old_flood(conv_cfg, lines, window)),
         Change('converse', 'wz_ch_cw_hostname', new=host or f'{base_call(node_call).lower() or "?"} (auto)'),
     ]
+    if _wants_conv(state):
+        call = conv_call(state)
+        before, after = station_ports(port_cfgs, call), _conv_ports(state)
+        if call not in convs:               # first, so the converse lines stay together in the preview
+            out.insert(0, Change('station', 'wz_ch_cw_station_new', new=call))
+        out.append(Change('converse', 'wz_ch_cw_conv_ports', new=f"{call}: {', '.join(str(p) for p in after)}",
+                          old=', '.join(str(p) for p in before) if before != after else ''))
     if _wants_link(state):
         entry = partner_entry(state, bool(state.get('enable_links'))) or {}
         mode = state.get('mode', MODE_L2)
@@ -246,6 +331,8 @@ def _old_flood(conv_cfg, lines, window) -> str:
 def notes(state: dict, conv_cfg: dict = None, l4_ok: bool = False, settings_open=None) -> list:
     conv_cfg = conv_cfg or {}
     ret = []
+    if _wants_conv(state):
+        ret.append(Note('wz_note_cw_conv_call', (conv_call(state),), icon='info'))
     if _wants_link(state):
         ret.append(Note('wz_note_cw_radio', icon='warn', radio=True))
         ret.append(Note('wz_note_cw_agree', icon='info'))
@@ -289,6 +376,10 @@ def apply(state: dict, ctx=None) -> list:
         where = backup()
         if where:
             results.append(ApplyResult(True, 'wz_res_backup', (where,)))
+    if _wants_conv(state):
+        fail = apply_conv_station(state, cfg, results)
+        if fail:
+            return results
     new = new_converse_cfg(state, cfg.get_converse_cfg())
     cfg.set_converse_cfg(new)
     saver = getattr(cfg, 'request_save', None)
@@ -311,6 +402,34 @@ def apply(state: dict, ctx=None) -> list:
         results.append(ApplyResult(True, 'wz_res_cw_link_on' if state.get('enable_links') else 'wz_res_cw_link_off',
                                    (call,)))
     return results
+
+
+def apply_conv_station(state: dict, cfg, results: list) -> bool:
+    """ The CONV station and its ports; appends to results, True when it failed. """
+    from cfg.constant import CLI_TYP_CONVERSE
+    call = conv_call(state)
+    if not checks.is_valid_call(call):
+        results.append(ApplyResult(False, 'wz_err_call', (call,)))
+        return True
+    stations = cfg.get_stat_CFGs()
+    convs = conv_stations(stations)
+    if call not in convs:
+        if call in {checks.clean_call(c) for c in stations}:
+            results.append(ApplyResult(False, 'wz_err_cw_taken', (call,)))
+            return True
+        if not cfg.set_stat_CFG_fm_conf(new_station(call, CLI_TYP_CONVERSE)):
+            results.append(ApplyResult(False, 'wz_res_cw_station_fail', (call,)))
+            return True
+        results.append(ApplyResult(True, 'wz_res_cw_station', (call,)))
+    changed = new_port_cfgs(cfg.get_port_CFGs(), call, _conv_ports(state))
+    for pid, port_cfg in changed.items():
+        if not cfg.set_port_CFG_fm_id(pid, port_cfg):
+            results.append(ApplyResult(False, 'wz_res_port_fail', (pid,)))
+            return True
+    if changed:
+        cfg.save_PORT_CFG_to_file()
+    results.append(ApplyResult(True, 'wz_res_cw_conv_ports', (call, ', '.join(str(p) for p in _conv_ports(state)))))
+    return False
 
 
 def _backup() -> str:

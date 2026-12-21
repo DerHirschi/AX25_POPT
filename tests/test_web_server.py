@@ -11,6 +11,8 @@ import ssl
 import tempfile
 import time
 import unittest
+
+from cfg import log_helpers
 from types import SimpleNamespace
 from unittest import mock
 
@@ -740,12 +742,26 @@ class TestReviewR20b(WebEnv):
             c.getresponse()
 
     def test_handler_error_is_http_bad_internal(self):
+        log_helpers._THROTTLE.reset()
         with self.assertLogs('PoPT', level='ERROR') as logs:
             c = self.conn()
             c.request('GET', '/api/boom', headers={'Host': self.host()})
             self.assertEqual(c.getresponse().status, 500)
         self.assertEqual(self.sec.reports('http_bad')[-1][2]['reason'], 'internal')
         self.assertFalse(any('Traceback' in line for line in logs.output))
+
+    def test_handler_error_log_throttled(self):
+        """ LOGS>WEB-1 W1: a broken handler under load writes one ERROR line, not one per request. """
+        log_helpers._THROTTLE.reset()
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            c = self.conn()
+            for _ in range(5):
+                c.request('GET', '/api/boom', headers={'Host': self.host()})
+                r = c.getresponse()
+                r.read()
+                self.assertEqual(r.status, 500)
+        self.assertEqual(len([x for x in logs.output if 'handler error' in x]), 1)
+        self.assertEqual(len(self.sec.reports('http_bad')), 5)      # the security system still counts each
 
     def test_deep_json_no_500(self):
         c = self.conn()
@@ -760,7 +776,7 @@ class TestReviewR20b(WebEnv):
         token, sess = self.listener.sessions.create('MD1ABC', 'bbs_user')
         cookie = f'{self.listener.cookie_name}={token}'
         allowed = {'MD1ABC': True}
-        self.listener.account_check = lambda user: allowed.get(user, False)
+        self.listener.account_check = lambda user, data: allowed.get(user, False)
         c.request('GET', '/api/me', headers={'Host': self.host(), 'Cookie': cookie})
         self.assertEqual(c.getresponse().read(), b'{"user":"MD1ABC"}')
         allowed['MD1ABC'] = False                        # blocked meanwhile

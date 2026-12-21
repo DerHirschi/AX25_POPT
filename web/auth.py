@@ -20,10 +20,13 @@ Accounts come from an object with lookup(call) -> Account | None. UserDBAccounts
 user DB (DEV-UserDB fields web_pw_hash, web_state, gui_role; until they exist nobody can log in).
 """
 import hashlib
+import logging
 import re
 import threading
 import time
 
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from ax25.ax25_ports.telnet.telnet_auth import check_password_rules, hash_password, parse_hash, verify_password
 
 WEB_ITERATIONS = 200000
@@ -97,6 +100,13 @@ def dummy_verify(password='') -> bool:
     return False
 
 
+def _fail(what: str, ex: Exception):
+    """ Error in a login/lock path (B-0318): the caller answers 'no access' / 'blocked'; one throttled
+    ERROR line per path and error class, never a password, hash or host. """
+    log_throttled(logger, logging.ERROR, ('web_auth', what, ex.__class__.__name__),
+                  f'Web login: {what} failed ({ex.__class__.__name__}) - treated as no access')
+
+
 def verify_web_password(password, stored) -> bool:
     """ Like telnet_auth.verify_password, but an invalid/missing hash costs the web iterations, and a
     password that is no valid UTF-8 counts as wrong after the same work (R20b W-S1). Never raises. """
@@ -106,8 +116,10 @@ def verify_web_password(password, stored) -> bool:
         return dummy_verify(password)
     try:
         return verify_password(password, stored)
-    except Exception:
-        return dummy_verify('')
+    except Exception as ex:
+        _fail('password check', ex)
+        dummy_verify('')
+        return False
 
 
 class LoginBackoff:
@@ -234,20 +246,22 @@ class UserDBAccounts:
         return [str(c).upper() for c in (rights or {}).get('block_list', []) or []]
 
     def is_blocked(self, call: str, entry=None) -> bool:
+        """ Fail closed (B-0318): any error -> blocked, with a log line. """
         try:
             from UserDB.rights_manager import is_blocked
         except ImportError:
             is_blocked = None
-        if is_blocked is not None and self._global_rights is None and self._user_db is None:
-            try:
+        try:
+            if is_blocked is not None and self._global_rights is None and self._user_db is None:
                 return bool(is_blocked(call))
-            except Exception:
-                return True         # fail closed
-        base = base_call(call)
-        for blocked in self._block_list():
-            if blocked == base or blocked.split('-')[0] == base:
-                return True
-        return bool(getattr(entry, 'blocked', False))
+            base = base_call(call)
+            for blocked in self._block_list():
+                if blocked == base or blocked.split('-')[0] == base:
+                    return True
+            return bool(getattr(entry, 'blocked', False))
+        except Exception as ex:
+            _fail('block check', ex)
+            return True
 
     def state(self, call: str):
         """ -> (web_state as stored, blocked) or None if the call is not in the user DB. """
@@ -256,7 +270,8 @@ class UserDBAccounts:
             return None
         try:
             entry = self._db().get_entry(call, add_new=False)
-        except Exception:
+        except Exception as ex:
+            _fail('user DB read', ex)         # no entry = no account = no access
             return None
         if not entry:
             return None
@@ -284,7 +299,8 @@ class UserDBAccounts:
                 for key, value in fields.items():
                     setattr(entry, key, value)
             db.save_data()
-        except Exception:
+        except Exception as ex:
+            _fail('user DB write', ex)        # nothing changed for the caller (403/503)
             return False
         return True
 
@@ -318,7 +334,8 @@ class UserDBAccounts:
             return None
         try:
             entry = self._db().get_entry(call, add_new=False)
-        except Exception:
+        except Exception as ex:
+            _fail('user DB read', ex)         # unknown account: login refused (dummy hash, 401)
             return None
         if not entry:
             return None

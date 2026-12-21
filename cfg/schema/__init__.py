@@ -40,7 +40,9 @@ LOCAL_FIELDS = {
     'ext_process':  frozenset(('exe', 'conf', 'extra_args', 'gen', 'conf_mode', 'autostart', 'kiss_port')),
     'beacon_tasks': frozenset(('text_filename',)),                # a 'File' beacon sends the file on air
     'aprs_ais':     frozenset(('ais_host',)),
-    'mcast_cfg':    frozenset(('mcast_axip_list',)),
+    # addresses and which of them are fixed (sysop/SETAXIP): only together, else a fixed local address
+    # loses its protection against redirection (MULTICAST>CONFIG-8 a)
+    'mcast_cfg':    frozenset(('mcast_axip_list', 'mcast_fixed_add')),
     'bbs_main':     frozenset(('axip_add',)),                     # BBS forward via AXIP
     '1wire_cfg':    frozenset(('device_path',)),                  # goes into a file path (SECURITY-58 L5)
     'ft_cfg':       frozenset(('rx_dir',)),     # machine-local path: an import must not redirect received files
@@ -64,9 +66,11 @@ RUNTIME_SUBKEYS = {
 
 # Config keys a remote admin writes through cfg_schema.check_remote_set (allowlist, draft
 # DEV-PRP/berichte/SKIZZE_FREIGABELISTE_REMOTE.md): every changed leaf needs a schema entry with remote=True.
-# Kept by hand, one area per round, each accepted by DEV-Security (decision DEV-Koordination). Empty: the
-# remote admin keeps its own block lists.
-REMOTE_ALLOWLIST_AREAS = frozenset()
+# Kept by hand, one area per round, each accepted by DEV-Security (decision DEV-Koordination). Areas not
+# listed: the remote admin keeps its own block lists.
+REMOTE_ALLOWLIST_AREAS = frozenset((
+    'mh_cfg',       # pilot (R28): test matrix DEV-PRP 33/33 against 2e3fc320 (PRP>CONFIG-16)
+))
 
 
 def is_local_field(name, fields) -> bool:

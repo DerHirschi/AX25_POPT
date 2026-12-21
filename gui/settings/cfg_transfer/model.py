@@ -121,8 +121,10 @@ def change_lines(changes, limit=MAX_DETAIL_LINES) -> list:
     return ['{} {}'.format(CHANGE_SYMBOL.get(kind, '?'), path_text(path)) for kind, path in changes[:limit]]
 
 
-def import_rows(cfg, doc: dict, form: dict) -> list:
-    """ One row per section of the file: name, label key, mode, number of changes, restart, details. """
+def import_rows(cfg, doc: dict, form: dict, popt_handler=None) -> list:
+    """ One row per section of the file: name, label key, mode, number of changes, restart, details.
+    popt_handler: running parts first put their current state into the config (fetch_running). """
+    fetch_running(popt_handler, doc.get('sections', {}))
     preview = T.preview_import(cfg, doc, form.get('modes', {}))
     rows = []
     for name, info in preview.items():
@@ -151,17 +153,40 @@ def kept_local_text(kept, limit=MAX_DETAIL_LINES) -> str:
 
 
 # Sections a running part keeps its own copy of: getter on the popt handler, method that reloads the
-# copy from POPT_CFG. Without it the part writes its old copy back (MCast server at shutdown and on
-# a save of the MCast tab: MULTICAST>CONFIG-6).
+# copy from POPT_CFG, method that puts the running copy into POPT_CFG. Before the preview and the import
+# the running state is fetched (else the import starts from the last saved state and the reload drops
+# what changed since, e.g. a SETAXIP address: MULTICAST>CONFIG-7); after the import the part reloads
+# (else it writes its old copy back at shutdown: MULTICAST>CONFIG-6).
 RUNNING_RELOAD = {
-    'mcast': ('get_mcast_server', 'reinit_mcast_cfgs'),
+    'mcast': ('get_mcast_server', 'reinit_mcast_cfgs', 'mcast_save_cfgs'),
 }
+
+
+def fetch_running(popt_handler, names) -> list:
+    """ Running parts of the sections names put their current state into the config (memory only).
+    -> the sections fetched. Never raises: on an error the saved state is used, logged. """
+    fetched = []
+    if popt_handler is None:
+        return fetched
+    for name in names:
+        getter, _reload, save = RUNNING_RELOAD.get(name, (None, None, None))
+        if getter is None:
+            continue
+        try:
+            part = getattr(popt_handler, getter)()
+            if part is not None:
+                getattr(part, save)()
+                fetched.append(name)
+        except Exception as ex:
+            logger.error(f'Config import: could not read the running state of {name}, the saved one is '
+                         f'used: {ex!r}', exc_info=True)
+    return fetched
 
 
 def reload_running(popt_handler, name: str) -> bool:
     """ After an import of section name: the running part reloads it. True if it did. Never raises:
     the import is written already, a failing reload is logged. """
-    getter, method = RUNNING_RELOAD.get(name, (None, None))
+    getter, method, _save = RUNNING_RELOAD.get(name, (None, None, None))
     if getter is None or popt_handler is None:
         return False
     try:
@@ -184,6 +209,7 @@ def run_import(cfg, doc, form: dict, popt_handler=None):
         return None, errors
     names = selected_sections(form)
     modes = {name: form.get('modes', {}).get(name, T.MODE_MERGE) for name in names}
+    fetch_running(popt_handler, names)
     try:
         return T.apply_import(cfg, doc, modes=modes, sections=names,
                               on_written=lambda name: reload_running(popt_handler, name)), []

@@ -153,6 +153,10 @@ class Kiss:
                     f"fcs={self._fcs_mode.upper()}{fcs_note}, smack={self._smack_mode}, set_params={self.set_param}")
         logger.debug(f"Port {self._port_id}: KISS start_cmd={self._START_TNC_KISS} end_cmd={self._END_TNC_KISS}")
 
+    def reset_link(self):
+        """ X3b: a new device link (restart): SMACK starts again as configured (S10) """
+        self._is_smack = self._smack_mode == 'on'
+
     ######################################################################
     def _smack_mode_cfg(self, port_cfg: dict) -> str:
         mode = str(port_cfg.get('parm_kiss_smack', 'auto')).strip().lower()

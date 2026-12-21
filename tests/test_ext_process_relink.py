@@ -81,6 +81,36 @@ class TestRelinker(unittest.TestCase):
         self.assertEqual(self.rl.relink('dw1'), [0, 2])
         self.assertEqual(self.reinit.calls, [0, 2])
 
+    def test_reconnect_now_instead_of_reinit(self):
+        """ PRIO 39 D2: a driver with its own reconnect (G1) only gets reconnect_now() """
+        class _Port:
+            def __init__(self, ok):
+                self.ok, self.calls = ok, 0
+
+            def reconnect_now(self):
+                self.calls += 1
+                return self.ok
+        ports = {0: _Port(True), 2: _Port(False)}             # 2: reconnect off / closing -> reinit
+        rl = PortRelinker(self.mgr, self.reinit, lambda n: ports_of(PORTS, n),
+                          is_running=lambda: True, delay=0, get_port=ports.get)
+        self.assertEqual(rl.relink('dw1'), [0, 2])
+        self.assertEqual((ports[0].calls, ports[2].calls), (1, 1))
+        self.assertEqual(self.reinit.calls, [2])
+        old = {0: object(), 2: None}                           # before the X3b diff: no method, no port
+        rl = PortRelinker(self.mgr, self.reinit, lambda n: ports_of(PORTS, n),
+                          is_running=lambda: True, delay=0, get_port=old.get)
+        self.assertEqual(rl.relink('dw1'), [0, 2])
+        self.assertEqual(self.reinit.calls, [2, 0, 2])
+
+    def test_reconnect_now_error_does_not_stop_others(self):
+        class _Bad:
+            def reconnect_now(self):
+                raise RuntimeError('x')
+        rl = PortRelinker(self.mgr, self.reinit, lambda n: ports_of(PORTS, n),
+                          is_running=lambda: True, delay=0, get_port={0: _Bad()}.get)
+        self.assertEqual(rl.relink('dw1'), [2])
+        self.assertEqual(self.reinit.calls, [2])
+
     def test_relink_error_does_not_stop_others(self):
         self.reinit.fail_on = 0
         self.assertEqual(self.rl.relink('dw1'), [2])
@@ -141,9 +171,9 @@ class TestRelinker(unittest.TestCase):
         flags = []
         orig = port_link.sync_instance
 
-        def spy(manager, name, cfg_list):
+        def spy(manager, name, cfg_list, port_cfg=None):
             flags.append(port_link.port_init_running(name))
-            return orig(manager, name, cfg_list)
+            return orig(manager, name, cfg_list, port_cfg)
         port_link.sync_instance = spy
         try:
             ensure_ready_safe(_PH(), 0, PORTS[0], cfg_list=[])

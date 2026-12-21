@@ -1,21 +1,24 @@
-import logging
 import socket
 import time
 from collections import deque
 
-from ax25.ax25_ports.serial_opt import serial, SerialException, require_serial    # pyserial optional (F5)
+from ax25.ax25_ports.serial_opt import serial, require_serial    # pyserial optional (F5)
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
-from .ax25Port import AX25Port
+from .ax25Port import AX25Port, RX_POLL_S, wait_readable
 from .ax25Port_Classes import RxBuf
+from .device_reopen import DeviceReopenMixin
 from cfg.logger_config import logger
-from cfg.log_helpers import log_throttled
 from fnc.os_fnc import is_linux, is_macos
 
 
 
 _log_close_error = log_close_error      # kept name (tests, local use)
+
+
+KISS_SER_INIT_TIMEOUT = 0.4    # R29 review DEV-TNC: read timeout while the TNC answers (banner, KISS start);
+                               # each readall() waits it once at the end. Afterwards reads use RX_POLL_S
 
 
 class _KissStreamRx:
@@ -49,7 +52,7 @@ class _KissStreamRx:
         return None
 
 
-class KISSSerial(_KissStreamRx, AX25Port):
+class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
     def __init__(self, port_id: int, popt_handler):
         super().__init__(port_id, popt_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
@@ -60,9 +63,8 @@ class KISSSerial(_KissStreamRx, AX25Port):
         try:
             self.init()
         except AX25DeviceFAIL:
-            # raise AX25DeviceFAIL(self)  # TODO in PortINIT
+            self._start_failed()
             log_device_fail(self)
-
 
     def init(self):
         if self._loop_is_running:
@@ -72,31 +74,25 @@ class KISSSerial(_KissStreamRx, AX25Port):
 
                 self.device = serial.Serial(self._port_param[0],
                                             self._port_param[1],
-                                            timeout=0.4,
+                                            timeout=KISS_SER_INIT_TIMEOUT,
                                             #write_timeout=0.3
-                                            #dsrdtr=self._port_cfg.get('parm_serial_dtr',      True),
-                                            #rtscts=self._port_cfg.get('parm_serial_rts',      True),
-                                            #xonxoff= self._port_cfg.get('parm_serial_xonxoff',False)
                                             )
-                if is_macos():
-                    self.device.dtr      = self._port_cfg.get('parm_serial_dtr',    True)
-                    self.device.rts      = self._port_cfg.get('parm_serial_rts',    True)
-                    self.device.xonxoff  = self._port_cfg.get('parm_serial_xonxoff',False)
-
+                self._apply_serial_lines()
                 self.device_is_running = True
             except Exception as e:
-                logger.error(self._logTag + f'KISS serial device {self._port_param} open failed: {e}')
-                self.close_device()
+                self._init_failed(self._logTag + f'KISS serial device {self._port_param} open failed: {e}')
+                self._close_handle(final=False)
                 raise AX25DeviceFAIL
             else:
                 time.sleep(1)
-                tnc_banner = self.device.readall().decode('UTF-8', 'ignore')
+                try:
+                    tnc_banner = self.device.readall().decode('UTF-8', 'ignore')
+                except Exception as e:
+                    # R30: device lost while the TNC banner is read: a clean open failure (restart), no crash
+                    self._init_step_failed('reading the TNC banner', e)
                 logger.info(self._logTag + f"TNC-Banner: {tnc_banner}")
                 kiss_start_cmd = self.tnc_protocol.device_start()
                 if self.tnc_protocol.is_enabled:
-
-                    # print(f"TNC-Banner: {tnc_banner}")
-                    # self.device.flush()
                     try:
                         if kiss_start_cmd:
                             self.device.write(self.tnc_protocol.device_start())
@@ -104,50 +100,73 @@ class KISSSerial(_KissStreamRx, AX25Port):
                         if self.tnc_protocol.set_param:
                             self.set_kiss_parm()
                     except Exception as e:
-                        logger.error(self._logTag + f"KISS serial device {self._port_param}: "
-                                                    f"setting KISS mode failed: {e}")
-                        raise e
+                        self._init_step_failed('setting KISS mode', e)
+                # R29: the TNC is in KISS mode, its answers are read: from now on a read blocks at most
+                # RX_POLL_S (the port loop sends right after the RX wait). Before the TNC answer a short
+                # timeout would let the KISS parameters follow the start command after 20 ms (review DEV-TNC)
+                try:
+                    self.device.timeout = RX_POLL_S     # pyserial reconfigures the open port: can fail too
+                except Exception as e:
+                    self._init_step_failed('setting the read timeout', e)
 
-    def _reinit(self):
-        self._close_dev()
+    def _init_step_failed(self, step: str, e: Exception):
+        """ R30: a failed step after the open (device lost meanwhile): one line, handle closed, AX25DeviceFAIL
+            (constructor: port not started; device restart: next attempt after the backoff) """
+        self._init_failed(self._logTag + f"KISS serial device {self._port_param}: {step} failed: {e}")
+        self._close_handle(final=False)
+        raise AX25DeviceFAIL
+
+    def _serial_lines_wanted(self) -> bool:
+        """ F3: the stored DTR/RTS/XON-XOFF values go to the line on macOS (as before) and on every other
+            system only with parm_serial_apply_lines (off by default: pyserial defaults, as before) """
+        return is_macos() or bool(self._port_cfg.get('parm_serial_apply_lines', False))
+
+    def _apply_serial_lines(self):
+        """ after each open (also after a device restart, X3b): set the stored line values """
+        if not self._serial_lines_wanted():
+            return
+        dtr = bool(self._port_cfg.get('parm_serial_dtr', True))
+        rts = bool(self._port_cfg.get('parm_serial_rts', True))
+        xonxoff = bool(self._port_cfg.get('parm_serial_xonxoff', False))
+        self.device.dtr = dtr
+        self.device.rts = rts
+        self.device.xonxoff = xonxoff
+        logger.info(self._logTag + f"Serial lines: DTR {int(dtr)}, RTS {int(rts)}, XON/XOFF {int(xonxoff)}")
+
+    def _reset_rx(self):
         self._reset_kiss_rx()
-        try:
-            self.init()
-        except Exception as e:
-            logger.error(f"Port {self.port_id}: serial device reinit failed: {e}")
-            raise AX25DeviceFAIL
 
-    def close_device(self):
-        self._close_dev()
-
-    def _close_dev(self):
-        # self._loop_is_running = False
-        self._loop_is_running = False
-        if self.device is None:
+    def _close_handle(self, final=True):
+        """ X3b: the handle only (never the loop flag); final: KISS end command to the TNC first.
+            After a device loss (final=False) nothing is written to the dead line """
+        device, self.device = self.device, None
+        if device is None:
             self.device_is_running = False
             return
         try:
             # Deactivate KISS Mode on TNC
-            if self.tnc_protocol.is_enabled:
+            if final and self.tnc_protocol.is_enabled:
                 if self.tnc_protocol.device_end():
-                    self.device.write(self.tnc_protocol.device_end())
+                    device.write(self.tnc_protocol.device_end())
                     time.sleep(1)
-
-
-            time.sleep(1)
+                time.sleep(1)
             if is_linux():
-                if hasattr(self.device, 'readall'):
-                    logger.info(self._logTag + f"TNC - REST: {self.device.readall()}")
+                if final and hasattr(device, 'readall'):
+                    rest = bytes(device.readall() or b'')
+                    # log review R28 H2: length on INFO, the raw bytes (shortened) only on DEBUG
+                    logger.info(self._logTag + f"TNC rest after KISS end: {len(rest)} bytes")
+                    logger.debug(self._logTag + f"TNC rest: {rest[:80].hex()}")
             else:
-                if hasattr(self.device, 'flush'):
-                    self.device.flush()
-            if hasattr(self.device, 'close'):
-                self.device.close()
-            # self.device_is_running = False
+                if hasattr(device, 'flush'):
+                    device.flush()
+        except Exception as e:
+            _log_close_error(self.port_id, e)
+        try:
+            if hasattr(device, 'close'):
+                device.close()
         except Exception as e:
             _log_close_error(self.port_id, e)
         self.device_is_running = False
-        # self.ende = True
 
     def set_kiss_access(self, pers: int, slot: int) -> bool:
         """ DAMA slave (PLAN_PROTOKOLL P7d): persistence/slot time only; never ends the port (WARNING) """
@@ -169,11 +188,8 @@ class KISSSerial(_KissStreamRx, AX25Port):
         if self.tnc_protocol.is_enabled and self.device is not None:
             try:
                 self.device.write(self.tnc_protocol.set_all_parameter())
-            # except serial.portNotOpenError:
             except Exception as e:
                 logger.error(f"Port {self.port_id}: setting KISS parameters failed: {e}")
-                self.device_is_running = False
-                self.close_device()
                 raise AX25DeviceFAIL
 
     def _rx(self):
@@ -181,26 +197,19 @@ class KISSSerial(_KissStreamRx, AX25Port):
             return self._kiss_next_rx()
         if not (self._loop_is_running and self.device_is_running):
             return None
+        device = self.device
+        if device is None:
+            raise AX25DeviceERROR('no serial device', self)
         try:
-            # K6: read what is waiting (at least one byte, blocking up to the 0.4 s timeout like before)
+            # K6: read what is waiting (at least one byte, blocking up to RX_POLL_S)
             try:
-                to_read = max(1, int(self.device.in_waiting))
+                to_read = max(1, int(device.in_waiting))
             except Exception:
                 to_read = 1
-            data = self.device.read(to_read)
-        except SerialException:
-            # There is no new data from serial port
-            return None
+            data = device.read(to_read)
         except Exception as e:
-            logger.warning(f'Port {self.port_id}: Serial Device Error {e}')
-            try:
-                self._reinit()
-                return None
-            except Exception as e:
-                self.close_device()
-                logger.error(f"Port {self.port_id}: serial device reinit failed: {e}")
-                logger.debug(f"Port {self.port_id}: device parameter {self._port_param}")
-                raise AX25DeviceERROR(e, self)
+            # M3: SerialException (pulled USB adapter, PTY hang-up) is a device loss, not "no data"
+            raise AX25DeviceERROR(e, self)
         if not data:
             return None
         self._kiss_feed(data)
@@ -208,33 +217,15 @@ class KISSSerial(_KissStreamRx, AX25Port):
 
     def _tx_device(self, frame, tnc_channel=0):
         if self.device is None:
-            try:
-                # self.init()
-                self._reinit()
-            except Exception as e:
-                logger.error(f'Port {self.port_id}: serial device reinit failed: {e}')
-                self.close_device()
-                raise AX25DeviceERROR
-        if self.device is None:
-            logger.error(f'Port {self.port_id}: serial device reinit failed (no device)')
-            self.close_device()
-            raise AX25DeviceERROR
-
+            raise AX25DeviceERROR('no serial device', self)
         try:
             self.device.write(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
         except Exception as e:
-            log_throttled(logger, logging.WARNING, ('kiss_ser_tx', self.port_id),
-                          f'Port {self.port_id}: sending to serial device failed, reinit: {e}')
-            try:
-                # self.init()
-                self._reinit()
-            except Exception as e:
-                logger.error(f'Port {self.port_id}: serial device reinit failed: {e}')
-                self.close_device()
-                raise AX25DeviceERROR
+            # X3b: no inline reinit any more (M4: it never reopened); the port thread restarts the device
+            raise AX25DeviceERROR(e, self)
 
 
-class KissTCP(_KissStreamRx, AX25Port):
+class KissTCP(DeviceReopenMixin, _KissStreamRx, AX25Port):
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
@@ -249,16 +240,14 @@ class KissTCP(_KissStreamRx, AX25Port):
         try:
             self.init()
         except AX25DeviceFAIL:
-            # raise AX25DeviceFAIL(self)  # TODO in PortINIT
+            self._start_failed()
             log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
-            # print("KISS TCP INIT")
             logger.info(f'Port {self.port_id}: KISS TCP INIT')
             self._reset_kiss_rx()       # new connection: no rest of the old stream
             sock_timeout = 0.2
-            # self.kiss = b'\x00'
             self.device = socket.socket(family=socket.AF_INET, type=socket.SOCK_STREAM)
             try:
                 self.device.settimeout(sock_timeout)
@@ -266,8 +255,8 @@ class KissTCP(_KissStreamRx, AX25Port):
                 self.device_is_running = True
 
             except Exception as e:
-                logger.error(f'Port {self.port_id}: KISS TCP connect to {fmt_addr(self._port_param)} failed: {e}')
-                self.close_device()
+                self._init_failed(f'Port {self.port_id}: KISS TCP connect to {fmt_addr(self._port_param)} failed: {e}')
+                self._close_handle(final=False)
                 raise AX25DeviceFAIL
 
             else:
@@ -276,50 +265,35 @@ class KissTCP(_KissStreamRx, AX25Port):
                     if start_cmd:
                         try:
                             self.device.sendall(start_cmd)
-                            # print(self.device.recv(999))
                         except Exception as e:
-                            logger.error(f'Port {self.port_id}: {e}')
-                            self.close_device()
+                            self._init_failed(f'Port {self.port_id}: KISS TCP start command failed: {e}')
+                            self._close_handle(final=False)
                             raise AX25DeviceFAIL
                     if self.tnc_protocol.set_param:
                         try:
                             self.set_kiss_parm()
-                        except Exception as e:
-                            raise e
+                        except AX25DeviceFAIL:
+                            self._close_handle(final=False)
+                            raise
 
-    def __del__(self):
-        # self.device.shutdown(socket.SHUT_RDWR)
-        #self.close_device()
-        pass
+    def _reset_rx(self):
+        self._reset_kiss_rx()
 
-    def close_device(self):
-        self._loop_is_running = False
-        if self.device is None:
-            self.device_is_running = False
+    def _close_handle(self, final=True):
+        """ X3b: the socket only (never the loop flag); any number of calls """
+        device, self.device = self.device, None
+        self.device_is_running = False
+        if device is None:
             return
         try:
-            # Deactivate KISS Mode on TNC
-            """
-            if self.kiss.is_enabled:
-                self.device.sendall(self.kiss.device_kiss_end())
-            """
-            self.device.shutdown(socket.SHUT_RDWR)
-            self.device.close()
+            device.shutdown(socket.SHUT_RDWR)
+        except Exception as e:
+            if final:
+                _log_close_error(self.port_id, e)
+        try:
+            device.close()
         except Exception as e:
             _log_close_error(self.port_id, e)
-            self.device_is_running = False
-            if self.device is not None:
-                try:
-                    self.device.close()
-                except Exception as e:
-                    _log_close_error(self.port_id, e)
-
-        finally:
-            self.device_is_running = False
-            if self.device is not None:
-                self.device.close()
-            # print("KISS TCP FINALLY")
-        #self.ende = True
 
     def set_kiss_access(self, pers: int, slot: int) -> bool:
         """ DAMA slave (PLAN_PROTOKOLL P7d): persistence/slot time only; never ends the port (WARNING) """
@@ -343,36 +317,35 @@ class KissTCP(_KissStreamRx, AX25Port):
             try:
                 self.device.sendall(self.tnc_protocol.set_all_parameter())
             except Exception as e:
-                logger.error(f"Port {self.port_id}: setting KISS parameters failed: {e}")
+                self._init_failed(f"Port {self.port_id}: setting KISS parameters failed: {e}")
                 raise AX25DeviceFAIL
 
     def _rx(self):
         if self._kiss_rx_queue:
             return self._kiss_next_rx()
+        device = self.device
+        if device is None:
+            raise AX25DeviceERROR('no KISS TCP connection', self)
         try:
-            recv_buff = self.device.recv(4096)
+            if not wait_readable(device):
+                return None             # nothing within RX_POLL_S: no device error, the loop sends now
+            recv_buff = device.recv(4096)
         except socket.timeout:
             return None
         except Exception as e:
             raise AX25DeviceERROR(e, self)
         if not recv_buff:
-            return None
+            # M2: b'' = the TNC/soundmodem closed the connection (before: None for ever, port silent)
+            raise AX25DeviceERROR('connection closed by the KISS TCP peer', self)
         self._kiss_feed(recv_buff)
         return self._kiss_next_rx()
 
     def _tx_device(self, frame, tnc_channel=0):
+        device = self.device
+        if device is None:
+            raise AX25DeviceERROR('no KISS TCP connection', self)
         try:
-            self.device.sendall(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
-            # self.device.sendall(b'\xC0' + b'\x00' + frame.bytes + b'\xC0')
+            device.sendall(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
         except Exception as e:
-            log_throttled(logger, logging.WARNING, ('kiss_tcp_tx', self.port_id),
-                          f'Port {self.port_id}: sending to KISS TCP device failed, reinit: {e}')
-            try:
-                self.init()
-            except Exception as e:
-                logger.error(f'Port {self.port_id}: KISS TCP reinit ({fmt_addr(self._port_param)}) failed: {e}')
-                raise AX25DeviceFAIL
-        # else:
-        #     self._mh.bw_mon_inp(frame, self.port_id)
-
-        ############################################
+            # X3b: no inline init() any more (it left the old socket open, M2); the port thread restarts
+            raise AX25DeviceERROR(e, self)

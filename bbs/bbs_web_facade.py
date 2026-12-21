@@ -93,7 +93,9 @@ class BbsWebFacade:
 
     # ------------------------------------------------------------------ bbs.list
     def list(self, call, typ: str, before_id=None, limit=DEFAULT_LIMIT, rubric=None, subject=None) -> dict:
-        """ {'items': [...], 'next': before_id of the next page | None, 'total': int} """
+        """ {'items': [...], 'next': before_id of the next page | None, 'total': int | None}
+            total only on the first page (before_id None): a COUNT is a scan over all matching rows and
+            holds the DB lock; the next pages keep the number of the first (R28, finding DEV-Web). """
         empty = {'items': [], 'next': None, 'total': 0}
         call = _base_call(call)
         if not call or typ not in (TYP_PN, TYP_BL):
@@ -117,10 +119,12 @@ class BbsWebFacade:
         items = [_row(_IN_FIELDS, row) for row in rows[:limit]]
         if typ == TYP_PN:      # defence in depth: never a PN of another call, whatever the DB returned
             items = [item for item in items if str(item.get('to_call', '')).upper() == call]
-        total = self._db.bbs_web_in_count(typ, to_call=to_call, subject_like=subject_like,
-                                          exclude_flags=HIDDEN_FLAGS) or 0
+        total = None
+        if _before(before_id) is None:
+            total = int(self._db.bbs_web_in_count(typ, to_call=to_call, subject_like=subject_like,
+                                                  exclude_flags=HIDDEN_FLAGS) or 0)
         nxt = items[-1]['mid'] if len(rows) >= limit and items else None
-        return {'items': items, 'next': nxt, 'total': int(total)}
+        return {'items': items, 'next': nxt, 'total': total}
 
     # ------------------------------------------------------------------ bbs.read
     def read(self, call, typ: str, mid) -> dict:

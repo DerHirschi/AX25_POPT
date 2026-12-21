@@ -223,7 +223,7 @@ class SettingsMain(tk.Toplevel):
     def _save_btn(self) -> bool:
         error_tab = self._save_cfg()
         POPT_CFG.save_PORT_CFG_to_file()
-        POPT_CFG.save_MAIN_CFG_to_file()
+        POPT_CFG.request_save()         # background writer, the GUI does not wait for the disk (R28 S1)
         if error_tab:
             self._show_error_tab(error_tab)
             return False

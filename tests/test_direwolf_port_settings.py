@@ -204,8 +204,22 @@ class TestStage2Model(_Files):
         self.assertEqual(inst['gen']['txdelay'], 30)
 
     def test_popt_number_error(self):
-        _inst, errors = dm.instance_from_form(self.popt_form(g_txdelay='3.5'), self.port())
-        self.assertIn(('dw_g_txdelay', 'tn_err_number', ()), errors)
+        _inst, errors = dm.instance_from_form(self.popt_form(g_dwait='3.5'), self.port())
+        self.assertIn(('dw_g_dwait', 'tn_err_number', ()), errors)
+
+    def test_timing_from_port_kiss(self):
+        """ PRIO 39 D1: the form's TXDELAY etc. are ignored, the port's KISS values count """
+        port = self.port()
+        port.update(parm_kiss_TXD=25, parm_kiss_Pers=192, parm_kiss_Slot=5, parm_kiss_Tail=3, parm_kiss_F_Duplex=1)
+        inst, errors = dm.instance_from_form(self.popt_form(g_txdelay='abc', g_fulldup=False, g_dwait='2'), port)
+        self.assertEqual(errors, [])
+        g = inst['gen']
+        self.assertEqual((g['txdelay'], g['persist'], g['slottime'], g['txtail'], g['fulldup'], g['dwait']),
+                         (25, 192, 5, 3, True, 2))
+        self.assertEqual(dm.port_kiss_summary(port), (25, 192, 5, 3, True))
+        text, _ = dm.gen_preview(self.popt_form(), port)
+        self.assertIn('TXDELAY 25\n', text)
+        self.assertIn('FULLDUP ON\n', text)
 
     def test_check_maps_gen_fields(self):
         inst, _ = dm.instance_from_form(self.popt_form(g_adevice='a b'), self.port(calls=()))
@@ -261,7 +275,8 @@ class TestStage2Model(_Files):
         for key in list(dm.FIELD_LABELS.values()) + ['dw_mode_own', 'dw_mode_popt', 'dw_grp_gen', 'dw_g_scan',
                                                      'dw_hint_gen', 'dw_hint_gen_nocall', 'dw_hint_ptt_vox',
                                                      'dw_audio_not_found', 'dw_audio_failed', 'dw_audio_none',
-                                                     'dw_audio_found', 'dw_preview_errors', 'dw_g_preview'] + \
+                                                     'dw_audio_found', 'dw_preview_errors', 'dw_g_preview',
+                                                     'dw_g_from_kiss'] + \
                 [f'dw_ptt_{t}' for t in dm.dwc.PTT_TYPES]:
             if key.startswith('dw_'):
                 self.assertIn(key, keys)
@@ -281,6 +296,27 @@ class TestSyncInstance(_Files):
         self.assertIsNot(mgr.get_instance('dw-port1'), first)
         self.assertEqual(mgr.get_instance('dw-port1').spec.argv[-2:], ['-q', 'd'])
         mgr.shutdown(timeout=1)
+
+    def test_port_kiss_change_reaches_conf(self):
+        """ PRIO 39 D1: a change in the KISS window (port reinit) rewrites the generated conf """
+        from core.ext_process import direwolf_conf as dwc
+        orig = dwc.CFG_data_path
+        dwc.CFG_data_path = self.tmp.name + os.sep
+        mgr = ExtProcessManager(probe=lambda h, p: False, popen=MagicMock())
+        try:
+            cfg = [self.inst(conf='', conf_mode='popt', kiss_port=10095, gen=dwc.new_gen(mycall='MD1ABC'))]
+            port = dict(parm_kiss_TXD=30, parm_kiss_Pers=80, parm_kiss_Slot=40, parm_kiss_Tail=15)
+            self.assertTrue(sync_instance(mgr, 'dw-port1', cfg, port))
+            first = mgr.get_instance('dw-port1')
+            self.assertFalse(sync_instance(mgr, 'dw-port1', cfg, dict(port)))
+            port['parm_kiss_TXD'] = 50
+            self.assertTrue(sync_instance(mgr, 'dw-port1', cfg, port))
+            self.assertIsNot(mgr.get_instance('dw-port1'), first)
+            with open(dwc.gen_conf_path('dw-port1')) as f:
+                self.assertIn('TXDELAY 50\n', f.read())
+        finally:
+            dwc.CFG_data_path = orig
+            mgr.shutdown(timeout=1)
 
     def test_invalid_or_missing_not_taken(self):
         mgr = ExtProcessManager()
@@ -579,6 +615,19 @@ class TestView(_Files):
         self.view._vars['conf_mode'].set('own')
         self.view._update_mode()
         self.assertFalse(self.view.gen_frame.winfo_manager())
+
+    def test_kiss_values_shown_not_editable(self):
+        self.fake_tab.port_setting.update(parm_kiss_TXD=25, parm_kiss_Pers=192, parm_kiss_Slot=5,
+                                          parm_kiss_Tail=3, parm_kiss_F_Duplex=0)
+        self.view._vars['conf_mode'].set('popt')
+        self.view._update_mode()
+        self.assertIn('TXDELAY 25, PERSIST 192, SLOTTIME 5, TXTAIL 3, FULLDUP OFF',
+                      self.view._kiss_label.cget('text'))
+        form = {}
+        self.view.sync(form)
+        self.assertNotIn('g_txdelay', form)
+        self.assertNotIn('g_fulldup', form)
+        self.assertIn('g_dwait', form)
 
     def test_show_audio(self):
         self.view.show_audio([('plughw:1,0', 'USB Audio')], '')

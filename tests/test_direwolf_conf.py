@@ -284,6 +284,35 @@ class TestProfile(unittest.TestCase):
         spec2 = dw.build_spec(cfg2)
         self.assertNotEqual(spec.key(), spec2.key())        # new content -> instance restarts
 
+    def test_prepare_takes_port_kiss(self):
+        """ PRIO 39 D1: TXDELAY/PERSIST/SLOTTIME/TXTAIL/FULLDUP from the port's KISS parameters """
+        port = dict(parm_kiss_TXD=25, parm_kiss_Pers=192, parm_kiss_Slot=5, parm_kiss_Tail=3, parm_kiss_F_Duplex=1)
+        cfg, errors = dw.prepare_instance(self.cfg(), data_path=self.tmp, port_cfg=port)
+        self.assertEqual(errors, [])
+        with open(cfg['conf']) as f:
+            text = f.read()
+        for line in ('TXDELAY 25', 'PERSIST 192', 'SLOTTIME 5', 'TXTAIL 3', 'FULLDUP ON', 'DWAIT 0'):
+            self.assertIn(line + '\n', text)
+        self.assertEqual((cfg['gen']['txdelay'], cfg['gen']['fulldup']), (25, True))
+        same, _ = dw.prepare_instance(self.cfg(), data_path=self.tmp, port_cfg=dict(port))
+        self.assertEqual(dw.build_spec(same).key(), dw.build_spec(cfg).key())
+        plain, _ = dw.prepare_instance(self.cfg(), data_path=self.tmp)          # no port: gen as stored
+        self.assertNotEqual(dw.build_spec(plain).key(), dw.build_spec(cfg).key())
+        own = dw.new_instance_cfg(name='dw1', exe=self.exe, conf='')
+        self.assertIs(dw.prepare_instance(own, port_cfg=port)[0], own)
+
+    def test_port_kiss_values(self):
+        self.assertEqual(dwc.port_kiss_values(None), {})
+        self.assertEqual(dwc.port_kiss_values(dict(parm_kiss_TXD=30, parm_kiss_Pers=80, parm_kiss_Slot=40,
+                                                   parm_kiss_Tail=15, parm_kiss_F_Duplex=0)),
+                         dict(txdelay=30, persist=80, slottime=40, txtail=15, fulldup=False))
+        broken = dict(parm_kiss_TXD=300, parm_kiss_Pers='80', parm_kiss_Slot=True, parm_kiss_Tail=-1,
+                      parm_kiss_F_Duplex='1')
+        self.assertEqual(dwc.port_kiss_values(broken), {})                        # gen values stay
+        gen = dwc.with_port_kiss(_gen(txdelay=50), dict(parm_kiss_TXD=300, parm_kiss_Pers=200))
+        self.assertEqual((gen['txdelay'], gen['persist']), (50, 200))
+        self.assertEqual(dwc.check_gen(gen, 10093), [])
+
     def test_prepare_refuses_foreign(self):
         path = dwc.gen_conf_path('dw1', self.tmp)
         os.makedirs(os.path.dirname(path))
