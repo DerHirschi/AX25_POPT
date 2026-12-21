@@ -326,6 +326,209 @@ class ImportNeverSwitchedOnTest(unittest.TestCase):
             T._never_switched_on(None, new, path)
         self.assertFalse(new['mail_beacon'][0]['enabled'])
 
+    def test_dama_switches_only_locally(self):
+        # KOORDINATION>PLAN-PROTOKOLL (DAMA): an import never makes PoPT a DAMA master or slave
+        old = {0: {'parm_dama_master': True, 'parm_dama_slave_mode': 'off'},
+               1: {'parm_dama_master': False, 'parm_dama_slave_mode': 'fixed'},
+               2: {'parm_dama_master': False, 'parm_dama_slave_mode': 'off'}}
+        new = {0: {'parm_dama_master': True, 'parm_dama_slave_mode': 'auto'},
+               1: {'parm_dama_master': True, 'parm_dama_slave_mode': 'auto'},
+               2: {'parm_dama_master': True, 'parm_dama_slave_mode': ' Fixed '},
+               3: {'parm_dama_master': True, 'parm_dama_slave_mode': 'auto', 'parm_PortName': 'P3'},
+               4: {'parm_PortName': 'P4'}}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['port_cfgs']:
+            T._never_switched_on(old, new, path)
+        self.assertEqual({k: (v.get('parm_dama_master'), v.get('parm_dama_slave_mode')) for k, v in new.items()},
+                         {0: (True, 'off'), 1: (False, 'auto'), 2: (False, 'off'), 3: (False, 'off'),
+                          4: (None, None)})
+        self.assertEqual(new[3]['parm_PortName'], 'P3')                   # everything else from the file
+        # the file may switch off
+        new = {0: {'parm_dama_master': False}, 1: {'parm_dama_slave_mode': 'OFF'}}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['port_cfgs']:
+            T._never_switched_on(old, new, path)
+        self.assertEqual((new[0]['parm_dama_master'], new[1]['parm_dama_slave_mode']), (False, 'OFF'))
+
+
+class ImportDamaTest(TmpDataDirMixin, unittest.TestCase):
+    def test_dama_import_end_to_end(self):
+        src, dst = Main_CFG(), Main_CFG()
+        conf = port(0)
+        conf.update(parm_dama_master=True, parm_dama_slave_mode='auto')
+        src.set_port_CFG_fm_id(0, conf)
+        doc = T.loads_export(T.dumps_export(T.build_export(src, sections=['ports'])))
+        for mode in T.MODES:
+            dst.set_port_CFG_fm_id(0, port(0))
+            T.apply_import(dst, doc, modes={'ports': mode}, sections=['ports'], backup=False)
+            got = dst.get_port_CFG_fm_id(0)
+            self.assertEqual((got.get('parm_dama_master'), got.get('parm_dama_slave_mode')), (False, 'off'), mode)
+
+
+class RoutingImportRulesTest(unittest.TestCase):
+    """ KOORDINATION>CONFIG-50, rules NETROM>CONFIG-5: a foreign file never makes the node send or
+    connect by itself and never lifts a protection the station has """
+
+    @staticmethod
+    def link(call, port_id=0, **kw):
+        link = dict(call=call, alias='', typ='N', port_id=port_id, digis=[], hidden=False, enabled=True,
+                    axip_ip='', axip_port=0, constatus=True, no_export_via=[], no_transit_with=[],
+                    export_self_only=False, transit_self_only=False)
+        link.update(kw)
+        return link
+
+    def test_links(self):
+        old = {'links': [self.link('MD2NOD'), self.link('MD3NOD', enabled=False),
+                         self.link('MD4NOD', axip_ip='192.0.2.1', axip_port=10093),
+                         self.link('MD5NOD', port_id=1, export_self_only=True, hidden=True, constatus=True,
+                                   no_export_via=['MD9TST'])]}
+        new = {'links': [self.link('MD2NOD-0'),                                  # same link: stays on
+                         self.link('MD3NOD'),                                    # off locally: off
+                         self.link('MD4NOD', axip_ip='192.0.2.2', axip_port=10093),   # endpoint changed
+                         self.link('MD6NEW'),                                    # new: off
+                         self.link('MD5NOD', port_id=2, constatus=False, no_export_via=['MD8TST']),
+                         self.link('MD2NOD', port_id=0, typ='I')]}               # type changed: off
+        _routing = T._routing_import_rules
+        _routing(old, new)
+        self.assertEqual([l['enabled'] for l in new['links']], [True, False, False, False, False, False])
+        md5 = new['links'][4]
+        # protections per call, on any local link: stay; lock lists joined
+        self.assertEqual((md5['export_self_only'], md5['hidden'], md5['constatus'], md5['transit_self_only']),
+                         (True, True, True, False))
+        self.assertEqual(sorted(md5['no_export_via']), ['MD8TST', 'MD9TST'])
+        # NETROM>CONFIG-6: a protection counts by its truth value; constatus missing locally = True
+        legacy = {k: v for k, v in self.link('MD7NOD', hidden=1).items() if k != 'constatus'}
+        new = {'links': [self.link('MD7NOD', constatus=False, hidden=False)]}
+        _routing({'links': [legacy]}, new)
+        self.assertEqual((new['links'][0]['constatus'], new['links'][0]['hidden']), (True, True))
+        # the file may set a protection and switch a link off
+        new = {'links': [self.link('MD2NOD', enabled=False, transit_self_only=True)]}
+        _routing(old, new)
+        self.assertEqual((new['links'][0]['enabled'], new['links'][0]['transit_self_only']), (False, True))
+
+    def test_switches_lists_and_autorouting(self):
+        old = {'enabled': False, 'local': [{'call': 'MD1ABC', 'hidden': True}],
+               'check': {'on_demand': True, 'cyclic': False, 'effect': False, 'blocked': [['MD7X', 'MD2NOD']]},
+               'ip': {'kernel': {'enabled': False}, 'no_ip_links': ['MD2NOD']},
+               'bridge': {'net': {'test': False, 'net': True}},
+               'auto': {'unknown': False, 'lock_export': True, 'lock_transit': False, 'max_links': 10,
+                        'max_km': 0, 'ports': {0: 1, 1: 2}}}
+        new = {'enabled': True, 'local': [{'call': 'MD1ABC', 'hidden': False}, {'call': 'MD1NEW', 'hidden': False}],
+               'check': {'on_demand': True, 'cyclic': True, 'effect': True, 'blocked': [['MD8X', 'MD3NOD']]},
+               'ip': {'kernel': {'enabled': True, 'dev': 'popt9'}, 'no_ip_links': []},
+               'bridge': {'net': {'test': True, 'net': True}, 'test': {'net': True}},
+               'auto': {'unknown': True, 'lock_export': False, 'lock_transit': True, 'max_links': 50,
+                        'max_km': 300, 'ports': {'0': 4, '1': 0, '2': 3, '3': 0}}}
+        T._routing_import_rules(old, new)
+        self.assertFalse(new['enabled'])
+        self.assertEqual([item['hidden'] for item in new['local']], [True, False])
+        self.assertEqual((new['check']['on_demand'], new['check']['cyclic'], new['check']['effect']),
+                         (True, False, False))
+        self.assertEqual(new['check']['blocked'], [['MD8X', 'MD3NOD'], ['MD7X', 'MD2NOD']])
+        self.assertEqual(new['ip']['kernel'], {'enabled': False, 'dev': 'popt9'})
+        self.assertEqual(new['ip']['no_ip_links'], ['MD2NOD'])
+        # bridges: closed locally stays closed; missing locally: the default (open) applies
+        self.assertEqual(new['bridge'], {'net': {'test': False, 'net': True}, 'test': {'net': True}})
+        auto = new['auto']
+        self.assertEqual((auto['unknown'], auto['lock_export'], auto['lock_transit'], auto['max_links'],
+                          auto['max_km']), (False, True, True, 10, 300))
+        # per port: the file may switch off, not on or to another mode (str keys from JSON)
+        self.assertEqual(auto['ports'], {'0': 1, '1': 0, '3': 0})
+        # max_km: 0 = no limit, the lower limit wins; both 0 stays 0
+        for local, file, result in ((100, 0, 100), (0, 0, 0), (100, 50, 50)):
+            new = {'auto': {'max_km': file}}
+            T._routing_import_rules({'auto': {'max_km': local}}, new)
+            self.assertEqual(new['auto']['max_km'], result)
+        # no local routing, keys missing: nothing breaks, nothing switches on
+        new = {'enabled': True, 'links': [self.link('MD2NOD')], 'check': {'cyclic': True}}
+        T._routing_import_rules(None, new)
+        self.assertEqual((new['enabled'], new['links'][0]['enabled'], new['check']['cyclic']), (False, False, False))
+
+
+class LocalFieldsTest(unittest.TestCase):
+    """ pipe finding M10: files, devices, programs and network endpoints never come from the file """
+
+    def keep(self, key, old, new, defaults=None):
+        kept = []
+        T._keep_local_fields(key, old, new, T.LOCAL_FIELDS[key], defaults or {}, kept, key)
+        return kept
+
+    def test_dict_entries(self):
+        old = {'0-MD1ABC': {'pipe_parm_pipe_tx': 'local_tx.txt', 'pipe_be_address': ('127.0.0.1', 10093),
+                            'pipe_parm_MaxPacDelay': 30}}
+        new = {'0-MD1ABC': {'pipe_parm_pipe_tx': 'other_tx.txt', 'pipe_be_address': ['192.0.2.5', 10093],
+                            'pipe_parm_MaxPacDelay': 5, 'pipe_parm_backend': 'tcp-server'},
+               '1-MD2XYZ': {'pipe_parm_pipe_rx': 'rx.txt', 'pipe_be_address': ['192.0.2.5', 10094],
+                            'pipe_be_send_at_init': 'AT', 'pipe_parm_MaxPacDelay': 7}}
+        kept = self.keep('pipe_cfgs', old, new, {'pipe_parm_pipe_rx': '', 'pipe_be_send_at_init': ''})
+        # known entry: the local values, the rest from the file; a field the file has but not the
+        # local entry and without default is dropped (backend: the code default)
+        self.assertEqual(new['0-MD1ABC'], {'pipe_parm_pipe_tx': 'local_tx.txt', 'pipe_be_address': ('127.0.0.1', 10093),
+                                           'pipe_parm_MaxPacDelay': 5})
+        # new entry: defaults, no address (code default: loopback, SECURITY-57)
+        self.assertEqual(new['1-MD2XYZ'], {'pipe_parm_pipe_rx': '', 'pipe_be_send_at_init': '',
+                                           'pipe_parm_MaxPacDelay': 7})
+        self.assertEqual(sorted(kept), ['pipe_cfgs.0-MD1ABC.pipe_be_address', 'pipe_cfgs.0-MD1ABC.pipe_parm_backend',
+                                        'pipe_cfgs.0-MD1ABC.pipe_parm_pipe_tx', 'pipe_cfgs.1-MD2XYZ.pipe_be_address',
+                                        'pipe_cfgs.1-MD2XYZ.pipe_be_send_at_init',
+                                        'pipe_cfgs.1-MD2XYZ.pipe_parm_pipe_rx'])
+
+    def test_same_or_empty_value_is_no_note(self):
+        # own export (tuple locally, list in the file) and an export without addresses: nothing to check
+        old = {'ais_host': ('aprs.example.org', 10093), 'ais_call': 'MD1ABC'}
+        for value in (['aprs.example.org', 10093], ['', 0], '', None):
+            with self.subTest(value=value):
+                new = {'ais_host': value, 'ais_call': 'MD2XYZ'}
+                self.assertEqual(self.keep('aprs_ais', old, new), [])
+                self.assertEqual(new, {'ais_host': ('aprs.example.org', 10093), 'ais_call': 'MD2XYZ'})
+        # a local value the file leaves out stays
+        new = {'ais_call': 'MD2XYZ'}
+        self.assertEqual(self.keep('aprs_ais', old, new), [])
+        self.assertEqual(new['ais_host'], ('aprs.example.org', 10093))
+
+    def test_list_entries_by_name(self):
+        old = [{'name': 'dw1', 'exe': 'direwolf', 'conf': 'dw1.conf', 'extra_args': ['-t', '0'], 'kiss_port': 10093}]
+        new = [{'name': 'dw1', 'exe': 'evil', 'conf': 'other.conf', 'extra_args': ['-x'], 'kiss_port': 10094},
+               {'name': 'dw2', 'exe': 'direwolf', 'conf': '/etc/passwd', 'extra_args': [], 'kiss_port': 10095}]
+        kept = self.keep('ext_process', old, new, {'exe': '', 'conf': '', 'extra_args': [], 'kiss_port': 0})
+        self.assertEqual(new, [{'name': 'dw1', 'exe': 'direwolf', 'conf': 'dw1.conf', 'extra_args': ['-t', '0'],
+                                'kiss_port': 10093},
+                               {'name': 'dw2', 'exe': '', 'conf': '', 'extra_args': [], 'kiss_port': 0}])
+        self.assertEqual(kept, ['ext_process[dw1].exe', 'ext_process[dw1].conf', 'ext_process[dw1].extra_args',
+                                'ext_process[dw1].kiss_port', 'ext_process[dw2].exe', 'ext_process[dw2].conf',
+                                'ext_process[dw2].kiss_port'])
+        # autostart: an imported instance never starts by itself, a local one keeps its setting
+        new = [{'name': 'dw1', 'autostart': False}, {'name': 'dw2', 'autostart': False}]
+        old = [{'name': 'dw1', 'autostart': True}]
+        self.assertEqual(self.keep('ext_process', old, new, {'autostart': False}), [])
+        self.assertEqual([item['autostart'] for item in new], [True, False])
+
+    def test_beacon_by_port_and_calls(self):
+        local = dict(port_id=0, own_call='MD1ABC', dest_call='BEACON', typ='File', text_filename='local.txt')
+        new = [dict(local, text_filename='/etc/shadow', text='a'), dict(local, port_id=1, text_filename='b.txt')]
+        kept = self.keep('beacon_tasks', [local], new, {'text_filename': ''})
+        self.assertEqual([b['text_filename'] for b in new], ['local.txt', ''])
+        self.assertEqual(new[0]['text'], 'a')
+        self.assertEqual(kept, ['beacon_tasks[0].text_filename', 'beacon_tasks[1].text_filename'])
+
+    def test_every_key_is_imported(self):
+        # a key not in SECTIONS would make the table protect nothing
+        keys = {key for keys in T.SECTIONS.values() for key in keys}
+        self.assertLessEqual(set(T.LOCAL_FIELDS), keys)
+
+    def test_nested_and_prefix(self):
+        old = {'fwd_bbs_cfg': {'MD2BBS': {'axip_add': ('192.0.2.6', 10093)}}}
+        new = {'fwd_bbs_cfg': {'MD2BBS': {'axip_add': ['192.0.2.7', 10093]}, 'MD3BBS': {'axip_add': ['192.0.2.8', 1]}}}
+        kept = self.keep('bbs_main', old, new, {'axip_add': ('', 0)})
+        self.assertEqual(new['fwd_bbs_cfg'], {'MD2BBS': {'axip_add': ('192.0.2.6', 10093)},
+                                              'MD3BBS': {'axip_add': ('', 0)}})
+        self.assertEqual(len(kept), 2)
+        new = {'sensor_cfg': {'28-0001': {'device_path': '../../etc/x', 'device_value': 1}}}
+        kept = self.keep('1wire_cfg', {}, new, {'device_path': ''})
+        self.assertEqual(new['sensor_cfg']['28-0001'], {'device_path': '', 'device_value': 1})
+        self.assertEqual(kept, ['1wire_cfg.sensor_cfg.28-0001.device_path'])
+        self.assertTrue(T.is_local_field('parm_serial_dev', frozenset(('parm_serial_*',))))
+        self.assertFalse(T.is_local_field('parm_serial', frozenset(('parm_serial_*',))))
+        self.assertFalse(T.is_local_field(0, frozenset(('exe',))))
+
 
 class ValidateTest(unittest.TestCase):
     def doc(self, **kw):
@@ -395,8 +598,16 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
 
     def test_full_roundtrip_into_empty_installation(self):
         doc = T.loads_export(self.text_full)
+        expected = {name: T._read_section(self.dst, name) for name in ('aprs', 'mcast')}
         result = T.apply_import(self.dst, doc, modes=self.all_replace(doc))
         self.assertTrue(result['restart'])
+        # local fields (pipe M10) keep the value of the empty installation, everything else is the source
+        self.assertEqual(sorted(result['kept_local']), ['aprs_ais.ais_host', 'mcast_cfg.mcast_axip_list'])
+        for key, field, name in (('aprs_ais', 'ais_host', 'aprs'), ('mcast_cfg', 'mcast_axip_list', 'mcast')):
+            self.src_sections[name][key][field] = expected[name][key][field]
+        # node links come switched off into an installation where they were not on (CONFIG-50)
+        for link in self.src_sections['routing']['routing']['links']:
+            link['enabled'] = False
         for name in T.SECTIONS:
             self.assertEqual(T._read_section(self.dst, name), self.src_sections[name], name)
         # and the same after a restart from the files
@@ -474,11 +685,12 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         self.dst.set_Beacon_tasks([local_beacon])
         doc = T.loads_export(self.text)
         T.apply_import(self.dst, doc, sections=['mcast', 'beacons'], backup=False)
-        self.assertEqual(set(self.dst.get_MCast_CFG()['mcast_axip_list']), {'MD7LOC', 'MD3MC'})
+        # the AXIP addresses of the MCast members are local (pipe M10, R17b): never from the file
+        self.assertEqual(set(self.dst.get_MCast_CFG()['mcast_axip_list']), {'MD7LOC'})
         self.assertEqual([b['own_call'] for b in self.dst.get_Beacon_tasks()], ['MD7LOC', 'MD1ABC'])
         T.apply_import(self.dst, doc, modes={'mcast': T.MODE_REPLACE, 'beacons': T.MODE_REPLACE},
                        sections=['mcast', 'beacons'], backup=False)
-        self.assertEqual(set(self.dst.get_MCast_CFG()['mcast_axip_list']), {'MD3MC'})
+        self.assertEqual(set(self.dst.get_MCast_CFG()['mcast_axip_list']), {'MD7LOC'})
         self.assertEqual([b['own_call'] for b in self.dst.get_Beacon_tasks()], ['MD1ABC'])
 
     def test_converse_host_links_merged_by_name(self):
@@ -524,6 +736,81 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual(bbs['mail_beacon_days'], 3)
                 self.assertEqual({k: v['fwd_on_beacon'] for k, v in bbs['fwd_bbs_cfg'].items()},
                                  {'MD2BBS': False, 'MD3BBS': True})
+        os.chdir(self._tmp.name)
+
+    def test_import_keeps_local_fields(self):
+        # pipe finding M10: a foreign file names no files, devices, programs or endpoints of this station
+        from cfg.default_config import getNew_pipe_cfg
+        os.chdir(self._tmp.name)
+        pipe = getNew_pipe_cfg()
+        pipe.update(pipe_parm_own_call='MD1ABC', pipe_parm_port=0, pipe_parm_backend='tcp-server',
+                    pipe_parm_pipe_tx='tx.txt', pipe_be_address=('192.0.2.5', 10093), pipe_parm_MaxPacDelay=5)
+        self.src.set_pipe_CFG(pipe)
+        self.src.set_ext_process_cfg([dict(name='dw1', exe='direwolf', conf='dw1.conf', extra_args=['-t', '0'])])
+        beacon = getNew_BEACON_cfg()
+        beacon.update(own_call='MD1ABC', typ='File', text_filename='bake.txt', text='file beacon')
+        self.src.set_Beacon_tasks([beacon])
+        self.src.save_MAIN_CFG_to_file()
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src)))
+        sections = ['pipes', 'extproc', 'beacons', 'aprs', 'mcast']
+        os.chdir(self._dst_tmp.name)
+        for mode in T.MODES:
+            with self.subTest(mode):
+                modes = {name: mode for name in sections}
+                preview = T.preview_import(self.dst, doc, modes)
+                self.assertIn('pipe_cfgs.0-MD1ABC.pipe_be_address', preview['pipes']['kept_local'])
+                result = T.apply_import(self.dst, doc, modes=modes, sections=sections, backup=False)
+                pipe = self.dst.get_pipe_CFG()['0-MD1ABC']
+                self.assertEqual(pipe['pipe_parm_MaxPacDelay'], 5)          # the rest comes from the file
+                self.assertEqual((pipe['pipe_parm_backend'], pipe['pipe_parm_pipe_tx']), ('file', ''))
+                self.assertNotIn('pipe_be_address', pipe)
+                ext = {item['name']: item for item in self.dst.get_ext_process_cfg()}
+                self.assertEqual((ext['dw1']['exe'], ext['dw1']['conf'], ext['dw1']['extra_args']), ('', '', []))
+                self.assertFalse(ext['dw1']['autostart'])
+                beacons = self.dst.get_Beacon_tasks()
+                self.assertEqual((beacons[0]['text'], beacons[0]['text_filename']), ('file beacon', ''))
+                self.assertNotEqual(self.dst.get_CFG_aprs_ais()['ais_host'], ['aprs.example.org', 14580])
+                self.assertEqual(self.dst.get_MCast_CFG()['mcast_axip_list'], {})
+                self.assertEqual(sorted(result['kept_local']), sorted(
+                    ['pipe_cfgs.0-MD1ABC.pipe_parm_backend', 'pipe_cfgs.0-MD1ABC.pipe_parm_pipe_tx',
+                     'pipe_cfgs.0-MD1ABC.pipe_be_address', 'ext_process[dw1].exe', 'ext_process[dw1].conf',
+                     'ext_process[dw1].extra_args', 'beacon_tasks[0].text_filename', 'aprs_ais.ais_host',
+                     'mcast_cfg.mcast_axip_list']))
+                # the local values stay on the next import
+                pipe['pipe_be_address'] = ('127.0.0.1', 10095)
+                pipe['pipe_parm_backend'] = 'tcp-server'
+                self.dst.set_pipe_CFG(pipe)
+                T.apply_import(self.dst, doc, modes=modes, sections=['pipes'], backup=False)
+                pipe = self.dst.get_pipe_CFG()['0-MD1ABC']
+                self.assertEqual((pipe['pipe_be_address'], pipe['pipe_parm_backend']),
+                                 (('127.0.0.1', 10095), 'tcp-server'))
+                self.dst.del_pipe_CFG('0-MD1ABC')
+        os.chdir(self._tmp.name)
+
+    def test_import_never_switches_routing_on(self):
+        # KOORDINATION>CONFIG-50: a foreign file must not start the node or open node links
+        os.chdir(self._tmp.name)
+        routing = self.src.get_routing_cfg()
+        routing['enabled'] = True
+        routing['links'] = [RoutingImportRulesTest.link('MD4NOD', axip_ip='203.0.113.10', axip_port=10093),
+                            RoutingImportRulesTest.link('MD5NOD')]
+        routing['auto']['ports'] = {0: 2}
+        self.src.set_routing_cfg(routing)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src, sections=['routing'])))
+        os.chdir(self._dst_tmp.name)
+        for mode in T.MODES:
+            with self.subTest(mode):
+                routing = self.dst.get_routing_cfg()
+                routing['enabled'] = False
+                routing['links'] = [RoutingImportRulesTest.link('MD5NOD')]
+                routing['auto']['ports'] = {}
+                self.dst.set_routing_cfg(routing)
+                T.apply_import(self.dst, doc, modes={'routing': mode}, sections=['routing'], backup=False)
+                routing = self.dst.get_routing_cfg()
+                self.assertFalse(routing['enabled'])
+                self.assertEqual({l['call']: l['enabled'] for l in routing['links']}, {'MD4NOD': False, 'MD5NOD': True})
+                self.assertEqual(routing['links'][0]['axip_ip'], '203.0.113.10')     # the link itself comes
+                self.assertEqual({str(k): v for k, v in routing['auto']['ports'].items() if v}, {})
         os.chdir(self._tmp.name)
 
     def test_import_never_switches_host_links_on(self):

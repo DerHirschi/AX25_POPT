@@ -282,6 +282,8 @@ def getNew_MH_cfg():
         'parm_mh_max_entries': 500,
         'parm_mh_max_routes': 20,
         'parm_mh_max_to_calls': 50,
+        'parm_alarm_auto_reset_min': 10,    # 0 = until reset by hand (ax25MHList)
+        'parm_distance_direct_only': True,  # distance alarm only for stations heard directly
         # '_short_MH': deque([], maxlen=40),
     }
 
