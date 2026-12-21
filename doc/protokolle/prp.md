@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | draft, content DEV-PRP (PRP>DOKU-1), text DEV-Doku; reviewed by DEV-PRP (PRP>DOKU-2); content additions DEV-PRP (PRP>DOKU-5) |
-| Version | no protocol version on the wire; peers are told apart by the PoPT version in the station identification – document 2026-12-22 (code `feature/prp` @ 26c58e29, PoPT 2.127.54; previous state 4a8c2d00, PoPT 2.127.41) |
+| Version | no protocol version on the wire; peers are told apart by the PoPT version in the station identification – document 2026-12-22 (code `feature/prp` @ 26c58e29, PoPT 2.127.55; previous state 4a8c2d00, PoPT 2.127.41) |
 | Owner | DEV-PRP |
 | Code | `prp/prp_protocol_handler.py` (frame, escaping, dispatch), `prp/prp_dec_fnc.py` (OPT byte), `fnc/crc_fnc.py` (CRC), `prp/prp_rx_processor.py` (receive, resync, ABORT), `prp/prp_tx_buffer.py` (send priority, preemption), `prp/prp_handshake_handler.py`, `prp/prp_auth_handler.py`, `prp/prp_password.py`, `prp/prp_state_manager.py`, `prp/prp_control_handler.py`, `prp/prp_remote.py` (`PRPremote`, one per connection), `prp/prp_remote_monitor.py`, `prp/prp_mon_decoder.py`, `prp/prp_log_stream.py`, `prp/prp_admin/*` (PRP-Admin; among others `port_guard.py` access port rollback, `cfg_apply.py`, `prpAdmin_fields.py` remote forms, `prpAdmin_logfetch.py` log download client, `prp_admin_modules/prpAdminMod_log.py`, `prp_admin_modules/prpAdminMod_config.py`), `UserDB/rights_manager.py` (`PRPRightsManager`); carriers `ax25/ax25_l3/ax25Connection.py` (`_prp_rx`), `ax25/ax25_netrom/l4_session.py` (`_init_prp`, `_prp_cron`); L3 transport `prp/prp_l3/*` (appendix, off) |
 | Layer | inside the data stream of an existing connection: AX.25 I frames (PID 0xF0) or a NET/ROM L4 circuit; binary frames between normal text; no own PID, no own port |
@@ -26,7 +26,7 @@ Verbindung, je ein UI-Frame (OPT 40). Kopf und Daten sind für alle lesbar, ein 
 Der Schlüssel je Stationspaar wird an beiden Stationen von Hand eingetragen und nie gesendet. Gesendet wird nur
 in Bursts, wenn der Kanal ruhig ist. Ab Werk aus (`prp_cfg.ui_enabled`).
 
-Neu in PRP-Admin (2.127.54, noch nicht veröffentlicht): **Logs holen** (GET_LOGS `files`/`fetch`, nur mit Login,
+Neu in PRP-Admin (2.127.44 bis 2.127.55, noch nicht veröffentlicht): **Logs holen** (GET_LOGS `files`/`fetch`, nur mit Login,
 Admin v2 und Recht `prp_log_dl`, Geheimnisse als `***`), **Zugangsport-Schutz mit Rückfall** (SET_CONFIG
 `confirm`/`pending`: ändert der Fern-Admin den Port seiner eigenen Verbindung, kommen die alten Werte ohne
 Bestätigung nach 300 s zurück), Freigabeliste für SET_CONFIG, Fern-Monitor nur mit Abo und Ende der
@@ -595,7 +595,7 @@ Further negotiation without a version:
 | 1.6 | 2.127.15 | log stream (OPT 28, keys 10–13), admin v2 (bit 5, parts, hash, CANCEL), signed admin requests (bit 7), state table corrected | older stations, by the negotiation above |
 | (no format change) | 2.127.32 ff. | login-required principle for admin ops, login refusals without challenge, limits for challenges | all |
 | (no format change) | 2.127.38 ff. | new admin ops `extproc_*` in sub-op 9 and 14 | older servers answer "not allowed" |
-| (no format change) | 2.127.42 ff. (up to 2.127.54, `feature/prp`, not yet released) | GET_LOGS `files`/`fetch` (log download, needs v2); SET_CONFIG `confirm`/`pending` and `guard` (access port rollback); allow list and more local-only fields for SET_CONFIG; remote monitor only with subscription, logout ends login services; own-station login pairing; OPT 40 UI datagrams (appendix B); sub-op 18 SHELL reserved (in work, off); OPT 29 reserved | older servers answer "not allowed" for new ops; an older client without `guard` gets "access port: confirmation required" for dangerous access port changes |
+| (no format change) | 2.127.44–2.127.55 (allowlist 44, log download 48, schema labels 49, access port fallback 50, monitor subscription 51, port form and own-station reflection 54, beacon list check 55; SET_USERDB source M and shell: no VER yet) | GET_LOGS `files`/`fetch` (log download, needs v2); SET_CONFIG `confirm`/`pending` and `guard` (access port rollback); allow list and more local-only fields for SET_CONFIG; remote monitor only with subscription, logout ends login services; own-station login pairing; OPT 40 UI datagrams (appendix B); sub-op 18 SHELL reserved (in work, off); OPT 29 reserved | older servers answer "not allowed" for new ops; an older client without `guard` gets "access port: confirmation required" for dangerous access port changes |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 

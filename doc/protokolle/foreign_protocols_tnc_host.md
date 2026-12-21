@@ -141,7 +141,7 @@ see frame bytes). Every ESC part of a line is checked.
 | T6 | TNC in command or terminal mode instead of KISS | With probe: log line; with auto-KISS: back to KISS; without start commands: WARNING "no frames will arrive" | – | `KISSSerial._tnc_probe` |
 | T7 | Way back into KISS failed (T2) | WARNING, no second try, the KISS start commands follow | – | `KISSSerial._tnc_probe` |
 | T8 | Line lost in operation (USB unplugged) | Device lost, restart; nothing more is written to the dead line (no KISS end command) | – | `KISSSerial._close_handle` |
-| T9 | Port cannot be opened after the window gave it back | Message that the port could not be opened again, then further attempts with the device backoff (if on) | `parm_dev_reconnect` (on) | `port_manager.return_port` |
+| T9 | Port cannot be opened after the window gave it back | Message `Port <n> could not be opened again. PoPT keeps trying with pauses if the device restart is on.` (key `t2e_term_return_failed`), then further attempts with the device backoff (if on) | `parm_dev_reconnect` (on) | `port_manager.return_port` |
 
 ## 6. Tested peers
 

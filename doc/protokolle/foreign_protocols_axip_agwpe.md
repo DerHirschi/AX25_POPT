@@ -96,7 +96,7 @@ The general port keys (TXD, PacLen, MaxFrame …) apply as for KISS.
 ### Compatibility
 
 - AGWPE, Soundmodem: **not tested**. Only tests with fakes.
-- Dire Wolf as AGW server: per DEV-TNC tested by DEV-Direwolf; no measurement record in this document yet.
+- Dire Wolf as AGW server: not measured yet (version and date to be asked from DEV-Direwolf); until then tested with a fake only.
 
 ## 3. References
 
