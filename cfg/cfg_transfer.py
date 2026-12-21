@@ -67,7 +67,7 @@ SECTIONS = OrderedDict([
     ('extproc',  ('ext_process',)),
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
-                  'shutdown_cfg')),
+                  'shutdown_cfg', 'guestbook')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.
@@ -627,6 +627,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
     # (N71); a foreign export must not start it (SECURITY>CONFIG-4)
     'security': (('own_call_guard', 'measure'),),
+    # guestbook: guests write into this node; a decision of the sysop, not of a foreign export (R35)
+    'guestbook': (('on',),),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 
@@ -1088,6 +1090,8 @@ def _write_section(cfg, name, new):
             cfg.set_rx_echo_cfg(value)          # normalized: one rule per port pair after a merge
         elif key == 'converse':
             cfg.set_converse_cfg(value)         # normalized (cfg/converse_cfg.py)
+        elif key == 'guestbook':
+            cfg.set_guestbook_cfg(value)        # normalized (cfg/guestbook_cfg.py)
         elif key == 'ft_cfg':
             cfg.set_ft_cfg(value)               # normalized (cfg/ft_cfg.py)
         elif key == 'cli_alias':
