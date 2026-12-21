@@ -107,6 +107,17 @@ def getNew_port_cfg():
         parm_dama_window_s      = 60.0,     # ... within this time (and must have answered us)
         parm_dama_lost_s        = 120.0,    # no frame for this long: back to CSMA / next master
         parm_dama_back_s        = 300.0,    # back to a more preferred master after this time
+        # DAMA master (PLAN_PROTOKOLL P11, ax25/ax25_ports/dama_master.py): off by default; when on, PoPT
+        # controls the stations on the channel - only with the consent of its users (KOORDINATION-9)
+        parm_dama_master        = False,
+        parm_dama_tout_s        = 1.0,      # silence after a poll before the next user (TNN DAMA-Tout)
+        parm_dama_max_prio      = 15,       # longest poll interval of an idle user, s
+        parm_dama_idle_after_s  = 600.0,    # no data both ways for this long ...
+        parm_dama_idle_poll_s   = 60.0,     # ... then polled only every 60 s
+        parm_dama_pause_every_s = 30.0,     # silent window for new connects (0 = none)
+        parm_dama_n2            = 10,       # polls without answer -> link dropped
+        parm_dama_max_poll_violations = 0,  # users polling by themselves: 0 = only count
+        parm_dama_mc_rotation   = True,     # multi connect: one link per station and round
     )
 
 #######################################
