@@ -173,6 +173,7 @@ def getNew_BBS_cfg():
         local_theme     = ['TEST'],                     # Local Bulletin Theme
         local_dist      = ['LOCAL', 'LOKAL', 'HOME'],   # Local Distributor - Default ['<OWN-BBS-CALL>']
         web_bl_dist     = [],           # distributors web users may write bulletins to; empty = none (DEV-BBS)
+        guest_sp_sysop  = False,        # a guest without login may send one SP to the sysop (DEV-BBS); default off
         block_bbs       = [],           # Global BBS/Recipient Rejecting
         block_call      = [],           # Global Call/Topic Rejecting
         pn_auto_path    = 1,            # Find BBS to FWD

@@ -327,6 +327,18 @@ class ImportNeverSwitchedOnTest(unittest.TestCase):
             T._never_switched_on(None, new, path)
         self.assertFalse(new['mail_beacon'][0]['enabled'])
 
+    def test_guest_sp_sysop(self):
+        # BBS>CONFIG-4: a guest without login writing to the sysop is a decision of this sysop
+        from cfg.default_config import getNew_BBS_cfg
+        self.assertIs(getNew_BBS_cfg()['guest_sp_sysop'], False)
+        for local, file_value, expected in ((False, True, False), ({}, True, False), (True, True, True),
+                                            (True, False, False)):
+            old = local if isinstance(local, dict) else {'guest_sp_sysop': local}
+            new = {'guest_sp_sysop': file_value, 'user': 'MD1BBS'}
+            for path in T.IMPORT_NEVER_SWITCHED_ON['bbs_main']:
+                T._never_switched_on(old, new, path)
+            self.assertEqual((new['guest_sp_sysop'], new['user']), (expected, 'MD1BBS'), (local, file_value))
+
     def test_dama_switches_only_locally(self):
         # KOORDINATION>PLAN-PROTOKOLL (DAMA): an import never makes PoPT a DAMA master or slave
         old = {0: {'parm_dama_master': True, 'parm_dama_slave_mode': 'off'},

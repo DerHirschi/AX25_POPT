@@ -203,6 +203,9 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Sicherheit: Ein Telnet-Gast ohne Login kann an der Box keine Nachricht mehr anlegen (S, SP, SB, SR);
+  er bekommt 'Login first', wie bei FBB. Einzige Ausnahme, ab Werk aus (Schalter guest_sp_sysop): eine
+  persönliche Nachricht an den Sysop dieser Box, nur lokal, mit '[unverified]' vor dem Betreff.
 - BBS: An der Box gibt es jetzt 'L' und 'S' wie bei FBB. L listet die eigenen persönlichen Mails und die
   Bulletins seit dem letzten L. 'S <ziel>' schickt eine persönliche Mail, wenn das Ziel ein Rufzeichen ist
   (es enthält eine Ziffer), sonst ein Bulletin. L braucht das Recht für LL, S das für SP bzw. SB.
