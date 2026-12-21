@@ -215,7 +215,7 @@ class AX25DigiConnection:
                 return False
             self._rx_port.connections[str(self._rx_conn_uid)] = self._rx_conn
             self._port_handler.connection_manager.insert_new_connection_PH(self._rx_conn, is_service=True)
-            if getattr(self._rx_conn, '_digi_rx', False):
+            if getattr(self._rx_conn, '_digi_rx', False) is True:
                 self._rx_conn.accept_digi_rx()      # logbook 'Connected fm' with the service channel
             self._state = 3
             logger.debug(f"{self._tag}linked")

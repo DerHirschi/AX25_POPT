@@ -72,6 +72,8 @@ class AX25Conn:
     app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
     modulo = 8      # 8 or 128 (EAX.25, set when SABME/UA establish the link); class default for light subclasses
     _eax_sent = False       # last connect request was SABME (P3c/P3d)
+    _own_link_reset = False     # S2 after our SABM(E) on FRMR: UA goes back to the session (link_reset_own)
+    _digi_rx = False            # caller's link of a digi, not yet joined (ax25Digi, accept_digi_rx)
     _eax_tries = 0          # SABME sent on this connection
     _eax_fallen = False     # eax_mode 'try' fell back to SABM
     eax_request = False     # onward link of a digi whose caller used SABME (P3f): 'accept' calls like 'try'
@@ -634,7 +636,10 @@ class AX25Conn:
             2.4.4.3 and 2.2 SDL 'FRMR received' in connected/timer recovery: establish data link; TNN answers
             SABM(E) in its frame reject state with UA, 'LINK RESET from', the session stays). The modulus stays;
             unacknowledged frames go out again from N(S) 0 after the UA (as link_reset_by_peer); the session is
-            not set up again (no accept, no C text): S2 knows it by _own_link_reset. """
+            not set up again (no accept, no C text): S2 knows it by _own_link_reset.
+            frmr_info: decoded FRMR field for the log line; None: the one handle_rx kept (_rx_frmr_info) """
+        if frmr_info is None:
+            frmr_info = self.__dict__.get('_rx_frmr_info')
         unacked = list(self.tx_buf_unACK.values())
         self.tx_buf_2send = [f for f in self.tx_buf_2send if f.ctl_byte.flag not in ('I', 'XID')]
         for frame in reversed(unacked):

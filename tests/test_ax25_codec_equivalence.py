@@ -80,7 +80,20 @@ def _xid_intended(res_legacy, res_live):
         assert a['payload'] == b'' and not a['ctl_info'], a
         a = dict(a, ctl_info=b['ctl_info'], payload=b['payload'], payload_len=b['payload_len'])
         return (a, res_legacy[1])
-    return res_legacy
+    return _frmr_intended(res_legacy, res_live)
+
+
+def _frmr_intended(res_legacy, res_live):
+    """ Intended change (live report 21.12., DEV-AX25/berichte/BEFUND_EAX_XID_FRMR_TNN.md): the monitor text of
+        FRMR. Legacy read 3 octets as control/PID/data and logged a WARNING 'FRMR received with invalid I-field
+        length N' for any other length (EAX.25 sends 5); live reads 3 or 5 octets (decode_frmr_info) and writes
+        one line naming the rejected frame, V(S)/V(R) and W/X/Y/Z, with no WARNING. Everything else stays equal. """
+    a, lines = res_legacy
+    lines = [ln for ln in lines if not (ln[0] == 'WARNING' and ln[1].startswith('FRMR received with invalid'))]
+    b = res_live[0]
+    if isinstance(a, dict) and isinstance(b, dict) and a.get('ctl_flag') == 'FRMR' and b.get('ctl_flag') == 'FRMR':
+        a = dict(a, payload=b['payload'], payload_len=b['payload_len'])
+    return (a, lines)
 
 
 def _encode(module, conf, flag, pf, cmd, pid, payload, nr, ns, digi):

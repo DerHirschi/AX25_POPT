@@ -86,7 +86,8 @@ class DefaultStat(object):
         """ EAX.25: like SABM, but the link runs modulo 128. eax_mode 'off': ignored as before """
         if not self._eax_accepted():
             return
-        if self.stat_index >= 5 or (self.stat_index == 2 and getattr(self._ax25conn, '_own_link_reset', False)):
+        if self.stat_index >= 5 or (self.stat_index == 2
+                                    and getattr(self._ax25conn, '_own_link_reset', False) is True):
             self._ax25conn._own_link_reset = False
             self._link_reset(128)
             return
@@ -153,7 +154,7 @@ class DefaultStat(object):
         if self.stat_index >= 5:
             # connected (S5-S16): link reset, not DISC (AX.25 2.0 / 2.2 SDL; TNN in its frame reject state takes
             # SABM(E) and keeps the session). Before: DISC, the session was gone (live report 21.12.)
-            self._ax25conn.link_reset_own(getattr(self._ax25conn, '_rx_frmr_info', None))
+            self._ax25conn.link_reset_own()
             self._change_state(2)
             return
         if self.stat_index:
@@ -244,7 +245,7 @@ class S1Frei(DefaultStat):  # INIT RX
         self._rx_SABM()
 
     def _rx_SABM(self):
-        if not getattr(self._ax25conn, '_digi_rx', False):
+        if getattr(self._ax25conn, '_digi_rx', False) is not True:
             # the caller's link of a digi: channel and announcement when the digi joins it (accept_digi_rx)
             self._ax25conn.insert_new_connection()
             self._ax25conn.accept_connection()
@@ -334,7 +335,7 @@ class S2Aufbau(DefaultStat):  # INIT TX
         pass
 
     def _own_reset(self) -> bool:
-        return bool(getattr(self._ax25conn, '_own_link_reset', False))
+        return getattr(self._ax25conn, '_own_link_reset', False) is True
 
     def _rx_SABM(self):
         if self._own_reset():
