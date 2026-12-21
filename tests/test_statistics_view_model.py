@@ -7,7 +7,7 @@ from core.statistics.hub import StatisticsHub
 from core.statistics.provider import StatProvider
 from core.statistics.types import MetricDef, PanelDef, TableDef, ColumnDef, ViewDef
 from gui.plots.statistic import model as m
-from gui.plots.statistic.model import OVERVIEW, StatViewModel
+from gui.plots.statistic.model import AUDIT, OVERVIEW, StatViewModel
 
 NOW = datetime(2026, 12, 19, 12, 0, 0).timestamp()
 H = 3600.0
@@ -74,9 +74,9 @@ class TestNavigation(unittest.TestCase):
     def test_nav_overview_first_unavailable_greyed(self):
         vm, _, _ = _model()
         nav = vm.nav()
-        self.assertEqual([n['id'] for n in nav], [OVERVIEW, 'ports', 'routing'])
-        self.assertEqual([v['id'] for v in nav[1]['views']], ['traffic', 'profile', 'rtt'])
-        self.assertEqual((nav[2]['available'], nav[2]['reason'], nav[2]['views']),
+        self.assertEqual([n['id'] for n in nav], [OVERVIEW, AUDIT, 'ports', 'routing'])
+        self.assertEqual([v['id'] for v in nav[2]['views']], ['traffic', 'profile', 'rtt'])
+        self.assertEqual((nav[3]['available'], nav[3]['reason'], nav[3]['views']),
                          (False, 'stat_no_routing', []))
 
     def test_select_first_view_and_unknown(self):

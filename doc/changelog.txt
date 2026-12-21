@@ -1,12 +1,22 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Statistikfenster: neuer Bereich „Ereignisse“ direkt unter der Übersicht. Er zeigt die Ereignisse und
+  Warnungen aller Bereiche in einer Zeitleiste, heute vor allem Routing (Link ausgefallen und wieder da,
+  Laufzeit-Timeout) und Security (Sperren, Alarme). Filter nach Schwere (ab Werk Alarm und Warnung, Info lässt
+  sich zuschalten), nach Bereichen und mit Suchtext. Oben Kacheln mit Alarmen, Warnungen, ausgefallenen
+  Links und offenen Security-Hinweisen, darunter Ereignisse je Stunde als Balken und die Liste, neueste
+  zuerst. Der Bereich zeigt nur; Hinweise quittieren und Sperren aufheben geht weiter im Security Center.
 - Stationstexte nach Zeitplan und je Port: C-, Bye-, Info-, Langinfo- und News-Text einer eigenen Station
   können Varianten haben (Dateien <Call>.<Variante>.ctx usw.). Welche gilt, bestimmt ein Zeitplan (z. B.
   nachts kurz), der Einstiegsport oder ein von Hand gesetzter Zustand. Ein Port kann ganz ohne C-Text sein.
   Der Port-Text ersetzt den Text, wahlweise wird er angehängt (wie bei TNN). Ohne Einstellung bleibt alles wie
   vorher. Die Variantendateien gehen bei Export und Import mit. Neuer Sysop-Befehl TEXT (zeigt die Wahl,
   TEXT VAR <Name>|AUTO schaltet um), nach SYS oder mit dem Recht station_text, das ab Werk niemand hat.
+- Einstellungen › Stationen: neuer Reiter „Textvarianten“ je Station. Dort legt man Varianten an (Texte je
+  Textart), stellt je Port den C-Text ein (normal, Variante oder kein C-Text), wählt „ersetzen“ oder „anhängen“
+  und pflegt den Zeitplan. Eine Vorschau zeigt, welcher Text bei welchem Port, welcher Uhrzeit und welcher von
+  Hand gesetzten Variante gilt und warum. Gespeichert und gelöscht wird erst mit dem Speichern der Station.
 - Systemprofile fremder Software (erster Schritt): PoPT liest Eigenheiten anderer Knoten- und Box-Software aus
   Textdateien in cfg/sysprofile/ statt aus festen Werten im Code. Dabei sind Profile für BPQ und PoPT selbst.
   Der BPQ-Login (Befehl, Antwortform, Erfolgstext) kommt jetzt aus dem Profil, das Verhalten bleibt gleich.
@@ -22,6 +32,18 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: MAIL-Bake: Datum und Uhrzeit ($d, $T) stehen jetzt in UTC wie bei FBB. Hinweise der Box an den
+  eigenen Sysop (z. B. neue Benutzeranmeldung) nennen ihn nicht mehr in der Liste „Messages for“.
+- BBS: Eigene BIDs sind jetzt netzweit eindeutig und höchstens 12 Zeichen lang. Neue Form: Zähler zur Basis 36 mit
+  einem Buchstaben vorn, dann das BBS-Rufzeichen (z. B. A0001KMD4BBS). Sie kann nie mit einer alten BID
+  (000123MD4BBS) zusammenfallen. Der Zähler hängt nicht mehr an der Mail-Nummer und wird vor jeder Vergabe gegen
+  alle bekannten BIDs geprüft, eigene wie fremde. Behebt die 13-stelligen BIDs ab Mail 1 000 000. Vorhandene Mails
+  und BIDs bleiben unverändert. Fremde BIDs bleiben bekannt, auch wenn die Mail gelöscht ist.
+- BBS: Statusübersicht. FWDINFO STATUS [ALL|<Rufzeichen>] zeigt je Forward-Partner Zustand, Queue PN/BL, letzten und
+  nächsten Forward und Fehler; FWDINFO ohne Parameter bleibt wie bisher. Der Sysop sieht zusätzlich Hold, Fehlergrund
+  und die letzten Ereignisse. Für den Seitenrahmen gibt es dieselbe Übersicht mit den Sysop-Aktionen „Forward jetzt“,
+  „Forward sofort sperren“ und „Sperre aufheben“. Die Sperre hält nur den ausgehenden Forward an und gilt bis zur
+  Freigabe oder zum Neustart.
 - BBS: passiver Forward (Einstellungen › Passiver Forward). Die BBS hört FBB-Forward zwischen zwei
   eingetragenen Stationen auf einem KISS-Port oder am AXIP-Port des eigenen MCast-Servers mit (andere AXIP-
   und Telnet-Ports nie) und übernimmt vollständige Mails für sich: private Mail an
@@ -698,7 +720,8 @@ Neu:
     Meldung nennt die Felder.
   - Die Maske liest und schreibt nie die eigene Konfiguration.
   - Ebenso mit Maske: Digipeater (digi_cfg), Allgemein (gui_main_parm, unit_cfg, log_cfg, shutdown_cfg,
-    guestbook; fehlende Teile werden beim Öffnen geladen) und Baken (beacon_tasks). Bei den Baken lassen sich
+    guestbook; fehlende Teile werden beim Öffnen geladen; ohne die Gruppen Darstellung und Farben, die nur den
+    Bildschirm der Station selbst betreffen) und Baken (beacon_tasks). Bei den Baken lassen sich
     nur bestehende Baken ändern, neue und gelöschte gehen weiter über den Editor; die Textdatei bleibt eine
     Sache der Station selbst. Stationen sind fern ganz gesperrt und haben keine Maske.
 - PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen
@@ -1006,6 +1029,14 @@ Fixes:
   die Stationskennung (wie bei TNN).
 - Port-Fenster (EAX.25 / DAMA) und Mesh-Chat: Ein geleerter Hinweis zeigte noch ein einsames „○“, zum Beispiel über
   „Expertenwerte zeigen“. Ohne Hinweistext bleibt die Zeile jetzt leer.
+- PRP-Admin: Die Anmeldung von einer eigenen Station auf eine andere eigene Station derselben PoPT-Instanz
+  scheiterte immer. Die Reflexionssperre hielt die Challenge des eigenen Servers für eine zurückgespiegelte, und
+  jeder Versuch zählte als Fehlanmeldung gegen 127.0.0.1. Jetzt gilt:
+  - Direkt verbunden klappt die Anmeldung. Beantwortet wird nur eine Challenge, die nachweisbar auf der
+    Gegenverbindung genau dieser Verbindung ausgegeben wurde.
+  - Über einen fremden Node bleibt sie gesperrt; das Admin-Fenster sagt „bitte direkt verbinden“. Dabei gibt es
+    keine Fehlanmeldung und keine Wartezeit, aber einen Hinweis im Security-Fenster.
+  - Eine echte Reflexion bleibt gesperrt und zählt wie bisher als Fehlanmeldung.
 - Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
   bis das Routing nach dem Löschen oder Umstellen der Node-Station anhält, blieb ein SABM über das Node-Rufzeichen
   (Routing-Digi und L2→NET/ROM-Übergang) unbeantwortet, und jeder Versuch schrieb einen ERROR „No Station Config“

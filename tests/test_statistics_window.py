@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from core.statistics.hub import StatisticsHub
 from core.statistics.provider import StatProvider
 from core.statistics.types import MetricDef, PanelDef, Series, SeriesSet, Table, TableDef, ColumnDef, ViewDef, Kpi
-from gui.plots.statistic.model import OVERVIEW
+from gui.plots.statistic.model import AUDIT, OVERVIEW
 
 
 class _Prov(StatProvider):
@@ -115,7 +115,7 @@ class TestStatWindow(unittest.TestCase):
 
     def test_navigation_and_unavailable_area(self):
         nav = self.win._nav
-        self.assertEqual(nav.get_children(''), (OVERVIEW, 'ports', 'routing'))   # 'aprs' has no views: hidden
+        self.assertEqual(nav.get_children(''), (OVERVIEW, AUDIT, 'ports', 'routing'))   # 'aprs' has no views: hidden
         self.assertIn('off', nav.item('routing', 'tags'))
         nav.selection_set('routing')
         self.root.update()

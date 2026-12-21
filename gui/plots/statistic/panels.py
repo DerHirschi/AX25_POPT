@@ -7,6 +7,7 @@
     TablePanel   sortable table (gui/routing/common.SortableTree) with row menu (copy rows)
     KpiTiles     dashboard tiles: value, unit, change against the comparison period
     EventsPanel  events of all providers
+    AuditPanel   audit area list (PRIO 71): time, severity, area, event, entity; at most LIST_MAX rows
     Theme like gui/routing/tab_stats._apply_theme (DEV-GUI): background, text, grid and series colours.
 """
 import tkinter as tk
@@ -19,6 +20,7 @@ from matplotlib.ticker import MaxNLocator
 from matplotlib.widgets import SpanSelector
 
 from cfg.logger_config import logger
+from core.statistics.audit import LIST_MAX, event_text, severity
 from gui import FigureCanvasTkAgg
 from gui.plots.compact_toolbar import CompactToolbar
 from gui.plots.statistic import fmt
@@ -236,8 +238,11 @@ class ChartPanel(ttk.Frame, _Themed):
             ys = [[v or 0.0 for v in row] for row in conv]
             keep = [i for i, row in enumerate(ys) if any(row)]          # colours by shown series: no repeats
             if keep:
-                ax.stackplot(xs, *[ys[i] for i in keep], labels=[names[i] for i in keep],
-                             colors=[self.colors[j % len(self.colors)] for j in range(len(keep))], alpha=0.85)
+                fixed = self._opt('colors') or {}     # {metric id: palette name}, e.g. severities
+                colors = [self.palette.get(fixed.get(refs[i], ''), self.colors[j % len(self.colors)])
+                          for j, i in enumerate(keep)]
+                ax.stackplot(xs, *[ys[i] for i in keep], labels=[names[i] for i in keep], colors=colors,
+                             alpha=0.85)
             else:                           # only zeros: a zero line (stackplot without series raises)
                 ax.plot(xs, [0.0] * n, color=self.colors[0], linewidth=0.8)
         elif ptype == 'bar' and len(refs) > 1:
@@ -580,3 +585,41 @@ class EventsPanel(ttk.Frame):
             rows.append((idx, [datetime.fromtimestamp(ev.ts).strftime('%d.%m.%Y %H:%M'),
                                (area_titles or {}).get(pid, pid), text], SEVERITY_TAG.get(ev.severity, ())))
         self.tree.set_rows(rows[:200])
+
+
+class AuditPanel(ttk.Frame):
+    """ audit area list: newest first, rows coloured by severity; hint when the filter hides rows """
+
+    def __init__(self, master, tr, height=14):
+        super().__init__(master)
+        self._tr = tr
+        self.tree = SortableTree(self, [('time', tr('stat_win_ev_time'), 130),
+                                        ('severity', tr('stat_audit_c_severity'), 80),
+                                        ('area', tr('stat_win_ev_area'), 110),
+                                        ('text', tr('stat_win_ev_text'), 460),
+                                        ('entity', tr('stat_audit_c_entity'), 110)],
+                                 height=height, translate=False)
+        self.tree.pack(fill=tk.BOTH, expand=True)
+        self.tree.row_menu([('copy_rows', 'rm_copy_rows')])
+        self.hint = ttk.Label(self, text='', anchor=tk.W)
+        self.hint.pack(fill=tk.X)
+        self.shown = 0
+
+    def set_data(self, events, area_titles=None, total=None):
+        """ events: [(provider id, Event)] newest first (filtered); total: events in the period """
+        rows = []
+        for idx, (pid, ev) in enumerate((events or [])[:LIST_MAX]):
+            sev = severity(ev)
+            rows.append((idx, [datetime.fromtimestamp(ev.ts).strftime('%d.%m.%Y %H:%M:%S'),
+                               self._tr(f'stat_audit_sev_{sev}'), (area_titles or {}).get(pid, pid),
+                               event_text(ev, self._tr), str(ev.entity_id or '')], SEVERITY_TAG.get(sev, ())))
+        self.tree.set_rows(rows)
+        self.shown = len(rows)
+        count = len(events or [])
+        if count > LIST_MAX:
+            text = self._tr('stat_audit_more').format(count - LIST_MAX)
+        elif total is not None:
+            text = self._tr('stat_audit_count').format(count, total)
+        else:
+            text = ''
+        self.hint.configure(text=text)

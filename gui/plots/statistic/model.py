@@ -13,10 +13,13 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Callable, List, Optional
 
+from core.statistics.audit import AUDIT_SEVERITIES, DEFAULT_SEVERITIES
 from core.statistics.periods import PERIODS, period
 from core.statistics.types import Query
 
 OVERVIEW = 'overview'                       # dashboard area (hub: kpis + events of all providers)
+AUDIT = 'audit'                             # events area (PRIO 71: events of all providers, filters)
+FIXED_AREAS = (OVERVIEW, AUDIT)             # areas of the window itself, not of a provider
 PERIOD_NAMES = tuple(PERIODS) + ('all',)
 RESOLUTIONS = ('auto', 'minute', 'hour', 'day')
 COMPARE_MODES = ('', 'prev', 'year')        # off | period before | same period a year before
@@ -56,10 +59,14 @@ class StatViewModel:
         self.compare = ''
         self._entities = {}                 # (provider id, entity type) -> [entity ids] (missing: all)
         self._history = []                  # previous (period_name, start, end)
+        self.ev_severities = set(DEFAULT_SEVERITIES)    # audit area filters (no new hub request)
+        self.ev_areas = None                # provider ids, None = all
+        self.ev_text = ''
 
     # ---------------------------------------------------------------- listeners
     def subscribe(self, fnc):
-        """ fnc(what) after every change; what: 'range' 'resolution' 'view' 'entities' 'compare' """
+        """ fnc(what) after every change; what: 'range' 'resolution' 'view' 'entities' 'compare'
+        'filter' (audit area: shown rows only, the data stays) """
         self._listeners.append(fnc)
 
     def _changed(self, what):
@@ -75,7 +82,8 @@ class StatViewModel:
     def nav(self) -> list:
         """ [{id, title_key, available, reason, views: [{id, title_key}]}], overview first """
         out = [{'id': OVERVIEW, 'title_key': 'stat_area_overview', 'available': True, 'reason': '',
-                'views': []}]
+                'views': []},
+               {'id': AUDIT, 'title_key': 'stat_area_audit', 'available': True, 'reason': '', 'views': []}]
         for info in self._hub.providers():
             views = []
             if info['available']:
@@ -90,8 +98,8 @@ class StatViewModel:
         self._describe = {}
 
     def select(self, area: str, view_id: str = ''):
-        """ area = OVERVIEW or a provider id; view_id '' = first view of the area """
-        if area != OVERVIEW:
+        """ area = OVERVIEW, AUDIT or a provider id; view_id '' = first view of the area """
+        if area not in FIXED_AREAS:
             if not any(i['id'] == area and i['available'] for i in self._hub.providers()):
                 return False
             views = self.describe(area).get('views', [])
@@ -109,8 +117,8 @@ class StatViewModel:
         return True
 
     def panels(self) -> list:
-        """ panel dicts (PanelDef.to_dict()) of the open view; [] for the overview """
-        if self.area == OVERVIEW:
+        """ panel dicts (PanelDef.to_dict()) of the open view; [] for the overview and the audit area """
+        if self.area in FIXED_AREAS:
             return []
         for view in self.describe(self.area).get('views', []):
             if view['id'] == self.view_id:
@@ -120,7 +128,7 @@ class StatViewModel:
     def entity_type(self):
         """ entity type of the open view (first metric or table of its non-kpi panels that has one),
         None: no selection """
-        desc = self.describe(self.area) if self.area != OVERVIEW else {}
+        desc = self.describe(self.area) if self.area not in FIXED_AREAS else {}
         defs = {m['id']: m for m in desc.get('metrics', [])}
         defs.update({t['id']: t for t in desc.get('tables', [])})
         for panel in self.panels():
@@ -250,9 +258,29 @@ class StatViewModel:
             return year_back(self.start), year_back(self.end)
         return None
 
+    # ---------------------------------------------------------------- audit filters
+    def set_event_filter(self, severities=None, area_ids=..., text=None):
+        """ audit area: severities (iterable of AUDIT_SEVERITIES), area_ids (None = all, ... = unchanged),
+        text (search); only changed parts count """
+        changed = False
+        if severities is not None:
+            sev = {s for s in severities if s in AUDIT_SEVERITIES}
+            if sev != self.ev_severities:
+                self.ev_severities, changed = sev, True
+        if area_ids is not ...:
+            areas = None if area_ids is None else {str(a) for a in area_ids}
+            if areas != self.ev_areas:
+                self.ev_areas, changed = areas, True
+        if text is not None and text != self.ev_text:
+            self.ev_text, changed = text, True
+        if changed:
+            self._changed('filter')
+
     # ---------------------------------------------------------------- requests
     def requests(self) -> List[PanelRequest]:
         """ hub requests of the open view (comparison requests after the normal ones) """
+        if self.area == AUDIT:              # one request; filters work on its result (no comparison)
+            return [PanelRequest(-1, 'audit', '', {'start': self.start, 'end': self.end})]
         if self.area == OVERVIEW:
             out = [PanelRequest(-1, 'kpis', '', {'start': self.start, 'end': self.end}),
                    PanelRequest(-1, 'events', '', {'start': self.start, 'end': self.end})]
