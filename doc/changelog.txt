@@ -683,6 +683,9 @@ Fixes:
   vorher verloren, weil der Empfänger noch fehlte. Die Anmeldung am APRS-IS-Server bremst den Start dabei nicht.
 - Pipe-Tool: PoPT startet jetzt auch ohne das Paket pyserial. Nur eine Pipe mit seriellem Gerät braucht es; fehlt es,
   meldet die Pipe das im Log ("pyserial not installed") statt den Start abzubrechen.
+- Rechte, Sicherheit: Ein Telnet-Gast (Rufzeichen nur behauptet) bekommt Sysop-Funktionen nie über ein Recht,
+  auch dann nicht, wenn routing_sysop in der Stufe telnet_guest angekreuzt ist. Alle Sysop-Prüfungen der CLI
+  laufen über eine Stelle; ein Fehler bei der Prüfung heißt „kein Zugriff“.
 - PRP-Admin (Sicherheit): Die Adresse einer Pipe (TCP-Ziel/-Bind-Adresse oder serielles Gerät) und der Text,
   den die Pipe beim Start sendet, ließen sich aus der Ferne ändern; die Sperre prüfte einen ungenutzten Schlüssel.
   Ebenso offen waren die Einstellungen von TNC2-EMU-Ports (TCP-Adresse, pty, serielles Gerät, Funkport), die
