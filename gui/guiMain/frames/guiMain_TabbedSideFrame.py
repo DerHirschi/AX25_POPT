@@ -966,8 +966,10 @@ class SideTabbedFrame:
         # self._main_win.open_be_tracer_win()
 
     def _tracer_send(self):
-        port_handler = self._root_class.get_PH_mainGUI()
-        port_handler.get_aprs_ais().tracer_sendit()
+        ais = self._root_class.get_PH_mainGUI().get_aprs_ais()
+        if ais is None:         # APRS init failed (DEV-Core STARTREIHENFOLGE P4): nothing to send
+            return
+        ais.tracer_sendit()
 
     # MH
 
@@ -1142,8 +1144,10 @@ class SideTabbedFrame:
         # self._update_trace_tree()
 
     def _format_trace_tree_data(self):
-        port_handler = self._root_class.get_PH_mainGUI()
-        traces: dict = dict(port_handler.get_aprs_ais().tracer_traces_get())
+        ais = self._root_class.get_PH_mainGUI().get_aprs_ais()
+        if ais is None:         # APRS init failed (DEV-Core STARTREIHENFOLGE P4): no traces
+            return
+        traces: dict = dict(ais.tracer_traces_get())
         change_key = traces_change_key(traces)
         if self._trace_tree_data_old != change_key:
             self._trace_tree_data_old = change_key

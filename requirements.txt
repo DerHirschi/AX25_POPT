@@ -6,7 +6,7 @@ matplotlib>=3.7.1
 networkx~=3.1
 pillow>=12.1.1
 tkintermapview~=1.29
-requests~=2.32.3
+requests>=2.32.3
 
 # Optional, not installed by default (remove the '#' to install):
 # Google voice for speech output (online, sends the spoken text to Google; the local system voice is the default)
@@ -15,6 +15,8 @@ requests~=2.32.3
 # playsound3>=3.2.8
 # Meshtastic port type: see requirements-meshtastic.txt (GPL-3.0, never bundle it)
 # meshtastic>=2.3
+# Raspberry Pi GPIO (GPIO actions on a Pi; the distribution package python3-libgpiod also works)
+# gpiod
 # MySQL database backend
 # mysql-connector-python~=8.1.0
 # MQTT client (mqtt_client/): optional, not connected to PoPT yet

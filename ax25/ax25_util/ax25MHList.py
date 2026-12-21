@@ -71,6 +71,10 @@ def base_call(call: str) -> str:
 _MUTABLE_ATTS = ('to_calls', 'route', 'all_routes')
 
 
+# upper limits of the whole-number alarm settings (same as cfg/schema/mh.py)
+ALARM_INT_MAX = {'parm_distance_alarm': 20000, 'parm_lastseen_alarm': 3650, 'parm_alarm_auto_reset_min': 1440}
+
+
 class MyHeard:
     """
     The class attributes are the defaults (and the attribute list used by the
@@ -352,13 +356,13 @@ class MHList:
 
     def set_alarm_cfg(self, cfg: dict) -> bool:
         """ Sets the given keys of get_alarm_cfg(). Distances in km, days as whole numbers >= 0
-        (0 = off), ports 0..9. Invalid values -> False, nothing changed. """
+        (0 = off), ports 0..9; upper limits as in cfg/schema/mh.py. Invalid values -> False, nothing changed. """
         new = self.get_alarm_cfg()
         try:
-            for key in ('parm_distance_alarm', 'parm_lastseen_alarm', 'parm_alarm_auto_reset_min'):
+            for key, top in ALARM_INT_MAX.items():
                 if key in cfg:
                     val = int(cfg[key])
-                    if val < 0:
+                    if not 0 <= val <= top:
                         return False
                     new[key] = val
             for key in ('parm_new_call_alarm', 'parm_distance_direct_only'):
@@ -806,6 +810,17 @@ class MHList:
         """ proto_flags() of a call (first port that has it if port_id == -1), None if not heard """
         ent = self.mh_get_data_fm_call(call_str, port_id)
         return self.proto_flags(ent) if ent else None
+
+    def heard_calls_by_port(self, since: datetime) -> dict:
+        """ {port_id: calls (with SSID) heard at or after `since`}; ports without such a call are left out.
+        Same rules as heard_calls_since. Statistics table port_kinds (radio / IP ports). """
+        out = {}
+        for port_id, port_db in list(self._MH_db.items()):
+            calls = {call for call, ent in list(port_db.items())
+                     if isinstance(getattr(ent, 'last_seen', None), datetime) and ent.last_seen >= since}
+            if calls:
+                out[port_id] = calls
+        return out
 
     def heard_calls_since(self, since: datetime) -> set:
         """ Calls (with SSID) heard on any port at or after `since` (last heard time). Only the last time is

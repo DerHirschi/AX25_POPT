@@ -9,11 +9,14 @@
     Written from the port RX threads and the APRS-IS thread, read by the GUI (copy once per second) and the
     statistics provider: one lock, bounded memory, add_*() never raise into the RX path.
 """
+import logging
 import threading
 import time
 from collections import Counter, deque
 
 from ax25aprs.aprs_mon_filter import pack_source, pack_type
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 
 MINUTES_KEPT = 60
 DUPE_WINDOW_S = 30
@@ -118,8 +121,15 @@ class APRSmonStats:
                         bucket.dupes += 1
                 _bounded(self._total.stations)
                 _bounded(self._total.digis)
-        except Exception:   # noqa: BLE001 - a counter must not disturb the RX thread
-            pass
+        except Exception as ex:     # noqa: BLE001 - a counter must not disturb the RX thread
+            self._counter_failed('add_packet', ex)
+
+    @staticmethod
+    def _counter_failed(name: str, ex: Exception):
+        """ AP-10 B11: a programming error must not stay silent - one ERROR line per minute and method
+        (with traceback), the statistics go on counting """
+        log_throttled(logger, logging.ERROR, ('aprs_mon_stats', name),
+                      f"APRS monitor statistics: {name} failed, value not counted: {ex!r}", exc_info=True)
 
     def _is_dupe(self, key, now) -> bool:
         if now >= self._dupe_purge:
@@ -136,8 +146,8 @@ class APRSmonStats:
             with self._lock:
                 for bucket in (self._bucket(now), self._total):
                     (bucket.igate if part == 'igate' else bucket.digi)[str(code)] += 1
-        except Exception:   # noqa: BLE001
-            pass
+        except Exception as ex:     # noqa: BLE001 - called from the digi/IGate decision path
+            self._counter_failed('add_decision', ex)
 
     def add_parse_error(self, raw, error, port_id='', pid_hex=None):
         """ frames that are no APRS at all (see is_aprs_candidate) are ignored """
@@ -150,8 +160,8 @@ class APRSmonStats:
                                            'error': str(error or '')[:200]})
                 for bucket in (self._bucket(now), self._total):
                     bucket.parse_errors += 1
-        except Exception:   # noqa: BLE001
-            pass
+        except Exception as ex:     # noqa: BLE001 - called from the RX path of the ports
+            self._counter_failed('add_parse_error', ex)
 
     # ---------------------------------------------------------------- readers
     def parse_errors(self) -> list:

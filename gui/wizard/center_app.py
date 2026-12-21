@@ -28,7 +28,9 @@ ASSISTANTS = (
     ('port', 'wz_pw_title', 'wz_sc_port_help', 'port'),
     ('beacon', 'wz_bw_title', 'wz_sc_beacon_help', 'beacon'),
     ('aprs', 'wz_aw_title', 'wz_sc_aprs_help', 'aprs'),
+    ('node', 'wz_rn_title', 'wz_sc_node_help', 'network'),
     ('netrom', 'wz_nl_title', 'wz_sc_netrom_help', 'network'),
+    ('converse', 'wz_cw_title', 'wz_sc_converse_help', 'converse'),
 )
 
 _OPEN = {}
@@ -44,6 +46,12 @@ def _open_assistant(main_gui, name):
     if name == 'aprs':
         from gui.wizard.aprs_app import open_aprs_wizard
         return open_aprs_wizard(main_gui)
+    if name == 'node':
+        from gui.wizard.node_app import open_node_wizard
+        return open_node_wizard(main_gui)
+    if name == 'converse':
+        from gui.wizard.converse_app import open_converse_wizard
+        return open_converse_wizard(main_gui)
     if name == 'netrom':
         from gui.wizard.netrom_app import open_netrom_wizard
         return open_netrom_wizard(main_gui)

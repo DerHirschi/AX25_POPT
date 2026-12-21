@@ -257,18 +257,22 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
     return errors, warnings, info
 
 
-def prepare_instance(cfg: dict, data_path: Optional[str] = None) -> Tuple[dict, List[str]]:
+def prepare_instance(cfg: dict, data_path: Optional[str] = None, port_cfg=None) -> Tuple[dict, List[str]]:
     """ Before build_spec (core takes over a checked config): in conf_mode 'popt' write the
         generated conf and return a copy with 'conf' set to it and '_conf_key' (content digest).
+        port_cfg (port init): TXDELAY/PERSIST/SLOTTIME/TXTAIL/FULLDUP from its KISS parameters
+        (PRIO 39 D1), so a change in the KISS window reaches the conf too.
         ('own': cfg unchanged.) Errors = not loaded. """
     if cfg.get('conf_mode', dwc.CONF_MODE_OWN) != dwc.CONF_MODE_POPT:
         return cfg, []
-    text = dwc.build_conf(cfg['gen'], cfg['kiss_port'])
+    gen = dwc.with_port_kiss(cfg['gen'], port_cfg) if port_cfg is not None else cfg['gen']
+    text = dwc.build_conf(gen, cfg['kiss_port'])
     path = dwc.gen_conf_path(cfg['name'], data_path)
     err = dwc.write_conf(path, text)
     if err:
         return cfg, [err]
     out = dict(cfg)
+    out['gen'] = gen
     out['conf'] = path
     out['_conf_key'] = dwc.conf_digest(text)
     return out, []

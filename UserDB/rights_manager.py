@@ -1,6 +1,8 @@
 # UserDB/rights_manager.py
 import copy
+import logging
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import call_tuple_fm_call_str
@@ -731,8 +733,10 @@ class PRPRightsManager:
             if self._prp_root.prp_state_manager.own.get('cli_esc', False):
                 error_payload = f" # Access denied: {message}\r\n".encode('utf-8')
                 self._prp_root.prp_cli_esc.send_cli_data(error_payload)
-        except Exception:
-            pass
+        except Exception as ex:
+            # Best effort: the access stays denied either way, only the notice to the peer is lost.
+            log_throttled(logger, logging.WARNING, ('rights_denied_notice', type(ex).__name__),
+                          f"PoPT Rights: denied notice not sent ({type(ex).__name__}: {ex})")
         finally:
             self._denied_recursion_guard = False
 

@@ -61,6 +61,9 @@ _DE_EN = {
                               'Netzadressen), bitte vor Ort prüfen: {}',
                               'Not taken, the local values stay (files, devices, programs, network addresses), '
                               'please check locally: {}'),
+    # security rules (decision DEV-Koordination R27): the import takes a weaker mode, but says so
+    'cfg_import_weaker': ('Schwächer als bisher eingestellt (übernommen), bitte vor Ort prüfen: {}',
+                          'Weaker than set so far (taken), please check locally: {}'),
     # ------------------------------------------------------------ errors
     'cfg_err_no_section': ('Kein Bereich gewählt.', 'No section chosen.'),
     'cfg_err_no_file': ('Keine Datei gewählt.', 'No file chosen.'),
@@ -249,6 +252,15 @@ _TR_CONFIG = {
                               'мережеві адреси), перевірте на місці: {}',
                               'No importado, se mantienen los valores locales (archivos, dispositivos, programas, '
                               'direcciones de red), compruébelo en el sitio: {}'),
+    'cfg_import_weaker': ('Zwakker dan tot nu toe ingesteld (overgenomen), controleer ter plaatse: {}',
+                          'Plus faible que le réglage actuel (repris), veuillez vérifier sur place : {}',
+                          'Slabší než dosavadní nastavení (převzato), zkontrolujte prosím na místě: {}',
+                          'Słabsze niż dotychczasowe ustawienie (przejęte), sprawdź na miejscu: {}',
+                          'Mais fraco do que a definição atual (importado), verifique no local: {}',
+                          'Più debole dell’impostazione attuale (importato), verificare sul posto: {}',
+                          'Слабее, чем было настроено (перенесено), проверьте на месте: {}',
+                          'Слабше, ніж було налаштовано (перенесено), перевірте на місці: {}',
+                          'Más débil que el ajuste actual (importado), compruébelo en el sitio: {}'),
     'cfg_import_done': ('Import voltooid. Back-up: {}', 'Import terminé. Sauvegarde : {}', 'Import dokončen. Záloha: {}',
                         'Import zakończony. Kopia: {}', 'Importação concluída. Cópia: {}',
                         'Importazione completata. Backup: {}', 'Импорт завершён. Копия: {}',
@@ -729,6 +741,7 @@ _DE_EN_K7C = {
     'cfg_ow_remove_missing': ('Fehlende entfernen', 'Remove missing'),
     'cfg_ow_reading': ('Lese den 1-Wire-Bus …', 'Reading the 1-Wire bus …'),
     'cfg_ow_no_sensor': ('Kein Sensor gefunden.', 'No sensor found.'),
+    'cfg_ow_read_error': ('Bus nicht lesbar – {}', 'Bus could not be read – {}'),
     'cfg_ow_found': ('{} Sensoren gefunden (höchstens {}).', '{} sensors found (at most {}).'),
     'cfg_ow_hint': ('Die Textvariablen ($1wire-1 …) zeigen in Texten die Temperatur des Sensors. Neue Sensoren '
                     'bekommen die nächste freie Variable; nicht gefundene bleiben, bis du sie entfernst.',
@@ -862,6 +875,10 @@ _TR_K7C = {
     'cfg_ow_no_sensor': ('Geen sensor gevonden.', 'Aucun capteur trouvé.', 'Nenalezeno žádné čidlo.',
                          'Nie znaleziono czujnika.', 'Nenhum sensor encontrado.', 'Nessun sensore trovato.',
                          'Датчик не найден.', 'Датчик не знайдено.', 'Ningún sensor encontrado.'),
+    'cfg_ow_read_error': ('Bus niet leesbaar – {}', 'Bus illisible – {}', 'Sběrnici nelze číst – {}',
+                          'Nie można odczytać magistrali – {}', 'Barramento ilegível – {}',
+                          'Bus non leggibile – {}', 'Шина не читается – {}', 'Шина не читається – {}',
+                          'Bus no legible – {}'),
     'cfg_ow_found': ('{} sensoren gevonden (hoogstens {}).', '{} capteurs trouvés (au plus {}).',
                      'Nalezeno čidel: {} (nejvýše {}).', 'Znaleziono czujników: {} (najwyżej {}).',
                      '{} sensores encontrados (no máximo {}).', '{} sensori trovati (al massimo {}).',

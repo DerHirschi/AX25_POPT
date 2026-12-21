@@ -708,6 +708,7 @@ class ExtProcessManager:
         self._stat_lock  = threading.Lock()     # own lock: _emit_state may run under an instance lock
         self._stat_prev  = {}                   # name -> last state seen
         self._stat_tick  = None                 # clock() of the last runtime count
+        self._stat_error_logged = False         # AP-10 B13: a failing counter is logged once
 
     # == Instances
     def add_instance(self, spec: ExtProcessSpec) -> ExtProcessInstance:
@@ -877,8 +878,15 @@ class ExtProcessManager:
         if key is not None:
             try:
                 self.stat_hourly.add(f'{key}:{name}')
-            except Exception:
-                pass
+            except Exception as ex:
+                self._stat_failed(ex)
+
+    def _stat_failed(self, ex: Exception):
+        """ AP-10 B13: statistics only - the supervisor goes on; one ERROR line, then quiet """
+        with self._stat_lock:
+            first, self._stat_error_logged = not self._stat_error_logged, True
+        if first:
+            logger.error(f"ExtProc: statistics counter failed, counting goes on without it: {ex!r}")
 
     def _stat_runtime(self):
         now = self._clock()
@@ -891,8 +899,8 @@ class ExtProcessManager:
             try:
                 if inst.state in (STATE_STARTING, STATE_RUNNING) and inst.is_own():
                     self.stat_hourly.add(f'up_s:{inst.name}', dt)
-            except Exception:
-                pass
+            except Exception as ex:
+                self._stat_failed(ex)
 
     def start_supervisor(self, interval: float = SUPERVISOR_POLL):
         with self._lock:

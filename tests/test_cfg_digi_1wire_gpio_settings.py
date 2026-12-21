@@ -179,9 +179,10 @@ class TabsTest(TmpDataDirMixin, unittest.TestCase):
         self.assertFalse(tab.has_changes())
         self.assertFalse(tab.save_config())
 
-    def _onewire(self, readings, max_sensors=10):
+    def _onewire(self, readings, max_sensors=10, read=None):
         from gui.settings.gui1WireSettings import OneWireSettings
-        with patch.object(OneWireSettings, 'read_bus', staticmethod(lambda: (dict(readings), max_sensors))):
+        read = read or (lambda: (dict(readings), max_sensors))
+        with patch.object(OneWireSettings, 'read_bus', staticmethod(read)):
             tab = self._add(OneWireSettings(self.notebook, None))
             end = time.time() + 5
             while tab._result is None or tab._after_id is not None:
@@ -208,6 +209,21 @@ class TabsTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(ow.mapping(self.cfg.get_1wire_sensor_cfg()), {'$1wire-2': SENS_B})
         self.assertEqual(self.cfg.get_1wire_loop_timer(), 120)
         self.assertFalse(tab.has_changes())
+
+    def test_onewire_read_error_shows_the_reason(self):
+        """AP-10 B9: no rights on the bus is an error with its reason, not "no sensor found"."""
+        from gui.settings import gui1WireSettings as gw
+
+        def denied():
+            raise PermissionError('/sys/bus/w1 denied')
+        with self.assertLogs(gw.logger, level='WARNING') as logs:
+            tab = self._onewire({}, read=denied)
+        self.assertIn('PermissionError: /sys/bus/w1 denied', logs.output[0])
+        text = tab._state.cget('text')
+        self.assertIn('PermissionError', text)
+        self.assertNotIn(tab._get('cfg_ow_no_sensor'), text)
+        self.assertFalse(tab.has_changes())              # nothing read: the assignment stays
+        self.assertEqual(gw.read_result(lambda: ({'x': '1'}, 3)), ({'x': '1'}, 3, ''))
 
     def test_onewire_without_bus_changes_nothing(self):
         self.cfg.set_1wire_sensor_cfg(sensor_cfg(**{'$1wire-1': SENS_A}))

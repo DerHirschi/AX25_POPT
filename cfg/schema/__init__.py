@@ -40,10 +40,37 @@ LOCAL_FIELDS = {
     'ext_process':  frozenset(('exe', 'conf', 'extra_args', 'gen', 'conf_mode', 'autostart', 'kiss_port')),
     'beacon_tasks': frozenset(('text_filename',)),                # a 'File' beacon sends the file on air
     'aprs_ais':     frozenset(('ais_host',)),
-    'mcast_cfg':    frozenset(('mcast_axip_list',)),
+    # addresses and which of them are fixed (sysop/SETAXIP): only together, else a fixed local address
+    # loses its protection against redirection (MULTICAST>CONFIG-8 a)
+    'mcast_cfg':    frozenset(('mcast_axip_list', 'mcast_fixed_add')),
     'bbs_main':     frozenset(('axip_add',)),                     # BBS forward via AXIP
     '1wire_cfg':    frozenset(('device_path',)),                  # goes into a file path (SECURITY-58 L5)
+    'ft_cfg':       frozenset(('rx_dir',)),     # machine-local path: an import must not redirect received files
 }
+
+# Config keys that hold runtime data or state, never configuration: not exported, not imported, not written
+# remotely (config import, PRP, web use this one table; agreed CONFIG>PRP-12).
+RUNTIME_SECTIONS = frozenset((
+    'first_setup', 'bbs_fwd_statistics', 'aprs_node_tab', 'aprs_IGate_tab',
+    'gui_channel_vars', 'gui_pacman', 'netplan', 'conn_history',
+    'cfg_schema',       # file layout version of popt_cfg.popt (cfg/cfg_migrate.py), not a setting
+    'cli_rights',       # applied version of the CLI rights migration (cfg/popt_config.py), state
+))
+# Runtime sub keys inside config keys: always the local values (export leaves them out, import and remote
+# writes keep the local ones).
+RUNTIME_SUBKEYS = {
+    'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
+    'gui_main_parm': ('gui_parm_connect_history',),
+    'mh_cfg':        ('dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive'),   # last_alive: downtime (A16)
+}
+
+# Config keys a remote admin writes through cfg_schema.check_remote_set (allowlist, draft
+# DEV-PRP/berichte/SKIZZE_FREIGABELISTE_REMOTE.md): every changed leaf needs a schema entry with remote=True.
+# Kept by hand, one area per round, each accepted by DEV-Security (decision DEV-Koordination). Areas not
+# listed: the remote admin keeps its own block lists.
+REMOTE_ALLOWLIST_AREAS = frozenset((
+    'mh_cfg',       # pilot (R28): test matrix DEV-PRP 33/33 against 2e3fc320 (PRP>CONFIG-16)
+))
 
 
 def is_local_field(name, fields) -> bool:
@@ -73,12 +100,14 @@ TYPES = frozenset(('bool', 'int', 'float', 'str', 'text', 'choice', 'call', 'loc
 def P(path: str, group: str, label: tuple, help: tuple, type: str, range: tuple = None,
       unit: str = '', max_len: int = 0, choices: tuple = (), item_type: str = '',
       secret: bool = False, remote: bool = False, restart: bool = False, protect: str = '',
-      owner: str = '') -> dict:
-    """ One schema entry. remote is False unless the area owner says the remote admin may write it. """
+      owner: str = '', remote_deletable: bool = False) -> dict:
+    """ One schema entry. remote is False unless the area owner says the remote admin may write it.
+    remote_deletable: a remote admin may delete entries below a '*' path (decision DEV-Koordination: set
+    nowhere yet; check_remote_set never deletes). """
     if type not in TYPES:
         raise ValueError(f'{path}: unknown type {type}')
-    if remote and (secret or section_of(path) in LOCAL_ONLY_SECTIONS):
+    if (remote or remote_deletable) and (secret or section_of(path) in LOCAL_ONLY_SECTIONS):
         raise ValueError(f'{path}: a secret or a field of a local only section is never remote')
     return dict(path=path, group=group, label=tuple(label), help=tuple(help) if help else (), type=type,
                 range=range, unit=unit, max_len=max_len, choices=tuple(choices), item_type=item_type, secret=secret,
-                remote=remote, restart=restart, protect=protect, owner=owner)
+                remote=remote, restart=restart, protect=protect, owner=owner, remote_deletable=remote_deletable)

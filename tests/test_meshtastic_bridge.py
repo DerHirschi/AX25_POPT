@@ -1,6 +1,5 @@
 """DEV-Meshtastic M5: text bridge mesh <-> console / converse (fake send, real Tk-free converse engine)."""
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 from unittest.mock import MagicMock
 
@@ -15,6 +14,34 @@ from test_meshtastic_port import PortCase
 
 PHONE = '!0000c003'
 CALL = 'MD2ABC'
+
+
+class FakeConverse:
+    """ LocalConverse bridge API (bridge_login/input/logout) over a real ConverseEngine; 'blocked' calls are
+    refused like LocalConverse.bridge_login does with the block list (feature/converse 0eccb4c4). """
+
+    def __init__(self, engine):
+        self.engine = engine
+        self.blocked = set()
+        self.bridges = {}
+
+    def bridge_login(self, handle, call, sink, channel=0, encoding='UTF-8', bridge='bridge', lang=1):
+        if call in self.blocked or not self.engine.login(handle, call, sink, encoding=encoding, channel=channel):
+            return False
+        self.bridges[handle] = bridge
+        return True
+
+    def bridge_input(self, handle, line):
+        if handle not in self.bridges:
+            return False
+        if not self.engine.on_line(handle, bytes(line)):
+            self.bridges.pop(handle, None)
+            return False
+        return True
+
+    def bridge_logout(self, handle, reason='/quit'):
+        self.bridges.pop(handle, None)
+        self.engine.logout(handle, reason)
 
 
 class Clock:
@@ -83,7 +110,7 @@ class BridgeCase(unittest.TestCase):
         self.security = MagicMock()
         self.blocked = {}
         self.engine = ConverseEngine(hostname='MD1MSH', clock=lambda: self.clock.now)
-        self.converse = SimpleNamespace(engine=self.engine)
+        self.converse = FakeConverse(self.engine)
         self.log = MeshChatLog()
         self.bridge = TextBridge(
             5, cfg, lambda payload, dest: self.sent.append((bytes(payload), dest)) or True,
@@ -215,6 +242,26 @@ class TestConverse(BridgeCase):
         self.assertIn('Hallo Converse', out.decode())
         self.assertIn(CALL.lower(), out.decode().lower())
 
+    def test_refused_by_converse_bridge_api(self):
+        """ CONVERSE>MESHTASTIC-2: bridge_login refuses blocked calls; no converse, no reason to the sender """
+        bridge = self.make()
+        _local, out = self.local_user()
+        self.converse.blocked.add(CALL)
+        bridge.on_text(text_pkt('Hallo Converse', direct=True))
+        self.assertEqual(bridge.converse_users(), [])
+        self.assertNotIn('Hallo Converse', out.decode())
+        self.assertEqual(self.sent, [])
+        self.assertEqual(len(self.log.lines()), 1)          # the console still shows it (own checks passed)
+        self.assertEqual(self.converse.bridges, {})
+
+    def test_uses_bridge_api_with_name_mesh(self):
+        bridge = self.make()
+        bridge.on_text(text_pkt('hi', direct=True))
+        self.assertEqual(list(self.converse.bridges.values()), ['mesh'])
+        bridge.shutdown()
+        self.assertEqual(self.converse.bridges, {})
+        self.assertEqual(self.engine.user_count(), 0)
+
     def test_broadcast_never_to_converse(self):
         bridge = self.make()
         _local, out = self.local_user()
@@ -328,7 +375,7 @@ class TestPortWithBridge(PortCase):
         port = self.connected_port(dict(bridge_converse=True, bridge_nodes={PEER_ID: CALL}))
         engine = ConverseEngine(hostname='MD1MSH')
         port.bridge._user_db = FakeUserDB([CALL])
-        port.bridge._converse_getter = lambda: SimpleNamespace(engine=engine)
+        port.bridge._converse_getter = lambda: FakeConverse(engine)
         self.driver.inject(lib_packet('hi'.encode(), portnum='TEXT_MESSAGE_APP', to_id=MY_ID))
         self.run_rx()
         self.assertEqual(engine.user_count(), 1)

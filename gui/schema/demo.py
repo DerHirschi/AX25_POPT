@@ -51,6 +51,8 @@ def demo_inputs(ts: float, step: int = 0) -> dict:
              'sentence': 'Telnet Port 4: schützt, 1 Sperre'},
             {'service': 'mcast', 'port_id': 3, 'level': 'half', 'alarm': 'calm',
              'sentence': 'MCast: meldet nur'},
+            {'service': 'web_bbs', 'port_id': None, 'proto': 'tcp', 'level': 'full', 'alarm': 'calm',
+             'sentence': 'Web BBS: schützt'},
         ],
         'local': {'stations': 3, 'open': 1},
         'digi': {'active': 1, 'routes': [(0, 0, 'TEST02', 'MD2XYZ')]},
@@ -61,4 +63,12 @@ def demo_inputs(ts: float, step: int = 0) -> dict:
         'aprs': {'igate': 'up', 'rf_to_is': True, 'is_to_rf': False, 'beacon': 'ok', 'digi': False,
                  'rx_per_min': 3, 'tx_per_min': 1},
         'bbs': {'active': 1, 'queued': 4, 'held': 0, 'last_error': None},
+        # documentation address only (RFC 5737); the schema shows it in the detail panel, never in the box
+        'web': {'areas': {'bbs': {'running': True, 'address': ['192.0.2.10', 8080], 'sessions': 2,
+                                  'problem': '', 'tls': True, 'loopback': False, 'proxy': False},
+                          'sys': {'running': False, 'address': None, 'sessions': 0, 'problem': 'off',
+                                  'tls': False, 'loopback': False, 'proxy': False}},
+                'sys_available': False},
+        'converse': {'state': 'up', 'up': 2, 'active': 2, 'links': 3, 'locked': 0, 'reason': '', 'since': None,
+                     'enabled': True, 'hostname': 'TEST01', 'ssid': 0, 'trace': False, 'participants': 5},
     }

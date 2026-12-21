@@ -136,6 +136,9 @@ DOC = {
          'completely. An N- neighbour without its own quality gets this value.'),
         ('Höher: weniger, aber bessere Ziele und kürzere Rundsprüche.', 'Higher: fewer but better destinations and '
          'shorter broadcasts.'),
+        advice=(
+            'Vorgabe 40 beibehalten; nur anheben, wenn die Zielliste über Funk zu lang wird.',
+            'Keep the default 40; raise it only when the destination list over radio gets too long.'),
         unit='', origin='TheNetNode PARMS 17 Min-Quality (worqua)', cli='PARMS Min-Quality', gui=_P),
     'params.l3_max_lt': Doc(
         'l3', ('Höchste Hop-Zahl', 'Maximum hop count'),
@@ -162,6 +165,9 @@ DOC = {
          'this interval runs out. The value counts in steps of 10 seconds: 60 are 10 minutes.'),
         ('Kleiner: mehr Last auf den Links, Ziele schneller vollständig.', 'Smaller: more load on the links, '
          'destinations complete faster.'),
+        advice=(
+            'Vorgabe 60 (10 Minuten) beibehalten: Änderungen gehen ohnehin sofort hinaus.',
+            'Keep the default 60 (10 minutes): changes go out at once anyway.'),
         unit='×10 s', origin='TheNetNode PARMS 19 Infocast (broint_i)', cli='PARMS Infocast', gui=_P),
     'params.broadcast': Doc(
         'l3', ('Broadcast-Intervall', 'Broadcast interval'),
@@ -175,6 +181,9 @@ DOC = {
          'N+ neighbours do not use it.'),
         ('UI-Rundsprüche belegen den Funkkanal für alle; kleiner Wert = mehr Last.', 'UI broadcasts take up the '
          'radio channel for everybody; small value = more load.'),
+        advice=(
+            'Auf Funkports mit N--Nachbarn lieber größer als kleiner (Vorgabe 30 Minuten).',
+            'On radio ports with N- neighbours rather larger than smaller (default 30 minutes).'),
         unit='min / ×10 s', origin='TheNetNode PARMS 20 Broadcast (broint_ui), THENETMOD L4PARMS 4',
         cli='PARMS Broadcast, L4PARMS Broadcast', gui=_P),
     'params.lifetime': Doc(
@@ -184,6 +193,10 @@ DOC = {
          'NRR-Anfragen (Routenverfolgung).',
          'Every node subtracts 1 and drops the frame at 0. This ends loops in the network. Also used for NRR '
          'requests (route trace).'),
+        effect=(
+            'Größer: Frames kommen weiter, kreisen bei einer Schleife aber auch länger.',
+            'Larger: frames get further, but also circle longer in a loop.'),
+        advice=('Vorgabe 30 beibehalten.', 'Keep the default 30.'),
         unit='Hops', origin='TheNetNode PARMS 21 Lifetime (timliv)', cli='PARMS Lifetime', gui=_P),
     'params.max_nodes': Doc(
         'l3', ('Höchstzahl der Ziele', 'Maximum number of destinations'),
@@ -193,6 +206,12 @@ DOC = {
          'alte verschwinden.',
          'Protects memory and CPU time in large networks. When the list is full, new destinations are dropped '
          'until old ones disappear.'),
+        effect=(
+            'Kleiner: weniger Speicher und kürzere eigene Meldungen, aber Ziele fehlen.',
+            'Smaller: less memory and shorter own reports, but destinations are missing.'),
+        advice=(
+            'Größer wählen als die Zahl der Ziele im Netz (Kopfzeile von NODES).',
+            'Choose it larger than the number of destinations in the network (header line of NODES).'),
         gui=_P),
     'params.l3_max_time': Doc(
         'l3', ('Höchste Laufzeit (MaxTime)', 'Maximum transport time (MaxTime)'),
@@ -203,6 +222,9 @@ DOC = {
          'PoPT tells the value to INP neighbours in the link measurement ($M). The neighbour then reports no '
          'destinations with a longer transport time, new ones only up to half of it.'),
         ('Kleiner: weniger, aber schnellere Ziele über INP.', 'Smaller: fewer but faster destinations over INP.'),
+        advice=(
+            '0 lassen, außer langsame Wege sollen gezielt wegbleiben.',
+            'Leave it at 0 unless slow ways shall be left out on purpose.'),
         unit='×10 ms', origin='TheNetNode PARMS 2 L3-MaxTime (mymaxtime)', cli='PARMS L3-MaxTime', gui=_P),
     'params.autoipr': Doc(
         'ip', ('Automatische IP-Routen (AutoIPR)', 'Automatic IP routes (AutoIPR)'),
@@ -212,6 +234,12 @@ DOC = {
          'und 3 lassen nur plausible Adressen zu.',
          'INP neighbours can report the IP address of a destination. PoPT adds routes from it; levels 2 and 3 '
          'accept only plausible addresses.'),
+        effect=(
+            'Nur für IP über NET/ROM von Bedeutung; kein zusätzlicher Funkverkehr.',
+            'Matters only for IP over NET/ROM; no additional radio traffic.'),
+        advice=(
+            'Vorgabe 3 (strengste Prüfung) beibehalten; 0, wenn kein IP über NET/ROM genutzt wird.',
+            'Keep the default 3 (strictest check); 0 when IP over NET/ROM is not used.'),
         origin='TheNetNode PARMS 12 AutoIPR', cli='PARMS AutoIPR', gui=_P),
 
     # ---------------------------------------------------------------- layer 4
@@ -223,6 +251,9 @@ DOC = {
          'PoPT offers this value when the circuit is set up; the smaller value of both sides applies.'),
         ('Größer: schneller auf guten Wegen, mehr Wiederholungen auf schlechten.', 'Larger: faster on good ways, '
          'more retries on bad ones.'),
+        advice=(
+            'Auf langsamen oder gestörten Funkwegen kleiner wählen; über AXIP kann die Vorgabe 10 bleiben.',
+            'Choose it smaller on slow or disturbed radio ways; over AXIP the default 10 can stay.'),
         unit='Frames', origin='TheNetNode PARMS 22 T-Window (trawir)', cli='PARMS T-Window', gui=_P),
     'params.l4_retrans': Doc(
         'l4', ('Faktor Wiederhol-Timer (T1)', 'Retransmit timer factor (T1)'),
@@ -232,6 +263,7 @@ DOC = {
          'Not a counter: the number of tries is fixed (3). From the second try on PoPT doubles the time.'),
         ('Kleiner: schnellere Wiederholung, auf langsamen Wegen unnötige Doppel.', 'Smaller: faster retries, '
          'needless duplicates on slow ways.'),
+        advice=('Vorgabe 3 beibehalten.', 'Keep the default 3.'),
         unit='× SRTT', origin='TheNetNode PARMS 24 L4-Retrans (l4_beta1)', cli='PARMS L4-Retrans', gui=_P),
     'params.l4_acktim': Doc(
         'l4', ('Faktor Quittungs-Timer (T2)', 'Ack timer factor (T2)'),
@@ -239,6 +271,14 @@ DOC = {
          'T2 = SRTT × factor: PoPT waits this long before it acknowledges received frames.'),
         ('Wartet PoPT etwas, kann eine Quittung mehrere Frames abdecken oder mit Daten mitfahren.',
          'When PoPT waits a little, one acknowledgement can cover several frames or ride along with data.'),
+        effect=(
+            'Größer: weniger Quittungen, aber die Gegenseite erfährt später vom Empfang.',
+            'Larger: fewer acknowledgements, but the other side learns later about the reception.'),
+        advice=(
+            'Kleiner halten als L4-Retrans der Gegenseite, sonst wiederholt sie, bevor die Quittung kommt. '
+             'Vorgabe 1.',
+            'Keep it smaller than the L4-Retrans of the other side, else it repeats before the acknowledgement '
+             'arrives. Default 1.'),
         unit='× SRTT', origin='TheNetNode PARMS 25 L4-Acktim (l4_beta2)', cli='PARMS L4-Acktim', gui=_P),
     'params.l4_bsytim': Doc(
         'l4', ('Faktor Busy-Timer (T3)', 'Busy timer factor (T3)'),
@@ -246,6 +286,10 @@ DOC = {
          'T3 = SRTT × factor (at least 30 s): time to wait for set-up, disconnect and the end of a "busy".'),
         ('Läuft T3 ab, gilt der Aufbau oder Abbau als gescheitert bzw. PoPT fragt beim Nachbarn nach.',
          'When T3 runs out, the set-up or disconnect counts as failed, or PoPT asks the other side again.'),
+        effect=(
+            'Kleiner: Fehlschläge werden früher erkannt, auf langsamen Wegen aber auch fälschlich.',
+            'Smaller: failures are found earlier, but on slow ways also wrongly.'),
+        advice=('Vorgabe 20 beibehalten.', 'Keep the default 20.'),
         unit='× SRTT', origin='TheNetNode PARMS 23 L4-Bsytim (l4_beta3), THENETMOD L4PARMS 5',
         cli='PARMS L4-Bsytim, L4PARMS L4-Busytim', gui=_P),
     'params.timeout': Doc(
@@ -256,6 +300,10 @@ DOC = {
          'belegen.',
          'The counter restarts with every frame. It removes forgotten connections that would otherwise occupy a '
          'circuit.'),
+        effect=(
+            'Kleiner: vergessene Verbindungen verschwinden früher, ruhige Nutzer werden aber auch getrennt.',
+            'Smaller: forgotten connections go away sooner, but quiet users are disconnected too.'),
+        advice=('Vorgabe 3600 s (1 Stunde) beibehalten.', 'Keep the default 3600 s (1 hour).'),
         unit='s', origin='TheNetNode PARMS 13 Timeout (ininat)', cli='PARMS Timeout', gui=_P),
     'params.l4_timeout': Doc(
         'l4', ('Abbau N--Link bei Bedarf', 'Drop of an N- link on demand'),
@@ -265,6 +313,12 @@ DOC = {
          'wieder auf, wenn Verkehr ansteht.',
          'Only for links of type N- with "connect only on demand". Afterwards PoPT sets the connection up again '
          'only when traffic is waiting.'),
+        effect=(
+            'Kleiner: der Funkkanal ist früher frei, der Link muss aber öfter neu aufgebaut werden.',
+            'Smaller: the radio channel is free sooner, but the link has to be set up again more often.'),
+        advice=(
+            'Vorgabe 900 s (15 Minuten); auf stark belegten Funkkanälen eher kleiner.',
+            'Default 900 s (15 minutes); on busy radio channels rather smaller.'),
         unit='s', origin='THENETMOD L4PARMS 6 L4-Timeout (L4Timeout)', cli='L4PARMS L4-Timeout', gui=_P),
     'params.cir_hang': Doc(
         'l4', ('Hänger-Schwelle', 'Hang threshold'),
@@ -272,6 +326,9 @@ DOC = {
          'A circuit in set-up or disconnect counts as hanging in the display after this time.'),
         ('Nur Überwachung: Die Übersicht hebt solche Circuits hervor. Am Protokoll ändert sich nichts.',
          'Monitoring only: the overview highlights such circuits. Nothing changes in the protocol.'),
+        advice=(
+            'Vorgabe 90 s; nur ändern, wenn die Anzeige zu oft oder zu selten warnt.',
+            'Default 90 s; change it only when the display warns too often or too rarely.'),
         unit='s', gui=_P),
 
     # ---------------------------------------------------------------- local stations
@@ -283,6 +340,12 @@ DOC = {
          'Die Antwortzeit wird zur Qualität des Ziels.',
          'Every 180 s PoPT sets up a short connection to every L+ station with the node call and this SSID. The '
          'answer time becomes the quality of the destination.'),
+        effect=(
+            'Kostet je L+-Station alle 180 s einen kurzen Connect auf dem Port der Station.',
+            'Costs one short connect per L+ station every 180 s on the port of the station.'),
+        advice=(
+            'Eine SSID wählen, die sonst niemand am Node nutzt; Vorgabe 15.',
+            'Choose an SSID nobody else at the node uses; default 15.'),
         origin='TheNetNode PARMS 10 TestSSID (testid)', cli='PARMS TestSSID', gui=_P),
     'local.*.call': Doc('local', ('Rufzeichen', 'Call'), ('Rufzeichen der lokalen Station.', 'Call of the local station.'),
                         ('Meist eine eigene PoPT-Station oder eine BBS am selben Standort.',
@@ -341,17 +404,28 @@ DOC = {
                                                  'At most two digipeaters on the way to the neighbour.'),
         ('Jeder Digipeater verlängert die Laufzeit und belegt den Kanal doppelt.', 'Every digipeater makes the '
          'round trip longer and uses the channel twice.'),
+        advice=(
+            'Möglichst direkt oder über AXIP verbinden; Digipeater nur, wenn es keinen direkten Weg gibt.',
+            'Connect directly or over AXIP where possible; digipeaters only when there is no direct way.'),
         origin='TheNetNode LINKS', gui=_LINKDLG),
     'links.*.hidden': Doc(
         'links', ('Geheim', 'Hidden'), ('Der Nachbar selbst wird nicht als Ziel weitergemeldet.',
                                         'The neighbour itself is not reported on as a destination.'),
         ('Andere Knoten erreichen ihn dann nur über eigene Links.', 'Other nodes then reach it only over their '
-         'own links.'), gui=_LINKDLG),
+         'own links.'),
+        advice=(
+            'Nur einschalten, wenn der Nachbar ausdrücklich nicht weitergemeldet werden soll.',
+            'Switch it on only when the neighbour shall explicitly not be reported on.'),
+        gui=_LINKDLG),
     'links.*.enabled': Doc(
         'links', ('Aktiv', 'Enabled'), ('Aus = der Link bleibt gespeichert, PoPT nutzt ihn aber nicht.',
                                         'Off = the link is kept but PoPT does not use it.'),
         ('Ein abgeschalteter Link wird auch nicht als Auto-Link übernommen.', 'A disabled link is not taken over '
-         'as an auto link either.'), cli='ROUTING ENABLE|DISABLE', gui=_LINKDLG),
+         'as an auto link either.'),
+        advice=(
+            'Zum vorübergehenden Abschalten verwenden statt zu löschen; die Einstellungen bleiben erhalten.',
+            'Use it to switch a link off for a while instead of deleting it; the settings are kept.'),
+        cli='ROUTING ENABLE|DISABLE', gui=_LINKDLG),
     'links.*.axip_ip': Doc(
         'links', ('AXIP-Adresse', 'AXIP address'), ('Rechner des Nachbarn bei AX.25 über IP (AXIP-Port).',
                                                      'Host of the neighbour for AX.25 over IP (AXIP port).'),
@@ -373,6 +447,12 @@ DOC = {
          'N- only: the L2 connection exists only while L3 traffic needs it.'),
         ('Ohne Verkehr trennt PoPT nach dem L4-Timeout. Aus = die Verbindung wird gehalten.',
          'Without traffic PoPT disconnects after the L4 timeout. Off = the connection is kept.'),
+        effect=(
+            'Ein: Der Funkkanal ist nur bei Verkehr belegt, neuer Verkehr wartet aber auf den Linkaufbau.',
+            'On: the radio channel is busy only with traffic, but new traffic waits for the link set-up.'),
+        advice=(
+            'Für N--Nachbarn über Funk, mit denen selten Verkehr ist.',
+            'For N- neighbours over radio with rare traffic.'),
         origin='THENETMOD ConStatus (constatus)', gui=_LINKDLG),
     'links.*.no_export_via': Doc(
         'links', ('Export-Sperre', 'Export lock'),
@@ -412,7 +492,10 @@ DOC = {
          'their way back, but everything behind it stays local. Destinations already reported are withdrawn '
          'once (INP/N+); in UI NODES they are left out (N-). PoPT itself still knows and uses all '
          'destinations. In the lock marks this is E>.'),
-        ('Wirkt nur auf Meldungen, nicht auf Verkehr. Ab Werk aus.', 'Affects reports only, not traffic. Off by '
+        ('Wirkt nur auf Meldungen, nicht auf Verkehr, und nur in eine Richtung: Was PoPT DIESEM Nachbarn meldet '
+         '(auch das Live-Netz), bleibt ungefiltert; das sperrt nur die Export-Sperre (no_export_via). Ab Werk aus.',
+         'Affects reports only, not traffic, and only in one direction: what PoPT reports TO this neighbour '
+         '(the live network too) is not filtered; only the export lock (no_export_via) does that. Off by '
          'default.'),
         ('Am Link des Testnachbarn einschalten, nicht am Live-Link.',
          'Switch it on at the link of the test neighbour, not at the live link.'),
@@ -453,46 +536,89 @@ DOC = {
                                                         'Only stations up to this distance; 0 = no limit.'),
         ('Die Entfernung kommt aus dem eigenen Locator und dem Locator der Station in der UserDB.',
          'The distance comes from the own locator and the locator of the station in the user DB.'),
+        effect=(
+            'Kleiner: weniger Auto-Links und damit weniger Meldungen und Messungen auf dem Port.',
+            'Smaller: fewer auto links and so fewer reports and measurements on the port.'),
+        advice=(
+            'Auf Funkports etwa die eigene Reichweite.',
+            'On radio ports about the own range.'),
         unit='km', gui=_AUTO),
     'auto.max_links': Doc(
         'auto', ('Höchstzahl Auto-Links', 'Maximum auto links'), ('Mehr Auto-Links nimmt PoPT nicht auf.',
                                                                   'PoPT adds no more auto links than this.'),
-        ('Konfigurierte Links zählen nicht mit.', 'Configured links do not count.'), gui=_AUTO),
+        ('Konfigurierte Links zählen nicht mit.', 'Configured links do not count.'),
+        effect=(
+            'Jeder Auto-Link kostet Meldungen und, je nach Typ, Laufzeitmessungen.',
+            'Every auto link costs reports and, depending on its type, round trip measurements.'),
+        advice=(
+            'Klein anfangen und nur erhöhen, wenn Nachbarn fehlen.',
+            'Start small and raise it only when neighbours are missing.'),
+        gui=_AUTO),
     'auto.idle_min': Doc(
         'auto', ('Entfernen nach', 'Remove after'), ('Ein Auto-Link ohne Verbindung wird nach dieser Zeit entfernt.',
                                                      'An auto link without connection is removed after this time.'),
         ('Rundsprüche eines N--Nachbarn halten ihn am Leben.', 'Broadcasts of an N- neighbour keep it alive.'),
+        advice=(
+            'Länger wählen als das Broadcast-Intervall der N--Nachbarn, sonst fallen sie zwischen zwei '
+             'Rundsprüchen heraus.',
+            'Choose it longer than the broadcast interval of the N- neighbours, else they drop out between two '
+             'broadcasts.'),
         unit='min', gui=_AUTO),
     'auto.unknown': Doc(
         'auto', ('Unbekannte Entfernung zulassen', 'Allow unknown distance'),
         ('Stationen ohne bekannte Entfernung werden trotzdem aufgenommen.',
          'Stations without a known distance are added anyway.'),
         ('Ohne eigenen Locator ist jede Entfernung unbekannt.', 'Without an own locator every distance is unknown.'),
+        advice=(
+            'Aus, wenn nur nahe Stationen aufgenommen werden sollen.',
+            'Off when only near stations shall be added.'),
         gui=_AUTO),
     'auto.lock_export': Doc(
         'auto', ('Neue Auto-Links: Export sperren', 'New auto links: lock export'),
         ('Ein Auto-Link bekommt keine Ziele anderer Links, und seine Ziele gehen an keinen anderen Link.',
          'An auto link gets no destinations of other links, and its destinations go to no other link.'),
         ('Eigene PoPT-Stationen sind ausgenommen. Gilt auch für schon bestehende Auto-Links.',
-         'Own PoPT stations are excepted. Also applies to existing auto links.'), gui=_AUTO),
+         'Own PoPT stations are excepted. Also applies to existing auto links.'),
+        advice=(
+            'Ein, solange unklar ist, wer sich automatisch verbindet: Dann gelangt nichts Fremdes ins übrige '
+             'Netz.',
+            'On as long as it is unclear who connects automatically: then nothing foreign gets into the rest of '
+             'the network.'),
+        gui=_AUTO),
     'auto.lock_transit': Doc(
         'auto', ('Neue Auto-Links: Transit sperren', 'New auto links: lock transit'),
         ('Kein Durchgangsverkehr zwischen einem Auto-Link und anderen Links.',
          'No transit traffic between an auto link and other links.'),
         ('Eigene PoPT-Stationen sind ausgenommen. Gilt auch für schon bestehende Auto-Links.',
-         'Own PoPT stations are excepted. Also applies to existing auto links.'), gui=_AUTO),
+         'Own PoPT stations are excepted. Also applies to existing auto links.'),
+        advice=(
+            'Zusammen mit der Export-Sperre einschalten.',
+            'Switch it on together with the export lock.'),
+        gui=_AUTO),
 
     # ---------------------------------------------------------------- route check
     'check.passive': Doc(
         'check', ('Beobachten', 'Watch'), ('Gelingende und scheiternde L4-Verbindungen zählen als Prüfung, ohne Funkverkehr.',
                                            'Working and failing L4 connections count as checks, without radio traffic.'),
         ('Ein einzelner Fehlschlag sperrt nie; dafür braucht es mindestens eine NRR-Prüfung.',
-         'A single failure never locks; that needs at least one NRR check.'), gui=_CHECK),
+         'A single failure never locks; that needs at least one NRR check.'),
+        advice=(
+            'Eingeschaltet lassen (Vorgabe): kostet keinen Funkverkehr.',
+            'Leave it on (default): it costs no radio traffic.'),
+        gui=_CHECK),
     'check.on_demand': Doc(
         'check', ('Bei Verdacht prüfen', 'Check on suspicion'), ('Ein verdächtiger Weg wird mit NRR nachgeprüft.',
                                                                  'A suspect way is checked again with NRR.'),
         ('Sendet NRR-Frames über den Weg; begrenzt durch Mindestabstand und Byte-Budget.',
-         'Sends NRR frames over the way; limited by the minimum gap and the byte budget.'), gui=_CHECK),
+         'Sends NRR frames over the way; limited by the minimum gap and the byte budget.'),
+        effect=(
+            'Jede Prüfung sendet NRR-Frames über alle Hops des Wegs.',
+            'Every check sends NRR frames over all hops of the way.'),
+        advice=(
+            'Ab Werk aus. Einschalten, wenn tote Wege gesperrt werden sollen; dann zusammen mit „Tote Wege '
+             'sperren“.',
+            'Off by default. Switch it on when dead ways shall be locked; then together with "lock dead ways".'),
+        gui=_CHECK),
     'check.cyclic': Doc(
         'check', ('Zyklisch prüfen', 'Cyclic check'), ('Auch unverdächtige Ziele werden regelmäßig mit NRR geprüft.',
                                                        'Unsuspicious destinations are also checked regularly with NRR.'),
@@ -503,13 +629,27 @@ DOC = {
         'check', ('Ersatzwege mitprüfen', 'Check alternatives too'),
         ('Bei Verdacht werden auch die anderen Wege zum Ziel geprüft.', 'On suspicion the other ways to the '
          'destination are checked too.'), ('Hilft zu entscheiden, welcher Weg übernimmt.', 'Helps to decide which '
-                                           'way takes over.'), gui=_CHECK),
+                                           'way takes over.'),
+        effect=(
+            'Mehr NRR-Frames je Verdacht, im Rahmen von Byte-Budget und Mindestabstand.',
+            'More NRR frames per suspicion, within the byte budget and the minimum gap.'),
+        advice=(
+            'Eingeschaltet lassen (Vorgabe).',
+            'Leave it on (default).'),
+        gui=_CHECK),
     'check.effect': Doc(
         'check', ('Tote Wege sperren', 'Lock dead ways'),
         ('Ein toter Weg bekommt Qualität 0, Meldungen des Nachbarn für dieses Ziel werden ignoriert.',
          'A dead way gets quality 0, reports of the neighbour for that destination are ignored.'),
         ('Ohne Haken wird nur angezeigt („tot, ignoriert“). Manuelle Sperren wirken immer.',
-         'Without it the state is only shown ("dead, ignored"). Manual locks always act.'), gui=_CHECK),
+         'Without it the state is only shown ("dead, ignored"). Manual locks always act.'),
+        effect=(
+            'Ein: Der Verkehr zum Ziel geht über den nächstbesten Weg, auch für laufende Verbindungen.',
+            'On: traffic to the destination goes over the next best way, running connections too.'),
+        advice=(
+            'Ab Werk aus. Erst einschalten, wenn die Anzeige („tot, ignoriert“) eine Weile plausibel war.',
+            'Off by default. Switch it on only after the display ("dead, ignored") was plausible for a while.'),
+        gui=_CHECK),
     'check.history': Doc(
         'check', ('Verlauf speichern', 'Keep history'), ('Ereignisse der Prüfung in data/routing speichern.',
                                                          'Store the check events in data/routing.'),
@@ -530,7 +670,11 @@ DOC = {
     'check.min_gap': Doc('check', ('Mindestabstand', 'Minimum gap'), ('Zwischen zwei NRR-Prüfungen liegt mindestens so viel Zeit.',
                                                                     'At least this much time lies between two NRR checks.'),
                          ('Gilt für alle Ziele zusammen; es läuft immer nur eine Prüfung.', 'Applies to all '
-                          'destinations together; only one check runs at a time.'), unit='s', gui=_CHECK),
+                          'destinations together; only one check runs at a time.'),
+        advice=(
+            'Vorgabe 60 s; auf langsamen Funkwegen eher größer.',
+            'Default 60 s; on slow radio ways rather larger.'),
+        unit='s', gui=_CHECK),
     'check.per_dest': Doc('check', ('Abstand je Ziel', 'Interval per destination'),
                           ('Dasselbe Ziel wird höchstens alle so viele Stunden geprüft.',
                            'The same destination is checked at most every that many hours.'),
@@ -541,17 +685,28 @@ DOC = {
                              'NRR checks may cost this many bytes per hour on all hops together.'),
                             ('PoPT schätzt die Kosten vorher und lässt Prüfungen aus, die das Budget sprengen.',
                              'PoPT estimates the cost beforehand and skips checks that would exceed the budget.'),
-                            unit='B', gui=_CHECK),
+        advice=(
+            'Vorgabe 4000 B je Stunde; über Funk nicht erhöhen.',
+            'Default 4000 B per hour; do not raise it over radio.'),
+        unit='B', gui=_CHECK),
     'check.timeout': Doc('check', ('Antwort-Timeout', 'Answer timeout'), ('So lange wartet PoPT auf die NRR-Antwort.',
                                                                           'PoPT waits this long for the NRR answer.'),
-                         ('Keine Antwort zählt als Fehlschlag.', 'No answer counts as a failure.'), unit='s', gui=_CHECK),
+                         ('Keine Antwort zählt als Fehlschlag.', 'No answer counts as a failure.'),
+        advice=(
+            'Vorgabe 120 s; länger, wenn Wege über mehrere langsame Funk-Hops gehen.',
+            'Default 120 s; longer when ways run over several slow radio hops.'),
+        unit='s', gui=_CHECK),
     'check.fail_count': Doc('check', ('Fehler bis „tot“', 'Failures until "dead"'),
                             ('So viele Fehlschläge im Zeitfenster machen einen Weg tot.',
                              'This many failures within the window make a way dead.'),
                             ('Mindestens einer davon muss aus einer NRR-Prüfung stammen. „no route“ oder „loop“ in '
                              'der Antwort macht sofort tot.',
                              'At least one of them must come from an NRR check. "no route" or "loop" in the answer '
-                             'makes it dead at once.'), gui=_CHECK),
+                             'makes it dead at once.'),
+        advice=(
+            'Vorgabe 3; kleiner sperrt schneller, aber auch bei kurzen Störungen.',
+            'Default 3; smaller locks faster, but also on short disturbances.'),
+        gui=_CHECK),
     'check.fail_window': Doc('check', ('Fehler-Zeitfenster', 'Failure window'), ('Zeitfenster für „Fehler bis tot“.',
                                                                                   'Window for "failures until dead".'),
                              ('Ältere Fehlschläge zählen nicht mehr.', 'Older failures no longer count.'),
@@ -590,7 +745,11 @@ DOC = {
                               'the minimum gap.'), unit='min', cli='ROUTING CHECK RECHECK', gui=_CHECK),
     'check.links': Doc('check', ('Geprüfte Links', 'Checked links'), ('Nur Wege über diese Links prüfen; leer = alle.',
                                                                       'Check only ways over these links; empty = all.'),
-                       ('Schützt langsame Links vor NRR-Verkehr.', 'Keeps NRR traffic off slow links.'), gui=_CHECK),
+                       ('Schützt langsame Links vor NRR-Verkehr.', 'Keeps NRR traffic off slow links.'),
+        advice=(
+            'Langsame Funklinks hier weglassen, wenn sie keinen Prüfverkehr tragen sollen.',
+            'Leave slow radio links out here when they shall carry no check traffic.'),
+        gui=_CHECK),
     'check.blocked': Doc('check', ('Manuelle Sperren', 'Manual locks'), ('Paare aus Ziel und Nachbar, die immer gesperrt sind.',
                                                                          'Pairs of destination and neighbour that are always locked.'),
                          ('Wirken unabhängig von „Tote Wege sperren“. Im Sperren-Kurzzeichen R.',
@@ -607,7 +766,11 @@ DOC = {
                       origin='TheNetNode IPA', gui=_IP, rng=(0, 32)),
     'ip.kernel.enabled': Doc('ip', ('TUN zum Rechner', 'TUN to the host'), ('IP-Verkehr über ein TUN-Gerät an das Betriebssystem geben.',
                                                                             'Pass IP traffic to the operating system over a TUN device.'),
-                             ('Braucht Rechte zum Anlegen des Geräts.', 'Needs the right to create the device.'), cli='KERNELIF', gui=_IP),
+                             ('Braucht Rechte zum Anlegen des Geräts.', 'Needs the right to create the device.'),
+        advice=(
+            'Nur einschalten, wenn der Rechner selbst ins IP-Netz über Funk soll.',
+            'Switch it on only when the host itself shall reach the IP network over radio.'),
+        cli='KERNELIF', gui=_IP),
     'ip.kernel.dev': Doc('ip', ('TUN-Gerät', 'TUN device'), ('Name des TUN-Geräts, höchstens 15 Zeichen.',
                                                              'Name of the TUN device, at most 15 characters.'),
                          ('Vorgabe popt0.', 'Default popt0.'), gui=_IP),
@@ -624,23 +787,41 @@ DOC = {
     'ip.limits.arp_per_min': Doc('ip', ('ARP-Anfragen je Minute', 'ARP requests per minute'),
                                  ('Höchstens so viele ARP-Anfragen je Ziel und Minute.', 'At most this many ARP requests '
                                   'per destination and minute.'), ('Schützt den Funkkanal.', 'Protects the radio channel.'),
-                                 gui=_IP),
+        advice=(
+            'Vorgabe 1 beibehalten; über Funk nicht erhöhen.',
+            'Keep the default 1; do not raise it over radio.'),
+        gui=_IP),
     'ip.limits.icmp_per_sec': Doc('ip', ('ICMP-Antworten je Sekunde', 'ICMP replies per second'),
                                   ('Höchstens so viele ICMP-Fehlermeldungen je Sekunde; 0 = keine.',
                                    'At most this many ICMP error messages per second; 0 = none.'),
                                   ('Schützt vor Last durch fehlerhafte Pakete.', 'Protects against load from bad packets.'),
-                                  gui=_IP),
+        advice=(
+            'Vorgabe 1 beibehalten.',
+            'Keep the default 1.'),
+        gui=_IP),
     'ip.limits.netrom_queue': Doc('ip', ('IP-Frames in der Warteschlange', 'IP frames in the queue'),
                                   ('Ist der Sendepuffer des Links voller, wird ein IP-Datagramm verworfen; 0 = ohne Grenze.',
                                    'If the send buffer of the link holds more frames, an IP datagram is dropped; 0 = no limit.'),
                                   ('Weitere werden verworfen statt den Kanal zu verstopfen.', 'Further ones are dropped '
-                                   'instead of clogging the channel.'), gui=_IP),
+                                   'instead of clogging the channel.'),
+        advice=(
+            'Vorgabe 16; auf langsamen Funklinks eher kleiner, damit NET/ROM-Verkehr nicht hinter IP wartet.',
+            'Default 16; rather smaller on slow radio links so that NET/ROM traffic does not wait behind IP.'),
+        gui=_IP),
     'ip.ports.*.ip': Doc('ip', ('IP auf dem Port', 'IP on the port'), ('IP-Datagramme auf diesem Port zulassen.',
                                                                       'Allow IP datagrams on this port.'),
-                         ('Vorgabe an.', 'Default on.'), origin='TheNetNode IPpar ipMode', gui=_IP),
+                         ('Vorgabe an.', 'Default on.'),
+        advice=(
+            'Auf Ports ohne IP-Nutzer abschalten.',
+            'Switch it off on ports without IP users.'),
+        origin='TheNetNode IPpar ipMode', gui=_IP),
     'ip.ports.*.arp': Doc('ip', ('ARP auf dem Port', 'ARP on the port'), ('ARP auf diesem Port zulassen.',
                                                                          'Allow ARP on this port.'),
-                          ('Vorgabe an.', 'Default on.'), origin='TheNetNode IPpar ipMode', gui=_IP),
+                          ('Vorgabe an.', 'Default on.'),
+        advice=(
+            'Auf Ports ohne IP-Nutzer abschalten.',
+            'Switch it off on ports without IP users.'),
+        origin='TheNetNode IPpar ipMode', gui=_IP),
     'ip.routes.*.dest': Doc('ip', ('Ziel', 'Destination'), ('Zielnetz der Route.', 'Destination network of the route.'),
                             ('0.0.0.0 mit 0 Bits = Standardroute.', '0.0.0.0 with 0 bits = default route.'),
                             origin='TheNetNode IPR', cli='IPROUTE', gui=_IP),
@@ -677,7 +858,13 @@ DOC = {
                                                           '0 by TOS, 1 datagram (UI), 2 connection (VC).'),
                          ('0: „Zuverlässigkeit“ ohne „geringe Verzögerung“ im TOS geht per Verbindung, sonst per UI.',
                           '0: "reliability" without "low delay" in the TOS goes by connection, else by UI.'),
-                         origin='TheNetNode ARP', gui=_IP),
+        effect=(
+            'UI kostet weniger Kanalzeit, Verbindungen (VC) wiederholen verlorene Frames.',
+            'UI takes less channel time, connections (VC) repeat lost frames.'),
+        advice=(
+            '0 (nach TOS) beibehalten; VC nur für gestörte Funkwege.',
+            'Keep 0 (by TOS); VC only for disturbed radio ways.'),
+        origin='TheNetNode ARP', gui=_IP),
     'ip.arp.*.publish': Doc('ip', ('Veröffentlichen', 'Publish'), ('PoPT beantwortet ARP-Anfragen für diese Adresse (Proxy-ARP).',
                                                                    'PoPT answers ARP requests for this address (proxy ARP).'),
                             ('Für Stationen, die selbst kein ARP können.', 'For stations that cannot do ARP themselves.'),

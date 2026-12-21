@@ -15,6 +15,7 @@
     <button type="button" data-box="P" id="tab-P">Postfach <span id="newcount"></span></button>
     <button type="button" data-box="B" id="tab-B">Bulletins</button>
     <button type="button" data-box="O" id="tab-O">Gesendet</button>
+    <button type="button" data-box="C" id="tab-C" hidden>Converse</button>
   </nav>
   <span class="grow"></span>
   <span id="who" class="mute"></span>
@@ -62,6 +63,21 @@
     <button type="submit">Ändern</button>
     <button type="button" class="link" id="pw-back">Abbrechen</button>
   </form>
+
+  <section id="conv" class="conv" hidden>
+    <p class="mute" id="conv-hint">Converse dieser Station. Was du schreibst, lesen andere Teilnehmer, auch über Funk.
+      Befehle wie im Converse: /who, /channel, /help.</p>
+    <div class="tools">
+      <button type="button" id="conv-join">Betreten</button>
+      <label>Kanal <input id="conv-ch" type="number" min="0" max="32767" value="0"></label>
+      <button type="button" id="conv-leave" hidden>Verlassen</button>
+    </div>
+    <div id="conv-log" class="conv-log" role="log" aria-live="polite"></div>
+    <form id="conv-form" hidden>
+      <input id="conv-line" autocomplete="off" maxlength="250" aria-label="Zeile für den Converse">
+      <button type="submit">Senden</button>
+    </form>
+  </section>
 
   <section id="app" class="cols" hidden>
     <div class="list-pane">

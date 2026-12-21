@@ -34,11 +34,10 @@ class NodeCLI(DefaultCLI):
 
     def get_allowed_cmds(self):
         allowed = super().get_allowed_cmds()
-        # sysop only, in no right list (deny ALL): only after the SYS login
-        if allowed and self.is_sysop_login:
-            for name in ('TNLOG', 'EXTPROC'):
-                if name in self._command_set and name not in allowed:
-                    allowed.append(name)
+        # TNLOG: sysop only, in no right list (deny ALL): only after the SYS login
+        # (EXTPROC, MESH, WEBUSER come from CLI_SYSOP_ONLY_CMDS in DefaultCLI)
+        if allowed and 'TNLOG' in self._command_set and 'TNLOG' not in allowed and self.is_sysop_login:
+            allowed.append('TNLOG')
         return allowed
 
     def _cmd_connect(self, exclusive=False):

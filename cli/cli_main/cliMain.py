@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 
 from UserDB.rights_manager import PRPRightsManager, fixed_rights_level
@@ -37,6 +38,7 @@ from fnc.file_fnc import get_str_fm_file
 from fnc.str_fnc import get_time_delta, zeilenumbruch_lines, get_strTab, find_eol
 from fnc.ax25_fnc import validate_ax25Call
 from cfg.logger_config import logger
+from cfg.log_helpers import Throttle, log_throttled
 from prp.prp_const import PRP_OPT_ESC_CLI
 
 
@@ -80,6 +82,7 @@ def _norm_call(call) -> str:
 
 
 BLOCKED_TEXT = '\r # No access\r'
+SYSOP_RIGHT_LOG_THROTTLE = Throttle()      # R6: failed sysop right checks, per right and error type
 GUEST_NO_RADIO_TEXT = '\r # Guest: only local stations\r'   # CLI-55 (A): telnet guest, no C over a port     # L12: blocked station, before the disconnect
 
 
@@ -449,26 +452,58 @@ class DefaultCLI(object):
         """ The station sysop: logged in with SYS. Needed for every sysop function outside the
             routing (alias, converse host links, TNLOG, User-DB sysop view, DX alarm): the right
             'routing_sysop' does not give them (L13, DEV-Rechte). """
-        return bool(self._BaycomAuth_srv.is_auth)
+        return self.sysop_right()
 
     @property
     def is_sysop_auth(self) -> bool:
         """ Node sysop of the ROUTING (TNN issyso()): logged in with SYS, or the user has the right
         'routing_sysop' (User-DB custom rights / right level, 'all' included). Only for the routing
         and IP commands (DEV-NetRom); everything else uses is_sysop_login (L13). """
-        if self._BaycomAuth_srv.is_auth:
+        return self.sysop_right(CLI_RIGHT_ROUTING_SYSOP)
+
+    def sysop_right(self, right: str = '', login_too: bool = False) -> bool:
+        """ The one check for sysop things of the CLI (R6, DEV-Rechte / DEV-CLI):
+            - SYS login: True; with login_too the right is needed as well (FS: SYS and file_sysop)
+            - no right given: SYS login only
+            - telnet guest (call only claimed, is_unproven_guest): never through a right, also not
+              through a right ticked in the level 'telnet_guest' (security fix R6, B-0318)
+            - else rights_manager.is_cli_right(call, right, sys_login[, level]) is True
+            Errors: False (fail closed), logged once per connection. """
+        try:
+            sys_login = getattr(self._BaycomAuth_srv, 'is_auth', False) is True
+        except Exception as ex:
+            self._sysop_right_error('SYS', ex)
+            return False
+        if sys_login and not login_too:
             return True
+        if not right or (login_too and not sys_login):
+            return False
+        try:
+            if self.is_unproven_guest():
+                return False
+        except Exception as ex:
+            self._sysop_right_error(right, ex)
+            return False
         check = getattr(self.rights_manager, 'is_cli_right', None)
         if not callable(check):
+            self._sysop_right_error(right, 'no rights manager')
             return False
         try:
             level = self._fixed_rights_level
             if level:
-                return bool(check(self._connection.to_call_str, CLI_RIGHT_ROUTING_SYSOP, False, level=level))
-            return bool(check(self._connection.to_call_str, CLI_RIGHT_ROUTING_SYSOP, False))
+                return check(self._connection.to_call_str, right, sys_login, level=level) is True
+            return check(self._connection.to_call_str, right, sys_login) is True
         except Exception as ex:
-            logger.error(f'{self._logTag}rights check failed: {ex}')
+            self._sysop_right_error(right, ex)
             return False
+
+    @staticmethod
+    def _sysop_right_error(right: str, reason):
+        """ Right name and reason, nothing more (RECHTE>CLI-1); throttled per right and error type, so a
+            lasting fault stays visible across connections without flooding (SECURITY>CLI-6, B-0318). """
+        kind = type(reason).__name__ if isinstance(reason, Exception) else str(reason)
+        log_throttled(logger, logging.ERROR, ('cli_sysop_right', right, kind),
+                      f'CLI: sysop right check failed ({right}): {reason}', throttle=SYSOP_RIGHT_LOG_THROTTLE)
 
     @property
     def _fixed_rights_level(self) -> str:
@@ -1099,18 +1134,7 @@ class DefaultCLI(object):
     def _sysop_cmd_ok(self, right: str = '') -> bool:
         """ Sysop command (CLI_SYSOP_ONLY_CMDS): SYS login, or - if the command has one - its own right
             of the call; never for a telnet guest (the call is only claimed). Errors: no access. """
-        if self.is_sysop_login:
-            return True
-        if not right or self.is_unproven_guest():
-            return False
-        check = getattr(self.rights_manager, 'is_cli_right', None)
-        if not callable(check):
-            return False
-        try:
-            return check(self._connection.to_call_str, right, False) is True
-        except Exception as ex:
-            logger.error(f'{self._logTag}sysop right check failed ({right}): {ex}')
-            return False
+        return self.sysop_right(right)
 
     def is_unproven_guest(self) -> bool:
         """ Telnet guest (call not proven, KOORDINATION>CLI-55 (A)): never a connect over a port, it

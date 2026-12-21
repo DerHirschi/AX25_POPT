@@ -17,6 +17,9 @@ Call order of the server:
 Fail closed: if the security system raises in accept/allow/allow_tx, the request is refused.
 Not here: request paths, query strings, cookies, passwords, confirmation codes.
 """
+import logging
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 SERVICES = {'bbs': 'web_bbs', 'sys': 'web_sys'}
@@ -106,7 +109,7 @@ class WebSecurity:
         try:
             return (admin.get_cfg() or {}).get('enabled') is True
         except Exception as ex:
-            logger.warning(f'Web security ({self.service}): enabled: {ex}')
+            _warn(self.service, 'enabled', ex)
             return False
 
     def is_trusted_proxy(self, peer_ip: str) -> bool:
@@ -126,7 +129,7 @@ class WebSecurity:
             proxies = (admin.get_cfg() or {}).get('trusted_proxies') or {}
             return bool(proxies.get(self.service))
         except Exception as ex:
-            logger.warning(f'Web security ({self.service}): trusted_proxies: {ex}')
+            _warn(self.service, 'trusted_proxies', ex)
             return False
 
     # ------------------------------------------------------------------ plumbing
@@ -136,7 +139,7 @@ class WebSecurity:
         try:
             return self._get_security()
         except Exception as ex:
-            logger.warning(f'Web security ({self.service}): {ex}')
+            _warn(self.service, 'get_security', ex)
             return None
 
     def _call(self, name: str, *args, fail=None, **kwargs):
@@ -146,7 +149,7 @@ class WebSecurity:
         try:
             return getattr(sec, name)(*args, **kwargs)
         except Exception as ex:
-            logger.warning(f'Web security ({self.service}): {name}: {ex}')
+            _warn(self.service, name, ex)
             return fail
 
     # ------------------------------------------------------------------ service
@@ -194,7 +197,7 @@ class WebSecurity:
         try:
             return str(self._client_ip(self.service, peer_ip, xff) or peer_ip)
         except Exception as ex:
-            logger.warning(f'Web security ({self.service}): client_ip: {ex}')
+            _warn(self.service, 'client_ip', ex)
             return peer_ip
 
     # ------------------------------------------------------------------ events
@@ -220,3 +223,12 @@ class WebSecurity:
 
     def login_ok(self, ip: str, call: str):
         self._call('report', self.service, ip, 'login_ok', port_id=self.port_id, call=str(call or '')[:12])
+
+
+def _warn(service: str, what: str, ex: Exception):
+    """ Security system call failed: once a minute per call and error class, only the class name in the
+    text (the message may carry an address or an X-Forwarded-For value); details at DEBUG (LOGS>WEB-1 W2/W3). """
+    key = ('web_security', service, what, ex.__class__.__name__)
+    log_throttled(logger, logging.WARNING, key, f'Web security ({service}): {what}: {ex.__class__.__name__}')
+    if logger.isEnabledFor(logging.DEBUG):
+        log_throttled(logger, logging.DEBUG, key + ('tb',), f'Web security ({service}): {what}', exc_info=True)

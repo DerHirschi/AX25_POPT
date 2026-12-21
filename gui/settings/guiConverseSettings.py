@@ -104,6 +104,10 @@ class ConverseSettings(SettingsTab):
         self._trace = tk.BooleanVar(self, form['trace'])
         ttk.Checkbutton(frame, text=self._get('cv_trace'), variable=self._trace).grid(
             row=2, column=2, sticky='w', padx=(10, 0), pady=(4, 0))
+        # PRIO 42: web converse users in the host network (default off: they stay on this host)
+        self._web_hostnet = tk.BooleanVar(self, form['web_hostnet'])
+        ttk.Checkbutton(frame, text=self._get('cv_web_hostnet'), variable=self._web_hostnet).grid(
+            row=2, column=3, columnspan=2, sticky='w', padx=(10, 0), pady=(4, 0))
         self._hint(frame, 'cv_axip_hint', row=3, column=0, columnspan=5, sticky='w', pady=(2, 0))
         # state and master switch warning share one row: the partner list needs the height (CONVERSE-26)
         status = ttk.Frame(frame)
@@ -358,7 +362,8 @@ class ConverseSettings(SettingsTab):
         return model.parse_main({
             'rate_lines': self._rate_lines.get(), 'rate_window': self._rate_window.get(),
             'host_ssid': self._ssid.get(), 'hostname': self._hostname.get(),
-            'host_enabled': bool(self._host_enabled.get()), 'trace': bool(self._trace.get())})
+            'host_enabled': bool(self._host_enabled.get()), 'trace': bool(self._trace.get()),
+            'web_hostnet': bool(self._web_hostnet.get())})
 
     def has_changes(self) -> bool:
         values, errors = self._form_values()

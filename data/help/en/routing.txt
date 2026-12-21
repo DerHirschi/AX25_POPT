@@ -59,4 +59,7 @@ of the links, blocked ways and ways on probation, each with its source
 existed when PoPT started). Marks per link and destination: E< gets not
 all nodes, E> its nodes are held back, T transit lock, Rn blocked ways,
 Pn ways on probation.
+E> and T are also set by the link switches "Report only the neighbour
+itself" and "Transit only for the neighbour itself". E> holds back only
+what was learned over this link; what PoPT reports to it only E< locks.
 With <call> only the locks that concern this link or destination.

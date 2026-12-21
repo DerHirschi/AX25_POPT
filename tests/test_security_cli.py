@@ -61,6 +61,15 @@ class TestSecCli(SecCliEnv):
         node.rights_manager.is_cli_right.return_value = True          # right 'security_sysop'
         self.assertIn('PoPT Security', self.run_sec(node))
 
+    def test_telnet_guest_claiming_a_call_gets_no_sec(self):
+        # RECHTE>SECURITY-2: the claimed call has 'security_sysop' without login - a guest must not get it
+        node = make_node_cli(sysop=False)
+        node.rights_manager.is_cli_right.return_value = True
+        node._connection.fixed_rights_level = 'telnet_guest'
+        self.assertIn('Sysop login', self.run_sec(node))
+        node._BaycomAuth_srv._is_auth = True                            # SYS login proves him
+        self.assertIn('PoPT Security', self.run_sec(node))
+
     def test_overview_frame_ascii_and_width(self):
         self.eng.register_service('axip', proto='udp', port_id=1, local=('0.0.0.0', 10093))
         self.eng.count('axip', IP_A, rx=1234, port_id=1)
