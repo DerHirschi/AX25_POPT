@@ -153,6 +153,46 @@ class TestLoopback(unittest.TestCase):
         svc.listeners.clear()
 
 
+class TestSetupCheck(unittest.TestCase):
+    """ SECURITY>WEB-5: hint 'web_plain' for areas that really listen in clear text on the network. """
+    def svc(self, **areas):
+        svc = WebService(get_cfg=Cfg(), listener_factory=factory, accounts=MemAccounts())
+        for area, (host, tls, proxy) in areas.items():
+            svc.listeners[area] = SimpleNamespace(address=(host, 10093), sessions={},
+                                                  ssl_ctx=object() if tls else None, cfg={'behind_proxy': proxy})
+        self.addCleanup(svc.listeners.clear)
+        return svc
+
+    def test_plain_on_net(self):
+        hints = service.setup_hints(self.svc(bbs=('192.0.2.5', False, False), sys=('192.0.2.5', False, False)))
+        self.assertEqual([(h['check'], h['obj'], h['severity']) for h in hints],
+                         [('web_plain', 'bbs', 'warn'), ('web_plain', 'sys', 'alarm')])
+        self.assertEqual(hints[1]['ref'], 'service:web_sys')
+        self.assertEqual(hints[1]['text_key'], 'sec_hint_web_plain')
+        self.assertEqual((hints[0]['args']['host'], hints[0]['args']['port']), ('192.0.2.5', 10093))
+
+    def test_no_hint(self):
+        self.assertEqual(service.setup_hints(self.svc(bbs=('127.0.0.1', False, False),      # loopback
+                                                      sys=('192.0.2.5', True, False))), [])   # TLS
+        self.assertEqual(service.setup_hints(self.svc(bbs=('192.0.2.5', False, True))), [])   # proxy
+        self.assertEqual(service.setup_hints(self.svc()), [])                               # nothing runs
+        stop_web()
+        self.assertEqual(service.setup_hints(), [])                                         # no service
+
+    def test_never_raises(self):
+        broken = SimpleNamespace(status=lambda: 1 / 0)
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.assertEqual(service.setup_hints(broken), [])
+
+    def test_registered_on_start(self):
+        calls = []
+        sec = SimpleNamespace(register_check=lambda name, fnc: calls.append((name, fnc)))
+        self.addCleanup(stop_web)
+        self.addCleanup(register.set_active, None)
+        start_web(None, get_cfg=Cfg(), listener_factory=factory, accounts=MemAccounts(), get_security=lambda: sec)
+        self.assertEqual(calls, [('web', service.setup_hints)])
+
+
 class TestApplyWeb(unittest.TestCase):
     """ KOORDINATION>WEB-7: apply after saving, reasons visible, one log line per area. """
     def setUp(self):
