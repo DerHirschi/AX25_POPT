@@ -18,7 +18,8 @@ from gui.tnc_term.term_model import TermModel, MAX_LINES
 POLL_MS = 50
 POLL_IDLE_MS = 250          # not connected: only the port list may change (review GUI>TNC-2)
 WAIT_KEYS = ('t2e_term_full', 't2e_term_no_host', 't2e_term_no_kiss')     # hints: input refused
-DOWN_KEYS = ('t2e_term_busy', 't2e_term_stopped', 't2e_term_closed', 't2e_term_lend_failed', 't2e_term_serial_lost')
+DOWN_KEYS = ('t2e_term_busy', 't2e_term_stopped', 't2e_term_closed', 't2e_term_lend_failed', 't2e_term_serial_lost',
+             't2e_term_return_failed')
 MANAGER_ATTR = 'tnc_term_win'
 
 
@@ -128,7 +129,10 @@ class TncTermWin(PoPTToplevel):
     def _refresh_ports(self):
         ports = self._model.ports()
         self._port_ids = [pid for pid, _label in ports]
-        self._port_box.configure(values=[label for _pid, label in ports])
+        tab = self._getTabStr
+        # PRIO 45d: a label may be (text key, args) (stopped serial port)
+        self._port_box.configure(values=[label if isinstance(label, str) else tab(label[0]).format(*label[1])
+                                         for _pid, label in ports])
         if self._model.connected and self._model.port_id in self._port_ids:
             self._port_box.current(self._port_ids.index(self._model.port_id))
         elif ports and self._port_box.current() < 0:
