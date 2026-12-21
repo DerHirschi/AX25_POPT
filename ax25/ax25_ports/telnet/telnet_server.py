@@ -309,7 +309,9 @@ class TelnetServer:
             try:
                 ok, reason = self.auth.authenticate(call, password)
             except Exception as ex:
-                logger.error(f'Port {self.port_id}: Telnet auth error: {ex}')
+                # refused (fail closed); throttled - a broken check must not flood the log per login try
+                log_throttled(logger, logging.ERROR, ('telnet_auth_err', self.port_id, type(ex).__name__),
+                              f'Port {self.port_id}: Telnet auth error: {ex}')
                 ok, reason = False, 'error'
             self._result_q.put((session, ok, reason))
 

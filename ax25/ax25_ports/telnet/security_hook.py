@@ -107,6 +107,9 @@ class FailLock:
         return {ip: until for ip, until in self._locked.items() if until > now}
 
 
+CALL_FAILED = object()      # _call(..., fail=CALL_FAILED): tells "the security system raised" apart from None
+
+
 class TelnetSecurity:
     def __init__(self, port_id: int, cfg: dict, clock=time.time, get_security=None, probe=None):
         self.port_id = int(port_id)
@@ -121,7 +124,10 @@ class TelnetSecurity:
         try:
             sec = self._get_security()
         except Exception as ex:
-            logger.debug(f'Telnet security: {ex}')
+            # B-0318 rule 1, own local lock: without a readable security system the port works as if there were
+            # none - admit/rx/tx ask the own FailLock, and login_fail locks locally (external is False then).
+            log_throttled(logger, logging.ERROR, ('telnet_sec_get', type(ex).__name__),
+                          f'Telnet security: security system not available, own FailLock in use: {ex}')
             return None
         return sec if getattr(sec, 'active', True) else None
 
@@ -196,7 +202,9 @@ class TelnetSecurity:
         try:
             return self._probe(data, 'text') or ''
         except Exception as ex:
-            logger.debug(f'Telnet security: probe: {ex}')
+            # open on purpose like check_data (SECURITY>TELNET-2 a): detection reports, it is no access gate
+            log_throttled(logger, logging.WARNING, ('telnet_sec_probe', type(ex).__name__),
+                          f'Telnet security: probe: {ex}')
             return ''
 
     def call_block_state(self, call: str) -> int:
@@ -214,7 +222,10 @@ class TelnetSecurity:
             from cfg.popt_config import POPT_CFG
             return int(POPT_CFG.get_block_list_by_id(self.port_id).get(call, 0) or 0)
         except Exception as ex:
-            logger.debug(f'Telnet security: block list: {ex}')
+            # open on purpose like call_state (SECURITY>TELNET-2 b): 2 for all would refuse every call on a
+            # program error; the call block is no login gate (password/FailLock are)
+            log_throttled(logger, logging.WARNING, ('telnet_sec_blocklist', type(ex).__name__),
+                          f'Telnet security: block list: {ex}')
             return 0
 
     # ------------------------------------------------------------------ events
@@ -225,9 +236,11 @@ class TelnetSecurity:
 
     def login_fail(self, ip: str, call: str, reason: str, attempt: int = 0) -> bool:
         """ True if the own FailLock locked the IP now (only without security system). """
-        self._call('report', SERVICE, ip, 'login_fail', port_id=self.port_id, call=str(call or ''),
-                   reason=str(reason), attempt=int(attempt))
-        return self.faillock.fail(ip, lock=not self.external)
+        res = self._call('report', SERVICE, ip, 'login_fail', port_id=self.port_id, call=str(call or ''),
+                         reason=str(reason), attempt=int(attempt), fail=CALL_FAILED)
+        # with the security system its rules lock the IP; if the report raised they never see this failure,
+        # so the own FailLock locks (B-0318 rule 1: an error never means "no login brake")
+        return self.faillock.fail(ip, lock=not self.external or res is CALL_FAILED)
 
     def login_ok(self, ip: str, call: str):
         self._call('report', SERVICE, ip, 'login_ok', port_id=self.port_id, call=str(call))
