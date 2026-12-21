@@ -109,6 +109,7 @@ class Table:
         self.t_turn     = now       # time the current turn started
         self.turn_key   = None
         self.reminded   = False
+        self.reserved   = None      # PRIO 79: base call this table is kept for (invitation)
 
     def human_seats(self):
         return [s for s in self.seats if not s.ai and not s.left]
@@ -247,6 +248,10 @@ class GameManager:
             if not self._free(link):
                 return False
             if tb.state != WAIT or len(tb.seats) >= tb.gcls.max_players:
+                self._say(link, 'table_full', tid)
+                return False
+            reserved = getattr(tb, 'reserved', None)       # PRIO 79: kept for an invited call
+            if reserved and link.call.split('-')[0].upper() != reserved:
                 self._say(link, 'table_full', tid)
                 return False
             tb.seats.append(Seat(link.call, link, auto=tb.gcls.auto_default))

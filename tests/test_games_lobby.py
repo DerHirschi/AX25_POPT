@@ -295,6 +295,148 @@ class ChatTest(Base):
         self.assertFalse(any('geheimes' in m for m in cm.output))
 
 
+
+class InviteTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.opts = {}
+        self.sent = []
+        self.ok = True
+        self.lobby.opt_in = lambda call: self.opts.get(call, 'off')
+        self.lobby.notify_online = self._notify
+        self.a = self.enter('MD1ABC')
+        self.a.take()
+
+    def _notify(self, call, text_fnc):
+        self.sent.append((call, text_fnc(0), text_fnc(1)))
+        return self.ok
+
+    def test_target_in_lobby(self):
+        b = self.enter('MD2XYZ')
+        c = self.enter('MD3QRS')
+        b.take(), c.take()
+        self.assertEqual(self.lobby.input(self.a, 'INV MD2XYZ CHESS'), TABLE)
+        self.assertIn('Einladung von MD1ABC: Schach', b.take())
+        self.assertIn('reserviert', self.a.take())
+        self.assertEqual(self.gm.tables[1].reserved, 'MD2XYZ')
+        self.assertIsNone(self.lobby.input(c, 'J 1'))        # kept for MD2XYZ
+        self.assertIn('voll', c.take())
+        self.assertEqual(self.lobby.input(b, 'ACC'), TABLE)
+        self.assertEqual(self.gm.tables[1].state, 'run')
+        self.assertEqual(self.sent, [])                      # lobby way: no notify
+        self.assertEqual(self.lobby.invites, {})
+
+    def test_opt_in_off_sends_nothing(self):
+        self.assertIsNone(self.lobby.input(self.a, 'INV MD2XYZ CHESS'))
+        self.assertIn('nimmt keine Einladungen an', self.a.take())
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.gm.tables, {})
+        self.assertIn('MD1ABC', self.lobby.members)
+
+    def test_online_opt_in(self):
+        self.opts['MD2XYZ'] = 'online'
+        self.assertEqual(self.lobby.input(self.a, 'INV MD2XYZ-7 C4'), TABLE)
+        call, de, en = self.sent[0]
+        self.assertEqual(call, 'MD2XYZ-7')
+        self.assertIn('Einladung von MD1ABC', de)
+        self.assertIn('Invitation from MD1ABC', en)
+        b = FakeLink('MD2XYZ-3')                             # other SSID, from the command state
+        self.assertEqual(self.lobby.accept(b), TABLE)
+        self.assertEqual(self.gm.tables[1].state, 'run')
+
+    def test_online_not_deliverable(self):
+        self.opts['MD2XYZ'] = 'pn'
+        self.ok = False
+        self.assertIsNone(self.lobby.input(self.a, 'INV MD2XYZ CHESS'))
+        self.assertIn('nimmt keine Einladungen an', self.a.take())
+        self.assertEqual(self.gm.tables, {})
+        self.assertIn('MD1ABC', self.lobby.members)
+
+    def test_opt_in_error_is_off(self):
+        def boom(call):
+            raise RuntimeError('db')
+        self.lobby.opt_in = boom
+        self.assertIsNone(self.lobby.input(self.a, 'INV MD2XYZ CHESS'))
+        self.assertEqual(self.sent, [])
+
+    def test_bad_inputs(self):
+        for line, key in (('INV', 'INV <call>'), ('INV MD2XYZ', 'INV <call>'), ('INV X CHESS', 'gueltiges'),
+                          ('INV NOCALL CHESS', 'gueltiges'), ('INV MD1ABC-5 CHESS', 'selbst'),
+                          ('INV MD2XYZ FOO', 'Welches Spiel'), ('INV MD2XYZ MM', 'kein Spiel fuer zwei'),
+                          ('INV ../X CHESS', 'gueltiges')):
+            self.assertIsNone(self.lobby.input(self.a, line), line)
+            self.assertIn(key, self.a.take(), line)
+
+    def test_decline_and_refused(self):
+        b = self.enter('MD2XYZ')
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.a.take()
+        self.lobby.input(b, 'DEC')
+        self.assertIn('abgelehnt', self.a.take())
+        self.assertIsNone(self.gm.tables[1].reserved)
+        self.gm.input(self.a, 'EXIT')
+        self.lobby.enter(self.a)
+        self.a.take()
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.assertIn('hat abgelehnt', self.a.take())
+        self.clock.advance(3601)
+        self.assertEqual(self.lobby.input(self.a, 'INV MD2XYZ CHESS'), TABLE)
+
+    def test_pair_limit(self):
+        b = self.enter('MD2XYZ')
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.gm.input(self.a, 'EXIT')                    # table closed, invitation void
+        self.lobby.enter(self.a)
+        self.a.take()
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.assertIn('gerade erst', self.a.take())
+        b.take()
+        self.lobby.input(b, 'ACC')
+        self.assertIn('Keine offene Einladung', b.take())
+
+    def test_inviter_left_then_acc(self):
+        self.opts['MD2XYZ'] = 'online'
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.gm.input(self.a, 'EXIT')
+        b = FakeLink('MD2XYZ')
+        self.assertIsNone(self.lobby.accept(b))
+        self.assertIn('Keine offene', b.take())
+
+    def test_expiry(self):
+        self.opts['MD2XYZ'] = 'online'
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.clock.advance(31 * 60)
+        self.gm.tick()
+        self.assertEqual(self.lobby.invites, {})
+
+    def test_busy_at_other_table(self):
+        self.lobby.input(self.a, 'NEW C4 AI')
+        self.opts['MD2XYZ'] = 'online'
+        self.assertIsNone(self.lobby.invite(self.a, ['MD2XYZ', 'CHESS']))
+        self.assertIn('anderen Tisch', self.a.take())
+
+    def test_invite_from_own_waiting_table(self):
+        self.lobby.input(self.a, 'NEW CHESS')
+        self.opts['MD2XYZ'] = 'online'
+        self.assertEqual(self.lobby.invite(self.a, ['MD2XYZ', 'CHESS']), TABLE)
+        self.assertEqual(len(self.gm.tables), 1)
+        self.assertEqual(self.gm.tables[1].reserved, 'MD2XYZ')
+
+    def test_pending_shown_on_enter(self):
+        self.opts['MD2XYZ'] = 'online'
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        b = self.enter('MD2XYZ')
+        self.assertIn('Einladung von MD1ABC', b.take())
+        self.assertIn('(reserv. MD2XYZ)', self.lobby.picture(0))
+
+    def test_acc_by_number(self):
+        b = self.enter('MD2XYZ')
+        self.lobby.input(self.a, 'INV MD2XYZ CHESS')
+        self.assertIsNone(self.lobby.input(b, 'ACC 9'))
+        self.assertIn('Keine offene', b.take())
+        self.assertEqual(self.lobby.input(b, 'ACC 1'), TABLE)
+
+
 class ManagerIndependentTest(unittest.TestCase):
     def test_no_popt_imports(self):
         import games.lobby as mod

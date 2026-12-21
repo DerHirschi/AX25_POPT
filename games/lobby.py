@@ -28,6 +28,10 @@ EXIT  = 'exit'
 LINE_MAX = 64
 CHAT_MAX = 79                   # one chat line, without the '<CALL> ' prefix
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
+_CALL = re.compile(r'^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$')
+
+OPT_OFF, OPT_ONLINE, OPT_PN = 'off', 'online', 'pn'
+OPT_LEVELS = (OPT_OFF, OPT_ONLINE, OPT_PN)
 
 TXT = {
     'title':      ('=== PoPT Spielelobby ===', '=== PoPT game lobby ==='),
@@ -44,6 +48,8 @@ TXT = {
     'cmds':       (
         'NEW <spiel> [AI n]  Tisch eroeffnen\r'
         'J <nr> / W <nr>     mitspielen / zusehen\r'
+        'INV <call> <spiel>  zu einem Spiel einladen\r'
+        'ACC / DEC [nr]      Einladung an- / ablehnen\r'
         'WHO                 wer ist da\r'
         'QUIET               Kommen/Gehen-Zeilen aus/an\r'
         "'text               an alle in der Lobby\r"
@@ -52,6 +58,8 @@ TXT = {
         '//<cmd>             normaler CLI-Befehl',
         'NEW <game> [AI n]   open a table\r'
         'J <no> / W <no>     join / watch\r'
+        'INV <call> <game>   invite to a game\r'
+        'ACC / DEC [no]      accept / decline an invitation\r'
         'WHO                 who is here\r'
         'QUIET               come/go lines off/on\r'
         "'text               to everybody in the lobby\r"
@@ -73,6 +81,23 @@ TXT = {
     'chat':       ('<{0}> {1}', '<{0}> {1}'),
     'chat_brake': ('Zu viele Zeilen, bitte kurz warten.', 'Too many lines, please wait a moment.'),
     'chat_alone': ('Niemand sonst in der Lobby.', 'Nobody else in the lobby.'),
+    'inv_bad_call': ('Kein gueltiges Rufzeichen: {0}', 'Not a valid call: {0}'),
+    'inv_self':   ('Dich selbst kannst du nicht einladen.', 'You cannot invite yourself.'),
+    'inv_usage':  ('INV <call> <spiel>', 'INV <call> <game>'),
+    'inv_2p':     ('{0} ist kein Spiel fuer zwei.', '{0} is not a game for two.'),
+    'inv_max':    ('Hoechstens {0} offene Einladungen.', 'At most {0} open invitations.'),
+    'inv_again':  ('{0} wurde gerade erst eingeladen, bitte spaeter.', '{0} was invited just now, try later.'),
+    'inv_refused': ('{0} hat abgelehnt, bitte spaeter wieder.', '{0} declined, try again later.'),
+    'inv_no':     ('{0} nimmt keine Einladungen an.', '{0} does not take invitations.'),
+    'inv_busy':   ('Du sitzt schon an einem anderen Tisch.', 'You are at another table already.'),
+    'inv_sent':   ('Einladung an {0} ({1}), Tisch {2} ist fuer {0} reserviert.',
+                   'Invitation to {0} ({1}), table {2} is kept for {0}.'),
+    'inv_got':    ('* Einladung von {0}: {1}  (ACC {2} / DEC {2})', '* Invitation from {0}: {1}  (ACC {2} / DEC {2})'),
+    'inv_none':   ('Keine offene Einladung.', 'No open invitation.'),
+    'inv_gone':   ('Die Einladung gilt nicht mehr.', 'The invitation is no longer valid.'),
+    'inv_declined': ('{0} hat die Einladung abgelehnt.', '{0} declined the invitation.'),
+    'inv_dec_ok': ('Einladung abgelehnt.', 'Invitation declined.'),
+    'reserved':   ('reserv.', 'reserved'),
     'chat_hint':  ("'text an alle in der Lobby (am Tisch: ''text)",
                    "'text to everybody in the lobby (at a table: ''text)"),
 }
@@ -95,6 +120,21 @@ def wrap_words(words, width=LINE_MAX, indent='  '):
     return lines
 
 
+def base_call(call) -> str:
+    return str(call or '').split('-')[0].upper().strip()
+
+
+class Invite:
+    def __init__(self, nr, inviter, target, gcls, tid, now, way):
+        self.nr      = nr
+        self.inviter = inviter          # call incl. SSID
+        self.target  = target           # call as typed (the SSID does not matter)
+        self.gcls    = gcls
+        self.tid     = tid              # reserved table (None for a PN invitation until ACC)
+        self.t       = now
+        self.way     = way              # 'lobby' | 'online' | 'pn'
+
+
 def chat_text(text) -> str:
     """ one chat line: no control characters, at most CHAT_MAX characters """
     return _CTRL.sub(' ', str(text or '')).strip()[:CHAT_MAX].rstrip()
@@ -104,6 +144,10 @@ class Lobby:
     EVENT_EVERY = 30.0          # comings and goings: at most one line per 30 s
     CHAT_LINES  = 5             # chat brake: at most 5 lines ...
     CHAT_WINDOW = 30.0          # ... per 30 s and call
+    INV_OPEN    = 3             # open invitations per inviter
+    INV_PAIR    = 10 * 60       # one invitation per pair in 10 min
+    INV_REFUSED = 60 * 60       # after DEC: no new invitation of this pair for 1 h
+    INV_TTL     = 30 * 60       # online invitation (= waiting table)
 
     def __init__(self, manager):
         self._gm      = manager
@@ -113,6 +157,13 @@ class Lobby:
         self._went    = []
         self._last_ev = None
         self._chat_t  = {}      # call -> [times of the last chat lines]
+        self.invites  = {}      # nr -> Invite
+        self._inv_nr  = 0
+        self._pair_t  = {}      # (inviter base, target base) -> time of the last invitation
+        self._refused = {}      # (inviter base, target base) -> time of DEC
+        # set by the CLI layer (the lobby imports nothing from PoPT):
+        self.opt_in        = lambda call: OPT_OFF       # base call -> 'off' | 'online' | 'pn'
+        self.notify_online = None                       # (call, text_fnc(lang)) -> bool, cli.offer_notice
 
     # ============================================================ queries
     def is_member(self, call):
@@ -151,6 +202,8 @@ class Lobby:
                 tb = gm.tables[tid]
                 st = {'wait': 'st_wait', 'run': 'st_run', 'over': 'st_over'}.get(tb.state, 'st_wait')
                 names = [s.name for s in tb.seats if not s.left]
+                if getattr(tb, 'reserved', None):
+                    names.append('(' + _t('reserved', lang) + ' ' + tb.reserved + ')')
                 line = _t('table_line', lang, tid, tb.gcls.name(lang)[:10], _t(st, lang), ','.join(names))
                 lines.append(line[:LINE_MAX])
         lines += wrap_words([_t('games', lang, '').strip()] + [g.key for g in game_list()], indent='')
@@ -180,6 +233,7 @@ class Lobby:
             elif old is None:
                 self._event(self._came, self._went, link.call)
             gm._send(link, self.picture(link.lang))
+            self._show_invites(link)
             return True
         finally:
             gm._exit()
@@ -252,6 +306,13 @@ class Lobby:
             else:
                 gm._send(link, gcls.rules_text(lang) + '\r')
             return None
+        if cmd in ('INV', 'INVITE', 'EINLADEN'):
+            return self._invite_locked(link, args)
+        if cmd in ('ACC', 'ACCEPT', 'JA'):
+            return self._accept_locked(link, args)
+        if cmd in ('DEC', 'DECLINE', 'NEIN'):
+            self._decline_locked(link, args)
+            return None
         if cmd in ('NEW', 'NEU'):
             if not args:
                 gm._say_t(link, TXT, 'need_game')
@@ -278,6 +339,200 @@ class Lobby:
             self.drop(link, announce=False)
             return TABLE
         return None
+
+    # ============================================================ invitations
+    def invite(self, link, args):
+        """ GAME INV <call> <game> from the command state of the CLI """
+        gm = self._gm
+        gm._enter()
+        try:
+            return self._invite_locked(link, args)
+        finally:
+            gm._exit()
+
+    def accept(self, link, args=()):
+        gm = self._gm
+        gm._enter()
+        try:
+            return self._accept_locked(link, args)
+        finally:
+            gm._exit()
+
+    def decline(self, link, args=()):
+        gm = self._gm
+        gm._enter()
+        try:
+            self._decline_locked(link, args)
+        finally:
+            gm._exit()
+
+    def _link_of(self, call):
+        """ link of a call in the lobby or at a table (base call match), else None """
+        b = base_call(call)
+        for c, lk in self.members.items():
+            if base_call(c) == b:
+                return lk
+        for tb in self._gm.tables.values():
+            for s in tb.seats:
+                if s.link is not None and not s.ai and not s.left and base_call(s.name) == b:
+                    return s.link
+            for c, lk in tb.watchers.items():
+                if base_call(c) == b:
+                    return lk
+        return None
+
+    def _opt(self, call):
+        try:
+            opt = self.opt_in(base_call(call))
+        except Exception as ex:
+            self._gm._log_err(f'lobby opt_in: {ex!r}')
+            return OPT_OFF                              # an error never means "yes"
+        return opt if opt in OPT_LEVELS else OPT_OFF
+
+    def _notify(self, call, text):
+        fnc = self.notify_online
+        if fnc is None:
+            return False
+        try:
+            return bool(fnc(call, text))
+        except Exception as ex:
+            self._gm._log_err(f'lobby notify: {ex!r}')
+            return False
+
+    def _invite_locked(self, link, args):
+        gm = self._gm
+        now = gm._clock()
+        self._expire(now)
+        if len(args) < 2:
+            gm._say_t(link, TXT, 'inv_usage')
+            return None
+        target, gcls = args[0].upper().strip(), find_game(args[1])
+        if not _CALL.match(target) or base_call(target) == 'NOCALL':
+            gm._say_t(link, TXT, 'inv_bad_call', target[:12])
+            return None
+        if base_call(target) == base_call(link.call):
+            gm._say_t(link, TXT, 'inv_self')
+            return None
+        if gcls is None:
+            gm._say_t(link, TXT, 'need_game')
+            return None
+        if not gcls.min_players <= 2 <= gcls.max_players:
+            gm._say_t(link, TXT, 'inv_2p', gcls.name(link.lang))
+            return None
+        mine = [iv for iv in self.invites.values() if base_call(iv.inviter) == base_call(link.call)]
+        if len(mine) >= self.INV_OPEN:
+            gm._say_t(link, TXT, 'inv_max', self.INV_OPEN)
+            return None
+        pair = (base_call(link.call), base_call(target))
+        if now - self._refused.get(pair, -1e12) < self.INV_REFUSED:
+            gm._say_t(link, TXT, 'inv_refused', target)
+            return None
+        if now - self._pair_t.get(pair, -1e12) < self.INV_PAIR:
+            gm._say_t(link, TXT, 'inv_again', target)
+            return None
+        tb_now = gm.tables.get(gm._where.get(link.call))
+        if tb_now is not None and not (tb_now.state == 'wait' and tb_now.owner == link.call
+                                       and tb_now.gcls is gcls and len(tb_now.seats) < gcls.max_players
+                                       and not getattr(tb_now, 'reserved', None)):
+            gm._say_t(link, TXT, 'inv_busy')
+            return None
+        # where is the target, how can it be told?
+        tlink = self._link_of(target)
+        if tlink is not None:
+            way = 'lobby'
+        elif self._opt(target) in (OPT_ONLINE, OPT_PN):
+            way = 'online'
+        else:
+            gm._say_t(link, TXT, 'inv_no', target)       # opt-in off: nothing is sent at all
+            return None
+        nr = self._inv_nr + 1
+        inviter = link.call
+        if way == 'lobby':
+            gm._say_t(tlink, TXT, 'inv_got', inviter, gcls.name(tlink.lang), nr)
+        elif not self._notify(target, lambda lang: render(TXT, 'inv_got', (inviter, gcls.name(lang), nr), lang)):
+            gm._say_t(link, TXT, 'inv_no', target)       # not deliverable (no CLI, link gone)
+            return None
+        # the table, kept for the target
+        if tb_now is None:
+            if not gm.create(link, gcls.key):
+                return None
+            tb_now = gm.tables.get(gm._where.get(link.call))
+            if tb_now is None:
+                return None
+        self._inv_nr = nr
+        iv = Invite(nr, inviter, target, gcls, tb_now.id, now, way)
+        tb_now.reserved = base_call(target)
+        self.invites[iv.nr] = iv
+        self._pair_t[pair] = now
+        gm._say_t(link, TXT, 'inv_sent', target, gcls.name(link.lang), tb_now.id)
+        self.drop(link, announce=False)
+        return TABLE
+
+    def _mine(self, link, args):
+        """ the open invitation for link: by number, else the newest one """
+        b = base_call(link.call)
+        cand = [iv for iv in self.invites.values() if base_call(iv.target) == b]
+        if args and args[0].lstrip('#').isdigit():
+            nr = int(args[0].lstrip('#'))
+            cand = [iv for iv in cand if iv.nr == nr]
+        return max(cand, key=lambda iv: iv.nr) if cand else None
+
+    def _accept_locked(self, link, args):
+        gm = self._gm
+        self._expire(gm._clock())
+        iv = self._mine(link, args)
+        if iv is None:
+            gm._say_t(link, TXT, 'inv_none')
+            return None
+        del self.invites[iv.nr]
+        tb = gm.tables.get(iv.tid)
+        if tb is None or tb.state != 'wait' or getattr(tb, 'reserved', None) != base_call(link.call):
+            gm._say_t(link, TXT, 'inv_gone')
+            return None
+        if gm.tables.get(gm._where.get(link.call)) is not None:
+            gm._say_t(link, TXT, 'inv_busy')
+            return None
+        if not gm.join(link, tb.id):
+            return None
+        tb.reserved = None
+        self.drop(link, announce=False)
+        return TABLE
+
+    def _decline_locked(self, link, args):
+        gm = self._gm
+        iv = self._mine(link, args)
+        if iv is None:
+            gm._say_t(link, TXT, 'inv_none')
+            return
+        del self.invites[iv.nr]
+        self._refused[(base_call(iv.inviter), base_call(link.call))] = gm._clock()
+        tb = gm.tables.get(iv.tid)
+        if tb is not None and getattr(tb, 'reserved', None) == base_call(link.call):
+            tb.reserved = None
+        gm._say_t(link, TXT, 'inv_dec_ok')
+        ilink = self._link_of(iv.inviter)
+        if ilink is not None:
+            gm._say_t(ilink, TXT, 'inv_declined', link.call)
+
+    def _show_invites(self, link):
+        b = base_call(link.call)
+        for iv in sorted(self.invites.values(), key=lambda x: x.nr):
+            if base_call(iv.target) == b:
+                self._gm._say_t(link, TXT, 'inv_got', iv.inviter, iv.gcls.name(link.lang), iv.nr)
+
+    def _expire(self, now):
+        gm = self._gm
+        for nr, iv in list(self.invites.items()):
+            tb = gm.tables.get(iv.tid) if iv.tid is not None else None
+            gone = iv.tid is not None and (tb is None or tb.state != 'wait'
+                                           or getattr(tb, 'reserved', None) != base_call(iv.target))
+            if gone or now - iv.t > self.INV_TTL:
+                del self.invites[nr]
+                if tb is not None and getattr(tb, 'reserved', None) == base_call(iv.target):
+                    tb.reserved = None
+        for d, keep in ((self._pair_t, self.INV_PAIR), (self._refused, self.INV_REFUSED)):
+            for k in [k for k, t in d.items() if now - t >= keep]:
+                del d[k]
 
     # ============================================================ chat
     def chat_locked(self, link, text):
@@ -307,6 +562,7 @@ class Lobby:
     # ============================================================ timer
     def tick_locked(self, now):
         """ manager tick (locked): comings and goings as one line """
+        self._expire(now)
         for call in [c for c, ts in self._chat_t.items() if not ts or now - ts[-1] >= self.CHAT_WINDOW]:
             del self._chat_t[call]                      # forget the brake of quiet calls
         if not (self._came or self._went):
