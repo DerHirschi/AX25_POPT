@@ -223,9 +223,6 @@ class TestTracerSendLock(_Base):
         self.assertEqual(self.port.sent, [])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class TestMessageTxPath(_Base):
     """ PRIO 32 S3: no '*' (H-bit), no TCPIP/TCPXX, no q-construct + IGate call in a path we send """
@@ -292,3 +289,7 @@ class TestChatPathChoice(unittest.TestCase):
         self.frame.path_var.set('MD3CCC')                       # user choice is kept
         self.frame._update_paths()
         self.assertEqual(self.frame.path_var.get(), 'MD3CCC')
+
+
+if __name__ == '__main__':
+    unittest.main()
