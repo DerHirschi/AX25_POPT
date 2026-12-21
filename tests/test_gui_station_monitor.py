@@ -108,6 +108,25 @@ class TestTextsAndMenus(unittest.TestCase):
             self.assertEqual(calls, n, rel)
 
 
+class FakeDebug:
+    """ STATION_DEBUG stand-in: on/off/active """
+    def __init__(self):
+        self.calls = {}
+        self.log = []
+
+    def active(self):
+        return dict(self.calls)
+
+    def on(self, call, _ph=None):
+        self.log.append(('on', call))
+        self.calls[call] = 3600
+        return True, f'{call} on for 60 min, 0 link(s)'
+
+    def off(self, call, _ph=None):
+        self.log.append(('off', call))
+        return self.calls.pop(call, None) is not None
+
+
 class TkCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -129,6 +148,8 @@ class TkCase(unittest.TestCase):
                                    get_PH_mainGUI=lambda: self.ph, sysMsg_to_monitor=self.msgs.append)
         self.tm = SimpleNamespace(station_monitors={}, _gui_root=self.gui)
         self.tm.feed_station_monitors = lambda buff: ToplevelManager.feed_station_monitors(self.tm, buff)
+        self.tm._station_monitors_do = lambda what, *a: ToplevelManager._station_monitors_do(self.tm, what, *a)
+        self.debug = FakeDebug()
         self.gui.toplevel_manager = self.tm
         self.patch = mock.patch.object(mon_format, 'monitor_frame_inp', side_effect=_line)
         self.patch.start()
@@ -146,6 +167,7 @@ class TkCase(unittest.TestCase):
 
     def win(self, call='MD1XYZ', **kw):
         kw.setdefault('poller', self.poller())
+        kw.setdefault('debug', self.debug)
         win = W.StationMonitorWin(self.gui, call, **kw)
         self.wins.append(win)
         self.tm.station_monitors[win.call] = win
@@ -189,12 +211,37 @@ class TestManager(TkCase):
         self.assertEqual(self.text(win), 'MD1ABC>MD1XYZ-2 I P1\n')
         self.assertEqual([str(i) for i in win.text.tag_ranges('rx1')], ['1.0', '2.0'])
 
+    def tick_all(self):
+        settings = []
+        ToplevelManager.tasker_1_sec(SimpleNamespace(
+            _station_monitors_do=self.tm._station_monitors_do,
+            get_settings_windows=lambda: [SimpleNamespace(tasker=lambda: settings.append(1))],
+            BBS_fwd_q_list=None))
+        return settings
+
     def test_tick_drives_every_window(self):
         a, b = self.win('MD1AAA'), self.win('MD1BBB')
-        ToplevelManager.tasker_1_sec(SimpleNamespace(station_monitors=self.tm.station_monitors,
-                                                     get_settings_windows=lambda: [], BBS_fwd_q_list=None))
+        self.tick_all()
         self.assertEqual(len(self.polls), 2)
         self.assertTrue(a.winfo_exists() and b.winfo_exists())
+
+    def test_a_broken_window_does_not_stop_the_tick(self):
+        """ review DEV-Logs (2): the other windows and the settings taskers go on, the error is logged """
+        bad, good = self.win('MD1AAA'), self.win('MD1BBB')
+        with mock.patch.object(bad, 'tick', side_effect=tk.TclError('half gone')), \
+                self.assertLogs('PoPT', 'ERROR') as logs:
+            settings = self.tick_all()
+        self.assertEqual(settings, [1])
+        self.assertEqual(len(self.polls), 1)            # the good window still ticked
+        self.assertIn('MD1AAA', logs.output[0])
+        self.assertIs(self.tm.station_monitors['MD1BBB'], good)
+
+    def test_a_gone_window_leaves_the_register(self):
+        win = self.win('MD1AAA')
+        tk.Toplevel.destroy(win)                        # destroyed without destroy_win
+        self.assertIn('MD1AAA', self.tm.station_monitors)
+        self.tick_all()
+        self.assertNotIn('MD1AAA', self.tm.station_monitors)
 
     def test_tasker_feeds_raw_frames_before_port_switch_and_filter(self):
         """ port 1 switched off and the main filter hides everything: the window still gets the frame;
@@ -228,10 +275,12 @@ class TestManager(TkCase):
                                _logTag='T: ', add_tasker_q=lambda fn, batch, prio: queued.append(batch))
         fake._guarded = lambda name, fn, *a: GuiTasker._guarded(fake, name, fn, *a)
         fake._report_exc = mock.Mock()
-        with mock.patch.object(win, 'feed', side_effect=RuntimeError('boom')):
+        with mock.patch.object(win, 'feed', side_effect=RuntimeError('boom')), \
+                self.assertLogs('PoPT', 'ERROR') as logs:
             GuiTasker._monitor_task(fake)
-        self.assertEqual(len(queued[0]), 1)
-        fake._report_exc.assert_called_once()
+        self.assertEqual(len(queued[0]), 1)             # the main monitor got its frame
+        self.assertIn('Station monitor MD1XYZ: feed failed', logs.output[0])
+        fake._report_exc.assert_not_called()            # caught per window, before the tasker guard
 
 
 class TestWindow(TkCase):
@@ -284,8 +333,37 @@ class TestWindow(TkCase):
         self.assertIn('popt_dump_MD1XYZ.json', win._status.cget('text'))
         self.assertEqual(str(win._dump_btn.cget('state')), 'normal')
 
-    def test_debug_button_greyed_out(self):
-        self.assertEqual(str(self.win()._debug_btn.cget('state')), 'disabled')
+    def wait_debug(self, win):
+        for _ in range(100):
+            if win._debug_result is not None:
+                break
+            threading.Event().wait(0.01)
+        win.tick()
+
+    def test_debug_on_and_off(self):
+        win = self.win()
+        win.tick()
+        self.assertEqual(win._debug_state.cget('text'), win._tr('sm_debug_off'))
+        win.toggle_debug()
+        self.assertEqual(str(win._debug_btn.cget('state')), 'disabled')
+        win.toggle_debug()                              # busy: not twice
+        self.wait_debug(win)
+        self.assertEqual(self.debug.log, [('on', 'MD1XYZ')])
+        self.assertEqual(str(win._debug_btn.cget('state')), 'normal')
+        self.assertIn('60', win._debug_state.cget('text'))
+        self.assertIn('on for 60 min', win._status.cget('text'))
+        win.toggle_debug()
+        self.wait_debug(win)
+        self.assertEqual(self.debug.log[-1], ('off', 'MD1XYZ'))
+        self.assertEqual(win._debug_state.cget('text'), win._tr('sm_debug_off'))
+
+    def test_debug_refused_shows_the_reason(self):
+        self.debug.on = lambda call, _ph=None: (False, 'at most 4 stations (A, B, C, D)')
+        win = self.win()
+        win.toggle_debug()
+        self.wait_debug(win)
+        self.assertIn('at most 4', win._status.cget('text'))
+        self.assertEqual(win._debug_state.cget('text'), win._tr('sm_debug_off'))
 
     def test_line_limit(self):
         win = self.win()

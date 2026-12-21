@@ -10,9 +10,11 @@
         tasker_1_sec                    -> win.tick(): waiting lines, snapshot thread (at most one), side panel,
                                         dump result
 
-    Threads: SnapshotPoller and save_station_dump run in helper threads; they only set attributes
-    (poller.latest, self._dump_result) which tick() reads in the Tk thread. No after() from a thread.
+    Threads: SnapshotPoller, save_station_dump and the station debug switch (D3d) run in helper threads; they
+    only set attributes (poller.latest, self._dump_result, self._debug_result) which tick() reads in the Tk
+    thread. No after() from a thread.
 """
+import threading
 import tkinter as tk
 from tkinter import ttk
 
@@ -32,8 +34,8 @@ TYPE_KEYS = (('all', 'sm_types_all'), ('IS', 'sm_types_is'), ('U', 'sm_types_u')
 
 class StationMonitorWin(PoPTToplevel):
 
-    def __init__(self, root_win, call: str, model=None, poller=None, dump_fn=None):
-        """ model / poller / dump_fn(popt_handler, call, done=...): replaced in tests """
+    def __init__(self, root_win, call: str, model=None, poller=None, dump_fn=None, debug=None):
+        """ model / poller / dump_fn(popt_handler, call, done=...) / debug (STATION_DEBUG): replaced in tests """
         self.call = clean_call(call)
         self._tr = lambda k: root_win_tr(k)
         super().__init__(root_win, title=self._tr('sm_title').format(self.call), size=(1000, 520))
@@ -44,6 +46,9 @@ class StationMonitorWin(PoPTToplevel):
         self._dump_fn = dump_fn or save_station_dump
         self._dump_result = None        # (path, error) set by the dump thread, shown by tick()
         self._dump_busy = False
+        self._debug = debug
+        self._debug_result = None       # (ok, text) set by the debug thread, shown by tick()
+        self._debug_busy = False
         self._side_snap = object()      # last snapshot shown in the side panel
         self._closed = False
         self._pause_var = tk.BooleanVar(self, value=False)
@@ -67,9 +72,11 @@ class StationMonitorWin(PoPTToplevel):
         self._types_box.pack(side='left', padx=(4, 10))
         self._dump_btn = ttk.Button(bar, text=tr('sm_dump'), command=self.save_dump)
         self._dump_btn.pack(side='left', padx=(0, 6))
-        # station debug on/off (D3d): greyed out until it is assigned and built
-        self._debug_btn = ttk.Button(bar, text=tr('sm_debug'), state='disabled')
+        # station debug on/off (D3d, core: core/diag/station_debug.py, off by default, at most 4 calls / 60 min)
+        self._debug_btn = ttk.Button(bar, text=tr('sm_debug'), command=self.toggle_debug)
         self._debug_btn.pack(side='left')
+        self._debug_state = ttk.Label(bar)
+        self._debug_state.pack(side='left', padx=(6, 0))
         self._count = ttk.Label(bar, anchor='e')
         self._count.pack(side='right')
 
@@ -199,6 +206,36 @@ class StationMonitorWin(PoPTToplevel):
         """ helper thread: only an attribute; tick() shows it """
         self._dump_result = (path, error)
 
+    def _debug_core(self):
+        if self._debug is None:
+            from core.diag.station_debug import STATION_DEBUG
+            self._debug = STATION_DEBUG
+        return self._debug
+
+    def debug_left(self):
+        """ seconds the station debug of this call still runs, None when it is off """
+        try:
+            return self._debug_core().active().get(self.call)
+        except Exception:   # no core module / core not ready: the button shows 'off'
+            return None
+
+    def toggle_debug(self):
+        """ on/off in a helper thread (on() attaches the open links under the core lock) """
+        if self._debug_busy:
+            return
+        self._debug_busy = True
+        self._debug_btn.configure(state='disabled')
+        turn_on = self.debug_left() is None
+        core, ph, call = self._debug_core(), self._ph, self.call
+
+        def run():
+            try:
+                result = core.on(call, ph) if turn_on else (core.off(call, ph), '')
+            except Exception as ex:     # shown in the window
+                result = (False, f'{type(ex).__name__}: {ex}')
+            self._debug_result = result
+        threading.Thread(target=run, name='PoPT-StationDebugSwitch', daemon=True).start()
+
     # ------------------------------------------------------------------ 1-s tick (Tk thread)
     def tick(self):
         if self._closed:
@@ -210,13 +247,28 @@ class StationMonitorWin(PoPTToplevel):
         if snap is not self._side_snap:
             self._side_snap = snap
             self.side.configure(text=side_text(snap))
-        result, self._dump_result = self._dump_result, None
+        self._tick_debug()
+        result = self._dump_result      # the dump thread writes once per dump, only one dump at a time
         if result is not None:
+            self._dump_result = None
             path, error = result
             self._dump_busy = False
             self._dump_btn.configure(state='normal')
             self._status.configure(text=self._tr('sm_dump_err').format(error) if error
                                    else self._tr('sm_dump_ok').format(path))
+
+    def _tick_debug(self):
+        result = self._debug_result
+        if result is not None:
+            self._debug_result = None
+            self._debug_busy = False
+            self._debug_btn.configure(state='normal')
+            _ok, text = result
+            if text:
+                self._status.configure(text=self._tr('sm_debug_msg').format(text))
+        left = self.debug_left()
+        self._debug_state.configure(text=self._tr('sm_debug_on').format(max(1, (left + 59) // 60))
+                                    if left is not None else self._tr('sm_debug_off'))
 
     # ------------------------------------------------------------------ close
     def destroy_win(self):

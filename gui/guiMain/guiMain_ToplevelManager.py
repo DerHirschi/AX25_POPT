@@ -1,4 +1,8 @@
+import logging
 import tkinter as tk
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 
 from gui.UserDB.guiUserDB import UserDB
 from gui.UserDB.guiUserDBoverview import UserDBtreeview
@@ -208,8 +212,7 @@ class ToplevelManager:
 
     def tasker_1_sec(self):
         # TODO: Own Tasker Q
-        for win in list(self.station_monitors.values()):    # PRIO 65 D4: lines, side panel, dump result
-            win.tick()
+        self._station_monitors_do('tick')     # PRIO 65 D4: lines, side panel, dump result
         for settings_win in self.get_settings_windows():
             if hasattr(settings_win, 'tasker'):
                 settings_win.tasker()
@@ -449,9 +452,21 @@ class ToplevelManager:
         """ monitor tick, raw frames before port switches and the main filter; nothing without a window """
         if not self.station_monitors:
             return 0
+        return self._station_monitors_do('feed', mon_buff)
+
+    def _station_monitors_do(self, what: str, *args) -> int:
+        """ win.tick() / win.feed(...) for every window: one broken window does not stop the others nor the
+        rest of the tick (review DEV-Logs); windows that are gone leave the register """
         n = 0
-        for win in list(self.station_monitors.values()):
-            n += win.feed(mon_buff)
+        for call, win in list(self.station_monitors.items()):
+            if not _win_alive(win):
+                self.station_monitors.pop(call, None)
+                continue
+            try:
+                n += getattr(win, what)(*args) or 0
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, f'station_monitor_{what}:{call}',
+                              f"Station monitor {call}: {what} failed: {ex!r}", exc_info=True)
         return n
 
     # ================================
