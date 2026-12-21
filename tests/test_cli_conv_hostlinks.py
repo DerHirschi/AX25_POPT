@@ -287,5 +287,72 @@ class TestConversRestOfFrame(unittest.TestCase):
         self.assertEqual(self.link.got, [b'hello\r'])
         self.assertEqual(self.channel, 5)
 
+
+class TestConvWithRealConverse(unittest.TestCase):
+    """ CONV C/H/R/S end to end against the real LocalConverse (DEV-Converse, in ai-dev since R24):
+    the interface of the mock above must match; settings in a patched POPT_CFG, no PoPT, no network """
+
+    def setUp(self):
+        from unittest.mock import MagicMock, patch
+        from types import SimpleNamespace
+        from cfg.converse_cfg import normalize_converse_cfg
+        from cli.LocalConverse import LocalConverse
+        self.store = normalize_converse_cfg({'host_enabled': False, 'host_links': [
+            {'name': 'md2nod', 'call': 'MD2NOD', 'mode': 'l2', 'port_id': 1, 'via': ['MD5DIG'],
+             'enabled': True}]})
+
+        def put(value):
+            self.store = normalize_converse_cfg(value)
+        for name, fn in (('get_converse_cfg', lambda: normalize_converse_cfg(self.store)),
+                         ('set_converse_cfg', put), ('request_save', lambda: True)):
+            patcher = patch('cfg.popt_config.POPT_CFG.' + name, side_effect=fn)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        handler = MagicMock()
+        handler.get_routing_engine.return_value = SimpleNamespace(node_call='MD1NOD')
+        self.lc = LocalConverse(handler, clock=lambda: 1_000_000.0)
+        self.cli, _sent = make_cli('NODE', sysop=True)
+        self.cli._connection.own_port.popt_handler.get_loConverse.return_value = self.lc
+
+    def run_cmd(self, *params):
+        self.cli.set_parameter([p.encode() for p in params])
+        return self.cli._command_set['CONV'][1]()
+
+    def test_list_set_switch_remove(self):
+        out = self.run_cmd('C')
+        self.assertIn('md2nod', out)
+        self.assertIn('1 via MD5DIG', out)
+        self.assertIn('off', out)                                       # master switch off
+        self.assertIn('Partner md5new set', self.run_cmd('C', 'md5new', 'MD5NEW', '2', 'via', 'md3abc'))
+        self.assertEqual([l['name'] for l in self.store['host_links']], ['md2nod', 'md5new'])
+        self.assertIn('Partner nr set', self.run_cmd('C', 'nr', 'MD1ABC', 'L4'))
+        self.assertEqual(self.store['host_links'][-1]['mode'], 'l4')
+        self.run_cmd('C', 'md5new', 'OFF')
+        self.assertFalse(self.store['host_links'][1]['enabled'])
+        self.assertIn('Error', self.run_cmd('C', 'nope', 'ON'))
+        self.assertIn('removed', self.run_cmd('C', '-', 'md5new'))
+        self.assertEqual([l['name'] for l in self.store['host_links']], ['md2nod', 'nr'])
+        for line in self.run_cmd('C').split('\r'):
+            self.assertLessEqual(len(line), 79, line)
+
+    def test_hostname_status_restart(self):
+        self.assertIn('Host name: md1nod', self.run_cmd('H'))
+        self.assertIn('Host name popt99', self.run_cmd('H', 'Popt99'))
+        self.assertEqual(self.store['hostname'], 'popt99')
+        self.assertIn('Host name md1nod', self.run_cmd('H', '-'))
+        out = self.run_cmd('S')
+        self.assertIn('Host links : off', out)
+        self.assertIn('Links      : 0 up / 1', out)
+        self.assertIn('Host links on', self.run_cmd('S', 'ON'))
+        self.assertTrue(self.store['host_enabled'])
+        self.assertIn('dialing again', self.run_cmd('R'))
+
+    def test_users_get_no_sub_commands(self):
+        cli_obj, _sent = make_cli('NODE', sysop=False)
+        cli_obj._connection.own_port.popt_handler.get_loConverse.return_value = self.lc
+        cli_obj.set_parameter([b'S', b'ON'])
+        self.assertIn('SYS', cli_obj._command_set['CONV'][1]())
+        self.assertFalse(self.store['host_enabled'])
+
 if __name__ == '__main__':
     unittest.main()
