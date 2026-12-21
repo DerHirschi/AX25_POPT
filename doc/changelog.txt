@@ -1,6 +1,15 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- AX.25-Verbindung, ACHTUNG, Funkverhalten geändert:
+  - Gegenstück zu „C-Text zurückhalten“ (Auto-Routing): Nach dem UA hält die Verbindung Kennung, C-Text und
+    Prompt so lange zurück, wie das Routing angibt. Das erste I-Frame entscheidet. Trägt es keine Knoten-PID
+    (CF/CE), ruft ein Mensch an: Er bekommt den Text und gleich danach die Antwort auf seine Eingabe. Ein Knoten
+    bekommt nichts. Kommt kein Frame, geht der Text nach Ablauf der Frist hinaus; trennt der Anrufer vorher,
+    nicht.
+  - Ruft PoPT einen Routing-Link an, geht das erste L3-Frame gleich nach dem UA hinaus. Vorher wartete es auf
+    T1 (bei 1200 Bd etwa 8,6 s), also länger als die Frist des angerufenen Knotens. Menschliche Anrufer senden
+    wie bisher.
 - BBS-Einstellungen, Reiter „Allgemein“, neue Gruppe „Web“: Liste der Bulletin-Verteiler, in die Nutzer über
   das Web Bulletins schreiben dürfen (z. B. DEU EU). Leer bedeutet: keine Bulletins aus dem Web.
 - BBS-Einstellungen, Reiter „Partner“ (ersetzt „Forward“ mit einem Unterreiter je Partner): links die Liste

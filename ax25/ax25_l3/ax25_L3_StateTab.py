@@ -263,7 +263,7 @@ class S1Frei(DefaultStat):  # INIT RX
         self._ax25conn.set_T1(stop=True)
         self._ax25conn.set_T2(stop=True)
         self._ax25conn.set_T3()
-        self._ax25conn.exec_cli()  # Process CLI ( C-Text and so on )
+        self._ax25conn.start_cli()  # C-text and so on; held back on auto routing ports (U-6)
 
         # Handle Incoming Connection
 
@@ -369,6 +369,11 @@ class S2Aufbau(DefaultStat):  # INIT TX
             return
         self._ax25conn.set_modulo_from_ua()     # UA answers our SABME (128) or SABM (8)
         self._accept()
+        if getattr(self._ax25conn, 'l3_link', None) is not None:
+            # U-6a (2), KOORDINATION: a routing link we called sends its first L3 frame right after the UA.
+            # Before, T1 of the SABM kept running and the first I-frame waited for it (L12: 8.6 s at 1200 Bd,
+            # after the hold time of the called node, which then sent its C-text). People keep L12.
+            self._ax25conn.set_T1(stop=True)
 
     def _rx_DM(self):
         if self._own_reset():

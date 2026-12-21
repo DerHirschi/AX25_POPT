@@ -966,6 +966,8 @@ class AX25Conn:
         if self.app_bind is not None:
             self._app_bind_rx(data)
             return
+        if self.__dict__.get('_ctext_hold_until') is not None:
+            self._ctext_first_i(int(self._rx_pid))      # U-6: the first I-frame decides about the held text
         """ Routing Interlink (NET/ROM, INP, FlexNet) """
         if self.l3_link is None and self.is_incoming_conn and int(self._rx_pid) in (0xCF, 0xCE):
             if self._claim_auto_link(int(self._rx_pid), bytes(data)) is False:
@@ -1210,6 +1212,7 @@ class AX25Conn:
     # Crone
     def exec_cron(self):
         """ DefaultStat.cron() """
+        self._ctext_hold_cron()
         ###############################################
         """  DIGI / BBS / FT / CLI /LH Funktion """
         self._app_cron()
@@ -1277,6 +1280,47 @@ class AX25Conn:
                 return
         self.cli.change_cli_state(state=1)
 
+    def start_cli(self):
+        """ Incoming connection accepted (UA sent, S1): identification, C-text and prompt.
+            U-6 (KOORDINATION 22.12.): on a port with auto routing the engine may ask to hold them back
+            (engine.ctext_hold(conn) seconds, 0 = at once as before), because a node that calls in sends its first
+            I-frame with PID 0xCF/0xCE and must not get text (TNN goes first). The first I-frame decides
+            (_ctext_first_i): a node gets nothing, a person gets the text and then its input; without an I-frame
+            the text goes out when the time is up (_ctext_hold_cron), after a DISC not at all. """
+        hold = self._ctext_hold_s()
+        if hold > 0:
+            self._ctext_hold_until = time.time() + hold
+            return False
+        return self.exec_cli()
+
+    def _ctext_hold_s(self) -> float:
+        get_engine = getattr(getattr(self, '_popt_handler', None), 'get_routing_engine', None)
+        try:
+            engine = get_engine() if get_engine else None
+            hold = engine.ctext_hold(self) if engine is not None and hasattr(engine, 'ctext_hold') else 0.0
+            return max(0.0, float(hold or 0.0))
+        except Exception as ex:
+            logger.error(f"Conn {self.uid}: Routing ctext_hold error: {ex}", exc_info=True)
+            return 0.0
+
+    def _ctext_first_i(self, pid: int):
+        """ first I-frame while the text is held: a node (PID 0xCF/0xCE, claimed or refused) gets no text, a
+            person gets it now, before its input """
+        self._ctext_hold_until = None
+        if pid not in (0xCF, 0xCE):
+            self.exec_cli()
+
+    def _ctext_hold_cron(self):
+        until = self.__dict__.get('_ctext_hold_until')
+        if until is None:
+            return
+        if self.l3_state_id < 5 or self.l3_link is not None:
+            self._ctext_hold_until = None       # DISC within the hold time, or claimed: no text
+            return
+        if time.time() >= until:
+            self._ctext_hold_until = None
+            self.exec_cli()
+
     def exec_cli(self, inp=b''):
         """ CLI Processing like sending C-Text ... """
         if self.l3_link is not None:
@@ -1296,6 +1340,8 @@ class AX25Conn:
 
     def _cron_cli(self):
         """ CLI Processing like sending C-Text ... """
+        if self.__dict__.get('_ctext_hold_until') is not None:
+            return False                        # the CLI has not started yet (U-6)
         if self.ft_obj is not None:
             return False
         if self.is_link:
