@@ -1,3 +1,4 @@
+import re
 import threading
 
 from cfg.constant import ONE_WIRE_PATH
@@ -11,6 +12,11 @@ from fnc.os_fnc import is_linux, path_exists
 # 1wire_cfg is no longer written, so readings do not end up in the autosave).
 _VALUES = {}                # {text variable: value str}
 _VALUES_LOCK = threading.Lock()
+
+# A sensor is a directory below ONE_WIRE_PATH named <family>-<serial>, hex digits (e.g. '28-0000075e3b4f').
+# device_path comes from the config: anything else ('../', '/', other names) is never read (SECURITY-58 L5).
+_DEVICE_ID = re.compile(r'^[0-9a-fA-F]{2}-[0-9a-fA-F]{1,16}$')
+_BAD_IDS_LOGGED = set()
 
 
 def set_1wire_value(text_var: str, value):
@@ -56,7 +62,18 @@ def get_1wire_timeout():
         return 0
 
 
+def is_1wire_device_id(device_path) -> bool:
+    """ True for a sensor name as the 1-Wire bus lists it: <family>-<serial>, hex digits only """
+    return isinstance(device_path, str) and bool(_DEVICE_ID.match(device_path))
+
+
 def get_1wire_temperature(device_path: str):
+    if not is_1wire_device_id(device_path):
+        name = repr(device_path)[:80]                # any type from the config, also unhashable ones
+        if name not in _BAD_IDS_LOGGED and len(_BAD_IDS_LOGGED) < 100:
+            _BAD_IDS_LOGGED.add(name)
+            logger.warning(f"1-Wire: sensor name {name} is not a 1-Wire device id - not read")
+        return ()
     if not is_1wire_device():
         return ()
     try:

@@ -574,6 +574,18 @@ Neu:
   Felder mit eigenem Menü (Hauptfenster, BBS, Einstellungen) behalten es; diese Menüs sperren die Menüleiste
   nicht mehr und stören keine anderen Mausklicks im Fenster.
 Fixes:
+- PRP-Admin (Sicherheit): Die Adresse einer Pipe (TCP-Ziel/-Bind-Adresse oder serielles Gerät) und der Text,
+  den die Pipe beim Start sendet, ließen sich aus der Ferne ändern; die Sperre prüfte einen ungenutzten Schlüssel.
+  Ebenso offen waren die Einstellungen von TNC2-EMU-Ports (TCP-Adresse, pty, serielles Gerät, Funkport), die
+  Verbindungsart von Meshtastic-/MeshCore-Ports und die Gegenstelle eines INTERN-Portpaars. Alle sind jetzt nur
+  lokal änderbar. Ebenso nur noch lokal: die GPIO-Einstellungen (sie schalten Hardware), der Verbindungsweg eines
+  BBS-Forward-Partners und der Gerätepfad eines 1-Wire-Sensors.
+- 1-Wire: Ein Sensor wird nur noch gelesen, wenn sein Name wie auf dem 1-Wire-Bus aussieht (z. B.
+  28-0000075e3b4f). Ein anderer Name aus der Konfiguration (etwa mit ../) wird nicht gelesen und einmal im Log
+  gemeldet.
+- PRP-Admin: Wurde eine MCast-Einstellung aus der Ferne geändert (z. B. nur der Begrüßungstext), verlor der
+  MCast-Server alles seit dem letzten Speichern: angemeldete Mitglieder, Kanalwechsel, per SETAXIP gesetzte
+  und feste Adressen. Fernabfrage und Fernänderung nehmen jetzt den Stand des laufenden Servers.
 - Routing: Nach einem Neustart oder einem neuen Link meldete PoPT einen neuen Nachbarn an INP-Nachbarn mit
   MaxTime erst nach bis zu etwa 30 Minuten. So lange hatte deren Netz keinen Rückweg, und Verbindungen von
   diesem Nachbarn über PoPT bekamen keine Antwort. Ursache: Eine Erstmeldung braucht wie bei TNN eine

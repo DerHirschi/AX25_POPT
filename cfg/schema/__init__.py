@@ -22,6 +22,7 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'stat_cfgs',        # own calls, CLI type, texts, passwords (L17)
     'ft_cfg',           # file transfer: reception rule, rx_dir, shared file area (KOORDINATION>CONFIG-32)
     'notify',           # notification targets and bot tokens: no remote redirect of alerts (B-0224)
+    'gpio_cfg',         # pin direction and start values switch hardware (PTT, relays) (SECURITY-58 L3)
 ))
 
 
