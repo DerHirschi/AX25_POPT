@@ -220,7 +220,7 @@ class PortSetTab:
             host = ttk.Frame(self._inner_nb, padding=(4, 6))
             proto_page = ttk.Frame(self._inner_nb, padding=(4, 6))
             proto_page.columnconfigure(0, weight=1)
-            self._inner_nb.add(host, text=self._get('pset_tab_main'))
+            self._inner_nb.add(host, text=self._get('port_inner_general'))
             self._inner_nb.add(proto_page, text=self._get('t2e_grp_protocol'))
         # user report (1536x810, expert values): no uniform columns - they made the right column 2/3 as wide
         # as the left one, so the wide expert block pushed the whole page out to the right. _reflow() puts the
