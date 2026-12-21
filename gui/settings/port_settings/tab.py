@@ -66,6 +66,10 @@ def _platform() -> str:
     return 'windows'
 
 
+# expert part of the protocol box: (row, column, rowspan) of EAX, DAMA slave, DAMA master, Acknowledge, UI gateway
+_PROTO_EXPERT_POS = ((0, 0, 1), (0, 1, 1), (0, 2, 2), (1, 1, 1), (1, 0, 1))
+
+
 class PortSetTab:
     def __init__(self, main_stt_win, new_settings, tabclt: ttk.Notebook, port_id: int, source=None):
         """ source: config source (gui/settings/cfg_source.py); None = this PoPT (POPT_CFG, running ports).
@@ -533,9 +537,12 @@ class PortSetTab:
         for col, (title, fields) in enumerate((('t2e_grp_eax', protocol_model.EXPERT_EAX),
                                                ('t2e_grp_dama_slave', protocol_model.EXPERT_SLAVE),
                                                ('t2e_grp_dama_master', protocol_model.EXPERT_MASTER),
-                                               ('t2e_grp_ack', protocol_model.EXPERT_ACK))):
+                                               ('t2e_grp_ack', protocol_model.EXPERT_ACK),
+                                               ('t2e_grp_gateway', protocol_model.EXPERT_GW))):
             sub = ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2))
-            sub.grid(row=col // 3, column=col % 3, sticky='nw', padx=(0, 6), pady=(0, 4))  # PRIO 50: 2nd row
+            # GUI>AX25-12: the tall DAMA master group spans both rows, the DEV-AX25 groups fill the gaps below
+            row_, col_, span = _PROTO_EXPERT_POS[col]
+            sub.grid(row=row_, column=col_, rowspan=span, sticky='nw', padx=(0, 6), pady=(0, 4))
             for row, (field, _key) in enumerate(fields):
                 self._proto_widgets[field] = self._proto_widget(sub, field, row, 0)
         self._show_proto_expert()

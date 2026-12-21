@@ -118,6 +118,15 @@ ENTRIES = [
     _port_int('parm_baud', 'ax25.l2', ('Baudrate (Timer)', 'Baud rate (timers)'),
               ('Übertragungsrate für die Berechnung von T1/T2, nicht die Rate des seriellen Geräts.',
                'Rate used to compute T1/T2, not the rate of the serial device.'), 'Bd'),
+    _port_bool('parm_ui_gateway', 'ax25.l2', ('UI-Gateway (ALIAS-n)', 'UI gateway (ALIAS-n)'),
+               ('Ab Werk aus. An (an beiden Ports nötig): Ein UI-Frame mit PID F0 über den Routing-Alias mit SSID n '
+                '(z. B. die MAIL-Bake einer Box) geht auf Port n erneut raus, wie bei TNN. Nie auf den Empfangsport; '
+                'im Pfad steht danach der Alias mit dem Empfangsport als SSID, damit Antworten zurückfinden. Läuft nur '
+                'mit Routing. Fremde können damit auf Port n senden.',
+                'Off by default. On (needed on both ports): a UI frame with PID F0 via the routing alias with SSID n '
+                '(e.g. the MAIL beacon of a BBS) goes out again on port n, as in TNN. Never on the receiving port; the '
+                'path then shows the alias with the receiving port as SSID so that answers find the way back. Only '
+                'with routing. Others can send on port n with it.')),
     _port_bool('parm_full_duplex', 'ax25.l2', ('Vollduplex (AXIP)', 'Full duplex (AXIP)'),
                ('Senden ohne auf das Ende des Empfangs zu warten. Nur für AXIP.',
                 'Send without waiting for reception to end. AXIP only.')),

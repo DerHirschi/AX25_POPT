@@ -46,9 +46,9 @@ class TestSchema(unittest.TestCase):
 
     def test_every_key_described(self):
         self.assertEqual(len(KEYS), 21)
-        # PRIO 50 (DEV-AX25): the expert part 'Acknowledge' (parm_T2_learn, parm_rx_wait_bypass) is tested in
-        # tests/test_ax25_ack_p50.py
-        self.assertEqual(set(KEYS), {key for field, key in pm.FIELDS if (field, key) not in pm.EXPERT_ACK})
+        # DEV-AX25 groups (PRIO 50 'Acknowledge', PRIO 9 L3 (2) 'UI gateway'): tests/test_ax25_ack_p50.py,
+        # tests/test_ax25_ui_gateway_p9.py
+        self.assertEqual(set(KEYS), {key for field, key in pm.FIELDS if (field, key) not in pm.EXPERT_AX25})
         for key in KEYS:
             entry = self.entries[key]
             self.assertFalse(entry['remote'], key)
