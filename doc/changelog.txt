@@ -888,6 +888,12 @@ Neu:
 - Gesamtsystem › WEB: Je laufendem Bereich steht jetzt im Kasten, wie er geschützt ist (TLS, Proxy oder „nur
   lokal“); unverschlüsselt im Netz warnt er wie bisher. Läuft ein Bereich, steht der andere mit ○ darunter, so
   sind BBS und SYS immer zu sehen. Unter BBS steht, wie viele User über die BBS-Webseite im Converse sind.
+- Gesamtsystem: Detail-Schemata. Ein Rechtsklick auf den Kasten ROUTER öffnet „Detail-Schema …“, ein eigenes
+  Fenster mit allen laufenden L4-Circuits: links das lokale Ende (User oder lokale Station), in der Mitte der
+  eigene Knoten, rechts der Nachbar, über den die Circuits laufen (gebündelt, mit Anzahl), und der Zielknoten
+  dahinter. Auf den Linien stehen Zustand, Fenster und Choke; ein Klick zeigt alle Werte, ein Doppelklick öffnet
+  den Circuit in Routing › Circuits. Zoom und Verschieben wie im Netzbild. Der Doppelklick auf den Kasten bleibt
+  wie bisher.
 Fixes:
 - Digipeater (L3) und Routing-Digi, ACHTUNG, Funkverhalten geändert: Der Anrufer bekam beim Routing-Digi und
   beim L3-Digi über ein Rufzeichen mit SSID (z. B. MD2DIG-1) „*** Connected to …“ in seinen Datenstrom, obwohl
