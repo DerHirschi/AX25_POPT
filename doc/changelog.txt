@@ -575,6 +575,10 @@ Neu:
   derselben Bedeutung in BPQ32/LinBPQ und XRouter (z. B. MINQUAL, NODESINTERVAL, L3TTL), mit Abweichungen
   wie einer anderen Einheit; „–“, wo es kein Gegenstück gibt. Eigene Zuordnung nach der öffentlichen Doku
   dieser Programme.
+- Routing: Der Router-Zustand für das Status-Icon des Hauptfensters liefert jetzt auch, wie viele Links oben
+  sind (konfigurierte und automatische), und einen kurzen Problem-Code für ein gelbes Icon: Router gestoppt,
+  kein Link oben (erst nach 3 Minuten Anlauf) oder ein Nachbar verloren. N--Links „nur bei Bedarf“, lokale
+  und eigene Stationen zählen nicht als Problem.
 - Routing: Neuer Schalter je Link „Nur den Nachbarn selbst melden“ (export_self_only, ab Werk aus).
   Von allem, was über diesen Link gelernt wurde, meldet PoPT an andere Links nur den Nachbarn selbst. Gedacht
   für einen Testknoten am Live-Netz: Er bleibt von draußen erreichbar, das Testnetz dahinter bleibt lokal.

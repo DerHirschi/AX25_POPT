@@ -1572,6 +1572,7 @@ class RoutingEngine:
                 num_peers=len(self.db.peers), num_nodes=len(self.db.nodes),
                 num_circuits=len(self.l4.active()), check=self.check.counts(),
                 last_change=self.db.changes[-1][0] if self.db.changes else 0.0,
+                **self._link_health(),
             )
         if 'ip' in parts:
             snap['ip'] = self.ip.snapshot()
@@ -1590,6 +1591,34 @@ class RoutingEngine:
         snap['parts'] = frozenset(parts)
         snap['time'] = time.time()
         return snap
+
+    # PRIO 36: status icon of the main window (no logic in the GUI)
+    PROBLEM_GRACE = 180     # s after start without any link up: still starting, no problem yet
+
+    def _link_health(self, now: float = None) -> dict:
+        """Caller holds db.lock. links_up / links_total: enabled configured links to other nodes
+        (no local stations, no own PoPT stations); auto_up: auto links up. problem: None or a short code
+        for a yellow icon - 'not_running' (enabled, worker stopped), 'no_links_up' (no link up,
+        though one should be), 'neighbour_lost' (a link that was up is down again; N- on demand
+        links come and go, they never count as lost)."""
+        now = time.time() if now is None else now
+        links = [p for p in self.db.peers
+                 if p.enabled and not p.internal and p.soll_typ not in (LOCAL, LOCAL_M)]
+        configured = [p for p in links if not p.auto]
+        up = [p for p in configured if p.is_up]
+        problem = None
+        if self.enabled:
+            expected = [p for p in configured if not p.on_demand and (self.links.needs_l2_link(p) or p.contime)]
+            lost = [p for p in configured if p.contime and not p.is_up and not p.on_demand]
+            if not self._running:
+                problem = 'not_running'
+            elif expected and not up and not any(p.auto and p.is_up for p in links) \
+                    and (any(p.contime for p in configured) or now - self._started >= self.PROBLEM_GRACE):
+                problem = 'no_links_up'
+            elif lost:
+                problem = 'neighbour_lost'
+        return dict(links_up=len(up), links_total=len(configured),
+                    auto_up=sum(1 for p in links if p.auto and p.is_up), problem=problem)
 
     def _locks(self) -> dict:
         """Worker (holds db.lock; updates lock_seen): all export, transit and route locks with
