@@ -499,6 +499,84 @@ IMPORT_LOCAL_KEYS = {
 }
 
 
+# Config key -> paths (dict keys) an import never takes from the file: the local value stays (missing
+# locally: the default after normalization). security (SECURITY>CONFIG-1/-2, decision DEV-Koordination
+# R27): a foreign export must neither make networks trusted nor switch the protection off. Rules and
+# times may be imported; a weaker rule mode is reported (IMPORT_WEAKER_MODES).
+IMPORT_LOCAL_PATHS = {
+    'security': (('enabled',), ('tx_block',), ('auto_protect',), ('protect_private',), ('protect',),
+                 ('whitelist',), ('trusted_proxies',), ('own_call_guard', 'known'),
+                 ('own_call_guard', 'shared_ports')),
+}
+# Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
+# weaker than the local one is taken, but reported for a local check. Compared are the effective modes
+# after the normalizer on both sides, per rule and per service (a service without its own mode: the rule
+# mode; a stored per_service replaces the defaults, so a service the file leaves out counts too).
+IMPORT_WEAKER_MODES = {
+    'security': (('rules',), ('off', 'warn', 'ban'), 'core.security.config.normalize_security_cfg'),
+}
+
+
+def _keep_local_paths(key, old, new, paths, kept):
+    """ The values at paths in new set back to old (removed if old has none); kept gets each path
+    whose value in the file differs (also an 'off' or empty one: switching protection off counts). """
+    for path in paths:
+        old_node, new_node = old, new
+        for part in path[:-1]:
+            old_node = old_node.get(part) if isinstance(old_node, dict) else None
+            if isinstance(new_node, dict) and not isinstance(new_node.get(part), dict) \
+                    and isinstance(old_node, dict):
+                new_node[part] = {}         # the file lacks the node: the local value must still stay
+            new_node = new_node.get(part) if isinstance(new_node, dict) else None
+        if not isinstance(new_node, dict):
+            continue
+        leaf = path[-1]
+        before = old_node[leaf] if isinstance(old_node, dict) and leaf in old_node else _MISSING
+        if leaf in new_node and not _same_value(new_node[leaf], before):
+            kept.append('.'.join((key,) + tuple(path)))
+        if before is _MISSING:
+            new_node.pop(leaf, None)
+        else:
+            new_node[leaf] = copy.deepcopy(before)
+
+
+def _weaker_modes(key, old, new, rules_path, order, normalizer, weaker):
+    """ weaker gets 'key.rules.<id>[.per_service.<service>].mode: local -> file' for each effective mode the
+    file makes weaker (SECURITY>CONFIG-4: services of both sides, after the normalizer) """
+    import importlib
+    module, _, func = normalizer.rpartition('.')
+    normalize = getattr(importlib.import_module(module), func)
+
+    def rules(root):
+        root = normalize(copy.deepcopy(root) if isinstance(root, dict) else {})
+        for part in rules_path:
+            root = root.get(part) if isinstance(root, dict) else None
+        return root if isinstance(root, dict) else {}
+
+    def effective(rule, service):
+        rule = rule if isinstance(rule, dict) else {}
+        per = rule.get('per_service') if isinstance(rule.get('per_service'), dict) else {}
+        conf = per.get(service) if service is not None and isinstance(per.get(service), dict) else {}
+        return conf.get('mode', rule.get('mode'))
+
+    def rank(mode):
+        return order.index(mode) if mode in order else None
+
+    old_rules, new_rules = rules(old), rules(new)
+    base = '.'.join((key,) + tuple(rules_path))
+    for rule_id in list(old_rules) + [r for r in new_rules if r not in old_rules]:
+        before_rule, after_rule = old_rules.get(rule_id), new_rules.get(rule_id)
+        services = []
+        for rule in (before_rule, after_rule):
+            per = rule.get('per_service') if isinstance(rule, dict) else None
+            services += [svc for svc in (per if isinstance(per, dict) else {}) if svc not in services]
+        for service in [None] + services:
+            before, after = effective(before_rule, service), effective(after_rule, service)
+            if rank(before) is not None and rank(after) is not None and rank(after) < rank(before):
+                path = f'{base}.{rule_id}.mode' if service is None else f'{base}.{rule_id}.per_service.{service}.mode'
+                weaker.append(f'{path}: {before} -> {after}')
+
+
 def _keep_local_keys(old, new, names):
     """ new with the keys in names (at any depth) set back to their value in old """
     if not isinstance(new, dict):
@@ -526,6 +604,9 @@ def _keep_local_keys(old, new, names):
 IMPORT_NEVER_SWITCHED_ON = {
     'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon')),
     'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode')),
+    # own call guard: the measurement records paths of other stations into a file, a decision of the user
+    # (N71); a foreign export must not start it (SECURITY>CONFIG-4)
+    'security': (('own_call_guard', 'measure'),),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 
@@ -813,8 +894,9 @@ def _keep_local_fields(key, old, new, fields, defaults, kept, path):
             new[name] = copy.deepcopy(value)
 
 
-def _new_section(cfg, name, payload, mode, stripped_paths, kept=None):
-    """ -> (old, new) of section name; kept (list) gets the LOCAL_FIELDS paths not taken from the file """
+def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=None):
+    """ -> (old, new) of section name; kept (list) gets the LOCAL_FIELDS / IMPORT_LOCAL_PATHS paths not
+    taken from the file, weaker (list) the rule modes the file weakens (IMPORT_WEAKER_MODES) """
     old = _read_section(cfg, name)
     new = {}
     for key in SECTIONS[name]:
@@ -876,6 +958,13 @@ def _new_section(cfg, name, payload, mode, stripped_paths, kept=None):
         if key in new and key in payload:
             _keep_local_fields(key, old.get(key), new[key], fields, _local_field_defaults(cfg, key),
                                kept if kept is not None else [], key)
+    for key, paths in IMPORT_LOCAL_PATHS.items():
+        if key in new and key in payload:
+            _keep_local_paths(key, old.get(key), new[key], paths, kept if kept is not None else [])
+    for key, (rules_path, order, normalizer) in IMPORT_WEAKER_MODES.items():
+        if key in new and key in payload:
+            _weaker_modes(key, old.get(key), new[key], rules_path, order, normalizer,
+                          weaker if weaker is not None else [])
     for key, paths in IMPORT_NEVER_SWITCHED_ON.items():
         if key in new and key in payload:
             for path in paths:
@@ -924,19 +1013,21 @@ def _check_modes(modes):
 
 def preview_import(cfg, doc, modes=None) -> OrderedDict:
     """ Per section: mode, list of (kind, path) changes, whether a restart is needed and kept_local:
-    paths of local fields (LOCAL_FIELDS) the import does not take from the file, to check locally. """
+    paths of local fields (LOCAL_FIELDS, IMPORT_LOCAL_PATHS) the import does not take from the file, to
+    check locally; weaker: rule modes the file weakens (taken, to check locally). """
     modes = _check_modes(modes)
     result = OrderedDict()
     for name, payload in doc['sections'].items():
         mode = modes.get(name, MODE_MERGE)
-        kept = []
-        old, new = _new_section(cfg, name, payload, mode, doc.get('stripped', {}).get(name, []), kept)
+        kept, weaker = [], []
+        old, new = _new_section(cfg, name, payload, mode, doc.get('stripped', {}).get(name, []), kept, weaker)
         changes = _diff(old, new)
         result[name] = dict(
             mode=mode,
             changes=changes,
             restart=bool(changes) and name in RESTART_SECTIONS,
             kept_local=kept,
+            weaker=weaker,
         )
     return result
 
@@ -998,7 +1089,8 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     not in the file stay. Returns dict(backup=<dir or ''>, sections=[...], restart=bool,
     review=[...], kept_local=[...]): review = imported program instances, autostart switched off, to be
     checked; kept_local = paths of local fields (files, devices, programs, network endpoints; LOCAL_FIELDS)
-    whose value in the file was not taken: the local value stays, to be checked locally (pipe M10).
+    whose value in the file was not taken: the local value stays, to be checked locally (pipe M10);
+    weaker = rule modes the file weakens ('path: local -> file'), taken, to be checked locally.
     on_written(name) is called for each written section after the save: a part of the running
     program that keeps its own copy of the config reloads it there (MCast server, MULTICAST>CONFIG-6),
     else it would write its old copy back. The core here knows no running objects.
@@ -1009,11 +1101,11 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     if missing:
         raise TransferError('Bereiche nicht in der Datei: {}'.format(', '.join(missing)))
     planned = []
-    kept = []
+    kept, weaker = [], []
     for name in names:
         mode = modes.get(name, MODE_MERGE)
         old, new = _new_section(cfg, name, doc['sections'][name], mode,
-                                doc.get('stripped', {}).get(name, []), kept)
+                                doc.get('stripped', {}).get(name, []), kept, weaker)
         planned.append((name, old, new))
     backup_dir = make_backup() if backup and planned else ''
     restart = False
@@ -1030,4 +1122,4 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
         for name in done:
             on_written(name)
     return dict(backup=backup_dir, sections=done, restart=restart, review=_ext_process_review(doc, done),
-                kept_local=kept)
+                kept_local=kept, weaker=weaker)
