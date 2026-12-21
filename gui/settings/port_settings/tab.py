@@ -24,6 +24,7 @@ from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.gui_classes.guiCL_bind import bind_all_owned
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings.port_settings import tnc2emu_model
@@ -831,9 +832,10 @@ class PortSetTab:
 
         inner.bind('<Configure>', fit)
         for widget in (canvas, inner):
-            widget.bind('<Enter>', lambda _e: (canvas.bind_all('<MouseWheel>', wheel),
-                                               canvas.bind_all('<Button-4>', wheel),
-                                               canvas.bind_all('<Button-5>', wheel)))
+            # PRIO 28: bind_all() would register a new Tcl command per <Enter> that holds the window for good
+            widget.bind('<Enter>', lambda _e: (bind_all_owned(canvas, '<MouseWheel>', wheel),
+                                               bind_all_owned(canvas, '<Button-4>', wheel),
+                                               bind_all_owned(canvas, '<Button-5>', wheel)))
             widget.bind('<Leave>', lambda _e: (canvas.unbind_all('<MouseWheel>'),
                                                canvas.unbind_all('<Button-4>'),
                                                canvas.unbind_all('<Button-5>')))

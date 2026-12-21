@@ -9,6 +9,7 @@ lists, tables, combo/spin boxes).
 """
 import tkinter as tk
 from tkinter import ttk
+from gui.gui_classes.guiCL_bind import bind_all_owned
 
 # widget classes that use the wheel themselves; over them the page does not scroll
 OWN_WHEEL = ('Text', 'Listbox', 'Canvas', 'Treeview', 'TCombobox', 'TSpinbox', 'Spinbox', 'Scale', 'TScale')
@@ -104,7 +105,7 @@ class ScrollFrame(ttk.Frame):
                     self.unbind_all(seq)
                 return
             for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
-                self.bind_all(seq, self.on_wheel)
+                bind_all_owned(self, seq, self.on_wheel)     # PRIO 28: no new Tcl command per <Enter>
         except tk.TclError:
             pass        # window already destroyed: nothing to bind or unbind
 
