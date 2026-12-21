@@ -64,6 +64,7 @@ MENUBAR = (
     ('mb_network', (
         ('=Routing (NET/ROM, INP, FlexNet)', 'routing'),
         ('sy_menu', 'system_schema'),
+        ('cv_win_menu', 'converse_win'),
         ('statistic', 'statistic'),
         SEP,
         ('mb_pg_monitor', 'port_group_monitor'),

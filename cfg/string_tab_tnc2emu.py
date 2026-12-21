@@ -177,7 +177,7 @@ _DE_EN = {
                            'off: never send with CRC.'),
 }
 
-# other languages: (NL, FR, CZ, PL, PT, IT, RU, UA, ESP) - none yet, English is used
+# other languages: (NL, FR, CZ, PL, PT, IT, RU, UA, ESP); keys missing here fall back to English
 _TR_TNC2EMU = {}
 
 # R35: EAX.25 / DAMA part of the port settings (gui/settings/port_settings/protocol_model.py), every language:
@@ -631,6 +631,94 @@ _PROTO = {
 for _key, _texts in _PROTO.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
+
+# PRIO 35c: TNC terminal window, the other languages (NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+_TR_TNC2EMU.update({
+    't2e_term_title': ("TNC-terminal", "Terminal TNC", "TNC terminál", "Terminal TNC", "Terminal TNC",
+                       "Terminale TNC", "TNC-терминал", "TNC-термінал", "Terminal TNC"),
+    't2e_term_open': ("Terminal openen", "Ouvrir le terminal", "Otevřít terminál", "Otwórz terminal",
+                      "Abrir terminal", "Apri terminale", "Открыть терминал", "Відкрити термінал", "Abrir terminal"),
+    't2e_term_port': ("Poort:", "Port :", "Port:", "Port:", "Porta:", "Porta:", "Порт:", "Порт:", "Puerto:"),
+    't2e_term_connect': ("Verbinden", "Connecter", "Připojit", "Połącz", "Ligar", "Connetti", "Подключить",
+                         "Під’єднати", "Conectar"),
+    't2e_term_disconnect': ("Verbreken", "Déconnecter", "Odpojit", "Rozłącz", "Desligar", "Disconnetti",
+                            "Отключить", "Від’єднати", "Desconectar"),
+    't2e_term_channel': ("Kanaal:", "Canal :", "Kanál:", "Kanał:", "Canal:", "Canale:", "Канал:", "Канал:",
+                         "Canal:"),
+    't2e_term_esc': ("ESC",) * 9,
+    't2e_term_esc_hint': (
+        "ESC: de regel is een TNC-commando (Esc-toets schakelt om)",
+        "ESC : la ligne est une commande TNC (la touche Échap bascule)",
+        "ESC: řádek je příkaz TNC (klávesa Esc přepíná)",
+        "ESC: wiersz jest poleceniem TNC (klawisz Esc przełącza)",
+        "ESC: a linha é um comando TNC (a tecla Esc alterna)",
+        "ESC: la riga è un comando TNC (il tasto Esc commuta)",
+        "ESC: строка — команда TNC (клавиша Esc переключает)",
+        "ESC: рядок — команда TNC (клавіша Esc перемикає)",
+        "ESC: la línea es un comando TNC (la tecla Esc alterna)"),
+    't2e_term_send': ("Verzenden", "Envoyer", "Odeslat", "Wyślij", "Enviar", "Invia", "Отправить", "Надіслати",
+                      "Enviar"),
+    't2e_term_no_ports': ("Er draait geen TNC2-EMU-poort.", "Aucun port TNC2-EMU actif.",
+                          "Neběží žádný port TNC2-EMU.", "Nie działa żaden port TNC2-EMU.",
+                          "Nenhuma porta TNC2-EMU ativa.", "Nessuna porta TNC2-EMU attiva.",
+                          "Нет работающего порта TNC2-EMU.", "Немає робочого порту TNC2-EMU.",
+                          "No hay ningún puerto TNC2-EMU activo."),
+    't2e_term_connected': ("Verbonden met poort {}.", "Connecté au port {}.", "Připojeno k portu {}.",
+                           "Połączono z portem {}.", "Ligado à porta {}.", "Connesso alla porta {}.",
+                           "Подключено к порту {}.", "Під’єднано до порту {}.", "Conectado al puerto {}."),
+    't2e_term_disconnected': ("Niet verbonden.", "Non connecté.", "Nepřipojeno.", "Nie połączono.",
+                              "Não ligado.", "Non connesso.", "Не подключено.", "Не під’єднано.",
+                              "No conectado."),
+    't2e_term_busy': ("Poort {} is bezet: {}", "Le port {} est occupé : {}", "Port {} je obsazen: {}",
+                      "Port {} jest zajęty: {}", "A porta {} está ocupada: {}", "La porta {} è occupata: {}",
+                      "Порт {} занят: {}", "Порт {} зайнятий: {}", "El puerto {} está ocupado: {}"),
+    't2e_term_stopped': ("Poort {} draait niet.", "Le port {} n'est pas actif.", "Port {} neběží.",
+                         "Port {} nie działa.", "A porta {} não está ativa.", "La porta {} non è attiva.",
+                         "Порт {} не работает.", "Порт {} не працює.", "El puerto {} no está activo."),
+    't2e_term_closed': ("Poort {} is gestopt.", "Le port {} a été arrêté.", "Port {} byl ukončen.",
+                        "Port {} został zatrzymany.", "A porta {} foi parada.", "La porta {} è stata fermata.",
+                        "Порт {} остановлен.", "Порт {} зупинено.", "El puerto {} se ha detenido."),
+    't2e_term_full': (
+        "De poort neemt nu niets aan, verzend het nog eens.",
+        "Le port n'accepte rien pour le moment, veuillez renvoyer.",
+        "Port teď nic nepřijímá, odešlete prosím znovu.",
+        "Port teraz nic nie przyjmuje, wyślij ponownie.",
+        "A porta não aceita nada neste momento, envie de novo.",
+        "La porta al momento non accetta nulla, inviare di nuovo.",
+        "Порт сейчас ничего не принимает, отправьте ещё раз.",
+        "Порт зараз нічого не приймає, надішліть ще раз.",
+        "El puerto no acepta nada ahora, envíe de nuevo."),
+    't2e_term_no_host': (
+        "Hostmode werkt niet in dit venster. Sluit daarvoor een hostmode-programma aan.",
+        "Le mode hôte ne fonctionne pas dans cette fenêtre. Connectez pour cela un programme en mode hôte.",
+        "Hostmode v tomto okně nefunguje. Připojte k tomu program pro hostmode.",
+        "Hostmode nie działa w tym oknie. Podłącz do tego program hostmode.",
+        "O modo host não funciona nesta janela. Para isso ligue um programa de modo host.",
+        "Il modo host non funziona in questa finestra. Collegare a tale scopo un programma host mode.",
+        "Режим хоста в этом окне не работает. Для этого подключите программу режима хоста.",
+        "Режим хоста в цьому вікні не працює. Для цього під’єднайте програму режиму хоста.",
+        "El modo host no funciona en esta ventana. Para ello conecte un programa de modo host."),
+    't2e_term_no_kiss': (
+        "KISS werkt niet in dit venster. Sluit daarvoor een KISS-programma aan.",
+        "KISS ne fonctionne pas dans cette fenêtre. Connectez pour cela un programme KISS.",
+        "KISS v tomto okně nefunguje. Připojte k tomu program KISS.",
+        "KISS nie działa w tym oknie. Podłącz do tego program KISS.",
+        "O KISS não funciona nesta janela. Para isso ligue um programa KISS.",
+        "KISS non funziona in questa finestra. Collegare a tale scopo un programma KISS.",
+        "KISS в этом окне не работает. Для этого подключите программу KISS.",
+        "KISS у цьому вікні не працює. Для цього під’єднайте програму KISS.",
+        "KISS no funciona en esta ventana. Para ello conecte un programa KISS."),
+    't2e_term_locked': (
+        "De poort staat in modus {}. Het venster bedient alleen de terminalmodus.",
+        "Le port est en mode {}. La fenêtre ne gère que le mode terminal.",
+        "Port je v režimu {}. Okno obsluhuje jen terminálový režim.",
+        "Port jest w trybie {}. Okno obsługuje tylko tryb terminala.",
+        "A porta está no modo {}. A janela só trabalha no modo terminal.",
+        "La porta è in modalità {}. La finestra gestisce solo la modalità terminale.",
+        "Порт в режиме {}. Окно работает только в режиме терминала.",
+        "Порт у режимі {}. Вікно працює лише в режимі термінала.",
+        "El puerto está en modo {}. La ventana solo trabaja en modo terminal."),
+})
 
 
 def _build() -> dict:

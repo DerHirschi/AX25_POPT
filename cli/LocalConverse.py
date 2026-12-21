@@ -381,6 +381,11 @@ class LocalConverse:
         p = self._match_incoming(connection)
         if p is None:
             return False
+        if p.held:
+            # held by the sysop (converse window): neither a host link nor a user with its call
+            logger.info(f"Converse: incoming host link from {p.name} refused: held by the sysop")
+            self._closer(connection)('held')
+            return True
         from cli.cli_frontends.cliConvLink import ConverseLinkCLI, CLI_TYP_CONV_LINK
         self._ensure_hostname()
         if not self._engine.link_open(connection, self._sink(connection), self._closer(connection),
@@ -639,7 +644,8 @@ class LocalConverse:
 
     def link_rows(self) -> list:
         """ Configured partners (GUI, DEV-CLI CONV C). state: idle | connecting | up | off (partner or
-        master switch off); 'enabled' is the stored switch of the partner; 'no_l4': an 'l4' partner
+        master switch off) | held (by the sysop, converse window, not stored); 'enabled' is the
+        stored switch of the partner; 'no_l4': an 'l4' partner
         while this PoPT has no NET/ROM service (never silent, KOORDINATION>CONVERSE-16) """
         now = self._engine._clock()
         with self._plock:
@@ -649,6 +655,8 @@ class LocalConverse:
         for p in items:
             on = self._host_enabled and p.cfg['enabled']
             state = p.state if on or p.state != 'idle' else 'off'
+            if state == 'idle' and p.held:
+                state = 'held'
             rows.append({'name': p.name, 'call': p.call, 'mode': p.mode, 'port_id': p.cfg['port_id'],
                          'via': list(p.cfg['via']), 'enabled': p.cfg['enabled'], 'state': state,
                          'locked': p.locked, 'tries': p.tries,
@@ -680,6 +688,44 @@ class LocalConverse:
             conns = [c for c in self._conn_peer if getattr(c, 'port_id', None) == port_id]
         for conn in conns:
             self._closer(conn)('port reinit')
+
+    def link_history(self, name: str) -> list:
+        """ Converse window: the last state changes of a partner, oldest first:
+        {'time', 'event' (connecting | up | failed | down | held | released | changed), 'reason'} """
+        with self._plock:
+            p = self._permlinks.get(str(name or '').lower())
+            items = list(p.history) if p is not None else []
+        return [{'time': t, 'event': e, 'reason': r} for t, e, r in items]
+
+    def disconnect_link(self, name: str) -> tuple:
+        """ Converse window 'Disconnect': close the link of a partner and hold it (no dialing, no
+        incoming link) until reconnect_link() or /restart. Not stored; off for good = enable_link. """
+        with self._plock:
+            p = self._permlinks.get(str(name or '').lower())
+            if p is None:
+                return False, 'no such partner'
+            self._permlinks.hold(p)
+            conns = [c for c, q in self._conn_peer.items() if q is p]
+        for conn in conns:
+            self._closer(conn)('held')
+        logger.info(f"Converse: host link {p.name} held by the sysop")
+        return True, 'held'
+
+    def reconnect_link(self, name: str) -> tuple:
+        """ Converse window 'Reconnect': hold and loop lock off; a link that is up or being set up
+        is closed and dialed anew, an idle partner is dialed at the next tick """
+        with self._plock:
+            p = self._permlinks.get(str(name or '').lower())
+            if p is None:
+                return False, 'no such partner'
+            if not (self._host_enabled and p.cfg['enabled']):
+                return False, 'partner off'
+            conns = [c for c, q in self._conn_peer.items() if q is p]
+            self._permlinks.release(p)
+        for conn in conns:
+            self._closer(conn)('reconnect')
+        logger.info(f"Converse: host link {p.name}: reconnect by the sysop")
+        return True, 'reconnect' if p.dials else 'accepting'
 
     def restart_links(self):
         """ TNN /restart: unlock the partners, dial again """
@@ -825,7 +871,7 @@ class LocalConverse:
         connecting: one is being dialed or waits for its HOST | error: an active partner is down """
         if not self._host_enabled:
             return 'off'
-        active = [r for r in rows if r['enabled']]
+        active = [r for r in rows if r['enabled'] and r['state'] != 'held']
         if not active:
             return 'none'
         if all(r['state'] == 'up' for r in active):
@@ -840,7 +886,8 @@ class LocalConverse:
         """ Clock: since when each active partner is not up (conditions 'down', host_status 'since') """
         now = self._engine._clock()
         rows = self.link_rows() if rows is None else rows
-        down = {r['name'] for r in rows if self._host_enabled and r['enabled'] and r['state'] != 'up'}
+        down = {r['name'] for r in rows
+                if self._host_enabled and r['enabled'] and r['state'] not in ('up', 'held')}
         with self._plock:
             for name in list(self._down_since):
                 if name not in down:
@@ -876,6 +923,10 @@ class LocalConverse:
         for r in active:
             name, reason = r['name'], str(r['reason'] or '')
             if r['state'] == 'up':
+                continue
+            if r['state'] == 'held':
+                # on purpose, but never silent: shown until reconnect or /restart
+                out.append(cond('held:' + name, 'cv_cond_held', (name,), 'info', name, r['since']))
                 continue
             if reason.startswith('wrong host: '):
                 out.append(cond('wrong_host:' + name, 'cv_cond_wrong_host', (name, reason[12:]),

@@ -62,7 +62,12 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         # callable(arg, user) -> str: /help from help files (LocalConverse); '' or None: built-in list
         self.help_provider = None
         self._closed    = False
-        self.stats      = {'logins': 0, 'logouts': 0, 'msgs': 0, 'privmsgs': 0, 'dropped': 0, 'rejected': 0}
+        self.stats      = {'logins': 0, 'logouts': 0, 'msgs': 0, 'privmsgs': 0, 'dropped': 0, 'rejected': 0,
+                           'loops': 0}
+        # protocol trace for the converse window: callables(time, direction, link name, line), called
+        # outside the engine lock, any thread; holds user texts: the subscriber keeps them in memory only
+        self._trace_subs = []
+        self._trace_out  = []
 
     ##########################################################
     # Frontend API
@@ -351,6 +356,14 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             with self._lock:
                 out, self._out = self._out, []
                 closing, self._closing = self._closing, []
+                traced, self._trace_out = self._trace_out, []
+                subs = list(self._trace_subs)
+            for entry in traced:
+                for cb in subs:
+                    try:
+                        cb(*entry)
+                    except Exception as ex:
+                        logger.warning(f"Converse: trace subscriber failed: {ex}")
             if not out and not closing:
                 return
             # one delivery per user, bounded

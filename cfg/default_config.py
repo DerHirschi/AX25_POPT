@@ -471,6 +471,8 @@ def getNew_maniGUI_parm():
         gui_aprs_wx                 = {},
         # APRS monitor filter (DEV-APRS G3, ax25aprs/aprs_mon_filter.normalize_mon_filter_cfg); {} = off
         gui_aprs_mon_filter         = {},
+        # Routing > Netz, options of schema and map (DEV-GUI, gui/routing/topology.normalize_view_cfg); {} = off
+        gui_routing_net_view        = {},
         # Main window (DEV-GUI G6a)
         gui_cfg_fullscreen          = False,
         gui_cfg_menubar             = True,

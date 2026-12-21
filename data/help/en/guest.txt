@@ -1,0 +1,9 @@
+# PoPT CLI help (guest, en) - lines <= 79 chars, see data/help/README.txt
+@short Guestbook: the newest entries
+@syntax GUEST [n]
+@syntax GUEST DEL <nr>
+@see SHOUT
+Shows the newest n entries of the guestbook (default 10, max. 50), newest
+first, with number, date, call and text.
+@sysop
+GUEST DEL <nr> deletes an entry (only after the sysop login SYS).

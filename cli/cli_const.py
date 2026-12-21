@@ -198,6 +198,8 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'UDB',
                      'CONVERS',
                      'FS',
+                     'SHOUT',
+                     'GUEST',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -379,4 +381,5 @@ CLI_RIGHTS_MIGRATION = (
     (4, 'no_login', ['ALTER']),     # BBS login password A PW / A LO (DEV-BBS, PRIO 19, KOORDINATION>BBS-28)
     (5, 'no_login', ['FS']),
     (6, 'no_login', ['WEBCODE']),  # BBS-Web registration by radio (DEV-BBS for DEV-Web, B-0230)
+    (7, 'no_login', ['SHOUT', 'GUEST']),
 )

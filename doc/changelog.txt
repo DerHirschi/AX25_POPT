@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Node-Konsole: Gästebuch. SHOUT <Text> schreibt einen Eintrag (max. 140 Zeichen, Rufzeichen und Zeit aus der
+  Verbindung), GUEST [n] zeigt die neuesten Einträge, GUEST DEL <Nr> löscht (nur Sysop nach SYS). Ab Werk aus;
+  einschalten und Grenzen (Abstand je Rufzeichen, Einträge je Tag, gespeicherte Einträge) in den Einstellungen.
+  Telnet-Gäste können nur lesen. Gespeichert wird in der Datenbank.
 - TNC2-Emulator, neuer Porttyp TNC2-EMU:
   - PoPT verhält sich gegenüber anderen Programmen wie ein TNC2 mit TheFirmware 2.7 (TF-Terminalmodus,
     WA8DED-Hostmode, KISS nach ESC @K).
@@ -53,6 +57,10 @@ Neu:
     · Man bedient den TF-Terminalmodus eines TNC2-EMU-Ports direkt in PoPT, ohne externes Programm.
     · Es gibt nur einen Client je Port, wer zuerst kommt, gewinnt. Das Fenster zeigt, wer den Port belegt.
     · ESC JHOST1 und ESC @K lehnt das Fenster ab, damit es sich nicht selbst aussperrt.
+    · Die Texte des Fensters gibt es jetzt in allen 11 Sprachen.
+    · Intern spricht das Fenster mit einem „Ziel“ statt fest mit dem Emulator-Port. Damit kann später der echte
+      TNC an einem seriellen Port als zweites Ziel dazukommen (der Port wird dann für die Dauer exklusiv
+      abgegeben, vorher fragt das Fenster nach). Heute gibt es nur den Emulator; am Verhalten ändert sich nichts.
 - Neuer Porttyp INTERN (intern, ohne Funk): zwei INTERN-Ports bilden ein Paar, im Speicher über Kreuz verbunden.
   Was der eine sendet, empfängt der andere. Nichts geht auf Funk; kein Routing, keine NODES, kein Digi, keine
   Baken. Neue Verbindungen nimmt ein INTERN-Port nur von PoPT-Stationen an, direkt (ohne Digi-Weg).
@@ -350,6 +358,12 @@ Neu:
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
   wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
+- Converse-Fenster (Menü Netz › Converse öffnet es): Host-Links mit Zustand, Verlauf je Partner, Fehlern und PING/PONG-Zeit,
+  Ziele und Nutzer anderer Hosts, Nutzer und Kanäle hier, Statistik (Zeilen, verworfene Zeilen,
+  Schleifen) und ein Live-Mitschnitt des Host-Protokolls. Knöpfe "Neu aufbauen" und "Trennen" je
+  Partner: Getrennt bleibt ein Partner bis "Neu aufbauen" oder /restart, ohne dass etwas gespeichert
+  wird (dauerhaft aus weiter in den Converse-Einstellungen). Der Mitschnitt ist ab Werk aus, läuft nur
+  bei offenem Fenster, bleibt nur im Speicher und wird beim Schließen geleert.
 - Converse-Host-Links: Antwortet ein TNN-Partner nicht auf HOST, nennt der Hinweis im Log jetzt den
   passenden Eintrag für TNN: "/l + <name> <rufzeichen> 254". Port 254 heißt bei TNN "trusted host": TNN
   nimmt PoPT dann nur an und ruft nicht selbst an. Gegen einen TNN-Testknoten geprüft; Hinweise zum
@@ -368,6 +382,10 @@ Neu:
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die
   Statistik „Ports › Belegung“. Nur Funk-Ports (AXIP und Telnet haben keine Baudrate). Gezeichnet wird nur,
   wenn der Reiter sichtbar ist und neue Daten da sind (spart CPU).
+- Statistikfenster: neuer Bereich „APRS“ mit Paketen (Funk und APRS-IS), Stationen auf Funk, Nachrichten,
+  I-Gate (Funk → IS, IS → Funk), Digi und den Entscheidungen von I-Gate und Digi; dazu die aktivsten
+  Stationen und genutzten Digis (nur Sysop). Die Werte kommen aus den APRS-Monitorzählern der letzten 48 Stunden.
+  Wetter bleibt im WX-Fenster.
 - Statistikfenster, Ports im Vergleich: neue Tabelle „Funk- und IP-Ports“ mit Frames, Connects und gehörten
   Stationen getrennt nach Funkports und IP-/virtuellen Ports; die Summe über alle bleibt.
 - Statistikfenster: Ein Diagramm ohne Nachbarn nutzt die ganze Breite; Summenbalken von Zählwerten zeigen ganze Zahlen
@@ -797,7 +815,25 @@ Neu:
   sind alle Partner-BBS (wie bisher, nur „Starten“ drücken genügt), oder einzelne Partner wählen. Der frühere,
   seit 2025 auskommentierte Punkt „FWD Starten“ (Reverse-Forward im aktuellen Kanal) kommt nicht zurück: Den
   Reverse startet PoPT bei verbundenen Partnern selbst.
+- Routing › Netz, Schema und Karte: zwei neue Optionen, beide ab Werk aus (Bild wie bisher). Die Einstellung
+  bleibt über einen Neustart erhalten. Die Liste zeigt weiter alle Ziele des Filters.
+  - „nur gemessene Routen“: nur Routen mit gemessener Laufzeit (Gesamtzeit über 0, vom Nachbarn schon gemeldet,
+    über einen Link mit Laufzeitmessung: I, N+, N, F per L3RTT bzw. FlexNet, L+ per lokaler Messung; nie N- und L).
+    Gemessen ist nur der erste Hop. Ziele ohne solche Route werden ausgeblendet.
+  - „Ziele ohne Route ausblenden“: Ziele, zu denen keine Route bekannt ist, lagen am äußeren Ring übereinander;
+    sie werden nicht mehr gezeichnet.
+- Routing › Netz › Schema: Zoom-Leiste (−, +, Einpassen) über dem Bild; Zoomen auch mit dem Mausrad um den
+  Mauszeiger, verschieben durch Ziehen des Hintergrunds. Vergrößert stehen auch bei vielen Zielen wieder deren
+  Namen.
+- Einstellungen › Allgemein: neuer Rahmen „Gästebuch (Node-CLI)“ mit dem Schalter für das Gästebuch (SHOUT/GUEST)
+  und drei Werten: Abstand je Rufzeichen in Minuten, Einträge je Rufzeichen und Tag (beide 0 = keine Grenze) und
+  gespeicherte Einträge. Ab Werk aus. Wird der Reiter höher als das Fenster, rollt er senkrecht.
 Fixes:
+- Statistikfenster › Security › Übersicht: Die Summenzeile der Tabelle „Ereignisarten“ hatte keine Beschriftung;
+  sie heißt jetzt wie in den übrigen Tabellen „Summe“.
+- Hauptfenster, Seitenleiste › MH: Wurde die zuletzt gehörte Station erneut gehört, blieben ihre Zeit und
+  Paketzahl in der Tabelle stehen, bis eine andere Station nach vorne rückte. Jetzt wird die Zeile bei jeder
+  Änderung aufgefrischt.
 - Einrichtung & Assistenten › Prüfung: Ein Port mit der MCAST-Server-Station meldete „nennt Station …, die es
   nicht (mehr) gibt“, obwohl die Station existiert. MCAST-Stationen zählen jetzt bei der Port-Prüfung als
   vorhanden; als eigene Station (z. B. „Station an keinem Port“) zählen sie weiter nicht.
@@ -1159,6 +1195,12 @@ Fixes:
   Standardpfad (WIDE1-1,WIDE2-1, einstellbar mit aprs_msg_path bzw. je Port mit aprs_msg_port_paths, leer =
   direkt) statt über den umgedrehten Empfangspfad; eine feste Digi-Kette aus dem Empfang kam oft nicht an. Im
   Dialog „Neue Nachricht“ gilt ein eingetippter Pfad weiter, ohne Eingabe der Standardpfad.
+- APRS-Einstellungen: Neuer Reiter „Monitor“ mit den Grenzen der Telemetrie (Berichte je Station
+  10–5000, Vorgabe 500; Stationen 10–2000, Vorgabe 300). Werte außerhalb werden auf den Bereich gesetzt.
+  Die Änderung gilt beim Speichern sofort, ohne die APRS-Station neu zu starten.
+- APRS-Monitor: Die Zähler des Monitors (Pakete Funk/APRS-IS, Typen, Duplikate, Stationen, Digis,
+  Digi-/IGate-Entscheidungen) werden zusätzlich je Stunde für die letzten 48 Stunden gehalten. Das
+  Statistikfenster kann daraus die APRS-Werte für frei gewählte Zeiträume zeigen.
 - APRS-Nachrichten: Jede eigene Nachricht mit Bestätigung hat jetzt einen Status (wartet, gesendet mit
   Versuchszahl, bestätigt, abgelehnt, aufgegeben, neu gesendet). Das PN-Fenster zeigt ihn in einer
   eigenen Spalte. Eine abgelehnte oder aufgegebene Nachricht lässt sich mit „Neu senden“ erneut senden,

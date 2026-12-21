@@ -1,6 +1,6 @@
 """
-Settings tab "General" (K7): language and location, units, display, autosave, disconnect time at
-shutdown (PRIO 34), log files, colours of the pre-write window.
+Settings tab "General" (K7): language and location, units, display, guestbook of the node CLI (DEV-CLI),
+autosave, disconnect time at shutdown (PRIO 34), log files, colours of the pre-write window.
 
 Layout with grid and field groups; values and checks in the Tk-free model
 gui/settings/general_model.py. Writes only through the setters of POPT_CFG.
@@ -14,6 +14,7 @@ from cfg.cfg_fnc import exist_awthemes_path
 from cfg.popt_config import POPT_CFG
 from cfg.units import METRIC, IMPERIAL, WIND_UNITS
 from fnc.os_fnc import is_linux
+from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings import general_model as model
 from gui.settings.port_settings.common import state_color
 from gui.settings.settings_base import SettingsTab
@@ -28,23 +29,30 @@ class GeneralSettings(SettingsTab):
         self._vars = {}
         form = model.form_from_cfg(*self._current())
         self._colors = {key: form[key] for key in model.COLOR_KEYS}
-        self.columnconfigure(0, weight=1, uniform='col')
-        self.columnconfigure(1, weight=1, uniform='col')
-        left = ttk.Frame(self)
+        # with the guestbook the columns are about as high as the window (660 px): the groups scroll when needed
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        self._scroll = ScrollFrame(self)
+        self._scroll.grid(row=0, column=0, sticky='nsew')
+        body = self._scroll.inner
+        body.columnconfigure(0, weight=1, uniform='col')
+        body.columnconfigure(1, weight=1, uniform='col')
+        left = ttk.Frame(body)
         left.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
         left.columnconfigure(0, weight=1)
-        right = ttk.Frame(self)
+        right = ttk.Frame(body)
         right.grid(row=0, column=1, sticky='nsew', padx=(6, 0))
         right.columnconfigure(0, weight=1)
         self._build_location(left, form)
         self._build_units(left, form)
         self._build_display(left, form)
+        self._build_colors(left)
         self._build_autosave(right, form)
         self._build_shutdown(right, form)
+        self._build_guestbook(right, form)
         self._build_logs(right, form)
-        self._build_colors(right)
         error_label = ttk.Label(self, anchor='w', justify='left')
-        error_label.grid(row=1, column=0, columnspan=2, sticky='we', pady=(4, 0))
+        error_label.grid(row=1, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
         self._start_form = self.get_form()
 
@@ -115,6 +123,19 @@ class GeneralSettings(SettingsTab):
                      width=max(len(t) for t in styles) + 1).grid(row=1, column=1, sticky='w', pady=2)
         self._hint(frame, 2, 'cfg_gen_restart_hint')
 
+    def _build_guestbook(self, parent, form):
+        """ Guestbook of the node CLI (SHOUT/GUEST, DEV-CLI): switch and three limits (cfg/guestbook_cfg.py). """
+        frame = self._group(parent, 2, 'cfg_gen_guestbook')
+        ttk.Checkbutton(frame, text=self._get('cfg_gen_gb_on'),
+                        variable=self._var('gb_on', form['gb_on'], tk.BooleanVar)).grid(
+            row=0, column=0, columnspan=2, sticky='w', pady=2)
+        for row, (field, key) in enumerate(model.GUESTBOOK_FIELDS, start=1):
+            low, high = model.GUESTBOOK_LIMITS[key]
+            self._label(frame, row, model.FIELD_LABELS[field])
+            ttk.Spinbox(frame, from_=low, to=high, width=7,
+                        textvariable=self._var(field, form[field])).grid(row=row, column=1, sticky='w', pady=2)
+        self._hint(frame, len(model.GUESTBOOK_FIELDS) + 1, 'cfg_gen_gb_hint')
+
     def _build_autosave(self, parent, form):
         frame = self._group(parent, 0, 'cfg_gen_autosave')
         self._label(frame, 0, 'cfg_gen_autosave_min')
@@ -131,7 +152,7 @@ class GeneralSettings(SettingsTab):
         self._hint(frame, 1, 'cfg_gen_shutdown_hint')
 
     def _build_logs(self, parent, form):
-        frame = self._group(parent, 2, 'cfg_gen_logs')
+        frame = self._group(parent, 3, 'cfg_gen_logs')
         for row, key in enumerate(model.LOG_FIELDS):
             _default, low, high = model.LOG_LIMITS[key]
             self._label(frame, row, 'cfg_gen_log_' + key)
@@ -187,19 +208,19 @@ class GeneralSettings(SettingsTab):
 
     def _current(self):
         return (POPT_CFG.load_guiPARM_main(), POPT_CFG.get_unit_cfg(), POPT_CFG.get_logging_cfg(),
-                POPT_CFG.get_CFG_by_key(model.SHUTDOWN_CFG_KEY))
+                POPT_CFG.get_CFG_by_key(model.SHUTDOWN_CFG_KEY), POPT_CFG.get_guestbook_cfg())
 
     def has_changes(self) -> bool:
         """ Changed by the user since the tab was built. """
         return self.get_form() != self._start_form
 
     def save_config(self) -> bool:
-        gui_cfg, unit_cfg, log_cfg, shutdown_cfg = self._current()
-        result, self.errors = model.collect(self.get_form(), gui_cfg, unit_cfg, log_cfg, shutdown_cfg)
+        current = self._current()
+        result, self.errors = model.collect(self.get_form(), *current)
         self.show_errors()
         if self.errors:
             return False
-        parts = model.changed_parts(result, gui_cfg, unit_cfg, log_cfg, shutdown_cfg)
+        parts = model.changed_parts(result, *current)
         if 'gui' in parts:
             POPT_CFG.set_guiPARM_main(result['gui'])
             self._apply_autosave()
@@ -209,6 +230,8 @@ class GeneralSettings(SettingsTab):
             POPT_CFG.set_logging_cfg(result['log'])
         if 'shutdown' in parts:
             POPT_CFG.set_CFG_by_key(model.SHUTDOWN_CFG_KEY, result['shutdown'])
+        if 'guestbook' in parts:
+            POPT_CFG.set_guestbook_cfg(result['guestbook'])     # read by the node CLI at each command
         self._start_form = self.get_form()
         return bool(parts)
 
