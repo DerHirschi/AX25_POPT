@@ -165,13 +165,11 @@ class TestGreetingMatrix(unittest.TestCase):
                 with self.subTest(way=way, role=role):
                     self.assertIn(CTEXT, start(make_node_cli(way, role)))
 
-    @unittest.expectedFailure
     def test_ctext_for_neighbour_as_person_on_every_way(self):
-        """MX-1 (live fault): TNN sends the C-text to every user session. PoPT suppresses it for every connection
-        whose call is in db.peers (cliMain._ctext_suppressed -> station_texts.is_link_partner), on every way.
-        Coordination decision U7 (CLI>PLAN-PROTOKOLL-2): no peer check at all - the real interlink is claimed by
-        the engine (l3_link) and never reaches the CLI. So also L2 on the neighbour's own port to the node call
-        and over a digipeater get the C-text. Fix: DEV-CLI."""
+        """MX-1 (live fault, fixed by DEV-CLI 7984ecd7): TNN sends the C-text to every user session; PoPT
+        suppressed it for every connection whose call was a routing peer, on every way. Coordination decision U7:
+        no peer check at all - the real interlink is claimed by the engine (l3_link) and never reaches the CLI.
+        So also L2 on the neighbour's own port to the node call and over a digipeater get the C-text."""
         missing = [way for way in WAYS if CTEXT not in start(make_node_cli(way, 'neighbour'))]
         self.assertEqual(missing, [])
 
@@ -417,9 +415,8 @@ class TestRealL4Session(unittest.TestCase):
         self.assertEqual(session.cli_type, 'NODE')
         self.assertRegex(text, PROMPT_RE)
 
-    @unittest.expectedFailure
     def test_neighbour_as_person_gets_ctext(self):
-        """MX-1 on the real L4 session."""
+        """MX-1 on the real L4 session (fixed, DEV-CLI 7984ecd7)."""
         _session, text = self._session(cmf.NEIGHBOUR)
         self.assertIn(CTEXT, text)
 
