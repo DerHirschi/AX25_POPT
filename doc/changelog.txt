@@ -28,6 +28,8 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: MAIL-Bake: Datum und Uhrzeit ($d, $T) stehen jetzt in UTC wie bei FBB. Hinweise der Box an den
+  eigenen Sysop (z. B. neue Benutzeranmeldung) nennen ihn nicht mehr in der Liste „Messages for“.
 - BBS: Eigene BIDs sind jetzt netzweit eindeutig und höchstens 12 Zeichen lang. Neue Form: Zähler zur Basis 36 mit
   einem Buchstaben vorn, dann das BBS-Rufzeichen (z. B. A0001KMD4BBS). Sie kann nie mit einer alten BID
   (000123MD4BBS) zusammenfallen. Der Zähler hängt nicht mehr an der Mail-Nummer und wird vor jeder Vergabe gegen

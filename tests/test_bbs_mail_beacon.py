@@ -1,6 +1,7 @@
 """PRIO 9: MAIL beacon in the format of FBB BEACONx.SYS (bbs/bbs_mail_beacon.py). Invented calls."""
 import time
 import unittest
+from unittest import mock
 
 from bbs import bbs_mail_beacon as mb
 
@@ -53,6 +54,14 @@ class TestRender(unittest.TestCase):
         self.assertEqual(out, '20-Dec 18:05 <<< Mailbox MD1BBS Musterstadt >>> 42 active messages.\r'
                               'Messages for\r MD2ABC MD3DEF\r')
 
+    def test_time_is_utc(self):
+        """ R37 (TESTBBS>BBS-25): $d $T in UTC like FBB, also when the local zone differs """
+        stamp = 1_798_000_000.0                        # 2026-12-23 ... UTC
+        utc = time.gmtime(stamp)
+        with mock.patch.object(mb.time, 'gmtime', return_value=utc), \
+                mock.patch.object(mb.time, 'localtime', return_value=time.localtime(stamp + 3600)):
+            self.assertEqual(mb.render('$d $T', {}), f"{utc.tm_mday:02d}-Dec {utc.tm_hour:02d}:{utc.tm_min:02d}")
+
     def test_unknown_variable_stays(self):
         self.assertEqual(mb.render('a $Z b $', {}, now=NOW), 'a $Z b $')
 
@@ -92,8 +101,15 @@ class TestReviewNits(unittest.TestCase):
 class TestCallsFromRows(unittest.TestCase):
     NOW = __import__('datetime').datetime(2026, 12, 21, 12, 0, 0)
 
-    def row(self, bid, to_call, to_bbs='MD1BBS.#TST.DEU.EU', new=1, flag='IN'):
-        return (1, bid, 'MD5ABC', 'MD5BBS', to_call, to_bbs, 'Subj', '261221/1100', new, flag)
+    def row(self, bid, to_call, to_bbs='MD1BBS.#TST.DEU.EU', new=1, flag='IN', frm='MD5ABC'):
+        return (1, bid, frm, 'MD5BBS', to_call, to_bbs, 'Subj', '261221/1100', new, flag)
+
+    def test_notice_of_the_box_itself_not_listed(self):
+        """ R37 (TESTBBS>BBS-25): '*** new user ***' from the own BBS call to the sysop is no mail for $Q """
+        rows = [self.row('S1', 'MD7SYP', frm='MD1BBS'), self.row('S2', 'MD8NEW', frm='md1bbs-1'),
+                self.row('S3', 'MD7SYP', frm='MD5ABC')]
+        self.assertEqual(mb.beacon_calls_from_rows(rows, {}, 'MD1BBS', now=self.NOW), ['MD7SYP'])
+        self.assertEqual(mb.beacon_calls_from_rows(rows[:2], {}, 'MD1BBS', now=self.NOW), [])
 
     def test_rules_like_fbb_ins_iliste(self):
         rows = [self.row('B1', 'MD3USR'), self.row('B2', 'md4usr-2', to_bbs=''),
