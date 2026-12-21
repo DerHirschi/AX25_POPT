@@ -35,6 +35,12 @@ COUNT_SEC = 1.0                # security traffic counter interval
 MAX_INPUT_QUEUED = 64 * 1024   # input handed to the port but not processed yet: above -> stop reading (T3)
 RESUME_INPUT = 16 * 1024       # ... read again below this
 LISTEN_BACKLOG = 16
+# TCP keepalive: a client that vanished without FIN (WLAN/router gone) is found after about
+# KEEPALIVE_IDLE + KEEPALIVE_INTVL * KEEPALIVE_CNT seconds (4 min) instead of the idle timeout (or never with
+# idle_timeout 0); until then its call stays logged in and the user cannot log in again (one login per call).
+KEEPALIVE_IDLE = 120
+KEEPALIVE_INTVL = 30
+KEEPALIVE_CNT = 4
 ACCEPT_PAUSE = 1.0             # accept() failed (e.g. EMFILE): stop listening this long, no busy loop
 ACCEPT_LOG_SEC = 60.0          # ... and log it at most once per this time
 SHUTDOWN_SEND_SEC = 0.5        # stop: goodbye to one client at most this long ...
@@ -148,6 +154,25 @@ def _sysop_rights_check(handler):
         from cli.cli_const import CLI_RIGHT_ROUTING_SYSOP
         return bool(rights[0].is_cli_right(call, CLI_RIGHT_ROUTING_SYSOP, True))
     return check
+
+
+def set_keepalive(sock):
+    """ TCP keepalive with short times where the OS allows it (Linux; elsewhere only SO_KEEPALIVE with the
+    system times). Never fails: a socket without keepalive still works, the idle timeout stays. """
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    except OSError as ex:
+        logger.debug(f'Telnet: keepalive not set: {ex}')     # socket already gone; the next recv tells
+        return
+    for name, value in (('TCP_KEEPIDLE', KEEPALIVE_IDLE), ('TCP_KEEPINTVL', KEEPALIVE_INTVL),
+                        ('TCP_KEEPCNT', KEEPALIVE_CNT)):
+        opt = getattr(socket, name, None)
+        if opt is None:
+            continue
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, opt, value)
+        except OSError as ex:
+            logger.debug(f'Telnet: {name} not set: {ex}')    # system default time then
 
 
 _DB_ERROR = object()        # TelnetAuthenticator._entry: the user DB raised (never "unknown call")
@@ -452,6 +477,7 @@ class TelnetServer:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         except OSError:
             pass
+        set_keepalive(sock)
         now = self._clock()
         decoder = TelnetDecoder()
         login = LoginMachine(dict(banner=cfg.get('banner', ''), max_attempts=cfg['max_attempts'],
