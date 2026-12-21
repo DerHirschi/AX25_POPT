@@ -141,7 +141,7 @@ def state_key(row) -> str:
     if wrong_host(row) and row.get('state') != 'up':
         return 'cv_state_wrong_host'
     return {'up': 'cv_state_up', 'connecting': 'cv_state_connecting',
-            'off': 'cv_state_off'}.get(row.get('state'), 'cv_state_idle')
+            'off': 'cv_state_off', 'held': 'cv_state_held'}.get(row.get('state'), 'cv_state_idle')
 
 
 def wrong_host(row) -> str:
