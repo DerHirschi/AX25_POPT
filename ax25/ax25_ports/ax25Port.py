@@ -528,6 +528,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def _rx_UI_handler(self, ax25_frame):
         # print(f"Port RX UI Handler - aprs_ais: {self.aprs_stat.aprs_ais}")
         ax25_frame_conf = ax25_frame.get_frame_conf()
+        # PRIO 76: PRP datagram over UI (off from the factory: returns at once, no hub is created)
+        from prp.prp_ui.service import ui_rx
+        if ui_rx(self._popt_handler, self.port_id, ax25_frame_conf):
+            return False
         if int(ax25_frame.pid_byte.hex) in (0xCC, 0xCD):   # IP / ARP (TNN l3misc.c L2CIP / L2CARP)
             get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
             engine = get_engine() if get_engine else None
