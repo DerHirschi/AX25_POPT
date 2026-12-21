@@ -425,7 +425,7 @@ text fails at the escape rule or the CRC at the latest; the bytes then appear as
     path fields; in the UserDB only released fields (no passwords/secret fields, not call/SSID, not rights,
     not TYP). An inadmissible field refuses the whole request.
   - These are the main rules only. The complete lists are in the code (`cfg/schema` `LOCAL_ONLY_SECTIONS` and
-    `_LOCAL_ONLY_FIELDS` in `prp/prp_admin/prpAdminMod_config.py`) and change over time. New local-only entries
+    `_LOCAL_ONLY_FIELDS` in `prp/prp_admin/prp_admin_modules/prpAdminMod_config.py`) and change over time. New local-only entries
     in development round 26: `gpio_cfg` as a whole section, the pipe address and the start text of a pipe, the
     settings of TNC2-EMU, Meshtastic/MeshCore and INTERN ports, the connection path of a BBS forward partner and
     the device path of a 1-Wire sensor. A change to an explicit release list (schema field `remote`) is planned
