@@ -21,8 +21,9 @@ TOLERANCE = 4               # px: borders and rounding
 
 
 def _children(widget):
+    """ child widgets without other windows (a Toplevel is measured on its own) """
     try:
-        return widget.winfo_children()
+        return [c for c in widget.winfo_children() if not isinstance(c, (tk.Toplevel, tk.Tk))]
     except tk.TclError:
         return []
 

@@ -88,6 +88,13 @@ class TestFit(unittest.TestCase):
         rows = fit.fit_report(self.top, sizes=((600, 500),))
         self.assertEqual([r['tab'] for r in rows], ['Ports > P1'])
 
+    def test_other_windows_are_not_part_of_this_one(self):
+        child = tk.Toplevel(self.top)
+        ttk.Frame(child, height=900, width=200).pack()
+        ttk.Label(self.top, text='small').pack()
+        self.assertEqual(fit.fit_report(self.top, sizes=((400, 300),)), [])
+        child.destroy()
+
     def test_lists_scroll_inside_and_do_not_count(self):
         lb = tk.Listbox(self.top, height=5)
         lb.pack(fill='both', expand=True)
