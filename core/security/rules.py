@@ -53,8 +53,9 @@ EVENT_KINDS = ('crc_error', 'decode_error', 'oversize', 'flood', 'tcp_connect', 
 KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_login', 'prp', 'cli',
                   'web_bbs', 'web_sys',      # web interface (DEV-Web): BBS area and system area, own listeners
                   'bbs_login',               # BBS login in the BOX CLI (DEV-BBS), mostly radio: ip ''
-                  'meshtastic')              # Meshtastic text bridge (DEV-Meshtastic): node ids, no IPs
-TCP_SERVICES = ('tnc_emu', 'pipe', 'telnet', 'smtp', 'pop3', 'nntp', 'web_bbs', 'web_sys')
+                  'meshtastic',              # Meshtastic text bridge (DEV-Meshtastic): node ids, no IPs
+                  'converse_tcp')            # Converse host links over TCP (DEV-Converse S2), off by default
+TCP_SERVICES = ('tnc_emu', 'pipe', 'telnet', 'smtp', 'pop3', 'nntp', 'web_bbs', 'web_sys', 'converse_tcp')
 
 # rule id -> definition. count/window/mode are the defaults (editable in the config).
 RULE_DEFS = {

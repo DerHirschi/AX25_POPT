@@ -28,7 +28,8 @@ HOUR_COUNTERS = ('bans', 'unbans', 'alerts', 'banned_hits', 'tx_blocked')
 AUDIT_LIMIT = 20000         # audit records read at most per query (the archive keeps 20000 a day at most)
 SERVICE_LABEL = {'axip': 'AXIP', 'mcast': 'MCast', 'telnet': 'Telnet', 'tnc_emu': 'TNC-EMU', 'pipe': 'Pipe',
                  'sys_login': 'SYS login', 'prp': 'PRP', 'cli': 'CLI', 'ax25': 'AX.25', 'web_bbs': 'BBS web',
-                 'web_sys': 'System web', 'bbs_login': 'BBS login', 'meshtastic': 'Meshtastic'}
+                 'web_sys': 'System web', 'bbs_login': 'BBS login', 'meshtastic': 'Meshtastic',
+                 'converse_tcp': 'Converse TCP'}
 
 
 def _label(service: str) -> str:

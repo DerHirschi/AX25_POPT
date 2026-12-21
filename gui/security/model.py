@@ -738,6 +738,8 @@ SERVICE_EVENTS = {
     'web_sys': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client'),
     'cli': ('cmd_unknown', 'cmd_denied'),
     'ax25': (),
+    # S2: host links without password (TNN/conversd); login_fail comes with S4 (user clients)
+    'converse_tcp': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'decode_error'),
 }
 for _svc in TCP_SERVICES:
     SERVICE_EVENTS.setdefault(_svc, ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail'))
