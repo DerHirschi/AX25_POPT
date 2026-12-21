@@ -498,6 +498,10 @@ Neu:
   bzw. Ziel sind.
 - Oberfläche: Einheitliche Tooltips (auch über die Tastatur, im dunklen Thema gut lesbar) und ein „?“-Knopf
   für längere Hilfe; zuerst im Routing-Fenster.
+- Routing, Parameter-Referenz (Handbuch): Neue Angabe BPQ/XRouter. Sie nennt je Parameter den Namen mit
+  derselben Bedeutung in BPQ32/LinBPQ und XRouter (z. B. MINQUAL, NODESINTERVAL, L3TTL), mit Abweichungen
+  wie einer anderen Einheit; „–“, wo es kein Gegenstück gibt. Eigene Zuordnung nach der öffentlichen Doku
+  dieser Programme.
 - Verbindungsdialog: Die Adressliste behält höchstens die letzten 100 Einträge, die ältesten fallen heraus.
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.

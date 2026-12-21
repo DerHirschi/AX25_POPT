@@ -6,12 +6,16 @@ DOC: key -> Doc. A key is the path below the config key 'routing' ('params.min_q
 'links.*.typ', 'bridge.netrom.inp'); '*' stands for one entry of a table (link, port, route).
 Texts are (DE, EN). Range and default are NOT stored here: range() reads the limit tables of
 the routing modules, default() the factory config (getNew_* / normalize_*), so nothing is kept
-twice. origin: the TheNetNode name with its source, else 'PoPT'. Names of other node programs
-(BPQ, XRouter) only with a source in the project; there is none yet (KOORDINATION>NETROM-70 F2).
+twice. origin: the TheNetNode name with its source, else 'PoPT'. OTHERS: the matching name in
+BPQ and XRouter, assigned in own words from their public documentation (OTHER_SOURCES), only
+where it clearly is the same thing; '–' where there is none (KOORDINATION, PRIO 40 F2).
 
 Manual:  python3 -m core.routing.param_doc --md de     (prints Markdown, writes nothing)
+CLI:     cli_help() for 'PARMS ? <nr|name>', same texts as tooltip(), at most CLI_WIDTH columns.
 """
 from __future__ import annotations
+
+import textwrap
 
 from core.routing.bridge import CLASSES
 from core.routing.config import (AUTO_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
@@ -793,6 +797,55 @@ def default(key: str):
     return value
 
 
+# Other node programs: own assignment after their public documentation (no text taken over).
+OTHER_SOURCES = {
+    'BPQ': ('BPQ32/LinBPQ: Konfigurationsdoku und IP-Gateway von G8BPQ; BPQ 4.09b (DOS) Doku',
+            'BPQ32/LinBPQ: config and IP gateway documentation by G8BPQ; BPQ 4.09b (DOS) docs'),
+    'XRouter': ('XRouter Reference Manual (OARC-Wiki), Abschnitt XROUTER.CFG',
+                'XRouter Reference Manual (OARC wiki), section XROUTER.CFG'),
+}
+_PROGRAMS = tuple(OTHER_SOURCES)
+_MIN = ('in Minuten', 'in minutes')
+_INP3 = ('nur INP3-Tabelle', 'INP3 table only')
+_OBS = ('Zähler je NODES-Sendung, nicht Minuten', 'count per NODES broadcast, not minutes')
+# key (DOC or FIXED) -> {program: (name, note DE, note EN)}
+OTHERS = {
+    'node_call': {'BPQ': ('NODECALL', '', ''), 'XRouter': ('NODECALL', '', '')},
+    'alias': {'BPQ': ('NODEALIAS', '', ''), 'XRouter': ('NODEALIAS', '', '')},
+    'params.min_quality': {'BPQ': ('MINQUAL', 'auch je Port', 'also per port'),
+                           'XRouter': ('MINQUAL', 'auch je Port', 'also per port')},
+    'params.l3_max_lt': {'BPQ': ('MAXHOPS', *_INP3), 'XRouter': ('MAXHOPS', '', '')},
+    'params.broadcast': {'BPQ': ('NODESINTERVAL', 'Einheit in der Doku uneinheitlich', 'unit not consistent in the docs'),
+                         'XRouter': ('NODESINTERVAL', *_MIN)},
+    'params.lifetime': {'BPQ': ('L3TIMETOLIVE', '', ''), 'XRouter': ('L3TTL', '', '')},
+    'params.max_nodes': {'BPQ': ('MAXNODES', '', ''), 'XRouter': ('MAXNODES', '', '')},
+    'params.l3_max_time': {'BPQ': ('MAXRTT', 'INP3, Einheit nicht angegeben', 'INP3, unit not given'),
+                           'XRouter': ('MAXTT', 'in s', 'in s')},
+    'params.t_window': {'BPQ': ('L4WINDOW', '', ''), 'XRouter': ('L4WINDOW', '', '')},
+    'ip.my_ip': {'BPQ': ('IPADDR', 'IP-Gateway', 'IP gateway'), 'XRouter': ('IPADDRESS', '', '')},
+    'OBC_INI': {'BPQ': ('OBSINIT', *_OBS), 'XRouter': ('OBSINIT', *_OBS)},
+    'OBC_BRO': {'BPQ': ('OBSMIN', *_OBS), 'XRouter': ('OBSMIN', *_OBS)},
+    'L3_RTT_TIME': {'XRouter': ('L3RTTINTERVAL', '', '')},
+    'L4_RETRY': {'BPQ': ('L4RETRIES', '', ''), 'XRouter': ('L4RETRIES', '', '')},
+    'L4_ACKDEL': {'BPQ': ('L4DELAY', '', '')},
+    'L4_MAX_CIRCUITS': {'BPQ': ('MAXCIRCUITS', '', ''), 'XRouter': ('MAXCIRCUITS', '', '')},
+}
+
+
+def others(key: str, lang=EN) -> str:
+    """'BPQ MINQUAL (also per port) · XRouter MINQUAL'; '–' when no program has a match."""
+    lang = _lang(lang)
+    entry = OTHERS.get(str(key))
+    if not entry:
+        return '–'
+    out = []
+    for prog in _PROGRAMS:
+        name, note_de, note_en = entry.get(prog, ('–', '', ''))
+        note = (note_de, note_en)[lang]
+        out.append(f'{prog} {name}' + (f' ({note})' if note else ''))
+    return ' · '.join(out)
+
+
 def _lang(lang) -> int:
     return DE if int(lang or 0) == DE else EN       # other languages: English
 
@@ -831,6 +884,47 @@ def tooltip(key: str, lang=EN) -> str:
     return f'{entry.short[lang]}\n{facts(key, lang)}'
 
 
+CLI_WIDTH = 79
+# The CLI encodes per user (CP437, Latin-1 ...): typographic signs that would get lost become ASCII.
+_CLI_PLAIN = str.maketrans({'–': '-', '—': '-', '·': '|', '×': 'x', '„': '"', '“': '"', '”': '"', '…': '...',
+                            '↔': '<->', '→': '->', '≤': '<=', '≥': '>='})
+
+
+def _plain(text: str) -> str:
+    return str(text).translate(_CLI_PLAIN)
+
+
+def cli_help(key: str, lang=EN, head: str = '', width: int = CLI_WIDTH) -> list:
+    """Help of one parameter for the node CLI as lines of at most width characters (same source as
+    tooltip()); [] for an unknown key. head: first line given by the caller (number, name, value)."""
+    entry = DOC.get(str(key))
+    if entry is None:
+        return []
+    lang = _lang(lang)
+    labels = (('Wirkung', 'Effect'), ('Empfehlung', 'Advice'), ('Herkunft', 'Origin'))
+    wrap = (lambda text, indent='': textwrap.wrap(_plain(text), width, subsequent_indent=indent))
+    out = []
+    if head:
+        out += wrap(head) or ['']
+    out += wrap(f'{entry.name[lang]}: {entry.short[lang]}', '  ')
+    out += wrap(facts(key, lang), '  ')
+    if entry.text[lang]:
+        out += wrap(entry.text[lang])
+    for label, texts in zip(labels, (entry.effect, entry.advice)):
+        if texts[lang]:
+            out += wrap(f'{label[lang]}: {texts[lang]}', '  ')
+    out += wrap(f'{labels[2][lang]}: {entry.origin}', '  ')
+    if key in OTHERS:
+        out += wrap(f'BPQ/XRouter: {others(key, lang)}', '  ')
+    return out
+
+
+def cli_short(key: str, lang=EN) -> str:
+    """Short text of one parameter, '' for an unknown key."""
+    entry = DOC.get(str(key))
+    return _plain(entry.short[_lang(lang)]) if entry is not None else ''
+
+
 def keys(group: str = '') -> list:
     return [k for k, d in DOC.items() if not group or d.group == group]
 
@@ -847,7 +941,12 @@ def render_markdown(lang=DE) -> str:
            ('Die Schlüssel stehen unter „routing“ in der Konfiguration; * steht für einen Eintrag einer Tabelle. '
             'Herkunft nennt den Namen bei TheNetNode, PoPT = eigene Erweiterung.',
             'The keys are below "routing" in the config; * stands for one entry of a table. Origin gives the '
-            'name in TheNetNode, PoPT = own extension.')[lang], '']
+            'name in TheNetNode, PoPT = own extension.')[lang], '',
+           ('BPQ/XRouter nennt den Namen mit derselben Bedeutung in diesen Programmen, eigene Zuordnung nach '
+            'deren öffentlicher Doku; – heißt: kein Gegenstück. Quellen: ',
+            'BPQ/XRouter gives the name with the same meaning in these programs, own assignment after their '
+            'public documentation; – means: no counterpart. Sources: ')[lang]
+           + '; '.join(f'{prog}: {texts[lang]}' for prog, texts in OTHER_SOURCES.items()) + '.', '']
     for group, (t_de, t_en, i_de, i_en) in GROUPS.items():
         out += [f'## {(t_de, t_en)[lang]}', '', (i_de, i_en)[lang], '']
         for key in keys(group):
@@ -858,21 +957,25 @@ def render_markdown(lang=DE) -> str:
                 line.append(f'CLI `{d.cli}`')
             if d.gui[lang]:
                 line.append(f'GUI {d.gui[lang]}')
-            out += [' · '.join(line) + '  ', f'{facts(key, lang)} · {tr[2]} {d.origin}', '']
+            origin = f'{facts(key, lang)} · {tr[2]} {d.origin}'
+            if key in OTHERS:
+                origin += f'  \nBPQ/XRouter: {others(key, lang)}'
+            out += [' · '.join(line) + '  ', origin, '']
             out += [d.short[lang] + ' ' + d.text[lang], '']
             if d.effect[lang]:
                 out += [f'*{tr[3]}:* {d.effect[lang]}', '']
             if d.advice[lang]:
                 out += [f'*{tr[4]}:* {d.advice[lang]}', '']
-    out += [f'## {tr[5]}', '', f'| {tr[7]} | {tr[1]} | {("Bereich", "Range")[lang]} | {("Standard", "Default")[lang]} |',
-            '|---|---|---|---|']
+    out += [f'## {tr[5]}', '', f'| {tr[7]} | {tr[1]} | {("Bereich", "Range")[lang]} | {("Standard", "Default")[lang]} '
+            f'| BPQ/XRouter |', '|---|---|---|---|---|']
     for key, d in DOC.items():
         rng = value_range(key)
         out.append(f"| {d.name[lang]} | `{key}` | {f'{rng[0]}–{rng[1]}' if rng else ''} | "
-                   f"{_fmt(default(key), lang)} |")
-    out += ['', f'## {tr[6]}', '', f'| {tr[7]} | {tr[8]} | {tr[9]} | {tr[2]} |', '|---|---|---|---|']
+                   f"{_fmt(default(key), lang)} | {others(key, lang)} |")
+    out += ['', f'## {tr[6]}', '', f'| {tr[7]} | {tr[8]} | {tr[9]} | {tr[2]} | BPQ/XRouter |',
+            '|---|---|---|---|---|']
     for name, (value, unit, origin, de, en) in FIXED.items():
-        out.append(f"| {name} | {value} {unit} | {(de, en)[lang]} | {origin} |")
+        out.append(f"| {name} | {value} {unit} | {(de, en)[lang]} | {origin} | {others(name, lang)} |")
     out.append('')
     return '\n'.join(out)
 
