@@ -27,6 +27,30 @@ from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, RX_NEW, RX_
                                         HAND_BACK_CHECK_S)
 
 GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary's thread
+UI_GATEWAY_DUPE_S = 30.0       # UI gateway (PRIO 9 L3 (2)): the same frame to the same port once in this time
+UI_GATEWAY_DUPE_MAX = 512
+_ui_gateway_seen = {}
+_ui_gateway_lock = threading.Lock()
+
+
+def _ui_gateway_first(from_call: str, to_call: str, payload: bytes, port_id: int) -> bool:
+    """ True: not sent to that port in the last UI_GATEWAY_DUPE_S (all ports share it: a beacon heard on two
+    ports goes out once); bounded table """
+    now = time.monotonic()
+    key = (from_call, to_call, hash(payload), port_id)
+    with _ui_gateway_lock:
+        if len(_ui_gateway_seen) >= UI_GATEWAY_DUPE_MAX:
+            for old_key in [k for k, t in _ui_gateway_seen.items() if now - t > UI_GATEWAY_DUPE_S]:
+                del _ui_gateway_seen[old_key]
+            if len(_ui_gateway_seen) >= UI_GATEWAY_DUPE_MAX:
+                _ui_gateway_seen.clear()
+        last = _ui_gateway_seen.get(key)
+        if last is not None and now - last < UI_GATEWAY_DUPE_S:
+            return False
+        _ui_gateway_seen[key] = now
+        return True
+
+
 LOOP_SLEEP_S = 0.001       # port loop pause while frames come and go
 LOOP_IDLE_ROUNDS = 50      # after this many rounds without RX/TX ...
 LOOP_IDLE_SLEEP_S = 0.01   # ... the pause grows: idle CPU of a port 6 % -> ~1 % (CLEANUP>AX25-2)
@@ -372,6 +396,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 if self._rx_link_handler(ax25_frame=ax25_frame):
                     # Link Connection Handler
                     return True
+            if isUI and self._rx_ui_gateway(ax25_frame):
+                # UI gateway ALIAS-n (TNN gateway_ui, PRIO 9 L3 (2))
+                return True
             if self._rx_digi_handler(ax25_frame=ax25_frame):
                 # DIGI
                 return True
@@ -535,6 +562,91 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if via_call.upper() in AX25Port._digi_alias_map(dict(POPT_CFG.get_digi_CFG() or {})):
             return ''
         return via_call
+
+    ########################################################
+    # UI gateway ALIAS-n (PRIO 9 L3 (2), TNN l2misc.c gateway_ui)
+    def _rx_ui_gateway(self, ax25_frame) -> bool:
+        """ UI frame with PID F0 whose next open digi is the routing alias with SSID n: sent again on port n
+        (e.g. the MAIL beacon of a BBS on one port reaches the users of the other ports). Like TNN: n is not the
+        receiving port, the alias in the path gets the receiving port as SSID and the H bit (the answer of an
+        F6FBB box finds the way back), further digis stay. PoPT: off by default, parm_ui_gateway must be on at the
+        receiving and at the sending port (it lets anyone send on port n); the routing engine must run (it owns
+        the alias, compared like _routing_digi_via); an alias that is also a PoPT digi call or an own PoPT station
+        stays with it. True = taken (sent or refused). """
+        if not self._port_cfg.get('parm_ui_gateway', False):
+            return False
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        engine = get_engine() if get_engine else None
+        if engine is None or not getattr(engine, 'enabled', False):
+            return False
+        alias = str(getattr(engine, 'alias', '') or '').strip().upper()
+        vias = list(ax25_frame.via_calls)
+        index = next((i for i, ca in enumerate(vias) if not ca.c_bit), None)
+        if not alias or index is None or str(vias[index].call).upper() != alias:
+            return False
+        via_call = str(vias[index].call_str)
+        if POPT_CFG.get_digi_is_enabled(via_call) or POPT_CFG.get_digi_is_enabled(alias):
+            return False                # a PoPT digi of that call keeps it
+        if via_call.upper() in AX25Port._digi_alias_map(dict(POPT_CFG.get_digi_CFG() or {})):
+            return False
+        node_call = str(getattr(engine, 'node_call', '') or '')
+        if any(call != node_call and POPT_CFG.get_stat_CFG_fm_call(call) for call in (via_call, alias)):
+            return False                # an own PoPT station of that call keeps it (as _routing_digi_via, 5214f0f6)
+        caller = ax25_frame.from_call.call_str
+        target_id = int(vias[index].ssid)
+        refused = self._ui_gateway_refused(ax25_frame, target_id)
+        if refused:
+            log_throttled(logger, logging.INFO, ('ui_gateway_refused', self.port_id, caller, target_id),
+                          self._logTag + f"UI gateway: {caller} > {ax25_frame.to_call.call_str} via {via_call} "
+                                         f"not sent on port {target_id}: {refused}")
+            return True
+        target = self._popt_handler.port_manager.get_port_by_id(target_id)
+        payload = bytes(ax25_frame.payload)
+        if not _ui_gateway_first(caller, ax25_frame.to_call.call_str, payload, target_id):
+            return True                 # the same beacon again within UI_GATEWAY_DUPE_S (also from another port)
+        new_vias = [ca.call_str for ca in vias]
+        new_vias[index] = f'{alias}-{int(self.port_id)}' if int(self.port_id) else alias
+        addresses = [('', 0)]
+        if getattr(target, 'port_typ', '') == 'AXIP' and getattr(target, '_mcast_server', None) is None:
+            # no address in a UI frame: to the AXIP addresses of the routing links of that port (B1, 3d0260aa)
+            addresses = AX25Port._ui_routing_targets(target, ax25_frame.to_call.call_str)
+        sent = 0
+        for address in addresses:
+            frame = AX25Frame(dict(from_call_str=caller, to_call_str=ax25_frame.to_call.call_str,
+                                   via_calls=list(new_vias), axip_add=tuple(address)))
+            frame.ctl_byte.UIcByte()
+            frame.pid_byte.text()
+            frame.ctl_byte.cmd, frame.ctl_byte.pf = bool(ax25_frame.ctl_byte.cmd), bool(ax25_frame.ctl_byte.pf)
+            frame.payload = payload
+            try:
+                if not frame.digi_check_and_encode(call=new_vias[index], h_bit_enc=True):
+                    continue
+            except AX25EncodingERROR as ex:
+                logger.warning(self._logTag + f"UI gateway: encoding failed: {ex}")
+                return True
+            target.send_digi_frame(frame)
+            sent += 1
+        if sent:
+            self._ui_gateway_sent = getattr(self, '_ui_gateway_sent', 0) + sent
+            log_throttled(logger, logging.INFO, ('ui_gateway', self.port_id, caller, target_id),
+                          self._logTag + f"UI gateway: {caller} > {ax25_frame.to_call.call_str} via {via_call} "
+                                         f"-> port {target_id} ({sent} frame{'s' if sent > 1 else ''})")
+        return True
+
+    def _ui_gateway_refused(self, ax25_frame, target_id: int) -> str:
+        """ reason the UI gateway does not send the frame, '' = may go """
+        if int(getattr(ax25_frame.pid_byte, 'hex', 0) or 0) != 0xF0:
+            return 'PID is not F0'
+        if target_id == int(self.port_id):
+            return 'port n is the receiving port'
+        manager = getattr(self._popt_handler, 'port_manager', None)
+        get_port = getattr(manager, 'get_port_by_id', None)
+        target = get_port(target_id) if get_port else None
+        if target is None:
+            return 'no such port'
+        if not (getattr(target, '_port_cfg', None) or {}).get('parm_ui_gateway', False):
+            return 'UI gateway off on that port'
+        return ''
 
     ########################################################
     # Routing digi: connects 'USER > DEST via ... NODECALL [...]' (FlexNet path passing)

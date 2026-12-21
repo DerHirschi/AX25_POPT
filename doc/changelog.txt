@@ -940,6 +940,12 @@ Neu:
   die bekannten Hosts mit ihrer Laufzeit. Angenommene Links ohne eingetragenen Partner sind gestrichelt. Gezeigt
   werden nur Hostnamen und Zahlen. Ein Doppelklick öffnet das Converse-Fenster.
 Fixes:
+- UI-Gateway ALIAS-n wie bei TNN (neu, Port-Schalter „UI über ALIAS-n weitergeben“, Experte → UI-Gateway, ab
+  Werk aus, an beiden Ports nötig, nur mit Routing), ACHTUNG, Funkverhalten geändert, aber nur mit Schalter: Ein
+  UI-Frame mit PID F0 über den Routing-Alias mit SSID n (z. B. die MAIL-Bake einer Box) geht auf Port n erneut
+  raus, nie auf den Empfangsport. Im Pfad steht danach der Alias mit dem Empfangsport als SSID, damit Antworten
+  zurückfinden. Dieselbe Bake geht höchstens alle 30 s einmal auf denselben Port. Im Port-Fenster stehen die
+  Expertengruppen jetzt dichter (DAMA-Master über zwei Zeilen).
 - Quittung auf schnellen Strecken (neu, zwei Port-Schalter im Port-Fenster unter Experte → Quittung, ab Werk aus),
   ACHTUNG, Funkverhalten geändert, aber nur mit eingeschaltetem Schalter: „T2 lernen“ senkt die Antwortverzögerung T2
   einer Verbindung, wenn die Gegenstelle ein I-Frame wiederholt, bevor T2 abgelaufen ist (halber Wiederholabstand,

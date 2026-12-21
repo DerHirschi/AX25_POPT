@@ -1200,6 +1200,47 @@ _ACKW = {
                                "odpowiedź na poll + potwierdzenie", "resposta ao poll + confirmação",
                                "risposta al poll + conferma", "ответ на опрос + подтверждение",
                                "відповідь на опитування + підтвердження", "respuesta al poll + confirmación"),
+    # PRIO 9 L3 (2): UI gateway ALIAS-n
+    't2e_grp_gateway': ("UI-Gateway", "UI gateway", "UI-gateway", "Passerelle UI", "UI brána", "Bramka UI",
+                        "Gateway UI", "Gateway UI", "UI-шлюз", "UI-шлюз", "Pasarela UI"),
+    't2e_ui_gateway': ("UI über ALIAS-n weitergeben", "Pass UI via ALIAS-n on", "UI via ALIAS-n doorgeven",
+                       "Relayer l'UI via ALIAS-n", "Předávat UI přes ALIAS-n", "Przekazuj UI przez ALIAS-n",
+                       "Passar UI via ALIAS-n", "Inoltra UI via ALIAS-n", "Передавать UI через ALIAS-n",
+                       "Передавати UI через ALIAS-n", "Pasar UI vía ALIAS-n"),
+    't2e_ui_gateway_tip': (
+        "Ab Werk aus; an beiden Ports nötig. Ein UI-Frame (PID F0) über den Routing-Alias mit SSID n, z. B. die "
+        "MAIL-Bake einer Box, geht auf Port n erneut raus, wie bei TNN. Nie auf den Empfangsport. Nur mit Routing. "
+        "Fremde können damit auf Port n senden.",
+        "Off by default; needed on both ports. A UI frame (PID F0) via the routing alias with SSID n, e.g. the MAIL "
+        "beacon of a BBS, goes out again on port n, as in TNN. Never on the receiving port. Only with routing. "
+        "Others can send on port n with it.",
+        "Standaard uit; op beide poorten nodig. Een UI-frame (PID F0) via de routing-alias met SSID n, bijv. de "
+        "MAIL-baken van een box, gaat opnieuw uit op poort n, zoals bij TNN. Nooit op de ontvangstpoort. Alleen "
+        "met routing. Anderen kunnen zo op poort n zenden.",
+        "Désactivé par défaut ; nécessaire sur les deux ports. Une trame UI (PID F0) via l'alias de routage avec "
+        "SSID n, p. ex. la balise MAIL d'une BBS, repart sur le port n, comme avec TNN. Jamais sur le port de "
+        "réception. Seulement avec le routage. D'autres peuvent ainsi émettre sur le port n.",
+        "Výchozí vypnuto; nutné na obou portech. UI-rámec (PID F0) přes směrovací alias se SSID n, např. MAIL "
+        "maják BBS, odejde znovu na port n, jako u TNN. Nikdy na přijímací port. Jen se směrováním. Cizí tak mohou "
+        "vysílat na portu n.",
+        "Domyślnie wyłączone; potrzebne na obu portach. Ramka UI (PID F0) przez alias routingu z SSID n, np. "
+        "boja MAIL skrzynki, wychodzi ponownie na porcie n, jak w TNN. Nigdy na port odbioru. Tylko z routingiem. "
+        "Obcy mogą tak nadawać na porcie n.",
+        "Desligado por predefinição; necessário nas duas portas. Uma trama UI (PID F0) via o alias de routing com "
+        "SSID n, p. ex. o farol MAIL de uma BBS, sai de novo na porta n, como no TNN. Nunca na porta de receção. "
+        "Só com routing. Outros podem assim emitir na porta n.",
+        "Spento per default; serve su entrambe le porte. Un frame UI (PID F0) via l'alias di routing con SSID n, "
+        "p. es. il beacon MAIL di una BBS, riparte sulla porta n, come in TNN. Mai sulla porta di ricezione. Solo "
+        "con il routing. Altri possono così trasmettere sulla porta n.",
+        "По умолчанию выкл; нужно на обоих портах. UI-кадр (PID F0) через алиас маршрутизации с SSID n, напр. "
+        "MAIL-маяк BBS, снова уходит на порт n, как в TNN. Никогда на порт приёма. Только с маршрутизацией. "
+        "Чужие станции могут так передавать на порту n.",
+        "Типово вимк; потрібно на обох портах. UI-кадр (PID F0) через аліас маршрутизації з SSID n, напр. "
+        "MAIL-маяк BBS, знову йде на порт n, як у TNN. Ніколи на порт прийому. Лише з маршрутизацією. Чужі "
+        "станції можуть так передавати на порту n.",
+        "Apagado por defecto; hace falta en ambos puertos. Una trama UI (PID F0) vía el alias de routing con SSID "
+        "n, p. ej. la baliza MAIL de una BBS, sale de nuevo por el puerto n, como en TNN. Nunca por el puerto de "
+        "recepción. Solo con routing. Otros pueden así transmitir por el puerto n."),
 }
 for _key, _texts in _ACKW.items():
     _DE_EN[_key] = _texts[:2]
