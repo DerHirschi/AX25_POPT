@@ -803,8 +803,9 @@ Neu:
   Reverse startet PoPT bei verbundenen Partnern selbst.
 - Routing › Netz, Schema und Karte: zwei neue Optionen, beide ab Werk aus (Bild wie bisher). Die Einstellung
   bleibt über einen Neustart erhalten. Die Liste zeigt weiter alle Ziele des Filters.
-  - „nur gemessene Routen“: nur Routen mit gemessener Laufzeit (Qualität über 0, über einen Link, dessen Laufzeit
-    gemessen wird: L3RTT bzw. L+); Ziele ohne solche Route werden ausgeblendet.
+  - „nur gemessene Routen“: nur Routen mit gemessener Laufzeit (Gesamtzeit über 0, vom Nachbarn schon gemeldet,
+    über einen Link mit Laufzeitmessung: I, N+, N, F per L3RTT bzw. FlexNet, L+ per lokaler Messung; nie N- und L).
+    Gemessen ist nur der erste Hop. Ziele ohne solche Route werden ausgeblendet.
   - „Ziele ohne Route ausblenden“: Ziele, zu denen keine Route bekannt ist, lagen am äußeren Ring übereinander;
     sie werden nicht mehr gezeichnet.
 - Routing › Netz › Schema: Zoom-Leiste (−, +, Einpassen) über dem Bild; Zoomen auch mit dem Mausrad um den
