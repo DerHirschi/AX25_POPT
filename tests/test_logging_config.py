@@ -152,6 +152,16 @@ class TestPruneOldLogs(unittest.TestCase):
         self.assertEqual(sorted(deleted), sorted(old))
         self.assertEqual(sorted(os.listdir(self.dir)), sorted(keep_old + new))
 
+    def test_prefix_must_be_followed_by_digit(self):
+        # LOGS>FILETRANSFER-3 NIT 1: 'ft' must not catch ftp_client.log, 'cmd' not cmdline.log, etc.
+        old = ['ft261101.log', 'ft261101.log.2', 'cmd261101.log']
+        foreign = ['ftp_client.log', 'ft.log', 'cmdline.log', 'popt_debug.log', 'bbs_old.log', 'admins261101.log']
+        for name in old + foreign:
+            self._touch(name, 40)
+        deleted = lc.prune_old_logs(30, path=self.dir, now=self.now)
+        self.assertEqual(sorted(deleted), sorted(old))
+        self.assertEqual(sorted(os.listdir(self.dir)), sorted(foreign))
+
     def test_open_log_file_is_kept(self):
         self._touch(os.path.basename(lc.f_name), 400)
         deleted = lc.prune_old_logs(30, path=self.dir, now=self.now)

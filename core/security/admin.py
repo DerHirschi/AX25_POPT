@@ -284,9 +284,11 @@ class SecurityAdmin:
             if ip and ip not in seen:
                 seen.add(ip)
                 entries.append({'net': ip, 'note': f'{note} ({host})' if host != ip else note})
+        changed = entries != getattr(self, 'partners', None)
         self.partners = entries
         self._engine.set_auto_protect(entries)
-        logger.info(f'Security: protection list: {len(entries)} known partners')
+        # every 10 min: INFO only when the list changed (LOGS S5)
+        (logger.info if changed else logger.debug)(f'Security: protection list: {len(entries)} known partners')
 
 
 def partner_sources_from_popt(popt_cfg, user_db):

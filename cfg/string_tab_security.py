@@ -490,6 +490,20 @@ _DE_EN = {
     'sec_cfg_enabled': ('Schutz eingeschaltet (aus = alle Adressen werden angenommen)',
                         'Protection on (off = every address is accepted)'),
     'sec_cfg_tx_block': ('Nichts an gesperrte Adressen senden', 'Send nothing to banned addresses'),
+    'sec_own_call': (
+        'Eigene Calls von fremden Stationen',
+        'Own calls used by foreign stations',
+    ),
+    'sec_cfg_own_call_measure': (
+        'Messen (nur Log und Zähler)',
+        'Measure (log and counters only)',
+    ),
+    'sec_own_call_hint': (
+        'Erste Phase: zählt, wo eigene Calls von fremden Wegen zu hören sind. Keine Meldung, kein Popup. '
+        'Ansicht: CLI SEC OWNCALL.',
+        'First phase: counts where own calls are heard from foreign paths. No notice, no popup. View: CLI SEC'
+        ' OWNCALL.',
+    ),
     'sec_err_number': ('Bitte nur Zahlen eintragen.', 'Please enter numbers only.'),
     'sec_err_net': ('„{}“ ist keine gültige Adresse oder kein Netz.', '"{}" is not a valid address or network.'),
     'sec_err_cfg': ('Nicht gespeichert: {}', 'Not saved: {}'),
@@ -3905,6 +3919,48 @@ _OTHER = {
         'Защита включена (выкл. = принимается любой адрес)',
         'Захист увімкнено (вимк. = приймається будь-яка адреса)',
         'Protección activada (desactivada = se acepta cualquier dirección)',
+    ),
+    'sec_own_call': (
+        'Eigen roepnamen door vreemde stations',
+        "Indicatifs propres utilisés par d'autres stations",
+        'Vlastní značky cizími stanicemi',
+        'Własne znaki używane przez obce stacje',
+        'Indicativos próprios usados por outras estações',
+        'Nominativi propri usati da altre stazioni',
+        'Свои позывные у чужих станций',
+        'Власні позивні в чужих станцій',
+        'Indicativos propios usados por otras estaciones',
+    ),
+    'sec_cfg_own_call_measure': (
+        'Meten (alleen log en tellers)',
+        'Mesurer (journal et compteurs seulement)',
+        'Měřit (jen log a čítače)',
+        'Mierz (tylko log i liczniki)',
+        'Medir (só registo e contadores)',
+        'Misura (solo log e contatori)',
+        'Измерять (только журнал и счётчики)',
+        'Вимірювати (лише журнал і лічильники)',
+        'Medir (solo registro y contadores)',
+    ),
+    'sec_own_call_hint': (
+        'Eerste fase: telt waar eigen roepnamen via vreemde wegen te horen zijn. Geen melding, geen popup. '
+        'Bekijken: CLI SEC OWNCALL.',
+        'Première phase : compte où les indicatifs propres sont entendus par des chemins étrangers. Pas '
+        "d'avis, pas de fenêtre. Vue : CLI SEC OWNCALL.",
+        'První fáze: počítá, kde jsou vlastní značky slyšet z cizích cest. Žádné hlášení ani okno. Zobrazení:'
+        ' CLI SEC OWNCALL.',
+        'Pierwsza faza: liczy, gdzie własne znaki słychać z obcych dróg. Bez komunikatu i okna. Widok: CLI '
+        'SEC OWNCALL.',
+        'Primeira fase: conta onde os indicativos próprios são ouvidos por caminhos estranhos. Sem aviso nem '
+        'janela. Ver: CLI SEC OWNCALL.',
+        'Prima fase: conta dove i nominativi propri si sentono da percorsi estranei. Nessun avviso né popup. '
+        'Vista: CLI SEC OWNCALL.',
+        'Первая фаза: считает, где свои позывные слышны с чужих путей. Без сообщений и окон. Просмотр: CLI '
+        'SEC OWNCALL.',
+        'Перша фаза: рахує, де власні позивні чути з чужих шляхів. Без повідомлень і вікон. Перегляд: CLI SEC'
+        ' OWNCALL.',
+        'Primera fase: cuenta dónde se oyen los indicativos propios desde caminos ajenos. Sin aviso ni '
+        'ventana. Ver: CLI SEC OWNCALL.',
     ),
     'sec_cfg_tx_block': (
         'Niets naar geblokkeerde adressen zenden',

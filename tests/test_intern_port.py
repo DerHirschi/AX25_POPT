@@ -120,18 +120,20 @@ class TestRules(InternBase):
         self.assertEqual(b.send_DM_frame.call_count, 2)
 
     def test_emulator_client_call_is_accepted_on_the_popt_side(self):
-        """ R23d: the client calls of the emulator are stations (CLI TNC) -> accepted on A, also with SSID;
-        a call the program sets freely (hostmode I) and that is no station gets DM """
+        """ R23d: the client calls of the emulator are stations (CLI TNC) -> accepted on A ('-0' = no SSID);
+        R24a: another SSID of an own call, or a call the program sets freely (hostmode I), gets DM """
         POPT_CFG._config['stat_cfgs'][TNC_CALL]['stat_parm_cli'] = 'TNC'
         a = self.make(A)
         a.send_DM_frame = mock.Mock()
         with mock.patch('ax25.ax25_ports.ax25Port.AX25Port._rx_new_conn_handler', return_value=True) as base:
             a._rx_new_conn_handler(frame(TNC_CALL, POPT_CALL))
-            a._rx_new_conn_handler(frame(TNC_CALL + '-3', POPT_CALL))
+            a._rx_new_conn_handler(frame(TNC_CALL + '-0', POPT_CALL))
             self.assertEqual(base.call_count, 2)
+            a._rx_new_conn_handler(frame(TNC_CALL + '-3', POPT_CALL))
+            a._rx_new_conn_handler(frame(POPT_CALL + '-7', TNC_CALL))
             a._rx_new_conn_handler(frame('MD7FRE', POPT_CALL))
             self.assertEqual(base.call_count, 2)
-        self.assertEqual(a.send_DM_frame.call_count, 1)
+        self.assertEqual(a.send_DM_frame.call_count, 3)
 
     def test_no_digi(self):
         b = self.make(B)
