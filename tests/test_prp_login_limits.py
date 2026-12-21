@@ -173,6 +173,23 @@ class TestLoginLimits(unittest.TestCase):
                 _try(Root(core), 'falsch')
             self.assertEqual(_try(Root(core), PW), PRP_NACK)
 
+    def test_raising_security_uses_the_local_wait_and_logs_throttled(self):
+        """ B-0318 / SECURITY P1: login_wait raises on an internal error -> local counter brakes, one log line """
+        from cfg.log_helpers import Throttle
+        def boom(service, call):
+            raise RuntimeError('broken MD2XYZ-1')
+        sec = SimpleNamespace(active=True, engine=SimpleNamespace(enabled=True), login_wait=boom)
+        with mock.patch.object(prp_auth_handler, 'get_security', return_value=sec), \
+                mock.patch('cfg.log_helpers._THROTTLE', Throttle()), \
+                self.assertLogs(prp_auth_handler.logger, level='ERROR') as logs:
+            core = Core()
+            for _ in range(FAIL_FREE):
+                self.assertEqual(_try(Root(core), 'falsch'), PRP_NACK)
+            self.assertEqual(_try(Root(core), PW), PRP_NACK)               # the local brake holds
+        lines = [line for line in logs.output if 'login_wait failed' in line]
+        self.assertEqual(len(lines), 1)
+        self.assertNotIn('MD2XYZ', lines[0])
+
 
 if __name__ == '__main__':
     unittest.main()

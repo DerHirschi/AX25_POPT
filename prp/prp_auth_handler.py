@@ -1,6 +1,7 @@
 # prp/prp_auth_handler.py
 import hashlib
 import hmac
+import logging
 import os
 import threading
 import time
@@ -8,6 +9,7 @@ import weakref
 
 from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key, remote_supports_sig
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from core.security import get_security, report_conn
 from prp.prp_const import (
     PRP_OPT_LOGIN_REQ,
@@ -116,8 +118,9 @@ def _sec_login_wait(call):
         return None
     try:
         return max(0.0, float(fnc('prp', call)))
-    except Exception as ex:
-        logger.error(f"PRP Auth: login_wait failed: {ex!r}")
+    except Exception as ex:     # B-0318: the local counter takes over (never 'no wait'); one line per minute
+        log_throttled(logger, logging.ERROR, ('prp_sec_login_wait', type(ex).__name__),
+                      f"PRP Auth: login_wait failed ({type(ex).__name__}), using the local login counter")
         return None
 
 
