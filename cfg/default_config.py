@@ -547,7 +547,10 @@ def getNew_maniGUI_parm():
         gui_parm_style_name         = "default",
         #################
         # Autosave
-        param_autosave              = 60 # Minutes
+        param_autosave              = 60, # Minutes
+        #################
+        # Box mail list: read the mails of the own BBS boxes along (DEV-GUI, GUI>CONFIG-15)
+        gui_parm_boxmail_on         = True,
     )
 
 
