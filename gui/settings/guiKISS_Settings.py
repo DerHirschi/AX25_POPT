@@ -4,6 +4,7 @@ from tkinter import ttk
 from tkinter.messagebox import showerror
 
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
+from ax25.ax25_ports.port_limits import PORT_LIMITS
 from cfg.constant import TNC_KISS_CMD, TNC_KISS_CMD_END, TNC_KISS_START_CMD, TNC_KISS_END_CMD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -392,6 +393,16 @@ class GuiKissSettings(tk.Toplevel):
         else:
             hex_var.set(False)
 
+    def _kiss_param_value(self, key: str, var: tk.StringVar) -> int:
+        low, high = PORT_LIMITS[key]
+        try:
+            value = min(high, max(low, int(str(var.get()).strip())))
+        except ValueError:
+            value = self.port_setting.get(key, low)
+            logger.warning(f"KISS settings: {key}={var.get()!r} is not a number, keeping {value}")
+        var.set(str(value))
+        return value
+
     # ================================
     def _ok_btn_click(self):
         self.port_setting['parm_kiss_send_init']  = bool(self._kiss_send_kiss_init_var.get())
@@ -402,10 +413,12 @@ class GuiKissSettings(tk.Toplevel):
         self.port_setting['parm_kiss_channel']    = int( self._kiss_ch_var.get())
 
         self.port_setting['parm_kiss_F_Duplex']   = int( self._kiss_fduplex_var.get())
-        self.port_setting['parm_kiss_TXD']        = int( self._kiss_txd_var.get())
-        self.port_setting['parm_kiss_Pers']       = int( self._kiss_pers_var.get())
-        self.port_setting['parm_kiss_Slot']       = int( self._kiss_slot_var.get())
-        self.port_setting['parm_kiss_Tail']       = int( self._kiss_tail_var.get())
+        # G3: one byte each (PORT_LIMITS); out of range is clamped, not a number keeps the old value
+        for key, var in (('parm_kiss_TXD',  self._kiss_txd_var),
+                         ('parm_kiss_Pers', self._kiss_pers_var),
+                         ('parm_kiss_Slot', self._kiss_slot_var),
+                         ('parm_kiss_Tail', self._kiss_tail_var)):
+            self.port_setting[key] = self._kiss_param_value(key, var)
 
         """ Start CMD """
         res = []
