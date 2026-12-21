@@ -395,6 +395,13 @@ class TestHub(_HubCase):
         hub.process()
         self.assertEqual(self.texts(), ['Test message from PoPT MD1ABC'])
 
+    def test_send_test_with_master_off(self):
+        # the test button checks a target before notifications are switched on (sketch §6)
+        hub = self.make(_cfg(enabled=False))
+        hub.send_test()
+        hub.process()
+        self.assertEqual(self.texts(), ['Test message from PoPT MD1ABC'])
+
     def test_thread_start_stop(self):
         hub = self.make()
         hub._clock = time.monotonic
