@@ -14,6 +14,8 @@ Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports fro
 | `aprs_tracer.md` | APRS tracer (experimental identifier APZPOP) |
 | `file_transfer_popt.md` | PoPT additions around file transfer (FS share area, YAPP RI, `BIN-TX OK`) |
 | `foreign_protocols_file_transfer.md` | compatibility notes: AutoBIN, YAPP, DIDADIT |
+| `foreign_protocols_ax25.md` | AX.25 link layer: deliberate deviations (SABME with EAX.25 off, link reset); compatibility to follow |
+| `foreign_protocols_kiss.md` | KISS, SMACK, KISS-FCS, KISS over TCP and Dire Wolf managed by PoPT |
 | `prp.md` | PoPT Remote Protocol (PRP), with appendix PRP-L3 transport (experimental) |
 | `telnet_login.md` | Telnet login and virtual L2 station |
 | `mesh_envelope.md` | mesh envelope: AX.25 over Meshtastic and MeshCore |
