@@ -82,7 +82,7 @@ class TestDetection(Case):
         # 4.09 is never taken for 6.x and the other way round
         res = detect(self.profiles, DetectInput(banner_lines=remote_lines('bpq-4.09.txt')))
         self.assertEqual(res.profile_id, 'bpq')
-        res = detect(self.profiles, DetectInput(banner_lines=('WXBPQ:MD1AAA-8} Version 5.2.1',)))
+        res = detect(self.profiles, DetectInput(banner_lines=('ABCBPQ:MD1AAA-8} Version 5.2.1',)))
         self.assertEqual(res.profile_id, 'generic')
 
     def test_popt_converse_version(self):
