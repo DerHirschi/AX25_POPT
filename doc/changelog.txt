@@ -502,6 +502,9 @@ Neu:
   derselben Bedeutung in BPQ32/LinBPQ und XRouter (z. B. MINQUAL, NODESINTERVAL, L3TTL), mit Abweichungen
   wie einer anderen Einheit; „–“, wo es kein Gegenstück gibt. Eigene Zuordnung nach der öffentlichen Doku
   dieser Programme.
+- Node-CLI: PA ? <nummer|name> und L4 ? <nummer|name> erklären einen Routing-Parameter (Bedeutung, Bereich,
+  Standard, Wirkung, Namen bei TNN, BPQ und XRouter), mit denselben Texten wie die Tooltips im Routing-Fenster.
+  PA ? allein listet alle Parameter mit Kurztext. Für alle Benutzer lesbar; ändern weiter nur der Sysop.
 - Verbindungsdialog: Die Adressliste behält höchstens die letzten 100 Einträge, die ältesten fallen heraus.
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.

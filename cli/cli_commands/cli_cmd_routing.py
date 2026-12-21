@@ -7,8 +7,8 @@ Routing commands of the PoPT node CLI (NODE CLI only), TheNetNode syntax
     DEST     like NODES, FlexNet destinations with SSID ranges
     ROUTES   [*|+]   R <call>   (sysop: R <call> QUAL=n CONSTATUS=0|1 for N- links)
     LINKS    sysop: L +/- <typ> <port> <alias>:<call> [digi1 [digi2]] [INFO=<text>]
-    PARMS    sysop: PA <nr|name> <value>
-    L4PARMS  sysop: L4 <nr|name> <value>
+    PARMS    sysop: PA <nr|name> <value>; PA ? <nr|name> = help of one parameter
+    L4PARMS  sysop: L4 <nr|name> <value>; L4 ? <nr|name> = help of one parameter
     L3MHEARD [<n>|*|<call>|mask]   sysop: L3 = <n>,  L3 - [<call>]
     ROUTING  PoPT extension: status, circuits, change log, sysop: ON/OFF, ENABLE/DISABLE <call> [port], ALIAS
 
@@ -329,6 +329,8 @@ class CliCmdRouting(CliModulBase):
         if engine is None:
             return self._not_active()
         args = self._args().split()
+        if args and args[0].startswith('?'):
+            return self._parms_help(name, table, (args[0][1:] or ' '.join(args[1:2])).strip(), engine)
         number = 0
         note = ''
         if args:
@@ -346,6 +348,24 @@ class CliCmdRouting(CliModulBase):
                             return f'\r{ex}\r'
         params = self._current_params(engine)
         return '\r' + note + cli_view.show_parms(self._prefix(engine) + name, table, params, PARAM_LIMITS, number)
+
+    def _parms_help(self, name: str, table, token: str, engine) -> str:
+        """'PARMS ? [nr|name]': help from core/routing/param_doc (same texts as the GUI tooltips)."""
+        from core.routing import param_doc
+        lang = int(getattr(self._cliMain, 'cli_lang', 1) or 0)
+        title = name.strip().rstrip(':')
+        if not token:
+            lines = [f'{title} ? <nr|name>']
+            for num, label, key in table:
+                line = f'{num:02d}:{label:<12s} {param_doc.cli_short("params." + key, lang)}'
+                lines.append(line[:param_doc.CLI_WIDTH])
+            return '\r' + '\r'.join(lines) + '\r'
+        row = find_param(table, token)
+        if row is None:
+            return f'\r{title} ? {token[:20]}: ' + ('unbekannt', 'unknown')[param_doc._lang(lang)] + '\r'
+        value = self._current_params(engine).get(row[2], 0)
+        head = f'{title} {row[0]:02d} {row[1]} = {value}'
+        return '\r' + '\r'.join(param_doc.cli_help('params.' + row[2], lang, head)) + '\r'
 
     @staticmethod
     def _current_params(engine) -> dict:
