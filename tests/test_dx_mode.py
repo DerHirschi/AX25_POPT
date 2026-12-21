@@ -159,6 +159,12 @@ class TestOnOffTable(_Base):
         dx.close()
         self.assertFalse(dx.beacons_quiet(1))
 
+    def test_nodes_factor_never_below_one(self):
+        self.cfg['nodes_factor'] = 0                           # 0 means normal, as DEV-NetRom reads it
+        dx = self.dx()
+        dx.start([1])
+        self.assertEqual(dx.nodes_factor(1), 1)
+
     def test_no_radio_port_no_start(self):
         dx = self.dx()
         self.assertFalse(dx.start([3]))

@@ -26,18 +26,23 @@ from types import MappingProxyType
 from cfg.logger_config import logger
 
 DX_CFG_KEY = 'dx_mode_cfg'
-DX_DEFAULTS = {
+_DX_DEFAULTS_FALLBACK = {
     'ports': [],                 # empty = port of the DX alarm; else a fixed list (radio ports only)
     'auto_on_dx_alarm': False,   # X1: by hand only, automatic start is an option
     'tail_min': 10,              # after the DX alarm ends (only when the alarm switched the mode on)
     'max_min': 120,              # X7: maximum time, then the mode ends
     'beacons_off': True,         # E2 + E3 (+ APRS beacons X4, asked by the scheduler)
     'bbs_fwd_off': True,         # E4
-    'nodes_factor': 2,           # E5: 1 = normal, n = n times less often (DEV-NetRom caps it), 0 = off
+    'nodes_factor': 2,           # E5: 1 = normal, n = n times less often (1..4, DEV-NetRom caps it again)
     'ft_pause': True,            # E6
     'text_variant': 'dx',        # E7 ('' = none)
     'port_params': {},           # E8: {port_id: {'paclen': 80, 'maxframe': 1, 'eax_maxframe': 1}}
 }
+try:        # one source for the defaults: DEV-Config cfg/dx_mode_cfg.py (CONFIG>CORE-12)
+    from cfg.dx_mode_cfg import getNew_dx_mode_cfg as _new_cfg
+    DX_DEFAULTS = _new_cfg()
+except ImportError:     # older config branch: the same values here
+    DX_DEFAULTS = dict(_DX_DEFAULTS_FALLBACK)
 OVERLAY_KEYS = ('paclen', 'maxframe', 'eax_maxframe')
 STATE_FILE = os.path.join('automation', 'dx_mode.json')
 _EMPTY = MappingProxyType({})
@@ -99,7 +104,8 @@ class DxMode:
                 own = self._cfg_get()
             else:
                 from cfg.popt_config import POPT_CFG
-                own = POPT_CFG.get_CFG_by_key(DX_CFG_KEY)
+                getter = getattr(POPT_CFG, 'get_dx_mode_cfg', None)    # DEV-Config: clamped and checked
+                own = getter() if callable(getter) else POPT_CFG.get_CFG_by_key(DX_CFG_KEY)
             if isinstance(own, dict):
                 cfg.update({k: v for k, v in own.items() if k in DX_DEFAULTS})
         except Exception as ex:
@@ -288,7 +294,7 @@ class DxMode:
             if ent:
                 overlay[port_id] = MappingProxyType(ent)
             try:
-                factor[port_id] = max(0, int(nodes))
+                factor[port_id] = max(1, int(nodes))
             except (TypeError, ValueError):
                 factor[port_id] = 1
         return MappingProxyType(overlay), MappingProxyType(factor)
