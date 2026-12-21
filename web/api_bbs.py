@@ -174,6 +174,8 @@ class BbsApi:
             'subject': decode_line(item.get('subject'), enc, 100),
             'time': decode_line(item.get('time'), enc, 30),
         }
+        if 'bid' in item:                               # webmail stage 1: shown in the reading pane
+            ret['bid'] = decode_line(item.get('bid'), enc, 12)
         for key in ('size', 'new', 'state'):
             if key in item:
                 ret[key] = item[key]

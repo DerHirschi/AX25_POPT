@@ -11,17 +11,13 @@
 </head>
 <body>
 <header>
+  <button type="button" id="menu" class="menu" hidden aria-label="Ordner" aria-expanded="false" aria-controls="folders">☰</button>
   <h1><img class="logo" src="/popt_logo.png" width="32" height="32" alt="PoPT-Logo"> PoPT BBS</h1>
-  <nav id="nav" hidden>
-    <button type="button" data-box="P" id="tab-P">Postfach <span id="newcount"></span></button>
-    <button type="button" data-box="B" id="tab-B">Bulletins</button>
-    <button type="button" data-box="O" id="tab-O">Gesendet</button>
-    <button type="button" data-box="C" id="tab-C" hidden>Converse</button>
-    <button type="button" data-box="M" id="tab-M" hidden>Karte</button>
-  </nav>
+  <form id="search" class="search" role="search" hidden>
+    <input id="q" type="search" placeholder="Betreff enthält …   ( / )" maxlength="40" aria-label="Suche im Betreff">
+  </form>
   <span class="grow"></span>
   <span id="who" class="mute"></span>
-  <button type="button" id="pwbtn" hidden>Passwort</button>
   <button type="button" id="logout" hidden>Abmelden</button>
 </header>
 <main>
@@ -56,72 +52,133 @@
     <button type="button" id="code-done">Zur Anmeldung</button>
   </section>
 
-  <form id="pwform" class="card" hidden>
-    <h2>Passwort ändern</h2>
-    <label>Bisheriges Passwort <input id="pw-old" type="password" autocomplete="current-password" maxlength="128" required></label>
-    <label>Neues Passwort (mindestens 10 Zeichen) <input id="pw-new" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
-    <label>Neues Passwort wiederholen <input id="pw-new2" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
-    <p class="mute">Alle anderen Anmeldungen mit diesem Rufzeichen werden danach beendet.</p>
-    <button type="submit">Ändern</button>
-    <button type="button" class="link" id="pw-back">Abbrechen</button>
-  </form>
+  <div id="shell" class="shell" hidden>
+    <aside id="folders" class="folders">
+      <nav id="nav" aria-label="Ordner">
+        <button type="button" data-box="P" id="tab-P">Postfach <span id="newcount" class="n"></span></button>
+        <button type="button" data-box="O" id="tab-O">Gesendet</button>
+        <h3>Bulletins</h3>
+        <button type="button" data-box="B" data-rubric="" id="tab-B">Alle Rubriken</button>
+        <div id="rubrics"></div>
+        <h3>Weiteres</h3>
+        <button type="button" data-box="C" id="tab-C" hidden>Converse</button>
+        <button type="button" data-box="M" id="tab-M" hidden>Karte</button>
+        <button type="button" id="pwbtn">Passwort ändern</button>
+      </nav>
+      <button type="button" class="link keys" id="keyhelp">Tastenkürzel ( ? )</button>
+      <div id="side-about" class="side-about mute"></div>
+    </aside>
+    <div id="content" class="content">
+      <section id="app" class="mailview" hidden>
+        <section class="list-pane" aria-label="Nachrichten">
+          <div class="bar">
+            <strong id="box-title">Postfach</strong>
+            <span class="grow"></span>
+            <select id="show" aria-label="Anzeigen"><option value="">Alle</option><option value="new">Ungelesen</option></select>
+            <select id="sort" aria-label="Sortierung">
+              <option value="">Datum, neue zuerst</option>
+              <option value="old">Datum, alte zuerst</option>
+              <option value="from">Von / An</option>
+              <option value="subject">Betreff</option>
+              <option value="size">Größe</option>
+            </select>
+          </div>
+          <div class="scroll" id="list-scroll">
+            <table id="list">
+              <thead><tr><th>Betreff</th><th id="col-from">Von</th><th class="date">Datum</th><th id="col-size" class="num">Größe</th></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p id="empty" class="mute pad" hidden>Keine Nachrichten.</p>
+          </div>
+          <div class="pager">
+            <span id="range" class="mute"></span>
+            <span class="grow"></span>
+            <button type="button" id="prev" aria-label="Vorige Seite" disabled>‹</button>
+            <button type="button" id="nextp" aria-label="Nächste Seite" disabled>›</button>
+          </div>
+        </section>
+        <article id="reader" class="read-pane" aria-label="Nachricht">
+          <p id="reader-empty" class="mute pad">Keine Nachricht ausgewählt.</p>
+          <div id="reader-mail" class="reader-mail" hidden>
+            <div class="rhead">
+              <button type="button" id="back">‹ Zurück</button>
+              <h2 id="r-subj"></h2>
+              <dl id="head"></dl>
+              <div class="tools">
+                <button type="button" id="wrap" aria-pressed="true">Umbruch</button>
+                <button type="button" id="rlines" aria-pressed="false">R:-Zeilen</button>
+              </div>
+            </div>
+            <div class="rbody">
+              <pre id="rheader" class="mail" hidden></pre>
+              <pre id="text" class="mail"></pre>
+            </div>
+          </div>
+        </article>
+      </section>
 
-  <section id="conv" class="conv" hidden>
-    <p class="mute" id="conv-hint">Converse dieser Station. Was du schreibst, lesen andere Teilnehmer, auch über Funk.
-      Befehle wie im Converse: /who, /channel, /help.</p>
-    <div class="tools">
-      <button type="button" id="conv-join">Betreten</button>
-      <label>Kanal <input id="conv-ch" type="number" min="0" max="32767" value="0"></label>
-      <button type="button" id="conv-leave" hidden>Verlassen</button>
-    </div>
-    <div id="conv-log" class="conv-log" role="log" aria-live="polite"></div>
-    <form id="conv-form" hidden>
-      <input id="conv-line" autocomplete="off" maxlength="250" aria-label="Zeile für den Converse">
-      <button type="submit">Senden</button>
+      <form id="pwform" class="card view" hidden>
+      <h2>Passwort ändern</h2>
+      <label>Bisheriges Passwort <input id="pw-old" type="password" autocomplete="current-password" maxlength="128" required></label>
+      <label>Neues Passwort (mindestens 10 Zeichen) <input id="pw-new" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+      <label>Neues Passwort wiederholen <input id="pw-new2" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+      <p class="mute">Alle anderen Anmeldungen mit diesem Rufzeichen werden danach beendet.</p>
+      <button type="submit">Ändern</button>
+      <button type="button" class="link" id="pw-back">Abbrechen</button>
     </form>
-  </section>
 
-  <section id="map" class="map" hidden>
-    <div class="tools">
-      <button type="button" id="map-in" aria-label="Hineinzoomen">+</button>
-      <button type="button" id="map-out" aria-label="Herauszoomen">−</button>
-      <button type="button" id="map-home">Eigene Station</button>
-      <label><input type="checkbox" id="map-is" checked> APRS-IS zeigen</label>
-      <span id="map-zoom" class="mute"></span>
-      <span id="map-status" class="mute" role="status"></span>
-    </div>
-    <div id="map-area" class="map-area">
-      <canvas id="map-canvas"></canvas>
-      <div id="map-marks" class="map-marks"></div>
-      <div id="map-info" class="map-info card" hidden></div>
-      <div id="map-attr" class="map-attr" hidden></div>
-    </div>
-    <p class="mute" id="map-hint">Hintergrund: Maidenhead-Gitter (Felder, Quadrate, Unterquadrate). Keine Kartenkacheln, der
-      Browser fragt keinen fremden Server.</p>
-  </section>
-
-  <section id="app" class="cols" hidden>
-    <div class="list-pane">
-      <form id="filter" hidden>
-        <select id="rubric"><option value="">Alle Rubriken</option></select>
-        <input id="q" type="search" placeholder="Betreff enthält" maxlength="40">
-        <button type="submit">Suchen</button>
-      </form>
-      <table id="list"><tbody></tbody></table>
-      <p id="empty" class="mute" hidden>Keine Nachrichten.</p>
-      <button type="button" id="more" hidden>Weitere laden</button>
-    </div>
-    <article id="reader" class="read-pane" hidden>
-      <dl id="head"></dl>
+      <section id="conv" class="conv view" hidden>
+      <p class="mute" id="conv-hint">Converse dieser Station. Was du schreibst, lesen andere Teilnehmer, auch über Funk.
+        Befehle wie im Converse: /who, /channel, /help.</p>
       <div class="tools">
-        <button type="button" id="wrap" aria-pressed="true">Umbruch</button>
-        <button type="button" id="rlines" aria-pressed="false">R:-Zeilen</button>
-        <button type="button" id="back">Zurück</button>
+        <button type="button" id="conv-join">Betreten</button>
+        <label>Kanal <input id="conv-ch" type="number" min="0" max="32767" value="0"></label>
+        <button type="button" id="conv-leave" hidden>Verlassen</button>
       </div>
-      <pre id="rheader" class="mail" hidden></pre>
-      <pre id="text" class="mail"></pre>
-    </article>
-  </section>
+      <div id="conv-log" class="conv-log" role="log" aria-live="polite"></div>
+      <form id="conv-form" hidden>
+        <input id="conv-line" autocomplete="off" maxlength="250" aria-label="Zeile für den Converse">
+        <button type="submit">Senden</button>
+      </form>
+    </section>
+
+      <section id="map" class="map view" hidden>
+      <div class="tools">
+        <button type="button" id="map-in" aria-label="Hineinzoomen">+</button>
+        <button type="button" id="map-out" aria-label="Herauszoomen">−</button>
+        <button type="button" id="map-home">Eigene Station</button>
+        <label><input type="checkbox" id="map-is" checked> APRS-IS zeigen</label>
+        <span id="map-zoom" class="mute"></span>
+        <span id="map-status" class="mute" role="status"></span>
+      </div>
+      <div id="map-area" class="map-area">
+        <canvas id="map-canvas"></canvas>
+        <div id="map-marks" class="map-marks"></div>
+        <div id="map-info" class="map-info card" hidden></div>
+        <div id="map-attr" class="map-attr" hidden></div>
+      </div>
+      <p class="mute" id="map-hint">Hintergrund: Maidenhead-Gitter (Felder, Quadrate, Unterquadrate). Keine Kartenkacheln, der
+        Browser fragt keinen fremden Server.</p>
+    </section>
+    </div>
+  </div>
+
+  <dialog id="keys" aria-labelledby="keys-title">
+    <h2 id="keys-title">Tastenkürzel</h2>
+    <dl class="keylist">
+      <dt>j / ↓</dt><dd>nächste Nachricht</dd>
+      <dt>k / ↑</dt><dd>vorige Nachricht</dd>
+      <dt>Enter</dt><dd>Nachricht öffnen</dd>
+      <dt>u / Esc</dt><dd>zurück zur Liste</dd>
+      <dt>n / p</dt><dd>nächste / vorige Seite</dd>
+      <dt>/</dt><dd>suchen</dd>
+      <dt>g dann i</dt><dd>Postfach</dd>
+      <dt>g dann s</dt><dd>Gesendet</dd>
+      <dt>g dann b</dt><dd>Bulletins</dd>
+      <dt>?</dt><dd>diese Hilfe</dd>
+    </dl>
+    <form method="dialog"><button>Schließen</button></form>
+  </dialog>
 </main>
 <footer>
   <small class="mute" id="about">PoPT – substantially reworked and extended with the help of AI tools (not fully AI-generated). Logo: AI-generated.</small>
