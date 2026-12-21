@@ -539,4 +539,6 @@ class GuiUtilities:
         bbs = self._popt_handler.get_bbs()
         if bbs is None:         # BBS init failed (DEV-Core STARTREIHENFOLGE P4)
             return
-        bbs.start_man_autoFwd()
+        # R34 (DEV-BBS): 'Start forward now ...', all partners preselected = the former 'Start AutoFWD'
+        from gui.bbs_gui.guiBBS_fwd_start import FwdStartDialog
+        FwdStartDialog(self._main_win, bbs)

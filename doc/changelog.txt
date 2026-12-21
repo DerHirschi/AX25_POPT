@@ -793,6 +793,10 @@ Neu:
 - BBS intern: Neue thread-sichere Schnittstelle für lokale System-PNs (queue_system_pn), Grundlage für das
   Benachrichtigungsziel PR-Mail. Die PN bleibt immer in der eigenen Box, wird nie weitergeleitet und nicht zur
   Heimat-BBS des Empfängers umgeleitet; die Warteschlange fasst höchstens 50 PNs.
+- BBS: Menü PMS/BBS „AutoFWD starten“ heißt jetzt „Forward jetzt starten …“ und öffnet eine Auswahl: vorgewählt
+  sind alle Partner-BBS (wie bisher, nur „Starten“ drücken genügt), oder einzelne Partner wählen. Der frühere,
+  seit 2025 auskommentierte Punkt „FWD Starten“ (Reverse-Forward im aktuellen Kanal) kommt nicht zurück: Den
+  Reverse startet PoPT bei verbundenen Partnern selbst.
 Fixes:
 - Einstellungen › Port: Der Reiter eines Ports wuchs nicht mit dem Fenster. Der Inhalt war bei etwa 430 px
   abgeschnitten, ohne Scrollbalken; bei langen Porttypen wie DIREWOLF, AGWPE oder KISS fehlten unten z. B.

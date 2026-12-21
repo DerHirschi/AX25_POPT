@@ -95,7 +95,7 @@ MENUBAR = (
         ('fwd_list', 'bbs_fwd_queue'),
         ('fwd_path', 'bbs_fwd_routes'),
         SEP,
-        ('start_auto_fwd', 'bbs_auto_fwd'),
+        ('bbs_fwd_now', 'bbs_auto_fwd'),
         SEP,
         ('mb_bbs_settings', 'bbs_settings'),
     )),

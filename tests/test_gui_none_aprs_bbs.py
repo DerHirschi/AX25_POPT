@@ -38,8 +38,10 @@ class TestNoBbs(unittest.TestCase):
 
     def test_manual_forward_with_bbs(self):
         bbs = mock.Mock()
-        GuiUtilities._do_pms_autoFWD(SimpleNamespace(_popt_handler=_ph(bbs=bbs)))
-        bbs.start_man_autoFwd.assert_called_once_with()
+        with mock.patch('gui.bbs_gui.guiBBS_fwd_start.FwdStartDialog') as dialog:   # R34: dialog first
+            GuiUtilities._do_pms_autoFWD(SimpleNamespace(_popt_handler=_ph(bbs=bbs), _main_win='main'))
+        dialog.assert_called_once_with('main', bbs)
+        bbs.start_man_autoFwd.assert_not_called()
 
 
 if __name__ == '__main__':
