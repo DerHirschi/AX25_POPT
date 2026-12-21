@@ -19,7 +19,8 @@ from gui.settings import general_model as model
 from gui.settings.port_settings.common import state_color
 from gui.settings.settings_base import SettingsTab
 
-PAD_GROUP = dict(padx=(0, 10), pady=(0, 8))
+# user rule 21.12.: at 1280x720 the page needs no scrolling - it was 6 px short with 8 px between the groups
+PAD_GROUP = dict(padx=(0, 10), pady=(0, 4))
 
 
 class GeneralSettings(SettingsTab):
@@ -31,7 +32,7 @@ class GeneralSettings(SettingsTab):
     REMOTE_HIDDEN = ('gui_parm_style_name', 'gui_cfg_txtWin_pos') + tuple(model.COLOR_KEYS)
 
     def __init__(self, tabctl, root_win=None, source=None):
-        SettingsTab.__init__(self, tabctl, root_win, source=source, padding=(14, 8))
+        SettingsTab.__init__(self, tabctl, root_win, source=source, padding=(14, 4))
         self._root_win = root_win
         self._vars = {}
         form = model.form_from_cfg(*self._current())
