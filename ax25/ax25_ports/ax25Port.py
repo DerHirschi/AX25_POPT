@@ -277,7 +277,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 return False
             ctl = ax25_frame.ctl_byte
             return bool(ctl.flag in ('SABM', 'SABME') or (ctl.pf and ctl.cmd))
-        except Exception:
+        except Exception as ex:
+            # only a slower answer (the usual wait after RX), but a programming error must show (AP-10 B6)
+            log_throttled(logger, logging.WARNING, ('rx_wants_answer', getattr(self, 'port_id', None)),
+                          f"Port {getattr(self, 'port_id', '?')}: RX answer check failed, normal wait: {ex!r}")
             return False
 
     def _set_digi_TXD(self):

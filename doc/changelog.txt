@@ -653,6 +653,8 @@ Neu:
   der TNC ein gültiges SMACK-Frame geschickt hat. „on“: PoPT sendet von Anfang an mit CRC und stößt SMACK damit
   bei einem TNC an, der auf den Rechner wartet. „off“: PoPT sendet nie mit CRC.
 Fixes:
+- Port: Ein unerwarteter Fehler bei der Prüfung „Gegenstelle wartet auf Antwort“ steht jetzt als Warnung im Log
+  (einmal pro Minute) statt still. Das Verhalten bleibt: normale Wartezeit nach dem Empfang.
 - Serielle Ports (KISS seriell, 6PACK): Ist pyserial nicht installiert, meldet der Port das beim Öffnen klar
   („pyserial is not installed“, einmal pro Minute) statt mit einem Importfehler. Erster Schritt dazu, dass PoPT
   auch ohne pyserial startet (nur Netz-Ports).
