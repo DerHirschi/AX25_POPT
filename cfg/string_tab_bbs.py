@@ -1401,6 +1401,35 @@ _TR_BBS = {
                           'linha {}: caracteres de controlo no texto', 'riga {}: caratteri di controllo nel testo',
                           'строка {}: управляющие символы в тексте', 'рядок {}: керувальні символи в тексті',
                           'línea {}: caracteres de control en el texto'),
+    'bbs_err_web_bl_dist': (
+        "Bulletins vanaf het web alleen naar toegestane verdelers (sysop-lijst); niet toegestaan: '{}'",
+        "Bulletins depuis le web uniquement vers les distributions autorisées (liste du sysop) ; refusé : '{}'",
+        "Bulletiny z webu jen do povolených distribucí (seznam sysopa); nepovoleno: '{}'",
+        "Biuletyny z sieci tylko do dozwolonych dystrybucji (lista sysopa); niedozwolone: '{}'",
+        "Boletins da web só para distribuições permitidas (lista do sysop); não permitido: '{}'",
+        "Bollettini dal web solo verso distribuzioni consentite (lista del sysop); non consentito: '{}'",
+        "Бюллетени из веба только в разрешённые рассылки (список сисопа); не разрешено: '{}'",
+        "Бюлетені з вебу лише до дозволених розсилок (список сисопа); не дозволено: '{}'",
+        "Boletines desde la web solo a distribuciones permitidas (lista del sysop); no permitido: '{}'"),
+    'bbs_lbl_web_bl_dist': ('Bulletin-verdelers voor het web', 'Distributions de bulletins pour le web',
+                            'Distribuce bulletinů pro web', 'Dystrybucje biuletynów dla sieci',
+                            'Distribuições de boletins para a web', 'Distribuzioni bollettini per il web',
+                            'Рассылки бюллетеней для веба', 'Розсилки бюлетенів для вебу',
+                            'Distribuciones de boletines para la web'),
+    'bbs_tip_web_bl_dist': (
+        'Verdelers waarin webgebruikers bulletins mogen schrijven (bijv. DEU EU). Leeg: geen bulletins vanaf het web.',
+        'Distributions dans lesquelles les utilisateurs web peuvent écrire des bulletins (p. ex. DEU EU). '
+        'Vide : pas de bulletins depuis le web.',
+        'Distribuce, do kterých smějí uživatelé webu psát bulletiny (např. DEU EU). Prázdné: žádné bulletiny z webu.',
+        'Dystrybucje, do których użytkownicy sieci mogą pisać biuletyny (np. DEU EU). Puste: brak biuletynów z sieci.',
+        'Distribuições para as quais os utilizadores web podem escrever boletins (p. ex. DEU EU). '
+        'Vazio: sem boletins da web.',
+        'Distribuzioni in cui gli utenti web possono scrivere bollettini (ad es. DEU EU). '
+        'Vuoto: nessun bollettino dal web.',
+        'Рассылки, в которые веб-пользователи могут писать бюллетени (напр. DEU EU). Пусто: бюллетеней из веба нет.',
+        'Розсилки, до яких веб-користувачі можуть писати бюлетені (напр. DEU EU). Порожньо: бюлетенів з вебу немає.',
+        'Distribuciones en las que los usuarios web pueden escribir boletines (p. ej. DEU EU). '
+        'Vacío: sin boletines desde la web.'),
 }
 
 
