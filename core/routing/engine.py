@@ -14,6 +14,7 @@ FlexNet (F, ax25_flexnet/flexnet_l3.py).
 """
 from __future__ import annotations
 import functools
+import logging
 import os
 import queue
 import threading
@@ -27,6 +28,7 @@ from ax25.ax25_netrom.l4 import NetRomL4, CONNECTED, LINK_SETUP
 from ax25.ax25_netrom.netrom_l3 import NetRomL3
 from ax25.ax25_netrom.nrr import NetRomNRR
 from cfg.constant import VER, SERVICE_CH_START, CFG_data_path
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
 from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids
@@ -1205,7 +1207,9 @@ class RoutingEngine:
             try:
                 linked = bool(to_link(data))
             except Exception as ex:
-                logger.error(f'Routing: L4 session link rx error: {ex}', exc_info=True)
+                # once per minute and error type (a broken link side fails on every L4 frame)
+                log_throttled(logger, logging.ERROR, ('l4_link_rx', type(ex).__name__),
+                              f'Routing: L4 session link rx error: {ex}', exc_info=True)
         self._post_session(session, 'data', (bytes(data), linked))
 
     # ---- session events: worker -> core thread -------------------------------------------------
