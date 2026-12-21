@@ -39,6 +39,14 @@ class TestStates(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'web': None, 'web.service': None}):
             self.assertFalse(ss.web_active())                           # no web package (before feature/web)
 
+    def test_web_problems(self):
+        svc = NS(status=lambda: {'bbs': {'running': False, 'problem': 'bind: Address already in use'},
+                                 'sys': {'running': False, 'problem': 'off'}})
+        self.assertEqual(ss.web_problems(svc), {'bbs': 'bind: Address already in use'})
+        self.assertEqual(ss.web_problems(NS(status=lambda: {'bbs': {'running': True, 'problem': ''}})), {})
+        with mock.patch.dict(sys.modules, {'web': None, 'web.service': None}):
+            self.assertEqual(ss.web_problems(), {})                    # no web package
+
     def test_security_level_from_state(self):
         def with_state(st):
             return NS(get_security=lambda: NS(state=lambda: st, snapshot=lambda: {}))

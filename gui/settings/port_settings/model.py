@@ -38,6 +38,7 @@ KIND_BY_TYPE = {
     **mesh_model.KIND_BY_TYPE,
     direwolf_model.TYPE_CHOICE: direwolf_model.KIND,
     TNC2EMU_TYPE: 'tnc2emu',
+    'INTERN': 'intern',
 }
 
 # kind -> field groups / single fields shown in the tab
@@ -55,6 +56,7 @@ GROUPS = {
     **{kind: mesh_model.GROUPS for kind in mesh_model.KINDS},
     direwolf_model.KIND: direwolf_model.GROUPS,
     'tnc2emu': {'tnc2emu', 'stations', 'colors'},       # own field groups: tnc2emu_views.py
+    'intern':  {'conn', 'ax25', 'stations', 'colors'},  # param1 = the other port of the pair (T11)
     'none':    {'ax25', 'stations', 'colors'},
 }
 
@@ -64,6 +66,7 @@ PARAM_LABELS = {
     'axip':    ('address', 'pset_udp_port'),
     'serial':  ('pset_serial_dev', 'pset_serial_baud'),
     'kernel':  ('pset_interface', ''),
+    'intern':  ('t2e_intern_peer', ''),
     'tnc_emu': ('address', 'pset_tcp_port'),
     'telnet':  ('tn_bind', 'pset_tcp_port'),
     **{kind: mesh_model.PARAM_LABELS for kind in mesh_model.KINDS},
@@ -149,6 +152,9 @@ def connection_values(kind: str, cfg: dict, platform: str = 'linux'):
         return host or serial_default(platform), port_str
     if kind == 'kernel':
         return host or 'ax0', port_str
+    if kind == 'intern':
+        peer = cfg.get('parm_intern_peer', -1)
+        return (str(peer) if isinstance(peer, int) and peer >= 0 else ''), ''
     if kind == 'telnet':
         return host or DEFAULT_BIND, str(port or DEFAULT_TCP_PORT)
     if kind in mesh_model.KINDS:
@@ -330,6 +336,14 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         direwolf_model.apply_to_cfg(new, form, errors)
     elif 'parm_ext_instance' in new or 'parm_ext_instance' in cfg:
         direwolf_model.leave(new)
+    if kind == 'intern':
+        # T11: param1 = port number of the other side of the pair; no address, no KISS
+        peer = _int(param1)
+        if peer is None or peer < 0 or peer == cfg.get('parm_PortNr', -1):
+            errors.append(('param1', 't2e_intern_err_peer', ()))
+        new['parm_intern_peer'] = peer if peer is not None else -1
+        new['parm_PortParm'] = ('', 0)
+        new['parm_kiss_is_on'] = False
     if kind == 'tnc2emu':
         tnc_cfg, tnc_errors = tnc2emu_model.collect(form.get('tnc2emu', {}), own_id=cfg.get('parm_PortNr', -1))
         errors += tnc_errors
