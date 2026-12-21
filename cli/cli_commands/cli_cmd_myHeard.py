@@ -182,7 +182,7 @@ class CliCmdMyHeard(CliModulBase):
             return f"\r # {self._getTabStr_CLI('cli_no_data')}\r\r"
 
         out = "\r"
-        out += f" Connection-History {own_call_base} – {self._getTabStr_CLI('last_30_days')} ({len(entries)} {self._getTabStr_CLI('connections')})\r"
+        out += f" Connection-History {own_call_base} - {self._getTabStr_CLI('last_30_days')} ({len(entries)} {self._getTabStr_CLI('connections')})\r"
         out += "─" * 71 + "\r"
         out += self._getTabStr_CLI('cmd_chist_tab')
         out += "────────── ──────── ──────  ───────── ────  ──────────────────────\r"
@@ -365,7 +365,7 @@ class CliCmdMyHeard(CliModulBase):
         out += f"Auto Tracer     : {BOOL_ON_OFF.get(ais_cfg.get('be_auto_tracer_active', False), False).lower()}\r"
         # out += f'APRS-Server     : {constant.BOOL_ON_OFF.get(self._port_handler.aprs_ais., False).lower()}\r'
         out += f'Last Trace send : {last_send}\r\r'
-        out += '-----Last-Port--Call------LOC-------------Path----------------------------------\r'
+        out += '-----Last-Port--Call------LOC-------------Path---------------------------------\r'
         max_c = 0
         for k in data:
             max_c += 1
