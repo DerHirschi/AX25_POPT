@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Node-Konsole: Gästebuch. SHOUT <Text> schreibt einen Eintrag (max. 140 Zeichen, Rufzeichen und Zeit aus der
+  Verbindung), GUEST [n] zeigt die neuesten Einträge, GUEST DEL <Nr> löscht (nur Sysop nach SYS). Ab Werk aus;
+  einschalten und Grenzen (Abstand je Rufzeichen, Einträge je Tag, gespeicherte Einträge) in den Einstellungen.
+  Telnet-Gäste können nur lesen. Gespeichert wird in der Datenbank.
 - TNC2-Emulator, neuer Porttyp TNC2-EMU:
   - PoPT verhält sich gegenüber anderen Programmen wie ein TNC2 mit TheFirmware 2.7 (TF-Terminalmodus,
     WA8DED-Hostmode, KISS nach ESC @K).
