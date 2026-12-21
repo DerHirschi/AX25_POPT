@@ -4,7 +4,7 @@ import random
 import networkx as nx
 from gui import FigureCanvasTkAgg
 from gui.plots.compact_toolbar import CompactToolbar
-from gui import plt
+from matplotlib.figure import Figure
 
 
 class EnhancedConnPathsPlot(ttk.Frame):
@@ -65,7 +65,9 @@ class EnhancedConnPathsPlot(ttk.Frame):
         plot_frame = ttk.Frame(self)
         plot_frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
-        self._fig, self._ax = plt.subplots(figsize=(6, 3))
+        # PRIO 28 G2: a plain Figure, not registered in pyplot (freed with the widget)
+        self._fig = Figure(figsize=(6, 3))
+        self._ax = self._fig.add_subplot(111)
         self._fig.set_dpi(85)
         self._fig.subplots_adjust(top=1.00, bottom=0.00, left=0.00, right=1.00, hspace=0.00)
         self._canvas = FigureCanvasTkAgg(self._fig, master=plot_frame)
@@ -76,7 +78,6 @@ class EnhancedConnPathsPlot(ttk.Frame):
         toolbar.pack(side=tk.TOP, anchor=tk.E, before=self._canvas.get_tk_widget())
 
     def destroy(self):
-        plt.close(self._fig)
         self._g.clear()
         super().destroy()
 
@@ -146,16 +147,17 @@ class EnhancedConnPathsPlot(ttk.Frame):
         port = self._port_var.get()
         mh_db = self._mh.MH_db
 
-        for p_id, stations in mh_db.items():
+        # PRIO 28 G5: port threads change the MH lists meanwhile -> iterate over copies
+        for p_id, stations in list(mh_db.items()):
             if port != 0 and p_id != port:
                 continue
-            for call, entry in stations.items():
+            for call, entry in list(stations.items()):
                 if search and search not in call.upper():
                     continue
 
                 route = getattr(entry, 'route', [])
                 if route:
-                    full_path = ['HOME'] + route
+                    full_path = ['HOME'] + list(route)
                     self._add_path(full_path, source='mh', port=p_id)
 
     def _load_netplan_paths(self, search=""):

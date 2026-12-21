@@ -1,7 +1,8 @@
 # PoPT CLI help (sec, en) - lines <= 79 chars, see data/help/README.txt
 @short Security system: bans, call blocks, events
 @syntax SEC
-@syntax SEC BANS [ip] | CALLS | EV [n] | TRAFFIC | RULES | WAITS | NOTICES
+@syntax SEC BANS [ip] | CALLS | EV [n] | TRAFFIC | RULES | WAITS
+@syntax SEC NOTICES | OWNCALL
 @syntax SEC BAN <ip|net> [min|P] [reason]
 @syntax SEC UNLOCK <call> [service]
 @syntax SEC ACK <id>|ALL
@@ -19,6 +20,7 @@ SEC TRAFFIC      traffic per service, top IPs
 SEC RULES        rules, with the own values per service
 SEC WAITS        calls that wait after failed logins
 SEC NOTICES      open notices (alerts, hints)
+SEC OWNCALL      own calls heard from foreign paths (measuring)
 SEC BAN <ip|net> [min|P] [reason]
                  ban an address or network (P = permanent, without
                  minutes: next step of the ban ladder)

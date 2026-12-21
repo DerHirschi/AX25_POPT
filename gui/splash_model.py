@@ -28,6 +28,7 @@ class SplashState:
         self._forced = []           # texts of steps ended hard at the deadline
         self._deadline = 0.0        # s of the whole wait (from the first 'begin')
         self._remaining = None
+        self._step_left = {}        # step name -> its remaining s while it has open items (PRIO 34: own limits)
         self._phase = ''
         self._done_at = None
         self._had_wait = False      # some service had open items (made PoPT wait)
@@ -58,27 +59,39 @@ class SplashState:
             self._phase = phase
             if phase == 'begin':
                 self._deadline = max(self._deadline, remaining)
-                self._remaining = remaining
                 self._done_at = None
                 if texts:
                     self._open[step] = texts
+                    self._step_left[step] = remaining
+                self._remaining = self._left(remaining)
             elif phase == 'wait':
-                self._remaining = remaining
                 if texts:
                     self._open[step] = texts
+                    self._step_left[step] = remaining
                 else:
                     self._open.pop(step, None)
+                    self._step_left.pop(step, None)
+                self._remaining = self._left(remaining)
             elif phase == 'force':
                 self._open.pop(step, None)
+                self._step_left.pop(step, None)
                 self._forced.extend(texts or [step])
+                if self._step_left:
+                    self._remaining = max(self._step_left.values())
             elif phase == 'done':
                 self._open.clear()
+                self._step_left.clear()
                 self._remaining = None
                 self._done_at = self._clock()
             if self._open:
                 self._had_wait = True
             self._version += 1
         return True
+
+    def _left(self, remaining: float) -> float:
+        """Time left for the whole wait: the longest of the steps that still wait (each step has its own
+        limit, e.g. disconnect_all 10 s, the others 5 s; CORE>GUI-3); without one the time of the event."""
+        return max(self._step_left.values()) if self._step_left else remaining
 
     # ---- output (GUI thread)
     def snapshot(self) -> dict:

@@ -64,15 +64,29 @@ class TestPortLoopErrors(unittest.TestCase):
     def test_errors_in_row_end_the_loop(self):
         port, n, sleep = make_loop_port(rx_fail=range(1000), rounds=1000)
         with mock.patch.object(port_mod.time, 'sleep', sleep), mock.patch.object(port_mod, 'log_throttled'), \
-                mock.patch.object(port_mod, 'LOOP_ERROR_MAX', 5):
+                mock.patch.object(port_mod, 'LOOP_ERROR_MAX', 5), mock.patch.object(port_mod, 'LOOP_ERROR_WINDOW_S', 0):
             port._port_loop()
         self.assertEqual(port.loop_errors, 5)
         self.assertEqual(n['rx'], 5)
 
+    def test_errors_in_row_need_the_time_window(self):
+        # R24a: 100 errors in a row took only 0.1-1 s - the row must also last LOOP_ERROR_WINDOW_S
+        port, n, base_sleep = make_loop_port(rx_fail=range(1000), rounds=1000)
+        clock = {'t': 1000.0}
+
+        def sleep(s):
+            clock['t'] += 0.125                 # exact in binary floating point
+            base_sleep(s)
+        with mock.patch.object(port_mod.time, 'sleep', sleep), mock.patch.object(port_mod, 'log_throttled'), \
+                mock.patch.object(port_mod.time, 'monotonic', lambda: clock['t']), \
+                mock.patch.object(port_mod, 'LOOP_ERROR_MAX', 5), mock.patch.object(port_mod, 'LOOP_ERROR_WINDOW_S', 2):
+            port._port_loop()
+        self.assertEqual(n['rx'], 17)               # 5 errors after 0.5 s, the loop goes on until 2 s
+
     def test_error_streak_resets(self):
         port, n, sleep = make_loop_port(rx_fail=(0, 1, 3, 4, 6, 7), rounds=9)
         with mock.patch.object(port_mod.time, 'sleep', sleep), mock.patch.object(port_mod, 'log_throttled'), \
-                mock.patch.object(port_mod, 'LOOP_ERROR_MAX', 3):
+                mock.patch.object(port_mod, 'LOOP_ERROR_MAX', 3), mock.patch.object(port_mod, 'LOOP_ERROR_WINDOW_S', 0):
             port._port_loop()
         self.assertEqual(n['round'], 9)
 
