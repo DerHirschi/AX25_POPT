@@ -95,6 +95,7 @@ class ToplevelManager:
         self.right_level_win        = None
         self.schema_win             = None   # SY2 system schema
         self.port_group_win         = None   # PRIO 12 port group window
+        self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
         # ================================
 
     # ================================
@@ -384,6 +385,14 @@ class ToplevelManager:
             else:
                 self.routingTab_win.show(area, key, select=select)
 
+    def open_converse_win(self):
+        """ Converse window: host links, destinations, users, statistics, trace (DEV-Converse) """
+        if hasattr(self.converse_win, 'lift'):
+            self.converse_win.lift()
+            return
+        from gui.converse_win.window import ConverseWin
+        ConverseWin(self._gui_root)
+
     # ================================
     def destroy_win(self):
         for wn in [
@@ -409,6 +418,7 @@ class ToplevelManager:
             self.qso_export_win,
             self.schema_win,
             self.port_group_win,
+            self.converse_win,
             self.mesh_chat_win,
             self.tnc_term_win,
         ]:

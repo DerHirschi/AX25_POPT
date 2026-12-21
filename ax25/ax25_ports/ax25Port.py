@@ -537,6 +537,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
                 self._digi_connections[uid].digi_rx_handle(ax25_frame)
             return True
+        cm = getattr(self._popt_handler, 'connection_manager', None)
+        link = (getattr(cm, 'link_connections', None) or {}).get(uid)
+        if link and str(link[1]) == node_call:
+            # running link of the node call (routing digi; node connect of that station): _rx_link_handler gives it
+            # to its own side, it checks the same call (other entries stay with the branches below, as before).
+            # Both sides of a digi on one port have mirrored uids, the branch below gave the target's frames to
+            # the caller's side and the link stood still after the first I frame (R36 R1)
+            return False
         last = index == len(vias) - 1
         next_call = ax25_frame.to_call.call_str if last else vias[index + 1].call_str
         if last and reverse_uid(uid) in self.connections:

@@ -8,6 +8,10 @@
 
     Written from the port RX threads and the APRS-IS thread, read by the GUI (copy once per second) and the
     statistics provider: one lock, bounded memory, add_*() never raise into the RX path.
+
+    hourly: the same figures per clock hour for the last 48 hours (core/statistics/hourly.HourlyCounters), read
+    by the statistics provider 'aprs_traffic' (core/statistics/aprs_provider.py). Names: rx_rf, rx_is, dupes,
+    type:<pack_type>, st:<sender> and dg:<digi> (RF only), dec:<decision code>.
 """
 import logging
 import threading
@@ -17,6 +21,7 @@ from collections import Counter, deque
 from ax25aprs.aprs_mon_filter import pack_source, pack_type
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.statistics.hourly import HourlyCounters
 
 MINUTES_KEPT = 60
 DUPE_WINDOW_S = 30
@@ -85,6 +90,7 @@ class APRSmonStats:
         self._dupe_purge = 0.0
         self._parse_errors = deque(maxlen=PARSE_ERRORS_KEPT)
         self.started = clock()
+        self.hourly = HourlyCounters(clock=clock)
 
     # ---------------------------------------------------------------- writers (any thread)
     def _bucket(self, now):
@@ -121,6 +127,16 @@ class APRSmonStats:
                         bucket.dupes += 1
                 _bounded(self._total.stations)
                 _bounded(self._total.digis)
+            hourly = self.hourly
+            hourly.add('rx_is' if is_is else 'rx_rf')
+            hourly.add('type:' + typ)
+            if dupe:
+                hourly.add('dupes')
+            if not is_is:
+                if frm:
+                    hourly.add('st:' + frm)
+                for call in digis:
+                    hourly.add('dg:' + call)
         except Exception as ex:     # noqa: BLE001 - a counter must not disturb the RX thread
             self._counter_failed('add_packet', ex)
 
@@ -146,6 +162,7 @@ class APRSmonStats:
             with self._lock:
                 for bucket in (self._bucket(now), self._total):
                     (bucket.igate if part == 'igate' else bucket.digi)[str(code)] += 1
+            self.hourly.add('dec:' + str(code))
         except Exception as ex:     # noqa: BLE001 - called from the digi/IGate decision path
             self._counter_failed('add_decision', ex)
 

@@ -25,7 +25,8 @@ from ax25.ax25_ports.tnc_emu.config import normalize_tnc2emu_cfg, PORT_TYPE, NOT
 from ax25.ax25_ports.tnc_emu.core_adapter import PoptCoreAdapter
 from ax25.ax25_ports.tnc_emu.kissmode import KissHandler, RawFeed
 from ax25.ax25_ports.tnc_emu.monitor import MonitorFeed
-from ax25.ax25_ports.tnc_emu.session import TncSession
+from ax25.ax25_ports.tnc_emu.hosttap import HostTap, IN as TAP_IN, OUT as TAP_OUT
+from ax25.ax25_ports.tnc_emu.session import TncSession, MODE_HOST
 from ax25.ax25_ports.tnc_emu.transport import (
     make_transport, probe_expect, TransportError, TcpTransport, LocalTransport,
 )
@@ -60,6 +61,7 @@ class TNC2EMUPort(AX25Port):
         self._local_req = None          # LocalTransport the window wants (GUI thread sets it)
         self._local_lock = threading.Lock()
         self.local_ignored = 0          # external bytes dropped while the window had the port
+        self.host_tap = None            # PRIO 35d: read-only copy of the host mode traffic (window, off by default)
         try:
             self.init()
         except AX25DeviceFAIL:
@@ -144,6 +146,7 @@ class TNC2EMUPort(AX25Port):
             self._local = self._local_req = None
         for lt in {local, req} - {None}:
             lt.close()
+        self.stop_host_tap(self.host_tap)
         if self.transport is not None:
             self.transport.close()
         self.device_is_running = False
@@ -249,6 +252,23 @@ class TNC2EMUPort(AX25Port):
                 if self._local is None and self.transport is not None:
                     self.transport.suspended = False    # the port thread never took it over
 
+    # ------------------------------------------------------------------ host mode tap (PRIO 35d)
+    def start_host_tap(self) -> HostTap:
+        """ GUI thread: the window watches the host mode traffic (read only, memory only, see hosttap.py) """
+        old = self.host_tap
+        if old is not None:
+            old.stop()
+        self.host_tap = HostTap()
+        return self.host_tap
+
+    def stop_host_tap(self, tap):
+        """ GUI thread: the window stops watching or closes; the pending copy is forgotten """
+        if tap is None:
+            return
+        if self.host_tap is tap:
+            self.host_tap = None
+        tap.stop()
+
     def occupant(self) -> str:
         """ Who has the port now: '' free, 'PoPT terminal', 'tcp 127.0.0.1' ... (any thread). """
         if self._local is not None or self._local_req is not None:
@@ -302,13 +322,19 @@ class TNC2EMUPort(AX25Port):
                               f'Port {self.port_id}: TNC2-EMU: {self.local_ignored} bytes of the external '
                               f'client dropped, the PoPT terminal window has the port')
         data = transport.poll(POLL_SEC)
+        tap = self.host_tap
+        host_before = session.mode == MODE_HOST
         if data:
             session.feed(data)
+            if tap is not None and host_before:
+                tap.put(TAP_IN, data)
         self.adapter.process_events(session)
         self.monitor.process(session)
         out = session.take_output()
         if out and transport.connected:
             transport.write(out)
+            if tap is not None and (host_before or session.mode == MODE_HOST):
+                tap.put(TAP_OUT, out)
         kiss_mode = self._kiss_mode()
         bridge_on = kiss_mode == 'bridge' and transport.connected
         if bridge_on != self.bridge.enabled:

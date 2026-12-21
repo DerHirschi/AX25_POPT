@@ -177,7 +177,7 @@ _DE_EN = {
                            'off: never send with CRC.'),
 }
 
-# other languages: (NL, FR, CZ, PL, PT, IT, RU, UA, ESP) - none yet, English is used
+# other languages: (NL, FR, CZ, PL, PT, IT, RU, UA, ESP); keys missing here fall back to English
 _TR_TNC2EMU = {}
 
 # R35: EAX.25 / DAMA part of the port settings (gui/settings/port_settings/protocol_model.py), every language:
@@ -629,6 +629,184 @@ _PROTO = {
                      "Неправильний позивний: {}", "Indicativo no válido: {}"),
 }
 for _key, _texts in _PROTO.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+# PRIO 35c: TNC terminal window, the other languages (NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+_TR_TNC2EMU.update({
+    't2e_term_title': ("TNC-terminal", "Terminal TNC", "TNC terminál", "Terminal TNC", "Terminal TNC",
+                       "Terminale TNC", "TNC-терминал", "TNC-термінал", "Terminal TNC"),
+    't2e_term_open': ("Terminal openen", "Ouvrir le terminal", "Otevřít terminál", "Otwórz terminal",
+                      "Abrir terminal", "Apri terminale", "Открыть терминал", "Відкрити термінал", "Abrir terminal"),
+    't2e_term_port': ("Poort:", "Port :", "Port:", "Port:", "Porta:", "Porta:", "Порт:", "Порт:", "Puerto:"),
+    't2e_term_connect': ("Verbinden", "Connecter", "Připojit", "Połącz", "Ligar", "Connetti", "Подключить",
+                         "Під’єднати", "Conectar"),
+    't2e_term_disconnect': ("Verbreken", "Déconnecter", "Odpojit", "Rozłącz", "Desligar", "Disconnetti",
+                            "Отключить", "Від’єднати", "Desconectar"),
+    't2e_term_channel': ("Kanaal:", "Canal :", "Kanál:", "Kanał:", "Canal:", "Canale:", "Канал:", "Канал:",
+                         "Canal:"),
+    't2e_term_esc': ("ESC",) * 9,
+    't2e_term_esc_hint': (
+        "ESC: de regel is een TNC-commando (Esc-toets schakelt om)",
+        "ESC : la ligne est une commande TNC (la touche Échap bascule)",
+        "ESC: řádek je příkaz TNC (klávesa Esc přepíná)",
+        "ESC: wiersz jest poleceniem TNC (klawisz Esc przełącza)",
+        "ESC: a linha é um comando TNC (a tecla Esc alterna)",
+        "ESC: la riga è un comando TNC (il tasto Esc commuta)",
+        "ESC: строка — команда TNC (клавиша Esc переключает)",
+        "ESC: рядок — команда TNC (клавіша Esc перемикає)",
+        "ESC: la línea es un comando TNC (la tecla Esc alterna)"),
+    't2e_term_send': ("Verzenden", "Envoyer", "Odeslat", "Wyślij", "Enviar", "Invia", "Отправить", "Надіслати",
+                      "Enviar"),
+    't2e_term_no_ports': ("Er draait geen TNC2-EMU-poort.", "Aucun port TNC2-EMU actif.",
+                          "Neběží žádný port TNC2-EMU.", "Nie działa żaden port TNC2-EMU.",
+                          "Nenhuma porta TNC2-EMU ativa.", "Nessuna porta TNC2-EMU attiva.",
+                          "Нет работающего порта TNC2-EMU.", "Немає робочого порту TNC2-EMU.",
+                          "No hay ningún puerto TNC2-EMU activo."),
+    't2e_term_connected': ("Verbonden met poort {}.", "Connecté au port {}.", "Připojeno k portu {}.",
+                           "Połączono z portem {}.", "Ligado à porta {}.", "Connesso alla porta {}.",
+                           "Подключено к порту {}.", "Під’єднано до порту {}.", "Conectado al puerto {}."),
+    't2e_term_disconnected': ("Niet verbonden.", "Non connecté.", "Nepřipojeno.", "Nie połączono.",
+                              "Não ligado.", "Non connesso.", "Не подключено.", "Не під’єднано.",
+                              "No conectado."),
+    't2e_term_busy': ("Poort {} is bezet: {}", "Le port {} est occupé : {}", "Port {} je obsazen: {}",
+                      "Port {} jest zajęty: {}", "A porta {} está ocupada: {}", "La porta {} è occupata: {}",
+                      "Порт {} занят: {}", "Порт {} зайнятий: {}", "El puerto {} está ocupado: {}"),
+    't2e_term_stopped': ("Poort {} draait niet.", "Le port {} n'est pas actif.", "Port {} neběží.",
+                         "Port {} nie działa.", "A porta {} não está ativa.", "La porta {} non è attiva.",
+                         "Порт {} не работает.", "Порт {} не працює.", "El puerto {} no está activo."),
+    't2e_term_closed': ("Poort {} is gestopt.", "Le port {} a été arrêté.", "Port {} byl ukončen.",
+                        "Port {} został zatrzymany.", "A porta {} foi parada.", "La porta {} è stata fermata.",
+                        "Порт {} остановлен.", "Порт {} зупинено.", "El puerto {} se ha detenido."),
+    't2e_term_full': (
+        "De poort neemt nu niets aan, verzend het nog eens.",
+        "Le port n'accepte rien pour le moment, veuillez renvoyer.",
+        "Port teď nic nepřijímá, odešlete prosím znovu.",
+        "Port teraz nic nie przyjmuje, wyślij ponownie.",
+        "A porta não aceita nada neste momento, envie de novo.",
+        "La porta al momento non accetta nulla, inviare di nuovo.",
+        "Порт сейчас ничего не принимает, отправьте ещё раз.",
+        "Порт зараз нічого не приймає, надішліть ще раз.",
+        "El puerto no acepta nada ahora, envíe de nuevo."),
+    't2e_term_no_host': (
+        "Hostmode werkt niet in dit venster. Sluit daarvoor een hostmode-programma aan.",
+        "Le mode hôte ne fonctionne pas dans cette fenêtre. Connectez pour cela un programme en mode hôte.",
+        "Hostmode v tomto okně nefunguje. Připojte k tomu program pro hostmode.",
+        "Hostmode nie działa w tym oknie. Podłącz do tego program hostmode.",
+        "O modo host não funciona nesta janela. Para isso ligue um programa de modo host.",
+        "Il modo host non funziona in questa finestra. Collegare a tale scopo un programma host mode.",
+        "Режим хоста в этом окне не работает. Для этого подключите программу режима хоста.",
+        "Режим хоста в цьому вікні не працює. Для цього під’єднайте програму режиму хоста.",
+        "El modo host no funciona en esta ventana. Para ello conecte un programa de modo host."),
+    't2e_term_no_kiss': (
+        "KISS werkt niet in dit venster. Sluit daarvoor een KISS-programma aan.",
+        "KISS ne fonctionne pas dans cette fenêtre. Connectez pour cela un programme KISS.",
+        "KISS v tomto okně nefunguje. Připojte k tomu program KISS.",
+        "KISS nie działa w tym oknie. Podłącz do tego program KISS.",
+        "O KISS não funciona nesta janela. Para isso ligue um programa KISS.",
+        "KISS non funziona in questa finestra. Collegare a tale scopo un programma KISS.",
+        "KISS в этом окне не работает. Для этого подключите программу KISS.",
+        "KISS у цьому вікні не працює. Для цього під’єднайте програму KISS.",
+        "KISS no funciona en esta ventana. Para ello conecte un programa KISS."),
+    't2e_term_locked': (
+        "De poort staat in modus {}. Het venster bedient alleen de terminalmodus.",
+        "Le port est en mode {}. La fenêtre ne gère que le mode terminal.",
+        "Port je v režimu {}. Okno obsluhuje jen terminálový režim.",
+        "Port jest w trybie {}. Okno obsługuje tylko tryb terminala.",
+        "A porta está no modo {}. A janela só trabalha no modo terminal.",
+        "La porta è in modalità {}. La finestra gestisce solo la modalità terminale.",
+        "Порт в режиме {}. Окно работает только в режиме терминала.",
+        "Порт у режимі {}. Вікно працює лише в режимі термінала.",
+        "El puerto está en modo {}. La ventana solo trabaja en modo terminal."),
+})
+
+# PRIO 35d: watch the host mode in the TNC terminal window, every language (DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+_TAP = {
+    't2e_term_tap': ("Hostmode mitlesen", "Watch host mode", "Hostmode meelezen", "Suivre le mode hôte",
+                     "Sledovat hostmode", "Podgląd hostmode", "Acompanhar modo host", "Segui modo host",
+                     "Следить за режимом хоста", "Стежити за режимом хоста", "Seguir modo host"),
+    't2e_term_tap_tip': (
+        "Nur lesen: zeigt den Hostmode-Verkehr des gewählten Ports, wenn ein Programm (z. B. ein Node) ihn nutzt. "
+        "Ab Werk aus. Die Mitschrift bleibt im Speicher, nie in Log oder Datei, und wird beim Ausschalten und "
+        "Schließen gelöscht. Sie kann Texte von Nutzern enthalten.",
+        "Read only: shows the host mode traffic of the chosen port while a program (e.g. a node) uses it. Off by "
+        "default. The trace stays in memory, never in a log or file, and is deleted when switched off or closed. "
+        "It can contain texts of users.",
+        "Alleen lezen: toont het hostmode-verkeer van de gekozen poort als een programma (bijv. een node) die "
+        "gebruikt. Standaard uit. De registratie blijft in het geheugen, nooit in log of bestand, en wordt bij "
+        "uitschakelen en sluiten gewist. Ze kan teksten van gebruikers bevatten.",
+        "Lecture seule : affiche le trafic en mode hôte du port choisi lorsqu'un programme (p. ex. un nœud) "
+        "l'utilise. Désactivé par défaut. La trace reste en mémoire, jamais dans un journal ou un fichier, et est "
+        "effacée à la désactivation et à la fermeture. Elle peut contenir des textes d'utilisateurs.",
+        "Jen čtení: zobrazuje provoz hostmode zvoleného portu, když jej používá program (např. node). Výchozí "
+        "vyp. Záznam zůstává v paměti, nikdy v logu ani souboru, a při vypnutí a zavření se smaže. Může "
+        "obsahovat texty uživatelů.",
+        "Tylko odczyt: pokazuje ruch hostmode wybranego portu, gdy używa go program (np. node). Domyślnie wył. "
+        "Zapis zostaje w pamięci, nigdy w logu ani pliku, i jest usuwany przy wyłączeniu i zamknięciu. Może "
+        "zawierać teksty użytkowników.",
+        "Só leitura: mostra o tráfego em modo host da porta escolhida quando um programa (p. ex. um node) a usa. "
+        "Desligado por predefinição. O registo fica em memória, nunca em log ou ficheiro, e é apagado ao desligar "
+        "e ao fechar. Pode conter textos de utilizadores.",
+        "Sola lettura: mostra il traffico in modo host della porta scelta mentre un programma (p. es. un nodo) la "
+        "usa. Spento per default. La traccia resta in memoria, mai in log o file, e viene cancellata allo "
+        "spegnimento e alla chiusura. Può contenere testi degli utenti.",
+        "Только чтение: показывает обмен в режиме хоста выбранного порта, когда его использует программа "
+        "(например, узел). По умолчанию выкл. Запись хранится только в памяти, никогда в логе или файле, и "
+        "удаляется при выключении и закрытии. Может содержать тексты пользователей.",
+        "Лише читання: показує обмін у режимі хоста вибраного порту, коли його використовує програма "
+        "(наприклад, вузол). Типово вимк. Запис зберігається лише в пам’яті, ніколи в лозі чи файлі, і "
+        "видаляється при вимкненні та закритті. Може містити тексти користувачів.",
+        "Solo lectura: muestra el tráfico en modo host del puerto elegido mientras un programa (p. ej. un nodo) lo "
+        "usa. Apagado por defecto. La traza queda en memoria, nunca en log ni archivo, y se borra al apagar y al "
+        "cerrar. Puede contener textos de usuarios."),
+    't2e_term_tap_polls': ("Polls ausblenden", "Hide polls", "Polls verbergen", "Masquer les interrogations",
+                           "Skrýt dotazy", "Ukryj odpytania", "Ocultar sondagens", "Nascondi poll",
+                           "Скрыть опросы", "Приховати опитування", "Ocultar sondeos"),
+    't2e_term_tap_polls_tip': (
+        "Blendet die ständigen G-Abfragen des Programms und leere OK-Antworten aus.",
+        "Hides the program's constant G polls and empty OK answers.",
+        "Verbergt de voortdurende G-polls van het programma en lege OK-antwoorden.",
+        "Masque les interrogations G permanentes du programme et les réponses OK vides.",
+        "Skryje stálé dotazy G programu a prázdné odpovědi OK.",
+        "Ukrywa ciągłe odpytania G programu i puste odpowiedzi OK.",
+        "Oculta as sondagens G constantes do programa e as respostas OK vazias.",
+        "Nasconde i continui poll G del programma e le risposte OK vuote.",
+        "Скрывает постоянные G-опросы программы и пустые ответы OK.",
+        "Приховує постійні G-опитування програми та порожні відповіді OK.",
+        "Oculta los sondeos G constantes del programa y las respuestas OK vacías."),
+    't2e_term_tap_on': ("Hostmode von Port {} wird mitgelesen (nur lesen).",
+                        "Watching the host mode of port {} (read only).",
+                        "Hostmode van poort {} wordt meegelezen (alleen lezen).",
+                        "Suivi du mode hôte du port {} (lecture seule).",
+                        "Sleduje se hostmode portu {} (jen čtení).",
+                        "Podgląd hostmode portu {} (tylko odczyt).",
+                        "A acompanhar o modo host da porta {} (só leitura).",
+                        "Si segue il modo host della porta {} (sola lettura).",
+                        "Слежение за режимом хоста порта {} (только чтение).",
+                        "Стеження за режимом хоста порту {} (лише читання).",
+                        "Siguiendo el modo host del puerto {} (solo lectura)."),
+    't2e_term_tap_wait': ("Port {} ist gerade nicht im Hostmode. Die Mitschrift beginnt, sobald ein Programm "
+                          "JHOST1 sendet.",
+                          "Port {} is not in host mode right now. The trace starts as soon as a program sends "
+                          "JHOST1.",
+                          "Poort {} staat nu niet in hostmode. De registratie begint zodra een programma JHOST1 "
+                          "zendt.",
+                          "Le port {} n'est pas en mode hôte. La trace commence dès qu'un programme envoie JHOST1.",
+                          "Port {} teď není v hostmode. Záznam začne, jakmile program pošle JHOST1.",
+                          "Port {} nie jest teraz w hostmode. Zapis zacznie się, gdy program wyśle JHOST1.",
+                          "A porta {} não está em modo host. O registo começa assim que um programa enviar JHOST1.",
+                          "La porta {} non è in modo host. La traccia inizia appena un programma invia JHOST1.",
+                          "Порт {} сейчас не в режиме хоста. Запись начнётся, как только программа пошлёт JHOST1.",
+                          "Порт {} зараз не в режимі хоста. Запис почнеться, щойно програма надішле JHOST1.",
+                          "El puerto {} no está en modo host. La traza empieza en cuanto un programa envíe JHOST1."),
+    't2e_term_tap_off': ("Mitlesen beendet, Mitschrift gelöscht.", "Watching ended, trace deleted.",
+                         "Meelezen beëindigd, registratie gewist.", "Suivi terminé, trace effacée.",
+                         "Sledování ukončeno, záznam smazán.", "Podgląd zakończony, zapis usunięty.",
+                         "Acompanhamento terminado, registo apagado.", "Monitoraggio terminato, traccia cancellata.",
+                         "Слежение завершено, запись удалена.", "Стеження завершено, запис видалено.",
+                         "Seguimiento terminado, traza borrada."),
+}
+for _key, _texts in _TAP.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
 

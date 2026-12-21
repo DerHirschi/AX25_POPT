@@ -151,6 +151,49 @@ class TestStore(unittest.TestCase):
 
 
 
+
+class TestLimitSettings(unittest.TestCase):
+    """ T4: limits in the APRS settings (tab Monitor) """
+
+    def test_limits_from_text(self):
+        from ax25aprs.aprs_telemetry import limits_from_text
+        self.assertEqual(limits_from_text('800', ' 50 '),
+                         ({'aprs_telem_max_reports': 800, 'aprs_telem_max_stations': 50}, []))
+        values, bad = limits_from_text('1', '99999')                         # clamped to the range
+        self.assertEqual(values, {'aprs_telem_max_reports': 10, 'aprs_telem_max_stations': 2000})
+        self.assertEqual(bad, ['aprs_telem_max_reports', 'aprs_telem_max_stations'])
+        values, bad = limits_from_text('abc', None)                          # not a number: default
+        self.assertEqual(values, {'aprs_telem_max_reports': MAX_REPORTS_DEFAULT,
+                                  'aprs_telem_max_stations': MAX_STATIONS_DEFAULT})
+        self.assertEqual(len(bad), 2)
+
+    def test_tab_applies_limits_without_reinit(self):
+        import tkinter as tk
+        from types import SimpleNamespace
+        from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Monitor import APRSmonitorSettings
+        try:
+            root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.addCleanup(root.destroy)
+        store = TelemetryStore(limits=(500, 300))
+        for i in range(30):
+            store.add_report('MD1TEL', parse_report(f'T#{i:03d},1,2,3,4,5,00000000'), '0', 'RF', rx_time=1000 + i)
+        cfg = {}
+        win = SimpleNamespace(get_aprs_cfg=lambda: cfg,
+                              popt_main_gui=SimpleNamespace(get_AIS_mainGUI=lambda: SimpleNamespace(telemetry=store)))
+        tab = APRSmonitorSettings(root, win)
+        self.assertEqual((tab.reports_var.get(), tab.stations_var.get()), ('500', '300'))
+        self.assertFalse(tab.save_config())                                 # unchanged: nothing to do
+        self.assertEqual(cfg, {})
+        tab.reports_var.set('3')                                            # below the range: 10
+        self.assertFalse(tab.save_config())                                 # never asks for a reinit (beacons)
+        self.assertEqual(cfg, {'aprs_telem_max_reports': 10, 'aprs_telem_max_stations': 300})
+        self.assertEqual(tab.reports_var.get(), '10')
+        self.assertEqual([r['seq'] for r in store.reports('MD1TEL')][-1], '029')
+        self.assertEqual(len(store.reports('MD1TEL')), 10)                  # oldest went first
+
+
 class TestMonitorModel(unittest.TestCase):
     """ PRIO 37 T2: the Tk-free model of the monitor tab """
 

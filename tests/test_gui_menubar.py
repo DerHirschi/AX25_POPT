@@ -10,7 +10,8 @@ from unittest import mock
 from fnc.str_fnc import get_strTab
 from gui.guiMain import menubar_model as mb
 
-NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller'}     # new in menu 'View' (were keys only)
+NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu 'View' (were keys only)
+               'converse_win'}                                     # menu 'Network': converse window
 LANGS = range(11)
 
 
@@ -63,6 +64,7 @@ class TestModel(unittest.TestCase):
         self.assertEqual(where['port_group'], 'settings')
         self.assertEqual(where['port_group_monitor'], 'mb_network')
         self.assertEqual(where['routing'], 'mb_network')
+        self.assertEqual(where['converse_win'], 'mb_network')
 
     def test_accelerators_are_bound(self):
         from gui.guiMain.guiMain_Utilities import GuiUtilities
