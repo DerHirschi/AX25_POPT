@@ -24,6 +24,9 @@ class LineSerial:
         object.__setattr__(self, 'closed', 0)
 
     def __setattr__(self, name, value):
+        if name == 'timeout':
+            object.__setattr__(self, name, value)       # R29: the read timeout after the init, no line
+            return
         if name == self.fail_on:
             raise OSError(f'cannot set {name}')
         self.lines[name] = value

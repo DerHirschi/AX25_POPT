@@ -1,5 +1,6 @@
 import datetime
 import logging
+import select
 import threading
 import time
 from collections import deque
@@ -28,6 +29,8 @@ GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary'
 LOOP_SLEEP_S = 0.001       # port loop pause while frames come and go
 LOOP_IDLE_ROUNDS = 50      # after this many rounds without RX/TX ...
 LOOP_IDLE_SLEEP_S = 0.01   # ... the pause grows: idle CPU of a port 6 % -> ~1 % (CLEANUP>AX25-2)
+RX_POLL_S = 0.02          # R29: a driver read blocks at most this long; before 0.2 s (TCP) / 0.4 s (serial)
+                          # held back every TX that became due meanwhile (answers 200 ms late, TESTBBS R28)
 LOOP_ERROR_MAX = 100         # unexpected errors in a row: the port loop gives up and closes the port (D1) ...
 LOOP_ERROR_WINDOW_S = 10.0   # ... once the row also lasts this long (R24a: 100 rounds took only 0.1-1 s)
 DIGI_BLOCK_LOG_S = 60.0      # log book line for a blocked UI caller at most once per port, call and minute
@@ -58,6 +61,23 @@ def digi_txd_ms(port_cfg: dict) -> float:
     except (TypeError, ValueError):
         txd = 400.0
     return txd * factor
+
+
+_POLL_MASK = getattr(select, 'POLLIN', 1) | getattr(select, 'POLLPRI', 2) | getattr(select, 'POLLERR', 8) \
+             | getattr(select, 'POLLHUP', 16)
+
+
+def wait_readable(sock, timeout: float = RX_POLL_S) -> bool:
+    """ R29: True when the socket has something to read (data, EOF or an error, recv tells). Waits at most
+        `timeout`; the socket's own timeout stays for connect and send. Raises on a closed socket.
+        poll() where there is one (Linux, macOS): select() fails for a descriptor >= FD_SETSIZE (1024), with
+        many open sockets (Telnet, web, MCast) every read would count as a device error. Windows: select()
+        (there the limit is the number of sockets per call, not their value) """
+    if hasattr(select, 'poll'):
+        poller = select.poll()
+        poller.register(sock, _POLL_MASK)
+        return bool(poller.poll(max(0, int(timeout * 1000))))
+    return bool(select.select([sock], [], [], timeout)[0])
 
 
 class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):

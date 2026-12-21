@@ -2,11 +2,13 @@ import socket
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail
 from ax25.ax25_l2.ax25Kiss import Kiss
-from .ax25Port import AX25Port
+from .ax25Port import AX25Port, wait_readable
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
 from cfg.logger_config import logger
 
+
+KERNEL_SEND_TIMEOUT = 0.2      # socket timeout for send (as before R29); reads block at most RX_POLL_S
 
 class AX25KernelDEV(DeviceReopenMixin, AX25Port):
     def __init__(self, port_id: int, port_handler):
@@ -22,7 +24,6 @@ class AX25KernelDEV(DeviceReopenMixin, AX25Port):
         if self._loop_is_running:
             # print("KISS TCP INIT")
             logger.info(f'Port {self.port_id}: AX25-Kernel INIT')
-            sock_timeout = 0.2
             ETH_P_ALL = 3
             try:
                 self.device = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))
@@ -32,7 +33,7 @@ class AX25KernelDEV(DeviceReopenMixin, AX25Port):
                 raise AX25DeviceFAIL
             try:
                 self.device.bind((self._port_param[0], 0))
-                self.device.settimeout(sock_timeout)
+                self.device.settimeout(KERNEL_SEND_TIMEOUT)     # send; reads wait with wait_readable (R29)
                 self.device_is_running = True
 
             except (OSError, ConnectionRefusedError, ConnectionError) as e:
@@ -76,10 +77,12 @@ class AX25KernelDEV(DeviceReopenMixin, AX25Port):
         if device is None:
             raise AX25DeviceERROR('no kernel socket', self)
         try:
+            if not wait_readable(device):
+                return None             # R29: nothing within RX_POLL_S (no device error), the loop sends now
             recv_buff = device.recv(999)
         except socket.timeout:
             return None
-        except OSError as e:
+        except (OSError, ValueError) as e:      # ValueError: poll()/select() on a closed socket
             raise AX25DeviceERROR(e, self)
 
         if recv_buff:

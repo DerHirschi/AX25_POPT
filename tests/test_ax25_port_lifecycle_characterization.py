@@ -13,7 +13,7 @@ import cli  # noqa: import order (circular imports in PoPT)
 from ax25.ax25Error import AX25DeviceERROR
 from ax25.ax25_l2.ax25Kiss import Kiss
 from ax25.ax25_ports import ax25Port, ax25Port_KISS
-from ax25.ax25_ports.ax25Port import AX25Port
+from ax25.ax25_ports.ax25Port import AX25Port, RX_POLL_S
 from ax25.ax25_ports.ax25Port_KISS import KISSSerial
 from gui.settings.port_settings.model import needs_reinit
 from tests.test_ax25_l2_two_station_sim import Sim
@@ -169,7 +169,8 @@ class TestKissSerialClose(unittest.TestCase):
         with mock.patch.object(ax25Port_KISS.serial, 'Serial', side_effect=FakeSerial) as opener:
             KISSSerial.init(port)
         opener.assert_called_once()
-        self.assertEqual(opener.call_args.kwargs.get('timeout'), 0.4)
+        self.assertEqual(opener.call_args.kwargs.get('timeout'), ax25Port_KISS.KISS_SER_INIT_TIMEOUT)
+        self.assertEqual(port.device.timeout, RX_POLL_S)      # R29: after the init (was 0.4 s for ever)
         self.assertTrue(port.device_is_running)
         self.assertEqual(port.device.written, [b'\x1b@K\r'])
 

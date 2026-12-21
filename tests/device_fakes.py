@@ -338,7 +338,9 @@ class PtySerial:
 # ------------------------------------------------------------------ kernel (AF_PACKET)
 class FakeRawSocket:
     """ stand-in for socket.socket(AF_PACKET, SOCK_RAW, ETH_P_ALL): recv() plays `script`
-        (bytes, or an exception instance to raise), then socket.timeout. sendall() is logged. """
+        (bytes, or an exception instance to raise), then socket.timeout. sendall() is logged.
+        fileno(): a real descriptor (socketpair) that poll()/select() see readable while the script has
+        items (R29: the kernel port waits with wait_readable() before recv) """
     instances = []
 
     def __init__(self, *args, script=(), bind_error=None, **kwargs):
@@ -349,7 +351,23 @@ class FakeRawSocket:
         self.sent = []
         self.closed = False
         self.timeout = None
+        self._ready_r, self._ready_w = socket.socketpair()
+        self._ready = False
         FakeRawSocket.instances.append(self)
+
+    def _sync_ready(self):
+        if self.script and not self._ready:
+            self._ready_w.send(b'r')
+            self._ready = True
+        elif not self.script and self._ready:
+            self._ready_r.recv(1)
+            self._ready = False
+
+    def fileno(self):
+        if self.closed:
+            return -1
+        self._sync_ready()
+        return self._ready_r.fileno()
 
     def bind(self, address):
         if self.bind_error is not None:
@@ -363,6 +381,7 @@ class FakeRawSocket:
         if not self.script:
             raise socket.timeout
         item = self.script.pop(0)
+        self._sync_ready()
         if isinstance(item, BaseException):
             raise item
         return item[:n]
@@ -372,3 +391,5 @@ class FakeRawSocket:
 
     def close(self):
         self.closed = True
+        for sock in (self._ready_r, self._ready_w):
+            sock.close()
