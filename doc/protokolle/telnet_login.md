@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | draft, content DEV-Telnet (TELNET>DOKU-3), text DEV-Doku; reviewed by DEV-Telnet (TELNET>DOKU-4) |
-| Version | 1 (no version on the wire) – document 2026-12-21, code base feature/telnet-r4 |
+| Status | draft, content DEV-Telnet (TELNET>DOKU-3), text DEV-Doku; reviewed by DEV-Telnet (TELNET>DOKU-4); additions DEV-Telnet (TELNET>DOKU-6) |
+| Version | 1 (no version on the wire) – document 2026-12-22, code base ai-dev (R38/R39); session takeover from feature/telnet-r4 (not yet merged) |
 | Owner | DEV-Telnet |
 | Code | `ax25/ax25_ports/ax25Port_Telnet.py` (`TelnetPort`), `ax25/ax25_ports/telnet/telnet_server.py` (`TelnetServer`, `TelnetAuthenticator`), `ax25/ax25_ports/telnet/telnet_login.py` (`LoginMachine`), `ax25/ax25_ports/telnet/telnet_proto.py` (`TelnetDecoder`, `LineEditor`, `encode_output`), `ax25/ax25_ports/telnet/virtual_l2.py` (`VirtualStation`), `ax25/ax25_ports/telnet/telnet_auth.py` (hashes, access modes), `ax25/ax25_ports/telnet/security_hook.py` (`TelnetSecurity`, `FailLock`) |
 | Layer | TCP (Telnet, RFC 854/857/858, minimal); after login AX.25 L2 between a virtual station and the NODE station of the port |
-| Tests | `tests/test_telnet_port.py`, `tests/test_telnet_security_matrix.py` (real security engine), `tests/test_telnet_hardening.py` |
+| Tests | `tests/test_telnet_port.py`, `tests/test_telnet_security_matrix.py` (real security engine), `tests/test_telnet_hardening.py`, `tests/test_telnet_bruteforce.py`, `tests/test_telnet_dauerbetrieb.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -19,7 +19,9 @@ Weiterconnect und Statistik wie bei Funk-Nutzern. Ab Werk gibt es keinen Telnet-
 vom Typ TELNET an, trägt die NODE-Station ein und stellt je Nutzer in der User-DB die Zugangsart ein (Passwort
 oder nur Rufzeichen). Ein Gastzugang lässt sich zuschalten. Ein fremdes Telnet-Anmeldeprotokoll (FBB, TNN, BPQ)
 bildet der Port nicht nach. Es gibt keine Verschlüsselung; für Zugang aus dem Internet einen SSH-Tunnel oder ein
-VPN nutzen.
+VPN nutzen. Nach vielen Fehlversuchen je Rufzeichen oder IP muss der Client warten; das Passwort wird dann gar
+nicht geprüft. TCP-Keepalive erkennt verschwundene Clients nach etwa 4 Minuten. Geplant (noch nicht gemergt):
+Eine neue Anmeldung mit Passwort von derselben IP übernimmt die alte Sitzung desselben Rufzeichens.
 
 ## 1. Purpose
 
@@ -37,6 +39,15 @@ VPN nutzen.
 
 TCP. Bind address and port are in `parm_PortParm`, default `('0.0.0.0', 4719)`; in the examples
 `198.51.100.1:10093`.
+
+**TCP keepalive** (`telnet_server.set_keepalive`, called in `_accept_new`): every accepted connection gets
+`SO_KEEPALIVE`. Where the system allows it, also `TCP_KEEPIDLE` 120 s, `TCP_KEEPINTVL` 30 s and `TCP_KEEPCNT` 4.
+
+- A client that vanishes without FIN (router gone, radio gap, power cut) is found after about 4 minutes. Its
+  session, its virtual station and its callsign become free.
+- Before, this happened only after `idle_timeout`, and never with `idle_timeout` 0.
+- Not configurable. If setting an option fails, this is logged on DEBUG only; the connection then runs without
+  keepalive or with the system times.
 
 ### 2.2 Telnet layer
 
@@ -77,7 +88,10 @@ Code: `telnet_login.py`, `telnet_server.py`. Always with CR LF.
 | `Invalid callsign.` | malformed callsign |
 | `Too many failed logins. Bye.` | `max_attempts` reached |
 | `Login timeout. Bye.` | `login_timeout` expired |
-| `Already connected.` | callsign already logged in on this port |
+| `Too many failed logins, try again in {secs} s.` | brute-force brake (6): the callsign or the IP must still wait, at most 60 s (`WAIT_SHOW_MAX`); then the connection is closed (`MSG_WAIT`) |
+| `Too many failed logins, try again later.` | as above, wait longer than 60 s; the number is not shown (`MSG_WAIT_LATER`) |
+| `Already connected.` | callsign already logged in on this port (and no takeover, see 3.6) |
+| `*** Session taken over by a new login.` | to the **old** session when a new login takes it over (3.6; `MSG_TAKEN_OVER`, not yet merged, feature/telnet-r4) |
 | `Too many connections, try again later.` | `max_sessions` or `max_per_ip` reached |
 | `*** Idle timeout. Bye.` | `idle_timeout` |
 | `*** Telnet port closed. Bye.` | the port is stopped |
@@ -103,6 +117,19 @@ Client <- Server   "Password: "
 Client -> Server   "<password>" CR LF               ; checked in thread telnet_auth-<id>
 Client <- Server   (node text of the NODE station)  ; the virtual station has connected, 3.4
 ```
+
+**Order of the checks:**
+
+1. `Call: ` → check the callsign (format, own callsigns, block list).
+2. If the callsign needs a password: `Password: `. The auth worker (`TelnetServer._auth_loop`) first asks for the
+   **wait time** of the brute-force brake (section 6), then checks the password. If the attempt must wait, the
+   password is **not checked at all**: the client gets the wait text (2.4) and the connection is closed
+   (`LoginMachine.refuse`). This does not count as a failed attempt (`wait` in `NOT_A_LOGIN_FAIL`).
+3. Password right → reserve the callsign. If it is already online: takeover (3.6) or `Already connected.`.
+4. NODE station present → virtual L2 station, connection to the node (3.4).
+
+Callsign-only access (`call`) and guests get no password prompt, so there is no wait check either. They have no
+secret that could be guessed.
 
 ### 3.2 Password without local echo (`echo_off`)
 
@@ -131,6 +158,14 @@ This works only with real Telnet clients. `nc` and scripts still show the passwo
   In these cases the password prompt still comes, followed by `Login incorrect.`.
 - The connection carries the mode of exactly this login: `conn.telnet_login_mode` = `password`/`call`/`guest`.
   The BBS (cliBOX) uses it for the first BBS password.
+- **Known limits of the guest mode:** a guest only **claims** the callsign, he does not prove it. Two faults are
+  decided and are being fixed by their owners:
+  - **U3:** a guest must not change the user DB entry of the claimed callsign (`#NAM#` and similar). Owner
+    DEV-CLI.
+  - **U4:** a guest must not see the number of personal messages of the claimed callsign at the BOX. Owner
+    DEV-BBS.
+
+  Until the fixes are merged, both are open.
 
 ### 3.3a Login mode and proof of the callsign (`telnet_login_mode`)
 
@@ -184,6 +219,28 @@ stations and never sets up connections over itself.
 | node disconnects (command `Q`) | remaining text, then TCP closed (`by: popt`) |
 | idle | message, then as above (`by: idle`) |
 | port stop | listener closed first. Goodbye text to all, together at most 1.5 s; then closed (`by: shutdown`) |
+| takeover | `*** Session taken over by a new login.`, then as "client closes" (`by: takeover`; 3.6, not yet merged) |
+| server restart | open sessions end; their callsigns are free again at once (section 5, error handling) |
+
+### 3.6 Session takeover (not yet merged, feature/telnet-r4)
+
+Decision of the coordination (R38), as with mailboxes. Code on feature/telnet-r4: `TelnetServer._takeover_candidate`,
+`_take_over`, `_takeover_step`; tests `TestTakeover` in `tests/test_telnet_dauerbetrieb.py`.
+
+- **Condition:** the callsign is already online, the new login has the **right password** (mode `password`) and
+  comes from the **same IP** as the old session, and `takeover_same_ip` is on (default).
+- **Procedure:**
+  - The old session gets `*** Session taken over by a new login.`.
+  - The port ends it cleanly (DISC to the node). The access log has `logout` with `by=takeover`.
+  - The new login stays in `auth_wait` until the callsign is free, at most 10 s (`TAKEOVER_WAIT_SEC`). Otherwise
+    it gets `Already connected.`.
+- **Never** for callsign-only access, guests, another IP, a wrong password or with the switch off. Then the answer
+  stays `Already connected.`. Nobody can end a foreign session without the password.
+- **Traces:**
+  - Log book warning, at most one per callsign and minute, when two devices take over from each other in turn.
+  - Sysop audit `telnet` / `session_takeover` with call, IP and port ID, without secrets.
+- **Behind NAT** several users share one IP. Still only someone who knows callsign **and** password can take over,
+  so the same user (assessment DEV-Security, SECURITY>TELNET-9).
 
 ## 4. States
 
@@ -197,6 +254,8 @@ stations and never sets up connections over itself.
 | `password` | prompt sent | one line | `auth_wait` |
 | `auth_wait` | request to the auth worker | result ok | `done` |
 | | | result wrong | `call` or `closed` (`max_attempts`) |
+| | | result `wait` (brute-force brake; password not checked) | `closed` (`LoginMachine.refuse`) |
+| | | callsign online, takeover allowed (3.6, not yet merged) | stays `auth_wait` until the callsign is free, at most `TAKEOVER_WAIT_SEC`; then `done` or `Already connected.` |
 | `done` | login succeeded | – (the session is online) | – |
 | `closed` | failed attempts, time limit | – (the socket is closed) | – |
 
@@ -225,6 +284,7 @@ stations and never sets up connections over itself.
 | `max_per_ip` | 3 | 1–100 | sessions per IP | `_accept_new` |
 | `fail_lock_count` / `_window` / `_time` | 5 / 600 s / 600 s | 1–100 / 10–86400 / 10–86400 | own protection without the security system | `FailLock` |
 | `log_retention` | 180 days | 1–3650 | access log | `access_log.py` |
+| `takeover_same_ip` | on | on/off | a new login with password from the same IP takes over the old session (3.6; not yet merged, feature/telnet-r4). Port settings: checkbox "Neue Anmeldung mit Passwort von derselben Adresse übernimmt die alte Sitzung" | `TelnetServer._takeover_candidate` |
 
 **Fixed values in the code:**
 
@@ -238,12 +298,29 @@ stations and never sets up connections over itself.
 | `ACCEPT_PAUSE` 1 s | pause after an `accept()` error; warning at most once per minute |
 | `SHUTDOWN_SEND_SEC` 0.5 s / `SHUTDOWN_TOTAL_SEC` 1.5 s | goodbye when the port stops |
 | L2: repetition 3 s, at most 3; acknowledgement 5 s | virtual station |
+| `KEEPALIVE_IDLE` 120 s / `KEEPALIVE_INTVL` 30 s / `KEEPALIVE_CNT` 4 | TCP keepalive (2.1) |
+| `WAIT_SHOW_MAX` 60 s | longer brute-force waits are shown without the number |
+| `LOCAL_BRAKE_SEC` 600 s | the wait check failed: the own FailLock locks this long (section 6) |
+| `LOOP_ERROR_MAX` 20 | errors in a row in the server loop until the server gives up |
+| `TAKEOVER_WAIT_SEC` 10 s | a takeover login waits this long for the callsign (3.6; not yet merged) |
 
 **Error handling:**
 
 - An exception in one session closes only that session, never the server.
-- `Already connected.` and a missing NODE station do not count as a failed login (`NOT_A_LOGIN_FAIL`).
+- `Already connected.`, a missing NODE station and a brute-force wait do not count as a failed login
+  (`NOT_A_LOGIN_FAIL` = `busy`, `no_node`, `wait`).
 - Passwords are never logged (see section 6).
+- **Server loop** (`TelnetServer._loop`):
+  - An error outside a session (select, traffic counters) no longer ends the server. It is logged (throttled), and
+    the loop goes on after 0.05 s.
+  - After 20 errors in a row (`LOOP_ERROR_MAX`) the server gives up. The port reports this like a lost device and
+    restarts the server with backoff (same procedure as other ports, X3b).
+  - Open sessions end then. Their callsigns are free again at once.
+- **Access log:** an entry that cannot be written as JSON is dropped alone and logged. The writer thread goes on.
+- **Load**, shown by tests in `tests/test_telnet_dauerbetrieb.py`:
+  - 1000 connections of all kinds (login, abort during login, wrong password, connection lost without FIN, IAC
+    and CR NUL) leave no sessions, stations, callsigns, AX.25 connections, threads or open files behind.
+  - 40 users at the same time work.
 
 ## 6. Security
 
@@ -257,8 +334,32 @@ stations and never sets up connections over itself.
   - `allow` on every receive: a block during the session ends it.
   - Reports: `login_fail`/`login_ok` per service `telnet`, `call_blocked`, counters.
   - The own FailLock then only counts, it does not block (no double block).
+- **Brute-force brake** (`TelnetSecurity.login_wait`, `TelnetServer._auth_loop`/`_auth_result`,
+  `LoginMachine.refuse`; tests `tests/test_telnet_bruteforce.py`, `tests/test_telnet_failclosed.py`):
+  - **With PoPT security:** before every password check Telnet asks for two wait times and takes the larger one:
+    - `login_wait('telnet', call)` per base callsign: after 5 failed attempts 30 s, then doubled with every
+      further failure, at most 900 s; forgotten after one hour without failure.
+    - `login_wait_ip('telnet', ip)` per IP: from the 10th failed attempt 10 s, then doubled, at most 300 s;
+      forgotten after 15 minutes without failure.
+
+    The values belong to the security core (`core/security/login_guard.py`, owner DEV-Security). A wait leads
+    to no ban. The rule `login_fail` for Telnet stays "warn" (decision of the user).
+  - This also stops an attacker who reconnects after every 3 attempts (`max_attempts`). Before, this was
+    unlimited with an active security system.
+  - The check also runs for unknown callsigns that get a password prompt, so the wait gives no hint whether a
+    callsign exists.
+  - **Fail-closed:** if the wait check raises or returns a value that is no number, this attempt goes on to the
+    password check, and from then on the own FailLock locks for 600 s (`LOCAL_BRAKE_SEC`), also with an active
+    security system. A throttled log line is written. An error never means "no brake".
+  - `wait` is no failed attempt (`NOT_A_LOGIN_FAIL`): a stranger must not be able to extend the wait of another
+    user.
+  - **Logs:** the log book gets one line per IP and minute while it must wait. The access log has every attempt
+    (`login_fail`, `reason=wait`).
+- **Session takeover** (3.6, not yet merged): only with the right password and from the same IP. Callsign-only
+  access and guests can never end another session. Every takeover is in the sysop audit
+  (`telnet`/`session_takeover`).
 - **Without the security system:** `FailLock` and a simple protocol detection (TLS; HTTP and SSH only as a
-  complete protocol line).
+  complete protocol line). The brute-force brake is then the FailLock alone (`fail_lock_*`).
 - **Logs:**
   - The client IP appears on INFO only masked (`mask_host`, log book "logged in from host-…").
   - `login failed … from <IP>` (WARNING) stays unmasked as a security event.
@@ -269,8 +370,8 @@ stations and never sets up connections over itself.
 - Password rules: 6–128 characters, no control characters, no space at the start or end; independent of the SYS
   and PRP passwords.
 - Known limits: unauthenticated connections occupy a place in `max_sessions`/`max_per_ip` until `login_timeout`;
-  a login timeout counts as a failed attempt of the IP; behind NAT many users share one IP; IPv6 is counted per
-  address, not per /64.
+  a login timeout counts as a failed attempt of the IP; behind NAT many users share one IP (also for the IP wait);
+  IPv6 is counted per address, not per /64; a guest only claims the callsign (U3, U4 in 3.3).
 - **No TLS.** Everything, including the password, travels in clear text over TCP. For access from the Internet
   use an SSH tunnel or a VPN.
 
@@ -282,6 +383,7 @@ There is no version on the wire. Version "1" is the state since the merge into a
 |---|---|---|---|
 | 1 | 2026-12-19 | first state in ai-dev | – |
 | 1 | 2026-12-21 | guest rights as the fixed level `telnet_guest`; own callsigns reserved; hardening: SB overflow dropped, error isolation, accept pause, stop deadline; `telnet_login_mode` on the connection. The wire format is unchanged | 1 |
+| 1 | 2026-12-22 | brute-force brake per callsign and IP before the password check (two new texts), fail-closed with `LOCAL_BRAKE_SEC`; TCP keepalive; server loop survives errors and is restarted by the port; session takeover with `takeover_same_ip` (not yet merged, feature/telnet-r4). The wire format is unchanged | 1 |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 
@@ -328,10 +430,38 @@ Client <- Server   "Login incorrect."               ; same text and time as a wr
 Client <- Server   "Call: "                         ; next attempt, up to max_attempts
 ```
 
+Brute-force brake (security system active, MD2SAW has had 5 failed attempts):
+
+```
+Client -> Server   TCP connect 198.51.100.1:10093   ; from 192.0.2.10
+Client <- Server   "Call: "
+Client -> Server   "MD2SAW" CR LF
+Client <- Server   "Password: "
+Client -> Server   "<password>" CR LF               ; not checked: the callsign must still wait
+Client <- Server   "Too many failed logins, try again in 30 s."
+                   TCP closed                       ; access log: login_fail, reason=wait; no failed attempt
+```
+
+Session takeover (not yet merged, feature/telnet-r4): MD2SAW-2 is online from 192.0.2.10, the client reconnects
+from 192.0.2.10 after a router restart:
+
+```
+Client -> Server   "MD2SAW-2" CR LF, "<password>" CR LF   ; right password, same IP
+Old session  <-    "*** Session taken over by a new login."
+                   old VirtualStation MD2SAW-2 -> MD1NOD DISC, <- UA   ; access log: logout, by=takeover
+                   new VirtualStation MD2SAW-2 -> MD1NOD SABM, <- UA   ; within TAKEOVER_WAIT_SEC (10 s)
+Client <- Server   node text of MD1NOD
+```
+
+From 192.0.2.20 instead, or with callsign-only access, the answer is `Already connected.`.
+
 ## 10. References
 
 - Code: see the header table; tests: `tests/test_telnet_port.py`, `tests/test_telnet_security_matrix.py`,
-  `tests/test_telnet_hardening.py`.
+  `tests/test_telnet_hardening.py`, `tests/test_telnet_bruteforce.py`, `tests/test_telnet_failclosed.py`,
+  `tests/test_telnet_dauerbetrieb.py`.
+- Wait times of the brute-force brake: `core/security/login_guard.py` (DEV-Security).
+- Session takeover: branch feature/telnet-r4, commits e276360c and 78cfbf03 (not yet merged).
 - `doc/specs/telnet_port.txt` (German) stays as the internal specification for configuration, access log and
   TNLOG; DEV-Telnet shortens the parts now covered here and adds a pointer.
 - RFC 854 (Telnet protocol), RFC 857 (ECHO option), RFC 858 (SUPPRESS-GO-AHEAD option).
