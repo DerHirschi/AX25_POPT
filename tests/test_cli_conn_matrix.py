@@ -371,7 +371,6 @@ class TestKnownBugs(unittest.TestCase):
         out = Cell(self, 'TN_GUEST', 'userdb', cli_typ='BOX').connect()
         self.assertNotIn(MAIL_NOTICE, out)
 
-    @unittest.expectedFailure
     def test_u7_neighbour_call_on_its_port_unclaimed(self):  # DEV-CLI
         for way in ('L2', 'L2_DIGI'):
             for typ in ('NODE', 'BOX'):

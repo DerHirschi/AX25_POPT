@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Behoben: Ein Nutzer, dessen Rufzeichen zugleich Routing-Nachbar ist, bekam keinen C-Text mehr, auf keinem Weg
+  (L2, Digi, AXIP, NET/ROM, Funk). Der Interlink selbst hat ohnehin keine CLI; der C-Text entfällt jetzt nur noch
+  bei Port '-' und auf Converse-Host-Links je nach Art (L2 auf ihrem Port, L4, accept; nie bei TCP oder aus).
 - DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
   Nur zum Ansehen, aktualisiert alle 2 s.
   - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
