@@ -1221,6 +1221,9 @@ Optimierung/Änderungen:
   Verbindung einmal normal getrennt: Restdaten im Sendepuffer gehen noch raus, PoPT wartet auf die
   Bestätigung der Gegenstation. Was nach dem Zeitlimit noch offen ist, wird hart getrennt.
   Zeitlimit einstellbar, Vorgabe 10 Sekunden, 0 = sofort hart wie bisher.
+- Webinterface: Der Webserver startet jetzt mit PoPT, wenn er in den Einstellungen aktiviert ist
+  (bisher lauschte trotz Aktivierung nichts). Er startet als Letztes beim Hochfahren und stoppt
+  als Erstes beim Beenden. Ein Fehler beim Web-Start hält PoPT nicht auf, er steht im Log.
 - CLI-Rechte: Neue CLI-Befehle kommen bei bestehenden Installationen automatisch in die
   gespeicherten Rechtestufen 'basic' und 'extended' (einmal je Version, Hinweis im Log).
   Befehle, die der Sysop dort entfernt hat, bleiben entfernt.
