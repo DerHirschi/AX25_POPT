@@ -384,6 +384,15 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.root.destroy()
         super().tearDown()
 
+    def test_traces_go_with_the_tab(self):
+        """ B-0369: the tab's variable traces are removed when it is destroyed (else it stays in memory) """
+        names = ('window_s', 'chat_ids', 'pr_call', 'report_topic', 'report_dist')
+        variables = [self.tab._vars[n] for n in names]
+        self.assertTrue(all(v.trace_info() for v in variables))
+        self.tab.destroy()
+        self.root.update()
+        self.assertEqual([v.trace_info() for v in variables], [[]] * len(names))
+
     def test_no_changes_and_nothing_saved(self):
         self.assertFalse(self.tab.has_changes())
         self.assertFalse(self.tab.save_config())
