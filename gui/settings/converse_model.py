@@ -156,6 +156,21 @@ def master_off_partners(host_enabled: bool, links) -> int:
     return sum(1 for link in links or [] if link.get('enabled'))
 
 
+_SEVERITY = {'alarm': 0, 'warn': 1, 'info': 2}
+_LOOK = {'alarm': 'down', 'warn': 'wait', 'info': 'up'}
+
+
+def condition_line(conds) -> tuple:
+    """ LocalConverse.conditions() -> (look, title_key, params, more) for the warning line of the tab:
+    the most severe one first, more = how many others. None when there is none. """
+    conds = [c for c in conds or [] if isinstance(c, dict) and c.get('title_key')]
+    if not conds:
+        return None
+    first = min(conds, key=lambda c: (_SEVERITY.get(c.get('severity'), 1), c.get('since') or 0))
+    return (_LOOK.get(first.get('severity'), 'wait'), first['title_key'], tuple(first.get('params') or ()),
+            len(conds) - 1)
+
+
 def summary(status) -> tuple:
     """ LocalConverse.host_status() -> (look, string key, format args) of the state line.
     look is a state of gui/settings/port_settings/common.show_state (up, wait, down, off). """
