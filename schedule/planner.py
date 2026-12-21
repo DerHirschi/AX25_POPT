@@ -461,8 +461,9 @@ class Planner:
                     nxt = entry.rule.next_due()
                     if nxt is not None and nxt < now and hasattr(entry.rule, 'advance'):
                         entry.rule.advance(now)           # passed without a report: show the next date
-                        with self._lock:
-                            self._changed()
+                        if entry.rule.next_due() != nxt:  # an open window keeps its start: no change
+                            with self._lock:
+                                self._changed()
             except Exception as ex:
                 log_throttled(logger, logging.ERROR, ('planner_tick', entry.eid),
                               LOG_TAG + f"tick {entry.title}: {ex!r}", exc_info=True)

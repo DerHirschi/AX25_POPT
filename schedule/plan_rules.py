@@ -192,7 +192,8 @@ class DailyRule:
 
 class WindowRule:
     """ time window [from, to) as the automation condition/trigger 'window' (in_window): next_due is
-    the start of the next window, or now while it is open """
+    the start of the next window, or while it is open the start of this one (in the past, stays the
+    same for the whole window: the planner list does not change every round) """
 
     def __init__(self, start: str, end: str, days=None, clock=None):
         self.start, self.end = str(start or ''), str(end or '')
@@ -208,10 +209,15 @@ class WindowRule:
         a = parse_hhmm(self.start)
         if a is None or parse_hhmm(self.end) is None:
             return None
-        if self._open(t):
-            return t
         h, m = divmod(a, 60)
         day = datetime.fromtimestamp(t).date()
+        if self._open(t):
+            for i in (0, 1):                        # the window started today or (past midnight) yesterday
+                d = day - timedelta(days=i)
+                ts = datetime(d.year, d.month, d.day, h, m).timestamp()
+                if ts <= t and self._open(ts):
+                    return ts
+            return t                                # whole-day window over several days: open now
         for i in range(0, 9):
             d = day + timedelta(days=i)
             ts = datetime(d.year, d.month, d.day, h, m).timestamp()
