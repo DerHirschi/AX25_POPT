@@ -19,6 +19,12 @@ from cfg.constant import CLI_TYP_TNC
 TCP_PORT_RANGE = (1, 65535)
 RESYNC_RANGE = (0, 3600)
 
+INTERN_RADIO = -2                   # form/parm value 'internal (no radio)' until the pair exists (T11)
+INTERN_PREFIX = 'INTERN: '
+INTERN_TYPE = 'INTERN'
+INTERN_CALL = 'TNC2'                # default client call behind the internal pair
+INTERN_BAUD = 19200                 # L2 timers of the pair (memory link): 1200 delayed the first data ~10 s
+
 FORM_TEXT = ('transport', 'tcp_bind', 'tcp_port', 'pty_link', 'ser_dev', 'ser_baud', 'ser_format',
              'radio_port', 'channels', 'mycalls', 'start_mode', 'radio_params', 'kiss_mode', 'resync_timeout')
 FORM_BOOL = ('ser_rtscts',)
@@ -30,18 +36,27 @@ def radio_port_choice(port_id: int, cfg: dict) -> str:
     return f'{port_id}: {name}' if name else str(port_id)
 
 
-def radio_port_choices(port_cfgs: dict, own_id: int) -> list:
-    """ Ports the emulator can serve: every port except itself, virtual ports and mesh ports. """
+def radio_port_choices(port_cfgs: dict, own_id: int, intern_label: str = '') -> list:
+    """ Ports the emulator can serve: every port except itself, virtual ports and mesh ports.
+    intern_label: last choice 'internal (no radio)' (T11): saving creates an INTERN port pair. """
     out = []
     for port_id in sorted(port_cfgs or {}):
         cfg = port_cfgs[port_id] or {}
         if port_id == own_id or cfg.get('parm_PortTyp', '') in NOT_RADIO_TYPES:
             continue
         out.append(radio_port_choice(port_id, cfg))
+    if intern_label:
+        out.append(INTERN_PREFIX + intern_label)
     return out
 
 
+def real_radio_choices(radio_choices) -> list:
+    return [choice for choice in radio_choices or () if parse_radio_choice(choice) != INTERN_RADIO]
+
+
 def parse_radio_choice(text):
+    if str(text or '').startswith(INTERN_PREFIX):
+        return INTERN_RADIO
     try:
         return int(str(text).split(':', 1)[0].strip())
     except (TypeError, ValueError):
@@ -135,7 +150,7 @@ def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None):
     raw['ser_baud'] = baud if baud in SER_BAUDS else 9600
 
     radio = parse_radio_choice(form.get('radio_port'))
-    if radio is None or radio == own_id or (port_ids and radio not in port_ids):
+    if radio != INTERN_RADIO and (radio is None or radio == own_id or (port_ids and radio not in port_ids)):
         errors.append(('radio_port', 't2e_err_radio', ()))
     raw['radio_port'] = radio if radio is not None else -1
 
@@ -145,6 +160,8 @@ def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None):
     raw['channels'] = channels
 
     calls = parse_calls(form.get('mycalls'))
+    if radio == INTERN_RADIO and not calls:
+        calls = [INTERN_CALL]               # T11: the client station 'TNC2' behind the internal pair
     bad = [call for call in calls if not valid_call(call)]
     if bad:
         errors.append(('mycalls', 't2e_err_call', (', '.join(bad),)))
@@ -156,7 +173,10 @@ def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None):
     if resync is None or not RESYNC_RANGE[0] <= resync <= RESYNC_RANGE[1]:
         errors.append(('resync_timeout', 't2e_err_range', RESYNC_RANGE))
     raw['resync_timeout'] = resync or 0
-    return normalize_tnc2emu_cfg(raw), errors
+    cfg = normalize_tnc2emu_cfg(raw)
+    if radio == INTERN_RADIO:
+        cfg['radio_port'] = INTERN_RADIO    # only until saving: create_intern_pair() puts the real port in
+    return cfg, errors
 
 
 # ------------------------------------------------------------------ hints
@@ -176,17 +196,19 @@ def kiss_hint(form: dict):
     return ('wait', 't2e_hint_bridge') if form.get('kiss_mode') == 'bridge' else ('up', 't2e_hint_virtual')
 
 
-def radio_hint(radio_choices) -> tuple:
+def radio_hint(radio_choices, selected='') -> tuple:
     """ (state, text key) under the radio port box (user report 21.12.: 'virtual' read as 'no radio port needed').
-        No port to choose: say so instead of an empty list. """
-    if not radio_choices:
+        No port to choose: say so instead of an empty list. 'internal' chosen: say what saving creates. """
+    if parse_radio_choice(selected) == INTERN_RADIO:
+        return 'up', 't2e_hint_intern'
+    if not real_radio_choices(radio_choices):
         return 'down', 't2e_hint_no_radio'
     return 'up', 't2e_hint_radio'
 
 
 def radio_error_key(radio_choices) -> str:
     """ Text key of the 'radio port' error: none chosen, or none there to choose """
-    return 't2e_err_radio' if radio_choices else 't2e_err_no_radio'
+    return 't2e_err_radio' if real_radio_choices(radio_choices) else 't2e_err_no_radio'
 
 
 # ------------------------------------------------------------------ callsigns -> PoPT stations
@@ -220,6 +242,13 @@ def apply_mycalls(store, parm: dict, new_station_cfg, dry_run: bool = False) -> 
     dry_run: only the errors (before the port is saved). Calls removed from mycalls keep their stations
     (they may carry user settings); the user deletes them in the station settings. """
     radio = parm.get('radio_port', -1)
+    if radio == INTERN_RADIO:
+        # T11: the pair is created by create_intern_pair() before the real run; here only the check
+        if not dry_run:
+            return [('radio_port', 't2e_err_radio', ())]
+        if plan_intern_pair(store.get_port_CFGs()) is None:
+            return [('radio_port', 't2e_err_no_free_port', ())]
+        return plan_mycalls(parm.get('mycalls', []), store.get_stat_CFGs())[2]
     radio_cfg = store.get_port_CFG_fm_id(radio) if radio is not None and radio >= 0 else {}
     if not radio_cfg:
         return [('radio_port', 't2e_err_radio', ())]
@@ -234,6 +263,43 @@ def apply_mycalls(store, parm: dict, new_station_cfg, dry_run: bool = False) -> 
         radio_cfg['parm_StationCalls'] = radio_calls
         store.set_port_CFG_fm_id(radio, radio_cfg)
     return []
+
+
+# ------------------------------------------------------------------ T11: internal port pair
+def plan_intern_pair(port_cfgs: dict, max_ports: int = None):
+    """ Two free port numbers (A = PoPT side, B = radio port of the emulator), or None """
+    if max_ports is None:
+        from cfg.constant import MAX_PORTS as max_ports
+    free = [port_id for port_id in range(max_ports) if port_id not in (port_cfgs or {})]
+    return (free[0], free[1]) if len(free) >= 2 else None
+
+
+def intern_pair_cfgs(ids, emu_id: int, new_port_cfg, stat_cfgs: dict, names=('', '')) -> dict:
+    """ {port_id: config} of a new INTERN pair. A carries the PoPT stations (not the TNC ones),
+    B gets the client calls later (apply_mycalls). new_port_cfg: getNew_port_cfg """
+    a_id, b_id = ids
+    popt_calls = [call for call, cfg in sorted((stat_cfgs or {}).items())
+                  if (cfg or {}).get('stat_parm_cli', '') != CLI_TYP_TNC]
+    out = {}
+    for port_id, peer, name, calls in ((a_id, b_id, names[0], popt_calls), (b_id, a_id, names[1], [])):
+        cfg = dict(new_port_cfg())
+        cfg.update(parm_PortNr=port_id, parm_PortTyp=INTERN_TYPE, parm_PortName=name or f'TNC {emu_id} intern',
+                   parm_PortParm=('', 0), parm_intern_peer=peer, parm_StationCalls=list(calls),
+                   parm_kiss_is_on=False, parm_baud=INTERN_BAUD)
+        out[port_id] = cfg
+    return out
+
+
+def create_intern_pair(store, parm: dict, emu_id: int, new_port_cfg, names=('', '')):
+    """ Saves a new INTERN pair and makes B the radio port of parm (parm_tnc2emu, changed in place).
+    -> (a_id, b_id) or None when there are no two free port numbers. """
+    ids = plan_intern_pair(store.get_port_CFGs())
+    if ids is None:
+        return None
+    for port_id, cfg in intern_pair_cfgs(ids, emu_id, new_port_cfg, store.get_stat_CFGs(), names).items():
+        store.set_port_CFG_fm_id(port_id, cfg)
+    parm['radio_port'] = ids[1]
+    return ids
 
 
 def match_choice(text, choices) -> str:

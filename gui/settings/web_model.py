@@ -183,3 +183,35 @@ def start_hint(form_area: dict):
     if form_area.get('allow_plain'):
         return 'wait', 'web_hint_plain'
     return 'down', 'web_hint_needs_tls'
+
+
+# ---------------------------------------------------------------------- running state (KOORDINATION>WEB-7)
+def sys_available() -> bool:
+    """ False while the System-Web (W4) is not built: its switch is greyed out with a note. """
+    try:
+        from web.service import SYS_AVAILABLE
+    except ImportError:
+        return False
+    return bool(SYS_AVAILABLE)
+
+
+def run_state(area_status, enabled: bool):
+    """ What the web server really does with one area: (tag, string key, argument) or None.
+    area_status: one entry of web.service status() (None: the core has not started the web). """
+    if area_status is None:
+        return ('wait', 'web_run_noservice', '') if enabled else None
+    if area_status.get('running'):
+        address = area_status.get('address') or ('', '')
+        host, port = address[0], address[1]
+        return 'up', 'web_run_on', f'[{host}]:{port}' if ':' in str(host) else f'{host}:{port}'
+    problem = area_status.get('problem')
+    if problem in (None, '', 'off'):
+        return None
+    return 'down', 'web_run_problem', str(problem)
+
+
+def plain_on_net(web_cfg: dict) -> list:
+    """ Areas that listen outside loopback without TLS because allow_plain is on (warning on save). """
+    cfg = normalize_web_cfg(web_cfg)
+    form = form_from_cfg(cfg)
+    return [area for area in AREAS if start_hint(form[area]) == ('wait', 'web_hint_plain')]
