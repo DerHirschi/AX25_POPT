@@ -41,6 +41,9 @@ class AX25DigiConnection:
         self._conf_digi_ssid_port = digi_conf.get('digi_ssid_port', True)
         self._conf_digi_auto_port = digi_conf.get('digi_auto_port', True)
         self._conf_tx_rule = tx_port_rule(digi_conf)
+        self._conf_ui_mh_rx = bool(digi_conf.get('ui_mh_rx_port', False))
+        # station of the digi call; set by the port for an alias (D5), whose call has no station config
+        self._station = str(digi_conf.get('digi_station', '') or '')
         self._ax25_conf = digi_conf.get('ax25_conf', {})
         self._digi_call = digi_conf.get('digi_call', '')
         self._digi_ssid = digi_conf.get('digi_ssid', 0)
@@ -84,7 +87,7 @@ class AX25DigiConnection:
         logger.debug(f"{self._tag}set up")
         # routing digi: the connection ends at no PoPT station, borrow the node call's config (no CLI)
         self._rx_conn = AX25Conn(ax25_frame, port=self._rx_port,
-                                 stat_cfg_fallback=self._digi_call if self._route else '')  #########
+                                 stat_cfg_fallback=self._digi_call if self._route else self._station)
         all_conn =  self._port_handler.get_all_connections()
         ch_id = 11
         while ch_id in all_conn:
@@ -124,6 +127,12 @@ class AX25DigiConnection:
             if self._conf_short_via:
                 ax25_frame.short_via_calls(self._digi_call)
             tx_port_id = self._tx_port_id(ui=False)
+            if tx_port_id != -1 and self._port_handler.port_manager.get_port_by_id(tx_port_id) is None:
+                # S11/D5: e.g. tx_port_rule 'ssid' and no port with that number. Before: the caller got no
+                # answer at all; now a DM (digi_dm_on_fail) and the port counts it (reason code, R25A SOLL-4)
+                self._count('no_port')
+                self._fail_setup(f"no sending port {tx_port_id}")
+                return
             tx_conn = self._port_handler.connection_manager.new_outgoing_connection(
                 dest_call=self._ax25_conf.get('to_call_str', ''),
                 own_call=self._ax25_conf.get('from_call_str', ''),
@@ -131,17 +140,11 @@ class AX25DigiConnection:
                 port_id=tx_port_id,                                  # -1 Auto lookup in MH list
                 exclusive=True,                                      # True = no lookup in MH list
                 is_service=True,
+                stat_cfg_fallback=self._station,                     # alias: config of its station (R25A)
             )
         if not tx_conn[0]:
-            # S11/D5: e.g. tx_port_rule 'ssid' and no port with that number - before: the caller got no
-            # answer at all; now a DM (digi_dm_on_fail) and a counter on the port
-            logger.error(f"{self._tag}no onward link: {tx_conn[1]}")
-            if 'Port' in str(tx_conn[1]):
-                count = getattr(self._rx_port, 'digi_count', None)
-                if count is not None:
-                    count('no_port')
-            self._state = 2
-            self._fail_to_caller(reason=str(tx_conn[1]))
+            # any other refusal of the onward link (rights, call, AXIP address): DM as well (S10)
+            self._fail_setup(str(tx_conn[1]))
             return
         self._tx_conn = tx_conn[0]
         # P3f: each side of the digi is its own link with its own modulus; a caller with SABME (EAX.25) makes
@@ -284,9 +287,7 @@ class AX25DigiConnection:
         port = self._port_handler.port_manager.get_port_by_id(tx_port_id)
         if not port:
             logger.warning(f"{self._tag}UI: no sending port {tx_port_id} (SSID {self._digi_ssid})")
-            count = getattr(self._rx_port, 'digi_count', None)
-            if count is not None:
-                count('no_port')
+            self._count('no_port')
             return
         # set our H bit and encode: before, the UI went out unchanged and receivers took it as not
         # repeated (PRIO 38 D2/M4)
@@ -330,13 +331,23 @@ class AX25DigiConnection:
             if self._is_running():
                 self._check_RNR()
 
+    def _count(self, key: str):
+        count = getattr(self._rx_port, 'digi_count', None)
+        if count is not None:
+            count(key)
+
+    def _fail_setup(self, reason: str):
+        logger.error(f"{self._tag}no onward link: {reason}")
+        self._state = 2
+        self._fail_to_caller(reason=reason)
+
     def _tx_port_id(self, ui: bool) -> int:
         """ Sending port by the rule (D5): 'ssid' = port number of the digi SSID, 'mh' = from the MH list of
-        the target (-1), 'rx' = the receiving port. A UI frame has no target to look up: 'mh' sends it on the
-        receiving port (before: get_port_by_id(-1), the UI was dropped). """
+        the target (-1), 'rx' = the receiving port. A UI frame has no target to look up: with 'mh' it is dropped
+        as before (no port -1), unless digi_cfg 'ui_mh_rx_port' sends it on the receiving port (R25A SOLL-3). """
         if self._conf_tx_rule == 'ssid':
             return int(self._digi_ssid)
-        if self._conf_tx_rule == 'mh' and not ui:
+        if self._conf_tx_rule == 'mh' and not (ui and self._conf_ui_mh_rx):
             return -1
         return int(self._rx_port.port_id)
 
