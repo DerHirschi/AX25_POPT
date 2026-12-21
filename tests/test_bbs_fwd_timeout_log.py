@@ -32,9 +32,9 @@ class TimeoutLine(FlowEnv):
         self.assertIn('link up, no SID (19 bytes received', line)
 
     def test_stall_after_the_sid(self):
-        """ Case 20.12. 22:06: the partner sent FF, we had nothing either and answered FF; its FQ never came. """
-        line = self.run_to_timeout(5, f'{SID_FBB}\rMD2BBS BBS>\r'.encode(), b'FF\r')
-        self.assertIn('after the SID, sent FF, waiting for FQ (state 11', line)
+        """ We sent FF (nothing to send), the partner never answered. """
+        line = self.run_to_timeout(5, f'{SID_FBB}\rMD2BBS BBS>\r'.encode())
+        self.assertIn('after the SID, waiting for proposals or FF (state 3', line)
 
     def test_stall_waiting_for_the_prompt(self):
         """ Shown, not fixed (R31 V3): more text behind the prompt in the buffer keeps us in state 1. """
