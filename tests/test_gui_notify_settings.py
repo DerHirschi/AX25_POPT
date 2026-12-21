@@ -314,6 +314,46 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertNotIn(TOKEN, '\n'.join(texts))
         self.assertIn(self.tab._get('notify_token_set'), texts)
 
+    def test_same_token_again_is_no_change(self):
+        cfg = self.cfg.get_notify_cfg()
+        cfg['targets']['telegram'] = {'enabled': True, 'token': TOKEN, 'chat_ids': [1001]}
+        self.cfg.set_notify_cfg(cfg)
+        self.notebook.forget(self.tab)
+        self.tab.destroy()
+        self.tab = self.make()
+        with patch('gui.settings.guiNotifySettings.simpledialog.askstring', return_value=TOKEN):
+            self.tab._change_token()
+        self.assertTrue(self.tab.has_changes())
+        self.assertFalse(self.tab.save_config())
+        self.assertEqual(self.tab.errors, [])
+        self.assertFalse(self.tab.has_changes())                # review SOLL 2
+        self.assertEqual(self.tab._token_label.cget('text'), self.tab._get('notify_token_set'))
+
+    def test_status_query_is_cancelled(self):
+        polls = []
+
+        class Hub:
+            def status(self):
+                polls.append(1)
+                return {'problems': {}, 'sent': 0, 'failed': 0, 'queued': 0}
+
+            def send_test(self):
+                return True
+        hub = Hub()
+        with patch('gui.settings.guiNotifySettings._hub', lambda: hub), \
+                patch('gui.settings.guiNotifySettings.STATUS_POLL_MS', 1):
+            self.tab._send_test()
+            first = self.tab._poll_id
+            self.tab._send_test()                               # second click: the first chain is cancelled
+            self.assertNotEqual(self.tab._poll_id, first)
+            self.assertNotIn(first, self.root.tk.call('after', 'info'))
+            polls.clear()
+            self.tab.destroy()                                  # review SOLL 1: no call on a dead widget
+            self.root.after(20)
+            self.root.update()
+        self.assertEqual(polls, [])
+        self.assertIsNone(self.tab._poll_id)
+
     def test_errors_are_shown_and_nothing_saved(self):
         self.tab._vars['window_s'].set('1')
         self.assertFalse(self.tab.save_config())

@@ -39,6 +39,7 @@ class NotifySettings(SettingsTab):
         self._token = nm.KEEP
         self._tooltips = []
         self._polls = 0
+        self._poll_id = None           # after() id of the state query after the test button
         self._vars = {}
         self._build()
         self._show_token()
@@ -245,10 +246,20 @@ class NotifySettings(SettingsTab):
             self._show_states(None)
             return
         self._test_hint.configure(text=self._get('notify_test_sent'))
+        self._cancel_poll()                 # a second click restarts the query, never a second chain
         self._polls = STATUS_POLLS
-        self.after(STATUS_POLL_MS, self._poll_status)
+        self._poll_id = self.after(STATUS_POLL_MS, self._poll_status)
+
+    def _cancel_poll(self):
+        if self._poll_id is not None:
+            try:
+                self.after_cancel(self._poll_id)
+            except tk.TclError:             # already run or the tab is gone
+                pass
+            self._poll_id = None
 
     def _poll_status(self):
+        self._poll_id = None
         try:
             if not self.winfo_exists():
                 return
@@ -257,7 +268,11 @@ class NotifySettings(SettingsTab):
         self._show_states(self._status())
         self._polls -= 1
         if self._polls > 0:
-            self.after(STATUS_POLL_MS, self._poll_status)
+            self._poll_id = self.after(STATUS_POLL_MS, self._poll_status)
+
+    def destroy(self):
+        self._cancel_poll()
+        SettingsTab.destroy(self)
 
     def _show_states(self, status):
         parts, worst = [], 'up'
@@ -278,6 +293,9 @@ class NotifySettings(SettingsTab):
         old = POPT_CFG.get_notify_cfg()
         new, self.errors = nm.collect(old, self._form_now(), self._lang, token=self._token)
         self.show_errors()
+        if not self.errors and new == old and self._token is not nm.KEEP:
+            self._token = nm.KEEP           # the same token again: nothing to save, no pending change
+            self._show_token()
         if self.errors or new == old:
             self._refresh_test()
             return False
