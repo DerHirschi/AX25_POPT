@@ -9,6 +9,7 @@ from cfg.popt_config import POPT_CFG
 from schedule.tasks.APRSbeaconTask import APRSbeaconTask
 from schedule.tasks.AutoConnTask import AutoConnTask
 from schedule import plan_ids
+from schedule.plan_observe import ObserveProvider, nightjob_status, source_status
 from schedule.plan_rules import CalendarRule
 from schedule.planner import (Planner, KIND_APRS, KIND_BEACON, KIND_FWD, KIND_MAIL, OK, SKIPPED, ERROR,
                               REASON_WINDOW)
@@ -77,8 +78,28 @@ class PoPTSchedule_Tasker:
         self.planner            = Planner(clock=lambda: time.time())
         self.apply_planner_cfg()
         self.planner.register(_QueueProvider(self))
+        self._observe = [ObserveProvider(src, fnc) for src, fnc in self._observe_sources()]   # S3
+        for prov in self._observe:
+            self.planner.register(prov)
         self._init_beacon_tasks()
         self._init_aprs_beacon_tasks()
+
+    def _observe_sources(self):
+        """ S3: jobs with their own time logic, shown in the planner (schedule/plan_observe.py) """
+        ph = self._port_handler
+
+        def obj(name):
+            fnc = getattr(ph, name, None)
+            return fnc() if callable(fnc) else None
+
+        def maint_cfg():
+            getter = getattr(POPT_CFG, 'get_db_maint_cfg', None)
+            return getter() if callable(getter) else POPT_CFG.get_CFG_by_key('db_maint_cfg')
+
+        return (('job_db_nightjob', lambda: nightjob_status(obj('get_db_nightjob'), maint_cfg, time.time)),
+                ('job_core', lambda: source_status(obj('get_core_tasker'))),
+                ('job_aprs', lambda: source_status(obj('get_aprs_ais'))),
+                ('bbs_mail_beacon', lambda: source_status(obj('get_bbs'))))
 
     def get_planner(self):
         return self.planner
@@ -127,7 +148,14 @@ class PoPTSchedule_Tasker:
         """ one scheduler round: the planner runs every task alone (H3: one that raises is logged,
         throttled per task, and the others run), in queue order """
         self._sync_planner()
-        self.planner.tick(time.time())
+        now = time.time()
+        self.planner.tick(now)
+        for prov in self._observe:          # S3: after the tick (owner thread bound), each on its own
+            try:
+                prov.poll(self.planner, now)
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('sched_observe', prov.source),
+                              f"Sched-Tasker: observe {prov.source}: {ex!r}", exc_info=True)
 
     def _sync_planner(self):
         """ the queue changed (insert, delete, reinit, also from other threads under the lock): the planner
