@@ -179,7 +179,7 @@ class PoPTSchedule_Tasker:
         if gate_reason != 'gate':
             return SKIPPED, gate_reason
         if typ == TASK_TYP_FWD and res is None:
-            return ERROR, 'connect_failed'
+            return ERROR, 'conn_not_started'
         return OK, ''
 
     def _run_task(self, task):
@@ -200,8 +200,8 @@ class PoPTSchedule_Tasker:
         if after != before:                                  # is_schedule() took the run
             if hasattr(sched, 'is_active') and not sched.is_active():
                 return SKIPPED, REASON_WINDOW
-            if typ == TASK_TYP_FWD and res is None:
-                return ERROR, 'connect_failed'
+            if typ == TASK_TYP_FWD and res is None:          # AutoConnTask could not even start (no port,
+                return ERROR, 'conn_not_started'               # station, link); a later failure is in crone()
             if typ == TASK_TYP_MAIL and not hasattr(self._port_handler.get_bbs(), 'send_scheduled_mail'):
                 return SKIPPED, 'no_bbs'
             return OK, ''

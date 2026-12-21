@@ -93,7 +93,7 @@ class FacadeTest(BerlinTZ):
         del rec.tasker.auto_connections['MD2BBS']
         pst.AutoConnTask.side_effect = lambda ph, conf: mock.Mock(state_id=0, e=True)      # connect fails
         rec.run(3)
-        self.assertEqual(rec.tasker.planner.history(1)[0]['reason'], 'connect_failed')
+        self.assertEqual(rec.tasker.planner.history(1)[0]['reason'], 'conn_not_started')
 
     def test_f06_mail_without_bbs(self):
         rec = self.rec(FakeCfg(mails=[mail('Wetter', new_cfg(intervall=10))]))
