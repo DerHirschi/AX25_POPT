@@ -505,6 +505,32 @@ class TestPopupWindow(unittest.TestCase):
         self.assertIsNot(self.gp.current(), win)
         self.assertEqual(len(self.gp.current().rows()), 1)
 
+    def test_selection_stays_on_new_message(self):
+        for text in ('one', 'two', 'three'):
+            self.popup.put(text)
+        self.gp.tasker(self.root)
+        win = self.gp.current()
+        self.assertEqual(win.detail(), 'three')                 # a new window shows the newest
+        win._lb.selection_clear(0, 'end')
+        win._lb.selection_set(1)
+        win._show_detail()
+        self.popup.put('four')
+        self.gp.tasker(self.root)
+        self.assertEqual(win._lb.curselection(), (1,))          # review SOLL 1: OK hits what is read
+        self.assertEqual(win.detail(), 'two')
+        win.ack()
+        self.assertEqual([r.split('  ', 1)[1] for r in win.rows()], ['one', 'three', 'four'])
+
+    def test_detail_box_fixed_and_themed(self):
+        self.popup.put('\n'.join(f'line {n}' for n in range(20)))
+        self.gp.tasker(self.root)
+        win = self.gp.current()
+        self.assertEqual(int(win._detail.cget('height')), self.gp.DETAIL_LINES)   # SOLL 2
+        self.assertTrue(win.detail().startswith('line 0\nline 1'))
+        from gui.routing.common import theme_background
+        self.assertEqual(str(win._lb.cget('background')), theme_background(win))   # SOLL 3
+        self.assertEqual(str(win._detail.cget('state')), 'disabled')
+
     def test_last_ok_closes(self):
         self.popup.put('one')
         self.gp.tasker(self.root)

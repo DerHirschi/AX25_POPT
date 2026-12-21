@@ -13,9 +13,12 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from core.notify import popup
 from fnc.str_fnc import get_strTab
+from gui.guiToplevelBase import set_popt_icon
 from gui.notify_popup_model import PopupList
+from gui.routing.common import theme_background, theme_foreground
 
-WRAP = 520
+DETAIL_LINES = 6            # fixed height of the detail box: the window does not jump (review DEV-GUI SOLL 2)
+OFFSET = (50, 50)           # place next to the main window, like PoPTToplevel
 
 _win = None
 
@@ -46,21 +49,33 @@ class NotifyPopupWin(tk.Toplevel):
         self._list = PopupList()
         self.title(self._get('notify_popup_title'))
         self.protocol('WM_DELETE_WINDOW', self._minimise)
-        self.minsize(420, 220)
+        self.minsize(420, 260)
+        set_popt_icon(self)
+        try:
+            self.geometry(f"+{master.winfo_x() + OFFSET[0]}+{master.winfo_y() + OFFSET[1]}")
+        except (tk.TclError, AttributeError):
+            pass                    # no main window position: the window manager places it
         frame = ttk.Frame(self, padding=(10, 8))
         frame.pack(fill='both', expand=True)
         self._count = ttk.Label(frame)
         self._count.pack(anchor='w')
         box = ttk.Frame(frame)
         box.pack(fill='both', expand=True, pady=(4, 4))
-        self._lb = tk.Listbox(box, height=8, width=70, activestyle='dotbox', exportselection=False)
+        self._lb = tk.Listbox(box, height=8, width=70, activestyle='dotbox', exportselection=False,
+                              highlightthickness=0, **self._colours())
         scroll = ttk.Scrollbar(box, orient='vertical', command=self._lb.yview)
         self._lb.configure(yscrollcommand=scroll.set)
         self._lb.pack(side='left', fill='both', expand=True)
         scroll.pack(side='left', fill='y')
         self._lb.bind('<<ListboxSelect>>', lambda _e: self._show_detail())
-        self._detail = ttk.Label(frame, wraplength=WRAP, justify='left')
-        self._detail.pack(anchor='w', fill='x')
+        dbox = ttk.Frame(frame)
+        dbox.pack(fill='x')
+        self._detail = tk.Text(dbox, height=DETAIL_LINES, width=70, wrap='word', state='disabled',
+                               highlightthickness=0, **self._colours())
+        dscroll = ttk.Scrollbar(dbox, orient='vertical', command=self._detail.yview)
+        self._detail.configure(yscrollcommand=dscroll.set)
+        self._detail.pack(side='left', fill='x', expand=True)
+        dscroll.pack(side='left', fill='y')
         btns = ttk.Frame(frame)
         btns.pack(anchor='e', pady=(6, 0))
         self._ok_btn = ttk.Button(btns, text=self._get('notify_popup_ok'), command=self.ack)
@@ -72,10 +87,28 @@ class NotifyPopupWin(tk.Toplevel):
     def _get(self, key: str) -> str:
         return get_strTab(key, self._lang)
 
+    def _colours(self) -> dict:
+        """ tk widgets follow the ttk theme (GUI-64: no white list under awdark) """
+        ret = {}
+        background, foreground = theme_background(self), theme_foreground(self)
+        if background:
+            ret['background'] = background
+        if foreground:
+            ret['foreground'] = foreground
+        return ret
+
     # ------------------------------------------------------------------ list
     def add(self, items):
+        """ New messages: a chosen row stays chosen (OK must hit what the sysop reads, review SOLL 1);
+            a new window shows the newest one. """
+        sel = self._lb.curselection()
+        lost_before = self._list.lost
         self._list.add(items)
-        self._refresh(select=len(self._list) - 1)
+        if sel:
+            select = max(0, int(sel[0]) - (self._list.lost - lost_before))
+        else:
+            select = len(self._list) - 1
+        self._refresh(select=select)
         try:
             if self.state() == 'iconic':
                 self.deiconify()
@@ -121,7 +154,14 @@ class NotifyPopupWin(tk.Toplevel):
         self._show_detail()
 
     def _show_detail(self):
-        self._detail.configure(text=self._list.text(self._selected()))
+        self._detail.configure(state='normal')
+        self._detail.delete('1.0', 'end')
+        self._detail.insert('1.0', self._list.text(self._selected()))
+        self._detail.configure(state='disabled')
+
+    def detail(self) -> str:
+        """ tests """
+        return self._detail.get('1.0', 'end-1c')
 
     def rows(self) -> list:
         """ tests """
