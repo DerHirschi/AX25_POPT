@@ -1003,6 +1003,12 @@ Fixes:
   ACHTUNG, Funkverhalten geändert.
 - Monitor: FRMR mit 5 Byte (EAX.25, modulo 128) wird jetzt gelesen, statt „Invalid I-Field length“ zu melden.
   Die Anzeige nennt das abgelehnte Frame, V(S)/V(R) und die Gründe W/X/Y/Z im Klartext.
+- AXIP bleibt nach einem Socket-Fehler nicht mehr aus. Bisher konnte ein Sendefehler, etwa bei der nächtlichen
+  Zwangstrennung, den Port endgültig abschalten, wenn das neue Binden scheiterte. Dann half nur ein Neustart von
+  Hand. Außerdem blieb ein kaputter Socket taub, obwohl der Port scheinbar lief. Jetzt öffnet AXIP den Socket wie
+  KISS-TCP mit wachsender Wartezeit neu, die Verbindungen bleiben stehen. Fehler auf dem Weg zu einer Gegenstelle
+  (ICMP, Netz kurz weg) verwerfen nur das eine Frame und öffnen nichts neu. Die eigene Adresse wird bei jedem
+  Öffnen neu ermittelt.
 - Logbuch: Der Connect eines Digi-Anrufers steht jetzt mit seinem Dienstkanal und dem Digi-Rufzeichen im Logbuch,
   wie sein Disconnect. Bisher stand dort „CH 1“ mit dem Ziel als eigenem Rufzeichen.
 - AXIP: PoPT erkennt jetzt Gegenstellen, deren UDP-Port nicht offen ist (neu, Port-Schalter „AXIP-Erreichbarkeit
