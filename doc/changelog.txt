@@ -4,6 +4,8 @@ Neu:
 - CLI-Aliase (N99): Ein Alias des Sysops, genau als Wort eingegeben (Groß/klein egal), geht jetzt vor einer
   Befehlsabkürzung, nie vor einem vollen Befehlsnamen. Beispiel: Alias M für die Mailbox wie bei TNN, MH bleibt MH.
   ALIAS + warnt, welche Abkürzungen der Alias ersetzt. Ab Werk gibt es keine Aliase, es ändert sich also nichts.
+- Stationstexte: Tk-freie Schreib- und Löschfunktion für <Call>[.<Variante>].<Art> (für den TNN-Umstiegsassistenten).
+  Rufzeichen, Art und Variante werden geprüft, nie ein Pfad.
 - CLI: Zeilen anderer Nutzer (CH, TALK, später Spielelobby) kommen nur noch im Befehlszustand an. Schreibt der
   Empfänger gerade eine Mail, eine Datei oder ist im Login, wartet die Zeile bis zu seinem nächsten Prompt
   (höchstens 5 Zeilen). Vorher landete sie mitten in seiner Eingabe.
