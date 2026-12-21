@@ -248,6 +248,20 @@ class TestKissParametersG3(unittest.TestCase):
         self.addCleanup(port.close_device)
         self.assertEqual(port.tnc_protocol._txd_frame, bytes.fromhex('c001ffc0'))
 
+    def test_foreign_channel_logged_throttled_without_raw_frame(self):
+        """ K1 (log check R27): frames of another KISS channel - one line, no raw bytes """
+        from cfg import log_helpers
+        k = Kiss({'parm_PortNr': 7})
+        raw = b'\xc0\x30' + b'MD1ABC-secret' + b'\xc0'
+        with mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle(60.0)):
+            with self.assertLogs('PoPT', 'WARNING') as logs:
+                for _ in range(20):
+                    self.assertTrue(k.unknown_kiss_frame(raw))
+        lines = [r for r in logs.output if 'TNC channel 3' in r]
+        self.assertEqual(len(lines), 1)
+        self.assertNotIn('secret', lines[0])
+        self.assertIn('(16 bytes)', lines[0])
+
     def test_not_a_number_uses_default(self):
         with self.assertLogs('PoPT', 'WARNING'):
             params = Kiss({'parm_kiss_Pers': 'abc'}).set_all_parameter()
