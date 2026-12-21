@@ -414,6 +414,46 @@ def test_config_editor_port_mask(setup):
         dlg.destroy()
 
 
+def test_config_editor_digi_mask(setup):
+    """ PRIO 17 P1b: the local Digipeater tab in the admin window - snapshot only, changes into the editor """
+    import json
+    from unittest import mock
+    from cfg.default_config import getNew_digi_cfg
+    from cfg.popt_config import POPT_CFG
+    from gui.prp.admin import tab_editor, section_mask
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_config import _cfg_encode
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    cfg = s.win._tabs[2][0]
+    digi = getNew_digi_cfg()
+    digi.update(max_n2=4, digi_enabled=True, managed_digi=True)
+    wire = json.loads(json.dumps(_cfg_encode({'MD1ABC': digi})))
+    with mock.patch.object(tab_editor, 'gui_lang', return_value=0), \
+            mock.patch.object(POPT_CFG, 'get_digi_CFG', side_effect=AssertionError('local read')), \
+            mock.patch.object(POPT_CFG, 'set_digi_CFG', side_effect=AssertionError('local write')):
+        cfg._take_value('digi_cfg', {'value': wire})
+        cfg._show('digi_cfg')
+        assert str(cfg._mask_btn.cget('state')) == 'normal'
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        assert isinstance(dlg, section_mask.SectionMaskDialog)
+        assert dlg.tab.save_config() is False                       # a remote tab never writes
+        assert dlg.tab.remote_changes() == ({}, [])                 # defaults of collect() are no change
+        dlg.tab._tab_list['MD1ABC']._vars['max_n2'].set('7')
+        assert dlg.apply() is True
+        assert cfg._changes == {'digi_cfg.MD1ABC.max_n2': 7}
+        # invalid value: the tab shows it, nothing is taken over
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        assert dlg.tab._tab_list['MD1ABC']._vars['max_n2'].get() == '7'      # pending change shown
+        dlg.tab._tab_list['MD1ABC']._vars['max_n2'].set('99')
+        assert dlg.apply() is False and dlg.tab.errors
+        assert cfg._changes == {'digi_cfg.MD1ABC.max_n2': 7}
+        dlg.destroy()
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 

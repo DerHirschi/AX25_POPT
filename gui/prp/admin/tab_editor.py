@@ -28,6 +28,7 @@ from prp.prp_admin import port_guard
 
 from .common import TabBase
 from .port_mask import PortMaskDialog, port_item_of
+from .section_mask import SectionMaskDialog, area_of
 from .theme import tr, palette, theme_bg, fmt_duration
 
 MODE_CONFIG = 'config'
@@ -213,6 +214,7 @@ class EditorTab(TabBase):
         Tooltip(self._mask_btn, tr('prpa_ed_mask_tip'))
         self._mask = None
         self._mask_item = None
+        self._mask_area = None
         self._path_info = ttk.Label(top, style='PRPQuiet.TLabel')
         self._path_info.grid(row=1, column=0, columnspan=3, sticky='w', pady=(2, 6))
 
@@ -434,7 +436,12 @@ class EditorTab(TabBase):
         if self._mask_item is not None and not isinstance(self._get_path_value(f'port_cfgs.{self._mask_item}'),
                                                           dict):
             self._mask_item = None
-        self._mask_btn.configure(state='normal' if self._mask_item is not None else 'disabled')
+        # a whole section with a settings form (Digi, ...), loaded
+        self._mask_area = area_of(path) if self.mode == MODE_CONFIG and self._mask_item is None else None
+        if self._mask_area is not None and not isinstance(self._values.get(self._mask_area), (dict, list)):
+            self._mask_area = None
+        has_mask = self._mask_item is not None or self._mask_area is not None
+        self._mask_btn.configure(state='normal' if has_mask else 'disabled')
         value = self._get_path_value(path)
         self._rows_left = MAX_ROWS
         if isinstance(value, dict):
@@ -674,7 +681,8 @@ class EditorTab(TabBase):
 
     def _open_mask(self):
         item = getattr(self, '_mask_item', None)
-        if item is None:
+        area = getattr(self, '_mask_area', None)
+        if item is None and area is None:
             return
         if self._mask is not None:
             try:
@@ -682,7 +690,10 @@ class EditorTab(TabBase):
                 return
             except tk.TclError:
                 self._mask = None
-        self._mask = PortMaskDialog(self, item, self.call, gui_lang())
+        if item is not None:
+            self._mask = PortMaskDialog(self, item, self.call, gui_lang())
+        else:
+            self._mask = SectionMaskDialog(self, area, self.call, gui_lang())
 
     def take_mask_changes(self, paths: dict, shown=None) -> int:
         """ checked {path: value} of the form -> changes (a value back at the original drops the change) """
