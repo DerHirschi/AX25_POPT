@@ -243,8 +243,26 @@ class TestPlanAndNotes(unittest.TestCase):
             self.assertIn('wz_note_aw_passcode', [n.text_key for n in run.notes()])
             aprs_wizard.passcode_fits = lambda call, code: None     # no function at DEV-APRS: no warning
             self.assertNotIn('wz_note_aw_passcode', [n.text_key for n in run.notes()])
+            aprs_wizard.passcode_fits = lambda call, code: False
+            run = _walk({'parts': ['is'], 'is_pass': '-1'})            # receive only: a hint, no warning
+            keys = [n.text_key for n in run.notes()]
+            self.assertNotIn('wz_note_aw_passcode', keys)
+            self.assertIn('wz_note_aw_no_pass', keys)
         finally:
             aprs_wizard.passcode_fits = orig
+
+    def test_real_passcode_function(self):
+        try:
+            from ax25aprs.aprs_passcode import passcode_matches
+        except ImportError:
+            self.skipTest('ax25aprs.aprs_passcode not merged yet (DEV-APRS d8e8e772)')
+        import aprslib
+        good = str(aprslib.passcode('MD1ABC'))
+        self.assertTrue(aprs_wizard.passcode_fits('MD1ABC-10', good))
+        self.assertIs(aprs_wizard.passcode_fits('MD1ABC', str((int(good) + 1) % 32768)), False)
+        run = _walk({'parts': ['is'], 'is_call': 'MD1ABC-10', 'is_pass': good})
+        self.assertNotIn('wz_note_aw_passcode', [n.text_key for n in run.notes()])
+        self.assertNotIn(good, repr([(n.text_key, n.args) for n in run.notes()]))
 
 
 class TestApply(unittest.TestCase):

@@ -52,6 +52,7 @@ DEFAULT_INTERVAL = '30'
 COMMENT_MAX = 40                         # ax25aprs.aprs_constant.APRS_POS_BEACON_COMMENT_MAX
 RADII = ('25', '50', '100')              # km around the own position (APRS-IS filter r/lat/lon/km)
 DEFAULT_RADIUS = '50'
+RECEIVE_ONLY = '-1'                     # APRS-IS passcode for 'receive only' (no warning, a hint)
 VIRTUAL_PORT_TYPES = ('TELNET', 'INTERN')    # no radio: no APRS beacon, no I-Gate there
 
 
@@ -96,13 +97,14 @@ def is_filter(locator: str, radius) -> str:
 def check_passcode(value, _state=None):
     """ Form only: digits (APRS-IS passcodes are numbers, -1 = receive only). Never echoes the value. """
     text = str(value or '').strip()
-    if text and not (text.isdigit() or text == '-1'):
+    if text and not (text.isdigit() or text == RECEIVE_ONLY):
         return 'wz_err_aw_passcode', ()
     return None
 
 
 def passcode_fits(call: str, code) -> bool | None:
-    """ True/False when DEV-APRS offers ax25aprs passcode_matches(call, code), else None (no warning). """
+    """ True/False from ax25aprs.aprs_passcode.passcode_matches (DEV-APRS, d8e8e772), None while that is
+    missing (then no warning). True only means 'fits the call' (XOR hash, not unique). """
     try:
         from ax25aprs import aprs_passcode
         matches = aprs_passcode.passcode_matches
@@ -295,7 +297,9 @@ def notes(state: dict, ais_cfg: dict = None, igate_cfg: dict = None, settings_op
         ret.append(Note('wz_note_aw_beacon_replaced', (call,), icon='warn'))
     if has_part(state, PART_IS):
         code = str(state.get('is_pass') or '').strip()
-        if code and passcode_fits(checks.clean_call(state.get('is_call')), code) is False:
+        if code == RECEIVE_ONLY:
+            ret.append(Note('wz_note_aw_no_pass', icon='info'))
+        elif code and passcode_fits(checks.clean_call(state.get('is_call')), code) is False:
             ret.append(Note('wz_note_aw_passcode', icon='warn'))
         if not code and not str(ais_cfg.get('ais_pass') or '').strip():
             ret.append(Note('wz_note_aw_no_pass', icon='info'))
