@@ -7,6 +7,7 @@ from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, EOM
 from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
+from bbs.bbs_status import format_cli as format_status_cli
 from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
@@ -1605,10 +1606,26 @@ class BoxCLI(DefaultCLI):
             return self._alter_show(ent) + self._getTabStr_CLI('bbs_alter_baycom_weak')
         return self._alter_show(ent)
 
+    def _fwdinfo_status(self, partner: str = '') -> str:
+        """ Read only, from the published snapshot of the BBS (no DB, agreement R10/R11) """
+        get_snap = getattr(self._bbs, 'get_status_snapshot', None)
+        try:
+            snap = get_snap() if get_snap else None
+        except Exception as ex:
+            logger.error(self._logTag + f"FWDINFO STATUS: {ex!r}")
+            snap = None
+        return '\r' + format_status_cli(snap, sysop=bool(self.is_sysop_auth), partner=partner) + '\r'
+
     def _cmd_box_fwdinfo(self):
         if not self._bbs:
             logger.error(self._logTag + "_cmd_box_fwdinfo: No BBS available")
             return "\r # Error: No Mail-Box available !\r\r"
+
+        # PRIO 58b: 'FWDINFO STATUS [ALL|<call>]' (agreement DEV-CLI); FWDINFO alone stays as it was
+        self._decode_param(defaults=['', ''])
+        params = [str(p).upper() for p in (self._parameter or []) if p]
+        if params and 'STATUS'.startswith(params[0]) and len(params[0]) >= 2:
+            return self._fwdinfo_status(params[1] if len(params) > 1 and params[1] != 'ALL' else '')
 
         bbs_Qvars: dict = self._bbs.get_bbsQ_vars()
         sorted_k = sorted(bbs_Qvars)

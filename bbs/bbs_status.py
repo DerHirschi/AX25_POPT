@@ -1,0 +1,232 @@
+"""
+BBS status overview (PRIO 58b, sketch SKIZZE_BBS_STATUS.md stage 1): one Tk-free model for the side frame tab
+'BBS' and for the CLI 'FWDINFO STATUS'.
+
+* BBSStatus is owned by the BBS (bbs_main). It keeps what the overview needs in memory: events (ring buffer),
+  the result of the last session per partner, the sysop's forward blocks and mailbox counts. The counts are
+  refreshed by the BBS worker (60 s task), never from the Tk thread.
+* snapshot(bbs) builds a plain dict (JSON-able, no objects) from memory: no DB access, cheap, any thread.
+* format_cli(snap, sysop) is the ASCII form (cli/cli_status_fmt.py, agreement DEV-CLI §4.2).
+
+A forward block ('block now' in the overview) only stops outgoing forward connects to that partner until it is
+released; incoming forward and the manual 'forward now' stay possible. Memory only (gone after a restart).
+"""
+import threading
+import time
+from collections import deque
+
+from cli import cli_status_fmt as fmt
+
+EVENTS_MAX = 50
+PARTNERS_MAX = 50
+
+# overview states (agreement DEV-CLI / sketch §3) -> CLI symbol key (cli_status_fmt.SYM)
+ST_IDLE, ST_WAIT, ST_OFF, ST_CONN, ST_NEGO, ST_SEND, ST_RECV, ST_DONE, ST_ERROR, ST_BLOCKED = (
+    'idle', 'wait', 'off', 'conn', 'nego', 'send', 'recv', 'done', 'error', 'blocked')
+STATE_SYM = {ST_IDLE: 'idle', ST_WAIT: 'idle', ST_OFF: 'disabled', ST_CONN: 'setup', ST_NEGO: 'nego',
+             ST_SEND: 'send', ST_RECV: 'recv', ST_DONE: 'idle', ST_ERROR: 'error', ST_BLOCKED: 'disabled'}
+ACTIVE_STATES = (ST_CONN, ST_NEGO, ST_SEND, ST_RECV, ST_DONE)
+
+# session automaton numbers (bbs_fwd_connection) -> overview state
+_CONN_STATES = {0: ST_CONN, 1: ST_CONN, 20: ST_CONN, 2: ST_NEGO, 5: ST_NEGO, 3: ST_RECV, 4: ST_RECV,
+                30: ST_SEND, 31: ST_SEND, 33: ST_SEND, 34: ST_SEND, 11: ST_DONE, 21: ST_DONE}
+
+# error text of the BBS (note_fwd_error) -> short reason of the agreement
+_REASONS = (('timeout', 'timeout'), ('connect', 'connect'), ('not stored', 'reject'), ('reject', 'reject'))
+
+
+def conn_state(state_no) -> str:
+    return _CONN_STATES.get(state_no, ST_CONN)
+
+
+def short_reason(text: str) -> str:
+    low = str(text or '').lower()
+    for key, reason in _REASONS:
+        if key in low:
+            return reason
+    return 'proto' if low else ''
+
+
+class BBSStatus:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._events = deque(maxlen=EVENTS_MAX)
+        self._last = {}             # partner -> (ts, ok, reason)
+        self._last_error = {}       # partner -> (ts, reason)
+        self._blocked = set()
+        self._counts = {'new': None, 'hold': None}
+
+    # ---- fed by the BBS -------------------------------------------------------------------------------------
+    def event(self, kind: str, partner: str = '', text: str = '', severity: str = 'info', now=None):
+        with self._lock:
+            self._events.append({'ts': time.time() if now is None else now, 'kind': str(kind),
+                                 'partner': str(partner or ''), 'text': str(text or '')[:60],
+                                 'severity': severity})
+
+    def note_error(self, partner: str, text: str, now=None):
+        now = time.time() if now is None else now
+        with self._lock:
+            self._last_error[str(partner)] = (now, short_reason(text))
+        self.event('error', partner, text, 'warn', now)
+
+    def session_end(self, partner: str, started: float, now=None):
+        """ A forward session ended: failed if an error of this partner was noted since it started """
+        now = time.time() if now is None else now
+        partner = str(partner or '')
+        with self._lock:
+            err = self._last_error.get(partner)
+            ok = not (err and err[0] >= started)
+            self._last[partner] = (now, ok, '' if ok else err[1])
+        self.event('fwd_end', partner, 'ok' if ok else 'fail', 'info' if ok else 'warn', now)
+
+    def block(self, partner: str) -> bool:
+        with self._lock:
+            if partner in self._blocked:
+                return False
+            self._blocked.add(str(partner))
+        self.event('block', partner, 'forward blocked by sysop', 'warn')
+        return True
+
+    def unblock(self, partner: str) -> bool:
+        with self._lock:
+            if partner not in self._blocked:
+                return False
+            self._blocked.discard(partner)
+        self.event('unblock', partner, 'forward block released', 'info')
+        return True
+
+    def is_blocked(self, partner: str) -> bool:
+        with self._lock:
+            return partner in self._blocked
+
+    def set_counts(self, new=None, hold=None):
+        with self._lock:
+            self._counts = {'new': new, 'hold': hold}
+
+    # ---- read -----------------------------------------------------------------------------------------------
+    def snapshot(self, bbs, now=None) -> dict:
+        """ Plain dict for GUI and CLI. Reads only memory of the BBS (public getters), never the DB. """
+        now = time.time() if now is None else now
+        pms_cfg = dict(bbs.get_pms_cfg() or {})
+        regio = str(pms_cfg.get('regio', '') or '')
+        user = str(pms_cfg.get('user', '') or '')
+        fwd_on = bool(pms_cfg.get('enable_fwd', True))
+        q_vars = dict(bbs.get_bbsQ_vars() or {})
+        sessions = {}
+        for conn in list(bbs.get_fwd_connections() or []):
+            try:
+                sessions[str(conn.get_dest_bbs_call())] = conn
+            except Exception:      # a session in its teardown: shown as idle this round
+                continue
+        with self._lock:
+            last = dict(self._last)
+            last_error = dict(self._last_error)
+            blocked = set(self._blocked)
+            counts = dict(self._counts)
+            events = list(self._events)
+        partners = []
+        q_total = 0
+        for call in sorted(set(q_vars) | set(sessions)):
+            qv = q_vars.get(call, {}) or {}
+            cfg = dict(bbs.get_fwdCfg(call) or {})
+            q_pn = q_bl = 0
+            for entry in list((qv.get('bbs_fwd_q') or {}).values()):
+                if str((entry or {}).get('typ', '')).upper() == 'B':
+                    q_bl += 1
+                else:
+                    q_pn += 1
+            q_total += q_pn + q_bl
+            timeout = float(qv.get('bbs_fwd_timeout', 0) or 0)
+            errors = int(qv.get('bbs_fwd_error_c', 0) or 0)
+            progress = ''
+            conn = sessions.get(call)
+            if conn is not None:
+                state = conn_state(getattr(conn, '_state', 0))
+                sent = len(getattr(conn, '_tx_msg_BIDs', []) or [])
+                if sent:
+                    progress = str(sent)
+            elif call in blocked:
+                state = ST_BLOCKED
+            elif not fwd_on:
+                state = ST_OFF
+            elif cfg.get('noConnect', False):
+                state = ST_WAIT
+            elif errors and timeout > now:
+                state = ST_ERROR
+            else:
+                state = ST_IDLE
+            lst = last.get(call)
+            err = last_error.get(call)
+            partners.append({
+                'call': call,
+                'port_id': cfg.get('port_id'),
+                'state': state,
+                'progress': progress,
+                'q_pn': q_pn,
+                'q_bl': q_bl,
+                'last_ts': lst[0] if lst else None,
+                'last_ok': lst[1] if lst else None,
+                'next_ts': timeout if (conn is None and timeout > now and call not in blocked) else None,
+                'errors': errors,
+                'reason': err[1] if (err and errors) else '',      # sysop only
+            })
+        order = {ST_ERROR: 1, ST_BLOCKED: 2}
+        partners.sort(key=lambda p: (0 if p['state'] in ACTIVE_STATES else order.get(p['state'], 3),
+                                     -(p['q_pn'] + p['q_bl']), p['call']))
+        return {
+            'ts': now,
+            'bbs_call': user,
+            'h_addr': f'{user}.{regio}' if regio else user,
+            'fwd_on': fwd_on,
+            'active': len(sessions),
+            'new': counts.get('new'),
+            'hold': counts.get('hold'),             # sysop only
+            'queue': q_total,
+            'partners': partners[:PARTNERS_MAX],
+            'more': max(0, len(partners) - PARTNERS_MAX),
+            'events': events[-EVENTS_MAX:],         # sysop only
+        }
+
+
+def format_cli(snap: dict, sysop: bool = False, partner: str = '') -> str:
+    """ 'FWDINFO STATUS' (agreement DEV-CLI §4.2). Non-sysops see no hold count, no error reasons, no events. """
+    if not snap:
+        return 'BBS: not available\r'
+    head = f"BBS {snap.get('h_addr', '')}  FWD {'on' if snap.get('fwd_on') else 'off'}"
+    if snap.get('new') is not None:
+        head += f"  new {snap['new']}"
+    if sysop and snap.get('hold') is not None:
+        head += f"  hold {snap['hold']}"
+    head += f"  Q {snap.get('queue', 0)}"
+    clock = fmt.fmt_clock(snap.get('ts'))
+    lines = [fmt.clip(head.ljust(fmt.LINE_WIDTH - len(clock)) + clock)]
+    lines.append('Partner  Port State          Q PN/BL  Last          Next      Err')
+    rows = snap.get('partners', [])
+    if partner:
+        rows = [p for p in rows if p.get('call', '').upper() == partner.upper()]
+        if not rows:
+            lines.append(f'{partner.upper()}: no forward partner')
+    for p in rows:
+        port = f"P{p['port_id']}" if p.get('port_id') is not None else '-'
+        state = f"{fmt.sym(STATE_SYM.get(p['state'], 'idle'))} {p['state']}"
+        if p.get('progress'):
+            state += f" {p['progress']}"
+        if p.get('state') in ACTIVE_STATES:
+            last = 'running'
+        elif p.get('last_ts'):
+            last = f"{fmt.fmt_clock(p['last_ts'])} {'ok' if p.get('last_ok') else 'fail'}"
+        else:
+            last = fmt.NONE_TXT
+        nxt = fmt.fmt_clock(p['next_ts']) if p.get('next_ts') else fmt.NONE_TXT
+        err = str(p.get('errors', 0))
+        if sysop and p.get('reason'):
+            err += f" {p['reason']}"
+        lines.append(fmt.clip(f"{p['call']:<8} {port:<4} {state:<14} {p['q_pn']}/{p['q_bl']:<6} "
+                              f"{last:<13} {nxt:<9} {err}"))
+    if snap.get('more'):
+        lines.append(f"+{snap['more']} more")
+    if sysop:
+        for ev in snap.get('events', [])[-5:]:
+            lines.append(fmt.clip(f"{fmt.severity_prefix(ev.get('severity'))}{fmt.fmt_clock(ev.get('ts'))} "
+                                  f"{ev.get('partner', '')} {ev.get('text', '')}".rstrip()))
+    return '\r'.join(fmt.ascii_only(line) for line in lines) + '\r'

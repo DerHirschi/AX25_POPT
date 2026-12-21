@@ -28,6 +28,16 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Eigene BIDs sind jetzt netzweit eindeutig und höchstens 12 Zeichen lang. Neue Form: Zähler zur Basis 36 mit
+  einem Buchstaben vorn, dann das BBS-Rufzeichen (z. B. A0001KMD4BBS). Sie kann nie mit einer alten BID
+  (000123MD4BBS) zusammenfallen. Der Zähler hängt nicht mehr an der Mail-Nummer und wird vor jeder Vergabe gegen
+  alle bekannten BIDs geprüft, eigene wie fremde. Behebt die 13-stelligen BIDs ab Mail 1 000 000. Vorhandene Mails
+  und BIDs bleiben unverändert. Fremde BIDs bleiben bekannt, auch wenn die Mail gelöscht ist.
+- BBS: Statusübersicht. FWDINFO STATUS [ALL|<Rufzeichen>] zeigt je Forward-Partner Zustand, Queue PN/BL, letzten und
+  nächsten Forward und Fehler; FWDINFO ohne Parameter bleibt wie bisher. Der Sysop sieht zusätzlich Hold, Fehlergrund
+  und die letzten Ereignisse. Für den Seitenrahmen gibt es dieselbe Übersicht mit den Sysop-Aktionen „Forward jetzt“,
+  „Forward sofort sperren“ und „Sperre aufheben“. Die Sperre hält nur den ausgehenden Forward an und gilt bis zur
+  Freigabe oder zum Neustart.
 - BBS: passiver Forward (Einstellungen › Passiver Forward). Die BBS hört FBB-Forward zwischen zwei
   eingetragenen Stationen auf einem KISS-Port oder am AXIP-Port des eigenen MCast-Servers mit (andere AXIP-
   und Telnet-Ports nie) und übernimmt vollständige Mails für sich: private Mail an
