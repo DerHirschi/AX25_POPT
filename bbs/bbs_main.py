@@ -286,19 +286,47 @@ class BBS:
             return False
         return True
 
-    def stop_fwd(self, port_id=None, call='', deadline_s=FWD_STOP_DEADLINE):
+    def stop_fwd(self, port_id=None, call='', deadline_s=FWD_STOP_DEADLINE, until_resume=False):
         """ Non blocking. No new forward on the port (None = all, PoPT exit), running sessions
-        end on their next turn with FQ. Port stops expire, so the port forwards again after reinit. """
+        end on their next turn with FQ. Port stops expire, so the port forwards again after reinit.
+        until_resume (PRIO 53 DX mode, E4): the port stop holds until resume_fwd(port_id). """
         if not call:
             if port_id is None:
                 self._fwd_stop[None] = float('inf')
-            else:
+            elif until_resume:
+                self._fwd_stop[port_id] = float('inf')
+            elif self._fwd_stop.get(port_id) != float('inf'):     # an expiring stop never shortens a held one
                 self._fwd_stop[port_id] = time.time() + float(deadline_s) + FWD_STOP_GRACE
         conns = self._get_fwd_conns(port_id, call)
         for bbs_conn in conns:
             bbs_conn.request_stop()
         BBS_LOG.info(self._logTag + f'Stop FWD: port {port_id} call {call or "*"}: {len(conns)} session(s)')
         return len(conns)
+
+    def resume_fwd(self, port_id) -> bool:
+        """ PRIO 53 DX mode (E4): ends a port stop of stop_fwd(port_id, until_resume=True); the next schedule run
+            forwards as usual. Never lifts the stop of the PoPT exit (port None). -> True if a stop was lifted """
+        if port_id is None or port_id not in self._fwd_stop:
+            return False
+        del self._fwd_stop[port_id]
+        BBS_LOG.info(self._logTag + f'Resume FWD: port {port_id}')
+        return True
+
+    def set_port_quiet_query(self, fnc=None):
+        """ PRIO 53 DX mode (E3): fnc(port_id) -> bool, True = the port is quiet: no MAIL beacon there.
+            None removes the query. Set by the DX core (core/dx_mode.py, DEV-Core). """
+        self._port_quiet_query = fnc if callable(fnc) else None
+
+    def is_port_quiet(self, port_id) -> bool:
+        fnc = getattr(self, '_port_quiet_query', None)
+        if fnc is None:
+            return False
+        try:
+            return bool(fnc(port_id))
+        except Exception as ex:
+            # the query must not stop the beacon task; a broken query counts as 'not quiet'
+            log_throttled(logger, logging.ERROR, 'bbs_port_quiet', self._logTag + f'port quiet query: {ex!r}')
+            return False
 
     def fwd_active(self, port_id=None) -> bool:
         return bool(self._get_fwd_conns(port_id))
@@ -639,6 +667,9 @@ class BBS:
         for port_id, pcfg in active.items():
             interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
             if not timer.due(port_id, interval, now):
+                continue
+            if self.is_port_quiet(port_id):
+                # DX mode (E3, SKIZZE_DXMODUS): skipped in its rhythm; the timer runs on, nothing is caught up
                 continue
             try:
                 self.send_mail_beacon(port_id, pcfg)
