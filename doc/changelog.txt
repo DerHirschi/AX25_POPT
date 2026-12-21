@@ -439,6 +439,15 @@ Neu:
   MYCALL ist das erste Rufzeichen des Ports, KISSPORT dessen TCP-Port. Nichts Sendendes (kein Digipeater,
   keine Baken, kein IGate). Eine Datei, die nicht von PoPT stammt, wird nie überschrieben. Vorschau vor dem
   Speichern; geänderte Werte starten Dire Wolf und den Port nach dem Speichern neu. Ein Kanal je Instanz.
+- BBS: Will eine Box auf einem nicht freigegebenen Weg forwarden (z. B. über NET/ROM-L4, solange
+  „Forward auch über NET/ROM-L4 annehmen“ aus ist, oder mit falscher SSID/Port), bekommt sie jetzt
+  „*** …“ mit dem Grund und wird getrennt. Bisher lief die Verbindung als Nutzersitzung weiter und beide
+  Seiten warteten bis zum Timeout. Der Sysop bekommt eine PN „FORWARD REFUSED <Rufzeichen>“, die den
+  fehlenden Haken nennt (einmal je Partner und Grund). Hat der Partner ein BBS-Passwort, zählt seine SID
+  nicht mehr als Fehllogin.
+- BBS: Einmalige Sysop-PN „FORWARD OVER L4? <Rufzeichen>“ für jeden Forward-Partner, der über NET/ROM
+  erreichbar ist und bei dem der Forward über NET/ROM-L4 nicht freigegeben ist (seit der Rechte-Umstellung
+  ab Werk aus). Eingeschaltet wird nichts automatisch.
 - BBS-Forward ohne FBB-Modus (W0RLI/MBL, z. B. XRouter, BPQ): Hat die SID des Partners kein „F“, forwardet
   PoPT jetzt eine Mail je Vorgang (SP/SB, OK/NO/REJ/LATER, Text mit ^Z, Prompt „>“, Rückwärts-Forward mit
   „F>“), senden und empfangen. Bisher brach PoPT mit „no mode F“ ab. Je Partner einstellbar (Forward-
