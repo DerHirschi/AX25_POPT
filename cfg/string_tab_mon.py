@@ -229,6 +229,8 @@ _DE_EN = {
     'rm_open_userdb': ('In User-DB öffnen', 'Open in user DB'),
     'rm_filter_call': ('Monitor: nur dieses Rufzeichen', 'Monitor: only this call'),
     'rm_goto_channel': ('Zum Kanal wechseln', 'Go to channel'),
+    # port settings: inner tab beside 'EAX.25 / DAMA' (user rule: the main frame does not scroll)
+    'pset_tab_main': ('Allgemein', 'General'),
     # Settings tab "Web" (PRIO 21, B-0155); field labels and help come from cfg/schema/web.py
     'monf_fbar_open': ('Schnellfilter öffnen (Strg+Umschalt+F)', 'Open quick filter (Ctrl+Shift+F)'),
     'monf_fbar_close': ('Schließen (Esc, Strg+Umschalt+F)', 'Close (Esc, Ctrl+Shift+F)'),
@@ -470,6 +472,8 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    'pset_tab_main': ('Algemeen', 'Général', 'Obecné', 'Ogólne', 'Geral', 'Generale', 'Общее', 'Загальне',
+                      'General'),
     # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
     'svc_router_links': (
         'Links actief: {} van {}',
