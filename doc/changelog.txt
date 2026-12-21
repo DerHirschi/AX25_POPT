@@ -219,8 +219,8 @@ Neu:
   eingetragene Partner werden Host; der Partnername muss dem Hostnamen des Partners entsprechen
   (ab Werk Node-Rufzeichen ohne SSID). Ab Werk aus (Hauptschalter, nur Sysop). Neu im Converse:
   /hosts # (alle Ziele mit Weg), /hosts <ziel> (Route), /links @host (Linkliste eines anderen
-  Hosts), /links als TNN-Tabelle mit Partnern, Zustand und nächstem Versuch. NET/ROM als Weg
-  ist vorbereitet und folgt mit der Routing-Engine.
+  Hosts), /links als TNN-Tabelle mit Partnern, Zustand und nächstem Versuch. Partner werden über
+  AX.25 oder NET/ROM angerufen (NET/ROM, wenn der Routing-Dienst läuft).
 - Einstellungen: neues Tab "Converse" mit Flutschutz, Hauptschalter der Host-Links, Hostname,
   SSID beim Anruf, Protokoll-Mitschnitt und Partnerliste (Rufzeichen, Name, Art, Port, Digis,
   aktiv) mit laufend aktualisiertem Zustand. Gilt mit Speichern/OK. Telnet-Ports werden für
@@ -242,6 +242,10 @@ Neu:
   danach fest. Nennt sich ein Partner anders, steht sein Name im Log, im Zustand ("falscher Name:
   Partner nennt sich …") und bei CONV C; der Knopf "Namen übernehmen" trägt ihn ein. Hostnamen von
   Partnern mit 1 bis 3 Zeichen (bei TNN möglich) werden angenommen, ihre Nutzer sind sichtbar.
+- Converse-Host-Links: Probleme stehen im Tab "Converse" in der Warnzeile (falscher Name, Name
+  schon vergeben, kein NET/ROM, Schleife, Partner länger als 5 min nicht verbunden; das wichtigste
+  zuerst, dazu die Zahl der weiteren). Ein übernommener Converse-Name steht dort 10 min als Hinweis.
+  Dieselben Zustände stehen dem gemeinsamen Warnsymbol und dem Statistikfenster zur Verfügung.
 - Converse-Host-Links: Ein Partner wird nur Host-Link, wenn er über den eingetragenen Weg kommt:
   über AX.25 auf seinem Port, über NET/ROM nur von seinem eigenen Knoten. Wer nur das Rufzeichen
   eines Partners benutzt, bleibt ein normaler Teilnehmer (mit Warnung im Log).
