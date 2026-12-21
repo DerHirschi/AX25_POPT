@@ -162,11 +162,12 @@ RUNNING_RELOAD = {
 }
 
 
-def fetch_running(popt_handler, names) -> None:
+def fetch_running(popt_handler, names) -> list:
     """ Running parts of the sections names put their current state into the config (memory only).
-    Never raises: on an error the saved state is used, logged. """
+    -> the sections fetched. Never raises: on an error the saved state is used, logged. """
+    fetched = []
     if popt_handler is None:
-        return
+        return fetched
     for name in names:
         getter, _reload, save = RUNNING_RELOAD.get(name, (None, None, None))
         if getter is None:
@@ -175,9 +176,11 @@ def fetch_running(popt_handler, names) -> None:
             part = getattr(popt_handler, getter)()
             if part is not None:
                 getattr(part, save)()
+                fetched.append(name)
         except Exception as ex:
             logger.error(f'Config import: could not read the running state of {name}, the saved one is '
                          f'used: {ex!r}', exc_info=True)
+    return fetched
 
 
 def reload_running(popt_handler, name: str) -> bool:

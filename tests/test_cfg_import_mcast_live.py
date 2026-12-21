@@ -103,6 +103,29 @@ class ImportWhileServerRuns(TmpDataDirMixin, McastEnv):
         self.assertEqual(errors, [])
         self.assertEqual(self.local.get_MCast_CFG()['mcast_member_timeout'], 77)
 
+    def test_fixed_mark_stays_local(self):
+        # MULTICAST>CONFIG-8: the 'fixed' mark belongs to the local address; a file without it must not
+        # take the protection away (and a file with other fixed calls must not set it)
+        self.assertTrue(self.srv.set_member_ip('MD1AAA', (IP_C, 10096)))          # SETAXIP: fixed
+        self.assertTrue(self.srv.is_fixed('MD1AAA'))
+        self._import()
+        self.assertTrue(self.srv.is_fixed('MD1AAA'))
+        self.srv.mcast_save_cfgs()
+        self.assertEqual(self.local.get_MCast_CFG()['mcast_fixed_add'], ['MD1AAA'])
+
+    def test_preview_without_handler_and_failing_fetch(self):
+        # without a running part: the stored state, as before; a failing fetch is logged, never raised
+        self.assertEqual(model.fetch_running(None, ['mcast']), [])
+        self.assertEqual(model.fetch_running(_Handler(self.srv), ['gui', 'mcast']), ['mcast'])
+
+        class Broken:
+            def mcast_save_cfgs(self):
+                raise RuntimeError('boom')
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(model.fetch_running(_Handler(Broken()), ['mcast']), [])
+        rows = model.import_rows(self.local, self.doc, self.form)
+        self.assertEqual([r['name'] for r in rows], ['mcast'])
+
 
 if __name__ == '__main__':
     unittest.main()
