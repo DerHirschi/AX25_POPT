@@ -44,6 +44,7 @@ DEFAULT_PROVIDERS = (
     'core.statistics.automation_provider:make',  # automation rules: fired, actions, send brake
     'core.statistics.extproc_provider:make',    # external programs (Dire Wolf ...): starts, crashes, runtime
     'ax25aprs.aprs_stat_provider:make',         # DEV-APRS PRIO 23: weather stations (G1), monitor (G5)
+    'core.statistics.aprs_provider:make',       # APRS packets, stations, messages, IGate, digi (no weather)
     'automation.stat_provider:make',            # DEV-Automation S3b: sensors
 )
 CACHE_MAX_AGE = 30.0

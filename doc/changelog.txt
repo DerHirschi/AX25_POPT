@@ -368,6 +368,10 @@ Neu:
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die
   Statistik „Ports › Belegung“. Nur Funk-Ports (AXIP und Telnet haben keine Baudrate). Gezeichnet wird nur,
   wenn der Reiter sichtbar ist und neue Daten da sind (spart CPU).
+- Statistikfenster: neuer Bereich „APRS“ mit Paketen (Funk und APRS-IS), Stationen auf Funk, Nachrichten,
+  I-Gate (Funk → IS, IS → Funk), Digi und den Entscheidungen von I-Gate und Digi; dazu die aktivsten
+  Stationen und genutzten Digis (nur Sysop). Die Werte kommen aus den APRS-Monitorzählern der letzten 48 Stunden.
+  Wetter bleibt im WX-Fenster.
 - Statistikfenster, Ports im Vergleich: neue Tabelle „Funk- und IP-Ports“ mit Frames, Connects und gehörten
   Stationen getrennt nach Funkports und IP-/virtuellen Ports; die Summe über alle bleibt.
 - Statistikfenster: Ein Diagramm ohne Nachbarn nutzt die ganze Breite; Summenbalken von Zählwerten zeigen ganze Zahlen
