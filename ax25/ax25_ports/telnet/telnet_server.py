@@ -305,11 +305,11 @@ class TelnetServer:
                     if key.data is None:
                         self._accept()
                     else:
-                        self._read(key.data)
+                        self._guarded(key.data, self._read)
                 now = self._clock()
                 self._auth_results(now)
                 for session in list(self._sessions.values()):
-                    self._service(session, now)
+                    self._guarded(session, self._service, now)
                 if now >= self._next_count:
                     self._next_count = now + COUNT_SEC
                     self._count_traffic()
@@ -317,6 +317,21 @@ class TelnetServer:
             logger.error(f'Port {self.port_id}: Telnet server loop error: {ex}', exc_info=True)
         finally:
             self._shutdown()
+
+    def _guarded(self, session, fnc, *args):
+        """ An unexpected error while serving one client closes that client, never the server
+        (hardening: one bad session took the listener down for everybody). """
+        try:
+            fnc(session, *args)
+        except Exception as ex:
+            logger.error(f'Port {self.port_id}: Telnet session error ({session.ip}): {ex}', exc_info=True)
+            try:
+                if session.state == ONLINE:
+                    self._port.submit_client_closed(session)
+                self._close(session, 'error', notify_port=False)
+            except Exception as ex2:
+                logger.error(f'Port {self.port_id}: Telnet session close failed: {ex2}')
+                self._sessions = {key: value for key, value in self._sessions.items() if value is not session}
 
     def _shutdown(self):
         for session in list(self._sessions.values()):
@@ -463,20 +478,23 @@ class TelnetServer:
                 session, ok, reason = self._result_q.get_nowait()
             except queue.Empty:
                 return
-            if session.state != LOGIN or session.login.state != AUTH_WAIT:
-                continue
-            login = session.login
-            call = login.call
-            message = ''
-            if ok and not self._port.reserve_call(call):
-                ok, reason, message = False, 'busy', MSG_ALREADY
-            if ok and not self._port.node_station():
-                self._port.release_call(call)
-                ok, reason, message = False, 'no_node', 'Node not available.'
-            session.send_raw(login.auth_result(ok, reason, now, message=message))
-            if ok:
-                self._online(session, call, reason)
-            self._after_login_step(session)
+            self._guarded(session, self._auth_result, ok, reason, now)
+
+    def _auth_result(self, session, ok: bool, reason: str, now: float):
+        if session.state != LOGIN or session.login.state != AUTH_WAIT:
+            return
+        login = session.login
+        call = login.call
+        message = ''
+        if ok and not self._port.reserve_call(call):
+            ok, reason, message = False, 'busy', MSG_ALREADY
+        if ok and not self._port.node_station():
+            self._port.release_call(call)
+            ok, reason, message = False, 'no_node', 'Node not available.'
+        session.send_raw(login.auth_result(ok, reason, now, message=message))
+        if ok:
+            self._online(session, call, reason)
+        self._after_login_step(session)
 
     def _online(self, session, call: str, mode: str):
         login = session.login

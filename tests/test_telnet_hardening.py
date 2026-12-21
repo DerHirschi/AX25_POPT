@@ -183,6 +183,21 @@ class TestServerFuzz(_ServerCase):
         self.assert_alive_and_serving()
 
 
+class TestServerErrors(_ServerCase):
+    def test_error_in_one_session_does_not_stop_the_server(self):
+        """ An unexpected exception while serving one client closes that client only. """
+        self.start()
+        victim = self.client()
+        victim.read_until(b'Call: ')
+        orig = self.server.security.check_first
+        with patch.object(self.server.security, 'check_first',
+                          side_effect=lambda ip, data: (_ for _ in ()).throw(RuntimeError('boom'))):
+            victim.send(b'MD1CAL\r\n')
+            self.assertTrue(victim.closed(), 'broken session not closed')
+        self.server.security.check_first = orig
+        self.assert_alive_and_serving()
+
+
 class TestServerLimits(_ServerCase):
     def test_slowloris_login_timeout(self):
         """ One byte every 0.1 s, never a line end: closed by the login timeout. """
