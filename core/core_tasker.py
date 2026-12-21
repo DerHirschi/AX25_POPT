@@ -46,6 +46,7 @@ class PoPTCoreTasker:
         self._tasker_q = ListBuffer()     # must exist before the non-GUI tasker thread starts
         self._last_tick     = None        # monotonic time of the last popt_core_task() run (is_ticking)
         self._routing_wake  = False       # wake_routing(): run the routing task in the next round
+        self._station_dump  = None        # PRIO 65 D2c: core/diag/station_dump.PeriodicDump, made on first use
         """"""
         if not gui_app:
             self._init_PH_tasker()
@@ -175,6 +176,8 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._CliMon_manager_task)
             self._add_task_to_q(self._converse_task)
             self._add_task_to_q(self._prp_guard_task)
+            self._add_task_to_q(self._dx_mode_task)
+            self._add_task_to_q(self._station_debug_task)
             """"""
             self._task_timer_1sec = time.time() + 1
             return True
@@ -200,10 +203,40 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._thread_manager().thread_GC_cleanup_task)
             self._add_task_to_q(self._popt_handler.mon_drop_report_task)
             self._add_task_to_q(self._popt_handler.db_nightjob_task)
+            self._add_task_to_q(self._station_dump_task)
             """"""
             self._task_timer_30sec = time.time() + 30
             return True
         return False
+
+    def _station_dump_task(self):
+        """ PRIO 65 D2c (DEV-Logs): periodic station dump popt_dump.jsonl, off by default. Only checks the time
+        here; the snapshot and the file run in the helper thread 'PoPT-Dump' (never in the Tk thread). """
+        try:
+            if self._station_dump is None:
+                from core.diag.station_dump import PeriodicDump
+                self._station_dump = PeriodicDump(self._popt_handler)
+            self._station_dump.tick()
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, 'core_station_dump',
+                          f"Core-Tasker: station dump failed ({type(ex).__name__})")
+
+    def _station_debug_task(self):
+        """ PRIO 65 D3 (DEV-Logs): station debug, off unless a sysop switched a call on. Returns at once when
+        nothing is on; else starts the helper thread 'PoPT-StationDebug' (never works in the Tk thread). """
+        try:
+            from core.diag.station_debug import STATION_DEBUG
+            STATION_DEBUG.tick(self._popt_handler)
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, 'core_station_debug',
+                          f"Core-Tasker: station debug failed ({type(ex).__name__})")
+
+    def _dx_mode_task(self):
+        """ DX mode (PRIO 53): tail after the DX alarm, maximum time """
+        dx = getattr(self._popt_handler, 'get_dx_mode', lambda: None)()
+        if dx is not None:
+            dx.tick()
+
     def _prp_guard_task(self):
         """ PRP remote admin (PRIO 17 P3): roll back an access port change not confirmed in time, also one
         from before a restart (data/prp_rollback.json) """

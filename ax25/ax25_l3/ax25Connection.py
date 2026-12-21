@@ -4,6 +4,7 @@
 """
 import time
 from collections import deque
+from collections.abc import Mapping
 from datetime import datetime
 
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
@@ -15,7 +16,7 @@ from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
-from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set
 from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
@@ -72,12 +73,17 @@ class AX25Conn:
     app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
     modulo = 8      # 8 or 128 (EAX.25, set when SABME/UA establish the link); class default for light subclasses
     _eax_sent = False       # last connect request was SABME (P3c/P3d)
+    _own_link_reset = False     # S2 after our SABM(E) on FRMR: UA goes back to the session (link_reset_own)
+    _digi_rx = False            # caller's link of a digi, not yet joined (ax25Digi, accept_digi_rx)
     _eax_tries = 0          # SABME sent on this connection
     _eax_fallen = False     # eax_mode 'try' fell back to SABM
     eax_request = False     # onward link of a digi whose caller used SABME (P3f): 'accept' calls like 'try'
 
-    def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = ''):
+    def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = '',
+                 digi_rx: bool = False):
         """ AX25 L3 Connection
+        digi_rx: the caller's link of a digi (ax25Digi): its SABM is answered here, but it gets its channel and
+        is announced (logbook, history, sound) only when the digi joins it (add_rx_conn_cron)
         stat_cfg_fallback: station whose config is used when the own call has none
         (outgoing connection of a remote user, e.g. 'C' in the node CLI or a NET/ROM downlink)
         stat_cfg_alias_of: own call is the routing alias of this station (incoming connect
@@ -245,6 +251,7 @@ class AX25Conn:
         if rx:
             self._claim_l3_link()
         """ Init State Tab """
+        self._digi_rx = bool(digi_rx)
         if rx:
             self.set_T1()
             self.set_T3()
@@ -279,7 +286,8 @@ class AX25Conn:
           'disconnected'  {'dir': 'fm' (remote or link ended it) | 'to' (we sent DISC),
                            'reason': '' | 'busy' (DM on our SABM) | 'failed' (N2 on our SABM)}
           'reset'         {'dir': 'fm' (SABM from the remote while connected) | 'to' (our SABM, N2)}
-          'frmr'          {'dir': 'fm', 'frmr': bytes (I-field, 3 bytes on modulo 8)}  """
+          'frmr'          {'dir': 'fm', 'frmr': bytes (I-field: 3 bytes on modulo 8, 5 on modulo 128),
+                           'frmr_text': describe_frmr() line (only for a decodable field)}  """
         binder = getattr(self, 'app_bind', None)
         if binder is None:
             return
@@ -372,6 +380,64 @@ class AX25Conn:
                 self.parm_PacLen = int(self.user_db_ent.pac_len)
             if int(self.user_db_ent.max_pac):
                 self.parm_MaxFrame = int(self.user_db_ent.max_pac)
+        self._dx_apply()
+
+    ###################################################################
+    # DX mode (PRIO 53 E8, planung/AUTOMATION/SKIZZE_DXMODUS.md §10): PacLen/MaxFrame overlay of the port
+    def _dx_overlay(self):
+        """ the port's DX overlay {'paclen', 'maxframe', 'eax_maxframe'} (each optional) or None: DX mode off, no
+            core, a pipe or an app binding (TNC2 emulator: set there on purpose, X11). Never raises """
+        if getattr(self, 'pipe', None) is not None or getattr(self, 'app_bind', None) is not None:
+            return None
+        get_dx = getattr(getattr(self, '_popt_handler', None), 'get_dx_mode', None)
+        if get_dx is None:
+            return None
+        try:
+            dx = get_dx()
+            overlay = dx.overlay(self.port_id) if dx is not None else None
+        except Exception as ex:
+            logger.debug(f"Conn {getattr(self, 'uid', '?')}: DX overlay not read: {ex!r}")
+            return None
+        # a read-only Mapping (MappingProxyType from core/dx_mode.py), not necessarily a dict
+        return overlay if isinstance(overlay, Mapping) and overlay else None
+
+    @staticmethod
+    def _dx_cap(value: int, cap) -> int:
+        """ the minimum of value and cap, at least 1; no or a bad cap: value """
+        try:
+            cap = int(cap)
+        except (TypeError, ValueError):
+            return value
+        if cap <= 0:
+            return value
+        return max(1, min(int(value), cap))
+
+    def _dx_apply(self):
+        """ end of _set_packet_param (a new link; links already up keep their values, X6): the DX overlay can
+            only lower PacLen/MaxFrame (the minimum: never raises a smaller own value). Auto MaxFrame and XID work
+            below it. The values before stay in _dx_base: a pipe or app binding set later takes them back """
+        self._dx_base = None
+        self._dx_eax_cap = None
+        overlay = self._dx_overlay()
+        if not overlay:
+            return
+        self._dx_eax_cap = overlay.get('eax_maxframe')     # for _eax_maxframe at SABME/UA of this link
+        base = (int(self.parm_PacLen), int(self.parm_MaxFrame))
+        paclen = self._dx_cap(base[0], overlay.get('paclen'))
+        maxframe = self._dx_cap(base[1], overlay.get('maxframe'))
+        if (paclen, maxframe) == base:
+            return
+        self._dx_base = base
+        self.parm_PacLen, self.parm_MaxFrame = paclen, maxframe
+        logger.info(f"Conn {getattr(self, 'uid', '?')}: DX mode, PacLen {base[0]} -> {paclen}, "
+                    f"MaxFrame {base[1]} -> {maxframe}")
+
+    def _dx_undo(self):
+        """ a pipe or app binding comes: its link is not capped (X11), the values before the overlay again """
+        self._dx_eax_cap = None
+        base = self.__dict__.pop('_dx_base', None)
+        if base:
+            self.parm_PacLen, self.parm_MaxFrame = base
 
     ###################################################################
     # Converse Interconnect
@@ -455,7 +521,8 @@ class AX25Conn:
         return self.eax_cfg()['parm_eax_mode']
 
     def _eax_maxframe(self) -> int:
-        return self.eax_cfg()['parm_eax_maxframe']
+        """ the EAX window; DX mode (E8): at most the overlay's eax_maxframe, decided when the link came (X6) """
+        return self._dx_cap(self.eax_cfg()['parm_eax_maxframe'], self.__dict__.get('_dx_eax_cap'))
 
     def set_modulo(self, modulo: int):
         """ SABME/UA -> 128, SABM -> 8. A change of the modulus is a link (re)set: V(S), V(R) from 0, frames in
@@ -610,14 +677,61 @@ class AX25Conn:
         self._xid_t = time.time() + max(float(self._get_rtt()) * 3 / 1000, 1.0)
 
     def _xid_refused_by(self, flag: str) -> bool:
-        """ FRMR or DM while our XID is open: the peer does not take XID (TNN-EAX: FRMR). Not a protocol
-            error of the link (PLAN P4, R2/R3): 2.0 values, the link stays, no XID to this station again. """
+        """ FRMR or DM while our XID is open: the peer does not take XID (TNN-EAX: FRMR). 2.0 values, no XID
+            to this station again. DM: the link stays as before. FRMR: the peer is in its frame reject state now
+            and answers every frame with FRMR until the link is reset (AX.25 2.0; TNN l2rx.c sdfrmr(0x03) 'U frame
+            with I field', state L2SFRREJ): the state table resets the link (DefaultStat._rx_FRMR). Before (live
+            report 21.12.): 'values unchanged', the link went on, TNN took no I frame, PoPT sent DISC. """
         if not self.__dict__.get('_xid_pending'):
             return False
         self._xid_pending = False
         xid_refused_set(self.to_call_str, time.time())
-        logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}), values unchanged")
+        if flag == 'FRMR':
+            logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} (FRMR), no XID to it again")
+        else:
+            logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}), values unchanged")
         return True
+
+    def link_reset_own(self, frmr_info=None):
+        """ FRMR from the peer on an established link: reset the link with SABM(E) instead of DISC (AX.25 2.0
+            2.4.4.3 and 2.2 SDL 'FRMR received' in connected/timer recovery: establish data link; TNN answers
+            SABM(E) in its frame reject state with UA, 'LINK RESET from', the session stays). The modulus stays;
+            unacknowledged frames go out again from N(S) 0 after the UA (as link_reset_by_peer); the session is
+            not set up again (no accept, no C text): S2 knows it by _own_link_reset.
+            frmr_info: decoded FRMR field for the log line; None: the one handle_rx kept (_rx_frmr_info) """
+        if frmr_info is None:
+            frmr_info = self.__dict__.get('_rx_frmr_info')
+        unacked = list(self.tx_buf_unACK.values())
+        self.tx_buf_2send = [f for f in self.tx_buf_2send if f.ctl_byte.flag not in ('I', 'XID')]
+        for frame in reversed(unacked):
+            self._tx_buf_l3.appendleft((int(frame.pid_byte.hex), bytes(frame.payload)))
+        for ns in list(self.tx_buf_unACK):
+            self.RTT_Timer.discard(ns)
+        self.tx_buf_unACK = {}
+        self.vs = self.vr = 0
+        self._nr = -1
+        self.__dict__.pop('_reseq', None)
+        self.__dict__.pop('_k_peer', None)
+        self._xid_due = self._xid_pending = False
+        self.REJ_is_set = False
+        self.n2 = 0
+        self.tx_buf_ctl = []
+        self._own_link_reset = True
+        why = describe_frmr(frmr_info) if frmr_info else 'FRMR'
+        logger.warning(f"Conn {self.uid}: {why} from {self.to_call_str}, link reset"
+                       + (f", {len(unacked)} unacknowledged frames go out again" if unacked else ''))
+        self.send_connect()
+        self.set_T1()
+
+    def own_link_reset_done(self):
+        """ S2: UA to our link reset (link_reset_own): V(S) = V(R) = 0 already, no XID, back to the session """
+        self._own_link_reset = False
+        self.n2 = 0
+        self.set_T1(stop=True)
+        self.set_T3()
+        logger.info(f"Conn {self.uid}: link to {self.to_call_str} reset (modulo {self.modulo})")
+        if getattr(self, 'l3_link', None) is not None:
+            self._l3_link_reset_event()     # as a reset by the peer (TNN: L2MLREST like L2MLRESF, reset_peer)
 
     def _xid_info(self) -> bytes:
         try:
@@ -701,9 +815,12 @@ class AX25Conn:
             if ax25_frame.ctl_byte.flag == 'SABM':
                 self.set_modulo(8)      # SABM sets the link up (again) modulo 8, also after EAX
         if (ax25_frame.ctl_byte.flag in ('DM', 'FRMR') and not ax25_frame.ctl_byte.cmd
-                and self.__dict__.get('_xid_pending') and self._xid_refused_by(ax25_frame.ctl_byte.flag)):
+                and self.__dict__.get('_xid_pending') and self._xid_refused_by(ax25_frame.ctl_byte.flag)
+                and ax25_frame.ctl_byte.flag == 'DM'):
             self.set_T3()
             return
+        self._rx_frmr_info = (getattr(ax25_frame, 'frmr_info', None)
+                              if ax25_frame.ctl_byte.flag == 'FRMR' else None)
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
@@ -1282,6 +1399,7 @@ class AX25Conn:
         except Exception as ex:
             logger.error(f"Conn {self.uid}: set_pipe failed: {ex!r}", exc_info=True)
             return False
+        self._dx_undo()     # DX mode: pipes are not capped (X11)
         if pipe_cfg.get('pipe_parm_PacLen', 0):
             self.parm_PacLen = pipe_cfg.get('pipe_parm_PacLen', self.parm_PacLen)
         if pipe_cfg.get('pipe_parm_MaxFrame', 0):
@@ -1300,6 +1418,8 @@ class AX25Conn:
                                    or self.ft_queue or self.l3_link is not None):
             logger.warning(f'Conn {self.uid}: app binding refused (pipe/FT/link active)')
             return False
+        if binder is not None:
+            self._dx_undo()     # DX mode: the TNC2 emulator is not capped (X11)
         self.app_bind = binder
         return True
 
@@ -2099,6 +2219,15 @@ class AX25Conn:
 
     ######################################
     # New Connection Handling
+    def accept_digi_rx(self):
+        """ the caller's link of a digi joined, on its service channel: the announcement S1 left out (logbook
+        'Connected fm', history, live path). Before, S1 wrote it with channel 1 and the caller's target as own
+        call, a channel the digi then took back; the logbook read 'CH 1', the GUI played the connect sound
+        (TESTBBS>AX25-13) """
+        self._digi_rx = False
+        self._set_user_db_ent()
+        self._popt_handler.connection_manager.accept_new_connection(self)
+
     def accept_connection(self):
         self._set_user_db_ent()
         self._popt_handler.connection_manager.accept_new_connection(self)

@@ -68,7 +68,8 @@ def remote_view(key: str, value):
         return {}
     return {area: {f: sub[f] for f in fields if f in sub}
             for area, sub in value.items() if isinstance(sub, dict)}
-_PROTECTED_PRP_PREFIX = 'admin_run_cmd'
+# PRIO 76 (SKIZZE_PRIO76 §5): PRP over UI ('ui_enabled', burst settings) is switched on locally only
+_PROTECTED_PRP_PREFIX = ('admin_run_cmd', 'ui_')
 
 
 def protected_cfg_reason(key: str):
@@ -78,7 +79,7 @@ def protected_cfg_reason(key: str):
     if reason:
         return reason
     if parts[0] == 'prp_cfg' and len(parts) > 1 and parts[1].startswith(_PROTECTED_PRP_PREFIX):
-        return f"'{parts[1]}' is not writable remotely (RUN_COMMAND is enabled locally only)"
+        return f"'{parts[1]}' is not writable remotely (RUN_COMMAND and PRP over UI are enabled locally only)"
     return None
 
 
@@ -271,7 +272,7 @@ def local_only_reason(key: str, value, current_section):
 
 
 def keep_local_prp_values(value, current):
-    """ whole 'prp_cfg' from remote: the admin_run_cmd* values stay as they are locally """
+    """ whole 'prp_cfg' from remote: the admin_run_cmd* and ui_* values stay as they are locally """
     if not isinstance(value, dict):
         return value
     value = {k: v for k, v in value.items() if not str(k).startswith(_PROTECTED_PRP_PREFIX)}

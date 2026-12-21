@@ -9,6 +9,7 @@ CLI command SEC: view and control of the security system (core/security).
     SEC WAITS   login waits after failed logins      SEC UNLOCK <call> [service]
     SEC NOTICES open notices (C2)                    SEC ACK <id>|ALL
     SEC OWNCALL own calls heard from foreign paths (O1, measuring)
+    SEC ALLOW [port] [ON|OFF|DM|IGNORE|DIGI ON|OFF|NETROM ON|OFF|ADD <call>|DEL <call>]  allow list per port (R39)
 
 The output shows IP addresses of other users: every SEC command needs the security sysop
 (SYS login, or the user right 'security_sysop' / 'all'). Views come from the published
@@ -27,7 +28,7 @@ def _is_number(word: str) -> bool:
     """ Plain ASCII digits only ('²'.isdigit() is True, int('²') fails - review S11). """
     return bool(word) and word.isascii() and word.isdecimal() and len(word) <= 9
 
-SUB_CMDS = ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'RULES', 'WAITS', 'NOTICES', 'OWNCALL', 'UNLOCK', 'ACK', 'BAN', 'BAN!', 'UNBAN', 'CALL', 'HELP', '?')
+SUB_CMDS = ('BANS', 'CALLS', 'EV', 'TRAFFIC', 'RULES', 'WAITS', 'NOTICES', 'OWNCALL', 'ALLOW', 'UNLOCK', 'ACK', 'BAN', 'BAN!', 'UNBAN', 'CALL', 'HELP', '?')
 
 
 class CliCmdSecurity(CliModulBase):
@@ -122,6 +123,8 @@ class CliCmdSecurity(CliModulBase):
             return cli_view.show_own_calls(snap)
         if sub == 'ACK':
             return self._ack(sec, args, snap)
+        if sub == 'ALLOW':
+            return self._allow(sec, args)
         if sub == 'RULES':
             admin = getattr(sec, 'admin', None)
             return cli_view.show_rules(admin.get_cfg() if admin is not None else {})
@@ -195,6 +198,40 @@ class CliCmdSecurity(CliModulBase):
         if not done:
             return '\r # No open notice to mark\r'
         return f'\r # {len(done)} notice(s) marked as seen\r'
+
+    def _allow(self, sec, args) -> str:
+        """ R39: allow list per port - view, and changes with audit (who = CLI <call>) """
+        admin = getattr(sec, 'admin', None)
+        if admin is None:
+            return '\r # SEC ALLOW: no security admin\r'
+        port_allow = admin.get_cfg().get('port_allow', {})
+        if not args:
+            return cli_view.show_allow(port_allow, sec.port_allow_state)
+        if not _is_number(args[0]):
+            return '\r # SEC ALLOW <port> ...\r'
+        port_id, rest = int(args[0]), [a.upper() for a in args[1:]]
+        if not rest:
+            return cli_view.show_allow(port_allow, sec.port_allow_state, port_id)
+        verb, value = rest[0], rest[1] if len(rest) > 1 else ''
+        if verb in ('ON', 'OFF'):
+            errors = admin.port_allow_set(port_id, who=self._who(), on=verb == 'ON')
+        elif verb in ('DM', 'IGNORE'):
+            errors = admin.port_allow_set(port_id, who=self._who(), action='reject' if verb == 'DM' else 'ignore')
+        elif verb in ('DIGI', 'NETROM') and value in ('ON', 'OFF'):
+            errors = admin.port_allow_set(port_id, who=self._who(), **{verb.lower(): value == 'ON'})
+        elif verb == 'ADD' and value:
+            errors = admin.port_allow_add(port_id, value, who=self._who())
+        elif verb == 'DEL' and value:
+            if not admin.port_allow_remove(port_id, value, who=self._who()):
+                return f'\r # {value} is not on the allow list of port {port_id}\r'
+            errors = []
+        else:
+            return ('\r # SEC ALLOW <port> ON|OFF|DM|IGNORE|DIGI ON|OFF|NETROM ON|OFF|ADD <call>|DEL <call>\r')
+        if errors:
+            return '\r # Error: ' + '; '.join(f'{path}: {msg}' for path, msg in errors[:3]) + '\r'
+        logger.info(f'Security: {self._who()} allow list port {port_id}: {" ".join(rest)}')
+        port_allow = admin.get_cfg().get('port_allow', {})
+        return cli_view.show_allow(port_allow, sec.port_allow_state, port_id)
 
     def _call(self, sec, args) -> str:
         usage = '\r # SEC CALL <call> I|R [port|*] [min]   /   SEC CALL <call> - [port|*]\r'

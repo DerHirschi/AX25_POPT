@@ -72,10 +72,10 @@ class TestAprsTrafficInWindow(unittest.TestCase):
     def test_area_is_shown(self):
         self.assertTrue(self.win._nav.exists('aprs_traffic'))
         area = next(a for a in self.win.model.nav() if a['id'] == 'aprs_traffic')
-        self.assertEqual([v['id'] for v in area['views']], ['packets', 'gateway', 'stations'])
+        self.assertEqual([v['id'] for v in area['views']], ['packets', 'gateway', 'messages', 'stations'])
 
     def test_every_view_draws(self):
-        for view in ('packets', 'gateway', 'stations'):
+        for view in ('packets', 'gateway', 'messages', 'stations'):
             widgets = self.open(view)
             self.assertTrue(widgets, view)
             self.assertNotIn('Traceback', self.win._status.cget('text'), view)

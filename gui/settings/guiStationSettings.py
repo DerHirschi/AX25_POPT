@@ -13,6 +13,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
 from cli import CLI_OPT
+from cli import cli_prompt
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 from fnc.gui_fnc import text_widget_select_all
@@ -70,6 +71,8 @@ class StatSetTab:
         self._name_var         = tk.StringVar(self.own_tab, value=stat_name)
         self._max_pac_var      = tk.StringVar(self.own_tab, value=str(stat_maxframe))
         self._len_pac_var      = tk.StringVar(self.own_tab, value=str(stat_paclen))
+        self._prompt_var       = tk.StringVar(
+            self.own_tab, value=self._new_station_setting.get(cli_prompt.PROMPT_KEY, '') or cli_prompt.PROMPT_POPT)
         # Bytes Counter
         self._c_text_count_var  = tk.StringVar(self.own_tab, value="--- Bytes")
         self._b_text_count_var  = tk.StringVar(self.own_tab, value="--- Bytes")
@@ -121,8 +124,10 @@ class StatSetTab:
         # l_frame
         maxPac_f = ttk.Frame(l_frame)
         lenPac_f = ttk.Frame(l_frame)
+        prompt_f = ttk.Frame(l_frame)
         maxPac_f.pack(side='left', padx=10)
         lenPac_f.pack(side='left', padx=30)
+        prompt_f.pack(side='left', padx=30)
         #########################################################################
         # Call
         ttk.Label(call_f, text=f'{self._getTabStr("call")}:').pack(side='left', padx=5)
@@ -168,6 +173,13 @@ class StatSetTab:
                                   textvariable=self._len_pac_var,
                                   width=3)
         self._pac_len.pack(side='left')
+        #################
+        # Prompt template (cli/cli_prompt.py; TNN gap list U1)
+        ttk.Label(prompt_f, text=self._getTabStr('stx_prompt')).pack(side='left', padx=5)
+        self._prompt = ttk.Combobox(prompt_f, textvariable=self._prompt_var,
+                                    values=cli_prompt.PRESETS, width=34)
+        self._prompt.pack(side='left')
+        ttk.Label(prompt_f, text=cli_prompt.VARIABLES).pack(side='left', padx=5)
 
         # ========================================================================================
         # ========================================================================================
@@ -706,6 +718,10 @@ class StatSetTab:
             else:
                 self._rx_filename_var.set(filenames[0])
 
+    def prompt_ok(self) -> bool:
+        """ The prompt template is one line of at most 60 characters (or empty) """
+        return cli_prompt.valid_prompt(self._prompt_var.get())
+
     def set_vars_to_cfg(self):
         # CALL
         call = self.call_var.get().upper()
@@ -792,6 +808,13 @@ class StatSetTab:
         elif text_cfg is not None:
             self._new_station_setting.pop(STATION_TEXT_KEY, None)
 
+        # prompt template: '' (and the PoPT preset) = PoPT prompt, key not stored
+        prompt = cli_prompt.normalize_prompt(self._prompt_var.get())
+        if prompt and prompt != cli_prompt.PROMPT_POPT:
+            self._new_station_setting[cli_prompt.PROMPT_KEY] = prompt
+        else:
+            self._new_station_setting.pop(cli_prompt.PROMPT_KEY, None)
+
         #######################################################
         # New CFG
         self._new_station_setting['stat_parm_Call']             = str(call)
@@ -869,6 +892,10 @@ class StationSettingsWin(ttk.Frame):
     def _text_vali(self):
         """ Text variants with errors: nothing is taken, like an invalid call (PRIO 52 P52-4) """
         for el in self._tab_list:
+            if not el.prompt_ok():
+                self._tabControl.select(self._tab_list.index(el))
+                messagebox.showerror(self._getTabStr('stx_prompt'), self._getTabStr('stx_prompt_err'), parent=self)
+                return False
             if el.text_variant_tab.errors():
                 self._tabControl.select(self._tab_list.index(el))
                 messagebox.showerror(self._getTabStr('stx_tab'),

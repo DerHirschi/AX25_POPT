@@ -107,6 +107,7 @@ def getNew_port_cfg():
         parm_full_duplex = False,       # Pseudo Full duplex Mode (Just for AXIP)
         parm_axip_Multicast = False,    # AXIP Multicast
         parm_axip_fail = 30,            # AXIP Max Connection Fail
+        parm_axip_watch = True,         # PRIO 44: detect a closed UDP port of AXIP peers (warning, log)
         parm_Multicast_anti_spam = 2,   # AXIP Multicast Anti Spam Timer. ( Detects loops and duplicated msgs)
         # port_parm_MaxPac = 20 # Max Packets in TX Buffer (Non Prio Packets)
         # Monitor Text Color
@@ -128,7 +129,7 @@ def getNew_port_cfg():
         parm_eax_fallback_tries = 2,        # 'try': SABME tries before SABM
         parm_eax_dm_fallback    = True,     # 'try': DM on SABME -> SABM at once
         parm_eax_burst_max_s    = 10.0,     # longest I-frame block on air, seconds
-        parm_eax_xid            = True,     # own XID after UA on links set up with SABME
+        parm_eax_xid            = False,    # own XID after UA on links set up with SABME (TNN: FRMR, 21.12.)
         # DAMA slave (PLAN_PROTOKOLL P7, ax25/ax25_ports/dama_slave.py; N21: off by default)
         parm_dama_slave_mode    = 'off',    # 'off' / 'fixed' (only parm_dama_masters) / 'auto'
         parm_dama_masters       = [],       # calls with SSID, first = preferred
@@ -170,6 +171,7 @@ def getNew_BBS_cfg():
         #  local_user    = [] # Get from User-DB ?
         local_theme     = ['TEST'],                     # Local Bulletin Theme
         local_dist      = ['LOCAL', 'LOKAL', 'HOME'],   # Local Distributor - Default ['<OWN-BBS-CALL>']
+        web_bl_dist     = [],           # distributors web users may write bulletins to; empty = none (DEV-BBS)
         block_bbs       = [],           # Global BBS/Recipient Rejecting
         block_call      = [],           # Global Call/Topic Rejecting
         pn_auto_path    = 1,            # Find BBS to FWD
@@ -727,6 +729,8 @@ def getNew_PRP_cfg():
         handshake_timeout=90,       # Sekunden bis ein unbeantworteter Handshake verworfen wird
         admin_run_cmd=False,        # PRP-Admin RUN_COMMAND erlauben (Standard: aus!)
         admin_run_cmd_whitelist=[], # Erlaubte Befehle (erstes Wort). Leer + aktiv = alle
+        ui_enabled=False,           # PRIO 76: PRP datagrams over UI frames (off; local only, keys per pair)
+        ui_mode='normal',           # burst planner: passive / normal / aggressive (prp/prp_ui/burst.py)
     )
 
 def getNew_RightLevelTab():

@@ -18,6 +18,11 @@ Service side (port and server threads – all calls are non-blocking):
     sec.login_wait_ip('telnet', ip) -> float   the same per address (R38 T-b);
                                           # raises on an internal error: then use an own lock or refuse
                                           # the attempt, never treat it as 0.0 (fail closed, AP-10 A2)
+    sec.call_allowed(port_id, call, kind='sabm', station='') -> '' | 'reject' | 'ignore'   (R39)
+                                          # allow list per port, AFTER the block list: '' = accept, 'reject' =
+                                          # DM, 'ignore' = nothing (kind 'digi': both drop). Never raises; logs
+                                          # and records refused connects itself. kind 'sabm'|'digi'|'l4'
+    sec.port_allow_state(port_id) -> dict   {'on', 'action', 'calls', 'stations', 'digi', 'netrom', 'refused'}
     sec.notice('bbs', 'login_fail', text='…', severity='warn', ref='call:MD1ABC') -> id
                                           # notice for the sysop, stays until acknowledged (C2)
     sec.register_check('web', fnc)        # own setup check, fnc() -> [setup_check.hint(...)] (C3)
@@ -104,6 +109,13 @@ class NullSecurity:
     def call_state(self, port_id, call) -> int:
         return 0
 
+    def call_allowed(self, port_id, call, kind='sabm', station='') -> str:
+        return ''
+
+    def port_allow_state(self, port_id) -> dict:
+        return {'on': False, 'action': 'reject', 'calls': 0, 'stations': [], 'digi': True, 'netrom': False,
+                'refused': 0}
+
     def snapshot(self) -> dict:
         return {}
 
@@ -154,6 +166,8 @@ class SecurityAPI:
         self.is_active = engine.is_active
         self.login_wait = engine.login_wait
         self.login_wait_ip = engine.login_wait_ip
+        self.call_allowed = engine.call_allowed
+        self.port_allow_state = engine.port_allow_state
         self.is_whitelisted = engine.is_whitelisted
         self.accept = engine.accept
         self.check_data = engine.check_data

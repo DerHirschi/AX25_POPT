@@ -205,13 +205,13 @@ class TestFrmrInfo(unittest.TestCase):
         rx.decode_ax25frame(head(cmd=False) + b'\x97' + info, modulo=128)
         self.assertEqual(rx.ctl_byte.flag, 'FRMR')
         self.assertEqual(rx.frmr_info['rejected_ctl'], s_ctl(3, 9, True))
-        self.assertEqual(bytes(rx.payload), info)
+        self.assertIn(b'rejected SREJ', bytes(rx.payload))          # monitor text (21.12.), before: raw octets
 
-    def test_frmr_frame_at_modulo_8_keeps_old_payload(self):
+    def test_frmr_frame_at_modulo_8_monitor_text(self):
         info = encode_frmr_info(b'\x3f', 1, 2, False)
         rx = AX25Frame()
         rx.decode_ax25frame(head(cmd=False, rr=0b11) + b'\x97' + info)
-        self.assertIn(b'Decoded FRMR Frame', bytes(rx.payload))
+        self.assertIn(b'rejected SABM, ctl 3F, V(S) 1, V(R) 2', bytes(rx.payload))
         self.assertEqual(rx.frmr_info['vr'], 2)
 
 

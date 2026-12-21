@@ -21,6 +21,11 @@ Gegenstation in der UserDB und für PRP-Admin die Stufe „admin“ und ein Pass
 PoPT↔PoPT; FBB, TNN und BPQ sind nicht betroffen. Der gesicherte Transport PRP-L3 (Anhang) ist ein Entwurf und im
 Betrieb aus.
 
+Neu (PRIO 76, Anhang B): **PRP über UI** – kurze, signierte Anfrage/Antwort zwischen zwei Stationen ohne
+Verbindung, je ein UI-Frame (OPT 40). Kopf und Daten sind für alle lesbar, ein HMAC-Tag belegt nur die Herkunft.
+Der Schlüssel je Stationspaar wird an beiden Stationen von Hand eingetragen und nie gesendet. Gesendet wird nur
+in Bursts, wenn der Kanal ruhig ist. Ab Werk aus (`prp_cfg.ui_enabled`).
+
 ## 1. Purpose
 
 - Remote control of one PoPT station by another: remote monitor, log stream, compressed CLI output, remote
@@ -101,13 +106,16 @@ Complete list, `prp/prp_const.py`.
 | 27 | PRP-Admin | admin payload | admin payload | via admin SEQ |
 | 28 | log stream | records (server → client, F1 = 1) | – | no |
 | 30–34, 39 | L3 (appendix) | | | |
+| 40 | UI datagram (appendix B) | request (F1 = 0) | answer (F1 = 1) | stop-and-wait by the sender, no ACK frame |
 | 62 | CLI-ESC | compressed CLI text | – | no |
 | 63 | batch | several complete PRP frames, compressed together | – | no |
 
 - `PRP_DONT_ACK` = 20, 21, 22, 23, 24, 27: for these no central "pending state" acknowledgement runs
   (`decode_and_dispatch`).
 - Unknown OPT-ID: warning in the log ("Possibly older PoPT version?"), frame ignored.
-- The monitor decoder (overhearing foreign PRP connections) knows only 0–19 and the entries of `PRP_CTL_TAB`.
+- The monitor decoder (overhearing foreign PRP connections) knows only 0–19 and the entries of `PRP_CTL_TAB`;
+  in UI frames it decodes OPT 40 (appendix B.7).
+- OPT 40 appears only in UI frames, never in the data stream of a connection; there F1 means answer, not command.
 
 ### 2.3 Payloads
 
@@ -607,6 +615,7 @@ Monitor, batch and log stream (generated with `PRPProtocolHandler.encode_frame` 
 | NET/ROM L4 as carrier | `ax25/ax25_netrom/l4_session.py` | `tests/test_prp_netrom_l4.py` |
 | admin (signature, v2, SEQ, login requirement, write guard, files, …) | `prp/prp_admin/*` | `tests/test_prp_admin_*.py` (among others `_sig`, `_v2`, `_seq`, `_login_gate`, `_write_guard`, `_files_guard`, `_client`), `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py` |
 | rights | `UserDB/rights_manager.py` (`PRPRightsManager`) | via the admin/phase tests |
+| PRP over UI (appendix B) | `prp/prp_ui/*`, `ax25Port.quiet_for`, `ax25Port._rx_UI_handler`, `gui/settings/prp_ui_section.py` | `tests/test_prp_ui_*.py`, `tests/test_ax25_port_quiet.py`, `tests/test_prp_mon_decoder.py` |
 
 - Station identification line: `cli_station_ident_login.md` (DEV-CLI).
 - Older text: `doc/specs/prp_specification.txt` (German, v1.6). **This file replaces it after completion**; a
@@ -749,3 +758,108 @@ SEND_FRAME, WAIT_FOR_ACK, RETRY_SELECT, ABORTED) is an unfinished draft.
    missing.
 9. "Window default 128" only for `ax25_*`; aprs 32, pr_mail 8.
 10. Chap. 9 "Stand 04.01.2026" outdated.
+
+
+## Appendix B: PRP over UI (datagrams, OPT 40)
+
+| | |
+|---|---|
+| Status | built (PRIO 76 steps U0–U4), off by default; reviewed by DEV-Security (SECURITY>PRP-23, -24) and DEV-AX25 (U0) |
+| Code | `prp/prp_ui/frame.py` (format), `prp/prp_ui/ui_sig.py` (keys, tag, counters), `prp/prp_ui/hub.py` (request/answer, repeats), `prp/prp_ui/burst.py` (send planner), `prp/prp_ui/service.py` (one hub per core), `ax25/ax25_ports/ax25Port.py` (`quiet_for`, `_rx_UI_handler`), `gui/settings/prp_ui_section.py` (keys, switch), `prp/prp_mon_decoder.py` (monitor) |
+| Tests | `tests/test_prp_ui_burst.py`, `tests/test_prp_ui_sig.py`, `tests/test_prp_ui_hub.py`, `tests/test_prp_ui_service.py`, `tests/test_prp_ui_settings.py`, `tests/test_ax25_port_quiet.py`, `tests/test_prp_mon_decoder.py` |
+| Not built | streams over several frames with gap beacon and broadcast to `PRPDAT` (plan steps U5/U6, deferred until a service needs them); files go over PACSAT, not over PRP |
+
+### B.1 Purpose
+
+Short commands and answers between two PoPT stations without a connection, for example switching a relay
+(the first service, remote GPIO, comes from DEV-Plan-Automation). One datagram is one UI frame. Nothing is
+encrypted: everyone can read header and data, the tag only proves who sent it.
+
+### B.2 Frame
+
+UI frame, PID `0xF0`, destination = the other station, digipeaters as given by the sender. The info field is an
+ordinary PRP frame (section 2), never compressed:
+
+    8D 81 | OPT | LEN (2, little endian) | BODY (escaped) | CRC16 (over OPT, LEN, BODY)
+
+- OPT byte: OPT-ID 40, F1 = 1 for an answer, F2 (compressed) = 0 – a set F2 is refused.
+- BODY after unescaping:
+
+      VER (1) = 1 | SERVICE (1) | REQ_ID (1) | COUNTER (4, big endian)
+      | REQ_COUNTER (4, big endian, answers only) | DATA (0–200) | TAG (6)
+
+- SERVICE 1–255: the service at the other station; REQ_ID: running number of the sender per peer.
+- COUNTER: per key and direction, strictly rising; the receiver keeps the last one (B.4).
+- REQ_COUNTER: in the answer, the COUNTER of the request it answers.
+- One request may be open per peer (stop-and-wait).
+
+### B.3 Tag
+
+    TAG = HMAC-SHA256(K, "PRP-UI|v1|" + FROM + ">" + TO + "|" + SERVICE + REQ_ID + COUNTER
+                         + (00 | 01 + REQ_COUNTER) + DATA)[0:6]
+
+- K: 16 byte key of the station pair (exact calls with SSID), entered at both stations in the settings
+  (PRP tab, "PRP over UI"). It is never sent, not even by PRP-Admin: all `prp_cfg.ui_*` settings and the key
+  file `data/prp_ui_keys.json` are local only.
+- FROM, TO: calls in upper case with SSID, from the AX.25 header; the direction is in the tag.
+- An answer contains the counter of the request (`01` + REQ_COUNTER), a request `00`.
+
+### B.4 Receive
+
+1. Only with `prp_cfg.ui_enabled` exactly `true`; otherwise the frame goes on as any UI frame (APRS etc.).
+2. Over digipeaters only the copy after the last digi (H bit of the last via set).
+3. Queue of 64 frames in the port thread; the checks run in the hub thread.
+4. Dropped without an answer: sender is an own station call (echo), no key for the pair, unknown service,
+   invalid frame.
+5. The tag must match, the counter must be above the last one for this direction. The new counter is written
+   (atomically, fsync of file and folder) **before** the service runs; a write error means no.
+6. A wrong tag: security notice `prp_ui_bad_tag` (warn, `call:<base call>`), over AXIP also
+   `report('axip', ip, 'prp_ui_bad_tag')` (group login, no ban). After 5 wrong tags in 10 min only the log and
+   the notice pause for 30 min; valid tags are still accepted.
+7. A request seen again (same SERVICE, REQ_ID, COUNTER, TAG, cache of 16 per peer) gets the stored answer
+   again, without running the service, at most 3 times and at least 6 s apart; further repeats are dropped.
+
+### B.5 Send
+
+- Request: the counter is written to disk before the frame is queued; then the burst planner sends it.
+- Repeat when no answer: after 6 s + 4 s per digi + 2 × air time, doubled each time, plus up to 25 % random,
+  at most 3 repeats; then the caller is told "no answer".
+- Answer: signed with a new counter of its own and the request counter, back over the reversed digi path,
+  with priority.
+- If signing the answer fails (disk full), the service has run but no answer goes out; the sender's repeat is
+  then refused by the counter. **Services must therefore use absolute commands** ("relay 1 on", not "toggle
+  relay 1"), so that a repeat by hand does no harm.
+
+### B.6 Channel and limits
+
+- Sent only when the channel is quiet: `ax25Port.quiet_for()` = seconds since the last frame from a foreign
+  station on this channel (port group = one channel). Own frames do not count; a decode error counts as foreign.
+  AXIP, Telnet and intern are always quiet; TNC2-EMU, Meshtastic and MeshCore never (they do not see the radio
+  channel).
+- Modes (`prp_cfg.ui_mode`):
+
+| Mode | Quiet before a burst | Frames per burst | Frames per minute |
+|---|---|---|---|
+| `passive` | 30 s | 2 | 10 |
+| `normal` (default) | 10 s | 4 | 20 |
+| `aggressive` | 3 s | 7 | 30 |
+
+- Single values can be set in the configuration (`ui_quiet_s`, `ui_burst`, `ui_per_min`; the settings window
+  offers the mode only); hard limits always apply: at least 3 s
+  quiet, at most 7 frames per burst, at most 30 frames per minute and port. The quiet time counts from the
+  estimated end of the burst. At most 256 frames wait per port.
+
+### B.7 Monitor
+
+The monitor shows an OPT 40 UI frame as one line, for example
+`[PRP-UI] request, service 1, id 7, #42, 11 B, signed` or `[PRP-UI] answer to #42, …`, then the data as text
+(hex when not printable; the short view cuts after 10 lines). A frame that looks like OPT 40 but does not decode
+shows the reason (`not a valid datagram (crc)`).
+
+### B.8 Interface for services (code)
+
+    hub = prp.prp_ui.service.get_hub(core)
+    hub.register_service(service_id, name, handler)   # handler(peer_call, data) -> answer bytes (<= 200)
+    hub.request(own, peer, port_id, service_id, data, on_done, vias=())   # on_done(ok, data)
+
+The handler runs in the hub thread and checks its own rights per call (for GPIO e.g. `gpio_read`/`gpio_sysop`).

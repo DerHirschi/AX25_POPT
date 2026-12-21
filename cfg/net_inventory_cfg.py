@@ -4,12 +4,11 @@ Tk-free core module. Config key 'net_inventory'.
 
     POPT_CFG.get_net_inventory_cfg() -> normalized copy
 
-enabled            master switch, default OFF (the catalogue default of core/net_inventory is on; the config
-                   decides, so a new install collects nothing until the sysop switches it on)
+enabled            master switch, default OFF (a new install collects nothing until the sysop switches it on)
 src_*              sources (NET/ROM, MH, APRS RF, APRS-IS, BBS, connects), default on
 pull_s ...         intervals and limits, int, see LIMITS
 
-The values come from core/net_inventory/catalog.DEFAULTS (one source); only 'enabled' differs.
+The values come from core/net_inventory/catalog.DEFAULTS (one source); 'enabled' is always off here.
 Normalizing: unknown keys are dropped, a value of the wrong type gives the default, numbers are clamped.
 """
 from core.net_inventory.catalog import DEFAULTS as _CATALOG_DEFAULTS
@@ -20,9 +19,9 @@ LIMITS = {
     'pull_s':          (10, 3600),
     'pos_min_move_m':  (0, 100000),
     'pos_track_s':     (0, 86400),
-    'pos_jump_km':     (0, 20000),
+    'pos_jump_km':     (1, 20000),     # 0: every move of a fixed station would be a jump
     'pos_confirm_n':   (1, 10),
-    'rank_expire_d':   (0, 3650),
+    'rank_expire_d':   (1, 3650),      # 0: every rank expires at once, the type flips each cycle
     'buffer_max':      (1000, 200000),
     'batch_max_items': (100, 20000),
     'tx_max_items':    (100, 5000),

@@ -288,6 +288,28 @@ class TestStationWindow(unittest.TestCase):
         tab._remove_window(len(tab._sched_rows) - 1)
         self.assertTrue(StationSettingsWin._text_vali(win))
 
+    def test_prompt_template(self):
+        """ U1 decision 2: prompt per station; the PoPT preset and '' store no key """
+        from types import SimpleNamespace
+        from cli import cli_prompt
+        from gui.settings.guiStationSettings import StationSettingsWin
+        self.assertEqual(self.stat._prompt_var.get(), cli_prompt.PROMPT_POPT)
+        self.assertEqual(tuple(self.stat._prompt['values']), cli_prompt.PRESETS)
+        with patch('gui.settings.guiStationSettings.POPT_CFG.del_pipe_CFG'):
+            self.stat._prompt_var.set(cli_prompt.PROMPT_TNN)
+            self.stat.set_vars_to_cfg()
+            self.assertEqual(self.stat.get_new_stat_sett()[cli_prompt.PROMPT_KEY], cli_prompt.PROMPT_TNN)
+            self.stat._prompt_var.set(cli_prompt.PROMPT_POPT)
+            self.stat.set_vars_to_cfg()
+            self.assertNotIn(cli_prompt.PROMPT_KEY, self.stat.get_new_stat_sett())
+        win = SimpleNamespace(_tab_list=[self.stat], _tabControl=self.stat._textTab, _getTabStr=self.stat._getTabStr)
+        self.stat._prompt_var.set('x' * 61)
+        with patch('gui.settings.guiStationSettings.messagebox.showerror') as err:
+            self.assertFalse(StationSettingsWin._text_vali(win))
+        self.assertIn('60', err.call_args[0][1])
+        self.stat._prompt_var.set('')
+        self.assertTrue(StationSettingsWin._text_vali(win))
+
     def test_all_variants_gone_removes_the_key(self):
         tab = self.stat.text_variant_tab
         for _ in range(2):
