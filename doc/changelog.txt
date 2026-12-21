@@ -366,6 +366,11 @@ Neu:
   · Schutz gegen stumme oder langsame Verbindungen, auch auf TLS: Das erste Byte muss binnen 5 s kommen,
     höchstens 2 solche Verbindungen je Adresse; ist der Server voll, weicht die älteste ruhende Verbindung.
     Angemeldete Sitzungen enden, wenn der Sysop den Zugang sperrt oder abschaltet.
+  · Einstellungen, Reiter Web: Speichern übernimmt die Änderungen sofort (Bereich an/aus, Adresse, Port), ohne
+    PoPT-Neustart. Unter jedem Bereich steht, was der Webserver wirklich tut (läuft unter Adresse:Port oder der
+    Grund, warum nicht); der Grund steht auch im Tooltip des Web-Symbols in der Statusleiste. System-Web ist
+    ausgegraut, bis es fertig ist (Stufe W4). Wer einen Bereich ohne TLS ins Netz stellt, bekommt beim Speichern
+    eine Warnung.
 - Direwolf-Port (Kern, Stufe 1): PoPT kann Dire Wolf (oder andere Hilfsprogramme) selbst starten, überwachen
   und beenden. Instanzen stehen im neuen Konfig-Schlüssel "ext_process" (Programm, eigene direwolf.conf, nur
   absolute lokale Pfade, nie per Fernzugriff). Ein KISSTCP-Port mit "parm_ext_instance" startet seine Instanz
