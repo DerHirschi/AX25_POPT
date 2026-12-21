@@ -112,6 +112,47 @@ class TestB1DeadNeighbour(unittest.TestCase):
             self.assertEqual(sim.a.l2_end_reason, 'failed')
 
 
+class TestB1RoutingLinkSabmLimit(unittest.TestCase):
+    """ B1 (c), KOORDINATION: a routing link we call sends at most engine.link_max_sabm(conn) SABM per try
+        (DEV-NetRom: 5 by default; 0 = the port's N2), then DISC and 'failed' as on N2 """
+
+    def _sabm(self, engine, l3_link=True):
+        sim = Sim(with_b=False, n2=20, baud=115200)
+        sim.a._popt_handler = SimpleNamespace(get_routing_engine=lambda: engine)
+        if l3_link:
+            sim.a.set_l3_link(engine if engine is not None else object())    # right after the connect (DEV-NetRom)
+        with sim:
+            self.assertTrue(sim.run_until(lambda: sim.a.closed, max_ticks=100000))
+            self.assertEqual(sim.chan.mon('A')[-1], 'DISC+')
+            self.assertEqual(sim.a.l2_end_reason, 'failed')
+            return sum(1 for m in sim.chan.mon('A') if m.startswith('SABM'))
+
+    def test_routing_link_limited(self):
+        for most, sabm in ((5, 5), (1, 1), (20, 20), (30, 20), (0, 20)):
+            with self.subTest(most=most):
+                self.assertEqual(self._sabm(SimpleNamespace(link_max_sabm=lambda conn, m=most: m)), sabm)
+
+    def test_people_and_engines_without_it_keep_n2(self):
+        five = SimpleNamespace(link_max_sabm=lambda conn: 5)
+        self.assertEqual(self._sabm(five, l3_link=False), 20)            # no routing link
+        self.assertEqual(self._sabm(None), 20)                           # no engine
+        self.assertEqual(self._sabm(SimpleNamespace()), 20)              # engine without link_max_sabm
+
+    def test_port_n2_once_the_link_is_up(self):
+        with Sim(n2=20, baud=115200) as sim:
+            sim.a._popt_handler = SimpleNamespace(
+                get_routing_engine=lambda: SimpleNamespace(link_max_sabm=lambda conn: 5))
+            sim.a.set_l3_link(object())
+            self.assertEqual(sim.a.parm_N2, 5)
+            self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5))
+            self.assertEqual(sim.a.parm_N2, 20)
+
+    def test_engine_error_keeps_n2(self):
+        def boom(conn):
+            raise RuntimeError('test')
+        self.assertEqual(self._sabm(SimpleNamespace(link_max_sabm=boom)), 20)
+
+
 class TestB2XidFlood(unittest.TestCase):
     """ the XID of the corpus (MD3XID > MD1TNN, P = 1, 12 of 224) """
 

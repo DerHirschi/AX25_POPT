@@ -276,6 +276,8 @@ class AX25Conn:
         first_up = new >= 5 and not getattr(self, '_l2_was_up', False)
         if new >= 5:
             self._l2_was_up = True
+            if self.__dict__.get('_n2_after_setup') is not None:     # B1: the port's N2 once the link is up
+                self.parm_N2, self._n2_after_setup = self._n2_after_setup, None
         if getattr(self, 'app_bind', None) is not None:
             self._emit_state_event(old, new, first_up)
 
@@ -1039,8 +1041,25 @@ class AX25Conn:
         return result
 
     def set_l3_link(self, handler):
-        """ Mark (outgoing) connection as node interlink. No CLI is used on it. """
+        """ Mark (outgoing) connection as node interlink. No CLI is used on it.
+            B1 (KOORDINATION): while a routing link we call is being set up, N2 is at most
+            engine.link_max_sabm(conn) (DEV-NetRom: 5 SABM per try, 0 = the port's N2). TNN called a dead
+            neighbour 93 times an hour; PoPT with N2 20 and the link manager's endless retries about twice as
+            often. The port's N2 comes back when the link is up (change_l3_state). """
         self.l3_link = handler
+        if handler is None or self.is_incoming_conn or self.l3_state_id not in (1, 2):
+            return
+        get_engine = getattr(getattr(self, '_popt_handler', None), 'get_routing_engine', None)
+        try:
+            engine = get_engine() if get_engine else None
+            ask = getattr(engine, 'link_max_sabm', None)
+            most = max(0, int(ask(self) or 0)) if ask is not None else 0
+        except Exception as ex:
+            logger.error(f"Conn {self.uid}: Routing link_max_sabm error: {ex}")
+            most = 0
+        if 0 < most < int(self.parm_N2):
+            self._n2_after_setup = self.parm_N2
+            self.parm_N2 = most
 
     def send_l3_frame(self, payload: bytes, pid: int = 0xCF):
         """ Queue one L3 frame. Each frame is sent as one I-frame with its own PID;

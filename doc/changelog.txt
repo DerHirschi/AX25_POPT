@@ -7,6 +7,10 @@ Neu:
     (CF/CE), ruft ein Mensch an: Er bekommt den Text und gleich danach die Antwort auf seine Eingabe. Ein Knoten
     bekommt nichts. Kommt kein Frame, geht der Text nach Ablauf der Frist hinaus; trennt der Anrufer vorher,
     nicht.
+  - Ruft PoPT einen Routing-Link zu einem Nachbarn an, sendet ein Versuch höchstens so viele SABM, wie das
+    Routing vorgibt (ab Werk 5 statt N2 des Ports, meist 20), danach gilt er als gescheitert. Steht der Link,
+    gilt wieder N2 des Ports. Zusammen mit den längeren Pausen im Routing ruft PoPT einen toten Nachbarn
+    deutlich seltener als TheNetNode.
   - Ruft PoPT einen Routing-Link an, geht das erste L3-Frame gleich nach dem UA hinaus. Vorher wartete es auf
     T1 (bei 1200 Bd etwa 8,6 s), also länger als die Frist des angerufenen Knotens. Menschliche Anrufer senden
     wie bisher.
