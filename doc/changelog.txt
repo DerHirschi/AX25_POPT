@@ -842,6 +842,10 @@ Fixes:
 - Hauptfenster, Seitenleiste › MH: Wurde die zuletzt gehörte Station erneut gehört, blieben ihre Zeit und
   Paketzahl in der Tabelle stehen, bis eine andere Station nach vorne rückte. Jetzt wird die Zeile bei jeder
   Änderung aufgefrischt.
+- Routing-Digi (FlexNet-Pfad über das Node-Rufzeichen), ACHTUNG, Funkverhalten geändert: Führte die Route
+  ohne weitere Digis auf denselben Port, blieb die Verbindung nach dem ersten Datenpaket stehen; die Pakete des
+  Ziels landeten bei der Verbindung zum Anrufer. Jetzt gehen sie an die richtige Seite, Daten laufen in beide
+  Richtungen.
 - Einrichtung & Assistenten › Prüfung: Ein Port mit der MCAST-Server-Station meldete „nennt Station …, die es
   nicht (mehr) gibt“, obwohl die Station existiert. MCAST-Stationen zählen jetzt bei der Port-Prüfung als
   vorhanden; als eigene Station (z. B. „Station an keinem Port“) zählen sie weiter nicht.
