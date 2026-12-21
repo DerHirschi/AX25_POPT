@@ -819,6 +819,9 @@ Neu:
   und drei Werten: Abstand je Rufzeichen in Minuten, Einträge je Rufzeichen und Tag (beide 0 = keine Grenze) und
   gespeicherte Einträge. Ab Werk aus. Wird der Reiter höher als das Fenster, rollt er senkrecht.
 Fixes:
+- Routing-Fenster: Beim Öffnen wurde jedes Mal das große Logo (popt.png, 2,4 MB) neu geladen und als Fenstersymbol
+  gesetzt; das kostete spürbar Zeit, auf dem Raspberry Pi deutlich mehr. Jetzt kommt das kleine Symbol aus dem
+  Zwischenspeicher wie bei den anderen Fenstern.
 - Hauptfenster, Seitenleiste › MH: Wurde die zuletzt gehörte Station erneut gehört, blieben ihre Zeit und
   Paketzahl in der Tabelle stehen, bis eine andere Station nach vorne rückte. Jetzt wird die Zeile bei jeder
   Änderung aufgefrischt.
