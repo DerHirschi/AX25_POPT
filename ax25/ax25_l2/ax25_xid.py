@@ -150,3 +150,27 @@ def decode_xid_info(info: bytes):
     except Exception as ex:     # noqa: never break the RX path
         logger.debug(f'XID info: {ex}')
     return None
+
+
+def describe_xid(info: bytes) -> str:
+    """ one monitor line for an XID info field (PLAN_PROTOKOLL P4 open point): 'XID mod 128, k 32, N1 256,
+        T1 3000 ms, N2 10, REJ, half duplex'; never raises """
+    values = decode_xid_info(info)
+    if values is None:
+        return f'XID <invalid field> {len(bytes(info or b""))} Bytes'
+    if not values:
+        return 'XID (no parameters: defaults)'
+    parts = []
+    if 'modulo' in values:
+        parts.append(f"mod {values['modulo']}")
+    for key, label in (('k_rx', 'k'), ('n1_rx', 'N1'), ('t1_ms', 'T1'), ('n2', 'N2')):
+        if key in values:
+            parts.append(f"{label} {values[key]}{' ms' if key == 't1_ms' else ''}")
+    if 'rej' in values:
+        parts.append(' '.join(name for name, on in (('REJ', values['rej']), ('SREJ', values['srej']),
+                                                    ('multi-SREJ', values['multi_srej'])) if on) or 'no REJ')
+    if 'half_duplex' in values:
+        parts.append('full duplex' if values.get('full_duplex') else 'half duplex')
+    if values.get('unknown'):
+        parts.append('PI ' + ','.join(str(pi) for pi in sorted(values['unknown'])) + ' unknown')
+    return 'XID ' + ', '.join(parts)

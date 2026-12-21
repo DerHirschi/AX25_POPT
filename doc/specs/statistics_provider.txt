@@ -35,9 +35,12 @@ Texte sind Schlüssel der String-Tabelle (title_key), keine fertigen Texte.
   MetricDef(id, title_key, unit, kind, entity_type, resolutions, ratio_of,
             cli_label, public)
       unit:  count bytes bytes_s percent ms s distance temperature pressure
-             wind rain humidity text time number
+             wind rain humidity text time number key
              (number: Dezimalzahl ohne Einheit, z. B. Systemlast; count
-             zeigt Tabellen ganzzahlig)
+             zeigt Tabellen ganzzahlig; key: die Zelle ist ein Schlüssel der
+             Stringtabelle, das Fenster zeigt seinen Text, CLI/CSV den
+             Schlüssel. Summenzeile: 'Total' bzw. 'Total N' in Spalte 0
+             übersetzt das Fenster.)
       kind:  counter (Summe je Eimer) | gauge (min/mean/max) | peak (max)
              | ratio (ratio_of = [Zähler, Nenner])
       entity_type: None | port | link | node | station | service | bbs | sensor
@@ -68,6 +71,9 @@ Texte sind Schlüssel der String-Tabelle (title_key), keine fertigen Texte.
       id = 'xyz'; title_key = 'stat_area_xyz'; order = 40; public = False
       available()            -> (True, '') | (False, reason_key)
       metrics() / tables() / views()
+                             views() = [] : verfügbar, aber ohne Eintrag in der
+                             Navigation (nur Kacheln in der Übersicht, Daten
+                             für andere Fenster über den Hub)
       entities(entity_type, start, end) -> [Entity]
       series(Query)          -> SeriesSet
       table(table_id, start, end, entity_ids=None, limit=200) -> Table
@@ -114,6 +120,11 @@ Regeln
       (GUI: mit after() übergeben). kind: series(query) | table(table_id,
       start, end, …) | kpis(start, end, public_only) | events(start, end,
       kinds, public_only) | snapshot
+  hub.lookup(kind, id, callback=None, max_age=30, **args) -> (result, queued)
+      Wie cached(), sagt zusätzlich, ob noch etwas kommt: queued True =
+      callback folgt genau einmal (None, wenn der Anbieter scheiterte; nach
+      stop() nicht mehr); False = Ergebnis frisch, kein callback. So braucht
+      ein Fenster keine Fristen für ausstehende Aufträge.
   hub.start() / hub.stop(timeout=2.0)   Thread „StatisticsHub“; stop kommt
                                         innerhalb der Zeitgrenze zurück
   hub.export_csv(fileobj, SeriesSet|Table, dialect, labels)
@@ -158,6 +169,138 @@ ports), Belegung und Fehler/Qualität je Port (by_entity), Tagesprofil
 rx_bytes, tx_bytes, rx_frames, tx_frames (seit Start), busy_pct_10min,
 busy_pct_peak_10s, busy_basis ('rx' bis S2c), baud. public = True.
 
+Anbieter 'portgroup' (core/statistics/portgroup_provider.py, D3, order 15)
+  Wer wird auf welchem Port einer Portgruppe gehört (DEV-AX25,
+  ax25/ax25_ports/port_group.py). Tabellen und KPIs nur für einen Zeitraum,
+  der jetzt endet (sonst None / keine KPIs); Verlauf aus history().
+  Quelle: port_manager.get_port_groups() -> {Hauptport: PortGroup}
+    snapshot()     name, primary, tx_mode, stations, members [{port, rx,
+                   first, dup, echo, only_here, tx, rx_only}]
+    station_rows() [{call, ports {port: frames}, first {port: n},
+                   only_here {port: n}, last_port, tx_port, tx_reason,
+                   age_s, last_s {port: s} (optional)}]
+    history()      optional (D3 F1): [{hour_ts, ports {port: {rx, first,
+                   dup, only_here}}}] älteste zuerst, 48 h; Stunden ohne
+                   Frames fehlen und werden ab der ältesten Stunde als 0 gezeigt
+  Ohne last_s hat nur der zuletzt hörende Port eine Zeit.
+  Metriken (Stunde/Tag, Entität member = Port-ID): rx, first, dup,
+  only_here (counter); ohne history(): keine Reihen.
+  Entitäten: group (Hauptport, Name), station (Rufzeichen), member (Port).
+  Tabellen: members (Zähler je Port, * = Hauptport, (RX) = nur Empfang),
+  member_hist, stations (je Station und Port: Frames, zuerst hier, nur
+  hier, zuletzt vor s, sendet hierüber = stat_pg_tx_<Grund>, ◀ = zuletzt
+  gehört), station_ports (Histogramm). KPIs groups, stations,
+  only_here_pct. Ansichten: Ports der Gruppe, Verlauf je Port, Gehört auf.
+  snapshot().state['portgroup'][Hauptport]: name, tx_mode, stations,
+  members {port: {rx, first, dup, echo, only_here, tx}}. public = True.
+  Ohne aktive Gruppe: available() = (False, 'stat_no_portgroup').
+
+Anbieter 'meshtastic' (core/statistics/mesh_provider.py, order 45)
+  Nachrichten und Knoten der Mesh-Ports (Meshtastic, MeshCore; DEV-Meshtastic,
+  ax25/ax25_ports/ax25Port_Mesh.MeshPortBase), nur aus vorhandenen Zählern:
+    port.mesh_status()  Zähler seit Start, state, backend, nodes
+    port.mesh_nodes()   [{call, node, hops, seen}] neueste zuerst
+    port.mesh_hourly    optional HourlyCounters (s. u.); fehlt er: kein
+                        Verlauf, nur Stand jetzt
+  Metriken (Stunde/Tag, Entität = Port): rx_text, rx_ax25, tx_ax25,
+  tx_dropped (counter), nodes (verschiedene Knoten je Stunde; peak, ein Tag
+  zeigt die stärkste Stunde). Minuten gibt es nicht ('auto' nimmt Stunden).
+  Tabellen (nur jetzt): ports (Zähler seit Start, abgelehnt = Summe
+  tx_refused_*, tx_too_long, tx_blocked_pid), nodes. KPIs ports, nodes_now,
+  rx_text (aus dem Ring, sonst „seit Start“). Ansichten: Nachrichten, Knoten.
+  public = False (Knotentabelle mit Rufzeichen und Knoten-IDs).
+
+Anbieter 'extproc' (core/statistics/extproc_provider.py, order 85)
+  Externe Programme (DEV-Direwolf: Dire Wolf u. a.) über
+  popt_core.get_ext_process() (core/ext_process/manager.ExtProcessManager):
+    snapshot()           Zustand, Profil, uptime, restarts (automatisch, seit
+                         PoPT-Start), last_rc; last_error wird nie gezeigt
+                         (kann Pfade enthalten, wie bei EXTPROC)
+    get_instance(n).generation  gestartete Prozesse seit PoPT-Start
+    .stat_hourly         optional HourlyCounters (Zählpatch DEV-Direwolf): aus
+                         den Zustandswechseln start:/restart:/crash:/fail:<Name>,
+                         aus tick() up_s:<Name> (Sekunden, nur eigene Prozesse
+                         in starting/running; Lücken über 60 s zählen nicht)
+  Metriken (Stunde/Tag, Entität instance): starts, restarts, crashes,
+  failures, uptime (s). Tabelle instances (Zustand als 'key', läuft seit,
+  Zähler, Laufzeit, letzter Exit-Code). Ohne Ring nur jetzt: Starts =
+  generation - restarts, KPI Neustarts seit Start. public = False.
+
+Anbieter 'automation' (core/statistics/automation_provider.py, order 82)
+  Regeln der Automation (DEV-Plan-Automation) über popt_core.get_automation()
+  (automation/manager.AutomationManager), nur Attribute:
+    .engine              RuleEngine: rules(), is_active(id), brake.denied
+                         (Eingriffe der Sendebremse seit Start, alle Regeln)
+    .stat_hourly         optional HourlyCounters (Zählpatch DEV-Plan-Automation:
+                         RuleEngine(count=...)), Namen fired:<Regel>,
+                         brake:<Regel>, action:<Art>, action_error:<Art>;
+                         'tick'-Läufe zählen nicht
+  Ohne get_automation (ai-dev vor S4c) fragt der Anbieter bei jedem Aufruf neu.
+  Metriken (Stunde/Tag): fired, brake (Entität rule), actions, action_errors
+  (Entität action). Tabellen rules (Auslöser, Zustand als 'key', Aktionen,
+  ausgelöst, Sendebremse; entfernte Regeln aus dem Ring) und actions (Funk
+  ja/nein, in Regeln, ausgeführt, Fehler). Ohne Ring: nur jetzt, KPI
+  Sendebremse seit Start. public = False (Regelnamen sind Texte des Sysops).
+
+Anbieter 'bbs' (core/statistics/bbs_provider.py, order 35)
+  Mail-Forward je Partner-BBS (DEV-BBS, bbs/bbs_main.BBS), über deren
+  öffentliche Getter:
+    get_bbsQ_vars()      {Partner: {bbs_fwd_statistic, bbs_fwd_q,
+                         bbs_fwd_error_c}}; bbs_fwd_statistic ist der Zähler
+                         seit dem letzten Zurücksetzen (in der Konfig, übersteht
+                         einen Neustart; cfg/default_config.getNew_fwdStatistic_cfg)
+    get_fwdCfg(Partner)  optional 'fwd_mode' auto/fbb/w0rli
+    get_fwd_connections() laufende Forward-Sitzungen (get_dest_bbs_call())
+    bbs.fwd_hourly       optional HourlyCounters, von set_bbs_statistic mit
+                         '<Schlüssel>:<Partner>' gefüllt (Zählpatch DEV-BBS)
+  Neue Zähler aus dem Zählpatch, alle optional: mail_rx_no/mail_tx_no (NO
+  gegeben/erhalten), connect_fail (keine Verbindung zustande), sessions_fbb,
+  sessions_w0rli (Forward-Art je Sitzung). Abbrüche = connect_e (Sitzung mit
+  Fehler beendet).
+  Metriken (Stunde/Tag, Entität partner): mails_tx, mails_rx (PN + Bulletin),
+  no, rej, hold, errors (je Summe beider Richtungen), sessions, aborts,
+  connect_fail, bytes_tx, bytes_rx. Tabellen (nur jetzt, seit Zurücksetzen):
+  mails, links (Forward-Art, Zustand als 'key', Warteschlange, Sitzungen,
+  Abbrüche, Verbindungsfehler, Bytes). KPIs partners, queued, active, mails,
+  aborts (Ring, sonst „seit Zurücksetzen“). public = False.
+
+Anbieter 'tnc_emu' (core/statistics/tnc_provider.py, order 48)
+  Clients, Kanäle und Frames der TNC2-EMU-Ports (DEV-TNC,
+  ax25/ax25_ports/ax25Port_TNC2EMU.TNC2EMUPort, port_kind 'TNC2-EMU'). Liest
+  nur vorhandene Attribute, jedes optional (emu_status(port)):
+    transport  kind, connected, rx_bytes, tx_bytes, refused + http_refused
+    session    mode, channel_count, table.active_count()
+    kiss       frames_in, frames_out;  port.bridge_dropped
+    port.emu_hourly  optional HourlyCounters, vom Port je Sekunde aus den
+                     Zuwächsen dieser Zähler gefüllt (add clients, bytes_rx,
+                     bytes_tx, frames_in, frames_out, dropped; seen channels)
+  Metriken (Stunde/Tag, Entität = Port): clients, frames_in, frames_out,
+  dropped, bytes_rx, bytes_tx (counter), channels (belegte Kanäle je Stunde,
+  peak). Tabelle ports (nur jetzt; Spalte client mit Einheit 'key'). KPIs
+  ports, clients_now, channels_now, frames (Ring, sonst „seit Start“).
+  Nichts vom Client (keine Adresse, kein Rufzeichen): public = True.
+
+Anbieter 'filetransfer' (core/statistics/ft_provider.py, order 55)
+  Übertragungen je Protokoll (Text, Bin, AutoBin, YAPP, YAPP-C, DIDADIT).
+  Quelle core/statistics/ft_stats.FT_STATS: FileTransport.ft_end (DEV-
+  FileTransfer) meldet jede beendete Übertragung genau einmal mit
+  FT_STATS.count_end(ft, ergebnis), ergebnis wie im FT-Protokoll-Log
+  ('DONE', 'ABORT (grund)', 'ERROR'). Bytes: RX = geschriebene Bytes (auch
+  eines abgebrochenen .part), TX = Dateilänge nur bei DONE (nach einem
+  Abbruch sind die Puffer geleert, der gesendete Teil ist unbekannt).
+  Metriken (Stunde/Tag, Entität = Protokoll): transfers, done, aborted,
+  errors, bytes_rx, bytes_tx. Tabellen (nur jetzt, seit Start): protocols
+  (je Protokoll und Richtung), reasons (Gründe von Abbruch/Ablehnung, höchstens
+  50 verschiedene). KPIs transfers, aborted (+errors), bytes. Keine
+  Dateinamen, keine Rufzeichen: public = True. available() ist immer True
+  (vor der ersten Übertragung zeigt der Bereich „keine Daten“).
+
+core/statistics/hourly.HourlyCounters (Stundenzähler im Speicher)
+  Für Quellen ohne Datenbank. Der Eigentümer zählt mit add(name, n=1) bzw.
+  seen(name, id) (verschiedene ids je Stunde), der Anbieter liest
+  hours(start, end) -> [(Stundenbeginn, {name: Anzahl})]. 48 Stunden,
+  threadsicher, nach Neustart leer.
+
 Weitere Anbieter (Beschreibung beim Eigentümer, hier nur der Verweis;
 Fenstertest je Anbieter in tests/test_statistics_*_window.py bzw. beim
 Eigentümer):
@@ -187,7 +330,13 @@ Auswahl der Entitäten
 
 PanelDef.options
   by_entity: True     timeseries: eine Linie je (Metrik, Entität) statt der
-                      Summe; Legende = Entity.label
+                      Summe; Legende = Entity.label. Farbe = Platz der
+                      Entität in der Auswahlliste, also in allen Diagrammen
+                      der Ansicht gleich; bei mehreren Metriken unterscheidet
+                      die Strichart (durchgezogen, gepunktet, Strich-Punkt) die
+                      Metrik (gestrichelt bleibt dem Vergleich)
+                      bar: Balken je Entität gestapelt (nur refs[0]),
+                      gleiche Farben wie die Linien
   events: [kind, …]   senkrechte Marken der Ereignisse dieser Arten im
                       Zeitraum (hub.events des Anbieters, nur gewählte
                       Entitäten); severity alarm = rot, warn = gelb;
@@ -208,6 +357,14 @@ histogram
   refs[0] ist eine Tabellen-Id (wie pie). Spalte 0 = Text (Entität), die
   übrigen Spalten = Klassen mit Anzahlen; Achsenbeschriftung = cli_label der
   Spalte (sonst Text von title_key). Gruppierte Balken je Zeile.
+
+Anordnung (Fenster)
+  Kennzahlen und Tabellen über volle Breite, Diagramme zu zweit nebeneinander.
+  Passen die Panels nicht in die Höhe, rollt der Bereich (Mausrad, außer über
+  Tabellen); jedes Panel behält seine Mindesthöhe. Bei genug Platz wachsen
+  Diagramme doppelt so stark wie Tabellen. Achsen mit Einheit count zeigen nur
+  ganze Zahlen. heatmap: die Farbskala nennt Metrik, Einheit und ob je Stunde
+  summiert oder gemittelt wird.
 
 Werkzeugleiste der Diagramme (PRIO 24)
   Jedes Diagramm-Panel hat oben rechts gui/plots/compact_toolbar.CompactToolbar

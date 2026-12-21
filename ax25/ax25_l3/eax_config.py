@@ -1,0 +1,130 @@
+"""
+EAX.25 (AX.25 2.2, modulo 128) port keys, PLAN_PROTOKOLL P3 / decision N14.
+
+The keys live in the normal port config (cfg/default_config.getNew_port_cfg, same defaults as here;
+old configs get missing keys from _update_old_PORT_CFGs). normalize_eax_cfg() never raises: unknown
+text -> default, numbers clamped to their range.
+
+parm_eax_mode:
+    'off'    SABME is answered with DM (behaviour before P3c)
+    'accept' SABME is answered with UA, the link runs modulo 128; we call with SABM (default)
+    'try'    we call with SABME, falling back to SABM (DM, FRMR, no answer)
+    'only'   we call with SABME only
+Incoming SABM is accepted in every mode. Integers 0..3 (first draft) are read as the four modes.
+"""
+EAX_MODES = ('off', 'accept', 'try', 'only')
+EAX_MODE_DEFAULT = 'accept'
+
+# key: (default, min, max); max None = no upper limit
+EAX_LIMITS = dict(
+    parm_eax_maxframe=(32, 1, 63),          # window k at modulo 128 (63: resequencing, PE1CHL)
+    parm_eax_fallback_tries=(2, 1, 20),     # SABME tries (T1) before falling back to SABM ('try')
+    parm_eax_burst_max_s=(10.0, 0.5, None), # longest block of I frames on air, seconds (P3e)
+)
+EAX_BOOLS = dict(
+    parm_eax_dm_fallback=True,              # 'try': DM on SABME -> call again with SABM at once
+    parm_eax_xid=True,                      # own XID after UA on links we set up with SABME (P4b, P-5)
+)
+
+
+# Capability of the peer (PLAN 3.1.4 "Fähigkeit merken", PE1CHL/Dire Wolf call list), so that 'try' does not
+# take the SABME detour every time. Memory only for now; MH / user DB later with their owners.
+EAX_PEER_TTL_S = 24 * 3600
+EAX_PEERS_MAX = 2000
+_eax_peers = {}     # call (with SSID) -> (time, True = answers SABME with UA, False = 2.0 only)
+
+
+def eax_peer(call: str, now: float):
+    """ True / False as last seen within EAX_PEER_TTL_S, else None (unknown) """
+    entry = _eax_peers.get(call)
+    if entry is None:
+        return None
+    if now - entry[0] > EAX_PEER_TTL_S:
+        _eax_peers.pop(call, None)
+        return None
+    return entry[1]
+
+
+def eax_peer_set(call: str, capable: bool, now: float):
+    if not call:
+        return
+    _eax_peers.pop(call, None)
+    _eax_peers[call] = (now, bool(capable))
+    while len(_eax_peers) > EAX_PEERS_MAX:
+        _eax_peers.pop(next(iter(_eax_peers)))
+
+
+def eax_peers_clear():
+    _eax_peers.clear()
+    _xid_refused.clear()
+
+
+# Stations that answered our XID with FRMR or DM (TNN-EAX: FRMR, DEV-AX25 8.3 / PLAN R3): no XID to them again
+_xid_refused = {}   # call -> time
+
+
+def xid_refused(call: str, now: float) -> bool:
+    t = _xid_refused.get(call)
+    if t is None:
+        return False
+    if now - t > EAX_PEER_TTL_S:
+        _xid_refused.pop(call, None)
+        return False
+    return True
+
+
+def xid_refused_set(call: str, now: float):
+    if not call:
+        return
+    _xid_refused.pop(call, None)
+    _xid_refused[call] = now
+    while len(_xid_refused) > EAX_PEERS_MAX:
+        _xid_refused.pop(next(iter(_xid_refused)))
+
+
+def getNew_eax_cfg() -> dict:
+    cfg = dict(parm_eax_mode=EAX_MODE_DEFAULT)
+    cfg.update({key: spec[0] for key, spec in EAX_LIMITS.items()})
+    cfg.update(EAX_BOOLS)
+    return cfg
+
+
+def eax_mode_of(value) -> str:
+    """ text (case ignored) or the integers 0..3; anything else -> default """
+    if isinstance(value, bool):
+        return EAX_MODE_DEFAULT
+    if isinstance(value, int):
+        return EAX_MODES[value] if 0 <= value < len(EAX_MODES) else EAX_MODE_DEFAULT
+    if isinstance(value, str):
+        value = value.strip().lower()
+        if value in EAX_MODES:
+            return value
+        if value.isdigit():
+            return eax_mode_of(int(value))
+    return EAX_MODE_DEFAULT
+
+
+def normalize_eax_cfg(port_cfg) -> dict:
+    """ The EAX keys of a port config, checked and clamped (only these keys are returned) """
+    result = getNew_eax_cfg()
+    if not isinstance(port_cfg, dict):
+        return result
+    result['parm_eax_mode'] = eax_mode_of(port_cfg.get('parm_eax_mode', EAX_MODE_DEFAULT))
+    for key, (default, low, high) in EAX_LIMITS.items():
+        value = port_cfg.get(key, default)
+        if isinstance(value, bool):                     # bool is an int, but no number here
+            value = default
+        try:
+            value = type(default)(value)
+        except (TypeError, ValueError):
+            value = default
+        if value != value:                              # NaN
+            value = default
+        value = max(low, value)
+        if high is not None:
+            value = min(high, value)
+        result[key] = value
+    for key, default in EAX_BOOLS.items():
+        value = port_cfg.get(key, default)
+        result[key] = value if isinstance(value, bool) else default
+    return result

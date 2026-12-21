@@ -136,7 +136,9 @@ class TestProvider(unittest.TestCase):
         self.assertEqual(prov.entities('port', START, END), [])
         self.assertEqual(len(prov.table('wx_stations', START, END, entity_ids=['MD1WXB']).rows), 1)
         self.assertEqual(len(prov.table('wx_stations', START, END, limit=1).rows), 1)
-        self.assertEqual(prov.kpis(START, END)[0].value, 2.0)
+        # user 20.12.: no weather in the statistics window - no view, no weather KPI
+        self.assertEqual(prov.views(), [])
+        self.assertEqual(prov.kpis(START, END), [])
 
     def test_without_db(self):
         prov = provider(None)
@@ -149,9 +151,7 @@ class TestProvider(unittest.TestCase):
         keys = [prov.title_key, 'stat_aprs_no_db'] + [m.title_key for m in prov.metrics()]
         for t in prov.tables():
             keys += [t.title_key] + [c.title_key for c in t.columns]
-        for v in prov.views():
-            keys += [v.title_key] + [p.title_key for p in v.panels if p.title_key]
-        keys.append('stat_k_aprs_wx_stations')
+        keys.append('stat_k_aprs_rx_10m')
         for key in keys:
             self.assertIn(key, STR_TABLE, key)
             self.assertEqual(len(STR_TABLE[key]), 11, key)

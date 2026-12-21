@@ -17,7 +17,7 @@ from cfg.logger_config import logger
 from gui.guiToplevelBase import PoPTToplevel
 from gui.plots.statistic.model import COMPARE_MODES, ENTITY_PANEL, OVERVIEW, PERIOD_NAMES, RESOLUTIONS, StatViewModel
 from gui.plots.statistic.panels import ChartPanel, EventsPanel, KpiTiles, TablePanel
-from gui.routing.common import palette
+from gui.routing.common import palette, theme_background
 
 REFRESH_MS = 30000          # preset periods follow the clock
 POLL_MS = 100               # results from the hub thread
@@ -34,6 +34,67 @@ def get_hub(root_win):
         return None
     getter = getattr(core, 'get_statistics', None)
     return getter() if callable(getter) else None
+
+
+class ScrollArea(ttk.Frame):
+    """ vertical scrolling for the panel grid: the inner frame takes the canvas width and at least its height
+    (rows with weight share extra room); the bar shows only when the panels need more height. Mouse wheel
+    anywhere over the area scrolls it, except over tables (they scroll themselves). """
+
+    def __init__(self, master):
+        super().__init__(master)
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0,
+                                background=theme_background(self) or None)
+        self.bar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.bar.set)
+        self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.inner = ttk.Frame(self.canvas)
+        self._item = self.canvas.create_window(0, 0, window=self.inner, anchor=tk.NW)
+        self._bar_shown = False
+        self.canvas.bind('<Configure>', self._fit, add='+')
+        self.inner.bind('<Configure>', self._fit, add='+')
+        self._tag = f'StatScroll{id(self)}'      # own bind tag: no bind_all, other windows keep their wheel
+        for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            self.bind_class(self._tag, seq, self._scrolled)
+        self.tag_wheel(self.canvas)
+
+    def needs_scroll(self) -> bool:
+        return self.inner.winfo_reqheight() > self.canvas.winfo_height() > 1
+
+    def _fit(self, _event=None):
+        width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
+        need = self.inner.winfo_reqheight()
+        full = max(need, height)
+        self.canvas.itemconfigure(self._item, width=width, height=full)
+        self.canvas.configure(scrollregion=(0, 0, width, full))
+        show = need > height > 1
+        if show != self._bar_shown:
+            self._bar_shown = show
+            if show:
+                self.bar.pack(side=tk.RIGHT, fill=tk.Y, before=self.canvas)
+            else:
+                self.bar.pack_forget()
+                self.canvas.yview_moveto(0)
+
+    def tag_wheel(self, widget=None):
+        """ the wheel scrolls the area over widget and everything below it (call after adding panels);
+        tables (Treeview) scroll themselves """
+        widget = widget or self.inner
+        try:
+            if widget.winfo_class() != 'Treeview' and self._tag not in widget.bindtags():
+                widget.bindtags(widget.bindtags() + (self._tag,))
+            for child in widget.winfo_children():
+                self.tag_wheel(child)
+        except tk.TclError:
+            pass
+
+    def _scrolled(self, event):
+        if not self._bar_shown:
+            return
+        if getattr(event, 'num', None) == 4 or getattr(event, 'delta', 0) > 0:
+            self.canvas.yview_scroll(-1, 'units')
+        else:
+            self.canvas.yview_scroll(1, 'units')
 
 
 class StatWindow(PoPTToplevel):
@@ -155,6 +216,8 @@ class StatWindow(PoPTToplevel):
             nav.delete(iid)
         self._reasons = {}
         for area in self.model.nav():
+            if area['available'] and area['id'] != OVERVIEW and not area['views']:
+                continue        # a provider without views (e.g. only overview KPIs): no empty node (APRS>STATISTIK-5)
             tags = () if area['available'] else ('off',)
             nav.insert('', tk.END, iid=area['id'], text=s(area['title_key']), open=True, tags=tags)
             if not area['available']:
@@ -314,9 +377,12 @@ class StatWindow(PoPTToplevel):
         desc = self.model.describe(self.model.area)
         metrics = {m['id']: m for m in desc.get('metrics', [])}
         tables = {t['id']: t for t in desc.get('tables', [])}
-        grid = ttk.Frame(self.body)
-        grid.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(self.body, text=tr('stat_win_zoom_hint')).pack(side=tk.BOTTOM, anchor=tk.E, padx=6)
+        self._scroll = ScrollArea(self.body)        # many panels: each keeps its height, the area scrolls
+        self._scroll.pack(fill=tk.BOTH, expand=True)
+        grid = self._scroll.inner
         row = col = 0
+        weights = {}                                # row -> weight (charts 2, tables 1, tiles 0)
         for idx, panel in enumerate(panels):
             refs = panel.get('refs') or []
             if panel.get('type') == 'kpi':
@@ -325,25 +391,28 @@ class StatWindow(PoPTToplevel):
                 widget = KpiTiles(grid, tr)
                 widget.refs = list(refs)            # the view shows only these KPIs of its provider
                 widget.grid(row=row, column=0, columnspan=2, sticky='nsew', padx=3, pady=3)
+                weights[row] = 0
                 row += 1
             elif panel.get('type') == 'table' and refs and refs[0] in tables:
                 if col:
                     row, col = row + 1, 0
                 widget = TablePanel(grid, tables[refs[0]], tr)
                 widget.grid(row=row, column=0, columnspan=2, sticky='nsew', padx=3, pady=3)
+                weights[row] = 1
                 row += 1
             else:
                 widget = ChartPanel(grid, panel, metrics, tr, on_zoom=self._zoom, tables=tables)
                 widget.grid(row=row, column=col, sticky='nsew', padx=3, pady=3)
+                weights[row] = 2
                 col += 1
                 if col == 2:
                     row, col = row + 1, 0
             self._widgets[idx] = widget
-        for r in range(row + 1):
-            grid.rowconfigure(r, weight=1)
-        grid.columnconfigure(0, weight=1)
-        grid.columnconfigure(1, weight=1)
-        ttk.Label(self.body, text=tr('stat_win_zoom_hint')).pack(anchor=tk.E, padx=6)
+        for r, weight in weights.items():
+            grid.rowconfigure(r, weight=weight)
+        grid.columnconfigure(0, weight=1, uniform='col')
+        grid.columnconfigure(1, weight=1, uniform='col')
+        self._scroll.tag_wheel()
 
     def _dispose_panels(self):
         """ free the figures of the chart panels (view change, close) """
@@ -356,6 +425,13 @@ class StatWindow(PoPTToplevel):
         self._call(self.model.zoom, start, end)
 
     def show_result(self, req, result):
+        """ one answer of the hub into its panel; a panel that fails on odd data stays empty, the window lives """
+        try:
+            self._show_result(req, result)
+        except Exception as ex:
+            logger.warning(f'Statistics window: {req.kind} for panel {req.panel} not shown: {ex!r}')
+
+    def _show_result(self, req, result):
         if self.model.area == OVERVIEW:
             if req.kind == 'kpis':
                 if req.compare:

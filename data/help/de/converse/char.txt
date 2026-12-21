@@ -1,0 +1,6 @@
+# PoPT-Converse-Hilfe (char, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Zeichensatz deines Terminals
+@syntax /charset [name]
+Ohne Angabe: der aktuelle. Bekannt: utf8, latin1, ansi (cp1252),
+cp437 (ibmpc, pc8), cp850, ascii (dumb). Texte anderer Zeichensätze
+werden umgesetzt.

@@ -1,6 +1,9 @@
+import logging
+
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from cfg.constant import MULTI_CH_TNC_DEV
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from classes.CLbuffers import LockedDict
 
 
@@ -91,15 +94,19 @@ class MultiChannelTNC:
     # =========================================
     # RX
     def multi_ch_rx(self, rx_buffer: RxBuf):
-        if not self.is_multi_ch_slave:
+        """ Master Port: hands a frame received on another TNC channel to the slave port of that channel.
+            PRIO 39 M1: the guard was inverted (returned for the master, the only port that reads the device),
+            every frame on a slave channel was dropped since the multiport support came in. """
+        if not self.is_multi_ch_tnc or self.is_multi_ch_slave:
             return False
         tnc_ch     = rx_buffer.tnc_channel
         slave_port = self._multi_ch_slave_ports.get(tnc_ch, None)
         if hasattr(slave_port, 'multi_ch_process_rx_buf'):
             slave_port.multi_ch_process_rx_buf(rx_buffer)
             return True
-        logger.error(self._logTag + f"Slave Port (TNC-Ch: {tnc_ch}) not available")
-        return True
+        log_throttled(logger, logging.WARNING, ('multi_ch_rx', self._my_port.port_id, tnc_ch),
+                      self._logTag + f"frame on TNC channel {tnc_ch} dropped: no slave port on that channel")
+        return False
     
     # =========================================
     # Slave Port Management

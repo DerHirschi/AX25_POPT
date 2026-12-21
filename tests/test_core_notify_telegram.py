@@ -1,0 +1,312 @@
+"""
+Headless S6 (Telegram stage 1): target and /status poller against a fake Bot API on
+127.0.0.1 (no access to Telegram in tests). The token is a made-up test value.
+"""
+import json
+import os
+import sys
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+
+from core.notify import telegram as tg  # noqa: E402
+
+TOKEN = '123456:' + 'A' * 35        # test value, format only
+
+
+class FakeBotAPI:
+    """ Minimal Bot API: records sendMessage, serves queued getUpdates answers """
+    def __init__(self):
+        self.sent = []
+        self.updates = []
+        self.fail_chats = set()
+        self.paths = []
+        api = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_a):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get('Content-Length', 0))
+                params = json.loads(self.rfile.read(length) or b'{}')
+                api.paths.append(self.path)
+                if not self.path.startswith(f'/bot{TOKEN}/'):
+                    return self._answer(401, {'ok': False, 'description': 'Unauthorized'})
+                method = self.path.rsplit('/', 1)[-1]
+                if method == 'sendMessage':
+                    if params.get('chat_id') in api.fail_chats:
+                        return self._answer(429, {'ok': False, 'description': 'Too Many Requests'})
+                    api.sent.append((params['chat_id'], params['text']))
+                    return self._answer(200, {'ok': True, 'result': {'message_id': len(api.sent)}})
+                if method == 'redirect':
+                    self.send_response(302)
+                    self.send_header('Location', f'{api.base}/bot{TOKEN}/sendMessage')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return None
+                if method == 'getUpdates':
+                    result, api.updates = api.updates, []
+                    return self._answer(200, {'ok': True, 'result': result})
+                return self._answer(404, {'ok': False, 'description': 'Not Found'})
+
+            def _answer(self, code, obj):
+                body = json.dumps(obj).encode()
+                self.send_response(code)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.base = f'http://127.0.0.1:{self.server.server_address[1]}'
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class _Case(unittest.TestCase):
+    def setUp(self):
+        self.fake = FakeBotAPI()
+        self.addCleanup(self.fake.close)
+
+    def target(self, **cfg):
+        base = {'enabled': True, 'token': TOKEN, 'chat_ids': [1001, 1002], 'api_url': self.fake.base,
+                'commands': False}
+        base.update(cfg)
+        return tg.TelegramTarget('telegram', base)
+
+
+class TestHelpers(unittest.TestCase):
+
+    def test_token_and_chats(self):
+        self.assertTrue(tg.valid_token(TOKEN))
+        self.assertFalse(tg.valid_token('123:short'))
+        self.assertFalse(tg.valid_token(None))
+        self.assertEqual(tg.parse_chat_ids('1001, x, -1002;1001'), [1001, -1002])
+        self.assertEqual(tg.parse_chat_ids([5, '6', None]), [5, 6])
+        self.assertEqual(tg.parse_chat_ids(None), [])
+
+    def test_api_url(self):
+        self.assertTrue(tg.api_url_ok('https://api.telegram.org'))
+        self.assertTrue(tg.api_url_ok('http://127.0.0.1:10093'))
+        self.assertFalse(tg.api_url_ok('http://192.0.2.10:10093'))
+        self.assertFalse(tg.api_url_ok('ftp://127.0.0.1'))
+
+
+class TestTarget(_Case):
+
+    def test_problems(self):
+        self.assertEqual(self.target(token='').problem(), 'no valid bot token')
+        self.assertEqual(self.target(chat_ids=[]).problem(), 'no chat id')
+        self.assertEqual(self.target(api_url='http://192.0.2.10:10093').problem(), 'api_url must be https')
+        self.assertEqual(self.target().problem(), '')
+        self.assertFalse(self.target(token='').send('x'))
+
+    def test_send_to_all_chats(self):
+        self.assertTrue(self.target().send('PoPT MD1ABC started'))
+        self.assertEqual(self.fake.sent, [(1001, 'PoPT MD1ABC started'), (1002, 'PoPT MD1ABC started')])
+
+    def test_retry_without_double_send(self):
+        target = self.target()
+        self.fake.fail_chats = {1002}
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            self.assertFalse(target.send('alarm'))
+        self.assertNotIn(TOKEN, '\n'.join(logs.output))
+        self.assertIn('HTTP 429', '\n'.join(logs.output))
+        self.fake.fail_chats = set()
+        self.assertTrue(target.send('alarm'))
+        self.assertEqual(self.fake.sent, [(1001, 'alarm'), (1002, 'alarm')])
+
+    def test_wrong_token_error_has_no_token(self):
+        api = tg.TelegramAPI('999999:' + 'B' * 35, self.fake.base)
+        with self.assertRaises(RuntimeError) as ctx:
+            api.send_message(1001, 'x')
+        self.assertIn('401', str(ctx.exception))
+        self.assertNotIn('B' * 35, str(ctx.exception))
+
+    def test_no_redirect(self):
+        api = tg.TelegramAPI(TOKEN, self.fake.base)
+        with self.assertRaises(RuntimeError) as ctx:
+            api.call('redirect', {'chat_id': 1001, 'text': 'x'})
+        self.assertIn('302', str(ctx.exception))
+        self.assertEqual(self.fake.sent, [])
+
+    def test_unreachable(self):
+        api = tg.TelegramAPI(TOKEN, 'http://127.0.0.1:9', timeout=2)
+        with self.assertRaises(RuntimeError) as ctx:
+            api.send_message(1001, 'x')
+        self.assertNotIn(TOKEN, str(ctx.exception))
+
+    def test_long_text_cut(self):
+        self.target().send('x' * 5000)
+        self.assertEqual(len(self.fake.sent[0][1]), tg.MAX_MSG_LEN)
+
+
+class TestPoller(_Case):
+
+    def poller(self):
+        api = tg.TelegramAPI(TOKEN, self.fake.base)
+        return tg.TelegramPoller(api, [1001], lambda: 'Headless: running 00h05m, ports 1/1')
+
+    @staticmethod
+    def upd(uid, chat, text):
+        return {'update_id': uid, 'message': {'chat': {'id': chat}, 'text': text}}
+
+    def test_status_only_for_known_chat(self):
+        poller = self.poller()
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            poller.handle([self.upd(10, 1001, '/status'), self.upd(11, 6666, '/status'),
+                           self.upd(12, 6666, '/status'), self.upd(13, 1001, 'hello'),
+                           self.upd(14, 1001, '/status@popt_bot')])
+        self.assertEqual(self.fake.sent, [(1001, 'Headless: running 00h05m, ports 1/1')] * 2)
+        self.assertEqual(poller.ignored, 2)
+        self.assertEqual(len([x for x in logs.output if 'unknown chat' in x]), 1)      # rate limited
+        self.assertNotIn('/status', '\n'.join(logs.output))
+        self.assertEqual(poller._offset, 15)
+
+    def test_thread_polls(self):
+        self.fake.updates = [self.upd(20, 1001, '/status')]
+        poller = self.poller()
+        poller.start()
+        try:
+            for _ in range(100):
+                if self.fake.sent:
+                    break
+                threading.Event().wait(0.05)
+        finally:
+            poller.stop()
+        self.assertEqual(self.fake.sent[0][0], 1001)
+
+    def test_target_attach_starts_poller(self):
+        target = self.target(commands=True)
+        hub = mock.Mock()
+        hub.status_text.return_value = 'ok'
+        with mock.patch.object(tg.TelegramPoller, 'start') as start:
+            target.attach(hub)
+        start.assert_called_once()
+        target.close()
+        target = self.target(commands=True, token='')
+        target.attach(hub)
+        self.assertIsNone(target._poller)
+
+
+class _Cfg:
+    """ POPT_CFG stand-in: notify section only """
+    def __init__(self, notify_cfg=None):
+        from cfg.notify_cfg import normalize_notify_cfg
+        self.notify = normalize_notify_cfg(notify_cfg)
+        self.saved = 0
+
+    def get_notify_cfg(self):
+        from cfg.notify_cfg import normalize_notify_cfg
+        return normalize_notify_cfg(json.loads(json.dumps(self.notify)))
+
+    def set_notify_cfg(self, cfg):
+        from cfg.notify_cfg import normalize_notify_cfg
+        self.notify = normalize_notify_cfg(cfg)
+
+    def save_MAIN_CFG_to_file(self):
+        self.saved += 1
+
+
+class TestConsole(_Case):
+
+    def setUp(self):
+        super().setUp()
+        import core.console_notify as cn
+        self.cn = cn
+        for p in (mock.patch.object(cn, 'check_writable', return_value=''),
+                  mock.patch.object(cn, 'FileWatch', return_value=mock.Mock(not_written=mock.Mock(return_value=[])))):
+            p.start()
+            self.addCleanup(p.stop)
+        self.out = []
+
+    def test_setup_telegram(self):
+        cfg = _Cfg()
+        import io
+        rc = self.cn.run_notify_telegram(cfg, '1001,1002', from_stdin=True, stdin=io.StringIO(TOKEN + '\n'),
+                                         out=self.out.append)
+        self.assertEqual(rc, 0, self.out)
+        tcfg = cfg.notify['targets']['telegram']
+        self.assertEqual((tcfg['enabled'], tcfg['token'], tcfg['chat_ids'], tcfg['commands']),
+                         (True, TOKEN, [1001, 1002], True))
+        self.assertTrue(cfg.notify['enabled'])
+        self.assertEqual(cfg.saved, 1)
+        self.assertNotIn(TOKEN, '\n'.join(self.out))
+
+    def test_setup_rejects(self):
+        import io
+        cfg = _Cfg()
+        self.assertEqual(self.cn.run_notify_telegram(cfg, 'abc', from_stdin=True, stdin=io.StringIO(TOKEN + '\n'),
+                                                     out=self.out.append), 2)
+        self.assertEqual(self.cn.run_notify_telegram(cfg, '1001', from_stdin=True, stdin=io.StringIO('nope\n'),
+                                                     out=self.out.append), 2)
+        self.assertEqual(self.cn.run_notify_telegram(cfg, '1001', stdin=io.StringIO(''), out=self.out.append), 2)
+        self.assertEqual(cfg.saved, 0)
+        self.assertNotIn('telegram', cfg.notify['targets'])
+
+    def test_switch(self):
+        cfg = _Cfg()
+        self.assertEqual(self.cn.run_notify_switch(cfg, 'on', out=self.out.append), 0)
+        self.assertTrue(cfg.notify['enabled'])
+        self.assertEqual(self.cn.run_notify_switch(cfg, 'off', out=self.out.append), 0)
+        self.assertFalse(cfg.notify['enabled'])
+        self.assertEqual(self.cn.run_notify_switch(cfg, 'maybe', out=self.out.append), 2)
+
+    def test_notify_test_against_fake_api(self):
+        cfg = _Cfg({'enabled': True, 'targets': {'log': {'enabled': False},
+                                                 'telegram': {'enabled': True, 'token': TOKEN, 'chat_ids': [1001],
+                                                              'api_url': self.fake.base}}})
+        with mock.patch('core.notify.station_call', return_value='MD1ABC'), \
+                mock.patch('core.notify.lang', return_value='EN'):
+            rc = self.cn.run_notify_test(cfg, out=self.out.append, wait_s=5)
+        self.assertEqual(rc, 0, self.out)
+        self.assertEqual(self.fake.sent, [(1001, 'Test message from PoPT MD1ABC')])
+
+    def test_notify_test_reports_problem(self):
+        cfg = _Cfg({'enabled': True, 'targets': {'log': {'enabled': False},
+                                                 'telegram': {'enabled': True, 'token': '', 'chat_ids': [1001]}}})
+        rc = self.cn.run_notify_test(cfg, out=self.out.append, wait_s=5)
+        self.assertEqual(rc, 2)
+        self.assertIn('Target telegram: no valid bot token', self.out)
+
+    def test_args(self):
+        from PoPT import parse_args, has_console_tool
+        args = parse_args(['--notify-telegram', '1001', '--password-stdin'])
+        self.assertTrue(has_console_tool(args))
+        self.assertTrue(has_console_tool(parse_args(['--notify', 'off'])))
+        self.assertTrue(has_console_tool(parse_args(['--notify-test'])))
+        with self.assertRaises(SystemExit), mock.patch('sys.stderr'):
+            parse_args(['--notify', 'maybe'])
+
+
+class TestHubWithTelegram(_Case):
+
+    def test_hub_delivers_and_status_text(self):
+        from cfg.notify_cfg import getNew_notify_cfg
+        from core.notify.hub import NotifyHub
+        cfg = getNew_notify_cfg()
+        cfg['enabled'] = True
+        cfg['targets'] = {'log': {'enabled': False},
+                          'telegram': {'enabled': True, 'token': TOKEN, 'chat_ids': [1001], 'commands': False,
+                                       'api_url': self.fake.base}}
+        hub = NotifyHub(lambda: cfg, station_call=lambda: 'MD1ABC', status_fnc=lambda: 'running 00h01m')
+        hub._cfg = hub.cfg()
+        hub.publish('sysop_bell', 'Sysop bell on channel 3', detail='MD2XYZ: hi', key='3')
+        hub.process()
+        self.assertEqual(self.fake.sent, [(1001, 'Sysop bell on channel 3')])
+        self.assertEqual(hub.status_text(), 'PoPT MD1ABC running 00h01m')
+        hub.stop_targets()
+
+
+if __name__ == '__main__':
+    unittest.main()

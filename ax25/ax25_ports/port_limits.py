@@ -1,0 +1,24 @@
+"""
+Limits of the L2 port parameters (port_cfgs.<port>.parm_*): one source for the config schema
+(cfg/schema/ax25.py, SC2) and later checks. (min, max), both included. Tk-free.
+AX.25 2.2: N1 (PacLen) at most 256; k (MaxFrame) 7 with modulo 8, 63 with modulo 128 (EAX.25,
+AX25Conn.k_max clamps to what the link uses). KISS parameters are one byte (KISS spec).
+"""
+
+PORT_LIMITS = dict(
+    parm_PacLen=(30, 256),            # same lower limit as the port settings window
+    parm_MaxFrame=(1, 63),
+    parm_TXD=(0, 5000),               # ms, own TX delay for the RTT/T1 estimate
+    parm_digi_TXD_factor=(0, 20),     # digi wait = parm_TXD x factor (PRIO 38 D4)
+    parm_baud=(50, 1000000),          # baud for the timer estimate
+    parm_T2=(0, 60000),               # ms
+    parm_T3=(0, 86400),               # s
+    parm_N2=(1, 255),
+    parm_kiss_TXD=(0, 255),           # 10 ms units
+    parm_kiss_Pers=(0, 255),
+    parm_kiss_Slot=(0, 255),          # 10 ms units
+    parm_kiss_Tail=(0, 255),          # 10 ms units
+    parm_kiss_F_Duplex=(0, 1),
+    parm_kiss_channel=(0, 15),
+    parm_axip_fail=(0, 1000),
+)

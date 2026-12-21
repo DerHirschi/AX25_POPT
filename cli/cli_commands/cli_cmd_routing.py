@@ -70,7 +70,7 @@ class CliCmdRouting(CliModulBase):
         CliCmd('L4PARMS',  2, 'cmd_l4parms',  short='L4 / N- Parameters (Sysop: L4 <nr> <value>)', area='routing'),
         CliCmd('L3MHEARD', 2, 'cmd_l3heard',  short='L3 MHeard (heard NET/ROM nodes)', area='routing'),
         CliCmd('ROUTING',  5, 'cmd_routing',  short='Routing status / circuits / log (PoPT)', area='routing',
-               subs=('CHECK', 'AUTO', 'DEBUG', 'FLAP')),
+               subs=('CHECK', 'AUTO', 'DEBUG', 'FLAP', 'LOCKS')),
     )
 
     def __init__(self, cli_main):
@@ -406,6 +406,8 @@ class CliCmdRouting(CliModulBase):
                 return f'\r{ex}\r'
         if sub == 'FLAP':
             return '\r' + self._flap(engine, words[1:])
+        if sub.startswith('LOCK'):
+            return '\r' + self._locks(engine, words[1:])
         if sub.startswith('CIR'):
             return '\r' + self._circuits(engine)
         if sub.startswith('LOG'):
@@ -416,7 +418,15 @@ class CliCmdRouting(CliModulBase):
         return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
                 'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT|VERIFY|BACKOFF ON|OFF] | '
                 'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO [... | EXPORTLOCK|TRANSITLOCK ON|OFF] | DEBUG ... | '
-                'FLAP [hours]]\r')
+                'FLAP [hours] | LOCKS [call]]\r')
+
+    def _locks(self, engine, words: list) -> str:
+        """ROUTING LOCKS [call]: export/transit/route locks (PRIO 10), read only, for everybody."""
+        call = norm_call(words[0]) if words else ''
+        with read_lock(engine.db, 'cli', CLI_WAIT):
+            locks = engine.cli_locks()
+            is_link = any(getattr(p, 'call', '') == call for p in engine.db.peers) if call else None
+        return cli_view.show_locks(locks, call, is_link=is_link)
 
     def _flap(self, engine, words: list) -> str:
         """ROUTING FLAP [1..24]: nodes that flapped in the last hours (memory, no file I/O)."""

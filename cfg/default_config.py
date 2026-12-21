@@ -42,6 +42,7 @@ def getNew_port_cfg():
         parm_PortParm = ('', 0),    # (IP, Port) | (Serial-Device, Baud)
 
         parm_TXD = 400,  # TX Delay for RTT Calculation  !! Need to be high on AXIP for T1 calculation
+        parm_digi_TXD_factor = 4,   # digi waits parm_TXD x factor after RX before digipeating (PRIO 38 D4)
         # Serial Device Parameter
         parm_serial_rts        = True,
         parm_serial_dtr        = True,
@@ -88,6 +89,24 @@ def getNew_port_cfg():
         # Managed program behind a KISSTCP port ("Direwolf-Port"): instance name in
         # the 'ext_process' config, '' = none (core/ext_process/port_link.py)
         parm_ext_instance = '',
+        # TNC2 emulator (port type TNC2-EMU): ax25/ax25_ports/tnc_emu/config.py
+        parm_tnc2emu = {},
+        # INTERN port pair (port type INTERN, no radio): number of the other port, -1 = none (T11)
+        parm_intern_peer = -1,
+        # EAX.25 (modulo 128), ax25/ax25_l3/eax_config.py: 'off' | 'accept' | 'try' | 'only'
+        parm_eax_mode           = 'accept',
+        parm_eax_maxframe       = 32,       # window at modulo 128, 1..63
+        parm_eax_fallback_tries = 2,        # 'try': SABME tries before SABM
+        parm_eax_dm_fallback    = True,     # 'try': DM on SABME -> SABM at once
+        parm_eax_burst_max_s    = 10.0,     # longest I-frame block on air, seconds
+        parm_eax_xid            = True,     # own XID after UA on links set up with SABME
+        # DAMA slave (PLAN_PROTOKOLL P7, ax25/ax25_ports/dama_slave.py; N21: off by default)
+        parm_dama_slave_mode    = 'off',    # 'off' / 'fixed' (only parm_dama_masters) / 'auto'
+        parm_dama_masters       = [],       # calls with SSID, first = preferred
+        parm_dama_min_frames    = 3,        # a master needs this many DAMA frames ...
+        parm_dama_window_s      = 60.0,     # ... within this time (and must have answered us)
+        parm_dama_lost_s        = 120.0,    # no frame for this long: back to CSMA / next master
+        parm_dama_back_s        = 300.0,    # back to a more preferred master after this time
     )
 
 #######################################
@@ -151,6 +170,9 @@ def getNew_BBS_FWD_cfg():
         t_o_next_conn   = 5,        # Timeout Minutes,
         t_o_increment   = True,     # Increment Timeout after Fail attempt  # TODO GUI / Check Function
         fwd_in_l4       = False,    # Accept the incoming forward of this partner over a NET/ROM L4 circuit
+        sf_pw_type      = 'OFF',    # S&F password (OFF/BAYCOM/MD5, OpenBCM SFPWTYPE); password = BBS password in the UserDB
+        l4_hint_sent    = False,    # sysop got the one-time note 'reachable over NET/ROM, fwd_in_l4 off' (BBS-42)
+        fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD
@@ -488,12 +510,15 @@ def getNew_digi_cfg():
         # Managed-DIGI Parameter #######################################################
         short_via_calls=True,   # Short VIA Call in AX25 Address
         UI_short_via=True,      # UI-Frames Short VIA Call in AX25 Address
-        max_buff=10,            # bytes till RNR
+        max_buff=10,            # bytes till RNR, only with rnr_frames_factor 0 (before PRIO 38 D4)
+        rnr_frames_factor=2,    # RNR when more than factor x MaxFrame frames wait; 0 = max_buff bytes
+        digi_dm_on_fail=True,   # DM to the caller when the onward link fails (S10)
         max_n2=4,               # N2 till RNR
         last_rx_fail_sec=60,    # sec fail when no SABM and Init state
         digi_ssid_port=True,    # DIGI SSID = TX-Port
         # OR
         digi_auto_port=True,    # Get TX-Port fm MH-List
+        max_vias=8,             # AX.25: at most 8 digis in the path; frames with more are not digipeated
     )
 
 #######################################
@@ -551,6 +576,13 @@ def getNew_mcast_channel_cfg(channel_id: int):
         ch_members=[],
         ch_rx_feed=False,               # feed own station/RX-Echo into the channel (DEV-Multicast M3)
     )
+#####################################################
+# Shutdown (DEV-Core PRIO 34, core/shutdown_disconnect.py reads it, clamps 0..120)
+def getNew_shutdown_cfg():
+    return dict(
+        disconnect_timeout=10,          # s: soft disconnect of all links, then hard; 0 = hard at once
+    )
+
 #####################################################
 # 1Wire
 def getNew_1wire_cfg():

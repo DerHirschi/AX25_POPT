@@ -31,6 +31,8 @@ from core.security.config import normalize_security_cfg, proxy_net_wide, PRIVATE
 from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
 from core.security.login_guard import LoginGuard
+from core.security.notices import Notices
+from core.security import setup_check
 from core.security.rules import build_rules, rules_for
 from core.security.store import SecurityStore, write_json_atomic, read_json
 from core.security.traffic import TrafficMonitor
@@ -45,6 +47,11 @@ HOURS_KEPT = 48             # hour statistics kept in memory (older ones: archiv
 SAVE_DELAY = 2.0            # debounce of bans.json / call_bans.json
 SNAPSHOT_EVENTS = 300
 SNAPSHOT_AUDIT = 100
+SNAPSHOT_NOTICES = 200
+NOTICE_PRUNE_SEC = 3600
+NULL_STATE = {'enabled': False, 'level': 'none', 'notices_open': 0, 'notices_alarm': 0, 'bans': 0, 'generation': 0}
+SETUP_CHECK_SEC = 3600       # setup check (C3) once an hour
+SETUP_FIRST_SEC = 60         # the first one a minute after start (partner addresses resolved by then)
 LIVE_AUDIT = 500
 AUDIT_MAX_DETAIL = 16           # detail keys per audit record
 AUDIT_MAX_VALUE = 200           # characters per detail value
@@ -97,6 +104,11 @@ class SecurityEngine:
         self._actions = deque(maxlen=LIVE_ACTIONS)
         self._audit = deque(maxlen=LIVE_AUDIT)
         self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
+        self.notices = Notices(clock, keep_days=self._cfg['notice_keep_days'])   # Security Center C2
+        self._notice_pruned = 0.0
+        self._checks = {}                        # name -> fnc() -> [hint]: checks of other areas (C3)
+        self._checked = None                     # time of the last setup check
+        self._first_tick = None
         self._windows = OrderedDict()       # (rule_id, ip, service or '') -> deque of timestamps
         self._alerted = {}                  # (rule_id, ip, service or '') -> ts of the last alert
         self._flood_last = {}               # (ip, service) -> ts of the last flood event
@@ -137,6 +149,8 @@ class SecurityEngine:
         self.bans.set_params(cfg)
         self.rules = build_rules(cfg['rules'])
         self.store.retention_days = cfg['retention_days']
+        if hasattr(self, 'notices'):
+            self.notices.keep_days = cfg['notice_keep_days']
         self.f2b.set_enabled(cfg['f2b_log'])
         whitelists = {}
         for service, ent in cfg['whitelist'].items():
@@ -247,6 +261,79 @@ class SecurityEngine:
         except Exception as ex:          # never break the caller (web handler, CLI)
             self.errors += 1
             logger.error(f'Security: audit failed: {ex!r}')
+
+    def notice(self, area: str, kind: str, text: str = '', text_key: str = '', args=None, severity: str = 'warn',
+               ref: str = '', key: str = '') -> int:
+        """ Notice for the sysop that stays until acknowledged (C2); also while the system is off.
+            Never pass secrets. Returns the id (0 on error). Never raises. """
+        try:
+            nid = self.notices.add(area, kind, text, text_key, args, severity, ref, key)
+            logger.info(f'Security notice: {area} {kind} ({severity})')
+            return nid
+        except Exception as ex:
+            self.errors += 1
+            logger.error(f'Security: notice failed: {ex!r}')
+            return 0
+
+    def state(self) -> dict:
+        """ Cheap state for status icons (DEV-GUI PRIO 36): any thread, no list copies, never raises.
+            level: 'off' (switched off), 'alarm' (open alarm notice), 'warn' (other open notice), 'ok'.
+            generation changes with every notice change: poll it, redraw only when it changed. """
+        try:
+            open_n, alarm_n = self.notices.open_counts()
+            if not self._cfg['enabled']:
+                level = 'off'
+            elif alarm_n:
+                level = 'alarm'
+            elif open_n:
+                level = 'warn'
+            else:
+                level = 'ok'
+            return {'enabled': bool(self._cfg['enabled']), 'level': level, 'notices_open': open_n,
+                    'notices_alarm': alarm_n, 'bans': len(self.bans), 'generation': self.notices.generation}
+        except Exception as ex:
+            self.errors += 1
+            logger.error(f'Security: state failed: {ex!r}')
+            return dict(NULL_STATE)
+
+    def is_active(self) -> bool:
+        return bool(self._cfg['enabled'])
+
+    # ------------------------------------------------------------------ setup check (C3)
+    def register_check(self, name: str, fnc):
+        """ Check of another area: fnc() -> [setup_check.hint(...)], quick, runs in the worker thread. """
+        self._checks[str(name)] = fnc
+
+    def run_checks(self) -> int:
+        """ Run all setup checks: hints become notices (area 'setup'), hints no longer found are done.
+            Returns the number of hints. Never raises. """
+        now = self._clock()
+        self._checked = now
+        hints = []
+        for fnc in setup_check.CHECKS:
+            try:
+                hints += fnc(self, now)
+            except Exception as ex:
+                self.errors += 1
+                logger.error(f'Security: setup check {fnc.__name__} failed: {ex!r}')
+        for name, fnc in list(self._checks.items()):
+            try:
+                hints += list(fnc() or [])
+            except Exception as ex:
+                self.errors += 1
+                logger.error(f'Security: setup check {name!r} failed: {ex!r}')
+        keys = []
+        for h in hints:
+            try:
+                key = f"setup|{h['check']}|{h.get('obj', '')}"
+                self.notices.add('setup', h['check'], h.get('text', ''), h.get('text_key', ''), h.get('args'),
+                                 h.get('severity', 'warn'), h.get('ref', ''), key)
+                keys.append(key[:200])
+            except (KeyError, TypeError) as ex:
+                self.errors += 1
+                logger.error(f'Security: bad setup hint {str(h)[:80]!r}: {ex!r}')
+        self.notices.close_missing('setup', keys, who='setup check')
+        return len(keys)
 
     def login_wait(self, service: str, call: str) -> float:
         """ Seconds the login of `call` on `service` has to wait (0.0 = check the attempt now). Logins
@@ -497,6 +584,9 @@ class SecurityEngine:
         self._hour['alerts'] += 1
         self._svc_count(service, port_id, ts, alert=True)
         self.store.put('actions', dict(alert, action='alert'))
+        self.notices.add('security', 'alert', text=reason, text_key='sec_ntc_alert',
+                         args={'rule': rule.rule_id, 'ip': ip, 'service': service, 'protected': protected},
+                         severity='warn', ref=f'ip:{ip}', key=f'alert|{rule.rule_id}|{ip}')
         logger.info(f"Security: alert {rule.rule_id} for {ip}{' (protected)' if protected else ''}: {reason}")
         for fnc in list(self._alert_callbacks):
             try:
@@ -561,6 +651,11 @@ class SecurityEngine:
             self._actions.append({'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
             self.store.put('actions', {'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
         self._flush_minute()
+        if self._first_tick is None:
+            self._first_tick = now
+        if (self._checked is None and now - self._first_tick >= SETUP_FIRST_SEC) or \
+                (self._checked is not None and now - self._checked >= SETUP_CHECK_SEC):
+            self.run_checks()
         if hour_floor(now) != self._hour['t']:
             self._close_hour()
         self._save()
@@ -599,6 +694,18 @@ class SecurityEngine:
             if self.store.save_bans(self.bans.to_dict()):
                 self.bans.dirty = False
             self._last_save = now
+        if now - self._notice_pruned >= NOTICE_PRUNE_SEC:
+            self._notice_pruned = now
+            self.notices.prune()
+        if self.notices.dirty or force:
+            try:
+                os.makedirs(self.store.path, exist_ok=True)
+                write_json_atomic(os.path.join(self.store.path, 'notices.json'), self.notices.to_dict())
+                self.notices.dirty = False
+            except OSError as ex:
+                self.errors += 1
+                logger.error(f'Security: saving notices.json failed: {ex}')
+            self._last_save = now
         if self.calls.dirty or force:
             try:
                 os.makedirs(self.store.path, exist_ok=True)
@@ -611,6 +718,7 @@ class SecurityEngine:
     def _load(self):
         self.bans.load_dict(self.store.load_bans())
         self.calls.load_meta(read_json(os.path.join(self.store.path, 'call_bans.json'), {}) or {})
+        self.notices.load_dict(read_json(os.path.join(self.store.path, 'notices.json'), {}) or {})
 
     # ================================================================== admin (any thread)
     def ban(self, target, duration=None, reason='', source='manual', note='', service=''):
@@ -684,6 +792,7 @@ class SecurityEngine:
                 'dropped': self.dropped_events + self.store.dropped,
                 'f2b_log': self.f2b.enabled,
                 'per_service': self._per_service(now, bans),
+                'notices_open': self.notices.count('open'),
             },
             'bans': bans[:SNAPSHOT_BANS],
             'calls': self.calls.list(),
@@ -692,6 +801,7 @@ class SecurityEngine:
             'actions': list(self._actions)[-100:],
             'audit': list(self._audit)[-SNAPSHOT_AUDIT:],
             'login_waits': self.logins.waiting()[:100],
+            'notices': self.notices.list(limit=SNAPSHOT_NOTICES),
             'hours': [dict(h, events=dict(h['events'])) for h in hours],
             'traffic': self.traffic.snapshot(),
             'services': [dict(v, service=k[0], port_id=k[1]) for k, v in list(self._services.items())],

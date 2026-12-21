@@ -1,0 +1,5 @@
+# PoPT-Converse-Hilfe (noti, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short melden, wenn bestimmte Nutzer kommen
+@syntax /notify [+name -name ...]
++name meldet An- und Abmeldung, -name nicht mehr, ohne Angabe: die
+Liste.

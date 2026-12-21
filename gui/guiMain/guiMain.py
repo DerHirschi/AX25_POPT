@@ -18,6 +18,8 @@ from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
 from gui.guiSplash import SplashController, StartSplash
+from gui.popt_logo import logo_image, ICON_SIZE
+from gui.guiNewConnWin import trim_conn_history
 from gui.guiMain.guiMain_ViewMode import ViewMode
 from gui.guiMain.guiMain_AlarmMixin import GuiAlarmMixin
 from gui.guiMain.mon_color_model import MonitorColors, CFG_KEY as MON_COLORS_CFG_KEY
@@ -39,6 +41,15 @@ from sound.popt_sound import SOUND
 from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 
+
+
+def _has_shutdown_disconnect() -> bool:
+    """ True when the core ends connections itself at exit (ShutdownStep 'disconnect_all', PRIO 34). """
+    try:
+        import importlib.util
+        return importlib.util.find_spec('core.shutdown_disconnect') is not None
+    except (ImportError, ValueError):
+        return False
 
 
 class PoPT_GUI_Main(GuiAlarmMixin):
@@ -109,7 +120,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             # .ico is not supported on every platform (Linux): expected, popt.png follows
             logger.debug(self._logTag + f"favicon.ico not loaded ({ex}), using popt.png")
             try:
-                self.main_win.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                icon = logo_image(self.main_win, ICON_SIZE)     # PRIO 33: small cached logo (not 1024 px)
+                if icon is None:
+                    raise OSError('no logo file')
+                self.main_win.iconphoto(False, icon)
             except Exception as ex:
                 logger.warning(self._logTag + f"Couldn't load popt.png: {ex}")
         self.main_win.protocol("WM_DELETE_WINDOW", self._destroy_win)
@@ -286,10 +300,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._side_pw.add(tabbedF_lower_frame, weight=1)
         # ================================================
         # tabbed Frame
-        self.BwPlot             = BwPlotFrame(self, self.main_win)
-        self.Pacman             = LiveConnPath(self, self.main_win)
-        self.tabbed_sideFrame   = SideTabbedFrame(self, tabbedF_upper_frame, path_frame=self.Pacman)
-        self.tabbed_sideFrame2  = SideTabbedFrame(self, tabbedF_lower_frame, plot_frame=self.BwPlot)
+        # B11 (PRIO 30): both plot frames are children of their side notebook, not of the main window
+        self.tabbed_sideFrame   = SideTabbedFrame(self, tabbedF_upper_frame,
+                                                  path_frame=lambda nb: LiveConnPath(self, nb))
+        self.Pacman             = self.tabbed_sideFrame.side_plot
+        self.tabbed_sideFrame2  = SideTabbedFrame(self, tabbedF_lower_frame,
+                                                  plot_frame=lambda nb: BwPlotFrame(self, nb))
+        self.BwPlot             = self.tabbed_sideFrame2.side_plot
 
         ######################################################################
         # GUI Utility Stuff
@@ -361,14 +378,20 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         if self._quit:
             return
         self.set_port_blocking(1)
-        self._popt_handler.connection_manager.disco_all_Conn()
+        # PRIO 34: no disconnect here - close_popt() runs the shutdown step 'disconnect_all'
+        # (soft disconnect within the time limit, then hard); the exit splash shows its progress.
+        # Only a core without that step (before DEV-Core 43fbbbb2) still gets the old hard disconnect.
+        legacy_disco = not _has_shutdown_disconnect()
+        if legacy_disco:
+            self._popt_handler.connection_manager.disco_all_Conn()
         self._quit = True
         self._GuiTasker.quit = True
         self._splash_exit_start()               # GUI-71, never raises
         self._popt_handler.close_sound_PH()
         self.add_thread_gc(SOUND.get_sound_thread())
         self.monFrame.sysMsg_to_monitor_task(self._getTabStr('mon_end_msg1'))
-        self._popt_handler.connection_manager.disco_all_Conn()
+        if legacy_disco:
+            self._popt_handler.connection_manager.disco_all_Conn()
         """"""
         self.toplevel_manager.destroy_win()
         """"""
@@ -415,7 +438,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             pass
         guiCfg['gui_parm_channel_index']    = int(self.channel_index)
         guiCfg['gui_parm_text_size']        = int(self.text_size)
-        guiCfg['gui_parm_connect_history']  = dict(self.connect_history)
+        guiCfg['gui_parm_connect_history']  = trim_conn_history(dict(self.connect_history))   # cleanup 13g
         # guiCfg['gui_cfg_locator'] = str(self.own_loc)
         # guiCfg['gui_cfg_qth'] = str(self.own_qth)
         POPT_CFG.save_guiPARM_main(guiCfg)

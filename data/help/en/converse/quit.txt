@@ -1,0 +1,5 @@
+# PoPT converse help (quit, en) - /help in the converse, lines <= 79 chars
+@short leave the converse (also /bye, /exit)
+@syntax /quit [text]
+The others see the text as reason. Then you are back at the prompt
+of the station.

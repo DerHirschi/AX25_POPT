@@ -16,7 +16,7 @@ set_auth_password() (plain text in the UserDB, like the GUI today).
 
 Today the PRP password is also the SYS password of the CLI (one field, auth_password).
 N50 separates them (DEV-PRP with N43 f): SYS then goes through
-rights_manager.set_sys_password(). Until it exists, --for sys refuses with a hint.
+rights_manager.set_sys_login_password(). Until it exists, --for sys refuses with a hint.
 
 Runs instead of the start and exits; stop PoPT first (a running PoPT writes its own
 UserDB back). No Tk dependency, stdlib only (Python >= 3.8).
@@ -38,7 +38,7 @@ TARGET_PRP    = 'prp'
 TARGET_SYS    = 'sys'
 TARGET_TELNET = 'telnet'
 TARGETS       = (TARGET_PRP, TARGET_SYS, TARGET_TELNET)
-SYS_SETTER    = 'set_sys_password'      # DEV-PRP N50: (call_str, password) -> '' or error text
+SYS_SETTER    = 'set_sys_login_password'    # DEV-PRP N50: (call_str, password) -> '' or error text
 
 PRP_MIN_LEN   = 8           # the PRP login can be attacked offline over the air: long passwords
 PW_MAX_LEN    = 128

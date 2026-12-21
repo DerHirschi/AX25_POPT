@@ -39,7 +39,7 @@ class TestLocalSpeech(unittest.TestCase):
     def _which(self, *available):
         return lambda prog: f'/bin/{prog}' if prog in available else None
 
-    def _speak(self, platform, available, text='Hallo DL1ABC', lang='de'):
+    def _speak(self, platform, available, text='Hallo MD1ABC', lang='de'):
         sp = LocalSpeech(platform=platform)
         with mock.patch.object(speech_mod.shutil, 'which', self._which(*available)), \
                 mock.patch.object(speech_mod.subprocess, 'Popen', self._popen):
@@ -63,7 +63,7 @@ class TestLocalSpeech(unittest.TestCase):
         self._speak('win32', ('powershell',))
         self.assertEqual(self.procs[1].argv[0], '/bin/powershell')
         self.assertIn('System.Speech', self.procs[1].argv[-1])
-        self.assertEqual(self.procs[1].stdin.data, b'Hallo DL1ABC')
+        self.assertEqual(self.procs[1].stdin.data, b'Hallo MD1ABC')
 
     def test_text_cleaned_and_capped(self):
         self._speak('linux', ('espeak-ng',), text='a\r\nb\t' + 'x' * 900, lang='d;e')
@@ -90,6 +90,43 @@ class TestLocalSpeech(unittest.TestCase):
         with mock.patch.object(speech_mod.shutil, 'which', self._which('espeak-ng', 'espeak')), \
                 mock.patch.object(speech_mod.subprocess, 'Popen', popen):
             self.assertIsNotNone(sp.speak('a', 'en'))
+        self.assertEqual(self.procs[0].argv[0], '/bin/espeak')
+
+    def test_stdin_error_reaps_process(self):
+        """ F4: started, but writing the text fails -> the process is ended and reaped, next voice used """
+        started = []
+
+        class _BadStdin(_Stdin):
+            def write(self, b):
+                raise BrokenPipeError('gone')
+
+        class _DyingProc(_Proc):
+            def __init__(self, argv, **kwargs):
+                super().__init__(argv, **kwargs)
+                self.stdin, self.returncode, self.calls = _BadStdin(), None, []
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.calls.append('terminate')
+                self.returncode = -15
+
+            def wait(self, timeout=None):
+                self.calls.append('wait')
+                return self.returncode
+
+        def popen(argv, **kwargs):
+            if 'espeak-ng' in argv[0]:
+                p = _DyingProc(argv, **kwargs)
+                started.append(p)
+                return p
+            return self._popen(argv, **kwargs)
+        sp = LocalSpeech(platform='linux')
+        with mock.patch.object(speech_mod.shutil, 'which', self._which('espeak-ng', 'espeak')), \
+                mock.patch.object(speech_mod.subprocess, 'Popen', popen):
+            self.assertIsNotNone(sp.speak('a', 'en'))
+        self.assertEqual(started[0].calls, ['terminate', 'wait'])
         self.assertEqual(self.procs[0].argv[0], '/bin/espeak')
 
     def test_empty_text(self):

@@ -277,6 +277,16 @@ class Kiss:
             self._duplex_frame,
         ])
 
+    def access_frames(self, pers: int, slot: int) -> bytes:
+        """ persistence and slot time only (DAMA slave, PLAN_PROTOKOLL P7d: 255/0 while a master is active,
+            the port values again afterwards). b'' when the port does not set TNC parameters. """
+        if not self.set_param:
+            return b''
+        return b''.join([
+            KISS_PERS(self._tnc_ch) + self._escape(bytes([max(0, min(255, int(pers)))])) + FEND,
+            KISS_SLOT(self._tnc_ch) + self._escape(bytes([max(0, min(255, int(slot)))])) + FEND,
+        ])
+
     def set_all_parameter_ax25kernel(self):
         if not self.set_param:
             logger.info(f"Kiss: Set TNC-Parameter disabled !")

@@ -182,11 +182,12 @@ def rx_root(cfg: dict) -> str:
 
 def decide_rx(cfg: dict, call: str, size=None, other_calls=()):
     """
-    (True, '') or (False, reason).
+    (True, '') or (False, reason), or (None, '') for 'ask' when a front end can answer (ft_ask.available();
+    deny list and size are checked before, a call of rx_allow_calls is accepted at once and never asked).
+    Without a front end 'ask' is rx_policy_headless.
     call:        trusted call of the peer (peer_calls), '' = unknown
     size:        announced bytes, None if not known yet
     other_calls: further calls of the peer (checked against the deny list only)
-    'ask' falls back to rx_policy_headless until an accept dialog exists (step S6).
     """
     trusted = base_call(call)
     if not cfg.get('rx_enabled', True):
@@ -195,7 +196,23 @@ def decide_rx(cfg: dict, call: str, size=None, other_calls=()):
     for c in (call,) + tuple(other_calls or ()):
         if base_call(c) and base_call(c) in deny:
             return False, REASON_DENIED
+    if size is not None:
+        max_kb = int(cfg.get('rx_max_size_kb', 0) or 0)
+        if size < 0 or (max_kb and size > max_kb * 1024):
+            return False, REASON_SIZE
     policy = cfg.get('rx_policy', 'ask')
+    if policy == 'ask':
+        if trusted and trusted in cfg.get('rx_allow_calls', []):
+            return True, ''             # known station: as before S6, no question (R22c MUSS-1)
+        from ax25.ax25_ft import ft_ask
+        if ft_ask.available():
+            return None, ''
+        policy = cfg.get('rx_policy_headless', 'known')
+    return headless_decision(policy, trusted, cfg)
+
+
+def headless_decision(policy: str, trusted: str, cfg: dict):
+    """ (accept, reason) of a policy without asking ('ask' counts as rx_policy_headless) """
     if policy == 'ask':
         policy = cfg.get('rx_policy_headless', 'known')
     if policy == 'never':
@@ -203,10 +220,6 @@ def decide_rx(cfg: dict, call: str, size=None, other_calls=()):
     if policy != 'always':          # 'known' and anything unknown
         if not trusted or trusted not in cfg.get('rx_allow_calls', []):
             return False, REASON_DENIED
-    if size is not None:
-        max_kb = int(cfg.get('rx_max_size_kb', 0) or 0)
-        if size < 0 or (max_kb and size > max_kb * 1024):
-            return False, REASON_SIZE
     return True, ''
 
 
@@ -338,11 +351,15 @@ class RxFile:
         return ''
 
     # -- life cycle
+    def target_root(self) -> str:
+        """ the folder the file goes to ('' = none); share_upload.UploadRxFile: the quarantine """
+        return rx_root(self._cfg)
+
     def open(self) -> str:
         """ '' when open, else a reason for the peer """
         if self.size is not None and (self.size < 0 or (self.max_bytes and self.size > self.max_bytes)):
             return REASON_SIZE
-        self.root = rx_root(self._cfg)
+        self.root = self.target_root()
         if not self.root:
             return REASON_STORE
         cleanup_parts(self.root, self._cfg)

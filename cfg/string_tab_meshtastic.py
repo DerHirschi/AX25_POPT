@@ -22,6 +22,9 @@ _DE_EN = {
     'mesh_channel_index': ('Kanal-Index', 'Channel index'),
     'mesh_hop_limit': ('Hop-Limit', 'Hop limit'),
     'mesh_ax25_portnum': ('AX.25 senden als:', 'Send AX.25 as:'),
+    'mesh_driver': ('Treiber:', 'Driver:'),
+    'mesh_driver_library': ('Python-Paket meshtastic', 'Python package meshtastic'),
+    'mesh_driver_builtin': ('PoPT (eingebaut, Test)', 'PoPT (built-in, test)'),
     'mesh_portnum_private': ('PRIVATE_APP (empfohlen)', 'PRIVATE_APP (recommended)'),
     'mesh_portnum_text': ('TEXT_MESSAGE_APP (mit Hülle)', 'TEXT_MESSAGE_APP (with envelope)'),
     'mesh_tx_gap': ('Abstand zwischen Paketen (s)', 'Gap between packets (s)'),
@@ -58,10 +61,10 @@ _DE_EN = {
                         'On 868 MHz no amateur radio rules apply; ham mode only on amateur radio frequencies.'),
     'mesh_no_library': ("Python-Paket 'meshtastic' ist nicht installiert (optional, GPL-3.0, nicht mitgeliefert). "
                         'Der Port startet erst nach der Installation. Installieren (PoPT danach neu starten):\n{}\n'
-                        'Anleitung: {}',
+                        'Anleitung: {}\nOder oben den Treiber „PoPT (eingebaut)“ wählen, der braucht kein Paket.',
                         "Python package 'meshtastic' is not installed (optional, GPL-3.0, not bundled). "
                         'The port starts only after it is installed. Install it (then restart PoPT):\n{}\n'
-                        'Guide: {}'),
+                        'Guide: {}\nOr choose the driver "PoPT (built-in)" above, it needs no package.'),
     'mesh_status': ('Zustand: {}  ·  Knoten: {}  ·  RX {} / TX {}  ·  verworfen RX {} / TX {}',
                     'State: {}  ·  node: {}  ·  RX {} / TX {}  ·  dropped RX {} / TX {}'),
     'mesh_status_off': ('Port läuft nicht.', 'Port is not running.'),

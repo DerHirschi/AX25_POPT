@@ -18,6 +18,13 @@ CLI_ROUTING_CMDS = ['NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3M
 CLI_IP_CMDS = ['IPROUTE', 'ARP', 'IPADDR', 'PING', 'KERNELIF', 'IPSTAT']
 # User right (User-DB / right levels): routing changes in the NODE CLI without SYS login
 CLI_RIGHT_ROUTING_SYSOP = 'routing_sysop'
+CLI_RIGHT_MESH_CONSOLE = 'mesh_console'   # MESH sysop command without SYS login (KOORDINATION, MESHTASTIC>CLI-1)
+# Sysop commands that are never in a right level: SYS login, or the named right ('' = SYS login only)
+CLI_SYSOP_ONLY_CMDS = {
+    'MESH':    CLI_RIGHT_MESH_CONSOLE,      # DEV-Meshtastic
+    'EXTPROC': '',                          # DEV-Direwolf, external programs (DIREWOLF>CLI-1)
+    'WEBUSER': '',                          # BBS web accounts (PLAN_WEB W2, B-0230)
+}
 CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines of one frame run (flood guard)
 # Security system (cli_cmd_security.py): shows IP addresses of other users -> after the SYS login
 # (right level 'basic': with_login), or with the user right 'security_sysop'
@@ -200,6 +207,7 @@ CLI_DEF_CMD_BOX = ['QUIT',
                               'BELL',
                               'FWDINFO',
                               'ALTER',
+                              'WEBCODE',
                               'INFO',
                               'LINFO',
                               'NEWS',
@@ -331,6 +339,8 @@ CLI_GUEST_CMDS = [
     # mailbox like FBB: read and send (KOORDINATION>RECHTE-6); no K/KM/MR; ALTER (password) only after the
     # L18 fix (first password only with a proven call) - until then the sysop sets it
     'LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB',
+    # confirm the own BBS-Web registration by radio (DEV-Web B-0230; refused over Telnet without password)
+    'WEBCODE',
     # own session and own profile (R2a-2)
     'LANG', 'UMLAUT', 'ENCODER', 'OP', 'NAME', 'QTH', 'LOC', 'ZIP',
     'GAME', 'POKER',
@@ -357,4 +367,5 @@ CLI_RIGHTS_MIGRATION = (
     (3, 'no_login', ['CONVERS']),   # TNN converse host link (DEV-Converse V2b, user decision N27)
     (4, 'no_login', ['ALTER']),     # BBS login password A PW / A LO (DEV-BBS, PRIO 19, KOORDINATION>BBS-28)
     (5, 'no_login', ['FS']),
+    (6, 'no_login', ['WEBCODE']),  # BBS-Web registration by radio (DEV-BBS for DEV-Web, B-0230)
 )

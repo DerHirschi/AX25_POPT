@@ -10,10 +10,12 @@ from cfg.default_config import getNew_port_cfg
 from cfg.popt_config import Main_CFG
 from cfg.string_tab_config import _DE_EN, _TR_CONFIG
 from cfg_tmpdir import TmpDataDirMixin
+from core.ext_process.direwolf_conf import new_gen
 
 DW = dict(name='dw1', profile='direwolf', exe='/opt/dw/direwolf', conf='/home/md1abc/.popt/dw1.conf',
           extra_args=['-q', 'd'], kiss_port=10093, autostart=True, restart=True, ready_timeout=10.0,
-          restart_backoff=[5.0, 10.0, 30.0, 60.0], restart_max=5, restart_window=600.0, stop_timeout=5.0)
+          restart_backoff=[5.0, 10.0, 30.0, 60.0], restart_max=5, restart_window=600.0, stop_timeout=5.0,
+          conf_mode='own', gen=new_gen())
 
 
 class ExtProcessCfgTest(TmpDataDirMixin, unittest.TestCase):

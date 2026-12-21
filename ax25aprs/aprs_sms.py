@@ -13,6 +13,27 @@ from classes.CLbuffers import LockedDict
 from fnc.str_fnc import zeilenumbruch_lines, convert_umlaute_to_ascii
 
 
+def clean_tx_path(path) -> list:
+    """ path for sending (PRIO 32 S3): without '*' (it would set the H-bit, the digi would not repeat),
+    without TCPIP/TCPXX and without q-constructs plus the IGate/server call that follows them """
+    out = []
+    skip_next = False
+    for elm in path or []:
+        call = str(elm or '').strip().replace('*', '')
+        if not call:
+            continue
+        if skip_next:
+            skip_next = False
+            continue
+        if len(call) == 3 and call.startswith('qA'):
+            skip_next = True
+            continue
+        if call.upper() in ('TCPIP', 'TCPXX'):
+            continue
+        out.append(call)
+    return out
+
+
 class APRSsms:
     def __init__(self, aprs_main, port_handler):
         logger.info("APRS-SMS: Init")
@@ -236,6 +257,7 @@ class APRSsms:
         return False
 
     def send_pn_msg(self, pack, msg, with_ack=False, digi=False):
+        pack['path'] = clean_tx_path(pack.get('path', []))
         msg = convert_umlaute_to_ascii(msg)
         msg = zeilenumbruch_lines(msg, max_zeichen=67)
         msg_list = msg.split('\n')
@@ -326,7 +348,7 @@ class APRSsms:
             pack        = dict(pack_to_resp)
             from_call   = pack.get('addresse', '')
             to_call     = pack.get('from', '')
-            path        = pack.get('path', [])
+            path        = clean_tx_path(pack.get('path', []))
             for call in list(path):
                 if call.startswith('WIDE'):
                     path.remove(call)

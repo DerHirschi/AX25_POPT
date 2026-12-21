@@ -57,16 +57,16 @@ class CliCmdInfos(CliModulBase):
     # ================================================
     # INFO
     def cmd_i(self):
-        ret = self._cliMain.load_fm_file(self._cliMain.stat_cfg_index_call + '.itx')
+        ret = self._cliMain.load_station_text('itx')
         return ret.replace('\n', '\r')
     # ================================================
     # LINFO
     def cmd_li(self):
-        ret = self._cliMain.load_fm_file(self._cliMain.stat_cfg_index_call + '.litx')
+        ret = self._cliMain.load_station_text('litx')
         return ret.replace('\n', '\r')
     # ================================================
     # NEWS
     def cmd_news(self):
-        ret = self._cliMain.load_fm_file(self._cliMain.stat_cfg_index_call + '.atx')
+        ret = self._cliMain.load_station_text('atx')
         return ret.replace('\n', '\r')
 

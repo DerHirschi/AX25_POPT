@@ -1,0 +1,4 @@
+# PoPT converse help (msg, en) - /help in the converse, lines <= 79 chars
+@short private message (also /send, /write)
+@syntax /msg <name> <text>
+Goes to <name> only, also to users of other hosts.

@@ -33,9 +33,16 @@ from core.statistics.types import Query
 # providers known to the core (factory paths); areas add theirs here or via register()
 DEFAULT_PROVIDERS = (
     'core.statistics.port_provider:make',
+    'core.statistics.portgroup_provider:make',  # D3: who is heard on which member of a port group
     'ax25.ax25_ports.mcast.stat_provider:make',
     'core.routing.stat_provider:make',
     'core.security.stat_provider:make',
+    'core.statistics.mesh_provider:make',       # mesh ports (Meshtastic/MeshCore): messages, nodes
+    'core.statistics.ft_provider:make',         # file transfer: transfers, bytes, aborts per protocol
+    'core.statistics.tnc_provider:make',        # TNC2 emulator ports: clients, channels, frames
+    'core.statistics.bbs_provider:make',        # BBS forward per partner: mails, NO/REJ, aborts
+    'core.statistics.automation_provider:make',  # automation rules: fired, actions, send brake
+    'core.statistics.extproc_provider:make',    # external programs (Dire Wolf ...): starts, crashes, runtime
     'ax25aprs.aprs_stat_provider:make',         # DEV-APRS PRIO 23: weather stations (G1), monitor (G5)
     'automation.stat_provider:make',            # DEV-Automation S3b: sensors
 )
@@ -193,6 +200,12 @@ class StatisticsHub:
               'kpis' (start, end, public_only) | 'events' (start, end, kinds, public_only) |
               'entities' (entity_type, start, end) | 'snapshot'
         kpis/events: provider_id '' = all providers """
+        return self.lookup(kind, provider_id, callback, max_age, **args)[0]
+
+    def lookup(self, kind: str, provider_id: str, callback=None, max_age: float = CACHE_MAX_AGE, **args):
+        """ As cached(), returns (result or None, queued). queued True: a refresh is running and
+        callback(result) follows exactly once in the hub thread (None if the provider failed; nothing
+        after stop()). queued False: the result is fresh, callback is not called. """
         key = self._cache_key(kind, provider_id, args)
         now = time.monotonic()
         with self._lock:
@@ -207,7 +220,7 @@ class StatisticsHub:
                     waiting.append(callback)        # same request twice: every caller gets the result
         if not fresh:
             self._ensure_thread()
-        return hit[1] if hit is not None else None
+        return (hit[1] if hit is not None else None), not fresh
 
     @staticmethod
     def _cache_key(kind, provider_id, args):
