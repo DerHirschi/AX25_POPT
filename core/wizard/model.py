@@ -141,14 +141,23 @@ class Field:
 
 class Probe:
     """ A local check without radio (port free, device present ...). run(state) -> ProbeResult.
-    sends=True: the probe may key a transmitter (KISS init) -> displays must ask first. """
+    sends=True: the probe may key a transmitter (KISS init) -> displays must ask first.
+    online=True: the probe goes to the internet (e.g. an APRS-IS server) -> displays never start it by
+    themselves and ask first. """
 
-    def __init__(self, probe_id: str, label_key: str, run, sends: bool = False, needs_ok: bool = False):
+    def __init__(self, probe_id: str, label_key: str, run, sends: bool = False, needs_ok: bool = False,
+                 online: bool = False):
         self.id = probe_id
         self.label_key = label_key
         self.run = run
         self.sends = sends
         self.needs_ok = needs_ok   # True: 'fail' blocks next() unless the user overrides
+        self.online = online
+
+    @property
+    def asks_first(self) -> bool:
+        """ True: only on the user's click, after a question (transmits or goes to the internet). """
+        return bool(self.sends or self.online)
 
 
 class ProbeResult:

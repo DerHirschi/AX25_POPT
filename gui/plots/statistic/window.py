@@ -115,6 +115,7 @@ class StatWindow(PoPTToplevel):
         self._inbox = queue.SimpleQueue()   # (gen, request, result) from the hub thread
         self._poll_id = None
         self._missed_refresh = False
+        self._refresh_error = None      # last refresh error (logged once)
         self.model = StatViewModel(self._hub) if self._hub is not None else None
         self._build()
         self.bind('<Map>', self._on_map, add='+')
@@ -282,11 +283,18 @@ class StatWindow(PoPTToplevel):
     def _schedule_refresh(self):
         def tick():
             self._after_ids = [a for a in self._after_ids if a != after_id]
-            if self._iconic():
-                self._missed_refresh = True     # minimised: no queries, see _on_map
-            elif self.model.period_name:
-                self.model.refresh()        # -> 'range' change -> reload
-            self._schedule_refresh()
+            try:
+                if self._iconic():
+                    self._missed_refresh = True     # minimised: no queries, see _on_map
+                elif self.model.period_name:
+                    self.model.refresh()        # -> 'range' change -> reload
+            except Exception as ex:
+                # PRIO 28 (DEV-GUI review round 2): an error must not end the refresh silently
+                if repr(ex) != self._refresh_error:
+                    self._refresh_error = repr(ex)
+                    logger.error(f"Statistics window: refresh failed: {ex!r}")
+            finally:
+                self._schedule_refresh()
         after_id = self.after(REFRESH_MS, tick)
         self._after_ids.append(after_id)
 

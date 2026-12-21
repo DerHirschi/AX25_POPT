@@ -186,6 +186,24 @@ class TestStatWindow(unittest.TestCase):
         self.assertFalse(self.win._missed_refresh)
         self.win._inbox.get_nowait()
 
+    def test_refresh_error_keeps_refreshing(self):
+        # PRIO 28: an exception in model.refresh() must not end the refresh loop; logged once per error
+        from unittest.mock import patch
+        from gui.plots.statistic import window as wmod
+        for after_id in list(self.win._after_ids):
+            self.win.after_cancel(after_id)
+        self.win._after_ids = []
+        self.win.model.period_name = '24h'
+        with patch.object(self.win, '_iconic', return_value=False), \
+                patch.object(self.win.model, 'refresh', side_effect=RuntimeError('boom')), \
+                patch.object(wmod.logger, 'error') as log_error:
+            self.win._schedule_refresh()
+            for _ in range(2):
+                tick = self.root.tk.call('after', 'info', self.win._after_ids[0])[0]
+                self.root.tk.call(tick)
+                self.assertEqual(len(self.win._after_ids), 1)    # next tick planned again
+        self.assertEqual(log_error.call_count, 1)
+
     def test_no_unthemed_tk_background_shows(self):
         # awdark: white stripes were the tk.Toplevel background between padded children
         kids = [w for w in self.win.winfo_children() if w.winfo_class() != 'Menu']

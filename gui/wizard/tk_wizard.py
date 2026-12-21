@@ -22,6 +22,7 @@ from gui.wizard.icons import ACCENT, ERROR, WARN, draw_icon, step_marker
 WIN_W, WIN_H = 820, 580
 SIDE_W = 230
 TEXT_W = 430      # wrap width of help/error lines in the body
+LIST_SHORT = 30     # check box lists: three per line only while every text is shorter
 PIC = 84          # picture of the step
 TILE_PIC = 52     # picture of a choice tile
 
@@ -254,7 +255,7 @@ class WizardWindow:
         for probe in step.probes:
             self._probe_row(grid, probe, row)
             row += 1
-            if probe.id not in self.run.probe_results and not probe.sends:
+            if probe.id not in self.run.probe_results and not probe.asks_first:
                 self._start_probe(probe)     # local and silent: run it at once, the user sees the answer
         if first_entry is not None:
             first_entry.focus_set()
@@ -320,11 +321,13 @@ class WizardWindow:
         box = ttk.Frame(grid)
         box.grid(row=row, column=1, columnspan=2, sticky='w', pady=(8, 0))
         cur = list(self.run.get(field.key) or [])
+        labels = [self._t(choice.label_key) for choice in choices]
+        cols = 1 if any(len(text) > LIST_SHORT for text in labels) else 3    # long texts: one per line
         for i, choice in enumerate(choices):
             var = tk.BooleanVar(self.win, value=choice.value in cur)
-            ttk.Checkbutton(box, text=self._t(choice.label_key), variable=var,
+            ttk.Checkbutton(box, text=labels[i], variable=var,
                             command=lambda k=field.key, v=choice.value, b=var: self._list_set(k, v, b.get())
-                            ).grid(row=i // 3, column=i % 3, sticky='w', padx=(0, 14), pady=1)
+                            ).grid(row=i // cols, column=i % cols, sticky='w', padx=(0, 14), pady=1)
         err.grid(row=row + 1, column=1, columnspan=2, sticky='w')
         self._err_labels[field.key] = err
         self._show_error(field.key)
@@ -438,8 +441,9 @@ class WizardWindow:
             self._show_probe(probe, res)
 
     def _start_probe(self, probe):
-        if probe.sends and not messagebox.askyesno(self._t(probe.label_key), self._t('wz_probe_sends_ask'),
-                                                   parent=self.win, default='no'):
+        if probe.asks_first and not messagebox.askyesno(
+                self._t(probe.label_key), self._t('wz_probe_sends_ask' if probe.sends else 'wz_probe_online_ask'),
+                parent=self.win, default='no'):
             return
         lbl = self._probe_labels.get(probe.id)
         if lbl is not None:
@@ -485,10 +489,32 @@ class WizardWindow:
         self._render_head()
 
     def _render_preview(self):
+        """ Intro, the table of changes (scrolls when long), the radio block and the notes. Radio block and
+        notes are packed from the bottom first: a long table never pushes the radio tick out of sight. """
         changes = self.run.plan()
         ttk.Label(self._body, text=self._t('wz_preview_intro'), font=('TkDefaultFont', 11, 'bold')).pack(anchor='w')
-        table = ttk.Frame(self._body)
-        table.pack(fill='x', anchor='w', pady=(6, 10))
+        for note in reversed(self.run.notes()):
+            line = ttk.Frame(self._body)
+            line.pack(side='bottom', fill='x', anchor='w', pady=(4, 0))
+            self._icon(line, note.icon, 22).pack(side='left', anchor='n', padx=(0, 8))
+            ttk.Label(line, text=self._t(note.text_key, *note.args), wraplength=TEXT_W + 60,
+                      justify='left').pack(side='left', anchor='w')
+        radio = ttk.Frame(self._body)
+        radio.pack(side='bottom', fill='x', anchor='w', pady=(6, 2))
+        sends = self.run.sends_fields()
+        self._icon(radio, 'warn' if sends else 'info', 22).pack(side='left', anchor='n', padx=(0, 8))
+        inner = ttk.Frame(radio)
+        inner.pack(side='left', fill='x')
+        if not sends:
+            ttk.Label(inner, text=self._t('wz_preview_no_radio'), wraplength=TEXT_W + 60,
+                      justify='left').pack(anchor='w')
+        else:
+            ttk.Label(inner, text=self._t('wz_preview_radio')).pack(anchor='w')
+            for field in sends:
+                var = tk.BooleanVar(self.win, value=bool(self.run.get(field.key)))
+                ttk.Checkbutton(inner, text=self._t(field.label_key), variable=var,
+                                command=lambda k=field.key, v=var: self.run.set_sends(k, v.get())).pack(anchor='w')
+        table = self._scroll_area(self._body)
         last_area = None
         row = 0
         for change in changes:
@@ -504,28 +530,48 @@ class WizardWindow:
             ttk.Label(table, text=new, font=('TkDefaultFont', 10, 'bold')).grid(row=row, column=1, sticky='w',
                                                                                 padx=14)
             row += 1
-        radio = ttk.Frame(self._body)
-        radio.pack(fill='x', anchor='w', pady=(0, 6))
-        sends = self.run.sends_fields()
-        self._icon(radio, 'warn' if sends else 'info', 22).pack(side='left', anchor='n', padx=(0, 8))
-        inner = ttk.Frame(radio)
-        inner.pack(side='left', fill='x')
-        if not sends:
-            ttk.Label(inner, text=self._t('wz_preview_no_radio'), wraplength=TEXT_W + 60,
-                      justify='left').pack(anchor='w')
-        else:
-            ttk.Label(inner, text=self._t('wz_preview_radio')).pack(anchor='w')
-            for field in sends:
-                var = tk.BooleanVar(self.win, value=bool(self.run.get(field.key)))
-                ttk.Checkbutton(inner, text=self._t(field.label_key), variable=var,
-                                command=lambda k=field.key, v=var: self.run.set_sends(k, v.get())).pack(anchor='w')
-        # notes below the radio block: a long list is cut at the bottom, the switch stays visible
-        for note in self.run.notes():
-            line = ttk.Frame(self._body)
-            line.pack(fill='x', anchor='w', pady=(4, 0))
-            self._icon(line, note.icon, 22).pack(side='left', anchor='n', padx=(0, 8))
-            ttk.Label(line, text=self._t(note.text_key, *note.args), wraplength=TEXT_W + 60,
-                      justify='left').pack(side='left', anchor='w')
+        self._bind_wheel(table)
+
+    def _scroll_area(self, parent):
+        """ Frame in a canvas that fills the free space; a scroll bar and the mouse wheel appear only when
+        the content is higher than the space. Returns the inner frame. """
+        bg, _fg = self._colors()
+        box = ttk.Frame(parent)
+        box.pack(fill='both', expand=True, anchor='w', pady=(6, 4))
+        canvas = tk.Canvas(box, highlightthickness=0, borderwidth=0, background=bg)
+        bar = ttk.Scrollbar(box, orient='vertical', command=canvas.yview)
+        canvas.configure(yscrollcommand=bar.set)
+        canvas.pack(side='left', fill='both', expand=True)
+        inner = ttk.Frame(canvas)
+        canvas.create_window(0, 0, window=inner, anchor='nw')
+
+        def wheel(event):
+            if bar.winfo_ismapped():
+                step = -1 if (getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0) else 1
+                canvas.yview_scroll(step, 'units')
+
+        def update(_event=None):
+            canvas.configure(scrollregion=canvas.bbox('all') or (0, 0, 0, 0))
+            if inner.winfo_reqheight() > canvas.winfo_height() > 1:
+                if not bar.winfo_ismapped():
+                    bar.pack(side='right', fill='y')
+            elif bar.winfo_ismapped():
+                bar.pack_forget()
+                canvas.yview_moveto(0)
+        inner.bind('<Configure>', update)
+        canvas.bind('<Configure>', update)
+        for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            canvas.bind(seq, wheel)
+            inner.bind(seq, wheel)
+        self._scroll_canvas = canvas
+        self._scroll_wheel = wheel
+        return inner
+
+    def _bind_wheel(self, frame):
+        """ The mouse wheel also scrolls over the labels in a scroll area. """
+        for child in frame.winfo_children():
+            for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+                child.bind(seq, self._scroll_wheel)
 
     def _render_done(self):
         ok = all(r.ok for r in self.run.results)
@@ -611,7 +657,7 @@ class WizardWindow:
             return
         if not self.run.is_preview():
             for probe in self.run.current_step().probes:
-                if probe.needs_ok and not probe.sends and probe.id not in self.run.probe_results:
+                if probe.needs_ok and not probe.asks_first and probe.id not in self.run.probe_results:
                     self.run.run_probe(probe)
         self.run.next()
         self.render()

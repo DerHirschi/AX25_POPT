@@ -695,6 +695,9 @@ class AX25Conn:
             self._l3_link_reset_event()
 
     def process_I_frame(self):
+        # every I frame (also a repeat) starts T2 again: on a shared channel more of the peer's burst may follow
+        # (tests/test_ax25_portgroup_sim: without it the answer hits the burst). A poll is answered without
+        # T2 all the same (_final_now, TESTBBS N1)
         self.set_T2()
         if self._ns == self.vr:
             self.vr = self.seq_inc(self.vr)
@@ -1211,6 +1214,7 @@ class AX25Conn:
             if pipe_data:
                 self.send_data(pipe_data)
             self.conn_disco()
+            return True                     # conn_disco() removed the pipe (self.pipe is None now)
         if self.pipe.handle_rx_rawdata(raw_data):
             return True
         return True
@@ -1424,48 +1428,129 @@ class AX25Conn:
         return True
 
     def link_disco(self, reconnect=True):
-        # logger.debug(f'LINK DISCO')
-        if self.is_link and self.LINK_Connection is not None:
-            # logger.debug(f'LINK DISCO : ownUID: {self.uid} - LinkUID: {self.LINK_Connection.uid}')
-            # logger.debug(f'LINK DISCO : digiCall: {self.digi_call} - is_digi: {self.is_digi}')
-            # logger.debug(f'LINK DISCO : is_link_remote: {self.is_link_remote} - reconn: {reconnect}')
-            if self.LINK_Connection.l3_state_id in [1, 2]:
-                # self.LINK_Connection.n2 = 100
-                self.LINK_Connection.set_T1(stop=True)
-                self.LINK_Connection.change_l3_state(0)
-                self.del_link()
-            else:
+        """ This link ends: end or free the linked side. The linked side may be on another port (digi, link
+        to another port) or belong to NET/ROM: it is told by jobs done in its own port loop (D6/S7). """
+        link = self.LINK_Connection
+        if not self.is_link or link is None:
+            return
+        if link.l3_state_id in [1, 2]:
+            # the other side is still being set up: dropped without DISC
+            self._end_linked_side(link, 'link ended during setup')
+            self.del_link()
+            return
+        if not self.is_link_remote:
+            self._end_linked_side(link, 'link ended')
+            return
+        self._popt_handler.connection_manager.del_link(link.uid)
+        if self.is_digi:
+            self._end_linked_side(link, 'digi link ended', unlink=True)
+        elif reconnect:
+            # a user connected out of our CLI: back to the CLI of that link
+            if all((hasattr(link, 'send_sys_Msg_to_gui'), hasattr(link, 'my_call_str'))):
+                # TODO ?? Why to LINKCONN GUI ?  CHANNEL ?
+                link.send_sys_Msg_to_gui(f'*** Reconnected to {link.my_call_str}')
+                self.send_to_link(f'\r*** Reconnected to {link.my_call_str}\r'.encode('ASCII', 'ignore'))
+            self._linked_cli_state(link, 1, prompt=True, unlink=True)
+        elif hasattr(link, 'request_unlink'):
+            link.request_unlink()
+        else:
+            link.del_link()
 
-                if not self.is_link_remote:
-                    # logger.debug("LINK DISCO Remote")
-                    self.LINK_Connection.conn_disco()
-                    # self.LINK_Connection.zustand_exec.tx(None)
-                else:
-                    self._popt_handler.connection_manager.del_link(self.LINK_Connection.uid)
-                    # print(self.l3_state_id)
-                    # if self.l3_state_id not in [0, 1]:
-                    # if reconnect and not self.digi_call:
-                    if self.is_digi:
-                        # logger.debug("DIGI DISCO Remote")
-                        self.LINK_Connection.conn_disco()
-                    elif reconnect and self.is_link_remote and not self.is_digi:
-                        # logger.debug('ReConn')
-                        if all((hasattr(self.LINK_Connection, 'send_sys_Msg_to_gui'),
-                           hasattr(self.LINK_Connection, 'my_call_str'))):
-                            # TODO ?? Why to LINKCONN GUI ?  CHANNEL ?
-                            self.LINK_Connection.send_sys_Msg_to_gui(f'*** Reconnected to {self.LINK_Connection.my_call_str}')
-                            self.send_to_link(f'\r*** Reconnected to {self.LINK_Connection.my_call_str}\r'.encode('ASCII', 'ignore'))
-                        """
-                        if self.digi_call:
-                            print("Link Disco ----")
-                            self.LINK_Connection.conn_disco()
-                        else:
-                            self.LINK_Connection.cli.change_cli_state(state=1)
-                            self.LINK_Connection.cli.send_prompt()
-                        """
-                        self.LINK_Connection.cli.change_cli_state(state=1)
-                        self.LINK_Connection.cli.send_prompt()
-                    self.LINK_Connection.del_link()
+    # The linked side is an AX25Conn (jobs in its port loop) or a NET/ROM L4 session (DEV-NetRom D6: its
+    # conn_disco is safe from any thread) or a stand-in: without the request_* methods the old direct calls.
+    @staticmethod
+    def _end_linked_side(link, reason, unlink=False):
+        request = getattr(link, 'request_link_disco', None)
+        if request is not None:
+            request(reason, unlink=unlink)
+            return
+        if link.l3_state_id in (1, 2) and hasattr(link, 'set_T1'):
+            link.set_T1(stop=True)
+            link.change_l3_state(0)
+        else:
+            link.conn_disco()
+        if unlink:
+            link.del_link()
+
+    @staticmethod
+    def _linked_cli_state(link, state, prompt=False, unlink=False):
+        request = getattr(link, 'request_cli_state', None)
+        if request is not None:
+            request(state, prompt=prompt, unlink=unlink)
+            return
+        if unlink:
+            link.del_link()
+        link.cli.change_cli_state(state)
+        if prompt:
+            link.cli.send_prompt()
+
+    # ##############
+    # D6 (S7): jobs from other threads. Each one is done in the port loop of this link (port.request_conn_task):
+    # at once when the caller is in that thread already or no port loop runs. Thread-safe.
+    def _port_job(self, fn, args=(), key=None) -> bool:
+        request = getattr(self.own_port, 'request_conn_task', None)
+        if request is None:
+            # stand-in ports (tests)
+            fn(*args)
+            return True
+        return request(self, fn, args, key)
+
+    def request_link_disco(self, reason='', unlink=False) -> bool:
+        """ The linked side (digi, link, L4 circuit) ended: end this link too. Still being set up (state 1, 2):
+        dropped without DISC, else DISC after the queued data (once: never the hard end of a second call). """
+        return self._port_job(self._link_disco_now, (str(reason), bool(unlink)), key='link_disco')
+
+    def _link_disco_now(self, reason='', unlink=False):
+        state = self.l3_state_id
+        logger.debug(f"Conn {self.uid}: end, linked side ended ({reason}), state {state}")
+        if state in (1, 2):
+            self.set_T1(stop=True)
+            self.change_l3_state(0)
+        elif state and state != 4 and not self._await_disco:
+            self.conn_disco()
+        if unlink:
+            self.del_link()
+
+    def request_conn_disco(self, reason='') -> bool:
+        """ DISC after the queued data, in every state (also while being set up); once. """
+        return self._port_job(self._conn_disco_now, (str(reason),), key='conn_disco')
+
+    def _conn_disco_now(self, reason=''):
+        state = self.l3_state_id
+        logger.debug(f"Conn {self.uid}: disconnect ({reason}), state {state}")
+        if state and state != 4 and not self._await_disco:
+            self.conn_disco()
+
+    def request_cli_state(self, state, text='', prompt=False, unlink=False) -> bool:
+        """ CLI of this link to state (e.g. 1 after a link or L4 circuit ended, 5 while linked): in this order
+        unlink (del_link), change_cli_state, text, prompt. Dropped when the link is gone. """
+        return self._port_job(self._cli_state_now, (int(state), text, bool(prompt), bool(unlink)))
+
+    def _cli_state_now(self, state, text='', prompt=False, unlink=False):
+        if not self.l3_state_id:
+            logger.debug(f"Conn {self.uid}: CLI state {state} dropped, link gone")
+            return
+        if unlink:
+            self.del_link()
+        self.cli.change_cli_state(state)
+        if text:
+            self.cli.send_output(text)
+        if prompt:
+            self.cli.send_prompt()
+
+    def request_unlink(self) -> bool:
+        return self._port_job(self.del_link, key='unlink')
+
+    def request_rnr(self, on: bool) -> bool:
+        """ RNR on/off (managed digi: the other side is full). The last wish wins. """
+        self._rnr_wanted = bool(on)
+        return self._port_job(self._rnr_now, key='rnr')
+
+    def _rnr_now(self):
+        if getattr(self, '_rnr_wanted', False):
+            self.set_RNR()
+        else:
+            self.unset_RNR()
 
     def send_to_link(self, inp: b''):
         if not all((inp, self.is_link)):
@@ -1880,6 +1965,7 @@ class AX25Conn:
         new_axFrame.ctl_byte.RRcByte()
         if not self.REJ_is_set:
             self.tx_buf_ctl = [new_axFrame]
+        self._final_now(pf_bit, cmd_bit)
 
     def send_REJ(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()
@@ -1889,6 +1975,7 @@ class AX25Conn:
         new_axFrame.ctl_byte.REJcByte()
         self.tx_buf_ctl = [new_axFrame]
         self.REJ_is_set = True
+        self._final_now(pf_bit, cmd_bit)
 
     def send_RNR(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()
@@ -1897,8 +1984,40 @@ class AX25Conn:
         new_axFrame.ctl_byte.nr = self.vr  # Receive PAC Counter
         new_axFrame.ctl_byte.RNRcByte()
         self.tx_buf_ctl = [new_axFrame]
+        self._final_now(pf_bit, cmd_bit)
         # ??? if not self.REJ_is_set:
         # self.REJ_is_set = True
+
+    def link_reset_by_peer(self):
+        """ SABM on an established link: the peer (re)starts it (AX.25 2.2 SDL "connected": UA, V(S) = V(R) =
+            V(A) = 0, T1 stopped; Linux ax25_std_in.c requeues the unacknowledged frames). Here too: they go out
+            again as new frames from N(S) 0, nothing is lost. One UA however often the SABM comes.
+            Before: one UA per SABM, counters kept, and the stopped T1 (0) counted as run out: the frame was
+            put into the send queue once more per SABM (TESTBBS N1: TNN repeated SABM 3x within 0.8 s,
+            PoPT sent 3 UA and the greeting I00 3x). """
+        unacked = list(self.tx_buf_unACK.values())
+        self.tx_buf_ctl = [f for f in self.tx_buf_ctl if f.ctl_byte.flag != 'UA']
+        self.tx_buf_2send = [f for f in self.tx_buf_2send if f.ctl_byte.flag != 'I']
+        for frame in reversed(unacked):
+            self._tx_buf_l3.appendleft((int(frame.pid_byte.hex), bytes(frame.payload)))
+        for ns in list(self.tx_buf_unACK):
+            self.RTT_Timer.discard(ns)
+        self.tx_buf_unACK = {}
+        self.vs = self.vr = 0
+        self._nr = -1
+        self.n2 = 0
+        self.REJ_is_set = False
+        self.set_T1(stop=True)
+        if unacked:
+            logger.info(f"Conn {self.uid}: link reset by the peer (SABM), {len(unacked)} unacknowledged "
+                        f"frames go out again")
+        self.send_UA()
+
+    def _final_now(self, pf_bit, cmd_bit):
+        """ A response with F answers a poll: the peer waits for it, it goes out without T2 (AX.25 2.2: a
+            poll is answered at the earliest opportunity; TNN does the same). TESTBBS N1. """
+        if pf_bit and not cmd_bit:
+            self.set_T2(stop=True)
 
     ######################################
     # New Connection Handling
@@ -1907,7 +2026,7 @@ class AX25Conn:
         self._popt_handler.connection_manager.accept_new_connection(self)
         self._l3_link_event(up=True)
         if self.LINK_Connection:
-            self.LINK_Connection.cli.change_cli_state(5)
+            self._linked_cli_state(self.LINK_Connection, 5)     # other port: in its loop (D6)
             logger.debug(f"Conn {self.uid}: accept_digi_connection is LINK")
             # if self.digi_call in self._port_cfg.parm_Digi_calls:
             if POPT_CFG.get_digi_is_enabled(self.digi_call):
@@ -1931,8 +2050,15 @@ class AX25Conn:
         digi_uid = str(self.LINK_Connection.uid)
         digi_uid = reverse_uid(digi_uid)
         link_conn_port = self.LINK_Connection.own_port
-        digi_accept: bool = link_conn_port.accept_digi_conn(digi_uid)
-        return digi_accept
+        request = getattr(link_conn_port, 'request_conn_task', None)
+        if request is None or link_conn_port is self.own_port:
+            return bool(link_conn_port.accept_digi_conn(digi_uid))
+        # D6: the digi is on the caller's port and joins the caller's side in that port's loop. True: handed
+        # over (a digi that is gone by then only logs it)
+        result = []
+        request(self.LINK_Connection, lambda: result.append(link_conn_port.accept_digi_conn(digi_uid)),
+                key='digi_accept')
+        return result[0] if result else True
 
     def insert_new_connection(self):
         """ Insert connection for handling """

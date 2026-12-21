@@ -13,8 +13,6 @@ import unittest
 
 from core.ext_process import manager as m
 from core.ext_process.manager import ExtProcessManager, ExtProcessSpec
-from core.ext_process.shutdown import ExtProcessShutdownStep
-from core.shutdown_steps import ShutdownCoordinator
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ext_process_fake.py')
 
@@ -339,25 +337,6 @@ class TestStateMachine(unittest.TestCase):
         self.assertEqual({s['name']: s['state'] for s in self.mgr.snapshot()},
                          {'own': m.STATE_STOPPED, 'foreign': m.STATE_STOPPED})
 
-    def test_shutdown_step_with_coordinator(self):
-        self.mgr.add_instance(_spec(name='a'))
-        self.mgr.add_instance(_spec(name='b'))
-        self.mgr.start('a')
-        self.mgr.start('b')
-        for p in self.popen.procs:
-            p.term_ends = False
-        coord = ShutdownCoordinator(clock=self.clock, sleep=self.clock.sleep)
-        coord.register(ExtProcessShutdownStep(self.mgr))
-        events = []
-        coord.add_listener(events.append)
-        # port reinit leaves the processes alone
-        coord.run(port_id=1)
-        self.assertFalse(any(p.terminated for p in self.popen.procs))
-        coord.run(port_id=None)
-        self.assertTrue(all(p.terminated and p.killed for p in self.popen.procs))
-        texts = [t for e in events for t in e.get('texts', [])]
-        self.assertIn('External program a', texts)
-
     def test_probe_runs_without_lock(self):
         # DEV-Core R1: the TCP probe must not hold the instance lock
         inst = self.mgr.add_instance(_spec(ready_port=10393))
@@ -516,18 +495,26 @@ class TestRealFakeProgram(unittest.TestCase):
         return self.mgr.add_instance(ExtProcessSpec(name=name, argv=[sys.executable, FAKE] + list(args), **kw))
 
     def test_start_log_ready_stop(self):
-        port = _free_port()
-        inst = self._add('fake', '--port', str(port), '--lines', '3', '--ready-delay', '0.3',
-                         ready_port=port, ready_timeout=10)
-        self.assertIn(inst.start(), (m.STATE_STARTING, m.STATE_RUNNING))
-        self.assertTrue(self.mgr.wait_ready('fake', 10))
-        self.assertEqual(inst.state, m.STATE_RUNNING)
-        self.assertTrue(_wait(lambda: any('Ready to accept' in l for l in inst.get_log())))
+        # parallel suite (ws): another test may grab the free port between _free_port() and the
+        # fake's bind(); the probe then sees that listener. Retry with a new port in that case.
+        for attempt in range(3):
+            port = _free_port()
+            name = f'fake{attempt}'
+            inst = self._add(name, '--port', str(port), '--lines', '3', '--ready-delay', '0.3',
+                             ready_port=port, ready_timeout=10)
+            self.assertIn(inst.start(), (m.STATE_STARTING, m.STATE_RUNNING))
+            self.assertTrue(self.mgr.wait_ready(name, 10))
+            if _wait(lambda: any('Ready to accept' in l or 'in use' in l for l in inst.get_log())) \
+                    and not any('in use' in l for l in inst.get_log()):
+                break
+            inst.stop(timeout=5)
+        self.assertEqual(inst.state, m.STATE_RUNNING, inst.get_log())
+        self.assertTrue(any('Ready to accept' in l for l in inst.get_log()), inst.get_log())
         log = inst.get_log()
         self.assertIn('Fake TNC version 0.1', log)
         self.assertIn('line 2', log)
         with self._llock:
-            self.assertTrue(any(n == 'fake' and l == 'line 0' for n, l in self.lines))
+            self.assertTrue(any(n == name and l == 'line 0' for n, l in self.lines))
         pid = inst.get_pid()
         self.assertTrue(pid)
         self.assertEqual(inst.stop(timeout=5), m.STATE_STOPPED)

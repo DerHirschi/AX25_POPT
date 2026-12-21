@@ -7,7 +7,7 @@ from tkinter.colorchooser import askcolor
 import serial.tools.list_ports
 
 from cfg.constant import CFG_data_path, CFG_usertxt_path, COLOR_MAP, CLI_TYP_PIPE, CLI_TYP_NO_CLI
-from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
+from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli import CLI_OPT
@@ -86,7 +86,7 @@ class StatSetTab:
         # self._pipe_encoding_var = tk.StringVar(self.own_tab, value=pipe_cfg.get('pipe_parm_txt_encoder', 'UTF-8'))
         self._serial_port_var   = tk.StringVar(self.own_tab, )
         self._baudrate_var      = tk.StringVar(self.own_tab, value="9600")
-        addr = pipe_cfg.get('pipe_be_address', ('0.0.0.0', 8023))
+        addr = pipe_cfg.get('pipe_be_address', PIPE_TCP_DEFAULT_ADDR)
         self._addr_var.set(f"{addr[0]}:{addr[1]}" if isinstance(addr, (tuple, list)) else str(addr))
         # Vorbelegung aus Config
         baud_rates = ['9600', '19200', '38400', '57600', '115200', '230400', '460800', '921600']

@@ -349,6 +349,105 @@ class TestCfgSource(unittest.TestCase):
         get.assert_called_once_with(nj.DB_MAINT_CFG_KEY)
 
 
+class TestConnHistRetention(unittest.TestCase):
+    """ Connection history retention (DB>CORE-3): once per night, after WX and before the backup, MySQL too """
+
+    def _job(self, cfg, jobs, now, conn, wx=None, mysql=False):
+        clock = _Clock()
+        job = nj.DbNightJob(get_cfg=lambda: cfg, jobs=jobs, is_mysql=mysql, now_fn=now, clock=clock,
+                            run_async=False, wx_purge=wx if wx is not None else False, conn_purge=conn)
+        clock.t = nj.STARTUP_GRACE_S + 1
+        return job
+
+    def test_order_wx_conn_backup_once_per_night(self):
+        order = []
+
+        class _OrderJobs(_Jobs):
+            def backup(self, cfg, now, should_stop):
+                order.append('backup')
+                return _Jobs.backup(self, cfg, now, should_stop)
+
+        def conn(keep_days, should_stop):
+            order.append(('conn', keep_days, should_stop()))
+            return 4
+        job = self._job({'backup_on': True, 'check_on': False}, _OrderJobs(), _Now(SUNDAY_0331), conn,
+                        wx=lambda s: order.append('wx') or 0)
+        with self.assertLogs(nj.logger, 'INFO') as cm:
+            job.task()
+        job.task()
+        self.assertEqual(order, ['wx', ('conn', 365, False), 'backup'])
+        self.assertIn('ConnHistory retention: 4 rows deleted', '\n'.join(cm.output))
+        self.assertEqual(job.get_status()['last']['conn_hist_purge']['level'], nj.LEVEL_INFO)
+
+    def test_keep_days_from_cfg_and_zero_is_never(self):
+        seen = []
+        job = self._job({'conn_hist_keep_days': 30, 'check_on': False}, None, _Now(SUNDAY_0331),
+                        lambda d, s: seen.append(d) or 0)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertEqual(seen, [30])
+        job = self._job({'conn_hist_keep_days': 0, 'check_on': False}, None, _Now(SUNDAY_0331),
+                        lambda d, s: seen.append(d) or 0)
+        job.task()
+        self.assertEqual(seen, [30])
+
+    def test_bad_value_clamped(self):
+        self.assertEqual(nj.merged_cfg({'conn_hist_keep_days': 'x'})['conn_hist_keep_days'], 365)
+        self.assertEqual(nj.merged_cfg({'conn_hist_keep_days': -5})['conn_hist_keep_days'], 365)
+        self.assertEqual(nj.merged_cfg({'conn_hist_keep_days': 10 ** 9})['conn_hist_keep_days'],
+                         nj.CONN_HIST_DAYS_MAX)
+
+    def test_runs_on_mysql(self):
+        jobs = _Jobs()
+        calls = []
+        job = self._job({'backup_on': True}, jobs, _Now(SUNDAY_0331), lambda d, s: calls.append(1) or 0,
+                        mysql=True)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertEqual(calls, [1])
+        self.assertEqual(jobs.backups, [])
+
+    def test_error_is_alarm_and_backup_still_runs(self):
+        jobs = _Jobs()
+
+        def conn(keep_days, should_stop):
+            raise RuntimeError('db gone')
+        job = self._job({'backup_on': True, 'check_on': False}, jobs, _Now(SUNDAY_0331), conn)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertEqual(job.get_status()['last']['conn_hist_purge']['level'], nj.LEVEL_ALARM)
+        self.assertEqual(len(jobs.backups), 1)
+
+    def test_function_missing_means_off(self):
+        import sys
+        import types
+        from unittest import mock
+        mod = types.ModuleType('sql_db.db_conn_hist')        # module without conn_hist_purge_old (before feature/db)
+        with mock.patch.dict(sys.modules, {'sql_db.db_conn_hist': mod}):
+            job = nj.DbNightJob(get_cfg=lambda: {}, jobs=_Jobs(), now_fn=_Now(SUNDAY_0331),
+                                clock=_Clock(), run_async=False, get_db=lambda: object())
+            with self.assertLogs(nj.logger, 'INFO'):
+                self.assertFalse(job._load_conn())
+
+    def test_default_adapter_passes_db_days_and_stop(self):
+        import sys
+        import types
+        from unittest import mock
+        seen = []
+        mod = types.ModuleType('sql_db.db_conn_hist')
+        mod.conn_hist_purge_old = lambda db, keep_days=0, should_stop=None: seen.append(
+            (db, keep_days, should_stop())) or 2
+        db = object()
+        with mock.patch.dict(sys.modules, {'sql_db.db_conn_hist': mod}):
+            job = nj.DbNightJob(get_cfg=lambda: {'check_on': False, 'conn_hist_keep_days': 90}, jobs=_Jobs(),
+                                now_fn=_Now(SUNDAY_0331), clock=_Clock(), run_async=False, get_db=lambda: db,
+                                wx_purge=False)
+            job._clock.t = nj.STARTUP_GRACE_S + 1
+            with self.assertLogs(nj.logger, 'INFO'):
+                job.task()
+        self.assertEqual(seen, [(db, 90, False)])
+
+
 if __name__ == '__main__':
     unittest.main()
 

@@ -1,3 +1,4 @@
-https://www.flaticon.com/de/kostenlose-icons/pfeile
+source: https://github.com/hessu/aprs-symbols (Heikki Hannikainen, OH7LZB, and contributors)
+licenses differ per symbol; see COPYRIGHT.md in that repository
 - pfeil_links_rot.png
 - pfeil_rechts_gruen.png

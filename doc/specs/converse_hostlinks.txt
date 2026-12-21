@@ -1,7 +1,7 @@
 ══════════════════════════════════════════════════════════════════════════
               PoPT CONVERSE-HOST-LINKS – Spezifikation
 ══════════════════════════════════════════════════════════════════════════
-           Ping-Pong-Protokoll wie TNN (Stand: 20. Dezember 2026)
+           Ping-Pong-Protokoll wie TNN (Stand: 21. Dezember 2026)
 ══════════════════════════════════════════════════════════════════════════
 
 Zweck: Der Converse (Chat) eines PoPT verbindet sich mit den Convers-
@@ -117,6 +117,14 @@ Abweichungen stehen in Abschnitt 9.
     title_key steht in cfg/string_tab_converse (11 Sprachen), params
     sind die Formatwerte. view = ('converse_settings', <partner>).
     Das Tab zeigt den wichtigsten Zustand in der Warnzeile.
+    Zwei eingetragene Partner mit demselben Namen: der zweite wird mit
+    'host in use: <name>' abgelehnt, nicht als Schleife 1 h gesperrt.
+    Schleife bleibt (wie TNN is_looped): unser eigener Name oder ein Host,
+    der nur weiter weg über einen anderen Link bekannt ist.
+    Testmatrix: tests/test_converse_links.py, TestConditionsMatrix (Abbruch
+    kurz/lang, Wiederaufbau, zweiter Abbruch mit neuem since, doppelter
+    Host, Hauptschalter aus, Partner aus, kein Node-Rufzeichen, NET/ROM
+    ohne Dienst, Schleife, accept-Partner kommt nie; Schlüssel eindeutig).
 
 
 3. Rahmen
@@ -214,6 +222,9 @@ Abweichungen stehen in Abschnitt 9.
   Nur ein Baum ist erlaubt (wie TNN): Meldet ein Link einen Host, der
   schon über einen anderen Link erreichbar ist, oder den eigenen Namen,
   wird er getrennt ('loop detect') und der Partner 1 Stunde gesperrt.
+  Ausnahme (21.12.): Nennt sich ein zweiter eingetragener Partner wie
+  ein schon direkt verbundener, ist das ein Eintragsfehler: Trennung mit
+  'host in use: <name>', Wählen wie nach einem Fehlschlag, keine Sperre.
   CONV R oder /restart (Sysop) heben Sperren auf und wählen sofort.
 
   Wählen: nach Verlust eines Links, der stand, nach 9 s erneut; danach
@@ -253,6 +264,14 @@ Abweichungen stehen in Abschnitt 9.
     /links [@host]      Link-Tabelle wie TNN (Sysops: mit Rufzeichen,
                         Port, Digis)
     /hosts [# | ziel]   bekannte Hosts, mit Weg, oder Weg zu einem Ziel
+    /cstat [#]          /links und /hosts zusammen (wie TNN)
+    /online             wie /who
+    /name <call> [kanal]  Anmeldezeile von conversd-Programmen: nur
+                        Kanalwechsel, der Name bleibt
+    /sysinfo            Version, Systemtext des Sysops (Hilfeseite
+                        sysi, eigene in data/userdata/...), Laufzeit
+    /hostname [name|-]  zeigt den Hostnamen; Sysop: ändern ('-' =
+                        Node-Rufzeichen), nur ohne offene Host-Links
     /restart            Sysop: Sperren aufheben, neu wählen
     /help [befehl]      Hilfe in der Sprache des Nutzers (DE, EN, sonst
                         EN); Texte in data/help/<lang>/converse/, eigene
@@ -275,5 +294,11 @@ Abweichungen stehen in Abschnitt 9.
   - CONV H / Hostname nur für Sysops (TNN: Fehler im Rechtecheck).
   - AWAY eines unbekannten Nutzers wird verworfen (TNN: Absturz).
   - Kein TCP-Host-Link ('ppconvers'); Partner über AX.25 oder NET/ROM.
+  - Hostnamen anderer Hosts ab 1 Zeichen (TNN host_ok: 4 in USER-Zeilen,
+    obwohl TNNs CONV H 1..9 erlaubt); eigener Name 4..9.
+  - Converse-Name eines Partners wird beim ersten HOST übernommen und
+    gespeichert, danach fest (TNN merkt ihn nur im Speicher, cname).
+  - Zwei Partner mit demselben Namen: 'host in use' statt Schleife.
+  - /zap gibt es nicht; /name wechselt nur den Kanal (TNN: neue Anmeldung).
   - Prompt des Partner-Nodes vor dem Handshake wird verworfen.
   - /prompt wird nicht unterstützt.

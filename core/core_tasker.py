@@ -8,6 +8,8 @@ from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
 
+TICK_MAX_AGE = 2.0      # s: is_ticking() - GUI loop 0.1 s, own thread 0.25 s, plus slow rounds
+
 
 class PoPTCoreTasker:
     def __init__(self, popt_handler, gui_app=True):
@@ -37,6 +39,8 @@ class PoPTCoreTasker:
         self._save_data_task_timer      = self._get_save_data_task_timer()
 
         self._tasker_q = ListBuffer()     # must exist before the non-GUI tasker thread starts
+        self._last_tick     = None        # monotonic time of the last popt_core_task() run (is_ticking)
+        self._routing_wake  = False       # wake_routing(): run the routing task in the next round
         """"""
         if not gui_app:
             self._init_PH_tasker()
@@ -72,11 +76,29 @@ class PoPTCoreTasker:
         return True
 
     # ===================================
+    # State / wake-up for other threads (DEV-NetRom D6/S1)
+    def is_ticking(self, max_age=TICK_MAX_AGE) -> bool:
+        """ True while popt_core_task() still runs: PoPT runs and the last round is at most max_age s ago.
+        False at GUI exit (the GUI loop no longer drives the core), after stop() and before the first round:
+        work queued for the tasker would not be done, the caller does it itself. Any thread. """
+        last = self._last_tick
+        return bool(self._is_running()) and last is not None and time.monotonic() - last <= max_age
+
+    def wake_routing(self):
+        """ Any thread: the routing task (engine.core_task) runs in the next round instead of
+        within 0.5 s. Only a flag; never blocks. """
+        self._routing_wake = True
+
+    # ===================================
     # Main Tasker
     def popt_core_task(self):
         if not self._is_running():
             self._tasker_q = ListBuffer()
             return
+        self._last_tick = time.monotonic()
+        if self._routing_wake:
+            self._routing_wake = False
+            self._add_task_to_q(self._routing_task)
         if self._tasker_q.length > 15:
             log_throttled(logger, logging.WARNING, 'core_tasker_q',
                           f"Core-Tasker: task queue backlog, {self._tasker_q.length} tasks waiting")

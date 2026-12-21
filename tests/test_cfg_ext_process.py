@@ -60,12 +60,14 @@ class ExtProcessCfgTest(TmpDataDirMixin, unittest.TestCase):
         cfg = Main_CFG()
         cfg.set_ext_process_cfg([DW, dict(DW, name='dw2')])
         doc = cfg_transfer.build_export(cfg, ['extproc'])
-        doc['sections']['extproc']['ext_process'] = [dict(DW, kiss_port=10094)]
+        # (kiss_port, exe, conf ... are local fields, pipe M10: never from the file; restart_max is not)
+        doc['sections']['extproc']['ext_process'] = [dict(DW, restart_max=7, kiss_port=10094)]
         prev = cfg_transfer.preview_import(cfg, doc)
         self.assertTrue(prev['extproc']['restart'])
         cfg_transfer.apply_import(cfg, doc, sections=['extproc'], backup=False)
         got = cfg.get_ext_process_cfg()
-        self.assertEqual([(i['name'], i['kiss_port']) for i in got], [('dw1', 10094), ('dw2', 10093)])
+        self.assertEqual([(i['name'], i['restart_max'], i['kiss_port']) for i in got],
+                         [('dw1', 7, 10093), ('dw2', 5, 10093)])
         cfg_transfer.apply_import(cfg, doc, sections=['extproc'], backup=False,
                                   modes={'extproc': cfg_transfer.MODE_REPLACE})
         self.assertEqual([i['name'] for i in cfg.get_ext_process_cfg()], ['dw1'])

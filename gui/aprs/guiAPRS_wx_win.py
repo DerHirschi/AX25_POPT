@@ -1,6 +1,6 @@
 """
-    PoPT - APRS weather stations window (PRIO 23 G2, SKIZZE_APRS_GUI §2; replaces guiAPRS_wx_tree +
-    guiAPRS_wx_plot).
+    PoPT - APRS weather stations window (PRIO 23 G2, SKIZZE_APRS_GUI §2; the old WX list and plot windows
+    were removed in G6).
 
     One window (F1): the station list on top, the graphs of the chosen station below; the row menu can
     open the graphs of a station in a window of their own. Data only through the statistics hub

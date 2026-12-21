@@ -159,6 +159,27 @@ class TestPortHooks(unittest.TestCase):
         self.assertEqual(port._dama_master(), 'MD9DIG')
         return port
 
+    def _via_frame(self, via, repeated=True):
+        """ RR command with P from the caller MD3CCC to us via a digi, no DAMA bit (digi link of a master) """
+        frame = AX25Frame()
+        frame.decode_ax25frame(_addr('MD1AAA', c=True) + _addr('MD3CCC') + _addr(via, c=repeated, last=True)
+                               + bytes([0x11]))
+        return frame
+
+    def test_poll_via_master_digi(self):
+        """ P11b review 3b: the master polls digi links without the DAMA bit; P to us via master* is a poll """
+        port = self.active_port()
+        self.assertFalse(port._dama_others_may_send())
+        port._dama_rx(self._via_frame('MD9DIG'))
+        self.assertTrue(port._dama_others_may_send())
+
+    def test_via_other_digi_or_not_repeated_no_poll(self):
+        port = self.active_port()
+        port._dama_rx(self._via_frame('MD8DIG'))
+        port._dama_rx(self._via_frame('MD9DIG', repeated=False))
+        self.assertFalse(port._dama_others_may_send())
+        self.assertEqual(port.dama_snapshot()['polls_rx'], 0)
+
     def test_port_defaults_match_model(self):
         from cfg.default_config import getNew_port_cfg
         cfg = dama_cfg_from_port(getNew_port_cfg())
