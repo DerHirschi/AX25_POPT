@@ -218,22 +218,53 @@ class TestTodaySerial(unittest.TestCase):
         self.assertTrue(port.device_is_running)
 
 
-class TestTodayKissParameters(unittest.TestCase):
-    def test_value_256_raises_value_error(self):
-        """ M5 TODAY: a parameter >= 256 raises ValueError in the constructor (not AX25DeviceFAIL). G3 changes it """
-        with self.assertRaises(ValueError):
-            Kiss({'parm_kiss_TXD': 256})
+class TestKissParametersG3(unittest.TestCase):
+    """ G3: KISS parameter frames (M5 clamp instead of ValueError, S1 FEND/FESC escaped) """
+
+    def setUp(self):
+        logging.disable(logging.NOTSET)               # module disables logging, the WARNINGs are checked here
+        self.addCleanup(logging.disable, logging.CRITICAL)
+
+    def test_defaults_unchanged(self):
+        """ valid values give the same bytes as before G3 """
+        params = Kiss({}).set_all_parameter()
+        self.assertEqual(params, bytes.fromhex('c00123c0' 'c002a0c0' 'c0031ec0' 'c0040fc0' 'c00500c0'))
+        params = Kiss({'parm_kiss_channel': 1, 'parm_kiss_F_Duplex': 1}).set_all_parameter()
+        self.assertIn(bytes.fromhex('c01501c0'), params)
+
+    def test_value_256_is_clamped(self):
+        """ M5: a parameter >= 256 is clamped to 255 with a WARNING, the port starts """
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            params = Kiss({'parm_kiss_TXD': 256, 'parm_kiss_Slot': -3, 'parm_kiss_F_Duplex': 7}).set_all_parameter()
+        self.assertIn(bytes.fromhex('c001ffc0'), params)
+        self.assertIn(bytes.fromhex('c00300c0'), params)
+        self.assertIn(bytes.fromhex('c00501c0'), params)
+        self.assertEqual(len([r for r in logs.output if 'out of range' in r]), 3)
         tnc = FakeKissTnc(0)
         self.addCleanup(tnc.close)
-        with self.assertRaises(ValueError):
-            make_port(KissTCP, port_cfg(7, 'KISSTCP', tnc.address, parm_kiss_TXD=300))
+        with self.assertLogs('PoPT', 'WARNING'):
+            port = make_port(KissTCP, port_cfg(7, 'KISSTCP', tnc.address, parm_kiss_TXD=300))
+        self.addCleanup(port.close_device)
+        self.assertEqual(port.tnc_protocol._txd_frame, bytes.fromhex('c001ffc0'))
 
-    def test_fend_value_is_not_escaped(self):
-        """ S1 TODAY: persistence 192 (0xC0) goes out unescaped, the TNC sees an empty frame. G3 changes it """
+    def test_not_a_number_uses_default(self):
+        with self.assertLogs('PoPT', 'WARNING'):
+            params = Kiss({'parm_kiss_Pers': 'abc'}).set_all_parameter()
+        self.assertIn(bytes.fromhex('c002a0c0'), params)
+
+    def test_fend_and_fesc_are_escaped(self):
+        """ S1: persistence 192 (0xC0) and 219 (0xDB) go out as FESC TFEND / FESC TFESC """
         params = Kiss({'parm_kiss_Pers': 192}).set_all_parameter()
-        self.assertIn(bytes.fromhex('c002c0c0'), params)
+        self.assertIn(bytes.fromhex('c002dbdcc0'), params)
+        self.assertNotIn(bytes.fromhex('c002c0c0'), params)
         params = Kiss({'parm_kiss_Pers': 219}).set_all_parameter()
-        self.assertIn(bytes.fromhex('c002dbc0'), params)
+        self.assertIn(bytes.fromhex('c002dbddc0'), params)
+
+    def test_kernel_gets_raw_bytes(self):
+        """ the AX25 kernel (mkiss) escapes itself: no FEND, no escape in its list """
+        params = Kiss({'parm_kiss_Pers': 192, 'parm_kiss_Slot': 219}).set_all_parameter_ax25kernel()
+        self.assertEqual(params[1:3], [bytes.fromhex('02c0'), bytes.fromhex('03db')])
+        self.assertEqual(Kiss({}).set_all_parameter_ax25kernel()[0], bytes.fromhex('0123'))
 
 
 class TestTodayKernel(unittest.TestCase):

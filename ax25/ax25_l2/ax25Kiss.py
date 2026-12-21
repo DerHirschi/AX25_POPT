@@ -228,17 +228,40 @@ class Kiss:
         self._END_TNC_KISS   = self._build_tnc_cmds(end_cmd)
 
         # SET TNC-Parameter (KISS_TXD() & co. already start with FEND - one FEND per frame, no empty frame before)
-        self._txd_frame    = KISS_TXD(self._tnc_ch)  + bytes.fromhex(hex(port_cfg.get('parm_kiss_TXD', 35))[2:].zfill(2))   + FEND
-        self._pers_frame   = KISS_PERS(self._tnc_ch) + bytes.fromhex(hex(port_cfg.get('parm_kiss_Pers', 160))[2:].zfill(2)) + FEND
-        self._slot_frame   = KISS_SLOT(self._tnc_ch) + bytes.fromhex(hex(port_cfg.get('parm_kiss_Slot', 30))[2:].zfill(2))  + FEND
-        self._tail_frame   = KISS_TAIL(self._tnc_ch) + bytes.fromhex(hex(port_cfg.get('parm_kiss_Tail', 15))[2:].zfill(2))  + FEND
-        self._duplex_frame = KISS_DUPL(self._tnc_ch) + bytes.fromhex(str(port_cfg.get('parm_kiss_F_Duplex', 0)).zfill(2))   + FEND
+        # G3: values are clamped to one byte (M5, WARNING instead of ValueError) and FEND/FESC are escaped (S1)
+        self._txd_frame    = self._param_frame(KISS_TXD,  port_cfg, 'parm_kiss_TXD', 35)
+        self._pers_frame   = self._param_frame(KISS_PERS, port_cfg, 'parm_kiss_Pers', 160)
+        self._slot_frame   = self._param_frame(KISS_SLOT, port_cfg, 'parm_kiss_Slot', 30)
+        self._tail_frame   = self._param_frame(KISS_TAIL, port_cfg, 'parm_kiss_Tail', 15)
+        self._duplex_frame = self._param_frame(KISS_DUPL, port_cfg, 'parm_kiss_F_Duplex', 0)
 
         # one INFO line (TXD/Pers/... are in the port init line), TNC commands at DEBUG
         fcs_note = ' (Direwolf default)' if port_cfg.get('parm_kiss_fcs_mode', 'auto') == 'off' else ''
         logger.info(f"Port {self._port_id}: KISS init, enabled={self.is_enabled}, tnc_ch={self._tnc_ch}, "
                     f"fcs={self._fcs_mode.upper()}{fcs_note}, set_params={self.set_param}")
         logger.debug(f"Port {self._port_id}: KISS start_cmd={self._START_TNC_KISS} end_cmd={self._END_TNC_KISS}")
+
+    ######################################################################
+    def _param_value(self, port_cfg: dict, key: str, default: int) -> int:
+        """ One KISS parameter as int within PORT_LIMITS (one byte). Out of range or not a number:
+            WARNING and clamp / default, the port still starts (M5) """
+        from ax25.ax25_ports.port_limits import PORT_LIMITS
+        low, high = PORT_LIMITS.get(key, (0, 255))
+        raw = port_cfg.get(key, default)
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            logger.warning(f"Port {self._port_id}: KISS {key}={raw!r} is not a number, using {default}")
+            return default
+        if value < low or value > high:
+            clamped = min(high, max(low, value))
+            logger.warning(f"Port {self._port_id}: KISS {key}={value} out of range {low}-{high}, using {clamped}")
+            return clamped
+        return value
+
+    def _param_frame(self, head, port_cfg: dict, key: str, default: int) -> bytes:
+        """ FEND, command byte, escaped value, FEND (S1: 0xC0 and 0xDB must not go out raw) """
+        return head(self._tnc_ch) + self._escape(bytes([self._param_value(port_cfg, key, default)])) + FEND
 
     ######################################################################
     @staticmethod
@@ -291,13 +314,14 @@ class Kiss:
         if not self.set_param:
             logger.info(f"Kiss: Set TNC-Parameter disabled !")
             return []
-        return [
-            self._txd_frame[1:-1],
-            self._pers_frame[1:-1],
-            self._slot_frame[1:-1],
-            self._tail_frame[1:-1],
-            self._duplex_frame[1:-1],
-        ]
+        # the kernel (mkiss) escapes itself: raw bytes without FEND here (G3 S1)
+        return [self._unescape(frame[1:-1]) for frame in (
+            self._txd_frame,
+            self._pers_frame,
+            self._slot_frame,
+            self._tail_frame,
+            self._duplex_frame,
+        )]
 
     ######################################################################
     def _dec_tnc_emu_parameter(self, inp: bytes):

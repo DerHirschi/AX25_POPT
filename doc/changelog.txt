@@ -613,6 +613,9 @@ Neu:
   Felder mit eigenem Menü (Hauptfenster, BBS, Einstellungen) behalten es; diese Menüs sperren die Menüleiste
   nicht mehr und stören keine anderen Mausklicks im Fenster.
 Fixes:
+- KISS-Ports: Ein TNC-Parameter (TXD, Persistenz, Slot, Tail, Duplex) außerhalb von 0–255 verhinderte den
+  Portstart; jetzt wird er auf den gültigen Bereich begrenzt und eine Warnung geschrieben. Die Werte 192 und 219
+  gingen unmaskiert zum TNC und kamen dort nicht an; sie werden jetzt nach KISS-Regel maskiert.
 - PRP-Admin (Sicherheit): Die Adresse einer Pipe (TCP-Ziel/-Bind-Adresse oder serielles Gerät) und der Text,
   den die Pipe beim Start sendet, ließen sich aus der Ferne ändern; die Sperre prüfte einen ungenutzten Schlüssel.
   Ebenso offen waren die Einstellungen von TNC2-EMU-Ports (TCP-Adresse, pty, serielles Gerät, Funkport), die
