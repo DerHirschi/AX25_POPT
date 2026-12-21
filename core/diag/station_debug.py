@@ -138,10 +138,10 @@ class StationDebug:
 
     # ---------------------------------------------------------------- control (CLI / GUI / tasker)
     def active(self) -> dict:
-        """ {call: seconds left} """
+        """ {call: seconds left}. Without the lock: the station monitor reads it every second in the Tk thread
+        (dict() of the register is one step, entries are only added/removed under the lock) """
         now = self._clock()
-        with self._lock:
-            return {c: max(0, int(st.until - now)) for c, st in self._stations.items()}
+        return {c: max(0, int(st.until - now)) for c, st in dict(self._stations).items()}
 
     def on(self, call: str, popt_handler=None, minutes: int = MAX_MINUTES):
         call = clean_call(call)
