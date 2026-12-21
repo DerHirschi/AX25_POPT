@@ -19,6 +19,8 @@ Service side (port and server threads – all calls are non-blocking):
                                           # notice for the sysop, stays until acknowledged (C2)
     sec.register_check('web', fnc)        # own setup check, fnc() -> [setup_check.hint(...)] (C3)
     sec.state() / sec.is_active()         # cheap state for status icons: level off|ok|warn|alarm|none
+    sec.own_calls.on / .tx(frame, port_id) / .rx(frame, port_id, port_typ)   # O1 hooks in ax25Port
+    sec.own_calls.register('converse', fnc)   # own calls of an area, fnc() -> ['MD2SAW-3', …]
 
 Admin side (GUI, CLI – short locks, no file I/O in the caller's thread):
     sec.ban(target, duration=None, reason='', note='', force=False) -> (ban | None, error)
@@ -27,12 +29,14 @@ Admin side (GUI, CLI – short locks, no file I/O in the caller's thread):
     sec.snapshot() -> dict  (published by the worker once a second; read without lock)
     sec.load_archive(name, since, until, match) -> list  (blocking file I/O: worker/background only)
 """
+from core.security.own_calls import NullOwnCalls
 
 
 class NullSecurity:
     """ Stand-in before the core started the security system (and in unit tests): allows all. """
     active = False
     admin = None
+    own_calls = NullOwnCalls()
 
     def register_service(self, *args, **kwargs):
         pass
@@ -128,6 +132,7 @@ class SecurityAPI:
         self.audit = engine.audit
         self.notice = engine.notice
         self.register_check = engine.register_check
+        self.own_calls = engine.own_calls           # O1 hooks in ax25Port: if oc.on: oc.tx()/oc.rx()
         self.state = engine.state
         self.is_active = engine.is_active
         self.login_wait = engine.login_wait

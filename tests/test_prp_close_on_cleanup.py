@@ -2,7 +2,8 @@
 F3 (DEV-Logs/berichte/BERICHT_HAENGER_LOGS_SOUND.md): when a connection is cleaned up, its PRP log stream
 leaves the log hub at once (was: only when the garbage collector removed the connection).
 
-- PRPLogStream.close(): unsubscribes, drops buffers and the OPT 28 tx buffer, sends no OPT 21, idempotent
+- PRPLogStream.close(): unsubscribes, drops buffers and the OPT 28 tx buffer, sends no OPT 21, idempotent,
+  final (task()/start() afterwards do not re-attach the hub)
 - PRPremote.close(): never raises
 - AX25Conn.conn_cleanup() and NetRomL4Session.conn_cleanup() call it (tolerant, _DummyPRP has no close)
 """
@@ -45,6 +46,20 @@ def test_log_stream_close_leaves_hub_without_abort_frame():
     assert root.sent == sent_before                         # no OPT 21: the link is gone
     ls.close()                                              # idempotent
     assert hub not in logging.getLogger().handlers
+
+
+def test_log_stream_task_after_close_does_not_resubscribe():
+    # PRP>LOGS-2: State still on and authorized - a tasker tick after conn_cleanup must not re-attach the hub
+    root, ls = _streaming_root()
+    hub = ls._hub
+    ls.close()
+    assert ls.is_active
+    sent_before = list(root.sent)
+    ls.task()
+    ls.start()
+    assert hub.subscriber_count == 0
+    assert hub not in logging.getLogger().handlers
+    assert root.sent == sent_before                         # no stop()/OPT 21 frames either
 
 
 def test_prpremote_close_never_raises():

@@ -116,6 +116,9 @@ class TestPrompt(unittest.TestCase):
             'MD2BBS:MD2-GW> 1 2 3 4 5\r': ([1, 2, 3, 4, 5], None),                      # CALL:ALIAS-X>
             'MD2BBS-7:MD2-GW> 1 2 3 4 5\r': ([1, 2, 3, 4, 5], None),
             'de MD2BBS (12:34)\rMD2-GW:MD2BBS> 1 2 3 4 5\r': ([1, 2, 3, 4, 5], None),  # TNN, line before
+            'MD2GW:MD2BBS} 1 2 3 4 5\r': ([1, 2, 3, 4, 5], None),                      # BPQ ALIAS:CALL}
+            'MD2-GW:MD2BBS-7}  65 45 60 76 42\r': ([65, 45, 60, 76, 42], None),
+            'MD2BBS} [1234567890]\r': (None, '1234567890'),
         }
         for text, (bay, md5) in good.items():
             self.assertEqual(lp.parse_login_prompt(text, 'MD2BBS'), {'baycom': bay, 'md5': md5}, text)
@@ -133,7 +136,11 @@ class TestPrompt(unittest.TestCase):
                 'MD9EVL-1:MD2-GW> 1 2 3 4 5\r',
                 'MD2-GW:MD2BBS-GW> 1 2 3 4 5\r',                # '-' only in the alias, not the SSID
                 'MD2-GW:MD2BBS> 1 2 3 4 5 Mail\r',
-                'TOO-LONG-AL:MD2BBS> 1 2 3 4 5\r')
+                'TOO-LONG-AL:MD2BBS> 1 2 3 4 5\r',
+                'MD2GW:MD9EVL} 1 2 3 4 5\r',                     # BPQ, foreign call
+                'MD2GW:MD2BBS} Ok\r',                            # BPQ, no challenge
+                'MD2GW:MD2BBS} 1 2 3 4 5 Mail\r',
+                'MD2GW:MD2BBS) 1 2 3 4 5\r')
         for text in none:
             self.assertEqual(lp.parse_login_prompt(text, 'MD2BBS'), {'baycom': None, 'md5': None}, text)
         self.assertEqual(lp.parse_login_prompt('MD2BBS> [1234567890]\r', ''), {'baycom': None, 'md5': None})

@@ -106,4 +106,11 @@ def create_security(popt_cfg, data_path: str, user_db=None, port_ids=None, clock
                           cfg_save=popt_cfg.save_MAIN_CFG_to_file,
                           partner_sources=partner_sources_from_popt(popt_cfg, user_db),
                           resolver=get_ip_by_hostname)
+    try:
+        from core.security.own_calls import popt_providers
+        for area, fnc in popt_providers(popt_cfg).items():
+            engine.own_calls.register(area, fnc)
+    except Exception as ex:                 # O1 measuring must never stop the security system from starting
+        import logging
+        logging.getLogger('PoPT').error(f'Security: own call providers: {ex!r}')
     return SecurityAPI(engine, admin)
