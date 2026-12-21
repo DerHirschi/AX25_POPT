@@ -17,7 +17,8 @@ Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports fro
 | `prp.md` | PoPT Remote Protocol (PRP), with appendix PRP-L3 transport (experimental) |
 | `telnet_login.md` | Telnet login and virtual L2 station |
 | `mesh_envelope.md` | mesh envelope: AX.25 over Meshtastic and MeshCore |
+| `netrom_popt_deviations.md` | PoPT additions and deviations in NET/ROM, INP and IP routing |
 | `mqtt.md` | MQTT – experimental, not active (planned framework) |
 
-More specifications (NET/ROM additions, BBS) follow. `doc/specs/telnet_port.txt` and
+More specifications (BBS) follow. `doc/specs/telnet_port.txt` and
 `doc/specs/meshtastic_port.txt` stay as internal specifications (configuration, client API).
