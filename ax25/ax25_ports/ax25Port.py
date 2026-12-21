@@ -703,18 +703,6 @@ class AX25Port(DamaSlavePortMixin):
             return False
         return self._rx_managed_digi(ax25_frame)
 
-    def _rx_simple_digi(self, ax25_frame):
-        for call in ax25_frame.via_calls:
-            # digi_conf = dict(POPT_CFG.get_digi_CFG_for_Call(call.call_str))
-            # if call.call_str in self.digi_calls:
-            if POPT_CFG.get_digi_is_enabled(call.call_str):
-                if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
-                    self.add_frame_to_digiBuff(ax25_frame)
-                    logger.debug(f"Simple DIGI: {ax25_frame.get_frame_conf()}")
-                    # self.set_digi_TXD()
-                    return True
-        return False
-
     def _rx_managed_digi(self, ax25_frame):
         self._cleanup_digi_conn()
         # get_digi_CFG
@@ -772,10 +760,7 @@ class AX25Port(DamaSlavePortMixin):
                             return True
                         # New Digi Conn
                         if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
-                            logger.debug(self._logTag + f" NewDigiConn: tmp_cfg {tmp_cfg}")
-                            logger.debug(self._logTag + f" NewDigiConn: digi_conn {self._digi_connections.keys()}")
-                            logger.debug(self._logTag + f" NewDigiConn: conn {self.connections.keys()}")
-                            logger.debug(self._logTag + f" NewDigiConn: ax25_conf {ax25_conf}")
+                            logger.debug(self._logTag + f"DIGI {call.call_str}: new {uid}")
                             try:
                                 digi_conn = AX25DigiConnection(dict(tmp_cfg))
                                 digi_conn.digi_rx_handle(ax25_frame)
@@ -785,26 +770,12 @@ class AX25Port(DamaSlavePortMixin):
                                 return True
                             self._digi_connections[uid] = digi_conn
                             return True
-                        logger.error(self._logTag + f" NewDigiConn: not ax25_frame.digi_check_and_encode")
-                        logger.error(self._logTag + f" NewDigiConn: tmp_cfg {tmp_cfg}")
-                        logger.error(self._logTag + f" NewDigiConn: digi_conn {self._digi_connections.keys()}")
-                        logger.error(self._logTag + f" NewDigiConn: conn {self.connections.keys()}")
-                        logger.error(self._logTag + f" NewDigiConn: ax25_conf {ax25_conf}")
+                        logger.error(self._logTag + f"DIGI {call.call_str}: {uid} not encoded for digipeating")
                         return True
 
                     if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
-                        logger.debug(self._logTag + f" DigiConn: tmp_cfg {tmp_cfg}")
-                        logger.debug(self._logTag + f" DigiConn: digi_conn {self._digi_connections.keys()}")
-                        logger.debug(self._logTag + f" DigiConn: conn {self.connections.keys()}")
-                        logger.debug(self._logTag + f" DigiConn: ax25_conf {ax25_conf}")
                         self._digi_connections[uid].digi_rx_handle(ax25_frame)
                         return True
-
-                    #logger.debug(self._logTag + f" DigiConn: not ax25_frame.digi_check_and_encode")
-                    #logger.debug(self._logTag + f" DigiConn: tmp_cfg {tmp_cfg}")
-                    #logger.debug(self._logTag + f" DigiConn: digi_conn {self._digi_connections.keys()}")
-                    #logger.debug(self._logTag + f" DigiConn: conn {self.connections.keys()}")
-                    #logger.debug(self._logTag + f" DigiConn: ax25_conf {ax25_conf}")
                     return True
 
                 if ax25_conf.get('uid', '') not in self._digi_connections.keys():
@@ -832,17 +803,6 @@ class AX25Port(DamaSlavePortMixin):
                     return True
             return False
         return False
-
-    def add_digi_conn(self, digi_connection):
-        tx_uid = str(digi_connection.get_tx_uid())
-        if tx_uid in self._digi_connections:
-            logger.error(self._logTag + f"add_digi_conn - uid in _digi_connections")
-            logger.error(self._logTag + f"self._digi_connections {self._digi_connections}")
-            logger.error(self._logTag + f"rx_uid  {tx_uid}")
-            return False
-        logger.debug(self._logTag + f"add_digi_conn +++ tx_uid  {tx_uid}")
-        self._digi_connections[tx_uid] = digi_connection
-        return True
 
     def digi_rows(self) -> list:
         """
@@ -905,33 +865,22 @@ class AX25Port(DamaSlavePortMixin):
         return res
 
     def accept_digi_conn(self, uid: str):
-        """
-        if uid in self._digi_connections.keys():
-            logger.debug(f'Port: accept_digi_conn: {uid}')
-            return self._digi_connections[uid].add_rx_conn_cron()
-        """
+        """ The onward link (uid) got UA: join the caller's side. Digis are stored under the uid of the
+        caller's first frame, the reverse of the onward link's uid. """
         uid = reverse_uid(uid)
         if uid in self._digi_connections.keys():
-            logger.debug(f'Port: accept_digi_conn reverse: {uid}')
+            logger.debug(self._logTag + f"DIGI accept {uid}")
             return self._digi_connections[uid].add_rx_conn_cron()
-
-        logger.error('Port: accept_digi_conn: UID ERROR')
-        logger.error(f'Port: accept_digi_conn uid: {uid}')
-        logger.error(f'Port: accept_digi_conn keys: {self._digi_connections.keys()}')
+        logger.error(self._logTag + f"DIGI accept: no digi for {uid} (known: {list(self._digi_connections)})")
         return False
-        # return True
 
     def delete_digi_conn(self, uid: str):
         if uid in self._digi_connections.keys():
-            # print(f"DIGI-Conn DEL: {uid}")
             del self._digi_connections[uid]
 
     def _cleanup_digi_conn(self):
         for uid, digi_conn in list(self._digi_connections.items()):
-            # print(f"DIGI-CONn: {uid}")
-            # digi_conn.debug_out()
             if digi_conn.is_done():
-                # print(f"DIGI-CONN Cleanup {uid}")
                 try:
                     getattr(digi_conn, 'on_cleanup', lambda: None)()     # S10: DM if the setup failed
                 except Exception as ex:
@@ -941,7 +890,6 @@ class AX25Port(DamaSlavePortMixin):
     def _digi_task(self):
         self._cleanup_digi_conn()
         for uid, digi_conn in list(self._digi_connections.items()):
-            # print(f"DIGI-CONN TASK: {uid}")
             if digi_conn:
                 digi_conn.digi_crone()
 
