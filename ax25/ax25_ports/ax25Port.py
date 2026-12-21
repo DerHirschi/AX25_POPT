@@ -8,7 +8,7 @@ from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
 from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 
-from ax25.ax25_l3.ax25Digi import AX25DigiConnection
+from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from cfg.popt_config import POPT_CFG
@@ -26,7 +26,9 @@ GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary'
 LOOP_SLEEP_S = 0.001       # port loop pause while frames come and go
 LOOP_IDLE_ROUNDS = 50      # after this many rounds without RX/TX ...
 LOOP_IDLE_SLEEP_S = 0.01   # ... the pause grows: idle CPU of a port 6 % -> ~1 % (CLEANUP>AX25-2)
-LOOP_ERROR_MAX = 100         # unexpected errors in a row: the port loop gives up and closes the port (D1)
+LOOP_ERROR_MAX = 100         # unexpected errors in a row: the port loop gives up and closes the port (D1) ...
+LOOP_ERROR_WINDOW_S = 10.0   # ... once the row also lasts this long (R24a: 100 rounds took only 0.1-1 s)
+DIGI_BLOCK_LOG_S = 60.0      # log book line for a blocked UI caller at most once per port, call and minute
 DIGI_TXD_FACTOR = 4          # digi wait after RX = parm_TXD x factor (port key parm_digi_TXD_factor, D4)
 DIGI_MAX_VIAS = 8            # AX.25: at most 8 repeaters in the address field (digi_cfg 'max_vias', D3)
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
@@ -90,7 +92,9 @@ class AX25Port(DamaSlavePortMixin):
         self._parm_digi_TXD = digi_txd_ms(self._port_cfg)
         self._digi_TXD      = time.monotonic()
         self._digi_buf      = ListBuffer()     # RX/TX
-        self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0}      # digi_snapshot(): frames into / out of the digi buffer
+        self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0,      # digi_snapshot(): frames into / out of the digi buffer
+                               'blocked': 0, 'vias': 0, 'dupe': 0, 'no_port': 0}    # not repeated (D5)
+        self._digi_ui_seen  = {}                                # UI duplicate window (D5): key -> time
         """ """
         self._digi_connections  = {}
         self._unProto_buf       = ListBuffer() # TX
@@ -207,6 +211,9 @@ class AX25Port(DamaSlavePortMixin):
         setattr(frame, 'rx_time', datetime.datetime.now())
         # frame.rx_time = datetime.datetime.now()
         self._update_monitor(ax25frame=frame, tx=True)
+        own_calls = get_security().own_calls        # O1: own calls heard back are echoes (DEV-Security)
+        if own_calls.on:
+            own_calls.tx(frame, self.port_id)
         self._dualPort_monitor_input(ax25frame=frame, tx=True)
         try:
             # own TX bytes for the port load (routing traffic monitor)
@@ -521,7 +528,8 @@ class AX25Port(DamaSlavePortMixin):
                 from UserDB.rights_manager import is_blocked
                 blocked = is_blocked(ax25_frame.from_call.call_str)
             except Exception as ex:
-                logger.error(self._logTag + f' Routing block check failed: {type(ex).__name__} {ex}', exc_info=True)
+                log_throttled(logger, logging.ERROR, ('block_check', self.port_id),
+                              self._logTag + f' Routing block check failed: {type(ex).__name__} {ex}', exc_info=True)
                 blocked = True          # fail closed: no routing for an unchecked caller
             if not blocked:
                 return False
@@ -540,16 +548,69 @@ class AX25Port(DamaSlavePortMixin):
         """ Block list for the L2 digi, simple and managed (PRIO 38 D3, the check of the routing digi): a
         blocked caller is not digipeated. Connect and UI frames are logged (log book, GUI warning), other
         frames of a blocked caller are dropped quietly. """
-        if ax25_frame.ctl_byte.flag in ('SABM', 'SABME', 'UI'):
-            return AX25Port._routing_call_blocked(self, ax25_frame, 'DIGI', reject=False)
-        if (POPT_CFG.get_block_list_by_id(self.port_id) or {}).get(ax25_frame.from_call.call, 0) in (1, 2):
-            return True
+        flag = ax25_frame.ctl_byte.flag
+        if flag in ('SABM', 'SABME'):
+            blocked = AX25Port._routing_call_blocked(self, ax25_frame, 'DIGI', reject=False)
+        else:
+            if (POPT_CFG.get_block_list_by_id(self.port_id) or {}).get(ax25_frame.from_call.call, 0) in (1, 2):
+                blocked = True
+            else:
+                try:
+                    from UserDB.rights_manager import is_blocked
+                    blocked = bool(is_blocked(ax25_frame.from_call.call_str))
+                except Exception as ex:
+                    log_throttled(logger, logging.ERROR, ('block_check', self.port_id),
+                                  self._logTag + f' Digi block check failed: {type(ex).__name__} {ex}', exc_info=True)
+                    blocked = True      # fail closed, like the routing digi
+            if blocked and flag == 'UI':
+                # log book and GUI warning once per caller and minute (R24a: before one line per UI frame)
+                now = time.monotonic()
+                logged = self.__dict__.setdefault('_digi_block_logged', {})
+                call = ax25_frame.from_call.call_str
+                if now - logged.get(call, -DIGI_BLOCK_LOG_S) >= DIGI_BLOCK_LOG_S:
+                    if len(logged) > 256:
+                        logged.clear()
+                    logged[call] = now
+                    AX25Port._routing_call_blocked(self, ax25_frame, 'DIGI', reject=False)
+        if blocked:
+            AX25Port.digi_count(self, 'blocked')
+        return blocked
+
+    @staticmethod
+    def _digi_alias_map(digi_conf: dict) -> dict:
+        """ D5: digi_cfg 'digi_alias' -> {alias call_str: station call}; an alias matches exactly (with SSID) """
+        res = {}
+        for station, cfg in digi_conf.items():
+            alias = str((cfg or {}).get('digi_alias', '') or '').strip().upper() if isinstance(cfg, dict) else ''
+            if alias:
+                res.setdefault(alias, station)
+        return res
+
+    def _digi_ui_dupe(self, ax25_frame, digi_cfg: dict) -> bool:
+        """ D5: digi_cfg 'ui_dupe_sec' > 0 - the same UI (calls, path, PID, payload) is repeated once within
+        that time, e.g. when it comes in again from another digi. Default 0: off. """
+        if ax25_frame.ctl_byte.flag != 'UI':
+            return False
         try:
-            from UserDB.rights_manager import is_blocked
-            return bool(is_blocked(ax25_frame.from_call.call_str))
-        except Exception as ex:
-            logger.error(self._logTag + f' Digi block check failed: {type(ex).__name__} {ex}', exc_info=True)
-            return True                 # fail closed, like the routing digi
+            window = float(digi_cfg.get('ui_dupe_sec', 0) or 0)
+        except (TypeError, ValueError):
+            window = 0.0
+        if window <= 0:
+            return False
+        now = time.monotonic()
+        seen = self.__dict__.setdefault('_digi_ui_seen', {})
+        if len(seen) > 256:
+            for key in [k for k, t in seen.items() if now - t > window]:
+                del seen[key]
+        key = (ax25_frame.from_call.call_str, ax25_frame.to_call.call_str,
+               tuple(c.call_str for c in ax25_frame.via_calls),
+               str(getattr(ax25_frame.pid_byte, 'hex', '')), bytes(ax25_frame.payload or b''))
+        last = seen.get(key)
+        if last is not None and now - last <= window:
+            AX25Port.digi_count(self, 'dupe')
+            return True
+        seen[key] = now
+        return False
 
     def _digi_too_many_vias(self, ax25_frame, digi_cfg: dict) -> bool:
         """ AX.25: at most 8 repeaters in the address field. More: not digipeated, logged once per station
@@ -561,6 +622,7 @@ class AX25Port(DamaSlavePortMixin):
         n = len(ax25_frame.via_calls)
         if n <= limit:
             return False
+        AX25Port.digi_count(self, 'vias')
         call = ax25_frame.from_call.call_str
         log_throttled(logger, logging.WARNING, ('digi_max_vias', self.port_id, call),
                       self._logTag + f"DIGI: {call} with {n} digis (max {limit}) not digipeated")
@@ -660,18 +722,6 @@ class AX25Port(DamaSlavePortMixin):
             return False
         return self._rx_managed_digi(ax25_frame)
 
-    def _rx_simple_digi(self, ax25_frame):
-        for call in ax25_frame.via_calls:
-            # digi_conf = dict(POPT_CFG.get_digi_CFG_for_Call(call.call_str))
-            # if call.call_str in self.digi_calls:
-            if POPT_CFG.get_digi_is_enabled(call.call_str):
-                if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
-                    self.add_frame_to_digiBuff(ax25_frame)
-                    logger.debug(f"Simple DIGI: {ax25_frame.get_frame_conf()}")
-                    # self.set_digi_TXD()
-                    return True
-        return False
-
     def _rx_managed_digi(self, ax25_frame):
         self._cleanup_digi_conn()
         # get_digi_CFG
@@ -682,16 +732,26 @@ class AX25Port(DamaSlavePortMixin):
             return False
 
 
+        alias_of = AX25Port._digi_alias_map(digi_conf)
         for call in ax25_frame.via_calls:
-            if call.call not in digi_conf.keys():
+            station = call.call if call.call in digi_conf else alias_of.get(call.call_str, '')
+            if not station:
                 continue
-            tmp_cfg = dict(digi_conf.get(call.call, {}))
+            tmp_cfg = dict(digi_conf.get(station, {}))
             if not tmp_cfg.get('digi_enabled', False):
                 continue
+            if station != call.call:
+                # alias (D5): its SSID is no port number - the rule 'ssid' sends on the receiving port;
+                # the alias has no station config, its links borrow the station's (R25A SOLL-1)
+                tmp_cfg['digi_station'] = station
+                if tx_port_rule(tmp_cfg) == 'ssid':
+                    tmp_cfg['tx_port_rule'] = 'rx'
             # if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
             if is_digipeated_pre_digi(ax25_conf=dict(ax25_conf), call=str(call.call_str)):
                 # helpers called on the class: tests run this method on stand-in ports
                 if AX25Port._digi_too_many_vias(self, ax25_frame, tmp_cfg):
+                    return True
+                if AX25Port._digi_ui_dupe(self, ax25_frame, tmp_cfg):
                     return True
                 if tmp_cfg.get('managed_digi', False):
                     if uid not in self._digi_connections.keys():
@@ -721,10 +781,7 @@ class AX25Port(DamaSlavePortMixin):
                             return True
                         # New Digi Conn
                         if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
-                            logger.debug(self._logTag + f" NewDigiConn: tmp_cfg {tmp_cfg}")
-                            logger.debug(self._logTag + f" NewDigiConn: digi_conn {self._digi_connections.keys()}")
-                            logger.debug(self._logTag + f" NewDigiConn: conn {self.connections.keys()}")
-                            logger.debug(self._logTag + f" NewDigiConn: ax25_conf {ax25_conf}")
+                            logger.debug(self._logTag + f"DIGI {call.call_str}: new {uid}")
                             try:
                                 digi_conn = AX25DigiConnection(dict(tmp_cfg))
                                 digi_conn.digi_rx_handle(ax25_frame)
@@ -734,26 +791,12 @@ class AX25Port(DamaSlavePortMixin):
                                 return True
                             self._digi_connections[uid] = digi_conn
                             return True
-                        logger.error(self._logTag + f" NewDigiConn: not ax25_frame.digi_check_and_encode")
-                        logger.error(self._logTag + f" NewDigiConn: tmp_cfg {tmp_cfg}")
-                        logger.error(self._logTag + f" NewDigiConn: digi_conn {self._digi_connections.keys()}")
-                        logger.error(self._logTag + f" NewDigiConn: conn {self.connections.keys()}")
-                        logger.error(self._logTag + f" NewDigiConn: ax25_conf {ax25_conf}")
+                        logger.error(self._logTag + f"DIGI {call.call_str}: {uid} not encoded for digipeating")
                         return True
 
                     if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
-                        logger.debug(self._logTag + f" DigiConn: tmp_cfg {tmp_cfg}")
-                        logger.debug(self._logTag + f" DigiConn: digi_conn {self._digi_connections.keys()}")
-                        logger.debug(self._logTag + f" DigiConn: conn {self.connections.keys()}")
-                        logger.debug(self._logTag + f" DigiConn: ax25_conf {ax25_conf}")
                         self._digi_connections[uid].digi_rx_handle(ax25_frame)
                         return True
-
-                    #logger.debug(self._logTag + f" DigiConn: not ax25_frame.digi_check_and_encode")
-                    #logger.debug(self._logTag + f" DigiConn: tmp_cfg {tmp_cfg}")
-                    #logger.debug(self._logTag + f" DigiConn: digi_conn {self._digi_connections.keys()}")
-                    #logger.debug(self._logTag + f" DigiConn: conn {self.connections.keys()}")
-                    #logger.debug(self._logTag + f" DigiConn: ax25_conf {ax25_conf}")
                     return True
 
                 if ax25_conf.get('uid', '') not in self._digi_connections.keys():
@@ -781,17 +824,6 @@ class AX25Port(DamaSlavePortMixin):
                     return True
             return False
         return False
-
-    def add_digi_conn(self, digi_connection):
-        tx_uid = str(digi_connection.get_tx_uid())
-        if tx_uid in self._digi_connections:
-            logger.error(self._logTag + f"add_digi_conn - uid in _digi_connections")
-            logger.error(self._logTag + f"self._digi_connections {self._digi_connections}")
-            logger.error(self._logTag + f"rx_uid  {tx_uid}")
-            return False
-        logger.debug(self._logTag + f"add_digi_conn +++ tx_uid  {tx_uid}")
-        self._digi_connections[tx_uid] = digi_connection
-        return True
 
     def digi_rows(self) -> list:
         """
@@ -854,33 +886,22 @@ class AX25Port(DamaSlavePortMixin):
         return res
 
     def accept_digi_conn(self, uid: str):
-        """
-        if uid in self._digi_connections.keys():
-            logger.debug(f'Port: accept_digi_conn: {uid}')
-            return self._digi_connections[uid].add_rx_conn_cron()
-        """
+        """ The onward link (uid) got UA: join the caller's side. Digis are stored under the uid of the
+        caller's first frame, the reverse of the onward link's uid. """
         uid = reverse_uid(uid)
         if uid in self._digi_connections.keys():
-            logger.debug(f'Port: accept_digi_conn reverse: {uid}')
+            logger.debug(self._logTag + f"DIGI accept {uid}")
             return self._digi_connections[uid].add_rx_conn_cron()
-
-        logger.error('Port: accept_digi_conn: UID ERROR')
-        logger.error(f'Port: accept_digi_conn uid: {uid}')
-        logger.error(f'Port: accept_digi_conn keys: {self._digi_connections.keys()}')
+        logger.error(self._logTag + f"DIGI accept: no digi for {uid} (known: {list(self._digi_connections)})")
         return False
-        # return True
 
     def delete_digi_conn(self, uid: str):
         if uid in self._digi_connections.keys():
-            # print(f"DIGI-Conn DEL: {uid}")
             del self._digi_connections[uid]
 
     def _cleanup_digi_conn(self):
         for uid, digi_conn in list(self._digi_connections.items()):
-            # print(f"DIGI-CONn: {uid}")
-            # digi_conn.debug_out()
             if digi_conn.is_done():
-                # print(f"DIGI-CONN Cleanup {uid}")
                 try:
                     getattr(digi_conn, 'on_cleanup', lambda: None)()     # S10: DM if the setup failed
                 except Exception as ex:
@@ -890,12 +911,17 @@ class AX25Port(DamaSlavePortMixin):
     def _digi_task(self):
         self._cleanup_digi_conn()
         for uid, digi_conn in list(self._digi_connections.items()):
-            # print(f"DIGI-CONN TASK: {uid}")
             if digi_conn:
                 digi_conn.digi_crone()
 
     def get_digi_conn(self):
         return self._digi_connections
+
+    def digi_count(self, key: str):
+        """ D5 counters of frames the digi does not repeat: blocked, vias (too many), dupe (UI duplicate),
+        no_port (no sending port). In digi_snapshot()['frames']. """
+        frames = self.__dict__.setdefault('_digi_frames', {})
+        frames[key] = frames.get(key, 0) + 1
 
     def send_digi_frame(self, ax25frame):
         """ An encoded frame the managed digi answers itself (DM to the caller, S10): goes out with the
@@ -982,6 +1008,9 @@ class AX25Port(DamaSlavePortMixin):
                 self._mcast_server.mcast_rx(ax25frame=ax25frame)
         if getattr(ax25frame, 'group_rx', RX_NEW) == RX_NEW:
             # port group: a copy or our own echo is no new frame for RX-Echo (§2.7, review R16 S8)
+            own_calls = get_security().own_calls    # O1: own call from a foreign path? (DEV-Security)
+            if own_calls.on:
+                own_calls.rx(ax25frame, self.port_id, self.port_typ)
             self._rx_echo(ax25_frame=ax25frame)
 
     def _rx_dualPort_handler(self, ax25_frame, frame_conf=None):
@@ -1770,6 +1799,7 @@ class AX25Port(DamaSlavePortMixin):
     def _port_loop(self):
         idle = 0
         errors_in_row = 0
+        first_error = 0.0
         while self._loop_is_running:
             self._loop_watchdog = time.time()
             active = False
@@ -1795,8 +1825,13 @@ class AX25Port(DamaSlavePortMixin):
                 self._task_Port()
             except Exception as ex:
                 failed = self._loop_error('task', ex)
-            errors_in_row = errors_in_row + 1 if failed else 0
-            if errors_in_row >= LOOP_ERROR_MAX:
+            if failed:
+                if not errors_in_row:
+                    first_error = time.monotonic()
+                errors_in_row += 1
+            else:
+                errors_in_row = 0
+            if errors_in_row >= LOOP_ERROR_MAX and time.monotonic() - first_error >= LOOP_ERROR_WINDOW_S:
                 logger.error(f"Port {self.port_id}: port loop stopped after {errors_in_row} errors in a row, "
                              f"port closed: {getattr(self, 'loop_last_error', '')}")
                 break
