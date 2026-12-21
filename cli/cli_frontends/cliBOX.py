@@ -162,7 +162,7 @@ class BoxCLI(DefaultCLI):
                     ret += f"{lang}*> {k}\r"
                 else:
                     ret += f"{lang} > {k}\r"
-            ret += '>'
+            ret += '>\r'     # prompt line with CR: an FBB caller sends its SID only then (F-R3)
             #ret += self._getTabStr('bbs_new_user_reg1')
             self._user_db_ent.bbs_newUser = False
 
@@ -651,6 +651,10 @@ class BoxCLI(DefaultCLI):
 
     def _s9(self):
         """ New User """
+        if self._input_has_bbs_sid():
+            # F-R3: an unknown BBS calls (first contact) and answers the language menu with its SID:
+            # refuse at once, it would wait for our proposals until its timeout (FBB: 5 min, every 15 min)
+            return self._refuse_fwd()
         eol = find_eol(self._raw_input)
         if self._s9_state == 0:
             # Language
@@ -675,7 +679,7 @@ class BoxCLI(DefaultCLI):
                             ret += f"{lang}*> {k}\r"
                         else:
                             ret += f"{lang} > {k}\r"
-                    ret += '>'
+                    ret += '>\r'
                     self.send_output(ret)
                     return
                 if lang_opt not in LANG_IND.values():
@@ -687,7 +691,7 @@ class BoxCLI(DefaultCLI):
                             ret += f"{lang}*> {k}\r"
                         else:
                             ret += f"{lang} > {k}\r"
-                    ret += '>'
+                    ret += '>\r'
                     self.send_output(ret)
                     return
                 self.set_cli_lang(lang_opt)

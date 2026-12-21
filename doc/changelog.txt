@@ -531,6 +531,10 @@ Fixes:
   Leerzeichen davor hinaus, ein ^Z im Text entfällt. FBB, OpenBCM und BPQ speichern solche Zeilen gar nicht erst,
   weil ihre Eingabe dort endet. Der Binär-Forward ist nicht betroffen. Beim Empfang beendet bei PoPT nur eine
   Zeile, die genau „/EX“ lautet, oder ^Z mit Zeilenende die Mail.
+- BBS: Rief eine fremde Box (z. B. FBB) zum ersten Mal an und war hier kein Forward-Partner, hing die Verbindung
+  5 Minuten, alle 15 Minuten neu. Das Sprachmenü für neue Benutzer endete mit „>“ ohne Zeilenende, und FBB
+  schickt seine SID erst nach einer vollständigen Prompt-Zeile. Das Menü endet jetzt mit Zeilenende, und eine
+  SID an dieser Stelle wird sofort mit „*** No forward partner here“ und Trennen beantwortet.
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
   Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;
