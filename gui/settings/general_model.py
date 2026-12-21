@@ -1,10 +1,14 @@
 """
 Tk-free model of the settings tab "General" (K7, gui/settings/guiGeneralSettings.py).
 
-    form = form_from_cfg(gui_cfg, unit_cfg, log_cfg)     # start values (strings/bools for the widgets)
-    result, errors = collect(form, gui_cfg, unit_cfg, log_cfg)
-    result = {'gui': {...}, 'unit': {...}, 'log': {...}}  # only the keys this tab owns
-    changed_parts(result, gui_cfg, unit_cfg, log_cfg)     # {'gui', 'unit', 'log'} that differ
+    form = form_from_cfg(gui_cfg, unit_cfg, log_cfg, shutdown_cfg)  # start values (strings/bools for the widgets)
+    result, errors = collect(form, gui_cfg, unit_cfg, log_cfg, shutdown_cfg)
+    result = {'gui': {...}, 'unit': {...}, 'log': {...}, 'shutdown': {...}}  # only the keys this tab owns
+    changed_parts(result, gui_cfg, unit_cfg, log_cfg, shutdown_cfg)  # {'gui', 'unit', 'log', 'shutdown'} that differ
+
+shutdown_cfg (POPT_CFG 'shutdown_cfg', DEV-Core PRIO 34): disconnect_timeout, seconds the core waits at
+shutdown for a clean disconnect of all links before it cuts them; 0 = hard at once. Read anew at every
+shutdown, so a change needs no restart.
 
 errors is a list of (field, string key, format args) like gui/settings/port_settings; an arg
 that is a string key (prefix cfg_) is the label of the field and gets translated by the tab.
@@ -13,7 +17,9 @@ The tab writes nothing when errors is not empty.
 import re
 
 from cfg.constant import LANG_IND, LANGUAGE, STYLES_AWTHEMES, STYLES_BULD_IN_LINUX, STYLES_BULD_IN_WIN
+from cfg.default_config import getNew_shutdown_cfg
 from cfg.logger_config import LOG_LIMITS, normalize_logging_cfg
+from cfg.schema.general import DISCONNECT_TIMEOUT_MAX
 from cfg.units import UNIT_SYSTEMS, WIND_UNITS, METRIC, normalize_unit_cfg
 
 # order of the text windows in the main window (gui_cfg_txtWin_pos): label for each value
@@ -28,11 +34,14 @@ COLOR_KEYS = ('gui_cfg_vor_tx_col', 'gui_cfg_vor_col', 'gui_cfg_vor_bg_col')    
 GUI_KEYS = ('gui_lang', 'gui_cfg_qth', 'gui_cfg_locator', 'gui_parm_style_name', 'gui_cfg_txtWin_pos',
             'param_autosave') + COLOR_KEYS
 LOG_FIELDS = tuple(LOG_LIMITS)      # retention_days, max_mb, files
+SHUTDOWN_LIMITS = (0, DISCONNECT_TIMEOUT_MAX)   # s, 0 = hard at once (cfg/schema/general.py)
+SHUTDOWN_CFG_KEY = 'shutdown_cfg'               # = core/shutdown_disconnect.SHUTDOWN_CFG_KEY (cfg does not load core)
 _LOCATOR = re.compile(r'^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2})?)?$')
 _COLOR = re.compile(r'^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{12})$|^[A-Za-z][A-Za-z0-9 ]*$')
 # string keys of the field labels (error sentences name the field)
 FIELD_LABELS = dict(autosave='cfg_gen_autosave_min', gui_cfg_vor_tx_col='cfg_gen_color_sent',
                     gui_cfg_vor_col='cfg_gen_color_typed', gui_cfg_vor_bg_col='cfg_gen_color_bg',
+                    shutdown_timeout='cfg_gen_shutdown_timeout',
                     **{'log_' + key: 'cfg_gen_log_' + key for key in LOG_LIMITS})
 _DEFAULT_COLORS = {'gui_cfg_vor_tx_col': 'white', 'gui_cfg_vor_col': '#25db04', 'gui_cfg_vor_bg_col': 'black'}
 
@@ -71,7 +80,17 @@ def _language_name(index) -> str:
     return _language_name(LANGUAGE) if index != LANGUAGE else list(LANG_IND)[0]
 
 
-def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict) -> dict:
+def shutdown_timeout(shutdown_cfg) -> int:
+    """ Stored disconnect time limit, the default when missing or not a number. """
+    default = getNew_shutdown_cfg()['disconnect_timeout']
+    try:
+        value = int((shutdown_cfg or {}).get('disconnect_timeout', default))
+    except (TypeError, ValueError, AttributeError):
+        return default
+    return max(SHUTDOWN_LIMITS[0], min(SHUTDOWN_LIMITS[1], value))
+
+
+def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: dict = None) -> dict:
     """ Start values of the form; all entry fields as str. """
     gui_cfg = gui_cfg or {}
     unit_cfg = normalize_unit_cfg(unit_cfg)
@@ -85,6 +104,7 @@ def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict) -> dict:
         autosave=str(gui_cfg.get('param_autosave', 60)),
         unit_system=unit_cfg['unit_system'],
         wind_unit=unit_cfg['wind_unit'],
+        shutdown_timeout=str(shutdown_timeout(shutdown_cfg)),
     )
     for key in COLOR_KEYS:
         form[key] = str(gui_cfg.get(key, _DEFAULT_COLORS[key]) or _DEFAULT_COLORS[key])
@@ -106,8 +126,9 @@ def _int_field(form: dict, field: str, low: int, high: int, errors: list):
     return value
 
 
-def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: dict = None):
-    """ Form -> (result, errors). result holds complete new sub-dicts for gui/unit/log. """
+def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: dict = None,
+            shutdown_cfg: dict = None):
+    """ Form -> (result, errors). result holds complete new sub-dicts for gui/unit/log/shutdown. """
     errors = []
     gui = {}
     lang = form.get('language')
@@ -140,11 +161,17 @@ def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: di
         _default, low, high = LOG_LIMITS[key]
         log[key] = _int_field(form, 'log_' + key, low, high, errors)
 
-    return dict(gui=gui, unit=unit, log=log), errors
+    shutdown = dict(getNew_shutdown_cfg(), **(shutdown_cfg or {}))
+    if 'shutdown_timeout' in form:          # a form without the field keeps the stored value
+        shutdown['disconnect_timeout'] = _int_field(form, 'shutdown_timeout', *SHUTDOWN_LIMITS, errors)
+    else:
+        shutdown['disconnect_timeout'] = shutdown_timeout(shutdown_cfg)
+
+    return dict(gui=gui, unit=unit, log=log, shutdown=shutdown), errors
 
 
-def changed_parts(result: dict, gui_cfg: dict, unit_cfg: dict, log_cfg: dict) -> set:
-    """ Names of the parts ('gui', 'unit', 'log') whose values differ from the current config. """
+def changed_parts(result: dict, gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: dict = None) -> set:
+    """ Names of the parts ('gui', 'unit', 'log', 'shutdown') whose values differ from the current config. """
     parts = set()
     gui_cfg = gui_cfg or {}
     if any(result['gui'].get(key) != _normalized_gui(gui_cfg, key) for key in GUI_KEYS):
@@ -153,6 +180,9 @@ def changed_parts(result: dict, gui_cfg: dict, unit_cfg: dict, log_cfg: dict) ->
         parts.add('unit')
     if normalize_logging_cfg(result['log']) != normalize_logging_cfg(log_cfg):
         parts.add('log')
+    if 'shutdown' in result and \
+            result['shutdown'].get('disconnect_timeout') != shutdown_timeout(shutdown_cfg):
+        parts.add('shutdown')
     return parts
 
 

@@ -8,6 +8,7 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, ENCODINGS, COLOR_MAP, CLI_TYP_D
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab
+from gui.guiMain import conn_icons
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
@@ -1059,7 +1060,7 @@ class SideTabbedFrame:
             ]
             if is_digi:
                 typ = CLI_TYP_DIGI
-            image = self._conn_typ_icon_tab.get(typ, None)
+            image = self._conn_typ_icon_tab.get(conn_icons.side_icon_key(typ, conn), None)   # GUI-91
             tags  = ('bell',) if bell else ()
 
             if ch_id in self._connects_iid_map:
