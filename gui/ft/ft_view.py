@@ -40,14 +40,17 @@ def fmt_secs(seconds) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+BAR_FULL, BAR_EMPTY = '▮', '▯'     # narrow marks: a full block glared white in dark themes (GUI KANN-4)
+
+
 def progress_bar(pct, width: int = BAR_WIDTH) -> str:
-    """ '████████░░  81 %' (text: no colour needed) """
+    """ '▮▮▮▮▮▮▮▮▯▯  81 %' (text: no colour needed) """
     try:
         pct = max(0.0, min(100.0, float(pct)))
     except (TypeError, ValueError):
         pct = 0.0
     full = int(round(pct / 100 * width))
-    return f"{'█' * full}{'░' * (width - full)} {pct:5.1f} %"
+    return f"{BAR_FULL * full}{BAR_EMPTY * (width - full)} {pct:5.1f} %"
 
 
 def fmt_size(nbytes, get=None) -> str:
