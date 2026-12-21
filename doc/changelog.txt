@@ -12,6 +12,12 @@ Neu:
   neue Verbindungen höchstens diese Werte, auch im EAX.25-Fenster. Kleinere eigene Werte (Station, Benutzer) bleiben.
   Laufende Verbindungen behalten ihre Werte; Pipes und der TNC2-Emulator sind ausgenommen.
   ACHTUNG, Funkverhalten geändert (nur bei eingeschaltetem DX-Modus).
+- Sicherheit, eigene Calls von fremden Stationen: Neben dem Messen gibt es jetzt Hinweise im Security Center
+  (Regeln › System, ab Werk aus; wer das Messen an hatte, bekommt sie mit an). Je Call und Weg kommt ein
+  Hinweis mit Port, Weg und Anzahl: „Verdacht“ beim genauen eigenen Call, „prüfen“ bei einer fremden SSID.
+  Eigenes Echo, die Anlaufzeit, lokale Ports und bekannte Geräte zählen nicht. Kein Popup, keine Sperre.
+  Der Knopf „Bekanntes Gerät …“ im Reiter Hinweise (oder CLI SEC OWNCALL KNOWN) trägt das Gerät ein,
+  danach kommt kein Hinweis mehr dazu.
 - Sicherheit: Allowlist je Port für eingehende Verbindungen (ab Werk aus). Ist sie an, nimmt der Port
   Connects nur von eingetragenen Rufzeichen an (mit SSID genau diese, ohne SSID alle, Platzhalter * ?).
   Die Blockliste hat Vorrang; ausgehende Verbindungen und Baken sind nie betroffen. Abgewiesene Connects

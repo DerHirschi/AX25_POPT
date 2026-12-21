@@ -8,7 +8,7 @@ CLI command SEC: view and control of the security system (core/security).
     SEC CALL <call> I|R [port|*] [min]  SEC CALL <call> - [port|*]
     SEC WAITS   login waits after failed logins      SEC UNLOCK <call> [service]
     SEC NOTICES open notices (C2)                    SEC ACK <id>|ALL
-    SEC OWNCALL own calls heard from foreign paths (O1, measuring)
+    SEC OWNCALL [KNOWN|DEL <call> [path]]  own calls heard from foreign paths, known devices (O1/O2)
     SEC ALLOW [port] [ON|OFF|DM|IGNORE|DIGI ON|OFF|NETROM ON|OFF|ADD <call>|DEL <call>]  allow list per port (R39)
 
 The output shows IP addresses of other users: every SEC command needs the security sysop
@@ -120,7 +120,7 @@ class CliCmdSecurity(CliModulBase):
         if sub == 'NOTICES':
             return cli_view.show_notices(snap)
         if sub == 'OWNCALL':
-            return cli_view.show_own_calls(snap)
+            return self._owncall(sec, args, snap)
         if sub == 'ACK':
             return self._ack(sec, args, snap)
         if sub == 'ALLOW':
@@ -198,6 +198,27 @@ class CliCmdSecurity(CliModulBase):
         if not done:
             return '\r # No open notice to mark\r'
         return f'\r # {len(done)} notice(s) marked as seen\r'
+
+    def _owncall(self, sec, args, snap) -> str:
+        """ O2: view; KNOWN/DEL <call> [path] = known device (A8) with audit (who = CLI <call>) """
+        admin = getattr(sec, 'admin', None)
+        known = admin.get_cfg().get('own_call_guard', {}).get('known', []) if admin is not None else []
+        if not args:
+            return cli_view.show_own_calls(snap, known=known)
+        verb = args[0].upper()
+        if verb not in ('KNOWN', 'DEL') or len(args) < 2 or admin is None:
+            return '\r # SEC OWNCALL KNOWN|DEL <call> [path]\r'
+        call, path = args[1].upper(), (args[2] if len(args) > 2 else '')
+        if verb == 'DEL':
+            if not admin.own_call_known_remove(call, path, who=self._who()):
+                return f'\r # {call} {path or "*"} is not a known device\r'
+        else:
+            errors = admin.own_call_known(call, path, who=self._who())
+            if errors:
+                return '\r # Error: ' + '; '.join(f'{p}: {m}' for p, m in errors[:3]) + '\r'
+        logger.info(f'Security: {self._who()} own call {verb.lower()} {call} {path or "*"}')
+        known = admin.get_cfg().get('own_call_guard', {}).get('known', [])
+        return cli_view.show_own_calls(snap, known=known)
 
     def _allow(self, sec, args) -> str:
         """ R39: allow list per port - view, and changes with audit (who = CLI <call>) """
