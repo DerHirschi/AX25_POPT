@@ -272,9 +272,12 @@ class SchemaSources:
                 'l2_active': any(p['active'] and p['l2_min'] for p in out_ports.values()),
                 'ports': out_ports, 'cfg_mode': self._digi_cfg_mode()}
 
-    def _digi_cfg_mode(self) -> str:
-        """Mode of the enabled digi stations: 'L3' (managed), 'L2' (simple), 'L2+L3', '' none (from the config)."""
-        cfg = _call(self._cfg, 'get_digi_CFG') if self._cfg is not None else None
+    def _digi_cfg_mode(self) -> Optional[str]:
+        """Mode of the enabled digi stations: 'L3' (managed), 'L2' (simple), 'L2+L3', '' none (from the config);
+        None: no config to ask (the model then does not switch the box off)."""
+        if self._cfg is None:
+            return None
+        cfg = _call(self._cfg, 'get_digi_CFG')
         kinds = set()
         for station in (cfg or {}).values() if isinstance(cfg, dict) else ():
             if isinstance(station, dict) and station.get('digi_enabled'):

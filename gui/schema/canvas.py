@@ -264,13 +264,15 @@ def overlaps(routes, tol: float = 0.5) -> list:
 class SchemaCanvas(tk.Canvas):
     def __init__(self, master, tr: Callable[[str], str], style: str = 'dark',
                  on_pick: Optional[Callable[[str, str], None]] = None, demo: bool = False,
-                 on_open: Optional[Callable[[str], None]] = None):
+                 on_open: Optional[Callable[[str], None]] = None,
+                 on_menu: Optional[Callable[[str, int, int], None]] = None):
         super().__init__(master, highlightthickness=0, width=MIN_W, height=MIN_H)
         self._demo = demo
         self._tr = tr
         self._style = style
         self._on_pick = on_pick
         self._on_open = on_open         # double-click on a box: node id (PRIO 10: router -> routing window)
+        self._on_menu = on_menu         # right-click on a box: node id, x_root, y_root (PRIO 49: detail schema)
         self._view: Optional[m.SchemaView] = None
         self._path: List[str] = []
         self._sig = None
@@ -294,6 +296,7 @@ class SchemaCanvas(tk.Canvas):
         self.bind('<Configure>', lambda _e: self.redraw(force=True))
         self.tag_bind('pick', '<Button-1>', self._click)
         self.tag_bind('pick', '<Double-Button-1>', self._double_click)
+        self.tag_bind('pick', '<Button-3>', self._right_click)
 
     # ---------------------------------------------------------------- public
     def set_style(self, style: str):
@@ -383,7 +386,8 @@ class SchemaCanvas(tk.Canvas):
                 anchor = ('nw' if side == 'r' else 'ne') if below else ('sw' if side == 'r' else 'se')
                 px, py = x1 + (3 if side == 'r' else -3), y1 + (10 if below else -10)
             else:
-                anchor, px, py = 'sw', mid[0] + 6, mid[1] - 12
+                anchor, py = 'sw', mid[1] - 12
+                px = mid[0] + 6 + getattr(e, 'label_dx', 0) * self._f_text.measure('0')
             self.create_text(px, py, text=e.proto, anchor=anchor, fill=c['fg'], font=self._f_text, tags=tag)
         if e.a.startswith(('port:', 'web', 'mcast')) and (e.sec_level or e.sec_text):
             self._circle(mid[0], mid[1], e, col, c, tag)
@@ -471,6 +475,14 @@ class SchemaCanvas(tk.Canvas):
             self.itemconfigure(self._header_item, text=self._header_text(view))
 
     # ---------------------------------------------------------------- pick
+    def _right_click(self, event):
+        if self._on_menu is None:
+            return
+        for tag in self.gettags('current'):
+            if tag.startswith('n:'):
+                self._on_menu(tag[2:], event.x_root, event.y_root)
+                return
+
     def _double_click(self, _event):
         if self._on_open is None:
             return

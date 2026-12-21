@@ -84,7 +84,8 @@ class SchemaNode:
 
 
 class SchemaEdge:
-    __slots__ = ('a', 'b', 'proto', 'state', 'rate', 'sec_level', 'sec_alarm', 'sec_text', 'sec_service', 'arrow')
+    __slots__ = ('a', 'b', 'proto', 'state', 'rate', 'sec_level', 'sec_alarm', 'sec_text', 'sec_service', 'arrow',
+                 'label_dx')
 
     def __init__(self, a: str, b: str, proto: str = '', state: str = OK):
         self.a, self.b, self.proto, self.state = a, b, proto, state
@@ -94,6 +95,7 @@ class SchemaEdge:
         self.sec_text = ''
         self.sec_service = ''               # service of line_states (click: events of this service)
         self.arrow = 'both'                 # both|first (towards a)|last (towards b)|none: direction of the data
+        self.label_dx = 0                   # protocol label: characters further right (inner lines)
 
     @property
     def key(self) -> Tuple[str, str]:
@@ -283,14 +285,16 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
             edge = SchemaEdge('aprsis', 'aprs', 'TCP')
             edge.arrow = igate_arrow(inputs.get('aprs'))
             view.edges.append(edge)
-    for p in ports or []:
-        if p.get('digi') and f"port:{p.get('id')}" in view.nodes:
+    digi_on = not digi_off(inputs.get('digi'))
+    for p in ports or []:           # a digi connects ports only: no line to the host, none while it is off
+        if digi_on and p.get('digi') and f"port:{p.get('id')}" in view.nodes:
             view.edges.append(SchemaEdge(f"port:{p.get('id')}", 'digi', 'AX.25'))
     view.edges += rx_echo_edges(inputs.get('rx_echo'), view.nodes)
-    for a, b, proto in (('security', 'host', ''), ('router', 'host', 'L3/L4'), ('digi', 'host', ''),
+    for a, b, proto in (('security', 'host', ''), ('router', 'host', 'L3/L4'),
                         ('host', 'local', 'LL'), ('host', 'bbs', 'FWD'), ('host', 'cli', ''), ('host', 'aprs', ''),
                         ('host', 'converse', '')):
         view.edges.append(SchemaEdge(a, b, proto))
+    view.edge('host', 'local').label_dx = 1        # R37 user: 'LL' under CONVERSE one character off the line
     for e in view.edges:
         e.state = _edge_state(view.nodes.get(e.a), view.nodes.get(e.b))
         e.rate = sum(view.rates.get(e.a, (0.0, 0.0)))     # outer lines: rate of their port
@@ -363,8 +367,18 @@ def _local(node: SchemaNode, ll: Optional[dict], tr):
     node.state = ACTIVE if ll.get('open') else (OK if ll.get('stations') else OFF)
 
 
+def digi_off(d: Optional[dict]) -> bool:
+    """No digi switched on: no enabled digi station in the config ('cfg_mode' '') and no managed digi link
+    still running. Counted frames do not light it then: the port's digi buffer also sends frames that are no
+    digipeat (DM answers, send_digi_frame). Without 'cfg_mode' (no config to ask) the box stays as counted."""
+    return isinstance(d, dict) and d.get('cfg_mode') == '' and not _as_int(d.get('active'))
+
+
 def _digi(node: SchemaNode, d: Optional[dict], tr):
     if _nodata(node, d, tr):
+        return
+    if digi_off(d):
+        node.state, node.lines = OFF, [tr('sy_off')]
         return
     active = _as_int(d.get('active'))                  # L3: links of the managed digi
     l2_min = _as_int(d.get('l2_min'))                  # L2: frames repeated in the last minute
