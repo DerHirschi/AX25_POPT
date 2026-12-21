@@ -134,6 +134,8 @@ def state_key(row) -> str:
     """ Row of LocalConverse.link_rows -> string key of its state for the list """
     if not row:
         return 'cv_state_new'
+    if row.get('state') == 'held':
+        return 'cv_state_held'          # the sysop's hold comes first (converse window)
     if row.get('locked'):
         return 'cv_state_locked'
     if row.get('no_l4'):
