@@ -142,20 +142,19 @@ class UISigStore:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                # an old .tmp keeps its rights under O_CREAT: set 0600 before a key is written, or fail
+                if hasattr(os, 'fchmod'):     # not on Windows before 3.13 (no Unix rights there)
+                    os.fchmod(f.fileno(), 0o600)
                 f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
         except BaseException:
             try:
                 os.remove(tmp)
-            except OSError:
+            except OSError:  # cleanup only: the error is raised below, the caller logs and refuses
                 pass
             raise
         os.replace(tmp, self._path)
-        try:
-            os.chmod(self._path, 0o600)
-        except OSError:
-            pass
 
     # ------------------------------------------------------------------ keys (local only)
     @property

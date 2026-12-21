@@ -116,6 +116,25 @@ class StoreTest(unittest.TestCase):
         self._pair()
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
 
+    @unittest.skipUnless(hasattr(os, 'fchmod'), 'no Unix rights')
+    def test_old_tmp_with_loose_rights(self):
+        """ O_CREAT keeps the rights of an old .tmp: the key must not land in a 0644 file """
+        with open(self.path + '.tmp', 'w') as f:
+            f.write('old')
+        os.chmod(self.path + '.tmp', 0o644)
+        self._pair()
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+
+    @unittest.skipUnless(hasattr(os, 'fchmod'), 'no Unix rights')
+    def test_rights_error_stores_no_key(self):
+        store = self._store(self.path)
+        with mock.patch.object(ui_sig.os, 'fchmod', side_effect=OSError('rights')):
+            with self.assertRaises(OSError):
+                store.set_key(A, B, bytes(16))
+        self.assertFalse(store.has_key(A, B))
+        self.assertFalse(os.path.exists(self.path))
+        self.assertFalse(os.path.exists(self.path + '.tmp'))
+
     def test_save_error_sign_raises_and_keeps_counter(self):
         a, b = self._pair()
         with mock.patch.object(ui_sig.os, 'replace', side_effect=OSError('disk')):

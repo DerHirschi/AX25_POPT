@@ -45,6 +45,16 @@ class PortQuietTest(unittest.TestCase):
         port._quiet_own_calls = (0.0, frozenset())
         return port
 
+    def test_never_quiet_types(self):
+        """ AX25>PRP-1: a TNC2-EMU port does not see the radio channel - never "quiet", however long ago """
+        from ax25.ax25_ports.tnc_emu.config import PORT_TYPE, NOT_RADIO_TYPES
+        self.assertIn(PORT_TYPE, port_mod.NEVER_QUIET_PORT_TYPES)
+        self.assertLessEqual(set(NOT_RADIO_TYPES) - {'TELNET'}, set(port_mod.NEVER_QUIET_PORT_TYPES))
+        for typ in port_mod.NEVER_QUIET_PORT_TYPES:
+            port = self._port(typ)
+            self.clock.now += 3600
+            self.assertEqual(port.quiet_for(), 0.0, typ)
+
     def test_counts_from_last_foreign_frame(self):
         port = self._port()
         self.clock.now += 12

@@ -67,6 +67,9 @@ GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window tak
 GROUP_MON_SLACK    = 500    # trimmed in steps (no copy of the whole list per frame, B10)
 # PRIO 76 U0 (channel quiet): ports without a shared radio channel are always quiet
 QUIET_FREE_PORT_TYPES = ('AXIP', 'TELNET', 'INTERN')
+# never quiet (AX25>PRP-1): these ports do not see the radio channel they stand for (TNC2-EMU bridge carries no
+# AX.25 frames of its own, mesh ports are not AX.25 radio) - the timestamp would say "quiet" on a busy channel
+NEVER_QUIET_PORT_TYPES = ('TNC2-EMU', 'MESHTASTIC', 'MESHCORE')
 QUIET_OWN_CALLS_S     = 10.0   # own station calls re-read at most this often (port thread, per frame)
 
 # TNN link state names (TNN l2.h L2S*, names as in the TNN link list l7ccp.c); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
@@ -372,9 +375,12 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def quiet_for(self) -> float:
         """ Seconds since a foreign frame was heard on this channel (a port group is one channel: the latest of
-        all members). Ports without a shared radio channel (AXIP, Telnet, intern) are always quiet: inf. """
+        all members). Ports without a shared radio channel (AXIP, Telnet, intern) are always quiet: inf; ports that
+        do not see their channel (TNC2-EMU, mesh) never: 0.0. """
         if self.port_typ in QUIET_FREE_PORT_TYPES:
             return float('inf')
+        if self.port_typ in NEVER_QUIET_PORT_TYPES:
+            return 0.0
         heard = getattr(self, '_heard_foreign', time.monotonic())
         if getattr(self, 'port_group', None) is not None:
             for port in list(getattr(self, 'portGroup_ports', {}).values()):
