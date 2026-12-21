@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sicherheitsfenster: Der erste Reiter heißt jetzt „Lage“. Neben Zustand, 24-Stunden-Streifen und Zahlen zeigt er
+  die Liste „Zu tun“ aus den offenen Meldungen (Alarm vor Warnung, höchstens 10, mit „Zur Ursache“, „Gesehen“ und
+  „Beheben …“ mit Rückfrage) und die letzten fünf Änderungen aus dem Audit. Ein Klick auf eine Zahl öffnet den
+  passenden Reiter. Ist der Zustand nicht lesbar, sagt der Reiter das, statt „läuft“ zu zeigen.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
