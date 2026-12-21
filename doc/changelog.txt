@@ -496,6 +496,17 @@ Fixes:
   WIDE2-1; WIDE2-2) plus die Wege früherer Nachrichten. Beim Senden von Nachrichten und Acks wird der Pfad
   bereinigt: Ein „*“ aus einem übernommenen Empfangspfad setzte das H-Bit, der Digi wiederholte dann nicht;
   APRS-IS-Teile (TCPIP, q-Konstrukt mit IGate) fliegen raus.
+- APRS-Nachrichten: Ankündigungen (BLNA–BLNZ) und Gruppen-Bulletins (z. B. BLN3WX) gingen still verloren; jetzt
+  stehen sie mit den Bulletins in der Liste. Ein Bulletin mit neuem Text ersetzt die alte Zeile desselben
+  Absenders mit derselben Kennung, Wiederholungen erscheinen nicht neu. Die Bulletin-Liste aktualisiert sich
+  jetzt beim Empfang.
+- APRS-Nachrichten: Eine Ablehnung (rej) galt wie eine Bestätigung. Jetzt wird die Nachricht als abgelehnt
+  markiert (im Chat ⛔). Ein Reply-Ack (APRS 1.1, „text{12}AB“) in der Antwort der Gegenstelle bestätigt jetzt
+  unsere Nachricht; die Nummer ohne schließende Klammer („text{12“) wird überall erkannt.
+- APRS-Nachrichten: Der Speicher war unbegrenzt. Jetzt werden Nachrichten nach 90 Tagen bzw. über 5000 Stück
+  und Bulletins 7 Tage nach dem letzten Empfang gelöscht (Einstellungen aprs_msg_keep_days, aprs_msg_max,
+  aprs_bln_keep_days; 0 = ohne Grenze). Die Warteschlange der ausgehenden Nachrichten ist gegen gleichzeitige
+  Änderungen aus mehreren Threads geschützt.
 - APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
   Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
   (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.

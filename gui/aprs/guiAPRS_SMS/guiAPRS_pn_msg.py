@@ -7,6 +7,7 @@ from tkinter.scrolledtext import ScrolledText
 from gui.guiToplevelBase import theme_scrolled_text
 
 from ax25aprs.aprs_dec import is_cq_call
+from ax25aprs.aprs_msg_store import BULLETIN_FORMATS
 from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -342,8 +343,8 @@ class APRS_msg_SYS_PN(tk.Toplevel):
                     or (aprs_pack.get('addresse', '') == self._chat_address[0]
                         and aprs_pack.get('from', '') == self._sender_var.get()):
                 self._build_new_chat_fm_chat_address()
-        elif 'bulletin' == aprs_pack.get('format', ''):
-            self._update_tree()
+        elif aprs_pack.get('format', '') in BULLETIN_FORMATS:
+            self._update_bl_tree()               # PRIO 32 T4 (before: the PN list was rebuilt)
 
     ################################
     def _update_tree(self):
@@ -406,7 +407,7 @@ class APRS_msg_SYS_PN(tk.Toplevel):
                      f"{form_msg['to']}",
                      f"{form_msg.get('via', '')}",
                      f"{'>'.join(form_msg.get('path', []))}",
-                     f"{form_msg.get('bid', '')}",
+                     f"{form_msg.get('bln_id', form_msg.get('bid', ''))}",
                      f"{form_msg.get('message_text', '')}",
                  ), """tag""")
             )

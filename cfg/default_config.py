@@ -350,6 +350,11 @@ def getNew_APRS_ais_cfg():
         # WX packets in the SQL DB (table APRSwx): deleted n days after reception by the
         # nightly job (ax25aprs/aprs_wx.wx_purge_old); 0 = never (PRIO 23 F2)
         'aprs_wx_keep_days': 365,
+        # APRS messages / bulletins (runtime aprs_msg_pool, PRIO 32 Q6): messages n days after they were
+        # heard and at most n messages, bulletins n days after they were last heard; 0 = no limit
+        'aprs_msg_keep_days': 90,
+        'aprs_msg_max': 5000,
+        'aprs_bln_keep_days': 7,
 
     }
 
