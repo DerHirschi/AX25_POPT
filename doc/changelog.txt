@@ -516,6 +516,18 @@ Neu:
   Einstellungen sind aus der Ferne weder sichtbar noch änderbar. Im PRP-Admin-Fenster neuer Reiter
   „Programme“ (Strg+9): Zustand, PID, Laufzeit, Neustarts, letzter Fehler; jede Aktion mit Rückfrage
   (Rufzeichen eintippen), das Ergebnis zeigt „Aktualisieren“.
+- PRP-Admin: Logs holen. Im Reiter „Dateien“ holt der neue Knopf „Logs holen“ alle Logdateien der Gegenstation
+  in einem Rutsch, auch die rotierten, wahlweise nur ab einem Datum (JJJJ-MM-TT). Sie landen in einem neuen
+  Unterordner „<Rufzeichen>_logs_<Datum-Uhrzeit>“ des gewählten Ordners; vorhandene Dateien werden nicht
+  überschrieben.
+  - Die Übertragung ist komprimiert (LZHUF). Am Ende stehen die Bytes in den Logs und auf dem Link da;
+    typisch sind 20–40 %.
+  - Wer darf: nur nach dem PRP-Login, mit PRP-Admin-Recht und dem neuen Recht „prp_log_dl“. Die Stufe
+    „admin“ hat es über „all“; bei eigenen Rechten je Station muss es eingetragen sein. Gegenstationen mit
+    älterem PoPT (ohne Admin v2) bieten es nicht an.
+  - Was: nur Logdateien direkt im Logordner (*.log und *.log.<Zahl>). Keine Unterordner, keine Verknüpfungen,
+    keine Debug-Pakete (*.zip), keine Konfiguration oder Benutzerdaten.
+  - Geheime Werte in den Zeilen (Passwort, Token, Schlüssel) ersetzt die Gegenstation vor dem Senden durch ***.
 - Statistik: Neuer Bereich "APRS" mit den Wetterstationen (Temperatur, Luftdruck, Wind und Böen, Regen,
   Luftfeuchte je Station, Liste der Stationen mit den letzten Werten). Lücken bleiben Lücken; Wind in km/h bzw.
   nach der Einheiten-Einstellung.

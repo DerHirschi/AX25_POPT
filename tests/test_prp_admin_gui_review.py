@@ -86,6 +86,86 @@ def test_files_switch_does_not_cancel(setup):
     assert job.seq not in s.a.prp.prp_admin._pending_requests
 
 
+def test_files_fetch_logs_end_to_end(setup):
+    """ PRIO 17 P4: 'Logs holen' over the real link: all log files, compressed, secrets masked """
+    import os
+    import shutil
+    import tempfile
+    from unittest import mock
+    from prp.prp_admin.prp_admin_modules import prpAdminMod_log
+    from gui.prp.admin import tab_files
+    from gui.prp.admin.theme import tr
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    tmp = tempfile.mkdtemp(prefix='popt_logs_gui_')
+    try:
+        logs, dest = os.path.join(tmp, 'logs'), os.path.join(tmp, 'dest')
+        os.makedirs(logs)
+        os.makedirs(dest)
+        text = ''.join(f'2026-12-21 10:00:{i % 60:02d} INFO PoPT: MD1ABC connected to MD2XYZ on port 1, '
+                       f'channel {i % 9}\n' for i in range(600)).encode()
+        with open(os.path.join(logs, 'popt.log'), 'wb') as fh:
+            fh.write(text + b'login password=geheim77\n')
+        with open(os.path.join(logs, 'popt.log.1'), 'wb') as fh:
+            fh.write(text)
+        with open(os.path.join(logs, 'popt_debug_X.zip'), 'wb') as fh:
+            fh.write(b'PK')
+        files = s.win._tabs[5][0]
+        with mock.patch.object(prpAdminMod_log, 'CFG_logging_path', logs + '/'), \
+                mock.patch.object(tab_files.filedialog, 'askdirectory', return_value=dest), \
+                mock.patch.object(tab_files, 'ASK_ABOVE_SECONDS', 0), \
+                mock.patch.object(tab_files.messagebox, 'askokcancel', return_value=True) as ask:
+            files._logs_start()
+            for _ in range(60):
+                s.pump(10)
+                if files._logs is not None and not files._logs.active:
+                    break
+        fetch = files._logs
+        assert fetch.state == 'done', fetch.error
+        assert ask.call_count == 1          # once for the whole download, not per range
+        assert sorted(os.listdir(fetch.dir)) == ['popt.log', 'popt.log.1']
+        with open(os.path.join(fetch.dir, 'popt.log'), 'rb') as fh:
+            got = fh.read()
+        assert b'geheim77' not in got and got.endswith(b'password=***\n')
+        assert fetch.ratio is not None and fetch.ratio < 50, (fetch.raw, fetch.wire)
+        assert str(files._logs_btn.cget('state')) == 'normal'
+        assert tr('prpa_logs_masked').format(1) in files._logs_state.cget('text')
+    finally:
+        shutil.rmtree(tmp, True)
+
+
+def test_files_fetch_logs_station_switch_cancels_on_the_old_station(setup):
+    import os
+    import shutil
+    import tempfile
+    from unittest import mock
+    from prp.prp_admin.prp_admin_modules import prpAdminMod_log
+    from gui.prp.admin import tab_files
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    tmp = tempfile.mkdtemp(prefix='popt_logs_gui_')
+    try:
+        logs = os.path.join(tmp, 'logs')
+        os.makedirs(logs)
+        with open(os.path.join(logs, 'popt.log'), 'wb') as fh:
+            fh.write(b'x' * 200 + b'\n')
+        files = s.win._tabs[5][0]
+        old_client = files.client
+        with mock.patch.object(prpAdminMod_log, 'CFG_logging_path', logs + '/'), \
+                mock.patch.object(tab_files.filedialog, 'askdirectory', return_value=tmp):
+            files._logs_start()
+            fetch = files._logs
+            job = fetch.job
+            assert job is not None and not job.is_final
+            s.win._select(None)              # station change while the list request runs
+        assert fetch.state == 'stopped'
+        assert job.is_final and job.state == 'cancelled'
+        assert old_client.get_jobs(include_final=False) == []
+        assert files._logs is None
+    finally:
+        shutil.rmtree(tmp, True)
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 

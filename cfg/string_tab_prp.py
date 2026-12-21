@@ -358,6 +358,28 @@ STR_TABLE_PRP.update({
     'prpa_files_progress':     _L('Teil {} von {}, {} empfangen, noch ≈ {}',
                                   'part {} of {}, {} received, ≈ {} left'),
     'prpa_files_done':         _L('{} gespeichert ({} in {})', '{} saved ({} in {})'),
+    # PRIO 17 P4: Logs holen
+    'prpa_logs_fetch':         _L('Logs holen', 'Fetch logs'),
+    'prpa_logs_since':         _L('ab Datum', 'since'),
+    'prpa_logs_since_bad':     _L('Datum bitte als JJJJ-MM-TT (oder leer für alle Logs).',
+                                  'Date as YYYY-MM-DD, please (or empty for all logs).'),
+    'prpa_logs_folder':        _L('Ordner für die Logs (darin entsteht ein neuer Unterordner)',
+                                  'Folder for the logs (a new sub folder is made in it)'),
+    'prpa_job_logs':           _L('Logs holen: {}', 'Fetch logs: {}'),
+    'prpa_logs_progress':      _L('Datei {} von {}: {}, {} von {}, noch ≈ {}',
+                                  'File {} of {}: {}, {} of {}, ≈ {} left'),
+    'prpa_logs_done':          _L('{} Logdateien gespeichert in {}. {} in den Logs, {} auf dem Link '
+                                  '(komprimiert auf {} %), Dauer {}.',
+                                  '{} log files saved in {}. {} in the logs, {} on the link '
+                                  '(compressed to {} %), took {}.'),
+    'prpa_logs_masked':        _L('{} geheime Werte (Passwort o. ä.) hat die Gegenstation durch *** ersetzt.',
+                                  'The remote station replaced {} secret values (password etc.) by ***.'),
+    'prpa_logs_partial':       _L('Nicht vollständig: Ein Log wurde währenddessen rotiert, oder es gab mehr '
+                                  'Dateien als eine Liste fasst (dann mit „ab Datum“ erneut holen).',
+                                  'Not complete: a log was rotated meanwhile, or there were more files than '
+                                  'one list holds (fetch again with "since").'),
+    'prpa_logs_stopped':       _L('Logs holen abgebrochen. {} Dateien liegen in {}.',
+                                  'Fetching logs stopped. {} files are in {}.'),
     'prpa_files_crc':          _L('Teil {} beschädigt angekommen. Download abgebrochen, bitte neu starten.',
                                   'Part {} arrived damaged. Download stopped, please start again.'),
     'prpa_files_stopped':      _L('Download abgebrochen. Bereits empfangene Teile wurden verworfen.',
@@ -697,6 +719,93 @@ _TR_PRPA = {
     'prpa_job_file_list': ('Map {} ophalen', 'Charger le dossier {}', 'Načíst složku {}', 'Pobierz folder {}',
                            'Carregar pasta {}', 'Carica cartella {}', 'Загрузить папку {}', 'Завантажити теку {}',
                            'Cargar carpeta {}'),
+    # PRIO 17 P4: Logs holen
+    'prpa_logs_fetch': ('Logs ophalen', 'Récupérer les journaux', 'Stáhnout logy', 'Pobierz logi', 'Obter registos',
+                        'Scarica i log', 'Загрузить логи', 'Завантажити логи', 'Descargar registros'),
+    'prpa_logs_since': ('vanaf datum', 'depuis le', 'od data', 'od daty', 'desde', 'dal', 'с даты', 'з дати',
+                        'desde'),
+    'prpa_logs_since_bad': (
+        'Datum graag als JJJJ-MM-DD (of leeg voor alle logs).',
+        'Date au format AAAA-MM-JJ, svp (ou vide pour tous les journaux).',
+        'Datum prosím jako RRRR-MM-DD (nebo prázdné pro všechny logy).',
+        'Data w formacie RRRR-MM-DD (lub puste dla wszystkich logów).',
+        'Data como AAAA-MM-DD, por favor (ou vazio para todos os registos).',
+        'Data come AAAA-MM-GG, per favore (o vuoto per tutti i log).',
+        'Дата в формате ГГГГ-ММ-ДД (или пусто для всех логов).',
+        'Дата у форматі РРРР-ММ-ДД (або порожньо для всіх логів).',
+        'Fecha como AAAA-MM-DD, por favor (o vacío para todos los registros).'),
+    'prpa_logs_folder': (
+        'Map voor de logs (daarin komt een nieuwe submap)',
+        'Dossier pour les journaux (un nouveau sous-dossier y est créé)',
+        'Složka pro logy (vznikne v ní nová podsložka)',
+        'Folder na logi (powstanie w nim nowy podfolder)',
+        'Pasta para os registos (é criada nela uma nova subpasta)',
+        'Cartella per i log (vi viene creata una nuova sottocartella)',
+        'Папка для логов (в ней создаётся новая подпапка)',
+        'Тека для логів (у ній створюється нова підтека)',
+        'Carpeta para los registros (se crea en ella una subcarpeta nueva)'),
+    'prpa_job_logs': ('Logs ophalen: {}', 'Récupérer les journaux : {}', 'Stáhnout logy: {}', 'Pobierz logi: {}',
+                      'Obter registos: {}', 'Scarica i log: {}', 'Загрузить логи: {}', 'Завантажити логи: {}',
+                      'Descargar registros: {}'),
+    'prpa_logs_progress': (
+        'Bestand {} van {}: {}, {} van {}, nog ≈ {}',
+        'Fichier {} sur {} : {}, {} sur {}, encore ≈ {}',
+        'Soubor {} z {}: {}, {} z {}, zbývá ≈ {}',
+        'Plik {} z {}: {}, {} z {}, zostało ≈ {}',
+        'Ficheiro {} de {}: {}, {} de {}, faltam ≈ {}',
+        'File {} di {}: {}, {} di {}, mancano ≈ {}',
+        'Файл {} из {}: {}, {} из {}, осталось ≈ {}',
+        'Файл {} з {}: {}, {} з {}, лишилось ≈ {}',
+        'Archivo {} de {}: {}, {} de {}, faltan ≈ {}'),
+    'prpa_logs_done': (
+        '{} logbestanden opgeslagen in {}. {} in de logs, {} op de link (gecomprimeerd tot {} %), duur {}.',
+        '{} journaux enregistrés dans {}. {} dans les journaux, {} sur la liaison (compressé à {} %), durée {}.',
+        '{} logů uloženo v {}. {} v lozích, {} na lince (komprimováno na {} %), trvání {}.',
+        '{} plików logów zapisano w {}. {} w logach, {} na łączu (skompresowano do {} %), czas {}.',
+        '{} registos guardados em {}. {} nos registos, {} na ligação (comprimido para {} %), duração {}.',
+        '{} file di log salvati in {}. {} nei log, {} sul collegamento (compresso al {} %), durata {}.',
+        '{} лог-файлов сохранено в {}. {} в логах, {} по каналу (сжато до {} %), время {}.',
+        '{} лог-файлів збережено в {}. {} у логах, {} по каналу (стиснуто до {} %), час {}.',
+        '{} registros guardados en {}. {} en los registros, {} en el enlace (comprimido al {} %), duración {}.'),
+    'prpa_logs_masked': (
+        'Het tegenstation heeft {} geheime waarden (wachtwoord e.d.) door *** vervangen.',
+        'La station distante a remplacé {} valeurs secrètes (mot de passe etc.) par ***.',
+        'Protistanice nahradila {} tajných hodnot (heslo apod.) znaky ***.',
+        'Stacja zdalna zastąpiła {} tajnych wartości (hasło itp.) przez ***.',
+        'A estação remota substituiu {} valores secretos (palavra-passe etc.) por ***.',
+        'La stazione remota ha sostituito {} valori segreti (password ecc.) con ***.',
+        'Удалённая станция заменила {} секретных значений (пароль и т. п.) на ***.',
+        'Віддалена станція замінила {} секретних значень (пароль тощо) на ***.',
+        'La estación remota sustituyó {} valores secretos (contraseña etc.) por ***.'),
+    'prpa_logs_partial': (
+        'Niet volledig: een log werd intussen geroteerd, of er waren meer bestanden dan één lijst bevat '
+        '(dan opnieuw ophalen met "vanaf datum").',
+        'Incomplet : un journal a été tourné entre-temps, ou il y avait plus de fichiers qu\'une liste n\'en '
+        'contient (récupérer à nouveau avec « depuis le »).',
+        'Neúplné: log byl mezitím rotován, nebo bylo více souborů, než pojme jeden seznam '
+        '(pak stáhnout znovu s „od data“).',
+        'Niekompletne: log został w międzyczasie zrotowany lub plików było więcej, niż mieści jedna lista '
+        '(wtedy pobierz ponownie z „od daty“).',
+        'Incompleto: um registo foi rodado entretanto, ou havia mais ficheiros do que cabem numa lista '
+        '(obter de novo com "desde").',
+        'Incompleto: un log è stato ruotato nel frattempo, o c\'erano più file di quanti ne contenga una lista '
+        '(scarica di nuovo con "dal").',
+        'Неполно: лог был ротирован за это время, или файлов больше, чем вмещает один список '
+        '(загрузить снова с «с даты»).',
+        'Неповно: лог було ротовано за цей час, або файлів більше, ніж вміщує один список '
+        '(завантажити знову з «з дати»).',
+        'Incompleto: un registro se rotó entretanto, o había más archivos de los que caben en una lista '
+        '(descargar de nuevo con "desde").'),
+    'prpa_logs_stopped': (
+        'Logs ophalen afgebroken. {} bestanden staan in {}.',
+        'Récupération des journaux arrêtée. {} fichiers sont dans {}.',
+        'Stahování logů přerušeno. {} souborů je v {}.',
+        'Pobieranie logów przerwane. {} plików jest w {}.',
+        'Obtenção de registos interrompida. {} ficheiros estão em {}.',
+        'Download dei log interrotto. {} file sono in {}.',
+        'Загрузка логов прервана. {} файлов находится в {}.',
+        'Завантаження логів перервано. {} файлів знаходиться в {}.',
+        'Descarga de registros detenida. {} archivos están en {}.'),
 }
 
 _TR_PRPA.update({

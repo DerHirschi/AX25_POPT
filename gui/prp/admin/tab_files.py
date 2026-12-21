@@ -14,6 +14,9 @@ damit QSO/CLI dazwischen Platz haben. CRC32 pro Abschnitt, Abbruch jederzeit.
                     Geschrieben wird laufend in "<ziel>.part" (+ ".part.json" mit Herkunft); nach einem
                     Abbruch setzt der nächste Download dort fort, wenn Datei, Größe und Stand passen.
     ältere Station: Teile à 2000 Byte als Base64 im JSON, wie bisher, ohne Fortsetzen.
+
+Logs holen (PRIO 17 P4): alle Logdateien der Gegenstation (optional ab Datum) in einen neuen Ordner,
+Ablauf in prp/prp_admin/prpAdmin_logfetch.py. Am Ende stehen Bytes in den Logs und auf dem Link da.
 """
 import base64
 import json
@@ -25,6 +28,8 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import ttk, filedialog, messagebox
 
+from prp.prp_admin.prpAdmin_logfetch import LogFetch, ST_DONE, ST_STOPPED
+from prp.prp_admin.prp_admin_modules.prpAdminMod_log import parse_since
 from prp.prp_admin.prpAdmin_v2 import RAW_KEY
 
 from .common import TabBase, KeyValueGrid, ASK_ABOVE_SECONDS
@@ -36,6 +41,7 @@ WIRE_FACTOR_V2 = 1.03        # binär, Teil-Overhead
 CHUNK_OVERHEAD = 60          # JSON-Gerüst + Admin-/PRP-Header je Teil
 DEFAULT_CHUNK = 2000
 PART_SUFFIX = '.part'
+LOGS_WIRE_GUESS = 0.4        # Logs holen: Text nach LZHUF, bis gemessen ist
 
 
 def resume_offset(target, meta):
@@ -53,6 +59,25 @@ def resume_offset(target, meta):
     if saved != meta or have > int(meta.get('size', 0)):
         return 0
     return have
+
+
+class _TabRequests:
+    """ LogFetch -> requests of the tab (login check, nothing shown after the window closed). Bound to the
+    client of the station it was started for: after a station change nothing goes to the new one, and the
+    cancel reaches the old one. """
+    def __init__(self, tab):
+        self._tab = tab
+        self._client = tab.client
+
+    def request(self, sub_op, args, label='', on_done=None, expect_bytes=None):
+        if self._tab.client is not self._client:
+            return None
+        return self._tab.request(sub_op, args, label=label, on_done=on_done, expect_bytes=expect_bytes,
+                                 ask_cost=False)
+
+    def cancel(self, job_id):
+        if self._client is not None:
+            self._client.cancel(job_id)
 
 
 def join_path(folder, name):
@@ -147,6 +172,22 @@ class FilesTab(TabBase):
         self._bar.grid_remove()          # erst während eines Downloads sichtbar
         self._stop_btn.grid_remove()
 
+        # == Logs holen (P4)
+        self._logs = None
+        logs_f = ttk.Frame(self)
+        logs_f.grid(row=3, column=0, columnspan=2, sticky='ew', pady=(10, 0))
+        logs_f.columnconfigure(4, weight=1)
+        self._logs_btn = ttk.Button(logs_f, text=tr('prpa_logs_fetch'), command=self._logs_start)
+        self._logs_btn.grid(row=0, column=0, sticky='w')
+        ttk.Label(logs_f, text=tr('prpa_logs_since')).grid(row=0, column=1, sticky='w', padx=(10, 4))
+        self._logs_since = tk.StringVar(self, value='')
+        ttk.Entry(logs_f, textvariable=self._logs_since, width=11, font=self.fonts.mono).grid(row=0, column=2)
+        self._logs_stop_btn = ttk.Button(logs_f, text=tr('prpa_files_stop'), command=self._logs_stop)
+        self._logs_stop_btn.grid(row=0, column=3, padx=(10, 0))
+        self._logs_stop_btn.grid_remove()
+        self._logs_state = ttk.Label(logs_f, style='PRPQuiet.TLabel', wraplength=520, justify='left')
+        self._logs_state.grid(row=1, column=0, columnspan=5, sticky='w', pady=(4, 0))
+
     @staticmethod
     def _cache_key(folder):
         return ('files', folder)
@@ -156,6 +197,10 @@ class FilesTab(TabBase):
         if self._dl:
             self._cancel_remote()
             self._abort(tr('prpa_files_aborted_station'))
+        if self._logs is not None and self._logs.active:
+            self._logs.stop()
+        self._logs = None
+        self._logs_state.configure(text='', style='PRPQuiet.TLabel')
         pal = palette(self)
         self._tree.tag_configure('dir', foreground='')
         self._tree.tag_configure('more', foreground=pal['quiet'])
@@ -166,6 +211,7 @@ class FilesTab(TabBase):
     def tick(self, now):
         if self.client is None:
             return
+        self._logs_tick()
         key = self._cache_key(self._folder)
         if self.client.cached(key):
             cost = self.cost_text(key)
@@ -530,6 +576,81 @@ class FilesTab(TabBase):
             self._cancel_remote()
             self._close_part(self._dl)
             self._dl = None
+        if self._logs is not None and self._logs.active:
+            self._logs.stop()
+
+    # ======================================================================
+    # Logs holen (P4)
+    # ======================================================================
+    def _logs_start(self):
+        if self.client is None or (self._logs is not None and self._logs.active):
+            return
+        since = self._logs_since.get().strip()
+        try:
+            parse_since(since)
+        except ValueError:
+            self._logs_state.configure(text=tr('prpa_logs_since_bad'), style='PRPDanger.TLabel')
+            return
+        target = filedialog.askdirectory(parent=self, title=tr('prpa_logs_folder'), mustexist=True)
+        if not target:
+            return
+        self._logs = LogFetch(_TabRequests(self), target, self.call, since=since, on_change=self._logs_changed,
+                              label=lambda name: tr('prpa_job_logs').format(name), confirm=self._logs_confirm)
+        self._logs_btn.configure(state='disabled')
+        self._logs_stop_btn.grid()
+        self._logs.start()
+
+    def _logs_confirm(self, fetch):
+        """ once, with the list: ask if it takes long (estimate: logs compress to about 40 %) """
+        secs = self.client.seconds_for(int(fetch.total * LOGS_WIRE_GUESS)) if self.client is not None else 0
+        if secs <= ASK_ABOVE_SECONDS:
+            return True
+        msg = tr('prpa_ask_cost').format(tr('prpa_logs_fetch') + f' ({len(fetch.files)})', fmt_bytes(fetch.total),
+                                         fmt_duration(secs))
+        return messagebox.askokcancel(tr('prpa_ask_cost_title'), msg, parent=self)
+
+    def _logs_stop(self):
+        if self._logs is not None:
+            self._logs.stop()
+
+    def _logs_changed(self, fetch):
+        if fetch is not self._logs:
+            return
+        if fetch.active:
+            self._logs_tick()
+            return
+        self._logs_btn.configure(state='normal')
+        self._logs_stop_btn.grid_remove()
+        if fetch.state == ST_DONE:
+            text = tr('prpa_logs_done').format(len(fetch.done_files), fetch.dir, fmt_bytes(fetch.raw),
+                                               fmt_bytes(fetch.wire), fetch.ratio if fetch.ratio is not None else '-',
+                                               fmt_duration(time.time() - fetch.started))
+            if fetch.masked:
+                text += ' ' + tr('prpa_logs_masked').format(fetch.masked)
+            if fetch.changed or fetch.truncated:
+                text += ' ' + tr('prpa_logs_partial')
+            self._logs_state.configure(text=text, style='PRPReady.TLabel')
+            self.win.set_status(text, 'ready')
+        elif fetch.state == ST_STOPPED:
+            self._logs_state.configure(text=tr('prpa_logs_stopped').format(len(fetch.done_files), fetch.dir),
+                                       style='PRPDanger.TLabel')
+        else:
+            self._logs_state.configure(text=tr('prpa_error_reason').format(fetch.error), style='PRPDanger.TLabel')
+
+    def _logs_tick(self):
+        fetch = self._logs
+        if fetch is None or not fetch.active:
+            return
+        if not fetch.files:
+            self._logs_state.configure(text=tr('prpa_ed_loading'), style='PRPQuiet.TLabel')
+            return
+        have, total = fetch.progress()
+        name = fetch.files[min(fetch.idx, len(fetch.files) - 1)][0] if fetch.idx >= 0 else ''
+        eta = self.client.seconds_for(int(max(0, total - have) * (fetch.wire / fetch.raw if fetch.raw
+                                                                  else LOGS_WIRE_GUESS)))
+        self._logs_state.configure(text=tr('prpa_logs_progress').format(
+            max(0, fetch.idx) + 1, len(fetch.files), name, fmt_bytes(have), fmt_bytes(total), fmt_duration(eta)),
+            style='PRPQuiet.TLabel')
 
     def _stop(self):
         d = self._dl
