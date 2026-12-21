@@ -666,6 +666,9 @@ Neu:
 - KISS-Ports: neue Einstellung SMACK im KISS-Fenster. „auto“ (ab Werk, wie bisher): PoPT sendet mit CRC, sobald
   der TNC ein gültiges SMACK-Frame geschickt hat. „on“: PoPT sendet von Anfang an mit CRC und stößt SMACK damit
   bei einem TNC an, der auf den Rechner wartet. „off“: PoPT sendet nie mit CRC.
+- BBS-Forward, geändert: Haben beide Seiten nichts mehr und schickt die Gegenstelle FF, antwortet PoPT jetzt
+  wie FBB mit FQ und trennt. Bisher schickte PoPT selbst FF und wartete auf FQ; ging dabei ein Frame verloren,
+  hing die Sitzung bis zum Timeout (5 min).
 Fixes:
 - BBS-Forward: Die Logzeile beim Verbindungs-Timeout nennt jetzt die Ursache: keine L2-Verbindung (Connect
   nicht beantwortet), verbunden aber keine SID (mit Zahl der empfangenen Bytes) oder hängengeblieben nach der SID

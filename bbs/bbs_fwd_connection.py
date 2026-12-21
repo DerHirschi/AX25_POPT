@@ -590,13 +590,11 @@ class BBSConnection:
                 self._connection_tx(tx)
                 self._state = 5
             else:
-                """ 
-                # F*** OpenBCM 1.08-6-g5b69
-                self._connection_tx(b'FQ\r')
-                self._state = 21
-                """
-                self._send_ff_or_quit(11)
-                # self.end_conn()
+                # R31 V6: both sides have nothing left. FBB answers the partner's FF with FQ and the
+                # station that sends FQ disconnects. Before, PoPT answered FF and waited for an FQ
+                # (state 11): one answer more, and a lost frame left the session hanging until the timeout.
+                BBS_LOG.info(self._logTag + 'FF received, nothing to send: FQ and disconnect')
+                self._close(send_fq=True)
         elif self._get_lines_fm_rx_buff('FQ', cut_rx_buff=False):
             self._state = 21
             self.end_conn()
