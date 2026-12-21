@@ -158,3 +158,59 @@ def fit_line(name: str, row: dict) -> str:
     """ one line for logs: FIT <window> <size> <tab> <where> +dx +dy """
     return (f"FIT {name} {row['size']} [{row['tab'] or '-'}] {row['where']} "
             f"+{row['dx']}x +{row['dy']}y")
+
+
+# ---------------------------------------------------------------------- form scroll bars (user 22.12.)
+# "No scroll bars in any window, only where it cannot be avoided (lists, tables, text)": a form scroll container is
+# any Canvas with an embedded window (ScrollFrame, statistics ScrollArea, the hand-made canvas scrollers) - lists,
+# tables and text fields are no Canvas. Charts (matplotlib) have no embedded window.
+
+def form_scrolls(top) -> list:
+    """ [(canvas path, content w, content h, view w, view h)] of every mapped form scroll container in the
+    current tab selection, whether it has to scroll now or not """
+    top.update_idletasks()
+    out = []
+    for widget in _walk(top):
+        if not isinstance(widget, tk.Canvas):
+            continue
+        try:
+            items = [i for i in widget.find_all() if widget.type(i) == 'window']
+            inner = [widget.nametowidget(widget.itemcget(i, 'window')) for i in items]
+        except (tk.TclError, KeyError):
+            continue
+        inner = [w for w in inner if w is not None]
+        if not inner:
+            continue
+        cw = max(w.winfo_reqwidth() for w in inner)
+        ch = max(w.winfo_reqheight() for w in inner)
+        out.append((str(widget), cw, ch, widget.winfo_width(), widget.winfo_height()))
+    return out
+
+
+def scroll_report(top, sizes=SIZES) -> list:
+    """ [{'size', 'tab', 'where', 'dx', 'dy', 'scrolls'}] for every form scroll container, every tab and size;
+    dx/dy = content minus view (negative: room left); scrolls = it shows a scroll bar now """
+    rows = []
+    old = top.geometry()
+    try:
+        for width, height in sizes:
+            top.geometry(f'{width}x{height}')
+            top.update()
+            for path in each_tab(top):
+                top.update_idletasks()
+                for where, cw, ch, vw, vh in form_scrolls(top):
+                    dx, dy = cw - vw, ch - vh
+                    rows.append({'size': f'{width}x{height}', 'tab': ' > '.join(path), 'where': where,
+                                 'dx': dx, 'dy': dy, 'scrolls': dx > TOLERANCE or dy > TOLERANCE})
+    finally:
+        try:
+            top.geometry(old)
+        except tk.TclError:
+            pass                        # window closed meanwhile
+    return rows
+
+
+def scroll_line(name: str, row: dict) -> str:
+    """ SCROLL <window> <size> <tab> <where> <dx>x <dy>y BAR|room """
+    return (f"SCROLL {name} {row['size']} [{row['tab'] or '-'}] {row['where']} "
+            f"{row['dx']:+d}x {row['dy']:+d}y {'BAR' if row['scrolls'] else 'room'}")
