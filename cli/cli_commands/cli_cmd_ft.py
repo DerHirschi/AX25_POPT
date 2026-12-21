@@ -21,11 +21,16 @@ P, A and W go to the FileTransport like the buttons of the FT manager (request_*
 No sending from the CLI (decision E4 a).
 Output: plain text, at most 79 characters a line (ax25/ax25_ft/ft_text.py), peer text cleaned.
 """
+import logging
+
 from ax25.ax25_ft import ft_ask, ft_history, ft_status, ft_text
+from cfg.log_helpers import Throttle, log_throttled, safe_text
+from cfg.logger_config import logger
 from cli.cli_help.registry import CliCmd, ACCESS_SYSOP, DENY_ALL
 from cli.cli_modulBase import CliModulBase
 from cli.cli_commands.cli_cmd_share import RIGHT_FILE_SYSOP
 
+FT_CLI_LOG_THROTTLE = Throttle()        # errors of the rights check / connection list, per kind
 HIST_DEFAULT = 10
 HIST_MAX = 30
 WAIT_MAX = 360              # like the spin box of the FT manager
@@ -60,8 +65,10 @@ class CliCmdFt(CliModulBase):
             return False
         try:
             return check(RIGHT_FILE_SYSOP, login_too=True) is True
-        except Exception:
-            return False            # fail closed; sysop_right logs its own errors
+        except Exception as ex:     # fail closed; sysop_right logs only the errors it catches itself
+            log_throttled(logger, logging.ERROR, ('ft_cli_right', type(ex).__name__),
+                          f'CLI FT: rights check failed: {type(ex).__name__}: {ex}', throttle=FT_CLI_LOG_THROTTLE)
+            return False
 
     def _get(self, key: str) -> str:
         return self._getTabStr_CLI(key)
@@ -78,8 +85,10 @@ class CliCmdFt(CliModulBase):
     def _connections(self) -> dict:
         try:
             return dict(self._popt_handler.get_all_connections())
-        except Exception:
-            return {}               # no port handler (yet): an empty list, nothing to control
+        except Exception as ex:     # no port handler (yet): an empty list, nothing to control
+            log_throttled(logger, logging.ERROR, ('ft_cli_conns', type(ex).__name__),
+                          f'CLI FT: connections not readable: {type(ex).__name__}: {ex}', throttle=FT_CLI_LOG_THROTTLE)
+            return {}
 
     @staticmethod
     def _out(lines) -> str:
@@ -173,6 +182,9 @@ class CliCmdFt(CliModulBase):
             return err
         if confirm == 'J':
             ft.request_abort()
+            row = self._row(nr)[0] or {}
+            logger.info(f"FT: CLI {safe_text(self._to_call_str)} aborted {safe_text(row.get('dir', ''))} "
+                        f"{safe_text(row.get('name', ''))!r} (ch {row.get('ch', '')})")
             return self._msg('ft_cli_abort', nr)
         if confirm == 'N':
             return self._msg('ft_cli_kept', nr)
@@ -206,6 +218,10 @@ class CliCmdFt(CliModulBase):
             return self._msg('ft_cli_ask_m')       # nothing answered: the sysop decides again without M
         if not ft_status.answer(ask_id, choice):
             return self._msg('ft_cli_ask_gone', nr)
+        if choice in ('always', 'never'):
+            what = 'accept, call allowed' if choice == 'always' else 'refuse, call blocked'
+            logger.info(f"FT: CLI {safe_text(self._to_call_str)} answered {safe_text(ask.get('name', ''))!r} "
+                        f"of {safe_text(ask.get('call', ''))}: {what}")
         return self._msg('ft_cli_' + choice, nr)
 
     def _asks(self) -> str:
