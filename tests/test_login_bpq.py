@@ -1,0 +1,78 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""
+BPQ node login (KOORDINATION>CLI-62/71): prepared tests for the answer form, built only with a real
+BPQ32 capture (DEV-TestBBS, TESTBBS-15). They run as soon as login_pw.is_bpq_prompt exists.
+
+Behaviour of the BPQ node command PASSWORD (BPQ docs, described in own words):
+  PASSWORD                      -> 'ALIAS:CALL} n n n n n'   (positions from 1, may have a leading 0)
+  PASSWORD <the 5 characters>   -> 'ALIAS:CALL} Ok'          (wrong: no answer at all)
+So PoPT answers ONCE with '<login command> <5 characters>', without fill and fake answers.
+The prompt must still belong to the expected station and hold nothing but the challenge.
+Invented values only: callsigns MD<n>xxx, made-up password.
+"""
+import unittest
+
+from cli.cli_main import login_pw as lp
+from cli.cli_main.BaycomLogin import BaycomLogin
+
+PW = 'ABCDEFGHIJKLM'
+CALL = 'MD2BBS'
+PROMPT = 'MD2GW:MD2BBS} 04 02 05 06 03\r'
+ANSWER = 'PASSWORD DBEFC\r'
+WAITS = 'waits for the BPQ32 capture (TESTBBS-15), then login_pw.is_bpq_prompt'
+
+
+def client(parm=(5, 80, 'PASSWORD'), login_cmd='PASSWORD'):
+    return BaycomLogin(sys_pw=PW, sys_pw_parm=list(parm), login_cmd=login_cmd, expected_call=CALL)
+
+
+@unittest.skipUnless(hasattr(lp, 'is_bpq_prompt'), WAITS)
+class TestBpqPrompt(unittest.TestCase):
+    def test_bpq_prompt_detected(self):
+        self.assertTrue(lp.is_bpq_prompt(PROMPT, CALL))
+        self.assertTrue(lp.is_bpq_prompt('MD2BBS-7} 1 2 3 4 5\r', CALL))
+        self.assertFalse(lp.is_bpq_prompt('MD2GW:MD2BBS> 04 02 05 06 03\r', CALL))     # TNN: '>' as before
+        self.assertFalse(lp.is_bpq_prompt('MD2GW:MD9EVL} 04 02 05 06 03\r', CALL))     # foreign station
+        self.assertFalse(lp.is_bpq_prompt('MD2GW:MD2BBS} Ok\r', CALL))                 # no challenge
+
+    def test_positions_with_leading_zero(self):
+        self.assertEqual(lp.parse_login_prompt(PROMPT, CALL)['baycom'], [4, 2, 5, 6, 3])
+
+
+@unittest.skipUnless(hasattr(lp, 'is_bpq_prompt'), WAITS)
+class TestBpqAnswer(unittest.TestCase):
+    def test_answer_is_command_plus_characters_once(self):
+        login = client()
+        self.assertEqual(login.step(PROMPT), ANSWER)                    # no fill, no fake answers
+        self.assertEqual(login.attempt_count, login.attempts)           # one answer only
+        self.assertEqual(login.step(PROMPT), '')
+
+    def test_no_fill_even_with_fill_settings(self):
+        for parm in ((1, 0, 'PASSWORD'), (3, 20, 'PASSWORD'), (5, 80, 'PASSWORD')):
+            self.assertEqual(client(parm).step(PROMPT), ANSWER, parm)
+
+    def test_login_command_is_the_prefix(self):
+        self.assertEqual(client(login_cmd='PASSWORD').step(PROMPT), ANSWER)
+        # auto login (no login command set): BPQ needs the command word in front anyway
+        self.assertEqual(client(login_cmd='').step(PROMPT), ANSWER)
+
+    def test_prompt_rule_unchanged(self):
+        for text in ('MD2GW:MD9EVL} 04 02 05 06 03\r',          # foreign station
+                     'MD2GW:MD2BBS} 04 02 05 06 03 Mail\r',      # more than the challenge
+                     'MD2GW:MD2BBS} 04 02 05 06\r',              # not 5 positions
+                     'xx MD2GW:MD2BBS} 04 02 05 06 03\r'):       # prompt not at the line start
+            self.assertEqual(client().step(text), '', text)
+
+    def test_tnn_and_fbb_unchanged(self):
+        # '>' prompts keep the old answer form (characters, fill as set)
+        login = client(parm=(1, 0, 'SYS'), login_cmd='SYS')
+        self.assertEqual(login.step('MD2GW:MD2BBS> 04 02 05 06 03\r'), 'DBEFC\r')
+
+    def test_success_is_ok_of_the_station(self):
+        self.assertTrue(lp.is_login_ok('MD2GW:MD2BBS} Ok\r', CALL))
+        self.assertFalse(lp.is_login_ok('MD2GW:MD9EVL} Ok\r', CALL))
+        self.assertFalse(lp.is_login_ok('Ok, das war es\r', CALL))
+
+
+if __name__ == '__main__':
+    unittest.main()
