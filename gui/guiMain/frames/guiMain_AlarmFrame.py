@@ -1,3 +1,4 @@
+import importlib.util
 import time
 import tkinter as tk
 
@@ -9,6 +10,11 @@ from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health, ro
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
+
+# PRIO 53 DX mode line in the bar: bright on the dark bar, bold; the text carries the meaning
+DX_BG = '#313336'
+DX_FG = '#ffd24d'
+DX_FONT = ('Helvetica', 9, 'bold')
 
 STATUS_FRM_CFG = {
             'horizontal': True,
@@ -233,6 +239,7 @@ class AlarmIconFrame(tk.Frame):
         # =============================
         # Status  Frame
         self._status_frame = StatusFrame(new_frame, status_frame_cfg=STATUS_FRM_CFG)
+        self._build_dx(new_frame)
         # =============================
         # Bindings
         icon_tab = self._status_frame.icon_tab
@@ -275,6 +282,63 @@ class AlarmIconFrame(tk.Frame):
         # tasker 0,5 Sek
         self._flip05 = False
 
+    # ============================= PRIO 53 DX mode (view and window: DEV-Plan-Automation)
+    def _build_dx(self, parent):
+        """ 'DX bis 23:45' + end button at the right of the bar, packed only while the mode is on: the bar keeps
+        its height (labels, no ttk button). The text says it, not only the colour. """
+        self._dx_view = None
+        self._dx = None
+        self._dx_shown = ''
+        try:
+            if importlib.util.find_spec('automation.dx_mode_view') is not None:
+                from automation import dx_mode_view
+                self._dx_view = dx_mode_view
+        except (ImportError, ValueError):
+            self._dx_view = None
+        self._dx_frame = tk.Frame(parent, bg=DX_BG)
+        self._dx_label = tk.Label(self._dx_frame, text='', bg=DX_BG, fg=DX_FG, font=DX_FONT, cursor='hand2',
+                                  padx=4, pady=0, bd=0)
+        self._dx_label.pack(side='left')
+        self._dx_end = tk.Label(self._dx_frame, text='✕', bg=DX_BG, fg=DX_FG, font=DX_FONT, cursor='hand2',
+                                padx=4, pady=0, bd=0)
+        self._dx_end.pack(side='left')
+        self._dx_label.bind('<Button-1>', lambda _e: self._toplevel_manager.open_window('dx_mode'))
+        self._dx_end.bind('<Button-1>', lambda _e: self.dx_end())
+        self._dx_tip = Tooltip(self._dx_label, self._dx_tip_text)
+        Tooltip(self._dx_end, lambda: self._tr('dxm_end_tip'))
+        # in front of the status icons in the packing order: it takes its place at the right, in the same row
+        self._dx_before = (parent.pack_slaves() or [None])[0]
+
+    def _dx_tip_text(self) -> str:
+        if self._dx_view is None or self._dx is None:
+            return ''
+        return self._dx_view.status_tip(self._dx)
+
+    def dx_tasker(self):
+        """ every second: show or hide the DX line; Tk only gets a new text when it changed """
+        if self._dx_view is None:
+            return
+        self._dx = self._dx_view.get_dx(self._popt_handler)
+        line = self._dx_view.status_line(self._dx) if self._dx is not None else ''
+        if line == self._dx_shown:
+            return
+        if line:
+            self._dx_label.configure(text=line)
+            if not self._dx_shown:
+                opts = dict(before=self._dx_before) if self._dx_before is not None else {}
+                self._dx_frame.pack(side='right', padx=(6, 4), **opts)
+        else:
+            self._dx_frame.pack_forget()
+        self._dx_shown = line
+
+    def dx_end(self):
+        """ end button: the mode stops at once (stop() does not block, DEV-Core); the line goes with the next
+        tick or right now """
+        if self._dx_view is None or self._dx is None:
+            return
+        self._dx_view.stop_from_gui(self._dx)
+        self.dx_tasker()
+
     def statusbar_tasker(self):
         self._status_frame.tasker()
         self._alarm_reset_task()
@@ -282,6 +346,7 @@ class AlarmIconFrame(tk.Frame):
             self._TracerIcon_tasker()
         else:
             self.service_icons_tasker()
+            self.dx_tasker()
         self._flip05 = not self._flip05
 
     @staticmethod

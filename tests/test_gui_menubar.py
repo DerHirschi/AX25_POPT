@@ -12,7 +12,8 @@ from gui.guiMain import menubar_model as mb
 
 NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu 'View' (were keys only)
                'converse_win',                                     # menu 'Network': converse window
-               'dama_diag'}                                        # menu 'Network': DAMA diagnosis (PRIO 46)
+               'dama_diag',                                        # menu 'Network': DAMA diagnosis (PRIO 46)
+               'dx_mode'}                                          # menu 'Network': DX mode (PRIO 53, optional)
 LANGS = range(11)
 
 
@@ -37,7 +38,8 @@ class TestModel(unittest.TestCase):
                                  'APRS', 'PMS/BBS', 'Einstellungen', 'Hilfe'])
 
     def test_texts_in_every_language(self):
-        keys = {h for h, _i in mb.MENUBAR} | {lab for _h, lab, _a, _k in mb.entries()}
+        # an optional entry brings its text with its module (mb.OPTIONAL): checked only when it is there
+        keys = {h for h, _i in mb.MENUBAR} | {lab for _h, lab, a, _k in mb.entries() if mb.available(a)}
         for key in keys:
             for lang in LANGS:
                 with self.subTest(key=key, lang=lang):
@@ -130,7 +132,7 @@ class TestBuild(unittest.TestCase):
         self.assertNotIn('Block List', [lab for items in menus.values() for _k, lab, _a in items])
         self.assertNotIn('Dual-Port', [lab for items in menus.values() for _k, lab, _a in items])
         commands = sum(1 for items in menus.values() for kind, _l, _a in items if kind == 'command')
-        self.assertEqual(commands, len(mb.actions()))
+        self.assertEqual(commands, len([a for a in mb.actions() if mb.available(a)]))
 
     def test_bar_without_view_mode(self):
         u = self._utils()

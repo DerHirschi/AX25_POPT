@@ -231,6 +231,8 @@ _DE_EN = {
     'rm_goto_channel': ('Zum Kanal wechseln', 'Go to channel'),
     # port settings: inner tab beside 'EAX.25 / DAMA' (user rule: the main frame does not scroll)
     'port_inner_general': ('Allgemein', 'General'),
+    # PRIO 53: end button of the DX mode line in the alarm bar (the line itself: automation/dx_mode_view.py)
+    'dxm_end_tip': ('DX-Modus jetzt beenden', 'End DX mode now'),
     # Settings tab "Web" (PRIO 21, B-0155); field labels and help come from cfg/schema/web.py
     'monf_fbar_open': ('Schnellfilter öffnen (Strg+Umschalt+F)', 'Open quick filter (Ctrl+Shift+F)'),
     'monf_fbar_close': ('Schließen (Esc, Strg+Umschalt+F)', 'Close (Esc, Ctrl+Shift+F)'),
@@ -472,6 +474,9 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    'dxm_end_tip': ('DX-modus nu beëindigen', 'Terminer le mode DX', 'Ukončit režim DX', 'Zakończ tryb DX',
+                    'Terminar modo DX', 'Termina modalità DX', 'Завершить режим DX', 'Завершити режим DX',
+                    'Terminar modo DX'),
     'port_inner_general': ('Algemeen', 'Général', 'Obecné', 'Ogólne', 'Geral', 'Generale', 'Общее', 'Загальне',
                       'General'),
     # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
