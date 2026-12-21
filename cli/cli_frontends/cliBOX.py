@@ -4,11 +4,11 @@ from datetime import datetime
 from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
 from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
-from bbs.bbs_constant import GET_MSG_STRUC, EOM
+from bbs.bbs_constant import GET_MSG_STRUC
 from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
 from bbs.bbs_status import format_cli as format_status_cli
-from bbs.bbs_submit import split_address
+from bbs.bbs_submit import end_of_text, split_address
 from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
@@ -602,14 +602,12 @@ class BoxCLI(DefaultCLI):
                 if msg_lines:
                     line += eol
 
-                for eom in EOM:
-                    if line == eom:
-                        eom_found = True
+                # '/EX' in any case and Ctrl-Z end the text like in FBB/OpenBCM; the text before is kept
+                eom_found, keep = end_of_text(line)
+                msg += keep
                 if eom_found:
                     self._send_msg_state = 2
                     break
-                else:
-                    msg += line
 
             self._input = eol.join(msg_lines)
             self._out_msg.update(dict(msg=msg))

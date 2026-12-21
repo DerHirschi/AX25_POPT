@@ -973,6 +973,13 @@ class BBS:
         addr = self.check_address(typ, to, at)
         if not addr['ok']:
             return self._submit_res(False, text_key=addr['text_key'], args=addr['args'])
+        if str(typ).upper() == 'B':
+            # web bulletins only into distributors of the sysop list web_bl_dist (empty by default = none;
+            # DEV-Security M2, decision DEV-Koordination 21.12.), any case
+            dist = str(addr['recipient_bbs'] or '').upper()
+            allowed = [str(x).upper() for x in ((self._pms_cfg or {}).get('web_bl_dist') or [])]
+            if not dist or dist not in allowed:
+                return self._submit_res(False, text_key='bbs_err_web_bl_dist', args=(dist,))
         out_msg = GET_MSG_STRUC()
         out_msg.update(dict(message_type=str(typ).upper(), sender=str(sender).upper(),
                             sender_bbs=str(self._own_bbs_address), receiver=addr['receiver'],

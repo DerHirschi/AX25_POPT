@@ -118,5 +118,38 @@ class TestReplySubject(unittest.TestCase):
         self.assertEqual('Re: \xe4', reply_subject(b'\xe4'))
 
 
+class TestPromptEndMarks(unittest.TestCase):
+    """ DEV-Koordination 21.12.: at the prompt '/EX' in any case and Ctrl-Z end the text like FBB/OpenBCM;
+        nothing typed is refused or lost """
+    def _send(self, *chunks):
+        c, _ = _box()
+        got = []
+        c._bbs.submit_prepared.side_effect = lambda m, **kw: got.append(dict(m)) or dict(
+            ok=False, mid=0, text_key='bbs_err_store', args=())
+        c._out_msg.update(dict(message_type='P', receiver='MD4FAR', subject='S'))
+        c._send_msg_state = 1
+        c._input = b''
+        for chunk in chunks:
+            c._raw_input = chunk
+            c._s8()
+        return c, got
+
+    def test_ends(self):
+        for chunks, msg in (((b'one\rtwo\r/EX\r',), b'one\rtwo\r'),
+                            ((b'one\r', b'/ex\r'), b'one\r'),
+                            ((b'one\r', b' /Ex \r'), b'one\r'),
+                            ((b'one\r\n/eX\r\n',), b'one\r\n'),
+                            ((b'one\rtw\x1a\r',), b'one\rtw'),
+                            ((b'one\r\x1a\r',), b'one\r'),
+                            ((b'one\rtwo\x1a',), b'one\rtwo')):
+            _c, got = self._send(*chunks)
+            self.assertEqual([m['msg'] for m in got], [msg], chunks)
+
+    def test_no_end_yet(self):
+        c, got = self._send(b'one\r/EXIT\r', b'/EX')
+        self.assertEqual((got, c._send_msg_state), ([], 1))
+        self.assertEqual(c._out_msg['msg'], b'one\r/EXIT\r/EX')
+
+
 if __name__ == '__main__':
     unittest.main()

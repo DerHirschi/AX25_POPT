@@ -95,6 +95,17 @@ class TestGeneralModel(unittest.TestCase):
         new, _errors = general_model.collect(getNew_BBS_cfg(), general_model.form_from_cfg(getNew_BBS_cfg()))
         self.assertEqual(new, getNew_BBS_cfg())
 
+    def test_web_bl_dist_list(self):
+        """ web_bl_dist (webmail, DEV-Security M2): a list like local_dist, upper case, bad entries reported """
+        cfg = self.cfg()
+        form = general_model.form_from_cfg(cfg)
+        form['web_bl_dist'] = 'deu, eu  deu w'                 # 'W' is a distributor word, not a call
+        new, errors = general_model.collect(cfg, form)
+        self.assertEqual((new['web_bl_dist'], errors), (['DEU', 'EU', 'W'], []))
+        form['web_bl_dist'] = 'EU #X'
+        self.assertEqual(general_model.collect(cfg, form)[1], [('web_bl_dist', 'bbs_err_list_entry', '#X')])
+        self.assertIn(('web_bl_dist', 'bbs_err_list_entry', '#X'), chk.check_general(dict(cfg, web_bl_dist=['EU', '#X']))[0])
+
     def test_invalid_user_keeps_the_other_fields(self):
         """ F7 of the old tab: NOCALL lost all other fields silently; now an error and the rest is taken """
         form = general_model.form_from_cfg(self.cfg())

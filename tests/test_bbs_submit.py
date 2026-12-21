@@ -70,12 +70,26 @@ class TestText(unittest.TestCase):
         self.assertEqual(sub.check_text('', b'a')[2], 'bbs_err_no_subject')
         self.assertEqual(sub.check_text('a\r\nb', b'a')[0], 'a  b')
 
-    def test_end_marks_refused(self):
+    def test_end_marks_web_refused(self):
         for body, line in ((b'a\r/EX\rb', 2), (b'a\n /ex \nb', 2), (b'a\r\nb\r\n/Ex', 3), (b'abc\x1adef', 1)):
-            _s, out, key, args = sub.check_text('S', body)
+            _s, out, key, args = sub.check_text('S', body, normalize=True)
             self.assertEqual((key, args, out), ('bbs_err_text_eom', (line,), b''), body)
         for body in (b'text /EX in a line', b'NNNN', b'/EXIT'):
-            self.assertEqual(sub.check_text('S', body)[2], '', body)
+            self.assertEqual(sub.check_text('S', body, normalize=True)[2], '', body)
+
+    def test_end_marks_prompt_end_the_text(self):
+        # DEV-Koordination 21.12.: the prompt never loses text; '/EX' (any case) and Ctrl-Z end it like in FBB
+        for body, out in ((b'a\r/EX\rb', b'a\r'), (b'a\n /ex \nb', b'a\n'), (b'a\r\nb\r\n/Ex\r\n', b'a\r\nb\r\n'),
+                          (b'abc\x1adef', b'abc'), (b'a\r\x1a\r', b'a\r'), (b'text /EX in a line\r', None)):
+            _s, got, key, _args = sub.check_text('S', body)
+            self.assertEqual((key, got), ('', body if out is None else out), body)
+
+    def test_end_of_text(self):
+        self.assertEqual(sub.end_of_text(b'/eX\r'), (True, b''))
+        self.assertEqual(sub.end_of_text(b'  /EX \r\n'), (True, b''))
+        self.assertEqual(sub.end_of_text(b'/EX'), (False, b'/EX'))              # line not complete yet
+        self.assertEqual(sub.end_of_text(b'ab\x1acd\r'), (True, b'ab'))
+        self.assertEqual(sub.end_of_text(b'/EXIT\r'), (False, b'/EXIT\r'))
 
     def test_length_and_line_ends(self):
         self.assertEqual(sub.check_text('S', b'x' * 11, max_bytes=10)[2:], ('bbs_err_text_long', (11, 10)))
@@ -86,7 +100,7 @@ class TestText(unittest.TestCase):
         self.assertEqual(sub.check_text('S', 'ä')[1], 'ä'.encode())
 
     def test_texts(self):
-        for key in ('bbs_err_address', 'bbs_err_subject_ctrl', 'bbs_err_text_ctrl',
+        for key in ('bbs_err_web_bl_dist', 'bbs_lbl_web_bl_dist', 'bbs_tip_web_bl_dist', 'bbs_err_address', 'bbs_err_subject_ctrl', 'bbs_err_text_ctrl',
                     'bbs_err_invalid_call', 'bbs_err_invalid_bbs_call', 'bbs_err_msg_type', 'bbs_err_no_user_db',
                     'bbs_err_no_subject', 'bbs_err_text_long', 'bbs_err_text_eom', 'bbs_err_store', 'bbs_err_fwd'):
             self.assertIn(key, _DE_EN)
@@ -164,7 +178,20 @@ class TestBBS(unittest.TestCase):
         self.assertEqual(self.stored, [])
         self.assertEqual(self.bbs._user_msg_q, [])
 
+    def test_web_bulletin_only_listed_dist(self):
+        # DEV-Security M2: empty list (default) = no bulletins from the web; any case
+        for dist_list, at, key in (([], 'EU', 'bbs_err_web_bl_dist'), (None, 'EU', 'bbs_err_web_bl_dist'),
+                                   (['deu'], 'EU', 'bbs_err_web_bl_dist'), (['deu', 'eu'], 'eu', ''),
+                                   (['EU'], '', 'bbs_err_web_bl_dist'), (['EU'], 'Eu', '')):
+            self.bbs._pms_cfg['web_bl_dist'] = dist_list
+            r = self.bbs.submit_user_msg('MD2USR', 'B', 'TEST', at, 'S', b'a')
+            self.assertEqual(r['text_key'], key, (dist_list, at))
+        self.assertEqual(len(self.stored), 2)
+        self.bbs._pms_cfg['web_bl_dist'] = []
+        self.assertTrue(self.bbs.submit_user_msg('MD2USR', 'P', 'MD4FAR', '', 'S', b'a')['ok'])   # PN unaffected
+
     def test_web_queue_bounded(self):
+        self.bbs._pms_cfg['web_bl_dist'] = ['EU']
         self.bbs._user_msg_q = [1] * self.bbs.USER_MSG_Q_MAX
         r = self.bbs.submit_user_msg('MD2USR', 'B', 'TEST', 'EU', 'S', b'a')
         self.assertTrue(r['ok'])                   # stored; the 60 s forward check takes it

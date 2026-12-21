@@ -312,6 +312,14 @@ _DE_EN = {
                         "invalid address (allowed: A-Z, 0-9, '.', '#', '-', at most 40 characters): {}"),
     'bbs_err_subject_ctrl': ('Betreff enthält Steuerzeichen', 'subject contains control characters'),
     'bbs_err_text_ctrl': ('Zeile {}: Steuerzeichen im Text', 'line {}: control characters in the text'),
+    'bbs_err_web_bl_dist': ("Bulletins aus dem Web nur in freigegebene Verteiler (Sysop-Liste); nicht erlaubt: '{}'",
+                            "Bulletins from the web only to allowed distributors (sysop list); not allowed: '{}'"),
+    'bbs_lbl_web_bl_dist': ('Bulletin-Verteiler fürs Web',
+                            'Bulletin distributors for the web'),
+    'bbs_tip_web_bl_dist': ('Verteiler, in die Nutzer über das Web Bulletins schreiben dürfen (z. B. DEU EU). '
+                            'Leer: keine Bulletins aus dem Web.',
+                            'Distributors web users may write bulletins to (e.g. DEU EU). '
+                            'Empty: no bulletins from the web.'),
     'bbs_err_fwd': ('Mail gespeichert, aber kein Forward-Weg gefunden. Der Sysop ist informiert.',
                     'Mail stored, but no forward route found. The sysop has been told.'),
 }

@@ -98,9 +98,41 @@ def _lines(body: bytes) -> list:
     return body.replace(CR + LF, CR).replace(LF, CR).split(CR)
 
 
+_LINE_SPLIT = re.compile(rb'(\r\n|\r|\n)')
+
+
+def end_of_text(line: bytes) -> tuple:
+    """ Prompt (like FBB/OpenBCM): -> (end, keep). A Ctrl-Z ends the text where it stands (the bytes before it
+        are kept); a complete line '/EX' ends it in any case, also with spaces around. A line without its end
+        (more may follow) is never '/EX'. """
+    line = bytes(line or b'')
+    pos = line.find(CNTRL_Z)
+    if pos >= 0:
+        return True, line[:pos]
+    content = line.rstrip(b'\r\n')
+    if content != line and content.strip().upper() == b'/EX':
+        return True, b''
+    return False, line
+
+
+def cut_at_end(body: bytes) -> bytes:
+    """ The text up to the first end mark (end_of_text), line ends as typed """
+    parts = _LINE_SPLIT.split(bytes(body or b''))
+    out = b''
+    for i in range(0, len(parts), 2):
+        line = parts[i] + (parts[i + 1] if i + 1 < len(parts) else b'')
+        end, keep = end_of_text(line)
+        if end:
+            return out + keep
+        out += line
+    return out
+
+
 def check_text(subject, body, max_bytes=None, normalize=False) -> tuple:
-    """ -> (subject str, body bytes, text_key or '', args). normalize (web): line ends LF/CRLF -> CR; the prompt
-        keeps its text as typed. Subject: cut to 79 characters, never stripped (like the prompt). """
+    """ -> (subject str, body bytes, text_key or '', args). normalize (web): line ends LF/CRLF -> CR, an end
+        mark ('/EX' line, Ctrl-Z) or another control character is refused. The prompt keeps its text as typed and
+        never loses it: the text ends at the first end mark like in FBB (decision DEV-Koordination 21.12.).
+        Subject: cut to 79 characters, never stripped (like the prompt). """
     if isinstance(subject, (bytes, bytearray)):
         subject = bytes(subject).decode('utf-8', 'ignore')
     subject = str(subject or '')
@@ -115,12 +147,14 @@ def check_text(subject, body, max_bytes=None, normalize=False) -> tuple:
     body = bytes(body or b'')
     if normalize:
         body = CR.join(_lines(body))
+    else:
+        body = cut_at_end(body)
     if max_bytes is not None and len(body) > int(max_bytes):
         return subject, b'', 'bbs_err_text_long', (len(body), int(max_bytes))
-    for n, line in enumerate(_lines(body), 1):
+    for n, line in enumerate(_lines(body) if normalize else (), 1):
         if CNTRL_Z in line or line.strip().upper() == b'/EX':
             return subject, b'', 'bbs_err_text_eom', (n,)
-        if normalize and any(b in _CTRL and b != 9 for b in line):
+        if any(b in _CTRL and b != 9 for b in line):
             # SECURITY>BBS-10 2): web text without control characters other than CR, LF and TAB
             return subject, b'', 'bbs_err_text_ctrl', (n,)
     return subject, body, '', ()
