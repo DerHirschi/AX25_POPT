@@ -137,6 +137,12 @@ Dateien
   • Volle Puffer: Paket verworfen und gezählt, WARNING gedrosselt.
   • Einzelne abgewiesene Pakete lösen nie AX25DeviceFAIL aus.
   • Logs: Host und Gerät nur maskiert (mask_host).
+  • Eigene Treiber (meshtastic_stream, meshcore_driver): Lesethread, MeshCore-
+    Abholschleife und Meshtastic-Heartbeat sind je Frame bzw. Runde gegen
+    unerwartete Fehler geschützt (mesh/thread_guard.py). Ein kaputter Frame
+    wird verworfen, gezählt (dev_unexpected) und gedrosselt geloggt (Typ,
+    kein Inhalt); nach 20 Fehlern in Folge an einer Stelle gilt das Gerät
+    als verloren und der Link baut mit Backoff neu auf.
 
 
 6. Textbrücke (text_bridge.py)

@@ -26,6 +26,7 @@ import zlib
 
 from ax25.ax25_ports.mesh import meshcore_proto as mp
 from ax25.ax25_ports.mesh.config import BROADCAST_ID, CONN_SERIAL, PORTNUM_PRIVATE, PORTNUM_TEXT, UNKNOWN_NODE
+from ax25.ax25_ports.mesh.thread_guard import ThreadGuard
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 import logging
@@ -122,6 +123,7 @@ class MeshCoreDevice:
         self.fw_ver = 0
         self.stats = dict(frames=0, pushes=0, stray=0, garbage=0, direct_ignored=0, bad=0, sync=0)
         self._threads = []
+        self._guard = ThreadGuard('MeshCore', self._set_lost, self.stats)
 
     def start_reader(self):
         thread = threading.Thread(target=self._read_loop, name='meshcore_rx', daemon=True)
@@ -190,8 +192,20 @@ class MeshCoreDevice:
                 return
             if not data:
                 continue
-            for body in self._reader.feed(data):
-                self._on_frame(body)
+            try:
+                bodies = self._reader.feed(data)
+            except Exception as ex:                 # frame reader bug: go on reading
+                if self._guard.failed('frame reader', ex):
+                    return
+                continue
+            for body in bodies:
+                try:
+                    self._on_frame(body)
+                except Exception as ex:             # one odd frame must not end the reader (Cleanup M5)
+                    if self._guard.failed('frame', ex):
+                        return
+                else:
+                    self._guard.ok('frame')
             self.stats['garbage'] = self._reader.garbage
 
     def _on_frame(self, body: bytes):
@@ -222,9 +236,14 @@ class MeshCoreDevice:
                 return
             try:
                 self.sync_round()
-            except MeshCoreError as ex:
+            except MeshCoreError as ex:             # closed, or timeout/write error (they set lost)
                 logger.debug(f'MeshCore: sync stopped: {ex!r}')
                 return
+            except Exception as ex:                 # Cleanup M5: the next round tries again
+                if self._guard.failed('sync', ex):
+                    return
+            else:
+                self._guard.ok('sync')
 
     def sync_round(self) -> int:
         """ Fetches waiting messages until NO_MORE (at most SYNC_MAX_ROUND). Returns the count. """

@@ -24,6 +24,7 @@ from ax25.ax25_ports.mesh import meshtastic_proto as mt
 from ax25.ax25_ports.mesh import protowire as pw
 from ax25.ax25_ports.mesh.config import CONN_SERIAL
 from ax25.ax25_ports.mesh.meshcore_driver import SocketTransport, SerialTransport
+from ax25.ax25_ports.mesh.thread_guard import ThreadGuard
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
@@ -59,6 +60,7 @@ class MeshtasticDevice:
         self.stats = dict(frames=0, packets=0, encrypted=0, node_infos=0, bad=0, other=0, rebooted=0,
                           heartbeats=0, queue_low=0, queue_refused=0, resync=0, debug_bytes=0)
         self.queue_free = -1
+        self._guard = ThreadGuard('Meshtastic stream', self._set_lost, self.stats)
 
     # ------------------------------------------------------------------ life cycle
     def start(self, timeout: float = CONFIG_TIMEOUT):
@@ -123,8 +125,20 @@ class MeshtasticDevice:
                 return
             if not data:
                 continue
-            for message in self._deframer.feed(data):
-                self._on_message(message)
+            try:
+                messages = self._deframer.feed(data)
+            except Exception as ex:                 # deframer bug: the buffered bytes are lost, go on reading
+                if self._guard.failed('deframer', ex):
+                    return
+                continue
+            for message in messages:
+                try:
+                    self._on_message(message)
+                except Exception as ex:             # one odd frame must not end the reader (Cleanup M4)
+                    if self._guard.failed('frame', ex):
+                        return
+                else:
+                    self._guard.ok('frame')
             self._deframer.take_debug()             # device debug console: not shown, not logged
             self.stats['resync'] = self._deframer.stats['resync']
             self.stats['debug_bytes'] = self._deframer.stats['debug_bytes']
@@ -178,12 +192,17 @@ class MeshtasticDevice:
         while not self._closed.wait(step):
             if self.lost.is_set():
                 return
-            if self._clock() - self._last_write >= self._heartbeat:
-                try:
+            try:
+                if self._clock() - self._last_write >= self._heartbeat:
                     self.write(mt.to_heartbeat())
                     self.stats['heartbeats'] += 1
-                except MeshtasticError:
+            except MeshtasticError:
+                return                              # closed or write failed (lost is set by write())
+            except Exception as ex:                 # Cleanup L5: no silent end of the heartbeat
+                if self._guard.failed('heartbeat', ex):
                     return
+            else:
+                self._guard.ok('heartbeat')
 
     def _set_lost(self):
         with self._lost_lock:           # reader and writer may both see the loss: on_lost only once (R20b)

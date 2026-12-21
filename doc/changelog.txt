@@ -240,6 +240,9 @@ Neu:
   mitgeliefert). Ab Werk ist die Brücke aus. Spezifikation: doc/specs/meshtastic_port.txt.
   Neu und noch im Test: In den Port-Einstellungen lässt sich unter „Mesh-Gerät“ der Treiber
   „PoPT (eingebaut)“ wählen; er braucht das Paket nicht. Ab Werk bleibt das Paket der Treiber.
+  Dauerbetrieb: Ein unerwartet aufgebauter Frame vom Gerät beendet den Empfang nicht mehr still
+  (Port blieb „verbunden“, hörte aber nichts); er wird verworfen und gezählt, bei dauerhaften Fehlern
+  verbindet der Port neu. Gilt auch für MESHCORE.
 - Neuer Port-Typ MESHCORE: dasselbe für ein MeshCore-Mesh (Companion-Firmware per TCP oder
   USB). AX.25-UI-Frames als Kanal-Datagramme, Kanal-Chat in die lokale Konsole. Keine
   Direktnachrichten, daher keine Converse-Brücke. Braucht kein Zusatzpaket.
