@@ -34,7 +34,8 @@ CLI_RIGHT_SECURITY_SYSOP = 'security_sysop'
 # 'file_sysop' = cli_cmd_share.RIGHT_FILE_SYSOP (DEV-Filetransfer, FILETRANSFER>RECHTE-3)
 CLI_FUNCTION_RIGHTS = {
     CLI_RIGHT_ROUTING_SYSOP:  'Routing ändern ohne SYS (routing_sysop)',
-    CLI_RIGHT_SECURITY_SYSOP: 'Security-Ansicht ohne SYS (security_sysop)',
+    # every SEC command, also BAN/BAN!/UNBAN/CALL/UNLOCK/ACK (SECURITY>RECHTE-1)
+    CLI_RIGHT_SECURITY_SYSOP: 'Security ohne SYS: ansehen, sperren und entsperren (security_sysop)',
     CLI_RIGHT_MESH_CONSOLE:   'Mesh-Konsole ohne SYS (mesh_console)',
     'file_sysop':             'Dateibereich: Uploads freigeben (file_sysop)',
 }
