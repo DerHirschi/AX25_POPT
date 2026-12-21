@@ -66,6 +66,14 @@ Neu:
       mit Kanal und Art. Die ständigen G-Abfragen lassen sich ausblenden. Das Fenster liest nur mit und ändert
       nichts am Verkehr. Die Mitschrift bleibt im Speicher, geht nie in Log oder Datei und wird beim Ausschalten
       und Schließen gelöscht, denn sie kann Texte von Nutzern enthalten.
+- KISS seriell: TNC beim Öffnen prüfen (Port-Einstellungen, ab Werk aus). PoPT erkennt, ob der TNC im
+  Kommando- oder Terminalmodus steht und welche Firmware er hat (TheFirmware, TAPR-artig), liest die Version und
+  zeigt das Ergebnis in den Port-Einstellungen („Zuletzt erkannt“) und im Log. Die Probe sendet zuerst ^C ^C ^C
+  mit Pausen (zurück in den Kommandomodus) und nie eine leere Zeile; ein CR folgt nur auf einer nachweislich
+  offenen Befehlszeile. Der TNC sendet dabei nichts auf Funk. Antwortet nichts, heißt das „still“ (KISS-Gerät,
+  TNC ohne Echo, tote Leitung). Wahlweise „Version auch im KISS-Modus“: PoPT holt den TNC mit C0 FF C0 kurz aus
+  KISS und schaltet ihn auf dem Weg der Firmware zurück (TF ESC @K, TAPR-artig RESTART); misslingt das, steht
+  eine Warnung im Log. PoPT speichert dabei nichts im TNC. Nicht erkannt wird ein TNC im WA8DED-Hostmode.
 - Neuer Porttyp INTERN (intern, ohne Funk): zwei INTERN-Ports bilden ein Paar, im Speicher über Kreuz verbunden.
   Was der eine sendet, empfängt der andere. Nichts geht auf Funk; kein Routing, keine NODES, kein Digi, keine
   Baken. Neue Verbindungen nimmt ein INTERN-Port nur von PoPT-Stationen an, direkt (ohne Digi-Weg).
