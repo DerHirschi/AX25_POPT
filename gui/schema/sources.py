@@ -351,6 +351,9 @@ class SchemaSources:
         if isinstance(count, int):
             out['participants'] = count
         out.update(converse_details(_call(conv, 'snapshot'), _call(conv, 'link_rows')))
+        rows = _call(conv, 'user_rows')
+        if isinstance(rows, list):          # PRIO 48: users in the converse over the BBS web page (bridge 'web')
+            out['web'] = sum(1 for r in rows if isinstance(r, dict) and r.get('via') == 'web')
         return out
 
 

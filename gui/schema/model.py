@@ -250,7 +250,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
         view.nodes[node.id] = node
     # services on the IP side without an own port box
     ip_row = min(len(ip), MAX_SIDE_PORTS)
-    _web(view, inputs.get('web'), (4, ip_row), tr)
+    _web(view, inputs.get('web'), (4, ip_row), tr, inputs.get('converse'))
     _mcast(view, inputs.get('mcast'), (4, ip_row + 1), prev, tr)
     _aprsis(view, inputs.get('aprs'), (4, ip_row + 2), tr)
 
@@ -508,14 +508,28 @@ def web_plain(area: dict) -> bool:
         and not area.get('proxy')
 
 
-def _web(view: SchemaView, w: Optional[dict], slot, tr):
-    """SW1: one service box for the web access (areas BBS and sys); addresses only in the detail panel."""
+def web_protection(area: dict, tr) -> str:
+    """PRIO 48: how a running area is reached, short for the box: TLS | Proxy (TLS at the reverse proxy) |
+    local (only this computer); '' = unencrypted on the network (the box warns in its own line)"""
+    if area.get('tls'):
+        return 'TLS'
+    if area.get('proxy'):
+        return 'Proxy'
+    if area.get('loopback'):
+        return tr('sy_web_local')
+    return ''
+
+
+def _web(view: SchemaView, w: Optional[dict], slot, tr, conv: Optional[dict] = None):
+    """SW1: one service box for the web access (areas BBS and sys); addresses only in the detail panel.
+    PRIO 48: per running area its protection (TLS / Proxy / local) in the box, an area that is off gets a line
+    too while another one runs, and the converse users over the BBS web page (PRIO 42, converse 'web')."""
     node = SchemaNode('web', 'service', 'WEB', slot, 'ip')
     view.nodes['web'] = node
     if _nodata(node, w, tr):
         return
     areas = w.get('areas') or {}
-    states, lines = [], []
+    states, lines, idle = [], [], []
     for area in ('bbs', 'sys'):
         st = areas.get(area) or {}
         label = area.upper()
@@ -523,8 +537,11 @@ def _web(view: SchemaView, w: Optional[dict], slot, tr):
         if st.get('running'):
             view.web_services.append(WEB_SERVICES[area])
             n = _as_int(st.get('sessions'))
-            lines.append(f"{label} ●{NBSP + str(n) if n else ''}")
+            how = web_protection(st, tr)
+            lines.append(f"{label} ●{NBSP + str(n) if n else ''}" + (f" · {how}" if how else ''))
             states.append(ACTIVE if n else OK)
+            if area == 'bbs' and isinstance(conv, dict) and _as_int(conv.get('web')):
+                lines.append(f"↳ Converse {_as_int(conv.get('web'))}")
             addr = st.get('address') or ['', '']
             node.notes.append(f"{label}: {addr[0]}:{addr[1]}, {tr('sy_web_sessions')} {n}, "
                               f"TLS {_onoff(bool(st.get('tls')), tr)}"
@@ -536,12 +553,14 @@ def _web(view: SchemaView, w: Optional[dict], slot, tr):
             lines.append(f"{label} ✖ {tr('sy_web_no_start')}")
             states.append(WARN)
             node.notes.append(f"{label}: {problem}")
+        else:
+            idle.append(f"{label} ○")
         if area == 'sys' and not w.get('sys_available', True):
             node.notes.append(tr('sy_web_sys_na'))
     if not states:
         node.state, node.lines = OFF, [tr('sy_off')]
         return
-    node.lines = lines
+    node.lines = lines + idle               # the areas that are off last, so both areas are always named
     for state in (WARN, ACTIVE, OK):
         if state in states:
             node.state = state
