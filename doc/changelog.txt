@@ -870,6 +870,9 @@ Fixes:
   Standardpfad (WIDE1-1,WIDE2-1, einstellbar mit aprs_msg_path bzw. je Port mit aprs_msg_port_paths, leer =
   direkt) statt über den umgedrehten Empfangspfad; eine feste Digi-Kette aus dem Empfang kam oft nicht an. Im
   Dialog „Neue Nachricht“ gilt ein eingetippter Pfad weiter, ohne Eingabe der Standardpfad.
+- APRS-Telemetrie: Auch komprimierte Telemetrie im Kommentar von Positionsmeldungen („|ss11…|“, APRS 1.1)
+  wird erkannt und im Telemetrie-Tab und in der Detailansicht gezeigt; nicht gesendete Kanäle bleiben leer
+  statt 0.
 - APRS-Monitor: neuer Tab „Telemetrie“ – Liste der Telemetrie-Stationen, Verlauf der Messwerte je Kanal
   (umgerechnet, mit Namen und Einheit aus den Definitionen der Station, je Kanal ausblendbar, 1 h / 24 h /
   alles) und die Bits des letzten Berichts als Lampen. Die Detailansicht zeigt bei Telemetrie die Werte mit
