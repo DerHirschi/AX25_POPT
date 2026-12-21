@@ -13,6 +13,12 @@ Neu:
 - MH-Liste, Spalte „EAX/DAMA“: Auf eigenen DAMA-Ports steht jetzt DAMA-M● für den Master, dem unser Slave gerade
   folgt, und DAMA-S für Nutzer unseres eigenen Master-Zyklus (sicher, statt nur „DAMA-S?“). Der Tooltip der
   Spaltenüberschrift erklärt die Zeichen.
+- CLI-Aliase (N99): Ein Alias des Sysops, genau als Wort eingegeben (Groß/klein egal), geht jetzt vor einer
+  Befehlsabkürzung, nie vor einem vollen Befehlsnamen. Beispiel: Alias M für die Mailbox wie bei TNN, MH bleibt MH.
+  ALIAS + warnt, welche Abkürzungen der Alias ersetzt. Ab Werk gibt es keine Aliase, es ändert sich also nichts.
+- Node-CLI: neue TNN-Befehle TIME (Datum und Uhrzeit des Knotens, Ortszeit und UTC) und TALK <Rufzeichen>
+  <Text> (eine Zeile an einen anderen Nutzer des Knotens, wie CH, aber nach Rufzeichen). Beide stehen in den
+  Rechtestufen basic und extended.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,

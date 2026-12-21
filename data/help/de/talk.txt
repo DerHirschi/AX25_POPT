@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (talk, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Eine Zeile an einen anderen Nutzer dieses Knotens
+@syntax TALK <Rufzeichen> <Text>
+@see USER, CH
+Schickt eine Zeile an eine Station, die gerade mit diesem Knoten verbunden
+ist (siehe USER). Ohne SSID trifft TALK die Station nur, wenn sie genau
+einmal verbunden ist; sonst das Rufzeichen mit SSID angeben.
+CH macht dasselbe über die Kanalnummer.
+Beispiel:
+  TALK MD2ABC Hallo, bist du da?
