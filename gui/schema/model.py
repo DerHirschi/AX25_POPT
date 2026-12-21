@@ -31,6 +31,8 @@ inputs = {
   'web': {'areas': {area: web.service status() entry: running, address, sessions, problem, tls, loopback,
                     proxy}, 'sys_available': bool},                                   # DEV-Web (SW1)
   'converse': LocalConverse.host_status() + 'participants': n,                        # DEV-Converse (SC1)
+              + optional 'users', 'remote', 'channels': n, 'partners': [{'name', 'call', 'state', 'locked',
+              'reason', 'remote'}]                                     # PRIO 47 (sources.converse_details)
 }
 """
 from typing import Callable, Dict, List, Optional, Tuple
@@ -546,19 +548,68 @@ def _web(view: SchemaView, w: Optional[dict], slot, tr):
             break
 
 
+CONV_MARK = {'up': '●', 'connecting': '◐', 'idle': '✕', 'off': '○', 'held': '■'}   # readable without colour
+CONV_BOX_PARTNERS = 3           # partner lines in the box; all of them in the detail panel
+
+
 def _converse(node: SchemaNode, c: Optional[dict], ts: float, tr):
     """SC1: host links of the converse (DEV-Converse host_status()); up = ACTIVE, dialing longer than 60 s or
-    an error = WARN (like APRS-IS, CONVERSE>GUI-2 C1). Host name and partners only in the detail panel."""
+    an error = WARN (like APRS-IS, CONVERSE>GUI-2 C1).
+    PRIO 47: with the details of sources.converse_details() also the local users, the users at the partners,
+    the channels and one line per host partner; the box is no longer 'off' while local users talk."""
     if _nodata(node, c, tr):
         return
+    details = any(k in c for k in ('users', 'remote', 'channels', 'partners'))
+    state = str(c.get('state', 'off'))
+    if state in ('off', 'none') and not details:
+        node.state, node.lines = OFF, [tr('sy_off' if state == 'off' else 'sy_conv_none')]
+        return
+    if state in ('off', 'none'):
+        node.state = OFF
+        node.lines = [f"Host {tr('sy_off')}" if state == 'off' else tr('sy_conv_none')]
+    else:
+        _converse_host(node, c, ts, tr)
+    if details:
+        _converse_details(node, c, tr)
+    host = str(c.get('hostname') or '')
+    if host:
+        node.notes.append(f"Host {host}-{_as_int(c.get('ssid'))}" if c.get('ssid') else f"Host {host}")
+
+
+def _converse_details(node: SchemaNode, c: dict, tr):
+    users, remote = c.get('users'), c.get('remote')
+    if users is not None or remote is not None:
+        line = f"{tr('sy_users')} {_as_int(users)}"
+        if _as_int(remote):
+            line += f" · {tr('sy_conv_remote')} {_as_int(remote)}"
+        node.lines.append(line)
+    if c.get('channels') is not None:
+        node.lines.append(f"{tr('sy_channels')} {_as_int(c.get('channels'))}")
+    partners = [p for p in c.get('partners') or () if isinstance(p, dict)]
+    for p in partners[:CONV_BOX_PARTNERS]:
+        node.lines.append(f"{CONV_MARK.get(p.get('state'), '?')} {p.get('name', '')}"
+                          + (f" {_as_int(p.get('remote'))}" if _as_int(p.get('remote')) else ''))
+    if len(partners) > CONV_BOX_PARTNERS:
+        node.lines.append(f"+{len(partners) - CONV_BOX_PARTNERS}")
+    for p in partners:
+        word = tr(f"sy_conv_st_{p.get('state')}") if p.get('state') in CONV_MARK else str(p.get('state', ''))
+        text = f"{CONV_MARK.get(p.get('state'), '?')} {p.get('name', '')} {p.get('call', '')}: {word}"
+        if _as_int(p.get('remote')):
+            text += f", {tr('sy_users')} {_as_int(p.get('remote'))}"
+        if p.get('locked'):
+            text += f", {tr('sy_locked')}"
+        if p.get('reason') and p.get('state') != 'up':
+            text += f" – {first_sentence(str(p['reason']))}"
+        node.notes.append(text)
+    if node.state == OFF and (_as_int(users) or _as_int(remote)):
+        node.state = ACTIVE                 # host links off, but local users talk: not 'off' (user picture)
+    node.notes.append(tr('sy_conv_hint'))
+
+
+def _converse_host(node: SchemaNode, c: dict, ts: float, tr):
+    """host line and state of the box while host linking is on (SC1, unchanged)"""
     state = str(c.get('state', 'off'))
     up, active, locked = _as_int(c.get('up')), _as_int(c.get('active')), _as_int(c.get('locked'))
-    if state == 'off':
-        node.state, node.lines = OFF, [tr('sy_off')]
-        return
-    if state == 'none':
-        node.state, node.lines = OFF, [tr('sy_conv_none')]
-        return
     links = f"Links {up}/{active}"
     since = c.get('since')
     waited = ts - since if isinstance(since, (int, float)) and ts else 0
@@ -571,15 +622,12 @@ def _converse(node: SchemaNode, c: Optional[dict], ts: float, tr):
         node.state, node.lines = WARN, [f"⚠ {links}"]
         if c.get('reason'):
             node.notes.append(first_sentence(str(c.get('reason'))))
-    if c.get('participants') is not None:
+    if c.get('participants') is not None and c.get('users') is None:     # without details: the count (SC1)
         node.lines.append(f"{tr('sy_users')} {_as_int(c.get('participants'))}")
     if locked:
         node.lines.append(f"{tr('sy_locked')} {locked}")
         if node.state in (OK, ACTIVE):
             node.state = WARN
-    host = str(c.get('hostname') or '')
-    if host:
-        node.notes.append(f"Host {host}-{_as_int(c.get('ssid'))}" if c.get('ssid') else f"Host {host}")
 
 
 def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):

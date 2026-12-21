@@ -350,7 +350,35 @@ class SchemaSources:
         count = _call(conv, 'get_participant_count')
         if isinstance(count, int):
             out['participants'] = count
+        out.update(converse_details(_call(conv, 'snapshot'), _call(conv, 'link_rows')))
         return out
+
+
+def converse_details(snap, rows) -> dict:
+    """PRIO 47: what the converse box shows besides the host status, from DEV-Converse snapshot() and
+    link_rows() (counts and partner names only, no user texts, no calls of users):
+    users (local participants), remote (users at the partners), channels (open channels),
+    partners [{'name', 'call', 'state', 'locked', 'reason', 'remote'}] (state as link_rows: idle | connecting | up
+    | off | held). A missing or broken source leaves its keys out (the box shows what it had before)."""
+    out = {}
+    if isinstance(snap, dict):
+        users, remote, channels = snap.get('users'), snap.get('remote_users'), snap.get('channels')
+        if isinstance(users, list):
+            out['users'] = len(users)
+        if isinstance(remote, list):
+            out['remote'] = len(remote)
+        if isinstance(channels, list):
+            out['channels'] = len(channels)
+    if isinstance(rows, list):
+        per_link = {}
+        for r in (snap or {}).get('remote_users') or () if isinstance(snap, dict) else ():
+            if isinstance(r, dict):
+                per_link[r.get('via')] = per_link.get(r.get('via'), 0) + 1
+        out['partners'] = [{'name': str(r.get('name', '')), 'call': str(r.get('call', '')),
+                            'state': str(r.get('state', '')), 'locked': bool(r.get('locked')),
+                            'reason': str(r.get('reason') or ''), 'remote': per_link.get(r.get('name'), 0)}
+                           for r in rows if isinstance(r, dict)]
+    return out
 
 
 def lock_counts(locks) -> Optional[dict]:
