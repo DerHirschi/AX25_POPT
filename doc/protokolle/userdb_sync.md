@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **draft – protocol not built yet.** Only the data model (source and time per field) exists. Places marked **(not final)** are fixed when the codec is built; the final version comes before that merge. The PRP part (3.1, 3.2, 4) is still to be agreed with DEV-PRP. Content DEV-UserDB (USERDB>DOKU-1), text DEV-Doku |
-| Version | format version 1, in the first word `UDS1` of every message – document 2026-12-21 (data model `feature/userdb` 823d9666) |
+| Version | format version 1, in the first word `UDS1` of every message – document 2026-12-22 (data model `feature/userdb` 823d9666 + 45a2fbba, reviewed by DEV-Security) |
 | Owner | DEV-UserDB (format, rank rule); DEV-PRP (PRP transport, OPT 29); DEV-CLI and DEV-FileTransfer (`UDB GET`) |
 | Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`). Planned (not final): `UserDB/sync/uds1.py` (codec, signature, limits), `data/UserDB_sync.json` (cursor per partner, preview, check list, keys), PRP function `userdb_sync` OPT 29 in `prp/`, file path `UDB GET` in `cli/` and `ax25/ax25_ft/` |
 | Layer | (a) inside PRP frames (OPT 29) on an existing connection; (b) a file sent with DIDADIT or AutoBIN on an existing connection. No own PID, no own port |
