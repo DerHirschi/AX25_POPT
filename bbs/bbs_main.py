@@ -984,7 +984,12 @@ class BBS:
         out_msg.update(dict(message_type=str(typ).upper(), sender=str(sender).upper(),
                             sender_bbs=str(self._own_bbs_address), receiver=addr['receiver'],
                             recipient_bbs=addr['recipient_bbs'], subject=subject, msg=body))
-        return self.submit_prepared(out_msg, max_bytes=max_bytes, sync=sync, normalize=True)
+        res = self.submit_prepared(out_msg, max_bytes=max_bytes, sync=sync, normalize=True)
+        if res.get('ok'):
+            # LOGS>BBS-4 W1: where a mail came from (never subject or text)
+            BBS_LOG.info(getattr(self, '_logTag', '') +
+                         f"Web mail {res.get('mid')} from {str(sender).upper()} ({typ} to {str(to).upper()})")
+        return res
 
     def submit_prepared(self, out_msg: dict, max_bytes=None, sync: bool = True, normalize: bool = False) -> dict:
         """ The common part: text check, new_msg, forward. The prompt calls it with the address checked at
@@ -3346,7 +3351,10 @@ class BBS:
         call, mid = self._own_mail_args(call, mid)
         if not call:
             return False
-        return bool(self._db.bbs_del_pn_in_msg_by_IDs([mid], call))
+        ok = bool(self._db.bbs_del_pn_in_msg_by_IDs([mid], call))
+        if ok:
+            BBS_LOG.info(getattr(self, '_logTag', '') + f"Web: {call} deleted mail {mid}")     # LOGS>BBS-4 W2
+        return ok
 
     @staticmethod
     def _own_mail_args(call, mid) -> tuple:
