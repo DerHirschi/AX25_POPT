@@ -1432,6 +1432,12 @@ _TR_BBS = {
         'Розсилки, до яких веб-користувачі можуть писати бюлетені (напр. DEU EU). Порожньо: бюлетенів з вебу немає.',
         'Distribuciones en las que los usuarios web pueden escribir boletines (p. ej. DEU EU). '
         'Vacío: sin boletines desde la web.'),
+    'bbs_grp_web': ('Web', 'Web', 'Web', 'Sieć', 'Web', 'Web', 'Веб', 'Веб', 'Web'),
+    'bbs_web_bl_dist_empty': ('Leeg = geen bulletins vanaf het web.', 'Vide = pas de bulletins depuis le web.',
+                              'Prázdné = žádné bulletiny z webu.', 'Puste = brak biuletynów z sieci.',
+                              'Vazio = sem boletins da web.', 'Vuoto = nessun bollettino dal web.',
+                              'Пусто = бюллетеней из веба нет.', 'Порожньо = бюлетенів з вебу немає.',
+                              'Vacío = sin boletines desde la web.'),
 }
 
 
