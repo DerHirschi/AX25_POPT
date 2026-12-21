@@ -379,6 +379,14 @@ class ax25Multicast:
         POPT_CFG.set_MCast_CFG(conf)
         logger.info('MCast: settings saved')
 
+    def cfg_lock(self):
+        """ Lock of the server state, for a caller that reads get_mcast_cfgs(), changes it, stores it in
+            POPT_CFG and calls reinit_mcast_cfgs() (remote admin SET, KOORDINATION R27): held over all of it,
+            no registration, channel move or SETAXIP can fall between reading and the reinit and get lost.
+            RLock: the server methods called inside take it again. RX of the MCast port waits meanwhile, so
+            keep the critical part short (no network I/O). Use: with server.cfg_lock(): ... """
+        return self._lock
+
     @_locked
     def get_mcast_cfgs(self):
         """ deep copy of the current server state (channels, member addresses, settings) """
