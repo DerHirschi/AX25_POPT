@@ -125,6 +125,9 @@ def test_keys_of_hidden_groups_and_deny():
 def test_section_helpers_and_mask_check():
     from gui.prp.admin.section_mask import area_of, apply_changes
     assert area_of('digi_cfg') == 'digi_cfg' and area_of('digi_cfg.MD1ABC.max_n2') == 'digi_cfg'
+    from gui.prp.admin.section_mask import sections_of
+    assert area_of('guestbook') == 'guestbook' and 'unit_cfg' in sections_of('guestbook')
+    assert sections_of('digi_cfg') == ('digi_cfg',) and sections_of('port_cfgs') == ()
     assert area_of('port_cfgs') is None and area_of('stat_cfgs') is None and area_of(None) is None
     digi = {'MD1ABC': {'max_n2': 4, 'digi_enabled': False}}
     got = apply_changes('digi_cfg', digi, {'digi_cfg.MD1ABC.max_n2': 7, 'digi_cfg.MD9ABC.max_n2': 1,

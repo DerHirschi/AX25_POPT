@@ -28,7 +28,7 @@ from prp.prp_admin import port_guard
 
 from .common import TabBase
 from .port_mask import PortMaskDialog, port_item_of
-from .section_mask import SectionMaskDialog, area_of
+from .section_mask import SectionMaskDialog, area_of, sections_of
 from .theme import tr, palette, theme_bg, fmt_duration
 
 MODE_CONFIG = 'config'
@@ -215,6 +215,7 @@ class EditorTab(TabBase):
         self._mask = None
         self._mask_item = None
         self._mask_area = None
+        self._mask_wait = None
         self._path_info = ttk.Label(top, style='PRPQuiet.TLabel')
         self._path_info.grid(row=1, column=0, columnspan=3, sticky='w', pady=(2, 6))
 
@@ -400,6 +401,9 @@ class EditorTab(TabBase):
         self._take_value(top, job.result)
         if self._tree.exists(top):
             self._tree.item(top, tags=('cached',))
+        wait = getattr(self, '_mask_wait', None)
+        if wait is not None and top in sections_of(wait) and all(k in self._values for k in sections_of(wait)):
+            self._open_section_mask(wait)
         if self._current == top:
             self._show(top)
 
@@ -438,7 +442,7 @@ class EditorTab(TabBase):
             self._mask_item = None
         # a whole section with a settings form (Digi, ...), loaded
         self._mask_area = area_of(path) if self.mode == MODE_CONFIG and self._mask_item is None else None
-        if self._mask_area is not None and not isinstance(self._values.get(self._mask_area), (dict, list)):
+        if self._mask_area is not None and not isinstance(self._values.get(self._current), (dict, list)):
             self._mask_area = None
         has_mask = self._mask_item is not None or self._mask_area is not None
         self._mask_btn.configure(state='normal' if has_mask else 'disabled')
@@ -692,8 +696,20 @@ class EditorTab(TabBase):
                 self._mask = None
         if item is not None:
             self._mask = PortMaskDialog(self, item, self.call, gui_lang())
-        else:
-            self._mask = SectionMaskDialog(self, area, self.call, gui_lang())
+            return
+        self._open_section_mask(area)
+
+    def _open_section_mask(self, area):
+        missing = [key for key in sections_of(area) if key not in self._values]
+        if missing:
+            # the form reads several sections (Allgemein): load them, then open
+            self._mask_wait = area
+            self.win.set_status(tr('prpa_ed_loading'), 'quiet')
+            for key in missing:
+                self._request_item(key)
+            return
+        self._mask_wait = None
+        self._mask = SectionMaskDialog(self, area, self.call, gui_lang())
 
     def take_mask_changes(self, paths: dict, shown=None) -> int:
         """ checked {path: value} of the form -> changes (a value back at the original drops the change) """

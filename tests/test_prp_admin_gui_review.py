@@ -454,6 +454,61 @@ def test_config_editor_digi_mask(setup):
         dlg.destroy()
 
 
+def test_config_editor_general_mask(setup):
+    """ PRIO 17 P1b: the local Allgemein tab - five sections, missing ones are loaded before it opens """
+    import json
+    from types import SimpleNamespace
+    from unittest import mock
+    from cfg.guestbook_cfg import getNew_guestbook_cfg
+    from cfg.popt_config import POPT_CFG
+    from gui.prp.admin import tab_editor, section_mask
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_config import _cfg_encode
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    cfg = s.win._tabs[2][0]
+    guestbook = getNew_guestbook_cfg()
+    remote = {'gui_main_parm': {'gui_lang': 0, 'gui_cfg_qth': 'Testort', 'gui_cfg_locator': 'JO40AA',
+                                'param_autosave': 60},
+              'unit_cfg': {}, 'log_cfg': {}, 'shutdown_cfg': {'disconnect_timeout': 10}, 'guestbook': guestbook}
+    wire = {key: json.loads(json.dumps(_cfg_encode(value))) for key, value in remote.items()}
+    requested = []
+
+    def fake_request(top):
+        requested.append(top)
+        cfg._on_item(SimpleNamespace(ok=True, result={'value': wire[top]}), top)
+
+    def local(*_a, **_k):
+        raise AssertionError('local config')
+    with mock.patch.object(tab_editor, 'gui_lang', return_value=0), \
+            mock.patch.object(cfg, '_request_item', side_effect=fake_request), \
+            mock.patch.object(POPT_CFG, 'load_guiPARM_main', side_effect=local), \
+            mock.patch.object(POPT_CFG, 'get_guestbook_cfg', side_effect=local), \
+            mock.patch.object(POPT_CFG, 'set_guiPARM_main', side_effect=local), \
+            mock.patch.object(POPT_CFG, 'set_guestbook_cfg', side_effect=local):
+        cfg._take_value('gui_main_parm', {'value': wire['gui_main_parm']})
+        cfg._show('gui_main_parm')
+        assert str(cfg._mask_btn.cget('state')) == 'normal'
+        cfg._open_mask()
+        s.root.update()
+        assert sorted(requested) == ['guestbook', 'log_cfg', 'shutdown_cfg', 'unit_cfg']
+        dlg = cfg._mask
+        assert isinstance(dlg, section_mask.SectionMaskDialog)
+        tab = dlg.tab
+        assert tab._vars['qth'].get() == 'Testort' and tab._vars['shutdown_timeout'].get() == '10'
+        assert tab.save_config() is False
+        assert tab.remote_changes() == ({}, [])
+        tab._vars['qth'].set('Neuort')
+        tab._vars['gb_keep'].set(str(guestbook['keep'] + 1))
+        assert dlg.apply() is True
+        assert cfg._changes == {'gui_main_parm.gui_cfg_qth': 'Neuort', 'guestbook.keep': guestbook['keep'] + 1}
+        cfg._open_mask()                    # everything loaded: opens at once, pending changes shown
+        s.root.update()
+        assert cfg._mask.tab._vars['qth'].get() == 'Neuort'
+        cfg._mask.tab._vars['locator'].set('XX')
+        assert cfg._mask.apply() is False and cfg._mask.tab.errors
+        cfg._mask.destroy()
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 

@@ -17,16 +17,24 @@ from prp.prp_admin import prpAdmin_fields as fields
 
 from .theme import tr
 
-# config section -> (module, settings tab class) taking source=
+_GENERAL = ('gui.settings.guiGeneralSettings', 'GeneralSettings',
+            ('gui_main_parm', 'unit_cfg', 'log_cfg', 'shutdown_cfg', 'guestbook'))
+# config section -> (module, settings tab class taking source=, sections the tab reads)
 AREAS = {
-    'digi_cfg': ('gui.settings.guiDigiSettings', 'DIGI_SettingsWin'),
+    'digi_cfg': ('gui.settings.guiDigiSettings', 'DIGI_SettingsWin', ('digi_cfg',)),
 }
+AREAS.update({key: _GENERAL for key in _GENERAL[2]})
 
 
 def area_of(path):
     """ the section of a path when a settings form exists for it, else None """
     top = str(path or '').split('.')[0]
     return top if top in AREAS else None
+
+
+def sections_of(top) -> tuple:
+    """ the sections the form of top needs loaded """
+    return AREAS[top][2] if top in AREAS else ()
 
 
 def apply_changes(top: str, value, changes: dict):
@@ -62,9 +70,10 @@ class SectionMaskDialog(tk.Toplevel):
         self.transient(editor.winfo_toplevel())
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
-        value = apply_changes(top, editor.remote_value(top), editor.pending_changes())
-        source = RemoteCfgSource(language=lang, sections={top: value})
-        module, cls = AREAS[top]
+        pending = editor.pending_changes()
+        module, cls, sections = AREAS[top]
+        source = RemoteCfgSource(language=lang, sections={key: apply_changes(key, editor.remote_value(key), pending)
+                                                          for key in sections})
         tab_cls = getattr(importlib.import_module(module), cls)
         frame = ttk.Frame(self, padding=8)
         frame.grid(row=0, column=0, sticky='nsew')
