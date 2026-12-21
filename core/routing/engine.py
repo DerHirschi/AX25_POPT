@@ -660,6 +660,32 @@ class RoutingEngine:
                            if self.links.needs_l2_link(p) or (p.enabled and is_netrom_class(p.soll_typ))
                            or (p.enabled and getattr(p, 'auto', False))}
 
+    def ctext_hold(self, conn) -> float:
+        """Port thread (AX25Conn, after the UA of an incoming connection): seconds to hold back
+        identification, C-Text and prompt (U-6). On a port with auto routing a node that connects the
+        node call gets no text, like TNN: the first I-frame decides (PID 0xCF/0xCE -> claim_auto_link,
+        anything else -> a person, send now); without such a frame the text goes out after this time.
+        0 = send at once: routing off, outgoing or claimed connection, not the node call, port without
+        auto routing (or virtual), own call, configured link, or ctext_hold 0. Only reads, never raises."""
+        try:
+            if not self.enabled or not getattr(conn, 'is_incoming_conn', False):
+                return 0.0
+            if getattr(conn, 'l3_link', None) is not None:
+                return 0.0
+            if norm_call(conn.my_call_str) != self.node_call:
+                return 0.0
+            port_id = int(conn.port_id)
+            if port_id in getattr(self, 'virtual_ports', ()) or not self.auto.mode(port_id):
+                return 0.0
+            call = norm_call(conn.to_call_str)
+            if not call or self.is_own_call(call) or (call, port_id) in self._claim_map:
+                return 0.0
+            return float(max(0, int(self.auto.cfg.get('ctext_hold', 0) or 0)))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('ctext_hold', type(ex).__name__),
+                          f'Routing: C-Text hold check failed: {ex!r}')
+            return 0.0
+
     def claim_auto_link(self, conn, pid: int, data: bytes = b''):
         """Port thread (AX25Conn RX): first I-frame with PID 0xCF/0xCE on an incoming connection
         to the node call that is no configured link. Autorouting (TNN L4AUTO): the connection
