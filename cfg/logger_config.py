@@ -201,6 +201,12 @@ def _open_log_files() -> set:
     return names
 
 
+def _is_popt_log_base(base: str) -> bool:
+    """ PoPT log names are prefix + date digits (popt261221-1430, ft261221): a digit must follow the prefix,
+    so 'ft' does not catch foreign files like 'ftp_client.log'. """
+    return any(base.startswith(p) and base[len(p):len(p) + 1].isdigit() for p in LOG_PRUNE_PREFIXES)
+
+
 def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> list:
     """ Deletes PoPT log files (LOG_PRUNE_PREFIXES, *.log and rotated *.log.N) whose last change
     is older than retention_days. Open log files are kept. Returns the deleted names. """
@@ -217,7 +223,7 @@ def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> li
         return deleted
     for name in names:
         base, _sep, suffix = name.partition('.log')
-        if not _sep or not base.startswith(LOG_PRUNE_PREFIXES) or (suffix and not suffix[1:].isdigit()):
+        if not _sep or not _is_popt_log_base(base) or (suffix and not suffix[1:].isdigit()):
             continue
         if name in keep:
             continue

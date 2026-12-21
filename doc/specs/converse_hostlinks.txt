@@ -96,6 +96,27 @@ Abweichungen stehen in Abschnitt 9.
     gleiche Fehlerzeilen höchstens alle 10 min (_log_once).
     Tab: aktiver Partner bei ausgeschaltetem Hauptschalter -> Hinweis,
     "aus (Host-Links aus)" in der Liste und Rückfrage beim Speichern.
+    host_status()['since']  seit wann der am längsten wartende aktive
+                            Partner nicht verbunden ist (None: alle da;
+                            Systemschema, GUI>CONVERSE-1 C2).
+  Zustände (conditions(), Datenquelle für den Status-Hub, Anbieter
+  'converse' von DEV-Statistik, und das gemeinsame Warnsymbol):
+    Liste von dicts key, title_key, params, severity, entity_id, since,
+    view; nur aus dem Speicher, jeder Thread. Der key bleibt gleich,
+    solange der Grund besteht:
+      master_off             Hauptschalter aus, Partner aktiv (warn)
+      no_call                kein Node-Rufzeichen (warn)
+      wrong_host:<partner>   Partner nennt sich anders (warn)
+      host_in_use:<partner>  Name hat schon ein anderer Link (warn)
+      no_l4:<partner>        NET/ROM-Partner ohne NET/ROM-Dienst (warn)
+      locked:<partner>       nach Schleife gesperrt (warn)
+      down:<partner>         aktiv, seit DOWN_GRACE = 300 s nicht
+                             verbunden (warn)
+      learned:<partner>      Converse-Name übernommen, LEARNED_SHOW =
+                             600 s lang (info)
+    title_key steht in cfg/string_tab_converse (11 Sprachen), params
+    sind die Formatwerte. view = ('converse_settings', <partner>).
+    Das Tab zeigt den wichtigsten Zustand in der Warnzeile.
 
 
 3. Rahmen

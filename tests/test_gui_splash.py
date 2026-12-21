@@ -37,6 +37,25 @@ class TestSplashState(unittest.TestCase):
         self.assertFalse(st.is_waiting)
         self.assertTrue(st.had_wait)
 
+    def test_longest_step_counts(self):
+        """CORE>GUI-3: steps have their own limits (disconnect_all 10 s, others 5 s); the window shows the
+        longest time still left, not the time of whichever step reported last."""
+        st = SplashState(None)
+        st.on_event(ev('begin', step='disconnect_all', texts=['L2 MD2XYZ (Port 0)'], remaining=10.0))
+        st.on_event(ev('begin', step='bbs', texts=['Forward an TEST01'], remaining=5.0))
+        self.assertEqual(st.snapshot()['remaining'], 10.0)
+        st.on_event(ev('wait', step='disconnect_all', texts=['L2 MD2XYZ (Port 0)'], remaining=8.0))
+        st.on_event(ev('wait', step='bbs', texts=['Forward an TEST01'], remaining=3.0))
+        snap = st.snapshot()
+        self.assertEqual(snap['remaining'], 8.0)
+        self.assertAlmostEqual(snap['fraction'], 0.8)
+        st.on_event(ev('force', step='disconnect_all', texts=['L2 MD2XYZ (Port 0)'], remaining=0.0))
+        self.assertEqual(st.snapshot()['remaining'], 3.0)       # only bbs is left
+        st.on_event(ev('wait', step='bbs', texts=[], remaining=2.0))
+        self.assertEqual(st.snapshot()['remaining'], 2.0)       # nothing waits: time of the event
+        st.on_event(ev('done', step='', remaining=0.0))
+        self.assertIsNone(st.snapshot()['remaining'])
+
     def test_other_scope_and_garbage_ignored(self):
         st = SplashState(None)
         self.assertFalse(st.on_event(ev('begin', scope=3, texts=['x'])))
@@ -138,6 +157,82 @@ class TestSplashWindows(unittest.TestCase):
         self.coord._emit('done', 1, '', [], 0.0)
         self._pump(1200)
         self.assertEqual(self.ctl._reinit_wins, {})
+
+    def test_exit_and_start_look_alike(self):
+        """GUI-90: exit splash like the start splash - logo, no frame; reinit windows keep the frame."""
+        self.ctl.start_exit()
+        win = self.ctl._exit_win
+        self.assertTrue(win.is_frameless)
+        self.assertTrue(win.overrideredirect())
+        self.assertIsNotNone(win.logo)                       # gui/popt_logo_128.png is in the repository
+        start = self.mod.StartSplash(self.root, '2.127.x')
+        try:
+            self.assertTrue(start.is_frameless)
+            self.assertTrue(start._win.overrideredirect())
+            self.assertIsNotNone(start.logo)
+        finally:
+            start.close()
+        reinit = self.mod.SplashWin(self.root, 'Port 1', SplashState(1))
+        try:
+            self.assertFalse(reinit.is_frameless)
+            self.assertFalse(reinit.overrideredirect())
+            self.assertIsNone(reinit.logo)
+        finally:
+            reinit.destroy()
+
+    def test_never_topmost(self):
+        """R25A MUSS-1/SOLL-2: neither splash stays above every program."""
+        self.ctl.start_exit()
+        self.assertFalse(int(self.ctl._exit_win.attributes('-topmost')))
+        start = self.mod.StartSplash(self.root)
+        try:
+            self.assertFalse(int(start._win.attributes('-topmost')))
+        finally:
+            start.close()
+
+    def test_exit_window_closes_itself_when_the_shutdown_hangs(self):
+        now = [100.0]
+        win = self.mod.SplashWin(self.root, 'x', SplashState(None), plain=True, max_s=30, clock=lambda: now[0])
+        now[0] = 129.0
+        win._poll()
+        self.assertTrue(win.winfo_exists())
+        now[0] = 130.0
+        win._poll()
+        self.assertFalse(self.root.winfo_children())             # gone, poll timer cancelled
+
+    def test_exit_time_limit_follows_the_setting(self):
+        from unittest import mock
+        with mock.patch.object(self.mod.POPT_CFG, 'get_CFG_by_key', return_value={'disconnect_timeout': 25}):
+            self.assertEqual(self.mod.exit_max_s(), 25 + self.mod.EXIT_EXTRA_S)
+        with mock.patch.object(self.mod.POPT_CFG, 'get_CFG_by_key', side_effect=KeyError('x')):
+            self.assertEqual(self.mod.exit_max_s(), 10 + self.mod.EXIT_EXTRA_S)
+
+    def test_frameless_exit_window_is_lifted_now_and_then(self):
+        from unittest import mock
+        now = [0.0]
+        win = self.mod.SplashWin(self.root, 'x', SplashState(None), plain=True, clock=lambda: now[0])
+        with mock.patch.object(win, 'lift') as lift:
+            now[0] = 0.5
+            win._poll()
+            now[0] = 2.5
+            win._poll()
+            win._poll()
+        self.assertEqual(lift.call_count, 1)
+        win.destroy()
+
+    def test_without_logo_and_without_frameless(self):
+        from unittest import mock
+        with mock.patch.object(self.mod, 'logo_image', return_value=None):
+            self.ctl.start_exit()
+        win = self.ctl._exit_win
+        self.assertIsNone(win.logo)                          # only the text
+        with mock.patch.object(tk.Toplevel, 'overrideredirect', side_effect=tk.TclError('no')):
+            start = self.mod.StartSplash(self.root)
+        try:
+            self.assertFalse(start.is_frameless)             # keeps its frame, still shown
+            self.assertIsNotNone(start._win)
+        finally:
+            start.close()
 
     def test_exit_window_shows_lines_and_wait(self):
         self.ctl.add_line('ignored before exit')
