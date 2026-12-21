@@ -206,7 +206,11 @@ class TestINP(RoutingSimBase):
         self.advance(15)
         self.assertIsNotNone(self.a.db.iscall('CCC')[1])
         conn_bc = self.b.db.find_peer('CCC').conn
+        conn_cb = self.c.db.find_peer('BBB').conn
         self.b._handle(('link_down', conn_bc))
+        # the L2 link is gone on both ends (C measures a new link every L3_RTT_FAST_TIME s;
+        # a frame on a link only B dropped would attach it again)
+        self.c._handle(('link_down', conn_cb))
         self.advance(12)
         node, peer, quality = self.a.db.iscall('CCC')
         self.assertTrue(peer is None or quality == 0)

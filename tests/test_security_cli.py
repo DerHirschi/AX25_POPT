@@ -87,6 +87,21 @@ class TestSecCli(SecCliEnv):
         self.assertIn('has no login wait', self.run_sec(node, 'UNLOCK MD2PRP'))
         self.assertEqual(self.eng._audit[-1]['detail']['source'], 'CLI MD8TES')
 
+    def test_o1_owncall_view(self):
+        node = make_node_cli()
+        self.assertIn('measuring is off', self.run_sec(node, 'OWNCALL'))
+        self.eng.own_calls.register('t', lambda: ['MD2SAW-7'])
+        self.eng.own_calls.apply_cfg({'measure': True, 'startup_grace_s': 0})
+        f = MagicMock(via_calls=[], data_bytes=b"", axip_add=('203.0.113.9', 10093))
+        f.from_call.call, f.from_call.ssid, f.from_call.call_str = 'MD2SAW', 7, 'MD2SAW-7'
+        f.to_call.call_str, f.ctl_byte.flag = 'CQ', 'UI'
+        self.eng.own_calls.rx(f, 5, 'AXIP')
+        self.eng.publish_snapshot()
+        out = self.run_sec(node, 'OWNCALL')
+        self.assertIn('MD2SAW-7', out)
+        self.assertNotIn('203.0.113.9', out)
+        self.assertTrue(all(len(line) <= 80 for line in out.split('\r')))
+
     def test_c2_notices_and_ack(self):
         node = make_node_cli()
         self.assertIn('No open notices', self.run_sec(node, 'NOTICES'))

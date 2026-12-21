@@ -11,7 +11,7 @@ from cfg.constant import MH_BEACON_FILTER
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
 
-from gui import plt
+from matplotlib.figure import Figure
 
 
 class ConnPathsPlot(ttk.Frame):
@@ -105,7 +105,9 @@ class ConnPathsPlot(ttk.Frame):
         g_frame = ttk.Frame(self)
         g_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        self._fig, self._plot1 = plt.subplots()
+        # PRIO 28 G2: a plain Figure, not registered in pyplot (freed with the widget)
+        self._fig = Figure()
+        self._plot1 = self._fig.add_subplot(111)
         self._fig.set_size_inches(6, 3)  # Ändert die Größe des Figures (Breite x Höhe in Zoll)
         self._fig.set_dpi(85)
         # self._plot2 = self._plot1.twinx()
@@ -173,9 +175,10 @@ class ConnPathsPlot(ttk.Frame):
                     self._node_key.append(k)
                 self._dest_key.append(el.last_dest)
             else:
-                for to_call in to_calls_routes.keys():
-                    routes: dict = to_calls_routes[to_call]
-                    for route in routes.keys():
+                # PRIO 28 G3: port threads add routes meanwhile -> iterate over copies
+                for to_call, routes in list(to_calls_routes.items()):
+                    routes = dict(routes)
+                    for route in list(routes.keys()):
                         if route:
                             route_list = route.split(',')
                             while '' in route_list:
@@ -338,8 +341,6 @@ class ConnPathsPlot(ttk.Frame):
         self._plot1.clear()
         self._g.clear()
         self._fig.clear()
-        plt.close(self._fig)
-        # plt.close()
         self._canvas.get_tk_widget().destroy()
         del self._canvas
         self.destroy()
