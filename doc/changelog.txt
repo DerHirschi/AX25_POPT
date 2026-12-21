@@ -950,6 +950,11 @@ Neu:
   steht in der Mitte, die Partner liegen im Kreis darum (verbunden, verbindet, getrennt, gesperrt, aus), dahinter
   die bekannten Hosts mit ihrer Laufzeit. Angenommene Links ohne eingetragenen Partner sind gestrichelt. Gezeigt
   werden nur Hostnamen und Zahlen. Ein Doppelklick öffnet das Converse-Fenster.
+- Gesamtsystem: Detail-Schema für den Kasten MCAST (Rechtsklick › „Detail-Schema …“). Oben steht der MCast-Server
+  mit seinen Zählern, darunter je Kanal ein Kasten (privat mit Schloss, aktiv/Mitglieder), darunter die Mitglieder
+  mit Rufzeichen (aktiv ●, still ○, fest eingetragen ■). Ein Klick zeigt die Werte und wann die Station zuletzt
+  gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
+  bleibt das letzte Bild stehen.
 Fixes:
 - UI-Gateway ALIAS-n wie bei TNN (neu, Port-Schalter „UI über ALIAS-n weitergeben“, Experte → UI-Gateway, ab
   Werk aus, an beiden Ports nötig, nur mit Routing), ACHTUNG, Funkverhalten geändert, aber nur mit Schalter: Ein
@@ -973,6 +978,8 @@ Fixes:
   rechts und klebt nicht mehr an der Leitung.
 - Node-CLI: Routing-Nachbarn und eingetragene Converse-Hosts bekommen beim Connect keinen C-Text mehr, nur
   die Stationskennung (wie bei TNN).
+- Port-Fenster (EAX.25 / DAMA) und Mesh-Chat: Ein geleerter Hinweis zeigte noch ein einsames „○“, zum Beispiel über
+  „Expertenwerte zeigen“. Ohne Hinweistext bleibt die Zeile jetzt leer.
 - Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
   bis das Routing nach dem Löschen oder Umstellen der Node-Station anhält, blieb ein SABM über das Node-Rufzeichen
   (Routing-Digi und L2→NET/ROM-Übergang) unbeantwortet, und jeder Versuch schrieb einen ERROR „No Station Config“
