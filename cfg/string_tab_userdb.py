@@ -85,4 +85,32 @@ STR_TABLE_USERDB = {
         "BAYCOM захищає лише від підбору, а не від прослуховування на частоті. Краще MD5.",
         "BAYCOM solo protege contra intentos, no contra la escucha en la frecuencia. Prefiera MD5.",
     ),
+    # G2 (USERDB>BBS-7, BBS-28): BBS password only as 'set / not set' in the editor, plus 'Delete'
+    'userdb_bbs_pw_clear': (
+        "Löschen", "Delete", "Wissen", "Effacer", "Smazat", "Usuń", "Apagar", "Elimina", "Удалить", "Видалити",
+        "Borrar",
+    ),
+    'userdb_bbs_pw_state_set': (
+        "gesetzt (Feld leer lassen = behalten)",
+        "set (leave the field empty to keep it)",
+        "ingesteld (veld leeg laten = behouden)",
+        "défini (laisser le champ vide = conserver)",
+        "nastaveno (prázdné pole = ponechat)",
+        "ustawione (puste pole = zachowaj)",
+        "definida (campo vazio = manter)",
+        "impostata (campo vuoto = mantieni)",
+        "задан (пустое поле = оставить)",
+        "задано (порожнє поле = залишити)",
+        "establecida (campo vacío = conservar)",
+    ),
+    'userdb_bbs_pw_state_unset': (
+        "nicht gesetzt", "not set", "niet ingesteld", "non défini", "nenastaveno", "nieustawione",
+        "não definida", "non impostata", "не задан", "не задано", "no establecida",
+    ),
+    'userdb_bbs_pw_state_clear': (
+        "wird beim Speichern gelöscht", "will be deleted on save", "wordt bij opslaan gewist",
+        "sera effacé à l'enregistrement", "bude smazáno při uložení", "zostanie usunięte przy zapisie",
+        "será apagada ao salvar", "verrà eliminata al salvataggio", "будет удалён при сохранении",
+        "буде видалено під час збереження", "se borrará al guardar",
+    ),
 }
