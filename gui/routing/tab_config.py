@@ -16,6 +16,7 @@ from core.routing.bridge import CLASSES
 from core.routing.config import get_node_stations, resolve_node_call, normalize_routing_cfg, norm_alias, \
     LOCAL_LINK_TYPES, AUTO_LIMITS, BEACON_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg, \
     normalize_beacon_cfg
+from core.routing.config import CTEXT_HOLD_MAX, ctext_hold_default
 from core.routing.config_check import validate, has_errors, merge_configs, ERROR
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
@@ -371,11 +372,14 @@ class ConfigTab(ttk.Frame):
         ports = ttk.LabelFrame(row, text=s('rt_auto_ports'), padding=6)
         ports.pack(side=tk.LEFT, anchor='n', fill=tk.Y)
         self._auto_modes = {}           # port_id -> (combobox, note label)
+        self._auto_holds = {}           # port_id -> StringVar of the C-Text hold ('' = by the port)
         modes = mode_texts(s)
         choices = sorted(port_choices(self._win.popt).items())
         if not choices:
             ttk.Label(ports, text=s('rt_auto_no_ports')).grid(row=0, column=0, sticky='w')
-        for index, (port_id, (name, typ)) in enumerate(choices):
+        else:
+            ttk.Label(ports, text=s('rt_auto_ctext_hold')).grid(row=0, column=3, columnspan=2, sticky='w')
+        for index, (port_id, (name, typ)) in enumerate(choices, start=1):
             ttk.Label(ports, text=f'{port_id}: {name} ({typ})').grid(row=index, column=0, sticky='w', pady=1)
             box = ttk.Combobox(ports, state='readonly', width=14, values=modes)
             box.grid(row=index, column=1, padx=6)
@@ -384,10 +388,18 @@ class ConfigTab(ttk.Frame):
             note = ttk.Label(ports, text='')
             note.grid(row=index, column=2, sticky='w')
             self._auto_modes[port_id] = (box, note)
+            hold = tk.StringVar(self)
+            trace_owned(self, hold, 'write', lambda *_a: self._mark())
+            spin = ttk.Spinbox(ports, from_=0, to=CTEXT_HOLD_MAX, textvariable=hold, width=4)
+            spin.grid(row=index, column=3, padx=(6, 2))
+            std = ctext_hold_default(POPT_CFG.get_port_CFG_fm_id(port_id) or {})
+            ttk.Label(ports, text=s('rt_auto_ctext_hold_std').format(std)).grid(row=index, column=4, sticky='w')
+            param_tip(pt.AUTO_HOLD, spin)
+            self._auto_holds[port_id] = hold
         limits = ttk.LabelFrame(row, text=s('rt_auto_filter'), padding=6)
         limits.pack(side=tk.LEFT, anchor='n', padx=8)
         self._auto_vals = {}
-        for index, key in enumerate(('max_km', 'max_links', 'idle_min', 'ctext_hold')):
+        for index, key in enumerate(('max_km', 'max_links', 'idle_min')):
             _default, low, high = AUTO_LIMITS[key]
             label = ttk.Label(limits, text=s(f'rt_auto_{key}'))
             label.grid(row=index, column=0, sticky='w', pady=1)
@@ -400,7 +412,7 @@ class ConfigTab(ttk.Frame):
             self._auto_vals[key] = var
         self._auto_unknown = tk.BooleanVar(self)
         unknown = ttk.Checkbutton(limits, text=s('rt_auto_unknown'), variable=self._auto_unknown, command=self._mark)
-        unknown.grid(row=4, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        unknown.grid(row=3, column=0, columnspan=3, sticky='w', pady=(4, 0))
         param_tip(pt.auto_key('unknown'), unknown)
         self._auto_locks = {}           # lock_export / lock_transit -> BooleanVar
         for index, key in enumerate(('lock_export', 'lock_transit')):
@@ -437,6 +449,9 @@ class ConfigTab(ttk.Frame):
         auto = normalize_auto_cfg(self._cfg.get('auto', {}))
         for port_id, (box, _note) in self._auto_modes.items():
             box.current(int(auto['ports'].get(port_id, 0)))
+        for port_id, var in self._auto_holds.items():
+            own = auto['ctext_hold'].get(port_id)
+            var.set('' if own is None else str(own))
         for key, var in self._auto_vals.items():
             var.set(str(auto[key]))
         self._auto_unknown.set(auto['unknown'])
@@ -565,6 +580,7 @@ class ConfigTab(ttk.Frame):
         values = {key: var.get().strip() for key, var in self._auto_vals.items()}
         values['unknown'] = self._auto_unknown.get()
         values.update({key: var.get() for key, var in self._auto_locks.items()})
+        values['ctext_hold'] = {pid: var.get().strip() for pid, var in self._auto_holds.items()}
         cfg['auto'] = collect_auto(cfg.get('auto'), {pid: max(0, box.current())
                                                      for pid, (box, _n) in self._auto_modes.items()}, values)
         return cfg

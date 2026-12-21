@@ -18,7 +18,7 @@ from __future__ import annotations
 import textwrap
 
 from core.routing.bridge import CLASSES
-from core.routing.config import (AUTO_LIMITS, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
+from core.routing.config import (AUTO_LIMITS, CTEXT_HOLD_MAX, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
                                  normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
 from core.routing.debug_log import CATEGORIES, DEBUG_LIMITS
@@ -603,17 +603,19 @@ DOC = {
             'Choose it longer than the broadcast interval of the N- neighbours, else they drop out between two '
              'broadcasts.'),
         unit='min', gui=_AUTO),
-    'auto.ctext_hold': Doc(
+    'auto.ctext_hold.*': Doc(
         'auto', ('C-Text zurückhalten', 'Hold C-Text back'),
-        ('Auto-Routing-Port: C-Text und Prompt erst, wenn ein Mensch anruft, oder nach dieser Zeit.',
-         'Auto routing port: C-Text and prompt only when a person calls, or after this time.'),
+        ('Auto-Routing-Port: C-Text und Prompt erst, wenn ein Mensch anruft, oder nach dieser Zeit (je Port).',
+         'Auto routing port: C-Text and prompt only when a person calls, or after this time (per port).'),
         ('Ruft ein Knoten an (NET/ROM, FlexNet), geht kein Text hinaus, wie bei TheNetNode. 0 = sofort senden. '
          'Ports ohne Auto-Routing senden immer sofort.',
          'When a node calls (NET/ROM, FlexNet), no text goes out, like TheNetNode. 0 = send at once. '
          'Ports without auto routing always send at once.'),
         advice=(
-            'Ab Werk 3 s. Länger nur, wenn langsame Nachbarknoten trotzdem Text bekommen.',
-            '3 s by default. Longer only when slow neighbour nodes still get text.'),
+            'Leer lassen: Der Port bestimmt die Zeit (IP 3 s, Funk bis 1200 Bd 15 s, schneller 6 s). Länger nur, '
+            'wenn langsame Nachbarknoten trotzdem Text bekommen.',
+            'Leave empty: the port decides (IP 3 s, radio up to 1200 Bd 15 s, faster 6 s). Longer only when slow '
+            'neighbour nodes still get text.'),
         unit='s', gui=_AUTO),
     'auto.unknown': Doc(
         'auto', ('Unbekannte Entfernung zulassen', 'Allow unknown distance'),
@@ -1183,6 +1185,8 @@ def _limits_table(key: str):
     section, _, name = key.partition('.')
     if section == 'params':
         return PARAM_LIMITS.get(name)
+    if key == 'auto.ctext_hold.*':
+        return 0, CTEXT_HOLD_MAX
     if section == 'auto' and name in AUTO_LIMITS:
         return AUTO_LIMITS[name][1:]
     if section == 'check' and name in CHECK_LIMITS:
@@ -1207,6 +1211,7 @@ def value_range(key: str):
 _TABLE_DEFAULTS = {
     'local': dict(alias='', typ='L', hidden=False, enabled=True),
     'auto.ports': 0,
+    'auto.ctext_hold': None,        # by the port (ctext_hold_default)
     'ip.ports': dict(ip=True, arp=True),
     'ip.routes': dict(bits=32, iface='NETROM', gateway='', metric=0, dynamic=False),
     'ip.arp': dict(iface='NETROM', digis=[], mode=0, publish=False),
