@@ -164,7 +164,10 @@ class TestGeneralTab(_TabBase):
 
     def test_web_bl_dist(self):
         """ coordination 21.12.: list of the distributors the web may send bulletins to; empty = none """
-        tab = self._tab(_cfg())
+        self.assertEqual(_cfg()['web_bl_dist'], [])                # default since r39 (DEV-BBS 6bdf732b)
+        old = _cfg()
+        del old['web_bl_dist']                                      # a config saved before that default
+        tab = self._tab(old)
         self.assertEqual(tab._vars['web_bl_dist'].get(), '')
         tab.save_config()
         self.assertNotIn('web_bl_dist', self.cfg)                  # not in the config yet and left empty: stays out
