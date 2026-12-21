@@ -275,21 +275,10 @@ def show_own_calls(snap: dict, now=None) -> str:
             f"local {counts.get('local', 0)}  known {counts.get('known', 0)}  grace {counts.get('grace', 0)}")
     cols = [('Call', 9, 'l'), ('Path', 24, 'l'), ('Kind', 7, 'l'), ('Level', 6, 'l'), ('n', 5, 'r'),
             ('Last', 11, 'r')]
-    rows = [[e.get('call', ''), _mask_path(e.get('path', '')), e.get('kind', ''), e.get('level', ''),
+    rows = [[e.get('call', ''), e.get('path', ''), e.get('kind', ''), e.get('level', ''),
              str(e.get('n', 0)), fmt_time(e.get('last'), now)] for e in (oc.get('seen') or [])[:50]]
     return frame([('Own calls (measuring)', [head]), (f'Foreign paths ({len(oc.get("seen") or [])})', table(cols, rows))],
                  'measuring only - no notices yet')
-
-
-def _mask_path(path: str) -> str:
-    parts = str(path).split('|')
-    if len(parts) > 2:
-        try:
-            from cfg.log_helpers import mask_host
-            parts[2] = mask_host(parts[2])
-        except Exception:
-            parts[2] = 'host-?'
-    return '|'.join(parts)
 
 
 def show_waits(snap: dict) -> str:

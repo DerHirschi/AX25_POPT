@@ -210,8 +210,12 @@ Grundregeln
       bekannte Geräte (known: call, path, until). Geteilte Ports (shared_ports)
       und Mesh senken die Stärke. Fremde SSIDs nur mit foreign_ssid.
       Konfig security.own_call_guard, measure ab Werk aus (GUI Reiter Regeln).
-      Ausgabe nur Log (eine INFO-Zeile je call|path, dann höchstens stündlich;
-      IPs über mask_host) und snapshot()['own_call']; CLI SEC OWNCALL.
+      Ausgabe nur Log (eine INFO-Zeile je call|path, dann höchstens stündlich)
+      und snapshot()['own_call']; CLI SEC OWNCALL. AXIP-Hosts stehen schon im
+      Weg nur als mask_host. O1b: solange gemessen wird, liegen Zähler und
+      Beobachtungen in data/security/own_call.json (Autosave, Beenden; Laden beim
+      Start oder beim Einschalten, dann wird addiert). Defekte Datei: .bad,
+      einmal warnen, weiterzählen.
       Keine Meldungen, kein Popup (O2/O3, SKIZZE_CALL_MISSBRAUCH).
 
   sec.register_check(name, fnc)                          (Security Center C3)

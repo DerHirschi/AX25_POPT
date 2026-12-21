@@ -14,7 +14,10 @@ A received frame whose sender is one of our calls is counted as 'foreign use' un
   A8 a known device (call [+ path], optionally until a time).
 A7 shared ports and mesh ports lower the strength. Q7 (base call ours, SSID not registered) only with foreign_ssid.
 O1 output: counters and observations in snapshot()['own_call'], one log line per new call|path (again at most once
-an hour, else DEBUG). No notices, no events, no popup (that is O2/O3). Hosts in the log only via mask_host.
+an hour, else DEBUG). No notices, no events, no popup (that is O2/O3). AXIP hosts are masked (mask_host) already in
+the path, so snapshot, CLI, log and the file never hold an IP in clear text.
+O1b: while measuring, counters and observations are kept in data/security/own_call.json (engine autosave and stop,
+loaded at start or when the measurement is switched on): the measuring week survives restarts.
 
 Own calls come from providers: register(area, fnc) with fnc() -> iterable of call strings ('MD2SAW', 'MD2SAW-7').
 They are read in the worker (refresh), never in a port thread.
@@ -140,6 +143,9 @@ class OwnCallGuard:
         self._started = 0.0
         self.cfg = getNew_own_call_guard_cfg()
         self.on = False
+        self.loaded = False                      # O1b: own_call.json read (or found missing/bad)
+        self.dirty = False
+        self._bad_warned = False
         self.apply_cfg(cfg or {})
 
     # ------------------------------------------------------------------ config / calls (worker thread)
@@ -185,6 +191,7 @@ class OwnCallGuard:
     # ------------------------------------------------------------------ hooks (port threads)
     def _count(self, key: str):
         self.counts[key] = self.counts.get(key, 0) + 1
+        self.dirty = True
 
     def tx(self, frame, port_id=-1):
         try:
@@ -248,6 +255,7 @@ class OwnCallGuard:
                 level = 0
             if port_typ in MESH_PORT_TYPES:
                 level = min(level, 1)
+            self.dirty = True
             self._count(f'q_{kind}')
             self._count(LEVELS[level])
             key = f'{caller}|{path}'
@@ -284,18 +292,12 @@ class OwnCallGuard:
         add = getattr(frame, 'axip_add', None) or ()
         ip = str(add[0]) if add and add[0] else ''
         if ip:
-            path += f'|{ip}'
+            path += f'|{masked(ip)}'
         return path, ip
 
     @staticmethod
     def _log_path(path: str, ip: str) -> str:
-        if not ip:
-            return path
-        try:
-            from cfg.log_helpers import mask_host
-            return path.replace(ip, mask_host(ip))
-        except Exception:
-            return path.replace(ip, 'host-?')
+        return path
 
     def _is_known(self, caller: str, path: str, now: float) -> bool:
         for ent in self.cfg['known']:
@@ -307,6 +309,54 @@ class OwnCallGuard:
                 return True
         return False
 
+    # ------------------------------------------------------------------ file (O1b, worker thread)
+    def to_dict(self) -> dict:
+        with self._lock:
+            seen = [{k: v for k, v in ent.items() if k != 'logged'} for ent in self._seen.values()]
+            return {'version': 1, 'counts': dict(self.counts), 'seen': seen}
+
+    def load_dict(self, data) -> bool:
+        """ Merge a stored state (counters add up, observations merge). A bad file: warn once, go on with what we
+            have. Returns True if something was taken. """
+        self.loaded = True
+        if data is None:
+            return False
+        try:
+            if not isinstance(data, dict) or not isinstance(data.get('counts', {}), dict) \
+                    or not isinstance(data.get('seen', []), list):
+                raise ValueError('wrong structure')
+            counts = {str(k)[:30]: int(v) for k, v in data.get('counts', {}).items() if int(v) >= 0}
+            seen = []
+            for ent in data.get('seen', [])[-SEEN_MAX:]:
+                if not isinstance(ent, dict) or split_call(ent.get('call')) is None:
+                    continue
+                level = ent.get('level') if ent.get('level') in LEVELS else 'weak'
+                seen.append({'call': call_str(*split_call(ent['call'])), 'path': str(ent.get('path', ''))[:80],
+                             'port_id': int(ent.get('port_id', -1)), 'kind': str(ent.get('kind', ''))[:10],
+                             'level': level, 'n': max(0, int(ent.get('n', 0))), 'first': float(ent.get('first', 0)),
+                             'last': float(ent.get('last', 0)), 'logged': 0.0})
+        except (TypeError, ValueError, AttributeError) as ex:
+            self.errors += 1
+            if not self._bad_warned:
+                self._bad_warned = True
+                logger.warning(f'Security: own call measuring file not usable ({ex}), counting goes on from here')
+            return False
+        with self._lock:
+            for key, num in counts.items():
+                self.counts[key] = self.counts.get(key, 0) + num
+            old = OrderedDict((f"{e['call']}|{e['path']}", e) for e in seen)
+            for key, ent in self._seen.items():
+                if key in old:
+                    prev = old[key]
+                    ent.update(n=ent['n'] + prev['n'], first=min(ent['first'], prev['first']))
+                    if LEVELS.index(prev['level']) > LEVELS.index(ent['level']):
+                        ent['level'] = prev['level']
+                old[key] = ent
+            old = sorted(old.items(), key=lambda kv: kv[1]['last'])[-SEEN_MAX:]
+            self._seen = OrderedDict(old)
+            self.dirty = True
+        return True
+
     # ------------------------------------------------------------------ view
     def snapshot(self) -> dict:
         with self._lock:
@@ -314,6 +364,14 @@ class OwnCallGuard:
             counts = dict(self.counts)
         return {'on': self.on, 'since': self._started if self.on else 0, 'counts': counts, 'seen': seen,
                 'calls': len(self._exact), 'errors': self.errors}
+
+
+def masked(ip: str) -> str:
+    try:
+        from cfg.log_helpers import mask_host
+        return mask_host(ip)
+    except Exception:
+        return 'host-?'
 
 
 def popt_providers(popt_cfg) -> dict:
