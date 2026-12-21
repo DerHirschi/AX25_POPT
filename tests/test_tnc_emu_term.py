@@ -140,7 +140,7 @@ class TestModelOnPort(unittest.TestCase):
     def test_refused_at_takeover_shows_busy(self):
         """ review R21a NIT-2: the port refused the window after all (a TCP client was faster) """
         self.model.connect(PORT_ID)
-        local = self.model._local
+        local = self.model.target.local
         local.busy_with = 'tcp 127.0.0.1'
         local.close()
         self.model.poll()
