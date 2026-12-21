@@ -518,6 +518,23 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return ''
         return node_call
 
+    @staticmethod
+    def _routing_digi_via(engine, node_call: str, via) -> str:
+        """ Our call as the next open digi stands in the path: the node call, or the routing alias with any SSID
+        (like TNN, where the node takes connects via its call or its alias). '' = not us. An alias that is also a
+        PoPT digi call or a managed digi alias (D5) stays with that digi. """
+        via_call = str(via.call_str)
+        if via_call == node_call:
+            return via_call
+        alias = str(getattr(engine, 'alias', '') or '').upper()
+        if not alias or str(via.call).upper() != alias:
+            return ''
+        if POPT_CFG.get_digi_is_enabled(via_call) or POPT_CFG.get_digi_is_enabled(alias):
+            return ''
+        if via_call.upper() in AX25Port._digi_alias_map(dict(POPT_CFG.get_digi_CFG() or {})):
+            return ''
+        return via_call
+
     ########################################################
     # Routing digi: connects 'USER > DEST via ... NODECALL [...]' (FlexNet path passing)
     def _rx_routing_digi(self, ax25_frame) -> bool:
@@ -530,16 +547,19 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return False        # a configured PoPT digi of that call keeps working as before
         vias = list(ax25_frame.via_calls)
         index = next((i for i, ca in enumerate(vias) if not ca.c_bit), None)
-        if index is None or vias[index].call_str != node_call:
+        if index is None:
+            return False
+        via_call = AX25Port._routing_digi_via(engine, node_call, vias[index])   # class: tests use stand-in ports
+        if not via_call:
             return False
         uid = str(ax25_frame.addr_uid)
         if uid in self._digi_connections:
-            if ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+            if ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
                 self._digi_connections[uid].digi_rx_handle(ax25_frame)
             return True
         cm = getattr(self._popt_handler, 'connection_manager', None)
         link = (getattr(cm, 'link_connections', None) or {}).get(uid)
-        if link and str(link[1]) == node_call:
+        if link and str(link[1]) in (node_call, via_call):
             # running link of the node call (routing digi; node connect of that station): _rx_link_handler gives it
             # to its own side, it checks the same call (other entries stay with the branches below, as before).
             # Both sides of a digi on one port have mirrored uids, the branch below gave the target's frames to
@@ -550,16 +570,16 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if last and reverse_uid(uid) in self.connections:
             # running connection that ends here (own station or L2 -> NET/ROM bridge); connections
             # are keyed by the uid of the encoded (TX direction) frame, see _rx_conn_handler()
-            if ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+            if ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
                 return self._rx_conn_handler(ax25_frame=ax25_frame)
             return False
         if last and next_call in POPT_CFG.get_stationCalls_fm_port(self.port_id):
             # own PoPT station: we are its digi, the connection ends here
-            if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+            if not ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
                 return False
             if self._rx_conn_handler(ax25_frame=ax25_frame):
                 return True
-            return self._rx_new_conn_handler(ax25_frame=ax25_frame, digi_call=node_call)
+            return self._rx_new_conn_handler(ax25_frame=ax25_frame, digi_call=via_call)
         if ax25_frame.ctl_byte.flag not in ('SABM', 'SABME'):
             return False                # SABME (EAX.25) opens a routed link like SABM (PLAN_PROTOKOLL P3f)
         try:
@@ -569,7 +589,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return False
         if route is None:
             if last:
-                return self._rx_routing_l4(ax25_frame, engine, node_call, vias[:index])
+                return self._rx_routing_l4(ax25_frame, engine, node_call, vias[:index], via_call)
             return False
         if self._block_incoming_conn:
             LOG_BOOK.info(f"*** DIGI ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
@@ -577,22 +597,23 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if self._routing_call_blocked(ax25_frame, 'DIGI', reject=False):
             return True
         rest = [ca.call_str for ca in vias[index + 1:]]
-        onward = [node_call] + list(route['digis'])
+        # the path keeps the digi call as the caller wrote it (node call or alias): one digi call encodes both sides
+        onward = [via_call] + list(route['digis'])
         if not last:
             # further digis after the routed one stay in the path (behind the route)
-            onward = [node_call] + list(route['digis']) + rest
+            onward = [via_call] + list(route['digis']) + rest
         if len(onward) > 8:
             return False
         digi_cfg = dict(
-            rx_port=self, digi_call=node_call, digi_ssid=0,
+            rx_port=self, digi_call=via_call, digi_ssid=0, digi_station=node_call,
             ax25_conf=dict(ax25_frame.get_frame_conf()),
             short_via_calls=False, max_buff=10, max_n2=5,
             route=dict(port_id=int(route['port_id']), via_calls=onward, axip=tuple(route['axip']),
                        dest_call=ax25_frame.to_call.call_str),
         )
-        if self._routing_node_unconfigured(ax25_frame, node_call, 'digi'):
+        if self._routing_node_unconfigured(ax25_frame, node_call, 'digi', via_call):
             return True
-        if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+        if not ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
             return False
         try:
             digi_conn = AX25DigiConnection(digi_cfg)
@@ -603,12 +624,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return True
         self._digi_connections[uid] = digi_conn
         LOG_BOOK.info(f"*** Routing digi: {ax25_frame.from_call.call_str} > {ax25_frame.to_call.call_str} "
-                      f"via {node_call} -> Port {route['port_id']} via {' '.join(onward[1:]) or '-'}")
+                      f"via {via_call} -> Port {route['port_id']} via {' '.join(onward[1:]) or '-'}")
         return True
 
-    def _rx_routing_l4(self, ax25_frame, engine, node_call: str, uplink_via: list) -> bool:
+    def _rx_routing_l4(self, ax25_frame, engine, node_call: str, uplink_via: list, via_call: str = '') -> bool:
         """SABM 'USER > NODE via ... NODECALL' where DEST is a NET/ROM node: accept the L2
-        connection and carry it on as L4 circuit (TNN conprm2() CP_L4CON)."""
+        connection and carry it on as L4 circuit (TNN conprm2() CP_L4CON). via_call: our call as it
+        stands in the path (node call or routing alias), default the node call."""
+        via_call = via_call or node_call
         try:
             dest = engine.l4_target(ax25_frame.to_call.call_str)
         except Exception as ex:
@@ -619,9 +642,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if self._block_incoming_conn:
             LOG_BOOK.info(f"*** Connection ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
             return True
-        if self._routing_node_unconfigured(ax25_frame, node_call, 'L4 uplink'):
+        if self._routing_node_unconfigured(ax25_frame, node_call, 'L4 uplink', via_call):
             return True
-        if not ax25_frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+        if not ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
             return False
         if self._routing_call_blocked(ax25_frame, 'Connection', reject=True):
             return True
@@ -631,7 +654,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         except Exception as ex:
             logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}', exc_info=True)
             return True
-        conn.digi_call = node_call
+        conn.digi_call = via_call
         self.connections[uid] = conn
         try:
             engine.l2_uplink_to_l4(conn, dest, [ca.call_str for ca in uplink_via])
@@ -639,10 +662,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             logger.error(self._logTag + f' Routing L4 uplink failed: {type(ex).__name__} {ex}', exc_info=True)
             conn.conn_disco()
             return True
-        LOG_BOOK.info(f"*** Routing L2 -> NET/ROM: {ax25_frame.from_call.call_str} > {dest} via {node_call}")
+        LOG_BOOK.info(f"*** Routing L2 -> NET/ROM: {ax25_frame.from_call.call_str} > {dest} via {via_call}")
         return True
 
-    def _routing_node_unconfigured(self, ax25_frame, node_call: str, what: str) -> bool:
+    def _routing_node_unconfigured(self, ax25_frame, node_call: str, what: str, via_call: str = '') -> bool:
         """ R37 R3: the links of a routing digi / L2 -> NET/ROM uplink borrow the config of the node station. The
         node call is always a NODE station (DEV-NetRom resolve_node_call); after that station was deleted or changed
         the engine stops routing within 30 s (626ddaab). In that window: the SABM gets a DM (AX.25: a connect we
@@ -660,7 +683,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                                axip_add=tuple(ax25_frame.axip_add)))
         frame.ctl_byte.DMcByte()
         try:
-            if not frame.digi_check_and_encode(call=node_call, h_bit_enc=True):
+            if not frame.digi_check_and_encode(call=via_call or node_call, h_bit_enc=True):
                 frame.encode_ax25frame()
         except AX25EncodingERROR:
             return True

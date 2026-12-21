@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routing: Der Node nimmt Connects über seinen Alias als Digi an, mit beliebiger SSID (wie TheNetNode):
+  „C ZIEL via ALIAS“ geht jetzt wie „C ZIEL via NODE-RUFZEICHEN“. Ist der Alias zugleich ein PoPT-Digi oder ein
+  Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
+  die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
+  Port nicht an.
 - BBS: passiver Forward (Einstellungen › Passiver Forward). Die BBS hört FBB-Forward zwischen zwei
   eingetragenen Stationen auf einem KISS-Port mit und übernimmt vollständige Mails für sich: private Mail an
   die eigene BBS, lokale Verteiler oder lokale Benutzer, Bulletins wie im regulären Forward.

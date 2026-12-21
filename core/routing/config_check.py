@@ -136,6 +136,13 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
                 add(Problem(WARNING, where, 'rt_val_transit_self'))
             elif other not in link_calls:
                 add(Problem(WARNING, where, 'rt_val_transit_unknown', dict(call=other)))
+    if node_ports is not None:
+        # PRIO 9 L3 (3): a port takes connects to the node call / routing alias only where the node station is
+        # set up; a link on another port cannot be connected from the neighbour (TNN: every port is the node's)
+        link_ports = {_int(lk.get('port_id', 0)) for lk in links if lk.get('enabled', True)}
+        for port_id in sorted(p for p in link_ports - set(node_ports) - virtual_ports
+                              if p is not None and p >= 0 and (ports is None or p in ports)):
+            add(Problem(WARNING, 'node', 'rt_val_link_port_not_node', dict(port=port_id)))
 
     # ---- parameters --------------------------------------------------------------
     for key, value in dict(draft.get('params', {}) or {}).items():

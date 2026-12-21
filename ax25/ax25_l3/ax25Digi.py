@@ -88,11 +88,10 @@ class AX25DigiConnection:
     def _stat_cfg_fallback(self) -> str:
         """ Station config both links of the digi borrow (no CLI on them). Neither link ends at a PoPT station:
             the caller's side is addressed to the target, the onward side comes from the caller. Routing digi:
-            the node call. Alias (D5): its station. Else the digi call itself, set_station_cfg also tries it
-            without SSID. R34: before, a managed digi under its own call passed no fallback and AX25Conn.__init__
-            raised ConnectionError ('No Station Config for <target>'): no connect went through. """
-        if self._route:
-            return str(self._digi_call)
+            the node station (also when the path names the routing alias, which has no config). Alias (D5): its
+            station. Else the digi call itself, set_station_cfg also tries it without SSID. R34: before, a managed
+            digi under its own call passed no fallback and AX25Conn.__init__ raised ConnectionError ('No Station
+            Config for <target>'): no connect went through. """
         return str(self._station or self._digi_call)
 
     def _next_hop(self) -> str:
@@ -156,7 +155,7 @@ class AX25DigiConnection:
                 axip_add=tuple(self._route.get('axip', ('', 0))),
                 exclusive=True,
                 is_service=True,
-                stat_cfg_fallback=self._digi_call,
+                stat_cfg_fallback=self._stat_cfg_fallback(),
             )
         else:
             if self._conf_short_via:
