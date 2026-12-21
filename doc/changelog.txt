@@ -511,6 +511,10 @@ Neu:
 - Einstellungen › Allgemein: neues Feld „Verbindungen trennen, max. (s)“ (0–120 s, Standard 10). So lange
   wartet PoPT beim Beenden auf das saubere Trennen, danach trennt es hart; 0 = sofort hart. Gilt ohne Neustart.
 Fixes:
+- Graph-Fenster (MH-Karte, Netplan, Pacman-Reiter, BBS-Weiterleitungswege): Das Neuzeichnen brach ab, wenn
+  währenddessen ein Frame mit neuer Route kam. Die Diagramme hängen nicht mehr am globalen pyplot und werden
+  mit dem Fenster freigegeben; „Alle Fenster schließen“ erreicht jetzt auch die BBS-Weiterleitungswege. Der
+  Pacman-Reiter zeichnet beim Kanalwechsel nur noch, wenn er sichtbar ist.
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
   Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;
