@@ -2,7 +2,8 @@
 # 2.127.x
 Neu:
 - BBS: passiver Forward (Einstellungen › Passiver Forward). Die BBS hört FBB-Forward zwischen zwei
-  eingetragenen Stationen auf einem KISS-Port mit und übernimmt vollständige Mails für sich: private Mail an
+  eingetragenen Stationen auf einem KISS-Port oder am AXIP-Port des eigenen MCast-Servers mit (andere AXIP-
+  und Telnet-Ports nie) und übernimmt vollständige Mails für sich: private Mail an
   die eigene BBS, lokale Verteiler oder lokale Benutzer, Bulletins wie im regulären Forward.
   - Sie sendet dabei nie. Beide Enden der Sitzung müssen eingetragen sein. Ab Werk aus, Liste leer.
   - Übernommen wird nur lückenlos Gehörtes mit gültiger Prüfsumme (B1/B2 auch CRC). Eine Lücke verwirft

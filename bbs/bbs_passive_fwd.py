@@ -3,7 +3,8 @@ Passive forward (PRIO 57, DEV-BBS/berichte/SKIZZE_PASSIVER_FORWARD.md, stage 1):
 forward sessions between two listed stations on a shared channel and takes complete mails for itself.
 - Never sends: it only gets copies of monitored frames (PoPTCore.add_monitor_listener), no connection,
   no port. A mail it has is answered '-' by the regular forward (bid in DB), so only the text is saved.
-- Only sessions between two listed stations (both ends, base calls), only KISS ports, never own calls.
+- Only sessions between two listed stations (both ends, base calls), only KISS ports and the AXIP port of
+  PoPT's own MCast server (shared medium), never own calls.
   Off by default, the list is empty by default.
 - Only what was heard without a gap: N(S) in order (repeats are dropped), N(R) of the other side must not
   confirm a frame we never heard. After a gap the rest of that block is dropped; the stream syncs again
@@ -38,6 +39,10 @@ CFG_CALLS    = 'passive_fwd_calls'      # listed stations (base calls), empty by
 CFG_HOLD_P   = 'passive_fwd_hold_p'     # hold private mail until the sysop releases it, on by default
 
 LISTEN_PORT_TYPES = KISSDEVICES         # shared medium only: AXIP/Telnet ports never hear other sessions
+# R37 (user): the AXIP port of PoPT's own MCast server is a shared medium too, all members' frames pass it.
+# Other AXIP ports (point to point, also MCast members) stay out: they cannot be told from a single link.
+MCAST_PORT_TYP = 'AXIP'
+MCAST_PORT_FLAG = 'parm_axip_Multicast'
 Q_MAX        = 500                      # frames waiting for the cron
 SESSIONS_MAX = 4                        # per port
 BYTES_MAX    = 2_000_000                # buffered bytes of all sessions
@@ -72,6 +77,14 @@ def norm_calls(calls) -> list:
         if call and call.isalnum() and len(call) <= 6:
             out.add(call)
     return sorted(out)
+
+
+def listen_port(port_conf: dict) -> bool:
+    """ KISS ports, and the AXIP port that serves PoPT's own MCast (shared medium); never other AXIP/Telnet """
+    port_typ = port_conf.get('parm_PortTyp', '')
+    if port_typ in LISTEN_PORT_TYPES:
+        return True
+    return port_typ == MCAST_PORT_TYP and bool(port_conf.get(MCAST_PORT_FLAG, False))
 
 
 def sid_features(line: str) -> str:
@@ -302,8 +315,7 @@ class PassiveForward:
         if not self._on or conf.get('tx'):
             return
         try:
-            port_typ = (conf.get('port_conf') or {}).get('parm_PortTyp', '')
-            if port_typ not in LISTEN_PORT_TYPES:
+            if not listen_port(conf.get('port_conf') or {}):
                 return
             frm, to = str(conf.get('from_call_str', '')), str(conf.get('to_call_str', ''))
             calls = self._calls
