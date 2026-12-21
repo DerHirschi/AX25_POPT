@@ -151,6 +151,34 @@ class TestPartnerStates(unittest.TestCase):
         box._status_snap = None
         self.assertEqual(box.get_partner_states()[C]['state'], 'pms')
 
+    def test_no_db_no_file_no_config(self):
+        """ MULTICAST>BBS-7: polled in the Tk thread every 2 s, so it must never touch the DB, a file or the
+            config store (only memory of the BBS) """
+        import builtins
+
+        class Boom:
+            def __getattr__(self, name):
+                raise AssertionError(f'DB used: {name}')
+        box = object.__new__(BBS)
+        box._logTag = 't: '
+        box._db = Boom()
+        box._fwd_cfg = {A: dict(port_id=1), B: dict(port_id=1, noConnect=True)}
+        box._pms_cfg = dict(user='MD1BBS', enable_fwd=True)
+        box._fwd_BBS_q = {A: dict(bbs_fwd_q={'1': {'typ': 'B', 'flag': 'F'}}, bbs_fwd_timeout=0, bbs_fwd_error_c=0)}
+        box._fwd_connections = []
+        box._status = BBSStatus()
+        real_open = builtins.open
+
+        def no_open(*a, **k):
+            raise AssertionError(f'file opened: {a[:1]}')
+        with mock.patch('bbs.bbs_main.POPT_CFG', new=Boom()), mock.patch.object(builtins, 'open', no_open):
+            states = box.get_partner_states()
+            box._status_snap = None
+            states2 = box.get_partner_states()
+        self.assertIs(builtins.open, real_open)
+        self.assertEqual(states[A]['queued_bl'], 1)
+        self.assertEqual(states, states2)
+
 
 if __name__ == '__main__':
     unittest.main()

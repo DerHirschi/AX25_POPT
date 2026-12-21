@@ -3252,7 +3252,11 @@ class BBS:
     def get_partner_states(self) -> dict:
         """ {call: dict(state, mode, next_try, last_ok, last_err, queued_pn, queued_bl)} for the partner tab, any
             thread; from the status overview (memory only, cached 1 s). state: connected / waiting / error /
-            blocked (sysop) / off (no connect and no reverse forward) / pms (forward off). """
+            blocked (sysop) / off (no connect and no reverse forward) / pms (forward off).
+            Promise to the partner tab (BS3, polled every 2 s in the Tk thread, MULTICAST>BBS-7): never blocks:
+            no DB, no file I/O, no lock held by the forward (only the overview's short copy lock). Tested in
+            test_bbs_apply_cfg TestPartnerStates.test_no_db_no_file_no_config; tell DEV-Multicast before
+            changing it. """
         try:
             snap = self.get_status_snapshot()
         except RuntimeError:            # a queue changed while it was read: the last overview
