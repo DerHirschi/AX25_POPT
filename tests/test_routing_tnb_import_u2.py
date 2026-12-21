@@ -208,5 +208,42 @@ class TestBroadcastUsesStoredQuality(RoutingSimBase):
         self.assertNotEqual(self.a.params['min_quality'], 77)
 
 
+class TestConverseHook(unittest.TestCase):
+    """U2a: CONV/IPCONV/PAR ConvSSID lines go to converse/tnb_conv.py (DEV-Converse), their rows stay in
+    the report and in the hand list."""
+    TEXT = """\
+LINKS + I 5 MD3AAA:MD3NOD
+CONV HOSTNAME md1nod
+CONV C md3cnv MD3NOD 5
+PAR ConvSSID 10
+IPCONV P 10097
+PAR 17 60
+"""
+
+    def setUp(self):
+        self.res = T.parse_tnb(self.TEXT, port_map={5: 2}, node_call='MD1NOD')
+
+    def test_converse_lines_are_not_routing_lines(self):
+        texts = {r['text']: r for r in self.res['rows']}
+        self.assertEqual(len(self.res['rows']), 6)
+        self.assertNotIn('kein Gegenstück', texts['PAR ConvSSID 10']['note'])
+        self.assertEqual(texts['PAR 17 60']['target'], 'params.min_quality')
+        self.assertEqual([r['line'] for r in self.res['rows']], [1, 2, 3, 4, 5, 6])
+
+    def test_proposals(self):
+        self.assertIsNotNone(self.res['converse'])
+        self.assertEqual(self.res['station']['call'], 'MD1NOD-10')
+
+    def test_converse_rows_in_the_hand_list(self):
+        places = ' | '.join(where for where, _items in T.manual_list(self.res))
+        self.assertIn('Station', places)
+        self.assertIn('TCP', T.report_text(self.res))
+
+    def test_node_call_from_the_routing_base(self):
+        base = dict(T.getNew_routing_cfg(), node_call='MD2NOD')
+        res = T.parse_tnb('PAR ConvSSID 10', base=base)
+        self.assertEqual(res['station']['call'], 'MD2NOD-10')
+
+
 if __name__ == '__main__':
     unittest.main()
