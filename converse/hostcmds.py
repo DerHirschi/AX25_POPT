@@ -58,16 +58,21 @@ class ConverseHost:
     ##########################################################
     # Transport API
     def link_open(self, link_id, sink, closer=None, peer: str = '', outgoing: bool = False,
-                  encoding: str = hp.LINK_ENCODING, expect: str = '') -> bool:
+                  encoding: str = hp.LINK_ENCODING, expect: str = '', on_air: bool = True,
+                  net: bool = False) -> bool:
         """ A transport link is up. outgoing=True: we connected, so we send /..HOST first
         (the transport has sent 'convers' before). False: refused (closed, full, id in use).
         expect: the host name the partner must announce; '' = the announced name is taken and
-        reported to host_learned(peer, host) (KOORDINATION>CONVERSE-21). """
+        reported to host_learned(peer, host) (KOORDINATION>CONVERSE-21).
+        Radio boundary (PRIO 56): on_air = the link goes over radio; net = an internet link: what
+        comes from it never goes to on_air links or to local users on radio ports. """
         with self._lock:
             if self._closed or link_id in self._links or len(self._links) >= int(self.limits['links_max']):
                 return False
             link = HostLink(link_id, sink, closer, peer, outgoing, encoding, self._clock())
             link.expect = str(expect or '').lower()
+            link.on_air = bool(on_air)
+            link.net = bool(net)
             self._links[link_id] = link
             if outgoing:
                 self._lsend(link, self._host_line_out())
@@ -93,10 +98,13 @@ class ConverseHost:
                 text = raw.decode(link.encoding, 'replace').replace('\x00', '')
                 link.lines_rx += 1
                 self._trace('RX', link, text)
+                old, self._net_actor = self._net_actor, link.net
                 try:
                     self._host_input(link, text)
                 except Exception as ex:
                     logger.error(f"Converse: error in host line from {link.name}: {ex}", exc_info=True)
+                finally:
+                    self._net_actor = old
             alive = link_id in self._links
         self._flush()
         return alive
@@ -125,7 +133,7 @@ class ConverseHost:
                 'features': l.features, 'outgoing': l.outgoing, 'since': l.statetime,
                 'age': now - l.statetime, 'rxtime': l.rxtime, 'txtime': l.txtime,
                 'lines_rx': l.lines_rx, 'lines_tx': l.lines_tx, 'bytes_rx': l.bytes_rx,
-                'bytes_tx': l.bytes_tx, 'dropped': l.dropped,
+                'bytes_tx': l.bytes_tx, 'dropped': l.dropped, 'net': l.net, 'on_air': l.on_air,
                 'users': sum(1 for r in self._remote.values() if r.link_id == l.link_id),
             } for l in self._links.values()]
 
@@ -177,6 +185,10 @@ class ConverseHost:
             # a local_only user (web, PRIO 42) is invisible in the host network
             self.stats['local_only'] = self.stats.get('local_only', 0) + 1
             return
+        if self._net_actor and link.on_air:
+            # radio boundary (PRIO 56): lines of an internet link stay off the air
+            self.stats['net_held'] = self.stats.get('net_held', 0) + 1
+            return
         self._out.append((link, line))
         link.lines_tx += 1
         self._trace('TX', link, line)
@@ -198,6 +210,14 @@ class ConverseHost:
         if self._links.get(link.link_id) is not link:
             return
         del self._links[link.link_id]
+        old, self._net_actor = self._net_actor, self._net_actor or link.net
+        try:
+            self._link_gone_users(link, reason)
+        finally:
+            self._net_actor = old
+        logger.info(f"Converse: host link {link.name or link.link_id} closed ({reason})")
+
+    def _link_gone_users(self, link, reason: str):
         if link.state == ST_HOST:
             for d in list(self._dests.values()):
                 if d.link_id == link.link_id:
@@ -210,7 +230,6 @@ class ConverseHost:
                     self._drop_channel_if_empty(number)
                     self._user_change(ru, number, -1, reason, when=self._clock())
                 del self._remote[key]
-        logger.info(f"Converse: host link {link.name or link.link_id} closed ({reason})")
 
     def trace_subscribe(self, callback):
         """ Converse window: callback(time, direction, link name, line) for every host line while

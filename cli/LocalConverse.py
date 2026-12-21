@@ -125,11 +125,35 @@ class LocalConverse:
                                 encoding=encoding,
                                 channel=channel,
                                 sysop=sysop,
-                                host=str(getattr(connection, 'my_call_str', '') or ''))
+                                host=str(getattr(connection, 'my_call_str', '') or ''),
+                                on_air=self._on_air(connection))
         if not ok:
             # set before the login (its greeting may already use /help), dropped again (review R21c)
             self._langs.pop(connection, None)
         return ok
+
+    _VIRTUAL_PORT_TYPES = ('TELNET', 'TNC2-EMU', 'INTERN')     # as gui radio_ports (no gui import here)
+
+    def _on_air(self, connection) -> bool:
+        """ Is the user on the air (radio boundary, PRIO 56)? NET/ROM always (the way is not known),
+        AX.25 unless the port is virtual (Telnet, TNC2 emulation, intern). Unknown: on the air. """
+        if getattr(connection, 'net_label', '') == 'NET/ROM':
+            return True
+        port_id = getattr(connection, 'port_id', None)
+        if port_id is None:
+            return True
+        try:
+            port = self._port_handler.get_port_by_index(port_id) if self._port_handler is not None else None
+        except Exception:
+            port = None             # no running port (port reinit, tests): decided by its config below
+        if port is not None and getattr(port, 'is_virtual_port', False):
+            return False
+        try:
+            from cfg.popt_config import POPT_CFG
+            typ = str((POPT_CFG.get_port_CFG_fm_id(port_id) or {}).get('parm_PortTyp', '')).upper()
+        except Exception:
+            typ = ''                # config not readable: on the air (the safe side of the boundary)
+        return typ not in self._VIRTUAL_PORT_TYPES
 
     # Text bridges (DEV-Meshtastic and others): a user that is no AX.25 connection.
     def bridge_login(self, handle, call: str, sink, channel: int = 0, encoding: str = 'UTF-8',
@@ -511,6 +535,8 @@ class LocalConverse:
                 self._permlinks.down(p, reason or 'link failure')
             else:
                 self._permlinks.failed(p, reason or 'no link')
+            if reason != LOOP_REASON and not p.held:
+                self._permlinks.switch_way(p, bool(getattr(connection, 'direct_host', False)))
         logger.info(f"Converse: host link {p.name} ended ({reason or 'link failure'})")
         if reason.startswith('wrong host: '):
             said = reason[len('wrong host: '):]
@@ -522,7 +548,11 @@ class LocalConverse:
             self._log_once('wrong-host', p.name, logging.WARNING,
                            f"Converse: host link {p.name}: the partner calls itself "
                            f"'{reason[len('host in use: '):]}', which another host link already uses")
-        if sent_host and not was_up and reason == 'timeout':
+        if sent_host and not was_up and reason == 'timeout' and getattr(connection, 'direct_host', False):
+            self._log_once('no-host', p.name, logging.WARNING,
+                           f"Converse: host link {p.name}: no HOST answer over TCP from {connection.to_call_str}. "
+                           f"Is this host ({self._engine.hostname}) set up as a partner there?")
+        elif sent_host and not was_up and reason == 'timeout':
             # TNN takes a caller that is not in its own partner list (/l) for a user and ignores
             # the HOST line (TEST01 21.12.): say where to look. Port 254 = trusted host: TNN only
             # accepts and never dials itself (interop test TEST02 21.12.)
@@ -574,9 +604,24 @@ class LocalConverse:
         link.attach(handle)
         logger.info(f"Converse: dialing host link {p.name} over NET/ROM")
 
+    def _dial_tcp(self, p):
+        """ TCP (PRIO 56 S1): connect in a short thread, then /..HOST at once (_links_tick) """
+        from cli.converse_tcp import TcpHostLink
+        link = TcpHostLink(self, p.name, p.cfg['addr'], p.cfg['tcp_port'], to_radio=p.cfg.get('to_radio', False))
+        with self._plock:
+            # registered first: a failed connect reports its end from the dial thread
+            self._conn_peer[link] = p
+            self._permlinks.connecting(p, link)
+        logger.info(f"Converse: dialing host link {p.name} over TCP ({link.to_call_str})")
+        link.dial()
+
     def _dial(self, p):
+        mode = p.cfg.get('fallback') if p.mode == 'tcp' and p.way == 'fallback' else p.mode
+        if mode == 'tcp':
+            self._dial_tcp(p)
+            return
         own = self._own_call()
-        if p.mode == 'l4' and own:
+        if mode == 'l4' and own:
             self._dial_l4(p, own)
             return
         cm = getattr(self._port_handler, 'connection_manager', None)
@@ -621,6 +666,17 @@ class LocalConverse:
                 # outgoing: L2 up -> enter the convers of the partner; /..HOST only once 'convers'
                 # is acknowledged, so both never share one I-frame (the node prompt reads one command)
                 if getattr(conn, 'l3_state_id', 0) != 5:
+                    continue
+                if getattr(conn, 'direct_host', False):
+                    # TCP: no node prompt, no 'convers': /..HOST at once; an internet link
+                    # (radio boundary) unless the sysop lets its lines on the air
+                    self._ensure_hostname()
+                    with self._plock:
+                        self._opened.add(conn)
+                    if not self._engine.link_open(conn, self._sink(conn), self._closer(conn), peer=p.name,
+                                                  outgoing=True, expect=p.cfg.get('host', ''),
+                                                  on_air=False, net=not getattr(conn, 'radio', False)):
+                        self._closer(conn)('refused')
                     continue
                 if sent_at is None:
                     with self._plock:
@@ -705,7 +761,8 @@ class LocalConverse:
         now = self._engine._clock()
         with self._plock:
             items = self._permlinks.items()
-        no_l4 = any(p.mode == 'l4' for p in items) and not self.l4_available()
+        uses_l4 = lambda p: p.mode == 'l4' or (p.mode == 'tcp' and p.cfg.get('fallback') == 'l4')
+        no_l4 = any(uses_l4(p) for p in items) and not self.l4_available()
         rows = []
         for p in items:
             on = self._host_enabled and p.cfg['enabled']
@@ -718,7 +775,10 @@ class LocalConverse:
                          'next_try': max(0.0, p.retrytime - now) if on and p.state == 'idle' and p.dials
                          else None,
                          'loops': p.nlcks, 'reason': p.reason, 'since': p.statetime,
-                         'no_l4': no_l4 and p.mode == 'l4', 'host': p.cfg.get('host', '')})
+                         'no_l4': no_l4 and uses_l4(p), 'host': p.cfg.get('host', ''),
+                         'addr': p.cfg.get('addr', ''), 'tcp_port': p.cfg.get('tcp_port', 0),
+                         'fallback': p.cfg.get('fallback', ''), 'to_radio': p.cfg.get('to_radio', False),
+                         'way': p.way})
             if rows[-1]['no_l4'] and not p.reason:
                 rows[-1]['reason'] = NO_L4_REASON       # CONV C shows it in 'Note'
         return rows

@@ -15,9 +15,10 @@ An error is (field, string key, format args), as in gui/settings/settings_base.p
 """
 import re
 
-from cfg.converse_cfg import (LIMITS, LINK_MODES, MAX_HOST_LINKS, base_call, normalize_converse_cfg,
-                              normalize_host_link, normalize_hostname, normalize_station_call,
-                              normalize_nodes_alias)
+from cfg.converse_cfg import (LIMITS, LINK_MODES, MAX_HOST_LINKS, FALLBACK_MODES, base_call,
+                              normalize_converse_cfg, normalize_host_link, normalize_hostname,
+                              normalize_station_call, normalize_nodes_alias, parse_tcp_target,
+                              tcp_target_text)
 
 _SPLIT = re.compile(r'[\s,;]+')
 MAIN_KEYS = ('rate_lines', 'rate_window', 'host_enabled', 'hostname', 'host_ssid', 'station_call', 'trace',
@@ -84,34 +85,52 @@ def parse_via(text: str) -> list:
     return [part.upper() for part in _SPLIT.split(str(text or '').strip()) if part]
 
 
+def tcp_text(link: dict) -> str:
+    """ 'addr:port' of a 'tcp' partner for the editor field, '' for the others """
+    return tcp_target_text(link['addr'], link['tcp_port']) if link.get('mode') == 'tcp' else ''
+
+
 def parse_partner(name: str, call: str, mode: str, port_id, via_text: str, enabled: bool, port_ids,
-                  host: str = ''):
+                  host: str = '', tcp: str = '', fallback: str = '', to_radio: bool = False):
     """ Editor fields -> (entry, errors). port_id None = no port chosen. host: converse name of the
-    partner, '' = automatic (taken at the first link). """
+    partner, '' = automatic (taken at the first link). Mode 'tcp' (PRIO 56): tcp = 'addr[:port]',
+    fallback '' | 'l2' | 'l4' (needs the call, 'l2' a port), to_radio = its lines may go on the air;
+    the call may stay empty without a fallback (conversd has none). """
     errors = []
     host = str(host or '').strip().lower()
     call = str(call or '').strip().upper()
     name = str(name or '').strip().lower() or base_call(call).lower()
     via = parse_via(via_text)
+    fallback = str(fallback or '') if mode == 'tcp' else ''
+    target = None
     if mode not in LINK_MODES:
         errors.append(('mode', 'cv_err_mode', ()))
     probe = {'name': 'x', 'call': call, 'mode': 'accept', 'port_id': -1, 'via': []}
-    if normalize_host_link(probe) is None:
+    no_call_ok = mode == 'tcp' and not call and not fallback
+    if not no_call_ok and normalize_host_link(probe) is None:
         errors.append(('call', 'cv_err_call', ()))
-    elif normalize_host_link(dict(probe, name=name)) is None:
+    elif not name or normalize_host_link(dict(probe, call='MD1AAA', name=name)) is None:
         errors.append(('name', 'cv_err_name', ()))
     if normalize_host_link(dict(probe, call='MD1AAA', via=via)) is None:
         errors.append(('via', 'cv_err_via', ()))
-    if mode == 'l2' and port_id not in port_ids:
+    if (mode == 'l2' or fallback == 'l2') and port_id not in port_ids:
         errors.append(('port', 'cv_err_port', ()))
-    if host and normalize_host_link(dict(probe, host=host)) is None:
+    if host and normalize_host_link(dict(probe, call='MD1AAA', host=host)) is None:
         errors.append(('host', 'cv_err_name', ()))
+    if mode == 'tcp':
+        target = parse_tcp_target(tcp)
+        if target is None:
+            errors.append(('tcp', 'cv_err_tcp', ()))
+        if fallback not in FALLBACK_MODES:
+            errors.append(('fallback', 'cv_err_mode', ()))
     if errors:
         return None, errors
-    entry = normalize_host_link({'name': name, 'call': call, 'mode': mode,
-                                 'port_id': port_id if port_id is not None else -1,
-                                 'via': via if mode == 'l2' else [], 'enabled': enabled is not False,
-                                 'host': host})
+    l2_way = mode == 'l2' or fallback == 'l2'
+    raw = {'name': name, 'call': call, 'mode': mode, 'port_id': port_id if port_id is not None else -1,
+           'via': via if l2_way else [], 'enabled': enabled is not False, 'host': host}
+    if mode == 'tcp':
+        raw.update(addr=target[0], tcp_port=target[1], fallback=fallback, to_radio=bool(to_radio))
+    entry = normalize_host_link(raw)
     if entry is None:                       # not reached: every rule is checked above
         return None, [('call', 'cv_err_call', ())]
     return entry, []
