@@ -986,6 +986,8 @@ class RoutingEngine:
         elif kind == 'l4_connect':
             session, dest, user_call = event[1:4]
             uplink_via = event[4] if len(event) > 4 else None
+            if getattr(session, 'end_pending', False) is True or getattr(session, '_disconnected', False) is True:
+                return                      # ended before the worker came to it (end_session)
             if getattr(self, '_shutting_down', False):            # PoPT ends: no new circuit (PRIO 34)
                 self._session_ended(session, 'failure')
                 return
@@ -1194,6 +1196,20 @@ class RoutingEngine:
             except Exception as ex:
                 logger.debug(f'Routing: wake_routing_task failed: {ex}')
 
+    def end_session(self, session, reason: str):
+        """Any thread (D6): end a session that has no circuit (yet). A connect still queued
+        for it is not made (_handle 'l4_connect')."""
+        self._session_ended(session, reason)
+        if not self.core_running():
+            self.dispatch_sessions()
+
+    def post_session_call(self, session, method: str):
+        """Any thread (D6): run session.<method>() in the core thread. Without a core tasker it
+        runs here and now (with what is queued before it, in order)."""
+        self._post_session(session, 'call', method)
+        if not self.core_running():
+            self.dispatch_sessions()
+
     def core_running(self) -> bool:
         """Any thread: does the core tasker still call core_task? (DEV-Core
         popt_handler.core_tasker_running(); an older core has none: assume yes.)"""
@@ -1206,7 +1222,7 @@ class RoutingEngine:
             return False
 
     def _session_ended(self, session, reason: str):
-        """Worker: the circuit of `session` is gone. It is detached here, at once, so a
+        """Worker (or end_session, any thread): the circuit of `session` is gone. It is detached here, at once, so a
         conn_disco() before the core thread tells it never hits a circuit used again."""
         session.circuit = None
         session.end_pending = True
@@ -1241,6 +1257,8 @@ class RoutingEngine:
                         session.on_netrom_connected()
                     elif kind == 'end':
                         session.on_netrom_disconnect(arg)
+                    elif kind == 'call':
+                        getattr(session, arg)()
                 except Exception as ex:
                     what = 'disconnect' if kind == 'end' else kind
                     logger.error(f'Routing: L4 session {what} failed: {ex}', exc_info=True)

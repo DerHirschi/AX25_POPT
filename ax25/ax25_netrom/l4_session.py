@@ -490,15 +490,50 @@ class NetRomL4Session:
         engine = self._get_engine()
         if engine is not None and self.circuit is not None:
             engine.l4_disconnect(self.circuit)
+        elif engine is not None and hasattr(engine, 'end_session'):
+            # no circuit (yet): any thread (D6) - the end reaches the session in the core thread
+            engine.end_session(self, 'local')
         else:
             self.on_netrom_disconnect('local')
+
+    def request(self, kind: str):
+        """Any thread (D6, e.g. the port thread of the linked AX25Conn): 'disco' = conn_disco() in
+        the core thread. Without a core tasker (GUI quit) it runs here at once."""
+        if kind != 'disco':
+            raise ValueError(f'unknown session request {kind!r}')
+        engine = self._get_engine()
+        if engine is None or not hasattr(engine, 'post_session_call'):
+            self.conn_disco()
+            return
+        engine.post_session_call(self, 'conn_disco')
+
+    @staticmethod
+    def _request_cli_state(user, state: int, text: str = '', prompt: bool = False, unlink: bool = False):
+        """D6: the CLI of a linked AX25Conn is changed in its port thread (DEV-AX25
+        conn.request_cli_state). Older AX.25 code without it: the old direct calls."""
+        req = getattr(user, 'request_cli_state', None)
+        if callable(req):
+            req(state, text=text, prompt=prompt, unlink=unlink)
+            return
+        if unlink:
+            user.del_link()
+        cli = getattr(user, 'cli', None)
+        if cli is None:
+            if text:
+                user.tx_buf_rawData.buffer_write(text.encode('ASCII', 'ignore'))
+            return
+        cli.change_cli_state(state)
+        if text:
+            cli.send_output(text, env_vars=False)
+        if prompt:
+            cli.send_prompt()
 
     def on_netrom_connected(self):
         self.send_sys_Msg_to_gui(f'\r*** Connected to {self.to_call_str} ({self.net_label})\r')
         if self.cli_uplink and self.is_link and self.LINK_Connection is not None:
             user = self.LINK_Connection
-            if getattr(user, 'cli', None) is not None:
-                user.cli.change_cli_state(5)
+            if getattr(user, 'cli', None) is not None or callable(getattr(user, 'request_cli_state', None)):
+                self._request_cli_state(user, 5)
             self.send_to_link(f'\r*** Connected to {self._dest_str()}\r'.encode('ASCII', 'ignore'))
 
     def _node_str(self, user) -> str:
@@ -526,15 +561,8 @@ class NetRomL4Session:
         else:
             text = f'\r*** Reconnected to {self._node_str(user)}\r'
         try:
-            user.del_link()
-            cli = getattr(user, 'cli', None)
-            if cli is not None:
-                # same output path as the prompt: text first, then the node prompt
-                cli.change_cli_state(1)
-                cli.send_output(text, env_vars=False)
-                cli.send_prompt()
-            else:
-                user.tx_buf_rawData.buffer_write(text.encode('ASCII', 'ignore'))
+            # same output path as the prompt: text first, then the node prompt (port thread, D6)
+            self._request_cli_state(user, 1, text=text, prompt=True, unlink=True)
         except Exception as ex:
             logger.error(f'NetRomL4Session: return to node CLI failed: {ex}', exc_info=True)
 
@@ -679,6 +707,12 @@ class NetRomL4Session:
         if not self.is_link or self.LINK_Connection is None:
             return
         link = self.LINK_Connection
+        req = getattr(link, 'request_link_disco', None)
+        if callable(req):
+            # D6: the AX25Conn ends itself in its port thread (set-up aborted or DISC)
+            req('l4 end')
+            self.del_link()
+            return
         if link.l3_state_id in (1, 2):
             link.set_T1(stop=True)
             link.change_l3_state(0)

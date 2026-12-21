@@ -1,0 +1,194 @@
+"""
+D6/S1 part 2 (KOORDINATION NETROM-72, DEV-AX25 AX25>NETROM-7/8): an L4 session no longer changes
+the state of its linked AX25Conn from a foreign thread. It asks the port loop:
+conn.request_link_disco(reason) and conn.request_cli_state(state, text, prompt, unlink).
+Until DEV-AX25's side is in ai-dev the old direct calls stay as a fallback (getattr).
+The other way round, session.request('disco') / conn_disco() without a circuit from the port
+thread run in the core thread (engine.post_session_call / end_session).
+"""
+import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
+import threading
+import unittest
+from types import SimpleNamespace
+
+from ax25.ax25_netrom.l4_session import NetRomL4Session
+from tests import test_routing_sim as S
+
+
+class NewConn:
+    """AX25Conn with DEV-AX25's D6 requests: records, changes nothing itself."""
+    def __init__(self):
+        self.requests = []
+        self.cli = SimpleNamespace(change_cli_state=lambda s: self.requests.append(('direct', s)))
+
+    def request_link_disco(self, reason):
+        self.requests.append(('link_disco', reason, threading.current_thread().name))
+
+    def request_cli_state(self, state, text='', prompt=False, unlink=False):
+        self.requests.append(('cli_state', state, text, prompt, unlink))
+
+
+class OldConn:
+    """AX25Conn before D6: only the direct calls."""
+    def __init__(self, l3_state=5, with_cli=True):
+        self.calls = []
+        self.l3_state_id = l3_state
+        self.tx_buf_rawData = SimpleNamespace(buffer_write=lambda b: self.calls.append(('tx', bytes(b))))
+        if with_cli:
+            self.cli = SimpleNamespace(change_cli_state=lambda s: self.calls.append(('state', s)),
+                                       send_output=lambda t, env_vars=False: self.calls.append(('out', t)),
+                                       send_prompt=lambda: self.calls.append(('prompt',)))
+        else:
+            self.cli = None
+
+    def set_T1(self, stop=False):
+        self.calls.append(('T1', stop))
+
+    def change_l3_state(self, state):
+        self.calls.append(('l3', state))
+
+    def conn_disco(self):
+        self.calls.append(('disco',))
+
+    def del_link(self):
+        self.calls.append(('del_link',))
+
+
+def fake_session(link, **extra):
+    cm = SimpleNamespace(del_link=lambda uid: None)
+    fake = SimpleNamespace(is_link=True, LINK_Connection=link, uid='NR-1', cli_uplink=True,
+                           _popt_handler=SimpleNamespace(connection_manager=cm), to_call_str='MD2NOD',
+                           dest_alias='', net_label='NET/ROM', sent=[], gui=[])
+    fake.del_link = lambda: NetRomL4Session.del_link(fake)
+    fake.send_to_link = lambda data: fake.sent.append(bytes(data))
+    fake.send_sys_Msg_to_gui = lambda text: fake.gui.append(text)
+    fake._dest_str = lambda: NetRomL4Session._dest_str(fake)
+    fake._node_str = lambda user: 'NODE:MD1NOD'
+    fake._request_cli_state = NetRomL4Session._request_cli_state
+    for key, value in extra.items():
+        setattr(fake, key, value)
+    return fake
+
+
+class TestToTheAX25Side(unittest.TestCase):
+    def test_link_disco_asks_the_port_loop(self):
+        link = NewConn()
+        fake = fake_session(link)
+        NetRomL4Session.link_disco(fake)
+        self.assertEqual(link.requests[0][:2], ('link_disco', 'l4 end'))
+        self.assertIsNone(fake.LINK_Connection)
+        self.assertFalse(fake.is_link)
+
+    def test_link_disco_fallback_old_conn(self):
+        for state, expect in ((2, [('T1', True), ('l3', 0)]), (5, [('disco',)])):
+            link = OldConn(l3_state=state)
+            fake = fake_session(link)
+            NetRomL4Session.link_disco(fake)
+            self.assertEqual(link.calls, expect)
+            self.assertIsNone(fake.LINK_Connection)
+
+    def test_connected_asks_for_cli_state_5(self):
+        link = NewConn()
+        fake = fake_session(link)
+        NetRomL4Session.on_netrom_connected(fake)
+        self.assertEqual(link.requests, [('cli_state', 5, '', False, False)])
+        self.assertTrue(fake.sent[0].startswith(b'\r*** Connected to MD2NOD'))
+
+    def test_connected_fallback(self):
+        link = OldConn()
+        fake = fake_session(link)
+        NetRomL4Session.on_netrom_connected(fake)
+        self.assertEqual(link.calls, [('state', 5)])
+
+    def test_return_to_node_cli(self):
+        link = NewConn()
+        fake = fake_session(link)
+        NetRomL4Session._return_cli_user(fake, 'failure')
+        self.assertEqual(link.requests, [('cli_state', 1, '\r*** Failure with MD2NOD\r', True, True)])
+        self.assertIsNone(fake.LINK_Connection)
+
+    def test_return_to_node_cli_fallback_order(self):
+        link = OldConn()
+        fake = fake_session(link)
+        NetRomL4Session._return_cli_user(fake, '')
+        self.assertEqual(link.calls, [('del_link',), ('state', 1), ('out', '\r*** Reconnected to NODE:MD1NOD\r'),
+                                      ('prompt',)])
+
+    def test_return_without_cli_fallback(self):
+        link = OldConn(with_cli=False)
+        fake = fake_session(link)
+        NetRomL4Session._return_cli_user(fake, 'busy')
+        self.assertEqual(link.calls, [('del_link',), ('tx', b'\r*** Busy from MD2NOD\r')])
+
+
+class Recorder:
+    """Session that records in which thread conn_disco()/the end ran."""
+    def __init__(self):
+        self.seen = []
+        self.end_pending = False
+        self._disconnected = False
+        self.circuit = None
+
+    def conn_disco(self):
+        self.seen.append(('conn_disco', threading.current_thread().name))
+
+    def on_netrom_disconnect(self, reason=''):
+        self.seen.append(('end', reason, threading.current_thread().name))
+
+
+class TestFromTheAX25Side(unittest.TestCase):
+    def setUp(self):
+        S.WIRE.clear()
+        S.ENGINES.clear()
+        self.eng = S.make_engine('AAA', 'NODEA', [])
+
+    def in_thread(self, fnc):
+        t = threading.Thread(target=fnc, name='Port')
+        t.start()
+        t.join(5)
+
+    def test_request_runs_in_the_core_thread(self):
+        rec = Recorder()
+        self.eng.popt = SimpleNamespace(core_tasker_running=lambda: True)
+        self.in_thread(lambda: self.eng.post_session_call(rec, 'conn_disco'))
+        self.assertEqual(rec.seen, [])
+        self.eng.dispatch_sessions()
+        self.assertEqual(rec.seen, [('conn_disco', threading.current_thread().name)])
+
+    def test_request_without_core_runs_at_once(self):
+        rec = Recorder()
+        self.eng.popt = SimpleNamespace(core_tasker_running=lambda: False)
+        self.in_thread(lambda: self.eng.post_session_call(rec, 'conn_disco'))
+        self.assertEqual(rec.seen, [('conn_disco', 'Port')])
+
+    def test_session_request_disco(self):
+        seen = []
+        fake = SimpleNamespace(_get_engine=lambda: self.eng, conn_disco=lambda: seen.append('disco'))
+        self.eng.popt = SimpleNamespace(core_tasker_running=lambda: True)
+        self.in_thread(lambda: NetRomL4Session.request(fake, 'disco'))
+        self.assertEqual(seen, [])
+        self.eng.dispatch_sessions()
+        self.assertEqual(seen, ['disco'])
+        with self.assertRaises(ValueError):
+            NetRomL4Session.request(fake, 'reboot')
+
+    def test_conn_disco_without_circuit_from_the_port_thread(self):
+        rec = Recorder()
+        self.eng.popt = SimpleNamespace(core_tasker_running=lambda: True)
+        fake = SimpleNamespace(_disconnected=False, end_pending=False, circuit=None, _get_engine=lambda: self.eng)
+        self.in_thread(lambda: NetRomL4Session.conn_disco(fake))
+        self.assertTrue(fake.end_pending)
+        # the connect still queued for the worker is not made any more
+        self.eng._handle(('l4_connect', fake, 'CCC', 'MD8TES'))
+        self.assertIsNone(fake.circuit)
+        self.assertEqual(self.eng.l4.active(), [])
+
+    def test_end_session_without_core(self):
+        rec = Recorder()
+        self.eng.popt = SimpleNamespace(core_tasker_running=lambda: False)
+        self.in_thread(lambda: self.eng.end_session(rec, 'local'))
+        self.assertEqual(rec.seen, [('end', 'local', 'Port')])
+
+
+if __name__ == '__main__':
+    unittest.main()
