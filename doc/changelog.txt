@@ -859,6 +859,10 @@ Fixes:
   ohne weitere Digis auf denselben Port, blieb die Verbindung nach dem ersten Datenpaket stehen; die Pakete des
   Ziels landeten bei der Verbindung zum Anrufer. Jetzt gehen sie an die richtige Seite, Daten laufen in beide
   Richtungen.
+- Routing: Wird die Node-Station gelöscht oder bekommt sie einen anderen CLI-Typ als NODE, während das Routing
+  läuft, merkt das Routing es jetzt innerhalb von 30 s, lädt seine Konfiguration neu und hält an (Status „kein
+  Node-Rufzeichen“). Bisher lief es mit dem alten Rufzeichen weiter; Connects über den Routing-Digi und die
+  L2-NET/ROM-Brücke scheiterten dann mit „No Station Config“.
 - Einrichtung & Assistenten › Prüfung: Ein Port mit der MCAST-Server-Station meldete „nennt Station …, die es
   nicht (mehr) gibt“, obwohl die Station existiert. MCAST-Stationen zählen jetzt bei der Port-Prüfung als
   vorhanden; als eigene Station (z. B. „Station an keinem Port“) zählen sie weiter nicht.
