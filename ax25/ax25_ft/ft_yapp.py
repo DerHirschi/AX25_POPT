@@ -16,6 +16,7 @@ Tk-free, no IO: YappEngine drives the state tables of the spec and talks to a ho
     host.tx_read(n) -> bytes                next file bytes (consumed)
     host.tx_left() -> int
     host.tx_seek(offset) -> bool            resume: skip offset bytes from the start
+    host.tx_next() -> bool                  after AF: the next file of the batch takes over (F3.4), False = ET
   RX:
     host.rx_accept() -> str                 '' = may send, else reason for NR (policy)
     host.rx_open(name, size, date, resume) -> (reason, offset)     reason '' = open; offset > 0 = resumed;
@@ -184,7 +185,9 @@ class YappParser:
 
 
 class YappEngine:
-    """ one YAPP transfer (TX: one file; RX: one or more files after one SI) """
+    """ one YAPP transfer (TX: one file of it; RX: one or more files after one SI).
+        TX with several files (F3.4): after AF the host may hand the transfer to the next file
+        (host.tx_next() True): this engine ends without ET, the next one starts with HD (start_tx_next). """
 
     def __init__(self, host, timeout_s: int = 120, offer_yappc: bool = True):
         self.host = host
@@ -195,6 +198,7 @@ class YappEngine:
         self.state = ''
         self.done = False
         self.ok = False                 # TX: the receiver acknowledged the file (AF)
+        self.handed_on = False          # TX: after AF the next file of the batch goes on (no ET from us)
         self.refused = ''               # NR reason of the peer / our NR reason
         self.cancelled = ''             # 'peer' / 'local' + reason
         self.files_done = 0             # RX: files completed in this transfer
@@ -226,6 +230,14 @@ class YappEngine:
         self.tx = True
         self._send(SI)
         self.state = 'S'
+        self._touch()
+
+    def start_tx_next(self):
+        """ TX, next file of a batch: the receiver waits in RH after AF of the previous file, so HD at once """
+        self.tx = True
+        name, size, date = self.host.tx_header()
+        self._send(enc_hd(name, size, date))
+        self.state = 'SH'
         self._touch()
 
     def start_rx(self):
@@ -364,7 +376,11 @@ class YappEngine:
             if code != 'AF':
                 return False
             self.ok = True
-            self._send(ET)              # one file per TX transfer (more files: SH again)
+            if self.host.tx_next():
+                self.handed_on = True   # the next file sends HD; the receiver stays in RH (F3.4)
+                self._finish()
+                return True
+            self._send(ET)              # last file: end of the transfer
             self.state = 'ST'
             return True
         if st == 'ST':

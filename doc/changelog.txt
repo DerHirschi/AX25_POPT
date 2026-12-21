@@ -954,6 +954,13 @@ Neu:
   („karte (2).txt“). Höchstens 100 Dateien und 64 MiB zusammen. Symbolische Links werden nicht gepackt. Gepackt
   wird im Hintergrund und nur im Arbeitsspeicher (keine Temp-Datei), die Oberfläche hängt dabei nicht. Die Option
   ist beim Öffnen des Fensters aus; eine Gegenstation kann kein ZIP anfordern.
+- Datei senden mit YAPP/YappC: Mehrere gewählte Dateien gehen jetzt in einer YAPP-Übertragung hinaus (einmal
+  Verbindungsaufbau, je Datei Kopf und Daten, am Ende ein Schluss), wie es die YAPP-Spezifikation vorsieht.
+  Jede Datei bleibt im FT-Manager und im Verlauf ein eigener Eintrag und lässt sich einzeln abbrechen; eine
+  abgebrochene Datei wird übersprungen, die nächste geht weiter. Ist die nächste Datei noch nicht gelesen, endet
+  die Übertragung wie bisher und die Datei folgt mit einer eigenen.
+  Fix: Ein YAPP-Start (SI) direkt nach einem Frame ohne Zeilenende, z. B. nach dem Ende einer vorigen
+  YAPP-Übertragung, wurde nicht erkannt; die zweite Sendung hing bis zum Timeout.
 - BBS-Forward, geändert: Haben beide Seiten nichts mehr und schickt die Gegenstelle FF, antwortet PoPT jetzt
   wie FBB mit FQ und trennt. Bisher schickte PoPT selbst FF und wartete auf FQ; ging dabei ein Frame verloren,
   hing die Sitzung bis zum Timeout (5 min).
