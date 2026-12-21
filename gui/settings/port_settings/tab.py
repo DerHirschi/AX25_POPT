@@ -22,7 +22,7 @@ from fnc.os_fnc import is_linux, is_macos
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
-from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model
+from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings.port_settings.common import show_state, text_colors
@@ -37,6 +37,7 @@ FIELD_LABELS.update(direwolf_model.FIELD_LABELS)
 FIELD_LABELS.update(TNC2EMU_LABELS)
 FIELD_LABELS.update(agw_model.FIELD_LABELS)
 FIELD_LABELS.update(device_model.FIELD_LABELS)
+FIELD_LABELS.update(protocol_model.FIELD_LABELS)
 
 
 def _platform() -> str:
@@ -166,6 +167,9 @@ class PortSetTab:
             row += 1
         if 'ax25' in groups:
             self._build_ax25(left).grid(row=row, column=0, sticky='we')
+        if protocol_model.shows(groups):
+            row += 1
+            self._build_protocol(left).grid(row=row, column=0, sticky='we', pady=(6, 0))
         if 'stations' in groups:
             self._build_stations(right).grid(row=0, column=0, sticky='we', pady=(0, 8))
         if 'colors' in groups:
@@ -375,6 +379,110 @@ class PortSetTab:
                         variable=self._var('maxframe_auto', tk.BooleanVar, self._form['maxframe_auto'])
                         ).grid(row=6, column=2, columnspan=2, sticky='w')
         return frame
+
+    # ------------------------------------------------------------------ EAX.25 / DAMA (R35)
+    def _protocol_form(self) -> dict:
+        form = self._form.setdefault('protocol', protocol_model.form_of(self.port_setting))
+        if 'expert_open' not in form:
+            form['expert_open'] = protocol_model.expert_changed(self.port_setting)
+        return form
+
+    def _proto_widget(self, parent, field, row, col):
+        """ label + widget of one protocol field at (row, col); tooltip from the schema help """
+        form = self._protocol_form()
+        typ = protocol_model.type_of(field)
+        tip = self._get(f't2e_{field}_tip')
+        if typ == 'bool':
+            widget = ttk.Checkbutton(parent, text=self._get(f't2e_{field}'), command=self._on_protocol,
+                                     variable=self._var(f'p_{field}', tk.BooleanVar, form[field]))
+            widget.grid(row=row, column=col, columnspan=2, sticky='w', padx=(0, 16), pady=2)
+        else:
+            ttk.Label(parent, text=self._label(f't2e_{field}')).grid(row=row, column=col, sticky='w', pady=2)
+            if typ == 'choice':
+                names = [self._get(f't2e_{field}_{value}') for value in protocol_model.CHOICES[field]]
+                var = self._var(f'p_{field}', tk.StringVar, names[protocol_model.CHOICES[field].index(form[field])])
+                widget = ttk.Combobox(parent, textvariable=var, values=names, state='readonly', width=20)
+                widget.bind('<<ComboboxSelected>>', self._on_protocol)
+            else:
+                width = 24 if typ == 'list' else 7
+                widget = ttk.Entry(parent, width=width,
+                                   textvariable=self._var(f'p_{field}', tk.StringVar, form[field]))
+                widget.bind('<KeyRelease>', self.set_need_reinit)
+            widget.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=2)
+        Tooltip(widget, tip)
+        return widget
+
+    def _build_protocol(self, parent):
+        """ R35: EAX.25 and DAMA; fine values behind the expert switch (values: protocol_model) """
+        form = self._protocol_form()
+        frame = ttk.LabelFrame(parent, text=self._get('t2e_grp_protocol'), padding=(10, 4))
+        self._proto_widgets = {}
+        for row, (field, _key) in enumerate(protocol_model.MAIN[:2]):
+            self._proto_widgets[field] = self._proto_widget(frame, field, row, 0)
+        self._proto_widgets['dama_masters'] = self._proto_widget(frame, 'dama_masters', 1, 2)
+        self._proto_widgets['dama_master'] = self._proto_widget(frame, 'dama_master', 2, 0)
+        self._dama_master_hint = ttk.Label(frame, wraplength=520, justify='left')
+        self._dama_master_hint.grid(row=3, column=0, columnspan=4, sticky='w')
+        expert_var = self._var('p_expert', tk.BooleanVar, form['expert_open'])
+        ttk.Checkbutton(frame, text=self._get('t2e_proto_expert'), variable=expert_var,
+                        command=self._show_proto_expert).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        self._proto_expert = ttk.Frame(frame)
+        for col, (title, fields) in enumerate((('t2e_grp_eax', protocol_model.EXPERT_EAX),
+                                               ('t2e_grp_dama_slave', protocol_model.EXPERT_SLAVE),
+                                               ('t2e_grp_dama_master', protocol_model.EXPERT_MASTER))):
+            sub = ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2))
+            sub.grid(row=0, column=col, sticky='nw', padx=(0, 6))
+            for row, (field, _key) in enumerate(fields):
+                self._proto_widgets[field] = self._proto_widget(sub, field, row, 0)
+        self._show_proto_expert()
+        self._protocol_state()
+        return frame
+
+    def _show_proto_expert(self):
+        var = self._vars.get('p_expert')
+        if var is None:
+            return
+        self._protocol_form()['expert_open'] = bool(var.get())
+        if var.get():
+            self._proto_expert.grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        else:
+            self._proto_expert.grid_remove()
+
+    def _protocol_state(self):
+        """ EAX is off on a DAMA master port, the master is off with a slave mode: say so under the switch """
+        if getattr(self, '_dama_master_hint', None) is None:
+            return
+        self._sync_protocol()
+        form = self._protocol_form()
+        if form['dama_master'] and not protocol_model.dama_master_effective(form):
+            show_state(self._dama_master_hint, 'wait', self._get('t2e_dama_master_slave_wins'))
+        elif form['dama_master']:
+            show_state(self._dama_master_hint, 'wait', self._get('t2e_dama_master_on'))
+        else:
+            show_state(self._dama_master_hint, 'off', '')
+
+    def _on_protocol(self, _event=None):
+        self._protocol_state()
+        self.set_need_reinit()
+
+    def _sync_protocol(self):
+        form = self._form.get('protocol')
+        if form is None:
+            return
+        for field, _key in protocol_model.FIELDS:
+            var = self._vars.get(f'p_{field}')
+            if var is None:
+                continue
+            typ = protocol_model.type_of(field)
+            if typ == 'bool':
+                form[field] = bool(var.get())
+            elif typ == 'choice':
+                names = [self._get(f't2e_{field}_{value}') for value in protocol_model.CHOICES[field]]
+                text = var.get()
+                if text in names:
+                    form[field] = protocol_model.CHOICES[field][names.index(text)]
+            else:
+                form[field] = var.get()
 
     def _t2_auto_check(self):
         var = self._vars.get('t2_auto')
@@ -668,6 +776,7 @@ class PortSetTab:
             agw['agw_port'] = self._vars['agw_port'].get()
             agw['agw_flow'] = bool(self._vars['agw_flow'].get())
             agw['agw_outstanding'] = self._vars['agw_outstanding'].get()
+        self._sync_protocol()
         device = self._device_form()
         for name in ('serial_apply_lines', 'dev_reconnect'):
             if name in self._vars:

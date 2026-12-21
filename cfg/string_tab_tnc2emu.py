@@ -1,7 +1,8 @@
 """
 TNC2 emulator port GUI texts (DEV-TNC T8), merged into cfg/string_tab.STR_TABLE.
 Also the AGWPE part of the port settings (PRIO 39 G6, prefix t2e_agw_: DEV-TNC texts in the port window) and
-the device part (R34: t2e_serial_apply_lines, t2e_dev_*, t2e_kiss_smack_tip).
+the device part (R34: t2e_serial_apply_lines, t2e_dev_*, t2e_kiss_smack_tip) and the EAX.25 / DAMA part
+(R35: _PROTO below, every language).
 
 Prefix t2e_. Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand; the other nine languages fall back to the English text until they are translated
@@ -165,10 +166,9 @@ _DE_EN = {
                               'Off: the port stays closed after a break.'),
     't2e_dev_backoff': ('Längste Pause (s):', 'Longest pause (s):'),
     't2e_dev_backoff_tip': ('Die Pausen zwischen den Versuchen wachsen 1, 2, 5, 10, 30 s. Ein kleinerer Wert '
-                            'kürzt sie (5 = höchstens 5 s), Werte über 30 ändern nichts. Ab Werk 30, '
-                            'erlaubt 1 bis 3600.',
+                            'kürzt sie (5 = höchstens 5 s). Ab Werk 30, erlaubt 1 bis 30.',
                             'The pauses between attempts grow 1, 2, 5, 10, 30 s. A smaller value cuts them '
-                            '(5 = at most 5 s), values above 30 change nothing. Default 30, allowed 1 to 3600.'),
+                            '(5 = at most 5 s). Default 30, allowed 1 to 30.'),
     't2e_kiss_smack_tip': ('SMACK = KISS mit Prüfsumme (CRC). auto (ab Werk): PoPT sendet mit CRC, sobald der '
                            'TNC so sendet. on: PoPT beginnt sofort mit CRC, nur für TNCs, die SMACK können. '
                            'off: nie mit CRC senden.',
@@ -179,6 +179,458 @@ _DE_EN = {
 
 # other languages: (NL, FR, CZ, PL, PT, IT, RU, UA, ESP) - none yet, English is used
 _TR_TNC2EMU = {}
+
+# R35: EAX.25 / DAMA part of the port settings (gui/settings/port_settings/protocol_model.py), every language:
+# (DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+_PROTO = {
+    't2e_grp_protocol': ("EAX.25 / DAMA",) * 11,
+    't2e_proto_expert': ("Expertenwerte zeigen", "Show expert values", "Expertwaarden tonen",
+                         "Afficher les valeurs expert", "Zobrazit expertní hodnoty", "Pokaż wartości eksperckie",
+                         "Mostrar valores avançados", "Mostra valori esperti", "Показать экспертные значения",
+                         "Показати експертні значення", "Mostrar valores expertos"),
+    't2e_grp_eax': ("EAX.25",) * 11,
+    't2e_grp_dama_slave': ("DAMA-Slave", "DAMA slave", "DAMA-slave", "DAMA esclave", "DAMA slave", "DAMA slave",
+                           "DAMA escravo", "DAMA slave", "DAMA-ведомый", "DAMA-ведений", "DAMA esclavo"),
+    't2e_grp_dama_master': ("DAMA-Master", "DAMA master", "DAMA-master", "DAMA maître", "DAMA master",
+                            "DAMA master", "DAMA mestre", "DAMA master", "DAMA-мастер", "DAMA-майстер",
+                            "DAMA maestro"),
+    # -- EAX.25
+    't2e_eax_mode': ("EAX.25-Modus", "EAX.25 mode", "EAX.25-modus", "Mode EAX.25", "Režim EAX.25", "Tryb EAX.25",
+                     "Modo EAX.25", "Modalità EAX.25", "Режим EAX.25", "Режим EAX.25", "Modo EAX.25"),
+    't2e_eax_mode_tip': (
+        "Modulo 128 (SABME). Ein ankommendes SABM wird immer angenommen. Auf einem DAMA-Master-Port gilt immer „nie“.",
+        "Modulo 128 (SABME). An incoming SABM is always accepted. On a DAMA master port “never” always applies.",
+        "Modulo 128 (SABME). Een binnenkomende SABM wordt altijd geaccepteerd. Op een DAMA-masterpoort geldt altijd "
+        "“nooit”.",
+        "Modulo 128 (SABME). Un SABM entrant est toujours accepté. Sur un port maître DAMA, « jamais » s'applique "
+        "toujours.",
+        "Modulo 128 (SABME). Příchozí SABM je vždy přijat. Na portu DAMA master platí vždy „nikdy“.",
+        "Modulo 128 (SABME). Przychodzący SABM jest zawsze przyjmowany. Na porcie DAMA master zawsze obowiązuje "
+        "„nigdy”.",
+        "Módulo 128 (SABME). Um SABM recebido é sempre aceite. Numa porta mestre DAMA aplica-se sempre “nunca”.",
+        "Modulo 128 (SABME). Un SABM in arrivo è sempre accettato. Su una porta master DAMA vale sempre “mai”.",
+        "Модуль 128 (SABME). Входящий SABM принимается всегда. На порту DAMA-мастера всегда действует «никогда».",
+        "Модуль 128 (SABME). Вхідний SABM приймається завжди. На порту DAMA-майстра завжди діє «ніколи».",
+        "Módulo 128 (SABME). Un SABM entrante se acepta siempre. En un puerto maestro DAMA siempre rige “nunca”."),
+    't2e_eax_mode_off': ("nie", "never", "nooit", "jamais", "nikdy", "nigdy", "nunca", "mai", "никогда", "ніколи",
+                         "nunca"),
+    't2e_eax_mode_accept': ("nur wenn Gegenstelle", "only if the peer starts", "alleen als tegenstation begint",
+                            "si la station distante commence", "jen když začne protistanice",
+                            "tylko gdy zacznie stacja zdalna", "só se a estação remota começar",
+                            "solo se inizia la stazione remota", "только если начинает корреспондент",
+                            "лише якщо починає кореспондент", "solo si empieza la estación remota"),
+    't2e_eax_mode_try': ("bevorzugt", "preferred", "voorkeur", "préféré", "preferováno", "preferowany", "preferido",
+                         "preferito", "предпочтительно", "переважно", "preferido"),
+    't2e_eax_mode_only': ("nur EAX", "EAX only", "alleen EAX", "EAX seulement", "jen EAX", "tylko EAX", "só EAX",
+                          "solo EAX", "только EAX", "лише EAX", "solo EAX"),
+    't2e_eax_maxframe': ("MaxFrame EAX (k)",) * 11,
+    't2e_eax_maxframe_tip': (
+        "Unbestätigte I-Frames je Verbindung bei Modulo 128. Ab Werk 32.",
+        "Unacknowledged I frames per link at modulo 128. Default 32.",
+        "Onbevestigde I-frames per verbinding bij modulo 128. Standaard 32.",
+        "Trames I non acquittées par liaison en modulo 128. Par défaut 32.",
+        "Nepotvrzené I-rámce na spojení při modulo 128. Výchozí 32.",
+        "Niepotwierdzone ramki I na połączenie przy modulo 128. Domyślnie 32.",
+        "Tramas I não confirmadas por ligação em módulo 128. Predefinição 32.",
+        "Trame I non confermate per collegamento con modulo 128. Predefinito 32.",
+        "Неподтверждённые I-кадры на соединение при модуле 128. По умолчанию 32.",
+        "Непідтверджені I-кадри на з’єднання при модулі 128. Типово 32.",
+        "Tramas I sin confirmar por enlace con módulo 128. Por defecto 32."),
+    't2e_eax_fallback_tries': ("SABME-Versuche", "SABME tries", "SABME-pogingen", "Essais SABME", "Pokusy SABME",
+                               "Próby SABME", "Tentativas SABME", "Tentativi SABME", "Попытки SABME", "Спроби SABME",
+                               "Intentos SABME"),
+    't2e_eax_fallback_tries_tip': (
+        "Bei „bevorzugt“: so viele SABME (je T1), dann ruft PoPT mit SABM. Ab Werk 2.",
+        "With “preferred”: this many SABME (one T1 each), then PoPT calls with SABM. Default 2.",
+        "Bij “voorkeur”: zoveel SABME (elk één T1), daarna roept PoPT met SABM. Standaard 2.",
+        "Avec « préféré » : autant de SABME (un T1 chacun), puis PoPT appelle avec SABM. Par défaut 2.",
+        "Při „preferováno“: tolik SABME (každý jeden T1), pak PoPT volá s SABM. Výchozí 2.",
+        "Przy „preferowany”: tyle SABME (każdy jeden T1), potem PoPT wywołuje SABM. Domyślnie 2.",
+        "Com “preferido”: tantos SABME (um T1 cada), depois o PoPT chama com SABM. Predefinição 2.",
+        "Con “preferito”: tanti SABME (un T1 ciascuno), poi PoPT chiama con SABM. Predefinito 2.",
+        "При «предпочтительно»: столько SABME (по одному T1), затем PoPT вызывает с SABM. По умолчанию 2.",
+        "При «переважно»: стільки SABME (по одному T1), потім PoPT викликає з SABM. Типово 2.",
+        "Con “preferido”: tantos SABME (un T1 cada uno), luego PoPT llama con SABM. Por defecto 2."),
+    't2e_eax_burst_max_s': ("Längster I-Frame-Block (s)", "Longest I frame block (s)", "Langste I-frameblok (s)",
+                            "Bloc de trames I max (s)", "Nejdelší blok I-rámců (s)", "Najdłuższy blok ramek I (s)",
+                            "Bloco de tramas I máximo (s)", "Blocco di trame I massimo (s)",
+                            "Самый длинный блок I-кадров (с)", "Найдовший блок I-кадрів (с)",
+                            "Bloque de tramas I máximo (s)"),
+    't2e_eax_burst_max_s_tip': (
+        "Längste Sendezeit eines Blocks von I-Frames am Stück. Ab Werk 10 s.",
+        "Longest air time of one block of I frames. Default 10 s.",
+        "Langste zendtijd van één blok I-frames. Standaard 10 s.",
+        "Durée d'émission maximale d'un bloc de trames I. Par défaut 10 s.",
+        "Nejdelší doba vysílání jednoho bloku I-rámců. Výchozí 10 s.",
+        "Najdłuższy czas nadawania jednego bloku ramek I. Domyślnie 10 s.",
+        "Tempo de emissão máximo de um bloco de tramas I. Predefinição 10 s.",
+        "Tempo di trasmissione massimo di un blocco di trame I. Predefinito 10 s.",
+        "Наибольшее время передачи одного блока I-кадров. По умолчанию 10 с.",
+        "Найбільший час передавання одного блоку I-кадрів. Типово 10 с.",
+        "Tiempo de emisión máximo de un bloque de tramas I. Por defecto 10 s."),
+    't2e_eax_dm_fallback': ("Bei DM sofort SABM", "SABM at once on DM", "Bij DM direct SABM",
+                            "SABM immédiat sur DM", "Při DM ihned SABM", "Przy DM od razu SABM",
+                            "Com DM, SABM de imediato", "Con DM subito SABM", "При DM сразу SABM",
+                            "При DM одразу SABM", "Con DM, SABM de inmediato"),
+    't2e_eax_dm_fallback_tip': (
+        "Bei „bevorzugt“: Antwortet die Gegenstelle auf SABME mit DM, ruft PoPT sofort mit SABM. Ab Werk an.",
+        "With “preferred”: if the peer answers SABME with DM, PoPT calls with SABM at once. On by default.",
+        "Bij “voorkeur”: antwoordt het tegenstation op SABME met DM, dan roept PoPT direct met SABM. Standaard aan.",
+        "Avec « préféré » : si la station distante répond DM à SABME, PoPT appelle aussitôt avec SABM. Activé par "
+        "défaut.",
+        "Při „preferováno“: odpoví-li protistanice na SABME s DM, PoPT ihned volá s SABM. Výchozí zapnuto.",
+        "Przy „preferowany”: gdy stacja zdalna odpowie na SABME przez DM, PoPT od razu wywołuje SABM. Domyślnie "
+        "włączone.",
+        "Com “preferido”: se a estação remota responder DM ao SABME, o PoPT chama de imediato com SABM. Ligado por "
+        "predefinição.",
+        "Con “preferito”: se la stazione remota risponde DM a SABME, PoPT chiama subito con SABM. Attivo per default.",
+        "При «предпочтительно»: если корреспондент отвечает на SABME кадром DM, PoPT сразу вызывает с SABM. По "
+        "умолчанию вкл.",
+        "При «переважно»: якщо кореспондент відповідає на SABME кадром DM, PoPT одразу викликає з SABM. Типово увімк.",
+        "Con “preferido”: si la estación remota responde DM a SABME, PoPT llama de inmediato con SABM. Activado por "
+        "defecto."),
+    't2e_eax_xid': ("XID senden", "Send XID", "XID verzenden", "Envoyer XID", "Posílat XID", "Wysyłaj XID",
+                    "Enviar XID", "Invia XID", "Отправлять XID", "Надсилати XID", "Enviar XID"),
+    't2e_eax_xid_tip': (
+        "Nach UA auf eigenes SABME die eigenen Werte per XID melden. Wer XID mit FRMR oder DM ablehnt, bekommt keins "
+        "mehr. Ab Werk an.",
+        "After UA to our SABME, report our values with XID. Stations that refuse XID with FRMR or DM get none again. "
+        "On by default.",
+        "Na UA op eigen SABME de eigen waarden met XID melden. Wie XID met FRMR of DM weigert, krijgt er geen meer. "
+        "Standaard aan.",
+        "Après UA à notre SABME, annoncer nos valeurs par XID. Qui refuse XID par FRMR ou DM n'en reçoit plus. Activé "
+        "par défaut.",
+        "Po UA na vlastní SABME oznámit vlastní hodnoty přes XID. Kdo XID odmítne s FRMR nebo DM, už žádné nedostane. "
+        "Výchozí zapnuto.",
+        "Po UA na własne SABME podać własne wartości przez XID. Kto odrzuci XID przez FRMR lub DM, nie dostanie go "
+        "więcej. Domyślnie włączone.",
+        "Após UA ao nosso SABME, comunicar os nossos valores por XID. Quem recusar XID com FRMR ou DM não recebe mais. "
+        "Ligado por predefinição.",
+        "Dopo UA al nostro SABME, comunicare i nostri valori con XID. Chi rifiuta XID con FRMR o DM non ne riceve più. "
+        "Attivo per default.",
+        "После UA на наш SABME сообщить свои значения через XID. Кто отклоняет XID кадром FRMR или DM, больше его не "
+        "получит. По умолчанию вкл.",
+        "Після UA на наш SABME повідомити свої значення через XID. Хто відхиляє XID кадром FRMR або DM, більше його "
+        "не отримає. Типово увімк.",
+        "Tras UA a nuestro SABME, comunicar nuestros valores con XID. Quien rechace XID con FRMR o DM no recibe más. "
+        "Activado por defecto."),
+    # -- DAMA slave
+    't2e_dama_slave_mode': ("DAMA-Slave", "DAMA slave", "DAMA-slave", "DAMA esclave", "DAMA slave", "DAMA slave",
+                            "DAMA escravo", "DAMA slave", "DAMA-ведомый", "DAMA-ведений", "DAMA esclavo"),
+    't2e_dama_slave_mode_tip': (
+        "aus (ab Werk): normales CSMA. feste Master: nur die eingetragenen Master gelten. automatisch: ein Master gilt, "
+        "wenn er genug DAMA-Frames sendet und uns geantwortet hat. Mit Master sendet PoPT nur, wenn er pollt.",
+        "off (default): normal CSMA. fixed masters: only the listed masters count. automatic: a master counts when it "
+        "sends enough DAMA frames and has answered us. With a master PoPT sends only when polled.",
+        "uit (standaard): normaal CSMA. vaste masters: alleen de ingevoerde masters tellen. automatisch: een master "
+        "telt als hij genoeg DAMA-frames zendt en ons heeft geantwoord. Met master zendt PoPT alleen als hij pollt.",
+        "arrêt (défaut) : CSMA normal. maîtres fixes : seuls les maîtres listés comptent. automatique : un maître "
+        "compte s'il envoie assez de trames DAMA et nous a répondu. Avec un maître, PoPT n'émet que s'il est "
+        "interrogé.",
+        "vyp (výchozí): běžné CSMA. pevní mastři: platí jen zapsaní mastři. automaticky: master platí, když vysílá "
+        "dost rámců DAMA a odpověděl nám. S masterem PoPT vysílá jen na výzvu.",
+        "wył. (domyślnie): zwykłe CSMA. stali mastery: liczą się tylko wpisani mastery. automatycznie: master liczy "
+        "się, gdy wysyła dość ramek DAMA i nam odpowiedział. Z masterem PoPT nadaje tylko po odpytaniu.",
+        "desligado (predefinição): CSMA normal. mestres fixos: só contam os mestres indicados. automático: um mestre "
+        "conta se enviar tramas DAMA suficientes e nos tiver respondido. Com mestre, o PoPT só emite quando "
+        "sondado.",
+        "spento (predefinito): CSMA normale. master fissi: valgono solo i master elencati. automatico: un master vale "
+        "se invia abbastanza trame DAMA e ci ha risposto. Con un master PoPT trasmette solo quando interrogato.",
+        "выкл (по умолчанию): обычный CSMA. фиксированные мастера: учитываются только указанные. автоматически: "
+        "мастер учитывается, если шлёт достаточно DAMA-кадров и ответил нам. С мастером PoPT передаёт только по "
+        "опросу.",
+        "вимк (типово): звичайний CSMA. фіксовані майстри: враховуються лише вказані. автоматично: майстер "
+        "враховується, якщо надсилає досить DAMA-кадрів і відповів нам. З майстром PoPT передає лише за "
+        "опитуванням.",
+        "apagado (por defecto): CSMA normal. maestros fijos: solo cuentan los maestros indicados. automático: un "
+        "maestro cuenta si envía suficientes tramas DAMA y nos ha respondido. Con maestro, PoPT solo emite cuando "
+        "lo sondean."),
+    't2e_dama_slave_mode_off': ("aus", "off", "uit", "arrêt", "vyp", "wył.", "desligado", "spento", "выкл", "вимк",
+                                "apagado"),
+    't2e_dama_slave_mode_fixed': ("feste Master", "fixed masters", "vaste masters", "maîtres fixes", "pevní mastři",
+                                  "stali mastery", "mestres fixos", "master fissi", "фиксированные мастера",
+                                  "фіксовані майстри", "maestros fijos"),
+    't2e_dama_slave_mode_auto': ("automatisch", "automatic", "automatisch", "automatique", "automaticky",
+                                 "automatycznie", "automático", "automatico", "автоматически", "автоматично",
+                                 "automático"),
+    't2e_dama_masters': ("Master-Rufzeichen", "Master calls", "Master-roepnamen", "Indicatifs des maîtres",
+                         "Značky masterů", "Znaki masterów", "Indicativos dos mestres", "Nominativi dei master",
+                         "Позывные мастеров", "Позивні майстрів", "Indicativos de maestros"),
+    't2e_dama_masters_tip': (
+        "Rufzeichen mit SSID, durch Leerzeichen oder Komma getrennt; der erste ist der bevorzugte.",
+        "Calls with SSID, separated by spaces or commas; the first is preferred.",
+        "Roepnamen met SSID, gescheiden door spaties of komma's; de eerste heeft voorkeur.",
+        "Indicatifs avec SSID, séparés par espaces ou virgules ; le premier est préféré.",
+        "Značky se SSID oddělené mezerou nebo čárkou; první je preferovaný.",
+        "Znaki z SSID, oddzielone spacją lub przecinkiem; pierwszy jest preferowany.",
+        "Indicativos com SSID, separados por espaços ou vírgulas; o primeiro é o preferido.",
+        "Nominativi con SSID, separati da spazi o virgole; il primo è il preferito.",
+        "Позывные с SSID через пробел или запятую; первый — предпочтительный.",
+        "Позивні з SSID через пробіл або кому; перший — пріоритетний.",
+        "Indicativos con SSID, separados por espacios o comas; el primero es el preferido."),
+    't2e_dama_min_frames': ("Mindestzahl Frames", "Minimum frames", "Minimum aantal frames", "Trames minimum",
+                            "Minimum rámců", "Minimum ramek", "Mínimo de tramas", "Trame minime", "Минимум кадров",
+                            "Мінімум кадрів", "Mínimo de tramas"),
+    't2e_dama_min_frames_tip': (
+        "So viele DAMA-Frames muss ein Master im Zeitfenster senden. Ab Werk 3.",
+        "A master must send this many DAMA frames within the window. Default 3.",
+        "Zoveel DAMA-frames moet een master binnen het venster zenden. Standaard 3.",
+        "Nombre de trames DAMA qu'un maître doit émettre dans la fenêtre. Par défaut 3.",
+        "Tolik rámců DAMA musí master v okně vyslat. Výchozí 3.",
+        "Tyle ramek DAMA master musi wysłać w oknie. Domyślnie 3.",
+        "Um mestre tem de enviar este número de tramas DAMA na janela. Predefinição 3.",
+        "Un master deve inviare tante trame DAMA nella finestra. Predefinito 3.",
+        "Столько DAMA-кадров мастер должен передать в окне. По умолчанию 3.",
+        "Стільки DAMA-кадрів майстер має передати у вікні. Типово 3.",
+        "Un maestro debe enviar tantas tramas DAMA en la ventana. Por defecto 3."),
+    't2e_dama_window_s': ("Zeitfenster (s)", "Window (s)", "Venster (s)", "Fenêtre (s)", "Okno (s)", "Okno (s)",
+                          "Janela (s)", "Finestra (s)", "Окно (с)", "Вікно (с)", "Ventana (s)"),
+    't2e_dama_window_s_tip': (
+        "Zeitfenster für die Mindestzahl Frames. Ab Werk 60 s.", "Window for the minimum frames. Default 60 s.",
+        "Venster voor het minimum aantal frames. Standaard 60 s.", "Fenêtre pour le minimum de trames. Par défaut 60 s.",
+        "Okno pro minimum rámců. Výchozí 60 s.", "Okno dla minimum ramek. Domyślnie 60 s.",
+        "Janela para o mínimo de tramas. Predefinição 60 s.", "Finestra per le trame minime. Predefinito 60 s.",
+        "Окно для минимума кадров. По умолчанию 60 с.", "Вікно для мінімуму кадрів. Типово 60 с.",
+        "Ventana para el mínimo de tramas. Por defecto 60 s."),
+    't2e_dama_lost_s': ("Master verloren nach (s)", "Master lost after (s)", "Master verloren na (s)",
+                        "Maître perdu après (s)", "Master ztracen po (s)", "Master utracony po (s)",
+                        "Mestre perdido após (s)", "Master perso dopo (s)", "Мастер потерян через (с)",
+                        "Майстра втрачено через (с)", "Maestro perdido tras (s)"),
+    't2e_dama_lost_s_tip': (
+        "So lange kein Frame vom Master: zurück zu CSMA oder zum nächsten Master. Ab Werk 120 s.",
+        "No frame from the master for this long: back to CSMA or to the next master. Default 120 s.",
+        "Zo lang geen frame van de master: terug naar CSMA of naar de volgende master. Standaard 120 s.",
+        "Aucune trame du maître pendant ce temps : retour en CSMA ou au maître suivant. Par défaut 120 s.",
+        "Tak dlouho žádný rámec od mastera: zpět na CSMA nebo k dalšímu masteru. Výchozí 120 s.",
+        "Tak długo brak ramki od mastera: powrót do CSMA lub do następnego mastera. Domyślnie 120 s.",
+        "Sem tramas do mestre durante este tempo: volta a CSMA ou ao mestre seguinte. Predefinição 120 s.",
+        "Nessuna trama dal master per questo tempo: ritorno a CSMA o al master successivo. Predefinito 120 s.",
+        "Нет кадров от мастера столько времени: назад к CSMA или к следующему мастеру. По умолчанию 120 с.",
+        "Немає кадрів від майстра стільки часу: назад до CSMA або до наступного майстра. Типово 120 с.",
+        "Sin tramas del maestro durante este tiempo: vuelta a CSMA o al siguiente maestro. Por defecto 120 s."),
+    't2e_dama_back_s': ("Zurück zum bevorzugten nach (s)", "Back to preferred after (s)",
+                        "Terug naar voorkeur na (s)", "Retour au préféré après (s)", "Zpět k preferovanému po (s)",
+                        "Powrót do preferowanego po (s)", "Voltar ao preferido após (s)",
+                        "Ritorno al preferito dopo (s)", "Возврат к предпочтительному через (с)",
+                        "Повернення до пріоритетного через (с)", "Volver al preferido tras (s)"),
+    't2e_dama_back_s_tip': (
+        "Nach dieser Zeit wechselt PoPT zurück zu einem weiter vorn eingetragenen Master. Ab Werk 300 s.",
+        "After this time PoPT goes back to a master listed further up. Default 300 s.",
+        "Na deze tijd gaat PoPT terug naar een master die hoger in de lijst staat. Standaard 300 s.",
+        "Après ce délai, PoPT revient à un maître placé plus haut dans la liste. Par défaut 300 s.",
+        "Po této době se PoPT vrátí k masteru zapsanému výše. Výchozí 300 s.",
+        "Po tym czasie PoPT wraca do mastera wpisanego wyżej. Domyślnie 300 s.",
+        "Após este tempo o PoPT volta a um mestre mais acima na lista. Predefinição 300 s.",
+        "Dopo questo tempo PoPT torna a un master più in alto nella lista. Predefinito 300 s.",
+        "Через это время PoPT возвращается к мастеру выше по списку. По умолчанию 300 с.",
+        "Через цей час PoPT повертається до майстра вище у списку. Типово 300 с.",
+        "Tras este tiempo PoPT vuelve a un maestro situado más arriba en la lista. Por defecto 300 s."),
+    # -- DAMA master
+    't2e_dama_master': ("Als DAMA-Master arbeiten", "Work as DAMA master", "Als DAMA-master werken",
+                        "Fonctionner en maître DAMA", "Pracovat jako DAMA master", "Pracuj jako DAMA master",
+                        "Funcionar como mestre DAMA", "Funziona come master DAMA", "Работать DAMA-мастером",
+                        "Працювати DAMA-майстром", "Funcionar como maestro DAMA"),
+    't2e_dama_master_tip': (
+        "Ab Werk aus. An: PoPT bestimmt als Master, wann die Stationen auf diesem Kanal senden dürfen. Nur mit "
+        "Einverständnis der Nutzer des Kanals. Ein eingeschalteter DAMA-Slave hat Vorrang. EAX.25 ist auf dem Port "
+        "dann aus.",
+        "Off by default. On: PoPT as master decides when the stations on this channel may send. Only with the consent "
+        "of the users of the channel. A DAMA slave mode that is on wins. EAX.25 is off on the port then.",
+        "Standaard uit. Aan: PoPT bepaalt als master wanneer de stations op dit kanaal mogen zenden. Alleen met "
+        "instemming van de gebruikers van het kanaal. Een ingeschakelde DAMA-slave heeft voorrang. EAX.25 is dan uit "
+        "op de poort.",
+        "Désactivé par défaut. Activé : PoPT, en maître, décide quand les stations de ce canal peuvent émettre. "
+        "Seulement avec l'accord des utilisateurs du canal. Un mode esclave DAMA actif a priorité. EAX.25 est alors "
+        "désactivé sur le port.",
+        "Výchozí vyp. Zap: PoPT jako master určuje, kdy smějí stanice na tomto kanálu vysílat. Jen se souhlasem "
+        "uživatelů kanálu. Zapnutý DAMA slave má přednost. EAX.25 je pak na portu vypnuto.",
+        "Domyślnie wył. Wł.: PoPT jako master decyduje, kiedy stacje na tym kanale mogą nadawać. Tylko za zgodą "
+        "użytkowników kanału. Włączony DAMA slave ma pierwszeństwo. EAX.25 jest wtedy na porcie wyłączone.",
+        "Desligado por predefinição. Ligado: o PoPT, como mestre, decide quando as estações deste canal podem emitir. "
+        "Só com o consentimento dos utilizadores do canal. Um modo escravo DAMA ligado tem prioridade. O EAX.25 fica "
+        "então desligado na porta.",
+        "Spento per default. Acceso: PoPT come master decide quando le stazioni di questo canale possono trasmettere. "
+        "Solo con il consenso degli utenti del canale. Un DAMA slave attivo ha la precedenza. EAX.25 è allora spento "
+        "sulla porta.",
+        "По умолчанию выкл. Вкл: PoPT как мастер решает, когда станциям этого канала можно передавать. Только с "
+        "согласия пользователей канала. Включённый DAMA-ведомый имеет приоритет. EAX.25 на порту тогда выключен.",
+        "Типово вимк. Увімк: PoPT як майстер вирішує, коли станціям цього каналу можна передавати. Лише за згодою "
+        "користувачів каналу. Увімкнений DAMA-ведений має пріоритет. EAX.25 на порту тоді вимкнено.",
+        "Apagado por defecto. Encendido: PoPT, como maestro, decide cuándo pueden emitir las estaciones de este canal. "
+        "Solo con el consentimiento de los usuarios del canal. Un modo esclavo DAMA activo tiene prioridad. EAX.25 "
+        "queda entonces apagado en el puerto."),
+    't2e_dama_master_on': (
+        "DAMA-Master an: PoPT steuert den Kanal. EAX.25 ist auf diesem Port aus.",
+        "DAMA master on: PoPT controls the channel. EAX.25 is off on this port.",
+        "DAMA-master aan: PoPT stuurt het kanaal. EAX.25 is uit op deze poort.",
+        "Maître DAMA actif : PoPT pilote le canal. EAX.25 est désactivé sur ce port.",
+        "DAMA master zap: PoPT řídí kanál. EAX.25 je na tomto portu vypnuto.",
+        "DAMA master wł.: PoPT steruje kanałem. EAX.25 jest na tym porcie wyłączone.",
+        "Mestre DAMA ligado: o PoPT controla o canal. O EAX.25 está desligado nesta porta.",
+        "Master DAMA acceso: PoPT controlla il canale. EAX.25 è spento su questa porta.",
+        "DAMA-мастер вкл: PoPT управляет каналом. EAX.25 на этом порту выключен.",
+        "DAMA-майстер увімк: PoPT керує каналом. EAX.25 на цьому порту вимкнено.",
+        "Maestro DAMA activo: PoPT controla el canal. EAX.25 está apagado en este puerto."),
+    't2e_dama_master_slave_wins': (
+        "DAMA-Master wirkt nicht: der DAMA-Slave-Modus ist an und hat Vorrang.",
+        "DAMA master has no effect: the DAMA slave mode is on and wins.",
+        "DAMA-master werkt niet: de DAMA-slavemodus staat aan en heeft voorrang.",
+        "Le maître DAMA est sans effet : le mode esclave DAMA est actif et a priorité.",
+        "DAMA master nepůsobí: režim DAMA slave je zapnutý a má přednost.",
+        "DAMA master nie działa: tryb DAMA slave jest włączony i ma pierwszeństwo.",
+        "O mestre DAMA não tem efeito: o modo escravo DAMA está ligado e tem prioridade.",
+        "Il master DAMA non ha effetto: la modalità DAMA slave è attiva e ha la precedenza.",
+        "DAMA-мастер не действует: режим DAMA-ведомого включён и имеет приоритет.",
+        "DAMA-майстер не діє: режим DAMA-веденого увімкнено, він має пріоритет.",
+        "El maestro DAMA no tiene efecto: el modo esclavo DAMA está activo y tiene prioridad."),
+    't2e_dama_tout_s': ("Pause nach Poll (s)", "Pause after poll (s)", "Pauze na poll (s)",
+                        "Pause après interrogation (s)", "Pauza po výzvě (s)", "Przerwa po odpytaniu (s)",
+                        "Pausa após sondagem (s)", "Pausa dopo il poll (s)", "Пауза после опроса (с)",
+                        "Пауза після опитування (с)", "Pausa tras sondeo (s)"),
+    't2e_dama_tout_s_tip': (
+        "Stille nach einem Poll, bevor der nächste Nutzer dran ist. Ab Werk 1 s.",
+        "Silence after a poll before the next user. Default 1 s.",
+        "Stilte na een poll voordat de volgende gebruiker aan de beurt is. Standaard 1 s.",
+        "Silence après une interrogation avant l'utilisateur suivant. Par défaut 1 s.",
+        "Ticho po výzvě, než přijde na řadu další uživatel. Výchozí 1 s.",
+        "Cisza po odpytaniu przed kolejnym użytkownikiem. Domyślnie 1 s.",
+        "Silêncio após uma sondagem antes do utilizador seguinte. Predefinição 1 s.",
+        "Silenzio dopo un poll prima dell'utente successivo. Predefinito 1 s.",
+        "Тишина после опроса перед следующим пользователем. По умолчанию 1 с.",
+        "Тиша після опитування перед наступним користувачем. Типово 1 с.",
+        "Silencio tras un sondeo antes del siguiente usuario. Por defecto 1 s."),
+    't2e_dama_max_prio': ("Längster Poll-Abstand (s)", "Longest poll interval (s)", "Langste poll-interval (s)",
+                          "Intervalle d'interrogation max (s)", "Nejdelší interval výzev (s)",
+                          "Najdłuższy odstęp odpytań (s)", "Intervalo de sondagem máximo (s)",
+                          "Intervallo di poll massimo (s)", "Наибольший интервал опроса (с)",
+                          "Найбільший інтервал опитування (с)", "Intervalo de sondeo máximo (s)"),
+    't2e_dama_max_prio_tip': (
+        "Längster Abstand zwischen zwei Polls eines Nutzers ohne Daten. Ab Werk 15 s.",
+        "Longest interval between two polls of a user without data. Default 15 s.",
+        "Langste tijd tussen twee polls van een gebruiker zonder data. Standaard 15 s.",
+        "Intervalle maximal entre deux interrogations d'un utilisateur sans données. Par défaut 15 s.",
+        "Nejdelší interval mezi dvěma výzvami uživatele bez dat. Výchozí 15 s.",
+        "Najdłuższy odstęp między dwoma odpytaniami użytkownika bez danych. Domyślnie 15 s.",
+        "Intervalo máximo entre duas sondagens de um utilizador sem dados. Predefinição 15 s.",
+        "Intervallo massimo tra due poll di un utente senza dati. Predefinito 15 s.",
+        "Наибольший интервал между опросами пользователя без данных. По умолчанию 15 с.",
+        "Найбільший інтервал між опитуваннями користувача без даних. Типово 15 с.",
+        "Intervalo máximo entre dos sondeos de un usuario sin datos. Por defecto 15 s."),
+    't2e_dama_idle_after_s': ("Ruhend nach (s)", "Idle after (s)", "Inactief na (s)", "Inactif après (s)",
+                              "Nečinný po (s)", "Bezczynny po (s)", "Inativo após (s)", "Inattivo dopo (s)",
+                              "Неактивен через (с)", "Неактивний через (с)", "Inactivo tras (s)"),
+    't2e_dama_idle_after_s_tip': (
+        "So lange keine Daten in beide Richtungen: der Nutzer gilt als ruhend. Ab Werk 600 s.",
+        "No data both ways for this long: the user counts as idle. Default 600 s.",
+        "Zo lang geen data in beide richtingen: de gebruiker geldt als inactief. Standaard 600 s.",
+        "Aucune donnée dans les deux sens pendant ce temps : l'utilisateur est inactif. Par défaut 600 s.",
+        "Tak dlouho žádná data oběma směry: uživatel je nečinný. Výchozí 600 s.",
+        "Tak długo brak danych w obu kierunkach: użytkownik jest bezczynny. Domyślnie 600 s.",
+        "Sem dados nos dois sentidos durante este tempo: o utilizador fica inativo. Predefinição 600 s.",
+        "Nessun dato in entrambe le direzioni per questo tempo: l'utente è inattivo. Predefinito 600 s.",
+        "Нет данных в обе стороны столько времени: пользователь считается неактивным. По умолчанию 600 с.",
+        "Немає даних в обидва боки стільки часу: користувач вважається неактивним. Типово 600 с.",
+        "Sin datos en ambos sentidos durante este tiempo: el usuario queda inactivo. Por defecto 600 s."),
+    't2e_dama_idle_poll_s': ("Poll-Abstand ruhend (s)", "Poll interval idle (s)", "Poll-interval inactief (s)",
+                             "Interrogation si inactif (s)", "Interval výzev nečinných (s)",
+                             "Odstęp odpytań bezczynnych (s)", "Intervalo de sondagem inativo (s)",
+                             "Intervallo di poll inattivo (s)", "Интервал опроса неактивных (с)",
+                             "Інтервал опитування неактивних (с)", "Intervalo de sondeo inactivo (s)"),
+    't2e_dama_idle_poll_s_tip': (
+        "Ruhende Nutzer werden nur so oft gepollt. Ab Werk 60 s.",
+        "Idle users are polled only this often. Default 60 s.",
+        "Inactieve gebruikers worden slechts zo vaak gepolld. Standaard 60 s.",
+        "Les utilisateurs inactifs ne sont interrogés qu'à cet intervalle. Par défaut 60 s.",
+        "Nečinní uživatelé dostávají výzvu jen takto často. Výchozí 60 s.",
+        "Bezczynni użytkownicy są odpytywani tylko tak często. Domyślnie 60 s.",
+        "Os utilizadores inativos só são sondados com este intervalo. Predefinição 60 s.",
+        "Gli utenti inattivi sono interrogati solo con questo intervallo. Predefinito 60 s.",
+        "Неактивных пользователей опрашивают только с этим интервалом. По умолчанию 60 с.",
+        "Неактивних користувачів опитують лише з цим інтервалом. Типово 60 с.",
+        "Los usuarios inactivos solo se sondean con este intervalo. Por defecto 60 s."),
+    't2e_dama_pause_every_s': ("Connect-Pause alle (s)", "Connect pause every (s)", "Connect-pauze elke (s)",
+                               "Pause de connexion toutes les (s)", "Pauza pro spojení každých (s)",
+                               "Przerwa na połączenia co (s)", "Pausa para ligações a cada (s)",
+                               "Pausa per connessioni ogni (s)", "Пауза для соединений каждые (с)",
+                               "Пауза для з’єднань кожні (с)", "Pausa para conexiones cada (s)"),
+    't2e_dama_pause_every_s_tip': (
+        "So oft eine stille Pause für neue Verbindungen. 0 = keine. Ab Werk 30 s.",
+        "This often a silent pause for new connects. 0 = none. Default 30 s.",
+        "Zo vaak een stille pauze voor nieuwe verbindingen. 0 = geen. Standaard 30 s.",
+        "À cet intervalle, une pause silencieuse pour de nouvelles connexions. 0 = aucune. Par défaut 30 s.",
+        "Takto často tichá pauza pro nová spojení. 0 = žádná. Výchozí 30 s.",
+        "Tak często cicha przerwa na nowe połączenia. 0 = brak. Domyślnie 30 s.",
+        "Com este intervalo, uma pausa silenciosa para novas ligações. 0 = nenhuma. Predefinição 30 s.",
+        "Con questo intervallo una pausa silenziosa per nuove connessioni. 0 = nessuna. Predefinito 30 s.",
+        "С этим интервалом тихая пауза для новых соединений. 0 = нет. По умолчанию 30 с.",
+        "З цим інтервалом тиха пауза для нових з’єднань. 0 = немає. Типово 30 с.",
+        "Con este intervalo, una pausa silenciosa para nuevas conexiones. 0 = ninguna. Por defecto 30 s."),
+    't2e_dama_n2': ("Polls ohne Antwort", "Polls without answer", "Polls zonder antwoord",
+                    "Interrogations sans réponse", "Výzvy bez odpovědi", "Odpytania bez odpowiedzi",
+                    "Sondagens sem resposta", "Poll senza risposta", "Опросы без ответа",
+                    "Опитування без відповіді", "Sondeos sin respuesta"),
+    't2e_dama_n2_tip': (
+        "So viele Polls ohne Antwort, dann wird die Verbindung getrennt. Ab Werk 10.",
+        "This many polls without an answer, then the link is dropped. Default 10.",
+        "Zoveel polls zonder antwoord, dan wordt de verbinding verbroken. Standaard 10.",
+        "Après autant d'interrogations sans réponse, la liaison est coupée. Par défaut 10.",
+        "Tolik výzev bez odpovědi, pak se spojení ukončí. Výchozí 10.",
+        "Tyle odpytań bez odpowiedzi, potem połączenie jest rozłączane. Domyślnie 10.",
+        "Após tantas sondagens sem resposta, a ligação é cortada. Predefinição 10.",
+        "Dopo tanti poll senza risposta il collegamento viene chiuso. Predefinito 10.",
+        "После стольких опросов без ответа соединение разрывается. По умолчанию 10.",
+        "Після стількох опитувань без відповіді з’єднання розривається. Типово 10.",
+        "Tras tantos sondeos sin respuesta, se corta el enlace. Por defecto 10."),
+    't2e_dama_max_poll_violations': ("Senden ohne Poll: trennen nach", "Sending unpolled: drop after",
+                                     "Zenden zonder poll: verbreken na", "Émission non sollicitée : couper après",
+                                     "Vysílání bez výzvy: odpojit po", "Nadawanie bez odpytania: rozłącz po",
+                                     "Emissão sem sondagem: cortar após", "Trasmissione senza poll: chiudi dopo",
+                                     "Передача без опроса: разрыв после", "Передавання без опитування: розрив після",
+                                     "Emisión sin sondeo: cortar tras"),
+    't2e_dama_max_poll_violations_tip': (
+        "Nutzer, die ohne Poll senden, nach so vielen Verstößen trennen. 0 = nur zählen (ab Werk).",
+        "Drop users that send without a poll after this many violations. 0 = only count (default).",
+        "Gebruikers die zonder poll zenden na zoveel overtredingen verbreken. 0 = alleen tellen (standaard).",
+        "Couper les utilisateurs qui émettent sans interrogation après autant d'infractions. 0 = compter seulement "
+        "(défaut).",
+        "Uživatele vysílající bez výzvy odpojit po tolika porušeních. 0 = jen počítat (výchozí).",
+        "Rozłączaj użytkowników nadających bez odpytania po tylu naruszeniach. 0 = tylko licz (domyślnie).",
+        "Cortar utilizadores que emitem sem sondagem após tantas infrações. 0 = só contar (predefinição).",
+        "Chiudere gli utenti che trasmettono senza poll dopo tante violazioni. 0 = solo contare (predefinito).",
+        "Отключать пользователей, передающих без опроса, после стольких нарушений. 0 = только считать (по "
+        "умолчанию).",
+        "Відключати користувачів, що передають без опитування, після стількох порушень. 0 = лише рахувати (типово).",
+        "Cortar a los usuarios que emiten sin sondeo tras tantas infracciones. 0 = solo contar (por defecto)."),
+    't2e_dama_mc_rotation': ("Eine Verbindung je Station und Runde", "One link per station and round",
+                             "Eén verbinding per station en ronde", "Une liaison par station et par tour",
+                             "Jedno spojení na stanici a kolo", "Jedno połączenie na stację i rundę",
+                             "Uma ligação por estação e ronda", "Un collegamento per stazione e giro",
+                             "Одно соединение на станцию за круг", "Одне з’єднання на станцію за коло",
+                             "Un enlace por estación y ronda"),
+    't2e_dama_mc_rotation_tip': (
+        "Hat eine Station mehrere Verbindungen, kommt je Runde nur eine dran. Ab Werk an.",
+        "If a station has several links, only one gets a turn per round. On by default.",
+        "Heeft een station meerdere verbindingen, dan komt er per ronde maar één aan de beurt. Standaard aan.",
+        "Si une station a plusieurs liaisons, une seule passe par tour. Activé par défaut.",
+        "Má-li stanice více spojení, přijde v každém kole na řadu jen jedno. Výchozí zapnuto.",
+        "Gdy stacja ma kilka połączeń, w każdej rundzie obsługiwane jest tylko jedno. Domyślnie włączone.",
+        "Se uma estação tiver várias ligações, só uma é atendida por ronda. Ligado por predefinição.",
+        "Se una stazione ha più collegamenti, solo uno viene servito per giro. Attivo per default.",
+        "Если у станции несколько соединений, за круг обслуживается только одно. По умолчанию вкл.",
+        "Якщо станція має кілька з’єднань, за коло обслуговується лише одне. Типово увімк.",
+        "Si una estación tiene varios enlaces, solo uno tiene turno por ronda. Activado por defecto."),
+    # -- errors
+    't2e_err_float': ("Bitte eine Zahl eingeben.", "Please enter a number.", "Voer een getal in.",
+                      "Veuillez saisir un nombre.", "Zadejte číslo.", "Wpisz liczbę.", "Introduza um número.",
+                      "Inserire un numero.", "Введите число.", "Введіть число.", "Introduzca un número."),
+    't2e_err_call': ("Ungültiges Rufzeichen: {}", "Invalid call: {}", "Ongeldige roepnaam: {}",
+                     "Indicatif invalide : {}", "Neplatná značka: {}", "Nieprawidłowy znak: {}",
+                     "Indicativo inválido: {}", "Nominativo non valido: {}", "Неверный позывной: {}",
+                     "Неправильний позивний: {}", "Indicativo no válido: {}"),
+}
+for _key, _texts in _PROTO.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
 
 
 def _build() -> dict:

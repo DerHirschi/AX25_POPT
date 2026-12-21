@@ -145,21 +145,26 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     ports = dict(ports or {})
     calls = set()
     node_calls = set()
+    mcast_calls = set()
     for call, cfg in stations.items():
         typ = (cfg or {}).get('stat_parm_cli', '')
-        if typ == 'MCAST':
-            continue
         call = checks.clean_call(call)
-        if call and call != 'NOCALL':
-            calls.add(call)
-            if typ == 'NODE':
-                node_calls.add(call)
+        if not call or call == 'NOCALL':
+            continue
+        if typ == 'MCAST':
+            # the MCAST server station is not an own station (no_station, station_no_port, beacons),
+            # but it exists: a port that names it is fine (wz_ck_port_unknown_call)
+            mcast_calls.add(call)
+            continue
+        calls.add(call)
+        if typ == 'NODE':
+            node_calls.add(call)
     out = []
     if not calls:
         out.append(Finding(LEVEL_ERROR, 'wz_ck_no_station', (), FIX_SETTINGS, 'station'))
     if not ports:
         out.append(Finding(LEVEL_ERROR, 'wz_ck_no_port', (), FIX_PORT, 'port'))
-    port_findings, on_port = _check_ports(ports, calls, node_calls)
+    port_findings, on_port = _check_ports(ports, calls | mcast_calls, node_calls)
     if ports:
         for call in sorted(calls - on_port):
             out.append(Finding(LEVEL_WARN, 'wz_ck_station_no_port', (call,), FIX_SETTINGS, 'station'))

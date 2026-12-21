@@ -798,6 +798,9 @@ Neu:
   seit 2025 auskommentierte Punkt „FWD Starten“ (Reverse-Forward im aktuellen Kanal) kommt nicht zurück: Den
   Reverse startet PoPT bei verbundenen Partnern selbst.
 Fixes:
+- Einrichtung & Assistenten › Prüfung: Ein Port mit der MCAST-Server-Station meldete „nennt Station …, die es
+  nicht (mehr) gibt“, obwohl die Station existiert. MCAST-Stationen zählen jetzt bei der Port-Prüfung als
+  vorhanden; als eigene Station (z. B. „Station an keinem Port“) zählen sie weiter nicht.
 - Gesamtsystem-Schema, Digipeater: Der Kasten „DIGI“ und seine Leitung wurden nur bei L3-Digi-Verkehr (verwaltet)
   aktiv, bei L2-Digi (Frame nur wiederholen) blieben beide dunkel. Jetzt leuchten sie auch, wenn der Port in den
   letzten 10 s Frames wiederholt hat, und zwar nur die Leitung zum Port des Verkehrs. „aktiv“ zeigt bei L2 die
@@ -819,6 +822,19 @@ Fixes:
   - Meldet sich die Gegenstation ab, endet ein Monitor-Abo, Log-Stream oder CLI-ESC, das nur mit Login erlaubt
     war; schon gesammelte Pakete werden verworfen. Kann das Recht dabei nicht geprüft werden, endet es auch.
   - Endet die Verbindung, wird nichts Gesammeltes mehr gesendet.
+- Digipeater, ACHTUNG, Funkverhalten geändert: Ist der L3-Digi an und kommen Frames einer Verbindung, die nicht über
+  ihn aufgebaut wurde (z. B. nach dem Umschalten von L2 auf L3 oder einem Neustart von PoPT), wiederholt er sie
+  jetzt wie der L2-Digi. Bisher verwarf er sie, und die laufende Verbindung hing, bis beide Seiten aufgaben.
+- Digipeater: Ein Stationsrufzeichen mit SSID (z. B. MD2DIG-7) als Digi wurde nie gefunden; die Frames gingen
+  ohne Meldung nicht weiter. Die SSID eines solchen Rufzeichens ist keine Portnummer: Mit der Regel „SSID =
+  Port“ sendet es auf dem Empfangsport (wie ein Alias).
+- Digipeater (L3) auf AXIP: Die Weiterverbindung suchte die AXIP-Adresse des eigenen Digi-Rufzeichens statt die
+  des nächsten Sprungs und scheiterte mit „No AXIP Address“. Jetzt wird die Adresse des nächsten Digis bzw. des
+  Ziels genommen.
+- Digipeater (L3): Beide Seiten bekamen Kanal 11, im Log stand bei jedem Connect ein ERROR („same channel 11 …
+  now 12“). Jetzt vergibt der Connection-Manager beide Kanäle.
+- Digipeater (L3): Ein Digi-Rufzeichen ohne eigenen Stationseintrag wird nicht mehr abgelehnt; seine Verbindungen
+  nutzen Paketlänge und MaxFrame des Ports (einmal eine INFO-Zeile im Log).
 - Digipeater (verwaltet): Über das eigene Rufzeichen (auch mit SSID) kam kein Connect mehr zustande. Im Log stand
   „No Station Config for <Ziel>“ und „NewDigiConn failed: ConnectionError“, der Rufende bekam keine Antwort.
   Ursache: Keine der beiden Verbindungen des Digis endet bei einer PoPT-Station, und nur der Routing-Digi und
@@ -895,12 +911,24 @@ Fixes:
 - Port-Einstellungen, Geräte-Werte jetzt einstellbar (jeweils mit Erklärung als Tooltip, ab Werk ändert sich
   nichts):
   - Typen KISS-TCP, KISS seriell, AGWPE-TCP, AX25-Kernel und Direwolf: „Gerät neu öffnen“ (parm_dev_reconnect)
-    und „Längste Pause (s)“ (parm_dev_backoff_max, 1-3600, Werte über 30 ändern nichts). Die Pause ist nur
+    und „Längste Pause (s)“ (parm_dev_backoff_max, 1-30 s wie die Stufen des Wiederanlaufs). Die Pause ist nur
     bearbeitbar, wenn „Gerät neu öffnen“ an ist. Multi-Port-Slaves haben die Felder nicht, ihr Master öffnet neu.
+    Ein früher gespeicherter Wert über 30 wirkt wie 30 und bleibt stehen, bis er im Fenster geändert wird.
   - Typ KISS seriell: „Leitungen setzen“ (parm_serial_apply_lines) neben DTR/RTS/XON-XOFF.
   - SMACK (parm_kiss_smack) bleibt im KISS-Fenster des Ports und hat dort jetzt einen Tooltip.
   Alle vier Werte stehen auch im Konfigurationsschema (Gruppen Serielle Schnittstelle, KISS und neu Gerät).
   Unveränderte Werte schreibt das Fenster nicht neu; ein Port wird ohne Änderung byte-gleich gespeichert.
+- Port-Einstellungen, neuer Rahmen „EAX.25 / DAMA“ bei allen Funkports (nicht Telnet, TNC2-EMU, Mesh), ab Werk
+  ändert sich nichts:
+  - Immer sichtbar: EAX.25-Modus (nie / nur wenn Gegenstelle / bevorzugt / nur EAX), DAMA-Slave (aus / feste
+    Master / automatisch), Master-Rufzeichen und „Als DAMA-Master arbeiten“. Unter dem Schalter steht, ob der
+    Master wirkt (ein eingeschalteter DAMA-Slave hat Vorrang) und dass EAX.25 dann aus ist.
+  - Hinter „Expertenwerte zeigen“: MaxFrame EAX, SABME-Versuche, Bei DM sofort SABM, längster I-Frame-Block,
+    XID senden, die Erkennungswerte des DAMA-Slaves und die Poll-Werte des DAMA-Masters. Ist ein Feinwert nicht
+    ab Werk, ist der Bereich beim Öffnen schon aufgeklappt.
+  - Jedes Feld hat einen Tooltip; Texte in allen 11 Sprachen. Grenzen wie im Treiber; Fehler nennen das Feld.
+  - Alle 21 Werte stehen im Konfigurationsschema (neue Gruppen EAX.25, DAMA-Slave, DAMA-Master).
+  - Der längste I-Frame-Block (parm_eax_burst_max_s) hat jetzt eine Obergrenze von 120 s (vorher keine).
 - Ports KISS-TCP, KISS seriell, AGWPE und AX25-Kernel: Fällt das Gerät aus (TNC/Soundmodem beendet die
   TCP-Verbindung, USB-Adapter gezogen, Schnittstelle weg), öffnet PoPT es selbst wieder. Wartezeit zwischen den
   Versuchen 1, 2, 5, 10, dann 30 s (parm_dev_backoff_max), ohne Begrenzung der Versuche. Abschalten:

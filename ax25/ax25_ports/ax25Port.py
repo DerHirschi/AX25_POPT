@@ -692,6 +692,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         return blocked
 
     @staticmethod
+    def _digi_station_of(digi_conf: dict, alias_of: dict, call) -> str:
+        """ digi_cfg key for a via call: the station call as it is (the station settings save digi_cfg under the
+            full call, with SSID: R35 B1, before never found), else the call without SSID (its SSID picks the port
+            with the rule 'ssid'), else an alias (D5). '' if none. """
+        if call.call_str in digi_conf:
+            return str(call.call_str)
+        if call.call in digi_conf:
+            return str(call.call)
+        return str(alias_of.get(call.call_str, '') or '')
+
+    @staticmethod
     def _digi_alias_map(digi_conf: dict) -> dict:
         """ D5: digi_cfg 'digi_alias' -> {alias call_str: station call}; an alias matches exactly (with SSID) """
         res = {}
@@ -849,16 +860,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
         alias_of = AX25Port._digi_alias_map(digi_conf)
         for call in ax25_frame.via_calls:
-            station = call.call if call.call in digi_conf else alias_of.get(call.call_str, '')
+            station = AX25Port._digi_station_of(digi_conf, alias_of, call)
             if not station:
                 continue
             tmp_cfg = dict(digi_conf.get(station, {}))
             if not tmp_cfg.get('digi_enabled', False):
                 continue
+            # the links of the digi borrow the config of this station (R25A SOLL-1, R35 b)
+            tmp_cfg['digi_station'] = station
             if station != call.call:
-                # alias (D5): its SSID is no port number - the rule 'ssid' sends on the receiving port;
-                # the alias has no station config, its links borrow the station's (R25A SOLL-1)
-                tmp_cfg['digi_station'] = station
+                # alias (D5) or a station call with SSID (R35 B1): that SSID is no port number - the rule 'ssid'
+                # sends on the receiving port
                 if tx_port_rule(tmp_cfg) == 'ssid':
                     tmp_cfg['tx_port_rule'] = 'rx'
             # if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
@@ -868,7 +880,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     return True
                 if AX25Port._digi_ui_dupe(self, ax25_frame, tmp_cfg):
                     return True
-                if tmp_cfg.get('managed_digi', False):
+                if tmp_cfg.get('managed_digi', False) and (
+                        uid in self._digi_connections or ax25_frame.ctl_byte.flag in ('SABM', 'SABME', 'UI')):
+                    # R35 (a): a frame of a link the L3 digi did not set up (no SABM through us: running since
+                    # before a switch L2 -> L3 or a restart) is repeated like the L2 digi does, not dropped
                     if uid not in self._digi_connections.keys():
                         if AX25Port._digi_blocked(self, ax25_frame):
                             return True
@@ -2134,7 +2149,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def _backoff_max(self) -> float:
         try:
-            return min(3600.0, max(1.0, float(self._port_cfg.get('parm_dev_backoff_max', RECONNECT_BACKOFF_S[-1]))))
+            from ax25.ax25_ports.port_limits import PORT_LIMITS
+            low, high = PORT_LIMITS['parm_dev_backoff_max']
+            return min(float(high), max(float(low), float(self._port_cfg.get('parm_dev_backoff_max',
+                                                                              RECONNECT_BACKOFF_S[-1]))))
         except (TypeError, ValueError):
             return float(RECONNECT_BACKOFF_S[-1])
 
