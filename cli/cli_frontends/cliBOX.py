@@ -4,10 +4,11 @@ from datetime import datetime
 from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
 from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
-from bbs.bbs_constant import GET_MSG_STRUC, EOM
+from bbs.bbs_constant import GET_MSG_STRUC
 from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
 from bbs.bbs_status import format_cli as format_status_cli
+from bbs.bbs_submit import end_of_text, split_address
 from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
@@ -18,7 +19,6 @@ from cli.cli_help.registry import CliCmd
 from cli.cli_main import login_pw as lp
 from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
-from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import zeilenumbruch, find_eol
 
 
@@ -602,14 +602,12 @@ class BoxCLI(DefaultCLI):
                 if msg_lines:
                     line += eol
 
-                for eom in EOM:
-                    if line == eom:
-                        eom_found = True
+                # '/EX' in any case and Ctrl-Z end the text like in FBB/OpenBCM; the text before is kept
+                eom_found, keep = end_of_text(line)
+                msg += keep
                 if eom_found:
                     self._send_msg_state = 2
                     break
-                else:
-                    msg += line
 
             self._input = eol.join(msg_lines)
             self._out_msg.update(dict(msg=msg))
@@ -620,26 +618,21 @@ class BoxCLI(DefaultCLI):
             # Send it / Save it
             # print(self._out_msg)
             # Save usw
-            mid = self._bbs.new_msg(self._out_msg)
-            if not mid:
-                logger.error(self._logTag + "_s8: no mid")
-                BBS_LOG.error(self._logTag + "_s8: no mid")
+            # one way for prompt and web (webmail N1): text check, store, forward
+            res = self._bbs.submit_prepared(self._out_msg, sync=True)
+            if not res['ok']:
+                logger.error(self._logTag + f"_s8: {res['text_key']} mid {res['mid']}")
+                BBS_LOG.error(self._logTag + f"_s8: {res['text_key']} mid {res['mid']}")
                 self._out_msg = GET_MSG_STRUC()
                 self._send_msg_state = 0
                 self.change_cli_state(1)
-                self.send_output("\r # Error !! Please contact Sysop !!\r\r" + self.get_ts_prompt(), env_vars=False)
+                if res['text_key'] in ('bbs_err_store', 'bbs_err_fwd'):
+                    text = "\r # Error !! Please contact Sysop !!\r\r"
+                else:
+                    text = '\r # ' + self._getTabStr_CLI(res['text_key']).format(*res['args']) + '\r\r'
+                self.send_output(text + self.get_ts_prompt(), env_vars=False)
                 return
-
-            ret = self._bbs.add_cli_msg_to_fwd_by_id(mid)
-            if ret is None:
-                logger.error(self._logTag + "_s8: ret is None")
-                BBS_LOG.error(self._logTag + "_s8: ret is None")
-                self._out_msg = GET_MSG_STRUC()
-                self._send_msg_state = 0
-                self.change_cli_state(1)
-                self.send_output("\r # Error !! Please contact Sysop !!\r\r" + self.get_ts_prompt(), env_vars=False)
-                return
-            bid, fwd_bbs_list = ret
+            bid, fwd_bbs_list = res['bid'], res['fwd_bbs']
             # Ok. Nachricht an Adresse MD2SAW @ wird geforwardet
             # ueber: MD2BOX MD2SAW  Mid: 24221-MD2BBS  Bytes: 5
             if fwd_bbs_list:
@@ -1274,60 +1267,35 @@ class BoxCLI(DefaultCLI):
         if not self._user_db:
             logger.error(self._logTag + "_cmd_box_sp: User-DB available")
             return "\r # Error: No User-DB available !\r\r"
-        #print(self._parameter)
-        # 'SP CALL @ BBS' arrives as several parameters: join them (B7)
-        parameter: str  = ''.join(self._parameter)
-        to_address      = parameter.replace(' ', '').split('@')
-        call            = to_address[0].upper()
-        try:
-            bbs_addr  = to_address[1].upper()
-            bbs_call  = bbs_addr.split('.')[0].upper()
-        except IndexError:
-            bbs_addr = ''
-            bbs_call = ''
-
-        if not validate_ax25Call(call):
-            return f"\r # Error: Invalid Call > {call} !\r\r"
-        if bbs_call and not validate_ax25Call(bbs_call):
-            return f"\r # Error: Invalid BBS-Call > {bbs_call} !\r\r"
-
+        # 'SP CALL @ BBS' arrives as several parameters: join them (B7). Check and routing: bbs.check_address,
+        # the same way the BBS web sends (webmail N1)
+        call, bbs_addr = split_address(''.join(self._parameter))
+        res = self._bbs.check_address('P', call, bbs_addr)
+        if not res['ok']:
+            return self._send_addr_error(res)
         self._input   = b''
         self._out_msg = GET_MSG_STRUC()
         self._out_msg.update(dict(
             message_type=   'P',
             sender=         str(self._to_call),
             sender_bbs=     str(self._bbs_address),
-            receiver=       str(call),
-            recipient_bbs=  str(bbs_addr),
+            receiver=       str(res['receiver']),
+            recipient_bbs=  str(res['recipient_bbs']),
         ))
-        user_db_address = self._user_db.get_PRmail(call)
-        if user_db_address and '@' in user_db_address:
-            if self._bbs_call in user_db_address:
-                # Local
-                self.change_cli_state(8)
-                ret = self._getTabStr_CLI('box_cmd_sp_local').format(user_db_address, call)
-                return ret
-            userdb_bbs_add = user_db_address.split('@')[1]
-            self._out_msg.update(dict(recipient_bbs=userdb_bbs_add))
-            self.change_cli_state(8)
-            ret  = self._getTabStr_CLI('box_cmd_sp_routing_to').format(userdb_bbs_add, call)
-            return ret
-        userdb_bbs_add = self._user_db.get_PRmail(bbs_call)
-        if '@' in userdb_bbs_add:
-            userdb_bbs_add = userdb_bbs_add.split('@')[1]
-        if userdb_bbs_add:
-            self.change_cli_state(8)
-            ret  = self._getTabStr_CLI('box_cmd_sp_routing_to').format(f"{call}@{userdb_bbs_add}", call)
-            self._out_msg.update(dict(recipient_bbs=userdb_bbs_add))
-            return ret
-        if bbs_addr and not '.' in bbs_addr:
-            ret = self._getTabStr_CLI('box_error_invalid_dist').format(bbs_addr)
-            self._out_msg = GET_MSG_STRUC()
-            return ret
-        # Local
         self.change_cli_state(8)
-        ret = self._getTabStr_CLI('box_cmd_sp_local').format(call)
-        return ret
+        return self._getTabStr_CLI(res['text_key']).format(*res['args'])
+
+    def _send_addr_error(self, res: dict) -> str:
+        """ the prompt's old wording for a refused address """
+        key, args = res['text_key'], res['args']
+        if key == 'bbs_err_invalid_call':
+            return f"\r # Error: Invalid Call > {args[0]} !\r\r"
+        if key == 'bbs_err_invalid_bbs_call':
+            return f"\r # Error: Invalid BBS-Call > {args[0]} !\r\r"
+        if key == 'box_error_invalid_dist':
+            self._out_msg = GET_MSG_STRUC()
+            return self._getTabStr_CLI(key).format(*args)
+        return '\r # ' + self._getTabStr_CLI(key).format(*args) + ' !\r\r'
 
     def _cmd_box_sb(self):
         self._decode_param()
@@ -1339,42 +1307,22 @@ class BoxCLI(DefaultCLI):
             logger.error(self._logTag + "_cmd_box_sb: No BBS available")
             return "\r # Error: No Mail-Box available !\r\r"
 
-        # 'SP CALL @ BBS' arrives as several parameters: join them (B7)
-        parameter: str  = ''.join(self._parameter)
-        to_address      = parameter.replace(' ', '').split('@')
-        call            = to_address[0].upper()
-        try:
-            bbs_addr  = to_address[1].upper()
-            bbs_call  = bbs_addr.split('.')[0].upper()
-        except IndexError:
-            bbs_addr = ''
-            bbs_call = ''
-
-        if not validate_ax25Call(call):
-            return f"\r # Error: Invalid Call > {call} !\r\r"
-        if bbs_call and not validate_ax25Call(bbs_call):
-            return f"\r # Error: Invalid BBS-Call > {bbs_call} !\r\r"
-
+        # 'SB TOPIC @ DIST' arrives as several parameters: join them (B7); check: bbs.check_address (webmail N1)
+        call, bbs_addr = split_address(''.join(self._parameter))
+        res = self._bbs.check_address('B', call, bbs_addr)
+        if not res['ok']:
+            return self._send_addr_error(res)
         self._input   = b''
         self._out_msg = GET_MSG_STRUC()
         self._out_msg.update(dict(
             message_type=   'B',
             sender=         str(self._to_call),
             sender_bbs=     str(self._bbs_address),
-            receiver=       str(call),
-            recipient_bbs=  str(bbs_addr),
+            receiver=       str(res['receiver']),
+            recipient_bbs=  str(res['recipient_bbs']),
         ))
-
-        # Local
         self.change_cli_state(8)
-        bbs_cfg = self._bbs.get_pms_cfg()
-        local_theme = bbs_cfg.get('local_theme', [])
-        local_dist  = bbs_cfg.get('local_dist',  [])
-        if any((not bbs_addr, bbs_addr in local_dist, call in local_theme)):
-            ret = self._getTabStr_CLI('box_cmd_sp_local').format(call)
-        else:
-            ret  = self._getTabStr_CLI('box_cmd_sp_routing_to').format(bbs_addr, call)
-        return ret
+        return self._getTabStr_CLI(res['text_key']).format(*res['args'])
 
     def _cmd_box_sr(self):
         bbs = self._port_handler.get_bbs()

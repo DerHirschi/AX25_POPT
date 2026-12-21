@@ -3,6 +3,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import unittest
 from unittest.mock import MagicMock
 
+from bbs import bbs_submit as submit
 from bbs.bbs_fnc import reply_subject
 from cli_fake import make_cli
 
@@ -19,6 +20,9 @@ def _box():
     c._bbs.get_pms_cfg.return_value = {'local_theme': [], 'local_dist': []}
     c._user_db = MagicMock()
     c._user_db.get_PRmail.return_value = ''
+    # SP/SB check through the BBS (webmail N1, bbs/bbs_submit.py): the real rules, not a mock
+    c._bbs.check_address.side_effect = lambda typ, call, at='': submit.check_address(
+        typ, call, at, 'MD1BBS', c._user_db, [], [])
     return c, sent
 
 
@@ -67,6 +71,20 @@ class TestSendAddress(unittest.TestCase):
         out = self._send('sb', ['TEST', '@', 'EU'])
         self.assertEqual(('TEST', 'EU'), (out['receiver'], out['recipient_bbs']))
 
+    def test_sp_routes_by_user_db(self):
+        # webmail N1: the prompt routes through bbs.check_address like before (PR mail address of the user DB)
+        c, _ = _box()
+        c._user_db.get_PRmail.side_effect = lambda call: {'MD4FAR': 'MD4FAR@MD5BBS.#ABC.DEU.EU'}.get(call, '')
+        c._parameter = [b'MD4FAR']
+        text = c._cmd_box_sp()
+        self.assertEqual(('P', 'MD5BBS.#ABC.DEU.EU'), (c._out_msg['message_type'], c._out_msg['recipient_bbs']))
+        self.assertEqual(c._getTabStr_CLI('box_cmd_sp_routing_to').format('MD5BBS.#ABC.DEU.EU', 'MD4FAR'), text)
+
+    def test_sp_invalid_call_old_wording(self):
+        c, _ = _box()
+        c._parameter = [b'MD!X']
+        self.assertEqual("\r # Error: Invalid Call > MD!X !\r\r", c._cmd_box_sp())
+
     def test_sp_without_address(self):
         c, _ = _box()
         c._parameter = []
@@ -98,6 +116,39 @@ class TestReplySubject(unittest.TestCase):
         self.assertEqual('Re: x', reply_subject('x'))
         self.assertEqual('RE: x', reply_subject('RE: x'))
         self.assertEqual('Re: \xe4', reply_subject(b'\xe4'))
+
+
+class TestPromptEndMarks(unittest.TestCase):
+    """ DEV-Koordination 21.12.: at the prompt '/EX' in any case and Ctrl-Z end the text like FBB/OpenBCM;
+        nothing typed is refused or lost """
+    def _send(self, *chunks):
+        c, _ = _box()
+        got = []
+        c._bbs.submit_prepared.side_effect = lambda m, **kw: got.append(dict(m)) or dict(
+            ok=False, mid=0, text_key='bbs_err_store', args=())
+        c._out_msg.update(dict(message_type='P', receiver='MD4FAR', subject='S'))
+        c._send_msg_state = 1
+        c._input = b''
+        for chunk in chunks:
+            c._raw_input = chunk
+            c._s8()
+        return c, got
+
+    def test_ends(self):
+        for chunks, msg in (((b'one\rtwo\r/EX\r',), b'one\rtwo\r'),
+                            ((b'one\r', b'/ex\r'), b'one\r'),
+                            ((b'one\r', b' /Ex \r'), b'one\r'),
+                            ((b'one\r\n/eX\r\n',), b'one\r\n'),
+                            ((b'one\rtw\x1a\r',), b'one\rtw'),
+                            ((b'one\r\x1a\r',), b'one\r'),
+                            ((b'one\rtwo\x1a',), b'one\rtwo')):
+            _c, got = self._send(*chunks)
+            self.assertEqual([m['msg'] for m in got], [msg], chunks)
+
+    def test_no_end_yet(self):
+        c, got = self._send(b'one\r/EXIT\r', b'/EX')
+        self.assertEqual((got, c._send_msg_state), ([], 1))
+        self.assertEqual(c._out_msg['msg'], b'one\r/EXIT\r/EX')
 
 
 if __name__ == '__main__':
