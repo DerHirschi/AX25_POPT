@@ -21,6 +21,7 @@ flags in FWD Q Tab
 SW  = (BBS is already receiving MSG fm other BBS) Try again on next connect. Still connected
 S=  = Send (BBS is already receiving MSG fm other BBS) Try again on next connect.
 """
+import logging
 import threading
 import time
 from datetime import datetime
@@ -42,6 +43,7 @@ from cfg.cfg_fnc import init_bbs_dir
 from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
 from fnc.str_fnc import format_number, find_eol, get_strTab
@@ -110,6 +112,8 @@ class BBS:
         self._fwd_alarm_state       = None # last state sent to the FWD icon (None: unknown)
         self._web_pn_q              = []   # (call, event, info) from the BBS-Web thread (web_notify)
         self._web_pn_lock           = threading.Lock()
+        self._sys_pn_q              = []   # (call, topic, text) from any thread (queue_system_pn)
+        self._sys_pn_lock           = threading.Lock()
         # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
@@ -314,6 +318,7 @@ class BBS:
         """ 2 Sec. called fm PortInit Loop """
         self._prune_dead_fwd_conns()
         self._web_pn_task()
+        self._sys_pn_task()
         self._l4_hint_task()
         self._mail_beacon_task()
         self._mail_beacon_rx_task()
@@ -767,6 +772,62 @@ class BBS:
         mid = self.new_msg(out_msg)
         self.add_local_msg_to_fwd_by_id(mid=mid)
         BBS_LOG.info(self._logTag + f'System PN to {call}: {topic} (MID {mid})')
+        return mid
+
+    #############################################
+    # Local system PN from any thread (notify target PR-Mail, DEV-Plan-Headless R31)
+    SYS_PN_Q_MAX = 50
+
+    def queue_system_pn(self, call: str, topic: str, text: str) -> bool:
+        """ Thread safe: queues a local P mail to `call`, written by main_cron (2 s). Delivered on this
+            box only: never forwarded, no redirect to the home BBS of `call`. False when the queue is
+            full or `call` is no call. Never raises. """
+        try:
+            call = str(call or '').strip().upper()
+            if not call or not call.replace('-', '').isalnum() or len(call) > 9:
+                log_throttled(BBS_LOG, logging.WARNING, 'sys_pn_call', self._logTag + 'System PN: no valid call, dropped')
+                return False
+            with self._sys_pn_lock:
+                if len(self._sys_pn_q) >= self.SYS_PN_Q_MAX:
+                    log_throttled(BBS_LOG, logging.WARNING, 'sys_pn_full', self._logTag + 'System PN queue full, PN dropped')
+                    return False
+                self._sys_pn_q.append((call, str(topic or ''), str(text or '')))
+            return True
+        except Exception as ex:
+            logger.error(self._logTag + f'queue_system_pn: {ex!r}')
+            return False
+
+    def _sys_pn_task(self):
+        if not getattr(self, '_sys_pn_q', None):
+            return
+        with self._sys_pn_lock:
+            todo, self._sys_pn_q[:] = list(self._sys_pn_q), []
+        for call, topic, text in todo:
+            try:
+                self._deliver_local_pn(call.split('-')[0], topic, text)
+            except Exception as ex:
+                log_throttled(BBS_LOG, logging.ERROR, 'sys_pn_write', self._logTag + f'System PN to {call}: {ex!r}')
+
+    def _deliver_local_pn(self, call: str, topic: str, text: str):
+        """ Like send_user_pn, but stored in this box only (the local branch of add_local_msg_to_fwd_by_id
+            without the home BBS redirect and without the CC list). """
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(
+            message_type    = 'P',
+            sender          = str(self._pms_cfg.get('user', '')),
+            sender_bbs      = str(self._own_bbs_address),
+            receiver        = call,
+            recipient_bbs   = '',
+            subject         = topic[:79],
+            msg             = text.encode('UTF-8', 'ignore').replace(LF, CR),
+            flag            = 'S+'
+        ))
+        mid = self.new_msg(out_msg)
+        msg_fm_db = self._db.bbs_get_msg_fm_outTab_by_mid(mid)
+        if not msg_fm_db:
+            raise ValueError(f'MID {mid} not in the out table')
+        self._db.bbs_insert_msg_fm_fwd(msg_struc=build_msg_header(msg_fm_db, self._own_bbs_address))
+        BBS_LOG.info(self._logTag + f'Local system PN to {call}: {topic[:79]} (MID {mid})')
         return mid
 
     #############################################
