@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | stable (tables in use since 2.127.15, lobby since 2.127.54); table part content DEV-Games (GAMES>DOKU-1/-2), lobby part content DEV-Plan-Automation (PLAN-AUTOMATION>DOKU-2), text DEV-Doku |
-| Version | no version field in the dialogue – document 2026-12-22 (`integration/2026-12-21-r38`, VER 2.127.54) |
+| Status | stable (tables in use since 2.127.15, lobby since 2.127.55); table part content DEV-Games (GAMES>DOKU-1/-2), lobby part content DEV-Plan-Automation (PLAN-AUTOMATION>DOKU-2), text DEV-Doku |
+| Version | no version field in the dialogue – document 2026-12-22 (`integration/2026-12-21-r38`, VER 2.127.55) |
 | Owner | DEV-Games (tables, games); DEV-Plan-Automation (lobby, invitation) |
 | Code | `games/game_manager.py` (`GameManager`, singleton `GAME_MANAGER`: tables, seats, spectators, time limits, resume), `games/game_base.py` (output `Out`, `timeout`, `DRAW`), `games/game_poker.py`, `game_chess.py`, `game_checkers.py`, `game_mill.py`, `game_connect4.py`, `game_battleship.py`, `game_mastermind.py`, `game_tictactoe.py`, `games/lobby.py` (`Lobby`: lobby, lobby chat, invitations, opt-in), `cli/cli_commands/cli_cmd_game.py` (`CliCmdGame`, CLI state 20 = table, 21 = lobby; hooks to UserDB, BBS and CLI), `cli/cli_main/cliMain.py` (state 21 registered), help `data/help/de|en/game.txt`. The package `games/` imports nothing from PoPT; the CLI passes lines in and gets text back |
 | Layer | text dialogue over an existing connection to the PoPT CLI (AX.25 I frames PID 0xF0, NET/ROM L4, Telnet); no own frames, no UI frames, no beacons |
@@ -97,7 +97,7 @@ Input follows 2.1 (one line = one command, case does not matter). Commands in th
 
 From the command state (1) also: `GAME INV <call> <game>`, `GAME ACC [nr]`, `GAME DEC [nr]`,
 `GAME OPTIN [ON|PN|OFF]`. From a table (state 20) `''text` writes to the lobby chat; a single `'text` stays at
-the table.
+the table. From a table an invitation goes only with `//GAME INV <call> <game>` and only at the own waiting table.
 
 Output:
 
@@ -318,7 +318,7 @@ UserDB).
 
 - 2.127.15: game system `GAME` with 8 games, replaces the old poker dialogue (old texts removed).
 - 2.127.x: board after the opponent's or computer's move, `AUTO`.
-- 2.127.54 (R38): lobby, invitation, opt-in. Steps L1 lobby, picture, `WHO`, `QUIET`, table commands; L2 chat and
+- 2.127.55 (R38): lobby, invitation, opt-in. Steps L1 lobby, picture, `WHO`, `QUIET`, table commands; L2 chat and
   `''` from the table; L3 invitation in the lobby with reservation; L4 online via `offer_notice` and opt-in;
   L5 PN invitation. With the conditions of DEV-Games: no invitation to players, command block only on the first
   visit, `offer_notice` result checked.
