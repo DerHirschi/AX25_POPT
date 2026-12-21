@@ -4,7 +4,8 @@ Converse wizard window (DEV-Wizard W15): 'Settings > Converse assistant ...' in 
 Builds the run from POPT_CFG (converse settings, ports, node call) and shows it in a WizardWindow over the
 main window. Finish calls core.wizard.converse_wizard.apply with the running converse
 (popt_handler.get_loConverse()), which reloads its settings. Host links only go on when ticked in the
-preview (radio rule). Only one converse wizard at a time.
+preview (radio rule). The optional own converse call (station type CONV) comes from the
+station list. Only one converse wizard at a time.
 """
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -52,7 +53,8 @@ def open_converse_wizard(main_gui):
         except Exception:
             return False
     wizard = converse_wizard.build(POPT_CFG.get_converse_cfg(), POPT_CFG.get_port_CFGs(), node_call(),
-                                   l4_available, settings_open=_settings_open_fnc(main_gui))
+                                   l4_available, settings_open=_settings_open_fnc(main_gui),
+                                   stations=POPT_CFG.get_stat_CFGs())
     run = WizardRun(wizard, ctx={'converse': conv})
 
     def on_close(_run):

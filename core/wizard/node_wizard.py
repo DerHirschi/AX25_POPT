@@ -44,8 +44,9 @@ def profile_key(routing: dict) -> str:
     return PROFILE_KEEP
 
 
-def suggest_call(stations: dict) -> str:
-    """ Own call with SSID 5 (or the next free SSID), from the first user (sysop) station. """
+def suggest_call(stations: dict, ssid: int = NODE_SSID) -> str:
+    """ Own call with SSID ssid (or the next free SSID), from the first user (sysop) station.
+    Also used for the CONV station of W15. """
     from cfg.constant import CLI_TYP_SYSOP
     taken = {checks.clean_call(c) for c in (stations or {})}
     users = sorted(checks.clean_call(c) for c, cfg in (stations or {}).items()
@@ -53,8 +54,8 @@ def suggest_call(stations: dict) -> str:
     base = (users or sorted(taken) or [''])[0].split('-')[0]
     if not base:
         return ''
-    for ssid in list(range(NODE_SSID, 16)) + list(range(1, NODE_SSID)):
-        call = f'{base}-{ssid}'
+    for nr in list(range(ssid, 16)) + list(range(1, ssid)):
+        call = f'{base}-{nr}'
         if call not in taken:
             return call
     return ''
@@ -198,12 +199,13 @@ def notes(state: dict, routing: dict = None, settings_open=None) -> list:
     return ret
 
 
-def new_station(call: str) -> dict:
+def new_station(call: str, cli: str = '') -> dict:
+    """ A new station with CLI type cli (default NODE); W15 uses it for the CONV station. """
     from cfg.constant import CLI_TYP_NODE
     from cfg.default_config import getNew_station_cfg
     cfg = getNew_station_cfg()
     cfg['stat_parm_Call'] = call
-    cfg['stat_parm_cli'] = CLI_TYP_NODE
+    cfg['stat_parm_cli'] = cli or CLI_TYP_NODE
     return cfg
 
 
