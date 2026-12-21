@@ -20,8 +20,8 @@ from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, 
 NOW_SLACK_S = 120.0
 # port types that go on the air (radio); every other or unknown type counts as an IP/virtual port (safe side:
 # the monthly report shows no IP ports, KOORDINATION B-0322). Names as in ax25/ax25_ports AX25DeviceTAB.
-RADIO_PORT_TYPES = frozenset(('KISSSER', 'KISSTCP', '6PACK', 'AX25KERNEL', 'AGWPE-TCP', 'TNC-EMU-TCP-SRV',
-                              'TNC-EMU-TCP-CL', 'MESHTASTIC', 'MESHCORE'))
+# TNC-EMU-TCP-SRV/-CL are IP (DEV-AX25, Re STATISTIK>AX25-5)
+RADIO_PORT_TYPES = frozenset(('KISSSER', 'KISSTCP', '6PACK', 'AX25KERNEL', 'AGWPE-TCP', 'MESHTASTIC', 'MESHCORE'))
 KIND_RADIO, KIND_IP = 'radio', 'ip'
 FRAME_TYPES = ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', 'FRMR')
 # PortStatistic row layout (SELECT *), see sql_db/sql_str.py

@@ -179,8 +179,9 @@ Tabelle port_kinds (öffentlich, Ansicht „Ports im Vergleich“): Zeilen Funk 
 IP/virtuell, Spalten Ports, Frames, Connects ein/aus, Stationen gehört. Die
 Summenzeile gilt für alle Ports; eine Station, die auf beiden Seiten gehört
 wurde, zählt dort einmal. Funk sind die Porttypen in RADIO_PORT_TYPES (KISSSER,
-KISSTCP, 6PACK, AX25KERNEL, AGWPE-TCP, TNC-EMU-TCP-SRV/-CL, MESHTASTIC, MESHCORE).
-Jeder andere oder unbekannte Typ gilt als IP/virtuell, ebenso ein Connect
+KISSTCP, 6PACK, AX25KERNEL, AGWPE-TCP, MESHTASTIC, MESHCORE; abgestimmt mit
+DEV-AX25). Jeder andere oder unbekannte Typ (auch TNC-EMU-TCP-SRV/-CL) gilt
+als IP/virtuell, ebenso ein Connect
 ohne oder mit unbekanntem Port. Für den Monatsbericht (Plan-Headless §3)
 werden nur Funkports gezeigt.
 

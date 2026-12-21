@@ -205,10 +205,10 @@ class TestPortKinds(unittest.TestCase):
         self.assertEqual(tab.total, ['', 3, 15, 3, 2, 3])            # MD2BBB on both sides counts once
 
     def test_kind_of_port_types(self):
-        for typ in ('KISSSER', 'kisstcp', '6PACK', 'AX25KERNEL', 'MESHTASTIC'):
+        for typ in ('KISSSER', 'kisstcp', '6PACK', 'AX25KERNEL', 'AGWPE-TCP', 'MESHTASTIC', 'MESHCORE'):
             self.cfgs[0]['parm_PortTyp'] = typ
             self.assertEqual(self.prov.port_kind(0), 'radio', typ)
-        for typ in ('AXIP', 'TELNET', 'TNC2-EMU', 'INTERN', '', 'NEWTYPE'):
+        for typ in ('AXIP', 'TELNET', 'TNC2-EMU', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL', 'INTERN', '', 'NEWTYPE'):
             self.cfgs[0]['parm_PortTyp'] = typ
             self.assertEqual(self.prov.port_kind(0), 'ip', typ)
         self.assertEqual(self.prov.port_kind(9), 'ip')                 # unknown port: safe side
