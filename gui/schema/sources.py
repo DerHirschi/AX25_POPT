@@ -31,6 +31,8 @@ PATH_TOKEN = {'digi': 'digi', 'axip': 'security', 'telnet': 'security', 'netrom'
 SLOW_S = 0.05               # a source slower than this in the Tk thread is skipped for a while
 SKIP_TICKS = 5              # ticks (2 s each) a slow source is skipped
 STALE_S = 10.0              # a background source busy for longer: its last value is no longer shown
+DIGI_HOLD_S = 10.0          # L2 digi (frame only repeated): box and line stay lit this long after a repeat
+DIGI_WINDOW_S = 60.0        # L2 repeated frames and the mode of a port are counted over this window
 
 
 def _log_warning(text: str):
@@ -84,6 +86,10 @@ class Background:
             self._warned = False
 
 
+def _as_count(value) -> Optional[int]:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
 def _safe(fnc: Callable, *args):
     try:
         return fnc(*args)
@@ -105,6 +111,7 @@ class SchemaSources:
         self._mono = mono
         self._skip = {}             # source -> ticks it is still skipped
         self._last = {}             # source -> its last value
+        self._digi_hist = {}        # port id -> {'tx': [(mono, frames tx)], 'l2': mono, 'l3': mono} (L2 digi activity)
         self._conns_bg = Background('conns', self._conns, start=start)
         self._converse_bg = Background('converse', self._converse, start=start)     # takes the partner lock
 
@@ -130,19 +137,20 @@ class SchemaSources:
         timed = self._timed
         sec = timed('security', self._security, sec_snap) or (None, None)
         ports_raw = timed('port_objects', self._port_objects) or {}
+        digi = timed('digi', self._digi, ports_raw)
         stat = timed('port_stat', self._port_stat)
         ts = getattr(stat, 'ts', None) if stat is not None else None
         engine = _safe(lambda: core.get_routing_engine())
         return {
             'ts': float(ts) if isinstance(ts, (int, float)) else self._clock(),
             'host': timed('host', self._host, engine),
-            'ports': timed('ports', self._ports, ports_raw, stat),
+            'ports': timed('ports', self._ports, ports_raw, stat, digi),
             'conns': self._conns_bg.get(),          # core lock (user_rows): never in the Tk thread
             'router': timed('router', self._router, engine),
             'security': sec[0],
             'security_state': sec[1],
             'local': timed('local', self._local, engine),
-            'digi': timed('digi', self._digi, ports_raw),
+            'digi': digi,
             'rx_echo': timed('rx_echo', self._rx_echo),
             'telnet': None,
             'mcast': timed('mcast', self._mcast),
@@ -175,19 +183,20 @@ class SchemaSources:
         return {'call': call, 'running': True, 'uptime': uptime}
 
     @staticmethod
-    def _ports(ports: dict, stat) -> list:
+    def _ports(ports: dict, stat, digi: Optional[dict] = None) -> list:
         counters = {}
         if stat is not None:
             counters = dict((getattr(stat, 'state', None) or {}).get('ports') or {})
         out = []
         for pid in sorted(ports, key=str):
             port = ports[pid]
-            digi = _safe(port.digi_snapshot) if hasattr(port, 'digi_snapshot') else None
+            dport = ((digi or {}).get('ports') or {}).get(pid) or {}
             cnt = counters.get(str(pid)) or {}
             out.append({'id': pid, 'typ': str(getattr(port, 'port_typ', '') or ''),
                         'name': str(getattr(port, 'portname', '') or ''),
                         'running': bool(getattr(port, 'device_is_running', False)),
-                        'digi': bool(digi and digi.get('active')),
+                        'digi': bool(dport),                            # digi traffic in the last minute
+                        'digi_active': bool(dport.get('active')),        # ... and now (L3 link or recent L2)
                         'rx_bytes': cnt.get('rx_bytes'), 'tx_bytes': cnt.get('tx_bytes')})
         return out
 
@@ -221,14 +230,55 @@ class SchemaSources:
                      if getattr(s, 'is_local_link', False) and getattr(s, 'cli_uplink', False))
         return {'stations': len(stations), 'open': opened}
 
-    @staticmethod
-    def _digi(ports: dict) -> Optional[dict]:
-        snaps = [_safe(p.digi_snapshot) for p in ports.values() if hasattr(p, 'digi_snapshot')]
-        snaps = [s for s in snaps if isinstance(s, dict)]
+    def _digi(self, ports: dict) -> Optional[dict]:
+        """digi_snapshot() of the ports (DEV-AX25). L3 (managed digi): its links ('active', 'routes'). L2 (frame
+        only repeated, H bit): the port counts every frame sent from its digi buffer (frames['tx']); the
+        managed digi's own links do not go through that buffer. From the counter: repeated frames of the last
+        DIGI_WINDOW_S, lit for DIGI_HOLD_S after a repeat, and the mode of each port (L2, L3, L2+L3)."""
+        now = self._mono()
+        snaps = {pid: _safe(p.digi_snapshot) for pid, p in ports.items() if hasattr(p, 'digi_snapshot')}
+        snaps = {pid: s for pid, s in snaps.items() if isinstance(s, dict)}
         if not snaps:
             return None
-        return {'active': sum(int(s.get('active') or 0) for s in snaps),
-                'routes': [r for s in snaps for r in s.get('routes') or ()]}
+        out_ports = {}
+        for pid, s in snaps.items():
+            h = self._digi_hist.setdefault(pid, {'tx': [], 'l2': None, 'l3': None})
+            tx = _as_count(((s.get('frames') or {}).get('tx')))
+            hist = h['tx']
+            if tx is not None:
+                if hist and tx < hist[-1][1]:
+                    hist.clear()                        # port restarted: counter from 0
+                if hist and tx > hist[-1][1]:
+                    h['l2'] = now
+                hist.append((now, tx))
+                while len(hist) > 1 and hist[1][0] <= now - DIGI_WINDOW_S:
+                    hist.pop(0)
+            l3 = int(s.get('active') or 0)
+            if l3:
+                h['l3'] = now
+            l2_min = hist[-1][1] - hist[0][1] if len(hist) > 1 else 0
+            recent_l2 = h['l2'] is not None and now - h['l2'] <= DIGI_HOLD_S
+            mode = '+'.join(k for k, t in (('L2', h['l2']), ('L3', h['l3']))
+                            if t is not None and now - t <= DIGI_WINDOW_S)
+            if mode:
+                out_ports[pid] = {'mode': mode, 'l2_min': l2_min, 'l3': l3, 'active': bool(l3 or recent_l2)}
+        for pid in list(self._digi_hist):
+            if pid not in snaps:
+                del self._digi_hist[pid]
+        return {'active': sum(int(s.get('active') or 0) for s in snaps.values()),
+                'routes': [r for s in snaps.values() for r in s.get('routes') or ()],
+                'l2_min': sum(p['l2_min'] for p in out_ports.values()),
+                'l2_active': any(p['active'] and p['l2_min'] for p in out_ports.values()),
+                'ports': out_ports, 'cfg_mode': self._digi_cfg_mode()}
+
+    def _digi_cfg_mode(self) -> str:
+        """Mode of the enabled digi stations: 'L3' (managed), 'L2' (simple), 'L2+L3', '' none (from the config)."""
+        cfg = _call(self._cfg, 'get_digi_CFG') if self._cfg is not None else None
+        kinds = set()
+        for station in (cfg or {}).values() if isinstance(cfg, dict) else ():
+            if isinstance(station, dict) and station.get('digi_enabled'):
+                kinds.add('L3' if station.get('managed_digi', True) else 'L2')
+        return '+'.join(sorted(kinds))
 
     def _rx_echo(self) -> Optional[dict]:
         """RX-Echo rules as they run (PortManager.rx_echo: rx_echo[dst].rx_ports[src] = calls), copied - the

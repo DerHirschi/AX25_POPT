@@ -49,6 +49,24 @@ K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
 
 
+
+_MINIMAL_CFG_LOGGED = set()
+
+
+def _minimal_digi_stat_cfg(call: str) -> dict:
+    """ R35 (b): a digi call with a digi_cfg entry but no station config: its links get a minimal config (no CLI,
+        PacLen/MaxFrame 0 = the port's AX.25 parameters) instead of a refusal. INFO once per call. {} if call is no
+        enabled digi. """
+    call = str(call or '')
+    for key in (call, call.split('-')[0]):
+        if key and POPT_CFG.get_digi_is_enabled(key):
+            if key not in _MINIMAL_CFG_LOGGED:
+                _MINIMAL_CFG_LOGGED.add(key)
+                logger.info(f"Digi {key}: no station config, its links use the AX.25 parameters of the port")
+            return dict(getNew_station_cfg(), stat_parm_Call=key)
+    return {}
+
+
 class AX25Conn:
     app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
     modulo = 8      # 8 or 128 (EAX.25, set when SABME/UA establish the link); class default for light subclasses
@@ -301,6 +319,9 @@ class AX25Conn:
                 stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_alias_of)
                 if not stat_cfg:
                     stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_alias_of.split('-')[0])
+            if not stat_cfg and self._stat_cfg_fallback:
+                stat_cfg = _minimal_digi_stat_cfg(self._stat_cfg_fallback)
+                self._stat_cfg_borrowed = self._stat_cfg_borrowed or bool(stat_cfg)
             if not stat_cfg:
                 logger.error(f"No Station Config for {self.my_call_str}")
                 raise ConnectionError

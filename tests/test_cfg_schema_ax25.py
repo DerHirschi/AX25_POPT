@@ -6,10 +6,16 @@ limits are those of port_limits / port_group (one source), the group normalizer 
 import cli  # noqa: F401  (import order: avoids circular imports)
 import unittest
 
-from ax25.ax25_ports import port_group as pg
+from ax25.ax25_l3.eax_config import EAX_LIMITS
+from ax25.ax25_ports import dama_master, dama_slave, port_group as pg
 from ax25.ax25_ports.port_limits import PORT_LIMITS
 from cfg.default_config import getNew_port_cfg
 from cfg.schema import ax25 as area
+
+
+# R35: EAX.25 / DAMA limits live in their driver modules (one source)
+DRIVER_LIMITS = {key: (low, high) for key, (_d, low, high) in EAX_LIMITS.items()}
+DRIVER_LIMITS.update({'parm_' + key: rng for mod in (dama_slave, dama_master) for key, rng in mod.RANGES.items()})
 
 
 def default_of(path):
@@ -23,6 +29,8 @@ def fits(entry, value):
         return isinstance(value, bool)
     if typ in ('int', 'port_id'):
         return isinstance(value, int) and not isinstance(value, bool) and (not rng or rng[0] <= value <= rng[1])
+    if typ == 'float':      # R35: EAX/DAMA times
+        return isinstance(value, float) and (not rng or rng[0] <= value <= rng[1])
     if typ == 'choice':
         return value in [c for c, _l in entry['choices']]
     if typ == 'list':
@@ -45,8 +53,8 @@ class TestAx25Schema(unittest.TestCase):
     def test_limits_from_their_modules(self):
         for entry in area.ENTRIES:
             key = entry['path'].rsplit('.', 1)[1]
-            if entry['path'].startswith('port_cfgs.') and entry['type'] == 'int':
-                self.assertEqual(entry['range'], PORT_LIMITS[key])
+            if entry['path'].startswith('port_cfgs.') and entry['type'] in ('int', 'float'):
+                self.assertEqual(entry['range'], DRIVER_LIMITS.get(key) or PORT_LIMITS[key])
             if key in pg.GROUP_LIMITS:
                 self.assertEqual(entry['range'], pg.GROUP_LIMITS[key])
         described = {e['path'].rsplit('.', 1)[1] for e in area.ENTRIES}
