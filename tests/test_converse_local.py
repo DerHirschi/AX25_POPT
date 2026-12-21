@@ -123,6 +123,21 @@ class TestFrontend(_Base):
         self.assertNotIn('h9', self.lc._langs)
         self.assertNotIn('h9', self.lc._bridges)
 
+    def test_bridge_refuses_a_blocked_station(self):
+        """ L12 for bridges (KOORDINATION, security fix): blocked -> refused, fail-closed on errors """
+        got = []
+        with patch('UserDB.rights_manager.is_blocked', side_effect=lambda c: c.upper().startswith('MD7')):
+            with self.assertLogs(level='WARNING') as log:
+                self.assertFalse(self.lc.bridge_login('b1', 'MD7BAD-2', got.append, bridge='web'))
+            self.assertIn('MD7BAD-2', '\n'.join(log.output))
+            self.assertTrue(self.lc.bridge_login('b2', 'MD5OK', got.append, bridge='web'))
+        self.assertNotIn('b1', self.lc._bridges)
+        self.assertNotIn('md7bad', [r['call'].lower() for r in self.lc.user_rows()])
+        with patch('UserDB.rights_manager.is_blocked', side_effect=RuntimeError('db gone')):
+            with self.assertLogs(level='ERROR'):
+                self.assertFalse(self.lc.bridge_login('b3', 'MD5NEW', got.append, bridge='web'))
+        self.assertNotIn('b3', self.lc._bridges)
+
     def test_refused_login_keeps_previous_cli(self):
         from ax25.ax25_l3.ax25Connection import AX25Conn
         conn, sent = make_conn(3, 'MD1AAA-9')
