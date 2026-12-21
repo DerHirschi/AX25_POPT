@@ -40,8 +40,9 @@ from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRA
 from bbs.bbs_mail_import import get_mail_import
 from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
-from bbs.bbs_status import BBSStatus
+from bbs.bbs_status import BBSStatus, ACTIVE_STATES, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
+from bbs import bbs_cfg_check
 from cfg.cfg_fnc import init_bbs_dir
 from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
@@ -2987,6 +2988,50 @@ class BBS:
         if not self._pms_cfg:
             self._pms_cfg = POPT_CFG.get_BBS_cfg()
         return dict(self._pms_cfg)
+
+    _APPLY_LOCK = threading.Lock()
+
+    def apply_cfg(self, cfg: dict) -> tuple:
+        """ One save path for GUI, CLI, Web, wizard (BS1b). -> (ok, errors, pending).
+            Errors (bbs/bbs_cfg_check.check_all): nothing set, nothing saved. Else the config is set and saved, and
+            the BBS reinits; pending=True while a forward session runs (the reinit waits for its end). """
+        with self._APPLY_LOCK:
+            ok, errors, _warnings, new = bbs_cfg_check.prepare(cfg, POPT_CFG)
+            if not ok:
+                return False, errors, False
+            POPT_CFG.set_BBS_cfg(new)
+            self.set_pms_cfg()
+            POPT_CFG.request_save()
+            return True, [], bool(self._fwd_connections)
+
+    PARTNER_STATE = {ST_ERROR: 'error', ST_BLOCKED: 'blocked', ST_OFF: 'pms'}
+
+    def get_partner_states(self) -> dict:
+        """ {call: dict(state, mode, next_try, last_ok, last_err, queued_pn, queued_bl)} for the partner tab, any
+            thread; from the status overview (memory only, cached 1 s). state: connected / waiting / error /
+            blocked (sysop) / off (no connect and no reverse forward) / pms (forward off). """
+        try:
+            snap = self.get_status_snapshot()
+        except RuntimeError:            # a queue changed while it was read: the last overview
+            snap = getattr(self, '_status_snap', None) or {'partners': []}
+        sessions = {c.get_dest_bbs_call(): c for c in list(self._fwd_connections)}
+        ret = {}
+        for part in snap.get('partners', []):
+            call = part['call']
+            cfg = self._fwd_cfg.get(call) or {}
+            if part['state'] in ACTIVE_STATES:
+                state = 'connected'
+            elif part['state'] in self.PARTNER_STATE:
+                state = self.PARTNER_STATE[part['state']]
+            elif cfg.get('noConnect', False) and not cfg.get('reverseFWD', False):
+                state = 'off'
+            else:
+                state = 'waiting'
+            conn = sessions.get(call)
+            ret[call] = dict(state=state, mode=str(getattr(conn, '_mode', '') or '') if conn else '',
+                             next_try=part.get('next_ts'), last_ok=part.get('last_ts') if part.get('last_ok') else None,
+                             last_err=part.get('reason', ''), queued_pn=part['q_pn'], queued_bl=part['q_bl'])
+        return ret
 
     def set_pms_cfg(self):
         self._pms_cfg_hasChanged = True
