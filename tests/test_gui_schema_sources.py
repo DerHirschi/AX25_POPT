@@ -216,7 +216,7 @@ class TestRows(unittest.TestCase):
     def test_map_path(self):
         self.assertEqual(src.map_path(['port:3', 'axip']), ['port:3', 'security', 'host', 'cli'])
         self.assertEqual(src.map_path(['local']), ['local'])
-        self.assertEqual(src.map_path(['port:1', 'unknown', 'host']), ['port:1', 'host', 'cli'])
+        self.assertEqual(src.map_path(['port:1', 'unknown', 'host']), ['port:1', 'host'])     # served by the host
         self.assertEqual(src.map_path([]), [])
 
 

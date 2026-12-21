@@ -660,6 +660,10 @@ def path_of(row: dict, ports: list, nodes: Dict[str, SchemaNode]) -> List[str]:
     kind = str(row.get('kind', ''))
     uid = str(row.get('uid', ''))
     end = 'bbs' if row.get('bbs') else 'cli'
+    if row.get('routing_link'):
+        end = 'router'                  # link setup / neighbour: the router's line, no CLI user (R34)
+    elif not row.get('bbs') and (row.get('outgoing') or row.get('terminal')):
+        end = ''                        # sysop terminal, outgoing without a user: served by the host itself
     if uid.startswith('LL'):
         path = ['host', 'local']
     elif kind == 'l4':
@@ -676,7 +680,7 @@ def path_of(row: dict, ports: list, nodes: Dict[str, SchemaNode]) -> List[str]:
             path = [start, 'security', 'host', 'router' if row.get('link') else end]
         else:
             path = [start, 'host', 'router' if row.get('link') else end]
-    return [n for n in path if n in nodes]
+    return [n for n in path if n and n in nodes]
 
 
 def _conns(view: SchemaView, rows: Optional[list], ports: list, tr):
@@ -684,13 +688,30 @@ def _conns(view: SchemaView, rows: Optional[list], ports: list, tr):
     if rows is None:
         cli.state, cli.lines = NODATA, [tr('sy_no_data')]
         return
+    users = 0
     for row in rows:
         path = path_of(row, ports, view.nodes)
         warnings = [e.sec_text for e in view.path_edges(path) if e.sec_alarm == 'alert' and e.sec_text]
         view.conns.append(SchemaConn(row, path, warnings))
-    users = sum(1 for c in view.conns if c.path and c.path[-1] == 'cli')
+        # only users at the CLI / node count (R34 user report: link setups and forwards counted as users)
+        users += is_cli_user(row, path)
     cli.lines = [f"{tr('sy_users')} {users}"]
     cli.state = ACTIVE if users else OK
+    edge = view.edge('host', 'cli')     # the box is active only together with its line
+    if edge is not None:
+        if users and edge.state == OK:
+            edge.state = ACTIVE
+        elif not users and edge.state == ACTIVE:
+            edge.state = OK
+
+
+def is_cli_user(row: dict, path: List[str]) -> bool:
+    """a session at the CLI / node: path ends at 'cli'; never a routing link, forward, digi, sysop terminal
+    or outgoing connection without a user"""
+    if not path or path[-1] != 'cli':
+        return False
+    return not (row.get('routing_link') or row.get('bbs') or row.get('digi') or row.get('terminal')
+                or row.get('outgoing'))
 
 
 def _header(view: SchemaView):

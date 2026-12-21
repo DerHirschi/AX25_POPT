@@ -461,6 +461,16 @@ class PRPAuthHandler:
         self.admin_sig.set_rx_key(None)
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGOUT, tx_flag=False, data=b'', prio=True)
         logger.info(f"PRP Auth: logout confirmed ({self._prp_root.uid})")
+        # R34: subscriptions that needed the login (remote monitor, log stream, CLI-ESC) end with it
+        try:
+            self._state_manager.drop_unallowed()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'prp_logout_drop',
+                          f"PRP Auth: ending subscriptions after logout failed, all switched off: {ex!r}")
+            own = getattr(self._state_manager, 'own', None)
+            for key in ('gui_rem_mon', 'cli_rem_mon', 'cli_esc', 'log_stream'):
+                if isinstance(own, dict) and key in own:
+                    own[key] = False
 
     def _finalize_logout(self):
         """Client: Logout abgeschlossen"""

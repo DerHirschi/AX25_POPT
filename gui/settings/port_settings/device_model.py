@@ -1,0 +1,79 @@
+"""
+Port settings, device part (R34, DEV-TNC): form values and checks for
+* parm_serial_apply_lines (KISS serial: set DTR/RTS/XON-XOFF also on Linux/Windows, PRIO 39 G2/F3),
+* parm_dev_reconnect / parm_dev_backoff_max (device restart after a loss, X3b; drivers KISS TCP/serial,
+  AGWPE TCP, AX.25 kernel and the Dire Wolf port, which is KISS TCP).
+parm_kiss_smack stays in the KISS window of the port (gui/settings/guiKISS_Settings.py, PRIO 39 G3).
+Tk-free; the widgets are built in tab.py (_build_device). Limits from ax25/ax25_ports/port_limits.PORT_LIMITS.
+
+A value the user did not change is not written back: an unchanged port saves byte-identical, also when the
+stored value has another type (1 instead of True) or lies outside the limits of the field (old hand edit).
+Multiport slaves get no fields: their master restarts the device (AX25Port._reconnect_enabled).
+"""
+from ax25.ax25_ports.port_limits import PORT_LIMITS
+
+GROUP_LINES = 'serial_lines'
+GROUP_DEVICE = 'device'
+LINES_TYPES = ('KISSSER',)
+RECONNECT_TYPES = ('KISSTCP', 'KISSSER', 'AGWPE-TCP', 'AX25KERNEL', 'DIREWOLF')
+DEFAULTS = dict(parm_serial_apply_lines=False, parm_dev_reconnect=True, parm_dev_backoff_max=30)
+FIELD_LABELS = dict(dev_backoff='t2e_dev_backoff')
+_BOOL_FIELDS = (('serial_apply_lines', 'parm_serial_apply_lines', GROUP_LINES),
+                ('dev_reconnect', 'parm_dev_reconnect', GROUP_DEVICE))
+
+
+def groups(choice: str) -> set:
+    """ device field groups of a type choice (model.groups_of adds them) """
+    result = set()
+    if choice in LINES_TYPES:
+        result.add(GROUP_LINES)
+    if choice in RECONNECT_TYPES:
+        result.add(GROUP_DEVICE)
+    return result
+
+
+def _stored(cfg: dict, key: str):
+    return cfg.get(key, DEFAULTS[key])
+
+
+def form_of(cfg: dict) -> dict:
+    return dict(serial_apply_lines=bool(_stored(cfg, 'parm_serial_apply_lines')),
+                dev_reconnect=bool(_stored(cfg, 'parm_dev_reconnect')),
+                dev_backoff=str(_stored(cfg, 'parm_dev_backoff_max')))
+
+
+def _int(text):
+    try:
+        return int(str(text).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def apply_to_cfg(new: dict, cfg: dict, form: dict, errors: list, choice: str):
+    """ form -> new (port config, a copy of cfg); only the groups the type shows.
+        errors: [(field, text key, format args)] like model.collect """
+    shown = groups(choice)
+    for field, key, group in _BOOL_FIELDS:
+        if group in shown:
+            value = bool(form.get(field, DEFAULTS[key]))
+            if value != bool(_stored(cfg, key)):
+                new[key] = value
+    if GROUP_DEVICE not in shown:
+        return
+    key = 'parm_dev_backoff_max'
+    text = str(form.get('dev_backoff', '')).strip()
+    if text == str(_stored(cfg, key)).strip():
+        return                                  # unchanged: keep the stored value as it is
+    value = _int(text)
+    low, high = PORT_LIMITS[key]
+    if value is None:
+        errors.append(('dev_backoff', 'tn_err_number', ()))
+    elif not low <= value <= high:
+        errors.append(('dev_backoff', 'tn_err_range', (low, high)))
+    else:
+        new[key] = value
+
+
+def backoff_enabled(form: dict) -> bool:
+    """ the longest pause only matters with the device restart on """
+    return bool(form.get('dev_reconnect'))

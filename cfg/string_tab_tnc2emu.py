@@ -1,6 +1,7 @@
 """
 TNC2 emulator port GUI texts (DEV-TNC T8), merged into cfg/string_tab.STR_TABLE.
-Also the AGWPE part of the port settings (PRIO 39 G6, prefix t2e_agw_: DEV-TNC texts in the port window).
+Also the AGWPE part of the port settings (PRIO 39 G6, prefix t2e_agw_: DEV-TNC texts in the port window) and
+the device part (R34: t2e_serial_apply_lines, t2e_dev_*, t2e_kiss_smack_tip).
 
 Prefix t2e_. Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand; the other nine languages fall back to the English text until they are translated
@@ -147,6 +148,33 @@ _DE_EN = {
                           '"no answer". If the server does not answer \'y\' for 5 s, PoPT switches the flow '
                           'control off for this connection (warning in the log). Off by default.'),
     't2e_agw_outstanding': ('Höchstens offen:', 'Max. outstanding:'),
+    # R34: device settings of a port (gui/settings/port_settings/device_model.py)
+    't2e_serial_apply_lines': ('Leitungen setzen', 'Apply lines'),
+    't2e_serial_apply_lines_tip': ('Ab Werk aus: unter Linux und Windows setzt PoPT DTR, RTS und XON/XOFF nicht, '
+                                   'es gilt die Vorgabe des Treibers, wie bisher. An: die Haken DTR, RTS und '
+                                   'XON/XOFF werden beim Öffnen gesetzt. Unter macOS werden sie immer gesetzt.',
+                                   'Off by default: on Linux and Windows PoPT does not set DTR, RTS and XON/XOFF, '
+                                   'the driver default applies, as before. On: the DTR, RTS and XON/XOFF boxes '
+                                   'are applied when the port opens. On macOS they are always applied.'),
+    't2e_dev_reconnect': ('Gerät neu öffnen', 'Reopen device'),
+    't2e_dev_reconnect_tip': ('Ab Werk an: Bricht die Verbindung zum Gerät ab (TNC, Soundmodem, '
+                              'Kernel-Interface), öffnet PoPT es wieder, mit wachsender Pause. Bestehende '
+                              'Verbindungen bleiben stehen. Aus: der Port bleibt nach einem Abbruch zu.',
+                              'On by default: if the link to the device breaks (TNC, soundmodem, kernel '
+                              'interface), PoPT opens it again, with a growing pause. Existing links stay. '
+                              'Off: the port stays closed after a break.'),
+    't2e_dev_backoff': ('Längste Pause (s):', 'Longest pause (s):'),
+    't2e_dev_backoff_tip': ('Die Pausen zwischen den Versuchen wachsen 1, 2, 5, 10, 30 s. Ein kleinerer Wert '
+                            'kürzt sie (5 = höchstens 5 s), Werte über 30 ändern nichts. Ab Werk 30, '
+                            'erlaubt 1 bis 3600.',
+                            'The pauses between attempts grow 1, 2, 5, 10, 30 s. A smaller value cuts them '
+                            '(5 = at most 5 s), values above 30 change nothing. Default 30, allowed 1 to 3600.'),
+    't2e_kiss_smack_tip': ('SMACK = KISS mit Prüfsumme (CRC). auto (ab Werk): PoPT sendet mit CRC, sobald der '
+                           'TNC so sendet. on: PoPT beginnt sofort mit CRC, nur für TNCs, die SMACK können. '
+                           'off: nie mit CRC senden.',
+                           'SMACK = KISS with checksum (CRC). auto (default): PoPT sends with CRC as soon as '
+                           'the TNC does. on: PoPT starts with CRC at once, only for TNCs that know SMACK. '
+                           'off: never send with CRC.'),
 }
 
 # other languages: (NL, FR, CZ, PL, PT, IT, RU, UA, ESP) - none yet, English is used

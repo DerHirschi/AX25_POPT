@@ -2090,8 +2090,10 @@ class AX25Conn:
         if self.is_incoming_conn:
             return False
         # TODO AGAIN !!
-        data = self.rx_buf_last_data + raw_data
-        # tmp_raw = bytes(raw_data)
+        # a line split over two frames: only the unfinished tail of the last frame. Its complete lines were
+        # looked at with that frame; taken again they gave a second logbook line, sound and live path (R34)
+        last = bytes(self.rx_buf_last_data or b'')
+        data = last[last.rfind(b'\r') + 1:] + bytes(raw_data)
         if b'\r' not in data:
             return False
         data = data.split(b'\r')[:-1]

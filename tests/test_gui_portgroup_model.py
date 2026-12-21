@@ -194,7 +194,7 @@ class TestStatus(unittest.TestCase):
 
     def test_head(self):
         self.assertEqual(m.status_head(self.SNAP, tr),
-                         'Primary port 1 · Sending: who heard first last · 4 stations · on air: port 2')
+                         'Primary port 1 · Sending: fastest on recent frames · 4 stations · on air: port 2')
         snap = dict(self.SNAP, primary=2, on_air=None)
         self.assertEqual(m.status_head(snap, tr).split(' · ')[0], 'Port 2 stands in for port 1')
         self.assertTrue(m.status_head(snap, tr).endswith('not sending'))
@@ -228,11 +228,18 @@ class TestStations(unittest.TestCase):
                 dict(call='MD2XYZ', ports={2: 1}, first={}, last_s={}, only_here={}, first_port=None,
                      last_port=None, tx_port=1, tx_reason='primary', dist_km=None, age_s=4000)]
         out = m.station_rows(rows, {'md1tes': 2}, tr)
-        self.assertEqual(out[0], ('MD1TES', ('MD1TES', '1 (5), 2 (3)', 1, 2, 'fixed assignment', 2, '42 km', '75 s'),
+        self.assertEqual(out[0], ('MD1TES', ('MD1TES', '1 (5), 2 (3)', 1, 2, 'assigned to station', 2, '42 km', '75 s'),
                                   ('static',)))
         self.assertEqual(out[1][1], ('MD2XYZ', '2 (1)', '', 1, 'primary port', '', '', '66 min'))
         self.assertEqual(out[1][2], ())
         self.assertEqual(len(out[0][1]), len(m.STATION_COLUMNS))
+
+    def test_primary_as_fallback_only_outside_mode_primary(self):
+        row = [dict(call='MD1TES', tx_reason='primary', age_s=0)]
+        self.assertEqual(m.station_rows(row, {}, tr)[0][1][4], 'primary port')
+        self.assertEqual(m.station_rows(row, {}, tr, 'primary')[0][1][4], 'primary port')
+        self.assertEqual(m.station_rows(row, {}, tr, 'last_rx')[0][1][4], 'primary port (fallback)')
+        self.assertEqual(m.reason_text('held', 'best', tr), 'kept (link active)')
 
     def test_unknown_reason_raw(self):
         out = m.station_rows([dict(call='MD1TES', tx_reason='later', age_s=0)], {}, tr)

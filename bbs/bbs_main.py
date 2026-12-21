@@ -2563,6 +2563,10 @@ class BBS:
 
     ####################################################################################
     # Get it
+    def get_fwd_partner_calls(self) -> list:
+        """ Calls of the configured forward partners, sorted (menu 'Start forward now ...') """
+        return sorted(str(call) for call, cfg in dict(getattr(self, '_fwd_cfg', {}) or {}).items() if cfg)
+
     def get_fwdCfg(self, fwd_bbs_call: str):
         return self._fwd_cfg.get(fwd_bbs_call, {})
 

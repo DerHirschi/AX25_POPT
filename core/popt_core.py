@@ -1,4 +1,5 @@
 from datetime import datetime
+import logging
 import os
 import threading
 import time
@@ -9,6 +10,7 @@ from ax25.ax25_ports.ax25Multicast import ax25Multicast
 from core.routing.engine import RoutingEngine
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, prune_old_logs
+from cfg.log_helpers import log_throttled
 from core.connection_manager import ConnectionManager
 from core.ext_process.core_setup import create_ext_process, shutdown_ext_process, start_port_relink
 from core.core_api import CoreAPI
@@ -609,17 +611,29 @@ class PoPTCore(object):
 
     def handle_remote_monitor_rx(self, ax25pack: dict, remote_uid: str):
         """ Called fm prp._remote_mon_rx_process """
-        if not hasattr(self._gui, 'remote_monitor_update_gui'):
-            logger.error(f"Attribute Error handle_remote_monitor_rx: self._gui.")
-            return
-        self._gui.remote_monitor_update_gui(ax25pack, remote_uid)
+        gui = self._gui_target('remote_monitor_update_gui', 'remote monitor frame')
+        if gui is not None:
+            gui.remote_monitor_update_gui(ax25pack, remote_uid)
 
     def handle_prp_response(self, resp: str, remote_uid: str):
         """ Called fm prp """
-        if not hasattr(self._gui, 'prp_response_update'):
-            logger.error(f"Attribute Error handle_remote_monitor_rx: self._gui.")
-            return
-        self._gui.prp_response_update(resp, remote_uid)
+        gui = self._gui_target('prp_response_update', 'PRP response')
+        if gui is not None:
+            gui.prp_response_update(resp, remote_uid)
+
+    def _gui_target(self, method: str, what: str):
+        """ GUI for a PRP display call, or None. Headless (no GUI) the data has no reader: dropped
+        quietly (throttled DEBUG, R34). A GUI without the method is a real fault: throttled ERROR. """
+        gui = getattr(self, '_gui', None)
+        if gui is None:
+            log_throttled(logger, logging.DEBUG, ('popt_core_no_gui', method),
+                          f"PRP: no GUI, {what} dropped")
+            return None
+        if not hasattr(gui, method):
+            log_throttled(logger, logging.ERROR, ('popt_core_gui_method', method),
+                          f"PRP: GUI has no '{method}', {what} dropped")
+            return None
+        return gui
 
     ######################
     # Getta
