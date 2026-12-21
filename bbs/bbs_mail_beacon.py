@@ -258,6 +258,10 @@ class SendTimer:
         self._next[port_id] = now + step
         return True
 
+    def next_due(self, port_id):
+        """ epoch of the next beacon of the port, None before the first check """
+        return self._next.get(port_id)
+
     def forget(self, keep_ports):
         for port_id in [p for p in self._next if p not in keep_ports]:
             del self._next[port_id]
