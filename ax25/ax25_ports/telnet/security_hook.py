@@ -128,7 +128,9 @@ class TelnetSecurity:
         """ True if the PoPT security system is running (it does the IP bans). """
         return self._sec() is not None
 
-    def _call(self, name: str, *args, **kwargs):
+    def _call(self, name: str, *args, fail=None, **kwargs):
+        """ fail: the answer if the security system raises. Checks that let someone in pass fail=False
+        (fail closed, like the web server): a broken check must not let a banned IP in. """
         sec = self._sec()
         if sec is None:
             return None
@@ -136,7 +138,7 @@ class TelnetSecurity:
             return getattr(sec, name)(*args, **kwargs)
         except Exception as ex:
             logger.warning(f'Telnet security: {name}: {ex}')
-            return None
+            return fail
 
     # ------------------------------------------------------------------ service
     def register(self, local: tuple):
@@ -155,19 +157,19 @@ class TelnetSecurity:
         if sec is None:
             return ''
         if hasattr(sec, 'accept'):
-            ok = self._call('accept', SERVICE, ip, port_id=self.port_id)
+            ok = self._call('accept', SERVICE, ip, port_id=self.port_id, fail=False)
         else:       # API before 'accept'
-            ok = self._call('allow', SERVICE, ip)
+            ok = self._call('allow', SERVICE, ip, fail=False)
             if ok is not False:
                 self._call('report', SERVICE, ip, 'tcp_connect', port_id=self.port_id)
         return 'banned' if ok is False else ''
 
     def rx_allowed(self, ip: str) -> bool:
         """ Every receive of a session: False = IP banned in the meantime. """
-        return self._call('allow', SERVICE, ip) is not False
+        return self._call('allow', SERVICE, ip, fail=False) is not False
 
     def allow_tx(self, ip: str) -> bool:
-        return self._call('allow_tx', SERVICE, ip) is not False
+        return self._call('allow_tx', SERVICE, ip, fail=False) is not False
 
     def check_first(self, ip: str, data: bytes) -> str:
         """ First bytes of a session: '' = ok, else the foreign protocol (session must close).
