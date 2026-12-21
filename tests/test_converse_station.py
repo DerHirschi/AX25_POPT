@@ -22,9 +22,12 @@ class _Sim:
         self.sim = NodeSim(mode=mode, **kw)
         self.sim.cfg['stat_cfgs'][STATION]['stat_parm_cli'] = CLI_TYP_CONVERSE
         self.sim.cfg['converse'] = normalize_converse_cfg(dict(getNew_converse_cfg(), **(converse or {})))
-        self.patches = [mock.patch.dict(cli.CLI_OPT, {CLI_TYP_CONVERSE: ConverseStationCLI})] if cli_opt else []
+        # cli_opt False: an older PoPT without the CONV entry (patch.dict restores it afterwards)
+        self.patches = [] if cli_opt else [mock.patch.dict(cli.CLI_OPT)]
         for p in self.patches:
             p.start()
+        if not cli_opt:
+            del cli.CLI_OPT[CLI_TYP_CONVERSE]
         self.lc = LocalConverse(self.sim.handler, clock=self.sim.clock)
         self.sim.handler.get_loConverse.return_value = self.lc
         self._next_tick = 0.0
@@ -79,6 +82,10 @@ class TestConverseStation(unittest.TestCase):
         self.assertEqual(s.sim.manager.get_all_connections(), {})
         self.assertEqual(s.sim.errors.lines, [])
 
+    def test_station_type_is_offered(self):
+        """ CLI_OPT (station types of the station tab and the connection) has CONV """
+        self.assertIs(cli.CLI_OPT[CLI_TYP_CONVERSE], ConverseStationCLI)
+
     def test_user_lands_in_the_converse(self):
         s = self.open()
         self.assertTrue(s.run_until(s.sim.a_up, max_s=60))
@@ -117,7 +124,7 @@ class TestConverseStation(unittest.TestCase):
         self.assertEqual([r['state'] for r in s.lc.link_rows()], ['idle'])
 
     def test_without_cli_opt_entry_it_stays_silent(self):
-        """ Today (no CONV in CLI_OPT) and on an older PoPT: the station has no CLI, nothing breaks """
+        """ An older PoPT (no CONV in CLI_OPT): the station has no CLI, nothing breaks """
         s = self.open(cli_opt=False)
         self.assertTrue(s.run_until(s.sim.a_up, max_s=60))
         s.run_for(5)
@@ -173,10 +180,9 @@ class TestOverNetRom(unittest.TestCase):
         self.t4 = t4
         self.eng, self.popt, self.lc = t4.setup()
         stat = {'stat_parm_Call': 'MD1CNV', 'stat_parm_cli': CLI_TYP_CONVERSE}
-        for p in (mock.patch.dict(cli.CLI_OPT, {CLI_TYP_CONVERSE: ConverseStationCLI}),
-                  mock.patch.object(t4.l4mod.POPT_CFG, 'get_stat_CFG_fm_call', return_value=stat)):
-            p.start()
-            self.addCleanup(p.stop)
+        p = mock.patch.object(t4.l4mod.POPT_CFG, 'get_stat_CFG_fm_call', return_value=stat)
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_user_over_l4(self):
         s = self.t4.session(self.popt, 'MD7USR', real_cli=True)
