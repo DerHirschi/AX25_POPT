@@ -134,12 +134,24 @@ class CliCmdUserDB(CliModulBase):
                 replace('\n', ''). \
                 replace('\r', '')
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             return "\r" \
                    f"{self._getTabStr_CLI('cli_name_set')}: {self._user_db_ent.Name}" \
                    "\r"
 
         logger.error("User-DB Error. cmd_set_name NO ENTRY FOUND !")
         return "\r # USER-DB Error !\r"
+
+    # ============================================
+    # User-DB sync (DEV-UserDB A3 S0): a field the station set itself has the source 'U'
+    def _note_self_edit(self):
+        note = getattr(self._user_db, 'note_local_edit', None)
+        if not callable(note):
+            return
+        try:
+            note(self._user_db_ent.call_str, 'U')
+        except Exception as ex:     # never lose the stored value because of the source mark
+            logger.error(f"User-DB note_local_edit failed: {ex!r}")
 
     # ============================================
     # WinSTOP: //SI answer, private fields ignored
@@ -164,6 +176,7 @@ class CliCmdUserDB(CliModulBase):
                 replace('\n', ''). \
                 replace('\r', '')
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             return "\r" \
                    f"{self._getTabStr_CLI('cli_qth_set')}: {self._user_db_ent.QTH}" \
                    "\r"
@@ -187,6 +200,7 @@ class CliCmdUserDB(CliModulBase):
                 replace('\n', ''). \
                 replace('\r', '')
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             # self._connection.set_distance()
             self._user_db.set_distance(self._user_db_ent.call_str)
             if self._user_db_ent.Distance:
@@ -214,6 +228,7 @@ class CliCmdUserDB(CliModulBase):
                 replace('\n', ''). \
                 replace('\r', '')
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             return "\r" \
                    f"{self._getTabStr_CLI('cli_zip_set')}: {self._user_db_ent.ZIP}" \
                    "\r"
@@ -235,6 +250,7 @@ class CliCmdUserDB(CliModulBase):
                                         .replace('\n', '')
                                         .replace('\r', '')).upper()
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             return "\r" \
                    f"{self._getTabStr_CLI('cli_prmail_set')}: {self._user_db_ent.PRmail}" \
                    "\r"
@@ -277,6 +293,7 @@ class CliCmdUserDB(CliModulBase):
                 replace('\n', ''). \
                 replace('\r', '')
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             return "\r" \
                    f"{self._getTabStr_CLI('cli_http_set')}: {self._user_db_ent.HTTP}" \
                    "\r"
