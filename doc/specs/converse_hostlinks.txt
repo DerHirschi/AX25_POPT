@@ -114,6 +114,8 @@ Abweichungen stehen in Abschnitt 9.
                              verbunden (warn)
       learned:<partner>      Converse-Name übernommen, LEARNED_SHOW =
                              600 s lang (info)
+      held:<partner>         vom Sysop im Converse-Fenster getrennt
+                             (info), bis 'Neu aufbauen' oder /restart
     title_key steht in cfg/string_tab_converse (11 Sprachen), params
     sind die Formatwerte. view = ('converse_settings', <partner>).
     Das Tab zeigt den wichtigsten Zustand in der Warnzeile.
@@ -248,6 +250,25 @@ Abweichungen stehen in Abschnitt 9.
   ein schon direkt verbundener, ist das ein Eintragsfehler: Trennung mit
   'host in use: <name>', Wählen wie nach einem Fehlschlag, keine Sperre.
   CONV R oder /restart (Sysop) heben Sperren auf und wählen sofort.
+
+  Converse-Fenster (CONVERSE>KOORDINATION-56), Schnittstellen im Kern:
+    link_history(name)   letzte Zustandswechsel eines Partners (höchstens
+                         50: time, event connecting|up|failed|down|held|
+                         released|changed, reason); bleibt bei geänderter
+                         Konfiguration erhalten.
+    disconnect_link(name)  trennt und hält den Partner: kein Wählen, ein
+                         ankommender Link wird geschlossen (nicht als
+                         Nutzer angemeldet). Nicht gespeichert; Zustand
+                         'held' in link_rows, kein Fehler im Gesamtzustand.
+                         Dauerhaft aus bleibt enable_link.
+    reconnect_link(name)  hebt Halten und Sperre auf; ein stehender Link
+                         wird getrennt und neu gewählt, sonst sofort.
+                         /restart hebt das Halten aller Partner auf.
+    stats['loops']       erkannte Schleifen seit Start.
+    trace_subscribe(cb)  Protokoll-Mitschnitt (Zeit, RX/TX, Link, Zeile)
+                         unabhängig vom Schalter trace, Auslieferung
+                         außerhalb der Engine-Sperre. Enthält Nutzertexte:
+                         nur im Speicher des Fensters, nie Log oder Datei.
 
   Wählen: nach Verlust eines Links, der stand, nach 9 s erneut; danach
   ab 150 s jeweils doppelt so lange, höchstens 3 Stunden.

@@ -144,6 +144,7 @@ class GuiUtilities:
             'locator_calc':          lambda: win('locator_calc'),
             'routing':               lambda: tm.open_RoutingTab_win(),
             'system_schema':         lambda: win('system_schema'),              # SY2
+            'converse_win':          lambda: tm.open_converse_win(),            # DEV-Converse window
             'statistic':             lambda: win('PortStat'),
             'port_group_monitor':    lambda: win('dualPort_monitor'),
             'prp_admin':             lambda: win('prp_admin'),
