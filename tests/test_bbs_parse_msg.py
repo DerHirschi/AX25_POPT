@@ -151,6 +151,35 @@ class TestParseMsg(unittest.TestCase):
         c._parse_msg_safe(CR.join([b'Sch\x94nen Advent', R1, b'', b'Text']))
         self.assertEqual(b'Sch\x94nen Advent', stored[0]['subject'].encode('latin-1'))
 
+    def test_w0rli_mail_without_size_stored(self):
+        """ F-R1 (TESTBBS>BBS-11): SP/SB has no size, the header has message_size '0'. The real DB
+            refuses a mail without size after 'OK' was sent; the received text gives the size. """
+        from bbs.bbs_fwd_w0rli import parse_send_cmd
+        for line, body in ((b'SP MD3USR @ MD7BOX < MD2ABC $111_MD7BOX', b'Hallo'),
+                           (b'SB TST @ ALL < MD2ABC $112_MD7BOX', b''),
+                           (b'SP MD3USR @ MD7BOX < MD2ABC $113_MD7BOX', b'Zeile 1\rZeile 2\r')):
+            with self.subTest(line=line):
+                hdr = parse_send_cmd(line, 'MD7BOX')
+                bid = hdr['bid_mid']
+                hdr.update(hold=False)
+                c, stored = _conn({bid: hdr})
+
+                def insert(h, _stored=stored):
+                    if not int(h.get('message_size', '') or 0):       # like db_main.bbs_insert_msg_fm_fwd
+                        return False
+                    _stored.append(h)
+                    return True
+                c._db = type('D', (), {'bbs_insert_msg_fm_fwd': lambda s, h: insert(h)})()
+                c._parse_msg_safe(CR.join([b'Titel', R1, b'', body]))
+                self.assertEqual(1, len(stored))
+                self.assertEqual([], c.kept_rx_errors)
+                self.assertEqual(max(1, len(stored[0]['msg'])), stored[0]['message_size'])
+
+    def test_fbb_size_kept(self):
+        c, stored = _conn({'3C0MD7BOX00S': _hdr('MD7BOX', 'TEST', 'DEU')})
+        c._parse_msg_safe(CR.join([b'Titel', R1, b'', b'Text']))
+        self.assertEqual('100', stored[0]['message_size'])
+
     def test_parser_error_drops_only_this_mail(self):
         c, stored = _conn({'1_MD7BOX': _hdr('MD7BOX', 'TEST', 'DEU'),
                            '2_MD7BOX': _hdr('MD7BOX', 'TEST', 'DEU')})

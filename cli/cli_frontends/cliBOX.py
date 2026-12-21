@@ -1479,11 +1479,29 @@ class BoxCLI(DefaultCLI):
         if not params:
             return self._alter_show(ent)
         sub = params[0].upper()
-        if 'PASSWORD'.startswith(sub) and len(sub) >= 2 or sub == 'PW':
+        is_pw = 'PASSWORD'.startswith(sub) and len(sub) >= 2 or sub == 'PW'
+        is_lo = 'LOGINPWTYPE'.startswith(sub) and len(sub) >= 2
+        if not (is_pw or is_lo):
+            return self._getTabStr_CLI('box_parameter_error')
+        if not self._alter_allowed(ent):
+            logger.info(self._logTag + f"BBS login password of {self._to_call}: change refused "
+                                       f"(no BBS login and no proven call on this way)")
+            return self._getTabStr_CLI('bbs_alter_pw_locked')
+        if is_pw:
             return self._alter_pw(ent, params[1:])
-        if 'LOGINPWTYPE'.startswith(sub) and len(sub) >= 2:
-            return self._alter_lo(ent, params[1:])
-        return self._getTabStr_CLI('box_parameter_error')
+        return self._alter_lo(ent, params[1:])
+
+    def _alter_allowed(self, ent) -> bool:
+        """ Security review P19 MUSS-1: a stored password (also while the login is still OFF) or a login
+            type is only changed (set, append, delete, A LO) after the BBS login of this connection or
+            with the proven Telnet call. Else a faked call (radio, Telnet guest) could append to a password
+            that is set but not yet switched on, switch it on and lock out the owner, or delete it.
+            Nothing stored yet: _alter_pw refuses the first password itself (L18). """
+        if self._user_login_passed or self._first_pw_allowed():
+            return True
+        stored = bool(getattr(ent, 'bbs_pw', ''))
+        pw_type = lp.norm_pw_type(getattr(ent, 'bbs_pw_type', ''))
+        return not stored and pw_type == lp.PW_TYPE_OFF
 
     def _first_pw_allowed(self) -> bool:
         """ Rights review L18: the FIRST BBS password (none stored yet) is only set where the call is
