@@ -30,7 +30,7 @@ from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, why_not_partner
 from bbs import bbs_web_notify
 from bbs import bbs_user_login
 from bbs.bbs_Error import bbsInitError
-from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, GET_MSG_STRUC, LF, CR, CNTRL_Z
+from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, GET_MSG_STRUC, LF, CR, CNTRL_Z
 # from bbs.bbs_email_server import BBSMailServer
 from bbs.bbs_charset import subject_to_bytes
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
@@ -117,6 +117,7 @@ class BBS:
         self._web_pn_lock           = threading.Lock()
         self._sys_pn_q              = []   # (call, topic, text) from any thread (queue_system_pn)
         self._sys_pn_lock           = threading.Lock()
+        self._sys_bl_q              = []   # (topic, subject, text, bid) from any thread (queue_system_bulletin)
         # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
@@ -832,7 +833,71 @@ class BBS:
             logger.error(self._logTag + f'queue_system_pn: {ex!r}')
             return False
 
+    #############################################
+    # Local system bulletin from any thread (monthly report, DEV-Plan-Headless PRIO 54)
+    SYS_BL_Q_MAX = 10
+
+    def queue_system_bulletin(self, topic: str, subject: str, text: str, bid: str) -> bool:
+        """ Thread safe: queues a local bulletin (typ B to `topic`, no distributor), written by main_cron.
+            Stored in this box only: no forward, no mail bell. `bid` is fixed by the caller (1-12 of A-Z0-9);
+            a BID this box knows already is skipped when written, so a second run gives no double.
+            False on invalid values or a full queue. Never raises. """
+        try:
+            topic = str(topic or '').strip().upper()
+            bid = str(bid or '').strip().upper()
+            subject = str(subject or '').strip()
+            if not (topic.isalnum() and len(topic) <= 6 and bid.isalnum() and len(bid) <= 12
+                    and topic.isascii() and bid.isascii() and subject):
+                log_throttled(BBS_LOG, logging.WARNING, 'sys_bl_arg', self._logTag + 'System bulletin: invalid values')
+                return False
+            with self._sys_pn_lock:
+                q = self.__dict__.setdefault('_sys_bl_q', [])
+                if len(q) >= self.SYS_BL_Q_MAX:
+                    log_throttled(BBS_LOG, logging.WARNING, 'sys_bl_full', self._logTag + 'System bulletin queue full')
+                    return False
+                q.append((topic, subject, str(text or ''), bid))
+            return True
+        except Exception as ex:
+            logger.error(self._logTag + f'queue_system_bulletin: {ex!r}')
+            return False
+
+    def _deliver_local_bulletin(self, topic: str, subject: str, text: str, bid: str):
+        """ -> MID, or None when the BID is known already (mail present, or noted in the BID table) """
+        if self.is_bid_in_db(bid) != FWD_RESP_OK:
+            BBS_LOG.info(self._logTag + f'Local system bulletin {bid}: known, skipped')
+            return None
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(
+            message_type    = 'B',
+            sender          = str(self._pms_cfg.get('user', '')),
+            sender_bbs      = str(self._own_bbs_address),
+            receiver        = topic,
+            recipient_bbs   = '',
+            subject         = subject[:79],
+            msg             = text.encode('UTF-8', 'ignore').replace(LF, CR),
+            flag            = 'S+'
+        ))
+        mid = self.new_msg(out_msg)
+        msg_fm_db = self._db.bbs_get_msg_fm_outTab_by_mid(mid)
+        if not msg_fm_db:
+            raise ValueError(f'MID {mid} not in the out table')
+        if not self._db.bbs_insert_msg_fm_fwd(
+                msg_struc=build_msg_header(msg_fm_db, self._own_bbs_address, lambda _mid: bid)):
+            raise ValueError(f'bulletin {bid} not stored')
+        self.note_rx_bid(bid, mid)       # stays known when the sysop deletes it: no new copy next run
+        BBS_LOG.info(self._logTag + f'Local system bulletin {bid} to {topic}: {subject[:79]} (MID {mid})')
+        return mid
+
     def _sys_pn_task(self):
+        bl_q = getattr(self, '_sys_bl_q', None)
+        if bl_q:
+            with self._sys_pn_lock:
+                todo_bl, bl_q[:] = list(bl_q), []
+            for topic, subject, text, bid in todo_bl:
+                try:
+                    self._deliver_local_bulletin(topic, subject, text, bid)
+                except Exception as ex:
+                    log_throttled(BBS_LOG, logging.ERROR, 'sys_bl_write', self._logTag + f'System bulletin {bid}: {ex!r}')
         if not getattr(self, '_sys_pn_q', None):
             return
         with self._sys_pn_lock:
