@@ -858,6 +858,10 @@ Neu:
   „Sperren E2 T1 R3 P1“ (nur wenn es Sperren gibt); ein Doppelklick auf den Kasten öffnet das Routing-Fenster im
   Reiter Ziele, nach Sperren sortiert.
 Fixes:
+- Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
+  bis das Routing nach dem Löschen oder Umstellen der Node-Station anhält, blieb ein SABM über das Node-Rufzeichen
+  (Routing-Digi und L2→NET/ROM-Übergang) unbeantwortet, und jeder Versuch schrieb einen ERROR „No Station Config“
+  ins Log. Jetzt bekommt der Anrufer ein DM, und im Log steht höchstens einmal pro Minute und Anrufer eine WARNING.
 - Digipeater (L3) und Routing-Digi, ACHTUNG, Funkverhalten geändert: Der Anrufer bekam beim Routing-Digi und
   beim L3-Digi über ein Rufzeichen mit SSID (z. B. MD2DIG-1) „*** Connected to …“ in seinen Datenstrom, obwohl
   der Digi für ihn unsichtbar sein soll (TNN schickt beim Connect über den Node nichts). Jetzt kommt kein Text
