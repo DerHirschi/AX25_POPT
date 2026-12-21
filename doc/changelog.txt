@@ -797,6 +797,15 @@ Neu:
   sind alle Partner-BBS (wie bisher, nur „Starten“ drücken genügt), oder einzelne Partner wählen. Der frühere,
   seit 2025 auskommentierte Punkt „FWD Starten“ (Reverse-Forward im aktuellen Kanal) kommt nicht zurück: Den
   Reverse startet PoPT bei verbundenen Partnern selbst.
+- Routing › Netz, Schema und Karte: zwei neue Optionen, beide ab Werk aus (Bild wie bisher). Die Einstellung
+  bleibt über einen Neustart erhalten. Die Liste zeigt weiter alle Ziele des Filters.
+  - „nur gemessene Routen“: nur Routen mit gemessener Laufzeit (Qualität über 0, über einen Link, dessen Laufzeit
+    gemessen wird: L3RTT bzw. L+); Ziele ohne solche Route werden ausgeblendet.
+  - „Ziele ohne Route ausblenden“: Ziele, zu denen keine Route bekannt ist, lagen am äußeren Ring übereinander;
+    sie werden nicht mehr gezeichnet.
+- Routing › Netz › Schema: Zoom-Leiste (−, +, Einpassen) über dem Bild; Zoomen auch mit dem Mausrad um den
+  Mauszeiger, verschieben durch Ziehen des Hintergrunds. Vergrößert stehen auch bei vielen Zielen wieder deren
+  Namen.
 Fixes:
 - Einrichtung & Assistenten › Prüfung: Ein Port mit der MCAST-Server-Station meldete „nennt Station …, die es
   nicht (mehr) gibt“, obwohl die Station existiert. MCAST-Stationen zählen jetzt bei der Port-Prüfung als

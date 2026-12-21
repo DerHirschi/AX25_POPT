@@ -158,6 +158,61 @@ def build_network(snap: dict, nrr: list | None = None, flt: NetFilter | None = N
     return net
 
 
+VIEW_CFG_KEY = 'gui_routing_net_view'          # POPT_CFG gui_main_parm
+VIEW_CFG_DEFAULT = {'measured_only': False, 'hide_no_route': False}     # as before the options existed
+
+
+def normalize_view_cfg(raw) -> dict:
+    """Stored options of schema and map -> complete dict (unknown keys dropped, wrong types: default)."""
+    out = dict(VIEW_CFG_DEFAULT)
+    if isinstance(raw, dict):
+        for key in out:
+            if isinstance(raw.get(key), bool):
+                out[key] = raw[key]
+    return out
+
+
+def measured_routes(snap: dict) -> dict:
+    """dest call -> set of links whose route to it is measured: a real transport time (quality > 0) over a link
+    whose round trip is measured (last_rtt > 0: L3RTT, L+). Routes over links without a measurement (L, N- with
+    a fixed quality) and routes with quality 0 are not measured."""
+    measured_links = {p['call'] for p in snap.get('peers', []) if p.get('last_rtt')}
+    out = {}
+    for node in snap.get('nodes', []):
+        out[node['call']] = {r['peer'] for r in node.get('routes', [])
+                             if r.get('quality') and r.get('peer') in measured_links}
+    return out
+
+
+def view_prune(net: Network, snap: dict, measured_only: bool = False, hide_no_route: bool = False) -> Network:
+    """Options of schema and map (the list shows every destination of the filter):
+    measured_only: only measured routes (measured_routes()); a destination without one is hidden.
+    hide_no_route: destinations without a known route (no best link) are hidden - they would lie on top of each
+    other on the outer ring. Own node and links always stay. Changes net in place and returns it."""
+    if not measured_only and not hide_no_route:
+        return net
+    measured = measured_routes(snap) if measured_only else {}
+    gone = set()
+    for call, node in net.nodes.items():
+        if node.kind != 'dest':
+            continue
+        if hide_no_route and not node.best_peer:
+            gone.add(call)
+        elif measured_only and not measured.get(call):
+            gone.add(call)
+    for call in gone:
+        del net.nodes[call]
+    edges = []
+    for e in net.edges:
+        if e.a in gone or e.b in gone:
+            continue
+        if measured_only and e.kind in ('best', 'alt', 'check') and e.a not in measured.get(e.b, ()):
+            continue
+        edges.append(e)
+    net.edges = edges
+    return net
+
+
 def layout_schematic(net: Network) -> dict:
     """call -> (x, y) in the unit square [-1, 1]; deterministic."""
     pos = {net.own: (0.0, 0.0)}
