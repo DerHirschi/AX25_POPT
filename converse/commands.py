@@ -319,6 +319,13 @@ class ConverseCommands:
                 self._emit(user, f"{ts}You have not joined channel {words[1]}.\r")
                 return
         target = self.find_user(words[0])
+        if user.local_only and (target is None or isinstance(target, RemoteUser)):
+            # web user on this host only (PRIO 42): no invitation leaves this host
+            if target is None:
+                self._emit(user, f"{ts}No such user: {words[0].lower()}.\r")
+            else:
+                self._emit(user, self._local_only_note(target))
+            return
         if target is None and self._host_links():
             if self._rate(user):
                 name = hp.cut_name(words[0].lower())
@@ -413,6 +420,9 @@ class ConverseCommands:
                 mark = '!' if p.sysop else ('@' if p.channels.get(number) else '')
                 mark += 'G' if p.away else ''
                 entry = f" {p.display_name()}" + (f"({mark})" if mark else '')
+                tag = getattr(p, 'tag', '')      # local users only: '(web)' (PRIO 42)
+                if tag:
+                    entry += f"({tag})"
                 if n > width - 12:
                     line += "\r       "
                     n = 9

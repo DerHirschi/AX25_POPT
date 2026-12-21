@@ -26,6 +26,7 @@ _DE_EN = {
     'cv_ssid': ('SSID beim Anruf:', 'SSID when calling:'),
     'cv_trace': ('Protokoll-Mitschnitt in Kanal 32767 (nur zum Testen)',
                  'Protocol trace to channel 32767 (for testing only)'),
+    'cv_web_hostnet': ('Web-Nutzer im Host-Netz', 'Web users in the host network'),
     'cv_axip_hint': ('AXIP-Partner: Die IP-Adresse kommt aus der User-DB (AXIP) oder der MH-Liste, '
                      'wie bei jeder AXIP-Verbindung. Telnet-Ports sind für Host-Links nicht geeignet.',
                      'AXIP partners: the IP address comes from the user DB (AXIP) or the MH list, '
@@ -169,6 +170,11 @@ _TR_CONVERSE = {
                  'Трассировка протокола в канал 32767 (только для тестов)',
                  'Трасування протоколу в канал 32767 (лише для тестів)',
                  'Traza del protocolo al canal 32767 (solo para pruebas)'),
+    'cv_web_hostnet': ('Webgebruikers in het hostnet', 'Utilisateurs web dans le réseau des hôtes',
+                       'Weboví uživatelé v síti hostů', 'Użytkownicy WWW w sieci hostów',
+                       'Utilizadores web na rede de hosts', 'Utenti web nella rete degli host',
+                       'Веб-пользователи в сети хостов', 'Веб-користувачі в мережі хостів',
+                       'Usuarios web en la red de hosts'),
     'cv_axip_hint': (
         'AXIP-partners: het IP-adres komt uit de gebruikers-DB (AXIP) of de MH-lijst, zoals bij elke AXIP-verbinding. '
         'Telnet-poorten zijn niet geschikt voor host-links.',

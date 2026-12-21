@@ -19,7 +19,7 @@ from cfg.converse_cfg import (LIMITS, LINK_MODES, MAX_HOST_LINKS, base_call, nor
                               normalize_host_link, normalize_hostname)
 
 _SPLIT = re.compile(r'[\s,;]+')
-MAIN_KEYS = ('rate_lines', 'rate_window', 'host_enabled', 'hostname', 'host_ssid', 'trace')
+MAIN_KEYS = ('rate_lines', 'rate_window', 'host_enabled', 'hostname', 'host_ssid', 'trace', 'web_hostnet')
 
 
 def form_from_cfg(cfg) -> dict:
@@ -51,6 +51,7 @@ def parse_main(texts: dict):
         'host_ssid':    _int_text(texts.get('host_ssid', ''), 'host_ssid', 'host_ssid', errors),
         'host_enabled': texts.get('host_enabled') is True,
         'trace':        texts.get('trace') is True,
+        'web_hostnet':  texts.get('web_hostnet') is True,
     }
     hostname = str(texts.get('hostname', '') or '').strip().lower()
     if hostname and not normalize_hostname(hostname):

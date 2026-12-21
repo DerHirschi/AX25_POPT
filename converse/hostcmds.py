@@ -158,6 +158,10 @@ class ConverseHost:
         return [l for l in self._links.values() if l.state == ST_HOST and l is not exclude]
 
     def _lsend(self, link, line: str):
+        if self._local_actor:
+            # a local_only user (web, PRIO 42) is invisible in the host network
+            self.stats['local_only'] = self.stats.get('local_only', 0) + 1
+            return
         self._out.append((link, line))
         link.lines_tx += 1
         self._trace('TX', link, line)
@@ -377,6 +381,8 @@ class ConverseHost:
                 d.last_sent = d.rtt
         self._dest_update(link, link.host, 1, link.rev)
         for u in self._users.values():
+            if u.local_only:
+                continue                # web user: stays on this host (PRIO 42)
             for number, op in u.channels.items():
                 self._lsend(link, hp.fmt('user', u.name, self.hostname, int(u.login_time), -1, number, u.pers))
                 if op:
