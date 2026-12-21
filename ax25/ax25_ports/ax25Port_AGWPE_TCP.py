@@ -1,3 +1,4 @@
+import logging
 import socket
 from collections import deque
 
@@ -6,13 +7,16 @@ from ax25.ax25_l2.ax25AGWPE import AGWPEHandler, AGWPEDeframer
 from .ax25Port import AX25Port, wait_readable
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 
 class AGWPE_TCP(DeviceReopenMixin, AX25Port):
+    _agw_other_seen = 0           # G4: count of other-port frames already reported
+
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
-        self.tnc_protocol = AGWPEHandler(self._port_cfg)
+        self.tnc_protocol = AGWPEHandler(self._port_cfg, log_tag=f'Port {self.port_id}: ')
         # K1: a recv() is no frame boundary - complete frames wait here, _rx() hands out one per call
         self._agw_deframer = AGWPEDeframer()
         self._agw_rx_queue = deque()
@@ -84,11 +88,33 @@ class AGWPE_TCP(DeviceReopenMixin, AX25Port):
         except Exception as e:
             log_close_error(self.port_id, e)
 
+    def _device_tx_ready(self) -> bool:
+        """ G4 (parm_agw_flow): the port loop hands no frame to the server while it holds too many """
+        return self.tnc_protocol.tx_ready()
+
+    def _flow_poll(self, device):
+        """ G4: flow control blocked - ask the server again how many frames still wait ('y') """
+        if not self.tnc_protocol.y_query_due():
+            return
+        try:
+            device.sendall(self.tnc_protocol.y_query())
+        except Exception as e:
+            raise AX25DeviceERROR(e, self)
+
+    def _log_other_ports(self):
+        proto = self.tnc_protocol
+        if proto.rx_other_port != self._agw_other_seen:
+            self._agw_other_seen = proto.rx_other_port
+            log_throttled(logger, logging.INFO, ('agw_other_port', self.port_id),
+                          f"Port {self.port_id}: AGWPE frames of other AGW ports ignored "
+                          f"(parm_agw_port {proto.agw_port}): {proto.rx_other_port} so far")
+
     def _rx(self):
         if not self._agw_rx_queue:
             device = self.device
             if device is None:
                 raise AX25DeviceERROR('no AGWPE connection', self)
+            self._flow_poll(device)
             try:
                 if not wait_readable(device):
                     return None         # R29: nothing within RX_POLL_S (no device error), the loop sends now
@@ -109,6 +135,7 @@ class AGWPE_TCP(DeviceReopenMixin, AX25Port):
                 ret.raw_data   = bytes(de_kiss_fr)
                 ret.kiss_frame = bytes(agw_frame)
                 return ret
+        self._log_other_ports()
         return None
 
     def _tx_device(self, frame, tnc_channel=0):

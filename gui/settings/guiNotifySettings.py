@@ -20,6 +20,7 @@ WRAP = 760
 STATUS_POLL_MS = 1000           # after the test button: read hub.status() this often ...
 STATUS_POLLS = 15               # ... this many times (the hub sends in its own thread)
 TARGET_TITLES = {'log': 'Log', 'telegram': 'Telegram'}
+TARGET_TITLE_KEYS = {'pr_mail': 'notify_target_pr_mail', 'popup': 'notify_target_popup'}
 
 
 def _hub():
@@ -69,7 +70,11 @@ class NotifySettings(SettingsTab):
         body.columnconfigure(0, weight=3)
         body.columnconfigure(1, weight=2)
         self._build_table(body)
-        self._build_telegram(body)
+        side = ttk.Frame(body)
+        side.grid(row=0, column=1, sticky='nsew')
+        side.columnconfigure(0, weight=1)
+        self._build_telegram(side)
+        self._build_pr_mail(side)
 
         foot = ttk.Frame(self, padding=(10, 6))
         foot.pack(fill='x')
@@ -88,13 +93,13 @@ class NotifySettings(SettingsTab):
         self.set_error_label(error_label)
 
     def _build_table(self, parent):
-        """ Events × targets: the columns come from the config (log, telegram, more later). """
+        """ Events × targets: the columns come from the config (log, telegram, pr_mail, popup, others). """
         lang = self._lang
         frame = ttk.LabelFrame(parent, text=nm.group_title('notify.events', lang), padding=(10, 6))
         frame.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
         ttk.Label(frame, text=self._get('notify_col_event')).grid(row=0, column=0, sticky='w')
         for col, name in enumerate(self._targets, start=1):
-            ttk.Label(frame, text=TARGET_TITLES.get(name, name)).grid(row=0, column=col, padx=8)
+            ttk.Label(frame, text=self._title(name)).grid(row=0, column=col, padx=8)
         rows = [('enabled', self._get('notify_row_enabled'), nm.help_text('notify.targets.*.enabled', lang)),
                 ('details', self._get('notify_row_details'), nm.help_text('notify.targets.*.details', lang))]
         for row, (key, text, help_txt) in enumerate(rows, start=1):
@@ -119,7 +124,7 @@ class NotifySettings(SettingsTab):
     def _build_telegram(self, parent):
         lang = self._lang
         frame = ttk.LabelFrame(parent, text=nm.group_title('notify.telegram', lang), padding=(10, 6))
-        frame.grid(row=0, column=1, sticky='nsew')
+        frame.grid(row=0, column=0, sticky='nsew')
         frame.columnconfigure(1, weight=1)
         ttk.Label(frame, text=self._get('notify_token') + ':').grid(row=0, column=0, sticky='w')
         self._token_label = ttk.Label(frame)
@@ -142,6 +147,25 @@ class NotifySettings(SettingsTab):
         chk.grid(row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))
         self._tip(chk, nm.help_text('notify.targets.*.commands', lang))
 
+    def _build_pr_mail(self, parent):
+        lang = self._lang
+        frame = ttk.LabelFrame(parent, text=self._get('notify_pr_mail'), padding=(10, 6))
+        frame.grid(row=1, column=0, sticky='nsew', pady=(6, 0))
+        frame.columnconfigure(1, weight=1)
+        ttk.Label(frame, text=nm.label('notify.targets.*.call', lang) + ':').grid(row=0, column=0, sticky='w')
+        self._vars['pr_call'] = tk.StringVar(self, value=self._form['pr_mail']['call'])
+        ent = ttk.Entry(frame, textvariable=self._vars['pr_call'], width=12)
+        ent.grid(row=0, column=1, sticky='w', padx=(6, 0))
+        self._tip(ent, nm.help_text('notify.targets.*.call', lang))
+        self._vars['pr_call'].trace_add('write', lambda *_a: self._changed())
+        sysop = nm.sysop_call() or self._get('notify_pr_mail_none')
+        ttk.Label(frame, text=self._get('notify_pr_mail_sysop').format(sysop), wraplength=260,
+                  justify='left').grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
+
+    def _title(self, name: str) -> str:
+        key = TARGET_TITLE_KEYS.get(name)
+        return self._get(key) if key else TARGET_TITLES.get(name, name)
+
     def _tip(self, widget, text):
         if text:
             self._tooltips.append(Tooltip(widget, text))
@@ -160,6 +184,7 @@ class NotifySettings(SettingsTab):
             'window_s': self._vars['window_s'].get(),
             'targets': targets,
             'telegram': {'chat_ids': self._vars['chat_ids'].get(), 'commands': bool(self._vars['commands'].get())},
+            'pr_mail': {'call': self._vars['pr_call'].get()},
         }
 
     def _on_target(self, name, key):
@@ -278,7 +303,7 @@ class NotifySettings(SettingsTab):
         parts, worst = [], 'up'
         order = ('up', 'off', 'wait', 'down')
         for name, state, key, args in nm.target_states(status, self._cfg):
-            parts.append(f"{TARGET_TITLES.get(name, name)}: {self._get(key).format(*args)}")
+            parts.append(f"{self._title(name)}: {self._get(key).format(*args)}")
             if order.index(state) > order.index(worst):
                 worst = state
         show_state(self._state_label, worst, ' · '.join(parts))
@@ -302,6 +327,10 @@ class NotifySettings(SettingsTab):
         POPT_CFG.set_notify_cfg(new)
         self._cfg = POPT_CFG.get_notify_cfg()
         self._form = nm.form_from_cfg(self._cfg)
+        # show the stored spelling (MD2XYZ, '60', '1001, 1002'): else the tab keeps reporting a change
+        self._vars['window_s'].set(self._form['window_s'])
+        self._vars['chat_ids'].set(self._form['telegram']['chat_ids'])
+        self._vars['pr_call'].set(self._form['pr_mail']['call'])
         self._token = nm.KEEP
         self._show_token()
         self._refresh_test()

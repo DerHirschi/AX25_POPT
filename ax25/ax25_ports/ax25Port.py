@@ -291,6 +291,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def _tx_device(self, frame, tnc_channel=0):
         pass
 
+    def _device_tx_ready(self) -> bool:
+        """ G4: False while the device cannot take more frames (driver hook; the base device always can) """
+        return True
+
     def tx_multicast(self, frame):
         pass
 
@@ -1269,6 +1273,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def _tx_handler(self):
         """ Main TX-Handler """
+        if not self._device_tx_ready():
+            """ G4: the device asks to wait (AGWPE flow control: too many frames outstanding at the server).
+                The frames stay in the L2 buffers instead of piling up unbounded at the server """
+            return False
         if self._group_hold:
             """ Port group: frames held back by the TX lock go first """
             self._group_drain_hold()
