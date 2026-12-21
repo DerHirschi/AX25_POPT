@@ -259,6 +259,8 @@ Neu:
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die
   Statistik „Ports › Belegung“. Nur Funk-Ports (AXIP und Telnet haben keine Baudrate). Gezeichnet wird nur,
   wenn der Reiter sichtbar ist und neue Daten da sind (spart CPU).
+- Statistikfenster, Bereich Ports: neue Kennzahlen „Connects ein“ und „Connects aus“ (aus der Verbindungshistorie)
+  und „Stationen gehört“ (verschiedene Rufzeichen; nur für Zeiträume bis jetzt).
 - Statistikfenster: neuer Bereich „Mesh (Meshtastic)“ für Meshtastic- und MeshCore-Ports: Zähler seit Start je
   Port (Textnachrichten, AX.25 empfangen/gesendet, verworfen, abgelehnt) und die gehörten Knoten. Den Verlauf je
   Stunde (Nachrichten, verschiedene Knoten) gibt es, sobald der Mesh-Port Stundenzähler führt.
@@ -598,6 +600,8 @@ Fixes:
 - Zeitplan: Wurden Baken-, APRS-Baken- oder AutoMail-Einstellungen (auch per PRP-Admin) gespeichert, während
   der Planer lief, konnten einzelne Aufgaben übersprungen werden. Die Aufgabenliste ist jetzt gesperrt.
 - Zeitplan: Manuelles Starten einer Aufgabe startet jetzt die Aufgabe ihres Typs (bisher immer einen Connect).
+- Statistikfenster: Ein Fehler beim automatischen Auffrischen beendete die Auffrischung still bis zum
+  Neuöffnen. Jetzt läuft sie weiter, und der Fehler steht einmal im Log.
 - Digipeater (verwaltet), Funkverhalten geändert: Scheitert die Weiterverbindung (DM vom Ziel, keine Antwort
   nach N2, oder der Rufende ruft länger als last_rx_fail_sec nicht erneut), bekommt der Rufende jetzt ein DM
   (wie TNN/TF). Bisher bekam er keine Antwort und gab erst nach seinem eigenen N2 auf. Abschaltbar je
