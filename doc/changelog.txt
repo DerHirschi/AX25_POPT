@@ -38,6 +38,10 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Dauerbetrieb: Gesendete oder abgelehnte Mails blieben samt Inhalt bis zum Neustart in der
+  Forward-Warteschlange im Speicher, und jeder Forward-Block schrieb alle davon erneut in die Datenbank.
+  Jetzt fallen sie nach der Quittung heraus. Die Statusübersicht zählt nur noch Mails, die noch zu senden
+  sind; „FWD-Q Done“ zählt weiter mit.
 - BBS: MAIL-Bake: Datum und Uhrzeit ($d, $T) stehen jetzt in UTC wie bei FBB. Hinweise der Box an den
   eigenen Sysop (z. B. neue Benutzeranmeldung) nennen ihn nicht mehr in der Liste „Messages for“.
 - BBS: Eigene BIDs sind jetzt netzweit eindeutig und höchstens 12 Zeichen lang. Neue Form: Zähler zur Basis 36 mit

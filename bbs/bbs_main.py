@@ -1669,6 +1669,28 @@ class BBS:
         for bid, bid_flag in all_bid_s.items():
             BBS_LOG.debug(f"ack_fwd_q> BID: {bid} - Flag: {bid_flag}")
             self._db.bbs_ack_outMsg_by_BID(bid, bid_flag)
+        self._prune_done_fwd_q(to_ack_flags)
+
+    FWD_Q_PENDING = ('F', 'S=', '$', 'SW')     # still to send (SW: the partner said later)
+
+    def _prune_done_fwd_q(self, done_flags):
+        """ Long run (R38): a sent or refused mail left its entry - with the whole mail - in the queue until
+            restart, and every ack wrote all of them again. Acked in the DB now: drop it, but only when no
+            partner has the BID still open, so S+ keeps winning over a later S- in ack_fwd_q. """
+        open_bids = set()
+        for q_cfg in self._fwd_BBS_q.values():
+            for bid, entry in (q_cfg.get('bbs_fwd_q') or {}).items():
+                if (entry or {}).get('flag', 'F') in self.FWD_Q_PENDING:
+                    open_bids.add(bid)
+        for q_cfg in self._fwd_BBS_q.values():
+            queue = q_cfg.get('bbs_fwd_q') or {}
+            next_q = q_cfg.get('bbs_fwd_next_q') or []
+            done = [bid for bid, entry in queue.items()
+                    if (entry or {}).get('flag', '') in done_flags and bid not in open_bids and bid not in next_q]
+            for bid in done:
+                del queue[bid]
+            if done:
+                q_cfg['bbs_fwd_done_c'] = q_cfg.get('bbs_fwd_done_c', 0) + len(done)
 
     def _exec_fwdQ(self):
         self._add_tasker_q('_exec_fwdQ')
