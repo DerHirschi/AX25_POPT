@@ -1,0 +1,9 @@
+# PoPT CLI help (shout, en) - lines <= 79 chars, see data/help/README.txt
+@short Guestbook: write an entry
+@syntax SHOUT <text>
+@see GUEST
+Writes an entry into the guestbook of this node (max. 140 characters, one
+line). Call and time come from the connection.
+There is a limit per call, by default 1 entry in 10 minutes and 5 a day.
+Telnet guests can only read. The sysop switches the guestbook on (off by
+default).

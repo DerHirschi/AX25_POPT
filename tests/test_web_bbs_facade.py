@@ -5,10 +5,9 @@ RefDB implements the page queries agreed with DEV-DB (WEB>DB-2) on the real tabl
 import ast
 import os
 import sqlite3
-import time
 import unittest
 
-from bbs.bbs_web_facade import BbsWebFacade, COMMANDS, MAX_LIMIT
+from bbs.bbs_web_facade import BbsWebFacade, COMMANDS, HIDDEN_FLAGS, MAX_LIMIT
 from sql_db.sql_str import SQLITE_CREATE_PMS_IN_MAIL_TAB, SQLITE_CREATE_PMS_OUT_MAIL_TAB
 
 IN_COLS = 'MSGID, BID, from_call, from_bbs, to_call, to_bbs, subject, size, time, rx_time, new'
@@ -64,6 +63,7 @@ class RefDB:
 
     def bbs_web_in_count(self, typ, to_call=None, subject_like=None, exclude_flags=(), new_only=False):
         where, args = self._where(typ, to_call, subject_like, exclude_flags, new_only=new_only)
+        self.queries.append(('count', typ, to_call, exclude_flags))
         return self.con.execute(f'SELECT COUNT(*) FROM pms_in_msg WHERE {where}', args).fetchone()[0]
 
     def bbs_web_in_get(self, msg_id, typ, to_call=None, exclude_flags=()):
@@ -146,9 +146,11 @@ class TestFacade(unittest.TestCase):
     def test_keyset_pages(self):
         for n in range(130):
             self.db.add_in('B', 'ALLE', subject=f'n{n}'.encode())
-        seen, before = [], None
+        seen, before, totals = [], None, []
+        self.db.queries.clear()
         while True:
             page = self.f.list('MD1ABC', 'B', before_id=before, limit=500)
+            totals.append(page['total'])
             self.assertLessEqual(len(page['items']), MAX_LIMIT)
             seen += [i['mid'] for i in page['items']]
             before = page['next']
@@ -156,7 +158,10 @@ class TestFacade(unittest.TestCase):
                 break
         self.assertEqual(len(seen), 132)
         self.assertEqual(seen, sorted(seen, reverse=True))
-        self.assertEqual(page['total'], 132)
+        # R28 (finding DEV-Web): the total is counted once, on the first page - not again per page
+        self.assertEqual(totals[0], 132)
+        self.assertEqual(totals[1:], [None] * (len(totals) - 1))
+        self.assertEqual(sum(1 for q in self.db.queries if q[0] == 'count'), 1)
 
     def test_outbox_own_only(self):
         own = self.db.add_out('MD1ABC', 'MD2XYZ')
@@ -172,18 +177,59 @@ class TestFacade(unittest.TestCase):
         self.assertEqual(set(COMMANDS), {'bbs.list', 'bbs.read', 'bbs.outbox', 'bbs.rubrics', 'bbs.new_count'})
         self.assertTrue(all(COMMANDS.values()))
 
-    def test_20000_bulletins_page_fast(self):
-        rows = [('B1', 'MD9SND', 'MD9BBS', 'ALLE' if n % 2 else 'TECHNIK', '', 5, f'Bulletin {n}'.encode(),
-                 b'', b'x', '', 't', 'rx', 1, 'IN', 'B') for n in range(20000)]
-        self.db.con.executemany(
+    @staticmethod
+    def _fill_bulletins(db, n):
+        rows = [('B1', 'MD9SND', 'MD9BBS', 'ALLE' if k % 2 else 'TECHNIK', '', 5, f'Bulletin {k}'.encode(),
+                 b'', b'x', '', 't', 'rx', 1, 'IN', 'B') for k in range(n)]
+        db.con.executemany(
             'INSERT INTO pms_in_msg (BID, from_call, from_bbs, to_call, to_bbs, size, subject, header, msg, path,'
             ' time, rx_time, new, flag, typ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', rows)
-        start = time.perf_counter()
-        page = self.f.list('MD1ABC', 'B', rubric='TECHNIK')
-        page2 = self.f.list('MD1ABC', 'B', rubric='TECHNIK', before_id=page['next'])
-        elapsed = time.perf_counter() - start
-        self.assertEqual(len(page2['items']), 50)
-        self.assertLess(elapsed / 2, 0.05)
+
+    @staticmethod
+    def _page_cost(n):
+        """ SQLite VM steps of the page queries for page 1 and 2 of a rubric in a table of n bulletins,
+        counted with the progress handler (no wall clock: the suite runs on loaded machines).
+        The count query is left out: it reads all matching rows by design (DEV-BBS works on it). """
+        db = RefDB()
+        TestFacade._fill_bulletins(db, n)
+        facade = BbsWebFacade(db)
+        steps = [0]
+        in_page = [False]
+
+        def tick():
+            if in_page[0]:
+                steps[0] += 1
+            return 0
+
+        def page(*a, **k):
+            in_page[0] = True
+            try:
+                return RefDB.bbs_web_in_page(db, *a, **k)
+            finally:
+                in_page[0] = False
+
+        db.bbs_web_in_page = page
+        db.con.set_progress_handler(tick, 10)
+        first = facade.list('MD1ABC', 'B', rubric='TECHNIK')
+        second = facade.list('MD1ABC', 'B', rubric='TECHNIK', before_id=first['next'])
+        db.con.set_progress_handler(None, 0)
+        return steps[0], first, second, db
+
+    def test_20000_bulletins_page_fast(self):
+        """ Paging uses the index: the cost of a page does not grow with the table (2000 vs 20000 rows) """
+        small, _first, _second, _db = self._page_cost(2000)
+        big, first, second, db = self._page_cost(20000)
+        self.assertEqual(len(second['items']), 50)
+        self.assertTrue(all(item['to_call'] == 'TECHNIK' for item in first['items'] + second['items']))
+        self.assertTrue(all(item['mid'] < first['next'] for item in second['items']))
+        self.assertGreater(small, 0)
+        self.assertLess(big, small * 1.5 + 10)      # a scan would cost about 10 times as much
+        where, args = RefDB._where('B', 'TECHNIK', None, HIDDEN_FLAGS, before_id=first['next'])
+        plan = ' '.join(str(row[-1]) for row in db.con.execute(
+            f'EXPLAIN QUERY PLAN SELECT {IN_COLS} FROM pms_in_msg WHERE {where} ORDER BY MSGID DESC LIMIT ?',
+            args + [50]))
+        self.assertIn('USING INDEX', plan)
+        self.assertNotIn('TEMP B-TREE', plan)       # ORDER BY from the index, no sort of all rows
 
 
 class TestFacadeIsolation(unittest.TestCase):

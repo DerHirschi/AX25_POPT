@@ -10,6 +10,7 @@ from fnc.str_fnc import get_strTab
 from prp.prp_const import PRP_FNC_TAB
 from gui.guiToplevelBase import PoPTToplevel
 from UserDB.rights_manager import level_edit_error
+from core.rights.legacy import level_notes, all_report
 
 
 class RightLevelEditor(PoPTToplevel):
@@ -39,6 +40,7 @@ class RightLevelEditor(PoPTToplevel):
         self._levels = dict(POPT_CFG.right_level_tab)
         self._no_login_vars = {}
         self._with_login_vars = {}
+        self._note_labels = {}      # R5': level name -> label with the notes
 
         # Globale Rechte laden
         self._glb_rights = dict(POPT_CFG.global_rights)
@@ -98,6 +100,8 @@ class RightLevelEditor(PoPTToplevel):
         ttk.Button(btn_frame, text=self._getTabStr('rename_level'), command=self._rename_level).pack(side="left", padx=5)
         ttk.Button(btn_frame, text=self._getTabStr('delete_level'), command=self._delete_level, style="Danger.TButton").pack(side="left", padx=5)
         ttk.Button(btn_frame, text=self._getTabStr('close'), command=lambda :self.close()).pack(side="right", padx=5)
+        ttk.Button(btn_frame, text=self._getTabStr('rights_report_btn'),
+                   command=self._show_report).pack(side="right", padx=5)
 
         # Haupt-Notebook für die Level
         self._level_notebook = ttk.Notebook(main_frame)
@@ -121,14 +125,17 @@ class RightLevelEditor(PoPTToplevel):
     def _save_glb_rights(self):
         """Speichert globale Rechte sofort"""
 
-        new_glb = {
+        # keys without a field here (block_list, ...) stay as they are - before, block_list was set to []
+        new_glb = dict(POPT_CFG.global_rights)
+        new_glb.update({
             'default_level': self._default_level_var.get(),
             'remote_access_allowed': self._remote_allowed_var.get(),
             'login_required_for_extended': self._login_required_var.get(),
-            'block_list': [],
-        }
+        })
+        new_glb.setdefault('block_list', [])
 
         POPT_CFG.set_global_rights(new_glb)
+        self._update_notes()        # R5': the note 'default level' moves with it
 
     """
     def _save_glb_rights_delayed(self):
@@ -154,6 +161,12 @@ class RightLevelEditor(PoPTToplevel):
     def _create_level_tab(self, level_name: str):
         level_frame = ttk.Frame(self._level_notebook)
         self._level_notebook.add(level_frame, text=level_name)
+
+        # R5': what today's rules do with this level (display only)
+        note = ttk.Label(level_frame, justify="left", wraplength=900)
+        note.pack(fill="x", padx=8, pady=(6, 0))
+        self._note_labels[level_name] = note
+        self._update_notes(level_name)
 
         inner_notebook = ttk.Notebook(level_frame)
         inner_notebook.pack(fill="both", expand=True, padx=5, pady=5)
@@ -274,6 +287,38 @@ class RightLevelEditor(PoPTToplevel):
     def _get_function_name(self, func_key: str):
         return self._functions_tab.get(func_key, func_key)
 
+    # --- R5': notes and report (display only, core.rights.legacy) ---
+    def _notes_text(self, level_name: str) -> str:
+        default = self._default_level_var.get() if hasattr(self, '_default_level_var') else ''
+        return '\n'.join('• ' + self._getTabStr(key)
+                         for key in level_notes(self._levels, level_name, default or 'basic'))
+
+    def _update_notes(self, level_name: str = None):
+        for name in ([level_name] if level_name else list(self._note_labels)):
+            label = self._note_labels.get(name)
+            if label is not None and label.winfo_exists():
+                label.configure(text=self._notes_text(name))
+
+    def _report_text(self, max_calls: int = 30) -> str:
+        db = getattr(USER_DB, 'db', None)
+        report = all_report(self._levels, dict(POPT_CFG.global_rights), db if isinstance(db, dict) else {})
+
+        def calls(rows):
+            if not rows:
+                return '  ' + self._getTabStr('rights_report_none')
+            lines = ['  {} ({})'.format(call, level) for call, level in rows[:max_calls]]
+            if len(rows) > max_calls:
+                lines.append('  ' + self._getTabStr('rights_report_more').format(len(rows) - max_calls))
+            return '\n'.join(lines)
+
+        level, following = report['default']
+        return '\n'.join((self._getTabStr('rights_report_no_login'), calls(report['no_login']), '',
+                          self._getTabStr('rights_report_with_login'), calls(report['with_login']), '',
+                          self._getTabStr('rights_report_default').format(following, level)))
+
+    def _show_report(self):
+        messagebox.showinfo(self._getTabStr('rights_report_title'), self._report_text(), parent=self)
+
     def _save_level(self, level_name: str):
         no_login   = [f for f, var in self._no_login_vars[level_name].items() if var.get()]
         with_login = [f for f, (var, _) in self._with_login_vars[level_name].items() if var.get()]
@@ -284,6 +329,7 @@ class RightLevelEditor(PoPTToplevel):
 
         self._levels[level_name] = {'no_login': no_login, 'with_login': with_login}
         POPT_CFG.set_right_level_tab(self._levels)
+        self._update_notes(level_name)
 
         # Default-Level-Combobox aktualisieren
         if level_name not in self._default_level_combo['values']:

@@ -4,6 +4,7 @@ import gc
 import threading
 import tkinter as tk
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
@@ -95,6 +96,28 @@ class TestCounters(unittest.TestCase):
         snap = self.st.snapshot('10m')
         self.assertEqual(snap['digi'], {'digi_ok': 1, 'digi_no_alias': 2})
         self.assertEqual(snap['igate'], {'ig_is_ok': 1})
+
+    def test_hourly_ring(self):
+        # R36 (DEV-Statistik, provider aprs_traffic): the same figures per clock hour, names are the contract
+        self.st.add_packet(pack('MD3ABC', ['MD1DIG*', 'WIDE2-1']))
+        self.clock.t += 10
+        self.st.add_packet(pack('MD3ABC', ['MD4DIG*']))                       # dupe
+        self.st.add_packet(pack('MD9ISX', ['TCPIP*', 'qAC', 'T2TEST'], port='I-NET'))
+        self.st.add_decision('digi', 'digi_ok')
+        (_hour, counts), = self.st.hourly.hours()
+        self.assertEqual(counts, {'rx_rf': 2, 'rx_is': 1, 'type:pos': 3, 'dupes': 1, 'st:MD3ABC': 2,
+                                  'dg:MD1DIG': 1, 'dg:MD4DIG': 1, 'dec:digi_ok': 1})
+        self.clock.t += 3600
+        self.st.add_packet(pack('MD2BBB'))
+        self.assertEqual([c.get('rx_rf') for _h, c in self.st.hourly.hours()], [2, 1])
+
+    def test_hourly_error_logged_not_raised(self):
+        self.st.hourly.add = mock.Mock(side_effect=RuntimeError('ring'))
+        from cfg.log_helpers import _THROTTLE
+        _THROTTLE.reset(('aprs_mon_stats', 'add_packet'))
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.st.add_packet(pack())
+        self.assertEqual(self.st.snapshot('10m')['rf'], 1)                    # the monitor still counted
 
     def test_parse_errors_bounded_and_filtered(self):
         for n in range(PARSE_ERRORS_KEPT + 20):
@@ -199,6 +222,44 @@ class TestStationHooks(unittest.TestCase):
         import aprslib
         self.main.callback(aprslib.parse('MD5ZZZ>APRS,TCPIP*,qAC,T2TEST:' + POS))
         self.assertEqual(self.main.mon_stats.snapshot('10m')['is'], 1)
+
+
+
+class TestCounterErrorsLogged(unittest.TestCase):
+    """ AP-10 B11 (DEV-Cleanup): an error in a counter is logged once per minute with the reason (no silent
+    pass), nothing is raised into the RX / decision path, and counting goes on afterwards """
+
+    def setUp(self):
+        from cfg.log_helpers import _THROTTLE
+        for name in ('add_packet', 'add_decision', 'add_parse_error'):
+            _THROTTLE.reset(('aprs_mon_stats', name))
+
+    def test_decision_error_logged_once_then_counting_goes_on(self):
+        clock = Clock()
+        stats = APRSmonStats(clock=clock)
+
+        class BadCode:
+            def __str__(self):
+                raise TypeError('bad code')
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            stats.add_decision('digi', BadCode())
+            stats.add_decision('digi', BadCode())                   # throttled: no second line
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn('add_decision failed', logs.output[0])
+        self.assertIn('bad code', logs.output[0])
+        stats.add_decision('digi', 'digi_ok')
+        self.assertEqual(stats.snapshot('start')['digi'].get('digi_ok'), 1)
+
+    def test_clock_error_in_parse_error_and_packet(self):
+        def broken():
+            raise RuntimeError('clock')
+        stats = APRSmonStats(clock=Clock())
+        stats._clock = broken                                      # the clock fails later
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            stats.add_parse_error('MD1AAA>APRS:!xx', 'bad', '0')
+            stats.add_packet(pack())
+        self.assertEqual(len(logs.records), 2)
+        self.assertTrue(all('clock' in line for line in logs.output))
 
 
 class TestModel(unittest.TestCase):

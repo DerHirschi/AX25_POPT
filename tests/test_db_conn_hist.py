@@ -199,6 +199,34 @@ class TestConnHistData(unittest.TestCase):
         self.assertEqual(self.db.conn_hist_count(), 0)
 
 
+class TestConnHistCallCase(unittest.TestCase):
+    """ Call filters are upper-cased before the query, so SQLite behaves like MySQL's case-insensitive collation
+    (KOORDINATION 21.12., MySQL test plan L3d). """
+
+    def setUp(self):
+        self.db = make_memory_db(with_data=False)
+        self.db.conn_hist_import([entry(1, call='MD1ABC'), entry(2, call='MD1ABC-7'), entry(3, call='MD2XYZ')])
+
+    def test_call_filter_ignores_case(self):
+        for call in ('MD1ABC', 'md1abc', ' Md1Abc '):
+            with self.subTest(call=call):
+                self.assertEqual([e['from_call'] for _i, e in self.db.conn_hist_page(call=call)], ['MD1ABC'])
+
+    def test_call_base_ignores_case(self):
+        for base in ('MD1ABC', 'md1abc', 'md1abc-3'):
+            with self.subTest(base=base):
+                got = sorted(e['from_call'] for _i, e in self.db.conn_hist_page(call_base=base))
+                self.assertEqual(got, ['MD1ABC', 'MD1ABC-7'])
+
+    def test_mysql_gets_upper_case(self):
+        db, fake = make_mysql_db(self, result=[])
+        db.conn_hist_page(call='md1abc', call_base='md2xyz-1')
+        _query, data = [q for q in fake.queries if 'FROM ConnHistory' in q[0]][-1]
+        self.assertIn('MD1ABC', data)
+        self.assertIn('MD2XYZ', data)
+        self.assertNotIn('md1abc', data)
+
+
 class TestConnHistTimeText(unittest.TestCase):
     """ Fast path (isoformat/fromisoformat, CLEANUP>DB-7) gives exactly what strftime/strptime gave. """
 

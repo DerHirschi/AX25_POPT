@@ -33,6 +33,7 @@ from fnc.loc_fnc import locator_distance
 # upper limit of the automatic T2, both in the units of calc_irtt (IRTT ms, T2 s). Live test 2026-12-20.
 AXIP_IRTT_MIN    = 500
 AXIP_T2_AUTO_MAX = 0.2
+T2_LEARN_MIN_S = 0.01      # PRIO 50 F2: lower limit of the learned T2 (10 ms)
 AXIP_SRTT_MAX    = 10000    # ms, measured round trip used for T1 at most (T1 = 3 x SRTT <= 30 s)
 
 
@@ -47,6 +48,24 @@ def _norm_call(call) -> str:
 K_MAX_MOD8   = 7
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
+
+
+
+_MINIMAL_CFG_LOGGED = set()
+
+
+def _minimal_digi_stat_cfg(call: str) -> dict:
+    """ R35 (b): a digi call with a digi_cfg entry but no station config: its links get a minimal config (no CLI,
+        PacLen/MaxFrame 0 = the port's AX.25 parameters) instead of a refusal. INFO once per call. {} if call is no
+        enabled digi. """
+    call = str(call or '')
+    for key in (call, call.split('-')[0]):
+        if key and POPT_CFG.get_digi_is_enabled(key):
+            if key not in _MINIMAL_CFG_LOGGED:
+                _MINIMAL_CFG_LOGGED.add(key)
+                logger.info(f"Digi {key}: no station config, its links use the AX.25 parameters of the port")
+            return dict(getNew_station_cfg(), stat_parm_Call=key)
+    return {}
 
 
 class AX25Conn:
@@ -301,6 +320,9 @@ class AX25Conn:
                 stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_alias_of)
                 if not stat_cfg:
                     stat_cfg = POPT_CFG.get_stat_CFG_fm_call(self._stat_cfg_alias_of.split('-')[0])
+            if not stat_cfg and self._stat_cfg_fallback:
+                stat_cfg = _minimal_digi_stat_cfg(self._stat_cfg_fallback)
+                self._stat_cfg_borrowed = self._stat_cfg_borrowed or bool(stat_cfg)
             if not stat_cfg:
                 logger.error(f"No Station Config for {self.my_call_str}")
                 raise ConnectionError
@@ -695,11 +717,14 @@ class AX25Conn:
             self._l3_link_reset_event()
 
     def process_I_frame(self):
+        self._t2_learn_check()
         # every I frame (also a repeat) starts T2 again: on a shared channel more of the peer's burst may follow
         # (tests/test_ax25_portgroup_sim: without it the answer hits the burst). A poll is answered without
         # T2 all the same (_final_now, TESTBBS N1)
         self.set_T2()
         if self._ns == self.vr:
+            if self._port_cfg.get('parm_T2_learn', False):
+                self.__dict__.setdefault('_t2_rx_first', {})[self._ns] = time.monotonic()
             self.vr = self.seq_inc(self.vr)
             self._process_recv_data(bytearray(self._frame_payload))
             self._frame_payload = bytearray()
@@ -711,6 +736,30 @@ class AX25Conn:
             self._reseq_store()
         # Duplikat oder außerhalb Fenster → stillschweigend ignorieren (modulo 128: ahead in the window is kept)
         return False
+
+    def _t2_learn_check(self):
+        """ PRIO 50 F2 (port switch parm_T2_learn, off by default): the peer repeats an I frame we took while
+        our ack for it still waits for T2 - its T1 is shorter than our T2 (AX.25 2.2: T2 < T1 of the peer). T2 of
+        this link drops to half the repeat interval (at least T2_LEARN_MIN_S), never rises again; one INFO per
+        link. Only our own answer time changes. A 1200 Bd peer with a long T1 never repeats that early. """
+        if not self._port_cfg.get('parm_T2_learn', False) or self.t2 <= time.time():
+            return
+        first = self.__dict__.get('_t2_rx_first', {}).get(self._ns)
+        if first is None or self._ns == self.vr:
+            return
+        interval = time.monotonic() - first
+        if not 0 < interval < float(self._parm_T2):
+            return                              # an old entry (one sequence round ago) or no early repeat
+        learned = max(T2_LEARN_MIN_S, interval / 2)
+        if learned >= float(self._parm_T2):
+            return
+        old = float(self._parm_T2)
+        self._t2_learned = learned
+        self._parm_T2 = learned
+        if not self.__dict__.get('_t2_learn_logged'):
+            self._t2_learn_logged = True
+            logger.info(f"Conn {self.uid}: peer repeats I frames after {interval * 1000:.0f} ms, before our T2 "
+                        f"{old * 1000:.0f} ms ran out: T2 of this link now {learned * 1000:.0f} ms (parm_T2_learn)")
 
     # ====== Resequencing (PLAN_PROTOKOLL P3g, PE1CHL; modulo 128 only, P-6)
     def _reseq_store(self):
@@ -1573,7 +1622,16 @@ class AX25Conn:
     # ##############
     # DISCO
     def conn_disco(self):
-        """ 2'nd time called = HardDisco """
+        """ 2'nd time called = HardDisco.
+        State 1: the link is already down (the peer sent DISC and got UA, or DM; or it never came up). Like
+        AX.25 2.2 (a disconnect request while disconnected sends no frame) and TNN: no own DISC after that. The
+        cron takes the connection to state 0 once the UA is out. Before (TESTBBS>AX25-12): the BBS forward end
+        called this from end_connection() of the peer's DISC, state 1 -> 4 sent a DISC right after the UA. """
+        if self.l3_state_id == 1:
+            self._del_pipe()
+            self._bbsFwd_disc()
+            self._await_disco = False
+            return
         if self.l3_state_id:
             self._del_pipe()
             self._bbsFwd_disc()  # TODO return "is_"self.bbs_connection
@@ -1805,6 +1863,9 @@ class AX25Conn:
                 self._parm_T2 = min(self._parm_T2, AXIP_T2_AUTO_MAX)
         else:
             self._parm_T2   = float(self._port_cfg.get('parm_T2', 2888)) / 1000
+        learned = self.__dict__.get('_t2_learned')
+        if learned is not None:
+            self._parm_T2 = min(self._parm_T2, learned)      # PRIO 50 F2: a new calculation keeps what was learned
 
         if self.via_calls:
             hops = (len(self.via_calls) + 1) * 2
@@ -1988,30 +2049,47 @@ class AX25Conn:
         # ??? if not self.REJ_is_set:
         # self.REJ_is_set = True
 
-    def link_reset_by_peer(self):
-        """ SABM on an established link: the peer (re)starts it (AX.25 2.2 SDL "connected": UA, V(S) = V(R) =
-            V(A) = 0, T1 stopped; Linux ax25_std_in.c requeues the unacknowledged frames). Here too: they go out
-            again as new frames from N(S) 0, nothing is lost. One UA however often the SABM comes.
-            Before: one UA per SABM, counters kept, and the stopped T1 (0) counted as run out: the frame was
-            put into the send queue once more per SABM (TESTBBS N1: TNN repeated SABM 3x within 0.8 s,
-            PoPT sent 3 UA and the greeting I00 3x). """
+    def link_reset_by_peer(self, modulo: int = None):
+        """ SABM/SABME on an established link: the peer (re)starts it. AX.25 2.2 SDL (connected and timer
+            recovery): UA, exception conditions cleared (peer busy, REJ sent, acknowledge pending), V(S) = V(R) =
+            V(A) = 0, T1 stopped, T3 started. Linux ax25_std_in.c (state 3 and 4): the same, the unacknowledged
+            frames are requeued: here too they go out again as new frames from N(S) 0, nothing is lost.
+            - One UA however often the SABM comes: S frames still waiting carry the old N(R) and are dropped.
+            - modulo: 8 for SABM, 128 for SABME (2.2: the frame sets the modulus of the new link); after the
+              requeue, so a modulus change drops nothing.
+            - Own busy (is_RNR, e.g. digi or app) is a real condition and stays: RNR right after the UA
+              (deviation: 2.2 clears it and lets the next frame set it again; Linux sets it again from the
+              receive queue).
+            Before (TESTBBS N1): one UA per SABM, counters kept, the stopped T1 (0) counted as run out and
+            queued the frame once more per SABM (3 SABM from TNN: 3 UA, greeting I00 3x); S7-S16 only sent UA. """
         unacked = list(self.tx_buf_unACK.values())
-        self.tx_buf_ctl = [f for f in self.tx_buf_ctl if f.ctl_byte.flag != 'UA']
         self.tx_buf_2send = [f for f in self.tx_buf_2send if f.ctl_byte.flag != 'I']
         for frame in reversed(unacked):
             self._tx_buf_l3.appendleft((int(frame.pid_byte.hex), bytes(frame.payload)))
         for ns in list(self.tx_buf_unACK):
             self.RTT_Timer.discard(ns)
         self.tx_buf_unACK = {}
+        if modulo is not None:
+            self.set_modulo(modulo)
         self.vs = self.vr = 0
         self._nr = -1
+        # what the old link left: frames kept out of order (P3g) would be delivered with their old N(S) as
+        # new data once V(R) reaches it, an XID window of the old link does not count (P4). set_modulo drops
+        # both only on a modulus change, SABME on a modulo-128 link keeps it (review DEV-Plan-Protokoll)
+        self.__dict__.pop('_reseq', None)
+        self.__dict__.pop('_k_peer', None)
         self.n2 = 0
         self.REJ_is_set = False
         self.set_T1(stop=True)
         if unacked:
             logger.info(f"Conn {self.uid}: link reset by the peer (SABM), {len(unacked)} unacknowledged "
                         f"frames go out again")
+        self.tx_buf_ctl = []
         self.send_UA()
+        if self.is_RNR:
+            ua = self.tx_buf_ctl[-1]
+            self.send_RNR()                     # replaces the buffer: the UA goes first
+            self.tx_buf_ctl.insert(0, ua)
 
     def _final_now(self, pf_bit, cmd_bit):
         """ A response with F answers a poll: the peer waits for it, it goes out without T2 (AX.25 2.2: a
@@ -2028,7 +2106,14 @@ class AX25Conn:
         if self.LINK_Connection:
             self._linked_cli_state(self.LINK_Connection, 5)     # other port: in its loop (D6)
             logger.debug(f"Conn {self.uid}: accept_digi_connection is LINK")
-            # if self.digi_call in self._port_cfg.parm_Digi_calls:
+            if self.is_digi:
+                # onward link of a digi (L3 digi, routing digi; set by AX25DigiConnection before the UA): join the
+                # caller's side, nothing goes into the caller's stream (TNN via connect: no message). Before it was
+                # recognised by digi_cfg of digi_call only: the routing digi (node call) and a digi call with SSID
+                # ('MD2DIG-1', digi_cfg under 'MD2DIG') got '*** Connected to' (R37 R2/D1)
+                if not self.accept_digi_connection():
+                    logger.debug(f"Conn {self.uid}: accept_digi_connection: caller's side not joined yet")
+                return
             if POPT_CFG.get_digi_is_enabled(self.digi_call):
                 logger.debug(f"Conn {self.uid}: accept_digi_connection")
                 if self.accept_digi_connection():
@@ -2073,8 +2158,10 @@ class AX25Conn:
         if self.is_incoming_conn:
             return False
         # TODO AGAIN !!
-        data = self.rx_buf_last_data + raw_data
-        # tmp_raw = bytes(raw_data)
+        # a line split over two frames: only the unfinished tail of the last frame. Its complete lines were
+        # looked at with that frame; taken again they gave a second logbook line, sound and live path (R34)
+        last = bytes(self.rx_buf_last_data or b'')
+        data = last[last.rfind(b'\r') + 1:] + bytes(raw_data)
         if b'\r' not in data:
             return False
         data = data.split(b'\r')[:-1]

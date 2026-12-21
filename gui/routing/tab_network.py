@@ -17,18 +17,22 @@ from gui.routing.node_menu import NodeMenu
 from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, palette, map_palette, theme_background, \
     STATE_SYMBOL
 from gui.routing.map_layer import NetworkMapLayer
-from gui.routing.topology import build_network, layout_schematic, NetFilter, node_label
+from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.routing.topology import build_network, layout_schematic, NetFilter, node_label, view_prune, \
+    normalize_view_cfg, VIEW_CFG_KEY, mark_link_locks
+from gui.routing import locks_model
 
 LIST_COLUMNS = [('call', 'rt_col_alias_call', 150), ('kind', 'rt_col_kind', 70, tk.CENTER),
                 ('state', 'rt_col_state', 80, tk.CENTER), ('via', 'rt_col_via_link', 90, tk.CENTER),
                 ('hops', 'Hops', 45, tk.CENTER), ('q', 'rt_col_runtime_ms', 80, tk.CENTER),
                 ('ways', 'rt_col_ways', 45, tk.CENTER), ('ip', 'IP', 120), ('loc', 'rt_col_location', 90)]
 POSITION_TTL = 60.0         # s: User-DB positions are looked up again after this time
+ZOOM_MIN, ZOOM_MAX, ZOOM_STEP = 1.0, 8.0, 1.25      # schema zoom: factor of the fitted picture
 TYPES = ('', 'I', 'N+', 'N', 'N-', 'F', 'L', 'L+')
 
 
 class NetworkTab(ttk.Frame):
-    parts = ('peers', 'nodes', 'nrr', 'check')
+    parts = ('peers', 'nodes', 'nrr', 'check', 'locks')
 
     def __init__(self, master, window):
         super().__init__(master)
@@ -74,6 +78,21 @@ class NetworkTab(ttk.Frame):
             var.trace_add('write', lambda *_a: self._mark())
         self._count = ttk.Label(bar, text='')
         self._count.pack(side=tk.RIGHT)
+        # ---- options of schema and map (kept in the GUI settings; default: as before) ----
+        vbar = ttk.Frame(self)
+        vbar.pack(fill=tk.X, padx=4, pady=(0, 4))
+        ttk.Label(vbar, text=s('rt_view_schema') + ' / ' + s('rt_view_map') + ':').pack(side=tk.LEFT)
+        view_cfg = normalize_view_cfg(POPT_CFG.get_guiPARM_main_param_by_key(VIEW_CFG_KEY))
+        self._v_measured = tk.BooleanVar(self, value=view_cfg['measured_only'])
+        chk = ttk.Checkbutton(vbar, text=s('rt_f_measured_only'), variable=self._v_measured,
+                              command=self._view_option)
+        chk.pack(side=tk.LEFT, padx=(6, 0))
+        Tooltip(chk, lambda: self._getTabStr('rt_tip_measured_only'))
+        self._v_no_route = tk.BooleanVar(self, value=view_cfg['hide_no_route'])
+        chk = ttk.Checkbutton(vbar, text=s('rt_f_hide_no_route'), variable=self._v_no_route,
+                              command=self._view_option)
+        chk.pack(side=tk.LEFT, padx=(6, 0))
+        Tooltip(chk, lambda: self._getTabStr('rt_tip_hide_no_route'))
         # ---- views + detail ----
         pane = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
@@ -85,11 +104,29 @@ class NetworkTab(ttk.Frame):
         self._menu = NodeMenu(self, window, s)
         self._list.tree.bind('<Button-3>', self._list_menu)
         schema_f = ttk.Frame(self._views)
+        zbar = ttk.Frame(schema_f)
+        zbar.pack(side=tk.TOP, fill=tk.X, pady=(2, 0))
+        ttk.Button(zbar, text='−', width=3, command=lambda: self._zoom_by(1 / ZOOM_STEP)).pack(side=tk.LEFT)
+        self._zoom_label = ttk.Label(zbar, text='100 %', width=7, anchor=tk.CENTER)
+        self._zoom_label.pack(side=tk.LEFT)
+        ttk.Button(zbar, text='+', width=3, command=lambda: self._zoom_by(ZOOM_STEP)).pack(side=tk.LEFT)
+        ttk.Button(zbar, text=s('rt_zoom_fit'), command=self._zoom_fit).pack(side=tk.LEFT, padx=(6, 0))
+        hint = ttk.Label(zbar, text='ⓘ')
+        hint.pack(side=tk.LEFT, padx=6)
+        Tooltip(hint, lambda: self._getTabStr('rt_tip_zoom'))
+        # PRIO 10 (P10-3): the lock marks on the link edges are those of the tab Links
+        ttk.Label(schema_f, text=s('rtl_legend'), wraplength=900, justify=tk.LEFT).pack(
+            side=tk.BOTTOM, fill=tk.X, padx=4, pady=(0, 2))
         self._canvas = tk.Canvas(schema_f, highlightthickness=0)
         if theme_background(self):
             self._canvas.configure(background=theme_background(self))
         self._canvas.pack(fill=tk.BOTH, expand=True)
         self._canvas.bind('<Configure>', lambda _e: self._draw_schema(force=True))
+        self._canvas.bind('<MouseWheel>', self._wheel)
+        self._canvas.bind('<Button-4>', self._wheel)
+        self._canvas.bind('<Button-5>', self._wheel)
+        self._canvas.bind('<ButtonPress-1>', self._drag_start, add='+')
+        self._canvas.bind('<B1-Motion>', self._drag_move)
         self._canvas.tag_bind('node', '<Button-1>', self._canvas_click)
         self._canvas.tag_bind('node', '<Button-3>', self._canvas_menu)
         self._map_f = ttk.Frame(self._views)
@@ -113,11 +150,19 @@ class NetworkTab(ttk.Frame):
         self._map = None
         self._layer = None
         self._fitted = False
+        self._zoom = ZOOM_MIN
+        self._pan = (0.0, 0.0)      # px: shift of the centre of the schema
+        self._drag = None           # (x, y, pan) while the background is dragged
         self.dirty = False
 
     # ---- filters -------------------------------------------------------------------------
     def _mark(self):
         self.dirty = True
+
+    def _view_option(self):
+        POPT_CFG.set_guiPARM_main({VIEW_CFG_KEY: {'measured_only': bool(self._v_measured.get()),
+                                                  'hide_no_route': bool(self._v_no_route.get())}})
+        self._mark()
 
     def _filter(self) -> NetFilter:
         try:
@@ -141,13 +186,15 @@ class NetworkTab(ttk.Frame):
         if tuple(self._f_link['values']) != tuple(links):
             self._f_link.configure(values=links)
         nrr = snap.get('nrr', [])[-10:] if self._f_nrr.get() else []
-        self._net = build_network(snap, nrr=nrr, flt=self._filter())
+        self._net = mark_link_locks(build_network(snap, nrr=nrr, flt=self._filter()), snap.get('locks'))
         if self._f_located.get():
             self._drop_unlocated()
+        view = self._visible_view()
+        if view in (1, 2):          # options of schema and map; the list shows every destination of the filter
+            view_prune(self._net, snap, measured_only=self._v_measured.get(), hide_no_route=self._v_no_route.get())
         dests = sum(1 for n in self._net.nodes.values() if n.kind == 'dest')
         self._count.configure(text=self._getTabStr('rt_net_count').format(
             dests=dests, total=len(snap.get('nodes', [])), links=len(snap.get('peers', []))))
-        view = self._visible_view()
         if view == 0:
             self._fill_list()
         elif view == 1:
@@ -214,9 +261,9 @@ class NetworkTab(ttk.Frame):
             return
         canvas = self._canvas
         width, height = canvas.winfo_width(), canvas.winfo_height()
-        sig = (width, height, self._selected,
+        sig = (width, height, self._selected, self._zoom, self._pan,
                tuple(sorted((c, n.state, n.kind) for c, n in self._net.nodes.items())),
-               tuple(sorted((e.a, e.b, e.kind, e.state) for e in self._net.edges)))
+               tuple(sorted((e.a, e.b, e.kind, e.state, e.lock) for e in self._net.edges)))
         if sig == self._schema_sig and not force:
             return
         self._schema_sig = sig
@@ -224,20 +271,26 @@ class NetworkTab(ttk.Frame):
         if width < 50 or height < 50:
             return
         pos = layout_schematic(self._net)
-        radius = min(width, height) / 2 - 60
-        cx, cy = width / 2, height / 2
+        radius = (min(width, height) / 2 - 60) * self._zoom
+        cx, cy = width / 2 + self._pan[0], height / 2 + self._pan[1]
         xy = {call: (cx + x * radius, cy + y * radius) for call, (x, y) in pos.items()}
         c = self._colors
         selected = self._selected
         # links last: they stay visible where destination lines cross them
         edges = sorted(self._net.edges, key=lambda e: e.kind == 'link')
+        lock_marks = []
         for edge in edges:
             if edge.a not in xy or edge.b not in xy:
                 continue
             (x1, y1), (x2, y2) = xy[edge.a], xy[edge.b]
             touch = selected in (edge.a, edge.b)
             if edge.kind == 'link':
-                canvas.create_line(x1, y1, x2, y2, fill=c.get(edge.state, c['off']), width=3)
+                # PRIO 10 (P10-3): transit locked -> dashed; the marks (E< E> T) near the link end, readable
+                # without colour (colour only as addition: warning)
+                canvas.create_line(x1, y1, x2, y2, fill=c.get(edge.state, c['off']), width=3,
+                                   dash=(8, 4) if 'T' in edge.lock.split() else None)
+                if edge.lock:
+                    lock_marks.append((x1 + (x2 - x1) * 0.7, y1 + (y2 - y1) * 0.7, edge.lock))
             elif edge.kind == 'best':
                 canvas.create_line(x1, y1, x2, y2, fill=c['up'] if touch else c['off'], width=2 if touch else 1)
             elif edge.kind == 'alt':
@@ -247,7 +300,14 @@ class NetworkTab(ttk.Frame):
                 canvas.create_line(x1, y1, x2, y2, fill=c['own'], width=2, dash=(6, 2))
             elif edge.kind == 'check':
                 canvas.create_line(x1, y1, x2, y2, fill=c.get(edge.state, c['off']), width=2, dash=(3, 3))
-        dense = sum(1 for n in self._net.nodes.values() if n.kind == 'dest') > 60
+        for x, y, text in lock_marks:   # on top of the lines, with a background so that it stays readable
+            item = canvas.create_text(x, y, text=text, fill=c['wait'], font='TkSmallCaptionFont', tags=('lock',))
+            box = canvas.bbox(item)
+            if box:
+                canvas.tag_lower(canvas.create_rectangle(box[0] - 2, box[1] - 1, box[2] + 2, box[3] + 1,
+                                                         fill=canvas.cget('background'), outline=c['wait'],
+                                                         tags=('lock',)), item)
+        dense = sum(1 for n in self._net.nodes.values() if n.kind == 'dest') > 60 * self._zoom   # zoomed: labels
         for call, (x, y) in xy.items():
             node = self._net.nodes[call]
             size = {'own': 9, 'link': 7}.get(node.kind, 4)
@@ -263,6 +323,45 @@ class NetworkTab(ttk.Frame):
                 offset = size + 4 if anchor == 'w' else -size - 4
                 canvas.create_text(x + offset, y, text=node_label(node), anchor=anchor, fill=color,
                                    font='TkSmallCaptionFont', tags=('node', f'n:{call}'))
+
+    # ---- zoom / move (schema) ------------------------------------------------------------------
+    def _zoom_by(self, factor: float, at=None):
+        """Zoom by factor around the point at (canvas px; None = centre of the canvas): it stays in place."""
+        old = self._zoom
+        new = min(ZOOM_MAX, max(ZOOM_MIN, old * factor))
+        if new == old:
+            return
+        width, height = self._canvas.winfo_width(), self._canvas.winfo_height()
+        mx, my = at if at is not None else (width / 2, height / 2)
+        cx, cy = width / 2 + self._pan[0], height / 2 + self._pan[1]
+        k = new / old
+        self._pan = (mx - (mx - cx) * k - width / 2, my - (my - cy) * k - height / 2)
+        if new == ZOOM_MIN:
+            self._pan = (0.0, 0.0)          # fully out: the fitted picture again
+        self._zoom = new
+        self._zoom_label.configure(text=f'{round(new * 100)} %')
+        self._draw_schema()
+
+    def _zoom_fit(self):
+        self._zoom, self._pan = ZOOM_MIN, (0.0, 0.0)
+        self._zoom_label.configure(text='100 %')
+        self._draw_schema()
+
+    def _wheel(self, event):
+        up = getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0
+        self._zoom_by(ZOOM_STEP if up else 1 / ZOOM_STEP, at=(event.x, event.y))
+        return 'break'
+
+    def _drag_start(self, event):
+        on_node = bool(self._canvas.find_withtag('current')) and bool(self._canvas_call())
+        self._drag = None if on_node or self._zoom == ZOOM_MIN else (event.x, event.y, self._pan)
+
+    def _drag_move(self, event):
+        if self._drag is None:
+            return
+        x0, y0, (px, py) = self._drag
+        self._pan = (px + event.x - x0, py + event.y - y0)
+        self._draw_schema()
 
     def _canvas_call(self) -> str:
         item = self._canvas.find_withtag('current')
@@ -385,6 +484,13 @@ class NetworkTab(ttk.Frame):
         pos = self._location(call)
         loc = self._locator(call)
         lines.append(s('rt_net_detail_pos').format(loc=loc or '-', pos=f'{pos[0]:.3f}, {pos[1]:.3f}' if pos else '-'))
+        locks = self._snap.get('locks')
+        lock_lines = locks_model.link_lines(locks, call, s) if peer is not None else []
+        lock_lines += [ln for ln in (locks_model.dest_lines(locks, call, s) if node is not None else [])
+                       if ln not in lock_lines]
+        if lock_lines:              # PRIO 10: every lock of this link / destination with source and time
+            lines.append(s('rt_col_locks') + ':')
+            lines.extend('  ' + ln for ln in lock_lines)
         last = [r for r in self._snap.get('nrr', []) if r['dest'] == call]
         if last:
             lines.append(s('rt_net_detail_nrr').format(text=last[-1]['text'], age=fmt_age(last[-1]['finished'])))

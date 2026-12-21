@@ -4,7 +4,8 @@ import tkinter as tk
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
 from fnc.str_fnc import get_strTab
-from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, service_states, security_level, web_problems
+from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health, router_tip, service_states, \
+    security_level, web_problems
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
@@ -195,6 +196,13 @@ STATUS_FRM_CFG = {
                                                   'alarm_reset_behavior': 'restore',
                                                   'invert_blink': False,
                                                   'init_state': False},
+                        # NETROM>GUI-14: routing on, but a problem code (worker stopped, no / lost links)
+                        'warn': {'symbol': '⋈',
+                                 'color': 'yellow',
+                                 'blink_rate': STAT_FRAME_DEF_VAL_NO_ALARM,
+                                 'alarm_reset_behavior': 'restore',
+                                 'invert_blink': False,
+                                 'init_state': True},
                     }
                 },
                 'web': {
@@ -250,6 +258,7 @@ class AlarmIconFrame(tk.Frame):
             self._tips[name] = Tooltip(icon_tab[name].icon, self._tr(SERVICE_TIPS[name]))
         self._service_state = {}
         self._sec_level = None          # (level, open notices) last shown
+        self._router_health = None      # (level, links up, links total, problem) last shown
         self._web_problems = {}         # web areas on but not running -> reason (tooltip)
 
         ##############################
@@ -282,18 +291,38 @@ class AlarmIconFrame(tk.Frame):
     def service_icons_tasker(self):
         """ PRIO 36: security / router / web icons on or off (cheap reads, every second) """
         states = service_states(self._popt_handler)
-        for name in ('router', 'web'):
-            active = states[name]
-            if self._service_state.get(name) != active:
-                self._service_state[name] = active
-                self._status_frame.set_icon_state(name, active)
+        active = states['web']
+        if self._service_state.get('web') != active:
+            self._service_state['web'] = active
+            self._status_frame.set_icon_state('web', active)
         self._service_state['security'] = states['security']
+        try:
+            health = router_health(self._popt_handler)
+        except Exception:       # the icon must never break the tasker
+            health = {'level': 'off'}
+        self._service_state['router'] = health.get('level') != 'off'
+        self.show_router_health(health)
         self._show_web_problems(web_problems())
         try:
             level = security_level(self._popt_handler)
         except Exception:
             level = ('off', 0)
         self.show_security_level(*level)
+
+    def show_router_health(self, health: dict):
+        """ NETROM>GUI-14: grey off, green ok, yellow with a problem code; tooltip with links and the problem.
+        Tk calls only when something changed. """
+        key = (health.get('level'), health.get('links_up'), health.get('links_total'), health.get('problem'))
+        if self._router_health == key:
+            return
+        old_level = self._router_health[0] if self._router_health else None
+        self._router_health = key
+        level = key[0]
+        frame = self._status_frame
+        if level != old_level:
+            frame.set_icon_state_cfg('router', 'warn' if level == 'warn' else STAT_FRAME_DEF_STAT_KEY)
+            frame.set_icon_state('router', level != 'off')
+        self._tips['router'].set_text(router_tip(health, self._tr))
 
     def _show_web_problems(self, problems: dict):
         """ KOORDINATION>WEB-7: why a switched-on web area does not run, in the icon's tooltip. """

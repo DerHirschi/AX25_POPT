@@ -1,0 +1,13 @@
+# PoPT CLI-Hilfe (text, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Varianten der Stationstexte (Sysop)
+@syntax TEXT
+@syntax TEXT VAR <Name>
+@syntax TEXT VAR AUTO
+Ohne Argument: welche Variante C-Text, Bye-, Info-, Langinfo- und News-Text
+auf diesem Port gerade nutzen und warum (Zustand, Zeitplan, Port, normal;
+"off" = auf diesem Port kein C-Text).
+TEXT VAR <Name> schaltet alle Texte auf eine Variante der Station, bis
+TEXT VAR AUTO oder ein Neustart. AUTO gibt die Wahl an Zeitplan und Port
+zurück. Varianten, Zeitplan und Ports stellt der Sysop in den Einstellungen
+der Station ein; die Texte sind Dateien <Call>.<Variante>.ctx usw.
+Nur nach dem Sysop-Login (SYS) oder mit dem Recht station_text.

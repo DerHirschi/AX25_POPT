@@ -5,6 +5,9 @@ AX.25 2.2: N1 (PacLen) at most 256; k (MaxFrame) 7 with modulo 8, 63 with modulo
 AX25Conn.k_max clamps to what the link uses). KISS parameters are one byte (KISS spec).
 """
 
+# PRIO 50: which answers may go before the wait after RX (parm_TXD) ran out; 'off' = factory default
+RX_WAIT_BYPASS_MODES = ('off', 'poll', 'ack')
+
 PORT_LIMITS = dict(
     parm_PacLen=(30, 256),            # same lower limit as the port settings window
     parm_MaxFrame=(1, 63),
@@ -21,4 +24,8 @@ PORT_LIMITS = dict(
     parm_kiss_F_Duplex=(0, 1),
     parm_kiss_channel=(0, 15),
     parm_axip_fail=(0, 1000),
+    parm_agw_port=(-1, 255),          # AGWPE (G4): -1 = TX on AGW port 0, RX from all; the port is one byte
+    parm_agw_outstanding=(1, 64),     # AGWPE flow control: frames waiting at the server
+    parm_dev_backoff_max=(1, 30),     # s, longest wait between two device restarts (X3b, AX25Port._backoff_max;
+                                      # the backoff steps end at 30 s, more changes nothing)
 )

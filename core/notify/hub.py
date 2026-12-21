@@ -1,6 +1,6 @@
 """
 Notification hub (Headless S2, user decision H11): events from the core -> targets
-(log now, Telegram with S6, more later).
+(log, Telegram, PR mail to the sysop, GUI popup).
 
     publish(category, text, detail='', key='')   one event (any thread, never blocks)
     alarm(category, on, text, ...)               alarm state: only the change to "on" is sent
@@ -16,15 +16,15 @@ The worker thread (or process() in tests) does the rest:
 
 Tk-free, standard library only (Python >= 3.8).
 """
-import re
+import logging
 import threading
 import time
 from collections import deque
 
-from cfg.log_helpers import mask_host
+from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from cfg.notify_cfg import normalize_notify_cfg, target_wants, target_details
-from core.notify.targets import make_target
+from core.notify.targets import make_target, mask_ips  # noqa: F401  (mask_ips: public here as well)
 from core.notify.texts import text as _text
 
 INBOX_MAX     = 500         # events waiting for the worker
@@ -36,20 +36,10 @@ PORT_GRACE_S  = 120.0       # a port that never ran: port_down after this time
 TICK_S        = 1.0
 MAX_TEXT      = 1000        # characters per message
 
-
-
 # External targets (Telegram, later BBS mail) never get a plain IP address (review R25 SOLL-1):
 # callers give an external detail with mask_host(), and as a second line of defence every IPv4/IPv6
-# address left in an external detail is masked as well. Local targets (log) get the detail as it is.
-_IPV4_RE = re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])')
-_IPV6_RE = re.compile(r'(?<![\w:])(?=[0-9A-Fa-f:]*::|(?:[0-9A-Fa-f]{1,4}:){7})'
-                      r'[0-9A-Fa-f:]{2,39}(?:%\w+)?(?![\w:])')
-
-
-def mask_ips(text: str) -> str:
-    """ Every IPv4/IPv6 address in the text replaced by mask_host(address) """
-    text = _IPV4_RE.sub(lambda m: mask_host(m.group(0)), str(text or ''))
-    return _IPV6_RE.sub(lambda m: mask_host(m.group(0)), text)
+# address left in an external detail is masked as well (mask_ips, core/notify/targets.py). Local
+# targets get the detail as it is; the log target masks IPs in its own line (audit N4).
 
 
 class _Group:
@@ -253,8 +243,8 @@ class NotifyHub:
         while not self._stop.is_set():
             try:
                 self.process()
-            except Exception as ex:
-                logger.error(f"Notify: worker: {ex!r}", exc_info=True)
+            except Exception as ex:     # a lasting fault must not write one ERROR a second (audit N5)
+                log_throttled(logger, logging.ERROR, ('notify', 'worker'), f"Notify: worker: {ex!r}", exc_info=True)
             self._wake.wait(TICK_S)
             self._wake.clear()
 
@@ -305,6 +295,9 @@ class NotifyHub:
             for name in cfg.get('targets', {}):
                 if not target_wants(cfg, name, category):
                     continue
+                entry = self._targets.get(name)
+                if entry is not None and category in getattr(entry[1], 'skip_categories', ()):
+                    continue            # e.g. no PR mail about new mail (no loop)
                 body = txt
                 if detail and target_details(cfg, name):
                     if self._is_local(name):
@@ -388,7 +381,8 @@ class NotifyHub:
         if out.tries >= MAX_TRIES:
             box.popleft()
             self.failed += 1
-            logger.warning(f"Notify: target {name}: message dropped after {MAX_TRIES} attempts")
+            log_throttled(logger, logging.WARNING, ('notify', 'dropped', name),      # audit N2
+                          f"Notify: target {name}: message dropped after {MAX_TRIES} attempts ({self.failed} in all)")
         self._next_send[name] = now + RETRY_BASE_S * (2 ** max(0, out.tries - 1))
         return False
 

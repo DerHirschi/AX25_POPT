@@ -54,6 +54,14 @@ Abweichungen stehen in Abschnitt 9.
   hostname       Name des Hosts, 4..9 Zeichen a-z 0-9 . - (mind. ein
                  Buchstabe); leer = Node-Rufzeichen klein ohne SSID
   host_ssid      SSID des Rufzeichens beim Wählen (0..15)
+  station_call   eigene Converse-Station (PRIO 55): Rufzeichen einer
+                 PoPT-Station mit Typ CONV; Host-Links wählen unter
+                 ihm. Leer (ab Werk, auch bei alten Einstellungen ohne
+                 den Schlüssel) = Node-Rufzeichen mit host_ssid wie
+                 bisher. Gibt es die Station nicht (Typ CONV) oder ist
+                 sie an keinem Port: es wird nicht gewählt, nie still
+                 das Node-Rufzeichen; conditions() station_missing bzw.
+                 station_no_port.
   host_links     bis zu 10 Partner, je:
                    name     Name des Eintrags (Schlüssel, 1..15 Zeichen;
                             leer = Rufzeichen ohne SSID)
@@ -114,6 +122,8 @@ Abweichungen stehen in Abschnitt 9.
                              verbunden (warn)
       learned:<partner>      Converse-Name übernommen, LEARNED_SHOW =
                              600 s lang (info)
+      held:<partner>         vom Sysop im Converse-Fenster getrennt
+                             (info), bis 'Neu aufbauen' oder /restart
     title_key steht in cfg/string_tab_converse (11 Sprachen), params
     sind die Formatwerte. view = ('converse_settings', <partner>).
     Das Tab zeigt den wichtigsten Zustand in der Warnzeile.
@@ -165,13 +175,42 @@ Abweichungen stehen in Abschnitt 9.
       Rufzeichen eines Partners bleiben Nutzer. Gesperrte Stationen (L12)
       kommen weder als Nutzer noch als Link hinein.
     - Wartet host_timeout Sekunden auf HOST, sonst Trennung.
+    - Converse-Station (PRIO 55): Ein Connect auf eine PoPT-Station mit
+      Typ CONV landet ohne Node-Prompt im Converse. Beim Linkaufbau
+      (AX.25 und NET/ROM-L4, Verbindungscode unverändert) wird
+      entschieden: gesperrt -> Trennung; eingetragener Partner auf
+      seinem Weg -> Host-Link, ohne C-Text; sonst Nutzer mit C-Text der
+      Station, Kanal 0. Ruft TNN selbst an, sendet es 'convers' und
+      gleich danach HOST; Zeilen vor HOST übergeht der Link. /quit oder
+      eine abgelehnte Anmeldung trennen die Verbindung (kein Node zum
+      Zurückkehren). Mehrere CONV-Stationen sind erlaubt, alle landen
+      im selben Converse; gewählt wird nur unter station_call. CONV am
+      Node-Prompt bleibt wie bisher.
   TNN als Partner (geprüft gegen TEST01, 21.12.): TNN nimmt ebenfalls
   nur eingetragene Partner als Host an. Fehlt PoPT in seiner Liste, wird
   'convers' zum normalen Nutzer, und TNN übergeht HOST ohne Antwort; PoPT
   trennt nach host_timeout ('timeout') und schreibt einen Hinweis ins Log.
   Eintrag bei TNN im Converse als Sysop: /l <hostname> <port> [via]. Der
   Hostname ist bei TNN zugleich das Rufzeichen, das TNN anruft; daher
-  passt bei PoPT hostname '' (= Node-Rufzeichen ohne SSID). Umgekehrt muss
+  passt bei PoPT hostname '' (= Node-Rufzeichen ohne SSID).
+  Geprüft gegen TEST02 (TNN 1.79 mit conversd 3.14, 21.12.), Ablauf mit
+  Nutzern, Texten, Thema, /away, PING/PONG, Abbruch und Neuaufbau:
+    - TNN mit IP-Links (OS_IPLINK) will Name, Rufzeichen und Port:
+      /l + <name> <rufzeichen> <port>; die kurze Form gilt dort als
+      falsches Argument.
+    - Port 254 heißt bei TNN "trusted host": TNN nimmt den Partner nur
+      an und ruft ihn nie selbst. Für einen PoPT-Partner, der selbst
+      wählt, ist das der passende Eintrag: /l + <name> <rufzeichen> 254.
+      Mit einer echten Portnummer ruft TNN zusätzlich selbst an.
+    - Nach dem HOST-Austausch zeigt TNN den Eintrag unter dem
+      angekündigten Namen; löschen lässt er sich nur unter dem Namen, mit
+      dem er angelegt wurde (/l - <name>).
+    - Ein eingetragener Partner bekommt nach 'convers' keinen Text; TNN
+      wartet etwa eine Minute auf seine HOST-Zeile.
+    - Ohne gesetzten Converse-Hostnamen kündigt TNN 'xx0xx' an; PoPT
+      übernimmt das bei leerem Converse-Namen des Partners.
+  Bleibt die HOST-Antwort aus, nennt der Hinweis im Log den passenden
+  Eintrag mit Port 254 (eigener Converse-Name und Rufzeichen). Umgekehrt muss
   sein Converse-Name bei PoPT der Converse-Hostname des TNN sein (Kopf-
   zeile "conversd @ <name>"); leer lassen, dann übernimmt PoPT ihn.
   Hostnamen von 1..15 Zeichen werden angenommen (TNN host_ok will 4,
@@ -212,6 +251,10 @@ Abweichungen stehen in Abschnitt 9.
   LINK <name> <host>                 Link-Tabelle eines Hosts (/links @host)
 
   Kanäle mit Flag l (lokal) gehen nicht über Host-Links.
+  Web-Nutzer (Brücke 'web', PRIO 42) bleiben ab Werk auf diesem Host:
+  nichts von ihnen geht über Host-Links, auch nicht in der Bestandsliste
+  (web_hostnet = aus). Mit web_hostnet = an sind sie normale lokale
+  Nutzer. Der Zusatz '(web)' in /who gilt nur auf diesem Host.
   Jedes Ereignis geht an jeden anderen Link höchstens einmal und nie
   zurück an seine Quelle.
 
@@ -226,6 +269,25 @@ Abweichungen stehen in Abschnitt 9.
   ein schon direkt verbundener, ist das ein Eintragsfehler: Trennung mit
   'host in use: <name>', Wählen wie nach einem Fehlschlag, keine Sperre.
   CONV R oder /restart (Sysop) heben Sperren auf und wählen sofort.
+
+  Converse-Fenster (CONVERSE>KOORDINATION-56), Schnittstellen im Kern:
+    link_history(name)   letzte Zustandswechsel eines Partners (höchstens
+                         50: time, event connecting|up|failed|down|held|
+                         released|changed, reason); bleibt bei geänderter
+                         Konfiguration erhalten.
+    disconnect_link(name)  trennt und hält den Partner: kein Wählen, ein
+                         ankommender Link wird geschlossen (nicht als
+                         Nutzer angemeldet). Nicht gespeichert; Zustand
+                         'held' in link_rows, kein Fehler im Gesamtzustand.
+                         Dauerhaft aus bleibt enable_link.
+    reconnect_link(name)  hebt Halten und Sperre auf; ein stehender Link
+                         wird getrennt und neu gewählt, sonst sofort.
+                         /restart hebt das Halten aller Partner auf.
+    stats['loops']       erkannte Schleifen seit Start.
+    trace_subscribe(cb)  Protokoll-Mitschnitt (Zeit, RX/TX, Link, Zeile)
+                         unabhängig vom Schalter trace, Auslieferung
+                         außerhalb der Engine-Sperre. Enthält Nutzertexte:
+                         nur im Speicher des Fensters, nie Log oder Datei.
 
   Wählen: nach Verlust eines Links, der stand, nach 9 s erneut; danach
   ab 150 s jeweils doppelt so lange, höchstens 3 Stunden.

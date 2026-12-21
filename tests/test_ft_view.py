@@ -35,9 +35,9 @@ class TestFormat(unittest.TestCase):
                          ['0:00', '0:59', '1:01', '1:01:01', '--:--', '--:--', '--:--'])
 
     def test_progress_bar(self):
-        self.assertEqual(ft_view.progress_bar(50, 4), '██░░  50.0 %')
-        self.assertEqual(ft_view.progress_bar(250, 2), '██ 100.0 %')
-        self.assertEqual(ft_view.progress_bar('x', 2), '░░   0.0 %')
+        self.assertEqual(ft_view.progress_bar(50, 4), '▮▮▯▯  50.0 %')
+        self.assertEqual(ft_view.progress_bar(250, 2), '▮▮ 100.0 %')
+        self.assertEqual(ft_view.progress_bar('x', 2), '▯▯   0.0 %')
 
     def test_estimate(self):
         self.assertEqual(ft_view.estimate_seconds(900, 1200), 10)       # 7200 bits / 720 usable baud
@@ -46,6 +46,28 @@ class TestFormat(unittest.TestCase):
 
 
 GET_DE = lambda key: __import__('fnc.str_fnc', fromlist=['get_strTab']).get_strTab(key, 0)     # noqa: E731
+
+
+class TestStatusModule(unittest.TestCase):
+    """ F5.3 E3: the status part lives in ax25/ax25_ft/ft_status.py; ft_view only re-exports it """
+
+    def test_same_objects(self):
+        from ax25.ax25_ft import ft_status
+        for name in ('active_rows', 'find_ft', 'history_rows', 'reason_text', 'fmt_size', 'fmt_secs',
+                     'progress_bar', 'pending_ask', 'asks_by_channel', 'answer', 'can_show', 'can_allow', 'peer',
+                     'REASON_KEYS', 'REASON_PREFIX_KEYS'):
+            self.assertIs(getattr(ft_view, name), getattr(ft_status, name), name)
+
+    def test_no_tk_no_gui(self):
+        import subprocess
+        import sys
+        code = ("import sys; sys.modules['tkinter'] = None; import ax25.ax25_ft.ft_status; "
+                "bad = sorted(m for m in sys.modules if m == 'gui' or m.startswith('gui.')); print(bad); "
+                "sys.exit(1 if bad else 0)")
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        res = subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True, text=True, timeout=120,
+                             env=dict(os.environ, POPT_LOG_LEVEL='CRITICAL'))
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr[-2000:])
 
 
 class TestSizeAndReason(unittest.TestCase):
@@ -212,6 +234,18 @@ class TestWindowsSmoke(unittest.TestCase):
         win._pause_btn_cmd()
         win._abort_btn_cmd()
         self.assertEqual(got, ['pause', 'abort'])
+        # KANN-1: no send pause while a receive is selected; back in front of the buttons for a send
+        row = dict(can_abort=True, can_pause=True, dir='RX', state='ft_st_run', wait=0)
+        win._set_controls(row)
+        self.assertEqual(win._wait_box.winfo_manager(), '')
+        win._set_controls(row)                                  # stays hidden
+        self.assertEqual(win._wait_box.winfo_manager(), '')
+        win._set_controls(dict(row, dir='TX'))
+        self.assertEqual(win._wait_box.master.pack_slaves()[:2], [win._wait_box, win._pause_btn])
+        win._set_controls(dict(row, dir='RX'))
+        win._set_controls(None)                                 # nothing selected: shown (disabled)
+        self.assertEqual(win._wait_box.winfo_manager(), 'pack')
+        self.assertEqual(str(win._spin.cget('state')), 'disabled')
         # SOLL-2: no fixed column narrower than its widest text
         from tkinter import font as tkfont
         fnt = tkfont.Font(root=win, name='TkDefaultFont', exists=True)
@@ -220,6 +254,29 @@ class TestWindowsSmoke(unittest.TestCase):
             self.assertGreaterEqual(int(win._tree_hist.column(col, 'width')), fnt.measure(text), col)
         win.destroy_win()
         self.assertFalse(ft_ask.available())
+
+    def test_row_tip_follows_the_row(self):
+        from tkinter import ttk
+        from gui.ft.ft_rowtip import RowTip
+        tree = ttk.Treeview(self.tk, columns=('file',), show='headings')
+        texts = {'a': '/x/a.bin', 'b': '/y/b.bin'}
+        tip = RowTip(tree, texts.get)
+        where = {'region': 'cell', 'row': 'a'}
+        tree.identify_region = lambda x, y: where['region']        # not mapped: answer like Tk would
+        tree.identify_row = lambda y: where['row']
+        event = SimpleNamespace(x=5, y=7)
+        tip._motion(event)
+        self.assertEqual((tip.row, tip.text), ('a', '/x/a.bin'))
+        self.assertIsNotNone(tip._after)                           # the tip is on its way
+        where['row'] = 'b'
+        tip._motion(event)
+        self.assertEqual(tip.text, '/y/b.bin')
+        where['region'] = 'heading'
+        tip._motion(event)
+        self.assertIsNone(tip.row)
+        self.assertIsNone(tip._after)
+        self.assertEqual(tip.text, '')
+        tree.destroy()
 
     def test_send_dialog(self):
         from gui.ft.guiFileTX import FileSend
@@ -236,13 +293,56 @@ class TestWindowsSmoke(unittest.TestCase):
         win.protocol_var.set('Yapp')
         self.assertEqual(win.chosen_protocol(), 'Yapp')
         # SOLL-3: one size format; SOLL-2: the buttons keep their text width in a narrow window
-        self.assertTrue(win._tree.item(win._tree.get_children()[0], 'values')[1].endswith('KiB'))
+        iid = win._tree.get_children()[0]
+        self.assertTrue(win._tree.item(iid, 'values')[1].endswith('KiB'))
+        # KANN-3: only the name in the list, the whole path as the row's tooltip
+        self.assertEqual(win._tree.item(iid, 'values')[0], os.path.basename(__file__))
+        self.assertEqual(win.path_of(iid), __file__)
+        self.assertEqual(win.path_of('nope'), '')
+        self.assertIsNone(win._row_tip.row)
+        win._row_tip._row = iid
+        self.assertEqual(win._row_tip.text, __file__)
+        win._row_tip._left()
+        self.assertEqual(win._row_tip.text, '')
         # the button column is packed before the list: pack gives it its full width first (no window is mapped
         # here - mapping one made a later Tk test crash on ws, Python 3.11)
         files = win._tree.master
         self.assertIs(files.pack_slaves()[0], win._add_btn.master)
         self.assertEqual(win._add_btn.master.pack_info()['side'], 'right')
         win.destroy_win()
+        self.assertIsNone(self.tm.FileSend_win)
+
+    def test_send_dialog_zip(self):
+        """ F5.5: 'pack as ZIP' is off when the window opens; on: one FileTransport for all files """
+        from gui.ft import guiFileTX
+        made = []
+
+        def fake_ft(**kw):
+            obj = mock.Mock(e=False, **{'ft_init.return_value': True})
+            made.append((kw, obj))
+            return obj
+
+        win = guiFileTX.FileSend(self.root)
+        self.assertFalse(win.zip_var.get())
+        other = os.path.join(os.path.dirname(__file__), 'ft_loopback.py')
+        win.add_file(__file__)
+        win.add_file(other)
+        win.zip_var.set(True)
+        win._change_settings()
+        self.assertIn('test_ft_view_2.zip', win._estimate.cget('text'))
+        with mock.patch.object(guiFileTX, 'FileTransport', side_effect=fake_ft):
+            with mock.patch.object(guiFileTX.ft_zip, 'ZIP_MAX_FILES', 1):
+                win._ok_btn_cmd()                               # limit: message, nothing queued, window stays
+            self.assertEqual(made, [])
+            self.assertIn('more than 1 files', win._msg.cget('text'))
+            win._ok_btn_cmd()
+        self.assertEqual(len(made), 1)
+        kw, obj = made[0]
+        self.assertEqual(kw['zip_paths'], [__file__, other])
+        self.assertEqual(kw['filename'], 'test_ft_view_2.zip')
+        self.assertEqual(kw['direction'], 'TX')
+        obj.ft_init.assert_called_once_with()
+        self.assertIn(obj, self.conn.ft_queue)
         self.assertIsNone(self.tm.FileSend_win)
 
 

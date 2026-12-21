@@ -30,6 +30,11 @@ from cfg.popt_config import POPT_CFG
 from UserDB.rights_manager import TELNET_GUEST_LEVEL
 
 TICK_SEC = 0.2
+# T2: port settings the running Telnet port takes over without a restart (reconfigure). Name and monitor
+# colours (PortManager PORT_DISPLAY_KEYS) are display only; the station list follows parm_telnet['station']
+# and node_station() reads it from POPT_CFG on every login. Everything else -> restart.
+RECONFIGURE_LIVE_KEYS = frozenset(('parm_telnet', 'parm_StationCalls', 'parm_PortName',
+                                   'parm_mon_clr_tx', 'parm_mon_clr_rx', 'parm_mon_clr_bg'))
 LIMITED_MODES = ('guest', 'call')     # logins without password (T6)
 MAX_CMDS_PER_LOOP = 200
 
@@ -69,6 +74,37 @@ class TelnetPort(AX25Port):
             self.init()
         except AX25DeviceFAIL:
             log_device_fail(self)
+
+    # ------------------------------------------------------------------ settings (T2)
+    def reconfigure(self, new_cfg: dict) -> str:
+        """ Saved settings -> running port without a restart if possible (PortManager.apply_port_cfg).
+        'new_object': other port type. 'reopen': bind address/TCP port or any other key outside
+        RECONFIGURE_LIVE_KEYS changed; nothing is changed then, the caller restarts the port.
+        'live': parm_telnet is swapped as a whole dict (the server and the port read telnet_cfg once per
+        action, so no lock is needed), the FailLock limits and the access log retention follow,
+        _port_cfg becomes new_cfg. Running sessions stay; new values apply to the next login/accept.
+        Called in the Tk thread (settings window): never blocks, no socket work. """
+        new_cfg = dict(new_cfg or {})
+        if new_cfg.get('parm_PortTyp', PORT_TYPE) != PORT_TYPE:
+            return 'new_object'
+        old_cfg = self._port_cfg or {}
+        changed = {key for key in set(old_cfg) | set(new_cfg) if old_cfg.get(key) != new_cfg.get(key)}
+        if not changed.issubset(RECONFIGURE_LIVE_KEYS):
+            return 'reopen'
+        telnet_cfg = normalize_telnet_cfg(new_cfg.get('parm_telnet', {}))
+        self.telnet_cfg = telnet_cfg
+        server = self.server
+        if server is not None:
+            try:
+                server.security.faillock.configure(telnet_cfg['fail_lock_count'], telnet_cfg['fail_lock_window'],
+                                                   telnet_cfg['fail_lock_time'])
+                server.access_log.set_retention(telnet_cfg['log_retention'])
+            except Exception as ex:
+                logger.warning(f'Port {self.port_id}: Telnet reconfigure: {ex}')
+        self._port_cfg = new_cfg
+        self.portname = new_cfg.get('parm_PortName', self.portname)
+        logger.info(f'Port {self.port_id}: Telnet settings taken over live ({sorted(changed)})')
+        return 'live'
 
     # ------------------------------------------------------------------ device
     def init(self):

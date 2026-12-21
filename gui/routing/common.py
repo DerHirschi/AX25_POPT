@@ -231,6 +231,11 @@ class SortableTree(ttk.Frame):
         self.tree.see(iid)
         callback(iid)
 
+    def set_sort(self, key, reverse: bool = False):
+        """Sort by column key (stays when rows change, like a click on the heading)."""
+        self._sort = (key, bool(reverse))
+        self._apply_sort()
+
     def _sort_by(self, key):
         col, rev = self._sort
         self._sort = (key, not rev if col == key else False)

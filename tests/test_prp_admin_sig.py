@@ -4,10 +4,12 @@ Wiederholung, Aushandlung über die Version, Sperre nach falschen Tags. Keine Ve
 """
 import hashlib
 import json
+import logging
 import os
 from types import SimpleNamespace
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
+from cfg.logger_config import logger
 from prp.prp_admin.prpAdmin_handler import ADMIN_SUB_OP
 from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key, make_tag, SIG_LEN, SIG_MAX_FAILS
 from prp.prp_auth_handler import PRPAuthHandler
@@ -209,13 +211,31 @@ def test_login_sets_and_logout_clears_keys():
         to_call_str = 'MD2SAW'
 
         def __init__(self):
+            # R34 (97f29c88): the server ends subscriptions after the logout with drop_unallowed()
+            self.dropped = []
             self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
-                                                     add_pending=lambda *a: None)
+                                                     add_pending=lambda *a: None,
+                                                     drop_unallowed=lambda: self.dropped.append(1) or {})
             self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim')
             self.tx = []
 
         def prp_tx(self, opt_id, tx_flag, data, prio=False):
             self.tx.append((opt_id, tx_flag, bytes(data)))
+    errors = []
+
+    class _Errors(logging.Handler):
+        def emit(self, record):
+            errors.append(record.getMessage())
+    handler = _Errors(level=logging.ERROR)
+    logger.addHandler(handler)          # Python 3.8: no assertNoLogs (3.10+)
+    try:
+        _login_and_logout(R)
+    finally:
+        logger.removeHandler(handler)
+    assert errors == [], errors
+
+
+def _login_and_logout(R):
     c, s = R(), R()
     ca, sa = PRPAuthHandler(c), PRPAuthHandler(s)
     ca.request_login('geheim')
@@ -230,6 +250,7 @@ def test_login_sets_and_logout_clears_keys():
     sa.handle_logout(True, b'')
     ca.handle_logout(False, b'')
     assert not ca.admin_sig.can_sign and not sa.admin_sig.has_rx_key
+    assert s.dropped == [1] and c.dropped == []     # only the server ends subscriptions, once
 
 
 def test_login_without_server_password_is_rejected_not_crashing():

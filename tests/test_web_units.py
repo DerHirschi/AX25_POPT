@@ -276,5 +276,53 @@ class TestSecurityHookCapabilities(unittest.TestCase):
             self.assertEqual(_accepts_gzip(value), want, value)
 
 
+
+class TestSilentLimit(unittest.TestCase):
+    """ R21c NIT: behind a proxy all clients share the proxy IP - silent limit half of max_conn there. """
+
+    def test_limits(self):
+        from web.server import SILENT_PER_IP, _silent_limit
+        self.assertEqual(_silent_limit({'behind_proxy': False, 'max_conn': 64}), SILENT_PER_IP)
+        self.assertEqual(_silent_limit({'behind_proxy': True, 'max_conn': 64}), 32)
+        self.assertEqual(_silent_limit({'behind_proxy': True, 'max_conn': 3}), SILENT_PER_IP)
+        self.assertEqual(_silent_limit({'behind_proxy': True}), SILENT_PER_IP)
+
+
+
+class TestSecurityHookLogs(unittest.TestCase):
+    """ LOGS>WEB-1 W2/W3: a broken security call warns once a minute, without the exception text. """
+
+    def test_warning_throttled_without_address(self):
+        from cfg import log_helpers
+
+        class Broken:
+            active = True
+
+            def allow(self, service, ip):
+                raise RuntimeError('lookup failed for 192.0.2.7')
+
+        log_helpers._THROTTLE.reset()
+        hook = WebSecurity('bbs', get_security=lambda: Broken())
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            for _ in range(5):
+                self.assertFalse(hook.allow('192.0.2.7'))           # fail closed
+        lines = [x for x in logs.output if 'WARNING' in x]
+        self.assertEqual(len(lines), 1)
+        self.assertIn('allow: RuntimeError', lines[0])
+        self.assertNotIn('192.0.2.7', lines[0])
+
+    def test_client_ip_warning_without_xff(self):
+        from cfg import log_helpers
+
+        def bad_client_ip(service, peer, xff):
+            raise ValueError('bad header ' + str(xff))
+
+        log_helpers._THROTTLE.reset()
+        hook = WebSecurity('bbs', get_security=lambda: None, client_ip=bad_client_ip)
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            self.assertEqual(hook.client_ip('198.51.100.1', ['203.0.113.9']), '198.51.100.1')
+        self.assertNotIn('203.0.113.9', '\n'.join(logs.output))
+
+
 if __name__ == '__main__':
     unittest.main()

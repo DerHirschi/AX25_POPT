@@ -444,6 +444,19 @@ class TestPortTab(unittest.TestCase):
         self.assertEqual(len(self.tab.error_lines()), 1)
         self.assertIn('✕', self.tab._error_label.cget('text'))
 
+    def test_type_change_shows_the_values_of_the_new_type(self):
+        """ MESHTASTIC>TELNET-2: _on_type_change set param1/param2 for the new type, then _build_body synced the
+        old widget values back over them. An edited, unsaved TCP port must not survive the switch. """
+        from gui.settings.port_settings import model
+        self.setting['parm_PortParm'] = ('', 0)                 # nothing saved: the type's defaults show
+        self.tab._vars['param1'].set('192.0.2.77')
+        self.tab._vars['param2'].set('10095')
+        self.tab._type_var.set('TELNET')
+        self.tab._on_type_change()
+        expected = model.connection_values('telnet', self.setting)
+        self.assertEqual((self.tab._vars['param1'].get(), self.tab._vars['param2'].get()), expected)
+        self.assertEqual(expected[1], str(model.DEFAULT_TCP_PORT))
+
     def test_guest_column_and_hint(self):
         """T6 in the tab: column "guests too" per port, hint with symbol + sentence."""
         from cfg.popt_config import POPT_CFG

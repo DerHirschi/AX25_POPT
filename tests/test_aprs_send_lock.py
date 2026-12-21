@@ -236,6 +236,82 @@ class TestMessageSendLock(_Base):
         self.assertEqual(self.main.get_spooler_buffer(), {})
 
 
+
+class TestMessageStatus(_Base):
+    """ PRIO 32 M2 rest: status per message and Neu-Senden (user decision Q2: given up -> resend by button) """
+    digi = dict(digi_ports=[])
+
+    def _answer_pack(self):
+        return {'addresse': 'MD1AAA', 'from': 'MD9OWN', 'path': ['WIDE1-1'], 'port_id': '0'}
+
+    def tick(self, t):
+        with mock.patch('ax25aprs.aprs_sms.time.time', return_value=t):
+            self.main.aprs_sms.aprs_sms_tasker()
+        return len(self.port.sent)
+
+    def last(self):
+        return self.main.get_aprs_msg_pool()['message'][-1]
+
+    def give_up(self, t0=1000):
+        for t in (0, 30, 90, 210, 450, 930, 1410):
+            self.tick(t0 + t)
+
+    def test_states_while_sending(self):
+        from ax25aprs.aprs_msg_store import msg_status, msg_status_text
+        self.main.send_aprs_text_msg(self._answer_pack(), 'ohne', with_ack=False)
+        self.assertEqual(msg_status(self.last()), 'noack')
+        self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=True)
+        self.assertEqual((self.last()['ack_state'], self.last()['tries']), ('queued', 0))
+        self.tick(1000)
+        self.tick(1030)
+        self.assertEqual((self.last()['ack_state'], self.last()['tries']), ('sent', 2))
+        self.assertEqual(msg_status_text(self.last(), max_tries=6), '⏳ 2/6')
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :ack0')
+        self.assertEqual((self.last()['ack_state'], self.last()['tries']), ('ack', 2))
+
+    def test_rej_state(self):
+        self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=True)
+        self.tick(1000)
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :rej0')
+        self.assertEqual(self.last()['ack_state'], 'rej')
+        self.assertEqual(self.main.get_spooler_buffer(), {})
+
+    def test_resend_after_give_up(self):
+        self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=True)
+        self.give_up()
+        self.assertEqual((self.last()['ack_state'], self.last()['tries']), ('timeout', 6))
+        self.assertTrue(self.main.aprs_sms.resend_msg('MD9OWN', 'MD1AAA', '0'))
+        pool = self.main.get_aprs_msg_pool()['message']
+        self.assertEqual([(m['msgNo'], m['ack_state']) for m in pool], [('0', 'resent'), ('1', 'queued')])
+        self.assertEqual(pool[0]['resent_as'], '1')
+        self.assertEqual(self.tick(5000), 7)                          # new number, same text, port and path
+        self.assertEqual(self.sent()[-1], ('MD9OWN', 'APZPOP WIDE1-1', b':MD1AAA   :hallo{1', False))
+        self.assertEqual(self.main.get_spooler_buffer()['1']['N'], 1)
+
+    def test_resend_only_rej_or_timeout_and_only_once(self):
+        self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=True)
+        self.assertFalse(self.main.aprs_sms.resend_msg('MD9OWN', 'MD1AAA', '0'))          # still queued
+        self.tick(1000)
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :ack0')
+        self.assertFalse(self.main.aprs_sms.resend_msg('MD9OWN', 'MD1AAA', '0'))          # acked
+        self.main.send_aprs_text_msg(self._answer_pack(), 'zwei', with_ack=True)
+        self.tick(2000)
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :rej1')
+        self.assertTrue(self.main.aprs_sms.resend_msg('MD9OWN', 'MD1AAA', '1'))
+        self.assertFalse(self.main.aprs_sms.resend_msg('MD9OWN', 'MD1AAA', '1'))          # already resent
+        self.assertFalse(self.main.aprs_sms.resend_msg('MD9OWN', 'MD2BBB', '1'))          # other station
+        self.assertFalse(self.main.aprs_sms.resend_msg('MD9OWN', 'MD1AAA', '99'))
+        self.assertEqual(sorted(self.main.get_spooler_buffer()), ['2'])
+
+    def test_nothing_is_resent_by_itself(self):
+        self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=True)
+        self.give_up()
+        n = len(self.port.sent)
+        for t in range(3000, 20000, 500):
+            self.tick(t)
+        self.assertEqual(len(self.port.sent), n)
+
+
 class TestTracerSendLock(_Base):
     digi = dict(digi_ports=[])
 

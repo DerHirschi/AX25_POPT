@@ -34,6 +34,8 @@ from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
 from cfg.string_tab_automation import STR_TABLE_AUTOMATION
+from cfg.string_tab_rights import STR_TABLE_RIGHTS
+from cfg.string_tab_notify import STR_TABLE_NOTIFY
 
 STR_TABLE = {
     #  GER
@@ -1128,8 +1130,8 @@ STR_TABLE = {
         'Файл:'),
 
     'locator_calc': (
-        'Locator Rechner',
-        'Locator Calculator',
+        'Locator-Rechner',
+        'Locator calculator',
         'Lokatie berekenen',
         'Calculateur locator',
         'Kalkulačka lokátoru',
@@ -1140,8 +1142,8 @@ STR_TABLE = {
         'Калькулятор локатора'),
 
     'aprs_mon': (
-        'APRS Monitor',
-        'APRS Monitor',
+        'APRS-Monitor',
+        'APRS monitor',
         'APRS Monitor',
         'Moniteur APRS',
         'APRS Monitor',
@@ -1236,8 +1238,8 @@ STR_TABLE = {
         'Новий порт'),
 
     'new_conn': (
-        'Neu Verbindung',
-        'New Connection',
+        'Neue Verbindung …',
+        'New connection …',
         'Nieuwe verbinding',
         'Nouvelle connexion',
         'Nové připojení',
@@ -1248,7 +1250,7 @@ STR_TABLE = {
         'Нове з’єднання'),
 
     'disconnect': (
-        'Disconnecten',
+        'Trennen',
         'Disconnect',
         'Verbreken',
         'Deconnecter',
@@ -1260,16 +1262,16 @@ STR_TABLE = {
         'Відключити'),
 
     'disconnect_all': (
-        'ALLE disconnecten',
-        'Disconnect ALL',
-        'Verbreek alles',
-        'Deconnecter tout',
+        'Alle trennen',
+        'Disconnect all',
+        'Alles verbreken',
+        'Tout déconnecter',
         'Odpojit vše',
-        'Rozłącz WSZYSTKIE',
-        'Desligar TODAS',
-        'Disconnetti TUTTE',
-        'Отключить ВСЕ',
-        'Відключити ВСІ'),
+        'Rozłącz wszystkie',
+        'Desligar todas',
+        'Disconnetti tutte',
+        'Отключить все',
+        'Відключити всі'),
 
     'disconnect_all_ask': (
         'Wirklich ALLE Stationen disconnecten ?',
@@ -1332,9 +1334,9 @@ STR_TABLE = {
         'Метеостанції'),
 
     'quit': (
+        'Beenden',
         'Quit',
-        'Quit',
-        'sluiten',
+        'Afsluiten',
         'Quitter',
         'Ukončit',
         'Wyjdź',
@@ -1369,7 +1371,7 @@ STR_TABLE = {
 
     'past': (
         'Einfügen',
-        'Past',
+        'Paste',
         'Invoegen',
         'Coller',
         'Vložit',
@@ -1416,10 +1418,10 @@ STR_TABLE = {
         'Зберегти у файл'),
 
     'past_qso_f_file': (
-        'Aus Datei einfügen',
-        'Past from File',
+        'Aus Datei einfügen …',
+        'Paste from file …',
         'Invoegen uit bestand',
-        'Coller dans fichier',
+        'Coller depuis un fichier',
         'Vložit ze souboru',
         'Wklej z pliku',
         'Colar de ficheiro',
@@ -1428,8 +1430,8 @@ STR_TABLE = {
         'Вставити з файлу'),
 
     'save_qso_to_file': (
-        'QSO in Datei speichern',
-        'Save QSO to File',
+        'QSO speichern …',
+        'Save QSO …',
         'QSO opslaan',
         'Enregistrer QSO dans fichier',
         'Uložit QSO do souboru',
@@ -1440,9 +1442,9 @@ STR_TABLE = {
         'Зберегти QSO у файл'),
 
     'save_mon_to_file': (
-        'Monitor in Datei speichern',
-        'Save Monitor to File',
-        'Kopieer monitor naar bestand',
+        'Monitor speichern …',
+        'Save monitor …',
+        'Monitor opslaan in bestand',
         'Enregistrer moniteur dans fichier',
         'Uložit monitor do souboru',
         'Zapisz monitor do pliku',
@@ -1452,8 +1454,8 @@ STR_TABLE = {
         'Зберегти монітор у файл'),
 
     'clean_prescription_win': (
-        'Vorschreibfenster löschen',
-        'Clear Prescription window',
+        'Eingabe leeren',
+        'Clear input',
         'Voorschrijfvenster verwijderen',
         'Effacer fenêtre préredaction',
         'Vymazat okno předpisu',
@@ -1464,8 +1466,8 @@ STR_TABLE = {
         'Очистити вікно попереднього написання'),
 
     'clean_just_qso_win': (
-        'QSO löschen',
-        'Clear QSO window',
+        'QSO leeren',
+        'Clear QSO',
         'QSO verwijderen',
         'Effacer QSO préredaction',
         'Vymazat QSO',
@@ -1476,8 +1478,8 @@ STR_TABLE = {
         'Очистити QSO'),
 
     'clean_qso_win': (
-        'QSO/Vorschreibfenster löschen',
-        'Clear QSO/Prescription window',
+        'QSO und Eingabe leeren',
+        'Clear QSO and input',
         'QSO verwijderen',
         'Effacer QSO/fenêtre préredaction',
         'Vymazat QSO/okno předpisu',
@@ -1488,8 +1490,8 @@ STR_TABLE = {
         'Очистити QSO/вікно попереднього написання'),
 
     'clean_all_qso_win': (
-        'Alle QSO/Vorschreibfenster löschen',
-        'Clear all QSO/Prescription window',
+        'Alle QSO und Eingaben leeren',
+        'Clear all QSO and inputs',
         'Alle QSO verwijderen',
         'Effacer tous QSO/fenêtres préredactions',
         'Vymazat všechna QSO/okna',
@@ -1512,8 +1514,8 @@ STR_TABLE = {
         'Надіслати вибране'),
 
     'clean_mon_win': (
-        'Monitor löschen',
-        'Clear Monitor',
+        'Monitor leeren',
+        'Clear monitor',
         'Monitor wissen',
         'Effacer moniteur',
         'Vymazat monitor',
@@ -1572,8 +1574,8 @@ STR_TABLE = {
         'Тримач посилань'),
 
     'right_level_editor': (
-        'Rechte-Level Editor',
-        'Rights Level Editor',
+        'Rechte-Level-Editor',
+        'Rights level editor',
         'Rechtenniveau Editor',
         'Éditeur de niveau de droits',
         'Editor úrovně práv',
@@ -1957,9 +1959,9 @@ STR_TABLE = {
         'Ім’я'),
 
     'fwd_list': (
-        'Forward Warteschlange',
+        'Forward-Warteschlange',
         'Forward queue',
-        'Voorwaartse wachtrij',
+        'Forward-wachtrij',
         'Forward queue',
         'Fronta forward',
         'Kolejka forward',
@@ -1969,16 +1971,16 @@ STR_TABLE = {
         'Черга Forward'),
 
     'fwd_path': (
-        'Forward Routen',
+        'Forward-Routen',
         'Forward routes',
-        'Voorwaartse routes',
+        'Forward-routes',
         'Routes forward',
         'Forward cesty',
         'Ścieżki forward',
         'Rotas forward',
         'Percorsi Forward',
         'Маршруты Forward',
-        'Маршруте Forward'),
+        'Маршрути Forward'),
 
     'start_fwd': (
         'FWD Starten',
@@ -1993,10 +1995,10 @@ STR_TABLE = {
         'Запустити FWD'),
 
     'start_auto_fwd': (
-        'AutoFWD Start',
-        'AutoFWD start',
+        'AutoFWD starten',
         'Start AutoFWD',
-        'Début FWD auto',
+        'Start AutoFWD',
+        'Démarrer AutoFWD',
         'Spustit AutoFWD',
         'Uruchom AutoFWD',
         'Iniciar AutoFWD',
@@ -2005,10 +2007,10 @@ STR_TABLE = {
         'Запустити AutoFWD'),
 
     'msg_center': (
-        'Nachrichten Center',
-        'Message Center',
+        'Nachrichten-Center',
+        'Message center',
         'Berichten Center',
-        'Centre des méssages',
+        'Centre des messages',
         'Centrum zpráv',
         'Centrum wiadomości',
         'Centro de mensagens',
@@ -3415,16 +3417,16 @@ STR_TABLE = {
         ''),
 
     'user_db': (
-        'User Datenbank',
-        'User Database',
+        'User-Datenbank',
+        'User database',
         'Gebruikersdatabase',
         'Base de données utilisateur',
-        '',
-        '',
+        'Databáze uživatelů',
+        'Baza użytkowników',
         'Database do utilizador',
-        '',
-        '',
-        ''),
+        'Database utenti',
+        'База пользователей',
+        'База користувачів'),
 
     'show_in_userDB': (
         'In User-DB zeigen',
@@ -5851,8 +5853,8 @@ STR_TABLE = {
     ######################################
     # Right Level Editor
     'right_level_editor_title': (
-        'Rechte-Level Editor',
-        'Rights Level Editor',
+        'Rechte-Level-Editor',
+        'Rights level editor',
         'Rechtenniveau Editor',
         'Éditeur de niveaux de droits',
         'Editor úrovní práv',
@@ -6914,8 +6916,12 @@ STR_TABLE.update(STR_TABLE_USERDB)
 STR_TABLE.update(STR_TABLE_APRS)
 # DEV-Automation (GPIO pin check): complete rows incl. ESP, see cfg/string_tab_automation.py
 STR_TABLE.update(STR_TABLE_AUTOMATION)
+# DEV-Plan-Headless (settings tab notifications, E5 B-0304), see cfg/string_tab_notify.py
+STR_TABLE.update(STR_TABLE_NOTIFY)
 # DEV-FileTransfer (S6 FT manager, send dialog, accept bar, settings tab), see cfg/string_tab_ft.py
 STR_TABLE.update(STR_TABLE_FT)
+# DEV-Rechte (R5': notes and report in the rights level editor), see cfg/string_tab_rights.py
+STR_TABLE.update(STR_TABLE_RIGHTS)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

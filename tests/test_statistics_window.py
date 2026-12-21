@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from core.statistics.hub import StatisticsHub
 from core.statistics.provider import StatProvider
 from core.statistics.types import MetricDef, PanelDef, Series, SeriesSet, Table, TableDef, ColumnDef, ViewDef, Kpi
-from gui.plots.statistic.model import OVERVIEW
+from gui.plots.statistic.model import AUDIT, OVERVIEW
 
 
 class _Prov(StatProvider):
@@ -100,6 +100,13 @@ class TestStatWindow(unittest.TestCase):
                                                  ('aprs', 'rx_10m'): '7'})         # KPIs without a view stay
         self.assertIn('aprs', self.win._area_titles)
 
+    def test_chart_without_neighbour_takes_the_whole_row(self):
+        from gui.plots.statistic.panels import ChartPanel
+        self.assertTrue(self.win.model.select('ports', 'traffic'))       # one chart, then a table
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        chart = [w for w in self.win._widgets.values() if isinstance(w, ChartPanel)][0]
+        self.assertEqual(int(chart.grid_info()['columnspan']), 2)
+
     def test_reload_from_buffer_finishes(self):
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
         self.win._reload()                                          # fresh buffer: no hub job, no callback
@@ -108,7 +115,7 @@ class TestStatWindow(unittest.TestCase):
 
     def test_navigation_and_unavailable_area(self):
         nav = self.win._nav
-        self.assertEqual(nav.get_children(''), (OVERVIEW, 'ports', 'routing'))   # 'aprs' has no views: hidden
+        self.assertEqual(nav.get_children(''), (OVERVIEW, AUDIT, 'ports', 'routing'))   # 'aprs' has no views: hidden
         self.assertIn('off', nav.item('routing', 'tags'))
         nav.selection_set('routing')
         self.root.update()

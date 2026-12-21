@@ -18,6 +18,7 @@ RANGE_MAX = 16 * 1024       # v2: max. Bytes pro Bereichs-Request (geht in Teile
 # masking of GET_CONFIG), keys, locks, backups and the security store. Not shown in the file list either.
 DENIED_NAMES = (
     'userdb*', 'popt_cfg*', '*.popt', '*.key', '*.pem', '*.lock', '*.bak', '*backup*', '*.tmp', 'security',
+    'prp_rollback*',        # P3: old port settings waiting for their rollback (prp/prp_admin/port_guard.py)
 )
 
 

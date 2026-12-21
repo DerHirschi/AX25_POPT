@@ -12,10 +12,11 @@ import logging
 import threading
 import time
 
-from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, SERVICE_CH_START
+from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
 from cfg.logger_config import logger
 from converse.engine import ConverseEngine
-from cfg.converse_cfg import normalize_host_link, normalize_hostname, base_call, MAX_HOST_LINKS
+from cfg.converse_cfg import normalize_host_link, normalize_hostname, normalize_station_call, base_call, \
+    MAX_HOST_LINKS
 from converse.permlinks import PermLinks, LOOP_REASON
 from converse.hostproto import PREFIX as _HOST_PREFIX
 from core.shutdown_steps import ShutdownStep
@@ -87,6 +88,8 @@ class LocalConverse:
         self._close_reason = {}     # connection -> reason of an engine-side disconnect
         self._host_enabled = False
         self._host_ssid    = 0
+        self._station_call = ''     # own converse station (PRIO 55); '' = node call with host_ssid
+        self._web_hostnet  = False  # web users visible in the host network (PRIO 42, default off)
         self._l4_warned    = set()
         self._logged       = {}     # (topic, key) -> (text, time): repeated log lines throttled
         self._learned      = {}     # partner name -> host name announced, not yet stored
@@ -114,13 +117,17 @@ class LocalConverse:
         def sink(data: bytes, _conn=connection):
             _conn.send_data(data, use_prp=True)
         self._ensure_hostname()
-        return self._engine.login(connection,
-                                  str(connection.to_call_str),
-                                  sink,
-                                  encoding=encoding,
-                                  channel=channel,
-                                  sysop=sysop,
-                                  host=str(getattr(connection, 'my_call_str', '') or ''))
+        ok = self._engine.login(connection,
+                                str(connection.to_call_str),
+                                sink,
+                                encoding=encoding,
+                                channel=channel,
+                                sysop=sysop,
+                                host=str(getattr(connection, 'my_call_str', '') or ''))
+        if not ok:
+            # set before the login (its greeting may already use /help), dropped again (review R21c)
+            self._langs.pop(connection, None)
+        return ok
 
     # Text bridges (DEV-Meshtastic and others): a user that is no AX.25 connection.
     def bridge_login(self, handle, call: str, sink, channel: int = 0, encoding: str = 'UTF-8',
@@ -128,16 +135,37 @@ class LocalConverse:
         """ Logs a bridge user in as a local user, never as sysop. handle: any hashable object of
         the bridge, unique per user. sink(bytes) gets the output in the given encoding; it is called
         outside the converse locks, from the thread that caused the output. False: refused
-        (double login in the network, closed). """
+        (double login in the network, closed, blocked station). """
         self._ensure_hostname()
         if handle is None or not callable(sink):
             return False
+        if self._bridge_blocked(call, bridge):
+            return False
+        web = str(bridge) == 'web'
+        # web users (PRIO 42): '(web)' in /who on this host; in the host network only if the sysop
+        # allows it (web_hostnet, default off). Read at login: a change applies to the next login
         ok = self._engine.login(handle, str(call), sink, encoding=encoding,
-                                channel=self._bridge_channel(channel), sysop=False)
+                                channel=self._bridge_channel(channel), sysop=False,
+                                tag='web' if web else '', local_only=web and not self._web_hostnet)
         if ok:
             self._bridges[handle] = str(bridge or 'bridge')[:16]
             self._langs[handle] = lang
         return ok
+
+    def _bridge_blocked(self, call, bridge) -> bool:
+        """ L12 for every bridge, in one place (the AX.25 way checks in ConverseCLI): a blocked
+            station never gets in. Fail-closed: an error of the check refuses the login. """
+        try:
+            from UserDB.rights_manager import is_blocked
+            blocked = bool(is_blocked(str(call or '')))
+        except Exception as ex:
+            self._log_once('bridge_block', str(bridge), logging.ERROR,
+                           f"Converse: block check for a {bridge} login failed, refused: {ex}")
+            return True
+        if blocked:
+            self._log_once('bridge_block', str(call).upper(), logging.WARNING,
+                           f"Converse: blocked station {str(call).upper()} refused ({bridge})")
+        return blocked
 
     @staticmethod
     def _bridge_channel(channel) -> int:
@@ -242,10 +270,12 @@ class LocalConverse:
         new.update(limits or {})
         self._engine.limits.update(new)
         self._host_enabled = cfg.get('host_enabled') is True
+        self._web_hostnet = cfg.get('web_hostnet') is True
         try:
             self._host_ssid = min(max(int(cfg.get('host_ssid', 0)), 0), 15)
         except (TypeError, ValueError):
             self._host_ssid = 0
+        self._station_call = normalize_station_call(cfg.get('station_call', ''))
         hostname = normalize_hostname(cfg.get('hostname', ''))
         if not self._fixed_host and hostname != self._engine.hostname:
             node_name = ConverseEngine.name_of(self._node_call())
@@ -290,10 +320,15 @@ class LocalConverse:
         own = self._own_call() or '-'
         switch = 'on' if self._host_enabled else 'off'
         logger.info(f"Converse: host links {switch}, "
-                    f"{active} of {len(items)} partners active, converse name {name}, node call {own}")
+                    f"{active} of {len(items)} partners active, converse name {name}, "
+                    f"{'converse station' if self._station_call else 'node call'} {own}")
         if active and not self._host_enabled:
             logger.warning(f"Converse: {active} host link partner(s) active, but the master switch "
                            f"(host links on) is off: nothing is dialed or accepted")
+        elif active and self._host_enabled and own == '-' and self._station_call:
+            logger.warning(f"Converse: host links on, but the converse station {self._station_call} is "
+                           f"{'not on any port' if self.station_problem() == 'no_port' else 'no station of type CONV'}"
+                           f": nothing is dialed")
         elif active and self._host_enabled and own == '-':
             logger.warning("Converse: host links on, but there is no node call: nothing is dialed")
 
@@ -314,8 +349,30 @@ class LocalConverse:
             self._engine.hostname = ConverseEngine.name_of(self._node_call())
 
     def _own_call(self) -> str:
+        """ Call our host links dial from: the converse station (PRIO 55) when one is set, else the
+        node call with host_ssid. A station that is not usable gives '' (nothing is dialed, the
+        condition says why): never quietly the node call instead. """
+        if self._station_call:
+            return '' if self.station_problem() else self._station_call
         base = str(self._node_call()).split('-')[0].upper()
         return f"{base}-{self._host_ssid}" if base and self._host_ssid else base
+
+    def station_problem(self) -> str:
+        """ '' | 'missing' (no PoPT station of type CONV with station_call) | 'no_port' (the station is
+        on no port). Any thread, from the settings only. """
+        call = self._station_call
+        if not call:
+            return ''
+        try:
+            from cfg.popt_config import POPT_CFG
+            stat = POPT_CFG.get_stat_CFG_fm_call(call)
+            if not stat or stat.get('stat_parm_cli') != CLI_TYP_CONVERSE:
+                return 'missing'
+            if not any(call in POPT_CFG.get_stationCalls_fm_port(pid) for pid in POPT_CFG.get_port_CFGs()):
+                return 'no_port'
+        except Exception as ex:
+            logger.debug(f"Converse: converse station not checked: {ex}")
+        return ''
 
     def is_host_partner(self, connection) -> bool:
         from UserDB.rights_manager import fixed_rights_level
@@ -354,6 +411,11 @@ class LocalConverse:
         p = self._match_incoming(connection)
         if p is None:
             return False
+        if p.held:
+            # held by the sysop (converse window): neither a host link nor a user with its call
+            logger.info(f"Converse: incoming host link from {p.name} refused: held by the sysop")
+            self._closer(connection)('held')
+            return True
         from cli.cli_frontends.cliConvLink import ConverseLinkCLI, CLI_TYP_CONV_LINK
         self._ensure_hostname()
         if not self._engine.link_open(connection, self._sink(connection), self._closer(connection),
@@ -438,10 +500,14 @@ class LocalConverse:
                            f"'{reason[len('host in use: '):]}', which another host link already uses")
         if sent_host and not was_up and reason == 'timeout':
             # TNN takes a caller that is not in its own partner list (/l) for a user and ignores
-            # the HOST line (TEST01 21.12.): say where to look
+            # the HOST line (TEST01 21.12.): say where to look. Port 254 = trusted host: TNN only
+            # accepts and never dials itself (interop test TEST02 21.12.)
+            host, call = self._engine.hostname, self._own_call() or '<call>'
             self._log_once('no-host', p.name, logging.WARNING,
                            f"Converse: host link {p.name}: no HOST answer from the partner. Is this host "
-                           f"({self._engine.hostname}) set up as a partner there (TNN: /l in its convers)?")
+                           f"({host}) set up as a partner there? TNN: in its convers as sysop "
+                           f"'/l + {host} {call} 254' (trusted host, only accepts; TNN without IP links: "
+                           f"'/l {call} 254')")
 
     def _l4_service(self):
         """ engine.l4_service_connect of DEV-NetRom, or None while it does not exist """
@@ -491,7 +557,8 @@ class LocalConverse:
             return
         cm = getattr(self._port_handler, 'connection_manager', None)
         if not own or cm is None:
-            reason = 'no node call' if not own else 'no connection manager'
+            reason = ('no converse station' if self._station_call else 'no node call') if not own \
+                else 'no connection manager'
             with self._plock:
                 self._permlinks.failed(p, reason)
             self._log_once('dial', p.name, logging.WARNING, f"Converse: host link {p.name} not dialed: {reason}")
@@ -608,7 +675,8 @@ class LocalConverse:
 
     def link_rows(self) -> list:
         """ Configured partners (GUI, DEV-CLI CONV C). state: idle | connecting | up | off (partner or
-        master switch off); 'enabled' is the stored switch of the partner; 'no_l4': an 'l4' partner
+        master switch off) | held (by the sysop, converse window, not stored); 'enabled' is the
+        stored switch of the partner; 'no_l4': an 'l4' partner
         while this PoPT has no NET/ROM service (never silent, KOORDINATION>CONVERSE-16) """
         now = self._engine._clock()
         with self._plock:
@@ -618,6 +686,8 @@ class LocalConverse:
         for p in items:
             on = self._host_enabled and p.cfg['enabled']
             state = p.state if on or p.state != 'idle' else 'off'
+            if state == 'idle' and p.held:
+                state = 'held'
             rows.append({'name': p.name, 'call': p.call, 'mode': p.mode, 'port_id': p.cfg['port_id'],
                          'via': list(p.cfg['via']), 'enabled': p.cfg['enabled'], 'state': state,
                          'locked': p.locked, 'tries': p.tries,
@@ -649,6 +719,44 @@ class LocalConverse:
             conns = [c for c in self._conn_peer if getattr(c, 'port_id', None) == port_id]
         for conn in conns:
             self._closer(conn)('port reinit')
+
+    def link_history(self, name: str) -> list:
+        """ Converse window: the last state changes of a partner, oldest first:
+        {'time', 'event' (connecting | up | failed | down | held | released | changed), 'reason'} """
+        with self._plock:
+            p = self._permlinks.get(str(name or '').lower())
+            items = list(p.history) if p is not None else []
+        return [{'time': t, 'event': e, 'reason': r} for t, e, r in items]
+
+    def disconnect_link(self, name: str) -> tuple:
+        """ Converse window 'Disconnect': close the link of a partner and hold it (no dialing, no
+        incoming link) until reconnect_link() or /restart. Not stored; off for good = enable_link. """
+        with self._plock:
+            p = self._permlinks.get(str(name or '').lower())
+            if p is None:
+                return False, 'no such partner'
+            self._permlinks.hold(p)
+            conns = [c for c, q in self._conn_peer.items() if q is p]
+        for conn in conns:
+            self._closer(conn)('held')
+        logger.info(f"Converse: host link {p.name} held by the sysop")
+        return True, 'held'
+
+    def reconnect_link(self, name: str) -> tuple:
+        """ Converse window 'Reconnect': hold and loop lock off; a link that is up or being set up
+        is closed and dialed anew, an idle partner is dialed at the next tick """
+        with self._plock:
+            p = self._permlinks.get(str(name or '').lower())
+            if p is None:
+                return False, 'no such partner'
+            if not (self._host_enabled and p.cfg['enabled']):
+                return False, 'partner off'
+            conns = [c for c, q in self._conn_peer.items() if q is p]
+            self._permlinks.release(p)
+        for conn in conns:
+            self._closer(conn)('reconnect')
+        logger.info(f"Converse: host link {p.name}: reconnect by the sysop")
+        return True, 'reconnect' if p.dials else 'accepting'
 
     def restart_links(self):
         """ TNN /restart: unlock the partners, dial again """
@@ -775,6 +883,8 @@ class LocalConverse:
                 'enabled': self._host_enabled,
                 'hostname': self._engine.hostname or ConverseEngine.name_of(self._node_call()),
                 'ssid': self._host_ssid,
+                'station': self._station_call,
+                'own_call': self._own_call(),
                 'links': len(rows),
                 'up': sum(1 for r in rows if r['state'] == 'up'),
                 'locked': sum(1 for r in rows if r['locked']),
@@ -794,7 +904,7 @@ class LocalConverse:
         connecting: one is being dialed or waits for its HOST | error: an active partner is down """
         if not self._host_enabled:
             return 'off'
-        active = [r for r in rows if r['enabled']]
+        active = [r for r in rows if r['enabled'] and r['state'] != 'held']
         if not active:
             return 'none'
         if all(r['state'] == 'up' for r in active):
@@ -809,7 +919,8 @@ class LocalConverse:
         """ Clock: since when each active partner is not up (conditions 'down', host_status 'since') """
         now = self._engine._clock()
         rows = self.link_rows() if rows is None else rows
-        down = {r['name'] for r in rows if self._host_enabled and r['enabled'] and r['state'] != 'up'}
+        down = {r['name'] for r in rows
+                if self._host_enabled and r['enabled'] and r['state'] not in ('up', 'held')}
         with self._plock:
             for name in list(self._down_since):
                 if name not in down:
@@ -840,11 +951,18 @@ class LocalConverse:
             if active:
                 out.append(cond('master_off', 'cv_master_off_warn', (len(active),)))
             return out
-        if active and not self._node_call():
+        problem = self.station_problem()
+        if problem:
+            out.append(cond('station_' + problem, 'cv_cond_station_' + problem, (self._station_call,)))
+        elif active and not self._own_call():
             out.append(cond('no_call', 'cv_cond_no_call', ()))
         for r in active:
             name, reason = r['name'], str(r['reason'] or '')
             if r['state'] == 'up':
+                continue
+            if r['state'] == 'held':
+                # on purpose, but never silent: shown until reconnect or /restart
+                out.append(cond('held:' + name, 'cv_cond_held', (name,), 'info', name, r['since']))
                 continue
             if reason.startswith('wrong host: '):
                 out.append(cond('wrong_host:' + name, 'cv_cond_wrong_host', (name, reason[12:]),
@@ -877,6 +995,11 @@ class LocalConverse:
             rows.append({'call': user['call'], 'channel': user['channel'], 'conn': handle,
                          'since': user['since'], 'via': 'local'})
         return rows
+
+    def channel_rows(self, handle=None) -> list:
+        """ Read only, for the web side panel (PRIO 42): channel, topic, flags, users (local and
+        remote). Hidden channels only for their members: handle = the bridge handle of the viewer """
+        return self._engine.channel_rows(handle)
 
     def get_participant_count(self):
         return self._engine.user_count()

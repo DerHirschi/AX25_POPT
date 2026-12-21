@@ -29,6 +29,7 @@
   "FS",
   "FWDINFO",
   "GAME",
+  "GUEST",
   "H",
   "HELP",
   "INFO",
@@ -79,6 +80,7 @@
   "RTT",
   "SB",
   "SETAXIP",
+  "SHOUT",
   "SP",
   "SR",
   "SYS",
@@ -271,7 +273,9 @@
   "SEC",
   "UDB",
   "CONVERS",
-  "FS"
+  "FS",
+  "SHOUT",
+  "GUEST"
  ],
  "ROUTING": [
   "NODES",

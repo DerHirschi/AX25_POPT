@@ -59,7 +59,9 @@ class TestOwnConnection(unittest.TestCase):
             if p.state == 'running' and on_running:
                 on_running(p)
         self.db.index_progress = progress
+        self.checked = threading.Event()        # set when check_tables_exists has noted every missing index
         self.db.check_tables_exists(group)
+        self.checked.set()
         self.assertTrue(self.db.wait_index_build(60))
 
     def test_check_does_not_wait(self):
@@ -128,8 +130,11 @@ class TestOwnConnection(unittest.TestCase):
     def test_stop(self):
         with mock.patch.object(db_index_build, 'PROGRESS_OPS', 500), \
                 mock.patch.object(db_index_build, 'PROGRESS_EVERY', 0):
-            self.build(lambda p: self.db._index_build_stop.set())
+            # stop only after both indexes are noted: under load the builder could otherwise stop the first one
+            # before the second is noted, and a new builder would start for it (testwache r27, two runs)
+            self.build(lambda p: (self.checked.wait(10), self.db._index_build_stop.set()))
         self.assertEqual([p.state for p in self.events if p.state != 'running'], ['start', 'stopped', 'finished'])
+        self.assertEqual(len(self.db.pending_indexes()), 1)                 # the second waits; the stopped one is noted again at the next start
         self.assertEqual(index_names(self.db.db.conn), [])                  # rolled back, built at the next start
         self.assertTrue(self.db._writes_open.is_set())
         self.assertEqual(self.db.aprsWX_delete_call('MD7WX'), N_ROWS // 300 + 1)

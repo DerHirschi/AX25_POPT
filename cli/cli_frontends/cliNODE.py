@@ -5,6 +5,8 @@ from cli.cli_commands.cli_cmd_telnet import CliCmdTelnet
 from cli.cli_commands.cli_cmd_mesh import CliCmdMesh
 from cli.cli_commands.cli_cmd_webuser import CliCmdWebUser
 from cli.cli_commands.cli_cmd_extproc import CliCmdExtProc
+from cli.cli_commands.cli_cmd_guestbook import CliCmdGuestbook, guestbook_cfg
+from cli.cli_commands.cli_cmd_text import CliCmdText
 from cli.cli_main.cliMain import DefaultCLI, GUEST_NO_RADIO_TEXT
 
 
@@ -27,6 +29,8 @@ class NodeCLI(DefaultCLI):
         ('_mesh_cmds',    CliCmdMesh,    'CLI_CMDS'),   # mesh chat (SYS or right mesh_console)
         ('_webuser_cmds', CliCmdWebUser, 'CLI_CMDS'),   # BBS web accounts (SYS only)
         ('_extproc_cmds', CliCmdExtProc, 'CLI_CMDS'),   # external programs, e.g. Direwolf (SYS only)
+        ('_guestbook_cmds', CliCmdGuestbook, 'CLI_CMDS'),  # SHOUT / GUEST, off by default
+        ('_text_cmds',    CliCmdText,    'CLI_CMDS'),   # TEXT: station text variants (SYS or right)
     )
 
     def init(self):
@@ -34,11 +38,13 @@ class NodeCLI(DefaultCLI):
 
     def get_allowed_cmds(self):
         allowed = super().get_allowed_cmds()
-        # sysop only, in no right list (deny ALL): only after the SYS login
-        if allowed and self.is_sysop_login:
-            for name in ('TNLOG', 'EXTPROC'):
-                if name in self._command_set and name not in allowed:
-                    allowed.append(name)
+        # TNLOG: sysop only, in no right list (deny ALL): only after the SYS login
+        # (EXTPROC, MESH, WEBUSER come from CLI_SYSOP_ONLY_CMDS in DefaultCLI)
+        if allowed and 'TNLOG' in self._command_set and 'TNLOG' not in allowed and self.is_sysop_login:
+            allowed.append('TNLOG')
+        # guestbook: off by default (setting of the sysop); while off the commands do not exist
+        if allowed and ('SHOUT' in allowed or 'GUEST' in allowed) and not guestbook_cfg()['on']:
+            allowed = [cmd for cmd in allowed if cmd not in ('SHOUT', 'GUEST')]
         return allowed
 
     def _cmd_connect(self, exclusive=False):

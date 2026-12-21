@@ -15,6 +15,15 @@ if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
 from core.notify import telegram as tg  # noqa: E402
+from cfg import log_helpers  # noqa: E402
+
+
+def setUpModule():
+    log_helpers.set_host_key(b'telegram-test-key-' * 2)   # never the key file of an installation
+
+
+def tearDownModule():
+    log_helpers.set_host_key(None)
 
 TOKEN = '123456:' + 'A' * 35        # test value, format only
 
@@ -131,10 +140,11 @@ class TestTarget(_Case):
     def test_retry_without_double_send(self):
         target = self.target()
         self.fake.fail_chats = {1002}
-        with self.assertLogs('PoPT', 'WARNING') as logs:
+        with self.assertLogs('PoPT', 'DEBUG') as logs:
             self.assertFalse(target.send('alarm'))
         self.assertNotIn(TOKEN, '\n'.join(logs.output))
         self.assertIn('HTTP 429', '\n'.join(logs.output))
+        self.assertFalse([x for x in logs.output if x.startswith('WARNING')])  # one try: DEBUG only (N2)
         self.fake.fail_chats = set()
         self.assertTrue(target.send('alarm'))
         self.assertEqual(self.fake.sent, [(1001, 'alarm'), (1002, 'alarm')])
@@ -202,7 +212,7 @@ class TestPollerSurvives(unittest.TestCase):
         holder['poller'] = poller
         waits = []
         poller._wait = waits.append
-        with self.assertLogs('PoPT', 'WARNING') as logs:
+        with self.assertLogs('PoPT', 'INFO') as logs:     # INFO: unknown chats are INFO since audit N3
             poller._run()                       # in this thread: ends when the script is used up
         return poller, api, waits, '\n'.join(logs.output)
 
@@ -261,15 +271,38 @@ class TestPoller(_Case):
 
     def test_status_only_for_known_chat(self):
         poller = self.poller()
-        with self.assertLogs('PoPT', 'WARNING') as logs:
+        with self.assertLogs('PoPT', 'INFO') as logs:
             poller.handle([self.upd(10, 1001, '/status'), self.upd(11, 6666, '/status'),
                            self.upd(12, 6666, '/status'), self.upd(13, 1001, 'hello'),
                            self.upd(14, 1001, '/status@popt_bot')])
         self.assertEqual(self.fake.sent, [(1001, 'Headless: running 00h05m, ports 1/1')] * 2)
         self.assertEqual(poller.ignored, 2)
         self.assertEqual(len([x for x in logs.output if 'unknown chat' in x]), 1)      # rate limited
-        self.assertNotIn('/status', '\n'.join(logs.output))
+        out = '\n'.join(logs.output)
+        self.assertNotIn('/status', out)
+        self.assertNotIn('6666', out)                           # audit N3: chat id only masked
+        self.assertIn(tg.mask_chat(6666), out)
+        self.assertFalse([x for x in logs.output if x.startswith('WARNING')])
         self.assertEqual(poller._offset, 15)
+
+    def test_many_unknown_chats_one_line(self):
+        now = [100.0]
+        api = tg.TelegramAPI(TOKEN, self.fake.base)
+        poller = tg.TelegramPoller(api, [1001], lambda: 'ok', clock=lambda: now[0])
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            poller.handle([self.upd(30 + n, 7000 + n, 'hi') for n in range(50)])
+            now[0] += tg.UNKNOWN_LOG_S
+            poller.handle([self.upd(90, 8000, 'hi')])
+        lines = [x for x in logs.output if 'unknown chat' in x]
+        self.assertEqual(len(lines), 2)                         # one per interval, not one per sender
+        self.assertIn('+49 more', lines[1])
+        self.assertIn('(51 in all)', lines[1])
+        self.assertEqual(poller.ignored, 51)
+
+    def test_mask_chat(self):
+        self.assertRegex(tg.mask_chat(-100123), r'^tg-[0-9a-f]{6}$')
+        self.assertEqual(tg.mask_chat(5), tg.mask_chat(5))
+        self.assertNotEqual(tg.mask_chat(5), tg.mask_chat(6))
 
     def test_thread_polls(self):
         self.fake.updates = [self.upd(20, 1001, '/status')]

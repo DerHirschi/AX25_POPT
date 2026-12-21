@@ -105,14 +105,16 @@ class DIGI_cfg_Tab(ttk.Frame):
 
 
 class DIGI_SettingsWin(SettingsTab):
-    def __init__(self, tabctl, root_win=None):
-        SettingsTab.__init__(self, tabctl, root_win, padding=(10, 8))
+    SECTION = 'digi_cfg'      # P1b: config section of the remote form
+
+    def __init__(self, tabctl, root_win=None, source=None):
+        SettingsTab.__init__(self, tabctl, root_win, source=source, padding=(10, 8))
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
         ttk.Label(self, text=self._get('cfg_digi_hint'), wraplength=1000, justify='left').grid(
             row=0, column=0, sticky='w', pady=(0, 6))
         self._tab_list = {}
-        all_digis = POPT_CFG.get_digi_CFG()
+        all_digis = self._all_digis()
         if not all_digis:
             ttk.Label(self, text=self._get('cfg_digi_none')).grid(row=1, column=0, sticky='nw')
         else:
@@ -126,6 +128,38 @@ class DIGI_SettingsWin(SettingsTab):
         error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
         self._start_forms = self._forms()
+        # P1b: collected start values per call (collect() fills in defaults: those are no change)
+        self._remote_base = self._collect_all()[0] if self._remote else None
+
+    def _all_digis(self) -> dict:
+        if self._remote:
+            return dict(self._src.section(self.SECTION) or {})
+        return POPT_CFG.get_digi_CFG()
+
+    def _collect_all(self):
+        """ -> ({call: cfg}, errors) without writing """
+        all_digis = self._all_digis()
+        result, errors = {}, []
+        for call, tab in self._tab_list.items():
+            cfg, errs = tab.get_cfg_fm_vars(all_digis.get(call))
+            errors += errs
+            result[call] = cfg
+        return result, errors
+
+    def remote_changes(self) -> tuple:
+        """ P1b: {digi_cfg.<call>.<key>: value} the user changed in this remote form """
+        from gui.settings.port_settings.model import mask_changes
+        if not self._remote:
+            return {}, []
+        new, self.errors = self._collect_all()
+        self.show_errors()
+        if self.errors:
+            return {}, self.errors
+        paths = {}
+        for call, cfg in new.items():
+            for key, value in mask_changes((self._remote_base or {}).get(call, {}), cfg).items():
+                paths[f'{self.SECTION}.{call}.{key}'] = value
+        return paths, []
 
     def _forms(self) -> dict:
         return {call: tab.get_form() for call, tab in self._tab_list.items()}
@@ -134,6 +168,8 @@ class DIGI_SettingsWin(SettingsTab):
         return self._forms() != self._start_forms
 
     def save_config(self) -> bool:
+        if self._remote:
+            return False            # P1b: a remote form never writes the local config
         all_digis = POPT_CFG.get_digi_CFG()
         new_cfg, self.errors, changed = dict(all_digis), [], False
         for call, tab in self._tab_list.items():

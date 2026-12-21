@@ -53,6 +53,7 @@ class NetEdge:
     kind: str                       # 'link' | 'best' | 'alt' | 'nrr' | 'check' (suspect/dead way)
     state: str = ''
     label: str = ''
+    lock: str = ''                  # PRIO 10 (P10-3), only 'link' edges: lock marks of the link ('E< E> T')
 
 
 @dataclass
@@ -155,6 +156,91 @@ def build_network(snap: dict, nrr: list | None = None, flt: NetFilter | None = N
             a, b = calls[index], calls[index + 1]
             if a in net.nodes and b in net.nodes and a != b:
                 net.edges.append(NetEdge(a, b, 'nrr', 'own'))
+    return net
+
+
+VIEW_CFG_KEY = 'gui_routing_net_view'          # POPT_CFG gui_main_parm
+VIEW_CFG_DEFAULT = {'measured_only': False, 'hide_no_route': False}     # as before the options existed
+
+
+def normalize_view_cfg(raw) -> dict:
+    """Stored options of schema and map -> complete dict (unknown keys dropped, wrong types: default)."""
+    out = dict(VIEW_CFG_DEFAULT)
+    if isinstance(raw, dict):
+        for key in out:
+            if isinstance(raw.get(key), bool):
+                out[key] = raw[key]
+    return out
+
+
+MEASURED_TYPES = ('I', 'N+', 'N', 'F')     # L3RTT / FlexNet run time -> peer my_quality (DEV-NetRom, NETROM>GUI-15)
+ROUTE_LEARN = 59999                         # route_quality of a quickly learnt route, not yet reported
+
+
+def link_measured(peer: dict) -> bool:
+    """the run time of this link is measured: I, N+, N, F by L3RTT / FlexNet (my_quality > 0), L+ by the local
+    measurement (last_rtt > 0). Never N- and L (fixed quality)."""
+    typ = peer.get('typ', '')
+    if typ in MEASURED_TYPES:
+        return bool(peer.get('my_quality'))
+    return typ == 'L+' and bool(peer.get('last_rtt'))
+
+
+def measured_routes(snap: dict) -> dict:
+    """dest call -> set of links whose route to it is measured (DEV-NetRom, NETROM>GUI-15): total time > 0
+    (quality; not route_quality, that can be > 0 over a dead link), not only learnt (route_quality LEARN), over a
+    measured link. Only the first hop is measured; the rest comes from the neighbour's reports."""
+    measured_links = {p['call'] for p in snap.get('peers', []) if link_measured(p)}
+    out = {}
+    for node in snap.get('nodes', []):
+        out[node['call']] = {r['peer'] for r in node.get('routes', [])
+                             if r.get('quality') and r.get('route_quality') != ROUTE_LEARN
+                             and r.get('peer') in measured_links}
+    return out
+
+
+def view_prune(net: Network, snap: dict, measured_only: bool = False, hide_no_route: bool = False) -> Network:
+    """Options of schema and map (the list shows every destination of the filter):
+    measured_only: only measured routes (measured_routes()); a destination without one is hidden.
+    hide_no_route: destinations without a known route (no best link) are hidden - they would lie on top of each
+    other on the outer ring. Own node and links always stay. Changes net in place and returns it."""
+    if not measured_only and not hide_no_route:
+        return net
+    measured = measured_routes(snap) if measured_only else {}
+    gone = set()
+    for call, node in net.nodes.items():
+        if node.kind != 'dest':
+            continue
+        if hide_no_route and not node.best_peer:
+            gone.add(call)
+        elif measured_only and not measured.get(call):
+            gone.add(call)
+    for call in gone:
+        del net.nodes[call]
+    edges = []
+    for e in net.edges:
+        if e.a in gone or e.b in gone:
+            continue
+        if measured_only and e.kind in ('best', 'alt', 'check') and e.a not in measured.get(e.b, ()):
+            continue
+        edges.append(e)
+    net.edges = edges
+    return net
+
+
+EDGE_LOCK_MARKS = ('E<', 'E>', 'T')          # the marks of a link that belong on its edge; R/P are per destination
+
+
+def mark_link_locks(net: Network, locks) -> Network:
+    """PRIO 10 (P10-3): put the export/transit marks of the core (snapshot part 'locks', the same short marks as
+    in the tab Links) on the edge own node -> link. Blocked ways (R) and probation (P) are already drawn as
+    'check' edges of their destination. Changes net in place and returns it."""
+    links = ((locks or {}).get('links') or {}) if isinstance(locks, dict) else {}
+    for edge in net.edges:
+        if edge.kind != 'link':
+            continue
+        codes = str((links.get(edge.b) or {}).get('codes', '') or '').split()
+        edge.lock = ' '.join(c for c in codes if c in EDGE_LOCK_MARKS)
     return net
 
 

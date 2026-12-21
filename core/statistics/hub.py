@@ -25,7 +25,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from core.statistics import csv_export
+from core.statistics import audit, csv_export
 from core.statistics.periods import auto_resolution, period
 from core.statistics.provider import StatProvider
 from core.statistics.types import Query
@@ -44,6 +44,7 @@ DEFAULT_PROVIDERS = (
     'core.statistics.automation_provider:make',  # automation rules: fired, actions, send brake
     'core.statistics.extproc_provider:make',    # external programs (Dire Wolf ...): starts, crashes, runtime
     'ax25aprs.aprs_stat_provider:make',         # DEV-APRS PRIO 23: weather stations (G1), monitor (G5)
+    'core.statistics.aprs_provider:make',       # APRS packets, stations, messages, IGate, digi (no weather)
     'automation.stat_provider:make',            # DEV-Automation S3b: sensors
 )
 CACHE_MAX_AGE = 30.0
@@ -188,6 +189,16 @@ class StatisticsHub:
         return snap
 
     @staticmethod
+    def notice_counts():
+        """ (open, open alarm) security notices from the engine's cheap state(); None without a running
+        security system (NullSecurity: level 'none') """
+        from core.security import get_security
+        state = get_security().state() or {}
+        if state.get('level', 'none') == 'none':
+            return None
+        return int(state.get('notices_open', 0) or 0), int(state.get('notices_alarm', 0) or 0)
+
+    @staticmethod
     def period(name: str, now: float = None):
         """ '1h' '24h' '7d' '30d' '1y' -> (start, end) epoch seconds, local time """
         return period(name, now)
@@ -198,7 +209,8 @@ class StatisticsHub:
         than max_age, a refresh runs in the hub thread and callback(result) is called there.
         kind: 'series' (args: query) | 'table' (table_id, start, end, entity_ids, limit) |
               'kpis' (start, end, public_only) | 'events' (start, end, kinds, public_only) |
-              'entities' (entity_type, start, end) | 'snapshot'
+              'entities' (entity_type, start, end) | 'snapshot' |
+              'audit' (start, end: events of all providers + open security notices, core/statistics/audit.py)
         kpis/events: provider_id '' = all providers """
         return self.lookup(kind, provider_id, callback, max_age, **args)[0]
 
@@ -249,6 +261,8 @@ class StatisticsHub:
             return self.entities(provider_id, args['entity_type'], args['start'], args['end'])
         if kind == 'snapshot':
             return self.snapshot(provider_id, max_age=0.0)
+        if kind == 'audit':
+            return audit.collect(self, args['start'], args['end'], self.notice_counts)
         raise ValueError(f'unknown kind {kind!r}')
 
     def _ensure_thread(self):

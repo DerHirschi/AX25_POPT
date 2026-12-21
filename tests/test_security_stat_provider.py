@@ -178,6 +178,11 @@ class TestTablesKpisEvents(StatCase):
         kinds = self.prov.table('kinds', start, NOW)
         self.assertEqual(kinds.rows[0][:3], ['crc_error', 'garbage', 7])
         self.assertNotIn('login_ok', [r[0] for r in kinds.rows])
+        # STATISTIK>SECURITY-3 (1): every total row starts with 'Total', the window translates it (stat_win_total)
+        for tid in ('kinds', 'services', 'ban_rules', 'audit', 'login_waits', 'top_hosts'):
+            table = self.prov.table(tid, start, NOW)
+            if table is not None and table.total:
+                self.assertTrue(str(table.total[0]).startswith('Total'), (tid, table.total))
         services = {r[0]: r for r in self.prov.table('services', start, NOW).rows}
         self.assertEqual(services['Telnet'][1:], [4, 3, 1, 0])
         self.assertEqual(services['AXIP'][1:], [10, 0, 0, 1])

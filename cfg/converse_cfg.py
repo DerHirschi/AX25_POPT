@@ -9,6 +9,9 @@ rate_window   length of the window in seconds (1..120)
 host_enabled  master switch of the conversd host links (default off; nothing is dialed or accepted)
 hostname      converse host name, '' = node call; 4..9 characters [a-z0-9.-] with a letter
 host_ssid     SSID of the own call when dialing a partner (0..15)
+station_call  own converse station (PRIO 55): call of a PoPT station with CLI 'CONV'; host links dial
+              from it. '' (default) = node call with host_ssid, as before. Connects to any CONV station
+              land in the converse; an invalid call is read as ''
 host_links    configured partners (TNN permlinks), at most 10, names unique; one entry:
               {'name': 'md2nod', 'call': 'MD2NOD-3', 'mode': 'l2'|'l4'|'accept',
                'port_id': 0, 'via': ['MD5DIG'], 'enabled': True}
@@ -16,6 +19,8 @@ host_links    configured partners (TNN permlinks), at most 10, names unique; one
 host_limits   overrides of the link limits (HOST_LIMITS of converse/hostcmds.py), each within
               HOST_LIMIT_RANGES; unknown keys and invalid values are dropped (built-in value then)
 trace         protocol trace of the host links to channel 32767 (default off)
+web_hostnet   users of the web converse (PRIO 42) are visible in the host network (default off:
+              they and their texts stay on this host)
 
 Unknown keys are kept (settings of a newer PoPT). IRC only after its own release.
 """
@@ -52,9 +57,11 @@ def getNew_converse_cfg() -> dict:
         host_enabled=False,
         hostname='',
         host_ssid=0,
+        station_call='',
         host_links=[],
         host_limits={},
         trace=False,
+        web_hostnet=False,
     )
 
 
@@ -125,6 +132,14 @@ def normalize_host_links(raw) -> list:
     return result
 
 
+def normalize_station_call(raw) -> str:
+    """ Call of the converse station, upper case; '' if empty or not a call """
+    if not isinstance(raw, str):
+        return ''
+    call = raw.strip().upper()
+    return call if _CALL_RE.match(call) else ''
+
+
 def normalize_hostname(raw) -> str:
     name = str(raw or '').strip().lower()
     return name if _HOSTNAME_RE.match(name) else ''
@@ -152,7 +167,9 @@ def normalize_converse_cfg(raw) -> dict:
         result[key] = _int_in(result.get(key, defaults[key]), low, high, defaults[key])
     result['host_enabled'] = result.get('host_enabled') is True
     result['trace']        = result.get('trace') is True
+    result['web_hostnet']  = result.get('web_hostnet') is True
     result['hostname']     = normalize_hostname(result.get('hostname', ''))
+    result['station_call'] = normalize_station_call(result.get('station_call', ''))
     result['host_links']   = normalize_host_links(result.get('host_links', []))
     result['host_limits']  = _host_limits(result.get('host_limits', {}))
     return result

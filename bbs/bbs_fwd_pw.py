@@ -15,9 +15,12 @@ method is the forward setting 'sf_pw_type' of that partner (OFF / BAYCOM / MD5, 
 is not supported (no MD2 in hashlib). Pure module: no Tk, no core. The password and the answers are
 never logged.
 """
+import logging
 import secrets
 import string
 
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cli.cli_main import login_pw as lp
 
 SF_PW_FIELD = 'sf_pw_type'
@@ -53,7 +56,11 @@ def sf_pw_cfg(fwd_cfg: dict, user_db, call: str):
         return lp.PW_TYPE_OFF, ''
     try:
         ent = user_db.get_entry(str(call or '').upper().split('-')[0], add_new=False)
-    except Exception:
+    except Exception as ex:
+        # fail closed (ERR_NO_PW below), but not silent (B-0318 NIT, like user_pw_cfg)
+        log_throttled(logger, logging.ERROR, ('bbs_sf_pw_cfg', type(ex).__name__),
+                      f"BBS forward: UserDB entry of {str(call or '').upper().split('-')[0]} not readable "
+                      f"({type(ex).__name__}), forward password check fails")
         ent = None
     password = str(getattr(ent, 'bbs_pw', '') or '') if ent else ''
     if not password or (pw_type == lp.PW_TYPE_BAYCOM and not lp.baycom_challenge(password)):

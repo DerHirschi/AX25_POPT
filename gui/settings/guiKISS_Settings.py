@@ -3,11 +3,14 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter.messagebox import showerror
 
+from ax25.ax25_l2.ax25Kiss import SMACK_MODES
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
+from ax25.ax25_ports.port_limits import PORT_LIMITS
 from cfg.constant import TNC_KISS_CMD, TNC_KISS_CMD_END, TNC_KISS_START_CMD, TNC_KISS_END_CMD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_tooltip import Tooltip
 
 
 class GuiKissSettings(tk.Toplevel):
@@ -16,7 +19,9 @@ class GuiKissSettings(tk.Toplevel):
         self._port_sett_root = port_set_tab_root
         self.port_setting    = port_set_tab_root.port_setting
         # ================================
-        self._getTabStr         = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+        # P1b: the config source of the port tab (remote: the other station's snapshot), else POPT_CFG
+        self._src               = getattr(port_set_tab_root, '_src', None)
+        self._getTabStr         = lambda str_k: get_strTab(str_k, self._language())
         win_width  = 840
         win_height = 620
         self.style      = master_toplevel.style
@@ -47,6 +52,7 @@ class GuiKissSettings(tk.Toplevel):
         self._kiss_pers_var     = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_Pers', 16)))
         self._kiss_slot_var     = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_Slot', 30)))
         self._kiss_tail_var     = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_Tail', 15)))
+        self._kiss_smack_var    = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_smack', 'auto')))
         self._kiss_fduplex_var  = tk.IntVar(   self, value=int(self.port_setting.get('parm_kiss_F_Duplex', 0)))
 
         self._kiss_ch_var       = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_channel', 0)))
@@ -158,7 +164,7 @@ class GuiKissSettings(tk.Toplevel):
         ttk.Label(channel_f, text='TNC-Channel:').pack(side='left')
         ch_val = [str(x) for x in range(8)]
         if not self._is_multiport_master():
-            master_port_cfg = POPT_CFG.get_port_CFG_fm_id(self._get_multiport_master())
+            master_port_cfg = self._master_cfg(self._get_multiport_master())
             master_ch = master_port_cfg.get('parm_kiss_channel', 0)
             ch_val.remove(str(master_ch))
 
@@ -187,6 +193,14 @@ class GuiKissSettings(tk.Toplevel):
         if not self._is_multiport_master():
             multi_port_ent.configure(state="disabled")
             self._kiss_multi_ch_var.set(True)
+        # SMACK (G3): auto = TNC starts it (as before), on = PoPT starts it, off = never with CRC
+        smack_f = ttk.Frame(kiss_ch_f)
+        smack_f.pack(side='left', padx=10, pady=5)
+        ttk.Label(smack_f, text='SMACK:').pack(side='left')
+        smack_box = ttk.Combobox(smack_f, values=SMACK_MODES, width=5, state='readonly',
+                                 textvariable=self._kiss_smack_var)
+        smack_box.pack(side='left')
+        Tooltip(smack_box, self._getTabStr('t2e_kiss_smack_tip'))       # R34
 
         # ================================
         # ================================
@@ -229,6 +243,14 @@ class GuiKissSettings(tk.Toplevel):
         self._set_kiss_param_ent()
 
     # ================================
+
+    def _language(self) -> int:
+        src = self._src
+        return src.language() if src is not None else POPT_CFG.get_guiCFG_language()
+
+    def _master_cfg(self, port_id) -> dict:
+        src = self._src
+        return src.port_cfg(port_id) if src is not None else POPT_CFG.get_port_CFG_fm_id(port_id)
     def _init_kiss_cmd_frame(self, parent_f: ttk.LabelFrame, cmd_lines: list):
         entry_vars = []
 
@@ -392,6 +414,16 @@ class GuiKissSettings(tk.Toplevel):
         else:
             hex_var.set(False)
 
+    def _kiss_param_value(self, key: str, var: tk.StringVar) -> int:
+        low, high = PORT_LIMITS[key]
+        try:
+            value = min(high, max(low, int(str(var.get()).strip())))
+        except ValueError:
+            value = self.port_setting.get(key, low)
+            logger.warning(f"KISS settings: {key}={var.get()!r} is not a number, keeping {value}")
+        var.set(str(value))
+        return value
+
     # ================================
     def _ok_btn_click(self):
         self.port_setting['parm_kiss_send_init']  = bool(self._kiss_send_kiss_init_var.get())
@@ -402,10 +434,14 @@ class GuiKissSettings(tk.Toplevel):
         self.port_setting['parm_kiss_channel']    = int( self._kiss_ch_var.get())
 
         self.port_setting['parm_kiss_F_Duplex']   = int( self._kiss_fduplex_var.get())
-        self.port_setting['parm_kiss_TXD']        = int( self._kiss_txd_var.get())
-        self.port_setting['parm_kiss_Pers']       = int( self._kiss_pers_var.get())
-        self.port_setting['parm_kiss_Slot']       = int( self._kiss_slot_var.get())
-        self.port_setting['parm_kiss_Tail']       = int( self._kiss_tail_var.get())
+        smack = self._kiss_smack_var.get()
+        self.port_setting['parm_kiss_smack']      = smack if smack in SMACK_MODES else 'auto'
+        # G3: one byte each (PORT_LIMITS); out of range is clamped, not a number keeps the old value
+        for key, var in (('parm_kiss_TXD',  self._kiss_txd_var),
+                         ('parm_kiss_Pers', self._kiss_pers_var),
+                         ('parm_kiss_Slot', self._kiss_slot_var),
+                         ('parm_kiss_Tail', self._kiss_tail_var)):
+            self.port_setting[key] = self._kiss_param_value(key, var)
 
         """ Start CMD """
         res = []

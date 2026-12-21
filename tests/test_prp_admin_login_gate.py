@@ -297,6 +297,25 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self._set('port_cfgs.0', dict(self.cfg.get_port_CFG_fm_id(0), parm_T3=200))['status'],
                          'ok')
 
+    def test_port_tnc_switches_refused(self):
+        """ R37 (45a/45b): probe, KISS exit, auto KISS and the consent to stored TNC commands - local only,
+        as a path and inside the port; the other port fields stay remote """
+        port = getNew_port_cfg()
+        port.update(parm_PortNr=0, parm_PortName='P0', parm_PortTyp='KISSSER', parm_PortParm=('/dev/ttyUSB0', 9600))
+        self.cfg.set_port_CFG_fm_id(0, port)
+        for field in ('parm_tnc_probe', 'parm_tnc_probe_kiss_exit', 'parm_tnc_auto_kiss', 'parm_tnc_store_ok'):
+            self.assertIn(field, port)
+            ret = self._set(f'port_cfgs.0.{field}', True)
+            self.assertEqual(ret['status'], 'error', field)
+            self.assertIn('locally only', ret['reason'], field)
+            self.assertEqual(self._set('port_cfgs.0', dict(port, **{field: True}))['status'], 'error', field)
+            self.assertEqual(self._set('port_cfgs', {'0': dict(port, **{field: True})})['status'], 'error', field)
+            self.assertIs(self.cfg.get_port_CFG_fm_id(0)[field], False, field)
+        self.assertEqual(self._set('port_cfgs.0', dict(self.cfg.get_port_CFG_fm_id(0), parm_T2=1500))['status'],
+                         'ok')
+        self.assertNotIn('parm_tnc2emu', [f for f in prpAdminMod_config._LOCAL_ONLY_FIELDS['port_cfgs']
+                                          if f.startswith('parm_tnc_')])
+
     def test_forward_path_onewire_device_and_gpio_refused(self):
         """ SECURITY-58: BBS forward connect path (L4), 1-Wire device path (L5), whole gpio_cfg (L3) """
         from cfg.default_config import getNew_1wire_cfg, getNew_1wire_device_cfg
@@ -367,6 +386,8 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
         from ax25.ax25_ports.mesh.config import getNew_mesh_cfg
         from ax25.ax25_ports.telnet.config import getNew_telnet_cfg
         from ax25.ax25_ports.tnc_emu.config import getNew_tnc2emu_cfg
+        from core.ext_process.direwolf import new_instance_cfg
+        from cfg.ft_cfg import getNew_ft_cfg
         port = dict(dc.getNew_port_cfg(), parm_meshtastic=getNew_mesh_cfg(), parm_meshcore=getNew_mesh_cfg())
         port['parm_telnet'], port['parm_tnc2emu'] = getNew_telnet_cfg(), getNew_tnc2emu_cfg()
         return {
@@ -377,6 +398,8 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
             'mcast_cfg': dc.getNew_mcast_cfg(),
             'bbs_main': dict(dc.getNew_BBS_cfg(), fwd=dc.getNew_BBS_FWD_cfg()),
             '1wire_cfg': dict(dc.getNew_1wire_cfg(), sensor_cfg={'$1wire-1': dc.getNew_1wire_device_cfg('28-0')}),
+            'ext_process': {'instances': {'dw1': new_instance_cfg()}},
+            'ft_cfg': getNew_ft_cfg(),
         }
 
     @staticmethod
@@ -395,8 +418,9 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
 
     def test_every_locked_field_is_in_the_default_config(self):
         defaults = self._defaults()
-        self.assertEqual(set(prpAdminMod_config._LOCAL_ONLY_FIELDS), set(defaults))
         for section, fields in prpAdminMod_config._LOCAL_ONLY_FIELDS.items():
+            # a new section in cfg/schema LOCAL_FIELDS needs its defaults in _defaults() above
+            self.assertIn(section, defaults, f'{section}: add its default config to _defaults()')
             keys = self._keys(defaults[section], set())
             for field in fields - self.NOT_IN_DEFAULTS:
                 self.assertTrue(self._match(field, keys), f'{section}: {field} not in the default config')
@@ -405,7 +429,8 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
         """ the key text appears in program code besides the default config and the admin module """
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         skip_dirs = {os.path.join(root, d) for d in ('tests', os.path.join('prp', 'prp_admin'))}
-        skip_files = {os.path.join(root, 'cfg', 'default_config.py')}
+        # where the lists and defaults are written down, not read
+        skip_files = {os.path.join(root, 'cfg', 'default_config.py'), os.path.join(root, 'cfg', 'schema', '__init__.py')}
         texts = []
         for base, dirs, files in os.walk(root):
             dirs[:] = [d for d in dirs if os.path.join(base, d) not in skip_dirs and not d.startswith('.')
@@ -420,6 +445,41 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
             for field in fields:
                 needle = "'" + (field[:-1] if field.endswith('*') else field + "'")
                 self.assertTrue(needle in code, f'{section}: {field} is not used by the program')
+
+
+class TestLocalOnlyFieldsFromSchema(unittest.TestCase):
+    """ Round 27 (skizze §10): PRP takes cfg/schema LOCAL_FIELDS and keeps its own additions """
+
+    # the remote lock list of round 26 (f189ad1a): every field stays locked
+    ROUND_26 = {
+        'pipe_cfgs': {'pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_address',
+                      'pipe_be_send_at_init'},
+        'port_cfgs': {'parm_ext_instance', 'parm_PortNr', 'parm_PortTyp', 'parm_PortParm', 'parm_baud',
+                      'parm_serial_*', 'parm_kiss_*', 'parm_set_kiss_param', 'parm_full_duplex', 'parm_StationCalls',
+                      'parm_telnet', 'parm_axip_*', 'parm_tnc2emu', 'parm_meshtastic', 'parm_meshcore',
+                      'parm_intern_peer'},
+        'beacon_tasks': {'text_filename'},
+        'aprs_ais': {'ais_host'},
+        'mcast_cfg': {'mcast_axip_list'},
+        'bbs_main': {'axip_add', 'conn_script'},
+        '1wire_cfg': {'device_path'},
+    }
+
+    def test_round_26_fields_stay_locked(self):
+        for section, fields in self.ROUND_26.items():
+            self.assertLessEqual(fields, set(prpAdminMod_config._LOCAL_ONLY_FIELDS[section]), section)
+
+    def test_every_shared_local_field_is_locked_remotely(self):
+        from cfg.schema import LOCAL_FIELDS
+        for section, fields in LOCAL_FIELDS.items():
+            self.assertLessEqual(set(fields), set(prpAdminMod_config._LOCAL_ONLY_FIELDS[section]), section)
+
+    def test_prp_additions_are_not_in_the_import_table(self):
+        """ conn_script and the port device fields move with an import on purpose (CONFIG>PRP-10) """
+        from cfg.schema import LOCAL_FIELDS
+        self.assertNotIn('conn_script', LOCAL_FIELDS.get('bbs_main', ()))
+        self.assertNotIn('port_cfgs', LOCAL_FIELDS)
+        self.assertIn('conn_script', prpAdminMod_config._LOCAL_ONLY_FIELDS['bbs_main'])
 
 
 if __name__ == '__main__':

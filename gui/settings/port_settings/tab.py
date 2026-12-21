@@ -22,10 +22,13 @@ from fnc.os_fnc import is_linux, is_macos
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
-from gui.settings.port_settings import model, mesh_model, direwolf_model
+from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
+from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings.port_settings import tnc2emu_model
 from gui.settings.port_settings.tnc2emu_views import Tnc2EmuView, FIELD_LABELS as TNC2EMU_LABELS
+from gui.settings.cfg_source import LocalCfgSource
 
 FIELD_LABELS = dict(txd='pset_txd', baud='pset_baud_timer', t2='pset_t2', t3='pset_t3', n2='pset_n2',
                     paclen='pset_paclen', maxframe='pset_maxframe', station='tn_station')
@@ -33,6 +36,26 @@ FIELD_LABELS.update({key: f'tn_lim_{key}' for key in TELNET_LIMITS})
 FIELD_LABELS.update(mesh_model.FIELD_LABELS)
 FIELD_LABELS.update(direwolf_model.FIELD_LABELS)
 FIELD_LABELS.update(TNC2EMU_LABELS)
+FIELD_LABELS.update(agw_model.FIELD_LABELS)
+FIELD_LABELS.update(device_model.FIELD_LABELS)
+FIELD_LABELS.update(protocol_model.FIELD_LABELS)
+
+
+# PRIO 17 P1b: groups shown in the PRP admin window (remote source). The others hold only keys the other
+# station refuses remotely (device, address, type, stations, Telnet/Mesh/Direwolf/TNC2-EMU backends): they
+# are not built, a 🔒 note says so; 'conn' is shown read only.
+REMOTE_GROUPS = frozenset({'conn', 'param2', 'mcast', 'serial', 'kiss', 'ax25', 'colors'})
+REMOTE_READ_ONLY = frozenset({'conn'})
+
+
+def _disable_all(widget):
+    """ P1b: a read only frame (remote source) - every child that has a state """
+    for child in widget.winfo_children():
+        try:
+            child.configure(state='disabled')
+        except tk.TclError:
+            pass
+        _disable_all(child)
 
 
 def _platform() -> str:
@@ -43,13 +66,22 @@ def _platform() -> str:
     return 'windows'
 
 
+# expert part of the protocol box: (row, column, rowspan) of EAX, DAMA slave, DAMA master, Acknowledge, UI gateway
+_PROTO_EXPERT_POS = ((0, 0, 1), (0, 1, 1), (0, 2, 2), (1, 1, 1), (1, 0, 1))
+
+
 class PortSetTab:
-    def __init__(self, main_stt_win, new_settings, tabclt: ttk.Notebook, port_id: int):
+    def __init__(self, main_stt_win, new_settings, tabclt: ttk.Notebook, port_id: int, source=None):
+        """ source: config source (gui/settings/cfg_source.py); None = this PoPT (POPT_CFG, running ports).
+        A remote source (PRP admin, P1b) never writes: collect_remote() gives the new config. """
         self._main_cl = main_stt_win
-        self._popt_handler = main_stt_win.get_popt_handler()
+        get_handler = getattr(main_stt_win, 'get_popt_handler', None)
+        self._popt_handler = get_handler() if get_handler is not None else None
+        self._src = source if source is not None else LocalCfgSource(self._popt_handler)
+        self._remote = bool(getattr(self._src, 'remote', False))
         self._port_id = port_id
         self.kiss_toplevel = None
-        self._get = lambda key: get_strTab(key, POPT_CFG.get_guiCFG_language())
+        self._get = lambda key: get_strTab(key, self._src.language())
         self._need_reinit = False
         self.errors = []
         self.port_setting: dict = new_settings
@@ -63,19 +95,19 @@ class PortSetTab:
         self._tnc2emu_view = None
 
         port_nr = self.port_setting.get('parm_PortNr', -1)
-        port_manager = self._popt_handler.port_manager
-        self._port_obj = port_manager.get_all_ports_f_cfg().get(port_nr)
+        self._port_obj = self._src.port_obj(port_nr)
         # Multiport TNC: master ports to choose, slave of a master
-        self._master_ids = list(port_manager.get_multi_ch_master_ports().keys())
+        self._master_ids = self._src.multi_ch_master_ids()
         slave_of = self.port_setting.get('parm_kiss_multi_master', -1)
         self._choices = model.type_choices(list(AX25DeviceTAB.keys()), self._master_ids, slave_of)
         # Dual port: a secondary port shows no station list (and saves none, like before)
-        self._dual_primary = None
-        prim_port = port_manager.get_dualPort_primary_PH(port_nr)
-        if prim_port and prim_port.port_id != port_nr:
-            self._dual_primary = prim_port.port_id
-        self._all_stat_cfgs = POPT_CFG.get_stat_CFGs()
+        self._dual_primary = self._src.dual_primary_of(port_nr)
+        self._all_stat_cfgs = self._src.stat_cfgs()
         self._station_keys = list(self._all_stat_cfgs.keys())
+        if self._remote:
+            # the other station's calls of this port count as known (its station list is not loaded)
+            self._station_keys += [call for call in self.port_setting.get('parm_StationCalls', []) or []
+                                   if call not in self._station_keys]
         self._form = model.form_from_cfg(self.port_setting, _platform(), self._station_keys,
                                          station_list=self._dual_primary is None)
 
@@ -86,7 +118,15 @@ class PortSetTab:
         self._build_header()
         self._error_label = ttk.Label(self.tab, anchor='w', justify='left', wraplength=960)
         self._error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
+        # R33 (user): the body fills the window and scrolls when it is higher (DIREWOLF, AGWPE, KISS)
+        self._scroll = ScrollFrame(self.tab)
+        self._scroll.grid(row=1, column=0, sticky='nsew')
+        self._scroll.inner.columnconfigure(0, weight=1)
+        self._scroll.inner.rowconfigure(0, weight=1)
         self._build_body()
+        # P1b: the start values of a remote tab, collected once (collect() fills in defaults; comparing
+        # against this keeps those out of the changes)
+        self._remote_base = self.collect_remote()[0] if self._remote else None
 
     # ================================================================== header
     def _build_header(self):
@@ -103,6 +143,10 @@ class PortSetTab:
         type_box.bind('<<ComboboxSelected>>', self._on_type_change)
         self._state_label = ttk.Label(head, anchor='e')
         self._state_label.grid(row=0, column=4, sticky='e')
+        if self._remote:
+            type_box.configure(state='disabled')        # the port type is set at the station only
+            show_state(self._state_label, 'off', self._get('prpa_mask_remote_state'))
+            return
         tag, key = model.port_state(self._port_obj, self._is_new)
         show_state(self._state_label, tag, self._get(key))
 
@@ -110,9 +154,12 @@ class PortSetTab:
     def _kind(self) -> str:
         return model.kind_of(self._form['choice'])
 
-    def _build_body(self):
+    def _build_body(self, sync: bool = True):
+        """ sync=False: the caller has just synced the form and set new values in it (type change);
+        a second sync would write the old widget values back over them (MESHTASTIC>TELNET-2). """
         if self._body is not None:
-            self._sync_form()
+            if sync:
+                self._sync_form()
             for view in self._telnet_views:
                 view.stop()
             self._telnet_views = []
@@ -121,9 +168,15 @@ class PortSetTab:
             self._body.destroy()
         self._tnc2emu_view = None
         self._vars = {}
-        self._body = ttk.Frame(self.tab)
-        self._body.grid(row=1, column=0, sticky='nsew')
+        self._body = ttk.Frame(self._scroll.inner)
+        self._body.grid(row=0, column=0, sticky='nsew')
         groups = model.groups_of(self._form['choice'])
+        if self._remote:
+            hidden = set(groups) - REMOTE_GROUPS
+            groups = set(groups) & REMOTE_GROUPS
+            if hidden:
+                ttk.Label(self._body, text=self._get('prpa_mask_locked_note'), wraplength=900, justify='left'
+                          ).grid(row=1, column=0, columnspan=2, sticky='w', pady=(8, 0))
         if 'telnet' in groups:
             self._build_telnet_body(self._body, groups)
             return
@@ -141,7 +194,7 @@ class PortSetTab:
         right.columnconfigure(0, weight=1)
         row = 0
         if 'tnc2emu' in groups:
-            choices = tnc2emu_model.radio_port_choices(POPT_CFG.get_port_CFGs(),
+            choices = tnc2emu_model.radio_port_choices(self._src.port_cfgs(),
                                                        self.port_setting.get('parm_PortNr', -1),
                                                        intern_label=self._get('t2e_radio_intern'))
             on_terminal = self._open_tnc_terminal if not self._is_new else None
@@ -150,10 +203,16 @@ class PortSetTab:
             self._tnc2emu_view.frame.grid(row=row, column=0, sticky='we')
             row += 1
         if 'conn' in groups:
-            self._build_conn(left, groups).grid(row=row, column=0, sticky='we', pady=(0, 6))
+            conn = self._build_conn(left, groups)
+            conn.grid(row=row, column=0, sticky='we', pady=(0, 6))
+            if self._remote:
+                _disable_all(conn)
             row += 1
         if 'ax25' in groups:
             self._build_ax25(left).grid(row=row, column=0, sticky='we')
+        if protocol_model.shows(groups):
+            row += 1
+            self._build_protocol(left).grid(row=row, column=0, sticky='we', pady=(6, 0))
         if 'stations' in groups:
             self._build_stations(right).grid(row=0, column=0, sticky='we', pady=(0, 8))
         if 'colors' in groups:
@@ -220,10 +279,145 @@ class PortSetTab:
                 ttk.Checkbutton(extra, text=text, variable=self._var(name, tk.BooleanVar, self._form[name])
                                 ).grid(row=0, column=col, sticky='w', padx=(0, 10))
                 col += 1
+        if device_model.GROUP_LINES in groups:
+            form = self._device_form()
+            box = ttk.Checkbutton(extra, text=self._get('t2e_serial_apply_lines'), command=self.set_need_reinit,
+                                  variable=self._var('serial_apply_lines', tk.BooleanVar, form['serial_apply_lines']))
+            box.grid(row=0, column=col, sticky='w', padx=(0, 10))
+            Tooltip(box, self._get('t2e_serial_apply_lines_tip'))
+            col += 1
         if 'kiss' in groups:
             ttk.Button(extra, text=self._get('pset_kiss_btn'), command=self._open_kiss_cfg_toplevel
                        ).grid(row=0, column=col, sticky='w', padx=(8, 0))
+        if agw_model.GROUP in groups:
+            self._build_agw(frame).grid(row=3, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        if device_model.GROUP_DEVICE in groups:
+            self._build_device(frame).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        if device_model.GROUP_TNC in groups:
+            self._build_tnc_probe(frame).grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
         return frame
+
+    def _device_form(self) -> dict:
+        return self._form.setdefault('device', device_model.form_of(self.port_setting))
+
+    def _build_device(self, parent):
+        """ R34: device restart after a loss (values: device_model) """
+        form = self._device_form()
+        row = ttk.Frame(parent)
+        box = ttk.Checkbutton(row, text=self._get('t2e_dev_reconnect'), command=self._on_dev_reconnect,
+                              variable=self._var('dev_reconnect', tk.BooleanVar, form['dev_reconnect']))
+        box.grid(row=0, column=0, sticky='w', padx=(0, 18))
+        Tooltip(box, self._get('t2e_dev_reconnect_tip'))
+        ttk.Label(row, text=self._get('t2e_dev_backoff')).grid(row=0, column=1, sticky='w', padx=(0, 6))
+        self._dev_backoff = ttk.Entry(row, width=5,
+                                      textvariable=self._var('dev_backoff', tk.StringVar, form['dev_backoff']))
+        self._dev_backoff.grid(row=0, column=2, sticky='w')
+        self._dev_backoff.bind('<KeyRelease>', self.set_need_reinit)
+        Tooltip(self._dev_backoff, self._get('t2e_dev_backoff_tip'))
+        self._dev_backoff_state()
+        return row
+
+    def _build_tnc_probe(self, parent):
+        """ PRIO 45a: probe the TNC when the port opens (values: device_model), last result of the running port """
+        form = self._device_form()
+        row = ttk.Frame(parent)
+        box = ttk.Checkbutton(row, text=self._get('t2e_tnc_probe'), command=self._on_tnc_probe,
+                              variable=self._var('tnc_probe', tk.BooleanVar, form['tnc_probe']))
+        box.grid(row=0, column=0, sticky='w', padx=(0, 18))
+        Tooltip(box, self._get('t2e_tnc_probe_tip'))
+        self._tnc_exit_box = ttk.Checkbutton(row, text=self._get('t2e_tnc_probe_kiss_exit'),
+                                             command=self.set_need_reinit,
+                                             variable=self._var('tnc_probe_kiss_exit', tk.BooleanVar,
+                                                                form['tnc_probe_kiss_exit']))
+        self._tnc_exit_box.grid(row=0, column=1, sticky='w')
+        Tooltip(self._tnc_exit_box, self._get('t2e_tnc_probe_kiss_exit_tip'))
+        self._tnc_auto_box = ttk.Checkbutton(row, text=self._get('t2e_tnc_auto_kiss'), command=self.set_need_reinit,
+                                             variable=self._var('tnc_auto_kiss', tk.BooleanVar, form['tnc_auto_kiss']))
+        self._tnc_auto_box.grid(row=1, column=0, sticky='w', padx=(0, 18), pady=(2, 0))
+        Tooltip(self._tnc_auto_box, self._get('t2e_tnc_auto_kiss_tip'))
+        store = ttk.Checkbutton(row, text=self._get('t2e_tnc_store_ok'), command=self._on_tnc_store_ok,
+                                variable=self._var('tnc_store_ok', tk.BooleanVar, form['tnc_store_ok']))
+        store.grid(row=1, column=1, sticky='w', pady=(2, 0))
+        Tooltip(store, self._get('t2e_tnc_store_ok_tip'))
+        found = device_model.probe_text(getattr(self, '_port_obj', None))
+        if found:
+            ttk.Label(row, text=self._get('t2e_tnc_probe_found').format(found)).grid(
+                row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        self._tnc_exit_state()
+        return row
+
+    def _tnc_exit_state(self):
+        var = self._vars.get('tnc_probe')
+        if var is not None and getattr(self, '_tnc_exit_box', None) is not None:
+            on = device_model.kiss_exit_enabled(dict(tnc_probe=var.get()))
+            for box in (self._tnc_exit_box, getattr(self, '_tnc_auto_box', None)):
+                if box is not None:
+                    box.configure(state='normal' if on else 'disabled')
+
+    def _on_tnc_store_ok(self):
+        """ PRIO 45b: switching the consent on asks first (once per port, kept); switching it off takes it back """
+        var = self._vars.get('tnc_store_ok')
+        if var is not None and var.get():
+            if not messagebox.askokcancel(self._get('t2e_tnc_store_ok'), self._get('t2e_tnc_store_ok_ask'),
+                                          parent=self._main_cl):
+                var.set(False)
+                return
+        self.set_need_reinit()
+
+    def _on_tnc_probe(self):
+        """ 45a (coordination): switching the probe on asks first, Cancel is the default: with a COMMAND
+            character other than ^C a TAPR-like TNC could send the probe bytes """
+        var = self._vars.get('tnc_probe')
+        if var is not None and var.get():
+            if not messagebox.askokcancel(self._get('t2e_tnc_probe'), self._get('t2e_tnc_probe_ask'),
+                                          default=messagebox.CANCEL, parent=self._main_cl):
+                var.set(False)
+                self._tnc_exit_state()
+                return
+        self._tnc_exit_state()
+        self.set_need_reinit()
+
+    def _dev_backoff_state(self):
+        var = self._vars.get('dev_reconnect')
+        if var is not None and getattr(self, '_dev_backoff', None) is not None:
+            on = device_model.backoff_enabled(dict(dev_reconnect=var.get()))
+            self._dev_backoff.configure(state='normal' if on else 'disabled')
+
+    def _on_dev_reconnect(self):
+        self._dev_backoff_state()
+        self.set_need_reinit()
+
+    def _build_agw(self, parent):
+        """ PRIO 39 G6: AGW port and flow control of an AGWPE-TCP port (values: agw_model) """
+        form = self._form.setdefault('agw', agw_model.form_of(self.port_setting))
+        row = ttk.Frame(parent)
+        ttk.Label(row, text=self._get('t2e_agw_port')).grid(row=0, column=0, sticky='w', padx=(0, 6))
+        port = ttk.Entry(row, textvariable=self._var('agw_port', tk.StringVar, form['agw_port']), width=5)
+        port.grid(row=0, column=1, sticky='w', padx=(0, 18))
+        port.bind('<KeyRelease>', self.set_need_reinit)
+        Tooltip(port, self._get('t2e_agw_port_tip'))
+        flow_var = self._var('agw_flow', tk.BooleanVar, form['agw_flow'])
+        flow = ttk.Checkbutton(row, text=self._get('t2e_agw_flow'), variable=flow_var,
+                               command=self._on_agw_flow)
+        flow.grid(row=0, column=2, sticky='w', padx=(0, 10))
+        Tooltip(flow, self._get('t2e_agw_flow_tip'))
+        ttk.Label(row, text=self._get('t2e_agw_outstanding')).grid(row=0, column=3, sticky='w', padx=(0, 6))
+        self._agw_out = ttk.Entry(row, width=4,
+                                  textvariable=self._var('agw_outstanding', tk.StringVar, form['agw_outstanding']))
+        self._agw_out.grid(row=0, column=4, sticky='w')
+        Tooltip(self._agw_out, self._get('t2e_agw_flow_tip'))
+        self._agw_out_state()
+        return row
+
+    def _agw_out_state(self):
+        var = self._vars.get('agw_flow')
+        if var is not None and getattr(self, '_agw_out', None) is not None:
+            on = agw_model.outstanding_enabled(dict(agw_flow=var.get()))
+            self._agw_out.configure(state='normal' if on else 'disabled')
+
+    def _on_agw_flow(self):
+        self._agw_out_state()
+        self.set_need_reinit()
 
     def _label(self, key: str) -> str:
         if not key:
@@ -239,7 +433,9 @@ class PortSetTab:
         show_state(self._bind_hint, tag, self._get(key))
 
     def _mcast_values(self):
-        mcast_port = self._popt_handler.get_mcast_server().get_mcast_port()
+        if self._remote:
+            return False, bool(self.port_setting.get('parm_axip_Multicast', False))
+        mcast_port = self._src.mcast_port()
         mcast_id = int(mcast_port.port_id) if hasattr(mcast_port, 'port_id') else None
         return model.mcast_state(self.port_setting.get('parm_PortNr', -1), mcast_id,
                                  self.port_setting.get('parm_axip_Multicast', False))
@@ -290,6 +486,114 @@ class PortSetTab:
                         variable=self._var('maxframe_auto', tk.BooleanVar, self._form['maxframe_auto'])
                         ).grid(row=6, column=2, columnspan=2, sticky='w')
         return frame
+
+    # ------------------------------------------------------------------ EAX.25 / DAMA (R35)
+    def _protocol_form(self) -> dict:
+        form = self._form.setdefault('protocol', protocol_model.form_of(self.port_setting))
+        if 'expert_open' not in form:
+            form['expert_open'] = protocol_model.expert_changed(self.port_setting)
+        return form
+
+    def _proto_widget(self, parent, field, row, col):
+        """ label + widget of one protocol field at (row, col); tooltip from the schema help """
+        form = self._protocol_form()
+        typ = protocol_model.type_of(field)
+        tip = self._get(f't2e_{field}_tip')
+        if typ == 'bool':
+            widget = ttk.Checkbutton(parent, text=self._get(f't2e_{field}'), command=self._on_protocol,
+                                     variable=self._var(f'p_{field}', tk.BooleanVar, form[field]))
+            widget.grid(row=row, column=col, columnspan=2, sticky='w', padx=(0, 16), pady=2)
+        else:
+            ttk.Label(parent, text=self._label(f't2e_{field}')).grid(row=row, column=col, sticky='w', pady=2)
+            if typ == 'choice':
+                names = [self._get(f't2e_{field}_{value}') for value in protocol_model.CHOICES[field]]
+                var = self._var(f'p_{field}', tk.StringVar, names[protocol_model.CHOICES[field].index(form[field])])
+                widget = ttk.Combobox(parent, textvariable=var, values=names, state='readonly', width=20)
+                widget.bind('<<ComboboxSelected>>', self._on_protocol)
+            else:
+                width = 24 if typ == 'list' else 7
+                widget = ttk.Entry(parent, width=width,
+                                   textvariable=self._var(f'p_{field}', tk.StringVar, form[field]))
+                widget.bind('<KeyRelease>', self.set_need_reinit)
+            widget.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=2)
+        Tooltip(widget, tip)
+        return widget
+
+    def _build_protocol(self, parent):
+        """ R35: EAX.25 and DAMA; fine values behind the expert switch (values: protocol_model) """
+        form = self._protocol_form()
+        frame = ttk.LabelFrame(parent, text=self._get('t2e_grp_protocol'), padding=(10, 4))
+        self._proto_widgets = {}
+        for row, (field, _key) in enumerate(protocol_model.MAIN[:2]):
+            self._proto_widgets[field] = self._proto_widget(frame, field, row, 0)
+        self._proto_widgets['dama_masters'] = self._proto_widget(frame, 'dama_masters', 1, 2)
+        self._proto_widgets['dama_master'] = self._proto_widget(frame, 'dama_master', 2, 0)
+        self._dama_master_hint = ttk.Label(frame, wraplength=520, justify='left')
+        self._dama_master_hint.grid(row=3, column=0, columnspan=4, sticky='w')
+        expert_var = self._var('p_expert', tk.BooleanVar, form['expert_open'])
+        ttk.Checkbutton(frame, text=self._get('t2e_proto_expert'), variable=expert_var,
+                        command=self._show_proto_expert).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        self._proto_expert = ttk.Frame(frame)
+        for col, (title, fields) in enumerate((('t2e_grp_eax', protocol_model.EXPERT_EAX),
+                                               ('t2e_grp_dama_slave', protocol_model.EXPERT_SLAVE),
+                                               ('t2e_grp_dama_master', protocol_model.EXPERT_MASTER),
+                                               ('t2e_grp_ack', protocol_model.EXPERT_ACK),
+                                               ('t2e_grp_gateway', protocol_model.EXPERT_GW))):
+            sub = ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2))
+            # GUI>AX25-12: the tall DAMA master group spans both rows, the DEV-AX25 groups fill the gaps below
+            row_, col_, span = _PROTO_EXPERT_POS[col]
+            sub.grid(row=row_, column=col_, rowspan=span, sticky='nw', padx=(0, 6), pady=(0, 4))
+            for row, (field, _key) in enumerate(fields):
+                self._proto_widgets[field] = self._proto_widget(sub, field, row, 0)
+        self._show_proto_expert()
+        self._protocol_state()
+        return frame
+
+    def _show_proto_expert(self):
+        var = self._vars.get('p_expert')
+        if var is None:
+            return
+        self._protocol_form()['expert_open'] = bool(var.get())
+        if var.get():
+            self._proto_expert.grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        else:
+            self._proto_expert.grid_remove()
+
+    def _protocol_state(self):
+        """ EAX is off on a DAMA master port, the master is off with a slave mode: say so under the switch """
+        if getattr(self, '_dama_master_hint', None) is None:
+            return
+        self._sync_protocol()
+        form = self._protocol_form()
+        if form['dama_master'] and not protocol_model.dama_master_effective(form):
+            show_state(self._dama_master_hint, 'wait', self._get('t2e_dama_master_slave_wins'))
+        elif form['dama_master']:
+            show_state(self._dama_master_hint, 'wait', self._get('t2e_dama_master_on'))
+        else:
+            show_state(self._dama_master_hint, 'off', '')
+
+    def _on_protocol(self, _event=None):
+        self._protocol_state()
+        self.set_need_reinit()
+
+    def _sync_protocol(self):
+        form = self._form.get('protocol')
+        if form is None:
+            return
+        for field, _key in protocol_model.FIELDS:
+            var = self._vars.get(f'p_{field}')
+            if var is None:
+                continue
+            typ = protocol_model.type_of(field)
+            if typ == 'bool':
+                form[field] = bool(var.get())
+            elif typ == 'choice':
+                names = [self._get(f't2e_{field}_{value}') for value in protocol_model.CHOICES[field]]
+                text = var.get()
+                if text in names:
+                    form[field] = protocol_model.CHOICES[field][names.index(text)]
+            else:
+                form[field] = var.get()
 
     def _t2_auto_check(self):
         var = self._vars.get('t2_auto')
@@ -397,7 +701,7 @@ class PortSetTab:
     def _live_port(self):
         port_nr = self.port_setting.get('parm_PortNr', -1)
         try:
-            return self._popt_handler.port_manager.get_all_ports_f_cfg().get(port_nr)
+            return self._src.port_obj(port_nr)
         except AttributeError:
             return None
 
@@ -464,7 +768,7 @@ class PortSetTab:
     def _build_telnet_links(self, parent):
         tn = self._form['telnet']
         frame = ttk.LabelFrame(parent, text=self._get('tn_grp_link'), padding=(10, 6))
-        choices = model.link_port_choices(POPT_CFG.get_port_CFGs(), self.port_setting.get('parm_PortNr', -1))
+        choices = model.link_port_choices(self._src.port_cfgs(), self.port_setting.get('parm_PortNr', -1))
         mode = self._var('tn_link_all', tk.BooleanVar, tn['link_all'])
         ttk.Radiobutton(frame, text=self._get('tn_link_all'), variable=mode, value=True,
                         command=self._link_mode_changed).grid(row=0, column=0, sticky='w')
@@ -578,6 +882,19 @@ class PortSetTab:
             self._dw_view.sync(form['direwolf'])
         if self._tnc2emu_view is not None:
             self._tnc2emu_view.sync()
+        if 'agw_flow' in self._vars:
+            agw = form.setdefault('agw', agw_model.form_of(self.port_setting))
+            agw['agw_port'] = self._vars['agw_port'].get()
+            agw['agw_flow'] = bool(self._vars['agw_flow'].get())
+            agw['agw_outstanding'] = self._vars['agw_outstanding'].get()
+        self._sync_protocol()
+        device = self._device_form()
+        for name in ('serial_apply_lines', 'dev_reconnect', 'tnc_probe', 'tnc_probe_kiss_exit', 'tnc_auto_kiss',
+                     'tnc_store_ok'):
+            if name in self._vars:
+                device[name] = bool(self._vars[name].get())
+        if 'dev_backoff' in self._vars:
+            device['dev_backoff'] = self._vars['dev_backoff'].get()
 
     def _on_type_change(self, _event=None):
         self._sync_form()
@@ -594,11 +911,13 @@ class PortSetTab:
             model.leave_telnet(self._form, self.port_setting)      # saved Telnet port: defaults again (T10)
             if not editable:
                 self._form['baud'] = baud_text
-        self._build_body()
+        self._build_body(sync=False)        # synced above; keep the values of the new type
         self.set_need_reinit()
 
     # ================================================================== multicast (AXIP)
     def _on_mcast(self):
+        if self._remote:
+            return
         self._main_cl.switch_mcast_chb(self._vars['mcast'].get(), self.port_setting.get('parm_PortNr', -1))
 
     def disable_mcast(self, disable):
@@ -612,8 +931,31 @@ class PortSetTab:
             pass
 
     # ================================================================== save
+    def collect_remote(self):
+        """ P1b: widgets -> (new config, errors) without writing anything (remote source) """
+        self._sync_form()
+        new_cfg, errors = model.collect(self.port_setting, self._form, self._src.port_cfg, self._station_keys)
+        self.errors = errors
+        self._show_errors()
+        return new_cfg, errors
+
+    def remote_denied_keys(self) -> set:
+        """ P1b: keys of the field groups this type has but the remote form does not show (45a TNC probe,
+        device restart, AGW ...): a change of them is refused, not taken over """
+        return model.keys_of_groups(set(model.groups_of(self._form['choice'])) - REMOTE_GROUPS)
+
+    def remote_changes(self) -> tuple:
+        """ P1b: ({key: new value} the user changed in this remote tab, errors) """
+        new_cfg, errors = self.collect_remote()
+        if errors:
+            return {}, errors
+        from gui.settings.port_settings.model import mask_changes
+        return mask_changes(self._remote_base or {}, new_cfg), []
+
     def set_vars_to_cfg(self, event=None):
         """ Widgets -> self.port_setting -> POPT_CFG. With errors nothing is changed (self.errors). """
+        if self._remote:
+            return False            # P1b: a remote tab never writes the local config
         self._sync_form()
         old_cfg = dict(self.port_setting)
         new_cfg, self.errors = model.collect(self.port_setting, self._form, POPT_CFG.get_port_CFG_fm_id,

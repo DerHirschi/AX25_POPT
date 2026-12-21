@@ -445,6 +445,8 @@ class TestTransport(unittest.TestCase):
         hints = [line for line in logs.output if 'no HOST answer' in line]
         self.assertEqual(len(hints), 1)
         self.assertIn('(md1nod)', hints[0])
+        # trusted host entry for TNN (interop test TEST02 21.12.): TNN only accepts, never dials
+        self.assertIn("'/l + md1nod MD1NOD 254'", hints[0])
 
     def test_l4_faked_partner_call_is_a_user(self):
         """ Review R21: the partner call over a circuit from another node is no host link """
@@ -864,6 +866,7 @@ class TestSysopInterface(TestTransport):
         self.connect()
         self.assertEqual(self.A.lc.host_status(), {'state': 'up', 'active': 1, 'reason': '',
                                                    'enabled': True, 'hostname': 'md1nod', 'ssid': 0,
+                                                   'station': '', 'own_call': 'MD1NOD',
                                                    'links': 1, 'up': 1, 'locked': 0, 'since': None,
                                                    'trace': False})
         self.assertEqual(self.A.lc.restart_links(), (True, 'restarted'))

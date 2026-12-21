@@ -1,6 +1,7 @@
 # prp/prp_auth_handler.py
 import hashlib
 import hmac
+import logging
 import os
 import threading
 import time
@@ -8,6 +9,7 @@ import weakref
 
 from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key, remote_supports_sig
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from core.security import get_security, report_conn
 from prp.prp_const import (
     PRP_OPT_LOGIN_REQ,
@@ -116,8 +118,9 @@ def _sec_login_wait(call):
         return None
     try:
         return max(0.0, float(fnc('prp', call)))
-    except Exception as ex:
-        logger.error(f"PRP Auth: login_wait failed: {ex!r}")
+    except Exception as ex:     # B-0318: the local counter takes over (never 'no wait'); one line per minute
+        log_throttled(logger, logging.ERROR, ('prp_sec_login_wait', type(ex).__name__),
+                      f"PRP Auth: login_wait failed ({type(ex).__name__}), using the local login counter")
         return None
 
 
@@ -179,6 +182,9 @@ class _LoginWait:
 
 _INSTANCES = weakref.WeakKeyDictionary()      # PoPT core (port_handler) -> (_NonceRegistry, _LoginWait)
 _REG_LOCK  = threading.Lock()
+# B-0318 / SECURITY>PRP-13 (1): a core that cannot be a weak key shares this one state. A new state per
+# connection would never count up: no login brake (the security wait may be down too) and no replay check.
+_FALLBACK_STATE = (_NonceRegistry(), _LoginWait())
 
 
 def _instance_state(prp_root):
@@ -194,7 +200,9 @@ def _instance_state(prp_root):
                 state = _INSTANCES[core] = (_NonceRegistry(), _LoginWait())
             return state
         except TypeError:          # not weak-referenceable / not hashable
-            return _NonceRegistry(), _LoginWait()
+            log_throttled(logger, logging.ERROR, 'prp_auth_state',
+                          f"PRP Auth: core {type(core).__name__} has no own login state, using the shared one")
+            return _FALLBACK_STATE
 
 
 class PRPAuthHandler:
@@ -453,6 +461,16 @@ class PRPAuthHandler:
         self.admin_sig.set_rx_key(None)
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGOUT, tx_flag=False, data=b'', prio=True)
         logger.info(f"PRP Auth: logout confirmed ({self._prp_root.uid})")
+        # R34: subscriptions that needed the login (remote monitor, log stream, CLI-ESC) end with it
+        try:
+            self._state_manager.drop_unallowed()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'prp_logout_drop',
+                          f"PRP Auth: ending subscriptions after logout failed, all switched off: {ex!r}")
+            own = getattr(self._state_manager, 'own', None)
+            for key in ('gui_rem_mon', 'cli_rem_mon', 'cli_esc', 'log_stream'):
+                if isinstance(own, dict) and key in own:
+                    own[key] = False
 
     def _finalize_logout(self):
         """Client: Logout abgeschlossen"""
