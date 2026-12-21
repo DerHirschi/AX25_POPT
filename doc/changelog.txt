@@ -920,6 +920,8 @@ Fixes:
   zeigt der Kasten DIGI „aus“ (grau gestrichelt), ohne Zähler und ohne Port-Leitungen. Vorher zählte er auch
   Antworten wie DM, die über den Digi-Puffer des Ports gehen, und leuchtete grün. Die Leitung DIGI – HOST gibt es
   nicht mehr: Ein Digi verbindet nur Ports.
+- Gesamtsystem: Die Beschriftung „LL“ an der Leitung zum Kasten LOKAL (unter CONVERSE) steht ein Zeichen weiter
+  rechts und klebt nicht mehr an der Leitung.
 - Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
   bis das Routing nach dem Löschen oder Umstellen der Node-Station anhält, blieb ein SABM über das Node-Rufzeichen
   (Routing-Digi und L2→NET/ROM-Übergang) unbeantwortet, und jeder Versuch schrieb einen ERROR „No Station Config“

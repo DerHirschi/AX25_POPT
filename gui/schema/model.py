@@ -84,7 +84,8 @@ class SchemaNode:
 
 
 class SchemaEdge:
-    __slots__ = ('a', 'b', 'proto', 'state', 'rate', 'sec_level', 'sec_alarm', 'sec_text', 'sec_service', 'arrow')
+    __slots__ = ('a', 'b', 'proto', 'state', 'rate', 'sec_level', 'sec_alarm', 'sec_text', 'sec_service', 'arrow',
+                 'label_dx')
 
     def __init__(self, a: str, b: str, proto: str = '', state: str = OK):
         self.a, self.b, self.proto, self.state = a, b, proto, state
@@ -94,6 +95,7 @@ class SchemaEdge:
         self.sec_text = ''
         self.sec_service = ''               # service of line_states (click: events of this service)
         self.arrow = 'both'                 # both|first (towards a)|last (towards b)|none: direction of the data
+        self.label_dx = 0                   # protocol label: characters further right (inner lines)
 
     @property
     def key(self) -> Tuple[str, str]:
@@ -292,6 +294,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
                         ('host', 'local', 'LL'), ('host', 'bbs', 'FWD'), ('host', 'cli', ''), ('host', 'aprs', ''),
                         ('host', 'converse', '')):
         view.edges.append(SchemaEdge(a, b, proto))
+    view.edge('host', 'local').label_dx = 1        # R37 user: 'LL' under CONVERSE one character off the line
     for e in view.edges:
         e.state = _edge_state(view.nodes.get(e.a), view.nodes.get(e.b))
         e.rate = sum(view.rates.get(e.a, (0.0, 0.0)))     # outer lines: rate of their port

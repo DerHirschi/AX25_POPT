@@ -85,5 +85,13 @@ class TestDigiOff(unittest.TestCase):
         self.assertIsNotNone(view.edge('port:0', 'digi'))
 
 
+class TestLabelShift(unittest.TestCase):
+    def test_ll_label_one_character_right(self):
+        """R37 user: the label 'LL' (line HOST - LOCAL, under CONVERSE) one character off the line"""
+        view = m.build_view(demo_inputs(1000.0, 1))
+        self.assertEqual(view.edge('host', 'local').label_dx, 1)
+        self.assertEqual(view.edge('router', 'host').label_dx, 0)
+
+
 if __name__ == '__main__':
     unittest.main()

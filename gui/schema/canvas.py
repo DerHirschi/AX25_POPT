@@ -386,7 +386,8 @@ class SchemaCanvas(tk.Canvas):
                 anchor = ('nw' if side == 'r' else 'ne') if below else ('sw' if side == 'r' else 'se')
                 px, py = x1 + (3 if side == 'r' else -3), y1 + (10 if below else -10)
             else:
-                anchor, px, py = 'sw', mid[0] + 6, mid[1] - 12
+                anchor, py = 'sw', mid[1] - 12
+                px = mid[0] + 6 + getattr(e, 'label_dx', 0) * self._f_text.measure('0')
             self.create_text(px, py, text=e.proto, anchor=anchor, fill=c['fg'], font=self._f_text, tags=tag)
         if e.a.startswith(('port:', 'web', 'mcast')) and (e.sec_level or e.sec_text):
             self._circle(mid[0], mid[1], e, col, c, tag)
