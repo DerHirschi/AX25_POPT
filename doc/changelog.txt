@@ -5,7 +5,9 @@ Neu:
   Connects nur von eingetragenen Rufzeichen an (mit SSID genau diese, ohne SSID alle, Platzhalter * ?).
   Die Blockliste hat Vorrang; ausgehende Verbindungen und Baken sind nie betroffen. Abgewiesene Connects
   stehen im Logbuch und im Sicherheits-Ereignislog. Grundlage im Sicherheitssystem; Anschluss an Port,
-  Digi und NET/ROM sowie Bedienung in GUI und CLI folgen.
+  Digi und NET/ROM folgen. Bedienung: Sicherheitsfenster, Reiter „Calls“ > „Allowlist je Port“ (Ein/Aus,
+  andere abweisen oder ignorieren, Digi, NET/ROM, nur für bestimmte eigene Stationen, Einträge) und
+  CLI SEC ALLOW. Der Reiter „Lage“ zeigt, an wie vielen Ports die Liste gilt und wie oft sie abwies.
 - Sicherheitsfenster: Der Reiter „Regeln“ scrollt nicht mehr. Er hat drei Unterreiter: „Regeln und Sperrzeit“,
   „Schutz und Freigaben“ und „System (eigene Calls, Ein/Aus)“. Speichern und Verwerfen gelten für alle drei.
   Die Messung „Eigene Calls von fremden Stationen“ steht unter Regeln > System.

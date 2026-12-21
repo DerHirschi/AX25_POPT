@@ -490,6 +490,17 @@ class SecurityEngine:
             log_throttled(logger, logging.WARNING, ('sec_allow_record', type(ex).__name__),
                           f'Security: refused connect not recorded: {ex!r}')
 
+    def _allow_status(self) -> dict:
+        """ Situation tab (R39): ports that take only their list, connects refused since start.
+            None = unreadable, never shown as 0 (B-0318). """
+        try:
+            ports = len(self.port_allow.ports_on()) if self._cfg['enabled'] else 0
+            return {'allow_ports': ports, 'allow_refused': sum(self._allow_hits.values())}
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('sec_allow_status', type(ex).__name__),
+                          f'Security: allow list state unreadable: {ex!r}')
+            return {'allow_ports': None, 'allow_refused': None}
+
     def port_allow_state(self, port_id) -> dict:
         """ For the port display (GUI/CLI): {'on', 'action', 'calls', 'stations', 'digi', 'netrom', 'refused'}
             ('on' False and no entries when nothing is set). """
@@ -973,6 +984,7 @@ class SecurityEngine:
                 'f2b_log': self.f2b.enabled,
                 'per_service': self._per_service(now, bans),
                 'notices_open': self.notices.count('open'),
+                **self._allow_status(),
             },
             'bans': bans[:SNAPSHOT_BANS],
             'calls': self.calls.list(),

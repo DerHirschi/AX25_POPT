@@ -183,6 +183,8 @@ def overview_facts(snap: dict, s=tr) -> list:
         (s('sec_fact_events'), f"{st.get('events_1h', 0)} / {st.get('events_24h', 0)}"),
         (s('sec_fact_alerts'), str(st.get('alerts_24h', 0))),
         (s('sec_fact_knocks'), f"{st.get('banned_hits_24h', 0)} / {st.get('tx_blocked_24h', 0)}"),
+        (s('sec_fact_allow'), '?' if st.get('allow_ports', 0) is None else
+         f"{st.get('allow_ports', 0)} / {st.get('allow_refused', 0)}"),
     ]
 
 
