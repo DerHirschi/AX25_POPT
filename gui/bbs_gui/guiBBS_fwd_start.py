@@ -13,7 +13,7 @@ from fnc.str_fnc import get_strTab
 def partner_calls(bbs) -> list:
     try:
         return list(bbs.get_fwd_partner_calls())
-    except Exception:
+    except Exception:   # list only for the dialog: no list = 'all partners' still works, start logs itself
         return []
 
 
