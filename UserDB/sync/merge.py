@@ -1,0 +1,152 @@
+"""UDS1 delta, preview and apply (A3 S1), doc/protokolle/userdb_sync.md sections 3 and 5.2.
+
+    export_delta(db, since)         -> records for a DATA answer (+ more, rev_to)
+    preview(db, msg, ...)           -> one Item per field: what would happen; changes nothing
+    apply(db, items, selected)      -> writes the chosen items through UserDB.update() (rank rule checked again)
+
+Tk-free. The receiver never trusts the sender: every value goes through userdb_meta.check_value, every call through
+the AX.25 check, sources are capped to the partner's rank cap, a foreign M never becomes M here.
+"""
+from typing import Iterable, List, NamedTuple, Optional, Set, Tuple
+
+from UserDB import userdb_meta as udb_meta
+from UserDB.sync import uds1
+
+DEFAULT_CAP = 'W'               # rank cap of a partner (sketch N3)
+FILE_CAP = 'C'                  # case (b): file of a BBS
+UNKNOWN_FILE_CAP = 'I'          # case (b): file without known origin
+MAX_NEW = 500                   # new entries per sync
+FUTURE_SLACK = 86400            # times more than a day ahead are set to now (rule 7)
+
+# Item.action
+NEW = 'new'                     # field empty here, value comes in
+REPLACE = 'replace'             # value here, the incoming one wins
+CLEAR = 'clear'                 # originator cleared it, ours is from the same origin
+SAME = 'same'                   # nothing to do (same value, no better source)
+LOSE = 'lose'                   # the value here wins by the rank rule
+INVALID = 'invalid'             # value or call refused by the checks
+CHECK = 'check'                 # home BBS of a local user: check list, never applied directly (rule 6)
+LIMIT = 'limit'                 # would make a new entry over MAX_NEW
+APPLY_ACTIONS = (NEW, REPLACE, CLEAR)
+
+
+class Item(NamedTuple):
+    call: str
+    key: str
+    value: str
+    ts: int
+    src: str                    # already capped
+    origin: str                 # '' = this station
+    hops: int
+    old_value: str
+    old_src: str
+    action: str
+    new_entry: bool = False
+
+
+def export_delta(db, since: int, limit: int = uds1.MAX_RECORDS) -> Tuple[List[uds1.Record], bool, int]:
+    """ Records of all entries changed after since (local origin '' stays '': the codec writes the sender). """
+    rows, more, rev_to = db.export_changes(since, limit)
+    records = []
+    for call, _rev, fields in rows:
+        out = tuple(uds1.Field(key, value, ts, src, hops, origin)
+                    for key, (value, ts, src, origin, hops) in sorted(fields.items()) if key in uds1.KEYS)
+        if out:
+            records.append(uds1.Record(call, out))
+    return records, more, rev_to
+
+
+def effective_cap(cap: Optional[str]) -> str:
+    """ Never above U: a foreign M is no sysop decision here. Unknown = default. """
+    if not isinstance(cap, str) or cap not in udb_meta.RANKS:
+        return DEFAULT_CAP
+    return 'U' if cap == 'M' else cap
+
+
+def _bbs_base(address: str) -> str:
+    """ 'MD1ABC@MD1BBS.#AA.DEU.EU' or 'MD1BBS.#AA.DEU.EU' -> 'MD1BBS' """
+    host = address.rsplit('@', 1)[-1]
+    return host.split('.', 1)[0].split('-', 1)[0].upper()
+
+
+def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[str] = DEFAULT_CAP,
+            now: Optional[int] = None) -> List[Item]:
+    """ What applying msg would change, field by field. own_calls: base calls of this station (values that
+        come back from us get origin '', home BBS pointing to us go to the check list). """
+    now = udb_meta.now() if now is None else int(now)
+    cap = effective_cap(cap)
+    own: Set[str] = {str(c).upper().split('-', 1)[0] for c in own_calls if c}
+    items: List[Item] = []
+    new_bases: Set[str] = set()
+    for record in msg.records:
+        for f in record.fields:
+            ts = min(int(f.ts), now) if int(f.ts) > now + FUTURE_SLACK else int(f.ts)
+            src = udb_meta.capped(f.src if f.src in udb_meta.RANKS else 'I', cap)
+            origin = (f.origin or msg.sender).upper()
+            origin = '' if origin.split('-', 1)[0] in own else origin[:udb_meta.ORIGIN_MAX]
+            hops = min(int(f.hops) + 1, uds1.MAX_HOPS)
+            if f.key not in udb_meta.FIELDS or not uds1.valid_call(record.call):
+                items.append(Item(record.call, f.key, f.value, ts, src, origin, hops, '', '', INVALID))
+                continue
+            value = udb_meta.check_value(f.key, f.value)
+            old_value, cur, exists = db.peek_field(record.call, f.key)
+            old_value = old_value if isinstance(old_value, str) else str(old_value)
+            old_src = cur[1] if cur else ''
+            if value is None:
+                items.append(Item(record.call, f.key, f.value, ts, src, origin, hops, old_value, old_src, INVALID))
+                continue
+            action = _decide(cur, old_value, value, src, ts, origin)
+            new_entry = False
+            if action in APPLY_ACTIONS and not exists:
+                base = record.call.split('-', 1)[0] if f.key in udb_meta.PERSONAL_KEYS else record.call
+                new_entry = True
+                if base not in new_bases and len(new_bases) >= MAX_NEW:
+                    action = LIMIT
+                else:
+                    new_bases.add(base)
+            if action in (REPLACE, CLEAR) and f.key == 'home_bbs' and old_value \
+                    and _bbs_base(old_value) in own and _bbs_base(value or '') not in own:
+                action = CHECK
+            items.append(Item(record.call, f.key, value, ts, src, origin, hops, old_value, old_src, action,
+                              new_entry))
+    return items
+
+
+def _decide(cur, old_value: str, value: str, src: str, ts: int, origin: str) -> str:
+    if value == '':
+        if not old_value:
+            return SAME
+        return CLEAR if udb_meta.wins(cur, src, ts, origin, True) else LOSE
+    if value == old_value:
+        # only the source could get better - update() does that, the user sees no change
+        if cur is not None and udb_meta.rank(src) < udb_meta.rank(cur[1]) \
+                and udb_meta.wins(cur, src, ts, origin, False):
+            return REPLACE
+        return SAME
+    if not old_value:
+        return NEW
+    return REPLACE if udb_meta.wins(cur, src, ts, origin, False) else LOSE
+
+
+def apply(db, items: Iterable[Item], selected: Optional[Iterable[int]] = None) -> int:
+    """ Write the items with an apply action (all, or the indexes in selected). update() checks the rank rule
+        again, so a preview that got old in the meantime cannot overwrite newer values. Returns fields changed. """
+    items = list(items)
+    chosen = range(len(items)) if selected is None else sorted(set(i for i in selected if 0 <= i < len(items)))
+    changed = 0
+    for i in chosen:
+        it = items[i]
+        if it.action not in APPLY_ACTIONS:
+            continue
+        done = db.update(it.call, {it.key: it.value}, it.src, ts=it.ts, origin=it.origin, hops=it.hops,
+                         create=it.new_entry)
+        changed += len(done)
+    return changed
+
+
+def summary(items: Iterable[Item]) -> dict:
+    """ Counts per action (for logs and the preview header; no calls, no values). """
+    out: dict = {}
+    for it in items:
+        out[it.action] = out.get(it.action, 0) + 1
+    return out
