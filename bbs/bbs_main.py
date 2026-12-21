@@ -32,7 +32,7 @@ from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, GET_MSG_STRUC, LF, CR, 
 # from bbs.bbs_email_server import BBSMailServer
 from bbs.bbs_charset import subject_to_bytes
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
-    join_fwd_header_text
+    join_fwd_header_text, guard_text_eom
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
 from bbs.bbs_mail_import import get_mail_import
@@ -934,8 +934,9 @@ class BBS:
             mail_content = join_fwd_header_text(msg_header, msg_raw)
             # ^Z on a line of its own (<CR>^Z<CR>, OpenBCM/MBL expect it; R22d N3)
             eom_sep      = b'' if mail_content.endswith((CR, LF)) else CR
+            # F-R2: a text line '/EX...' or a ^Z would end the mail at the partner (binary is not affected)
             text_msg     = (subject_to_bytes(msg_sub) + CR + LF +
-                            mail_content + eom_sep + CNTRL_Z + CR)
+                            guard_text_eom(mail_content) + eom_sep + CNTRL_Z + CR)
 
             if self._pms_cfg.get('bin_mode', True):
                 # Bin Mode

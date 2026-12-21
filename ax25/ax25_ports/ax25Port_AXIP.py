@@ -73,6 +73,8 @@ class AXIP(AX25Port):
     def close_device(self):
         # self._mcast_server = None
         self._loop_is_running = False
+        # close_popt and the port thread both close the port at shutdown: only the first one logs (DEV-LOGS)
+        was_running = bool(getattr(self, 'device_is_running', False))
         if self.device is None:
             self.device_is_running = False
             return
@@ -86,8 +88,10 @@ class AXIP(AX25Port):
             self.device_is_running = False
             if self.device is not None:
                 self.device.close()
-            # print("AXIP FINALLY")
-            logger.info(f"Port {self.port_id}: AXIP closed")
+            if was_running:
+                logger.info(f"Port {self.port_id}: AXIP closed")
+            else:
+                logger.debug(f"Port {self.port_id}: AXIP closed again")
 
     def _rx(self):
         #self.port_w_dog = time.time()

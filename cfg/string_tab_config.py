@@ -310,6 +310,12 @@ _DE_EN_GENERAL = {
     'cfg_gen_autosave_min': ('Abstand (Minuten)', 'Interval (minutes)'),
     'cfg_gen_autosave_hint': ('0 = aus. Die Konfiguration wird außerdem beim Beenden gespeichert.',
                               '0 = off. The configuration is also saved on exit.'),
+    'cfg_gen_shutdown': ('Beenden', 'Shutdown'),
+    'cfg_gen_shutdown_timeout': ('Verbindungen trennen, max. (s)', 'Disconnect links, max. (s)'),
+    'cfg_gen_shutdown_hint': ('Beim Beenden trennt PoPT alle Verbindungen erst sauber, nach dieser Zeit hart. '
+                              '0 = sofort hart. Gilt ohne Neustart.',
+                              'At shutdown PoPT first disconnects all links cleanly, after this time hard. '
+                              '0 = hard at once. Takes effect without a restart.'),
     'cfg_gen_logs': ('Logdateien', 'Log files'),
     'cfg_gen_log_retention_days': ('Aufbewahren (Tage)', 'Keep (days)'),
     'cfg_gen_log_max_mb': ('Größe je Datei (MB)', 'Size per file (MB)'),
@@ -411,6 +417,31 @@ _TR_GENERAL = {
                               '0 = выкл. Конфигурация также сохраняется при выходе.',
                               '0 = вимк. Конфігурація також зберігається під час виходу.',
                               '0 = desactivado. La configuración también se guarda al salir.'),
+    'cfg_gen_shutdown': ('Afsluiten', 'Fermeture', 'Ukončení', 'Zamykanie', 'Sair', 'Chiusura', 'Завершение',
+                         'Завершення', 'Cierre'),
+    'cfg_gen_shutdown_timeout': ('Verbindingen verbreken, max. (s)', 'Couper les liaisons, max. (s)',
+                                 'Odpojit spojení, max. (s)', 'Rozłącz połączenia, maks. (s)',
+                                 'Desligar ligações, máx. (s)', 'Chiudi collegamenti, max. (s)',
+                                 'Разорвать соединения, макс. (с)', 'Розірвати з’єднання, макс. (с)',
+                                 'Desconectar enlaces, máx. (s)'),
+    'cfg_gen_shutdown_hint': ('Bij het afsluiten verbreekt PoPT eerst alle verbindingen netjes, na deze tijd hard. '
+                              '0 = meteen hard. Geldt zonder herstart.',
+                              'À la fermeture, PoPT coupe d’abord proprement toutes les liaisons, puis brutalement '
+                              'après ce délai. 0 = brutalement tout de suite. Sans redémarrage.',
+                              'Při ukončení PoPT nejprve čistě odpojí všechna spojení, po této době natvrdo. '
+                              '0 = hned natvrdo. Platí bez restartu.',
+                              'Przy zamykaniu PoPT najpierw czysto rozłącza wszystkie połączenia, po tym czasie '
+                              'twardo. 0 = od razu twardo. Działa bez restartu.',
+                              'Ao sair, o PoPT primeiro desliga todas as ligações de forma limpa, após este tempo '
+                              'à força. 0 = à força de imediato. Vale sem reinício.',
+                              'All’uscita PoPT chiude prima tutti i collegamenti in modo pulito, dopo questo tempo '
+                              'in modo forzato. 0 = subito forzato. Vale senza riavvio.',
+                              'При выходе PoPT сначала корректно разрывает все соединения, после этого времени — '
+                              'принудительно. 0 = сразу принудительно. Без перезапуска.',
+                              'Під час виходу PoPT спершу коректно розриває всі з’єднання, після цього часу — '
+                              'примусово. 0 = одразу примусово. Без перезапуску.',
+                              'Al salir, PoPT primero desconecta todos los enlaces de forma limpia, tras este tiempo '
+                              'de forma forzada. 0 = forzado al instante. Sin reiniciar.'),
     'cfg_gen_logs': ('Logbestanden', 'Fichiers journaux', 'Soubory protokolu', 'Pliki dziennika',
                      'Ficheiros de registo', 'File di log', 'Файлы журнала', 'Файли журналу',
                      'Archivos de registro'),
