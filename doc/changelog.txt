@@ -892,12 +892,24 @@ Fixes:
 - Port-Einstellungen, Geräte-Werte jetzt einstellbar (jeweils mit Erklärung als Tooltip, ab Werk ändert sich
   nichts):
   - Typen KISS-TCP, KISS seriell, AGWPE-TCP, AX25-Kernel und Direwolf: „Gerät neu öffnen“ (parm_dev_reconnect)
-    und „Längste Pause (s)“ (parm_dev_backoff_max, 1-3600, Werte über 30 ändern nichts). Die Pause ist nur
+    und „Längste Pause (s)“ (parm_dev_backoff_max, 1-30 s wie die Stufen des Wiederanlaufs). Die Pause ist nur
     bearbeitbar, wenn „Gerät neu öffnen“ an ist. Multi-Port-Slaves haben die Felder nicht, ihr Master öffnet neu.
+    Ein früher gespeicherter Wert über 30 wirkt wie 30 und bleibt stehen, bis er im Fenster geändert wird.
   - Typ KISS seriell: „Leitungen setzen“ (parm_serial_apply_lines) neben DTR/RTS/XON-XOFF.
   - SMACK (parm_kiss_smack) bleibt im KISS-Fenster des Ports und hat dort jetzt einen Tooltip.
   Alle vier Werte stehen auch im Konfigurationsschema (Gruppen Serielle Schnittstelle, KISS und neu Gerät).
   Unveränderte Werte schreibt das Fenster nicht neu; ein Port wird ohne Änderung byte-gleich gespeichert.
+- Port-Einstellungen, neuer Rahmen „EAX.25 / DAMA“ bei allen Funkports (nicht Telnet, TNC2-EMU, Mesh), ab Werk
+  ändert sich nichts:
+  - Immer sichtbar: EAX.25-Modus (nie / nur wenn Gegenstelle / bevorzugt / nur EAX), DAMA-Slave (aus / feste
+    Master / automatisch), Master-Rufzeichen und „Als DAMA-Master arbeiten“. Unter dem Schalter steht, ob der
+    Master wirkt (ein eingeschalteter DAMA-Slave hat Vorrang) und dass EAX.25 dann aus ist.
+  - Hinter „Expertenwerte zeigen“: MaxFrame EAX, SABME-Versuche, Bei DM sofort SABM, längster I-Frame-Block,
+    XID senden, die Erkennungswerte des DAMA-Slaves und die Poll-Werte des DAMA-Masters. Ist ein Feinwert nicht
+    ab Werk, ist der Bereich beim Öffnen schon aufgeklappt.
+  - Jedes Feld hat einen Tooltip; Texte in allen 11 Sprachen. Grenzen wie im Treiber; Fehler nennen das Feld.
+  - Alle 21 Werte stehen im Konfigurationsschema (neue Gruppen EAX.25, DAMA-Slave, DAMA-Master).
+  - Der längste I-Frame-Block (parm_eax_burst_max_s) hat jetzt eine Obergrenze von 120 s (vorher keine).
 - Ports KISS-TCP, KISS seriell, AGWPE und AX25-Kernel: Fällt das Gerät aus (TNC/Soundmodem beendet die
   TCP-Verbindung, USB-Adapter gezogen, Schnittstelle weg), öffnet PoPT es selbst wieder. Wartezeit zwischen den
   Versuchen 1, 2, 5, 10, dann 30 s (parm_dev_backoff_max), ohne Begrenzung der Versuche. Abschalten:

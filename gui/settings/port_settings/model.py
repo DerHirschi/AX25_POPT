@@ -23,6 +23,7 @@ from gui.settings.port_settings import mesh_model
 from gui.settings.port_settings import direwolf_model
 from gui.settings.port_settings import agw_model
 from gui.settings.port_settings import device_model
+from gui.settings.port_settings import protocol_model
 
 MASTER_PREFIX = 'Multiport(Master-Port): '
 SLAVE_PREFIX = 'Multiport(Slave): '
@@ -205,6 +206,7 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         direwolf=direwolf_model.dw_form_of(cfg),
         agw=agw_model.form_of(cfg),
         device=device_model.form_of(cfg),
+        protocol=protocol_model.form_of(cfg),
         tnc2emu=tnc2emu_model.tnc2emu_form(cfg.get('parm_tnc2emu', {})),
     )
 
@@ -340,6 +342,8 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
     if agw_model.shows(choice):
         agw_model.apply_to_cfg(new, form.get('agw', {}), errors)
     device_model.apply_to_cfg(new, cfg, form.get('device', device_model.form_of(cfg)), errors, choice)
+    if protocol_model.shows(groups_of(choice)):      # R35: EAX.25, DAMA
+        protocol_model.apply_to_cfg(new, cfg, form.get('protocol', protocol_model.form_of(cfg)), errors)
     if kind in mesh_model.KINDS:
         mesh_model.apply_to_cfg(new, form, errors, kind)
     if kind == direwolf_model.KIND:

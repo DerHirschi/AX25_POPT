@@ -2134,7 +2134,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def _backoff_max(self) -> float:
         try:
-            return min(3600.0, max(1.0, float(self._port_cfg.get('parm_dev_backoff_max', RECONNECT_BACKOFF_S[-1]))))
+            from ax25.ax25_ports.port_limits import PORT_LIMITS
+            low, high = PORT_LIMITS['parm_dev_backoff_max']
+            return min(float(high), max(float(low), float(self._port_cfg.get('parm_dev_backoff_max',
+                                                                              RECONNECT_BACKOFF_S[-1]))))
         except (TypeError, ValueError):
             return float(RECONNECT_BACKOFF_S[-1])
 
