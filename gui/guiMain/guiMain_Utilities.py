@@ -414,6 +414,8 @@ class GuiUtilities:
         self._main_win.bind('<Control-x>',      lambda event: self._cut_select())
         # self.main_win.bind('<Control-v>',     lambda event: self.clipboard_past())
         self._main_win.bind('<Control-a>',      lambda event: self._select_all())
+        # GUI-92: the other fields select their own text (guiCL_text_menu); the input keeps its own select-all
+        self._inp_txt.bind('<Control-a>',       lambda event: (self._select_all(), 'break')[1])
         self._main_win.bind('<Control-plus>',   lambda event: self._increase_textsize())
         self._main_win.bind('<Control-minus>',  lambda event: self._decrease_textsize())
         # self.main_win.bind('<Control-Right>', lambda event: self._text_win_bigger())
