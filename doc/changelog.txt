@@ -808,6 +808,13 @@ Fixes:
   - Meldet sich die Gegenstation ab, endet ein Monitor-Abo, Log-Stream oder CLI-ESC, das nur mit Login erlaubt
     war; schon gesammelte Pakete werden verworfen. Kann das Recht dabei nicht geprüft werden, endet es auch.
   - Endet die Verbindung, wird nichts Gesammeltes mehr gesendet.
+- Digipeater (verwaltet): Über das eigene Rufzeichen (auch mit SSID) kam kein Connect mehr zustande. Im Log stand
+  „No Station Config for <Ziel>“ und „NewDigiConn failed: ConnectionError“, der Rufende bekam keine Antwort.
+  Ursache: Keine der beiden Verbindungen des Digis endet bei einer PoPT-Station, und nur der Routing-Digi und
+  ein Digi-Alias liehen sich die Stationseinstellungen. Jetzt nutzen beide Seiten die Einstellungen der Station
+  des Digi-Rufzeichens (wie bei Alias und Routing). Der einfache Digipeater war nicht betroffen.
+- Logbuch: Meldete ein Knoten „*** connected to …“ oder „*** reconnected to …“ und kam gleich danach der
+  nächste Frame, stand die Zeile zweimal im Logbuch; Ansage und Live-Pfad liefen ebenfalls doppelt. Jetzt einmal.
 - Einstellungen › Port: Der Reiter eines Ports wuchs nicht mit dem Fenster. Der Inhalt war bei etwa 430 px
   abgeschnitten, ohne Scrollbalken; bei langen Porttypen wie DIREWOLF, AGWPE oder KISS fehlten unten z. B.
   „Programm (Dire Wolf)“ und „Zustand und Log“. Jetzt füllt der Reiter das Fenster und rollt senkrecht
