@@ -113,6 +113,9 @@ TXT = {
                    'Accept: enter GAME ACC {2} at the node, decline: GAME DEC {2}.\r'
                    'The invitation is valid until {3} UTC.\r'
                    'No more invitations: GAME OPTIN OFF'),
+    'inv_got_cli': ('* Einladung von {0}: {1}  (GAME ACC {2} / GAME DEC {2})',
+                    '* Invitation from {0}: {1}  (GAME ACC {2} / GAME DEC {2})'),
+    'acc_tell_cli': ('* {0} nimmt deine Einladung an: {1}, GAME J {2}', '* {0} accepts your invitation: {1}, GAME J {2}'),
     'acc_wait':   ('Tisch {0} wartet auf {1}.', 'Table {0} is waiting for {1}.'),
     'acc_tell':   ('* {0} nimmt deine Einladung an: {1}, J {2}', '* {0} accepts your invitation: {1}, J {2}'),
     'opt_now':    ('Einladungen: {0}  (OPTIN ON|PN|OFF)', 'Invitations: {0}  (OPTIN ON|PN|OFF)'),
@@ -398,6 +401,15 @@ class Lobby:
         finally:
             gm._exit()
 
+    def optin(self, link, args=()):
+        """ GAME OPTIN [ON|PN|OFF] from the CLI command state """
+        gm = self._gm
+        gm._enter()
+        try:
+            self._optin_locked(link, args)
+        finally:
+            gm._exit()
+
     def _link_of(self, call):
         """ link of a call in the lobby or at a table (base call match), else None """
         b = base_call(call)
@@ -479,7 +491,7 @@ class Lobby:
         if tlink is not None:
             way = 'lobby'
             gm._say_t(tlink, TXT, 'inv_got', inviter, gcls.name(tlink.lang), nr)
-        elif self._notify(target, lambda lang: render(TXT, 'inv_got', (inviter, gcls.name(lang), nr), lang)):
+        elif self._notify(target, lambda lang: render(TXT, 'inv_got_cli', (inviter, gcls.name(lang), nr), lang)):
             way = 'online'
         elif opt == OPT_PN:
             return self._invite_pn(link, target, gcls, nr, pair, now)
@@ -546,7 +558,8 @@ class Lobby:
         if lk is not None:
             gm._say_t(lk, TXT, key, *args)
             return
-        if self._notify(call, lambda lang: render(TXT, key, args, lang)):
+        nkey = key + '_cli' if key + '_cli' in TXT else key
+        if self._notify(call, lambda lang: render(TXT, nkey, args, lang)):
             return
         lines = self._later.setdefault(base_call(call), [])
         lines.append((key, args, gm._clock()))

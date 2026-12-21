@@ -9,9 +9,9 @@ externen Dienste, nur 7-Bit-ASCII, Zeilen ≤ 79 Zeichen, ereignisbasiert und mi
 | Schach | `CHESS` / `SCHACH` | 2 | ja | `game_chess.py` |
 | Dame | `DAME` / `CHECKERS` | 2 | ja | `game_checkers.py` |
 | Mühle | `MILL` / `MUEHLE` | 2 | ja | `game_mill.py` |
-| Vier gewinnt | `C4` / `VIER` | 2 | ja | `game_connect4.py` |
-| Schiffe versenken | `BS` / `SCHIFFE` | 2 | ja | `game_battleship.py` |
-| Mastermind | `MM` | 1 | – | `game_mastermind.py` |
+| Vierer-Reihe | `C4` / `VIER` | 2 | ja | `game_connect4.py` |
+| Seeschlacht | `BS` / `SCHIFFE` | 2 | ja | `game_battleship.py` |
+| Codeknacker | `CODE` / `MM` | 1 | – | `game_mastermind.py` |
 | Tic-Tac-Toe | `TTT` | 2 | ja | `game_tictactoe.py` |
 
 ---
@@ -220,16 +220,16 @@ Je 9 Steine: setzen (`d2`), ziehen (`d2-d3`), mit 3 Steinen springen. Mühle →
   a b c d e f g
 ```
 
-### Vier gewinnt (`C4`)
+### Vierer-Reihe (`C4`)
 7×6, Eingabe Spalte `1`–`7`; waagerecht/senkrecht/diagonal; volles Brett = unentschieden. KI: Negamax
 Tiefe 4. Das Brett (9 kurze Zeilen) kommt standardmäßig nach jedem Zug (`AUTO` aus = nach dem eigenen Zug nur der Zug).
 
-### Schiffe versenken (`BS`)
+### Seeschlacht (`BS`)
 10×10 (A–J, 1–10), Flotte 5-4-3-3-2, Schiffe berühren sich nicht. Zufällige Aufstellung, `NEU` würfelt neu,
 `OK` = bereit. Dann abwechselnd schießen (`b7`): Wasser/Treffer/versenkt; um versenkte Schiffe wird Wasser
 markiert. Ansicht: gegnerisches Feld und eigene Flotte nebeneinander (12 Zeilen à 26 Zeichen).
 
-### Mastermind (`MM`, 1 Spieler)
+### Codeknacker (`CODE`, früher `MM`, 1 Spieler)
 Code aus 4 Ziffern 1–6, 10 Versuche; Antwort `B` = richtige Stelle, `W` = richtige Ziffer an falscher
 Stelle (`3. 1123: 2B 1W`, ~20 Byte).
 

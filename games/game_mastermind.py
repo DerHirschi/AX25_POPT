@@ -17,9 +17,9 @@ def score(secret, guess):
 
 
 class Mastermind(GameBase):
-    key          = 'MM'
-    aliases      = ('MASTERMIND',)
-    title        = ('Mastermind', 'Mastermind')
+    key          = 'CODE'
+    aliases      = ('MM', 'MASTERMIND', 'CODEKNACKER')
+    title        = ('Codeknacker', 'Code Breaker')
     min_players  = 1
     max_players  = 1
     turn_timeout = 60 * 60
@@ -31,14 +31,14 @@ class Mastermind(GameBase):
         'solved': ('Geloest in {0} Versuchen!', 'Solved in {0} tries!'),
         'lost':   ('Leider nicht. Der Code war {0}.', 'Sorry. The code was {0}.'),
         'e_code': ('4 Ziffern 1-6 eingeben, z.B. 1234', 'Enter 4 digits 1-6, e.g. 1234'),
-        'help':   ('Mastermind: 4 Ziffern 1-6 tippen (z.B. 1123).\r'
+        'help':   ('Codeknacker: 4 Ziffern 1-6 tippen (z.B. 1123).\r'
                    'B = richtige Stelle, W = richtige Ziffer an falscher Stelle',
-                   'Mastermind: guess 4 digits 1-6 (e.g. 1123).\r'
+                   'Code Breaker: guess 4 digits 1-6 (e.g. 1123).\r'
                    'B = right place, W = right digit on a wrong place'),
-        'rules':  ('Mastermind: errate den Code aus 4 Ziffern 1-6 (Wiederholungen erlaubt) in\r'
+        'rules':  ('Codeknacker: errate den Code aus 4 Ziffern 1-6 (Wiederholungen erlaubt) in\r'
                    'hoechstens 10 Versuchen. B = Ziffer an richtiger Stelle, W = Ziffer kommt\r'
                    'vor, aber an anderer Stelle.',
-                   'Mastermind: guess the code of 4 digits 1-6 (repetitions allowed) in at most\r'
+                   'Code Breaker: guess the code of 4 digits 1-6 (repetitions allowed) in at most\r'
                    '10 tries. B = digit on the right place, W = digit in the code, wrong place.'),
     }
 

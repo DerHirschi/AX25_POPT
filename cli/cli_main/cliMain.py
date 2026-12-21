@@ -276,6 +276,9 @@ class DefaultCLI(object):
         # Add Game State 20
         self._StateManager.add_state(self._game_cmds.own_state_id,
                                      self._game_cmds.game_state)
+        # Add game lobby State 21 (PRIO 79)
+        self._StateManager.add_state(self._game_cmds.LOBBY_STATE_ID,
+                                     self._game_cmds.lobby_state)
         # ============================================
         # Add file area State 30 (FS)
         self._StateManager.add_state(self._share_cmds.own_state_id,

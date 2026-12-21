@@ -1,15 +1,43 @@
 # PoPT CLI help (game, en) - lines <= 79 chars, see data/help/README.txt
 @short Games: poker, chess, checkers, mill, four in a row ...
 @syntax GAME
+@syntax GAME L
 @syntax GAME <game> [AI [n]]
 @syntax GAME J <no>   /   GAME W <no>   /   GAME R
 @syntax GAME RULES <game>
+@syntax GAME INV <call> <game>   /   GAME ACC [no]   /   GAME DEC [no]
+@syntax GAME OPTIN [ON|PN|OFF]
 @see POKER
-GAME lists the games and open tables. GAME <game> opens a new table,
+@see CONV
+GAME takes you to the game lobby; with a table of your own, to your table.
+GAME L only lists the games and open tables. GAME <game> opens a new table,
 AI = with n computer players (default 1). J <no> joins a table, W <no> watches,
 R returns to your own table.
-At a table: ? = help, . = board, EXIT = leave, //<cmd> = CLI command.
+At a table: ? = help, . = board, EXIT = leave, //<cmd> = CLI command,
+'text to the table, ''text to the lobby.
+@sub LOBBY
+The lobby shows who is playing or in the lobby (only those calls, never a
+list of all connections) and which tables are open.
+ 'text          to everybody in the lobby (no history, at most 5 lines/30 s)
+ NEW <game>     open a table (+ AI n)      J <no> / W <no>  join/watch
+ WHO            who is here                .                lobby picture
+ QUIET          no come/go lines           EXIT             leave the lobby
+ INV, ACC, DEC, OPTIN as below; //<cmd> runs a CLI command.
+For longer talks there is CONV.
 @sub RULES
 GAME RULES <game> shows the rules of one game.
 @sub JOIN
 GAME J <no> takes a free seat at table <no>, GAME W <no> only watches.
+@sub INV
+GAME INV <call> <game> invites to a game for two. A table is opened and kept
+for the invited station (30 min). A station outside the lobby only gets the
+invitation if it allowed that with OPTIN.
+GAME ACC [no] accepts, GAME DEC [no] declines (without no: the newest one).
+Limits: 3 open invitations, the same station every 10 min, after a decline
+only after 1 hour.
+@sub OPTIN
+GAME OPTIN shows whether you get invitations. Only you can set it:
+ OFF  no invitations from outside the lobby (default)
+ ON   invitations as a line while you are connected
+ PN   also as a PN in the BBS while you are not connected
+      (local only, never forwarded, at most 3 a day, valid for 12 hours)
