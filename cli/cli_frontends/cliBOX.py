@@ -101,6 +101,11 @@ class BoxCLI(DefaultCLI):
     ###########################################################
     # States
     def _s0(self):  # C-Text
+        self._tn_proven = None
+        try:
+            self._telnet_call_proven()  # freeze it at the start of this BBS session (R19d NIT 1)
+        except Exception:
+            self._tn_proven = False
         bbs = self._port_handler.get_bbs()
         if any((
                 not hasattr(bbs, 'get_new_pn_count_by_call'),
@@ -1488,12 +1493,26 @@ class BoxCLI(DefaultCLI):
 
     def _telnet_call_proven(self) -> bool:
         """ The user came in over Telnet (also behind NODE -> BBS) and logged in there with the telnet
-            password of this very call. """
+            password of this very call. Review R19d NIT 1: the login mode of THAT login counts, not the
+            mode of the UserDB entry today. The Telnet port may note it on the connection
+            (telnet_login_mode); without it the answer is frozen at the first question in this session,
+            so a later switch of the entry to 'password' proves nothing here. """
+        proven = getattr(self, '_tn_proven', None)
+        if proven is None:
+            proven = self._tn_proven = self._telnet_call_proven_now()
+        return proven
+
+    def _telnet_call_proven_now(self) -> bool:
         origin = self._origin_conn()
         if origin is None or self._origin_kind() != 'TELNET':
             return False
         if bbs_user_login.base_call(getattr(origin, 'to_call_str', '')) != bbs_user_login.base_call(self._to_call):
             return False
+        login_mode = getattr(origin, 'telnet_login_mode', None)
+        if isinstance(login_mode, str) and login_mode:
+            from ax25.ax25_ports.telnet import telnet_auth
+            if telnet_auth.normalize_access(login_mode) != telnet_auth.TN_ACCESS_PASSWORD:
+                return False
         try:
             from ax25.ax25_ports.telnet import telnet_auth
             ent = self._user_db.get_entry(bbs_user_login.base_call(self._to_call), add_new=False)
