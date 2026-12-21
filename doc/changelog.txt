@@ -1253,6 +1253,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Knoten: Endet eine Weiterverbindung über AX.25, meldet PoPT jetzt „*** Reconnected to ALIAS:KNOTENCALL“ wie
+  TheNetNode und wie schon der NET/ROM-Weg. Vorher stand dort nur das Rufzeichen. Das gilt, wenn der Nutzer mit dem
+  Knotenrufzeichen verbunden ist und ein Alias eingestellt ist; sonst bleibt es beim Rufzeichen der Station.
 - AX.25 L2 (Befunde aus dem Live-Mitschnitt eines TNN-Knotens), ACHTUNG, Funkverhalten geändert:
   - Quittiert eine Gegenstelle dauerhaft Frames, die PoPT nie gesendet hat (ungültiges N(R) in mindestens
     3 Frames hintereinander über mindestens 10 s, ohne gültiges dazwischen), setzt PoPT die Verbindung jetzt

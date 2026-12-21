@@ -1717,13 +1717,31 @@ class AX25Conn:
             # a user connected out of our CLI: back to the CLI of that link
             if all((hasattr(link, 'send_sys_Msg_to_gui'), hasattr(link, 'my_call_str'))):
                 # TODO ?? Why to LINKCONN GUI ?  CHANNEL ?
-                link.send_sys_Msg_to_gui(f'*** Reconnected to {link.my_call_str}')
-                self.send_to_link(f'\r*** Reconnected to {link.my_call_str}\r'.encode('ASCII', 'ignore'))
+                back_to = AX25Conn._reconnect_name(link)      # unbound: stand-ins of tests
+                link.send_sys_Msg_to_gui(f'*** Reconnected to {back_to}')
+                self.send_to_link(f'\r*** Reconnected to {back_to}\r'.encode('ASCII', 'ignore'))
             self._linked_cli_state(link, 1, prompt=True, unlink=True)
         elif hasattr(link, 'request_unlink'):
             link.request_unlink()
         else:
             link.del_link()
+
+    @staticmethod
+    def _reconnect_name(link) -> str:
+        """ MX-2 (KOORDINATION: at the node what TNN does): back at the node the user reads ALIAS:NODECALL, as TNN
+            (recmsg) and PoPT's L4 path (NetRomL4Session._node_str) say it. Only when the user's station is the
+            node call and the routing engine has an alias; otherwise the station call as before. """
+        call = str(link.my_call_str)
+        handler = getattr(link, '_popt_handler', None) or getattr(getattr(link, 'own_port', None), 'popt_handler', None)
+        try:
+            get_engine = getattr(handler, 'get_routing_engine', None)
+            engine = get_engine() if get_engine else None
+            alias, node = getattr(engine, 'alias', ''), getattr(engine, 'node_call', '')
+            if isinstance(alias, str) and alias and isinstance(node, str) and node == call:
+                return f'{alias}:{node}'
+        except Exception as ex:
+            logger.error(f"Reconnect to {call}: routing engine error: {ex}")
+        return call
 
     # The linked side is an AX25Conn (jobs in its port loop) or a NET/ROM L4 session (DEV-NetRom D6: its
     # conn_disco is safe from any thread) or a stand-in: without the request_* methods the old direct calls.
