@@ -235,6 +235,76 @@ class TestPassiveTake(Base):
         self.assertEqual([m['bid'] for m in bbs.inserted], ['203_MD2AAA'])
 
 
+class TestHeardStationsGetNothing(Base):
+    """ R37 stage A finding: both stations of the heard session have the mail, it is never offered to them.
+        Real (in-memory) DB, real forward lookup of the BBS (bulletin and private mail). """
+    OTHER = 'MD4CCC'
+
+    def _take_bulletin(self, bid=b'601_MD2AAA'):
+        from db_fixtures import make_memory_db
+        bbs = FakeBBS()
+        db = make_memory_db(all_states=True)
+        bbs._db = db
+        air = self.session([b'FB B MD5USR WW TEST ' + bid + b' 300'], b'+', [mail_text(bid, b'line\r') + b'\x1a\r'])
+        self.run_air(air, bbs)
+        self.assertTrue(db.bbs_check_mid_exists(bid.decode()))
+        return db, bid.decode()
+
+    def _box(self, db):
+        from bbs.bbs_main import BBS
+        box = object.__new__(BBS)
+        box._db = db
+        box._logTag = 'T '
+        box._pms_cfg = dict(getNew_BBS_cfg(), user=OWN)
+        box._fwd_cfg = {A: {}, B: {}, self.OTHER: {}}
+        return box
+
+    @staticmethod
+    def _bl(bid):
+        return dict(mid=1, bid_mid=bid, path=[], receiver='WW', recipient_bbs='WW', subject='TEST')
+
+    def test_marks_for_both_ends(self):
+        db, bid = self._take_bulletin()
+        self.assertEqual(db.bbs_get_in_marks(bid), ['PF_HEARD:' + A, 'PF_HEARD:' + B])
+
+    def test_bulletin_only_to_other_partners(self):
+        db, bid = self._take_bulletin()
+        self.assertEqual(self._box(db)._get_fwd_bbs_bl(self._bl(bid)), [self.OTHER])
+
+    def test_counter_check_without_marks_all_partners(self):
+        """ the same mail without the marks would go back to A and B (the stage A finding) """
+        db, bid = self._take_bulletin()
+        db._commit_query_bin("DELETE FROM pms_in_mark;", ())
+        self.assertEqual(sorted(self._box(db)._get_fwd_bbs_bl(self._bl(bid))), sorted([A, B, self.OTHER]))
+
+    def test_private_mail_path_holds_heard_stations(self):
+        db, bid = self._take_bulletin()
+        box = self._box(db)
+        path = ['R:261221/1200Z @:MD9XXX.#AA.DEU.EU $:' + bid]
+        self.assertEqual(box._path_and_heard(dict(bid_mid=bid, path=path)), ['MD9XXX', A, B])
+        self.assertEqual(box._path_and_heard(dict(bid_mid='NONE_MD2AAA', path=[])), [])
+
+    def test_marks_go_with_the_mail_and_stay_single(self):
+        db, bid = self._take_bulletin()
+        db.bbs_add_in_marks(bid, ['PF_HEARD:' + A])            # set twice: one row
+        self.assertEqual(len(db.bbs_get_in_marks(bid)), 2)
+        msg_id = db._send_query_bin("SELECT MSGID FROM pms_in_msg WHERE BID = %s;", (bid,))[0][0]
+        db.bbs_trash_in_msg_by_MID([msg_id])
+        self.assertEqual(db.bbs_get_in_marks(bid), [])
+        self.assertEqual(db._send_query_bin("SELECT COUNT(*) FROM pms_in_mark;", ())[0][0], 0)
+
+    def test_marks_unknown_bid_and_empty(self):
+        from db_fixtures import make_memory_db
+        db = make_memory_db()
+        self.assertFalse(db.bbs_add_in_marks('NONE_MD2AAA', ['PF_HEARD:' + A]))
+        self.assertFalse(db.bbs_add_in_marks('', ['x']))
+        self.assertEqual(db.bbs_get_in_marks(''), [])
+
+    def test_mark_helpers(self):
+        self.assertEqual(pf.heard_marks('MD2AAA-7', 'md3bbb', ''), ['PF_HEARD:MD2AAA', 'PF_HEARD:MD3BBB'])
+        self.assertEqual(pf.heard_calls(['PF_HEARD:MD2AAA', 'OTHER', 'PF_HEARD:MD3BBB']), [A, B])
+
+
 class TestRegularForwardAfterwards(Base):
     def test_regular_forward_refuses_what_passive_took(self):
         """ BBS-17 point 3: the partner offers the mail later, we answer '-' and only the text is saved """

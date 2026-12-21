@@ -1334,6 +1334,34 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsReadDBMixin, Ap
         self._commit_query_bin(query, id_str_data)
         return True
 
+    def bbs_add_in_marks(self, bid: str, marks: list) -> bool:
+        """ BBS (R37 passive forward): marks for an incoming mail by its BID in pms_in_mark (one row per mark,
+            a mark set twice stays one row). Removed with the mail (bbs_trash_in_msg_by_MID). """
+        marks = [str(m)[:30] for m in (marks or []) if m]
+        if not bid or not marks:
+            return False
+        ret = self._send_query_bin("SELECT MSGID FROM pms_in_msg WHERE BID = %s;", (str(bid),))
+        if not ret:
+            return False
+        msg_id = ret[0][0]
+        ts = datetime.now().strftime(SQL_TIME_FORMAT)
+        query = f"{self._insert_ignore()} pms_in_mark (MSGID, BID, mark, ts) VALUES (%s, %s, %s, %s);"
+        with self.transaction():
+            for mark in marks:
+                self._commit_query_bin(query, (msg_id, str(bid), mark, ts))
+        return True
+
+    def bbs_get_in_marks(self, bid: str) -> list:
+        """ Marks of an incoming mail by its BID (pms_in_mark), [] if none or no DB. """
+        if not bid:
+            return []
+        ret = self._send_query_bin("SELECT mark FROM pms_in_mark WHERE BID = %s ORDER BY mark;", (str(bid),))
+        out = []
+        for row in ret or []:
+            mark = row[0]
+            out.append(mark.decode('utf-8', 'replace') if isinstance(mark, (bytes, bytearray)) else str(mark))
+        return out
+
     def bbs_trash_in_msg_by_MID(self, msg_ids: list):
         id_str, id_data = self._in_list(msg_ids)
         with self.transaction():
