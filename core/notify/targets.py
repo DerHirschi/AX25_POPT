@@ -12,6 +12,7 @@ from cfg.logger_config import logger
 class NotifyTarget:
     """ Base class. cfg: the target's section of the 'notify' config """
     min_gap_s = 1.0         # least time between two messages of this target
+    local     = False       # False = leaves this station (Telegram, mail): details without plain IPs
 
     def __init__(self, name: str, cfg: dict):
         self.name = name
@@ -31,6 +32,7 @@ class NotifyTarget:
 class LogTarget(NotifyTarget):
     """ Writes the notification into the PoPT log (always available; also for tests) """
     min_gap_s = 0.0
+    local     = True
 
     def send(self, text: str) -> bool:
         logger.info(f"Notify: {text}")

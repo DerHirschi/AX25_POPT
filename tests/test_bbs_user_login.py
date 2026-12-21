@@ -415,6 +415,7 @@ class TestAlter(unittest.TestCase):
 
     def test_radio_note_when_changed_over_radio(self):
         c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='k3x9q', bbs_pw_type='MD5')}, telnet=False)
+        c._user_login_passed = True                                          # MD5 login answered right
         self.assertIn('over radio', self.alter(c, 'PW Zt7'))
         self.assertEqual(self.db.entries['MD3USR'].bbs_pw, 'k3x9qZt7')      # change after login: ok
 
@@ -430,6 +431,32 @@ class TestAlter(unittest.TestCase):
                 c, _ = self.box(entries=entries, telnet=telnet)
                 self.assertIn('First password only', self.alter(c, 'PW k3x9qZt7'))
                 self.assertEqual(getattr(self.db.entries.get('MD3USR'), 'bbs_pw', ''), '')
+
+    def test_set_but_off_not_changed_by_faked_call(self):
+        """ Security review P19 MUSS-1: password stored, login still OFF, no BBS login, call not proven
+            (radio, Telnet guest / by call): A PW, A LO and A PW OFF change nothing. """
+        for telnet, extra in ((False, {}), (True, {'telnet_access': 'call'}), (True, {'telnet_pw_hash': None})):
+            for line in ('PW x9', 'LO MD5', 'LO BAYCOM', 'PW OFF', 'PW', 'LO OFF'):
+                with self.subTest(telnet=telnet, extra=extra, line=line):
+                    c, _ = self.box(entries={'MD3USR': proven(bbs_pw='k3x9q', **extra)}, telnet=telnet)
+                    self.assertIn('only after the BBS login', self.alter(c, line))
+                    ent = self.db.entries['MD3USR']
+                    self.assertEqual((ent.bbs_pw, ent.bbs_pw_type), ('k3x9q', 'OFF'))
+
+    def test_set_but_off_changed_with_proof_or_login(self):
+        c, _ = self.box(entries={'MD3USR': proven(bbs_pw='k3x9q')}, telnet=True)      # proven Telnet call
+        self.alter(c, 'LO MD5')
+        self.assertEqual(self.db.entries['MD3USR'].bbs_pw_type, 'MD5')
+        c, _ = self.box(entries={'MD3USR': SimpleNamespace(bbs_pw='k3x9q', bbs_pw_type='MD5')}, telnet=False)
+        self.assertIn('only after the BBS login', self.alter(c, 'LO OFF'))              # login not passed
+        c._user_login_passed = True
+        self.alter(c, 'LO OFF')
+        self.assertEqual(self.db.entries['MD3USR'].bbs_pw_type, 'OFF')
+
+    def test_show_without_login(self):
+        c, _ = self.box(entries={'MD3USR': proven(bbs_pw='k3x9q')}, telnet=False)
+        c.set_parameter([])
+        self.assertIn('PW: set', c._cmd_box_alter())
 
     def local_link(self, c, origin_kind, origin_call='MD3USR-2'):
         """ c._connection becomes the BBS side of a local link NODE -> BBS (like core/routing/local_link). """

@@ -11,12 +11,17 @@ Target config (POPT_CFG 'notify' -> targets -> 'telegram'):
                 without --with-secrets (key name 'token', cfg/cfg_transfer.py)
     chat_ids    allowed chats (numbers). Messages only go there; commands only from there
     commands    answer /status (long polling), default on
-    api_url     only for tests: http://127.0.0.1:<port>. Anything else must be https://
+    api_url     only for tests: http(s)://127.0.0.1:<port>. Otherwise only https://api.telegram.org
+                (the token goes into the URL). Never taken over by a config import
+                (cfg/cfg_transfer.py IMPORT_LOCAL_KEYS)
 
 Privacy: the hub sends only the short text unless 'details' is on. Telegram bot chats are
 not end-to-end encrypted: Telegram sees every message.
 Messages from unknown chats are ignored and logged (rate limited) without their text.
+The /status thread survives every error: network and API errors, broken answers and odd
+updates are logged (without token) and polling goes on after a growing pause (POLL_BACKOFF_S).
 """
+import http.client
 import json
 import re
 import ssl
@@ -32,11 +37,12 @@ from core.notify.targets import NotifyTarget
 API_BASE       = 'https://api.telegram.org'
 HTTP_TIMEOUT_S = 10
 POLL_TIMEOUT_S = 25             # long polling: the server holds the request up to this time
-POLL_ERROR_S   = 30             # pause after a polling error
+POLL_BACKOFF_S = (5, 15, 30, 60, 120, 300)   # pause after 1st, 2nd, ... polling error in a row
 MAX_MSG_LEN    = 4000           # Telegram limit is 4096 characters
 UNKNOWN_LOG_S  = 600            # at most one log line per unknown chat in this time
 TOKEN_RE       = re.compile(r'^\d{3,15}:[A-Za-z0-9_-]{30,64}$')
 _LOOPBACK      = ('127.0.0.1', 'localhost', '::1', '[::1]')
+_API_HOST      = 'api.telegram.org'
 
 
 def valid_token(token) -> bool:
@@ -59,14 +65,15 @@ def parse_chat_ids(value) -> list:
 
 
 def api_url_ok(base: str) -> bool:
-    """ https always; plain http only to loopback (tests) """
+    """ https://api.telegram.org, or http(s) to loopback (tests). Nothing else: the token is in the URL """
     try:
         parts = urllib.parse.urlsplit(base)
     except ValueError:
         return False
-    if parts.scheme == 'https' and parts.hostname:
+    host = (parts.hostname or '').lower()
+    if parts.scheme == 'https' and host == _API_HOST:
         return True
-    return parts.scheme == 'http' and (parts.hostname or '') in _LOOPBACK
+    return parts.scheme in ('http', 'https') and host in _LOOPBACK
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -99,10 +106,10 @@ class TelegramAPI:
         except urllib.error.HTTPError as ex:
             try:
                 desc = json.loads(ex.read(4096).decode('utf-8', 'replace')).get('description', '')
-            except (ValueError, OSError, AttributeError):
+            except (ValueError, OSError, AttributeError, http.client.HTTPException):
                 desc = ''
             raise RuntimeError(self._clean(f'HTTP {ex.code} {desc}'.strip())) from None
-        except (urllib.error.URLError, OSError, ValueError) as ex:
+        except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as ex:
             raise RuntimeError(self._clean(f'{type(ex).__name__}: {getattr(ex, "reason", ex)}')) from None
         try:
             answer = json.loads(body.decode('utf-8', 'replace'))
@@ -142,7 +149,7 @@ class TelegramTarget(NotifyTarget):
         if not self.chat_ids:
             return 'no chat id'
         if self.api_url and not api_url_ok(self.api_url):
-            return 'api_url must be https'
+            return 'api_url not allowed'
         return ''
 
     def send(self, text: str) -> bool:
@@ -193,6 +200,7 @@ class TelegramPoller:
         self._unknown    = {}           # chat id: last log time
         self.answered    = 0
         self.ignored     = 0
+        self.errors      = 0
 
     def start(self):
         self._thread = threading.Thread(target=self._run, name='Notify-Telegram', daemon=True)
@@ -204,42 +212,71 @@ class TelegramPoller:
         if self._thread is not None:
             self._thread.join(timeout)
 
+    def _wait(self, seconds: float):
+        self._stop.wait(seconds)
+
+    def _clean(self, ex) -> str:
+        clean = getattr(self._api, '_clean', None)
+        text = f'{type(ex).__name__}: {ex}' if not isinstance(ex, RuntimeError) else str(ex)
+        return clean(text) if callable(clean) else type(ex).__name__
+
     def _run(self):
+        errors = 0
         while not self._stop.is_set():
             t0 = self._clock()
             try:
                 updates = self._api.get_updates(self._offset)
-            except RuntimeError as ex:
-                logger.warning(f"Notify: telegram poll: {ex}")
-                self._stop.wait(POLL_ERROR_S)
+                if not isinstance(updates, list):
+                    raise RuntimeError('getUpdates: no list')
+            except Exception as ex:     # the thread must never end on an error (R22b)
+                pause = POLL_BACKOFF_S[min(errors, len(POLL_BACKOFF_S) - 1)]
+                errors += 1
+                self.errors += 1
+                logger.warning(f"Notify: telegram poll: {self._clean(ex)} (next try in {pause} s)")
+                self._wait(pause)
                 continue
+            errors = 0
             self.handle(updates)
             if not updates and self._clock() - t0 < 1.0:
-                self._stop.wait(1.0)        # a server that does not hold the long poll: no busy loop
+                self._wait(1.0)             # a server that does not hold the long poll: no busy loop
 
     def handle(self, updates: list):
+        """ Never raises: a broken update is skipped, the others are handled """
         for upd in updates or ():
             if not isinstance(upd, dict):
                 continue
             try:
                 self._offset = max(self._offset, int(upd.get('update_id', 0)) + 1)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
-            msg = upd.get('message') or {}
-            chat = (msg.get('chat') or {}).get('id')
-            text = str(msg.get('text') or '').strip()
-            if chat not in self._chats:
-                self._log_unknown(chat)
-                continue
-            cmd = text.split()[0].split('@')[0].lower() if text else ''
-            if cmd not in self.COMMANDS:
-                continue
-            answer = self._status() if cmd == '/status' else 'PoPT: /status'
             try:
-                self._api.send_message(chat, answer)
-                self.answered += 1
-            except RuntimeError as ex:
-                logger.warning(f"Notify: telegram answer: {ex}")
+                self._handle_one(upd)
+            except Exception as ex:     # e.g. status text failed: log, go on with the next update
+                self.errors += 1
+                logger.warning(f"Notify: telegram update skipped: {self._clean(ex)}")
+
+    def _handle_one(self, upd: dict):
+        msg = upd.get('message')
+        if not isinstance(msg, dict):
+            return
+        chat_obj = msg.get('chat')
+        chat = chat_obj.get('id') if isinstance(chat_obj, dict) else None
+        if isinstance(chat, bool) or not isinstance(chat, int):
+            chat = None
+        if chat not in self._chats:
+            self._log_unknown(chat)
+            return
+        text = msg.get('text')
+        text = text.strip() if isinstance(text, str) else ''
+        cmd = text.split()[0].split('@')[0].lower() if text else ''
+        if cmd not in self.COMMANDS:
+            return
+        answer = self._status() if cmd == '/status' else 'PoPT: /status'
+        try:
+            self._api.send_message(chat, str(answer))
+            self.answered += 1
+        except RuntimeError as ex:
+            logger.warning(f"Notify: telegram answer: {ex}")
 
     def _log_unknown(self, chat):
         self.ignored += 1

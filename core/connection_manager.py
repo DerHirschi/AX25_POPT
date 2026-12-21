@@ -1,7 +1,8 @@
 from datetime import datetime
 
 from UserDB.UserDBmain import USER_DB
-from cfg.constant import CLI_TYP_DIGI, CLI_TYP_PIPE, CLI_TYP_TASK_FWD, CLI_TYP_BOX, SERVICE_CH_START
+from cfg.constant import CLI_TYP_DIGI, CLI_TYP_PIPE, CLI_TYP_TASK_FWD, CLI_TYP_BOX, SERVICE_CH_START, \
+    CLI_TYP_CONVERSE
 from cfg.default_config import getNew_ConnHistory_struc
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook
@@ -127,6 +128,12 @@ class ConnectionManager:
 
         # Bestimme Bildtyp
         image_typ = CLI_TYP_DIGI if CLI_TYP_DIGI in conn_typ else conn_typ
+        # GUI-91: own history icons for Converse (CLI and host link 'Task: CONV') and for NET/ROM L4 / local
+        # links (objects with a circuit); only image_typ changes, the 'typ' column stays
+        if conn_typ in (CLI_TYP_CONVERSE, 'Task: CONV'):
+            image_typ = CLI_TYP_CONVERSE
+        elif hasattr(conn, 'circuit') and conn_typ not in (CLI_TYP_BOX, CLI_TYP_TASK_FWD, CLI_TYP_PIPE):
+            image_typ = 'LINK'
         image_typ += '-DISCO' if disco else '-CONN'
         image_typ += '-INTER' if inter_connect else '-IN' if conn.is_incoming_conn else '-OUT'
 
