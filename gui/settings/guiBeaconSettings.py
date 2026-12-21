@@ -513,8 +513,9 @@ class BeaconSettings(ttk.Frame):
         return self._popt_handler
 
     def save_config(self):
+        # The settings window writes the main config once after all tabs (CONFIG-35);
+        # the beacon tasks read POPT_CFG in memory.
         self._set_vars()
-        POPT_CFG.save_MAIN_CFG_to_file()
         if self._need_reinit:
             self._re_init_beacons()
             self._need_reinit = False

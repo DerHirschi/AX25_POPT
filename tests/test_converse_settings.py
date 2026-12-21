@@ -103,6 +103,21 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(M.state_key({'state': 'idle', 'locked': False}), 'cv_state_idle')
         self.assertEqual(M.state_key({'state': 'idle', 'locked': False, 'no_l4': True}), 'cv_state_no_l4')
 
+    def test_condition_line(self):
+        """ CONVERSE-27: the most severe condition first, then the oldest; how many more """
+        def cond(key, severity, since, params=('md2nod',)):
+            return {'key': key, 'title_key': 'cv_cond_' + key, 'params': params, 'severity': severity,
+                    'since': since}
+        self.assertIsNone(M.condition_line([]))
+        self.assertIsNone(M.condition_line(None))
+        self.assertEqual(M.condition_line([cond('learned', 'info', 1, ('a', 'b'))]),
+                         ('up', 'cv_cond_learned', ('a', 'b'), 0))
+        self.assertEqual(M.condition_line([cond('learned', 'info', 1), cond('down', 'warn', 9),
+                                           cond('locked', 'warn', 5)]),
+                         ('wait', 'cv_cond_locked', ('md2nod',), 2))
+        for key in ('no_call', 'wrong_host', 'host_in_use', 'no_l4', 'locked', 'down', 'learned', 'more'):
+            self.assertIn('cv_cond_' + key, STR_TABLE_CONVERSE)
+
     def test_master_off_and_summary(self):
         self.assertEqual(M.master_off_partners(False, [partner(), partner(enabled=False)]), 1)
         self.assertEqual(M.master_off_partners(True, [partner()]), 0)
@@ -140,9 +155,13 @@ class FakeConverse:
     def __init__(self):
         self.reloads = 0
         self.rows = []
+        self.conds = []
 
     def link_rows(self):
         return list(self.rows)
+
+    def conditions(self):
+        return list(self.conds)
 
     def reload_cfg(self):
         self.reloads += 1
@@ -384,6 +403,34 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(tab._master_warn.cget('text'))
         visible = [iid for iid in tab._tree.get_children() if tab._tree.bbox(iid)]
         self.assertGreaterEqual(len(visible), 4, f'only {len(visible)} partner rows visible')
+        tab.destroy_win()
+
+    def test_conditions_in_the_warning_line(self):
+        """ CONVERSE-27/25: the tab shows the problems of the running converse (and a taken over name) """
+        tab = self._tab()
+        tab._host_enabled.set(True)
+        tab._show_master_warning()
+        self.assertEqual(tab._master_warn.cget('text'), '')
+        self.conv.conds = [
+            {'key': 'learned:md2nod', 'title_key': 'cv_cond_learned', 'params': ('md2nod', 'musterstadt'),
+             'severity': 'info', 'since': 1},
+            {'key': 'wrong_host:md3nod', 'title_key': 'cv_cond_wrong_host', 'params': ('md3nod', 'md9'),
+             'severity': 'warn', 'since': 2}]
+        tab._show_status()
+        lang = tab._lang
+        self.assertTrue(tab._master_warn.cget('text').endswith(
+                         STR_TABLE['cv_cond_wrong_host'][lang].format('md3nod', 'md9')
+                         + STR_TABLE['cv_cond_more'][lang].format(1)))
+        self.conv.conds = self.conv.conds[:1]
+        tab._show_status()
+        self.assertTrue(tab._master_warn.cget('text').endswith(
+                         STR_TABLE['cv_cond_learned'][lang].format('md2nod', 'musterstadt')))
+        tab._host_enabled.set(False)                    # the form wins: master switch off
+        tab._e_call.set('md2nod')
+        tab._e_port.set('Port 0: AXIP')
+        tab._e_active.set(True)
+        tab.set_from_editor()
+        self.assertTrue(tab._master_warn.cget('text').endswith(STR_TABLE['cv_master_off_warn'][lang].format(1)))
         tab.destroy_win()
 
     def test_state_line(self):
