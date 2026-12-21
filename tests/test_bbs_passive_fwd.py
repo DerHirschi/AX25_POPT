@@ -165,17 +165,24 @@ class TestPassiveTake(Base):
         self.assertIn(b'Hello passive world', msg['msg'])
         self.assertEqual(p.stats().get('rx_P'), 1)
 
-    def test_bulletin_is_taken_not_held(self):
-        air = self.session([b'FA B MD5USR WW TEST 102_MD2AAA 300'], b'+', [bin_mail(mail_text(b'102_MD2AAA'))])
+    def test_bulletin_with_crc_goes_on(self):
+        air = self.session([b'FA B MD5USR WW TEST 102_MD2AAA 300'], b'+', [bin_mail(mail_text(b'102_MD2AAA'), b1=True)],
+                           sid_a=SID_B1, sid_b=SID_B1)
         bbs, _p = self.run_air(air)
         self.assertEqual(len(bbs.inserted), 1)
         self.assertEqual(bbs.inserted[0]['flag'], '$')
+
+    def test_bulletin_without_crc_is_held(self):
+        """ R37 condition: plain B has only the 8 bit block sum: held, also a bulletin """
+        air = self.session([b'FA B MD5USR WW TEST 108_MD2AAA 300'], b'+', [bin_mail(mail_text(b'108_MD2AAA'))])
+        bbs, _p = self.run_air(air)
+        self.assertEqual([(m['bid'], m['flag']) for m in bbs.inserted], [('108_MD2AAA', 'H')])
 
     def test_hold_off_private_mail_not_held(self):
         bbs = FakeBBS()
         bbs._pms_cfg['passive_fwd_hold_p'] = False
         air = self.session([b'FA P MD5USR ' + OWN.encode() + b' MD6USR 103_MD2AAA 300'], b'+',
-                           [bin_mail(mail_text(b'103_MD2AAA'))])
+                           [bin_mail(mail_text(b'103_MD2AAA'), b1=True)], sid_a=SID_B1, sid_b=SID_B1)
         self.run_air(air, bbs)
         self.assertEqual(bbs.inserted[0]['flag'], '$')
 
@@ -196,7 +203,22 @@ class TestPassiveTake(Base):
         air = self.session([b'FB B MD5USR WW TEST 106_MD2AAA 300'], b'+',
                            [mail_text(b'106_MD2AAA', b'line\r') + b'\x1a\r'])
         bbs, _p = self.run_air(air)
-        self.assertEqual([m['bid'] for m in bbs.inserted], ['106_MD2AAA'])
+        # R37 condition: a text mail has no checksum: held, also a bulletin
+        self.assertEqual([(m['bid'], m['flag']) for m in bbs.inserted], [('106_MD2AAA', 'H')])
+
+    def test_held_passive_mail_is_forwarded_only_after_release(self):
+        """ Real (in-memory) DB: the forward check takes only '$'; the sysop's release makes it '$' """
+        from db_fixtures import make_memory_db
+        bbs = FakeBBS()
+        db = make_memory_db(all_states=True)
+        bbs._db = db
+        air = self.session([b'FB B MD5USR WW TEST 109_MD2AAA 300'], b'+',
+                           [mail_text(b'109_MD2AAA', b'line\r') + b'\x1a\r'])
+        self.run_air(air, bbs)
+        self.assertTrue(db.bbs_check_mid_exists('109_MD2AAA'))
+        self.assertEqual([r for r in db.bbs_get_msg_fwd_check() if r[1] == '109_MD2AAA'], [])
+        db.bbs_unhold_msg_by_BID(['109_MD2AAA'])
+        self.assertEqual([r[1] for r in db.bbs_get_msg_fwd_check()], ['109_MD2AAA'])
 
     def test_repeated_frames_are_dropped_once(self):
         air = self.session([b'FA B MD5USR WW TEST 107_MD2AAA 300'], b'+',
