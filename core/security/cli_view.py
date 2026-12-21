@@ -17,6 +17,7 @@ KIND_LABEL = {
     'ip_change': 'IP change', 'not_whitelisted': 'not whitelisted', 'call_blocked': 'call blocked',
     'cmd_unknown': 'unknown command', 'cmd_denied': 'command denied',
     'banned_hit': 'banned IP', 'tx_blocked': 'TX blocked', 'manual': 'manual',
+    'prp_ui_bad_tag': 'PRP-UI bad tag',
 }
 CALL_STATE = {1: 'ignore', 2: 'reject'}
 

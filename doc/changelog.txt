@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sicherheitssystem: neue Ereignisart „PRP-UI: falsche Signatur“ (prp_ui_bad_tag) für PRP über UI. Sie wird gezählt
+  (Gruppe Login), löst aber keine Regel und keine Sperre aus.
 - Sicherheitssystem: Login-Bremse je IP-Adresse (`login_wait_ip`). Wer von einer Adresse viele Rufzeichen oder
   viele Verbindungen durchprobiert, wartet ab dem 10. Fehlversuch 10 s, danach doppelt so lange, höchstens 5 min.
   Adressen der Schutzliste (Loopback, LAN) warten nie. Telnet nutzt sie zusammen mit der Bremse je Rufzeichen.

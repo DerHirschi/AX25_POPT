@@ -80,6 +80,7 @@ _DE_EN = {
     'sec_kind_mcast_new_member': ('Neues MCast-Mitglied', 'New MCast member'),
     'sec_kind_ip_change': ('IP-Wechsel', 'IP change'),
     'sec_kind_mcast_notice_limit': ('MCast-Hinweisgrenze erreicht', 'MCast notice limit reached'),
+    'sec_kind_prp_ui_bad_tag': ('PRP-UI: falsche Signatur', 'PRP-UI: wrong signature'),
     'sec_kind_not_whitelisted': ('Nicht in der Whitelist', 'Not in the whitelist'),
     'sec_kind_call_blocked': ('Rufzeichen gesperrt', 'Call blocked'),
     'sec_kind_banned_hit': ('Gesperrte IP abgewiesen', 'Banned IP refused'),
@@ -4250,6 +4251,17 @@ _OTHER = {
         'Состояние системы безопасности сейчас не читается – подробности в журнале.',
         'Стан системи безпеки зараз не читається – подробиці в журналі.',
         'El estado del sistema de seguridad no se puede leer ahora – detalles en el registro.',
+    ),
+    'sec_kind_prp_ui_bad_tag': (
+        'PRP-UI: verkeerde handtekening',
+        'PRP-UI : signature erronée',
+        'PRP-UI: chybný podpis',
+        'PRP-UI: błędny podpis',
+        'PRP-UI: assinatura errada',
+        'PRP-UI: firma errata',
+        'PRP-UI: неверная подпись',
+        'PRP-UI: невірний підпис',
+        'PRP-UI: firma incorrecta',
     ),
 }
 
