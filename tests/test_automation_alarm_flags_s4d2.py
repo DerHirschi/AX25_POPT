@@ -176,5 +176,18 @@ class CoreApiTest(unittest.TestCase):
         self.assertIn("getattr(automation, 'set_alarm', None)", src)
 
 
+
+class GpioNoFlagsTest(unittest.TestCase):
+    def test_gpio_main_has_no_alarm_flags(self):
+        import os
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            'poptGPIO', 'poptGPIO_main.py')
+        with open(path, encoding='utf-8') as f:
+            src = f.read()
+        for old in ('_is_pms_alarm', '_is_aprs_alarm', '_is_sysop_alarm', 'def set_pms_alarm',
+                    'def get_pms_alarm', 'def set_sysop_alarm', 'def get_aprs_alarm'):
+            self.assertNotIn(old, src)
+
+
 if __name__ == '__main__':
     unittest.main()

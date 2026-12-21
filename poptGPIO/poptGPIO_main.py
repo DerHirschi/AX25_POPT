@@ -35,11 +35,7 @@ class poptGPIO_main:
         self.cfg_generation = 1
         self._closed = False
 
-        ##################################
-        self._is_pms_alarm      = False
-        self._is_aprs_alarm     = False
-        self._is_sysop_alarm    = False
-        #self._is_custom_cli_cmd = {}
+        # S4d2: the alarm flags (PMS, APRS, sysop bell) live in the rule core (set_alarm via core_api)
         ##################################
         self._gpio_conf = POPT_CFG.get_gpio_cfg()
         ##################################
@@ -185,28 +181,6 @@ class poptGPIO_main:
 
     def get_pin_conf(self):
         return self._pin_cfg
-
-    #####################################################################
-    # get Alarms
-    def get_pms_alarm(self):
-        return bool(self._is_pms_alarm)
-
-    def get_aprs_alarm(self):
-        return bool(self._is_aprs_alarm)
-
-    def get_sysop_alarm(self):
-        return bool(self._is_sysop_alarm)
-
-    #####################################################################
-    # set Alarms
-    def set_pms_alarm(self, alarm: bool):
-        self._is_pms_alarm = bool(alarm)
-
-    def set_aprs_alarm(self, alarm: bool):
-        self._is_aprs_alarm = bool(alarm)
-
-    def set_sysop_alarm(self, alarm: bool):
-        self._is_sysop_alarm = bool(alarm)
 
     #####################################################################
     def _rest_levels(self) -> dict:
