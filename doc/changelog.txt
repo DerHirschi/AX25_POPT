@@ -823,7 +823,8 @@ Fixes:
   des nächsten Sprungs und scheiterte mit „No AXIP Address“. Jetzt wird die Adresse des nächsten Digis bzw. des
   Ziels genommen.
 - Digipeater (L3): Beide Seiten bekamen Kanal 11, im Log stand bei jedem Connect ein ERROR („same channel 11 …
-  now 12“). Jetzt vergibt der Connection-Manager beide Kanäle.
+  now 12“). Jetzt vergibt der Connection-Manager beide Kanäle, beide als Dienstkanäle ab 11. Die Anruferseite
+  belegt keinen Nutzerkanal 1–10 mehr (sie konnte dort mit einem laufenden QSO zusammenfallen).
 - Digipeater (L3): Ein Digi-Rufzeichen ohne eigenen Stationseintrag wird nicht mehr abgelehnt; seine Verbindungen
   nutzen Paketlänge und MaxFrame des Ports (einmal eine INFO-Zeile im Log).
 - Digipeater (verwaltet): Über das eigene Rufzeichen (auch mit SSID) kam kein Connect mehr zustande. Im Log stand
