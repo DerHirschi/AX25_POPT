@@ -1,0 +1,153 @@
+"""
+PRIO 38 D2: PoPT's L2 digipeater in a three-station simulation (tests/digi_sim.py): A connects C via PoPT's
+digi D, A and C do not hear each other. Real frames, real port receive path, real AX25DigiConnection.
+
+These tests pin TODAY's behaviour (characterization, feature/ax25 after D1). Where today's behaviour is a
+finding of DEV-AX25/berichte/BERICHT_DIGI_L2.md, the test says so and the step that changes it (D3/D4/D5)
+changes the test on purpose.
+"""
+import random
+import unittest
+
+from digi_sim import DigiSim, CALL_A, CALL_C
+
+
+def _data(n, seed):
+    rnd = random.Random(seed)
+    return bytes(rnd.getrandbits(8) for _ in range(n))
+
+
+def _flags(frames):
+    return [f.ctl_byte.flag for f in frames]
+
+
+class TestManagedConnect(unittest.TestCase):
+    def test_connect_through_the_digi(self):
+        with DigiSim() as sim:
+            self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
+            d = sim.mon('D1')
+            # D calls C first and answers A only once C has taken the link; D's frames carry the H bit
+            self.assertEqual(d[:2], [f'{CALL_A}>{CALL_C},MD2DIG-1* SABM', f'{CALL_C}>{CALL_A},MD2DIG-1* UA'])
+            self.assertEqual(sim.digi_entries(), 1)
+            self.assertEqual(sorted(c.l3_state_id for c in sim.d_conns()), [5, 5])
+            self.assertEqual(len(sim.handler.connection_manager.link_connections), 2)
+
+    def test_sabme_both_sides_modulo_128(self):
+        # P3f (DEV-Plan-Protokoll): SABME in, SABME out (eax_request), each side its own modulus
+        with DigiSim() as sim:
+            sim.a._port_cfg['parm_eax_mode'] = 'try'
+            self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=120))
+            self.assertEqual(sim.mon('D1')[0], f'{CALL_A}>{CALL_C},MD2DIG-1* SABME')
+            self.assertEqual((sim.a.modulo, sim.c.modulo), (128, 128))
+            self.assertEqual([c.modulo for c in sim.d_conns()], [128, 128])
+
+    def test_cross_port_by_ssid(self):
+        # digi_ssid_port (default): MD2DIG-2 heard on port 1 calls C on port 2
+        with DigiSim(ports=(1, 2), digi_ssid=2) as sim:
+            self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
+            self.assertEqual(sim.mon('D2'), [f'{CALL_A}>{CALL_C},MD2DIG-2* SABM'])
+            self.assertEqual(sim.mon('D1')[0], f'{CALL_C}>{CALL_A},MD2DIG-2* UA')
+            self.assertEqual(sorted(c.port_id for c in sim.d_conns()), [1, 2])
+
+    def test_ssid_without_port_never_answers(self):
+        # today: SSID 0 with digi_ssid_port picks port 0, which does not exist -> A gets no answer at all
+        # (finding, D5 sending port rule)
+        with DigiSim(digi_ssid=0) as sim:
+            sim.run_for(30)
+            self.assertEqual(sim.mon('D1'), [])
+            self.assertEqual(sim.d_conns(), [])
+
+
+class TestManagedData(unittest.TestCase):
+    def test_data_both_ways_and_disconnect_by_a(self):
+        n = 1000
+        with DigiSim() as sim:
+            self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
+            da, dc = _data(n, 1), _data(n, 2)
+            sim.a.tx_raw += da
+            sim.c.tx_raw += dc
+            self.assertTrue(sim.run_until(lambda: len(sim.c.rx_data) >= n and len(sim.a.rx_data) >= n,
+                                          max_s=1500))
+            self.assertEqual(bytes(sim.c.rx_data), da)
+            self.assertEqual(bytes(sim.a.rx_data), dc)
+            # today: max_buff counts bytes (10) - every I frame sets RNR on the other side (finding S5, D4)
+            self.assertGreater(_flags(f for _s, f in sim.medium.frames('D1')).count('RNR'), 0)
+            sim.a.conn_disco()
+            self.assertTrue(sim.run_until(lambda: sim.c.closed and sim.a.closed and not sim.d_conns(), max_s=120))
+            self.assertEqual(sim.digi_entries(), 0)
+            self.assertEqual(sim.handler.connection_manager.link_connections, {})
+
+    def test_disconnect_by_c(self):
+        with DigiSim() as sim:
+            self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
+            sim.c.conn_disco()
+            self.assertTrue(sim.run_until(lambda: sim.c.closed and sim.a.closed and not sim.d_conns(), max_s=120))
+            self.assertEqual(sim.digi_entries(), 0)
+            self.assertEqual(sim.handler.connection_manager.link_connections, {})
+
+
+class TestManagedTargetFails(unittest.TestCase):
+    def test_target_absent_a_gets_no_answer(self):
+        # today: D tries C, but never answers A (no DM, no UA). A's repeated SABMs keep D's setup alive
+        # (they reset the last_rx_fail_sec timer); D gives up (DISC) only after A stopped. A only ends by
+        # its own N2 (finding, D5/D3)
+        with DigiSim(c_present=False) as sim:
+            sim.run_for(150)
+            self.assertNotIn('DISC', _flags(f for _s, f in sim.medium.frames('D1')))
+            sim.run_for(250)
+            to_a = [f for _s, f in sim.medium.frames('D1') if f.to_call.call_str == CALL_A]
+            self.assertEqual(to_a, [])
+            flags = _flags(f for _s, f in sim.medium.frames('D1'))
+            self.assertIn('DISC', flags)
+            self.assertGreater(flags.count('SABM'), 2)
+
+    def test_target_refuses_dm_not_passed_on(self):
+        # today: C's DM ends D's onward link, A is not told and keeps trying (finding, D5/D3)
+        with DigiSim(c_refuses=True) as sim:
+            sim.run_for(120)
+            self.assertEqual(sim.mon('C'), [f'{CALL_C}>{CALL_A},MD2DIG-1 DM'])
+            to_a = [f for _s, f in sim.medium.frames('D1') if f.to_call.call_str == CALL_A]
+            self.assertEqual(to_a, [])
+            self.assertEqual(sim.d_conns(), [])
+            self.assertGreater(_flags(f for _s, f in sim.medium.frames('A')).count('SABM'), 2)
+
+
+class TestUI(unittest.TestCase):
+    def test_managed_ui_goes_out_without_h_bit(self):
+        # today: a UI frame through the managed digi is sent unchanged, H bit NOT set - receivers take it as
+        # not repeated (finding M4, D3 changes this test)
+        with DigiSim(a_connects=False) as sim:
+            sim.send_from_a('UI')
+            sim.run_for(10)
+            self.assertEqual(sim.mon('D1'), [f'{CALL_A}>{CALL_C},MD2DIG-1 UI'])
+            self.assertEqual(sim.digi_entries(), 0)
+            self.assertEqual([f.is_digipeated for f in sim.c_rx_frames], [False])
+
+    def test_simple_ui_repeated_once_with_h_bit(self):
+        with DigiSim(digi_cfg=dict(managed_digi=False), a_connects=False) as sim:
+            sim.send_from_a('UI')
+            sim.run_for(10)
+            self.assertEqual(sim.mon('D1'), [f'{CALL_A}>{CALL_C},MD2DIG-1* UI'])
+
+    def test_more_than_8_vias_repeated(self):
+        # today: no limit on the number of digis (finding S2, D3: max_vias, default 8)
+        vias = ['MD2DIG-1'] + [f'MD4XX{i}' for i in range(8)]
+        with DigiSim(digi_cfg=dict(managed_digi=False), a_connects=False) as sim:
+            sim.send_from_a('UI', vias=vias)
+            sim.run_for(10)
+            self.assertEqual(len(sim.mon('D1')), 1)
+
+
+class TestSimpleDigi(unittest.TestCase):
+    def test_connection_end_to_end(self):
+        with DigiSim(digi_cfg=dict(managed_digi=False)) as sim:
+            self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
+            sim.a.tx_raw += _data(300, 3)
+            self.assertTrue(sim.run_until(lambda: len(sim.c.rx_data) >= 300, max_s=300))
+            self.assertEqual(sim.d_conns(), [])             # D holds no connection, it only repeats
+            self.assertEqual(sim.digi_entries(), 0)
+            self.assertTrue(all(m.split(' ')[0].endswith('*') for m in sim.mon('D1')))
+
+
+if __name__ == '__main__':
+    unittest.main()

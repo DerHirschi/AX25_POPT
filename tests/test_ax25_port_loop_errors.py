@@ -87,10 +87,10 @@ class TestPortLoopErrors(unittest.TestCase):
         self.assertIsNone(port.device)
 
 
-def make_digi(rx_port=None):
+def make_digi(rx_port=None, **extra):
     rx_port = rx_port or SimpleNamespace(popt_handler=object(), delete_digi_conn=mock.Mock())
     digi = AX25DigiConnection(dict(ax25_conf={'uid': 'MD1AAA:MD2BBB:MD1DIG'}, digi_call='MD1DIG',
-                                   rx_port=rx_port))
+                                   rx_port=rx_port, **extra))
     return digi, rx_port
 
 
@@ -101,6 +101,16 @@ class TestDigiErrorPaths(unittest.TestCase):
         digi._rx_conn = SimpleNamespace(l3_state_id=0, handle_rx=mock.Mock())
         digi._tx_conn = None
         digi._state_3(ax25_frame=object())
+        rx_port.delete_digi_conn.assert_called_once_with('MD1AAA:MD2BBB:MD1DIG')
+
+    def test_routing_digi_deletes_on_the_port(self):
+        # DEV-NetRom (NETROM>AX25-6): routed digi instances (route=...) are removed the same way
+        digi, rx_port = make_digi(route=dict(port_id=2, via_calls=['MD1DIG', 'MD4NBR'], axip=('', 0),
+                                             dest_call='MD2BBB'))
+        digi._rx_conn = SimpleNamespace(l3_state_id=0, handle_rx=mock.Mock())
+        digi._tx_conn = SimpleNamespace(l3_state_id=0)
+        digi._state_3(ax25_frame=object())
+        digi._rx_conn.handle_rx.assert_called_once()
         rx_port.delete_digi_conn.assert_called_once_with('MD1AAA:MD2BBB:MD1DIG')
 
     def test_check_tx_state_without_tx_side(self):
