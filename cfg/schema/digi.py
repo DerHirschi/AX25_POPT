@@ -1,0 +1,35 @@
+"""
+Schema of the digipeater settings per station (digi_cfg.<call>.*, cfg/default_config.getNew_digi_cfg,
+read by ax25/ax25_ports/ax25Port.py and ax25/ax25_l3/ax25Digi.py), DEV-AX25. So far only the keys of
+PRIO 38 D3/D4/S10 (R24); the older keys follow with DEV-AX25 (SC2).
+Not remote: every value changes what the digipeater sends on air. Read per frame or link, no restart.
+Missing or bad values fall back to the defaults in the digi code (old configs, imports).
+"""
+from cfg.schema import P
+
+# = ax25/ax25_ports/ax25Port.DIGI_MAX_VIAS (not imported, the schema stays light;
+# tests/test_cfg_schema.py checks both are equal). AX.25: at most 8 repeaters in the address field.
+DIGI_MAX_VIAS = 8
+RNR_FRAMES_FACTOR_MAX = 10      # B-0273, field range of the digi tab
+
+GROUPS = {
+    'digi': ('Digipeater', 'Digipeater'),
+}
+
+_OWNER = 'DEV-AX25'
+_DIGI = 'digi_cfg.*.'
+
+ENTRIES = [
+    P(_DIGI + 'max_vias', 'digi', ('Höchstens Digis im Weg', 'At most digis in the path'),
+      ('Frames mit mehr Digipeatern im Adressfeld werden nicht weitergegeben.',
+       'Frames with more digipeaters in the address field are not repeated.'),
+      'int', range=(1, DIGI_MAX_VIAS), owner=_OWNER),
+    P(_DIGI + 'rnr_frames_factor', 'digi', ('RNR ab Frames (× MaxFrame)', 'RNR from frames (× MaxFrame)'),
+      ('Verwalteter Digi: RNR, wenn mehr als Faktor × MaxFrame Frames warten. 0 = alte Grenze in Byte (max_buff).',
+       'Managed digi: RNR when more than factor × MaxFrame frames wait. 0 = old limit in bytes (max_buff).'),
+      'int', range=(0, RNR_FRAMES_FACTOR_MAX), owner=_OWNER),
+    P(_DIGI + 'digi_dm_on_fail', 'digi', ('DM bei Fehlschlag', 'DM on failure'),
+      ('Verwalteter Digi: Der Rufende bekommt ein DM, wenn der Aufbau zur Gegenstation scheitert.',
+       'Managed digi: the caller gets a DM when the link to the other station cannot be set up.'),
+      'bool', owner=_OWNER),
+]

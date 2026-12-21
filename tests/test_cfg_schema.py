@@ -100,6 +100,21 @@ class SchemaEntriesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             P('mh_cfg.x_password', 'mh', ('a', 'a'), None, 'str', secret=True, remote=True)
 
+    def test_digi_limits_same_as_port(self):
+        from ax25.ax25_ports.ax25Port import DIGI_MAX_VIAS
+        from cfg.default_config import getNew_digi_cfg
+        from cfg.schema import digi
+        self.assertEqual(digi.DIGI_MAX_VIAS, DIGI_MAX_VIAS)
+        defaults = getNew_digi_cfg()
+        for entry in digi.ENTRIES:
+            key = entry['path'].split('.')[-1]
+            with self.subTest(key=key):
+                self.assertIn(key, defaults)
+                self.assertTrue(S.validate('digi_cfg.MD1ABC.' + key, defaults[key])[0])
+                self.assertFalse(S.remote_writable('digi_cfg.MD1ABC.' + key))
+        self.assertFalse(S.validate('digi_cfg.MD1ABC.max_vias', 9)[0])
+        self.assertFalse(S.validate('digi_cfg.MD1ABC.rnr_frames_factor', -1)[0])
+
     def test_mcast_limit_same_as_server(self):
         from ax25.ax25_ports.mcast.limits import WELCOME_COOLDOWN_MAX
         from cfg.schema import mcast
