@@ -1041,6 +1041,69 @@ for _key, _texts in _AUTO.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
 
+# PRIO 45c: TNC terminal on a real TNC (port lent to the window), every language
+_LEND = {
+    't2e_term_lend_ask': (
+        "Port {} wird für das Terminal abgeschaltet, bis du trennst oder das Fenster schließt. {} Verbindung(en) "
+        "werden vorher getrennt. Danach öffnet PoPT den Port wieder und schaltet den TNC in KISS. Fortfahren?",
+        "Port {} is switched off for the terminal until you disconnect or close the window. {} link(s) are ended "
+        "first. Afterwards PoPT opens the port again and switches the TNC to KISS. Continue?",
+        "Poort {} wordt voor de terminal uitgeschakeld tot je verbreekt of het venster sluit. {} verbinding(en) "
+        "worden eerst verbroken. Daarna opent PoPT de poort weer en schakelt de TNC naar KISS. Doorgaan?",
+        "Le port {} est coupé pour le terminal jusqu'à la déconnexion ou la fermeture de la fenêtre. {} liaison(s) "
+        "sont d'abord terminées. Ensuite PoPT rouvre le port et repasse le TNC en KISS. Continuer ?",
+        "Port {} se pro terminál vypne, dokud neodpojíš nebo nezavřeš okno. {} spojení se nejprve ukončí. Potom "
+        "PoPT port znovu otevře a přepne TNC do KISS. Pokračovat?",
+        "Port {} zostanie wyłączony dla terminala, aż rozłączysz lub zamkniesz okno. Najpierw zostanie zakończonych "
+        "{} połączeń. Potem PoPT ponownie otworzy port i przełączy TNC w KISS. Kontynuować?",
+        "A porta {} é desligada para o terminal até desligares ou fechares a janela. Antes terminam {} ligação(ões). "
+        "Depois o PoPT volta a abrir a porta e põe o TNC em KISS. Continuar?",
+        "La porta {} viene spenta per il terminale finché non disconnetti o chiudi la finestra. Prima vengono chiusi "
+        "{} collegamenti. Poi PoPT riapre la porta e riporta il TNC in KISS. Continuare?",
+        "Порт {} отключается для терминала, пока вы не разъедините или не закроете окно. Сначала будут разорваны "
+        "соединения: {}. Затем PoPT снова откроет порт и переключит TNC в KISS. Продолжить?",
+        "Порт {} вимикається для термінала, доки ви не роз'єднаєте або не закриєте вікно. Спочатку буде розірвано "
+        "з'єднання: {}. Потім PoPT знову відкриє порт і перемкне TNC у KISS. Продовжити?",
+        "El puerto {} se apaga para el terminal hasta que desconectes o cierres la ventana. Antes se terminan {} "
+        "enlace(s). Después PoPT vuelve a abrir el puerto y pasa el TNC a KISS. ¿Continuar?"),
+    't2e_term_lending': ("Port {} wird übernommen (Verbindungen trennen, Gerät schließen) …",
+                         "Taking over port {} (ending links, closing the device) …",
+                         "Poort {} wordt overgenomen (verbindingen verbreken, apparaat sluiten) …",
+                         "Reprise du port {} (fin des liaisons, fermeture de l'appareil) …",
+                         "Port {} se přebírá (ukončení spojení, zavření zařízení) …",
+                         "Przejmowanie portu {} (kończenie połączeń, zamykanie urządzenia) …",
+                         "A assumir a porta {} (terminar ligações, fechar o aparelho) …",
+                         "Presa della porta {} (chiusura collegamenti e dispositivo) …",
+                         "Порт {} перехватывается (разрыв соединений, закрытие устройства) …",
+                         "Порт {} перехоплюється (розрив з'єднань, закриття пристрою) …",
+                         "Tomando el puerto {} (terminar enlaces, cerrar el aparato) …"),
+    't2e_term_lend_failed': ("Port {} konnte nicht übernommen werden ({}). Er läuft weiter wie vorher.",
+                             "Port {} could not be taken over ({}). It keeps running as before.",
+                             "Poort {} kon niet worden overgenomen ({}). Hij loopt verder als voorheen.",
+                             "Le port {} n'a pas pu être repris ({}). Il continue comme avant.",
+                             "Port {} se nepodařilo převzít ({}). Běží dál jako předtím.",
+                             "Nie udało się przejąć portu {} ({}). Działa dalej jak wcześniej.",
+                             "Não foi possível assumir a porta {} ({}). Continua como antes.",
+                             "Impossibile prendere la porta {} ({}). Continua come prima.",
+                             "Не удалось перехватить порт {} ({}). Он работает как прежде.",
+                             "Не вдалося перехопити порт {} ({}). Він працює як раніше.",
+                             "No se pudo tomar el puerto {} ({}). Sigue como antes."),
+    't2e_term_serial_lost': ("Verbindung zum TNC an Port {} verloren. PoPT öffnet den Port wieder.",
+                             "Lost the line to the TNC on port {}. PoPT opens the port again.",
+                             "Verbinding met de TNC op poort {} verloren. PoPT opent de poort weer.",
+                             "Liaison avec le TNC du port {} perdue. PoPT rouvre le port.",
+                             "Spojení s TNC na portu {} ztraceno. PoPT port znovu otevře.",
+                             "Utracono łącze z TNC na porcie {}. PoPT ponownie otworzy port.",
+                             "Perdida a ligação ao TNC na porta {}. O PoPT volta a abrir a porta.",
+                             "Persa la linea verso il TNC sulla porta {}. PoPT riapre la porta.",
+                             "Потеряна связь с TNC на порту {}. PoPT снова откроет порт.",
+                             "Втрачено зв'язок з TNC на порту {}. PoPT знову відкриє порт.",
+                             "Perdida la línea con el TNC del puerto {}. PoPT vuelve a abrir el puerto."),
+}
+for _key, _texts in _LEND.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
 
 def _build() -> dict:
     table = {}

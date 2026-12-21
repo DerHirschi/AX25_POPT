@@ -126,7 +126,10 @@ class TermModel:
 
     def ports(self) -> list:
         """ [(port_id, label)] for the port choice. """
-        return [(pid, target.label) for pid, target in self.targets().items()]
+        found = {pid: target.label for pid, target in self.targets().items()}
+        if self.target is not None and self.port_id not in found:
+            found[self.port_id] = self.target.label     # PRIO 45c: a lent port is not in the port list meanwhile
+        return sorted(found.items())
 
     def occupant(self, port_id) -> str:
         target = self.targets().get(port_id)
@@ -228,6 +231,9 @@ class TermModel:
 
     def locked(self) -> tuple:
         """ ('t2e_term_locked', (mode,)) while the port is not in terminal mode (start mode host), else (). """
+        pending = self.target.pending() if self.target is not None else ()
+        if pending:
+            return pending                  # PRIO 45c: the port is still being taken over
         mode = self.mode()
         if self.connected and mode and mode != MODE_TERMINAL:
             return 't2e_term_locked', (mode,)
@@ -276,7 +282,9 @@ class TermModel:
         text = self.decoder.decode(target.take())
         if target.closed:
             self.message = target.closed_message()
-            self.target = None              # the port side ended it: nothing to detach (as before 35c)
+            if target.exclusive:
+                target.detach()             # PRIO 45c: the lent port goes back to PoPT
+            self.target = None              # emulator: the port side ended it, nothing to detach (as before 35c)
         if text:
             parts = (self._partial + text).split('\n')
             self._partial = parts.pop()

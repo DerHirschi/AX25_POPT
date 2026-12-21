@@ -63,6 +63,8 @@ class PortManager:
         self._thread_manager    = popt_handler.thread_manager
         # one port reinit at a time: a Multi-CH master takes its slaves along (R17 C4)
         self._reinit_lock       = threading.RLock()
+        # PRIO 45c: ports lent to the TNC terminal window (real TNC, exclusive): {port_id: (slave ids, on_shutdown)}
+        self._lent              = {}
 
     #@property
     #def _is_running(self):
@@ -71,6 +73,9 @@ class PortManager:
     # Init
     def init_port(self, port_id: int):
         logger.info("PortManager: Initialisiere Port: {}".format(port_id))
+        if PortManager.is_lent(self, port_id):       # class call: also for stand-ins of the manager (tests)
+            logger.warning(f'PortManager: port {port_id} is lent to the TNC terminal: not opened')
+            return False
         if port_id in self.ax25_ports.keys():
             port = self.ax25_ports[port_id]
             if hasattr(port, 'ende'):
@@ -211,6 +216,9 @@ class PortManager:
             self._reinit_port(port_id)
 
     def _reinit_port(self, port_id: int):
+        if PortManager.is_lent(self, port_id):
+            logger.warning(f"PortManager: Reinit Port {port_id} skipped: lent to the TNC terminal")
+            return
         if hasattr(self._popt_handler, 'api'):
             self._popt_handler.api.sysmsg_to_gui(get_strTab('port_reinit', POPT_CFG.get_guiCFG_language()).format(port_id))
         logger.info(f"PortManager: Reinit Port {port_id}")
@@ -263,6 +271,63 @@ class PortManager:
             logger.error(f"PortManager: teardown steps port {port_id} failed: {ex!r}", exc_info=True)
 
     # =================================
+    # Lend a port to the TNC terminal window (PRIO 45c, real TNC on a serial KISS port, exclusive)
+    def is_lent(self, port_id: int) -> bool:
+        """ the port (or the Multi-CH master it belongs to) is lent: no open, reinit or autostart """
+        lent = dict(getattr(self, '_lent', None) or {})    # also on managers built without __init__ (tests)
+        return port_id in lent or any(port_id in slaves for slaves, _cb in lent.values())
+
+    def lend_port(self, port_id: int, on_shutdown=None) -> bool:
+        """
+        Blocking (call it in a worker thread, never in the Tk thread): the services end their work on the port,
+        Multi-CH slaves first, then the links are ended and the device is closed like a reinit (close_port:
+        KISS end commands to the TNC). Afterwards the port stays closed until return_port(); on_shutdown() is
+        called when PoPT ends meanwhile (the borrower closes the device, nothing is reopened).
+        """
+        with self._reinit_lock:
+            if self.is_lent(port_id) or port_id not in self.ax25_ports:
+                return False
+            slaves = [sid for sid in multi_ch_slave_ids(POPT_CFG.get_port_CFGs(), port_id) if sid in self.ax25_ports]
+            self._lent[port_id] = (slaves, on_shutdown)   # first: no reinit/open slips in while closing
+            logger.info(f"PortManager: lending port {port_id} to the TNC terminal (slaves {slaves})")
+            for slave_id in slaves:
+                self._run_shutdown_steps(slave_id)
+                self.close_port(slave_id)
+            self._run_shutdown_steps(port_id)
+            self.close_port(port_id)
+            return True
+
+    def return_port(self, port_id: int) -> bool:
+        """ Blocking (worker thread): the borrower closed the device; the port and its slaves start again
+            (init: KISS start commands, so the TNC is back in KISS). False: not lent or the open failed """
+        with self._reinit_lock:
+            lent = self._lent.pop(port_id, None)
+            if lent is None:
+                return False
+            slaves, _cb = lent
+            logger.info(f"PortManager: port {port_id} returned by the TNC terminal")
+            time.sleep(1)  # Cooldown for Device
+            if not self.init_port(port_id=port_id):
+                return False
+            self._start_reinit_port(port_id)
+            for slave_id in slaves:
+                if slave_id not in self.ax25_ports:
+                    self._start_reinit_port(slave_id)
+            return True
+
+    def _end_all_lending(self):
+        """ PoPT ends: the borrowers close their devices; the ports stay closed (nothing to reopen) """
+        lent, self._lent = dict(self._lent), {}
+        for port_id, (_slaves, on_shutdown) in lent.items():
+            logger.info(f"PortManager: shutdown, port {port_id} taken back from the TNC terminal")
+            if on_shutdown is None:
+                continue
+            try:
+                on_shutdown()
+            except Exception as ex:
+                logger.error(f"PortManager: port {port_id} borrower shutdown failed: {ex!r}")
+
+    # =================================
     # Close
     def close_port(self, port_id: int, timeout=PORT_CLOSE_TIMEOUT):
         # self.sysmsg_to_gui(get_strTab('close_port', POPT_CFG.get_guiCFG_language()).format(port_id))
@@ -300,6 +365,7 @@ class PortManager:
 
     def close_all_ports(self):
         self._port_groups_ready = False     # shutdown: no regrouping while the ports close
+        self._end_all_lending()
         for k in list(self.ax25_ports.keys()):
             self._popt_handler.api.sysmsg_to_gui(f"Closing Port {k}")
             self.close_port(k)
