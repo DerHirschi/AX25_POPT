@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | draft, content DEV-BBS (BBS>DOKU-2), text DEV-Doku; reviewed by DEV-BBS (BBS>DOKU-3) |
-| Version | no version field; the SID carries the PoPT version (VER) – document 2026-12-21, code base feature/bbs-rework 8037e957 |
+| Status | draft, content DEV-BBS (BBS>DOKU-2), text DEV-Doku; reviewed by DEV-BBS (BBS>DOKU-3); content additions DEV-BBS (BBS>DOKU-8) |
+| Version | no version field; the SID carries the PoPT version (VER) – document 2026-12-22, code base feature/bbs-rework ea55d6f6 (round 38 merged) |
 | Owner | DEV-BBS |
-| Code | `bbs/bbs_fnc.py` (`generate_sid`, `fs_answer`, `parse_fs_line`, `build_fwd_proposal`, `encode_fa_header`, `decode_fa_header`, `decode_bin_mail`, `guard_text_eom`), `bbs/bbs_main.py` (`features_flag`, `get_bbs_next_fwd_header_fm_next_q`, `_build_new_fwd_Q_task`, `note_refused_fwd`, `_mail_beacon_task`, `on_ui_frame`, `_on_mail_beacon`), `bbs/bbs_fwd_connection.py` (`BBSConnection`, `_check_feature_flags`, `_is_b1_mode`, `_parse_msg`, `_EOM_RE`, `_check_conn_timeout`), `bbs/bbs_fwd_w0rli.py` (`choose_mode`, `sid_features`), `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`), `bbs/bbs_fwd_pw.py` (`sf_pw_cfg`, `split_sid_line`, `parse_challenge`, `make_answer`), `bbs/bbs_mail_beacon.py`, `cli/cli_frontends/cliBOX.py` (`_s0`, `_s9`, `_is_fwd_partner`, `_input_has_bbs_sid`, `_refuse_fwd`, `_fwd_pw_challenge`), `cli/cliStationIdent.py` (`get_station_id_obj`), `cfg/constant.py` (`BBS_SW_ID`, `BBS_FEATURE_FLAGS`, `BBS_REVERS_FWD_CMD`) |
+| Code | `bbs/bbs_fnc.py` (`generate_sid`, `fs_answer`, `parse_fs_line`, `build_fwd_proposal`, `encode_fa_header`, `decode_fa_header`, `decode_bin_mail`, `guard_text_eom`), `bbs/bbs_main.py` (`features_flag`, `get_bbs_next_fwd_header_fm_next_q`, `_build_new_fwd_Q_task`, `note_refused_fwd`, `_mail_beacon_task`, `on_ui_frame`, `_on_mail_beacon`), `bbs/bbs_fwd_connection.py` (`BBSConnection`, `_check_feature_flags`, `_is_b1_mode`, `_parse_msg`, `_EOM_RE`, `_check_conn_timeout`), `bbs/bbs_fwd_w0rli.py` (`choose_mode`, `sid_features`), `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`), `bbs/bbs_fwd_pw.py` (`sf_pw_cfg`, `split_sid_line`, `parse_challenge`, `make_answer`), `bbs/bbs_mail_beacon.py` (`render`), `bbs/bbs_bid.py` (`OwnBids`, `make_fmt`), `bbs/bbs_passive_fwd.py`, `bbs/bbs_status.py` (`format_cli`), `bbs/bbs_main.py` (`get_status_snapshot`), `bbs/bbs_submit.py` (`check_address`, `check_text`), `cli/cli_frontends/cliBOX.py` (`_s0`, `_s9`, `_is_fwd_partner`, `_input_has_bbs_sid`, `_refuse_fwd`, `_fwd_pw_challenge`, `_fwdinfo_status`), `cli/cliStationIdent.py` (`get_station_id_obj`), `cfg/constant.py` (`BBS_SW_ID`, `BBS_FEATURE_FLAGS`, `BBS_REVERS_FWD_CMD`) |
 | Layer | AX.25 L7, text and binary data in I frames (PID 0xF0); also over AXIP, Telnet and NET/ROM L4. MAIL beacon: UI frames (PID 0xF0) |
-| Tests | `tests/test_bbs_fwd_partner.py`, `tests/test_bbs_fwd_refused.py`, `tests/test_bbs_fwd_w0rli.py`, `tests/test_bbs_fwd_w0rli_flow.py`, `tests/test_bbs_fwd_pw.py`, `tests/test_bbs_fwd_pw_flow.py`, `tests/test_bbs_text_eom_guard.py`, `tests/test_bbs_parse_msg.py`, `tests/test_bbs_dead_conn_timeout.py`, `tests/test_bbs_l4_guard.py`, `tests/test_bbs_mail_beacon.py`, `tests/test_bbs_rx_error_keep.py` |
+| Tests | `tests/test_bbs_fwd_partner.py`, `tests/test_bbs_fwd_refused.py`, `tests/test_bbs_fwd_w0rli.py`, `tests/test_bbs_fwd_w0rli_flow.py`, `tests/test_bbs_fwd_pw.py`, `tests/test_bbs_fwd_pw_flow.py`, `tests/test_bbs_text_eom_guard.py`, `tests/test_bbs_parse_msg.py`, `tests/test_bbs_dead_conn_timeout.py`, `tests/test_bbs_l4_guard.py`, `tests/test_bbs_mail_beacon.py`, `tests/test_bbs_rx_error_keep.py`, `tests/test_bbs_bid.py`, `tests/test_db_bbs_bid.py`, `tests/test_bbs_passive_fwd.py`, `tests/test_bbs_passive_fwd_port.py`, `tests/test_bbs_status.py`, `tests/test_cli_status_fmt.py`, `tests/test_bbs_submit.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -17,8 +17,13 @@ SID bekommen das ältere W0RLI/MBL-Verfahren (SP/SB, OK/NO, Text bis ^Z). Die Bo
 `[PoPTBOX-<Version>-<Flags>$]`; ein eigenes PoPT-Zusatzprotokoll gibt es nicht. PoPT-eigen sind die
 angebotenen Flags, die Behandlung fremder SIDs, feste Schutzregeln (/EX-Schutz, Größe bei W0RLI, Partner- und
 Wegprüfung) sowie das S&F-Passwort und die MAIL-Bake. Ab Werk forwardet PoPT nur mit eingetragenen Partnern;
-Binär-Forward nur, wenn global und beim Partner eingeschaltet; S&F-Passwort und MAIL-Bake sind aus. Getestet
-gegen eine echte Gegenstelle ist bisher nur LinFBB (Text-Forward und W0RLI); vieles andere nur per Unit-Test.
+Binär-Forward nur, wenn global und beim Partner eingeschaltet; S&F-Passwort und MAIL-Bake sind aus. Neue eigene
+BIDs haben eine feste Form: Zähler in Basis 36 (erstes Zeichen ein Buchstabe) plus Rufzeichen, zusammen
+12 Zeichen. Der passive Forward (ab Werk aus) hört FBB-Forward zwischen zwei eingetragenen Stationen mit und
+übernimmt nur lückenlos gehörte Mails für die eigene Box; er sendet nie. `FWDINFO STATUS` zeigt den
+Forward-Zustand je Partner. Die MAIL-Bake schreibt Datum und Uhrzeit in UTC. Getestet gegen eine echte
+Gegenstelle sind LinFBB 7.0.15 (Text-Forward, W0RLI, Ablehnung, MAIL-Bake) und der passive Forward zwischen
+LinFBB und OpenBCM; die neue BID-Form und vieles andere nur per Unit-Test.
 
 ## 1. Purpose
 
@@ -30,7 +35,10 @@ gegen eine echte Gegenstelle ist bisher nur LinFBB (Text-Forward und W0RLI); vie
   - which SID flags PoPT offers and how it treats foreign SIDs,
   - protection rules that are always on and cannot be switched off (section 3.4),
   - the S&F password as PoPT implements it (section 3.5),
-  - the MAIL beacon (section 8.2).
+  - the MAIL beacon (section 8.2),
+  - the form of own BIDs (section 2.6),
+  - the passive forward: taking mails from a heard FBB forward between two other stations (section 3.6),
+  - the status view `FWDINFO STATUS` at the box prompt (section 2.7).
 - **Not here:** the `{…}` identification line of the other PoPT CLIs is specified in
   `cli_station_ident_login.md`; this file covers only the mailbox SID in `[…]`.
 
@@ -89,7 +97,7 @@ flags    = [ "B" ] [ "F" ] "M" "H"    ; the "$" follows as the last character be
 - Proposal: `FB <type> <from> <at-box> <to> <BID> <size>` (example in section 9):
   - `<type>`: `P` private, `B` bulletin, `T` NTS traffic,
   - `<from>`: sender callsign, `<at-box>`: destination box in hierarchical form, `<to>`: recipient,
-  - `<BID>`: bulletin/message ID, `<size>`: size of the mail.
+  - `<BID>`: bulletin/message ID (own BIDs: section 2.6), `<size>`: size of the mail.
 - Several proposals form a block, closed with `F>` and a checksum over the block lines. Code: `bbs/bbs_fnc.py` (`build_fwd_proposal`),
   `bbs/bbs_main.py` (`get_bbs_next_fwd_header_fm_next_q`).
 - Answer: `FS` with one character per proposal. Without B1 only `+` (take), `-` (already have), `=` (later).
@@ -108,6 +116,58 @@ flags    = [ "B" ] [ "F" ] "M" "H"    ; the "$" follows as the last character be
 - Proposal: `SP` or `SB <to> @ <box> < <from> $<BID>`; answer `OK` or `NO`.
 - Then the text up to `^Z` (or `/EX` on its own line), then the prompt `>`.
 - Code: `bbs/bbs_fwd_w0rli.py`.
+
+### 2.6 Own BIDs
+
+```
+bid      = counter call                    ; exactly 12 characters
+counter  = ALPHA *(ALPHA / DIGIT)          ; base 36, width 12 - length of call, first character A-Z
+call     = base callsign of the BBS, without SSID
+```
+
+- Example for MD4BBS (6 characters): counter of 6 positions, BID `A0001KMD4BBS`.
+- Only `A`–`Z` and `0`–`9`, at most 12 characters. FBB, OpenBCM and BayBox take such a BID unchanged; they only
+  compare BIDs for equality.
+- The first character is always a letter. Older PoPT BIDs were decimal (`000123MD4BBS`), so a new BID can never
+  equal an old one. The counter starts at `A00…0`.
+- **Unique against all known BIDs:**
+  - The table `bbs_bid` (DB layer, DEV-DB) holds own and foreign BIDs. A foreign BID is entered when it is
+    received, also when the mail was refused.
+  - A new BID counts on and skips every known BID. Row and counter are written in one transaction, so no number
+    is given twice, also not after a restart or an abort.
+- **Change-over:** on first use the table is filled once from the stored mails. Existing mails and BIDs stay as
+  they are.
+- **Fallback:** if the DB layer has no `bbs_bid` table (older version), PoPT uses the old decimal form.
+- **MID and BID are separate.** `#:` in the R: line stays the decimal MID.
+- **Overflow:** only when the whole range is used up the counter starts again at `A00…`, still skipping known
+  BIDs. With a 6-character call and 100 own mails a day this takes about 43 000 years.
+- Code: `bbs/bbs_bid.py` (`OwnBids`, `make_fmt`, `bid_width`), `bbs/bbs_main.py`.
+- Test status: unit tests only. The new form is **not yet** tested against a real peer; all test network runs up
+  to round 37 used the old decimal form.
+
+### 2.7 FWDINFO STATUS (box prompt)
+
+Not a forward line, but the read-only view of the forward state. Agreed with DEV-CLI.
+
+```
+command  = "FWDINFO" SP "STATUS" [ SP ( "ALL" / call ) ]    ; "ST" or any start of STATUS from 2 characters
+head     = "BBS" SP h-address "  FWD " ( "on" / "off" ) [ "  new " n ] [ "  hold " n ] "  Q " n   ; time on the right
+columns  = "Partner  Port State          Q PN/BL  Last          Next      Err"
+```
+
+- `FWDINFO` alone works as before.
+- One line per partner: callsign; port `P<n>`; state with an ASCII symbol (idle, wait, off, conn, nego, send,
+  recv, done, error, blocked), with the progress if there is one; queue PN/BL; last run (time with `ok`/`fail`,
+  or `running`); next attempt; error count.
+- Sysop and users:
+  - Only the sysop sees the number of held mails, the error reasons and the last 5 events.
+  - A user sees states and numbers without reasons.
+- ASCII only, lines are cut at 79 characters. With many partners the last line is `+<n> more`.
+- Unknown callsign: `<CALL>: no forward partner`. Without a BBS: `BBS: not available`.
+- Times are local time (unlike the MAIL beacon, section 8.2).
+- Data from memory only, no DB access, cached for 1 s. The command changes nothing.
+- Code: `cli/cli_frontends/cliBOX.py` (`_fwdinfo_status`), `bbs/bbs_status.py` (`format_cli`), `bbs/bbs_main.py`
+  (`get_status_snapshot`), symbols in `cli/cli_status_fmt.py`.
 
 ## 3. Procedures
 
@@ -160,6 +220,17 @@ These rules are always on and cannot be switched off.
   sent unchanged.
 - Receiving: only a line that is exactly `/EX`, or `^Z` with a line end, ends the mail.
 - Code: `bbs/bbs_fnc.py` (`guard_text_eom`), `bbs/bbs_fwd_connection.py` (`_EOM_RE`).
+
+**No end-of-mail mark in stored mails (user input, prompt and webmail):**
+
+- At the box prompt, input ends as with FBB and OpenBCM: a whole line `/EX` in any case (also with spaces), or a
+  `^Z` anywhere. The text before the `^Z` is kept.
+- The web (webmail) refuses both, and other control characters too.
+- So a stored mail never contains an end-of-mail mark. In the forward it cannot end early, and nothing after it
+  can reach the partner as a command.
+- Before an address goes into the S line or an FA proposal, the whole address is checked, also one learned from
+  the user DB: only `A`–`Z`, `0`–`9`, `.`, `#`, `-`; at most 40 characters; exactly one `@`.
+- Code: `bbs/bbs_submit.py` (`check_text`, `check_address`). Reviewed by DEV-Security.
 
 **Size with W0RLI (since 2.127.42):** SP/SB carries no size. PoPT takes the length of the received text.
 Before this fix the mail was dropped after `OK`. Code: `bbs/bbs_fwd_connection.py` (`_parse_msg`).
@@ -219,6 +290,42 @@ MD2BBS <- MD1BBS   <SID of the caller> <answer from <password>>
 MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer is wrong; disconnect
 ```
 
+### 3.6 Passive forward (stage 1)
+
+- **What it is:** PoPT listens to an FBB forward session between two other stations on a shared channel and takes
+  complete mails for itself. It gets only copies of heard frames. It builds no connection, uses no port and
+  **never sends a frame**.
+- **When it is used:** only with `passive_fwd` on (default off) and only for sessions whose two ends are both in
+  `passive_fwd_calls` (base callsigns, default empty). Never for own callsigns.
+- **Where:** only on KISS ports and on the AXIP port of PoPT's own MCast server, because these are shared media.
+  Other AXIP ports and Telnet are point to point and are not heard.
+- **Only what was heard without a gap:**
+  - N(S) must come in order; repeats are dropped.
+  - N(R) of the other side must not confirm a frame PoPT never heard.
+  - After a gap the rest of the block is dropped. PoPT starts again at the next proposal block or `FF`/`FQ` of
+    the other side.
+  - Binary mails (FA) need the block checksum. With B1/B2 (in both SIDs) also the CRC16 of the compressed data.
+- **Only mails for this box:**
+  - private mail to the own BBS, to local distributors and to local users;
+  - bulletins as in the regular forward (reject table);
+  - a bulletin the receiving station refused with `FS` (reject) is not taken.
+  - Passive mails create no routes and no user DB entries.
+- **Holding:**
+  - Only B1/B2 mails with a passed CRC16 go on by themselves.
+  - Everything else (FB text, plain B), bulletins included, is held until the sysop releases it. A damaged mail
+    must never spread.
+  - Private mail is held by default (`passive_fwd_hold_p`, default on), because AX.25 senders can be forged.
+- **Later regular forward:** if a partner offers the mail later, PoPT answers `-`, because the BID is known.
+- **Load:** port threads only copy frames into a bounded queue. The work is done in the BBS cycle (every 2 s).
+- **Not yet:** the plain ASCII/MBL forward without FBB proposals (stage 1b).
+- Code: `bbs/bbs_passive_fwd.py`, hook `PoPTCore.add_monitor_listener`; config in `cfg/default_config.py`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `passive_fwd` | `False` | main switch; a config import never switches it on |
+| `passive_fwd_calls` | `[]` | listed stations (base callsigns); both ends of a session must be listed |
+| `passive_fwd_hold_p` | `True` | hold private mail taken passively until the sysop releases it |
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are
@@ -234,6 +341,11 @@ not part of this specification; they change.
 - **Abort:** error line of the peer, `FS` with an offset without B1, or no data for `t_o_dead_conn` → the
   connection is ended.
 - **W0RLI/MBL:** `SP`/`SB` → `OK`/`NO` → text up to `^Z` → prompt.
+- **Passive forward (section 3.6):** no session of its own. Per heard session: following (frames in order) →
+  gap (rest of the block dropped) → in step again at the next proposal block or `FF`/`FQ`. A heard session
+  without frames for 10 min is dropped.
+- `FWDINFO STATUS` (section 2.7) shows a coarse state per partner: idle, wait, off, conn, nego, send, recv, done,
+  error, blocked.
 
 ## 5. Errors and timeouts
 
@@ -249,6 +361,11 @@ not part of this specification; they change.
 | S&F password wrong or missing | `_fwd_pw_challenge` | `*** pw failure`, disconnect | – |
 | S&F procedure set, no password stored | `sf_pw_cfg` | forward refused | – |
 | mail cannot be stored | on receive | raw text kept in `data/bbs/rx_error/`, private mail to the sysop | – |
+| no `bbs_bid` table in the DB layer | `OwnBids.available` | old decimal BID form | – |
+| passive: gap in N(S)/N(R) | `bbs_passive_fwd` | rest of the block dropped, counted and logged, no sysop mail | – |
+| passive: checksum or CRC16 wrong, mail incomplete | `bbs_passive_fwd` | mail dropped, counted and logged | – |
+| passive: queue or buffer full | `bbs_passive_fwd` | frames or the heard mail dropped, counted and logged | queue 500 frames, 4 sessions per port, 2 MB buffered |
+| passive: heard session silent | `bbs_passive_fwd` | session dropped | 10 min |
 
 - Timers: `bbs/bbs_fwd_connection.py` (`_check_conn_timeout`).
 - Mails after an abort or a refusal:
@@ -269,7 +386,13 @@ not part of this specification; they change.
 - BAYCOM does not protect against eavesdropping: the positions asked and the answer travel in clear text and can
   be collected. On amateur radio nothing is encrypted.
 - Defaults off: forward to partners only after the sysop registers them, binary forward per partner, `fwd_in_l4`,
-  `sf_pw_type`, sending the MAIL beacon.
+  `sf_pw_type`, sending the MAIL beacon, the passive forward.
+- Passive forward: never sends; only listed pairs; private mail held by default, because AX.25 senders can be
+  forged; text mails and plain B held always; no routes and no user DB entries from passive mails. A config import
+  never switches `passive_fwd` on (`cfg/cfg_transfer.py`, `IMPORT_NEVER_SWITCHED_ON`).
+- Stored mails contain no end-of-mail mark, and addresses are checked before they reach a forward line
+  (section 3.4).
+- `FWDINFO STATUS` shows error reasons, held mails and events only to the sysop.
 
 ## 7. Versions
 
@@ -279,6 +402,7 @@ There is no version field of its own; the SID carries the PoPT version.
 |---|---|---|---|
 | – | 2.127.42 | /EX protection; size with W0RLI | earlier PoPTBOX, FBB |
 | – | feature/bbs-rework (planned round 26) | first contact of a foreign BBS (refusal also from the language menu); DNS limit for old AXIP addresses; MAIL beacon | as above |
+| – | feature/bbs-rework ea55d6f6 (rounds 37/38) | new form of own BIDs (base 36, 12 characters); passive forward stage 1; `FWDINFO STATUS`; MAIL beacon date and time in UTC; no end-of-mail mark in stored mails, address check | FBB, OpenBCM and BayBox take the new BID unchanged (not yet tested against a real peer); old decimal BIDs stay valid |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 
@@ -288,8 +412,8 @@ There is no version field of its own; the SID carries the PoPT version.
 
 | Peer | FBB text | FBB binary | W0RLI | S&F password |
 |---|---|---|---|---|
-| LinFBB 7.0.x | tested | fixed and confirmed in the test network; off per partner by default (see below) | tested (with the size fix) | not tested |
-| OpenBCM | unit test (pattern from a recording) | unit test | unit test | unit test (rebuilt) |
+| LinFBB 7.0.15 | tested | fixed and confirmed in one test in the test network; off per partner by default (see below) | tested (with the size fix) | not tested |
+| OpenBCM 1.13 | unit test (pattern from a recording) | unit test | unit test | unit test (rebuilt); login challenge format taken from a real OpenBCM |
 | XRouter / BPQ | – | – | unit test (rebuilt) | not tested |
 | TNN | no box (node only) | – | – | – |
 | PoPT ↔ PoPT | unit test | unit test | unit test | unit test |
@@ -298,10 +422,36 @@ There is no version field of its own; the SID carries the PoPT version.
   about 2 kB arrived silently corrupted. Fixed (commit 1cb21888) and confirmed in the test network. The
   per-partner default `bin_mode` stays off until the user changes it after further tests.
 - W0RLI was tested against LinFBB with the FBB-side forward mode set to W0RLI.
-- Refusal of a non-partner BBS: tested against LinFBB; the L4 case and the first-contact case only as unit test.
+- Refusal of a non-partner BBS: tested against LinFBB, also on first contact; the L4 case only as unit test.
 - The S&F password follows the OpenBCM form (rebuilt, unit test). Not tested against a real OpenBCM, XRouter or
   BPQ.
 - TNN is a node, not a mailbox; this protocol does not apply to it.
+
+**Tested peers** (all in the test network of DEV-TestBBS, nodes TEST01–03):
+
+| Peer | What | Date, PoPT code | Result |
+|---|---|---|---|
+| LinFBB 7.0.15 (MD1BBS, MD2BBS, MD3BBS) | FBB forward both ways, private mail and bulletins | 2026-12-21, abc8e6fa (round 27) | ok; duplicates answered `-`, no offer back to the origin |
+| LinFBB 7.0.15 | `FF`/`FQ`: end without waiting | 2026-12-21, f2797b05 (round 31) | ok; "both empty" could not be produced; "PoPT calls FBB" as its own setup not covered |
+| LinFBB 7.0.15 (SID without `F`) | W0RLI with SP/OK/text/^Z | 2026-12-20, d905c778 | ok |
+| LinFBB 7.0.15 | refusal of a foreign BBS (not a partner), first contact | 2026-12-21, 441212b4 / 8be26e5b | ok |
+| LinFBB 7.0.15 ↔ OpenBCM 1.13 | passive forward with B1, PoPT listening (section 3.6) | 2026-12-21, 2313ec90 (round 37) | ok, see below |
+| LinFBB 7.0.15 | MAIL beacon both ways (section 8.2) | 2026-12-21, 2313ec90 (round 37) | ok with 2 findings (UTC fixed, sysop mail open) |
+| OpenBCM 1.13 (MD3BCM) | MD2/MD5 login challenge (format) | 2026-12-20 | format taken over; not tested as a forward partner of PoPT |
+| XRouter / BPQ | W0RLI | – | unit test only |
+
+- Passive forward test: LinFBB and OpenBCM forwarded with B1 on a shared KISS channel (TEST03), PoPT listened.
+  All results ok:
+  - bulletin B1 with CRC taken and not held;
+  - bulletin refused by OpenBCM not taken;
+  - private mail to the own BBS taken and held;
+  - private mail for another station not taken;
+  - 0 frames sent by PoPT during the session;
+  - afterwards a regular forward FBB → PoPT answered `-` for the passively taken bulletin.
+  - The variant over MCast was not run.
+- **Not tested against a real peer:** the new BID form (section 2.6); the S&F password against OpenBCM, XRouter and
+  BPQ; the FBB binary forward after the window fix beyond a single test. `bin_mode` stays off per partner by
+  default.
 
 ### 8.2 MAIL beacon (compatibility, planned from 2.128)
 
@@ -309,6 +459,12 @@ There is no version field of its own; the SID carries the PoPT version.
   off by default, interval at least 10 min.
   - Content: callsigns with an unread private mail younger than 7 days. The text is cut into frames of PacLen.
   - Without new mail nothing is sent.
+  - `$d` (day-month) and `$T` (hh:mm) are in **UTC**, as in the FBB beacon and in the R: lines. Before round 37
+    PoPT wrote local time (test finding, fixed in round 37).
+  - Further variables as with FBB: `$W` line end; `%O` sysop callsign, `%R` BBS address with hierarchy, `%%` a
+    `%`. Unknown `$x` and `%x` stay in the text as they are.
+  - DX mode (PRIO 53): no beacon on ports in DX mode. The interval goes on; nothing is sent afterwards for the
+    missed beacons.
 - **Receiving** foreign beacons to `MAIL` or `MAILS` (FBB, OpenBCM):
   - A note "New mail for <call> at <box>" for own callsigns.
   - By default only from forward partners and from an own list.
@@ -329,8 +485,15 @@ There is no version field of its own; the SID carries the PoPT version.
 | `mail_beacon_fwd_delay` | `[60, 600]` s | 0–3600 s | random delay of a forward started by a partner beacon |
 | `fwd_bbs_cfg.<call>.fwd_on_beacon` | `False` | – | start a forward when this partner's beacon lists us |
 
-- Code: `bbs/bbs_mail_beacon.py`, `bbs/bbs_main.py` (`_mail_beacon_task`, `on_ui_frame`, `_on_mail_beacon`).
-- Not tested against a real FBB; a test is requested.
+- Code: `bbs/bbs_mail_beacon.py` (`render`), `bbs/bbs_main.py` (`_mail_beacon_task`, `on_ui_frame`,
+  `_on_mail_beacon`).
+- Tested against LinFBB 7.0.15 on the same KISS channel (2026-12-21, round 37):
+  - FBB beacon → PoPT: the note "New mail for … at …" came exactly once despite repeats; a forward was planned and
+    started after 64 s (window 60–90 s). ok.
+  - PoPT beacon to `MAIL` every 10 min. FBB does not evaluate it; this is expected.
+  - The UTC fix is checked only by unit test since then.
+- Open (decision pending): the automatic system message to the own sysop ("new user login") counts as an unread
+  private mail, so the beacon names the sysop.
 
 ## 9. Examples
 
@@ -362,6 +525,34 @@ MD2BBS <- MD1BBS   SB ALL @ MD2BBS.#MUS.DEU.EU < MD3ABC $34_MD1BBS
 MD2BBS -> MD1BBS   OK
 MD2BBS <- MD1BBS   <subject> CR <text> CR ^Z CR           ; PoPT takes the size from the text
 MD2BBS -> MD1BBS   >
+```
+
+Own BID of MD4BBS (PoPT) in a proposal, new form next to an old decimal one:
+
+```
+MD4BBS -> MD1BBS   FB P MD4ABC MD1BBS MD3XYZ A0001KMD4BBS 240   ; new form: base 36 counter + call, 12 characters
+MD4BBS -> MD1BBS   FB B MD4ABC EU ALL 000123MD4BBS 300          ; old decimal form, still valid
+```
+
+Passive forward, MD4BBS (PoPT) hears MD1BBS and MD3BBS on a shared KISS channel; both are in `passive_fwd_calls`:
+
+```
+MD1BBS -> MD3BBS   FA B MD5ABC EU ALL 56_MD1BBS 812           ; heard; B1 in both SIDs; bulletin for us
+MD1BBS -> MD3BBS   F> <checksum>
+MD3BBS -> MD1BBS   FS +                                       ; MD4BBS sends nothing
+MD1BBS -> MD3BBS   <compressed mail, blocks with checksum>    ; heard without a gap, CRC16 ok -> taken
+later:
+MD1BBS -> MD4BBS   FA B MD5ABC EU ALL 56_MD1BBS 812           ; regular forward
+MD4BBS -> MD1BBS   FS -                                       ; BID known from the passive forward
+```
+
+`FWDINFO STATUS` as sysop (user view: no `hold`, no reason, no events):
+
+```
+BBS MD4BBS.#MUS.DEU.EU  FWD on  new 3  hold 1  Q 4                        14:05
+Partner  Port State          Q PN/BL  Last          Next      Err
+MD1BBS   P1   >> send        1/2      running       -         0
+MD3BBS   P2   -- idle        0/1      13:40 fail    14:10     2 <reason>
 ```
 
 ## 10. References

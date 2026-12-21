@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | compatibility notes (foreign protocols) – draft, content DEV-Direwolf (DIREWOLF>DOKU-2/-3), text DEV-Doku; codec part reviewed by DEV-TNC (TNC>DOKU-6) |
-| Version | KISS (1987) with SMACK 1.0 and KISS-FCS as options; Dire Wolf KISS TCP / AGW interface as documented by Dire Wolf – document 2026-12-21 (round 27; Dire Wolf measurements, `KISSPORT 0` and start order: VER 2.127.55) |
+| Status | compatibility notes (foreign protocols) – draft, content DEV-Direwolf (DIREWOLF>DOKU-2/-3), text DEV-Doku; codec part reviewed by DEV-TNC (TNC>DOKU-6); device additions K7–K11 content DEV-TNC (TNC>DOKU-7/-9) |
+| Version | KISS (1987) with SMACK 1.0 and KISS-FCS as options; Dire Wolf KISS TCP / AGW interface as documented by Dire Wolf – document 2026-12-21 (round 27; Dire Wolf measurements, `KISSPORT 0` and start order: VER 2.127.55); device additions K7–K11: 2026-12-22, VER 2.127.55 |
 | Owner | KISS codec and drivers: DEV-TNC / DEV-AX25; Dire Wolf management: DEV-Direwolf |
-| Code | `ax25/ax25_l2/ax25Kiss.py` (codec, parameter frames, SMACK, FCS), `ax25/ax25_ports/ax25Port_KISS.py` (`KissTCP`, `KISSSerial`), `ax25/ax25_ports/ax25Port_MultiCH_TNC.py` (several channels), `core/ext_process/direwolf.py`, `core/ext_process/direwolf_conf.py`, `core/ext_process/port_link.py`, `core/ext_process/port_relink.py` |
+| Code | `ax25/ax25_l2/ax25Kiss.py` (codec, parameter frames, SMACK, FCS), `ax25/ax25_ports/ax25Port_KISS.py` (`KissTCP`, `KISSSerial`), `ax25/ax25_ports/ax25Port_MultiCH_TNC.py` (several channels), `core/ext_process/direwolf.py`, `core/ext_process/direwolf_conf.py`, `core/ext_process/port_link.py`, `core/ext_process/port_relink.py`, `ax25/ax25_ports/device_reopen.py` and `ax25/ax25_ports/ax25Port.py` (device restart), `cfg/default_config.py` (`PORT_TYPE_DEFAULTS`) |
 | Layer | below AX.25 L2: byte stream (TCP or serial line) between PoPT and a TNC/modem |
-| Tests | `tests/test_ax25_kiss_characterization.py`, `tests/test_ax25_kiss_stream_rx.py`, `tests/test_ax25_portgroup_kisstcp.py`, `tests/test_ext_process_dw_kiss.py`, `tests/test_direwolf_conf.py`, `tests/test_ext_process_relink.py` |
+| Tests | `tests/test_ax25_kiss_characterization.py`, `tests/test_ax25_kiss_stream_rx.py`, `tests/test_ax25_portgroup_kisstcp.py`, `tests/test_ext_process_dw_kiss.py`, `tests/test_direwolf_conf.py`, `tests/test_ext_process_relink.py`, `tests/test_device_reconnect_g1.py`, `tests/test_dev_start_reconnect_u2c.py`, `tests/test_serial_lines_g2.py`, `tests/test_port_type_defaults_u2c.py` |
 
 > **Tests and measurements.** The unit tests never start Dire Wolf. They use a fake program
 > (`tests/ext_process_fake.py --kiss`) and a KISS server inside the test process. In addition DEV-Direwolf
@@ -24,6 +24,7 @@
 | Dire Wolf, KISS TCP, started outside PoPT (own conf) | 1.7 | 2026-12-21 | ok, with the client place limit (D10) |
 | Dire Wolf | 1.6 | – | not tested |
 | Dire Wolf with several channels on one instance | – | – | not tested (code only) |
+| TNC with KISS firmware on a serial line (K8–K11) | – | 2026-12-22 | tested with byte-exact fakes only; not yet confirmed on real hardware |
 
 ## Kurzfassung (Deutsch)
 
@@ -38,8 +39,11 @@ PoPT folgt KISS. Die Abweichungen und Zusätze stehen in Abschnitt 3:
 * Bei einem von PoPT verwalteten Dire Wolf erzeugt PoPT auf Wunsch die `direwolf.conf`: ein Kanal, AGW aus,
   Zeitwerte aus den KISS-Einstellungen des Ports.
 * Der Port folgt der Instanz, wenn sie neu startet.
+* Fehlt das Gerät oder bricht es weg, öffnet PoPT es immer wieder mit wachsender Pause (K8, K9).
+* Am seriellen TNC setzt PoPT DTR, RTS und XON/XOFF nur auf Wunsch (K10, unter macOS immer).
+* Erkennung und Auto-KISS eines echten TNC stehen in `foreign_protocols_tnc_host.md` (K11).
 
-Dire Wolf selbst wurde noch nicht gemessen, nur ein Fake.
+Gemessen ist Dire Wolf 1.7 (von Hand, 21.12.2026); Dire Wolf 1.6 ist nicht getestet. Die Unit-Tests nutzen einen Fake.
 
 ## 1. KISS framing (own words)
 
@@ -101,9 +105,11 @@ Example (channel 0, TXDELAY 30 = 300 ms): `C0 01 1E C0`. Example (channel 1, dat
 | K4 | KISS-FCS | `off` (default, as Dire Wolf), `on`, `auto` (detects matching CRCs). The key is not in the default port config yet, so it cannot be set. | `parm_kiss_fcs_mode` (`off`) | `ax25Kiss.py` |
 | K5 | Several channels of one TNC | One PoPT port per channel: a master port owns the device, slave ports use its connection and their own channel nibble. | `parm_kiss_multi_ch`, `parm_kiss_multi_master`, `parm_kiss_channel` | `ax25Port_MultiCH_TNC.py` |
 | K6 | Frames of a foreign channel | A frame for a channel no PoPT port uses no longer changes the channel PoPT sends its parameters to. Such frames, undecodable frames (command byte ≥ 0x80 without SMACK) and unknown frames are logged once per minute per port and reason as WARNING with their length; the raw frame appears only shortened at DEBUG. Round 27. | – | `ax25Kiss.py` |
-| K7 | Start and end commands | Optional init/end byte strings (e.g. a TNC2 KISS-on sequence); never needed for Dire Wolf. Dire Wolf 1.7 answers the init with a command-line reply that PoPT drops as non-KISS (only a log line, measured). From VER 2.127.55 new KISS TCP ports are created with the init off; saved ports keep their setting. | `parm_kiss_send_init/close` (KISS TCP, new ports: off), `parm_kiss_init_cmd/end_cmd` | `ax25Kiss.py`, `cfg/default_config.py` `PORT_TYPE_DEFAULTS` |
-| K8 | Device lost (TCP end, USB unplugged) | From round 28: PoPT reopens the device itself, backoff 1-2-5-10-30 s. | `parm_dev_reconnect` (on), `parm_dev_backoff_max` (30) | port drivers |
+| K7 | Start and end commands | Optional init/end byte strings; default init `1B 40 4B 0D` (ESC @K CR, TF KISS on), default end `C0 FF C0`. Never needed for Dire Wolf; on Dire Wolf and sound modems the init bytes arrive as garbage before the first frame. Dire Wolf 1.7 answers the init with a command-line reply that PoPT drops as non-KISS (only a log line, measured). From VER 2.127.55 new KISS TCP ports are created with the init off; saved ports keep their setting. The default applies when the type KISS TCP is chosen for a new port; all other port types keep init on. | `parm_kiss_send_init/close` (KISS TCP, new ports: off), `parm_kiss_init_cmd/end_cmd` | `ax25Kiss.py`, `cfg/default_config.py` `PORT_TYPE_DEFAULTS` |
+| K8 | Device lost (TCP end, USB unplugged) | From round 28: PoPT reopens the device itself. Applies to all device ports: KISS TCP, KISS serial, Direwolf, AGWPE TCP, AX25-Kernel, AXIP. Backoff 1, 2, 5, 10, 30 s, capped by `parm_dev_backoff_max`; the number of attempts is unlimited. The port counts as "reconnecting", not as failed; the port settings show the attempt number. Existing links stay. Frames to send during the pause are dropped, no backlog is sent later (AX.25 L2 repeats itself). After a loss nothing is written to the dead line (no KISS end command). Multi-channel slaves follow their master. Port loop errors: 100 unexpected errors in a row over at least 10 s count as a device loss; a new failure within 300 s starts the backoff one step further on. With `parm_dev_reconnect` off the port ends as failed (`DEVICE_FAILED`). Log: one line per state change (lost, back); in between "device still not reachable (n attempts)" at most once per hour. | `parm_dev_reconnect` (on), `parm_dev_backoff_max` (30) | port drivers |
 | K9 | Device missing at start | From VER 2.127.55: if the first open fails and K8 is on, the port starts as "lost" and goes into the same backoff. While the device is missing nothing is sent; queued UI, digi and RX-echo frames are dropped, so nothing piles up. Log: one WARNING "device lost (start …)", later "device back", no ERROR. Before 2.127.55 such a port stayed off until restarted by hand. Channel ports of a multi-channel master follow as soon as the master has its device. | `parm_dev_reconnect` (on) | `device_reopen.py` `_start_failed`, `core/port_manager.py` |
+| K10 | Serial lines (KISS serial) | Stored DTR, RTS and XON/XOFF. On macOS PoPT always sets them (as before). On other systems only with `parm_serial_apply_lines`; otherwise the pyserial defaults apply, as before. They are set after every open (also after a restart, K8) and before the power-on banner is read. Log: one INFO line "Serial lines: DTR 1, RTS 1, XON/XOFF 0". | `parm_serial_dtr` (on), `parm_serial_rts` (on), `parm_serial_xonxoff` (off), `parm_serial_apply_lines` (off) | `ax25Port_KISS.py` `KISSSerial._apply_serial_lines` |
+| K11 | Real TNC on a serial port | Optional probe of mode and firmware after the banner read and before the KISS start commands, optional switch to KISS. Details, bytes and limits: `foreign_protocols_tnc_host.md`. Not on the port type AX25-Kernel (the kernel speaks KISS to the TNC, see `foreign_protocols_ax25_kernel.md`). | `parm_tnc_probe`, `parm_tnc_probe_kiss_exit`, `parm_tnc_auto_kiss`, `parm_tnc_store_ok` (all off) | `tnc_probe.py`, `ax25Port_KISS.py` |
 
 ### Dire Wolf managed by PoPT ("Direwolf port")
 
@@ -135,3 +141,4 @@ Example (channel 0, TXDELAY 30 = 300 ms): `C0 01 1E C0`. Example (channel 1, dat
 * KISS parameters: Dire Wolf confirms nothing; PoPT only sees that it can send. Not checkable.
 * Frames over 4096 bytes: the length limit applies per received chunk; memory stays bounded.
 * A half-open connection (process hangs) is not detectable (D10).
+* K8–K11 at a real serial TNC: only byte-exact fakes so far.

@@ -22,6 +22,8 @@ owners: `INDEX.md`.
 | `foreign_protocols_ax25.md` | AX.25 link layer: deliberate deviations (SABME with EAX.25 off, link reset, XID), EAX.25 (modulo 128), XID, SREJ and DAMA slave/master |
 | `foreign_protocols_kiss.md` | KISS, SMACK, KISS-FCS, KISS over TCP and Dire Wolf managed by PoPT |
 | `foreign_protocols_6pack.md` | 6PACK PC–TNC protocol: checksum forms, synchronisation, channel access by PoPT |
+| `foreign_protocols_tnc_host.md` | real TNC: detection, auto-KISS with consent, terminal window (no host-mode client) |
+| `foreign_protocols_ax25_kernel.md` | Linux kernel AX.25 port: sockets, rights, interface call |
 | `foreign_protocols_axip_agwpe.md` | AXIP (AXUDP over IPv4) and the AGWPE TCP interface (raw frames) |
 | `foreign_protocols_telegram.md` | Telegram Bot API for notifications (sendMessage, getUpdates) |
 | `foreign_protocols_netrom.md` | NET/ROM family: NET/ROM L3/L4, N+ (L3RTT), INP3, NRR, FlexNet, IP over NET/ROM |
