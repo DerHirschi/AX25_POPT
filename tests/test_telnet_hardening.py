@@ -242,6 +242,37 @@ class TestServerErrors(_ServerCase):
         self.assert_alive_and_serving()
 
 
+class TestServerStop(_ServerCase):
+    def test_stop_with_clients_that_do_not_read(self):
+        """ Clients with a full TCP window: stop() ends within its join, the port can listen again. """
+        self.start(max_sessions=20, max_per_ip=20)
+        clients = []
+        for _ in range(12):
+            sock = socket.create_connection(self.server.local_addr, timeout=2)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)
+            clients.append(sock)
+        deadline = time.time() + 5
+        while len(self.server._sessions) < 12 and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(len(self.server._sessions), 12)
+        for session in list(self.server._sessions.values()):
+            session.take_out = lambda big=b'x' * 4_000_000: big     # more than any socket buffer
+        addr = self.server.local_addr
+        started = time.monotonic()
+        self.server.stop()
+        took = time.monotonic() - started
+        try:
+            self.assertFalse(self.server._thread.is_alive())
+            self.assertLess(took, 2.5)
+            again = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            again.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            again.bind(addr)                                  # listener closed
+            again.close()
+        finally:
+            for sock in clients:
+                sock.close()
+
+
 class TestServerLimits(_ServerCase):
     def test_slowloris_login_timeout(self):
         """ One byte every 0.1 s, never a line end: closed by the login timeout. """

@@ -35,6 +35,8 @@ RESUME_INPUT = 16 * 1024       # ... read again below this
 LISTEN_BACKLOG = 16
 ACCEPT_PAUSE = 1.0             # accept() failed (e.g. EMFILE): stop listening this long, no busy loop
 ACCEPT_LOG_SEC = 60.0          # ... and log it at most once per this time
+SHUTDOWN_SEND_SEC = 0.5        # stop: goodbye to one client at most this long ...
+SHUTDOWN_TOTAL_SEC = 1.5       # ... and to all of them together (inside stop()'s join of 3 s)
 
 LOGIN = 'login'
 ONLINE = 'online'
@@ -341,19 +343,33 @@ class TelnetServer:
                 self._sessions = {key: value for key, value in self._sessions.items() if value is not session}
 
     def _shutdown(self):
-        for session in list(self._sessions.values()):
+        # listener first: a port reinit can bind again at once
+        if self._listen is not None:
             try:
-                session.sock.setblocking(True)
-                session.sock.settimeout(0.5)
-                session.sock.sendall(session.take_out() + encode_output(f'\r{MSG_SHUTDOWN}\r'.encode()))
+                if self._sel is not None:
+                    self._sel.unregister(self._listen)
+            except (KeyError, ValueError, OSError):
+                pass
+            try:
+                self._listen.close()
             except OSError:
                 pass
+        # clients that do not read (full TCP window) cost at most SHUTDOWN_TOTAL_SEC together; before,
+        # 0.5 s each (100 sessions: 50 s) outlived stop() and the port loop (hardening)
+        end = time.monotonic() + SHUTDOWN_TOTAL_SEC
+        for session in list(self._sessions.values()):
+            left = min(SHUTDOWN_SEND_SEC, end - time.monotonic())
+            if left > 0.01:
+                try:
+                    session.sock.setblocking(True)
+                    session.sock.settimeout(left)
+                    session.sock.sendall(session.take_out() + encode_output(f'\r{MSG_SHUTDOWN}\r'.encode()))
+                except OSError:
+                    pass
             self._close(session, 'shutdown', notify_port=False)
         try:
             if self._sel is not None:
                 self._sel.close()
-            if self._listen is not None:
-                self._listen.close()
         except OSError:
             pass
         logger.info(f'Port {self.port_id}: Telnet server stopped')
