@@ -441,6 +441,20 @@ class TestRegisterHttp(unittest.TestCase):
         self.assertEqual(self.login(PW)[0], 401)
         self.assertEqual(self.login(PW2)[0], 200)
 
+    def test_password_change_db_not_writable_503(self):
+        """ R21c NIT: a user DB write error is temporary for the user (503, old password stays), logged. """
+        reg = self.api.registrations
+        box_web('MD1ABC', reg.start('MD1ABC', PW, True, '192.0.2.1')[2])
+        _, cookie, csrf = self.login()
+        with mock.patch.object(reg.accounts, 'write', return_value=False), \
+                self.assertLogs('PoPT', level='ERROR') as logs:
+            status, _, _ = self.req('POST', '/api/password', {'old': PW, 'new': PW2}, cookie, csrf)
+        self.assertEqual(status, 503)
+        self.assertIn('MD1ABC', '\n'.join(logs.output))
+        self.assertNotIn(PW2, '\n'.join(logs.output))
+        self.assertEqual(self.req('GET', '/api/me', cookie=cookie)[0], 200)       # session kept
+        self.assertEqual(self.login(PW)[0], 200)
+
     def test_password_change_needs_login(self):
         cookie, csrf = self.anon()
         self.assertEqual(self.req('POST', '/api/password', {'old': PW, 'new': PW2}, cookie, csrf)[0], 401)

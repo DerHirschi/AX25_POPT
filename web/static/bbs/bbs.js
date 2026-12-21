@@ -161,6 +161,8 @@
         status(pwError(r.data.key));
       } else if (r.status === 401) {
         showLogin();
+      } else if (r.status === 503) {
+        status('Gerade nicht möglich – bitte später noch einmal. Das alte Passwort gilt weiter.');
       } else {
         status('Das hat nicht geklappt.');
       }

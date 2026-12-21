@@ -43,7 +43,7 @@ def _config_web_cfg() -> dict:
     try:
         cfg = getter()
     except Exception as ex:
-        logger.error(f'Web: config section web not readable: {ex}')
+        logger.error(f'Web: config section web not readable: {ex}', exc_info=True)
         return {}
     return cfg if isinstance(cfg, dict) else {}
 
@@ -94,7 +94,7 @@ class WebService:
         try:
             db = get_db()
         except Exception as ex:
-            logger.warning(f'Web: no database for the BBS mailbox: {ex}')
+            logger.warning(f'Web: no database for the BBS mailbox: {ex}', exc_info=True)
             return None
         missing = [q for q in FACADE_QUERIES if not callable(getattr(db, q, None))]
         if db is None or missing:
@@ -149,7 +149,7 @@ class WebService:
             self._install(area, listener)
             problem = listener.start()
         except Exception as ex:
-            logger.error(f'Web {area}: start failed: {ex}')
+            logger.error(f'Web {area}: start failed: {ex}', exc_info=True)
             problem = f'start failed: {ex}'
             listener = None
         if problem:
@@ -176,7 +176,7 @@ class WebService:
         try:
             listener.stop()
         except Exception as ex:
-            logger.error(f'Web {area}: stop failed: {ex}')
+            logger.error(f'Web {area}: stop failed: {ex}', exc_info=True)
         self.problems[area] = 'off'
 
     @staticmethod
@@ -248,7 +248,7 @@ def stop_web():
         try:
             service.stop()
         except Exception as ex:
-            logger.error(f'Web: stop failed: {ex}')
+            logger.error(f'Web: stop failed: {ex}', exc_info=True)
 
 
 def apply_web():

@@ -127,10 +127,9 @@ class BbsApi:
         data = req.json() or {}
         sess = req.session
         err = self.registrations.change_password(sess.user, _field(data, 'old'), _field(data, 'new'), req.ip)
-        if err == 'busy':
+        if err in ('busy', 'error'):
+            # 'error': user DB not writable - temporary for the user, the log has the details (R21c NIT)
             return error_response(503)
-        if err == 'error':
-            return error_response(500)
         if err:
             return json_response({'error': 400, 'key': err}, 400)
         state, enc = sess.data.get('state', STATE_LIMITED), sess.data.get('enc', '')

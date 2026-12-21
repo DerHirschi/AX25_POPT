@@ -31,6 +31,8 @@ import threading
 import time
 from datetime import datetime
 
+from cfg.logger_config import logger
+
 from web.auth import (LoginBackoff, STATE_FULL, STATE_LIMITED, STATE_OFF, base_call, check_web_password,
                       hash_web_password, verify_web_password)
 
@@ -275,6 +277,7 @@ class Registrations:
             self.security.login_fail(ip, call, 'pw_change_old')
             return 'web_pw_old'
         if not self.accounts.write(call, web_pw_hash=new_hash, web_pw_set=_today(self._clock())):
+            logger.error(f'Web: password change of {call} not stored (user DB not writable)')
             return 'error'
         self._changed(call)
         self.security.audit('web_pw_change', call, ip)

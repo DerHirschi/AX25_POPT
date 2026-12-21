@@ -112,7 +112,10 @@ class TestCoreHook(unittest.TestCase):
     def test_never_raises(self):
         def broken():
             raise RuntimeError('config broken')
-        svc = start_web(None, get_cfg=broken, listener_factory=factory)
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            svc = start_web(None, get_cfg=broken, listener_factory=factory)
+        self.assertIn('Web: start failed: config broken', logs.output[0])
+        self.assertTrue(logs.records[0].exc_info)                   # with traceback, not on stderr
         self.assertIs(service.get_web_service(), svc)
         self.assertEqual(svc.listeners, {})
         stop_web()
