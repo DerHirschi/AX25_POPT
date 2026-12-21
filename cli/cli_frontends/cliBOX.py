@@ -9,7 +9,7 @@ from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
 from bbs.bbs_status import format_cli as format_status_cli
 from bbs.bbs_submit import end_of_text, split_address
-from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
+from cfg.constant import BBS_SW_ID, LANG_IND, CLI_TYP_BOX
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
@@ -88,6 +88,7 @@ class BoxCLI(DefaultCLI):
         self._user_login        = None
         self._user_login_done   = False
         self._no_partner_warned = False
+        self._partner_as_user = False           # U1: a forward partner answered with text, not a SID
         self.fwd_pw_check       = None      # S&F password check of an incoming forward (bbs_fwd_pw)
         self._user_login_passed = False     # the BBS password login of this connection was answered right
 
@@ -130,8 +131,10 @@ class BoxCLI(DefaultCLI):
         if self._login_gate():
             return ''
         ret = bbs.bbs_id_flag.decode('ASCII', 'ignore') + '\r'
+        # B2 (DEV-Koordination 22.12., like FBB/OpenBCM): only a configured forward partner or a link marked as
+        # BBS connection is a peer here. The station type in the UserDB (set from mail headers or a first station
+        # ID, never overwritten) decides nothing: a human under such a call gets the user BBS and may send a SID.
         if any((
-                self._user_db_ent.TYP in NO_REMOTE_STATION_TYPE,
                 self._connection.bbs_connection,
                 self._is_fwd_partner(),
         )):
@@ -341,9 +344,18 @@ class BoxCLI(DefaultCLI):
             except Exception as ex:     # the registration must go on; the entry is stored anyway
                 logger.warning(self._logTag + f"UserDB note_local_edit: {ex!r}")
 
+    def _partner_typed_text(self) -> bool:
+        """ The first input of a forward partner is text, not a SID: a human calls under the partner's call """
+        if self._input_has_bbs_sid():
+            return False
+        return bool(bytes(self._raw_input or b'').strip())
+
     def _is_fwd_partner(self) -> bool:
         """ Configured forward partner or running forward: they have no user login here.
-            Partner only with the exact call (SSID) and over the configured way (rights review L7). """
+            Partner only with the exact call (SSID) and over the configured way (rights review L7).
+            Not any more once the partner answered as a human (U1). """
+        if self._partner_as_user and not getattr(self._connection, 'bbs_connection', None):
+            return False
         if getattr(self._connection, 'bbs_connection', None):
             return True
         try:
@@ -558,7 +570,15 @@ class BoxCLI(DefaultCLI):
                 self._no_fwd_warned = True
                 logger.warning(self._logTag + f"_s1: {self._to_call}: no BBS forward on "
                                               f"{type(self._connection).__name__}, serving as normal BOX user")
+        elif is_partner and self._partner_typed_text():
+            # U1 (DEV-Koordination 22.12.): a partner who answers with text instead of a SID is a human: user BBS
+            logger.info(self._logTag + f"_s1: forward partner {self._to_call} sent no SID, serving as BOX user")
+            self._partner_as_user = True
+            self._user_login_done = False       # the user login (if set for this call) applies to a human
+            return self._s0()
         elif is_partner:
+            if not self._input_has_bbs_sid() and not bytes(self._raw_input or b'').strip():
+                return ''                       # an empty line first: still waiting for the SID
             if fwd_start():
                 return ''
             else:
@@ -570,8 +590,7 @@ class BoxCLI(DefaultCLI):
         if hasattr(self.stat_identifier, 'typ'):
             if any((
                 # Disabling Remote CMDs for non Sysop Stations
-                    self.stat_identifier.typ in ['BBS', 'NODE'],
-                    self._user_db_ent.TYP in NO_REMOTE_STATION_TYPE,
+                    self.stat_identifier.typ in ['BBS', 'NODE'],     # what the caller sent, not the UserDB (B2)
             )):
                 return ''
         ########################
