@@ -14,7 +14,8 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from core.routing.config import CHECK_LIMITS
 from fnc.str_fnc import get_strTab
-from gui.routing.common import SortableTree, Tooltip, fmt_age, fmt_clock, fmt_bytes
+from gui.routing.common import SortableTree, param_tip, fmt_age, fmt_clock, fmt_bytes
+from gui.routing.param_tips import check_key
 from gui.gui_classes.row_menu_model import call_from_shown
 from gui.routing.check_model import SWITCHES, LIMITS, LOCK_SWITCHES, LOCK_LIMITS, state_text, state_tag, recheck_text, \
     until_of, verify_due, fmt_until, collect_limits
@@ -46,8 +47,7 @@ class CheckTab(ttk.Frame):
             button = ttk.Checkbutton(sw, text=s(f'rt_check_sw_{key}'), variable=var,
                                      command=lambda k=key: self._switch(k))
             button.pack(anchor='w')
-            if key == 'effect':
-                Tooltip(button, s('rt_check_tip_effect'))
+            param_tip(check_key(key), button)
             self._sw[key] = var
         lim = ttk.LabelFrame(top, text=s('rt_check_limits'), padding=4)
         lim.pack(side=tk.LEFT, fill=tk.Y, padx=6)
@@ -58,11 +58,10 @@ class CheckTab(ttk.Frame):
             row, col = index % half, (index // half) * 2
             label = ttk.Label(lim, text=s(f'rt_check_lim_{key}'))
             label.grid(row=row, column=col, sticky='w', padx=(12 if col else 0, 0))
-            if key == 'recheck_min':
-                Tooltip(label, s('rt_check_tip_recheck_min'))
             var = tk.StringVar(self)
-            ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=7).grid(row=row, column=col + 1,
-                                                                                  sticky='e', padx=(6, 0), pady=1)
+            box = ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=7)
+            box.grid(row=row, column=col + 1, sticky='e', padx=(6, 0), pady=1)
+            param_tip(check_key(key), label, box)
             self._lim[key] = var
         # effective recheck gap from the core snapshot (empty with an older core)
         self._recheck_eff = ttk.Label(lim, text='')
@@ -117,7 +116,7 @@ class CheckTab(ttk.Frame):
             button = ttk.Checkbutton(lock, text=s(f'rt_check_sw_{key}'), variable=var,
                                      command=lambda k=key: self._switch(k))
             button.grid(row=row, column=0, columnspan=3, sticky='w')
-            Tooltip(button, s(f'rt_check_tip_{key}'))
+            param_tip(check_key(key), button)
             self._sw[key] = var
         for index, key in enumerate(LOCK_LIMITS):
             _default, low, high = CHECK_LIMITS[key]
@@ -128,8 +127,7 @@ class CheckTab(ttk.Frame):
             box = ttk.Spinbox(lock, from_=low, to=high, textvariable=var, width=7)
             box.grid(row=row, column=1, sticky='e', padx=(6, 0), pady=1)
             ttk.Label(lock, text=f'{low}…{high}').grid(row=row, column=2, sticky='w', padx=(4, 0))
-            for widget in (label, box):
-                Tooltip(widget, s(f'rt_check_tip_{key}'))
+            param_tip(check_key(key), label, box)
             self._lim[key] = var
         row = len(LOCK_SWITCHES) + len(LOCK_LIMITS)
         ttk.Label(lock, text=s('rt_check_lock_hint'), wraplength=300, justify=tk.LEFT).grid(
