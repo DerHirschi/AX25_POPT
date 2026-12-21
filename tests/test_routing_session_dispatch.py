@@ -220,6 +220,42 @@ class TestOrder(DispatchBase):
         self.assertEqual(bytes(self.c.sessions[-1].rx), b'early\r')
 
 
+class TestCoreTasker(DispatchBase):
+    """DEV-Core 88879b63: popt_handler.wake_routing_task() / core_tasker_running() (getattr)."""
+    def test_wake_on_every_event(self):
+        woken = []
+        self.a.popt = SimpleNamespace(wake_routing_task=lambda: woken.append(1))
+        session = CheckingSession(self.a)
+        self.a.l4.connect(session, 'CCC', 'USER1')
+        self.worker_pump(dispatch=False)
+        self.assertTrue(woken)
+        self.assertEqual(session.calls, [])
+
+    def test_old_core_without_the_helpers(self):
+        self.a.popt = None
+        self.assertTrue(self.a.core_running())
+        self.a._post_session(CheckingSession(self.a), 'connected')      # no wake: no error
+
+    def test_pending_hands_over_without_core(self):
+        """GUI quit: the core loop is gone, the shutdown thread polls l4_shutdown_pending()."""
+        session = CheckingSession(self.a)
+        self.a.l4.connect(session, 'CCC', 'USER1')
+        self.worker_pump(dispatch=False)
+        self.a.popt = SimpleNamespace(core_tasker_running=lambda: True)
+        self.a.l4_shutdown_pending()
+        self.assertEqual(session.calls, [])                 # the core thread will do it
+        self.a.popt = SimpleNamespace(core_tasker_running=lambda: False)
+        self.a.l4_shutdown_pending()
+        self.assertEqual([kind for kind, _f, _t in session.calls], ['connected'])
+
+    def test_stop_hands_over(self):
+        session = CheckingSession(self.a)
+        self.a.l4.connect(session, 'CCC', 'USER1')
+        self.worker_pump(dispatch=False)
+        self.a.stop()
+        self.assertEqual(session.state, 'connected')
+
+
 class TestIncomingGoneBeforeCore(unittest.TestCase):
     def test_no_session_for_a_circuit_that_ended(self):
         eng = SimpleNamespace(db=SimpleNamespace(lock=threading.RLock()), popt=None)

@@ -201,6 +201,8 @@ class RoutingEngine:
         self._q.put(('stop',))
         if self._thread is not None:
             self._thread.join(timeout=2)
+        # L4 events still queued (the GUI core loop may have ended before us): hand them over here
+        self.dispatch_sessions()
         try:
             with read_lock(self.db, 'stop', STOP_WAIT):
                 self.ip.stop()
@@ -1184,6 +1186,24 @@ class RoutingEngine:
     def _post_session(self, session, kind: str, arg=None):
         with self._sess_lock:
             self._sess_events.append((session, kind, arg))
+        # DEV-Core (feature/core 88879b63): next tasker round runs core_task, not up to 0.5 s later
+        wake = getattr(self.popt, 'wake_routing_task', None)
+        if callable(wake):
+            try:
+                wake()
+            except Exception as ex:
+                logger.debug(f'Routing: wake_routing_task failed: {ex}')
+
+    def core_running(self) -> bool:
+        """Any thread: does the core tasker still call core_task? (DEV-Core
+        popt_handler.core_tasker_running(); an older core has none: assume yes.)"""
+        running = getattr(self.popt, 'core_tasker_running', None)
+        if not callable(running):
+            return True
+        try:
+            return bool(running())
+        except Exception:
+            return False
 
     def _session_ended(self, session, reason: str):
         """Worker: the circuit of `session` is gone. It is detached here, at once, so a
@@ -1425,7 +1445,10 @@ class RoutingEngine:
 
     def l4_shutdown_pending(self, port_id=None) -> list:
         """Any thread (splash, status line): one short text per circuit still open, e.g.
-        'L4 MD8USR>MD2NOD'. Waits at most 0.2 s for the routing lock: ['L4 (routing busy)']."""
+        'L4 MD8USR>MD2NOD'. Waits at most 0.2 s for the routing lock: ['L4 (routing busy)'].
+        Without a core tasker (GUI quit) the queued L4 events are handed over here."""
+        if not self.core_running():
+            self.dispatch_sessions()
         try:
             with read_lock(self.db, 'l4_shutdown_pending', 0.2, quiet=True):
                 return [f'L4 {cir.user_call}>{cir.l3node}' for cir in self._shutdown_scope(port_id)]
