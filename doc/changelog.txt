@@ -616,6 +616,9 @@ Neu:
   Alles markieren (mit Tastenkürzeln), in allen Fenstern. Strg+A markiert alles im Feld, in dem der Cursor steht.
   Felder mit eigenem Menü (Hauptfenster, BBS, Einstellungen) behalten es; diese Menüs sperren die Menüleiste
   nicht mehr und stören keine anderen Mausklicks im Fenster.
+- KISS-Ports: neue Einstellung SMACK im KISS-Fenster. „auto“ (ab Werk, wie bisher): PoPT sendet mit CRC, sobald
+  der TNC ein gültiges SMACK-Frame geschickt hat. „on“: PoPT sendet von Anfang an mit CRC und stößt SMACK damit
+  bei einem TNC an, der auf den Rechner wartet. „off“: PoPT sendet nie mit CRC.
 Fixes:
 - AX.25, Funkverhalten geändert: SABM (oder SABME) auf einer bestehenden Verbindung setzt sie jetzt in allen
   Zuständen zurück, nicht nur im Normalzustand (wie AX.25 2.2 und Linux). Bisher bekam die Gegenstelle in den
@@ -630,6 +633,9 @@ Fixes:
 - Sound: Wird PoPT nicht aus seinem Programmordner gestartet, findet es seine Klänge jetzt trotzdem (erst
   data/sound im Arbeitsordner, dann im Programmordner). Fehlt eine Klangdatei, steht die Warnung höchstens
   einmal je Minute und Datei im Log statt bei jedem Klang (z. B. RX-Beep bei jedem Empfang).
+- KISS-Ports: Ein TNC-Parameter (TXD, Persistenz, Slot, Tail, Duplex) außerhalb von 0–255 verhinderte den
+  Portstart; jetzt wird er auf den gültigen Bereich begrenzt und eine Warnung geschrieben. Die Werte 192 und 219
+  gingen unmaskiert zum TNC und kamen dort nicht an; sie werden jetzt nach KISS-Regel maskiert.
 - PRP-Admin (Sicherheit): Die Adresse einer Pipe (TCP-Ziel/-Bind-Adresse oder serielles Gerät) und der Text,
   den die Pipe beim Start sendet, ließen sich aus der Ferne ändern; die Sperre prüfte einen ungenutzten Schlüssel.
   Ebenso offen waren die Einstellungen von TNC2-EMU-Ports (TCP-Adresse, pty, serielles Gerät, Funkport), die
