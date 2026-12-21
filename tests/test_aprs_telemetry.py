@@ -9,7 +9,7 @@ from aprs_fakes import CfgStore, FakeHandler, FakeIS, aprs_cfg_patch, ax25_conf,
 from ax25aprs.aprs_dec import parse_aprs_with_fallback
 from ax25aprs.aprs_mon_filter import pack_type
 from ax25aprs.aprs_telemetry import (MAX_REPORTS_DEFAULT, MAX_STATIONS_DEFAULT, TelemetryStore, apply_definition,
-                                     new_definition, parse_report, telem_limits, update_definition)
+                                     new_definition, parse_base91, parse_report, telem_limits, update_definition)
 
 REPORT = 'T#005,199,000,255,073,123,01101001'
 DEFS = (':MD1TEL-11:PARM.Battery,Btemp,ATemp,Pres,Alt,Camra,Chut,Sun,10m,ATV',
@@ -47,6 +47,34 @@ class TestParse(unittest.TestCase):
         self.assertEqual(pack['format'], 'telemetry')
         self.assertTrue(pack['popt_fallback'])
         self.assertEqual(pack_type(pack), 'telem')
+
+
+
+class TestBase91(unittest.TestCase):
+    """ T3: |ss11223344556677| in the comment of a position (APRS 1.1) """
+
+    def test_values_only_as_sent(self):
+        report = parse_base91('!5130.00N/00730.00E>Test|ss11|')
+        self.assertEqual((report['seq'], report['analog'], report['bits']),
+                         ('7544', [1472.0, None, None, None, None], ''))     # aprslib: [1472, 0, 0, 0, 0]
+        report = parse_base91('|!!!"!#!$!%!&!"|x')
+        self.assertEqual(report['analog'], [1.0, 2.0, 3.0, 4.0, 5.0])
+        self.assertEqual(report['bits'], '10000000')                         # bit 1 = least significant
+        self.assertEqual(parse_base91('|{{{{|')['seq'], str(90 * 91 + 90))
+
+    def test_not_telemetry(self):
+        for text in ('', None, 'Test', '|ss|', '|ss1|', '|ss11223344556677!!|', '|s s1|'):
+            with self.subTest(text=text):
+                self.assertIsNone(parse_base91(text))
+
+    def test_received_with_a_position(self):
+        store = CfgStore(digi=digi_cfg(digi_ports=[0]), igate=igate_cfg(igate_ports=[0]))
+        with aprs_cfg_patch(store):
+            main, _ = make_aprs_main(FakeHandler())
+            main._ais = FakeIS()
+            main.aprs_ax25frame_rx(0, ax25_conf('MD4POS', 'APRS', ['WIDE2-1'], '!5130.00N/00730.00E>Hallo|ss11|'))
+            self.assertEqual([(s['call'], s['seq']) for s in main.telemetry.stations()], [('MD4POS', '7544')])
+            self.assertEqual(main.telemetry.reports('MD4POS')[0]['analog'][:2], [1472.0, None])
 
 
 class TestDefinitions(unittest.TestCase):
@@ -120,6 +148,56 @@ class TestStore(unittest.TestCase):
         self.assertEqual(other.definition('MD1TEL-11')['names'][0], 'Battery')
         self.assertEqual(other.definition('MD8BAD')['eqns'][0], [0.0, 1.0, 0.0])
         other.load_defs(None)
+
+
+
+class TestMonitorModel(unittest.TestCase):
+    """ PRIO 37 T2: the Tk-free model of the monitor tab """
+
+    def setUp(self):
+        from gui.aprs.guiAPRS_Monitor import telem_model
+        self.m = telem_model
+        defn = None
+        for info in DEFS:
+            defn = update_definition(defn, parsed(info), now=1.0)
+        self.defn = defn
+        self.reports = [dict(parse_report('T#1,199,0,,,,01'), time=100.0), dict(parse_report('T#2,,0'), time=200.0),
+                        dict(parse_report('T#3,100,0,,,,10'), time=300.0)]
+
+    def test_series_gaps_and_since(self):
+        series = self.m.channel_series(self.reports, self.defn)
+        self.assertEqual([s[1] for s in series], ['Battery', 'Btemp'])
+        self.assertEqual(series[0][4][1], None)                       # missing value: a gap
+        self.assertAlmostEqual(series[0][4][2], 520.0)
+        self.assertEqual(len(self.m.channel_series(self.reports, self.defn, since=250.0)[0][3]), 1)
+        self.assertEqual(self.m.channel_series([], self.defn), [])
+
+    def test_lines_lamps_rows(self):
+        self.assertEqual(self.m.latest_lines(self.reports, self.defn)[0], 'Battery 520 v/100')
+        self.assertEqual(self.m.bit_lamps(self.reports, self.defn), [('Camra', True, 'Click'), ('Chut', True, 'OPEN')])
+        self.assertEqual(self.m.bit_history(self.reports, self.defn, 0), '○·●')
+        self.assertEqual(self.m.fmt_value(None), '–')
+        self.assertEqual(self.m.fmt_value(-0.0001), '0')
+        stations = [{'call': 'MD1TEL-11', 'title': '', 'seq': '3', 'time': 300.0, 'count': 3, 'port_id': '0',
+                     'source': 'RF', 'defined': False}]
+        (iid, values, tags), = self.m.station_rows(stations, lambda c: self.reports, lambda k: k)
+        self.assertEqual((iid, values[1], values[4], tags), ('MD1TEL-11', 'aprs_tel_no_def', '2+2', ('off',)))
+        self.assertEqual(self.m.period_seconds('x'), 3600.0)
+
+    def test_detail_rows(self):
+        tr = lambda k: k                                              # noqa: E731
+        rows = dict(self.m.detail_rows({'format': 'telemetry', 'from': 'MD1TEL-11', 'telemetry_raw': REPORT},
+                                       lambda c: self.defn, tr))
+        self.assertEqual(rows['Battery'], '1034.8 v/100   (aprs_tel_raw 199)')
+        self.assertIn('○ Camra', rows['aprs_tel_bits'])
+        rows = dict(self.m.detail_rows({'format': 'telemetry', 'from': 'X', 'telemetry_raw': 'T#1,5'},
+                                       lambda c: None, tr))
+        self.assertEqual(rows['A1'], '5')
+        rows = self.m.detail_rows(dict(parsed(DEFS[0]), format='telemetry-message'), lambda c: None, tr)
+        self.assertEqual(rows, [('aprs_tel_def_for', 'MD1TEL-11  (PARM)')])
+        self.assertEqual(self.m.detail_rows({'format': 'uncompressed'}, lambda c: None, tr), [])
+        pos = aprslib.parse('MD4POS>APRS:!5130.00N/00730.00E>Hallo|ss11|')
+        self.assertEqual(dict(self.m.detail_rows(pos, lambda c: None, tr))['A1'], '1472')
 
 
 class TestReceive(unittest.TestCase):

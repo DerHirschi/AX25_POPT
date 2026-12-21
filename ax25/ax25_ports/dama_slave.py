@@ -24,6 +24,7 @@ import time
 from collections import deque
 
 from fnc.ax25_fnc import reverse_uid
+from cfg.log_helpers import log_throttled
 
 logger = logging.getLogger(__name__)
 
@@ -262,7 +263,9 @@ class DamaSlavePortMixin:
         try:
             self._dama_rx_frame(dama, ax25_frame)
         except Exception as ex:     # never end the port thread (DEV-AX25 B-0255 review, digi report M1)
-            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA slave RX: {ex!r}")
+            log_throttled(logger, logging.WARNING,
+                          ('dama_s_rx', getattr(self, 'port_id', None), type(ex).__name__),
+                          f"Port {getattr(self, 'port_id', '?')}: DAMA slave RX: {ex!r}")
 
     def _dama_rx_frame(self, dama, ax25_frame):
         try:
@@ -312,7 +315,9 @@ class DamaSlavePortMixin:
         try:
             sent = setter(pers, slot)
         except Exception as ex:
-            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA slave KISS access: {ex!r}")
+            log_throttled(logger, logging.WARNING,
+                          ('dama_s_kiss', getattr(self, 'port_id', None), type(ex).__name__),
+                          f"Port {getattr(self, 'port_id', '?')}: DAMA slave KISS access: {ex!r}")
             sent = False
         self._dama.events.append((self._dama._clock(), 'kiss', '', f'pers {pers} slot {slot}'
                                   + ('' if sent else ' (not sent)')))

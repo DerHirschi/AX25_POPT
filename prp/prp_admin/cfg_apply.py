@@ -10,6 +10,7 @@ copy back (the change was lost). Here, per top level key:
   apply_section(): the same hook the local settings call after saving -> APPLY_* + note
 Table and reasons: DEV-PRP/berichte/P2_UEBERNAHME_TABELLE.md.
 """
+import contextlib
 import copy
 import threading
 from collections import OrderedDict
@@ -160,6 +161,25 @@ def live_section(core, top_key: str, cfg):
                 if isinstance(live, dict):
                     return live
     return cfg.get_CFG_by_key(top_key)
+
+
+def section_lock(core, top_key: str):
+    """ -> context manager held over read -> change -> store -> apply hook of a remote SET.
+    mcast_cfg: the MCast server's state lock (ax25Multicast.cfg_lock). Without it a member registering
+    between live_section() and the reinit of the hook was lost (KOORDINATION R27, race). Everything else,
+    and a server without the lock: no lock (contextlib.nullcontext). """
+    if top_key == 'mcast_cfg':
+        server = _service(core, 'get_mcast_server')
+        get_lock = getattr(server, 'cfg_lock', None) if server is not None else None
+        if callable(get_lock):
+            try:
+                lock = get_lock()
+            except Exception as e:      # never block the remote admin
+                logger.warning(f"PRP-Admin: MCast server lock not available ({type(e).__name__})")
+            else:
+                if hasattr(lock, '__enter__') and hasattr(lock, '__exit__'):
+                    return lock
+    return contextlib.nullcontext()
 
 
 def _call_hook(name, fnc, in_thread=False):

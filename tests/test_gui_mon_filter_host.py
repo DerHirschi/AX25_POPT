@@ -1,5 +1,6 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """GUI-79: floating quick filter over the monitor (variant B), status bars on/off and a little smaller."""
+import re
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
@@ -8,6 +9,9 @@ from cfg.default_config import getNew_maniGUI_parm
 from cfg.string_tab import STR_TABLE
 from gui.guiMain import mon_filter_host_model as hm
 from gui.guiMain.mon_filter_model import MonitorFilter
+
+# the %-fields tkinter passes to a bound handler (Misc._subst_format)
+SUBST_FIELDS = tk.Misc._subst_format
 
 
 class TestModel(unittest.TestCase):
@@ -108,13 +112,29 @@ class TestFloatHost(TkCase):
         self.assertIn('MD1*', host._opener_tip._text)
         self.assertEqual(host.bar._calls_var.get(), 'MD1*')
 
+    @staticmethod
+    def _fire(widget, sequence: str):
+        """Run the Python handlers bound to sequence on widget, as Tk would on that key. Key events need the
+        keyboard focus, and real focus needs a shown window: that made the test depend on other tests'
+        windows (segfault on ws, py3.11, FILETRANSFER>GUI-4). So the window stays hidden here."""
+        script = widget.bind(sequence)
+        names = re.findall(r'\[(\S+) %#', script)
+        for name in names:
+            widget.tk.call(name, *[widget._w if field == '%W' else '0' for field in SUBST_FIELDS])
+        return names
+
     def test_escape_closes(self):
         host, _text = self.make({hm.CFG_OPEN: True})
-        self.tk.deiconify()
-        host.bar._calls_ent.focus_force()
+        entry = host.bar._calls_ent
+        host.bar._calls_var.set('MD1*')
+        self.assertTrue(self._fire(entry, '<Escape>'))
+        self.assertEqual(host.bar._calls_var.get(), '')               # the bar's own Escape: back to the shown value
         self.tk.update()
-        host.bar._calls_ent.event_generate('<KeyPress-Escape>', when='now')
+        self.assertFalse(host.is_open)
+        self.assertFalse(host.field.winfo_ismapped())
+        host.open()
         self.tk.update()
+        self.assertTrue(self._fire(host.field, '<Escape>'))
         self.assertFalse(host.is_open)
 
 

@@ -1,0 +1,202 @@
+# Foreign protocols: AX.25 link layer, EAX.25 and DAMA – compatibility and PoPT deviations
+
+| | |
+|---|---|
+| Status | compatibility notes (foreign protocols) – draft; deviations reviewed by DEV-AX25 (AX25>DOKU-3); EAX.25/XID/SREJ and DAMA content DEV-Plan-Protokoll (PLAN-PROTOKOLL>DOKU-5); text DEV-Doku |
+| Version | AX.25 2.0 and 2.2 (1998), DAMA as implemented by TheNetNode – document 2026-12-21 (ai-dev round 26, VER 2.127.43; link reset L2/L3 from round 27) |
+| Owner | DEV-AX25 (L2 state machine); DEV-Plan-Protokoll (EAX.25, DAMA, 6PACK) |
+| Code | `ax25/ax25_l3/ax25_L3_StateTab.py` (`DefaultStat._rx_SABME`, `_rx_SABM`, `_eax_accepted`, `DefaultStat._link_reset`); `ax25/ax25_l3/ax25Connection.py` (`AX25Conn.link_reset_by_peer`, `set_modulo`, sequence counters, `_reseq_store`/`_reseq_drain`, `resend_SREJ`, XID negotiation); `ax25/ax25_l3/eax_config.py` (modes, limits, peer memory, `dama_master_wanted`); `ax25/ax25_l2/ax25_xid.py` (XID codec); `ax25/ax25_l2/ax25dec_enc.py` (2-byte control field, reserved bits); `ax25/ax25_ports/dama_slave.py` (`DamaSlave`, `DamaSlavePortMixin`); `ax25/ax25_ports/dama_master.py` (`DamaMaster`, `DamaMasterPortMixin`, `tx_done`); `ax25/ax25_ports/ax25Port.py` (integration) |
+| Layer | AX.25 link layer (L2), DAMA channel access on the port |
+| Tests | `tests/test_ax25_l2_sabm_reset.py` (reset in all connected states, L2/L3; round 27); `tests/test_ax25_sabme_dm.py` (DM on connection setup with `off`); `tests/test_ax25_l3_state_tab_golden.py` with `tests/ax25_l3_state_tab_golden.json` (all states, including the silent ignore of L1); `tests/test_ax25_eax_config.py`, `tests/test_ax25_eax_l2.py`, `tests/test_ax25_eax_digi.py`, `tests/test_ax25_eax_passive.py`, `tests/test_ax25_xid_l2.py`, `tests/test_eax_port_statistic.py`, `tests/test_eax_prp_mon.py`; `tests/test_ax25_dama_slave.py`, `tests/test_ax25_dama_master.py` |
+
+## Kurzfassung (Deutsch)
+
+AX.25 ist ein fremdes Protokoll (AX.25 2.0 und 2.2);
+PoPT folgt ihm. Hier stehen nur die Stellen, an denen PoPT bewusst anders handelt als die Norm, mit Grund und
+Code-Stelle. Erster Eintrag: Ein SABME auf einer bestehenden Verbindung bei ausgeschaltetem EAX.25 wird still
+ignoriert statt mit DM beantwortet, damit die bestehende Verbindung der Gegenstelle nicht getrennt wird.
+
+EAX.25 (AX.25 2.2 mit Modulo 128) ist je Port in vier Stufen einstellbar; ab Werk nimmt PoPT ein SABME an, ruft
+selbst aber mit SABM. XID handelt PoPT nach eigenen SABME-Verbindungen einmal aus, SREJ beantwortet es nur, sendet
+es aber selbst nicht. DAMA kann PoPT als Slave und als Master, beides ist ab Werk aus; ein Master gilt für PoPT
+erst, wenn er nachweislich mit PoPT gesprochen hat. Gegen TNN, FlexNet, Dire Wolf oder Linux ist nichts davon
+gemessen, nur PoPT gegen PoPT in Simulation.
+
+## 1. Purpose
+
+Collect the deliberate deviations of PoPT from the AX.25 specification (versions 2.0 and 2.2), so that sysops and
+authors of other software know what to expect. The base protocol is foreign and described in its own sources.
+
+## 2. Deviations from AX.25
+
+| # | Situation | AX.25 says | PoPT does | Reason | Code |
+|---|---|---|---|---|---|
+| L1 | SABME received on an **existing** link while `eax_mode` is `off` (also on every DAMA master port) | A station without modulo 128 answers SABME with DM (a 2.0 station with FRMR) | Ignores the SABME silently; the link stays in its state. The peer repeats up to its N2 and then gives up; PoPT notices via T3/N2 | A DM would end the peer's existing connection, which is harsher than staying silent (project decision, 2026-12-21) | `ax25_L3_StateTab.py` `DefaultStat._rx_SABME` (`_eax_accepted`) |
+| L2 | SABM or SABME on an existing link (link reset): unacknowledged I frames | AX.25 2.2 discards them | Queues them again, as Linux does | No data loss for the user after a reset. Side effect: the peer may receive data twice if it already had it before its SABM (the same with Linux) | `ax25Connection.py` `AX25Conn.link_reset_by_peer`, called from `ax25_L3_StateTab.py` `DefaultStat._link_reset` |
+| L3 | Link reset while PoPT itself is busy | AX.25 2.2 clears the busy state | Sends RNR right after the UA | The own receive buffer is still full; the peer must not send yet. RNR is allowed at any time by the specification, so only the order differs | `ax25Connection.py` `AX25Conn.link_reset_by_peer`, called from `ax25_L3_StateTab.py` `DefaultStat._link_reset` |
+| L4 | Own I and S frames on a modulo-128 link | AX.25 2.2 does not use bit 0x40 of the source SSID byte for this | Clears bit 0x40 in the source SSID byte | TNN evaluates this bit per frame (extended-sequence-number note commonly used by TNN); with it cleared, TNN reads PoPT's frames as modulo 128 | `ax25dec_enc.py` (`RBIT_EAX`, reserved bits) |
+| L5 | XID parameter PI 2 (classes of procedures) | The example in the specification shows `00 20` | Sends `21 00`, as Dire Wolf does. PI 3 follows the specification example `86 A8 02` | The `00 20` example is a known misprint (ABM bit missing, bytes swapped) | `ax25_xid.py` |
+| L6 | XID rejected by the peer (FRMR or DM) | Nothing specified beyond falling back to 2.0 values | Keeps the link with 2.0 values and remembers the rejection per callsign; that station gets no further XID | TNN EAX stations answer XID with FRMR. TNN cannot recognise PoPT in advance, so the first XID goes out once | `ax25Connection.py` (XID negotiation), `eax_config.py` (peer memory) |
+| L7 | UA in answer to SABM/SABME | F equals the P bit of the SABM | UA always carries F = 1. **Known, open.** | Practically a SABM almost always has P = 1 | `ax25Connection.py` `AX25Conn.send_UA`, called from `ax25_L3_StateTab.py` |
+| L8 | DAMA master port | – | EAX.25 is always `off` on a DAMA master port | With modulo 128 both reserved bits of the SSID byte would be cleared and the DAMA mark would be lost (see section 4) | `eax_config.py` (`dama_master_wanted`) |
+
+Not a deviation: on connection setup (link free) PoPT answers an SABME with DM when `eax_mode` is `off`, as the
+specification says.
+
+**Link reset (round 27), in detail:** on SABM or SABME on an existing link PoPT resets the link in every connected
+state. It sends UA, sets V(S) and V(R) to 0 and sets the modulus by the frame type (SABM: 8, SABME: 128). Then L2
+and L3 above apply.
+
+## 3. EAX.25 (modulo 128), XID, SREJ
+
+Sources: AX.25 Link Access Protocol 2.2 (1998), sections on SABME, XID, SREJ and link reset; the
+extended-sequence-number note commonly used by TNN; Dire Wolf source (public, read).
+
+### 3.1 What PoPT supports
+
+- **Modulo-128 links.** SABME sets up a link with 7-bit sequence numbers, SABM a link with modulo 8. The control
+  field of I and S frames is then 2 bytes long. The window k can be set up to 63; default 32.
+- **Four modes per port** (`parm_eax_mode`):
+  - `off`: an SABME on connection setup is answered with DM; the peer then falls back to SABM (on an existing
+    link see L1).
+  - `accept` (default): an incoming SABME is accepted. PoPT itself calls with SABM.
+  - `try`: PoPT calls with SABME. On DM, FRMR or no answer it falls back to SABM.
+  - `only`: PoPT calls with SABME only.
+- **Peer memory.** PoPT remembers for 24 h whether a peer understands SABME, so `try` skips the detour next time.
+  The memory is in RAM only (at most 2000 callsigns) and is lost on restart.
+- **Airtime instead of window width.** A burst of I frames on air lasts at most `parm_eax_burst_max_s` seconds.
+  On slow channels PoPT therefore uses fewer than k frames per burst. T1 follows the duration of the burst.
+- **Resequencing, modulo 128 only.** I frames that arrive ahead of the expected one are kept. When the missing
+  frame arrives, PoPT delivers all of them together, so the peer only has to repeat what was really lost. With
+  modulo 8 there is no resequencing, because "old" and "ahead" cannot be told apart safely.
+- **XID.** After the UA on a link PoPT set up itself with SABME, PoPT sends XID once (switch `parm_eax_xid`).
+  Negotiated are window, maximum I field length and N2. PoPT takes N2 at most up to its own port value. PoPT keeps
+  its T1, because it computes T1 itself. PoPT answers an XID from the peer. FRMR, DM or a timeout in answer to XID
+  leave the link up with 2.0 values (see L6).
+- **SREJ.**
+  - With modulo 128 PoPT repeats exactly the requested frame on an incoming SREJ. With P/F = 1 the SREJ also
+    acknowledges up to N(R)−1.
+  - With modulo 8 SREJ is ignored.
+  - PoPT **does not offer SREJ in its XID** and never sends SREJ. On its own gaps it sends REJ; thanks to
+    resequencing the peer still only repeats what was lost.
+- **Digipeater.** An SABME is passed on like an SABM. Everything after the address field stays byte for byte
+  unchanged, so foreign modulo-128 links pass through as well.
+- **Display.** Monitor and MH show SABME and EAX; the port statistics count EAX links.
+
+### 3.2 Configuration keys (port)
+
+| Key | Default | Range / meaning |
+|---|---|---|
+| `parm_eax_mode` | `accept` | `off` / `accept` / `try` / `only` (old values 0–3 are converted) |
+| `parm_eax_maxframe` | 32 | window k with modulo 128, 1–63 |
+| `parm_eax_fallback_tries` | 2 | `try`: SABME attempts before falling back to SABM, 1–20 |
+| `parm_eax_dm_fallback` | on | `try`: DM on SABME → SABM at once |
+| `parm_eax_burst_max_s` | 10.0 s | longest I frame burst on air, from 0.5 s |
+| `parm_eax_xid` | on | own XID after UA on links PoPT set up with SABME |
+
+### 3.3 Compatibility
+
+- **PoPT ↔ PoPT:** tested in simulation with two stations, also with window 32, wrap past 127, losses and
+  fallback to 2.0.
+- **XID bytes:** checked against the specification example (PI 3) and against the Dire Wolf source (read). Not
+  tested against a running peer.
+- **TNN (EAXMODE), Dire Wolf, Linux kernel AX.25, FlexNet:** **not tested.** Planned in the test network.
+
+## 4. DAMA
+
+Sources: there is no formal specification. The reference is the behaviour of TheNetNode (TNN DAMA behaviour,
+public source read). DAMA mark as used by TNN: a master clears bit 0x20 in the SSID byte of the source address.
+
+### 4.1 What PoPT supports
+
+- **Passive detection.** Monitor and MH show frames from DAMA masters (column EAX/DAMA).
+- **Slave** (`parm_dama_slave_mode`):
+  - On a channel PoPT follows a DAMA master: it sends its own frames only when the master polls the link. A poll
+    is a command with P addressed to PoPT; a poll repeated by our own master as digipeater counts as well.
+  - Connection setup (SABM) goes out as usual with CSMA channel access. Beacons go out after a poll.
+  - A heard master becomes **our** master only if all of these hold:
+    1. The master has demonstrably talked to us (UA/DM to us, an I or S frame to us, or a poll). Listening alone
+       is never enough.
+    2. It has sent at least `parm_dama_min_frames` DAMA frames within `parm_dama_window_s`.
+  - If nothing is heard from the master for `parm_dama_lost_s`, PoPT returns to CSMA or to the next master of the
+    list. PoPT switches back to a preferred master only after `parm_dama_back_s` without interruption, so it does
+    not flip back and forth.
+  - Rejected masters are listed with the reason ("heard, not taken: …").
+- **Master** (`parm_dama_master`), procedure as in TNN:
+  - PoPT polls the users of the channel in turn, in order of arrival, one per step. If PoPT has data for a user,
+    it sends that user's I frames with P in the last one; otherwise an RR command with P.
+  - A user's slot ends with its F answer or after `parm_dama_tout_s` of silence.
+  - **Ageing:** users without data are polled less often, 1, 2 … up to `parm_dama_max_prio` seconds. After
+    `parm_dama_idle_after_s` without data in either direction, only every `parm_dama_idle_poll_s`.
+  - **N2:** `parm_dama_n2` polls without answer end the link.
+  - **Several links per station:** a station gets one link per round (`parm_dama_mc_rotation`).
+  - **New links:** every `parm_dama_pause_every_s` the channel stays free briefly so new stations can send their
+    SABM.
+  - **Self-pollers:** users that poll on their own are counted and disconnected if configured
+    (`parm_dama_max_poll_violations`).
+  - **End of transmission:** on 6PACK ports PoPT knows the real end of its own transmission, because the TNC
+    reports it (see `foreign_protocols_6pack.md`). On other ports PoPT estimates it from bytes, baud rate, TXD and
+    tail.
+  - **Statistics:** round time and share of channel time spent on empty polls.
+
+### 4.2 Deliberate deviations
+
+- **Both off by default.** The automatic slave is off, because a foreign "master" could otherwise silence PoPT.
+  The master is off, because it controls every station on the channel; it is meant only when the users of the
+  channel agree.
+- **Protection against overreach (slave).** A master must demonstrably be reachable in both directions. TNN has no
+  such check.
+- **Port groups: not released yet.** Planned is the DAMA state per channel (port group) instead of per port. On
+  group members the slave is not released yet; the diagnostics show the reason ("port group (not checked yet)").
+- **Master and EAX.** On a master port EAX.25 is always off (L8). With modulo 128 the slaves would not recognise
+  the polls as DAMA.
+- **Links via PoPT as digipeater** are polled by the master but not DAMA-marked; they belong to the sender, not to
+  PoPT.
+- **Ageing, idle pause and self-poller counting** follow TNN; the numbers are separate PoPT keys. TNN halves N2 on
+  DAMA ports, PoPT uses the configured value.
+- **A configuration import cannot switch DAMA on.** `parm_dama_master` and `parm_dama_slave_mode` are on the
+  import block list: an import can only switch them off, never on.
+- **Not available yet:** a distance criterion for the slave (later via locator) and a cluster of several masters
+  (sketch only, awaiting approval).
+
+### 4.3 Configuration keys (port)
+
+| Key | Default | Range / meaning |
+|---|---|---|
+| `parm_dama_slave_mode` | `off` | `off` / `fixed` (only masters from the list) / `auto` (the list first, then unknown masters that meet all criteria) |
+| `parm_dama_masters` | empty | callsigns with SSID, the first one is preferred (example `MD1ABC-2`) |
+| `parm_dama_min_frames` | 3 | 1–100 |
+| `parm_dama_window_s` | 60 s | 5–3600 |
+| `parm_dama_lost_s` | 120 s | 10–3600 |
+| `parm_dama_back_s` | 300 s | 0–86400 |
+| `parm_dama_master` | off | master operation |
+| `parm_dama_tout_s` | 1.0 s | silence after a poll (TNN "DAMA-Tout" 100) |
+| `parm_dama_max_prio` | 15 s | longest poll interval for a quiet user |
+| `parm_dama_idle_after_s` / `parm_dama_idle_poll_s` | 600 s / 60 s | idle state |
+| `parm_dama_pause_every_s` | 30 s | free slot for new links (0 = none) |
+| `parm_dama_n2` | 10 | polls without answer until disconnect |
+| `parm_dama_max_poll_violations` | 0 | 0 = count only |
+| `parm_dama_mc_rotation` | on | one link per station and round |
+
+The limits of the master keys are in `dama_master.RANGES`, those of the slave keys in `dama_slave.RANGES`; the
+configuration schema reads them from there.
+
+### 4.4 Compatibility
+
+- **PoPT ↔ PoPT:** tested in simulation, one master with several slaves, also with master loss, digipeater path,
+  self-pollers and end of transmission via 6PACK.
+- **TNN DAMA, FlexNet DAMA:** **not tested.** The behaviour is rebuilt from the TNN source (read). Planned in the
+  test network, on air only after approval by the user.
+
+## 5. Related transports
+
+KISS and Dire Wolf: `foreign_protocols_kiss.md`; 6PACK: `foreign_protocols_6pack.md`; AXIP and AGWPE:
+`foreign_protocols_axip_agwpe.md`.
+
+## 6. References
+
+- AX.25 Link Access Protocol for Amateur Packet Radio, versions 2.0 and 2.2 (1998) (named, not copied).
+- Extended-sequence-number note commonly used by TNN (bit 0x40 in the source SSID byte).
+- Linux AX.25 implementation (behaviour on link reset, named only).
+- Dire Wolf source (public, read): link layer and XID.
+- TheNetNode (TNN) DAMA behaviour (public source, read).

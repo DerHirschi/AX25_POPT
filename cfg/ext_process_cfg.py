@@ -12,6 +12,7 @@ PRP or other remote ways (PLAN_PROTOKOLL §3.5.4).
 import copy
 import math
 
+# direwolf_conf imports only stdlib and cfg.constant (no cycle); schema of 'gen' lives there (R22b NIT)
 from core.ext_process import direwolf_conf as dwc
 from core.ext_process.manager import (RESTART_BACKOFF, RESTART_MAX, RESTART_WINDOW, STOP_TIMEOUT,
                                       check_restart_params)
