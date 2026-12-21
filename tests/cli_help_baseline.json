@@ -968,7 +968,7 @@
     "FT",
     2,
     false,
-    "File transfers (Sysop) [L | I nr | Q | H [n]]"
+    "File transfers (Sysop) [L|I|P|A|W|Q|J|N|H]"
    ],
    [
     "LB",
@@ -2013,7 +2013,7 @@
     "FT",
     2,
     false,
-    "File transfers (Sysop) [L | I nr | Q | H [n]]"
+    "File transfers (Sysop) [L|I|P|A|W|Q|J|N|H]"
    ],
    [
     "CHLIST",
@@ -3126,7 +3126,7 @@
     "FT",
     2,
     false,
-    "File transfers (Sysop) [L | I nr | Q | H [n]]"
+    "File transfers (Sysop) [L|I|P|A|W|Q|J|N|H]"
    ],
    [
     "NODES",
@@ -4102,7 +4102,7 @@
     "FT",
     2,
     false,
-    "File transfers (Sysop) [L | I nr | Q | H [n]]"
+    "File transfers (Sysop) [L|I|P|A|W|Q|J|N|H]"
    ]
   ]
  }

@@ -2,12 +2,26 @@
 @short Dateiübertragungen (Sysop)
 @syntax FT [L]
 @syntax FT I <nr>
+@syntax FT P <nr>
+@syntax FT A <nr> [J|N]
+@syntax FT W <nr> <sekunden>
 @syntax FT Q
+@syntax FT J <nr> [M]
+@syntax FT N <nr> [M]
 @syntax FT H [n]
 FT oder FT L zeigt die Übertragungen aller Kanäle: Nummer, Kanal, Richtung,
 Gegenstelle, Datei, Protokoll, Fortschritt und Zustand.
-FT I <nr> zeigt die Einzelheiten einer Übertragung der letzten Liste. Ist
-sie inzwischen beendet, meldet der Befehl, dass sie nicht mehr aktiv ist.
-FT Q zeigt die offenen Annahme-Rückfragen mit der Restzeit in Sekunden.
+FT I <nr> zeigt die Einzelheiten einer Übertragung der letzten Liste.
+FT P <nr> hält eine Übertragung an oder lässt sie weiterlaufen.
+FT A <nr> fragt nur nach; FT A <nr> J bricht ab, N lässt sie laufen.
+FT W <nr> <sekunden> setzt die Sendepause einer Sendung (0 bis 360).
+Ist eine Übertragung inzwischen beendet, meldet der Befehl, dass sie nicht
+mehr aktiv ist, und ändert nichts.
+FT Q zeigt die offenen Annahme-Rückfragen mit der Restzeit. FT J <nr> nimmt
+Rückfrage nr dieser Liste an, FT N <nr> lehnt sie ab. Mit M wird das
+Rufzeichen zusätzlich dauerhaft erlaubt bzw. gesperrt (nur bei direkter
+Verbindung). FT beantwortet nur Rückfragen, die ohnehin offen sind; antwortet
+niemand rechtzeitig, entscheidet wie bisher die Einstellung für den Betrieb
+ohne GUI.
 FT H zeigt die letzten 10 Verlaufseinträge, FT H <n> die letzten n (bis 30).
 Nur nach dem Sysop-Login (SYS) und mit dem Recht 'file_sysop'.

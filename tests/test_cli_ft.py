@@ -1,7 +1,10 @@
 """CLI command FT (DEV-FileTransfer F5.3): rights (SYS login and file_sysop, fail closed), list, details,
-open questions, history, stale numbers, plain lines of at most 79 characters."""
+open questions, history, stale numbers, plain lines of at most 79 characters, control (P, A, W) and
+answers (J, N, M)."""
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+from ax25.ax25_ft import ft_ask
 
 from cli.cli_commands import cli_cmd_ft as ftc
 from cli_fake import make_cli
@@ -103,7 +106,7 @@ class TestShow(FtCase):
         self.assertIn('bild.jpg', out)
         self.assertIn('MD2XYZ', out)
         self.assertPlain(out)
-        for bad in ('0', '3', 'x'):
+        for bad in ('0', '3', 'x', '\u00b2', '\u0661', '9' * 5000):
             self.assertIn('run FT L first', self.run_ft(c, 'I', bad))
 
     def test_finished_transfer_is_no_longer_active(self):
@@ -147,7 +150,8 @@ class TestShow(FtCase):
 
     def test_usage(self):
         c = self.cli()
-        for words in (('X',), ('L', '1'), ('I',), ('Q', '1'), ('H', 'x'), ('H', '1', '2')):
+        for words in (('X',), ('L', '1'), ('I',), ('Q', '1'), ('H', 'x'), ('H', '1', '2'), ('H', '\u00b2'),
+                      ('H', '9' * 5000)):
             self.assertIn('FT [L] | I nr', self.run_ft(c, *words), words)
 
     def test_german(self):
@@ -155,6 +159,120 @@ class TestShow(FtCase):
         c.set_cli_lang(0)
         self.rows = []
         self.assertIn('Keine laufenden', self.run_ft(c))
+
+
+class TestControl(FtCase):
+    def setUp(self):
+        super().setUp()
+        self.fts = {101: MagicMock(), 102: MagicMock()}
+        p = patch.object(ftc.ft_status, 'find_ft', side_effect=lambda conns, key: self.fts.get(key))
+        p.start()
+        self.addCleanup(p.stop)
+        self.c = self.cli()
+        self.run_ft(self.c, 'L')
+
+    def test_pause(self):
+        out = self.run_ft(self.c, 'P', '1')
+        self.assertIn('Nr 1: pause/resume requested', out)
+        self.fts[101].request_pause.assert_called_once_with()
+        self.rows[0]['can_pause'] = False
+        self.assertIn('not possible in this state', self.run_ft(self.c, 'P', '1'))
+        self.assertEqual(self.fts[101].request_pause.call_count, 1)
+
+    def test_abort_needs_j(self):
+        out = self.run_ft(self.c, 'A', '1')
+        self.assertIn('Really abort Nr 1? Yes: FT A 1 J', out)
+        self.assertIn('karte.png', out)
+        self.assertPlain(out)
+        self.assertIn('nothing changed', self.run_ft(self.c, 'A', '1', 'n'))
+        self.fts[101].request_abort.assert_not_called()
+        self.assertIn('Nr 1: abort requested', self.run_ft(self.c, 'A', '1', 'j'))
+        self.fts[101].request_abort.assert_called_once_with()
+        self.assertIn('FT [L] | I nr', self.run_ft(self.c, 'A', '1', 'X'))
+
+    def test_wait_tx_only_and_range(self):
+        self.assertIn('Nr 1: send pause 30 s requested', self.run_ft(self.c, 'W', '1', '30'))
+        self.fts[101].request_wait.assert_called_once_with(30)
+        self.assertIn('send pause only when sending', self.run_ft(self.c, 'W', '2', '30'))
+        for bad in ('361', '-1', 'x', '\u00b2', '9' * 5000):
+            self.assertIn('0 to 360 s', self.run_ft(self.c, 'W', '1', bad))
+        self.assertEqual(self.fts[101].request_wait.call_count, 1)
+        self.fts[102].request_wait.assert_not_called()
+
+    def test_stale_number_changes_nothing(self):
+        self.rows = [row(102, ch=2, direction='RX')]
+        for words in (('P', '1'), ('A', '1', 'J'), ('W', '1', '5')):
+            self.assertIn('Nr 1 is no longer active', self.run_ft(self.c, *words))
+        self.assertEqual(self.fts[101].method_calls, [])
+        self.rows = [row(101)]
+        del self.fts[101]                          # the row was read, then the transfer ended
+        self.assertIn('Nr 1 is no longer active', self.run_ft(self.c, 'P', '1'))
+
+    def test_without_login_nothing_is_changed(self):
+        c = self.cli(right=False)
+        c._ft_cmds._list_keys = [101]
+        for words in (('P', '1'), ('A', '1', 'J'), ('W', '1', '5')):
+            self.assertIn('file_sysop', self.run_ft(c, *words))
+        self.assertEqual(self.fts[101].method_calls, [])
+
+
+class TestAnswer(unittest.TestCase):
+    """ real ft_ask: the question must still be open; M only on a direct connection; available() untouched """
+    def setUp(self):
+        ft_ask.clear()
+        ft_ask.set_available(True)
+        self.addCleanup(ft_ask.clear)
+        self.addCleanup(ft_ask.set_available, False)
+        p = patch.object(ft_ask, 'remember_call')
+        self.remember = p.start()
+        self.addCleanup(p.stop)
+        self.direct = ft_ask.request('MD2XYZ', True, 'log.txt', 100, 'YAPP', ch_index=3)
+        self.relayed = ft_ask.request('MD3ABC', False, 'b.bin', 100, 'YAPP', ch_index=4)
+        c, _ = make_cli('NODE', sysop=True)
+        c.rights_manager.is_cli_right.return_value = True
+        self.c = c
+
+    def run_ft(self, *words):
+        return FtCase.run_ft(self.c, *words)
+
+    def test_number_of_the_last_q_list(self):
+        self.assertIn('run FT Q first', self.run_ft('J', '1'))
+        self.run_ft('Q')
+        self.assertIn('run FT Q first', self.run_ft('J', '3'))
+        self.assertIsNone(self.direct.decision)
+
+    def test_accept_and_refuse(self):
+        self.run_ft('Q')
+        self.assertIn('Question 1: accepted', self.run_ft('J', '1'))
+        self.assertIs(self.direct.decision, True)
+        self.assertIsNone(self.direct.remember)
+        self.assertIn('Question 1 is no longer open', self.run_ft('N', '1'))
+        self.assertIs(self.direct.decision, True)
+        self.assertIn('Question 2: refused', self.run_ft('N', '2'))
+        self.assertIs(self.relayed.decision, False)
+        self.remember.assert_not_called()
+
+    def test_m_remembers_only_direct_calls(self):
+        self.run_ft('Q')
+        self.assertIn('M only on a direct connection', self.run_ft('J', '2', 'M'))
+        self.assertIsNone(self.relayed.decision)
+        self.assertIn('call blocked for good', self.run_ft('N', '1', 'm'))
+        self.assertIs(self.direct.decision, False)
+        self.assertEqual(self.direct.remember, 'deny')
+        self.remember.assert_called_once_with('MD2XYZ', False)
+
+    def test_bad_syntax(self):
+        self.run_ft('Q')
+        for words in (('J',), ('J', '1', 'X'), ('N', 'x')):
+            out = self.run_ft(*words)
+            self.assertTrue('FT [L] | I nr' in out or 'run FT Q first' in out, words)
+        self.assertIsNone(self.direct.decision)
+
+    def test_cli_does_not_count_as_front_end(self):
+        before = ft_ask.available()
+        self.run_ft('Q')
+        self.run_ft('J', '1')
+        self.assertEqual(ft_ask.available(), before)
 
 
 if __name__ == '__main__':
