@@ -787,6 +787,10 @@ Fixes:
     5 s lang nicht auf „y“, schaltet PoPT die Flusskontrolle für diese Verbindung ab (Warnung im Log).
   - Beim Verbindungsaufbau stehen Version, Portliste und die Werte des AGW-Ports (Baud, TX-Delay, Persistenz …)
     je in einer Logzeile. Bietet der Server den eingestellten AGW-Port nicht an, folgt eine Warnung.
+- Port-Einstellungen, Typ AGWPE-TCP: die AGWPE-Werte sind jetzt einstellbar (Verbindung: „AGW-Port“,
+  „Flusskontrolle (y)“, „Höchstens offen“, mit Erklärung als Tooltip, auch zu DAMA-Master und Flusskontrolle).
+  „Höchstens offen“ ist nur mit Flusskontrolle bearbeitbar. Ab Werk ändert sich nichts. Die Werte stehen auch im
+  Konfigurationsschema (Gruppe AGWPE), mit denselben Grenzen wie im Treiber.
 - Ports KISS-TCP, KISS seriell, AGWPE und AX25-Kernel: Fällt das Gerät aus (TNC/Soundmodem beendet die
   TCP-Verbindung, USB-Adapter gezogen, Schnittstelle weg), öffnet PoPT es selbst wieder. Wartezeit zwischen den
   Versuchen 1, 2, 5, 10, dann 30 s (parm_dev_backoff_max), ohne Begrenzung der Versuche. Abschalten:

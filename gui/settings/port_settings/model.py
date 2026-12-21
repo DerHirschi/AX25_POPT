@@ -21,6 +21,7 @@ from gui.settings.port_settings import tnc2emu_model
 from cfg.constant import KISSDEVICES, MULTI_CH_TNC_DEV, CLI_TYP_NODE
 from gui.settings.port_settings import mesh_model
 from gui.settings.port_settings import direwolf_model
+from gui.settings.port_settings import agw_model
 
 MASTER_PREFIX = 'Multiport(Master-Port): '
 SLAVE_PREFIX = 'Multiport(Slave): '
@@ -131,6 +132,8 @@ def groups_of(choice: str) -> set:
     groups = set(GROUPS[kind_of(choice)])
     if 'kiss' in groups and not kiss_button_enabled(choice):
         groups.discard('kiss')
+    if agw_model.shows(choice):
+        groups.add(agw_model.GROUP)         # PRIO 39 G6: AGW port, flow control
     return groups
 
 
@@ -198,6 +201,7 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         telnet=telnet_form(cfg.get('parm_telnet', {})),
         mesh=mesh_model.mesh_form_of(cfg),
         direwolf=direwolf_model.dw_form_of(cfg),
+        agw=agw_model.form_of(cfg),
         tnc2emu=tnc2emu_model.tnc2emu_form(cfg.get('parm_tnc2emu', {})),
     )
 
@@ -330,6 +334,8 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         new['parm_telnet'] = telnet_cfg
         new.update(FIXED_PORT_PARAMS)
         new['parm_StationCalls'] = [telnet_cfg['station']] if telnet_cfg['station'] else []
+    if agw_model.shows(choice):
+        agw_model.apply_to_cfg(new, form.get('agw', {}), errors)
     if kind in mesh_model.KINDS:
         mesh_model.apply_to_cfg(new, form, errors, kind)
     if kind == direwolf_model.KIND:
