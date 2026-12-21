@@ -6,6 +6,11 @@ Neu:
   Der BPQ-Login (Befehl, Antwortform, Erfolgstext) kommt jetzt aus dem Profil, das Verhalten bleibt gleich.
   Eigene Profile oder Änderungen legt der Sysop in data/userdata/sysprofile/ ab; sie gelten ohne Neustart.
   Format und Regeln: cfg/sysprofile/README.txt.
+- BBS: Eigene BIDs sind jetzt netzweit eindeutig und höchstens 12 Zeichen lang. Neue Form: Zähler zur Basis 36 mit
+  einem Buchstaben vorn, dann das BBS-Rufzeichen (z. B. A0001KMD4BBS). Sie kann nie mit einer alten BID
+  (000123MD4BBS) zusammenfallen. Der Zähler hängt nicht mehr an der Mail-Nummer und wird vor jeder Vergabe gegen
+  alle bekannten BIDs geprüft, eigene wie fremde. Behebt die 13-stelligen BIDs ab Mail 1 000 000. Vorhandene Mails
+  und BIDs bleiben unverändert. Fremde BIDs bleiben bekannt, auch wenn die Mail gelöscht ist.
 - BBS: Statusübersicht. FWDINFO STATUS [ALL|<Rufzeichen>] zeigt je Forward-Partner Zustand, Queue PN/BL, letzten und
   nächsten Forward und Fehler; FWDINFO ohne Parameter bleibt wie bisher. Der Sysop sieht zusätzlich Hold, Fehlergrund
   und die letzten Ereignisse. Für den Seitenrahmen gibt es dieselbe Übersicht mit den Sysop-Aktionen „Forward jetzt“,

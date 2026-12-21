@@ -41,6 +41,7 @@ from bbs.bbs_mail_import import get_mail_import
 from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs.bbs_status import BBSStatus
+from bbs.bbs_bid import OwnBids
 from cfg.cfg_fnc import init_bbs_dir
 from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
@@ -860,7 +861,7 @@ class BBS:
         msg_fm_db = self._db.bbs_get_msg_fm_outTab_by_mid(mid)
         if not msg_fm_db:
             raise ValueError(f'MID {mid} not in the out table')
-        self._db.bbs_insert_msg_fm_fwd(msg_struc=build_msg_header(msg_fm_db, self._own_bbs_address))
+        self._db.bbs_insert_msg_fm_fwd(msg_struc=build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid))
         BBS_LOG.info(self._logTag + f'Local system PN to {call}: {topic[:79]} (MID {mid})')
         return mid
 
@@ -930,7 +931,7 @@ class BBS:
         if not msg_fm_db:
             BBS_LOG.error(log_tag + 'No msg_fm_db')
             return False
-        new_msg = build_msg_header(msg_fm_db, self._own_bbs_address)
+        new_msg = build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid)
 
         bid     = new_msg.get('bid_mid', '')
         msg_typ = new_msg.get('message_type', '')
@@ -1002,7 +1003,7 @@ class BBS:
         if not msg_fm_db:
             BBS_LOG.error(log_tag + 'No msg_fm_db')
             return None
-        new_msg     = build_msg_header(msg_fm_db, self._own_bbs_address)
+        new_msg     = build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid)
 
         bid         = new_msg.get('bid_mid', '')
         msg_typ     = new_msg.get('message_type', '')
@@ -2566,8 +2567,24 @@ class BBS:
     def is_bid_in_db(self, bid_mid: str):
         if not bid_mid:
             return FWD_RESP_ERR
-        ret = self._db.bbs_check_mid_exists(bid_mid)
+        # PRIO 58a: also BIDs of mails no longer stored (BID table: own and foreign)
+        ret = bool(self._db.bbs_check_mid_exists(bid_mid)) or self._bids().known(bid_mid)
         return FWD_RESP_TAB[ret]    # +/-
+
+    # PRIO 58a: own BIDs from the BID table (bbs/bbs_bid.py)
+    def _bids(self) -> OwnBids:
+        bids = getattr(self, '_own_bids', None)
+        call = str((getattr(self, '_pms_cfg', {}) or {}).get('user', '') or '')
+        if bids is None or bids._db is not self._db or bids._call != call.split('-')[0].upper():
+            bids = self._own_bids = OwnBids(self._db, call)
+        return bids
+
+    def _new_own_bid(self, mid) -> str:
+        return self._bids().new_bid(mid)
+
+    def note_rx_bid(self, bid, msg_ref=None):
+        """ A foreign mail was stored: its BID stays known after the mail is gone """
+        self._bids().note_foreign(bid, msg_ref)
 
     def update_msg(self, msg_struc: dict):
         # Called fm guiBBS_newMSG._save_msg()
