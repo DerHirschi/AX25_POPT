@@ -53,6 +53,10 @@ Neu:
     · Man bedient den TF-Terminalmodus eines TNC2-EMU-Ports direkt in PoPT, ohne externes Programm.
     · Es gibt nur einen Client je Port, wer zuerst kommt, gewinnt. Das Fenster zeigt, wer den Port belegt.
     · ESC JHOST1 und ESC @K lehnt das Fenster ab, damit es sich nicht selbst aussperrt.
+    · Die Texte des Fensters gibt es jetzt in allen 11 Sprachen.
+    · Intern spricht das Fenster mit einem „Ziel“ statt fest mit dem Emulator-Port. Damit kann später der echte
+      TNC an einem seriellen Port als zweites Ziel dazukommen (der Port wird dann für die Dauer exklusiv
+      abgegeben, vorher fragt das Fenster nach). Heute gibt es nur den Emulator; am Verhalten ändert sich nichts.
 - Neuer Porttyp INTERN (intern, ohne Funk): zwei INTERN-Ports bilden ein Paar, im Speicher über Kreuz verbunden.
   Was der eine sendet, empfängt der andere. Nichts geht auf Funk; kein Routing, keine NODES, kein Digi, keine
   Baken. Neue Verbindungen nimmt ein INTERN-Port nur von PoPT-Stationen an, direkt (ohne Digi-Weg).

@@ -1,12 +1,13 @@
 """
 TNC terminal window ('tnc_term', PRIO 35): operate the TF terminal of a TNC2-EMU port inside PoPT.
-All logic is in the Tk free TermModel (gui/tnc_term/term_model.py); this window only polls it from the Tk main
-loop (thread rule of gui/guiToplevelBase.py). Opened with open_tnc_term(): Tools menu and button on the
+All logic is in the Tk free TermModel (gui/tnc_term/term_model.py, targets: targets.py); this window only polls
+it from the Tk main loop (thread rule of gui/guiToplevelBase.py). Opened with open_tnc_term(): Tools menu and button on the
 TNC2-EMU port settings page (both via the shared files, hook berichte/PRIO35_TERM_HOOK.diff, round 22).
 """
 import tkinter as tk
 from tkinter import ttk
 from tkinter import scrolledtext
+from tkinter.messagebox import askokcancel
 
 from cfg.logger_config import logger
 from gui.guiToplevelBase import PoPTToplevel, theme_scrolled_text
@@ -128,9 +129,17 @@ class TncTermWin(PoPTToplevel):
             port_id = self._selected_port()
             if port_id is None:
                 self._model.message = ('t2e_term_no_ports', ())
-            else:
+            elif self._confirmed(port_id):
                 self._model.connect(port_id)
         self._update_state()
+
+    def _confirmed(self, port_id) -> bool:
+        """ PRIO 35c: an exclusive target (later: real TNC) takes the device away from PoPT, ask first """
+        question = self._model.confirm_text(port_id)
+        if not question:
+            return True
+        key, args = question
+        return askokcancel(self._getTabStr('t2e_term_title'), self._getTabStr(key).format(*args), parent=self)
 
     def _on_channel(self):
         try:
