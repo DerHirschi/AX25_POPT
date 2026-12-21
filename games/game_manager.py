@@ -16,6 +16,7 @@ import threading
 import time
 
 from games.game_base import ALL, VIEW, GameError, parse_words, render
+from games.lobby import Lobby
 from games.registry import find_game, game_list
 
 WAIT  = 'wait'
@@ -135,6 +136,7 @@ class GameManager:
         self.tables     = {}        # id -> Table
         self._where     = {}        # call -> table id (player or watcher)
         self._last_tick = 0.0
+        self.lobby      = Lobby(self)   # PRIO 79: presence, picture, comings and goings
 
     # ================================================================ locking
     def _enter(self):
@@ -171,6 +173,10 @@ class GameManager:
 
     def _say(self, link, key, *args):
         self._send(link, _t(key, link.lang, *args) + '\r')
+
+    def _say_t(self, link, table, key, *args):
+        """ like _say, with the text table of another module (lobby) """
+        self._send(link, render(table, key, args, link.lang) + '\r')
 
     # =============================================================== queries
     def table_of(self, call):
@@ -441,6 +447,7 @@ class GameManager:
         """ the connection of link is gone (disconnect, QUIT, CONV, C ...) """
         self._enter()
         try:
+            self.lobby.drop(link)
             tb = self.tables.get(self._where.get(link.call))
             if tb is None:
                 return
@@ -671,6 +678,10 @@ class GameManager:
                 self._tick_table(tb, now, force)
             except Exception as ex:
                 self._crash(tb, ex)
+        try:
+            self.lobby.tick_locked(now)
+        except Exception as ex:
+            self._log_err(f'lobby tick: {ex!r}')
 
     def _tick_table(self, tb, now, force):
         if tb.state == WAIT:
