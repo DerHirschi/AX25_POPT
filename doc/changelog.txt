@@ -1,6 +1,15 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- PRP über UI (ab Werk aus): Zwei PoPT-Stationen tauschen kurze Befehle und Antworten ohne Verbindung aus, je
+  ein UI-Frame. Kopf und Inhalt sind für alle lesbar; ein Prüfwert (HMAC) belegt nur, wer gesendet hat. Den
+  Schlüssel je Stationspaar trägt man an beiden Stationen selbst ein (Einstellungen › PRP, Abschnitt „PRP über
+  UI“, mit „Neuer Schlüssel“); er wird nie gesendet, auch nicht per PRP-Admin. Eine wiederholte oder
+  aufgezeichnete Anfrage wird nicht noch einmal ausgeführt. Gesendet wird nur, wenn auf dem Kanal eine Weile
+  niemand anderes gesendet hat, in kleinen Bursts mit festen Obergrenzen (mindestens 3 s Ruhe, höchstens 7
+  Frames je Burst und 30 je Minute und Port); die Sendeart (zurückhaltend, normal, zügig) ist einstellbar. Der
+  Monitor zeigt diese Frames lesbar an. Noch ohne Dienst: der erste (Fern-GPIO) folgt. Beschreibung:
+  doc/protokolle/prp.md, Anhang B.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
