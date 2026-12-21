@@ -161,7 +161,7 @@ class TestSuggest(unittest.TestCase):
 
     def test_declined_quiet_then_back(self):
         rows = orows('MD5BBS', 'MD3BBS', 10, 5, 3)
-        hints = {('direct', 'MD5BBS'): dict(state='declined', until=nd.decline_until(NOW))}
+        hints = {('direct', 'MD5BBS'): dict(state='declined', until_ts=nd.decline_until(NOW))}
         self.assertEqual(nd.suggest(rows, ['MD3BBS'], OWN, lambda c: 'mh', hints=hints, now=NOW), [])
         later = NOW + (nd.DECLINE_DAYS + 1) * 86400
         rows_later = orows('MD5BBS', 'MD3BBS', 10, 5, 3, start=later - 12 * 86400)

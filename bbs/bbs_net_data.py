@@ -160,7 +160,7 @@ class _Acc:
 class NetDayStore:
     """ Today's edges / origins / nodes in memory, written to the DB layer with flush().
         db must offer bbs_net_edges_upsert(rows), bbs_net_origins_upsert(rows),
-        bbs_net_node_upsert(call, address, src) and, for the reseed after a restart,
+        bbs_net_node_upsert(callsign, address, src) (DEV-DB DB>BBS-11/12) and, for the reseed after a restart,
         bbs_net_edges_since(day) / bbs_net_origins_since(day) (may be missing). """
     def __init__(self, own_call: str = ''):
         self.own_call = (own_call or '').upper().split('-')[0]
@@ -273,7 +273,7 @@ def _hint_quiet(hints: dict, kind: str, subject: str, now: float) -> bool:
     if state.get('state') == 'accepted':
         return True
     if state.get('state') == 'declined':
-        until = state.get('until') or ''
+        until = state.get('until_ts') or ''        # DEV-DB DB>BBS-11: until_ts, NULL = no end
         if not until:
             return True
         return until > time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(now))
@@ -288,7 +288,7 @@ def suggest(origin_rows, partners, own_call: str, reachable=None, nodes: dict = 
         reachable:   call -> '' or how ('netrom', 'mh', 'axip', 'beacon', 'passive')
         nodes:       call -> address (for regions)
         statistics:  partner -> forward statistic (getNew_fwdStatistic_cfg)
-        hints:       (kind, subject) -> dict(state, until) """
+        hints:       (kind, subject) -> row of bbs_net_hints() (state, until_ts) """
     now = time.time() if now is None else now
     own = (own_call or '').upper().split('-')[0]
     partners = {p.upper().split('-')[0] for p in (partners or ())}
