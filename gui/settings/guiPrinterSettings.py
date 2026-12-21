@@ -11,12 +11,14 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import printer_model as pm
-from gui.settings.port_settings.common import show_state
+from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
 
 WRAP = 560
 POLL_MS = 200
+ERROR_LINES = 3             # errors shown at once below the tabs (the page must not grow, B-0400)
 
 
 class PrinterSettings(SettingsTab):
@@ -36,8 +38,10 @@ class PrinterSettings(SettingsTab):
             nb.add(self._build_tab(nb, tab_key, fields), text=f' {self._get(tab_key)} ')
         foot = ttk.Frame(self)
         foot.pack(fill='x', padx=10, pady=(0, 6))
-        error_label = ttk.Label(foot, wraplength=900, justify='left')
-        error_label.pack(anchor='w')
+        error_label = ttk.Label(foot, wraplength=WRAP, justify='left')
+        error_label.pack(anchor='w', fill='x')
+        # GUI>TNC-5: wrap at the width the page really has, so a long error never widens it
+        foot.bind('<Configure>', lambda e: error_label.configure(wraplength=max(WRAP, e.width - 10)))
         self.set_error_label(error_label)
         self._show_target()
         self._show_control()
@@ -51,13 +55,15 @@ class PrinterSettings(SettingsTab):
             row = self._build_field(page, key, typ, row)
         if tab_key == 'prn_tab_target':
             line = ttk.Frame(page)
-            line.grid(row=row, column=0, columnspan=3, sticky='w', pady=(10, 0))
+            line.grid(row=row, column=0, columnspan=3, sticky='w', pady=(6, 0))
             self._test_btn = ttk.Button(line, text=self._get('prn_btn_test'), command=self._test_page)
             self._test_btn.pack(side='left')
             self._state = ttk.Label(line, wraplength=WRAP - 120, justify='left')
             self._state.pack(side='left', padx=(8, 0))
-            ttk.Label(page, text=self._get('prn_hint_rights'), wraplength=WRAP, justify='left').grid(
-                row=row + 1, column=0, columnspan=3, sticky='w', pady=(8, 0))
+            hint = ttk.Label(page, text=self._get('prn_hint_rights'), wraplength=WRAP, justify='left')
+            hint.grid(row=row + 1, column=0, columnspan=3, sticky='w', pady=(4, 0))
+            # wrap at the width of the page: fewer lines, the target tab is the tallest (B-0400)
+            page.bind('<Configure>', lambda e: hint.configure(wraplength=max(WRAP, e.width - 30)), add='+')
         elif tab_key == 'prn_tab_echo':
             ttk.Label(page, text=self._get('prn_hint_echo'), wraplength=WRAP, justify='left').grid(
                 row=row, column=0, columnspan=3, sticky='w', pady=(8, 0))
@@ -96,12 +102,16 @@ class PrinterSettings(SettingsTab):
                 ttk.Spinbox(cell, textvariable=var, from_=low, to=high, width=7).pack(side='left')
             ttk.Label(cell, text=f"{pm.unit(key)}  ({low}–{high})".strip()).pack(side='left', padx=(4, 0))
         else:
-            ttk.Entry(cell, textvariable=var, width=40).pack(side='left', fill='x', expand=True)
+            entry = ttk.Entry(cell, textvariable=var, width=40)
+            entry.pack(side='left', fill='x', expand=True)
             if typ == 'path':
                 ttk.Button(cell, text='…', width=2, command=lambda k=key: self._browse(k)).pack(side='left',
                                                                                             padx=(4, 0))
         tip = pm.help_text(key, self._lang)
-        if tip and typ in ('str', 'path', 'channels', 'preset', 'seq'):
+        if tip and typ == 'seq':            # long help: a tooltip, the form tab is the tallest (B-0400)
+            Tooltip(entry, tip)
+            ttk.Label(cell, text='<ESC>@ · 1B 40').pack(side='left', padx=(8, 0))
+        elif tip and typ in ('str', 'path', 'channels', 'preset'):
             ttk.Label(cell, text=tip, wraplength=WRAP - 200, justify='left').pack(side='left', padx=(8, 0))
         self._vars[key] = var
         self._rows[key] = (label, cell)
@@ -179,6 +189,17 @@ class PrinterSettings(SettingsTab):
             pass                    # the window was closed meanwhile
 
     # ------------------------------------------------------------------ SettingsTab
+    def show_errors(self):
+        """ like SettingsTab.show_errors, but at most ERROR_LINES lines, then '… (+n)' """
+        lines = self.error_lines()
+        if not lines:
+            self._error_label.configure(text='')
+            return
+        shown = lines[:ERROR_LINES]
+        if len(lines) > ERROR_LINES:
+            shown[-1] += f'  … (+{len(lines) - ERROR_LINES})'
+        show_state(self._error_label, 'down', ('\n' + STATE_SYMBOL['down'] + ' ').join(shown))
+
     def destroy_win(self):
         if self._after_id is not None:
             try:

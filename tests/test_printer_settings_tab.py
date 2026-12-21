@@ -200,7 +200,15 @@ class TestPage(unittest.TestCase):
         for lang in range(11):
             top = tk.Toplevel(self.tk)
             with mock.patch('gui.settings.settings_base.POPT_CFG.get_guiCFG_language', return_value=lang):
-                self.page(top)
+                tab = self.page(top)
+            # GUI>TNC-5 NIT: long error lines must not widen the page either
+            tab._vars['on'].set(True)
+            tab._vars['serial_port'].set('')
+            for key in ('columns', 'margin_left', 'buffer_lines', 'flush_s', 'custom_init', 'channels'):
+                tab._vars[key].set('x' * 30)
+            self.assertFalse(tab.save_config())
+            self.assertGreaterEqual(len(tab.errors), 6)
+            self.assertIn('(+', tab._error_label.cget('text'))
             rows = fit.fit_report(top, sizes=PAGE_SIZES)
             self.assertEqual(rows, [], f'language {lang}: {rows}')
             top.destroy()
