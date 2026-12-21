@@ -134,6 +134,17 @@ def format_text(text: str, cfg: dict, title: Optional[str] = None, now: Optional
     return wrap_control(encode(content, cfg), cfg)
 
 
+_KEEP_BYTES = frozenset(b'\t\n\r\x0c')
+_DROP_BYTES = bytes(b for b in range(32) if b not in _KEEP_BYTES) + b'\x7f'
+
+
+def clean_bytes(data: bytes) -> bytes:
+    """ ready print data from elsewhere (QSO export): control bytes go except TAB, LF, CR, FF, so text received
+    from other stations never drives the printer (ESC, BEL, SI ...). Bytes from 0x80 stay: code page letters
+    (cp437/cp850 umlauts are 0x80-0x9F). """
+    return bytes(data).translate(None, _DROP_BYTES)
+
+
 def wrap_control(data: bytes, cfg: dict) -> bytes:
     """ prologue and epilogue of the control family around print data """
     return escp.prologue(cfg) + data + escp.epilogue(cfg)

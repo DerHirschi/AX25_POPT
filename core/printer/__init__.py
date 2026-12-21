@@ -12,7 +12,8 @@ err_key: '' on success, else a string table key 'prn_err_<key>' (core/printer/si
 offline, timeout, lpr_missing, lpr_failed, error, and off, no_target, busy).
 
 print_job puts the control codes of the settings around the data (reset, character set, condensed; core/
-printer/escp.py); the data itself is sent as it is (e.g. the bytes of the QSO export). Jobs of several threads
+printer/escp.py); of the data itself only control bytes are removed (all but TAB, LF, CR, FF: the QSO export
+holds received text, which must never drive the printer), the layout stays as it is. Jobs of several threads
 do not interleave: one job at a time, a second waits at most BUSY_WAIT_S.
 """
 import threading
@@ -60,7 +61,8 @@ def _send(data: bytes, cfg: dict, what: str, need_on: bool = True):
 
 def print_job(data: bytes, cfg=None):
     cfg = _cfg(cfg)
-    return _send(printer_text.wrap_control(bytes(data or b''), cfg), cfg, 'job')
+    data = printer_text.clean_bytes(data or b'')
+    return _send(printer_text.wrap_control(data, cfg), cfg, 'job')
 
 
 def print_text(text: str, cfg=None, title=None):

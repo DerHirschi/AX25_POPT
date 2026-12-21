@@ -329,6 +329,15 @@ class PrintJobTest(unittest.TestCase):
         self.assertEqual(P.print_job(data, c), (True, ''))
         self.assertEqual(self.read(), data + b'\x1b@\x1bR\x02' + data)
 
+    def test_job_control_bytes_removed(self):
+        """ export bytes hold received text: no ESC/BEL/SI from it reaches the printer, layout and cp437 stay """
+        data = b'A\x1b@B\x07\x0fC\x00\x7f\tD\r\n\x84\x9b\x0c'
+        self.assertEqual(P.print_job(data, cfg(on=True, file=self.path)), (True, ''))
+        self.assertEqual(self.read(), b'A@BC\tD\r\n\x84\x9b\x0c')
+        c = cfg(on=True, file=self.path, control='custom', custom_init='<ESC>@')
+        P.print_job(b'\x1bE', c)
+        self.assertTrue(self.read().endswith(b'\x1b@E'))         # only the own sequence is ESC
+
     def test_off_and_no_target(self):
         self.assertEqual(P.print_job(b'x', cfg(file=self.path)), (False, 'prn_err_off'))
         self.assertEqual(P.print_job(b'x', cfg(on=True)), (False, 'prn_err_no_target'))
