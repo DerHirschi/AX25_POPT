@@ -1,6 +1,16 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS: passiver Forward (Einstellungen › Passiver Forward). Die BBS hört FBB-Forward zwischen zwei
+  eingetragenen Stationen auf einem KISS-Port mit und übernimmt vollständige Mails für sich: private Mail an
+  die eigene BBS, lokale Verteiler oder lokale Benutzer, Bulletins wie im regulären Forward.
+  - Sie sendet dabei nie. Beide Enden der Sitzung müssen eingetragen sein. Ab Werk aus, Liste leer.
+  - Übernommen wird nur lückenlos Gehörtes mit gültiger Prüfsumme (B1/B2 auch CRC). Eine Lücke verwirft
+    den Rest des Vorschlagsblocks.
+  - Mitgehörte private Mails bleiben ab Werk gehalten, bis der Sysop sie freigibt.
+  - Bietet der Partner die Mail später regulär an, lehnt PoPT sie mit "-" ab: Es wird nur der Mailtext
+    gespart, nicht der Forward.
+  - Aus mitgehörten Mails werden keine Routen gelernt. Ein Import schaltet den passiven Forward nie ein.
 - Node-Konsole: Gästebuch. SHOUT <Text> schreibt einen Eintrag (max. 140 Zeichen, Rufzeichen und Zeit aus der
   Verbindung), GUEST [n] zeigt die neuesten Einträge, GUEST DEL <Nr> löscht (nur Sysop nach SYS). Ab Werk aus;
   einschalten und Grenzen (Abstand je Rufzeichen, Einträge je Tag, gespeicherte Einträge) in den Einstellungen.
