@@ -548,6 +548,19 @@ class TestWebUsers(_Two):
         self.assertNotIn(b'md1web', sent)
         self.assertNotIn('md1web', self.b.out())
         self.assertIn('hello from the web', a.out())      # local users see him
+        self.assertIn('md2bbb@md2nod is not reachable from here (local only)', w.out())
+
+    def test_web_user_reaches_local_users_privately(self):
+        w = self.web(self.A, 'MD1WEB')
+        a = User(self.A, 'MD1AAA')
+        w.say('/msg md1aaa hi local')
+        self.assertIn('hi local', a.out())
+        w.say('/invite md2bbb')
+        self.assertIn('not reachable from here (local only)', w.out())
+        w.say('/invite md9zzz')
+        self.assertIn('No such user: md9zzz', w.out())
+        self.net.pump()
+        self.assertNotIn('md1web', self.b.out())
         self.assertGreater(self.A.stats['local_only'], 0)
 
     def test_web_tag_in_who_only_on_this_host(self):

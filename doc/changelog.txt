@@ -275,7 +275,8 @@ Neu:
   ändert ihn, gespeichert wie in den Einstellungen, nur ohne offene Host-Links).
 - Converse für die Webseite (Vorbereitung, die Seite selbst baut DEV-Web): Web-Nutzer erscheinen in /who
   und CONV O mit dem Zusatz "(web)". Ab Werk bleiben sie und ihre Texte auf diesem Host und gehen nicht
-  über Host-Links ins Converse-Netz (Einstellung web_hostnet, ab Werk aus).
+  über Host-Links ins Converse-Netz (Häkchen "Web-Nutzer im Host-Netz" im Tab Converse, ab Werk aus).
+  /msg und /invite an Nutzer anderer Hosts sagen dann "not reachable from here (local only)".
 - Converse: Gesperrte Stationen (Sperrliste, User-DB) kommen auch über Brücken (Meshtastic, später Web)
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:

@@ -509,11 +509,19 @@ class ConverseEngine(ConverseCommands, ConverseHost):
                 self._emit(p, texts.formline(f"<{addchan}{sender.display_name()}>:", text, p.width))
             p.lines_tx += 1
 
+    def _local_only_note(self, target) -> str:
+        return (f"{self._ts()}{target.display_name()}@{target.host} is not reachable from here "
+                f"(local only).\r")
+
     def _send_to_user(self, sender, target, text: str):
         """ TNN send_msg_to_user. sender may be a SenderView (from a link), target a RemoteUser """
         self.stats['privmsgs'] += 1
         src_link = getattr(sender, 'link', None)
         if isinstance(target, RemoteUser):
+            if getattr(sender, 'local_only', False):
+                # web user that stays on this host (PRIO 42): say so instead of dropping silently
+                self._emit(sender, self._local_only_note(target))
+                return
             self._links_umsg(sender.display_name(), target, text, src_link)
             return
         if sender.name in target.filter:

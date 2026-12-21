@@ -225,6 +225,19 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self.conv.reloads, 0)
         tab.destroy_win()
 
+    def test_web_users_in_the_host_network(self):
+        """ PRIO 42: checkbox 'web users in the host network', off by default, saved like the others """
+        tab = self._tab()
+        self.assertFalse(tab._web_hostnet.get())
+        self.assertFalse(tab.has_changes())
+        tab._web_hostnet.set(True)
+        self.assertTrue(tab.has_changes())
+        self.assertTrue(tab.save_config())
+        self.assertTrue(self.cfg.get_converse_cfg()['web_hostnet'])
+        self.assertEqual(self.conv.reloads, 1)
+        self.assertFalse(tab.has_changes())
+        tab.destroy_win()
+
     def test_partner_and_master_switch_apply_on_save(self):
         tab = self._tab()
         tab._e_call.set('md2nod-3')
