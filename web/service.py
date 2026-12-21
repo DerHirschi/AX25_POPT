@@ -43,7 +43,7 @@ def _config_web_cfg() -> dict:
     try:
         cfg = getter()
     except Exception as ex:
-        logger.error(f'Web: config section web not readable: {ex}')
+        logger.error(f'Web: config section web not readable: {ex}', exc_info=True)
         return {}
     return cfg if isinstance(cfg, dict) else {}
 
@@ -94,7 +94,7 @@ class WebService:
         try:
             db = get_db()
         except Exception as ex:
-            logger.warning(f'Web: no database for the BBS mailbox: {ex}')
+            logger.warning(f'Web: no database for the BBS mailbox: {ex}', exc_info=True)
             return None
         missing = [q for q in FACADE_QUERIES if not callable(getattr(db, q, None))]
         if db is None or missing:
@@ -149,7 +149,7 @@ class WebService:
             self._install(area, listener)
             problem = listener.start()
         except Exception as ex:
-            logger.error(f'Web {area}: start failed: {ex}')
+            logger.error(f'Web {area}: start failed: {ex}', exc_info=True)
             problem = f'start failed: {ex}'
             listener = None
         if problem:
@@ -176,7 +176,7 @@ class WebService:
         try:
             listener.stop()
         except Exception as ex:
-            logger.error(f'Web {area}: stop failed: {ex}')
+            logger.error(f'Web {area}: stop failed: {ex}', exc_info=True)
         self.problems[area] = 'off'
 
     @staticmethod
@@ -221,6 +221,50 @@ class WebService:
             return ret
 
 
+# ---------------------------------------------------------------------- setup check (SECURITY>WEB-5)
+SETUP_CHECK = 'web'
+HINT_PLAIN = 'web_plain'
+
+
+def setup_hints(service=None) -> list:
+    """ Setup check for the Security Center (sec.register_check, runs hourly in its worker): one hint
+    'web_plain' per area that really listens outside loopback without TLS and not behind a proxy
+    (allow_plain) - 'alarm' for the system area, 'warn' for the BBS. Quick, never raises; a hint that is
+    gone (TLS on, area off) closes its notice by itself. """
+    try:
+        from core.security.setup_check import hint
+        from web.security_hook import SERVICES
+        service = service if service is not None else get_web_service()
+        if service is None:
+            return []
+        ret = []
+        for area, st in sorted(service.status().items()):
+            if not st.get('running') or st.get('loopback') or st.get('tls') or st.get('proxy'):
+                continue
+            host, port = (list(st.get('address') or []) + ['', 0])[:2]
+            ret.append(hint(HINT_PLAIN, area,
+                            f'Web area {area} listens on {host}:{port} outside loopback without TLS: '
+                            f'passwords cross the network unencrypted.',
+                            severity='alarm' if area == 'sys' else 'warn',
+                            ref=f'service:{SERVICES.get(area, area)}', area=area, host=host, port=port))
+        return ret
+    except Exception as ex:
+        logger.warning(f'Web: setup check failed: {ex.__class__.__name__}', exc_info=True)
+        return []
+
+
+def _register_setup_check(get_security=None):
+    """ Hook setup_hints into the security system (once per start; same name replaces). Never raises. """
+    try:
+        if get_security is None:
+            from core.security import get_security
+        sec = get_security()
+        if sec is not None:
+            sec.register_check(SETUP_CHECK, setup_hints)
+    except Exception as ex:
+        logger.warning(f'Web: setup check not registered: {ex.__class__.__name__}', exc_info=True)
+
+
 # ---------------------------------------------------------------------- core hook
 _SERVICE = None
 _SERVICE_LOCK = threading.Lock()
@@ -229,6 +273,7 @@ _SERVICE_LOCK = threading.Lock()
 def start_web(popt_core=None, **kwargs) -> WebService:
     """ Called once by the core after the security system started. Never raises. """
     global _SERVICE
+    get_security = kwargs.pop('get_security', None)     # tests; else core.security.get_security
     with _SERVICE_LOCK:
         if _SERVICE is None:
             _SERVICE = WebService(popt_core, **kwargs)
@@ -237,6 +282,7 @@ def start_web(popt_core=None, **kwargs) -> WebService:
         service.start()             # one log line per area: listening / off / the reason (listener or here)
     except Exception as ex:         # the web must never stop PoPT from starting
         logger.error(f'Web: start failed: {ex}', exc_info=True)
+    _register_setup_check(get_security)
     return service
 
 
@@ -248,7 +294,7 @@ def stop_web():
         try:
             service.stop()
         except Exception as ex:
-            logger.error(f'Web: stop failed: {ex}')
+            logger.error(f'Web: stop failed: {ex}', exc_info=True)
 
 
 def apply_web():

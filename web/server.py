@@ -29,7 +29,9 @@ import time
 import http.server
 from urllib.parse import urlsplit
 
-from cfg.log_helpers import mask_host
+import logging
+
+from cfg.log_helpers import log_throttled, mask_host, safe_text
 from cfg.logger_config import logger
 from web.app import App, Request, Response, error_response, json_response, REASONS
 from web.security_hook import WebSecurity
@@ -42,7 +44,15 @@ REAPER_INTERVAL = 0.2
 SECURITY_CHECK_INTERVAL = 5.0     # seconds between two checks of security.enabled
 FIRST_BYTE_TIMEOUT = 5.0          # seconds from accept to the first byte (R20b W-S2); head_timeout caps it
 SILENT_PER_IP = 2                 # connections of one IP that have not sent a byte yet (R20b W-S2)
+
+
+def _silent_limit(cfg: dict) -> int:
+    """ Silent connections allowed per IP; behind a proxy (one IP for all clients) half of max_conn. """
+    if cfg.get('behind_proxy'):
+        return max(SILENT_PER_IP, int(cfg.get('max_conn') or 0) // 2)
+    return SILENT_PER_IP
 SESSION_RECHECK = 60.0            # seconds between two account checks of a logged-in session (R20b W-N5)
+RECHECK_NOW_TIME = 24 * 3600.0    # after a failed session end: recheck on every request this long (B10)
 _LENGTH_RE = re.compile(r'^[0-9]{1,9}$')
 SINGLE_HEADERS = ('Host', 'Content-Length', 'Transfer-Encoding', 'X-Forwarded-For', 'Cookie', 'X-CSRF', 'Origin')
 
@@ -137,9 +147,11 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
                 return False
             if len(self._conns) >= cfg['max_conn'] and not self._drop_idle():
                 return False
-            # silent sockets of one IP: a few (browser pre-connect), never all slots of the IP (W-S2)
+            # silent sockets of one IP: a few (browser pre-connect), never all slots of the IP (W-S2).
+            # Behind a proxy every client shares the proxy IP: there the limit is half of all slots, so
+            # pre-connects of the proxy do not block everybody, and a stuck proxy still leaves room (R21c NIT)
             silent = sum(1 for st in self._conns.values() if st.peer_ip == peer and st.phase == 'first')
-            if silent >= SILENT_PER_IP:
+            if silent >= _silent_limit(cfg):
                 return False
             state = ConnState(peer, request)
             # the first byte must come soon after the accept (R20b W-S2): a silent socket gets no slot for long
@@ -248,7 +260,10 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
         return False
 
     def handle_error(self, request, client_address):
-        logger.debug(f'Web {self.listener.security.service}: connection error', exc_info=True)
+        # scanners break connections all the time: one traceback per minute is enough (LOGS>WEB-1 W6)
+        if logger.isEnabledFor(logging.DEBUG):
+            log_throttled(logger, logging.DEBUG, ('web_conn_error', self.listener.security.service),
+                          f'Web {self.listener.security.service}: connection error', exc_info=True)
 
     # ------------------------------------------------------------------ reaper
     def reap(self, now: float):
@@ -454,9 +469,12 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             resp = listener.dispatch(req)
         except Exception as ex:
             # one line, no traceback flood; counted by the security system as http_bad 'internal' (R20b W-S1)
-            logger.error(f'Web {listener.security.service}: handler error {method} {url.path[:80]}: '
-                         f'{ex.__class__.__name__}')
-            logger.debug('Web handler error', exc_info=True)
+            # throttled per error class, path from the network made printable (LOGS>WEB-1 W1/W6)
+            key = ('web_handler', listener.security.service, ex.__class__.__name__)
+            log_throttled(logger, logging.ERROR, key, f'Web {listener.security.service}: handler error '
+                          f'{safe_text(method, 8)} {safe_text(url.path, 80)}: {ex.__class__.__name__}')
+            if logger.isEnabledFor(logging.DEBUG):
+                log_throttled(logger, logging.DEBUG, key + ('tb',), 'Web handler error', exc_info=True)
             resp = error_response(500, 'internal')
         if resp.reason:
             listener.security.bad_request(self.ip, resp.reason)
@@ -520,7 +538,9 @@ class WebListener:
         self._running = threading.Event()
         self._allowed_hosts = set()
         self.security_on = False            # real security system with enabled = True (R18 S4)
-        self.account_check = None          # callable(user) -> bool, set by the area API (W-N5)
+        self.account_check = None          # callable(user, session data) -> bool, set by the area API (W-N5)
+        self._recheck_now = {}             # user -> monotonic time until every request rechecks (B10)
+        self._recheck_lock = threading.Lock()
         self._security_checked = 0.0
         self.security_headers = [
             f'Content-Security-Policy: {CSP}',
@@ -692,21 +712,35 @@ class WebListener:
 
     def _session_still_valid(self, req: Request) -> bool:
         """ A logged-in session ends when the account is blocked or switched off (R20b W-N5): the API of
-        the area sets account_check(user) -> bool; it runs at most every SESSION_RECHECK seconds. """
+        the area sets account_check(user, session data) -> bool; it runs at most every SESSION_RECHECK seconds. """
         check = self.account_check
         sess = req.session
         if check is None:
             return True
         now = time.monotonic()
-        if now - sess.data.get('checked', 0.0) < SESSION_RECHECK:
+        if now - sess.data.get('checked', 0.0) < SESSION_RECHECK and not self._must_recheck(sess.user, now):
             return True
         try:
-            ok = check(sess.user) is True
-        except Exception:
-            ok = False              # fail closed
+            ok = check(sess.user, sess.data) is True
+        except Exception as ex:
+            ok = False              # fail closed, logged (B-0318)
+            log_throttled(logger, logging.ERROR, ('web_recheck', self.area, ex.__class__.__name__),
+                          f'Web {self.area}: account recheck failed ({ex.__class__.__name__}) - session ended')
         if ok:
             sess.data['checked'] = now
         return ok
+
+    def recheck_user(self, user: str, seconds: float = RECHECK_NOW_TIME):
+        """ Ending the sessions of user at once failed (CLEANUP>WEB-2 B10): for a while every request of
+        user rechecks the account at once instead of every SESSION_RECHECK s. Never raises. """
+        with self._recheck_lock:
+            now = time.monotonic()
+            self._recheck_now = {u: t for u, t in self._recheck_now.items() if t > now}
+            self._recheck_now[str(user)] = now + float(seconds)
+
+    def _must_recheck(self, user: str, now: float) -> bool:
+        with self._recheck_lock:
+            return self._recheck_now.get(user, 0.0) > now
 
     def _static(self, req: Request) -> Response:
         item = self.static[req.path]
