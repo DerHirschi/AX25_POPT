@@ -99,6 +99,7 @@ class ToplevelManager:
         self.schema_detail_mcast    = None
         self.port_group_win         = None   # PRIO 12 port group window
         self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
+        self.station_monitors       = {}     # PRIO 65 D4: {call: StationMonitorWin}, at most MAX_WINDOWS
         # ================================
 
     # ================================
@@ -207,6 +208,8 @@ class ToplevelManager:
 
     def tasker_1_sec(self):
         # TODO: Own Tasker Q
+        for win in list(self.station_monitors.values()):    # PRIO 65 D4: lines, side panel, dump result
+            win.tick()
         for settings_win in self.get_settings_windows():
             if hasattr(settings_win, 'tasker'):
                 settings_win.tasker()
@@ -415,7 +418,47 @@ class ToplevelManager:
         ConverseWin(self._gui_root)
 
     # ================================
+    # PRIO 65 D4: station monitor windows (gui/station_monitor/window.py)
+    def open_station_monitor(self, call: str):
+        """ window of this station (a second open lifts it); None without a call or with MAX_WINDOWS open
+        (hint in the monitor instead) """
+        from gui.station_monitor.model import clean_call, MAX_WINDOWS
+        call = clean_call(str(call or '').strip().rstrip('*'))
+        if not call:
+            return None
+        for key, win in list(self.station_monitors.items()):
+            if not _win_alive(win):
+                del self.station_monitors[key]
+        win = self.station_monitors.get(call)
+        if win is not None:
+            win.deiconify()
+            win.lift()
+            return win
+        if len(self.station_monitors) >= MAX_WINDOWS:
+            from fnc.str_fnc import get_strTab
+            from cfg.popt_config import POPT_CFG
+            self._gui_root.sysMsg_to_monitor(
+                get_strTab('sm_max', POPT_CFG.get_guiCFG_language()).format(MAX_WINDOWS))
+            return None
+        from gui.station_monitor.window import StationMonitorWin
+        win = StationMonitorWin(self._gui_root, call)
+        self.station_monitors[call] = win
+        return win
+
+    def feed_station_monitors(self, mon_buff) -> int:
+        """ monitor tick, raw frames before port switches and the main filter; nothing without a window """
+        if not self.station_monitors:
+            return 0
+        n = 0
+        for win in list(self.station_monitors.values()):
+            n += win.feed(mon_buff)
+        return n
+
+    # ================================
     def destroy_win(self):
+        for win in list(self.station_monitors.values()):
+            win.destroy_win()
+        self.station_monitors.clear()
         for wn in [
             self.new_conn_win,
             *self.get_settings_windows(),

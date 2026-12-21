@@ -3,15 +3,25 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk
 
-from ax25.ax25_util.ax25monitor import monitor_frame_inp
-from cfg.constant import MON_SYS_MSG_CLR_BG, MON_SYS_MSG_CLR_FG, FONT, DEF_PORT_MON_TX_COL, DEF_PORT_MON_BG_COL, \
-    DEF_PORT_MON_RX_COL, PARAM_MAX_MON_LEN, POPT_BANNER, VER
+from cfg.constant import MON_SYS_MSG_CLR_BG, MON_SYS_MSG_CLR_FG, FONT, PARAM_MAX_MON_LEN, POPT_BANNER, VER
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.guiMain.mon_color_model import CATEGORIES, tag_name
+from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options
 from gui.guiMain.frames.guiMain_MonFilterHost import FloatFilterHost
-from fnc.str_fnc import tk_filter_bad_chars, get_strTab
+from fnc.str_fnc import get_strTab
+
+
+
+def _mon_conf_of(frame) -> dict:
+    """ mon_conf from the decoder switches of the main window (Tk variables) """
+    return mon_conf_from(distance=frame._mon_dec_dist_var.get(),
+                         aprs_dec=frame._mon_dec_aprs_var.get(),
+                         nr_dec=frame._mon_dec_nr_var.get(),
+                         prp_dec=frame._mon_prp_dec_var.get(),
+                         hex_out=frame._mon_dec_hex_var.get(),
+                         decoding=frame._setting_mon_encoding.get())
 
 
 class MonitorFrame(ttk.Frame):
@@ -80,20 +90,9 @@ class MonitorFrame(ttk.Frame):
         for port_id in all_port.keys():
             tag_tx = f"tx{port_id}"
             tag_rx = f"rx{port_id}"
-            port_cfg = POPT_CFG.get_port_CFG_fm_id(port_id)
-            tx_fg = port_cfg.get('parm_mon_clr_tx', DEF_PORT_MON_TX_COL)
-            tx_bg = port_cfg.get('parm_mon_clr_bg', DEF_PORT_MON_BG_COL)
-            rx_fg = port_cfg.get('parm_mon_clr_rx', DEF_PORT_MON_RX_COL)
-            self.mon_txt.tag_config(tag_tx, foreground=tx_fg,
-                                    background=tx_bg,
-                                    selectbackground=tx_fg,
-                                    selectforeground=tx_bg,
-                                    )
-            self.mon_txt.tag_config(tag_rx, foreground=rx_fg,
-                                    background=tx_bg,
-                                    selectbackground=rx_fg,
-                                    selectforeground=tx_bg,
-                                    )
+            tx_opts, rx_opts = port_tag_options(POPT_CFG.get_port_CFG_fm_id(port_id))
+            self.mon_txt.tag_config(tag_tx, **tx_opts)
+            self.mon_txt.tag_config(tag_rx, **rx_opts)
         self.mon_txt.tag_config("sys-msg", foreground=MON_SYS_MSG_CLR_FG,
                                 background=MON_SYS_MSG_CLR_BG)
         self.set_category_tags()
@@ -160,43 +159,21 @@ class MonitorFrame(ttk.Frame):
                 SOUND.sprech(var[1], wait=False)
         """
 
+    def mon_conf(self) -> dict:
+        """ the decoder switches of the monitor (also for the station monitor windows, PRIO 65 D4) """
+        return _mon_conf_of(self)
+
     def monitor_q_task(self, mon_batch: list):
         self.mon_txt.configure(state="normal")
         mon_txt_tags = set(self.mon_txt.tag_names(None))  # Cache Tags
-
-        full_text = ""
-        tags_to_add = []
-        mon_conf = {
-            "distance": bool(self._mon_dec_dist_var.get()),
-            "aprs_dec": bool(self._mon_dec_aprs_var.get()),
-            "nr_dec": bool(self._mon_dec_nr_var.get()),
-            "prp_dec": str(self._mon_prp_dec_var.get()),
-            "hex_out": bool(self._mon_dec_hex_var.get()),
-            "decoding": str(self._setting_mon_encoding.get()),
-        }
 
         was_at_end = self._scroller.at_end()     # G5: before the insert
         colors = getattr(self._gui_root, 'mon_colors', None)       # G6b
         colors = colors if colors is not None and colors.active else None
         end_idx = self.mon_txt.index('end-1c')  # Cache Index
-        for axframe in mon_batch:
-            port_conf    = axframe.get('port_conf', {})
-            tx           = axframe.get('tx'       , False)
-            axframe_conf = axframe
-            port_id = port_conf.get('parm_PortNr', -1)
-            mon_conf['port_name'] = port_conf.get('parm_PortName', '')
-
-            mon_str = monitor_frame_inp(axframe_conf, mon_conf)
-            var = tk_filter_bad_chars(mon_str)
-            full_text += var
-
-            ind_start = f"{end_idx} + {len(full_text) - len(var)}c"
-            tag = f"tx{port_id}" if tx else f"rx{port_id}"
-            tags_to_add.append((tag, ind_start, f"{ind_start} + {len(var)}c"))
-            if colors is not None:
-                cat = colors.category(axframe_conf)
-                if cat:
-                    tags_to_add.append((tag_name(cat), ind_start, f"{ind_start} + {len(var)}c"))
+        # PRIO 65 D4: text and tags Tk-free (gui/guiMain/mon_format.py), shared with the station monitor
+        full_text, spans = format_batch(mon_batch, _mon_conf_of(self), colors)
+        tags_to_add = [(tag, f"{end_idx} + {start}c", f"{end_idx} + {end}c") for tag, start, end in spans]
 
         # Batch-Insert
         self.mon_txt.insert(tk.END, full_text)

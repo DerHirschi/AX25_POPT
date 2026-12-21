@@ -1,0 +1,68 @@
+"""
+    PoPT - monitor text, Tk-free (PRIO 65 D4, sketch DEV-Logs/berichte/SKIZZE_PRIO65_D4_STATIONSMONITOR.md 8.2).
+
+    The main monitor (gui/guiMain/frames/guiMain_MonFrame.py) and the station monitor windows
+    (gui/station_monitor/window.py) turn frame dicts into the same text:
+
+        mon_conf = mon_conf_from(distance=True, aprs_dec=True, nr_dec=True, prp_dec='1', hex_out=False,
+                                 decoding='Auto')
+        text, spans = format_batch(frames, mon_conf, colors)
+        # spans: [(tag, start, end)] as character offsets into text, for Text.tag_add('1.0 + {start}c', ...)
+
+    Port colours per port: port_tag_options(port_cfg) -> (tx options, rx options) for Text.tag_config().
+"""
+from ax25.ax25_util.ax25monitor import monitor_frame_inp
+from cfg.constant import DEF_PORT_MON_TX_COL, DEF_PORT_MON_BG_COL, DEF_PORT_MON_RX_COL
+from fnc.str_fnc import tk_filter_bad_chars
+from gui.guiMain.mon_color_model import tag_name
+
+
+def mon_conf_from(distance=False, aprs_dec=False, nr_dec=False, prp_dec='', hex_out=False,
+                  decoding='Auto') -> dict:
+    """ the decoder switches of the monitor as monitor_frame_inp() takes them ('port_name' is set per frame) """
+    return {
+        "distance": bool(distance),
+        "aprs_dec": bool(aprs_dec),
+        "nr_dec": bool(nr_dec),
+        "prp_dec": str(prp_dec),
+        "hex_out": bool(hex_out),
+        "decoding": str(decoding),
+    }
+
+
+def frame_tag(frame: dict) -> str:
+    """ port colour tag of a frame: tx<port> / rx<port> """
+    port_id = (frame.get('port_conf') or {}).get('parm_PortNr', -1)
+    return f"tx{port_id}" if frame.get('tx', False) else f"rx{port_id}"
+
+
+def format_batch(frames, mon_conf: dict, colors=None) -> tuple:
+    """ (text, [(tag, start, end)]): the monitor lines of frames (already cleaned for Tk) and their tags as
+    character offsets into the text. colors: active MonitorColors or None (G6b category colours) """
+    parts = []
+    spans = []
+    pos = 0
+    conf = dict(mon_conf)
+    for frame in frames or ():
+        port_conf = frame.get('port_conf') or {}
+        conf['port_name'] = port_conf.get('parm_PortName', '')
+        var = tk_filter_bad_chars(monitor_frame_inp(frame, conf))
+        end = pos + len(var)
+        spans.append((frame_tag(frame), pos, end))
+        if colors is not None:
+            cat = colors.category(frame)
+            if cat:
+                spans.append((tag_name(cat), pos, end))
+        parts.append(var)
+        pos = end
+    return ''.join(parts), spans
+
+
+def port_tag_options(port_cfg: dict) -> tuple:
+    """ (tx, rx) keyword dicts for Text.tag_config() from a port configuration (as the main monitor) """
+    port_cfg = port_cfg or {}
+    tx_fg = port_cfg.get('parm_mon_clr_tx', DEF_PORT_MON_TX_COL)
+    bg = port_cfg.get('parm_mon_clr_bg', DEF_PORT_MON_BG_COL)
+    rx_fg = port_cfg.get('parm_mon_clr_rx', DEF_PORT_MON_RX_COL)
+    return (dict(foreground=tx_fg, background=bg, selectbackground=tx_fg, selectforeground=bg),
+            dict(foreground=rx_fg, background=bg, selectbackground=rx_fg, selectforeground=bg))
