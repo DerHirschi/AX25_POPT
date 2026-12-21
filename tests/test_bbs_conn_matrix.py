@@ -206,11 +206,9 @@ class TestWelcome(_Base):
             with self.subTest(way=way):
                 self.assertNotIn(CTEXT, self.welcome(way, role='convhost')[3])
 
-    @unittest.expectedFailure
     def test_userdb_typ_node_human_gets_ctext(self):
-        """ FINDING B2: the UserDB type NODE/BBS/SYS-BBS (set once from a station ident or a BBS address in a
-        mail header and never overwritten) makes a human caller a 'no remote' station: only a SID, no C-text,
-        no new-mail hint. FBB/OpenBCM decide by the SID the caller sends. """
+        """ B2 (fixed by DEV-BBS 3fc6b344, decision of the coordination): the UserDB type NODE/BBS/SYS-BBS
+        decides nothing any more; only a configured partner or a BBS connection is a remote station. """
         missing = [typ for typ in ('NODE', 'BBS', 'SYS-BBS') if CTEXT not in self.welcome('L2', typ=typ)[3]]
         self.assertEqual(missing, [])
 
@@ -289,14 +287,23 @@ class TestForward(_Base):
                 self.assertEqual(c._crone_state_index, 100)
                 bbs.note_refused_fwd.assert_not_called()          # sysop PN only for a configured partner
 
-    def test_ist_partner_as_human(self):
-        """ UNCLEAR U1: a configured partner (exact call, its way) calling as a human gets no C-text,
-        no login, no commands; its first line starts the forward, which then waits for a SID until
-        the dead-connection timeout. Under another SSID or way he is a normal user. """
+    def test_partner_as_human(self):
+        """ U1 (decided, DEV-BBS 3fc6b344): a configured partner (exact call, its way) whose first input is
+        text instead of a SID gets the user BBS: SID again, C-text, prompt; that first line is used up, no
+        forward starts. An empty first line still waits for the SID. """
         call = PARTNERS['FBB'][0]
         c, conn, _bbs, out = self.welcome('L2', call=call, partners=partner_cfg(call))
-        self.assertNotIn(CTEXT, out)
-        self.feed(c, conn, 'LB\r')
+        self.assertNotIn(CTEXT, out)                        # first only the partner SID
+        answer = self.feed(c, conn, 'LB\r')
+        self.assertEqual(conn.fwd_started, [])
+        self.assertIn(CTEXT, answer)
+        self.assertIn(OUR_SID, answer)
+
+    def test_partner_empty_first_line_waits_for_sid(self):
+        call, sid = PARTNERS['FBB']
+        c, conn, _bbs, _out = self.welcome('L2', call=call, partners=partner_cfg(call))
+        self.assertNotIn(CTEXT, self.feed(c, conn, '\r'))
+        self.feed(c, conn, sid + '\r')
         self.assertEqual(conn.fwd_started, [True])
 
 
