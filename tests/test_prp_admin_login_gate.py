@@ -390,6 +390,7 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
         from ax25.ax25_ports.tnc_emu.config import getNew_tnc2emu_cfg
         from core.ext_process.direwolf import new_instance_cfg
         from cfg.ft_cfg import getNew_ft_cfg
+        from cfg.planner_cfg import getNew_planner_cfg
         port = dict(dc.getNew_port_cfg(), parm_meshtastic=getNew_mesh_cfg(), parm_meshcore=getNew_mesh_cfg())
         port['parm_telnet'], port['parm_tnc2emu'] = getNew_telnet_cfg(), getNew_tnc2emu_cfg()
         return {
@@ -402,6 +403,7 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
             '1wire_cfg': dict(dc.getNew_1wire_cfg(), sensor_cfg={'$1wire-1': dc.getNew_1wire_device_cfg('28-0')}),
             'ext_process': {'instances': {'dw1': new_instance_cfg()}},
             'ft_cfg': getNew_ft_cfg(),
+            'planner_cfg': getNew_planner_cfg(),
         }
 
     @staticmethod

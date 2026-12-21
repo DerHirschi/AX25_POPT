@@ -47,6 +47,8 @@ LOCAL_FIELDS = {
     'bbs_main':     frozenset(('axip_add',)),                     # BBS forward via AXIP
     '1wire_cfg':    frozenset(('device_path',)),                  # goes into a file path (SECURITY-58 L5)
     'ft_cfg':       frozenset(('rx_dir',)),     # machine-local path: an import must not redirect received files
+    # planner (SCHEDULER>CONFIG-1): history file on this disk, connect+command entries - local sysop only
+    'planner_cfg':  frozenset(('history_file', 'history_file_max_kb', 'cmd_enabled')),
 }
 
 # Config keys that hold runtime data or state, never configuration: not exported, not imported, not written
