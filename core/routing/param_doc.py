@@ -404,17 +404,28 @@ DOC = {
                                                  'At most two digipeaters on the way to the neighbour.'),
         ('Jeder Digipeater verlängert die Laufzeit und belegt den Kanal doppelt.', 'Every digipeater makes the '
          'round trip longer and uses the channel twice.'),
+        advice=(
+            'Möglichst direkt oder über AXIP verbinden; Digipeater nur, wenn es keinen direkten Weg gibt.',
+            'Connect directly or over AXIP where possible; digipeaters only when there is no direct way.'),
         origin='TheNetNode LINKS', gui=_LINKDLG),
     'links.*.hidden': Doc(
         'links', ('Geheim', 'Hidden'), ('Der Nachbar selbst wird nicht als Ziel weitergemeldet.',
                                         'The neighbour itself is not reported on as a destination.'),
         ('Andere Knoten erreichen ihn dann nur über eigene Links.', 'Other nodes then reach it only over their '
-         'own links.'), gui=_LINKDLG),
+         'own links.'),
+        advice=(
+            'Nur einschalten, wenn der Nachbar ausdrücklich nicht weitergemeldet werden soll.',
+            'Switch it on only when the neighbour shall explicitly not be reported on.'),
+        gui=_LINKDLG),
     'links.*.enabled': Doc(
         'links', ('Aktiv', 'Enabled'), ('Aus = der Link bleibt gespeichert, PoPT nutzt ihn aber nicht.',
                                         'Off = the link is kept but PoPT does not use it.'),
         ('Ein abgeschalteter Link wird auch nicht als Auto-Link übernommen.', 'A disabled link is not taken over '
-         'as an auto link either.'), cli='ROUTING ENABLE|DISABLE', gui=_LINKDLG),
+         'as an auto link either.'),
+        advice=(
+            'Zum vorübergehenden Abschalten verwenden statt zu löschen; die Einstellungen bleiben erhalten.',
+            'Use it to switch a link off for a while instead of deleting it; the settings are kept.'),
+        cli='ROUTING ENABLE|DISABLE', gui=_LINKDLG),
     'links.*.axip_ip': Doc(
         'links', ('AXIP-Adresse', 'AXIP address'), ('Rechner des Nachbarn bei AX.25 über IP (AXIP-Port).',
                                                      'Host of the neighbour for AX.25 over IP (AXIP port).'),
@@ -436,6 +447,12 @@ DOC = {
          'N- only: the L2 connection exists only while L3 traffic needs it.'),
         ('Ohne Verkehr trennt PoPT nach dem L4-Timeout. Aus = die Verbindung wird gehalten.',
          'Without traffic PoPT disconnects after the L4 timeout. Off = the connection is kept.'),
+        effect=(
+            'Ein: Der Funkkanal ist nur bei Verkehr belegt, neuer Verkehr wartet aber auf den Linkaufbau.',
+            'On: the radio channel is busy only with traffic, but new traffic waits for the link set-up.'),
+        advice=(
+            'Für N--Nachbarn über Funk, mit denen selten Verkehr ist.',
+            'For N- neighbours over radio with rare traffic.'),
         origin='THENETMOD ConStatus (constatus)', gui=_LINKDLG),
     'links.*.no_export_via': Doc(
         'links', ('Export-Sperre', 'Export lock'),
@@ -519,34 +536,65 @@ DOC = {
                                                         'Only stations up to this distance; 0 = no limit.'),
         ('Die Entfernung kommt aus dem eigenen Locator und dem Locator der Station in der UserDB.',
          'The distance comes from the own locator and the locator of the station in the user DB.'),
+        effect=(
+            'Kleiner: weniger Auto-Links und damit weniger Meldungen und Messungen auf dem Port.',
+            'Smaller: fewer auto links and so fewer reports and measurements on the port.'),
+        advice=(
+            'Auf Funkports etwa die eigene Reichweite.',
+            'On radio ports about the own range.'),
         unit='km', gui=_AUTO),
     'auto.max_links': Doc(
         'auto', ('Höchstzahl Auto-Links', 'Maximum auto links'), ('Mehr Auto-Links nimmt PoPT nicht auf.',
                                                                   'PoPT adds no more auto links than this.'),
-        ('Konfigurierte Links zählen nicht mit.', 'Configured links do not count.'), gui=_AUTO),
+        ('Konfigurierte Links zählen nicht mit.', 'Configured links do not count.'),
+        effect=(
+            'Jeder Auto-Link kostet Meldungen und, je nach Typ, Laufzeitmessungen.',
+            'Every auto link costs reports and, depending on its type, round trip measurements.'),
+        advice=(
+            'Klein anfangen und nur erhöhen, wenn Nachbarn fehlen.',
+            'Start small and raise it only when neighbours are missing.'),
+        gui=_AUTO),
     'auto.idle_min': Doc(
         'auto', ('Entfernen nach', 'Remove after'), ('Ein Auto-Link ohne Verbindung wird nach dieser Zeit entfernt.',
                                                      'An auto link without connection is removed after this time.'),
         ('Rundsprüche eines N--Nachbarn halten ihn am Leben.', 'Broadcasts of an N- neighbour keep it alive.'),
+        advice=(
+            'Länger wählen als das Broadcast-Intervall der N--Nachbarn, sonst fallen sie zwischen zwei '
+             'Rundsprüchen heraus.',
+            'Choose it longer than the broadcast interval of the N- neighbours, else they drop out between two '
+             'broadcasts.'),
         unit='min', gui=_AUTO),
     'auto.unknown': Doc(
         'auto', ('Unbekannte Entfernung zulassen', 'Allow unknown distance'),
         ('Stationen ohne bekannte Entfernung werden trotzdem aufgenommen.',
          'Stations without a known distance are added anyway.'),
         ('Ohne eigenen Locator ist jede Entfernung unbekannt.', 'Without an own locator every distance is unknown.'),
+        advice=(
+            'Aus, wenn nur nahe Stationen aufgenommen werden sollen.',
+            'Off when only near stations shall be added.'),
         gui=_AUTO),
     'auto.lock_export': Doc(
         'auto', ('Neue Auto-Links: Export sperren', 'New auto links: lock export'),
         ('Ein Auto-Link bekommt keine Ziele anderer Links, und seine Ziele gehen an keinen anderen Link.',
          'An auto link gets no destinations of other links, and its destinations go to no other link.'),
         ('Eigene PoPT-Stationen sind ausgenommen. Gilt auch für schon bestehende Auto-Links.',
-         'Own PoPT stations are excepted. Also applies to existing auto links.'), gui=_AUTO),
+         'Own PoPT stations are excepted. Also applies to existing auto links.'),
+        advice=(
+            'Ein, solange unklar ist, wer sich automatisch verbindet: Dann gelangt nichts Fremdes ins übrige '
+             'Netz.',
+            'On as long as it is unclear who connects automatically: then nothing foreign gets into the rest of '
+             'the network.'),
+        gui=_AUTO),
     'auto.lock_transit': Doc(
         'auto', ('Neue Auto-Links: Transit sperren', 'New auto links: lock transit'),
         ('Kein Durchgangsverkehr zwischen einem Auto-Link und anderen Links.',
          'No transit traffic between an auto link and other links.'),
         ('Eigene PoPT-Stationen sind ausgenommen. Gilt auch für schon bestehende Auto-Links.',
-         'Own PoPT stations are excepted. Also applies to existing auto links.'), gui=_AUTO),
+         'Own PoPT stations are excepted. Also applies to existing auto links.'),
+        advice=(
+            'Zusammen mit der Export-Sperre einschalten.',
+            'Switch it on together with the export lock.'),
+        gui=_AUTO),
 
     # ---------------------------------------------------------------- route check
     'check.passive': Doc(
