@@ -372,7 +372,7 @@ def getNew_APRS_IGate_cfg():
         igate_is_to_rf      = False,    # WZ4b: new configs never send to RF; old files keep theirs (cfg_migrate step 3)
         igate_max_distance  = 80,       # km für IS→RF
         igate_local_time    = 60,       # Minuten, wie lange eine Station "lokal" gilt
-        igate_ports         = [],       # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
+        igate_ports         = [],       # port ids the IGate works on (empty = none: off by default, B2)
         igate_dup_time      = 30,       # Doppelte Pakete für X Sek. blocken
     )
 
@@ -383,7 +383,7 @@ def getNew_APRS_DIGI_cfg():
         digi_trace_active   = True,
         digi_trace_all      = True,
         digi_dup_time       = 30,
-        digi_ports          = [],
+        digi_ports          = [],       # port ids the digi works on (empty = none: off by default, B2)
     )
 
 
