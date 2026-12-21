@@ -4,6 +4,7 @@ import gc
 import threading
 import tkinter as tk
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
@@ -95,6 +96,28 @@ class TestCounters(unittest.TestCase):
         snap = self.st.snapshot('10m')
         self.assertEqual(snap['digi'], {'digi_ok': 1, 'digi_no_alias': 2})
         self.assertEqual(snap['igate'], {'ig_is_ok': 1})
+
+    def test_hourly_ring(self):
+        # R36 (DEV-Statistik, provider aprs_traffic): the same figures per clock hour, names are the contract
+        self.st.add_packet(pack('MD3ABC', ['MD1DIG*', 'WIDE2-1']))
+        self.clock.t += 10
+        self.st.add_packet(pack('MD3ABC', ['MD4DIG*']))                       # dupe
+        self.st.add_packet(pack('MD9ISX', ['TCPIP*', 'qAC', 'T2TEST'], port='I-NET'))
+        self.st.add_decision('digi', 'digi_ok')
+        (_hour, counts), = self.st.hourly.hours()
+        self.assertEqual(counts, {'rx_rf': 2, 'rx_is': 1, 'type:pos': 3, 'dupes': 1, 'st:MD3ABC': 2,
+                                  'dg:MD1DIG': 1, 'dg:MD4DIG': 1, 'dec:digi_ok': 1})
+        self.clock.t += 3600
+        self.st.add_packet(pack('MD2BBB'))
+        self.assertEqual([c.get('rx_rf') for _h, c in self.st.hourly.hours()], [2, 1])
+
+    def test_hourly_error_logged_not_raised(self):
+        self.st.hourly.add = mock.Mock(side_effect=RuntimeError('ring'))
+        from cfg.log_helpers import _THROTTLE
+        _THROTTLE.reset(('aprs_mon_stats', 'add_packet'))
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.st.add_packet(pack())
+        self.assertEqual(self.st.snapshot('10m')['rf'], 1)                    # the monitor still counted
 
     def test_parse_errors_bounded_and_filtered(self):
         for n in range(PARSE_ERRORS_KEPT + 20):
