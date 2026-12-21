@@ -126,6 +126,9 @@ class TelnetSecurity:
         except Exception as ex:
             # B-0318 rule 1, own local lock: without a readable security system the port works as if there were
             # none - admit/rx/tx ask the own FailLock, and login_fail locks locally (external is False then).
+            # Unlike a raising accept/allow/allow_tx (T1: refused), the IP bans of the security system do not apply
+            # here. Accepted by DEV-Security (SECURITY>TELNET-4): get_security only raises on a broken import, that
+            # is the documented state "no security system", and it is logged as ERROR.
             log_throttled(logger, logging.ERROR, ('telnet_sec_get', type(ex).__name__),
                           f'Telnet security: security system not available, own FailLock in use: {ex}')
             return None
