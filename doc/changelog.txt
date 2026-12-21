@@ -1132,7 +1132,10 @@ Fixes:
   anderen Sprachen. Der Verlauf wird im Hintergrund gespeichert und hält den ganzen Pfad der Datei.
 - Datei senden: Mehrere Dateien auf einmal. „Automatisch“ wählt DIDADIT, wenn die Gegenstelle es in ihrer
   Kennung meldet, sonst AutoBIN. Das Fenster zeigt eine grobe Dauer aus der Baudrate des Ports. Die Dateien
-  gehen immer an die Verbindung, die beim Öffnen des Fensters gewählt war.
+  gehen immer an die Verbindung, die beim Öffnen des Fensters gewählt war. Die Liste zeigt nur den Dateinamen;
+  den ganzen Pfad zeigt ein Tooltip, wenn die Maus auf der Zeile ruht.
+- FT-Manager, Reiter „Aktiv“: „Sendepause“ erscheint nur noch bei einer markierten Sendung, beim Empfang wirkt
+  sie nicht. Der Fortschrittsbalken nutzt schmale Striche statt voller Blöcke und ist im dunklen Thema ruhiger.
 - Einstellungen › Dateiübertragung: Neuer Reiter mit den Unterreitern Empfang, Protokolle und allgemein,
   Dateibereich. Jede Zahl zeigt ihren erlaubten Bereich. Der Download-Ordner darf nicht im Dateibereich liegen.
   Steht die Annahme auf „Nur bekannte Rufzeichen“, warnt der Reiter: Rufzeichen lassen sich fälschen.
