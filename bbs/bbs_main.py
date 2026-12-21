@@ -1184,6 +1184,8 @@ class BBS:
     #############################################
     # Add preconfigured Mail to the system
     def send_scheduled_mail(self, conf: dict):
+        """ AutoMail of the scheduler. -> mid (int) when stored, '' when subject or text is empty (nothing to
+            send), False when storing failed (SCHEDULER>BBS-3: None stays 'old version without a result'). """
         log_tag = self._logTag + 'Send Scheduled MSG> '
 
         msg_conf = conf.get('msg_conf', GET_MSG_STRUC())
@@ -1194,7 +1196,7 @@ class BBS:
         raw_msg = str(msg_conf.get('raw_msg', ''))
         subject = msg_conf.get('subject', '')
         if any((not raw_msg, not subject)):
-            return
+            return ''
 
         raw_msg = "\n*** This message was generated automatically ***\n\n" + raw_msg
 
@@ -1205,11 +1207,15 @@ class BBS:
         msg_conf['x_info'] = "This message was generated automatically"
 
         mid = self.new_msg(msg_conf)
+        if not mid:
+            BBS_LOG.error(log_tag + f"not stored: {msg_conf.get('subject')}")
+            return False
         self.add_local_msg_to_fwd_by_id(mid=mid)
         BBS_LOG.info(log_tag + "Exec Task")
         BBS_LOG.info(log_tag + f"  To   : {msg_conf.get('receiver', '')} @ {msg_conf.get('recipient_bbs', '')}")
         BBS_LOG.info(log_tag + f"  MID  : {mid}")
         BBS_LOG.info(log_tag + f"  Topic: {msg_conf.get('subject')}")
+        return mid
 
     def _init_scheduled_tasks(self):
         if hasattr(self._port_handler, 'init_AutoMail_tasks'):

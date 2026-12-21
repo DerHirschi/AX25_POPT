@@ -270,5 +270,28 @@ class TestStage2(unittest.TestCase):
         self.assertFalse(any(n.startswith('bbs_del_out') or 'fwd' in n for n, *_ in self.db.mock_calls))
 
 
+class TestScheduledMailResult(unittest.TestCase):
+    """ SCHEDULER>BBS-3: the AutoMail tells the planner what happened: mid / '' (empty) / False (not stored) """
+    def setUp(self):
+        b = self.bbs = object.__new__(BBS)
+        b._logTag = 't: '
+        b._port_handler = MagicMock()
+        b.new_msg = MagicMock(return_value=17)
+        b.add_local_msg_to_fwd_by_id = MagicMock()
+
+    def conf(self, subject='Weekly', text='hello'):
+        return dict(msg_conf=dict(subject=subject, raw_msg=text, receiver='MD8USR'), encoding='ASCII')
+
+    def test_results(self):
+        self.assertEqual(self.bbs.send_scheduled_mail(self.conf()), 17)
+        self.bbs.add_local_msg_to_fwd_by_id.assert_called_once_with(mid=17)
+        self.assertEqual(self.bbs.send_scheduled_mail(self.conf(subject='')), '')
+        self.assertEqual(self.bbs.send_scheduled_mail(self.conf(text='')), '')
+        self.bbs.new_msg.return_value = None
+        self.bbs.add_local_msg_to_fwd_by_id.reset_mock()
+        self.assertIs(self.bbs.send_scheduled_mail(self.conf()), False)
+        self.bbs.add_local_msg_to_fwd_by_id.assert_not_called()          # nothing stored, nothing to forward
+
+
 if __name__ == '__main__':
     unittest.main()
