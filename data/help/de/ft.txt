@@ -1,0 +1,13 @@
+# PoPT CLI-Hilfe (ft, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Dateiübertragungen (Sysop)
+@syntax FT [L]
+@syntax FT I <nr>
+@syntax FT Q
+@syntax FT H [n]
+FT oder FT L zeigt die Übertragungen aller Kanäle: Nummer, Kanal, Richtung,
+Gegenstelle, Datei, Protokoll, Fortschritt und Zustand.
+FT I <nr> zeigt die Einzelheiten einer Übertragung der letzten Liste. Ist
+sie inzwischen beendet, meldet der Befehl, dass sie nicht mehr aktiv ist.
+FT Q zeigt die offenen Annahme-Rückfragen mit der Restzeit in Sekunden.
+FT H zeigt die letzten 10 Verlaufseinträge, FT H <n> die letzten n (bis 30).
+Nur nach dem Sysop-Login (SYS) und mit dem Recht 'file_sysop'.

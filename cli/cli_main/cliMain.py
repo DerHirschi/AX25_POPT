@@ -13,6 +13,7 @@ from cli.cli_commands.cli_cmd_path import CliCmdPath
 from cli.cli_commands.cli_cmd_security import CliCmdSecurity
 from cli.cli_commands.cli_cmd_game import CliCmdGame
 from cli.cli_commands.cli_cmd_share import CliCmdShare
+from cli.cli_commands.cli_cmd_ft import CliCmdFt
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.cli_main.login_pw import is_login_ok
 from cli.StringVARS import replace_StringVARS
@@ -155,6 +156,7 @@ class DefaultCLI(object):
         ('_BaycomAuth_srv',  BaycomLoginServer,  'CMDS_AUTH'),      # SYS LOGOUT
         ('_security_cmds',   CliCmdSecurity,     'CLI_CMDS'),
         ('_CliMonitor',      CliCmdMonitor,      'CLI_CMDS'),
+        ('_ft_cmds',         CliCmdFt,           'CLI_CMDS'),       # FT (file transfers, sysop, DEV-FileTransfer)
     )
 
     def __init__(self, connection):

@@ -188,6 +188,13 @@ _DE_EN = {
     'ft_rsn_internal': ('interner Fehler', 'internal error'),
     'ft_unit_days': ('Tage', 'days'),
     'ft_unit_entries': ('Einträge', 'entries'),
+    # ---------------------------------------------------------------- CLI command FT (F5.3, cli_cmd_ft.py)
+    'ft_cli_denied': ('# FT: nur mit SYS-Login und Recht file_sysop', '# FT: SYS login and right file_sysop required'),
+    'ft_cli_none': ('Keine laufenden Übertragungen.', 'No active transfers.'),
+    'ft_cli_no_asks': ('Keine offenen Rückfragen.', 'No open questions.'),
+    'ft_cli_nr': ('# Unbekannte Nummer, zuerst {} aufrufen', '# Unknown number, run {} first'),
+    'ft_cli_gone': ('# Nr {} ist nicht mehr aktiv', '# Nr {} is no longer active'),
+    'ft_cli_usage': ('FT [L] | I nr | Q | H [n]', 'FT [L] | I nr | Q | H [n]'),
 }
 
 

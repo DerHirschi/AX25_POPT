@@ -1,0 +1,13 @@
+# PoPT CLI help (ft, en) - lines <= 79 characters, see data/help/README.txt
+@short File transfers (sysop)
+@syntax FT [L]
+@syntax FT I <nr>
+@syntax FT Q
+@syntax FT H [n]
+FT or FT L lists the transfers of all channels: number, channel, direction,
+station, file, protocol, progress and state.
+FT I <nr> shows the details of a transfer of the last list. A transfer
+that has ended in the meantime is reported as no longer active.
+FT Q lists the open accept questions with the seconds left.
+FT H shows the last 10 history entries, FT H <n> the last n (at most 30).
+Only after the sysop login (SYS) and with the right 'file_sysop'.
