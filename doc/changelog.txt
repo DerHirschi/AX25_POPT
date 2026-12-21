@@ -47,6 +47,14 @@ Neu:
   Befehle der Stufe „basic“; bisher hatte sie über das (fälschbare) Rufzeichen alles, auch SEC und
   Routing-Sysop. PRP-Admin gibt es nur noch für die Stufe „admin“ (bzw. eigene Rechte mit prp_admin), nicht
   mehr automatisch für jede PRP-Anmeldung und nicht mehr über andere Stufen.
+- ACHTUNG, geändertes Verhalten (PRP-Admin, Freigabeliste): Die MH-Einstellungen (mh_cfg) lassen sich aus der
+  Ferne nur noch ändern, wo sie ausdrücklich freigegeben sind: Neues-Rufzeichen-Alarm, Entfernungs- und
+  Zuletzt-gehört-Alarm, Alarm-Ports, automatisches Zurücksetzen, Entfernungsalarm nur direkt. Die Größen der
+  MH-Liste (Einträge, Wege, Ziele) gehen nur noch lokal, denn ein zu kleiner Wert löscht MH-Einträge. Die Werte
+  werden strenger geprüft: Entfernung bis 20000 km, Tage bis 3650, Zurücksetzen bis 1440 min; 50.0 gilt als 50.
+  Ein einzelnes Element der Port-Liste lässt sich nicht mehr setzen, nur die ganze Liste. Enthält eine Anfrage
+  ein nicht freigegebenes oder unbekanntes Feld oder einen falschen Wert, wird sie ganz abgelehnt; die Antwort
+  nennt das Feld, nicht den Wert. Die Alarm-Historie bleibt immer lokal. Weitere Bereiche folgen einzeln.
 - Unbekannte Stationen sind ab jetzt Gast (wie bei TNN): verbinden, alle lesenden Befehle (MH, N, R, L,
   INFO, USER, Hilfe, Monitor, Converse, Spiele, eigener Name/QTH/Locator); in der Mailbox wie bei FBB
   Mails lesen und senden (SP, SR, SB). Nicht: C!, AXIP, SETAXIP, SEC, PING, APRS-Chat senden, Mails löschen,
