@@ -45,6 +45,8 @@ from cli.StringVARS import replace_StringVARS
 from fnc.str_fnc import format_number, find_eol, get_strTab
 
 
+_REFUSED_LOCK = threading.Lock()
+
 class BBS:
     def __init__(self, port_handler):
         self._logTag        = "BBS-Main: "
@@ -412,12 +414,13 @@ class BBS:
         """ One sysop PN per partner and reason while running: which setting refuses the forward. """
         base = str(call).upper().split('-')[0]
         key = (base, reason)
-        noted = getattr(self, '_refused_fwd_noted', None)
-        if noted is None:
-            noted = self._refused_fwd_noted = set()
-        if key in noted:
-            return False
-        noted.add(key)
+        with _REFUSED_LOCK:     # port threads of several links (review R23d NIT)
+            noted = getattr(self, '_refused_fwd_noted', None)
+            if noted is None:
+                noted = self._refused_fwd_noted = set()
+            if key in noted:
+                return False
+            noted.add(key)
         dest = str((fwd_cfg or {}).get('dest_call', '') or base)
         if reason == 'way L4 not allowed':
             fix = (f"Forward settings, partner {base}: tick 'Forward auch über NET/ROM-L4 annehmen' / "
@@ -493,6 +496,8 @@ class BBS:
             noted.append(base)
         if noted:
             POPT_CFG.set_BBS_cfg(bbs_cfg)
+            # write it now: after a crash the PN must not come again (review R23d SOLL 1)
+            POPT_CFG.request_save()
         return noted
 
     #############################################

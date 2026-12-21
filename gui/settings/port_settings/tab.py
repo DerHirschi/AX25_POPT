@@ -11,7 +11,7 @@ Public API (used by PortSettingsWin and GuiKissSettings, unchanged from the old 
 New: errors (after set_vars_to_cfg), destroy_win().
 """
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 from tkinter.colorchooser import askcolor
 
 from ax25.ax25_ports import AX25DeviceTAB
@@ -19,7 +19,7 @@ from ax25.ax25_ports.telnet.config import TELNET_LIMITS, FIXED_PORT_PARAMS
 from cfg.constant import DEF_PORT_MON_TX_COL, DEF_PORT_MON_BG_COL, DEF_PORT_MON_RX_COL, MULTI_CH_TNC_DEV
 from cfg.popt_config import POPT_CFG
 from fnc.os_fnc import is_linux, is_macos
-from cfg.default_config import getNew_station_cfg
+from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model
@@ -142,7 +142,8 @@ class PortSetTab:
         row = 0
         if 'tnc2emu' in groups:
             choices = tnc2emu_model.radio_port_choices(POPT_CFG.get_port_CFGs(),
-                                                       self.port_setting.get('parm_PortNr', -1))
+                                                       self.port_setting.get('parm_PortNr', -1),
+                                                       intern_label=self._get('t2e_radio_intern'))
             on_terminal = self._open_tnc_terminal if not self._is_new else None
             self._tnc2emu_view = Tnc2EmuView(left, self._form['tnc2emu'], self._get, choices, self.set_need_reinit,
                                              on_terminal=on_terminal)
@@ -627,15 +628,49 @@ class PortSetTab:
         self._show_errors()
         if self.errors:
             return False
+        intern_ids = None
+        if tnc2emu and new_cfg['parm_tnc2emu'].get('radio_port') == tnc2emu_model.INTERN_RADIO:
+            # T11: 'internal (no radio)' - create the INTERN port pair, its TNC side becomes the radio port
+            intern_ids = self._create_intern_pair(new_cfg['parm_tnc2emu'])
+            if intern_ids is None:
+                self.errors = [('radio_port', 't2e_err_no_free_port', ())]
+                if self._tnc2emu_view is not None:
+                    self._tnc2emu_view.set_errors(self.errors)
+                self._show_errors()
+                return False
         self.port_setting.update(new_cfg)
         if self._kind() == direwolf_model.KIND and direwolf_model.save_instance(self._form, port_cfg=self.port_setting):
             self._need_reinit = True        # program settings changed: port reinit restarts it
         self._save_cfg_to_poptCFG()
         if tnc2emu:
             tnc2emu_model.apply_mycalls(POPT_CFG, new_cfg['parm_tnc2emu'], getNew_station_cfg)
+        if intern_ids is not None:
+            self._start_intern_pair(intern_ids, new_cfg['parm_tnc2emu'])
         if model.needs_reinit(old_cfg, self.port_setting):
             self._need_reinit = True
         return True
+
+    def _create_intern_pair(self, parm: dict):
+        """ T11: INTERN pair A (PoPT side) / B (radio port of this emulator) -> (a, b) or None """
+        own = self.port_setting.get('parm_PortNr', -1)
+        names = (self._get('t2e_intern_name_a').format(own), self._get('t2e_intern_name_b').format(own))
+        return tnc2emu_model.create_intern_pair(POPT_CFG, parm, own, getNew_port_cfg, names)
+
+    def _start_intern_pair(self, ids, parm: dict):
+        """ Starts the new ports (they have no tab yet: the window redraws its tabs after saving) """
+        win = self._main_cl
+        handler = win.get_popt_handler() if hasattr(win, 'get_popt_handler') else None
+        port_manager = getattr(handler, 'port_manager', None)
+        for port_id in ids:
+            if port_manager is not None:
+                port_manager.reinit_port(port_id)
+        if hasattr(win, '_need_GUI_reinit'):
+            win._need_GUI_reinit = True
+        own = self.port_setting.get('parm_PortNr', -1)
+        calls = ', '.join(parm.get('mycalls', []))
+        messagebox.showinfo(self._get('t2e_radio_intern'),
+                            self._get('t2e_intern_done').format(own, own, ids[0], ids[1], calls, ids[0]),
+                            parent=win)
 
     def error_lines(self) -> list:
         lines = []

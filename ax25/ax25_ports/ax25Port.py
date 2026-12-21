@@ -26,6 +26,9 @@ GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary'
 LOOP_SLEEP_S = 0.001       # port loop pause while frames come and go
 LOOP_IDLE_ROUNDS = 50      # after this many rounds without RX/TX ...
 LOOP_IDLE_SLEEP_S = 0.01   # ... the pause grows: idle CPU of a port 6 % -> ~1 % (CLEANUP>AX25-2)
+LOOP_ERROR_MAX = 100         # unexpected errors in a row: the port loop gives up and closes the port (D1)
+DIGI_TXD_FACTOR = 4          # digi wait after RX = parm_TXD x factor (port key parm_digi_TXD_factor, D4)
+DIGI_MAX_VIAS = 8            # AX.25: at most 8 repeaters in the address field (digi_cfg 'max_vias', D3)
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
 GROUP_MON_SLACK    = 500    # trimmed in steps (no copy of the whole list per frame, B10)
 
@@ -34,6 +37,21 @@ _TNN_STATE_NAMES = {
     1: 'DSC', 2: 'SET', 3: 'FMR', 4: 'DRQ', 5: 'IXF', 6: 'REJ', 7: 'WAK', 8: 'DBS',
     9: 'RBS', 10: 'BBS', 11: 'WDB', 12: 'WRB', 13: 'WBB', 14: 'RDB', 15: 'RRB', 16: 'RBB',
 }
+
+
+def digi_txd_ms(port_cfg: dict) -> float:
+    """ Wait of the digi after each reception: parm_TXD x parm_digi_TXD_factor (before: always x 4) """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_digi_TXD_factor']
+    try:
+        factor = min(high, max(low, float(port_cfg.get('parm_digi_TXD_factor', DIGI_TXD_FACTOR))))
+    except (TypeError, ValueError):
+        factor = DIGI_TXD_FACTOR
+    try:
+        txd = float(port_cfg.get('parm_TXD', 400))
+    except (TypeError, ValueError):
+        txd = 400.0
+    return txd * factor
 
 
 class AX25Port(DamaSlavePortMixin):
@@ -69,7 +87,7 @@ class AX25Port(DamaSlavePortMixin):
         self.tnc_protocol = None
         """ DIGI """
         # self.digi_calls = self._port_cfg.parm_Digi_calls
-        self._parm_digi_TXD = self._port_cfg.get('parm_TXD', 400) * 4  # TODO add to Settings GUI
+        self._parm_digi_TXD = digi_txd_ms(self._port_cfg)
         self._digi_TXD      = time.monotonic()
         self._digi_buf      = ListBuffer()     # RX/TX
         self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0}      # digi_snapshot(): frames into / out of the digi buffer
@@ -518,6 +536,36 @@ class AX25Port(DamaSlavePortMixin):
             gui.set_port_block_warning()
         return True
 
+    def _digi_blocked(self, ax25_frame) -> bool:
+        """ Block list for the L2 digi, simple and managed (PRIO 38 D3, the check of the routing digi): a
+        blocked caller is not digipeated. Connect and UI frames are logged (log book, GUI warning), other
+        frames of a blocked caller are dropped quietly. """
+        if ax25_frame.ctl_byte.flag in ('SABM', 'SABME', 'UI'):
+            return AX25Port._routing_call_blocked(self, ax25_frame, 'DIGI', reject=False)
+        if (POPT_CFG.get_block_list_by_id(self.port_id) or {}).get(ax25_frame.from_call.call, 0) in (1, 2):
+            return True
+        try:
+            from UserDB.rights_manager import is_blocked
+            return bool(is_blocked(ax25_frame.from_call.call_str))
+        except Exception as ex:
+            logger.error(self._logTag + f' Digi block check failed: {type(ex).__name__} {ex}', exc_info=True)
+            return True                 # fail closed, like the routing digi
+
+    def _digi_too_many_vias(self, ax25_frame, digi_cfg: dict) -> bool:
+        """ AX.25: at most 8 repeaters in the address field. More: not digipeated, logged once per station
+        and minute (PRIO 38 D3). digi_cfg 'max_vias' (default DIGI_MAX_VIAS) """
+        try:
+            limit = max(1, int(digi_cfg.get('max_vias', DIGI_MAX_VIAS)))
+        except (TypeError, ValueError):
+            limit = DIGI_MAX_VIAS
+        n = len(ax25_frame.via_calls)
+        if n <= limit:
+            return False
+        call = ax25_frame.from_call.call_str
+        log_throttled(logger, logging.WARNING, ('digi_max_vias', self.port_id, call),
+                      self._logTag + f"DIGI: {call} with {n} digis (max {limit}) not digipeated")
+        return True
+
     def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):
         # New Incoming Connection
         alias_of = ''
@@ -642,8 +690,13 @@ class AX25Port(DamaSlavePortMixin):
                 continue
             # if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
             if is_digipeated_pre_digi(ax25_conf=dict(ax25_conf), call=str(call.call_str)):
+                # helpers called on the class: tests run this method on stand-in ports
+                if AX25Port._digi_too_many_vias(self, ax25_frame, tmp_cfg):
+                    return True
                 if tmp_cfg.get('managed_digi', False):
                     if uid not in self._digi_connections.keys():
+                        if AX25Port._digi_blocked(self, ax25_frame):
+                            return True
                         if self._block_incoming_conn:
                             LOG_BOOK.info(
                                 f"*** DIGI ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
@@ -674,11 +727,11 @@ class AX25Port(DamaSlavePortMixin):
                             logger.debug(self._logTag + f" NewDigiConn: ax25_conf {ax25_conf}")
                             try:
                                 digi_conn = AX25DigiConnection(dict(tmp_cfg))
-                            except ConnectionError:
-                                logger.error(self._logTag + " NewDigiConn: ConnectionError")
-                                return False
-
-                            digi_conn.digi_rx_handle(ax25_frame)
+                                digi_conn.digi_rx_handle(ax25_frame)
+                            except Exception as ex:
+                                # never let a failed setup take the port thread down (like the routing digi)
+                                logger.error(self._logTag + f" NewDigiConn failed: {ex!r}", exc_info=True)
+                                return True
                             self._digi_connections[uid] = digi_conn
                             return True
                         logger.error(self._logTag + f" NewDigiConn: not ax25_frame.digi_check_and_encode")
@@ -704,7 +757,8 @@ class AX25Port(DamaSlavePortMixin):
                     return True
 
                 if ax25_conf.get('uid', '') not in self._digi_connections.keys():
-                    # logger.debug(self._logTag + f" S-Digi: digi_check_and_encode {ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True)}")
+                    if AX25Port._digi_blocked(self, ax25_frame):
+                        return True
                     if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
                         if self._block_incoming_conn:
                             LOG_BOOK.info(
@@ -827,6 +881,10 @@ class AX25Port(DamaSlavePortMixin):
             # digi_conn.debug_out()
             if digi_conn.is_done():
                 # print(f"DIGI-CONN Cleanup {uid}")
+                try:
+                    getattr(digi_conn, 'on_cleanup', lambda: None)()     # S10: DM if the setup failed
+                except Exception as ex:
+                    logger.error(self._logTag + f"DIGI cleanup failed: {ex!r}", exc_info=True)
                 self.delete_digi_conn(uid)
 
     def _digi_task(self):
@@ -838,6 +896,11 @@ class AX25Port(DamaSlavePortMixin):
 
     def get_digi_conn(self):
         return self._digi_connections
+
+    def send_digi_frame(self, ax25frame):
+        """ An encoded frame the managed digi answers itself (DM to the caller, S10): goes out with the
+        digi wait like digipeated frames, not counted as a digipeated frame. """
+        self._digi_buf.buffer_write(ax25frame)
 
     def add_frame_to_digiBuff(self, ax25frame):
         # print(f"Add DIGI-BUFF: {ax25frame}")
@@ -1690,25 +1753,32 @@ class AX25Port(DamaSlavePortMixin):
     # Tasker
     def port_tasker(self):
         """ Main Loop """
-        #while self._loop_is_running:
-        self._port_loop()
-        # time.sleep(0.03)
-        # print(f"Loop Ends Port: {self.port_id}")
-        logger.info(f"Port {self.port_id}: Loop End")
-        self.close()
-        self.device = None
-        self.ende = True
+        try:
+            self._port_loop()
+        except Exception as ex:
+            logger.error(f"Port {self.port_id}: port loop failed: {ex!r}", exc_info=True)
+        finally:
+            # always: the port is closed and reports its end, never a silent death (D1)
+            logger.info(f"Port {self.port_id}: Loop End")
+            try:
+                self.close()
+            except Exception as ex:
+                logger.error(f"Port {self.port_id}: close after loop end failed: {ex!r}", exc_info=True)
+            self.device = None
+            self.ende = True
 
     def _port_loop(self):
         idle = 0
+        errors_in_row = 0
         while self._loop_is_running:
             self._loop_watchdog = time.time()
             active = False
+            failed = False
             try:
                 buf: RxBuf = self._rx()
                 if buf and buf.raw_data:
-                    self._process_rx_buf(buf)
                     active = True
+                    self._process_rx_buf(buf)
             except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
                 # the exceptions do not log themselves any more: one line here; when the port is
                 # being closed (loop flag already off) the device error is expected -> DEBUG
@@ -1717,8 +1787,19 @@ class AX25Port(DamaSlavePortMixin):
                 else:
                     logger.debug(f"Port {self.port_id}: port loop ended while closing: {ex}")
                 break
+            except Exception as ex:
+                # before: any other error (e.g. in the digi) ended the port thread silently, without close()
+                failed = self._loop_error('RX', ex)
             # Port Tasker
-            self._task_Port()
+            try:
+                self._task_Port()
+            except Exception as ex:
+                failed = self._loop_error('task', ex)
+            errors_in_row = errors_in_row + 1 if failed else 0
+            if errors_in_row >= LOOP_ERROR_MAX:
+                logger.error(f"Port {self.port_id}: port loop stopped after {errors_in_row} errors in a row, "
+                             f"port closed: {getattr(self, 'loop_last_error', '')}")
+                break
             if time.monotonic() > self._TXD:
                 try:
                     active = bool(self._tx_handler()) or active
@@ -1735,6 +1816,14 @@ class AX25Port(DamaSlavePortMixin):
         if getattr(self, '_disco_requests', None):
             # requests queued while the loop ended: done here, not left behind (review R22a)
             self._disco_drain()
+
+    def _loop_error(self, where: str, ex: Exception) -> bool:
+        """ Unexpected error in the port loop: count, log (throttled per port and place), go on """
+        self.loop_errors = getattr(self, 'loop_errors', 0) + 1
+        self.loop_last_error = f"{where}: {ex!r}"
+        log_throttled(logger, logging.ERROR, ('port_loop', self.port_id, where),
+                      f"Port {self.port_id}: {where} failed, port goes on: {ex!r}", exc_info=True)
+        return True
 
     ##########################################################
     # Port/Connection Tasker
