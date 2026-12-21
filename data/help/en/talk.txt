@@ -1,0 +1,11 @@
+# PoPT CLI help (talk, en) - lines <= 79 chars, see data/help/README.txt
+@short Send one line to another user of this node
+@syntax TALK <call> <text>
+@see USER, CH
+Sends one line to a station that is connected to this node now (see USER).
+Without SSID TALK only reaches the station if it is connected exactly once;
+otherwise give the call with SSID. CH does the same by channel number.
+If the station is busy (mail, file, login), the line arrives before its
+next prompt.
+Example:
+  TALK MD2ABC Hello, are you there?

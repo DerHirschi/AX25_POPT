@@ -1,0 +1,5 @@
+# PoPT CLI-Hilfe (time, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Datum und Uhrzeit dieses Knotens
+@syntax TIME
+@see VERSION
+Zeigt Datum und Uhrzeit des Knotens in Ortszeit und in UTC.

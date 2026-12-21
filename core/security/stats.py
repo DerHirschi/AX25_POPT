@@ -7,7 +7,7 @@ provider (core/security/stat_provider.py). Tk-free, no gui imports.
 EVENT_GROUPS = (
     ('garbage', ('crc_error', 'decode_error', 'oversize')),
     ('probe', ('protocol_probe', 'not_whitelisted', 'cmd_unknown', 'cmd_denied', 'http_bad', 'slow_client')),
-    ('login', ('login_fail', 'login_fail_series')),
+    ('login', ('login_fail', 'login_fail_series', 'prp_ui_bad_tag')),
     ('flood', ('flood',)),
     ('calls', ('call_blocked',)),
     ('knock', ('banned_hit', 'tx_blocked')),

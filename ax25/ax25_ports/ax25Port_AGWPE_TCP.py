@@ -23,13 +23,13 @@ class AGWPE_TCP(DeviceReopenMixin, AX25Port):
         try:
             self.init()
         except (AX25DeviceFAIL, AX25DeviceERROR):
-            self._start_failed()
-            log_device_fail(self)
+            if not self._start_failed():        # U2c: no ERROR when the port goes on trying
+                log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
             # print("KISS TCP INIT")
-            logger.info(f'Port {self.port_id}: AGWPE TCP INIT')
+            self._init_log(f'Port {self.port_id}: AGWPE TCP INIT')
             self._agw_deframer.reset()
             self._agw_rx_queue.clear()
             sock_timeout = 0.2
@@ -65,7 +65,7 @@ class AGWPE_TCP(DeviceReopenMixin, AX25Port):
                     self._init_failed(f'Port {self.port_id}: AGWPE start answer failed: {e}')
                     self._close_handle(final=False)
                     raise AX25DeviceFAIL
-            logger.info(f'Port {self.port_id}: AGWPE TCP INIT Done...')
+            self._init_log(f'Port {self.port_id}: AGWPE TCP INIT Done...')
 
 
     def _reset_rx(self):

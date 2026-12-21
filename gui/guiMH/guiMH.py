@@ -17,11 +17,22 @@ from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
 from gui.guiMH.dx_alarm_model import alarm_row, alarm_ports, parse_int_field, distance_setting_km
 from cfg.units import distance_unit, to_display_distance
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
 from gui.guiToplevelBase import PoPTToplevel
+from gui.dama.model import mh_dama_label, own_dama, port_snapshots
+from gui.gui_classes.guiCL_tooltip import HeadingTip
 
+
+def _dama_own(root_win) -> dict:
+    """ PRIO 46: {port_id: (our active DAMA master, calls of our master cycle)}, built once per MH refresh. Never
+        lets the MH list hang on DAMA: a port that fails to answer counts as off (gui/dama/model.port_snapshots). """
+    try:
+        ports = root_win.get_PH_mainGUI().port_manager.ax25_ports
+        return own_dama(port_snapshots(dict(ports or {})))
+    except Exception:      # noqa: BLE001 - no port manager (start/end, tests): no marks
+        return {}
 
 class MHWin(PoPTToplevel):
     def __init__(self, root_win):
@@ -486,6 +497,8 @@ class MHWin(PoPTToplevel):
         self._tree.column("mh_last_seen",   anchor='w', stretch=tk.NO,  width=140)
         self._tree.tag_configure("dx_alarm", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
         self._tree.bind('<<TreeviewSelect>>', self.entry_selected)
+        # PRIO 46: heading tip of 'EAX/DAMA' explains the marks of our own ports (DAMA-M●, DAMA-S)
+        self._proto_tip = HeadingTip(self._tree, lambda col: self._getTabStr('dd_mh_tip') if col == 'mh_proto' else '')
         # ###################### MH-TREE Frame ######################
         # tr_frame
         self._be_tracer = BeaconTracer(tr_frame, self)
@@ -521,23 +534,24 @@ class MHWin(PoPTToplevel):
         self._conn_his_tab.bind('<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._conn_his_tab))
         # RM1 right-click menus: copy / open only, selection unchanged
         userdb = ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call))
+        stmon = lambda column: station_monitor_entry(self._root_win, column)    # PRIO 65 D4
         self._row_menus = [
             RowMenu(self._tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy', 'rm_copy_axip', 'mh_last_ip'),
-                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',)), self._getTabStr),
+                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',), stmon('mh_call')), self._getTabStr),
             RowMenu(self._alarm_tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-                userdb + ('mh_call',)), self._getTabStr),
+                userdb + ('mh_call',), stmon('mh_call')), self._getTabStr),
             RowMenu(self._conn_his_tab, (
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'),
                 ('copy', 'rm_copy_via', 'via'), ('copy', 'rm_copy_loc', 'loc'), ('copy_rows', 'rm_copy_rows'),
-                ('sep',), userdb + ('call',)), self._getTabStr),
+                ('sep',), userdb + ('call',), stmon('call')), self._getTabStr),
             RowMenu(tracer_tree, (                                  # RM2: APRS beacon tracer
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_path', 'path'),
                 ('copy', 'rm_copy_loc', 'locator'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-                userdb + ('call',)), self._getTabStr),
+                userdb + ('call',), stmon('call')), self._getTabStr),
         ]
         #################################
         self._init_menubar()
@@ -879,6 +893,7 @@ class MHWin(PoPTToplevel):
         self._tree_data = []
         mh      = self.get_mh()
         user_db = self._get_userDB()
+        dama_own = _dama_own(getattr(self, '_root_win', None))     # PRIO 46: our active DAMA master / master cycle per port, once per refresh
         for k, ent in mh_list.items():
 
             if self._port_filter_var.get() != str(ent.port_id) and self._port_filter_var.get():
@@ -896,6 +911,7 @@ class MHWin(PoPTToplevel):
             locator  = user_db.get_locator(ent.own_call)
             distance = user_db.get_distance(ent.own_call)
             proto    = mh.proto_label(ent) if hasattr(mh, 'proto_label') else ''
+            proto    = mh_dama_label(proto, ent.own_call, ent.port_id, dama_own)
 
             self._tree_data.append(((
                                         f'{ent.own_call}',

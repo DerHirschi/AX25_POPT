@@ -17,6 +17,7 @@ from collections import deque
 
 from cli import cli_status_fmt as fmt
 
+PENDING_FLAGS = ('F', 'S=', '$', 'SW')   # queue entries still to send (bbs_main.FWD_Q_PENDING)
 EVENTS_MAX = 50
 PARTNERS_MAX = 50
 
@@ -131,6 +132,8 @@ class BBSStatus:
             cfg = dict(bbs.get_fwdCfg(call) or {})
             q_pn = q_bl = 0
             for entry in list((qv.get('bbs_fwd_q') or {}).values()):
+                if str((entry or {}).get('flag', 'F')) not in PENDING_FLAGS:
+                    continue                    # sent / refused: no longer in the queue
                 if str((entry or {}).get('typ', '')).upper() == 'B':
                     q_bl += 1
                 else:

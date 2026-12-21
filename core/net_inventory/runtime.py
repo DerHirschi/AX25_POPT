@@ -1,0 +1,108 @@
+"""Network inventory in the running PoPT (PRIO 63 B2): start, stop, config, store.
+
+The core needs one line (DEV-Core):  self._net_inventory = start_net_inventory(self, self._shutdown)
+after the routing engine was started. Factory: off (config key 'net_inventory', enabled False). Off, without
+a database or with a database without the inventory methods, nothing is started and None comes back.
+"""
+import threading
+
+from cfg.logger_config import logger
+from core.net_inventory import catalog as cat
+from core.net_inventory.inventory import NetInventory, register_netrom
+from core.shutdown_steps import ShutdownStep
+
+CFG_KEY = 'net_inventory'
+STOP_DEADLINE = 15.0        # the last tick writes the buffer (at most a few transactions)
+
+
+def read_cfg() -> dict:
+    """ catalog.DEFAULTS overlaid with the config key 'net_inventory' (normalised by DEV-Config when its
+        getter exists). Unknown keys and values of a wrong type are ignored. """
+    cfg = dict(cat.DEFAULTS)
+    raw = None
+    try:
+        from cfg.popt_config import POPT_CFG
+        getter = getattr(POPT_CFG, 'get_net_inventory_cfg', None)
+        raw = getter() if callable(getter) else POPT_CFG.get_CFG_by_key(CFG_KEY)
+    except Exception as ex:     # config not readable: factory values, so the inventory stays off
+        logger.warning(f"NetInventory: config '{CFG_KEY}' not readable, factory values: {ex!r}")
+    if isinstance(raw, dict):
+        for key, default in cat.DEFAULTS.items():
+            value = raw.get(key, default)
+            if isinstance(default, bool):
+                if isinstance(value, bool):
+                    cfg[key] = value
+            elif isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                cfg[key] = value
+    return cfg
+
+
+def _port_names(handler) -> dict:
+    """ {port_id: (name, type)} of the configured ports (net_port, U3). """
+    from cfg.popt_config import POPT_CFG
+    out = {}
+    for port_id, pcfg in (POPT_CFG.get_port_CFGs() or {}).items():
+        if isinstance(port_id, int) and isinstance(pcfg, dict):
+            out[port_id] = (str(pcfg.get('parm_PortName', '') or ''), str(pcfg.get('parm_PortTyp', '') or ''))
+    return out
+
+
+def _own_bases(handler) -> list:
+    """ Own station calls of the config: every SSID is own (like MH). """
+    from cfg.popt_config import POPT_CFG
+    return [c for c in (POPT_CFG.get_stat_CFG_keys() or []) if c]
+
+
+class NetInventoryShutdownStep(ShutdownStep):
+    """ Stops the worker; its last tick writes what is still in the buffer. """
+    name = 'net_inventory'
+    deadline = STOP_DEADLINE
+
+    def __init__(self, inventory: NetInventory):
+        self._inv = inventory
+        self._thread = None
+
+    def begin(self, port_id=None):
+        if port_id is not None or self._thread is not None:
+            return              # a port reinit does not stop the inventory
+        self._thread = threading.Thread(target=self._inv.stop, name='NetInventoryStop', daemon=True)
+        self._thread.start()
+
+    def pending(self, port_id=None):
+        if port_id is None and self._thread is not None and self._thread.is_alive():
+            return ['Netz-Inventar: letzte Sichtungen schreiben']
+        return []
+
+    def force(self, port_id=None):
+        if port_id is None and self._thread is not None and self._thread.is_alive():
+            logger.warning("NetInventory: stop deadline reached, buffer not written")
+
+
+def start_net_inventory(handler, shutdown=None):
+    """ The running NetInventory, or None (off, no DB, DB without the inventory methods, error). """
+    cfg = read_cfg()
+    if not cfg['enabled']:
+        logger.info("NetInventory: off (config net_inventory.enabled)")
+        return None
+    try:
+        store = handler.get_database()
+    except Exception as ex:     # no core DB: nothing to write to, so nothing is collected
+        logger.warning(f"NetInventory: no database, not started: {ex!r}")
+        return None
+    if store is None or not callable(getattr(store, 'net_inventory_write', None)):
+        logger.warning("NetInventory: database without inventory tables, not started")
+        return None
+    try:
+        inv = NetInventory(store, cfg, ports=lambda: _port_names(handler), own_bases=lambda: _own_bases(handler))
+        register_netrom(inv, handler)
+        inv.start()
+    except Exception as ex:
+        logger.error(f"NetInventory: start failed: {ex!r}", exc_info=True)
+        return None
+    if shutdown is not None:
+        try:
+            shutdown.register(NetInventoryShutdownStep(inv))
+        except Exception as ex:     # without the step the worker (daemon) ends with the process
+            logger.warning(f"NetInventory: shutdown step not registered: {ex!r}")
+    logger.info(f"NetInventory: started, sources {', '.join(inv.summary()['sources'])}, every {cfg['pull_s']} s")
+    return inv

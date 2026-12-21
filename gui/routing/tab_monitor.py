@@ -10,6 +10,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from core.routing.frame_text import PROTOCOLS, classify, describe, hexdump  # noqa: F401
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.common import SortableTree, LogText, fmt_clock, fmt_age
 
 MAX_ROWS = 2000
@@ -43,7 +44,7 @@ class MonitorTab(ttk.Frame):
         ttk.Button(bar, text=s('rt_btn_clear'), command=self._clear).pack(side=tk.RIGHT)
         for widget in (self._proto, self._direction):
             widget.bind('<<ComboboxSelected>>', lambda _e: self._refilter())
-        self._filter.trace_add('write', lambda *_a: self._refilter())
+        trace_owned(self, self._filter, 'write', lambda *_a: self._refilter())
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
         self.table = SortableTree(pane, self.COLUMNS, height=16)
@@ -154,7 +155,7 @@ class ChangeLogTab(ttk.Frame):
         ttk.Label(bar, text=self._getTabStr('rt_filter') + ':').pack(side=tk.LEFT)
         self._filter = tk.StringVar(self)
         ttk.Entry(bar, textvariable=self._filter, width=14).pack(side=tk.LEFT, padx=4)
-        self._filter.trace_add('write', lambda *_a: setattr(self, 'dirty', True))
+        trace_owned(self, self._filter, 'write', lambda *_a: setattr(self, 'dirty', True))
         self.log = LogText(self, height=20, max_lines=1000)
         self.log.pack(fill=tk.BOTH, expand=True, padx=4)
         self.dirty = False

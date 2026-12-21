@@ -301,6 +301,17 @@ class TestCliSession(unittest.TestCase):
         self.assertIn('station_text', [a[0][1] for a in c.rights_manager.is_cli_right.call_args_list])
 
     def test_text_var_and_auto(self):
+        class _Noon(datetime):          # the schedule 'nacht' (22-06) must not hit: fixed clock
+            @classmethod
+            def now(cls, tz=None):
+                return NOON
+        # patch the module object the TEXT command really uses (a reloaded cli.station_texts in
+        # sys.modules would not be the one cli_cmd_text holds; PLAN-HEADLESS>CLI-1)
+        from cli.cli_commands import cli_cmd_text
+        for mod in {id(m): m for m in (st, cli_cmd_text.station_texts)}.values():
+            p = patch.object(mod, 'datetime', _Noon)
+            p.start()
+            self.addCleanup(p.stop)
         c, sent = self._session(CFG, port_id=2, sysop=True)
         self.assertIn('TEXT', c.get_allowed_cmds())
         out = self._text(c, sent)

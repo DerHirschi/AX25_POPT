@@ -268,11 +268,15 @@ class TestNoRestart(_LoopCase):
         thread.join(3)
         self.assertEqual(port.device_state, DEVICE_CLOSED)
 
-    def test_start_failure_does_not_restart(self):
-        """ as before: the first open fails -> the port does not run (no restart at start) """
+    def test_start_failure(self):
+        """ U2c B1: the first open fails -> with parm_dev_reconnect the port starts in the backoff
+            (tests/test_dev_start_reconnect_u2c.py); without it the port does not run (as before) """
         tnc = FakeKissTnc(110)
         tnc.close()
         port = make_port(KissTCP, port_cfg(7, 'KISSTCP', tnc.address))
+        self.assertTrue(port._loop_is_running)
+        self.assertEqual(port.device_state, DEVICE_RECONNECTING)
+        port = make_port(KissTCP, port_cfg(7, 'KISSTCP', tnc.address, parm_dev_reconnect=False))
         self.assertFalse(port._loop_is_running)
         self.assertEqual(port.device_state, DEVICE_CLOSED)
 

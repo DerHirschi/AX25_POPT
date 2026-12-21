@@ -21,6 +21,7 @@ from cfg.string_tab_telnet import STR_TABLE_TELNET
 from cfg.string_tab_converse import STR_TABLE_CONVERSE
 from cfg.string_tab_meshtastic import STR_TABLE_MESHTASTIC
 from cfg.string_tab_tnc2emu import STR_TABLE_TNC2EMU
+from cfg.string_tab_dama import STR_TABLE_DAMA
 from cfg.string_tab_routing import STR_TABLE_ROUTING
 from cfg.string_tab_prp import STR_TABLE_PRP
 from cfg.string_tab_security import STR_TABLE_SECURITY
@@ -6893,6 +6894,8 @@ STR_TABLE.update(STR_TABLE_CONVERSE)
 STR_TABLE.update(STR_TABLE_MESHTASTIC)      # mesh port settings, see cfg/string_tab_meshtastic.py
 # TNC2 emulator port settings (DEV-TNC T8): complete rows incl. ESP, see cfg/string_tab_tnc2emu.py
 STR_TABLE.update(STR_TABLE_TNC2EMU)
+# DAMA diagnosis window (PRIO 46): complete rows incl. ESP, see cfg/string_tab_dama.py
+STR_TABLE.update(STR_TABLE_DAMA)
 # Routing GUI (phase 6): complete rows incl. ESP, see cfg/string_tab_routing.py
 STR_TABLE.update(STR_TABLE_ROUTING)
 # PRP-Admin: complete rows incl. ESP, see cfg/string_tab_prp.py

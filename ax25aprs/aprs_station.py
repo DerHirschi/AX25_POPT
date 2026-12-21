@@ -624,6 +624,27 @@ class APRSmain(object):
     def get_symbol_fm_node_tab(self, node_id: str):
         return self._aprs_node_tab.get_symbol_fm_node_tab(node_id)
 
+    def count_stat(self, name: str, n: int = 1):
+        """ statistics hour ring (area aprs_traffic): 'msg:*', 'bcn:tx'. Counting only; a counter error is
+        logged (throttled) and never reaches the caller """
+        try:
+            self.mon_stats.hourly.add(name, n)
+        except Exception as ex:     # noqa: BLE001 - a counter must not disturb sending or receiving
+            APRSmonStats._counter_failed('count_stat', ex)
+
+    def msg_open_count(self) -> int:
+        """ own messages waiting for an answer (statistics KPI 'open messages') """
+        return self.aprs_sms.msg_open_count()
+
+    def map_rows(self):
+        """ PRIO 66: (nodes, objects) copies for the web map, see ax25aprs/aprs_map.py """
+        return self._aprs_node_tab.map_rows()
+
+    def map_snapshot(self, bbox=None, max_age_s=7200, limit=2000) -> dict:
+        """ PRIO 66: read-only snapshot for the web map (ax25aprs/aprs_map.aprs_map_snapshot) """
+        from .aprs_map import aprs_map_snapshot
+        return aprs_map_snapshot(self, bbox=bbox, max_age_s=max_age_s, limit=limit)
+
     def get_obj_tab(self):
         return self._aprs_node_tab.get_obj_tab()
 
