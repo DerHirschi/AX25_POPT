@@ -97,10 +97,10 @@ class BuiltinTest(Base):
         self.make(gpio)
         self.step()
         self.assertEqual(gpio.writes, [(17, False)])            # init value
-        gpio.pms = True
+        self.mgr.set_alarm('pms', True)                         # S4d2: flag in the rule core
         self.step()
         self.assertTrue(gpio.val[17])
-        gpio.pms = False
+        self.mgr.set_alarm('pms', False)
         self.step()
         self.assertFalse(gpio.val[17])
 
@@ -140,10 +140,12 @@ class FactsTest(Base):
         self.ph.api.get_dxAlarm.return_value = True
         self.ph.conns = {1: object()}
         self.ph.bbs.fwd_active.return_value = True
-        self.gpio.pms = True
+        self.gpio.pms = True                                    # S4d2: GPIO flags are not read any more
+        self.assertFalse(self.mgr._fact_alarm('pms'))
+        self.mgr.set_alarm('pms', True)
         for name in ('dx', 'conn', 'fwd', 'pms'):
             self.assertTrue(self.mgr._fact_alarm(name), name)
-        self.assertFalse(self.mgr._fact_alarm('aprs'))           # FakeGpio has no getter
+        self.assertFalse(self.mgr._fact_alarm('aprs'))
 
     def test_without_gpio(self):
         self.make(None, [own_rule('s', {'type': 'sensor', 'name': 'cpuTemp', 'above': 60},
