@@ -1,0 +1,283 @@
+# Umstieg: TNN-Node + PoPT-BBS → eine PoPT-Instanz
+
+Diese Anleitung beschreibt, wie ein TheNetNode-Knoten (TNN) und eine getrennt laufende PoPT-Mailbox
+zu **einer** PoPT-Instanz auf einer Linux-VM zusammengelegt werden. Sie ist allgemein gehalten.
+Alle Rufzeichen, Adressen und Ports sind Beispielwerte:
+
+| Beispiel | Bedeutung |
+|---|---|
+| MD1NOD, Alias NOD | der bisherige TNN-Knoten |
+| MD1NOD-10 | Converse-Station (bei TNN: ConvSSID 10) |
+| MD1BBS | die bisherige PoPT-Mailbox |
+| MD2ABC, MD3DEF | Nachbarknoten über AXIP |
+| MD4GHI | Nachbar über Funk |
+| 192.0.2.10 | die neue Linux-VM |
+| 198.51.100.20, 203.0.113.30 | Nachbarn im Internet |
+| 10093 | KISS-TCP-Port von Dire Wolf |
+| 10094 | AXIP-Port (UDP) |
+| 10095 | Telnet-Port |
+
+Grundsatz: Erst alles vorbereiten und prüfen, solange TNN und die alte Box noch laufen. Der eigentliche
+Umstieg (Datenbank übernehmen, umschalten) dauert dann nur wenige Minuten.
+
+---
+
+## 1. Sicherung
+
+Vor jedem Schritt eine vollständige Sicherung beider Systeme anlegen und an einem zweiten Ort ablegen.
+
+**TNN:**
+- das ganze TNN-Verzeichnis, mindestens: `tnn.ini`, die Startdatei (`tnn179.tnb` o. ä.), `ctext.*`,
+  `textcmd/`, `msg/`, `profil.tab`, `mheard.tab`, Statistikdateien, eigene Skripte (Baken, Wetter …);
+- die Startumgebung: Startskript (tmux/systemd), Kernel-AX.25-Einstellungen (`axports`, kissattach-Aufrufe),
+  Crontab-Einträge.
+
+**PoPT-BBS (alte Instanz):**
+- PoPT beenden, dann das ganze Verzeichnis `data/` kopieren. Darin liegen Konfiguration
+  (`popt_cfg.popt`, `port<N>.popt`), Stationen und Texte (`userdata/`), die Datenbank (`popt_db`: Mails,
+  BIDs, Forward-Warteschlange, Benutzer, MH …) und `bbs/`.
+- Zusätzlich, auch im laufenden Betrieb möglich, eine Datenbankkopie:
+  ```
+  python3 -I tools/popt_dbtool.py backup --apply
+  ```
+  (legt die Kopie unter `data/backup/db/` ab; ohne `--apply` zeigt das Werkzeug nur an, was es tun würde).
+- Wer MySQL statt SQLite nutzt, sichert die Datenbank mit den Mitteln von MySQL; `popt_dbtool.py`
+  kennt nur SQLite.
+
+Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem neuen System neu gesetzt.
+
+---
+
+## 2. PoPT auf der Linux-VM
+
+1. PoPT in der gewünschten Version auf der VM installieren (eigener Benutzer, kein root).
+2. Ohne Bildschirm läuft PoPT mit `--nogui`. Die Ersteinrichtung geht auch ohne GUI:
+   ```
+   python3 PoPT.py --setup --call MD1NOD --name ... --locator ... --qth ... --lang de
+   python3 PoPT.py --set-password MD1NOD --for sys --password-stdin
+   ```
+3. Grundaufbau der neuen Instanz: **eine** Instanz mit mehreren eigenen Stationen:
+   - MD1NOD als Node (Routing),
+   - MD1BBS als Mailbox,
+   - MD1NOD-10 als Converse-Station (Abschnitt 6).
+4. Zwei Wege, die Mailbox-Einstellungen mitzunehmen:
+   - **Konfiguration exportieren/importieren** (Menü oder `--export-cfg` / `--import-cfg`). Sinnvoll sind
+     die Bereiche `stations` (mit Stationstexten), `bbs` (Box-Einstellungen und Forward-Partner) und
+     `beacons`. Erst mit `--dry-run` ansehen. Vor jedem Import legt PoPT selbst eine Sicherung unter
+     `data/backup/<Zeit>/` an. Geheimnisse gehen nur mit `--with-secrets` mit.
+   - Die Datenbank (Mails, BIDs, Warteschlange) steckt **nicht** im Konfigurationsexport. Sie wird erst
+     beim Umstieg übernommen (Abschnitt 7).
+5. PoPT als Dienst starten (z. B. systemd-Unit mit `--nogui`, Neustart bei Absturz). Hinweis: PoPT ohne
+   GUI meldet sich über `--heartbeat` regelmäßig im Log.
+
+---
+
+## 3. Dire Wolf per KISS-over-TCP
+
+Der Funkport hängt an Dire Wolf auf derselben VM. PoPT verbindet sich per KISS über TCP.
+
+**Weg A – PoPT verwaltet Dire Wolf** (Porttyp DIREWOLF): PoPT startet, überwacht und beendet Dire Wolf
+selbst. Unter „Konfiguration“ wahlweise eigene `direwolf.conf` oder „Von PoPT erzeugen“. Die erzeugte
+Datei enthält bereits `KISSPORT 0` vor dem KISS-Port von PoPT, sodass nur dieser eine Port offen ist.
+
+**Weg B – Dire Wolf als eigener Dienst**, PoPT-Port vom Typ KISS-TCP, Adresse `127.0.0.1`, Port `10093`.
+In der eigenen `direwolf.conf`:
+```
+KISSPORT 0
+KISSPORT 10093
+AGWPORT 0
+```
+`KISSPORT 0` zuerst: Dire Wolf 1.7 öffnet sonst zusätzlich seinen Standardport 8001 auf allen
+Schnittstellen. In der conf kein Digipeater, keine Baken und kein IGate von Dire Wolf einschalten – das
+macht PoPT, sonst gehen Aussendungen doppelt raus.
+
+**Firewall:** Der KISS-Port von Dire Wolf darf von außen nicht erreichbar sein (wer ihn erreicht, kann
+senden). Auf der VM nur Folgendes nach außen öffnen:
+- UDP 10094 (AXIP) für die Nachbarn,
+- TCP 10095 (Telnet), falls Telnet-Zugang gewünscht ist,
+- sonst nur, was bewusst angeboten wird (Web, PRP …).
+
+**Startreihenfolge:**
+- Ab PoPT 2.127.55 ist sie egal, wenn am Port „Gerät neu öffnen“ eingeschaltet ist (ab Werk an). Ist
+  Dire Wolf beim Start von PoPT noch nicht da, wartet der Port und versucht es im Abstand von 1, 2, 5, 10
+  und dann 30 s erneut. Solange das Gerät fehlt, wird nichts gesendet; anstehende Baken und Digi-Frames
+  werden verworfen, nicht aufgestaut.
+- Ältere Versionen: Beim Weg B muss Dire Wolf **vor** PoPT laufen (systemd: `After=` und `Requires=` auf
+  den Dire-Wolf-Dienst), sonst bleibt der Port aus. Bricht die Verbindung erst im Betrieb ab, verbindet
+  PoPT in allen Versionen von selbst neu.
+
+---
+
+## 4. TNB-Import mit Vorschau und Hand-Liste
+
+PoPT liest die TNN-Startdatei und zeigt, was es davon übernehmen kann. **Es wird nichts gespeichert**;
+die Übernahme geschieht von Hand in den genannten Fenstern.
+
+Aufruf im PoPT-Verzeichnis, mit Zuordnung TNN-Port = PoPT-Port:
+```
+python3 -m core.routing.tnb_import /pfad/zur/kopie/tnn179.tnb 0=1 5=2
+```
+Ohne Zuordnung behält ein TNN-Port seine Nummer und wird in der Ausgabe markiert.
+
+Die Ausgabe zeigt jede Zeile der TNB mit einer Markierung:
+
+| Zeichen | Bedeutung |
+|---|---|
+| `+` | wird abgebildet (Links, PARMS/L4PARMS, Status-Bake, L4AUTO je Port, eigene IP, ROUTES, feste AXIP-Routen, Converse-Hostname und Host-Links) |
+| `!` | von Hand übernehmen |
+| `-` | ohne Wirkung in PoPT |
+| `E` | Fehler in der Zeile |
+
+Am Ende steht die Liste **„Bitte von Hand übernehmen“**, geordnet nach dem Ort in PoPT (Fenster und Feld)
+mit den Werten aus der TNB, bei Ports schon in PoPT-Einheiten umgerechnet. Typisch dabei:
+- Ports und Port-Parameter (TXD, PACLEN, MAXFRAME, Zeiten, EAX). TNN-Werte mit „automatisch“ (MAX,
+  PERS, SLOT, IRTT …) gibt es in PoPT nicht 1:1; dort einen festen, sinnvollen Wert setzen.
+- AXIP-Adressen der Nachbarn, z. B. MD2ABC → 198.51.100.20 Port 10094.
+- Text-Baken, Telnet-Port, MAILBOX-Kurzbefehl (in PoPT als CLI-Alias, z. B. `M` → Connect zu MD1BBS).
+- Sysop-Passwort: wird nie angezeigt, in PoPT neu setzen.
+
+**Nachbarn ohne feste AXIP-Route:** Bei TNN gelernte Routen haben keine Adresse in der TNB. PoPT lernt
+die Adresse aus empfangenen Frames (MH-Liste) und behält sie über einen Neustart. Bis sich der Nachbar
+einmal meldet, ist er nicht erreichbar. Wo die Adresse bekannt ist, besser fest eintragen.
+
+Die Liste abarbeiten und danach das Routing-Fenster (Prüfung) ansehen: Es warnt z. B., wenn auf einem
+Port Links stehen, die Node-Station dort aber nicht eingetragen ist.
+
+**Bekannte Lücken** (vor dem Umstieg klären, ob sie gebraucht werden):
+- IPCONV (Converse über TCP) gibt es in PoPT nicht. Hängt etwas daran (z. B. eine Brücke zu einem
+  Chat-Dienst), ist das vor dem Umstieg zu lösen.
+- TOP, Digimail MSG/MSY, PACSAT, GRAPH und externe TNN-Programme fehlen. TNN-Befehle wie CQ, TALK,
+  TRACE gibt es nicht.
+- Der Prompt hat ein festes Format; freie Textbefehle (Datei anzeigen) gibt es nicht. Ersatz:
+  Info-/Langinfo-/News-Text.
+
+---
+
+## 5. Stationstexte je Port
+
+Bei TNN gibt es einen C-Text je Port (`ctext.0`, `ctext.5` …). In PoPT:
+- Einstellungen › Stationen › Station MD1NOD › Reiter **„Textvarianten“**.
+- Für jede TNN-Textdatei eine Variante anlegen und den Text einfügen.
+- Je Port wählen: normaler C-Text, eine Variante oder **kein** C-Text; dazu „ersetzen“ oder „anhängen“
+  (anhängen wie bei TNN).
+- Ein Zeitplan kann Varianten nach Uhrzeit wechseln (z. B. „Nachtmodus“ statt Textwechsel von Hand).
+- Die Vorschau zeigt, welcher Text bei welchem Port und zu welcher Uhrzeit gilt.
+- Gespeichert wird erst mit dem Speichern der Station.
+
+Im Betrieb zeigt der Sysop-Befehl `TEXT` die aktuelle Wahl; `TEXT VAR <Name>` oder `TEXT AUTO` schaltet um.
+Das gilt nach SYS oder für Benutzer mit dem Recht „station_text“.
+
+Der TNN-Textbefehl INFO entspricht dem Info-/Langinfo-Text der Station (Befehle INFO bzw. LINFO).
+
+---
+
+## 6. Converse-Station und Host-Links
+
+1. **Converse-Station anlegen:** Einstellungen › Stationen › neue eigene Station **MD1NOD-10**, CLI-Typ
+   **CONV**, an die gewünschten Ports hängen. Ein Connect an MD1NOD-10 führt dann direkt ins Converse,
+   wie ConvSSID 10 bei TNN.
+2. **Einstellungen › Converse**, Rahmen „Host-Links“:
+   - Hostname wie bei TNN (aus `CONV HOSTNAME` der TNB; den Vorschlag zeigt der TNB-Import),
+   - „Converse-Station“: MD1NOD-10,
+   - zuletzt **„Host-Links einschalten“** – der Import schaltet das nie selbst ein.
+3. **Partner** (je TNN-Zeile `CONV C …`) eintragen: Rufzeichen, Art (über AX.25 mit Port und Digis,
+   über NET/ROM oder nur annehmen), aktiv. Den Converse-Namen leer lassen; PoPT übernimmt ihn vom Partner.
+4. Ist der Partner selbst ein TNN, trägt dessen Sysop dort den neuen Host ein (Converse,
+   `/l + <name> <rufzeichen> 254`). Einzelheiten: `doc/specs/converse_hostlinks.txt`, Abschnitt
+   „TNN als Partner“.
+5. Kontrolle: Converse-Fenster (Netz › Converse) oder `/cstat` im Converse.
+
+Die Profile aus `profil.tab` (Spitznamen) werden nicht übernommen; die Nutzer setzen sie mit `/nick` neu.
+
+---
+
+## 7. BBS-Datenbank kurz vor dem Umstieg übernehmen und abgleichen
+
+Mails, BIDs und Forward-Warteschlange liegen in der Datenbankdatei `data/popt_db`. Eine Funktion
+„Mailbox aus einer anderen Instanz zusammenführen“ gibt es nicht. Übernommen wird die **ganze**
+Datenbankdatei der alten Box. Sie ersetzt die Datenbank der neuen Instanz vollständig, also auch
+Benutzerdaten, MH und Statistik. Deshalb erst ganz am Ende, unmittelbar vor dem Umschalten.
+
+Ablauf:
+1. Forward-Partner kurz vorher informieren. Auf der alten Box im Seitenreiter „BBS“ (oder mit
+   `FWDINFO STATUS ALL`) den ausgehenden Forward sperren und laufende Forwards abwarten.
+2. **Zählstand alt** festhalten:
+   ```
+   python3 -I tools/popt_dbtool.py info
+   ```
+   (Zeilen je Tabelle, u. a. eingegangene Mails, ausgehende Mails, BIDs, Forward-Warteschlange).
+   Dazu `FWDINFO STATUS ALL` (Warteschlange je Partner) notieren.
+3. Alte PoPT-Instanz **beenden**. Danach `popt_dbtool.py check` auf die alte Datei.
+4. Neue Instanz auf der VM **beenden**. Die Datei übertragen und einspielen:
+   ```
+   python3 -I tools/popt_dbtool.py restore /pfad/zur/kopie/popt_db --apply
+   ```
+   (`restore` geht nur bei gestopptem PoPT und sichert den bisherigen Stand vorher.)
+5. **Zählstand neu** prüfen: `popt_dbtool.py check` und `popt_dbtool.py info`. Die Zeilenzahlen der
+   Mail-, BID- und Warteschlangen-Tabellen müssen mit Schritt 2 übereinstimmen.
+6. Neue Instanz starten. `FWDINFO STATUS ALL` muss dieselbe Warteschlange je Partner zeigen.
+   Stichprobe: einige Mails lesen, eine eigene Testmail an die eigene Box schreiben.
+7. Die Forward-Partner auf den neuen Weg umstellen lassen (Abschnitt 9), dann den Forward freigeben.
+
+Hinweise:
+- Die Box-Einstellungen und Forward-Partner kommen aus dem Konfigurationsexport (Abschnitt 2), nicht
+  aus der Datenbank. Beides muss zusammenpassen (gleiches Box-Rufzeichen MD1BBS).
+- Neue BIDs bleiben eindeutig; die Box prüft vor jeder Vergabe gegen alle bekannten BIDs.
+- Mit MySQL wird die Datenbank mit den Mitteln von MySQL übertragen; die neue Instanz zeigt dann über
+  `db_cfg` auf diese Datenbank.
+
+---
+
+## 8. Rückweg
+
+Der Rückweg muss vorher feststehen und geübt sein:
+1. Neue Instanz beenden; auf der VM den Funkport freigeben (Dire Wolf beenden, wenn TNN das Funkgerät
+   wieder selbst braucht).
+2. TNN mit unveränderter Startdatei und Startumgebung wieder starten (Sicherung aus Abschnitt 1).
+3. Alte PoPT-Box mit ihrem gesicherten `data/` starten.
+4. Mails, die nach dem Umstieg auf der neuen Instanz eingegangen sind, fehlen der alten Box. Wer sie
+   mitnehmen will, spielt die Datenbankdatei der neuen Instanz auf die alte Box zurück (`popt_dbtool.py
+   restore`) – nur bei gleicher oder kompatibler PoPT-Version. Sonst die Forward-Partner bitten,
+   die betroffenen Mails erneut anzubieten.
+5. Nachbarn und Forward-Partner informieren, dass der alte Weg wieder gilt.
+
+Ein Rückweg auf eine **ältere** PoPT-Version kann Einstellungen neuer Funktionen verlieren (z. B.
+unbekannte Porttypen). Deshalb für den Rückweg die alte Installation unverändert aufheben.
+
+---
+
+## 9. Checkliste nach dem Start
+
+**Ports**
+- [ ] Alle Ports laufen (Port-Einstellungen: Zustand; kein „verbindet …“ dauerhaft).
+- [ ] Funkport: Dire Wolf läuft, eigene Aussendung im Monitor sichtbar, Gegenstation hört sie.
+- [ ] AXIP-Port: Frames der Nachbarn kommen an (MH-Liste).
+- [ ] Telnet: Login von außen klappt, Sperren wirken.
+- [ ] Von außen ist nur offen, was offen sein soll (KISS-Port 10093 nicht).
+
+**Links**
+- [ ] Routing-Fenster: alle Nachbarn (MD2ABC, MD3DEF, MD4GHI) mit Qualität und Laufzeit.
+- [ ] Routing-Prüfung ohne Warnung (Node-Station an jedem Port mit Links).
+- [ ] Connect an MD1NOD und an den Alias NOD von einem Nachbarn aus.
+- [ ] Nachbarn ohne feste AXIP-Adresse: gemeldet und erreichbar.
+
+**Converse**
+- [ ] Connect an MD1NOD-10 führt ins Converse.
+- [ ] Host-Links verbunden (`/cstat`), andere Hosts sichtbar.
+
+**Forward**
+- [ ] `FWDINFO STATUS ALL`: alle Partner, Warteschlange wie vor dem Umstieg.
+- [ ] Ein Forward mit jedem Partner in beide Richtungen gelaufen.
+- [ ] Testmail lokal und an einen Partner.
+- [ ] Kurzbefehl zur Box (z. B. `M`) funktioniert vom Node aus.
+
+**Baken**
+- [ ] Text-Bake auf dem Funkport im eingestellten Abstand.
+- [ ] Status-Bake (Routing › Konfiguration › Parameter) auf den gewünschten Ports.
+- [ ] MAIL-Bake der Box.
+- [ ] Keine doppelten Baken (Dire Wolf bakt nicht selbst).
+
+**Danach**
+- [ ] Datenbank regelmäßig sichern, z. B. täglich per cron `python3 -I tools/popt_dbtool.py backup --apply`
+      (behält mehrere Stände; geht im laufenden Betrieb). Die eingebaute nächtliche Sicherung ist ab Werk aus.
+- [ ] TNN-Autostart und alte Box dauerhaft abschalten, sobald der Betrieb stabil ist; Sicherungen behalten.
