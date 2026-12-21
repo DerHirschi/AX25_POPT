@@ -164,8 +164,8 @@ class ConfigTab(ttk.Frame):
         heading_tips(self._links, pt.LINK_COLUMN_KEYS)
         self._links.tree.bind('<Double-1>', lambda _e: self._edit_link())
 
-        lower = ttk.PanedWindow(pane, orient=tk.HORIZONTAL)
-        ext = ttk.LabelFrame(lower, text=s('rt_cfg_ext_local'))
+        # one below the other (not side by side): their button bars do not fit next to each other at 1536 px
+        ext = ttk.LabelFrame(pane, text=s('rt_cfg_ext_local'))
         bar = ttk.Frame(ext)
         bar.pack(fill=tk.X)
         ttk.Button(bar, text=s('rt_btn_new_local'), command=lambda: self._new_link(True)
@@ -177,7 +177,7 @@ class ConfigTab(ttk.Frame):
         heading_tips(self._ext, pt.EXT_COLUMN_KEYS)
         self._ext.tree.bind('<Double-1>', lambda _e: self._edit_link(True))
 
-        local = ttk.LabelFrame(lower, text=s('rt_cfg_own_local'))
+        local = ttk.LabelFrame(pane, text=s('rt_cfg_own_local'))
         bar = ttk.Frame(local)
         bar.pack(fill=tk.X)
         ttk.Button(bar, text=s('rt_btn_local_toggle'), command=self._toggle_local).pack(side=tk.LEFT, padx=2, pady=2)
@@ -188,10 +188,9 @@ class ConfigTab(ttk.Frame):
         self._local.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._local, pt.LOCAL_COLUMN_KEYS)
         self._local.tree.bind('<Double-1>', lambda _e: self._set_local_alias())
-        lower.add(ext, weight=1)
-        lower.add(local, weight=1)
         pane.add(links, weight=3)
-        pane.add(lower, weight=2)
+        pane.add(ext, weight=1)
+        pane.add(local, weight=1)
 
     def _build_params(self, frame):
         s = self._getTabStr

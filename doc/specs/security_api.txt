@@ -222,7 +222,7 @@ Grundregeln
       Anlaufzeit (startup_grace_s), lokale Porttypen (Telnet, INTERN, TNC-Emus),
       bekannte Geräte (known: call, path, until). Geteilte Ports (shared_ports)
       und Mesh senken die Stärke. Fremde SSIDs nur mit foreign_ssid.
-      Konfig security.own_call_guard, measure ab Werk aus (GUI Reiter Regeln).
+      Konfig security.own_call_guard, measure ab Werk aus (GUI Reiter Regeln > System).
       Ausgabe nur Log (eine INFO-Zeile je call|path, dann höchstens stündlich)
       und snapshot()['own_call']; CLI SEC OWNCALL. AXIP-Hosts stehen schon im
       Weg nur als mask_host. O1b: solange gemessen wird, liegen Zähler und

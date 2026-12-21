@@ -14,8 +14,12 @@ beacon ports, autorouting) is only taken over with the preview tick; without it 
 (new links are saved switched off). Converse host links stay off (converse/tnb_conv never switches them on);
 a host link over AX.25 on a port that is not mapped is left out and put on the list.
 
+Phase 2 (optional step 'texts'): CTEXT.TXT, CTEXT.<n> and INFO.TXT next to the TNB become texts of the node
+station (core/wizard/tnn_texts.py; writer cfg/station_text_cfg.write_station_text by DEV-CLI).
+
 Apply, one 'finish' for the user: check the routing proposal first (config_check.validate, nothing is written on
-an error) -> backup -> CONV station if proposed -> converse (set_converse_cfg, request_save, reload) -> routing
+an error) -> backup -> CONV station if proposed -> converse (set_converse_cfg, request_save, reload) -> texts ->
+routing
 through RoutingAdmin.apply_config(proposal, base=routing at start, ...) like W6/W10; without a running engine
 validate + set_routing_cfg + request_save.
 """
@@ -24,7 +28,7 @@ from __future__ import annotations
 import copy
 import os
 
-from core.wizard import checks
+from core.wizard import checks, tnn_texts
 from core.wizard.model import (ApplyResult, Change, Choice, Field, Note, Step, Wizard,
                                KIND_BOOL, KIND_CHOICE, KIND_FILE, KIND_INFO)
 from core.wizard.netrom_wizard import (SAVE_TIMEOUT, _save_poll, node_call, node_stations, problem_text,
@@ -34,6 +38,7 @@ WIZARD_ID = 'tnn'
 MAX_BYTES = 256 * 1024          # real TNB files have a few KB (NETROM>PLAN-WIZARD-2 N6)
 MAX_PORTS = 16                  # port mapping rows; TNN has at most 16 ports
 IGNORE = '-'
+TEXTS_NO, TEXTS_YES = 'no', 'yes'
 LINK_KEYS = ('call', 'port_id')
 
 
@@ -163,11 +168,11 @@ def final_converse(state, conv_cfg, result, mapped: set):
 
 # ------------------------------------------------------------ wizard
 def build(routing: dict = None, port_cfgs: dict = None, stations: dict = None, conv_cfg: dict = None,
-          settings_open=None, reader=read_tnb) -> Wizard:
+          settings_open=None, reader=read_tnb, text_exists=None) -> Wizard:
     """
     routing: POPT_CFG.get_routing_cfg(); port_cfgs: get_port_CFGs(); stations: get_stat_CFGs();
     conv_cfg: get_converse_cfg(); settings_open: fnc() -> True while a settings window is open;
-    reader: fnc(path) -> (text, err) (tests).
+    reader: fnc(path) -> (text, err) (tests); text_exists: fnc(call, kind, variant) -> bool (tests).
     """
     routing = copy.deepcopy(routing or {})
     port_cfgs = dict(port_cfgs or {})
@@ -177,6 +182,39 @@ def build(routing: dict = None, port_cfgs: dict = None, stations: dict = None, c
     nodes = node_stations(stations)
     current = node_call(routing, nodes)
     source = _Source(reader)
+    exists = text_exists or _text_exists
+    scans = {}
+
+    def found(state):
+        path = str(state.get('text_file') or state.get('tnb') or '')
+        if path not in scans:
+            scans.clear()
+            scans[path] = tnn_texts.scan(path)
+        return scans[path]
+
+    def old_text_cfg(state):
+        from cfg.station_text_cfg import STAT_KEY, normalize_station_text_cfg
+        node = checks.clean_call(state.get('node'))
+        conf = next((c for k, c in stations.items() if checks.clean_call(k) == node), {}) or {}
+        return normalize_station_text_cfg(conf.get(STAT_KEY))
+
+    def text_jobs(state):
+        if state.get('texts') != TEXTS_YES:
+            return [], []
+        node = checks.clean_call(state.get('node'))
+        return tnn_texts.jobs(found(state), port_map(source, state), old_text_cfg(state),
+                              lambda kind, var: exists(node, kind, var), bool(state.get('text_overwrite')))
+
+    def any_exists(state):
+        node = checks.clean_call(state.get('node'))
+        f = found(state)
+        return (any(f.get(k) and exists(node, k, '') for k in ('ctx', 'itx')) or
+                any(exists(node, 'ctx', tnn_texts.variant(n)) for n in f.get('ports') or {}))
+
+    def texts_check(state):
+        if state.get('texts') == TEXTS_YES and not tnn_texts.found_names(found(state)):
+            return [('text_file', 'wz_err_tn_no_texts', ())]
+        return []
 
     def result(state):
         return source.parse(state.get('tnb'), port_map(source, state), state.get('node', ''), routing, conv_cfg)
@@ -248,12 +286,31 @@ def build(routing: dict = None, port_cfgs: dict = None, stations: dict = None, c
                  # radio rule: only in the preview block, never on by default; only when something would send
                  Field('allow_send', KIND_BOOL, 'wz_tn_allow_send', sends=True, visible=sends_now),
              ]),
+        Step('texts', 'wz_tn_texts_title', help_key='wz_tn_texts_help', icon='info', check=texts_check, fields=[
+            Field('texts', KIND_CHOICE, 'wz_tn_texts', default=TEXTS_NO,
+                  choices=[Choice(TEXTS_NO, 'wz_tn_texts_no', 'wz_tn_texts_no_help', icon='later'),
+                           Choice(TEXTS_YES, 'wz_tn_texts_yes', 'wz_tn_texts_yes_help', icon='info')]),
+            Field('text_file', KIND_FILE, 'wz_tn_text_file', help_key='wz_tn_text_file_hint', width=30,
+                  default=lambda s: s.get('tnb', ''), visible=lambda s: s.get('texts') == TEXTS_YES),
+            Field('texts_found', KIND_INFO, 'wz_tn_texts_found', visible=lambda s: s.get('texts') == TEXTS_YES,
+                  info_args=lambda s: (', '.join(tnn_texts.found_names(found(s))) or '–',)),
+            Field('text_overwrite', KIND_BOOL, 'wz_tn_text_overwrite',
+                  visible=lambda s: s.get('texts') == TEXTS_YES and any_exists(s)),
+        ]),
     ]
 
     have = {checks.clean_call(c) for c in stations}
 
     def _plan(state):
-        return plan(state, routing, conv_cfg, result(state), port_map(source, state), have)
+        out = plan(state, routing, conv_cfg, result(state), port_map(source, state), have)
+        todo, _skipped = text_jobs(state)
+        node = checks.clean_call(state.get('node'))
+        for job in todo:
+            key = 'wz_ch_tn_text_port' if job['port'] is not None else 'wz_ch_tn_text_' + job['kind']
+            over = exists(node, job['kind'], job['variant'])
+            out.append(Change('tnn_texts', key, new=job['name'] + (' ⟳' if over else ''),
+                              args=(job['port'],) if job['port'] is not None else ()))
+        return out
 
     def _notes(state):
         return notes(state, routing, result(state), port_map(source, state), settings_open)
@@ -264,10 +321,18 @@ def build(routing: dict = None, port_cfgs: dict = None, stations: dict = None, c
         return tnb_import.report_text(res) if res else ''
 
     def _checklist(state, results):
-        return checklist(state, routing, conv_cfg, result(state), port_map(source, state), results)
+        out = checklist(state, routing, conv_cfg, result(state), port_map(source, state), results)
+        _todo, skipped = text_jobs(state)
+        bad = found(state).get('bad') or [] if state.get('texts') == TEXTS_YES else []
+        lines = [tnn_texts.skip_text(*s) for s in skipped] + [f'{n}: keine Textdatei oder zu groß' for n in bad]
+        if lines:
+            out.append(('Einstellungen → Station → Texte (Node-Station)', lines))
+        return out
 
     def _apply(state, ctx=None):
-        return apply(state, ctx, routing, conv_cfg, result(state), port_map(source, state))
+        todo, _skipped = text_jobs(state)
+        return apply(state, ctx, routing, conv_cfg, result(state), port_map(source, state),
+                     texts=(todo, old_text_cfg(state)))
 
     wizard = Wizard(WIZARD_ID, 'wz_tn_title', steps, _plan, _apply, icon='network', needs_core=True,
                     notes=_notes, report=_report, checklist=_checklist)
@@ -393,11 +458,13 @@ def _backup() -> str:
     return make_backup(tag='wizard-tnn')
 
 
-def apply(state: dict, ctx, routing: dict, conv_cfg: dict, res: dict, pmap: dict) -> list:
+def apply(state: dict, ctx, routing: dict, conv_cfg: dict, res: dict, pmap: dict, texts=((), None)) -> list:
     """
     ctx: dict with cfg (POPT_CFG), admin (RoutingAdmin of the running engine or None), converse (running
-    LocalConverse or None), backup (fnc or None), save_timeout, lang. routing / conv_cfg: as at the start of the
-    wizard (base of apply_config), res: the proposal of parse_tnb, pmap: the port mapping.
+    LocalConverse or None), backup (fnc or None), save_timeout, lang, write_text (fnc(call, kind, text, variant)
+    -> bool, default cfg.station_text_cfg.write_station_text). routing / conv_cfg: as at the start of the wizard
+    (base of apply_config), res: the proposal of parse_tnb, pmap: the port mapping, texts: (jobs of tnn_texts,
+    station text config of the node before).
     """
     from core.routing.config import get_node_stations
     from core.routing.config_check import has_errors, validate
@@ -443,6 +510,10 @@ def apply(state: dict, ctx, routing: dict, conv_cfg: dict, res: dict, pmap: dict
                 loc_conv.reload_cfg()
             except Exception as ex:
                 results.append(ApplyResult(False, 'wz_apply_error', (repr(ex),)))
+    todo, old_text = texts
+    if todo:
+        results += apply_texts(cfg, checks.clean_call(state.get('node')), todo, old_text,
+                               ctx.get('write_text'))
     admin = ctx.get('admin')
     if admin is None:
         cfg.set_routing_cfg(new)
@@ -456,6 +527,34 @@ def apply(state: dict, ctx, routing: dict, conv_cfg: dict, res: dict, pmap: dict
     results.append(done)
     results.append(ApplyResult(True, 'wz_res_rn_on' if new.get('enabled') else 'wz_res_rn_off'))
     return results
+
+
+def _text_exists(call, kind, variant) -> bool:
+    from cfg.station_text_cfg import station_text_file
+    path = station_text_file(call, kind, variant)
+    try:
+        return bool(path) and os.path.getsize(path) > 0
+    except OSError:
+        return False
+
+
+def apply_texts(cfg, call: str, todo: list, old_text: dict, writer=None) -> list:
+    """ Writes the text files, then the port variants into the station text config. """
+    if writer is None:
+        from cfg.station_text_cfg import write_station_text as writer
+    out = []
+    written = []
+    for job in todo:
+        if writer(call, job['kind'], job['text'], job['variant']):
+            written.append(job)
+            out.append(ApplyResult(True, 'wz_res_tn_text', (job['name'],)))
+        else:
+            out.append(ApplyResult(False, 'wz_res_tn_text_fail', (job['name'],)))
+    if any(j['port'] is not None for j in written):
+        new = tnn_texts.new_text_cfg(old_text, written)
+        if not cfg.set_station_text_cfg(call, new):
+            out.append(ApplyResult(False, 'wz_res_tn_text_cfg_fail', (call,)))
+    return out
 
 
 def _save(cfg):

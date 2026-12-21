@@ -16,7 +16,7 @@ import tkinter as tk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
-from gui.gui_classes.row_menu_model import resolve, with_base
+from gui.gui_classes.row_menu_model import resolve, with_base, call_from_shown
 
 _ATTR = '_popt_row_menu'
 _OFF = '_popt_no_row_menu'
@@ -225,3 +225,15 @@ def open_userdb(gui_root, call: str):
     call = str(call or '').strip().rstrip('*').upper()
     if call:
         gui_root.toplevel_manager.open_user_db_win(ent_key=call)
+
+
+def open_station_monitor(gui_root, call: str):
+    """Shared action (PRIO 65 D4): station monitor window of this call ('ALIAS:CALL' and '*' are cut off)."""
+    call = call_from_shown(str(call or '').strip().rstrip('*')).upper()
+    if call:
+        gui_root.toplevel_manager.open_station_monitor(call)
+
+
+def station_monitor_entry(gui_root, column: str) -> tuple:
+    """Row menu entry 'Station monitor' on the call column (monitor table, MH, side frame, history)."""
+    return 'action', 'sm_menu', lambda call: open_station_monitor(gui_root, call), column

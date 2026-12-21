@@ -1,15 +1,45 @@
 # PoPT CLI-Hilfe (game, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
-@short Spiele: Poker, Schach, Dame, Mühle, Vier gewinnt ...
+@short Spiele: Lobby, Poker, Schach, Dame, Mühle, Vierer-Reihe ...
 @syntax GAME
+@syntax GAME L
 @syntax GAME <spiel> [AI [n]]
 @syntax GAME J <nr>   /   GAME W <nr>   /   GAME R
 @syntax GAME RULES <spiel>
-@see POKER
-GAME listet die Spiele und offenen Tische. GAME <spiel> eröffnet einen
+@syntax GAME INV <call> <spiel>   /   GAME ACC [nr]   /   GAME DEC [nr]
+@syntax GAME OPTIN [ON|PN|OFF]
+@see POKER, CONV
+GAME führt in die Spielelobby; wer einen Tisch hat, kommt an seinen Tisch.
+GAME L listet nur die Spiele und offenen Tische. GAME <spiel> eröffnet einen
 neuen Tisch, AI = mit n Computerspielern (Standard 1). J <nr> setzt dich
 an einen Tisch, W <nr> schaut zu, R führt zurück an den eigenen Tisch.
-Am Tisch: ? = Hilfe, . = Brett, EXIT = verlassen, //<cmd> = CLI-Befehl.
+Spiele: POKER CHESS DAME MILL C4 BS CODE TTT (Regeln: GAME RULES <spiel>)
+Am Tisch: ? Hilfe, . Brett, WHO Spieler, AUTO Brett auch nach eigenem Zug,
+EXIT verlassen, //<cmd> CLI-Befehl, 'text an den Tisch, ''text an die Lobby.
+Nach dem Spiel: NEW = Revanche.
+Bricht die Verbindung ab, bleibt dein Platz 10 min frei; GAME führt zurück.
+@sub LOBBY
+In der Lobby siehst du, wer gerade spielt oder in der Lobby ist (nur diese
+Rufzeichen, keine Liste aller Verbindungen) und welche Tische offen sind.
+ 'text          an alle in der Lobby (kein Verlauf, höchstens 5 Zeilen/30 s)
+ NEW <spiel>    Tisch eröffnen (+ AI n)    J <nr> / W <nr>  mitspielen/zusehen
+ WHO            wer ist da                 .                Lobby-Bild
+ QUIET          Kommen/Gehen-Zeilen aus    EXIT             Lobby verlassen
+ INV, ACC, DEC, OPTIN wie unten; //<cmd> führt einen CLI-Befehl aus.
+Für längere Gespräche gibt es CONV.
 @sub RULES
 GAME RULES <spiel> zeigt die Regeln eines Spiels.
 @sub JOIN
 GAME J <nr> nimmt einen freien Platz an Tisch <nr>, GAME W <nr> schaut nur zu.
+@sub INV
+GAME INV <call> <spiel> lädt zu einem Spiel für zwei ein. Ein Tisch wird
+eröffnet und für den Eingeladenen freigehalten (30 min). Wer nicht in der
+Lobby ist, bekommt die Einladung nur, wenn er sie mit OPTIN erlaubt hat.
+GAME ACC [nr] nimmt an, GAME DEC [nr] lehnt ab (ohne nr: die neueste).
+Grenzen: 3 offene Einladungen, dieselbe Station alle 10 min, nach einer
+Ablehnung erst nach 1 Stunde wieder.
+@sub OPTIN
+GAME OPTIN zeigt, ob du Einladungen bekommst. Das stellst nur du selbst ein:
+ OFF  keine Einladungen von außerhalb der Lobby (Standard)
+ ON   Einladungen als Zeile, solange du verbunden bist
+ PN   zusätzlich als PN in der Box, wenn du nicht verbunden bist
+      (nur lokal, nie weitergeleitet, höchstens 3 am Tag, gilt 12 Stunden)

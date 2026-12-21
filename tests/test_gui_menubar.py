@@ -13,7 +13,8 @@ from gui.guiMain import menubar_model as mb
 NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu 'View' (were keys only)
                'converse_win',                                     # menu 'Network': converse window
                'dama_diag',                                        # menu 'Network': DAMA diagnosis (PRIO 46)
-               'dx_mode'}                                          # menu 'Network': DX mode (PRIO 53, optional)
+               'dx_mode',                                          # menu 'Network': DX mode (PRIO 53, optional)
+               'route_audit'}                                      # menu 'Network': route audit (PRIO 73)
 LANGS = range(11)
 
 
@@ -68,6 +69,7 @@ class TestModel(unittest.TestCase):
         self.assertEqual(where['port_group_monitor'], 'mb_network')
         self.assertEqual(where['routing'], 'mb_network')
         self.assertEqual(where['converse_win'], 'mb_network')
+        self.assertEqual(where['route_audit'], 'mb_network')
 
     def test_accelerators_are_bound(self):
         from gui.guiMain.guiMain_Utilities import GuiUtilities

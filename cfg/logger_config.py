@@ -57,22 +57,27 @@ f_mode = 'a'
 
 # Size limits and retention (config key 'logging', see getNew_logging_cfg / apply_logging_cfg)
 LOG_LIMITS = dict(retention_days=(30, 1, 3650), max_mb=(20, 1, 1000), files=(5, 1, 50))
+# interval of the periodic station dump in minutes (core/diag/station_dump.py, PRIO 65 D2c); kept apart from
+# LOG_LIMITS, which the general settings tab shows as the log file limits
+DUMP_LIMITS = dict(dump_min=(60, 5, 1440))
 # log files that prune_old_logs may delete (own writers like routing.log/security.log rotate themselves)
 LOG_PRUNE_PREFIXES = ('popt', 'log_book', 'bbs', 'admin', 'netrom_traffic', 'cmd', 'ft')
 # switches in 'log_cfg' (bool, default)
 LOG_SWITCHES = dict(cmd_log=True,       # CLI command log cmd<yymmdd>.log (written by cli/)
-                    ft_log=False)       # FT protocol log ft<yymmdd>.log (ax25/ax25_ft/ft_log.py, D14)
+                    ft_log=False,       # FT protocol log ft<yymmdd>.log (ax25/ax25_ft/ft_log.py, D14)
+                    dump_on=False)      # periodic station dump popt_dump.jsonl (PRIO 65 D2c, live tests)
 
 
 def getNew_logging_cfg() -> dict:
     cfg = {key: limits[0] for key, limits in LOG_LIMITS.items()}
+    cfg.update({key: limits[0] for key, limits in DUMP_LIMITS.items()})
     cfg.update(LOG_SWITCHES)
     return cfg
 
 
 def normalize_logging_cfg(cfg) -> dict:
     out = getNew_logging_cfg()
-    for key, (default, low, high) in LOG_LIMITS.items():
+    for key, (default, low, high) in list(LOG_LIMITS.items()) + list(DUMP_LIMITS.items()):
         try:
             out[key] = min(high, max(low, int((cfg or {}).get(key, default))))
         except (TypeError, ValueError):

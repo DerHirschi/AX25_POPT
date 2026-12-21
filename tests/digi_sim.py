@@ -48,6 +48,7 @@ class _Cli:
 class LinkConn(SimConn):
     """ SimConn for PoPT's side of the digi: real address setup and real link mechanics of AX25Conn """
     accept_connection = AX25Conn.accept_connection
+    accept_digi_rx = AX25Conn.accept_digi_rx
     accept_digi_connection = AX25Conn.accept_digi_connection
     new_digi_connection = AX25Conn.new_digi_connection
     send_to_link = AX25Conn.send_to_link
@@ -232,11 +233,13 @@ class DigiSim:
         self.a_rx_frames = []       # everything A heard
         self.c_rx_frames = []       # everything C heard
 
-    def _digi_rx_conn(self, ax25_frame, port, rx=True, stat_cfg_fallback=''):
+    def _digi_rx_conn(self, ax25_frame, port, rx=True, stat_cfg_fallback='', digi_rx=False):
         """ ax25Digi's AX25Conn(...): the incoming side of the digi """
         conn = LinkConn(ax25_frame.get_frame_conf(), incoming=True, port=port, handler=self.handler,
                         **self.conn_kw)
-        # as AX25Conn.__init__(rx=True): timers, state S1, the first frame goes through the state table
+        # as AX25Conn.__init__(rx=True): timers, state S1, the first frame goes through the state table;
+        # digi_rx: S1 takes no channel and does not accept (ax25Digi accepts when the links are joined)
+        conn._digi_rx = bool(digi_rx)
         conn.set_T1()
         conn.set_T3()
         conn.handle_rx(ax25_frame)

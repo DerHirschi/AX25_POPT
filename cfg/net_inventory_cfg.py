@@ -1,0 +1,51 @@
+"""
+Switches of the network inventory (PRIO 63 B2, owner DEV-UserDB; planung/NETZ_LAGEBILD/SKIZZE.md section 9).
+Tk-free core module. Config key 'net_inventory'.
+
+    POPT_CFG.get_net_inventory_cfg() -> normalized copy
+
+enabled            master switch, default OFF (the catalogue default of core/net_inventory is on; the config
+                   decides, so a new install collects nothing until the sysop switches it on)
+src_*              sources (NET/ROM, MH, APRS RF, APRS-IS, BBS, connects), default on
+pull_s ...         intervals and limits, int, see LIMITS
+
+The values come from core/net_inventory/catalog.DEFAULTS (one source); only 'enabled' differs.
+Normalizing: unknown keys are dropped, a value of the wrong type gives the default, numbers are clamped.
+"""
+from core.net_inventory.catalog import DEFAULTS as _CATALOG_DEFAULTS
+
+CFG_KEY = 'net_inventory'
+
+LIMITS = {
+    'pull_s':          (10, 3600),
+    'pos_min_move_m':  (0, 100000),
+    'pos_track_s':     (0, 86400),
+    'pos_jump_km':     (0, 20000),
+    'pos_confirm_n':   (1, 10),
+    'rank_expire_d':   (0, 3650),
+    'buffer_max':      (1000, 200000),
+    'batch_max_items': (100, 20000),
+    'tx_max_items':    (100, 5000),
+    'tx_pause_ms':     (0, 1000),
+}
+SWITCHES = ('enabled', 'src_nr', 'src_mh', 'src_aprs_rf', 'src_aprs_is', 'src_bbs', 'src_conn')
+
+
+def getNew_net_inventory_cfg() -> dict:
+    cfg = dict(_CATALOG_DEFAULTS)
+    cfg['enabled'] = False
+    return cfg
+
+
+def normalize_net_inventory_cfg(raw) -> dict:
+    """ Config value -> a new, valid dict with exactly the known keys """
+    raw = raw if isinstance(raw, dict) else {}
+    result = getNew_net_inventory_cfg()
+    for key in SWITCHES:
+        if isinstance(raw.get(key), bool):
+            result[key] = raw[key]
+    for key, (low, high) in LIMITS.items():
+        value = raw.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            result[key] = min(max(value, low), high)
+    return result

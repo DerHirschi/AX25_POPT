@@ -22,6 +22,27 @@ LINKS + I 5 a:MD1AAA
 """
 
 
+class TestIgnoredPort(unittest.TestCase):
+    """ W17: None in the port map = TNN port not taken over """
+
+    def test_link_on_ignored_port_is_manual(self):
+        res = T.parse_converse(TNB, port_map={5: None, '0': 1}, node_call='MD2NOD')
+        rows = {r['line']: r for r in res['rows']}
+        names = [e['name'] for e in res['converse']['host_links']]
+        self.assertNotIn('md3cnv', names)                     # TNN port 5 is not taken over
+        self.assertEqual(rows[5]['status'], T.MANUAL_ROW)
+        self.assertIn('TNN-Port 5', rows[5]['note'])
+        self.assertEqual(rows[5]['where'], T.WHERE_PARTNER)
+        self.assertIn('md5cnv', names)                        # port 0 still mapped
+        self.assertIn('md4cnv', names)                        # L4 needs no port
+
+    def test_import_line_with_none(self):
+        state, rows = T.new_state(), []
+        self.assertTrue(T.import_line(state, rows, 1, 'CONV C md3cnv MD3CNV 5', {5: None}))
+        self.assertEqual(rows[0]['status'], T.MANUAL_ROW)
+        self.assertEqual(state['converse']['host_links'], [])
+
+
 class TestParse(unittest.TestCase):
     def setUp(self):
         self.res = T.parse_converse(TNB, port_map={5: 2, 0: 1}, node_call='MD2NOD')
