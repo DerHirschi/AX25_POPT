@@ -1195,6 +1195,10 @@ Fixes:
   Standardpfad (WIDE1-1,WIDE2-1, einstellbar mit aprs_msg_path bzw. je Port mit aprs_msg_port_paths, leer =
   direkt) statt über den umgedrehten Empfangspfad; eine feste Digi-Kette aus dem Empfang kam oft nicht an. Im
   Dialog „Neue Nachricht“ gilt ein eingetippter Pfad weiter, ohne Eingabe der Standardpfad.
+- APRS-Monitor, Tab „Telemetrie“: Neue Einträge im Kontextmenü der Stationsliste.
+  „In neuem Fenster“ öffnet die Station in einem eigenen Fenster, das sich selbst aktualisiert.
+  „Auf der Karte zeigen“ zieht eine Linie zur Station und holt die Karte nach vorn, wenn ihre Position
+  bekannt ist. „Letzten Bericht kopieren (T#)“ kopiert den letzten Bericht in T#-Form.
 - APRS-Einstellungen: Neuer Reiter „Monitor“ mit den Grenzen der Telemetrie (Berichte je Station
   10–5000, Vorgabe 500; Stationen 10–2000, Vorgabe 300). Werte außerhalb werden auf den Bereich gesetzt.
   Die Änderung gilt beim Speichern sofort, ohne die APRS-Station neu zu starten.

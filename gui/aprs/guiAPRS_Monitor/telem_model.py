@@ -31,6 +31,20 @@ def fmt_value(value) -> str:
     return text if text not in ('-0', '') else '0'
 
 
+def raw_line(report: dict) -> str:
+    """ T2 'copy last report': the report in T# form (raw values, missing ones empty, as in APRS101 ch. 13);
+    a Base91 report from a position comment comes out in the same form """
+    if not report:
+        return ''
+    values = [fmt_value(v) if v is not None else '' for v in report.get('analog', ())]
+    text = f"T#{report.get('seq', '')}," + ','.join(values)
+    if report.get('bits'):
+        text += ',' + report['bits']
+    if report.get('comment'):
+        text += report['comment'] if report.get('bits') else ',' + report['comment']
+    return text
+
+
 def channel_counts(report: dict) -> str:
     """ '5+8': analog values present + bits present """
     analog = sum(1 for v in (report or {}).get('analog', ()) if v is not None)
