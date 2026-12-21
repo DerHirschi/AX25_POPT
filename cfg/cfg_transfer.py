@@ -34,6 +34,8 @@ from cfg.cfg_fnc import write_file_atomic, is_safe_call_dirname
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
+from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
+from cfg.station_text_cfg import valid_variant as valid_text_variant
 from cfg.schema import LOCAL_FIELDS, RUNTIME_SECTIONS, RUNTIME_SUBKEYS, is_local_field
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 
@@ -241,6 +243,26 @@ def _station_text_path(call: str, suffix: str) -> str:
     return '{0}{1}{2}/{2}{3}'.format(CFG_data_path, CFG_usertxt_path, call, suffix)
 
 
+def _text_field_suffix(field: str):
+    """ Text field -> file suffix: 'stat_parm_ctext' -> '.ctx', variant field 'stat_parm_ctext@kurz' ->
+        '.kurz.ctx' (PRIO 52, cfg/station_text_cfg.py); None for anything else (never a path) """
+    base, sep, variant = str(field).partition('@')
+    suffix = STATION_TEXT_FILES.get(base)
+    if suffix is None:
+        return None
+    if not sep:
+        return suffix
+    return '.{}{}'.format(variant, suffix) if valid_text_variant(variant) else None
+
+
+def _station_text_fields(conf) -> list:
+    """ The text fields of one station: the five base files, then those of its variants """
+    fields = list(STATION_TEXT_FILES)
+    variants = normalize_station_text_cfg((conf or {}).get(STATION_TEXT_KEY)).get('variants', [])
+    fields += ['{}@{}'.format(field, variant) for variant in variants for field in STATION_TEXT_FILES]
+    return fields
+
+
 def _read_section(cfg, name: str, export: bool = False) -> dict:
     """ the config keys of section name, without runtime sub keys (export: also NOT_EXPORTED_SUBKEYS) """
     payload = {}
@@ -254,8 +276,8 @@ def _read_section(cfg, name: str, export: bool = False) -> dict:
         texts = {}
         for call in sorted(payload['stat_cfgs'].keys()):
             call_texts = {}
-            for field, suffix in STATION_TEXT_FILES.items():
-                text = get_str_fm_file(_station_text_path(call, suffix))
+            for field in _station_text_fields(payload['stat_cfgs'][call]):
+                text = get_str_fm_file(_station_text_path(call, _text_field_suffix(field)))
                 if text:
                     call_texts[field] = text
             if call_texts:
@@ -399,7 +421,7 @@ def _check_section(name: str, payload):
             if not _valid_call(call) or not isinstance(texts, dict):
                 raise TransferError('Texte für {!r}: ungültiger Eintrag'.format(call))
             for field, text in texts.items():
-                if field not in STATION_TEXT_FILES or not isinstance(text, str):
+                if _text_field_suffix(field) is None or not isinstance(text, str):
                     raise TransferError('Texte für {}: ungültiges Feld {!r}'.format(call, field))
     if name == 'ports':
         ports = payload.get('port_cfgs', {})
@@ -1064,8 +1086,10 @@ def _write_section(cfg, name, new):
     if name == 'stations':
         for call, conf in new['stat_cfgs'].items():
             cfg.set_stat_CFG_fm_conf(conf)
-            for field, suffix in STATION_TEXT_FILES.items():
-                text = new['texts'].get(call, {}).get(field)
+            for field, text in new['texts'].get(call, {}).items():
+                suffix = _text_field_suffix(field)
+                if suffix is None:
+                    continue
                 path = _station_text_path(call, suffix)
                 if text is not None:
                     os.makedirs(os.path.dirname(path), exist_ok=True)

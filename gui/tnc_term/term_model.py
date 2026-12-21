@@ -119,6 +119,7 @@ class TermModel:
         self._tap = None
         self.trace = HostTrace()
         self._tap_dropped = 0
+        self._returning = None          # PRIO 45d: the exclusive target given back last (its return result)
 
     # ------------------------------------------------------------------ targets
     def targets(self) -> dict:
@@ -178,6 +179,18 @@ class TermModel:
         """ tapping, but the port is not in host mode right now (nothing to see) """
         return self.tapping and self.tap_target.mode() != 'host'
 
+    def _check_return(self):
+        """ PRIO 45d: the port could not be opened again after the terminal: say so in the window """
+        returning = self._returning
+        if returning is None:
+            return
+        result = returning.return_message()
+        if result is None:
+            return
+        self._returning = None
+        if result:
+            self.message = result
+
     def _poll_tap(self) -> str:
         tap = self._tap
         lines = self.trace.decode(tap.take())
@@ -216,6 +229,8 @@ class TermModel:
     def disconnect(self):
         if self.target is not None:
             self.target.detach()
+            if self.target.exclusive:
+                self._returning = self.target
         self.target = None
         self.message = ('t2e_term_disconnected', ())
 
@@ -278,12 +293,14 @@ class TermModel:
             return self._poll_tap()
         target = self.target
         if target is None:
+            self._check_return()
             return ''
         text = self.decoder.decode(target.take())
         if target.closed:
             self.message = target.closed_message()
             if target.exclusive:
                 target.detach()             # PRIO 45c: the lent port goes back to PoPT
+                self._returning = target
             self.target = None              # emulator: the port side ended it, nothing to detach (as before 35c)
         if text:
             parts = (self._partial + text).split('\n')

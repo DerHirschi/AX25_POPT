@@ -66,6 +66,8 @@ def getNew_port_cfg():
         parm_agw_flow          = False,  # G4 AGWPE: wait while the server holds parm_agw_outstanding frames ('y')
         parm_agw_outstanding   = 8,
         parm_dev_reconnect     = True,   # X3b: reopen the device after a loss (KISS TCP/serial, AGWPE, kernel)
+        parm_kernel_outgoing   = 'monitor',  # G5 kernel: frames other programs send on the interface:
+                                             # 'monitor' only, 'ignore', 'rx' (as a reception, before G5)
         parm_dev_backoff_max   = 30,     # X3b: longest wait between two attempts, s (1-3600)
         parm_tnc_probe         = False,  # PRIO 45a KISS serial: probe mode/firmware of the TNC at open
         parm_tnc_probe_kiss_exit = False,  # PRIO 45a: with the probe, version also from a TNC in KISS (C0 FF C0)

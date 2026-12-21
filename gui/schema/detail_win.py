@@ -15,7 +15,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import PoPTToplevel
 from gui.routing.common import LogText, palette, theme_background
-from gui.schema import detail_circuits, detail_converse
+from gui.schema import detail_circuits, detail_converse, detail_mcast
 from gui.schema.sources import Background
 from gui.schema.detail_view import ACTIVE, ERROR, OFF, OK, WARN, DetailView
 
@@ -272,5 +272,33 @@ class ConverseDetailWin(SchemaDetailWin):
         return detail_converse.build(data, self._tr)
 
 
-# box of the overall system -> detail window (D2 mcast follows)
-DETAILS = {'router': CircuitsDetailWin, 'converse': ConverseDetailWin}
+class McastDetailWin(SchemaDetailWin):
+    """D2: MCast server, channels and members (MULTICAST>GUI-4). Read in a thread of its own, never in the Tk
+    thread (server lock); a failed read keeps the last picture, no log per tick."""
+    KIND = 'mcast'
+    TITLE_KEY = 'sy_d_mc_title'
+
+    def __init__(self, root_win, source=None):
+        self._bg = Background('detail-mcast', self._read)
+        self._last = None
+        self._last_at = ''
+        super().__init__(root_win, source=source)
+
+    def _read(self):
+        return detail_mcast.read(self._root_win.get_PH_mainGUI().get_mcast_server())
+
+    def collect(self):
+        value = self._bg.get()
+        if value is not None:
+            self._last, self._last_at = value, time.strftime('%H:%M:%S')
+            return value
+        if self._last is None:
+            return None
+        return dict(self._last, stale=self._last_at)     # MULTICAST>GUI-5 a): last picture, with its time
+
+    def build(self, data) -> DetailView:
+        return detail_mcast.build(data, self._tr)
+
+
+# box of the overall system -> detail window
+DETAILS = {'router': CircuitsDetailWin, 'converse': ConverseDetailWin, 'mcast': McastDetailWin}

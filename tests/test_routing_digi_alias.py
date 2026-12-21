@@ -59,9 +59,10 @@ class TestViaRule(unittest.TestCase):
     def _via(call_str):
         return SimpleNamespace(call_str=call_str, call=call_str.split('-')[0])
 
-    def _rule(self, via, digi_enabled=(), digi_cfg=None, alias=ALIAS):
+    def _rule(self, via, digi_enabled=(), digi_cfg=None, alias=ALIAS, stations=('MD2NOD',)):
         cfg = SimpleNamespace(get_digi_is_enabled=lambda call: call in digi_enabled,
-                              get_digi_CFG=lambda: dict(digi_cfg or {}))
+                              get_digi_CFG=lambda: dict(digi_cfg or {}),
+                              get_stat_CFG_fm_call=lambda call: {'stat_parm_Call': call} if call in stations else {})
         engine = SimpleNamespace(alias=alias)
         with mock.patch.object(P, 'POPT_CFG', cfg):
             return P.AX25Port._routing_digi_via(engine, 'MD2NOD', self._via(via))
@@ -73,6 +74,11 @@ class TestViaRule(unittest.TestCase):
         self.assertEqual(self._rule('MD2NOD-1'), '')            # node call: exact SSID, like before
         self.assertEqual(self._rule('MD9XYZ'), '')
         self.assertEqual(self._rule(ALIAS, alias=''), '')
+
+    def test_alias_that_is_an_own_station_stays_with_it(self):
+        self.assertEqual(self._rule(ALIAS, stations=('MD2NOD', ALIAS)), '')
+        self.assertEqual(self._rule(f'{ALIAS}-1', stations=('MD2NOD', f'{ALIAS}-1')), '')
+        self.assertEqual(self._rule('MD2NOD', stations=('MD2NOD',)), 'MD2NOD')
 
     def test_alias_of_a_popt_digi_stays_with_it(self):
         self.assertEqual(self._rule(ALIAS, digi_enabled=(ALIAS,)), '')

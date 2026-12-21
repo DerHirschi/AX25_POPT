@@ -8,8 +8,10 @@ before. The port part runs over a real AXIP port object (send_UI_frame -> _unPro
 import cli  # noqa: F401  (import order: avoids circular imports)
 import logging
 import socket
+import threading
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from ax25.ax25_ports.ax25Port_AXIP import AXIP
 from classes.CLbuffers import ListBuffer
@@ -137,12 +139,29 @@ class TestEngineTargets(unittest.TestCase):
                  self._peer('MD1FFF', 2, ('192.0.2.6', 10093), internal=True),
                  self._peer('MD1GGG', 2)]                                    # no address at all
         learned = {'MD1CCC': ('192.0.2.3', 10094)}
-        fake = SimpleNamespace(enabled=True, db=SimpleNamespace(peers=peers),
+        fake = SimpleNamespace(enabled=True, db=SimpleNamespace(peers=peers, lock=threading.RLock()),
                                links=SimpleNamespace(resolve_axip=lambda p: p.axip if p.axip[0]
                                                      else learned.get(p.call, ('', 0))))
         self.assertEqual(RoutingEngine.ui_axip_targets(fake, 2), [('192.0.2.1', 10093), ('192.0.2.3', 10094)])
         fake.enabled = False
         self.assertEqual(RoutingEngine.ui_axip_targets(fake, 2), [])
+
+    def test_busy_lock_gives_no_targets(self):
+        """Port thread: a held routing lock must not block sending; [] (busy) instead of waiting forever."""
+        lock = threading.Lock()
+        peers = [self._peer('MD1AAA', 2, ('192.0.2.1', 10093))]
+        fake = SimpleNamespace(enabled=True, db=SimpleNamespace(peers=peers, lock=lock),
+                               links=SimpleNamespace(resolve_axip=lambda p: p.axip))
+        held, release = threading.Event(), threading.Event()
+        holder = threading.Thread(target=lambda: (lock.acquire(), held.set(), release.wait(), lock.release()))
+        holder.start()
+        held.wait(2)
+        try:
+            with mock.patch('core.routing.engine.PORT_WAIT', 0.05), self.assertLogs('PoPT', level='WARNING'):
+                self.assertEqual(RoutingEngine.ui_axip_targets(fake, 2), [])
+        finally:
+            release.set()
+            holder.join(2)
 
 
 if __name__ == '__main__':

@@ -550,7 +550,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def _routing_digi_via(engine, node_call: str, via) -> str:
         """ Our call as the next open digi stands in the path: the node call, or the routing alias with any SSID
         (like TNN, where the node takes connects via its call or its alias). '' = not us. An alias that is also a
-        PoPT digi call or a managed digi alias (D5) stays with that digi. """
+        PoPT digi call, a managed digi alias (D5) or an own PoPT station stays with it. """
         via_call = str(via.call_str)
         if via_call == node_call:
             return via_call
@@ -561,6 +561,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return ''
         if via_call.upper() in AX25Port._digi_alias_map(dict(POPT_CFG.get_digi_CFG() or {})):
             return ''
+        if any(call != node_call and POPT_CFG.get_stat_CFG_fm_call(call) for call in (via_call, alias)):
+            return ''      # an own PoPT station of that call keeps it (review AX25>NETROM-14)
         return via_call
 
     ########################################################

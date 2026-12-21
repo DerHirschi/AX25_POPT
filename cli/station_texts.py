@@ -20,23 +20,23 @@ Configuration of one station (dict, all keys optional; no configuration = exactl
    'schedule': [{'variant': 'nacht', 'from': '22:00', 'to': '06:00', 'days': 'all'}],
    'kinds': ['ctx', 'btx', 'itx', 'litx', 'atx']}       # text kinds that use variants
 'days': 'all' or a list of weekdays 0 (Monday) .. 6; a window over midnight belongs to the day it
-starts. Pure code without GUI and without configuration access: the caller passes the dict.
+starts, from == to is the whole day (the rule of scheduler and automation: automation.rules.in_window).
+PRIO 52 (DEV-CLI/SKIZZE_STATIONSTEXTE_P52.md): the configuration comes from the station config
+(cfg/station_text_cfg.py, POPT_CFG.get_station_text_cfg). A port with PORT_NO_CTEXT ('-') gets no C-text
+at all (TNN port switch; cliMain also skips the user DB C-text there). 'port_mode' 'append': the port
+text follows the text chosen by state/schedule/normal instead of replacing it (TNN: CTEXT.TXT + CTEXT.<port>).
+Pure code without GUI and without configuration access: the caller passes the dict.
 """
-import re
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime
 
-TEXT_KINDS = ('ctx', 'btx', 'itx', 'litx', 'atx')
+from automation.rules import in_window as _rule_window
+from cfg.station_text_cfg import PORT_NO_CTEXT, TEXT_KINDS, valid_variant
+
 NORMAL = ''
-_NAME_RE = re.compile(r'^[a-z0-9_-]{1,16}$')       # variant names become part of a file name
 
 _active_lock = threading.Lock()
 _active = {}            # own station call -> variant of an active state (DX mode, manual)
-
-
-def valid_variant(name) -> bool:
-    """ A variant name is short, lower case letters/digits/_/- only: never a path """
-    return isinstance(name, str) and bool(_NAME_RE.match(name))
 
 
 def _call_key(call) -> str:
@@ -65,42 +65,28 @@ def get_active_variant(call) -> str:
         return _active.get(_call_key(call), NORMAL)
 
 
-def _minutes(hhmm):
-    """ 'HH:MM' -> minutes of the day, None if invalid """
-    try:
-        hours, mins = str(hhmm).split(':')
-        hours, mins = int(hours), int(mins)
-    except (ValueError, TypeError):
-        return None
-    if not (0 <= hours <= 23 and 0 <= mins <= 59):
-        return None
-    return hours * 60 + mins
-
-
-def _day_ok(days, weekday: int) -> bool:
+def _days(days):
+    """ 'all' -> None (every day), a list of weekdays -> set; anything else -> False (never matches) """
     if days in (None, 'all', ''):
-        return True
-    try:
-        return weekday in {int(d) for d in days}
-    except (TypeError, ValueError):
-        return False
+        return None
+    if isinstance(days, (list, tuple, set)):
+        try:
+            return {int(d) for d in days if 0 <= int(d) <= 6} or False
+        except (TypeError, ValueError):
+            return False
+    return False
 
 
 def in_window(entry: dict, now: datetime) -> bool:
-    """ now inside the time window of one schedule entry (from inclusive, to exclusive) """
-    start, end = _minutes(entry.get('from')), _minutes(entry.get('to'))
-    if start is None or end is None or start == end:
+    """ now inside the time window of one schedule entry (from inclusive, to exclusive), same rule as
+        scheduler and automation (automation.rules.in_window) """
+    days = _days(entry.get('days', 'all'))
+    if days is False:
         return False
-    minute = now.hour * 60 + now.minute
-    days = entry.get('days', 'all')
-    if start < end:
-        return start <= minute < end and _day_ok(days, now.weekday())
-    # over midnight: the part after 'from' belongs to today, the part before 'to' to yesterday
-    if minute >= start:
-        return _day_ok(days, now.weekday())
-    if minute < end:
-        return _day_ok(days, (now - timedelta(days=1)).weekday())
-    return False
+    start, end = entry.get('from'), entry.get('to')
+    if not isinstance(start, str) or not isinstance(end, str):
+        return False
+    return _rule_window(now, start, end, days)
 
 
 def _known(cfg: dict, variant) -> bool:
@@ -110,7 +96,35 @@ def _known(cfg: dict, variant) -> bool:
     return names is None or variant in names
 
 
-def variant_order(cfg: dict, port_id=None, now: datetime = None, state_variant=NORMAL) -> list:
+def _port_value(cfg: dict, port_id):
+    ports = cfg.get('port_variant') or {}
+    if not isinstance(ports, dict) or port_id is None:
+        return NORMAL
+    return ports.get(port_id, ports.get(str(port_id), NORMAL))
+
+
+def _full_call(call) -> str:
+    call = str(call or '').strip().upper()
+    return call[:-2] if call.endswith('-0') else call
+
+
+def is_link_partner(call, peer_calls, host_links) -> bool:
+    """ The remote call is a routing neighbour or a configured converse host: no C-text (TNN send_ctext).
+        Exact call with SSID, '-0' = without SSID. """
+    call = _full_call(call)
+    if not call:
+        return False
+    if any(_full_call(peer) == call for peer in peer_calls or ()):
+        return True
+    return any(isinstance(link, dict) and _full_call(link.get('call')) == call for link in host_links or ())
+
+
+def ctext_off(cfg: dict, port_id) -> bool:
+    """ True: no C-text on this port (PORT_NO_CTEXT, TNN 'PORT n CTEXT=0') """
+    return isinstance(cfg, dict) and _port_value(cfg, port_id) == PORT_NO_CTEXT
+
+
+def variant_order(cfg: dict, port_id=None, now: datetime = None, state_variant=NORMAL, with_port=True) -> list:
     """ Variants to try, in order, without duplicates; always ends with NORMAL """
     cfg = cfg if isinstance(cfg, dict) else {}
     order = []
@@ -125,9 +139,8 @@ def variant_order(cfg: dict, port_id=None, now: datetime = None, state_variant=N
         if isinstance(entry, dict) and in_window(entry, now):
             add(entry.get('variant'))
             break
-    ports = cfg.get('port_variant') or {}
-    if isinstance(ports, dict) and port_id is not None:
-        add(ports.get(port_id, ports.get(str(port_id))))
+    if with_port:
+        add(_port_value(cfg, port_id))
     order.append(NORMAL)
     return order
 
@@ -139,17 +152,54 @@ def file_name(call: str, kind: str, variant=NORMAL) -> str:
     return f'{call}.{kind}'
 
 
+def _first_text(call, kind, loader, order) -> str:
+    for variant in order:
+        text = loader(file_name(call, kind, variant))
+        if text or not variant:
+            return text
+    return ''
+
+
+def choice(cfg: dict, call: str, kind: str, port_id=None, now: datetime = None) -> str:
+    """ Why which text: 'off', 'state:<v>', 'schedule:<v>', 'port:<v>' or 'normal' (TEXT command).
+        Names the configured choice, not whether its file exists. """
+    cfg = cfg if isinstance(cfg, dict) else {}
+    if kind == 'ctx' and ctext_off(cfg, port_id):
+        return 'off'
+    if kind not in cfg.get('kinds', TEXT_KINDS):
+        return 'normal'
+    state = get_active_variant(call)
+    if state and _known(cfg, state):
+        return f'state:{state}'
+    for entry in cfg.get('schedule') or ():
+        if isinstance(entry, dict) and in_window(entry, now or datetime.now()) and _known(cfg, entry.get('variant')):
+            return f"schedule:{entry.get('variant')}"
+    port = _port_value(cfg, port_id)
+    if port and _known(cfg, port):
+        return f'port:{port}'
+    return 'normal'
+
+
 def pick_text(cfg: dict, call: str, kind: str, loader, port_id=None, now: datetime = None) -> str:
     """ The text of kind (TEXT_KINDS) for the own station call: the first variant whose file gives
         a text, else the normal file. loader(file_name) -> str ('' = missing). Without configuration
         and without active state, or for a kind not in cfg['kinds'], this is exactly
         loader('<Call>.<kind>') - one file read, as before. """
     cfg = cfg if isinstance(cfg, dict) else {}
+    if kind == 'ctx' and ctext_off(cfg, port_id):
+        return ''
     kinds = cfg.get('kinds', TEXT_KINDS)
     if kind not in kinds:
         return loader(file_name(call, kind))
-    for variant in variant_order(cfg, port_id, now, get_active_variant(call)):
-        text = loader(file_name(call, kind, variant))
-        if text or not variant:
-            return text
-    return ''
+    if cfg.get('port_mode') != 'append':
+        return _first_text(call, kind, loader, variant_order(cfg, port_id, now, get_active_variant(call)))
+    text = _first_text(call, kind, loader, variant_order(cfg, port_id, now, get_active_variant(call), False))
+    port = _port_value(cfg, port_id)
+    if not port or not _known(cfg, port):
+        return text
+    extra = loader(file_name(call, kind, port))
+    if not extra:
+        return text
+    if text and not text.endswith(('\n', '\r')):
+        text += '\n'
+    return text + extra

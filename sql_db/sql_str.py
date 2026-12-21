@@ -468,6 +468,40 @@ GUESTBOOK_TABLES = {
 SQLITE_GUESTBOOK_TABLES = {
     "cli_guestbook": SQLITE_CREATE_GUESTBOOK_TAB,
 }
+# BID table and counter of the BBS (sql_db/db_bbs_bid.py, PRIO 58a, BBS>DB-9). bid ascii, upper case;
+# origin 'O'/'F'; status 'S'/'R'/'D'; first_seen as fixed text 'YYYY-MM-DD HH:MM:SS' (UTC).
+SQL_CREATE_BBS_BID_TAB = ("CREATE TABLE IF NOT EXISTS bbs_bid (\n"
+                    "	`bid` varchar(20) CHARACTER SET ascii NOT NULL,\n"
+                    "	`origin` char(1) NOT NULL,\n"
+                    "	`first_seen` varchar(19) NOT NULL,\n"
+                    "	`msg_ref` int NULL,\n"
+                    "	`status` char(1) NOT NULL,\n"
+                    "	PRIMARY KEY (bid)\n"
+                    ");")
+SQLITE_CREATE_BBS_BID_TAB = ("CREATE TABLE IF NOT EXISTS bbs_bid (\n"
+                    "	`bid` varchar(20) NOT NULL PRIMARY KEY,\n"
+                    "	`origin` char(1) NOT NULL,\n"
+                    "	`first_seen` varchar(19) NOT NULL,\n"
+                    "	`msg_ref` int NULL,\n"
+                    "	`status` char(1) NOT NULL\n"
+                    ");")
+SQL_CREATE_BBS_BID_COUNTER_TAB = ("CREATE TABLE IF NOT EXISTS bbs_bid_counter (\n"
+                    "	`name` varchar(20) NOT NULL,\n"
+                    "	`value` bigint NOT NULL,\n"
+                    "	PRIMARY KEY (name)\n"
+                    ");")
+SQLITE_CREATE_BBS_BID_COUNTER_TAB = ("CREATE TABLE IF NOT EXISTS bbs_bid_counter (\n"
+                    "	`name` varchar(20) NOT NULL PRIMARY KEY,\n"
+                    "	`value` bigint NOT NULL\n"
+                    ");")
+BBS_BID_TABLES = {
+    "bbs_bid": SQL_CREATE_BBS_BID_TAB,
+    "bbs_bid_counter": SQL_CREATE_BBS_BID_COUNTER_TAB,
+}
+SQLITE_BBS_BID_TABLES = {
+    "bbs_bid": SQLITE_CREATE_BBS_BID_TAB,
+    "bbs_bid_counter": SQLITE_CREATE_BBS_BID_COUNTER_TAB,
+}
 # Indexes per table group: (table, index name, DDL for SQLite, DDL for MySQL or None = part of CREATE TABLE).
 # check_tables_exists creates an index only if it is missing, with a log line before and after (may take a
 # while on a big existing table).

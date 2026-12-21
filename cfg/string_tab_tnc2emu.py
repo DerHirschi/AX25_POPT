@@ -1099,6 +1099,54 @@ _LEND = {
                              "Потеряна связь с TNC на порту {}. PoPT снова откроет порт.",
                              "Втрачено зв'язок з TNC на порту {}. PoPT знову відкриє порт.",
                              "Perdida la línea con el TNC del puerto {}. PoPT vuelve a abrir el puerto."),
+    # PRIO 45d: a configured serial port that does not run
+    't2e_term_port_stopped': ("{}: {} (gestoppt)", "{}: {} (stopped)", "{}: {} (gestopt)", "{}: {} (arrêté)",
+                              "{}: {} (zastaven)", "{}: {} (zatrzymany)", "{}: {} (parada)", "{}: {} (fermata)",
+                              "{}: {} (остановлен)", "{}: {} (зупинено)", "{}: {} (detenido)"),
+    't2e_term_stopped_ask': (
+        "Port {} läuft nicht. Das Terminal öffnet die Schnittstelle direkt. Beim Trennen versucht PoPT, den Port "
+        "wieder zu starten. Fortfahren?",
+        "Port {} is not running. The terminal opens the interface directly. When you disconnect, PoPT tries to "
+        "start the port again. Continue?",
+        "Poort {} draait niet. De terminal opent de interface direct. Bij het verbreken probeert PoPT de poort "
+        "weer te starten. Doorgaan?",
+        "Le port {} ne tourne pas. Le terminal ouvre l'interface directement. À la déconnexion, PoPT essaie de "
+        "redémarrer le port. Continuer ?",
+        "Port {} neběží. Terminál otevře rozhraní přímo. Po odpojení se PoPT pokusí port znovu spustit. "
+        "Pokračovat?",
+        "Port {} nie działa. Terminal otwiera interfejs bezpośrednio. Po rozłączeniu PoPT spróbuje ponownie "
+        "uruchomić port. Kontynuować?",
+        "A porta {} não está a funcionar. O terminal abre a interface diretamente. Ao desligar, o PoPT tenta "
+        "voltar a iniciar a porta. Continuar?",
+        "La porta {} non è attiva. Il terminale apre direttamente l'interfaccia. Alla disconnessione PoPT prova "
+        "a riavviare la porta. Continuare?",
+        "Порт {} не работает. Терминал открывает интерфейс напрямую. При отключении PoPT попробует снова "
+        "запустить порт. Продолжить?",
+        "Порт {} не працює. Термінал відкриває інтерфейс напряму. Під час від'єднання PoPT спробує знову "
+        "запустити порт. Продовжити?",
+        "El puerto {} no está en marcha. El terminal abre la interfaz directamente. Al desconectar, PoPT intenta "
+        "arrancar el puerto de nuevo. ¿Continuar?"),
+    't2e_term_return_failed': (
+        "Port {} ließ sich nicht wieder öffnen. PoPT versucht es mit Pausen weiter, wenn der Geräte-Neustart "
+        "eingeschaltet ist.",
+        "Port {} could not be opened again. PoPT keeps trying with pauses if the device restart is on.",
+        "Poort {} kon niet opnieuw worden geopend. PoPT blijft het met pauzes proberen als de apparaatherstart "
+        "aan staat.",
+        "Le port {} n'a pas pu être rouvert. PoPT réessaie avec des pauses si le redémarrage de l'appareil est "
+        "activé.",
+        "Port {} se nepodařilo znovu otevřít. PoPT to zkouší dál s pauzami, pokud je restart zařízení zapnutý.",
+        "Nie udało się ponownie otworzyć portu {}. PoPT próbuje dalej z przerwami, jeśli restart urządzenia jest "
+        "włączony.",
+        "Não foi possível voltar a abrir a porta {}. O PoPT continua a tentar com pausas se o reinício do "
+        "dispositivo estiver ligado.",
+        "Impossibile riaprire la porta {}. PoPT continua a provare con pause se il riavvio del dispositivo è "
+        "attivo.",
+        "Порт {} не удалось открыть снова. PoPT продолжает попытки с паузами, если перезапуск устройства "
+        "включён.",
+        "Порт {} не вдалося відкрити знову. PoPT продовжує спроби з паузами, якщо перезапуск пристрою "
+        "увімкнено.",
+        "No se pudo abrir de nuevo el puerto {}. PoPT sigue intentándolo con pausas si el reinicio del "
+        "dispositivo está activado."),
 }
 for _key, _texts in _LEND.items():
     _DE_EN[_key] = _texts[:2]

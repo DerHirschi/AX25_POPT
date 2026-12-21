@@ -39,7 +39,7 @@ from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
 from bbs.bbs_mail_import import get_mail_import
 from bbs import bbs_mail_beacon as mail_beacon
-from bbs.bbs_passive_fwd import PassiveForward
+from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from cfg.cfg_fnc import init_bbs_dir
 from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
@@ -1984,11 +1984,21 @@ class BBS:
             return True
         return False
 
+    def _path_and_heard(self, msg: dict) -> list:
+        """ Calls on the R: path, plus the stations a passively heard mail was taken from (R37): those have it
+            already, like a BBS on the path. """
+        path_list = get_pathlist_fm_header(msg.get('path', []))
+        try:
+            heard = heard_calls(self._db.bbs_get_in_marks(msg.get('bid_mid', '')))
+        except Exception as ex:
+            BBS_LOG.error(self._logTag + f"Passive marks of {msg.get('bid_mid', '')}: {ex!r}")
+            heard = []
+        return path_list + [c for c in heard if c not in path_list]
+
     # PN #######################################################
     def _get_fwd_bbs_pn(self, msg: dict):
         log_tag = self._logTag + 'Forward Lookup PN> '
         mid             = msg.get('mid',                0)
-        path            = msg.get('path',               [])
         recv_call       = msg.get('receiver',           '')
         recv_bbs        = msg.get('recipient_bbs',      '')
         recv_bbs_call   = msg.get('recipient_bbs_call', '')
@@ -2005,7 +2015,7 @@ class BBS:
             BBS_LOG.warning(log_tag + f"Msg: {mid} - Global Rule - CALL-Rejected/Blocked: {recv_call} global")
             return ''
 
-        path_list = get_pathlist_fm_header(path)
+        path_list = self._path_and_heard(msg)
         # FWD Config Lookup
         for fwd_bbs, fwd_cfg in self._fwd_cfg.items():
             fwd_cfg: dict
@@ -2169,7 +2179,6 @@ class BBS:
         log_tag             = self._logTag + 'Forward Lookup BL> '
         mid                 = msg.get('mid', 0)
         subj                = msg.get('subject', '')
-        path                = msg.get('path', [])
         topic               = msg.get('receiver', '')
         distributor         = msg.get('recipient_bbs', '')
         # F10/B0.9: the GUI writes block_bbs/block_call (default_config), reject_* is only read as legacy
@@ -2186,7 +2195,7 @@ class BBS:
             BBS_LOG.warning(log_tag + f"Msg: {mid} - Global Rule - Topic-Rejected/Blocked: {topic} global")
             return []
 
-        path_list = get_pathlist_fm_header(path)
+        path_list = self._path_and_heard(msg)
         ret       = []
 
         # Prüfen, ob irgendeine BBS-Konfiguration cfg_dist oder cfg_topic enthält
