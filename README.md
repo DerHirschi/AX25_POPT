@@ -231,8 +231,9 @@ checks the download against a fixed checksum.
 - PoPT is written by its author and has been substantially reworked and extended with the help of AI tools
   (not fully AI-generated).
 - The PoPT logo (`popt.png`) is AI-generated.
-- APRS symbols in `data/image/APRS_icons/`: cut out one by one by the author from an APRS symbol set
-  (source: APRS symbol set (GitHub), see `data/image/APRS_icons/`; exact source and license to follow).
+- APRS symbols in `data/image/APRS_icons/`: cut out one by one by the author from the APRS symbol set
+  https://github.com/hessu/aprs-symbols by Heikki Hannikainen (OH7LZB) and contributors. Licenses differ per
+  symbol (e.g. CC BY-SA 2.0 for the OH7LZB originals); see COPYRIGHT.md in that repository.
 - Partial translations are AI-generated (see "Supported languages").
 
 ## Community & Support
