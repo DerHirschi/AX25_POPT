@@ -618,6 +618,18 @@ class MHList:
         ent = self.mh_get_data_fm_call(call_str, port_id)
         return self.proto_flags(ent) if ent else None
 
+    def heard_calls_since(self, since: datetime) -> set:
+        """ Calls (with SSID) heard on any port at or after `since` (last heard time). Only the last time is
+        kept per station, so this answers 'heard since' - not 'heard within a past range'. Safe from any
+        thread (copies). Statistics KPI stations_heard. """
+        calls = set()
+        for port_db in list(self._MH_db.values()):
+            for call, ent in list(port_db.items()):
+                seen = getattr(ent, 'last_seen', None)
+                if isinstance(seen, datetime) and seen >= since:
+                    calls.add(call)
+        return calls
+
     def get_proto_stations(self, kind: str, port_id: int = -1, max_age_s: float = DAMA_MASTER_KEEP_S) -> list:
         """
         Situation picture: stations seen with EAX ('eax'), as DAMA master ('dama_master') or as likely

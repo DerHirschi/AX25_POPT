@@ -434,6 +434,12 @@ class MH(MHList):
             lambda sql_db: sql_db.conn_hist_page(since=since, limit=CONN_HIST_ALL),
             lambda e: _time_of(e) >= since)
 
+    def get_conn_hist_range(self, since: datetime, until: datetime) -> list:
+        """ Entries with since <= time < until, oldest first (statistics KPIs connects_in/out). """
+        return self._conn_hist_query(
+            lambda sql_db: sql_db.conn_hist_page(since=since, until=until, limit=CONN_HIST_ALL),
+            lambda e: since <= _time_of(e) < until)
+
     def get_conn_hist_by_call(self, call: str) -> list:
         """ All entries of a call, every SSID (UserDB window), oldest first. """
         base = str(call or '').split('-')[0].upper()
