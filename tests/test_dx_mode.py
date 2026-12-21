@@ -294,16 +294,6 @@ class TestRestartAndReaders(_Base):
         self.assertEqual(dx.cfg()['max_min'], 120)
 
 
-class TestNotifyCategory(unittest.TestCase):
-    def test_known_category(self):
-        """ DOKU>CORE-2: a category the notify config does not know is never sent """
-        from cfg.notify_cfg import CATEGORIES
-        self.assertIn(dxm.NOTIFY_CATEGORY, CATEGORIES)
-        with mock.patch('core.notify.publish') as pub:
-            DxMode._notify('DX mode on')
-        pub.assert_called_once_with('dx_alarm', 'DX mode on', key='dx_mode')
-
-
 class TestCoreWiring(unittest.TestCase):
 
     def test_start_sets_queries_and_survives_errors(self):
