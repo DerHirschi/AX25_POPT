@@ -45,6 +45,9 @@ CATEGORY_TEXTS = {
                     'Alert or ban of the security layer. IP addresses only leave the station masked.')),
     'station':    (('PoPT gestartet/beendet', 'PoPT started/stopped'),
                    ('PoPT wurde gestartet oder beendet.', 'PoPT was started or stopped.')),
+    'dx_mode':    (('DX-Modus', 'DX mode'),
+                   ('Der DX-Modus wurde ein- oder ausgeschaltet (Ports, von wem, bis wann).',
+                    'The DX mode was switched on or off (ports, by whom, until when).')),
     'own_call_suspect': (('Eigener Call: Verdacht', 'Own call: suspect'),
                          ('Der eigene Call kommt genau so über einen fremden Weg herein (Port, Digi). Der '
                           'Eintrag im Security Center kommt unabhängig davon immer, sobald unter Sicherheit > '

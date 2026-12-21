@@ -251,6 +251,8 @@ Neu:
   - Popup: Die Meldung erscheint in einem Fenster, das mit OK bestätigt wird. PoPT läuft dabei weiter. Mehrere
     Meldungen sammeln sich als Liste („OK“ für eine, „Alle OK“). Schließen über den Fensterrahmen legt das
     Fenster nur ab, die Meldungen bleiben. Ohne GUI (--nogui) fällt das Ziel weg; das Log sagt es beim Start.
+- Benachrichtigungen: neues Ereignis „DX-Modus“ (ab Werk aus). Die Meldung des DX-Modus (an/aus, Ports, bis wann)
+  kam bisher nie an, weil die Kategorie fehlte.
 - Benachrichtigungen: zwei neue Ereignisse, wenn fremde Stationen das eigene Rufzeichen benutzen (ab Werk aus):
   „Eigener Call: Verdacht“ (genau das eigene Rufzeichen über einen fremden Weg) und „Eigener Call: prüfen (SSID)“
   (eigener Grundcall mit fremder SSID). Den Eintrag im Security Center gibt es unabhängig davon immer, sobald unter
