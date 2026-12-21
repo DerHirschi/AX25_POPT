@@ -14,8 +14,11 @@ Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports fro
 | `aprs_tracer.md` | APRS tracer (experimental identifier APZPOP) |
 | `file_transfer_popt.md` | PoPT additions around file transfer (FS share area, YAPP RI, `BIN-TX OK`) |
 | `foreign_protocols_file_transfer.md` | compatibility notes: AutoBIN, YAPP, DIDADIT |
-| `foreign_protocols_ax25.md` | AX.25 link layer: deliberate deviations (SABME with EAX.25 off, link reset); compatibility to follow |
+| `foreign_protocols_ax25.md` | AX.25 link layer: deliberate deviations (SABME with EAX.25 off, link reset, XID), EAX.25 (modulo 128), XID, SREJ and DAMA slave/master |
 | `foreign_protocols_kiss.md` | KISS, SMACK, KISS-FCS, KISS over TCP and Dire Wolf managed by PoPT |
+| `foreign_protocols_6pack.md` | 6PACK PC–TNC protocol: checksum forms, synchronisation, channel access by PoPT |
+| `foreign_protocols_axip_agwpe.md` | AXIP (AXUDP over IPv4) and the AGWPE TCP interface (raw frames) |
+| `foreign_protocols_telegram.md` | Telegram Bot API for notifications (sendMessage, getUpdates) |
 | `prp.md` | PoPT Remote Protocol (PRP), with appendix PRP-L3 transport (experimental) |
 | `telnet_login.md` | Telnet login and virtual L2 station |
 | `mesh_envelope.md` | mesh envelope: AX.25 over Meshtastic and MeshCore |
