@@ -50,6 +50,24 @@ class TestFit(unittest.TestCase):
         self.assertGreater(rows[0]['dy'], 100)
         self.assertEqual(nb.index(nb.select()), 0, 'selection restored')
 
+    def test_unknown_scroll_container_on_a_later_tab(self):
+        """ DEV-Security (SECURITY>GUI-12): a scroll container of its own (canvas + frame, no needs_scroll) on
+        the second tab of a fresh window - the leaves only have their place after a full update() """
+        nb = self.notebook(self.top)
+        ttk.Label(ttk.Frame(nb), text='first').pack()
+        nb.add(nb.winfo_children()[0], text='First')
+        page = ttk.Frame(nb)
+        canvas = tk.Canvas(page, highlightthickness=0)
+        canvas.pack(fill='both', expand=True)
+        inner = ttk.Frame(canvas)
+        canvas.create_window(0, 0, window=inner, anchor='nw')
+        for n in range(40):
+            ttk.Checkbutton(inner, text=f'rule {n}').pack(anchor='w')
+        nb.add(page, text='Rules')
+        rows = fit.fit_report(self.top, sizes=((800, 400),))
+        self.assertEqual({r['tab'] for r in rows}, {'Rules'})
+        self.assertGreater(rows[0]['dy'], 100)
+
     def test_cut_off_window_is_reported(self):
         ttk.Frame(self.top, height=900, width=200).pack()
         rows = fit.fit_report(self.top, sizes=((800, 600),))
