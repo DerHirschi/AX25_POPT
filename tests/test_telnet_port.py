@@ -838,6 +838,7 @@ class TestTelnetServer(unittest.TestCase):
         sec.accept.return_value = sec.check_data.return_value = True
         sec.allow.return_value = sec.allow_tx.return_value = True
         sec.call_state.side_effect = lambda port_id, call: 2 if call == 'MD1CAL' else 0
+        sec.login_wait.return_value = sec.login_wait_ip.return_value = 0.0   # no brute force wait (T-a)
         self.port = FakePort()
         self.server = TelnetServer(self.port, user_db=FakeUserDB(), access_log=self.log,
                                    security=TelnetSecurity(9, self.port.telnet_cfg, get_security=lambda: sec,

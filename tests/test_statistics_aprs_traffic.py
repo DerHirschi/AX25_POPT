@@ -37,19 +37,21 @@ def _filled():
           'dec:ig_is_ok', 'rx_is', 'type:pos')
     st.at(1, 'rx_rf', 'type:pos', 'st:MD1AAA', 'dec:ig_is_ok', 'rx_is', 'type:msg', 'dec:ig_rf_ok',
           'dec:ig_dupe', 'dupes')
-    st.at(3, 'rx_rf', 'type:wx', 'st:MD3CCC', 'dg:MD9DIG', 'dg:MD8DIG')
+    st.at(3, 'rx_rf', 'type:wx', 'st:MD3CCC', 'dg:MD9DIG', 'dg:MD8DIG',
+          'msg:tx', 'msg:tx', 'msg:ack', 'msg:rx', 'bcn:tx', 'bcn:tx', 'bcn:tx')      # DEV-APRS 85510f84
     return st
 
 
 class TestWithRing(unittest.TestCase):
     def setUp(self):
         self.st = _filled()
-        self.prov = APRSTrafficProvider(lambda: self.st, clock=lambda: NOW)
+        self.prov = APRSTrafficProvider(lambda: self.st, clock=lambda: NOW, get_open_msgs=lambda: 4)
 
     def test_kpis_for_the_range(self):
         kpis = {k.id: k.value for k in self.prov.kpis(H0, NOW)}
         self.assertEqual(kpis, {'rx': 6.0, 'stations': 3.0, 'msg': 2.0, 'igate_rf_is': 2.0, 'igate_is_rf': 1.0,
-                                'digi': 1.0})
+                                'digi': 1.0, 'msg_tx': 2.0, 'msg_rx': 1.0, 'bcn_tx': 3.0, 'msg_ack_rate': 50.0,
+                                'msg_open': 4.0})
         kpis = {k.id: k.value for k in self.prov.kpis(H0 + 3600, H0 + 2 * 3600)}     # past hour only
         self.assertEqual((kpis['rx'], kpis['stations'], kpis['igate_rf_is']), (2.0, 1.0, 1.0))
 
@@ -79,6 +81,21 @@ class TestWithRing(unittest.TestCase):
         public = {t.id: t.public for t in self.prov.tables()}
         self.assertEqual(public, {'types': True, 'decisions': True, 'stations': False, 'digis': False})
         self.assertTrue(self.prov.public)
+
+    def test_messages_and_beacons(self):
+        q = Query(['msg_tx', 'msg_ack', 'bcn_tx'], H0, H0 + 4 * 3600, 'hour')
+        res = {s.metric_id: s.values for s in self.prov.series(q).series}
+        self.assertEqual(res['msg_tx'], [0.0, 0.0, None, 2.0])
+        self.assertEqual(res['bcn_tx'], [0.0, 0.0, None, 3.0])
+        kpis = {k.id: k for k in self.prov.kpis(H0, H0 + 2 * 3600)}          # past range: no tx, no open count
+        self.assertNotIn('msg_ack_rate', kpis)
+        self.assertNotIn('msg_open', kpis)
+
+        def broken():
+            raise RuntimeError('pool')
+        prov = APRSTrafficProvider(lambda: self.st, clock=lambda: NOW, get_open_msgs=broken)
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.assertNotIn('msg_open', {k.id for k in prov.kpis(H0, NOW)})
 
     def test_views_refer_to_known_ids(self):
         metrics = {m.id for m in self.prov.metrics()}
@@ -145,8 +162,8 @@ class TestAvailability(unittest.TestCase):
         self.assertIn('core.statistics.aprs_provider:make', DEFAULT_PROVIDERS)
 
     def test_texts_in_all_languages(self):
-        from cfg.string_tab_stat import STR_TABLE_STAT, _APRS_TRAFFIC
-        prov = APRSTrafficProvider(lambda: _filled())
+        from cfg.string_tab_stat import STR_TABLE_STAT, _APRS_MSG, _APRS_TRAFFIC
+        prov = APRSTrafficProvider(lambda: _filled(), clock=lambda: NOW, get_open_msgs=lambda: 1)
         keys = {prov.title_key, 'stat_aprs_no_station', 'stat_aprs_part_igate', 'stat_aprs_part_digi'}
         keys |= {v.title_key for v in prov.views()} | {m.title_key for m in prov.metrics()}
         keys |= {k.title_key for k in prov.kpis(H0, NOW)}
@@ -156,7 +173,7 @@ class TestAvailability(unittest.TestCase):
         for key in keys:
             self.assertIn(key, STR_TABLE_STAT, key)
             self.assertEqual(len(STR_TABLE_STAT[key]), 11, key)
-        for key, texts in _APRS_TRAFFIC.items():
+        for key, texts in list(_APRS_TRAFFIC.items()) + list(_APRS_MSG.items()):
             self.assertTrue(all(t.strip() for t in texts), key)
 
 

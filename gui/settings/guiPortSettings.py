@@ -86,7 +86,7 @@ class PortSettingsWin(ttk.Frame):
         tab = PortSetTab(self, new_prtcfg , self._tabControl, -1)
         tab.set_need_reinit()
         self._tabControl.add(tab.tab, text=f'Port {prt_id}')
-        self._tabControl.select(prt_id)
+        self._tabControl.select(tab.tab)        # the new tab (by index it was another one if ids have gaps)
         self._tab_list[prt_id] = tab
 
     def _del_port_btn_cmd(self):
@@ -94,14 +94,20 @@ class PortSettingsWin(ttk.Frame):
         if msg:
             try:
                 tab_ind = self._tabControl.index('current')
-                ind     = self._tabControl.tab('current')
+                current = str(self._tabControl.select())
             except tk.TclError:
                 pass
             else:
-                # PORT_HANDLER.disco_all_Conn()
-                # messagebox.showinfo('Stationen werden disconnected !', 'Es werden alle Stationen disconnected')
-                ind = ind['text']
-                ind = int(ind.replace('Port ', '')[0])
+                # the port id of the shown tab (not parsed out of its text)
+                ind = next((port_id for port_id, tab in self._tab_list.items() if str(tab.tab) == current), None)
+                if ind is None:
+                    return
+                if ind not in POPT_CFG.get_port_CFGs():
+                    # user report: a new port that was never saved has no config and no running port yet -
+                    # only its tab goes (this ended in "could not be deleted" and the tab stayed)
+                    del self._tab_list[ind]
+                    self._tabControl.forget(tab_ind)
+                    return
                 del_port_data(ind)
 
                 self._popt_handler.connection_manager.disco_conn_fm_port(ind)

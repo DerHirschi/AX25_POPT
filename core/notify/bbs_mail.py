@@ -11,11 +11,15 @@ pms_fwd) are never sent as mail: no mail -> notification -> mail loop.
 
 Target config (POPT_CFG 'notify' -> targets -> 'pr_mail'):
     enabled     on/off (default off)
-    call        receiver; '' = the sysop call of the BBS settings
+    call        receivers, up to CALLS_MAX local calls separated by comma or blank ('MD1ABC, MD2XYZ');
+                '' = the sysop call of the BBS settings
     details, categories   as for every target
 Tk-free.
 """
+import re
+
 from cfg.logger_config import logger
+from cfg.notify_cfg import CALLS_MAX
 from core.notify.targets import NotifyTarget, mask_ips
 
 MIN_GAP_S   = 30.0          # at most one mail per 30 s; the hub groups equal events before (window_s)
@@ -59,6 +63,15 @@ def valid_call(call: str) -> bool:
         return False
 
 
+def split_calls(text) -> list:
+    """ 'md1abc, MD2XYZ md1abc' -> ['MD1ABC', 'MD2XYZ'] (upper case, order kept, no doubles) """
+    out = []
+    for part in re.split(r'[,;\s]+', str(text or '').upper()):
+        if part and part not in out:
+            out.append(part)
+    return out
+
+
 def build_mail(text: str):
     """ text of the hub -> (subject, body). First line = subject, no IP in either. """
     text = mask_ips(str(text or '')).replace('\r', '\n')
@@ -74,15 +87,22 @@ class PrMailTarget(NotifyTarget):
     local     = False                   # a mail may be forwarded: details only masked, only when on
     skip_categories = SKIP_CATEGORIES
 
+    def receivers(self) -> list:
+        calls = split_calls(self.cfg.get('call', ''))
+        if not calls:
+            calls = split_calls(sysop_call())
+        return calls[:CALLS_MAX]
+
     def receiver(self) -> str:
-        call = str(self.cfg.get('call', '') or '').strip().upper()
-        return call or sysop_call()
+        """ the first receiver (older callers) """
+        calls = self.receivers()
+        return calls[0] if calls else ''
 
     def problem(self) -> str:
-        call = self.receiver()
-        if not call:
+        calls = self.receivers()
+        if not calls:
             return 'no receiver call'
-        if not valid_call(call):
+        if not all(valid_call(call) for call in calls):
             return 'receiver call not valid'
         bbs = _bbs()
         if bbs is None:
@@ -93,8 +113,10 @@ class PrMailTarget(NotifyTarget):
 
     def send(self, text: str) -> bool:
         bbs = _bbs()
-        call = self.receiver()
-        if bbs is None or not call:
+        calls = self.receivers()
+        if bbs is None or not calls:
             return False
         subject, body = build_mail(text)
-        return bool(bbs.queue_system_pn(call, subject, body))
+        sent = [bool(bbs.queue_system_pn(call, subject, body)) for call in calls]
+        # True when at least one receiver got it: a retry would give the others a second copy
+        return any(sent)

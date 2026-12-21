@@ -6,9 +6,11 @@ the lock is released (sinks may take connection locks of their own).
 
 Host links: converse/hostcmds.py (mixin). IRC (V5) is not part of this module yet.
 """
+import logging
 import threading
 import time
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from converse import hostproto as hp
 from converse import texts
@@ -377,7 +379,16 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             overflow = []
             for key in order:
                 user, parts = per_user[key]
-                data = ''.join(parts).encode(user.encoding, 'replace')
+                text = ''.join(parts)
+                try:
+                    data = text.encode(user.encoding, 'replace')
+                except (LookupError, TypeError) as ex:
+                    # unknown encoding (user DB): latin-1 instead of losing the whole delivery
+                    # (long-run review DEV-Cleanup L3)
+                    log_throttled(logger, logging.WARNING, ('converse-encoding', str(user.encoding)),
+                                  f"Converse: encoding {user.encoding!r} of {user.call} not usable "
+                                  f"({ex}), latin-1 used")
+                    data = text.encode('latin-1', 'replace')
                 if isinstance(user, HostLink):
                     # a cut host line would be wrong protocol: drop the link instead
                     limit = int(self.limits['link_queue'])

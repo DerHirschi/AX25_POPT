@@ -1,0 +1,213 @@
+"""Window "DAMA diagnosis" (PRIO 46, sketch DEV-Plan-Protokoll/berichte/SKIZZE_PRIO46_DAMA_DIAGNOSE.md).
+
+Read only. Ports with DAMA on the left; tabs Slave, Master and Events. Reads at runtime only through
+port.dama_snapshot() / port.dama_master_snapshot() (cheap) and the MH list (DAMA masters heard), every 2 s and only
+while the window is visible. All texts and rows come from gui/dama/model.py.
+"""
+import time
+import tkinter as tk
+from tkinter import ttk
+
+from gui.guiToplevelBase import PoPTToplevel
+from gui.dama import model as m
+from gui.routing.common import theme_background, theme_foreground
+
+TICK = 2.0
+SLAVE_COLS = ('dd_c_call', 'dd_c_last', 'dd_c_polls', 'dd_c_proof', 'dd_c_active', 'dd_c_why')
+MASTER_COLS = ('dd_c_call', 'dd_c_state', 'dd_c_prio', 'dd_c_polls', 'dd_c_tries', 'dd_c_frames', 'dd_c_violations',
+               'dd_c_next')
+EVENT_COLS = ('dd_c_age', 'dd_c_side', 'dd_c_kind', 'dd_c_call', 'dd_c_detail')
+
+
+class _SideTab(ttk.Frame):
+    """ head lines (label: value) and a table """
+
+    def __init__(self, parent, tr, cols, widths):
+        super().__init__(parent)
+        self.tr = tr
+        self.head = ttk.Frame(self)
+        self.head.pack(fill=tk.X, padx=6, pady=6)
+        self.off = ttk.Label(self, text=tr('dd_side_off'))
+        self.tree = _table(self, tr, cols, widths)
+        self._head_vars = []
+
+    def show(self, head: list, rows: list):
+        if not head:
+            self.head.pack_forget()
+            self.tree.master.pack_forget()
+            self.off.pack(anchor=tk.W, padx=6, pady=6)
+            return
+        self.off.pack_forget()
+        if not self.head.winfo_ismapped():
+            self.head.pack(fill=tk.X, padx=6, pady=6)
+            self.tree.master.pack(fill=tk.BOTH, expand=True, padx=6, pady=(0, 6))
+        if len(self._head_vars) != len(head):
+            for child in self.head.winfo_children():
+                child.destroy()
+            self._head_vars = []
+            for row, _item in enumerate(head):
+                label, value = tk.StringVar(self), tk.StringVar(self)
+                ttk.Label(self.head, textvariable=label).grid(row=row, column=0, sticky=tk.W, padx=(0, 12))
+                ttk.Label(self.head, textvariable=value).grid(row=row, column=1, sticky=tk.W)
+                self._head_vars.append((label, value))
+        for (label_var, value_var), (label, value) in zip(self._head_vars, head):
+            label_var.set(label)
+            value_var.set(value)
+        _fill(self.tree, rows)
+
+    def head_text(self) -> dict:
+        return {label.get(): value.get() for label, value in self._head_vars}
+
+
+def _table(parent, tr, cols, widths):
+    frame = ttk.Frame(parent)
+    frame.pack(fill=tk.BOTH, expand=True, padx=6, pady=(0, 6))
+    tree = ttk.Treeview(frame, columns=cols, show='headings', height=10)
+    for col, width in zip(cols, widths):
+        tree.heading(col, text=tr(col))
+        tree.column(col, width=width, stretch=col == cols[-1])
+    scroll = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=tree.yview)
+    tree.configure(yscrollcommand=scroll.set)
+    tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+    scroll.pack(side=tk.RIGHT, fill=tk.Y)
+    return tree
+
+
+def _fill(tree, rows):
+    old = tree.get_children()
+    if len(old) == len(rows):
+        for iid, row in zip(old, rows):
+            if tuple(tree.item(iid, 'values')) != tuple(str(v) for v in row):
+                tree.item(iid, values=row)
+        return
+    tree.delete(*old)
+    for row in rows:
+        tree.insert('', tk.END, values=row)
+
+
+class DamaDiagWin(PoPTToplevel):
+
+    def __init__(self, root_win):
+        super().__init__(root_win, size=(1000, 560), manager_attr='dama_diag_win')
+        self.tr = self._getTabStr
+        self.title(self.tr('dd_title'))
+        self.minsize(760, 420)
+        self.protocol("WM_DELETE_WINDOW", self.destroy_win)
+        self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
+        self._next = 0.0
+        self.ports = []             # model.diag_ports() of the last refresh
+        self.port_id = None
+        tr = self.tr
+
+        body = ttk.Frame(self)
+        body.pack(fill=tk.BOTH, expand=True)
+        left = ttk.Frame(body)
+        left.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 4), pady=8)
+        ttk.Label(left, text=tr('dd_ports')).pack(anchor=tk.W)
+        self.port_list = tk.Listbox(left, width=40, exportselection=False, activestyle='none')
+        self.port_list.pack(fill=tk.Y, expand=True, pady=4)
+        self.port_list.bind('<<ListboxSelect>>', lambda _e: self._on_select())
+        self.none_label = ttk.Label(left, text=tr('dd_no_ports'), wraplength=280)
+
+        self.tabs = ttk.Notebook(body)
+        self.tabs.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(4, 8), pady=8)
+        self.slave_tab = _SideTab(self.tabs, tr, SLAVE_COLS, (110, 80, 60, 100, 60, 260))
+        self.master_tab = _SideTab(self.tabs, tr, MASTER_COLS, (110, 80, 80, 60, 80, 90, 70, 100))
+        self.event_tab = ttk.Frame(self.tabs)
+        self.event_tree = _table(self.event_tab, tr, EVENT_COLS, (70, 60, 90, 110, 380))
+        self.tabs.add(self.slave_tab, text=tr('dd_tab_slave'))
+        self.tabs.add(self.master_tab, text=tr('dd_tab_master'))
+        self.tabs.add(self.event_tab, text=tr('dd_tab_events'))
+        self.tabs.bind('<<NotebookTabChanged>>', lambda _e: self.refresh())
+
+        foot = ttk.Frame(self)
+        foot.pack(fill=tk.X, padx=8, pady=(0, 8))
+        ttk.Button(foot, text=tr('dd_close'), command=self.destroy_win).pack(side=tk.RIGHT)
+
+        self._theme_tk()
+        self.refresh()
+
+    def _theme_tk(self):
+        bg, fg = theme_background(self), theme_foreground(self)
+        if not bg:
+            return
+        try:
+            self.port_list.configure(background=bg, foreground=fg, highlightthickness=0)
+        except tk.TclError:
+            pass
+
+    # ------------------------------------------------------------ data
+    def _ax25_ports(self) -> dict:
+        port_manager = getattr(self._ph, 'port_manager', None)
+        try:
+            return dict(getattr(port_manager, 'ax25_ports', None) or {})
+        except Exception:      # noqa: BLE001 - the window must not die on a port shutting down
+            return {}
+
+    def _mh_masters(self) -> dict:
+        try:
+            mh = self._ph.get_MH()
+            return m.mh_masters_by_port(mh.MH_db, lambda ent: mh.proto_flags(ent)['dama_master'])
+        except Exception:      # noqa: BLE001 - no MH list: nothing heard
+            return {}
+
+    def _selected(self):
+        for port in self.ports:
+            if port['port_id'] == self.port_id:
+                return port
+        return None
+
+    # ------------------------------------------------------------ view
+    def _fill_list(self):
+        labels = [m.port_label(self.tr, port) for port in self.ports]
+        if list(self.port_list.get(0, tk.END)) != labels:
+            self.port_list.delete(0, tk.END)
+            for label in labels:
+                self.port_list.insert(tk.END, label)
+        ids = [port['port_id'] for port in self.ports]
+        if self.port_id not in ids:
+            self.port_id = ids[0] if ids else None
+        if self.port_id is not None:
+            index = ids.index(self.port_id)
+            if self.port_list.curselection() != (index,):
+                self.port_list.selection_clear(0, tk.END)
+                self.port_list.selection_set(index)
+        if ids:
+            self.none_label.pack_forget()
+        else:
+            self.none_label.pack(anchor=tk.W, pady=4)
+
+    def _on_select(self):
+        sel = self.port_list.curselection()
+        if sel and sel[0] < len(self.ports):
+            self.port_id = self.ports[sel[0]]['port_id']
+            self._show_tab()
+
+    def _show_tab(self):
+        port = self._selected() or {}
+        slave, master = port.get('slave'), port.get('master')
+        current = self.tabs.select()
+        if current == str(self.slave_tab):
+            self.slave_tab.show(m.slave_head(self.tr, slave), m.slave_rows(self.tr, slave))
+        elif current == str(self.master_tab):
+            self.master_tab.show(m.master_head(self.tr, master), m.master_rows(self.tr, master))
+        elif current == str(self.event_tab):
+            _fill(self.event_tree, m.event_rows(self.tr, slave, master))
+
+    def refresh(self):
+        self.ports = m.diag_ports(m.port_snapshots(self._ax25_ports()), self._mh_masters())
+        self._fill_list()
+        self._show_tab()
+
+    def tasker(self) -> bool:
+        now = time.time()
+        if now < self._next:
+            return False
+        self._next = now + TICK
+        try:
+            if not self.winfo_viewable():
+                return False
+        except tk.TclError:
+            return False
+        self.refresh()
+        return True

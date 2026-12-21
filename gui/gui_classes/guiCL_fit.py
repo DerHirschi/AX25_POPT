@@ -1,0 +1,160 @@
+"""
+    PoPT - does a window fit without scrolling its main frame? (user rule 21.12., AGENTS/wissen/GUI_LEITFADEN.md
+    "Layout: Der Hauptrahmen scrollt nicht")
+
+        rows = fit_report(win)                  # every tab (nested notebooks too) at 1280x720 and 1536x810
+        for row in rows: print(fit_line(name, row))
+
+    A row is reported where the main frame would have to scroll:
+      - a scroll frame (guiCL_scrollframe.ScrollFrame or any frame with needs_scroll()/_canvas/inner) whose
+        content is taller/wider than its view, or
+      - the window itself: its content asks for more than the window has (cut off at the bottom/right).
+    Lists, tables and text fields scroll inside themselves and are not counted.
+
+    Tk helper for tests and the GUI smoke (AGENTS/tools/gui_smoke.py step 'v3 fit'), not used at run time.
+"""
+import tkinter as tk
+from tkinter import ttk
+
+SIZES = ((1280, 720), (1536, 810))
+TOLERANCE = 4               # px: borders and rounding
+
+
+def _children(widget):
+    """ child widgets without other windows (a Toplevel is measured on its own) """
+    try:
+        return [c for c in widget.winfo_children() if not isinstance(c, (tk.Toplevel, tk.Tk))]
+    except tk.TclError:
+        return []
+
+
+def _mapped(widget) -> bool:
+    try:
+        return bool(widget.winfo_ismapped())
+    except tk.TclError:
+        return False
+
+
+def _is_scroll_frame(widget) -> bool:
+    return callable(getattr(widget, 'needs_scroll', None)) and hasattr(widget, '_canvas') \
+        and hasattr(widget, 'inner')
+
+
+# widgets that work at any size: they scroll or shrink themselves, a smaller size is no cut
+SHRINKS = ('Text', 'Listbox', 'Treeview', 'Canvas', 'Panedwindow', 'TPanedwindow', 'Scrollbar', 'TScrollbar',
+           'TSeparator', 'TSizegrip', 'TNotebook')
+
+
+def _walk(widget, skip=()):
+    for child in _children(widget):
+        if not _mapped(child) or child in skip:
+            continue
+        yield child
+        yield from _walk(child, skip)
+
+
+def overflow(top) -> list:
+    """ [(where, dx, dy)] px the main frame of top is short of, in its current tab selection:
+    a scroll frame with more content than view, or the window: the largest cut of a widget that cannot shrink
+    (smaller than it asks for, or reaching out of the window); content of scroll frames is left to them. """
+    top.update_idletasks()
+    out = []
+    frames = [w for w in _walk(top) if _is_scroll_frame(w)]
+    for widget in frames:
+        canvas, inner = widget._canvas, widget.inner
+        dx = inner.winfo_reqwidth() - canvas.winfo_width()
+        dy = inner.winfo_reqheight() - canvas.winfo_height()
+        if dx > TOLERANCE or dy > TOLERANCE:
+            out.append((str(widget), max(0, dx), max(0, dy)))
+    right = top.winfo_rootx() + top.winfo_width()
+    bottom = top.winfo_rooty() + top.winfo_height()
+    cut_x = cut_y = 0
+    where = ''
+    for widget in _walk(top, skip={f.inner for f in frames}):
+        if widget.winfo_class() in SHRINKS or _children(widget) and any(_mapped(c) for c in _children(widget)):
+            continue                    # containers: their children tell
+        dx = max(widget.winfo_reqwidth() - widget.winfo_width(), widget.winfo_rootx() + widget.winfo_width() - right)
+        dy = max(widget.winfo_reqheight() - widget.winfo_height(),
+                 widget.winfo_rooty() + widget.winfo_height() - bottom)
+        if max(dx, dy) > max(cut_x, cut_y):
+            where = str(widget)
+        cut_x, cut_y = max(cut_x, dx), max(cut_y, dy)
+    if cut_x > TOLERANCE or cut_y > TOLERANCE:
+        out.insert(0, (f'window({where})', max(0, cut_x), max(0, cut_y)))
+    return out
+
+
+def _notebooks(widget):
+    """ mapped notebooks under widget, outermost first (not the ones inside another notebook) """
+    for child in _children(widget):
+        if not _mapped(child):
+            continue
+        if isinstance(child, ttk.Notebook):
+            yield child
+        else:
+            yield from _notebooks(child)
+
+
+def _tab_text(notebook, tab) -> str:
+    try:
+        return str(notebook.tab(tab, 'text')).strip() or '?'
+    except tk.TclError:
+        return '?'
+
+
+def each_tab(top, scope=None, path=()):
+    """ yields the tab path (tuple of tab texts) for every tab, nested ones under their tab; notebooks side by
+    side one after the other (not every combination); selects them and restores the selection """
+    scope = top if scope is None else scope
+    books = list(_notebooks(scope))
+    if not books:
+        yield path
+        return
+    for book in books:
+        try:
+            tabs = list(book.tabs())
+            current = book.select()
+        except tk.TclError:
+            continue
+        for tab in tabs:
+            try:
+                if str(book.tab(tab, 'state')) == 'disabled':
+                    continue
+                book.select(tab)
+            except tk.TclError:
+                continue
+            top.update_idletasks()
+            yield from each_tab(top, book.nametowidget(tab), path + (_tab_text(book, tab),))
+        try:
+            if current:
+                book.select(current)
+                top.update_idletasks()
+        except tk.TclError:
+            pass                        # the tab went away meanwhile
+
+
+def fit_report(top, sizes=SIZES) -> list:
+    """ [{'size': 'WxH', 'tab': 'A > B', 'where': ..., 'dx': px, 'dy': px}] for every tab and size """
+    rows = []
+    old = top.geometry()
+    try:
+        for width, height in sizes:
+            top.geometry(f'{width}x{height}')
+            top.update()
+            for path in each_tab(top):
+                top.update_idletasks()
+                for where, dx, dy in overflow(top):
+                    rows.append({'size': f'{width}x{height}', 'tab': ' > '.join(path), 'where': where,
+                                 'dx': dx, 'dy': dy})
+    finally:
+        try:
+            top.geometry(old)
+        except tk.TclError:
+            pass                        # window closed meanwhile
+    return rows
+
+
+def fit_line(name: str, row: dict) -> str:
+    """ one line for logs: FIT <window> <size> <tab> <where> +dx +dy """
+    return (f"FIT {name} {row['size']} [{row['tab'] or '-'}] {row['where']} "
+            f"+{row['dx']}x +{row['dy']}y")

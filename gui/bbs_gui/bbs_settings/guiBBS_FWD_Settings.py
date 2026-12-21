@@ -28,6 +28,8 @@ class BBS_FWD_Settings(ttk.Frame):
         ###################################
         # Vars
         self._bbs_vars = {}
+        self._save_notes: list  = []    # BS0 F3: what a save did not take, said in the monitor
+        self.save_note: str     = ''
         # self._reverseFWD_var    = tk.BooleanVar(self, value=bool(self._pms_cfg.get('reverseFWD', True)))
         self.schedule_config    = dict(getNew_schedule_config())
         self.schedule_win       = None
@@ -350,32 +352,54 @@ class BBS_FWD_Settings(ttk.Frame):
         nocall_vars = self._bbs_vars.get('NOCALL', {})
         if nocall_vars:
             dest_call = str(nocall_vars['dest_call_var'].get()).upper()
-            if not validate_ax25Call(dest_call):
-                dest_call = ''
-            if not dest_call:
+            if dest_call == 'NOCALL' or not validate_ax25Call(dest_call):
+                # BS0 F3: a new partner without a valid call is never saved (also not as 'NOCALL'), but said
+                self._save_notes.append(f"BBS Call '{dest_call}' ?")
                 return
 
+            if dest_call in self._bbs_vars:     # BS0 F3: never overwrite a partner that is there already
+                self._save_notes.append(f"{dest_call}: {self._getTabStr('already_exists')}")
+                return
             self._bbs_vars[dest_call]   = dict(self._bbs_vars['NOCALL'])
-            self._set_tab_name(dest_call)
+            self._set_tab_name(dest_call, 'NOCALL')
             self._bbs_vars['NOCALL']    = {}
 
-    def _set_tab_name(self, name):
-        self._tabctl.tab(self._tabctl.select(), text=name)
+    def _set_tab_name(self, name, old_name=None):
+        """ Renames the tab of the partner old_name (BS0 F3: before, always the selected tab) """
+        tab = self._tabctl.select()
+        if old_name is not None:
+            for tab_id in self._tabctl.tabs():
+                if self._tabctl.tab(tab_id, 'text') == old_name:
+                    tab = tab_id
+                    break
+        self._tabctl.tab(tab, text=name)
 
     def _get_hBBS_data_fm_vars(self):
+        """ BS0 F3: a partner whose fields are not valid keeps its saved values, and this is said (save_note);
+            before, it was skipped silently. A changed call renames the partner (saved under the new call). """
         for k in list(self._bbs_vars.keys()):
-            if k == 'NOCALL':
+            if k == 'NOCALL' or not self._bbs_vars.get(k):
                 continue
             try:
                 port_id     = int(self._bbs_vars[k]['port_id_var'].get())
             except ValueError:
+                self._save_notes.append(f"{k}: Port ID ?")
                 continue
             dest_call       = str(self._bbs_vars[k]['dest_call_var'].get()).upper()
             if not validate_ax25Call(dest_call):
+                self._save_notes.append(f"{k}: BBS Call '{dest_call}' ?")
                 continue
+            if dest_call != k and dest_call in self._bbs_vars:
+                self._save_notes.append(f"{k}: {dest_call} - {self._getTabStr('already_exists')}")
+                continue
+            axip_port_str   = str(self._bbs_vars[k]['axip_port_var'].get()).strip()
             try:
-                axip_port   = int(self._bbs_vars[k]['axip_port_var'].get())
+                axip_port   = int(axip_port_str) if axip_port_str else 0
             except ValueError:
+                self._save_notes.append(f"{k}: AXIP Port ?")
+                continue
+            if not 0 <= axip_port <= 65535:
+                self._save_notes.append(f"{k}: AXIP Port ?")
                 continue
             regio               = str(self._bbs_vars[k]['regio_var'].get())
             via_calls           = str(self._bbs_vars[k]['via_calls_var'].get())
@@ -415,10 +439,12 @@ class BBS_FWD_Settings(ttk.Frame):
             fwd_bbs_cfg['sf_pw_type']          = norm_pw_type(self._bbs_vars[k]['sf_pw_type_var'].get())
             fwd_bbs_cfg['fwd_mode']            = norm_fwd_mode(self._bbs_vars[k]['fwd_mode_var'].get())
             if k != dest_call:
+                # BS0 F3: saved under the NEW call (before: under the old one, which the cleanup below then
+                # deleted - the partner was gone); the old key goes in _cleanup_hBBS_cfg
                 self._bbs_vars[dest_call] = dict(self._bbs_vars[k])
-                self._set_tab_name(dest_call)
+                self._set_tab_name(dest_call, k)
                 del self._bbs_vars[k]
-            self._set_homeBBS_cfg(k, fwd_bbs_cfg)
+            self._set_homeBBS_cfg(dest_call, fwd_bbs_cfg)
         self._cleanup_hBBS_cfg()
 
 
@@ -494,9 +520,12 @@ class BBS_FWD_Settings(ttk.Frame):
     def _save_hBBS_tab(self):
         ind = self._get_sel_tabKey()
         if ind:
+            self._save_notes = []
             if ind == 'NOCALL':
                 self._set_NOCALL_tab()
             self._get_hBBS_data_fm_vars()
+            for note in self._save_notes:
+                self._root_win.sysMsg_to_monitor(note)
 
     def save_config(self):
         """
@@ -506,8 +535,13 @@ class BBS_FWD_Settings(ttk.Frame):
             if self._bbs_obj:
                 self._bbs_obj.set_pms_cfg(self._pms_cfg)
         """
+        # BS0 F3: a new partner (tab NOCALL) with a call is taken also by the main save, not only by the
+        # tab's own save button - before, it was dropped silently
+        self._save_notes = []
+        self._set_NOCALL_tab()
         self._get_hBBS_data_fm_vars()
-        return True
+        self.save_note = '; '.join(self._save_notes)
+        return not self._save_notes
 
 
     def _cleanup_hBBS_cfg(self):

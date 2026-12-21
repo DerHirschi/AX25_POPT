@@ -69,6 +69,25 @@ class Args:
     def cs(self) -> str:
         return self._next()
 
+    def sender(self, ends) -> str:
+        """ CMSG/UMSG sender as lc(). TNN sends a nickname unquoted ('call:Nick with blanks',
+        cvs_cvsd.c fromname), and a nickname may contain blanks: when the first word has a ':', the
+        next words belong to it up to the first word for which ends(word) is true (that word stays).
+        No such word within FROM_LEN: only the first word, as TNN reads it. """
+        first = self.lc()
+        if ':' not in first:
+            return first
+        words = self._rest.lstrip(' ').split(' ')
+        name = first
+        for i, word in enumerate(words):
+            if word and ends(word):
+                self._rest = ' '.join(words[i:])
+                return name
+            name = f'{name} {word}' if word else name
+            if len(name) > FROM_LEN:
+                break
+        return first
+
     def num(self, default: int = 0) -> int:
         """ atol(): leading sign and digits, else default """
         m = re.match(r'^[+-]?\d+', self._next())

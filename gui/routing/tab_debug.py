@@ -11,6 +11,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from core.routing.debug_log import LOG, CATEGORIES, ENV_DEBUG, DEBUG_LIMITS
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.common import Tooltip, param_tip
 from gui.routing.param_tips import debug_key
 from gui.security.widgets import ScrollFrame
@@ -108,7 +109,7 @@ class DebugTab(ttk.Frame):
             self._lim[key] = var
         ttk.Label(lim, textvariable=self._disk_var).grid(row=1, column=3, columnspan=3, sticky='w', padx=(24, 0))
         for key in ('log_mb', 'log_files'):
-            self._lim[key].trace_add('write', lambda *_a: self._show_disk())
+            trace_owned(self, self._lim[key], 'write', lambda *_a: self._show_disk())
         self._show_disk()
 
     def _build_mark(self):

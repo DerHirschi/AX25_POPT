@@ -8,6 +8,19 @@ from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_settings.guiBBS_R_Settings_add_rule import BBS_addRuleWin
 
 
+def rules_of_items(items) -> list:
+    """ The rules of the selected tree items (BS0 F1). The rule is only taken from its tag '_<rule>' (set in
+        _update_tree): the shown value is not the rule (Tk turns '0815' into 0815), and cutting its first char
+        made '#HH' delete the rule 'HH'. """
+    rules = []
+    for item in items or ():
+        for tag in (item or {}).get('tags') or ():
+            tag = str(tag)
+            if tag.startswith('_') and tag[1:] not in rules:
+                rules.append(tag[1:])
+    return rules
+
+
 class BBSRoutingSettings(ttk.Frame):
     def __init__(self, tabctl, root_win):
         ttk.Frame.__init__(self, tabctl)
@@ -405,22 +418,13 @@ class BBSRoutingSettings(ttk.Frame):
         BBS_addRuleWin(self._root_win, dest_call, opt_index=ind)
 
     def _tree_select(self, conf_name: str, dest_call: str, tree: ttk.Treeview):
-        rules = []
-        for selected_item in tree.selection():
-            item   = tree.item(selected_item)
-            rules.append(str(item['values'][0]))
-            try:
-                rule = item['tags'][1]
-                rules.append(str(rule))
-            except IndexError:
-                return
-        self._del_rule = (conf_name, dest_call, rules)
+        items = [tree.item(selected_item) for selected_item in tree.selection()]
+        self._del_rule = (conf_name, dest_call, rules_of_items(items))
 
     def _del_btn(self):
         conf_name, dest_call, rules = self._del_rule
         rule_conf = self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(conf_name, [])
         for rule in rules:
-            rule = rule[1:]
             while rule in rule_conf:
                 rule_conf.remove(rule)
         self._del_rule = ('', '', [])
@@ -441,11 +445,12 @@ class BBSRoutingSettings(ttk.Frame):
         for k, fwd_cfg in self._pms_cfg.get('fwd_bbs_cfg', {}).items():
             if not fwd_cfg:
                 logger.warning(self._logTag + f"Empty FWD-CFG for {k}")
-                fwd_cfg = getNew_BBS_FWD_cfg()
+                continue
             if k not in self._routing_trees:
-                logger.error(self._logTag + f"{k} not in self._routing_trees")
-                logger.error(self._logTag + f"  self._routing_trees: {self._routing_trees}")
-                return
+                # BS0 F4: a partner new in this save has no routing tree yet (rebuilt after the save); the
+                # other partners are still saved - before, 'return' dropped all of them
+                logger.debug(self._logTag + f"{k} not in self._routing_trees (new partner)")
+                continue
             gui_cfg  = self._routing_trees[k]
             allow_pn_fwd        = bool(gui_cfg['pn_fwd_var'].get())
             allow_bl_fwd        = bool(gui_cfg['bl_fwd_var'].get())
@@ -456,6 +461,7 @@ class BBSRoutingSettings(ttk.Frame):
             fwd_cfg['bl_fwd']           = allow_bl_fwd
             fwd_cfg['pn_fwd_auto_path'] = allow_pn_auto
             fwd_cfg['pn_prio']          = pn_prio
+        return True
 
 
     def update_win(self):

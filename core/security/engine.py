@@ -31,7 +31,7 @@ from core.security.calls import CallBlockList, norm_call
 from core.security.config import normalize_security_cfg, proxy_net_wide, PRIVATE_NETS
 from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
-from core.security.login_guard import LoginGuard
+from core.security.login_guard import IPLoginGuard, LoginGuard
 from core.security.notices import Notices
 from core.security.own_calls import OwnCallGuard
 from core.security import setup_check
@@ -108,6 +108,7 @@ class SecurityEngine:
         self._actions = deque(maxlen=LIVE_ACTIONS)
         self._audit = deque(maxlen=LIVE_AUDIT)
         self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
+        self.ip_logins = IPLoginGuard(clock=clock)   # wait per (service, ip) after failed logins (R38 T-b)
         self.notices = Notices(clock, keep_days=self._cfg['notice_keep_days'])   # Security Center C2
         self.own_calls = OwnCallGuard(clock, self._cfg['own_call_guard'])      # O1: own calls, measuring only
         self.own_calls.apply_cfg(self._cfg['own_call_guard'], self._cfg['enabled'])
@@ -240,6 +241,13 @@ class SecurityEngine:
                 self.logins.fail(service, detail['call'])
             else:
                 self.logins.ok(service, detail['call'])
+        if kind in ('login_fail', 'login_ok') and ip:
+            # per address as well (Telnet: many calls / many connections from one host, R38 T-b)
+            if kind == 'login_fail':
+                if not self.protect.contains(ip):
+                    self.ip_logins.fail(service, ip)
+            else:
+                self.ip_logins.ok(service, ip)
         if self._q.qsize() >= MAX_QUEUE:      # worker cannot keep up (flood): drop, count (S4)
             self.dropped_events += 1
             return
@@ -401,6 +409,24 @@ class SecurityEngine:
             self.errors += 1
             log_throttled(logger, logging.ERROR, ('sec_login_wait', type(ex).__name__),
                           f'Security: login_wait failed, the caller uses its own lock: {ex!r}')
+            raise
+
+    def login_wait_ip(self, service: str, ip) -> float:
+        """ Seconds the next login from address `ip` on `service` has to wait (0.0 = check it now), fed by
+            report(..., 'login_fail'|'login_ok') with an ip (R38 T-b). 0.0 while the system is off and for
+            addresses on the protect list. Like login_wait an internal error is raised after it is counted
+            and logged (B-0318): the caller uses its own lock or refuses the attempt - never 'no wait'. """
+        if not self._cfg['enabled']:
+            return 0.0
+        try:
+            ip = hot_ip(ip)
+            if not ip or self.protect.contains(ip):
+                return 0.0
+            return self.ip_logins.wait(service, ip)
+        except Exception as ex:
+            self.errors += 1
+            log_throttled(logger, logging.ERROR, ('sec_login_wait_ip', type(ex).__name__),
+                          f'Security: login_wait_ip failed, the caller uses its own lock: {ex!r}')
             raise
 
     def accept(self, service: str, ip, port_id: int = -1) -> bool:

@@ -1,4 +1,6 @@
 import logging
+import threading
+from collections import deque
 from datetime import datetime
 
 from UserDB.rights_manager import PRPRightsManager, fixed_rights_level
@@ -19,7 +21,8 @@ from cli.cli_main.login_pw import is_login_ok
 from cli.cli_main.login_profile import login_values
 from cli.StringVARS import replace_StringVARS
 from cli.cliStationIdent import get_station_id_obj
-from cfg.constant import STATION_ID_ENCODING_REV, VER, CFG_data_path, CFG_usertxt_path, CLI_TYP_SYSOP, CLI_TYP_BOX
+from cfg.constant import STATION_ID_ENCODING_REV, VER, CFG_data_path, CFG_usertxt_path, CLI_TYP_SYSOP, CLI_TYP_BOX, \
+    CLI_TYP_NODE
 from cli.cli_commands.cli_cmd_infos import CliCmdInfos
 from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
@@ -29,6 +32,7 @@ from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FR
     CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
+from cli import cli_prompt
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
 from cli.cli_help.registry import CliCmd, resolve_cmd
 from cli.cli_help.help_render import transliterate
@@ -86,6 +90,19 @@ def _norm_call(call) -> str:
 BLOCKED_TEXT = '\r # No access\r'
 SYSOP_RIGHT_LOG_THROTTLE = Throttle()      # R6: failed sysop right checks, per right and error type
 GUEST_NO_RADIO_TEXT = '\r # Guest: only local stations\r'   # CLI-55 (A): telnet guest, no C over a port     # L12: blocked station, before the disconnect
+
+# offer_notice(): a line from another user (TALK, CH, game lobby) for this CLI (PRIO 79 C1)
+NOTICE_CLI_TYPES = (CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_SYSOP)   # never CONV, MCAST, NO-CLI, ...
+NOTICE_QUEUE_MAX = 5        # lines kept while the user is busy; older ones are dropped
+NOTICE_MAX_LEN   = 250      # characters of one line
+
+
+def clean_notice(text) -> str:
+    """ One printable line: CR/LF and tabs become spaces, other control characters go, cut """
+    if isinstance(text, bytes):
+        text = text.decode('UTF-8', 'ignore')
+    text = ''.join(' ' if ch in '\r\n\t' else ch for ch in str(text or '') if ch >= ' ' or ch in '\r\n\t')
+    return ' '.join(text.split())[:NOTICE_MAX_LEN]
 
 
 class DefaultCLI(object):
@@ -165,6 +182,7 @@ class DefaultCLI(object):
         logger.debug(self._logTag + "Init")
         stat_cfg: dict              = connection.get_stat_cfg
         self._stat_cfg_index_call   = stat_cfg.get('stat_parm_Call', 'NOCALL')
+        self._prompt_tpl            = cli_prompt.normalize_prompt(stat_cfg.get(cli_prompt.PROMPT_KEY, ''))
 
         self._connection            = connection
         self._own_port              = connection.own_port
@@ -210,6 +228,8 @@ class DefaultCLI(object):
 
         #self._state_index       = 0
         self._crone_state_index = 0
+        self._notices           = deque(maxlen=NOTICE_QUEUE_MAX)     # offer_notice(), PRIO 79 C1
+        self._notice_lock       = threading.Lock()
         self._ss_state          = 0
 
         self._input             = b''
@@ -276,6 +296,9 @@ class DefaultCLI(object):
         # Add Game State 20
         self._StateManager.add_state(self._game_cmds.own_state_id,
                                      self._game_cmds.game_state)
+        # Add game lobby State 21 (PRIO 79)
+        self._StateManager.add_state(self._game_cmds.LOBBY_STATE_ID,
+                                     self._game_cmds.lobby_state)
         # ============================================
         # Add file area State 30 (FS)
         self._StateManager.add_state(self._share_cmds.own_state_id,
@@ -548,7 +571,8 @@ class DefaultCLI(object):
     # Helper
     # TX-Stuff
     def get_ts_prompt(self):
-        return f"\r{self._my_call_str} ({datetime.now().strftime('%H:%M:%S')})>"
+        """ The prompt: template of the station (cli/cli_prompt.py), '' = '<own call> (HH:MM:SS)>' """
+        return cli_prompt.render_prompt(self._prompt_tpl, self._my_call_str, self._to_call_str)
 
     def send_prompt(self):
         self.send_output(self.get_ts_prompt(), env_vars=False)
@@ -897,9 +921,14 @@ class DefaultCLI(object):
             inp_cmd = str(self._cmd.decode(self._encoding[0], 'ignore'))
             inp_cmd = inp_cmd.replace(' ', '')
             cmds    = self.get_allowed_cmds()
-            treffer = self.resolve(inp_cmd, cmds)
-
             self._cmd = b''
+            # N99: a sysop alias typed as its exact word (any case) wins over a command abbreviation,
+            # never over a full command name (TNN 'M' for the mailbox)
+            if self._alias_word_wins(inp_cmd):
+                ret = self._try_alias(inp_cmd)
+                if ret is not None:
+                    return ret
+            treffer = self.resolve(inp_cmd, cmds)
 
             # == Keine Treffer
             if not treffer:
@@ -1110,6 +1139,13 @@ class DefaultCLI(object):
     # 'C <station>' (user decision N18/7, KOORDINATION>CLI-25). Factory default: no way out.
     ALIAS_ONLY_LINK_TYPES = (CLI_TYP_BOX,)
 
+    def _alias_word_wins(self, word: str) -> bool:
+        """ The word is a command alias of the sysop for this CLI type and no full command name """
+        alias = cli_alias.norm_alias(word)
+        if not alias or alias in self._command_set or self._alias_running:
+            return False
+        return bool(cli_alias.expand(self._alias_cfg(), self.cli_name, alias))
+
     def _try_alias(self, word: str):
         """ No command matched the word: 1. command alias of the sysop for this CLI type,
             2. own PoPT station by call or alias (= C <word>, not in ALIAS_ONLY_LINK_TYPES).
@@ -1246,9 +1282,15 @@ class DefaultCLI(object):
             return self._getTabStr_CLI('ch_cmd_own_ch') + '\r'
 
         to_conn = all_conn[ch_id]
-        to_send = f'\rCH {self._connection.ch_index} ({self._connection.to_call_str}): '.encode('UTF-8', 'ignore')
-        to_send += param[1] + b'\r'
-        to_conn.send_data(to_send, use_prp=True)
+        head = f'CH {self._connection.ch_index} ({self._connection.to_call_str}): '
+        offer = getattr(getattr(to_conn, 'cli', None), 'offer_notice', None)
+        if callable(offer):
+            # a user CLI: only in its command state, never in the middle of an input (PRIO 79 C1)
+            if not offer(head + param[1].decode(self._encoding[0], 'ignore')):
+                return f'\r # {to_conn.to_call_str} can not get messages now\r'
+        else:
+            # no CLI on that channel (e.g. a terminal connection of the operator): as before
+            to_conn.send_data(b'\r' + head.encode('UTF-8', 'ignore') + param[1] + b'\r', use_prp=True)
         return self._getTabStr_CLI('ch_cmd_send').format(ch_id, to_conn.to_call_str)
 
     def _cmd_bell(self):
@@ -1354,6 +1396,52 @@ class DefaultCLI(object):
         if not self._connection.is_link:
             self.cli_state_crone()
         self._game_cmds.cron()
+        self._flush_notices()
+
+    ########################################################
+    # == Lines from other users (TALK, CH, game lobby)
+    def offer_notice(self, text) -> bool:
+        """ Safe delivery of one line from another user into this CLI connection (PRIO 79 C1).
+            Sent at once in the command state, else kept (at most NOTICE_QUEUE_MAX lines, older
+            ones dropped) and sent by the cron before the next prompt in the command state; never
+            in the middle of an input (mail, file transfer, login, converse, game table ...).
+            False: not deliverable (no user CLI, outgoing connection, quitting, empty line). """
+        line = clean_notice(text)
+        if not line or not self._notice_target_ok():
+            return False
+        with self._notice_lock:
+            self._notices.append(line)
+        self._flush_notices()
+        return True
+
+    def _notice_target_ok(self) -> bool:
+        """ A user CLI that is active on its connection and serves an incoming user """
+        return (self.cli_name in NOTICE_CLI_TYPES
+                and self._crone_state_index != 100
+                and getattr(self._connection, 'cli', self) is self
+                and not self._is_outgoing())
+
+    def _notice_free(self) -> bool:
+        """ Command state, no prefix (operator chat), not linked through to another station """
+        return (self.state_index == 1 and not self.prefix
+                and not getattr(self._connection, 'is_link', False)
+                and not getattr(self._connection, 'LINK_Connection', None))
+
+    def _flush_notices(self):
+        if not self._notices:
+            return
+        if not self._notice_target_ok():
+            with self._notice_lock:
+                self._notices.clear()
+            return
+        if not self._notice_free():
+            return
+        with self._notice_lock:
+            lines = list(self._notices)
+            self._notices.clear()
+        out = '\r' + '\r'.join(lines)
+        out += self.get_ts_prompt() if self.cli_name != CLI_TYP_SYSOP else '\r'
+        self.send_output(out, env_vars=False)       # never expand $variables of another user
 
     def cli_state_crone(self):
         """ State Crone Tasks """

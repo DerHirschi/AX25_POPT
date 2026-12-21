@@ -62,6 +62,15 @@ Abweichungen stehen in Abschnitt 9.
                  sie an keinem Port: es wird nicht gewählt, nie still
                  das Node-Rufzeichen; conditions() station_missing bzw.
                  station_no_port.
+  nodes_alias    Alias der Converse-Station im NET/ROM-Rundspruch
+                 (NODES), z. B. CONV wie bei xnet. Leer (ab Werk) = nicht
+                 melden. Nur mit station_call. Die Routing-Engine nimmt
+                 die Station über with_converse_alias() als lokale
+                 Station (Typ L) mit diesem Alias auf; ein eigener Eintrag
+                 des Sysops in der Routing-Liste 'local' für dasselbe
+                 Rufzeichen hat Vorrang. Damit kommen auch L4-Connects an
+                 die Station an. Änderung: LocalConverse lädt die
+                 Routing-Konfig neu (reload_config).
   host_links     bis zu 10 Partner, je:
                    name     Name des Eintrags (Schlüssel, 1..15 Zeichen;
                             leer = Rufzeichen ohne SSID)
@@ -203,8 +212,9 @@ Abweichungen stehen in Abschnitt 9.
       wählt, ist das der passende Eintrag: /l + <name> <rufzeichen> 254.
       Mit einer echten Portnummer ruft TNN zusätzlich selbst an.
     - Nach dem HOST-Austausch zeigt TNN den Eintrag unter dem
-      angekündigten Namen; löschen lässt er sich nur unter dem Namen, mit
-      dem er angelegt wurde (/l - <name>).
+      angekündigten Namen; löschen lässt er sich nur mit dem Rufzeichen
+      (/l - <rufzeichen>). Der Name greift nicht (r37: /l - <name>
+      wirkungslos; in R31 waren Name und Rufzeichen gleich).
     - Ein eingetragener Partner bekommt nach 'convers' keinen Text; TNN
       wartet etwa eine Minute auf seine HOST-Zeile.
     - Ohne gesetzten Converse-Hostnamen kündigt TNN 'xx0xx' an; PoPT
@@ -358,6 +368,13 @@ Abweichungen stehen in Abschnitt 9.
   - Kein TCP-Host-Link ('ppconvers'); Partner über AX.25 oder NET/ROM.
   - Hostnamen anderer Hosts ab 1 Zeichen (TNN host_ok: 4 in USER-Zeilen,
     obwohl TNNs CONV H 1..9 erlaubt); eigener Name 4..9.
+  - Absender mit Nickname: TNN schickt in CMSG/UMSG 'call:Nick' ohne
+    Klammern, ein Nickname darf Leerzeichen enthalten (cvs_cvsd.c
+    fromname). TNN selbst liest dann die Kanalnummer bzw. den Empfänger
+    falsch. PoPT nimmt die Wörter bis zur Kanalnummer (CMSG) bzw. bis zum
+    ersten bekannten Empfänger (UMSG) zum Nickname (geprüft gegen TEST02,
+    r37). Eine Nachricht, die niemanden erreicht, steht als Warnung im
+    Log (Absender und Grund, nie der Text); TNN verwirft still.
   - Converse-Name eines Partners wird beim ersten HOST übernommen und
     gespeichert, danach fest (TNN merkt ihn nur im Speicher, cname).
   - Zwei Partner mit demselben Namen: 'host in use' statt Schleife.
