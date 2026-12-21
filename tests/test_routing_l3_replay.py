@@ -85,5 +85,24 @@ class TestNodesReports(unittest.TestCase):
         self.assertIn('MD5AAA', self.rp.table())
 
 
+class TestL3rttMaxtime(unittest.TestCase):
+    """$M of an INP neighbour's L3RTT frame out of range: no limit instead of a negative one"""
+    def _maxtime(self, text):
+        from ax25.ax25_netrom import codec
+        rp = Replay(peers=[('MD2NBR', 'I')])
+        peer = rp.peer('MD2NBR')
+        info = b'L3RTT: 123 50 50 1 NBR LEVEL3_V2.1 PoPT $N ' + text + b'\r'
+        frame = codec.build_l3('MD2NBR', codec.L3RTT_CALL, 3, codec.l4_header(0, 0, 0, 0, codec.OP_INFO) + info)
+        with rp.e.db.lock:
+            rp.e.l3.rx_frame(peer, frame)
+        return peer.maxtime
+
+    def test_range(self):
+        self.assertEqual(self._maxtime(b'$M300'), 300)
+        self.assertEqual(self._maxtime(b'$M-1'), 0)
+        self.assertEqual(self._maxtime(b'$M0'), 0)
+        self.assertEqual(self._maxtime(b'$M4294967295'), 0)
+
+
 if __name__ == '__main__':
     unittest.main()
