@@ -233,7 +233,9 @@ class TestSnapshotErrors(unittest.TestCase):
         def boom():
             raise RuntimeError('r39 snapshot')
         port = SimpleNamespace(portname='P1', dama_snapshot=boom, dama_master_snapshot=lambda: None)
-        with self.assertLogs('PoPT', 'WARNING') as logs:
+        from unittest import mock
+        from cfg.log_helpers import Throttle
+        with mock.patch('cfg.log_helpers._THROTTLE', Throttle()), self.assertLogs('PoPT', 'WARNING') as logs:
             for _ in range(5):
                 self.assertEqual(m.port_snapshots({7: port}), [(7, 'P1', None, None)])
         self.assertEqual(len([o for o in logs.output if 'r39 snapshot' in o]), 1)

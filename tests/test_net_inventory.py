@@ -166,7 +166,9 @@ class WorkerLogTest(unittest.TestCase):
         inv, _ = make()
         inv._ports_fn = None
         inv._stop = mock.Mock(wait=mock.Mock(side_effect=[False] * 6 + [True]))
-        with mock.patch.object(inv, 'tick', side_effect=RuntimeError('lasting r39')), \
+        from cfg.log_helpers import Throttle
+        with mock.patch('cfg.log_helpers._THROTTLE', Throttle()), \
+                mock.patch.object(inv, 'tick', side_effect=RuntimeError('lasting r39')), \
                 self.assertLogs('PoPT', 'ERROR') as logs:
             inv._run()
         self.assertEqual(len([o for o in logs.output if 'lasting r39' in o]), 1)
