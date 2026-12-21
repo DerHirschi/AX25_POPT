@@ -618,6 +618,8 @@ Fixes:
   eintrag); bisher entstand eine Verbindung ohne Programm dahinter, die nichts beantwortete.
 - Multiport-TNC (mehrere TNC-Kanäle über ein KISS-Gerät): Frames auf den Kanälen der Slave-Ports wurden
   verworfen, nur der Kanal des Master-Ports kam an. Jetzt gibt der Master sie an den Slave-Port des Kanals weiter.
+- Node-Konsole (nur nach SYS-Login): EXTPROC zeigt die von PoPT verwalteten externen Programme (z. B. Direwolf)
+  und startet, stoppt oder startet sie neu (EXTPROC START|STOP|RESTART <Name>).
 - Node-Konsole (nur nach SYS-Login): WEBUSER zeigt die BBS-Web-Konten und offenen Anmeldungen (WEBUSER O),
   WEBUSER <Call> FULL|LIMITED|OFF|RESET setzt ihren Zustand. MESH (Mesh-Konsole) gibt es jetzt auch hier,
   nach SYS-Login oder mit dem Recht mesh_console.

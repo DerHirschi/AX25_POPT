@@ -242,6 +242,8 @@ class TestL13RoutingSysopOnlyRouting(unittest.TestCase):
             self.assertEqual(CliCmdConv(c)._sysop(), allowed)
             self.assertEqual(c._user_db_cmds._sysop(), allowed)
             self.assertEqual('TNLOG' in c.get_allowed_cmds(), allowed)
+            self.assertEqual('EXTPROC' in c.get_allowed_cmds(), allowed)
+            self.assertEqual('Sysop login (SYS) required' in c._extproc_cmds.cmd_extproc(), not allowed)
             refused = 'Sysop login (SYS) required' in c._telnet_cmds.cmd_tnlog()
             self.assertEqual(refused, not allowed)
             self.assertEqual('Sysop login (SYS) required' in c._my_heard_cmds._dx_alarm_reset(), not allowed)
