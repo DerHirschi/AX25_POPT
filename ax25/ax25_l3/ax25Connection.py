@@ -1988,21 +1988,28 @@ class AX25Conn:
         # ??? if not self.REJ_is_set:
         # self.REJ_is_set = True
 
-    def link_reset_by_peer(self):
-        """ SABM on an established link: the peer (re)starts it (AX.25 2.2 SDL "connected": UA, V(S) = V(R) =
-            V(A) = 0, T1 stopped; Linux ax25_std_in.c requeues the unacknowledged frames). Here too: they go out
-            again as new frames from N(S) 0, nothing is lost. One UA however often the SABM comes.
-            Before: one UA per SABM, counters kept, and the stopped T1 (0) counted as run out: the frame was
-            put into the send queue once more per SABM (TESTBBS N1: TNN repeated SABM 3x within 0.8 s,
-            PoPT sent 3 UA and the greeting I00 3x). """
+    def link_reset_by_peer(self, modulo: int = None):
+        """ SABM/SABME on an established link: the peer (re)starts it. AX.25 2.2 SDL (connected and timer
+            recovery): UA, exception conditions cleared (peer busy, REJ sent, acknowledge pending), V(S) = V(R) =
+            V(A) = 0, T1 stopped, T3 started. Linux ax25_std_in.c (state 3 and 4): the same, the unacknowledged
+            frames are requeued: here too they go out again as new frames from N(S) 0, nothing is lost.
+            - One UA however often the SABM comes: S frames still waiting carry the old N(R) and are dropped.
+            - modulo: 8 for SABM, 128 for SABME (2.2: the frame sets the modulus of the new link); after the
+              requeue, so a modulus change drops nothing.
+            - Own busy (is_RNR, e.g. digi or app) is a real condition and stays: RNR right after the UA
+              (deviation: 2.2 clears it and lets the next frame set it again; Linux sets it again from the
+              receive queue).
+            Before (TESTBBS N1): one UA per SABM, counters kept, the stopped T1 (0) counted as run out and
+            queued the frame once more per SABM (3 SABM from TNN: 3 UA, greeting I00 3x); S7-S16 only sent UA. """
         unacked = list(self.tx_buf_unACK.values())
-        self.tx_buf_ctl = [f for f in self.tx_buf_ctl if f.ctl_byte.flag != 'UA']
         self.tx_buf_2send = [f for f in self.tx_buf_2send if f.ctl_byte.flag != 'I']
         for frame in reversed(unacked):
             self._tx_buf_l3.appendleft((int(frame.pid_byte.hex), bytes(frame.payload)))
         for ns in list(self.tx_buf_unACK):
             self.RTT_Timer.discard(ns)
         self.tx_buf_unACK = {}
+        if modulo is not None:
+            self.set_modulo(modulo)
         self.vs = self.vr = 0
         self._nr = -1
         self.n2 = 0
@@ -2011,7 +2018,12 @@ class AX25Conn:
         if unacked:
             logger.info(f"Conn {self.uid}: link reset by the peer (SABM), {len(unacked)} unacknowledged "
                         f"frames go out again")
+        self.tx_buf_ctl = []
         self.send_UA()
+        if self.is_RNR:
+            ua = self.tx_buf_ctl[-1]
+            self.send_RNR()                     # replaces the buffer: the UA goes first
+            self.tx_buf_ctl.insert(0, ua)
 
     def _final_now(self, pf_bit, cmd_bit):
         """ A response with F answers a poll: the peer waits for it, it goes out without T2 (AX.25 2.2: a

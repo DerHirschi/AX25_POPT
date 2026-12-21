@@ -613,6 +613,16 @@ Neu:
   Felder mit eigenem Menü (Hauptfenster, BBS, Einstellungen) behalten es; diese Menüs sperren die Menüleiste
   nicht mehr und stören keine anderen Mausklicks im Fenster.
 Fixes:
+- AX.25, Funkverhalten geändert: SABM (oder SABME) auf einer bestehenden Verbindung setzt sie jetzt in allen
+  Zuständen zurück, nicht nur im Normalzustand (wie AX.25 2.2 und Linux). Bisher bekam die Gegenstelle in den
+  übrigen Zuständen (z. B. nach einem Poll, bei Busy, nach REJ) nur ein UA, die Zähler liefen aber weiter.
+  Dann passten die Folgenummern nicht mehr zusammen. Jetzt:
+  - ein UA, auch wenn SABM mehrfach kommt;
+  - Zähler auf 0;
+  - unbestätigte Daten gehen einmal neu raus;
+  - Busy der Gegenstelle und REJ sind gelöscht;
+  - ist PoPT selbst busy, folgt gleich ein RNR;
+  - SABM schaltet auf Modulo 8, SABME auf 128, ohne Daten zu verlieren.
 - PRP-Admin (Sicherheit): Die Adresse einer Pipe (TCP-Ziel/-Bind-Adresse oder serielles Gerät) und der Text,
   den die Pipe beim Start sendet, ließen sich aus der Ferne ändern; die Sperre prüfte einen ungenutzten Schlüssel.
   Ebenso offen waren die Einstellungen von TNC2-EMU-Ports (TCP-Adresse, pty, serielles Gerät, Funkport), die
