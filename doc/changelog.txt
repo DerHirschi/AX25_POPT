@@ -940,6 +940,10 @@ Neu:
   die bekannten Hosts mit ihrer Laufzeit. Angenommene Links ohne eingetragenen Partner sind gestrichelt. Gezeigt
   werden nur Hostnamen und Zahlen. Ein Doppelklick öffnet das Converse-Fenster.
 Fixes:
+- Digi-Zähler (Gesamtschema „aktiv n/min“, Digi-Zeilen): Eigene DM-Antworten des Nodes zählen nicht mehr als
+  Digi-Verkehr. Das betrifft das DM bei einem Connect über das Node-Rufzeichen ohne Stationseinstellung und das DM
+  des Managed-Digi bei fehlgeschlagenem Weiterlink. Gezählt wird nur, was wirklich für andere wiederholt wird.
+  Vorher stand der Digi auch bei abgeschalteten Digis auf „aktiv“ (Nutzerbefund R37).
 - UI-Gateway ALIAS-n wie bei TNN (neu, Port-Schalter „UI über ALIAS-n weitergeben“, Experte → UI-Gateway, ab
   Werk aus, an beiden Ports nötig, nur mit Routing), ACHTUNG, Funkverhalten geändert, aber nur mit Schalter: Ein
   UI-Frame mit PID F0 über den Routing-Alias mit SSID n (z. B. die MAIL-Bake einer Box) geht auf Port n erneut
