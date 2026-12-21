@@ -17,7 +17,7 @@ from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
 from core.routing.constants import (
     INP, TNN, THENET, NETROM, LEARN, HORIZON, DIRTY, DEFAULT_LT, LEARNQUAL, L3_RTT_TIME,
-    L3_RTT_TIMEOUT, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
+    L3_RTT_TIMEOUT, L3_RTT_FAST_TIME, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
     LOCAL, LOCAL_M, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO, DEMAND_QUEUE_MAX,
 )
 
@@ -124,10 +124,12 @@ class NetRomL3:
         if dest == self.myid and opcode == 0:
             # l3netrom.c: L3TCPUDP (opcode 0, no NRR) to us is an IP datagram (0x0C 0x0C 0 0 0)
             self.e.rx_peer = peer               # IP forwarding checks the transit lock
+            self.e.rx_origin = origin
             try:
                 self.e.ip.rx_netrom(origin, payload)
             finally:
                 self.e.rx_peer = None
+                self.e.rx_origin = ''
             return
         if dest == self.myid or self.e.is_local_station(dest):
             self.e.l4.rx_frame(peer, origin, dest, payload)
@@ -145,7 +147,7 @@ class NetRomL3:
         if ttl == 0 or origin == self.myid or best is peer:
             self.e.stat('l3_dropped')
             return
-        if self.e.transit_blocked(peer, best):
+        if self.e.transit_blocked(peer, best, origin, dest):
             self.e.stat('l3_transit_blocked')
             return
         if self._send_i(best, codec.set_ttl(payload, ttl)):
@@ -236,7 +238,11 @@ class NetRomL3:
                 if self.db.add_route(peer, peer.call, 1) is not None:
                     self.db.update_lt(peer, peer.call, 1)
                 peer.rttstart = 0
-                peer.rtt_time = L3_RTT_TIME
+                if getattr(peer, 'rtt_fast', 0) > 0:     # new link: measure in quickly (PoPT)
+                    peer.rtt_fast -= 1
+                    peer.rtt_time = L3_RTT_FAST_TIME
+                else:
+                    peer.rtt_time = L3_RTT_TIME
                 if rtt['srtt'] == 0 and rtt['rtt'] == 0:
                     self.send_l3srtt_frame(peer)
             return
@@ -441,7 +447,7 @@ class NetRomL3:
                 quality = 0         # routing bridge: not exported to this protocol class
             entry = peer.route(node.call)
             reported = entry.reported_quality
-            if peer.export_blocked(best):
+            if peer.export_blocked(best, node.call):
                 # PoPT export filter: withdraw once if it was reported, else never send
                 if not reported:
                     continue
@@ -528,7 +534,7 @@ class NetRomL3:
         frames, buf = [], bytearray(codec.encode_nodes_header(self.e.alias))
         if with_nodes:
             for node, best, quality in self._bake_entries():
-                if peer.export_blocked(best):
+                if peer.export_blocked(best, node.call):
                     continue        # PoPT export filter
                 qual = rtt2qual(quality)
                 if qual <= self.e.params['min_quality']:

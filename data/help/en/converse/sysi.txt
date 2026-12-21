@@ -1,0 +1,6 @@
+# PoPT converse help (sysi, en) - /help in the converse, lines <= 79 chars
+@short version, system info of the sysop and run time
+@syntax /sysinfo
+Shows the version, the system text of the sysop and the run time.
+@sysop
+Put your own system text into data/userdata/help/en/converse/sysi.txt.

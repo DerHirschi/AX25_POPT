@@ -42,6 +42,7 @@ def getNew_port_cfg():
         parm_PortParm = ('', 0),    # (IP, Port) | (Serial-Device, Baud)
 
         parm_TXD = 400,  # TX Delay for RTT Calculation  !! Need to be high on AXIP for T1 calculation
+        parm_digi_TXD_factor = 4,   # digi waits parm_TXD x factor after RX before digipeating (PRIO 38 D4)
         # Serial Device Parameter
         parm_serial_rts        = True,
         parm_serial_dtr        = True,
@@ -85,6 +86,38 @@ def getNew_port_cfg():
         parm_mon_clr_bg = DEF_PORT_MON_BG_COL,
         # Telnet port (port type TELNET): ax25/ax25_ports/telnet/config.py
         parm_telnet = {},
+        # Managed program behind a KISSTCP port ("Direwolf-Port"): instance name in
+        # the 'ext_process' config, '' = none (core/ext_process/port_link.py)
+        parm_ext_instance = '',
+        # TNC2 emulator (port type TNC2-EMU): ax25/ax25_ports/tnc_emu/config.py
+        parm_tnc2emu = {},
+        # INTERN port pair (port type INTERN, no radio): number of the other port, -1 = none (T11)
+        parm_intern_peer = -1,
+        # EAX.25 (modulo 128), ax25/ax25_l3/eax_config.py: 'off' | 'accept' | 'try' | 'only'
+        parm_eax_mode           = 'accept',
+        parm_eax_maxframe       = 32,       # window at modulo 128, 1..63
+        parm_eax_fallback_tries = 2,        # 'try': SABME tries before SABM
+        parm_eax_dm_fallback    = True,     # 'try': DM on SABME -> SABM at once
+        parm_eax_burst_max_s    = 10.0,     # longest I-frame block on air, seconds
+        parm_eax_xid            = True,     # own XID after UA on links set up with SABME
+        # DAMA slave (PLAN_PROTOKOLL P7, ax25/ax25_ports/dama_slave.py; N21: off by default)
+        parm_dama_slave_mode    = 'off',    # 'off' / 'fixed' (only parm_dama_masters) / 'auto'
+        parm_dama_masters       = [],       # calls with SSID, first = preferred
+        parm_dama_min_frames    = 3,        # a master needs this many DAMA frames ...
+        parm_dama_window_s      = 60.0,     # ... within this time (and must have answered us)
+        parm_dama_lost_s        = 120.0,    # no frame for this long: back to CSMA / next master
+        parm_dama_back_s        = 300.0,    # back to a more preferred master after this time
+        # DAMA master (PLAN_PROTOKOLL P11, ax25/ax25_ports/dama_master.py): off by default; when on, PoPT
+        # controls the stations on the channel - only with the consent of its users (KOORDINATION-9)
+        parm_dama_master        = False,
+        parm_dama_tout_s        = 1.0,      # silence after a poll before the next user (TNN DAMA-Tout)
+        parm_dama_max_prio      = 15,       # longest poll interval of an idle user, s
+        parm_dama_idle_after_s  = 600.0,    # no data both ways for this long ...
+        parm_dama_idle_poll_s   = 60.0,     # ... then polled only every 60 s
+        parm_dama_pause_every_s = 30.0,     # silent window for new connects (0 = none)
+        parm_dama_n2            = 10,       # polls without answer -> link dropped
+        parm_dama_max_poll_violations = 0,  # users polling by themselves: 0 = only count
+        parm_dama_mc_rotation   = True,     # multi connect: one link per station and round
     )
 
 #######################################
@@ -114,6 +147,14 @@ def getNew_BBS_cfg():
         reject_tab      = [],           # Reject/Hold Tab
         cc_tab          = {},           # CC Tab
         auto_mail_tasks = [],           # Auto-Mails like Routingmails
+        # MAIL beacon in the FBB BEACONx.SYS format (PRIO 9, user decisions F1-F9, bbs/bbs_mail_beacon.py)
+        mail_beacon     = {},           # port_id -> dict(enabled=False, text=<BEACONx.SYS>, send_if_empty=False)
+        mail_beacon_calls = 20,         # max. calls per beacon ($Q, FBB max_indic)
+        mail_beacon_days  = 7,          # only unread private mail younger than this (F5)
+        mail_beacon_rx    = True,       # note 'new mail for <own call> at <bbs>' from beacons of other boxes (F6)
+        mail_beacon_rx_calls = [],      # stations whose beacons count besides the forward partners (BBS-16/17)
+        mail_beacon_rx_known_only = True,   # only forward partners / the list above (BBS-17, default on)
+        mail_beacon_fwd_delay = [60, 600],  # s, random delay of a forward started by a partner beacon (F7)
         # 0 = disabled (Use strict configs)
         # 1 = most current
         # 2 = best (low hops)
@@ -147,6 +188,11 @@ def getNew_BBS_FWD_cfg():
         t_o_dead_conn   = 5,        # Timeout Minutes,
         t_o_next_conn   = 5,        # Timeout Minutes,
         t_o_increment   = True,     # Increment Timeout after Fail attempt  # TODO GUI / Check Function
+        fwd_in_l4       = False,    # Accept the incoming forward of this partner over a NET/ROM L4 circuit
+        sf_pw_type      = 'OFF',    # S&F password (OFF/BAYCOM/MD5, OpenBCM SFPWTYPE); password = BBS password in the UserDB
+        l4_hint_sent    = False,    # sysop got the one-time note 'reachable over NET/ROM, fwd_in_l4 off' (BBS-42)
+        fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
+        fwd_on_beacon   = False,    # start a forward when this partner's MAIL beacon lists us (F7, off by default)
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD
@@ -231,6 +277,13 @@ def getNew_MH_cfg():
         'parm_distance_alarm': 50,
         'parm_lastseen_alarm': 1,
         'parm_alarm_ports': [],
+        # retention (ax25MHList.MH_LIMITS): entries (call per port) over all ports, routes and
+        # destinations per entry
+        'parm_mh_max_entries': 500,
+        'parm_mh_max_routes': 20,
+        'parm_mh_max_to_calls': 50,
+        'parm_alarm_auto_reset_min': 10,    # 0 = until reset by hand (ax25MHList)
+        'parm_distance_direct_only': True,  # distance alarm only for stations heard directly
         # '_short_MH': deque([], maxlen=40),
     }
 
@@ -280,7 +333,7 @@ def getNew_APRS_IGate_cfg():
     return dict(
         igate_active        = True,
         igate_rf_to_is      = True,
-        igate_is_to_rf      = True,
+        igate_is_to_rf      = False,    # WZ4b: new configs never send to RF; old files keep theirs (cfg_migrate step 3)
         igate_max_distance  = 80,       # km für IS→RF
         igate_local_time    = 60,       # Minuten, wie lange eine Station "lokal" gilt
         igate_ports         = [],       # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
@@ -317,18 +370,49 @@ def getNew_APRS_ais_cfg():
         'be_tracer_alarm_active': False,
         'be_tracer_alarm_range': 50,
         'be_auto_tracer_duration': 60,
-        'be_tracer_traced_packets': {},
-        'be_tracer_alarm_hist': {},
         'be_tracer_active': False,
         'be_auto_tracer_active': False,
-        'aprs_msg_pool': {
-            "message": [],
-            "bulletin": [],
-        },
-        'aprs_msg_ack_c': 0,
         # Beacon
         'aprs_beacons'      : {},
+        # Runtime data (node table ...) is in data/aprs_runtime.popt (Autosave V2 S2):
+        # stations not heard for n days are dropped; 0 = never
+        'aprs_node_keep_days': 30,
+        # WX packets in the SQL DB (table APRSwx): deleted n days after reception by the
+        # nightly job (ax25aprs/aprs_wx.wx_purge_old); 0 = never (PRIO 23 F2)
+        'aprs_wx_keep_days': 365,
+        # APRS messages / bulletins (runtime aprs_msg_pool, PRIO 32 Q6): messages n days after they were
+        # heard and at most n messages, bulletins n days after they were last heard; 0 = no limit
+        'aprs_msg_keep_days': 90,
+        'aprs_msg_max': 5000,
+        'aprs_bln_keep_days': 7,
+        # sending messages (PRIO 32 M2, user decisions Q2/Q3): retries after 30 s doubling up to 480 s,
+        # at most 6 tries; path of our messages and acks ('' = direct), per port {port_id: path} first
+        'aprs_msg_retry_first': 30,
+        'aprs_msg_retry_cap': 480,
+        'aprs_msg_retry_max': 6,
+        'aprs_msg_path': 'WIDE1-1,WIDE2-1',
+        'aprs_msg_port_paths': {},
+        # APRS 1.1 reply-acks (Q4) only to stations that use them themselves; on (user decision 2026-12-21)
+        'aprs_msg_reply_ack': True,
+        # telemetry (PRIO 37, user decision Q1/Q2): received reports in memory only, per station / stations
+        'aprs_telem_max_reports': 500,
+        'aprs_telem_max_stations': 300,
 
+    }
+
+
+def getNew_aprs_runtime():
+    """ Content of data/aprs_runtime.popt (cfg/runtime_store.py, Autosave V2 S2).
+    Runtime data only, no settings; owner: ax25aprs (access via ax25aprs/aprs_runtime.py). """
+    return {
+        'aprs_node_tab':            {},     # call -> last heard entry
+        'aprs_IGate_tab':           {},     # call -> IGate status frames
+        'be_tracer_traced_packets': {},
+        'be_tracer_alarm_hist':     {},
+        'aprs_msg_pool':            {'message': [], 'bulletin': []},
+        'aprs_msg_ack_c':           0,
+        'aprs_retention':           {'last_run': None, 'pauses': []},   # running time for the retention
+        'aprs_telem_defs':          {},     # call -> telemetry definition (PARM/UNIT/EQNS/BITS, PRIO 37)
     }
 
 def getNew_APRS_beacon_cfg():
@@ -340,7 +424,7 @@ def getNew_APRS_beacon_cfg():
         be_via              = '',
         be_wide             = 0,
         be_ports            = [],
-        be_enabled          = True,
+        be_enabled          = False,    # WZ4b: a new beacon is off until the user switches it on
     )
 
 #######################################
@@ -354,6 +438,7 @@ def getNew_maniGUI_parm():
         # gui_cfg_pacman_fix          = True,
         gui_cfg_sound               = False,
         gui_cfg_sprech              = False,
+        gui_cfg_sprech_engine       = 'local',     # 'local' (system voice) | 'gtts' (Google, online); PRIO 26 U3
         gui_cfg_beacon              = True,
         gui_cfg_rx_echo             = False,
         gui_cfg_tracer              = False,
@@ -370,8 +455,15 @@ def getNew_maniGUI_parm():
         # Monitor filter (DEV-GUI G4, models in gui/guiMain/mon_filter_model.py)
         gui_cfg_mon_ports_off       = [],       # port IDs (int) with monitor output off
         gui_cfg_mon_filter          = {},       # {} = filter off; normalized by the model
+        gui_cfg_mon_fbar_open       = False,    # GUI-79: monitor quick filter open (floating field)
+        gui_cfg_stat_bar_top        = True,     # GUI-79: channel status bar above the QSO (AX25StatusFrame)
+        gui_cfg_stat_bar_bottom     = True,     # GUI-79: channel status bar below the QSO (ConnStatusBar)
         # Monitor colors per category (DEV-GUI G6b, gui/guiMain/mon_color_model.py); {} = all off
         gui_cfg_mon_cat_colors      = {},
+        # APRS weather window (DEV-APRS G2, gui/aprs/wx_view_model.getNew_wx_gui_cfg); {} = defaults
+        gui_aprs_wx                 = {},
+        # APRS monitor filter (DEV-APRS G3, ax25aprs/aprs_mon_filter.normalize_mon_filter_cfg); {} = off
+        gui_aprs_mon_filter         = {},
         # Main window (DEV-GUI G6a)
         gui_cfg_fullscreen          = False,
         gui_cfg_menubar             = True,
@@ -387,6 +479,8 @@ def getNew_maniGUI_parm():
         gui_parm_channel_index      = 1,
         gui_parm_text_size          = int(DEF_TEXTSIZE),
         gui_parm_connect_history    = {},
+        # Map tile cache size in MB, 0 = cache off (DEV-GUI PRIO 27, GUI>CONFIG-11)
+        gui_parm_map_tile_cache_mb  = 500,
         # 'gui_parm__mon_buff': [],
         #################
         # MSG Center
@@ -461,16 +555,29 @@ def getNew_digi_cfg():
         # Managed-DIGI Parameter #######################################################
         short_via_calls=True,   # Short VIA Call in AX25 Address
         UI_short_via=True,      # UI-Frames Short VIA Call in AX25 Address
-        max_buff=10,            # bytes till RNR
+        max_buff=10,            # bytes till RNR, only with rnr_frames_factor 0 (before PRIO 38 D4)
+        rnr_frames_factor=2,    # RNR when more than factor x MaxFrame frames wait; 0 = max_buff bytes
+        digi_dm_on_fail=True,   # DM to the caller when the onward link fails (S10)
         max_n2=4,               # N2 till RNR
         last_rx_fail_sec=60,    # sec fail when no SABM and Init state
         digi_ssid_port=True,    # DIGI SSID = TX-Port
         # OR
         digi_auto_port=True,    # Get TX-Port fm MH-List
+        max_vias=8,             # AX.25: at most 8 digis in the path; frames with more are not digipeated
+        # PRIO 38 D5, all off by default
+        tx_port_rule='',        # '' = from digi_ssid_port/digi_auto_port; 'ssid' | 'mh' | 'rx' explicit
+        digi_alias='',          # extra call (exact, with SSID) this digi also repeats for
+        ui_dupe_sec=0,          # > 0: the same UI is repeated once within this many seconds
+        ui_mh_rx_port=False,    # rule 'mh': UI frames (no target to look up) go out on the receiving port
     )
 
 #######################################
 # PIPE CFG
+# Pipe TCP server: default bind address of a NEW pipe (SECURITY-57). Loopback only: a pipe server
+# lets anyone who reaches it send on air with our call. Stored configs keep their address.
+PIPE_TCP_DEFAULT_ADDR = ('127.0.0.1', 8023)
+
+
 def getNew_pipe_cfg():
     return dict(
         pipe_parm_own_call          ='',
@@ -490,8 +597,9 @@ def getNew_pipe_cfg():
         # File <> Pipe
         pipe_parm_pipe_tx           ='',
         pipe_parm_pipe_rx           ='',
-        # Backend Param
-        pipe_be_c_address             = ('', 0),
+        # Backend Param. pipe_be_address has no default on purpose: its meaning and default depend on the
+        # backend (tcp server: loopback, SECURITY-57; serial: device/baud), the code gives it (CONFIG>PRP-8).
+        # (pipe_be_c_address was never read: removed)
         pipe_be_send_at_init          = '', # Send to Pipe (not to AX25) at init
         pipe_be_flush_rx_at_init      = False,
         # pipe_be_reinit_conn           = False,
@@ -524,6 +632,13 @@ def getNew_mcast_channel_cfg(channel_id: int):
         ch_members=[],
         ch_rx_feed=False,               # feed own station/RX-Echo into the channel (DEV-Multicast M3)
     )
+#####################################################
+# Shutdown (DEV-Core PRIO 34, core/shutdown_disconnect.py reads it, clamps 0..120)
+def getNew_shutdown_cfg():
+    return dict(
+        disconnect_timeout=10,          # s: soft disconnect of all links, then hard; 0 = hard at once
+    )
+
 #####################################################
 # 1Wire
 def getNew_1wire_cfg():
@@ -562,7 +677,7 @@ def getNew_gpio_pin_cfg(pin: int):
 
 def getNew_globalRights():
     return dict(
-        default_level                   = 'basic',  # Default für neue User
+        default_level                   = 'guest',  # N54: unknown stations = guest (TNN read-only commands)
         remote_access_allowed           = True,     #
         login_required_for_extended     = True,     # Erweiterte Rechte nur mit Login?
         block_list                      = [],       # Globale Blockliste
@@ -580,22 +695,32 @@ def getNew_PRP_cfg():
     )
 
 def getNew_RightLevelTab():
-    from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_DEF_CMD_ALL
+    from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_DEF_CMD_ALL, CLI_GUEST_CMDS, CLI_TELNET_GUEST_CMDS
+    # N54: 'all' in no_login counts only after the SYS/PRP login (UserDB/rights_manager.granted): without
+    # login 'admin' is like 'basic'. PRP admin only for 'admin', never through with_login of another level.
     return {
             'guest': {
-                'no_login': CLI_DEF_CMD_BASIC,  # Minimale Basis
+                'no_login': list(CLI_GUEST_CMDS),   # N54: TNN-like read-only commands (unknown stations)
                 'with_login': []  # Nichts zusätzlich
+            },
+            'minimal': {
+                'no_login': list(CLI_DEF_CMD_BASIC),    # the old 'guest' (quit/help) for restricted stations
+                'with_login': []
+            },
+            'telnet_guest': {
+                'no_login': list(CLI_TELNET_GUEST_CMDS),  # fixed level of the anonymous telnet guest (R-M2)
+                'with_login': []
             },
             'basic': {
                 'no_login': ['cli_esc'] + CLI_DEF_CMD_ALL,
-                'with_login': ['gui_rem_mon', 'prp_admin']
+                'with_login': ['gui_rem_mon']
             },
             'extended': {
                 'no_login': ['gui_rem_mon', 'cli_rem_mon', 'cli_esc'] + CLI_DEF_CMD_ALL,
                 'with_login': ['all']
             },
             'admin': {
-                'no_login': ['all'],  # Alles erlaubt (auch ohne Login – vorsichtig!)
+                'no_login': ['all'],  # N54: without login like 'basic', 'all' only after the login
                 'with_login': ['all']
             }
         }

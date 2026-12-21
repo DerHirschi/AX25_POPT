@@ -5,6 +5,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.bbs_gui.bbs_settings.guiBBS_AutoMail_Settings import BBSAutoMailSettings
+from gui.bbs_gui.bbs_settings.guiBBS_MailBeacon_Settings import BBSMailBeaconSettings
 from gui.bbs_gui.bbs_settings.guiBBS_CC_Settings import BBSccSettings
 from gui.bbs_gui.bbs_settings.guiBBS_General_Settings import BBSGeneralSettings
 from gui.bbs_gui.bbs_settings.guiBBS_FWD_Settings import BBS_FWD_Settings
@@ -13,7 +14,6 @@ from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import BBSRoutingSettings
 from gui.bbs_gui.bbs_settings.guiBBS_fwdPort_Settings import BBS_FWD_PortSettings
 
 
-# from gui.bbs_gui.bbs_settings.guiBBS_Swap_Settings import BBSSwapSettings
 
 
 class BBSSettingsMain(tk.Toplevel):
@@ -57,7 +57,7 @@ class BBSSettingsMain(tk.Toplevel):
             'reject_settings'   : BBSRejectSettings,
             'cc_settings'       : BBSccSettings,
             'AutoMail_settings' : BBSAutoMailSettings,
-            #'swap_settings'     : BBSSwapSettings,
+            'mail_beacon_settings': BBSMailBeaconSettings,
         }
         ###############################################################
         main_f = ttk.Frame(self)
@@ -159,6 +159,12 @@ class BBSSettingsMain(tk.Toplevel):
                 )
         if 'NOCALL' in self._pms_cfg.get('fwd_bbs_cfg', {}).keys():
             del self._pms_cfg['fwd_bbs_cfg']['NOCALL']
+        # Flags the BBS sets while this window is open (one-time sysop note 'l4_hint_sent', BBS-42):
+        # the copy of this window must not reset them (review R23d NIT)
+        live = POPT_CFG.get_BBS_cfg().get('fwd_bbs_cfg', {})
+        for call, cfg in self._pms_cfg.get('fwd_bbs_cfg', {}).items():
+            if isinstance(cfg, dict) and live.get(call, {}).get('l4_hint_sent', False):
+                cfg['l4_hint_sent'] = True
         POPT_CFG.set_BBS_cfg(self._pms_cfg)
         if not self._bbs_obj:
             return

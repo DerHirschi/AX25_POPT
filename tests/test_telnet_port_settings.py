@@ -206,10 +206,10 @@ class TestDualPortStations(unittest.TestCase):
     def ports(self):
         from ax25.ax25_ports.ax25Port import AX25Port
         primary = MagicMock()
-        primary.dualPort_is_copy.return_value = False      # filters: tests/test_ax25_portgroup_d0.py
-        primary.dualPort_is_echo.return_value = False
         secondary = MagicMock(dualPort_cfg={'primary_port': 0, 'secondary_port': 1},
                               dualPort_primaryPort=primary, dualPort_secondaryPort=MagicMock())
+        # filters of the port group (DEV-AX25 D1): tests/test_ax25_port_group.py
+        secondary.port_group.rx_in.return_value = 'new'
         rx = lambda frame: AX25Port._rx_dualPort_handler(secondary, frame)
         return primary, secondary, rx
 
@@ -221,21 +221,22 @@ class TestDualPortStations(unittest.TestCase):
         primary, secondary, rx = self.ports()
         frame = self.frame(b'to MD1ABC')
         self.assertTrue(rx(frame))                              # handled, the secondary itself does nothing
-        primary.rx_handler.assert_called_once_with(frame)
+        # the primary processes it in its own thread (port group queue, DEV-AX25 D1-4)
+        primary._group_rx_queue.append.assert_called_once_with(frame)
         secondary.rx_handler.assert_not_called()
 
     def test_double_rx_and_echo_filtered(self):
-        primary, _secondary, rx = self.ports()
-        primary.dualPort_is_copy.return_value = True
+        primary, secondary, rx = self.ports()
+        secondary.port_group.rx_in.return_value = 'copy'
         self.assertTrue(rx(self.frame(b'heard on both')))       # already received by the primary
-        primary.dualPort_is_copy.return_value = False
-        primary.dualPort_is_echo.return_value = True
+        secondary.port_group.rx_in.return_value = 'echo'
         self.assertTrue(rx(self.frame(b'own tx')))              # RX echo of our own TX
         primary.rx_handler.assert_not_called()
+        primary._group_rx_queue.append.assert_not_called()
 
     def test_without_dual_config_the_port_works_alone(self):
         from ax25.ax25_ports.ax25Port import AX25Port
-        port = MagicMock(dualPort_cfg={})
+        port = MagicMock(dualPort_cfg={}, port_group=None)
         self.assertFalse(AX25Port._rx_dualPort_handler(port, self.frame(b'x')))
 
 
@@ -363,7 +364,10 @@ class TestTelnetModel(unittest.TestCase):
         from cfg.string_tab_telnet import STR_TABLE_TELNET
         keys = [f'tn_lim_{k}' for k in TELNET_LIMITS] + [f'tn_{k}' for k in model.TELNET_FLAGS]
         keys += list(model.EVENT_KEYS.values()) + list(model.REASON_KEYS.values()) + list(model.MODE_KEYS.values())
-        keys += list(model.LIMIT_UNITS.values()) + [k for pair in model.PARAM_LABELS.values() for k in pair if k]
+        # Labels of other plug-in kinds live in their own tables (mesh: test_meshtastic_settings,
+        # intern: string_tab_tnc2emu / test_intern_port).
+        keys += list(model.LIMIT_UNITS.values()) + [k for kind, pair in model.PARAM_LABELS.items()
+                                                    if kind not in ('mesh', 'meshcore', 'intern') for k in pair if k]
         keys = [k for k in keys if k != 'address']
         self.assertEqual([k for k in keys if k not in STR_TABLE_TELNET], [])
 

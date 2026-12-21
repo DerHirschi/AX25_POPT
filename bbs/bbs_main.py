@@ -21,26 +21,32 @@ flags in FWD Q Tab
 SW  = (BBS is already receiving MSG fm other BBS) Try again on next connect. Still connected
 S=  = Send (BBS is already receiving MSG fm other BBS) Try again on next connect.
 """
+import threading
 import time
 from datetime import datetime
 
+from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, why_not_partner
+from bbs import bbs_web_notify
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, GET_MSG_STRUC, LF, CR, CNTRL_Z
 # from bbs.bbs_email_server import BBSMailServer
 from bbs.bbs_charset import subject_to_bytes
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
-    join_fwd_header_text
+    join_fwd_header_text, guard_text_eom
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
 from bbs.bbs_mail_import import get_mail_import
+from bbs import bbs_mail_beacon as mail_beacon
 from cfg.cfg_fnc import init_bbs_dir
-from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP
+from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
 from fnc.str_fnc import format_number, find_eol, get_strTab
 
+
+_REFUSED_LOCK = threading.Lock()
 
 class BBS:
     def __init__(self, port_handler):
@@ -55,6 +61,7 @@ class BBS:
         # Config's
         self._pms_cfg: dict      = POPT_CFG.get_BBS_cfg()
         self._fwd_cfg            = self._pms_cfg.get('fwd_bbs_cfg',  {})
+        prime_hosts(self._fwd_cfg)      # AXIP host names, off the CLI thread (R19d SOLL 1)
         self._fwd_port_cfg       = self._pms_cfg.get('fwd_port_cfg', {})
         self._pms_cfg_hasChanged = False
         if not self._pms_cfg.get('enable_fwd', True):
@@ -96,6 +103,9 @@ class BBS:
         ####################
         # CTL / CONN / FWD-Q
         self._fwd_connections       = []   # Connects using FWD Port
+        self._fwd_alarm_state       = None # last state sent to the FWD icon (None: unknown)
+        self._web_pn_q              = []   # (call, event, info) from the BBS-Web thread (web_notify)
+        self._web_pn_lock           = threading.Lock()
         # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
@@ -148,6 +158,7 @@ class BBS:
             BBS_LOG.info(self._logTag + "ReInit: Read new Config")
             self._pms_cfg       = POPT_CFG.get_BBS_cfg()
             self._fwd_cfg       = self._pms_cfg.get('fwd_bbs_cfg', {})
+            prime_hosts(self._fwd_cfg)
             self._fwd_port_cfg  = self._pms_cfg.get('fwd_port_cfg', {})
 
             BBS_LOG.info(self._logTag + "ReInit: Bulding Station-ID")
@@ -283,6 +294,7 @@ class BBS:
                 # Make sure it does not block the next run
                 if bbs_conn in self._fwd_connections:
                     self._fwd_connections.remove(bbs_conn)
+        self._update_fwd_alarm()
 
     def close(self):
         self._save_bbs_statistic()
@@ -296,6 +308,11 @@ class BBS:
 
     def main_cron(self):
         """ 2 Sec. called fm PortInit Loop """
+        self._prune_dead_fwd_conns()
+        self._web_pn_task()
+        self._l4_hint_task()
+        self._mail_beacon_task()
+        self._mail_beacon_rx_task()
         if self._pms_cfg_hasChanged:
             if self._reinit():
                 return
@@ -395,6 +412,358 @@ class BBS:
         BBS_LOG.info(log_tag + f"MID: {mid}")
         BBS_LOG.info(log_tag + f"Msg: {msg}")
         self._port_handler.api.set_pmsMailAlarm()
+
+    #############################################
+    # Forward refused on the way (KOORDINATION>BBS-42)
+    def note_refused_fwd(self, call: str, fwd_cfg: dict, reason: str):
+        """ One sysop PN per partner and reason while running: which setting refuses the forward. """
+        base = str(call).upper().split('-')[0]
+        key = (base, reason)
+        with _REFUSED_LOCK:     # port threads of several links (review R23d NIT)
+            noted = getattr(self, '_refused_fwd_noted', None)
+            if noted is None:
+                noted = self._refused_fwd_noted = set()
+            if key in noted:
+                return False
+            noted.add(key)
+        dest = str((fwd_cfg or {}).get('dest_call', '') or base)
+        if reason == 'way L4 not allowed':
+            fix = (f"Forward settings, partner {base}: tick 'Forward auch über NET/ROM-L4 annehmen' / "
+                   f"'Accept the forward over NET/ROM L4 too' (fwd_in_l4).")
+        elif reason.startswith('call '):
+            fix = f"Forward settings, partner {base}: the call is set to {dest}, it came as {call}."
+        elif reason.startswith('port ') or reason.startswith('AXIP'):
+            fix = f"Forward settings, partner {base}: check port and AXIP address ({reason})."
+        else:
+            fix = f"Forward settings, partner {base}: {reason}."
+        msg = (f"{call} tried to forward, refused ({reason}).\r{fix}\r"
+               f"The partner got '*** ...' and was disconnected.\r")
+        BBS_LOG.warning(self._logTag + f'Forward of {call} refused ({reason})')
+        self.send_sysop_msg(topic=f'FORWARD REFUSED {base}', msg=msg)
+        return True
+
+    #############################################
+    # MAIL beacon (PRIO 9, user decisions F1-F9): FBB BEACONx.SYS format per port, off by default
+    def _mail_beacon_cfg(self) -> dict:
+        """ port_id -> port config of the ports whose MAIL beacon is switched on """
+        ports = (self._pms_cfg or {}).get('mail_beacon', {}) or {}
+        out = {}
+        for port_id, pcfg in ports.items():
+            if isinstance(pcfg, dict) and pcfg.get('enabled', False):
+                try:
+                    out[int(port_id)] = pcfg
+                except (TypeError, ValueError):
+                    continue
+        return out
+
+    def _mail_beacon_task(self, now=None):
+        try:
+            active = self._mail_beacon_cfg()
+        except Exception as ex:
+            logger.error(self._logTag + f'MAIL beacon cfg: {ex!r}')
+            return
+        timer = getattr(self, '_mb_timer', None)
+        if timer is None:
+            timer = self._mb_timer = mail_beacon.SendTimer()
+        timer.forget(list(active))
+        now = time.time() if now is None else now
+        for port_id, pcfg in active.items():
+            interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
+            if not timer.due(port_id, interval, now):
+                continue
+            try:
+                self.send_mail_beacon(port_id, pcfg)
+            except Exception as ex:
+                logger.error(self._logTag + f'MAIL beacon port {port_id}: {ex!r}', exc_info=True)
+
+    def _mail_beacon_calls(self) -> list:
+        rows = self._db.bbs_get_pn_msg_Tab_for_GUI() or []
+        cand = sorted({mail_beacon.base_call(r[4]) for r in rows if len(r) > 9 and int(r[8] or 0) == 1})
+        rx_by_bid = {}
+        if cand:
+            for row in self._db.bbs_get_pn_msg_Tab_for_PMS(pms_user=cand) or []:
+                try:
+                    bid, rx = row[0], row[6]            # BID -> rx_time (the query returns bytes)
+                except (IndexError, TypeError):
+                    continue
+                bid = bid.decode('utf-8', 'replace') if isinstance(bid, bytes) else str(bid)
+                rx_by_bid[bid] = rx.decode('utf-8', 'replace') if isinstance(rx, bytes) else rx
+        return mail_beacon.beacon_calls_from_rows(
+            rows, rx_by_bid, self._pms_cfg.get('user', ''),
+            max_age_days=self._pms_cfg.get('mail_beacon_days', mail_beacon.DEFAULT_MAX_AGE_DAYS))
+
+    def _mail_beacon_values(self) -> dict:
+        user = str(self._pms_cfg.get('user', '') or '')
+        regio = str(self._pms_cfg.get('regio', '') or '')
+        try:
+            count = len(self._db.bbs_get_pn_msg_Tab_for_GUI() or []) + len(self._db.bbs_get_bl_msg_Tab_for_GUI() or [])
+        except Exception:
+            count = 0
+        return {'O': user, 'c': regio, 'N': count, 'E': f'PoPT {VER}',
+                '%O': str(self._pms_cfg.get('sysop', '') or user), '%R': f'{user}.{regio}' if regio else user}
+
+    def send_mail_beacon(self, port_id: int, pcfg: dict) -> int:
+        """ One MAIL beacon on a port (every frame to every path). -> number of UI frames sent. """
+        own_call = str(self._pms_cfg.get('user', '') or '')
+        if not own_call or own_call == 'NOCALL':
+            return 0
+        rotations = getattr(self, '_mb_rotation', None)
+        if rotations is None:
+            rotations = self._mb_rotation = {}
+        rotation = rotations.setdefault(port_id, mail_beacon.CallRotation())
+        try:
+            paclen = int((POPT_CFG.get_port_CFG_fm_id(port_id) or {}).get('parm_PacLen', 0) or 0)
+        except Exception:
+            paclen = 0
+        paths, frames = mail_beacon.build_beacon(
+            pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE, self._mail_beacon_calls(), self._mail_beacon_values(),
+            rotation, max_calls=self._pms_cfg.get('mail_beacon_calls', mail_beacon.DEFAULT_MAX_CALLS),
+            paclen=paclen or mail_beacon.DEFAULT_PACLEN, send_if_empty=bool(pcfg.get('send_if_empty', False)))
+        api = getattr(self._port_handler, 'api', None)
+        sent = 0
+        for frame in frames:
+            for dest, digis in paths:
+                ok = api.send_UI({
+                    'port_id': port_id,
+                    'own_call': own_call,
+                    'add_str': ' '.join([dest] + list(digis)),
+                    'text': frame,
+                    'cmd_poll': (False, False),
+                    'pid': 0xF0,
+                })
+                sent += 1 if ok is not False else 0
+        if sent:
+            BBS_LOG.info(self._logTag + f'MAIL beacon port {port_id}: {len(frames)} frame(s) to {len(paths)} path(s)')
+        return sent
+
+    # MAIL beacons of other boxes (user decisions F6/F7, BBS-15..17)
+    MB_RX_GROUP_S = 3           # s without a further frame of the sender: the beacon is complete
+    MB_RX_MAX_Q = 50
+
+    def on_ui_frame(self, port_id: int, frame_conf: dict) -> bool:
+        """ Port thread, cheap: a UI frame to MAIL/MAILS with PID F0 is queued for main_cron.
+            True if taken. Text in UI frames can be faked: only listed stations count (later). """
+        try:
+            if str(frame_conf.get('to_call', '')).upper() not in mail_beacon.BEACON_DESTS:
+                return False
+            if str(frame_conf.get('pid_hex', '')).lower() != '0xf0':
+                return False
+            item = (time.time(), int(port_id), str(frame_conf.get('from_call_str', '')).upper(),
+                    bytes(frame_conf.get('payload', b''))[:256])
+        except (TypeError, ValueError, AttributeError):
+            return False
+        with _REFUSED_LOCK:
+            q = getattr(self, '_mb_rx_q', None)
+            if q is None:
+                q = self._mb_rx_q = []
+            if len(q) >= self.MB_RX_MAX_Q:
+                return False
+            q.append(item)
+        return True
+
+    def _mb_rx_sender_known(self, sender_base: str) -> bool:
+        if sender_base in (self._fwd_cfg or {}):
+            return True
+        listed = self._pms_cfg.get('mail_beacon_rx_calls', []) or []
+        return sender_base in {mail_beacon.base_call(c) for c in listed}
+
+    def _mail_beacon_rx_task(self, now=None):
+        now = time.time() if now is None else now
+        with _REFUSED_LOCK:
+            q = getattr(self, '_mb_rx_q', None) or []
+            groups = getattr(self, '_mb_rx_groups', None)
+            if groups is None:
+                groups = self._mb_rx_groups = {}
+            for rx_time, port_id, sender, data in q:
+                grp = groups.setdefault((port_id, sender), [rx_time, b''])
+                grp[0] = rx_time
+                grp[1] = (grp[1] + data)[-2048:]
+            self._mb_rx_q = []
+            ready = [(key, grp[1]) for key, grp in groups.items() if now - grp[0] >= self.MB_RX_GROUP_S]
+            for key, _data in ready:
+                del groups[key]
+        for (port_id, sender), data in ready:
+            try:
+                self._on_mail_beacon(port_id, sender, data.decode('latin-1'), now)
+            except Exception as ex:
+                logger.error(self._logTag + f'MAIL beacon of {sender}: {ex!r}', exc_info=True)
+        trigger = getattr(self, '_mb_trigger', None)
+        if trigger is None:
+            return
+        for partner in trigger.due(now):
+            if self._is_bbs_connected(partner) or self._is_bbs_connected(
+                    str((self._fwd_cfg.get(partner) or {}).get('dest_call', ''))):
+                continue
+            BBS_LOG.info(self._logTag + f'MAIL beacon of {partner}: forward started')
+            self.start_autoFwd(partner)
+
+    def _on_mail_beacon(self, port_id: int, sender: str, text: str, now: float):
+        if not mail_beacon.has_call_list(text):
+            return
+        base = mail_beacon.base_call(sender)
+        known = self._mb_rx_sender_known(base)
+        if self._pms_cfg.get('mail_beacon_rx_known_only', True) and not known:
+            return
+        calls = mail_beacon.beacon_calls(text)
+        bbs_call = mail_beacon.base_call(self._pms_cfg.get('user', ''))
+        own = [c for c in list(POPT_CFG.get_stat_CFG_keys()) + [bbs_call] if c and c != 'NOCALL']
+        if self._pms_cfg.get('mail_beacon_rx', True):
+            watch = getattr(self, '_mb_watch', None)
+            if watch is None:
+                watch = self._mb_watch = mail_beacon.BeaconWatch()
+            for call in watch.on_beacon(base, calls, own):
+                self._note_beacon_mail(call, base)
+        # forward start (F7): only a configured partner with fwd_on_beacon, when it lists one of our calls
+        partner_cfg = (self._fwd_cfg or {}).get(base) or {}
+        if not partner_cfg.get('fwd_on_beacon', False) or not self._pms_cfg.get('enable_fwd', True):
+            return
+        if not set(calls) & {mail_beacon.base_call(c) for c in own}:
+            return
+        trigger = getattr(self, '_mb_trigger', None)
+        if trigger is None:
+            trigger = self._mb_trigger = mail_beacon.FwdTrigger()
+        delay = list(self._pms_cfg.get('mail_beacon_fwd_delay', [60, 600]) or [60, 600]) + [60, 600]
+        if trigger.on_beacon(base, now, delay[0], delay[1]):
+            BBS_LOG.info(self._logTag + f'MAIL beacon of {base} lists us: forward planned')
+
+    def _note_beacon_mail(self, call: str, bbs: str):
+        """ 'New mail for <call> at <bbs>' (F6: log, notification hub; the GUI reads get_beacon_notes). """
+        text = f'New mail for {call} at {bbs}'
+        BBS_LOG.info(self._logTag + f'MAIL beacon: {text}')
+        notes = getattr(self, '_mb_notes', None)
+        if notes is None:
+            notes = self._mb_notes = []
+        notes.append((time.time(), call, bbs))
+        del notes[:-20]
+        try:
+            from core import notify
+            notify.publish('pms_mail', text, key=f'mb_{bbs}_{call}')
+        except Exception as ex:
+            logger.debug(self._logTag + f'MAIL beacon note: {ex!r}')
+
+    def get_beacon_notes(self) -> list:
+        """ [(time, call, bbs)] of the last notes from MAIL beacons, newest last (for the GUI). """
+        return list(getattr(self, '_mb_notes', None) or [])
+
+    # Once per partner (KOORDINATION>BBS-42, migration of rights review L7): a partner reachable over
+    # NET/ROM with 'fwd_in_l4' off may have forwarded over L4 before the update and is refused now.
+    L4_HINT_FIRST = 180     # s after start: the routing table fills from the NODES broadcasts
+    L4_HINT_EVERY = 600     # s: partners that become reachable later
+    L4_HINT_FIELD = 'l4_hint_sent'
+
+    def _l4_hint_task(self, now=None):
+        now = time.time() if now is None else now
+        due = getattr(self, '_l4_hint_next', None)
+        if due is None:
+            self._l4_hint_next = now + self.L4_HINT_FIRST
+            return
+        if now < due:
+            return
+        self._l4_hint_next = now + self.L4_HINT_EVERY
+        try:
+            self._l4_hint_check()
+        except Exception as ex:
+            logger.error(self._logTag + f'L4 hint: {ex!r}')
+
+    def _l4_hint_check(self) -> list:
+        """ Sysop PN for each partner reachable as NET/ROM node with fwd_in_l4 off, once (flag in the
+            partner config). Returns the base calls noted. """
+        get_engine = getattr(self._port_handler, 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        if engine is None or not getattr(engine, 'enabled', False):
+            return []
+        bbs_cfg = POPT_CFG.get_BBS_cfg()
+        noted = []
+        for base, cfg in dict(bbs_cfg.get('fwd_bbs_cfg', {}) or {}).items():
+            if not isinstance(cfg, dict) or cfg.get('fwd_in_l4', False) or cfg.get(self.L4_HINT_FIELD, False):
+                continue
+            dest = str(cfg.get('dest_call', '') or base).upper()
+            node = ''
+            for call in dict.fromkeys((dest, str(base).upper())):
+                try:
+                    node = engine.l4_target(call)
+                except Exception:
+                    node = ''
+                if node:
+                    break
+            if not node:
+                continue
+            self.send_sysop_msg(
+                topic=f'FORWARD OVER L4? {base}',
+                msg=(f"Forward partner {dest} is reachable over NET/ROM ({node}).\r"
+                     f"Incoming forward over NET/ROM L4 is OFF for it (since the rights update), such a "
+                     f"forward is refused.\r"
+                     f"If {base} forwards to us over NET/ROM: Forward settings, partner {base}: tick "
+                     f"'Forward auch über NET/ROM-L4 annehmen' / 'Accept the forward over NET/ROM L4 too' "
+                     f"(fwd_in_l4).\rThis note comes only once.\r"))
+            BBS_LOG.warning(self._logTag + f'Partner {base} reachable over NET/ROM, fwd_in_l4 off: sysop noted')
+            cfg[self.L4_HINT_FIELD] = True
+            own = (getattr(self, '_fwd_cfg', None) or {}).get(base)
+            if isinstance(own, dict):
+                own[self.L4_HINT_FIELD] = True
+            noted.append(base)
+        if noted:
+            POPT_CFG.set_BBS_cfg(bbs_cfg)
+            # write it now: after a crash the PN must not come again (review R23d SOLL 1)
+            POPT_CFG.request_save()
+        return noted
+
+    #############################################
+    # System PN to a user (BBS-Web, DEV-Web B-0230)
+    WEB_PN_Q_MAX = 50
+
+    def web_notify(self, call: str, event: str, info=None):
+        """ notify hook of web/register.py: (call, event, info) -> PN to the owner of the web account.
+            Called from the web thread: only queued here, written by main_cron (2 s). Never raises. """
+        try:
+            with self._web_pn_lock:
+                if len(self._web_pn_q) >= self.WEB_PN_Q_MAX:
+                    BBS_LOG.warning(self._logTag + 'Web PN queue full, PN dropped')
+                    return
+                self._web_pn_q.append((str(call or ''), str(event or ''), dict(info or {})))
+        except Exception as ex:
+            logger.error(self._logTag + f'web_notify: {ex!r}')
+
+    def _web_pn_task(self):
+        if not getattr(self, '_web_pn_q', None):
+            return
+        with self._web_pn_lock:
+            todo, self._web_pn_q[:] = list(self._web_pn_q), []
+        for call, event, info in todo:
+            try:
+                base = call.upper().split('-')[0]
+                pn = bbs_web_notify.build_pn(event, base, info, self._user_lang(base))
+                if pn is None:
+                    BBS_LOG.warning(self._logTag + f'Web PN: unknown event {event!r} for {base}')
+                    continue
+                self.send_user_pn(base, pn[0], pn[1])
+            except Exception as ex:
+                logger.error(self._logTag + f'Web PN to {call}: {ex!r}')
+
+    def _user_lang(self, call: str) -> str:
+        try:
+            ent = self.get_userDB().get_entry(call, add_new=False)
+            return bbs_web_notify.LANG_BY_INDEX.get(int(getattr(ent, 'Language', 1)), 'en')
+        except Exception:
+            return 'en'
+
+    def send_user_pn(self, call: str, topic: str, msg: str):
+        """ Local system PN from the BBS to `call` (like send_sysop_msg). """
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(
+            message_type    = 'P',
+            sender          = str(self._pms_cfg.get('user', '')),
+            sender_bbs      = str(self._own_bbs_address),
+            receiver        = str(call).upper(),
+            recipient_bbs   = '',
+            subject         = str(topic)[:79],
+            msg             = msg.encode('UTF-8', 'ignore').replace(LF, CR),
+            flag            = 'S+'
+        ))
+        mid = self.new_msg(out_msg)
+        self.add_local_msg_to_fwd_by_id(mid=mid)
+        BBS_LOG.info(self._logTag + f'System PN to {call}: {topic} (MID {mid})')
+        return mid
 
     #############################################
     # Add preconfigured Mail to the system
@@ -771,8 +1140,11 @@ class BBS:
             eol = find_eol(msg_header)
             msg_header   = msg_header.replace(subject_to_bytes(msg_sub) + eol, b'')
             mail_content = join_fwd_header_text(msg_header, msg_raw)
+            # ^Z on a line of its own (<CR>^Z<CR>, OpenBCM/MBL expect it; R22d N3)
+            eom_sep      = b'' if mail_content.endswith((CR, LF)) else CR
+            # F-R2: a text line '/EX...' or a ^Z would end the mail at the partner (binary is not affected)
             text_msg     = (subject_to_bytes(msg_sub) + CR + LF +
-                            mail_content + CNTRL_Z + CR)
+                            guard_text_eom(mail_content) + eom_sep + CNTRL_Z + CR)
 
             if self._pms_cfg.get('bin_mode', True):
                 # Bin Mode
@@ -1332,7 +1704,7 @@ class BBS:
         if bbs_conn.e:
             return None
         self._fwd_connections.append(bbs_conn)
-        self._port_handler.api.set_pmsFwdAlarm(True)
+        self._update_fwd_alarm()
         return bbs_conn
 
     ###################################
@@ -1349,36 +1721,78 @@ class BBS:
         if conn.e:
             return None
         self._fwd_connections.append(conn)
-        self._port_handler.api.set_pmsFwdAlarm(True)
+        self._update_fwd_alarm()
         return conn
 
     def init_fwd_conn(self, ax25_conn):
         if self.is_fwd_stopping(getattr(ax25_conn, 'port_id', None)):
             BBS_LOG.info(self._logTag + f"init_fwd_conn: forward is stopping (J3), no new session")
             return None
+        # Incoming forward only from the partner with the exact call and way (rights review L7)
+        reason = why_not_partner(partner_cfg(self._fwd_cfg, getattr(ax25_conn, 'to_call_str', '')), ax25_conn)
+        if reason:
+            BBS_LOG.warning(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} "
+                                           f"is no forward partner ({reason})")
+            return None
         conn = BBSConnection(self, ax25_conn, tx=False)
         conn.connection_rx(ax25_conn.rx_buf_last_data)
         if conn.e:
             return None
         self._fwd_connections.append(conn)
-        self._port_handler.api.set_pmsFwdAlarm(True)
+        self._update_fwd_alarm()
         return conn
 
     def end_fwd_conn(self, bbs_conn):
         logTag = self._logTag + "End FWD-Conn > "
         if bbs_conn in self._fwd_connections:
-            fwd_header_bids = bbs_conn.get_fwd_header()
-            bbs_call        = bbs_conn.get_dest_bbs_call()
-            # Cleanup Global FWD Headers
-            for bid in fwd_header_bids:
-                if not self.delete_incoming_fwd_bid(bid):
-                    BBS_LOG.error(logTag + f'Error, delete_incoming_fwd_bid() - {bbs_call} - BID: {bid}')
+            # Leave the list first: an error in the cleanup must not keep the FWD icon on (bug report)
             self._fwd_connections.remove(bbs_conn)
-            if not self._fwd_connections:
-                self._port_handler.api.set_pmsFwdAlarm(False)
+            self._update_fwd_alarm()
+            try:
+                fwd_header_bids = bbs_conn.get_fwd_header()
+                bbs_call        = bbs_conn.get_dest_bbs_call()
+                # Cleanup Global FWD Headers
+                for bid in fwd_header_bids:
+                    if not self.delete_incoming_fwd_bid(bid):
+                        BBS_LOG.error(logTag + f'Error, delete_incoming_fwd_bid() - {bbs_call} - BID: {bid}')
+            except Exception as ex:
+                logger.error(logTag + f'BID cleanup failed: {ex!r}')
             self._check_msg2fwd()
             return True
+        self._update_fwd_alarm()
         return False
+
+    def _update_fwd_alarm(self):
+        """ FWD icon on while a forward session is in the list, off with the last one. Kept here for
+            every way a session starts or ends (incoming, outgoing, reverse, abort, stop_fwd); sent
+            only on a change. """
+        state = bool(self._fwd_connections)
+        if state == getattr(self, '_fwd_alarm_state', None):
+            return
+        self._fwd_alarm_state = state
+        try:
+            self._port_handler.api.set_pmsFwdAlarm(state)
+        except Exception as ex:
+            logger.error(self._logTag + f'set_pmsFwdAlarm failed: {ex!r}')
+
+    def _prune_dead_fwd_conns(self):
+        """ Sessions that cannot run any more (closed, or their link no longer points to them) leave
+            the list without a disconnect: the link may already be gone or be in use for other things. """
+        for bbs_conn in list(self._fwd_connections):
+            try:
+                dead = bbs_conn.is_dead()
+            except Exception:
+                dead = True
+            if not dead:
+                continue
+            try:
+                BBS_LOG.warning(self._logTag + f'Removing dead forward session {bbs_conn.get_dest_bbs_call()}')
+                bbs_conn.abandon()
+            except Exception as ex:
+                logger.error(self._logTag + f'abandon forward session: {ex!r}')
+            if bbs_conn in self._fwd_connections:
+                self.end_fwd_conn(bbs_conn)
+        self._update_fwd_alarm()
 
     ###################################
     # Auto FWD
@@ -2017,6 +2431,11 @@ class BBS:
             BBS_LOG.error(log_tag + f"{e}")
             BBS_LOG.error(log_tag + f"  ret:  {ret}")
             return b'', ret_bids
+
+    def get_fwd_q_msg(self, bbs_call: str, bid: str) -> dict:
+        """ Copy of a queue entry without the mail bytes (W0RLI forward builds its SEND line from it) """
+        msg2fwd = self._fwd_BBS_q.get(bbs_call, {}).get('bbs_fwd_q', {}).get(bid, {})
+        return {k: val for k, val in msg2fwd.items() if k not in ('comp_msg', 'text_msg')}
 
     def bbs_get_msg2fwd_by_BID(self, bbs_call: str, bid: str):
         msg2fwd = self._fwd_BBS_q.get(bbs_call, {}).get('bbs_fwd_q', {}).get(bid, {})

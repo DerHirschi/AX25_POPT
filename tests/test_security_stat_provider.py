@@ -42,6 +42,12 @@ class FakeSec:
     def load_archive(self, name, since, until=None, match=None, limit=200000):
         return self.engine.store.load_range(name, since, until, match, limit)
 
+    def iter_archive_newest(self, name, since, until=None, match=None):
+        return self.engine.store.iter_newest(name, since, until, match)
+
+    def is_banned(self, ip):
+        return ip in {b['key'] for b in self.snap.get('bans', [])} or ip in getattr(self, 'more_banned', ())
+
 
 def hour(t, events=None, **counts):
     rec = {'t': t, 'events': dict(events or {}), 'bans': 0, 'unbans': 0, 'alerts': 0, 'banned_hits': 0,
@@ -103,7 +109,7 @@ class TestDescribe(StatCase):
         self.assertEqual(metrics['events']['entity_type'], 'service')
         self.assertTrue(all(m['resolutions'] == ['hour', 'day'] for m in metrics.values()))
         self.assertTrue(all(not m['public'] for m in metrics.values()))
-        self.assertEqual([v['id'] for v in desc['views']], ['overview', 'services', 'bans', 'profile'])
+        self.assertEqual([v['id'] for v in desc['views']], ['overview', 'services', 'bans', 'profile', 'audit'])
         known = set(metrics) | {t['id'] for t in desc['tables']} | {'bans_active', 'events', 'alerts'}
         for view in desc['views']:
             for panel in view['panels']:
@@ -220,6 +226,52 @@ class TestTablesKpisEvents(StatCase):
         os.remove(os.path.join(self.dir, f'hours_{month_key(H0 - 48 * 3600)}.jsonl'))
         self.assertEqual(self.prov.coverage()['hour'], H0 - 48 * 3600)                 # cached for an hour
 
+    def test_r16_empty_coverage_not_cached(self):
+        # SOLL 1: window opened before security had data -> looked up again, not 'no data' for an hour
+        for name in os.listdir(self.dir):
+            os.remove(os.path.join(self.dir, name))
+        hours = self.sec.snap['hours']
+        self.sec.snap['hours'] = []
+        self.assertEqual(self.prov.coverage(), {})
+        self.sec.snap['hours'] = hours
+        self.assertEqual(self.prov.coverage()['hour'], H0 - 3600)
+
+    def test_r16_ban_count_from_status_and_ban_state_from_api(self):
+        # SOLL 2: snapshot['bans'] is cut to 2000; the count comes from status, the state from is_banned()
+        self.sec.snap['status']['bans'] = 2500
+        self.sec.more_banned = {IP_B}                     # not in the cut list (or banned via a network)
+        kpis = {k.id: k for k in self.prov.kpis(H0 - 48 * 3600, NOW)}
+        self.assertEqual(kpis['bans_active'].value, 2500.0)
+        self.assertEqual(self.prov.snapshot().state['security']['bans_active'], 2500)
+        rows = self.prov.table('top_hosts', H0 - 48 * 3600, NOW).rows
+        self.assertEqual([r[3] for r in rows], ['yes', 'yes'])
+
+    def test_r16_top_hosts_newest_first_and_cut_shown(self):
+        # SOLL 3: read from the newest record, stop at the limit and say so in the total line
+        from core.security import stat_provider as mod
+        self.assertEqual(self.prov.table('top_hosts', H0 - 48 * 3600, NOW).total[0], 'Total')
+        old = mod.TOP_EVENTS_LIMIT
+        mod.TOP_EVENTS_LIMIT = 1
+        try:
+            table = self.prov.table('top_hosts', H0 - 48 * 3600, NOW)
+        finally:
+            mod.TOP_EVENTS_LIMIT = old
+        self.assertEqual([r[0] for r in table.rows], [mask_host(IP_B)])      # the newest one, not IP_A
+        self.assertEqual(table.total[0], 'Total (newest 1 events)')
+
+    def test_r16_iter_newest_reads_backwards_across_blocks(self):
+        from core.security.store import _lines_backwards
+        path = os.path.join(self.dir, 'lines.txt')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(''.join(f'line {i} äö\n' for i in range(500)) + 'last without newline')
+        got = list(_lines_backwards(path, chunk=7))
+        self.assertEqual(got[0], 'last without newline')
+        self.assertEqual(got[1:], [f'line {i} äö' for i in reversed(range(500))])
+        store = self.sec.engine.store
+        times = [r['t'] for r in store.iter_newest('events', 0, NOW)]
+        self.assertEqual(times, sorted(times, reverse=True))
+        self.assertEqual(len(times), 3)
+
     def test_oldest_is_smallest_time_of_the_oldest_file(self):
         store = self.sec.engine.store
         self.assertEqual(store.oldest('hours'), H0 - 48 * 3600)
@@ -233,6 +285,49 @@ class TestTablesKpisEvents(StatCase):
         res = self.prov.series(Query(['ev_flood'], H0 - 2 * 3600, NOW, 'hour'))
         self.assertEqual(res.series[0].values[1], 3.0)
 
+
+
+class TestAuditAndLoginWaits(StatCase):
+    def setUp(self):
+        super().setUp()
+        self.write('audit', [
+            {'t': H0 - 24 * 3600 + 100, 'service': 'web_sys', 'action': 'login', 'call': 'MD3ADM', 'ip': IP_B},
+            {'t': H0 - 24 * 3600 + 200, 'service': 'web_sys', 'action': 'cfg_change', 'call': 'MD3ADM', 'ip': IP_B,
+             'detail': {'area': 'beacon'}},
+            {'t': H0 - 3600 + 10, 'service': 'cli', 'action': 'login_unlock', 'call': 'MD2PRP',
+             'detail': {'source': 'CLI MD3ADM'}},
+        ])
+        self.sec.snap['login_waits'] = [{'service': 'prp', 'call': 'MD2PRP', 'fails': 6, 'left': 59.0}]
+
+    def test_audit_series_per_service(self):
+        res = self.prov.series(Query(['audit'], H0 - 48 * 3600, NOW, 'day'))
+        by = {s.entity_id: sum(v or 0 for v in s.values) for s in res.series}
+        self.assertEqual(by, {'web_sys': 2, 'cli': 1})
+        res = self.prov.series(Query(['audit'], H0 - 48 * 3600, NOW, 'hour', entity_ids=['cli']))
+        self.assertEqual([s.entity_id for s in res.series], ['cli'])
+        self.assertIn('web_sys', [e.id for e in self.prov.entities('service', H0 - 48 * 3600, NOW)])
+
+    def test_audit_table_newest_first_hosts_masked_no_details(self):
+        table = self.prov.table('audit', H0 - 48 * 3600, NOW)
+        self.assertEqual([r[2] for r in table.rows], ['login_unlock', 'cfg_change', 'login'])
+        self.assertEqual(table.rows[1][3:], ['MD3ADM', mask_host(IP_B)])
+        dump = self.dump(table)
+        self.assertNotIn(IP_B, dump)
+        self.assertNotIn('beacon', dump)
+        only = self.prov.table('audit', H0 - 48 * 3600, NOW, entity_ids=['cli'])
+        self.assertEqual(len(only.rows), 1)
+
+    def test_login_waits_now_only(self):
+        rows = self.prov.table('login_waits', H0 - 3600, NOW).rows
+        self.assertEqual(rows, [['MD2PRP', 'PRP', 6, 59.0]])
+        self.assertIsNone(self.prov.table('login_waits', H0 - 48 * 3600, H0 - 24 * 3600))
+        self.assertEqual(self.prov.snapshot().state['security']['login_waits'], 1)
+
+    def test_audit_view(self):
+        views = {v.id: v for v in self.prov.views()}
+        self.assertEqual([p.refs for p in views['audit'].panels], [['audit'], ['audit'], ['login_waits']])
+        tables = {t.id for t in self.prov.tables()}
+        self.assertTrue({'audit', 'login_waits'} <= tables)
 
 class TestInStatisticsWindow(StatCase):
     """ The real statistics window (DEV-Statistik) loads every view of the provider. """
@@ -249,6 +344,9 @@ class TestInStatisticsWindow(StatCase):
         self.clock = time.time                                  # the window asks for periods ending now
         self.sec.snap['hours'] = [hour(hour_floor(time.time()), {'axip:crc_error': 3, 'telnet:tcp_connect': 2})]
         self.write('hours', [hour(hour_floor(time.time()) - 5 * 3600, {'telnet:login_fail': 2}, bans=1)])
+        self.write('audit', [{'t': time.time() - 600, 'service': 'web_sys', 'action': 'login', 'call': 'MD3ADM',
+                              'ip': IP_B}])
+        self.sec.snap['login_waits'] = [{'service': 'prp', 'call': 'MD2PRP', 'fails': 6, 'left': 59.0}]
         hub = StatisticsHub(None, factories=())
         hub.register(self.prov)
         core = SimpleNamespace(get_statistics=lambda: hub)
@@ -257,7 +355,7 @@ class TestInStatisticsWindow(StatCase):
         win = StatWindow(root_win, manager_attr='stat_sec')
         try:
             views = [v['id'] for v in win.model.describe('security')['views']]
-            self.assertEqual(views, ['overview', 'services', 'bans', 'profile'])
+            self.assertEqual(views, ['overview', 'services', 'bans', 'profile', 'audit'])
             for view in views:
                 self.assertTrue(win.model.select('security', view), view)
                 end = time.monotonic() + 5

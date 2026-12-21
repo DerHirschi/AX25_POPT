@@ -20,6 +20,8 @@ every method from any thread, changes return (ok: bool, text: str):
     set_hostname(name) ('' or '-' = node call) / set_host_enabled(on) / restart_links()
 A missing method answers 'not available' (the CLI works before and after V2b).
 """
+import time
+
 from cfg.logger_config import logger
 from cli.cli_modulBase import CliModulBase
 
@@ -29,6 +31,8 @@ SUB_WORDS = {'C': 'C', 'LINK': 'C', 'LINKS': 'C',
              'R': 'R', 'RESTART': 'R',
              'S': 'S', 'STATUS': 'S'}
 NOT_AVAILABLE = ' # Converse host links: not available\r'
+NO_CONVERSE = ' # Converse is not available on this connection\r'
+ONLINE_WORDS = ('O',)        # TNN 'convers o': who is online, without login
 SYSOP_REQUIRED = ' # Sysop login (SYS) required\r'
 MODES = {'L4': 'l4', 'ACCEPT': 'accept'}
 
@@ -75,6 +79,8 @@ def link_table(rows) -> list:
         note = 'locked' if r.get('locked') else ''
         if r.get('reason'):
             note = (note + ' ' + str(r['reason'])).strip()
+        elif r.get('host') and str(r['host']).lower() != str(r.get('name', '')).lower():
+            note = (note + ' host ' + str(r['host'])).strip()      # partner calls itself so (learned)
         out.append('{:<9} {:<9} {:<18} {:<6} {:>5} {:<6} {}'.format(
             str(r.get('name', ''))[:9], str(r.get('call', ''))[:9], _way(r)[:18], state[:6],
             r.get('tries', '') if r.get('tries') is not None else '', _mmss(r.get('next_try')),
@@ -86,7 +92,12 @@ def link_table(rows) -> list:
 
 def status_lines(st: dict) -> list:
     st = st or {}
+    state = str(st.get('state', '') or '')
+    since = st.get('since')          # time.time() since when the longest waiting partner is not up
+    if state and isinstance(since, (int, float)):
+        state += ' for ' + _mmss(max(0.0, time.time() - since))
     return ['Host links : {}'.format('on' if st.get('enabled') else 'off'),
+            'State      : {}'.format(state or '-'),
             'Host name  : {}'.format(st.get('hostname', '') or '-'),
             'SSID       : {}'.format(st.get('ssid', 0)),
             'Links      : {} up / {}'.format(st.get('up', 0), st.get('links', 0)),
@@ -105,7 +116,7 @@ class CliCmdConv(CliModulBase):
 
     def _sysop(self) -> bool:
         try:
-            return bool(self._cliMain.is_sysop_auth)
+            return bool(self._cliMain.is_sysop_login)                    # SYS only (L13)
         except Exception:
             return False
 
@@ -133,6 +144,35 @@ class CliCmdConv(CliModulBase):
         if not args:
             return ''
         return SUB_WORDS.get(args[0].upper(), '')
+
+    @staticmethod
+    def is_online(args) -> bool:
+        """ CONV O: list of the converse users, no login (TNN 'convers o') """
+        return len(args) == 1 and args[0].upper() in ONLINE_WORDS
+
+    @staticmethod
+    def channel_of(args):
+        """ CONV <number> -> the number as int (LocalConverse checks 0..32767, else channel 0, like
+            TNN); None = default channel (no word, or a word that is no number) """
+        if not args or not args[0].isdigit():
+            return None
+        return int(args[0])
+
+    def online(self) -> str:
+        """ CONV O: LocalConverse.online_text(sysop, encoding) -> bytes; hidden channels only for a sysop """
+        enc = self._get_encoding()[0]
+        fnc = getattr(self._conv(), 'online_text', None)
+        if not callable(fnc):
+            return '\r' + NO_CONVERSE
+        try:
+            text = fnc(sysop=self._sysop(), encoding=enc)
+        except Exception as ex:
+            logger.error(self._logTag + 'CONV O: online_text failed: {}'.format(ex))
+            return '\r' + NO_CONVERSE
+        if isinstance(text, bytes):
+            text = text.decode(enc, 'ignore')
+        text = str(text or '').replace('\r\n', '\r').replace('\n', '\r')
+        return '\r' + text if text.endswith('\r') else '\r' + text + '\r'
 
     def cmd_sub(self, sub: str, args: list) -> str:
         if not self._sysop():

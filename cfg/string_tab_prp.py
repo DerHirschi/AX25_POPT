@@ -20,64 +20,136 @@ STR_TABLE_PRP = {
         'PRP-Admin: permitir ejecutar comandos (RUN_COMMAND)',
     ),
     'prp_admin_run_cmd_all_warn': (
-        '⚠ Whitelist ist leer: Jeder Befehl ist erlaubt. Ein angemeldeter Admin kann beliebige Programme '
-        'starten. Trage die erlaubten Befehle ein (durch Leerzeichen getrennt).',
-        '⚠ Whitelist is empty: every command is allowed. A logged-in admin can start any program. '
-        'Enter the allowed commands (separated by spaces).',
-        '⚠ Whitelist is leeg: elk commando is toegestaan. Een ingelogde admin kan elk programma starten. '
-        'Vul de toegestane commando\'s in (gescheiden door spaties).',
-        '⚠ La liste blanche est vide : toute commande est autorisée. Un admin connecté peut lancer '
-        'n\'importe quel programme. Saisissez les commandes autorisées (séparées par des espaces).',
-        '⚠ Whitelist je prázdný: povolen je každý příkaz. Přihlášený admin může spustit libovolný program. '
-        'Zadejte povolené příkazy (oddělené mezerami).',
-        '⚠ Biała lista jest pusta: dozwolone jest każde polecenie. Zalogowany admin może uruchomić dowolny '
-        'program. Wpisz dozwolone polecenia (oddzielone spacjami).',
-        '⚠ A lista branca está vazia: qualquer comando é permitido. Um admin com sessão iniciada pode '
-        'executar qualquer programa. Introduza os comandos permitidos (separados por espaços).',
-        '⚠ La whitelist è vuota: ogni comando è consentito. Un admin connesso può avviare qualsiasi '
-        'programma. Inserisci i comandi consentiti (separati da spazi).',
-        '⚠ Белый список пуст: разрешена любая команда. Вошедший администратор может запустить любую '
-        'программу. Укажите разрешённые команды (через пробел).',
-        '⚠ Білий список порожній: дозволена будь-яка команда. Адміністратор після входу може запустити '
-        'будь-яку програму. Вкажіть дозволені команди (через пробіл).',
-        '⚠ La lista blanca está vacía: se permite cualquier comando. Un admin conectado puede ejecutar '
-        'cualquier programa. Introduce los comandos permitidos (separados por espacios).'),
+        '⚠ \'*\' in der Liste: Jeder Befehl ist erlaubt. Ein angemeldeter Admin kann beliebige Programme '
+        'starten. Trage besser nur die nötigen Befehle ein (durch Leerzeichen getrennt).',
+        '⚠ \'*\' in the list: every command is allowed. A logged-in admin can start any program. '
+        'Better enter only the commands you need (separated by spaces).',
+        '⚠ \'*\' in de lijst: elk commando is toegestaan. Een ingelogde admin kan elk programma starten. '
+        'Vul liever alleen de nodige commando\'s in (gescheiden door spaties).',
+        '⚠ \'*\' dans la liste : toute commande est autorisée. Un admin connecté peut lancer '
+        'n\'importe quel programme. Saisissez plutôt les seules commandes nécessaires (séparées par des espaces).',
+        '⚠ \'*\' v seznamu: povolen je každý příkaz. Přihlášený admin může spustit libovolný program. '
+        'Zadejte raději jen potřebné příkazy (oddělené mezerami).',
+        '⚠ \'*\' na liście: dozwolone jest każde polecenie. Zalogowany admin może uruchomić dowolny '
+        'program. Lepiej wpisz tylko potrzebne polecenia (oddzielone spacjami).',
+        '⚠ \'*\' na lista: qualquer comando é permitido. Um admin com sessão iniciada pode '
+        'executar qualquer programa. Introduza apenas os comandos necessários (separados por espaços).',
+        '⚠ \'*\' nella lista: ogni comando è consentito. Un admin connesso può avviare qualsiasi '
+        'programma. Inserisci solo i comandi necessari (separati da spazi).',
+        '⚠ \'*\' в списке: разрешена любая команда. Вошедший администратор может запустить любую '
+        'программу. Лучше укажите только нужные команды (через пробел).',
+        '⚠ \'*\' у списку: дозволена будь-яка команда. Адміністратор після входу може запустити '
+        'будь-яку програму. Краще вкажіть лише потрібні команди (через пробіл).',
+        '⚠ \'*\' en la lista: se permite cualquier comando. Un admin conectado puede ejecutar '
+        'cualquier programa. Introduce solo los comandos necesarios (separados por espacios).'),
+    'prp_admin_run_cmd_risky_warn': (
+        '⚠ Diese Einträge erlauben faktisch jeden Befehl (Argumente sind frei): {}',
+        '⚠ These entries effectively allow any command (arguments are free): {}',
+        '⚠ Deze vermeldingen staan in feite elk commando toe (argumenten zijn vrij): {}',
+        '⚠ Ces entrées autorisent en fait toute commande (arguments libres) : {}',
+        '⚠ Tyto položky ve skutečnosti povolují jakýkoli příkaz (argumenty jsou volné): {}',
+        '⚠ Te wpisy w praktyce pozwalają na każde polecenie (argumenty są dowolne): {}',
+        '⚠ Estas entradas permitem na prática qualquer comando (argumentos livres): {}',
+        '⚠ Queste voci consentono di fatto qualsiasi comando (argomenti liberi): {}',
+        '⚠ Эти записи фактически разрешают любую команду (аргументы свободны): {}',
+        '⚠ Ці записи фактично дозволяють будь-яку команду (аргументи вільні): {}',
+        '⚠ Estas entradas permiten en la práctica cualquier comando (argumentos libres): {}',
+    ),
+    'prp_admin_run_cmd_empty_info': (
+        'Liste leer: Es ist kein Befehl erlaubt. \'*\' erlaubt alle.',
+        'List empty: no command is allowed. \'*\' allows all.',
+        'Lijst leeg: geen enkel commando toegestaan. \'*\' staat alles toe.',
+        'Liste vide : aucune commande n\'est autorisée. \'*\' autorise tout.',
+        'Seznam prázdný: není povolen žádný příkaz. \'*\' povolí vše.',
+        'Lista pusta: żadne polecenie nie jest dozwolone. \'*\' pozwala na wszystko.',
+        'Lista vazia: nenhum comando é permitido. \'*\' permite todos.',
+        'Lista vuota: nessun comando è consentito. \'*\' li consente tutti.',
+        'Список пуст: ни одна команда не разрешена. \'*\' разрешает все.',
+        'Список порожній: жодна команда не дозволена. \'*\' дозволяє всі.',
+        'Lista vacía: no se permite ningún comando. \'*\' permite todos.',
+    ),
     'prp_admin_run_cmd_hint': (
-        'Achtung: Ein eingeloggter PRP-Admin kann damit Programme auf diesem Rechner starten. '
-        'Rufzeichen sind auf Funk fälschbar. Nur mit Whitelist verwenden.',
-        'Warning: a logged-in PRP admin can start programs on this computer. '
-        'Callsigns can be spoofed on air. Use with a whitelist only.',
-        'Let op: een ingelogde PRP-admin kan hiermee programma\'s op deze computer starten. '
-        'Roepnamen kunnen via de radio worden vervalst. Alleen met een whitelist gebruiken.',
-        'Attention : un admin PRP connecté peut lancer des programmes sur cet ordinateur. '
-        'Les indicatifs peuvent être usurpés sur l\'air. À utiliser uniquement avec une liste blanche.',
-        'Pozor: přihlášený PRP admin může spouštět programy na tomto počítači. '
-        'Volací znaky lze na pásmu podvrhnout. Používejte pouze s whitelistem.',
-        'Uwaga: zalogowany admin PRP może uruchamiać programy na tym komputerze. '
-        'Znaki wywoławcze można sfałszować w eterze. Używaj tylko z białą listą.',
-        'Atenção: um admin PRP autenticado pode iniciar programas neste computador. '
-        'Indicativos podem ser falsificados no ar. Use apenas com uma lista branca.',
-        'Attenzione: un admin PRP autenticato può avviare programmi su questo computer. '
-        'I nominativi possono essere falsificati via radio. Usare solo con una whitelist.',
-        'Внимание: вошедший PRP-админ может запускать программы на этом компьютере. '
-        'Позывные в эфире можно подделать. Используйте только с белым списком.',
-        'Увага: PRP-адмін, що увійшов, може запускати програми на цьому комп\'ютері. '
-        'Позивні в ефірі можна підробити. Використовуйте лише з білим списком.',
-        'Atención: un admin PRP autenticado puede iniciar programas en este ordenador. '
-        'Los indicativos pueden falsificarse en el aire. Úselo solo con una lista blanca.',
+        'Achtung: Ein eingeloggter PRP-Admin kann damit Programme auf diesem Rechner starten. Rufzeichen sind auf '
+        'Funk fälschbar. Befehle laufen nur nach Anmeldung und mit signierter Anfrage (ab PoPT 2.127.15). Ein Name '
+        'ohne Pfad gilt nur ohne Pfad, ein Pfad nur genau so. Shells, Interpreter und Werkzeuge wie python3, sh, '
+        'env, find oder awk geben faktisch jeden Befehl frei.',
+        'Warning: a logged-in PRP admin can start programs on this computer. Callsigns can be spoofed on air. '
+        'Commands only run after login and with a signed request (PoPT 2.127.15 or later). A name without a path '
+        'only matches without a path, a path only exactly. Shells, interpreters and tools such as python3, sh, env, '
+        'find or awk effectively allow any command.',
+        'Let op: een ingelogde PRP-admin kan hiermee programma\'s op deze computer starten. Roepnamen kunnen via '
+        'de radio worden vervalst. Commando\'s lopen alleen na inloggen en met een ondertekend verzoek (vanaf PoPT '
+        '2.127.15). Een naam zonder pad geldt alleen zonder pad, een pad alleen precies zo. Shells, interpreters '
+        'en hulpmiddelen zoals python3, sh, env, find of awk staan in feite elk commando toe.',
+        'Attention : un admin PRP connecté peut lancer des programmes sur cet ordinateur. Les indicatifs peuvent '
+        'être usurpés sur l\'air. Les commandes ne s\'exécutent qu\'après connexion et avec une requête signée '
+        '(PoPT 2.127.15 ou plus). Un nom sans chemin ne vaut que sans chemin, un chemin seulement tel quel. Les '
+        'shells, interpréteurs et outils comme python3, sh, env, find ou awk autorisent en fait toute commande.',
+        'Pozor: přihlášený PRP admin může spouštět programy na tomto počítači. Volací znaky lze na pásmu podvrhnout. '
+        'Příkazy běží jen po přihlášení a s podepsaným požadavkem (od PoPT 2.127.15). Název bez cesty platí jen bez '
+        'cesty, cesta jen přesně. Shelly, interprety a nástroje jako python3, sh, env, find nebo awk ve skutečnosti '
+        'povolují jakýkoli příkaz.',
+        'Uwaga: zalogowany admin PRP może uruchamiać programy na tym komputerze. Znaki wywoławcze można sfałszować '
+        'w eterze. Polecenia działają tylko po zalogowaniu i z podpisanym żądaniem (od PoPT 2.127.15). Nazwa bez '
+        'ścieżki obowiązuje tylko bez ścieżki, ścieżka tylko dokładnie. Powłoki, interpretery i narzędzia jak '
+        'python3, sh, env, find czy awk w praktyce pozwalają na każde polecenie.',
+        'Atenção: um admin PRP autenticado pode iniciar programas neste computador. Indicativos podem ser '
+        'falsificados no ar. Os comandos só correm após o login e com pedido assinado (a partir do PoPT 2.127.15). '
+        'Um nome sem caminho só vale sem caminho, um caminho só exatamente assim. Shells, interpretadores e '
+        'ferramentas como python3, sh, env, find ou awk permitem na prática qualquer comando.',
+        'Attenzione: un admin PRP autenticato può avviare programmi su questo computer. I nominativi possono essere '
+        'falsificati via radio. I comandi vengono eseguiti solo dopo il login e con richiesta firmata (da PoPT '
+        '2.127.15). Un nome senza percorso vale solo senza percorso, un percorso solo esattamente così. Shell, '
+        'interpreti e strumenti come python3, sh, env, find o awk consentono di fatto qualsiasi comando.',
+        'Внимание: вошедший PRP-админ может запускать программы на этом компьютере. Позывные в эфире можно '
+        'подделать. Команды выполняются только после входа и с подписанным запросом (с PoPT 2.127.15). Имя без '
+        'пути действует только без пути, путь — только точно. Оболочки, интерпретаторы и утилиты вроде python3, '
+        'sh, env, find или awk фактически разрешают любую команду.',
+        'Увага: PRP-адмін, що увійшов, може запускати програми на цьому комп\'ютері. Позивні в ефірі можна '
+        'підробити. Команди виконуються лише після входу та з підписаним запитом (з PoPT 2.127.15). Ім\'я без '
+        'шляху діє лише без шляху, шлях — лише точно. Оболонки, інтерпретатори та утиліти як python3, sh, env, '
+        'find чи awk фактично дозволяють будь-яку команду.',
+        'Atención: un admin PRP autenticado puede iniciar programas en este ordenador. Los indicativos pueden '
+        'falsificarse en el aire. Los comandos solo se ejecutan tras el inicio de sesión y con petición firmada '
+        '(desde PoPT 2.127.15). Un nombre sin ruta solo vale sin ruta, una ruta solo exactamente así. Shells, '
+        'intérpretes y herramientas como python3, sh, env, find o awk permiten en la práctica cualquier comando.',
+    ),
+    'prp_admin_run_cmd_args_hint': (
+        'Die Argumente sind frei. Ein Eintrag in Anführungszeichen wie "df -h" erlaubt nur genau diese Befehlszeile. '
+        'Die Freigabe lässt sich nur hier ändern, nicht per Fernwartung.',
+        'Arguments are free. An entry in double quotes such as "df -h" allows exactly this command line only. '
+        'This can only be changed here, not by remote admin.',
+        'Argumenten zijn vrij. Een item tussen aanhalingstekens zoals "df -h" staat alleen precies deze opdrachtregel toe. '
+        'Dit kan alleen hier worden gewijzigd, niet via beheer op afstand.',
+        'Les arguments sont libres. Une entrée entre guillemets comme "df -h" n\'autorise que cette ligne de commande exacte. '
+        'Modifiable uniquement ici, pas par administration à distance.',
+        'Argumenty jsou volné. Položka v uvozovkách jako "df -h" povolí jen přesně tento příkazový řádek. '
+        'Lze změnit jen zde, ne vzdálenou správou.',
+        'Argumenty są dowolne. Wpis w cudzysłowie, np. "df -h", zezwala tylko na dokładnie tę linię poleceń. '
+        'Można to zmienić tylko tutaj, nie zdalnie.',
+        'Os argumentos são livres. Uma entrada entre aspas como "df -h" permite apenas exatamente esta linha de comando. '
+        'Só pode ser alterado aqui, não por administração remota.',
+        'Gli argomenti sono liberi. Una voce tra virgolette come "df -h" consente solo esattamente questa riga di comando. '
+        'Modificabile solo qui, non da amministrazione remota.',
+        'Аргументы свободны. Запись в кавычках, например "df -h", разрешает только именно эту командную строку. '
+        'Изменить можно только здесь, не удалённо.',
+        'Аргументи довільні. Запис у лапках, наприклад "df -h", дозволяє лише саме цей командний рядок. '
+        'Змінити можна лише тут, не віддалено.',
+        'Los argumentos son libres. Una entrada entre comillas como "df -h" solo permite exactamente esta línea de comandos. '
+        'Solo se puede cambiar aquí, no por administración remota.',
     ),
     'prp_admin_run_cmd_whitelist': (
-        'Erlaubte Befehle (Leerzeichen-getrennt, leer = alle):',
-        'Allowed commands (space separated, empty = all):',
-        'Toegestane opdrachten (gescheiden door spaties, leeg = alle):',
-        'Commandes autorisées (séparées par des espaces, vide = toutes) :',
-        'Povolené příkazy (oddělené mezerou, prázdné = všechny):',
-        'Dozwolone polecenia (oddzielone spacją, puste = wszystkie):',
-        'Comandos permitidos (separados por espaço, vazio = todos):',
-        'Comandi consentiti (separati da spazi, vuoto = tutti):',
-        'Разрешённые команды (через пробел, пусто = все):',
-        'Дозволені команди (через пробіл, порожньо = всі):',
-        'Comandos permitidos (separados por espacios, vacío = todos):',
+        'Erlaubte Befehle (Leerzeichen-getrennt, leer = keiner, * = alle):',
+        'Allowed commands (space separated, empty = none, * = all):',
+        'Toegestane opdrachten (gescheiden door spaties, leeg = geen, * = alle):',
+        'Commandes autorisées (séparées par des espaces, vide = aucune, * = toutes) :',
+        'Povolené příkazy (oddělené mezerou, prázdné = žádný, * = všechny):',
+        'Dozwolone polecenia (oddzielone spacją, puste = żadne, * = wszystkie):',
+        'Comandos permitidos (separados por espaço, vazio = nenhum, * = todos):',
+        'Comandi consentiti (separati da spazi, vuoto = nessuno, * = tutti):',
+        'Разрешённые команды (через пробел, пусто = никакие, * = все):',
+        'Дозволені команди (через пробіл, порожньо = жодної, * = всі):',
+        'Comandos permitidos (separados por espacios, vacío = ninguno, * = todos):',
     ),
 }
 
@@ -176,6 +248,14 @@ STR_TABLE_PRP.update({
     'prpa_job_cfg_list':       _L('Konfigurationsbereiche abrufen', 'Load configuration sections'),
     'prpa_job_cfg_get':        _L('Konfiguration {} abrufen', 'Load configuration {}'),
     'prpa_job_cfg_set':        _L('{} setzen', 'Set {}'),
+    # P2: answer of the station to SET_CONFIG ('apply')
+    'prpa_set_live':           _L('{}: übernommen, wirkt sofort', '{}: stored, effective now'),
+    'prpa_set_new_conn':       _L('{}: gespeichert, gilt für neue Verbindungen',
+                                  '{}: stored, applies to new connections'),
+    'prpa_set_restart':        _L('{}: gespeichert, wirkt erst nach Neustart der Gegenstation',
+                                  '{}: stored, effective after a restart of the remote station'),
+    'prpa_set_gui_restart':    _L('{}: gespeichert, Teile erst nach Neustart der GUI drüben',
+                                  '{}: stored, parts only after a restart of the remote GUI'),
     'prpa_job_udb_list':       _L('Benutzerliste abrufen', 'Load user list'),
     'prpa_job_udb_get':        _L('Benutzer {} abrufen', 'Load user {}'),
     'prpa_job_udb_set':        _L('Benutzer {} ändern', 'Change user {}'),
@@ -568,6 +648,34 @@ _TR_PRPA = {
                          'Загрузить конфигурацию {}', 'Завантажити конфігурацію {}', 'Cargar configuración {}'),
     'prpa_job_cfg_set': ('{} instellen', 'Définir {}', 'Nastavit {}', 'Ustaw {}', 'Definir {}', 'Imposta {}',
                          'Установить {}', 'Встановити {}', 'Establecer {}'),
+    'prpa_set_live': ('{}: opgeslagen, werkt direct', '{} : enregistré, effectif immédiatement',
+                      '{}: uloženo, platí ihned', '{}: zapisano, działa od razu', '{}: guardado, efetivo já',
+                      '{}: salvato, attivo subito', '{}: сохранено, действует сразу',
+                      '{}: збережено, діє одразу', '{}: guardado, efectivo ya'),
+    'prpa_set_new_conn': ('{}: opgeslagen, geldt voor nieuwe verbindingen',
+                          '{} : enregistré, valable pour les nouvelles connexions',
+                          '{}: uloženo, platí pro nová spojení', '{}: zapisano, dotyczy nowych połączeń',
+                          '{}: guardado, vale para novas ligações', '{}: salvato, vale per le nuove connessioni',
+                          '{}: сохранено, для новых соединений', '{}: збережено, для нових з\'єднань',
+                          '{}: guardado, vale para conexiones nuevas'),
+    'prpa_set_restart': ('{}: opgeslagen, werkt pas na herstart van het tegenstation',
+                         '{} : enregistré, effectif après redémarrage de la station distante',
+                         '{}: uloženo, platí až po restartu protistanice',
+                         '{}: zapisano, działa dopiero po restarcie stacji zdalnej',
+                         '{}: guardado, efetivo após reiniciar a estação remota',
+                         '{}: salvato, attivo dopo il riavvio della stazione remota',
+                         '{}: сохранено, действует после перезапуска удалённой станции',
+                         '{}: збережено, діє після перезапуску віддаленої станції',
+                         '{}: guardado, efectivo tras reiniciar la estación remota'),
+    'prpa_set_gui_restart': ('{}: opgeslagen, deels pas na herstart van de GUI daar',
+                             '{} : enregistré, en partie après redémarrage de l\'interface distante',
+                             '{}: uloženo, částečně až po restartu GUI protistanice',
+                             '{}: zapisano, częściowo dopiero po restarcie GUI zdalnej stacji',
+                             '{}: guardado, em parte após reiniciar a GUI remota',
+                             '{}: salvato, in parte dopo il riavvio della GUI remota',
+                             '{}: сохранено, частично после перезапуска GUI удалённой станции',
+                             '{}: збережено, частково після перезапуску GUI віддаленої станції',
+                             '{}: guardado, en parte tras reiniciar la GUI remota'),
     'prpa_job_udb_list': ('Gebruikerslijst ophalen', 'Charger la liste des utilisateurs', 'Načíst seznam uživatelů',
                           'Pobierz listę użytkowników', 'Carregar lista de utilizadores', 'Carica elenco utenti',
                           'Загрузить список пользователей', 'Завантажити список користувачів',
@@ -1780,6 +1888,244 @@ _P3A.update({
                         'CLI-ESC activado'),
 })
 for _key, _all in _P3A.items():
+    STR_TABLE_PRP[_key] = _L(*_all[:2])
+    _TR_PRPA[_key] = _all[2:]
+
+# Externe Programme (P-11, Tab "Externe Programme"): DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ES
+_EXT = {
+    'prpa_tab_extproc': ('Programme', 'Programs', 'Programma\'s', 'Programmes', 'Programy', 'Programy',
+                         'Programas', 'Programmi', 'Программы', 'Програми', 'Programas'),
+    'prpa_ext_title': ('Externe Programme', 'External programs', 'Externe programma\'s', 'Programmes externes',
+                       'Externí programy', 'Programy zewnętrzne', 'Programas externos', 'Programmi esterni',
+                       'Внешние программы', 'Зовнішні програми', 'Programas externos'),
+    'prpa_ext_intro': (
+        'Programme, die PoPT auf der Station startet und überwacht (z. B. Dire Wolf). Du kannst sie starten, '
+        'stoppen und neu starten; Pfade und Einstellungen sind aus der Ferne weder sichtbar noch änderbar.',
+        'Programs that PoPT starts and watches on the station (e.g. Dire Wolf). You can start, stop and '
+        'restart them; paths and settings can neither be seen nor changed from remote.',
+        'Programma\'s die PoPT op het station start en bewaakt (bijv. Dire Wolf). Je kunt ze starten, stoppen '
+        'en herstarten; paden en instellingen zijn op afstand niet zichtbaar en niet te wijzigen.',
+        'Programmes que PoPT lance et surveille sur la station (p. ex. Dire Wolf). Tu peux les démarrer, les '
+        'arrêter et les redémarrer ; chemins et réglages ne sont ni visibles ni modifiables à distance.',
+        'Programy, které PoPT na stanici spouští a hlídá (např. Dire Wolf). Můžeš je spustit, zastavit a '
+        'restartovat; cesty a nastavení nejsou na dálku vidět ani měnit.',
+        'Programy, które PoPT uruchamia i nadzoruje na stacji (np. Dire Wolf). Możesz je uruchomić, zatrzymać '
+        'i uruchomić ponownie; ścieżek i ustawień nie widać ani nie można zmienić zdalnie.',
+        'Programas que o PoPT inicia e vigia na estação (p. ex. Dire Wolf). Podes iniciá-los, pará-los e '
+        'reiniciá-los; caminhos e definições não são visíveis nem alteráveis à distância.',
+        'Programmi che PoPT avvia e sorveglia sulla stazione (es. Dire Wolf). Puoi avviarli, fermarli e '
+        'riavviarli; percorsi e impostazioni non sono visibili né modificabili da remoto.',
+        'Программы, которые PoPT запускает и контролирует на станции (например, Dire Wolf). Их можно '
+        'запустить, остановить и перезапустить; пути и настройки удалённо не видны и не меняются.',
+        'Програми, які PoPT запускає та контролює на станції (наприклад, Dire Wolf). Їх можна запустити, '
+        'зупинити й перезапустити; шляхи та налаштування віддалено не видно й не змінити.',
+        'Programas que PoPT inicia y vigila en la estación (p. ej. Dire Wolf). Puedes iniciarlos, pararlos y '
+        'reiniciarlos; rutas y ajustes no se ven ni se cambian a distancia.'),
+    'prpa_ext_start': ('Starten', 'Start', 'Starten', 'Démarrer', 'Spustit', 'Uruchom', 'Iniciar', 'Avvia',
+                       'Запустить', 'Запустити', 'Iniciar'),
+    'prpa_ext_stop': ('Stoppen', 'Stop', 'Stoppen', 'Arrêter', 'Zastavit', 'Zatrzymaj', 'Parar', 'Ferma',
+                      'Остановить', 'Зупинити', 'Parar'),
+    'prpa_ext_restart': ('Neu starten', 'Restart', 'Herstarten', 'Redémarrer', 'Restartovat',
+                         'Uruchom ponownie', 'Reiniciar', 'Riavvia', 'Перезапустить', 'Перезапустити',
+                         'Reiniciar'),
+    'prpa_ext_start_txt': ('Startet {} auf der Station.', 'Starts {} on the station.',
+                           'Start {} op het station.', 'Démarre {} sur la station.', 'Spustí {} na stanici.',
+                           'Uruchamia {} na stacji.', 'Inicia {} na estação.', 'Avvia {} sulla stazione.',
+                           'Запускает {} на станции.', 'Запускає {} на станції.', 'Inicia {} en la estación.'),
+    'prpa_ext_stop_txt': (
+        'Stoppt {} auf der Station. Ports, die das Programm nutzen (z. B. als Modem), sind ohne Funk, '
+        'bis es wieder läuft.',
+        'Stops {} on the station. Ports that use the program (e.g. as a modem) are off the air until it '
+        'runs again.',
+        'Stopt {} op het station. Poorten die het programma gebruiken (bijv. als modem) zijn uit de lucht tot '
+        'het weer draait.',
+        'Arrête {} sur la station. Les ports qui utilisent le programme (p. ex. comme modem) sont hors '
+        'antenne jusqu\'à ce qu\'il tourne à nouveau.',
+        'Zastaví {} na stanici. Porty, které program používají (např. jako modem), jsou bez vysílání, '
+        'dokud znovu neběží.',
+        'Zatrzymuje {} na stacji. Porty używające programu (np. jako modemu) są bez łączności radiowej, '
+        'dopóki znów nie działa.',
+        'Para {} na estação. As portas que usam o programa (p. ex. como modem) ficam sem rádio até ele '
+        'voltar a correr.',
+        'Ferma {} sulla stazione. Le porte che usano il programma (es. come modem) restano senza radio '
+        'finché non riparte.',
+        'Останавливает {} на станции. Порты, использующие программу (например, как модем), остаются без '
+        'эфира, пока она снова не заработает.',
+        'Зупиняє {} на станції. Порти, що використовують програму (наприклад, як модем), лишаються без '
+        'ефіру, доки вона знову не запрацює.',
+        'Para {} en la estación. Los puertos que usan el programa (p. ej. como módem) quedan sin radio '
+        'hasta que vuelva a funcionar.'),
+    'prpa_ext_restart_txt': (
+        'Startet {} auf der Station neu. Ports, die das Programm nutzen, sind kurz ohne Funk.',
+        'Restarts {} on the station. Ports that use the program are briefly off the air.',
+        'Herstart {} op het station. Poorten die het programma gebruiken zijn even uit de lucht.',
+        'Redémarre {} sur la station. Les ports qui utilisent le programme sont brièvement hors antenne.',
+        'Restartuje {} na stanici. Porty, které program používají, jsou krátce bez vysílání.',
+        'Uruchamia ponownie {} na stacji. Porty używające programu są na chwilę bez łączności radiowej.',
+        'Reinicia {} na estação. As portas que usam o programa ficam brevemente sem rádio.',
+        'Riavvia {} sulla stazione. Le porte che usano il programma restano brevemente senza radio.',
+        'Перезапускает {} на станции. Порты, использующие программу, ненадолго остаются без эфира.',
+        'Перезапускає {} на станції. Порти, що використовують програму, ненадовго лишаються без ефіру.',
+        'Reinicia {} en la estación. Los puertos que usan el programa quedan brevemente sin radio.'),
+    'prpa_ext_col_name': ('Name', 'Name', 'Naam', 'Nom', 'Název', 'Nazwa', 'Nome', 'Nome', 'Имя', 'Назва',
+                          'Nombre'),
+    'prpa_ext_col_state': ('Zustand', 'State', 'Toestand', 'État', 'Stav', 'Stan', 'Estado', 'Stato',
+                           'Состояние', 'Стан', 'Estado'),
+    'prpa_ext_col_pid': ('PID', 'PID', 'PID', 'PID', 'PID', 'PID', 'PID', 'PID', 'PID', 'PID', 'PID'),
+    'prpa_ext_col_uptime': ('Läuft seit', 'Up for', 'Draait', 'Actif depuis', 'Běží', 'Działa', 'Ativo há',
+                            'Attivo da', 'Работает', 'Працює', 'Activo'),
+    'prpa_ext_col_restarts': ('Neustarts', 'Restarts', 'Herstarts', 'Redémarrages', 'Restarty', 'Restarty',
+                              'Reinícios', 'Riavvii', 'Перезапуски', 'Перезапуски', 'Reinicios'),
+    'prpa_ext_col_ready': ('Bereit', 'Ready', 'Gereed', 'Prêt', 'Připraven', 'Gotowy', 'Pronto', 'Pronto',
+                           'Готов', 'Готовий', 'Listo'),
+    'prpa_ext_st_stopped': ('gestoppt', 'stopped', 'gestopt', 'arrêté', 'zastaven', 'zatrzymany', 'parado',
+                            'fermo', 'остановлена', 'зупинена', 'parado'),
+    'prpa_ext_st_starting': ('startet', 'starting', 'start', 'démarre', 'spouští se', 'uruchamia się',
+                             'a iniciar', 'in avvio', 'запускается', 'запускається', 'iniciando'),
+    'prpa_ext_st_running': ('läuft', 'running', 'draait', 'actif', 'běží', 'działa', 'a correr', 'attivo',
+                            'работает', 'працює', 'en marcha'),
+    'prpa_ext_st_stopping': ('stoppt', 'stopping', 'stopt', 'arrêt en cours', 'zastavuje se',
+                             'zatrzymuje się', 'a parar', 'in arresto', 'останавливается', 'зупиняється',
+                             'parando'),
+    'prpa_ext_st_exited': ('beendet', 'exited', 'beëindigd', 'terminé', 'ukončen', 'zakończony', 'terminado',
+                           'terminato', 'завершена', 'завершена', 'terminado'),
+    'prpa_ext_st_crashed': ('abgestürzt', 'crashed', 'gecrasht', 'planté', 'spadl', 'awaria', 'falhou',
+                            'andato in crash', 'аварийно завершена', 'аварійно завершена', 'caído'),
+    'prpa_ext_st_given_up': ('aufgegeben', 'given up', 'opgegeven', 'abandonné', 'vzdáno', 'porzucony',
+                             'desistiu', 'abbandonato', 'попытки прекращены', 'спроби припинено',
+                             'abandonado'),
+    'prpa_ext_st_foreign': ('fremde Instanz', 'foreign instance', 'vreemde instantie', 'instance étrangère',
+                            'cizí instance', 'obca instancja', 'instância alheia', 'istanza estranea',
+                            'чужой экземпляр', 'чужий екземпляр', 'instancia ajena'),
+    'prpa_ext_st_failed': ('Fehler', 'failed', 'fout', 'échec', 'chyba', 'błąd', 'falha', 'errore', 'ошибка',
+                           'помилка', 'fallo'),
+    'prpa_ext_busy': ('Eine Aktion läuft noch – mit „Aktualisieren“ das Ergebnis abrufen.',
+                      'An action is still running – fetch the result with “Refresh”.',
+                      'Er loopt nog een actie – haal het resultaat op met „Vernieuwen”.',
+                      'Une action est encore en cours – récupère le résultat avec « Actualiser ».',
+                      'Akce ještě probíhá – výsledek získáš tlačítkem „Obnovit“.',
+                      'Akcja jeszcze trwa – wynik pobierzesz przyciskiem „Odśwież”.',
+                      'Ainda há uma ação em curso – obtém o resultado com «Atualizar».',
+                      'Un\'azione è ancora in corso – recupera il risultato con «Aggiorna».',
+                      'Действие ещё выполняется – результат получишь кнопкой «Обновить».',
+                      'Дія ще триває – результат отримаєш кнопкою «Оновити».',
+                      'Todavía hay una acción en curso – obtén el resultado con «Actualizar».'),
+    'prpa_ext_next_restart': ('Nächster Neustart in {}', 'Next restart in {}', 'Volgende herstart over {}',
+                              'Prochain redémarrage dans {}', 'Další restart za {}',
+                              'Następny restart za {}', 'Próximo reinício em {}', 'Prossimo riavvio tra {}',
+                              'Следующий перезапуск через {}', 'Наступний перезапуск через {}',
+                              'Próximo reinicio en {}'),
+    'prpa_ext_leftover': ('Alte Instanz läuft noch (PID {}); beenden nur vor Ort.',
+                          'Old instance still running (PID {}); end it locally only.',
+                          'Oude instantie draait nog (PID {}); alleen ter plaatse beëindigen.',
+                          'Ancienne instance encore active (PID {}) ; à arrêter seulement sur place.',
+                          'Stará instance ještě běží (PID {}); ukončit jen na místě.',
+                          'Stara instancja wciąż działa (PID {}); zakończyć tylko na miejscu.',
+                          'Instância antiga ainda ativa (PID {}); terminar só no local.',
+                          'Vecchia istanza ancora attiva (PID {}); terminarla solo sul posto.',
+                          'Старый экземпляр ещё работает (PID {}); завершить только на месте.',
+                          'Старий екземпляр ще працює (PID {}); завершити лише на місці.',
+                          'Instancia antigua aún activa (PID {}); terminarla solo en el lugar.'),
+    'prpa_ext_error': ('Letzter Fehler: {}', 'Last error: {}', 'Laatste fout: {}', 'Dernière erreur : {}',
+                       'Poslední chyba: {}', 'Ostatni błąd: {}', 'Último erro: {}', 'Ultimo errore: {}',
+                       'Последняя ошибка: {}', 'Остання помилка: {}', 'Último error: {}'),
+    'prpa_ext_rc': ('Rückgabewert {}', 'Exit code {}', 'Afsluitcode {}', 'Code de sortie {}',
+                    'Návratový kód {}', 'Kod wyjścia {}', 'Código de saída {}', 'Codice di uscita {}',
+                    'Код возврата {}', 'Код повернення {}', 'Código de salida {}'),
+    'prpa_ext_none': ('Auf der Station sind keine externen Programme eingerichtet.',
+                      'No external programs are set up on the station.',
+                      'Op het station zijn geen externe programma\'s ingesteld.',
+                      'Aucun programme externe n\'est configuré sur la station.',
+                      'Na stanici nejsou nastaveny žádné externí programy.',
+                      'Na stacji nie skonfigurowano programów zewnętrznych.',
+                      'Não há programas externos configurados na estação.',
+                      'Sulla stazione non sono configurati programmi esterni.',
+                      'На станции не настроены внешние программы.',
+                      'На станції не налаштовано зовнішніх програм.',
+                      'No hay programas externos configurados en la estación.'),
+    'prpa_ext_none_mgr': ('Diese Station verwaltet keine externen Programme.',
+                          'This station does not manage external programs.',
+                          'Dit station beheert geen externe programma\'s.',
+                          'Cette station ne gère pas de programmes externes.',
+                          'Tato stanice nespravuje externí programy.',
+                          'Ta stacja nie zarządza programami zewnętrznymi.',
+                          'Esta estação não gere programas externos.',
+                          'Questa stazione non gestisce programmi esterni.',
+                          'Эта станция не управляет внешними программами.',
+                          'Ця станція не керує зовнішніми програмами.',
+                          'Esta estación no gestiona programas externos.'),
+    'prpa_ext_job_list': ('Externe Programme', 'External programs', 'Externe programma\'s',
+                          'Programmes externes', 'Externí programy', 'Programy zewnętrzne',
+                          'Programas externos', 'Programmi esterni', 'Внешние программы', 'Зовнішні програми',
+                          'Programas externos'),
+    'prpa_ext_sent': ('{}: angestoßen. Ergebnis mit „Aktualisieren“ abrufen.',
+                      '{}: triggered. Fetch the result with “Refresh”.',
+                      '{}: gestart. Haal het resultaat op met „Vernieuwen”.',
+                      '{} : lancé. Récupère le résultat avec « Actualiser ».',
+                      '{}: spuštěno. Výsledek získáš tlačítkem „Obnovit“.',
+                      '{}: zlecono. Wynik pobierzesz przyciskiem „Odśwież”.',
+                      '{}: pedido enviado. Obtém o resultado com «Atualizar».',
+                      '{}: avviato. Recupera il risultato con «Aggiorna».',
+                      '{}: запущено. Результат получишь кнопкой «Обновить».',
+                      '{}: запущено. Результат отримаєш кнопкою «Оновити».',
+                      '{}: lanzado. Obtén el resultado con «Actualizar».'),
+    'prpa_ext_r_unknown': ('Programm auf der Station nicht (mehr) vorhanden.',
+                           'Program not (or no longer) present on the station.',
+                           'Programma niet (meer) aanwezig op het station.',
+                           'Programme absent (ou plus présent) sur la station.',
+                           'Program na stanici není (už) k dispozici.',
+                           'Programu nie ma (już) na stacji.',
+                           'Programa não existe (ou já não existe) na estação.',
+                           'Programma non (più) presente sulla stazione.',
+                           'Программы на станции нет (больше нет).',
+                           'Програми на станції немає (вже немає).',
+                           'El programa no existe (o ya no existe) en la estación.'),
+    'prpa_ext_r_busy': ('Für dieses Programm läuft noch eine Aktion.',
+                        'An action for this program is still running.',
+                        'Voor dit programma loopt nog een actie.',
+                        'Une action est encore en cours pour ce programme.',
+                        'Pro tento program ještě probíhá akce.',
+                        'Dla tego programu trwa jeszcze akcja.',
+                        'Ainda há uma ação em curso para este programa.',
+                        'Per questo programma è ancora in corso un\'azione.',
+                        'Для этой программы ещё выполняется действие.',
+                        'Для цієї програми ще триває дія.',
+                        'Todavía hay una acción en curso para este programa.'),
+    'prpa_ext_r_unavailable': ('Diese Station verwaltet keine externen Programme.',
+                               'This station does not manage external programs.',
+                               'Dit station beheert geen externe programma\'s.',
+                               'Cette station ne gère pas de programmes externes.',
+                               'Tato stanice nespravuje externí programy.',
+                               'Ta stacja nie zarządza programami zewnętrznymi.',
+                               'Esta estação não gere programas externos.',
+                               'Questa stazione non gestisce programmi esterni.',
+                               'Эта станция не управляет внешними программами.',
+                               'Ця станція не керує зовнішніми програмами.',
+                               'Esta estación no gestiona programas externos.'),
+    'prpa_ext_r_failed': ('Die Station konnte die Aktion nicht starten (siehe ihr Log).',
+                          'The station could not start the action (see its log).',
+                          'Het station kon de actie niet starten (zie zijn log).',
+                          'La station n\'a pas pu lancer l\'action (voir son journal).',
+                          'Stanice nemohla akci spustit (viz její log).',
+                          'Stacja nie mogła uruchomić akcji (zobacz jej log).',
+                          'A estação não conseguiu iniciar a ação (ver o registo dela).',
+                          'La stazione non ha potuto avviare l\'azione (vedi il suo log).',
+                          'Станция не смогла запустить действие (см. её журнал).',
+                          'Станція не змогла запустити дію (див. її журнал).',
+                          'La estación no pudo iniciar la acción (ver su registro).'),
+    'prpa_ext_r_old': ('Die Station kennt diese Funktion noch nicht (ältere PoPT-Version).',
+                       'The station does not know this function yet (older PoPT version).',
+                       'Het station kent deze functie nog niet (oudere PoPT-versie).',
+                       'La station ne connaît pas encore cette fonction (version PoPT plus ancienne).',
+                       'Stanice tuto funkci ještě nezná (starší verze PoPT).',
+                       'Stacja nie zna jeszcze tej funkcji (starsza wersja PoPT).',
+                       'A estação ainda não conhece esta função (versão PoPT mais antiga).',
+                       'La stazione non conosce ancora questa funzione (versione PoPT precedente).',
+                       'Станция ещё не знает эту функцию (старая версия PoPT).',
+                       'Станція ще не знає цієї функції (старіша версія PoPT).',
+                       'La estación aún no conoce esta función (versión PoPT anterior).'),
+}
+for _key, _all in _EXT.items():
     STR_TABLE_PRP[_key] = _L(*_all[:2])
     _TR_PRPA[_key] = _all[2:]
 

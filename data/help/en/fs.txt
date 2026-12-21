@@ -1,0 +1,25 @@
+# PoPT CLI help (fs, en) - lines <= 79 chars, see data/help/README.txt
+@short File area: list and fetch files
+@syntax FS
+@syntax FS <command> [name]
+FS opens the file area of this station (if the sysop enabled it). Prompt
+FS:/dir> - the commands work as in OpenBCM filesurf:
+ DIR [dir]      list files          CD <dir> | .. | /   change directory
+ GET <file>     fetch: DIDADIT if your station announces it, else AutoBIN
+ BGET <file>    AutoBIN (also RPRG)   YGET <file>  YAPP (also RYAPP)
+ DGET <file>    DIDADIT               INFO <file>  size and date
+ NEW [days]     new files (default 7 days)
+ QUIT           leave the file area   //<cmd>      normal CLI command
+FS <command> runs one command without the mode, e.g. FS GET readme.txt
+Start your terminal's receiver (YAPP) before YGET. Files per hour and file
+size are limited by the sysop.
+Upload (only after the SYS login, if the sysop allows it):
+ PUT [name]     send one file (YPUT/WYAPP, BPUT/WPRG, DPUT name the
+                protocol); then start sending within 120 s
+ UPL            own uploads waiting for release
+ UDEL <file>    delete an own upload
+Uploads stay in a quarantine until the sysop releases them with
+RELEASE <call> <file> into the current directory.
+YAPP server (if the sysop allows it): a YAPP terminal can also request a
+file without FS ("Receive Init" with the path from the root, e.g.
+maps/jo40.png). The same limits as for YGET apply.

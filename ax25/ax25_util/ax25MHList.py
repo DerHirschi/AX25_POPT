@@ -11,7 +11,9 @@
                          (list(...)) because the tasker may add entries meanwhile.
 """
 import copy
+import os
 import pickle
+import shutil
 import threading
 import time
 from collections import deque
@@ -30,6 +32,37 @@ DX_HIST_MAX = 500           # DX alarm history entries kept (perma history and m
 DX_NOTIFY_MIN_SEC = 5.0     # flood brake: GUI/tracer are told at most every n s while the alarm is on
 MAX_PORT_ID = MAX_PORTS - 1
 OWN_CALLS_REFRESH_SEC = 60.0
+# EAX.25/DAMA seen on air (PLAN_PROTOKOLL P0; source SSID bits, PE1CHL EXTENDED.txt)
+DAMA_SLAVE_MIN_OBS = 5          # user decision P-13: 'DAMA slave' only as "likely" after >= 5 observations
+DAMA_MASTER_KEEP_S = 24 * 3600  # a station counts as DAMA master this long after its last master frame
+PROTO_KINDS = ('eax', 'dama_master', 'dama_slave')
+# Retention (ROADMAP_CLEANUP 13g, user decision 2026-12-18): the MH no longer grows without limit
+# Defaults; the limits are set in mh_cfg (see MH_LIMITS, cfg/schema/mh.py)
+MH_MAX_ENTRIES = 500            # entries (call per port) over all ports; the longest unheard go first
+MH_MAX_ROUTES_PER_CALL = 20     # all_routes per entry, the oldest go first
+MH_MAX_TO_CALLS_PER_CALL = 50   # to_calls per entry, the destination seen longest ago goes first
+MH_TRIM_EVERY_SEC = 600         # mh_task checks the limit at most this often (and save_mh_data always)
+# mh_cfg key: (default, lowest, highest); values outside are clamped, unreadable ones give the default
+MH_LIMITS = (
+    ('parm_mh_max_entries',   MH_MAX_ENTRIES,           100, 100000),
+    ('parm_mh_max_routes',    MH_MAX_ROUTES_PER_CALL,   5,   1000),
+    ('parm_mh_max_to_calls',  MH_MAX_TO_CALLS_PER_CALL, 5,   1000),
+)
+# Copy of the MH file made once before the first trim (KOORDINATION>CLEANUP-16)
+MH_BACKUP_SUFFIX = '.pre_retention'
+MH_BACKUP_RETRY_SEC = 600       # a failed copy is retried after this time; nothing is trimmed meanwhile
+
+
+def mh_limits(mh_cfg) -> tuple:
+    """ (max entries, max routes per entry, max destinations per entry) from mh_cfg, within MH_LIMITS """
+    ret = []
+    for key, default, lowest, highest in MH_LIMITS:
+        try:
+            value = int((mh_cfg or {}).get(key, default))
+        except (TypeError, ValueError, AttributeError):
+            value = default
+        ret.append(min(max(value, lowest), highest))
+    return tuple(ret)
 
 
 def base_call(call: str) -> str:
@@ -64,6 +97,11 @@ class MyHeard:
     axip_fail  = 0  # Fail Counter
     locator    = ''
     distance   = -1
+    # EAX.25/DAMA (PLAN_PROTOKOLL P0): time of the last frame with the hint, None = never
+    eax_seen          = None    # source SSID bits '01': frame of a modulo-128 connection
+    dama_master_seen  = None    # source SSID bits '10': sent by a DAMA master
+    dama_slave_n      = 0       # frames of this station to a known DAMA master
+    dama_slave_seen   = None
 
     def __init__(self):
         now = datetime.now()
@@ -96,6 +134,19 @@ def get_dx_tx_alarm_his_pack(
         'key': f"{conv_time_for_key(now)}{call_str}",
 
     }
+
+
+def _time_key(value) -> datetime:
+    """ Sort key for last_seen; entries without a readable time are the oldest. """
+    return value if isinstance(value, datetime) else datetime.min
+
+
+def _trim_to_calls(ent, keep: int = MH_MAX_TO_CALLS_PER_CALL):
+    """ to_calls ({destination: {route: time}}) to keep entries: the newest stay. """
+    newest = sorted(ent.to_calls.items(),
+                    key=lambda kv: max((_time_key(t) for t in kv[1].values()), default=datetime.min)
+                    if isinstance(kv[1], dict) else datetime.min)
+    ent.to_calls = dict(newest[-keep:])
 
 
 def _repair_shared_containers(mh_db: dict):
@@ -135,6 +186,10 @@ class MHList:
     _downtime_sec = 0.0
     _ssid_index = None
     _own_bases = (0.0, frozenset())
+    _own_bases_err = False
+    _mh_trim_next = 0.0
+    _mh_lim = (MH_MAX_ENTRIES, MH_MAX_ROUTES_PER_CALL, MH_MAX_TO_CALLS_PER_CALL)
+    _mh_backup_due = 0.0        # 0.0: no backup needed (made, or no old file), else monotonic() of the next try
 
     def __init__(self, popt_handler):
         self._port_handler                  = popt_handler
@@ -164,6 +219,14 @@ class MHList:
         self._ssid_index            = None          # {port_id: {base call: {calls}}}, built lazily
         self._own_bases             = (0.0, frozenset())
         self._load_fm_cfg()
+        self._mh_trim_next          = 0.0           # time.monotonic() of the next periodic trim
+        self._mh_lim                = mh_limits(POPT_CFG.get_CFG_MH())
+        # the backup is due only if the old file exists and no backup was made yet
+        backup = CFG_mh_data_file + MH_BACKUP_SUFFIX
+        self._mh_backup_due         = 0.0 if os.path.exists(backup) or not os.path.exists(CFG_mh_data_file) \
+            else time.monotonic()
+        with self._lock:
+            self.trim_mh()                          # files of older versions may be larger
 
     # ===========================
     @property
@@ -248,6 +311,7 @@ class MHList:
         logger.info('MH: Save MH')
         self._save_to_cfg()
         with self._lock:
+            self.trim_mh()
             tmp_mh = copy.deepcopy(self._MH_db)
         for k in list(tmp_mh.keys()):
             tmp_mh[k] = cleanup_obj_dict(tmp_mh[k])
@@ -360,9 +424,11 @@ class MHList:
         if not bases or now - stamp > OWN_CALLS_REFRESH_SEC:
             try:
                 bases = frozenset(base_call(c) for c in POPT_CFG.get_stat_CFG_keys() if c)
+                self._own_bases_err = False
             except Exception:
                 logger.exception('MH: own station calls not readable')
                 bases = frozenset()
+                self._own_bases_err = True
             self._own_bases = (now, bases)
         return bases
 
@@ -502,10 +568,17 @@ class MHList:
         if getattr(ent, 'first_seen_port', None) is None:
             ent.first_seen_port = org_port_id
         payload_len = ax25_frame.get('payload_len', 0)
+        eax_view = ax25_frame.get('eax')
+        if eax_view:
+            # modulo-128 frame of other stations: 2 control octets, the codec's modulo-8 reading is 1 byte off
+            payload_len = eax_view.get('payload_len', payload_len)
         ent.byte_n   += payload_len
         ent.h_byte_n += len(ax25_frame.get('ax25_raw', b'')) - payload_len
         if ax25_frame.get('ctl_flag', '') == 'REJ':
             ent.rej_n += 1
+        if not digi:
+            # the hints belong to the SENDER of the frame, not to a digi on the way
+            self._proto_hints(port_db, ent, ax25_frame, rx_time)
         # Routes
         ent.route = []  # Last Route
         last_digi = ''
@@ -516,12 +589,17 @@ class MHList:
                 ent.route.append(via_call)
                 last_digi = via_call
 
+        _, max_routes, max_to_calls = self._mh_lim
         if ent.route not in ent.all_routes:
             ent.all_routes.append(list(ent.route))
+            if len(ent.all_routes) > max_routes and self._mh_backup_once():
+                del ent.all_routes[:len(ent.all_routes) - max_routes]
         # TO Calls
         to_c_str = ax25_frame.get('to_call_str', '')
         route_key = ','.join(ent.route)
         ent.to_calls.setdefault(to_c_str, {})[route_key] = rx_time
+        if len(ent.to_calls) > max_to_calls and self._mh_backup_once():
+            _trim_to_calls(ent, max_to_calls)
         ent.last_dest = to_c_str
         # Update AXIP Address
         axip_add = ax25_frame.get('axip_add', ('', 0))
@@ -547,6 +625,225 @@ class MHList:
             USER_DB.set_typ(call_str=digi, add_new=False, typ=CLI_TYP_DIGI)
         elif last_digi:
             self.process_frame(data, last_digi)
+
+    #########################
+    # Retention (ROADMAP_CLEANUP 13g)
+    def mh_trim_task(self):
+        """
+        Periodic limit check; the caller holds self._lock (mh_task after the frames).
+        Changed limits in mh_cfg are taken over at once and trimmed to without waiting for the interval.
+        """
+        now = time.monotonic()
+        limits = mh_limits(POPT_CFG.get_CFG_MH())
+        if limits != self._mh_lim:
+            logger.info(f"MH: limits changed to {limits[0]} entries, {limits[1]} routes, "
+                        f"{limits[2]} destinations")
+            self._mh_lim = limits
+            self._mh_trim_next = 0.0
+        if now < self._mh_trim_next:
+            return 0
+        self._mh_trim_next = now + MH_TRIM_EVERY_SEC
+        return self.trim_mh()
+
+    def _mh_backup_once(self) -> bool:
+        """
+        Before the first trim: copy of the MH file as it is on disk (CFG_mh_data_file + MH_BACKUP_SUFFIX),
+        made once and never overwritten. True if trimming may go on (backup there or not needed).
+        A failed copy blocks trimming and is retried after MH_BACKUP_RETRY_SEC.
+        """
+        due = self._mh_backup_due
+        if not due:
+            return True
+        now = time.monotonic()
+        if now < due:
+            return False
+        src = CFG_mh_data_file
+        dst = src + MH_BACKUP_SUFFIX
+        tmp = dst + '.tmp'
+        try:
+            if not os.path.exists(dst):
+                shutil.copy2(src, tmp)
+                os.replace(tmp, dst)
+                logger.info(f"MH: backup of the MH list before the first trim: {dst}")
+        except FileNotFoundError:
+            pass                                    # no old file: nothing to keep
+        except OSError as e:
+            logger.error(f"MH: backup {dst} failed ({e!r}), MH is not trimmed, next try in "
+                         f"{MH_BACKUP_RETRY_SEC} s")
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            self._mh_backup_due = now + MH_BACKUP_RETRY_SEC
+            return False
+        self._mh_backup_due = 0.0
+        return True
+
+    def _mh_trim_protected(self):
+        """
+        Calls that are never trimmed: own stations (all SSIDs) and calls of the DX alarm list.
+        None if the own calls are not readable (config not ready): then no entry may go.
+        """
+        protected = set(getattr(self, '_dx_alarm_hist', None) or [])
+        own = self._own_base_calls()
+        if self._own_bases_err:
+            return None
+        if own:
+            for port_db in self._MH_db.values():
+                protected.update(c for c in port_db if base_call(c) in own)
+        return protected
+
+    def trim_mh(self, max_entries: int = None) -> int:
+        """
+        Limits the MH to max_entries entries (call per port) over all ports, default from mh_cfg:
+        the entries heard longest ago go first.
+        Never removed: entries with an AXIP address (get_AXIP_fm_DB_MH reads them when the UserDB has
+        none), own stations and calls of the DX alarm list - so the MH can stay above the limit.
+        Also limits routes and destinations of every entry (files of older versions).
+        Before the first cut the MH file is copied once (_mh_backup_once); without that copy nothing is cut.
+        The caller holds self._lock. Returns the number of removed entries.
+        """
+        lim_entries, max_routes, max_to_calls = self._mh_lim
+        if max_entries is None:
+            max_entries = lim_entries
+        total = 0
+        long_ents = []
+        for port_db in self._MH_db.values():
+            total += len(port_db)
+            for ent in port_db.values():
+                if len(getattr(ent, 'all_routes', None) or ()) > max_routes or \
+                        len(getattr(ent, 'to_calls', None) or ()) > max_to_calls:
+                    long_ents.append(ent)
+        over = total - max_entries
+        if (over <= 0 and not long_ents) or not self._mh_backup_once():
+            return 0
+        for ent in long_ents:
+            if len(getattr(ent, 'all_routes', None) or ()) > max_routes:
+                ent.all_routes = list(ent.all_routes[-max_routes:])
+            if len(getattr(ent, 'to_calls', None) or ()) > max_to_calls:
+                _trim_to_calls(ent, max_to_calls)
+        if long_ents:
+            logger.info(f"MH: routes/destinations of {len(long_ents)} entries cut to "
+                        f"{max_routes}/{max_to_calls}")
+        if over <= 0:
+            return 0
+        protected = self._mh_trim_protected()
+        if protected is None:
+            logger.warning(f"MH: {total} entries over the limit {max_entries}, not trimmed: own calls unknown")
+            return 0
+        candidates = []
+        for port_id, port_db in self._MH_db.items():
+            for call, ent in port_db.items():
+                axip = getattr(ent, 'axip_add', None)
+                if call in protected or (axip and axip[0]):
+                    continue
+                candidates.append((_time_key(getattr(ent, 'last_seen', None)), port_id, call))
+        candidates.sort(key=lambda c: c[0])
+        removed = candidates[:over]
+        for _, port_id, call in removed:
+            ent = self._MH_db[port_id].pop(call)
+            short_mh = getattr(self, '_short_MH', None)
+            if short_mh is not None and ent in short_mh:
+                short_mh.remove(ent)
+        if removed:
+            self._ssid_index = None
+        # INFO only when something went: protected entries over the limit would log every interval
+        (logger.info if removed else logger.debug)(
+            f"MH: {total} entries, limit {max_entries}: {len(removed)} heard longest ago removed, "
+            f"{total - len(removed)} left ({over - len(removed)} over the limit are protected)")
+        return len(removed)
+
+    @staticmethod
+    def _is_dama_master(ent, now: datetime) -> bool:
+        seen = getattr(ent, 'dama_master_seen', None)
+        return bool(seen) and (now - seen).total_seconds() < DAMA_MASTER_KEEP_S
+
+    def _proto_hints(self, port_db: dict, ent, ax25_frame: dict, rx_time: datetime):
+        """ EAX/DAMA from the source SSID hints of the codec (conf keys 'eax'/'dama' exist only when the
+        reserved bits are '01' / '10'; '00' and '11' give none). DAMA slave: a station that is not a master
+        itself sends to a station known as master on this port (P-13: shown as likely from 5 frames). """
+        if 'eax' in ax25_frame:
+            ent.eax_seen = rx_time
+        if ax25_frame.get('dama'):
+            ent.dama_master_seen = rx_time
+            return
+        dest = port_db.get(ax25_frame.get('to_call_str', ''))
+        if dest is not None and dest is not ent and self._is_dama_master(dest, rx_time):
+            ent.dama_slave_n = int(getattr(ent, 'dama_slave_n', 0) or 0) + 1
+            ent.dama_slave_seen = rx_time
+
+    @staticmethod
+    def proto_flags(ent, now: datetime = None) -> dict:
+        """ EAX/DAMA state of one MH entry for GUI columns/CLI/situation picture:
+        eax_seen, dama_master_seen, dama_slave_seen (datetime or None), dama_master (still master:
+        master frame within 24 h), dama_slave_likely (>= DAMA_SLAVE_MIN_OBS frames to a master, not master) """
+        now = now or datetime.now()
+        master = MHList._is_dama_master(ent, now)
+        slave_n = int(getattr(ent, 'dama_slave_n', 0) or 0)
+        return dict(
+            eax_seen=getattr(ent, 'eax_seen', None),
+            dama_master_seen=getattr(ent, 'dama_master_seen', None),
+            dama_slave_seen=getattr(ent, 'dama_slave_seen', None),
+            dama_master=master,
+            dama_slave_n=slave_n,
+            dama_slave_likely=not master and slave_n >= DAMA_SLAVE_MIN_OBS,
+        )
+
+    @staticmethod
+    def proto_label(ent, now: datetime = None) -> str:
+        """ Short text for the MH column 'EAX/DAMA': 'EAX', 'DAMA-M', 'DAMA-S?' (likely slave), '' """
+        f = MHList.proto_flags(ent, now)
+        out = []
+        if f['eax_seen']:
+            out.append('EAX')
+        if f['dama_master']:
+            out.append('DAMA-M')
+        elif f['dama_slave_likely']:
+            out.append('DAMA-S?')
+        return ' '.join(out)
+
+    def get_proto_flags(self, call_str: str, port_id: int = -1):
+        """ proto_flags() of a call (first port that has it if port_id == -1), None if not heard """
+        ent = self.mh_get_data_fm_call(call_str, port_id)
+        return self.proto_flags(ent) if ent else None
+
+    def heard_calls_since(self, since: datetime) -> set:
+        """ Calls (with SSID) heard on any port at or after `since` (last heard time). Only the last time is
+        kept per station, so this answers 'heard since' - not 'heard within a past range'. Safe from any
+        thread (copies). Statistics KPI stations_heard. """
+        calls = set()
+        for port_db in list(self._MH_db.values()):
+            for call, ent in list(port_db.items()):
+                seen = getattr(ent, 'last_seen', None)
+                if isinstance(seen, datetime) and seen >= since:
+                    calls.add(call)
+        return calls
+
+    def get_proto_stations(self, kind: str, port_id: int = -1, max_age_s: float = DAMA_MASTER_KEEP_S) -> list:
+        """
+        Situation picture: stations seen with EAX ('eax'), as DAMA master ('dama_master') or as likely
+        DAMA slave ('dama_slave') within max_age_s (None = any age), newest first.
+        Rows: dict(call, port_id, last_seen, distance, locator). Snapshot, safe from any thread.
+        """
+        if kind not in PROTO_KINDS:
+            raise ValueError(f'kind {kind}')
+        now = datetime.now()
+        att = dict(eax='eax_seen', dama_master='dama_master_seen', dama_slave='dama_slave_seen')[kind]
+        ports = [port_id] if port_id != -1 else list(self._MH_db.keys())
+        rows = []
+        for p in ports:
+            for call, ent in list(self._MH_db.get(p, {}).items()):
+                seen = getattr(ent, att, None)
+                if not seen:
+                    continue
+                if max_age_s is not None and (now - seen).total_seconds() > max_age_s:
+                    continue
+                if kind == 'dama_slave' and not self.proto_flags(ent, now)['dama_slave_likely']:
+                    continue
+                rows.append(dict(call=call, port_id=p, last_seen=seen,
+                                 distance=getattr(ent, 'distance', -1), locator=getattr(ent, 'locator', '')))
+        rows.sort(key=lambda r: r['last_seen'], reverse=True)
+        return rows
 
     #########################
     # Queries
@@ -614,6 +911,7 @@ class MHList:
             'dist': lambda e: str(e.distance),
             'pack': lambda e: str(e.pac_n),
             'rej': lambda e: str(e.rej_n),
+            'proto': lambda e: self.proto_label(e),
             'route': lambda e: str(e.route),
             'axip': lambda e: str(e.axip_add),
             'axipfail': lambda e: str(e.axip_fail),

@@ -22,10 +22,12 @@ from ax25.ax25Error import AX25DeviceFAIL, log_device_fail, fmt_addr
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.telnet.config import normalize_telnet_cfg, FIXED_PORT_PARAMS, link_port_allowed, PORT_TYPE
+from ax25.ax25_ports.telnet.own_calls import own_call
 from ax25.ax25_ports.telnet.virtual_l2 import VirtualStation, CLOSED
 from cfg.constant import CLI_TYP_NODE
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
+from UserDB.rights_manager import TELNET_GUEST_LEVEL
 
 TICK_SEC = 0.2
 LIMITED_MODES = ('guest', 'call')     # logins without password (T6)
@@ -155,6 +157,12 @@ class TelnetPort(AX25Port):
         entry = self._stations.get(str(getattr(conn, 'to_call_str', '') or ''))
         return entry is None or self._limited_session(entry[1])
 
+    def is_guest_user(self, conn) -> bool:
+        """ L3: the CLI gives this connection guest rights, never the rights of the claimed call.
+        True for a guest login - and for any connection that is not a known session (fail-safe). """
+        entry = self._stations.get(str(getattr(conn, 'to_call_str', '') or ''))
+        return entry is None or getattr(entry[1], 'mode', '') == 'guest'
+
     # ------------------------------------------------------------------ server API (any thread)
     def reserve_call(self, call: str) -> bool:
         """ False if the call is already logged in on this port (decision 5). """
@@ -215,7 +223,7 @@ class TelnetPort(AX25Port):
     def _open(self, session):
         call = session.call
         node = self.node_station()
-        if not node or call in self._stations:
+        if not node or call in self._stations or own_call(call, node):     # L4: never our own call
             session.end('refused')
             self.release_call(call)
             return
@@ -300,6 +308,15 @@ class TelnetPort(AX25Port):
         if call not in self._stations:
             return True         # only our own virtual stations may connect
         ok = super()._rx_new_conn_handler(ax25_frame, digi_call)
+        mode = getattr(self._stations[call][1], 'mode', '')
+        for conn in list(self.connections.values()):
+            if getattr(conn, 'to_call_str', '') != call:
+                continue
+            # mode of THIS login ('password'/'call'/'guest'): cliBOX proves the call for the first BBS
+            # password with it, not with the UserDB entry of today (BBS review P19 S2, R19d NIT 1)
+            conn.telnet_login_mode = str(mode or '')
+            if mode == 'guest':
+                conn.fixed_rights_level = TELNET_GUEST_LEVEL   # L3: travels over local links/aliases
         if ok and getattr(self, '_block_incoming_conn', 0):
             LOG_BOOK.info(f'*** Telnet login of {call} while port {self.port_id} is blocked')
         return ok

@@ -8,7 +8,7 @@ the same state.
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 from core.routing import cli_view
 from core.routing.admin import RoutingAdmin, PARMS_TAB, L4PARMS_TAB, find_param, AdminError
@@ -408,6 +408,36 @@ class TestNodeCliCommands(unittest.TestCase):
         self._run(cli, 'ROUTING', 'OFF')
         eng.admin.set_enabled.assert_called_once_with(False)
 
+    def _set_lang(self, cli, lang):
+        patcher = patch.object(type(cli), 'cli_lang', new_callable=PropertyMock, return_value=lang)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_parms_help(self):
+        """'PA ? <nr|name>': help text from param_doc, at most 79 columns, DE/EN, for everyone."""
+        from core.routing import param_doc
+        eng = tnn_like_engine()
+        eng.admin = MagicMock()
+        cli = make_node_cli(sysop=False, engine=eng)
+        for lang, word in ((0, 'Herkunft'), (1, 'Origin'), (2, 'Origin')):
+            self._set_lang(cli, lang)
+            for args in ('? 17', '?17', '? min', '? Min-Quality'):
+                out = self._run(cli, 'PARMS', args)
+                lines = out.strip('\r').split('\r')
+                self.assertTrue(lines[0].startswith('Parms 17 Min-Quality = '), (lang, args, lines[0]))
+                self.assertIn(word, out)
+                self.assertIn('BPQ MINQUAL', out)
+                self.assertNotIn('Sysop login', out)
+                self.assertLessEqual(max(len(x) for x in lines), param_doc.CLI_WIDTH, (lang, args))
+        self._set_lang(cli, 1)
+        lines = self._run(cli, 'PARMS', '?').strip('\r').split('\r')
+        self.assertEqual(len(lines), len(PARMS_TAB) + 1)
+        self.assertTrue(all(len(x) <= param_doc.CLI_WIDTH for x in lines))
+        self.assertIn('Parms ? 99: unknown', self._run(cli, 'PARMS', '? 99'))
+        out = self._run(cli, 'L4PARMS', '? 6')
+        self.assertTrue(out.startswith('\rL4Parms 06 L4-Timeout = '), out[:40])
+        self.assertEqual([c for c in eng.admin.mock_calls if not c[0].endswith('__')], [])   # nothing set
+
     def test_routing_sysop_right_without_sys_login(self):
         from cli.cli_const import CLI_RIGHT_ROUTING_SYSOP
         cli = make_node_cli(sysop=False, engine=tnn_like_engine())
@@ -432,7 +462,9 @@ class TestNodeCliCommands(unittest.TestCase):
             rm._get_user_level = lambda call: ('custom', {'no_login': ['NODES', 'routing_sysop']})
             self.assertTrue(rm.is_cli_right('X', 'routing_sysop', False))
             rm._get_user_level = lambda call: ('admin', None)
-            self.assertTrue(rm.is_cli_right('X', 'routing_sysop', False))
+            # N54: admin rights ('all') only after the SYS login, without it like 'basic'
+            self.assertFalse(rm.is_cli_right('X', 'routing_sysop', False))
+            self.assertTrue(rm.is_cli_right('X', 'routing_sysop', True))
 
     def test_routes_l4para_for_thenet(self):
         eng = tnn_like_engine()

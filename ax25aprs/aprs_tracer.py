@@ -1,9 +1,11 @@
+import threading
 import time
 from collections import deque
 
 from ax25.ax25_util.ax25Statistics import get_dx_tx_alarm_his_pack
 from ax25aprs.aprs_dec import get_last_digi_fm_path, parse_aprs_fm_aprsframe
 from ax25aprs.aprs_constant import APRS_SW_ID, APRS_TRACER_COMMENT
+from ax25aprs.aprs_runtime import get_runtime, put_if_changed
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import decimal_degrees_to_aprs
@@ -16,9 +18,11 @@ class APRSTracer:
         self._port_handler  = port_handler
 
         self._ais_cfg   = POPT_CFG.get_CFG_aprs_ais()
-        # Packet Pool
-        self._be_tracer_traced_packets  = self._ais_cfg.get('be_tracer_traced_packets', {})
-        self.be_tracer_alarm_hist       = self._ais_cfg.get('be_tracer_alarm_hist', {})
+        # Guards traced packets and alarm history: RX threads add, tasker/GUI/close read (review S5)
+        self._lock      = threading.RLock()
+        # Packet Pool (runtime data: data/aprs_runtime.popt)
+        self._be_tracer_traced_packets  = get_runtime('be_tracer_traced_packets', {}) or {}
+        self.be_tracer_alarm_hist       = get_runtime('be_tracer_alarm_hist', {}) or {}
         # Control vars
         # self._be_tracer_is_alarm = False
         self._be_tracer_tx_trace_packet = ''
@@ -45,10 +49,21 @@ class APRSTracer:
         logger.info("APRS-Tracer: Save Conf")
         ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         ais_cfg['be_tracer_active']         = bool(self.be_tracer_active)
-        ais_cfg['be_tracer_traced_packets'] = dict(self._be_tracer_traced_packets)
-        ais_cfg['be_tracer_alarm_hist']     = dict(self.be_tracer_alarm_hist)
         ais_cfg['be_auto_tracer_duration']  = int(self._ais_cfg['be_auto_tracer_duration'])
         POPT_CFG.set_CFG_aprs_ais(ais_cfg)
+        self.save_runtime()
+
+    def save_runtime(self):
+        """ Traced packets and alarm history into the APRS runtime store (only if changed) """
+        traces, alarm_hist = self._snapshot()
+        return put_if_changed(be_tracer_traced_packets=traces, be_tracer_alarm_hist=alarm_hist)
+
+    def _snapshot(self):
+        """ Copies of traced packets (deques) and alarm history, taken under the tracer lock """
+        with self._lock:
+            traces = {k: deque(v, maxlen=getattr(v, 'maxlen', None) or 100)
+                      for k, v in self._be_tracer_traced_packets.items()}
+            return traces, dict(self.be_tracer_alarm_hist)
 
     # ==========
     def aprs_tracer_tasker(self):
@@ -166,10 +181,11 @@ class APRSTracer:
             pack['distance'] = dist
             pack['locator'] = loc
             pack['tr_alarm'] = self._tracer_check_alarm(pack)
-            if k in self._be_tracer_traced_packets.keys():
-                self._be_tracer_traced_packets[k].append(pack)
-            else:
-                self._be_tracer_traced_packets[k] = deque([pack], maxlen=100)
+            with self._lock:
+                if k in self._be_tracer_traced_packets.keys():
+                    self._be_tracer_traced_packets[k].append(pack)
+                else:
+                    self._be_tracer_traced_packets[k] = deque([pack], maxlen=100)
             # print(f'Tracer RX dict: {self.be_tracer_traced_packets}')
             # self._tracer_check_alarm(pack)
             # self._tracer_update_gui()
@@ -210,13 +226,20 @@ class APRSTracer:
             distance=aprs_pack.get('distance', -1),
             typ='TRACE',
         )
-        self.be_tracer_alarm_hist[str(hist_struc['key'])] = dict(hist_struc)
+        with self._lock:
+            self.be_tracer_alarm_hist[str(hist_struc['key'])] = dict(hist_struc)
 
     def tracer_traces_get(self):
-        return self._be_tracer_traced_packets
+        """ Copy of the traced packets (GUI iterates it while RX threads add) """
+        return self._snapshot()[0]
+
+    def get_alarm_hist(self):
+        """ Copy of the alarm history """
+        return self._snapshot()[1]
 
     def tracer_traces_delete(self):
-        self._be_tracer_traced_packets = {}
+        with self._lock:
+            self._be_tracer_traced_packets = {}
 
     def tracer_auto_tracer_set(self, state=None):
         if self.be_tracer_active:

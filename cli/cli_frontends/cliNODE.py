@@ -2,13 +2,17 @@ from cfg.constant import CLI_TYP_NODE
 from cli.cli_commands.cli_cmd_ip import CliCmdIp
 from cli.cli_commands.cli_cmd_routing import CliCmdRouting
 from cli.cli_commands.cli_cmd_telnet import CliCmdTelnet
-from cli.cli_main.cliMain import DefaultCLI
+from cli.cli_commands.cli_cmd_mesh import CliCmdMesh
+from cli.cli_commands.cli_cmd_webuser import CliCmdWebUser
+from cli.cli_commands.cli_cmd_extproc import CliCmdExtProc
+from cli.cli_main.cliMain import DefaultCLI, GUEST_NO_RADIO_TEXT
 
 
 class NodeCLI(DefaultCLI):
     cli_name = CLI_TYP_NODE  # DON'T CHANGE !
     service_cli = True
     prefix = b''
+    split_frame_lines = True      # PRIO 25: several lines in one frame, line by line (TNN)
     sw_id = 'PoPTNode'
     can_sidestop = True
     new_aprs_msg_noty = True
@@ -20,6 +24,9 @@ class NodeCLI(DefaultCLI):
         ('_routing_cmds', CliCmdRouting, 'CLI_CMDS'),   # TheNetNode syntax (NODES, ROUTES, LINKS, ...)
         ('_ip_cmds',      CliCmdIp,      'CLI_CMDS'),   # IP over NET/ROM / AX.25 (IPROUTE, ARP, ... STAT I)
         ('_telnet_cmds',  CliCmdTelnet,  'CLI_CMDS'),   # telnet access log (sysop only, see get_allowed_cmds)
+        ('_mesh_cmds',    CliCmdMesh,    'CLI_CMDS'),   # mesh chat (SYS or right mesh_console)
+        ('_webuser_cmds', CliCmdWebUser, 'CLI_CMDS'),   # BBS web accounts (SYS only)
+        ('_extproc_cmds', CliCmdExtProc, 'CLI_CMDS'),   # external programs, e.g. Direwolf (SYS only)
     )
 
     def init(self):
@@ -27,8 +34,11 @@ class NodeCLI(DefaultCLI):
 
     def get_allowed_cmds(self):
         allowed = super().get_allowed_cmds()
-        if allowed and 'TNLOG' in self._command_set and 'TNLOG' not in allowed and self.is_sysop_auth:
-            allowed.append('TNLOG')
+        # sysop only, in no right list (deny ALL): only after the SYS login
+        if allowed and self.is_sysop_login:
+            for name in ('TNLOG', 'EXTPROC'):
+                if name in self._command_set and name not in allowed:
+                    allowed.append(name)
         return allowed
 
     def _cmd_connect(self, exclusive=False):
@@ -39,6 +49,8 @@ class NodeCLI(DefaultCLI):
             ret = self._connect_local()
             if ret is not None:
                 return ret
+            if self.is_unproven_guest():
+                return GUEST_NO_RADIO_TEXT      # no L4 circuit / routed connect either (CLI-55 (A))
             ret = self._routing_cmds.connect_routed(self._parameter)
             if ret:
                 return ret

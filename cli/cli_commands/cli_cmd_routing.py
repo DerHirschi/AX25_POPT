@@ -7,8 +7,8 @@ Routing commands of the PoPT node CLI (NODE CLI only), TheNetNode syntax
     DEST     like NODES, FlexNet destinations with SSID ranges
     ROUTES   [*|+]   R <call>   (sysop: R <call> QUAL=n CONSTATUS=0|1 for N- links)
     LINKS    sysop: L +/- <typ> <port> <alias>:<call> [digi1 [digi2]] [INFO=<text>]
-    PARMS    sysop: PA <nr|name> <value>
-    L4PARMS  sysop: L4 <nr|name> <value>
+    PARMS    sysop: PA <nr|name> <value>; PA ? <nr|name> = help of one parameter
+    L4PARMS  sysop: L4 <nr|name> <value>; L4 ? <nr|name> = help of one parameter
     L3MHEARD [<n>|*|<call>|mask]   sysop: L3 = <n>,  L3 - [<call>]
     ROUTING  PoPT extension: status, circuits, change log, sysop: ON/OFF, ENABLE/DISABLE <call> [port], ALIAS
 
@@ -70,7 +70,7 @@ class CliCmdRouting(CliModulBase):
         CliCmd('L4PARMS',  2, 'cmd_l4parms',  short='L4 / N- Parameters (Sysop: L4 <nr> <value>)', area='routing'),
         CliCmd('L3MHEARD', 2, 'cmd_l3heard',  short='L3 MHeard (heard NET/ROM nodes)', area='routing'),
         CliCmd('ROUTING',  5, 'cmd_routing',  short='Routing status / circuits / log (PoPT)', area='routing',
-               subs=('CHECK', 'AUTO', 'DEBUG', 'FLAP')),
+               subs=('CHECK', 'AUTO', 'DEBUG', 'FLAP', 'LOCKS')),
     )
 
     def __init__(self, cli_main):
@@ -329,6 +329,8 @@ class CliCmdRouting(CliModulBase):
         if engine is None:
             return self._not_active()
         args = self._args().split()
+        if args and args[0].startswith('?'):
+            return self._parms_help(name, table, (args[0][1:] or ' '.join(args[1:2])).strip(), engine)
         number = 0
         note = ''
         if args:
@@ -346,6 +348,24 @@ class CliCmdRouting(CliModulBase):
                             return f'\r{ex}\r'
         params = self._current_params(engine)
         return '\r' + note + cli_view.show_parms(self._prefix(engine) + name, table, params, PARAM_LIMITS, number)
+
+    def _parms_help(self, name: str, table, token: str, engine) -> str:
+        """'PARMS ? [nr|name]': help from core/routing/param_doc (same texts as the GUI tooltips)."""
+        from core.routing import param_doc
+        lang = int(getattr(self._cliMain, 'cli_lang', 1) or 0)
+        title = name.strip().rstrip(':')
+        if not token:
+            lines = [f'{title} ? <nr|name>']
+            for num, label, key in table:
+                line = f'{num:02d}:{label:<12s} {param_doc.cli_short("params." + key, lang)}'
+                lines.append(line[:param_doc.CLI_WIDTH])
+            return '\r' + '\r'.join(lines) + '\r'
+        row = find_param(table, token)
+        if row is None:
+            return f'\r{title} ? {token[:20]}: ' + ('unbekannt', 'unknown')[param_doc._lang(lang)] + '\r'
+        value = self._current_params(engine).get(row[2], 0)
+        head = f'{title} {row[0]:02d} {row[1]} = {value}'
+        return '\r' + '\r'.join(param_doc.cli_help('params.' + row[2], lang, head)) + '\r'
 
     @staticmethod
     def _current_params(engine) -> dict:
@@ -406,6 +426,8 @@ class CliCmdRouting(CliModulBase):
                 return f'\r{ex}\r'
         if sub == 'FLAP':
             return '\r' + self._flap(engine, words[1:])
+        if sub.startswith('LOCK'):
+            return '\r' + self._locks(engine, words[1:])
         if sub.startswith('CIR'):
             return '\r' + self._circuits(engine)
         if sub.startswith('LOG'):
@@ -416,7 +438,15 @@ class CliCmdRouting(CliModulBase):
         return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
                 'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT|VERIFY|BACKOFF ON|OFF] | '
                 'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO [... | EXPORTLOCK|TRANSITLOCK ON|OFF] | DEBUG ... | '
-                'FLAP [hours]]\r')
+                'FLAP [hours] | LOCKS [call]]\r')
+
+    def _locks(self, engine, words: list) -> str:
+        """ROUTING LOCKS [call]: export/transit/route locks (PRIO 10), read only, for everybody."""
+        call = norm_call(words[0]) if words else ''
+        with read_lock(engine.db, 'cli', CLI_WAIT):
+            locks = engine.cli_locks()
+            is_link = any(getattr(p, 'call', '') == call for p in engine.db.peers) if call else None
+        return cli_view.show_locks(locks, call, is_link=is_link)
 
     def _flap(self, engine, words: list) -> str:
         """ROUTING FLAP [1..24]: nodes that flapped in the last hours (memory, no file I/O)."""

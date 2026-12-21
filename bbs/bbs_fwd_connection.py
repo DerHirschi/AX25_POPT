@@ -1,18 +1,30 @@
+import re
 import threading
 import time
 
-from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_ERR_OFFSET, \
-    FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, EOM, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
+from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_RESP_ERR, FWD_ERR_OFFSET, \
+    FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, EOT, SOH, LF, STX
 from bbs.bbs_charset import subject_from_bytes
 from bbs.bbs_rx_error_store import save_rx_error
 from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, \
     split_fwd_message, prefer_head_value, fs_answer, parse_fs_line
+from bbs import bbs_fwd_pw
+from bbs import bbs_fwd_w0rli as w0rli
 from cli.cliStationIdent import get_station_id_obj
+from cli.cli_main import login_pw as lp
+from core.security import conn_ip, get_security
 from fnc.str_fnc import find_eol
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 
+
+_EOL_RE = re.compile(rb'\r\n|\r|\n')
+# End of a text mail (BBS_Specification: EOMA = ^Z EOL, EOMB = EOL "/EX" EOL). '/EX' only as a line of its own:
+# '... http://a/ex' + CR must not end the mail (review R22d S1, data loss). The earliest end counts.
+_EOM_RE = re.compile(rb'\x1a(?:\r\n|\r|\n)|(?:^|(?<=[\r\n]))/ex(?:\r\n|\r|\n)', re.IGNORECASE)
+
+_OTHER_SEND_RE = re.compile(r'^S[A-Z]\s', re.IGNORECASE)
 
 # review BBS-23: force_end() runs in another thread than the port loop; only one may close
 _CLOSE_LOCK = threading.Lock()
@@ -37,11 +49,17 @@ class BBSConnection:
         ################################
         # self._bbs_fwd_cmd  = self._ax25_conn.cli.stat_identifier.bbs_rev_fwd_cmd
         self._dest_bbs_call  = str(self._ax25_conn.to_call_str).split('-')[0]
+        self._tx             = bool(tx)
+        self._sid_rest       = ''    # text behind the partner's SID (S&F password challenge/answer)
+        # Called side: the S&F password challenge went out with our SID in the BOX CLI (PRIO 19)
+        self._pw_check       = None if tx else getattr(getattr(ax25_connection, 'cli', None),
+                                                         'fwd_pw_check', None)
         self._feat_flag      = []
         self._handshake      = False
         self._is_bin_mode    = False
         self._logTag         = f"BBS-Conn ({self._dest_bbs_call}): "
         self._conn_to_timer  = time.time()
+        self._created        = time.time()
         ################################
         self._rx_buff        = b''
         self._rx_msg_header  = {}
@@ -52,6 +70,13 @@ class BBSConnection:
         # J3: clean stop at reinit/exit (no new proposals, finish the current block, FQ on our turn)
         self._stop_req       = False
         self._closed         = False
+        # W0RLI/MBL forward (KOORDINATION>BBS-39): one mail per exchange
+        self._mode           = ''    # 'FBB' / 'W0RLI' after the SID
+        self._w_bid          = ''    # mail offered / sent by us, waiting for the answer / the prompt
+        self._w_ack          = ''    # 'S+'/'H': ack of _w_bid on the next prompt
+        self._w_rev          = False # we are the master and sent 'F>': answer received mails with 'F>'
+        self._w_offered      = set() # BIDs offered in this session: never twice (R22d S3)
+        self._w_cr_end       = False # last line ended with CR at the end of the buffer (LF may follow)
         BBS_LOG.info(self._logTag + f'New FWD Connection> {self._dest_bbs_call} - TX: {tx}')
         ################################
 
@@ -72,15 +97,15 @@ class BBSConnection:
             11: self._wait_fq,
             20: self._wait_sw_id,
             21: self.end_conn,
+            # W0RLI/MBL
+            30: self._w_wait_prompt,
+            31: self._w_wait_answer,
+            33: self._w_rx_cmd,
+            34: self._w_rx_msg,
         }
         ################################
         if not self.e:
-            features_flag = self._bbs.features_flag
-            if all((self._bbs.get_pms_cfg().get('bin_mode', True),
-                    self._fwd_cfg.get('bin_mode', False))):
-                features_flag = ["B"] + features_flag
-            else:
-                features_flag = features_flag
+            features_flag = w0rli.sid_features(self._bbs.features_flag, self._bbs.get_pms_cfg(), self._fwd_cfg)
             self._mybbs_flag = generate_sid(features_flag)
             self._my_stat_id = get_station_id_obj(str(self._mybbs_flag))
             self._mybbs_flag = self._mybbs_flag.encode('ASCII', 'ignore')
@@ -138,10 +163,32 @@ class BBSConnection:
 
     def is_busy_with_msg(self) -> bool:
         """ True while a mail block is in flight (receiving mails or waiting for FS / sending) """
-        return self._state in (4, 5) or bool(self._rx_msg_header)
+        return self._state in (4, 5, 31, 34) or bool(self._rx_msg_header) or bool(getattr(self, '_w_bid', ''))
 
     def is_closed(self) -> bool:
         return self._closed
+
+    DEAD_GRACE = 10     # s: the link sets bbs_connection right after bbs_main returned the session
+
+    def is_dead(self, now=None) -> bool:
+        """ Closed, or the link no longer runs this session (no cron, no RX will reach it). """
+        if self._closed:
+            return True
+        if (time.time() if now is None else now) - self._created < self.DEAD_GRACE:
+            return False
+        return getattr(self._ax25_conn, 'bbs_connection', None) is not self
+
+    def abandon(self):
+        """ Leave without touching the link (bbs_main removes dead sessions): only release the
+            mails reserved for this session. bbs_main removes it from its list. """
+        if not self._claim_close():
+            return
+        self._state = 21
+        try:
+            self._db.bbs_outMsg_release_wait_by_list(list(self._send_next_time))
+        except Exception as ex:
+            logger.error(self._logTag + f'release wait: {ex!r}')
+        self._send_next_time = []
 
     def force_end(self):
         """ Deadline reached: end without error count. Unacked out mails stay in the FWD-Q
@@ -220,16 +267,13 @@ class BBSConnection:
             return b''
 
         if not bin_mode:
-            # Textmodus: Suche nach EOM (z. B. b'\r\n.\r\n')
-            for eom in EOM:
-                try:
-                    index         = self._rx_buff.index(eom)
-                    ret           = bytes(self._rx_buff[:index])
-                    self._rx_buff = bytes(self._rx_buff[index + len(eom):])
-                    return ret
-                except ValueError:
-                    continue
-            return b''
+            # Text mode: ^Z EOL anywhere, '/EX' EOL only as a line of its own (R22d S1)
+            match = _EOM_RE.search(self._rx_buff)
+            if match is None:
+                return b''
+            ret           = bytes(self._rx_buff[:match.start()])
+            self._rx_buff = bytes(self._rx_buff[match.end():])
+            return ret
 
         # Binärmodus: FBB-Protokoll
         if SOH not in self._rx_buff:
@@ -317,7 +361,10 @@ class BBSConnection:
         if not self._claim_close():
             return
 
-        if self._state in [0, 1, 2, 3, 5, 20]:
+        if getattr(self, '_mode', '') == w0rli.MODE_W0RLI and self._state != 20:
+            # W0RLI has no abort line: just leave. Mail not acked stays in the queue.
+            self._bbs.set_error(self._dest_bbs_call)
+        elif self._state in [0, 1, 2, 3, 5, 20]:
             self._send_abort()
             self._bbs.set_error(self._dest_bbs_call)
         elif self._state == 4:
@@ -357,7 +404,73 @@ class BBSConnection:
 
     def _send_my_bbs_flag(self):
         # print(f"_send_my_bbs_flag: {self._mybbs_flag}")
-        self._connection_tx(self._mybbs_flag + CR)
+        self._connection_tx(self._mybbs_flag + self._fwd_pw_answer() + CR)
+
+    ###########################
+    # Password protected S&F (OpenBCM Kap. 11.1.3/11.2.3, bbs/bbs_fwd_pw.py). Never log the answer.
+    def _fwd_pw_answer(self) -> bytes:
+        """ Calling side: ' ' + answer to the partner's challenge behind our SID, or b''. """
+        if not self._tx or not self._fwd_cfg:
+            return b''
+        pw_type, password = bbs_fwd_pw.sf_pw_cfg(self._fwd_cfg, self._userDB, self._dest_bbs_call)
+        asked = bbs_fwd_pw.parse_challenge(self._sid_rest)
+        if pw_type == lp.PW_TYPE_OFF:
+            if asked:
+                BBS_LOG.warning(self._logTag + 'Partner asks for a forward password, but S&F password '
+                                               'is off for it')
+            return b''
+        answer = bbs_fwd_pw.make_answer(pw_type, password, self._sid_rest)
+        if answer is None:
+            if password == bbs_fwd_pw.ERR_NO_PW:
+                why = 'no BBS password for the partner in the UserDB'
+            elif not asked:
+                why = 'the partner asked for none'
+            elif asked[0] != pw_type:
+                why = f'the partner asks {asked[0]}, set is {pw_type}'
+            else:
+                why = 'position outside the password'
+            BBS_LOG.warning(self._logTag + f'No forward password answer ({why})')
+            return b''
+        BBS_LOG.info(self._logTag + f'Forward password answered ({pw_type})')
+        return b' ' + answer.encode('ASCII', 'ignore')
+
+    def _fwd_pw_ok(self) -> bool:
+        """ Called side: the partner's answer behind its SID. Fail closed when the S&F password is set
+            but no challenge went out. One check per challenge; the security wait counts as well. """
+        if self._tx:
+            return True
+        check = self._pw_check if isinstance(self._pw_check, bbs_fwd_pw.FwdPwCheck) else None
+        cfg_type = lp.norm_pw_type((self._fwd_cfg or {}).get(bbs_fwd_pw.SF_PW_FIELD))
+        if check is None or not check.active:
+            if cfg_type == lp.PW_TYPE_OFF:
+                return True
+            BBS_LOG.error(self._logTag + f'S&F password {cfg_type} set, but no challenge was sent')
+            self._report_fwd_pw('login_fail', cfg_type)
+            return False
+        try:
+            wait = float(getattr(get_security(), 'login_wait', lambda *_: 0.0)('bbs_login',
+                                                                                 self._dest_bbs_call) or 0.0)
+        except Exception:
+            wait = 0.0
+        ok = wait <= 0 and check.check(self._sid_rest)
+        self._report_fwd_pw('login_ok' if ok else 'login_fail', check.pw_type)
+        if ok:
+            BBS_LOG.info(self._logTag + f'Forward password ok ({check.pw_type})')
+        else:
+            BBS_LOG.warning(self._logTag + f'Forward password failed ({check.pw_type}'
+                                           f'{", wait running" if wait > 0 else ""})')
+        return ok
+
+    def _report_fwd_pw(self, kind: str, pw_type: str):
+        try:
+            port_id = int(self._ax25_port_id)
+        except (TypeError, ValueError):
+            port_id = -1
+        try:
+            get_security().report('bbs_login', conn_ip(self._ax25_conn), kind, port_id=port_id,
+                                  call=self._dest_bbs_call, method=f'FWD-{pw_type}')
+        except Exception as ex:
+            logger.error(self._logTag + f'Security report failed: {ex!r}')
 
     def _exec_state(self):
         # print(f"BBS-Conn Stat-Exec: {self._state}")
@@ -600,6 +713,248 @@ class BBSConnection:
             self.end_conn()
             return
 
+    ###########################
+    # W0RLI/MBL forward (bbs/bbs_fwd_w0rli.py, KOORDINATION>BBS-39): one mail per exchange
+    def _w_next_line(self):
+        """ Next complete line of the RX buffer (CR, LF or CR LF ends it) as str, consumed; None: none yet """
+        match = _EOL_RE.search(self._rx_buff)
+        if match is None:
+            return None
+        line = bytes(self._rx_buff[:match.start()]).decode('latin-1')
+        self._w_cr_end = match.group() == CR and match.end() == len(self._rx_buff)
+        self._rx_buff = bytes(self._rx_buff[match.end():])
+        return line
+
+    def _w_take_prompt(self, errors: bool):
+        """ True: a prompt came (text before it is skipped). None: waiting. False: error line ('***'),
+            only after the handshake (a welcome text may have '***' lines).
+            Before the handshake (R22d S2) the greeting may have '>' inside ('Hallo -->'): only the last
+            complete line of the buffer counts, and a prompt without EOL is not taken. """
+        if not self._handshake:
+            lines = []
+            while True:
+                line = self._w_next_line()
+                if line is None:
+                    break
+                lines.append(line)
+            while lines and not lines[-1].strip():
+                lines.pop()
+            if self._rx_buff.strip() or not lines:
+                # more greeting is coming (or nothing yet)
+                return None
+            return True if w0rli.is_prompt(lines[-1]) else None
+        while True:
+            line = self._w_next_line()
+            if line is None:
+                tail = self._rx_buff.rstrip(b' ')
+                if tail.endswith(b'>') and len(tail) < 256:
+                    # prompt without EOL
+                    self._rx_buff = b''
+                    return True
+                return None
+            if errors and line.startswith('***'):
+                BBS_LOG.error(self._logTag + f'W0RLI> partner sends error: {line[:80]}')
+                return False
+            if w0rli.is_prompt(line):
+                return True
+
+    def _w_prompt(self) -> bytes:
+        return w0rli.REV_FWD if self._w_rev else w0rli.PROMPT
+
+    def _w_error_end(self):
+        self.e = True
+        self._state = 21
+        self.end_conn()
+
+    def _w_later(self, fwd_id: str):
+        """ Retry in the next session (like FBB '=') """
+        self._db.bbs_outMsg_wait_by_FWD_ID(fwd_id)
+        self._send_next_time.append(fwd_id)
+        self._bbs.ack_next_fwd_q(fwd_id, 'SW')
+
+    def _w_wait_prompt(self):
+        # 30: our turn to send after the partner's prompt ('>' or the master's 'F>')
+        res = self._w_take_prompt(errors=self._handshake)
+        if res is None:
+            return
+        if res is False:
+            self._w_error_end()
+            return
+        if self._w_bid and self._w_ack:
+            # the prompt acks the mail we sent
+            self._bbs.ack_next_fwd_q(self._get_fwd_id(self._w_bid), self._w_ack)
+            self._bbs.ack_fwd_q()
+            BBS_LOG.info(self._logTag + f'W0RLI> mail {self._w_bid} sent ({self._w_ack})')
+        self._w_bid = ''
+        self._w_ack = ''
+        if not self._handshake:
+            # master: our SID after the slave's (first) prompt. Everything before is greeting (R22d S2).
+            self._rx_buff = b''
+            self._send_my_bbs_flag()
+            self._handshake = True
+            return
+        self._w_send_next()
+
+    def _w_next_mail(self):
+        """ (bid, queue entry) of the next mail for this partner, or None """
+        if self._stop_req:
+            return None
+        _header, bids = self._bbs.get_bbs_next_fwd_header_fm_next_q(self._dest_bbs_call, bin_mode=False)
+        for bid in bids:
+            if bid in self._w_offered:
+                # the ack did not take it out of the queue: offering it again would loop on the channel
+                BBS_LOG.error(self._logTag + f'W0RLI> {bid} already offered in this session, skipped')
+                continue
+            entry = self._bbs.get_fwd_q_msg(self._dest_bbs_call, bid)
+            if entry:
+                return bid, entry
+        return None
+
+    def _w_send_next(self):
+        """ Our turn: offer the next mail; none: the master offers reverse forward ('F>'), the slave
+            (and a stopping session) disconnects. """
+        nxt = self._w_next_mail()
+        if nxt is None:
+            if self._tx and not self._w_rev and not self._stop_req:
+                self._w_rev = True
+                self._connection_tx(w0rli.REV_FWD)
+                self._state = 33
+                return
+            BBS_LOG.info(self._logTag + 'W0RLI> nothing (more) to send, end')
+            self._close(send_fq=False)
+            return
+        bid, entry = nxt
+        self._w_bid = bid
+        self._w_offered.add(bid)
+        self._w_ack = ''
+        cmd = w0rli.build_send_cmd(entry, self._feat_flag)
+        BBS_LOG.info(self._logTag + f'W0RLI> {cmd}')
+        self._connection_tx(cmd.encode('latin-1', 'replace') + CR)
+        self._state = 31
+
+    def _w_wait_answer(self):
+        # 31: OK / NO / REJ / LATER / HOLD / ERROR for our SEND_CMD
+        line = self._w_next_line()
+        while line is not None and (not line.strip() or w0rli.is_prompt(line)):
+            # R22d S2: a prompt line is no answer (e.g. the end of the greeting after an early SID)
+            line = self._w_next_line()
+        if line is None:
+            return
+        line = line.strip()
+        bid = self._w_bid
+        fwd_id = self._get_fwd_id(bid)
+        if line.startswith('***'):
+            BBS_LOG.error(self._logTag + f'W0RLI> partner sends error: {line[:80]}')
+            self._w_error_end()
+            return
+        code = w0rli.parse_response(line)
+        BBS_LOG.info(self._logTag + f'W0RLI> answer for {bid}: {line[:40]}')
+        if code is None:
+            BBS_LOG.warning(self._logTag + f'W0RLI> no answer for {bid}, retry next time: {line[:80]}')
+            self._w_later(fwd_id)
+            self._w_bid = ''
+            if w0rli.is_prompt(line):
+                self._w_send_next()
+                return
+            self._close(send_fq=False)
+            return
+        if code in (FWD_RESP_OK, FWD_RESP_HLD):
+            tx_msg = self._bbs.bbs_get_msg2fwd_by_BID(self._dest_bbs_call, bid)
+            if tx_msg:
+                if code == FWD_RESP_HLD:
+                    self._bbs.send_sysop_msg(topic='HELD MAIL',
+                                             msg=f'MSG: {bid}\rFWD-ID: {fwd_id}\rHeld by {self._dest_bbs_call}')
+                self._connection_tx(tx_msg)
+                # Acked only with the next prompt. Link lost before it: the next session offers the mail
+                # again, the partner answers NO and it is acked 'S-' (delivered, only the statistic differs).
+                self._w_ack = 'S+' if code == FWD_RESP_OK else 'H'
+                self._state = 30
+                return
+            # Accepted, but nothing to send: the partner waits for a mail. Leave, retry later.
+            BBS_LOG.error(self._logTag + f'W0RLI> no text for {bid}')
+            self._w_later(fwd_id)
+            self._w_bid = ''
+            self._close(send_fq=False)
+            return
+        if code == FWD_RESP_LATER:
+            self._w_later(fwd_id)
+        elif code == FWD_RESP_REJ:
+            self._bbs.send_sysop_msg(topic='REJECTED MAIL',
+                                     msg=f'MSG: {bid}\rFWD-ID: {fwd_id}\rRejected by {self._dest_bbs_call}')
+            self._bbs.ack_next_fwd_q(fwd_id, 'R')
+        elif code == FWD_RESP_ERR:
+            self._bbs.send_sysop_msg(topic='ERROR MAIL',
+                                     msg=f'MSG: {bid}\rFWD-ID: {fwd_id}\rError by {self._dest_bbs_call}')
+            self._bbs.ack_next_fwd_q(fwd_id, 'EE')
+        else:
+            self._bbs.ack_next_fwd_q(fwd_id, 'S-')
+        self._bbs.ack_fwd_q()
+        self._w_bid = ''
+        self._state = 30
+
+    def _w_rx_cmd(self):
+        # 33: we receive: SEND_CMD from the partner ('F>' from the master: our turn to send)
+        if self._stop_req:
+            BBS_LOG.info(self._logTag + 'W0RLI> stop requested, end')
+            self._close(send_fq=False)
+            return
+        line = self._w_next_line()
+        if line is None:
+            return
+        text = line.strip()
+        if not text or text.startswith(';'):
+            return
+        if not self._tx and w0rli.is_rev_fwd(text):
+            self._w_send_next()
+            return
+        msg = w0rli.parse_send_cmd(text, self._dest_bbs_call)
+        if msg is None:
+            if self._w_rev:
+                # reverse forward ends: the slave has nothing (more)
+                BBS_LOG.info(self._logTag + f'W0RLI> reverse forward ended: {text[:40]}')
+                self._close(send_fq=False)
+                return
+            if text.startswith('***'):
+                BBS_LOG.error(self._logTag + f'W0RLI> partner sends error: {text[:80]}')
+                self._w_error_end()
+                return
+            if _OTHER_SEND_RE.match(text):
+                # SA/SX/... (features we do not offer): NO instead of breaking every session (R22d N1)
+                BBS_LOG.warning(self._logTag + f'W0RLI> send command not supported, NO: {text[:80]}')
+                self._connection_tx(b'NO\r' + self._w_prompt())
+                return
+            BBS_LOG.warning(self._logTag + f'W0RLI> no send command, end: {text[:80]}')
+            self._close(send_fq=False)
+            return
+        self._rx_msg_header = {}
+        code = self._check_rx_proposal(msg, self._logTag + 'W0RLI-RX> ', text)
+        self._connection_tx(w0rli.answer(code, self._feat_flag))
+        if code in (FWD_RESP_OK, FWD_RESP_HLD):
+            if self._w_cr_end and self._rx_buff.startswith(LF):
+                self._rx_buff = self._rx_buff[1:]
+            self._state = 34
+            return
+        self._rx_msg_header = {}
+        self._connection_tx(self._w_prompt())
+
+    def _w_rx_msg(self):
+        # 34: the mail after our OK, ends with ^Z (or /EX)
+        if not self._rx_msg_header:
+            self._state = 33
+            return
+        if self._rx_buff and self._w_cr_end:
+            # R22d N2: the LF of the SEND line's CR LF came in the next frame
+            if self._rx_buff.startswith(LF):
+                self._rx_buff = self._rx_buff[1:]
+            self._w_cr_end = False
+        mail = self._get_next_mail_fm_rx_buff(bin_mode=False)
+        if not mail:
+            return
+        self._parse_msg_safe(mail)
+        self._rx_msg_header = {}
+        self._connection_tx(self._w_prompt())
+        self._state = 33
+
     def _wait_sw_id(self):
         #self._get_lines_fm_rx_buff('*** ', cut_rx_buff=True)
         # 20 Handshake
@@ -618,6 +973,22 @@ class BBSConnection:
             # self._state = 21
             return
 
+        self._mode = w0rli.choose_mode(self._feat_flag, self._fwd_cfg)
+        if self._mode is None:
+            BBS_LOG.error(self._logTag + f"Forward mode FBB set, but the partner has no F: {self._feat_flag}")
+            self.e = True
+            self.end_conn()
+            return
+        BBS_LOG.info(self._logTag + f'Forward mode> {self._mode}')
+        if self._mode == w0rli.MODE_W0RLI:
+            if self._handshake:
+                # Called (slave): abbreviated prompt after the master's SID
+                self._connection_tx(w0rli.PROMPT)
+                self._state = 33
+            else:
+                # Calling (master): our SID after the partner's prompt
+                self._state = 30
+            return
         if self._handshake: # RX
             self._state = 3
             return
@@ -636,9 +1007,18 @@ class BBSConnection:
         i = 0
         for li in inp_lines:
             i += len(li) + 1
-            temp_stat_identifier = get_station_id_obj(li)
+            # '[SID]  7 23 49 87 34' / '[SID] [1234567890]' / '[SID] <answer>' (S&F password): split
+            # first, '[SID] [1234567890]' also ends with ']' and would be taken as one SID
+            split = bbs_fwd_pw.split_sid_line(li)
+            sid_rest = ''
+            if split and split[1]:
+                temp_stat_identifier = get_station_id_obj(split[0])
+                sid_rest = split[1]
+            else:
+                temp_stat_identifier = get_station_id_obj(li)
             if temp_stat_identifier is not None:
                 self._dest_stat_id = temp_stat_identifier
+                self._sid_rest = sid_rest
                 #logger.debug(f"stat_identifier found!: {temp_stat_identifier}")
                 self._set_user_db_software_id()
                 if self._dest_stat_id.typ != 'BBS':
@@ -648,6 +1028,12 @@ class BBSConnection:
                     self._state = 21
                     return False
                 self._rx_buff = self._rx_buff[i:]
+                if not self._fwd_pw_ok():
+                    self._connection_tx(bbs_fwd_pw.FAIL_TEXT)
+                    self.e      = True
+                    self._state = 21
+                    self.end_conn()
+                    return False
                 return True
         return False
 
@@ -737,74 +1123,69 @@ class BBSConnection:
                     self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
                     pn_check += FWD_RESP_REJ
                     continue
-                bid  = str(msg.get('bid_mid', ''))
-                hold = False
-                # REJ_Tab
-                res_rej_tab = self._bbs.check_reject_tab(msg)
-                if res_rej_tab:
-                    if res_rej_tab == FWD_RESP_HLD:
-                        BBS_LOG.info(logTag + f"Hold : BID-MID: {bid}")
-                        hold = True
-                    else:
-                        pn_check += res_rej_tab
-                        self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
-                        BBS_LOG.info(logTag + f"Rejected : BID-MID: {bid}")
-                        for k, val in msg.items():
-                            if val:
-                                BBS_LOG.info(logTag + f"{k} : {val}")
-                        continue
-                if not bid:
-                    # Error
-                    BBS_LOG.error(logTag + f"No BID-MID found: msg: {msg} - Header-Line: {el}")
-                    BBS_LOG.debug(logTag + f"Header-Lines: {header_lines}")
-                    pn_check += FWD_RESP_REJ
-                    self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_error', 1)
-                    self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
-                    continue
-                db_ret = {
-                    'P': self._bbs.is_bid_in_db,
-                    'B': self._bbs.is_bid_in_db,
-                    'T': self._header_reject,       # NTP
-                    '':  self._header_error
-                }[msg.get('message_type', self._header_error)](bid)
-                if not db_ret:
-                    # Error
-                    BBS_LOG.error(logTag + f"No db_ret: msg: {msg} - Header-Line: {el}")
-                    BBS_LOG.error(logTag + f"Msg-Typ: {msg.get('message_type', '')}  BID-MID: {bid}")
-                    pn_check += FWD_RESP_REJ
-                    self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_error', 1)
-                    self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
-                    continue
-                if db_ret == FWD_RESP_OK:
-                    if not self._bbs.insert_incoming_fwd_bid(bid):
-                        # Receiving MSG from another BBS
-                        BBS_LOG.info(logTag + f"Receiving MSG from another BBS: BID-MID: {bid}")
-                        for k, val in msg.items():
-                            BBS_LOG.info(logTag + f"{k} : {val}")
-                        pn_check += FWD_RESP_LATER
-                        continue
-                    msg['hold']                   = bool(hold)
-                    BBS_LOG.info(logTag + f"Add : BID-MID: {bid}")
-                    for k, val in msg.items():
-                        if val:
-                            BBS_LOG.info(logTag + f"  {k} : {val}")
-                    self._rx_msg_header[str(bid)] = msg
+                code = self._check_rx_proposal(msg, logTag, el)
+                pn_check += code
+                if code in (FWD_RESP_OK, FWD_RESP_HLD):
                     trigger = True
-                    if hold:
-                        # db_ret == 'H'
-                        pn_check += FWD_RESP_HLD
-                        self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_hold', 1)
-                        continue
-                    # db_ret == '+'
-                    pn_check += db_ret
-                    continue
-                # db_ret == '-'
-                pn_check += db_ret
                 continue
 
         # print(_pn_check)
         # print(f"_msg_header.keys: {self._rx_msg_header.keys()}")
         return pn_check, trigger
+
+    def _check_rx_proposal(self, msg: dict, logTag: str, line='') -> str:
+        """ One proposal (FBB FA/FB line or W0RLI SEND_CMD): '+' (stored in _rx_msg_header), 'H' (stored,
+            held), '-' (have it), '=' (another session receives it) or 'R'. """
+        bid  = str(msg.get('bid_mid', ''))
+        hold = False
+        # REJ_Tab
+        res_rej_tab = self._bbs.check_reject_tab(msg)
+        if res_rej_tab:
+            if res_rej_tab == FWD_RESP_HLD:
+                BBS_LOG.info(logTag + f"Hold : BID-MID: {bid}")
+                hold = True
+            else:
+                self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
+                BBS_LOG.info(logTag + f"Rejected : BID-MID: {bid}")
+                for k, val in msg.items():
+                    if val:
+                        BBS_LOG.info(logTag + f"{k} : {val}")
+                return res_rej_tab
+        if not bid:
+            BBS_LOG.error(logTag + f"No BID-MID found: msg: {msg} - Header-Line: {line}")
+            self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_error', 1)
+            self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
+            return FWD_RESP_REJ
+        db_ret = {
+            'P': self._bbs.is_bid_in_db,
+            'B': self._bbs.is_bid_in_db,
+            'T': self._header_reject,       # NTS
+        }.get(msg.get('message_type', ''), self._header_error)(bid)
+        if not db_ret:
+            BBS_LOG.error(logTag + f"No db_ret: msg: {msg} - Header-Line: {line}")
+            BBS_LOG.error(logTag + f"Msg-Typ: {msg.get('message_type', '')}  BID-MID: {bid}")
+            self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_error', 1)
+            self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
+            return FWD_RESP_REJ
+        if db_ret != FWD_RESP_OK:
+            # '-': have it ('R' for NTS)
+            return db_ret
+        if not self._bbs.insert_incoming_fwd_bid(bid):
+            # Receiving MSG from another BBS
+            BBS_LOG.info(logTag + f"Receiving MSG from another BBS: BID-MID: {bid}")
+            for k, val in msg.items():
+                BBS_LOG.info(logTag + f"{k} : {val}")
+            return FWD_RESP_LATER
+        msg['hold'] = bool(hold)
+        BBS_LOG.info(logTag + f"Add : BID-MID: {bid}")
+        for k, val in msg.items():
+            if val:
+                BBS_LOG.info(logTag + f"  {k} : {val}")
+        self._rx_msg_header[str(bid)] = msg
+        if hold:
+            self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_hold', 1)
+            return FWD_RESP_HLD
+        return FWD_RESP_OK
 
     def _parse_msg_safe(self, msg: bytes):
         """
@@ -1030,6 +1411,14 @@ class BBSConnection:
 
         self._rx_msg_header[bid]['msg']           = msg.replace(eol, LF)
         self._rx_msg_header[bid]['header']        = header.replace(eol, LF)
+        # F-R1: W0RLI/MBL (SP/SB) carries no size, the proposal header has '0'. The DB refuses a mail
+        # without size, after 'OK' was sent: the mail would be lost. Take the received text then.
+        try:
+            size_ok = int(self._rx_msg_header[bid].get('message_size', 0) or 0) > 0
+        except (TypeError, ValueError):
+            size_ok = False
+        if not size_ok:
+            self._rx_msg_header[bid]['message_size'] = max(1, len(self._rx_msg_header[bid]['msg']))
         # B2/C1: raw text and text offset, stored once the DB has the columns (B1)
         self._rx_msg_header[bid]['raw']           = raw_msg
         self._rx_msg_header[bid]['body_offset']   = parts['body_offset']

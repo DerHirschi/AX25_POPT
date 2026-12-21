@@ -2,7 +2,7 @@
 ports can carry routing (links, autorouting, IP/ARP). Virtual ports (Telnet, no radio)
 are left out - by the port type in the configuration or by the running port object."""
 
-VIRTUAL_PORT_TYPES = ('TELNET',)
+VIRTUAL_PORT_TYPES = ('TELNET', 'TNC2-EMU', 'INTERN')
 
 
 def is_virtual_port(cfg: dict, port=None) -> bool:

@@ -5,7 +5,7 @@ LocalConverse is the real class. Callsigns are invented (MD<n>xxx).
 """
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 from cli.LocalConverse import LocalConverse
 from cli.cli_frontends.cliConv import ConverseCLI
@@ -31,16 +31,21 @@ def make_conn(ch_index, call):
     return conn, sent
 
 
-def make_conv_cli(lc, ch_index, call, user_name='Max'):
-    """ConverseCLI on a real LocalConverse. Returns (cli, conn, sent)."""
+def make_conv_cli(lc, ch_index, call, user_name='Max', channel=None, sys_login=False, lang=None):
+    """ConverseCLI on a real LocalConverse. Returns (cli, conn, sent).
+    sys_login: the station is logged in with SYS (BaycomLoginServer.is_auth)."""
     conn, sent = make_conn(ch_index, call)
     handler = conn.own_port.popt_handler
     handler.get_loConverse.return_value = lc
     handler.get_routing_engine.return_value = None
     handler.userDB.get_entry.return_value = SimpleNamespace(Name=user_name) if user_name else None
+    if lang is not None:
+        conn.user_db_ent.Language = lang         # language of the User-DB (cliMain.cli_lang)
     with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
-            patch('cli.cli_main.cliMain.DefaultCLI.is_sysop_auth', return_value=False):
-        cli = ConverseCLI(conn)
+            patch('cli.cli_main.BaycomLoginServer.BaycomLoginServer.is_auth',
+                  new_callable=PropertyMock, return_value=sys_login):
+        # is_sysop_auth stays the real property (a callable mock hid the bug DEV-Rechte L29)
+        cli = ConverseCLI(conn, channel=channel)
     cli._encoding = ('UTF-8', 'ignore')
     cli.rights_manager = MagicMock()
     cli.rights_manager.get_allowed_cli_commands.return_value = list(CLI_DEF_CMD_CONV)
@@ -117,7 +122,8 @@ class TestFrontend(_Base):
         handler.get_routing_engine.return_value = None
         prev = conn.cli
         with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
-                patch('cli.cli_main.cliMain.DefaultCLI.is_sysop_auth', return_value=False):
+                patch('cli.cli_main.BaycomLoginServer.BaycomLoginServer.is_auth',
+                      new_callable=PropertyMock, return_value=False):
             AX25Conn.enter_converse_cli(conn)
         self.assertIs(conn.cli, prev)
         self.assertIn('none login possible', text(sent))
@@ -132,7 +138,8 @@ class TestFrontend(_Base):
         handler = conn.own_port.popt_handler
         handler.get_loConverse.return_value = lc
         with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
-                patch('cli.cli_main.cliMain.DefaultCLI.is_sysop_auth', return_value=False):
+                patch('cli.cli_main.BaycomLoginServer.BaycomLoginServer.is_auth',
+                      new_callable=PropertyMock, return_value=False):
             cli = ConverseCLI(conn)
         self.assertTrue(cli.has_left())
         self.assertIsInstance(conn.cli, ConverseLinkCLI)
@@ -152,6 +159,77 @@ class TestFrontend(_Base):
         self.assertIs(rows['MD2BBB']['conn'], self.conn_b)
         self.assertEqual(rows['MD2BBB']['via'], 'local')
         self.assertIsInstance(rows['MD2BBB']['since'], float)
+
+    def test_conv_with_channel(self):
+        """V2c: CONV <channel> at the node prompt joins that channel (DEV-CLI)"""
+        c, _, _ = make_conv_cli(self.lc, 7, 'MD3CCC', channel=42)
+        rows = {r['call']: r['channel'] for r in self.lc.user_rows()}
+        self.assertEqual(rows['MD3CCC'], 42)
+        for bad in ('x', -1, 32768, True, None):
+            self.assertEqual(ConverseCLI._channel_arg(bad), 0)
+        self.assertEqual(ConverseCLI._channel_arg('32767'), 32767)
+
+    def test_sysop_from_sys_login(self):
+        """ DEV-Rechte L29: is_sysop_auth was called as a function (TypeError -> never sysop).
+        Converse operator rights come from the SYS login only. """
+        from cli.cli_main.cliMain import DefaultCLI
+        c, _, _ = make_conv_cli(self.lc, 7, 'MD3CCC', sys_login=True)
+        d, _, _ = make_conv_cli(self.lc, 8, 'MD4DDD')
+        sysops = {u['call'].lower(): u['sysop'] for u in self.lc.engine.snapshot()['users']}
+        self.assertIs(sysops['md3ccc'], True)
+        self.assertIs(sysops['md4ddd'], False)
+        with patch.object(DefaultCLI, 'is_sysop_auth', new_callable=PropertyMock, return_value=True):
+            self.assertFalse(d._sysop_login())     # the routing right alone is no converse operator
+
+    def test_blocked_station_never_logged_in(self):
+        """ CLI>CONVERSE-10 (2): _s0 removed a blocked station before the login, which came after it """
+        conn, sent = make_conn(5, 'MD9BAD')
+        conn.is_incoming_conn = True
+        handler = conn.own_port.popt_handler
+        handler.get_loConverse.return_value = self.lc
+        handler.get_routing_engine.return_value = None
+        handler.userDB.get_entry.return_value = None
+        before = len(self.lc.user_rows())
+        with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''), \
+                patch('UserDB.rights_manager.PRPRightsManager.is_blocked', return_value=True), \
+                patch.object(self.lc, 'accept_host_link', side_effect=AssertionError('no host link')):
+            cli = ConverseCLI(conn)
+        self.assertEqual(len(self.lc.user_rows()), before)
+        self.assertNotIn('MD9BAD', [r['call'].upper() for r in self.lc.user_rows()])
+        self.assertEqual(cli._crone_state_index, 100)                   # disconnect
+        self.assertNotIn('joined', text(self.sent_a))
+
+    def test_text_bridge(self):
+        """ Bridge API for DEV-Meshtastic: a user without AX.25 connection """
+        got = []
+        handle = object()
+        self.assertFalse(self.lc.bridge_input(handle, b'hi'))            # not logged in
+        self.assertTrue(self.lc.bridge_login(handle, 'MD5EEE', got.append, channel=0, bridge='mesh'))
+        self.assertFalse(self.lc.bridge_login(object(), 'MD5EEE', got.append))   # double login
+        self.assertFalse(self.lc.bridge_login(object(), 'MD6FFF', None))         # no sink
+        row = [r for r in self.lc.user_rows() if r['call'].upper() == 'MD5EEE'][0]
+        self.assertEqual((row['via'], row['conn'], row['channel']), ('mesh', None, 0))
+        self.assertTrue(self.lc.bridge_input(handle, b'hello from the mesh'))
+        self.assertIn('hello from the mesh', text(self.sent_a))
+        self.a.cli_exec(b'hello mesh\r')
+        self.assertIn(b'hello mesh', b''.join(got))
+        self.assertFalse(self.lc.bridge_input(handle, b'/quit'))           # left
+        self.assertNotIn('MD5EEE', [r['call'].upper() for r in self.lc.user_rows()])
+        self.lc.bridge_logout(handle)                                       # twice is fine
+        self.assertEqual(LocalConverse._bridge_channel(True), 0)
+        self.assertEqual(LocalConverse._bridge_channel(40000), 0)
+        self.assertEqual(LocalConverse._bridge_channel(7), 7)
+
+    def test_online_text_without_login(self):
+        """V2c: CONV O shows who is in which channel; hidden channels only for a sysop"""
+        self.a.cli_exec(b'/join 5\r/mode 5 +s\r')
+        before = len(self.lc.user_rows())
+        out = self.lc.online_text().decode()
+        self.assertTrue(out.startswith('Channel Flags  Topic\r'))
+        self.assertIn('md2bbb', out)
+        self.assertIn('-------', out)                       # +s: number hidden for others
+        self.assertIn('      5', self.lc.online_text(sysop=True).decode())
+        self.assertEqual(len(self.lc.user_rows()), before)  # nobody logged in
 
     def test_hostname_from_node_call(self):
         handler = MagicMock()

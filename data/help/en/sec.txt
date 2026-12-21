@@ -1,8 +1,11 @@
 # PoPT CLI help (sec, en) - lines <= 79 chars, see data/help/README.txt
 @short Security system: bans, call blocks, events
 @syntax SEC
-@syntax SEC BANS [ip] | CALLS | EV [n] | TRAFFIC
+@syntax SEC BANS [ip] | CALLS | EV [n] | TRAFFIC | RULES | WAITS
+@syntax SEC NOTICES | OWNCALL
 @syntax SEC BAN <ip|net> [min|P] [reason]
+@syntax SEC UNLOCK <call> [service]
+@syntax SEC ACK <id>|ALL
 @syntax SEC UNBAN <ip|net>
 @syntax SEC CALL <call> I|R [port|*] [min]
 @see SYS
@@ -14,6 +17,10 @@ SEC BANS [ip]    active IP bans, or details of one ban
 SEC CALLS        call block list
 SEC EV [n]       last n events (default 20)
 SEC TRAFFIC      traffic per service, top IPs
+SEC RULES        rules, with the own values per service
+SEC WAITS        calls that wait after failed logins
+SEC NOTICES      open notices (alerts, hints)
+SEC OWNCALL      own calls heard from foreign paths (measuring)
 SEC BAN <ip|net> [min|P] [reason]
                  ban an address or network (P = permanent, without
                  minutes: next step of the ban ladder)
@@ -22,6 +29,8 @@ SEC UNBAN <ip|net>  lift a ban
 SEC CALL <call> I|R [port|*] [min]
                  block a call (I = ignore, R = reject)
 SEC CALL <call> - [port|*]  unblock a call
-Short forms: SEC B, C, E, T (BAN, UNBAN and CALL must be written out).
+SEC UNLOCK <call> [service]  lift the wait after failed logins
+SEC ACK <id>|ALL     mark notices as seen
+Short forms: SEC B C E T R W N (BAN, UNBAN, CALL, UNLOCK, ACK in full).
 Example:
   SEC BAN 192.0.2.0/24 60 scan

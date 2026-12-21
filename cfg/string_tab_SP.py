@@ -53,6 +53,7 @@ STR_TABLE_SP = {
     'port_reinit':                  'Info: Puertos {} han sido reinitializados.',
     'all_disco1':                   'Todas las estaciones seran desconectadas!',
     'all_disco2':                   'Todas las estaciones han sido desconectadas',
+    'port_disco2':                  'Las estaciones del puerto {} se desconectan, el puerto se reinicia',
     'OK':                           'OK',
     'cancel':                       'Cancelar',
     'aborted':                      'Abortado',
@@ -534,6 +535,8 @@ STR_TABLE_SP = {
     'port_plot_horizontal_bar':     'Barra Horizontal',
     'port_data_bytes':              'Bytes',
     'port_data_count':              'Cantidad',
+    'about_ai_note':                ('Reelaborado y ampliado sustancialmente con la ayuda de herramientas de IA '
+                                     '(no generado íntegramente por IA). Logotipo: generado por IA.'),
 }
 
 

@@ -58,7 +58,8 @@ class TestBaycomLogin(LoginEnv):
         srv = BaycomLoginServer.__new__(BaycomLoginServer)
         srv._connection = axip_conn()
         srv._my_call_str, srv._to_call_str = 'MD1TES', 'MD2XYZ-1'
-        srv._attempt_count, srv._is_auth, srv._expected_res = 0, False, 'k3x9q'
+        srv._attempt_count, srv._is_auth, srv._fails = 0, False, 0
+        srv._password, srv._positions = 'k3x9q', [1, 2, 3, 4, 5]
         return srv
 
     def test_s12_fake_answers_stay_silent(self):
@@ -83,6 +84,7 @@ class TestBaycomLogin(LoginEnv):
         for _ in range(4):
             srv._text_input = 'wrong'
             srv._check_response()
+        srv._positions = [1, 2, 3, 4, 5]           # a new SYS challenge (one answer per challenge)
         srv._text_input = 'xxk3x9qyy'
         with self.assertLogs('PoPT', level='INFO'):
             srv._check_response()
@@ -117,6 +119,7 @@ class TestBaycomLogin(LoginEnv):
     def test_r3_login_ok_resets_series(self):
         srv = self.server()
         self.fakes(srv, 20)
+        srv._positions = [1, 2, 3, 4, 5]           # a new SYS challenge (one answer per challenge)
         srv._text_input = 'xxk3x9qyy'
         srv._check_response()
         srv = self.server()

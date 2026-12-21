@@ -13,6 +13,7 @@ link:   dict(a, b, kind, ts, port, quality)
 An entry is sent again when it changed or after REFRESH s (last_seen stays current without a
 row per minute). Without a taker, batches are dropped after BATCH_KEEP (nothing piles up).
 """
+import threading
 import time
 
 from core.routing.routing_db import DG
@@ -83,6 +84,7 @@ class InventoryFeed:
         self._clock = clock
         self._sent = {}                 # key -> (time, signature)
         self._batches = []              # [dict(time, sights, links)]
+        self._lock = threading.Lock()   # worker appends, taker swaps
         self.dropped = 0                # batches dropped without a taker
 
     def _due(self, key, sig, now) -> bool:
@@ -102,13 +104,23 @@ class InventoryFeed:
         if len(self._sent) > SENT_MAX:
             self._sent = dict(sorted(self._sent.items(), key=lambda kv: kv[1][0])[-SENT_MAX // 2:])
         if batch['sights'] or batch['links']:
-            self._batches.append(batch)
-            if len(self._batches) > BATCH_KEEP:
-                del self._batches[0]
+            with self._lock:
+                self._batches.append(batch)
+                lost = self._batches.pop(0) if len(self._batches) > BATCH_KEEP else None
+            if lost is not None:
                 self.dropped += 1
+                self._forget(lost)      # never delivered: send these entries again
         return batch
+
+    def _forget(self, batch: dict):
+        """Entries whose last sending was in this lost batch count as not sent."""
+        keys = [_sight_key(s) for s in batch['sights']] + [_link_key(x) for x in batch['links']]
+        for key in keys:
+            if self._sent.get(key, (None,))[0] == batch['time']:
+                del self._sent[key]
 
     def take(self) -> list:
         """Any thread, no lock: the queued batches (oldest first), queue is empty afterwards."""
-        batches, self._batches = self._batches, []
+        with self._lock:
+            batches, self._batches = self._batches, []
         return batches

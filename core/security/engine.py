@@ -17,18 +17,24 @@ Bans, call blocks and config changes made by the admin (GUI, CLI) run in the cal
 they only take the short locks of BanTable/CallBlockList and never do file I/O there.
 """
 import ipaddress
+import logging
 import os
 import queue
 import threading
 import time
 from collections import OrderedDict, deque
 
+from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
 from core.security.calls import CallBlockList, norm_call
-from core.security.config import normalize_security_cfg, PRIVATE_NETS
-from core.security.detect import probe, describe
+from core.security.config import normalize_security_cfg, proxy_net_wide, PRIVATE_NETS
+from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
+from core.security.login_guard import LoginGuard
+from core.security.notices import Notices
+from core.security.own_calls import OwnCallGuard
+from core.security import setup_check
 from core.security.rules import build_rules, rules_for
 from core.security.store import SecurityStore, write_json_atomic, read_json
 from core.security.traffic import TrafficMonitor
@@ -42,6 +48,18 @@ MAX_WINDOWS = 10000         # (rule, ip) sliding windows kept (LRU)
 HOURS_KEPT = 48             # hour statistics kept in memory (older ones: archive)
 SAVE_DELAY = 2.0            # debounce of bans.json / call_bans.json
 SNAPSHOT_EVENTS = 300
+SNAPSHOT_AUDIT = 100
+SNAPSHOT_NOTICES = 200
+NOTICE_PRUNE_SEC = 3600
+OWN_CALL_FILE = 'own_call.json'   # O1b: counters of the own call measuring week
+NULL_STATE = {'enabled': False, 'level': 'none', 'notices_open': 0, 'notices_alarm': 0, 'bans': 0, 'generation': 0}
+SETUP_CHECK_SEC = 3600       # setup check (C3) once an hour
+SETUP_FIRST_SEC = 60         # the first one a minute after start (partner addresses resolved by then)
+LIVE_AUDIT = 500
+AUDIT_MAX_DETAIL = 16           # detail keys per audit record
+AUDIT_MAX_VALUE = 200           # characters per detail value
+AUDIT_SECRET_WORDS = ('pass', 'pw', 'secret', 'token', 'cookie', 'key', 'hash', 'salt', 'otp', 'code', 'session',
+                      'sid', 'auth')
 SNAPSHOT_BANS = 2000
 FLOOD_REPEAT = 10.0         # at most one flood event per IP and 10 s
 MAX_QUEUE_PER_PUMP = 5000
@@ -51,7 +69,7 @@ SVC_MINUTES = 61            # minute buckets kept per service (last hour)
 # kinds that are 'failures' (fail2ban log)
 FAIL_KINDS = frozenset(('crc_error', 'decode_error', 'oversize', 'flood', 'protocol_probe', 'login_fail',
                         'login_fail_series',
-                        'not_whitelisted'))
+                        'not_whitelisted', 'http_bad', 'slow_client'))
 # kinds that never feed a rule window
 NO_RULE_KINDS = frozenset(('banned_hit', 'tx_blocked', 'manual', 'login_ok', 'call_blocked', 'mcast_notice_limit'))
 
@@ -77,6 +95,7 @@ class SecurityEngine:
         self.protect = NetSet()
         self._protect_auto = []             # [{'net', 'note'}] from the auto-protect provider
         self._whitelists = {}               # service -> NetSet (only enabled ones)
+        self._proxies = {}                  # service -> NetSet of trusted reverse proxies (A4)
         self.rules = {}
         self.traffic = TrafficMonitor(clock=clock)
         self.store = SecurityStore(data_path, self._cfg['retention_days'])
@@ -87,9 +106,18 @@ class SecurityEngine:
         self._events = deque(maxlen=LIVE_EVENTS)
         self._alerts = deque(maxlen=LIVE_ALERTS)
         self._actions = deque(maxlen=LIVE_ACTIONS)
+        self._audit = deque(maxlen=LIVE_AUDIT)
+        self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
+        self.notices = Notices(clock, keep_days=self._cfg['notice_keep_days'])   # Security Center C2
+        self.own_calls = OwnCallGuard(clock, self._cfg['own_call_guard'])      # O1: own calls, measuring only
+        self.own_calls.apply_cfg(self._cfg['own_call_guard'], self._cfg['enabled'])
+        self._notice_pruned = 0.0
+        self._checks = {}                        # name -> fnc() -> [hint]: checks of other areas (C3)
+        self._checked = None                     # time of the last setup check
+        self._first_tick = None
         self._windows = OrderedDict()       # (rule_id, ip, service or '') -> deque of timestamps
         self._alerted = {}                  # (rule_id, ip, service or '') -> ts of the last alert
-        self._flood_last = {}               # ip -> ts of the last flood event
+        self._flood_last = {}               # (ip, service) -> ts of the last flood event
         self._banned_hits = {}              # ip -> count (written by port threads)
         self._tx_blocked = {}               # ip -> suppressed sends (written by port threads)
         self._minute_start = minute_floor(clock())
@@ -127,12 +155,22 @@ class SecurityEngine:
         self.bans.set_params(cfg)
         self.rules = build_rules(cfg['rules'])
         self.store.retention_days = cfg['retention_days']
+        if hasattr(self, 'own_calls'):
+            self.own_calls.apply_cfg(cfg['own_call_guard'], cfg['enabled'])
+        if hasattr(self, 'notices'):
+            self.notices.keep_days = cfg['notice_keep_days']
         self.f2b.set_enabled(cfg['f2b_log'])
         whitelists = {}
         for service, ent in cfg['whitelist'].items():
             if ent.get('enabled'):
                 whitelists[service] = NetSet(ent.get('nets', []))
         self._whitelists = whitelists
+        self._proxies = {service: NetSet(nets) for service, nets in cfg['trusted_proxies'].items()}
+        for service, nets in cfg['trusted_proxies'].items():
+            for ent in nets:
+                if proxy_net_wide(ent['net']):
+                    logger.warning(f"Security: trusted proxy network {ent['net']} of {service} is wide: every "
+                                   f"address in it may set X-Forwarded-For and is never banned")
         self._rebuild_protect()
 
     def set_auto_protect(self, entries: list):
@@ -148,10 +186,19 @@ class SecurityEngine:
             entries += [{'net': '127.0.0.0/8', 'note': 'localhost'}, {'net': '::1/128', 'note': 'localhost'}]
         if self._cfg['auto_protect']:
             entries += self._protect_auto
+        # trusted proxies always: a ban of the proxy would lock out every visitor behind it (A4)
+        for service, nets in self._cfg['trusted_proxies'].items():
+            entries += [{'net': ent['net'], 'note': f"proxy {service}" + (f" ({ent['note']})" if ent.get('note') else '')}
+                        for ent in nets]
         self.protect.replace(entries)
 
     def is_protected(self, ip: str) -> bool:
         return self.protect.contains(ip)
+
+    def is_trusted_proxy(self, service: str, ip) -> bool:
+        """ Is ip a configured reverse proxy of the service (X-Forwarded-For is believed only then)? """
+        nets = self._proxies.get(service)
+        return bool(ip) and nets is not None and nets.contains(ip)
 
     # ================================================================== hot path
     def allow(self, service: str, ip) -> bool:
@@ -186,10 +233,129 @@ class SecurityEngine:
         ip = hot_ip(ip)
         if not self._cfg['enabled']:
             return
+        if kind in ('login_fail', 'login_ok') and detail.get('call'):
+            # at once (not in the worker): the next attempt may come before the worker ran
+            if kind == 'login_fail':
+                self.logins.fail(service, detail['call'])
+            else:
+                self.logins.ok(service, detail['call'])
         if self._q.qsize() >= MAX_QUEUE:      # worker cannot keep up (flood): drop, count (S4)
             self.dropped_events += 1
             return
         self._q.put((self._clock(), str(service), ip or '', str(kind), int(port_id), detail))
+
+    def audit(self, service: str, action: str, call: str = '', ip='', **detail):
+        """ Audit channel (A5): what a user did (web admin, config change, login ...). No rules, no bans,
+            also while the security system is switched off. Own archive audit_YYYY-MM.jsonl (retention_days).
+            Never pass secrets: keys that look like one are dropped, values are cut. """
+        try:
+            ip = hot_ip(ip) or ''
+            ent = {'t': self._clock(), 'service': str(service)[:32], 'action': str(action)[:40],
+                   'call': str(call or '')[:12], 'ip': str(norm_ip(ip) or ip) if ip else ''}
+            clean = {}
+            for key, val in list(detail.items())[:AUDIT_MAX_DETAIL]:
+                key = str(key)[:32]
+                if any(word in key.lower() for word in AUDIT_SECRET_WORDS):
+                    continue
+                if not isinstance(val, (bool, int, float)) and val is not None:
+                    val = str(val)[:AUDIT_MAX_VALUE]
+                clean[key] = val
+            if clean:
+                ent['detail'] = clean
+            self._audit.append(ent)
+            self.store.put('audit', ent)
+            # one line per service/action and minute: a login_fail audit per attacker try must not flood (LOGS S2)
+            log_throttled(logger, logging.INFO, ('sec_audit', ent['service'], ent['action']),
+                          f"Security audit: {ent['service']} {ent['action']}"
+                          f"{' by ' + ent['call'] if ent['call'] else ''}{' from ' + mask_host(ip) if ip else ''}")
+        except Exception as ex:          # never break the caller (web handler, CLI)
+            self.errors += 1
+            logger.error(f'Security: audit failed: {ex!r}')
+
+    def notice(self, area: str, kind: str, text: str = '', text_key: str = '', args=None, severity: str = 'warn',
+               ref: str = '', key: str = '') -> int:
+        """ Notice for the sysop that stays until acknowledged (C2); also while the system is off.
+            Never pass secrets. Returns the id (0 on error). Never raises. """
+        try:
+            nid = self.notices.add(area, kind, text, text_key, args, severity, ref, key)
+            logger.info(f'Security notice: {area} {kind} ({severity})')
+            return nid
+        except Exception as ex:
+            self.errors += 1
+            logger.error(f'Security: notice failed: {ex!r}')
+            return 0
+
+    def state(self) -> dict:
+        """ Cheap state for status icons (DEV-GUI PRIO 36): any thread, no list copies, never raises.
+            level: 'off' (switched off), 'alarm' (open alarm notice), 'warn' (other open notice), 'ok'.
+            generation changes with every notice change: poll it, redraw only when it changed. """
+        try:
+            open_n, alarm_n = self.notices.open_counts()
+            if not self._cfg['enabled']:
+                level = 'off'
+            elif alarm_n:
+                level = 'alarm'
+            elif open_n:
+                level = 'warn'
+            else:
+                level = 'ok'
+            return {'enabled': bool(self._cfg['enabled']), 'level': level, 'notices_open': open_n,
+                    'notices_alarm': alarm_n, 'bans': len(self.bans), 'generation': self.notices.generation}
+        except Exception as ex:
+            self.errors += 1
+            logger.error(f'Security: state failed: {ex!r}')
+            return dict(NULL_STATE)
+
+    def is_active(self) -> bool:
+        return bool(self._cfg['enabled'])
+
+    # ------------------------------------------------------------------ setup check (C3)
+    def register_check(self, name: str, fnc):
+        """ Check of another area: fnc() -> [setup_check.hint(...)], quick, runs in the worker thread. """
+        self._checks[str(name)] = fnc
+
+    def run_checks(self) -> int:
+        """ Run all setup checks: hints become notices (area 'setup'), hints no longer found are done.
+            Returns the number of hints. Never raises. """
+        now = self._clock()
+        self._checked = now
+        hints = []
+        for fnc in setup_check.CHECKS:
+            try:
+                hints += fnc(self, now)
+            except Exception as ex:
+                self.errors += 1
+                logger.error(f'Security: setup check {fnc.__name__} failed: {ex!r}')
+        for name, fnc in list(self._checks.items()):
+            try:
+                hints += list(fnc() or [])
+            except Exception as ex:
+                self.errors += 1
+                logger.error(f'Security: setup check {name!r} failed: {ex!r}')
+        keys = []
+        for h in hints:
+            try:
+                key = f"setup|{h['check']}|{h.get('obj', '')}"
+                self.notices.add('setup', h['check'], h.get('text', ''), h.get('text_key', ''), h.get('args'),
+                                 h.get('severity', 'warn'), h.get('ref', ''), key)
+                keys.append(key[:200])
+            except (KeyError, TypeError) as ex:
+                self.errors += 1
+                logger.error(f'Security: bad setup hint {str(h)[:80]!r}: {ex!r}')
+        self.notices.close_missing('setup', keys, who='setup check')
+        return len(keys)
+
+    def login_wait(self, service: str, call: str) -> float:
+        """ Seconds the login of `call` on `service` has to wait (0.0 = check the attempt now). Logins
+            reported with a call raise it (login_guard); 0.0 while the system is off. Never raises. """
+        if not self._cfg['enabled']:
+            return 0.0
+        try:
+            return self.logins.wait(service, call)
+        except Exception as ex:
+            self.errors += 1
+            logger.error(f'Security: login_wait failed: {ex!r}')
+            return 0.0
 
     def accept(self, service: str, ip, port_id: int = -1) -> bool:
         """ TCP servers: call right after accept(). False = close the socket at once (banned or
@@ -216,10 +382,14 @@ class SecurityEngine:
         name = probe(data, expect)
         if not name:
             return True
+        if name in SOFT:
+            # e.g. https:// typed for a plain web port: no attack, no ban; the session cannot go on anyway
+            self.report(service, ip, 'http_bad', port_id, reason=name)
+            return False
         self.report(service, ip, 'protocol_probe', port_id, probe=name, detail=describe(name),
                      head=bytes(data[:32]).hex())
         rule = self.rules.get('protocol_probe')
-        return not (rule is not None and rule.mode == 'ban' and rule.matches(service, 'protocol_probe'))
+        return not (rule is not None and rule.matches(service, 'protocol_probe') and rule.at(service).mode == 'ban')
 
     def count(self, service: str, ip, rx: int = 0, tx: int = 0, port_id: int = -1, packets: int = 1):
         ip = hot_ip(ip)
@@ -283,7 +453,9 @@ class SecurityEngine:
                     self.tick()
             except Exception as ex:
                 self.errors += 1
-                logger.error(f'Security worker: {ex}', exc_info=True)
+                # the same error each pass would flood the log (LOGS S4)
+                log_throttled(logger, logging.ERROR, ('sec_worker', type(ex).__name__), f'Security worker: {ex}',
+                              exc_info=True)
 
     def pump(self, limit: int = MAX_QUEUE_PER_PUMP) -> int:
         """ Process queued events (worker; tests call it directly). """
@@ -319,7 +491,7 @@ class SecurityEngine:
         for rule in rules_for(self.rules, service, kind):
             if rule.mode == 'off':
                 continue
-            key = (rule.rule_id, ip, service if rule.per_service else '')
+            key = (rule.rule_id, ip, service if rule.split else '')
             window = self._windows.get(key)
             if window is None:
                 window = self._windows[key] = deque(maxlen=max(rule.count, 1))
@@ -410,7 +582,7 @@ class SecurityEngine:
                 span = 'permanent' if ban['until'] == PERMANENT else f"{int(ban['until'] - ts)} s"
                 logger.warning(f"Security: banned {ip} ({reason}), {span}, ban #{ban['count']}")
             return
-        akey = (rule.rule_id, ip, service if rule.per_service else '')
+        akey = (rule.rule_id, ip, service if rule.split else '')
         last = self._alerted.get(akey, 0)
         if ts - last < rule.window:
             return
@@ -424,7 +596,12 @@ class SecurityEngine:
         self._hour['alerts'] += 1
         self._svc_count(service, port_id, ts, alert=True)
         self.store.put('actions', dict(alert, action='alert'))
-        logger.info(f"Security: alert {rule.rule_id} for {ip}{' (protected)' if protected else ''}: {reason}")
+        self.notices.add('security', 'alert', text=reason, text_key='sec_ntc_alert',
+                         args={'rule': rule.rule_id, 'ip': ip, 'service': service, 'protected': protected},
+                         severity='warn', ref=f'ip:{ip}', key=f'alert|{rule.rule_id}|{ip}')
+        # a security event (logging guide rule 7): the IP stays, but one line per rule and minute (LOGS S1)
+        log_throttled(logger, logging.INFO, ('sec_alert', rule.rule_id),
+                      f"Security: alert {rule.rule_id} for {ip}{' (protected)' if protected else ''}: {reason}")
         for fnc in list(self._alert_callbacks):
             try:
                 fnc(dict(alert))
@@ -438,20 +615,31 @@ class SecurityEngine:
         self._actions.append(rec)
         self.store.put('actions', rec)
 
+    def _flood_check(self, rule, now: float):
+        """ Packet rate against the limit of the service (A3, review R18 S1): a service with its own limit
+            (web: one 'packet' per request) is measured on its own, the others together per IP. """
+        checks = []
+        if rule.mode != 'off' and rule.pps:
+            checks.append((rule, None, frozenset(rule.overrides)))
+        for service, view in rule.overrides.items():
+            if view.mode != 'off' and view.pps:
+                checks.append((view, {service}, ()))
+        for view, services, exclude in checks:
+            for ip, rate, service in self.traffic.flood_candidates(view.pps, view.pps_window, services, exclude):
+                key = (ip, service)
+                if now - self._flood_last.get(key, 0) < FLOOD_REPEAT or self.bans.is_banned(ip):
+                    continue
+                self._flood_last[key] = now
+                self._process((now, service, ip, 'flood', -1, {'pps': round(rate, 1)}))
+
     # ------------------------------------------------------------------ once a second
     def tick(self):
         now = self._clock()
         self._last_tick = now
         self.traffic.tick()
         rule = self.rules.get('flood')
-        if rule is not None and rule.mode != 'off' and rule.pps:
-            for ip, rate in self.traffic.flood_candidates(rule.pps, rule.pps_window):
-                if now - self._flood_last.get(ip, 0) < FLOOD_REPEAT or self.bans.is_banned(ip):
-                    continue
-                self._flood_last[ip] = now
-                totals = self.traffic.ip_totals(ip) or {}
-                service = (totals.get('services') or ['axip'])[0]
-                self._process((now, service, ip, 'flood', -1, {'pps': round(rate, 1)}))
+        if rule is not None:
+            self._flood_check(rule, now)
             if len(self._flood_last) > MAX_WINDOWS:
                 self._flood_last = {ip: ts for ip, ts in self._flood_last.items() if now - ts < 3600}
         for attr, kind in (('_banned_hits', 'banned_hit'), ('_tx_blocked', 'tx_blocked')):
@@ -477,6 +665,12 @@ class SecurityEngine:
             self._actions.append({'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
             self.store.put('actions', {'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
         self._flush_minute()
+        self.own_calls.tick(now)
+        if self._first_tick is None:
+            self._first_tick = now
+        if (self._checked is None and now - self._first_tick >= SETUP_FIRST_SEC) or \
+                (self._checked is not None and now - self._checked >= SETUP_CHECK_SEC):
+            self.run_checks()
         if hour_floor(now) != self._hour['t']:
             self._close_hour()
         self._save()
@@ -515,18 +709,54 @@ class SecurityEngine:
             if self.store.save_bans(self.bans.to_dict()):
                 self.bans.dirty = False
             self._last_save = now
+        if now - self._notice_pruned >= NOTICE_PRUNE_SEC:
+            self._notice_pruned = now
+            self.notices.prune()
+        if self.notices.dirty or force:
+            try:
+                os.makedirs(self.store.path, exist_ok=True)
+                write_json_atomic(os.path.join(self.store.path, 'notices.json'), self.notices.to_dict())
+                self.notices.dirty = False
+            except OSError as ex:
+                self.errors += 1
+                log_throttled(logger, logging.ERROR, ('sec_save', 'notices'),
+                              f'Security: saving notices.json failed: {ex}')
+            self._last_save = now
+        own = self.own_calls
+        if own.on:                                       # O1b: only while measuring
+            if not own.loaded:                           # switched on while running: keep the earlier counts
+                self._load_own_calls()
+            if own.dirty or force:
+                try:
+                    os.makedirs(self.store.path, exist_ok=True)
+                    own.dirty = False
+                    write_json_atomic(os.path.join(self.store.path, OWN_CALL_FILE), own.to_dict())
+                except OSError as ex:
+                    own.dirty = True
+                    self.errors += 1
+                    log_throttled(logger, logging.ERROR, ('sec_save', 'own_call'),
+                                  f'Security: saving {OWN_CALL_FILE} failed: {ex}')
+                self._last_save = now
         if self.calls.dirty or force:
             try:
                 os.makedirs(self.store.path, exist_ok=True)
                 write_json_atomic(os.path.join(self.store.path, 'call_bans.json'), self.calls.meta_to_dict())
             except OSError as ex:
                 self.errors += 1
-                logger.error(f'Security: saving call_bans.json failed: {ex}')
+                log_throttled(logger, logging.ERROR, ('sec_save', 'call_bans'),
+                              f'Security: saving call_bans.json failed: {ex}')
             self._last_save = now
 
     def _load(self):
         self.bans.load_dict(self.store.load_bans())
         self.calls.load_meta(read_json(os.path.join(self.store.path, 'call_bans.json'), {}) or {})
+        self.notices.load_dict(read_json(os.path.join(self.store.path, 'notices.json'), {}) or {})
+        if self.own_calls.on:
+            self._load_own_calls()
+
+    def _load_own_calls(self):
+        """ O1b: earlier counts of the measuring week. A bad file is moved to .bad by read_json; counting goes on. """
+        self.own_calls.load_dict(read_json(os.path.join(self.store.path, OWN_CALL_FILE), None))
 
     # ================================================================== admin (any thread)
     def ban(self, target, duration=None, reason='', source='manual', note='', service=''):
@@ -600,12 +830,17 @@ class SecurityEngine:
                 'dropped': self.dropped_events + self.store.dropped,
                 'f2b_log': self.f2b.enabled,
                 'per_service': self._per_service(now, bans),
+                'notices_open': self.notices.count('open'),
             },
             'bans': bans[:SNAPSHOT_BANS],
             'calls': self.calls.list(),
             'events': events[-SNAPSHOT_EVENTS:],
             'alerts': list(self._alerts)[-100:],
             'actions': list(self._actions)[-100:],
+            'audit': list(self._audit)[-SNAPSHOT_AUDIT:],
+            'login_waits': self.logins.waiting()[:100],
+            'notices': self.notices.list(limit=SNAPSHOT_NOTICES),
+            'own_call': self.own_calls.snapshot(),
             'hours': [dict(h, events=dict(h['events'])) for h in hours],
             'traffic': self.traffic.snapshot(),
             'services': [dict(v, service=k[0], port_id=k[1]) for k, v in list(self._services.items())],

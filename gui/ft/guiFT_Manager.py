@@ -1,336 +1,425 @@
-""" GUI build with: ChatGP """
+"""
+FT manager (DEV-FileTransfer S6, SKIZZE_FT_GUI section 1; style checked by DEV-GUI, GUI>FILETRANSFER-1).
+
+Own window (PoPTToplevel), only ttk and the theme helpers. Tabs:
+    Active      running and queued transfers of all channels, details below (progress, send pause, pause/abort,
+                the accept bar for an open question, protocol log)
+    History     the last transfers with result (ft_history): show file, allow a refused call, clear
+    File area   switch state, uploads waiting in the quarantine (delete, open folder)
+
+Reads only (gui/ft/ft_view.py) and sends commands (request_*, ft_ask.answer); the port thread changes the
+transfers (F1.6). The tasker of the main window calls tasker(); lists are rebuilt in place (rows keep their id,
+so the selection stays), a widget is only set when its value changed.
+"""
+import os
 import time
 import tkinter as tk
-from tkinter import ttk, Menu
+from tkinter import messagebox, ttk
 
-from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
-from fnc.str_fnc import get_kb_str_fm_bytes, conv_timestamp_delta, format_number, get_strTab
+from ax25.ax25_ft import ft_ask, ft_history, share_upload
+from ax25.ax25_ft.share_area import ShareArea
+from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+from gui.ft import ft_view
+from gui.ft.ft_tkfont import text_width
+from gui.ft.guiFT_AskBar import AskBar
+from gui.guiToplevelBase import PoPTToplevel
+from gui.settings.port_settings.common import show_state
+
+ACTIVE_COLS = ('dir', 'call', 'file', 'proto', 'progress', 'rest', 'state')
+HIST_COLS = ('time', 'dir', 'call', 'file', 'proto', 'size', 'result', 'reason')
+SHARE_COLS = ('call', 'file', 'size', 'time')
+ACTIVE_EVERY_S = 1.0
+SLOW_EVERY_S = 5.0
 
 
-class FileTransferManager(tk.Toplevel):
-    def __init__(self, root):
-        tk.Toplevel.__init__(self, master=root.main_win)
-        self._root_win      = root
-        self._popt_handler  = root.get_PH_mainGUI()
-        self._getTabStr     = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
-        self.overview_frame = None
-        # self.port_handler = self.root.ax25_port_handler
-        self.win_height = 600
-        self.win_width = 1050
-        self.style = root.style
-        self.title("File Transfer Manager")
-        self.geometry(
-            f"{self.win_width}x{self.win_height}+{self._root_win.main_win.winfo_x()}+{self._root_win.main_win.winfo_y()}")
-        self.protocol("WM_DELETE_WINDOW", self.destroy_win)
-        try:
-            self.iconbitmap("favicon.ico")
-        except tk.TclError:
-            try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
-            except Exception as ex:
-                logger.warning(ex)
-        self.lift()
-        ####################################
-        self._main_f = ttk.Frame(self)
-        self._main_f.pack(fill=tk.BOTH, expand=True)
-        ####################################
-        self._update_tree_param = 3  # Sec
-        self._update_tree_timer = 0
-        self._progress_label_var = tk.StringVar(self)
-        self._size_label_var = tk.StringVar(self)
-        self._time_label_var = tk.StringVar(self)
-        self._bps_label_var = tk.StringVar(self)
-        self._dir_label_var = tk.StringVar(self)
+def set_if_changed(widget, cache: dict, name: str, value, setter):
+    """ call setter(value) only when value differs from the last one (open lists must not jump) """
+    if cache.get(name) != value:
+        cache[name] = value
+        setter(value)
 
+
+def sync_tree(tree, rows: dict) -> None:
+    """ rows: {iid: values}; update in place, delete vanished rows, insert new ones at the end """
+    have = set(tree.get_children())
+    for iid in have - set(rows):
+        tree.delete(iid)
+    for iid, values in rows.items():
+        values = tuple(values)
+        if iid in have:
+            if tuple(tree.item(iid, 'values')) != tuple(str(v) for v in values):
+                tree.item(iid, values=values)
+        else:
+            tree.insert('', tk.END, iid=iid, values=values)
+
+
+class FileTransferManager(PoPTToplevel):
+    def __init__(self, root_win):
+        PoPTToplevel.__init__(self, root_win, size=(1120, 640), manager_attr='settings_win')
+        self.title(self._getTabStr('ft_mgr_title'))
+        self._popt_handler = root_win.get_PH_mainGUI()
+        self._rows = {}                 # iid -> active row (ft_view.active_rows)
+        self._hist = {}                 # iid -> history row
+        self._shown = {}                # set_if_changed cache
+        self._next_active = 0.0
+        self._next_slow = 0.0
+        self._hist_sig = None
+
+        main = ttk.Frame(self, padding=(10, 8))
+        main.pack(fill=tk.BOTH, expand=True)
+        top = ttk.Frame(main)
+        top.pack(fill=tk.X)
+        ttk.Button(top, text=self._getTabStr('ft_btn_send'), command=self._open_send).pack(side=tk.LEFT)
+        ttk.Button(top, text=self._getTabStr('ft_btn_settings'), command=self._open_settings).pack(side=tk.LEFT,
+                                                                                                  padx=(6, 0))
+        ttk.Button(top, text=self._getTabStr('ft_btn_dl_dir'),
+                   command=lambda: ft_view.open_folder(ft_view.download_dir())).pack(side=tk.LEFT, padx=(6, 0))
+
+        self._tabs = ttk.Notebook(main)
+        self._tabs.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
+        self._build_active(self._tabs)
+        self._build_history(self._tabs)
+        self._build_share(self._tabs)
+        self._tabs.bind('<<NotebookTabChanged>>', lambda e: self._refresh(force=True))
+        self._refresh(force=True)
+
+    # ================================================================ build
+    def _tree(self, parent, cols, heads, widths, samples=None):
+        """ samples: {col: texts the column shows}; a column is never narrower than its widest text """
+        frame = ttk.Frame(parent)
+        tree = ttk.Treeview(frame, columns=cols, show='headings', selectmode='browse', height=8)
+        samples = samples or {}
+        for col, head, width in zip(cols, heads, widths):
+            head_text = self._getTabStr(head)
+            tree.heading(col, text=head_text)
+            stretch = col in ('file', 'reason')
+            if not stretch:
+                width = text_width(self, (head_text,) + tuple(samples.get(col, ())), width)
+            tree.column(col, width=width, stretch=stretch)
+        bar = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=tree.yview)
+        tree.configure(yscrollcommand=bar.set)
+        tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        bar.pack(side=tk.RIGHT, fill=tk.Y)
+        return frame, tree
+
+    def _samples(self, *names) -> dict:
+        """ texts the columns can show (for their width) """
+        get = self._getTabStr
+        known = dict(
+            dir=[get('ft_dir_TX'), get('ft_dir_RX')],
+            proto=[ft_view.PROTO_AUTOBIN, ft_view.PROTO_YAPP, ft_view.PROTO_DIDADIT],
+            progress=[ft_view.progress_bar(100)],
+            rest=['0:00:00'],
+            state=[get(k) for k in ft_view.STATE_KIND],
+            result=[get('ft_st_' + r) for r in ('DONE', 'REFUSED', 'ABORT', 'ERROR')],
+            size=[ft_view.fmt_size(1023 * 1023, get), ft_view.fmt_size(1023 * 1024 * 1024, get)],
+            time=['00.00. 00:00'],
+        )
+        return {n: known[n] for n in names}
+
+    def _build_active(self, nb):
+        page = ttk.Frame(nb, padding=6)
+        nb.add(page, text=self._getTabStr('ft_tab_active').format(0))
+        self._page_active = page
+        frame, self._tree_act = self._tree(
+            page, ACTIVE_COLS,
+            ('ft_col_dir', 'ft_col_call', 'ft_col_file', 'ft_col_proto', 'ft_col_progress', 'ft_col_rest',
+             'ft_col_state'),
+            (110, 110, 220, 80, 170, 70, 190), self._samples('dir', 'proto', 'progress', 'rest', 'state'))
+        frame.pack(fill=tk.BOTH, expand=True)
+        self._tree_act.bind('<<TreeviewSelect>>', lambda e: self._show_details())
+
+        det = ttk.LabelFrame(page, text=self._getTabStr('ft_det_none'), padding=(10, 6))
+        det.pack(fill=tk.X, pady=(8, 0))
+        self._det = det
+        self._det_peer = ttk.Label(det)
+        self._det_peer.pack(anchor='w')
+        self._det_bytes = ttk.Label(det)
+        self._det_bytes.pack(anchor='w')
+        self._det_state = ttk.Label(det)
+        self._det_state.pack(anchor='w')
+        self._ask_bar = AskBar(det, on_answer=lambda ask, choice: self._refresh(force=True))
+        self._ask_bar.pack(fill=tk.X, pady=(4, 0))
+        self._ask_bar.hide()
+        ctl = ttk.Frame(det)
+        ctl.pack(fill=tk.X, pady=(6, 0))
+        ttk.Label(ctl, text=self._getTabStr('ft_det_wait')).pack(side=tk.LEFT)
         self._tx_wait_var = tk.StringVar(self)
+        self._spin = ttk.Spinbox(ctl, textvariable=self._tx_wait_var, width=4, from_=0, to=360, increment=5,
+                                 state='disabled', command=self._tx_wait_combox_cmd)
+        self._spin.pack(side=tk.LEFT, padx=(4, 2))
+        for seq in ('<Return>', '<KP_Enter>', '<FocusOut>'):
+            self._spin.bind(seq, self._tx_wait_combox_cmd)
+        ttk.Label(ctl, text='s').pack(side=tk.LEFT, padx=(0, 12))
+        self._pause_btn = ttk.Button(ctl, text=self._getTabStr('ft_btn_pause'), command=self._pause_btn_cmd,
+                                     state='disabled')
+        self._pause_btn.pack(side=tk.LEFT)
+        self._abort_btn = ttk.Button(ctl, text=self._getTabStr('ft_btn_abort'), command=self._abort_btn_cmd,
+                                     state='disabled')
+        self._abort_btn.pack(side=tk.LEFT, padx=(6, 0))
+        self._log_label = ttk.Label(ctl)
+        self._log_label.pack(side=tk.RIGHT)
 
-        self._ft_obj_list = []
-        self._selected_ft_obj = None
-        self._create_widgets()
-        self._populate_query_list()
-        self._set_abort_pause_btn()
-        self._init_menubar()
-        root.toplevel_manager.settings_win = self
+    def _build_history(self, nb):
+        page = ttk.Frame(nb, padding=6)
+        nb.add(page, text=self._getTabStr('ft_tab_history'))
+        self._page_hist = page
+        frame, self._tree_hist = self._tree(
+            page, HIST_COLS,
+            ('ft_col_time', 'ft_col_dir', 'ft_col_call', 'ft_col_file', 'ft_col_proto', 'ft_col_size',
+             'ft_col_result', 'ft_col_reason'),
+            (100, 100, 100, 160, 70, 95, 110, 250), self._samples('time', 'dir', 'proto', 'size', 'result'))
+        frame.pack(fill=tk.BOTH, expand=True)
+        self._tree_hist.bind('<<TreeviewSelect>>', lambda e: self._hist_buttons())
+        btns = ttk.Frame(page)
+        btns.pack(fill=tk.X, pady=(6, 0))
+        self._show_btn = ttk.Button(btns, text=self._getTabStr('ft_btn_show'), command=self._show_file,
+                                    state='disabled')
+        self._show_btn.pack(side=tk.LEFT)
+        self._allow_btn = ttk.Button(btns, text=self._getTabStr('ft_btn_allow_call'), command=self._allow_call,
+                                     state='disabled')
+        self._allow_btn.pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Button(btns, text=self._getTabStr('ft_btn_clear_hist'), command=self._clear_history).pack(side=tk.RIGHT)
+        self._hist_msg = ttk.Label(page)
+        self._hist_msg.pack(anchor='w', pady=(4, 0))
 
-    def _init_menubar(self):
-        menubar = Menu(self, tearoff=False)
-        self.config(menu=menubar)
-        MenuVerb = Menu(menubar, tearoff=False)
-        MenuVerb.add_command(label=self._getTabStr('send_file'), command=self._open_txFile_win)
-        menubar.add_cascade(label=self._getTabStr('file_1'), menu=MenuVerb, underline=0)
+    def _build_share(self, nb):
+        page = ttk.Frame(nb, padding=6)
+        nb.add(page, text=self._getTabStr('ft_tab_share'))
+        self._page_share = page
+        self._share_state = ttk.Label(page)
+        self._share_state.pack(anchor='w')
+        self._upl_state = ttk.Label(page)
+        self._upl_state.pack(anchor='w', pady=(2, 6))
+        ttk.Label(page, text=self._getTabStr('ft_share_quar')).pack(anchor='w')
+        frame, self._tree_share = self._tree(page, SHARE_COLS,
+                                             ('ft_col_call', 'ft_col_file', 'ft_col_size', 'ft_col_time'),
+                                             (120, 320, 90, 130), self._samples('size', 'time'))
+        frame.pack(fill=tk.BOTH, expand=True)
+        btns = ttk.Frame(page)
+        btns.pack(fill=tk.X, pady=(6, 0))
+        ttk.Button(btns, text=self._getTabStr('ft_btn_upl_del'), command=self._delete_upload).pack(side=tk.LEFT)
+        ttk.Button(btns, text=self._getTabStr('ft_btn_open_quar'),
+                   command=lambda: ft_view.open_folder(share_upload.upload_root())).pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Button(btns, text=self._getTabStr('ft_btn_open_share'),
+                   command=lambda: ft_view.open_folder(ShareArea().root())).pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Label(page, text=self._getTabStr('ft_share_hint'), wraplength=900).pack(anchor='w', pady=(6, 0))
 
-    def destroy_win(self):
-        self._root_win.toplevel_manager.settings_win = None
-        self.destroy()
-
+    # ================================================================ refresh
     def tasker(self):
-        percentage_completion = 0
-        size_var = 'Size: ---,- / ---,- kb'
-        time_var = 'Time: --:--:-- / --:--:--'
-        bps_var = 'BPS: ---.---'
-        percent_var = '---.- %'
-        dir_var = ''
-        if self._selected_ft_obj is not None:
-            percentage_completion, data_len, data_sendet, time_spend, time_remaining, baud_rate = self._selected_ft_obj.get_ft_infos()
-            percent_var = f"{percentage_completion} %"
-            data_len = get_kb_str_fm_bytes(data_len)
-            data_sendet = get_kb_str_fm_bytes(data_sendet)
-            size_var = f'Size: {data_sendet} / {data_len}'
-            t_spend = conv_timestamp_delta(time_spend)
-            t_remaining = conv_timestamp_delta(time_remaining)
-            time_var = f'Time: {t_spend} / {t_remaining}'
-            bps_var = f"BPS: {format_number(baud_rate)}"
-            dir_var = f"{self._selected_ft_obj.dir} / {self._selected_ft_obj.get_ft_info_status()}"
+        self._refresh()
 
-        self.progress_bar['value'] = percentage_completion
-        self._progress_label_var.set(percent_var)
-        self._size_label_var.set(size_var)
-        self._time_label_var.set(time_var)
-        self._bps_label_var.set(bps_var)
-        self._dir_label_var.set(dir_var)
+    def _refresh(self, force=False):
+        now = time.monotonic()
+        try:
+            if force or now >= self._next_active:
+                self._next_active = now + ACTIVE_EVERY_S
+                self._refresh_active()
+            if force or now >= self._next_slow:
+                self._next_slow = now + SLOW_EVERY_S
+                current = self._tabs.select()
+                if current == str(self._page_hist):
+                    self._refresh_history()
+                elif current == str(self._page_share):
+                    self._refresh_share()
+        except tk.TclError:
+            pass            # window closing
 
-        if self._update_tree_timer < time.time():
-            """ Low Prio """
-            self._update_tree_timer = time.time() + self._update_tree_param
-            self._populate_query_list()
-            self._update_overview()
+    def _connections(self) -> dict:
+        try:
+            return dict(self._popt_handler.get_all_connections())
+        except Exception:
+            return {}
 
-    def _create_widgets(self):
-        # Create the overview frame
-        self.overview_frame = ttk.Frame(self._main_f)
-        self.overview_frame.pack(padx=10, pady=10)
+    def _refresh_active(self):
+        rows = ft_view.active_rows(self._connections())
+        self._rows = {str(r['key']): r for r in rows}
+        sync_tree(self._tree_act, {iid: (self._getTabStr('ft_dir_' + r['dir']) if r['dir'] in ('TX', 'RX')
+                                         else r['dir'], r['call'], r['name'], r['proto'], r['bar'], r['rest'],
+                                         self._getTabStr(r['state']))
+                                   for iid, r in self._rows.items()})
+        set_if_changed(self._page_active, self._shown, 'tab_active', len(rows),
+                       lambda n: self._tabs.tab(self._page_active, text=self._getTabStr('ft_tab_active').format(n)))
+        self._show_details()
 
-        self.overview_frame.columnconfigure(0, minsize=5, weight=0)
-        self.overview_frame.columnconfigure(1, weight=1)
-        self.overview_frame.columnconfigure(2, minsize=80, weight=0)
-        self.overview_frame.columnconfigure(3, weight=1)
-        self.overview_frame.columnconfigure(4, minsize=80, weight=0)
-        self.overview_frame.columnconfigure(5, weight=1)
-        self.overview_frame.columnconfigure(6, minsize=5, weight=0)
+    def _selected_row(self):
+        sel = self._tree_act.selection()
+        return self._rows.get(sel[0]) if sel else None
 
-        # Create the overview text on the left side
-        self.overview_text = tk.Text(self.overview_frame, height=6, width=50)
-        self.overview_text.grid(column=1, row=0, sticky='nsew')
-        # self.overview_text.pack(side=tk.LEFT, anchor=tk.W)
-
-        # Create the progress bar and label below the overview text
-        self.progress_bar_frame = ttk.Frame(self.overview_frame)
-        self.progress_bar_frame.grid(column=3, row=0, sticky='nsew')
-        # self.progress_bar_frame.pack(side=tk.LEFT, padx=10, pady=20)
-
-        # Create the buttons and combobox on the right side
-        self.buttons_frame = ttk.Frame(self.overview_frame)
-        self.buttons_frame.grid(column=5, row=0, sticky='nsew')
-        # self.buttons_frame.pack(side=tk.LEFT, padx=10, pady=20, anchor=tk.E)
-
-
-        self.progress_bar = ttk.Progressbar(self.progress_bar_frame, length=200, mode='determinate')
-        self.progress_bar.pack(pady=5)
-        ttk.Label(self.progress_bar_frame, textvariable=self._progress_label_var).pack(pady=5)
-
-        ttk.Label(self.progress_bar_frame, textvariable=self._size_label_var).pack(pady=1, anchor=tk.W)
-        ttk.Label(self.progress_bar_frame, textvariable=self._time_label_var).pack(pady=1, anchor=tk.W)
-        ttk.Label(self.progress_bar_frame, textvariable=self._bps_label_var).pack(pady=1, anchor=tk.W)
-        ttk.Label(self.progress_bar_frame, textvariable=self._dir_label_var).pack(pady=1, anchor=tk.W)
-
-        tx_wait_frame = ttk.Frame(self.buttons_frame)
-        ttk.Label(tx_wait_frame, text="TX-Wait: ").pack(side=tk.LEFT, padx=5)
-
-        self._combobox = ttk.Spinbox(tx_wait_frame,
-                                      textvariable=self._tx_wait_var,
-                                      width=4,
-                                      from_=0,
-                                      to=360,
-                                      increment=5,
-                                      state='disabled')
-        self._combobox.pack(padx=5)
-        self._combobox.bind("<<ComboboxSelected>>", self._tx_wait_combox_cmd)
-        tx_wait_frame.pack(pady=5)
-
-        self._pause_button = ttk.Button(self.buttons_frame,
-                                        text="Pause",
-                                        command=self._pause_btn_cmd,
-                                        state='disabled')
-        self._pause_button.pack(pady=5)
-
-        self._abort_button = ttk.Button(self.buttons_frame,
-                                        text="Abort",
-                                        command=self._abort_btn_cmd,
-                                        state='disabled')
-        self._abort_button.pack(pady=5)
-
-        # Create the top frame
-        top_frame = ttk.Frame(self._main_f)
-        top_frame.pack(padx=10, pady=10, fill=tk.BOTH, expand=True)
-
-        # Create the query list
-        treeview_columns = ("No", "Ch", "File Name", "Size", "TX/RX", "Typ", "Status", "Progress")
-        self._treeview = ttk.Treeview(top_frame, columns=treeview_columns, show="headings")
-        self._treeview.heading("No", text="#")
-        self._treeview.heading("Ch", text="Ch")
-        self._treeview.heading("File Name", text="File Name")
-        self._treeview.heading("Size", text="Size")
-        self._treeview.heading("Status", text="Status")
-        self._treeview.heading("TX/RX", text="TX/RX", )
-        self._treeview.heading("Typ", text="Typ")
-        self._treeview.heading("Progress", text="%")
-        self._treeview.column("No", stretch=tk.NO, width=30)
-        self._treeview.column("Ch", stretch=tk.NO, width=50)
-        self._treeview.column("TX/RX", stretch=tk.NO, width=70)
-        self._treeview.column("Progress", stretch=tk.NO, width=70)
-        self._treeview.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-        # Create a scrollbar for the query list
-        treeview_scrollbar = ttk.Scrollbar(top_frame, orient=tk.VERTICAL, command=self._treeview.yview)
-        treeview_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self._treeview.configure(yscrollcommand=treeview_scrollbar.set)
-        self._treeview.bind("<<TreeviewSelect>>", self._on_item_selected)
-        # Create the bottom frame
-        bottom_frame = ttk.Frame(self._main_f)
-        bottom_frame.pack(padx=10, pady=10)
-
-        # Create the save and cancel buttons
-        ttk.Button(bottom_frame, text="OK", command=self.destroy_win).pack(side=tk.LEFT, padx=5)
-        """
-        self.cancel_button = ttk.Button(self.bottom_frame, text="Cancel")
-        self.cancel_button.pack(side=tk.LEFT, padx=5)
-        """
-    def _get_all_ft_query(self):
-        # conn.ft_tx_queue: [FileTX]
-        # conn.ft_tx_activ: FileTX
-        res = {}
-        all_conn = self._popt_handler.get_all_connections()
-        for ch_id in list(all_conn.keys()):
-            conn = all_conn[ch_id]
-            tmp = conn.ft_queue
-            if conn.ft_obj:
-                tmp = [conn.ft_obj] + tmp
-            if tmp:
-                res[ch_id] = tmp
-        return res
-
-    def _populate_query_list(self):
-        data = []
-        self._ft_obj_list = []
-        ft_dict = self._get_all_ft_query()
-        for ch_id in ft_dict:
-            ft_list = ft_dict[ch_id]
-            for el in ft_list:
-                self._ft_obj_list.append(el)
-                data.append(
-                    (
-                        str(len(data) + 1),
-                        str(ch_id),
-                        el.param_filename.split('/')[-1],
-                        get_kb_str_fm_bytes(el.raw_data_len),
-                        el.dir,
-                        el.param_protocol,
-                        el.get_ft_info_status(),
-                        str(el.get_ft_info_percentage()),
-                    )
-                )
-        for i in self._treeview.get_children():
-            self._treeview.delete(i)
-        for item in data:
-            self._treeview.insert("", tk.END, values=item)
-
-        # Bind the selection event to update the overview frame
-        # self.treeview.bind("<<TreeviewSelect>>", self.on_item_selected)
-
-    def _set_abort_pause_btn(self):
-        if self._selected_ft_obj is not None:
-            if self._selected_ft_obj.get_ft_active_status():
-                self._abort_button.configure(state='normal')
-                self._combobox.configure(state='normal')
-                self._tx_wait_var.set(str(self._selected_ft_obj.param_wait))
-            else:
-                self._abort_button.configure(state='disabled')
-                self._combobox.configure(state='disabled')
-                self._pause_button.configure(state='disabled')
-                return
-            if self._selected_ft_obj.get_ft_can_pause():
-                self._pause_button.configure(state='normal')
-            else:
-                self._pause_button.configure(state='disabled')
+    def _show_details(self):
+        row = self._selected_row()
+        log = ft_view.ft_log_file()
+        set_if_changed(self._log_label, self._shown, 'log', log,
+                       lambda v: self._log_label.configure(
+                           text=self._getTabStr('ft_log_on').format(os.path.basename(v)) if v
+                           else self._getTabStr('ft_log_off')))
+        if row is None:
+            set_if_changed(self._det, self._shown, 'det', None, lambda v: self._clear_details())
             return
-        self._pause_button.configure(state='disabled')
-        self._abort_button.configure(state='disabled')
-        self._combobox.configure(state='disabled')
+        det = (row['key'], row['state'], row['done'], row['size'], int(row['spent']), row['rest'], row['wait'],
+               row['can_pause'], row['can_abort'], (row['ask'] or {}).get('remaining'), row['target'])
+        set_if_changed(self._det, self._shown, 'det', det, lambda v: self._fill_details(row))
+
+    def _clear_details(self):
+        self._det.configure(text=self._getTabStr('ft_det_none'))
+        for label in (self._det_peer, self._det_bytes, self._det_state):
+            label.configure(text='')
+        self._ask_bar.hide()
+        self._set_controls(None)
+
+    def _fill_details(self, row):
+        self._det.configure(text=self._getTabStr('ft_det_title').format(row['name']))
+        where = self._getTabStr('ft_det_direct' if row['direct'] else 'ft_det_node')
+        self._det_peer.configure(text=self._getTabStr('ft_det_peer').format(
+            row['call'], where, f"{row['port_id']} {row['port_name']}".strip(), row['ch'], row['proto']))
+        text = self._getTabStr('ft_det_bytes').format(
+            row['done'], row['size'], int(row['baud']), ft_view.fmt_secs(row['spent']), row['rest'] or '--:--')
+        if row['dir'] == 'RX' and row['target']:
+            text += '\n' + self._getTabStr('ft_det_target').format(row['target'])
+        self._det_bytes.configure(text=text)
+        # show_state puts its own symbol in front: drop the one of the state word
+        show_state(self._det_state, ft_view.STATE_KIND.get(row['state'], 'off'),
+                   self._getTabStr(row['state']).lstrip('?‖✓✕ '))
+        if row['ask'] is not None:
+            self._ask_bar.show(row['ask'])
+        else:
+            self._ask_bar.hide()
+        self._set_controls(row)
+
+    def _set_controls(self, row):
+        active = bool(row and row['can_abort'])
+        self._abort_btn.configure(state='normal' if active else 'disabled')
+        self._pause_btn.configure(state='normal' if active and row['can_pause'] else 'disabled',
+                                  text=self._getTabStr('ft_btn_resume' if row and row['state'] == 'ft_st_pause'
+                                                       else 'ft_btn_pause'))
+        self._spin.configure(state='normal' if active and row['dir'] == 'TX' else 'disabled')
+        if row is not None and str(self.focus_get()) != str(self._spin):
+            self._tx_wait_var.set(str(row['wait']))
+
+    # ---------------------------------------------------------------- history / share
+    def _refresh_history(self):
+        entries = ft_history.entries()
+        sig = (len(entries), entries[0].get('time') if entries else None)
+        if sig == self._hist_sig:
+            return
+        self._hist_sig = sig
+        rows = ft_view.history_rows(entries)
+        self._hist = {str(i): r for i, r in enumerate(rows)}
+        sync_tree(self._tree_hist, {})          # order matters here (newest first): rebuild
+        sync_tree(self._tree_hist, {iid: (r['time'], self._getTabStr('ft_dir_' + r['dir']) if r['dir'] in
+                                          ('TX', 'RX') else r['dir'], r['call'], r['name'], r['proto'],
+                                          ft_view.fmt_size(r['size'], self._getTabStr),
+                                          self._getTabStr(r['result']),
+                                          ft_view.reason_text(r['reason'], self._getTabStr))
+                                    for iid, r in self._hist.items()})
+        self._hist_msg.configure(text='' if rows else self._getTabStr('ft_hist_empty'))
+        self._hist_buttons()
+
+    def _hist_row(self):
+        sel = self._tree_hist.selection()
+        return self._hist.get(sel[0]) if sel else None
+
+    def _hist_buttons(self):
+        row = self._hist_row()
+        self._show_btn.configure(state='normal' if ft_view.can_show(row) else 'disabled')
+        self._allow_btn.configure(state='normal' if ft_view.can_allow(row) else 'disabled')
+
+    def _show_file(self):
+        row = self._hist_row()
+        if ft_view.can_show(row):
+            ft_view.open_folder(row['path'])
+
+    def _allow_call(self):
+        row = self._hist_row()
+        if not ft_view.can_allow(row):
+            self._hist_msg.configure(text=self._getTabStr('ft_allow_unchecked'))
+            return
+        if ft_ask.remember_call(row['call'], True):
+            show_state(self._hist_msg, 'up', self._getTabStr('ft_allow_done').format(row['call']))
+
+    def _clear_history(self):
+        try:
+            if not messagebox.askyesno(self._getTabStr('ft_tab_history'), self._getTabStr('ft_hist_clear_q'),
+                                       default='no', parent=self):
+                return
+        except tk.TclError:
+            return
+        ft_history.clear()
+        self._hist_sig = None
+        self._refresh_history()
+
+    def _refresh_share(self):
+        cfg = load_ft_cfg()
+        area = ShareArea()
+        if cfg.get('share_enabled'):
+            show_state(self._share_state, 'up', self._getTabStr('ft_share_on').format(area.root()))
+        else:
+            show_state(self._share_state, 'off', self._getTabStr('ft_share_off'))
+        show_state(self._upl_state, 'up' if cfg.get('share_upload_enabled') else 'off',
+                   self._getTabStr('ft_share_upl_on' if cfg.get('share_upload_enabled') else 'ft_share_upl_off'))
+        rows = {}
+        for call, e in share_upload.list_uploads():
+            when = time.strftime('%d.%m. %H:%M', time.localtime(e.mtime)) if e.mtime else ''
+            rows[f"{call}/{e.name}"] = (call, e.name, ft_view.fmt_size(e.size, self._getTabStr), when)
+        sync_tree(self._tree_share, rows)
+
+    def _delete_upload(self):
+        sel = self._tree_share.selection()
+        if not sel:
+            return
+        call, name = sel[0].split('/', 1)
+        try:
+            if not messagebox.askyesno(self._getTabStr('ft_tab_share'),
+                                       self._getTabStr('ft_upl_del_q').format(name, call), default='no', parent=self):
+                return
+        except tk.TclError:
+            return
+        share_upload.discard(call, name)
+        self._refresh_share()
+
+    # ================================================================ commands (port thread applies them)
+    def _selected_ft(self):
+        """ the transfer of the selected row, looked up now (rows hold no live object, R22c NIT-1) """
+        row = self._selected_row()
+        return ft_view.find_ft(self._connections(), row['key']) if row is not None else None
 
     def _abort_btn_cmd(self, event=None):
-        if self._selected_ft_obj is not None:
-            self._selected_ft_obj.ft_abort()
+        ft = self._selected_ft()
+        if ft is not None:
+            ft.request_abort()
 
     def _pause_btn_cmd(self, event=None):
-        if self._selected_ft_obj is not None:
-            self._selected_ft_obj.ft_pause()
+        ft = self._selected_ft()
+        if ft is not None:
+            ft.request_pause()
 
     def _tx_wait_combox_cmd(self, event=None):
-        if self._selected_ft_obj is not None:
-            self._selected_ft_obj.param_wait = int(self._tx_wait_var.get())
+        row = self._selected_row()
+        ft = self._selected_ft()
+        if row is None or ft is None:
+            return
+        try:
+            ft.request_wait(max(0, int(self._tx_wait_var.get())))
+        except ValueError:                  # PRIO 28: the box can be typed into
+            self._tx_wait_var.set(str(row['wait']))
 
-    def _update_overview(self):
-        # num_var = "#: --\n"
-        ch_var = "CH: - / Port: -\n"
-        filename_var = "File Name:\n"
-        size_var = "Size:\n"
-        dir_var = "TX/RX: --\n"
-        typ_var = "Typ:\n"
-        status_var = "Status:\n"
-        crc_var = "CRC:\n"
-        if self._selected_ft_obj is not None:
-            # num_var = f"#: {}\n"
-            ch_var = f"CH: {self._selected_ft_obj.connection.ch_index} / Port: {self._selected_ft_obj.connection.port_id} {self._selected_ft_obj.connection.port_name}\n"
-            filename_var = f"File Name: {self._selected_ft_obj.param_filename.split('/')[-1]}\n"
-            size_var = f"Size: {get_kb_str_fm_bytes(self._selected_ft_obj.raw_data_len)}\n"
-            dir_var = f"TX/RX: {self._selected_ft_obj.dir}\n"
-            typ_var = f"Typ: {self._selected_ft_obj.param_protocol}\n"
-            status_var = f"Status: {self._selected_ft_obj.get_ft_info_status()}\n"
-            crc_var = f"CRC: {self._selected_ft_obj.raw_data_crc}/{hex(self._selected_ft_obj.raw_data_crc)}\n"
-
-        self.overview_text.delete('1.0', tk.END)
-        self.overview_text.insert(tk.END, "".join([
-            # num_var,
-            ch_var,
-            filename_var,
-            size_var,
-            dir_var,
-            typ_var,
-            status_var,
-            crc_var
-        ]))
-
-    def _on_item_selected(self, event=None):
-        selected_item = self._treeview.focus()
-        item_values = self._treeview.item(selected_item)['values']
-
-        if item_values:
-            # self.overview_text.delete('1.0', tk.END)
-            ft_obj_index = int(item_values[0]) - 1
-            if ft_obj_index < len(self._ft_obj_list):
-                if self._selected_ft_obj != self._ft_obj_list[ft_obj_index]:
-                    self._selected_ft_obj = self._ft_obj_list[ft_obj_index]
-            else:
-                self._selected_ft_obj = None
-            """
-            self.overview_text.insert(tk.END, f"CH: {item_values[1]}\n")
-            self.overview_text.insert(tk.END, f"File Name: {item_values[2]}\n")
-
-            self.overview_text.insert(tk.END, f"Size: {item_values[3]}\n")
-            self.overview_text.insert(tk.END, f"TX/RX: {item_values[4]}\n")
-            self.overview_text.insert(tk.END, f"Typ: {item_values[5]}\n")
-            self.overview_text.insert(tk.END, f"Status: {item_values[6]}\n")
-            if self.selected_ft_obj is not None:
-                self.overview_text.insert(tk.END, f"CRC: {self.selected_ft_obj.raw_data_crc}/{hex(self.selected_ft_obj.raw_data_crc)}\n")
-            """
-        # Update the progress bar and label
-        # self.progress_bar['value'] = item_values[7]
-        # self.progress_label.configure(text=f"{item_values[7]}%")
-        self._set_abort_pause_btn()
-        self._update_overview()
-        self.tasker()
-
-    def _open_txFile_win(self):
+    def _open_send(self):
         self._root_win.toplevel_manager.open_window('ft_send')
 
+    def _open_settings(self):
+        manager = self._root_win.toplevel_manager
+        manager.open_settings_window('all_sett')
+        try:                        # show the file transfer tab (SettingsMain._tab_list)
+            for win in manager.get_settings_windows():
+                tab = getattr(win, '_tab_list', {}).get('ft_settings')
+                if tab is not None:
+                    win._tabControl.select(tab)
+        except (AttributeError, tk.TclError):
+            pass
+
+    def destroy_win(self):
+        try:
+            self._ask_bar.destroy()
+        except tk.TclError:
+            pass
+        PoPTToplevel.destroy_win(self)

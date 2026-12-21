@@ -13,6 +13,7 @@ from fnc.str_fnc import get_strTab, lob_gen
 from gui.settings.cfg_transfer.tab import ConfigTransferTab
 from gui.settings.gui1WireSettings import OneWireSettings
 from gui.settings.guiBeaconSettings import BeaconSettings
+from gui.settings.guiConverseSettings import ConverseSettings
 from gui.settings.guiDigiSettings import DIGI_SettingsWin
 from gui.settings.guiFTextSettings import FTextSettings
 from gui.settings.guiGPIO_Settings import GPIOSettings
@@ -23,6 +24,8 @@ from gui.settings.guiPRPSettings import PRPSettings
 from gui.settings.guiRxEchoSettings import RxEchoSettings
 from gui.settings.guiMonColorSettings import MonColorSettings
 from gui.settings.guiStationSettings import StationSettingsWin
+from gui.settings.guiWebSettings import WebSettings
+from gui.settings.guiFTSettings import FTSettings
 
 
 class SettingsMain(tk.Toplevel):
@@ -66,7 +69,10 @@ class SettingsMain(tk.Toplevel):
             'F-Text'            : FTextSettings,
             'MCast'             : MulticastSettings,
             'RX-Echo'           : RxEchoSettings,
+            'converse_settings' : ConverseSettings,    # DEV-Converse, host links (PRIO 9)
             'cfg_monc_tab'      : MonColorSettings,     # DEV-GUI G6b
+            'web_settings'      : WebSettings,          # DEV-GUI, PRIO 21 (B-0155), local only
+            'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
             'cfg_transfer_tab'  : ConfigTransferTab,
         }
         # 1-Wire
@@ -181,6 +187,14 @@ class SettingsMain(tk.Toplevel):
         if set_tag:
             self._root_win.set_text_tags()
         return error_tab
+
+    def show_tab(self, key: str) -> bool:
+        """ bring a tab to the front (PRIO 36: web icon -> 'web_settings') """
+        tab = self._tab_list.get(key)
+        if tab is None:
+            return False
+        self._tabControl.select(tab)
+        return True
 
     def _show_error_tab(self, error_tab: str):
         """ Input errors: stay open, show the tab and say so in the monitor. """

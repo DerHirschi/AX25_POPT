@@ -5,10 +5,11 @@ from tkinter import ttk, messagebox, simpledialog
 from UserDB.UserDBmain import USER_DB
 from cfg.constant import COLOR_MAP
 from cfg.popt_config import POPT_CFG
-from cli.cli_const import CLI_DEF_CMD_ALL, CLI_DEF_CMD_CONV
+from cli.cli_const import CLI_DEF_CMD_ALL, CLI_DEF_CMD_CONV, CLI_FUNCTION_RIGHTS
 from fnc.str_fnc import get_strTab
 from prp.prp_const import PRP_FNC_TAB
 from gui.guiToplevelBase import PoPTToplevel
+from UserDB.rights_manager import level_edit_error
 
 
 class RightLevelEditor(PoPTToplevel):
@@ -30,7 +31,8 @@ class RightLevelEditor(PoPTToplevel):
         #self._functions_tab = PRP_FNC_TAB
         #self._functions = CLI_DEF_CMD_ALL + list(self._functions_tab.keys())
         self._functions_tab = dict(PRP_FNC_TAB)  # Kopie machen!
-        self._functions     = sorted(list(CLI_DEF_CMD_ALL)) + list(PRP_FNC_TAB.keys())
+        self._functions_tab.update(CLI_FUNCTION_RIGHTS)
+        self._functions     = sorted(list(CLI_DEF_CMD_ALL)) + list(PRP_FNC_TAB.keys()) + list(CLI_FUNCTION_RIGHTS)
         self._conv_fncs     = sorted(list(CLI_DEF_CMD_CONV))
 
         # Level und Vars
@@ -275,6 +277,10 @@ class RightLevelEditor(PoPTToplevel):
     def _save_level(self, level_name: str):
         no_login   = [f for f, var in self._no_login_vars[level_name].items() if var.get()]
         with_login = [f for f, (var, _) in self._with_login_vars[level_name].items() if var.get()]
+        # entries without a check box ('all', commands of other modules) are kept, not dropped silently
+        old = self._levels.get(level_name) or {}
+        no_login   += [f for f in old.get('no_login', []) if f not in self._no_login_vars[level_name]]
+        with_login += [f for f in old.get('with_login', []) if f not in self._with_login_vars[level_name]]
 
         self._levels[level_name] = {'no_login': no_login, 'with_login': with_login}
         POPT_CFG.set_right_level_tab(self._levels)
@@ -304,6 +310,10 @@ class RightLevelEditor(PoPTToplevel):
         if not current_tab_id:
             return
         current_name = self._level_notebook.tab(current_tab_id, "text")
+        error = level_edit_error(current_name, self._default_level_var.get(), delete=False)
+        if error:
+            messagebox.showerror(self._getTabStr('error'), self._getTabStr(error), parent=self)
+            return
 
         new_name = simpledialog.askstring(self._getTabStr('rename_level'), f"{self._getTabStr('new_name')}:", initialvalue=current_name, parent=self)
         if not new_name or not new_name.strip():
@@ -314,7 +324,7 @@ class RightLevelEditor(PoPTToplevel):
             return
 
         # == Level Namen in allen UserDB Einträgen ändern
-        USER_DB.rename_right_level(old_level_name=current_name, new_level_name=new_name)
+        changed = USER_DB.rename_right_level(old_level_name=current_name, new_level_name=new_name)
 
         self._levels[new_name]          = self._levels.pop(current_name)
         self._no_login_vars[new_name]   = self._no_login_vars.pop(current_name)
@@ -324,6 +334,26 @@ class RightLevelEditor(PoPTToplevel):
         POPT_CFG.set_right_level_tab(self._levels)
         # Default-Combo aktualisieren
         self._default_level_combo['values'] = list(self._levels.keys())
+        # U18: the default level follows the rename (else new stations fell back to 'guest')
+        if self._default_level_var.get() == current_name:
+            self._default_level_var.set(new_name)
+            self._save_glb_rights()
+        self._save_together()
+        if changed:
+            messagebox.showinfo(self._getTabStr('rename_level'),
+                                self._getTabStr('level_rename_affected').format(len(changed),
+                                                                                self._call_list(changed)),
+                                parent=self)
+
+    @staticmethod
+    def _call_list(calls: list, limit=20) -> str:
+        return ', '.join(calls[:limit]) + (' …' if len(calls) > limit else '')
+
+    @staticmethod
+    def _save_together():
+        """ U18: level names live in the config and in the User-DB entries - save both now. """
+        USER_DB.save_data()
+        POPT_CFG.request_save()
 
     def _delete_level(self):
         current_tab_id = self._level_notebook.select()
@@ -331,11 +361,17 @@ class RightLevelEditor(PoPTToplevel):
             return
         level_name = self._level_notebook.tab(current_tab_id, "text")
 
-        if level_name == self._default_level_var.get():
-            messagebox.showerror(self._getTabStr('error'), self._getTabStr('error_delete_standard_level'))
+        error = level_edit_error(level_name, self._default_level_var.get(), delete=True)
+        if error:
+            messagebox.showerror(self._getTabStr('error'), self._getTabStr(error), parent=self)
             return
 
-        if messagebox.askyesno(self._getTabStr('delete_level'), self._getTabStr('ask_delete_level').format(level_name), parent=self):
+        question = self._getTabStr('ask_delete_level').format(level_name)
+        affected = USER_DB.get_calls_by_right_level(level_name)
+        if affected:    # U18: show who loses the level
+            question += '\n\n' + self._getTabStr('level_delete_affected').format(len(affected),
+                                                                                  self._call_list(affected))
+        if messagebox.askyesno(self._getTabStr('delete_level'), question, parent=self):
             self._level_notebook.forget(current_tab_id)
             self._levels.pop(level_name, None)
             self._no_login_vars.pop(level_name, None)
@@ -343,6 +379,9 @@ class RightLevelEditor(PoPTToplevel):
 
             POPT_CFG.set_right_level_tab(self._levels)
             self._default_level_combo['values'] = list(self._levels.keys())
+            # R17: the entries lose the name, else a new level of the same name would give them its rights
+            USER_DB.clear_right_level(level_name)
+            self._save_together()
 
     def close(self):
         self._save_glb_rights()

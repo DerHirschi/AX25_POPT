@@ -1,0 +1,153 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""DEV-UserDB R1: rights level editor (gui/guiRightLevelEditor.py) - findings U17, U18.
+
+U17: 'guest' could be deleted/renamed -> KeyError in every rights check.
+U18: renaming changed the User-DB entries but saved only the config, the default level did not follow;
+     deleting dropped users to 'guest' without showing them.
+Calls are invented (MD<n>xxx). Dialogs and saving are mocked, nothing is written.
+"""
+import unittest
+from unittest import mock
+
+from test_gui_ap9b_windows import _Case
+
+
+class RightLevelEditorTest(_Case):
+    LEVELS = {'guest': {'no_login': ['QUIT'], 'with_login': []},
+              'basic': {'no_login': ['QUIT'], 'with_login': ['all']},
+              'friends': {'no_login': ['QUIT', 'NODES'], 'with_login': ['all']}}
+
+    def setUp(self):
+        super().setUp()
+        self.gui_root.style_name = 'default'
+        from cfg.popt_config import POPT_CFG
+        import gui.guiRightLevelEditor as editor_mod
+        self.mod = editor_mod
+        patches = [
+            mock.patch.object(type(POPT_CFG), 'right_level_tab', new_callable=mock.PropertyMock,
+                              return_value=dict(self.LEVELS)),
+            mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
+                              return_value={'default_level': 'friends', 'remote_access_allowed': True}),
+            mock.patch.object(POPT_CFG, 'set_right_level_tab'),
+            mock.patch.object(POPT_CFG, 'set_global_rights'),
+            mock.patch.object(POPT_CFG, 'request_save'),
+            mock.patch.object(editor_mod, 'USER_DB'),
+            mock.patch.object(editor_mod, 'messagebox'),
+            mock.patch.object(editor_mod, 'simpledialog'),
+        ]
+        mocks = [p.start() for p in patches]
+        for p in patches:
+            self.addCleanup(p.stop)
+        self.set_glb, self.request_save = mocks[3], mocks[4]
+        self.user_db, self.msg, self.dialog = mocks[5], mocks[6], mocks[7]
+        self.tm.open_window('right_level_editor')
+        self.win = self.tm.right_level_win
+
+    def tearDown(self):
+        self.tm.destroy_win()           # before the Tk root goes
+        super().tearDown()
+
+    def select(self, name):
+        nb = self.win._level_notebook
+        for tab in nb.tabs():
+            if nb.tab(tab, 'text') == name:
+                nb.select(tab)
+                return
+        self.fail(f'no tab {name}')
+
+    def tab_names(self):
+        nb = self.win._level_notebook
+        return [nb.tab(t, 'text') for t in nb.tabs()]
+
+    def test_guest_cannot_be_deleted(self):
+        self.select('guest')
+        self.win._delete_level()
+        self.msg.showerror.assert_called_once()
+        self.msg.askyesno.assert_not_called()
+        self.assertIn('guest', self.tab_names())
+
+    def test_guest_cannot_be_renamed(self):
+        self.select('guest')
+        self.win._rename_level()
+        self.msg.showerror.assert_called_once()
+        self.dialog.askstring.assert_not_called()
+        self.user_db.rename_right_level.assert_not_called()
+
+    def test_default_level_cannot_be_deleted(self):
+        self.select('friends')
+        self.win._delete_level()
+        self.msg.showerror.assert_called_once()
+        self.assertIn('friends', self.tab_names())
+
+    def test_rename_moves_default_and_saves_user_db(self):
+        self.dialog.askstring.return_value = 'pals'
+        self.user_db.rename_right_level.return_value = ['MD1ABC', 'MD2ABC']
+        self.select('friends')
+        self.win._rename_level()
+        self.user_db.rename_right_level.assert_called_once_with(old_level_name='friends', new_level_name='pals')
+        self.assertEqual(self.win._default_level_var.get(), 'pals')
+        self.assertEqual(self.set_glb.call_args[0][0]['default_level'], 'pals')
+        self.user_db.save_data.assert_called_once()
+        self.request_save.assert_called()
+        self.assertIn('MD1ABC, MD2ABC', self.msg.showinfo.call_args[0][1])
+
+    def test_delete_shows_affected_calls(self):
+        self.win._default_level_var.set('basic')
+        self.user_db.get_calls_by_right_level.return_value = ['MD3ABC']
+        self.msg.askyesno.return_value = True
+        self.select('friends')
+        self.win._delete_level()
+        self.assertIn('MD3ABC', self.msg.askyesno.call_args[0][1])
+        self.assertNotIn('friends', self.tab_names())
+        self.user_db.clear_right_level.assert_called_once_with('friends')     # R17: no orphaned level names
+        self.user_db.save_data.assert_called_once()
+        self.request_save.assert_called()
+
+    def test_function_rights_are_shown(self):
+        """ RECHTE>USERDB-1: every right of CLI_FUNCTION_RIGHTS has a check box with its text """
+        from cli.cli_const import CLI_FUNCTION_RIGHTS
+        self.select('friends')
+        for right, text in CLI_FUNCTION_RIGHTS.items():
+            self.assertIn(right, self.win._functions)
+            self.assertIn(right, self.win._no_login_vars['friends'])
+            self.assertEqual(self.win._get_function_name(right), text)
+
+    def test_saving_keeps_entries_without_check_box(self):
+        """ a click in a level tab saved only the boxes: 'all' and other names were lost """
+        self.win._levels['friends'] = {'no_login': ['QUIT', 'mesh_console', 'XYZOTHER'], 'with_login': ['all']}
+        self.win._no_login_vars['friends']['NODES'].set(True)
+        self.win._no_login_vars['friends']['mesh_console'].set(True)     # has a box: comes from the box
+        self.win._save_level('friends')
+        saved = self.win._levels['friends']
+        self.assertEqual(set(saved['no_login']), {'QUIT', 'NODES', 'mesh_console', 'XYZOTHER'})
+        self.assertEqual(saved['with_login'], ['all'])
+
+
+class RightLevelHelpersTest(unittest.TestCase):
+    def test_function_rights_match_the_commands(self):
+        from cli.cli_const import CLI_FUNCTION_RIGHTS, CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP, \
+            CLI_RIGHT_MESH_CONSOLE
+        from cli.cli_commands.cli_cmd_share import RIGHT_FILE_SYSOP
+        self.assertEqual(set(CLI_FUNCTION_RIGHTS), {CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP,
+                                                    CLI_RIGHT_MESH_CONSOLE, RIGHT_FILE_SYSOP})
+
+    def test_level_edit_error(self):
+        from UserDB.rights_manager import level_edit_error
+        self.assertEqual(level_edit_error('guest', 'basic', delete=True), 'error_level_guest_protected')
+        self.assertEqual(level_edit_error('guest', 'basic', delete=False), 'error_level_guest_protected')
+        self.assertEqual(level_edit_error('basic', 'basic', delete=True), 'error_delete_standard_level')
+        self.assertEqual(level_edit_error('basic', 'basic', delete=False), '')
+        self.assertEqual(level_edit_error('friends', 'basic', delete=True), '')
+        self.assertEqual(level_edit_error('minimal', 'basic', delete=True), 'error_level_minimal_protected')
+
+    def test_strings_exist_in_all_languages(self):
+        from cfg.string_tab import STR_TABLE
+        for key in ('error_level_guest_protected', 'error_level_minimal_protected', 'error_level_telnet_guest_protected',
+                    'level_delete_affected', 'level_rename_affected'):
+            self.assertIn(key, STR_TABLE)
+            self.assertEqual(len(STR_TABLE[key]), len(STR_TABLE['ask_delete_level']))
+            self.assertTrue(all(STR_TABLE[key]))
+
+
+if __name__ == '__main__':
+    unittest.main()

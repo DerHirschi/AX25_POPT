@@ -47,6 +47,16 @@ class _Off(StatProvider):
         return False, 'stat_no_db'
 
 
+class _KpiOnly(StatProvider):
+    """ like 'aprs' after APRS>STATISTIK-5: overview KPIs, no views """
+    id = 'aprs'
+    title_key = 'stat_area_aprs'
+    order = 50
+
+    def kpis(self, start, end):
+        return [Kpi('rx_10m', 'stat_k_frames', 7.0)]
+
+
 class TestStatWindow(unittest.TestCase):
     def setUp(self):
         try:
@@ -57,6 +67,7 @@ class TestStatWindow(unittest.TestCase):
         self.hub = StatisticsHub(None, factories=())
         self.hub.register(_Prov())
         self.hub.register(_Off())
+        self.hub.register(_KpiOnly())
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.manager = SimpleNamespace(stat_test=None)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=self.manager,
@@ -85,7 +96,9 @@ class TestStatWindow(unittest.TestCase):
     def test_overview_loads_through_hub(self):
         self.assertIs(self.manager.stat_test, self.win)
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
-        self.assertEqual(self.win._tiles.tiles, {('ports', 'frames'): '3', ('ports', 'ports'): '2'})
+        self.assertEqual(self.win._tiles.tiles, {('ports', 'frames'): '3', ('ports', 'ports'): '2',
+                                                 ('aprs', 'rx_10m'): '7'})         # KPIs without a view stay
+        self.assertIn('aprs', self.win._area_titles)
 
     def test_reload_from_buffer_finishes(self):
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
@@ -95,7 +108,7 @@ class TestStatWindow(unittest.TestCase):
 
     def test_navigation_and_unavailable_area(self):
         nav = self.win._nav
-        self.assertEqual(nav.get_children(''), (OVERVIEW, 'ports', 'routing'))
+        self.assertEqual(nav.get_children(''), (OVERVIEW, 'ports', 'routing'))   # 'aprs' has no views: hidden
         self.assertIn('off', nav.item('routing', 'tags'))
         nav.selection_set('routing')
         self.root.update()
@@ -172,6 +185,24 @@ class TestStatWindow(unittest.TestCase):
         refresh.assert_called_once_with()
         self.assertFalse(self.win._missed_refresh)
         self.win._inbox.get_nowait()
+
+    def test_refresh_error_keeps_refreshing(self):
+        # PRIO 28: an exception in model.refresh() must not end the refresh loop; logged once per error
+        from unittest.mock import patch
+        from gui.plots.statistic import window as wmod
+        for after_id in list(self.win._after_ids):
+            self.win.after_cancel(after_id)
+        self.win._after_ids = []
+        self.win.model.period_name = '24h'
+        with patch.object(self.win, '_iconic', return_value=False), \
+                patch.object(self.win.model, 'refresh', side_effect=RuntimeError('boom')), \
+                patch.object(wmod.logger, 'error') as log_error:
+            self.win._schedule_refresh()
+            for _ in range(2):
+                tick = self.root.tk.call('after', 'info', self.win._after_ids[0])[0]
+                self.root.tk.call(tick)
+                self.assertEqual(len(self.win._after_ids), 1)    # next tick planned again
+        self.assertEqual(log_error.call_count, 1)
 
     def test_no_unthemed_tk_background_shows(self):
         # awdark: white stripes were the tk.Toplevel background between padded children
@@ -306,6 +337,23 @@ class TestPortViewsRender(unittest.TestCase):
         chart._zoomed(2.2, 5.8)
         self.assertEqual((self.win.model.start, self.win.model.end), (buckets[2], buckets[7]))
         self.assertEqual(self.win.model.period_name, '')
+
+
+
+class TestRawCell(unittest.TestCase):
+    def test_number_keeps_decimals_count_does_not(self):
+        from gui.plots.statistic.panels import raw_cell
+        self.assertEqual(raw_cell(1.37, 'number'), '1.4')
+        self.assertEqual(raw_cell(1.37, 'count'), '1')
+        self.assertEqual(raw_cell(None, 'number'), '–')
+
+    def test_text_in_number_column_does_not_raise(self):
+        from gui.plots.statistic.panels import raw_cell
+        for unit in ('s', 'ms', 'percent', 'humidity', 'count', 'bytes', 'number'):
+            self.assertEqual(raw_cell('', unit), '')                  # e.g. total row of a table
+            self.assertEqual(raw_cell('Total', unit), 'Total')
+        self.assertEqual(raw_cell(float('inf'), 'count'), 'inf')
+        self.assertEqual(raw_cell(2.25, 's'), '2.2')
 
 
 if __name__ == '__main__':

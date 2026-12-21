@@ -32,7 +32,7 @@ from core.routing.bridge import RoutingBridge
 from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids
 from core.routing.constants import (
     DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
-    is_netrom_class,
+    L3_RTT_FAST_COUNT, L3_RTT_FAST_MAX, L3_RTT_FAST_WINDOW, is_netrom_class,
 )
 from core.routing.l3_heard import L3Heard
 from core.routing.admin import RoutingAdmin
@@ -64,8 +64,10 @@ PORT_WAIT = 1.0           # s: port threads wait at most this long for db.lock
 WATCHDOG_EVERY = 1.0      # s: watchdog thread interval
 STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning with its stack
 WLOG = get_debug_log('worker')
+_fast_clock = time.monotonic   # clock of the fast L3RTT phase limit (tests replace it)
 STATUS_LOG = get_debug_log('status')
 SNAP_WANT_TTL = 3.0       # s: a part is built only while a reader asked for it within this time
+L4_REFUSED_LOG_S = 600.0  # s: a refused (blocked) L4 caller is logged at most this often
 
 
 class _Heard:
@@ -105,6 +107,15 @@ def _busy(fallback):
     return deco
 
 
+def _incoming_alive(cir, key) -> bool:
+    """Caller holds db.lock: the incoming circuit is still the one the event was about.
+    key None: called directly, without the worker (tests)."""
+    if key is None:
+        return getattr(cir, 'session', None) is None
+    return (getattr(cir, 'attach_pending', False) and cir.state == CONNECTED
+            and (cir.my_id, cir.created) == key and cir.session is None)
+
+
 class RoutingEngine:
     def __init__(self, popt_handler):
         self.popt = popt_handler
@@ -125,6 +136,8 @@ class RoutingEngine:
         self.auto = AutoRoute(self)      # autorouting (TNN L4AUTO) with distance filter
         self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
         self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
+        self._guard_errors = set()       # (step, error) already logged by _guarded()
+        self._l4_refused = {}            # blocked L4 caller -> last log (monotonic), accept_l4()
         self._inventory_wanted = None    # monotonic time of the last take_inventory()
         # data/routing history (Phase 7): written only with a PoPT core (not in tests)
         self.history = RoutingHistory(os.path.join(CFG_data_path, 'routing'), enabled=popt_handler is not None)
@@ -133,6 +146,8 @@ class RoutingEngine:
         self.status_code = ('stopped', {})     # GUI: translated text (rt_engine_<code>)
         self.counters = {}
         self._user_rows_errors = set()     # causes already logged by user_rows()
+        self.services = {}                 # uid -> ServiceLink (L4 service circuits, core/routing/l4_service.py)
+        self._shutting_down = False        # PoPT ends (l4_shutdown_begin): no new L4 circuits
         self._calls_lock = threading.Lock()
         self._calls_waiting = 0           # run_locked() changes queued for the worker
         self.trace_buf = deque(maxlen=TRACE_MAX)
@@ -142,6 +157,12 @@ class RoutingEngine:
         self.ip = IpService(self)           # IP over NET/ROM / AX.25 (TNN IPROUTE)
         self._trace_seq = 0
         self._q = queue.Queue()
+        # L4 session events (worker -> core thread): the sessions (CLI, GUI, PRP, AX.25 partner) are
+        # never called by the worker under db.lock. FIFO over all circuits keeps the order per circuit.
+        self._sess_events = deque()
+        self._sess_lock = threading.Lock()          # guards the deque only
+        self._sess_dispatch = threading.RLock()     # one dispatcher at a time (core / shutdown thread)
+        self._core_ident = None                     # thread id of the core tasker (core_task)
         self._thread = None
         self._running = False
         self._t0 = time.monotonic()
@@ -157,6 +178,7 @@ class RoutingEngine:
         self._started = time.time()
         self._queue_warned = 0.0
         self.rx_peer = None             # worker: link of the L3 frame being processed (transit lock)
+        self.rx_origin = ''             # worker: its L3 origin (transit_self_only)
         self.traffic = TrafficMeter(self._port_byte_counters if popt_handler is not None else None,
                                     self._port_info if popt_handler is not None else None)
 
@@ -165,6 +187,8 @@ class RoutingEngine:
         if self.popt is not None:
             DEBUG_LOG.start()
         self.load_config()
+        with self.db.lock:
+            self._guarded('locks', self._locks)    # locks of the config: 'since start', later ones timed
         self._running = True
         self._thread = threading.Thread(target=self._worker, name='RoutingWorker', daemon=True)
         self._thread.start()
@@ -180,6 +204,8 @@ class RoutingEngine:
         self._q.put(('stop',))
         if self._thread is not None:
             self._thread.join(timeout=2)
+        # L4 events still queued (the GUI core loop may have ended before us): hand them over here
+        self.dispatch_sessions()
         try:
             with read_lock(self.db, 'stop', STOP_WAIT):
                 self.ip.stop()
@@ -377,6 +403,10 @@ class RoutingEngine:
         from ax25.ax25_netrom.l4_session import NetRomL4Session
         if not self.enabled or not self.node_call:
             return None, 'NET/ROM routing is disabled'
+        from UserDB.rights_manager import fixed_rights_level
+        if fixed_rights_level(conn):       # telnet guest: no circuit under the claimed call (CLI-55 (A))
+            logger.warning(f'L4 connect for unproven guest {getattr(conn, "to_call_str", "")} refused')
+            return None, 'Not allowed'
         port_ok = user_port_filter(conn)
         with read_lock(self.db, 'cli_l4_connect', PORT_WAIT):
             node = self.db.find_node(dest) or self.db.find_alias(dest)
@@ -466,20 +496,47 @@ class RoutingEngine:
         return rows
 
     def accept_l4(self, local_call: str, user_call: str) -> bool:
-        return self.enabled
+        """Worker: CONREQ of a NET/ROM circuit (refused with a choked CONACK on False). A blocked
+        station (global block list, user DB, base call too) gets no circuit: neither a session on
+        an own station nor a downlink (review L9)."""
+        if not self.enabled or getattr(self, '_shutting_down', False):     # test doubles: no flag
+            return False
+        try:
+            from UserDB.rights_manager import is_blocked
+            blocked = is_blocked(user_call)
+        except Exception as ex:
+            logger.error(f'Routing: L4 block check for {user_call} failed: {ex!r}', exc_info=True)
+            blocked = True          # fail closed
+        if blocked:
+            now = time.monotonic()
+            if now - self._l4_refused.get(user_call, -1e9) >= L4_REFUSED_LOG_S:
+                if len(self._l4_refused) >= 200:
+                    self._l4_refused.clear()
+                self._l4_refused[user_call] = now
+                logger.info(f'Routing: L4 connect {user_call} > {local_call} refused, station blocked')
+            return False
+        return True
 
     def stat(self, name: str):
         self.counters[name] = self.counters.get(name, 0) + 1
 
     @staticmethod
-    def transit_blocked(in_peer, out_peer) -> bool:
+    def transit_blocked(in_peer, out_peer, origin: str = '', dest: str = '') -> bool:
         """PoPT transit lock between two links (symmetric, config no_transit_with; an auto link
-        with lock_transit_all is locked against every other link)."""
+        with lock_transit_all is locked against every other link). A link with transit_self_only
+        passes only traffic of the neighbour itself: to it (L3 destination) and from it (L3 origin).
+        origin / dest: L3 addresses of the frame (unknown: a link with transit_self_only locks)."""
         if in_peer is None or out_peer is None or in_peer is out_peer:
             return False
+        internal = getattr(in_peer, 'internal', False) or getattr(out_peer, 'internal', False)
         if (getattr(in_peer, 'lock_transit_all', False) or getattr(out_peer, 'lock_transit_all', False)) \
-                and not (getattr(in_peer, 'internal', False) or getattr(out_peer, 'internal', False)):
+                and not internal:
             return True     # PoPT-own stations (internal links) are part of the own node
+        if not internal:
+            if getattr(out_peer, 'transit_self_only', False) and dest != out_peer.call:
+                return True     # into the network behind the neighbour
+            if getattr(in_peer, 'transit_self_only', False) and origin != in_peer.call:
+                return True     # from the network behind the neighbour
         return out_peer.call in in_peer.no_transit_with or in_peer.call in out_peer.no_transit_with
 
     def get_port(self, port_id: int):
@@ -652,8 +709,21 @@ class RoutingEngine:
         self._q.put(('ip_ui', port_id, pid, frame_conf))
 
     # ================================================================ core thread
+    def in_core_thread(self) -> bool:
+        """Is the caller the core tasker thread (the one that runs core_task)?"""
+        return self._core_ident is not None and self._core_ident == threading.get_ident()
+
     def core_task(self):
+        self._core_ident = threading.get_ident()
+        dispatch = getattr(self, 'dispatch_sessions', None)     # test doubles of the engine have none
+        if dispatch is not None:
+            dispatch()                      # L4 events of the worker first (sessions and services)
         self.links.core_task()
+        services = getattr(self, 'services', None) or {}     # test doubles of the engine have none
+        for uid, service in list(services.items()):
+            service.dispatch()              # owner callbacks: core thread, never under db.lock
+            if service.ended:
+                services.pop(uid, None)
         cm = getattr(self.popt, 'connection_manager', None)
         for session in list(getattr(cm, 'l4_sessions', {}).values()):
             if session.is_disco():
@@ -760,7 +830,7 @@ class RoutingEngine:
         if second % 10 == 0:
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
-            self.locks()                 # first-seen times of new locks (10 s resolution)
+            self._guarded('locks', self._locks)     # first-seen times of new locks (10 s resolution)
         if second % 60 == 0:
             if THENETMOD:
                 self.l3.broadcast_bake()
@@ -772,7 +842,7 @@ class RoutingEngine:
             self.ip.minute_tick()
             self.traffic.minute_tick()
             if self._inventory_wanted is not None and time.monotonic() - self._inventory_wanted < INVENTORY_IDLE:
-                self.inventory.update(self)     # only while a taker collects (else no work)
+                self._guarded('inventory', self.inventory.update, self)   # only while a taker collects
             self.history.hour.nodes(len(self.db.nodes))
             for peer in self.db.peers:
                 self.history.hour.link_minute(peer.call, peer.is_up)
@@ -925,16 +995,22 @@ class RoutingEngine:
             self._gui_action(*event[1:])
         elif kind == 'call':
             self._run_call(event[1])
+        elif kind == 'l4_shutdown':
+            self._l4_shutdown(event[1])
         elif kind == 'peer_quality':
             self._set_peer_quality(*event[1:])
         elif kind == 'l4_connect':
             session, dest, user_call = event[1:4]
             uplink_via = event[4] if len(event) > 4 else None
+            if getattr(session, 'end_pending', False) is True or getattr(session, '_disconnected', False) is True:
+                return                      # ended before the worker came to it (end_session)
+            if getattr(self, '_shutting_down', False):            # PoPT ends: no new circuit (PRIO 34)
+                self._session_ended(session, 'failure')
+                return
             cir = self.l4.connect(session, dest, user_call, uplink_via=uplink_via,
                                   port_ok=getattr(session, 'port_ok', None))
             if cir is None:
-                session.circuit = None
-                session.on_netrom_disconnect('failure')
+                self._session_ended(session, 'failure')
             else:
                 session.circuit = cir
 
@@ -1028,9 +1104,19 @@ class RoutingEngine:
 
     @staticmethod
     def _netrom_status_tail(peer):
-        """End of netrom_status(): measure at once, TNN/INP detected again, broadcast timer restarts."""
+        """End of netrom_status(): measure at once, TNN/INP detected again, broadcast timer restarts.
+        PoPT: the first L3_RTT_FAST_COUNT measurements come quickly (constants.L3_RTT_FAST_TIME),
+        at most L3_RTT_FAST_MAX times per L3_RTT_FAST_WINDOW and neighbour (review R25 SOLL-2)."""
         peer.rttstart = 0
         peer.rtt_time = 0
+        now = _fast_clock()
+        starts = [t for t in getattr(peer, 'rtt_fast_starts', []) if now - t < L3_RTT_FAST_WINDOW]
+        if len(starts) < L3_RTT_FAST_MAX:
+            starts.append(now)
+            peer.rtt_fast = L3_RTT_FAST_COUNT
+        else:
+            peer.rtt_fast = 0               # flapping: every L3_RTT_TIME s, like TNN
+        peer.rtt_fast_starts = starts
         peer.brotim = 0
         if peer.typ in (INP, TNN):
             peer._apply_type(NETROM)
@@ -1079,8 +1165,12 @@ class RoutingEngine:
 
     # ================================================================ L4 <-> sessions
     def l4_event(self, cir, kind: str, session=None):
+        """Worker (db.lock held): a circuit changed. Sessions are told in the core thread."""
         if kind == 'incoming':
-            self._new_incoming_session(cir)
+            # the session is built and registered in the core thread (UserDB, PRP, CLI, channel);
+            # frames arriving meanwhile wait in the same queue (l4_deliver)
+            cir.attach_pending = True
+            self._post_session(None, 'incoming', (cir, (cir.my_id, cir.created)))
             return
         if kind == 'downlink':
             target = self.downlink_route(cir.downlink)
@@ -1096,16 +1186,110 @@ class RoutingEngine:
         if session is None:
             return
         if kind == 'connected':
-            session.on_netrom_connected()
+            self._post_session(session, 'connected')
         else:
-            session.on_netrom_disconnect(kind)
+            self._session_ended(session, kind)
 
     def l4_deliver(self, cir, data: bytes):
-        if cir.session is not None:
+        """Worker (db.lock held): data of a circuit, in order. Bytes for a linked AX.25 connection
+        go into its buffer at once (locked buffer, no extra delay); the rest (counters, GUI, CLI)
+        follows in the core thread."""
+        session = cir.session
+        if session is None:
+            if getattr(cir, 'attach_pending', False):
+                self._post_session(None, 'cir_data', (cir, (cir.my_id, cir.created), bytes(data)))
+            return
+        linked = False
+        to_link = getattr(session, 'rx_to_link', None)
+        if callable(to_link):
             try:
-                cir.session.receive_netrom_data(data)
+                linked = bool(to_link(data))
             except Exception as ex:
-                logger.error(f'Routing: L4 session rx error: {ex}', exc_info=True)
+                logger.error(f'Routing: L4 session link rx error: {ex}', exc_info=True)
+        self._post_session(session, 'data', (bytes(data), linked))
+
+    # ---- session events: worker -> core thread -------------------------------------------------
+    def _post_session(self, session, kind: str, arg=None):
+        with self._sess_lock:
+            self._sess_events.append((session, kind, arg))
+        # DEV-Core (feature/core 88879b63): next tasker round runs core_task, not up to 0.5 s later
+        wake = getattr(self.popt, 'wake_routing_task', None)
+        if callable(wake):
+            try:
+                wake()
+            except Exception as ex:
+                logger.debug(f'Routing: wake_routing_task failed: {ex}')
+
+    def end_session(self, session, reason: str):
+        """Any thread (D6): end a session that has no circuit (yet). A connect still queued
+        for it is not made (_handle 'l4_connect')."""
+        self._session_ended(session, reason)
+        if not self.core_running():
+            self.dispatch_sessions()
+
+    def post_session_call(self, session, method: str, *args, **kwargs):
+        """Any thread (D6): run session.<method>(*args, **kwargs) in the core thread. Without a core
+        tasker it runs here and now (with what is queued before it, in order)."""
+        self._post_session(session, 'call', (method, args, kwargs) if args or kwargs else method)
+        if not self.core_running():
+            self.dispatch_sessions()
+
+    def core_running(self) -> bool:
+        """Any thread: does the core tasker still call core_task? (DEV-Core
+        popt_handler.core_tasker_running(); an older core has none: assume yes.)"""
+        running = getattr(self.popt, 'core_tasker_running', None)
+        if not callable(running):
+            return True
+        try:
+            return bool(running())
+        except Exception:
+            return False
+
+    def _session_ended(self, session, reason: str):
+        """Worker (or end_session, any thread): the circuit of `session` is gone. It is detached here, at once, so a
+        conn_disco() before the core thread tells it never hits a circuit used again."""
+        session.circuit = None
+        session.end_pending = True
+        self._post_session(session, 'end', reason)
+
+    def dispatch_sessions(self) -> int:
+        """Core thread (or the shutdown thread when it closes circuits): hand the queued L4 events
+        to their sessions, without db.lock, in the order they came. Number handled."""
+        count = 0
+        with self._sess_dispatch:
+            while True:
+                with self._sess_lock:
+                    if not self._sess_events:
+                        return count
+                    session, kind, arg = self._sess_events.popleft()
+                count += 1
+                try:
+                    if kind == 'incoming':
+                        self._new_incoming_session(*arg)
+                    elif kind == 'cir_data':
+                        cir, key, data = arg
+                        target = cir.session if (cir.my_id, cir.created) == key else None
+                        if target is not None:
+                            target.receive_netrom_data(data)
+                    elif kind == 'data':
+                        data, linked = arg
+                        if linked:
+                            session.receive_netrom_data(data, link_done=True)
+                        else:
+                            session.receive_netrom_data(data)
+                    elif kind == 'connected':
+                        session.on_netrom_connected()
+                    elif kind == 'end':
+                        session.on_netrom_disconnect(arg)
+                    elif kind == 'call':
+                        if isinstance(arg, tuple):
+                            method, args, kwargs = arg
+                            getattr(session, method)(*args, **kwargs)
+                        else:
+                            getattr(session, arg)()
+                except Exception as ex:
+                    what = 'disconnect' if kind == 'end' else kind
+                    logger.error(f'Routing: L4 session {what} failed: {ex}', exc_info=True)
 
     def _peer_port(self, call: str) -> int:
         _node, peer, _q = self.db.iscall(call)
@@ -1118,8 +1302,7 @@ class RoutingEngine:
             return
         try:
             session = NetRomL4Session(self.popt, dest_call=cir.user_call, own_call=self.node_call,
-                                      port_id=port_id, circuit=cir)
-            session._incoming_conn = True
+                                      port_id=port_id, circuit=cir, incoming=True)
             session.cli_remote = False
         except Exception as ex:
             logger.error(f'Routing: cannot create downlink session: {ex}', exc_info=True)
@@ -1131,21 +1314,39 @@ class RoutingEngine:
         self.db.log_change('l4', f'cir {cir.index:02x}: downlink {cir.user_call} -> {peer_call} (port {port_id})')
         session.start_downlink(peer_call, digis, port_id, axip)
 
-    def _new_incoming_session(self, cir):
+    def _new_incoming_session(self, cir, key=None):
+        """Core thread (dispatch_sessions): build the session of an accepted CONREQ outside
+        db.lock, attach it to the circuit under the lock, then register it (channel, CLI)."""
         from ax25.ax25_netrom.l4_session import NetRomL4Session
+        with self.db.lock:
+            if not _incoming_alive(cir, key):
+                return                      # gone before the core thread came (DISREQ, abort)
+            port_id = self._peer_port(cir.l3node)
+            user_call, local_call, origin = cir.user_call, cir.local_call, cir.origin_node
         try:
-            session = NetRomL4Session(self.popt, dest_call=cir.user_call, own_call=cir.local_call,
-                                      port_id=self._peer_port(cir.l3node), circuit=cir)
-            session._incoming_conn = True
-            session.via_calls = [cir.origin_node] if cir.origin_node != cir.user_call else []
+            session = NetRomL4Session(self.popt, dest_call=user_call, own_call=local_call,
+                                      port_id=port_id, circuit=cir, incoming=True)
+            session.via_calls = [origin] if origin != user_call else []
         except Exception as ex:
             logger.error(f'Routing: cannot create L4 session: {ex}', exc_info=True)
-            self.l4.request_disconnect(cir)
+            self.l4_disconnect(cir)
             return
-        cir.session = session
+        with self.db.lock:
+            alive = _incoming_alive(cir, key)
+            if alive:
+                cir.session = session
+                cir.attach_pending = False
+        if not alive:
+            try:
+                session.conn_cleanup()      # never registered: only PRP/CLI resources
+            except Exception as ex:
+                logger.error(f'Routing: L4 session cleanup failed: {ex}', exc_info=True)
+            return
         cm = self.popt.connection_manager
         cm.l4_sessions[session.uid] = session
-        cm.insert_new_connection_PH(new_conn=session, ind=1)
+        # like AX25Conn.insert_new_connection: a service CLI (BOX, NODE ...) gets a service channel;
+        # an incoming BBS forward over L4 must not take channel 1 (BBS>NETROM-9)
+        cm.insert_new_connection_PH(new_conn=session, ind=1, is_service=session._is_service_connection)
         cm.accept_new_connection(session)
         session.start_cli()
 
@@ -1212,6 +1413,37 @@ class RoutingEngine:
         session.send_sys_Msg_to_gui('\r' + msg + '\r')
         return session, msg
 
+    @_busy(lambda: (None, 'NET/ROM routing busy, try again'))
+    def l4_service_connect(self, own_call: str, dest: str, on_data, on_state):
+        """Any thread (Converse host links, TNN conversd port 255 over L4): open an L4 service
+        circuit from `own_call` (the node call, any SSID) to the node `dest` (call or alias). No
+        channel and no CLI; on_data(bytes) and on_state('connected'|'disc'|'busy'|'failure') are
+        called from the core thread, never under db.lock (core/routing/l4_service.py).
+        Returns (handle, '') or (None, reason)."""
+        from core.routing.l4_service import MAX_SERVICES, ServiceLink
+        if not self.enabled or not self.node_call:
+            return None, 'NET/ROM routing is disabled'
+        own, want = norm_call(own_call), norm_call(dest)
+        if not codec.is_valid_call(own) or split_call(own)[0] != split_call(self.node_call)[0]:
+            return None, f'NET/ROM: {own or "?"} is not a call of this node'
+        if not callable(on_data) or not callable(on_state):
+            return None, 'NET/ROM: callbacks missing'
+        if len([s for s in list(self.services.values()) if not s.ended]) >= MAX_SERVICES:
+            return None, f'NET/ROM: more than {MAX_SERVICES} service circuits'
+        with read_lock(self.db, 'l4_service_connect', CLI_WAIT):
+            node = self.db.find_node(want) or self.db.find_alias(want)
+            if node is None:
+                return None, f'NET/ROM: {want} unknown'
+            _q, peer = self.db.find_best(node.call)
+            if peer is None:
+                return None, f'NET/ROM: no route to {node.call}'
+            via = peer.call
+        handle = ServiceLink(self, own, node.call, on_data, on_state)
+        self.services[handle.uid] = handle
+        self._q.put(('l4_connect', handle, node.call, own))
+        logger.info(f'Routing: L4 service {handle.uid} {own} > {node.call} via {via}')
+        return handle, ''
+
     def l4_send(self, cir, data: bytes) -> bool:
         ok = self.l4.queue_user_data(cir, data)
         if ok:
@@ -1221,6 +1453,94 @@ class RoutingEngine:
     def l4_disconnect(self, cir):
         self.l4.request_disconnect(cir)
         self._q.put(('wake',))
+
+    # ================================================================ shutdown (PRIO 34)
+    # DEV-Core DisconnectAllStep (core/shutdown_disconnect.py): begin -> pending (poll) -> force.
+    # port_id None = PoPT ends (all circuits), port_id n = port reinit (circuits whose next hop
+    # is a link on port n).
+    def _shutdown_scope(self, port_id) -> list:
+        """Caller holds db.lock: the active circuits in scope."""
+        circuits = self.l4.active()
+        if port_id is None:
+            return circuits
+        out = []
+        for cir in circuits:
+            _q, peer = self.db.find_best(cir.l3node, port_ok=cir.port_ok)
+            if peer is not None and peer.port_id == int(port_id):
+                out.append(cir)
+        return out
+
+    def l4_shutdown_begin(self, port_id=None):
+        """Any thread, never blocks: end the circuits gracefully (data still queued goes out,
+        then DISREQ, DISACK awaited by the worker). port_id None: from now on no new circuit
+        (incoming CONREQ choked, connects refused)."""
+        if port_id is None:
+            self._shutting_down = True
+            for cir in self.l4.active():        # flag only: works even while the worker is busy
+                self.l4.request_disconnect(cir)
+        self._q.put(('l4_shutdown', port_id))
+
+    def _l4_shutdown(self, port_id):
+        """Worker: graceful end of the circuits in scope."""
+        circuits = self._shutdown_scope(port_id)
+        for cir in circuits:
+            self.l4.request_disconnect(cir)
+        if circuits:
+            where = 'all ports' if port_id is None else f'port {port_id}'
+            logger.info(f'Routing: shutdown ({where}), ending {len(circuits)} L4 circuit(s)')
+
+    def l4_shutdown_pending(self, port_id=None) -> list:
+        """Any thread (splash, status line): one short text per circuit still open, e.g.
+        'L4 MD8USR>MD2NOD'. Waits at most 0.2 s for the routing lock: ['L4 (routing busy)'].
+        Without a core tasker (GUI quit) the queued L4 events are handed over here."""
+        if not self.core_running():
+            self.dispatch_sessions()
+        try:
+            with read_lock(self.db, 'l4_shutdown_pending', 0.2, quiet=True):
+                return [f'L4 {cir.user_call}>{cir.l3node}' for cir in self._shutdown_scope(port_id)]
+        except RoutingBusy:
+            return ['L4 (routing busy)']
+
+    def l4_shutdown_force(self, port_id=None) -> int:
+        """Any thread, after the time limit: close the circuits still open here and now (one
+        DISREQ each, no wait). Number closed; -1 if the routing lock stayed busy (nothing closed,
+        the circuits die with their links). port_id None also blocks new circuits, as
+        l4_shutdown_begin does (time limit 0: force comes without begin)."""
+        if port_id is None:
+            self._shutting_down = True
+        try:
+            with read_lock(self.db, 'l4_shutdown_force', CLI_WAIT):
+                circuits = self._shutdown_scope(port_id)
+                sessions = [self.l4.abort(cir) for cir in circuits]
+        except RoutingBusy:
+            logger.warning('Routing: shutdown, db lock busy - L4 circuits not closed')
+            return -1
+        # the sessions are told outside the routing lock: on_netrom_disconnect runs conn_cleanup,
+        # end_connection and the CLI, which may take other locks (no lock inversion, R22a).
+        # Queued behind their earlier events and handed over here: the core thread may be gone.
+        for session in sessions:
+            if session is not None:
+                self._session_ended(session, 'aborted')
+        self.dispatch_sessions()
+        if circuits:
+            logger.info(f'Routing: shutdown, {len(circuits)} L4 circuit(s) closed without DISACK')
+        return len(circuits)
+
+    def l4_carrier_busy(self, conn) -> bool:
+        """Any thread: does the L2 link connection `conn` still carry open circuits (it is the
+        next hop of one)? True while the routing lock stays busy (ask again in the next poll)."""
+        try:
+            with read_lock(self.db, 'l4_carrier_busy', 0.2, quiet=True):
+                peer = self.db.find_peer_by_conn(conn)
+                if peer is None:
+                    return False
+                for cir in self.l4.active():
+                    _q, best = self.db.find_best(cir.l3node, port_ok=cir.port_ok)
+                    if best is peer:
+                        return True
+                return False
+        except RoutingBusy:
+            return True
 
     # ================================================================ GUI snapshot
     def snapshot(self) -> dict:
@@ -1266,15 +1586,34 @@ class RoutingEngine:
         if 'auto' in parts:
             snap['auto'] = self.auto.snapshot()
         if 'locks' in parts:
-            snap['locks'] = self.locks()
+            snap['locks'] = self._locks()
         snap['parts'] = frozenset(parts)
         snap['time'] = time.time()
         return snap
 
-    def locks(self) -> dict:
-        """Worker / caller holds db.lock: all export, transit and route locks with source and
-        time (core/routing/locks.py), plain data."""
+    def _locks(self) -> dict:
+        """Worker (holds db.lock; updates lock_seen): all export, transit and route locks with
+        source and time (core/routing/locks.py), plain data. Readers: snapshot part 'locks'."""
         return build_locks(self.db.peers, self.check, self.db, self.lock_seen)
+
+    def cli_locks(self) -> dict:
+        """CLI ROUTING LOCKS only: the caller holds db.lock (read_lock with CLI_WAIT, busy_safe).
+        Same data as the snapshot part 'locks', but changes nothing (first-seen times are only
+        read). The GUI never calls this (Tk thread, NETROM-60): it takes the snapshot part."""
+        return build_locks(self.db.peers, self.check, self.db, self.lock_seen, observe=False)
+
+    def _guarded(self, name: str, fnc, *args):
+        """Worker: an optional step of the second tick; its error must not stop the steps after
+        it (minute tick, history, status). Each different error is logged once."""
+        try:
+            return fnc(*args)
+        except Exception as ex:
+            key = (name, repr(ex))
+            if key not in self._guard_errors:
+                if len(self._guard_errors) < 50:
+                    self._guard_errors.add(key)
+                WLOG.error(f'{name} step failed: {ex!r}', exc_info=True)
+            return None
 
     def take_inventory(self) -> list:
         """Any thread, no lock: batches for the network inventory (core/routing/inventory_feed.py),

@@ -120,8 +120,11 @@ class TestProto(unittest.TestCase):
 
     def test_host_ok(self):
         self.assertTrue(hp.host_ok('md1nod'))
-        self.assertFalse(hp.host_ok('md1'))
+        self.assertTrue(hp.host_ok('md9'))      # TNN wants 4, but real TNN hosts have 3 (21.12.)
+        self.assertTrue(hp.host_ok('x'))
+        self.assertFalse(hp.host_ok(''))
         self.assertFalse(hp.host_ok('1234'))
+        self.assertFalse(hp.host_ok('a' * 16))
         self.assertFalse(hp.host_ok('md1 nod'))
 
     def test_fmt(self):
@@ -342,12 +345,49 @@ class TestTree(unittest.TestCase):
         self.assertIn('/\xff\x80OPER md1nod 5 md3ccc\r', self.net.wire_text())
 
     def test_configured_peer_must_announce_its_name(self):
-        """ Review V2a (b) """
-        closed = []
-        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md4nod', outgoing=False))
+        """ Review V2a (b): with a fixed name, another name is refused and named in the reason """
+        closed, learned = [], []
+        self.A.host_learned = lambda peer, host: learned.append((peer, host))
+        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md4nod', outgoing=False,
+                                         expect='md4nod'))
         self.A.link_input('x', b'/\xff\x80HOST md9xyz 9.9 Admpun')
-        self.assertEqual(closed, ['wrong host'])
+        self.assertEqual(closed, ['wrong host: md9xyz'])
+        self.assertEqual(learned, [])
         self.assertNotIn('md9xyz', [d['name'] for d in self.A.dest_items()])
+
+    def test_partner_name_is_learned(self):
+        """ KOORDINATION>CONVERSE-21: without a fixed name the announced one is taken (like TNN cname),
+        also with 3 characters """
+        closed, learned = [], []
+        self.A.host_learned = lambda peer, host: learned.append((peer, host))
+        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md4nod', outgoing=False))
+        self.A.link_input('x', b'/\xff\x80HOST md9 PP-3.14t Admpun')
+        self.assertEqual((closed, learned), ([], [('md4nod', 'md9')]))
+        self.assertEqual([l['host'] for l in self.A.link_items() if l['id'] == 'x'], ['md9'])
+        self.A.link_input('x', b'/\xff\x80USER md9tnn md9 1800000000 -1 0 Hi')
+        self.assertIsNotNone(self.A._remote_find('md9tnn', 'md9'))           # users of a 3-char host
+
+    def test_pingpong_partner_with_a_place_name(self):
+        """ Live 21.12. (KOORDINATION>CONVERSE-22): ping-pong conversd 3.14t announces a free name
+        with a capital letter; taken (lower case, as names are compared), its users are kept """
+        closed, learned = [], []
+        self.A.host_learned = lambda peer, host: learned.append((peer, host))
+        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md9nod', outgoing=False))
+        self.A.link_input('x', b'/\xff\x80HOST Musterstadt PP-3.14t Admpun')
+        self.assertEqual((closed, learned), ([], [('md9nod', 'musterstadt')]))
+        link = [l for l in self.A.link_items() if l['id'] == 'x'][0]
+        self.assertEqual((link['host'], link['rev'], link['features'], link['state']),
+                         ('musterstadt', 'PP-3.14t', 'Admpun', 'host'))
+        self.A.link_input('x', b'/\xff\x80USER md9abc Musterstadt 1800000000 -1 0 Hallo')
+        self.assertIsNotNone(self.A._remote_find('md9abc', 'musterstadt'))
+
+    def test_learned_name_of_another_link_is_refused(self):
+        closed = []
+        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md4nod'))
+        self.A.link_input('x', b'/\xff\x80HOST md9 PP-3.14t Admpun')
+        self.assertTrue(self.A.link_open('y', lambda d: None, closed.append, peer='md5nod'))
+        self.A.link_input('y', b'/\xff\x80HOST md9 PP-3.14t Admpun')
+        self.assertEqual(closed, ['host in use: md9'])
 
     def test_away_only_from_the_link_of_the_user(self):
         """ Review V2a (c): a user is changed only by the link it came from """
@@ -358,6 +398,75 @@ class TestTree(unittest.TestCase):
         self.assertEqual(self.a.out(), '')
         ru = self.A._remote_find('md3ccc', 'md3nod')
         self.assertEqual(ru.away, '')
+
+    def test_hosts_all_with_link(self):
+        """ V2c: /hosts # lists every destination with rtt and the link it is reached by """
+        self.a.say('/hosts #')
+        out = self.a.out()
+        self.assertRegex(out, r'md2nod +\(PoPT-cv2\) +\d+ ->md2nod')
+        self.assertRegex(out, r'md3nod +\(popt-cv2\) +\d+ ->md2nod')      # TNN: DEST rev lower case
+
+    def test_hosts_route_to_a_destination(self):
+        """ V2c: /hosts <dest> shows the first hop and asks the hosts on the way (ROUT) """
+        self.net.wire.clear()
+        self.a.say('/hosts md3nod')
+        self.net.pump()
+        out = self.a.out()
+        self.assertRegex(out, r'\*\*\* Host : md3nod \(popt-cv2\) T=\d+s\r'
+                              r'\*\*\* route: md1nod \(\d+\) md2nod -> md3nod\r')
+        self.assertIn('/\xff\x80ROUT md3nod md1aaa 99\r', self.net.wire_text())
+        self.assertIn('*** route: md2nod (', out)                  # answer of the middle host
+        self.net.wire.clear()
+        self.a.say('/hosts md2nod')
+        self.net.pump()
+        self.assertNotIn('ROUT', self.net.wire_text())            # direct neighbour: no request
+        self.a.out()
+        self.a.say('/hosts md9xyz')
+        self.assertEqual(self.a.out(), '*** no route to md9xyz\r')
+
+    def test_links_remote_query(self):
+        """ V2c: /links @host asks that host, its table comes back as conversd notices """
+        self.a.say('/links @md3nod')
+        self.net.pump()
+        out = self.a.out()
+        self.assertTrue(out.startswith('*** Request sent to md3nod.\r'))
+        self.assertIn('*** Links at md3nod', out)
+        self.a.say('/links @md1nod')
+        self.assertIn('md2nod', self.a.out())                     # own name: the local table
+        self.a.say('/links md5nod MD5NOD 0')
+        self.assertEqual(self.a.out(), 'You must be an operator to set up new links\r')
+
+    def _flood_user(self):
+        """ A on a tight flood limit: 2 lines in 10 s """
+        self.A.limits['rate_lines'], self.A.limits['rate_window'] = 2, 10
+        self.net.pump()
+        self.net.wire.clear()
+
+    def test_remote_queries_are_rate_limited(self):
+        """ Review R17: /hosts <dest> and /links @host go through the user flood limit """
+        self._flood_user()
+        for _ in range(5):
+            self.a.say('/hosts md3nod')
+            self.net.pump()
+        self.assertEqual(self.net.wire_text().count('ROUT md3nod md1aaa'), 2)
+        self.assertIn('Too many lines', self.a.out())
+        self.clock.t += 11
+        self.net.wire.clear()
+        for _ in range(5):
+            self.a.say('/links @md3nod')
+            self.net.pump()
+        from_a = b''.join(d for h, d in self.net.wire if h == 'md1nod')
+        self.assertEqual(from_a.count(b'/\xff\x80LINK md1aaa md3nod'), 2)
+
+    def test_remote_queries_check_the_host_name(self):
+        """ Review R17: nothing is flooded for an invalid host name """
+        self.net.wire.clear()
+        self.a.say('/links @x!y')
+        self.a.say('/hosts 12')
+        self.net.pump()
+        self.assertEqual(self.net.wire_text(), '')
+        out = self.a.out()
+        self.assertEqual(out, '*** no such host\r*** no such host\r')
 
     def test_destinations_through_the_middle(self):
         self.assertEqual(sorted(d['name'] for d in self.A.dest_items()), ['md2nod', 'md3nod'])
@@ -406,6 +515,96 @@ class TestTree(unittest.TestCase):
         self.B.link_input('from-md1nod', b'/\xff\x80ROUT md3nod md1aaa 99')
         self.net.pump()
         self.assertEqual(self.a.out(), '*** route: md2nod (0) md3nod -> md3nod\r')
+
+
+class TestTnnCommands(_Two):
+    """ PRIO 9 TNN comparison: /cstat, /online, /sysinfo, /hostname (cvs_cmds.h cmdtable) """
+
+    def setUp(self):
+        super().setUp()
+        self.net.link(self.A, self.B)
+        self.a = User(self.A, 'MD1AAA')
+        self.s = User(self.A, 'MD1SYS', sysop=True)
+        self.net.pump()
+        self.a.out(), self.s.out()
+
+    def test_order_keeps_old_abbreviations(self):
+        from converse.commands import ConverseCommands
+        resolve = lambda w: ConverseCommands.resolve(w)[0]
+        self.assertEqual([resolve(w) for w in ('c', 'cs', 'h', 'ho', 'hosts', 'n', 'ni', 'o', 's', 'sy')],
+                         ['channel', 'cstat', 'help', 'hostname', 'hosts', 'name', 'nickname', 'online',
+                          'send', 'sysinfo'])
+
+    def test_cstat_is_links_and_hosts(self):
+        self.a.say('/links')
+        self.a.say('/hosts')
+        both = self.a.out()
+        self.a.say('/cstat')
+        self.assertEqual(self.a.out(), both)
+        self.a.say('/hosts #')
+        only = self.a.out()
+        self.a.say('/cstat #')
+        self.assertEqual(self.a.out(), only)
+        self.assertIn('md2nod', only)
+
+    def test_online_is_who(self):
+        self.a.say('/who')
+        who = self.a.out()
+        self.a.say('/online')
+        self.assertEqual(self.a.out(), who)
+        self.assertIn('md1aaa', who.lower())
+
+    def test_name_only_changes_the_channel(self):
+        """ /name of conversd clients: the name is ignored, the channel joined like /join """
+        self.a.say('/name md1zzz 7')
+        self.a.out()
+        self.a.say('/channel')
+        out = self.a.out()
+        self.assertIn('channel 7', out)
+        self.a.say('/who')
+        who = self.a.out().lower()
+        self.assertIn('md1aaa', who)
+        self.assertNotIn('md1zzz', who)
+        self.a.say('/name md1zzz')
+        self.assertIn('channel 7', self.a.out())
+
+    def test_sysinfo(self):
+        asked = []
+        self.A.help_provider = lambda topic, user: asked.append(topic) or 'Our node: test text\r'
+        self.a.say('/sysinfo')
+        out = self.a.out()
+        self.assertEqual(asked, ['sysinfo'])
+        self.assertTrue(out.startswith('*** PoPT-Converse'))
+        self.assertIn('Our node: test text\r', out)
+        self.assertIn('is up for', out)
+        self.A.help_provider = None                     # no help files: version and run time
+        self.a.say('/sysinfo')
+        self.assertEqual(self.a.out().count('\r'), 2)
+
+    def test_hostname_shown_to_all_changed_only_by_the_sysop(self):
+        calls = []
+
+        def hook(name):
+            calls.append(name)
+            if name == 'md1new':
+                self.A.hostname = name
+                return True, name
+            return False, {'x': 'bad name', 'md1old': 'links open'}.get(name, '?')
+        self.A.hostname_hook = hook
+        self.a.say('/hostname')
+        self.assertEqual(self.a.out(), '*** Hostname is md1nod.\r')
+        self.a.say('/hostname md1new')
+        self.assertEqual((self.a.out(), calls), ('*** You must be an operator!\r', []))
+        self.s.say('/hostname x')
+        self.assertIn('4 to 9 characters', self.s.out())
+        self.s.say('/hostname md1old')
+        self.assertIn('Not while host links are open', self.s.out())
+        self.s.say('/hostname md1new  extra')
+        self.assertEqual(self.s.out(), '*** Convers hostname changed to md1new.\r')
+        self.assertEqual(calls, ['x', 'md1old', 'md1new'])
+        self.A.hostname_hook = None
+        self.s.say('/hostname md1xyz')
+        self.assertIn('cannot be changed here', self.s.out())
 
 
 class TestLimits(_Two):

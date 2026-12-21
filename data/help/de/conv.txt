@@ -1,9 +1,11 @@
 # PoPT CLI-Hilfe (conv, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
 @short Converse: in den lokalen Converse (Chat) dieser Station wechseln
-@syntax CONV
+@syntax CONV [<kanal> | O]
 @see CH
 Wechselt in den Converse-Modus dieses PoPT. Befehle dort beginnen mit '/':
 /L Kanäle, /U Teilnehmer im Kanal, /H Hilfe, /Q zurück in die CLI.
+CONV <kanal> wechselt in diesen Kanal (0..32767, alles andere ist 0, wie
+bei TNN). CONV O zeigt, wer im Converse ist, ohne einzusteigen.
 CONVERS (ab CONVE) tut dasselbe: Ein TNN-Partner sendet es beim Aufbau
 eines Converse-Host-Links. Ein Alias CONVE, CONVER oder CONVERS wird
 dadurch verdeckt.
@@ -13,6 +15,9 @@ ohne SYS-Login antworten sie 'Sysop login (SYS) required'.
 Host-Links zu anderen Converse-Hosts (TNN-Syntax):
 CONV C      Partner             CONV H [name]   Hostname
 CONV R      Neustart            CONV S [ON|OFF] Status / Hauptschalter
+@sub O
+CONV O zeigt die Teilnehmer des Converse und ihre Kanäle (/who), ohne
+sich einzuloggen. Versteckte Kanäle sieht nur der Sysop.
 @sub C
 @sysop
 CONV C                                Partner anzeigen: Weg, Zustand,
@@ -23,6 +28,7 @@ CONV C <name> <call> ACCEPT           nur annehmen, nie selbst wählen
 CONV C <name> ON | OFF                Partner ein-/ausschalten
 CONV C - <name>                       Partner löschen
 Höchstens 10 Partner. Nur eingetragene Partner werden als Host verbunden.
+Note 'host <name>': so nennt sich der Partner selbst (vom Link gelernt).
 Beispiel:
   CONV C md2xyz MD2XYZ 1 MD3ABC
 @sub H
@@ -36,5 +42,7 @@ CONV R hebt die Sperren aller Partner auf (z. B. nach 'loop detect') und
 wählt sofort neu, wie /restart bei TNN.
 @sub S
 @sysop
-CONV S          Host-Links an/aus, Hostname, SSID, offene Links, Sperren
+CONV S          Host-Links an/aus, Zustand (off, none, up, connecting,
+                error; mit Wartezeit), Hostname, SSID, offene Links,
+                Sperren
 CONV S ON|OFF   Hauptschalter der Host-Links (ab Werk aus)

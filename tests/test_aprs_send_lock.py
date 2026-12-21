@@ -110,10 +110,11 @@ class TestIGateSendLock(_Base):
         self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'WIDE2-1'], POS)
         self.assertEqual(self.ais.lines, [f'MD1AAA>APDR16,MD3CCC*,WIDE2-1,qAR,MD9DIG:{POS}'])
 
-    def test_rf_to_is_direct_heard_not_gated(self):
-        # F1 (A3)
+    def test_rf_to_is_direct_heard_gated(self):
+        # user decision N59 (before: F1/A3 not gated): heard directly -> to APRS-IS like every IGate
         self.rx('MD1AAA', 'APDR16', ['WIDE1-1', 'WIDE2-1'], POS)
-        self.assertEqual(self.ais.lines, [])
+        self.assertEqual(self.ais.lines, [f'MD1AAA>APDR16,WIDE1-1,WIDE2-1,qAR,MD9DIG:{POS}'])
+        self.assertEqual(self.port.sent, [])
 
     def test_rf_to_is_nogate(self):
         self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'NOGATE'], POS)
@@ -168,26 +169,61 @@ class TestMessageSendLock(_Base):
         self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=False)
         self.assertEqual(self.sent(), [('MD9OWN', 'APZPOP WIDE1-1', b':MD1AAA   :hallo', False)])
 
-    def test_with_ack_spooler_three_tries_60s(self):
+    def tick(self, t):
+        with mock.patch('ax25aprs.aprs_sms.time.time', return_value=t):
+            self.main.aprs_sms.aprs_sms_tasker()
+        return len(self.port.sent)
+
+    def test_with_ack_spooler_q2_schema(self):
+        # PRIO 32 M2, user decision Q2 (before: 3 tries every 60 s, then the entry stayed for ever):
+        # tries after 30, 60, 120, 240, 480 s, at most 6, given up after the wait of the last try
         self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=True)
         self.assertEqual(self.port.sent, [])
-        sends = []
-        for t in (1000, 1030, 1061, 1100, 1122, 1200, 1300):
-            with mock.patch('ax25aprs.aprs_sms.time.time', return_value=t):
-                self.main.aprs_sms.aprs_sms_tasker()
-            sends.append(len(self.port.sent))
-        self.assertEqual(sends, [1, 1, 2, 2, 3, 3, 3])
+        t0 = 1000
+        tries = [0, 30, 90, 210, 450, 930]
+        sends = [(self.tick(t0 + t - 1) if t else 0, self.tick(t0 + t)) for t in tries]
+        self.assertEqual(sends, [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6)])
         self.assertEqual(self.sent()[0], ('MD9OWN', 'APZPOP WIDE1-1', b':MD1AAA   :hallo{0', False))
+        self.assertEqual(len(set(self.sent())), 1)                    # the same frame every time
+        self.assertEqual(self.tick(t0 + 1409), 6)
+        self.assertIn('0', self.main.get_spooler_buffer())
+        self.assertEqual(self.tick(t0 + 1410), 6)                     # given up, nothing sent
+        self.assertEqual(self.main.get_spooler_buffer(), {})
+        self.assertEqual(self.main.get_aprs_msg_pool()['message'][-1]['ack_state'], 'timeout')
+
+    def test_given_up_message_frees_the_address(self):
+        # before, the next message to the same station waited for ever behind the given up one
+        self.main.send_aprs_text_msg(self._answer_pack(), 'eins', with_ack=True)
+        self.main.send_aprs_text_msg(self._answer_pack(), 'zwei', with_ack=True)
+        for t in (0, 30, 90, 210, 450, 930):
+            self.tick(1000 + t)
+        self.assertEqual([s[2] for s in self.sent()], [b':MD1AAA   :eins{0'] * 6)
+        self.assertEqual(self.tick(1000 + 1410), 7)
+        self.assertEqual(self.sent()[-1][2], b':MD1AAA   :zwei{1')
+
+    def test_retry_schema_from_config(self):
+        self.store.ais.update(aprs_msg_retry_first=10, aprs_msg_retry_cap=15, aprs_msg_retry_max=3)
+        self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=True)
+        self.assertEqual([self.tick(1000 + t) for t in (0, 9, 10, 24, 25, 39, 40)], [1, 1, 2, 2, 3, 3, 3])
+        self.assertEqual(self.main.get_spooler_buffer(), {})
 
     def test_ack_for_received_message(self):
+        # PRIO 32 M2, user decision Q3: our default path, not the reversed receive path (before: 'MD3CCC')
         self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'WIDE2-1'], ':MD9OWN   :hi{12')
-        self.assertEqual(self.sent(), [('MD9OWN', 'APZPOP MD3CCC', b':MD1AAA   :ack12', False)])
+        self.assertEqual(self.sent(), [('MD9OWN', 'APZPOP WIDE1-1 WIDE2-1', b':MD1AAA   :ack12', False)])
 
     def test_ack_for_each_copy(self):
         self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :hi{12')
         self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'WIDE2-1'], ':MD9OWN   :hi{12')
-        self.assertEqual([s[1:3] for s in self.sent()],
-                         [('APZPOP', b':MD1AAA   :ack12'), ('APZPOP MD3CCC', b':MD1AAA   :ack12')])
+        self.assertEqual([s[1:3] for s in self.sent()], [('APZPOP WIDE1-1 WIDE2-1', b':MD1AAA   :ack12')] * 2)
+
+    def test_ack_path_from_config(self):
+        self.store.ais.update(aprs_msg_path='WIDE2-2', aprs_msg_port_paths={0: ''})
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :hi{12')
+        self.assertEqual(self.sent(), [('MD9OWN', 'APZPOP', b':MD1AAA   :ack12', False)])   # port 0: direct
+        self.store.ais.update(aprs_msg_port_paths={})
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :hi{13')
+        self.assertEqual(self.sent()[-1][1], 'APZPOP WIDE2-2')
 
     def test_incoming_ack_clears_spooler(self):
         self.main.send_aprs_text_msg(self._answer_pack(), 'hallo', with_ack=True)
@@ -220,6 +256,123 @@ class TestTracerSendLock(_Base):
         self.main._aprs_tracer.reinit()
         self.main.tracer_sendit()
         self.assertEqual(self.port.sent, [])
+
+
+
+class TestMessageTxPath(_Base):
+    """ PRIO 32 S3: no '*' (H-bit), no TCPIP/TCPXX, no q-construct + IGate call in a path we send """
+    digi = dict(digi_ports=[])
+
+    def test_clean_tx_path(self):
+        from ax25aprs.aprs_sms import clean_tx_path
+        self.assertEqual(clean_tx_path(['MD1DIG*', 'WIDE2-1*', 'WIDE2-1']), ['MD1DIG', 'WIDE2-1', 'WIDE2-1'])
+        self.assertEqual(clean_tx_path(['MD1DIG*', 'qAR', 'MD7IG', 'MD2DIG']), ['MD1DIG', 'MD2DIG'])
+        self.assertEqual(clean_tx_path(['TCPIP*', 'qAC', 'T2TEST']), [])
+        self.assertEqual(clean_tx_path(['TCPXX*']), [])
+        self.assertEqual(clean_tx_path([' ', '', None]), [])
+        self.assertEqual(clean_tx_path(None), [])
+        self.assertEqual(clean_tx_path(['WIDE1-1', 'NOGATE']), ['WIDE1-1', 'NOGATE'])
+
+    def test_send_pn_msg_path_without_hbit(self):
+        # as the monitor's chat tab sends: path of a received message, '*' included
+        pack = {'from': 'MD9OWN', 'addresse': 'MD1AAA', 'port_id': '0', 'path': ['MD3CCC*', 'WIDE2-1*']}
+        self.main.aprs_sms.send_pn_msg(pack, 'hallo', with_ack=False)
+        self.assertEqual(self.sent(), [('MD9OWN', 'APZPOP MD3CCC WIDE2-1', b':MD1AAA   :hallo', False)])
+
+    def test_ack_path_without_igate_parts(self):
+        # Q3: the ack no longer takes anything from the receive path
+        self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'qAR', 'MD7IG'], ':MD9OWN   :hi{12')
+        self.assertEqual(self.sent(), [('MD9OWN', 'APZPOP WIDE1-1 WIDE2-1', b':MD1AAA   :ack12', False)])
+
+
+
+class TestReplyAckSend(_Base):
+    """ PRIO 32 Q4 (APRS 1.1 replyacks.txt): reply-acks only to stations that use them themselves;
+    option 'aprs_msg_reply_ack', on by default (user decision); switched off nothing changes on air """
+    digi = dict(digi_ports=[])
+
+    def tick(self, t=1000):
+        with mock.patch('ax25aprs.aprs_sms.time.time', return_value=t):
+            self.main.aprs_sms.aprs_sms_tasker()
+
+    def send(self):
+        self.main.send_aprs_text_msg({'addresse': 'MD1AAA', 'from': 'MD9OWN', 'path': [], 'port_id': '0'},
+                                     'hallo', with_ack=True)
+        self.tick()
+        return self.sent()[-1][2]
+
+    def test_default_on(self):
+        from ax25aprs.aprs_msg_store import reply_ack_on
+        from cfg.default_config import getNew_APRS_ais_cfg
+        self.assertTrue(reply_ack_on(getNew_APRS_ais_cfg()))
+        self.assertTrue(reply_ack_on({}))
+
+    def test_off_unchanged(self):
+        self.store.ais['aprs_msg_reply_ack'] = False
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :hi{12}AB')
+        self.assertEqual(self.sent()[-1][2], b':MD1AAA   :ack12')
+        self.assertEqual(self.send(), b':MD1AAA   :hallo{0')
+
+    def test_on_to_station_with_reply_acks(self):
+        self.store.ais['aprs_msg_reply_ack'] = True
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :hi{12}AB')
+        self.assertEqual(self.sent()[-1][2], b':MD1AAA   :ack12}AB')          # #4: exact copy
+        self.assertEqual(self.send(), b':MD1AAA   :hallo{0}12')              # #1/#5: newest number of the station
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :noch was{13}')
+        self.assertEqual(self.sent()[-1][2], b':MD1AAA   :ack13}')
+        self.tick(1030)                                                       # retry: AA taken at sending
+        self.assertEqual(self.sent()[-1][2], b':MD1AAA   :hallo{0}13')
+
+    def test_on_to_station_without_reply_acks(self):
+        self.store.ais['aprs_msg_reply_ack'] = True
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :hi{12')
+        self.assertEqual(self.sent()[-1][2], b':MD1AAA   :ack12')
+        self.assertEqual(self.send(), b':MD1AAA   :hallo{0')
+        from ax25aprs.aprs_msg_store import reply_ack_field
+        self.assertEqual(reply_ack_field('MD1AAA>APRS::MD9OWN   :hi{12}AB\r\n'), '12}AB')
+        self.assertIsNone(reply_ack_field('MD1AAA>APRS::MD9OWN   :hi{12'))
+
+
+class TestChatPathChoice(unittest.TestCase):
+    """ PRIO 32 S1: the chat tab offers a fixed, ordered list - no WIDE3-3..WIDE7-7, no random default """
+
+    def setUp(self):
+        import tkinter as tk
+        from types import SimpleNamespace
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:      # pragma: no cover
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        msgs = [{'from': 'MD1AAA', 'addresse': 'MD9OWN', 'path': ['MD3CCC*', 'qAR', 'MD7IG'], 'message_text': 'x'}]
+        self.ais = SimpleNamespace(get_aprs_msg_pool=lambda: {'message': msgs, 'bulletin': []},
+                                   get_pn_msg_for_call=lambda call: msgs, sent=[])
+        self.ais.send_pn_msg = lambda pack, msg, ack: self.ais.sent.append(dict(pack))
+        manager = SimpleNamespace(aprs_pn_msg_frame=[])
+        handler = SimpleNamespace(get_aprs_ais=lambda: self.ais, get_all_ports=lambda: {},
+                                  get_gui=lambda: SimpleNamespace(toplevel_manager=manager))
+        from gui.aprs.guiAPRS_SMS_frame import APRSChatFrame
+        self.frame = APRSChatFrame(self.root, handler)
+
+    def tearDown(self):
+        import gc
+        self.root.destroy()
+        self.root = self.frame = None
+        gc.collect()
+
+    def test_presets_and_default(self):
+        from gui.aprs.guiAPRS_SMS_frame import TX_PATH_PRESETS
+        self.assertEqual(self.frame.path_var.get(), 'WIDE1-1>WIDE2-1')
+        self.frame._current_call = 'MD1AAA'
+        for _ in range(5):                                      # same result every time
+            self.frame._update_paths()
+            values = list(self.frame.path_combo['values'])
+            self.assertEqual(values, list(TX_PATH_PRESETS) + ['MD3CCC'])
+            self.assertEqual(self.frame.path_var.get(), 'WIDE1-1>WIDE2-1')
+        self.assertFalse([v for v in values if v.startswith(('WIDE3', 'WIDE4', 'WIDE5', 'WIDE6', 'WIDE7'))])
+        self.frame.path_var.set('MD3CCC')                       # user choice is kept
+        self.frame._update_paths()
+        self.assertEqual(self.frame.path_var.get(), 'MD3CCC')
 
 
 if __name__ == '__main__':

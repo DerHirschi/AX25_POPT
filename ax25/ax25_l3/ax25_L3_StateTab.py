@@ -29,6 +29,8 @@ class DefaultStat(object):
             'I':        self._rx_I,
             'FRMR':     self._rx_FRMR,
             'UI':       self._rx_UI,
+            'XID':      self._rx_XID,
+            'SREJ':     self._rx_SREJ,
         }
 
     def _change_state(self, zustand_id=1):
@@ -41,11 +43,51 @@ class DefaultStat(object):
             return
         self._pf    = ax25_frame.ctl_byte.pf
         self._cmd   = ax25_frame.ctl_byte.cmd
+        if getattr(self._ax25conn, 'app_bind', None) is not None:
+            self._app_event(ax25_frame)
         self._ctl_tab[ax25_frame.ctl_byte.flag]()
 
+    def _rx_XID(self):
+        """ XID (AX.25 2.2 4.3.3.7, PLAN_PROTOKOLL P4): parameter negotiation on an established link; a command
+            is always answered (P-5). Before the link is up: ignored (DEBUG), as before P4 (then: WARNING).
+            Modulo 128 only (R22a): handle_XID ignores it on a modulo-8 link. """
+        if self.stat_index >= 5:
+            self._ax25conn.handle_XID(self._cmd, self._pf)
+        else:
+            logger.debug(f"XID in state {self.stat_index} ignored")
+
+    def _rx_SREJ(self):
+        """ SREJ (AX.25 2.2 4.3.2.4, PLAN_PROTOKOLL P4c): the peer asks for the one frame N(R). PoPT offers no
+            SREJ in XID, so a correct station does not send it; if one does, the frame goes again (P-5/X7c: "SREJ
+            without negotiation like REJ", which in PoPT also repeats one frame). Before: WARNING, no reaction. """
+        if self.stat_index >= 5:
+            self._ax25conn.resend_SREJ(self._pf)        # modulo 128 only, n2 reset there (R22a)
+        else:
+            logger.debug(f"SREJ in state {self.stat_index} ignored")
+
+    def _app_event(self, ax25_frame):
+        """ Remote link reset (SABM while connected, or SABME if EAX.25 takes it) and FRMR for an app binding
+        (TNC2 emulator). A SABME that eax_mode 'off' ignores is no reset (DEV-TNC, KOORDINATION>TNC-9). """
+        emit = getattr(self._ax25conn, '_emit_event', None)
+        if emit is None:
+            return
+        flag = ax25_frame.ctl_byte.flag
+        if self.stat_index >= 5 and (flag == 'SABM' or (flag == 'SABME' and self._eax_accepted())):
+            emit('reset', {'dir': 'fm'})
+        elif flag == 'FRMR' and self.stat_index >= 2:
+            emit('frmr', {'dir': 'fm', 'frmr': bytes(getattr(ax25_frame, 'data_bytes', b''))[-3:]})
+
+    def _eax_accepted(self) -> bool:
+        """ EAX.25 (PLAN_PROTOKOLL P3c): SABME is taken unless the port says eax_mode 'off' """
+        mode = getattr(self._ax25conn, 'eax_mode', None)
+        return mode is not None and mode() != 'off'
+
     def _rx_SABME(self):
-        """ EAX.25 """
-        pass
+        """ EAX.25: like SABM, but the link runs modulo 128. eax_mode 'off': ignored as before """
+        if not self._eax_accepted():
+            return
+        self._ax25conn.set_modulo(128)
+        self._rx_SABM()
 
     def _rx_SABM(self):
         self._cleanup()
@@ -63,7 +105,7 @@ class DefaultStat(object):
 
     def _rx_UA(self):
         if self.stat_index:
-            self._ax25conn.send_SABM()
+            self._ax25conn.send_connect()
             self._ax25conn.set_T1()
             self._change_state(2)
 
@@ -72,7 +114,7 @@ class DefaultStat(object):
         if self.stat_index:
             """
             self._ax25conn.reset_conn() ####
-            self._ax25conn.send_SABM()
+            self._ax25conn.send_connect()
             self._ax25conn.set_T1()
             self._change_state(2)
             """
@@ -166,6 +208,21 @@ class S1Frei(DefaultStat):  # INIT RX
     DM            | DM    |       | DM    |        | DM     |         | UA,S5 3)| DM 4)
     """
     stat_index = 1  # FREI
+
+    def _rx_SABME(self):
+        """ EAX.25 (P3c): accepted (UA, link modulo 128) unless the port has eax_mode 'off'.
+        Off: AX.25 2.2 4.3.3.2 - a TNC that cannot accept SABME answers DM. Before: no answer, the caller (Dire Wolf, Linux, TNN) repeated SABME
+        until N2/its own fallback. With DM it falls back to SABM at once (PLAN_PROTOKOLL P1).
+        Caveat: the strict 2.2 SDL treats DM in "Awaiting v2.2 Connection" as a refusal; Dire Wolf
+        (ax25_link.c) and Linux (ax25_std_in.c) deliberately fall back to SABM on DM with F=1 instead.
+        A spec-strict peer would give up rather than fall back; FRMR would be the 2.0-typical answer.
+        DM always goes out with F=1 (DMcByte), also on SABME with P=0 (2.2: F=P); old behaviour of
+        every DM, harmless, and exactly what the fallback of both peers keys on. """
+        if not self._eax_accepted():
+            self._reject()
+            return
+        self._ax25conn.set_modulo(128)
+        self._rx_SABM()
 
     def _rx_SABM(self):
         self._ax25conn.insert_new_connection()
@@ -262,16 +319,27 @@ class S2Aufbau(DefaultStat):  # INIT TX
         self._reject()
 
     def _rx_UA(self):
+        self._ax25conn.set_modulo_from_ua()     # UA answers our SABME (128) or SABM (8)
         self._accept()
 
     def _rx_DM(self):
+        if self._eax_fall_back('DM'):
+            return
         self._reject()
 
     def _rx_FRMR(self):
-        pass
+        self._eax_fall_back('FRMR')
 
     def _rx_I(self):
         pass
+
+    def _eax_fall_back(self, reason: str) -> bool:
+        """ P3d: our SABME was refused - call again at once with SABM (eax_mode 'try') """
+        if not self._ax25conn.eax_fall_back(reason):
+            return False
+        self._ax25conn.send_connect()
+        self._ax25conn.set_T1()
+        return True
 
     def _accept(self):
         # print("S2 - ACCEPT")
@@ -292,7 +360,7 @@ class S2Aufbau(DefaultStat):  # INIT TX
 
     def _t1_fail(self):
         if self._ax25conn.n2 < self._ax25conn.parm_N2:
-            self._ax25conn.send_SABM()
+            self._ax25conn.send_connect()
         self._ax25conn.n2 += 1
         self._ax25conn.set_T1()
 
@@ -411,9 +479,8 @@ class S5Ready(DefaultStat):
     stat_index = 5  # BEREIT
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
-        self._ax25conn.set_T1(stop=True)
-        #self._ax25conn.set_T2(stop=True)
+        # link reset by the peer: one UA, counters 0, unacknowledged data again (TESTBBS N1)
+        self._ax25conn.link_reset_by_peer()
 
     def _rx_UA(self):
         pass
@@ -518,7 +585,7 @@ class S6sendREJ(DefaultStat):
         self._ax25conn.build_I_fm_raw_buf()
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
+        self._ax25conn.link_reset_by_peer()      # as in S5 (TESTBBS N1)
         self._change_state(5)
 
     def _rx_I(self):
@@ -528,6 +595,11 @@ class S6sendREJ(DefaultStat):
             elif self._ax25conn.is_tx_buff_empty:
                 self._ax25conn.send_RR(pf_bit=self._pf, cmd_bit=False)
             self._change_state(5)
+        elif self._pf:
+            # still not the rejected frame, but a poll: tell the peer V(R) (AX.25 2.2 REJ exception: I with P
+            # -> RR F). Before: no answer, the peer polled again until its T1/N2 (TESTBBS N1)
+            self._ax25conn.REJ_is_set = False
+            self._ax25conn.send_RR(pf_bit=True, cmd_bit=False)
 
     def _rx_REJ(self):
 
@@ -581,7 +653,7 @@ class S6sendREJ(DefaultStat):
         self._change_state(7)  # S7 Warten auf Final
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S7WaitForFinal(DefaultStat):
@@ -647,7 +719,7 @@ class S7WaitForFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S8SelfNotReady(DefaultStat):
@@ -890,7 +962,7 @@ class S11SelfNotReadyFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S12DestNotReadyFinal(DefaultStat):
@@ -943,7 +1015,7 @@ class S12DestNotReadyFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S13BothNotReadyFinal(DefaultStat):
@@ -994,7 +1066,7 @@ class S13BothNotReadyFinal(DefaultStat):
         pass
 
     def _n2_fail(self):
-        self._ax25conn.send_SABM()
+        self._ax25conn.send_connect()
         self._change_state(2)
 
 class S14sendREJselfNotReady(DefaultStat):  # TODO  /  / Testing

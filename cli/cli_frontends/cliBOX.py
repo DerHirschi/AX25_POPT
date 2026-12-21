@@ -1,13 +1,18 @@
 from datetime import datetime
 
+from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
+from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, EOM
 from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
 from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
 from cfg.logger_config import logger, BBS_LOG
+from cfg.popt_config import POPT_CFG
+from core.security import conn_ip, get_security
 from cli.StringVARS import replace_StringVARS
 from cli.cli_help.registry import CliCmd
+from cli.cli_main import login_pw as lp
 from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
 from fnc.ax25_fnc import validate_ax25Call
@@ -40,6 +45,12 @@ class BoxCLI(DefaultCLI):
         CliCmd('K',       1, '_cmd_box_k',       short_key='cmd_k',       area='bbs'),
         CliCmd('MR',      2, '_cmd_box_mr',      short_key='cmd_mr',      area='bbs'),
         CliCmd('FWDINFO', 4, '_cmd_box_fwdinfo', short_key='cmd_fwdinfo', area='bbs'),
+        # log_args='none': 'A PW <password>' must never reach the command log (review R17b M2)
+        CliCmd('ALTER',   1, '_cmd_box_alter',   short_key='cmd_alter',   area='bbs', log_args='none'),
+        # BBS-Web W2 (DEV-Web B-0230): confirm a web registration by radio; the code never reaches the log.
+        # hidden: the browser names it; from WEBC on only, so WE stays WEB and W stays as before.
+        CliCmd('WEBCODE', 4, '_cmd_box_webcode', short_key='cmd_webcode', area='bbs', log_args='none',
+               hidden=True),
     )
 
     def __init__(self, connection):
@@ -70,6 +81,12 @@ class BoxCLI(DefaultCLI):
         self._no_fwd_warned     = False
         # N18/7, BBS-10: new PN count when the user left over a sysop alias (None = not away)
         self._pn_count_at_exit = None
+        # BBS login with BayCom/MD5 password (PLAN_BBS_LOGIN S3)
+        self._user_login        = None
+        self._user_login_done   = False
+        self._no_partner_warned = False
+        self.fwd_pw_check       = None      # S&F password check of an incoming forward (bbs_fwd_pw)
+        self._user_login_passed = False     # the BBS password login of this connection was answered right
 
     def init(self):
         self._register(self, self.CMDS_BOX)
@@ -79,10 +96,18 @@ class BoxCLI(DefaultCLI):
         self._StateManager.add_state(2, self._s2)
         self._StateManager.add_state(8, self._s8)
         self._StateManager.add_state(9, self._s9)
+        self._StateManager.add_state(self._USER_LOGIN_STATE, self._s_user_login)
 
     ###########################################################
     # States
     def _s0(self):  # C-Text
+        if getattr(self, '_tn_proven', None) is None:
+            # freeze it at the FIRST _s0 of this BBS session; _s0 runs again after the BBS login and
+            # must not take the entry of now (R19d NIT 1, review P19R S3)
+            try:
+                self._telnet_call_proven()
+            except Exception:
+                self._tn_proven = False
         bbs = self._port_handler.get_bbs()
         if any((
                 not hasattr(bbs, 'get_new_pn_count_by_call'),
@@ -97,29 +122,29 @@ class BoxCLI(DefaultCLI):
 
         pms_cfg: dict = bbs.get_pms_cfg()
         self.change_cli_state(1)
+        # BBS login with password (off by default, per user). Before everything else: the station
+        # type (TYP) of a UserDB entry can be set from outside and must not skip it (review R17b M1).
+        if self._login_gate():
+            return ''
         ret = bbs.bbs_id_flag.decode('ASCII', 'ignore') + '\r'
         if any((
                 self._user_db_ent.TYP in NO_REMOTE_STATION_TYPE,
                 self._connection.bbs_connection,
-                self._to_call in pms_cfg.get('fwd_bbs_cfg', {}).keys()
+                self._is_fwd_partner(),
         )):
             logger.debug(self._logTag + "No CLI-CMD Mode. No C-Text")
 
-            # == Hole Feature Flag's'
-            features_flag = bbs.features_flag
-            if all((pms_cfg.get('bin_mode', True),
-                    pms_cfg.get('fwd_bbs_cfg', {}).get(self._to_call, {}).get('bin_mode', False))):
-                features_flag = ["B"] + features_flag
-            else:
-                features_flag = features_flag
+            # == Hole Feature Flag's' (no F/B for a partner set to W0RLI, KOORDINATION>BBS-39)
+            features_flag = bbs_fwd_w0rli.sid_features(bbs.features_flag, pms_cfg,
+                                                       pms_cfg.get('fwd_bbs_cfg', {}).get(self._to_call, {}))
 
             # == Baue Station Identy STR
             bbs_id_flag = generate_sid(features=features_flag)
             # Speichere eigenen Station Identy
             self._own_stat_identifier = get_station_id_obj(bbs_id_flag)
 
-            # == Senden
-            ret = bbs_id_flag + '\r'
+            # == Senden (with the S&F password challenge of a forward partner, PRIO 19)
+            ret = bbs_id_flag + self._fwd_pw_challenge() + '\r'
             self.send_output(ret + self.get_ts_prompt(), env_vars=True)
             # ====== No Remote Access = Disco ....
             if not self.rights_manager.is_remote_access_allowed(self._connection.to_call_str):
@@ -137,7 +162,7 @@ class BoxCLI(DefaultCLI):
                     ret += f"{lang}*> {k}\r"
                 else:
                     ret += f"{lang} > {k}\r"
-            ret += '>'
+            ret += '>\r'     # prompt line with CR: an FBB caller sends its SID only then (F-R3)
             #ret += self._getTabStr('bbs_new_user_reg1')
             self._user_db_ent.bbs_newUser = False
 
@@ -178,8 +203,285 @@ class BoxCLI(DefaultCLI):
 
         return ''
 
+    ###########################################################
+    # BBS login with BayCom/MD5 password (PLAN_BBS_LOGIN S3)
+    _USER_LOGIN_STATE = 15
+
+    @staticmethod
+    def _is_local_link(conn) -> bool:
+        check = getattr(conn, 'is_local_link', None)
+        try:
+            return bool(callable(check) and check() is True)
+        except Exception:
+            return False
+
+    def _origin_conn(self):
+        """ The connection the user came in on. A local link (NODE -> BBS) proves nothing: any remote
+            user opens it, so follow it back to the user's own connection (review R19, L18). """
+        conn = self._connection
+        for _ in range(8):
+            if not self._is_local_link(conn):
+                return conn
+            wire = getattr(conn, '_wire', None)
+            prev = getattr(wire, 'LINK_Connection', None)
+            if prev is None or prev is conn:
+                return None                     # unknown origin: trust nothing
+            conn = prev
+        return None
+
+    def _origin_kind(self) -> str:
+        conn = self._origin_conn()
+        if conn is None:
+            return ''
+        return getattr(getattr(conn, 'own_port', None), 'port_kind', '') or 'PORT'
+
+    def _origin_ip(self) -> str:
+        """ IP of the user's own connection: the Telnet client, or a direct AXIP connection. """
+        origin = self._origin_conn()
+        if origin is None:
+            return ''
+        port = getattr(origin, 'own_port', None)
+        if getattr(port, 'port_kind', '') == 'TELNET':
+            call = str(getattr(origin, 'to_call_str', '') or '')
+            try:
+                for sess in port.get_telnet_sessions():
+                    if sess.get('call') == call:
+                        return str(sess.get('ip') or '')
+            except Exception:
+                return ''
+            return ''
+        return conn_ip(origin)
+
+    def _report_login(self, kind: str, pw_type: str):
+        """ To the security system: base call (an SSID must not start a new count) and the IP of the
+            user's own connection, also behind NODE -> BBS (review R19d). Never the answer. """
+        port_id = getattr(self._connection, 'port_id', -1)
+        try:
+            port_id = int(port_id)
+        except (TypeError, ValueError):
+            port_id = -1
+        get_security().report('bbs_login', self._origin_ip(), kind, port_id=port_id,
+                              call=bbs_user_login.base_call(self._to_call), method=pw_type)
+
+    @staticmethod
+    def _login_guard_on() -> bool:
+        """ The security LoginGuard counts BBS logins: security running, switched on, with login_wait.
+            False for an older security, NullSecurity or security.enabled False (review R19g SOLL 2). """
+        sec = get_security()
+        if not getattr(sec, 'active', False) or not callable(getattr(sec, 'login_wait', None)):
+            return False
+        enabled = getattr(getattr(sec, 'engine', None), 'enabled', True)
+        try:
+            return bool(enabled() if callable(enabled) else enabled)
+        except Exception:
+            return False
+
+    def _login_wait(self) -> float:
+        """ Seconds before the next BBS login may be checked (security LoginGuard per service and
+            call, rising after failures; over every way incl. Telnet guests). 0.0 without it. """
+        wait_fnc = getattr(get_security(), 'login_wait', None)
+        if not callable(wait_fnc):
+            return 0.0
+        try:
+            return float(wait_fnc('bbs_login', bbs_user_login.base_call(self._to_call)) or 0.0)
+        except Exception:
+            return 0.0
+
+    def _is_own_station(self) -> bool:
+        """ One of our own station calls. Over radio (also behind a local link) it can be faked, so it
+            is asked like any other call; it is only never locked (user decision BBS-28). The sysop at
+            the device uses the BBS GUI, not a connection. """
+        try:
+            own = {bbs_user_login.base_call(call) for call in POPT_CFG.get_stat_CFG_keys()}
+        except Exception:
+            own = set()
+        return bbs_user_login.base_call(self._to_call) in own
+
+    def _is_fwd_partner(self) -> bool:
+        """ Configured forward partner or running forward: they have no user login here.
+            Partner only with the exact call (SSID) and over the configured way (rights review L7). """
+        if getattr(self._connection, 'bbs_connection', None):
+            return True
+        try:
+            fwd_cfgs = self._bbs.get_pms_cfg().get('fwd_bbs_cfg', {})
+        except Exception:
+            return False
+        if is_partner_conn(fwd_cfgs, self._connection):
+            return True
+        cfg = partner_cfg(fwd_cfgs, self._to_call)
+        if cfg and not self._no_partner_warned:
+            # base call of a partner, but another SSID or way: a normal BOX user (login, no forward)
+            self._no_partner_warned = True
+            reason = why_not_partner(cfg, self._connection)
+            logger.warning(self._logTag + f"{self._to_call_str}: not accepted as forward partner ({reason})")
+            BBS_LOG.warning(self._logTag + f"{self._to_call_str}: not accepted as forward partner ({reason})")
+        return False
+
+    def _input_has_bbs_sid(self) -> bool:
+        """ A BBS SID ('[XR-505c-HM$]', also with an S&F password behind it) in this input. """
+        text = bytes(self._raw_input or b'').replace(b'\n', b'\r').decode('latin-1')
+        for line in text.split('\r'):
+            split = bbs_fwd_pw.split_sid_line(line)
+            sid = split[0] if split else line
+            if getattr(get_station_id_obj(sid.strip()), 'typ', '') == 'BBS':
+                return True
+        return False
+
+    def _refuse_fwd(self) -> str:
+        """ A BBS starts a forward on a connection that is no forward partner here (other SSID or way,
+            e.g. NET/ROM L4 without 'fwd_in_l4'). Never go on silently as a BOX user: the partner waited
+            for our proposals until its timeout, every 15 min (live bug KOORDINATION>BBS-42).
+            '*** <reason>' and disconnect (FBB/W0RLI error), the sysop gets one PN per partner and reason. """
+        try:
+            cfg = partner_cfg(self._bbs.get_pms_cfg().get('fwd_bbs_cfg', {}), self._to_call)
+        except Exception:
+            cfg = {}
+        reason = why_not_partner(cfg, self._connection) if cfg else 'no partner'
+        if reason == 'way L4 not allowed':
+            text = '*** Forward over NET/ROM L4 is not enabled here\r'
+        else:
+            text = '*** No forward partner here\r'
+        logger.warning(self._logTag + f"{self._to_call_str}: forward refused ({reason})")
+        BBS_LOG.warning(self._logTag + f"{self._to_call_str}: forward refused ({reason})")
+        if cfg:
+            note = getattr(self._bbs, 'note_refused_fwd', None)
+            if callable(note):
+                try:
+                    note(self._to_call_str, cfg, reason)
+                except Exception as ex:
+                    logger.error(self._logTag + f"note_refused_fwd: {ex!r}")
+        self._user_login = None
+        self._user_login_quit(text)
+        return ''
+
+    def _fwd_pw_challenge(self) -> str:
+        """ Called by a forward partner with S&F password: ' ' + challenge behind our SID (OpenBCM
+            '[SID]  7 23 49 87 34' / '[SID] [1234567890]'); the BBS forward session checks the answer
+            behind the partner's SID (self.fwd_pw_check). '' when off or no forward partner. """
+        self.fwd_pw_check = None
+        if getattr(self._connection, 'bbs_connection', None) or not self._is_fwd_partner():
+            return ''
+        try:
+            cfg = partner_cfg(self._bbs.get_pms_cfg().get('fwd_bbs_cfg', {}), self._to_call) or {}
+        except Exception:
+            cfg = {}
+        pw_type, password = bbs_fwd_pw.sf_pw_cfg(cfg, self._user_db, self._to_call)
+        if pw_type == lp.PW_TYPE_OFF:
+            return ''
+        if password == bbs_fwd_pw.ERR_NO_PW:
+            BBS_LOG.error(self._logTag + f"{self._to_call}: S&F password {pw_type} set, but no BBS password "
+                                         f"in the UserDB - the forward will be refused")
+        self.fwd_pw_check = bbs_fwd_pw.FwdPwCheck(pw_type, password)
+        challenge = self.fwd_pw_check.challenge()
+        return ' ' + challenge if challenge else ''
+
+    def _use_call_lock(self) -> bool:
+        """ The per call lock is for radio, where the call is all we know. Over Telnet (also behind a
+            local link) the security LoginGuard counts per base call and makes the caller wait instead,
+            so a faked call cannot lock out the real user there (review S2). Without that guard
+            (security off or too old) Telnet gets the call lock as well: fail closed (R19g SOLL 2).
+            Own station calls are never locked (user decision BBS-28). """
+        if self._is_own_station():
+            return False
+        if self._origin_kind() != 'TELNET':
+            return True
+        return not self._login_guard_on()
+
+    def _login_gate(self) -> bool:
+        """ Central lock: True while the BBS login of this connection is not passed (challenge sent
+            or connection closing). Every command path calls this first (review R17b M1). """
+        if self._user_login_done:
+            return False
+        if self._user_login is not None:
+            return True                         # waiting for the answer
+        if self._is_fwd_partner():
+            self._user_login_done = True
+            return False
+        if self._start_user_login():
+            return True
+        return self._crone_state_index == 100
+
+    def _user_login_quit(self, text: str):
+        self.send_output(text, env_vars=False)
+        self.change_cli_state(5)                # no more input
+        self._crone_state_index = 100           # Quit State
+
+    def _login_blocked_now(self) -> bool:
+        """ Call lock or security wait running right now (checked again before an answer counts). """
+        if self._use_call_lock() and bbs_user_login.is_locked(self._to_call):
+            return True
+        return self._login_wait() > 0
+
+    def _start_user_login(self) -> bool:
+        """ True: the challenge went out, the answer comes in _s_user_login.
+            False: no password (or own station); with _crone_state_index 100 the call is locked. """
+        self._user_login_done = True
+        pw_type, password = bbs_user_login.user_pw_cfg(self._user_db, self._to_call)
+        if not password:
+            return False
+        if self._use_call_lock() and bbs_user_login.is_locked(self._to_call):
+            logger.info(self._logTag + f"BBS login of {self._to_call} locked (too many failed logins)")
+            BBS_LOG.info(self._logTag + f"BBS login of {self._to_call} locked (too many failed logins)")
+            self._user_login_quit(self._getTabStr_CLI('bbs_login_locked'))
+            self._user_login_done = False       # stays locked for every later path
+            return False
+        wait = self._login_wait()
+        if wait > 0:
+            logger.info(self._logTag + f"BBS login of {self._to_call}: wait {int(wait + 0.999)} s (failed logins)")
+            self._user_login_quit(self._getTabStr_CLI('bbs_login_wait').format(int(wait + 0.999)))
+            self._user_login_done = False       # stays closed for every later path
+            return False
+        self._user_login = bbs_user_login.UserLogin(pw_type, password, self._bbs_call or self._my_call_str)
+        self._user_login_done = False
+        self.can_sidestop = False
+        self.change_cli_state(self._USER_LOGIN_STATE)
+        self.send_output(self._user_login.challenge(), env_vars=False)
+        return True
+
+    def _s_user_login(self):
+        if self._user_login is None or not self._raw_input:
+            return ''
+        if self._input_has_bbs_sid():
+            # a BBS answers the login challenge with its SID: no login try (no fail count, no lock)
+            return self._refuse_fwd()
+        res = self._user_login.feed(self._raw_input.decode(self._encoding[0], 'ignore'))
+        if res is None:
+            return ''
+        pw_type = self._user_login.pw_type
+        if self._login_blocked_now():
+            # Another session failed while this challenge was open: a failure, the answer is not
+            # checked (no oracle) - parallel sessions cannot get around the wait (review R19g SOLL 1).
+            res = (False, '')
+        ok, rest = res
+        self._user_login = None
+        self.can_sidestop = BoxCLI.can_sidestop
+        if not ok:
+            # Never log the answer. The security system counts the event (IP only over AXIP).
+            count = bbs_user_login.note_fail(self._to_call) if self._use_call_lock() else 0
+            logger.warning(self._logTag + f"BBS login ({pw_type}) of {self._to_call_str} failed "
+                                          f"({count} within 1 h)")
+            BBS_LOG.warning(self._logTag + f"BBS login ({pw_type}) of {self._to_call_str} failed")
+            if count >= bbs_user_login.LOCK_FAILS:
+                BBS_LOG.warning(self._logTag + f"BBS login of {self._to_call} locked for "
+                                               f"{bbs_user_login.LOCK_TIME // 60} min")
+            self._report_login('login_fail', pw_type)
+            self._user_login_quit(self._getTabStr_CLI('bbs_login_failed'))
+            return ''
+        bbs_user_login.note_ok(self._to_call)
+        logger.info(self._logTag + f"BBS login ({pw_type}) of {self._to_call_str} ok")
+        self._report_login('login_ok', pw_type)
+        self._user_login_done = True
+        self._user_login_passed = True
+        self._s0()
+        if rest.strip() and self.state_index == 1:
+            self.set_input(rest.encode(self._encoding[0], 'ignore'))
+            self.send_output(self.exec_cmd(), self._env_var_cmd)
+        return ''
+
     def _s1(self):
         """ Exec Cmds """
+        if self._login_gate():
+            return ''
         bbs = self._port_handler.get_bbs()
         if any((
                 not hasattr(bbs, 'get_new_pn_count_by_call'),
@@ -196,20 +498,23 @@ class BoxCLI(DefaultCLI):
             return ''
         pms_cfg: dict = bbs.get_pms_cfg()
         fwd_start = getattr(self._connection, 'bbsFwd_start', None)
-        if self._to_call in pms_cfg.get('fwd_bbs_cfg', {}).keys() and not callable(fwd_start):
+        is_partner = self._is_fwd_partner()
+        if is_partner and not callable(fwd_start):
             # KOORDINATION>BBS-5: e.g. a NET/ROM L4 circuit without BBS forward support yet.
             # _s1 runs for every input line: warn once per connection.
             if not self._no_fwd_warned:
                 self._no_fwd_warned = True
                 logger.warning(self._logTag + f"_s1: {self._to_call}: no BBS forward on "
                                               f"{type(self._connection).__name__}, serving as normal BOX user")
-        elif self._to_call in pms_cfg.get('fwd_bbs_cfg', {}).keys():
+        elif is_partner:
             if fwd_start():
                 return ''
             else:
                 self._crone_state_index = 100  # Quit State
                 return "******* PoPT-BBS Error !! \r"
         self._software_identifier()
+        if getattr(self.stat_identifier, 'typ', '') == 'BBS' and self._input_has_bbs_sid():
+            return self._refuse_fwd()
         if hasattr(self.stat_identifier, 'typ'):
             if any((
                 # Disabling Remote CMDs for non Sysop Stations
@@ -346,6 +651,10 @@ class BoxCLI(DefaultCLI):
 
     def _s9(self):
         """ New User """
+        if self._input_has_bbs_sid():
+            # F-R3: an unknown BBS calls (first contact) and answers the language menu with its SID:
+            # refuse at once, it would wait for our proposals until its timeout (FBB: 5 min, every 15 min)
+            return self._refuse_fwd()
         eol = find_eol(self._raw_input)
         if self._s9_state == 0:
             # Language
@@ -370,7 +679,7 @@ class BoxCLI(DefaultCLI):
                             ret += f"{lang}*> {k}\r"
                         else:
                             ret += f"{lang} > {k}\r"
-                    ret += '>'
+                    ret += '>\r'
                     self.send_output(ret)
                     return
                 if lang_opt not in LANG_IND.values():
@@ -382,7 +691,7 @@ class BoxCLI(DefaultCLI):
                             ret += f"{lang}*> {k}\r"
                         else:
                             ret += f"{lang} > {k}\r"
-                    ret += '>'
+                    ret += '>\r'
                     self.send_output(ret)
                     return
                 self.set_cli_lang(lang_opt)
@@ -1107,6 +1416,176 @@ class BoxCLI(DefaultCLI):
         self._send_msg_state = 1
         ret_msg = self._getTabStr_CLI('box_cmd_sr_enter_msg').format(f"{from_call}@{from_bbs}") + self._getTabStr_CLI('box_cmd_sp_enter_msg')
         return ret_msg
+
+    ###########################################################
+    # ALTER: own BBS login password, OpenBCM compatible (PLAN_BBS_LOGIN S4)
+    #   A                       show the setting
+    #   A PW <string>           set the password, a second A PW appends (max. 39 characters)
+    #   A PW OFF / A PW         delete the password, login without password
+    #   A LO BAYCOM|MD5|OFF     login procedure (LO = LOGINPWTYPE)
+    def _alter_entry(self):
+        try:
+            return self._user_db.get_entry(bbs_user_login.base_call(self._to_call), add_new=True)
+        except Exception:
+            return None
+
+    def _alter_show(self, ent) -> str:
+        pw_set = self._getTabStr_CLI('bbs_alter_pw_set') if getattr(ent, 'bbs_pw', '') \
+            else self._getTabStr_CLI('bbs_alter_pw_none')
+        pw_type = lp.norm_pw_type(getattr(ent, 'bbs_pw_type', lp.PW_TYPE_OFF))
+        return f"\r # PW: {pw_set}\r # LOGINPWTYPE: {pw_type}\r"
+
+    def _webcode_channel(self) -> str:
+        """ Way of the confirmation for the web audit: 'telnet', 'l4', 'local' or 'port <id>'. """
+        kind = self._origin_kind()
+        if kind == 'TELNET':
+            return 'telnet'
+        if self._is_local_link(self._connection):
+            return 'local'
+        if getattr(self._connection, 'circuit', None) is not None:
+            return 'l4'
+        return f"port {getattr(self._connection, 'port_id', '?')}"
+
+    def _cmd_box_webcode(self):
+        """ WEBCODE <code>: confirm a BBS-Web registration (DEV-Web, web/register.py). Only the source
+            call of the connection counts, never a typed call. The confirmation stands for 'the owner of
+            this call answered on the air': over Telnet (call not proven unless logged in there with the
+            telnet password of this call) it is refused, else a Telnet guest could take a web account. """
+        params = [par.decode(self._encoding[0], 'ignore').strip() for par in self._parameter if par]
+        code = ' '.join(params)
+        lang = {0: 'de', 1: 'en', 2: 'nl'}.get(self.cli_lang, 'en')
+        kind = self._origin_kind()
+        if code and (not kind or (kind == 'TELNET' and not self._telnet_call_proven())):
+            logger.info(self._logTag + f"WEBCODE of {self._to_call} refused: no proven call on this way")
+            return self._getTabStr_CLI('bbs_webcode_way')
+        try:
+            from web.register import confirm_code
+        except ImportError:
+            return self._getTabStr_CLI('bbs_webcode_off')
+        pw_type, _pw = bbs_user_login.user_pw_cfg(self._user_db, self._to_call)
+        try:
+            ok, text = confirm_code(bbs_user_login.base_call(self._to_call), code,
+                                    login_required=pw_type != lp.PW_TYPE_OFF,
+                                    logged_in=self._user_login_passed,
+                                    channel=self._webcode_channel(), lang=lang)
+        except Exception as ex:
+            logger.error(self._logTag + f"WEBCODE: {ex!r}")
+            return self._getTabStr_CLI('bbs_webcode_off')
+        # never log the code
+        logger.info(self._logTag + f"WEBCODE of {self._to_call}: {'confirmed' if ok else 'not confirmed'}")
+        return f"\r # {text}\r"
+
+    def _cmd_box_alter(self):
+        ent = self._alter_entry()
+        if not ent:
+            return "\r # USER-DB Error !\r"
+        params = [par.decode(self._encoding[0], 'ignore').strip() for par in self._parameter if par]
+        if not params:
+            return self._alter_show(ent)
+        sub = params[0].upper()
+        is_pw = 'PASSWORD'.startswith(sub) and len(sub) >= 2 or sub == 'PW'
+        is_lo = 'LOGINPWTYPE'.startswith(sub) and len(sub) >= 2
+        if not (is_pw or is_lo):
+            return self._getTabStr_CLI('box_parameter_error')
+        if not self._alter_allowed(ent):
+            logger.info(self._logTag + f"BBS login password of {self._to_call}: change refused "
+                                       f"(no BBS login and no proven call on this way)")
+            return self._getTabStr_CLI('bbs_alter_pw_locked')
+        if is_pw:
+            return self._alter_pw(ent, params[1:])
+        return self._alter_lo(ent, params[1:])
+
+    def _alter_allowed(self, ent) -> bool:
+        """ Security review P19 MUSS-1: a stored password (also while the login is still OFF) or a login
+            type is only changed (set, append, delete, A LO) after the BBS login of this connection or
+            with the proven Telnet call. Else a faked call (radio, Telnet guest) could append to a password
+            that is set but not yet switched on, switch it on and lock out the owner, or delete it.
+            Nothing stored yet: _alter_pw refuses the first password itself (L18). """
+        if self._user_login_passed or self._first_pw_allowed():
+            return True
+        stored = bool(getattr(ent, 'bbs_pw', ''))
+        pw_type = lp.norm_pw_type(getattr(ent, 'bbs_pw_type', ''))
+        return not stored and pw_type == lp.PW_TYPE_OFF
+
+    def _first_pw_allowed(self) -> bool:
+        """ Rights review L18: the FIRST BBS password (none stored yet) is only set where the call is
+            proven: the user came in over Telnet with his own telnet password (also when he then went
+            NODE -> BBS over the local link). Otherwise the sysop sets it in the UserDB editor. Over
+            radio (or Telnet by call only / guest) a faked call could set it first and lock out the
+            owner. Changing a stored password needs the BBS login before (login gate). """
+        return self._telnet_call_proven()
+
+    def _telnet_call_proven(self) -> bool:
+        """ The user came in over Telnet (also behind NODE -> BBS) and logged in there with the telnet
+            password of this very call. Review R19d NIT 1: the login mode of THAT login counts, not the
+            mode of the UserDB entry today. The Telnet port may note it on the connection
+            (telnet_login_mode); without it the answer is frozen at the first question in this session,
+            so a later switch of the entry to 'password' proves nothing here. """
+        proven = getattr(self, '_tn_proven', None)
+        if proven is None:
+            proven = self._tn_proven = self._telnet_call_proven_now()
+        return proven
+
+    def _telnet_call_proven_now(self) -> bool:
+        origin = self._origin_conn()
+        if origin is None or self._origin_kind() != 'TELNET':
+            return False
+        if bbs_user_login.base_call(getattr(origin, 'to_call_str', '')) != bbs_user_login.base_call(self._to_call):
+            return False
+        from ax25.ax25_ports.telnet import telnet_auth
+        login_mode = getattr(origin, 'telnet_login_mode', None)
+        if isinstance(login_mode, str) and login_mode:
+            if telnet_auth.normalize_access(login_mode) != telnet_auth.TN_ACCESS_PASSWORD:
+                return False
+        try:
+            ent = self._user_db.get_entry(bbs_user_login.base_call(self._to_call), add_new=False)
+        except Exception:
+            return False
+        return bool(ent is not None
+                    and not getattr(ent, 'blocked', False)
+                    and telnet_auth.access_configured(ent)
+                    and telnet_auth.normalize_access(ent.telnet_access) == telnet_auth.TN_ACCESS_PASSWORD
+                    and getattr(ent, 'telnet_pw_hash', None))
+
+    def _alter_pw(self, ent, args) -> str:
+        if not args or (len(args) == 1 and args[0].upper() == 'OFF'):
+            ent.bbs_pw, ent.bbs_pw_type = '', lp.PW_TYPE_OFF
+            logger.info(self._logTag + f"BBS login password of {self._to_call} deleted by the user")
+            return self._getTabStr_CLI('bbs_alter_pw_deleted')
+        if not getattr(ent, 'bbs_pw', '') and not self._first_pw_allowed():
+            logger.info(self._logTag + f"BBS login password of {self._to_call}: first set refused "
+                                       f"(no proven call on this way)")
+            return self._getTabStr_CLI('bbs_alter_pw_first_way')
+        # OpenBCM: 'A PW' APPENDS (a long password over several lines); a new one needs 'A PW OFF' first
+        new_pw = str(getattr(ent, 'bbs_pw', '') or '') + ' '.join(args)
+        if len(new_pw) > lp.USER_PW_MAX:
+            return self._getTabStr_CLI('bbs_alter_pw_too_long').format(lp.USER_PW_MAX)
+        ent.bbs_pw = new_pw
+        # Never log the password. Over radio it was readable for everyone: say so.
+        logger.info(self._logTag + f"BBS login password of {self._to_call} set by the user")
+        ret = self._getTabStr_CLI('bbs_alter_pw_stored').format(len(new_pw))
+        if lp.norm_pw_type(getattr(ent, 'bbs_pw_type', '')) == lp.PW_TYPE_OFF:
+            ret += self._getTabStr_CLI('bbs_alter_lo_hint')
+        if self._origin_kind() != 'TELNET':
+            ret += self._getTabStr_CLI('bbs_alter_pw_radio')
+        return ret
+
+    def _alter_lo(self, ent, args) -> str:
+        if not args:
+            return self._getTabStr_CLI('bbs_alter_lo_choose')        # review P19 SOLL-1: suggest MD5
+        if len(args) != 1 or args[0].upper() not in lp.PW_TYPES:
+            return self._getTabStr_CLI('box_parameter_error')
+        pw_type = args[0].upper()
+        if pw_type != lp.PW_TYPE_OFF:
+            if not getattr(ent, 'bbs_pw', ''):
+                return self._getTabStr_CLI('bbs_alter_pw_first')
+            if pw_type == lp.PW_TYPE_BAYCOM and len(ent.bbs_pw.replace(' ', '')) < lp.BAYCOM_POSITIONS:
+                return self._getTabStr_CLI('bbs_alter_pw_short')
+        ent.bbs_pw_type = pw_type
+        logger.info(self._logTag + f"BBS login type of {self._to_call} set to {pw_type} by the user")
+        if pw_type == lp.PW_TYPE_BAYCOM:
+            return self._alter_show(ent) + self._getTabStr_CLI('bbs_alter_baycom_weak')
+        return self._alter_show(ent)
 
     def _cmd_box_fwdinfo(self):
         if not self._bbs:

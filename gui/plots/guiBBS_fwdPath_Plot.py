@@ -8,8 +8,9 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 #from matplotlib.backends._backend_tk import NavigationToolbar2Tk
 #from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
-from gui import (NavigationToolbar2Tk, FigureCanvasTkAgg)
-from gui.guiToplevelBase import theme_mpl_toolbar
+from gui import FigureCanvasTkAgg
+from gui.plots.compact_toolbar import CompactToolbar
+from gui.guiToplevelBase import theme_bg, theme_tk_widgets
 from matplotlib.lines import Line2D
 from fnc.gui_fnc import generate_random_hex_color
 from fnc.str_fnc import convert_str_to_datetime
@@ -19,8 +20,7 @@ from fnc.str_fnc import convert_str_to_datetime
 #import matplotlib
 
 #matplotlib.use('Agg')
-#from matplotlib import pyplot as plt
-from gui import plt
+from matplotlib.figure import Figure
 
 DEFAULT_COUNTRY_CFG = {
     'DEU': ((51.0, 9.6), 1.2, 'red'),
@@ -139,20 +139,25 @@ class FwdGraph(tk.Toplevel):
         g_frame = tk.Frame(self)
         g_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        self._fig, self._plot1 = plt.subplots()
+        # PRIO 28 G2: a plain Figure, not registered in pyplot (freed with the window)
+        self._fig = Figure()
+        self._plot1 = self._fig.add_subplot(111)
         self._plot2 = self._plot1.twinx()
         self._fig.subplots_adjust(top=1.00, bottom=0.00, left=0.00, right=1.00, hspace=0.00)
         self._canvas = FigureCanvasTkAgg(self._fig, master=g_frame)
         self._canvas.get_tk_widget().pack(expand=True, fill=tk.BOTH)
         # Werkzeugleisten für die plots erstellen
-        toolbar1 = NavigationToolbar2Tk(self._canvas, g_frame)
-        toolbar1.update()
-        toolbar1.pack(side=tk.TOP, fill=tk.X)
-        theme_mpl_toolbar(toolbar1)      # GUI-64/66: theme colours, no light island under awdark
+        toolbar1 = CompactToolbar(self._canvas, g_frame, buttons=('home', 'pan', 'zoom', 'save'),
+                                  save_name='bbs_fwd_path')     # PRIO 24: small ttk toolbar
+        toolbar1.pack(side=tk.TOP, anchor=tk.E, before=self._canvas.get_tk_widget())
 
         right_frame = tk.Frame(self)
         right_frame.pack(side=tk.LEFT, fill=tk.Y, expand=False)
         self._init_chk_frame(right_frame)
+        for bar in (btn_frame, right_frame):            # GUI-66: tk bars in the theme colours (awdark)
+            theme_tk_widgets(bar)
+        if theme_bg(g_frame):
+            g_frame.configure(background=theme_bg(g_frame))
         self._root_win.toplevel_manager.fwd_Path_plot_win = self
 
         # self._init_stationInfo_vars(self._path_data)
@@ -478,7 +483,9 @@ class FwdGraph(tk.Toplevel):
         self._plot2.clear()
         self._g.clear()
         self._fig.clear()
-        plt.close(self._fig)
         self._canvas.get_tk_widget().destroy()
         self._root_win.toplevel_manager.fwd_Path_plot_win = None
         self.destroy()
+
+    # PRIO 28 G4: 'close all windows' (ToplevelManager) calls destroy_win
+    destroy_win = _destroy_plot

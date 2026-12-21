@@ -20,7 +20,8 @@ from cfg.logger_config import logger
 class LocalLinkSession(NetRomL4Session):
     net_label = 'local'
 
-    def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1):
+    def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, incoming: bool = False,
+                 fixed_rights_level: str = ''):
         self._wire = None                   # the other side of the local link
         self._wire_rx = ByteArrayBuffer()   # data from the other side (any thread -> cron)
         self._wire_end = ''                 # set by the other side when it has ended
@@ -28,7 +29,8 @@ class LocalLinkSession(NetRomL4Session):
         self._start_pending = False         # target side: start the station CLI in the next cron
         self.local_chain = ()               # stations of the user's local chain, this one last
         self.reconnect_str = ''             # uplink side: '*** Reconnected to <this>'
-        super().__init__(popt_handler, dest_call=dest_call, own_call=own_call, port_id=port_id)
+        super().__init__(popt_handler, dest_call=dest_call, own_call=own_call, port_id=port_id,
+                         incoming=incoming, fixed_rights_level=fixed_rights_level)
         self.uid = 'LL' + self.uid[2:]
 
     def _init_prp(self):

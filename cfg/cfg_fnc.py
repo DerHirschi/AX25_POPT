@@ -1,6 +1,7 @@
 import json
 import pickle
 import os
+import re
 import tempfile
 import time
 
@@ -8,6 +9,15 @@ from cfg.constant import CFG_data_path, CFG_usertxt_path, CFG_ft_downloads, MAX_
     CFG_bbs_data_path, CFG_bbs_import_path, STYLES_AWTHEMES_PATH
 from cfg.default_config import getNew_station_cfg
 from cfg.logger_config import logger, BBS_LOG
+
+
+_CALL_DIRNAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9-]*$')
+
+
+def is_safe_call_dirname(call) -> bool:
+    """ A station call becomes a directory and file name (data/userdata/<CALL>/stat<CALL>.popt):
+    letters, digits and '-' only, no path parts, nothing hidden, at most 12 characters. """
+    return isinstance(call, str) and 0 < len(call) <= 12 and _CALL_DIRNAME.match(call) is not None
 
 
 def cleanup_obj(class_obj: object):
@@ -60,12 +70,14 @@ _UMASK = os.umask(0o022)
 os.umask(_UMASK)
 
 
-def write_file_atomic(path: str, write_fn, binary=True):
+def write_file_atomic(path: str, write_fn, binary=True, mode=None):
     """ Writes a file via a temporary file in the same directory + os.replace().
     write_fn(file_obj) does the actual dump. If it raises (or PoPT dies while writing),
     the old file stays untouched; before, the target was truncated first and a failed
     dump left an empty or broken file. Exceptions are re-raised unchanged.
-    The file mode is the one of the existing file, else the one open() would give. """
+    The temporary name is random (mkstemp), not predictable. The file mode is `mode` if
+    given (e.g. 0o600 for files with secrets), else the one of the existing file, else the
+    one open() would give. """
     directory = os.path.dirname(path) or '.'
     fd, tmp_path = tempfile.mkstemp(prefix='.' + os.path.basename(path) + '.', suffix='.tmp', dir=directory)
     try:
@@ -74,10 +86,11 @@ def write_file_atomic(path: str, write_fn, binary=True):
             file.flush()
             os.fsync(file.fileno())
         # mkstemp creates the file with mode 0600
-        try:
-            mode = os.stat(path).st_mode & 0o777
-        except FileNotFoundError:
-            mode = 0o666 & ~_UMASK
+        if mode is None:
+            try:
+                mode = os.stat(path).st_mode & 0o777
+            except FileNotFoundError:
+                mode = 0o666 & ~_UMASK
         os.chmod(tmp_path, mode)
         _replace_with_retry(tmp_path, path)
     except BaseException:
@@ -174,7 +187,7 @@ def get_all_stat_CFGs():
 def save_station_CFG_to_file(conf: dict):
     if not conf:
         return False
-    if not conf.get('stat_parm_Call', ''):
+    if not is_safe_call_dirname(conf.get('stat_parm_Call', '')):
         return False
     if conf.get('stat_parm_Call', '') == getNew_station_cfg().get('stat_parm_Call', ''):
         return False

@@ -1,0 +1,665 @@
+"""
+Client connections of the TNC2 emulator (spec §10): TCP server, PTY (Linux/macOS) and serial line.
+
+All transports have the same small interface, used from the port thread only:
+    open()                  raises TransportError if the transport cannot start
+    poll(timeout) -> bytes  waits at most timeout seconds, handles (dis)connects, returns client bytes
+    write(data) -> bool     sends to the client; False = no client / refused
+    close()
+    connected, peer         is a client there, and its name (IP, device, PTY path)
+    on_client               callback(connected: bool, peer: str) on every change of 'connected'
+"""
+import os
+import queue
+import re
+import select
+import socket
+import threading
+import time
+from collections import deque
+
+from cfg.logger_config import logger
+from core.security import get_security
+
+SEC_SERVICE = 'tnc_emu'
+SEC_HEAD_LEN = 8                # first bytes of a TCP session checked for foreign protocols
+LOCAL_BINDS = ('127.0.0.1', '::1')      # no 'localhost': /etc/hosts may point it elsewhere (review R20a)
+
+
+def norm_bind(text) -> str:
+    """ Bind address as stored: empty -> 127.0.0.1, 'localhost' -> 127.0.0.1 (never resolved). """
+    text = str(text or '').strip()
+    if not text or text.lower() == 'localhost':
+        return '127.0.0.1'
+    return text
+SER_REOPEN = 5.0                # seconds between tries to reopen a lost serial device
+SER_BUSY = 60.0                 # serial: a client counts as present this long after its last byte (PRIO 35)
+LOCAL_IN_MAX = 64              # local terminal: input chunks waiting for the port thread
+LOCAL_OUT_MAX = 65536          # local terminal: output bytes kept for the window (oldest dropped)
+SER_POLL = 0.05                 # read timeout of the serial device (poll() waits at most this)
+TCP_DEFAULT_PORT = 10093
+
+# Browser attack (review R19f 4.3): a web page can POST to 127.0.0.1:<port>; in terminal mode ESC lines of
+# the body would run as TF commands. The emulator decides HTTP itself, without the 256 byte cut of
+# core/security/detect.py: request line "METHOD /..." (origin form), "METHOD *" or "METHOD http(s):..."
+# (absolute form). The bytes are held back until that is decided. Methods are case-sensitive as in HTTP.
+HTTP_METHODS = (b'GET', b'POST', b'HEAD', b'PUT', b'OPTIONS', b'CONNECT', b'DELETE', b'PATCH', b'PROPFIND',
+                b'TRACE')
+_HTTP_TARGETS = (b'/', b'*', b'http:', b'https:')
+# second line of defence: typical request header lines in the first bytes of a session
+HTTP_HEADER_RE = re.compile(rb'(?:^|[\r\n])[ \t]*(?:host|origin|user-agent|referer|sec-fetch-[a-z]+)[ \t]*:',
+                            re.IGNORECASE)
+HTTP_HOLD_MAX = 64               # held bytes while only empty lines came (TNC-S5)
+HTTP_SCAN_LEN = 4096            # bytes at the start of a session searched for header lines
+
+
+def http_verdict(head: bytes):
+    """ Start of a TCP session -> True (HTTP request line), False (no HTTP), None (more bytes needed).
+    Leading empty lines are skipped, as an HTTP server does (RFC 9112 2.2, review R19g TNC-S5). """
+    head = bytes(head).lstrip(b'\r\n')
+    if not head:
+        return None
+    for method in HTTP_METHODS:
+        start = method + b' '
+        if not (head.startswith(start) or start.startswith(head)):
+            continue
+        rest = head[len(start):]
+        if len(head) <= len(start):
+            return None
+        target = rest[:6].lower()
+        for mark in _HTTP_TARGETS:
+            if target.startswith(mark):
+                return True
+            if mark.startswith(target):
+                return None
+        return False
+    return False
+
+
+def http_header_seen(data: bytes) -> bool:
+    return HTTP_HEADER_RE.search(bytes(data)) is not None
+
+
+class TransportError(Exception):
+    pass
+
+
+def probe_expect(mode: str, channel_count: int, head: bytes):
+    """
+    Security probe for the first bytes (spec §10). Returns the 'expect' value for check_data or None
+    (no check). [PoPT] Hostmode blocks start with a channel number and the byte 0/1; some of them look
+    like SOCKS requests (04 01 …, 05 01 00 …), so a block that starts with a valid channel is not
+    probed.
+    """
+    if mode == 'kiss':
+        return 'kiss'
+    if mode == 'host' and head and (head[0] <= channel_count or head[0] == 0xFF):
+        return None
+    return 'any'
+
+
+def whitelist_active(security=None) -> bool:
+    """ Has the security system an enabled whitelist with networks for 'tnc_emu'? """
+    security = security or get_security()
+    if not getattr(security, 'active', False) or security.admin is None:
+        return False
+    try:
+        ent = security.admin.get_cfg().get('whitelist', {}).get(SEC_SERVICE) or {}
+    except Exception as ex:
+        logger.error(f'TNC2-EMU: whitelist query failed: {ex!r}')
+        return False
+    return bool(ent.get('enabled')) and bool(ent.get('nets'))
+
+
+class BaseTransport:
+    kind = ''
+
+    def __init__(self, cfg: dict, port_id: int = -1):
+        self.cfg = dict(cfg or {})
+        self.port_id = port_id
+        self.connected = False
+        self.peer = ''
+        self.on_client = None
+        self.rx_bytes = 0
+        self.tx_bytes = 0
+        self.last_rx = 0.0          # time.monotonic() of the last received bytes
+        self.suspended = False      # the local terminal window has the port: no new external client
+
+    def occupant(self) -> str:
+        """ Who uses the port from outside, '' if nobody (local terminal window: PRIO 35). """
+        return f'{self.kind} {self.peer}' if self.connected else ''
+
+    def _set_client(self, connected: bool, peer: str = ''):
+        if connected == self.connected and (not connected or peer == self.peer):
+            return
+        self.connected = connected
+        self.peer = peer if connected else ''
+        logger.info(f'Port {self.port_id}: TNC2-EMU {self.kind}: client '
+                    f'{"connected" if connected else "disconnected"} {peer}')
+        if self.on_client:
+            self.on_client(connected, peer)
+
+    def open(self):
+        raise NotImplementedError
+
+    def close(self):
+        pass
+
+    def poll(self, timeout: float = 0.0) -> bytes:
+        raise NotImplementedError
+
+    def write(self, data: bytes) -> bool:
+        raise NotImplementedError
+
+
+# ---------------------------------------------------------------------------------------------- TCP
+class TcpTransport(BaseTransport):
+    """ TCP server with exactly one client. Further clients are refused (and logged). """
+    kind = 'tcp'
+
+    def __init__(self, cfg: dict, port_id: int = -1, security=None, probe=None):
+        super().__init__(cfg, port_id)
+        self.bind = str(self.cfg.get('tcp_bind', '127.0.0.1') or '127.0.0.1')
+        self.port = int(self.cfg.get('tcp_port', TCP_DEFAULT_PORT))
+        self._security = security
+        self.probe = probe              # callable(head) -> expect | None; default 'any'
+        self.server = None
+        self.client = None
+        self._head = None               # bytes held back until the HTTP check is decided; None: decided
+        self._scan = None               # first HTTP_SCAN_LEN bytes of the session (header lines); None: done
+        self._scanned = 0
+        self._probe_head = None         # first SEC_HEAD_LEN bytes for core security (check_data)
+        self.refused = 0
+        self.http_refused = 0
+
+    @property
+    def sec(self):
+        return self._security or get_security()
+
+    @property
+    def local_address(self):
+        return self.server.getsockname() if self.server is not None else None
+
+    def open(self):
+        if self.bind not in LOCAL_BINDS and not whitelist_active(self.sec):
+            raise TransportError(f'bind {self.bind} needs an active security whitelist "{SEC_SERVICE}"')
+        family = socket.AF_INET6 if ':' in self.bind else socket.AF_INET
+        server = None
+        try:
+            server = socket.socket(family, socket.SOCK_STREAM)
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind((self.bind, self.port))
+            server.listen(1)
+            server.setblocking(False)
+        except OSError as ex:
+            if server is not None:
+                server.close()
+            raise TransportError(f'TCP {self.bind}:{self.port}: {ex}')
+        self.server = server
+        self.sec.register_service(SEC_SERVICE, proto='tcp', port_id=self.port_id,
+                                  local=server.getsockname()[:2])
+
+    def close(self):
+        self._drop_client()
+        if self.server is not None:
+            try:
+                self.server.close()
+            except OSError:
+                pass
+            self.server = None
+            self.sec.unregister_service(SEC_SERVICE, port_id=self.port_id)
+
+    def _drop_client(self):
+        client, self.client = self.client, None
+        self._head = self._scan = self._probe_head = None
+        if client is not None:
+            try:
+                client.close()
+            except OSError:
+                pass
+        self._set_client(False)
+
+    def _accept(self):
+        try:
+            conn, addr = self.server.accept()
+        except (BlockingIOError, InterruptedError):
+            return
+        except OSError as ex:
+            logger.warning(f'Port {self.port_id}: TNC2-EMU tcp: accept failed: {ex}')
+            return
+        ip = addr[0]
+        if self.client is not None or self.suspended or not self.sec.accept(SEC_SERVICE, ip, port_id=self.port_id):
+            self.refused += 1
+            why = 'second client' if self.client is not None else 'local terminal' if self.suspended else 'security'
+            logger.warning(f'Port {self.port_id}: TNC2-EMU tcp: client {ip} refused ({why})')
+            try:
+                conn.close()
+            except OSError:
+                pass
+            return
+        conn.setblocking(False)
+        try:
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+        self.client = conn
+        self._head = b''
+        self._scan = b''
+        self._scanned = 0
+        self._probe_head = b''
+        self._set_client(True, ip)
+
+    def poll(self, timeout: float = 0.0) -> bytes:
+        if self.server is None:
+            time.sleep(timeout)
+            return b''
+        socks = [self.server] + ([self.client] if self.client is not None else [])
+        try:
+            readable = select.select(socks, [], [], timeout)[0]
+        except (OSError, ValueError):
+            readable = []
+        if self.client is not None and not self.sec.allow(SEC_SERVICE, self.peer):
+            logger.warning(f'Port {self.port_id}: TNC2-EMU tcp: client {self.peer} banned, closing')
+            self._drop_client()
+            return b''
+        data = b''
+        if self.client is not None and self.client in readable:
+            try:
+                data = self.client.recv(4096)
+            except (BlockingIOError, InterruptedError):
+                data = None
+            except OSError:
+                data = b''
+            if data == b'':
+                self._drop_client()
+            data = data or b''
+        if self.server in readable:
+            self._accept()
+        if data:
+            self.rx_bytes += len(data)
+            self.last_rx = time.monotonic()
+            self.sec.count(SEC_SERVICE, self.peer, rx=len(data), port_id=self.port_id)
+            data = self._check_http(data)
+            if data and not self._check_head(data):
+                return b''
+        return data
+
+    def _http_refuse(self, head: bytes, why: str):
+        self.http_refused += 1
+        logger.warning(f'Port {self.port_id}: TNC2-EMU tcp: {why} from {self.peer}, closing')
+        try:
+            self.sec.report(SEC_SERVICE, self.peer, 'protocol_probe', self.port_id, probe='http',
+                            detail=f'HTTP request on the TNC2 emulator ({why})', head=bytes(head[:32]).hex())
+        except Exception as ex:
+            logger.error(f'Port {self.port_id}: TNC2-EMU tcp: security report: {ex!r}')
+        self._drop_client()
+
+    def _check_http(self, data: bytes) -> bytes:
+        """ Holds the first bytes back until the request line check is decided; looks for HTTP header
+        lines in the first HTTP_SCAN_LEN bytes. Returns the bytes for the session (b'' if held or closed). """
+        if self._head is not None:
+            self._head += data
+            verdict = http_verdict(self._head)
+            if verdict is None:
+                if len(self._head) > HTTP_HOLD_MAX:
+                    # only empty lines so far: keep the last ones, they are empty lines for the session
+                    self._head = self._head[-HTTP_HOLD_MAX:]
+                return b''
+            data, self._head = self._head, None
+            if verdict:
+                self._http_refuse(data, 'HTTP request line')
+                return b''
+        if self._scan is not None:
+            if self._scan == b'' and data[:1] and data[0] < 0x20 and data[:1] not in (b'\x1b', b'\r', b'\n'):
+                self._scan = None           # hostmode / KISS (binary start): no header lines to look for
+            else:
+                window = self._scan + data[:HTTP_SCAN_LEN - self._scanned]
+                if http_header_seen(window):
+                    self._http_refuse(window, 'HTTP header line')
+                    return b''
+                self._scanned += len(data)
+                # the tail keeps a header line that is split over two reads
+                self._scan = None if self._scanned >= HTTP_SCAN_LEN else window[-64:]
+        return data
+
+    def _check_head(self, data: bytes) -> bool:
+        if self._probe_head is None:
+            return True
+        self._probe_head += data
+        if len(self._probe_head) < SEC_HEAD_LEN:
+            return True
+        head, self._probe_head = self._probe_head, None
+        expect = self.probe(head) if self.probe else 'any'
+        if expect is None or self.sec.check_data(SEC_SERVICE, self.peer, head, expect, self.port_id):
+            return True
+        logger.warning(f'Port {self.port_id}: TNC2-EMU tcp: foreign protocol from {self.peer}, closing')
+        self._drop_client()
+        return False
+
+    def write(self, data: bytes) -> bool:
+        if self.client is None or not data:
+            return False
+        if not self.sec.allow_tx(SEC_SERVICE, self.peer):
+            return False
+        view = memoryview(bytes(data))
+        deadline = time.monotonic() + 2.0
+        while view:
+            try:
+                sent = self.client.send(view)
+            except (BlockingIOError, InterruptedError):
+                if time.monotonic() > deadline:
+                    logger.warning(f'Port {self.port_id}: TNC2-EMU tcp: client {self.peer} does not read, closing')
+                    self._drop_client()
+                    return False
+                select.select([], [self.client], [], 0.1)
+                continue
+            except OSError:
+                self._drop_client()
+                return False
+            view = view[sent:]
+            self.tx_bytes += sent
+        self.sec.count(SEC_SERVICE, self.peer, tx=len(data), port_id=self.port_id)
+        return True
+
+
+# ---------------------------------------------------------------------------------------------- PTY
+class PtyTransport(BaseTransport):
+    """
+    Pseudo terminal (Linux/macOS). The client program opens the slave side (or the symlink pty_link).
+    A client counts as connected while the slave is open: with no slave open, reading the master
+    side fails (EIO), which is how the end of a client is seen.
+    """
+    kind = 'pty'
+
+    def __init__(self, cfg: dict, port_id: int = -1):
+        super().__init__(cfg, port_id)
+        self.link = str(self.cfg.get('pty_link', '') or '')
+        self.master = None
+        self.slave_name = ''
+        self._link_made = False
+
+    def open(self):
+        if not hasattr(os, 'openpty'):
+            raise TransportError('PTY is not available on this system')
+        import tty
+        try:
+            master, slave = os.openpty()
+            # first thing: only the PoPT user (devpts creates the node with its mount mode, usually 0620
+            # group tty; umask does not apply there and is process wide, so it is not changed)
+            os.fchmod(slave, 0o600)
+            self.slave_name = os.ttyname(slave)
+            tty.setraw(slave)
+            os.close(slave)
+            os.set_blocking(master, False)
+        except OSError as ex:
+            raise TransportError(f'PTY: {ex}')
+        self.master = master
+        logger.info(f'Port {self.port_id}: TNC2-EMU pty: {self.slave_name}')
+        if self.link:
+            self._make_link()
+
+    def _make_link(self):
+        link = self.link
+        try:
+            if os.path.islink(link):
+                os.unlink(link)
+            elif os.path.exists(link):
+                logger.error(f'Port {self.port_id}: TNC2-EMU pty: {link} exists and is no link, not replaced')
+                return
+            folder = os.path.dirname(link)
+            if folder:
+                os.makedirs(folder, exist_ok=True)
+            os.symlink(self.slave_name, link)
+            self._link_made = True
+        except OSError as ex:
+            logger.error(f'Port {self.port_id}: TNC2-EMU pty: link {link} not made: {ex}')
+
+    def close(self):
+        if self._link_made:
+            try:
+                if os.path.islink(self.link) and os.path.realpath(self.link) == os.path.realpath(self.slave_name):
+                    os.unlink(self.link)
+            except OSError:
+                pass
+            self._link_made = False
+        if self.master is not None:
+            try:
+                os.close(self.master)
+            except OSError:
+                pass
+            self.master = None
+        self._set_client(False)
+
+    def poll(self, timeout: float = 0.0) -> bytes:
+        if self.master is None:
+            time.sleep(timeout)
+            return b''
+        try:
+            readable = select.select([self.master], [], [], timeout)[0]
+        except (OSError, ValueError):
+            readable = []
+        if not readable:
+            return b''
+        try:
+            data = os.read(self.master, 4096)
+        except BlockingIOError:
+            return b''
+        except OSError:
+            # no slave open (EIO): no client; wait so the loop does not spin
+            self._set_client(False)
+            time.sleep(timeout)
+            return b''
+        if data:
+            self._set_client(True, self.slave_name)
+            self.rx_bytes += len(data)
+            self.last_rx = time.monotonic()
+        return data
+
+    def write(self, data: bytes) -> bool:
+        if self.master is None or not self.connected or not data:
+            return False
+        view = memoryview(bytes(data))
+        deadline = time.monotonic() + 2.0
+        while view:
+            try:
+                sent = os.write(self.master, view)
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    return False        # client does not read: data dropped (like a full TNC buffer)
+                select.select([], [self.master], [], 0.1)
+                continue
+            except OSError:
+                self._set_client(False)
+                return False
+            view = view[sent:]
+            self.tx_bytes += sent
+        return True
+
+
+# ---------------------------------------------------------------------------------------------- serial
+def parse_ser_format(fmt: str):
+    """ '8N1' -> (8, 'N', 1). Raises ValueError. """
+    fmt = str(fmt or '8N1').upper().strip()
+    if not 3 <= len(fmt) <= 5 or fmt[0] not in '5678' or fmt[1] not in 'NEOMS':
+        raise ValueError(f'serial format {fmt!r}')
+    stop = fmt[2:]
+    if stop not in ('1', '2', '15', '1.5'):
+        raise ValueError(f'serial format {fmt!r}')
+    return int(fmt[0]), fmt[1], 1.5 if stop in ('15', '1.5') else int(stop)
+
+
+class SerialTransport(BaseTransport):
+    """ Serial line via pyserial. Counts as connected while the device is open. """
+    kind = 'serial'
+
+    def __init__(self, cfg: dict, port_id: int = -1, clock=time.monotonic):
+        super().__init__(cfg, port_id)
+        self.device = str(self.cfg.get('ser_dev', '') or '')
+        self.baud = int(self.cfg.get('ser_baud', 9600))
+        self.fmt = parse_ser_format(self.cfg.get('ser_format', '8N1'))
+        self.rtscts = bool(self.cfg.get('ser_rtscts', False))
+        self.serial = None
+        self.clock = clock
+        self._next_try = 0.0
+
+    def occupant(self) -> str:
+        """ An open serial line is always 'connected': a client counts only while it sent lately. """
+        if self.serial is None or not self.last_rx or self.clock() - self.last_rx > SER_BUSY:
+            return ''
+        return f'serial {self.device}'
+
+    def _open_device(self):
+        import serial
+        bits, parity, stop = self.fmt
+        dev = serial.serial_for_url(self.device, do_not_open=True)
+        dev.baudrate = self.baud
+        dev.bytesize = bits
+        dev.parity = parity
+        dev.stopbits = stop
+        dev.rtscts = self.rtscts
+        dev.timeout = SER_POLL
+        dev.write_timeout = 2
+        dev.open()
+        return dev
+
+    def open(self):
+        if not self.device:
+            raise TransportError('serial: no device')
+        try:
+            self.serial = self._open_device()
+        except Exception as ex:         # serial.SerialException, OSError, ValueError
+            raise TransportError(f'serial {self.device}: {ex}')
+        self._set_client(True, self.device)
+
+    def close(self):
+        if self.serial is not None:
+            try:
+                self.serial.close()
+            except Exception:
+                pass
+            self.serial = None
+        self._set_client(False)
+
+    def _lost(self, ex):
+        logger.warning(f'Port {self.port_id}: TNC2-EMU serial {self.device}: {ex}')
+        self.close()
+        self._next_try = self.clock() + SER_REOPEN
+
+    def poll(self, timeout: float = 0.0) -> bytes:
+        if self.serial is None:
+            if self.clock() >= self._next_try:
+                try:
+                    self.serial = self._open_device()
+                    self._set_client(True, self.device)
+                except Exception:
+                    self._next_try = self.clock() + SER_REOPEN
+            time.sleep(timeout)
+            return b''
+        try:
+            waiting = self.serial.in_waiting
+            data = self.serial.read(waiting or 1)       # waits at most SER_POLL if nothing is there
+            if data and not waiting and self.serial.in_waiting:
+                data += self.serial.read(self.serial.in_waiting)
+        except Exception as ex:
+            self._lost(ex)
+            return b''
+        self.rx_bytes += len(data)
+        if data:
+            self.last_rx = self.clock()
+        return data
+
+    def write(self, data: bytes) -> bool:
+        if self.serial is None or not data:
+            return False
+        try:
+            self.serial.write(bytes(data))
+        except Exception as ex:
+            self._lost(ex)
+            return False
+        self.tx_bytes += len(data)
+        return True
+
+
+# ------------------------------------------------------------------------------------- local window
+class LocalTransport(BaseTransport):
+    """ The TNC terminal window of PoPT as the client (PRIO 35): no socket, two buffers.
+    GUI thread: send(), take(), closed. Port thread: open(), poll(), write(), close(). """
+    kind = 'local'
+    PEER = 'PoPT terminal'
+
+    def __init__(self, port_id: int = -1):
+        super().__init__({}, port_id)
+        self._in = queue.Queue(maxsize=LOCAL_IN_MAX)
+        self._out = deque()
+        self._out_len = 0
+        self._lock = threading.Lock()
+        self.out_dropped = 0
+        self.closed = False
+        self.busy_with = ''         # set when the port refused it after all (an external client was faster)
+
+    # GUI thread
+    def send(self, data: bytes) -> bool:
+        if self.closed or not data:
+            return False
+        try:
+            self._in.put_nowait(bytes(data))
+        except queue.Full:
+            return False
+        return True
+
+    def take(self) -> bytes:
+        with self._lock:
+            data = b''.join(self._out)
+            self._out.clear()
+            self._out_len = 0
+        return data
+
+    # port thread
+    def open(self):
+        self.closed = False
+        self._set_client(True, self.PEER)
+
+    def close(self):
+        self.closed = True
+        self._set_client(False)
+
+    def poll(self, timeout: float = 0.0) -> bytes:
+        try:
+            data = self._in.get(timeout=timeout) if timeout > 0 else self._in.get_nowait()
+        except queue.Empty:
+            return b''
+        chunks = [data]
+        while True:
+            try:
+                chunks.append(self._in.get_nowait())
+            except queue.Empty:
+                break
+        data = b''.join(chunks)
+        self.rx_bytes += len(data)
+        self.last_rx = time.monotonic()
+        return data
+
+    def write(self, data: bytes) -> bool:
+        if not self.connected or not data:
+            return False
+        data = bytes(data)
+        with self._lock:
+            self._out.append(data)
+            self._out_len += len(data)
+            while self._out_len > LOCAL_OUT_MAX and len(self._out) > 1:
+                old = self._out.popleft()
+                self._out_len -= len(old)
+                self.out_dropped += len(old)
+        self.tx_bytes += len(data)
+        return True
+
+
+def make_transport(cfg: dict, port_id: int = -1) -> BaseTransport:
+    kind = str((cfg or {}).get('transport', 'tcp'))
+    if kind == 'tcp':
+        return TcpTransport(cfg, port_id)
+    if kind == 'pty':
+        return PtyTransport(cfg, port_id)
+    if kind == 'serial':
+        return SerialTransport(cfg, port_id)
+    raise TransportError(f'unknown transport {kind!r}')

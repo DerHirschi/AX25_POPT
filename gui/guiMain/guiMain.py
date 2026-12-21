@@ -16,6 +16,10 @@ from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
+from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
+from gui.guiSplash import SplashController, StartSplash
+from gui.popt_logo import logo_image, ICON_SIZE
+from gui.guiNewConnWin import trim_conn_history
 from gui.guiMain.guiMain_ViewMode import ViewMode
 from gui.guiMain.guiMain_AlarmMixin import GuiAlarmMixin
 from gui.guiMain.mon_color_model import MonitorColors, CFG_KEY as MON_COLORS_CFG_KEY
@@ -34,12 +38,36 @@ from cfg.constant import VER, SERVICE_CH_START, COLOR_MAP, STYLES_AWTHEMES_PATH,
 from fnc.os_fnc import get_root_dir
 from fnc.gui_fnc import get_all_tags
 from sound.popt_sound import SOUND
+from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 
 
 
+def _has_shutdown_disconnect() -> bool:
+    """ True when the core ends connections itself at exit (ShutdownStep 'disconnect_all', PRIO 34). """
+    try:
+        import importlib.util
+        return importlib.util.find_spec('core.shutdown_disconnect') is not None
+    except (ImportError, ValueError):
+        return False
+
+
 class PoPT_GUI_Main(GuiAlarmMixin):
     def __init__(self, popt_handler: PoPTCore):
+        try:
+            self._init_and_run(popt_handler)
+        except BaseException:
+            self._show_main_win_after_error()      # GUI-71 / review R17b: never leave the main window hidden
+            raise
+
+    def _show_main_win_after_error(self):
+        for fn in (lambda: self._start_splash.close(), lambda: self.main_win.deiconify()):
+            try:
+                fn()
+            except Exception as ex:
+                logger.debug(f"GUI-Main: show main window after error: {ex!r}")
+
+    def _init_and_run(self, popt_handler: PoPTCore):
         ######################################
         # GUI Stuff
         self._logTag = 'GUI-Main: '
@@ -47,6 +75,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ###########################################
         self.main_win   = tk.Tk()
         self.main_win.report_callback_exception = tk_report_callback_exception
+        # GUI-92: Cut/Copy/Paste/Select all on every text field and entry line (all windows)
+        from gui.gui_classes import guiCL_text_menu
+        guiCL_text_menu.install(self.main_win)
         ###########################################
         self.style_name = POPT_CFG.get_guiCFG_style_name()
         logger.info(self._logTag + f'loading Style: {self.style_name}')
@@ -78,6 +109,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
         logger.info(self._logTag + f'Using style_name: {self.style_name}')
         apply_theme_background(self.main_win)     # GUI-64: no light borders around the ttk widgets
+        # GUI-71: the main window shows up when it is complete; until then a small start window
+        self.main_win.withdraw()
+        self._start_splash = StartSplash(self.main_win, f'Version {VER}')
         #################################################################
         self.main_win.title(f"P.ython o.ther P.acket T.erminal {VER}")
         guiCfg = POPT_CFG.load_guiPARM_main()
@@ -89,7 +123,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             # .ico is not supported on every platform (Linux): expected, popt.png follows
             logger.debug(self._logTag + f"favicon.ico not loaded ({ex}), using popt.png")
             try:
-                self.main_win.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                icon = logo_image(self.main_win, ICON_SIZE)     # PRIO 33: small cached logo (not 1024 px)
+                if icon is None:
+                    raise OSError('no logo file')
+                self.main_win.iconphoto(False, icon)
             except Exception as ex:
                 logger.warning(self._logTag + f"Couldn't load popt.png: {ex}")
         self.main_win.protocol("WM_DELETE_WINDOW", self._destroy_win)
@@ -107,7 +144,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._root_dir  = self._root_dir.replace('/', '//')
         ###############################
         # Icons
+        self._start_splash.step('splash_start_icons')
         self.guiIcon    = GuiIcons()
+        self._start_splash.step('splash_start_win')
         #####################
         # Buffer
         self.connect_history        = POPT_CFG.load_guiPARM_main().get('gui_parm_connect_history', {})
@@ -123,6 +162,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_auto_tracer    = tk.BooleanVar(self.main_win)
         self.setting_dx_alarm       = tk.BooleanVar(self.main_win)
         self.setting_noty_bell      = tk.BooleanVar(self.main_win)
+        self.setting_stat_bar_top   = tk.BooleanVar(self.main_win, value=True)     # GUI-79: AX25StatusFrame
+        self.setting_sprech_gtts    = tk.BooleanVar(self.main_win)     # B-0195: Google voice (online) instead of local
+        self.setting_stat_bar_bottom = tk.BooleanVar(self.main_win, value=True)    # GUI-79: ConnStatusBar
         self.setting_mon_encoding   = tk.StringVar( self.main_win)
         ###################
         # Stat INFO (Name,QTH usw)
@@ -261,10 +303,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._side_pw.add(tabbedF_lower_frame, weight=1)
         # ================================================
         # tabbed Frame
-        self.BwPlot             = BwPlotFrame(self, self.main_win)
-        self.Pacman             = LiveConnPath(self, self.main_win)
-        self.tabbed_sideFrame   = SideTabbedFrame(self, tabbedF_upper_frame, path_frame=self.Pacman)
-        self.tabbed_sideFrame2  = SideTabbedFrame(self, tabbedF_lower_frame, plot_frame=self.BwPlot)
+        # B11 (PRIO 30): both plot frames are children of their side notebook, not of the main window
+        self.tabbed_sideFrame   = SideTabbedFrame(self, tabbedF_upper_frame,
+                                                  path_frame=lambda nb: LiveConnPath(self, nb))
+        self.Pacman             = self.tabbed_sideFrame.side_plot
+        self.tabbed_sideFrame2  = SideTabbedFrame(self, tabbedF_lower_frame,
+                                                  plot_frame=lambda nb: BwPlotFrame(self, nb))
+        self.BwPlot             = self.tabbed_sideFrame2.side_plot
 
         ######################################################################
         # GUI Utility Stuff
@@ -277,7 +322,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._guiUtils.set_binds()          # Global Key-Bindings
         self._guiUtils.set_keybinds()       # Key-Bindings
         self.view_mode.bind_keys()          # G6: F11, Ctrl+F11
+        for key in MON_FBAR_KEYS:           # GUI-79: Ctrl+Shift+F opens/closes the monitor quick filter
+            self.main_win.bind(key, lambda _e: self.monFrame.filter_host.toggle())
 
+        # ===============================
+        # GUI-71: splash at exit and port reinit (listener on the core's shutdown coordinator)
+        get_coord = getattr(self._popt_handler, 'get_shutdown_coordinator', None)
+        self.splash = SplashController(self.main_win, get_coord() if get_coord else None)
         # ===============================
         # GUI Tasker
         self._GuiTasker = GuiTasker(self, )
@@ -296,6 +347,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.monFrame.monitor_start_msg()
         ############################
         self.Pacman.update_plot_f_ch()
+        ##########################################
+        # GUI-71: built - show the main window again before anything measures it (geometry, pane positions)
+        self._start_splash.close()
+        self.main_win.deiconify()
+        self.main_win.update_idletasks()
         ##########################################
         # Menubar fix if app starts in fullscreen
         geom = self.main_win.winfo_geometry()
@@ -325,13 +381,20 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         if self._quit:
             return
         self.set_port_blocking(1)
-        self._popt_handler.connection_manager.disco_all_Conn()
+        # PRIO 34: no disconnect here - close_popt() runs the shutdown step 'disconnect_all'
+        # (soft disconnect within the time limit, then hard); the exit splash shows its progress.
+        # Only a core without that step (before DEV-Core 43fbbbb2) still gets the old hard disconnect.
+        legacy_disco = not _has_shutdown_disconnect()
+        if legacy_disco:
+            self._popt_handler.connection_manager.disco_all_Conn()
         self._quit = True
         self._GuiTasker.quit = True
+        self._splash_exit_start()               # GUI-71, never raises
         self._popt_handler.close_sound_PH()
         self.add_thread_gc(SOUND.get_sound_thread())
         self.monFrame.sysMsg_to_monitor_task(self._getTabStr('mon_end_msg1'))
-        self._popt_handler.connection_manager.disco_all_Conn()
+        if legacy_disco:
+            self._popt_handler.connection_manager.disco_all_Conn()
         """"""
         self.toplevel_manager.destroy_win()
         """"""
@@ -354,7 +417,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_cfg_auto_tracer']       = bool(self.setting_auto_tracer.get())
         guiCfg['gui_cfg_dx_alarm']          = bool(self.setting_dx_alarm.get())
         guiCfg['gui_cfg_noty_bell']         = bool(self.setting_noty_bell.get())
+        guiCfg['gui_cfg_stat_bar_top']      = bool(self.setting_stat_bar_top.get())
+        guiCfg['gui_cfg_stat_bar_bottom']   = bool(self.setting_stat_bar_bottom.get())
         guiCfg['gui_cfg_sprech']            = bool(self.setting_sprech.get())
+        if SOUND.is_gTTS():         # B-0195; without gTTS the stored choice stays (the sound falls back itself)
+            guiCfg['gui_cfg_sprech_engine'] = SOUND.get_speech_engine()
         guiCfg['gui_cfg_mon_encoding']      = str(self.setting_mon_encoding.get())
         guiCfg['gui_cfg_mon_scroll']        = bool(self.mon_scroll_var.get())
         guiCfg['gui_cfg_mon_dec_aprs']      = bool(self.mon_dec_aprs_var.get())
@@ -364,6 +431,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_cfg_mon_dec_distance']  = bool(self.mon_dec_dist_var.get())
         guiCfg['gui_cfg_mon_ports_off']     = [p for p, var in self.mon_port_on_vars.items() if not var.get()]
         guiCfg['gui_cfg_mon_filter']        = self.mon_filter.to_config()
+        if hasattr(getattr(self, 'monFrame', None), 'filter_host'):
+            self.monFrame.filter_host.save(guiCfg)      # GUI-79: quick filter open/closed
         if hasattr(self, 'view_mode'):
             self.view_mode.save(guiCfg)     # G6: gui_cfg_fullscreen, gui_cfg_menubar
         try:
@@ -372,7 +441,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             pass
         guiCfg['gui_parm_channel_index']    = int(self.channel_index)
         guiCfg['gui_parm_text_size']        = int(self.text_size)
-        guiCfg['gui_parm_connect_history']  = dict(self.connect_history)
+        guiCfg['gui_parm_connect_history']  = trim_conn_history(dict(self.connect_history))   # cleanup 13g
         # guiCfg['gui_cfg_locator'] = str(self.own_loc)
         # guiCfg['gui_cfg_qth'] = str(self.own_qth)
         POPT_CFG.save_guiPARM_main(guiCfg)
@@ -422,6 +491,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_auto_tracer.set(guiCfg.get('gui_cfg_auto_tracer', False))
         self.setting_dx_alarm.set(guiCfg.get('gui_cfg_dx_alarm', True))
         self.setting_noty_bell.set(guiCfg.get('gui_cfg_noty_bell', False))
+        self.setting_sprech_gtts.set(SOUND.get_speech_engine() == ENGINE_GTTS)     # B-0195
+        self.setting_stat_bar_top.set(bool(guiCfg.get('gui_cfg_stat_bar_top', True)))
+        self.setting_stat_bar_bottom.set(bool(guiCfg.get('gui_cfg_stat_bar_bottom', True)))
+        self.apply_status_bars()
         self.setting_mon_encoding.set(guiCfg.get('gui_cfg_mon_encoding', 'Auto'))
         self.mon_scroll_var.set(guiCfg.get('gui_cfg_mon_scroll', True))
         self.mon_dec_hex_var.set(guiCfg.get('gui_cfg_mon_dec_hex', False))
@@ -436,9 +509,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         if hasattr(self, 'view_mode'):
             self.view_mode.load(guiCfg)     # G6
         self.load_mon_colors(guiCfg)        # G6b (written by the settings window, not by _save_GUIvars)
-        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
-            if hasattr(side, 'update_mon_filter_info'):
-                side.update_mon_filter_info()
+        self._update_mon_filter_views()
         # OWN Loc and QTH
         #self.own_loc = guiCfg.get('gui_cfg_locator', '')
         #self.own_qth = guiCfg.get('gui_cfg_qth', '')
@@ -722,7 +793,25 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     ###############################################################
     # Monitor WIN
+    def _splash_exit_start(self):
+        """ Review R17b: the splash must never keep PoPT from closing (close_popt must run) """
+        try:
+            if getattr(self, 'splash', None) is not None:
+                self.splash.start_exit()
+                self.splash.add_line(self._getTabStr('mon_end_msg1'))
+        except Exception as ex:
+            logger.error(self._logTag + f"exit splash failed: {ex!r}", exc_info=True)
+
+    def splash_line(self, text: str):
+        """ A line for the exit splash (any thread); never raises """
+        try:
+            if getattr(self, 'splash', None) is not None:
+                self.splash.add_line(text)
+        except Exception as ex:
+            logger.error(self._logTag + f"splash line failed: {ex!r}", exc_info=True)
+
     def sysMsg_to_monitor(self, var: str):
+        self.splash_line(var)                   # GUI-71: shown while the exit splash is open
         self._GuiTasker.add_tasker_q(self.monFrame.sysMsg_to_monitor_task, var)
 
     # END Monitor WIN
@@ -784,9 +873,47 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_filter = MonitorFilter(cfg)
         if hasattr(self, 'mon_tree_frame'):
             self.mon_tree_frame.rebuild()
+        self._update_mon_filter_views()
+
+    def set_google_voice(self):
+        """ B-0195: quick settings 'Google voice (online)'. Switching on asks once (privacy: every spoken text
+        goes to Google); the checkbox shows the engine the sound really uses. """
+        want = bool(self.setting_sprech_gtts.get())
+        if want and not messagebox.askyesno(self._getTabStr('sprech_gtts'), self._getTabStr('sprech_gtts_hint'),
+                                            default='no', parent=self.main_win):
+            self.setting_sprech_gtts.set(False)
+            return
+        engine = SOUND.set_speech_engine(ENGINE_GTTS if want else ENGINE_LOCAL)
+        self.setting_sprech_gtts.set(engine == ENGINE_GTTS)
+
+    def apply_status_bars(self):
+        """ GUI-79: show/hide the channel status bars (quick settings 'Global'), at once, for all channels.
+        Shown again in their old place: top bar first, bottom bar at the bottom edge of the QSO frame. """
+        for bar, var, side in ((getattr(self, 'AX25StatusBar', None), self.setting_stat_bar_top, 'top'),
+                               (getattr(self, 'ConnStatusBar', None), self.setting_stat_bar_bottom, 'bottom')):
+            if bar is None:
+                continue
+            try:
+                shown = bool(bar.winfo_manager())
+                if var.get() and not shown:
+                    others = [w for w in bar.master.pack_slaves() if w is not bar]
+                    if others:
+                        bar.pack(side=side, expand=False, fill='x', before=others[0])
+                    else:
+                        bar.pack(side=side, expand=False, fill='x')
+                elif not var.get() and shown:
+                    bar.pack_forget()
+            except tk.TclError as ex:
+                logger.warning(f"GUI-Main: status bar on/off: {ex}")
+
+    def _update_mon_filter_views(self):
+        """ Side bars and the quick filter bar above the monitor show the current filter """
         for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
             if hasattr(side, 'update_mon_filter_info'):
                 side.update_mon_filter_info()
+        host = getattr(getattr(self, 'monFrame', None), 'filter_host', None)
+        if host is not None:
+            host.update_view()      # bar fields and the coloured symbol (GUI-79)
 
     def load_mon_colors(self, gui_cfg=None):
         """G6b: monitor colours by category from gui_main_parm; call again after the settings changed them."""

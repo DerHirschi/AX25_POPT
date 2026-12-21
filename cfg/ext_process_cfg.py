@@ -1,0 +1,89 @@
+"""
+Config of managed external programs (DEV-Direwolf), main config key 'ext_process'.
+
+A list of instance dicts; see core/ext_process/direwolf.py new_instance_cfg().
+normalize_ext_process_cfg() only fixes types and drops garbage. The real
+checks (paths, programs, conf) happen when the instances are loaded
+(core/ext_process/profiles.py), so a broken entry never stops PoPT.
+
+Paths and arguments are local settings only (GUI/config file), never set over
+PRP or other remote ways (PLAN_PROTOKOLL §3.5.4).
+"""
+import copy
+import math
+
+from core.ext_process import direwolf_conf as dwc
+from core.ext_process.manager import (RESTART_BACKOFF, RESTART_MAX, RESTART_WINDOW, STOP_TIMEOUT,
+                                      check_restart_params)
+
+EXT_PROCESS_KEYS = dict(
+    name='',
+    profile='direwolf',
+    exe='',
+    conf='',
+    extra_args=[],
+    kiss_port=0,
+    autostart=False,
+    restart=True,
+    ready_timeout=10.0,
+    restart_backoff=list(RESTART_BACKOFF),
+    restart_max=RESTART_MAX,
+    restart_window=RESTART_WINDOW,
+    stop_timeout=STOP_TIMEOUT,
+    conf_mode=dwc.CONF_MODE_OWN,
+    gen=dwc.new_gen(),
+)
+EXT_PROCESS_MAX = 16
+
+
+def _norm_one(raw: dict):
+    if not isinstance(raw, dict):
+        return None
+    out = copy.deepcopy(EXT_PROCESS_KEYS)
+    for key in ('name', 'profile', 'exe', 'conf'):
+        val = raw.get(key, out[key])
+        out[key] = val if isinstance(val, str) else out[key]
+    args = raw.get('extra_args', [])
+    if isinstance(args, (list, tuple)):
+        out['extra_args'] = [a for a in args if isinstance(a, str)]
+    kp = raw.get('kiss_port', 0)
+    out['kiss_port'] = kp if isinstance(kp, int) and not isinstance(kp, bool) and 0 <= kp <= 65535 else 0
+    for key in ('autostart', 'restart'):
+        val = raw.get(key, out[key])
+        out[key] = val if isinstance(val, bool) else out[key]    # only real bools ('False' is no True)
+    try:
+        rt = float(raw.get('ready_timeout', out['ready_timeout']))
+        out['ready_timeout'] = rt if math.isfinite(rt) and 1.0 <= rt <= 120.0 else EXT_PROCESS_KEYS['ready_timeout']
+    except (TypeError, ValueError):
+        pass
+    # restart/stop values one by one: an invalid one falls back to the factory value
+    for key, idx in (('restart_backoff', 0), ('restart_max', 1), ('restart_window', 2), ('stop_timeout', 3)):
+        args = [RESTART_BACKOFF, RESTART_MAX, RESTART_WINDOW, STOP_TIMEOUT]
+        args[idx] = raw.get(key, args[idx])
+        try:
+            val = check_restart_params(*args, min_wait=1.0)[idx]
+            out[key] = list(val) if key == 'restart_backoff' else val
+        except ValueError:
+            pass
+    mode = raw.get('conf_mode', dwc.CONF_MODE_OWN)
+    out['conf_mode'] = mode if mode in dwc.CONF_MODES else dwc.CONF_MODE_OWN
+    out['gen'] = dwc.normalize_gen(raw.get('gen'))
+    if not out['name']:
+        return None
+    return out
+
+
+def normalize_ext_process_cfg(raw) -> list:
+    """ Normalized copy: list of instance dicts with unique names, max EXT_PROCESS_MAX """
+    ret, names = [], set()
+    if not isinstance(raw, (list, tuple)):
+        return ret
+    for item in raw:
+        one = _norm_one(item)
+        if one is None or one['name'] in names:
+            continue
+        names.add(one['name'])
+        ret.append(one)
+        if len(ret) >= EXT_PROCESS_MAX:
+            break
+    return ret

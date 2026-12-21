@@ -1,11 +1,15 @@
 """
 APRS Short Message Service
 """
+import threading
 import time
 from datetime import datetime
 
-from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe, extract_ack, is_cq_call
+from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe, is_cq_call
 from ax25aprs.aprs_constant import APRS_SW_ID
+from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, bulletin_id, clean_tx_path, msg_default_path, prune, \
+    reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
+from ax25aprs.aprs_runtime import get_runtime, put_if_changed
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import LockedDict
@@ -19,17 +23,20 @@ class APRSsms:
         self._port_handler = port_handler
 
         """ """
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
+        # PRIO 32 T1/T2: spooler, pool and RX dupe window are changed from the port/IS RX threads,
+        # the APRS tasker and the GUI
+        self._spool_lock        = threading.RLock()
+        self._pool_lock         = threading.RLock()
+        self._rx_lock           = threading.Lock()
+        self._prune_time        = 0.0
         self._spooler_buffer    = {}
+        # Q4: (own call, station) -> newest message number received from a station that uses reply-acks
+        self._reply_ack_peers   = {}
         self._del_spooler_tr    = False
-        self._ack_counter       = ais_cfg.get('aprs_msg_ack_c', 0)
-        self._parm_max_n        = 3
-        self._parm_resend       = 60
+        # runtime data (message pool, ack counter): data/aprs_runtime.popt
+        self._ack_counter       = get_runtime('aprs_msg_ack_c', 0) or 0
         self.aprs_msg_pool      = LockedDict()
-        arps_pool_load = ais_cfg.get('aprs_msg_pool', {
-             "message":  [],
-             "bulletin": [],
-         })
+        arps_pool_load = get_runtime('aprs_msg_pool', {}) or {}
 
         self.aprs_msg_pool.add("message",  arps_pool_load.get("message",  []))
         self.aprs_msg_pool.add("bulletin", arps_pool_load.get("bulletin", []))
@@ -40,6 +47,7 @@ class APRSsms:
             if arps_msg.get('addresse', ''):
                 arps_msg['address'] = str(arps_msg.get('addresse', ''))
                 # del arps_msg['addresse']
+        self._prune_pool()
 
         self._callbacks = []  # Liste von Callbacks
         # RX duplicates (retries, copies via other digis/IS): key -> last seen (time.time())
@@ -51,7 +59,7 @@ class APRSsms:
     # RX duplicate detection (storage/notification only - ACKs are still sent for every copy)
     _DUP_WINDOW_NUMBERED = 2 * 3600     # message with msgNo: retries over a long time
     _DUP_WINDOW_OTHER    = 30 * 60      # message without msgNo
-    _DUP_WINDOW_BULLETIN = 24 * 3600    # bulletins are repeated for hours
+    # bulletins: no window, the board itself is the dupe check (upsert_bulletin, review N4)
 
     @staticmethod
     def _rx_dup_key(aprs_pack: dict):
@@ -62,44 +70,86 @@ class APRSsms:
                 str(aprs_pack.get('msgNo', '') or ''))
 
     def _rx_dup_window(self, key):
-        if key[0] == 'bulletin':
-            return self._DUP_WINDOW_BULLETIN
         if key[4]:
             return self._DUP_WINDOW_NUMBERED
         return self._DUP_WINDOW_OTHER
 
     def _init_rx_seen(self):
-        for typ in ('message', 'bulletin'):
-            for pack in self.aprs_msg_pool[typ]:
-                rx_time = pack.get('rx_time', None)
-                if pack.get('tx_time') or not hasattr(rx_time, 'timestamp'):
-                    continue
-                key = self._rx_dup_key(pack)
-                self._rx_seen[key] = max(self._rx_seen.get(key, 0), rx_time.timestamp())
+        # bulletins: the board itself is the dupe check (upsert_bulletin)
+        for pack in self.aprs_msg_pool['message']:
+            rx_time = pack.get('rx_time', None)
+            if pack.get('tx_time') or not hasattr(rx_time, 'timestamp'):
+                continue
+            key = self._rx_dup_key(pack)
+            self._rx_seen[key] = max(self._rx_seen.get(key, 0), rx_time.timestamp())
 
     def _is_rx_duplicate(self, aprs_pack: dict):
         now = time.time()
-        if now > self._rx_seen_purge:
-            self._rx_seen_purge = now + 600
-            self._rx_seen = {k: t for k, t in self._rx_seen.items()
-                             if now - t < self._rx_dup_window(k)}
-        key  = self._rx_dup_key(aprs_pack)
-        last = self._rx_seen.get(key, None)
-        self._rx_seen[key] = now
+        key = self._rx_dup_key(aprs_pack)
+        with self._rx_lock:
+            if now > self._rx_seen_purge:
+                self._rx_seen_purge = now + 600
+                self._rx_seen = {k: t for k, t in self._rx_seen.items()
+                                 if now - t < self._rx_dup_window(k)}
+            last = self._rx_seen.get(key, None)
+            self._rx_seen[key] = now
         return last is not None and now - last < self._rx_dup_window(key)
+
+    # ====================
+    # Pool (E8: limits after store_limits(), user decision Q6)
+    def _pool_add(self, typ: str, pack: dict):
+        max_n = store_limits()[1] if typ == 'message' else 0      # read outside the lock (review N1)
+        with self._pool_lock:
+            self.aprs_msg_pool[typ].append(pack)
+            if max_n and len(self.aprs_msg_pool[typ]) > max_n:
+                self.aprs_msg_pool[typ] = self.aprs_msg_pool[typ][-max_n:]
+
+    def _prune_pool(self):
+        msg_days, msg_max, bln_days = store_limits()
+        with self._pool_lock:
+            self.aprs_msg_pool['message'] = prune(self.aprs_msg_pool['message'], msg_days, msg_max)
+            self.aprs_msg_pool['bulletin'] = prune(self.aprs_msg_pool['bulletin'], bln_days)
+
+    def _bulletin_rx(self, pack: dict) -> str:
+        """ E5: one line per sender + bulletin id; -> 'new' | 'changed' | 'same' """
+        with self._pool_lock:
+            new, status = upsert_bulletin(self.aprs_msg_pool['bulletin'], pack)
+            if status != 'same':
+                self.aprs_msg_pool['bulletin'] = new
+        return status
+
+    def _set_ack_state(self, pack: dict, state: str):
+        """ E2: our sent message (from = pack addresse, to = pack from, msgNo) gets 'ack' or 'rej';
+        -> copy of the message or None """
+        own, dest, msg_no = pack.get('addresse', ''), pack.get('from', ''), str(pack.get('msgNo', ''))
+        with self._pool_lock:
+            for msg in reversed(self.aprs_msg_pool['message']):
+                if msg.get('from', '') == own and msg.get('addresse', '') == dest \
+                        and str(msg.get('msgNo', '')) == msg_no:
+                    msg['ack_state'] = state
+                    return dict(msg)
+        return None
 
     # ====================
     def aprs_sms_save(self):
         logger.info("APRS-SMS: Save Conf")
 
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
-        # APRS-Message
-        ais_cfg['aprs_msg_pool']  = dict(self.aprs_msg_pool)
-        ais_cfg['aprs_msg_ack_c'] = int(self._ack_counter)
-        POPT_CFG.set_CFG_aprs_ais(ais_cfg)
+        self.save_runtime()
+
+    def save_runtime(self):
+        """ Message pool and ack counter into the APRS runtime store (only if changed).
+        Review M1 S1: copied under the pool lock, one level deep - RX and acks set keys ('last_rx',
+        'ack_state') in stored dicts; the deepcopy in put_if_changed then works on the copies. """
+        with self._pool_lock:
+            pool = {key: [dict(p) for p in self.aprs_msg_pool[key]] for key in self.aprs_msg_pool}
+        return put_if_changed(aprs_msg_pool=pool, aprs_msg_ack_c=int(self._ack_counter))
 
     # ====================
     def aprs_sms_tasker(self):
+        now = time.time()
+        if now > self._prune_time:
+            self._prune_time = now + 600
+            self._prune_pool()
         # PN MSG Spooler
         if self._del_spooler_tr:
             self._flush_spooler_buff()
@@ -111,7 +161,7 @@ class APRSsms:
         if not aprs_pack:
             return False
         # APRS PN/BULLETIN MSG
-        if aprs_pack.get("format", '') in ['message', 'bulletin', 'thirdparty']:
+        if aprs_pack.get("format", '') in ('message', 'thirdparty') + BULLETIN_FORMATS:
             self._aprs_msg_sys_rx(aprs_pack=aprs_pack)
             return True
         return False
@@ -134,31 +184,68 @@ class APRSsms:
             aprs_pack['distance']   = dist
             # aprs_pack['message_text'], ack = extract_ack(aprs_pack.get('message_text', ''))
 
-        if aprs_pack.get('format', '') in ['message', 'bulletin']:
-            if aprs_pack.get('msgNo', None) is None:
-                aprs_pack['message_text'], aprs_pack['msgNo'] = extract_ack(aprs_pack.get('message_text', ''))
-            if 'message_text' in aprs_pack:
-                if 'message' == aprs_pack.get('format', ''):
-                    if not self._is_rx_duplicate(aprs_pack):
-                        self.aprs_msg_pool['message'].append(aprs_pack)
-                        self._aprs_msg_sys_new_msg(dict(aprs_pack))
-                    if aprs_pack.get('addresse', '') in POPT_CFG.get_stat_CFG_keys():
-                        if aprs_pack.get('msgNo', None) is not None:
-                            self._send_ack(aprs_pack)
-                    self._reset_address_in_spooler(aprs_pack)
-                elif 'bulletin' == aprs_pack['format']:
-                    if not self._is_rx_duplicate(aprs_pack):
-                        self.aprs_msg_pool['bulletin'].append(aprs_pack)
-                        self._aprs_msg_sys_new_bn(aprs_pack)
-                        logger.debug(f"aprs Bulletin-MSG fm {aprs_pack['from']} {aprs_pack.get('port_id', '')} - {aprs_pack.get('message_text', '')}")
+        fmt = aprs_pack.get('format', '')
+        if fmt != 'message' and fmt not in BULLETIN_FORMATS:
+            return
+        reply_ack = aprs_pack.get('ackMsgNo') or None          # APRS 1.1 reply-ack 'text{12}AB' (aprslib)
+        # bulletins carry no message number (review N2)
+        if fmt == 'message' and aprs_pack.get('msgNo', None) is None and 'message_text' in aprs_pack:
+            aprs_pack['message_text'], aprs_pack['msgNo'], fb_reply = split_msg_no(aprs_pack['message_text'])
+            reply_ack = reply_ack or fb_reply
+        if 'message_text' in aprs_pack:
+            if fmt == 'message':
+                if not self._is_rx_duplicate(aprs_pack):
+                    self._pool_add('message', aprs_pack)
+                    self._aprs_msg_sys_new_msg(dict(aprs_pack))
+                to_us = aprs_pack.get('addresse', '') in POPT_CFG.get_stat_CFG_keys()
+                if to_us and aprs_pack.get('msgNo', None) is not None and reply_ack_field(aprs_pack.get('raw', '')):
+                    self._note_reply_ack_peer(aprs_pack)
+                if to_us and aprs_pack.get('msgNo', None) is not None:
+                    self._send_ack(aprs_pack)
+                if to_us and reply_ack:
+                    # E3: the reply carries the ack for our message <reply_ack> (only read, M1)
+                    self._handle_response(dict(aprs_pack, msgNo=reply_ack, response='ack'))
+                self._reset_address_in_spooler(aprs_pack)
+            else:
+                # E1: bulletin, announcement (BLNA-Z), group bulletin (BLNnGROUP)
+                aprs_pack['bln_id'] = bulletin_id(aprs_pack)
+                if self._bulletin_rx(aprs_pack) != 'same':
+                    self._aprs_msg_sys_new_bn(aprs_pack)
+        elif 'response' in aprs_pack:
+            self._handle_response(pack=aprs_pack)
 
-            elif 'response' in aprs_pack:
-                # aprs_pack['popt_port_id'] = aprs_pack.get('port_id', '')
-                self._handle_response(pack=aprs_pack)
+    _REPLY_ACK_PEERS_MAX = 500
+
+    def _note_reply_ack_peer(self, pack: dict):
+        """ replyacks.txt #5: the station's message number becomes the reply-ack of our next message to it """
+        key = (pack.get('addresse', ''), pack.get('from', ''))
+        with self._spool_lock:
+            self._reply_ack_peers.pop(key, None)
+            self._reply_ack_peers[key] = str(pack.get('msgNo', ''))
+            while len(self._reply_ack_peers) > self._REPLY_ACK_PEERS_MAX:
+                self._reply_ack_peers.pop(next(iter(self._reply_ack_peers)))
+
+    def _tx_raw(self, pack: dict, reply_ack: bool) -> str:
+        """ raw text of a spooled message at the instant of sending (replyacks.txt #1/#6): '{MM}AA' to a
+        station that uses reply-acks (AA = its newest message number), else '{MM}' as before """
+        head = f":{pack['addresse'].ljust(9)}:{pack['message_text']}{{{pack['msgNo']}"
+        if not reply_ack:
+            return head
+        peer_no = self._reply_ack_peers.get((pack.get('from', ''), pack.get('addresse', '')))
+        return head if peer_no is None else f"{head}}}{peer_no}"
 
     def _handle_response(self, pack):
-        if pack.get('msgNo', False):
-            self._handle_ack(pack)
+        """ ack / rej for one of our messages. E2: a rej no longer counts as ack - the message leaves the
+        spooler (as before) and is marked 'rej' """
+        if not pack.get('msgNo', False):
+            return
+        state = 'rej' if pack.get('response', '') == 'rej' else 'ack'
+        self._del_fm_spooler(pack)
+        msg = self._set_ack_state(pack, state)
+        if state == 'rej':
+            logger.info(f"APRS-SMS: message {pack.get('msgNo')} to {pack.get('from', '')} rejected")
+        if msg is not None:
+            self._update_gui_aprs_msg_win(msg)
 
     """
     def check_duplicate_msg(self, aprs_pack, msg_typ: str):
@@ -170,6 +257,8 @@ class APRSsms:
     """
     # ============================================
     def _update_gui_aprs_msg_win(self, aprs_pack):
+        if self._port_handler is None:
+            return
         gui = self._port_handler.get_gui()
         if hasattr(gui, 'update_aprs_msg_win'):
             gui.update_aprs_msg_win(aprs_pack)
@@ -187,14 +276,11 @@ class APRSsms:
 
         self._update_gui_aprs_msg_win(aprs_pack)
 
-    @staticmethod
-    def _aprs_msg_sys_new_bn(aprs_pack: dict):
-        try:
-            logger.debug(f"APRS: bulletin from {aprs_pack['from']} on port {aprs_pack['port_id']}: "
-                         f"{aprs_pack.get('message_text', '')}")
-        except Exception as ex:
-            logger.debug('_aprs_msg_sys_new_bn: Dummy')
-            logger.debug(ex)
+    def _aprs_msg_sys_new_bn(self, aprs_pack: dict):
+        logger.debug(f"APRS: {aprs_pack.get('bln_id', '')} from {aprs_pack.get('from', '')} "
+                     f"on port {aprs_pack.get('port_id', '')}: {aprs_pack.get('message_text', '')}")
+        # T4: the bulletin list is updated as well
+        self._update_gui_aprs_msg_win(aprs_pack)
 
     # TX-Stuff
     def send_aprs_text_msg(self, answer_pack, msg='', with_ack=False):
@@ -237,6 +323,7 @@ class APRSsms:
         return False
 
     def send_pn_msg(self, pack, msg, with_ack=False, digi=False):
+        pack['path'] = clean_tx_path(pack.get('path', []))
         msg = convert_umlaute_to_ascii(msg)
         msg = zeilenumbruch_lines(msg, max_zeichen=67)
         msg_list = msg.split('\n')
@@ -255,71 +342,85 @@ class APRSsms:
                 self._aprs_main.send_it(dict(pack))
             self._update_gui_aprs_msg_win(pack)
             if not pack.get('is_ack', False):
-                self.aprs_msg_pool['message'].append(dict(pack))
+                self._pool_add('message', dict(pack))
                 self._aprs_msg_sys_new_msg(dict(pack))
         return True
 
     def _add_to_spooler(self, pack):
-        pack['N']           = 0
-        pack['send_timer']  = 0
-        pack['msgNo']       = str(self._ack_counter)
-        pack['address_str'] = f"{pack.get('from', '')}:{pack.get('addresse', '')}"
-        self._spooler_buffer[str(self._ack_counter)] = dict(pack)
-        self._ack_counter   = (self._ack_counter + 1) % 99999
+        with self._spool_lock:
+            pack['N']           = 0
+            pack['send_timer']  = 0
+            pack['msgNo']       = str(self._ack_counter)
+            pack['address_str'] = f"{pack.get('from', '')}:{pack.get('addresse', '')}"
+            self._spooler_buffer[str(self._ack_counter)] = dict(pack)
+            self._ack_counter   = (self._ack_counter + 1) % 99999
         return pack
 
     def _del_fm_spooler(self, pack):
         msg_no = pack.get('msgNo', '')
-        ack_pack = self._spooler_buffer.get(msg_no, {})
-        if ack_pack.get('address_str', '') == f"{pack.get('addresse', '')}:{pack.get('from', '')}":
+        with self._spool_lock:
+            ack_pack = self._spooler_buffer.get(msg_no, {})
+            if ack_pack.get('address_str', '') != f"{pack.get('addresse', '')}:{pack.get('from', '')}":
+                return False
             del self._spooler_buffer[msg_no]
             self._reset_address_in_spooler(pack)
-            return True
-        return False
+        return True
 
     def _reset_address_in_spooler(self, pack):
         add_str = f"{pack.get('addresse', '')}:{pack.get('from', '')}"
-        for msg_no in self._spooler_buffer:
-            if self._spooler_buffer[msg_no]['address_str'] == add_str:
-                self._spooler_buffer[msg_no]['N'] = 0
-                self._spooler_buffer[msg_no]['send_timer'] = 0
+        with self._spool_lock:
+            for entry in self._spooler_buffer.values():
+                if entry['address_str'] == add_str:
+                    entry['N'] = 0
+                    entry['send_timer'] = 0
 
     def reset_spooler(self):
-        for msg_no in self._spooler_buffer:
-            self._spooler_buffer[msg_no]['N'] = 0
-            self._spooler_buffer[msg_no]['send_timer'] = 0
+        with self._spool_lock:
+            for entry in self._spooler_buffer.values():
+                entry['N'] = 0
+                entry['send_timer'] = 0
 
     def del_spooler(self):
         self._del_spooler_tr = True
 
     def _flush_spooler_buff(self):
-        self._spooler_buffer = {}
-
-    def _handle_ack(self, pack):
-        if self._del_fm_spooler(pack):
-            self._reset_address_in_spooler(pack)
+        with self._spool_lock:
+            self._spooler_buffer = {}
 
     def _spooler_task(self):
-        send = []
-        for msg_no in list(self._spooler_buffer.keys()):
-            pack = self._spooler_buffer[msg_no]
-            if (pack['address_str'], pack['port_id']) not in send:
-                send.append((pack['address_str'], pack['port_id']))
-                if pack['send_timer'] < time.time():
-                    if pack['N'] < self._parm_max_n:
-                        pack['send_timer'] = time.time() + self._parm_resend
-                        pack['N'] += 1
-                        self._aprs_main.send_it(pack)
-                        self._update_gui_aprs_msg_win(pack)
-                        if pack['N'] == self._parm_max_n:
-                            self._del_address_fm_spooler(pack)
-                    # else: self.del_fm_spooler(pack, rx=False)
-
-    def _del_address_fm_spooler(self, pack):
-        for msg_no in list(self._spooler_buffer.keys()):
-            if self._spooler_buffer[msg_no]['address_str'] == pack['address_str']:
-                self._spooler_buffer[msg_no]['N'] = self._parm_max_n
-                # self.del_fm_spooler(pack, rx=False)
+        """ M2 (user decision Q2): one message per address and port at a time; tries after
+        retry_interval() (30, 60, 120, 240, 480 s), after the last try and its wait the message is given
+        up ('timeout') and leaves the spooler - the next message to that station goes on (before: the
+        entry stayed for ever and blocked the address). Packets are sent outside the lock. """
+        first, cap, max_tries = retry_params()
+        reply_ack = reply_ack_on()
+        now = time.time()
+        to_send, given_up, busy = [], [], set()
+        with self._spool_lock:
+            for msg_no, pack in list(self._spooler_buffer.items()):
+                slot = (pack['address_str'], pack['port_id'])
+                if slot in busy:
+                    continue
+                if pack['send_timer'] > now:
+                    busy.add(slot)
+                    continue
+                if pack['N'] >= max_tries:
+                    del self._spooler_buffer[msg_no]
+                    given_up.append(dict(pack))
+                    continue
+                busy.add(slot)
+                pack['N'] += 1
+                pack['send_timer'] = now + retry_interval(pack['N'], first, cap)
+                to_send.append(dict(pack, raw_message_text=self._tx_raw(pack, reply_ack)))
+        for pack in given_up:
+            logger.info(f"APRS-SMS: message {pack.get('msgNo')} to {pack.get('addresse', '')} given up "
+                        f"after {pack.get('N')} tries")
+            msg = self._set_ack_state({'addresse': pack.get('from', ''), 'from': pack.get('addresse', ''),
+                                       'msgNo': pack.get('msgNo', '')}, 'timeout')
+            self._update_gui_aprs_msg_win(msg if msg is not None else pack)
+        for pack in to_send:
+            self._aprs_main.send_it(pack)
+            self._update_gui_aprs_msg_win(pack)
 
     def _send_ack(self, pack_to_resp):
         msg_no = pack_to_resp.get('msgNo', False)
@@ -327,37 +428,46 @@ class APRSsms:
             pack        = dict(pack_to_resp)
             from_call   = pack.get('addresse', '')
             to_call     = pack.get('from', '')
-            path        = pack.get('path', [])
-            for call in list(path):
-                if call.startswith('WIDE'):
-                    path.remove(call)
-            path.reverse()
+            # Q3 (user decision): our own default path of the port, not the reversed receive path (S4)
+            path        = msg_default_path(pack.get('port_id', ''))
             pack['is_ack']      = True
             pack['address']     = to_call
             pack['addresse']    = to_call
             pack['from']        = from_call
             pack['path']        = path
-            self.send_aprs_text_msg(pack, f"ack{msg_no}", False)
+            # Q4 (replyacks.txt #4): to a station that uses reply-acks the ack is the exact copy 'ackMM}AA'
+            field = reply_ack_field(pack_to_resp.get('raw', '')) if reply_ack_on() else None
+            self.send_aprs_text_msg(pack, f"ack{field or msg_no}", False)
 
     """
     def send_rej(self, pack_to_resp):
         pass
     """
     def get_spooler_buffer(self):
-        return self._spooler_buffer
+        """ copy (T1: the GUI iterates it while RX and tasker change the spooler) """
+        with self._spool_lock:
+            return {msg_no: dict(pack) for msg_no, pack in self._spooler_buffer.items()}
 
     def get_pn_msg_for_call(self, call: str):
         ret = []
-        for arps_msg in self.aprs_msg_pool['message']:
+        for arps_msg in list(self.aprs_msg_pool['message']):
             if arps_msg.get('addresse', '') == call:
                 ret.append(arps_msg)
         return ret
 
+    def del_pn_msgs_of(self, call: str):
+        """ CLI //ACLEAR: drop the messages from and to <call> """
+        with self._pool_lock:
+            self.aprs_msg_pool['message'] = [m for m in self.aprs_msg_pool['message']
+                                             if m.get('addresse') != call and m.get('from') != call]
+
     def del_pn_msg_pool(self):
-        self.aprs_msg_pool['message'] = []
+        with self._pool_lock:
+            self.aprs_msg_pool['message'] = []
 
     def del_bl_msg_pool(self):
-        self.aprs_msg_pool['bulletin'] = []
+        with self._pool_lock:
+            self.aprs_msg_pool['bulletin'] = []
 
     # ==================================================
     # Callbacks

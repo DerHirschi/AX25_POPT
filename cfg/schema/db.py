@@ -1,0 +1,52 @@
+"""
+Schema of the database settings (config keys 'db_cfg' and 'db_maint_cfg', cfg/db_cfg.py).
+Local only (LOCAL_ONLY_SECTIONS): login data and the nightly job. db_cfg takes effect after a restart.
+"""
+from cfg.db_cfg import BACKENDS, MAINT_LIMITS
+from cfg.schema import P
+
+GROUPS = {
+    'db':       ('Datenbank', 'Database'),
+    'db.maint': ('Datenbank: Nachtjob', 'Database: nightly job'),
+}
+
+_OWNER = 'DEV-Config'
+_BACKEND_NAMES = {'sqlite': ('SQLite (Datei)', 'SQLite (file)'), 'mysql': ('MySQL/MariaDB-Server', 'MySQL/MariaDB server')}
+_WEEKDAYS = (('Montag', 'Monday'), ('Dienstag', 'Tuesday'), ('Mittwoch', 'Wednesday'),
+             ('Donnerstag', 'Thursday'), ('Freitag', 'Friday'), ('Samstag', 'Saturday'), ('Sonntag', 'Sunday'))
+
+ENTRIES = [
+    P('db_cfg.backend', 'db', ('Datenbank', 'Database'),
+      ('SQLite braucht keinen Server. MySQL/MariaDB braucht die Zugangsdaten unten.',
+       'SQLite needs no server. MySQL/MariaDB needs the login data below.'),
+      'choice', choices=tuple((name, _BACKEND_NAMES[name]) for name in BACKENDS), restart=True, owner=_OWNER),
+    P('db_cfg.host', 'db', ('Server', 'Server'), ('Adresse des MySQL-Servers.', 'Address of the MySQL server.'),
+      'host', restart=True, owner=_OWNER),
+    P('db_cfg.port', 'db', ('Port', 'Port'), ('TCP-Port des MySQL-Servers.', 'TCP port of the MySQL server.'),
+      'int', range=(1, 65535), restart=True, owner=_OWNER),
+    P('db_cfg.name', 'db', ('Datenbankname', 'Database name'), None, 'str', max_len=64, restart=True, owner=_OWNER),
+    P('db_cfg.user', 'db', ('Benutzer', 'User'), None, 'str', max_len=64, restart=True, owner=_OWNER),
+    P('db_cfg.password', 'db', ('Passwort', 'Password'), None, 'str', max_len=256, secret=True, restart=True,
+      owner=_OWNER),
+    P('db_maint_cfg.backup_on', 'db.maint', ('Nächtliche Sicherung', 'Nightly backup'),
+      ('Sichert die Datenbank jede Nacht.', 'Backs up the database every night.'), 'bool', owner='DEV-Core'),
+    P('db_maint_cfg.time', 'db.maint', ('Uhrzeit', 'Time'),
+      ('Uhrzeit des Nachtjobs (HH:MM).', 'Time of the nightly job (HH:MM).'), 'time', owner='DEV-Core'),
+    P('db_maint_cfg.backup_dir', 'db.maint', ('Sicherungsordner', 'Backup folder'),
+      ('Absoluter Pfad; leer = Ordner data/backup.', 'Absolute path; empty = folder data/backup.'),
+      'path', owner='DEV-Core'),
+    P('db_maint_cfg.keep_daily', 'db.maint', ('Tägliche Sicherungen behalten', 'Daily backups kept'), None,
+      'int', range=MAINT_LIMITS['keep_daily'], owner='DEV-Core'),
+    P('db_maint_cfg.keep_weekly', 'db.maint', ('Wöchentliche Sicherungen behalten', 'Weekly backups kept'), None,
+      'int', range=MAINT_LIMITS['keep_weekly'], owner='DEV-Core'),
+    P('db_maint_cfg.check_on', 'db.maint', ('Wöchentliche Prüfung', 'Weekly check'),
+      ('Prüft die Datenbank einmal je Woche.', 'Checks the database once a week.'), 'bool', owner='DEV-Core'),
+    P('db_maint_cfg.check_weekday', 'db.maint', ('Prüftag', 'Check day'), None,
+      'choice', choices=tuple(enumerate(_WEEKDAYS)), owner='DEV-Core'),
+    # read by the nightly job each night (DEV-DB, DB>CONFIG-3)
+    P('db_maint_cfg.conn_hist_keep_days', 'db.maint',
+      ('Verbindungsverlauf aufbewahren (Tage, 0 = immer)', 'Keep connection history (days, 0 = always)'),
+      ('Ältere Einträge im Verbindungsverlauf löscht der Nachtjob, 0 = nie löschen.',
+       'The nightly job deletes older entries of the connection history, 0 = never delete.'),
+      'int', range=MAINT_LIMITS['conn_hist_keep_days'], unit='d', owner='DEV-DB'),
+]

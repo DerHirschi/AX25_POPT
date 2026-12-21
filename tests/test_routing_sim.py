@@ -55,9 +55,10 @@ def make_engine(call, alias, links):
     eng.db.set_peers(peers)
     eng.sessions = []
 
-    def incoming(cir):
+    def incoming(cir, key=None):
         session = FakeSession()
         cir.session = session
+        cir.attach_pending = False
         eng.sessions.append(session)
     eng._new_incoming_session = incoming
     eng.send_nodes_ui = lambda peer, payload, to_peer=False: WIRE.append(
@@ -93,6 +94,7 @@ def pump(limit=5000):
                 dest.l3.rx_ui_broadcast(peer, data)
             continue
         target._handle(('rx', conn, pid, data))
+        target.dispatch_sessions()      # engine.core_task: L4 events to the sessions
     return count
 
 
@@ -206,7 +208,11 @@ class TestINP(RoutingSimBase):
         self.advance(15)
         self.assertIsNotNone(self.a.db.iscall('CCC')[1])
         conn_bc = self.b.db.find_peer('CCC').conn
+        conn_cb = self.c.db.find_peer('BBB').conn
         self.b._handle(('link_down', conn_bc))
+        # the L2 link is gone on both ends (C measures a new link every L3_RTT_FAST_TIME s;
+        # a frame on a link only B dropped would attach it again)
+        self.c._handle(('link_down', conn_cb))
         self.advance(12)
         node, peer, quality = self.a.db.iscall('CCC')
         self.assertTrue(peer is None or quality == 0)

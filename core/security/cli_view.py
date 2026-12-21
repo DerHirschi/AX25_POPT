@@ -106,7 +106,7 @@ def frame(blocks, footer: str = '', width: int = WIDTH) -> str:
     return '\r' + '\r'.join(out) + '\r'
 
 
-FOOTER = 'SEC BANS|CALLS|EV [n]|TRAFFIC   sysop: BAN|UNBAN|CALL   SEC ? = help'
+FOOTER = 'SEC BANS|CALLS|EV|TRAFFIC|RULES|WAITS|NOTICES  sysop: BAN|CALL|ACK  SEC ?'
 
 
 # ---------------------------------------------------------------------- views
@@ -250,6 +250,69 @@ def show_traffic(snap: dict, now=None) -> str:
     return frame(blocks)
 
 
+def show_notices(snap: dict, now=None) -> str:
+    """ Open and seen notices (C2), newest first. Text plain (the CLI has no string tables), ASCII only. """
+    now = now or time.time()
+    notices = [n for n in snap.get('notices') or [] if n.get('state') != 'done']
+    if not notices:
+        return '\r # No open notices\r'
+    cols = [('Id', 5, 'r'), ('State', 5, 'l'), ('Level', 5, 'l'), ('Last', 11, 'r'), ('n', 4, 'r'),
+            ('Area', 9, 'l'), ('Notice', 30, 'l')]
+    rows = [[str(n.get('id', '')), n.get('state', ''), n.get('severity', ''), fmt_time(n.get('last'), now),
+             str(n.get('count', 1)), n.get('area', ''),
+             (n.get('text') or n.get('kind', '')).encode('ascii', 'replace').decode('ascii')] for n in notices]
+    return frame([(f'Notices ({len(notices)})', table(cols, rows))], 'sysop: SEC ACK <id>|ALL  (seen)')
+
+
+def show_own_calls(snap: dict, now=None) -> str:
+    """ O1: own calls heard from foreign paths (measuring only). IPs are masked (radio). """
+    now = now or time.time()
+    oc = snap.get('own_call') or {}
+    if not oc.get('on'):
+        return '\r # Own call measuring is off (GUI: Security > Rules)\r'
+    counts = oc.get('counts') or {}
+    head = (f"Calls {oc.get('calls', 0)}  heard {counts.get('own_rx', 0)}  echo {counts.get('echo', 0)}  "
+            f"local {counts.get('local', 0)}  known {counts.get('known', 0)}  grace {counts.get('grace', 0)}")
+    cols = [('Call', 9, 'l'), ('Path', 24, 'l'), ('Kind', 7, 'l'), ('Level', 6, 'l'), ('n', 5, 'r'),
+            ('Last', 11, 'r')]
+    rows = [[e.get('call', ''), e.get('path', ''), e.get('kind', ''), e.get('level', ''),
+             str(e.get('n', 0)), fmt_time(e.get('last'), now)] for e in (oc.get('seen') or [])[:50]]
+    return frame([('Own calls (measuring)', [head]), (f'Foreign paths ({len(oc.get("seen") or [])})', table(cols, rows))],
+                 'measuring only - no notices yet')
+
+
+def show_waits(snap: dict) -> str:
+    """ Calls whose login waits after failed logins (login_guard, L25). """
+    waits = snap.get('login_waits') or []
+    if not waits:
+        return '\r # No login waits\r'
+    cols = [('Call', 9, 'l'), ('Service', 10, 'l'), ('Fails', 5, 'r'), ('Left', 8, 'r')]
+    rows = [[w.get('call', ''), w.get('service', ''), str(w.get('fails', 0)), fmt_duration(w.get('left', 0))]
+            for w in waits]
+    return frame([(f'Login waits ({len(waits)})', table(cols, rows))], 'sysop: SEC UNLOCK <call> [service]')
+
+
+def rule_limit(ent: dict) -> str:
+    if 'pps' in ent:
+        return f"{ent['pps']}/s over {ent['pps_window']} s"
+    return f"{ent.get('count')} in {ent.get('window')} s"
+
+
+def show_rules(cfg: dict) -> str:
+    """ Rules with mode and limit; one line more for each service with own values (A3). """
+    from core.security.rules import RULE_DEFS
+    rules = (cfg or {}).get('rules') or {}
+    cols = [('Rule', 18, 'l'), ('Service', 10, 'l'), ('Mode', 4, 'l'), ('Limit', 30, 'l')]
+    rows = []
+    for rule_id in RULE_DEFS:
+        ent = rules.get(rule_id) or {}
+        rows.append([rule_id, 'all', ent.get('mode', ''), rule_limit(ent)])
+        for service, own in sorted((ent.get('per_service') or {}).items()):
+            merged = dict(ent, **own)
+            rows.append(['', service, merged.get('mode', ''), rule_limit(merged)])
+    return frame([('Rules', table(cols, rows))], footer='Change: security window, tab Rules')
+
+
 HELP = (
     '\r'
     ' SEC                  overview (state, services, latest bans, alerts)\r'
@@ -257,10 +320,16 @@ HELP = (
     ' SEC CALLS            call block list\r'
     ' SEC EV [n]           last n events (default 20)\r'
     ' SEC TRAFFIC          traffic per service, top IPs\r'
+    ' SEC RULES            rules, with the own values per service\r'
+    ' SEC WAITS            calls that wait after failed logins\r'
+    ' SEC NOTICES          open notices (alerts, hints)\r'
+    ' SEC OWNCALL          own calls heard from foreign paths\r'
     ' Sysop (SYS login):\r'
     ' SEC BAN <ip|net> [min|P] [reason]   ban (P = permanent, no min = next step)\r'
     ' SEC BAN! ...         ban a protected address (partner, LAN)\r'
     ' SEC UNBAN <ip|net>   lift a ban\r'
     ' SEC CALL <call> I|R [port|*] [min]   block call (I = ignore, R = reject)\r'
     ' SEC CALL <call> - [port|*]          unblock call\r'
+    ' SEC UNLOCK <call> [service]         lift the login wait (all services)\r'
+    ' SEC ACK <id>|ALL                    mark notices as seen\r'
 )

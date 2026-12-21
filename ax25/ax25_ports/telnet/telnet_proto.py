@@ -32,14 +32,16 @@ SE = 240
 OPT_ECHO = 1
 OPT_SGA = 3
 
-MAX_SB_LEN = 512          # sub negotiation longer than this is dropped (garbage / attack)
-MAX_LINE_LEN = 1024       # longer input lines are cut and sent as one line
+MAX_SB_LEN = 512          # sub negotiation longer than this is dropped up to its IAC SE (garbage / attack)
+MAX_LINE_LEN = 1024       # longer input lines are split into pieces of this length (each one a line)
 
 _ST_DATA = 0
 _ST_IAC = 1
 _ST_OPT = 2
 _ST_SB = 3
 _ST_SB_IAC = 4
+_ST_SKIP = 5              # over-long sub negotiation: drop everything up to IAC SE
+_ST_SKIP_IAC = 6
 
 
 def iac_cmd(cmd: int, opt: int) -> bytes:
@@ -110,9 +112,16 @@ class TelnetDecoder:
                 if byte == IAC:
                     self._state = _ST_SB_IAC
                 elif self._sb_len > MAX_SB_LEN:
-                    self._state = _ST_DATA
-            else:   # _ST_SB_IAC
+                    # never hand the rest to the line editor: as login input every 1024 bytes
+                    # would count as a failed login and lock the client's IP (hardening)
+                    self._state = _ST_SKIP
+            elif state == _ST_SB_IAC:
                 self._state = _ST_DATA if byte == SE else _ST_SB
+            elif state == _ST_SKIP:
+                if byte == IAC:
+                    self._state = _ST_SKIP_IAC
+            else:   # _ST_SKIP_IAC
+                self._state = _ST_DATA if byte == SE else _ST_SKIP
         return bytes(out), bytes(answer)
 
     def _negotiate(self, cmd: int, opt: int) -> bytes:

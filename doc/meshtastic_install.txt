@@ -1,0 +1,78 @@
+══════════════════════════════════════════════════════════════════════════
+        PoPT – Optionales Paket „meshtastic“ für den Port-Typ MESHTASTIC
+══════════════════════════════════════════════════════════════════════════
+                  Stand: 20. Dezember 2026 (DEV-Meshtastic)
+
+Wozu?
+  Nur der Port-Typ MESHTASTIC braucht das Python-Paket „meshtastic“.
+  PoPT selbst und der Port-Typ MESHCORE laufen ohne. Das Paket steht unter
+  GPL-3.0; deshalb liefert PoPT es nicht mit, Sie installieren es bei
+  Bedarf selbst. Ohne Paket startet PoPT normal. Ein MESHTASTIC-Port meldet
+  dann beim Start eine Fehlerzeile mit dem passenden Befehl, und die
+  Port-Einstellungen zeigen denselben Hinweis.
+
+  Ohne Paket geht es auch: In den Port-Einstellungen unter „Mesh-Gerät“
+  den Treiber „PoPT (eingebaut, Test)“ wählen. Das ist PoPTs eigener Code
+  für das Meshtastic-Gerät, er braucht nichts zu installieren. Er ist neu;
+  läuft er mit Ihrem Gerät nicht, zurück auf „Python-Paket meshtastic“.
+
+Rechtliches
+  Meshtastic-Geräte im 868-MHz-Band (ISM) funken nicht als Amateurfunk.
+  Den Ham-Modus des Geräts nur auf Amateurfunkfrequenzen und mit eigener
+  Lizenz einschalten.
+
+
+1. Installation (PoPT im venv, wie vom Install-Skript angelegt)
+══════════════════════════════════════════════════════════════════════════
+
+  Im PoPT-Verzeichnis (dort liegt der Ordner „venv“):
+
+      venv/bin/python3 -m pip install -r requirements-meshtastic.txt
+
+  Danach PoPT neu starten. Fertig.
+
+  Der genaue Befehl für Ihre Installation steht auch in der Fehlerzeile des
+  Ports und in den Port-Einstellungen (er nennt den Python, mit dem PoPT
+  gerade läuft).
+
+
+2. Raspberry Pi OS (Bookworm und neuer)
+══════════════════════════════════════════════════════════════════════════
+
+  Wie Punkt 1. Systemweit mit „pip“ zu installieren lehnt Raspberry Pi OS
+  ab („externally-managed-environment“) – das ist richtig so, bitte nicht
+  mit --break-system-packages umgehen, sondern das venv von PoPT benutzen.
+  Die Installation lädt einige Pakete aus dem Internet (u. a. protobuf,
+  pypubsub) und dauert auf einem Pi 3 ein paar Minuten.
+
+  Für die serielle Verbindung (USB) muss der PoPT-Benutzer in der Gruppe
+  „dialout“ sein:
+
+      sudo usermod -aG dialout $USER      (danach neu anmelden)
+
+
+3. Ohne venv (PoPT mit System-Python gestartet)
+══════════════════════════════════════════════════════════════════════════
+
+      python3 -m pip install --user "meshtastic>=2.3"
+
+  Unter Windows in der Eingabeaufforderung:
+
+      py -m pip install "meshtastic>=2.3"
+
+
+4. Nach einem PoPT-Update
+══════════════════════════════════════════════════════════════════════════
+
+  Das Update-Skript legt das venv neu an. Danach den Befehl aus Punkt 1
+  noch einmal ausführen.
+
+
+5. Prüfen und Entfernen
+══════════════════════════════════════════════════════════════════════════
+
+  Prüfen:    venv/bin/python3 -c "import meshtastic; print('ok')"
+  Entfernen: venv/bin/python3 -m pip uninstall meshtastic
+
+  Ein MESHTASTIC-Port startet nach dem Entfernen nicht mehr (eine
+  Fehlerzeile), alles andere läuft weiter.

@@ -1,0 +1,217 @@
+"""
+Settings tab "Web" (PRIO 21, B-0155, KOORDINATION>GUI-75): Tk-free model.
+
+Fields, labels, help texts, ranges and units come from the central schema cfg/schema/web.py
+(DEV-Config); values and defaults from cfg/web_cfg.py. This module only turns the config into a
+form (strings and bools for the widgets) and back, with error list and hints.
+
+The whole section is local only (WEB>PRP-1): this tab is the only place that writes it.
+allow_plain (N51): off by default; switching it on for the System-Web needs a confirmation
+(needs_confirm) and shows a lasting warning (plain_warning).
+"""
+import copy
+import ipaddress
+import re
+
+from cfg.schema.web import ENTRIES, GROUPS
+from cfg.web_cfg import AREAS, LOOPBACK_HOST, MAX_ALLOWED_HOSTS, normalize_web_cfg
+
+LOOPBACK_NAMES = ('localhost',)
+_HOSTNAME = re.compile(r'^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}'
+                       r'[A-Za-z0-9])?)*$')
+_HOST_PORT = re.compile(r'^(?P<name>[^:\s]+)(:(?P<port>\d{1,5}))?$')
+
+
+def text_of(pair, lang: int) -> str:
+    """ (DE, EN) of the schema: DE for language index 0, else EN. """
+    return pair[0] if lang == 0 else pair[1]
+
+
+def fields(area: str) -> list:
+    """ Schema entries of one area in schema order; 'key' added (last part of the path). """
+    ret = []
+    for entry in ENTRIES:
+        if entry['group'] == f'web.{area}':
+            item = dict(entry)
+            item['key'] = entry['path'].rsplit('.', 1)[1]
+            ret.append(item)
+    return ret
+
+
+def area_title(area: str, lang: int) -> str:
+    return text_of(GROUPS[f'web.{area}'], lang)
+
+
+# ---------------------------------------------------------------------- cfg <-> form
+def _fmt(value, typ: str):
+    if typ == 'bool':
+        return bool(value)
+    if typ == 'list':
+        return ', '.join(value or [])
+    if typ == 'float':
+        value = float(value)
+        return str(int(value)) if value.is_integer() else str(value)
+    return str(value)
+
+
+def form_from_cfg(web_cfg: dict) -> dict:
+    """ {area: {key: str or bool}} for the widgets. """
+    cfg = normalize_web_cfg(web_cfg)
+    return {area: {f['key']: _fmt(cfg[area].get(f['key']), f['type']) for f in fields(area)} for area in AREAS}
+
+
+def is_loopback(host: str) -> bool:
+    host = (host or '').strip().lower()
+    if host in LOOPBACK_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def valid_host(host: str) -> bool:
+    host = (host or '').strip()
+    if not host:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return bool(_HOSTNAME.match(host))
+
+
+def parse_hosts(text: str):
+    """ 'a, b:8080 c' -> (['a', 'b:8080', 'c'], bad entries). """
+    good, bad = [], []
+    for item in re.split(r'[,\s]+', text or ''):
+        item = item.strip().lower()
+        if not item:
+            continue
+        match = _HOST_PORT.match(item)
+        if match and valid_host(match.group('name')) and (match.group('port') is None or
+                                                          1 <= int(match.group('port')) <= 65535):
+            if item not in good:
+                good.append(item)
+        else:
+            bad.append(item)
+    return good, bad
+
+
+def _parse(field: dict, value, label: str, errors: list):
+    """ One form value -> config value; None (and an error) if it does not fit. """
+    typ = field['type']
+    if typ == 'bool':
+        return bool(value)
+    text = str(value).strip()
+    if typ in ('int', 'float'):
+        try:
+            number = int(text) if typ == 'int' else float(text.replace(',', '.'))
+        except ValueError:
+            errors.append((field['path'], 'web_err_number', (label,)))
+            return None
+        lo, hi = field['range'] or (None, None)
+        if lo is not None and not lo <= number <= hi:
+            errors.append((field['path'], 'web_err_range', (label, _fmt(lo, typ), _fmt(hi, typ))))
+            return None
+        return number
+    if typ == 'host':
+        if not valid_host(text):
+            errors.append((field['path'], 'web_err_host', (label,)))
+            return None
+        return text
+    if typ == 'list':
+        hosts, bad = parse_hosts(text)
+        if bad:
+            errors.append((field['path'], 'web_err_hosts', (label, ', '.join(bad))))
+            return None
+        if len(hosts) > MAX_ALLOWED_HOSTS:
+            errors.append((field['path'], 'web_err_hosts_many', (label, MAX_ALLOWED_HOSTS)))
+            return None
+        return hosts
+    return text                                     # path, str
+
+
+def collect(web_cfg: dict, form: dict, lang: int = 1):
+    """ (new config, errors). Unknown keys of the old config are kept. errors: (path, string key, args). """
+    new = copy.deepcopy(normalize_web_cfg(web_cfg))
+    errors = []
+    for area in AREAS:
+        values = form.get(area, {})
+        for field in fields(area):
+            if field['key'] not in values:
+                continue
+            value = _parse(field, values[field['key']], f"{area_title(area, lang)}: {text_of(field['label'], lang)}",
+                           errors)
+            if value is not None:
+                new[area][field['key']] = value
+        if bool(new[area].get('tls_cert')) != bool(new[area].get('tls_key')):
+            errors.append((f'web.{area}.tls_key', 'web_err_tls_pair', (area_title(area, lang),)))
+    return normalize_web_cfg(new), errors
+
+
+def has_changes(web_cfg: dict, form: dict) -> bool:
+    new, errors = collect(web_cfg, form)
+    return bool(errors) or new != normalize_web_cfg(web_cfg)
+
+
+# ---------------------------------------------------------------------- allow_plain / hints
+def needs_confirm(area: str, was_on: bool, now_on: bool) -> bool:
+    """ Switching allow_plain on for the System-Web asks first (N51). """
+    return area == 'sys' and now_on and not was_on
+
+
+def plain_warning(area: str, form_area: dict, lang: int):
+    """ Lasting warning next to the switch while allow_plain is on: (tag, text) or None. """
+    if not form_area.get('allow_plain'):
+        return None
+    help_txt = next(f['help'] for f in fields(area) if f['key'] == 'allow_plain')
+    return ('down' if area == 'sys' else 'wait'), text_of(help_txt, lang)
+
+
+def start_hint(form_area: dict):
+    """ (tag, string key) about whether the listener can start as entered, or None. Mirrors the rule of
+    cfg/web_cfg.py (outside loopback only with TLS or allow_plain); the real check stays with DEV-Web. """
+    if not form_area.get('enabled'):
+        return None
+    host = str(form_area.get('host', '')).strip() or LOOPBACK_HOST
+    tls = bool(str(form_area.get('tls_cert', '')).strip()) and bool(str(form_area.get('tls_key', '')).strip())
+    if is_loopback(host):
+        return 'up', 'web_hint_local'
+    if tls:
+        return 'up', 'web_hint_tls'
+    if form_area.get('allow_plain'):
+        return 'wait', 'web_hint_plain'
+    return 'down', 'web_hint_needs_tls'
+
+
+# ---------------------------------------------------------------------- running state (KOORDINATION>WEB-7)
+def sys_available() -> bool:
+    """ False while the System-Web (W4) is not built: its switch is greyed out with a note. """
+    try:
+        from web.service import SYS_AVAILABLE
+    except ImportError:
+        return False
+    return bool(SYS_AVAILABLE)
+
+
+def run_state(area_status, enabled: bool):
+    """ What the web server really does with one area: (tag, string key, argument) or None.
+    area_status: one entry of web.service status() (None: the core has not started the web). """
+    if area_status is None:
+        return ('wait', 'web_run_noservice', '') if enabled else None
+    if area_status.get('running'):
+        address = area_status.get('address') or ('', '')
+        host, port = address[0], address[1]
+        return 'up', 'web_run_on', f'[{host}]:{port}' if ':' in str(host) else f'{host}:{port}'
+    problem = area_status.get('problem')
+    if problem in (None, '', 'off'):
+        return None
+    return 'down', 'web_run_problem', str(problem)
+
+
+def plain_on_net(web_cfg: dict) -> list:
+    """ Areas that listen outside loopback without TLS because allow_plain is on (warning on save). """
+    cfg = normalize_web_cfg(web_cfg)
+    form = form_from_cfg(cfg)
+    return [area for area in AREAS if start_hint(form[area]) == ('wait', 'web_hint_plain')]

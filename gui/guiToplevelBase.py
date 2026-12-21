@@ -4,6 +4,8 @@
     set_popt_icon()   window icon with the platform fallback (favicon.ico -> popt.png)
     apply_theme_background()  tk root/Toplevel background in the colour of the ttk theme (GUI-64)
     theme_mpl_toolbar()       matplotlib toolbar (tk widgets) in the theme colours, icons recoloured
+    theme_tk_widgets()        plain tk bars of older windows in the theme colours (GUI-66)
+    theme_scrolled_text()     ScrolledText: frame in the theme colour, ttk scroll bar (GUI-66)
     theme_mismatches()        tk containers of a window that do not match the theme (tests, smoke)
     close_toplevel()  close a window through whatever close method it offers
     PoPTToplevel      optional base class for new/simple windows: title, size and
@@ -36,7 +38,12 @@ def set_popt_icon(win):
         win.iconbitmap("favicon.ico")
     except tk.TclError:
         try:
-            win.iconphoto(False, tk.PhotoImage(file='popt.png'))
+            # PRIO 33: the cached 64 px logo - was popt.png (1024 px, 2.4 MB) decoded anew for every window
+            from gui.popt_logo import logo_image, ICON_SIZE
+            icon = logo_image(win, ICON_SIZE)
+            if icon is None:
+                raise OSError('no logo file')           # the warning below, as before
+            win.iconphoto(False, icon)
         except Exception as ex:
             logger.warning(f"Window icon: {ex}")
 
@@ -71,6 +78,37 @@ def apply_theme_background(root) -> str:
     return bg
 
 
+def _is_default(widget, option: str) -> bool:
+    """True if the option still has Tk's default value (nobody chose a colour for it)."""
+    try:
+        cfg = widget.configure(option)
+        return widget.winfo_rgb(str(cfg[4])) == widget.winfo_rgb(str(cfg[3]))
+    except (tk.TclError, TypeError, IndexError, ValueError):
+        return False
+
+
+def _theme_one(widget, bg: str, fg: str) -> None:
+    """Theme colours for one tk widget, only the options it has. A colour the window chose itself (e.g. a red
+    status label) stays: only default colours are replaced (review R17)."""
+    opts = widget.keys()
+    colours = {}
+    if _is_default(widget, 'background'):
+        colours['background'] = bg
+        for name in ('activebackground', 'highlightbackground', 'selectcolor'):
+            if name in opts:
+                colours[name] = bg
+    if fg and 'foreground' in opts and _is_default(widget, 'foreground'):
+        colours['foreground'] = fg
+        if 'activeforeground' in opts:
+            colours['activeforeground'] = fg
+    if colours:
+        widget.configure(**colours)
+
+
+def _theme_fg(widget) -> str:
+    return str(ttk.Style(widget).lookup('TLabel', 'foreground') or '')
+
+
 def theme_mpl_toolbar(toolbar) -> None:
     """Matplotlib's NavigationToolbar2Tk is built from tk widgets: give them the theme colours (GUI-64) and let
     matplotlib recolour its icons for the new background. Never raises."""
@@ -78,27 +116,72 @@ def theme_mpl_toolbar(toolbar) -> None:
     if not bg:
         return
     try:
-        fg = str(ttk.Style(toolbar).lookup('TLabel', 'foreground') or '')
+        fg = _theme_fg(toolbar)
         toolbar.configure(background=bg)
         for child in toolbar.winfo_children():
-            opts = child.keys()
-            colours = {'background': bg}
-            if fg and 'foreground' in opts:
-                colours['foreground'] = fg
-            if 'activebackground' in opts:
-                colours['activebackground'] = bg
-            if 'highlightbackground' in opts:
-                colours['highlightbackground'] = bg
-            if 'selectcolor' in opts:
-                colours['selectcolor'] = bg
             if child.winfo_class() == 'Frame' and not child.winfo_children():
                 child.popt_separator = True     # matplotlib's spacer line keeps its own colour
                 continue
-            child.configure(**colours)
+            _theme_one(child, bg, fg)
             if hasattr(toolbar, '_set_image_for_button') and getattr(child, '_image_file', None):
                 toolbar._set_image_for_button(child)
     except (tk.TclError, AttributeError, ValueError) as ex:
         logger.debug(f"theme_mpl_toolbar: {ex}")
+
+
+THEMED_TK = ('Frame', 'Label', 'Button', 'Checkbutton', 'Radiobutton', 'Menubutton', 'Labelframe')
+
+
+def theme_tk_widgets(container) -> None:
+    """GUI-66: plain tk bars (frames with tk buttons, labels, check buttons, option menus) of older windows in the
+    theme colours, the container and everything below it. Canvas, Text, Entry and ttk widgets stay as they are.
+    Never raises."""
+    bg = theme_bg(container)
+    if not bg:
+        return
+    try:
+        fg = _theme_fg(container)
+    except tk.TclError:
+        fg = ''
+
+    def walk(w):
+        try:
+            if w.winfo_class() in THEMED_TK:
+                _theme_one(w, bg, fg)
+            for child in w.winfo_children():
+                walk(child)
+        except (tk.TclError, AttributeError, ValueError) as ex:
+            logger.debug(f"theme_tk_widgets: {ex}")
+    walk(container)
+
+
+def theme_scrolled_text(text) -> None:
+    """tkinter.scrolledtext.ScrolledText packs a tk.Frame and a tk.Scrollbar (light under awdark): frame in the
+    theme colour, the scroll bar replaced by a ttk.Scrollbar. Never raises."""
+    try:
+        frame, old = text.frame, text.vbar
+        bg = theme_bg(text)
+        if bg:
+            frame.configure(background=bg)
+        bar = ttk.Scrollbar(frame, orient='vertical', command=text.yview)
+        old.pack_forget()
+        bar.pack(side='right', fill='y', before=text._w)     # str(ScrolledText) is the frame's path
+        text.configure(yscrollcommand=bar.set)
+        old.destroy()
+        text.vbar = bar
+    except (tk.TclError, AttributeError) as ex:
+        logger.debug(f"theme_scrolled_text: {ex}")
+
+
+def option_pixels(widget, option: str) -> int:
+    """ A screen distance option (highlightthickness, borderwidth, pady, ...) in pixels.
+    GUI-80: on older Tk (Debian 12, Pi OS) cget() returns a Tcl_Obj there, and int() of it raises a TypeError;
+    winfo_pixels also takes '2p' / '0.5c'. Unreadable values count as 0. """
+    try:
+        value = widget.cget(option)
+        return int(widget.winfo_pixels(str(value))) if str(value).strip() else 0
+    except (tk.TclError, TypeError, ValueError):
+        return 0
 
 
 def theme_mismatches(win) -> list:
@@ -122,7 +205,7 @@ def theme_mismatches(win) -> list:
         cls = w.winfo_class()
         opts = w.keys()
         own = str(w.cget('background')) if cls in THEMED_CONTAINERS else ''
-        ht = int(w.cget('highlightthickness') or 0) if 'highlightthickness' in opts else 0
+        ht = option_pixels(w, 'highlightthickness') if 'highlightthickness' in opts else 0
         hl_bg = str(w.cget('highlightbackground')) if ht and 'highlightbackground' in opts else ''
         if getattr(w, 'popt_separator', False):
             return

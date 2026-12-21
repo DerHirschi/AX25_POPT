@@ -144,7 +144,7 @@ class CliCmdStatistics(CliModulBase):
         ports = self._popt_handler.port_manager.ax25_ports
 
         out = '\r'
-        out += f" Port-{self._getTabStr_CLI('statistic')} (RX) – {hours} {self._getTabStr_CLI('hours')}\r"
+        out += f" Port-{self._getTabStr_CLI('statistic')} (RX) - {hours} {self._getTabStr_CLI('hours')}\r"
         out += "─" * 79 + "\r"
         out += "Port     Frames I-Frames UI-Frames  Payload   Header  REJ  Load%  Load%(10m)\r"
         out += "------- ------- -------- --------- -------- -------- ---- ------ ----------\r"
@@ -179,13 +179,13 @@ class CliCmdStatistics(CliModulBase):
             return out + '\r\r'
 
         out += "\r\r" + "═" * 79 + "\r"
-        out += f" {self._getTabStr_CLI('history')} (Bytes/h, RX) – {hours} {self._getTabStr_CLI('hours')}\r"
+        out += f" {self._getTabStr_CLI('history')} (Bytes/h, RX) - {hours} {self._getTabStr_CLI('hours')}\r"
         out += "═" * 79 + "\r\r"
         width = max(len(v) for v in per_port.values())
         all_ports = [sum(vals[i] for vals in per_port.values() if i < len(vals)) for i in range(width)]
         out += generate_ascii_graph(
             [{'total': v} for v in all_ports],
-            f"{self._getTabStr_CLI('history')} (Bytes/h) (all Ports) – {hours}h",
+            f"{self._getTabStr_CLI('history')} (Bytes/h) (all Ports) - {hours}h",
             datasets={'total': '█'}, chart_type='bar', graph_height=10,
             graph_width=min(width, 78), bar_mode=True, expand=True) + "\r\r"
         for port_id in active:
@@ -195,7 +195,7 @@ class CliCmdStatistics(CliModulBase):
             port_name = str(ports[port_id].portname)
             out += generate_ascii_graph(
                 [{f"P{port_id}": v} for v in values],
-                f"Port {port_id} – {port_name} – Bytes/h – {hours}h",
+                f"Port {port_id} - {port_name} - Bytes/h - {hours}h",
                 datasets={f"P{port_id}": '█'}, chart_type='bar', graph_height=8,
                 graph_width=min(len(values), 78), bar_mode=True, expand=True) + "\r\r"
         return out + '\r\r'
@@ -400,7 +400,11 @@ class CliCmdStatistics(CliModulBase):
         if not hasattr(mh, 'get_conn_hist'):
             return "\r # Error: Connection history not available !\r\r"
 
-        conn_hist = mh.get_conn_hist()
+        # Autosave V2: memory holds only the newest entries, the period comes from the database
+        if hasattr(mh, 'get_conn_hist_since'):
+            conn_hist = mh.get_conn_hist_since(start_date)
+        else:
+            conn_hist = mh.get_conn_hist()
 
         # Datenstruktur für die Statistik: days[date_obj][hour_int] = count
         days = defaultdict(lambda: defaultdict(int))

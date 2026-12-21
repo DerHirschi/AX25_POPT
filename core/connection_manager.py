@@ -1,7 +1,8 @@
 from datetime import datetime
 
 from UserDB.UserDBmain import USER_DB
-from cfg.constant import CLI_TYP_DIGI, CLI_TYP_PIPE, CLI_TYP_TASK_FWD, CLI_TYP_BOX, SERVICE_CH_START
+from cfg.constant import CLI_TYP_DIGI, CLI_TYP_PIPE, CLI_TYP_TASK_FWD, CLI_TYP_BOX, SERVICE_CH_START, \
+    CLI_TYP_CONVERSE
 from cfg.default_config import getNew_ConnHistory_struc
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook
@@ -127,6 +128,12 @@ class ConnectionManager:
 
         # Bestimme Bildtyp
         image_typ = CLI_TYP_DIGI if CLI_TYP_DIGI in conn_typ else conn_typ
+        # GUI-91: own history icons for Converse (CLI and host link 'Task: CONV') and for NET/ROM L4 / local
+        # links (objects with a circuit); only image_typ changes, the 'typ' column stays
+        if conn_typ in (CLI_TYP_CONVERSE, 'Task: CONV'):
+            image_typ = CLI_TYP_CONVERSE
+        elif hasattr(conn, 'circuit') and conn_typ not in (CLI_TYP_BOX, CLI_TYP_TASK_FWD, CLI_TYP_PIPE):
+            image_typ = 'LINK'
         image_typ += '-DISCO' if disco else '-CONN'
         image_typ += '-INTER' if inter_connect else '-IN' if conn.is_incoming_conn else '-OUT'
 
@@ -208,6 +215,12 @@ class ConnectionManager:
                                 stat_cfg_fallback='',   # station config to borrow (routing digi)
                                 ):
         """ Handels New Outgoing Connections for CLI and LINKS """
+        # Telnet guest (call not proven, KOORDINATION>CLI-55 (A)): never on air under the claimed
+        # call. Second line below the CLI rule (is_unproven_guest), also behind a local link.
+        from UserDB.rights_manager import fixed_rights_level
+        if link_conn is not None and fixed_rights_level(link_conn):
+            logger.warning(f'Outgoing connection for unproven guest {own_call} refused')
+            return False, 'Error: Not allowed'
         # Incoming Parameter Check
         if axip_add is None:
             axip_add = USER_DB.get_AXIP(dest_call)
@@ -353,9 +366,9 @@ class ConnectionManager:
                     ch_index=connection.ch_index
                 )
                 if 0 < connection.ch_index < SERVICE_CH_START:
-                    SOUND.new_conn_sound()
+                    self._sound().new_conn_sound()
                     speech = ' '.join(connection.to_call_str.replace('-', ' '))
-                    SOUND.sprech(speech)
+                    self._sound().sprech(speech, wait=False)
 
             self._gui.ch_status_update()
             self._gui.conn_btn_update()

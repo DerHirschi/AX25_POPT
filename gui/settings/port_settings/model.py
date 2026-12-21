@@ -16,7 +16,11 @@ import time
 
 from ax25.ax25_ports.telnet.config import FIXED_PORT_PARAMS, TELNET_LIMITS, DEFAULT_BIND, DEFAULT_TCP_PORT, \
     PORT_TYPE as TELNET_TYPE, normalize_telnet_cfg, validate_telnet_cfg
+from ax25.ax25_ports.tnc_emu.config import PORT_TYPE as TNC2EMU_TYPE
+from gui.settings.port_settings import tnc2emu_model
 from cfg.constant import KISSDEVICES, MULTI_CH_TNC_DEV, CLI_TYP_NODE
+from gui.settings.port_settings import mesh_model
+from gui.settings.port_settings import direwolf_model
 
 MASTER_PREFIX = 'Multiport(Master-Port): '
 SLAVE_PREFIX = 'Multiport(Slave): '
@@ -31,6 +35,10 @@ KIND_BY_TYPE = {
     'TNC-EMU-TCP-SRV': 'tnc_emu',
     'TNC-EMU-TCP-CL': 'tnc_emu',
     TELNET_TYPE: 'telnet',
+    **mesh_model.KIND_BY_TYPE,
+    direwolf_model.TYPE_CHOICE: direwolf_model.KIND,
+    TNC2EMU_TYPE: 'tnc2emu',
+    'INTERN': 'intern',
 }
 
 # kind -> field groups / single fields shown in the tab
@@ -45,6 +53,10 @@ GROUPS = {
     'master':  {'conn', 'kiss', 'ax25', 'stations', 'colors'},
     'slave':   {'conn', 'kiss', 'ax25', 'stations', 'colors'},
     'telnet':  {'conn', 'param2', 'telnet', 'colors'},
+    **{kind: mesh_model.GROUPS for kind in mesh_model.KINDS},
+    direwolf_model.KIND: direwolf_model.GROUPS,
+    'tnc2emu': {'tnc2emu', 'stations', 'colors'},       # own field groups: tnc2emu_views.py
+    'intern':  {'conn', 'ax25', 'stations', 'colors'},  # param1 = the other port of the pair (T11)
     'none':    {'ax25', 'stations', 'colors'},
 }
 
@@ -54,8 +66,11 @@ PARAM_LABELS = {
     'axip':    ('address', 'pset_udp_port'),
     'serial':  ('pset_serial_dev', 'pset_serial_baud'),
     'kernel':  ('pset_interface', ''),
+    'intern':  ('t2e_intern_peer', ''),
     'tnc_emu': ('address', 'pset_tcp_port'),
     'telnet':  ('tn_bind', 'pset_tcp_port'),
+    **{kind: mesh_model.PARAM_LABELS for kind in mesh_model.KINDS},
+    direwolf_model.KIND: direwolf_model.PARAM_LABELS,
 }
 
 PACLEN_RANGE = (30, 256)
@@ -83,6 +98,8 @@ def parse_multiport(choice: str):
 
 def type_choices(device_types, master_ids=(), slave_master_id: int = -1) -> list:
     choices = list(device_types)
+    if 'KISSTCP' in choices:     # Direwolf-Port = KISSTCP + managed program, right after KISSTCP
+        choices.insert(choices.index('KISSTCP') + 1, direwolf_model.TYPE_CHOICE)
     choices += [master_choice(port_id) for port_id in master_ids]
     if slave_master_id is not None and slave_master_id >= 0:
         choices.append(slave_choice(slave_master_id))
@@ -93,6 +110,8 @@ def initial_choice(cfg: dict) -> str:
     master = cfg.get('parm_kiss_multi_master', -1)
     if master is not None and master >= 0:
         return slave_choice(master)
+    if direwolf_model.is_direwolf_cfg(cfg):
+        return direwolf_model.TYPE_CHOICE
     return cfg.get('parm_PortTyp', '') or ''
 
 
@@ -105,7 +124,7 @@ def kind_of(choice: str) -> str:
 
 
 def kiss_button_enabled(choice: str) -> bool:
-    return choice in KISSDEVICES or choice in MULTI_CH_TNC_DEV or kind_of(choice) in ('master', 'slave')
+    return choice in KISSDEVICES or choice == direwolf_model.TYPE_CHOICE or choice in MULTI_CH_TNC_DEV or kind_of(choice) in ('master', 'slave')
 
 
 def groups_of(choice: str) -> set:
@@ -133,8 +152,15 @@ def connection_values(kind: str, cfg: dict, platform: str = 'linux'):
         return host or serial_default(platform), port_str
     if kind == 'kernel':
         return host or 'ax0', port_str
+    if kind == 'intern':
+        peer = cfg.get('parm_intern_peer', -1)
+        return (str(peer) if isinstance(peer, int) and peer >= 0 else ''), ''
     if kind == 'telnet':
         return host or DEFAULT_BIND, str(port or DEFAULT_TCP_PORT)
+    if kind in mesh_model.KINDS:
+        return mesh_model.connection_values(cfg, kind)
+    if kind == direwolf_model.KIND:
+        return direwolf_model.connection_values(cfg)
     return None, None
 
 
@@ -170,6 +196,9 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         stations=[call for call in station_keys if call in cfg.get('parm_StationCalls', [])],
         station_list=bool(station_list),
         telnet=telnet_form(cfg.get('parm_telnet', {})),
+        mesh=mesh_model.mesh_form_of(cfg),
+        direwolf=direwolf_model.dw_form_of(cfg),
+        tnc2emu=tnc2emu_model.tnc2emu_form(cfg.get('parm_tnc2emu', {})),
     )
 
 
@@ -278,6 +307,12 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
     if form.get('station_list', True):
         checked = set(form.get('stations', []))
         new['parm_StationCalls'] = [call for call in station_keys if call in checked]
+        # calls put on this port meanwhile by another tab of the same window (TNC2-EMU creates its stations
+        # on the radio port): this tab did not show them, so the user cannot have unchecked them
+        live = (port_cfg_of(cfg.get('parm_PortNr', -1)) or {}) if port_cfg_of else {}
+        known = set(station_keys) | set(cfg.get('parm_StationCalls', []))
+        new['parm_StationCalls'] += [call for call in live.get('parm_StationCalls', [])
+                                     if call not in known and call not in new['parm_StationCalls']]
     else:
         new['parm_StationCalls'] = []
 
@@ -295,6 +330,26 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         new['parm_telnet'] = telnet_cfg
         new.update(FIXED_PORT_PARAMS)
         new['parm_StationCalls'] = [telnet_cfg['station']] if telnet_cfg['station'] else []
+    if kind in mesh_model.KINDS:
+        mesh_model.apply_to_cfg(new, form, errors, kind)
+    if kind == direwolf_model.KIND:
+        direwolf_model.apply_to_cfg(new, form, errors)
+    elif 'parm_ext_instance' in new or 'parm_ext_instance' in cfg:
+        direwolf_model.leave(new)
+    if kind == 'intern':
+        # T11: param1 = port number of the other side of the pair; no address, no KISS
+        peer = _int(param1)
+        if peer is None or peer < 0 or peer == cfg.get('parm_PortNr', -1):
+            errors.append(('param1', 't2e_intern_err_peer', ()))
+        new['parm_intern_peer'] = peer if peer is not None else -1
+        new['parm_PortParm'] = ('', 0)
+        new['parm_kiss_is_on'] = False
+    if kind == 'tnc2emu':
+        tnc_cfg, tnc_errors = tnc2emu_model.collect(form.get('tnc2emu', {}), own_id=cfg.get('parm_PortNr', -1))
+        errors += tnc_errors
+        new['parm_tnc2emu'] = tnc_cfg
+        new['parm_PortParm'] = ('', 0)
+        new['parm_kiss_is_on'] = False
     return new, errors
 
 

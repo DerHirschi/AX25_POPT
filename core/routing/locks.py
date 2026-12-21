@@ -53,6 +53,13 @@ class LockSeen:
             self._seen = dict(list(self._seen.items())[-SEEN_MAX:])
         return dict(self._seen)
 
+    def peek(self, keys) -> dict:
+        """Like observe() but changes nothing (readers other than the worker, e.g. the CLI under
+        db.lock): a lock the worker has not seen yet counts as new (now)."""
+        now = self._clock()
+        seen = dict(self._seen)
+        return {key: seen[key] if key in seen else (None if self.first else now) for key in keys}
+
 
 def _key(entry: dict) -> tuple:
     return (entry['kind'], entry['source'], entry['link'], entry['other'], entry['dest'], entry['via'])
@@ -82,6 +89,10 @@ def collect(peers, check=None, db=None) -> list:
             out.append(_entry(TRANSIT, SRC_AUTO, call, ALL, both=True))
         for other in sorted(get(peer, 'no_export_via', ()) or ()):
             out.append(_entry(EXPORT, SRC_LINK_CFG, call, other))
+        if get(peer, 'export_self_only', False):
+            out.append(_entry(EXPORT, SRC_LINK_CFG, ALL, call, self_only=True))
+        if get(peer, 'transit_self_only', False):
+            out.append(_entry(TRANSIT, SRC_LINK_CFG, call, ALL, both=True, self_only=True))
         for other in sorted(get(peer, 'no_transit_with', ()) or ()):
             out.append(_entry(TRANSIT, SRC_LINK_CFG, call, other, both=True))
     manual = set()
@@ -118,7 +129,9 @@ def summarize(entries: list) -> dict:
                                            routes=0, penalties=0, codes=''))
 
     for e in entries:
-        if e['kind'] == EXPORT:
+        if e['kind'] == EXPORT and e.get('self_only'):
+            link(e['other'])['export_out'] = True      # only the neighbour itself goes out
+        elif e['kind'] == EXPORT:
             link(e['link'])['export_in'] = True
             if e['both']:
                 link(e['link'])['export_out'] = True
@@ -159,11 +172,13 @@ def codes(item: dict) -> str:
     return ' '.join(parts)
 
 
-def build(peers, check=None, db=None, seen: LockSeen = None) -> dict:
-    """Snapshot part 'locks': {entries, links, dests, started}."""
+def build(peers, check=None, db=None, seen: LockSeen = None, observe: bool = True) -> dict:
+    """Snapshot part 'locks': {entries, links, dests, started}. observe=False: read the
+    first-seen times only (any reader under db.lock; the worker keeps them up to date)."""
     entries = collect(peers, check, db)
     if seen is not None:
-        times = seen.observe(_key(e) for e in entries)
+        keys = [_key(e) for e in entries]
+        times = seen.observe(keys) if observe else seen.peek(keys)
         for e in entries:
             if e['since'] is None:
                 e['since'] = times.get(_key(e))
@@ -182,3 +197,14 @@ def for_link(locks: dict, call: str) -> list:
 
 def for_dest(locks: dict, dest: str) -> list:
     return [e for e in (locks or {}).get('entries', []) if e['dest'] == dest]
+
+
+def for_call(locks: dict, call: str, is_link: bool = None) -> list:
+    """Entries that concern `call` as a link or as a destination (CLI ROUTING LOCKS <call>).
+    The '*' locks of other links concern only a link (is_link None: a link with own locks)."""
+    if is_link is None:
+        is_link = call in (locks or {}).get('links', {})
+    as_link = for_link(locks, call) if is_link else \
+        [e for e in (locks or {}).get('entries', []) if call in (e['link'], e['other'], e['via'])]
+    picked = {id(e) for e in for_dest(locks, call)} | {id(e) for e in as_link}
+    return [e for e in (locks or {}).get('entries', []) if id(e) in picked]

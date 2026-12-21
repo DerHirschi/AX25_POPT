@@ -619,3 +619,68 @@ def show_flaps(rows: list, hours: int, rest: int = 0) -> str:
     if rest:
         lines.append(f'+ {rest} flap(s) of other nodes')
     return '\r'.join(lines) + '\r'
+
+
+# ---- ROUTING LOCKS (PRIO 10: export/transit/route locks, same data as the GUI) -------
+LOCK_MARKS = ('Marks: E< gets not all nodes, E> its nodes held back, T transit lock,',
+              '       Rn blocked ways, Pn ways on probation')
+
+
+def _lock_time(ts, now: float) -> str:
+    """'start' (lock older than PoPT), HH:MM today, else DD.MM. HH:MM."""
+    if ts is None:
+        return 'start'
+    if not ts:
+        return ''
+    local = time.localtime(ts)
+    if time.localtime(now)[:3] == local[:3]:
+        return time.strftime('%H:%M', local)
+    return time.strftime('%d.%m. %H:%M', local)
+
+
+def _lock_text(e: dict) -> str:
+    kind = e['kind']
+    if kind == 'export' and e.get('self_only'):
+        return f"{e['other']} exports only itself"
+    if kind == 'export':
+        text = f"{e['link']} gets none via {e['other']}"
+        return text + (' (both ways)' if e.get('both') else '')
+    if kind == 'transit' and e.get('self_only'):
+        return f"{e['link']} only own traffic"
+    if kind == 'transit':
+        return f"{e['link']} <> {e['other']}"
+    if kind == 'penalty':
+        return f"{e['dest']} via {e['via']} x{e.get('factor', 0)}"
+    return f"{e['dest']} via {e['via']}"
+
+
+def show_locks(locks: dict, call: str = '', now: float = None, is_link: bool = None) -> str:
+    """ROUTING LOCKS [call]: per link and destination the short marks, then every lock with
+    source and time (core/routing/locks.py). call: only the locks that concern this station
+    (is_link: call is a configured link, so the '*' locks of auto links concern it too)."""
+    from core.routing.locks import for_call
+    now = time.time() if now is None else now
+    locks = locks or {}
+    call = norm_call(call) if call else ''
+    entries = for_call(locks, call, is_link) if call else list(locks.get('entries', []))
+    if not entries:
+        return f'No locks for {call}.\r' if call else 'No locks.\r'
+    links = {k: v for k, v in locks.get('links', {}).items() if v.get('codes') and (not call or k == call)}
+    dests = {k: v for k, v in locks.get('dests', {}).items() if v.get('codes') and (not call or k == call)}
+    lines = list(LOCK_MARKS)
+    if links:
+        lines.append('Link       Marks')
+        lines += [f'{k:<10} {v["codes"]}' for k, v in sorted(links.items())]
+    if dests:
+        lines.append('Destination Marks      Via')
+        lines += [f'{k:<11} {v["codes"]:<10} {" ".join(v.get("vias", []))}' for k, v in sorted(dests.items())]
+    lines.append('Kind     Source    Lock                            Since        Until')
+    for e in entries:
+        until = ''
+        if e['source'] == 'check' and e.get('until'):
+            until = _lock_time(e['until'], now)
+            if e.get('level'):
+                until += f" ({2 ** int(e['level'])}x)"
+        lines.append(f"{e['kind']:<8} {e['source']:<9} {_lock_text(e):<31} "
+                     f"{_lock_time(e.get('since'), now):<12} {until}".rstrip())
+    return '\r'.join(lines) + '\r'

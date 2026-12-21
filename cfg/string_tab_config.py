@@ -56,6 +56,11 @@ _DE_EN = {
     'cfg_import_done': ('Import abgeschlossen. Sicherung: {}', 'Import done. Backup: {}'),
     'cfg_restart_hint': ('Stationen, Ports oder Netz geändert: Bitte PoPT neu starten.',
                          'Stations, ports or network changed: please restart PoPT.'),
+    # pipe finding M10: local fields (files, devices, programs, network endpoints) are never imported
+    'cfg_import_kept_local': ('Nicht übernommen, die lokalen Werte bleiben (Dateien, Geräte, Programme, '
+                              'Netzadressen), bitte vor Ort prüfen: {}',
+                              'Not taken, the local values stay (files, devices, programs, network addresses), '
+                              'please check locally: {}'),
     # ------------------------------------------------------------ errors
     'cfg_err_no_section': ('Kein Bereich gewählt.', 'No section chosen.'),
     'cfg_err_no_file': ('Keine Datei gewählt.', 'No file chosen.'),
@@ -76,8 +81,12 @@ _DE_EN = {
     'cfg_sec_security': ('Sicherheit', 'Security'),
     'cfg_sec_rights': ('Rechte/PRP', 'Rights/PRP'),
     'cfg_sec_gpio': ('GPIO/1-Wire', 'GPIO/1-Wire'),
+    'cfg_sec_extproc': ('Externe Programme (Direwolf)', 'External programs (Direwolf)'),
     'cfg_sec_gui': ('Oberfläche', 'User interface'),
     'cfg_sec_general': ('Allgemein', 'General'),
+    'cfg_sec_database': ('Datenbank', 'Database'),
+    'cfg_sec_web': ('Web-Oberfläche', 'Web interface'),
+    'cfg_sec_notify': ('Benachrichtigungen', 'Notifications'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -222,6 +231,24 @@ _TR_CONFIG = {
                            'Незбережені зміни в інших вкладках буде втрачено. Продовжити?',
                            'Se aplicarán estas secciones:\n{}\n\nAntes se copian todos los archivos de configuración. '
                            'Los cambios sin guardar en las otras pestañas se pierden. ¿Continuar?'),
+    'cfg_import_kept_local': ('Niet overgenomen, de lokale waarden blijven (bestanden, apparaten, programma’s, '
+                              'netwerkadressen), controleer ter plaatse: {}',
+                              'Non repris, les valeurs locales restent (fichiers, périphériques, programmes, '
+                              'adresses réseau), veuillez vérifier sur place : {}',
+                              'Nepřevzato, zůstávají místní hodnoty (soubory, zařízení, programy, síťové adresy), '
+                              'zkontrolujte prosím na místě: {}',
+                              'Nie przejęto, zostają wartości lokalne (pliki, urządzenia, programy, adresy sieciowe), '
+                              'sprawdź na miejscu: {}',
+                              'Não importado, ficam os valores locais (ficheiros, dispositivos, programas, '
+                              'endereços de rede), verifique no local: {}',
+                              'Non importato, restano i valori locali (file, dispositivi, programmi, indirizzi di rete), '
+                              'verificare sul posto: {}',
+                              'Не перенесено, остаются локальные значения (файлы, устройства, программы, '
+                              'сетевые адреса), проверьте на месте: {}',
+                              'Не перенесено, залишаються локальні значення (файли, пристрої, програми, '
+                              'мережеві адреси), перевірте на місці: {}',
+                              'No importado, se mantienen los valores locales (archivos, dispositivos, programas, '
+                              'direcciones de red), compruébelo en el sitio: {}'),
     'cfg_import_done': ('Import voltooid. Back-up: {}', 'Import terminé. Sauvegarde : {}', 'Import dokončen. Záloha: {}',
                         'Import zakończony. Kopia: {}', 'Importação concluída. Cópia: {}',
                         'Importazione completata. Backup: {}', 'Импорт завершён. Копия: {}',
@@ -267,6 +294,17 @@ _TR_CONFIG = {
                     'Интерфейс', 'Інтерфейс', 'Interfaz'),
     'cfg_sec_general': ('Algemeen', 'Général', 'Obecné', 'Ogólne', 'Geral', 'Generale', 'Общие', 'Загальні',
                         'General'),
+    'cfg_sec_extproc': ('Externe programma\'s (Direwolf)', 'Programmes externes (Direwolf)',
+                        'Externí programy (Direwolf)', 'Programy zewnętrzne (Direwolf)',
+                        'Programas externos (Direwolf)', 'Programmi esterni (Direwolf)',
+                        'Внешние программы (Direwolf)', 'Зовнішні програми (Direwolf)',
+                        'Programas externos (Direwolf)'),
+    'cfg_sec_database': ('Database', 'Base de données', 'Databáze', 'Baza danych', 'Banco de dados',
+                         'Database', 'База данных', 'База даних', 'Base de datos'),
+    'cfg_sec_web': ('Webinterface', 'Interface web', 'Webové rozhraní', 'Interfejs WWW', 'Interface web',
+                    'Interfaccia web', 'Веб-интерфейс', 'Веб-інтерфейс', 'Interfaz web'),
+    'cfg_sec_notify': ('Meldingen', 'Notifications', 'Oznámení', 'Powiadomienia', 'Notificações', 'Notifiche',
+                       'Уведомления', 'Сповіщення', 'Notificaciones'),
 }
 
 
@@ -295,6 +333,12 @@ _DE_EN_GENERAL = {
     'cfg_gen_autosave_min': ('Abstand (Minuten)', 'Interval (minutes)'),
     'cfg_gen_autosave_hint': ('0 = aus. Die Konfiguration wird außerdem beim Beenden gespeichert.',
                               '0 = off. The configuration is also saved on exit.'),
+    'cfg_gen_shutdown': ('Beenden', 'Shutdown'),
+    'cfg_gen_shutdown_timeout': ('Verbindungen trennen, max. (s)', 'Disconnect links, max. (s)'),
+    'cfg_gen_shutdown_hint': ('Beim Beenden trennt PoPT alle Verbindungen erst sauber, nach dieser Zeit hart. '
+                              '0 = sofort hart. Gilt ohne Neustart.',
+                              'At shutdown PoPT first disconnects all links cleanly, after this time hard. '
+                              '0 = hard at once. Takes effect without a restart.'),
     'cfg_gen_logs': ('Logdateien', 'Log files'),
     'cfg_gen_log_retention_days': ('Aufbewahren (Tage)', 'Keep (days)'),
     'cfg_gen_log_max_mb': ('Größe je Datei (MB)', 'Size per file (MB)'),
@@ -396,6 +440,31 @@ _TR_GENERAL = {
                               '0 = выкл. Конфигурация также сохраняется при выходе.',
                               '0 = вимк. Конфігурація також зберігається під час виходу.',
                               '0 = desactivado. La configuración también se guarda al salir.'),
+    'cfg_gen_shutdown': ('Afsluiten', 'Fermeture', 'Ukončení', 'Zamykanie', 'Sair', 'Chiusura', 'Завершение',
+                         'Завершення', 'Cierre'),
+    'cfg_gen_shutdown_timeout': ('Verbindingen verbreken, max. (s)', 'Couper les liaisons, max. (s)',
+                                 'Odpojit spojení, max. (s)', 'Rozłącz połączenia, maks. (s)',
+                                 'Desligar ligações, máx. (s)', 'Chiudi collegamenti, max. (s)',
+                                 'Разорвать соединения, макс. (с)', 'Розірвати з’єднання, макс. (с)',
+                                 'Desconectar enlaces, máx. (s)'),
+    'cfg_gen_shutdown_hint': ('Bij het afsluiten verbreekt PoPT eerst alle verbindingen netjes, na deze tijd hard. '
+                              '0 = meteen hard. Geldt zonder herstart.',
+                              'À la fermeture, PoPT coupe d’abord proprement toutes les liaisons, puis brutalement '
+                              'après ce délai. 0 = brutalement tout de suite. Sans redémarrage.',
+                              'Při ukončení PoPT nejprve čistě odpojí všechna spojení, po této době natvrdo. '
+                              '0 = hned natvrdo. Platí bez restartu.',
+                              'Przy zamykaniu PoPT najpierw czysto rozłącza wszystkie połączenia, po tym czasie '
+                              'twardo. 0 = od razu twardo. Działa bez restartu.',
+                              'Ao sair, o PoPT primeiro desliga todas as ligações de forma limpa, após este tempo '
+                              'à força. 0 = à força de imediato. Vale sem reinício.',
+                              'All’uscita PoPT chiude prima tutti i collegamenti in modo pulito, dopo questo tempo '
+                              'in modo forzato. 0 = subito forzato. Vale senza riavvio.',
+                              'При выходе PoPT сначала корректно разрывает все соединения, после этого времени — '
+                              'принудительно. 0 = сразу принудительно. Без перезапуска.',
+                              'Під час виходу PoPT спершу коректно розриває всі з’єднання, після цього часу — '
+                              'примусово. 0 = одразу примусово. Без перезапуску.',
+                              'Al salir, PoPT primero desconecta todos los enlaces de forma limpia, tras este tiempo '
+                              'de forma forzada. 0 = forzado al instante. Sin reiniciar.'),
     'cfg_gen_logs': ('Logbestanden', 'Fichiers journaux', 'Soubory protokolu', 'Pliki dziennika',
                      'Ficheiros de registo', 'File di log', 'Файлы журнала', 'Файли журналу',
                      'Archivos de registro'),
@@ -912,10 +981,29 @@ _TR_G6 = {
 }
 
 
+# Errors of cfg/cfg_schema.validate (central config schema SC1); the field label comes first.
+# Not translated yet: the other languages fall back to English.
+_DE_EN_SCHEMA = {
+    'cfg_sch_err_unknown': ('{}: diese Einstellung ist unbekannt.', '{}: this setting is unknown.'),
+    'cfg_sch_err_bool': ('{}: bitte ein oder aus wählen.', '{}: please choose on or off.'),
+    'cfg_sch_err_float': ('{}: bitte eine Zahl von {} bis {} eingeben.', '{}: please enter a number from {} to {}.'),
+    'cfg_sch_err_choice': ('{}: erlaubt sind nur: {}.', '{}: allowed are only: {}.'),
+    'cfg_sch_err_text': ('{}: der Text enthält unerlaubte Zeichen.', '{}: the text contains characters that are not allowed.'),
+    'cfg_sch_err_len': ('{}: höchstens {} Zeichen.', '{}: at most {} characters.'),
+    'cfg_sch_err_call': ('{}: das Rufzeichen ist ungültig (z. B. MD1ABC-7).', '{}: the call is not valid (e.g. MD1ABC-7).'),
+    'cfg_sch_err_time': ('{}: bitte eine Uhrzeit als HH:MM eingeben.', '{}: please enter a time as HH:MM.'),
+    'cfg_sch_err_host': ('{}: die Adresse ist ungültig.', '{}: the address is not valid.'),
+    'cfg_sch_err_ip': ('{}: bitte eine IPv4-Adresse eingeben (z. B. 192.0.2.1).',
+                       '{}: please enter an IPv4 address (e.g. 192.0.2.1).'),
+    'cfg_sch_err_list': ('{}: eine Liste wird erwartet.', '{}: a list is expected.'),
+    'cfg_sch_err_list_len': ('{}: höchstens {} Einträge.', '{}: at most {} entries.'),
+}
+
+
 def _build() -> dict:
     table = {}
     translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6)
-    for part in (_DE_EN, _DE_EN_GENERAL, _DE_EN_K7B, _DE_EN_K7C, _DE_EN_G6):
+    for part in (_DE_EN, _DE_EN_GENERAL, _DE_EN_K7B, _DE_EN_K7C, _DE_EN_G6, _DE_EN_SCHEMA):
         for key, (de, en) in part.items():
             table[key] = (de, en) + tuple(translations.get(key, (en,) * 9))
     return table

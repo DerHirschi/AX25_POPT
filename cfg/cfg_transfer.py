@@ -30,9 +30,11 @@ import re
 from collections import OrderedDict, deque
 
 from cfg.cfg_backup import make_backup
+from cfg.cfg_fnc import write_file_atomic, is_safe_call_dirname
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
+from cfg.schema import LOCAL_FIELDS, is_local_field
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 
 FORMAT_NAME = 'popt-config'
@@ -51,17 +53,22 @@ SECTIONS = OrderedDict([
     ('ports',    ('port_cfgs', 'block_list')),
     ('beacons',  ('beacon_tasks',)),
     ('digi',     ('digi_cfg',)),
-    ('dualport', ('dualPort_cfg',)),
+    ('dualport', ('dualPort_cfg', 'portGroup_cfg')),
     ('pipes',    ('pipe_cfgs',)),
     ('mcast',    ('mcast_cfg',)),
     ('bbs',      ('bbs_main',)),
     ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi')),
     ('routing',  ('routing',)),
     ('security', ('security',)),
+    ('web',      ('web',)),         # allow_plain is never imported (local GUI only, N51)
+    ('notify',   ('notify',)),      # notifications (core/notify); a bot token only with secrets (SECRET_KEY)
     ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
+    ('extproc',  ('ext_process',)),
     ('gui',      ('gui_main_parm',)),
-    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse')),
+    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
+                  'shutdown_cfg')),
+    ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Config keys that hold runtime data or state, never configuration.
 RUNTIME_KEYS = frozenset((
@@ -74,9 +81,10 @@ RUNTIME_KEYS = frozenset((
 RUNTIME_SUBKEYS = {
     'aprs_ais': ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
     'gui_main_parm': ('gui_parm_connect_history',),
+    'ft_cfg': ('rx_dir',),      # machine-local path: an imported config must not redirect received files
 }
 # Sections whose changes only take effect after a restart of PoPT.
-RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing'))
+RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
 # Station text files (data/userdata/<CALL>/<CALL><suffix>).
 STATION_TEXT_FILES = OrderedDict([
     ('stat_parm_ctext',  '.ctx'),
@@ -88,9 +96,11 @@ STATION_TEXT_FILES = OrderedDict([
 # Keys holding a secret; matched against every dict key of an exported section.
 SECRET_KEY = re.compile(r'(^|_)(pass|passwd|password|secret|token|api_?key)($|_)', re.I)
 # Keys holding a host, IP or address; dropped with strip_addresses=True.
-ADDRESS_KEY = re.compile(r'(^|_)(ip|host|addr|add|address|axip_port)($|_)', re.I)
-ADDRESS_LIST_KEYS = frozenset(('mcast_axip_list', 'protect', 'whitelist', 'arp', 'routes'))
-LOCAL_PORT_TYPES = frozenset(('KISSSER', 'AX25KERNEL'))    # parm_PortParm is a device, no address
+# 'bind': listen address, e.g. tcp_bind of the TNC2-EMU port (DEV-TNC, B-0208)
+ADDRESS_KEY = re.compile(r'(^|_)(ip|host|addr|add|address|axip_port|bind)($|_)', re.I)
+ADDRESS_LIST_KEYS = frozenset(('mcast_axip_list', 'protect', 'whitelist', 'arp', 'routes', 'allowed_hosts'))
+# parm_PortParm is a device, no address ('6PACK': serial device + baud, DEV-Plan-Protokoll B-0222)
+LOCAL_PORT_TYPES = frozenset(('KISSSER', 'AX25KERNEL', '6PACK'))
 
 
 class TransferError(ValueError):
@@ -301,17 +311,17 @@ def dumps_export(doc: dict) -> str:
     return json.dumps(header, ensure_ascii=False, indent=1) + '\n'
 
 
+EXPORT_FILE_MODE = 0o600     # owner only: an export may hold secrets and station data (R17 S1)
+
+
 def save_export(filename: str, doc: dict):
-    """ Writes the export atomically (temp file + rename). """
+    """ Writes the export atomically: random temp file in the target directory (no
+    predictable name), mode 0600 also when the file existed, fsync, rename. """
     text = dumps_export(doc)
     directory = os.path.dirname(os.path.abspath(filename))
     os.makedirs(directory, exist_ok=True)
-    tmp = filename + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        f.write(text)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, filename)
+    write_file_atomic(os.path.abspath(filename), lambda file: file.write(text.encode('utf-8')),
+                      mode=EXPORT_FILE_MODE)
 
 
 # ---------------------------------------------------------------------------
@@ -409,9 +419,7 @@ def _check_section(name: str, payload):
 
 def _valid_call(call) -> bool:
     # A call becomes a directory name: no path parts, nothing hidden.
-    return (isinstance(call, str) and 0 < len(call) <= 12
-            and re.match(r'^[A-Za-z0-9][A-Za-z0-9-]*$', call) is not None
-            and call.upper() != 'NOCALL')
+    return is_safe_call_dirname(call) and call.upper() != 'NOCALL'
 
 
 # ---------------------------------------------------------------------------
@@ -431,6 +439,20 @@ def _merge_list(old, new):
     result = copy.deepcopy(old) if isinstance(old, list) else []
     for item in new:
         if item not in result:
+            result.append(copy.deepcopy(item))
+    return result
+
+
+def _merge_by_name(old, new):
+    """ Lists of dicts with a 'name': same name -> replaced by new, others kept/added in order. """
+    result = copy.deepcopy(old) if isinstance(old, list) else []
+    index = {item.get('name'): i for i, item in enumerate(result) if isinstance(item, dict)}
+    for item in new if isinstance(new, list) else []:
+        name = item.get('name') if isinstance(item, dict) else None
+        if name in index:
+            result[index[name]] = copy.deepcopy(item)
+        else:
+            index[name] = len(result)
             result.append(copy.deepcopy(item))
     return result
 
@@ -457,10 +479,352 @@ def _restore_stripped(old_payload, new_payload, paths):
             continue
 
 
-def _new_section(cfg, name, payload, mode, stripped_paths):
+def _keep_local_allow_plain(old, new):
+    """ allow_plain (listener without TLS outside loopback) is set only locally in the GUI (N51):
+    the local value of each web area stays, whatever the file says. """
+    if not isinstance(new, dict):
+        return
+    for area, area_cfg in new.items():
+        if not isinstance(area_cfg, dict) or 'allow_plain' not in area_cfg:
+            continue
+        old_area = old.get(area) if isinstance(old, dict) else None
+        area_cfg['allow_plain'] = old_area.get('allow_plain') is True if isinstance(old_area, dict) else False
+
+
+# Config key -> key names that an import never takes from the file, at any depth: the local value
+# stays (missing locally: the key is left out, the default applies). notify (Headless, R22b): a
+# foreign file must not point the local bot token at another server (api_url) or other chats.
+IMPORT_LOCAL_KEYS = {
+    'notify': frozenset(('api_url', 'chat_ids')),
+}
+
+
+def _keep_local_keys(old, new, names):
+    """ new with the keys in names (at any depth) set back to their value in old """
+    if not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    for key in list(new):
+        if key in names:
+            if key in old:
+                new[key] = copy.deepcopy(old[key])
+            else:
+                del new[key]
+        else:
+            _keep_local_keys(old.get(key), new[key], names)
+    for key in names:
+        if key in old and key not in new:
+            new[key] = copy.deepcopy(old[key])
+
+
+# Config key -> paths (dict keys, '*' = every entry) of switches an import never switches on: the
+# value stays 'off' unless it was on locally already (same entry), the file may switch it off. They
+# make PoPT send or connect by itself, and entry keys (port numbers) of a foreign file need not match.
+# bbs_main (B-0293, CONFIG>BBS-1): MAIL beacon per port, forward started by a partner's beacon.
+# port_cfgs (KOORDINATION>PLAN-PROTOKOLL, DAMA): master (PoPT then controls the stations on the channel) and
+# slave mode (text: anything but 'off' is on) - switched on only locally, like PRP.
+IMPORT_NEVER_SWITCHED_ON = {
+    'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon')),
+    'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode')),
+}
+_SWITCH_OFF_TEXT = ('', 'off')
+
+
+def _switch_is_on(value) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() not in _SWITCH_OFF_TEXT
+    return value is True
+
+
+def _switch_kept(before, value):
+    """ bool switch: True only if it was True locally; text mode (e.g. DAMA slave 'off'/'fixed'/'auto'):
+        a mode other than 'off' only if the local one was not 'off' either, else 'off' """
+    if isinstance(value, str):
+        return value if not _switch_is_on(value) or _switch_is_on(before) else 'off'
+    return before is True and value is True
+
+
+def _never_switched_on(old, new, path):
+    """ new with the switch at path (see IMPORT_NEVER_SWITCHED_ON) on only where old had it on too """
+    if not path or not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    # entry keys: port ids are int, older stands may have str (BBS>CONFIG-1): 0 and '0' are the same entry
+    old_by_text = {str(key): value for key, value in old.items()}
+    head, rest = path[0], path[1:]
+    for key in (list(new) if head == '*' else [head] if head in new else []):
+        before = old[key] if key in old else old_by_text.get(str(key))
+        if rest:
+            _never_switched_on(before, new[key], rest)
+        else:
+            new[key] = _switch_kept(before, new[key])
+
+
+_LINK_ID = ('name', 'call', 'mode', 'port_id', 'via')
+
+
+def _converse_links_never_switched_on(old, new):
+    """ An import never switches conversd host links on (review R21c): the master switch host_enabled
+    and each link keep 'off' unless they were on locally already (a link: same name, call, mode, port
+    and path). The file may switch them off. """
+    if not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    new['host_enabled'] = old.get('host_enabled') is True and new.get('host_enabled') is True
+    local_on = {tuple(repr(link.get(k)) for k in _LINK_ID)
+                for link in old.get('host_links') or [] if isinstance(link, dict) and link.get('enabled') is True}
+    for link in new.get('host_links') or []:
+        if isinstance(link, dict):
+            link['enabled'] = link.get('enabled') is True and tuple(repr(link.get(k)) for k in _LINK_ID) in local_on
+
+
+
+# Routing import (KOORDINATION>CONFIG-50, rules by DEV-NetRom NETROM>CONFIG-5). A foreign file never
+# makes the node send or connect by itself and never lifts a protection the station has:
+# - 'on' switches (node, NRR checks, automatic locks, kernel TUN, bridges, unknown stations for
+#   autorouting) stay on only if they were on locally: file AND local;
+# - protections (export/transit only the neighbour, hidden, on-demand link, auto locks) stay set:
+#   file OR local, per call (a call may have links on several ports: on at any of them counts);
+# - lock lists (no_export_via, no_transit_with, check.blocked, ip.no_ip_links) are joined;
+# - a link is active only if the same link (call, type, port, digis, AXIP address) was active locally;
+# - autorouting per port: the file may switch a port off, not on or to another mode; limits: the
+#   lower value (max_km: 0 = no limit).
+_RT_LINK_ID = ('call', 'typ', 'port_id', 'digis', 'axip_ip', 'axip_port')
+_RT_LINK_PROTECT = ('export_self_only', 'transit_self_only', 'hidden', 'constatus')
+_RT_LINK_LISTS = ('no_export_via', 'no_transit_with')
+
+
+def _rt_call(value) -> str:
+    call = str(value or '').strip().upper()
+    return call[:-2] if call.endswith('-0') else call
+
+
+def _rt_int(value, default=0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _rt_link_id(link) -> tuple:
+    return (_rt_call(link.get('call')), str(link.get('typ', 'N') or 'N').upper(), _rt_int(link.get('port_id')),
+            tuple(_rt_call(c) for c in link.get('digis') or []), str(link.get('axip_ip') or '').strip(),
+            _rt_int(link.get('axip_port')))
+
+
+def _rt_and(old, new, key, default=False):
+    """ new[key] = file AND local (an 'on' switch the file cannot switch on) """
+    if isinstance(new, dict) and key in new:
+        before = old.get(key, default) if isinstance(old, dict) else default
+        new[key] = new[key] is True and before is True
+
+
+def _rt_or(old, new, key):
+    """ new[key] = file OR local (a protection the file cannot lift; local: its truth value) """
+    if isinstance(new, dict) and isinstance(old, dict) and bool(old.get(key)):
+        new[key] = True
+
+
+def _rt_union_pairs(old_list, new_list) -> list:
+    """ lock list joined, file order first; entries compared as JSON (pairs, calls) """
+    result = list(new_list) if isinstance(new_list, list) else []
+    seen = {json.dumps(item, sort_keys=True, default=str) for item in result}
+    for item in old_list if isinstance(old_list, list) else []:
+        text = json.dumps(item, sort_keys=True, default=str)
+        if text not in seen:
+            seen.add(text)
+            result.append(copy.deepcopy(item))
+    return result
+
+
+def _routing_import_rules(old, new):
+    if not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    _rt_and(old, new, 'enabled')
+    # links: active only if active locally (same link); protections and lock lists per call
+    old_links = [link for link in old.get('links') or [] if isinstance(link, dict)]
+    active = {_rt_link_id(link) for link in old_links if link.get('enabled', True) is True}
+    by_call = {}
+    for link in old_links:
+        by_call.setdefault(_rt_call(link.get('call')), []).append(link)
+    for link in new.get('links') or []:
+        if not isinstance(link, dict):
+            continue
+        link['enabled'] = link.get('enabled', True) is True and _rt_link_id(link) in active
+        local = by_call.get(_rt_call(link.get('call')), [])
+        for key in _RT_LINK_PROTECT:
+            # truth value of the local entry; constatus missing locally = the default True (on demand)
+            if any(bool(item.get(key, key == 'constatus')) for item in local):
+                link[key] = True
+        for key in _RT_LINK_LISTS:
+            joined = link.get(key) if isinstance(link.get(key), list) else []
+            for item in local:
+                joined = _rt_union_pairs(item.get(key), joined)
+            if joined or key in link:
+                link[key] = joined
+    # own stations: hidden stays
+    old_local = {_rt_call(item.get('call')): item for item in old.get('local') or [] if isinstance(item, dict)}
+    for item in new.get('local') or []:
+        if isinstance(item, dict):
+            _rt_or(old_local.get(_rt_call(item.get('call'))), item, 'hidden')
+    # NRR checks send frames, automatic locks change the routing; manual locks are joined
+    check, old_check = new.get('check'), old.get('check') if isinstance(old.get('check'), dict) else {}
+    if isinstance(check, dict):
+        for key in ('on_demand', 'cyclic', 'effect'):
+            _rt_and(old_check, check, key)
+        if 'blocked' in check or old_check.get('blocked'):
+            check['blocked'] = _rt_union_pairs(old_check.get('blocked'), check.get('blocked'))
+    ip, old_ip = new.get('ip'), old.get('ip') if isinstance(old.get('ip'), dict) else {}
+    if isinstance(ip, dict):
+        old_kernel = old_ip.get('kernel') if isinstance(old_ip.get('kernel'), dict) else {}
+        _rt_and(old_kernel, ip.get('kernel'), 'enabled')
+        if 'no_ip_links' in ip or old_ip.get('no_ip_links'):
+            ip['no_ip_links'] = _rt_union_pairs(old_ip.get('no_ip_links'), ip.get('no_ip_links'))
+    # bridges: a class of routes may go out only if it may locally (missing locally: default open)
+    bridge, old_bridge = new.get('bridge'), old.get('bridge') if isinstance(old.get('bridge'), dict) else {}
+    if isinstance(bridge, dict):
+        for src, targets in bridge.items():
+            old_targets = old_bridge.get(src) if isinstance(old_bridge.get(src), dict) else {}
+            if isinstance(targets, dict):
+                for dst in list(targets):
+                    _rt_and(old_targets, targets, dst, default=True)
+    # autorouting (TNN L4AUTO)
+    auto, old_auto = new.get('auto'), old.get('auto') if isinstance(old.get('auto'), dict) else {}
+    if isinstance(auto, dict):
+        _rt_and(old_auto, auto, 'unknown')
+        for key in ('lock_export', 'lock_transit'):
+            _rt_or(old_auto, auto, key)
+        if 'max_links' in auto and 'max_links' in old_auto:
+            auto['max_links'] = min(_rt_int(auto['max_links']), _rt_int(old_auto['max_links']))
+        if 'max_km' in auto and 'max_km' in old_auto:
+            limits = [v for v in (_rt_int(auto['max_km']), _rt_int(old_auto['max_km'])) if v > 0]
+            auto['max_km'] = min(limits) if limits else 0
+        ports = auto.get('ports')
+        old_ports = {str(k): _rt_int(v) for k, v in (old_auto.get('ports') or {}).items()} \
+            if isinstance(old_auto.get('ports'), dict) else {}
+        if isinstance(ports, dict):
+            for port in list(ports):
+                mode, before = _rt_int(ports[port]), old_ports.get(str(port), 0)
+                if mode != 0 and mode != before:
+                    if before:
+                        ports[port] = before
+                    else:
+                        del ports[port]
+
+
+def _ext_process_no_autostart(imported) -> list:
+    """ Copy of imported program instances with autostart switched off """
+    result = copy.deepcopy(imported) if isinstance(imported, list) else []
+    for item in result:
+        if isinstance(item, dict):
+            item['autostart'] = False
+    return result
+
+
+def _ext_process_review(doc, names) -> list:
+    """ Names of imported program instances the user has to check (and start by hand) """
+    if 'extproc' not in names:
+        return []
+    items = doc['sections'].get('extproc', {}).get('ext_process', [])
+    if not isinstance(items, list):
+        return []
+    return [item.get('name') for item in items if isinstance(item, dict) and isinstance(item.get('name'), str)]
+
+
+_MISSING = object()
+
+
+def _local_field_defaults(cfg, key) -> dict:
+    """ Defaults of the LOCAL_FIELDS of config key: used when a field has no local value (new entry) """
+    from cfg.default_config import getNew_pipe_cfg, getNew_BEACON_cfg, getNew_BBS_FWD_cfg, getNew_1wire_device_cfg
+    from cfg.ext_process_cfg import EXT_PROCESS_KEYS
+    entry = dict(pipe_cfgs=getNew_pipe_cfg, beacon_tasks=getNew_BEACON_cfg, bbs_main=getNew_BBS_FWD_cfg,
+                 ext_process=lambda: copy.deepcopy(EXT_PROCESS_KEYS),
+                 **{'1wire_cfg': lambda: getNew_1wire_device_cfg('')}).get(key)
+    result = {}
+    default = cfg.get_default_CFG_by_key(key)
+    if isinstance(default, dict):
+        result.update(default)
+    if entry is not None:
+        result.update(entry())
+    return result
+
+
+def _is_empty_value(value) -> bool:
+    """ '' / None / 0 / empty container, also ('', 0): nothing worth a review note """
+    if isinstance(value, (list, tuple)):
+        return all(_is_empty_value(item) for item in value)
+    if isinstance(value, dict):
+        return not value
+    return value in ('', None, 0, False)
+
+
+def _same_value(a, b) -> bool:
+    """ equal as JSON: a tuple from the local config equals the list from the file """
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def _local_entry_id(key, item):
+    """ how an imported list entry finds its local counterpart (None: no match by content) """
+    if key == 'ext_process':
+        return item.get('name')
+    if key == 'beacon_tasks':
+        return item.get('port_id'), item.get('own_call'), item.get('dest_call'), item.get('typ')
+    return None
+
+
+def _keep_local_fields(key, old, new, fields, defaults, kept, path):
+    """
+    Sets the LOCAL_FIELDS (fields) in new back to their value in old, at any depth; dict entries pair
+    by key, list entries by _local_entry_id. Without a local value: the default, else the field is
+    removed (the code default applies). kept gets the path of every field whose value from the file
+    was not taken (pipe finding M10).
+    """
+    if isinstance(new, list):
+        olds = [item for item in old if isinstance(item, dict)] if isinstance(old, list) else []
+        for index, item in enumerate(new):
+            if not isinstance(item, dict):
+                continue
+            ident = _local_entry_id(key, item)
+            before = next((o for o in olds if ident is not None and _local_entry_id(key, o) == ident), None)
+            label = item.get('name') if isinstance(item.get('name'), str) else index
+            _keep_local_fields(key, before, item, fields, defaults, kept, f'{path}[{label}]')
+        return
+    if not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    old_by_text = {str(k): v for k, v in old.items()}
+    for name in list(new):
+        before = old[name] if name in old else old_by_text.get(str(name), _MISSING)
+        if not is_local_field(name, fields):
+            _keep_local_fields(key, None if before is _MISSING else before, new[name], fields, defaults, kept,
+                               f'{path}.{name}')
+            continue
+        value = before if before is not _MISSING else defaults.get(name, _MISSING)
+        if not _same_value(new[name], value) and not _is_empty_value(new[name]):
+            kept.append(f'{path}.{name}')
+        if value is _MISSING:
+            del new[name]
+        else:
+            new[name] = copy.deepcopy(value)
+    for name, value in old.items():
+        if name not in new and is_local_field(name, fields):
+            new[name] = copy.deepcopy(value)
+
+
+def _new_section(cfg, name, payload, mode, stripped_paths, kept=None):
+    """ -> (old, new) of section name; kept (list) gets the LOCAL_FIELDS paths not taken from the file """
     old = _read_section(cfg, name)
     new = {}
     for key in SECTIONS[name]:
+        if key == 'portGroup_cfg' and key not in payload and payload.get('dualPort_cfg'):
+            # export of an older version: only Dual-Port -> port groups from it (DEV-AX25, N35)
+            from ax25.ax25_ports.port_group import portgroup_cfg_from_dualport
+            groups = copy.deepcopy(old[key]) if mode == MODE_MERGE and isinstance(old[key], dict) else {}
+            groups.update(portgroup_cfg_from_dualport(payload['dualPort_cfg']))
+            new[key] = groups
+            continue
         if key not in payload:
             new[key] = copy.deepcopy(old[key])
             continue
@@ -483,6 +847,17 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
             if mode == MODE_MERGE:
                 links = links_from_cfg(old[key]) + links
             new[key] = cfg_from_links(links)
+        elif key == 'ext_process':
+            # managed programs (DEV-Direwolf): merge by instance name, the file wins.
+            # Imported instances never start by themselves: paths from a foreign file are checked first.
+            imported = _ext_process_no_autostart(imported)
+            new[key] = _merge_by_name(old[key], imported) if mode == MODE_MERGE else imported
+        elif key == 'converse' and mode == MODE_MERGE and isinstance(imported, dict):
+            # host links (conversd partners) by name: the file wins, local partners stay
+            value = _merge(old[key], imported)
+            if 'host_links' in imported:
+                value['host_links'] = _merge_by_name(old[key].get('host_links'), imported['host_links'])
+            new[key] = _with_defaults(cfg.get_default_CFG_by_key(key), value)
         elif isinstance(imported, list):
             new[key] = _merge_list(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
         elif isinstance(imported, dict):
@@ -492,6 +867,23 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
                 new[key].pop(sub, None)         # restored from the running config on write
         else:
             new[key] = copy.deepcopy(imported)
+    if name == 'web':
+        _keep_local_allow_plain(old['web'], new['web'])
+    for key, names in IMPORT_LOCAL_KEYS.items():
+        if key in new and key in payload:
+            _keep_local_keys(old.get(key), new[key], names)
+    for key, fields in LOCAL_FIELDS.items():
+        if key in new and key in payload:
+            _keep_local_fields(key, old.get(key), new[key], fields, _local_field_defaults(cfg, key),
+                               kept if kept is not None else [], key)
+    for key, paths in IMPORT_NEVER_SWITCHED_ON.items():
+        if key in new and key in payload:
+            for path in paths:
+                _never_switched_on(old.get(key), new[key], path)
+    if 'converse' in new and 'converse' in payload:
+        _converse_links_never_switched_on(old.get('converse'), new['converse'])
+    if 'routing' in new and 'routing' in payload:
+        _routing_import_rules(old.get('routing'), new['routing'])
     if name == 'stations':
         texts = copy.deepcopy(old.get('texts', {}))
         for call, call_texts in payload.get('texts', {}).items():
@@ -531,17 +923,20 @@ def _check_modes(modes):
 
 
 def preview_import(cfg, doc, modes=None) -> OrderedDict:
-    """ Per section: mode, list of (kind, path) changes and whether a restart is needed. """
+    """ Per section: mode, list of (kind, path) changes, whether a restart is needed and kept_local:
+    paths of local fields (LOCAL_FIELDS) the import does not take from the file, to check locally. """
     modes = _check_modes(modes)
     result = OrderedDict()
     for name, payload in doc['sections'].items():
         mode = modes.get(name, MODE_MERGE)
-        old, new = _new_section(cfg, name, payload, mode, doc.get('stripped', {}).get(name, []))
+        kept = []
+        old, new = _new_section(cfg, name, payload, mode, doc.get('stripped', {}).get(name, []), kept)
         changes = _diff(old, new)
         result[name] = dict(
             mode=mode,
             changes=changes,
             restart=bool(changes) and name in RESTART_SECTIONS,
+            kept_local=kept,
         )
     return result
 
@@ -580,17 +975,33 @@ def _write_section(cfg, name, new):
             cfg.set_rx_echo_cfg(value)          # normalized: one rule per port pair after a merge
         elif key == 'converse':
             cfg.set_converse_cfg(value)         # normalized (cfg/converse_cfg.py)
+        elif key == 'ft_cfg':
+            cfg.set_ft_cfg(value)               # normalized (cfg/ft_cfg.py)
         elif key == 'cli_alias':
             cfg.set_cli_alias_cfg(value)        # normalized by cli/cli_alias.py
+        elif key == 'ext_process':
+            cfg.set_ext_process_cfg(value)      # normalized (cfg/ext_process_cfg.py)
+        elif key == 'db_cfg':
+            cfg.set_db_cfg(value)               # normalized (cfg/db_cfg.py)
+        elif key == 'db_maint_cfg':
+            cfg.set_db_maint_cfg(value)         # normalized (cfg/db_cfg.py)
+        elif key == 'web':
+            cfg.set_web_cfg(value)              # normalized (cfg/web_cfg.py)
         else:
             cfg.set_CFG_by_key(key, value)
 
 
-def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
+def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=None) -> dict:
     """
     Writes the chosen sections (all of the document when None) into cfg and saves.
     Stations and ports in the file are added or replaced; existing ones that are
-    not in the file stay. Returns dict(backup=<dir or ''>, sections=[...], restart=bool).
+    not in the file stay. Returns dict(backup=<dir or ''>, sections=[...], restart=bool,
+    review=[...], kept_local=[...]): review = imported program instances, autostart switched off, to be
+    checked; kept_local = paths of local fields (files, devices, programs, network endpoints; LOCAL_FIELDS)
+    whose value in the file was not taken: the local value stays, to be checked locally (pipe M10).
+    on_written(name) is called for each written section after the save: a part of the running
+    program that keeps its own copy of the config reloads it there (MCast server, MULTICAST>CONFIG-6),
+    else it would write its old copy back. The core here knows no running objects.
     """
     modes = _check_modes(modes)
     names = list(doc['sections'].keys()) if sections is None else list(sections)
@@ -598,10 +1009,11 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
     if missing:
         raise TransferError('Bereiche nicht in der Datei: {}'.format(', '.join(missing)))
     planned = []
+    kept = []
     for name in names:
         mode = modes.get(name, MODE_MERGE)
         old, new = _new_section(cfg, name, doc['sections'][name], mode,
-                                doc.get('stripped', {}).get(name, []))
+                                doc.get('stripped', {}).get(name, []), kept)
         planned.append((name, old, new))
     backup_dir = make_backup() if backup and planned else ''
     restart = False
@@ -613,4 +1025,9 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
         cfg.save_MAIN_CFG_to_file()
         if any(name == 'ports' for name, _, _ in planned):
             cfg.save_PORT_CFG_to_file()
-    return dict(backup=backup_dir, sections=[n for n, _, _ in planned], restart=restart)
+    done = [n for n, _, _ in planned]
+    if on_written is not None:
+        for name in done:
+            on_written(name)
+    return dict(backup=backup_dir, sections=done, restart=restart, review=_ext_process_review(doc, done),
+                kept_local=kept)

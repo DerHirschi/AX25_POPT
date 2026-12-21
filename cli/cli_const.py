@@ -18,9 +18,27 @@ CLI_ROUTING_CMDS = ['NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3M
 CLI_IP_CMDS = ['IPROUTE', 'ARP', 'IPADDR', 'PING', 'KERNELIF', 'IPSTAT']
 # User right (User-DB / right levels): routing changes in the NODE CLI without SYS login
 CLI_RIGHT_ROUTING_SYSOP = 'routing_sysop'
+CLI_RIGHT_MESH_CONSOLE = 'mesh_console'   # MESH sysop command without SYS login (KOORDINATION, MESHTASTIC>CLI-1)
+# Sysop commands that are never in a right level: SYS login, or the named right ('' = SYS login only)
+CLI_SYSOP_ONLY_CMDS = {
+    'MESH':    CLI_RIGHT_MESH_CONSOLE,      # DEV-Meshtastic
+    'EXTPROC': '',                          # DEV-Direwolf, external programs (DIREWOLF>CLI-1)
+    'WEBUSER': '',                          # BBS web accounts (PLAN_WEB W2, B-0230)
+}
+CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines of one frame run (flood guard)
 # Security system (cli_cmd_security.py): shows IP addresses of other users -> after the SYS login
 # (right level 'basic': with_login), or with the user right 'security_sysop'
 CLI_RIGHT_SECURITY_SYSOP = 'security_sysop'
+# Function rights of sysop commands (is_cli_right), shown in the rights level editor and the User-DB rights tab
+# with these texts (RECHTE>USERDB-1). Factory: only through 'all' (level admin, after the login).
+# 'file_sysop' = cli_cmd_share.RIGHT_FILE_SYSOP (DEV-Filetransfer, FILETRANSFER>RECHTE-3)
+CLI_FUNCTION_RIGHTS = {
+    CLI_RIGHT_ROUTING_SYSOP:  'Routing ändern ohne SYS (routing_sysop)',
+    # every SEC command, also BAN/BAN!/UNBAN/CALL/UNLOCK/ACK (SECURITY>RECHTE-1)
+    CLI_RIGHT_SECURITY_SYSOP: 'Security ohne SYS: ansehen, sperren und entsperren (security_sysop)',
+    CLI_RIGHT_MESH_CONSOLE:   'Mesh-Konsole ohne SYS (mesh_console)',
+    'file_sysop':             'Dateibereich: Uploads freigeben (file_sysop)',
+}
 
 CLI_DEF_CMD_CONV  = ['L', 'H', 'Q', 'U']
 
@@ -92,6 +110,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                       'MONITOR',
                       'UDB',
                       'CONVERS',
+                      'FS',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -177,6 +196,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'SEC',
                      'UDB',
                      'CONVERS',
+                     'FS',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -196,6 +216,8 @@ CLI_DEF_CMD_BOX = ['QUIT',
                               ## User Info
                               'BELL',
                               'FWDINFO',
+                              'ALTER',
+                              'WEBCODE',
                               'INFO',
                               'LINFO',
                               'NEWS',
@@ -311,6 +333,40 @@ for el in CLI_DEF_CMD_BASIC + CLI_DEF_CMD_SYSOP + CLI_DEF_CMD_NODE + CLI_DEF_CMD
 
 CLI_DEF_CMD_ALL = sorted(CLI_DEF_CMD_ALL)
 
+# User decision N54 (like TNN): commands of the level 'guest' = unknown stations (default_level of new configs).
+# Reading and using the node: yes. Changing the station's state, sending on the air/net, C!, AXIP: no.
+# Changes inside a listed command (routing, IP, ALIAS, DXLIST reset ...) still need the SYS login.
+CLI_GUEST_CMDS = [
+    'QUIT', 'BYE', 'Q', 'HELP', '?', 'ECHO', 'SYS', 'LOGOUT', 'VERSION', 'POPT',
+    # information, statistics
+    'INFO', 'LINFO', 'NEWS', 'USER', 'UDB', 'PATH', 'PORT', 'PSTAT', 'BWSTAT', 'RTT', 'CSTAT', 'CHIST',
+    'LCSTATUS', 'MH', 'LMH', 'DXLIST', 'WX', 'ATR',
+    # routing and IP display (no PING: it sends)
+    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3MHEARD', 'ROUTING',
+    'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT', 'KERNELIF',
+    # connect (not C!), converse, channels, monitor
+    'CONNECT', 'CONV', 'CONVERS', 'L', 'H', 'U', 'ALIAS', 'BELL', 'CH', 'MONITOR', 'CHLIST', 'CHINFO', 'AMSGS',
+    # mailbox like FBB: read and send (KOORDINATION>RECHTE-6); no K/KM/MR; ALTER (password) only after the
+    # L18 fix (first password only with a proven call) - until then the sysop sets it
+    'LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB',
+    # confirm the own BBS-Web registration by radio (DEV-Web B-0230; refused over Telnet without password)
+    'WEBCODE',
+    # own session and own profile (R2a-2)
+    'LANG', 'UMLAUT', 'ENCODER', 'OP', 'NAME', 'QTH', 'LOC', 'ZIP',
+    'GAME', 'POKER',
+]
+
+# Anonymous telnet guest (internet, call not proven; telnet mode 'guest'/'call', L3, KOORDINATION>RECHTE-7
+# R-M2, KOORDINATION>CLI-55 (A)): minimal plus the read-only node information. No CONNECT (no way onto the
+# air), no MONITOR, no mailbox, no converse/channels, nothing that stores a profile for the claimed call.
+CLI_TELNET_GUEST_CMDS = [
+    'QUIT', 'BYE', 'Q', 'HELP', '?', 'ECHO', 'LOGOUT', 'VERSION', 'POPT',
+    'INFO', 'LINFO', 'NEWS', 'PORT', 'PSTAT', 'BWSTAT', 'MH', 'LMH', 'DXLIST', 'WX',
+    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3MHEARD', 'ROUTING',
+    'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT',
+]
+
+
 # New commands for the STORED right levels 'basic' and 'extended' (cfg/popt_config.py
 # _migrate_cli_rights, DEV-Config): (version, 'no_login'|'with_login', [commands]).
 # Append only, never change or reuse a version: each version runs once per installation, so a
@@ -319,4 +375,7 @@ CLI_RIGHTS_MIGRATION = (
     (1, 'no_login', ['ALIAS']),     # 5b22a59b, user decision N18
     (2, 'no_login', ['UDB']),       # cb92a36f, user decision N20
     (3, 'no_login', ['CONVERS']),   # TNN converse host link (DEV-Converse V2b, user decision N27)
+    (4, 'no_login', ['ALTER']),     # BBS login password A PW / A LO (DEV-BBS, PRIO 19, KOORDINATION>BBS-28)
+    (5, 'no_login', ['FS']),
+    (6, 'no_login', ['WEBCODE']),  # BBS-Web registration by radio (DEV-BBS for DEV-Web, B-0230)
 )

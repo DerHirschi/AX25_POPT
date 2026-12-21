@@ -210,7 +210,7 @@ class TestChannels(_Base):
         self.assertEqual(ConverseEngine.resolve('lis')[0], 'list')
         self.assertEqual(ConverseEngine.resolve('c')[0], 'channel')
         self.assertEqual(ConverseEngine.resolve('w')[0], 'who')
-        self.assertEqual(ConverseEngine.resolve('n')[0], 'nickname')
+        self.assertEqual(ConverseEngine.resolve('n')[0], 'name')        # TNN: name before nickname
         self.assertEqual(ConverseEngine.resolve('M')[0], 'msg')
         self.assertIsNone(ConverseEngine.resolve('xyz'))
 

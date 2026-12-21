@@ -56,9 +56,99 @@ class TestReinitShutdownSteps(unittest.TestCase):
             _run_shutdown_steps=lambda pid: order.append(('steps', pid)),
             close_port=lambda pid: order.append(('close', pid)),
             init_port=lambda port_id: False)
-        with mock.patch('core.port_manager.time.sleep'):
+        pm._reinit_port = lambda pid: PortManager._reinit_port(pm, pid)
+        pm._reinit_lock = __import__('threading').RLock()
+        with mock.patch('core.port_manager.time.sleep'), \
+                mock.patch('core.port_manager.POPT_CFG.get_port_CFGs', return_value={}):
             PortManager._reinit_port_th(pm, 2)
         self.assertEqual(order, [('steps', 2), ('close', 2)])
+
+
+class TestMultiChReinit(unittest.TestCase):
+    """ R17 C4: a Multi-CH master restart takes its slaves along (close first, start after). """
+
+    CFGS = {
+        0: {'parm_kiss_multi_ch': True, 'parm_kiss_multi_master': 0},     # master
+        1: {'parm_kiss_multi_ch': True, 'parm_kiss_multi_master': 0},     # slave
+        2: {'parm_kiss_multi_ch': True, 'parm_kiss_multi_master': 0},     # slave, not running
+        3: {'parm_kiss_multi_ch': False, 'parm_kiss_multi_master': 0},    # no Multi-CH
+        4: {'parm_kiss_multi_ch': True, 'parm_kiss_multi_master': 5},     # other master
+    }
+
+    def test_slave_ids(self):
+        from core.port_manager import multi_ch_slave_ids
+        self.assertEqual(multi_ch_slave_ids(self.CFGS, 0), [1, 2])
+        self.assertEqual(multi_ch_slave_ids(self.CFGS, 1), [])
+        self.assertEqual(multi_ch_slave_ids(None, 0), [])
+
+    def test_master_reinit_order(self):
+        order = []
+        port = mock.Mock()
+        pm = types.SimpleNamespace(_popt_handler=types.SimpleNamespace(api=mock.Mock()),
+                                   ax25_ports={0: port, 1: port})
+
+        def close(pid):
+            order.append(('close', pid))
+            pm.ax25_ports.pop(pid, None)
+
+        def init(port_id):
+            order.append(('init', port_id))
+            pm.ax25_ports[port_id] = port
+            return True
+        pm._run_shutdown_steps = lambda pid: order.append(('steps', pid))
+        pm.close_port = close
+        pm.init_port = init
+        pm._start_reinit_port = lambda pid: PortManager._start_reinit_port(pm, pid)
+        with mock.patch('core.port_manager.time.sleep'), \
+                mock.patch('core.port_manager.POPT_CFG.get_port_CFGs', return_value=self.CFGS):
+            PortManager._reinit_port(pm, 0)
+        self.assertEqual(order, [('steps', 1), ('close', 1), ('steps', 0), ('close', 0), ('init', 0),
+                                 ('init', 1), ('init', 2)])
+        self.assertEqual(sorted(pm.ax25_ports), [0, 1, 2])
+
+    def test_slave_only_reinit_leaves_master(self):
+        # K2 (AX25>CORE-7, fixed in ax25Port_MultiCH_TNC 68080993): a slave restarts alone
+        order = []
+        master, slave = mock.Mock(), mock.Mock()
+        pm = types.SimpleNamespace(_popt_handler=types.SimpleNamespace(api=mock.Mock()),
+                                   ax25_ports={0: master, 1: slave})
+
+        def close(pid):
+            order.append(('close', pid))
+            pm.ax25_ports.pop(pid, None)
+
+        def init(port_id):
+            order.append(('init', port_id))
+            pm.ax25_ports[port_id] = mock.Mock()
+            return True
+        pm._run_shutdown_steps = lambda pid: order.append(('steps', pid))
+        pm.close_port = close
+        pm.init_port = init
+        pm._start_reinit_port = lambda pid: PortManager._start_reinit_port(pm, pid)
+        with mock.patch('core.port_manager.time.sleep'), \
+                mock.patch('core.port_manager.POPT_CFG.get_port_CFGs', return_value=self.CFGS):
+            PortManager._reinit_port(pm, 1)
+        self.assertEqual(order, [('steps', 1), ('close', 1), ('init', 1)])
+        self.assertIs(pm.ax25_ports[0], master)
+        pm.ax25_ports[1].set_block_incoming_conn.assert_called_once_with(0)
+
+    def test_reinits_run_one_at_a_time(self):
+        import threading
+        inside, overlap = [], []
+
+        def work(pid):
+            if inside:
+                overlap.append(pid)
+            inside.append(pid)
+            threading.Event().wait(0.05)
+            inside.remove(pid)
+        pm = types.SimpleNamespace(_reinit_lock=threading.RLock(), _reinit_port=work)
+        ths = [threading.Thread(target=PortManager._reinit_port_th, args=(pm, i)) for i in range(3)]
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join(5)
+        self.assertEqual(overlap, [])
 
 
 class TestMonDropReport(unittest.TestCase):

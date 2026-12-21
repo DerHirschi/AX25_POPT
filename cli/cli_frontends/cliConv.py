@@ -14,16 +14,20 @@ class ConverseCLI(DefaultCLI):
     sw_id = 'PoPT-Conv'
     can_sidestop = False
 
-    def __init__(self, connection):
+    def __init__(self, connection, channel=None):
         self._line_buf = b''    # incomplete input line (frames end anywhere)
         self._left     = False  # left the converse (quit, refused login)
+        self._login_ch = self._channel_arg(channel)
         super().__init__(connection)
         self._converse: LocalConverse = self._port_handler.get_loConverse()
         self._current_channel_id      = 0  # Standardkanal
         ##########
         self._prev_cli = connection.cli
+        # A blocked station (L12) never gets into the converse, not as user and not as host link:
+        # _s0 disconnects it; checked before the login (review hint CLI>CONVERSE-10)
+        self._blocked = self.is_blocked_incoming()
         # A configured host partner (Ping-Pong link) gets the link CLI instead: no C-text, no login
-        if self._converse.accept_host_link(connection):
+        if not self._blocked and self._converse.accept_host_link(connection):
             self._left = True
             return
         self._connection.cli_type = str(self.cli_name)
@@ -31,7 +35,8 @@ class ConverseCLI(DefaultCLI):
 
         # C-Text
         self._s0()
-        self._add_to_converse()
+        if not self._blocked:
+            self._add_to_converse()
 
     def init(self):
         """ Input is resolved by the converse engine (TNN names and abbreviations).
@@ -43,6 +48,17 @@ class ConverseCLI(DefaultCLI):
             'H': (0, self._cmd_help,            'Show help',                False),
             'Q': (0, self._cmd_q,               'Quit',                     True),
         }
+
+    @staticmethod
+    def _channel_arg(channel) -> int:
+        """ CONV <channel>: 0..32767, anything else is the default channel 0 (like TNN nxtlong) """
+        if isinstance(channel, bool):
+            return 0
+        try:
+            number = int(channel)
+        except (TypeError, ValueError):
+            return 0
+        return number if 0 <= number <= 32767 else 0
 
     def has_left(self) -> bool:
         """ True after quit or a refused login: no longer the CLI of the connection """
@@ -62,16 +78,31 @@ class ConverseCLI(DefaultCLI):
     def _cmd_help(self):
         return self._engine_cmd(b'/help')
 
+    def _sysop_login(self) -> bool:
+        """ Converse operator rights only for a node sysop logged in with SYS (TNN issyso()).
+        is_sysop_auth is a property and also covers the routing right (DEV-CLI/DEV-Rechte):
+        not for the converse. is_sysop_login (DEV-CLI) when present, else the SYS login itself. """
+        try:
+            if hasattr(type(self), 'is_sysop_login'):
+                return self.is_sysop_login is True
+            return getattr(self._BaycomAuth_srv, 'is_auth', False) is True
+        except Exception:
+            return False
+
+    def _lang_index(self) -> int:
+        """ Language of the user for the converse /help (User-DB), English if unknown """
+        try:
+            return int(self.cli_lang)
+        except Exception:
+            return 1
+
     def _add_to_converse(self):
         """ Login; refused (e.g. double login) -> back to the previous CLI """
-        try:
-            sysop = bool(self.is_sysop_auth())
-        except Exception:
-            sysop = False
         ok = self._converse.add_participant(self._connection,
-                                            channel=0,
+                                            channel=self._login_ch,
                                             encoding=self.cli_encoding[0],
-                                            sysop=sysop)
+                                            sysop=self._sysop_login(),
+                                            lang=self._lang_index())
         if ok is False:
             self._leave_converse(logout=False)
 
@@ -109,15 +140,20 @@ class ConverseCLI(DefaultCLI):
 
     ######################################
     def _s0(self):  # C-Text
+        # ====== Blocked station: out of the converse, state 5 (no input runs), disconnect
+        # (L12, review R19 MUSS 2)
+        if getattr(self, '_blocked', False) or self.is_blocked_incoming():
+            self._blocked = True
+            self.change_cli_state(5)
+            self._remove_fm_converse()
+            self._crone_state_index = 100  # Quit State
+            return ''
         #self._state_index = 1
         self.change_cli_state(1)
         #ret = self._send_sw_id()
         ret = "\r*** Looking up Converse-Mode\r"
 
         self.send_output(ret, env_vars=True)
-        # ====== No Remote Access = Disco ....
-        #if not self.rights_manager.is_remote_access_allowed(self._connection.to_call_str):
-        #    self._crone_state_index = 100  # Quit State
         return ''
 
     def _s1(self):

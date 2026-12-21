@@ -1,0 +1,144 @@
+"""
+Config section 'web' in POPT_CFG: settings of the web interface (planung/WEB/PLAN_WEB.md §3.9).
+Tk-free, standard library only. Fields agreed with DEV-Web (B-0155); the listener logic
+(TLS check, start conditions) stays in web/web_cfg.py and reads this section.
+
+Two areas with their own listener, login and cookie:
+    'bbs'   BBS-Web for radio amateurs
+    'sys'   System-Web for the sysop
+
+Everything is off by default and bound to 127.0.0.1. Outside loopback a listener needs TLS
+(DEV-Web, start_problem) unless allow_plain is set for that area. allow_plain is a separate
+switch per area (user decision N51): off by default, set only locally in the GUI. The whole
+section is local-only: the remote admin (PRP) never writes it and reads only enabled/port of
+each area (WEB>PRP-1). An import never switches allow_plain on (cfg/cfg_transfer.py keeps the
+local value).
+
+Per area:
+    enabled         listener on/off
+    host, port      bind address
+    tls_cert/key    PEM files; both set = TLS listener
+    allow_plain     outside loopback without TLS (N51; own switch per area, local GUI only)
+    behind_proxy    requests come through a reverse proxy (client IP resolved by the security system)
+    allowed_hosts   accepted Host headers in addition to the bind address and loopback names
+    max_conn        simultaneous connections of the listener
+    max_conn_ip     simultaneous connections (behind a proxy: requests) of one client IP
+    head_timeout    seconds from the first byte to the end of the request head
+    body_timeout    seconds for the request body
+    keepalive       idle seconds between two requests of a connection
+    max_head        bytes of the request head
+    max_body        bytes of a request body
+    idle_minutes    session idle timeout
+    abs_hours       absolute session lifetime
+Only 'bbs' (B-0230, DEV-Web W2):
+    reg_radio       accounts by radio confirmation (WEBCODE <code> in the BOX); off = only the sysop sets up accounts
+    reg_approve     new accounts stay 'limited' (read only) until the sysop approves them (Q5)
+
+Unknown keys are kept; invalid values fall back to the default.
+"""
+import copy
+
+AREAS = ('bbs', 'sys')
+LOOPBACK_HOST = '127.0.0.1'
+MAX_ALLOWED_HOSTS = 64
+
+_AREA_DEFAULTS = {
+    'bbs': dict(enabled=False, host=LOOPBACK_HOST, port=10081, idle_minutes=60, reg_radio=True, reg_approve=True),
+    'sys': dict(enabled=False, host=LOOPBACK_HOST, port=10082, idle_minutes=15),
+}
+
+_COMMON_DEFAULTS = dict(
+    tls_cert='',
+    tls_key='',
+    behind_proxy=False,
+    allow_plain=False,
+    allowed_hosts=[],
+    max_conn=16,
+    max_conn_ip=4,
+    head_timeout=10.0,
+    body_timeout=10.0,
+    keepalive=15.0,
+    max_head=8192,
+    max_body=65536,
+    abs_hours=12,
+)
+
+# (min, max) of the numeric keys
+RANGES = {
+    'port': (1, 65535),
+    'max_conn': (1, 256),
+    'max_conn_ip': (1, 64),
+    'head_timeout': (1.0, 120.0),
+    'body_timeout': (1.0, 300.0),
+    'keepalive': (1.0, 300.0),
+    'max_head': (1024, 65536),
+    'max_body': (1024, 1024 * 1024),
+    'idle_minutes': (1, 24 * 60),
+    'abs_hours': (1, 7 * 24),
+}
+
+
+def getNew_web_area_cfg(area: str) -> dict:
+    if area not in AREAS:
+        raise ValueError(f'unknown web area: {area}')
+    ret = copy.deepcopy(_COMMON_DEFAULTS)
+    ret.update(copy.deepcopy(_AREA_DEFAULTS[area]))
+    return ret
+
+
+def getNew_web_cfg() -> dict:
+    return {area: getNew_web_area_cfg(area) for area in AREAS}
+
+
+def _num(value, default, lo, hi):
+    """ value if it is a number of the default's kind inside lo..hi, else the default.
+    Whole-number keys take only int; float keys take int or float. """
+    if isinstance(value, bool):
+        return default
+    if isinstance(default, int):
+        if not isinstance(value, int):
+            return default
+    elif not isinstance(value, (int, float)):
+        return default
+    if not lo <= value <= hi:
+        return default
+    return type(default)(value)
+
+
+def normalize_web_area_cfg(area: str, raw) -> dict:
+    """ Defaults merged with raw; invalid values replaced by the default, unknown keys kept. """
+    ret = getNew_web_area_cfg(area)
+    if not isinstance(raw, dict):
+        return ret
+    for key, value in raw.items():
+        if key not in ret:
+            ret[key] = copy.deepcopy(value)
+            continue
+        default = ret[key]
+        if key in RANGES:
+            ret[key] = _num(value, default, *RANGES[key])
+        elif isinstance(default, bool):
+            ret[key] = value if isinstance(value, bool) else default
+        elif isinstance(default, str):
+            ret[key] = value.strip() if isinstance(value, str) else default
+        elif isinstance(default, list):
+            if isinstance(value, (list, tuple)):
+                hosts = [v.strip().lower() for v in value if isinstance(v, str) and v.strip()]
+                ret[key] = hosts[:MAX_ALLOWED_HOSTS]
+    if not ret['host']:
+        ret['host'] = LOOPBACK_HOST
+    return ret
+
+
+def normalize_web_cfg(raw) -> dict:
+    """ Both areas normalized; unknown top-level keys (e.g. of a newer PoPT) kept. """
+    raw = raw if isinstance(raw, dict) else {}
+    ret = {key: copy.deepcopy(value) for key, value in raw.items() if key not in AREAS}
+    for area in AREAS:
+        ret[area] = normalize_web_area_cfg(area, raw.get(area))
+    return ret
+
+
+# Names used by web/web_cfg.py (DEV-Web) so far
+clean_area_cfg = normalize_web_area_cfg
+clean_web_cfg = normalize_web_cfg

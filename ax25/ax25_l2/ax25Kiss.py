@@ -89,14 +89,12 @@ from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from cfg.constant import TNC_KISS_CMD, TNC_KISS_CMD_END
 from cfg.logger_config import logger
 from cfg.log_helpers import fmt_hex
-import crcmod.predefined
-
-from ax25 import crc_x25
+from ax25 import crc_x25, crc16_arc
 
 # SMACK CRC (SMACK 1.0, DL5UE/DK5SG; doc-other/specs/SMACK.DOC): CRC16 x^16+x^15+x^2+1, reflected, initial value 0,
-# over the command byte and the data, appended low byte first. ("crc-16" in crcmod = CRC-16/ARC, check 0xBB3D)
+# over the command byte and the data, appended low byte first (= CRC-16/ARC, check 0xBB3D)
 # K10: PoPT used CRC-CCITT (0x1021, init 0xFFFF) before, which no SMACK TNC computes.
-crc16_smack = crcmod.predefined.mkCrcFun('crc-16')
+crc16_smack = crc16_arc
 
 
 #############################
@@ -277,6 +275,16 @@ class Kiss:
             self._slot_frame,
             self._tail_frame,
             self._duplex_frame,
+        ])
+
+    def access_frames(self, pers: int, slot: int) -> bytes:
+        """ persistence and slot time only (DAMA slave, PLAN_PROTOKOLL P7d: 255/0 while a master is active,
+            the port values again afterwards). b'' when the port does not set TNC parameters. """
+        if not self.set_param:
+            return b''
+        return b''.join([
+            KISS_PERS(self._tnc_ch) + self._escape(bytes([max(0, min(255, int(pers)))])) + FEND,
+            KISS_SLOT(self._tnc_ch) + self._escape(bytes([max(0, min(255, int(slot)))])) + FEND,
         ])
 
     def set_all_parameter_ax25kernel(self):

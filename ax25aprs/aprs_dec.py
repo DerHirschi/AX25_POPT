@@ -27,7 +27,8 @@ def parse_aprs_with_fallback(packet):
 from fnc.loc_fnc import coordinates_to_locator, locator_distance
 
 
-def parse_aprs_fm_ax25frame(ax25frame_conf: dict):
+def parse_aprs_fm_ax25frame(ax25frame_conf: dict, on_error=None):
+    """ on_error(raw, error_text): told about frames the parser drops (monitor statistics, G5) """
     aprs_msg_input = f"{ax25frame_conf.get('from_call_str', '')}>{ax25frame_conf.get('to_call_str', '')}"
     for call_str, c_bit in ax25frame_conf.get('via_calls_str_c_bit', []):
         aprs_msg_input += f",{call_str}"
@@ -36,15 +37,27 @@ def parse_aprs_fm_ax25frame(ax25frame_conf: dict):
     # print(aprs_msg_input)
     try:
         aprs_msg_input += f":{ax25frame_conf.get('payload', b'').decode('UTF-8')}"  # FIXME UTF-8 ??
-    except UnicodeDecodeError:
+    except UnicodeDecodeError as ex:
         # print(f"APRS Data decoding error: {ax25frame.data}")
+        _tell(on_error, aprs_msg_input + ':' + ax25frame_conf.get('payload', b'').decode('UTF-8', 'replace'), ex)
         return {}
     try:
         return parse_aprs_with_fallback(aprs_msg_input)
-    except aprslib.UnknownFormat:
+    except aprslib.UnknownFormat as ex:
+        _tell(on_error, aprs_msg_input, ex)
         return {}
-    except aprslib.ParseError:
+    except aprslib.ParseError as ex:
+        _tell(on_error, aprs_msg_input, ex)
         return {}
+
+
+def _tell(on_error, raw, error):
+    if on_error is None:
+        return
+    try:
+        on_error(raw, f'{type(error).__name__}: {error}')
+    except Exception:   # noqa: BLE001 - statistics must not disturb the RX path
+        pass
 
 
 def parse_aprs_fm_aprsframe(aprs_frame):
@@ -227,18 +240,11 @@ def format_aprs_msg(aprs_frame: aprslib.parse, own_locator, full_aprs_frame: apr
 
 
 def extract_ack(text):
-    start_index = text.find('{')  # Finde den Index der ersten öffnenden Klammer
-    end_index = text.find('}')    # Finde den Index der ersten schließenden Klammer
-
-    if start_index == -1 or end_index == -1:  # Überprüfe, ob beide Klammern im String vorhanden sind
-        return text, None
-
-    value = text[start_index + 1:end_index]  # Extrahiere den Wert zwischen den Klammern
-    if start_index > 0:  # Überprüfe, ob es Text vor der öffnenden Klammer gibt
-        text_before = text[:start_index]  # Extrahiere den Text vor der öffnenden Klammer
-        return text_before, value
-
-    return '', value
+    """ 'text{12' / 'text{12}' / 'text{12}AB' -> ('text', '12'); without a message number -> (text, None).
+    PRIO 32 E4: the usual form without '}' was not found before. Reply-ack: aprs_msg_store.split_msg_no """
+    from ax25aprs.aprs_msg_store import split_msg_no
+    text, msg_no, _reply_ack = split_msg_no(text)
+    return text, msg_no
 
 
 def get_last_digi_fm_path(pack: dict):

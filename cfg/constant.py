@@ -3,7 +3,7 @@ Mach mit,
 mach nach,
 mach besser.
 """
-VER = '2.127.33'
+VER = '2.127.43'
 
 CONSOLE_LOG     = True
 DEBUG_LOG       = False
@@ -183,11 +183,13 @@ FT_MODES = [
     'AutoBin',
     'Yapp',
     'YappC',
+    'DIDADIT',      # DEV-FileTransfer S4 (ax25/ax25_ft/ft_didadit.py)
 ]
 
 FT_RX_HEADERS = [
     b'#BIN#',  # BIN/AUTOBIN
     b'\x05\x01',  # YAPP SI
+    b'#DIDADIT#',  # DIDADIT (line '<CR>#DIDADIT#<CR>', then the INFO block)
     # b'\x05\x02',     # YAPP RI - Server Mode
 ]
 
@@ -479,3 +481,4 @@ CLI_TYP_CONVERSE = 'CONV'
 CLI_TYP_MCAST    = 'MCAST'
 CLI_TYP_NO_CLI   = 'NO-CLI'
 CLI_TYP_TASK_FWD = 'Task: FWD'
+CLI_TYP_TNC      = 'TNC'      # station served by a TNC2-EMU port (DEV-TNC): no CLI, app binding

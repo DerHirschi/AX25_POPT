@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PoPT BBS</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+<link rel="stylesheet" href="/app.css">
+<script src="/bbs.js" defer></script>
+</head>
+<body>
+<header>
+  <h1><img class="logo" src="/popt_logo.png" width="32" height="32" alt="PoPT-Logo"> PoPT BBS</h1>
+  <nav id="nav" hidden>
+    <button type="button" data-box="P" id="tab-P">Postfach <span id="newcount"></span></button>
+    <button type="button" data-box="B" id="tab-B">Bulletins</button>
+    <button type="button" data-box="O" id="tab-O">Gesendet</button>
+  </nav>
+  <span class="grow"></span>
+  <span id="who" class="mute"></span>
+  <button type="button" id="pwbtn" hidden>Passwort</button>
+  <button type="button" id="logout" hidden>Abmelden</button>
+</header>
+<main>
+  <p id="status" class="mute" role="status"></p>
+
+  <form id="login" hidden>
+    <label>Rufzeichen <input id="call" name="call" autocomplete="username" autocapitalize="characters" maxlength="9" required></label>
+    <label>Passwort <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+    <button type="submit">Anmelden</button>
+    <p class="mute"><button type="button" class="link" id="toreg">Zugang einrichten</button> ·
+      <button type="button" class="link" id="toforgot">Passwort vergessen</button></p>
+  </form>
+
+  <form id="register" class="card" hidden>
+    <h2 id="reg-title">Web-Zugang einrichten</h2>
+    <p class="mute">Du wählst hier ein Passwort. Danach bestätigst du über Funk: verbinde dich mit der Mailbox
+      und gib den angezeigten Befehl ein. Über Funk geht dabei kein Passwort.</p>
+    <label>Rufzeichen (ohne SSID) <input id="reg-call" autocomplete="username" autocapitalize="characters" maxlength="9" required></label>
+    <label>Neues Passwort (mindestens 10 Zeichen) <input id="reg-pw" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+    <label>Passwort wiederholen <input id="reg-pw2" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+    <label class="check"><input id="reg-owner" type="checkbox" required> Ich bin Inhaber dieses Rufzeichens.</label>
+    <button type="submit">Code anfordern</button>
+    <button type="button" class="link" id="reg-back">Zurück zur Anmeldung</button>
+  </form>
+
+  <section id="code" class="card" hidden>
+    <h2>Jetzt über Funk bestätigen</h2>
+    <p>Verbinde dich mit deinem Rufzeichen <b id="code-call"></b> mit der Mailbox und gib ein:</p>
+    <p class="cmd" id="code-cmd"></p>
+    <p class="mute">Der Code gilt <span id="code-min"></span> Minuten und nur für dieses Rufzeichen. Danach kannst du dich hier
+      anmelden. Neue Zugänge können erst lesen, bis der Sysop sie freigibt.</p>
+    <button type="button" id="code-done">Zur Anmeldung</button>
+  </section>
+
+  <form id="pwform" class="card" hidden>
+    <h2>Passwort ändern</h2>
+    <label>Bisheriges Passwort <input id="pw-old" type="password" autocomplete="current-password" maxlength="128" required></label>
+    <label>Neues Passwort (mindestens 10 Zeichen) <input id="pw-new" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+    <label>Neues Passwort wiederholen <input id="pw-new2" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+    <p class="mute">Alle anderen Anmeldungen mit diesem Rufzeichen werden danach beendet.</p>
+    <button type="submit">Ändern</button>
+    <button type="button" class="link" id="pw-back">Abbrechen</button>
+  </form>
+
+  <section id="app" class="cols" hidden>
+    <div class="list-pane">
+      <form id="filter" hidden>
+        <select id="rubric"><option value="">Alle Rubriken</option></select>
+        <input id="q" type="search" placeholder="Betreff enthält" maxlength="40">
+        <button type="submit">Suchen</button>
+      </form>
+      <table id="list"><tbody></tbody></table>
+      <p id="empty" class="mute" hidden>Keine Nachrichten.</p>
+      <button type="button" id="more" hidden>Weitere laden</button>
+    </div>
+    <article id="reader" class="read-pane" hidden>
+      <dl id="head"></dl>
+      <div class="tools">
+        <button type="button" id="wrap" aria-pressed="true">Umbruch</button>
+        <button type="button" id="rlines" aria-pressed="false">R:-Zeilen</button>
+        <button type="button" id="back">Zurück</button>
+      </div>
+      <pre id="rheader" class="mail" hidden></pre>
+      <pre id="text" class="mail"></pre>
+    </article>
+  </section>
+</main>
+<footer>
+  <small class="mute" id="about">PoPT – substantially reworked and extended with the help of AI tools (not fully AI-generated). Logo: AI-generated.</small>
+  <small id="credits" class="mute" hidden></small>
+</footer>
+</body>
+</html>

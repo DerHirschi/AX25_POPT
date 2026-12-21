@@ -53,13 +53,16 @@ class ConverseHost:
     ##########################################################
     # Transport API
     def link_open(self, link_id, sink, closer=None, peer: str = '', outgoing: bool = False,
-                  encoding: str = hp.LINK_ENCODING) -> bool:
+                  encoding: str = hp.LINK_ENCODING, expect: str = '') -> bool:
         """ A transport link is up. outgoing=True: we connected, so we send /..HOST first
-        (the transport has sent 'convers' before). False: refused (closed, full, id in use). """
+        (the transport has sent 'convers' before). False: refused (closed, full, id in use).
+        expect: the host name the partner must announce; '' = the announced name is taken and
+        reported to host_learned(peer, host) (KOORDINATION>CONVERSE-21). """
         with self._lock:
             if self._closed or link_id in self._links or len(self._links) >= int(self.limits['links_max']):
                 return False
             link = HostLink(link_id, sink, closer, peer, outgoing, encoding, self._clock())
+            link.expect = str(expect or '').lower()
             self._links[link_id] = link
             if outgoing:
                 self._lsend(link, self._host_line_out())
@@ -101,6 +104,12 @@ class ConverseHost:
                 return
             self._link_gone(link, reason or f"{self.hostname}<>{link.name} broken")
         self._flush()
+
+    def link_state(self, link_id) -> str:
+        """ 'unknown' (before /..HOST), 'host', or '' if there is no such link """
+        with self._lock:
+            link = self._links.get(link_id)
+            return link.state if link is not None else ''
 
     def link_items(self) -> list:
         """ Copies for /links, GUI and statistics. No user texts. """
@@ -320,14 +329,27 @@ class ConverseHost:
             return
         rev = hp.clean(a.cs(), 8) or '?'
         features = hp.clean(a.cs(), 16)
+        if link.peer and host != self.hostname and any(
+                o is not link and o.state == ST_HOST and o.host == host and o.peer != link.peer
+                for o in self._links.values()):
+            # another configured partner already IS this host (direct link): two partners with one
+            # name are a setup error, not a loop - refused, never locked for an hour (CONVERSE-21,
+            # test matrix round 26). Our own name and hosts known only further away stay loops (TNN).
+            self._link_drop(link, 'host in use: ' + host)
+            return
         if self._is_looped(link, host):
             self._link_drop(link, 'loop detect')
             return
-        if link.peer and host != link.peer:
-            # only configured partners become hosts, under their configured name
-            logger.warning(f"Converse: host link {link.peer} announced another host name, refused")
-            self._link_drop(link, 'wrong host')
+        if link.expect and host != link.expect:
+            # a fixed name: a partner that calls itself otherwise is refused (the facade warns
+            # with both names, throttled)
+            logger.debug(f"Converse: host link {link.peer} announced {host}, expected {link.expect}")
+            self._link_drop(link, 'wrong host: ' + host)
             return
+        if link.peer and not link.expect:
+            learned = self.host_learned
+            if callable(learned):
+                learned(link.peer, host)        # facade: records only (lock order engine -> facade)
         for other in list(self._links.values()):
             if other is link:
                 continue
@@ -685,13 +707,63 @@ class ConverseHost:
             self._emit(target, text + '\r')
 
     def _links_rows(self, sysop: bool) -> list:
-        """ Rows of the link table (approx. TNN disp_links; full table in V2c) """
+        """ The link table (TNN disp_links): configured partners with state, retry and tries,
+        then links without a partner entry. A sysop also sees call, port and digis. """
         now = self._clock()
-        rows = ["Host      State        Quality Revision  Since"]
+        rows = ["Host      State        Quality Revision  Since NextTry Tries Queue    RX    TX"]
+        try:
+            partners = list(self.partner_rows()) if callable(self.partner_rows) else []
+        except Exception as ex:
+            logger.warning(f"Converse: partner table not available: {ex}")
+            partners = []
+        by_peer = {(l.peer or l.host): l for l in self._links.values()}
+        shown = set()
+        for p in partners:
+            name = str(p.get('name', '?'))
+            link = by_peer.get(name)
+            if link is not None:
+                shown.add(link.link_id)
+                rows.append(self._link_row(link, now, p))
+            else:
+                if p.get('state') == 'off':
+                    state = 'Switched off'
+                elif p.get('state') == 'connecting':
+                    state = 'Connecting  '
+                else:
+                    state = 'Disc./locked' if p.get('locked') else 'Disconnected'
+                row = f"{name:<9.9} {state}   ---            {texts.ts(p.get('since') or now, now)}"
+                if p.get('next_try') is not None:
+                    row += f" {texts.ts(now + p['next_try'], now)} {int(p.get('tries', 0)):5d}"
+                rows.append(row)
+            if sysop:
+                rows.append(self._partner_way(p))
+            if p.get('loops'):
+                rows.append(f" {int(p['loops'])} loops detected.")
         for l in sorted(self._links.values(), key=lambda x: x.name):
-            state = 'Connected   ' if l.state == ST_HOST else 'Connecting  '
-            quality = f"{texts.duration_short(l.txtime)}/{texts.duration_short(l.rxtime)}" \
-                if l.rxtime else '  ---  '
-            rows.append(f"{(l.name or '?'):<9.9} {state} {quality:>7} {l.rev:<8.8} "
-                        f"{texts.ts(l.statetime, now)}")
+            if l.link_id not in shown:
+                rows.append(self._link_row(l, now, None))
         return rows
+
+    @staticmethod
+    def _partner_way(p: dict) -> str:
+        """ TNN operator line: (CALL on port N via DIGI ...) """
+        call = str(p.get('call', ''))
+        mode = p.get('mode')
+        if mode == 'accept':
+            return f"({call}, accept only)"
+        if mode == 'l4':
+            return f"({call} via NET/ROM)"
+        via = p.get('via') or []
+        return f"({call} on port {p.get('port_id')}" + (f" via {' '.join(via)}" if via else '') + ')'
+
+    def _link_row(self, l, now: float, partner) -> str:
+        name = l.name or (partner or {}).get('name', '?')
+        if l.state != ST_HOST:
+            row = f"{name:<9.9} Connecting     ---            {texts.ts(l.statetime, now)}"
+            if partner and partner.get('tries'):
+                row += f"       {int(partner['tries']):5d}"
+            return row
+        quality = f"{texts.duration_short(l.txtime)}/{texts.duration_short(l.rxtime)}" \
+            if l.rxtime else '  ---  '
+        return (f"{name:<9.9} Connected    {quality:>7} {l.rev:<8.8} {texts.ts(l.statetime, now)}"
+                f"               {0:5d} {l.bytes_rx // 1024:4d}K {l.bytes_tx // 1024:4d}K")

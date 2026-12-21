@@ -153,10 +153,14 @@ class CliCmdMyHeard(CliModulBase):
 
         # Nur abgeschlossene Verbindungen zu unserer eigenen Station
         own_call_base = self._my_call_str.split('-')[0].upper()
-        conn_hist = mh.get_conn_hist()
 
         now = datetime.now()
         start_time = now - timedelta(days=30)
+        # Autosave V2: memory holds only the newest entries, the period comes from the database
+        if hasattr(mh, 'get_conn_hist_since'):
+            conn_hist = mh.get_conn_hist_since(start_time)
+        else:
+            conn_hist = mh.get_conn_hist()
 
         entries = []
         for e in conn_hist:
@@ -178,7 +182,7 @@ class CliCmdMyHeard(CliModulBase):
             return f"\r # {self._getTabStr_CLI('cli_no_data')}\r\r"
 
         out = "\r"
-        out += f" Connection-History {own_call_base} – {self._getTabStr_CLI('last_30_days')} ({len(entries)} {self._getTabStr_CLI('connections')})\r"
+        out += f" Connection-History {own_call_base} - {self._getTabStr_CLI('last_30_days')} ({len(entries)} {self._getTabStr_CLI('connections')})\r"
         out += "─" * 71 + "\r"
         out += self._getTabStr_CLI('cmd_chist_tab')
         out += "────────── ──────── ──────  ───────── ────  ──────────────────────\r"
@@ -267,7 +271,7 @@ class CliCmdMyHeard(CliModulBase):
     SYSOP_REQUIRED = '\r # Sysop login (SYS) required\r'
 
     def _dx_alarm_reset(self):
-        if not getattr(self._cliMain, 'is_sysop_auth', False):
+        if not getattr(self._cliMain, 'is_sysop_login', False):          # SYS only (L13)
             return self.SYSOP_REQUIRED
         ack = getattr(self._mh, 'acknowledge_dx_alarm', None)
         if not callable(ack):
@@ -361,7 +365,7 @@ class CliCmdMyHeard(CliModulBase):
         out += f"Auto Tracer     : {BOOL_ON_OFF.get(ais_cfg.get('be_auto_tracer_active', False), False).lower()}\r"
         # out += f'APRS-Server     : {constant.BOOL_ON_OFF.get(self._port_handler.aprs_ais., False).lower()}\r'
         out += f'Last Trace send : {last_send}\r\r'
-        out += '-----Last-Port--Call------LOC-------------Path----------------------------------\r'
+        out += '-----Last-Port--Call------LOC-------------Path---------------------------------\r'
         max_c = 0
         for k in data:
             max_c += 1

@@ -10,7 +10,7 @@ Schema:
         alias     = str,        # node alias (TNN: ALIAS), max 6 chars
         params    = {...},      # TNN-like parameters, see constants.DEFAULT_PARAMS
         links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info,
-                       constatus, no_export_via, no_transit_with} ],
+                       constatus, no_export_via, no_transit_with, export_self_only, transit_self_only} ],
         local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
         auto      = {ports: {port_id: mode 0..4}, max_km, unknown, max_links, idle_min}  # TNN L4AUTO
         debug     = {categories, frames, frame_calls, log_mb, log_files, anonymize}  # debug_log.py
@@ -60,9 +60,9 @@ AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1
 # lock_export / lock_transit: new auto links are locked against all other links
 AUTO_SWITCHES = dict(unknown=False, lock_export=False, lock_transit=False)
 
-# Ports without a radio (Telnet port): never routing links or autorouting there.
+# Ports without a radio (Telnet port, INTERN port pair): never routing links or autorouting there.
 # Same rule as gui/routing/port_model.py: port type in the config or the running port object.
-VIRTUAL_PORT_TYPES = ('TELNET',)
+VIRTUAL_PORT_TYPES = ('TELNET', 'INTERN')
 
 
 def virtual_port_ids(port_cfgs: dict, running=None) -> set:
@@ -145,7 +145,8 @@ def normalize_check_cfg(check) -> dict:
 
 def getNew_link_cfg() -> dict:
     return dict(call='', alias='', typ='N', port_id=0, digis=[], hidden=False, enabled=True,
-                axip_ip='', axip_port=0, info='', constatus=True, no_export_via=[], no_transit_with=[])
+                axip_ip='', axip_port=0, info='', constatus=True, no_export_via=[], no_transit_with=[],
+                export_self_only=False, transit_self_only=False)
 
 
 def _norm_call(value) -> str:
@@ -197,6 +198,11 @@ def normalize_link(entry: dict) -> dict | None:
     # forwarded to one of these links and vice versa (evaluated symmetrically)
     link['no_transit_with'] = sorted({_norm_call(c) for c in list(entry.get('no_transit_with', []) or [])
                                       if _norm_call(c) and _norm_call(c) != call})
+    # PoPT: of all nodes learned over this link only the neighbour itself is announced on other
+    # links (a test node stays reachable from outside, the test network behind it stays local)
+    link['export_self_only'] = bool(entry.get('export_self_only', False))
+    # PoPT: transit over this link only to and from the neighbour itself (L3 destination / origin)
+    link['transit_self_only'] = bool(entry.get('transit_self_only', False))
     return link
 
 

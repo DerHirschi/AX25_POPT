@@ -11,6 +11,7 @@ Design: berichte/DESIGN_SECURITY_GUI.md (watch strip, event groups, state as a s
 import time
 
 from cfg.popt_config import POPT_CFG
+from cfg.string_tab_security import STR_TABLE_SECURITY
 from core.security.cli_view import fmt_bytes, fmt_duration
 from core.security.config import parse_net
 from core.security.rules import ANY, RULE_DEFS, TCP_SERVICES
@@ -20,7 +21,7 @@ from fnc.str_fnc import get_strTab
 # Event groups of the watch strip and the statistics (kinds: core/security/stats.py): symbol, stipple
 _GROUP_LOOK = {'garbage': ('░', 'gray50'), 'probe': ('◇', 'gray75'), 'login': ('✕', ''), 'flood': ('≋', 'gray25'),
                'calls': ('☎', 'gray50'), 'knock': ('○', 'gray12')}
-GROUPS = tuple((group, kinds) + _GROUP_LOOK[group] for group, kinds in EVENT_GROUPS)
+GROUPS = tuple((group, kinds) + _GROUP_LOOK.get(group, ('•', '')) for group, kinds in EVENT_GROUPS)
 GROUP_SYMBOL = {group: sym for group, _k, sym, _st in GROUPS}
 GROUP_STIPPLE = {group: st for group, _k, _sym, st in GROUPS}
 
@@ -45,6 +46,7 @@ MAX_EVENT_ROWS = 2000           # events table (live + archive)
 RANGES = {'24h': (86400, 3600), '7d': (7 * 86400, 6 * 3600), '30d': (30 * 86400, 86400),
           '180d': (180 * 86400, 86400)}           # range -> (span, bucket) in seconds
 WHITELIST_SERVICES = tuple(s for s in TCP_SERVICES)
+PROXY_SERVICES = ('web_bbs', 'web_sys')     # services that can run behind a reverse proxy (A4)
 
 
 def tr(key: str) -> str:
@@ -75,6 +77,16 @@ def fmt_until(until, now, s=tr) -> str:
     if not until:
         return s('sec_permanent')
     return s('sec_until_left').format(fmt_clock(until, now), fmt_duration(max(until - now, 0)))
+
+
+def login_wait_rows(snap: dict, s=tr) -> list:
+    """ [(iid, values, tags)] of the calls that wait after failed logins (L25). iid 'service|call'. """
+    rows = []
+    for ent in (snap or {}).get('login_waits') or []:
+        service, call = ent.get('service', ''), ent.get('call', '')
+        rows.append((f'{service}|{call}', (call, service_label(service, s), str(ent.get('fails', 0)),
+                                           fmt_duration(ent.get('left', 0))), ('garbage',)))
+    return rows
 
 
 def kind_label(kind: str, s=tr) -> str:
@@ -112,6 +124,8 @@ def state_sentence(snap: dict, now=None, s=tr):
         parts.append(s('sec_state_last_ban').format(fmt_ago(last_ban, now, s)))
     if alerts_1h:
         parts.append(s('sec_state_alerts').format(alerts_1h))
+    if st.get('notices_open'):
+        parts.append(s('sec_state_notices').format(st['notices_open']))
     return s('sec_state_on') + ' ' + ', '.join(parts) + '.', 'busy' if busy else 'ok'
 
 
@@ -314,6 +328,96 @@ def call_detail(entry: dict, now=None, s=tr, bans=None) -> list:
 
 
 # ---------------------------------------------------------------------- events
+FIXABLE_HINTS = ('off', 'host_key')       # core/security/setup_check.FIXABLE (one-click fix, C3)
+NOTICE_STATE_SYMBOL = {'open': '●', 'seen': '◐', 'done': '○'}       # colour is never the only signal
+NOTICE_SEVERITY_TAG = {'info': 'calls', 'warn': 'flood', 'alarm': 'login'}
+
+
+def notice_text(ntc: dict, s=tr) -> str:
+    """ Text of a notice: its translated text_key (with args) or the plain text. """
+    key = ntc.get('text_key') or ''
+    if key:
+        text = s(key)
+        if text != key:
+            try:
+                return text.format(**{k: v for k, v in (ntc.get('args') or {}).items()},
+                                   text=ntc.get('text', ''))
+            except (KeyError, IndexError, ValueError):
+                pass
+    return ntc.get('text') or key or ntc.get('kind', '')
+
+
+def notice_rows(notices: list, now=None, s=tr, with_done: bool = False) -> list:
+    """ [(iid=str(id), values, tags)] newest first; done ones only with with_done. """
+    now = now or time.time()
+    rows = []
+    for ntc in notices or []:
+        state = ntc.get('state', 'open')
+        if state == 'done' and not with_done:
+            continue
+        rows.append((str(ntc.get('id')), (
+            f"{NOTICE_STATE_SYMBOL.get(state, '?')} {s('sec_ntc_state_' + state)}",
+            s('sec_ntc_sev_' + ntc.get('severity', 'warn')),
+            fmt_clock(ntc.get('last'), now),
+            str(ntc.get('count', 1)),
+            ntc.get('area', ''),
+            notice_text(ntc, s),
+        ), (NOTICE_SEVERITY_TAG.get(ntc.get('severity'), 'flood') if state == 'open' else 'knock',)))
+    return rows
+
+
+def notice_target(ref: str):
+    """ 'ip:…' / 'call:…' / 'rule:…' / 'service:…' -> (tab, keyword args for window.show) or None. """
+    kind, _sep, val = str(ref or '').partition(':')
+    if not val:
+        return None
+    if kind == 'ip':
+        return 'events', {'search': val, 'service': ''}
+    if kind == 'call':
+        return 'calls', {'call': val}
+    if kind == 'rule':
+        return 'rules', {}
+    if kind == 'service':
+        return 'events', {'search': '', 'service': val}
+    return None
+
+
+def audit_detail(detail) -> str:
+    """ 'key=value' pairs of an audit record; config changes (c1, c2 ...) as their text. """
+    parts = []
+    for key, val in (detail or {}).items():
+        if val in (None, ''):
+            continue
+        parts.append(str(val) if key[:1] == 'c' and key[1:].isdigit() else f'{key}={val}')
+    return '; '.join(parts)
+
+
+def audit_origins(records: list) -> list:
+    return sorted({r.get('service', '') for r in records if r.get('service')})
+
+
+def audit_rows(records: list, now=None, origin='', text='', limit=MAX_EVENT_ROWS) -> list:
+    """ Audit records (snapshot 'audit' or archive), newest first, filtered (C1). IPs in plain text:
+        the window is for the sysop only. """
+    now = now or time.time()
+    text = (text or '').strip().upper()
+    rows = []
+    for idx in range(len(records) - 1, -1, -1):
+        rec = records[idx]
+        if origin and rec.get('service') != origin:
+            continue
+        detail = audit_detail(rec.get('detail'))
+        fields = (rec.get('action', ''), rec.get('call', ''), rec.get('ip', ''), detail)
+        if text and not any(text in str(f).upper() for f in fields):
+            continue
+        stamp = fmt_clock(rec.get('t'), now) + (time.strftime(':%S', time.localtime(rec['t'])) if rec.get('t') else '')
+        rows.append((f'u{idx}', (stamp, rec.get('service', ''), rec.get('action', ''), rec.get('call', '') or '–',
+                                 rec.get('ip', '') or '–', detail), ()))
+        if len(rows) >= limit:
+            break
+    return rows
+
+
 def event_rows(events: list, now=None, s=tr, service='', group='', text='', limit=MAX_EVENT_ROWS) -> list:
     """ Live events (snapshot) or archive minute records ('n' = count). Newest first, filtered. """
     now = now or time.time()
@@ -466,6 +570,47 @@ def rule_params(rule_id: str) -> list:
     return base
 
 
+def service_label(service: str, s=tr) -> str:
+    return s(f'sec_svc_{service}') if f'sec_svc_{service}' in STR_TABLE_SECURITY else service.upper()
+
+
+def rule_values(cfg: dict, rule_id: str, service: str = '') -> dict:
+    """ Mode and limits of a rule; with `service` its own values over those of the rule (A3). """
+    ent = ((cfg or {}).get('rules') or {}).get(rule_id) or {}
+    ret = {key: val for key, val in ent.items() if key != 'per_service'}
+    if service:
+        ret.update((ent.get('per_service') or {}).get(service) or {})
+    return ret
+
+
+def set_rule_service_values(ent: dict, service: str, values: dict):
+    """ Store only what differs from the rule, so a later change of the rule still reaches the service. """
+    own = {key: val for key, val in values.items() if ent.get(key) != val}
+    ent.setdefault('per_service', {})[service] = own
+
+
+def rule_rows(cfg: dict, s=tr) -> list:
+    """ [(iid, (rule, mode, limit), tags)] - one row per rule, below it one per service with own values. """
+    rows = []
+    for rule_id in RULE_DEFS:
+        ent = ((cfg or {}).get('rules') or {}).get(rule_id) or {}
+        rows.append((rule_id, _rule_row(rule_values(cfg, rule_id), s(f'sec_rule_{rule_id}'), s)))
+        for service in sorted(ent.get('per_service') or {}):
+            name = s('sec_rule_for_service').format(service_label(service, s))
+            rows.append((f'{rule_id}@{service}', _rule_row(rule_values(cfg, rule_id, service), name, s)))
+    return [(iid, values, tags) for iid, (values, tags) in rows]
+
+
+def _rule_row(ent: dict, name: str, s):
+    limit = s('sec_limit').format(ent.get('count'), ent.get('window'))
+    if 'pps' in ent:
+        limit = s('sec_limit_pps').format(ent['pps'], ent['pps_window'])
+    mode = ent.get('mode', 'off')
+    tag = {'ban': 'login', 'warn': 'garbage', 'off': 'knock'}[mode]
+    sym = {'ban': '⊘', 'warn': '◐', 'off': '○'}[mode]
+    return (name, f'{sym} {s("sec_mode_" + mode)}', limit), (tag,)
+
+
 def merge_cfg(base: dict, edited: dict, current: dict, path: str = ''):
     """ Three-way merge (GUI_LEITFADEN): only what was edited in the window overwrites `current`
         (changes made meanwhile e.g. by the CLI stay). Returns (merged, overwritten_paths). """
@@ -547,7 +692,7 @@ def load_stats(sec, range_key: str, snap_hours: list, now=None) -> dict:
 # ---------------------------------------------------------------------- system schema (DEV-GUI frame)
 # Lines of the schema: transport services (one per registered instance), the radio side ('ax25'),
 # logins/console as one node with a small circle each, and IP clients PoPT does not watch (roadmap S8).
-LOGIN_SERVICES = ('sys_login', 'prp', 'cli')
+LOGIN_SERVICES = ('sys_login', 'prp', 'bbs_login', 'cli')
 RADIO_SERVICE = 'ax25'
 UNWATCHED_CLIENTS = ('kiss_tcp', 'tnc_emu_cl', 'agwpe', 'aprs_is', 'mqtt')   # tnc_emu_cl: port type TNC-EMU-TCP-CL
 # Event kinds a service can produce: decides which rules for all services ('*') matter for its line.
@@ -557,6 +702,9 @@ SERVICE_EVENTS = {
     'mcast': ('crc_error', 'decode_error', 'oversize', 'flood', 'mcast_new_member', 'mcast_notice_limit', 'ip_change'),
     'sys_login': ('login_fail', 'login_fail_series'),
     'prp': ('login_fail',),
+    'bbs_login': ('login_fail',),
+    'web_bbs': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client'),
+    'web_sys': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client'),
     'cli': ('cmd_unknown', 'cmd_denied'),
     'ax25': (),
 }
@@ -581,7 +729,9 @@ def rules_of_service(service: str, cfg: dict) -> list:
                 continue
         else:
             continue
-        ret.append((rule_id, (modes.get(rule_id) or {}).get('mode', base['mode'])))
+        ent = modes.get(rule_id) or {}
+        own = (ent.get('per_service') or {}).get(service) or {}
+        ret.append((rule_id, own.get('mode', ent.get('mode', base['mode']))))
     return ret
 
 
@@ -671,7 +821,8 @@ def line_states(snap: dict, cfg: dict, now=None, s=tr) -> list:
         alarm = 'alert' if alerts_1h else ('busy' if events_1h > BUSY_EVENTS_HOUR else 'calm')
         bans = bans_cnt.get(service, 0) if group != 'unwatched' else 0
         local = reg.get('local') or ()
-        name = s(f'sec_svc_{service}') if group in ('radio', 'login', 'unwatched') else service.upper()
+        named = group in ('radio', 'login', 'unwatched') or f'sec_svc_{service}' in STR_TABLE_SECURITY
+        name = s(f'sec_svc_{service}') if named else service.upper()
         if port_id is not None and port_id >= 0:
             name = f"{name} {s('sec_port_n').format(port_id)}"
         sentence = f"{name}: {s(reason).format(num)}"

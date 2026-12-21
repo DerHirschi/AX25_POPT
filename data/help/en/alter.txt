@@ -1,0 +1,27 @@
+# PoPT CLI help (alter, en) - lines <= 79 chars, see data/help/README.txt
+@short Own BBS login password (A PW, A LO)
+@syntax ALTER
+@syntax ALTER PW <password>
+@syntax ALTER PW OFF
+@syntax ALTER LO BAYCOM|MD5|OFF
+@see SYS, PRMAIL
+Protects your access to this mail box with a password (off by default).
+A PW <password>   stores the password; a second A PW appends to it
+                  (max. 39 characters). The first password only over
+                  Telnet with your own telnet password or by the sysop.
+A PW OFF          deletes the password and sets A LO OFF (A PW alone too).
+A LO BAYCOM       after the connect the box asks for 5 characters of the
+                  password, e.g. 'MD1BBS> 9 19 27 12 3'. Answer with these
+                  characters in a row, random characters around them are ok.
+A LO MD5          the box sends 10 digits, e.g. 'MD1BBS> [1234567890]'.
+                  Answer with MD5(digits + password) as 32 hex digits.
+A LO OFF          no question, the password stays stored.
+BAYCOM only stops guessing, not listening on the air. Prefer MD5.
+A LO BAYCOM and A LO MD5 need a stored password, BAYCOM one of at least
+5 characters without blanks.
+Short form: A or ALT; AL is ALIAS. A alone shows the setting; with
+unsent text waiting, A cancels that text. A password 'OFF' is not possible,
+several blanks become one. Most terminal programs answer by themselves.
+A wrong answer ends the connection; 5 wrong answers within one hour lock
+your call over radio for one hour. Over radio everybody can read A PW: set
+it over Telnet or ask the sysop if possible.

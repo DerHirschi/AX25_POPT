@@ -1,5 +1,6 @@
-import math
+import ast
 import sys
+import unittest
 
 sys.path.insert(0, '.')
 
@@ -15,7 +16,7 @@ from fnc.loc_fnc import (
 # decimal_degrees_to_aprs
 # =============================================================================
 
-class TestDecimalDegreesToAprs:
+class TestDecimalDegreesToAprs(unittest.TestCase):
     def test_eastern_longitude(self):
         lat_s, lon_s = decimal_degrees_to_aprs(52.123, 13.456)
         assert lat_s == "5207.38N"
@@ -120,7 +121,7 @@ class TestDecimalDegreesToAprs:
 # locator_to_coordinates
 # =============================================================================
 
-class TestLocatorToCoordinates:
+class TestLocatorToCoordinates(unittest.TestCase):
     def test_4_char_locator(self):
         lat, lon = locator_to_coordinates("JN47")
         assert abs(lat - 47.5) < 0.0001
@@ -226,7 +227,7 @@ class TestLocatorToCoordinates:
 # coordinates_to_locator
 # =============================================================================
 
-class TestCoordinatesToLocator:
+class TestCoordinatesToLocator(unittest.TestCase):
     def test_eastern_6char(self):
         loc = coordinates_to_locator(47.5625, 8.541667)
         # Center of JN47gn falls in 8-char subsquare
@@ -309,7 +310,7 @@ class TestCoordinatesToLocator:
 # locator_distance
 # =============================================================================
 
-class TestLocatorDistance:
+class TestLocatorDistance(unittest.TestCase):
     def test_same_locator(self):
         d = locator_distance("JN47gn", "JN47gn")
         assert d == 0.0
@@ -352,7 +353,7 @@ class TestLocatorDistance:
 # clean_locator
 # =============================================================================
 
-class TestCleanLocator:
+class TestCleanLocator(unittest.TestCase):
     def test_upper_clean(self):
         assert clean_locator("JN47gn") == "JN47GN"
 
@@ -385,7 +386,7 @@ class TestCleanLocator:
 # Round-trip: locator ↔ coordinates ↔ locator
 # =============================================================================
 
-class TestRoundtripLocatorCoordinate:
+class TestRoundtripLocatorCoordinate(unittest.TestCase):
     LOCATORS_4 = ["JN47", "IM58", "FN20", "IO91", "QF44", "PM95", "GH00", "KP00"]
     LOCATORS_6 = ["JN47gn", "IM58gn"]
     LOCATORS_8 = ["JN47gn98", "IM58gn51"]
@@ -428,7 +429,7 @@ class TestRoundtripLocatorCoordinate:
 # APRS-specific: APRS format consistency
 # =============================================================================
 
-class TestAprsFormatConsistency:
+class TestAprsFormatConsistency(unittest.TestCase):
     def test_aprs_always_2_digit_lat_degrees(self):
         for lat in range(-89, 90, 5):
             lat_s, _ = decimal_degrees_to_aprs(float(lat), 0.0)
@@ -489,3 +490,38 @@ class TestAprsFormatConsistency:
                 lat_s, lon_s = decimal_degrees_to_aprs(lat, lon)
                 assert len(lat_s) == 8, f"bad lat length: {lat_s} for {lat}"
                 assert len(lon_s) == 9, f"bad lon length: {lon_s} for {lon}"
+
+
+# =============================================================================
+# module structure (dead copy of locator_to_coordinates in a string, review 2026-12-20)
+# =============================================================================
+
+class TestModuleStructure(unittest.TestCase):
+    def setUp(self):
+        with open('fnc/loc_fnc.py', encoding='utf-8') as f:
+            self.tree = ast.parse(f.read())
+
+    def test_each_function_defined_once(self):
+        names = [n.name for n in self.tree.body if isinstance(n, ast.FunctionDef)]
+        self.assertEqual(len(names), len(set(names)), names)
+        self.assertIn('locator_to_coordinates', names)
+
+    def test_no_function_code_hidden_in_strings(self):
+        for node in self.tree.body:
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) \
+                    and isinstance(node.value.value, str):
+                self.assertNotRegex(node.value.value, r'(?m)^\s*def \w+\(', f"line {node.lineno}")
+
+    def test_center_of_cell_for_every_length(self):
+        # cell sizes (lon x lat): 2 x 1 deg, 5' x 2.5', 0.5' x 0.25', 1.25" x 0.625"
+        for loc, lat, lon in (('AA00', -89.5, -179.0),
+                              ('AA00aa', -90 + 1 / 48, -180 + 1 / 24),
+                              ('AA00aa00', -90 + 1 / 480, -180 + 1 / 240),
+                              ('AA00aa00aa', -90 + 1 / 11520, -180 + 1 / 5760)):
+            got = locator_to_coordinates(loc)
+            self.assertAlmostEqual(got[0], lat, places=6, msg=loc)
+            self.assertAlmostEqual(got[1], lon, places=6, msg=loc)
+
+
+if __name__ == '__main__':
+    unittest.main()

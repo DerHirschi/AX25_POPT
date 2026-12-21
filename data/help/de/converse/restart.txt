@@ -1,0 +1,5 @@
+# PoPT-Converse-Hilfe (restart, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Sysop: Host-Links neu aufbauen
+@syntax /restart
+Hebt die Sperren aller Partner auf (z. B. nach einer Schleife) und
+wählt sofort neu, wie CONV R am Node-Prompt.

@@ -61,7 +61,8 @@ class StringTableTest(unittest.TestCase):
                     'gui/settings/rx_echo_model.py', 'gui/settings/guiDigiSettings.py',
                     'gui/settings/digi_model.py', 'gui/settings/gui1WireSettings.py',
                     'gui/settings/onewire_model.py', 'gui/settings/guiGPIO_Settings.py',
-                    'gui/settings/gpio_model.py', 'gui/settings/guiMonColorSettings.py'):
+                    'gui/settings/gpio_model.py', 'gui/settings/guiMonColorSettings.py',
+                    'cfg/cfg_schema.py'):     # validation errors of the central schema (SC1)
             with open(os.path.join(ROOT, rel), encoding='utf-8') as f:
                 used |= set(re.findall(r"'(cfg_[a-z0-9_]+)'", f.read()))
         used -= {'cfg_sec_', 'cfg_gen_log_', 'cfg_gen_log_retention_days', 'cfg_gen_log_max_mb', 'cfg_gen_log_files'}
@@ -154,6 +155,75 @@ class ModelTest(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(os.path.isdir(result['backup']))
         self.assertEqual(other.get_port_CFG_fm_id(0)['parm_PortName'], 'P0')
         self.assertEqual(other.get_stat_CFGs(), {})
+
+    def test_kept_local_in_rows_and_text(self):
+        # pipe finding M10: the dialog names the local fields the import does not take
+        src = Main_CFG()
+        ais = src.get_CFG_aprs_ais()
+        ais['ais_host'] = ('aprs.example.org', 10093)
+        src.set_CFG_aprs_ais(ais)
+        doc = T.loads_export(T.dumps_export(T.build_export(src, sections=['aprs'])))
+        ais['ais_host'] = ('aprs.example.net', 10094)
+        src.set_CFG_aprs_ais(ais)
+        rows = model.import_rows(src, doc, model.import_form(doc))
+        self.assertEqual(rows[0]['kept_local'], ['aprs_ais.ais_host'])
+        self.assertEqual(model.kept_local_text(['a', 'b', 'c'], limit=2), 'a, b, … (+1)')
+        self.assertEqual(model.kept_local_text([]), '')
+        for row in STR_TABLE['cfg_import_kept_local']:
+            self.assertIn('{}', row)
+
+    def test_import_reloads_the_running_mcast_server(self):
+        # MULTICAST>CONFIG-6: the server keeps its own copy and wrote it back at shutdown
+        self.cfg.set_MCast_CFG(dict(self.cfg.get_MCast_CFG(), mcast_member_timeout=77))
+        model.run_export(self.cfg, model.export_form(), 'e.json')
+        doc, _ = model.load_file('e.json')
+        other = Main_CFG()
+        other.set_MCast_CFG(dict(other.get_MCast_CFG(), mcast_member_timeout=5))
+        seen = []
+
+        class Server:
+            def reinit_mcast_cfgs(self):
+                seen.append(other.get_MCast_CFG()['mcast_member_timeout'])      # imported state already there
+
+        class Handler:
+            def get_mcast_server(self):
+                return Server()
+
+        form = model.import_form(doc)
+        form['selected'] = {name: name in ('mcast', 'gui') for name in form['selected']}
+        result, errors = model.run_import(other, doc, form, popt_handler=Handler())
+        self.assertEqual(errors, [])
+        self.assertEqual(seen, [77])                    # once, only for mcast
+        # without a handler (tests, no core) the import still works
+        result, errors = model.run_import(other, doc, form)
+        self.assertEqual((errors, result['sections']), ([], ['mcast', 'gui']))
+
+    def test_reload_running(self):
+        calls = []
+
+        class Server:
+            def reinit_mcast_cfgs(self):
+                calls.append('reinit')
+
+        class Handler:
+            def __init__(self, server):
+                self.server = server
+
+            def get_mcast_server(self):
+                return self.server
+
+        self.assertTrue(model.reload_running(Handler(Server()), 'mcast'))
+        self.assertEqual(calls, ['reinit'])
+        self.assertFalse(model.reload_running(Handler(Server()), 'gui'))        # nothing keeps a copy
+        self.assertFalse(model.reload_running(None, 'mcast'))
+        self.assertFalse(model.reload_running(Handler(None), 'mcast'))
+
+        class Broken:
+            def reinit_mcast_cfgs(self):
+                raise RuntimeError('boom')
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertFalse(model.reload_running(Handler(Broken()), 'mcast'))   # never raises
+        self.assertEqual(calls, ['reinit'])
 
     def test_import_errors(self):
         self.assertEqual(model.import_errors(None, {}), [('file', 'cfg_err_no_file', ())])

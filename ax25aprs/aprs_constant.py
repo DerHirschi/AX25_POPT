@@ -9,9 +9,13 @@ APRS_IGATE_RATE_LIMIT       = 30 # Max 30 Pakete/Min an IS
 APRS_IGATE_IS_TO_RF_ALLOWED = False
 # aprs_state(): recount the enabled beacons at most every n seconds (config can change without reinit)
 APRS_STATE_BEACON_RECOUNT   = 10
+# Runtime store (data/aprs_runtime.popt, Autosave V2 S2): copy tracer/messages into it every n s,
+# retention of the node/IGate tables every n s
+APRS_RUNTIME_SYNC_INTERVAL  = 300
+APRS_RUNTIME_PURGE_INTERVAL = 3600
 # Formats only the PoPT fallback parser (aprs_is_override.parse) understands.
 # Receive/display only: such packets are never digipeated or gated.
-APRS_FALLBACK_FORMATS       = ('igate',)
+APRS_FALLBACK_FORMATS       = ('igate', 'telemetry')    # 'telemetry': T# reports (PRIO 37 B1)
 APRS_SW_ID_TAP = {
     # Deine Original-Einträge (leicht korrigiert/ergänzt)
     APRS_SW_ID: 'PoPT - Python other Packet Terminal',

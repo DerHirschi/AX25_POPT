@@ -2,8 +2,8 @@ import tkinter as tk
 from tkinter import ttk
 from datetime import datetime
 
-from gui import (FigureCanvasTkAgg, NavigationToolbar2Tk)
-from gui.guiToplevelBase import theme_mpl_toolbar
+from gui import FigureCanvasTkAgg
+from gui.plots.compact_toolbar import CompactToolbar
 import networkx as nx
 import random
 
@@ -11,7 +11,7 @@ from cfg.constant import MH_BEACON_FILTER
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
 
-from gui import plt
+from matplotlib.figure import Figure
 
 
 class ConnPathsPlot(ttk.Frame):
@@ -105,26 +105,18 @@ class ConnPathsPlot(ttk.Frame):
         g_frame = ttk.Frame(self)
         g_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        self._fig, self._plot1 = plt.subplots()
+        # PRIO 28 G2: a plain Figure, not registered in pyplot (freed with the widget)
+        self._fig = Figure()
+        self._plot1 = self._fig.add_subplot(111)
         self._fig.set_size_inches(6, 3)  # Ändert die Größe des Figures (Breite x Höhe in Zoll)
         self._fig.set_dpi(85)
         # self._plot2 = self._plot1.twinx()
         self._fig.subplots_adjust(top=1.00, bottom=0.00, left=0.00, right=1.00, hspace=0.00)
         self._canvas = FigureCanvasTkAgg(self._fig, master=g_frame)
         self._canvas.get_tk_widget().pack(expand=True, fill=tk.BOTH)
-        # Werkzeugleisten für die plots erstellen
-        #fg, bg = self._get_colorMap()
-        #toolbar1.configure(
-        #    bg=bg
-        #)
-        #toolbar1._message_label.config(background=bg, fg=fg)
-        toolbar1 = NavigationToolbar2Tk(self._canvas, g_frame)
-        toolbar1.update()
-        toolbar1.pack(side=tk.TOP, fill=tk.X)
-        theme_mpl_toolbar(toolbar1)      # GUI-64/66: theme colours, no light island under awdark
-        for button in toolbar1.winfo_children():
-            if isinstance(button, tk.Button):
-                button.config(width=20, height=20)
+        # PRIO 24: small ttk toolbar (follows the theme), above the graph
+        toolbar1 = CompactToolbar(self._canvas, g_frame, buttons=('home', 'pan', 'zoom', 'save'), save_name='conn_path')
+        toolbar1.pack(side=tk.TOP, anchor=tk.E, before=self._canvas.get_tk_widget())
         right_frame = ttk.Frame(self)
         right_frame.pack(side=tk.LEFT, fill=tk.Y, expand=False)
         # ###################################
@@ -183,9 +175,10 @@ class ConnPathsPlot(ttk.Frame):
                     self._node_key.append(k)
                 self._dest_key.append(el.last_dest)
             else:
-                for to_call in to_calls_routes.keys():
-                    routes: dict = to_calls_routes[to_call]
-                    for route in routes.keys():
+                # PRIO 28 G3: port threads add routes meanwhile -> iterate over copies
+                for to_call, routes in list(to_calls_routes.items()):
+                    routes = dict(routes)
+                    for route in list(routes.keys()):
                         if route:
                             route_list = route.split(',')
                             while '' in route_list:
@@ -348,8 +341,6 @@ class ConnPathsPlot(ttk.Frame):
         self._plot1.clear()
         self._g.clear()
         self._fig.clear()
-        plt.close(self._fig)
-        # plt.close()
         self._canvas.get_tk_widget().destroy()
         del self._canvas
         self.destroy()

@@ -10,6 +10,9 @@ from gui.guiMain import guiMain_ToplevelManager as tlm
 from gui.guiToplevelBase import PoPTToplevel
 
 
+MAX_FRAME = (8, 48)      # GUI-81: left border, border + title bar of a window manager frame
+
+
 def _tk_root():
     try:
         root = tk.Tk()
@@ -34,6 +37,15 @@ class _Case(unittest.TestCase):
         size, x, y = win.geometry().split('+')[0], *win.geometry().split('+')[1:]
         return size, int(x), int(y)
 
+    def assert_offset(self, x, y, offset):
+        """ Position of the window relative to the main window. GUI-81: under labwc/Xwayland (Raspberry Pi OS
+        Trixie) the compositor puts the frame at the requested place, but Tk reads back the client area,
+        i.e. one border + title bar further (seen: +1, +27). So a shift of at most a frame is allowed;
+        the size stays exact. Nothing is stored from it (main window: size only), so it cannot creep. """
+        dx, dy = x - self.tk_root.winfo_x() - offset[0], y - self.tk_root.winfo_y() - offset[1]
+        self.assertTrue(0 <= dx <= MAX_FRAME[0] and 0 <= dy <= MAX_FRAME[1],
+                        f'offset {offset} +({dx}, {dy}) more than a window frame')
+
     def check_slot(self, key, cls, size, offset):
         self.tm.open_settings_window(key)
         win = self.tm.settings_win
@@ -42,7 +54,7 @@ class _Case(unittest.TestCase):
         self.assertEqual(win.resizable(), (False, False))
         got_size, x, y = self.geometry(win)
         self.assertEqual(got_size, size)
-        self.assertEqual((x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), offset)
+        self.assert_offset(x, y, offset)
         self.tm.open_settings_window(key)                       # second open: same window
         self.assertIs(self.tm.settings_win, win)
         win.destroy_win()
@@ -55,7 +67,7 @@ class _Case(unittest.TestCase):
 class TestGroupA(_Case):
     def test_about(self):
         from gui.guiAbout import About
-        self.check_slot('about', About, '680x580', (50, 50))
+        self.check_slot('about', About, '680x640', (50, 50))
 
     def test_keybinds(self):
         from gui.guiHelpKeybinds import KeyBindsHelp
@@ -84,7 +96,8 @@ class TestGroupC(_Case):
         self.assertIsInstance(win, DualPort_Monitor)
         self.assertIsInstance(win, PoPTToplevel)
         size, x, y = self.geometry(win)
-        self.assertEqual((size, x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), ('1250x700', 0, 0))
+        self.assertEqual(size, '1250x700')
+        self.assert_offset(x, y, (0, 0))
         self.tm.open_window('dualPort_monitor')                   # second open: same window
         self.assertIs(self.tm.dualPortMon_win, win)
         win._close()                                              # old close name still works
@@ -127,7 +140,8 @@ class TestGroupE(_Case):
         self.assertIsInstance(win, NewConnWin)
         self.assertIsInstance(win, PoPTToplevel)
         size, x, y = self.geometry(win)
-        self.assertEqual((size, x - self.tk_root.winfo_x(), y - self.tk_root.winfo_y()), ('640x220', 0, 0))
+        self.assertEqual(size, '640x220')
+        self.assert_offset(x, y, (0, 0))
         self.assertEqual(win.resizable(), (True, True))
         self.assertIs(self.open(), win)                            # second open: same window
         for close in (lambda w: w._destroy_new_conn_win(),          # cancel button / Escape
@@ -142,6 +156,39 @@ class TestGroupE(_Case):
         self.assertFalse(win.winfo_exists())
         self.ph.connection_manager.new_outgoing_connection.assert_not_called()
 
+
+
+class TestNewConnWinFixes(TestGroupE):
+    """PRIO 28 (DURCHSICHT_NEWCONN): AXIP address from the MH when the typed host is unknown - the fields are
+    ttk.Entry, the old Text-style delete('1.0') raised a TclError and no connection was made; SSID from an old
+    history entry ('MD1TES-5') is an int."""
+    def test_axip_fallback_from_mh(self):
+        from gui import guiNewConnWin as nc
+        port = SimpleNamespace(port_id=0, port_typ='AXIP')
+        self.ph.get_port_by_index.return_value = port
+        self.ph.get_MH.get_AXIP_fm_DB_MH.return_value = ('192.0.2.10', 10093)       # documentation address
+        self.ph.api.get_stat_calls_fm_port.return_value = ['MD1TES']
+        self.ph.connection_manager.new_outgoing_connection.return_value = (None, 'no link')
+        msgs = []
+        self.gui_root.sysMsg_to_qso = lambda msg, ch: msgs.append(msg)
+        win = self.open()
+        win._axip_ip_var.set('unknown-host')
+        win._axip_port_var.set('')
+        win._call_txt_inp_var.set('MD2XYZ')
+        with mock.patch.object(nc, 'get_ip_by_hostname', return_value=''):
+            win._process_new_conn_win()
+        self.assertEqual((win._axip_ip_var.get(), win._axip_port_var.get()), ('192.0.2.10', '10093'))
+        kwargs = self.ph.connection_manager.new_outgoing_connection.call_args.kwargs
+        self.assertEqual(kwargs['axip_add'], ('192.0.2.10', 10093))
+        self.assertEqual(msgs, ['no link'])
+        win.destroy_win()
+
+    def test_history_ssid_is_int(self):
+        from gui.guiNewConnWin import NewConnWin
+        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1TES-5'}), ('MD1TES', 5))
+        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1TES', 'ssid': 3}), ('MD1TES', 3))
+        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1TES-x-1'}), ('MD1TES', 0))
+        self.assertEqual(NewConnWin.hist_own_call({}), ('', 0))
 
 
 class TestGroupF(_Case):
@@ -178,3 +225,21 @@ class TestGroupF(_Case):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestConnHistoryLimit(unittest.TestCase):
+    """ Cleanup 13g: the address list of the connect dialog keeps the newest 100 entries. """
+
+    def test_trim_keeps_the_newest(self):
+        from gui.guiNewConnWin import trim_conn_history, CONN_HISTORY_MAX
+        hist = {f'MD1TES-{n}': n for n in range(CONN_HISTORY_MAX + 5)}
+        self.assertIs(trim_conn_history(hist), hist)
+        self.assertEqual(len(hist), CONN_HISTORY_MAX)
+        self.assertEqual(list(hist)[0], 'MD1TES-5')
+        self.assertEqual(list(hist)[-1], f'MD1TES-{CONN_HISTORY_MAX + 4}')
+
+    def test_short_list_unchanged(self):
+        from gui.guiNewConnWin import trim_conn_history
+        hist = {'TEST01': 1, 'MD2XYZ': 2}
+        self.assertEqual(trim_conn_history(hist), {'TEST01': 1, 'MD2XYZ': 2})
+        self.assertEqual(trim_conn_history({}, 0), {})

@@ -42,6 +42,7 @@ class Circuit:
         self.uplink_via = []        # upnodv
         self.window = 0
         self.session = None
+        self.attach_pending = False  # PoPT: incoming, session built in the core thread (engine)
         self.created = time.time()
         self.tx_in = deque()        # user data from other threads
         self.disc_wanted = False
@@ -467,14 +468,36 @@ class NetRomL4:
         self._sdisrq(cir)
         self._new_state(cir, DISC_REQUEST)
 
-    def _end(self, cir: Circuit, reason: str):
-        """l4nsta(): circuit is gone, report to the session."""
+    def _detach(self, cir: Circuit):
+        """Circuit is gone: free it, return the session it belonged to (not told yet)."""
         self._new_state(cir, DISCONNECTED)
         cir.clear()
         cir.port_ok = None
+        cir.attach_pending = False
         cir.tx_in.clear()
         session, cir.session = cir.session, None
+        return session
+
+    def _end(self, cir: Circuit, reason: str):
+        """l4nsta(): circuit is gone, report to the session."""
+        session = self._detach(cir)
         self.e.l4_event(cir, reason, session=session)
+
+    def abort(self, cir: Circuit):
+        """PoPT shutdown (engine.l4_shutdown_force): end the circuit here and now. The other node
+        gets one DISREQ without waiting for its DISACK (like a hard DISC on L2).
+        Caller holds db.lock. The session is NOT told here: it is returned, and the caller calls
+        session.on_netrom_disconnect('aborted') after releasing the lock (review R21c/R22a).
+        'aborted' is no route check signal, so nothing else is skipped. None: nobody to tell."""
+        if cir.state == DISCONNECTED:
+            return None
+        if cir.state in (CONNECTED, DISC_REQUEST):
+            try:
+                self._sdisrq(cir)
+            except Exception as ex:
+                logger.warning(f'NetRom L4: circuit {cir.index} DISREQ at shutdown failed: {ex}')
+        cir.end_cause = 'shutdown'
+        return self._detach(cir)
 
     def node_lost(self, call: str):
         """l3tol4(): destination node removed from the node table."""
