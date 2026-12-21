@@ -9,6 +9,7 @@ with its backoff.
 """
 import logging
 import threading
+import traceback
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -38,10 +39,13 @@ class ThreadGuard:
             in_row = self._in_row.get(place, 0) + 1
             self._in_row[place] = in_row
         give_up = in_row >= self._limit
-        log_throttled(logger, logging.ERROR, ('mesh_thread_guard', self._label, place),
-                      f'{self._label}: unexpected {type(ex).__name__} in {place}'
-                      + (f', {in_row} in a row - reconnecting' if give_up else ', skipped'),
-                      exc_info=(type(ex), ex, ex.__traceback__))
+        # traceback frames without str(ex): the message of e.g. a UnicodeDecodeError quotes frame bytes
+        where = ''.join(traceback.format_tb(ex.__traceback__)).rstrip()
+        text = (f'{self._label}: unexpected {type(ex).__name__} in {place}'
+                + (f', {in_row} in a row - reconnecting' if give_up else ', skipped') + f'\n{where}')
+        # the give-up line has its own key: it must not be swallowed by the 'skipped' lines before it (Cleanup)
+        key = ('mesh_thread_guard_lost' if give_up else 'mesh_thread_guard', self._label, place)
+        log_throttled(logger, logging.ERROR, key, text)
         with self._lock:
             self._stats['unexpected'] += 1          # after the log line: a visible count means it is written
         if give_up:

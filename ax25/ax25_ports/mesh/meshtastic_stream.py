@@ -196,13 +196,12 @@ class MeshtasticDevice:
                 if self._clock() - self._last_write >= self._heartbeat:
                     self.write(mt.to_heartbeat())
                     self.stats['heartbeats'] += 1
+                    self._guard.ok('heartbeat')     # only a written heartbeat resets the count (Cleanup review)
             except MeshtasticError:
                 return                              # closed or write failed (lost is set by write())
             except Exception as ex:                 # Cleanup L5: no silent end of the heartbeat
                 if self._guard.failed('heartbeat', ex):
                     return
-            else:
-                self._guard.ok('heartbeat')
 
     def _set_lost(self):
         with self._lost_lock:           # reader and writer may both see the loss: on_lost only once (R20b)

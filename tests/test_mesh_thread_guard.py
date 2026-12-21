@@ -51,7 +51,20 @@ class TestThreadGuard(GuardCase, unittest.TestCase):
             self.assertTrue(guard.failed('frame', KeyError('x')))
         self.assertEqual((stats['unexpected'], lost), (5, [1]))
         self.assertIn('KeyError in frame', logs.output[0])
-        self.assertEqual(len(logs.records), 1)              # throttled
+        self.assertEqual(len(logs.records), 2)              # throttled 'skipped' + the give-up line (own key)
+        self.assertIn('3 in a row - reconnecting', logs.output[1])
+
+    def test_no_exception_message_in_the_log(self):
+        guard = ThreadGuard('Test', lambda: None, {}, limit=5)
+        data = bytes((0xF5,)) + 'sec'.encode() + 'ret'.encode()    # the message would quote these bytes
+        try:
+            data.decode('utf-8')
+        except UnicodeDecodeError as ex:
+            with self.assertLogs('PoPT', level='ERROR') as logs:
+                guard.failed('frame', ex)
+        self.assertIn('UnicodeDecodeError in frame', logs.output[0])
+        self.assertNotIn('0xf5', logs.output[0])
+        self.assertNotIn('secret', logs.output[0])
 
 
 class TestMeshtasticReader(GuardCase, StreamCase):
@@ -76,6 +89,14 @@ class TestMeshtasticReader(GuardCase, StreamCase):
                 self.assertTrue(wait_for(lambda: dev.lost.is_set()))
         self.assertTrue(wait_for(lambda: self.lost))
         self.assertGreaterEqual(dev.stats['unexpected'], 20)
+
+    def test_heartbeat_that_keeps_failing_declares_lost(self):
+        dev = self.open(heartbeat=0.4)       # ticks every 0.1 s: idle ticks between the attempts must not reset
+        dev._guard._limit = 3
+        with self.assertLogs('PoPT', level='ERROR'):
+            with mock.patch.object(meshtastic_proto, 'to_heartbeat', side_effect=RuntimeError('broken')):
+                self.assertTrue(wait_for(lambda: dev.lost.is_set(), timeout=4.0))
+        self.assertTrue(wait_for(lambda: self.lost))
 
     def test_heartbeat_survives_an_unexpected_error(self):
         dev = self.open(heartbeat=0.1)
