@@ -586,6 +586,26 @@ Fixes:
 - PRP-Admin: Wurde eine MCast-Einstellung aus der Ferne geändert (z. B. nur der Begrüßungstext), verlor der
   MCast-Server alles seit dem letzten Speichern: angemeldete Mitglieder, Kanalwechsel, per SETAXIP gesetzte
   und feste Adressen. Fernabfrage und Fernänderung nehmen jetzt den Stand des laufenden Servers.
+- Digi: Drei Logzeilen kamen bei jedem Frame, solange die Konfiguration nicht passt oder eine fremde Station
+  es auslöst: „UI: no sending port“, „UI: not in the path“ sowie „no onward link“ mit der Meldung an den
+  Anrufer. Jetzt höchstens einmal pro Minute je Digi und Port, mit der Zahl der unterdrückten Zeilen. Die
+  Zähler zählen weiter jedes Frame.
+- AX.25, Funkverhalten geändert (Testnetz, KISS-TCP-Port zu TNN): Bestätigungen kamen erst nach ~3,5 s, der
+  UA erst nach 1,2 s, und TNN wiederholte jedes Frame mehrfach. Ursachen und Änderungen:
+  - Nach jedem Empfang wartete der Port parm_TXD (400 ms) und begann bei jeder Wiederholung der Gegenstelle
+    von vorn. Ein Poll oder ein wiederholtes SABM für eine eigene Verbindung startet die Wartezeit jetzt
+    nicht mehr neu (die Gegenstelle wartet auf uns); alle anderen Frames wie bisher.
+  - Die Antwort mit Final-Bit auf ein Poll wartete zusätzlich auf T2. Jetzt geht sie sofort (wie bei TNN).
+  - Im REJ-Zustand bekam ein I-Frame mit Poll keine Antwort. Jetzt RR mit Final.
+  - Mehrere SABM hintereinander gaben je ein UA und jedes Mal die Begrüßung (I00) erneut. SABM auf einer
+    bestehenden Verbindung setzt sie jetzt zurück wie in AX.25 2.2 und unter Linux: ein UA, Zähler auf 0,
+    unbestätigte Daten gehen einmal neu raus.
+- Digipeater (verwaltet) und Verbindungen über zwei Ports: RNR, Trennen und Annehmen auf der Verbindung des
+  anderen Ports liefen im fremden Port-Thread. Jetzt erledigt sie der Port-Thread der Verbindung selbst
+  (Auftrag wie beim Trennen beim Beenden). Gleiches Verhalten auf Funk, weniger Gefahr von Wettläufen.
+  Auch NET/ROM-Circuits trennen ihre AX.25-Seite künftig so (mit DEV-NetRom).
+- Digipeater (verwaltet): Verworfene UI-Frames mit der Sendeport-Regel „MH-Liste“ erzeugen keine Warnung je
+  Frame mehr; der Port zählt sie getrennt (ui_mh_drop) statt als „kein Sendeport“.
 - Routing: Nach einem Neustart oder einem neuen Link meldete PoPT einen neuen Nachbarn an INP-Nachbarn mit
   MaxTime erst nach bis zu etwa 30 Minuten. So lange hatte deren Netz keinen Rückweg, und Verbindungen von
   diesem Nachbarn über PoPT bekamen keine Antwort. Ursache: Eine Erstmeldung braucht wie bei TNN eine
