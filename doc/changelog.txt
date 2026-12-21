@@ -486,6 +486,32 @@ Fixes:
 - Zeitplan: Wurden Baken-, APRS-Baken- oder AutoMail-Einstellungen (auch per PRP-Admin) gespeichert, während
   der Planer lief, konnten einzelne Aufgaben übersprungen werden. Die Aufgabenliste ist jetzt gesperrt.
 - Zeitplan: Manuelles Starten einer Aufgabe startet jetzt die Aufgabe ihres Typs (bisher immer einen Connect).
+- Digipeater (verwaltet), Funkverhalten geändert: Scheitert die Weiterverbindung (DM vom Ziel, keine Antwort
+  nach N2, oder der Rufende ruft länger als last_rx_fail_sec nicht erneut), bekommt der Rufende jetzt ein DM
+  (wie TNN/TF). Bisher bekam er keine Antwort und gab erst nach seinem eigenen N2 auf. Abschaltbar je
+  Digi-Rufzeichen (digi_cfg digi_dm_on_fail, Vorgabe an).
+- Digipeater (verwaltet), Funkverhalten geändert: RNR an die Gegenseite erst, wenn mehr als 2 × MaxFrame
+  Frames warten (bisher schon ab 10 Byte, also bei fast jedem I-Frame). Übertragungen über den Digi werden
+  deutlich schneller. Einstellbar je Digi-Rufzeichen (digi_cfg rnr_frames_factor, 0 = alte Byte-Schwelle
+  max_buff).
+- Digipeater (verwaltet), Funkverhalten geändert: Die Sendeseite setzt RNR jetzt wie die Empfangsseite schon
+  bei Erreichen von max_n2 Wiederholungen (bisher erst eine danach).
+- Digipeater: Die Wartezeit nach jedem Empfang (bisher fest 4 × TXD) ist je Port einstellbar
+  (parm_digi_TXD_factor, 0–20, Vorgabe 4 wie bisher).
+- Digipeater (verwaltet), Funkverhalten geändert: UI-Frames gingen ohne gesetztes H-Bit raus; Empfänger hielten
+  sie für noch nicht wiederholt. Jetzt wird das eigene H-Bit gesetzt wie beim einfachen Digipeater.
+- Digipeater, Funkverhalten geändert: Frames mit mehr als 8 Digipeatern im Pfad (AX.25-Grenze) werden nicht
+  mehr wiederholt, einmal je Station und Minute steht ein Hinweis im Log. Die Grenze ist je Digi-Rufzeichen
+  einstellbar (digi_cfg max_vias, Vorgabe 8).
+- Digipeater, Funkverhalten geändert: Die Sperrliste des Ports gilt jetzt auch für den einfachen und den
+  verwalteten Digipeater (bisher nur für den Routing-Digi); gesperrte Stationen werden nicht wiederholt.
+- Digipeater: Das Kürzen des Pfads (short_via_calls) verglich Rufzeichen als Teilstring („MD1DI“ traf auch
+  „MD1DIG“) und konnte die eigene Station aus dem Pfad nehmen. Jetzt genauer Vergleich.
+- Ports: Ein unerwarteter Fehler beim Empfang (z. B. im Digipeater) beendete den Port still; er empfing und
+  sendete danach nichts mehr, ohne Meldung. Jetzt wird der Fehler geloggt und der Port läuft weiter. Erst
+  nach 100 Fehlern in Folge endet der Port und wird sauber geschlossen.
+- Digipeater (verwaltet): Trennte der Rufende, nachdem das Ziel schon weg war, oder scheiterte der Aufbau
+  zum Ziel, löste das den Fehler oben aus. Behoben; ein gescheiterter Aufbau wird geloggt.
 - TNC2-Emulator: Startet die Gegenstelle eine EAX.25-Verbindung (Modulo 128) neu (SABME), meldet der Emulator
   jetzt den Neustart wie bei SABM. Steht der Port auf EAX.25 „aus“, wird SABME wie bisher ignoriert.
 - Routing-Alias auf eine TNC2-EMU-Station: Ein Connect auf den Alias wird jetzt mit DM abgelehnt (Logbuch-
