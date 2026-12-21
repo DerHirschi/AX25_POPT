@@ -257,4 +257,80 @@ STR_TABLE_NOTIFY = {
         'Telegram включён, но нет ID чата.',
         'Telegram увімкнено, але немає ID чату.',
         'Telegram está activado, pero no hay ID de chat.'),
+    # targets 'pr_mail' and 'popup' (user order R31/R32)
+    'notify_target_pr_mail': (
+        'PR-Mail', 'PR mail', 'PR-mail', 'Mail PR', 'PR pošta', 'Poczta PR', 'Correio PR', 'Posta PR',
+        'PR-почта', 'PR-пошта', 'Correo PR'),
+    'notify_target_popup': (
+        'Popup', 'Popup', 'Pop-up', 'Fenêtre', 'Okno', 'Okno', 'Janela', 'Finestra', 'Окно', 'Вікно', 'Ventana'),
+    'notify_pr_mail': (
+        'PR-Mail an den Sysop', 'PR mail to the sysop', 'PR-mail aan de sysop', 'Mail PR au sysop',
+        'PR pošta sysopovi', 'Poczta PR do sysopa', 'Correio PR ao sysop', 'Posta PR al sysop',
+        'PR-почта сисопу', 'PR-пошта сисопу', 'Correo PR al sysop'),
+    'notify_pr_mail_call': (
+        'Empfänger', 'Receiver', 'Ontvanger', 'Destinataire', 'Příjemce', 'Odbiorca', 'Destinatário',
+        'Destinatario', 'Получатель', 'Одержувач', 'Destinatario'),
+    'notify_pr_mail_sysop': (
+        'leer = Sysop-Call aus den BBS-Einstellungen ({})', 'empty = sysop call of the BBS settings ({})',
+        'leeg = sysop-call uit de BBS-instellingen ({})', 'vide = indicatif du sysop des réglages BBS ({})',
+        'prázdné = značka sysopa z nastavení BBS ({})', 'puste = znak sysopa z ustawień BBS ({})',
+        'vazio = indicativo do sysop das definições BBS ({})', 'vuoto = nominativo del sysop dalle impostazioni BBS ({})',
+        'пусто = позывной сисопа из настроек BBS ({})', 'порожньо = позивний сисопа з налаштувань BBS ({})',
+        'vacío = indicativo del sysop de los ajustes BBS ({})'),
+    'notify_pr_mail_none': (
+        'nicht eingetragen', 'not set', 'niet ingesteld', 'non défini', 'nezadáno', 'nie ustawiono',
+        'não definido', 'non impostato', 'не задан', 'не задано', 'no definido'),
+    'notify_err_call': (
+        '{}: kein gültiges Rufzeichen.', '{}: not a valid call.', '{}: geen geldige roepnaam.',
+        '{} : indicatif non valide.', '{}: neplatná značka.', '{}: nieprawidłowy znak.',
+        '{}: indicativo inválido.', '{}: nominativo non valido.', '{}: неверный позывной.',
+        '{}: неправильний позивний.', '{}: indicativo no válido.'),
+    'notify_err_call_missing': (
+        'PR-Mail ist eingeschaltet, aber es gibt keinen Empfänger (auch keinen Sysop-Call in den BBS-Einstellungen).',
+        'PR mail is enabled, but there is no receiver (and no sysop call in the BBS settings).',
+        'PR-mail is ingeschakeld, maar er is geen ontvanger (en geen sysop-call in de BBS-instellingen).',
+        'Le mail PR est activé, mais il n’y a pas de destinataire (ni d’indicatif sysop dans les réglages BBS).',
+        'PR pošta je zapnutá, ale chybí příjemce (ani značka sysopa v nastavení BBS).',
+        'Poczta PR jest włączona, ale brak odbiorcy (ani znaku sysopa w ustawieniach BBS).',
+        'O correio PR está ligado, mas não há destinatário (nem indicativo do sysop nas definições BBS).',
+        'La posta PR è attiva, ma manca il destinatario (e il nominativo del sysop nelle impostazioni BBS).',
+        'PR-почта включена, но нет получателя (и нет позывного сисопа в настройках BBS).',
+        'PR-пошту увімкнено, але немає одержувача (і немає позивного сисопа в налаштуваннях BBS).',
+        'El correo PR está activado, pero no hay destinatario (ni indicativo del sysop en los ajustes BBS).'),
+    'notify_prob_call': (
+        'kein Empfänger', 'no receiver', 'geen ontvanger', 'pas de destinataire', 'chybí příjemce', 'brak odbiorcy',
+        'sem destinatário', 'nessun destinatario', 'нет получателя', 'немає одержувача', 'sin destinatario'),
+    'notify_prob_call_bad': (
+        'Empfänger ungültig', 'receiver not valid', 'ontvanger ongeldig', 'destinataire non valide',
+        'neplatný příjemce', 'nieprawidłowy odbiorca', 'destinatário inválido', 'destinatario non valido',
+        'неверный получатель', 'неправильний одержувач', 'destinatario no válido'),
+    'notify_prob_bbs': (
+        'BBS läuft nicht', 'BBS not running', 'BBS draait niet', 'la BBS ne tourne pas', 'BBS neběží',
+        'BBS nie działa', 'a BBS não está a correr', 'la BBS non è attiva', 'BBS не работает', 'BBS не працює',
+        'la BBS no está en marcha'),
+    'notify_prob_bbs_old': (
+        'BBS nimmt keine System-Mail an', 'BBS takes no system mail', 'BBS neemt geen systeemmail aan',
+        'la BBS n’accepte pas de mail système', 'BBS nepřijímá systémovou poštu', 'BBS nie przyjmuje poczty systemowej',
+        'a BBS não aceita correio do sistema', 'la BBS non accetta posta di sistema', 'BBS не принимает системную почту',
+        'BBS не приймає системну пошту', 'la BBS no acepta correo del sistema'),
+    'notify_popup_title': (
+        'PoPT – Benachrichtigungen', 'PoPT – notifications', 'PoPT – meldingen', 'PoPT – notifications',
+        'PoPT – oznámení', 'PoPT – powiadomienia', 'PoPT – notificações', 'PoPT – notifiche', 'PoPT – уведомления',
+        'PoPT – сповіщення', 'PoPT – notificaciones'),
+    'notify_popup_ok': ('OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK'),
+    'notify_popup_all_ok': (
+        'Alle OK', 'All OK', 'Alles OK', 'Tout OK', 'Vše OK', 'Wszystkie OK', 'Todas OK', 'Tutte OK', 'Все OK',
+        'Усі OK', 'Todas OK'),
+    'notify_popup_count': (
+        '{} Meldung(en) warten auf OK.', '{} message(s) waiting for OK.', '{} melding(en) wachten op OK.',
+        '{} message(s) en attente d’OK.', '{} zpráv(a) čeká na OK.', '{} komunikat(ów) czeka na OK.',
+        '{} mensagem(ns) à espera de OK.', '{} messaggio/i in attesa di OK.', '{} сообщ. ждут OK.',
+        '{} повідомл. чекають на OK.', '{} mensaje(s) esperando OK.'),
+    'notify_popup_lost': (
+        '({} ältere ohne OK entfernt, Liste voll)', '({} older ones removed without OK, list full)',
+        '({} oudere zonder OK verwijderd, lijst vol)', '({} anciens retirés sans OK, liste pleine)',
+        '({} starších odstraněno bez OK, seznam plný)', '({} starszych usunięto bez OK, lista pełna)',
+        '({} antigas removidas sem OK, lista cheia)', '({} più vecchi rimossi senza OK, lista piena)',
+        '({} старых удалено без OK, список полон)', '({} старих видалено без OK, список повний)',
+        '({} antiguos quitados sin OK, lista llena)'),
 }

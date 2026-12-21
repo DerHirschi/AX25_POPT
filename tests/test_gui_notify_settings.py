@@ -68,7 +68,11 @@ class TestForm(unittest.TestCase):
 
     def test_fresh_defaults(self):
         form = nm.form_from_cfg(getNew_notify_cfg())
-        self.assertEqual(list(form['targets']), ['log', 'telegram'])
+        self.assertEqual(list(form['targets']), ['log', 'telegram', 'pr_mail', 'popup'])
+        self.assertFalse(form['targets']['pr_mail']['enabled'])          # both new targets off
+        self.assertFalse(form['targets']['popup']['enabled'])
+        self.assertFalse(form['targets']['pr_mail']['details'])
+        self.assertEqual(form['pr_mail'], {'call': ''})
         self.assertTrue(form['targets']['log']['details'])           # §10: log on, Telegram off
         self.assertFalse(form['targets']['telegram']['details'])
         self.assertFalse(form['targets']['telegram']['enabled'])
@@ -167,6 +171,72 @@ class TestCollect(unittest.TestCase):
         self.assertFalse(nm.needs_confirm('telegram', True, True))
         self.assertFalse(nm.needs_confirm('telegram', False, False))
         self.assertFalse(nm.needs_confirm('log', False, True))
+
+
+class TestPrMailForm(unittest.TestCase):
+    def setUp(self):
+        self.cfg = normalize_notify_cfg(getNew_notify_cfg())
+        self.form = nm.form_from_cfg(self.cfg)
+        self._p = patch('gui.settings.notify_model.sysop_call', lambda: 'MD1ABC')
+        self._p.start()
+
+    def tearDown(self):
+        self._p.stop()
+
+    def test_untouched_adds_nothing(self):
+        new, errors = nm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertNotIn('pr_mail', new['targets'])
+        self.assertNotIn('popup', new['targets'])
+
+    def test_enable_with_sysop_default(self):
+        self.form['targets']['pr_mail']['enabled'] = True
+        self.form['targets']['popup']['enabled'] = True
+        new, errors = nm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertTrue(new['targets']['pr_mail']['enabled'])
+        self.assertNotIn('call', new['targets']['pr_mail'])
+        self.assertTrue(new['targets']['popup']['enabled'])
+        self.assertFalse(nm.has_changes(new, nm.form_from_cfg(new)))
+
+    def test_own_call(self):
+        self.form['pr_mail']['call'] = ' md2xyz-3 '
+        new, errors = nm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertEqual(new['targets']['pr_mail']['call'], 'MD2XYZ-3')
+        self.assertFalse(new['targets']['pr_mail']['enabled'])
+
+    def test_bad_call(self):
+        for bad in ('MD2XYZ-16', 'X', 'MD2 XYZ', 'MD2XYZ12345'):
+            with self.subTest(call=bad):
+                form = nm.form_from_cfg(self.cfg)
+                form['pr_mail']['call'] = bad
+                _new, errors = nm.collect(self.cfg, form, EN)
+                self.assertEqual([(p, k) for p, k, _a in errors],
+                                 [('notify.targets.pr_mail.call', 'notify_err_call')])
+
+    def test_enabled_needs_a_receiver(self):
+        self.form['targets']['pr_mail']['enabled'] = True
+        with patch('gui.settings.notify_model.sysop_call', lambda: ''):
+            _new, errors = nm.collect(self.cfg, self.form)
+        self.assertEqual([k for _p, k, _a in errors], ['notify_err_call_missing'])
+
+    def test_details_confirmation(self):
+        self.assertTrue(nm.needs_confirm('pr_mail', False, True))
+        self.assertFalse(nm.needs_confirm('popup', False, True))
+
+    def test_schema(self):
+        entry = S.find('notify.targets.pr_mail.call')
+        self.assertEqual(entry['max_len'], NC.CALL_MAX_LEN)
+        self.assertFalse(S.is_secret('notify.targets.pr_mail.call'))
+        self.assertFalse(S.remote_writable('notify.targets.pr_mail.call'))
+
+    def test_problem_texts(self):
+        from core.notify.bbs_mail import PrMailTarget
+        with patch('core.notify.bbs_mail.sysop_call', lambda: ''):
+            self.assertIn(PrMailTarget('pr_mail', {}).problem(), nm.PROBLEM_KEYS)
+        for problem in ('receiver call not valid', 'BBS not running', 'BBS cannot take system mail'):
+            self.assertIn(problem, nm.PROBLEM_KEYS)
 
 
 class TestState(unittest.TestCase):
@@ -314,6 +384,26 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertNotIn(TOKEN, '\n'.join(texts))
         self.assertIn(self.tab._get('notify_token_set'), texts)
 
+    def test_pr_mail_and_popup_columns(self):
+        for name in ('pr_mail', 'popup'):
+            self.assertIn((name, 'enabled'), self.tab._vars)
+        with patch('gui.settings.guiNotifySettings.messagebox.askyesno', return_value=True) as ask:
+            self.tab._vars[('pr_mail', 'details')].set(True)
+            self.tab._on_target('pr_mail', 'details')
+        ask.assert_called_once()                                # a mail may leave the station
+        self.tab._vars[('pr_mail', 'details')].set(False)
+        self.tab._vars['pr_call'].set('nonsense call')
+        self.assertFalse(self.tab.save_config())
+        self.assertEqual([k for _p, k, _a in self.tab.errors], ['notify_err_call'])
+        self.tab._vars['pr_call'].set('md2xyz')
+        self.tab._vars[('pr_mail', 'enabled')].set(True)
+        self.tab._vars[('popup', 'enabled')].set(True)
+        self.assertTrue(self.tab.save_config())
+        targets = self.cfg.get_notify_cfg()['targets']
+        self.assertEqual((targets['pr_mail']['call'], targets['pr_mail']['enabled']), ('MD2XYZ', True))
+        self.assertTrue(targets['popup']['enabled'])
+        self.assertFalse(self.tab.has_changes())
+
     def test_same_token_again_is_no_change(self):
         cfg = self.cfg.get_notify_cfg()
         cfg['targets']['telegram'] = {'enabled': True, 'token': TOKEN, 'chat_ids': [1001]}
@@ -363,3 +453,61 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestPopupWindow(unittest.TestCase):
+    def setUp(self):
+        import tkinter as tk
+        from core.notify import popup
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.root.withdraw()
+        self.popup = popup
+        popup.reset()
+        popup.set_gui_app(True)
+        from gui import guiNotifyPopup
+        self.gp = guiNotifyPopup
+        guiNotifyPopup._win = None
+
+    def tearDown(self):
+        self.popup.reset()
+        self.gp._win = None
+        self.root.destroy()
+
+    def test_collect_ok_all_ok(self):
+        self.gp.tasker(self.root)                               # nothing waiting: no window
+        self.assertIsNone(self.gp.current())
+        for n in range(3):
+            self.popup.put(f'Port {n} is not running', now=float(n))
+        self.gp.tasker(self.root)
+        win = self.gp.current()
+        self.root.update()
+        self.assertEqual(len(win.rows()), 3)
+        self.assertNotEqual(win.grab_current(), win)            # not modal
+        self.popup.put('PoPT MD1ABC stopped')
+        self.gp.tasker(self.root)
+        self.assertIs(self.gp.current(), win)                   # one window collects
+        self.assertEqual(len(win.rows()), 4)
+        win._lb.selection_clear(0, 'end')
+        win._lb.selection_set(1)
+        win.ack()
+        self.assertEqual([r.split('  ', 1)[1] for r in win.rows()],
+                         ['Port 0 is not running', 'Port 2 is not running', 'PoPT MD1ABC stopped'])
+        win._minimise()                                         # window manager close: messages stay
+        self.root.update()
+        self.assertTrue(win.winfo_exists())
+        win.ack_all()
+        self.assertFalse(win.winfo_exists())
+        self.popup.put('again')
+        self.gp.tasker(self.root)
+        self.assertIsNot(self.gp.current(), win)
+        self.assertEqual(len(self.gp.current().rows()), 1)
+
+    def test_last_ok_closes(self):
+        self.popup.put('one')
+        self.gp.tasker(self.root)
+        win = self.gp.current()
+        win.ack()
+        self.assertFalse(win.winfo_exists())

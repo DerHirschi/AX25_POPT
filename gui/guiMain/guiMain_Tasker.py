@@ -10,6 +10,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from classes.CLbuffers import ListBuffer
 from gui.guiMain import tasker_profile
+from gui import guiNotifyPopup
 from sound.popt_sound import SOUND
 
 
@@ -215,6 +216,8 @@ class GuiTasker:
             self.add_tasker_q(self._gui_root.toplevel_manager.tasker_1_sec)
             # APRS - MSG Spooler
             self.add_tasker_q(self._gui_root.toplevel_manager.update_aprs_spooler_task)
+            # Notification popups (core/notify target 'popup' -> gui/guiNotifyPopup.py)
+            self.add_tasker_q(guiNotifyPopup.tasker, self._gui_root.main_win)
 
             if SOUND.master_sound_on:
                 # TODO Sound Task
