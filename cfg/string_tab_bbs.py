@@ -328,6 +328,8 @@ _DE_EN = {
               'Lists own private mail and bulletins since the last L (like FBB).'),
     'cmd_s': ('S <An>[@BBS] : Sendet eine PN an ein Rufzeichen, sonst ein Bulletin.',
               'S <to>[@BBS] : Sends a private mail to a call, otherwise a bulletin.'),
+    'box_guest_login_first': ('\r # Bitte zuerst anmelden (Login): Gaeste koennen keine Nachrichten senden.\r\r',
+                              '\r # Login first: guests cannot send messages.\r\r'),
 }
 
 _TR_BBS = {

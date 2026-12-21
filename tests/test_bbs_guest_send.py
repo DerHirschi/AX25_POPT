@@ -1,0 +1,137 @@
+""" DEV-Koordination 22.12. (MUSS, DEV-Security, like FBB): a Telnet guest without login creates no mail.
+    S, SP, SB and SR are refused with 'login first'; the store step checks again. Only exception, off by
+    default (pms_cfg 'guest_sp_sysop'): SP to the sysop of this BBS, local only, subject '[unverified] ...'. """
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import unittest
+from unittest.mock import MagicMock
+
+from bbs import bbs_submit as submit
+from cli_fake import make_cli
+
+REFUSED = 'guests cannot send'
+PR = {'MD7SYP': 'MD7SYP@MD1BBS.#TST.DEU.EU', 'MD7FAR': 'MD7FAR@MD5BBS.#ABC.DEU.EU'}
+
+
+def _user_db():
+    db = MagicMock()
+    db.get_PRmail.side_effect = lambda call: PR.get(call, '')
+    return db
+
+
+def _box(guest=True, passed=False, exception=False, sysop='MD7SYP'):
+    c, sent = make_cli('BOX', call='MD2GST', allowed=['SP', 'SB', 'SR', 'LL'])
+    bbs = c._port_handler.get_bbs.return_value
+    c._bbs = bbs
+    cfg = {'user': 'MD1BBS', 'regio': 'TEST', 'sysop': sysop, 'guest_sp_sysop': exception}
+    bbs.get_pms_cfg.return_value = cfg
+    c._bbs_call = 'MD1BBS'
+    c._bbs_address = 'MD1BBS.#TST.DEU.EU'
+    bbs.check_address.side_effect = lambda typ, call, at: submit.check_address(
+        typ, call, at, own_call='MD1BBS', user_db=_user_db())
+    bbs.submit_prepared.return_value = dict(ok=True, mid=5, bid='A00001MD1BBS', fwd_bbs=[], queued=False,
+                                            text_key='', args=(), size=4)
+    row = (7, '7_MD3XYZ', 'MD3XYZ', 'MD3BBS', 'ALL', 'EU', 10, b'Hi', b'', b'x', '', '2026-12-22 10:00:00',
+           '2026-12-22 10:00:01', 0, 'F', 'B')
+    bbs.get_pn_msg_by_id.return_value = []
+    bbs.get_bl_msg_by_id.return_value = [row]
+    c._to_call = 'MD2GST'
+    c.is_unproven_guest = MagicMock(return_value=guest)
+    c._user_login_passed = passed
+    return c, bbs, sent
+
+
+def _cmd(c, handler, words):
+    c._parameter = [w.encode() for w in words.split()]
+    return getattr(c, handler)()
+
+
+def _write(c, subject=b'Subject\r', text=b'text\r/EX\r'):
+    for chunk in (subject, text):
+        c._raw_input = chunk
+        c._s8()
+
+
+class TestGuestRefused(unittest.TestCase):
+
+    def test_every_send_command(self):
+        for handler, words in (('_cmd_box_sp', 'MD4ABC'), ('_cmd_box_sp', 'MD7SYP'), ('_cmd_box_sp', 'MD!X'),
+                               ('_cmd_box_sb', 'ALL@EU'), ('_cmd_box_sr', '7'),
+                               ('_cmd_box_s', 'MD4ABC'), ('_cmd_box_s', 'ALL@EU')):
+            with self.subTest(cmd=handler, words=words):
+                c, bbs, _ = _box()
+                with self.assertLogs('BBS', level='INFO'):
+                    out = _cmd(c, handler, words)
+                self.assertIn(REFUSED, out)
+                self.assertFalse(c._out_msg.get('receiver'))
+                _write(c)
+                bbs.submit_prepared.assert_not_called()
+
+    def test_guest_check_error_is_guest(self):
+        c, bbs, _ = _box()
+        c.is_unproven_guest = MagicMock(side_effect=RuntimeError('x'))
+        self.assertIn(REFUSED, _cmd(c, '_cmd_box_sb', 'ALL@EU'))
+
+    def test_store_step_checks_again(self):
+        # a mail prepared some other way (e.g. a later code path) is never stored for a guest
+        c, bbs, sent = _box()
+        c._out_msg.update(dict(message_type='B', sender='MD2GST', receiver='ALL', recipient_bbs='EU'))
+        c.change_cli_state(8)
+        c._send_msg_state = 0
+        _write(c)
+        bbs.submit_prepared.assert_not_called()
+        self.assertIn(REFUSED, b''.join(sent).decode())
+
+
+class TestGuestException(unittest.TestCase):
+
+    def test_off_by_default(self):
+        c, bbs, _ = _box(exception=False)
+        self.assertIn(REFUSED, _cmd(c, '_cmd_box_sp', 'MD7SYP'))
+
+    def test_sp_to_sysop_local_marked(self):
+        for to in ('MD7SYP', 'md7syp', 'MD1BBS', 'MD7SYP@MD1BBS'):
+            with self.subTest(to=to):
+                c, bbs, _ = _box(exception=True)
+                self.assertNotIn(REFUSED, _cmd(c, '_cmd_box_sp', to))
+                _write(c)
+                (msg,), _kw = bbs.submit_prepared.call_args
+                self.assertTrue(msg['subject'].startswith('[unverified] Subject'))
+                self.assertIn(msg['recipient_bbs'].split('.')[0], ('', 'MD1BBS'))
+                self.assertNotIn('guest_unverified', msg)
+
+    def test_only_sysop_only_local(self):
+        # ('MD7SYP@MD5BBS...' stays local: the UserDB home BBS of the sysop wins, as for every SP)
+        for to, sysop in (('MD4ABC', 'MD7SYP'),
+                          ('MD7FAR', 'MD7FAR')):         # a sysop whose learned home BBS would forward it
+            with self.subTest(to=to):
+                c, bbs, _ = _box(exception=True, sysop=sysop)
+                self.assertIn(REFUSED, _cmd(c, '_cmd_box_sp', to))
+        for handler, words in (('_cmd_box_sb', 'ALL@EU'), ('_cmd_box_sr', '7')):
+            c, bbs, _ = _box(exception=True)
+            self.assertIn(REFUSED, _cmd(c, handler, words))
+
+    def test_switched_off_while_writing(self):
+        c, bbs, _ = _box(exception=True)
+        _cmd(c, '_cmd_box_sp', 'MD7SYP')
+        bbs.get_pms_cfg.return_value['guest_sp_sysop'] = False
+        _write(c)
+        bbs.submit_prepared.assert_not_called()
+
+
+class TestUsersUnchanged(unittest.TestCase):
+
+    def test_user_and_proven_guest_send(self):
+        for guest, passed in ((False, False), (True, True)):
+            for handler, words in (('_cmd_box_sp', 'MD4ABC'), ('_cmd_box_sb', 'ALL@EU'), ('_cmd_box_sr', '7')):
+                with self.subTest(guest=guest, passed=passed, cmd=handler):
+                    c, bbs, _ = _box(guest=guest, passed=passed)
+                    self.assertNotIn(REFUSED, _cmd(c, handler, words))
+                    self.assertTrue(c._out_msg.get('receiver'))
+                    _write(c)
+                    (msg,), _kw = bbs.submit_prepared.call_args
+                    self.assertFalse(msg['subject'].startswith('[unverified]'))
+                    self.assertNotIn('guest_unverified', msg)
+
+
+if __name__ == '__main__':
+    unittest.main()
