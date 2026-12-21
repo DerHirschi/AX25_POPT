@@ -264,8 +264,8 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 Header and two records before compression (TAB shown as `→`):
 
 ```
-UDS1 DATA MD2BBB 1798000000 r=41-43 n=2 f=NQLHTS p=1/1 z=1 k=1 s=3f9a0c1d2e4b5a60
-MD2ABC→@-dw0U→NErika→QMusterstadt→LJO50AB→H@MD1BBS.#XX.YYY.DEU.EU→TBBS→SPoPT-2.127.24
+UDS1 DATA MD2BBB 1798000000 r=41-43 n=2 f=NQLHS p=1/1 z=1 k=1 s=3f9a0c1d2e4b5a60
+MD2ABC→@-dw0U→NErika→QMusterstadt→LJO50AB→H@MD1BBS.#XX.YYY.DEU.EU→SPoPT-2.127.24
 MD3XYZ→@-1a0R/MD1BBS→H@MD1BBS.#XX.YYY.DEU.EU→@-e10U/MD3XYZ→QNeustadt
 ```
 
