@@ -112,24 +112,30 @@ class TestB2NextHopAxip(_RealConnBase):
 
 
 class TestB3Channels(_RealConnBase):
-    def test_both_sides_get_their_own_channel_without_error(self):
+    def test_both_sides_get_their_own_service_channel_without_error(self):
         manager = cm_mod.ConnectionManager.__new__(cm_mod.ConnectionManager)
         manager._popt_handler = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports=self.ports))
         manager._gui = lambda: None
         manager.l4_sessions = {}
-        digi = self._connect(STATION, digi_station=STATION)
-        rx, tx = digi.get_rx_conn(), digi._tx_conn
-        # as the real manager: the onward link goes into its port and gets a service channel ...
-        self.ports[0].connections[tx.uid] = tx
-        manager.insert_new_connection_PH(tx, is_service=True)
-        # ... then the caller's link (add_rx_conn_cron)
-        self.ports[0].connections[rx.uid] = rx
+        # the real channel assignment, also for the SABM the caller's link handles in AX25Conn.__init__
+        self.handler.connection_manager.insert_new_connection_PH.side_effect = manager.insert_new_connection_PH
+        user = mock.MagicMock(ch_index=1)              # a normal QSO on channel 1
+        self.ports[1].connections['user'] = user
         with mock.patch.object(cm_mod.logger, 'error') as error:
+            digi = self._connect(STATION, digi_station=STATION)
+            rx, tx = digi.get_rx_conn(), digi._tx_conn
+            # as new_outgoing_connection: the onward link goes into its port and gets a service channel ...
+            self.ports[0].connections[tx.uid] = tx
+            manager.insert_new_connection_PH(tx, is_service=True)
+            # ... then the caller's link (add_rx_conn_cron)
+            self.ports[0].connections[rx.uid] = rx
             manager.insert_new_connection_PH(rx, is_service=True)
             channels = manager.get_all_connections()
         error.assert_not_called()
+        self.assertGreaterEqual(min(rx.ch_index, tx.ch_index), cm_mod.SERVICE_CH_START)   # TESTBBS>AX25-11
         self.assertNotEqual(rx.ch_index, tx.ch_index)
-        self.assertEqual(sorted(channels), sorted([rx.ch_index, tx.ch_index]))
+        self.assertEqual(user.ch_index, 1)
+        self.assertEqual(sorted(channels), sorted([1, rx.ch_index, tx.ch_index]))
 
 
 class TestBMinimalConfig(_RealConnBase):
