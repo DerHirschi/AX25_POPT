@@ -1,6 +1,16 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Verbindungshistorie ohne Datenbank: Sie hält jetzt höchstens 50 000 Einträge, die ältesten fallen weg. Bisher
+  wuchs sie unbegrenzt mit und landete ganz in popt_cfg.popt. Beim ersten Wegfallen steht einmal eine Warnung im
+  Log. Mit Datenbank ändert sich nichts.
+- Statistik braucht bei vollem APRS-IS-Feed weniger Speicher: Die Liste der je Stunde gesehenen Stationen wird nur
+  noch für die laufende Stunde gehalten. Die Zahlen der vergangenen 48 Stunden bleiben erhalten.
+- Routen-Audit, Verdacht je Nachbar (nur Anzeige): Ein neuer Reiter zeigt Nachbarn, die tot sind (10 und mehr
+  Verbindungsversuche ohne Antwort) oder deren Link oft ab- und wieder aufgeht (5 und mehr Mal in einer Stunde).
+  Er zeigt auch, wie viele unserer eigenen Wege ein Nachbar zurückmeldet (fehlendes Split Horizon, nur als Info).
+  Wege mit pauschal 10 Hops sind als „Hops unbekannt“ markiert, Abmeldungen als unerreichbar. Kacheln zählen die
+  Fälle. PoPT löst daraus nichts aus. Die Daten liefert das NET/ROM-Routing; bis dahin bleibt der Reiter leer.
 - BBS-Einstellungen, Reiter „Allgemein“, neue Gruppe „Web“: Liste der Bulletin-Verteiler, in die Nutzer über
   das Web Bulletins schreiben dürfen (z. B. DEU EU). Leer bedeutet: keine Bulletins aus dem Web.
 - BBS-Einstellungen, Reiter „Partner“ (ersetzt „Forward“ mit einem Unterreiter je Partner): links die Liste
