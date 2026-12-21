@@ -1,6 +1,16 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS-Einstellungen, Reiter „Allgemein“, neue Gruppe „Web“: Liste der Bulletin-Verteiler, in die Nutzer über
+  das Web Bulletins schreiben dürfen (z. B. DEU EU). Leer bedeutet: keine Bulletins aus dem Web.
+- BBS-Einstellungen, Reiter „Partner“ (ersetzt „Forward“ mit einem Unterreiter je Partner): links die Liste
+  aller Forward-Partner mit Port, Forward-Art und Zustand (verbunden, wartet, Fehler, gesperrt, aus; mit Zeichen
+  und Text, alle 2 s neu), rechts die Einstellungen des gewählten Partners in Gruppen (Verbindung, Zeiten,
+  Anmeldung, Forward). Neu, Kopieren als, Umbenennen und Löschen (mit Rückfrage; läuft gerade ein Forward, wirkt
+  das Löschen nach seinem Ende) gehen über Knöpfe, Rechtsklick (ohne Löschen) und Tastatur (Entf, Strg+N).
+  Felder, die bei der gewählten Forward-Art oder dem Port nicht gelten, sind grau. Falsche Eingaben werden beim
+  Wechsel zum nächsten Partner genannt, statt still verworfen zu werden; ein ungültiger Rufzeichen-Name legt
+  keinen Partner „NOCALL“ mehr an. Routing-Eingaben bleiben erhalten, wenn ein Partner dazukommt oder geht.
 - Pipe-Werkzeug, Grundlage der Überarbeitung (PRIO 60): Pipes werden jetzt an einer Stelle im Kern
   angelegt, geändert, gestartet und gestoppt. Eine geänderte Pipe ersetzt die alte sauber. Schlägt der Start
   fehl, läuft die alte weiter und die Einstellung bleibt. Eine Pipe für alle Ports startet sofort auf jedem
@@ -16,6 +26,12 @@ Neu:
   neue Verbindungen höchstens diese Werte, auch im EAX.25-Fenster. Kleinere eigene Werte (Station, Benutzer) bleiben.
   Laufende Verbindungen behalten ihre Werte; Pipes und der TNC2-Emulator sind ausgenommen.
   ACHTUNG, Funkverhalten geändert (nur bei eingeschaltetem DX-Modus).
+- Sicherheit, eigene Calls von fremden Stationen: Neben dem Messen gibt es jetzt Hinweise im Security Center
+  (Regeln › System, ab Werk aus; wer das Messen an hatte, bekommt sie mit an). Je Call und Weg kommt ein
+  Hinweis mit Port, Weg und Anzahl: „Verdacht“ beim genauen eigenen Call, „prüfen“ bei einer fremden SSID.
+  Eigenes Echo, die Anlaufzeit, lokale Ports und bekannte Geräte zählen nicht. Kein Popup, keine Sperre.
+  Der Knopf „Bekanntes Gerät …“ im Reiter Hinweise (oder CLI SEC OWNCALL KNOWN) trägt das Gerät ein,
+  danach kommt kein Hinweis mehr dazu.
 - Sicherheit: Allowlist je Port für eingehende Verbindungen (ab Werk aus). Ist sie an, nimmt der Port
   Connects nur von eingetragenen Rufzeichen an (mit SSID genau diese, ohne SSID alle, Platzhalter * ?).
   Die Blockliste hat Vorrang; ausgehende Verbindungen und Baken sind nie betroffen. Abgewiesene Connects
@@ -23,6 +39,9 @@ Neu:
   Digi und NET/ROM folgen. Bedienung: Sicherheitsfenster, Reiter „Calls“ > „Allowlist je Port“ (Ein/Aus,
   andere abweisen oder ignorieren, Digi, NET/ROM, nur für bestimmte eigene Stationen, Einträge) und
   CLI SEC ALLOW. Der Reiter „Lage“ zeigt, an wie vielen Ports die Liste gilt und wie oft sie abwies.
+- Behoben: Ein Nutzer, dessen Rufzeichen zugleich Routing-Nachbar ist, bekam keinen C-Text mehr, auf keinem Weg
+  (L2, Digi, AXIP, NET/ROM, Funk). Der Interlink selbst hat ohnehin keine CLI; der C-Text entfällt jetzt nur noch
+  bei Port '-' und auf Converse-Host-Links je nach Art (L2 auf ihrem Port, L4, accept; nie bei TCP oder aus).
 - DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
   Nur zum Ansehen, aktualisiert alle 2 s.
   - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
@@ -108,6 +127,26 @@ Neu:
   Digi-Schleifen, unlesbare Pakete, nur als Anzahl). Diese Bereiche zählen je Stunde, die Liste zeigt eine
   Zeile je Stunde. Neu: Filter nach Art, Export der gefilterten Liste als CSV, und ein Doppelklick (oder
   Rechtsklick › Bereich öffnen) springt ins passende Fenster, z. B. bei einer Sperre ins Security Center.
+- Routing: Wechselt der Weg zu einem Ziel, während Daten einer Verbindung über das Netz (Circuit) noch
+  unquittiert sind, bekommen diese einmal neue Versuche über den neuen Weg. Vorher brach die Verbindung ab,
+  wenn der Wechsel erst nach dem letzten Versuch kam. Höchstens einmal je Minute und Verbindung.
+- Routing: neuer Parameter „Gestörte Links umgehen“ (Konfiguration › Parameter, ab Werk aus). Eingeschaltet
+  zählt ein Link, der keine Frames mehr durchbringt (Gerät weg, T1 3-mal in Folge abgelaufen oder ältester
+  unquittierter Frame seit 60 s), sofort als unerreichbar. PoPT nimmt dann einen Ersatzweg und meldet das den
+  Nachbarn, statt bis zu 3 Minuten auf die Laufzeitmessung zu warten. Der Link wird nicht getrennt und zählt
+  nach 60 s ohne Störung wieder. PoPT-eigen, TheNetNode kennt das nicht. Damit eine Verbindung über das Netz
+  den Ausfall übersteht, muss der Parameter auch am anderen Ende an sein: Sonst schickt die Gegenseite ihre
+  Quittungen weiter über den gestörten Link, bis ihr eigenes AX.25 aufgibt.
+- Routing, Allowlist je Port für NET/ROM: Ist sie an einem Port an und dort die Option NET/ROM gesetzt, bekommt
+  eine Verbindung über das Netz (L4) nur ein Rufzeichen der Liste, das über einen Nachbarn an diesem Port kommt.
+  Andere werden abgewiesen (beschäftigt), auch bei der Aktion „ignorieren“. Achtung: Das Rufzeichen steht nur im
+  Frame und ist nicht geprüft; die Liste hält Gelegenheitsnutzer fern, schützt aber nicht vor gefälschten Calls.
+  Ab Werk aus.
+- Routing, Auto-Routing: neuer Wert „C-Text zurückhalten“ (Konfiguration › Auto-Routing, ab Werk 3 s, 0 = aus).
+  Auf Ports mit Auto-Routing gehen Kennung, C-Text und Prompt nach einem Connect an das Knotenrufzeichen erst hinaus,
+  wenn das erste Frame zeigt, dass ein Mensch anruft, oder nach dieser Zeit. Ruft ein Knoten an, geht kein Text
+  hinaus, wie bei TheNetNode. Ports ohne Auto-Routing senden wie bisher sofort. (Wirksam mit dem Gegenstück in
+  der AX.25-Verbindung.)
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
@@ -154,6 +193,30 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: An der Box gibt es jetzt 'L' und 'S' wie bei FBB. L listet die eigenen persönlichen Mails und die
+  Bulletins seit dem letzten L. 'S <ziel>' schickt eine persönliche Mail, wenn das Ziel ein Rufzeichen ist
+  (es enthält eine Ziffer), sonst ein Bulletin. L braucht das Recht für LL, S das für SP bzw. SB.
+- BBS: Beim Schreiben einer Mail bricht eine Zeile '/ABORT' (Groß/klein egal) ab wie bei FBB: Die Mail wird
+  weder gesendet noch gespeichert, es geht zurück zum Prompt.
+- BBS: Wer an der Box Forward-Partner ist, entscheidet nur noch die Partnerliste (bzw. eine als BBS-Verbindung
+  markierte Verbindung), nicht mehr der in der UserDB gespeicherte Stationstyp. Wer dort als NODE, BBS oder
+  Digi geführt ist (z. B. weil sein Rufzeichen in Mail-Köpfen als BBS auftauchte), bekommt als Mensch wieder
+  den C-Text, den Mail-Hinweis und alle Befehle, wie bei FBB/OpenBCM.
+- BBS: Ruft ein eingetragener Forward-Partner als Mensch an und schickt statt einer SID einen Befehl, bekommt er
+  die normale Nutzer-BBS (mit Login, falls für das Rufzeichen eingestellt). Vorher wartete der Forward bis zum
+  Timeout auf eine SID.
+- BBS: Kommt '/EX' oder eine Textzeile über zwei Funkrahmen verteilt an (z. B. '/EX' und das Zeilenende
+  getrennt), endet die Mail jetzt trotzdem richtig. Vorher landete '/EX' im Text und die Eingabe hing.
+- BBS: Datenschutz: Ein Telnet-Gast ohne Login nennt sein Rufzeichen nur. Er sieht an der Box weder die Zahl
+  neuer persönlicher Mails dieses Rufzeichens noch kann er sie auflisten, lesen, löschen oder als gelesen
+  markieren; Bulletins bleiben sichtbar. Nach einem BBS-Login mit Passwort gilt das Rufzeichen als bewiesen.
+- BBS: Ein gemeinsamer Sendeweg für Mails am Box-Prompt und im BBS-Web (Vorbereitung Webmail): Adressprüfung,
+  Weg, Speichern und Forward laufen für beide gleich. Am Prompt endet der Text jetzt wie bei FBB auch bei
+  '/ex' in jeder Schreibweise und bei einem Strg-Z mitten in der Zeile (der Text davor bleibt); im Web wird
+  beides abgelehnt, weil es die Mail beim Forward vorzeitig beenden würde. Bulletins aus dem Web nur in
+  Verteiler der neuen Sysop-Liste web_bl_dist (ab Werk leer, also keine).
+  Steuerzeichen im Betreff werden am Prompt zu Leerzeichen (im Web abgelehnt); Empfänger und Adresse werden
+  ganz geprüft (A–Z, 0–9, '.', '#', '-', höchstens 40 Zeichen, nur ein '@').
 - BBS: DX-Modus (PRIO 53): Auf Ports im DX-Modus fällt die MAIL-Bake aus; ihr Takt läuft weiter, nach
   dem Ende wird nichts nachgeholt. Der Forward auf diesen Ports ruht, bis der DX-Modus endet.
 - BBS: Netzdaten (PRIO 58c, Teil 1): Die BBS merkt sich aus den R:-Zeilen empfangener Mails, welche Boxen
@@ -255,6 +318,12 @@ Neu:
   - Popup: Die Meldung erscheint in einem Fenster, das mit OK bestätigt wird. PoPT läuft dabei weiter. Mehrere
     Meldungen sammeln sich als Liste („OK“ für eine, „Alle OK“). Schließen über den Fensterrahmen legt das
     Fenster nur ab, die Meldungen bleiben. Ohne GUI (--nogui) fällt das Ziel weg; das Log sagt es beim Start.
+- Benachrichtigungen: neues Ereignis „DX-Modus“ (ab Werk aus). Die Meldung des DX-Modus (an/aus, Ports, bis wann)
+  kam bisher nie an, weil die Kategorie fehlte.
+- Benachrichtigungen: zwei neue Ereignisse, wenn fremde Stationen das eigene Rufzeichen benutzen (ab Werk aus):
+  „Eigener Call: Verdacht“ (genau das eigene Rufzeichen über einen fremden Weg) und „Eigener Call: prüfen (SSID)“
+  (eigener Grundcall mit fremder SSID). Den Eintrag im Security Center gibt es unabhängig davon immer, sobald unter
+  Sicherheit > Regeln > System die Hinweise an sind. Digi und Weg gehen nur mit „Details“ hinaus.
 - Monatsbericht als Bulletin (ab Werk aus, Einstellungen > Benachrichtigungen > Monatsbericht): Am 1. des Monats
   ab 03:00 legt PoPT einen Statusbericht des Vormonats als Bulletin in die eigene BBS (Rubrik einstellbar, Vorgabe
   POPTST). Ab Werk wird der Bericht nicht weitergeleitet. Wer einen Verteiler einträgt (z. B. eine Region), schickt
@@ -624,6 +693,15 @@ Neu:
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
   wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
+- Converse: Host-Links über TCP (PRIO 56, Stufe 1, ab Werk aus). Im Tab Converse gibt es für Partner den Weg
+  „anrufen (TCP)“ mit Adresse:Port (Vorgabe 3600), auch für Linux-conversd ohne Rufzeichen; am Node-Prompt
+  CONV C <name> <adresse> [<port>] wie bei TNN. Wahlweise mit Rückfall über AX.25 oder NET/ROM, wenn TCP
+  ausfällt. Zeilen eines TCP-Partners gehen nicht auf Funk (Funk-Links, Nutzer auf Funkports), außer der Sysop
+  setzt beim Partner „darf auf Funk“. Der TNB-Import übernimmt CONV C mit Adresse als TCP-Partner.
+- Converse: TCP-Server für Host-Links (PRIO 56, Stufe 2, ab Werk aus). Im Tab Converse neben „Host-Links ein“:
+  TCP-Server mit Adresse (ab Werk 127.0.0.1) und Port (3600). Er nimmt nur eingetragene Partner an, von ihrer
+  Adresse: Weg TCP oder „nur annehmen“ mit Adresse (dann ohne Rufzeichen, z. B. Linux-conversd). Das
+  Security-System prüft jede Verbindung; fremde Adressen und Protokolle werden abgewiesen.
 - Converse: NODES-Alias für die Converse-Station (optional, ab Werk leer = aus), z. B. CONV wie bei xnet. Im
   Tab Converse neben dem Hostnamen. Die Station erscheint damit im NET/ROM-Rundspruch als CONV:<Rufzeichen>,
   und Connects über NET/ROM an sie kommen an. Braucht eine Converse-Station; ein eigener Eintrag in der
@@ -1167,6 +1245,10 @@ Neu:
   bleibt das letzte Bild stehen.
 Fixes:
 - Pipes: Wirft eine Pipe im Takt einen Fehler, laufen die übrigen Pipes weiter (Fehler gedrosselt im Log).
+- Planer: Ein geplanter Lauf, der ohne Ausnahme mit Fehler endet (zum Beispiel Mail nicht gespeichert), stand
+  nur in der Verlaufsliste. Jetzt steht er auch als Warnung im Log, höchstens einmal je Minute und Eintrag.
+- MCast-Station: Der C-Text folgt jetzt derselben Regel wie bei NODE und BOX. Vorher bekam ein Converse-Host
+  über seinen Host-Link den C-Text der MCast-Station, weil sie ihn beim Start neu lud.
 - Pipe mit Datei: Fehlt die Sendedatei, gilt das nicht mehr als Fehler (nichts zu senden), statt die Pipe nach
   ein paar Runden abzuschalten. Die Empfangsdatei legt PoPT selbst an, wenn der Ordner existiert. Ein falscher
   Pfad (Ordner statt Datei) bricht den Empfang nicht mehr ab. Beim Beenden schließt PoPT auch die Pipes von

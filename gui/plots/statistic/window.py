@@ -16,6 +16,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from cfg.logger_config import logger
 from core.statistics import audit, csv_export
+from gui.gui_classes.guiCL_bind import bind_class_owned
 from gui.guiToplevelBase import PoPTToplevel
 from gui.plots.statistic.model import (AUDIT, COMPARE_MODES, ENTITY_PANEL, FIXED_AREAS, OVERVIEW, PERIOD_NAMES,
                                        RESOLUTIONS, StatViewModel)
@@ -59,19 +60,9 @@ class ScrollArea(ttk.Frame):
         self.inner.bind('<Configure>', self._fit, add='+')
         self._tag = f'StatScroll{id(self)}'      # own bind tag: no bind_all, other windows keep their wheel
         for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
-            self.bind_class(self._tag, seq, self._scrolled)
+            # the Tcl command goes with this frame (B-0369; plain bind_class left one per view change behind)
+            bind_class_owned(self, self._tag, seq, self._scrolled)
         self.tag_wheel(self.canvas)
-        self.bind('<Destroy>', self._unbind_tag, add='+')
-
-    def _unbind_tag(self, event=None):
-        """ the class binding lives in Tcl beyond this frame (B-0369): remove it with the frame """
-        if event is not None and event.widget is not self:
-            return
-        for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
-            try:
-                self.unbind_class(self._tag, seq)
-            except tk.TclError:   # window or binding already gone on close
-                pass
 
     def needs_scroll(self) -> bool:
         return self.inner.winfo_reqheight() > self.canvas.winfo_height() > 1

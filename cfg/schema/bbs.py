@@ -29,6 +29,7 @@ BEACON_TEXT_MAX = getattr(_mail_beacon, 'TEXT_MAX', None) or 2000
 GROUPS = {
     'bbs.mail_beacon': ('BBS: MAIL-Bake', 'BBS: MAIL beacon'),
     'bbs.passive_fwd': ('BBS: Passiver Forward', 'BBS: Passive forward'),
+    'bbs.web': ('BBS: Web', 'BBS: Web'),
 }
 
 _OWNER = 'DEV-BBS'
@@ -94,6 +95,14 @@ _ALL = [
       ('Mitgehörte private Mails bleiben gehalten, bis der Sysop sie freigibt (Absender sind fälschbar).',
        'Private mail taken by listening is held until the sysop releases it (senders can be faked).'),
       'bool', owner=_OWNER),
+    # webmail (DEV-Security M2): bulletins from the web only into these distributors; empty = none.
+    # Local only: never taken from an import (cfg_transfer) nor set remotely (PRP)
+    P('bbs_main.web_bl_dist', 'bbs.web', ('Bulletin-Verteiler fürs Web', 'Bulletin distributors for the web'),
+      ('Verteiler, in die Nutzer über das Web Bulletins schreiben dürfen (z. B. DEU, EU). Ab Werk leer: keine '
+       'Bulletins aus dem Web. Groß- und Kleinschreibung zählt nicht.',
+       'Distributors web users may write bulletins to (e.g. DEU, EU). Empty by default: no bulletins from the '
+       'web. Case does not matter.'),
+      'list', owner=_OWNER),
 ]
 
 

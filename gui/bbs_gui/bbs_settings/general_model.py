@@ -11,11 +11,11 @@ import copy
 from bbs import bbs_cfg_check as chk
 
 PN_AUTO_PATH = (0, 1, 2)                    # off / most current / best (fewest hops)
-LIST_FIELDS = ('local_dist', 'local_theme', 'block_bbs', 'block_call')
+LIST_FIELDS = ('local_dist', 'local_theme', 'block_bbs', 'block_call', 'web_bl_dist')
 BOOL_FIELDS = ('enable_fwd', 'auto_conn', 'single_auto_conn', 'bin_mode')
 TEXT_FIELDS = ('user', 'sysop', 'regio')
 FIELDS = TEXT_FIELDS + BOOL_FIELDS + LIST_FIELDS + ('pn_auto_path',)
-_LIST_CHECK = dict(local_dist=chk.check_word_list, local_theme=chk.check_word_list,
+_LIST_CHECK = dict(local_dist=chk.check_word_list, local_theme=chk.check_word_list, web_bl_dist=chk.check_word_list,
                    block_bbs=chk.check_call_list, block_call=chk.check_call_list)
 
 
@@ -51,6 +51,8 @@ def collect(pms_cfg: dict, form: dict) -> tuple:
         if key not in form:
             continue
         items, bad = _LIST_CHECK[key](form[key])
+        if key not in new and not items and not bad:
+            continue                # a list the config does not have yet (web_bl_dist before its default) stays out
         new[key] = items
         errors.extend((key, 'bbs_err_list_entry', item) for item in bad)
     raw = str(form.get('pn_auto_path', new.get('pn_auto_path', 1))).strip()

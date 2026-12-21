@@ -6,7 +6,6 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import tkinter as tk
 import unittest
 from unittest import mock
-from tkinter import ttk
 from types import SimpleNamespace
 
 from cfg.default_config import getNew_AUTOMAIL_task, getNew_BBS_FWD_cfg, getNew_BBS_REJ_cfg
@@ -179,7 +178,8 @@ class TestF4SaveOrder(unittest.TestCase):
 
         class Fwd:
             def save_config(tab_self):
-                win.set_fwdBBS_cfg('MD3BBS', getNew_BBS_FWD_cfg())       # new partner -> rebuild
+                win._pms_cfg['fwd_bbs_cfg']['MD3BBS'] = getNew_BBS_FWD_cfg()     # new partner -> rebuild
+                win.partners_changed()
                 events.append('fwd saved')
                 return True
 
@@ -212,70 +212,8 @@ class TestF4SaveOrder(unittest.TestCase):
         self.assertIn('MD3BBS', win._pms_cfg['fwd_bbs_cfg'])
 
 
-class TestF3FwdTab(unittest.TestCase):
-    """ Renaming a partner lost it (saved under the old key, then deleted); an invalid field skipped it silently;
-        a new partner (tab NOCALL) was only taken by the tab's own button. Needs a display (xvfb). """
-    def setUp(self):
-        from gui.bbs_gui.bbs_settings.guiBBS_FWD_Settings import BBS_FWD_Settings
-        self.root = _tk_root()
-        self.addCleanup(self.root.destroy)
-        cfg = dict(getNew_BBS_FWD_cfg(), dest_call='MD7BOX', port_id=0, pn_fwd_h_out=['#HH'])
-        self.pms_cfg = {'fwd_bbs_cfg': {'MD7BOX': cfg}}
-        fwd = self.pms_cfg['fwd_bbs_cfg']
-        root_win = SimpleNamespace(style=None, add_win=None,
-                                   get_popt_handler=lambda: SimpleNamespace(get_all_ports=lambda: {0: None}),
-                                   get_root_pms_cfg=lambda: self.pms_cfg,
-                                   set_fwdBBS_cfg=lambda k, c: fwd.__setitem__(k, dict(c)),
-                                   del_fwdBBS_cfg=lambda k: fwd.pop(k, None),
-                                   sysMsg_to_monitor=lambda msg: None)
-        self.win = BBS_FWD_Settings(ttk.Notebook(self.root), root_win)
-
-    def test_rename_keeps_the_partner(self):
-        self.win._bbs_vars['MD7BOX']['dest_call_var'].set('md8box')
-        self.assertTrue(self.win.save_config())
-        fwd = self.pms_cfg['fwd_bbs_cfg']
-        self.assertEqual(list(fwd), ['MD8BOX'])
-        self.assertEqual(fwd['MD8BOX']['dest_call'], 'MD8BOX')
-        self.assertEqual(fwd['MD8BOX']['pn_fwd_h_out'], ['#HH'])          # its routing stays with it
-        texts = [self.win._tabctl.tab(t, 'text') for t in self.win._tabctl.tabs()]
-        self.assertIn('MD8BOX', texts)
-
-    def test_invalid_port_is_said(self):
-        self.win._bbs_vars['MD7BOX']['port_id_var'].set('x')
-        self.win._bbs_vars['MD7BOX']['regio_var'].set('#NEW')
-        self.assertFalse(self.win.save_config())
-        self.assertIn('MD7BOX', self.win.save_note)
-        self.assertEqual(self.pms_cfg['fwd_bbs_cfg']['MD7BOX']['regio'], '')      # old values kept
-
-    def test_empty_axip_port_is_zero(self):
-        self.win._bbs_vars['MD7BOX']['axip_port_var'].set('')
-        self.win._bbs_vars['MD7BOX']['regio_var'].set('#tst')
-        self.assertTrue(self.win.save_config())
-        self.assertEqual(self.pms_cfg['fwd_bbs_cfg']['MD7BOX']['regio'], '#TST')
-
-    def test_new_partner_by_main_save(self):
-        self.win._add_new_homeBBS_tab()
-        self.win._bbs_vars['NOCALL']['dest_call_var'].set('MD9NEW')
-        self.assertTrue(self.win.save_config())
-        self.assertIn('MD9NEW', self.pms_cfg['fwd_bbs_cfg'])
-        self.assertIn('MD7BOX', self.pms_cfg['fwd_bbs_cfg'])
-        self.assertNotIn('NOCALL', self.pms_cfg['fwd_bbs_cfg'])         # never a partner 'NOCALL' (BBS>MULTICAST-2)
-
-    def test_new_partner_without_valid_call_is_said_not_saved(self):
-        self.win._add_new_homeBBS_tab()
-        self.win._bbs_vars['NOCALL']['regio_var'].set('#TST')
-        self.assertFalse(self.win.save_config())                          # call still NOCALL
-        self.assertIn('NOCALL', self.win.save_note)
-        self.win._bbs_vars['NOCALL']['dest_call_var'].set('MD1-99')
-        self.assertFalse(self.win.save_config())
-        self.assertIn('MD1-99', self.win.save_note)
-        self.assertEqual(list(self.pms_cfg['fwd_bbs_cfg']), ['MD7BOX'])
-
-    def test_rename_onto_an_existing_partner_is_refused(self):
-        self.win._add_new_homeBBS_tab()
-        self.win._bbs_vars['NOCALL']['dest_call_var'].set('MD7BOX')
-        self.assertFalse(self.win.save_config())
-        self.assertEqual(list(self.pms_cfg['fwd_bbs_cfg']), ['MD7BOX'])
+# F3 (tab Forward: rename, NOCALL, invalid fields): since BS3 the partner list + editor on partner_model,
+# see tests/test_bbs_settings_bs3.py and tests/test_bbs_partner_model.py (DEV-BBS)
 
 
 if __name__ == '__main__':

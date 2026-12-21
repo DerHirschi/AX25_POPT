@@ -167,6 +167,7 @@ class NetRomL3:
         if self._send_i(best, frame):
             best.stats['tx_l3'] += 1
             self.e.l3heard.tx(node.call, len(frame))     # l3misc.c l3tx(): tx_bytes of the destination
+            self.last_l4_peer = best        # L4 retry grace (PRIO 64 A2): neighbour of this frame
             return True
         return False
 
@@ -264,7 +265,10 @@ class NetRomL3:
                 peer.soll_typ = INP     # type fixed now (runtime only, the config keeps 'N')
             self.send_inp_nodebeacon(peer)
         if peer.typ == INP:
-            peer.maxtime = int(rtt['maxtime'] or 0)
+            maxtime = int(rtt['maxtime'] or 0)
+            # out of range ($M <= 0 or beyond HORIZON, e.g. a broken build): no limit, as without $M.
+            # A negative limit would keep every new destination from this neighbour's reports.
+            peer.maxtime = maxtime if 0 < maxtime <= HORIZON else 0
         if rtt['srtt'] >= 5:
             self.db.update_peer_quality(peer, DONT_CHANGE_QUAL, rtt['srtt'])
             self.e.history.his_quality(peer.call, peer.his_quality)
