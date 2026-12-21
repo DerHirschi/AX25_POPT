@@ -458,8 +458,12 @@ class BBSConnection:
         try:
             wait = float(getattr(get_security(), 'login_wait', lambda *_: 0.0)('bbs_login',
                                                                                  self._dest_bbs_call) or 0.0)
-        except Exception:
-            wait = 0.0
+        except Exception as ex:
+            # AP-10 A2: never 'no wait' on an error - refuse this try, the partner tries again later
+            BBS_LOG.error(self._logTag + f'Forward password: security wait failed ({type(ex).__name__}), '
+                                         f'try refused')
+            self._report_fwd_pw('login_fail', check.pw_type)
+            return False
         ok = wait <= 0 and check.check(self._sid_rest)
         self._report_fwd_pw('login_ok' if ok else 'login_fail', check.pw_type)
         if ok:
