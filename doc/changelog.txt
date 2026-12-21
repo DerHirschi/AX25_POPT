@@ -507,6 +507,9 @@ Fixes:
   (oder es mit A PW OFF löschen). A PW und A LO ändern jetzt nur noch nach dem BBS-Login dieser Verbindung oder
   über Telnet mit dem eigenen Telnet-Passwort. Ohne gespeichertes Passwort gilt wie bisher: das erste nur über
   Telnet mit Passwort oder durch den Sysop.
+- BBS-Forward W0RLI/MBL (Partner ohne F im SID, z. B. FBB mit „N 0“): Jede empfangene Mail wurde abgelehnt
+  („DB insert failed“), obwohl schon OK gesendet war. Sie lag nur noch in data/bbs/rx_error. Die Größe kommt
+  jetzt aus dem empfangenen Text.
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
   Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;
