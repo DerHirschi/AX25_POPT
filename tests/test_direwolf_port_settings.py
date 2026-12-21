@@ -434,8 +434,8 @@ class _FakeMgr:
     def get_instance(self, name):
         return self.inst if name == 'dw-port1' else None
 
-    def _call(self, what, name):
-        self.calls.append((what, name))
+    def _call(self, what, name, *args):
+        self.calls.append((what, name) + args)
         self.release.wait(5)
 
     def start(self, name):
@@ -447,8 +447,8 @@ class _FakeMgr:
     def restart(self, name):
         self._call('restart', name)
 
-    def end_leftover(self, name):
-        self._call('end_leftover', name)
+    def end_leftover(self, name, pid):
+        self._call('end_leftover', name, pid)
 
 
 class TestView(_Files):
@@ -555,10 +555,13 @@ class TestView(_Files):
         self.assertIsNone(self.view._busy)
         self.assertEqual(self.mgr.calls, [])
         self.mgr.release.set()
-        with mock.patch.object(dv.messagebox, 'askyesno', return_value=True):
+        def yes_but_changed(*_a, **_kw):               # leftover changes while the dialog is open
+            self.mgr.inst.snap['leftover_pid'] = 4712
+            return True
+        with mock.patch.object(dv.messagebox, 'askyesno', side_effect=yes_but_changed):
             self.view._end_leftover()
         self.view._busy.join(5)
-        self.assertEqual(self.mgr.calls, [('end_leftover', 'dw-port1')])
+        self.assertEqual(self.mgr.calls, [('end_leftover', 'dw-port1', 4711)])   # the confirmed PID
 
     def test_mode_switch_shows_gen_frame(self):
         self.assertFalse(self.view.gen_frame.winfo_manager())
@@ -600,7 +603,14 @@ class TestView(_Files):
         win = self.view._preview_win
         text = [c for c in win.winfo_children() if c.winfo_class() == 'Text'][0].get('1.0', 'end')
         self.assertIn('KISSPORT 10095', text)
-        win.destroy()
+        self.view._preview()                            # DEV-GUI review: reuse, never a second window
+        self.assertFalse(win.winfo_exists())
+        win2 = self.view._preview_win
+        self.assertEqual(sum(1 for c in self.view.prog_frame.winfo_children()
+                             if c.winfo_class() == 'Toplevel' and c.winfo_exists()), 1)
+        self.view.stop()                                # closing the settings closes the preview
+        self.assertFalse(win2.winfo_exists())
+        self.assertIsNone(self.view._preview_win)
 
     def test_double_click_one_thread(self):
         self.view._refresh()

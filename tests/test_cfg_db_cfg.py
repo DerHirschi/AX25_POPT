@@ -51,6 +51,22 @@ class DbCfgTest(unittest.TestCase):
                          ('04:15', '/media/usb/popt', 7, 0, True))
         self.assertEqual(db_cfg.normalize_db_maint_cfg(None), good)
 
+    def test_conn_hist_keep_days(self):
+        # DB>CONFIG-3: 0 = never delete stays valid; same default and limit as the DB side
+        norm = db_cfg.normalize_db_maint_cfg
+        self.assertEqual(db_cfg.getNew_db_maint_cfg()['conn_hist_keep_days'], 365)
+        # same rule as the DB and the nightly job (CORE>CONFIG-9): clamp above the limit, text as number
+        for value, result in ((0, 0), (36500, 36500), (36501, 36500), (-1, 365), ('30', 30), ('x', 365), (None, 365)):
+            with self.subTest(value=value):
+                self.assertEqual(norm({'conn_hist_keep_days': value})['conn_hist_keep_days'], result)
+        try:
+            from sql_db import db_conn_hist
+        except ImportError:
+            return
+        if hasattr(db_conn_hist, 'CONN_HIST_KEEP_DAYS'):        # DB part (feature/db) merged
+            self.assertEqual(db_conn_hist.CONN_HIST_KEEP_DAYS, 365)
+            self.assertEqual(db_conn_hist.CONN_HIST_KEEP_DAYS_MAX, db_cfg.MAINT_LIMITS['conn_hist_keep_days'][1])
+
     def test_normalize(self):
         cfg = db_cfg.normalize_db_cfg({'backend': ' MySQL ', 'port': '99999', 'name': ' md_db ',
                                        'user': 5, 'password': ' p ', 'future': 1})

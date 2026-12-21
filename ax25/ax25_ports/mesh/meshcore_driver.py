@@ -258,7 +258,8 @@ class MeshCoreDevice:
             try:
                 callback(msg)
             except Exception as ex:
-                logger.error(f'MeshCore: message handler failed: {ex!r}', exc_info=True)
+                log_throttled(logger, logging.ERROR, ('meshcore_handler', id(self)),         # per message (LOGS M4)
+                              f'MeshCore: message handler failed: {type(ex).__name__}', exc_info=True)
 
     def _set_lost(self):
         with self._lost_lock:           # reader and writer may both see the loss: on_lost only once (R20b)

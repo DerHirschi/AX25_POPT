@@ -75,7 +75,9 @@ class TestFTManager(TkCase):
         # the window hands the value to the port thread (request_wait); applied at once here
         obj.request_wait = lambda seconds: setattr(obj, 'param_wait', max(0, int(seconds)))
         var = tk.StringVar(self.tk)
-        win = SimpleNamespace(_tx_wait_var=var, _selected_row=lambda: {'ft': obj})
+        # rows hold plain values (R22c NIT-1): the window looks the transfer up for the command
+        win = SimpleNamespace(_tx_wait_var=var, _selected_row=lambda: {'key': id(obj), 'wait': obj.param_wait},
+                              _selected_ft=lambda: obj)
         var.set('20')
         FileTransferManager._tx_wait_combox_cmd(win)
         self.assertEqual(obj.param_wait, 20)

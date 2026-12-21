@@ -39,7 +39,7 @@ Foreign instance (review R3): if PoPT crashed or was killed, a Dire Wolf it had
 started keeps running. At the next start it is found on its port and used as
 'foreign' - PoPT never ends it. snapshot()['note'] says so. (Later: PID file.)
 
-No Tk dependency, stdlib only (Python >= 3.8).
+No Tk dependency; stdlib plus core.statistics.hourly (Tk-free, stdlib only) (Python >= 3.8).
 """
 import math
 import os
@@ -52,6 +52,7 @@ from collections import deque
 from typing import Callable, Dict, List, Optional
 
 from cfg.logger_config import logger
+from core.statistics.hourly import HourlyCounters
 
 STATE_STOPPED  = 'stopped'
 STATE_STARTING = 'starting'
@@ -701,6 +702,12 @@ class ExtProcessManager:
         self._state_listeners = []
         self._supervisor = None
         self._supervisor_stop = threading.Event()
+        # statistics window (DEV-Statistik, core/statistics/extproc_provider.py): per hour, 48 h, memory.
+        # start/restart/crash/fail:<name> from the state changes, up_s:<name> from tick()
+        self.stat_hourly = HourlyCounters()
+        self._stat_lock  = threading.Lock()     # own lock: _emit_state may run under an instance lock
+        self._stat_prev  = {}                   # name -> last state seen
+        self._stat_tick  = None                 # clock() of the last runtime count
 
     # == Instances
     def add_instance(self, spec: ExtProcessSpec) -> ExtProcessInstance:
@@ -756,14 +763,18 @@ class ExtProcessManager:
             inst.set_leftover_pid(found.get(name))
         return dict(found)
 
-    def end_leftover(self, name: str) -> str:
+    def end_leftover(self, name: str, pid: int) -> str:
         """ Local GUI only, never remote (KOORDINATION): SIGTERM to the leftover program of
-            instance <name> after checking PID, start time and program name again.
+            instance <name>. <pid> is the PID the sysop confirmed in the dialog; it must still be
+            the leftover of <name>, then PID, start time and program name are checked again.
             Returns 'ended', 'none' (no leftover), 'changed' or 'error'. """
         inst = self.get_instance(name)
-        pid = inst.leftover_pid() if inst is not None else None
-        if pid is None or self._pids is None:
+        current = inst.leftover_pid() if inst is not None else None
+        if current is None or self._pids is None:
             return 'none'
+        if current != pid:
+            logger.warning(f"ExtProc {name}: leftover PID {pid} not ended - leftover is now PID {current}")
+            return 'changed'
         try:
             res = self._pids.end_leftover(name, pid)
         except Exception as ex:
@@ -849,6 +860,39 @@ class ExtProcessManager:
                 inst.tick()
             except Exception as ex:
                 logger.error(f"ExtProc {inst.name}: tick: {ex}")
+        self._stat_runtime()
+
+    # == Statistics (never raise)
+    def _stat_state(self, name: str, state: str):
+        with self._stat_lock:
+            prev = self._stat_prev.get(name)
+            self._stat_prev[name] = state
+        key = None
+        if state == STATE_STARTING:
+            key = 'restart' if prev == STATE_CRASHED else 'start'
+        elif state in (STATE_CRASHED, STATE_GIVEN_UP) and prev in (STATE_STARTING, STATE_RUNNING):
+            key = 'crash'
+        elif state == STATE_FAILED:
+            key = 'fail'
+        if key is not None:
+            try:
+                self.stat_hourly.add(f'{key}:{name}')
+            except Exception:
+                pass
+
+    def _stat_runtime(self):
+        now = self._clock()
+        with self._stat_lock:
+            last, self._stat_tick = self._stat_tick, now
+        if last is None or now <= last:
+            return
+        dt = min(now - last, 60.0)              # supervisor stalled: do not count the gap
+        for inst in self._all():
+            try:
+                if inst.state in (STATE_STARTING, STATE_RUNNING) and inst.is_own():
+                    self.stat_hourly.add(f'up_s:{inst.name}', dt)
+            except Exception:
+                pass
 
     def start_supervisor(self, interval: float = SUPERVISOR_POLL):
         with self._lock:
@@ -933,6 +977,7 @@ class ExtProcessManager:
                 logger.error(f"ExtProc: log listener: {ex}")
 
     def _emit_state(self, name: str, state: str):
+        self._stat_state(name, state)
         with self._lock:
             listeners = list(self._state_listeners)
         for cb in listeners:

@@ -72,6 +72,8 @@ class Peer:
         self.constatus = bool(cfg.get('constatus', True))  # THENETMOD: N- link only on demand
         self.no_export_via = frozenset(norm_call(c) for c in cfg.get('no_export_via', []) or [])
         self.no_transit_with = frozenset(norm_call(c) for c in cfg.get('no_transit_with', []) or [])
+        self.export_self_only = bool(cfg.get('export_self_only', False))
+        self.transit_self_only = bool(cfg.get('transit_self_only', False))
         # runtime
         self.typ = self.soll_typ if self.soll_typ not in (0, 1) else NETROM   # INP/TNN are detected
         self.routes: dict[str, RouteEntry] = {}
@@ -136,12 +138,16 @@ class Peer:
     def num_routes(self) -> int:
         return sum(1 for r in self.routes.values() if r.quality)
 
-    def export_blocked(self, best) -> bool:
+    def export_blocked(self, best, node_call: str = '') -> bool:
         """PoPT export filter: a node whose best route runs over `best` is not announced on this
         link (config no_export_via). An auto link with lock_export_all gets nothing learned from
-        other links, and what it reports is announced on no other link."""
+        other links, and what it reports is announced on no other link. A link with
+        export_self_only (`best`) has only its own node announced on other links."""
         if best is None or best is self:
             return False
+        if getattr(best, 'export_self_only', False) and node_call != best.call \
+                and not (self.internal or getattr(best, 'internal', False)):
+            return True     # PoPT-own stations (internal links) are part of the own node
         if (self.lock_export_all or getattr(best, 'lock_export_all', False)) \
                 and not (self.internal or getattr(best, 'internal', False)):
             return True     # PoPT-own stations (internal links) are part of the own node
@@ -182,6 +188,7 @@ class Peer:
             stats=dict(self.stats), last_error=self.last_error,
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),
             no_export_via=sorted(self.no_export_via), no_transit_with=sorted(self.no_transit_with),
+            export_self_only=self.export_self_only, transit_self_only=self.transit_self_only,
             auto=self.auto, auto_km=self.auto_km, auto_source=self.auto_source,
             lock_export_all=self.lock_export_all, lock_transit_all=self.lock_transit_all,
         )

@@ -42,6 +42,7 @@ class Circuit:
         self.uplink_via = []        # upnodv
         self.window = 0
         self.session = None
+        self.attach_pending = False  # PoPT: incoming, session built in the core thread (engine)
         self.created = time.time()
         self.tx_in = deque()        # user data from other threads
         self.disc_wanted = False
@@ -472,6 +473,7 @@ class NetRomL4:
         self._new_state(cir, DISCONNECTED)
         cir.clear()
         cir.port_ok = None
+        cir.attach_pending = False
         cir.tx_in.clear()
         session, cir.session = cir.session, None
         return session

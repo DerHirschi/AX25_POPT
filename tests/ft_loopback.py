@@ -286,6 +286,7 @@ def ft_env(dl_dir: str, **cfg):
                 yield raw
             finally:
                 import shutil
+                ft_history.flush()          # written by a background thread: done before the folder goes
                 shutil.rmtree(hist_dir, ignore_errors=True)
 
     return env()

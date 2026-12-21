@@ -53,6 +53,8 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         self.partner_rows = None
         # callable() -> (ok, text): /restart of a sysop (LocalConverse.restart_links); None: no links
         self.restart_hook = None
+        # facade: set_hostname(name) -> (ok, reason) for the sysop's /hostname (stores the setting)
+        self.hostname_hook = None
         # callable(peer, host): a partner without a fixed host name announced this one (LocalConverse
         # stores it). Called under the engine lock: it must only record (lock order engine -> facade)
         self.host_learned = None
