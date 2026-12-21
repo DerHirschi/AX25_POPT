@@ -217,18 +217,47 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.tab._vars['sys']['host'].set('0.0.0.0')                  # typing keeps the note
         self.assertIn('W4', self.tab._start_labels['sys'].cget('text'))
 
-    def test_save_applies_and_shows_state(self):
+    def pump(self, until, timeout=3.0):
+        import time
+        end = time.monotonic() + timeout
+        while not until() and time.monotonic() < end:
+            self.root.update()
+            time.sleep(0.02)
+
+    def test_save_applies_in_worker_and_shows_state(self):
+        import threading
         self.tab._vars['bbs']['enabled'].set(True)
-        with patch('web.service.apply_web', return_value={'bbs': {'running': True, 'address': ['127.0.0.1', 10093]},
-                                                          'sys': {'running': False, 'problem': 'off'}}) as apply:
-            self.assertTrue(self.tab.save_config())
-        apply.assert_called_once()
+        release, threads = threading.Event(), []
+
+        def slow_apply():
+            threads.append(threading.current_thread())
+            release.wait(2)
+            return {'bbs': {'running': True, 'address': ['127.0.0.1', 10093]}, 'sys': {'running': False, 'problem': 'off'}}
+        with patch('web.service.apply_web', side_effect=slow_apply):
+            self.assertTrue(self.tab.save_config())                   # returns while apply still runs
+            self.assertNotIn('10093', self.tab._run_labels['bbs'].cget('text'))
+            release.set()
+            self.pump(lambda: '10093' in self.tab._run_labels['bbs'].cget('text'))
+        self.assertIsNot(threads[0], threading.main_thread())
         self.assertIn('127.0.0.1:10093', self.tab._run_labels['bbs'].cget('text'))
         self.assertEqual(self.tab._run_labels['sys'].cget('text'), '')
+
+    def test_older_apply_result_dropped(self):
+        results = iter([{'bbs': {'running': True, 'address': ['127.0.0.1', 10093]}},
+                        {'bbs': {'running': False, 'problem': 'bind: in use'}}])
+        self.tab._vars['bbs']['enabled'].set(True)
+        with patch('web.service.apply_web', side_effect=lambda: next(results)):
+            self.tab.save_config()
+            self.tab._vars['bbs']['max_conn'].set('20')
+            self.tab.save_config()
+            self.pump(lambda: 'bind' in self.tab._run_labels['bbs'].cget('text'))
+            self.root.update()
+        self.assertIn('bind: in use', self.tab._run_labels['bbs'].cget('text'))
 
     def test_save_without_running_web_says_so(self):
         self.tab._vars['bbs']['enabled'].set(True)
         self.assertTrue(self.tab.save_config())                     # no web service in the tests
+        self.pump(lambda: self.tab._run_labels['bbs'].cget('text'))
         self.assertTrue(self.tab._run_labels['bbs'].cget('text'))
 
     def test_plain_in_network_warns_on_save_once(self):

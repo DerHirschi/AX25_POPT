@@ -131,11 +131,8 @@ class CliCmdAprsChat(CliModulBase):
         aprs_ais = self._popt_handler.get_aprs_ais()
         my_call  = self._to_call_str.split('-')[0]
         if aprs_ais and hasattr(aprs_ais, 'aprs_sms'):
-            aprs_ais.aprs_sms.aprs_msg_pool['message'] = [
-                m for m in aprs_ais.aprs_sms.aprs_msg_pool['message']
-                if m.get('addresse') != my_call and
-                   m.get('from') != my_call
-            ]
+            # review M1 S2: under the pool lock of the core (a message arriving meanwhile is not lost)
+            aprs_ais.aprs_sms.del_pn_msgs_of(my_call)
             return "\r" + self._getTabStr_CLI('aprs_clear_done') + "\r\r"
 
         return "\r" + self._getTabStr_CLI('cli_error') + "\r\r"

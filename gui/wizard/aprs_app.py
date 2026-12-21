@@ -1,0 +1,65 @@
+"""
+APRS wizard window (DEV-Wizard W4): 'Settings > APRS assistant ...' in the main window.
+
+Builds the run from POPT_CFG (APRS config, I-Gate config, ports, stations, own locator) and shows it in a
+WizardWindow over the main window. Finish calls core.wizard.aprs_wizard.apply with the running APRS station
+(popt_handler.get_aprs_ais()), which saves its runtime first and reloads afterwards (like the APRS settings
+window). APRS beacon and I-Gate only go on when ticked in the preview (radio rule).
+Only one APRS wizard at a time.
+"""
+from cfg.logger_config import logger
+from cfg.popt_config import POPT_CFG
+from core.wizard import aprs_wizard
+from core.wizard.model import WizardRun
+from gui.wizard.tk_wizard import WizardWindow
+
+_OPEN = {}
+
+
+def aprs_station(main_gui):
+    """ The running APRS station (ax25aprs), None without one (then the settings work at the next start). """
+    try:
+        return main_gui.get_PH_mainGUI().get_aprs_ais()
+    except Exception:
+        return None
+
+
+def _aprs_settings_open_fnc(main_gui):
+    """ fnc() -> True while the APRS settings window is open (its 'save' rewrites the APRS config). """
+    manager = getattr(main_gui, 'toplevel_manager', None)
+
+    def is_open():
+        win = (getattr(manager, '_settings_wins', None) or {}).get('aprs_sett')
+        try:
+            return bool(win is not None and win.winfo_exists())
+        except Exception:
+            return False
+    return is_open
+
+
+def open_aprs_wizard(main_gui):
+    """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_PH_mainGUI). """
+    win = _OPEN.get('win')
+    if win is not None and not win._closed:
+        try:
+            win.win.lift()
+            win.win.focus_force()
+        except Exception:
+            pass
+        return win
+    lang = POPT_CFG.get_guiCFG_language()
+    wizard = aprs_wizard.build(POPT_CFG.get_CFG_aprs_ais(), POPT_CFG.get_CFG_aprs_igate(),
+                               POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFG_keys(),
+                               POPT_CFG.get_guiCFG_locator(), settings_open=_aprs_settings_open_fnc(main_gui))
+    run = WizardRun(wizard, ctx={'ais': aprs_station(main_gui)})
+
+    def on_close(_run):
+        _OPEN.pop('win', None)
+
+    try:
+        win = WizardWindow(run, master=main_gui.main_win, lang_key='', lang=lang, on_close=on_close)
+    except Exception as ex:
+        logger.error(f'APRS wizard: window failed: {ex!r}', exc_info=True)
+        return None
+    _OPEN['win'] = win
+    return win

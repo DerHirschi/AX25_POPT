@@ -5,7 +5,7 @@ from tkinter import ttk
 from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from cli.cli_const import CLI_DEF_CMD_ALL
+from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
 from fnc.str_fnc import get_strTab
 from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
 from prp.prp_const import PRP_FNC_TAB
@@ -30,7 +30,9 @@ class GUI_PRP_Rights(ttk.Frame):
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
 
         self._functions_tab = dict(PRP_FNC_TAB)  # Kopie machen!
-        self._functions     = sorted(list(set(CLI_DEF_CMD_ALL + list(PRP_FNC_TAB.keys()))))
+        self._functions_tab.update(CLI_FUNCTION_RIGHTS)
+        self._functions     = sorted(list(set(CLI_DEF_CMD_ALL + list(PRP_FNC_TAB.keys())))) + list(CLI_FUNCTION_RIGHTS)
+        self._hidden_custom = {}    # entries of the custom rights without a check box: kept on saving
 
         # Vordefinierte Levels aus Config
         self._levels = list(POPT_CFG.right_level_tab.keys())
@@ -252,12 +254,20 @@ class GUI_PRP_Rights(ttk.Frame):
 
     def _apply_level(self, event=None):
         """Wendet vordefiniertes Level auf Checkboxes an"""
+        self._hidden_custom = {}        # a level chosen: nothing of the former custom rights is kept
         level = self._level_var.get()
         if not level or level not in POPT_CFG.right_level_tab:
             return
 
         level_rights = POPT_CFG.right_level_tab[level]
         self._set_cmd_vars(level_rights)
+
+    def _keep_hidden(self, rights) -> None:
+        """ Custom rights of the entry: remember what has no check box (commands of other modules), so
+        saving keeps it. 'all' is shown as all boxes and stored as such (as before). """
+        rights = rights if isinstance(rights, dict) else {}
+        self._hidden_custom = {key: [f for f in rights.get(key, []) if f not in self._vars_wo and f != 'all']
+                               for key in ('no_login', 'with_login')}
 
     def _set_cmd_vars(self, rights: dict):
         # Custom-Rechte
@@ -299,8 +309,10 @@ class GUI_PRP_Rights(ttk.Frame):
         # Rechte aus DB laden (als dict mit 'no_login' / 'with_login')
         self._shown_inherited = None        # R17b U-S1: what was shown for an entry without own rights
         prp_rights = getattr(self._current_entry, 'rights', None)
+        self._keep_hidden(None)
         if isinstance(prp_rights, dict) and 'no_login' in prp_rights:
             # Custom-Rechte
+            self._keep_hidden(prp_rights)
             self._set_cmd_vars(prp_rights)
             self._level_var.set("Custom")
         elif prp_rights:
@@ -312,6 +324,7 @@ class GUI_PRP_Rights(ttk.Frame):
             from UserDB.rights_manager import inherited_rights
             level, custom = inherited_rights(USER_DB, self._current_entry.call_str)
             if custom is not None:
+                self._keep_hidden(custom)
                 self._set_cmd_vars(custom)
                 self._level_var.set("Custom")
                 self._shown_inherited = self._collect_custom()
@@ -331,8 +344,10 @@ class GUI_PRP_Rights(ttk.Frame):
     def _collect_custom(self) -> dict:
         from UserDB.rights_manager import CUSTOM_CLI_RIGHTS
         return {
-            'no_login':   sorted({func for func, var in self._vars_wo.items() if var[0].get()}),
-            'with_login': sorted({func for func, var in self._vars_w.items() if var[0].get()}),
+            'no_login':   sorted({func for func, var in self._vars_wo.items() if var[0].get()}
+                                 | set(self._hidden_custom.get('no_login', []))),
+            'with_login': sorted({func for func, var in self._vars_w.items() if var[0].get()}
+                                 | set(self._hidden_custom.get('with_login', []))),
             # chosen by the sysop: the routing commands are not merged in again
             'cli_rights': CUSTOM_CLI_RIGHTS,
         }

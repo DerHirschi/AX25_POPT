@@ -241,18 +241,18 @@ class TestManagerUse(unittest.TestCase):
         reg = Reg()
         mgr = self._mgr(reg)
         mgr.add_instance(_spec(ready_port=10093))
-        self.assertEqual(mgr.end_leftover('dw1'), 'none')       # not foreign yet
+        self.assertEqual(mgr.end_leftover('dw1', 4711), 'none')       # not foreign yet
         mgr.load_leftovers()
         self.probe.up = True
         mgr.start('dw1')
-        self.assertEqual(mgr.end_leftover('dw1'), 'ended')
+        self.assertEqual(mgr.end_leftover('dw1', 4711), 'ended')
         self.assertEqual(reg.ended, [('dw1', 4711)])
         snap = mgr.snapshot()[0]
         self.assertEqual(snap['state'], m.STATE_STOPPED)
         self.assertIsNone(snap['leftover_pid'])
         self.assertIn('ended by the sysop', mgr.get_log('dw1')[-1])
-        self.assertEqual(mgr.end_leftover('dw1'), 'none')
-        self.assertEqual(mgr.end_leftover('nope'), 'none')
+        self.assertEqual(mgr.end_leftover('dw1', 4711), 'none')
+        self.assertEqual(mgr.end_leftover('nope', 4711), 'none')
 
     def test_end_leftover_changed_keeps_state(self):
         class Reg(_MemRegistry):
@@ -263,15 +263,29 @@ class TestManagerUse(unittest.TestCase):
         mgr.load_leftovers()
         self.probe.up = True
         mgr.start('dw1')
-        self.assertEqual(mgr.end_leftover('dw1'), 'changed')
+        self.assertEqual(mgr.end_leftover('dw1', 4711), 'changed')
         self.assertEqual(mgr.snapshot()[0]['state'], m.STATE_FOREIGN)
+
+    def test_end_leftover_other_pid_refused(self):
+        """ KOORDINATION R21c: the PID confirmed in the dialog must still be the leftover """
+        class Reg(_MemRegistry):
+            def end_leftover(self, name, pid):
+                raise AssertionError('must not be called')
+        mgr = self._mgr(Reg({'dw1': 4711}))
+        mgr.add_instance(_spec(ready_port=10093))
+        mgr.load_leftovers()
+        self.probe.up = True
+        mgr.start('dw1')
+        self.assertEqual(mgr.end_leftover('dw1', 4712), 'changed')
+        self.assertEqual(mgr.snapshot()[0]['state'], m.STATE_FOREIGN)
+        self.assertEqual(mgr.snapshot()[0]['leftover_pid'], 4711)
 
     def test_plain_foreign_never_ended(self):
         mgr = self._mgr(_MemRegistry())
         mgr.add_instance(_spec(ready_port=10093))
         self.probe.up = True
         mgr.start('dw1')
-        self.assertEqual(mgr.end_leftover('dw1'), 'none')
+        self.assertEqual(mgr.end_leftover('dw1', 4711), 'none')
 
     def test_not_reachable_remotely(self):
         from core.ext_process.remote import ACTIONS, ExtProcessRemote

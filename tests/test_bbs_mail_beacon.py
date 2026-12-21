@@ -64,8 +64,78 @@ class TestFrames(unittest.TestCase):
         self.assertEqual([len(f) for f in mb.split_frames('x' * 10, 5000)], [10])    # max 256
         self.assertEqual(mb.split_frames('x' * 40, 10)[0], b'x' * 30)               # min 30
 
-    def test_ascii(self):
-        self.assertEqual(mb.split_frames('Müller', 128), [b'M?ller'])
+    def test_latin1_like_fbb_bytes(self):
+        """ Review R17b NIT: FBB sends the bytes of the file; Latin-1 keeps umlauts, other chars -> '?'. """
+        self.assertEqual(mb.split_frames('Müller', 128), [b'M\xfcller'])
+        self.assertEqual(mb.split_frames('MD1 \u20ac', 128), [b'MD1 ?'])
+        self.assertEqual(mb.split_frames('Müller', 128, encoding='ascii'), [b'M?ller'])
+
+
+class TestReviewNits(unittest.TestCase):
+    def test_min_interval(self):
+        self.assertEqual(mb.parse_beacon_file('%0\nText\n')['interval'], mb.MIN_INTERVAL_MIN)
+        self.assertEqual(mb.parse_beacon_file('%1\nText\n')['interval'], mb.MIN_INTERVAL_MIN)
+        self.assertEqual(mb.parse_beacon_file('%30\nText\n')['interval'], 30)
+
+    def test_path_after_text_gives_mail_plus_path(self):
+        res = mb.parse_beacon_file('Text\n! MAILS v MD9DIG\n')
+        self.assertEqual(res['paths'], [('MAIL', []), ('MAILS', ['MD9DIG'])])
+        res = mb.parse_beacon_file('! MAILS\nText\n')
+        self.assertEqual(res['paths'], [('MAILS', [])])
+
+    def test_percent_variables(self):
+        vals = {'%O': 'MD2SYS', '%R': 'MD1BBS.#TST.DEU.EU'}
+        self.assertEqual(mb.render('100%% %O %R %M', vals), '100% MD2SYS MD1BBS.#TST.DEU.EU %M')
+        self.assertEqual(mb.render('%O', {}), '%O')                   # not known: stays
+
+
+class TestCallsFromRows(unittest.TestCase):
+    NOW = __import__('datetime').datetime(2026, 12, 21, 12, 0, 0)
+
+    def row(self, bid, to_call, to_bbs='MD1BBS.#TST.DEU.EU', new=1, flag='IN'):
+        return (1, bid, 'MD5ABC', 'MD5BBS', to_call, to_bbs, 'Subj', '261221/1100', new, flag)
+
+    def test_rules_like_fbb_ins_iliste(self):
+        rows = [self.row('B1', 'MD3USR'), self.row('B2', 'md4usr-2', to_bbs=''),
+                self.row('B3', 'MD6USR', new=0),                          # read
+                self.row('B4', 'MD7USR', flag='H'),                       # held
+                self.row('B5', 'WP'),                                     # WP
+                self.row('B6', 'MD8USR', to_bbs='MD9BBS.#X.DEU.EU'),      # for another BBS
+                self.row('B7', 'MD2OLD'),                                 # too old
+                self.row('B8', 'MD3USR')]                                 # second mail: once
+        rx = {'B7': '2026-12-10 08:00:00', 'B1': '2026-12-21 11:00:00'}
+        self.assertEqual(mb.beacon_calls_from_rows(rows, rx, 'MD1BBS', 7, now=self.NOW),
+                         ['MD3USR', 'MD4USR'])
+
+    def test_bad_rows_skipped(self):
+        self.assertEqual(mb.beacon_calls_from_rows([None, (1, 2)], {}, 'MD1BBS', now=self.NOW), [])
+
+
+class TestSendTimerAndWatch(unittest.TestCase):
+    def test_send_timer(self):
+        t = mb.SendTimer()
+        self.assertFalse(t.due(1, 30, 0))                 # first one an interval after start
+        self.assertFalse(t.due(1, 30, 30 * 60 - 1))
+        self.assertTrue(t.due(1, 30, 30 * 60))
+        self.assertFalse(t.due(1, 30, 30 * 60 + 5))
+        self.assertFalse(t.due(2, 1, 0))
+        self.assertFalse(t.due(2, 1, 5 * 60))             # 1 min -> at least MIN_INTERVAL_MIN
+        self.assertTrue(t.due(2, 1, mb.MIN_INTERVAL_MIN * 60))
+        t.forget([1])
+        self.assertFalse(t.due(2, 30, 10 ** 6))           # port 2 forgotten: starts again
+
+    def test_watch_once_until_gone(self):
+        w = mb.BeaconWatch()
+        own = ['MD3USR-2', 'MD4USR']
+        self.assertEqual(w.on_beacon('MD1BBS', ['MD3USR', 'MD9XYZ'], own), ['MD3USR'])
+        self.assertEqual(w.on_beacon('MD1BBS', ['MD3USR'], own), [])                 # once
+        self.assertEqual(w.on_beacon('MD2BBS', ['MD3USR'], own), ['MD3USR'])         # other BBS
+        self.assertEqual(w.on_beacon('MD1BBS', [], own), [])                         # gone
+        self.assertEqual(w.on_beacon('MD1BBS', ['MD3USR', 'MD4USR'], own), ['MD3USR', 'MD4USR'])
+
+    def test_has_call_list(self):
+        self.assertTrue(mb.has_call_list('Messages for None'))
+        self.assertFalse(mb.has_call_list(' MD3USR MD4USR'))
 
 
 class TestBuild(unittest.TestCase):

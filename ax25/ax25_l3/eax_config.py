@@ -11,6 +11,8 @@ parm_eax_mode:
     'try'    we call with SABME, falling back to SABM (DM, FRMR, no answer)
     'only'   we call with SABME only
 Incoming SABM is accepted in every mode. Integers 0..3 (first draft) are read as the four modes.
+On a DAMA master port (dama_master_wanted) the mode is always 'off': on a modulo-128 link the encoder clears
+both reserved bits ('00'), which no decoder reads as DAMA, so slaves would miss the polls (DEV-AX25 review P11b).
 """
 EAX_MODES = ('off', 'accept', 'try', 'only')
 EAX_MODE_DEFAULT = 'accept'
@@ -82,6 +84,14 @@ def xid_refused_set(call: str, now: float):
         _xid_refused.pop(next(iter(_xid_refused)))
 
 
+def dama_master_wanted(port_cfg) -> bool:
+    """ The port runs as DAMA master (P11b): parm_dama_master True and no DAMA slave mode (the slave wins).
+        One rule for the master hook and for the EAX mode. """
+    if not isinstance(port_cfg, dict) or port_cfg.get('parm_dama_master', False) is not True:
+        return False
+    return str(port_cfg.get('parm_dama_slave_mode', 'off')).strip().lower() == 'off'
+
+
 def getNew_eax_cfg() -> dict:
     cfg = dict(parm_eax_mode=EAX_MODE_DEFAULT)
     cfg.update({key: spec[0] for key, spec in EAX_LIMITS.items()})
@@ -127,4 +137,6 @@ def normalize_eax_cfg(port_cfg) -> dict:
     for key, default in EAX_BOOLS.items():
         value = port_cfg.get(key, default)
         result[key] = value if isinstance(value, bool) else default
+    if dama_master_wanted(port_cfg):
+        result['parm_eax_mode'] = 'off'
     return result

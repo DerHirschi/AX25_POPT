@@ -4,6 +4,7 @@ from tkinter import ttk
 
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe
 from ax25aprs.aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID
+from ax25aprs.aprs_msg_store import msg_default_path
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_port_ids
@@ -145,7 +146,8 @@ class NewMessageWindow(tk.Toplevel):
                 # to_call = APRS_SW_ID
                 tmp = add_str.split(' ')
                 to_call = tmp[0]
-                path = tmp[1:]
+                # PRIO 32 Q3: without a typed path our default path of the port
+                path = [p for p in tmp[1:] if p] or msg_default_path(port_id)
                 aprs_str = f"{from_call}>{APRS_SW_ID}"
                 for el in path:
                     aprs_str += f",{el}"

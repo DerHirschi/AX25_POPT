@@ -42,6 +42,14 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'Beacon wizard: {ex!r}', exc_info=True)
 
+    def _open_aprs_wizard(self):
+        """ Settings > APRS assistant (DEV-Wizard W4); imported late like the port wizard. """
+        try:
+            from gui.wizard.aprs_app import open_aprs_wizard
+            open_aprs_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'APRS wizard: {ex!r}', exc_info=True)
+
     def _open_netrom_wizard(self):
         """ Settings > NET/ROM link assistant (DEV-Wizard W6); imported late like the port wizard. """
         try:
@@ -194,6 +202,9 @@ class GuiUtilities:
                                  underline=0)
         MenuSettings.add_command(label=self._getTabStr('wz_bw_menu'),
                                  command=self._open_beacon_wizard,
+                                 underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_aw_menu'),
+                                 command=self._open_aprs_wizard,
                                  underline=0)
         MenuSettings.add_command(label=self._getTabStr('wz_nl_menu'),
                                  command=self._open_netrom_wizard,
@@ -414,6 +425,8 @@ class GuiUtilities:
         self._main_win.bind('<Control-x>',      lambda event: self._cut_select())
         # self.main_win.bind('<Control-v>',     lambda event: self.clipboard_past())
         self._main_win.bind('<Control-a>',      lambda event: self._select_all())
+        # GUI-92: the other fields select their own text (guiCL_text_menu); the input keeps its own select-all
+        self._inp_txt.bind('<Control-a>',       lambda event: (self._select_all(), 'break')[1])
         self._main_win.bind('<Control-plus>',   lambda event: self._increase_textsize())
         self._main_win.bind('<Control-minus>',  lambda event: self._decrease_textsize())
         # self.main_win.bind('<Control-Right>', lambda event: self._text_win_bigger())

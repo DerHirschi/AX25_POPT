@@ -142,6 +142,26 @@ def _service(core, name):
         return None
 
 
+def live_section(core, top_key: str, cfg):
+    """ -> the section as the running program has it, for reading and as the base of a change.
+    MULTICAST>PRP-1: the MCast server keeps its own copy (B9) and writes it back only on exit or when
+    saved in the MCast tab. A change based on POPT_CFG's copy, followed by the hook (reinit_mcast_cfgs
+    reloads from POPT_CFG), dropped every member, channel move and address set since then. """
+    if top_key == 'mcast_cfg':
+        server = _service(core, 'get_mcast_server')
+        get = getattr(server, 'get_mcast_cfgs', None) if server is not None else None
+        if callable(get):
+            try:
+                live = get()
+            except Exception as e:      # never block the remote admin: fall back to the stored copy
+                logger.warning(f"PRP-Admin: MCast server state not readable ({type(e).__name__}), "
+                               f"using the stored config")
+            else:
+                if isinstance(live, dict):
+                    return live
+    return cfg.get_CFG_by_key(top_key)
+
+
 def _call_hook(name, fnc, in_thread=False):
     """ -> True if started/ran without error """
     if in_thread:
@@ -236,7 +256,7 @@ def apply_section(core, top_key: str, cfg):
         'aprs_igate':   ('aprs', lambda: _service(core, 'get_aprs_ais').reinit(), True, 'get_aprs_ais'),
         'bbs_main':     ('bbs', lambda: _service(core, 'get_bbs').set_pms_cfg(), False, 'get_bbs'),
         'converse':     ('converse', lambda: _service(core, 'get_loConverse').reload_cfg(), False, 'get_loConverse'),
-        'gpio_cfg':     ('gpio', lambda: _service(core, 'get_GPIO').reinit_gpio(), False, 'get_GPIO'),
+        # gpio_cfg: local only (cfg/schema LOCAL_ONLY_SECTIONS, SECURITY-58 L3), no remote hook
         'mcast_cfg':    ('mcast', lambda: _service(core, 'get_mcast_server').reinit_mcast_cfgs(), False,
                          'get_mcast_server'),
         'mh_cfg':       ('mh', lambda: None, False, 'get_MH'),     # taken over in check_section

@@ -10,10 +10,11 @@ from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
 from ax25aprs.aprs_mon_stats import APRSmonStats
+from ax25aprs.aprs_telemetry import TelemetryStore, parse_report
 from cfg.constant import APRS_MAX_BUFFER
 from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT, \
     APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
-from .aprs_runtime import purge_runtime
+from .aprs_runtime import get_runtime, purge_runtime, put_if_changed
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import locator_distance, coordinates_to_locator
 from .aprs_digi import APRSDigiPeater
@@ -55,6 +56,9 @@ class APRSmain(object):
         self.mon_stats          = APRSmonStats()
         self._digi.decisions.listener   = lambda code: self.mon_stats.add_decision('digi', code)
         self._i_gate.decisions.listener = lambda code: self.mon_stats.add_decision('igate', code)
+        """ Telemetry (PRIO 37): receive only, reports in memory, definitions in the runtime store """
+        self.telemetry          = TelemetryStore()
+        self.telemetry.load_defs(get_runtime('aprs_telem_defs', {}) or {})
         """ Counters / state for status displays (aprs_state) """
         self._rx_count          = RateCounter(max_window=60, bucket=5)
         self._tx_count          = RateCounter(max_window=60, bucket=5)
@@ -86,7 +90,7 @@ class APRSmain(object):
         now = time.time() if now is None else now
         if now >= self._runtime_sync_timer:
             self._runtime_sync_timer = now + APRS_RUNTIME_SYNC_INTERVAL
-            for fnc in (self._aprs_tracer.save_runtime, self.aprs_sms.save_runtime):
+            for fnc in (self._aprs_tracer.save_runtime, self.aprs_sms.save_runtime, self._save_telem_runtime):
                 try:
                     fnc()
                 except Exception as ex:     # never stop the core tasker
@@ -98,13 +102,17 @@ class APRSmain(object):
             except Exception as ex:
                 logger.exception(f"APRS: retention failed: {ex}")
 
+    def _save_telem_runtime(self):
+        return put_if_changed(aprs_telem_defs=self.telemetry.defs_snapshot())
+
     def save_conf_to_file(self):
         """ On close: each part on its own, so one error does not stop the others
         nor the close path in core/popt_core._close_aprs_ais (review S5) """
         logger.info("Save APRS Conf")
         for name, fnc in (('node tab', self._aprs_node_tab.aprs_node_tab_save),
                           ('tracer', self._aprs_tracer.save_param),
-                          ('messages', self.aprs_sms.aprs_sms_save)):
+                          ('messages', self.aprs_sms.aprs_sms_save),
+                          ('telemetry', self._save_telem_runtime)):
             try:
                 fnc()
             except Exception as ex:
@@ -114,6 +122,7 @@ class APRSmain(object):
     def reinit(self):
         self._port_handler.reinit_aprs_beacon_task()
         self._beacons_count_time = 0.0
+        self.telemetry.set_limits()
         ais_cfg          = POPT_CFG.get_CFG_aprs_ais()
         self.ais_loc     = ais_cfg.get('ais_loc', '')
         if not self.ais_loc:
@@ -389,6 +398,8 @@ class APRSmain(object):
 
         # Node Tab
         self._aprs_node_tab.node_tab_process_rx(aprs_pack)
+        # Telemetry (receive only)
+        self._telemetry_rx(aprs_pack)
         # APRS PN/BULLETIN MSG
         if self.aprs_sms.aprs_sms_rx(aprs_pack=aprs_pack):
             return True
@@ -399,6 +410,17 @@ class APRSmain(object):
         elif self._tracer_msg_rx(aprs_pack):
             return True
         return False
+
+    def _telemetry_rx(self, aprs_pack):
+        """ T# report -> store of the sending station; PARM/UNIT/EQNS/BITS -> definition of the addressee """
+        fmt = aprs_pack.get('format', '')
+        if fmt == 'telemetry':
+            report = parse_report(aprs_pack.get('telemetry_raw', ''))
+            if report is not None:
+                source = 'IS' if aprs_pack.get('port_id', '') == APRS_INET_PORT_ID else 'RF'
+                self.telemetry.add_report(aprs_pack.get('from', ''), report, aprs_pack.get('port_id', ''), source)
+        elif fmt == 'telemetry-message':
+            self.telemetry.add_definition(aprs_pack.get('addresse', ''), aprs_pack)
 
     ################################
     # TX

@@ -88,17 +88,14 @@ Dateien
 3. Hülle (codec.py)
 ══════════════════════════════════════════════════════════════════════════
 
-  Byte 0   0xF5 (Magic; in UTF-8 nie gültig → Handy-Chat wird nie als AX.25 gelesen)
-  Byte 1   Version (oberes Nibble, 1) | Typ (unteres Nibble)
-           1 = AX.25-Frame; 2..4 reserviert (Datagramm, ACK, Fragment – Phase 3)
-  Byte 2.. AX.25-Frame (Adressen, Control, PID, Info) ohne FCS
+  Das Format auf der Luft (Umschlag 0xF5, Version/Typ, Träger Meshtastic
+  PRIVATE_APP/TEXT_MESSAGE_APP und MeshCore-Datagramm 0xFF50, MTU, Grenzen,
+  Empfangsregeln, Versionserkennung, Beispiel) beschreibt jetzt die
+  Protokoll-Spezifikation doc/protokolle/mesh_envelope.md (englisch, PRIO 41).
+  Eine Änderung am Format braucht dort einen neuen Eintrag unter „Versions“.
 
-  Höchstens 233 Byte je Meshtastic-Paket → Info ≤ 215 Byte ohne Digis,
-  ≤ 159 Byte mit 8 Digis. Längere Frames werden nicht gesendet (WARNING,
-  gezählt). Keine Fragmentierung in Phase 1.
-  Empfang: unbekannte Version/Typ → still ignoriert; fremde Binärdaten →
-  gezählt; gültiges UTF-8 auf TEXT_MESSAGE_APP → Textbrücke.
-  Empfang auf beiden Portnums (Nachbar mit anderer Einstellung).
+  Kurz: Byte 0 0xF5, Byte 1 Version 1 | Typ 1 (AX.25), danach der AX.25-
+  Frame ohne FCS; keine Fragmentierung.
 
 
 4. Verhalten (Phase 1, Modus UI)
