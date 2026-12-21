@@ -510,6 +510,9 @@ Neu:
   hat keinen Rahmen mehr.
 - Einstellungen › Allgemein: neues Feld „Verbindungen trennen, max. (s)“ (0–120 s, Standard 10). So lange
   wartet PoPT beim Beenden auf das saubere Trennen, danach trennt es hart; 0 = sofort hart. Gilt ohne Neustart.
+- Verbindungen: NET/ROM-L4- und lokale Link-Verbindungen haben ein eigenes Symbol (Funkmast), Converse-Sitzungen
+  und Converse-Host-Links eines mit Telefon; in der Connects-Liste und in allen Verbindungsverläufen (MH,
+  Seitenleiste, UserDB). Ältere Verlaufseinträge behalten ihr bisheriges Symbol.
 Fixes:
 - Graph-Fenster (MH-Karte, Netplan, Pacman-Reiter, BBS-Weiterleitungswege): Das Neuzeichnen brach ab, wenn
   währenddessen ein Frame mit neuer Route kam. Die Diagramme hängen nicht mehr am globalen pyplot und werden
