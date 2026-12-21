@@ -8,8 +8,51 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from schedule.tasks.APRSbeaconTask import APRSbeaconTask
 from schedule.tasks.AutoConnTask import AutoConnTask
+from schedule import plan_ids
+from schedule.plan_rules import CalendarRule
+from schedule.planner import (Planner, KIND_APRS, KIND_BEACON, KIND_FWD, KIND_MAIL, OK, SKIPPED, ERROR,
+                              REASON_WINDOW)
 from schedule.popt_sched import PoPTSchedule
 from schedule.tasks.BeaconTask import BeaconTask
+
+# PRIO 69 S2: the tasker is a facade over the planner (schedule/planner.py). Its queue, its public methods and
+# its start functions stay; the planner runs every task of the queue in the scheduler round (1.5 s, as before),
+# each one alone, and keeps the history, the reasons of skipped runs (S-08) and the next dates for GUI/CLI.
+PLANNER_SOURCE = 'scheduler'
+REASON_DX_MODE = 'dx_mode'
+_KINDS = {TASK_TYP_BEACON: KIND_BEACON, TASK_TYP_APRS_BEACON: KIND_APRS, TASK_TYP_FWD: KIND_FWD, TASK_TYP_MAIL: KIND_MAIL}
+
+
+class _QueueRule(CalendarRule):
+    """ the PoPTSchedule of a queue task as it is (same object, same times); the start function polls it """
+    self_polled = True
+
+    def __init__(self, sched):          # noqa: no super().__init__: the task's own PoPTSchedule is used
+        self._sched = sched
+        self.conf = getattr(sched, 'conf', None) or {}
+        self._clock = getattr(sched, '_now', time.time)
+
+    def next_due(self):
+        t = getattr(self._sched, '_next_run', None)
+        if not isinstance(t, (int, float)) or t <= 0 or t == float('inf'):
+            return None
+        return t
+
+    def next_kind(self) -> str:
+        if self.next_due() is not None:
+            return 'due'
+        return 'impossible' if getattr(self._sched, '_next_run', None) == float('inf') else 'none'
+
+
+class _QueueProvider:
+    """ the tasks of the queue as planner entries (source 'scheduler') """
+    source = PLANNER_SOURCE
+
+    def __init__(self, tasker):
+        self._tasker = tasker
+
+    def entries(self) -> list:
+        return self._tasker._planner_entries()
 
 
 class PoPTSchedule_Tasker:
@@ -29,8 +72,15 @@ class PoPTSchedule_Tasker:
         self._scheduled_tasks_q = []
         self.auto_connections   = {}      # [AutoConnTask()]
         self._task_timer_1sec   = time.time() + 1
+        self._eids              = {}      # id(queue task) -> eid, from the last sync
+        self._synced            = None
+        self.planner            = Planner(clock=lambda: time.time())
+        self.planner.register(_QueueProvider(self))
         self._init_beacon_tasks()
         self._init_aprs_beacon_tasks()
+
+    def get_planner(self):
+        return self.planner
 
     def tasker(self):
         """ 0.5 Sek called fm Porthandler Loop """
@@ -62,16 +112,128 @@ class PoPTSchedule_Tasker:
             return list(self._scheduled_tasks_q)
 
     def _scheduler_task(self):
-        """ H3: every task alone; one that raises is logged (throttled per task) and the others run """
+        """ one scheduler round: the planner runs every task alone (H3: one that raises is logged,
+        throttled per task, and the others run), in queue order """
+        self._sync_planner()
+        self.planner.tick(time.time())
+
+    def _sync_planner(self):
+        """ the queue changed (insert, delete, reinit, also from other threads under the lock): the planner
+        takes the entries again. Compared by the identity of the queue tasks, so every change is seen. """
+        key = tuple(id(t) for t in self._tasks_snapshot())
+        if key != self._synced:
+            self._synced = key
+            self.planner.refresh(PLANNER_SOURCE)
+
+    def _planner_entries(self) -> list:
+        eids, seen, specs = {}, {}, []
         for task in self._tasks_snapshot():
-            try:
-                task_fnc = self._scheduled_tasks.get(task[1].get('task_typ', ''), None)
-                if callable(task_fnc):
-                    task_fnc(task[1], task[0])
-            except Exception as ex:
-                name = self._task_name(task[1] if len(task) > 1 else None)
-                log_throttled(logger, logging.ERROR, ('sched_task', name),
-                              f"Sched-Tasker: task {name} failed: {ex!r}", exc_info=True)
+            sched, conf = task[0], task[1]
+            typ = conf.get('task_typ', '')
+            eid = self._eid_of(typ, conf)
+            seen[eid] = seen.get(eid, 0) + 1
+            if seen[eid] > 1:
+                eid = f'{eid}#{seen[eid]}'
+            eids[id(task)] = eid
+            ports = conf.get('be_ports') if typ == TASK_TYP_APRS_BEACON else [conf.get('port_id')]
+            specs.append(dict(
+                eid=eid, kind=_KINDS.get(typ, KIND_BEACON), title=self._task_name(conf),
+                target=str(conf.get('dest_call', '') or conf.get('be_from', '') or ''),
+                port_ids=tuple(p for p in (ports or []) if p is not None),
+                rule=_QueueRule(sched), action=self._make_action(task), conf=[id(sched), id(conf)]))
+        self._eids = eids
+        return specs
+
+    @staticmethod
+    def _eid_of(typ, conf) -> str:
+        if typ == TASK_TYP_BEACON:
+            return plan_ids.beacon_eid(conf)
+        if typ == TASK_TYP_APRS_BEACON:
+            return plan_ids.aprs_eid(conf.get('be_from', ''))
+        if typ == TASK_TYP_FWD:
+            return plan_ids.fwd_eid(conf.get('dest_call', ''))
+        if typ == TASK_TYP_MAIL:
+            return plan_ids.automail_eids([conf])[0]
+        return f'task:{typ}'
+
+    def _make_action(self, task):
+        return lambda spec, trigger: self._run_task(task) if trigger == 'schedule' else self._manual_task(task)
+
+    def _manual_task(self, task):
+        """ planner.trigger_now: the manual start of the facade (restart the plan, gates, no is_schedule()) """
+        sched, conf = task[0], task[1]
+        typ = conf.get('task_typ', '')
+        task_fnc = self._scheduled_tasks.get(typ, None)
+        if not callable(task_fnc):
+            return ERROR, 'unknown_type'
+        if hasattr(sched, 'manual_trigger'):
+            sched.manual_trigger()
+        reason = self._gate_reason(typ, conf)
+        res = task_fnc(conf)
+        return self._manual_result(typ, res, reason)
+
+    @staticmethod
+    def _manual_result(typ, res, gate_reason):
+        if res == REASON_DX_MODE:
+            return SKIPPED, REASON_DX_MODE
+        if gate_reason != 'gate':
+            return SKIPPED, gate_reason
+        if typ == TASK_TYP_FWD and res is None:
+            return ERROR, 'connect_failed'
+        return OK, ''
+
+    def _run_task(self, task):
+        """ the old start function, unchanged (gates, then is_schedule()); -> None if nothing was due,
+        else (result, reason) for the history """
+        sched, conf = task[0], task[1]
+        typ = conf.get('task_typ', '')
+        task_fnc = self._scheduled_tasks.get(typ, None)
+        if not callable(task_fnc):
+            return None
+        before = getattr(sched, '_next_run', None)
+        res = task_fnc(conf, sched)
+        if res == REASON_DX_MODE:
+            return SKIPPED, REASON_DX_MODE
+        after = getattr(sched, '_next_run', None)
+        if not isinstance(before, (int, float)):
+            return None                                     # a plan without dates (tests): nothing to tell
+        if after != before:                                  # is_schedule() took the run
+            if hasattr(sched, 'is_active') and not sched.is_active():
+                return SKIPPED, REASON_WINDOW
+            if typ == TASK_TYP_FWD and res is None:
+                return ERROR, 'connect_failed'
+            if typ == TASK_TYP_MAIL and not hasattr(self._port_handler.get_bbs(), 'send_scheduled_mail'):
+                return SKIPPED, 'no_bbs'
+            return OK, ''
+        if before != float('inf') and before > 0 and time.time() >= before:
+            return SKIPPED, self._gate_reason(typ, conf)     # due, a gate held it back (S-08)
+        return None
+
+    def _gate_reason(self, typ, conf) -> str:
+        if typ == TASK_TYP_BEACON:
+            if not POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_beacon'):
+                return 'beacon_switch_off'
+            if not conf.get('is_enabled', False):
+                return 'disabled'
+            if conf.get('own_call', 'NOCALL') == 'NOCALL':
+                return 'nocall'
+            if not conf.get('dest_call', ''):
+                return 'no_dest'
+        elif typ == TASK_TYP_APRS_BEACON:
+            if not conf.get('be_enabled', False):
+                return 'disabled'
+            if conf.get('be_from', 'NOCALL') == 'NOCALL':
+                return 'nocall'
+            if not conf.get('be_ports', []):
+                return 'no_ports'
+        elif typ == TASK_TYP_FWD:
+            if self._is_AutoConn_maxConn(conf):
+                return 'max_conn'
+            if not conf.get('dest_call', ''):
+                return 'no_dest'
+            if conf.get('dest_call', '') in self.auto_connections:
+                return 'fwd_running'
+        return 'gate'
 
     ####################################
     # DX mode (PRIO 53, E2, planung/AUTOMATION/SKIZZE_DXMODUS.md version 2)
@@ -169,7 +331,7 @@ class PoPTSchedule_Tasker:
         if self._dx_blocked([conf.get('port_id')]):
             logger.debug(f"Sched-Tasker: beacon {conf.get('own_call')}>{conf.get('dest_call')} "
                          f"port {conf.get('port_id')} skipped (DX mode)")
-            return
+            return REASON_DX_MODE
         beacon = BeaconTask(self._port_handler, conf)
         beacon.send_it()
 
@@ -202,7 +364,7 @@ class PoPTSchedule_Tasker:
             ports = [p for p in conf.get('be_ports', []) if p not in dx_ports]
             if not ports:
                 logger.debug(f"Sched-Tasker: APRS beacon {conf.get('be_from')} skipped (DX mode)")
-                return
+                return REASON_DX_MODE
             conf = dict(conf, be_ports=ports)
         beacon = APRSbeaconTask(self._port_handler, conf)
         beacon.send_it()
@@ -295,6 +457,18 @@ class PoPTSchedule_Tasker:
             self._scheduled_tasks_q = [task for task in self._scheduled_tasks_q
                                        if task[1].get('task_typ', '') != typ]
 
+    def _note_manual(self, task, typ, res, gate_reason):
+        """ a manual start goes into the planner history (S2; the start itself is as before) """
+        try:
+            self._sync_planner()
+            eid = self._eids.get(id(task))
+            if eid is None:
+                return
+            result, reason = self._manual_result(typ, res, gate_reason)
+            self.planner.report(eid, result, reason, trigger='manual')
+        except Exception as ex:             # the history must never stop a manual start
+            log_throttled(logger, logging.ERROR, 'sched_manual_note', f"Sched-Tasker: history: {ex!r}")
+
     def start_scheduler_Task_manual(self, conf):
         """
         :param conf: {}
@@ -318,5 +492,8 @@ class PoPTSchedule_Tasker:
                 if not callable(task_fnc):
                     logger.error(f"Sched-Tasker: manual start, unknown task type {typ!r}")
                     return None
-                return task_fnc(task[1])
+                gate_reason = self._gate_reason(typ, task[1])
+                res = task_fnc(task[1])
+                self._note_manual(task, typ, res, gate_reason)
+                return res
         return None
