@@ -298,11 +298,8 @@ class PoPTCore(object):
         self._core_tasker.stop(timeout=5)
         self._routing_engine.stop()
         self._statistics.stop(timeout=2.0)
-        if self.close_sound_PH():
-            logger.info("PH: Sound Modul closed")
-        else:
-            # TODO Headless thread Garbage collector
-            logger.info("PH: Closing Sound Modul")
+        # close_sound_PH: True = was already closed, False = closing it now
+        logger.info("PH: sound module " + ("already closed" if self.close_sound_PH() else "closing"))
 
         # APRS
         logger.info("PH: Closing APRS-Client")
