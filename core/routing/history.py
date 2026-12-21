@@ -50,6 +50,71 @@ COUNT_ONLY = frozenset(('route+', 'route-', 'l4'))
 LINK_KINDS = frozenset(('link', 'rtt', 'type', 'clear'))   # text starts with the link call
 
 
+BEST_MIN_GAP = 600.0        # s: at most one 'best' event per destination in this time (route audit E2)
+
+
+class BestTracker:
+    """Worker: the best neighbour of every destination; a change is logged as change log entry 'best'
+    (route audit E2, events_*.jsonl) with the text '<dest> <old>><new>[ +n]': old/new neighbour call,
+    '-' = not reachable, +n = changes in between that were not logged (at most one event per
+    destination and BEST_MIN_GAP). The first sight of a destination logs nothing."""
+
+    RECENT_MAX = 64             # change times kept per destination (memory, for the route audit rules)
+
+    def __init__(self, clock=time.time):
+        self._clock = clock
+        self._best = {}             # dest -> [neighbour logged, time logged, changes not logged, current]
+        self.recent = {}            # dest -> deque(times of every change), worker writes
+
+    def update(self, db, best_of, log):
+        """Caller holds db.lock. best_of(dest) -> neighbour call or ''; log(kind, text)."""
+        now = self._clock()
+        seen = set()
+        for dest in list(db.nodes):
+            seen.add(dest)
+            peer = best_of(dest)
+            entry = self._best.get(dest)
+            if entry is None:
+                self._best[dest] = [peer, 0.0, 0, peer]
+                continue
+            if peer != entry[3]:
+                entry[3] = peer
+                entry[2] += 1               # changes since the last event
+                ring = self.recent.get(dest)
+                if ring is None:
+                    ring = self.recent[dest] = deque(maxlen=self.RECENT_MAX)
+                ring.append(now)
+            if entry[3] == entry[0] or now - entry[1] < BEST_MIN_GAP:
+                continue                    # no change against the event, or too soon: later
+            more = f' +{entry[2] - 1}' if entry[2] > 1 else ''
+            log('best', f"{dest} {entry[0] or '-'}>{entry[3] or '-'}{more}")
+            entry[:] = [entry[3], now, 0, entry[3]]
+        for dest in [d for d in self._best if d not in seen]:
+            del self._best[dest]
+            self.recent.pop(dest, None)
+
+    def counts(self, since: float) -> dict:
+        """Any thread, no lock: {dest: changes of the best neighbour since `since`} (memory, since start)."""
+        for _ in range(3):
+            try:
+                out = {dest: sum(1 for t in list(ring) if t >= since) for dest, ring in list(self.recent.items())}
+                return {dest: n for dest, n in out.items() if n}
+            except RuntimeError:            # changed by the worker meanwhile: try again
+                continue
+        return {}
+
+
+def parse_best(text: str) -> tuple:
+    """'best' event text -> (dest, old neighbour, new neighbour, changes not logged); '' = not reachable"""
+    try:
+        dest, rest = str(text).split(' ', 1)
+        pair, _, more = rest.partition(' +')
+        old, new = pair.split('>', 1)
+        return dest, ('' if old == '-' else old), ('' if new == '-' else new), int(more or 0)
+    except ValueError:
+        return '', '', '', 0
+
+
 def month_key(ts: float) -> str:
     return time.strftime('%Y-%m', time.localtime(ts))
 

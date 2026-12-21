@@ -50,7 +50,7 @@ from core.routing.routing_db import CLI_WAIT, READ_WAIT, RoutingBusy, RoutingDB,
 from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
-from core.routing.history import RoutingHistory
+from core.routing.history import BestTracker, RoutingHistory
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -140,6 +140,7 @@ class RoutingEngine:
         self.auto = AutoRoute(self)      # autorouting (TNN L4AUTO) with distance filter
         self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
         self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
+        self.best = BestTracker()         # route audit E2: change of the best neighbour per destination
         self._guard_errors = set()       # (step, error) already logged by _guarded()
         self._l4_refused = {}            # blocked L4 caller -> last log (monotonic), accept_l4()
         self._inventory_wanted = None    # monotonic time of the last take_inventory()
@@ -865,6 +866,7 @@ class RoutingEngine:
                 self.l3.broadcast_bake()
                 self.l3.obs_tick()
             self.db.minute_tick(self.params['l3_max_lt'])
+            self._guarded('best', self.best.update, self.db, self._best_peer, self.db.log_change)
             for call in self.db.drop_unreachable_nodes():
                 self.l4.node_lost(call)
                 self.ip.node_removed(call)
@@ -1686,6 +1688,11 @@ class RoutingEngine:
                     self._guard_errors.add(key)
                 WLOG.error(f'{name} step failed: {ex!r}', exc_info=True)
             return None
+
+    def _best_peer(self, dest: str) -> str:
+        """Worker (db.lock held): call of the best neighbour to dest, '' = not reachable."""
+        quality, peer = self.db.find_best(dest, DG | 2 | 4)
+        return peer.call if quality and peer is not None else ''
 
     def own_calls(self) -> frozenset:
         """Any thread, no lock: node call and the calls of the internal links (L/L+), upper case with SSID,
