@@ -336,6 +336,30 @@ DOC = {
             'Vorgabe 90 s; nur ändern, wenn die Anzeige zu oft oder zu selten warnt.',
             'Default 90 s; change it only when the display warns too often or too rarely.'),
         unit='s', gui=_P),
+    'params.link_fault': Doc(
+        'l3', ('Gestörte Links umgehen', 'Avoid disturbed links'),
+        ('1 = ein Link, der keine Frames mehr durchbringt, zählt sofort als unerreichbar.',
+         '1 = a link that no longer gets frames through counts as unreachable at once.'),
+        ('Gestört heißt: das Gerät des Ports ist weg, T1 lief 3-mal in Folge ab, oder der älteste '
+         'unquittierte Frame steht seit 60 s. Dann zählen alle Wege über diesen Nachbarn als Qualität 0. '
+         'PoPT nimmt einen anderen Weg und meldet das mit den nächsten Rundsprüchen auch den Nachbarn. Der '
+         'Link wird nicht getrennt. Erst 60 s ohne Störung zählt er wieder. Ohne den Schalter merkt PoPT '
+         'die Störung erst, wenn die L3RTT-Messung nach 180 s ausbleibt oder die L2-Wiederholungen enden.',
+         'Disturbed means: the device of the port is gone, T1 ran out 3 times in a row, or the oldest '
+         'unacknowledged frame has been waiting for 60 s. Then all ways over this neighbour count as quality 0. '
+         'PoPT takes another way and tells the neighbours with the next reports. The link is not disconnected. '
+         'It counts again only after 60 s without a disturbance. Without the switch PoPT notices the '
+         'disturbance only when the L3RTT measurement fails after 180 s or the L2 retries end.'),
+        effect=(
+            'Ein: laufende Verbindungen wechseln schneller auf einen Ersatzweg, das Netz sieht aber öfter '
+            'Wegwechsel.',
+            'On: running connections move to another way sooner, but the network sees more route changes.'),
+        advice=(
+            'Vorgabe 0 (aus). Nur einschalten, wenn es Ersatzwege gibt und der Link oft still ausfällt '
+            '(AXIP über Internet). PoPT-eigen, TheNetNode kennt das nicht.',
+            'Default 0 (off). Switch it on only when there are other ways and the link often fails silently '
+            '(AXIP over the internet). PoPT-own, TheNetNode has no such thing.'),
+        gui=_P),
 
     # ---------------------------------------------------------------- local stations
     'params.test_ssid': Doc(

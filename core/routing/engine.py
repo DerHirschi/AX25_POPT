@@ -51,6 +51,7 @@ from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
 from core.routing.history import BestTracker, RoutingHistory
+from core.routing.link_fault import LinkFault
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -142,6 +143,7 @@ class RoutingEngine:
         self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
         self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
         self.best = BestTracker()         # route audit E2: change of the best neighbour per destination
+        self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
         self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
         self._l4_refused = {}            # blocked L4 caller -> last log (monotonic), accept_l4()
@@ -523,10 +525,13 @@ class RoutingEngine:
                 logger.error(f'Routing: user_rows local links failed: {ex}', exc_info=True)
         return rows
 
-    def accept_l4(self, local_call: str, user_call: str) -> bool:
+    def accept_l4(self, local_call: str, user_call: str, port_id=None, station: str = '') -> bool:
         """Worker: CONREQ of a NET/ROM circuit (refused with a choked CONACK on False). A blocked
         station (global block list, user DB, base call too) gets no circuit: neither a session on
-        an own station nor a downlink (review L9)."""
+        an own station nor a downlink (review L9). Then the allow list of the L3 neighbour's port
+        (port_id, security system, off by default): user_call is only what the frame says, the list
+        keeps casual users out, it is no protection against forged calls. port_id None: no allow
+        list check (old callers). station: the CONREQ's destination (own station or downlink)."""
         if not self.enabled or getattr(self, '_shutting_down', False):     # test doubles: no flag
             return False
         try:
@@ -542,6 +547,21 @@ class RoutingEngine:
                     self._l4_refused.clear()
                 self._l4_refused[user_call] = now
                 logger.info(f'Routing: L4 connect {user_call} > {local_call} refused, station blocked')
+            return False
+        if port_id is None:
+            return True
+        try:
+            from core.security import get_security
+            verdict = get_security().call_allowed(int(port_id), user_call, kind='l4', station=station or local_call)
+        except Exception as ex:
+            # the API never raises; if it does, refuse (an error never means 'accepted', B-0318)
+            log_throttled(logger, logging.ERROR, ('l4_allow', type(ex).__name__),
+                          f'Routing: L4 allow list check for {user_call} failed: {ex!r}')
+            verdict = 'reject'
+        if verdict:
+            # 'reject' and 'ignore' alike: choked CONACK (silence would only make the far end repeat).
+            # call_allowed writes the logbook line and the event itself, only counted here
+            self.stat('l4_not_allowed')
             return False
         return True
 
@@ -853,6 +873,8 @@ class RoutingEngine:
         self.lplus.tick()
         self.flex.service()
         self.l3.l3rtt_service()
+        self._guarded('link_fault', self.link_fault.update, self.db.peers, self.get_port, self.db.log_change,
+                      bool(self.params.get('link_fault', 0)))
         self.l4.second_tick()
         self.nrr.second_tick()
         self.check.tick()
