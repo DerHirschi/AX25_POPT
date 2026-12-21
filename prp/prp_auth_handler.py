@@ -182,6 +182,9 @@ class _LoginWait:
 
 _INSTANCES = weakref.WeakKeyDictionary()      # PoPT core (port_handler) -> (_NonceRegistry, _LoginWait)
 _REG_LOCK  = threading.Lock()
+# B-0318 / SECURITY>PRP-13 (1): a core that cannot be a weak key shares this one state. A new state per
+# connection would never count up: no login brake (the security wait may be down too) and no replay check.
+_FALLBACK_STATE = (_NonceRegistry(), _LoginWait())
 
 
 def _instance_state(prp_root):
@@ -197,7 +200,9 @@ def _instance_state(prp_root):
                 state = _INSTANCES[core] = (_NonceRegistry(), _LoginWait())
             return state
         except TypeError:          # not weak-referenceable / not hashable
-            return _NonceRegistry(), _LoginWait()
+            log_throttled(logger, logging.ERROR, 'prp_auth_state',
+                          f"PRP Auth: core {type(core).__name__} has no own login state, using the shared one")
+            return _FALLBACK_STATE
 
 
 class PRPAuthHandler:
