@@ -510,6 +510,7 @@
     bbs_err_fwd: 'Gespeichert, aber nicht weitergeleitet. Bitte den Sysop informieren.',
     bbs_err_web_bl_dist: 'In den Verteiler „{0}“ darf über die Webseite nicht geschrieben werden.',
     mail_rate: 'Zu viele Nachrichten in kurzer Zeit – bitte später noch einmal.',
+    mail_pending: 'Die Nachricht wird schon gesendet.',
     mail_charset: 'Das Zeichen „{0}“ gibt es im Zeichensatz deines Kontos ({1}) nicht.',
     mail_subject_long: 'Der Betreff ist zu lang (höchstens {0} Zeichen).',
     mail_field: 'Ungültige Anfrage.',

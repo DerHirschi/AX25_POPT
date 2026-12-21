@@ -8,6 +8,7 @@ the web never writes the database itself.
     POST /api/mail/check   {"typ", "to", "at"}          -> {"ok", "route"} | {"ok": false, "key"}
     POST /api/mail/send    {"typ", "to", "at", "subject", "text", "token"}
                                                         -> {"ok", "mid", "queued", "size"} | 400 {"key", "args"}
+                                                           409 mail_pending: the same token is still running
 
 Rules (DEV-Security):
 * M1 the sender is the logged-in call (session), never a field of the request; the BID is the BBS's.
@@ -51,6 +52,8 @@ MAIL_RATES = {
     'check': ((60, 30),),
 }
 ABUSE_429 = (600, 10)           # ten 429 in ten minutes -> one report (SECURITY>WEB-12 answer 1)
+REFUSED_AUDIT = (600, 10)       # audit lines of refused sends per account and window; the rest is counted (WEB-13)
+_PENDING = object()             # token of a send that is still running (SECURITY>WEB-13 SOLL-2)
 
 
 class _Refused(Exception):
@@ -86,7 +89,8 @@ class MailApi:
         self._hits = {}                 # (call, key) -> deque of times
         self._429 = {}                  # call -> deque of times
         self._reported = {}             # call -> time of the last abuse report
-        self._tokens = {}               # call -> {token: answer}
+        self._tokens = {}               # call -> {token: answer or _PENDING}
+        self._refused = {}              # call -> [window start, audited, suppressed]
         app = listener.app
         app.route('POST', '/api/mail/mark', self.mark, role=ROLE_BBS_USER)
         app.route('POST', '/api/mail/delete', self.delete, role=ROLE_BBS_USER)
@@ -166,6 +170,32 @@ class MailApi:
         if due:
             self.listener.security.abuse(req.ip, call, 'mail_rate')
 
+    def _audit_refused(self, req, call: str, why: str):
+        """ web_mail_refused, at most REFUSED_AUDIT per account and window (SECURITY>WEB-13 SOLL-1: the audit
+        archive must not grow with a loop of refused requests); the suppressed ones as one line with
+        suppressed=n at the next refusal after the window, and one http_abuse report when suppressing starts. """
+        window, limit = REFUSED_AUDIT
+        now = self._clock()
+        with self._lock:
+            state = self._refused.get(call)
+            summary = 0
+            if state is None or now - state[0] >= window:
+                summary = state[2] if state else 0
+                state = self._refused[call] = [now, 0, 0]
+            write = state[1] < limit
+            if write:
+                state[1] += 1
+            else:
+                state[2] += 1
+            first_suppressed = not write and state[2] == 1
+        sec = self.listener.security
+        if summary:
+            sec.audit('web_mail_refused', call, req.ip, why='suppressed', suppressed=summary)
+        if write:
+            sec.audit('web_mail_refused', call, req.ip, why=str(why)[:32])
+        elif first_suppressed:
+            sec.abuse(req.ip, call, 'mail_refused')
+
     # ------------------------------------------------------------------ stage 2: read mark, delete (M4)
     def _own(self, req, fn_name: str, audit: str = ''):
         try:
@@ -226,6 +256,18 @@ class MailApi:
         return json_response({'ok': True, 'route': 'fwd' if res.get('route') == 'fwd' else 'local'})
 
     def send(self, req):
+        claim = []                      # (call, token) once this request holds the token as _PENDING
+        try:
+            return self._send(req, claim)
+        finally:
+            if claim:                   # refused or failed: the token is free again (success replaced it)
+                call, token = claim
+                with self._lock:
+                    kept = self._tokens.get(call, {})
+                    if kept.get(token) is _PENDING:
+                        kept.pop(token, None)
+
+    def _send(self, req, claim: list):
         data = req.json()
         data = data if isinstance(data, dict) else {}
         call = req.session.user
@@ -238,7 +280,13 @@ class MailApi:
             if not isinstance(token, str) or not TOKEN_RE.match(token):
                 raise _Refused(400, 'mail_token')
             with self._lock:
-                done = self._tokens.get(call, {}).get(token)
+                kept = self._tokens.setdefault(call, {})
+                done = kept.get(token)
+                if done is None:
+                    kept[token] = _PENDING                              # claimed before the BBS is asked
+                    claim.extend((call, token))
+            if done is _PENDING:
+                raise _Refused(409, 'mail_pending')                     # the same send is running (double click)
             if done is not None:
                 return json_response(done)                              # the same send again: same answer
             typ, to, at = self._address(data)
@@ -268,7 +316,7 @@ class MailApi:
             res = self._bbs().submit_user_msg(call, typ, to, at, subject, body, max_bytes=TEXT_MAX)
         except _Refused as ex:
             if ex.status in (400, 403, 404):
-                self.listener.security.audit('web_mail_refused', call, req.ip, why=ex.key[:32])
+                self._audit_refused(req, call, ex.key)
             return self._answer(ex, req)
         except Exception as ex:     # noqa: BLE001 - nothing claimed as sent
             log_throttled(logger, logging.ERROR, ('web_mail', 'send', ex.__class__.__name__),
@@ -276,7 +324,7 @@ class MailApi:
             return error_response(503)
         if not res.get('ok'):
             key = str(res.get('text_key', ''))[:40]
-            self.listener.security.audit('web_mail_refused', call, req.ip, why=key[:32])
+            self._audit_refused(req, call, key)
             return json_response({'error': 400, 'key': key, 'args': [str(a)[:60] for a in res.get('args', ())]},
                                  status=400)
         answer = {'ok': True, 'mid': res.get('mid'), 'queued': bool(res.get('queued')), 'size': res.get('size', 0)}
@@ -284,7 +332,10 @@ class MailApi:
             kept = self._tokens.setdefault(call, {})
             kept[token] = answer
             while len(kept) > TOKENS_KEEP:
-                kept.pop(next(iter(kept)))
+                old = next((t for t, a in kept.items() if a is not _PENDING), None)
+                if old is None:
+                    break
+                kept.pop(old)
         self.listener.security.audit('web_mail_send', call, req.ip, typ=typ, to=to[:12], at=at[:40],
                                      mid=res.get('mid'))
         return json_response(answer)

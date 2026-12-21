@@ -201,6 +201,70 @@ class TestSend(Base):
         self.assertEqual(self.bbs.sent, [])
 
 
+class TestSoll(Base):
+    """ DEV-Security SECURITY>WEB-13: SOLL-1 audit of refused sends throttled, SOLL-2 one send per token. """
+    def setUp(self):
+        super().setUp()
+        self.who = self.login()
+
+    def test_refused_audit_throttled(self):
+        for _ in range(50):
+            self.assertEqual(self.post('/api/mail/send', self.mail_body(subject='a\rb'))[0], 400)
+        self.assertLessEqual(len(self.audits('web_mail_refused')), 11)
+        self.assertEqual(len(self.audits('web_mail_refused')), 10)
+        abuse = [r for r in self.sec.reports('http_abuse') if r[2].get('reason') == 'mail_refused']
+        self.assertEqual(len(abuse), 1)                                 # once when suppressing starts
+        self.clock[0] += 601
+        self.post('/api/mail/send', self.mail_body(subject='a\rb'))
+        lines = self.audits('web_mail_refused')
+        self.assertEqual(lines[-2][2].get('suppressed'), 40)            # the 40 counted, in one line
+        self.assertEqual(lines[-1][2]['why'], 'bbs_err_subject_ctrl')
+        self.assertEqual(len(lines), 12)
+
+    def test_same_token_at_once_sent_once(self):
+        import threading
+        gate, entered = threading.Event(), threading.Event()
+        submit = self.bbs.submit_user_msg
+
+        def slow(*a, **k):
+            entered.set()
+            gate.wait(5)
+            return submit(*a, **k)
+        self.bbs.submit_user_msg = slow
+        body = self.mail_body()
+        results = []
+
+        def first():
+            c = http.client.HTTPConnection(LOCAL, self.listener.address[1], timeout=10)
+            cookie, csrf = self.who
+            c.request('POST', '/api/mail/send', body=json.dumps(body).encode(),
+                      headers={'Host': self.host, 'Cookie': cookie, 'X-CSRF': csrf})
+            r = c.getresponse()
+            results.append((r.status, json.loads(r.read())))
+            c.close()
+        t = threading.Thread(target=first)
+        t.start()
+        self.assertTrue(entered.wait(5))
+        status, data = self.post('/api/mail/send', body)                # same token while the first runs
+        self.assertEqual((status, data['key']), (409, 'mail_pending'))
+        gate.set()
+        t.join(10)
+        self.assertEqual(results[0][0], 200)
+        self.assertEqual(len(self.bbs.sent), 1)
+        self.assertEqual(self.post('/api/mail/send', body), (200, results[0][1]))   # then: the same answer
+        self.assertEqual(len(self.bbs.sent), 1)
+
+    def test_token_free_again_after_refusal_or_error(self):
+        body = self.mail_body(text='a\n/EX\n')
+        self.assertEqual(self.post('/api/mail/send', body)[0], 400)            # BBS refused
+        self.bbs.error = RuntimeError('bbs')
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertEqual(self.post('/api/mail/send', dict(body, text='ok'))[0], 503)
+        self.bbs.error = None
+        self.assertEqual(self.post('/api/mail/send', dict(body, text='ok'))[0], 200)   # same token, now sent
+        self.assertEqual(self.mail._tokens['MD1ABC'][body['token']]['ok'], True)
+
+
 class TestState(Base):
     """ M3: read on every write, fail closed (B-0318: one test per path with a throwing stub). """
     def test_limited_never_writes(self):
