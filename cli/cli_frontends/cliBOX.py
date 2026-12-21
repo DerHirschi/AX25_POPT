@@ -195,7 +195,7 @@ class BoxCLI(DefaultCLI):
         # New APRS Msg Noty
         ret += self._aprs_chat_cmds.aprs_cText_noty()
         # New BBS Msg Noty
-        new_mail = bbs.get_new_pn_count_by_call(self._to_call)
+        new_mail = self._pn_count(bbs)
         if new_mail:
             ret += self._getTabStr_CLI('box_new_mail_ctext').format(new_mail)
 
@@ -307,6 +307,29 @@ class BoxCLI(DefaultCLI):
         except Exception:
             own = set()
         return bbs_user_login.base_call(self._to_call) in own
+
+    # a call no PN is ever addressed to (receivers are checked AX.25 calls): the PN queries find nothing
+    NO_PN_CALL = '-'
+
+    def _pn_call(self) -> str:
+        """ The call whose private mail this connection may see. A Telnet guest without login only claims
+            its call (is_unproven_guest): no PN count, list, read, delete or mark of that call (U4, privacy,
+            decision DEV-Koordination); a passed BBS password login proves it. Fail closed on errors. """
+        if self._user_login_passed:
+            return self._to_call
+        try:
+            guest = self.is_unproven_guest()
+        except Exception as ex:
+            logger.error(self._logTag + f"guest check: {ex!r}")
+            guest = True
+        return self.NO_PN_CALL if guest else self._to_call
+
+    def _pn_count(self, bbs):
+        """ New PN of this connection's call; never even asked for a guest without login (U4) """
+        call = self._pn_call()
+        if call == self.NO_PN_CALL:
+            return 0
+        return bbs.get_new_pn_count_by_call(call)
 
     def _note_self_entry(self):
         """ UserDB model v2 (B-0419): what the user typed at the registration is a self entry ('U'), so a
@@ -803,7 +826,7 @@ class BoxCLI(DefaultCLI):
                                                                               self._user_db_ent.QTH,
                                                                               self._user_db_ent.LOC,
                                                                               )
-                        new_mail = self._bbs.get_new_pn_count_by_call(self._to_call)
+                        new_mail = self._pn_count(self._bbs)
                         if new_mail:
                             ret += self._getTabStr_CLI('box_new_mail_ctext').format(new_mail)
                         ret += self.get_ts_prompt()
@@ -845,7 +868,7 @@ class BoxCLI(DefaultCLI):
                                                                       self._user_db_ent.QTH,
                                                                       self._user_db_ent.LOC,
                                                                       )
-                new_mail = self._bbs.get_new_pn_count_by_call(self._to_call)
+                new_mail = self._pn_count(self._bbs)
                 if new_mail:
                     ret += self._getTabStr_CLI('box_new_mail_ctext').format(new_mail)
                 ret += self.get_ts_prompt()
@@ -941,7 +964,7 @@ class BoxCLI(DefaultCLI):
         if not self._parameter[0]:
             return self._getTabStr_CLI('box_parameter_error')
         param    = self._parameter[0].upper()
-        msg_list = bbs.get_l_to(param, self._to_call)
+        msg_list = bbs.get_l_to(param, self._pn_call())
 
         if not msg_list:
             return f"{self._getTabStr_CLI('hint_no_mail_for').format(param)}\r"
@@ -984,7 +1007,7 @@ class BoxCLI(DefaultCLI):
         if not self._parameter[0]:
             return self._getTabStr_CLI('box_parameter_error')
         param = self._parameter[0].upper()
-        msg_list = bbs.get_l_at(param, self._to_call)
+        msg_list = bbs.get_l_at(param, self._pn_call())
 
         if not msg_list:
             return f"{self._getTabStr_CLI('hint_no_mail_for').format(param)}\r"
@@ -1058,7 +1081,7 @@ class BoxCLI(DefaultCLI):
             logger.error("CLI: _cmd_box_lm: No BBS available")
             return "\r # Error: No Mail-Box available !\r\r"
 
-        msg_list = list(bbs.get_pn_msg_tab_by_call(self._to_call))
+        msg_list = list(bbs.get_pn_msg_tab_by_call(self._pn_call()))
         #print(msg_list)
         if not msg_list:
             return f"{self._getTabStr_CLI('hint_no_mail')}\r"
@@ -1098,7 +1121,7 @@ class BoxCLI(DefaultCLI):
             logger.error("CLI: _cmd_box_lm: No BBS available")
             return "\r # Error: No Mail-Box available !\r\r"
 
-        msg_list = list(bbs.get_pn_msg_tab_by_call(self._to_call))
+        msg_list = list(bbs.get_pn_msg_tab_by_call(self._pn_call()))
         if not msg_list:
             return f"{self._getTabStr_CLI('hint_no_mail')}\r"
         self._ss_state = 1
@@ -1138,7 +1161,7 @@ class BoxCLI(DefaultCLI):
 
         if not self._parameter:
             return self._getTabStr_CLI('box_parameter_error')
-        msg_list = bbs.get_ll(self._parameter[0], self._to_call)
+        msg_list = bbs.get_ll(self._parameter[0], self._pn_call())
         if not msg_list:
             return f"{self._getTabStr_CLI('hint_no_mail')}\r"
         self._ss_state = 1
@@ -1172,7 +1195,7 @@ class BoxCLI(DefaultCLI):
         if not hasattr(bbs, 'del_old_pn_msg_by_call'):
             logger.error(self._logTag + "_cmd_box_km: No BBS available")
             return "\r # Error: No Mail-Box available !\r\r"
-        ret = bbs.del_old_pn_msg_by_call(self._to_call)
+        ret = bbs.del_old_pn_msg_by_call(self._pn_call())
         return self._getTabStr_CLI('box_msg_del').format(len(ret))
 
     def _cmd_box_k(self):
@@ -1184,7 +1207,7 @@ class BoxCLI(DefaultCLI):
         default_types = [0 for x in self._parameter]
         self._decode_param(defaults=default_types)
 
-        ret = bbs.del_pn_in_by_IDs(self._parameter, self._to_call)
+        ret = bbs.del_pn_in_by_IDs(self._parameter, self._pn_call())
         if not ret:
             return self._getTabStr_CLI('box_parameter_error')
         ret = [str(x[0]) for x in ret]
@@ -1197,8 +1220,8 @@ class BoxCLI(DefaultCLI):
                 not hasattr(bbs, 'set_all_pn_msg_notNew_by_call'))):
             logger.error(self._logTag + "_cmd_box_mr: No BBS available")
             return "\r # Error: No Mail-Box available !\r\r"
-        n = bbs.get_new_pn_count_by_call(self._to_call)
-        bbs.set_all_pn_msg_notNew_by_call(self._to_call)
+        n = self._pn_count(bbs)
+        bbs.set_all_pn_msg_notNew_by_call(self._pn_call())
         return self._getTabStr_CLI('box_cmd_mr_msg').format(n)
 
     def _cmd_box_r(self):
@@ -1210,7 +1233,7 @@ class BoxCLI(DefaultCLI):
             msg_id = int(self._parameter[0])
         except (ValueError, IndexError):
             return self._getTabStr_CLI('box_parameter_error')
-        msg = bbs.get_pn_msg_by_id(msg_id=msg_id, call=self._to_call)
+        msg = bbs.get_pn_msg_by_id(msg_id=msg_id, call=self._pn_call())
         if msg:
             return self._fnc_box_r(msg)
         msg = bbs.get_bl_msg_by_id(msg_id=msg_id)
@@ -1349,7 +1372,7 @@ class BoxCLI(DefaultCLI):
         except (ValueError, IndexError):
             return self._getTabStr_CLI('box_parameter_error')
         # F6: reply to own PN as well as to bulletins (was: PN only displayed)
-        msg = bbs.get_pn_msg_by_id(msg_id=msg_id, call=self._to_call)
+        msg = bbs.get_pn_msg_by_id(msg_id=msg_id, call=self._pn_call())
         if not msg:
             msg = bbs.get_bl_msg_by_id(msg_id=msg_id)
         if not msg:
@@ -1684,7 +1707,7 @@ class BoxCLI(DefaultCLI):
     def _new_pn_count(self) -> int:
         bbs = self._port_handler.get_bbs()
         try:
-            return int(bbs.get_new_pn_count_by_call(self._to_call) or 0)
+            return int(self._pn_count(bbs) or 0)
         except Exception:
             return 0
 

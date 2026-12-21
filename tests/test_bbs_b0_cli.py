@@ -151,6 +151,45 @@ class TestRegistrationIsSelfEntry(unittest.TestCase):
         self.assertEqual(c._user_db_ent.Name, 'Max')
 
 
+class TestGuestSeesNoPN(unittest.TestCase):
+    """ U4 (privacy, DEV-Koordination): a Telnet guest without login only claims its call: no PN of it """
+    def _box(self, guest, passed=False):
+        c, _ = _box()
+        c.is_unproven_guest = lambda: guest
+        c._user_login_passed = passed
+        c._port_handler = MagicMock()
+        self.bbs = c._port_handler.get_bbs.return_value
+        self.bbs.get_new_pn_count_by_call.return_value = 3
+        return c
+
+    def test_guest_queries_find_nothing(self):
+        c = self._box(True)
+        self.assertEqual(c._pn_call(), c.NO_PN_CALL)
+        c._new_pn_count()
+        c._cmd_box_km()
+        c._cmd_box_mr()
+        c._parameter = [b'7']
+        c._cmd_box_r()
+        self.bbs.get_new_pn_count_by_call.assert_not_called()      # a fake/DB that counts anything: still 0
+        self.assertEqual(c._new_pn_count(), 0)
+        calls = [m for m in self.bbs.mock_calls if 'pn' in m[0]]
+        self.assertTrue(calls)
+        for name, args, kw in calls:
+            self.assertNotIn(c._to_call, tuple(args) + tuple(kw.values()), name)
+
+    def test_user_and_proven_guest_see_their_pn(self):
+        for guest, passed in ((False, False), (True, True)):
+            c = self._box(guest, passed)
+            self.assertEqual(c._pn_call(), c._to_call)
+            c._cmd_box_km()
+            self.bbs.del_old_pn_msg_by_call.assert_called_with(c._to_call)
+
+    def test_guest_check_error_is_guest(self):
+        c = self._box(False)
+        c.is_unproven_guest = MagicMock(side_effect=RuntimeError('x'))
+        self.assertEqual(c._pn_call(), c.NO_PN_CALL)
+
+
 class TestPromptEndMarks(unittest.TestCase):
     """ DEV-Koordination 21.12.: at the prompt '/EX' in any case and Ctrl-Z end the text like FBB/OpenBCM;
         nothing typed is refused or lost """
