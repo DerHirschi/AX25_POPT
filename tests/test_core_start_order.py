@@ -124,6 +124,29 @@ class TestOrder(unittest.TestCase):
             PoPTCore.__init__(core, gui_app=False)
         self.assertEqual(events, [('port', 0), ('port', 1), ('engine_start', None)])
 
+    def test_aprs_before_ports_bbs_after(self):
+        """ P2: the APRS receiver exists before the first port runs; BBS stays after the ports """
+        events = []
+        core = PoPTCore.__new__(PoPTCore)
+
+        def pm_build(*a, **k):
+            pm = mock.MagicMock(name='PortManager')
+            pm.init_port.side_effect = lambda **kw: events.append('port%s' % kw.get('port_id'))
+            return pm
+        with ExitStack() as stack:
+            for name in BUILDERS:
+                if name != 'PortManager':
+                    stack.enter_context(mock.patch.object(popt_core, name))
+            stack.enter_context(mock.patch.object(popt_core, 'PortManager', side_effect=pm_build))
+            for meth in ('_init_DB', 'init_aprs_ais', '_init_bbs', '_start_web'):
+                stack.enter_context(mock.patch.object(PoPTCore, meth,
+                                                      lambda self, *a, _m=meth, **k: events.append(_m)))
+            stack.enter_context(mock.patch.object(popt_core, 'MAX_PORTS', 2))
+            stack.enter_context(mock.patch.object(popt_core.logger, 'info'))
+            PoPTCore.__init__(core, gui_app=False)
+        self.assertLess(events.index('init_aprs_ais'), events.index('port0'))
+        self.assertLess(events.index('port1'), events.index('_init_bbs'))
+
     def test_converse_sees_the_engine_at_build_time(self):
         seen = []
         _run_init({'LocalConverse': lambda core: seen.append(core.get_routing_engine())})
