@@ -201,7 +201,7 @@ class SecurityAdmin:
     def login_unlock(self, service: str, call: str, source: str = 'manual') -> bool:
         """ Lift the login wait of a call (sysop). False: the call had no failed logins.
             source: who did it ('GUI', 'CLI <call>'); the waiting call goes to the detail. """
-        done = self._engine.logins.unlock(service, call)
+        done = self._engine.unlock_login(service, call)    # LoginGuard or a lock provider (BBS call lock)
         if done:
             self._audit('login_unlock', source, svc=service, target=str(call)[:12], source=source)
         return done

@@ -525,6 +525,7 @@ _DE_EN = {
     'sec_svc_ax25': ('Funk (AX.25)', 'Radio (AX.25)'),
     'sec_svc_sys_login': ('SYS-Login', 'SYS login'),
     'sec_svc_prp': ('PRP-Login', 'PRP login'),
+    'sec_svc_bbs_call': ('BBS (Funk)', 'BBS (radio)'),
     'sec_svc_cli': ('Konsole', 'Console'),
     'sec_svc_kiss_tcp': ('KISS-TCP', 'KISS TCP'),
     'sec_svc_tnc_emu_cl': ('TNC-EMU-Client', 'TNC-EMU client'),

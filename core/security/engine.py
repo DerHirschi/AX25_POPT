@@ -113,6 +113,7 @@ class SecurityEngine:
         self.own_calls.apply_cfg(self._cfg['own_call_guard'], self._cfg['enabled'])
         self._notice_pruned = 0.0
         self._checks = {}                        # name -> fnc() -> [hint]: checks of other areas (C3)
+        self._lock_providers = {}                # service -> (rows_fnc, unlock_fnc): login locks of other areas
         self._checked = None                     # time of the last setup check
         self._first_tick = None
         self._windows = OrderedDict()       # (rule_id, ip, service or '') -> deque of timestamps
@@ -310,6 +311,47 @@ class SecurityEngine:
         return bool(self._cfg['enabled'])
 
     # ------------------------------------------------------------------ setup check (C3)
+    def register_lock_provider(self, service: str, rows_fnc, unlock_fnc):
+        """ Login lock of another area (e.g. the BBS call lock, 'bbs_call'): its rows show beside the
+            login waits, admin.login_unlock lifts them. rows_fnc() -> [{'call', 'fails', 'left'}],
+            unlock_fnc(call) -> bool. Both are called outside the security locks and must be quick. """
+        if not callable(rows_fnc) or not callable(unlock_fnc):
+            raise TypeError('register_lock_provider needs two callables')
+        self._lock_providers[str(service)] = (rows_fnc, unlock_fnc)
+
+    def unregister_lock_provider(self, service: str):
+        self._lock_providers.pop(str(service), None)
+
+    def login_waits(self) -> list:
+        """ Login waits of the LoginGuard and of the registered lock providers, longest wait first.
+            A failing provider costs its rows only (one throttled ERROR line), never the others. """
+        ret = self.logins.waiting()
+        for service, (rows_fnc, _unlock) in list(self._lock_providers.items()):
+            try:
+                for ent in list(rows_fnc() or [])[:100]:
+                    ret.append({'service': service, 'call': str(ent.get('call', ''))[:12],
+                                'fails': int(ent.get('fails', 0) or 0),
+                                'left': round(max(float(ent.get('left', 0) or 0), 0.0), 1)})
+            except Exception as ex:
+                self.errors += 1
+                log_throttled(logger, logging.ERROR, ('sec_lock_provider', service, type(ex).__name__),
+                              f'Security: lock provider {service} failed: {ex!r}')
+        return sorted(ret, key=lambda ent: -ent['left'])
+
+    def unlock_login(self, service: str, call: str) -> bool:
+        """ Lift a login wait: of a lock provider for its service, else of the LoginGuard.
+            An error is no unlock (False, logged): the caller never reports a lifted lock that is not. """
+        provider = self._lock_providers.get(str(service))
+        if provider is None:
+            return self.logins.unlock(service, call)
+        try:
+            return provider[1](call) is True
+        except Exception as ex:
+            self.errors += 1
+            log_throttled(logger, logging.ERROR, ('sec_lock_unlock', str(service), type(ex).__name__),
+                          f'Security: unlock by lock provider {service} failed: {ex!r}')
+            return False
+
     def register_check(self, name: str, fnc):
         """ Check of another area: fnc() -> [setup_check.hint(...)], quick, runs in the worker thread. """
         self._checks[str(name)] = fnc
@@ -842,7 +884,7 @@ class SecurityEngine:
             'alerts': list(self._alerts)[-100:],
             'actions': list(self._actions)[-100:],
             'audit': list(self._audit)[-SNAPSHOT_AUDIT:],
-            'login_waits': self.logins.waiting()[:100],
+            'login_waits': self.login_waits()[:100],
             'notices': self.notices.list(limit=SNAPSHOT_NOTICES),
             'own_call': self.own_calls.snapshot(),
             'hours': [dict(h, events=dict(h['events'])) for h in hours],

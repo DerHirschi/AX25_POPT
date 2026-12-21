@@ -20,6 +20,9 @@ Service side (port and server threads – all calls are non-blocking):
     sec.notice('bbs', 'login_fail', text='…', severity='warn', ref='call:MD1ABC') -> id
                                           # notice for the sysop, stays until acknowledged (C2)
     sec.register_check('web', fnc)        # own setup check, fnc() -> [setup_check.hint(...)] (C3)
+    sec.register_lock_provider('bbs_call', rows_fnc, unlock_fnc)   # own login lock shown with the login
+                                          # waits: rows_fnc() -> [{'call', 'fails', 'left'}], unlock_fnc(call) -> bool
+    sec.unregister_lock_provider('bbs_call')
     sec.state() / sec.is_active()         # cheap state for status icons: level off|ok|warn|alarm|none
     sec.own_calls.on / .tx(frame, port_id) / .rx(frame, port_id, port_typ)   # O1 hooks in ax25Port
     sec.own_calls.register('converse', fnc)   # own calls of an area, fnc() -> ['MD2SAW-3', …]
@@ -85,6 +88,12 @@ class NullSecurity:
     def register_check(self, *args, **kwargs):
         return None
 
+    def register_lock_provider(self, *args, **kwargs):
+        return None
+
+    def unregister_lock_provider(self, *args, **kwargs):
+        return None
+
     def login_wait(self, service, call) -> float:
         return 0.0
 
@@ -134,6 +143,8 @@ class SecurityAPI:
         self.audit = engine.audit
         self.notice = engine.notice
         self.register_check = engine.register_check
+        self.register_lock_provider = engine.register_lock_provider
+        self.unregister_lock_provider = engine.unregister_lock_provider
         self.own_calls = engine.own_calls           # O1 hooks in ax25Port: if oc.on: oc.tx()/oc.rx()
         self.state = engine.state
         self.is_active = engine.is_active
