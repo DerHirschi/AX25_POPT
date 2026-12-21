@@ -68,10 +68,17 @@ class _Base(unittest.TestCase):
         self.clock = _Clock()
         self.core, _c = _core(self.port_cfgs, self.bbs, alarm_port=1)
         self.variants = []
-        patcher = mock.patch('cli.station_texts.set_active_variant',
-                             side_effect=lambda call, v: self.variants.append((call, v)) or True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.active_var = {}
+
+        def set_var(call, v):
+            self.variants.append((call, v))
+            self.active_var[call] = v
+            return True
+        for name, fnc in (('set_active_variant', set_var),
+                          ('get_active_variant', lambda call: self.active_var.get(call, ''))):
+            patcher = mock.patch('cli.station_texts.' + name, side_effect=fnc)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.notified = []
         np = mock.patch.object(DxMode, '_notify', staticmethod(lambda text: self.notified.append(text)))
         np.start()
@@ -128,6 +135,14 @@ class TestOnOffTable(_Base):
         self.assertEqual(self.bbs.calls, [])
         self.assertEqual(self.variants, [])
         self.assertEqual(ft.calls, [(False, 'dx')])            # lifting only 'dx' pauses is always safe
+
+    def test_stop_keeps_a_variant_set_meanwhile(self):
+        """ CLI>CORE-1: TEXT VAR (or a rule) during the DX mode wins; the stop resets only its own 'dx' """
+        dx = self.dx()
+        dx.start([1])
+        self.active_var['MD1ABC'] = 'nacht'                    # sysop: TEXT VAR nacht
+        dx.stop()
+        self.assertEqual(self.active_var, {'MD1ABC': 'nacht', 'MD1ABC-2': ''})
 
     def test_no_radio_port_no_start(self):
         dx = self.dx()

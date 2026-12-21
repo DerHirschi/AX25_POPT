@@ -70,7 +70,7 @@ class DxMode:
         self._until = 0.0                        # max duration
         self._tail_until = 0.0                   # DX alarm over: end after the tail
         self._by_alarm = False
-        self._variant_calls = ()                 # calls whose text variant this mode set
+        self._variant_calls = ()                 # (call, variant) this mode set; reset only while still set
         self.was_active = self._read_state()     # GUI hint after a restart (X8: never switched on again)
 
     # ================================================================== readers: one field, no lock, never raise
@@ -326,7 +326,7 @@ class DxMode:
         for call in self._own_calls(ports):
             try:
                 if set_active_variant(call, variant):
-                    done.append(call)
+                    done.append((call, variant))
             except Exception as ex:
                 logger.error(f"DX mode: text variant for {call} failed: {ex!r}")
         with self._lock:
@@ -334,14 +334,18 @@ class DxMode:
 
     @staticmethod
     def _reset_variant(calls):
+        """ back to normal, but only where the variant is still the one this mode set: a TEXT VAR of the sysop
+            or a scheduler rule set meanwhile stays (whoever sets last wins, CLI>CORE-1) """
         if not calls:
             return
         try:
-            from cli.station_texts import set_active_variant
+            from cli.station_texts import set_active_variant, get_active_variant
         except ImportError:
             return
-        for call in calls:
+        for call, variant in calls:
             try:
+                if get_active_variant(call) != variant:
+                    continue
                 set_active_variant(call, '')
             except Exception as ex:
                 logger.error(f"DX mode: text variant reset for {call} failed: {ex!r}")
