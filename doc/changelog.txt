@@ -543,6 +543,14 @@ Neu:
   Einstellungen sind aus der Ferne weder sichtbar noch änderbar. Im PRP-Admin-Fenster neuer Reiter
   „Programme“ (Strg+9): Zustand, PID, Laufzeit, Neustarts, letzter Fehler; jede Aktion mit Rückfrage
   (Rufzeichen eintippen), das Ergebnis zeigt „Aktualisieren“.
+- PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen
+  Einstellungen, nach Gruppen geordnet, mit Einheit; der Variablenname steht klein dahinter. Der Tooltip zeigt
+  Hilfe und erlaubten Bereich. Felder ohne Beschreibung stehen unter „Weitere (Expertenansicht)“.
+  - Eingaben werden schon im Editor geprüft (Zahl, Bereich, Auswahl); ein falscher Wert wird nicht gesendet.
+  - Felder, die die Gegenstation aus der Ferne ablehnt (Dateien, Geräte, Netz, Rechte, Laufzeitdaten), sind
+    mit 🔒 gesperrt, der Grund steht im Tooltip.
+  - „Änderungen senden“ zeigt erst eine Liste Vorher → Nachher mit der Wirkung (sofort / nach Neustart);
+    gesendet wird erst nach Bestätigung. Passwörter erscheinen dort nur als ********.
 - PRP-Admin: Logs holen. Im Reiter „Dateien“ holt der neue Knopf „Logs holen“ alle Logdateien der Gegenstation
   in einem Rutsch, auch die rotierten, wahlweise nur ab einem Datum (JJJJ-MM-TT). Sie landen in einem neuen
   Unterordner „<Rufzeichen>_logs_<Datum-Uhrzeit>“ des gewählten Ordners; vorhandene Dateien werden nicht
@@ -587,6 +595,12 @@ Neu:
   Nodes, E> eigene Nodes werden zurückgehalten, T Transit-Sperre, Rn gesperrte Wege, Pn Bewährung), dieselben
   wie in der GUI. Mit Rufzeichen nur die Sperren, die diesen Link oder dieses Ziel betreffen. Nur lesend,
   ohne Sysop-Login.
+- Routing-Fenster: Sperren sind jetzt sichtbar. Reiter Links und Ziele haben eine Spalte „Sperren“ mit denselben
+  Kurzzeichen wie ROUTING LOCKS (E< E> T Rn Pn); im Reiter Links ersetzt sie die Spalte „Export-Filter“. Fährt man
+  mit der Maus auf die Zelle, steht jede Sperre ausgeschrieben da: was gesperrt ist, ob manuell (Link-Einstellung,
+  Wegsperre) oder automatisch (Auto-Link, Routenprüfung), seit wann und bei der Routenprüfung bis wann, dazu wo
+  man sie ändert. Das Link-Detail zeigt dieselben Zeilen, unter beiden Tabellen steht eine Legende. Geändert
+  werden Sperren weiter in der Konfiguration bzw. im Reiter Prüfung.
 - APRS-Monitor: Neuer Tab „Details“ (rechts, vorne). Ein Klick auf ein Paket zeigt das RAW mit farbigem Kopf,
   Pfad und Info-Feld, den Pfad Hop für Hop, Position, Symbol, wie oft das Paket in ±30 s gesehen wurde (RF/IS)
   und auf Wunsch alle zerlegten Felder. Dazu die Entscheidung des eigenen IGates und Digis mit Begründung,
@@ -726,6 +740,13 @@ Neu:
     und ändert nichts. Die Ausgabe ist reiner Text mit höchstens 79 Zeichen je Zeile. Senden über die CLI gibt
     es nicht (Dateibereich: FS GET).
   - Für einen eingeloggten Sysop ist die Abkürzung F jetzt mehrdeutig (FS/FT); FS geht weiter mit FS.
+- Datei senden: neue Option „Als ZIP packen (eine Datei)“. Alle gewählten Dateien gehen als ein ZIP-Archiv
+  hinaus (Deflate, höchste Stufe), das jedes Entpackprogramm öffnet. Nützlich für YAPP und AutoBIN, die selbst
+  nicht packen, und für mehrere Dateien auf einmal. Das Archiv heißt nach der ersten Datei (karte.zip, bei drei
+  Dateien karte_3.zip) und enthält nur die Dateinamen, keine Ordner; gleiche Namen werden nummeriert
+  („karte (2).txt“). Höchstens 100 Dateien und 64 MiB zusammen. Symbolische Links werden nicht gepackt. Gepackt
+  wird im Hintergrund und nur im Arbeitsspeicher (keine Temp-Datei), die Oberfläche hängt dabei nicht. Die Option
+  ist beim Öffnen des Fensters aus; eine Gegenstation kann kein ZIP anfordern.
 - BBS-Forward, geändert: Haben beide Seiten nichts mehr und schickt die Gegenstelle FF, antwortet PoPT jetzt
   wie FBB mit FQ und trennt. Bisher schickte PoPT selbst FF und wartete auf FQ; ging dabei ein Frame verloren,
   hing die Sitzung bis zum Timeout (5 min).
@@ -733,6 +754,9 @@ Neu:
   Benachrichtigungsziel PR-Mail. Die PN bleibt immer in der eigenen Box, wird nie weitergeleitet und nicht zur
   Heimat-BBS des Empfängers umgeleitet; die Warteschlange fasst höchstens 50 PNs.
 Fixes:
+- Log: Nach NET/ROM-Ereignissen (z. B. BBS-Forward, Converse-Login) stand oft die Warnung „Core-Tasker: task
+  '_routing_task' still queued“, obwohl nichts hing. Die Routing-Aufgabe wurde nur zweimal eingereiht und lief
+  trotzdem einmal. Der Fehlalarm ist weg; ein echter Rückstau wird weiterhin gemeldet.
 - BBS-Forward: Die Logzeile beim Verbindungs-Timeout nennt jetzt die Ursache: keine L2-Verbindung (Connect
   nicht beantwortet), verbunden aber keine SID (mit Zahl der empfangenen Bytes) oder hängengeblieben nach der SID
   (mit dem Schritt, auf den PoPT wartete). Bisher stand dort nur „Dead Connection?“.
@@ -787,6 +811,10 @@ Fixes:
     5 s lang nicht auf „y“, schaltet PoPT die Flusskontrolle für diese Verbindung ab (Warnung im Log).
   - Beim Verbindungsaufbau stehen Version, Portliste und die Werte des AGW-Ports (Baud, TX-Delay, Persistenz …)
     je in einer Logzeile. Bietet der Server den eingestellten AGW-Port nicht an, folgt eine Warnung.
+- Port-Einstellungen, Typ AGWPE-TCP: die AGWPE-Werte sind jetzt einstellbar (Verbindung: „AGW-Port“,
+  „Flusskontrolle (y)“, „Höchstens offen“, mit Erklärung als Tooltip, auch zu DAMA-Master und Flusskontrolle).
+  „Höchstens offen“ ist nur mit Flusskontrolle bearbeitbar. Ab Werk ändert sich nichts. Die Werte stehen auch im
+  Konfigurationsschema (Gruppe AGWPE), mit denselben Grenzen wie im Treiber.
 - Ports KISS-TCP, KISS seriell, AGWPE und AX25-Kernel: Fällt das Gerät aus (TNC/Soundmodem beendet die
   TCP-Verbindung, USB-Adapter gezogen, Schnittstelle weg), öffnet PoPT es selbst wieder. Wartezeit zwischen den
   Versuchen 1, 2, 5, 10, dann 30 s (parm_dev_backoff_max), ohne Begrenzung der Versuche. Abschalten:

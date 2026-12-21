@@ -96,9 +96,6 @@ class PoPTCoreTasker:
             self._tasker_q = ListBuffer()
             return
         self._last_tick = time.monotonic()
-        if self._routing_wake:
-            self._routing_wake = False
-            self._add_task_to_q(self._routing_task)
         if self._tasker_q.length > 15:
             log_throttled(logger, logging.WARNING, 'core_tasker_q',
                           f"Core-Tasker: task queue backlog, {self._tasker_q.length} tasks waiting")
@@ -108,6 +105,13 @@ class PoPTCoreTasker:
         self._1sec_task()
         self._2sec_task()
         self._30sec_task()
+        if self._routing_wake:
+            # after the timed tasks: the 0.5 s tick may have queued the routing task in this round
+            # already - then nothing to add and no "still queued" warning (R32, DEV-NetRom). A task
+            # left over from an overloaded round is still reported by the tick.
+            self._routing_wake = False
+            if self._routing_task not in self._tasker_q.buffer_get:
+                self._tasker_q.buffer_write(self._routing_task)
         t_delta = time.time() - start_timer
         n   = 0
         fnc = None

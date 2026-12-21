@@ -18,6 +18,7 @@ GROUPS = {
     'ax25.kiss': ('KISS / TNC', 'KISS / TNC'),
     'ax25.serial': ('Serielle Schnittstelle', 'Serial line'),
     'ax25.axip': ('AXIP', 'AXIP'),
+    'ax25.agwpe': ('AGWPE', 'AGWPE'),
     'ax25.group': ('Portgruppe', 'Port group'),
 }
 
@@ -102,6 +103,26 @@ ENTRIES = [
     _port_int('parm_axip_fail', 'ax25.axip', ('AXIP Fehlversuche', 'AXIP failures'),
               ('Fehlversuche bis eine AXIP-Gegenstelle als nicht erreichbar gilt.',
                'Failures until an AXIP peer counts as unreachable.'), ''),
+    # == AGWPE (PRIO 39 G4/G6, driver DEV-TNC)
+    _port_int('parm_agw_port', 'ax25.agwpe', ('AGW-Port', 'AGW port'),
+              ('-1: senden auf AGW-Port 0, Frames aller AGW-Ports annehmen (wie bisher). Ab 0: senden auf diesem '
+               'AGW-Port und nur dessen Frames annehmen (ein PoPT-Port je Funkkanal des Soundmodems).',
+               '-1: send on AGW port 0, take the frames of every AGW port (as before). From 0: send on this AGW '
+               'port and take only its frames (one PoPT port per radio channel of the soundmodem).'), ''),
+    _port_bool('parm_agw_flow', 'ax25.agwpe', ('AGWPE-Flusskontrolle', 'AGWPE flow control'),
+               ('Ab Werk aus. Keine Frames an den Server, solange dort so viele wie „Höchstens offene Frames“ '
+                'auf den Funk warten (Abfrage „y“). Bei Stau läuft T1 weiter. Mit DAMA-Master auf dem Port '
+                'pausiert auch der Master; verzögerte Antworten der Slaves können dann als „keine Antwort“ '
+                'zählen. Antwortet der Server 5 s nicht auf „y“, schaltet PoPT die Flusskontrolle für diese '
+                'Verbindung ab (Warnung im Log).',
+                'Off by default. No frames to the server while as many as "Max. outstanding frames" wait for '
+                "the air there ('y' query). T1 keeps running while held. With a DAMA master on the port the "
+                'master pauses too; delayed slave answers may then count as "no answer". If the server does '
+                "not answer 'y' for 5 s, PoPT switches the flow control off for this connection (warning in "
+                'the log).')),
+    _port_int('parm_agw_outstanding', 'ax25.agwpe', ('Höchstens offene Frames', 'Max. outstanding frames'),
+              ('Grenze für die AGWPE-Flusskontrolle. Wirkt nur mit AGWPE-Flusskontrolle an. Ab Werk 8.',
+               'Limit of the AGWPE flow control. Only with AGWPE flow control on. Default 8.'), ''),
     # == port group
     P(_GROUP + 'name', 'ax25.group', ('Name', 'Name'), (), 'str', max_len=32, remote=True, owner=_OWNER),
     P(_GROUP + 'primary', 'ax25.group', ('Hauptport', 'Primary port'),
