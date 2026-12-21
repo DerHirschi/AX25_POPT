@@ -4,6 +4,7 @@ Shared tooltip and '?' help button (PRIO 40).
 * Tooltip(widget, text): help text after a short delay while the mouse rests on the widget, or while the
   widget has the keyboard focus; Escape, a click or leaving hides it. text may be a function (read when the
   tip opens). Theme colours (ttk field colour, 1 px edge), word wrap, never off screen (tooltip_model.tip_position).
+* HeadingTip(tree, text_of): the same for the column headings of a ttk.Treeview (text_of(column_id)).
 * HelpButton(master, text, title=''): small '?' button; a click (or Space/Return) opens a non-modal help
   window with the longer text; Escape or the button closes it. Only one window per button.
 * attach_help(widget, reference, key, lang, help_parent=None): tooltip from a parameter reference
@@ -104,14 +105,18 @@ class Tooltip:
                                    background=bg, font='TkDefaultFont', padx=6, pady=4)
             self._label.pack(padx=1, pady=1)
             tip.update_idletasks()
-            x, y = tip_position(self._widget.winfo_rootx(), self._widget.winfo_rooty(),
-                                self._widget.winfo_height(), tip.winfo_reqwidth(), tip.winfo_reqheight(),
+            wx, wy, wh = self._anchor()
+            x, y = tip_position(wx, wy, wh, tip.winfo_reqwidth(), tip.winfo_reqheight(),
                                 self._widget.winfo_screenwidth(), self._widget.winfo_screenheight())
             tip.wm_geometry(f'+{x}+{y}')
             tip.deiconify()
             self._tip = tip
         except tk.TclError:
             self._tip = self._label = None
+
+    def _anchor(self) -> tuple:
+        """ (x, y, height) on the screen of what the tip explains: the widget. """
+        return self._widget.winfo_rootx(), self._widget.winfo_rooty(), self._widget.winfo_height()
 
     def _hide(self, _event=None):
         self._cancel()
@@ -125,6 +130,39 @@ class Tooltip:
     def _on_destroy(self, event=None):
         if event is None or event.widget is self._widget:
             self._hide()
+
+
+class HeadingTip(Tooltip):
+    """ Tooltip for the column headings of a ttk.Treeview: text_of(column_id) gives the text
+    ('' = no tip for this column); moving to another heading shows its text. """
+
+    def __init__(self, tree, text_of, **kw):
+        self._text_of = text_of
+        self._col = None
+        self._pointer = (0, 0)
+        super().__init__(tree, self._column_text, focus=False, **kw)
+        tree.bind('<Motion>', self._motion, add='+')
+
+    def _column_text(self) -> str:
+        return self._text_of(self._col) if self._col else ''
+
+    def _motion(self, event):
+        col = None
+        try:
+            if self._widget.identify_region(event.x, event.y) == 'heading':
+                col = self._widget.column(self._widget.identify_column(event.x), 'id')
+        except tk.TclError:
+            col = None
+        self._pointer = (event.x, event.y)
+        if col != self._col:
+            self._col = col
+            self._hide()
+            if col:
+                self._schedule()
+
+    def _anchor(self) -> tuple:
+        x, y = self._pointer
+        return self._widget.winfo_rootx() + x, self._widget.winfo_rooty(), y + 20
 
 
 class HelpButton(ttk.Button):
