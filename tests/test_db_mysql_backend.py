@@ -61,6 +61,7 @@ class FakeCursor:
 
     def execute(self, query, data=None):
         self.conn.executed.append((query, data))
+        self.conn.warnings_seen.append(self.conn.raise_on_warnings)
         action = self.conn.script.pop(0) if self.conn.script else None
         if callable(action):
             action = action()
@@ -90,6 +91,8 @@ class FakeConn:
         self.cursors = []
         self.commits = self.rollbacks = 0
         self.last_id = 0
+        self.raise_on_warnings = True
+        self.warnings_seen = []
 
     def is_connected(self):
         return self.alive
@@ -126,6 +129,15 @@ class TestMySqlBackend(unittest.TestCase):
         self.assertEqual(self.conn.executed[0], ("SELECT a FROM t WHERE b=%s;", ('MD1ABC',)))
         self.assertTrue(all(c.closed for c in self.conn.cursors))
 
+    def test_queries_use_the_configured_database(self):
+        """ Live test TEST03 (DB name popt_test): no fixed 'popt_db' in the queries. """
+        self.conn.script = [[('ConnHistory',), ('popt_schema',)], [(5,)]]
+        self.assertEqual(self.backend.get_all_tables(), ['ConnHistory', 'popt_schema'])
+        self.backend.get_bid()
+        self.assertEqual(self.conn.executed[0][0], "SHOW TABLES;")
+        self.assertIn("TABLE_SCHEMA=DATABASE()", self.conn.executed[1][0])
+        self.assertFalse([q for q, _d in self.conn.executed if 'popt_db' in q])
+
     def test_error_mapping(self):
         cases = [(_IntegrityError('dup'), SQLIntegrityError), (_DataError('too long'), SQLDataError),
                  (_ProgrammingError('syntax'), SQLSyntaxError), (_OperationalError('lock wait'), SQLSyntaxError)]
@@ -137,11 +149,37 @@ class TestMySqlBackend(unittest.TestCase):
                 self.assertIs(self.backend.conn, self.conn)       # still connected
         self.assertTrue(all(c.closed for c in self.conn.cursors))
 
-    def test_lost_connection(self):
+    def test_lost_connection_server_down(self):
         self.conn.alive = False
-        with self.assertRaises(SQLConnectionError):
-            self.backend.execute_query("SELECT 1;")
+        with mock.patch.object(self.my_sql.mysql.connector, 'connect', side_effect=_Error('refused')) as connect:
+            with self.assertRaises(SQLConnectionError):
+                self.backend.execute_query("SELECT 1;")
+            with self.assertRaises(SQLConnectionError):
+                self.backend.execute_query("SELECT 1;")             # within RECONNECT_MIN_S: no second attempt
+        self.assertEqual(connect.call_count, 1)
         self.assertIsNone(self.backend.conn)
+
+    def test_lost_connection_reconnects_on_next_call(self):
+        """ Live test TEST03 (KILL of the connection): the next call opens a new connection. """
+        self.conn.alive = False
+        new = FakeConn()
+        new.script = [[(1,)]]
+        with mock.patch.object(self.my_sql.mysql.connector, 'connect', return_value=new) as connect:
+            with self.assertLogs('PoPT', 'INFO'):
+                self.assertEqual(self.backend.execute_query("SELECT 1;"), [(1,)])
+        self.assertIs(self.backend.conn, new)
+        self.assertEqual(connect.call_args.kwargs['connection_timeout'], self.my_sql.RECONNECT_TIMEOUT_S)
+        self.assertEqual(connect.call_args.kwargs['database'], 'x')
+
+    def test_reconnect_waits_between_attempts(self):
+        self.conn.alive = False
+        with mock.patch.object(self.my_sql.mysql.connector, 'connect', side_effect=_Error('refused')):
+            with self.assertRaises(SQLConnectionError):
+                self.backend.execute_query("SELECT 1;")
+        self.backend._reconnect_at = 0                               # RECONNECT_MIN_S later
+        with mock.patch.object(self.my_sql.mysql.connector, 'connect', return_value=FakeConn()):
+            with self.assertLogs('PoPT', 'INFO'):
+                self.assertEqual(self.backend.execute_query("UPDATE t SET a=1;"), [])
 
     def test_connection_drops_during_query(self):
         def drop():
@@ -166,6 +204,15 @@ class TestMySqlBackend(unittest.TestCase):
         query = "INSERT IGNORE INTO t (a) VALUES (%s);"
         self.assertEqual(self.backend.execute_insert(query, ('MD1ABC',)), 1)
         self.assertEqual(self.backend.execute_insert(query, ('MD1ABC',)), 0)
+
+    def test_insert_ignore_without_raise_on_warnings(self):
+        """ Live test TEST03: a skipped duplicate is warning 1062, which raise_on_warnings turns into an error. """
+        self.conn.script = ['dup', None, None]
+        self.backend.execute_insert("INSERT IGNORE INTO t (a) VALUES (%s);", ('MD1ABC',))
+        self.backend.execute_query_bin(" insert ignore INTO t (a) VALUES (%s);", ('MD1ABC',))
+        self.backend.execute_query_bin("INSERT INTO t (a) VALUES (%s);", ('MD1ABC',))
+        self.assertEqual(self.conn.warnings_seen, [False, False, True])
+        self.assertTrue(self.conn.raise_on_warnings)                 # switched back on
 
     def test_commit_and_rollback(self):
         self.backend.commit_query()
