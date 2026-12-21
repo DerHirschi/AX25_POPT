@@ -137,6 +137,22 @@ class TestHub(unittest.TestCase):
         self.assertIn('join check failed (OSError)', logs.output[0])
         self.assertEqual(self.conv.user_rows(), [])
 
+    def test_ended_session_leaves_fail_closed(self):
+        alive = [True]
+        self.hub.join('s1', 'MD1ABC', '192.0.2.1', alive=lambda: alive[0])
+        self.hub.reap()
+        self.assertEqual(self.hub.count(), 1)
+        alive[0] = False
+        self.hub.reap()
+        self.assertEqual(self.hub.count(), 0)
+
+        def broken():
+            raise RuntimeError('x')
+        self.hub.join('s2', 'MD2XYZ', '192.0.2.2', alive=broken)
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.hub.reap()
+        self.assertEqual(self.conv.user_rows(), [])
+
     def test_idle_timeout_leaves(self):
         self.hub.join('s1', 'MD1ABC', '192.0.2.1')
         self.clock.now += 601
@@ -245,6 +261,30 @@ class TestConvHttp(unittest.TestCase):
         self.assertEqual(self.req('POST', '/api/conv/leave', {}, cookie, csrf)[0], 200)
         self.assertEqual(self.conv.user_rows(), [])
         self.assertEqual(self.req('POST', '/api/conv/say', {'line': 'x'}, cookie, csrf)[0], 409)
+
+    def test_web_session_end_leaves_converse(self):
+        """ Logout, expiry, password change, drop_user: out of the converse within a tick, not after 10 min. """
+        cookie, csrf = self.login()
+        self.assertEqual(self.req('POST', '/api/conv/join', {}, cookie, csrf)[0], 200)
+        self.assertEqual(len(self.conv.user_rows()), 1)
+        self.req('POST', '/api/logout', {}, cookie, csrf)
+        deadline = time.monotonic() + 3.0
+        while self.conv.user_rows() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual(self.conv.user_rows(), [])
+        self.assertEqual(self.hub.count(), 0)
+
+    def test_me_flag_only_with_switch_and_full(self):
+        cookie, _ = self.login()
+        self.assertIs(self.req('GET', '/api/me', cookie=cookie)[1]['converse'], False)   # api.converse not set
+        self.api.converse = True
+        self.assertIs(self.req('GET', '/api/me', cookie=cookie)[1]['converse'], True)
+
+    def test_stop_lets_everybody_leave(self):
+        cookie, csrf = self.login()
+        self.req('POST', '/api/conv/join', {}, cookie, csrf)
+        self.listener.stop()
+        self.assertEqual(self.conv.user_rows(), [])
 
     def test_not_joined_409(self):
         cookie, csrf = self.login()

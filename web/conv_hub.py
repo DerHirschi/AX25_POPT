@@ -42,6 +42,7 @@ GONE_QUEUE = 'web queue full'
 GONE_IDLE = 'web timeout'
 GONE_CLOSED = 'web closed'
 GONE_BLOCKED = 'web blocked'
+GONE_ENDED = 'web logout'
 
 
 def _clean(text: str) -> str:
@@ -121,9 +122,10 @@ class ConvQueue:
 
 
 class _Member:
-    __slots__ = ('call', 'queue', 'last_poll', 'ip', 'checked')
+    __slots__ = ('call', 'queue', 'last_poll', 'ip', 'checked', 'alive')
 
-    def __init__(self, call, queue, now, ip):
+    def __init__(self, call, queue, now, ip, alive=None):
+        self.alive = alive          # callable() -> bool: the web session still exists
         self.call = call
         self.queue = queue
         self.last_poll = now
@@ -187,7 +189,9 @@ class ConvHub:
             return self._members.get(handle)
 
     # ------------------------------------------------------------------ actions
-    def join(self, handle, call: str, ip: str, channel: int = 0) -> str:
+    def join(self, handle, call: str, ip: str, channel: int = 0, alive=None) -> str:
+        """ alive: callable() -> bool, False once the web session ended (logout, expiry, password change,
+        drop_user) - reap() then takes the member out of the converse within a tick. """
         conv = self._conv()
         if conv is None:
             return JOIN_OFF
@@ -198,7 +202,7 @@ class ConvHub:
                 return JOIN_TWICE
             if len(self._members) >= self.max_users:
                 return JOIN_FULL
-            member = _Member(call, ConvQueue(), self._clock(), ip)
+            member = _Member(call, ConvQueue(), self._clock(), ip, alive)
             self._members[handle] = member        # reserve the slot before the converse call
         try:
             ok = conv.bridge_login(handle, call, member.queue.sink, channel=int(channel), encoding='UTF-8',
@@ -272,12 +276,26 @@ class ConvHub:
         self.security.audit('web_conv_leave', member.call, member.ip, reason=reason)
 
     def reap(self):
-        """ Reaper tick: idle members leave. """
+        """ Tick of the listener (about 1 s): members whose web session ended or who stopped polling leave. """
         now = self._clock()
         with self._lock:
-            idle = [h for h, m in self._members.items() if now - m.last_poll > self.idle_timeout]
-        for handle in idle:
-            self.leave(handle, GONE_IDLE)
+            members = list(self._members.items())
+        for handle, member in members:
+            if now - member.last_poll > self.idle_timeout:
+                self.leave(handle, GONE_IDLE)
+            elif not self._session_alive(member):
+                self.leave(handle, GONE_ENDED)
+
+    @staticmethod
+    def _session_alive(member) -> bool:
+        if member.alive is None:
+            return True
+        try:
+            return member.alive() is True
+        except Exception as ex:     # noqa: BLE001 - fail closed: unknown = ended
+            log_throttled(logger, logging.ERROR, ('web_conv', 'alive', ex.__class__.__name__),
+                          f'Web converse: session check failed ({ex.__class__.__name__}) - member leaves')
+            return False
 
     def recheck(self, handle) -> bool:
         """ Recheck at the next request after RECHECK s: account, block list and the

@@ -38,13 +38,15 @@
   function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
 
   // ------------------------------------------------------------------ session
-  const PANES = ['login', 'register', 'code', 'pwform', 'app'];
+  const PANES = ['login', 'register', 'code', 'pwform', 'app', 'conv'];
   function only(id) { PANES.forEach(function (p) { $(p).hidden = p !== id; }); }
 
   function showLogin() {
     only('login'); $('nav').hidden = true; $('logout').hidden = true; $('pwbtn').hidden = true;
     $('who').textContent = '';
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    convStop('');
+    $('tab-C').hidden = true;
   }
 
   function showApp(user, state) {
@@ -52,6 +54,7 @@
     $('who').textContent = user + (state === 'limited' ? ' (nur lesen, Freigabe steht aus)' : '');
     selectBox('P');
     refreshCount();
+    api('GET', '/api/me').then(function (m) { $('tab-C').hidden = !(m.status === 200 && m.data.converse === true); });
     if (!pollTimer) { pollTimer = setInterval(refreshCount, 60000); }   // no push before C2
   }
 
@@ -178,10 +181,12 @@
   }
 
   function selectBox(which) {
-    box = which;
-    ['P', 'B', 'O'].forEach(function (b) {
+    ['P', 'B', 'O', 'C'].forEach(function (b) {
       if (b === which) { $('tab-' + b).setAttribute('aria-current', 'page'); } else { $('tab-' + b).removeAttribute('aria-current'); }
     });
+    if (which === 'C') { only('conv'); return; }
+    box = which;
+    only('app');
     $('filter').hidden = which !== 'B';
     if (which === 'B') { loadRubrics(); }
     closeReader();
@@ -304,6 +309,90 @@
       $('credits').hidden = false;
     }
   }
+
+  // ------------------------------------------------------------------ converse (PRIO 42)
+  // Long-poll: the server answers at once when lines are there, else after at most 20 s. Everything from the
+  // converse came over radio or the network and is hostile: textContent only.
+  let convOn = false;
+  let convNext = 0;
+  let convGen = 0;
+  const CONV_KEEP = 1000;
+  const CONV_TEXT = {
+    denied: 'Kein Zugang zum Converse (Konto nicht freigegeben oder gesperrt).',
+    twice: 'Du bist schon im Converse.',
+    refused: 'Der Converse lehnt ab: Das Rufzeichen ist schon angemeldet oder gesperrt.',
+    off: 'Der Converse läuft gerade nicht.',
+    full: 'Der Converse ist über die Webseite gerade voll.',
+  };
+
+  function convLine(text, cls) {
+    const log = $('conv-log');
+    const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+    log.appendChild(el('div', text, cls));
+    while (log.childNodes.length > CONV_KEEP) { log.removeChild(log.firstChild); }
+    if (stick) { log.scrollTop = log.scrollHeight; }
+  }
+
+  function convState(on) {
+    convOn = on;
+    $('conv-join').hidden = on;
+    $('conv-ch').disabled = on;
+    $('conv-leave').hidden = !on;
+    $('conv-form').hidden = !on;
+    if (on) { $('conv-line').focus(); }
+  }
+
+  function convStop(text) {
+    convGen += 1;
+    if (convOn && text) { convLine(text, 'sys'); }
+    convState(false);
+  }
+
+  function convPoll(gen) {
+    if (gen !== convGen) { return; }
+    const started = Date.now();
+    api('GET', '/api/conv/poll?after=' + convNext).then(function (r) {
+      if (gen !== convGen) { return; }
+      if (r.status !== 200) { convStop('Verbindung verloren – neu verbinden.'); return; }
+      (r.data.lines || []).forEach(function (x) { convLine(x[1]); });
+      convNext = r.data.next || convNext;
+      if (r.data.gone) { convStop('Verbindung verloren – neu verbinden.'); return; }
+      const quick = !(r.data.lines || []).length && Date.now() - started < 1000;   // no wait slot: poll slower
+      setTimeout(function () { convPoll(gen); }, quick ? 2000 : 0);
+    }).catch(function () {
+      if (gen === convGen) { setTimeout(function () { convPoll(gen); }, 3000); }
+    });
+  }
+
+  $('conv-join').addEventListener('click', function () {
+    api('POST', '/api/conv/join', { channel: parseInt($('conv-ch').value, 10) || 0 }).then(function (r) {
+      if (r.status === 200) {
+        convNext = 0;
+        convGen += 1;
+        convState(true);
+        convPoll(convGen);
+      } else if (r.status === 401) {
+        showLogin();
+      } else {
+        convLine(CONV_TEXT[r.data.key] || 'Betreten hat nicht geklappt.', 'sys');
+      }
+    });
+  });
+
+  $('conv-leave').addEventListener('click', function () {
+    api('POST', '/api/conv/leave').then(function () { convStop('Converse verlassen.'); });
+  });
+
+  $('conv-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    const line = $('conv-line').value;
+    if (!line) { return; }
+    api('POST', '/api/conv/say', { line: line }).then(function (r) {
+      if (r.status === 200) { $('conv-line').value = ''; }
+      else if (r.status === 429) { status('Zu schnell – bitte kurz warten.'); }
+      else { convStop('Verbindung verloren – neu verbinden.'); }
+    });
+  });
 
   showIcons();
   start();

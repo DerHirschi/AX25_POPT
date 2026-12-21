@@ -12,8 +12,8 @@ on (DEV-Config, default off) - not wired into web/service.py yet.
 All under the BBS user role; POST with the CSRF header like every other POST (server). handle = random id of
 the web session (never the cookie or its hash). say/poll/leave without join: 409. Every say/poll rechecks
 account, block list and security allow of the IP (SECURITY>WEB-6).
-Open for the build step: end the converse login when the web session ends (logout, rotate, drop_user) at
-once instead of by the idle timeout; reaper hook of the listener; page (bbs.js tab).
+The web session ending (logout, expiry, password change, drop_user) takes the member out of the converse
+within a second (listener tick -> hub.reap); stopping the listener lets everybody leave.
 """
 import secrets
 import threading
@@ -41,6 +41,8 @@ class ConvApi:
         app.route('POST', '/api/conv/say', self.say, role=ROLE_BBS_USER)
         app.route('GET', '/api/conv/poll', self.poll, role=ROLE_BBS_USER)
         app.route('POST', '/api/conv/leave', self.leave, role=ROLE_BBS_USER)
+        listener.tick_hooks.append(hub.reap)            # ended web sessions / idle members leave (1 s)
+        listener.stop_hooks.append(hub.close_all)       # listener stops: everybody leaves, long-polls end
 
     @staticmethod
     def _handle(req):
@@ -77,7 +79,9 @@ class ConvApi:
             channel = int(data.get('channel', 0))
         except (TypeError, ValueError):
             channel = 0
-        result = self.hub.join(self._handle(req), req.session.user, req.ip, channel if 0 <= channel < 32768 else 0)
+        sessions, sid = self.listener.sessions, req.session.sid_hash
+        result = self.hub.join(self._handle(req), req.session.user, req.ip, channel if 0 <= channel < 32768 else 0,
+                               alive=lambda: sessions.alive(sid))
         if result == JOIN_OK:
             return json_response({'ok': True})
         return json_response({'error': _JOIN_STATUS.get(result, 403), 'key': result}, _JOIN_STATUS.get(result, 403))

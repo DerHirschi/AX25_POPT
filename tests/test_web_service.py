@@ -153,6 +153,32 @@ class TestLoopback(unittest.TestCase):
         svc.listeners.clear()
 
 
+class TestConverseSwitch(unittest.TestCase):
+    """ PRIO 42: the converse is only installed with web.bbs.converse on (default off). """
+    def setUp(self):
+        self.addCleanup(register.set_active, None)
+
+    def routes(self, **bbs):
+        svc = WebService(SimpleNamespace(get_loConverse=lambda: None), get_cfg=Cfg(bbs=dict(enabled=True, host=LOCAL, **bbs)),
+                         listener_factory=factory, accounts=MemAccounts())
+        svc.start()
+        self.addCleanup(svc.stop)
+        listener = svc.listeners['bbs']
+        return {path for (method, path) in listener.app.routes}, svc.apis["bbs"]
+
+    def test_default_off(self):
+        from cfg.web_cfg import getNew_web_cfg
+        self.assertIs(getNew_web_cfg()['bbs']['converse'], False)
+        routes, api = self.routes()
+        self.assertNotIn('/api/conv/join', routes)
+        self.assertFalse(api.converse)
+
+    def test_on(self):
+        routes, api = self.routes(converse=True)
+        self.assertTrue({'/api/conv/join', '/api/conv/say', '/api/conv/poll', '/api/conv/leave'} <= routes)
+        self.assertTrue(api.converse)
+
+
 class TestSetupCheck(unittest.TestCase):
     """ SECURITY>WEB-5: hint 'web_plain' for areas that really listen in clear text on the network. """
     def svc(self, **areas):
