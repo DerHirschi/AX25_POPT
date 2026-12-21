@@ -62,6 +62,9 @@ def getNew_port_cfg():
         parm_kiss_F_Duplex     = 0,
         parm_kiss_channel      = 0,
         parm_kiss_smack        = 'auto', # SMACK: 'auto' (TNC starts it), 'on' (host starts), 'off'
+        parm_agw_port          = -1,     # G4 AGWPE: -1 TX on AGW port 0, RX all (as before); n: only AGW port n
+        parm_agw_flow          = False,  # G4 AGWPE: wait while the server holds parm_agw_outstanding frames ('y')
+        parm_agw_outstanding   = 8,
         parm_dev_reconnect     = True,   # X3b: reopen the device after a loss (KISS TCP/serial, AGWPE, kernel)
         parm_dev_backoff_max   = 30,     # X3b: longest wait between two attempts, s (1-3600)
         parm_kiss_multi_ch     = False,
