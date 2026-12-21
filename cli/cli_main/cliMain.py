@@ -32,6 +32,7 @@ from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FR
     CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
+from cli import cli_prompt
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
 from cli.cli_help.registry import CliCmd, resolve_cmd
 from cli.cli_help.help_render import transliterate
@@ -181,6 +182,7 @@ class DefaultCLI(object):
         logger.debug(self._logTag + "Init")
         stat_cfg: dict              = connection.get_stat_cfg
         self._stat_cfg_index_call   = stat_cfg.get('stat_parm_Call', 'NOCALL')
+        self._prompt_tpl            = cli_prompt.normalize_prompt(stat_cfg.get(cli_prompt.PROMPT_KEY, ''))
 
         self._connection            = connection
         self._own_port              = connection.own_port
@@ -566,7 +568,8 @@ class DefaultCLI(object):
     # Helper
     # TX-Stuff
     def get_ts_prompt(self):
-        return f"\r{self._my_call_str} ({datetime.now().strftime('%H:%M:%S')})>"
+        """ The prompt: template of the station (cli/cli_prompt.py), '' = '<own call> (HH:MM:SS)>' """
+        return cli_prompt.render_prompt(self._prompt_tpl, self._my_call_str, self._to_call_str)
 
     def send_prompt(self):
         self.send_output(self.get_ts_prompt(), env_vars=False)
