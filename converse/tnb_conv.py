@@ -32,8 +32,17 @@ CONV_SSID_NUMBER = '11'          # TNN partab position of ConvSSID (global.c), b
 TNN_NO_PORT = 255
 
 
-def _row(rows, num, text, status, target='', note=''):
-    rows.append(dict(line=num, text=text, status=status, target=target, note=note))
+# place in PoPT for what is left to the sysop (row 'where', as the routing import: window -> field)
+WHERE_TCP = ('Converse über TCP (IPCONV) gibt es in PoPT nicht: Host-Link über AX.25/NET/ROM '
+             '(Einstellungen → Converse)')
+WHERE_SWITCH = 'Einstellungen → Converse: Host-Links einschalten (nach Prüfung der Partner)'
+WHERE_STATION = 'Einstellungen → Station: neue Station Typ CONV {call}, an die Ports hängen'
+
+
+def _row(rows, num, text, status, target='', note='', where='', what=()):
+    """where: place in PoPT for what the sysop still has to do, what: the values there"""
+    rows.append(dict(line=num, text=text, status=status, target=target, note=note, where=where,
+                     what=list(what)))
 
 
 def _match(word: str, name: str, least: int) -> bool:
@@ -72,7 +81,8 @@ def import_line(state: dict, rows: list, num: int, line: str, port_map: Optional
     try:
         if _match(first, 'IPCONVERS', 3):
             _row(rows, num, line, MANUAL_ROW, 'Converse (TCP)',
-                 'IPCONV: PoPT hat keinen Convers über TCP; von Hand entscheiden (DEV-Converse)')
+                 'IPCONV: PoPT hat keinen Convers über TCP; von Hand entscheiden (DEV-Converse)',
+                 WHERE_TCP, (' '.join(words[1:]) or 'IPCONV',))
         elif _match(first, 'PARMS', 2):
             _conv_ssid(state, rows, num, line, words[2:])
         elif len(words) >= 2 and _match(words[1], 'HOSTNAME', 1) and words[1].upper() != 'C':
@@ -103,7 +113,8 @@ def _host_link(state, rows, num, line, args, port_map):
     notes = []
     if '.' in target or not normalize_station_call(target):
         _row(rows, num, line, MANUAL_ROW, 'Converse (TCP)',
-             f'TCP-Link zu {args[1]}: PoPT hat keinen Convers über TCP; von Hand entscheiden (DEV-Converse)')
+             f'TCP-Link zu {args[1]}: PoPT hat keinen Convers über TCP; von Hand entscheiden (DEV-Converse)',
+             WHERE_TCP, (' '.join(args),))
         return
     rest = args[2:]
     if rest and int(rest[0]) != TNN_NO_PORT:
@@ -125,9 +136,11 @@ def _host_link(state, rows, num, line, args, port_map):
         raise ValueError(f'mehr als {MAX_HOST_LINKS} Partner')
     links.append(link)
     state['converse']['host_links'] = links
+    where, what = '', ()
     if not state['converse']['host_enabled']:
         notes.append('Host-Links bleiben aus, bis der Sysop sie einschaltet')
-    _row(rows, num, line, TAKEN, 'converse.host_links', '; '.join(notes))
+        where, what = WHERE_SWITCH, (f"{link['name']} ({link['call']}, {link['mode']})",)
+    _row(rows, num, line, TAKEN, 'converse.host_links', '; '.join(notes), where, what)
 
 
 def _conv_ssid(state, rows, num, line, args):
@@ -147,14 +160,17 @@ def _conv_ssid(state, rows, num, line, args):
     if not node:
         _row(rows, num, line, TAKEN, 'converse.host_ssid',
              f'Node-Rufzeichen unbekannt: Station <Node>-{ssid} mit Typ CONV von Hand anlegen '
-             f'und im Tab Converse als Converse-Station wählen')
+             f'und im Tab Converse als Converse-Station wählen',
+             WHERE_STATION.format(call=f'<Node>-{ssid}'),
+             (f'danach Einstellungen → Converse: Converse-Station <Node>-{ssid}',))
         return
     call = f'{node}-{ssid}'
     state['converse']['station_call'] = call
     state['station'] = dict(call=call, stat_parm_cli='CONV')
     _row(rows, num, line, TAKEN, 'converse.station_call',
          f'Station {call} mit Typ CONV anlegen und an die Ports hängen (Stationsverwaltung): '
-         f'TNN nutzt ConvSSID nur für ausgehende Host-Links; ohne die Station wählt PoPT nicht')
+         f'TNN nutzt ConvSSID nur für ausgehende Host-Links; ohne die Station wählt PoPT nicht',
+         WHERE_STATION.format(call=call), (f'Rufzeichen {call}, Typ CONV',))
 
 
 def parse_converse(text: str, base: Optional[dict] = None, port_map: Optional[dict] = None,

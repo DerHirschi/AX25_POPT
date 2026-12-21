@@ -59,6 +59,17 @@ class TestParse(unittest.TestCase):
         self.assertNotIn(15, self.by_line)          # LINKS
         self.assertEqual(len(self.res['rows']), 7)
 
+    def test_what_is_left_has_a_place(self):
+        """ every row with something left for the sysop names the place in PoPT (routing import hand list) """
+        self.assertIn('Host-Links einschalten', self.by_line[5]['where'])
+        self.assertEqual(self.by_line[5]['what'], ['md3cnv (MD3CNV, l2)'])
+        self.assertIn('TCP', self.by_line[8]['where'])
+        self.assertIn('TCP', self.by_line[14]['where'])
+        self.assertIn('Typ CONV MD2NOD-10', self.by_line[13]['where'])
+        self.assertEqual(self.by_line[4]['where'], '')         # hostname: nothing left
+        for row in self.res['rows']:
+            self.assertIsInstance(row['what'], list)
+
     def test_unmapped_port_noted(self):
         res = T.parse_converse('CONV C md3cnv MD3CNV 4\n')
         self.assertEqual(res['converse']['host_links'][0]['port_id'], 4)
