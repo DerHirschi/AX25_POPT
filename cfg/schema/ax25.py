@@ -7,6 +7,7 @@ remote admin's own link (protect 'access_port'). Not described: port type/device
 parm_PortParm), monitor colours (GUI), parm_telnet (DEV-Telnet), parm_ext_instance (DEV-Direwolf),
 multicast (DEV-Multicast) and the dict settings station_tx / dist_km of a group (no schema type yet).
 """
+from ax25.ax25_l2.ax25Kiss import SMACK_MODES
 from ax25.ax25_ports.port_group import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES
 from ax25.ax25_ports.port_limits import PORT_LIMITS
 from cfg.constant import MAX_PORTS
@@ -19,12 +20,19 @@ GROUPS = {
     'ax25.serial': ('Serielle Schnittstelle', 'Serial line'),
     'ax25.axip': ('AXIP', 'AXIP'),
     'ax25.agwpe': ('AGWPE', 'AGWPE'),
+    'ax25.device': ('Gerät', 'Device'),
     'ax25.group': ('Portgruppe', 'Port group'),
 }
 
 _OWNER = 'DEV-AX25'
 _PORT = 'port_cfgs.*.'
 _GROUP = 'portGroup_cfg.*.'
+
+_SMACK_NAMES = {
+    'auto': ('auto (TNC beginnt)', 'auto (TNC starts)'),
+    'on': ('an (PoPT beginnt)', 'on (PoPT starts)'),
+    'off': ('aus', 'off'),
+}
 
 _TX_MODES = {
     'primary': ('immer Hauptport', 'always the primary port'),
@@ -95,10 +103,24 @@ ENTRIES = [
               ('0 = Halbduplex, 1 = Vollduplex.', '0 = half duplex, 1 = full duplex.'), ''),
     _port_int('parm_kiss_channel', 'ax25.kiss', ('KISS-Kanal', 'KISS channel'),
               ('Kanal eines Mehrkanal-TNC.', 'Channel of a multi channel TNC.'), ''),
+    P(_PORT + 'parm_kiss_smack', 'ax25.kiss', ('SMACK', 'SMACK'),
+      ('SMACK = KISS mit Prüfsumme (CRC). auto (ab Werk): PoPT sendet mit CRC, sobald der TNC so sendet. '
+       'an: PoPT beginnt sofort mit CRC, nur für TNCs, die SMACK können. aus: nie mit CRC senden.',
+       'SMACK = KISS with checksum (CRC). auto (default): PoPT sends with CRC as soon as the TNC does. '
+       'on: PoPT starts with CRC at once, only for TNCs that know SMACK. off: never send with CRC.'),
+      'choice', choices=tuple((mode, _SMACK_NAMES[mode]) for mode in SMACK_MODES), restart=True,
+      protect='access_port', owner=_OWNER),
     # == serial line
     _port_bool('parm_serial_rts', 'ax25.serial', ('RTS', 'RTS'), ()),
     _port_bool('parm_serial_dtr', 'ax25.serial', ('DTR', 'DTR'), ()),
     _port_bool('parm_serial_xonxoff', 'ax25.serial', ('XON/XOFF', 'XON/XOFF'), ()),
+    _port_bool('parm_serial_apply_lines', 'ax25.serial', ('Leitungen setzen', 'Apply line settings'),
+               ('Ab Werk aus: unter Linux und Windows setzt PoPT DTR, RTS und XON/XOFF nicht, es gilt die '
+                'Vorgabe des Treibers (wie bisher). An: die Werte von DTR, RTS und XON/XOFF werden beim Öffnen '
+                'gesetzt. Unter macOS werden sie immer gesetzt.',
+                'Off by default: on Linux and Windows PoPT does not set DTR, RTS and XON/XOFF, the driver '
+                'default applies (as before). On: the DTR, RTS and XON/XOFF values are set when the port opens. '
+                'On macOS they are always set.')),
     # == AXIP
     _port_int('parm_axip_fail', 'ax25.axip', ('AXIP Fehlversuche', 'AXIP failures'),
               ('Fehlversuche bis eine AXIP-Gegenstelle als nicht erreichbar gilt.',
@@ -123,6 +145,19 @@ ENTRIES = [
     _port_int('parm_agw_outstanding', 'ax25.agwpe', ('Höchstens offene Frames', 'Max. outstanding frames'),
               ('Grenze für die AGWPE-Flusskontrolle. Wirkt nur mit AGWPE-Flusskontrolle an. Ab Werk 8.',
                'Limit of the AGWPE flow control. Only with AGWPE flow control on. Default 8.'), ''),
+    # == device restart (X3b, drivers KISS TCP/serial, AGWPE, AX.25 kernel)
+    _port_bool('parm_dev_reconnect', 'ax25.device', ('Gerät neu öffnen', 'Reopen device'),
+               ('Ab Werk an: Bricht die Verbindung zum Gerät ab (TNC, Soundmodem, Kernel-Interface), öffnet '
+                'PoPT es wieder, mit wachsender Pause bis „Längste Pause“. Aus: der Port bleibt zu. '
+                'Mehrkanal-Slaves folgen ihrem Master.',
+                'On by default: if the link to the device breaks (TNC, soundmodem, kernel interface), PoPT '
+                'opens it again, with a growing pause up to "Longest pause". Off: the port stays closed. '
+                'Multi channel slaves follow their master.')),
+    _port_int('parm_dev_backoff_max', 'ax25.device', ('Längste Pause', 'Longest pause'),
+              ('Längste Wartezeit zwischen zwei Versuchen. Die Pausen wachsen 1, 2, 5, 10, 30 s; ein kleinerer '
+               'Wert kürzt sie (5 = höchstens 5 s), Werte über 30 ändern nichts. Ab Werk 30.',
+               'Longest wait between two attempts. The pauses grow 1, 2, 5, 10, 30 s; a smaller value cuts them '
+               '(5 = at most 5 s), values above 30 change nothing. Default 30.'), 's'),
     # == port group
     P(_GROUP + 'name', 'ax25.group', ('Name', 'Name'), (), 'str', max_len=32, remote=True, owner=_OWNER),
     P(_GROUP + 'primary', 'ax25.group', ('Hauptport', 'Primary port'),
