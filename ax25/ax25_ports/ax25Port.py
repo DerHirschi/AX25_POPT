@@ -207,6 +207,9 @@ class AX25Port(DamaSlavePortMixin):
         setattr(frame, 'rx_time', datetime.datetime.now())
         # frame.rx_time = datetime.datetime.now()
         self._update_monitor(ax25frame=frame, tx=True)
+        own_calls = get_security().own_calls        # O1: own calls heard back are echoes (DEV-Security)
+        if own_calls.on:
+            own_calls.tx(frame, self.port_id)
         self._dualPort_monitor_input(ax25frame=frame, tx=True)
         try:
             # own TX bytes for the port load (routing traffic monitor)
@@ -982,6 +985,9 @@ class AX25Port(DamaSlavePortMixin):
                 self._mcast_server.mcast_rx(ax25frame=ax25frame)
         if getattr(ax25frame, 'group_rx', RX_NEW) == RX_NEW:
             # port group: a copy or our own echo is no new frame for RX-Echo (§2.7, review R16 S8)
+            own_calls = get_security().own_calls    # O1: own call from a foreign path? (DEV-Security)
+            if own_calls.on:
+                own_calls.rx(ax25frame, self.port_id, self.port_typ)
             self._rx_echo(ax25_frame=ax25frame)
 
     def _rx_dualPort_handler(self, ax25_frame, frame_conf=None):

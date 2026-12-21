@@ -32,6 +32,7 @@ from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
 from core.security.login_guard import LoginGuard
 from core.security.notices import Notices
+from core.security.own_calls import OwnCallGuard
 from core.security import setup_check
 from core.security.rules import build_rules, rules_for
 from core.security.store import SecurityStore, write_json_atomic, read_json
@@ -105,6 +106,8 @@ class SecurityEngine:
         self._audit = deque(maxlen=LIVE_AUDIT)
         self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
         self.notices = Notices(clock, keep_days=self._cfg['notice_keep_days'])   # Security Center C2
+        self.own_calls = OwnCallGuard(clock, self._cfg['own_call_guard'])      # O1: own calls, measuring only
+        self.own_calls.apply_cfg(self._cfg['own_call_guard'], self._cfg['enabled'])
         self._notice_pruned = 0.0
         self._checks = {}                        # name -> fnc() -> [hint]: checks of other areas (C3)
         self._checked = None                     # time of the last setup check
@@ -149,6 +152,8 @@ class SecurityEngine:
         self.bans.set_params(cfg)
         self.rules = build_rules(cfg['rules'])
         self.store.retention_days = cfg['retention_days']
+        if hasattr(self, 'own_calls'):
+            self.own_calls.apply_cfg(cfg['own_call_guard'], cfg['enabled'])
         if hasattr(self, 'notices'):
             self.notices.keep_days = cfg['notice_keep_days']
         self.f2b.set_enabled(cfg['f2b_log'])
@@ -651,6 +656,7 @@ class SecurityEngine:
             self._actions.append({'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
             self.store.put('actions', {'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
         self._flush_minute()
+        self.own_calls.tick(now)
         if self._first_tick is None:
             self._first_tick = now
         if (self._checked is None and now - self._first_tick >= SETUP_FIRST_SEC) or \
@@ -802,6 +808,7 @@ class SecurityEngine:
             'audit': list(self._audit)[-SNAPSHOT_AUDIT:],
             'login_waits': self.logins.waiting()[:100],
             'notices': self.notices.list(limit=SNAPSHOT_NOTICES),
+            'own_call': self.own_calls.snapshot(),
             'hours': [dict(h, events=dict(h['events'])) for h in hours],
             'traffic': self.traffic.snapshot(),
             'services': [dict(v, service=k[0], port_id=k[1]) for k, v in list(self._services.items())],
