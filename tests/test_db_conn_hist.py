@@ -9,7 +9,8 @@ from datetime import datetime, timedelta
 
 from cfg.default_config import getNew_ConnHistory_struc
 from sql_db import sql_str
-from sql_db.db_conn_hist import CONN_HIST_TIME_FORMAT, _parse_time, _time_text, conn_hist_to_row
+from sql_db.db_conn_hist import (CONN_HIST_KEEP_DAYS, CONN_HIST_TIME_FORMAT, _parse_time, _time_text,
+                                 conn_hist_keep_days, conn_hist_purge_old, conn_hist_to_row)
 from sql_db.sql_Error import SQLSyntaxError
 from db_fixtures import lock_is_free, make_memory_db, make_mysql_db
 
@@ -227,6 +228,69 @@ class TestConnHistTimeText(unittest.TestCase):
         self.assertEqual(_time_text(t), '2026-12-20 10:00:00.000007')
 
 
+class TestConnHistRetention(unittest.TestCase):
+    """ Retention (KOORDINATION 21.12.): conn_hist_keep_days, factory 365, 0 = never; deleted in windows. """
+
+    def setUp(self):
+        self.db = make_memory_db(with_data=False)
+        # 30 entries one day apart: T0 - 29 days ... T0
+        self.db.conn_hist_import([dict(entry(n), time=T0 - timedelta(days=n)) for n in range(30)])
+
+    def times(self):
+        return sorted(e['time'] for _i, e in self.db.conn_hist_page(limit=100))
+
+    def test_delete_older_in_windows(self):
+        statements = []
+        orig = self.db._commit_query_bin
+        self.db._commit_query_bin = lambda q, d: statements.append(q) or orig(q, d)
+        self.assertEqual(self.db.conn_hist_delete_older(T0 - timedelta(days=9, hours=12), batch=7), 20)
+        self.assertEqual(len([q for q in statements if q.startswith('DELETE')]), 3)     # 7 + 7 + 6
+        self.assertEqual(self.times()[0], T0 - timedelta(days=9))
+        self.assertEqual(self.db.conn_hist_count(), 10)
+        self.assertTrue(lock_is_free(self.db))
+
+    def test_nothing_old(self):
+        self.assertEqual(self.db.conn_hist_delete_older(T0 - timedelta(days=100)), 0)
+        self.assertEqual(self.db.conn_hist_delete_older(None), 0)
+        self.assertEqual(self.db.conn_hist_count(), 30)
+
+    def test_time_text_and_bad_time(self):
+        self.assertEqual(self.db.conn_hist_delete_older('2026-12-11 10:00:00'), 20)     # time text, like stored
+        with self.assertRaises(ValueError):
+            self.db.conn_hist_delete_older('yesterday')
+
+    def test_should_stop(self):
+        calls = []
+
+        def stop():
+            calls.append(1)
+            return len(calls) > 1                                          # one window, then stop
+        self.assertEqual(self.db.conn_hist_delete_older(T0, batch=5, should_stop=stop), 5)
+        self.assertEqual(self.db.conn_hist_count(), 25)
+
+    def test_db_off(self):
+        self.db.db = None
+        self.assertEqual(self.db.conn_hist_delete_older(T0), 0)
+
+    def test_purge_old(self):
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            self.assertEqual(conn_hist_purge_old(self.db, keep_days=10, now=T0 + timedelta(hours=1)), 20)
+        lines = [line for line in logs.output if 'ConnHistory retention' in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn('20 entries', lines[0])
+        self.assertNotIn('MD1ABC', lines[0])                               # count only, no data
+        self.assertEqual(self.db.conn_hist_count(), 10)
+
+    def test_purge_never_and_defaults(self):
+        self.assertEqual(conn_hist_purge_old(self.db, keep_days=0, now=T0 + timedelta(days=999)), 0)
+        self.assertEqual(self.db.conn_hist_count(), 30)
+        self.assertEqual(conn_hist_purge_old(None, keep_days=10), 0)
+        self.assertEqual(CONN_HIST_KEEP_DAYS, 365)
+        self.assertEqual(conn_hist_purge_old(self.db, now=T0 + timedelta(days=350, hours=12)), 15)   # factory 365 d: n >= 15
+        for raw, days in ((None, 365), ('x', 365), (-1, 365), ('30', 30), (0, 0), (10 ** 9, 36500)):
+            self.assertEqual(conn_hist_keep_days(raw), days, raw)
+
+
 class TestConnHistMySql(unittest.TestCase):
 
     def test_placeholders_and_dialect(self):
@@ -241,6 +305,12 @@ class TestConnHistMySql(unittest.TestCase):
         for query, data in fake.queries:
             self.assertNotIn('MD1ABC', query)
         self.assertEqual(fake.commits, 2)                         # insert + one import transaction
+
+    def test_delete_older_placeholders(self):
+        db, fake = make_mysql_db(self, result=[(1,), (2,)])
+        self.assertEqual(db.conn_hist_delete_older(T0, batch=5), 2)   # fewer than batch: one window
+        deletes = [(q, d) for q, d in fake.queries if q.startswith('DELETE')]
+        self.assertEqual(deletes, [("DELETE FROM ConnHistory WHERE ID IN (%s,%s);", (1, 2))])
 
 
 if __name__ == '__main__':
