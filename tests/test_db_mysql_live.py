@@ -23,6 +23,7 @@ from sql_db.db_statistic import SCHEMA_TABLES, stat_tables
 from db_fixtures import lock_is_free
 from test_db_characterization import FWD_MSG, WX
 from test_db_bbs_bid import BidCases
+from test_db_net_inventory import NetCases
 from test_db_guestbook import GuestbookCases
 from test_db_conn_hist import T0, entry
 from test_db_statistic import minute
@@ -311,6 +312,11 @@ class TestGuestbookLive(GuestbookCases, LiveCase):
 class TestBidLive(BidCases, LiveCase):
     """ PRIO 58a: BID table and counter on a real server (created at the first use; pms tables for the backfill). """
     groups = ('bbs',)
+
+
+class TestNetInventoryLive(NetCases, LiveCase):
+    """ PRIO 63 A1: network inventory tables on a real server (created at the first use). """
+    groups = ()
 
 
 if __name__ == '__main__':
