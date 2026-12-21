@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | stable (behaviour); compatibility with TNN/BPQ not tested – draft, content DEV-Multicast (MULTICAST>DOKU-3), text DEV-Doku; reviewed by DEV-Multicast (MULTICAST>DOKU-4) |
-| Version | protocol version 1 (no version field on the wire) – document 2026-12-21 (`ai-dev` @ `441212b4`, VER 2.127.42) (MCast code unchanged since cf0fd103) |
+| Status | stable (behaviour); compatibility with TNN/BPQ not tested – draft, content DEV-Multicast (MULTICAST>DOKU-3), text DEV-Doku; reviewed by DEV-Multicast (MULTICAST>DOKU-4); content additions DEV-Multicast (MULTICAST>DOKU-5) |
+| Version | protocol version 1 (no version field on the wire) – document 2026-12-22 (`feature/multicast` @ `c3a000d9`, contains integration/2026-12-21-r39 `0cd9141b`); wire format and forwarding unchanged since cf0fd103 (VER 2.127.42) |
 | Owner | DEV-Multicast |
-| Code | `ax25/ax25_ports/ax25Multicast.py` (server class `ax25Multicast`, `MCastChannel`), `ax25/ax25_ports/mcast/dupfilter.py`, `mcast/hosts.py`, `mcast/limits.py`, `cli/cli_frontends/cliMCAST.py` (`MCastCLI`, text commands), `ax25/ax25_ports/ax25Port.py` `_process_rx_buf` (RX hook), `ax25/ax25_ports/ax25Port_AXIP.py` `_tx_device` / `tx_multicast` (TX), `init` (registers the port with the server) |
+| Code | `ax25/ax25_ports/ax25Multicast.py` (server class `ax25Multicast`, `MCastChannel`), `ax25/ax25_ports/mcast/dupfilter.py`, `mcast/hosts.py`, `mcast/limits.py`, `cli/cli_frontends/cliMCAST.py` (`MCastCLI`, text commands), `ax25/ax25_ports/ax25Port.py` `_process_rx_buf` (RX hook), `ax25/ax25_ports/ax25Port_AXIP.py` `_tx_device` / `tx_multicast` (TX), `init` (registers the port with the server), `ax25/ax25_ports/axip_watch.py` (peer watch); `ax25Multicast.cfg_lock`, `prp/prp_admin/cfg_apply.py` `section_lock` (remote SET); `ax25Port._call_allowed` with `core/security` `call_allowed` (allowlist on SABM); `bbs/bbs_passive_fwd.py` `listen_port` (`MCAST_PORT_TYP`, `MCAST_PORT_FLAG`); `cliMain._ctext_suppressed` (C text rule) |
 | Layer | AXIP (AX.25 in UDP, CRC-16 behind the frame); any AX.25 frame type and PID. Text commands: AX.25 L7, I frames (PID 0xF0) to the server call |
-| Tests | `tests/test_mcast_server.py`, `tests/test_mcast_udp.py`, `tests/test_mcast_cli_gui.py`, `tests/test_mcast_snapshot.py`, `tests/test_cfg_mcast_defaults.py`, `tests/test_statistics_mcast_window.py`, fake `tests/mcast_fake.py` |
+| Tests | `tests/test_mcast_server.py`, `tests/test_mcast_udp.py`, `tests/test_mcast_cli_gui.py`, `tests/test_mcast_snapshot.py`, `tests/test_cfg_mcast_defaults.py`, `tests/test_statistics_mcast_window.py`, `tests/test_mcast_ctext_u2.py`, `tests/test_mcast_cfg_lock.py`, `tests/test_prp_admin_cfg_apply.py`, `tests/test_prp_admin_mcast_live.py`, `tests/test_bbs_passive_fwd.py`, `tests/test_bbs_passive_fwd_port.py`, `tests/test_ax25_axip_watch_p44.py`, `tests/test_gui_schema_detail_mcast.py`, fake `tests/mcast_fake.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -19,6 +19,11 @@ Nicht-Mitglieder, Zeitlimits und Duplikatfilter. Es gibt keinen Abmeldebefehl; w
 Zeitlimit. Ab Werk aus. Der Sysop braucht einen AXIP-Port mit „Multicast“ an und eine Station mit CLI-Typ MCAST
 (deren Rufzeichen ist das Server-Rufzeichen). Teilnehmen kann jede Station, die AXIP spricht, ohne PoPT-Erweiterung;
 mit TNN und BPQ ist das nicht getestet.
+
+Stand 22.12.: Leitungsformat und Weiterleitung unverändert. Neu am Rand: Die Allowlist pro Port gilt auch für die
+Anmeldung; der passive BBS-Forward liest auf dem MCast-Port mit (sendet nie); ein Fern-SET von `mcast_cfg` läuft
+unter der Zustandssperre des Servers; der AXIP-Port beobachtet tote Gegenstellen und öffnet bei ICMP-Fehlern nicht
+neu; der C-Text der MCast-Station folgt der Regel von NODE und BOX.
 
 ## 1. Purpose
 
@@ -54,7 +59,8 @@ Code: `ax25/ax25_ports/ax25Port_AXIP.py` (RX part, `_tx_device`).
   - a wrong CRC drops the datagram; security reports `axip/crc_error`;
   - blocked IPs (security) are dropped before decoding.
 - TX: if there is no IP for the destination or it is blocked, nothing is sent. A host name as destination address is
-  resolved when sending.
+  resolved through a cache (`mcast/hosts.py`, `HostCache`), never in the port thread. This applies to every AXIP
+  port.
 - On a copy the server changes only the UDP destination address (`frame_copy.axip_add`). The frame bytes stay
   unchanged, including the digi bits.
 
@@ -142,6 +148,18 @@ and the C text and is then disconnected. No registration takes place.
 
 New members go to the default channel `mcast_default_ch`, by default 0 "Lobby".
 
+**Allowlist per port (since R39):** the registration connect (SABM to the server call on the MCast AXIP port) passes
+the same checks as any incoming connect (`ax25Port._call_allowed`, `core/security` `call_allowed`):
+1. The call block list comes first.
+2. If the allowlist of the MCast AXIP port is on, it is checked next, with station = server call. Only listed calls
+   can register. Others get DM ("reject") or no answer ("ignore"), as set. The log book line reads
+   `*** Connection rejected (Allow List)! Port: <port>, Call: <call>` (or `ignored`); the security event is
+   `call_not_allowed`.
+3. The allowlist is off by default. Note for operators: switching it on at the MCast port locks out every new
+   participant that is not listed.
+4. Members already registered keep their forwarding. The allowlist checks new connects only; forwarding of member
+   frames does not ask it.
+
 **Call and SSID:** the call is stored as it was heard when the address was learned. Lookup tries the full call with
 SSID first, then the base call (`_get_member_call`).
 
@@ -203,6 +221,20 @@ candidate are frames to another own station call and frames from known AXIP part
 an AXIP IP and user DB entries with an AXIP address; the list is reread every 60 s. So normal AXIP peers on the same
 port get no registration notice. Recommendation: use a separate AXIP port for MCast.
 
+**Listening by the passive BBS forward (R37):**
+- **Who listens:** if the passive BBS forward of PoPT is on, it also listens on the AXIP port that serves the own
+  MCast server (`parm_axip_Multicast` on; `bbs_passive_fwd.listen_port`).
+- **Why there:** by decision of the user (R37) this port is a shared medium like a radio channel. All member frames
+  pass through it.
+- **Where not:** other AXIP ports (point to point, also when PoPT is an MCast participant there) and Telnet ports.
+- **What it does:**
+  - It only reads. It sends nothing of its own on the MCast port.
+  - It changes no frames and has no effect on forwarding.
+  - Heard mails are never offered back to the stations of the heard session.
+  - Mails without CRC16 are held back (R37).
+- **Privacy:** the server operator can store mails of other participants this way, as on a radio channel. This
+  should be stated in the user documentation.
+
 ### 3.5 Own station and RX echo into a channel (channel option `ch_rx_feed`)
 
 What the own station or the RX echo sends on the MCast port (`_tx_device` with `multicast=True`) is copied to the
@@ -219,6 +251,12 @@ members of all channels with `ch_rx_feed=True` (`mcast_tx`). The option is off b
   time without being heard again. Addresses from the user DB fill missing entries or replace an IP by a host name.
 - **Reinit** (`reinit_mcast_cfgs`, e.g. after saving in the GUI or a remote SET): the configuration is read again.
   "Last heard" values and learned non-member addresses are kept.
+- **Remote SET of `mcast_cfg`:** the whole SET runs under the state lock of the server (`ax25Multicast.cfg_lock()`,
+  an RLock, taken through `cfg_apply.section_lock`): from the "local only" check over read, change and store to the
+  reinit. Before, a participant that registered, changed channel or set SETAXIP in between was lost.
+  - Lock order: the MCast lock outside, the POPT_CFG lock inside when saving; never the other way round.
+  - Without a server there is no lock; the remote admin is never blocked.
+  - RX of the MCast port waits while the lock is held.
 - **Stop:** `mcast_save_cfgs()` writes the runtime state back: new members, channel changes and addresses. Learned
   non-members are not saved.
 
@@ -243,6 +281,11 @@ Channel state: `MCastChannel`, configuration `mcast_ch_conf[<id>]` with `ch_id`,
 The server is active only with a server call (`is_active()`). Without a station of CLI type MCAST nothing is learned,
 forwarded or answered; the log shows a warning.
 
+No new server states since cf0fd103. The state query `mcast_snapshot` (system schema, statistics) only reads and
+returns numbers only; IP, host, port, `axip_list` and passwords are never returned (MULTICAST>GUI-4). If the read
+hangs (server lock), the system schema shows the last picture marked as stale (`gui/schema/sources.py`,
+`detail_mcast.py`). The statistics provider lists channels in number order.
+
 ## 5. Errors and timeouts
 
 Config `POPT_CFG['mcast_cfg']` unless a port parameter is named.
@@ -259,13 +302,38 @@ Config `POPT_CFG['mcast_cfg']` unless a port parameter is named.
 | host name of a member | resolved through a cache, never under the server lock | hit kept 300 s, failure 60 s; at most 512 names | fixed (`mcast/hosts.py`) |
 | text too long | – | UI text cut to 256 bytes UTF-8 | `mcast_welcome_text` max. 256 characters (schema) |
 | server call received as source | comparison | dropped, WARNING "Loop detected" | – |
-| sending fails (device error) | `AX25DeviceERROR` | forwarding stopped (`_mcast_port = None`), ERROR | restart the port |
+| sending fails (device error) | `AX25DeviceERROR` of the own socket | with device restart (`parm_dev_reconnect`, default on): the port thread opens a new socket with backoff 1-2-5-10-30 s; the server keeps the port. Without device restart: forwarding stopped (`_mcast_port = None`), ERROR | restart the port only if device restart is off |
+| sending to one destination fails (path error, ICMP) | errno of the path to one peer | only this datagram is dropped; the member stays registered; never a socket reopen | – |
 | wrong CRC / too large | AXIP RX | dropped, security `axip/crc_error` or `axip/oversize` | – |
 
 Logging:
 - No IPs at INFO level.
 - In DEBUG lines addresses appear only masked as `host-<hash>:port` (`_fmt_add`, `mask_host`).
 - Messages about new stations at most once per call and IP in 10 min.
+
+### 5.1 AXIP transport below the server (DEV-AX25)
+
+This concerns the AXIP port under the server; the MCast protocol itself is unchanged.
+
+**Peer not reachable** (port parameter `parm_axip_watch`, default on; `axip_watch.py`). Three findings per peer IP:
+- **A:** ICMP "port unreachable" for an address we sent to. This is a suspicion only, because ICMP can be forged.
+- **B:** the UDP source port of a call keeps changing (NAT).
+- **C:** the peer sends itself, but does not answer our attempts after a quiet time (120 s).
+
+Messages:
+- **WARNING** with call and masked address: once per peer, finding and hour; at most 20 per port and hour.
+- **INFO without address** when the finding ends.
+- The server keeps forwarding as before. The watch removes no member.
+
+**ICMP errors:**
+- A forged ICMP no longer reopens the socket and cannot keep the port down.
+- The socket is reopened only on errors of the own socket, with backoff (see the table above).
+
+**Host names** of fixed addresses are cached and never resolved in the port thread (as since M1–M3, now for every
+AXIP port).
+
+**Bind check:** the periodic check that the bound address still belongs to this host (every 30 s) checks only a
+literal IP address.
 
 ## 6. Security
 
@@ -284,8 +352,17 @@ Logging:
 - **Security events** (service `mcast`): `mcast_new_member`, `ip_change`, `mcast_notice_limit`. The rule for new
   members is off by default. In the system schema the service `mcast` shows the port as -1.
 - **Clear text:** everything is unencrypted (AXIP). When forwarded to radio, the amateur radio rules apply.
-- **Remote admin (PRP):** the section `mcast_cfg` is `remote=False` in the schema. From the merge of the PRP fix
-  (feature/prp@4a8c2d00, pending) a remote SET takes the runtime state of the server as its base.
+- **Remote admin (PRP):** a remote SET of `mcast_cfg` is allowed except for the local fields `mcast_axip_list`
+  and `mcast_fixed_add` (only together; protects fixed addresses). The schema marks only `mcast_new_user_reg` and
+  `mcast_welcome_text` as `remote=True`; this becomes an allowlist only once `mcast_cfg` is in
+  `REMOTE_ALLOWLIST_AREAS` (planned). A remote SET takes the runtime state of the server as its base (`cfg_apply.live_section`)
+  and runs under the server state lock (section 3.6).
+- **Allowlist per port (R39):** also applies to registration, see section 3.1.
+- **Passive BBS forward (R37):** listens on the shared MCast medium, never sends there, see section 3.4.
+- **C text (U2, decision of the coordination 21.12.):**
+  - The MCast station uses the same rule as NODE and BOX (`cliMain._ctext_suppressed`, DEV-CLI): no C text with the
+    port setting "-", and none for a converse host on the path of its host link (by `mode`).
+  - Up to 2.127.5x `MCastCLI.init` loaded the text again, so a converse host got the C text of the MCast station.
 - **Confidential:** member calls and IPs are not named in logs at INFO level. The statistics table `members` is not
   public (`public=False`).
 - **Off by default:** without an AXIP port with Multicast on and a station of CLI type MCAST the server does nothing.
@@ -297,6 +374,7 @@ Logging:
 | 1 | up to 2.110 | MCast server: channels, registration by connect, `CH`/`CHLIST`/`CHINFO`/`SETAXIP`, time limit | AXIP in general |
 | 1 (behaviour) | 2.127.26 (M1–M3) | duplicate/loop filter, fixed addresses against redirection, notice only to candidates with cooldown and upper limit, learned addresses in memory only, host name cache, channel option `ch_rx_feed`, server call from the station of CLI type MCAST, registration only over the MCast port | wire format unchanged |
 | 1 (behaviour) | 2.127.3x (M4) | state for system schema / statistics (`mcast_snapshot`) | no wire change |
+| 1 (behaviour) | 2.127.4x–5x | allowlist per port also for registration (R39); passive BBS forward listens on the server's AXIP port (R37); remote SET of `mcast_cfg` under the server state lock; AXIP transport: peer watch, ICMP never reopens, cached host names, device restart after socket error, bind check by IP only; MCast C text rule like NODE/BOX (U2); stale mark in the system schema | wire format unchanged |
 
 The wire format is plain AXIP; there is no version negotiation. Older PoPT participants and foreign AXIP software
 notice the changes only by behaviour: they get fewer notices, and duplicates are dropped.
@@ -309,6 +387,9 @@ notice the changes only by behaviour: they get fewer notices, and duplicates are
 | TNN (TheNetNode) | not tested | TNN speaks AXIP/AXUDP (CRC-16 behind the frame). A TNN port with the server as AXIP destination should work like any participant. Not checked in the test network. |
 | BPQ | not tested | BPQ knows AXIP. The server checks the CRC; a BPQ port that sends the datagram without CRC would be dropped (`crc_error`). Whether BPQ appends the CRC is not checked here. |
 | other AXUDP software (ax25ipd style, Dire Wolf through a bridge) | not tested | should work if the format is AX.25 + CRC-16 (low byte first) |
+
+Tested peers (version, date, result): none new since cf0fd103 (state 2026-12-22). Only PoPT participants and the
+test fakes are tested. TNN, BPQ and other AXUDP software remain **not tested**.
 
 Deliberate deviations:
 - The server is not a digipeater. It does not evaluate the digi field and sets no H bits; it only copies. It is not a
@@ -364,6 +445,17 @@ CRC as `crc_x25`: reflected, polynomial 0x8408, start 0xFFFF, final XOR 0xFFFF; 
 0x906E. The server forwards exactly these 23 bytes unchanged to every other member; only the UDP destination
 changes.
 
+Allowlist at the MCast port (invented values): server MD1MCS, port 3 (AXIP, 192.0.2.10:10093), allowlist on port 3
+with only MD2ABC.
+
+```
+MD5XYZ -> MD1MCS   SABM (port 3)
+MD5XYZ <- MD1MCS   DM ("reject") or nothing ("ignore")
+log book: *** Connection rejected (Allow List)! Port: 3, Call: MD5XYZ    ; not registered
+MD2ABC -> MD1MCS   SABM (port 3)          ; registration as in section 3.1
+MD4DEF -> server   UI frames              ; already a member: forwarded as before
+```
+
 ## 10. Configuration keys
 
 Defaults: `cfg/default_config.py` (`getNew_mcast_cfg`, `getNew_mcast_channel_cfg`); schema: `cfg/schema/mcast.py`
@@ -384,6 +476,8 @@ Defaults: `cfg/default_config.py` (`getNew_mcast_cfg`, `getNew_mcast_channel_cfg
 | `mcast_welcome_text` | '' | max. 256 characters | notice text, '' = default DE/EN | – |
 | port: `parm_axip_Multicast` | False | bool | this AXIP port serves the server (exactly one) | port settings |
 | port: `parm_Multicast_anti_spam` | 2 | s, 0 = off | duplicate window | – |
+| port: `parm_axip_watch` | True | bool | watch for unreachable peers (section 5.1) | port settings |
+| `security.port_allow["<port_id>"]` | `on` False | `action` reject/ignore, `calls`, `stations` | allowlist per port; also for registration (section 3.1); local only | security settings |
 
 ## 11. References
 
