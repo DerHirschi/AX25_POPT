@@ -776,7 +776,7 @@ class TestReviewR20b(WebEnv):
         token, sess = self.listener.sessions.create('MD1ABC', 'bbs_user')
         cookie = f'{self.listener.cookie_name}={token}'
         allowed = {'MD1ABC': True}
-        self.listener.account_check = lambda user: allowed.get(user, False)
+        self.listener.account_check = lambda user, data: allowed.get(user, False)
         c.request('GET', '/api/me', headers={'Host': self.host(), 'Cookie': cookie})
         self.assertEqual(c.getresponse().read(), b'{"user":"MD1ABC"}')
         allowed['MD1ABC'] = False                        # blocked meanwhile

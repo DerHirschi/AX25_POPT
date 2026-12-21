@@ -455,6 +455,54 @@ class TestRegisterHttp(unittest.TestCase):
         self.assertEqual(self.req('GET', '/api/me', cookie=cookie)[0], 200)       # session kept
         self.assertEqual(self.login(PW)[0], 200)
 
+    def test_password_change_session_end_fails_recheck_ends_old(self):
+        """ CLEANUP>WEB-2 B10: ending the sessions at once fails -> ERROR line, and the account recheck
+        ends the old session by its password fingerprint. """
+        reg = self.api.registrations
+        box_web('MD1ABC', reg.start('MD1ABC', PW, True, '192.0.2.1')[2])
+        _, first, _ = self.login()
+        _, second, csrf2 = self.login()
+
+        def broken(call):
+            raise RuntimeError('store gone')
+        reg.on_change = broken
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            status, _, set_cookie = self.req('POST', '/api/password', {'old': PW, 'new': PW2}, second, csrf2)
+        self.assertEqual(status, 200)
+        self.assertIn('sessions of MD1ABC not ended after an account change', logs.output[0])
+        third = set_cookie.split(';')[0]
+        # at once, not after SESSION_RECHECK: every request of the call rechecks now (fail closed)
+        self.assertEqual(self.req('GET', '/api/me', cookie=first)[0], 401)         # old password: ended
+        self.assertEqual(self.req('GET', '/api/me', cookie=third)[0], 200)         # new one lives
+        self.assertEqual(self.req('GET', '/api/me', cookie=third)[0], 200)
+
+    def test_changed_hook_raises_switches_recheck_on(self):
+        failed = []
+
+        def broken(call):
+            raise RuntimeError('x')
+        reg = register.Registrations(MemAccounts(), SimpleNamespace(), on_change=broken,
+                                     on_change_failed=failed.append)
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            reg._changed('MD1ABC')
+        self.assertEqual((failed, len(logs.output)), (['MD1ABC'], 1))
+        reg.on_change_failed = broken
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            reg._changed('MD1ABC')                                  # never raises
+        self.assertEqual(len(logs.output), 2)
+
+    def test_recheck_error_fail_closed_logged(self):
+        reg = self.api.registrations
+        box_web('MD1ABC', reg.start('MD1ABC', PW, True, '192.0.2.1')[2])
+        _, cookie, _ = self.login()
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset()
+        with mock.patch('web.server.SESSION_RECHECK', 0.0), \
+                mock.patch.object(self.api.accounts, 'lookup', side_effect=OSError('db gone')), \
+                self.assertLogs('PoPT', level='ERROR') as logs:
+            self.assertEqual(self.req('GET', '/api/me', cookie=cookie)[0], 401)
+        self.assertIn('account recheck failed (OSError)', '\n'.join(logs.output))
+
     def test_password_change_needs_login(self):
         cookie, csrf = self.anon()
         self.assertEqual(self.req('POST', '/api/password', {'old': PW, 'new': PW2}, cookie, csrf)[0], 401)

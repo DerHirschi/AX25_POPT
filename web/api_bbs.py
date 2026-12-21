@@ -18,6 +18,7 @@ JSON API of BBS-Web (DEV-Web W1). Role bbs_user only; a BBS account never gets s
 Before C2 nothing is written: reading a PN in the web does not mark it read (the BOX R does);
 that comes with the C2 commands (W3). Mailbox routes answer 503 until the facade is connected.
 """
+import hashlib
 from urllib.parse import parse_qs
 
 from web.app import json_response, error_response
@@ -27,6 +28,11 @@ from web.text import decode_line, decode_radio
 
 ROLE_BBS_USER = 'bbs_user'
 MAX_FIELD = 128
+
+
+def _pw_fingerprint(pw_hash: str) -> str:
+    """ Short fingerprint of the stored hash for the session (never the hash itself). """
+    return hashlib.sha256(str(pw_hash or '').encode('utf-8', 'replace')).hexdigest()[:16]
 
 
 def _field(data: dict, name: str) -> str:
@@ -57,7 +63,9 @@ class BbsApi:
         self.facade = facade
         cfg = getattr(listener, 'cfg', None) or {}
         self.registrations = Registrations(accounts, listener.security, notify=notify, slots=self.auth.slots,
-                                           on_change=self._account_changed, enabled=cfg.get('reg_radio', True),
+                                           on_change=self._account_changed,
+                                           on_change_failed=getattr(listener, 'recheck_user', None),
+                                           enabled=cfg.get('reg_radio', True),
                                            approve=cfg.get('reg_approve', True))
         self.accounts = accounts
         listener.account_check = self._account_ok       # blocked/switched off -> sessions end (W-N5)
@@ -82,6 +90,7 @@ class BbsApi:
             return error_response(401)
         token, sess = self.listener.sessions.rotate(req.cookie, account.call, ROLE_BBS_USER, req.ip)
         self.listener.security.audit('login', account.call, req.ip)
+        sess.data['pwfp'] = _pw_fingerprint(account.pw_hash)
         sess.data['state'] = account.state
         sess.data['enc'] = account.encoding
         return json_response({'user': account.call, 'state': account.state, 'csrf': sess.csrf},
@@ -104,9 +113,17 @@ class BbsApi:
         """ Password or state changed: every web session of the call ends (also a stolen one). """
         self.listener.sessions.drop_user(call)
 
-    def _account_ok(self, call: str) -> bool:
+    def _account_ok(self, call: str, data=None) -> bool:
+        """ Session recheck (server, every SESSION_RECHECK s): account still usable, and - with the session
+        data - still the password of the login. A password change ends old sessions here even if ending
+        them at once failed (CLEANUP>WEB-2 B10). """
         account = self.accounts.lookup(call)
-        return account is not None and account.can_login
+        if account is None or not account.can_login:
+            return False
+        data = data or {}
+        if data.get('pwfp') not in (None, _pw_fingerprint(account.pw_hash)):
+            return False                                    # password changed since this login
+        return data.get('state') in (None, account.state)  # state changed (sysop): log in again
 
     def register(self, req):
         data = req.json() or {}
@@ -134,6 +151,8 @@ class BbsApi:
             return json_response({'error': 400, 'key': err}, 400)
         state, enc = sess.data.get('state', STATE_LIMITED), sess.data.get('enc', '')
         token, new = self.listener.sessions.rotate(req.cookie, sess.user, ROLE_BBS_USER, req.ip)
+        account = self.accounts.lookup(sess.user)
+        new.data['pwfp'] = _pw_fingerprint(account.pw_hash if account is not None else '')
         new.data['state'] = state
         new.data['enc'] = enc
         return json_response({'ok': True, 'csrf': new.csrf}, headers=[self.listener.cookie_header(token)])

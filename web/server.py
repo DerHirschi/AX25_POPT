@@ -52,6 +52,7 @@ def _silent_limit(cfg: dict) -> int:
         return max(SILENT_PER_IP, int(cfg.get('max_conn') or 0) // 2)
     return SILENT_PER_IP
 SESSION_RECHECK = 60.0            # seconds between two account checks of a logged-in session (R20b W-N5)
+RECHECK_NOW_TIME = 24 * 3600.0    # after a failed session end: recheck on every request this long (B10)
 _LENGTH_RE = re.compile(r'^[0-9]{1,9}$')
 SINGLE_HEADERS = ('Host', 'Content-Length', 'Transfer-Encoding', 'X-Forwarded-For', 'Cookie', 'X-CSRF', 'Origin')
 
@@ -537,7 +538,9 @@ class WebListener:
         self._running = threading.Event()
         self._allowed_hosts = set()
         self.security_on = False            # real security system with enabled = True (R18 S4)
-        self.account_check = None          # callable(user) -> bool, set by the area API (W-N5)
+        self.account_check = None          # callable(user, session data) -> bool, set by the area API (W-N5)
+        self._recheck_now = {}             # user -> monotonic time until every request rechecks (B10)
+        self._recheck_lock = threading.Lock()
         self._security_checked = 0.0
         self.security_headers = [
             f'Content-Security-Policy: {CSP}',
@@ -709,21 +712,35 @@ class WebListener:
 
     def _session_still_valid(self, req: Request) -> bool:
         """ A logged-in session ends when the account is blocked or switched off (R20b W-N5): the API of
-        the area sets account_check(user) -> bool; it runs at most every SESSION_RECHECK seconds. """
+        the area sets account_check(user, session data) -> bool; it runs at most every SESSION_RECHECK seconds. """
         check = self.account_check
         sess = req.session
         if check is None:
             return True
         now = time.monotonic()
-        if now - sess.data.get('checked', 0.0) < SESSION_RECHECK:
+        if now - sess.data.get('checked', 0.0) < SESSION_RECHECK and not self._must_recheck(sess.user, now):
             return True
         try:
-            ok = check(sess.user) is True
-        except Exception:
-            ok = False              # fail closed
+            ok = check(sess.user, sess.data) is True
+        except Exception as ex:
+            ok = False              # fail closed, logged (B-0318)
+            log_throttled(logger, logging.ERROR, ('web_recheck', self.area, ex.__class__.__name__),
+                          f'Web {self.area}: account recheck failed ({ex.__class__.__name__}) - session ended')
         if ok:
             sess.data['checked'] = now
         return ok
+
+    def recheck_user(self, user: str, seconds: float = RECHECK_NOW_TIME):
+        """ Ending the sessions of user at once failed (CLEANUP>WEB-2 B10): for a while every request of
+        user rechecks the account at once instead of every SESSION_RECHECK s. Never raises. """
+        with self._recheck_lock:
+            now = time.monotonic()
+            self._recheck_now = {u: t for u, t in self._recheck_now.items() if t > now}
+            self._recheck_now[str(user)] = now + float(seconds)
+
+    def _must_recheck(self, user: str, now: float) -> bool:
+        with self._recheck_lock:
+            return self._recheck_now.get(user, 0.0) > now
 
     def _static(self, req: Request) -> Response:
         item = self.static[req.path]
