@@ -9,7 +9,6 @@ import time
 from ax25 import crc_x25
 from ax25.ax25Error import AX25DeviceFAIL, MCastInitError, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss
-from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
@@ -49,6 +48,22 @@ AXIP_PATH_ERRNOS = frozenset(getattr(errno, name) for name in (
 AXIP_ERR_REOPEN_S = 60.0    # kind 3 only, with no working socket call in between: reopen after this
 AXIP_BIND_CHECK_S = 30.0    # NIT-1 b: this often the port checks that its bound address is still one of this host
 AXIP_DNS_PENDING_MAX = 8    # H1: host name lookups running in the background at a time (per port)
+
+
+def axip_unwrap(datagram: bytes):
+    """ One AXIP datagram (AX.25 frame + CRC-16/X.25, low byte first) -> (frame bytes, '') or (None, reason).
+    reason: 'oversize' (>= AXIP_RX_SIZE, probably truncated), 'short' (no room for a CRC), 'crc_error'.
+    Pure and Tk-free: the port (_rx_datagram) and the replay test (tests/axip_replay.py) use the same check """
+    datagram = bytes(datagram or b'')
+    if len(datagram) >= AXIP_RX_SIZE:
+        return None, 'oversize'
+    if len(datagram) < 3:
+        return None, 'short'
+    pack = datagram[:-2]
+    crc = datagram[-2] | (datagram[-1] << 8)
+    if crc_x25(pack) != crc:
+        return None, 'crc_error'
+    return pack, ''
 
 
 def _err_kind(ex: OSError) -> str:
@@ -300,21 +315,17 @@ class AXIP(DeviceReopenMixin, AX25Port):
             if not security.allow('axip', src_ip):
                 return RxBuf()
             security.count('axip', src_ip, rx=len(recv_buff), port_id=self.port_id)
-            if len(recv_buff) >= AXIP_RX_SIZE:
+            pack, reason = axip_unwrap(recv_buff)
+            if reason == 'oversize':
                 security.report('axip', src_ip, 'oversize', port_id=self.port_id, size=len(recv_buff))
                 return RxBuf()
-            ###################################
-            # CRC
-            crc = recv_buff[-2:]
-            crc = int(bytearray2hexstr(crc[::-1]), 16) if len(crc) == 2 else -1
-            pack = recv_buff[:-2]
-            calc_crc = crc_x25(pack)
             ret = RxBuf()
             ret.axip_add = to_call_ip_addr
-            if calc_crc == crc:
+            if pack is not None:
                 ret.raw_data = pack
                 ret.kiss_frame = b''
             else:
+                # 'short' counted as a CRC error, as before (no room for a CRC)
                 security.report('axip', src_ip, 'crc_error', port_id=self.port_id, size=len(recv_buff))
             return ret
         except Exception as e:
