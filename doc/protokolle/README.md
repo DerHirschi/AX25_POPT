@@ -13,7 +13,9 @@ owners: `INDEX.md`.
 | `web_json_api.md` | web BBS JSON API |
 | `converse_hostlink.md` | Converse host link, appendix A: TCP transport |
 | `userdb_sync.md` | user database sync UDS1 (draft, not built yet) |
-| `games.md` | games: line dialogue at a game table |
+| `games.md` | games: line dialogue at a game table and in the lobby |
+| `pipe.md` | pipe: AX.25 to file, TCP or serial line |
+| `notify.md` | events and notifications (log, PR mail, popup, Telegram) |
 | `tnc2_emulator.md` | TNC2 / TF host-mode emulator: deviations |
 | `mcast_server.md` | AXIP multicast server (MCast) |
 | `aprs_tracer.md` | APRS tracer (experimental identifier APZPOP) |
