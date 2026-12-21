@@ -1279,7 +1279,7 @@ Neu:
 - Dateiübertragung, Anregungen aus WinSTOP:
   - DIDADIT: Blockgröße und Zeitlimit gelten getrennt für Funk- und IP-Ports (ab Werk Funk 2048 Bytes/120 s,
     IP 4096 Bytes/60 s). Ob ein Port als Funk oder IP gilt, richtet sich nach „Port zählt als“ in den
-    Port-Einstellungen. Einzelne Ports lassen sich in der Konfiguration abweichend einstellen (didadit_port).
+    Port-Einstellungen; so lässt sich jeder Port einzeln zuordnen.
     Geändert: Als Empfänger nimmt PoPT höchstens die eigene Blockgröße, auch wenn der Sender größere anbietet.
   - DIDADIT: Weitere Kompressionsarten sind vorbereitet: LZH (FBB-LZHUF, Dateien bis 512 KiB) und LZMA. Ab Werk
     bleibt nur gzip an, weil die Kennungen von WinSTOP noch nicht anhand eines Mitschnitts geprüft sind. Bietet

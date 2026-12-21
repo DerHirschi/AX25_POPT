@@ -3,7 +3,7 @@ WinSTOP points of the file transfer (planung/WINSTOP_ANALYSE.md, DEV-FileTransfe
 (1) DIDADIT compression types (ft_compress: gzip, LZH, LZMA; unknown names ignored).
 (2) DIDADIT continues an AutoBIN fragment, the last bytes again (reconnect text).
 (3) YAPP resume only for the same file: the 256 bytes sent again must match the fragment.
-(4) DIDADIT block size and timeout per port kind (radio/IP) and per port.
+(4) DIDADIT block size and timeout per port kind (radio/IP; 'Port counts as' sets it per port).
 Call signs MD<n>xxx, no data/ of the checkout, no ports.
 """
 import hashlib
@@ -90,20 +90,10 @@ class TestLinkCfg(unittest.TestCase):
         self.assertEqual(didadit_link_cfg(cfg, dict(parm_PortTyp='KISSTCP', parm_PortNr=2, parm_port_kind='ip')),
                          (4096, 60))
 
-    def test_per_port_entry(self):
-        cfg = normalize_ft_cfg(dict(didadit_blocksize=512, didadit_timeout_s=300,
-                                    didadit_port={'3': {'blocksize': 256}, 'x': {'blocksize': 99},
-                                                  '4': {'blocksize': 99999, 'timeout_s': 30}}))
-        self.assertEqual(cfg['didadit_port'], {'3': {'blocksize': 256}, '4': {'timeout_s': 30}})
-        self.assertEqual(didadit_link_cfg(cfg, dict(parm_PortTyp='KISSSER', parm_PortNr=3)), (256, 300))
-        self.assertEqual(didadit_link_cfg(cfg, dict(parm_PortTyp='KISSSER', parm_PortNr=4)), (512, 30))
-        self.assertEqual(didadit_link_cfg(cfg, dict(parm_PortTyp='KISSSER', parm_PortNr=5)), (512, 300))
-
     def test_bad_values_fall_back(self):
-        cfg = normalize_ft_cfg(dict(didadit_blocksize=10, didadit_blocksize_ip='x', didadit_timeout_ip_s=-1,
-                                    didadit_port=['1']))
-        self.assertEqual((cfg['didadit_blocksize'], cfg['didadit_blocksize_ip'], cfg['didadit_timeout_ip_s'],
-                          cfg['didadit_port']), (2048, 4096, 60, {}))
+        cfg = normalize_ft_cfg(dict(didadit_blocksize=10, didadit_blocksize_ip='x', didadit_timeout_ip_s=-1))
+        self.assertEqual((cfg['didadit_blocksize'], cfg['didadit_blocksize_ip'], cfg['didadit_timeout_ip_s']),
+                         (2048, 4096, 60))
 
 
 class TestLinkTransfer(_Base):

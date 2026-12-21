@@ -39,8 +39,6 @@ didadit_timeout_s   DIDADIT on a radio port: no answer for this long -> the awai
 didadit_timeout_ip_s  the same on an IP port (AXIP, Telnet, ...; cfg/port_kind.py, 'Port counts as' wins)
 didadit_blocksize   DIDADIT block size on a radio port (64..8192; the receiver may ask for less)
 didadit_blocksize_ip  the same on an IP port
-didadit_port        per port, wins over the port kind: {'<port nr>': {'blocksize': n, 'timeout_s': n}},
-                    either key may be missing (then the port kind value); config only, no settings field
 didadit_compress    DIDADIT: offer compression (sender) / take it (receiver); stored is always the original file
 didadit_compress_types  the types for that (ax25/ax25_ft/ft_compress.py): 'gzip' (default), 'LZH' (FBB LZHUF,
                     up to 512 KiB) and 'LZMA' are not yet checked against WinSTOP (OPEN), off by default
@@ -144,7 +142,6 @@ def getNew_ft_cfg() -> dict:
         didadit_timeout_ip_s=60,
         didadit_blocksize=2048,     # 1200 Bd: about 17 s per block
         didadit_blocksize_ip=4096,  # as OpenBCM
-        didadit_port={},
         didadit_resume_back=512,
         didadit_compress=True,
         didadit_compress_types=['gzip'],
@@ -194,32 +191,10 @@ def _int(raw, default: int, lo: int, hi: int) -> int:
     return default
 
 
-MAX_PORT_ENTRIES = 64
-
-
-def _didadit_port(raw) -> dict:
-    """ didadit_port: {'<port nr>': {'blocksize': n, 'timeout_s': n}}; invalid entries and values are dropped """
-    ret = {}
-    if not isinstance(raw, dict):
-        return ret
-    for port, ent in raw.items():
-        port = str(port).strip()
-        if not port.isdigit() or not isinstance(ent, dict) or len(ret) >= MAX_PORT_ENTRIES:
-            continue
-        val = {}
-        for key, rng in (('blocksize', RANGES['didadit_blocksize']), ('timeout_s', RANGES['didadit_timeout_s'])):
-            num = _int(ent.get(key), None, *rng)
-            if num is not None:
-                val[key] = num
-        if val:
-            ret[str(int(port))] = val
-    return ret
-
-
 def didadit_link_cfg(cfg: dict, port_cfg=None) -> tuple:
     """
-    (blocksize, timeout_s) of DIDADIT for a port (WinSTOP: Afu/CB apart, here radio/IP):
-    didadit_port[<port nr>] first, then the port kind (cfg/port_kind.py: 'Port counts as', else the port type).
+    (blocksize, timeout_s) of DIDADIT for a port (WinSTOP: Afu/CB apart, here radio/IP). The kind comes from
+    cfg/port_kind.py: 'Port counts as' of the port, else its type - so each port can be set to radio or IP.
     Without a port config (no port, tests): the radio values.
     """
     cfg = cfg if isinstance(cfg, dict) else {}
@@ -229,10 +204,6 @@ def didadit_link_cfg(cfg: dict, port_cfg=None) -> tuple:
     blocksize = cfg.get('didadit_blocksize' + sfx, default['didadit_blocksize' + sfx])
     timeout_s = cfg.get('didadit_timeout_ip_s' if ip else 'didadit_timeout_s',
                         default['didadit_timeout_ip_s' if ip else 'didadit_timeout_s'])
-    if isinstance(port_cfg, dict):
-        ent = (cfg.get('didadit_port') or {}).get(str(port_cfg.get('parm_PortNr', '')), {})
-        blocksize = ent.get('blocksize', blocksize)
-        timeout_s = ent.get('timeout_s', timeout_s)
     return blocksize, timeout_s
 
 
@@ -279,7 +250,6 @@ def normalize_ft_cfg(raw) -> dict:
     ret['didadit_timeout_s'] = _int(raw.get('didadit_timeout_s'), default['didadit_timeout_s'], *RANGES['didadit_timeout_s'])
     for key in ('didadit_timeout_ip_s', 'didadit_blocksize', 'didadit_blocksize_ip', 'didadit_resume_back'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])
-    ret['didadit_port'] = _didadit_port(raw.get('didadit_port'))
     types = raw.get('didadit_compress_types')
     ret['didadit_compress_types'] = [t for t in DIDADIT_COMPRESS_TYPES if t in types] \
         if isinstance(types, list) else list(default['didadit_compress_types'])
