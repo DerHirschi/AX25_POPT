@@ -406,7 +406,8 @@ class LocalConverse:
         if old is not None and old is not link:
             self._closer(old)('link reorg')         # at most one link per partner: the new one wins
         link.start()
-        logger.info(f"Converse: incoming host link from {p.name} over TCP ({ip})")
+        from cfg.log_helpers import mask_host
+        logger.info(f"Converse: incoming host link from {p.name} over TCP ({mask_host(ip)})")     # log rule 7
         return True
 
     def _tcp_audit(self, action: str, conn, name: str):
@@ -687,7 +688,9 @@ class LocalConverse:
             # registered first: a failed connect reports its end from the dial thread
             self._conn_peer[link] = p
             self._permlinks.connecting(p, link)
-        logger.info(f"Converse: dialing host link {p.name} over TCP ({link.to_call_str})")
+        from cfg.log_helpers import mask_host
+        logger.info(f"Converse: dialing host link {p.name} over TCP ({mask_host(p.cfg['addr'])}, port "
+                    f"{p.cfg['tcp_port']})")       # log rule 7: no address on INFO
         link.dial()
 
     def _dial(self, p):
