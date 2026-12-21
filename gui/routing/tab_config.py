@@ -14,7 +14,8 @@ from tkinter import ttk, messagebox, simpledialog
 from cfg.popt_config import POPT_CFG
 from core.routing.bridge import CLASSES
 from core.routing.config import get_node_stations, resolve_node_call, normalize_routing_cfg, norm_alias, \
-    LOCAL_LINK_TYPES, AUTO_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg
+    LOCAL_LINK_TYPES, AUTO_LIMITS, BEACON_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg, \
+    normalize_beacon_cfg
 from core.routing.config_check import validate, has_errors, merge_configs, ERROR
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
@@ -194,7 +195,7 @@ class ConfigTab(ttk.Frame):
     def _build_params(self, frame):
         s = self._getTabStr
         box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=6)
-        box.pack(anchor='nw', padx=4, pady=4)
+        box.pack(side=tk.LEFT, anchor='n', padx=4, pady=4)
         self._params = {}
         for index, (key, text_key) in enumerate(PARAMS):
             low, high = PARAM_LIMITS[key]
@@ -207,6 +208,37 @@ class ConfigTab(ttk.Frame):
             ttk.Label(box, text=f'{low}…{high}').grid(row=index, column=2, sticky='w')
             param_tip(pt.param_key(key), label, spin)
             self._params[key] = var
+        self._build_beacon(frame)
+
+    def _build_beacon(self, frame):
+        """Status beacon (like TNN Statusbake): interval and the radio ports it goes out on."""
+        s = self._getTabStr
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=6)
+        box.pack(side=tk.LEFT, anchor='n', padx=4, pady=4)
+        ttk.Label(box, text=s('rt_hint_beacon'), wraplength=320, justify=tk.LEFT).grid(
+            row=0, column=0, columnspan=3, sticky='w', pady=(0, 6))
+        _default, low, high = BEACON_LIMITS['status_interval']
+        label = ttk.Label(box, text=s('rt_beacon_interval'))
+        label.grid(row=1, column=0, sticky='w', padx=2, pady=1)
+        self._beacon_interval = tk.StringVar(self)
+        self._beacon_interval.trace_add('write', lambda *_a: self._mark())
+        spin = ttk.Spinbox(box, from_=low, to=high, increment=60, textvariable=self._beacon_interval, width=7)
+        spin.grid(row=1, column=1, padx=4)
+        ttk.Label(box, text=f'{low}…{high}').grid(row=1, column=2, sticky='w')
+        param_tip(pt.BEACON_INTERVAL, label, spin)
+        ports = ttk.Label(box, text=s('rt_beacon_ports'))
+        ports.grid(row=2, column=0, columnspan=3, sticky='w', pady=(6, 1))
+        param_tip(pt.BEACON_PORTS, ports)
+        self._beacon_ports = {}         # port_id -> BooleanVar
+        choices = sorted(port_choices(self._win.popt).items())
+        if not choices:
+            ttk.Label(box, text=s('rt_auto_no_ports')).grid(row=3, column=0, columnspan=3, sticky='w')
+        for index, (port_id, (name, typ)) in enumerate(choices):
+            var = tk.BooleanVar(self)
+            check = ttk.Checkbutton(box, text=f'{port_id}: {name} ({typ})', variable=var, command=self._mark)
+            check.grid(row=3 + index, column=0, columnspan=3, sticky='w')
+            param_tip(pt.BEACON_PORTS, check)
+            self._beacon_ports[port_id] = var
 
     def _build_bridge(self, frame):
         s = self._getTabStr
@@ -423,6 +455,10 @@ class ConfigTab(ttk.Frame):
             var.set(str(cfg['params'].get(key, '')))
         for (src, dst), var in self._bridge.items():
             var.set(cfg['bridge'][src][dst])
+        beacon = normalize_beacon_cfg(cfg.get('beacon'))
+        self._beacon_interval.set(str(beacon['status_interval']))
+        for port_id, var in self._beacon_ports.items():
+            var.set(port_id in beacon['status_ports'])
         self._my_ip.set(f"{ip_cfg['my_ip']}/{ip_cfg['my_bits']}" if ip_cfg['my_ip'] else '')
         kernel = ip_cfg['kernel']
         self._k_enabled.set(kernel['enabled'])
@@ -507,6 +543,11 @@ class ConfigTab(ttk.Frame):
             cfg['params'][key] = var.get().strip()
         for (src, dst), var in self._bridge.items():
             cfg['bridge'][src][dst] = bool(var.get())
+        beacon = cfg.setdefault('beacon', normalize_beacon_cfg(None))
+        beacon['status_interval'] = self._beacon_interval.get().strip()
+        offered = set(self._beacon_ports)
+        beacon['status_ports'] = sorted([p for p in normalize_beacon_cfg(beacon)['status_ports'] if p not in offered] +
+                                        [p for p, var in self._beacon_ports.items() if var.get()])
         cfg['local'] = [item for item in cfg['local']
                         if item['enabled'] or item['hidden'] or item['typ'] != 'L' or item.get('alias')]
         ip_cfg = cfg.setdefault('ip', getNew_ip_cfg())

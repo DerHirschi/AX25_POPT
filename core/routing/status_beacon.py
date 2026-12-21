@@ -20,8 +20,6 @@ Longer than 256 bytes: TNN cuts the text into UI frames of 229 bytes (first) and
 others). PoPT does the same, at most 127 frames. The layout of the text follows TNN so that scripts
 of other stations that read 'STATUS' keep working; the code is PoPT's own.
 """
-from __future__ import annotations
-
 import time
 
 from cfg.logger_config import logger
@@ -37,7 +35,7 @@ LINE_MAX = 79
 
 
 def runtime_text(seconds: float) -> str:
-    """TNN bake(): days+hours, hours+minutes, minutes+seconds or seconds; 7 characters."""
+    """Like the TNN status beacon: days+hours, hours+minutes, minutes+seconds or seconds; 7 characters."""
     rest = max(0, int(seconds))
     sec = rest % 60
     rest //= 60
