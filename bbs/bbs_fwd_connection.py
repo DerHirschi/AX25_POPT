@@ -30,6 +30,14 @@ _OTHER_SEND_RE = re.compile(r'^S[A-Z]\s', re.IGNORECASE)
 _CLOSE_LOCK = threading.Lock()
 
 
+
+def _head_log_value(key, val) -> bool:
+    """ Log a proposal header field? Not empty ones, and not the size '0' of a W0RLI SP/SB line (it carries
+        no size; the size of the received text is taken later, F-R1). """
+    if not val:
+        return False
+    return not (key == 'message_size' and str(val).strip() == '0')
+
 class BBSConnection:
     def __init__(self, bbs_obj, ax25_connection, tx=True):
         self._ax25_conn      = ax25_connection
@@ -1148,7 +1156,7 @@ class BBSConnection:
                 self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
                 BBS_LOG.info(logTag + f"Rejected : BID-MID: {bid}")
                 for k, val in msg.items():
-                    if val:
+                    if _head_log_value(k, val):
                         BBS_LOG.info(logTag + f"{k} : {val}")
                 return res_rej_tab
         if not bid:
@@ -1179,7 +1187,7 @@ class BBSConnection:
         msg['hold'] = bool(hold)
         BBS_LOG.info(logTag + f"Add : BID-MID: {bid}")
         for k, val in msg.items():
-            if val:
+            if _head_log_value(k, val):
                 BBS_LOG.info(logTag + f"  {k} : {val}")
         self._rx_msg_header[str(bid)] = msg
         if hold:

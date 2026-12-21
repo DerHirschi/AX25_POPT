@@ -16,7 +16,10 @@ from cli.cli_main import login_pw as lp
 LOCK_FAILS = 5
 LOCK_WINDOW = 3600
 LOCK_TIME = 3600
-_FAILS_MAX_CALLS = 1000
+_FAILS_MAX_CALLS = 1000         # oldest calls drop out. Not a flood risk (review P19 NIT-2): a failed login
+                                # only counts for a call with a password set and switched on, so made-up
+                                # calls never get here. The lock is kept in memory only: a restart lifts it,
+                                # the waiting times of the security system stay (NIT-1).
 
 _FAILS = OrderedDict()          # base call -> [timestamps of failed logins]
 _FAILS_LOCK = threading.Lock()
