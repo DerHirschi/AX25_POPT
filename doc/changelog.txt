@@ -949,6 +949,15 @@ Neu:
   die Übertragung wie bisher und die Datei folgt mit einer eigenen.
   Fix: Ein YAPP-Start (SI) direkt nach einem Frame ohne Zeilenende, z. B. nach dem Ende einer vorigen
   YAPP-Übertragung, wurde nicht erkannt; die zweite Sendung hing bis zum Timeout.
+- Dateiübertragung, Pause (Fixes):
+  - Einen AutoBIN-/BIN-Empfang anzuhalten machte die Übertragung kaputt; beim Fortsetzen brach sie ab. Jetzt
+    hält die Pause beim Empfang wie bei YAPP und DIDADIT die Gegenstation per RNR an.
+  - Die Sendepause (W) des Empfängers ging nach Pause und Fortsetzen verloren; ein in der Pause geänderter Wert
+    gilt jetzt nach dem Fortsetzen.
+  - Wurde eine angehaltene Empfangs-Übertragung durch das Ende der Verbindung abgebrochen, blieb das RNR der
+    Pause gesetzt.
+  - Intern: Eine Pause merkt sich, wer sie gesetzt hat (Bediener oder später der DX-Modus). Der Bediener kann
+    jede Pause aufheben; der DX-Modus setzt nur seine eigenen fort.
 - BBS-Forward, geändert: Haben beide Seiten nichts mehr und schickt die Gegenstelle FF, antwortet PoPT jetzt
   wie FBB mit FQ und trennt. Bisher schickte PoPT selbst FF und wartete auf FQ; ging dabei ein Frame verloren,
   hing die Sitzung bis zum Timeout (5 min).

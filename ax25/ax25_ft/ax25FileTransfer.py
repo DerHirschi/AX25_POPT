@@ -30,6 +30,11 @@ from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
 
 
+PAUSE_USER = 'user'             # pause of the operator (GUI button, CLI FT P)
+PAUSE_DX = 'dx'                 # pause of the DX mode (PRIO 53): its end resumes only these
+PAUSE_ORIGINS = (PAUSE_USER, PAUSE_DX)
+
+
 def _now() -> float:
     """ clock for the activity timeout (monotonic; tests replace it) """
     return time.monotonic()
@@ -219,6 +224,8 @@ class FileTransport(object):
         self.done = False
         self.abort = False
         self.pause = False
+        self.pause_by = ''          # origin of the pause: 'user' (GUI/CLI) or 'dx' (DX mode, PRIO 53); '' = none
+        self._pause_wait_saved = False  # RX pause: param_wait is kept in tmp_param_wait until the resume
         self.can_rnr = False
         self.last_tx = 0
         self._rnr_by_ft = False     # RNR of the link was set by ft_rnr (released at the end: review R19f FT-S10)
@@ -475,6 +482,10 @@ class FileTransport(object):
         """ pause / resume (toggle), as ft_pause """
         self._cmds.append(('pause', None))
 
+    def request_set_pause(self, on: bool, by: str = 'user'):
+        """ pause on/off with an origin (DX mode), carried out in the port thread: see ft_set_pause """
+        self._cmds.append(('set_pause', (bool(on), by)))
+
     def request_wait(self, seconds):
         self._cmds.append(('wait', max(0, int(seconds))))
 
@@ -487,8 +498,11 @@ class FileTransport(object):
             elif cmd == 'pause':
                 if not self.done:
                     self.ft_pause()
+            elif cmd == 'set_pause':
+                if not self.done:
+                    self.ft_set_pause(*value)
             elif cmd == 'wait':
-                if self.pause and self.connection is not None and self.connection.is_RNR:
+                if self._pause_wait_saved:
                     self.tmp_param_wait = value     # paused: applies on resume (ft_switch_rnr)
                 else:
                     self.param_wait = value
@@ -647,14 +661,34 @@ class FileTransport(object):
             self.ft_end()
 
     def ft_pause(self):
-        """ To trigger from the outside (GUI) """
-        if self.class_protocol.parm_can_pause:
-            if not self.pause:
-                self.pause = True
-                self.class_protocol.exec_pause()
-                return True
-            self.pause = False
-        return False
+        """ toggle of the operator (GUI button, CLI FT P): True = paused now """
+        if self.pause:
+            self.ft_set_pause(False, PAUSE_USER)
+            return False
+        return self.ft_set_pause(True, PAUSE_USER)
+
+    def ft_set_pause(self, on: bool, by: str = PAUSE_USER) -> bool:
+        """
+        Port thread. Pause on/off with its origin (pause_by). True = changed.
+        On: only a transfer that can pause (parm_can_pause) and is not paused yet (a pause keeps its origin).
+        Off: the operator ('user') ends every pause; 'dx' ends only a DX pause (what the operator paused stays).
+        RX: RNR to the peer and param_wait kept (ft_switch_rnr), both back on resume.
+        """
+        if by not in PAUSE_ORIGINS or self.class_protocol is None:
+            return False
+        if on:
+            if self.pause or not self.class_protocol.parm_can_pause:
+                return False
+            self.pause = True
+            self.pause_by = by
+            self.class_protocol.exec_pause()
+            return True
+        if not self.pause or (by != PAUSE_USER and self.pause_by != by):
+            return False
+        self.pause = False
+        self.pause_by = ''
+        self.class_protocol.exec_resume()
+        return True
 
     @property
     def stepwise(self) -> bool:
@@ -807,19 +841,26 @@ class FileTransport(object):
 
 
     def ft_switch_rnr(self):
+        """ RX pause (pause set) / resume (pause cleared): RNR to the peer, param_wait kept meanwhile """
         if self.connection is not None:
             self.can_rnr = False
             if self.pause:
-                if not self.connection.is_RNR:
-                    self.connection.set_RNR()
+                if not self._pause_wait_saved:
+                    # F-c: kept even when an RNR of ft_rnr is already set (before: lost on resume)
                     self.tmp_param_wait = self.param_wait
                     self.param_wait = 0
-
+                    self._pause_wait_saved = True
+                if not self.connection.is_RNR:
+                    self.connection.set_RNR()
+                self._rnr_by_ft = True      # F-a: ours, _release_rnr takes it back at the end or abort
             else:
                 if self.connection.is_RNR:
                     self.connection.unset_RNR()
+                self._rnr_by_ft = False
+                if self._pause_wait_saved:
                     self.param_wait = self.tmp_param_wait
-                    self.last_tx = time.time()
+                    self._pause_wait_saved = False
+                self.last_tx = time.time()
 
     def ft_rx(self, data: b''):
         """ a received frame; False: not for the transfer (QSO text, e.g. 'SP\\-' chat) """
@@ -1262,6 +1303,11 @@ class DefaultMODE(object):
     def exec_pause(self):
         pass
 
+    def exec_resume(self):
+        """ end of a pause (ft_set_pause): RX takes back RNR and param_wait; TX goes on by itself """
+        if self.ft_root.dir != 'TX':
+            self.ft_root.ft_switch_rnr()
+
     def start_ft(self):
         self.ft_root.ft_start()
         self.state_tab[self.state]()
@@ -1518,6 +1564,9 @@ class AutoBinMODE(DefaultMODE):
         self.state = 9
 
     def exec_pause(self):
+        if self.ft_root.dir != 'TX':
+            self.ft_root.ft_switch_rnr()    # F-b: RX pause = RNR (state 6 exists only in the TX automaton)
+            return
         self.state = 6
         self.ft_root.ft_recover_buff()
 
@@ -1650,6 +1699,9 @@ class BinMODE(DefaultMODE):
         self.state = 9
 
     def exec_pause(self):
+        if self.ft_root.dir != 'TX':
+            self.ft_root.ft_switch_rnr()    # F-b: RX pause = RNR (state 6 exists only in the TX automaton)
+            return
         self.state = 6
         self.ft_root.ft_recover_buff()
 
