@@ -48,6 +48,8 @@ def _norm_call(call) -> str:
 # frames out of order can be told from old ones; resequencing needs it)
 K_MAX_MOD8   = 7
 NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an acknowledged frame, then DISC
+NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
+NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
 
@@ -846,7 +848,13 @@ class AX25Conn:
             repeat, poll) without progress or end. Now: link reset as after a FRMR from the peer (link_reset_own:
             SABM(E), the unacknowledged frames go out again, the session stays). A peer that does it again and again
             with no frame acknowledged in between (NR_ERROR_RESETS_MAX) gets DISC instead of an endless round of
-            resets. True = handled, frame dropped. """
+            resets. True = handled, frame dropped.
+            Not on the first such frame: a late copy (SDR member of a port group, frames held in a busy TNC, a
+            second digi path) carries an N(R) from the last round, which looks the same modulo 8. A reset there
+            costs data (tests/test_ax25_portgroup_sim S4/S8). So the N(R) error needs NR_ERROR_IN_ROW frames in a
+            row over NR_ERROR_HOLD_S with no valid N(R) in between; before that such an N(R) is ignored as before.
+            Late copies come in short bursts between fresh frames; a broken peer repeats its N(R) poll after
+            poll. """
         ctl = ax25_frame.ctl_byte
         # SREJ not: its N(R) names one frame to repeat and acknowledges nothing without F (resend_SREJ ignores
         # an unknown one, P4c)
@@ -856,7 +864,14 @@ class AX25Conn:
             return False                    # a stand-in without the send state (tests)
         nr = int(ctl.nr)
         if nr < 0 or nr == int(self.vs) or nr in self.tx_buf_unACK:
+            self._nr_bad = None
             return False
+        now = time.time()
+        first, count = self.__dict__.get('_nr_bad') or (now, 0)
+        self._nr_bad = first, count + 1
+        if count + 1 < NR_ERROR_IN_ROW or now - first < NR_ERROR_HOLD_S:
+            return False                    # maybe a late copy: ignored as before
+        self._nr_bad = None
         va = next(iter(self.tx_buf_unACK), self.vs)
         what = f'invalid N(R) {nr} in {ctl.flag} (V(A) {va}, V(S) {self.vs}) from'
         self._nr_err_resets = self.__dict__.get('_nr_err_resets', 0) + 1

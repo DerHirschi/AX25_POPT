@@ -22,7 +22,7 @@ import cli  # noqa: F401  (import order)
 from axip_replay import decode_and_classify, load_cases
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3 import ax25Connection, ax25_L3_StateTab, ax25RTT
-from ax25.ax25_l3.ax25Connection import NR_ERROR_RESETS_MAX
+from ax25.ax25_l3.ax25Connection import NR_ERROR_HOLD_S, NR_ERROR_IN_ROW, NR_ERROR_RESETS_MAX
 from test_ax25_l2_two_station_sim import Clock, Sim, SimConn, TICK, _data
 
 CASE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'axip_replay')
@@ -282,17 +282,18 @@ class TestB3InvalidNR(unittest.TestCase):
 
     def test_buggy_peer_reset_then_disconnect(self):
         """ before: the link went round (repeat, poll, REJ) for the whole simulated hour without progress or
-            end. Now: a link reset at each invalid N(R), DISC after NR_ERROR_RESETS_MAX in a row without progress """
+            end. Now: a link reset at each N(R) error, DISC after NR_ERROR_RESETS_MAX in a row without progress """
         sim, peer = self._sim_with_peer()
         with sim:
             self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5))
             sim.a.tx_raw += _data(128 * 12)
-            self.assertTrue(sim.run_until(lambda: sim.a.closed, max_ticks=12000))
+            # each N(R) error needs NR_ERROR_IN_ROW frames over NR_ERROR_HOLD_S (late copies): about 22 min
+            self.assertTrue(sim.run_until(lambda: sim.a.closed, max_ticks=18000))
             mon = sim.chan.mon('A')
             self.assertEqual(mon.count('SABM+'), 1 + NR_ERROR_RESETS_MAX)
             self.assertEqual(mon[-1], 'DISC+')
             self.assertEqual(sim.a.l2_end_reason, 'failed')
-            self.assertLess(len(mon), 80)
+            self.assertLess(len(mon), 200)
 
     def _established(self):
         conn = SimConn('MD1AAA', 'MD2PEE', incoming=False)
@@ -314,16 +315,42 @@ class TestB3InvalidNR(unittest.TestCase):
         back.decode_ax25frame(bytes(f.data_bytes))
         return back
 
+    def _unchanged(self, conn):
+        self.assertEqual((list(conn.tx_buf_unACK), conn.l3_state_id, conn.tx_buf_ctl + conn.tx_buf_2send),
+                         ([0, 1], 5, []))
+
     def test_n_r_beyond_v_s_resets(self):
-        with Sim(with_b=False):
+        """ NR_ERROR_IN_ROW frames over NR_ERROR_HOLD_S, no valid N(R) in between: link reset """
+        with Sim(with_b=False) as sim:
             logging.disable(logging.NOTSET)
             conn = self._established()
+            conn.handle_rx(self._rr(3))
+            sim.clock.now += NR_ERROR_HOLD_S / 2
+            conn.handle_rx(self._rr(3))
+            self._unchanged(conn)
+            sim.clock.now += NR_ERROR_HOLD_S / 2
             with self.assertLogs(ax25Connection.logger, 'WARNING') as cm:
                 conn.handle_rx(self._rr(3))
             self.assertIn('invalid N(R) 3 in RR (V(A) 0, V(S) 2)', cm.output[0])
             self.assertEqual([f.ctl_byte.flag for f in conn.tx_buf_ctl + conn.tx_buf_2send], ['SABM'])
             self.assertEqual(conn.l3_state_id, 2)
             self.assertEqual((conn.tx_buf_unACK, len(conn._tx_buf_l3)), ({}, 2))   # both go out again after the UA
+
+    def test_late_copies_ignored(self):
+        """ a late copy (port group SDR member, busy TNC, second digi path) carries an N(R) of the last round:
+            ignored as before, also a burst of them, and a valid N(R) in between starts the count again """
+        with Sim(with_b=False) as sim:
+            conn = self._established()
+            for _i in range(NR_ERROR_IN_ROW + 2):           # a burst: many, but within a short time
+                conn.handle_rx(self._rr(6))
+                sim.clock.now += 1.0
+            self._unchanged(conn)
+            sim.clock.now += NR_ERROR_HOLD_S
+            conn.handle_rx(self._rr(0))                     # valid
+            for _i in range(NR_ERROR_IN_ROW - 1):
+                conn.handle_rx(self._rr(6))
+                sim.clock.now += NR_ERROR_HOLD_S
+            self._unchanged(conn)
 
     def test_valid_n_r_kept(self):
         with Sim(with_b=False):
@@ -334,15 +361,17 @@ class TestB3InvalidNR(unittest.TestCase):
                     self.assertEqual((list(conn.tx_buf_unACK), conn.l3_state_id), (left, 5))
 
     def test_progress_clears_the_count(self):
-        """ an acknowledged frame in between: the next invalid N(R) is a first one again (reset, no DISC) """
-        with Sim(with_b=False):
+        """ an acknowledged frame in between: the next N(R) error is a first one again (reset, no DISC) """
+        with Sim(with_b=False) as sim:
             logging.disable(logging.NOTSET)
             conn = self._established()
             conn._nr_err_resets = NR_ERROR_RESETS_MAX
             conn.handle_rx(self._rr(1))                     # acknowledges frame 0
             self.assertEqual(conn._nr_err_resets, 0)
             with self.assertLogs(ax25Connection.logger, 'WARNING'):
-                conn.handle_rx(self._rr(5))
+                for _i in range(NR_ERROR_IN_ROW):
+                    conn.handle_rx(self._rr(5))
+                    sim.clock.now += NR_ERROR_HOLD_S / (NR_ERROR_IN_ROW - 1)
             self.assertEqual([f.ctl_byte.flag for f in conn.tx_buf_ctl + conn.tx_buf_2send], ['SABM'])
             self.assertEqual(conn.l3_state_id, 2)
 

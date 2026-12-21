@@ -1111,11 +1111,13 @@ Neu:
   bleibt das letzte Bild stehen.
 Fixes:
 - AX.25 L2 (Befunde aus dem Live-Mitschnitt eines TNN-Knotens), ACHTUNG, Funkverhalten geändert:
-  - Quittiert eine Gegenstelle ein Frame, das PoPT nie gesendet hat (ungültiges N(R)), setzt PoPT die
-    Verbindung jetzt zurück (SABM), wie nach einem FRMR; unbestätigte Daten gehen danach erneut raus. Vorher
-    wurde das stillschweigend übergangen, und mit einer solchen Gegenstelle drehte sich die Verbindung ohne
-    Fortschritt und ohne Ende im Kreis. Tut sie es 3-mal hintereinander, ohne dass dazwischen etwas
-    quittiert wird, trennt PoPT die Verbindung.
+  - Quittiert eine Gegenstelle dauerhaft Frames, die PoPT nie gesendet hat (ungültiges N(R) in mindestens
+    3 Frames hintereinander über mindestens 10 s, ohne gültiges dazwischen), setzt PoPT die Verbindung jetzt
+    zurück (SABM), wie nach einem FRMR; unbestätigte Daten gehen danach erneut raus. Vorher wurde das
+    stillschweigend übergangen, und mit einer solchen Gegenstelle drehte sich die Verbindung ohne Fortschritt
+    und ohne Ende im Kreis. Geschieht das 3-mal hintereinander, ohne dass dazwischen etwas quittiert wird,
+    trennt PoPT die Verbindung. Einzelne verspätete Kopien (SDR-Empfänger einer Portgruppe, voller TNC,
+    zweiter Digi-Weg) lösen nichts aus.
   - Wartet PoPT auf die Antwort auf die eigene Abfrage und fragt die Gegenstelle gleichzeitig selbst ab,
     beantwortet PoPT diese Abfrage jetzt. Vorher galt sie als Antwort auf die eigene und blieb unbeantwortet.
   - Ein fremdes FRMR leitet der Digipeater jetzt unverändert weiter. Vorher ging statt der drei Info-Bytes
