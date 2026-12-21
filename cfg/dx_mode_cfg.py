@@ -10,7 +10,7 @@ tail_min          after the DX alarm ends (only when the alarm switched the mode
 max_min           maximum time, then the mode ends (X7: 2 h)
 beacons_off       E2 + E3 (+ APRS beacons X4)
 bbs_fwd_off       E4
-nodes_factor      E5: 0 = off, 1 = normal, n = n times less often (DEV-NetRom caps it at 4)
+nodes_factor      E5: 1 = normal, n = full NODES reports to N+ neighbours n times less often (at most 4)
 ft_pause          E6
 text_variant      E7: station text variant while active ('' = none), a name of cfg/station_text_cfg
 port_params       E8: {port_id: {'paclen': .., 'maxframe': .., 'eax_maxframe': ..}} while active
@@ -26,7 +26,7 @@ CFG_KEY = 'dx_mode_cfg'
 LIMITS = {
     'tail_min':     (0, 240),
     'max_min':      (5, 480),
-    'nodes_factor': (0, 4),
+    'nodes_factor': (1, 4),     # DEV-NetRom reads 0 as 1 (normal), CORE>CONFIG-10
 }
 SWITCHES = ('auto_on_dx_alarm', 'beacons_off', 'bbs_fwd_off', 'ft_pause')
 # overlay values per port: the same limits as the port settings (ax25/ax25_ports/port_limits.PORT_LIMITS,

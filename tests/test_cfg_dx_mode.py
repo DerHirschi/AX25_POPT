@@ -58,6 +58,7 @@ class NormalizeTest(unittest.TestCase):
     def test_clamped(self):
         got = normalize_dx_mode_cfg({'tail_min': -1, 'max_min': 9999, 'nodes_factor': 9})
         self.assertEqual((got['tail_min'], got['max_min'], got['nodes_factor']), (0, 480, 4))
+        self.assertEqual(normalize_dx_mode_cfg({'nodes_factor': 0})['nodes_factor'], 1)    # 0 is normal at NetRom
 
     def test_ports(self):
         self.assertEqual(normalize_dx_mode_cfg({'ports': [3, '1', 3, -1, 999, None, True]})['ports'], [1, 3])

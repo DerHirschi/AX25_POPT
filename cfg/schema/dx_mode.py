@@ -32,8 +32,8 @@ def _port_num(key, label, help_):
 
 ENTRIES = [
     P(_K + 'ports', 'dx_mode', ('Ports', 'Ports'),
-      ('Leer: der Port des DX-Alarms. Sonst nur diese Ports; es zählen nur Funk-Ports.',
-       'Empty: the port of the DX alarm. Else only these ports; only radio ports count.'),
+      ('Leer: der Port des letzten DX-Alarms. Sonst nur diese Ports; es zählen nur Funk-Ports.',
+       'Empty: the port of the last DX alarm. Else only these ports; only radio ports count.'),
       'list', item_type='port_id', range=(0, MAX_PORTS - 1), owner=_OWNER),
     _bool('auto_on_dx_alarm', 'dx_mode', ('Bei DX-Alarm starten', 'Start on DX alarm'),
           ('Der DX-Modus startet selbst, wenn ein DX-Alarm kommt. Ab Werk aus: nur von Hand.',
@@ -47,14 +47,17 @@ ENTRIES = [
           'Then the mode always ends, with a log line and a note to the sysop.'),
          unit='min'),
     _bool('beacons_off', 'dx_mode.reduce', ('Baken ruhen', 'Beacons pause'),
-          ('Baken (auch APRS-Baken) werden übersprungen, solange der Modus an ist.',
-           'Beacons (APRS beacons too) are skipped while the mode is on.')),
+          ('Baken (auch MAIL- und APRS-Baken) werden übersprungen, solange der Modus an ist.',
+           'Beacons (MAIL and APRS beacons too) are skipped while the mode is on.')),
     _bool('bbs_fwd_off', 'dx_mode.reduce', ('BBS-Forward ruht', 'BBS forward pauses'),
-          ('Kein neuer Forward über diese Ports, solange der Modus an ist.',
-           'No new forward over these ports while the mode is on.')),
+          ('Laufender Forward endet nach der aktuellen Nachricht, über diese Ports startet keiner neu, solange '
+           'der Modus an ist.',
+           'A running forward ends after the current message; none starts over these ports while the mode is on.')),
     _num('nodes_factor', 'dx_mode.reduce', ('NODES seltener (Faktor)', 'NODES less often (factor)'),
-         ('1 = normal, 2 = halb so oft, höchstens 4; 0 = keine NODES-Sendungen.',
-          '1 = normal, 2 = half as often, at most 4; 0 = no NODES broadcasts.')),
+         ('1 = normal, 2 = halb so oft, höchstens 4. Gilt für die vollen NODES-Meldungen an Nachbarn vom Typ N+; '
+          'Änderungsmeldungen gehen weiter sofort raus.',
+          '1 = normal, 2 = half as often, at most 4. For the full NODES reports to N+ neighbours; change reports '
+          'still go out at once.')),
     _bool('ft_pause', 'dx_mode.reduce', ('Dateiübertragungen pausieren', 'Pause file transfers'),
           ('Pausierbare Übertragungen halten an und laufen danach weiter; andere laufen weiter.',
            'Transfers that can pause stop and go on afterwards; others keep running.')),
