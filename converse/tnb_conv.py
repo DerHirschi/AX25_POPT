@@ -11,7 +11,9 @@ TNN writes its converse settings into the TNB (l7utils.c dump_convc, dump_parms)
   PAR ConvSSID <n>                           -> own converse station <node call>-<n> (type CONV):
                                                 station_call, host links dial from it like TNN
                                                 (cvs_serv.c: upcall = myid with SSID convid);
-                                                the station itself is only a proposal
+                                                the station itself is only a proposal. TNN uses
+                                                ConvSSID only for outgoing host links (no special
+                                                handling of incoming connects to it), so does this.
   IPCONVERS ...                              -> TCP converse server: not in PoPT, by hand
 parse_converse() reads the whole text, import_line() one line (for the routing import, which owns
 the other lines). Nothing is changed: the caller shows the proposal and the sysop decides. The host
@@ -151,8 +153,8 @@ def _conv_ssid(state, rows, num, line, args):
     state['converse']['station_call'] = call
     state['station'] = dict(call=call, stat_parm_cli='CONV')
     _row(rows, num, line, TAKEN, 'converse.station_call',
-         f'Station {call} mit Typ CONV anlegen und an die Ports hängen (Stationsverwaltung); '
-         f'ohne sie wählt PoPT nicht')
+         f'Station {call} mit Typ CONV anlegen und an die Ports hängen (Stationsverwaltung): '
+         f'TNN nutzt ConvSSID nur für ausgehende Host-Links; ohne die Station wählt PoPT nicht')
 
 
 def parse_converse(text: str, base: Optional[dict] = None, port_map: Optional[dict] = None,
