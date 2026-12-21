@@ -197,6 +197,12 @@ class TestPortGroupWindow(unittest.TestCase):
             self.win.destroy_win()
         self.assertIsNone(self.manager.port_group_win)
 
+    def test_theme_colours(self):
+        from gui.guiToplevelBase import theme_mismatches
+        self.assertEqual(theme_mismatches(self.win), [])
+        self.assertEqual(self.win.winfo_rgb(self.win.group_list.cget('background')),
+                         self.win.winfo_rgb(w.theme_background(self.win)))
+
     def test_monitor_button_opens_the_old_monitor(self):
         self.win._open_monitor()
         self.manager.open_window.assert_called_once_with('dualPort_monitor')

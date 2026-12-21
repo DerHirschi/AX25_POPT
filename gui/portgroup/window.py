@@ -16,7 +16,7 @@ from gui.portgroup import model as m
 from gui.portgroup.tab_settings import SettingsTab
 from gui.portgroup.tab_stations import StationsTab
 from gui.portgroup.tab_status import StatusTab
-from gui.routing.common import palette
+from gui.routing.common import palette, theme_background, theme_foreground
 
 TICK = 2.0
 
@@ -72,9 +72,21 @@ class PortGroupWin(PoPTToplevel):
         ttk.Button(foot, text=tr('pg_monitor'), command=self._open_monitor).pack(side=tk.LEFT, padx=6)
         ttk.Button(foot, text=tr('pg_close'), command=self.close).pack(side=tk.RIGHT)
 
+        self._theme_tk()
         self._fill_list()
         if self.form.ids():
             self.select(self.form.ids()[0])
+
+    def _theme_tk(self):
+        """ tk.Listbox and tk.Text are not styled by ttk: theme colours, no light border (GUI-64) """
+        bg, fg = theme_background(self), theme_foreground(self)
+        if not bg:
+            return
+        for widget in (self.group_list, self.msg):
+            try:
+                widget.configure(background=bg, foreground=fg, highlightthickness=0)
+            except tk.TclError:
+                return
 
     # ------------------------------------------------------------ group list
     def _fill_list(self):
