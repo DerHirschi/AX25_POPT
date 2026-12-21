@@ -19,6 +19,12 @@ LABEL_KEY = {
     'local_dist': 'bbs_sett_local_dist', 'local_theme': 'bbs_sett_local_theme',
     'block_bbs': 'bbs_sett_block_bbs', 'block_call': 'bbs_sett_block_call',
     'block_time': 'bbs_lbl_block_time', 'send_limit': 'bbs_lbl_send_limit', 'conn_limit': 'bbs_lbl_conn_limit',
+    # partner (BS3)
+    'dest_call': 'bbs_lbl_dest_call', 'via_calls': 'bbs_lbl_via_calls', 'axip_add': 'bbs_lbl_axip_host',
+    'port_id': 'bbs_lbl_port', 'fwd_mode': 'bbs_fwd_mode', 'sf_pw_type': 'bbs_fwd_sf_pw',
+    'reverseFWD': 'bbs_lbl_reverseFWD', 'noConnect': 'noConnect', 't_o_next_conn': 'conn_intervall',
+    't_o_dead_conn': 'conn_timeout', 't_o_increment': 'bbs_lbl_t_o_increment', 'fwd_in_l4': 'bbs_fwd_in_l4',
+    'fwd_on_beacon': 'bbs_fwd_on_beacon',
 }
 ROUTING_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path')
 MAX_LINES = 8                       # more errors: the first ones and '+n'
@@ -56,7 +62,7 @@ def tab_of(field: str) -> str:
 def field_label(field: str, lang: int) -> str:
     owner, name = _split(field)
     key = LABEL_KEY.get(name)
-    label = get_strTab(key, lang, warning=False) if key else name
+    label = get_strTab(key, lang, warning=False).strip().rstrip(':').strip() if key else name
     if not owner:
         return label
     if owner.isdigit():

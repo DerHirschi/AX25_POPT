@@ -312,7 +312,7 @@ class TestWindow(_TabBase):
         self.assertFalse(self.win.winfo_exists())
 
     def test_opened_old_tab_counts_as_change(self):
-        self.win._tabControl.select(self.win._tab_list['fwd_settings'])
+        self.win._tabControl.select(self.win._tab_list['routing_settings'])     # an old tab (until BS4)
         self.win.update()
         self.assertTrue(self.win.has_changes())
 

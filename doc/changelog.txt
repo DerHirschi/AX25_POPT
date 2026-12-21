@@ -1,6 +1,14 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS-Einstellungen, Reiter „Partner“ (ersetzt „Forward“ mit einem Unterreiter je Partner): links die Liste
+  aller Forward-Partner mit Port, Forward-Art und Zustand (verbunden, wartet, Fehler, gesperrt, aus; mit Zeichen
+  und Text, alle 2 s neu), rechts die Einstellungen des gewählten Partners in Gruppen (Verbindung, Zeiten,
+  Anmeldung, Forward). Neu, Kopieren als, Umbenennen und Löschen (mit Rückfrage; läuft gerade ein Forward, wirkt
+  das Löschen nach seinem Ende) gehen über Knöpfe, Rechtsklick (ohne Löschen) und Tastatur (Entf, Strg+N).
+  Felder, die bei der gewählten Forward-Art oder dem Port nicht gelten, sind grau. Falsche Eingaben werden beim
+  Wechsel zum nächsten Partner genannt, statt still verworfen zu werden; ein ungültiger Rufzeichen-Name legt
+  keinen Partner „NOCALL“ mehr an. Routing-Eingaben bleiben erhalten, wenn ein Partner dazukommt oder geht.
 - BBS-Einstellungen, ACHTUNG, Bedienung geändert: „OK“ speichert jetzt und schließt das Fenster, wie in den
   anderen Einstellungsfenstern (vorher schloss OK nur). „Speichern“ speichert, ohne zu schließen. „Abbrechen“ und
   das Schließen des Fensters fragen nach, wenn etwas geändert ist. Vor dem Speichern prüft PoPT die ganze

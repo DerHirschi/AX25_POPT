@@ -1,0 +1,579 @@
+"""
+BBS settings, tab "Partner" (PRIO 68 BS3): list of the forward partners with their state, editor beside it.
+View of gui/bbs_gui/bbs_settings/partner_model.py (DEV-BBS); replaces the tab "Forward" with one sub-tab per
+partner and the 'NOCALL' placeholder (BS0 F3/F4).
+
+- The list shows call, port, forward mode and state (BBS.get_partner_states, every 2 s, only changed rows are
+  set again). Arrows choose, Del deletes (with a question), Ctrl+N makes a new partner. Right click: new, copy as,
+  rename (the row menu never deletes, row_menu_model N5).
+- The editor works on the window's config: changing to another partner takes the form over (model collect);
+  a changed form with errors keeps the selection and says what is wrong, nothing is dropped.
+- New / copy / rename / delete change the partner list. The routing tab (until BS4) first writes its inputs into
+  the config, then it is rebuilt (B4: inputs were lost before).
+- No password ever passes here: has_bbs_pw(call) only answers whether the user DB has one.
+User rule: no main-frame scrolling at 1280x720; only the list scrolls.
+"""
+import tkinter as tk
+from tkinter import messagebox, simpledialog, ttk
+
+from bbs import bbs_cfg_check as chk
+from cfg.logger_config import logger
+from cfg.popt_config import POPT_CFG
+from gui.bbs_gui.bbs_settings import partner_model as pm
+from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
+from gui.bbs_gui.bbs_settings.guiBBS_ConnScript_add import BBSaddConnScript
+from gui.gui_classes.guiCL_row_menu import RowMenu
+from gui.gui_classes.guiCL_tooltip import attach_texts
+from gui.settings.port_settings.common import STATE_SYMBOL, show_state
+from gui.settings.settings_base import SettingsTab
+from schedule.guiPoPT_Scheduler import PoPT_Set_Scheduler
+from schedule.popt_sched import getNew_schedule_config
+
+REFRESH_MS = 2000
+FWD_MODES = ('AUTO', 'FBB', 'W0RLI')
+SF_PW_TYPES = ('OFF', 'BAYCOM', 'MD5')
+# state of get_partner_states -> (symbol of STATE_SYMBOL, text key)
+STATE_SHOWN = {
+    'connected': ('up', 'bbs_p_st_connected'),
+    'waiting':   ('wait', 'bbs_p_st_waiting'),
+    'error':     ('down', 'bbs_st_error'),
+    'blocked':   ('down', 'bbs_st_blocked'),
+    'off':       ('off', 'bbs_st_off'),
+    'pms':       ('off', 'bbs_p_st_pms'),
+}
+HINT_WRAP = 330
+WRAP_STYLE = 'BBSWrap.TCheckbutton'
+
+
+def state_text(state: str, tr) -> str:
+    """ symbol + text, never colour only (matrix 3.9) """
+    sym_key = STATE_SHOWN.get(str(state or ''))
+    if not sym_key:
+        return ''
+    return f"{STATE_SYMBOL[sym_key[0]]} {tr(sym_key[1])}"
+
+
+def own_calls(pms_cfg: dict, popt_cfg) -> tuple:
+    """ the BBS call and the station calls: a partner may not be one of them """
+    calls = [str(pms_cfg.get('user', '') or '')]
+    try:
+        calls += list(popt_cfg.get_stat_CFG_keys())
+    except Exception as ex:             # no station config (tests, first start): only the BBS call
+        logger.debug(f"BBS partner: station calls not readable: {ex}")
+    return tuple(c.upper() for c in calls if c)
+
+
+class BBSPartnerSettings(SettingsTab):
+    def __init__(self, tabctl, root_win, source=None, popt_cfg=None, has_bbs_pw=None):
+        SettingsTab.__init__(self, tabctl, root_win, source=source)
+        self._root_win = root_win
+        self._popt_cfg = popt_cfg if popt_cfg is not None else POPT_CFG
+        self._bbs_obj = root_win.get_root_bbs_obj() if hasattr(root_win, 'get_root_bbs_obj') else None
+        self._pms_cfg: dict = root_win.get_root_pms_cfg()
+        self._pms_cfg.get('fwd_bbs_cfg', {}).pop(pm.PLACEHOLDER, None)     # matrix 3.4: dropped on load
+        self._has_bbs_pw = has_bbs_pw
+        self._ports = chk.port_types(self._popt_cfg)
+        self._port_names = self._read_port_names()
+        self._call = ''                 # partner in the editor
+        self._form0 = {}                # its form as loaded (has_changes, switching)
+        self._base = self._partners_now()
+        self._shown_state = {}          # call -> shown state text (3.15: set only on change)
+        self._after_id = None
+        self._vars = {}
+        self._widgets = {}
+        self._tips = []
+        # for PoPT_Set_Scheduler (it reads/writes these on its owner)
+        self.schedule_config = getNew_schedule_config()
+        self.schedule_win = None
+        self._build()
+        self._fill_list()
+        calls = pm.partner_calls(self._pms_cfg)
+        self._select(calls[0] if calls else '')
+        self._schedule_refresh()
+
+    # ------------------------------------------------------------------ helpers
+    def _read_port_names(self) -> dict:
+        try:
+            return {pid: str((pcfg or {}).get('parm_PortName', '') or '')
+                    for pid, pcfg in self._popt_cfg.get_port_CFGs().items()}
+        except Exception as ex:         # no port config: ids only
+            logger.debug(f"BBS partner: port names not readable: {ex}")
+            return {}
+
+    def _port_text(self, pid) -> str:
+        name = self._port_names.get(pid, '')
+        return f"{pid} {name}".strip()
+
+    def _partners_now(self) -> dict:
+        return {c: dict(p) for c, p in (self._pms_cfg.get('fwd_bbs_cfg') or {}).items() if isinstance(p, dict)}
+
+    def _replace_cfg(self, new: dict):
+        """ the window and the other tabs hold this dict: change it in place """
+        self._pms_cfg.clear()
+        self._pms_cfg.update(new)
+
+    def _tip(self, widget, key):
+        text = self._get(f'bbs_tip_{key}')
+        if text and text != f'bbs_tip_{key}':
+            self._tips.append(attach_texts(widget, text))
+
+    # ------------------------------------------------------------------ build
+    def _build(self):
+        # long switch texts wrap instead of widening the tab (user rule 1280x720, B-0400 was +35 px)
+        ttk.Style(self).configure(WRAP_STYLE, wraplength=HINT_WRAP)
+        page = ttk.Frame(self, padding=(8, 6))
+        page.pack(fill=tk.BOTH, expand=True)
+        page.columnconfigure(1, weight=1)
+        page.rowconfigure(0, weight=1)
+        self._build_list(page)
+        self._editor = ttk.Frame(page)
+        self._editor.grid(row=0, column=1, sticky='nsew', padx=(10, 0))
+        self._build_editor(self._editor)
+        self._none_label = ttk.Label(page, text=self._get('bbs_p_none'))
+
+    def _build_list(self, page):
+        left = ttk.Frame(page)
+        left.grid(row=0, column=0, sticky='ns')
+        left.rowconfigure(0, weight=1)
+        cols = ('call', 'port', 'mode', 'state')
+        tree = ttk.Treeview(left, columns=cols, show='headings', selectmode='browse', height=14)
+        for col, key, width in zip(cols, ('bbs_p_col_call', 'bbs_p_col_port', 'bbs_p_col_mode', 'bbs_p_col_state'),
+                                   (90, 70, 62, 110)):
+            tree.heading(col, text=self._get(key))
+            tree.column(col, width=width, minwidth=40, stretch=False)
+        bar = ttk.Scrollbar(left, orient=tk.VERTICAL, command=tree.yview)
+        tree.configure(yscrollcommand=bar.set)
+        tree.grid(row=0, column=0, sticky='ns')
+        bar.grid(row=0, column=1, sticky='ns')
+        tree.bind('<<TreeviewSelect>>', self._on_tree_select)
+        tree.bind('<Delete>', lambda _e: self._delete())
+        tree.bind('<Control-n>', lambda _e: self._new() or 'break')
+        self._tree = tree
+        btns = ttk.Frame(left)
+        btns.grid(row=1, column=0, columnspan=2, sticky='we', pady=(6, 0))
+        self._btn_new = ttk.Button(btns, text=self._get('bbs_p_new'), command=self._new)
+        self._btn_copy = ttk.Button(btns, text=self._get('bbs_p_copy'), command=self._copy)
+        self._btn_rename = ttk.Button(btns, text=self._get('bbs_p_rename'), command=self._rename)
+        self._btn_delete = ttk.Button(btns, text=self._get('bbs_p_delete'), command=self._delete)
+        for i, btn in enumerate((self._btn_new, self._btn_copy, self._btn_rename, self._btn_delete)):
+            btn.grid(row=i // 2, column=i % 2, sticky='we', padx=(0, 4), pady=(0, 4))
+        btns.columnconfigure((0, 1), weight=1)
+        self._row_menu = RowMenu(tree, (
+            ('action', 'bbs_p_new', lambda _v: self._new(), '#iid'),
+            ('action', 'bbs_p_copy', lambda call: self._copy(call), '#iid'),
+            ('action', 'bbs_p_rename', lambda call: self._rename(call), '#iid'),
+            ('sep',),
+        ), self._get)
+
+    def _build_editor(self, ed):
+        ed.columnconfigure((0, 1), weight=1, uniform='bbs_partner')
+        head = ttk.Frame(ed)
+        head.grid(row=0, column=0, columnspan=2, sticky='we', pady=(0, 4))
+        self._call_label = ttk.Label(head, font=('TkDefaultFont', 12, 'bold'))
+        self._call_label.pack(side=tk.LEFT)
+        self._state_label = ttk.Label(head)
+        self._state_label.pack(side=tk.LEFT, padx=(12, 0))
+
+        conn = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_conn'), padding=(8, 4))
+        conn.grid(row=1, column=0, sticky='nsew', padx=(0, 6), pady=(0, 6))
+        conn.columnconfigure(1, weight=1)
+        row = self._entry(conn, 0, 'regio', 'bbs_lbl_regio', width=18)
+        ttk.Label(conn, text=self._label('bbs_lbl_port')).grid(row=row, column=0, sticky='w', pady=2)
+        self._port_choice = {self._port_text(pid): str(pid) for pid in sorted(self._ports)}
+        var = tk.StringVar(self)
+        combo = ttk.Combobox(conn, textvariable=var, values=list(self._port_choice), state='readonly', width=16)
+        combo.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+        combo.bind('<<ComboboxSelected>>', lambda _e: self._update_states())
+        self._vars['port_id'], self._widgets['port_id'] = var, combo
+        self._tip(combo, 'port_id')
+        row = self._entry(conn, row + 1, 'via_calls', 'bbs_lbl_via_calls', width=24)
+        row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=24, tip='axip_add')
+        self._entry(conn, row, 'axip_port', 'bbs_lbl_axip_port', width=7, tip='axip_add')
+
+        times = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_times'), padding=(8, 4))
+        times.grid(row=2, column=0, sticky='nsew', padx=(0, 6), pady=(0, 6))
+        row = self._entry(times, 0, 't_o_next_conn', 'conn_intervall', width=5)
+        row = self._entry(times, row, 't_o_dead_conn', 'conn_timeout', width=5)
+        self._check(times, row, 't_o_increment', 'bbs_lbl_t_o_increment')
+
+        login = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_login'), padding=(8, 4))
+        login.grid(row=3, column=0, sticky='nsew', padx=(0, 6))
+        self._choice(login, 0, 'sf_pw_type', 'bbs_fwd_sf_pw', SF_PW_TYPES)
+        self._pw_label = ttk.Label(login, wraplength=HINT_WRAP, justify='left')
+        self._pw_label.grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        ttk.Label(login, text=self._get('bbs_fwd_sf_pw_hint'), wraplength=HINT_WRAP, justify='left') \
+            .grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
+
+        fwd = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_fwd'), padding=(8, 4))
+        fwd.grid(row=1, column=1, rowspan=3, sticky='nsew')
+        self._choice(fwd, 0, 'fwd_mode', 'bbs_fwd_mode', FWD_MODES)
+        ttk.Label(fwd, text=self._get('bbs_fwd_mode_hint'), wraplength=HINT_WRAP, justify='left') \
+            .grid(row=1, column=0, columnspan=2, sticky='w', pady=(0, 4))
+        row = 2
+        for key, label in (('reverseFWD', 'bbs_lbl_reverseFWD'), ('noConnect', 'noConnect'),
+                           ('bin_mode', 'bbs_lbl_bin_mode'), ('fwd_in_l4', 'bbs_fwd_in_l4'),
+                           ('fwd_on_beacon', 'bbs_fwd_on_beacon')):
+            row = self._check(fwd, row, key, label)
+        ttk.Label(fwd, text=self._get('bbs_fwd_way_hint'), wraplength=HINT_WRAP, justify='left') \
+            .grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 6))
+        dialogs = ttk.Frame(fwd)
+        dialogs.grid(row=row + 1, column=0, columnspan=2, sticky='w')
+        self._btn_sched = ttk.Button(dialogs, text=self._get('bbs_p_schedule'), command=self._open_schedule)
+        self._btn_sched.pack(side=tk.LEFT, padx=(0, 6))
+        self._btn_script = ttk.Button(dialogs, text=self._get('bbs_p_conn_script'), command=self._open_script)
+        self._btn_script.pack(side=tk.LEFT)
+
+        self._err_label = ttk.Label(ed, justify='left', wraplength=700)
+        self._err_label.grid(row=4, column=0, columnspan=2, sticky='w', pady=(6, 0))
+
+    def _label(self, label_key: str) -> str:
+        """ 'Text:' - some older texts bring their colon already """
+        return self._get(label_key).strip().rstrip(':').strip() + ':'
+
+    def _entry(self, frame, row, key, label_key, width, tip=None) -> int:
+        ttk.Label(frame, text=self._label(label_key), wraplength=200, justify='left') \
+            .grid(row=row, column=0, sticky='w', pady=2)
+        var = tk.StringVar(self)
+        entry = ttk.Entry(frame, textvariable=var, width=width)
+        entry.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+        self._vars[key], self._widgets[key] = var, entry
+        self._tip(entry, tip or key)
+        return row + 1
+
+    def _check(self, frame, row, key, label_key) -> int:
+        var = tk.BooleanVar(self)
+        widget = ttk.Checkbutton(frame, text=self._get(label_key), variable=var, command=self._update_states,
+                                 style=WRAP_STYLE)
+        widget.grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
+        self._vars[key], self._widgets[key] = var, widget
+        self._tip(widget, key)
+        return row + 1
+
+    def _choice(self, frame, row, key, label_key, values):
+        ttk.Label(frame, text=self._label(label_key)).grid(row=row, column=0, sticky='w', pady=2)
+        var = tk.StringVar(self)
+        combo = ttk.Combobox(frame, textvariable=var, values=list(values), state='readonly', width=9)
+        combo.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+        combo.bind('<<ComboboxSelected>>', lambda _e: self._update_states())
+        self._vars[key], self._widgets[key] = var, combo
+        self._tip(combo, key)
+
+    # ------------------------------------------------------------------ list
+    def _row_values(self, row: dict) -> tuple:
+        return (row['call'], self._port_text(row['port_id']), row['fwd_mode'], state_text(row['state'], self._get))
+
+    def _states(self) -> dict:
+        get = getattr(self._bbs_obj, 'get_partner_states', None) if self._bbs_obj is not None else None
+        if not callable(get):
+            return {}
+        try:
+            return get() or {}
+        except Exception as ex:          # the BBS is shutting down: no state, the editor stays usable
+            logger.warning(f"BBS partner: states not readable: {ex}")
+            return {}
+
+    def _fill_list(self):
+        self._tree.delete(*self._tree.get_children())
+        self._shown_state = {}
+        for row in pm.list_rows(self._pms_cfg, self._states()):
+            values = self._row_values(row)
+            self._tree.insert('', tk.END, iid=row['call'], values=values)
+            self._shown_state[row['call']] = values
+        has = bool(self._tree.get_children())
+        if has:
+            self._none_label.grid_forget()
+            self._editor.grid()
+        else:
+            self._editor.grid_remove()
+            self._none_label.grid(row=0, column=1, sticky='nw', padx=(10, 0))
+        for btn in (self._btn_copy, self._btn_rename, self._btn_delete):
+            btn.state(['!disabled'] if has else ['disabled'])
+
+    def refresh_states(self):
+        """ 3.15: only rows whose shown values changed are set again """
+        for row in pm.list_rows(self._pms_cfg, self._states()):
+            values = self._row_values(row)
+            if self._shown_state.get(row['call']) != values and self._tree.exists(row['call']):
+                self._tree.item(row['call'], values=values)
+                self._shown_state[row['call']] = values
+        if self._call:
+            self._show_state_label()
+
+    def _schedule_refresh(self):
+        try:
+            self._after_id = self.after(REFRESH_MS, self._refresh_tick)
+        except tk.TclError:
+            self._after_id = None
+
+    def _refresh_tick(self):
+        self._after_id = None
+        self.refresh_states()
+        self._schedule_refresh()
+
+    def _show_state_label(self):
+        st = (self._states().get(self._call) or {}).get('state', '')
+        sym_key = STATE_SHOWN.get(st)
+        if sym_key:
+            show_state(self._state_label, sym_key[0], self._get(sym_key[1]))
+        else:
+            self._state_label.configure(text='')
+
+    # ------------------------------------------------------------------ editor
+    def form_now(self) -> dict:
+        if not self._call:
+            return {}
+        form = dict(self._form0)
+        for key, var in self._vars.items():
+            form[key] = var.get()
+        form['port_id'] = self._port_choice.get(form.get('port_id'), form.get('port_id'))
+        return form
+
+    def _load(self, call: str):
+        self._call = call
+        self._form0 = pm.form_from_cfg(self._pms_cfg, call) if call else {}
+        if not call:
+            return
+        self._call_label.configure(text=call)
+        for key, var in self._vars.items():
+            value = self._form0.get(key, '')
+            if key == 'port_id':
+                pid = int(value) if str(value).isdigit() else value
+                shown = self._port_text(pid)
+                if shown not in self._port_choice:      # a port that is gone: shown until changed
+                    self._port_choice[shown] = str(value)
+                    self._widgets['port_id'].configure(values=list(self._port_choice))
+                var.set(shown)
+            else:
+                var.set(value)
+        self._form0 = self.form_now()   # as the widgets show it ('no change' = this)
+        self._err_label.configure(text='')
+        self._show_pw_state()
+        self._show_state_label()
+        self._update_states()
+
+    def _show_pw_state(self):
+        if self._has_bbs_pw is None or not self._call:
+            self._pw_label.configure(text='')
+            return
+        try:
+            present = bool(self._has_bbs_pw(self._call))
+        except Exception as ex:          # the user DB is not reachable: say nothing rather than something wrong
+            logger.warning(f"BBS partner: user DB not readable: {ex}")
+            self._pw_label.configure(text='')
+            return
+        if present:
+            show_state(self._pw_label, 'up', self._get('bbs_p_pw_present'))
+        else:
+            show_state(self._pw_label, 'wait', self._get('bbs_p_pw_missing'))
+
+    def _update_states(self):
+        """ 3.8: greying comes from the model """
+        if not self._call:
+            return
+        states = pm.field_states(self.form_now(), self._ports)
+        for key, widget in self._widgets.items():
+            on = states.get(key, True)
+            if isinstance(widget, ttk.Combobox):
+                widget.state(['!disabled', 'readonly'] if on else ['disabled'])
+            else:
+                widget.state(['!disabled'] if on else ['disabled'])
+        for key, btn in (('schedule', self._btn_sched), ('conn_script', self._btn_script)):
+            btn.state(['!disabled'] if states.get(key, True) else ['disabled'])
+
+    def _changed(self) -> bool:
+        return bool(self._call) and self.form_now() != self._form0
+
+    def _collect(self) -> tuple:
+        return pm.collect(self._pms_cfg, self._call, self.form_now(), ports=self._ports,
+                          own_calls=own_calls(self._pms_cfg, self._popt_cfg), has_bbs_pw=self._has_bbs_pw)
+
+    def _commit(self) -> bool:
+        """ the editor into the window's config. A changed form with errors: nothing taken, errors shown. """
+        if not self._call or not self._changed():
+            return True
+        new, errors = self._collect()
+        if errors:
+            self.errors = errors
+            self._show_editor_errors()
+            return False
+        self._replace_cfg(new)
+        self._form0 = self.form_now()
+        return True
+
+    def _show_editor_errors(self):
+        lines = self.error_lines()
+        if lines:
+            show_state(self._err_label, 'down', ('\n' + STATE_SYMBOL['down'] + ' ').join(lines))
+        else:
+            self._err_label.configure(text='')
+
+    def _select(self, call: str):
+        if call and self._tree.exists(call):
+            self._tree.selection_set(call)
+            self._tree.focus(call)
+            self._tree.see(call)
+        self._load(call)
+
+    def _on_tree_select(self, _event=None):
+        sel = self._tree.selection()
+        call = sel[0] if sel else ''
+        if call == self._call:
+            return
+        if not self._commit():
+            self._tree.selection_set(self._call)     # stay: the inputs would be lost
+            return
+        self.errors = []
+        self._load(call)
+
+    def show_field(self, field: str):
+        """ the window shows an error of '<CALL>.<field>': choose that partner """
+        call = str(field).partition('.')[0]
+        if call and call != self._call and self._tree.exists(call):
+            self._form0 = self.form_now()           # the error is in the config already, nothing to keep here
+            self._select(call)
+
+    # ------------------------------------------------------------------ actions
+    def _ask_call(self, title_key: str, initial: str = ''):
+        try:
+            call = simpledialog.askstring(self._get(title_key), self._get('bbs_p_ask_call'),
+                                          initialvalue=initial, parent=self)
+        except tk.TclError:
+            return None
+        return str(call).strip().upper() if call else None
+
+    def _apply_action(self, new: dict, err: str, select: str) -> bool:
+        if err:
+            show_state(self._err_label, 'down', self._get(err).format(select) if '{}' in self._get(err)
+                       else f"{self._get(err)}: {select}")
+            return False
+        self._replace_cfg(new)
+        self._fill_list()
+        self._call = ''
+        self._select(select if select in pm.partner_calls(self._pms_cfg) else
+                     (pm.partner_calls(self._pms_cfg) or [''])[0])
+        partners_changed = getattr(self._root_win, 'partners_changed', None)
+        if callable(partners_changed):
+            partners_changed()
+        return True
+
+    def _flush_routing(self):
+        """ 3.12: the routing tab (until BS4) writes its inputs into the config before the partner list changes """
+        flush = getattr(self._root_win, 'flush_routing', None)
+        if callable(flush):
+            flush()
+
+    def _run(self, action, select: str):
+        """ action() -> (new_cfg, error key). Checked first: a refused action changes nothing (no routing flush);
+            else the routing inputs go into the config (3.12) and the action runs on that config. """
+        _new, err = action()
+        if err:
+            return self._apply_action(_new, err, select)
+        self._flush_routing()
+        new, err = action()
+        return self._apply_action(new, err, select)
+
+    def _new(self):
+        if not self._commit():
+            return
+        call = self._ask_call('bbs_p_new')
+        if call:
+            self._run(lambda: pm.new_partner(self._pms_cfg, call), call)
+
+    def _copy(self, src: str = ''):
+        src = src or self._call
+        if not src or not self._commit():
+            return
+        call = self._ask_call('bbs_p_copy')
+        if call:
+            self._run(lambda: pm.copy_partner(self._pms_cfg, src, call), call)
+
+    def _rename(self, old: str = ''):
+        old = old or self._call
+        if not old or not self._commit():
+            return
+        call = self._ask_call('bbs_p_rename', old)
+        if call and call != old:
+            self._run(lambda: pm.rename_partner(self._pms_cfg, old, call), call)
+
+    def _delete(self):
+        call = self._call
+        if not call:
+            return
+        text = self._get('bbs_p_delete_confirm').format(call)
+        if (self._states().get(call) or {}).get('state') == 'connected':
+            text += '\n\n' + self._get('bbs_p_delete_pending')     # 3.11: takes effect after the forward
+        try:
+            yes = messagebox.askyesno(self._get('bbs_p_delete').rstrip(' .…'), text, icon='warning',
+                                      default='no', parent=self)
+        except tk.TclError:
+            return
+        if not yes:
+            return
+        self._form0 = self.form_now()                  # its inputs go with it
+        self._run(lambda: pm.delete_partner(self._pms_cfg, call), '')
+
+    # ------------------------------------------------------------------ dialogs (stay dialogs, matrix: F5)
+    def _open_schedule(self):
+        if not self._call or self.schedule_win or not self._commit():
+            return
+        entry = (self._pms_cfg.get('fwd_bbs_cfg') or {}).get(self._call) or {}
+        self.schedule_config = dict(entry.get('scheduler_cfg') or getNew_schedule_config())
+        self._sched_call = self._call
+        PoPT_Set_Scheduler(self)
+
+    def scheduler_config_save_task(self):
+        """ called by PoPT_Set_Scheduler on OK """
+        entry = (self._pms_cfg.get('fwd_bbs_cfg') or {}).get(getattr(self, '_sched_call', ''))
+        if isinstance(entry, dict):
+            entry['scheduler_cfg'] = dict(self.schedule_config)
+
+    def _open_script(self):
+        add_win = getattr(self._root_win, 'add_win', None)
+        if hasattr(add_win, 'lift'):
+            add_win.lift()
+            return
+        if self._call and self._commit():
+            BBSaddConnScript(self._root_win, self._call)
+
+    # ------------------------------------------------------------------ SettingsTab
+    def has_changes(self) -> bool:
+        return self._changed() or self._partners_now() != self._base
+
+    def save_config(self) -> bool:
+        """ Takes a changed form. Unchanged partners are checked by the window's apply (apply_cfg checks the
+            whole config and names the field; show_field brings the partner) """
+        if not self._changed():
+            self.errors = []
+            return self._partners_now() != self._base
+        new, self.errors = self._collect()
+        if self.errors:
+            self._show_editor_errors()
+            return False
+        changed = self._changed()
+        self._replace_cfg(new)
+        self._form0 = self.form_now()
+        self._err_label.configure(text='')
+        return changed or self._partners_now() != self._base
+
+    def saved(self):
+        """ 3.14: the selection stays on the same partner """
+        self._base = self._partners_now()
+        self._form0 = self.form_now()
+        self.refresh_states()
+
+    def error_lines(self) -> list:
+        return [error_line(err, self._lang) for err in self.errors]
+
+    def destroy_win(self):
+        """ 2.13: no state callback after the window is gone """
+        if self._after_id is not None:
+            try:
+                self.after_cancel(self._after_id)
+            except tk.TclError:
+                pass                    # already gone with the window
+            self._after_id = None
+        if self.schedule_win is not None:
+            try:
+                self.schedule_win.destroy_win()
+            except tk.TclError:
+                pass                    # already closed by the user
