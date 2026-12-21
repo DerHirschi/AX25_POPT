@@ -8,7 +8,7 @@ REAL security engine (core.security), not a fake. Engine reports are processed w
     whitelist     on the list: login | not on it: refused, 'not_whitelisted' reported | off: everyone
     masked IPs    no client IP on INFO (log guide rule 7): logbook login line, session error line;
                   security events (login failed, WARNING) may name it; notify (security alert): no IP in
-                  the short text, only in the detail (sent only with 'details' on)
+                  the short text, the address only in the local detail, masked for external targets
     BBS proof     the login mode the server hands to the port is the one of THIS login (password/call/guest)
 
 Example values only: calls MD..., IPs RFC 5737 (the clients themselves are 127.0.0.1).
@@ -235,23 +235,30 @@ class TestMaskedIPs(_MatrixCase):
         self.assertFalse([line for line in lines if LOOP in line], lines)
 
     def test_notify_ip_only_in_the_detail(self):
-        """ core/notify hub: the security message itself has no IP; the detail (address and reason) goes
-        out only with 'details' on for a target. (Automatic bans reach notify only once the engine offers
-        add_action_callback - not in this base; the alert path is the one wired today.) """
+        """ core/notify hub: the security message itself has no IP; the local detail (log target) has the
+        address, the detail for external targets (Telegram ...) only the masked host (review R25 SOLL-1).
+        (Automatic bans reach notify only once the engine offers add_action_callback; the alert path is the
+        one wired today.) """
         from core.notify.hub import NotifyHub
         self.engine(login_fail={'per_service': {'telnet': {'count': 2, 'window': 600, 'mode': 'warn'}}})
         published = []
         hub = NotifyHub.__new__(NotifyHub)
         hub._lang = lambda: 'en'
-        hub.publish = lambda category, text, detail='', key='': published.append((text, detail))
+
+        def publish(category, text, detail='', key='', detail_ext=None):
+            published.append((text, detail, detail if detail_ext is None else detail_ext))
+            return True
+        hub.publish = publish
         self.eng.add_alert_callback(hub.on_security_alert)
         self.start(max_attempts=5)
         c = self.login_password('falsch1')
         self.retry(c)
         self.assertTrue(self.wait(lambda: (self.eng.pump() or True) and bool(published), 5))
-        for text, _detail in published:
+        for text, _detail, external in published:
             self.assertNotIn(LOOP, text)
-        self.assertTrue(any(LOOP in detail for _text, detail in published), published)
+            self.assertNotIn(LOOP, external)
+            self.assertIn(mask_host(LOOP), external)
+        self.assertTrue(any(LOOP in detail for _text, detail, _ext in published), published)
 
 
 class TestBbsProof(_MatrixCase):
