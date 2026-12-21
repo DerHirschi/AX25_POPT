@@ -187,6 +187,9 @@ def build_conf(gen: dict, kiss_port: int) -> str:
         lines.append(f"IL2PTX {g['il2ptx']}")
     lines += [
         '',
+        # U2c: Dire Wolf 1.7 keeps its default KISS port 8001 (all interfaces) next to a KISSPORT line;
+        # KISSPORT 0 first removes it, so only the port of PoPT is open (1.6: the last line counts)
+        'KISSPORT 0',
         f'KISSPORT {int(kiss_port)}',
         'AGWPORT 0',
         '',
