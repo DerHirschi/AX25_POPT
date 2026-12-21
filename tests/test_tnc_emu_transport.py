@@ -6,6 +6,7 @@ import socket
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from ax25.ax25_ports.tnc_emu.transport import (
     TcpTransport, PtyTransport, SerialTransport, TransportError, make_transport, parse_ser_format,
@@ -363,6 +364,29 @@ class TestSerial(unittest.TestCase):
         now[0] = 10.0
         t.poll(0)
         self.assertTrue(t.connected)
+        t.close()
+
+    def test_reopen_failure_is_logged_throttled(self):
+        """ AP-10 A3: a device that does not open again gave no log line, the port looked dead """
+        from cfg import log_helpers
+        now = [0.0]
+        t = SerialTransport({'ser_dev': '/nonexistent/ttyG3'}, clock=lambda: now[0])
+        t.port_id = 77
+        with mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle(60.0)):
+            with self.assertLogs('PoPT', 'WARNING') as logs:
+                for n in range(5):
+                    now[0] = n * 10.0
+                    t.poll(0)
+        lines = [r for r in logs.output if 'open failed' in r]
+        self.assertEqual(len(lines), 1)                     # throttled: 5 failures, one line
+        self.assertIn('/nonexistent/ttyG3', lines[0])
+        self.assertEqual(t._open_fails, 5)
+        t.device = 'loop://'
+        now[0] = 100.0
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            t.poll(0)
+        self.assertTrue(t.connected)
+        self.assertTrue(any('open again after 5' in r for r in logs.output))
         t.close()
 
 

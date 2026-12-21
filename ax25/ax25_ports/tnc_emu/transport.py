@@ -18,7 +18,10 @@ import threading
 import time
 from collections import deque
 
+import logging
+
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from core.security import get_security
 
 SEC_SERVICE = 'tnc_emu'
@@ -550,9 +553,19 @@ class SerialTransport(BaseTransport):
             if self.clock() >= self._next_try:
                 try:
                     self.serial = self._open_device()
-                    self._set_client(True, self.device)
-                except Exception:
+                except Exception as ex:
+                    # AP-10 A3: before silent, the port looked dead; one line per device and minute
+                    self._open_fails = getattr(self, '_open_fails', 0) + 1
                     self._next_try = self.clock() + SER_REOPEN
+                    log_throttled(logger, logging.WARNING, ('t2e_serial_open', self.port_id, self.device),
+                                  f'Port {self.port_id}: TNC2-EMU serial {self.device}: open failed '
+                                  f'(attempt {self._open_fails}), next try in {SER_REOPEN:g} s: {ex}')
+                else:
+                    if getattr(self, '_open_fails', 0):
+                        logger.info(f'Port {self.port_id}: TNC2-EMU serial {self.device}: open again after '
+                                    f'{self._open_fails} failed attempt(s)')
+                    self._open_fails = 0
+                    self._set_client(True, self.device)
             time.sleep(timeout)
             return b''
         try:
