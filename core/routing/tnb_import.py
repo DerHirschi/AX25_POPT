@@ -16,6 +16,8 @@ Taken over (router):
                                                            Statusbake -> beacon.status_interval
   L4PARMS <nr|name> <value>                             -> params (admin.L4PARMS_TAB)
   BEACON <port> <min> 3 <dest>                          -> beacon.status_ports (STATUS beacon)
+  BEACON <port> = <text>, BEACON <port> <min> 0..2 <dest> -> 'beacons': proposals for PoPT beacon tasks
+                                                           (schedule/tnb_beacons.py, DEV-Scheduler)
   PORT <port> ... L4AUTO=<0..4>                         -> auto.ports
   IPADDR <a.b.c.d>[/bits]                               -> ip.my_ip / ip.my_bits
   #I <call> <alias> (ESC I, host as local station)      -> local
@@ -36,6 +38,7 @@ import copy
 import re
 
 from core.routing.admin import L4PARMS_TAB, PARMS_TAB, find_param
+from schedule import tnb_beacons
 from core.routing.config import (BEACON_LIMITS, LINK_TYPES, ROUTE_QUALITY_RANGE, getNew_routing_cfg, norm_alias,
                                  normalize_link, normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
@@ -128,10 +131,12 @@ def _row(rows, num, text, status, target='', note='', where='', what=()):
 def parse_tnb(text: str, base: dict | None = None, port_map: dict | None = None, node_call: str = '',
               base_converse: dict | None = None) -> dict:
     """-> {'routing': proposal (normalized), 'rows': [report row], 'counts': {status: n}, 'hints': [row],
-    'converse': converse proposal, 'station': proposed CONV station or None (converse/tnb_conv.py)}"""
+    'converse': converse proposal, 'station': proposed CONV station or None (converse/tnb_conv.py),
+    'beacons': [beacon task proposal] (schedule/tnb_beacons.finish, merge with tnb_beacons.merge_beacon_tasks)}"""
     routing = normalize_routing_cfg(copy.deepcopy(base) if isinstance(base, dict) else getNew_routing_cfg())
     port_map = {int(k): int(v) for k, v in dict(port_map or {}).items()}
     conv = tnb_conv.new_state(base_converse, node_call or routing.get('node_call', ''))
+    beacons = tnb_beacons.new_state(node_call or routing.get('node_call', ''))
     rows, later = [], []
     for num, raw in enumerate(str(text or '').splitlines(), start=1):
         line = raw.split(';', 1)[0].strip()
@@ -139,7 +144,7 @@ def parse_tnb(text: str, base: dict | None = None, port_map: dict | None = None,
             continue
         try:
             if line.startswith('#') or not tnb_conv.import_line(conv, rows, num, line, port_map):
-                _line(routing, rows, num, line, port_map, later)       # CONV/IPCONV/PAR ConvSSID: converse
+                _line(routing, rows, num, line, port_map, later, beacons)   # CONV/IPCONV/PAR ConvSSID: converse
         except (ValueError, IndexError) as ex:
             shown = 'SYSPASS ****' if match_command(line.split()[0]) == 'SYSPASS' else line
             _row(rows, num, shown, ERROR, note=str(ex))
@@ -152,7 +157,7 @@ def parse_tnb(text: str, base: dict | None = None, port_map: dict | None = None,
         counts[row['status']] = counts.get(row['status'], 0) + 1
     converse = tnb_conv.finish(conv, [])
     return dict(routing=routing, rows=rows, counts=counts, hints=hints, converse=converse['converse'],
-                station=converse['station'])
+                station=converse['station'], beacons=tnb_beacons.finish(beacons))
 
 
 def _port(port_map, value: str):
@@ -162,7 +167,7 @@ def _port(port_map, value: str):
     return tnn, f'TNN-Port {tnn} ohne Zuordnung, Nummer übernommen'
 
 
-def _line(routing, rows, num, line, port_map, later):
+def _line(routing, rows, num, line, port_map, later, beacons=None):
     if line.startswith('#'):                                     # ESC = host command
         words = line[1:].split()
         if words and words[0].upper() == 'I' and len(words) >= 2:
@@ -183,7 +188,7 @@ def _line(routing, rows, num, line, port_map, later):
     elif cmd in ('PARMS', 'L4PARMS'):
         _parms(routing, rows, num, line, args, PARMS_TAB if cmd == 'PARMS' else L4PARMS_TAB)
     elif cmd == 'BEACON':
-        _beacon(routing, rows, num, line, args, port_map)
+        _beacon(routing, rows, num, line, args, port_map, beacons)
     elif cmd == 'PORT':
         _port_line(routing, rows, num, line, args, port_map)
     elif cmd == 'ROUTES':
@@ -272,15 +277,26 @@ def _parms(routing, rows, num, line, args, table):
     _row(rows, num, line, TAKEN, f'params.{key}', note)
 
 
-def _beacon(routing, rows, num, line, args, port_map):
+def _beacon(routing, rows, num, line, args, port_map, beacons=None):
     # BEACON <port> <interval> <metric> <dest> [via] ; BEACON <port> = text
     if len(args) >= 4 and args[1].isdigit() and args[2].isdigit() and int(args[2]) == 3:
         port_id, note = _port(port_map, args[0])
         ports = set(routing['beacon']['status_ports'])
         ports.add(port_id)
         routing['beacon']['status_ports'] = sorted(ports)
-        _row(rows, num, line, TAKEN, 'beacon.status_ports',
-             '; '.join(n for n in ('STATUS-Bake; die Text-Bake dieses Ports von Hand (Baken-Task)', note) if n))
+        text_note = ('Text-Bake dieses Ports: siehe Baken-Vorschläge' if beacons is not None else
+                     'die Text-Bake dieses Ports von Hand (Baken-Task)')
+        _row(rows, num, line, TAKEN, 'beacon.status_ports', '; '.join(n for n in ('STATUS-Bake', text_note, note) if n))
+        if beacons is not None:
+            tnb_beacons.note_status_port(beacons, num, int(args[0]), port_id, note)
+        return
+    if not args:                                # BEACON alone lists the beacons (display only)
+        _row(rows, num, line, IGNORED, note='ohne bleibende Wirkung')
+        return
+    if beacons is not None:
+        port_id, note = _port(port_map, args[0])
+        status, target, row_note = tnb_beacons.import_line(beacons, num, line, args, port_id, note)
+        _row(rows, num, line, status, target, row_note)
         return
     area, owner, where = MANUAL['BEACON']
     _row(rows, num, line, MANUAL_ROW, area, f'von Hand übernehmen ({owner})', where, (' '.join(args),))

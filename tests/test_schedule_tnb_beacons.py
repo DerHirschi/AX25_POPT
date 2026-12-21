@@ -1,0 +1,107 @@
+"""
+DEV-Scheduler: TNN text beacons from the TNB import -> proposals for PoPT beacon tasks
+(schedule/tnb_beacons.py, wired into core/routing/tnb_import.parse_tnb). The TNB lines are made up
+(MD<n>XXX calls; TNN ports 0..3 mapped to PoPT port ids 1..4, port 5 without a mapping).
+"""
+import unittest
+
+from cfg.constant import TASK_TYP_BEACON
+from core.routing import tnb_import as T
+from schedule import tnb_beacons as B
+
+TNB = """\
+; made-up node
+BEACON 0 = MD9NOD Testknoten - Info mit I
+BEACON 0 30 0 QST
+BEACON 1 15 1 ID V MD5DIG
+BEACON 1 = Zweiter Port
+BEACON 2 = nur Text, nie eingeschaltet
+BEACON 3 = Port mit Statusbake
+BEACON 3 60 3 STATUS
+BEACON 4 20 0 QST
+BEACON 5 = aus
+BEACON 5 0 0 QST
+"""
+
+
+class TnbBeaconTest(unittest.TestCase):
+    def setUp(self):
+        self.res = T.parse_tnb(TNB, port_map={0: 1, 1: 2, 2: 3, 3: 4}, node_call='MD9NOD')
+        self.props = {p['tnn_port']: p for p in self.res['beacons']}
+
+    def test_text_beacon_switched_on(self):
+        b = self.props[0]['beacon']
+        self.assertEqual(b['task_typ'], TASK_TYP_BEACON)
+        self.assertEqual((b['typ'], b['port_id'], b['own_call'], b['dest_call'], b['via_calls']),
+                         ('Text', 1, 'MD9NOD', 'QST', []))
+        self.assertEqual(b['text'], 'MD9NOD Testknoten - Info mit I')
+        self.assertTrue(b['is_enabled'])
+        sched = b['scheduler_cfg']
+        self.assertEqual((sched['repeat_min'], sched['move'], sched['set_interval']), (30, 0, True))
+        self.assertFalse(any(sched[k] for k in ('minutes', 'hours', 'week_days', 'month', 'month_day')))
+        self.assertEqual(self.props[0]['lines'], [2, 3])
+
+    def test_order_via_and_metric(self):
+        """ switch line before the text, via with 'V', metric 1: text only, noted """
+        p = self.props[1]
+        self.assertEqual((p['beacon']['dest_call'], p['beacon']['via_calls'], p['beacon']['port_id']),
+                         ('ID', ['MD5DIG'], 2))
+        self.assertTrue(p['beacon']['is_enabled'])
+        self.assertEqual(p['beacon']['scheduler_cfg']['repeat_min'], 15)
+        self.assertTrue(any('Metric' in n for n in p['notes']))
+
+    def test_switched_off_cases(self):
+        self.assertFalse(self.props[2]['beacon']['is_enabled'])           # text without switch line
+        self.assertEqual(self.props[2]['beacon']['scheduler_cfg']['repeat_min'], B.TNN_DEFAULT_MIN)
+        self.assertFalse(self.props[3]['beacon']['is_enabled'])           # port with the status beacon
+        self.assertEqual(self.res['routing']['beacon']['status_ports'], [4])
+        self.assertFalse(self.props[5]['beacon']['is_enabled'])           # 0 min = off
+        self.assertNotIn(4, self.props)                                   # switch without a text: nothing to send
+        self.assertTrue(all(p['notes'] for n, p in self.props.items() if n in (2, 3, 5)))
+
+    def test_port_without_mapping_is_noted(self):
+        self.assertEqual(self.props[5]['beacon']['port_id'], 5)
+        self.assertTrue(any('ohne Zuordnung' in n for n in self.props[5]['notes']))
+
+    def test_report_rows_and_hand_list(self):
+        rows = [r for r in self.res['rows'] if r['text'].upper().startswith('BEACON')]
+        self.assertEqual(len(rows), 10)
+        self.assertTrue(all(r['status'] in (T.TAKEN, T.IGNORED) for r in rows))
+        self.assertFalse([w for w, _ in T.manual_list(self.res) if 'Baken' in w])
+        self.assertEqual(self.res['counts'].get(T.ERROR, 0), 0)
+
+    def test_last_line_wins_and_text_removed(self):
+        res = T.parse_tnb('BEACON 0 = alt\nBEACON 0 = neu\nBEACON 0 10 0 QST\nBEACON 1 = weg\nBEACON 1 =\n',
+                          node_call='MD9NOD')
+        self.assertEqual([(p['tnn_port'], p['beacon']['text']) for p in res['beacons']], [(0, 'neu')])
+
+    def test_bad_line_is_an_error_row(self):
+        res = T.parse_tnb('BEACON 0 x 0 QST\nBEACON\n', node_call='MD9NOD')
+        self.assertEqual([r['status'] for r in res['rows']], [T.ERROR, T.IGNORED])      # BEACON alone: list
+        self.assertEqual(res['beacons'], [])
+
+    def test_no_node_call(self):
+        res = T.parse_tnb('BEACON 0 = Text\nBEACON 0 10 0 QST\n')
+        b = res['beacons'][0]
+        self.assertEqual(b['beacon']['own_call'], 'NOCALL')
+        self.assertTrue(any('Call' in n for n in b['notes']))
+
+    def test_merge(self):
+        existing = [dict(self.props[0]['beacon'])]
+        new, added, skipped = B.merge_beacon_tasks(existing, self.res['beacons'])
+        self.assertEqual(len(skipped), 1)
+        self.assertEqual(len(added), len(self.res['beacons']) - 1)
+        self.assertEqual(len(new), len(self.res['beacons']))
+        new[0]['text'] = 'changed'
+        self.assertEqual(existing[0]['text'], 'MD9NOD Testknoten - Info mit I')      # copies, input unchanged
+        self.assertIsNot(added[0], self.res['beacons'][1]['beacon'])
+
+    def test_proposals_run_in_the_scheduler(self):
+        """ an accepted proposal is a valid beacon task for the scheduler (interval plan, no inf) """
+        from schedule.popt_sched import PoPTSchedule
+        for p in self.res['beacons']:
+            self.assertNotEqual(PoPTSchedule(p['beacon']['scheduler_cfg'])._next_run, float('inf'))
+
+
+if __name__ == '__main__':
+    unittest.main()

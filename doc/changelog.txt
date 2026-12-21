@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- TNB-Import (Umstieg von TheNetNode): Textbaken der TNB (BEACON <Port> = <Text> und BEACON <Port> <min> <Metric>
+  <Ziel> [via]) kommen jetzt als Vorschlag für einen Baken-Task mit Port, Knoten-Call, Ziel, Via, Text und Intervall,
+  statt in der Liste „von Hand übernehmen“. Eingeschaltet ist ein Vorschlag nur, wenn die TNB die Bake einschaltet;
+  ein Text ohne Einschaltzeile, eine Bake mit 0 Minuten und ein Port mit Status-Bake ergeben einen ausgeschalteten
+  Vorschlag mit Hinweis. Gleiche Baken werden beim Übernehmen nicht doppelt angelegt.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
