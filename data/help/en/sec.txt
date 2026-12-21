@@ -13,6 +13,7 @@ View and control of the security system. Every SEC command needs the
 sysop login (SYS) or the user right security_sysop, because the output
 shows the IP addresses of other users.
 SEC              overview: state, services, latest bans, alerts
+                 (security window: tab Situation with To do)
 SEC BANS [ip]    active IP bans, or details of one ban
 SEC CALLS        call block list
 SEC EV [n]       last n events (default 20)
@@ -20,7 +21,8 @@ SEC TRAFFIC      traffic per service, top IPs
 SEC RULES        rules, with the own values per service
 SEC WAITS        calls that wait after failed logins
 SEC NOTICES      open notices (alerts, hints)
-SEC OWNCALL      own calls heard from foreign paths (measuring)
+SEC OWNCALL      own calls heard from foreign paths (measuring; switch
+                 on in the window: Rules > System > Measure)
 SEC BAN <ip|net> [min|P] [reason]
                  ban an address or network (P = permanent, without
                  minutes: next step of the ban ladder)

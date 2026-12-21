@@ -532,7 +532,10 @@ class TablePanel(ttk.Frame):
 
 
 class KpiTiles(ttk.Frame):
-    COLS = 4
+    """ KPI tiles in as many columns as the width allows (main frame does not scroll, GUI_LEITFADEN Layout,
+    B-0400): compact tiles - area as frame title, KPI title, value and change in one line below """
+    TILE_MIN_W = 165            # px per column; the columns follow the width of the frame
+    COLS_MAX = 8
 
     def __init__(self, master, tr, unit_cfg=None):
         super().__init__(master)
@@ -542,27 +545,50 @@ class KpiTiles(ttk.Frame):
         self.refs = None                    # view panel: KPI ids to show (None: all, overview)
         self.current = []
         self.compare = None
+        self._frames = []
+        self.cols = 0
+        self.bind('<Configure>', self._on_resize, add='+')
+
+    def _cols_for(self, width: int) -> int:
+        return max(1, min(self.COLS_MAX, len(self._frames) or 1, int(width) // self.TILE_MIN_W))
+
+    def _on_resize(self, event=None):
+        width = event.width if event is not None else self.winfo_width()
+        if width > 1 and self._cols_for(width) != self.cols:
+            self._layout(width)
+
+    def _layout(self, width=None):
+        width = width or self.winfo_width()
+        cols = self._cols_for(width if width > 1 else self.TILE_MIN_W * 4)
+        for col in range(max(cols, self.cols)):
+            self.columnconfigure(col, weight=1 if col < cols else 0, uniform='kpi' if col < cols else '')
+        self.cols = cols
+        for idx, tile in enumerate(self._frames):
+            tile.grid(row=idx // cols, column=idx % cols, sticky='nsew', padx=3, pady=2)
 
     def set_data(self, kpis, compare=None, area_titles=None):
         """ kpis/compare: [(provider id, Kpi)] """
         for child in self.winfo_children():
             child.destroy()
         self.tiles = {}
+        self._frames = []
         cmp_map = {(pid, k.id): k.value for pid, k in (compare or [])}
         if not kpis:
             ttk.Label(self, text=self._tr('stat_win_no_data')).grid(row=0, column=0, padx=8, pady=8)
             return
-        for idx, (pid, kpi) in enumerate(kpis):
+        for pid, kpi in kpis:
             tile = ttk.LabelFrame(self, text=(area_titles or {}).get(pid, pid))
-            tile.grid(row=idx // self.COLS, column=idx % self.COLS, sticky='nsew', padx=4, pady=4)
             ttk.Label(tile, text=self._tr(kpi.title_key)).pack(anchor=tk.W, padx=6)
+            line = ttk.Frame(tile)
+            line.pack(fill=tk.X, padx=6, pady=(0, 2))
             value = fmt.fmt_value(kpi.value, kpi.unit, self._unit_cfg)
-            ttk.Label(tile, text=value, font=('TkDefaultFont', 14, 'bold')).pack(anchor=tk.W, padx=6)
-            delta = fmt.fmt_delta(fmt.delta_pct(kpi.value, cmp_map.get((pid, kpi.id)))) if compare else ''
-            ttk.Label(tile, text=delta).pack(anchor=tk.W, padx=6, pady=(0, 4))
+            ttk.Label(line, text=value, font=('TkDefaultFont', 13, 'bold')).pack(side=tk.LEFT)
+            if compare:
+                delta = fmt.fmt_delta(fmt.delta_pct(kpi.value, cmp_map.get((pid, kpi.id))))
+                ttk.Label(line, text=delta).pack(side=tk.LEFT, padx=(8, 0))
             self.tiles[(pid, kpi.id)] = value
-        for col in range(self.COLS):
-            self.columnconfigure(col, weight=1)
+            self._frames.append(tile)
+        self._layout()
 
 
 class EventsPanel(ttk.Frame):
@@ -590,9 +616,12 @@ class EventsPanel(ttk.Frame):
 class AuditPanel(ttk.Frame):
     """ audit area list: newest first, rows coloured by severity; hint when the filter hides rows """
 
-    def __init__(self, master, tr, height=14):
+    def __init__(self, master, tr, height=14, on_open=None):
+        """ on_open(provider id, Event): double click / row menu 'open' (the window decides where to) """
         super().__init__(master)
         self._tr = tr
+        self._on_open = on_open
+        self.items = []                     # [(provider id, Event)] in list order (iid = index)
         self.tree = SortableTree(self, [('time', tr('stat_win_ev_time'), 130),
                                         ('severity', tr('stat_audit_c_severity'), 80),
                                         ('area', tr('stat_win_ev_area'), 110),
@@ -600,7 +629,12 @@ class AuditPanel(ttk.Frame):
                                         ('entity', tr('stat_audit_c_entity'), 110)],
                                  height=height, translate=False)
         self.tree.pack(fill=tk.BOTH, expand=True)
-        self.tree.row_menu([('copy_rows', 'rm_copy_rows')])
+        menu = [('copy_rows', 'rm_copy_rows')]
+        if on_open is not None:
+            menu = [('action', tr('stat_audit_open'), lambda iid: self._open(iid)), ('sep',)] + menu
+        self.tree.row_menu(menu)
+        if on_open is not None:
+            self.tree.tree.bind('<Double-1>', self._double, add='+')
         self.hint = ttk.Label(self, text='', anchor=tk.W)
         self.hint.pack(fill=tk.X)
         self.shown = 0
@@ -608,7 +642,8 @@ class AuditPanel(ttk.Frame):
     def set_data(self, events, area_titles=None, total=None):
         """ events: [(provider id, Event)] newest first (filtered); total: events in the period """
         rows = []
-        for idx, (pid, ev) in enumerate((events or [])[:LIST_MAX]):
+        self.items = list((events or [])[:LIST_MAX])
+        for idx, (pid, ev) in enumerate(self.items):
             sev = severity(ev)
             rows.append((idx, [datetime.fromtimestamp(ev.ts).strftime('%d.%m.%Y %H:%M:%S'),
                                self._tr(f'stat_audit_sev_{sev}'), (area_titles or {}).get(pid, pid),
@@ -623,3 +658,20 @@ class AuditPanel(ttk.Frame):
         else:
             text = ''
         self.hint.configure(text=text)
+
+    def item(self, iid):
+        """ (provider id, Event) of a row, None for an unknown iid """
+        try:
+            return self.items[int(iid)]
+        except (ValueError, IndexError, TypeError):
+            return None
+
+    def _open(self, iid):
+        hit = self.item(iid)
+        if hit is not None and self._on_open is not None:
+            self._on_open(*hit)
+
+    def _double(self, event):
+        iid = self.tree.tree.identify_row(event.y)
+        if iid:
+            self._open(iid)
