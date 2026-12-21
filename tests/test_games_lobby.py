@@ -217,6 +217,84 @@ class CommandsTest(Base):
         self.assertIn('MD1ABC', self.lobby.members)
 
 
+
+class ChatTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.a = self.enter('MD1ABC')
+        self.b = self.enter('MD2XYZ', lang=1)
+        self.a.take(), self.b.take()
+
+    def test_chat_to_lobby_only(self):
+        p = FakeLink('MD3QRS')
+        q = FakeLink('MD4ABC')
+        self.gm.create(p, 'CHESS')
+        self.gm.join(q, 1)
+        p.take(), q.take()
+        self.lobby.input(self.a, "'hallo zusammen")
+        self.assertIn('<MD1ABC> hallo zusammen', self.b.take())
+        self.assertEqual(self.a.take(), '')               # not back to the sender
+        self.assertEqual(p.take() + q.take(), '')         # not to the table
+
+    def test_from_table_double_quote(self):
+        p = FakeLink('MD3QRS')
+        q = FakeLink('MD4ABC')
+        self.gm.create(p, 'CHESS')
+        self.gm.join(q, 1)
+        p.take(), q.take()
+        self.gm.input(p, "''wer spielt mit?")
+        self.assertIn('<MD3QRS> wer spielt mit?', self.a.take())
+        self.assertEqual(q.take(), '')                    # table partner does not get it
+        self.gm.input(p, "'nur der Tisch")
+        self.assertIn('nur der Tisch', q.take())
+        self.assertEqual(self.a.take(), '')
+
+    def test_brake(self):
+        for i in range(5):
+            self.lobby.input(self.a, f"'zeile {i}")
+        self.lobby.input(self.a, "'zu viel")
+        got = self.b.take()
+        self.assertEqual(got.count('<MD1ABC>'), 5)
+        self.assertNotIn('zu viel', got)
+        self.assertIn('warten', self.a.take())
+        self.clock.advance(31)
+        self.lobby.input(self.a, "'wieder da")
+        self.assertIn('wieder da', self.b.take())
+
+    def test_clean_and_cut(self):
+        self.lobby.input(self.a, "'a\x07b\x1bc" + 'x' * 200)
+        got = self.b.take().split('\r')[0]
+        self.assertNotIn('\x07', got)
+        self.assertNotIn('\x1b', got)
+        self.assertLessEqual(len(got), len('<MD1ABC> ') + 79)
+
+    def test_empty_and_alone(self):
+        self.lobby.input(self.a, "'   ")
+        self.assertIn("'text", self.a.take())
+        self.lobby.input(self.b, 'EXIT')
+        self.lobby.input(self.a, "'hallo?")
+        self.assertIn('Niemand', self.a.take())
+
+    def test_no_history(self):
+        self.lobby.input(self.a, "'vorher")
+        c = self.enter('MD3QRS')
+        self.assertNotIn('vorher', c.take())
+
+    def test_brake_state_is_forgotten(self):
+        self.lobby.input(self.a, "'x")
+        self.tick(60)
+        self.assertNotIn('MD1ABC', self.lobby._chat_t)
+
+    def test_text_not_logged(self):
+        import logging
+        log = logging.getLogger('games_test_chat')
+        self.gm._log = log
+        with self.assertLogs('games_test_chat', level='DEBUG') as cm:
+            self.lobby.input(self.a, "'geheimes wort")
+            log.debug('end')
+        self.assertFalse(any('geheimes' in m for m in cm.output))
+
+
 class ManagerIndependentTest(unittest.TestCase):
     def test_no_popt_imports(self):
         import games.lobby as mod

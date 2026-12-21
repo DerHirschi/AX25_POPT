@@ -68,12 +68,14 @@ TXT = {
         ' .        Brett/Tisch anzeigen   AUTO  Brett auch nach eigenem Zug\r'
         ' ?        Hilfe                  RULES Regeln\r'
         ' WHO      Spieler                \'text Nachricht an den Tisch\r'
+        '                                 \'\'text an die Lobby\r'
         ' EXIT     Tisch verlassen (laufendes Spiel = aufgeben)\r'
         ' //<cmd>  normaler CLI-Befehl',
         'Table commands:\r'
         ' .        show board/table       AUTO  board after own move too\r'
         ' ?        help                   RULES rules\r'
         ' WHO      players                \'text message to the table\r'
+        '                                 \'\'text to the lobby\r'
         ' EXIT     leave table (running game = resign)\r'
         ' //<cmd>  normal CLI command'),
 }
@@ -348,6 +350,9 @@ class GameManager:
             cmd, args = parse_words(line)
             lang = link.lang
             # ---- common commands
+            if line.startswith("''"):                 # PRIO 79: chat to the lobby
+                self.lobby.chat_locked(link, line[2:])
+                return
             if line.startswith("'") or cmd == 'SAY':
                 text = line[1:].strip() if line.startswith("'") else ' '.join(args)
                 if text:

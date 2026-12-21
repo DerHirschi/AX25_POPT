@@ -17,6 +17,8 @@ input() returns what the CLI has to do next:
     'table'   the link is at a table now (CLI state of the table)
     'exit'    the link left the lobby (CLI back to command state)
 """
+import re
+
 from games.game_base import parse_words, render
 from games.registry import find_game, game_list
 
@@ -24,6 +26,8 @@ TABLE = 'table'
 EXIT  = 'exit'
 
 LINE_MAX = 64
+CHAT_MAX = 79                   # one chat line, without the '<CALL> ' prefix
+_CTRL = re.compile(r'[\x00-\x1f\x7f]')
 
 TXT = {
     'title':      ('=== PoPT Spielelobby ===', '=== PoPT game lobby ==='),
@@ -42,6 +46,7 @@ TXT = {
         'J <nr> / W <nr>     mitspielen / zusehen\r'
         'WHO                 wer ist da\r'
         'QUIET               Kommen/Gehen-Zeilen aus/an\r'
+        "'text               an alle in der Lobby\r"
         '.                   dieses Bild noch einmal\r'
         'EXIT                Lobby verlassen\r'
         '//<cmd>             normaler CLI-Befehl',
@@ -49,6 +54,7 @@ TXT = {
         'J <no> / W <no>     join / watch\r'
         'WHO                 who is here\r'
         'QUIET               come/go lines off/on\r'
+        "'text               to everybody in the lobby\r"
         '.                   this picture again\r'
         'EXIT                leave the lobby\r'
         '//<cmd>             normal CLI command'),
@@ -64,6 +70,11 @@ TXT = {
     'unknown':    ('Unbekannt: {0}  (? = Hilfe)', 'Unknown: {0}  (? = help)'),
     'bad_no':     ('Tischnummer fehlt: {0} <nr>', 'Table number missing: {0} <no>'),
     'need_game':  ('Welches Spiel? NEW <spiel>', 'Which game? NEW <game>'),
+    'chat':       ('<{0}> {1}', '<{0}> {1}'),
+    'chat_brake': ('Zu viele Zeilen, bitte kurz warten.', 'Too many lines, please wait a moment.'),
+    'chat_alone': ('Niemand sonst in der Lobby.', 'Nobody else in the lobby.'),
+    'chat_hint':  ("'text an alle in der Lobby (am Tisch: ''text)",
+                   "'text to everybody in the lobby (at a table: ''text)"),
 }
 
 
@@ -84,8 +95,15 @@ def wrap_words(words, width=LINE_MAX, indent='  '):
     return lines
 
 
+def chat_text(text) -> str:
+    """ one chat line: no control characters, at most CHAT_MAX characters """
+    return _CTRL.sub(' ', str(text or '')).strip()[:CHAT_MAX].rstrip()
+
+
 class Lobby:
     EVENT_EVERY = 30.0          # comings and goings: at most one line per 30 s
+    CHAT_LINES  = 5             # chat brake: at most 5 lines ...
+    CHAT_WINDOW = 30.0          # ... per 30 s and call
 
     def __init__(self, manager):
         self._gm      = manager
@@ -94,6 +112,7 @@ class Lobby:
         self._came    = []      # calls, in order, not yet announced
         self._went    = []
         self._last_ev = None
+        self._chat_t  = {}      # call -> [times of the last chat lines]
 
     # ============================================================ queries
     def is_member(self, call):
@@ -200,6 +219,9 @@ class Lobby:
         line = line.strip()
         if not line:
             return None
+        if line.startswith("'"):
+            self.chat_locked(link, line.lstrip("'"))
+            return None
         cmd, args = parse_words(line)
         if cmd in ('.', 'L', 'LOBBY'):
             gm._send(link, self.picture(lang))
@@ -257,9 +279,36 @@ class Lobby:
             return TABLE
         return None
 
+    # ============================================================ chat
+    def chat_locked(self, link, text):
+        """ (locked) a chat line of link to everybody in the lobby except link. Allowed from the
+        lobby and from a table (''text). No history, the text is never logged. """
+        gm = self._gm
+        text = chat_text(text)
+        if not text:
+            gm._say_t(link, TXT, 'chat_hint')
+            return False
+        now = gm._clock()
+        times = [t for t in self._chat_t.get(link.call, []) if now - t < self.CHAT_WINDOW]
+        if len(times) >= self.CHAT_LINES:
+            self._chat_t[link.call] = times
+            gm._say_t(link, TXT, 'chat_brake')
+            return False
+        times.append(now)
+        self._chat_t[link.call] = times
+        others = [lk for call, lk in self.members.items() if lk is not link]
+        if not others:
+            gm._say_t(link, TXT, 'chat_alone')
+            return False
+        for lk in others:
+            gm._say_t(lk, TXT, 'chat', link.call, text)
+        return True
+
     # ============================================================ timer
     def tick_locked(self, now):
         """ manager tick (locked): comings and goings as one line """
+        for call in [c for c, ts in self._chat_t.items() if not ts or now - ts[-1] >= self.CHAT_WINDOW]:
+            del self._chat_t[call]                      # forget the brake of quiet calls
         if not (self._came or self._went):
             return
         if self._last_ev is not None and now - self._last_ev < self.EVENT_EVERY:
