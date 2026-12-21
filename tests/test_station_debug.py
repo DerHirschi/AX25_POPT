@@ -72,6 +72,11 @@ class TestControl(_Base):
         self.assertTrue(self.dbg.on('MD1AA0')[0])                   # renew one already on
         self.assertEqual(len(self.dbg.active()), 4)
 
+    def test_active_needs_no_lock(self):
+        self.dbg.on('MD1XYZ')
+        with self.dbg._lock:                                        # lock held elsewhere: active() answers
+            self.assertIn('MD1XYZ', self.dbg.active())
+
     def test_minutes_capped(self):
         self.dbg.on('MD1XYZ', minutes=999)
         self.assertEqual(self.dbg.active()['MD1XYZ'], D.MAX_MINUTES * 60)
