@@ -227,6 +227,14 @@ checks the download against a fixed checksum.
 - *.popt > Programm Data Files (Don't change !) 
 
 
+## Credits / Origin
+- PoPT is written by its author and has been substantially reworked and extended with the help of AI tools
+  (not fully AI-generated).
+- The PoPT logo (`popt.png`) is AI-generated.
+- APRS symbols in `data/image/APRS_icons/`: cut out one by one by the author from an APRS symbol set
+  (source: APRS symbol set (GitHub), see `data/image/APRS_icons/`; exact source and license to follow).
+- Partial translations are AI-generated (see "Supported languages").
+
 ## Community & Support
 - **Forum:** [Further Information](https://lk0nod.de/forum/forum-264.html)
 - **Telegram:** [PoPT Support](https://t.me/poptsupport)
