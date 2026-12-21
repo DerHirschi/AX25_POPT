@@ -60,9 +60,9 @@ AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1
 # lock_export / lock_transit: new auto links are locked against all other links
 AUTO_SWITCHES = dict(unknown=False, lock_export=False, lock_transit=False)
 
-# Ports without a radio (Telnet port): never routing links or autorouting there.
+# Ports without a radio (Telnet port, INTERN port pair): never routing links or autorouting there.
 # Same rule as gui/routing/port_model.py: port type in the config or the running port object.
-VIRTUAL_PORT_TYPES = ('TELNET',)
+VIRTUAL_PORT_TYPES = ('TELNET', 'INTERN')
 
 
 def virtual_port_ids(port_cfgs: dict, running=None) -> set:

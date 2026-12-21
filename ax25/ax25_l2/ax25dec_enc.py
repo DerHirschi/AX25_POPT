@@ -1078,16 +1078,15 @@ class AX25Frame:
         return False
 
     def short_via_calls(self, call: str):
-        ind = 0
-        search_ind = 0
-        for el in self.via_calls:
-            if call in el.call_str:
-                search_ind = int(ind)
-                ind += 1
-            else:
-                ind += 1
-        if search_ind:
-            self.via_calls = self.via_calls[search_ind:]
+        """ Drop the digis before our own entry: the first entry that is exactly call and has only
+        repeated digis before it (before: substring match and the last hit - 'MD1DI' also took 'MD1DIG') """
+        for ind, el in enumerate(self.via_calls):
+            if el.call_str == call:
+                if ind:
+                    self.via_calls = self.via_calls[ind:]
+                return
+            if not el.c_bit:
+                return
 
 
 def via_calls_fm_str(inp_str: str):

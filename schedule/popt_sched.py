@@ -1,8 +1,16 @@
+import calendar
 import time
 from datetime import datetime, timedelta
 
 from automation.rules import in_window
+from cfg.logger_config import logger
 from fnc.str_fnc import get_weekDay_fm_dt
+
+# Search limit of the calendar part of _calc_next_run. The calendar repeats after 28 years (leap
+# days and week days), so a plan that has no date within it can never run.
+SEARCH_YEARS = 28
+# Days of each month in a leap year: 29.02. exists (in some years), 30.02. never.
+_MAX_MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
 
 def getNew_schedule_config(intervall: float = 0,
@@ -80,20 +88,41 @@ class PoPTSchedule:
                 return True
         return False
 
-    def _target_second(self, move):
-        if move >= 59:
-            return 60
-        return move + 1
+    @staticmethod
+    def _target_second(move):
+        """ second of the minute for a run: offset + 1, at most 59 (offset 58 and 59 -> :59).
+        Before, offset 59 gave second 60, which switched the task off without a word (S-03). """
+        try:
+            move = int(move)
+        except (TypeError, ValueError):
+            move = 0
+        return min(max(move, 0) + 1, 59)
+
+    def _sel(self, conf_k, key) -> bool:
+        return bool(self.conf[conf_k].get(key, False))
+
+    def _date_possible(self) -> bool:
+        """ False if month and day of month never meet (e.g. only 30./31. and only February) """
+        if not (self._month_en and self._month_day_en):
+            return True
+        return any(self._sel('month', m) and self._sel('month_day', d)
+                   for m in range(1, 13) for d in range(1, _MAX_MONTH_DAYS[m - 1] + 1))
+
+    def _no_date(self, why):
+        self._next_run = float('inf')
+        logger.warning(f"Scheduler: no date for this plan ({why}), task will not run: "
+                       f"month={self._selected('month')} day={self._selected('month_day')} "
+                       f"week_days={self._selected('week_days')} hours={self._selected('hours')} "
+                       f"minutes={self._selected('minutes')}")
+
+    def _selected(self, conf_k):
+        return sorted((k for k, v in (self.conf.get(conf_k) or {}).items() if v), key=str)
 
     def _calc_next_run(self, initial=True):
         now_t = time.time()
         rep_min = self.conf.get('repeat_min', 0)
         move = self.conf.get('move', 0)
         target_sec = self._target_second(move)
-
-        if target_sec >= 60:
-            self._next_run = float('inf')
-            return
 
         if not self._has_date_cond:
             if not self._rep_min_en:
@@ -118,22 +147,28 @@ class PoPTSchedule:
         else:
             earliest = now_t
 
+        if not self._date_possible():
+            self._no_date('month and day of month never meet')
+            return
+        # S-02: same checks and order as the former minute by minute loop, but a step skips the
+        # whole month / day / hour that cannot match, so a rare plan needs some hundred steps,
+        # not up to a million (a blocked core loop for seconds, on a Pi for minutes).
         dt = datetime.fromtimestamp(earliest).replace(second=0, microsecond=0)
-
-        for _ in range(1051200):
+        last_year = dt.year + SEARCH_YEARS
+        while dt.year <= last_year:
             if self._month_en and not self.conf['month'].get(dt.month, False):
-                dt += timedelta(minutes=1)
+                dt = self._next_month(dt)
                 continue
             if self._month_day_en and not self.conf['month_day'].get(dt.day, False):
-                dt += timedelta(minutes=1)
+                dt = self._next_day(dt)
                 continue
             if self._weekDay_en:
                 wd = get_weekDay_fm_dt(dt.weekday())
                 if not self.conf['week_days'].get(wd, False):
-                    dt += timedelta(minutes=1)
+                    dt = self._next_day(dt)
                     continue
             if self._hour_en and not self.conf['hours'].get(dt.hour, False):
-                dt += timedelta(minutes=1)
+                dt = self._next_hour(dt)
                 continue
             if self._min_en and not self.conf['minutes'].get(dt.minute, False):
                 dt += timedelta(minutes=1)
@@ -145,7 +180,21 @@ class PoPTSchedule:
                 return
             dt += timedelta(minutes=1)
 
-        self._next_run = float('inf')
+        self._no_date(f'none within {SEARCH_YEARS} years')
+
+    # Steps of the calendar search: local wall time, like the former 'dt += 1 minute'
+    @staticmethod
+    def _next_hour(dt):
+        return dt.replace(minute=0) + timedelta(hours=1)
+
+    @staticmethod
+    def _next_day(dt):
+        return dt.replace(hour=0, minute=0) + timedelta(days=1)
+
+    @staticmethod
+    def _next_month(dt):
+        days = calendar.monthrange(dt.year, dt.month)[1] - dt.day + 1
+        return dt.replace(hour=0, minute=0) + timedelta(days=days)
 
     def is_active(self, now=None) -> bool:
         """ time window (DEV-Automation S4d): optional keys 'window_from'/'window_to' ('HH:MM',

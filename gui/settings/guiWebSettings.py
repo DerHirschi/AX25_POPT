@@ -27,6 +27,8 @@ class WebSettings(SettingsTab):
         self._vars = {area: {} for area in AREAS}
         self._plain_labels = {}
         self._start_labels = {}
+        self._run_labels = {}
+        self._widgets = {area: {} for area in AREAS}
         self._tooltips = []
 
         areas = ttk.Notebook(self)
@@ -41,6 +43,8 @@ class WebSettings(SettingsTab):
         self.set_error_label(error_label)
         for area in AREAS:
             self._update_hints(area)
+        self._sys_unavailable()
+        self._show_run_state(self._web_status())
 
     # ------------------------------------------------------------------ build
     def _build_area(self, parent, area):
@@ -59,6 +63,9 @@ class WebSettings(SettingsTab):
         start = ttk.Label(conn, wraplength=WRAP, justify='left')
         start.grid(row=rows[id(conn)], column=0, columnspan=3, sticky='w', pady=(8, 0))
         self._start_labels[area] = start
+        run = ttk.Label(conn, wraplength=WRAP, justify='left')     # what the server really does (WEB-7)
+        run.grid(row=rows[id(conn)] + 1, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        self._run_labels[area] = run
         return page
 
     def _build_field(self, frame, area, field, row) -> int:
@@ -87,6 +94,7 @@ class WebSettings(SettingsTab):
                            command=lambda a=area, k=key: self._browse(a, k)).pack(side='left', padx=(4, 0))
             var.trace_add('write', lambda *_a, a=area: self._update_hints(a))
         self._vars[area][key] = var
+        self._widgets[area][key] = widget
         self._tooltips.append(Tooltip(widget, wm.text_of(field['help'], self._lang)))
         row += 1
         if key == 'allow_plain':
@@ -139,11 +147,65 @@ class WebSettings(SettingsTab):
             else:
                 label.configure(text='')
                 label.grid_remove()
+        if area == 'sys' and not wm.sys_available():
+            show_state(self._start_labels[area], 'wait', self._get('web_sys_w4'))
+            return
         hint = wm.start_hint(form_area)
         if hint:
             show_state(self._start_labels[area], hint[0], self._get(hint[1]))
         else:
             show_state(self._start_labels[area], 'off', self._get('web_hint_off'))
+
+    # ------------------------------------------------------------------ running state (KOORDINATION>WEB-7)
+    def _sys_unavailable(self):
+        """ System-Web not built yet (W4): its switch greyed out with a note instead of silently doing nothing. """
+        if wm.sys_available():
+            return
+        widget = self._widgets['sys'].get('enabled')
+        if widget is not None:
+            widget.state(['disabled'])
+            self._tooltips.append(Tooltip(widget, self._get('web_sys_w4')))
+        show_state(self._start_labels['sys'], 'wait', self._get('web_sys_w4'))
+
+    @staticmethod
+    def _web_status():
+        try:
+            from web.service import get_web_service
+        except ImportError:
+            return None
+        service = get_web_service()
+        if service is None:
+            return None
+        try:
+            return service.status()
+        except Exception:
+            return None
+
+    def _show_run_state(self, status):
+        form = self._form_now()
+        for area, label in self._run_labels.items():
+            state = wm.run_state(None if status is None else status.get(area), bool(form[area].get('enabled')))
+            if state is None:
+                label.configure(text='')
+            else:
+                show_state(label, state[0], self._get(state[1]).format(state[2]))
+
+    def _apply_web(self, old: dict, new: dict):
+        """ After saving: the web server takes the settings at once; warn about plain text in the network. """
+        try:
+            from web.service import apply_web
+        except ImportError:
+            apply_web = None
+        status = apply_web() if apply_web is not None else None
+        self._show_run_state(status)
+        plain = [a for a in wm.plain_on_net(new) if a not in wm.plain_on_net(old)]
+        if plain:
+            areas = ', '.join(wm.area_title(a, self._lang) for a in plain)
+            try:
+                messagebox.showwarning(self._get('web_plain_saved_title'),
+                                       self._get('web_plain_saved').format(areas), parent=self)
+            except tk.TclError:
+                pass
 
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:
@@ -158,4 +220,5 @@ class WebSettings(SettingsTab):
         POPT_CFG.set_web_cfg(new)
         self._cfg = new
         self._form = wm.form_from_cfg(new)
+        self._apply_web(old, new)
         return True
