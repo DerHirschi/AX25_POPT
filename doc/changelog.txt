@@ -1,6 +1,16 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS-Einstellungen, Reiter „Allgemein“, neue Gruppe „Web“: Liste der Bulletin-Verteiler, in die Nutzer über
+  das Web Bulletins schreiben dürfen (z. B. DEU EU). Leer bedeutet: keine Bulletins aus dem Web.
+- BBS-Einstellungen, Reiter „Partner“ (ersetzt „Forward“ mit einem Unterreiter je Partner): links die Liste
+  aller Forward-Partner mit Port, Forward-Art und Zustand (verbunden, wartet, Fehler, gesperrt, aus; mit Zeichen
+  und Text, alle 2 s neu), rechts die Einstellungen des gewählten Partners in Gruppen (Verbindung, Zeiten,
+  Anmeldung, Forward). Neu, Kopieren als, Umbenennen und Löschen (mit Rückfrage; läuft gerade ein Forward, wirkt
+  das Löschen nach seinem Ende) gehen über Knöpfe, Rechtsklick (ohne Löschen) und Tastatur (Entf, Strg+N).
+  Felder, die bei der gewählten Forward-Art oder dem Port nicht gelten, sind grau. Falsche Eingaben werden beim
+  Wechsel zum nächsten Partner genannt, statt still verworfen zu werden; ein ungültiger Rufzeichen-Name legt
+  keinen Partner „NOCALL“ mehr an. Routing-Eingaben bleiben erhalten, wenn ein Partner dazukommt oder geht.
 - DX-Modus, Kern (Grundlage für PRIO 53): Kommt DX, kann PoPT den Funkkanal frei machen und danach genau den
   Zustand von vorher zurückbringen. Die Einstellungen werden dabei nie geändert, und ein Neustart beendet den Modus.
   Ab Werk schaltet nur der Nutzer ihn ein; bei DX-Alarm nur, wenn eingestellt. Er endet nach einem Nachlauf nach dem
@@ -1209,6 +1219,8 @@ Neu:
 Fixes:
 - Planer: Ein geplanter Lauf, der ohne Ausnahme mit Fehler endet (zum Beispiel Mail nicht gespeichert), stand
   nur in der Verlaufsliste. Jetzt steht er auch als Warnung im Log, höchstens einmal je Minute und Eintrag.
+- MCast-Station: Der C-Text folgt jetzt derselben Regel wie bei NODE und BOX. Vorher bekam ein Converse-Host
+  über seinen Host-Link den C-Text der MCast-Station, weil sie ihn beim Start neu lud.
 - Converse-Host-Links zu TNN: Text und private Nachrichten von TNN-Nutzern mit Nickname kamen nicht an,
   wenn der Nickname Leerzeichen enthält. Eine Nachricht von einem Partner, die niemanden erreicht, steht
   jetzt als Warnung im Log (ohne den Text).

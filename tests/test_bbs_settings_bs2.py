@@ -110,7 +110,7 @@ class TestSavePath(unittest.TestCase):
                 'bbs_mid_now', 'bbs_mid_set', 'bbs_mid_confirm', 'bbs_mid_no_bbs', 'bbs_lbl_port',
                 'bbs_lbl_block_time', 'bbs_lbl_send_limit', 'bbs_lbl_conn_limit', 'bbs_ports_none',
                 'bbs_apply_pending', 'bbs_apply_offline', 'bbs_apply_errors', 'cfg_discard_changes',
-                'cfg_settings_not_saved']
+                'cfg_settings_not_saved', 'bbs_lbl_web_bl_dist', 'bbs_grp_web', 'bbs_web_bl_dist_empty']
         missing = [k for k in keys for lang in (0, 1) if get_strTab(k, lang, warning=False) in ('', k)]
         if missing:
             self.skipTest(f'texts not yet in string_tab_bbs (DEV-BBS, MULTICAST>BBS-3): {sorted(set(missing))}')
@@ -161,6 +161,25 @@ class TestGeneralTab(_TabBase):
         self.assertEqual(self.cfg['extra_key'], 'kept')
         tab.saved()
         self.assertFalse(tab.has_changes())
+
+    def test_web_bl_dist(self):
+        """ coordination 21.12.: list of the distributors the web may send bulletins to; empty = none """
+        self.assertEqual(_cfg()['web_bl_dist'], [])                # default since r39 (DEV-BBS 6bdf732b)
+        old = _cfg()
+        del old['web_bl_dist']                                      # a config saved before that default
+        tab = self._tab(old)
+        self.assertEqual(tab._vars['web_bl_dist'].get(), '')
+        tab.save_config()
+        self.assertNotIn('web_bl_dist', self.cfg)                  # not in the config yet and left empty: stays out
+        tab._vars['web_bl_dist'].set('deu eu, DEU')
+        self.assertTrue(tab.has_changes())
+        self.assertTrue(tab.save_config(), tab.errors)
+        self.assertEqual(self.cfg['web_bl_dist'], ['DEU', 'EU'])
+        tab._vars['web_bl_dist'].set('DEU ?!')
+        self.assertFalse(tab.save_config())
+        self.assertEqual(tab.errors[0][0], 'web_bl_dist')
+        self.assertEqual(self.cfg['web_bl_dist'], ['DEU', 'EU'])
+        self.assertIn('?!', tab.error_lines()[0])
 
     def test_pn_auto_path_choice(self):
         tab = self._tab(_cfg(pn_auto_path=1))
@@ -312,13 +331,27 @@ class TestWindow(_TabBase):
         self.assertFalse(self.win.winfo_exists())
 
     def test_opened_old_tab_counts_as_change(self):
-        self.win._tabControl.select(self.win._tab_list['fwd_settings'])
+        self.win._tabControl.select(self.win._tab_list['routing_settings'])     # an old tab (until BS4)
         self.win.update()
         self.assertTrue(self.win.has_changes())
 
     def test_return_in_text_is_no_ok(self):
         self.assertIsNone(self.win._on_return(SimpleNamespace(widget=tk.Text(self.win))))
         self.bbs.apply_cfg.assert_not_called()
+
+    def test_return_on_button_list_table_is_no_ok(self):
+        """ review NIT 2: Return on a focused 'Cancel' button must not save """
+        for widget in (ttk.Button(self.win), tk.Listbox(self.win), ttk.Treeview(self.win)):
+            self.assertIsNone(self.win._on_return(SimpleNamespace(widget=widget)))
+        self.bbs.apply_cfg.assert_not_called()
+        self.assertEqual(self.win._on_return(SimpleNamespace(widget=ttk.Entry(self.win))), 'break')
+        self.bbs.apply_cfg.assert_called_once()
+
+    def test_error_line_wraps_with_window(self):
+        """ review NIT 1: the error line wraps at the window width, not at a fixed 1100 px """
+        self.win.geometry('920x600')
+        self.win.update()
+        self.assertLessEqual(int(str(self.win._msg_label.cget('wraplength'))), 920)
 
     def test_new_tabs_fit_1280x720(self):
         """ user rule: the main frame of the new tabs needs no scrolling at 1280x720 (window 1200x660) """

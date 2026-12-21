@@ -50,7 +50,9 @@ class BBSGeneralSettings(SettingsTab):
         local = ttk.LabelFrame(page, text=self._get('bbs_grp_local'), padding=(10, 6))
         local.grid(row=0, column=1, sticky='nsew', pady=(0, 6))
         block = ttk.LabelFrame(page, text=self._get('bbs_grp_block'), padding=(10, 6))
-        block.grid(row=1, column=1, rowspan=2, sticky='nsew')
+        block.grid(row=1, column=1, sticky='nsew', pady=(0, 6))
+        web = ttk.LabelFrame(page, text=self._get('bbs_grp_web'), padding=(10, 6))
+        web.grid(row=2, column=1, sticky='nsew')
 
         row = 0
         for key in ('user', 'sysop', 'regio'):
@@ -65,6 +67,10 @@ class BBSGeneralSettings(SettingsTab):
         row = 0
         for key in ('block_bbs', 'block_call'):
             row = self._entry(block, key, form[key], row, width=LIST_WIDTH, label_key=f'bbs_sett_{key}', above=True)
+        row = self._entry(web, 'web_bl_dist', form.get('web_bl_dist', ''), 0, width=LIST_WIDTH, above=True)
+        # coordination: say it plainly, an empty list means the web sends no bulletins
+        ttk.Label(web, text=self._get('bbs_web_bl_dist_empty'), wraplength=360, justify='left') \
+            .grid(row=row, column=0, columnspan=2, sticky='w')
         self._build_mid(mid)
 
     def _entry(self, frame, key, value, row, width, label_key=None, above=False) -> int:
