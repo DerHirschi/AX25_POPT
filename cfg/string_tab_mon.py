@@ -105,6 +105,12 @@ _DE_EN = {
     'sy_no_ports': ('keine Ports', 'no ports'),
     'sy_demo_mark': ('DEMO – simulierte Daten', 'DEMO – simulated data'),
     'sy_locked': ('gesperrt', 'locked'),
+    'sy_converse': ('CONVERSE', 'CONVERSE'),
+    'sy_conv_none': ('keine Partner', 'no partners'),
+    'sy_web_no_start': ('startet nicht', 'does not start'),
+    'sy_web_plain': ('unverschlüsselt', 'unencrypted'),
+    'sy_web_sys_na': ('SYS: noch nicht verfügbar', 'SYS: not available yet'),
+    'sy_web_sessions': ('Sitzungen', 'sessions'),
     'sy_outgoing': ('TCP ausgehend', 'TCP outgoing'),
     'sy_sec_reg': ('Security: registriert ({})', 'Security: registered ({})'),
     'sy_sec_unreg_ip': ('Security: nicht registriert ({}), nicht überwacht', 'Security: not registered ({}), not watched'),
@@ -237,6 +243,12 @@ _DE_EN = {
 
 _TR_MON = {
     # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+    'sy_converse': ('CONVERSE', 'CONVERSE', 'CONVERSE', 'CONVERSE', 'CONVERSE', 'CONVERSE', 'CONVERSE', 'CONVERSE', 'CONVERSE'),
+    'sy_conv_none': ('geen partners', 'aucun partenaire', 'žádní partneři', 'brak partnerów', 'sem parceiros', 'nessun partner', 'нет партнёров', 'немає партнерів', 'sin socios'),
+    'sy_web_no_start': ('start niet', 'ne démarre pas', 'nespouští se', 'nie startuje', 'não arranca', 'non si avvia', 'не запускается', 'не запускається', 'no arranca'),
+    'sy_web_plain': ('onversleuteld', 'non chiffré', 'nešifrováno', 'nieszyfrowane', 'não cifrado', 'non cifrato', 'без шифрования', 'без шифрування', 'sin cifrar'),
+    'sy_web_sys_na': ('SYS: nog niet beschikbaar', 'SYS : pas encore disponible', 'SYS: zatím není k dispozici', 'SYS: jeszcze niedostępne', 'SYS: ainda não disponível', 'SYS: non ancora disponibile', 'SYS: пока недоступно', 'SYS: ще недоступно', 'SYS: aún no disponible'),
+    'sy_web_sessions': ('sessies', 'sessions', 'relace', 'sesje', 'sessões', 'sessioni', 'сеансы', 'сеанси', 'sesiones'),
     'sy_rx_echo': ('RX-ECHO',) * 9,
     'svc_icon_security': ('Beveiligingssysteem (groen = actief) – klik: beveiligingsvenster',
                           'Système de sécurité (vert = actif) – clic : fenêtre de sécurité',
