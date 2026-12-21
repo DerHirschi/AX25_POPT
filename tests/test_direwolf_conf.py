@@ -33,6 +33,7 @@ SLOTTIME 10
 PERSIST 63
 DWAIT 0
 
+KISSPORT 0
 KISSPORT 10093
 AGWPORT 0
 
@@ -82,6 +83,16 @@ class TestBuild(unittest.TestCase):
             g = _gen(**kw)
             self.assertEqual(dwc.check_gen(g, 10093), [], kw)
             self.assertIn(line + '\n', dwc.build_conf(g, 10093))
+
+    def test_only_the_popt_kiss_port(self):
+        """ U2c: Dire Wolf 1.7 keeps its default KISS port 8001 (all interfaces) next to KISSPORT n;
+            KISSPORT 0 first removes it. Stage 1 parser: PoPT connects to the generated port """
+        text = dwc.build_conf(_gen(), 10093)
+        lines = text.splitlines()
+        self.assertLess(lines.index('KISSPORT 0'), lines.index('KISSPORT 10093'))
+        info = dw.parse_conf(text)
+        self.assertEqual(info.kiss_port, 10093)
+        self.assertFalse([w for w in info.warnings() if 'KISSPORT' in w])
 
     def test_gpio_seen_by_stage1_parser(self):
         info = dw.parse_conf(dwc.build_conf(_gen(ptt_type='gpio', ptt_gpio=17), 10093))

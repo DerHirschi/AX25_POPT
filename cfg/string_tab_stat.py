@@ -641,6 +641,40 @@ for _key, _texts in _AUDIT.items():
     _TR_STAT[_key] = _texts[2:]
 
 
+# PRIO 71 A2: log ring (core/statistics/log_ring.py, log_provider.py): DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_LOGS = {
+    'stat_area_logs': ('Log', 'Log', 'Log', 'Journal', 'Log', 'Log', 'Registo', 'Log', 'Журнал', 'Журнал',
+                       'Registro'),
+    'stat_v_logs': ('Warnungen und Fehler', 'Warnings and errors', 'Waarschuwingen en fouten',
+                    'Avertissements et erreurs', 'Varování a chyby', 'Ostrzeżenia i błędy', 'Avisos e erros',
+                    'Avvisi ed errori', 'Предупреждения и ошибки', 'Попередження та помилки',
+                    'Avisos y errores'),
+    'stat_logs_no_ring': ('Log-Ring nicht aktiv', 'log ring not active', 'logring niet actief',
+                          'anneau du journal inactif', 'kruh logu není aktivní', 'bufor logu nieaktywny',
+                          'anel do registo inativo', 'anello del log non attivo', 'кольцо журнала не активно',
+                          'кільце журналу не активне', 'anillo del registro inactivo'),
+    'stat_m_logs_warn': ('Warnungen', 'Warnings', 'Waarschuwingen', 'Avertissements', 'Varování',
+                         'Ostrzeżenia', 'Avisos', 'Avvisi', 'Предупреждения', 'Попередження', 'Avisos'),
+    'stat_m_logs_error': ('Fehler', 'Errors', 'Fouten', 'Erreurs', 'Chyby', 'Błędy', 'Erros', 'Errori',
+                          'Ошибки', 'Помилки', 'Errores'),
+    'stat_t_logs_sources': ('Quellen', 'Sources', 'Bronnen', 'Sources', 'Zdroje', 'Źródła', 'Fontes', 'Fonti',
+                            'Источники', 'Джерела', 'Fuentes'),
+    'stat_c_logs_source': ('Quelle', 'Source', 'Bron', 'Source', 'Zdroj', 'Źródło', 'Fonte', 'Fonte',
+                           'Источник', 'Джерело', 'Fuente'),
+    'stat_e_log': ('{src} {level}: {text}{n}', '{src} {level}: {text}{n}', '{src} {level}: {text}{n}',
+                   '{src} {level} : {text}{n}', '{src} {level}: {text}{n}', '{src} {level}: {text}{n}',
+                   '{src} {level}: {text}{n}', '{src} {level}: {text}{n}', '{src} {level}: {text}{n}',
+                   '{src} {level}: {text}{n}', '{src} {level}: {text}{n}'),
+    'stat_audit_since': ('Daten erst ab: {}', 'Data only from: {}', 'Gegevens pas vanaf: {}',
+                         'Données seulement depuis : {}', 'Data teprve od: {}', 'Dane dopiero od: {}',
+                         'Dados só a partir de: {}', 'Dati solo da: {}', 'Данные только с: {}',
+                         'Дані лише з: {}', 'Datos solo desde: {}'),
+}
+for _key, _texts in _LOGS.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():
