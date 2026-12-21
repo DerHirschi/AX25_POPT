@@ -92,6 +92,13 @@ Neu:
   TNC ohne Echo, tote Leitung). Wahlweise „Version auch im KISS-Modus“: PoPT holt den TNC mit C0 FF C0 kurz aus
   KISS und schaltet ihn auf dem Weg der Firmware zurück (TF ESC @K, TAPR-artig RESTART); misslingt das, steht
   eine Warnung im Log. PoPT speichert dabei nichts im TNC. Nicht erkannt wird ein TNC im WA8DED-Hostmode.
+  Beim Einschalten der Prüfung fragt das Fenster nach (Vorgabe Abbrechen): sie ist nur für TNCs mit dem
+  Befehlszeichen ^C (Werkseinstellung) gedacht, sonst kann ein TAPR-artiger TNC die Zeichen senden.
+  Neu dazu „TNC automatisch in KISS“ (ab Werk aus, nur mit der Prüfung): steht der TNC im Kommando- oder
+  Terminalmodus, schaltet PoPT ihn in KISS und prüft das (TheFirmware: ESC @K). Ein TAPR-artiger TNC braucht
+  KISS ON, das er dauerhaft speichert: das sendet PoPT nur mit der Zustimmung „Dauerhafte TNC-Befehle erlaubt“
+  für diesen Port. Das Fenster fragt beim Einschalten nach; Ausschalten nimmt die Zustimmung zurück. Ohne
+  Zustimmung steht eine Warnung im Log.
 - Neuer Porttyp INTERN (intern, ohne Funk): zwei INTERN-Ports bilden ein Paar, im Speicher über Kreuz verbunden.
   Was der eine sendet, empfängt der andere. Nichts geht auf Funk; kein Routing, keine NODES, kein Digi, keine
   Baken. Neue Verbindungen nimmt ein INTERN-Port nur von PoPT-Stationen an, direkt (ohne Digi-Weg).

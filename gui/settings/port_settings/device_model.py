@@ -3,6 +3,8 @@ Port settings, device part (R34, DEV-TNC): form values and checks for
 * parm_serial_apply_lines (KISS serial: set DTR/RTS/XON-XOFF also on Linux/Windows, PRIO 39 G2/F3),
 * parm_dev_reconnect / parm_dev_backoff_max (device restart after a loss, X3b; drivers KISS TCP/serial,
   AGWPE TCP, AX.25 kernel and the Dire Wolf port, which is KISS TCP).
+* parm_tnc_auto_kiss / parm_tnc_store_ok (PRIO 45b: switch the TNC to KISS; consent for stored commands, kept
+  per port and taken back by switching it off; the window asks before it is switched on),
 * parm_tnc_probe / parm_tnc_probe_kiss_exit (PRIO 45a, KISS serial: probe the TNC when the port opens,
   ax25/ax25_ports/tnc_probe.py; off by default).
 parm_kiss_smack stays in the KISS window of the port (gui/settings/guiKISS_Settings.py, PRIO 39 G3).
@@ -21,12 +23,15 @@ LINES_TYPES = ('KISSSER',)
 TNC_TYPES = ('KISSSER',)
 RECONNECT_TYPES = ('KISSTCP', 'KISSSER', 'AGWPE-TCP', 'AX25KERNEL', 'DIREWOLF')
 DEFAULTS = dict(parm_serial_apply_lines=False, parm_dev_reconnect=True, parm_dev_backoff_max=30,
-                parm_tnc_probe=False, parm_tnc_probe_kiss_exit=False)
+                parm_tnc_probe=False, parm_tnc_probe_kiss_exit=False, parm_tnc_auto_kiss=False,
+                parm_tnc_store_ok=False)
 FIELD_LABELS = dict(dev_backoff='t2e_dev_backoff')
 _BOOL_FIELDS = (('serial_apply_lines', 'parm_serial_apply_lines', GROUP_LINES),
                 ('dev_reconnect', 'parm_dev_reconnect', GROUP_DEVICE),
                 ('tnc_probe', 'parm_tnc_probe', GROUP_TNC),
-                ('tnc_probe_kiss_exit', 'parm_tnc_probe_kiss_exit', GROUP_TNC))
+                ('tnc_probe_kiss_exit', 'parm_tnc_probe_kiss_exit', GROUP_TNC),
+                ('tnc_auto_kiss', 'parm_tnc_auto_kiss', GROUP_TNC),
+                ('tnc_store_ok', 'parm_tnc_store_ok', GROUP_TNC))
 
 
 def groups(choice: str) -> set:
@@ -50,7 +55,9 @@ def form_of(cfg: dict) -> dict:
                 dev_reconnect=bool(_stored(cfg, 'parm_dev_reconnect')),
                 dev_backoff=str(_stored(cfg, 'parm_dev_backoff_max')),
                 tnc_probe=bool(_stored(cfg, 'parm_tnc_probe')),
-                tnc_probe_kiss_exit=bool(_stored(cfg, 'parm_tnc_probe_kiss_exit')))
+                tnc_probe_kiss_exit=bool(_stored(cfg, 'parm_tnc_probe_kiss_exit')),
+                tnc_auto_kiss=bool(_stored(cfg, 'parm_tnc_auto_kiss')),
+                tnc_store_ok=bool(_stored(cfg, 'parm_tnc_store_ok')))
 
 
 def _int(text):
@@ -86,7 +93,7 @@ def apply_to_cfg(new: dict, cfg: dict, form: dict, errors: list, choice: str):
 
 
 def kiss_exit_enabled(form: dict) -> bool:
-    """ the version read out of KISS is a part of the probe """
+    """ the version read out of KISS and the auto KISS (45b) are parts of the probe """
     return bool(form.get('tnc_probe'))
 
 
