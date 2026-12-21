@@ -37,6 +37,25 @@ class TestSplashState(unittest.TestCase):
         self.assertFalse(st.is_waiting)
         self.assertTrue(st.had_wait)
 
+    def test_longest_step_counts(self):
+        """CORE>GUI-3: steps have their own limits (disconnect_all 10 s, others 5 s); the window shows the
+        longest time still left, not the time of whichever step reported last."""
+        st = SplashState(None)
+        st.on_event(ev('begin', step='disconnect_all', texts=['L2 MD2XYZ (Port 0)'], remaining=10.0))
+        st.on_event(ev('begin', step='bbs', texts=['Forward an TEST01'], remaining=5.0))
+        self.assertEqual(st.snapshot()['remaining'], 10.0)
+        st.on_event(ev('wait', step='disconnect_all', texts=['L2 MD2XYZ (Port 0)'], remaining=8.0))
+        st.on_event(ev('wait', step='bbs', texts=['Forward an TEST01'], remaining=3.0))
+        snap = st.snapshot()
+        self.assertEqual(snap['remaining'], 8.0)
+        self.assertAlmostEqual(snap['fraction'], 0.8)
+        st.on_event(ev('force', step='disconnect_all', texts=['L2 MD2XYZ (Port 0)'], remaining=0.0))
+        self.assertEqual(st.snapshot()['remaining'], 3.0)       # only bbs is left
+        st.on_event(ev('wait', step='bbs', texts=[], remaining=2.0))
+        self.assertEqual(st.snapshot()['remaining'], 2.0)       # nothing waits: time of the event
+        st.on_event(ev('done', step='', remaining=0.0))
+        self.assertIsNone(st.snapshot()['remaining'])
+
     def test_other_scope_and_garbage_ignored(self):
         st = SplashState(None)
         self.assertFalse(st.on_event(ev('begin', scope=3, texts=['x'])))
