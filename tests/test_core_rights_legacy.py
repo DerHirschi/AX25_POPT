@@ -19,7 +19,7 @@ from UserDB.rights_manager import PRPRightsManager
 
 CLI_TYPES = (CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_SYSOP, CLI_TYP_MCAST, CLI_TYP_CONVERSE)
 FUNCTIONS = ('cli_esc', 'gui_rem_mon', 'cli_rem_mon', 'prp_admin')
-CLI_RIGHTS = ('routing_sysop', 'security_sysop')
+CLI_RIGHTS = ('routing_sysop', 'security_sysop', 'mesh_console', 'file_sysop')
 
 
 def entry(**kw):
@@ -39,11 +39,11 @@ ENTRIES = {
     'MD1FRI': entry(rights='friends'),                   # own level of the sysop
     'MD1TNG': entry(rights='telnet_guest'),              # sysop chose the telnet guest level for a call
     'MD1GON': entry(rights='deleted_level'),             # level that no longer exists
-    'MD1CUS': entry(rights={'no_login': ['MH', 'INFO'], 'with_login': ['NODES', 'SEC', 'routing_sysop'],
+    'MD1CUS': entry(rights={'no_login': ['MH', 'INFO'], 'with_login': ['NODES', 'SEC', 'routing_sysop', 'file_sysop'],
                             'cli_rights': 2}),
     'MD1ALL': entry(rights={'no_login': ['MH'], 'with_login': ['all'], 'cli_rights': 2}),
     'MD1ANY': entry(rights={'no_login': ['all'], 'with_login': [], 'cli_rights': 2}),
-    'MD1SEC': entry(rights={'no_login': ['SEC', 'gui_rem_mon', 'prp_admin', 'routing_sysop'], 'with_login': [],
+    'MD1SEC': entry(rights={'no_login': ['SEC', 'gui_rem_mon', 'prp_admin', 'routing_sysop', 'mesh_console'], 'with_login': [],
                             'cli_rights': 2}),
     'MD1BLK': entry(rights='admin', blocked=True),
     'MD1BLK-3': entry(rights='basic'),                   # base call blocked -> SSID blocked too
@@ -59,7 +59,7 @@ EXPECTED_FUNCTIONS = {
     ('MD1SEC', 'prp_admin', False),
 }
 # a grant never lifts the cap: sysop rights (min role admin) in custom rights without login
-EXPECTED_CLI_RIGHTS = {('MD1SEC', 'routing_sysop', False)}
+EXPECTED_CLI_RIGHTS = {('MD1SEC', 'routing_sysop', False), ('MD1SEC', 'mesh_console', False)}
 # CLI: no difference. (SEC without login in custom rights stays: SEC needs 'user' plus a login ex works,
 # a grant of the sysop counts without login - the cap is 'user' and not lifted.)
 EXPECTED_CLI = {}
