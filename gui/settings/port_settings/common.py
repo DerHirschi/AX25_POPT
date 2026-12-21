@@ -31,6 +31,9 @@ def state_color(widget, state: str) -> str:
 
 
 def state_text(state: str, text: str) -> str:
+    """ symbol + sentence; no sentence -> empty (a hint label is cleared, no lone symbol, PRIO 28) """
+    if not str(text or '').strip():
+        return ''
     return f"{STATE_SYMBOL.get(state, '')} {text}".strip()
 
 

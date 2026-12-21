@@ -922,6 +922,8 @@ Fixes:
   nicht mehr: Ein Digi verbindet nur Ports.
 - Gesamtsystem: Die Beschriftung „LL“ an der Leitung zum Kasten LOKAL (unter CONVERSE) steht ein Zeichen weiter
   rechts und klebt nicht mehr an der Leitung.
+- Port-Fenster (EAX.25 / DAMA) und Mesh-Chat: Ein geleerter Hinweis zeigte noch ein einsames „○“, zum Beispiel über
+  „Expertenwerte zeigen“. Ohne Hinweistext bleibt die Zeile jetzt leer.
 - Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
   bis das Routing nach dem Löschen oder Umstellen der Node-Station anhält, blieb ein SABM über das Node-Rufzeichen
   (Routing-Digi und L2→NET/ROM-Übergang) unbeantwortet, und jeder Versuch schrieb einen ERROR „No Station Config“
