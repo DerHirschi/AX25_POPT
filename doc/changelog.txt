@@ -612,6 +612,9 @@ Neu:
   Alles markieren (mit Tastenkürzeln), in allen Fenstern. Strg+A markiert alles im Feld, in dem der Cursor steht.
   Felder mit eigenem Menü (Hauptfenster, BBS, Einstellungen) behalten es; diese Menüs sperren die Menüleiste
   nicht mehr und stören keine anderen Mausklicks im Fenster.
+- KISS-Ports: neue Einstellung SMACK im KISS-Fenster. „auto“ (ab Werk, wie bisher): PoPT sendet mit CRC, sobald
+  der TNC ein gültiges SMACK-Frame geschickt hat. „on“: PoPT sendet von Anfang an mit CRC und stößt SMACK damit
+  bei einem TNC an, der auf den Rechner wartet. „off“: PoPT sendet nie mit CRC.
 Fixes:
 - KISS-Ports: Ein TNC-Parameter (TXD, Persistenz, Slot, Tail, Duplex) außerhalb von 0–255 verhinderte den
   Portstart; jetzt wird er auf den gültigen Bereich begrenzt und eine Warnung geschrieben. Die Werte 192 und 219

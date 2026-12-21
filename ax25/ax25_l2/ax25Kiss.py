@@ -14,6 +14,7 @@ from ax25 import crc_x25, crc16_arc
 # over the command byte and the data, appended low byte first (= CRC-16/ARC, check 0xBB3D)
 # K10: PoPT used CRC-CCITT (0x1021, init 0xFFFF) before, which no SMACK TNC computes.
 crc16_smack = crc16_arc
+SMACK_MODES = ('auto', 'on', 'off')     # parm_kiss_smack
 
 
 ##############################################
@@ -104,7 +105,10 @@ class Kiss:
         #
         self._no_crc_count      = 0
         self._crc_ok_count      = 0         # 'auto': consecutive matching CRCs (K4)
-        self._is_smack          = False
+        # SMACK (G3): 'auto' = send with CRC after the first valid SMACK frame (SMACK 1.0, as before),
+        # 'on' = the host sends with CRC from the start (starts SMACK at a waiting TNC), 'off' = never send with CRC
+        self._smack_mode        = self._smack_mode_cfg(port_cfg)
+        self._is_smack          = self._smack_mode == 'on'
         # TNC EMU Ctrl
         self._is_tnc_emu        = False
         self._is_tnc_emu_esc    = False
@@ -144,10 +148,17 @@ class Kiss:
         # one INFO line (TXD/Pers/... are in the port init line), TNC commands at DEBUG
         fcs_note = ' (Direwolf default)' if port_cfg.get('parm_kiss_fcs_mode', 'auto') == 'off' else ''
         logger.info(f"Port {self._port_id}: KISS init, enabled={self.is_enabled}, tnc_ch={self._tnc_ch}, "
-                    f"fcs={self._fcs_mode.upper()}{fcs_note}, set_params={self.set_param}")
+                    f"fcs={self._fcs_mode.upper()}{fcs_note}, smack={self._smack_mode}, set_params={self.set_param}")
         logger.debug(f"Port {self._port_id}: KISS start_cmd={self._START_TNC_KISS} end_cmd={self._END_TNC_KISS}")
 
     ######################################################################
+    def _smack_mode_cfg(self, port_cfg: dict) -> str:
+        mode = str(port_cfg.get('parm_kiss_smack', 'auto')).strip().lower()
+        if mode not in SMACK_MODES:
+            logger.warning(f"Port {self._port_id}: KISS parm_kiss_smack={mode!r} unknown, using 'auto'")
+            return 'auto'
+        return mode
+
     def _param_value(self, port_cfg: dict, key: str, default: int) -> int:
         """ One KISS parameter as int within PORT_LIMITS (one byte). Out of range or not a number:
             WARNING and clamp / default, the port still starts (M5) """
@@ -410,7 +421,7 @@ class Kiss:
         # The CRC is checked after un-escaping (SMACK 1.0, chapter 4).
         tnc_ch = (cmd >> 4) & 0x07
         frame  = self._do_smack_crc_in_packet(self._unescape(body))
-        if frame is not None and not self._is_smack:
+        if frame is not None and not self._is_smack and self._smack_mode == 'auto':
             # SMACK 1.0: the host sends with CRC as soon as it received the first valid CRC frame,
             # only a reset ends that (K2/K8: only a *valid* SMACK frame switches)
             logger.info(f"Port {self._port_id}: SMACK frame received, sending with CRC from now on")

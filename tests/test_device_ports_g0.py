@@ -28,6 +28,7 @@ from device_fakes import (FakeKissTnc, FakeAgwpe, PtySerial, FakeRawSocket, make
 
 HAS_PTY = hasattr(os, 'openpty') and sys.platform != 'win32'
 FRAME = ui_frame_bytes('MD1ABC', 'MD2XYZ', b'g0 test')
+FEND_B = b'\xc0'
 
 
 def setUpModule():
@@ -265,6 +266,35 @@ class TestKissParametersG3(unittest.TestCase):
         params = Kiss({'parm_kiss_Pers': 192, 'parm_kiss_Slot': 219}).set_all_parameter_ax25kernel()
         self.assertEqual(params[1:3], [bytes.fromhex('02c0'), bytes.fromhex('03db')])
         self.assertEqual(Kiss({}).set_all_parameter_ax25kernel()[0], bytes.fromhex('0123'))
+
+
+class TestKissSmackModeG3(unittest.TestCase):
+    """ G3: parm_kiss_smack - auto (TNC starts SMACK, as before), on (host starts), off (never with CRC) """
+    def setUp(self):
+        from ax25.ax25_l2.ax25Kiss import crc16_smack
+        self.smack_rx = FEND_B + b'\x80' + FRAME + crc16_smack(b'\x80' + FRAME).to_bytes(2, 'little') + FEND_B
+
+    def test_auto_is_default_and_switches_on_valid_frame(self):
+        k = Kiss({})
+        self.assertEqual(k.encode_tnc(FRAME)[:2], FEND_B + b'\x00')
+        self.assertEqual(k.decode_tnc_multi_ch(self.smack_rx), (FRAME, 0))
+        self.assertEqual(k.encode_tnc(FRAME)[:2], FEND_B + b'\x80')
+
+    def test_on_sends_with_crc_from_start(self):
+        self.assertEqual(Kiss({'parm_kiss_smack': 'on'}).encode_tnc(FRAME)[:2], FEND_B + b'\x80')
+
+    def test_off_takes_smack_frames_but_sends_plain(self):
+        k = Kiss({'parm_kiss_smack': 'off'})
+        self.assertEqual(k.decode_tnc_multi_ch(self.smack_rx), (FRAME, 0))
+        self.assertEqual(k.encode_tnc(FRAME)[:2], FEND_B + b'\x00')
+
+    def test_unknown_value_is_auto(self):
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with self.assertLogs('PoPT', 'WARNING'):
+            k = Kiss({'parm_kiss_smack': 'maybe'})
+        self.assertEqual(k._smack_mode, 'auto')
+        self.assertEqual(Kiss({'parm_kiss_smack': ' ON '})._smack_mode, 'on')
 
 
 class TestTodayKernel(unittest.TestCase):

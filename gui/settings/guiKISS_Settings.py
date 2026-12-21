@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter.messagebox import showerror
 
+from ax25.ax25_l2.ax25Kiss import SMACK_MODES
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from ax25.ax25_ports.port_limits import PORT_LIMITS
 from cfg.constant import TNC_KISS_CMD, TNC_KISS_CMD_END, TNC_KISS_START_CMD, TNC_KISS_END_CMD
@@ -48,6 +49,7 @@ class GuiKissSettings(tk.Toplevel):
         self._kiss_pers_var     = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_Pers', 16)))
         self._kiss_slot_var     = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_Slot', 30)))
         self._kiss_tail_var     = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_Tail', 15)))
+        self._kiss_smack_var    = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_smack', 'auto')))
         self._kiss_fduplex_var  = tk.IntVar(   self, value=int(self.port_setting.get('parm_kiss_F_Duplex', 0)))
 
         self._kiss_ch_var       = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_channel', 0)))
@@ -188,6 +190,12 @@ class GuiKissSettings(tk.Toplevel):
         if not self._is_multiport_master():
             multi_port_ent.configure(state="disabled")
             self._kiss_multi_ch_var.set(True)
+        # SMACK (G3): auto = TNC starts it (as before), on = PoPT starts it, off = never with CRC
+        smack_f = ttk.Frame(kiss_ch_f)
+        smack_f.pack(side='left', padx=10, pady=5)
+        ttk.Label(smack_f, text='SMACK:').pack(side='left')
+        ttk.Combobox(smack_f, values=SMACK_MODES, width=5, state='readonly',
+                     textvariable=self._kiss_smack_var).pack(side='left')
 
         # ================================
         # ================================
@@ -413,6 +421,8 @@ class GuiKissSettings(tk.Toplevel):
         self.port_setting['parm_kiss_channel']    = int( self._kiss_ch_var.get())
 
         self.port_setting['parm_kiss_F_Duplex']   = int( self._kiss_fduplex_var.get())
+        smack = self._kiss_smack_var.get()
+        self.port_setting['parm_kiss_smack']      = smack if smack in SMACK_MODES else 'auto'
         # G3: one byte each (PORT_LIMITS); out of range is clamped, not a number keeps the old value
         for key, var in (('parm_kiss_TXD',  self._kiss_txd_var),
                          ('parm_kiss_Pers', self._kiss_pers_var),
