@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from ax25.ax25_ft import ft_ask
+from cfg.log_helpers import Throttle
 
 from cli.cli_commands import cli_cmd_ft as ftc
 from cli_fake import make_cli
@@ -74,6 +75,19 @@ class TestRights(FtCase):
         c = self.cli()
         c.sysop_right = None
         self.assertIn('file_sysop', self.run_ft(c))
+        c = self.cli()
+        c.sysop_right = MagicMock(side_effect=ValueError('broken'))
+        with patch.object(ftc, 'FT_CLI_LOG_THROTTLE', Throttle()), self.assertLogs(ftc.logger, 'ERROR') as logs:
+            self.assertIn('file_sysop', self.run_ft(c))
+        self.assertIn('rights check failed', logs.output[0])
+
+    def test_unreadable_connections_are_logged(self):
+        c = self.cli()
+        c._ft_cmds._popt_handler = MagicMock()
+        c._ft_cmds._popt_handler.get_all_connections.side_effect = RuntimeError('gone')
+        with patch.object(ftc, 'FT_CLI_LOG_THROTTLE', Throttle()), self.assertLogs(ftc.logger, 'ERROR') as logs:
+            self.assertEqual(c._ft_cmds._connections(), {})
+        self.assertIn('connections not readable', logs.output[0])
 
     def test_only_after_sys_login_in_allowed_list(self):
         for typ in ('NODE', 'SYSOP', 'BOX'):
@@ -186,7 +200,9 @@ class TestControl(FtCase):
         self.assertPlain(out)
         self.assertIn('nothing changed', self.run_ft(self.c, 'A', '1', 'n'))
         self.fts[101].request_abort.assert_not_called()
-        self.assertIn('Nr 1: abort requested', self.run_ft(self.c, 'A', '1', 'j'))
+        with self.assertLogs(ftc.logger, 'INFO') as logs:
+            self.assertIn('Nr 1: abort requested', self.run_ft(self.c, 'A', '1', 'j'))
+        self.assertIn("CLI MD1USR aborted TX 'karte.png'", logs.output[0])
         self.fts[101].request_abort.assert_called_once_with()
         self.assertIn('FT [L] | I nr', self.run_ft(self.c, 'A', '1', 'X'))
 
@@ -256,7 +272,9 @@ class TestAnswer(unittest.TestCase):
         self.run_ft('Q')
         self.assertIn('M only on a direct connection', self.run_ft('J', '2', 'M'))
         self.assertIsNone(self.relayed.decision)
-        self.assertIn('call blocked for good', self.run_ft('N', '1', 'm'))
+        with self.assertLogs(ftc.logger, 'INFO') as logs:
+            self.assertIn('call blocked for good', self.run_ft('N', '1', 'm'))
+        self.assertTrue(any('CLI MD1USR answered' in line and 'call blocked' in line for line in logs.output))
         self.assertIs(self.direct.decision, False)
         self.assertEqual(self.direct.remember, 'deny')
         self.remember.assert_called_once_with('MD2XYZ', False)
