@@ -1,89 +1,8 @@
 """
-Idea from:
-https://github.com/ampledata/kiss
-Doc:
-http://www.symek.com/pdf/extra.pdf
-
-TODO: MultiKiss ( Direwolf Channels / TNC PORTS)
-CH0 Data: \xc0\x00 <AX25-Frame> \x0c\xc0'
-CH1 Data: \xc0\x10 <AX25-Frame> \x0c\xc0'
-CH2 Data: \xc0\x20 <AX25-Frame> \x0c\xc0'
-SMACK:
-CH0 Data: \xc0\x80 <AX25-Frame>'  FEND 0x80 DATA DATA ... DATA CRCLOW CRCHIGH FEND
-CH1 Data: \xc0\x90 <AX25-Frame> '
-...
-NL5VKL-2
-
----------------------------------------------
-b'\x11'     <- DC1 (prevents XOFF lockup)
-b'\x18'     <- CAN (clears out the garbage)
-b'\x1b'     <- ESC (command mode)
-b'@'        <- change to KISS-MODE
-b'K'        <- change to KISS-MODE
-b'\r'       <-
----------------------------------------------
-AMICOM:
-b'\xc0\x01\x19\xc0'
-b'\xc0\x02@\xc0'
-b'\xc0\x03\n\xc0'
-b'\xc0\x04\x03\xc0'
-b'\xc0\x05\x00\xc0'
-
-b'\xc0\x01\x19\xc0'
-b'\xc0\x02\xc8\xc0'
-b'\xc0\x03\n\xc0'
-b'\xc0\x04\x03\xc0'
-b'\xc0\x05\x00\xc0'
-
-b'\xc0\x01#\xc0'
-b'\xc0\x02\xc8\xc0'
-b'\xc0\x03\n\xc0'
-b'\xc0\x04\x03\xc0'
-b'\xc0\x05\x00\xc0'
-
-b'\xc0\x01#\xc0'
-b'\xc0\x02\xc8\xc0'
-b'\xc0\x03\x1e\xc0'
-b'\xc0\x04\x03\xc0'
-b'\xc0\x05\x00\xc0'
-
----------------------------------------------
-STOP-TFPCX:
-
-Garbage fm DOS-BOX-X when starting
-b'\xff'     <- END KISS-MODE
-b'\x00'     <- END KISS-MODE
-
-b'\xff'
-b'\x00'
-
-b'\xff'
-b'\x00'
-
-STOP-Start/TFPCX:
-b'\xff'
-b'\x03'     <- ?????
-
-b'\xc0\x01\x19\xc0'
-b'\xc0\x02 \xc0'
-b'\xc0\x03\n\xc0'
-b'\xc0\x05\x00\xc0'
-
-b'\xc0\x01#\xc0'
-b'\xc0\x03\n\xc0'
-b'\xc0\x02\xbe\xc0'
-
-SMACK-Frame:
-b'\xc0\x80\x9a\x88b\xa8\x8a\xa6\xe0\x88\x9ad\xa6\x82\xaea?\xa3\x17\xc0'
-Unknown-KISS:
-b'\xc0     \x9a\x88b\xa8\x8a\xa6\xe0\x88\x9ad\xa6\x82\xaea?\x94\x83\xc0'
-KISS:
-....
-
-STOP-END:
-b'\xff'     <- END KISS-MODE
-b'\x00'     <- END KISS-MODE
-
+KISS / SMACK codec of the KISS ports (KISS-TCP, serial, AXIP, AX25 kernel) and the TNC2 emulator.
+Idea from: https://github.com/ampledata/kiss
+Specs: doc-other/specs/KISS-AX25.pdf (KISS), doc-other/specs/SMACK.DOC (SMACK 1.0).
+Multi channel TNCs (KISS channels 1-15) have their own port type (ax25Port_MultiCH_TNC).
 """
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from cfg.constant import TNC_KISS_CMD, TNC_KISS_CMD_END
@@ -97,17 +16,6 @@ from ax25 import crc_x25, crc16_arc
 crc16_smack = crc16_arc
 
 
-#############################
-#ch 1
-#KISS_TXD  = b'\xC0\x11'    hex(17)
-#KISS_PERS = b'\xC0\x12'
-#KISS_SLOT = b'\xC0\x13'
-#KISS_TAIL = b'\xC0\x14'
-#KISS_DUPL = b'\xC0\x15'    hex(21)
-# KISS_DUPL = b'\xC0\x0F' # CRC-Mode ???
-
-#ch 2
-#KISS_TXD  = b'\xC0\x21'    hex(33)
 ##############################################
 # KISS
 DATA_FRAME_0  = b'\x00'     # Channel 0
@@ -193,12 +101,10 @@ class Kiss:
         self._tnc_ch            = port_cfg.get('parm_kiss_channel', 0)
 
         self._fcs_mode          = port_cfg.get('parm_kiss_fcs_mode', 'off') # 'on', 'off', 'auto'
-        self._can_smack_ext     = False     # Cfg. SMACK-EXT lookup (buggy)
         #
         self._no_crc_count      = 0
         self._crc_ok_count      = 0         # 'auto': consecutive matching CRCs (K4)
         self._is_smack          = False
-        self._is_smack_ext      = False     # SMACK-EXTENDED (The Firmware 2.42)
         # TNC EMU Ctrl
         self._is_tnc_emu        = False
         self._is_tnc_emu_esc    = False
@@ -417,10 +323,8 @@ class Kiss:
         if inp.startswith(FEND) and inp.endswith(FEND) and len(inp) > 2:
             # if inp.startswith(FEND + DATA_FRAME_1):
             if int(inp[1] / 16) in range(1, 8):
-                logger.warning(f"Kiss: Received Frame for TNC-CH {int(inp[1] / 16)}. Multi-Channel TNCs are not supported yet.")
-                logger.warning(f"Kiss: {inp}")
-                # TODO
-                self._tnc_ch = int(inp[1] / 16)
+                # N4: the parameter channel (_tnc_ch) stays, a foreign channel's frame does not change it
+                logger.warning(f"Kiss: Received Frame for TNC-CH {int(inp[1] / 16)} on a single channel port > {inp}")
                 return True
             # if inp.startswith(FEND + SMACK_FRAME_0):
             if int(inp[1] / 16) in range(8, 16):
@@ -496,38 +400,11 @@ class Kiss:
                 logger.debug(f"De-Kiss: No KISS/SMACK-Data Frame: 0x{cmd:02x} > {inp.hex()}")
             return None, None
 
-        if self._is_smack_ext:
-            # SMACK-EXT
-            tnc_ch       = cmd >> 4
-            return self._do_smack_ext_crc_in_packet(body), tnc_ch
-
         if not cmd & 0x80:
-            # KISS & SMACK-EXT
-            tnc_ch       = cmd >> 4
-            org_pack     = body
-            ###################################
-            # SMACK-EXT Erkennung (vor Escaping!) ---
-            if self._can_smack_ext:
-                if len(org_pack) >= 3:
-                    seq_byte = org_pack[-3]
-                    crc_low  = org_pack[-2]
-                    data     = org_pack[:-3]
-
-                    calc_full = crc_x25(data) ^ 0xFFFF
-                    calc_low  = calc_full & 0xFF
-
-                    if calc_low == crc_low:
-                        logger.info(f"SMACK-EXT ERKANNT! SEQ=0x{seq_byte:02x} | Port {self._port_id}")
-                        self._is_smack_ext = True
-                        self._fcs_mode = 'on'
-                        self._no_crc_count = 0
-                        return data[1:], tnc_ch
-
-                if self._is_smack_ext:
-                    return None, None
-            ###################################
+            # KISS
+            tnc_ch = cmd >> 4
             # Escape KISS
-            return self._do_kiss_crc_in_packet(self._unescape(org_pack)), tnc_ch
+            return self._do_kiss_crc_in_packet(self._unescape(body)), tnc_ch
 
         # SMACK: bit 7 of the command byte = data frame with CRC, channel in bits 4-6.
         # The CRC is checked after un-escaping (SMACK 1.0, chapter 4).
@@ -597,25 +474,6 @@ class Kiss:
         logger.debug(f"Port {self._port_id}: SMACK CRC mismatch, frame={crc} calc={calc_crc}, "
                      f"len {len(org_pack)}, hex {fmt_hex(org_pack)}")
         return None
-
-    @staticmethod
-    def _do_smack_ext_crc_in_packet(org_pack: bytes):
-        if len(org_pack) < 3:
-            return None
-
-        seq_byte = org_pack[-3]
-        crc_low = org_pack[-2]
-        data = org_pack[:-3]
-
-        calc_full = crc_x25(data) ^ 0xFFFF
-        calc_low = calc_full & 0xFF
-
-        if calc_low == crc_low:
-            logger.debug(f"SMACK-EXT CRC OK | SEQ=0x{seq_byte:02x}")
-            return data[1:]
-        else:
-            logger.debug(f"SMACK-EXT CRC failed | recv=0x{crc_low:02x} != calc=0x{calc_low:02x}")
-            return None
 
     ######################################################
     def encode_tnc(self, inp: bytearray, tnc_channel=0):
