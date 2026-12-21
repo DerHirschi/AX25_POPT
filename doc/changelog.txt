@@ -831,6 +831,9 @@ Neu:
 Fixes:
 - Statistikfenster › Security › Übersicht: Die Summenzeile der Tabelle „Ereignisarten“ hatte keine Beschriftung;
   sie heißt jetzt wie in den übrigen Tabellen „Summe“.
+- Routing-Fenster: Beim Öffnen wurde jedes Mal das große Logo (popt.png, 2,4 MB) neu geladen und als Fenstersymbol
+  gesetzt; das kostete spürbar Zeit, auf dem Raspberry Pi deutlich mehr. Jetzt kommt das kleine Symbol aus dem
+  Zwischenspeicher wie bei den anderen Fenstern.
 - Hauptfenster, Seitenleiste › MH: Wurde die zuletzt gehörte Station erneut gehört, blieben ihre Zeit und
   Paketzahl in der Tabelle stehen, bis eine andere Station nach vorne rückte. Jetzt wird die Zeile bei jeder
   Änderung aufgefrischt.

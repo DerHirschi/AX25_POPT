@@ -26,6 +26,7 @@ from tkinter import ttk, messagebox
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.guiToplevelBase import set_popt_icon
 from gui.routing.admin_runner import AdminRunner
 from gui.routing.tab_circuits import CircuitsTab
 from gui.routing.tab_config import ConfigTab
@@ -62,10 +63,7 @@ class RoutingWindow:
         self._window.geometry(f'{width}x{height}+{main_win.winfo_x()}+{main_win.winfo_y()}')
         self._window.minsize(900, 480)
         self._window.protocol('WM_DELETE_WINDOW', self.close)
-        try:
-            self._window.iconphoto(False, tk.PhotoImage(file='popt.png'))
-        except Exception:
-            pass
+        set_popt_icon(self._window)     # PRIO 28: cached 64 px logo, was popt.png (2.4 MB) decoded at every open
         self.is_destroyed = False
         self._quit = False
         self._next_data = 0.0
