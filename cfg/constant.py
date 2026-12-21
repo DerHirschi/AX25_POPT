@@ -3,7 +3,7 @@ Mach mit,
 mach nach,
 mach besser.
 """
-VER = '2.127.49'
+VER = '2.127.50'
 
 CONSOLE_LOG     = True
 DEBUG_LOG       = False
