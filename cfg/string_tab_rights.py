@@ -1,0 +1,149 @@
+"""
+Rights GUI texts (DEV-Rechte, R5': notes and report in the rights level editor), merged into cfg/string_tab.STR_TABLE.
+
+Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
+DE/EN written by hand in _DE_EN; the other nine languages in _TR_RIGHTS were translated by an AI agent and keep
+the placeholders ({}) and the names of levels and rights ('all', 'basic', 'admin', prp_admin).
+A key missing in _TR_RIGHTS falls back to the English text.
+"""
+
+_DE_EN = {
+    # ------------------------------------------------------------ notes per level (core.rights.legacy.level_notes)
+    'rights_note_default': ('Standardstufe: gilt für alle Stationen ohne eigene Rechte.',
+                            'Default level: applies to every station without own rights.'),
+    'rights_note_minimal': ('Grundlage aller Rechte „Custom“ je Rufzeichen; Ersatz für eine fehlende Stufe.',
+                            'Base of all "Custom" rights per call; fallback for a missing level.'),
+    'rights_note_telnet_guest': ('Gilt fest für anonyme Telnet-Gäste, auch hinter lokalen Links.',
+                                 'Applies to anonymous telnet guests, also behind local links.'),
+    'rights_note_all_no_login': ("'all' ohne Login gibt nur die Befehle der Stufe 'basic' (ohne Login).",
+                                 "'all' without login gives only the commands of the level 'basic' (without login)."),
+    'rights_note_all_with_login': ("'all' gibt nach dem SYS-Login alle Befehle und Funktionen.",
+                                   "'all' gives every command and function after the SYS login."),
+    'rights_note_no_prp_admin': ("PRP-Admin gibt es nur in der Stufe 'admin' – hier zählt prp_admin nicht.",
+                                 "PRP admin exists only in the level 'admin' – prp_admin does not count here."),
+    # ------------------------------------------------------------ report (core.rights.legacy.all_report)
+    'rights_report_btn': ('Bericht …', 'Report …'),
+    'rights_report_title': ("Rechte über 'all'", "Rights through 'all'"),
+    'rights_report_no_login': ("Ohne Login über 'all' (= Liste von 'basic'):",
+                               "Without login through 'all' (= list of 'basic'):"),
+    'rights_report_with_login': ("Nach dem SYS-Login alles über 'all':", "Everything after the SYS login through 'all':"),
+    'rights_report_default': ("{} Einträge ohne eigene Rechte folgen der Standardstufe '{}'.",
+                              "{} entries without own rights follow the default level '{}'."),
+    'rights_report_none': ('keine', 'none'),
+    'rights_report_more': ('… und {} weitere', '… and {} more'),
+}
+
+# NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_TR_RIGHTS = {
+    'rights_note_default': (
+        'Standaardniveau: geldt voor alle stations zonder eigen rechten.',
+        'Niveau par défaut : s’applique à toutes les stations sans droits propres.',
+        'Výchozí úroveň: platí pro všechny stanice bez vlastních práv.',
+        'Poziom domyślny: dotyczy wszystkich stacji bez własnych praw.',
+        'Nível padrão: vale para todas as estações sem direitos próprios.',
+        'Livello predefinito: vale per tutte le stazioni senza diritti propri.',
+        'Уровень по умолчанию: действует для всех станций без собственных прав.',
+        'Рівень за замовчуванням: діє для всіх станцій без власних прав.',
+        'Nivel predeterminado: se aplica a todas las estaciones sin derechos propios.'),
+    'rights_note_minimal': (
+        'Basis van alle "Custom"-rechten per roepnaam; vervanging voor een ontbrekend niveau.',
+        'Base de tous les droits « Custom » par indicatif ; remplace un niveau manquant.',
+        'Základ všech práv „Custom“ pro volací značku; náhrada za chybějící úroveň.',
+        'Podstawa wszystkich praw „Custom” dla znaku; zastępstwo brakującego poziomu.',
+        'Base de todos os direitos "Custom" por indicativo; substitui um nível em falta.',
+        'Base di tutti i diritti "Custom" per nominativo; sostituisce un livello mancante.',
+        'Основа всех прав «Custom» по позывному; замена отсутствующего уровня.',
+        'Основа всіх прав «Custom» за позивним; заміна відсутнього рівня.',
+        'Base de todos los derechos "Custom" por indicativo; sustituye a un nivel que falta.'),
+    'rights_note_telnet_guest': (
+        'Geldt vast voor anonieme Telnet-gasten, ook achter lokale links.',
+        'S’applique aux invités Telnet anonymes, même derrière des liens locaux.',
+        'Platí pevně pro anonymní hosty Telnet, i za místními linkami.',
+        'Dotyczy anonimowych gości Telnet, także za lokalnymi łączami.',
+        'Vale fixamente para convidados Telnet anónimos, também atrás de ligações locais.',
+        'Vale per gli ospiti Telnet anonimi, anche dietro collegamenti locali.',
+        'Действует для анонимных гостей Telnet, также за локальными связями.',
+        'Діє для анонімних гостей Telnet, також за локальними зв’язками.',
+        'Se aplica a los invitados Telnet anónimos, también detrás de enlaces locales.'),
+    'rights_note_all_no_login': (
+        "'all' zonder login geeft alleen de commando's van niveau 'basic' (zonder login).",
+        "'all' sans connexion ne donne que les commandes du niveau 'basic' (sans connexion).",
+        "'all' bez přihlášení dává jen příkazy úrovně 'basic' (bez přihlášení).",
+        "'all' bez logowania daje tylko polecenia poziomu 'basic' (bez logowania).",
+        "'all' sem login dá apenas os comandos do nível 'basic' (sem login).",
+        "'all' senza login dà solo i comandi del livello 'basic' (senza login).",
+        "'all' без входа даёт только команды уровня 'basic' (без входа).",
+        "'all' без входу дає лише команди рівня 'basic' (без входу).",
+        "'all' sin inicio de sesión da solo los comandos del nivel 'basic' (sin inicio de sesión)."),
+    'rights_note_all_with_login': (
+        "'all' geeft na de SYS-login alle commando's en functies.",
+        "'all' donne toutes les commandes et fonctions après la connexion SYS.",
+        "'all' dává po přihlášení SYS všechny příkazy a funkce.",
+        "'all' daje po zalogowaniu SYS wszystkie polecenia i funkcje.",
+        "'all' dá todos os comandos e funções após o login SYS.",
+        "'all' dà tutti i comandi e le funzioni dopo il login SYS.",
+        "'all' даёт после входа SYS все команды и функции.",
+        "'all' дає після входу SYS усі команди та функції.",
+        "'all' da todos los comandos y funciones tras el inicio de sesión SYS."),
+    'rights_note_no_prp_admin': (
+        "PRP-admin bestaat alleen in niveau 'admin' – prp_admin telt hier niet.",
+        "L’admin PRP n’existe que dans le niveau 'admin' – prp_admin ne compte pas ici.",
+        "PRP admin existuje jen v úrovni 'admin' – prp_admin se zde nepočítá.",
+        "Admin PRP istnieje tylko na poziomie 'admin' – prp_admin tu się nie liczy.",
+        "O admin PRP só existe no nível 'admin' – prp_admin não conta aqui.",
+        "L’admin PRP esiste solo nel livello 'admin' – prp_admin qui non conta.",
+        "PRP-админ есть только на уровне 'admin' – prp_admin здесь не учитывается.",
+        "PRP-адмін є лише на рівні 'admin' – prp_admin тут не враховується.",
+        "El admin PRP solo existe en el nivel 'admin' – prp_admin no cuenta aquí."),
+    'rights_report_btn': (
+        'Rapport …', 'Rapport …', 'Přehled …', 'Raport …', 'Relatório …', 'Rapporto …', 'Отчёт …', 'Звіт …',
+        'Informe …'),
+    'rights_report_title': (
+        "Rechten via 'all'", "Droits via 'all'", "Práva přes 'all'", "Prawa przez 'all'", "Direitos via 'all'",
+        "Diritti tramite 'all'", "Права через 'all'", "Права через 'all'", "Derechos mediante 'all'"),
+    'rights_report_no_login': (
+        "Zonder login via 'all' (= lijst van 'basic'):",
+        "Sans connexion via 'all' (= liste de 'basic') :",
+        "Bez přihlášení přes 'all' (= seznam 'basic'):",
+        "Bez logowania przez 'all' (= lista 'basic'):",
+        "Sem login via 'all' (= lista de 'basic'):",
+        "Senza login tramite 'all' (= elenco di 'basic'):",
+        "Без входа через 'all' (= список 'basic'):",
+        "Без входу через 'all' (= список 'basic'):",
+        "Sin inicio de sesión mediante 'all' (= lista de 'basic'):"),
+    'rights_report_with_login': (
+        "Alles na de SYS-login via 'all':",
+        "Tout après la connexion SYS via 'all' :",
+        "Vše po přihlášení SYS přes 'all':",
+        "Wszystko po zalogowaniu SYS przez 'all':",
+        "Tudo após o login SYS via 'all':",
+        "Tutto dopo il login SYS tramite 'all':",
+        "Всё после входа SYS через 'all':",
+        "Усе після входу SYS через 'all':",
+        "Todo tras el inicio de sesión SYS mediante 'all':"),
+    'rights_report_default': (
+        "{} items zonder eigen rechten volgen het standaardniveau '{}'.",
+        "{} entrées sans droits propres suivent le niveau par défaut '{}'.",
+        "{} záznamů bez vlastních práv se řídí výchozí úrovní '{}'.",
+        "{} wpisów bez własnych praw podlega poziomowi domyślnemu '{}'.",
+        "{} entradas sem direitos próprios seguem o nível padrão '{}'.",
+        "{} voci senza diritti propri seguono il livello predefinito '{}'.",
+        "{} записей без собственных прав следуют уровню по умолчанию '{}'.",
+        "{} записів без власних прав слідують рівню за замовчуванням '{}'.",
+        "{} entradas sin derechos propios siguen el nivel predeterminado '{}'."),
+    'rights_report_none': (
+        'geen', 'aucun', 'žádné', 'brak', 'nenhum', 'nessuno', 'нет', 'немає', 'ninguno'),
+    'rights_report_more': (
+        '… en {} meer', '… et {} de plus', '… a {} dalších', '… i {} więcej', '… e mais {}', '… e altri {}',
+        '… и ещё {}', '… і ще {}', '… y {} más'),
+}
+
+
+def _build() -> dict:
+    table = {}
+    for key, (de, en) in _DE_EN.items():
+        table[key] = (de, en) + tuple(_TR_RIGHTS.get(key, (en,) * 9))
+    return table
+
+
+STR_TABLE_RIGHTS = _build()

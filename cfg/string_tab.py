@@ -34,6 +34,7 @@ from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
 from cfg.string_tab_automation import STR_TABLE_AUTOMATION
+from cfg.string_tab_rights import STR_TABLE_RIGHTS
 
 STR_TABLE = {
     #  GER
@@ -6916,6 +6917,8 @@ STR_TABLE.update(STR_TABLE_APRS)
 STR_TABLE.update(STR_TABLE_AUTOMATION)
 # DEV-FileTransfer (S6 FT manager, send dialog, accept bar, settings tab), see cfg/string_tab_ft.py
 STR_TABLE.update(STR_TABLE_FT)
+# DEV-Rechte (R5': notes and report in the rights level editor), see cfg/string_tab_rights.py
+STR_TABLE.update(STR_TABLE_RIGHTS)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 
