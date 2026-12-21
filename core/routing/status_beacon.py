@@ -35,7 +35,7 @@ LINE_MAX = 79
 
 
 def runtime_text(seconds: float) -> str:
-    """TNN bake(): days+hours, hours+minutes, minutes+seconds or seconds; 7 characters."""
+    """Like the TNN status beacon: days+hours, hours+minutes, minutes+seconds or seconds; 7 characters."""
     rest = max(0, int(seconds))
     sec = rest % 60
     rest //= 60

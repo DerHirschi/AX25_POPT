@@ -1,13 +1,13 @@
 """
-Import of a TheNetNode start file (TNN179.TNB) into a routing config proposal (PRIO 9 L2).
+Import of a TheNetNode start file (TNB) into a routing config proposal (PRIO 9 L2).
 
-The TNB is a list of ordinary node commands that TNN runs at start (l7host.c runbatch): ';' starts
+The TNB is a list of ordinary node commands that TNN runs at start: ';' starts
 a comment, '#' at the start of a line stands for ESC (host command). parse_tnb() reads the text and
 returns a proposal: the routing config with the lines that belong to the router applied, plus one
 report row per line. It changes nothing; the caller shows the proposal and the sysop decides
 (apply via RoutingAdmin.apply_config). Tk-free, no file access.
 
-Commands are matched like TNN (l7utils.c intern_command): the first name of the command table that
+Commands are matched like the TNN command line: the first name of the command table that
 starts with the given word, so 'PAR', 'L4P' or 'BE' work as in the TNB.
 
 Taken over (router):
@@ -35,7 +35,7 @@ from core.routing.config import (BEACON_LIMITS, LINK_TYPES, getNew_routing_cfg, 
                                  normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
 
-# TNN command table order (global.c cmdtab); only the names, for the abbreviation rule
+# TNN command table order; only the names, for the abbreviation rule
 COMMANDS = ('?', 'A', 'ALIAS', 'ARP', 'AXIPR', 'ATTACH', '//ECHO', 'BYE', 'BOX', 'BEACON', 'BUFFER', 'CONNECT',
             'C!', 'CLEAR', 'CONVERS', 'CQ', 'COPY', 'DEST', 'DATE', 'DETACH', 'DELETE', 'DIR', 'DOS', 'DCD',
             'DXCLUSTER', 'EDIT', 'ESC', 'GRAPH', 'HELP', 'HARDWARE', 'HTTPD', 'INFO', 'IPADDR', 'IPBCST',
@@ -74,7 +74,7 @@ NO_EFFECT = ('?', 'HELP', 'INFO', 'NODES', 'ROUTES', 'DEST', 'L3MHEARD', 'STAT',
              'SPARAM', 'TEST', 'TELNET', 'PROFIL', 'PROFILE', 'SYSOP')
 
 TAKEN, MANUAL_ROW, IGNORED, ERROR = 'taken', 'manual', 'ignored', 'error'
-STATUSBAKE = (16, 'Statusbake')                          # TNN PARMS 16 (BEACON_STATUS build)
+STATUSBAKE = (16, 'Statusbake')                          # TNN PARMS 16, like TNN Statusbake
 _IP_RE = re.compile(r'^(\d{1,3}(?:\.\d{1,3}){3})(?:/(\d{1,2}))?$')
 
 

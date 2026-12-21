@@ -159,5 +159,18 @@ class TestService(unittest.TestCase):
         self.assertEqual(port.sent, [])
 
 
+class TestBeaconValidate(unittest.TestCase):
+    def test_range_and_virtual_port(self):
+        from core.routing.config_check import validate
+        draft = getNew_routing_cfg()
+        draft['beacon'] = dict(status_interval='100', status_ports=[3, 9])
+        problems = validate(draft, virtual_ports={9})
+        keys = {(p.where, p.key) for p in problems}
+        self.assertIn(('beacon status_interval', 'rt_val_param_range'), keys)
+        self.assertIn(('beacon', 'rt_val_beacon_port_virtual'), keys)
+        draft['beacon'] = dict(status_interval='600', status_ports=[3])
+        self.assertFalse([p for p in validate(draft, virtual_ports={9}) if p.where.startswith('beacon')])
+
+
 if __name__ == '__main__':
     unittest.main()

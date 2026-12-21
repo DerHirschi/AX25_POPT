@@ -16,6 +16,8 @@ IP_PORT = dict(ip='ip.ports.*.ip', arp='ip.ports.*.arp')
 IP_KERNEL = ('enabled', 'dev', 'ip')
 IP_MY = 'ip.my_ip'
 IP_NO_IP_LINKS = 'ip.no_ip_links'
+BEACON_INTERVAL = 'beacon.status_interval'
+BEACON_PORTS = 'beacon.status_ports'
 DEBUG_KEYS = ('categories', 'frames', 'frame_calls', 'log_mb', 'log_files', 'status_min', 'anonymize')
 
 # table column (SortableTree key) -> parameter key; columns without a parameter have no tip
@@ -81,7 +83,7 @@ def gui_keys(params=(), check=(), bridge=(), ip_limits=()) -> list:
     keys += [link_key(f) for f in LINK_FIELDS] + [link_key(f, True) for f in LOCAL_FIELDS]
     keys += [auto_key(k) for k in AUTO_VALUES + AUTO_SWITCHES] + [AUTO_PORT]
     keys += [bridge_key(src, dst) for src, dst in bridge] + [check_key(k) for k in check]
-    keys += [IP_MY, IP_NO_IP_LINKS] + list(IP_PORT.values()) + [ip_kernel_key(k) for k in IP_KERNEL]
+    keys += [BEACON_INTERVAL, BEACON_PORTS, IP_MY, IP_NO_IP_LINKS] + list(IP_PORT.values()) + [ip_kernel_key(k) for k in IP_KERNEL]
     keys += [ip_limit_key(k) for k in ip_limits] + [debug_key(k) for k in DEBUG_KEYS]
     for table in (LINK_COLUMN_KEYS, EXT_COLUMN_KEYS, LOCAL_COLUMN_KEYS, ROUTE_COLUMN_KEYS, ARP_COLUMN_KEYS):
         keys += list(table.values())
