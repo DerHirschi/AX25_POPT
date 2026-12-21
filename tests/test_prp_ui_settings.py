@@ -110,6 +110,19 @@ class SectionTest(unittest.TestCase):
             tab.save_config()
         self.assertIs(saved.get('ui_enabled'), True)
 
+    def test_prp_tab_fits_without_scrolling(self):
+        """ GUI rule 1280x720: the settings notebook gives a page 580 px (guiSettingsMain), no scrolling """
+        from gui.settings import guiPRPSettings
+        with mock.patch.object(guiPRPSettings, 'PRPUISection',
+                               lambda parent, get, own_calls=(): PRPUISection(parent, get, own_calls,
+                                                                              store=self.store)):
+            tab = guiPRPSettings.PRPSettings(self.root)
+        tab.pack()
+        self.root.update_idletasks()
+        self.assertLessEqual(tab.winfo_reqheight(), 580)
+        self.assertLessEqual(tab.winfo_reqwidth(), 1000)
+        self.assertEqual(len(tab.pages.tabs()), 2)
+
 
 if __name__ == '__main__':
     unittest.main()

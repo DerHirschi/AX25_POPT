@@ -2338,6 +2338,8 @@ STR_TABLE_PRP.update({
                      'PRP via UI (zonder verbinding)', 'PRP par UI (sans connexion)', 'PRP přes UI (bez spojení)',
                      'PRP przez UI (bez połączenia)', 'PRP por UI (sem ligação)', 'PRP via UI (senza connessione)',
                      'PRP через UI (без соединения)', 'PRP через UI (без з’єднання)', 'PRP por UI (sin conexión)'),
+    'prp_ui_tab': ('PRP über UI', 'PRP over UI', 'PRP via UI', 'PRP par UI', 'PRP přes UI', 'PRP przez UI',
+                   'PRP por UI', 'PRP via UI', 'PRP через UI', 'PRP через UI', 'PRP por UI'),
     'prp_ui_enabled': ('Datagramme über UI-Frames annehmen und senden', 'Accept and send datagrams over UI frames',
                        'Datagrammen via UI-frames ontvangen en verzenden', 'Accepter et envoyer des datagrammes par trames UI',
                        'Přijímat a odesílat datagramy přes rámce UI', 'Przyjmuj i wysyłaj datagramy przez ramki UI',

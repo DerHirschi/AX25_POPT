@@ -23,16 +23,23 @@ class PRPSettings(ttk.Frame):
         self._load_cfg()
 
     def _create_widgets(self):
-        main_frame = ttk.LabelFrame(self, text=self._getTabStr('prp_options'))
-        main_frame.pack(fill="x", padx=10, pady=(10, 4))
+        # sub tabs: the page must fit the settings window at 1280x720 without scrolling (GUI rule)
+        self.pages = ttk.Notebook(self)
+        self.pages.pack(fill="both", expand=True, padx=6, pady=6)
+        options_page = ttk.Frame(self.pages)
+        self.pages.add(options_page, text=self._getTabStr('prp_options'))
+        main_frame = ttk.LabelFrame(options_page, text=self._getTabStr('prp_options'))
+        main_frame.pack(fill="x", padx=10, pady=10)
         # PRIO 76: PRP over UI (switch, mode, pair keys)
         try:
             own_calls = POPT_CFG.get_stat_CFG_keys()
         except Exception as ex:
             logger.warning(f"PRP settings: own stations not readable ({type(ex).__name__})")
             own_calls = []
-        self.ui_section = PRPUISection(self, self._getTabStr, own_calls=own_calls)
-        self.ui_section.pack(fill="x", padx=10, pady=(4, 10))
+        ui_page = ttk.Frame(self.pages)
+        self.pages.add(ui_page, text=self._getTabStr('prp_ui_tab'))
+        self.ui_section = PRPUISection(ui_page, self._getTabStr, own_calls=own_calls)
+        self.ui_section.pack(fill="x", padx=10, pady=10)
 
         ttk.Checkbutton(
             main_frame,
