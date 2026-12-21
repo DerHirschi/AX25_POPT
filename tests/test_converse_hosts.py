@@ -120,8 +120,11 @@ class TestProto(unittest.TestCase):
 
     def test_host_ok(self):
         self.assertTrue(hp.host_ok('md1nod'))
-        self.assertFalse(hp.host_ok('md1'))
+        self.assertTrue(hp.host_ok('md9'))      # TNN wants 4, but real TNN hosts have 3 (21.12.)
+        self.assertTrue(hp.host_ok('x'))
+        self.assertFalse(hp.host_ok(''))
         self.assertFalse(hp.host_ok('1234'))
+        self.assertFalse(hp.host_ok('a' * 16))
         self.assertFalse(hp.host_ok('md1 nod'))
 
     def test_fmt(self):
@@ -342,12 +345,49 @@ class TestTree(unittest.TestCase):
         self.assertIn('/\xff\x80OPER md1nod 5 md3ccc\r', self.net.wire_text())
 
     def test_configured_peer_must_announce_its_name(self):
-        """ Review V2a (b) """
-        closed = []
-        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md4nod', outgoing=False))
+        """ Review V2a (b): with a fixed name, another name is refused and named in the reason """
+        closed, learned = [], []
+        self.A.host_learned = lambda peer, host: learned.append((peer, host))
+        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md4nod', outgoing=False,
+                                         expect='md4nod'))
         self.A.link_input('x', b'/\xff\x80HOST md9xyz 9.9 Admpun')
-        self.assertEqual(closed, ['wrong host'])
+        self.assertEqual(closed, ['wrong host: md9xyz'])
+        self.assertEqual(learned, [])
         self.assertNotIn('md9xyz', [d['name'] for d in self.A.dest_items()])
+
+    def test_partner_name_is_learned(self):
+        """ KOORDINATION>CONVERSE-21: without a fixed name the announced one is taken (like TNN cname),
+        also with 3 characters """
+        closed, learned = [], []
+        self.A.host_learned = lambda peer, host: learned.append((peer, host))
+        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md4nod', outgoing=False))
+        self.A.link_input('x', b'/\xff\x80HOST md9 PP-3.14t Admpun')
+        self.assertEqual((closed, learned), ([], [('md4nod', 'md9')]))
+        self.assertEqual([l['host'] for l in self.A.link_items() if l['id'] == 'x'], ['md9'])
+        self.A.link_input('x', b'/\xff\x80USER md9tnn md9 1800000000 -1 0 Hi')
+        self.assertIsNotNone(self.A._remote_find('md9tnn', 'md9'))           # users of a 3-char host
+
+    def test_pingpong_partner_with_a_place_name(self):
+        """ Live 21.12. (KOORDINATION>CONVERSE-22): ping-pong conversd 3.14t announces a free name
+        with a capital letter; taken (lower case, as names are compared), its users are kept """
+        closed, learned = [], []
+        self.A.host_learned = lambda peer, host: learned.append((peer, host))
+        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md9nod', outgoing=False))
+        self.A.link_input('x', b'/\xff\x80HOST Musterstadt PP-3.14t Admpun')
+        self.assertEqual((closed, learned), ([], [('md9nod', 'musterstadt')]))
+        link = [l for l in self.A.link_items() if l['id'] == 'x'][0]
+        self.assertEqual((link['host'], link['rev'], link['features'], link['state']),
+                         ('musterstadt', 'PP-3.14t', 'Admpun', 'host'))
+        self.A.link_input('x', b'/\xff\x80USER md9abc Musterstadt 1800000000 -1 0 Hallo')
+        self.assertIsNotNone(self.A._remote_find('md9abc', 'musterstadt'))
+
+    def test_learned_name_of_another_link_is_refused(self):
+        closed = []
+        self.assertTrue(self.A.link_open('x', lambda d: None, closed.append, peer='md4nod'))
+        self.A.link_input('x', b'/\xff\x80HOST md9 PP-3.14t Admpun')
+        self.assertTrue(self.A.link_open('y', lambda d: None, closed.append, peer='md5nod'))
+        self.A.link_input('y', b'/\xff\x80HOST md9 PP-3.14t Admpun')
+        self.assertEqual(closed, ['host in use: md9'])
 
     def test_away_only_from_the_link_of_the_user(self):
         """ Review V2a (c): a user is changed only by the link it came from """
