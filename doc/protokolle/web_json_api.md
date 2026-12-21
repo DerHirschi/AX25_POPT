@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | draft, reviewed by DEV-Web (WEB>DOKU-1/-2) – text DEV-Doku |
-| Version | no version on the wire (see 7) – document 2026-12-21, code feature/web on ai-dev r24 |
+| Status | draft, reviewed by DEV-Web (WEB>DOKU-1/-2) – text DEV-Doku; additions DEV-Web (WEB>DOKU-3), not yet merged (Appendix A) |
+| Version | no version on the wire (see 7) – document 2026-12-22, code feature/web on ai-dev r24; Appendix A: feature/web-mail |
 | Owner | DEV-Web |
-| Code | `web/server.py` (`WebListener`, `WebHandler`), `web/app.py` (routing, response format), `web/api_bbs.py` (routes), `web/session.py`, `web/auth.py`, `web/register.py`, `web/security_hook.py`, `bbs/bbs_web_facade.py`, `bbs/bbs_web_notify.py` |
+| Code | `web/server.py` (`WebListener`, `WebHandler`), `web/app.py` (routing, response format), `web/api_bbs.py` (routes), `web/api_conv.py` + `web/conv_hub.py` (converse), `web/api_map.py` (APRS map), `web/session.py`, `web/auth.py`, `web/register.py`, `web/security_hook.py`, `bbs/bbs_web_facade.py`, `bbs/bbs_web_notify.py` |
 | Layer | HTTP/1.1 over TCP (optional TLS), JSON bodies in UTF-8 |
 | Tests | `tests/test_web_*` |
 
@@ -19,9 +19,17 @@ PoPT-Sicherheitssystem. Außerhalb von Loopback nur mit TLS, hinter einem vertra
 lokaler Freigabe. Das System-Web (Sysop) ist noch nicht gebaut und hier nicht beschrieben. Zu FBB, TNN oder BPQ
 gibt es keine Kompatibilität.
 
+Zusätzlich gibt es zwei Teile, die der Sysop einzeln einschaltet (ab Werk aus): Converse über die Webseite
+(nur Konten `full`) und eine APRS-Karte mit den Stationen, die PoPT gehört hat. Noch nicht im Hauptstand
+(Zweig feature/web-mail, Anhang A): Mail im Browser schreiben, als gelesen markieren und löschen sowie
+Kartenkacheln. Dieser Teil ist hier nach Angaben von DEV-Web beschrieben und noch nicht gegen den
+Hauptstand geprüft.
+
 ## 1. Purpose
 
 Read the PoPT mailbox (personal mail and bulletins) and manage the BBS-Web account and password from a browser.
+Optional, each behind its own switch: take part in the converse (2.5) and view an APRS map (2.6). Writing mail
+is not merged yet (Appendix A).
 Peers: a browser running the static pages shipped with PoPT, and PoPT itself. The API is not a public interface;
 it belongs to the pages of the same PoPT version.
 
@@ -83,7 +91,7 @@ it belongs to the pages of the same PoPT version.
 | GET | `/api/session` | no | – | – | `{"csrf":"…","user":""}` + Set-Cookie | `server.py` `_api_session` |
 | POST | `/api/login` | anonymous session | yes | `{"call":"MD1ABC","password":"…"}` | `{"user","state","csrf"}` + new cookie | `api_bbs.py` `login` |
 | POST | `/api/logout` | – | yes | – | `{"ok":true}`, cookie deleted | `logout` |
-| GET | `/api/me` | bbs_user | – | – | `{"user":"MD1ABC","state":"limited"}` | `me` |
+| GET | `/api/me` | bbs_user | – | – | `{"user":"MD1ABC","state":"limited","converse":false,"aprs_map":false}` | `me` |
 | GET | `/api/mail?box=P\|B&before=<id>&rubric=<r>&q=<text>` | bbs_user | – | query | `{"items":[…],"next":<id\|null>,"total":n}` | `mail` |
 | GET | `/api/read?box=P\|B&mid=<id>` | bbs_user | – | query | mail with `header`, `text`, `rx_time` | `read` |
 | GET | `/api/outbox?before=<id>` | bbs_user | – | query | `{"items":[…],"next":…}` | `outbox` |
@@ -91,6 +99,12 @@ it belongs to the pages of the same PoPT version.
 | GET | `/api/newcount` | bbs_user | – | – | `{"new":n}` | `newcount` |
 | POST | `/api/register` | anonymous session | yes | `{"call","password","owner":true}` | `{"code","valid":1800,"cmd":"WEBCODE <code>"}` | `register` |
 | POST | `/api/password` | bbs_user | yes | `{"old","new"}` | `{"ok":true,"csrf"}` + new cookie | `password` |
+| POST | `/api/conv/join` | bbs_user | yes | `{"channel":0}` | `{"ok":true}` | `api_conv.py` `join` |
+| POST | `/api/conv/say` | bbs_user | yes | `{"line":"…"}` | `{"ok":true,"sent":n}` | `say` |
+| GET | `/api/conv/poll?after=<n>` | bbs_user | – | query | `{"lines":[[n,"…"]],"next":n,"gone":false}` | `poll` |
+| POST | `/api/conv/leave` | bbs_user | yes | – | `{"ok":true}` | `leave` |
+| GET | `/api/map/items?bbox=s,w,n,e` | bbs_user | – | query | `{"enabled","own","items","truncated","max_age_min"}` | `api_map.py` `items` |
+| GET | `/api/map/icon?f=<name>.png` | bbs_user | – | query | PNG image | `icon` |
 
 - Mail item fields: `mid`, `from`, `from_bbs`, `to`, `to_bbs`, `subject`, `time`, optional `size`, `new`
   (personal mail only), `state`. Texts are decoded with the user's charset and shortened (`_item`, `decode_line`).
@@ -98,6 +112,47 @@ it belongs to the pages of the same PoPT version.
   `before=<next>`.
 - Mailbox routes answer 503 if the database queries are missing (`service.py` `FACADE_QUERIES`).
 - A BBS account never gets sysop rights (role `bbs_user` only).
+- `/api/me`: `converse` is true only with the converse switch on and an account in state `full`; `aprs_map` is
+  true with the map switch on, also for `limited` accounts. The flags only steer the page.
+- The conv and map routes exist only if their switch is on (`web.bbs.converse`, `web.bbs.aprs_map`, both
+  default off, `web/service.py`); otherwise 404.
+- Routes of Appendix A (`/api/mail/mark`, `/api/mail/delete`, `/api/mail/check`, `/api/mail/send`,
+  `/api/map/tile`) are not merged yet.
+
+### 2.5 Converse over the web page
+
+Web users join the converse of this PoPT as bridge users (`web/conv_hub.py`). Only accounts in state `full`.
+A member belongs to the web session (a random id per session, never the cookie or its hash). When the session
+ends (logout, expiry, password change, lock), the member leaves the converse within one second.
+
+| Route | Errors (`{"error":<status>,"key":<key>}`) |
+|---|---|
+| join | 403 `denied`, 409 `twice` / `refused`, 503 `off` / `full` |
+| say | 400 (no string), 400 `conv_lines`, 409 `not_joined`, 410 `gone`, 429 `conv_rate` |
+| poll | 409 `not_joined` |
+| leave | 409 `not_joined` |
+
+- join: `channel` 0 to 32767; anything else counts as 0. At most 16 web users at once (`CONV_MAX`).
+- say: one request carries at most 3 lines of at most 250 characters each; empty lines are dropped. More lines
+  or a longer text: 400 `conv_lines`, nothing is sent. At most 5 lines per second and session, else 429; the
+  security system counts this as `http_bad`.
+- poll: long poll, waits up to 20 s for new lines. `after` is the last number seen, `next` the new one.
+  `gone: true` means the member is no longer in the converse. No poll for 600 s: the member leaves.
+- Every say and poll checks the account, the block list and the IP again (fail closed).
+- Whether web lines go out over host links is set in the converse tab; by default they stay local. Not
+  described here.
+
+### 2.6 APRS map
+
+Stations, weather stations and objects this PoPT heard, over a grid background. The browser talks only to PoPT.
+
+- `items`: `bbox` is `south,west,north,east` (west > east crosses the date line); without a valid box all items.
+  At most 2000 items, then `truncated: true`. One snapshot is shared by all users for 5 s. Without APRS:
+  `enabled: false` and an empty list. Error on the APRS side: 503 `map_unavailable`, never partial data.
+- Only whitelisted fields leave; numbers are checked, texts cleaned of control characters and cut.
+- `icon`: `f` must match `<digit>-<two digits>.png` and a name from a list read once; else 404. Cache 7 days.
+- `limited` accounts see the map too. No positions or calls in the log; the audit has one `web_map_open` per
+  session.
 
 ## 3. Procedures
 
@@ -158,14 +213,15 @@ Further fields written by the web: `web_pw_hash`, `web_pw_set` (date); nothing e
 |---|---|
 | 400 | bad head or host; bad query; registration refused with `key` (`bad_call`, `owner`, `pending`, `web_pw_short`, `web_pw_call`, `web_pw_chars`, …); password change with `key` (`web_pw_old`, …) |
 | 401 | not logged in; wrong login (always the same answer, no hint whether call or password was wrong); session expired; account locked |
-| 403 | CSRF or Origin wrong; wrong role |
+| 403 | CSRF or Origin wrong; wrong role; converse join refused (`denied`) |
 | 404 | unknown route; mail not found; registration switched off by the sysop (`reg_radio = False`) |
 | 405 | method does not fit the route |
+| 409 / 410 | converse: not joined, joined twice or refused / member gone |
 | 411 / 413 / 431 | length missing / body too big / head too big |
-| 429 | registrations of this IP blocked (backoff) |
+| 429 | registrations of this IP blocked (backoff); converse lines too fast (`conv_rate`) |
 | 500 | internal error (one log line, `http_bad internal`); never in the login path |
 | 501 | `Transfer-Encoding` |
-| 503 | all hash slots busy (at most 2 in parallel, 5 s wait); mailbox without database; too many requests of one client behind the proxy |
+| 503 | all hash slots busy (at most 2 in parallel, 5 s wait); mailbox without database; too many requests of one client behind the proxy; converse off or full; map data not available |
 
 Limits (defaults, config `web.<area>.*`):
 
@@ -192,7 +248,7 @@ The rules of the security system (failed logins, flood limit, bans) apply on top
 - Logs never contain body, query, password, code or session token. The access line (DEBUG) has a masked IP,
   method, shortened path, status and size.
 - Audit events to the security system: `login`, `logout`, `web_register`, `web_register_pending`,
-  `web_confirm`, `web_confirm_fail`, `web_pw_change`, `web_sysop_state`, `web_sysop_reset`.
+  `web_confirm`, `web_confirm_fail`, `web_pw_change`, `web_sysop_state`, `web_sysop_reset`, `web_map_open`.
 - The confirmation mail goes over the BBS and may be read on air; it carries no full IP.
 
 ## 7. Versions
@@ -238,3 +294,129 @@ Then `WEBCODE K7HJ3XTA` over radio (connection from MD3USR-2) and `POST /api/log
 
 - Code and tests as listed above; content from DEV-Web, internal contribution.
 - To be added when built: system web (W4).
+- Appendix A: content from DEV-Web (WEB>DOKU-3, 2026-12-21), code on feature/web-mail.
+
+## Appendix A: web mail, converse and map additions (not yet merged, feature/web-mail)
+
+**Not yet merged (feature/web-mail).** This appendix follows the content from DEV-Web (WEB>DOKU-3). The code of
+stages 2/3 (`web/api_mail.py`) is not in the base of this document and was not checked here. Exception: `bid`
+(A.6) and `/api/map/tile` (A.7) were seen in feature/web-mail. DEV-Web reports unit/HTTP tests
+(`tests/test_web_mail_api.py`, 26 tests) and a browser check (Chromium, light and dark); not tested by DEV-Doku.
+
+Common rules: all routes need a logged-in session of role `bbs_user` (else 401); every POST needs `X-CSRF`
+(else 403). Errors are `{"error":<status>}`, often with `"key"` (fixed key, no plain text) and `"args"` (list of
+short strings for the page text). Mailbox texts come back as text: control characters are replaced by visible
+signs (U+2400 block); the page sets only `textContent`.
+
+### A.1 `/api/me`: new field `mail`
+
+`GET /api/me` → `{"user","state","converse","aprs_map","mail":{"manage","send","send_bulletins"}}`
+
+| Flag | True when |
+|---|---|
+| `manage` | account `full`: may mark own personal mail as read and delete it |
+| `send` | switch `web.bbs.send` on and account `full` |
+| `send_bulletins` | switch `web.bbs.send_bulletins` on and account `full` |
+
+The flags only steer the page. The server checks again on every write (A.5).
+
+### A.2 Routes
+
+| Method | Path | Request | Answer 200 |
+|---|---|---|---|
+| POST | `/api/mail/mark` | `{"mid":1234}` | `{"ok":true}` |
+| POST | `/api/mail/delete` | `{"mid":1234}` | `{"ok":true}` |
+| POST | `/api/mail/check` | `{"typ":"P"\|"B","to":"MD2ABC","at":"MD7NOD.#HES.DEU.EU"}` (`at` optional) | `{"ok":true,"route":"local"\|"fwd"}` or `{"ok":false,"key":"…"}` |
+| POST | `/api/mail/send` | see A.4 | `{"ok":true,"mid":1235,"queued":true,"size":412}` |
+
+Status codes of mark and delete (also used by check and send):
+
+| Status | Meaning |
+|---|---|
+| 400 | `mid` missing or not a positive integer (`"7"`, `true`, `7.0` are refused too) |
+| 403 | account not `full`, locked, or IP not allowed (`key` `read_only` / `denied`) |
+| 404 | mail not owned by the account, deleted or unknown; the answer does not tell which |
+| 503 | mailbox not reachable or internal error (`key` `mail_unavailable`) |
+
+- mark and delete have no switch: it is the own mailbox, like `R` and `K` at the prompt. The page marks a new
+  personal mail as read when it opens it.
+- delete is local only (flag DL); no delete forward to other boxes. Audit `web_mail_delete` (call, IP, mid).
+
+### A.3 Address check
+
+- Valid: `route` `local` (the mail stays in this box) or `fwd`. Invalid: `{"ok":false,"key":…}`, for example
+  `bbs_err_address` or `box_error_invalid_dist`.
+- The answer has no learned home BBS and no account data, only yes/no and local/forward. So it cannot be used to
+  find out which calls exist.
+- 400: `mail_typ` (typ not P/B), `bbs_err_invalid_call` (bad `to`), `bbs_err_address` (bad `at`).
+  404 `off`: switch off. 403 and 503 as in A.2.
+- At most 30 checks per minute and account, then 429 `mail_rate`.
+
+### A.4 Send
+
+```json
+{"typ":"P","to":"MD2ABC","at":"","subject":"Meeting on Saturday",
+ "text":"Hello,\n...\n73","token":"<random, 16 to 64 chars>"}
+```
+
+The mail is stored; forwarding starts within a few seconds.
+
+- Sender: always the call of the session. A request with a field `from`, `sender` or `bid` is refused
+  (400 `mail_field`). The BBS assigns the BID.
+- `token`: 16 to 64 characters `A–Z a–z 0–9 _ -`, random from the page. The same token again returns the first
+  answer and sends nothing. The last 20 tokens per account are kept.
+- Header fields: `to` ≤ 12, `at` ≤ 40, `subject` ≤ 79 characters; no control characters; `to` and `at` only
+  callsign or address characters, no `@`. Too long is refused, never cut.
+- Bulletin (`typ` `B`): `to` is the rubric or distribution. Only distributions from the sysop list `web_bl_dist`
+  of the BBS (empty = none), else 400 `bbs_err_web_bl_dist`.
+- Text:
+  - line ends LF or CRLF; the BBS stores CR;
+  - no control characters except Tab, CR, LF;
+  - a line that is only `/EX`, or a Ctrl-Z, is refused (`bbs_err_text_eom`, args = [line]); otherwise the mail
+    would end there when forwarded;
+  - converted to the account's charset (user DB, default CP437); a character not in it: 400 `mail_charset`,
+    args = [character, charset];
+  - at most 32768 bytes after conversion: `bbs_err_text_long`, args = [bytes, limit].
+- Limits per account: personal mail 5 in 10 minutes and 30 per day; bulletins also 3 per day; then 429
+  `mail_rate`. Ten 429 answers in 10 minutes report `http_abuse` with reason `mail_rate` to the security system
+  (once per window, warning only).
+- Error keys (400):
+  - API: `mail_typ`, `mail_field`, `mail_token`, `mail_text`, `mail_subject_long`, `mail_charset`;
+  - BBS: `bbs_err_invalid_call`, `bbs_err_invalid_bbs_call`, `bbs_err_address`, `box_error_invalid_dist`,
+    `bbs_err_msg_type`, `bbs_err_no_subject`, `bbs_err_subject_ctrl`, `bbs_err_text_ctrl`, `bbs_err_text_eom`,
+    `bbs_err_text_long`, `bbs_err_web_bl_dist`, `bbs_err_store`, `bbs_err_fwd`, `bbs_err_no_user_db`.
+- 403, 404 `off` and 503 as in A.2 and A.3.
+- Audit: `web_mail_send` (call, IP, typ, to, at, mid); `web_mail_refused` (call, IP, reason `why`). Subject and
+  text are never in the audit.
+
+### A.5 Check on every write (mark, delete, check, send)
+
+The server reads the state on every request and does not rely on the login:
+
+1. check and send: the switch must be on, else 404 `off`.
+2. The security system must allow the IP, else 403 `denied`.
+3. The account must be `full` and not locked, else 403 `read_only`.
+
+If one of these checks or the counter fails with an error, the server refuses (503, fail closed) and writes a
+throttled log line. Independent of this, the server ends a session as soon as the account is locked; the next
+request gets 401.
+
+### A.6 Switches and reading additions
+
+- `web.bbs.send`, `web.bbs.send_bulletins`: bool, default off. Local only: remote SET is blocked (section `web`
+  is LOCAL_ONLY), a config import never switches them on (`IMPORT_NEVER_SWITCHED_ON`). They act at once, without
+  restart.
+- `GET /api/mail` and `GET /api/read` also return `bid` if present (at most 12 characters).
+
+### A.7 Map tiles
+
+- `GET /api/map/items` also returns `tiles` (`off` / `cache` / `fetch`), `tile_zmax` and `attribution`.
+- `GET /api/map/tile?z=<z>&x=<x>&y=<y>`: only if `web.bbs.map_tiles` is not `off`. z, x, y are checked integers.
+  - `cache`: only tiles already on disk (from the GUI map); missing → 404, the page shows the grid.
+  - `fetch` (local switch, confirmed in the GUI): the PoPT server, never the browser, fetches a missing tile up
+    to zoom 16, at most 2 per second for the whole server; otherwise an empty tile.
+  - Per session at most 30 tiles per second, burst 60, then 429.
+
+### A.8 Converse
+
+No change to 2.5 reported by DEV-Web.
