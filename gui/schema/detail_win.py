@@ -15,7 +15,8 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import PoPTToplevel
 from gui.routing.common import LogText, palette, theme_background
-from gui.schema import detail_circuits
+from gui.schema import detail_circuits, detail_converse
+from gui.schema.sources import Background
 from gui.schema.detail_view import ACTIVE, ERROR, OFF, OK, WARN, DetailView
 
 INTERVAL_S = 2.0
@@ -85,6 +86,7 @@ class SchemaDetailWin(PoPTToplevel):
         self._detail.set_text(self._tr('sy_d_select'))
         pane.add(self.canvas, weight=4)
         pane.add(detail, weight=1)
+        self.after(100, lambda: self._narrow_detail(pane))
         self._colors = palette(self)
         c = self.canvas
         c.bind('<Configure>', lambda _e: self.redraw(force=True))
@@ -95,6 +97,15 @@ class SchemaDetailWin(PoPTToplevel):
         c.bind('<B1-Motion>', self._drag_move)
         c.tag_bind('node', '<Button-1>', self._click)
         c.tag_bind('node', '<Double-Button-1>', self._double_click)
+
+    def _narrow_detail(self, pane):
+        """the picture gets the room: the detail panel starts about 280 px wide"""
+        try:
+            width = self.winfo_width()
+            if width > 600:
+                pane.sashpos(0, width - 290)
+        except tk.TclError:         # closed already
+            pass
 
     def tasker(self) -> bool:
         """ToplevelManager every 250 ms; reads and draws every INTERVAL_S."""
@@ -236,5 +247,30 @@ class CircuitsDetailWin(SchemaDetailWin):
         return detail_circuits.build(data, self._tr)
 
 
-# box of the overall system -> detail window (D3 converse, D2 mcast follow)
-DETAILS = {'router': CircuitsDetailWin}
+class ConverseDetailWin(SchemaDetailWin):
+    """D3: converse host network. LocalConverse takes its locks: read in a thread of its own (sources.Background,
+    like the CONVERSE box), the window shows the last finished value."""
+    KIND = 'converse'
+    TITLE_KEY = 'sy_d_conv_title'
+
+    def __init__(self, root_win, source=None):
+        self._bg = Background('detail-converse', self._read)
+        super().__init__(root_win, source=source)
+
+    def _read(self):
+        conv = self._root_win.get_PH_mainGUI().get_loConverse()
+        if conv is None:
+            return None
+        status, snap = conv.host_status(), conv.snapshot()
+        return {'hostname': status.get('hostname', ''), 'partners': conv.link_rows(),
+                'links': snap.get('links'), 'dests': snap.get('dests')}
+
+    def collect(self):
+        return self._bg.get()
+
+    def build(self, data) -> DetailView:
+        return detail_converse.build(data, self._tr)
+
+
+# box of the overall system -> detail window (D2 mcast follows)
+DETAILS = {'router': CircuitsDetailWin, 'converse': ConverseDetailWin}

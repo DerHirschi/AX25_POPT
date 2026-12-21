@@ -894,6 +894,10 @@ Neu:
   dahinter. Auf den Linien stehen Zustand, Fenster und Choke; ein Klick zeigt alle Werte, ein Doppelklick öffnet
   den Circuit in Routing › Circuits. Zoom und Verschieben wie im Netzbild. Der Doppelklick auf den Kasten bleibt
   wie bisher.
+- Gesamtsystem: Detail-Schema für den Kasten CONVERSE (Rechtsklick › „Detail-Schema …“). Der eigene Converse-Host
+  steht in der Mitte, die Partner liegen im Kreis darum (verbunden, verbindet, getrennt, gesperrt, aus), dahinter
+  die bekannten Hosts mit ihrer Laufzeit. Angenommene Links ohne eingetragenen Partner sind gestrichelt. Gezeigt
+  werden nur Hostnamen und Zahlen. Ein Doppelklick öffnet das Converse-Fenster.
 Fixes:
 - Digipeater (L3) und Routing-Digi, ACHTUNG, Funkverhalten geändert: Der Anrufer bekam beim Routing-Digi und
   beim L3-Digi über ein Rufzeichen mit SSID (z. B. MD2DIG-1) „*** Connected to …“ in seinen Datenstrom, obwohl
