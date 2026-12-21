@@ -27,6 +27,8 @@ from cfg.notify_cfg import normalize_notify_cfg, target_wants, target_details
 from core.notify.targets import make_target, mask_ips  # noqa: F401  (mask_ips: public here as well)
 from core.notify.texts import text as _text
 
+OWN_CALL_EVENTS = ('own_call_suspect', 'own_call_check')     # O2 (core/security), CATEGORIES
+
 INBOX_MAX     = 500         # events waiting for the worker
 OUTBOX_MAX    = 50          # messages waiting per target
 MAX_TRIES     = 4           # delivery attempts per message
@@ -171,6 +173,26 @@ class NotifyHub:
         reason = alert.get('reason', '')
         self.publish('security', _text('security', lang, rule=rule, service=service), f"{ip}: {reason}",
                      key=f'{rule}/{service}', detail_ext=f"{mask_host(ip)}: {reason}")
+
+    def on_own_call(self, event: dict):
+        """ core/security engine.add_own_call_callback() (O2): own call heard from a foreign way. Already
+            throttled by the engine (one notice per call and way, then at most once a day). The own call
+            and the port go into the text; hop (may be a foreign call) and path (AXIP masked by the
+            engine) only into the detail, sent only with 'details' on. """
+        if not isinstance(event, dict):
+            return
+        category = str(event.get('event', ''))
+        if category not in OWN_CALL_EVENTS:
+            return
+        call = str(event.get('call', ''))[:12]
+        port = str(event.get('port', ''))[:6]
+        n = event.get('n', '')
+        n = n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 1
+        hop = str(event.get('hop', ''))[:12]
+        path = str(event.get('path', ''))[:60]
+        detail = f"hop {hop}, path {path}"
+        self.publish(category, _text(category, self._lang(), call=call, port=port, n=n), detail,
+                     key=f'{category}/{call}/{path}')
 
     def status_text(self) -> str:
         """ Answer to /status (Telegram): the headless status line, own call first """

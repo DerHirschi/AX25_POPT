@@ -45,6 +45,20 @@ CATEGORY_TEXTS = {
                     'Alert or ban of the security layer. IP addresses only leave the station masked.')),
     'station':    (('PoPT gestartet/beendet', 'PoPT started/stopped'),
                    ('PoPT wurde gestartet oder beendet.', 'PoPT was started or stopped.')),
+    'own_call_suspect': (('Eigener Call: Verdacht', 'Own call: suspect'),
+                         ('Der eigene Call kommt genau so über einen fremden Weg herein (Port, Digi). Der '
+                          'Eintrag im Security Center kommt unabhängig davon immer, sobald unter Sicherheit > '
+                          'Regeln > System die Hinweise an sind.',
+                          'The own call comes in exactly like this over a foreign way (port, digi). The entry '
+                          'in the Security Center always comes regardless, as soon as the notices are on under '
+                          'Security > Rules > System.')),
+    'own_call_check':   (('Eigener Call: prüfen (SSID)', 'Own call: check (SSID)'),
+                         ('Der eigene Grundcall ist mit einer fremden SSID zu hören. Der Eintrag im Security '
+                          'Center kommt unabhängig davon immer, sobald unter Sicherheit > Regeln > System die '
+                          'Hinweise an sind.',
+                          'The own base call is heard with a foreign SSID. The entry in the Security Center '
+                          'always comes regardless, as soon as the notices are on under Security > Rules > '
+                          'System.')),
 }
 
 _DETAILS_HELP = ('Mit Details gehen fremde Rufzeichen und Texte (z. B. die Nachricht der Sysop-Glocke) an das '

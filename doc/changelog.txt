@@ -251,6 +251,10 @@ Neu:
   - Popup: Die Meldung erscheint in einem Fenster, das mit OK bestätigt wird. PoPT läuft dabei weiter. Mehrere
     Meldungen sammeln sich als Liste („OK“ für eine, „Alle OK“). Schließen über den Fensterrahmen legt das
     Fenster nur ab, die Meldungen bleiben. Ohne GUI (--nogui) fällt das Ziel weg; das Log sagt es beim Start.
+- Benachrichtigungen: zwei neue Ereignisse, wenn fremde Stationen das eigene Rufzeichen benutzen (ab Werk aus):
+  „Eigener Call: Verdacht“ (genau das eigene Rufzeichen über einen fremden Weg) und „Eigener Call: prüfen (SSID)“
+  (eigener Grundcall mit fremder SSID). Den Eintrag im Security Center gibt es unabhängig davon immer, sobald unter
+  Sicherheit > Regeln > System die Hinweise an sind. Digi und Weg gehen nur mit „Details“ hinaus.
 - Monatsbericht als Bulletin (ab Werk aus, Einstellungen > Benachrichtigungen > Monatsbericht): Am 1. des Monats
   ab 03:00 legt PoPT einen Statusbericht des Vormonats als Bulletin in die eigene BBS (Rubrik einstellbar, Vorgabe
   POPTST). Ab Werk wird der Bericht nicht weitergeleitet. Wer einen Verteiler einträgt (z. B. eine Region), schickt
