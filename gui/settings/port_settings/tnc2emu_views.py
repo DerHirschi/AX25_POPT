@@ -112,12 +112,12 @@ class Tnc2EmuView:
         ttk.Label(frame, text=self._label('t2e_radio_port')).grid(row=0, column=0, sticky='w', pady=3)
         box = ttk.Combobox(frame, textvariable=var, values=list(radio_choices), state='readonly', width=22)
         box.grid(row=0, column=1, sticky='w', padx=(6, 18), pady=3)
-        box.bind('<<ComboboxSelected>>', self._changed)
+        box.bind('<<ComboboxSelected>>', lambda _e: (self._changed(), self._show_radio_hint()))
         self._entry(frame, 'channels', 0, 2, 4)
         self._radio_choices = list(radio_choices)
-        radio_hint = ttk.Label(frame, wraplength=460, justify='left')
-        radio_hint.grid(row=1, column=0, columnspan=4, sticky='w', pady=(0, 2))
-        show_state(radio_hint, *self._radio_hint_text())
+        self._radio_hint = ttk.Label(frame, wraplength=460, justify='left')
+        self._radio_hint.grid(row=1, column=0, columnspan=4, sticky='w', pady=(0, 2))
+        self._show_radio_hint()
         self._entry(frame, 'mycalls', 2, 0, 30)
         ttk.Label(frame, text=self._get('t2e_mycalls_hint'), wraplength=460, justify='left'
                   ).grid(row=3, column=0, columnspan=4, sticky='w')
@@ -141,9 +141,9 @@ class Tnc2EmuView:
         state, key = m.transport_hint({'transport': transport, 'tcp_bind': self._vars['tcp_bind'].get()})
         show_state(self._transport_hint, state, self._get(key))
 
-    def _radio_hint_text(self):
-        state, key = m.radio_hint(self._radio_choices)
-        return state, self._get(key)
+    def _show_radio_hint(self):
+        state, key = m.radio_hint(self._radio_choices, self._vars['radio_port'].get())
+        show_state(self._radio_hint, state, self._get(key))
 
     def _show_kiss_hint(self):
         state, key = m.kiss_hint({'kiss_mode': self._value('kiss_mode')})

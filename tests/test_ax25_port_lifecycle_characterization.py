@@ -72,15 +72,14 @@ class TestPortTasker(unittest.TestCase):
         AX25Port.port_tasker(port)
         self.assertEqual((port.ende, port.device, calls), (True, None, ['close']))
 
-    def test_ri1_unexpected_exception_leaves_ende_false(self):
-        """ RI1: no try/finally - a thread that dies keeps ende False, close_port() waits forever """
+    def test_ri1_unexpected_exception_closes_the_port(self):
+        """ RI1 fixed (PRIO 38 D1): try/finally - the port is closed and ende is set, close_port() returns """
         def loop():
             raise ValueError('boom')
         port, calls = self._port(loop)
-        with self.assertRaises(ValueError):
+        with self.assertLogs('PoPT', level=logging.ERROR):
             AX25Port.port_tasker(port)
-        self.assertFalse(port.ende)
-        self.assertEqual(calls, [])
+        self.assertEqual((port.ende, port.device, calls), (True, None, ['close']))
 
     def test_loop_stops_on_device_error(self):
         state = {'rx': 0}

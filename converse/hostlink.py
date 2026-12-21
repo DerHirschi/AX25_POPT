@@ -16,6 +16,7 @@ class HostLink:
         self.sink       = sink              # callable(bytes)
         self.closer     = closer            # callable(reason) or None
         self.peer       = str(peer or '').lower()   # configured partner name ('' = any)
+        self.expect     = ''                # host name the partner must announce ('' = take it)
         self.outgoing   = bool(outgoing)
         self.encoding   = encoding
         self.state      = ST_UNKNOWN
