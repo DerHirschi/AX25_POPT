@@ -691,6 +691,20 @@ Neu:
 - KISS-Ports: neue Einstellung SMACK im KISS-Fenster. „auto“ (ab Werk, wie bisher): PoPT sendet mit CRC, sobald
   der TNC ein gültiges SMACK-Frame geschickt hat. „on“: PoPT sendet von Anfang an mit CRC und stößt SMACK damit
   bei einem TNC an, der auf den Rechner wartet. „off“: PoPT sendet nie mit CRC.
+- Dateiübertragung ohne GUI, neuer CLI-Befehl FT (Sysop): Wer sich mit der eigenen Station verbindet, kann
+  nach dem SYS-Login Übertragungen sehen und steuern. Nötig sind SYS-Login und das Recht „file_sysop“; ohne
+  beides zeigt FT nichts und ändert nichts.
+  - FT (oder FT L) listet alle Übertragungen aller Kanäle mit Nummer, FT I <nr> zeigt die Einzelheiten.
+  - FT P <nr> Pause/Weiter, FT A <nr> fragt nach und bricht erst mit FT A <nr> J ab, FT W <nr> <s> setzt die
+    Sendepause (0–360 s, nur beim Senden).
+  - FT Q zeigt offene Annahme-Rückfragen, FT J <nr> nimmt an, FT N <nr> lehnt ab; mit M wird das Rufzeichen
+    dauerhaft erlaubt bzw. gesperrt (nur bei direkter Verbindung). FT beantwortet nur Rückfragen, die ohnehin
+    offen sind; antwortet niemand, entscheidet wie bisher die Ersatzregel.
+  - FT H [n] zeigt die letzten n Verlaufseinträge (Standard 10, höchstens 30).
+  - Die Nummern gelten für die zuletzt gezeigte Liste; ist eine Übertragung inzwischen beendet, meldet FT das
+    und ändert nichts. Die Ausgabe ist reiner Text mit höchstens 79 Zeichen je Zeile. Senden über die CLI gibt
+    es nicht (Dateibereich: FS GET).
+  - Für einen eingeloggten Sysop ist die Abkürzung F jetzt mehrdeutig (FS/FT); FS geht weiter mit FS.
 Fixes:
 - KISS seriell: Fällt das Gerät genau beim Öffnen weg (beim Lesen des TNC-Banners oder beim Umstellen der
   Lesezeit), gilt das jetzt als normaler Öffnungsfehler: eine Logzeile, Gerät geschlossen, beim Wiederanlauf

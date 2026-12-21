@@ -1,0 +1,26 @@
+# PoPT CLI help (ft, en) - lines <= 79 characters, see data/help/README.txt
+@short File transfers (sysop)
+@syntax FT [L]
+@syntax FT I <nr>
+@syntax FT P <nr>
+@syntax FT A <nr> [J|N]
+@syntax FT W <nr> <seconds>
+@syntax FT Q
+@syntax FT J <nr> [M]
+@syntax FT N <nr> [M]
+@syntax FT H [n]
+FT or FT L lists the transfers of all channels: number, channel, direction,
+station, file, protocol, progress and state.
+FT I <nr> shows the details of a transfer of the last list.
+FT P <nr> pauses a transfer or lets it go on.
+FT A <nr> only asks; FT A <nr> J aborts the transfer, N keeps it.
+FT W <nr> <seconds> sets the send pause of a sending transfer (0 to 360).
+A transfer that has ended in the meantime is reported as no longer active
+and nothing is changed.
+FT Q lists the open accept questions with the seconds left. FT J <nr>
+accepts question nr of that list, FT N <nr> refuses it. With M the call is
+also allowed or blocked for good (only on a direct connection). FT only
+answers questions that are open anyway; when nobody answers in time, the
+setting for operation without the GUI decides as before.
+FT H shows the last 10 history entries, FT H <n> the last n (at most 30).
+Only after the sysop login (SYS) and with the right 'file_sysop'.
