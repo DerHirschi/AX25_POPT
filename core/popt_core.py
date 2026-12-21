@@ -619,6 +619,22 @@ class PoPTCore(object):
     def get_core_tasker(self):
         return self._core_tasker
 
+    def core_tasker_running(self) -> bool:
+        """ True while the core tasker still runs its rounds (engine.core_task, bbs tasker, ...).
+        False during the core start, at GUI exit (GUI loop stopped) and after close: then work
+        queued for the tasker must be done by the caller (DEV-NetRom D6/S1). Any thread. """
+        tasker = getattr(self, '_core_tasker', None)
+        try:
+            return bool(tasker is not None and tasker.is_ticking())
+        except Exception:
+            return False
+
+    def wake_routing_task(self):
+        """ Any thread: engine.core_task runs in the next tasker round (not up to 0.5 s later) """
+        tasker = getattr(self, '_core_tasker', None)
+        if tasker is not None:
+            tasker.wake_routing()
+
     def get_gui(self):
         return self._gui
 
