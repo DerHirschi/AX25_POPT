@@ -14,9 +14,11 @@
 import time
 from datetime import datetime
 
+from core.statistics.audit import ring_events
+from core.statistics.hourly import hour_start
 from core.statistics.periods import bucket_of, bucket_starts
 from core.statistics.provider import StatProvider
-from core.statistics.types import ColumnDef, Kpi, MetricDef, PanelDef, Series, SeriesSet, Table, TableDef, ViewDef
+from core.statistics.types import ColumnDef, Event, Kpi, MetricDef, PanelDef, Series, SeriesSet, Table, TableDef, ViewDef
 
 NOW_SLACK_S = 120.0
 START_SLACK_S = 60.0        # a range starting up to a minute after the program start still covers it
@@ -250,6 +252,35 @@ class APRSTrafficProvider(StatProvider):
             out.append(Kpi(mid, f'stat_m_aprs_{mid}', float(sums.get(COUNTERS[mid], 0)), 'count',
                            cli_label=CLI[mid]))
         return out
+
+
+    # ---------------------------------------------------------------- events (PRIO 71 A3)
+    EVENT_SPEC = (('dec', ('ig_rate',), 'igate_rate', 'stat_e_aprs_ig_rate', 'warn'),
+                  ('dec', ('digi_loop',), 'digi_loop', 'stat_e_aprs_digi_loop', 'info'))
+
+    def events(self, start, end, kinds=None):
+        """ per hour: I-Gate rate limit hit, digi loops; per hour and port: unreadable packets
+        (count only - the packet itself is never shown) """
+        stats = self._stats()
+        ring = self._ring(stats) if stats is not None else None
+        evs = ring_events(ring.hours(), start, end, self.EVENT_SPEC) if ring is not None else []
+        getter = getattr(stats, 'parse_errors', None)
+        if callable(getter):
+            per = {}
+            try:
+                errors = getter()
+            except Exception:
+                errors = []
+            for err in errors:
+                ts = float(err.get('time', 0) or 0)
+                if start <= ts <= end:
+                    key = (hour_start(ts), str(err.get('port_id', '')))
+                    per[key] = per.get(key, 0) + 1
+            for (hour, port), n in per.items():
+                evs.append(Event(max(hour, start), 'parse_error', 'stat_e_aprs_parse_error',
+                                 {'n': n, 'entity': port}, port or None, 'info'))
+        evs.sort(key=lambda ev: ev.ts)
+        return [e for e in evs if not kinds or e.kind in kinds]
 
 
 def make(popt_core):

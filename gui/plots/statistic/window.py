@@ -9,12 +9,13 @@
 """
 import gc
 import queue
+import threading
 import tkinter as tk
 from datetime import datetime
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from cfg.logger_config import logger
-from core.statistics import audit
+from core.statistics import audit, csv_export
 from gui.guiToplevelBase import PoPTToplevel
 from gui.plots.statistic.model import (AUDIT, COMPARE_MODES, ENTITY_PANEL, FIXED_AREAS, OVERVIEW, PERIOD_NAMES,
                                        RESOLUTIONS, StatViewModel)
@@ -530,6 +531,15 @@ class StatWindow(PoPTToplevel):
         ttk.Label(bar, text=tr('stat_audit_search')).pack(side=tk.LEFT, padx=(12, 4))
         self._search_var = tk.StringVar(bar, value=m.ev_text)
         ttk.Entry(bar, textvariable=self._search_var, width=24).pack(side=tk.LEFT)
+        bar = ttk.Frame(self.body)                  # second row: kind, export, data coverage
+        bar.pack(fill=tk.X, padx=4, pady=(0, 2))
+        ttk.Label(bar, text=tr('stat_audit_kind')).pack(side=tk.LEFT, padx=(2, 4))
+        self._kind_box = ttk.Combobox(bar, values=[tr('stat_audit_all_kinds')], width=18, state='readonly')
+        self._kind_box.current(0)
+        self._kind_box.pack(side=tk.LEFT)
+        self._kind_box.bind('<<ComboboxSelected>>', self._audit_kind_chosen)
+        self._kind_ids = ['']
+        ttk.Button(bar, text=tr('stat_audit_export'), command=self._audit_export).pack(side=tk.LEFT, padx=(12, 0))
         self._since_lbl = ttk.Label(bar, text='', anchor=tk.E)     # 'data only from …' (e.g. logs since start)
         self._since_lbl.pack(side=tk.RIGHT, padx=4)
         self._search_var.trace_add('write', lambda *_a: self._call(self.model.set_event_filter, None, ...,
@@ -543,7 +553,8 @@ class StatWindow(PoPTToplevel):
         self._audit_chart = ChartPanel(self.body, panel, metrics, tr, on_zoom=self._zoom)
         self._audit_chart.pack(fill=tk.X, padx=4, pady=2)
         self._widgets[0] = self._audit_chart        # disposed with the panels
-        self._audit_list = AuditPanel(self.body, tr)
+        self._audit_chosen = []
+        self._audit_list = AuditPanel(self.body, tr, on_open=self._audit_open)
         self._audit_list.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 4))
 
     def _audit_sev_toggled(self):
@@ -576,6 +587,60 @@ class StatWindow(PoPTToplevel):
                                  command=self._audit_area_toggled)
             self._area_vars[pid] = var
 
+    def _fill_kinds(self, events):
+        """ kind filter: kinds of the chosen areas (a chosen kind stays even without events) """
+        m = self.model
+        ids = [''] + audit.kinds(events, m.ev_areas)
+        if m.ev_kind and m.ev_kind not in ids:
+            ids.append(m.ev_kind)
+        if ids != self._kind_ids:
+            self._kind_ids = ids
+            self._kind_box.configure(values=[self._getTabStr('stat_audit_all_kinds')] + ids[1:])
+        self._kind_box.current(ids.index(m.ev_kind))
+
+    def _audit_kind_chosen(self, _event=None):
+        idx = self._kind_box.current()
+        if 0 <= idx < len(self._kind_ids):
+            self._call(self.model.set_event_filter, None, ..., None, self._kind_ids[idx])
+
+    def _audit_open(self, pid, ev):
+        """ double click / row menu: the window of the area (Security Center, routing, file transfer),
+        else the area in this window """
+        manager = getattr(self._root_win, 'toplevel_manager', None)
+        jumps = {'security': ('open_security_win', ('bans' if ev.kind == 'ban' else 'events',)),
+                 'routing': ('open_RoutingTab_win', ()),
+                 'filetransfer': ('open_ft_manager', ())}
+        name, args = jumps.get(pid, ('', ()))
+        opener = getattr(manager, name, None) if name else None
+        try:
+            if callable(opener):
+                opener(*args)
+                return
+        except Exception as ex:
+            logger.warning(f'Statistics window: {name} failed: {ex!r}')
+            return
+        area = next((a for a in self.model.nav() if a['id'] == pid), None)
+        if area and area['available'] and area['views']:
+            self._call(self.model.select, pid)
+
+    def _audit_export(self):
+        """ the filtered list (all rows, not only the shown ones) as CSV; written in a thread of its own """
+        tr = self._getTabStr
+        table = audit.to_table(self._audit_chosen, tr, self._area_titles)
+        path = filedialog.asksaveasfilename(parent=self, defaultextension='.csv', initialfile='popt_events.csv',
+                                            filetypes=[('CSV', '*.csv')])
+        if not path:
+            return
+        labels = {'__columns__': [tr(c) for c in audit.EXPORT_COLUMNS]}
+
+        def job():
+            try:
+                with open(path, 'w', newline='', encoding='utf-8') as file:
+                    csv_export.write(file, table, labels=labels)
+            except Exception as ex:   # noqa: BLE001 - report, the window stays usable
+                logger.error(f'Statistics window: CSV export of the events failed: {ex!r}')
+        threading.Thread(target=job, name='StatEventsCSV', daemon=True).start()
+
     def _show_audit(self):
         """ draw the audit area from the last hub result with the model's filters (Tk thread, no locks) """
         m = self.model
@@ -589,7 +654,10 @@ class StatWindow(PoPTToplevel):
         for sev, var in self._sev_vars.items():
             var.set(sev in m.ev_severities)
         self._fill_area_menu(events)
-        chosen = audit.filter_events(events, m.ev_severities, m.ev_areas, m.ev_text, tr, self._area_titles)
+        self._fill_kinds(events)
+        chosen = audit.filter_events(events, m.ev_severities, m.ev_areas, m.ev_text, tr, self._area_titles,
+                                     m.ev_kind)
+        self._audit_chosen = chosen
         titles = dict(self._area_titles)
         titles[''] = tr('stat_area_audit')
         self._audit_tiles.set_data(audit.tiles(events, data.get('notices'), m.ev_areas), None, titles)

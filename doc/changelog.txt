@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Statistikfenster, Bereich „Ereignisse“: Jetzt melden sich auch BBS-Forward (Abbrüche, keine Verbindung,
+  Fehler, abgelehnte Mails je Partner), Dateiübertragung (Abbrüche und Fehler), externe Programme (Abstürze,
+  Startfehler, Neustarts), die Automatik (Sendebremse, fehlgeschlagene Aktionen) und APRS (I-Gate-Sendegrenze,
+  Digi-Schleifen, unlesbare Pakete, nur als Anzahl). Diese Bereiche zählen je Stunde, die Liste zeigt eine
+  Zeile je Stunde. Neu: Filter nach Art, Export der gefilterten Liste als CSV, und ein Doppelklick (oder
+  Rechtsklick › Bereich öffnen) springt ins passende Fenster, z. B. bei einer Sperre ins Security Center.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,

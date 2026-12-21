@@ -462,6 +462,29 @@ Ereignisse je Stunde nach Schwere (über 31 Tage je Tag); Liste neueste
 zuerst mit Zeit, Schwere, Bereich, Ereignis, Betrifft, höchstens
 audit.LIST_MAX (2000) Zeilen, darüber der Hinweis „Filter enger stellen“.
 
+Art-Filter (A5): Arten der gewählten Bereiche, „alle Arten“ = ''. Doppelklick
+oder Zeilenmenü „Bereich öffnen“: Security → Security Center (Reiter bans
+bei Sperren, sonst events), Routing → Routing-Fenster, Dateiübertragung →
+FT-Manager, sonst der Bereich im Statistikfenster (wenn er Ansichten hat).
+„CSV exportieren …“: die ganze gefilterte Liste (nicht nur die 2000
+gezeigten Zeilen) über csv_export.write, geschrieben in einem eigenen
+Thread; nur was die Liste zeigt.
+
+Ereignisse aus Stundenzählern (A3): audit.ring_events(hours, start, end,
+spec) macht aus einem Stundenring je Stunde und Schlüssel 'präfix:entität'
+mit n > 0 ein Ereignis (Zeit = Stundenbeginn, mindestens start; args n,
+entity). Genutzt von:
+  bbs           fwd_abort, fwd_connect_fail, fwd_error (warn), fwd_rej (info)
+                je Partner
+  filetransfer  ft_abort, ft_error (warn) je Protokoll
+  extproc       ext_crash, ext_fail (alarm), ext_restart (info) je Instanz
+  automation    auto_brake je Regel, auto_action_error je Aktionsart (warn)
+  aprs_traffic  igate_rate (warn), digi_loop (info); parse_error (info) je
+                Stunde und Port aus parse_errors() – nur die Zahl, nie das
+                Paket
+Ports haben keinen Zustandsverlauf; Port-Ausfälle und DAMA-Ereignisse
+liefert später der Besitzer (Angebot A4 an DEV-AX25).
+
 Der Bereich zeigt und zählt nur. Quittieren und Handeln (Hinweise, Sperren,
 Regeln) bleiben im Security Center (PRIO 72, DEV-Security); die Hinweise
 erscheinen hier nur als Zahl. Nie angezeigt: Geheimnisse, Klartext-IPs
