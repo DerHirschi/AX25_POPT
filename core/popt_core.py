@@ -171,6 +171,11 @@ class PoPTCore(object):
         logger.info("PH: External programs Init")
         self._ext_process = create_ext_process(POPT_CFG.get_ext_process_cfg())
         #######################################################
+        # APRS AIS Thread - before the ports (start order P2): the receiver exists before the first
+        # frame comes in. Building it needs no port; the APRS-IS login runs in the thread (DEV-APRS).
+        logger.info("PH: APRS-Client Init")
+        self.init_aprs_ais()
+        #######################################################
         # Init Ports/Devices with Config and running as Thread
         logger.info(f"PH: Port Init Max-Ports {MAX_PORTS}")
         for port_id in range(MAX_PORTS):  # Max Ports
@@ -185,11 +190,6 @@ class PoPTCore(object):
         self.port_manager.set_dualPort_fm_cfg()
         # Routing (NET/ROM, INP) worker thread
         self._routing_engine.start()
-
-        #######################################################
-        # APRS AIS Thread
-        logger.info("PH: APRS-Client Init")
-        self.init_aprs_ais()
 
         #######################################################
         # BBS

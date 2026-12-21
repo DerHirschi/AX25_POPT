@@ -679,6 +679,8 @@ Fixes:
   Verbindung beim erneuten Eintragen einen neuen Kanal bekommen. Die Kanalvergabe ist jetzt gegen gleichzeitige
   Aufrufe gesichert; eine Doppelbelegung wird nur noch im Fehlerfall aufgelöst, im passenden Bereich, mit
   Eintrag im Log und Aktualisierung der Kanaltasten.
+- Start: Der APRS-Teil wird jetzt vor den Ports aufgebaut. APRS-Pakete, die gleich beim Start ankamen, gingen
+  vorher verloren, weil der Empfänger noch fehlte. Die Anmeldung am APRS-IS-Server bremst den Start dabei nicht.
 - Pipe-Tool: PoPT startet jetzt auch ohne das Paket pyserial. Nur eine Pipe mit seriellem Gerät braucht es; fehlt es,
   meldet die Pipe das im Log ("pyserial not installed") statt den Start abzubrechen.
 - PRP-Admin (Sicherheit): Die Adresse einer Pipe (TCP-Ziel/-Bind-Adresse oder serielles Gerät) und der Text,
