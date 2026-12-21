@@ -22,6 +22,7 @@ from ax25.ax25_ports.telnet.access_log import TelnetAccessLog, safe_text, MAX_CA
 from ax25.ax25_ports.telnet.security_hook import TelnetSecurity
 from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
 from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output
+from cfg.log_helpers import mask_host
 from cfg.logger_config import logger, LOG_BOOK
 from ax25.ax25Error import fmt_addr
 
@@ -333,7 +334,7 @@ class TelnetServer:
         try:
             fnc(session, *args)
         except Exception as ex:
-            logger.error(f'Port {self.port_id}: Telnet session error ({session.ip}): {ex}', exc_info=True)
+            logger.error(f'Port {self.port_id}: Telnet session error ({mask_host(session.ip)}): {ex}', exc_info=True)
             try:
                 if session.state == ONLINE:
                     self._port.submit_client_closed(session)
@@ -560,7 +561,7 @@ class TelnetServer:
         session.queued_lines += session.editor.feed(b'')
         self.security.login_ok(session.ip, call)
         self.access_log.log('login_ok', self.port_id, session.ip, call, mode=mode)
-        LOG_BOOK.info(f'Telnet port {self.port_id}: {call} logged in from {session.ip} ({mode})')
+        LOG_BOOK.info(f'Telnet port {self.port_id}: {call} logged in from {mask_host(session.ip)} ({mode})')
         self._port.submit_session(session)
 
     def _pause_reading(self, session):
