@@ -310,6 +310,43 @@ class BoxCLI(DefaultCLI):
             BBS_LOG.warning(self._logTag + f"{self._to_call_str}: not accepted as forward partner ({reason})")
         return False
 
+    def _input_has_bbs_sid(self) -> bool:
+        """ A BBS SID ('[XR-505c-HM$]', also with an S&F password behind it) in this input. """
+        text = bytes(self._raw_input or b'').replace(b'\n', b'\r').decode('latin-1')
+        for line in text.split('\r'):
+            split = bbs_fwd_pw.split_sid_line(line)
+            sid = split[0] if split else line
+            if getattr(get_station_id_obj(sid.strip()), 'typ', '') == 'BBS':
+                return True
+        return False
+
+    def _refuse_fwd(self) -> str:
+        """ A BBS starts a forward on a connection that is no forward partner here (other SSID or way,
+            e.g. NET/ROM L4 without 'fwd_in_l4'). Never go on silently as a BOX user: the partner waited
+            for our proposals until its timeout, every 15 min (live bug KOORDINATION>BBS-42).
+            '*** <reason>' and disconnect (FBB/W0RLI error), the sysop gets one PN per partner and reason. """
+        try:
+            cfg = partner_cfg(self._bbs.get_pms_cfg().get('fwd_bbs_cfg', {}), self._to_call)
+        except Exception:
+            cfg = {}
+        reason = why_not_partner(cfg, self._connection) if cfg else 'no partner'
+        if reason == 'way L4 not allowed':
+            text = '*** Forward over NET/ROM L4 is not enabled here\r'
+        else:
+            text = '*** No forward partner here\r'
+        logger.warning(self._logTag + f"{self._to_call_str}: forward refused ({reason})")
+        BBS_LOG.warning(self._logTag + f"{self._to_call_str}: forward refused ({reason})")
+        if cfg:
+            note = getattr(self._bbs, 'note_refused_fwd', None)
+            if callable(note):
+                try:
+                    note(self._to_call_str, cfg, reason)
+                except Exception as ex:
+                    logger.error(self._logTag + f"note_refused_fwd: {ex!r}")
+        self._user_login = None
+        self._user_login_quit(text)
+        return ''
+
     def _fwd_pw_challenge(self) -> str:
         """ Called by a forward partner with S&F password: ' ' + challenge behind our SID (OpenBCM
             '[SID]  7 23 49 87 34' / '[SID] [1234567890]'); the BBS forward session checks the answer
@@ -397,6 +434,9 @@ class BoxCLI(DefaultCLI):
     def _s_user_login(self):
         if self._user_login is None or not self._raw_input:
             return ''
+        if self._input_has_bbs_sid():
+            # a BBS answers the login challenge with its SID: no login try (no fail count, no lock)
+            return self._refuse_fwd()
         res = self._user_login.feed(self._raw_input.decode(self._encoding[0], 'ignore'))
         if res is None:
             return ''
@@ -466,6 +506,8 @@ class BoxCLI(DefaultCLI):
                 self._crone_state_index = 100  # Quit State
                 return "******* PoPT-BBS Error !! \r"
         self._software_identifier()
+        if getattr(self.stat_identifier, 'typ', '') == 'BBS' and self._input_has_bbs_sid():
+            return self._refuse_fwd()
         if hasattr(self.stat_identifier, 'typ'):
             if any((
                 # Disabling Remote CMDs for non Sysop Stations

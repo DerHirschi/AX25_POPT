@@ -1,6 +1,7 @@
 import time
 from datetime import datetime, timedelta
 
+from automation.rules import in_window
 from fnc.str_fnc import get_weekDay_fm_dt
 
 
@@ -146,6 +147,15 @@ class PoPTSchedule:
 
         self._next_run = float('inf')
 
+    def is_active(self, now=None) -> bool:
+        """ time window (DEV-Automation S4d): optional keys 'window_from'/'window_to' ('HH:MM',
+        over midnight if from > to) and 'window_days' (0 = Monday .. 6). Without a window the
+        task is always active, so existing configs keep working. """
+        start, end = self.conf.get('window_from', ''), self.conf.get('window_to', '')
+        if not start or not end:
+            return True
+        return in_window(now or datetime.now(), start, end, self.conf.get('window_days') or None)
+
     def is_schedule(self):
         if self._next_run <= 0:
             return False
@@ -154,5 +164,5 @@ class PoPTSchedule:
         if time.time() >= self._next_run:
             self._last_trigger = self._next_run
             self._calc_next_run()
-            return True
+            return self.is_active()         # outside the time window: this run is skipped
         return False

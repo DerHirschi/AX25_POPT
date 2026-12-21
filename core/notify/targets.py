@@ -1,0 +1,63 @@
+"""
+Targets of the notification interface (Headless S2). A target gets ready text and
+says whether it was delivered; the hub (core/notify/hub.py) does grouping, throttling,
+retries and the privacy filter. 'telegram' (S6) is built in, more through register_target_type().
+
+A target's send() runs in the notify worker thread, never in the port or GUI thread.
+It may block, but at most a few seconds (own timeout). Tk-free.
+"""
+from cfg.logger_config import logger
+
+
+class NotifyTarget:
+    """ Base class. cfg: the target's section of the 'notify' config """
+    min_gap_s = 1.0         # least time between two messages of this target
+
+    def __init__(self, name: str, cfg: dict):
+        self.name = name
+        self.cfg  = dict(cfg or {})
+
+    def problem(self) -> str:
+        """ '' = ready, else why the target can't send (shown in the log once) """
+        return ''
+
+    def send(self, text: str) -> bool:
+        raise NotImplementedError
+
+    def close(self):
+        pass
+
+
+class LogTarget(NotifyTarget):
+    """ Writes the notification into the PoPT log (always available; also for tests) """
+    min_gap_s = 0.0
+
+    def send(self, text: str) -> bool:
+        logger.info(f"Notify: {text}")
+        return True
+
+
+TARGET_TYPES = {
+    'log': LogTarget,
+}
+
+
+def register_target_type(name: str, cls):
+    TARGET_TYPES[name] = cls
+
+
+def _builtin(type_name):
+    """ Built-in types loaded on first use (no network modules at import time) """
+    if type_name == 'telegram':
+        from core.notify.telegram import TelegramTarget
+        return TelegramTarget
+    return None
+
+
+def make_target(name: str, cfg: dict):
+    """ Target object for a config entry, None if the type is unknown """
+    type_name = str(cfg.get('type', name)) if isinstance(cfg, dict) else name
+    cls = TARGET_TYPES.get(type_name) or _builtin(type_name)
+    if cls is None:
+        return None
+    return cls(name, cfg)

@@ -167,3 +167,14 @@ class TestView(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestRadioHint(unittest.TestCase):
+    """ user report 21.12.: virtual KISS mode without radio port - the hint says why and what to do """
+    def test_hint_and_error_key(self):
+        from gui.settings.port_settings import tnc2emu_model as tm
+        self.assertEqual(tm.radio_hint([]), ('down', 't2e_hint_no_radio'))
+        self.assertEqual(tm.radio_hint(['1: KISS']), ('up', 't2e_hint_radio'))
+        self.assertEqual(tm.radio_error_key([]), 't2e_err_no_radio')
+        self.assertEqual(tm.radio_error_key(['1: KISS']), 't2e_err_radio')
+

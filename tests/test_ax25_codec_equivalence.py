@@ -72,6 +72,17 @@ def _decode(module, raw):
     return _outcome(run)
 
 
+def _xid_intended(res_legacy, res_live):
+    """ Intended change (PLAN_PROTOKOLL P4a): the legacy decoder dropped the information field of XID
+        frames (ctl_info False, payload empty); the live one keeps it. Everything else stays equal. """
+    a, b = res_legacy[0], res_live[0]
+    if isinstance(a, dict) and isinstance(b, dict) and b.get('ctl_flag') == 'XID' and a.get('ctl_flag') == 'XID':
+        assert a['payload'] == b'' and not a['ctl_info'], a
+        a = dict(a, ctl_info=b['ctl_info'], payload=b['payload'], payload_len=b['payload_len'])
+        return (a, res_legacy[1])
+    return res_legacy
+
+
 def _encode(module, conf, flag, pf, cmd, pid, payload, nr, ns, digi):
     def run():
         frame = module.AX25Frame(dict(conf))
@@ -102,6 +113,9 @@ class TestControlField(unittest.TestCase):
             for module in (legacy, live):
                 cb = module.CByte()
                 res.append(_outcome(lambda: (cb.dec_cbyte(value), _ctl_state(cb))[1]))
+            if value in (0xAF, 0xBF):
+                # intended change (P4a): XID carries an information field (decoder kept nothing before)
+                res[0][0]['info'] = True
             self.assertEqual(res[0], res[1], hex(value))
 
     def test_encode_all_flags(self):
@@ -167,7 +181,8 @@ class TestFrames(unittest.TestCase):
             self.assertEqual(enc_a, enc_b, (i, args[:2]))
             if enc_a[0][0] == 'EXC':
                 continue
-            self.assertEqual(_decode(legacy, enc_a[0][0]), _decode(live, enc_b[0][0]), (i, args[:2]))
+            dec_b = _decode(live, enc_b[0][0])
+            self.assertEqual(_xid_intended(_decode(legacy, enc_a[0][0]), dec_b), dec_b, (i, args[:2]))
 
     def test_mutated_frames_decode(self):
         """ Valid frames with flipped bits and cut ends: reaches far more decoder paths than random bytes """
@@ -185,14 +200,16 @@ class TestFrames(unittest.TestCase):
             if rng.random() < 0.3:
                 raw = raw[:rng.randint(0, len(raw))]
             raw = bytes(raw)
-            self.assertEqual(_decode(legacy, raw), _decode(live, raw), raw.hex())
+            dec_b = _decode(live, raw)
+            self.assertEqual(_xid_intended(_decode(legacy, raw), dec_b), dec_b, raw.hex())
             done += 1
 
     def test_random_raw_bytes_decode(self):
         rng = random.Random(42)
         for _ in range(5000):
             raw = bytes(rng.randrange(256) for _ in range(rng.randint(0, 40)))
-            self.assertEqual(_decode(legacy, raw), _decode(live, raw), raw.hex())
+            dec_b = _decode(live, raw)
+            self.assertEqual(_xid_intended(_decode(legacy, raw), dec_b), dec_b, raw.hex())
 
     def test_via_calls_fm_str(self):
         for text in ('', 'MD1ABC', 'md1abc md2def-3', 'MD1ABC  MD2DEF\r\n', 'MD1ABCDEFG', 'MD1-X'):

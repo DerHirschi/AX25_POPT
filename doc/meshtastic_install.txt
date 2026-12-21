@@ -11,6 +11,11 @@ Wozu?
   dann beim Start eine Fehlerzeile mit dem passenden Befehl, und die
   Port-Einstellungen zeigen denselben Hinweis.
 
+  Ohne Paket geht es auch: In den Port-Einstellungen unter „Mesh-Gerät“
+  den Treiber „PoPT (eingebaut, Test)“ wählen. Das ist PoPTs eigener Code
+  für das Meshtastic-Gerät, er braucht nichts zu installieren. Er ist neu;
+  läuft er mit Ihrem Gerät nicht, zurück auf „Python-Paket meshtastic“.
+
 Rechtliches
   Meshtastic-Geräte im 868-MHz-Band (ISM) funken nicht als Amateurfunk.
   Den Ham-Modus des Geräts nur auf Amateurfunkfrequenzen und mit eigener

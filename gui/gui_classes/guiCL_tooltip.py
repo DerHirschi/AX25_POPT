@@ -1,0 +1,211 @@
+"""
+Shared tooltip and '?' help button (PRIO 40).
+
+* Tooltip(widget, text): help text after a short delay while the mouse rests on the widget, or while the
+  widget has the keyboard focus; Escape, a click or leaving hides it. text may be a function (read when the
+  tip opens). Theme colours (ttk field colour, 1 px edge), word wrap, never off screen (tooltip_model.tip_position).
+* HelpButton(master, text, title=''): small '?' button; a click (or Space/Return) opens a non-modal help
+  window with the longer text; Escape or the button closes it. Only one window per button.
+* attach_help(widget, reference, key, lang, help_parent=None): tooltip from a parameter reference
+  (tooltip_model.help_texts) and, with help_parent, a '?' button there for the long text;
+  attach_texts(widget, short, long_text, help_parent) with ready texts.
+All Tk calls run in the Tk thread (events and after()).
+"""
+import tkinter as tk
+from tkinter import ttk
+
+from gui.gui_classes.tooltip_model import tip_position, help_texts
+
+DELAY_MS = 600
+FOCUS_DELAY_MS = 900        # keyboard: a little longer, the user may only be passing through
+WRAP = 360
+
+
+def tip_colors(widget) -> tuple:
+    """ (text, background) of a tip from the ttk theme: the entry field colour sets the tip off from the
+    window in light and dark themes. """
+    style = ttk.Style(widget)
+    fg = style.lookup('TLabel', 'foreground') or style.lookup('.', 'foreground') or 'black'
+    bg = (style.lookup('TEntry', 'fieldbackground') or style.lookup('.', 'fieldbackground')
+          or style.lookup('.', 'background') or 'white')
+    return fg, bg
+
+
+class Tooltip:
+    DELAY = DELAY_MS
+
+    def __init__(self, widget, text, wraplength: int = WRAP, delay: int = None, focus: bool = True):
+        self._widget, self._text, self._wrap = widget, text, wraplength
+        self._delay = self.DELAY if delay is None else delay
+        self._after = None
+        self._tip = None
+        self._label = None
+        for seq, fnc in (('<Enter>', self._schedule), ('<Leave>', self._hide), ('<ButtonPress>', self._hide),
+                         ('<Escape>', self._hide), ('<Destroy>', self._on_destroy)):
+            widget.bind(seq, fnc, add='+')
+        if focus:
+            widget.bind('<FocusIn>', self._schedule_focus, add='+')
+            widget.bind('<FocusOut>', self._hide, add='+')
+
+    # ------------------------------------------------------------------ public
+    @property
+    def text(self) -> str:
+        text = self._text() if callable(self._text) else self._text
+        return str(text or '')
+
+    def set_text(self, text):
+        """ New help text; an open tip shows it at once. """
+        self._text = text
+        if self._label is not None:
+            try:
+                self._label.configure(text=self.text)
+            except tk.TclError:
+                pass
+
+    def is_shown(self) -> bool:
+        return self._tip is not None
+
+    def hide(self):
+        self._hide()
+
+    # ------------------------------------------------------------------ events
+    def _schedule(self, _event=None, delay=None):
+        self._cancel()
+        try:
+            self._after = self._widget.after(self._delay if delay is None else delay, self._show)
+        except tk.TclError:
+            self._after = None
+
+    def _schedule_focus(self, _event=None):
+        self._schedule(delay=max(self._delay, FOCUS_DELAY_MS))
+
+    def _cancel(self):
+        if self._after is not None:
+            try:
+                self._widget.after_cancel(self._after)
+            except tk.TclError:
+                pass
+            self._after = None
+
+    def _show(self):
+        self._after = None
+        text = self.text
+        if self._tip is not None or not text:
+            return
+        try:
+            if not self._widget.winfo_viewable():
+                return
+            tip = tk.Toplevel(self._widget)
+            tip.wm_overrideredirect(True)
+            tip.withdraw()
+            fg, bg = tip_colors(self._widget)
+            tip.configure(background=fg)                      # 1 px edge in the text colour (dark themes too)
+            self._label = tk.Label(tip, text=text, wraplength=self._wrap, justify=tk.LEFT, foreground=fg,
+                                   background=bg, font='TkDefaultFont', padx=6, pady=4)
+            self._label.pack(padx=1, pady=1)
+            tip.update_idletasks()
+            x, y = tip_position(self._widget.winfo_rootx(), self._widget.winfo_rooty(),
+                                self._widget.winfo_height(), tip.winfo_reqwidth(), tip.winfo_reqheight(),
+                                self._widget.winfo_screenwidth(), self._widget.winfo_screenheight())
+            tip.wm_geometry(f'+{x}+{y}')
+            tip.deiconify()
+            self._tip = tip
+        except tk.TclError:
+            self._tip = self._label = None
+
+    def _hide(self, _event=None):
+        self._cancel()
+        if self._tip is not None:
+            try:
+                self._tip.destroy()
+            except tk.TclError:
+                pass
+        self._tip = self._label = None
+
+    def _on_destroy(self, event=None):
+        if event is None or event.widget is self._widget:
+            self._hide()
+
+
+class HelpButton(ttk.Button):
+    """ '?' button with a longer help text in a small non-modal window. """
+
+    def __init__(self, master, text, title: str = '', tip: str = '', wraplength: int = 460, **kw):
+        kw.setdefault('width', 2)
+        super().__init__(master, text='?', command=self.toggle, **kw)
+        self._help, self._title, self._wrap = text, title, wraplength
+        self._win = None
+        self.tooltip = Tooltip(self, tip) if tip else None
+        self.bind('<Destroy>', lambda e: self.close() if e.widget is self else None, add='+')
+
+    @property
+    def help_text(self) -> str:
+        text = self._help() if callable(self._help) else self._help
+        return str(text or '')
+
+    def set_help(self, text, tip=None):
+        self._help = text
+        if tip is not None and self.tooltip is not None:
+            self.tooltip.set_text(tip)
+
+    def is_open(self) -> bool:
+        return self._win is not None
+
+    def toggle(self):
+        if self._win is not None:
+            self.close()
+        else:
+            self.open()
+
+    def open(self):
+        if self._win is not None or not self.help_text:
+            return
+        if self.tooltip is not None:
+            self.tooltip.hide()
+        win = tk.Toplevel(self)
+        win.title(self._title or '?')
+        win.transient(self.winfo_toplevel())
+        win.resizable(False, False)
+        frame = ttk.Frame(win, padding=10)
+        frame.pack(fill='both', expand=True)
+        ttk.Label(frame, text=self.help_text, wraplength=self._wrap, justify=tk.LEFT).pack(anchor='w')
+        close = ttk.Button(frame, text='OK', command=self.close)
+        close.pack(anchor='e', pady=(8, 0))
+        win.bind('<Escape>', lambda _e: self.close())
+        win.protocol('WM_DELETE_WINDOW', self.close)
+        win.update_idletasks()
+        x, y = tip_position(self.winfo_rootx(), self.winfo_rooty(), self.winfo_height(),
+                            win.winfo_reqwidth(), win.winfo_reqheight(),
+                            self.winfo_screenwidth(), self.winfo_screenheight())
+        win.wm_geometry(f'+{x}+{y}')
+        close.focus_set()
+        self._win = win
+
+    def close(self):
+        win, self._win = self._win, None
+        if win is not None:
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+
+
+def attach_help(widget, reference: dict, key: str, lang: str, help_parent=None, title: str = '', **grid):
+    """ Tooltip (short text) on widget from a parameter reference dict (tooltip_model.help_texts); with
+    help_parent also a '?' button there (gridded with **grid, else packed left) when a longer text exists.
+    -> (Tooltip|None, HelpButton|None) """
+    short, long_text = help_texts(reference, key, lang)
+    return attach_texts(widget, short, long_text, help_parent, title, **grid)
+
+
+def attach_texts(widget, short: str, long_text: str = '', help_parent=None, title: str = '', **grid):
+    """ Same with ready texts, e.g. from core/routing/param_doc.tooltip()/help() (DEV-NetRom, PRIO 40). """
+    tip = Tooltip(widget, short) if short else None
+    button = None
+    if help_parent is not None and long_text and long_text != short:
+        button = HelpButton(help_parent, long_text, title=title, tip=short)
+        if grid:
+            button.grid(**grid)
+        else:
+            button.pack(side='left', padx=(2, 0))
+    return tip, button
