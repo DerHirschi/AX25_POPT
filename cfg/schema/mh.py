@@ -25,4 +25,13 @@ ENTRIES = [
     P('mh_cfg.parm_alarm_ports', 'mh', ('Alarm-Ports', 'Alarm ports'),
       ('Ports, auf denen der DX-Alarm gilt.', 'Ports the DX alarm applies to.'),
       'list', item_type='port_id', remote=True, owner=_OWNER),
+    # read and written by ax25MHList get/set_alarm_cfg (values DEV-Statistik, STATISTIK>CONFIG-6)
+    P('mh_cfg.parm_alarm_auto_reset_min', 'mh', ('Alarm automatisch zurücksetzen', 'Reset alarm automatically'),
+      ('Minuten, nach denen der DX-Alarm von selbst zurückgesetzt wird, 0 = erst beim Zurücksetzen von Hand.',
+       'Minutes after which the DX alarm resets itself, 0 = only when reset by hand.'),
+      'int', range=(0, 1440), unit='min', remote=True, owner=_OWNER),
+    P('mh_cfg.parm_distance_direct_only', 'mh', ('Entfernungsalarm nur direkt', 'Distance alarm only direct'),
+      ('Entfernungsalarm nur für direkt gehörte Stationen, nicht über Digis.',
+       'Distance alarm only for stations heard directly, not via digis.'),
+      'bool', remote=True, owner=_OWNER),
 ]

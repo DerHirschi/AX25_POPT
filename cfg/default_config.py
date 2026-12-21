@@ -257,6 +257,8 @@ def getNew_MH_cfg():
         'parm_distance_alarm': 50,
         'parm_lastseen_alarm': 1,
         'parm_alarm_ports': [],
+        'parm_alarm_auto_reset_min': 10,    # 0 = until reset by hand (ax25MHList)
+        'parm_distance_direct_only': True,  # distance alarm only for stations heard directly
         # '_short_MH': deque([], maxlen=40),
     }
 

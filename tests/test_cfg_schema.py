@@ -114,6 +114,19 @@ class SchemaEntriesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             P('mh_cfg.x_password', 'mh', ('a', 'a'), None, 'str', secret=True, remote=True)
 
+    def test_mh_alarm_defaults_same_as_mh_list(self):
+        # STATISTIK>CONFIG-6: the MH list reads both keys with its own default; the config default
+        # and the schema must say the same (else a remote/allow list check sees a key it does not know)
+        from ax25.ax25_util.ax25MHList import MHList
+        from cfg.default_config import getNew_MH_cfg
+        defaults = getNew_MH_cfg()
+        for key in ('parm_alarm_auto_reset_min', 'parm_distance_direct_only'):
+            with self.subTest(key=key):
+                self.assertEqual(defaults[key], getattr(MHList, key))
+                entry = S.find('mh_cfg.' + key)
+                self.assertIsNotNone(entry)
+                self.assertTrue(entry['remote'])
+
     def test_digi_limits_same_as_port(self):
         from ax25.ax25_ports.ax25Port import DIGI_MAX_VIAS
         from cfg.default_config import getNew_digi_cfg
