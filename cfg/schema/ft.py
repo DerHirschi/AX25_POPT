@@ -1,0 +1,184 @@
+"""
+Schema of the file transfer settings (config key 'ft_cfg', cfg/ft_cfg.py, DEV-FileTransfer).
+ft_cfg is a local only section (KOORDINATION>CONFIG-32): no entry is remote.
+Only keys that cfg/ft_cfg.getNew_ft_cfg() has are described, so the file fits a tree with an
+older or newer ft_cfg.py. Ranges come from ft_cfg.RANGES; for a key it does not hold (older
+ft_cfg.py) the fallback below applies. tests/test_cfg_schema.py checks every key of the defaults
+is described and every range and choice against normalize_ft_cfg.
+Call lists hold calls without SSID: normalize_ft_cfg cuts an SSID off.
+"""
+from cfg import ft_cfg
+from cfg.schema import P
+
+_MAX_SIZE_KB = ft_cfg.MAX_SIZE_KB
+# only for an ft_cfg.py without RANGES (the limits inside normalize_ft_cfg of that version)
+_RANGES_FALLBACK = {
+    'rx_ask_timeout_s': (10, 600),
+    'history_max': (10, 5000),
+    'history_days': (1, 365),
+    'rx_max_size_kb': (0, _MAX_SIZE_KB),
+    'rx_min_free_mb': (0, ft_cfg.MAX_FREE_MB),
+    'rx_batch_max_files': (1, 1000),
+    'rx_batch_max_kb': (0, _MAX_SIZE_KB),
+    'rx_part_keep_days': (0, 3650),
+    'rx_part_max': (0, 10000),
+    'share_max_file_kb': (0, ft_cfg.SHARE_MAX_KB),
+    'share_gets_per_hour': (1, 1000),
+    'didadit_timeout_s': (0, 3600),
+    'yapp_timeout_s': (0, 3600),
+    'activity_timeout_s': (0, 86400),
+    'share_upload_max_file_kb': (1, _MAX_SIZE_KB),
+    'share_upload_call_kb': (1, _MAX_SIZE_KB),
+    'share_upload_total_kb': (1, _MAX_SIZE_KB),
+}
+_RANGES = dict(_RANGES_FALLBACK, **getattr(ft_cfg, 'RANGES', {}))
+_KEYS = frozenset(ft_cfg.getNew_ft_cfg())
+
+GROUPS = {
+    'ft.rx': ('Dateiempfang', 'File reception'),
+    'ft.proto': ('Übertragungsprotokolle', 'Transfer protocols'),
+    'ft.share': ('Dateibereich', 'File area'),
+}
+
+_OWNER = 'DEV-FileTransfer'
+
+_POLICY = {
+    'always': ('immer annehmen', 'always accept'),
+    'ask': ('nachfragen', 'ask'),
+    'known': ('nur bekannte Rufzeichen', 'known calls only'),
+    'never': ('nie annehmen', 'never accept'),
+}
+
+_ALL = [
+    # == Reception
+    P('ft_cfg.rx_enabled', 'ft.rx', ('Dateiübertragungen erkennen', 'Detect file transfers'),
+      ('Eingehende Übertragungen (#BIN#, YAPP) erkennen. Aus: die Daten bleiben normaler QSO-Text.',
+       'Detect incoming transfers (#BIN#, YAPP). Off: the data stays normal QSO text.'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.rx_policy', 'ft.rx', ('Annehmen', 'Accept'),
+      ('Wann eine angekündigte Datei angenommen wird.', 'When an announced file is accepted.'),
+      'choice', choices=tuple((key, _POLICY[key]) for key in ('always', 'ask', 'known', 'never')),
+      owner=_OWNER),
+    P('ft_cfg.rx_policy_headless', 'ft.rx', ('Annehmen ohne Rückfrage', 'Accept without asking'),
+      ('Gilt bei „nachfragen“, wenn niemand gefragt werden kann (ohne GUI).',
+       'Applies to “ask” when nobody can be asked (without GUI).'),
+      'choice', choices=tuple((key, _POLICY[key]) for key in ('always', 'known', 'never')), owner=_OWNER),
+    P('ft_cfg.rx_ask_timeout_s', 'ft.rx', ('Zeit zum Antworten', 'Time to answer'),
+      ('Bei „nachfragen“: so lange wartet die Rückfrage, dann gilt „Annehmen ohne Rückfrage“.',
+       'With “ask”: the question waits this long, then “Accept without asking” applies.'),
+      'int', range=_RANGES['rx_ask_timeout_s'], unit='s', owner=_OWNER),
+    P('ft_cfg.history_max', 'ft.rx', ('Verlauf: Einträge', 'History: entries'),
+      ('So viele Übertragungen bleiben im Verlauf.', 'This many transfers stay in the history.'),
+      'int', range=_RANGES['history_max'], owner=_OWNER),
+    P('ft_cfg.history_days', 'ft.rx', ('Verlauf: Tage', 'History: days'),
+      ('Ältere Einträge des Verlaufs werden gelöscht.', 'Older history entries are removed.'),
+      'int', range=_RANGES['history_days'], unit='d', owner=_OWNER),
+    P('ft_cfg.rx_allow_calls', 'ft.rx', ('Bekannte Rufzeichen', 'Known calls'),
+      ('Rufzeichen ohne SSID, die „nur bekannte“ annimmt. Geprüft wird das L2-Rufzeichen; über einen '
+       'Knoten ist die Gegenstelle unbekannt. Ein Filter, keine Anmeldung.',
+       'Calls without SSID accepted by “known calls only”. The L2 call is checked; via a node the peer '
+       'is unknown. A filter, no authentication.'),
+      'list', item_type='call', max_len=ft_cfg.MAX_CALLS, owner=_OWNER),
+    P('ft_cfg.rx_deny_calls', 'ft.rx', ('Gesperrte Rufzeichen', 'Blocked calls'),
+      ('Von diesen Rufzeichen (ohne SSID) wird nie eine Datei angenommen, vor jeder anderen Regel.',
+       'Files from these calls (without SSID) are never accepted, before every other rule.'),
+      'list', item_type='call', max_len=ft_cfg.MAX_CALLS, owner=_OWNER),
+    P('ft_cfg.rx_max_size_kb', 'ft.rx', ('Größte Datei', 'Largest file'),
+      ('Größte angekündigte oder empfangene Datei, 0 = ohne Grenze.',
+       'Largest announced or received file, 0 = no limit.'),
+      'int', range=_RANGES['rx_max_size_kb'], unit='KiB', owner=_OWNER),
+    P('ft_cfg.rx_min_free_mb', 'ft.rx', ('Freier Platz', 'Free space'),
+      ('Ablehnen bzw. abbrechen, wenn weniger frei bliebe. Mindestens 10 MB bleiben immer frei.',
+       'Reject or stop when less would stay free. At least 10 MB always stay free.'),
+      'int', range=_RANGES['rx_min_free_mb'], unit='MB', owner=_OWNER),
+    P('ft_cfg.rx_batch_max_files', 'ft.rx', ('Dateien je Sitzung', 'Files per session'),
+      ('Höchstzahl Dateien in einer Übertragung (YAPP sendet mehrere nacheinander).',
+       'Maximum number of files in one transfer (YAPP sends several in a row).'),
+      'int', range=_RANGES['rx_batch_max_files'], owner=_OWNER),
+    P('ft_cfg.rx_batch_max_kb', 'ft.rx', ('Menge je Sitzung', 'Amount per session'),
+      ('Höchstmenge einer Übertragung, 0 = nur die Grenze je Datei.',
+       'Maximum amount of one transfer, 0 = only the limit per file.'),
+      'int', range=_RANGES['rx_batch_max_kb'], unit='KiB', owner=_OWNER),
+    P('ft_cfg.rx_part_keep_days', 'ft.rx', ('Abgebrochene Dateien aufheben', 'Keep aborted files'),
+      ('Teildateien abgebrochener Übertragungen werden nach so vielen Tagen gelöscht, 0 = behalten.',
+       'Partial files of aborted transfers are removed after this many days, 0 = keep.'),
+      'int', range=_RANGES['rx_part_keep_days'], unit='d', owner=_OWNER),
+    P('ft_cfg.rx_part_max', 'ft.rx', ('Höchstens Teildateien', 'Partial files at most'),
+      ('So viele Teildateien bleiben höchstens, die ältesten gehen zuerst. 0 = ohne Grenze.',
+       'At most this many partial files are kept, the oldest go first. 0 = no limit.'),
+      'int', range=_RANGES['rx_part_max'], owner=_OWNER),
+    P('ft_cfg.rx_resume', 'ft.rx', ('Abgebrochene fortsetzen', 'Resume aborted transfers'),
+      ('Eine abgebrochene Übertragung dort fortsetzen, wo sie stehen blieb (gleiche Station, Name, '
+       'Größe, Datum und Prüfsumme).',
+       'Continue an aborted transfer where it stopped (same station, name, size, date and checksum).'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.rx_dir', 'ft.rx', ('Zielordner', 'Target folder'),
+      ('Ordner für empfangene Dateien. Leer = ft_downloads im PoPT-Ordner. Wird nicht exportiert.',
+       'Folder for received files. Empty = ft_downloads in the PoPT folder. Not exported.'),
+      'path', owner=_OWNER),
+    P('ft_cfg.activity_timeout_s', 'ft.rx', ('Zeitlimit ohne Fortschritt', 'Timeout without progress'),
+      ('Eine Übertragung ohne jeden Fortschritt wird nach dieser Zeit abgebrochen, 0 = nie. '
+       'Eine pausierte Übertragung läuft nicht ab.',
+       'A transfer without any progress is aborted after this time, 0 = never. '
+       'A paused transfer does not time out.'),
+      'int', range=_RANGES['activity_timeout_s'], unit='s', owner=_OWNER),
+    # == Protocols
+    P('ft_cfg.bin_tx_ok_line', 'ft.proto', ('#BIN#: Abschlusszeile', '#BIN#: closing line'),
+      ('Beim Senden am Ende „BIN-TX OK“ schicken. Automatisch: nicht an BBS oder Knoten.',
+       'Send “BIN-TX OK” at the end when sending. Automatic: not to BBS or nodes.'),
+      'choice', choices=(('auto', ('automatisch', 'automatic')), ('on', ('ein', 'on')),
+                         ('off', ('aus', 'off'))), owner=_OWNER),
+    P('ft_cfg.yappc', 'ft.proto', ('YAPP: YappC', 'YAPP: YappC'),
+      ('Als Empfänger YappC anbieten (Prüfsumme je Datenpaket).',
+       'Offer YappC as receiver (checksum per data packet).'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.yapp_timeout_s', 'ft.proto', ('YAPP: Zeitlimit', 'YAPP: timeout'),
+      ('Ohne Antwort so lange in einem Wartezustand: Abbruch, 0 = nie.',
+       'No answer for this long while waiting: cancel, 0 = never.'),
+      'int', range=_RANGES['yapp_timeout_s'], unit='s', owner=_OWNER),
+    P('ft_cfg.didadit_timeout_s', 'ft.proto', ('DIDADIT: Zeitlimit', 'DIDADIT: timeout'),
+      ('Ohne Antwort so lange: den erwarteten Block neu anfordern (5-mal), dann Abbruch. 0 = nie.',
+       'No answer for this long: ask for the awaited block again (5 times), then abort. 0 = never.'),
+      'int', range=_RANGES['didadit_timeout_s'], unit='s', owner=_OWNER),
+    P('ft_cfg.didadit_compress', 'ft.proto', ('DIDADIT: komprimieren', 'DIDADIT: compress'),
+      ('gzip anbieten bzw. annehmen. Gespeichert wird immer die Originaldatei.',
+       'Offer or take gzip. The original file is always stored.'),
+      'bool', owner=_OWNER),
+    # == File area (CLI 'FS')
+    P('ft_cfg.share_enabled', 'ft.share', ('Dateibereich freigeben', 'Share the file area'),
+      ('Verbundene Stationen dürfen Dateien aus data/ft_share auflisten und abholen (nur lesen).',
+       'Connected stations may list and fetch files of data/ft_share (read only).'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.share_max_file_kb', 'ft.share', ('Größte Datei', 'Largest file'),
+      ('Größte Datei, die der Bereich sendet. 0 = der Höchstwert, nie unbegrenzt.',
+       'Largest file the area sends. 0 = the highest value, never unlimited.'),
+      'int', range=_RANGES['share_max_file_kb'], unit='KiB', owner=_OWNER),
+    P('ft_cfg.share_gets_per_hour', 'ft.share', ('Abrufe je Stunde', 'Fetches per hour'),
+      ('So viele Dateien darf eine Station je Stunde abholen.',
+       'This many files one station may fetch per hour.'),
+      'int', range=_RANGES['share_gets_per_hour'], owner=_OWNER),
+    P('ft_cfg.share_yapp_ri', 'ft.share', ('YAPP-Server (RI)', 'YAPP server (RI)'),
+      ('Stationen, die den Dateibereich nutzen dürfen, holen eine Datei per YAPP RI über ihren Pfad. '
+       'Es gelten dieselben Grenzen wie bei FS YGET.',
+       'Stations that may use the file area fetch a file by its path with YAPP RI. '
+       'The same limits as for FS YGET apply.'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.share_upload_enabled', 'ft.share', ('Hochladen erlauben', 'Allow uploads'),
+      ('Hochladen in den Dateibereich nur nach dem SYS-Login. Die Dateien landen in der Quarantäne, '
+       'bis der Sysop sie freigibt (FS RELEASE).',
+       'Uploads to the file area only after the SYS login. Files wait in quarantine until the sysop '
+       'releases them (FS RELEASE).'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.share_upload_max_file_kb', 'ft.share', ('Hochladen: größte Datei', 'Upload: largest file'),
+      ('Größte Datei, die hochgeladen werden darf.', 'Largest file that may be uploaded.'),
+      'int', range=_RANGES['share_upload_max_file_kb'], unit='KiB', owner=_OWNER),
+    P('ft_cfg.share_upload_call_kb', 'ft.share', ('Hochladen: je Rufzeichen', 'Upload: per call'),
+      ('Höchstmenge der Quarantäne je Rufzeichen.', 'Maximum amount in quarantine per call.'),
+      'int', range=_RANGES['share_upload_call_kb'], unit='KiB', owner=_OWNER),
+    P('ft_cfg.share_upload_total_kb', 'ft.share', ('Hochladen: Quarantäne gesamt', 'Upload: whole quarantine'),
+      ('Höchstmenge der ganzen Quarantäne.', 'Maximum amount of the whole quarantine.'),
+      'int', range=_RANGES['share_upload_total_kb'], unit='KiB', owner=_OWNER),
+]
+
+# only the keys this ft_cfg.py has (older or newer file transfer code in the same tree)
+ENTRIES = [entry for entry in _ALL if entry['path'].split('.', 1)[1] in _KEYS]

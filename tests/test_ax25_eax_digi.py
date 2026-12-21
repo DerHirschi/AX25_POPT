@@ -9,6 +9,7 @@ from unittest import mock
 
 import cli  # noqa: F401  (import order: circular imports in PoPT)
 from ax25.ax25_l3 import ax25Digi
+from ax25.ax25_l3.eax_config import eax_peers_clear
 from ax25.ax25_ports import ax25Port
 from tests.test_ax25_l2_two_station_sim import Sim, SimConn
 
@@ -80,6 +81,10 @@ class TestDigiConnectionSabme(unittest.TestCase):
 
 class TestEaxRequest(unittest.TestCase):
     """ onward link of a digi: eax_request makes 'accept' call like 'try' (fallback to SABM) """
+
+    def setUp(self):
+        eax_peers_clear()
+        self.addCleanup(eax_peers_clear)          # a fallback records MD2BBB as 2.0 station
 
     def _conn(self, mode='accept', request=True):
         conn = SimConn('MD1AAA', 'MD2BBB', incoming=False)

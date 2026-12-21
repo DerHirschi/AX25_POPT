@@ -13,6 +13,7 @@ from sql_db.db_bbs_read import BbsReadDBMixin
 from sql_db.db_conn_hist import ConnHistDBMixin
 from sql_db.db_index_build import IndexBuildMixin
 from sql_db.db_maint import sqlite_db_file
+from sql_db.db_statistic import SCHEMA_TABLES, StatisticDBMixin, stat_tables
 from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
 from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, SQL_BBS_TABLES, \
     SQLITE_BBS_TABLES, USERDB_TABLES, SQLITE_USERDB_TABLES, APRS_TABLES, SQLITE_APRS_TABLES, PORT_STATISTIK_TAB, \
@@ -49,7 +50,7 @@ def db_settings() -> dict:
     }
 
 
-class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin, AprsWxDBMixin, IndexBuildMixin):
+class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin, AprsWxDBMixin, StatisticDBMixin, IndexBuildMixin):
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
@@ -151,6 +152,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin, AprsWxDBMixin, Index
                         'conn_hist': SQLITE_CONN_HIST_TABLES,
                         # 'mh': SQLITE_MH_TABLES,
                     }.get(tables, {})
+                # S2b: hour/day/run-time/station tables with the port statistics; popt_schema with any group
+                tables = dict(tables, **(stat_tables(self.MYSQL) if group == 'port_stat' else {}), **SCHEMA_TABLES)
                 for tab in tables.keys():
                     if tab not in ret:
                         logger.warning(self._logTag + f"Table {tab} not exists !! Creating new Table.")

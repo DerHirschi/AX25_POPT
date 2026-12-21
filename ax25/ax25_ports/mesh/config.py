@@ -36,6 +36,10 @@ PORTNUM_NAMES = {
     'PRIVATE_APP': PORTNUM_PRIVATE,
 }
 AX25_PORTNUM = {'private': PORTNUM_PRIVATE, 'text': PORTNUM_TEXT}
+DRIVER_LIBRARY = 'library'       # optional python package 'meshtastic' (GPL-3.0, not bundled)
+DRIVER_BUILTIN = 'builtin'       # PoPT's own client API code (mesh/meshtastic_stream.py, no extra package)
+DRIVERS = (DRIVER_LIBRARY, DRIVER_BUILTIN)
+DRIVER_DEFAULT = DRIVER_LIBRARY  # MS3a: selectable; MS3b makes 'builtin' the default after the device tests
 
 BROADCAST_ID = '^all'           # destinationId of a channel broadcast in the library
 BROADCAST_NUM = 0xFFFFFFFF
@@ -87,6 +91,7 @@ def getNew_mesh_cfg() -> dict:
         conn=CONN_TCP,
         mode=MODE_UI,
         ax25_portnum='private',         # 'private' (PRIVATE_APP) or 'text' (TEXT_MESSAGE_APP with envelope)
+        driver=DRIVER_DEFAULT,          # Meshtastic: 'library' or 'builtin' (MeshCore always uses its own code)
         show_monitor=True,              # AX.25 frames of this port in the monitor
         bridge_console=False,           # text bridge to the local console (off by default)
         bridge_converse=False,          # text bridge to a converse channel (off by default)
@@ -119,6 +124,8 @@ def normalize_mesh_cfg(cfg) -> dict:
     result['mode'] = mode if mode in MODES else MODE_UI
     portnum = str(cfg.get('ax25_portnum', 'private') or '').lower()
     result['ax25_portnum'] = portnum if portnum in AX25_PORTNUM else 'private'
+    driver = str(cfg.get('driver', DRIVER_DEFAULT) or '').lower()
+    result['driver'] = driver if driver in DRIVERS else DRIVER_DEFAULT
     for key in ('show_monitor', 'bridge_console', 'bridge_converse'):
         result[key] = bool(cfg.get(key, result[key]))
     result['bridge_nodes'] = _norm_nodes(cfg.get('bridge_nodes', {}))

@@ -48,7 +48,17 @@ SEEN_MAX = 4096
 ECHO_MAX = 1024
 TX_GUARD_S = 0.15       # after the estimated end of a TX before another member may key (default)
 TX_GUARD_MS_MAX = 2000  # cfg 'tx_guard_ms': the airtime is an estimate (TNC TXD/tail, no persistence/slottime)
+# number settings of a group (min, max): normalize_group_cfg and the config schema (cfg/schema/ax25.py)
+GROUP_LIMITS = dict(
+    dedup_ms=(DEDUP_MS_MIN, DEDUP_MS_MAX),
+    echo_ms=(DEDUP_MS_MIN, 60000),         # never below dedup_ms (normalize_group_cfg)
+    hold_idle_s=(0, 3600),
+    tx_guard_ms=(0, TX_GUARD_MS_MAX),
+    best_window_min=(1, 1440),
+)
 HELD_KEEP_S = 600       # choose_tx entries of stations without TX are dropped after this
+HISTORY_H = 48          # hours of member counters kept for the statistics window (D3 'when')
+HISTORY_KEYS = ('rx', 'first', 'dup', 'only_here')
 HELD_DEAF_S = 30.0      # a link stays on its member while busy - unless that member has not heard the station
 #                         this long and another member able to send has (TNC died silently, simulation S5)
 HAND_BACK_CHECK_S = 5.0 # stand-in primary: how often it checks whether it can hand back (no links left)
@@ -195,11 +205,10 @@ def normalize_group_cfg(cfg: dict) -> dict:
         new['tx_mode'] = 'primary'
     new['tx_fixed'] = _int(new['tx_fixed'], -1)
     new['station_tx'] = {str(k): _int(v, -1) for k, v in dict(new.get('station_tx') or {}).items()}
-    new['dedup_ms'] = min(max(_int(new['dedup_ms'], DEDUP_MS_DEFAULT), DEDUP_MS_MIN), DEDUP_MS_MAX)
-    new['echo_ms'] = max(_int(new['echo_ms'], ECHO_MS_DEFAULT), new['dedup_ms'])
-    new['hold_idle_s'] = max(_int(new['hold_idle_s'], 10), 0)
-    new['tx_guard_ms'] = min(max(_int(new['tx_guard_ms'], int(TX_GUARD_S * 1000)), 0), TX_GUARD_MS_MAX)
-    new['best_window_min'] = max(_int(new['best_window_min'], 15), 1)
+    dflt = default_group_cfg()
+    for key, (low, high) in GROUP_LIMITS.items():
+        new[key] = min(max(_int(new[key], dflt[key]), low), high)
+    new['echo_ms'] = max(new['echo_ms'], new['dedup_ms'])
     new['dist_km'] = {p: [lo, hi] for p, (lo, hi) in _dist_bands(new.get('dist_km')).items() if p in members}
     if new['distance_fallback'] not in DISTANCE_FALLBACK_MODES:
         new['distance_fallback'] = 'last_rx'
@@ -384,10 +393,12 @@ def estimate_airtime(nbytes: int, baud: int, txd_ms: float = 0.0, tail_ms: float
 
 
 class PortGroup:
-    def __init__(self, cfg: dict, clock=time.monotonic, distance_fn=None):
+    def __init__(self, cfg: dict, clock=time.monotonic, distance_fn=None, wall_clock=time.time):
         # monotonic: a wall clock step back (NTP) would push _air_until far into the future
-        # and lock the whole group (review AX25-18)
+        # and lock the whole group (review AX25-18). The wall clock only names the history hours.
         self.cfg = normalize_group_cfg(cfg)
+        self._wall = wall_clock
+        self._history = deque(maxlen=HISTORY_H)     # [hour (epoch // 3600), {port: {rx, first, dup, only_here}}]
         self.primary = self.cfg['primary']
         self.members = list(self.cfg['members'])
         self.rx_only = set(self.cfg['rx_only'])
@@ -526,9 +537,29 @@ class PortGroup:
             # member left the group (or counters reset) while the frame was in the window (R17 nit)
             return
         cnt['only_here'] += 1
+        self._hist(port_id, 'only_here')
         st = self._stations.get(call)
         if st is not None:
             st['only_here'][port_id] = st['only_here'].get(port_id, 0) + 1
+
+    def _hist(self, port_id: int, key: str):
+        """ count key for port_id in the current wall clock hour (lock held) """
+        hour = int(self._wall() // 3600)
+        if not self._history or self._history[-1][0] != hour:
+            self._history.append([hour, {}])
+        ports = self._history[-1][1]
+        cnt = ports.get(port_id)
+        if cnt is None:
+            cnt = ports[port_id] = dict.fromkeys(HISTORY_KEYS, 0)
+        cnt[key] += 1
+
+    def history(self) -> list:
+        """ Member counters per hour, oldest first, at most HISTORY_H hours (hours without frames are
+        missing): [dict(hour_ts=start of the hour as epoch seconds, ports={port: {rx, first, dup, only_here}})].
+        Kept over reset_counters, gone with a restart or a new group (§2.6, D3 statistics window). """
+        with self._lock:
+            return [dict(hour_ts=hour * 3600, ports={p: dict(c) for p, c in ports.items()})
+                    for hour, ports in self._history]
 
     @staticmethod
     def _new_station(now):
@@ -593,6 +624,7 @@ class PortGroup:
             self._prune_stations(now)
             cnt = self.counters[port_id]
             cnt['rx'] += 1
+            self._hist(port_id, 'rx')
             if raw in self._echo:
                 cnt['echo'] += 1
                 self._timing_rx(port_id, now, raw, RX_ECHO, self._echo[raw])
@@ -602,6 +634,7 @@ class PortGroup:
             if ent is not None and port_id not in ent[1]:
                 ent[1].add(port_id)
                 cnt['dup'] += 1
+                self._hist(port_id, 'dup')
                 self._timing_rx(port_id, now, raw, RX_COPY, ent[0])
                 self._station_rx(call, port_id, now, first=False)
                 if not ent[2] and self.can_tx(port_id):
@@ -619,6 +652,7 @@ class PortGroup:
                 old_raw, (_t, ports, _c) = self._seen.popitem(last=False)
                 self._seen_done(old_raw, ports)
             cnt['first'] += 1
+            self._hist(port_id, 'first')
             self._timing_rx(port_id, now, raw, RX_NEW)
             self._station_rx(call, port_id, now, first=True)
             if self.can_tx(port_id):
@@ -983,7 +1017,9 @@ class PortGroup:
                 if not self.can_tx(tx_port):
                     tx_port, reason = self.primary, 'primary'
                 dist = self._dist_cache.get(call)
+                now = self._clock()
                 rows.append(dict(call=call, ports=dict(st['ports']), first=dict(st['first']),
+                                 last_s={p: max(now - t, 0.0) for p, t in st.get('heard_t', {}).items()},
                                  only_here=dict(st['only_here']), first_port=st['first_port'],
                                  last_port=st['last_port'], tx_port=tx_port, tx_reason=reason,
                                  dist_km=dist[0] if dist is not None else None,
