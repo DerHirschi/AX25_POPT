@@ -20,6 +20,7 @@ facade on the PoPT database (DEV-DB queries; missing queries -> mailbox routes a
 Thread model: the listeners run their own threads (server.py). start/stop/apply are called from
 the core or the GUI; a lock keeps them apart.
 """
+import ipaddress
 import threading
 
 from cfg.logger_config import logger
@@ -45,6 +46,13 @@ def _config_web_cfg() -> dict:
         logger.error(f'Web: config section web not readable: {ex}')
         return {}
     return cfg if isinstance(cfg, dict) else {}
+
+
+def _is_loopback(host) -> bool:
+    try:
+        return ipaddress.ip_address(str(host).split('%', 1)[0]).is_loopback
+    except ValueError:
+        return False
 
 
 def _area_cfg(cfg: dict, area: str) -> dict:
@@ -192,16 +200,21 @@ class WebService:
             return dict(self.problems)
 
     def status(self) -> dict:
-        """ For the GUI and the sysop: per area running, address, sessions, problem. """
+        """ For the GUI and the sysop: per area running, address, sessions, problem; for the system schema
+        (GUI>WEB-3 W1) also tls (encrypted listener) and loopback (reachable from this computer only) -
+        both False while the area does not run. """
         with self._lock:
             ret = {}
             for area in AREAS:
                 listener = self.listeners.get(area)
+                address = list(listener.address) if listener is not None and listener.address else None
                 ret[area] = {
                     'running': listener is not None,
-                    'address': list(listener.address) if listener is not None and listener.address else None,
+                    'address': address,
                     'sessions': len(listener.sessions) if listener is not None else 0,
                     'problem': self.problems.get(area, 'off'),
+                    'tls': listener is not None and getattr(listener, 'ssl_ctx', None) is not None,
+                    'loopback': address is not None and _is_loopback(address[0]),
                 }
             return ret
 
