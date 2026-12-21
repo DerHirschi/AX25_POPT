@@ -363,6 +363,86 @@ class ImportDamaTest(TmpDataDirMixin, unittest.TestCase):
             self.assertEqual((got.get('parm_dama_master'), got.get('parm_dama_slave_mode')), (False, 'off'), mode)
 
 
+class RoutingImportRulesTest(unittest.TestCase):
+    """ KOORDINATION>CONFIG-50, rules NETROM>CONFIG-5: a foreign file never makes the node send or
+    connect by itself and never lifts a protection the station has """
+
+    @staticmethod
+    def link(call, port_id=0, **kw):
+        link = dict(call=call, alias='', typ='N', port_id=port_id, digis=[], hidden=False, enabled=True,
+                    axip_ip='', axip_port=0, constatus=True, no_export_via=[], no_transit_with=[],
+                    export_self_only=False, transit_self_only=False)
+        link.update(kw)
+        return link
+
+    def test_links(self):
+        old = {'links': [self.link('MD2NOD'), self.link('MD3NOD', enabled=False),
+                         self.link('MD4NOD', axip_ip='192.0.2.1', axip_port=10093),
+                         self.link('MD5NOD', port_id=1, export_self_only=True, hidden=True, constatus=True,
+                                   no_export_via=['MD9TST'])]}
+        new = {'links': [self.link('MD2NOD-0'),                                  # same link: stays on
+                         self.link('MD3NOD'),                                    # off locally: off
+                         self.link('MD4NOD', axip_ip='192.0.2.2', axip_port=10093),   # endpoint changed
+                         self.link('MD6NEW'),                                    # new: off
+                         self.link('MD5NOD', port_id=2, constatus=False, no_export_via=['MD8TST']),
+                         self.link('MD2NOD', port_id=0, typ='I')]}               # type changed: off
+        _routing = T._routing_import_rules
+        _routing(old, new)
+        self.assertEqual([l['enabled'] for l in new['links']], [True, False, False, False, False, False])
+        md5 = new['links'][4]
+        # protections per call, on any local link: stay; lock lists joined
+        self.assertEqual((md5['export_self_only'], md5['hidden'], md5['constatus'], md5['transit_self_only']),
+                         (True, True, True, False))
+        self.assertEqual(sorted(md5['no_export_via']), ['MD8TST', 'MD9TST'])
+        # NETROM>CONFIG-6: a protection counts by its truth value; constatus missing locally = True
+        legacy = {k: v for k, v in self.link('MD7NOD', hidden=1).items() if k != 'constatus'}
+        new = {'links': [self.link('MD7NOD', constatus=False, hidden=False)]}
+        _routing({'links': [legacy]}, new)
+        self.assertEqual((new['links'][0]['constatus'], new['links'][0]['hidden']), (True, True))
+        # the file may set a protection and switch a link off
+        new = {'links': [self.link('MD2NOD', enabled=False, transit_self_only=True)]}
+        _routing(old, new)
+        self.assertEqual((new['links'][0]['enabled'], new['links'][0]['transit_self_only']), (False, True))
+
+    def test_switches_lists_and_autorouting(self):
+        old = {'enabled': False, 'local': [{'call': 'MD1ABC', 'hidden': True}],
+               'check': {'on_demand': True, 'cyclic': False, 'effect': False, 'blocked': [['MD7X', 'MD2NOD']]},
+               'ip': {'kernel': {'enabled': False}, 'no_ip_links': ['MD2NOD']},
+               'bridge': {'net': {'test': False, 'net': True}},
+               'auto': {'unknown': False, 'lock_export': True, 'lock_transit': False, 'max_links': 10,
+                        'max_km': 0, 'ports': {0: 1, 1: 2}}}
+        new = {'enabled': True, 'local': [{'call': 'MD1ABC', 'hidden': False}, {'call': 'MD1NEW', 'hidden': False}],
+               'check': {'on_demand': True, 'cyclic': True, 'effect': True, 'blocked': [['MD8X', 'MD3NOD']]},
+               'ip': {'kernel': {'enabled': True, 'dev': 'popt9'}, 'no_ip_links': []},
+               'bridge': {'net': {'test': True, 'net': True}, 'test': {'net': True}},
+               'auto': {'unknown': True, 'lock_export': False, 'lock_transit': True, 'max_links': 50,
+                        'max_km': 300, 'ports': {'0': 4, '1': 0, '2': 3, '3': 0}}}
+        T._routing_import_rules(old, new)
+        self.assertFalse(new['enabled'])
+        self.assertEqual([item['hidden'] for item in new['local']], [True, False])
+        self.assertEqual((new['check']['on_demand'], new['check']['cyclic'], new['check']['effect']),
+                         (True, False, False))
+        self.assertEqual(new['check']['blocked'], [['MD8X', 'MD3NOD'], ['MD7X', 'MD2NOD']])
+        self.assertEqual(new['ip']['kernel'], {'enabled': False, 'dev': 'popt9'})
+        self.assertEqual(new['ip']['no_ip_links'], ['MD2NOD'])
+        # bridges: closed locally stays closed; missing locally: the default (open) applies
+        self.assertEqual(new['bridge'], {'net': {'test': False, 'net': True}, 'test': {'net': True}})
+        auto = new['auto']
+        self.assertEqual((auto['unknown'], auto['lock_export'], auto['lock_transit'], auto['max_links'],
+                          auto['max_km']), (False, True, True, 10, 300))
+        # per port: the file may switch off, not on or to another mode (str keys from JSON)
+        self.assertEqual(auto['ports'], {'0': 1, '1': 0, '3': 0})
+        # max_km: 0 = no limit, the lower limit wins; both 0 stays 0
+        for local, file, result in ((100, 0, 100), (0, 0, 0), (100, 50, 50)):
+            new = {'auto': {'max_km': file}}
+            T._routing_import_rules({'auto': {'max_km': local}}, new)
+            self.assertEqual(new['auto']['max_km'], result)
+        # no local routing, keys missing: nothing breaks, nothing switches on
+        new = {'enabled': True, 'links': [self.link('MD2NOD')], 'check': {'cyclic': True}}
+        T._routing_import_rules(None, new)
+        self.assertEqual((new['enabled'], new['links'][0]['enabled'], new['check']['cyclic']), (False, False, False))
+
+
 class LocalFieldsTest(unittest.TestCase):
     """ pipe finding M10: files, devices, programs and network endpoints never come from the file """
 
@@ -525,6 +605,9 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(sorted(result['kept_local']), ['aprs_ais.ais_host', 'mcast_cfg.mcast_axip_list'])
         for key, field, name in (('aprs_ais', 'ais_host', 'aprs'), ('mcast_cfg', 'mcast_axip_list', 'mcast')):
             self.src_sections[name][key][field] = expected[name][key][field]
+        # node links come switched off into an installation where they were not on (CONFIG-50)
+        for link in self.src_sections['routing']['routing']['links']:
+            link['enabled'] = False
         for name in T.SECTIONS:
             self.assertEqual(T._read_section(self.dst, name), self.src_sections[name], name)
         # and the same after a restart from the files
@@ -702,6 +785,32 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual((pipe['pipe_be_address'], pipe['pipe_parm_backend']),
                                  (('127.0.0.1', 10095), 'tcp-server'))
                 self.dst.del_pipe_CFG('0-MD1ABC')
+        os.chdir(self._tmp.name)
+
+    def test_import_never_switches_routing_on(self):
+        # KOORDINATION>CONFIG-50: a foreign file must not start the node or open node links
+        os.chdir(self._tmp.name)
+        routing = self.src.get_routing_cfg()
+        routing['enabled'] = True
+        routing['links'] = [RoutingImportRulesTest.link('MD4NOD', axip_ip='203.0.113.10', axip_port=10093),
+                            RoutingImportRulesTest.link('MD5NOD')]
+        routing['auto']['ports'] = {0: 2}
+        self.src.set_routing_cfg(routing)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src, sections=['routing'])))
+        os.chdir(self._dst_tmp.name)
+        for mode in T.MODES:
+            with self.subTest(mode):
+                routing = self.dst.get_routing_cfg()
+                routing['enabled'] = False
+                routing['links'] = [RoutingImportRulesTest.link('MD5NOD')]
+                routing['auto']['ports'] = {}
+                self.dst.set_routing_cfg(routing)
+                T.apply_import(self.dst, doc, modes={'routing': mode}, sections=['routing'], backup=False)
+                routing = self.dst.get_routing_cfg()
+                self.assertFalse(routing['enabled'])
+                self.assertEqual({l['call']: l['enabled'] for l in routing['links']}, {'MD4NOD': False, 'MD5NOD': True})
+                self.assertEqual(routing['links'][0]['axip_ip'], '203.0.113.10')     # the link itself comes
+                self.assertEqual({str(k): v for k, v in routing['auto']['ports'].items() if v}, {})
         os.chdir(self._tmp.name)
 
     def test_import_never_switches_host_links_on(self):

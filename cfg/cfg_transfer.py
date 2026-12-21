@@ -578,6 +578,141 @@ def _converse_links_never_switched_on(old, new):
             link['enabled'] = link.get('enabled') is True and tuple(repr(link.get(k)) for k in _LINK_ID) in local_on
 
 
+
+# Routing import (KOORDINATION>CONFIG-50, rules by DEV-NetRom NETROM>CONFIG-5). A foreign file never
+# makes the node send or connect by itself and never lifts a protection the station has:
+# - 'on' switches (node, NRR checks, automatic locks, kernel TUN, bridges, unknown stations for
+#   autorouting) stay on only if they were on locally: file AND local;
+# - protections (export/transit only the neighbour, hidden, on-demand link, auto locks) stay set:
+#   file OR local, per call (a call may have links on several ports: on at any of them counts);
+# - lock lists (no_export_via, no_transit_with, check.blocked, ip.no_ip_links) are joined;
+# - a link is active only if the same link (call, type, port, digis, AXIP address) was active locally;
+# - autorouting per port: the file may switch a port off, not on or to another mode; limits: the
+#   lower value (max_km: 0 = no limit).
+_RT_LINK_ID = ('call', 'typ', 'port_id', 'digis', 'axip_ip', 'axip_port')
+_RT_LINK_PROTECT = ('export_self_only', 'transit_self_only', 'hidden', 'constatus')
+_RT_LINK_LISTS = ('no_export_via', 'no_transit_with')
+
+
+def _rt_call(value) -> str:
+    call = str(value or '').strip().upper()
+    return call[:-2] if call.endswith('-0') else call
+
+
+def _rt_int(value, default=0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _rt_link_id(link) -> tuple:
+    return (_rt_call(link.get('call')), str(link.get('typ', 'N') or 'N').upper(), _rt_int(link.get('port_id')),
+            tuple(_rt_call(c) for c in link.get('digis') or []), str(link.get('axip_ip') or '').strip(),
+            _rt_int(link.get('axip_port')))
+
+
+def _rt_and(old, new, key, default=False):
+    """ new[key] = file AND local (an 'on' switch the file cannot switch on) """
+    if isinstance(new, dict) and key in new:
+        before = old.get(key, default) if isinstance(old, dict) else default
+        new[key] = new[key] is True and before is True
+
+
+def _rt_or(old, new, key):
+    """ new[key] = file OR local (a protection the file cannot lift; local: its truth value) """
+    if isinstance(new, dict) and isinstance(old, dict) and bool(old.get(key)):
+        new[key] = True
+
+
+def _rt_union_pairs(old_list, new_list) -> list:
+    """ lock list joined, file order first; entries compared as JSON (pairs, calls) """
+    result = list(new_list) if isinstance(new_list, list) else []
+    seen = {json.dumps(item, sort_keys=True, default=str) for item in result}
+    for item in old_list if isinstance(old_list, list) else []:
+        text = json.dumps(item, sort_keys=True, default=str)
+        if text not in seen:
+            seen.add(text)
+            result.append(copy.deepcopy(item))
+    return result
+
+
+def _routing_import_rules(old, new):
+    if not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    _rt_and(old, new, 'enabled')
+    # links: active only if active locally (same link); protections and lock lists per call
+    old_links = [link for link in old.get('links') or [] if isinstance(link, dict)]
+    active = {_rt_link_id(link) for link in old_links if link.get('enabled', True) is True}
+    by_call = {}
+    for link in old_links:
+        by_call.setdefault(_rt_call(link.get('call')), []).append(link)
+    for link in new.get('links') or []:
+        if not isinstance(link, dict):
+            continue
+        link['enabled'] = link.get('enabled', True) is True and _rt_link_id(link) in active
+        local = by_call.get(_rt_call(link.get('call')), [])
+        for key in _RT_LINK_PROTECT:
+            # truth value of the local entry; constatus missing locally = the default True (on demand)
+            if any(bool(item.get(key, key == 'constatus')) for item in local):
+                link[key] = True
+        for key in _RT_LINK_LISTS:
+            joined = link.get(key) if isinstance(link.get(key), list) else []
+            for item in local:
+                joined = _rt_union_pairs(item.get(key), joined)
+            if joined or key in link:
+                link[key] = joined
+    # own stations: hidden stays
+    old_local = {_rt_call(item.get('call')): item for item in old.get('local') or [] if isinstance(item, dict)}
+    for item in new.get('local') or []:
+        if isinstance(item, dict):
+            _rt_or(old_local.get(_rt_call(item.get('call'))), item, 'hidden')
+    # NRR checks send frames, automatic locks change the routing; manual locks are joined
+    check, old_check = new.get('check'), old.get('check') if isinstance(old.get('check'), dict) else {}
+    if isinstance(check, dict):
+        for key in ('on_demand', 'cyclic', 'effect'):
+            _rt_and(old_check, check, key)
+        if 'blocked' in check or old_check.get('blocked'):
+            check['blocked'] = _rt_union_pairs(old_check.get('blocked'), check.get('blocked'))
+    ip, old_ip = new.get('ip'), old.get('ip') if isinstance(old.get('ip'), dict) else {}
+    if isinstance(ip, dict):
+        old_kernel = old_ip.get('kernel') if isinstance(old_ip.get('kernel'), dict) else {}
+        _rt_and(old_kernel, ip.get('kernel'), 'enabled')
+        if 'no_ip_links' in ip or old_ip.get('no_ip_links'):
+            ip['no_ip_links'] = _rt_union_pairs(old_ip.get('no_ip_links'), ip.get('no_ip_links'))
+    # bridges: a class of routes may go out only if it may locally (missing locally: default open)
+    bridge, old_bridge = new.get('bridge'), old.get('bridge') if isinstance(old.get('bridge'), dict) else {}
+    if isinstance(bridge, dict):
+        for src, targets in bridge.items():
+            old_targets = old_bridge.get(src) if isinstance(old_bridge.get(src), dict) else {}
+            if isinstance(targets, dict):
+                for dst in list(targets):
+                    _rt_and(old_targets, targets, dst, default=True)
+    # autorouting (TNN L4AUTO)
+    auto, old_auto = new.get('auto'), old.get('auto') if isinstance(old.get('auto'), dict) else {}
+    if isinstance(auto, dict):
+        _rt_and(old_auto, auto, 'unknown')
+        for key in ('lock_export', 'lock_transit'):
+            _rt_or(old_auto, auto, key)
+        if 'max_links' in auto and 'max_links' in old_auto:
+            auto['max_links'] = min(_rt_int(auto['max_links']), _rt_int(old_auto['max_links']))
+        if 'max_km' in auto and 'max_km' in old_auto:
+            limits = [v for v in (_rt_int(auto['max_km']), _rt_int(old_auto['max_km'])) if v > 0]
+            auto['max_km'] = min(limits) if limits else 0
+        ports = auto.get('ports')
+        old_ports = {str(k): _rt_int(v) for k, v in (old_auto.get('ports') or {}).items()} \
+            if isinstance(old_auto.get('ports'), dict) else {}
+        if isinstance(ports, dict):
+            for port in list(ports):
+                mode, before = _rt_int(ports[port]), old_ports.get(str(port), 0)
+                if mode != 0 and mode != before:
+                    if before:
+                        ports[port] = before
+                    else:
+                        del ports[port]
+
+
 def _ext_process_no_autostart(imported) -> list:
     """ Copy of imported program instances with autostart switched off """
     result = copy.deepcopy(imported) if isinstance(imported, list) else []
@@ -747,6 +882,8 @@ def _new_section(cfg, name, payload, mode, stripped_paths, kept=None):
                 _never_switched_on(old.get(key), new[key], path)
     if 'converse' in new and 'converse' in payload:
         _converse_links_never_switched_on(old.get('converse'), new['converse'])
+    if 'routing' in new and 'routing' in payload:
+        _routing_import_rules(old.get('routing'), new['routing'])
     if name == 'stations':
         texts = copy.deepcopy(old.get('texts', {}))
         for call, call_texts in payload.get('texts', {}).items():
