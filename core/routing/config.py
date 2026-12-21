@@ -48,6 +48,7 @@ def getNew_routing_cfg() -> dict:
         auto=getNew_auto_cfg(),
         debug=getNew_debug_cfg(),
         beacon=getNew_beacon_cfg(),
+        route_quality={},
     )
 
 
@@ -307,6 +308,22 @@ def normalize_routing_cfg(routing) -> dict:
     result['auto'] = normalize_auto_cfg(routing.get('auto', {}))
     result['debug'] = normalize_debug_cfg(routing.get('debug', {}))
     result['beacon'] = normalize_beacon_cfg(routing.get('beacon', {}))
+    result['route_quality'] = normalize_route_quality(routing.get('route_quality', {}))
+    return result
+
+
+# ---- ROUTES <call> QUAL= (TNN RoutesL4Para, stored like the TNN dump 'R <call> QUAL=n') ---------
+ROUTE_QUALITY_RANGE = (10, 255)       # TNN: 9 < quality < 256, only for N- (THENET) links
+
+
+def normalize_route_quality(table) -> dict:
+    """{call: quality} of N- links; calls normalised, values outside 10..255 dropped."""
+    low, high = ROUTE_QUALITY_RANGE
+    result = {}
+    for call, value in dict(table if isinstance(table, dict) else {}).items():
+        call, quality = _norm_call(call), _int(value)
+        if call and low <= quality <= high:
+            result[call] = quality
     return result
 
 

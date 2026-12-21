@@ -117,7 +117,9 @@ class TestImport(unittest.TestCase):
         text = T.report_text(self.res)
         self.assertIn('SYSPASS ****', text)
         self.assertNotIn('secret-word-here', text)
-        self.assertEqual(len(text.splitlines()), len(self.res['rows']) + 2)
+        table = text.split('\n\nBitte von Hand')[0]       # row table, then the hand list (U2 c)
+        self.assertEqual(len(table.splitlines()), len(self.res['rows']) + 2)
+        self.assertNotIn('secret-word-here', text.split('Bitte von Hand')[-1])
 
 
 if __name__ == '__main__':
