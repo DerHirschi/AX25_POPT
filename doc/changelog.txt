@@ -1404,6 +1404,11 @@ Optimierung/Änderungen:
   Aufbau einer Zeile, Stufen, Datenschutz, Einstellungen); Abschnitt „Telnet-Port“ mit drei Bildern.
 - Handbuch (DE/EN/NL) auf 2.127.37: APRS-Monitor mit den Reitern Details und Analyse, Overlay-Symbole, IGate-Regel;
   Statistik-Bereich Sicherheit mit „Protokoll“; Werkzeugleiste in allen Diagrammfenstern; Konsolenbefehl MESH; Ton ohne GUI.
+- Handbuch (DE/EN/NL): neues Kapitel „Parameter-Referenz Router/NET/ROM“ (110 Parameter mit Bereich, Standard,
+  Herkunft, Wirkung; erzeugt aus core/routing/param_doc.py, NL vorerst Englisch); TNC2-Emulator: Abschnitte
+  „TNC-Terminal“ und „Ohne Funk: INTERN-Ports“.
+- Handbuch (DE/EN/NL): Converse mit Einstellungs-Tab und automatischem Converse-Namen, Direwolf-Port Stufe 2
+  (direwolf.conf von PoPT erzeugen, EXTPROC, alte Instanz beenden), neuer Abschnitt 6PACK-Port.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
