@@ -1,0 +1,4 @@
+# CB-BCMNET TNN (DEV-Netzscan, BEISPIELZEILEN_JE_TYP.md), generalised: banner and two-line prompt.
+CB-BCMNET-TNN V1.79hf07 (Linux)
+   21.12.26 01:02 MD2SAW-7@MD1HHH
+>

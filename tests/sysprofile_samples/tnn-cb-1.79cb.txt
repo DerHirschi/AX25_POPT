@@ -1,0 +1,3 @@
+# TNN of the CB network (DEV-Netzscan, BEISPIELZEILEN_JE_TYP.md), generalised: banner and prompt.
+MD1FFF - TheNetNode (Linux) (CB), Version 1.79cb53 (Jan 01 2021)
+MD2SAW de MD1FFF (23:53)>

@@ -1,0 +1,3 @@
+# OpenBCM 2.0 (DEV-Netzscan, BEISPIELZEILEN_JE_TYP.md), generalised: banner and user prompt.
+OpenBCM V2.0.3 (Linux) (CB) - HF / Internet Mailbox
+(MD2SAW)-->
