@@ -159,6 +159,12 @@ class BBSSettingsMain(tk.Toplevel):
                 )
         if 'NOCALL' in self._pms_cfg.get('fwd_bbs_cfg', {}).keys():
             del self._pms_cfg['fwd_bbs_cfg']['NOCALL']
+        # Flags the BBS sets while this window is open (one-time sysop note 'l4_hint_sent', BBS-42):
+        # the copy of this window must not reset them (review R23d NIT)
+        live = POPT_CFG.get_BBS_cfg().get('fwd_bbs_cfg', {})
+        for call, cfg in self._pms_cfg.get('fwd_bbs_cfg', {}).items():
+            if isinstance(cfg, dict) and live.get(call, {}).get('l4_hint_sent', False):
+                cfg['l4_hint_sent'] = True
         POPT_CFG.set_BBS_cfg(self._pms_cfg)
         if not self._bbs_obj:
             return
