@@ -12,6 +12,7 @@ import errno
 import logging
 import socket
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -199,6 +200,64 @@ class TestStart(_Base):
             port._close_handle(final=False)
             port.init()
             self.assertEqual(port._port_param[0], '127.0.0.2')
+
+
+class TestHostNames(unittest.TestCase):
+    """ H1: no DNS lookup per frame in the port thread (before: get_ip_by_hostname for every frame) """
+
+    def _port(self):
+        port = AXIP.__new__(AXIP)
+        port.port_id = 5
+        port.device = mock.Mock()
+        return port
+
+    def _send(self, port, host):
+        frame = types.SimpleNamespace(data_bytes=b'\x00' * 16, axip_add=(host, 10094))
+        sec = mock.Mock()
+        sec.allow_tx.return_value = True
+        with mock.patch.object(ax25Port_AXIP, 'get_security', return_value=sec):
+            port._tx_device(frame, multicast=False)
+        return frame
+
+    def test_slow_lookup_does_not_block_and_is_cached(self):
+        release = threading.Event()
+        calls = []
+
+        def slow(host):
+            calls.append(host)
+            release.wait(5)
+            return '192.0.2.30'
+        port = self._port()
+        with mock.patch.object(ax25Port_AXIP, 'get_ip_by_hostname', side_effect=slow):
+            start = time.monotonic()
+            for _ in range(20):
+                self._send(port, 'md-peer.example')
+            self.assertLess(time.monotonic() - start, 1.0)      # the port thread never waits for DNS
+            port.device.sendto.assert_not_called()               # not known yet: dropped
+            release.set()
+            self.assertTrue(wait_for(lambda: not port._axip_dns_pending, 3))
+            for _ in range(20):
+                self._send(port, 'md-peer.example')
+        self.assertEqual(calls, ['md-peer.example'])              # one lookup for 40 frames
+        self.assertEqual(port.device.sendto.call_count, 20)
+        self.assertEqual(port.device.sendto.call_args[0][1], ('192.0.2.30', 10094))
+
+    def test_ip_literal_without_lookup(self):
+        port = self._port()
+        with mock.patch.object(ax25Port_AXIP, 'get_ip_by_hostname', side_effect=AssertionError('no lookup')):
+            self._send(port, '192.0.2.31')
+        port.device.sendto.assert_called_once()
+
+    def test_unknown_host_dropped_and_not_asked_again_at_once(self):
+        calls = []
+        port = self._port()
+        with mock.patch.object(ax25Port_AXIP, 'get_ip_by_hostname', side_effect=lambda h: calls.append(h) or ''):
+            self._send(port, 'md-gone.example')
+            self.assertTrue(wait_for(lambda: not port._axip_dns_pending, 3))
+            for _ in range(10):
+                self._send(port, 'md-gone.example')
+        self.assertEqual(calls, ['md-gone.example'])
+        port.device.sendto.assert_not_called()
 
 
 if __name__ == '__main__':

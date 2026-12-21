@@ -1009,6 +1009,9 @@ Fixes:
   KISS-TCP mit wachsender Wartezeit neu, die Verbindungen bleiben stehen. Fehler auf dem Weg zu einer Gegenstelle
   (ICMP, Netz kurz weg) verwerfen nur das eine Frame und öffnen nichts neu. Die eigene Adresse wird bei jedem
   Öffnen neu ermittelt.
+- AXIP fragt Hostnamen von Gegenstellen nicht mehr bei jedem Frame im DNS nach. Bisher hing bei einem langsamen
+  Namensdienst der ganze Port, auch der Empfang. Jetzt merkt sich AXIP die Adresse 5 Minuten lang, einen
+  Fehlschlag 1 Minute lang. Die erste Abfrage läuft im Hintergrund, bis dahin wiederholt L2 das Frame.
 - Logbuch: Der Connect eines Digi-Anrufers steht jetzt mit seinem Dienstkanal und dem Digi-Rufzeichen im Logbuch,
   wie sein Disconnect. Bisher stand dort „CH 1“ mit dem Ziel als eigenem Rufzeichen.
 - AXIP: PoPT erkennt jetzt Gegenstellen, deren UDP-Port nicht offen ist (neu, Port-Schalter „AXIP-Erreichbarkeit

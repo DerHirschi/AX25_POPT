@@ -3,6 +3,7 @@ import logging
 import socket
 import struct
 import sys
+import threading
 
 from ax25 import crc_x25
 from ax25.ax25Error import AX25DeviceFAIL, MCastInitError, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
@@ -11,6 +12,7 @@ from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
+from .mcast.hosts import HostCache
 from .axip_watch import AxipWatch
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
@@ -34,6 +36,7 @@ AXIP_PATH_ERRNOS = frozenset(getattr(errno, name) for name in (
     'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EHOSTDOWN', 'ENETDOWN', 'ENONET', 'EPROTO',
     'EMSGSIZE', 'EPERM', 'EACCES', 'ENOBUFS', 'EAGAIN', 'EWOULDBLOCK', 'EINTR', 'ETIMEDOUT')
     if hasattr(errno, name))
+AXIP_DNS_PENDING_MAX = 8    # H1: host name lookups running in the background at a time (per port)
 
 
 def _path_error(ex: OSError) -> bool:
@@ -261,11 +264,10 @@ class AXIP(DeviceReopenMixin, AX25Port):
             return
         if frame.axip_add == ('', 0):
             return
-        axip_add = get_ip_by_hostname(frame.axip_add[0])    # TODO Each Frame Hostname Request ?? Performance !!
+        axip_add = self._axip_resolve(frame.axip_add[0])
         if not axip_add:
             return
-        if axip_add:
-            frame.axip_add = (axip_add, int(frame.axip_add[1]))
+        frame.axip_add = (axip_add, int(frame.axip_add[1]))
         # Security: never send to a banned IP (user decision 5)
         security = get_security()
         if not security.allow_tx('axip', axip_add):
@@ -310,6 +312,39 @@ class AXIP(DeviceReopenMixin, AX25Port):
         except TypeError as e:
             logger.error(f"Port {self.port_id}: AXIP TX to {fmt_addr(frame.axip_add)} failed: {e!r}")
             logger.debug(f"Port {self.port_id}: AXIP TX frame {frame.data_bytes + calc_crc!r}")
+
+    def _axip_resolve(self, host) -> str:
+        """ H1 (KOORDINATION 21.12.): IP for a peer host name without blocking the port thread. Before: a DNS
+        lookup per frame in _tx_device (the port thread also reads RX), with a slow or dead resolver every frame
+        stopped the port for seconds. Now cached (HostCache: 300 s, failures 60 s; IP literals as they are). Not
+        cached yet: the lookup runs in a background thread and this frame is dropped ('' ), L2 repeats it """
+        hosts = self.__dict__.get('_axip_hosts')
+        if hosts is None:
+            # the module name at call time: tests patch get_ip_by_hostname
+            hosts = self._axip_hosts = HostCache(lambda name: get_ip_by_hostname(name))
+            self._axip_dns_pending = set()
+            self._axip_dns_lock = threading.Lock()
+        ip = hosts.peek(host)
+        if ip is not None:
+            return ip
+        host = str(host)
+        with self._axip_dns_lock:
+            if host in self._axip_dns_pending or len(self._axip_dns_pending) >= AXIP_DNS_PENDING_MAX:
+                return ''
+            self._axip_dns_pending.add(host)
+
+        def lookup():
+            try:
+                ip_found = hosts.resolve(host)
+                if not ip_found:
+                    log_throttled(logger, logging.INFO, ('axip_dns', self.port_id, host),
+                                  f"Port {self.port_id}: AXIP host {host} not found, frames to it are dropped")
+            finally:
+                with self._axip_dns_lock:
+                    self._axip_dns_pending.discard(host)
+        logger.debug(f"Port {self.port_id}: AXIP host {host}: lookup started, frame dropped until known")
+        threading.Thread(target=lookup, name=f'axip-dns-{self.port_id}', daemon=True).start()
+        return ''
 
     def tx_multicast(self, frame):
         try:
