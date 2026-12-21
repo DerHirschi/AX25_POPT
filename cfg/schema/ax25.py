@@ -8,10 +8,11 @@ parm_PortParm), monitor colours (GUI), parm_telnet (DEV-Telnet), parm_ext_instan
 multicast (DEV-Multicast) and the dict settings station_tx / dist_km of a group (no schema type yet).
 """
 from ax25.ax25_l2.ax25Kiss import SMACK_MODES
+from ax25.ax25_ports.ax25Port_AX25Kernel import KERNEL_OUTGOING_MODES
 from ax25.ax25_l3.eax_config import EAX_LIMITS, EAX_MODES
 from ax25.ax25_ports import dama_master, dama_slave
 from ax25.ax25_ports.port_group import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES
-from ax25.ax25_ports.port_limits import PORT_LIMITS
+from ax25.ax25_ports.port_limits import PORT_LIMITS, RX_WAIT_BYPASS_MODES
 from cfg.constant import MAX_PORTS
 from cfg.schema import P
 
@@ -33,6 +34,12 @@ GROUPS = {
 _OWNER = 'DEV-AX25'
 _PORT = 'port_cfgs.*.'
 _GROUP = 'portGroup_cfg.*.'
+
+_KERNEL_OUT_NAMES = {
+    'monitor': ('nur Monitor', 'monitor only'),
+    'ignore': ('ignorieren', 'ignore'),
+    'rx': ('als Empfang', 'as reception'),
+}
 
 _SMACK_NAMES = {
     'auto': ('auto (TNC beginnt)', 'auto (TNC starts)'),
@@ -59,6 +66,13 @@ _TX_MODES = {
     'last_rx': ('zuletzt zuerst gehört', 'last heard first'),
     'best': ('am häufigsten zuerst gehört', 'most often heard first'),
     'distance': ('nach Entfernung', 'by distance'),
+}
+
+
+_RX_WAIT_BYPASS_NAMES = {
+    'off': ('aus', 'off'),
+    'poll': ('Poll-Antwort', 'poll answer'),
+    'ack': ('Poll-Antwort und Quittung', 'poll answer and ack'),
 }
 
 
@@ -104,6 +118,15 @@ ENTRIES = [
     _port_int('parm_baud', 'ax25.l2', ('Baudrate (Timer)', 'Baud rate (timers)'),
               ('Übertragungsrate für die Berechnung von T1/T2, nicht die Rate des seriellen Geräts.',
                'Rate used to compute T1/T2, not the rate of the serial device.'), 'Bd'),
+    _port_bool('parm_ui_gateway', 'ax25.l2', ('UI-Gateway (ALIAS-n)', 'UI gateway (ALIAS-n)'),
+               ('Ab Werk aus. An (an beiden Ports nötig): Ein UI-Frame mit PID F0 über den Routing-Alias mit SSID n '
+                '(z. B. die MAIL-Bake einer Box) geht auf Port n erneut raus, wie bei TNN. Nie auf den Empfangsport; '
+                'im Pfad steht danach der Alias mit dem Empfangsport als SSID, damit Antworten zurückfinden. Läuft nur '
+                'mit Routing. Fremde können damit auf Port n senden.',
+                'Off by default. On (needed on both ports): a UI frame with PID F0 via the routing alias with SSID n '
+                '(e.g. the MAIL beacon of a BBS) goes out again on port n, as in TNN. Never on the receiving port; the '
+                'path then shows the alias with the receiving port as SSID so that answers find the way back. Only '
+                'with routing. Others can send on port n with it.')),
     _port_bool('parm_full_duplex', 'ax25.l2', ('Vollduplex (AXIP)', 'Full duplex (AXIP)'),
                ('Senden ohne auf das Ende des Empfangs zu warten. Nur für AXIP.',
                 'Send without waiting for reception to end. AXIP only.')),
@@ -117,6 +140,24 @@ ENTRIES = [
     _port_int('parm_T2', 'ax25.timer', ('T2 (Antwortverzögerung)', 'T2 (response delay)'), (), 'ms'),
     _port_bool('parm_T2_auto', 'ax25.timer', ('T2 automatisch', 'T2 automatic'),
                ('T2 aus der Baudrate berechnen.', 'Compute T2 from the baud rate.')),
+    _port_bool('parm_T2_learn', 'ax25.timer', ('T2 lernen', 'Learn T2'),
+               ('Ab Werk aus. An: Wiederholt die Gegenstelle ein I-Frame, bevor unser T2 abgelaufen ist (ihr T1 ist '
+                'kürzer als unser T2), senkt PoPT T2 dieser Verbindung auf den halben Wiederholabstand (mindestens '
+                '10 ms). Ändert nur die eigene Antwortzeit. Gegenstellen mit langem T1 merken nichts.',
+                'Off by default. On: if the peer repeats an I frame before our T2 ran out (its T1 is shorter than our '
+                'T2), PoPT lowers T2 of that link to half the repeat interval (at least 10 ms). Only our own answer '
+                'time changes. Peers with a long T1 notice nothing.')),
+    P(_PORT + 'parm_rx_wait_bypass', 'ax25.timer', ('Antwort vor Ende der Wartezeit', 'Answer before the wait ends'),
+      ('Nach jedem Empfang wartet PoPT TXD, bevor es sendet (eigener Kanalschutz). aus (ab Werk): alles wartet. '
+       'Poll: die Antwort auf einen Poll der Gegenstelle (RR/RNR/REJ mit F) geht sofort. Quittung: dazu jede fällige '
+       'Quittung (RR/RNR nach T2). I-Frames, UI, Digi und RX-Echo warten immer. Nicht mit DAMA. Auf Simplex-Funk '
+       'wird ein dritter Sender, der gerade sendet, nicht geschützt: für Kabel, Pty, AXIP und schnelle Strecken.',
+       'After each reception PoPT waits TXD before it sends (own channel guard). off (default): everything waits. '
+       'poll: the answer to a poll of the peer (RR/RNR/REJ with F) goes at once. ack: also every due ack (RR/RNR '
+       'after T2). I frames, UI, digi and RX echo always wait. Not with DAMA. On a simplex radio channel a third '
+       'station that is sending is not guarded: for cable, pty, AXIP and fast links.'),
+      'choice', choices=tuple((mode, _RX_WAIT_BYPASS_NAMES[mode]) for mode in RX_WAIT_BYPASS_MODES),
+      restart=True, protect='access_port', owner=_OWNER),
     _port_int('parm_T3', 'ax25.timer', ('T3 (Leerlauf-Prüfung)', 'T3 (inactive link check)'), (), 's'),
     # == KISS
     _port_bool('parm_set_kiss_param', 'ax25.kiss', ('KISS-Parameter setzen', 'Set KISS parameters'),
@@ -189,6 +230,14 @@ ENTRIES = [
                'Wert kürzt sie (5 = höchstens 5 s). Ab Werk 30.',
                'Longest wait between two attempts. The pauses grow 1, 2, 5, 10, 30 s; a smaller value cuts them '
                '(5 = at most 5 s). Default 30.'), 's'),
+    # == AX.25 kernel port (G5, ax25/ax25_ports/ax25Port_AX25Kernel.py)
+    P(_PORT + 'parm_kernel_outgoing', 'ax25.device', ('Fremde Sendungen (Kernel)', 'Foreign frames (kernel)'),
+      ('Nur AX.25-Kernel-Port: was andere Programme auf dem Interface senden (z. B. beacon). Monitor (ab Werk): '
+       'nur im Monitor zeigen. Ignorieren: gar nicht zeigen. Empfang: wie bis R37 als Empfang behandeln.',
+       'AX.25 kernel port only: what other programs send on the interface (e.g. beacon). Monitor (default): '
+       'show it in the monitor only. Ignore: do not show it. Reception: treat it as received, as up to R37.'),
+      'choice', choices=tuple((mode, _KERNEL_OUT_NAMES[mode]) for mode in KERNEL_OUTGOING_MODES), restart=True,
+      protect='access_port', owner=_OWNER),
     # == TNC probe at open (PRIO 45a, KISS serial, ax25/ax25_ports/tnc_probe.py)
     _port_bool('parm_tnc_probe', 'ax25.tnc', ('TNC beim Öffnen prüfen', 'Probe the TNC when opening'),
                ('Ab Werk aus. An: PoPT fragt beim Öffnen, in welchem Modus der TNC steht und welche Firmware er hat '

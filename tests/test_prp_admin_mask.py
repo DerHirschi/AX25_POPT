@@ -116,9 +116,12 @@ def test_keys_of_hidden_groups_and_deny():
     assert set(agw_model.DEFAULTS) <= model.keys_of_groups({agw_model.GROUP})
     assert model.keys_of_groups({'ax25', 'colors'}) == set()
     original = {}.get
-    # not locked on the server (P1a editor), but refused from the form when the group is hidden
+    # two layers: locked on the server too (R37, R17b) ...
     paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_tnc_probe': True}, original, 0)
-    assert 'port_cfgs.0.parm_tnc_probe' in paths and refused == []
+    assert paths == {} and refused == [('port_cfgs.0.parm_tnc_probe', fields.LOCK_LOCAL)]
+    # ... and refused from the form when the group is hidden (a key of the group the server does not lock)
+    paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_T2': 2700}, original, 0, deny={'parm_T2'})
+    assert refused == [('port_cfgs.0.parm_T2', fields.LOCK_LOCAL)]
     paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_tnc_probe': True, 'parm_T2': 2700}, original, 0,
                                        deny=keys)
     assert refused == [('port_cfgs.0.parm_tnc_probe', fields.LOCK_LOCAL)]
@@ -155,6 +158,19 @@ def test_remote_source_sections_are_copies():
     got = src.section('digi_cfg')
     got['MD1ABC']['max_n2'] = 9
     assert src.section('digi_cfg') == {'MD1ABC': {'max_n2': 4}} and src.section('beacon_tasks') is None
+
+
+def test_list_entries_checked_before_sending():
+    """ GUI>PRP-7: a beacon changed by index is sent only when the entry over there is still the same """
+    from gui.prp.admin.section_mask import list_tops, moved_paths
+    old = [{'own_call': 'MD1ABC', 'port_id': 1}, {'own_call': 'MD2ABC', 'port_id': 1}]
+    changes = {'beacon_tasks.1.text': 'x', 'digi_cfg.MD1ABC.max_n2': 3}
+    assert list_tops(changes) == {'beacon_tasks'} and list_tops({'digi_cfg.MD1ABC.max_n2': 3}) == set()
+    assert moved_paths('beacon_tasks', old, [dict(e, text='t') for e in old], changes) == []
+    assert moved_paths('beacon_tasks', old, old[1:], changes) == ['beacon_tasks.1.text']           # one deleted
+    assert moved_paths('beacon_tasks', old, [old[1], old[0]], changes) == ['beacon_tasks.1.text']  # reordered
+    assert moved_paths('beacon_tasks', old, None, changes) == ['beacon_tasks.1.text']              # unreadable
+    assert moved_paths('beacon_tasks', old, ['x', 'y'], changes) == ['beacon_tasks.1.text']
 
 
 # unittest: run the test functions above (tests/fn_testcase.py)

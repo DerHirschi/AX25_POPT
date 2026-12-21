@@ -28,7 +28,8 @@ class CliCmdTelnet(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py). TNLOG is not in the
     # right levels: NodeCLI.get_allowed_cmds() adds it after the SYS login.
     CLI_CMDS = (
-        CliCmd('TNLOG', 5, 'cmd_tnlog', short='Telnet access log (Sysop) [n|S|F] [call]', area='sysop',
+        CliCmd('TNLOG', 1, 'cmd_tnlog',  # 1: 'T' stays TNLOG next to TEXT (PRIO 52)
+               short='Telnet access log (Sysop) [n|S|F] [call]', area='sysop',
                access=ACCESS_SYSOP, log_args='mask', deny=(DENY_ALL,)),
     )
 

@@ -165,8 +165,9 @@ class RightLevelHelpersTest(unittest.TestCase):
         from cli.cli_const import CLI_FUNCTION_RIGHTS, CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP, \
             CLI_RIGHT_MESH_CONSOLE
         from cli.cli_commands.cli_cmd_share import RIGHT_FILE_SYSOP
+        from cli.cli_commands.cli_cmd_text import RIGHT_STATION_TEXT
         self.assertEqual(set(CLI_FUNCTION_RIGHTS), {CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP,
-                                                    CLI_RIGHT_MESH_CONSOLE, RIGHT_FILE_SYSOP})
+                                                    CLI_RIGHT_MESH_CONSOLE, RIGHT_FILE_SYSOP, RIGHT_STATION_TEXT})
 
     def test_level_edit_error(self):
         from UserDB.rights_manager import level_edit_error

@@ -79,6 +79,19 @@ def norm_calls(calls) -> list:
     return sorted(out)
 
 
+MARK_HEARD = 'PF_HEARD:'          # pms_in_mark: a station of the heard session already has the mail
+
+
+def heard_marks(*calls) -> list:
+    """ Marks for both ends of a heard session: never offer the mail back to them (R37, stage A finding) """
+    return sorted({MARK_HEARD + base_call(c) for c in calls if base_call(c)})
+
+
+def heard_calls(marks) -> list:
+    """ Base calls from the marks of a mail (pms_in_mark) """
+    return sorted({m[len(MARK_HEARD):] for m in (marks or []) if str(m).startswith(MARK_HEARD)})
+
+
 def listen_port(port_conf: dict) -> bool:
     """ KISS ports, and the AXIP port that serves PoPT's own MCast (shared medium); never other AXIP/Telnet """
     port_typ = port_conf.get('parm_PortTyp', '')
@@ -557,9 +570,12 @@ class PassiveForward:
                 msg['flag'] = 'H'
             elif cfg.get('enable_fwd', True):
                 msg['flag'] = '$'
-            if not bbs.get_db().bbs_insert_msg_fm_fwd(dict(msg)):
+            db = bbs.get_db()
+            if not db.bbs_insert_msg_fm_fwd(dict(msg)):
                 _STATS.drop(DROP_PARSE, bid)
                 return
+            # both stations of the heard session have it already (sender and receiver): never offer it back
+            db.bbs_add_in_marks(bid, heard_marks(here.call, there.call))
         except Exception:
             logger.exception(_LOG_TAG + f"store {bid}")
             _STATS.drop(DROP_PARSE, bid)

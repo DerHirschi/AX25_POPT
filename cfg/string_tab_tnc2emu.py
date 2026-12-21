@@ -1041,6 +1041,259 @@ for _key, _texts in _AUTO.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
 
+# PRIO 45c: TNC terminal on a real TNC (port lent to the window), every language
+_LEND = {
+    't2e_term_lend_ask': (
+        "Port {} wird für das Terminal abgeschaltet, bis du trennst oder das Fenster schließt. {} Verbindung(en) "
+        "werden vorher getrennt. Danach öffnet PoPT den Port wieder und schaltet den TNC in KISS. Fortfahren?",
+        "Port {} is switched off for the terminal until you disconnect or close the window. {} link(s) are ended "
+        "first. Afterwards PoPT opens the port again and switches the TNC to KISS. Continue?",
+        "Poort {} wordt voor de terminal uitgeschakeld tot je verbreekt of het venster sluit. {} verbinding(en) "
+        "worden eerst verbroken. Daarna opent PoPT de poort weer en schakelt de TNC naar KISS. Doorgaan?",
+        "Le port {} est coupé pour le terminal jusqu'à la déconnexion ou la fermeture de la fenêtre. {} liaison(s) "
+        "sont d'abord terminées. Ensuite PoPT rouvre le port et repasse le TNC en KISS. Continuer ?",
+        "Port {} se pro terminál vypne, dokud neodpojíš nebo nezavřeš okno. {} spojení se nejprve ukončí. Potom "
+        "PoPT port znovu otevře a přepne TNC do KISS. Pokračovat?",
+        "Port {} zostanie wyłączony dla terminala, aż rozłączysz lub zamkniesz okno. Najpierw zostanie zakończonych "
+        "{} połączeń. Potem PoPT ponownie otworzy port i przełączy TNC w KISS. Kontynuować?",
+        "A porta {} é desligada para o terminal até desligares ou fechares a janela. Antes terminam {} ligação(ões). "
+        "Depois o PoPT volta a abrir a porta e põe o TNC em KISS. Continuar?",
+        "La porta {} viene spenta per il terminale finché non disconnetti o chiudi la finestra. Prima vengono chiusi "
+        "{} collegamenti. Poi PoPT riapre la porta e riporta il TNC in KISS. Continuare?",
+        "Порт {} отключается для терминала, пока вы не разъедините или не закроете окно. Сначала будут разорваны "
+        "соединения: {}. Затем PoPT снова откроет порт и переключит TNC в KISS. Продолжить?",
+        "Порт {} вимикається для термінала, доки ви не роз'єднаєте або не закриєте вікно. Спочатку буде розірвано "
+        "з'єднання: {}. Потім PoPT знову відкриє порт і перемкне TNC у KISS. Продовжити?",
+        "El puerto {} se apaga para el terminal hasta que desconectes o cierres la ventana. Antes se terminan {} "
+        "enlace(s). Después PoPT vuelve a abrir el puerto y pasa el TNC a KISS. ¿Continuar?"),
+    't2e_term_lending': ("Port {} wird übernommen (Verbindungen trennen, Gerät schließen) …",
+                         "Taking over port {} (ending links, closing the device) …",
+                         "Poort {} wordt overgenomen (verbindingen verbreken, apparaat sluiten) …",
+                         "Reprise du port {} (fin des liaisons, fermeture de l'appareil) …",
+                         "Port {} se přebírá (ukončení spojení, zavření zařízení) …",
+                         "Przejmowanie portu {} (kończenie połączeń, zamykanie urządzenia) …",
+                         "A assumir a porta {} (terminar ligações, fechar o aparelho) …",
+                         "Presa della porta {} (chiusura collegamenti e dispositivo) …",
+                         "Порт {} перехватывается (разрыв соединений, закрытие устройства) …",
+                         "Порт {} перехоплюється (розрив з'єднань, закриття пристрою) …",
+                         "Tomando el puerto {} (terminar enlaces, cerrar el aparato) …"),
+    't2e_term_lend_failed': ("Port {} konnte nicht übernommen werden ({}). Er läuft weiter wie vorher.",
+                             "Port {} could not be taken over ({}). It keeps running as before.",
+                             "Poort {} kon niet worden overgenomen ({}). Hij loopt verder als voorheen.",
+                             "Le port {} n'a pas pu être repris ({}). Il continue comme avant.",
+                             "Port {} se nepodařilo převzít ({}). Běží dál jako předtím.",
+                             "Nie udało się przejąć portu {} ({}). Działa dalej jak wcześniej.",
+                             "Não foi possível assumir a porta {} ({}). Continua como antes.",
+                             "Impossibile prendere la porta {} ({}). Continua come prima.",
+                             "Не удалось перехватить порт {} ({}). Он работает как прежде.",
+                             "Не вдалося перехопити порт {} ({}). Він працює як раніше.",
+                             "No se pudo tomar el puerto {} ({}). Sigue como antes."),
+    't2e_term_serial_lost': ("Verbindung zum TNC an Port {} verloren. PoPT öffnet den Port wieder.",
+                             "Lost the line to the TNC on port {}. PoPT opens the port again.",
+                             "Verbinding met de TNC op poort {} verloren. PoPT opent de poort weer.",
+                             "Liaison avec le TNC du port {} perdue. PoPT rouvre le port.",
+                             "Spojení s TNC na portu {} ztraceno. PoPT port znovu otevře.",
+                             "Utracono łącze z TNC na porcie {}. PoPT ponownie otworzy port.",
+                             "Perdida a ligação ao TNC na porta {}. O PoPT volta a abrir a porta.",
+                             "Persa la linea verso il TNC sulla porta {}. PoPT riapre la porta.",
+                             "Потеряна связь с TNC на порту {}. PoPT снова откроет порт.",
+                             "Втрачено зв'язок з TNC на порту {}. PoPT знову відкриє порт.",
+                             "Perdida la línea con el TNC del puerto {}. PoPT vuelve a abrir el puerto."),
+    # PRIO 45d: a configured serial port that does not run
+    't2e_term_port_stopped': ("{}: {} (gestoppt)", "{}: {} (stopped)", "{}: {} (gestopt)", "{}: {} (arrêté)",
+                              "{}: {} (zastaven)", "{}: {} (zatrzymany)", "{}: {} (parada)", "{}: {} (fermata)",
+                              "{}: {} (остановлен)", "{}: {} (зупинено)", "{}: {} (detenido)"),
+    't2e_term_stopped_ask': (
+        "Port {} läuft nicht. Das Terminal öffnet die Schnittstelle direkt. Beim Trennen versucht PoPT, den Port "
+        "wieder zu starten. Fortfahren?",
+        "Port {} is not running. The terminal opens the interface directly. When you disconnect, PoPT tries to "
+        "start the port again. Continue?",
+        "Poort {} draait niet. De terminal opent de interface direct. Bij het verbreken probeert PoPT de poort "
+        "weer te starten. Doorgaan?",
+        "Le port {} ne tourne pas. Le terminal ouvre l'interface directement. À la déconnexion, PoPT essaie de "
+        "redémarrer le port. Continuer ?",
+        "Port {} neběží. Terminál otevře rozhraní přímo. Po odpojení se PoPT pokusí port znovu spustit. "
+        "Pokračovat?",
+        "Port {} nie działa. Terminal otwiera interfejs bezpośrednio. Po rozłączeniu PoPT spróbuje ponownie "
+        "uruchomić port. Kontynuować?",
+        "A porta {} não está a funcionar. O terminal abre a interface diretamente. Ao desligar, o PoPT tenta "
+        "voltar a iniciar a porta. Continuar?",
+        "La porta {} non è attiva. Il terminale apre direttamente l'interfaccia. Alla disconnessione PoPT prova "
+        "a riavviare la porta. Continuare?",
+        "Порт {} не работает. Терминал открывает интерфейс напрямую. При отключении PoPT попробует снова "
+        "запустить порт. Продолжить?",
+        "Порт {} не працює. Термінал відкриває інтерфейс напряму. Під час від'єднання PoPT спробує знову "
+        "запустити порт. Продовжити?",
+        "El puerto {} no está en marcha. El terminal abre la interfaz directamente. Al desconectar, PoPT intenta "
+        "arrancar el puerto de nuevo. ¿Continuar?"),
+    't2e_term_return_failed': (
+        "Port {} ließ sich nicht wieder öffnen. PoPT versucht es mit Pausen weiter, wenn der Geräte-Neustart "
+        "eingeschaltet ist.",
+        "Port {} could not be opened again. PoPT keeps trying with pauses if the device restart is on.",
+        "Poort {} kon niet opnieuw worden geopend. PoPT blijft het met pauzes proberen als de apparaatherstart "
+        "aan staat.",
+        "Le port {} n'a pas pu être rouvert. PoPT réessaie avec des pauses si le redémarrage de l'appareil est "
+        "activé.",
+        "Port {} se nepodařilo znovu otevřít. PoPT to zkouší dál s pauzami, pokud je restart zařízení zapnutý.",
+        "Nie udało się ponownie otworzyć portu {}. PoPT próbuje dalej z przerwami, jeśli restart urządzenia jest "
+        "włączony.",
+        "Não foi possível voltar a abrir a porta {}. O PoPT continua a tentar com pausas se o reinício do "
+        "dispositivo estiver ligado.",
+        "Impossibile riaprire la porta {}. PoPT continua a provare con pause se il riavvio del dispositivo è "
+        "attivo.",
+        "Порт {} не удалось открыть снова. PoPT продолжает попытки с паузами, если перезапуск устройства "
+        "включён.",
+        "Порт {} не вдалося відкрити знову. PoPT продовжує спроби з паузами, якщо перезапуск пристрою "
+        "увімкнено.",
+        "No se pudo abrir de nuevo el puerto {}. PoPT sigue intentándolo con pausas si el reinicio del "
+        "dispositivo está activado."),
+}
+for _key, _texts in _LEND.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+
+# PRIO 50 (DEV-AX25): T2 learning and answers before the wait after RX, port window expert part
+# order: de, en, nl, fr, cs, pl, pt, it, ru, uk, es
+_ACKW = {
+    't2e_grp_ack': ("Quittung", "Acknowledge", "Bevestiging", "Acquittement", "Potvrzení", "Potwierdzenie",
+                    "Confirmação", "Conferma", "Подтверждение", "Підтвердження", "Confirmación"),
+    't2e_t2_learn': ("T2 lernen", "Learn T2", "T2 leren", "Apprendre T2", "Učit se T2", "Ucz się T2",
+                     "Aprender T2", "Apprendi T2", "Обучать T2", "Навчати T2", "Aprender T2"),
+    't2e_t2_learn_tip': (
+        "Ab Werk aus. An: Wiederholt die Gegenstelle ein I-Frame, bevor unser T2 abgelaufen ist, senkt PoPT T2 "
+        "dieser Verbindung auf den halben Wiederholabstand (mindestens 10 ms). Ändert nur die eigene Antwortzeit.",
+        "Off by default. On: if the peer repeats an I frame before our T2 ran out, PoPT lowers T2 of that link to "
+        "half the repeat interval (at least 10 ms). Only our own answer time changes.",
+        "Standaard uit. Aan: herhaalt het tegenstation een I-frame voordat onze T2 verlopen is, dan verlaagt PoPT "
+        "T2 van die verbinding tot de helft van de herhaalafstand (minstens 10 ms). Alleen de eigen antwoordtijd "
+        "verandert.",
+        "Désactivé par défaut. Activé : si la station distante répète une trame I avant la fin de notre T2, PoPT "
+        "abaisse T2 de cette liaison à la moitié de l'intervalle de répétition (au moins 10 ms). Seul notre temps "
+        "de réponse change.",
+        "Výchozí vypnuto. Zapnuto: zopakuje-li protistanice I-rámec dřív, než vyprší naše T2, sníží PoPT T2 "
+        "tohoto spojení na polovinu intervalu opakování (nejméně 10 ms). Mění se jen vlastní doba odpovědi.",
+        "Domyślnie wyłączone. Włączone: gdy stacja zdalna powtórzy ramkę I przed upływem naszego T2, PoPT obniża "
+        "T2 tego połączenia do połowy odstępu powtórzeń (co najmniej 10 ms). Zmienia się tylko własny czas "
+        "odpowiedzi.",
+        "Desligado por predefinição. Ligado: se a estação remota repetir uma trama I antes de o nosso T2 acabar, "
+        "o PoPT baixa o T2 dessa ligação para metade do intervalo de repetição (no mínimo 10 ms). Só muda o "
+        "nosso tempo de resposta.",
+        "Spento per default. Acceso: se la stazione remota ripete un frame I prima che scada il nostro T2, PoPT "
+        "abbassa il T2 di quel collegamento a metà dell'intervallo di ripetizione (almeno 10 ms). Cambia solo il "
+        "nostro tempo di risposta.",
+        "По умолчанию выкл. Вкл.: если корреспондент повторяет I-кадр раньше, чем истёк наш T2, PoPT снижает "
+        "T2 этого соединения до половины интервала повтора (не меньше 10 мс). Меняется только наше время "
+        "ответа.",
+        "Типово вимк. Увімк.: якщо кореспондент повторює I-кадр раніше, ніж минув наш T2, PoPT знижує T2 "
+        "цього з'єднання до половини інтервалу повтору (не менше 10 мс). Змінюється лише наш час відповіді.",
+        "Apagado por defecto. Encendido: si la estación remota repite una trama I antes de que acabe nuestro "
+        "T2, PoPT baja el T2 de ese enlace a la mitad del intervalo de repetición (al menos 10 ms). Solo cambia "
+        "nuestro tiempo de respuesta."),
+    't2e_rx_wait_bypass': ("Vor Ende der Wartezeit", "Before the wait ends", "Voor einde wachttijd",
+                           "Avant la fin de l'attente", "Před koncem čekání", "Przed końcem oczekiwania",
+                           "Antes do fim da espera", "Prima della fine dell'attesa", "До конца ожидания",
+                           "До кінця очікування", "Antes del fin de la espera"),
+    't2e_rx_wait_bypass_tip': (
+        "Nach jedem Empfang wartet PoPT TXD, bevor es sendet. aus (ab Werk): alles wartet. Poll-Antwort: die "
+        "Antwort auf einen Poll der Gegenstelle geht sofort. Mit Quittung: dazu jede fällige Quittung (RR/RNR). "
+        "I-Frames, UI, Digi und RX-Echo warten immer; nicht mit DAMA. Auf Simplex-Funk wird ein dritter Sender "
+        "nicht geschützt: für Kabel, Pty, AXIP und schnelle Strecken.",
+        "After each reception PoPT waits TXD before it sends. off (default): everything waits. poll answer: the "
+        "answer to a poll of the peer goes at once. with ack: also every due ack (RR/RNR). I frames, UI, digi and "
+        "RX echo always wait; not with DAMA. On a simplex radio channel a third station is not guarded: for "
+        "cable, pty, AXIP and fast links.",
+        "Na elke ontvangst wacht PoPT TXD voordat het zendt. uit (standaard): alles wacht. Poll-antwoord: het "
+        "antwoord op een poll gaat direct. Met bevestiging: ook elke verschuldigde bevestiging (RR/RNR). I-frames, "
+        "UI, digi en RX-echo wachten altijd; niet met DAMA. Op simplex-radio wordt een derde zender niet "
+        "beschermd: voor kabel, pty, AXIP en snelle verbindingen.",
+        "Après chaque réception, PoPT attend TXD avant d'émettre. arrêt (défaut) : tout attend. Réponse au poll : "
+        "la réponse à un poll part aussitôt. Avec acquittement : aussi chaque acquittement dû (RR/RNR). Trames I, "
+        "UI, digi et écho RX attendent toujours ; pas avec DAMA. Sur une voie radio simplex, une troisième station "
+        "n'est pas protégée : pour câble, pty, AXIP et liaisons rapides.",
+        "Po každém příjmu PoPT čeká TXD, než vysílá. vyp (výchozí): vše čeká. Odpověď na poll: odpověď na poll "
+        "jde ihned. S potvrzením: navíc každé splatné potvrzení (RR/RNR). I-rámce, UI, digi a RX echo čekají "
+        "vždy; ne s DAMA. Na simplexním rádiu není chráněna třetí stanice: pro kabel, pty, AXIP a rychlé trasy.",
+        "Po każdym odbiorze PoPT czeka TXD, zanim nada. wył. (domyślnie): wszystko czeka. Odpowiedź na poll: "
+        "odpowiedź na poll idzie od razu. Z potwierdzeniem: także każde należne potwierdzenie (RR/RNR). Ramki I, "
+        "UI, digi i echo RX czekają zawsze; nie z DAMA. Na radiu simplex trzecia stacja nie jest chroniona: dla "
+        "kabla, pty, AXIP i szybkich łączy.",
+        "Após cada receção, o PoPT espera TXD antes de emitir. desligado (predefinição): tudo espera. Resposta ao "
+        "poll: a resposta a um poll sai de imediato. Com confirmação: também cada confirmação devida (RR/RNR). "
+        "Tramas I, UI, digi e eco RX esperam sempre; não com DAMA. Em rádio simplex uma terceira estação não é "
+        "protegida: para cabo, pty, AXIP e ligações rápidas.",
+        "Dopo ogni ricezione PoPT attende TXD prima di trasmettere. spento (default): tutto attende. Risposta al "
+        "poll: la risposta a un poll parte subito. Con conferma: anche ogni conferma dovuta (RR/RNR). Frame I, UI, "
+        "digi ed eco RX attendono sempre; non con DAMA. Su radio simplex una terza stazione non è protetta: per "
+        "cavo, pty, AXIP e collegamenti veloci.",
+        "После каждого приёма PoPT ждёт TXD перед передачей. выкл (по умолчанию): всё ждёт. Ответ на опрос: "
+        "ответ на опрос уходит сразу. С подтверждением: также каждое положенное подтверждение (RR/RNR). I-кадры, "
+        "UI, дигипитер и RX-эхо ждут всегда; не с DAMA. На симплексном радиоканале третья станция не защищена: "
+        "для кабеля, pty, AXIP и быстрых линий.",
+        "Після кожного прийому PoPT чекає TXD перед передаванням. вимк (типово): усе чекає. Відповідь на "
+        "опитування: відповідь іде одразу. З підтвердженням: також кожне належне підтвердження (RR/RNR). "
+        "I-кадри, UI, дигіпітер і RX-луна чекають завжди; не з DAMA. На симплексному радіоканалі третя станція "
+        "не захищена: для кабелю, pty, AXIP і швидких ліній.",
+        "Tras cada recepción PoPT espera TXD antes de transmitir. apagado (por defecto): todo espera. Respuesta "
+        "al poll: la respuesta a un poll sale enseguida. Con confirmación: también cada confirmación debida "
+        "(RR/RNR). Tramas I, UI, digi y eco RX esperan siempre; no con DAMA. En radio símplex una tercera estación "
+        "no queda protegida: para cable, pty, AXIP y enlaces rápidos."),
+    't2e_rx_wait_bypass_off': ("aus", "off", "uit", "arrêt", "vyp", "wył.", "desligado", "spento", "выкл", "вимк",
+                               "apagado"),
+    't2e_rx_wait_bypass_poll': ("Poll-Antwort", "poll answer", "poll-antwoord", "réponse au poll",
+                                "odpověď na poll", "odpowiedź na poll", "resposta ao poll", "risposta al poll",
+                                "ответ на опрос", "відповідь на опитування", "respuesta al poll"),
+    't2e_rx_wait_bypass_ack': ("Poll-Antwort + Quittung", "poll answer + ack", "poll-antwoord + bevestiging",
+                               "réponse au poll + acquittement", "odpověď na poll + potvrzení",
+                               "odpowiedź na poll + potwierdzenie", "resposta ao poll + confirmação",
+                               "risposta al poll + conferma", "ответ на опрос + подтверждение",
+                               "відповідь на опитування + підтвердження", "respuesta al poll + confirmación"),
+    # PRIO 9 L3 (2): UI gateway ALIAS-n
+    't2e_grp_gateway': ("UI-Gateway", "UI gateway", "UI-gateway", "Passerelle UI", "UI brána", "Bramka UI",
+                        "Gateway UI", "Gateway UI", "UI-шлюз", "UI-шлюз", "Pasarela UI"),
+    't2e_ui_gateway': ("UI über ALIAS-n weitergeben", "Pass UI via ALIAS-n on", "UI via ALIAS-n doorgeven",
+                       "Relayer l'UI via ALIAS-n", "Předávat UI přes ALIAS-n", "Przekazuj UI przez ALIAS-n",
+                       "Passar UI via ALIAS-n", "Inoltra UI via ALIAS-n", "Передавать UI через ALIAS-n",
+                       "Передавати UI через ALIAS-n", "Pasar UI vía ALIAS-n"),
+    't2e_ui_gateway_tip': (
+        "Ab Werk aus; an beiden Ports nötig. Ein UI-Frame (PID F0) über den Routing-Alias mit SSID n, z. B. die "
+        "MAIL-Bake einer Box, geht auf Port n erneut raus, wie bei TNN. Nie auf den Empfangsport. Nur mit Routing. "
+        "Fremde können damit auf Port n senden.",
+        "Off by default; needed on both ports. A UI frame (PID F0) via the routing alias with SSID n, e.g. the MAIL "
+        "beacon of a BBS, goes out again on port n, as in TNN. Never on the receiving port. Only with routing. "
+        "Others can send on port n with it.",
+        "Standaard uit; op beide poorten nodig. Een UI-frame (PID F0) via de routing-alias met SSID n, bijv. de "
+        "MAIL-baken van een box, gaat opnieuw uit op poort n, zoals bij TNN. Nooit op de ontvangstpoort. Alleen "
+        "met routing. Anderen kunnen zo op poort n zenden.",
+        "Désactivé par défaut ; nécessaire sur les deux ports. Une trame UI (PID F0) via l'alias de routage avec "
+        "SSID n, p. ex. la balise MAIL d'une BBS, repart sur le port n, comme avec TNN. Jamais sur le port de "
+        "réception. Seulement avec le routage. D'autres peuvent ainsi émettre sur le port n.",
+        "Výchozí vypnuto; nutné na obou portech. UI-rámec (PID F0) přes směrovací alias se SSID n, např. MAIL "
+        "maják BBS, odejde znovu na port n, jako u TNN. Nikdy na přijímací port. Jen se směrováním. Cizí tak mohou "
+        "vysílat na portu n.",
+        "Domyślnie wyłączone; potrzebne na obu portach. Ramka UI (PID F0) przez alias routingu z SSID n, np. "
+        "boja MAIL skrzynki, wychodzi ponownie na porcie n, jak w TNN. Nigdy na port odbioru. Tylko z routingiem. "
+        "Obcy mogą tak nadawać na porcie n.",
+        "Desligado por predefinição; necessário nas duas portas. Uma trama UI (PID F0) via o alias de routing com "
+        "SSID n, p. ex. o farol MAIL de uma BBS, sai de novo na porta n, como no TNN. Nunca na porta de receção. "
+        "Só com routing. Outros podem assim emitir na porta n.",
+        "Spento per default; serve su entrambe le porte. Un frame UI (PID F0) via l'alias di routing con SSID n, "
+        "p. es. il beacon MAIL di una BBS, riparte sulla porta n, come in TNN. Mai sulla porta di ricezione. Solo "
+        "con il routing. Altri possono così trasmettere sulla porta n.",
+        "По умолчанию выкл; нужно на обоих портах. UI-кадр (PID F0) через алиас маршрутизации с SSID n, напр. "
+        "MAIL-маяк BBS, снова уходит на порт n, как в TNN. Никогда на порт приёма. Только с маршрутизацией. "
+        "Чужие станции могут так передавать на порту n.",
+        "Типово вимк; потрібно на обох портах. UI-кадр (PID F0) через аліас маршрутизації з SSID n, напр. "
+        "MAIL-маяк BBS, знову йде на порт n, як у TNN. Ніколи на порт прийому. Лише з маршрутизацією. Чужі "
+        "станції можуть так передавати на порту n.",
+        "Apagado por defecto; hace falta en ambos puertos. Una trama UI (PID F0) vía el alias de routing con SSID "
+        "n, p. ej. la baliza MAIL de una BBS, sale de nuevo por el puerto n, como en TNN. Nunca por el puerto de "
+        "recepción. Solo con routing. Otros pueden así transmitir por el puerto n."),
+}
+for _key, _texts in _ACKW.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
 
 def _build() -> dict:
     table = {}

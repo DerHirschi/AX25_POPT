@@ -21,7 +21,7 @@ class _Coord:
 
 
 def _pm(handler, ports=(1,)):
-    return types.SimpleNamespace(_popt_handler=handler,
+    return types.SimpleNamespace(_popt_handler=handler, is_lent=lambda pid: False,     # 45c: PortManager.is_lent
                                  ax25_ports={p: object() for p in ports})
 
 
@@ -52,7 +52,7 @@ class TestReinitShutdownSteps(unittest.TestCase):
         order = []
         handler = types.SimpleNamespace(api=mock.Mock())
         pm = types.SimpleNamespace(
-            _popt_handler=handler, ax25_ports={},
+            _popt_handler=handler, ax25_ports={}, is_lent=lambda pid: False,
             _run_shutdown_steps=lambda pid: order.append(('steps', pid)),
             close_port=lambda pid: order.append(('close', pid)),
             init_port=lambda port_id: False)
@@ -85,7 +85,7 @@ class TestMultiChReinit(unittest.TestCase):
         order = []
         port = mock.Mock()
         pm = types.SimpleNamespace(_popt_handler=types.SimpleNamespace(api=mock.Mock()),
-                                   ax25_ports={0: port, 1: port})
+                                   ax25_ports={0: port, 1: port}, is_lent=lambda pid: False)
 
         def close(pid):
             order.append(('close', pid))
@@ -111,7 +111,7 @@ class TestMultiChReinit(unittest.TestCase):
         order = []
         master, slave = mock.Mock(), mock.Mock()
         pm = types.SimpleNamespace(_popt_handler=types.SimpleNamespace(api=mock.Mock()),
-                                   ax25_ports={0: master, 1: slave})
+                                   ax25_ports={0: master, 1: slave}, is_lent=lambda pid: False)
 
         def close(pid):
             order.append(('close', pid))

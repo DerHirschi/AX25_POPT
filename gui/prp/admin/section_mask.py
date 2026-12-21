@@ -29,6 +29,41 @@ GEOMETRY = {'beacon_tasks': '1090x640'}
 AREAS.update({key: _GENERAL for key in _GENERAL[2]})
 
 
+# GUI>PRP-7: list sections are changed by index. Before sending, the editor fetches the list again; an
+# index whose entry no longer has these values (the other station deleted or added one) is not sent.
+LIST_IDENTITY = {'beacon_tasks': ('own_call', 'port_id')}
+
+
+def list_tops(changes) -> set:
+    """ list sections (LIST_IDENTITY) the changes address by index """
+    tops = set()
+    for path in changes or {}:
+        parts = path.split('.')
+        if parts[0] in LIST_IDENTITY and len(parts) > 1 and parts[1].isdigit():
+            tops.add(parts[0])
+    return tops
+
+
+def moved_paths(top, old, new, changes) -> list:
+    """ paths of changes below top whose list entry is no longer the same one (or gone): never sent.
+    Anything that cannot be compared counts as moved (fail closed). """
+    keys = LIST_IDENTITY.get(top, ())
+    moved = []
+    for path in sorted(changes or {}):
+        parts = path.split('.')
+        if parts[0] != top or len(parts) < 2 or not parts[1].isdigit():
+            continue
+        index = int(parts[1])
+        try:
+            before, now = old[index], new[index]
+            same = all(str(before.get(k)) == str(now.get(k)) for k in keys)
+        except (IndexError, KeyError, TypeError, AttributeError):
+            same = False
+        if not same:
+            moved.append(path)
+    return moved
+
+
 def area_of(path):
     """ the section of a path when a settings form exists for it, else None """
     top = str(path or '').split('.')[0]

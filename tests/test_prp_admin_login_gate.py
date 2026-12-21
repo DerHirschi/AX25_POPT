@@ -297,6 +297,25 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self._set('port_cfgs.0', dict(self.cfg.get_port_CFG_fm_id(0), parm_T3=200))['status'],
                          'ok')
 
+    def test_port_tnc_switches_refused(self):
+        """ R37 (45a/45b): probe, KISS exit, auto KISS and the consent to stored TNC commands - local only,
+        as a path and inside the port; the other port fields stay remote """
+        port = getNew_port_cfg()
+        port.update(parm_PortNr=0, parm_PortName='P0', parm_PortTyp='KISSSER', parm_PortParm=('/dev/ttyUSB0', 9600))
+        self.cfg.set_port_CFG_fm_id(0, port)
+        for field in ('parm_tnc_probe', 'parm_tnc_probe_kiss_exit', 'parm_tnc_auto_kiss', 'parm_tnc_store_ok'):
+            self.assertIn(field, port)
+            ret = self._set(f'port_cfgs.0.{field}', True)
+            self.assertEqual(ret['status'], 'error', field)
+            self.assertIn('locally only', ret['reason'], field)
+            self.assertEqual(self._set('port_cfgs.0', dict(port, **{field: True}))['status'], 'error', field)
+            self.assertEqual(self._set('port_cfgs', {'0': dict(port, **{field: True})})['status'], 'error', field)
+            self.assertIs(self.cfg.get_port_CFG_fm_id(0)[field], False, field)
+        self.assertEqual(self._set('port_cfgs.0', dict(self.cfg.get_port_CFG_fm_id(0), parm_T2=1500))['status'],
+                         'ok')
+        self.assertNotIn('parm_tnc2emu', [f for f in prpAdminMod_config._LOCAL_ONLY_FIELDS['port_cfgs']
+                                          if f.startswith('parm_tnc_')])
+
     def test_forward_path_onewire_device_and_gpio_refused(self):
         """ SECURITY-58: BBS forward connect path (L4), 1-Wire device path (L5), whole gpio_cfg (L3) """
         from cfg.default_config import getNew_1wire_cfg, getNew_1wire_device_cfg

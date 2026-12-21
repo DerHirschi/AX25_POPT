@@ -22,6 +22,7 @@ Format (cfg/sysprofile/README.txt): INI read with configparser, UTF-8, comments 
   has blanks. Invalid lines are dropped.
 * versions = >=1.79, <1.80 (operators >=, <, ==; numbers and letters, e.g. 1.79cb07, 6.0.25).
 * Catalog keys (core/sysprofile/catalog.py): a value outside the catalog is dropped.
+* Other values: one line, a pair of double quotes around the value is removed ("Ok", "x y ").
 
 Never raises to the caller: a broken file is skipped with one WARNING per file and change, a broken
 profile falls out, generic is always there (built in if cfg/sysprofile/generic.ini is broken). The
@@ -327,6 +328,8 @@ class ProfileStore:
                         detect[key] = tuple(rules)
                     out[key] = value
                     continue
+                if len(value) >= 2 and value[0] == value[-1] == '"' and '"' not in value[1:-1]:
+                    value = value[1:-1]         # "text with blanks" -> text with blanks
                 if '\n' in value or len(value) > VALUE_MAX:
                     self._warn(path, stamp, f'[{name}] {key}: more than one line or {VALUE_MAX} characters, ignored')
                     continue

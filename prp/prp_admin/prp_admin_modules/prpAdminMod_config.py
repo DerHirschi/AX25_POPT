@@ -96,10 +96,13 @@ _PRP_EXTRA_LOCAL_FIELDS = {
     # 'name*' = every field starting with name. Still remote: name, colours, T2/T3/N2, PacLen, MaxFrame, TXD.
     # CORE>KOORDINATION-31: also the backend dicts of TELNET, TNC2-EMU (TCP bind/port, pty, serial device,
     # radio port), MESHTASTIC/MESHCORE (connection type) and the peer of an INTERN port pair.
+    # R37 (KOORDINATION, on PRP>KOORDINATION-62): the TNC switches of KISS serial (PRIO 45a/45b: probe, KISS exit,
+    # auto KISS, consent to commands the TNC stores) - local device matters behind a question in the port tab,
+    # which a remote set would skip. 'parm_tnc_*' also takes later switches of the group (not parm_tnc2emu).
     'port_cfgs': frozenset({'parm_ext_instance', 'parm_PortNr', 'parm_PortTyp', 'parm_PortParm', 'parm_baud',
                             'parm_serial_*', 'parm_kiss_*', 'parm_set_kiss_param', 'parm_full_duplex',
                             'parm_StationCalls', 'parm_telnet', 'parm_axip_*', 'parm_tnc2emu',
-                            'parm_meshtastic', 'parm_meshcore', 'parm_intern_peer'}),
+                            'parm_meshtastic', 'parm_meshcore', 'parm_intern_peer', 'parm_tnc_*'}),
     # SECURITY-58 L4: the connect path of a forward partner (redirects the forward and its mail)
     'bbs_main':  frozenset({'conn_script'}),
 }

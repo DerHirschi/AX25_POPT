@@ -356,6 +356,23 @@ class RoutingEngine:
             return None
         return dict(call=call, peer=best, digis=digis)
 
+    @_busy(lambda: [])
+    def ui_axip_targets(self, port_id: int) -> list:
+        """Port thread: AXIP addresses of the routing links on an AXIP port, for UI frames without an address of their
+        own (STATUS/MAIL beacons ...): TNN sends broadcasts over AXIP to its routes. Fixed and learned links alike,
+        each address once; [] if routing is off or the port has no link with an address."""
+        if not self.enabled:
+            return []
+        with read_lock(self.db, 'ui_axip_targets', PORT_WAIT):
+            peers = [peer for peer in self.db.peers
+                     if peer.port_id == port_id and peer.enabled and not getattr(peer, 'internal', False)]
+        out = []
+        for peer in peers:
+            addr = tuple(self.links.resolve_axip(peer))
+            if addr and addr[0] and addr not in out:
+                out.append(addr)
+        return out
+
     @_busy(lambda: None)
     def digi_route(self, next_call: str):
         """Port thread: L2 frame with our node call as next digi (TNN istomev() /

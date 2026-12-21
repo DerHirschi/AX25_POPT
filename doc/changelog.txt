@@ -1,6 +1,27 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Stationstexte nach Zeitplan und je Port: C-, Bye-, Info-, Langinfo- und News-Text einer eigenen Station
+  können Varianten haben (Dateien <Call>.<Variante>.ctx usw.). Welche gilt, bestimmt ein Zeitplan (z. B.
+  nachts kurz), der Einstiegsport oder ein von Hand gesetzter Zustand. Ein Port kann ganz ohne C-Text sein.
+  Der Port-Text ersetzt den Text, wahlweise wird er angehängt (wie bei TNN). Ohne Einstellung bleibt alles wie
+  vorher. Die Variantendateien gehen bei Export und Import mit. Neuer Sysop-Befehl TEXT (zeigt die Wahl,
+  TEXT VAR <Name>|AUTO schaltet um), nach SYS oder mit dem Recht station_text, das ab Werk niemand hat.
+- Systemprofile fremder Software (erster Schritt): PoPT liest Eigenheiten anderer Knoten- und Box-Software aus
+  Textdateien in cfg/sysprofile/ statt aus festen Werten im Code. Dabei sind Profile für BPQ und PoPT selbst.
+  Der BPQ-Login (Befehl, Antwortform, Erfolgstext) kommt jetzt aus dem Profil, das Verhalten bleibt gleich.
+  Eigene Profile oder Änderungen legt der Sysop in data/userdata/sysprofile/ ab; sie gelten ohne Neustart.
+  Format und Regeln: cfg/sysprofile/README.txt.
+- ACHTUNG, Sendeverhalten AXIP: Eine UI-Bake ohne eigene Zieladresse (z. B. an STATUS, MAIL oder ID) geht auf
+  einem AXIP-Port jetzt an die AXIP-Adressen der Routing-Links dieses Ports, so wie TheNetNode Broadcasts über AXIP
+  an seine Routen schickt. Bisher wurde sie dort ohne Meldung verworfen. Ohne Routing-Link auf dem Port kommt
+  einmal je Port und Ziel eine Warnung im Log, gesendet wird nichts. Adressen aus der Benutzerdatenbank, die keine
+  Routing-Links sind, bekommen nichts. Multicast-Ports verhalten sich wie bisher.
+- Routing: Der Node nimmt Connects über seinen Alias als Digi an, mit beliebiger SSID (wie TheNetNode):
+  „C ZIEL via ALIAS“ geht jetzt wie „C ZIEL via NODE-RUFZEICHEN“. Ist der Alias zugleich ein PoPT-Digi oder ein
+  Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
+  die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
+  Port nicht an.
 - BBS: passiver Forward (Einstellungen › Passiver Forward). Die BBS hört FBB-Forward zwischen zwei
   eingetragenen Stationen auf einem KISS-Port oder am AXIP-Port des eigenen MCast-Servers mit (andere AXIP-
   und Telnet-Ports nie) und übernimmt vollständige Mails für sich: private Mail an
@@ -13,6 +34,7 @@ Neu:
     weiter. Gehaltene Mails werden erst nach der Freigabe weitergeforwardet.
   - Bietet der Partner die Mail später regulär an, lehnt PoPT sie mit "-" ab: Es wird nur der Mailtext
     gespart, nicht der Forward.
+  - Beide Stationen der mitgehörten Sitzung haben die Mail schon: Sie wird keiner von beiden angeboten.
   - Aus mitgehörten Mails werden keine Routen gelernt. Ein Import schaltet den passiven Forward nie ein.
 - Routing: Vorschau für den Umzug von TheNetNode. Eine TNN-Startdatei (TNN179.TNB) wird gelesen und auf die
   Routing-Konfiguration abgebildet: Links, PARMS/L4PARMS, STATUS-Bake, L4AUTO je Port, eigene IP und lokale Hosts.
@@ -85,6 +107,17 @@ Neu:
     · Intern spricht das Fenster mit einem „Ziel“ statt fest mit dem Emulator-Port. Damit kann später der echte
       TNC an einem seriellen Port als zweites Ziel dazukommen (der Port wird dann für die Dauer exklusiv
       abgegeben, vorher fragt das Fenster nach). Heute gibt es nur den Emulator; am Verhalten ändert sich nichts.
+    · Neu: das Terminal auch am echten TNC eines seriellen KISS-Ports. Nach einer Rückfrage (Vorgabe Abbrechen)
+      gibt PoPT den Port für die Dauer ab: Dienste beenden ihre Arbeit, Verbindungen werden sauber getrennt,
+      der TNC bekommt die KISS-Endbefehle, das Gerät wird geschlossen (Mehrkanal-Slaves zuerst). Dann öffnet das
+      Fenster die Schnittstelle selbst. Beim Trennen oder Schließen öffnet PoPT den Port wieder, die
+      Startbefehle schalten den TNC zurück in KISS. Solange der Port ausgeliehen ist, öffnet ihn nichts anderes
+      (kein Neustart, kein Reinit). Beendet sich PoPT, schließt das Fenster die Schnittstelle. ESC JHOST1 und
+      ESC @K lehnt das Fenster auch hier ab.
+    · Neu: das Terminal auch an einem seriellen KISS-Port, der nicht läuft, etwa weil der TNC hängt. Die
+      Portliste zeigt ihn als „gestoppt“. Es wird nichts geschlossen; beim Trennen versucht PoPT, den Port zu
+      starten. Klappt das nicht, sagt es das Fenster, und PoPT versucht es mit den üblichen Pausen des
+      Geräte-Neustarts weiter.
     · Neu: Schalter „Hostmode mitlesen“ (zur Fehlersuche, ab Werk aus). Nutzt ein Programm (z. B. ein Node) den
       Port im Hostmode, zeigt das Fenster dessen Blöcke lesbar an: „->“ Programm an TNC, „<-“ TNC an Programm,
       mit Kanal und Art. Die ständigen G-Abfragen lassen sich ausblenden. Das Fenster liest nur mit und ändert
@@ -651,6 +684,8 @@ Neu:
   - Ändert der Sysop denselben Port vorher selbst, gilt seine Änderung, der Rückfall entfällt.
   - Gerät, Adresse, Baudrate, KISS-Werte, Rufzeichen des Ports und Ähnliches bleiben wie bisher nur an der
     Station selbst einstellbar.
+  - Ebenso die TNC-Schalter von KISS seriell (Probe, KISS-Ausstieg, Auto-KISS, Zustimmung zu dauerhaften
+    TNC-Befehlen): fern nicht setzbar, auch nicht von einer älteren oder fremden Admin-GUI.
 - PRP-Admin, Reiter „Konfiguration“: Ports in derselben Maske wie in den lokalen Einstellungen. Wählt man
   einen Port (port_cfgs › Nummer), öffnet „Maske …“ den gewohnten Port-Reiter mit den Werten der Gegenstation.
   - Gesendet wird aus der Maske nichts. „In die Änderungen übernehmen“ legt die geänderten Felder in die
@@ -921,12 +956,28 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- UI-Gateway ALIAS-n wie bei TNN (neu, Port-Schalter „UI über ALIAS-n weitergeben“, Experte → UI-Gateway, ab
+  Werk aus, an beiden Ports nötig, nur mit Routing), ACHTUNG, Funkverhalten geändert, aber nur mit Schalter: Ein
+  UI-Frame mit PID F0 über den Routing-Alias mit SSID n (z. B. die MAIL-Bake einer Box) geht auf Port n erneut
+  raus, nie auf den Empfangsport. Im Pfad steht danach der Alias mit dem Empfangsport als SSID, damit Antworten
+  zurückfinden. Dieselbe Bake geht höchstens alle 30 s einmal auf denselben Port. Im Port-Fenster stehen die
+  Expertengruppen jetzt dichter (DAMA-Master über zwei Zeilen).
+- Quittung auf schnellen Strecken (neu, zwei Port-Schalter im Port-Fenster unter Experte → Quittung, ab Werk aus),
+  ACHTUNG, Funkverhalten geändert, aber nur mit eingeschaltetem Schalter: „T2 lernen“ senkt die Antwortverzögerung T2
+  einer Verbindung, wenn die Gegenstelle ein I-Frame wiederholt, bevor T2 abgelaufen ist (halber Wiederholabstand,
+  mindestens 10 ms). „Vor Ende der Wartezeit“: Bei „Poll-Antwort“ geht die Antwort auf einen Poll der Gegenstelle
+  sofort raus, ohne die Wartezeit nach dem Empfang (TXD) abzuwarten. Bei „Poll-Antwort + Quittung“ gilt das auch für
+  jede fällige Quittung. Daten, Baken, Digi und RX-Echo warten weiter; mit DAMA bleibt alles beim Alten. Gedacht für
+  Kabel, Pty, AXIP und schnelle Strecken. Auf Simplex-Funk wird ein dritter Sender, der gerade sendet, damit nicht
+  geschützt.
 - Gesamtsystem: Ist kein Digi eingeschaltet (keine Digi-Station aktiv, keine laufende Managed-Digi-Verbindung),
   zeigt der Kasten DIGI „aus“ (grau gestrichelt), ohne Zähler und ohne Port-Leitungen. Vorher zählte er auch
   Antworten wie DM, die über den Digi-Puffer des Ports gehen, und leuchtete grün. Die Leitung DIGI – HOST gibt es
   nicht mehr: Ein Digi verbindet nur Ports.
 - Gesamtsystem: Die Beschriftung „LL“ an der Leitung zum Kasten LOKAL (unter CONVERSE) steht ein Zeichen weiter
   rechts und klebt nicht mehr an der Leitung.
+- Node-CLI: Routing-Nachbarn und eingetragene Converse-Hosts bekommen beim Connect keinen C-Text mehr, nur
+  die Stationskennung (wie bei TNN).
 - Port-Fenster (EAX.25 / DAMA) und Mesh-Chat: Ein geleerter Hinweis zeigte noch ein einsames „○“, zum Beispiel über
   „Expertenwerte zeigen“. Ohne Hinweistext bleibt die Zeile jetzt leer.
 - Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
@@ -1057,6 +1108,14 @@ Fixes:
   für DTR, RTS und XON/XOFF auch unter Linux und Windows, nach jedem Öffnen (auch beim Wiederanlauf). Ab Werk aus:
   Dort gelten wie bisher die Vorgaben von pyserial. Unter macOS werden die Werte wie bisher immer gesetzt. Ein
   Schalter in den Einstellungen folgt; bis dahin steht der Wert nur in der Port-Konfiguration.
+- AX25-Kernel-Port: Was andere Programme auf dem Interface senden (z. B. Baken von „beacon“), galt bisher als
+  Empfang. Jetzt zeigt PoPT es ab Werk nur im Monitor (als gesendet). Neue Port-Einstellung
+  parm_kernel_outgoing: „monitor“ (ab Werk), „ignore“ (gar nicht zeigen) oder „rx“ (wie bisher als Empfang).
+  Eigene Sendungen von PoPT betrifft das nicht. Weitere Änderungen:
+  - Fehlt das Recht CAP_NET_RAW, sagt die Meldung im Log, wie man es dem Python-Interpreter gibt (setcap).
+  - Hat das Interface das Rufzeichen einer PoPT-Station, warnt PoPT beim Öffnen: Der AX.25-Stack des Kernels
+    antwortet sonst auch auf Frames an dieses Rufzeichen.
+  - Größere Frames (bis 4096 Byte, z. B. EAX.25 mit großer PacLen) werden nicht mehr abgeschnitten.
 - AGWPE-Ports, neue Port-Einstellungen (noch ohne Schalter in den Einstellungen, ab Werk wie bisher):
   - parm_agw_port: -1 (ab Werk) sendet wie bisher auf AGW-Port 0 und nimmt Frames aller AGW-Ports an. Mit einer
     Zahl ab 0 sendet PoPT auf diesem AGW-Port und nimmt nur dessen Frames an. Für ein Soundmodem mit mehreren

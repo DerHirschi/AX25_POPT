@@ -149,6 +149,20 @@ class TestFormat(StoreCase):
         self.assertNotIn('unknown', p.sections)
         self.assertIn('not in the catalog', self.warnings())
 
+    def test_quotes_and_login_catalogs(self):
+        self.write('some-node', """\
+            [profile]
+            format = 1
+            [login]
+            ok_text = "Ok "
+            cmd = "A"B"
+            answer_form = cmd_chars
+            fill_ok = maybe
+            prompt_end = )
+            """)
+        login = dict(self.store.by_id('some-node').section('login'))
+        self.assertEqual(login, {'ok_text': 'Ok ', 'cmd': '"A"B"', 'answer_form': 'cmd_chars'})
+
     def test_rule_text_limit(self):
         self.assertEqual(L.parse_rule('equals "' + 'x' * 80 + '"', 'ident'), ('equals', 'x' * 80))
         self.assertIsNone(L.parse_rule('equals "' + 'x' * 81 + '"', 'ident'))

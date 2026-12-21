@@ -18,6 +18,8 @@ from gui.tnc_term.term_model import TermModel, MAX_LINES
 POLL_MS = 50
 POLL_IDLE_MS = 250          # not connected: only the port list may change (review GUI>TNC-2)
 WAIT_KEYS = ('t2e_term_full', 't2e_term_no_host', 't2e_term_no_kiss')     # hints: input refused
+DOWN_KEYS = ('t2e_term_busy', 't2e_term_stopped', 't2e_term_closed', 't2e_term_lend_failed', 't2e_term_serial_lost',
+             't2e_term_return_failed')
 MANAGER_ATTR = 'tnc_term_win'
 
 
@@ -127,7 +129,10 @@ class TncTermWin(PoPTToplevel):
     def _refresh_ports(self):
         ports = self._model.ports()
         self._port_ids = [pid for pid, _label in ports]
-        self._port_box.configure(values=[label for _pid, label in ports])
+        tab = self._getTabStr
+        # PRIO 45d: a label may be (text key, args) (stopped serial port)
+        self._port_box.configure(values=[label if isinstance(label, str) else tab(label[0]).format(*label[1])
+                                         for _pid, label in ports])
         if self._model.connected and self._model.port_id in self._port_ids:
             self._port_box.current(self._port_ids.index(self._model.port_id))
         elif ports and self._port_box.current() < 0:
@@ -149,12 +154,13 @@ class TncTermWin(PoPTToplevel):
         self._update_state()
 
     def _confirmed(self, port_id) -> bool:
-        """ PRIO 35c: an exclusive target (later: real TNC) takes the device away from PoPT, ask first """
+        """ PRIO 35c/45c: an exclusive target (real TNC) takes the device away from PoPT, ask first (Cancel) """
         question = self._model.confirm_text(port_id)
         if not question:
             return True
         key, args = question
-        return askokcancel(self._getTabStr('t2e_term_title'), self._getTabStr(key).format(*args), parent=self)
+        return askokcancel(self._getTabStr('t2e_term_title'), self._getTabStr(key).format(*args),
+                           default='cancel', parent=self)
 
     def _on_tap(self):
         model = self._model
@@ -244,7 +250,7 @@ class TncTermWin(PoPTToplevel):
         elif model.connected:
             state = 'wait' if model.locked() or key in WAIT_KEYS else 'up'
         else:
-            state = 'down' if key in ('t2e_term_busy', 't2e_term_stopped', 't2e_term_closed') else 'off'
+            state = 'down' if key in DOWN_KEYS else 'off'
         try:
             text = tab(key).format(*args)
         except (IndexError, KeyError):

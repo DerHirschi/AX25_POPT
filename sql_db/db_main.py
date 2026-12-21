@@ -10,6 +10,7 @@ from fnc.str_fnc import convert_str_to_datetime
 from sql_db.db_aprs_wx import AprsWxDBMixin
 from sql_db.db_base import DBBase
 from sql_db.db_bbs_read import BbsReadDBMixin
+from sql_db.db_bbs_bid import BbsBidDBMixin
 from sql_db.db_conn_hist import ConnHistDBMixin
 from sql_db.db_guestbook import GuestbookDBMixin
 from sql_db.db_index_build import IndexBuildMixin
@@ -19,7 +20,7 @@ from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
 from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, SQL_BBS_TABLES, \
     SQLITE_BBS_TABLES, USERDB_TABLES, SQLITE_USERDB_TABLES, APRS_TABLES, SQLITE_APRS_TABLES, PORT_STATISTIK_TAB, \
     SQLITE_PORT_STATISTIK_TAB, CONN_HIST_TABLES, SQLITE_CONN_HIST_TABLES, GROUP_INDEXES, \
-    GUESTBOOK_TABLES, SQLITE_GUESTBOOK_TABLES
+    GUESTBOOK_TABLES, SQLITE_GUESTBOOK_TABLES, BBS_BID_TABLES, SQLITE_BBS_BID_TABLES
 
 
 DEFAULT_MYSQL_PORT = 3306
@@ -52,7 +53,8 @@ def db_settings() -> dict:
     }
 
 
-class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsReadDBMixin, AprsWxDBMixin, StatisticDBMixin, IndexBuildMixin):
+class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, BbsReadDBMixin, AprsWxDBMixin,
+                   StatisticDBMixin, IndexBuildMixin):
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
@@ -145,6 +147,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsReadDBMixin, Ap
                         'port_stat': PORT_STATISTIK_TAB,
                         'conn_hist': CONN_HIST_TABLES,
                         'guestbook': GUESTBOOK_TABLES,
+                        'bbs_bid': BBS_BID_TABLES,
                         # 'mh': MH_TABLES,
                     }.get(tables, {})
                 else:
@@ -155,6 +158,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsReadDBMixin, Ap
                         'port_stat': SQLITE_PORT_STATISTIK_TAB,
                         'conn_hist': SQLITE_CONN_HIST_TABLES,
                         'guestbook': SQLITE_GUESTBOOK_TABLES,
+                        'bbs_bid': SQLITE_BBS_BID_TABLES,
                         # 'mh': SQLITE_MH_TABLES,
                     }.get(tables, {})
                 # S2b: hour/day/run-time/station tables with the port statistics; popt_schema with any group
@@ -1333,6 +1337,34 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsReadDBMixin, Ap
                  f"WHERE BID IN {id_str};")
         self._commit_query_bin(query, id_str_data)
         return True
+
+    def bbs_add_in_marks(self, bid: str, marks: list) -> bool:
+        """ BBS (R37 passive forward): marks for an incoming mail by its BID in pms_in_mark (one row per mark,
+            a mark set twice stays one row). Removed with the mail (bbs_trash_in_msg_by_MID). """
+        marks = [str(m)[:30] for m in (marks or []) if m]
+        if not bid or not marks:
+            return False
+        ret = self._send_query_bin("SELECT MSGID FROM pms_in_msg WHERE BID = %s;", (str(bid),))
+        if not ret:
+            return False
+        msg_id = ret[0][0]
+        ts = datetime.now().strftime(SQL_TIME_FORMAT)
+        query = f"{self._insert_ignore()} pms_in_mark (MSGID, BID, mark, ts) VALUES (%s, %s, %s, %s);"
+        with self.transaction():
+            for mark in marks:
+                self._commit_query_bin(query, (msg_id, str(bid), mark, ts))
+        return True
+
+    def bbs_get_in_marks(self, bid: str) -> list:
+        """ Marks of an incoming mail by its BID (pms_in_mark), [] if none or no DB. """
+        if not bid:
+            return []
+        ret = self._send_query_bin("SELECT mark FROM pms_in_mark WHERE BID = %s ORDER BY mark;", (str(bid),))
+        out = []
+        for row in ret or []:
+            mark = row[0]
+            out.append(mark.decode('utf-8', 'replace') if isinstance(mark, (bytes, bytearray)) else str(mark))
+        return out
 
     def bbs_trash_in_msg_by_MID(self, msg_ids: list):
         id_str, id_data = self._in_list(msg_ids)
