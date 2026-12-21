@@ -41,6 +41,33 @@ CHUNK, CHUNK_MS = 200, 300           # below the GUI drain rate (80 frames / 100
 GUI = []
 results = []
 snap_cmds = {}
+# where each Tcl command's Python function was written (file:line), for the leftover-command report
+_SITES = {}
+_orig_register = tk.Misc._register
+
+
+def _register(self, func, subst=None, needcleanup=1):
+    name = _orig_register(self, func, subst, needcleanup)
+    code = getattr(func, '__code__', None) or getattr(getattr(func, '__func__', None), '__code__', None)
+    if code is not None:
+        _SITES[name] = f'{os.path.relpath(code.co_filename)}:{code.co_firstlineno}'
+    return name
+
+
+tk.Misc._register = _register
+tk.Misc.register = _register        # alias made at class creation: patch it as well (validatecommand etc.)
+_orig_var_register = tk.Variable._register
+
+
+def _var_register(self, callback):
+    name = _orig_var_register(self, callback)
+    code = getattr(callback, '__code__', None) or getattr(getattr(callback, '__func__', None), '__code__', None)
+    if code is not None:
+        _SITES[name] = f'trace {os.path.relpath(code.co_filename)}:{code.co_firstlineno} var={self._name}'
+    return name
+
+
+tk.Variable._register = _var_register    # trace_add: the command lives as long as the variable
 
 
 def call(n: int, ssid: int = 0) -> str:
@@ -318,7 +345,7 @@ def script(gui):
                 if c.startswith('.'):
                     key = 'widget ' + c.split('.')[1].lstrip('!').rstrip('0123456789')
                 else:
-                    key = c.lstrip('0123456789') or c
+                    key = _SITES.get(c, c.lstrip('0123456789') or c)
                 names[key] = names.get(key, 0) + 1
             print('SOAKCMD', f'{a}->{b}', len(new), sorted(names.items(), key=lambda x: -x[1])[:25], flush=True)
         snaps['ch'] = tracemalloc.take_snapshot()

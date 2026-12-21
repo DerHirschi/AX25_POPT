@@ -11,6 +11,12 @@ by tkinter together with the widget. On the widget's <Destroy> the bindings that
 no binding is left that calls a deleted command.
 
 Pass a stable callable (a function or a bound method): a new lambda per call is a new command per call.
+
+trace_owned(owner, var, mode, callback): Variable.trace_add whose trace goes with owner. tkinter deletes a
+trace command only on trace_remove() or when the Variable object dies - but the command itself keeps the
+callback, the callback its window, the window the variable: a cycle through Tcl that Python never collects.
+Every window that traced its own variables stayed in memory after closing (routing window: 34 commands per
+opening). On owner's <Destroy> its traces are removed, which breaks the cycle.
 """
 import tkinter as tk
 
@@ -54,10 +60,23 @@ def bind_all_owned(widget, sequence: str, fnc, add: bool = False) -> None:
     bind_class_owned(widget, 'all', sequence, fnc, add)
 
 
+def trace_owned(owner, var, mode, callback) -> str:
+    """var.trace_add(mode, callback), removed again when owner (a widget) is destroyed"""
+    cbname = var.trace_add(mode, callback)
+    if isinstance(owner, tk.Misc):
+        _state(owner).setdefault('traces', []).append((var, mode, cbname))
+    return cbname
+
+
 def _on_destroy(event, widget):
     if event.widget is not widget:      # <Destroy> of a child reaches a toplevel through its bindtags
         return
     st = widget.__dict__.get(_KEY) or {}
+    for var, mode, cbname in st.pop('traces', ()):
+        try:
+            var.trace_remove(mode, cbname)
+        except (tk.TclError, ValueError):
+            pass                        # variable already gone (Tk going down)
     names = set(st.get('cmds', {}).values())
     for class_tag, sequence in st.get('bound', ()):
         try:

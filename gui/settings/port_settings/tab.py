@@ -24,7 +24,7 @@ from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from gui.gui_classes.guiCL_bind import bind_all_owned
+from gui.gui_classes.guiCL_bind import bind_all_owned, trace_owned
 from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side, req_width
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings.port_settings.common import show_state, text_colors
@@ -297,7 +297,7 @@ class PortSetTab:
             if kind == 'telnet':
                 self._bind_hint = ttk.Label(frame, wraplength=440, justify='left')
                 self._bind_hint.grid(row=1, column=0, columnspan=4, sticky='w', pady=(4, 0))
-                p1.trace_add('write', lambda *_a: self._show_bind_hint())
+                trace_owned(frame, p1, 'write', lambda *_a: self._show_bind_hint())
                 self._show_bind_hint()
         extra = ttk.Frame(frame)
         extra.grid(row=2, column=0, columnspan=4, sticky='w', pady=(4, 0))
