@@ -27,7 +27,11 @@ class StationsTab(ttk.Frame):
         if group is None:
             self.table.set_rows([])
             return
-        self.table.set_rows(m.station_rows(group.station_rows(), station_tx, self._win.tr))
+        try:
+            tx_mode = group.snapshot().get('tx_mode')
+        except Exception:       # a group without snapshot (old core): reason without the fallback note
+            tx_mode = None
+        self.table.set_rows(m.station_rows(group.station_rows(), station_tx, self._win.tr, tx_mode))
 
     def menu_entries(self, call: str) -> list:
         """ [(label, port or None)] for the right-click menu of call (port None: remove the assignment) """
