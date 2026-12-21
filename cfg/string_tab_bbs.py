@@ -30,6 +30,11 @@ _DE_EN = {
                                '\r # First password only over Telnet with password or by the sysop.\r'),
     'bbs_alter_pw_locked': ('\r # Passwort ändern nur nach dem BBS-Login oder über Telnet mit Passwort.\r',
                             '\r # Change the password only after the BBS login or over Telnet with password.\r'),
+    'bbs_alter_lo_choose': ('\r # A LO MD5 (empfohlen), A LO BAYCOM oder A LO OFF\r',
+                            '\r # A LO MD5 (recommended), A LO BAYCOM or A LO OFF\r'),
+    'bbs_alter_baycom_weak': (' # BAYCOM schützt nur gegen Ausprobieren, nicht gegen Mithören.\r'
+                              ' # MD5 bevorzugen.\r',
+                              ' # BAYCOM only stops guessing, not listening on the air.\r # Prefer MD5.\r'),
     'bbs_alter_pw_set': ('gesetzt', 'set'),
     'bbs_alter_pw_none': ('keins', 'none'),
     'bbs_alter_pw_deleted': ('\r # Passwort gelöscht, Login ohne Passwort.\r',
@@ -49,6 +54,11 @@ _DE_EN = {
     'bbs_fwd_sf_pw_hint': ('Passwort = BBS-Passwort des Partners in der UserDB',
                            "Password = the partner's BBS password in the UserDB"),
     'bbs_fwd_in_l4': ('Forward auch über NET/ROM-L4 annehmen', 'Accept the forward over NET/ROM L4 too'),
+    # review R19d SOLL 2: neither way proves the partner's call
+    'bbs_fwd_way_hint': ('AXIP-Adresse und NET/ROM-L4 sind kein Nachweis (UDP-Absender fälschbar): '
+                         'nur nach Absprache, besser mit S&F-Passwort',
+                         'AXIP address and NET/ROM L4 prove nothing (UDP sender can be faked): '
+                         'only by arrangement, better with an S&F password'),
     'bbs_fwd_mode': ('Forward-Verfahren:', 'Forward protocol:'),
     'bbs_fwd_mode_hint': ('AUTO: FBB, wenn die SID des Partners F hat, sonst W0RLI/MBL (eine Mail je Vorgang)',
                           "AUTO: FBB if the partner's SID has F, else W0RLI/MBL (one mail at a time)"),
@@ -60,6 +70,24 @@ _DE_EN = {
                         '\r # WEBCODE only over radio or Telnet with password.\r'),
     'bbs_alter_pw_short': ('\r # Für BAYCOM mind. 5 Zeichen ohne Leerzeichen nötig.\r',
                            '\r # BAYCOM needs at least 5 characters without blanks.\r'),
+    # MAIL beacon (PRIO 9): BBS settings tab and partner switch
+    'mail_beacon_settings': ('MAIL-Bake', 'MAIL beacon'),
+    'bbs_mb_on': ('MAIL-Bake auf diesem Port senden', 'Send the MAIL beacon on this port'),
+    'bbs_mb_empty': ('Auch ohne neue Mail senden ($Q = None)', 'Send also without new mail ($Q = None)'),
+    'bbs_mb_text': ('Bakentext im Format FBB BEACONx.SYS (%Minuten, ! Ziel v Digi, $Q = Rufzeichen):',
+                    'Beacon text in the FBB BEACONx.SYS format (%minutes, ! dest v digi, $Q = calls):'),
+    'bbs_mb_hint': ('Die Bake nennt Rufzeichen mit ungelesener PN öffentlich auf Funk. Mindestintervall 10 min.',
+                    'The beacon names calls with unread private mail on air. Interval at least 10 min.'),
+    'bbs_mb_calls': ('Höchstens Rufzeichen je Bake:', 'Max. calls per beacon:'),
+    'bbs_mb_days': ('Nur PN jünger als (Tage):', 'Only mail younger than (days):'),
+    'bbs_mb_default': ('FBB-Vorlage', 'FBB template'),
+    'bbs_mb_rx': ('Fremde MAIL-Baken auswerten (Hinweis bei eigenem Rufzeichen)',
+                  'Evaluate MAIL beacons of other boxes (note for own calls)'),
+    'bbs_mb_rx_known': ('Nur von Forward-Partnern und diesen Stationen:', 'Only from forward partners and these stations:'),
+    'bbs_mb_delay': ('Forward nach Partner-Bake, Zufallsversatz min/max (s):',
+                     'Forward after a partner beacon, random delay min/max (s):'),
+    'bbs_fwd_on_beacon': ('Forward starten, wenn die MAIL-Bake dieses Partners uns nennt',
+                          "Start the forward when this partner's MAIL beacon lists us"),
 }
 
 _TR_BBS = {}

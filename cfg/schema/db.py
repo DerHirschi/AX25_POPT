@@ -43,4 +43,10 @@ ENTRIES = [
       ('Prüft die Datenbank einmal je Woche.', 'Checks the database once a week.'), 'bool', owner='DEV-Core'),
     P('db_maint_cfg.check_weekday', 'db.maint', ('Prüftag', 'Check day'), None,
       'choice', choices=tuple(enumerate(_WEEKDAYS)), owner='DEV-Core'),
+    # read by the nightly job each night (DEV-DB, DB>CONFIG-3)
+    P('db_maint_cfg.conn_hist_keep_days', 'db.maint',
+      ('Verbindungsverlauf aufbewahren (Tage, 0 = immer)', 'Keep connection history (days, 0 = always)'),
+      ('Ältere Einträge im Verbindungsverlauf löscht der Nachtjob, 0 = nie löschen.',
+       'The nightly job deletes older entries of the connection history, 0 = never delete.'),
+      'int', range=MAINT_LIMITS['conn_hist_keep_days'], unit='d', owner='DEV-DB'),
 ]

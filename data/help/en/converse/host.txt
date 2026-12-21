@@ -1,0 +1,8 @@
+# PoPT converse help (host, en) - /help in the converse, lines <= 79 chars
+@short host name of this converse
+@syntax /hostname
+Shows the name this converse is known by in the host network.
+@sysop
+/hostname <name> changes it (4 to 9 characters a-z 0-9 . -), /hostname -
+takes the node call. Only while no host link is open: the name is their
+identity. Stored like in the settings and with CONV H.

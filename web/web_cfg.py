@@ -42,15 +42,12 @@ Note (R20b W-N6): without TLS on loopback the session cookie is a plain cookie. 
 cookies to a port, so other local web services on 127.0.0.1 (other ports) can see it. On a shared
 machine use TLS or keep the BBS-Web off; with TLS the cookie is __Host- and Secure.
 """
-import copy
 import ipaddress
 
-AREAS = ('bbs', 'sys')
-
-_AREA_DEFAULTS = {
-    'bbs': dict(enabled=False, host='127.0.0.1', port=10081, idle_minutes=60, reg_radio=True, reg_approve=True),
-    'sys': dict(enabled=False, host='127.0.0.1', port=10082, idle_minutes=15),
-}
+# One source for the defaults and the normalization of the 'web' section: cfg/web_cfg.py (DEV-Config,
+# fields agreed with DEV-Web B-0155). The names are re-exported here for the web server and its tests.
+from cfg.web_cfg import (AREAS, LOOPBACK_HOST, clean_area_cfg, clean_web_cfg,  # noqa: F401
+                         getNew_web_area_cfg, getNew_web_cfg)
 
 # Ports browsers refuse to connect to (WHATWG Fetch Standard, "bad port"; Chrome and Firefox).
 # 10080 is on it since 2021 (NAT Slipstreaming). A listener on one of them would never be reachable.
@@ -60,89 +57,6 @@ BROWSER_BLOCKED_PORTS = frozenset((
     514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720,
     1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
 ))
-
-_COMMON_DEFAULTS = dict(
-    tls_cert='',
-    tls_key='',
-    behind_proxy=False,
-    allow_plain=False,
-    allowed_hosts=[],
-    max_conn=16,
-    max_conn_ip=4,
-    head_timeout=10.0,
-    body_timeout=10.0,
-    keepalive=15.0,
-    max_head=8192,
-    max_body=65536,
-    abs_hours=12,
-)
-
-# (min, max) of the numeric keys
-_RANGES = {
-    'port': (1, 65535),
-    'max_conn': (1, 256),
-    'max_conn_ip': (1, 64),
-    'head_timeout': (1.0, 120.0),
-    'body_timeout': (1.0, 300.0),
-    'keepalive': (1.0, 300.0),
-    'max_head': (1024, 65536),
-    'max_body': (1024, 1024 * 1024),
-    'idle_minutes': (1, 24 * 60),
-    'abs_hours': (1, 7 * 24),
-}
-
-
-def getNew_web_area_cfg(area: str) -> dict:
-    if area not in AREAS:
-        raise ValueError(f'unknown web area: {area}')
-    ret = copy.deepcopy(_COMMON_DEFAULTS)
-    ret.update(copy.deepcopy(_AREA_DEFAULTS[area]))
-    return ret
-
-
-def getNew_web_cfg() -> dict:
-    return {area: getNew_web_area_cfg(area) for area in AREAS}
-
-
-def _num(value, default, lo, hi):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    if not lo <= value <= hi:
-        return default
-    return type(default)(value)
-
-
-def clean_area_cfg(area: str, raw) -> dict:
-    """ Defaults merged with raw; invalid values replaced by the default, unknown keys kept. """
-    ret = getNew_web_area_cfg(area)
-    if not isinstance(raw, dict):
-        return ret
-    for key, value in raw.items():
-        if key not in ret:
-            ret[key] = copy.deepcopy(value)
-            continue
-        default = ret[key]
-        if key in _RANGES:
-            ret[key] = _num(value, default, *_RANGES[key])
-        elif isinstance(default, bool):
-            ret[key] = value if isinstance(value, bool) else default
-        elif isinstance(default, str):
-            ret[key] = value.strip() if isinstance(value, str) else default
-        elif isinstance(default, list):
-            if isinstance(value, (list, tuple)):
-                ret[key] = [str(v).strip().lower() for v in value if isinstance(v, str) and v.strip()][:64]
-    if not ret['host']:
-        ret['host'] = '127.0.0.1'
-    return ret
-
-
-def clean_web_cfg(raw) -> dict:
-    raw = raw if isinstance(raw, dict) else {}
-    ret = {key: copy.deepcopy(value) for key, value in raw.items() if key not in AREAS}
-    for area in AREAS:
-        ret[area] = clean_area_cfg(area, raw.get(area))
-    return ret
-
 
 def is_loopback(host: str) -> bool:
     host = str(host or '').strip().strip('[]')

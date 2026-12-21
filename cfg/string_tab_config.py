@@ -56,6 +56,11 @@ _DE_EN = {
     'cfg_import_done': ('Import abgeschlossen. Sicherung: {}', 'Import done. Backup: {}'),
     'cfg_restart_hint': ('Stationen, Ports oder Netz geändert: Bitte PoPT neu starten.',
                          'Stations, ports or network changed: please restart PoPT.'),
+    # pipe finding M10: local fields (files, devices, programs, network endpoints) are never imported
+    'cfg_import_kept_local': ('Nicht übernommen, die lokalen Werte bleiben (Dateien, Geräte, Programme, '
+                              'Netzadressen), bitte vor Ort prüfen: {}',
+                              'Not taken, the local values stay (files, devices, programs, network addresses), '
+                              'please check locally: {}'),
     # ------------------------------------------------------------ errors
     'cfg_err_no_section': ('Kein Bereich gewählt.', 'No section chosen.'),
     'cfg_err_no_file': ('Keine Datei gewählt.', 'No file chosen.'),
@@ -226,6 +231,24 @@ _TR_CONFIG = {
                            'Незбережені зміни в інших вкладках буде втрачено. Продовжити?',
                            'Se aplicarán estas secciones:\n{}\n\nAntes se copian todos los archivos de configuración. '
                            'Los cambios sin guardar en las otras pestañas se pierden. ¿Continuar?'),
+    'cfg_import_kept_local': ('Niet overgenomen, de lokale waarden blijven (bestanden, apparaten, programma’s, '
+                              'netwerkadressen), controleer ter plaatse: {}',
+                              'Non repris, les valeurs locales restent (fichiers, périphériques, programmes, '
+                              'adresses réseau), veuillez vérifier sur place : {}',
+                              'Nepřevzato, zůstávají místní hodnoty (soubory, zařízení, programy, síťové adresy), '
+                              'zkontrolujte prosím na místě: {}',
+                              'Nie przejęto, zostają wartości lokalne (pliki, urządzenia, programy, adresy sieciowe), '
+                              'sprawdź na miejscu: {}',
+                              'Não importado, ficam os valores locais (ficheiros, dispositivos, programas, '
+                              'endereços de rede), verifique no local: {}',
+                              'Non importato, restano i valori locali (file, dispositivi, programmi, indirizzi di rete), '
+                              'verificare sul posto: {}',
+                              'Не перенесено, остаются локальные значения (файлы, устройства, программы, '
+                              'сетевые адреса), проверьте на месте: {}',
+                              'Не перенесено, залишаються локальні значення (файли, пристрої, програми, '
+                              'мережеві адреси), перевірте на місці: {}',
+                              'No importado, se mantienen los valores locales (archivos, dispositivos, programas, '
+                              'direcciones de red), compruébelo en el sitio: {}'),
     'cfg_import_done': ('Import voltooid. Back-up: {}', 'Import terminé. Sauvegarde : {}', 'Import dokončen. Záloha: {}',
                         'Import zakończony. Kopia: {}', 'Importação concluída. Cópia: {}',
                         'Importazione completata. Backup: {}', 'Импорт завершён. Копия: {}',

@@ -89,6 +89,29 @@ class Refused(unittest.TestCase):
         self.assertIn(b'*** No forward partner here', out)
         bbs.note_refused_fwd.assert_not_called()
 
+    def test_unknown_bbs_first_contact(self):
+        """ F-R3 (TESTBBS>BBS-13): an unknown BBS calls the first time. The language menu ends with
+            '>' + CR (an FBB caller sends its SID only after such a line), the SID is refused at once. """
+        c, sent, bbs = self.box(cfg=False)
+        c._user_db_ent.bbs_newUser = True
+        c._s0()
+        menu = b''.join(sent)
+        self.assertTrue(menu.endswith(b'>\r'), menu[-20:])
+        sent.clear()
+        c.cli_exec(FBB_LINES)
+        out = b''.join(sent)
+        self.assertIn(b'*** No forward partner here', out)
+        self.assertEqual(c._crone_state_index, 100)                          # disconnect
+
+    def test_new_user_language_choice_still_works(self):
+        c, sent, bbs = self.box(cfg=False)
+        c._user_db_ent.bbs_newUser = True
+        c._s0()
+        sent.clear()
+        c.cli_exec(b'1\r')
+        self.assertNotIn(b'***', b''.join(sent))
+        self.assertNotEqual(c._crone_state_index, 100)
+
     def test_user_lines_stay_user_lines(self):
         c, sent, bbs = self.box()
         c._s0()

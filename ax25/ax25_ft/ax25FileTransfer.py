@@ -1754,7 +1754,7 @@ class YappCMODE(YappMODE):
 
 _CHUNK = 64 * 1024
 CHECK_WAIT_S = 0.05     # DIDADIT RX: wait this long for the check in the port thread, then go on (CHECK state)
-CHECK_STOP_S = 5.0      # abort while checking: wait at most this long for the worker to stop
+CHECK_STOP_S = 0.2      # abort while checking: wait this long for the worker, then it cleans up itself
 
 
 class _CheckCancelled(Exception):
@@ -1935,7 +1935,7 @@ class DidaditMODE(DefaultMODE):
         """ MD5 of the first n bytes of the partial file (resume offer), in pieces """
         md5 = hashlib.md5()
         try:
-            with self._open_part() as fh:
+            with self._open_part(self.file) as fh:
                 while n > 0:
                     chunk = fh.read(min(_CHUNK, n))
                     if not chunk:
@@ -1969,6 +1969,8 @@ class DidaditMODE(DefaultMODE):
         self._check_result = None
         rx_file = self.file
 
+        stop = self._check_stop
+
         def work():
             try:
                 res = self._rx_check(rx_file, info, compressed)
@@ -1978,6 +1980,9 @@ class DidaditMODE(DefaultMODE):
                 logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: check of the file failed: {ex!r}",
                                exc_info=True)
                 res = 'internal error'
+            if stop.is_set():
+                # aborted: the port thread let go of the file (R22c NIT-4); the worker is its only user now
+                self._forget(rx_file)
             self._check_result = res
         self._check_thread = threading.Thread(target=work, name='ft-didadit-check', daemon=True)
         self._check_thread.start()
@@ -2004,18 +2009,34 @@ class DidaditMODE(DefaultMODE):
         self.finish_file()
         return '' if rx_file.done else 'cannot store the file'
 
+    @staticmethod
+    def _forget(rx_file):
+        """ half unpacked or checked: never continue this partial file """
+        if rx_file is None:
+            return
+        if hasattr(rx_file, 'forget'):
+            rx_file.forget()
+        else:
+            rx_file.close()
+
     def _stop_check(self):
-        """ abort/close while the worker checks: stop it (between two pieces) before the file is touched """
+        """
+        abort/close while the worker checks: ask it to stop (between two pieces) and wait only CHECK_STOP_S - the
+        port thread must not hang (R22c NIT-4). A worker still running keeps the file to itself: the transfer lets
+        go of it (self.file = None, nothing here touches it again) and the worker forgets it when it stops.
+        """
         thread = getattr(self, '_check_thread', None)
         if thread is None:
             return
         self._check_stop.set()
         thread.join(CHECK_STOP_S)
-        if thread.is_alive():
-            logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: check of the file does not stop")
         self._check_thread = None
-        if self.file is not None and hasattr(self.file, 'forget'):
-            self.file.forget()              # half unpacked: never continue this partial file
+        rx_file, self.file = self.file, None
+        if thread.is_alive():
+            logger.info(f"{self.ft_root.log_prefix()} DIDADIT: the file check stops in the background, "
+                        f"the partial file is not continued")
+            return
+        self._forget(rx_file)               # the worker ended: it forgot the file already, again is harmless
 
     def _check_point(self):
         stop = getattr(self, '_check_stop', None)
@@ -2028,7 +2049,7 @@ class DidaditMODE(DefaultMODE):
             if compressed:
                 problem, md5 = self._gunzip_part(rx_file, info['size'])
             else:
-                problem, md5 = '', self._md5_part()
+                problem, md5 = '', self._md5_part(rx_file)
         except (OSError, ValueError) as e:
             problem, md5 = f"cannot read the partial file: {e}", ''
         if not problem and md5 != info['md5']:
@@ -2039,15 +2060,16 @@ class DidaditMODE(DefaultMODE):
         self._stop_check()
         super().close_file()
 
-    def _open_part(self):
-        """ the partial file for reading (our own file; no links) """
-        self.file._fh.flush()
-        fd = os.open(self.file.part_path, os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0))
+    @staticmethod
+    def _open_part(rx_file):
+        """ the partial file for reading (our own file; no links). Worker thread: rx_file, never self.file """
+        rx_file._fh.flush()
+        fd = os.open(rx_file.part_path, os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0))
         return os.fdopen(fd, 'rb')
 
-    def _md5_part(self) -> str:
+    def _md5_part(self, rx_file) -> str:
         md5 = hashlib.md5()
-        with self._open_part() as fh:
+        with self._open_part(rx_file) as fh:
             for chunk in iter(lambda: fh.read(_CHUNK), b''):
                 self._check_point()
                 md5.update(chunk)
@@ -2064,7 +2086,7 @@ class DidaditMODE(DefaultMODE):
         unpack = zlib.decompressobj(16 + zlib.MAX_WBITS)
         md5 = hashlib.md5()
         total = 0
-        with self._open_part() as src, \
+        with self._open_part(rx_file) as src, \
                 tempfile.TemporaryFile(dir=os.path.dirname(rx_file.part_path)) as tmp:
             try:
                 for chunk in iter(lambda: src.read(_CHUNK), b''):

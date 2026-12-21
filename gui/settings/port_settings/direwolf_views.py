@@ -45,6 +45,8 @@ class DirewolfView:
         self._last_detail = None
         self._busy = None               # thread of a running Start/Stop/Restart
         self._audio_th = None           # thread of 'Find devices'
+        self._audio_after = None        # after() id of its poll
+        self._preview_win = None        # the one preview window (reused, closed in stop())
         self._audio_result = None
         self.prog_frame = self._build_prog(left)
         self.prog_frame.grid(row=row_left, column=0, sticky='we', pady=(6, 0))
@@ -212,17 +214,31 @@ class DirewolfView:
         text, errors = dm.gen_preview(self._current_form(), self._tab.port_setting)
         if errors:
             text = self._get('dw_preview_errors').format('\n' + '\n'.join(errors))
+        self._close_preview()           # one preview window only (DEV-GUI review)
         win = tk.Toplevel(self.prog_frame)
         win.title(self._get('dw_grp_gen'))
         fg, bg, cursor = text_colors(self.prog_frame)
         box = tk.Text(win, width=72, height=30, wrap='none', fg=fg, bg=bg, insertbackground=cursor)
+        ybar = ttk.Scrollbar(win, orient='vertical', command=box.yview)
+        xbar = ttk.Scrollbar(win, orient='horizontal', command=box.xview)
+        box.configure(yscrollcommand=ybar.set, xscrollcommand=xbar.set)
         box.insert('1.0', text)
         box.configure(state='disabled')
         box.grid(row=0, column=0, sticky='nsew')
+        ybar.grid(row=0, column=1, sticky='ns')
+        xbar.grid(row=1, column=0, sticky='ew')
         win.columnconfigure(0, weight=1)
         win.rowconfigure(0, weight=1)
-        ttk.Button(win, text='OK', command=win.destroy).grid(row=1, column=0, pady=4)
+        ttk.Button(win, text='OK', command=self._close_preview).grid(row=2, column=0, columnspan=2, pady=4)
         self._preview_win = win
+
+    def _close_preview(self):
+        win, self._preview_win = self._preview_win, None
+        if win is not None:
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
 
     def _scan_audio(self):
         if self._audio_th is not None:
@@ -238,14 +254,15 @@ class DirewolfView:
         self._scan_btn.configure(state='disabled')
         self._audio_th = threading.Thread(target=run, name='ExtProc-GUI-audio', daemon=True)
         self._audio_th.start()
-        self.prog_frame.after(AUDIO_POLL_MS, self._scan_done)
+        self._audio_after = self.prog_frame.after(AUDIO_POLL_MS, self._scan_done)
 
     def _scan_done(self):
+        self._audio_after = None
         if not self._alive:
             return
         try:
             if self._audio_th is not None and self._audio_th.is_alive():
-                self.prog_frame.after(AUDIO_POLL_MS, self._scan_done)
+                self._audio_after = self.prog_frame.after(AUDIO_POLL_MS, self._scan_done)
                 return
             self._audio_th = None
             self._scan_btn.configure(state='normal')
@@ -434,7 +451,7 @@ class DirewolfView:
 
         def run():
             try:
-                mgr.end_leftover(name)          # checks PID, start time and program name again
+                mgr.end_leftover(name, pid)     # the confirmed PID; checks start time and program again
             except Exception as ex:
                 logger.error(f"Direwolf view: end leftover '{name}': {ex!r}", exc_info=True)
         for btn in list(self._buttons.values()) + [self._leftover_btn]:
@@ -444,9 +461,11 @@ class DirewolfView:
 
     def stop(self):
         self._alive = False
-        if self._after is not None:
-            try:
-                self.prog_frame.after_cancel(self._after)
-            except tk.TclError:
-                pass
-            self._after = None
+        for after_id in (self._after, self._audio_after):
+            if after_id is not None:
+                try:
+                    self.prog_frame.after_cancel(after_id)
+                except tk.TclError:
+                    pass
+        self._after = self._audio_after = None
+        self._close_preview()

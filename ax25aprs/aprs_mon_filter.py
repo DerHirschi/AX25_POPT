@@ -43,7 +43,7 @@ def pack_type(pack: dict) -> str:
     fmt = str(pack.get('format', '') or '')
     if pack.get('weather') or fmt == 'wx':
         return 'wx'
-    if fmt in ('message', 'bulletin'):
+    if fmt in ('message', 'bulletin', 'announcement', 'group-bulletin'):     # PRIO 37 B7
         return 'msg'
     if fmt in ('object', 'item'):
         return 'obj'

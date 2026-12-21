@@ -16,6 +16,8 @@ A LO BAYCOM       nach dem Connect fragt die Box 5 Zeichen des Passworts ab,
 A LO MD5          die Box sendet 10 Ziffern, z. B. 'MD1BBS> [1234567890]'.
                   Antwort: MD5(Ziffern + Passwort) als 32 Hex-Ziffern.
 A LO OFF          keine Abfrage, das Passwort bleibt gespeichert.
+BAYCOM schützt nur gegen Ausprobieren, nicht gegen Mithören auf der Frequenz.
+MD5 bevorzugen.
 A LO BAYCOM und A LO MD5 brauchen ein gespeichertes Passwort, BAYCOM eins mit
 mind. 5 Zeichen ohne Leerzeichen.
 Kurzform: A oder ALT; AL ist ALIAS. A allein zeigt die Einstellung;

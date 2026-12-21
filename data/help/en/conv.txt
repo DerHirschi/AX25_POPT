@@ -27,6 +27,7 @@ CONV C <name> <call> ACCEPT           only accept, never dial
 CONV C <name> ON | OFF                switch a partner on / off
 CONV C - <name>                       remove a partner
 At most 10 partners. Only listed partners are linked as a host.
+Note 'host <name>': the partner calls itself so (learned on the link).
 Example:
   CONV C md2xyz MD2XYZ 1 MD3ABC
 @sub H
@@ -40,5 +41,7 @@ CONV R clears the locks of all partners (e.g. after 'loop detect') and
 dials again at once, like /restart in TNN.
 @sub S
 @sysop
-CONV S          host links on/off, host name, SSID, links up, locks
+CONV S          host links on/off, state (off, none, up, connecting,
+                error; with the waiting time), host name, SSID, links
+                up, locks
 CONV S ON|OFF   main switch of the host links (off from the factory)

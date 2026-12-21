@@ -34,7 +34,7 @@ def current() -> dict:
 # the CLI_DEF_CMD_* lists) or, if it must stay out by default, give it deny=... with a reason.
 # Measured before the switch to deny= (2026-12-19, ai-dev af320126 + ALIAS); kept as a guard.
 NOT_IN_LIST_2026_12 = {
-    'NODE': {'TNLOG'},                                  # sysop only, via get_allowed_cmds
+    'NODE': {'TNLOG', 'EXTPROC'},                       # sysop only, via get_allowed_cmds
     'SYSOP': {'ACHAT', 'AMSGS', 'ACLEAR'},              # APRS chat not on the sysop terminal
     'BOX': {'ECHO', 'CONNECT', 'C!', 'MH', 'LMH', 'AXIP', 'DXLIST', 'ATR', 'PORT', 'SEC', 'MONITOR'},
     'MCAST': {'ECHO', 'CONNECT', 'C!', 'CONV', 'PSTAT', 'BWSTAT', 'CSTAT', 'WX', 'MH', 'LMH', 'AXIP',
