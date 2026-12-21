@@ -140,6 +140,7 @@ There is no radio or network protocol of its own. A notification is text.
 - 4 delivery attempts, then dropped (counter `failed`).
 - An error in a target never stops the hub. A broken periodic job never stops notifications.
 - A source that calls `publish()` never waits for a target.
+- `publish()` with a category that is not in `CATEGORIES` is dropped.
 - Telegram: each HTTP call has its own timeout (10 s).
 - PR mail with several receivers: delivered when at least one receiver got it. A retry would give the others
   a second copy.
