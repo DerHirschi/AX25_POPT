@@ -513,6 +513,10 @@ Neu:
 - Verbindungen: NET/ROM-L4- und lokale Link-Verbindungen haben ein eigenes Symbol (Funkmast), Converse-Sitzungen
   und Converse-Host-Links eines mit Telefon; in der Connects-Liste und in allen Verbindungsverläufen (MH,
   Seitenleiste, UserDB). Ältere Verlaufseinträge behalten ihr bisheriges Symbol.
+- Rechtsklick: Jedes Textfeld und jede Eingabezeile hat jetzt ein Menü mit Ausschneiden, Kopieren, Einfügen und
+  Alles markieren (mit Tastenkürzeln), in allen Fenstern. Strg+A markiert alles im Feld, in dem der Cursor steht.
+  Felder mit eigenem Menü (Hauptfenster, BBS, Einstellungen) behalten es; diese Menüs sperren die Menüleiste
+  nicht mehr und stören keine anderen Mausklicks im Fenster.
 Fixes:
 - Graph-Fenster (MH-Karte, Netplan, Pacman-Reiter, BBS-Weiterleitungswege): Das Neuzeichnen brach ab, wenn
   währenddessen ein Frame mit neuer Route kam. Die Diagramme hängen nicht mehr am globalen pyplot und werden

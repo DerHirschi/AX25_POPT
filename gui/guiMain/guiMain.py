@@ -75,6 +75,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ###########################################
         self.main_win   = tk.Tk()
         self.main_win.report_callback_exception = tk_report_callback_exception
+        # GUI-92: Cut/Copy/Paste/Select all on every text field and entry line (all windows)
+        from gui.gui_classes import guiCL_text_menu
+        guiCL_text_menu.install(self.main_win)
         ###########################################
         self.style_name = POPT_CFG.get_guiCFG_style_name()
         logger.info(self._logTag + f'loading Style: {self.style_name}')
