@@ -56,7 +56,7 @@ def _disable_all(widget):
     for child in widget.winfo_children():
         try:
             child.configure(state='disabled')
-        except tk.TclError:
+        except tk.TclError:  # expected: frames/labels without a 'state' option stay as they are
             pass
         _disable_all(child)
 
