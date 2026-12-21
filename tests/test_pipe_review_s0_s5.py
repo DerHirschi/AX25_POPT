@@ -203,6 +203,30 @@ class TestLoopSoll1(_Base):
         self.assertEqual(ch.backend.state, 'error')
         self.assertEqual(loop_mod.logger.log.call_count + loop_mod.logger.error.call_count, 1)
 
+    def test_hanging_thread_closes_wake_sockets_itself(self):
+        loop = PipeLoop()
+        release = threading.Event()
+
+        class Hang(Backend):
+            kind = 'hang'
+
+            def open(self):
+                self._set_state('up')
+
+            def tick(self, now=None):
+                release.wait(5)                          # the loop hangs in this round
+
+            def write(self, data):
+                return len(data)
+        loop.add(Hang())
+        time.sleep(0.1)
+        loop.stop(timeout=0.1)
+        self.assertNotEqual(loop._wake_r.fileno(), -1)   # still open: the loop thread owns them now
+        release.set()
+        loop._thread.join(3)
+        self.assertFalse(loop._thread.is_alive())
+        self.assertEqual((loop._wake_r.fileno(), loop._wake_w.fileno()), (-1, -1))
+
     def test_select_error_sleeps(self):
         with mock.patch.object(loop_mod.select, 'select', side_effect=ValueError('fd -1')), \
                 mock.patch.object(loop_mod.time, 'sleep') as slp:
