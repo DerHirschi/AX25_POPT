@@ -179,6 +179,26 @@ TCP server sub-states: listening without client (air data dropped) ↔ client co
 - **Throughput:** UI pipe at most `MaxFrame × PacLen` bytes per `MaxPacDelay` seconds.
 - **Character set:** none. Bytes pass unchanged. Only PoPT's own texts are UTF-8.
 
+### 5.1 Known defects and coming changes (not yet merged, `feature/core`)
+
+This spec describes the merged code (3d20a0b5). DEV-Core rated the following points (CORE>DOKU-2, 2026-12-22);
+the fixes are on `feature/core` and change this spec when merged:
+
+- Connected pipe: PacLen and MaxFrame never take effect, and MaxPacDelay also slows it down. Defects; the
+  connected pipe is to follow only the flow control of the connection (step S6).
+- tcp-server: when the client leaves, the whole pipe closes, including the listening socket. Defect; the server
+  is to keep listening (S4). tcp-client: no reconnect yet (S4, with backoff).
+- Serial: `pipe_parm_c_text` is not sent, and `flush_rx_at_init` calls `flush()` instead of clearing the input
+  (S5).
+- File check: a missing send file will no longer count as an error, and the receive file is created in the
+  existing folder (S0, `feature/core` c0d95770). The "missing file" case in the error count then goes away.
+- Write path: `PipeManager.save/remove/start/stop/status` become the only way to change pipes; the start is
+  `PipeManager.init_port` (the old name forwards); port -1 starts at once on all running ports (`feature/core`
+  c19437ea).
+
+Intended, not defects: the general UI handler (PRP, IP, NODES) sees UI frames before the pipe; error texts go on
+the air only for a connected pipe (for a UI pipe, `status()` will show the error).
+
 ## 6. Security
 
 - **No login, no encryption.** Whoever can write to the back end sends on air with the own callsign.
