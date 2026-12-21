@@ -61,6 +61,17 @@ class ScrollArea(ttk.Frame):
         for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
             self.bind_class(self._tag, seq, self._scrolled)
         self.tag_wheel(self.canvas)
+        self.bind('<Destroy>', self._unbind_tag, add='+')
+
+    def _unbind_tag(self, event=None):
+        """ the class binding lives in Tcl beyond this frame (B-0369): remove it with the frame """
+        if event is not None and event.widget is not self:
+            return
+        for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            try:
+                self.unbind_class(self._tag, seq)
+            except tk.TclError:
+                pass
 
     def needs_scroll(self) -> bool:
         return self.inner.winfo_reqheight() > self.canvas.winfo_height() > 1
@@ -118,6 +129,7 @@ class StatWindow(PoPTToplevel):
         self._after_ids = []
         self._inbox = queue.SimpleQueue()   # (gen, request, result) from the hub thread
         self._poll_id = None
+        self._traces = []                   # (variable, trace id), removed in destroy_win (B-0369)
         self._missed_refresh = False
         self._refresh_error = None      # last refresh error (logged once)
         self.model = StatViewModel(self._hub) if self._hub is not None else None
@@ -542,8 +554,9 @@ class StatWindow(PoPTToplevel):
         ttk.Button(bar, text=tr('stat_audit_export'), command=self._audit_export).pack(side=tk.LEFT, padx=(12, 0))
         self._since_lbl = ttk.Label(bar, text='', anchor=tk.E)     # 'data only from …' (e.g. logs since start)
         self._since_lbl.pack(side=tk.RIGHT, padx=4)
-        self._search_var.trace_add('write', lambda *_a: self._call(self.model.set_event_filter, None, ...,
-                                                                     self._search_var.get()))
+        # removed in destroy_win: a trace holds the window in a Tcl cycle Python never collects (B-0369)
+        self._traces.append((self._search_var, self._search_var.trace_add(
+            'write', lambda *_a: self._call(self.model.set_event_filter, None, ..., self._search_var.get()))))
         self._audit_tiles = KpiTiles(self.body, tr)
         self._audit_tiles.pack(fill=tk.X, padx=4)
         metrics = {sev: {'id': sev, 'title_key': f'stat_audit_sev_{sev}', 'unit': 'count', 'kind': 'counter'}
@@ -732,6 +745,12 @@ class StatWindow(PoPTToplevel):
             self._poll_id = None
         self._gen += 1                      # late hub results are dropped
         self._pending = 0
+        for var, trace_id in self._traces:
+            try:
+                var.trace_remove('write', trace_id)
+            except tk.TclError:
+                pass
+        self._traces = []
         self._dispose_panels()
         super().destroy_win()
         # matplotlib canvases hold Tk images in reference cycles; collect them here in the Tk thread,

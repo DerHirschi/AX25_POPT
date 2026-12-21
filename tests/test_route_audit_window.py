@@ -87,6 +87,14 @@ class TestRouteAuditWindow(unittest.TestCase):
         self.assertNotIn('MD1AAA', text)
         self.assertIn('Station 1', text)
 
+    def test_close_removes_traces(self):
+        # B-0369: a trace left behind holds the closed window in a Tcl cycle
+        variables = (self.win._port_var, self.win._search_var)
+        self.assertTrue(all(v.trace_info() for v in variables))
+        self.win.destroy_win()
+        self.assertEqual([v.trace_info() for v in variables], [[], []])
+        self.win.destroy_win = lambda: None          # tearDown closes again
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -45,6 +45,7 @@ class RouteAuditWindow(PoPTToplevel):
         self._inbox = queue.SimpleQueue()
         self._after_ids = []
         self._poll_id = None
+        self._traces = []                   # (variable, trace id), removed in destroy_win
         self._kpis = {}                     # provider id -> [Kpi]
         self._rows = []                     # route table rows of the open area
         self.model = RouteAuditModel(self._hub) if self._hub is not None else None
@@ -79,8 +80,8 @@ class RouteAuditWindow(PoPTToplevel):
         ttk.Label(bar, text=s('stat_audit_search')).pack(side=tk.LEFT, padx=(8, 2))
         self._search_var = tk.StringVar(bar)
         ttk.Entry(bar, textvariable=self._search_var, width=14).pack(side=tk.LEFT)
-        for var in (self._port_var, self._search_var):
-            var.trace_add('write', lambda *_a: self._filter_changed())
+        for var in (self._port_var, self._search_var):      # removed in destroy_win (B-0369)
+            self._traces.append((var, var.trace_add('write', lambda *_a: self._filter_changed())))
         self._calls_var = tk.BooleanVar(bar, value=False)
         ttk.Button(bar, text=s('stat_audit_export'), command=self._export).pack(side=tk.RIGHT)
         ttk.Checkbutton(bar, text=s('ra_export_calls'), variable=self._calls_var).pack(side=tk.RIGHT, padx=4)
@@ -321,4 +322,10 @@ class RouteAuditWindow(PoPTToplevel):
                 pass
             self._poll_id = None
         self._gen += 1
+        for var, trace_id in self._traces:
+            try:
+                var.trace_remove('write', trace_id)
+            except tk.TclError:
+                pass
+        self._traces = []
         super().destroy_win()
