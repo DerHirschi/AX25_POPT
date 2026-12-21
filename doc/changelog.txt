@@ -31,6 +31,17 @@ Neu:
   die Liste „Zu tun“ aus den offenen Meldungen (Alarm vor Warnung, höchstens 10, mit „Zur Ursache“, „Gesehen“ und
   „Beheben …“ mit Rückfrage) und die letzten fünf Änderungen aus dem Audit. Ein Klick auf eine Zahl öffnet den
   passenden Reiter. Ist der Zustand nicht lesbar, sagt der Reiter das, statt „läuft“ zu zeigen.
+- Stationstexte (PRIO 52): Neue Regel-Aktion „Textvariante“ (text_variant). Eine Regel schaltet damit die Texte einer
+  eigenen Station auf eine Variante um, zum Beispiel bei DX-Alarm oder über einen GPIO-Eingang. Beim Ende der Regel
+  gelten wieder die normalen Texte, außer es wurde inzwischen von Hand (TEXT VAR) eine andere Variante gewählt.
+  Die Aktion sendet nichts und unterliegt deshalb nicht der Sendebremse.
+- Baken vom Typ „Datei“ folgen der aktiven Textvariante ihrer Station: Bei Variante „dx“ wird statt bake.txt die
+  Datei bake.dx.txt gesendet, wenn es sie im Ordner data/beacon gibt; sonst bleibt es bei der normalen Datei.
+- TNB-Import (Umstieg von TheNetNode): Textbaken der TNB (BEACON <Port> = <Text> und BEACON <Port> <min> <Metric>
+  <Ziel> [via]) kommen jetzt als Vorschlag für einen Baken-Task mit Port, Knoten-Call, Ziel, Via, Text und Intervall,
+  statt in der Liste „von Hand übernehmen“. Eingeschaltet ist ein Vorschlag nur, wenn die TNB die Bake einschaltet;
+  ein Text ohne Einschaltzeile, eine Bake mit 0 Minuten und ein Port mit Status-Bake ergeben einen ausgeschalteten
+  Vorschlag mit Hinweis. Gleiche Baken werden beim Übernehmen nicht doppelt angelegt.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
@@ -1064,6 +1075,10 @@ Fixes:
   Aufgabe fielen alle folgenden weg. Routing-Häkchen gingen verloren, wenn sich beim selben Speichern die
   Partnerliste änderte. Ohne laufende BBS öffnet das Fenster jetzt. Die Bildlaufleisten bei Reject und CC
   funktionieren.
+- Scheduler: Eine fehlerhafte Bake, APRS-Bake, Mail- oder Forward-Aufgabe oder eine Auto-Verbindung hält die anderen
+  nicht mehr an. Jede Aufgabe läuft für sich; ein Fehler steht mit Typ, Rufzeichen und Port im Log (gedrosselt),
+  eine Auto-Verbindung mit Fehler wird beendet. Vorher liefen nach einem solchen Fehler keine Baken und keine
+  Forward-Connects mehr, bis PoPT neu gestartet wurde.
 - Direwolf-Port mit erzeugter direwolf.conf: Dire Wolf 1.7 öffnete neben dem KISS-Port von PoPT zusätzlich
   seinen Standardport 8001 auf allen Netzwerkschnittstellen. Die erzeugte Datei schaltet ihn jetzt ab
   (KISSPORT 0 vor dem Port von PoPT). PoPT schreibt die Datei beim nächsten Abgleich neu (Befund U2c).
