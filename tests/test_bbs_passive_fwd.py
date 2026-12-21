@@ -420,6 +420,14 @@ class TestPassiveConfig(unittest.TestCase):
     def test_import_never_switches_on(self):
         self.assertIn(('passive_fwd',), cfg_transfer.IMPORT_NEVER_SWITCHED_ON['bbs_main'])
 
+    def test_listen_ports(self):
+        self.assertTrue(pf.listen_port({'parm_PortTyp': 'KISSSER'}))
+        self.assertTrue(pf.listen_port({'parm_PortTyp': 'AXIP', 'parm_axip_Multicast': True}))
+        self.assertFalse(pf.listen_port({'parm_PortTyp': 'AXIP'}))
+        self.assertFalse(pf.listen_port({'parm_PortTyp': 'AXIP', 'parm_axip_Multicast': False}))
+        self.assertFalse(pf.listen_port({'parm_PortTyp': 'TELNET', 'parm_axip_Multicast': True}))
+        self.assertFalse(pf.listen_port({}))
+
     def test_norm_calls(self):
         self.assertEqual(pf.norm_calls('md2aaa-3, MD3BBB md2aaa x!y'), ['MD2AAA', 'MD3BBB'])
 

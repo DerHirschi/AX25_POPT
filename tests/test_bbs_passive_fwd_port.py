@@ -21,6 +21,7 @@ from classes.CLbuffers import ListBuffer
 from core.popt_core import PoPTCore
 from portgroup_sim import Clock, Medium, Radio, _make_port, decode
 from test_ax25_l2_two_station_sim import SimConn
+from mcast_fake import McastEnv, mcast_cfg
 from test_bbs_passive_fwd import FakeBBS, SID_A, SID_B, proposals, bin_mail, mail_text, A, B, OWN
 
 TICK = 0.01
@@ -32,7 +33,12 @@ def _body(n, seed):
 
 
 class ListenSim:
-    def __init__(self, loss_d=0.0, loss_ab=0.0, seed=1, baud=9600, paclen=128, maxframe=4):
+    MEMBER_ADD = {A: ('192.0.2.1', 10093), B: ('192.0.2.2', 10094)}
+
+    def __init__(self, loss_d=0.0, loss_ab=0.0, seed=1, baud=9600, paclen=128, maxframe=4, port_typ='KISSTCP',
+                 mcast_srv=None):
+        """ mcast_srv: a real ax25Multicast; D is then the AXIP port of PoPT's MCast server: A and B do not hear
+            each other, every frame reaches the other one only through the server's relay (tx_multicast) """
         self.clock = Clock()
         self.medium = Medium(self.clock, seed=seed)
         self.conn_kw = dict(paclen=paclen, maxframe=maxframe, n2=30, baud=baud)
@@ -51,7 +57,17 @@ class ListenSim:
         self.core = core
         self.port = port = _make_port(1, baud)
         del port._update_monitor            # the real AX25Port._update_monitor again
-        port._port_cfg['parm_PortTyp'] = 'KISSTCP'
+        port._port_cfg['parm_PortTyp'] = 'AXIP' if mcast_srv is not None else port_typ
+        self.relayed = []
+        if mcast_srv is not None:
+            port._port_cfg['parm_axip_Multicast'] = True
+            mcast_srv.set_mcast_port(port)
+            port._mcast_server = mcast_srv      # as AXIP.init() does on the MCast port
+
+            def tx_multicast(frame):
+                self.relayed.append(frame)
+                self.medium.radios['D'].send(bytes(frame.data_bytes))
+            port.tx_multicast = tx_multicast
         core.port_manager = SimpleNamespace(ax25_ports={1: port}, get_port_by_id={1: port}.get, rx_echo={})
         port._popt_handler = core
         port._reset_ft_wait_timer = lambda frame: None
@@ -79,10 +95,11 @@ class ListenSim:
         for p in self._patches:
             p.start()
         logging.disable(logging.CRITICAL)
-        self.medium.add(Radio('D', baud=baud), lambda raw: port._process_rx_buf(self._buf(raw)))
+        self.medium.add(Radio('D', baud=baud), lambda raw: port._process_rx_buf(self._buf(raw, mcast_srv)))
         self.medium.add(Radio('A', baud=baud), self._a_rx)
         self.medium.add(Radio('B', baud=baud), self._b_rx)
-        self.medium.link('A', 'B', p=1.0 - loss_ab)
+        if mcast_srv is None:
+            self.medium.link('A', 'B', p=1.0 - loss_ab)
         self.medium.link('A', 'D', p=1.0 - loss_d)
         self.medium.link('B', 'D', p=1.0 - loss_d)
         self.a = SimConn(A, B, incoming=False, **self.conn_kw)
@@ -92,10 +109,12 @@ class ListenSim:
         self.passive = pf.PassiveForward(self.bbs)
         self.passive.refresh(force=True)
 
-    @staticmethod
-    def _buf(raw):
+    def _buf(self, raw, mcast_srv=None):
         buf = RxBuf()
         buf.raw_data = bytes(raw)
+        if mcast_srv is not None:
+            # AXIP: the UDP sender address of the member
+            buf.axip_add = self.MEMBER_ADD.get(decode(raw).from_call.call_str, ('', 0))
         return buf
 
     def close(self):
@@ -243,6 +262,36 @@ class TestPassiveRealPort(unittest.TestCase):
                 dropped += 2 - len(sim.bbs.inserted)
                 self.assertEqual(sim.d_tx, [])
         self.assertGreater(dropped, 0)          # the loss did hit mails
+
+
+class TestPassiveMcast(McastEnv):
+    """ R37 (user): PoPT's own MCast server is a shared medium. Real ax25Multicast on the real port path. """
+
+    def _srv(self):
+        srv = self.make_server(mcast_cfg(members=dict(ListenSim.MEMBER_ADD)), port=False)
+        self.wake_all()
+        return srv
+
+    def test_mcast_server_port_listens_and_only_relays(self):
+        with ListenSim(mcast_srv=self._srv()) as sim:
+            self.assertTrue(sim.forward(_mails(2, 21)))
+            self.assertEqual(sorted(m['bid'] for m in sim.bbs.inserted), ['500_MD2AAA', '501_MD2AAA'])
+            self.assertTrue(sim.relayed)                                    # the channel ran over the server
+            self.assertEqual({f.from_call.call_str for f in sim.relayed}, {A, B})  # only member frames relayed
+            self.assertEqual(sim.d_tx, [])                                  # nothing of our own
+            self.assertEqual(sim.port.connections, {})
+
+    def test_plain_axip_port_is_not_heard(self):
+        """ Counter-check: the same session on an AXIP port without the MCast flag is dropped """
+        with ListenSim(port_typ='AXIP') as sim:
+            self.assertTrue(sim.forward(_mails(1, 22)))
+            self.assertEqual(sim.bbs.inserted, [])
+            self.assertEqual(sim.d_tx, [])
+
+    def test_telnet_port_is_not_heard(self):
+        with ListenSim(port_typ='TELNET') as sim:
+            self.assertTrue(sim.forward(_mails(1, 23)))
+            self.assertEqual(sim.bbs.inserted, [])
 
 
 if __name__ == '__main__':

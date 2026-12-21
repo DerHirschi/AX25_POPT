@@ -100,7 +100,8 @@ _DE_EN = {
                     'The BBS listens to the FBB forward between two listed stations and takes complete '
                     'mails for itself. It never sends. The regular forward later refuses those mails '
                     'with "-", only the mail text is saved.'),
-    'bbs_pf_on': ('Passiven Forward mithören (nur KISS-Ports)', 'Listen to passive forward (KISS ports only)'),
+    'bbs_pf_on': ('Passiven Forward mithören (nur KISS-Ports und eigener MCast-Server)',
+                  'Listen to passive forward (KISS ports and own MCast server only)'),
     'bbs_pf_calls': ('Stationen (beide Enden müssen eingetragen sein):',
                      'Stations (both ends must be listed):'),
     'bbs_pf_suggest': ('Forward-Partner übernehmen', 'Add forward partners'),
@@ -140,6 +141,73 @@ _TR_BBS = {
                           'Запустити', 'Iniciar'),
     'bbs_fwd_now_cancel': ('Annuleren', 'Annuler', 'Zrušit', 'Anuluj', 'Cancelar', 'Annulla', 'Отмена',
                            'Скасувати', 'Cancelar'),
+    # passive forward (DEV-GUI R37, AI translated): NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+    'passive_fwd_settings': ('Passieve forward', 'Forward passif', 'Pasivní forward', 'Pasywny forward',
+                             'Forward passivo', 'Forward passivo', 'Пассивный forward', 'Пасивний forward',
+                             'Forward pasivo'),
+    'bbs_pf_hint': (
+        'De BBS luistert mee naar FBB-forward tussen twee ingevoerde stations en neemt volledige berichten '
+        'voor zichzelf over. Ze zendt daarbij nooit. De gewone forward weigert zulke berichten later met "-", '
+        'alleen de berichttekst wordt bespaard.',
+        'La BBS écoute le forward FBB entre deux stations inscrites et reprend pour elle les messages '
+        'complets. Elle n\'émet jamais. Le forward normal refuse ensuite ces messages avec "-", seul le '
+        'texte du message est économisé.',
+        'BBS poslouchá FBB forward mezi dvěma zapsanými stanicemi a přebírá úplné zprávy pro sebe. Přitom '
+        'nikdy nevysílá. Běžný forward takové zprávy později odmítne s "-", ušetří se jen text zprávy.',
+        'BBS podsłuchuje forward FBB między dwiema wpisanymi stacjami i przejmuje dla siebie kompletne '
+        'wiadomości. Nigdy przy tym nie nadaje. Zwykły forward odrzuca później takie wiadomości przez "-", '
+        'oszczędzany jest tylko tekst wiadomości.',
+        'A BBS escuta o forward FBB entre duas estações registadas e fica com as mensagens completas. Nunca '
+        'transmite. O forward normal recusa depois essas mensagens com "-", só o texto da mensagem é '
+        'poupado.',
+        'La BBS ascolta il forward FBB tra due stazioni inserite e prende per sé i messaggi completi. Non '
+        'trasmette mai. Il forward normale rifiuta poi questi messaggi con "-", si risparmia solo il testo '
+        'del messaggio.',
+        'BBS прослушивает FBB-forward между двумя внесёнными станциями и забирает себе полные письма. '
+        'При этом она никогда не передаёт. Обычный forward позже отклоняет такие письма через "-", '
+        'экономится только текст письма.',
+        'BBS прослуховує FBB-forward між двома внесеними станціями і забирає собі повні листи. При цьому '
+        'вона ніколи не передає. Звичайний forward пізніше відхиляє такі листи через "-", заощаджується '
+        'лише текст листа.',
+        'La BBS escucha el forward FBB entre dos estaciones anotadas y toma para sí los mensajes '
+        'completos. Nunca transmite. El forward normal rechaza después esos mensajes con "-", solo se '
+        'ahorra el texto del mensaje.'),
+    'bbs_pf_on': ('Passieve forward meeluisteren (alleen KISS-poorten en eigen MCast-server)',
+                  'Écouter le forward passif (ports KISS et serveur MCast propre uniquement)',
+                  'Odposlouchávat pasivní forward (jen porty KISS a vlastní server MCast)',
+                  'Nasłuchuj pasywnego forwardu (tylko porty KISS i własny serwer MCast)',
+                  'Escutar forward passivo (apenas portas KISS e servidor MCast próprio)',
+                  'Ascolta il forward passivo (solo porte KISS e server MCast proprio)',
+                  'Прослушивать пассивный forward (только порты KISS и свой сервер MCast)',
+                  'Прослуховувати пасивний forward (лише порти KISS і власний сервер MCast)',
+                  'Escuchar el forward pasivo (solo puertos KISS y servidor MCast propio)'),
+    'bbs_pf_calls': ('Stations (beide kanten moeten ingevoerd zijn):',
+                     'Stations (les deux extrémités doivent être inscrites) :',
+                     'Stanice (oba konce musí být zapsány):',
+                     'Stacje (oba końce muszą być wpisane):',
+                     'Estações (as duas pontas têm de estar registadas):',
+                     'Stazioni (entrambi i capi devono essere inseriti):',
+                     'Станции (оба конца должны быть внесены):',
+                     'Станції (обидва кінці мають бути внесені):',
+                     'Estaciones (los dos extremos deben estar anotados):'),
+    'bbs_pf_suggest': ('Forwardpartners overnemen', 'Reprendre les partenaires de forward',
+                       'Převzít forward partnery', 'Przejmij partnerów forwardu', 'Adicionar parceiros de forward',
+                       'Aggiungi partner di forward', 'Добавить forward-партнёров', 'Додати forward-партнерів',
+                       'Añadir socios de forward'),
+    'bbs_pf_hold': ('Meegeluisterde privéberichten vasthouden (vrijgave door de sysop)',
+                    'Retenir les messages privés écoutés (libérés par le sysop)',
+                    'Zadržet odposlechnuté soukromé zprávy (uvolní sysop)',
+                    'Zatrzymaj podsłuchane prywatne wiadomości (zwalnia sysop)',
+                    'Reter as mensagens privadas escutadas (libertadas pelo sysop)',
+                    'Trattieni i messaggi privati ascoltati (li rilascia il sysop)',
+                    'Задерживать прослушанные личные письма (выпускает sysop)',
+                    'Затримувати прослухані особисті листи (випускає sysop)',
+                    'Retener los mensajes privados escuchados (los libera el sysop)'),
+    'bbs_pf_stats': ('Sinds de start overgenomen: {}  verworpen: {}', 'Repris depuis le démarrage : {}  rejetés : {}',
+                     'Převzato od startu: {}  zahozeno: {}', 'Przejęte od startu: {}  odrzucone: {}',
+                     'Recebidas desde o arranque: {}  descartadas: {}', 'Prese dall\'avvio: {}  scartate: {}',
+                     'Принято с запуска: {}  отброшено: {}', 'Прийнято від запуску: {}  відкинуто: {}',
+                     'Tomados desde el inicio: {}  descartados: {}'),
 }
 
 
