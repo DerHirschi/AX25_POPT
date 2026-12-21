@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- ACHTUNG, Sendeverhalten AXIP: Eine UI-Bake ohne eigene Zieladresse (z. B. an STATUS, MAIL oder ID) geht auf
+  einem AXIP-Port jetzt an die AXIP-Adressen der Routing-Links dieses Ports, so wie TheNetNode Broadcasts über AXIP
+  an seine Routen schickt. Bisher wurde sie dort ohne Meldung verworfen. Ohne Routing-Link auf dem Port kommt
+  einmal je Port und Ziel eine Warnung im Log, gesendet wird nichts. Adressen aus der Benutzerdatenbank, die keine
+  Routing-Links sind, bekommen nichts. Multicast-Ports verhalten sich wie bisher.
 - Routing: Der Node nimmt Connects über seinen Alias als Digi an, mit beliebiger SSID (wie TheNetNode):
   „C ZIEL via ALIAS“ geht jetzt wie „C ZIEL via NODE-RUFZEICHEN“. Ist der Alias zugleich ein PoPT-Digi oder ein
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,

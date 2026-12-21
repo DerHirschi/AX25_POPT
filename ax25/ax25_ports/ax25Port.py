@@ -2008,31 +2008,61 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 axip_add = self._mh.get_AXIP_fm_DB_MH(call_str=via_calls[0])
             else:
                 axip_add = self._mh.get_AXIP_fm_DB_MH(call_str=dest_call)
-
-        frame = AX25Frame(
-            dict(
-                from_call_str=str(own_call),
-                to_call_str=str(dest_call),
-                via_calls=list(via_calls),
-                axip_add=tuple(axip_add),
+        targets = [tuple(axip_add)]
+        if (self.port_typ == 'AXIP' and not (axip_add and axip_add[0])
+                and getattr(self, '_mcast_server', None) is None):
+            # no address (beacon to STATUS/MAIL/ID ...): to the AXIP addresses of the routing links of this port,
+            # like TNN sends broadcasts over AXIP to its routes (B1, R37); a multicast port stays as before
+            targets = AX25Port._ui_routing_targets(self, via_calls[0] if via_calls else dest_call)
+            if not targets:
+                return False
+        sent = False
+        for target in targets:
+            frame = AX25Frame(
+                dict(
+                    from_call_str=str(own_call),
+                    to_call_str=str(dest_call),
+                    via_calls=list(via_calls),
+                    axip_add=tuple(target),
+                )
             )
-        )
-        frame.ctl_byte.UIcByte()
-        if pid in frame.pid_byte.pac_types.keys():
-            frame.pid_byte.pac_types[pid]()
-        else:
-            frame.pid_byte.text()
-        frame.ctl_byte.cmd, frame.ctl_byte.pf = cmd_poll
-        frame.payload = text
-        frame.from_call.call_str = own_call
-        frame.to_call.call_str = dest_call
-        try:
-            frame.encode_ax25frame(digi=digi)
-        except AX25EncodingERROR:
-            return False
-        else:
+            frame.ctl_byte.UIcByte()
+            if pid in frame.pid_byte.pac_types.keys():
+                frame.pid_byte.pac_types[pid]()
+            else:
+                frame.pid_byte.text()
+            frame.ctl_byte.cmd, frame.ctl_byte.pf = cmd_poll
+            frame.payload = text
+            frame.from_call.call_str = own_call
+            frame.to_call.call_str = dest_call
+            try:
+                frame.encode_ax25frame(digi=digi)
+            except AX25EncodingERROR:
+                return False
             self._unProto_buf.buffer_write(frame)
-            return True
+            sent = True
+        return sent
+
+    def _ui_routing_targets(self, dest_call: str) -> list:
+        """ AXIP port, UI frame without address: AXIP addresses of the routing links of this port (DEV-NetRom,
+        engine.ui_axip_targets). None: one WARNING per port and destination, the frame is not sent (before: dropped
+        without a word). Never an address of the user DB that is no routing link. """
+        get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
+        engine = get_engine() if get_engine else None
+        targets = []
+        if engine is not None and getattr(engine, 'enabled', False):
+            try:
+                targets = [tuple(t) for t in engine.ui_axip_targets(self.port_id)]
+            except Exception as ex:
+                logger.error(self._logTag + f'AXIP: routing link addresses for UI failed: {ex!r}', exc_info=True)
+                targets = []
+        if not targets:
+            warned = self.__dict__.setdefault('_ui_no_axip_warned', set())
+            if dest_call not in warned:
+                warned.add(dest_call)
+                logger.warning(self._logTag + f'AXIP: UI to {dest_call} not sent, no AXIP address and no routing '
+                                              f'link on port {self.port_id}')
+        return targets
 
     def send_app_frame(self, frame) -> bool:
         """ Ready frame of an application for this port (TNC2-EMU KISS bridge, DEV-TNC PRIO 29):
