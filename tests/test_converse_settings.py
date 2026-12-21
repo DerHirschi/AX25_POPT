@@ -321,6 +321,47 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(tab._tree.set('md8nod', 'host'), STR_TABLE['cv_host_auto'][tab._lang])
         tab.destroy_win()
 
+    def test_click_loads_the_editor_also_with_tcl_objects(self):
+        """ CONVERSE-26 (live 21.12.): a click on a partner must load the editor. Older Tk (Debian 12,
+        Pi OS, GUI-80) gives Tcl_Obj items from selection(): equal to no str, so nothing was loaded. """
+        tab = self._tab()
+        for call in ('md2nod', 'md3nod'):
+            tab.clear_editor()
+            tab._e_call.set(call)
+            tab._e_port.set('Port 0: AXIP')
+            tab._e_host.set(call[:3] + 'x')
+            tab.set_from_editor()
+        tab.clear_editor()
+
+        class TclObj:                       # like _tkinter.Tcl_Obj: str() works, == with a str does not
+            def __init__(self, text):
+                self.text = text
+
+            def __str__(self):
+                return self.text
+
+            def __eq__(self, other):
+                return isinstance(other, TclObj) and other.text == self.text
+
+            __hash__ = None
+        real = tab._tree.selection
+        tab._tree.selection = lambda: tuple(TclObj(str(i)) for i in real())
+        tab._tree.selection_set('md3nod')
+        self.root.update()
+        self.assertEqual((tab._e_call.get(), tab._e_name.get(), tab._e_host.get(), tab._edit_name),
+                         ('MD3NOD', 'md3nod', 'md3x', 'md3nod'))
+        tab.remove_selected()
+        self.assertEqual([l['name'] for l in tab._links], ['md2nod'])
+        # a failing load is logged, not lost on stderr
+        tab._tree.selection_set('md2nod')
+        self.root.update()
+        tab._links = [dict(tab._links[0], mode='nonsense')]
+        with self.assertLogs('', 'ERROR') as logs:
+            tab._on_select()
+        self.assertIn('not loaded into the editor', logs.output[0])
+        tab._tree.selection = real
+        tab.destroy_win()
+
     def test_state_line(self):
         tab = self._tab()
         self.assertEqual(tab._status.cget('text').split(' ', 1)[1], STR_TABLE['cv_sum_nodata'][tab._lang])

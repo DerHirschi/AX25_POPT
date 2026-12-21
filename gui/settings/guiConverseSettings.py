@@ -171,7 +171,7 @@ class ConverseSettings(SettingsTab):
         scroll = ttk.Scrollbar(frame, orient='vertical', command=self._tree.yview)
         scroll.grid(row=0, column=1, sticky='ns')
         self._tree.configure(yscrollcommand=scroll.set)
-        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._load_selected())
+        self._tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
         self._empty = ttk.Label(frame, text=self._get('cv_empty'), foreground=state_color(self, 'off'))
 
     # ------------------------------------------------------------------ list
@@ -218,12 +218,12 @@ class ConverseSettings(SettingsTab):
 
     def _fill_list(self):
         rows = self._rows()
-        sel = self._tree.selection()
+        sel = self._selected_name()
         self._tree.delete(*self._tree.get_children())
         for link in self._links:
             self._tree.insert('', 'end', iid=link['name'], values=self._values(link, rows.get(link['name'])))
-        if sel and self._tree.exists(sel[0]):
-            self._tree.selection_set(sel[0])
+        if sel is not None and self._tree.exists(sel):
+            self._tree.selection_set(sel)
         if self._links:
             self._empty.grid_forget()
         else:
@@ -256,9 +256,22 @@ class ConverseSettings(SettingsTab):
                 return port_id
         return None
 
-    def _load_selected(self):
+    def _selected_name(self):
+        """ Name of the selected partner or None. CONVERSE-26: older Tk (Debian 12, Pi OS; see GUI-80)
+        returns Tcl_Obj items, which never equal a str - the click then loaded nothing, silently. """
         sel = self._tree.selection()
-        link = next((l for l in self._links if sel and l['name'] == sel[0]), None)
+        return str(sel[0]) if sel else None
+
+    def _on_select(self):
+        """ <<TreeviewSelect>>: a failure goes to the log, not only to stderr (CONVERSE-26) """
+        try:
+            self._load_selected()
+        except Exception as ex:
+            logger.error(f"Converse settings: partner not loaded into the editor: {ex!r}", exc_info=True)
+
+    def _load_selected(self):
+        name = self._selected_name()
+        link = next((l for l in self._links if name is not None and l['name'] == name), None)
         if link is None:
             return
         self._edit_name = link['name']
@@ -296,10 +309,10 @@ class ConverseSettings(SettingsTab):
 
     def take_announced_host(self):
         """ 'Take the name over': the name the selected partner announced when it was refused """
-        sel = self._tree.selection()
-        if not sel:
+        selected = self._selected_name()
+        if selected is None:
             return
-        name = model.wrong_host(self._rows().get(sel[0]))
+        name = model.wrong_host(self._rows().get(selected))
         if not name:
             return
         self._load_selected()
@@ -307,10 +320,10 @@ class ConverseSettings(SettingsTab):
         self.set_from_editor()
 
     def remove_selected(self):
-        sel = self._tree.selection()
-        if not sel:
+        name = self._selected_name()
+        if name is None:
             return
-        self._links = model.remove_partner(self._links, sel[0])
+        self._links = model.remove_partner(self._links, name)
         self.clear_editor()
         self._fill_list()
 
