@@ -11,6 +11,8 @@ from gui.routing.auto_model import peer_auto_text, link_from_auto, km_text, sour
 from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, peer_tag, STATE_SYMBOL
 from gui.gui_classes.row_menu_model import call_from_shown
 from gui.routing.link_dialog import LinkDialog, port_choices
+from gui.routing import locks_model
+from gui.gui_classes.guiCL_tooltip import CellTip
 
 COLUMNS = [
     ('call', 'rt_col_alias_call', 140),
@@ -18,6 +20,7 @@ COLUMNS = [
     ('port', 'rt_col_port', 50, tk.CENTER),
     ('auto', 'rt_col_auto', 300),
     ('state', 'rt_col_state', 115, tk.CENTER),
+    ('locks', 'rt_col_locks', 80, tk.CENTER),     # PRIO 10: marks of the core (E< E> T Rn Pn)
     ('routes', 'Dst/Rou', 70, tk.CENTER),
     ('srtt', 'rt_col_srtt', 150, tk.CENTER),
     ('qual', 'rt_col_quality', 70, tk.CENTER),
@@ -27,7 +30,6 @@ COLUMNS = [
     ('rx', 'RX Fr/L3/Nodes/RTT', 150, tk.CENTER),
     ('tx', 'TX Fr/L3/Nodes/RTT', 150, tk.CENTER),
     ('err', 'rt_col_errors', 105, tk.CENTER),
-    ('export', 'rt_col_export_filter', 110),
     ('info', 'rt_col_info', 200),
 ]
 
@@ -36,7 +38,7 @@ STATE_KEYS = {'up': 'rt_state_up', 'down': 'rt_state_down', 'connecting': 'rt_st
 
 
 class LinksTab(ttk.Frame):
-    parts = ('peers', 'nodes', 'auto')
+    parts = ('peers', 'nodes', 'auto', 'locks')
 
     def __init__(self, master, window):
         super().__init__(master)
@@ -61,6 +63,9 @@ class LinksTab(ttk.Frame):
         self._detail.pack(fill=tk.BOTH, expand=True)
         pane.add(self.table, weight=3)
         pane.add(detail, weight=2)
+        ttk.Label(self, text=s('rtl_legend')).pack(fill=tk.X, padx=6, pady=(0, 4))
+        self.table.heading_tips({'locks': s('rtl_heading_tip')})
+        self.lock_tip = CellTip(self.table.tree, self._lock_tip)
         self.table.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_detail())
         # RM4: only what has a dialog / question (take auto link, quality); disconnect, on/off and measure stay
         # buttons (no question there)
@@ -103,6 +108,7 @@ class LinksTab(ttk.Frame):
                 s('rt_internal') if peer['internal'] else peer['port_id'],
                 peer_auto_text(s, peer) if is_auto_link(peer, snap) else '',
                 f'{STATE_SYMBOL[tag]} {state}',
+                locks_model.link_codes(snap.get('locks'), peer['call']),
                 f"{dst_count.get(peer['call'], 0)}/{peer['num_routes']}",
                 f"{fmt_ms(peer['my_quality'])}/{fmt_ms(peer['his_quality'])}",
                 fmt_ms(peer['quality']),
@@ -112,12 +118,20 @@ class LinksTab(ttk.Frame):
                 f"{st['rx_frames']}/{st['rx_l3']}/{st['rx_nodes']}/{st['rx_rtt']}",
                 f"{st['tx_frames']}/{st['tx_l3']}/{st['tx_nodes']}/{st['tx_rtt']}",
                 f"{st['errors']}/{st['resets']}",
-                ' '.join(peer.get('no_export_via', [])),
                 info,
             ), (tag,)))
         self.table.set_rows(rows)
         self._count.configure(text=s('rt_links_count').format(links=len(rows), nodes=len(snap.get('nodes', []))))
         self._show_detail()
+
+    def _lock_tip(self, iid: str, column: str) -> str:
+        """ PRIO 10: tooltip of the locks cell, one line per lock with source and time """
+        if column != 'locks' or not iid:
+            return ''
+        call = iid.split('|')[0]
+        if not locks_model.link_codes(self._snap.get('locks'), call):
+            return ''
+        return '\n'.join(locks_model.link_lines(self._snap.get('locks'), call, self._getTabStr))
 
     @staticmethod
     def _iid(peer) -> str:
@@ -171,6 +185,12 @@ class LinksTab(ttk.Frame):
             s('rt_link_detail_self_only').format(
                 export=s('rt_yes') if peer.get('export_self_only') else s('rt_no'),
                 transit=s('rt_yes') if peer.get('transit_self_only') else s('rt_no')),
+        ]
+        # PRIO 10: every lock that concerns this link, with source and time, and where it is changed
+        lines.append(s('rtl_detail_title'))
+        lines += ['  ' + line for line in locks_model.link_lines(self._snap.get('locks'), peer['call'], s)] \
+            or ['  ' + s('rtl_none')]
+        lines += [
             'Stat: ' + '  '.join(f'{k}={v}' for k, v in peer['stats'].items()),
             f"{s('rt_last_message')}: {peer['last_error'] or '-'}",
         ]

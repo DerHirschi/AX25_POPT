@@ -165,6 +165,41 @@ class HeadingTip(Tooltip):
         return self._widget.winfo_rootx() + x, self._widget.winfo_rooty(), y + 20
 
 
+class CellTip(Tooltip):
+    """ Tooltip for the cells of a ttk.Treeview: text_of(row_iid, column_id) gives the text
+    ('' = no tip for this cell); moving to another cell shows its text (PRIO 10: locks column). """
+
+    def __init__(self, tree, text_of, **kw):
+        self._text_of = text_of
+        self._cell = None
+        self._pointer = (0, 0)
+        super().__init__(tree, self._cell_text, focus=False, **kw)
+        tree.bind('<Motion>', self._motion, add='+')
+
+    def _cell_text(self) -> str:
+        return self._text_of(*self._cell) if self._cell else ''
+
+    def _motion(self, event):
+        cell = None
+        try:
+            if self._widget.identify_region(event.x, event.y) == 'cell':
+                row = self._widget.identify_row(event.y)
+                col = self._widget.column(self._widget.identify_column(event.x), 'id')
+                cell = (row, col) if row else None
+        except tk.TclError:
+            cell = None
+        self._pointer = (event.x, event.y)
+        if cell != self._cell:
+            self._cell = cell
+            self._hide()
+            if cell:
+                self._schedule()
+
+    def _anchor(self) -> tuple:
+        x, y = self._pointer
+        return self._widget.winfo_rootx() + x, self._widget.winfo_rooty() + y, 20
+
+
 class HelpButton(ttk.Button):
     """ '?' button with a longer help text in a small non-modal window. """
 

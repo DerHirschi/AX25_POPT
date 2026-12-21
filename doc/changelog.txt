@@ -587,6 +587,12 @@ Neu:
   Nodes, E> eigene Nodes werden zurückgehalten, T Transit-Sperre, Rn gesperrte Wege, Pn Bewährung), dieselben
   wie in der GUI. Mit Rufzeichen nur die Sperren, die diesen Link oder dieses Ziel betreffen. Nur lesend,
   ohne Sysop-Login.
+- Routing-Fenster: Sperren sind jetzt sichtbar. Reiter Links und Ziele haben eine Spalte „Sperren“ mit denselben
+  Kurzzeichen wie ROUTING LOCKS (E< E> T Rn Pn); im Reiter Links ersetzt sie die Spalte „Export-Filter“. Fährt man
+  mit der Maus auf die Zelle, steht jede Sperre ausgeschrieben da: was gesperrt ist, ob manuell (Link-Einstellung,
+  Wegsperre) oder automatisch (Auto-Link, Routenprüfung), seit wann und bei der Routenprüfung bis wann, dazu wo
+  man sie ändert. Das Link-Detail zeigt dieselben Zeilen, unter beiden Tabellen steht eine Legende. Geändert
+  werden Sperren weiter in der Konfiguration bzw. im Reiter Prüfung.
 - APRS-Monitor: Neuer Tab „Details“ (rechts, vorne). Ein Klick auf ein Paket zeigt das RAW mit farbigem Kopf,
   Pfad und Info-Feld, den Pfad Hop für Hop, Position, Symbol, wie oft das Paket in ±30 s gesehen wurde (RF/IS)
   und auf Wunsch alle zerlegten Felder. Dazu die Entscheidung des eigenen IGates und Digis mit Begründung,
