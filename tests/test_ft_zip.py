@@ -71,7 +71,7 @@ class TestPack(_Files):
 
     def test_limits_before_reading(self):
         self.assertEqual(ft_zip.pack([])[1], 'no files')
-        self.assertIn('not a file', ft_zip.check([self.a, os.path.join(self.base, 'nope')]))
+        self.assertIn('cannot read nope', ft_zip.check([self.a, os.path.join(self.base, 'nope')]))
         self.assertIn('not a file', ft_zip.check([self.base]))
         with mock.patch.object(ft_zip, 'ZIP_MAX_FILES', 2):
             self.assertIn('more than 2 files', ft_zip.check([self.a, self.b, self.c]))
@@ -80,8 +80,43 @@ class TestPack(_Files):
             self.assertIn('MiB together', ft_zip.pack([self.a, self.c])[1])
             zf.assert_not_called()
 
+    def test_links_are_never_followed(self):
+        link = os.path.join(self.base, 'link.txt')
+        try:
+            os.symlink(self.a, link)
+        except (OSError, NotImplementedError) as e:
+            self.skipTest(f'no symlinks here: {e}')
+        self.assertIn('link, not sent', ft_zip.check([self.c, link]))
+        self.assertEqual(ft_zip.pack([link]), (b'', 'link, not sent: link.txt'))
+        # the file became a link after check(): O_NOFOLLOW refuses it (POSIX)
+        if ft_zip._O_NOFOLLOW:
+            with mock.patch.object(ft_zip, 'check', return_value=''):
+                data, error = ft_zip.pack([link])
+            self.assertEqual(data, b'')
+            self.assertIn('packing failed', error)
+
+    def test_limit_counts_what_is_read(self):
+        with mock.patch.object(ft_zip, 'check', return_value=''), \
+                mock.patch.object(ft_zip, 'ZIP_MAX_BYTES', len(TEXT) + 10):
+            self.assertEqual(ft_zip.pack([self.a])[1], '')
+            self.assertIn('MiB together', ft_zip.pack([self.a, self.c])[1])     # grew after check()
+
+    def test_level_9(self):
+        real = zipfile.zlib.compressobj
+        levels = []
+
+        def spy(level=-1, *args, **kw):
+            levels.append(level)
+            return real(level, *args, **kw)
+
+        with mock.patch.object(zipfile.zlib, 'compressobj', side_effect=spy):
+            data, _error = ft_zip.pack([self.a])
+        self.assertEqual(levels, [9])
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            self.assertEqual(zf.getinfo('karte.txt').compress_type, zipfile.ZIP_DEFLATED)
+
     def test_read_error(self):
-        with mock.patch.object(ft_zip.zipfile.ZipFile, 'write', side_effect=PermissionError('denied')):
+        with mock.patch.object(ft_zip.os, 'open', side_effect=PermissionError('denied')):
             data, error = ft_zip.pack([self.a])
         self.assertEqual(data, b'')
         self.assertIn('packing failed', error)
