@@ -51,6 +51,7 @@ from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
 from core.routing.history import BestTracker, RoutingHistory
+from core.routing.link_fault import LinkFault
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -142,6 +143,7 @@ class RoutingEngine:
         self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
         self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
         self.best = BestTracker()         # route audit E2: change of the best neighbour per destination
+        self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
         self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
         self._l4_refused = {}            # blocked L4 caller -> last log (monotonic), accept_l4()
@@ -853,6 +855,8 @@ class RoutingEngine:
         self.lplus.tick()
         self.flex.service()
         self.l3.l3rtt_service()
+        self._guarded('link_fault', self.link_fault.update, self.db.peers, self.get_port, self.db.log_change,
+                      bool(self.params.get('link_fault', 0)))
         self.l4.second_tick()
         self.nrr.second_tick()
         self.check.tick()

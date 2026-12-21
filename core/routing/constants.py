@@ -130,6 +130,7 @@ DEFAULT_PARAMS = dict(
     autoipr=3,            # 12: AutoIPR (IP routes from INP: 0 off, 1 on, 2 +host check, 3 +same /8)
     max_nodes=500,
     cir_hang=90,          # PoPT monitoring: a circuit in Setup/DiscReq longer than this (s) counts as hanging
+    link_fault=0,         # PoPT (PRIO 64 A1): 1 = a disturbed L2 link counts as quality 0 (link_fault.py)
 )
 MESSTIME = 180            # l3local.h: L+ test interval (s)
 
@@ -137,5 +138,5 @@ PARAM_LIMITS = dict(
     min_quality=(0, 255), l3_max_lt=(5, 50), infocast=(6, 960), broadcast=(1, 240),
     lifetime=(4, 127), t_window=(4, 127), l4_bsytim=(1, 1000), l4_retrans=(1, 1000),
     l4_acktim=(1, 1000), timeout=(60, 54000), l4_timeout=(60, 54000), l3_max_time=(0, 60000), test_ssid=(0, 15), autoipr=(0, 3),
-    max_nodes=(10, 5000), cir_hang=(10, 3600),
+    max_nodes=(10, 5000), cir_hang=(10, 3600), link_fault=(0, 1),
 )
