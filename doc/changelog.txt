@@ -502,6 +502,12 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- Routing: NET/ROM-L4-Verbindungen rufen ihre Sitzung (Node-CLI, QSO-Fenster, PRP, Rückkehr zur Node-CLI)
+  nicht mehr aus dem Routing-Thread unter der Routing-Sperre auf, sondern im Core-Thread. Ein langsamer
+  CLI-Befehl eines L4-Benutzers hält das Routing nicht mehr an, und es gibt keine Sperren-Verschränkung
+  mehr. Die Reihenfolge der Daten je Verbindung bleibt erhalten. Daten einer durchgeschalteten Verbindung
+  (L4 <-> AX.25) gehen weiter ohne Verzögerung durch; Antworten der Node-CLI über L4 können bis zu 0,5 s
+  später kommen.
 - Routing: Nach einem Neustart oder einem neuen Link meldete PoPT einen neuen Nachbarn an INP-Nachbarn mit
   MaxTime erst nach bis zu etwa 30 Minuten. So lange hatte deren Netz keinen Rückweg, und Verbindungen von
   diesem Nachbarn über PoPT bekamen keine Antwort. Ursache: Eine Erstmeldung braucht wie bei TNN eine

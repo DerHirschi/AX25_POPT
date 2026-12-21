@@ -55,9 +55,10 @@ def make_engine(call, alias, links):
     eng.db.set_peers(peers)
     eng.sessions = []
 
-    def incoming(cir):
+    def incoming(cir, key=None):
         session = FakeSession()
         cir.session = session
+        cir.attach_pending = False
         eng.sessions.append(session)
     eng._new_incoming_session = incoming
     eng.send_nodes_ui = lambda peer, payload, to_peer=False: WIRE.append(
@@ -93,6 +94,7 @@ def pump(limit=5000):
                 dest.l3.rx_ui_broadcast(peer, data)
             continue
         target._handle(('rx', conn, pid, data))
+        target.dispatch_sessions()      # engine.core_task: L4 events to the sessions
     return count
 
 

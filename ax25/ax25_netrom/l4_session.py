@@ -418,11 +418,30 @@ class NetRomL4Session:
             data = '\n' + data
         self.rx_tx_buf_guiData.buffer_write((tag, data))
 
-    def receive_netrom_data(self, data: bytes):
+    def rx_to_link(self, data: bytes) -> bool:
+        """Routing worker: bytes for a linked AX.25 connection (bridge, downlink, 'C <node>') go
+        into its buffer at once (ByteArrayBuffer is locked); receive_netrom_data(link_done=True)
+        does the rest in the core thread. False: not linked, everything follows there."""
+        if (not data or not self.is_link or self.LINK_Connection is None or self.bbs_connection is not None
+                or self.ft_obj is not None or self._disconnected):
+            return False
+        self.LINK_rx_buff.buffer_write(bytes(data))
+        return True
+
+    def receive_netrom_data(self, data: bytes, link_done: bool = False):
+        """Core thread (engine.dispatch_sessions). link_done: rx_to_link() has passed the bytes
+        on already: transit data, no BBS/file transfer/PRP check."""
         if not data:
             return
         self.rx_byte_count += len(data)
         self.rx_pack_count += 1
+        if link_done:
+            self.rx_buf_last_data = bytearray(data)
+            self.rx_buf_rawData += data
+            self._send_gui_QSO_rx(bytes(data))
+            if not self.downlink:
+                self.exec_cli(bytes(data))
+            return
         if self.bbs_connection is not None:
             # BBS forward is running (like AX25Conn: before PRP and CLI): the bytes belong to the
             # forward protocol, binary (LZHUF) included, and are passed on unchanged
@@ -466,8 +485,8 @@ class NetRomL4Session:
 
     def conn_disco(self):
         """ User/CLI wants to disconnect: DISREQ is sent by the L4 after the TX queue is empty """
-        if self._disconnected:
-            return
+        if self._disconnected or getattr(self, 'end_pending', False):
+            return                          # circuit gone, the end is queued for the core thread
         engine = self._get_engine()
         if engine is not None and self.circuit is not None:
             engine.l4_disconnect(self.circuit)
