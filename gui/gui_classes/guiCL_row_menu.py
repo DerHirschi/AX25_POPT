@@ -2,28 +2,57 @@
 
     RowMenu(tree, entries, tr)          tr: str key -> text (e.g. lambda k: get_strTab(k, lang))
 
-Right click (Button-3; on macOS also Button-2) on a row opens the menu for that row without changing the
-selection. Copy goes to the clipboard of the tree's application.
+Right click (Button-3; on macOS also Button-2 and Ctrl+click) on a row opens the menu for that row without
+changing the selection. Copy goes to the clipboard of the tree's application.
+
+PRIO 67 stage 1 (user decisions via KOORDINATION):
+- install(root) puts "copy cell" / "copy row(s)" on EVERY Treeview through class bindings, also in the windows
+  of other teams, without touching their files. A RowMenu of the owner adds its entries in front of these.
+  no_row_menu(tree) switches it off for one table; a table with a right-click binding of its own keeps that.
+- Keyboard: the menu key and Shift+F10 open the menu for the focused row. A window that binds Shift+F10
+  itself keeps it (main window: F-text 10).
 """
 import tkinter as tk
 
-from gui.gui_classes.row_menu_model import resolve
+from cfg.popt_config import POPT_CFG
+from fnc.str_fnc import get_strTab
+from gui.gui_classes.row_menu_model import resolve, with_base
+
+_ATTR = '_popt_row_menu'
+_OFF = '_popt_no_row_menu'
+_FLAG = '_popt_table_menu'
+MENU_KEYS = ('<KeyPress-Menu>', '<KeyPress-App>')       # X11 / Windows name of the menu key
+SHIFT_F10 = '<Shift-F10>'
+
+
+def _tr(key: str) -> str:
+    try:
+        return get_strTab(key, POPT_CFG.get_guiCFG_language(), warning=False)
+    except Exception:                   # no config yet (tests, early start): show the key
+        return key
+
+
+def mouse_buttons(widget) -> tuple:
+    try:
+        aqua = widget.tk.call('tk', 'windowingsystem') == 'aqua'
+    except tk.TclError:
+        aqua = False
+    return ('<Button-3>', '<Button-2>', '<Control-Button-1>') if aqua else ('<Button-3>',)
 
 
 class RowMenu:
-    def __init__(self, tree, entries, tr, columns=None):
+    def __init__(self, tree, entries, tr, columns=None, base=True, bind=True):
         self._tree = tree
-        self._entries = list(entries)
+        self._entries = with_base(entries) if base else list(entries)
         self._tr = tr
         self._columns = columns            # columns for "copy rows"; default: the shown columns
         self._menu = tk.Menu(tree, tearoff=0)
         self.last_iid = ''
-        tree.bind('<Button-3>', self._popup, add='+')
-        try:
-            if tree.tk.call('tk', 'windowingsystem') == 'aqua':
-                tree.bind('<Button-2>', self._popup, add='+')
-        except tk.TclError:
-            pass
+        self.bound = bind                   # False: opened by the class bindings of install()
+        setattr(tree, _ATTR, self)
+        if bind:
+            for seq in mouse_buttons(tree):
+                tree.bind(seq, self._popup, add='+')
 
     # ------------------------------------------------------------------ data
     def _copy_columns(self):
@@ -38,10 +67,27 @@ class RowMenu:
         cols = self._copy_columns()
         return [self._tree.set(iid, c) for c in cols]
 
-    def lines(self, iid):
-        """resolve() result for a row (also used by tests)."""
+    def column_at(self, x: int) -> str:
+        """key of the column at x ('' for the tree column or nothing)"""
+        col = self._tree.identify_column(x)
+        try:
+            index = int(str(col).lstrip('#')) - 1
+        except ValueError:
+            return ''
+        shown = self._shown_columns()          # identify_column counts the shown columns
+        return shown[index] if 0 <= index < len(shown) else ''
+
+    def _shown_columns(self):
+        shown = self._tree.cget('displaycolumns')
+        if not shown or shown in ('#all', ('#all',)):
+            return list(self._tree.cget('columns'))
+        return list(shown) if not isinstance(shown, str) else shown.split()
+
+    def lines(self, iid, column: str = ''):
+        """resolve() result for a row (also used by tests). column: the column under the mouse."""
         values = dict(self._tree.set(iid))
         values['#iid'] = iid
+        values['#col'] = column or (self._shown_columns() or [''])[0]
         selection = self._tree.selection()
         rows_iids = [i for i in selection] if iid in selection else [iid]
         rows_iids.sort(key=self._tree.index)
@@ -59,9 +105,9 @@ class RowMenu:
             callback, value = payload
             callback(value)
 
-    def build(self, iid):
+    def build(self, iid, column: str = ''):
         self._menu.delete(0, tk.END)
-        for kind, label, enabled, payload in self.lines(iid):
+        for kind, label, enabled, payload in self.lines(iid, column):
             if kind == 'sep':
                 self._menu.add_separator()
                 continue
@@ -69,17 +115,109 @@ class RowMenu:
                                    command=lambda k=kind, p=payload: self._run(k, p))
         return self._menu
 
+    def _post(self, iid, column, x_root, y_root):
+        self.last_iid = iid
+        menu = self.build(iid, column)
+        try:
+            menu.tk_popup(x_root, y_root)
+        finally:
+            menu.grab_release()
+
     def _popup(self, event):
         iid = self._tree.identify_row(event.y)
         if not iid:
-            return
-        self.last_iid = iid
-        menu = self.build(iid)
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+            return None
+        self._post(iid, self.column_at(event.x), event.x_root, event.y_root)
         return 'break'
+
+    def key_row(self) -> str:
+        """row for the keyboard: the focused row, else the first selected, else the first row"""
+        tree = self._tree
+        iid = tree.focus()
+        if not iid or not tree.exists(iid):
+            sel = tree.selection()
+            iid = sel[0] if sel else ''
+        if not iid:
+            children = tree.get_children('')
+            iid = children[0] if children else ''
+        return iid
+
+    def popup_key(self):
+        iid = self.key_row()
+        if not iid:
+            return None
+        tree = self._tree
+        tree.see(iid)
+        tree.update_idletasks()
+        box = tree.bbox(iid) or (0, 0, 0, 0)
+        self._post(iid, '', tree.winfo_rootx() + box[0] + 20, tree.winfo_rooty() + box[1] + box[3])
+        return 'break'
+
+
+# ------------------------------------------------------------------ every table (class bindings)
+def no_row_menu(tree):
+    """no base menu on this table (it has a menu of its own that is not a widget binding)"""
+    setattr(tree, _OFF, True)
+
+
+def own_binding(tree) -> bool:
+    for seq in ('<Button-3>', '<Button-2>', '<Control-Button-1>'):
+        try:
+            if tree.bind(seq):
+                return True
+        except tk.TclError:
+            return True
+    return False
+
+
+def menu_of(tree, create: bool = True):
+    """The RowMenu of a table: the owner's, else a base menu (made on first use); None: no menu here."""
+    if getattr(tree, _OFF, False):
+        return None
+    menu = getattr(tree, _ATTR, None)
+    if menu is None and create and not own_binding(tree):
+        menu = RowMenu(tree, [], _tr, bind=False)
+    return menu
+
+
+def _class_popup(event):
+    tree = event.widget
+    if not isinstance(tree, tk.Misc):
+        return None
+    menu = menu_of(tree)
+    if menu is None or menu.bound:      # the owner's own binding already ran
+        return None
+    return menu._popup(event)
+
+
+def _class_key(event):
+    tree = event.widget
+    if not isinstance(tree, tk.Misc):
+        return None
+    if event.keysym == 'F10':
+        try:
+            if tree.winfo_toplevel().bind(SHIFT_F10):
+                return None             # the window's own Shift+F10 (main window: F-text 10)
+        except tk.TclError:
+            return None
+    menu = menu_of(tree)
+    if menu is None:
+        return None
+    return menu.popup_key()
+
+
+def install(root):
+    """once per Tk root: all Treeviews of all windows share the class bindings"""
+    if getattr(root, _FLAG, False):
+        return
+    for seq in mouse_buttons(root):
+        root.bind_class('Treeview', seq, _class_popup, add='+')
+    for seq in (SHIFT_F10,) + MENU_KEYS:
+        try:
+            root.bind_class('Treeview', seq, _class_key, add='+')
+        except tk.TclError:
+            pass                        # key name not known on this platform
+    setattr(root, _FLAG, True)
 
 
 def open_userdb(gui_root, call: str):

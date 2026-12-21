@@ -1,0 +1,80 @@
+"""GUI rule "the main frame does not scroll" (user 21.12.): gui/gui_classes/guiCL_fit.py finds, per tab and
+size, where a window's main frame would have to scroll."""
+import tkinter as tk
+import unittest
+from tkinter import ttk
+
+from gui.gui_classes import guiCL_fit as fit
+from gui.gui_classes.guiCL_scrollframe import ScrollFrame
+
+
+class TestFit(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.root = tk.Tk()
+        except tk.TclError as ex:
+            raise unittest.SkipTest(f'no display: {ex}')
+        cls.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.destroy()
+
+    def setUp(self):
+        self.top = tk.Toplevel(self.root)
+
+    def tearDown(self):
+        self.top.destroy()
+
+    def notebook(self, parent):
+        nb = ttk.Notebook(parent)
+        nb.pack(fill='both', expand=True)
+        return nb
+
+    def test_only_the_tall_tab_is_reported(self):
+        nb = self.notebook(self.top)
+        small = ttk.Frame(nb)
+        ttk.Label(small, text='few fields').pack()
+        tall = ttk.Frame(nb)
+        scroll = ScrollFrame(tall)
+        scroll.pack(fill='both', expand=True)
+        for n in range(40):         # 40 rows of ~20 px: 800 px, more than 720 - tabs, less than 810? no: both
+            ttk.Label(scroll.inner, text=f'row {n}').pack()
+        nb.add(small, text='Small')
+        nb.add(tall, text='Tall')
+        rows = fit.fit_report(self.top, sizes=((1280, 400), (1536, 1200)))
+        self.assertTrue(rows)
+        self.assertEqual({r['tab'] for r in rows}, {'Tall'})
+        self.assertEqual({r['size'] for r in rows}, {'1280x400'})
+        self.assertGreater(rows[0]['dy'], 100)
+        self.assertEqual(nb.index(nb.select()), 0, 'selection restored')
+
+    def test_cut_off_window_is_reported(self):
+        ttk.Frame(self.top, height=900, width=200).pack()
+        rows = fit.fit_report(self.top, sizes=((800, 600),))
+        self.assertEqual([(r['where'], r['dx'], r['dy']) for r in rows], [('window', 0, 300)])
+        self.assertIn('+300y', fit.fit_line('Test', rows[0]))
+
+    def test_nested_tabs_have_a_path(self):
+        outer = self.notebook(self.top)
+        page = ttk.Frame(outer)
+        outer.add(page, text='Ports')
+        inner = self.notebook(page)
+        for name, height in (('P0', 50), ('P1', 900)):
+            frame = ttk.Frame(inner)
+            ttk.Frame(frame, height=height, width=50).pack()
+            inner.add(frame, text=name)
+        rows = fit.fit_report(self.top, sizes=((600, 500),))
+        self.assertEqual([r['tab'] for r in rows], ['Ports > P1'])
+
+    def test_lists_scroll_inside_and_do_not_count(self):
+        lb = tk.Listbox(self.top, height=5)
+        lb.pack(fill='both', expand=True)
+        for n in range(500):
+            lb.insert('end', n)
+        self.assertEqual(fit.fit_report(self.top, sizes=((400, 300),)), [])
+
+
+if __name__ == '__main__':
+    unittest.main()
