@@ -142,6 +142,8 @@ Ortszeit (wie die Statistik-Tabellen). Eimer: Minute, Stunde, Tag (ab
 Mitternacht, sommerzeitfest). auto: feinste Auflösung mit höchstens
 1440 Minuten- bzw. 744 Stunden-Eimern, für die am Zeitraumbeginn noch Daten
 vorliegen (coverage()), sonst Tag.
+month_range(jahr, monat) -> (start, end): Kalendermonat in Ortszeit, end
+exklusiv (erste Sekunde des Folgemonats); für den Monatsbericht (PRIO 54).
 
 
 5. CSV (csv_export.py)
