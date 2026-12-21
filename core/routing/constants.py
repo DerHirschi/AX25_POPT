@@ -28,6 +28,12 @@ OBC_BRO = 60              # THENETMOD obcbro: lifetime of a N- neighbour after i
 ROUTE_TIMEOUT = OBC_INI if THENETMOD else 21   # minutes, timeout of unsecured routes
 L3_RTT_TIME = 180         # seconds between L3RTT measurements
 L3_RTT_TIMEOUT = 180      # seconds without RTT answer -> link reset
+# PoPT (not TNN): the first measurements of a new or reset link come every L3_RTT_FAST_TIME s. The
+# smoothing starts at 3x the first value and only loses 1/8 per measurement; every 180 s a new
+# neighbour needed ~30 min until its time was below half the MaxTime of an INP neighbour, the
+# limit for a first report (l3netrom.c) - meanwhile that network had no way back to it.
+L3_RTT_FAST_TIME = 10
+L3_RTT_FAST_COUNT = 12
 DONT_CHANGE_QUAL = 65535
 
 # ---- link / peer types (typedef.h, global.c:typtbl) -------------------------

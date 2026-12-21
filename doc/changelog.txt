@@ -523,6 +523,13 @@ Neu:
 - Einstellungen › Allgemein: neues Feld „Verbindungen trennen, max. (s)“ (0–120 s, Standard 10). So lange
   wartet PoPT beim Beenden auf das saubere Trennen, danach trennt es hart; 0 = sofort hart. Gilt ohne Neustart.
 Fixes:
+- Routing: Nach einem Neustart oder einem neuen Link meldete PoPT einen neuen Nachbarn an INP-Nachbarn mit
+  MaxTime erst nach bis zu etwa 30 Minuten. So lange hatte deren Netz keinen Rückweg, und Verbindungen von
+  diesem Nachbarn über PoPT bekamen keine Antwort. Ursache: Eine Erstmeldung braucht wie bei TNN eine
+  Laufzeit von höchstens der Hälfte des MaxTime; die geglättete Laufzeit eines neuen Links startet beim
+  Dreifachen der ersten Messung und sank bei einer Messung alle 180 s nur langsam. Jetzt misst PoPT einen
+  neuen oder zurückgesetzten Link die ersten 12 Male alle 10 s (Abweichung von TNN); der Nachbar wird damit
+  meist nach unter einer Minute gemeldet.
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
   Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;

@@ -32,7 +32,7 @@ from core.routing.bridge import RoutingBridge
 from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids
 from core.routing.constants import (
     DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
-    is_netrom_class,
+    L3_RTT_FAST_COUNT, is_netrom_class,
 )
 from core.routing.l3_heard import L3Heard
 from core.routing.admin import RoutingAdmin
@@ -1069,9 +1069,11 @@ class RoutingEngine:
 
     @staticmethod
     def _netrom_status_tail(peer):
-        """End of netrom_status(): measure at once, TNN/INP detected again, broadcast timer restarts."""
+        """End of netrom_status(): measure at once, TNN/INP detected again, broadcast timer restarts.
+        PoPT: the first L3_RTT_FAST_COUNT measurements come quickly (constants.L3_RTT_FAST_TIME)."""
         peer.rttstart = 0
         peer.rtt_time = 0
+        peer.rtt_fast = L3_RTT_FAST_COUNT
         peer.brotim = 0
         if peer.typ in (INP, TNN):
             peer._apply_type(NETROM)
