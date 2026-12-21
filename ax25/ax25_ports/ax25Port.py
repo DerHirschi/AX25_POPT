@@ -827,7 +827,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                               self._logTag + f' Routing block check failed: {type(ex).__name__} {ex}', exc_info=True)
                 blocked = True          # fail closed: no routing for an unchecked caller
             if not blocked:
-                return False
+                # allowlist per port: digi (routing and L2, SABM/SABME only) and the L2 -> NET/ROM bridge
+                # (a connect on this port, kind 'sabm', no own station). Digi: dropped either way, no DM
+                verdict = AX25Port._call_allowed(self, ax25_frame, 'digi' if what == 'DIGI' else 'sabm', '')
+                if not verdict:
+                    return False
+                if reject and verdict == 'reject':
+                    self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                gui = self._popt_handler.get_gui()
+                if hasattr(gui, 'set_port_block_warning'):
+                    gui.set_port_block_warning()
+                return True
             state = 2
         if reject and state == 2:
             LOG_BOOK.info(f"*** {what} rejected (Block List)! Port: {self.port_id}, Call: {call}")
@@ -838,6 +848,28 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if hasattr(gui, 'set_port_block_warning'):
             gui.set_port_block_warning()
         return True
+
+    def _call_allowed(self, ax25_frame, kind: str, station: str = '') -> str:
+        """ Allowlist per port (DEV-Security, SKIZZE_PORT_ALLOWLIST.md; off by default): '' = take it,
+        'reject' = DM, 'ignore' = send nothing (digi: both drop). call_allowed writes the log book line and the
+        security event itself. A security without the API (older core, stand-ins): ''. It must not raise; if it
+        does anyway, or answers something unknown: 'reject' (fail closed, B-0318) with a throttled ERROR """
+        try:
+            check = getattr(get_security(), 'call_allowed', None)
+            if check is None:
+                return ''
+            verdict = check(int(self.port_id), ax25_frame.from_call.call_str, kind=kind, station=station)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('call_allowed', self.port_id, kind),
+                          f"Port {self.port_id}: allowlist check ({kind}) failed, refused: {ex!r}")
+            return 'reject'
+        if not verdict:
+            return ''
+        if verdict not in ('reject', 'ignore'):
+            log_throttled(logger, logging.ERROR, ('call_allowed_value', self.port_id),
+                          f"Port {self.port_id}: allowlist check gave {verdict!r}, refused")
+            return 'reject'
+        return verdict
 
     def _digi_blocked(self, ax25_frame) -> bool:
         """ Block list for the L2 digi, simple and managed (PRIO 38 D3, the check of the routing digi): a
@@ -958,6 +990,15 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 return True
             uid = str(ax25_frame.addr_uid)
             if uid not in self.connections.keys():
+                # allowlist per port (DEV-Security, SKIZZE_PORT_ALLOWLIST.md): after the block list, new links
+                # only (a running link stays when the list is switched on); log book and event by call_allowed
+                verdict = AX25Port._call_allowed(self, ax25_frame, 'sabm', alias_of or ax25_frame.to_call.call_str)
+                if verdict:
+                    if hasattr(gui, 'set_port_block_warning'):
+                        gui.set_port_block_warning()
+                    if verdict == 'reject':
+                        self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                    return True
                 if not self._block_incoming_conn:
                     app_binder = None
                     if alias_of and self._is_tnc_station(alias_of):
