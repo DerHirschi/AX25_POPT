@@ -456,10 +456,33 @@ class TestSend(_Base):
         c.cli_conn_cleanup()
         self.assertEqual(bbs.stored, [])
 
-    def test_ist_no_abort_command(self):
-        """ UNCLEAR U3: there is no abort command while writing (e.g. FBB '/ABORT'?); every line is text. """
+    def test_abort_while_writing(self):
+        """ U3 (decided, DEV-BBS b6f523fe): a whole line '/ABORT' (any case, blanks around it) throws the mail
+        away like FBB: nothing stored, back at the prompt - on every way. """
+        for way in ('L2', 'AXIP', 'L4', 'TELNET'):
+            for line in ('/ABORT\r', '/abort\r', '  /Abort  \r'):
+                with self.subTest(way=way, line=line):
+                    c, conn, bbs = self.start(way)
+                    self.feed(c, conn, 'Zeile 1\r')
+                    out = self.feed(c, conn, line)
+                    self.assertEqual(bbs.stored, [])
+                    self.assertEqual(c.state_index, 1)
+                    self.assertTrue(out.endswith('>\r'), out)
+                    self.feed(c, conn, '/EX\r')               # no mail open any more
+                    self.assertEqual(bbs.stored, [])
+
+    def test_abort_only_as_whole_line(self):
+        """ Not an abort: '/ABORT' inside a line, '/ABORTED', '/ABORT' still without its line end. """
+        for text in ('Text /ABORT\r', '/ABORTED\r'):
+            with self.subTest(text=text):
+                c, conn, bbs = self.start()
+                self.feed(c, conn, text)
+                self.feed(c, conn, '/EX\r')
+                self.assertEqual(len(bbs.stored), 1)
         c, conn, bbs = self.start()
-        self.feed(c, conn, '/ABORT\r/EX\r')
+        self.feed(c, conn, 'Text\r/ABORT')                    # waits for the rest of the line (like B5)
+        self.assertEqual(c.state_index, 8)
+        self.feed(c, conn, 'X\r/EX\r')                       # '/ABORTX' is text
         self.assertEqual(len(bbs.stored), 1)
 
     def test_output_with_prp(self):
