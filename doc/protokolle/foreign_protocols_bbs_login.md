@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | compatibility notes (foreign protocols) – draft, written by DEV-Doku from the code; review by DEV-BBS open |
+| Status | compatibility notes (foreign protocols) – draft, written by DEV-Doku from the code; reviewed by DEV-BBS (BBS>DOKU-6) |
 | Version | document 2026-12-21, based on VER 2.127.44 (round 27 in the integration branch of round 28) |
 | Owner | DEV-BBS (BBS login, S&F), DEV-CLI (SYS login) |
 | Code | `cli/cli_main/login_pw.py` (challenge, check, prompt recognition), `cli/cli_main/BaycomLogin.py` (client: SYS and auto login), `cli/cli_main/BaycomLoginServer.py` (server: SYS on the node), `bbs/bbs_user_login.py` (BBS user login, call lock), `bbs/bbs_fwd_pw.py` (S&F password), `cli/cli_frontends/cliBOX.py` (`ALTER`, login flow) |
@@ -84,21 +84,28 @@ Off by default and set per user, always on the entry of the base call (another S
 | `A` | shows whether a password is set and the procedure |
 | `A PW <text>` | sets the password; a second `A PW` **appends** (a long password over several lines, as OpenBCM), at most 39 characters |
 | `A PW OFF` or `A PW` | deletes the password, login without password |
-| `A LO MD5`, `A LO BAYCOM`, `A LO OFF` | procedure; `A LO` without a value suggests MD5. BAYCOM needs at least 5 characters besides blanks, and PoPT says that BAYCOM does not protect against listening |
+| `A LO MD5`, `A LO BAYCOM`, `A LO OFF` | procedure; `A LO` without a value suggests MD5. MD5 and BAYCOM need a stored password first (else PoPT answers with the hint to use `A PW` first); BAYCOM needs at least 5 characters besides blanks, and PoPT says that BAYCOM does not protect against listening |
 
 The login itself: after the connect the BBS sends the challenge as a prompt line (`MD1BBS> 9 19 27 12 38` or
 `MD1BBS> [1234567890]`). A wrong answer ends the connection, as in OpenBCM. Further points:
 
-- 5 failed logins of one call within 1 hour lock that call for 1 hour. The lock is kept in memory only and is lifted
-  by a restart of PoPT; lasting locks are set by the sysop in the security locks.
+- Over radio, 5 failed logins of one call within 1 hour lock that call for 1 hour. Over Telnet the waiting time of
+  the security system counts instead, so a faked call cannot lock out the real user; the call lock applies over
+  Telnet only when the security system is off or fails. The lock is kept in memory only and is lifted by a restart
+  of PoPT; lasting locks are set by the sysop in the security locks.
 - The waiting times of the security system apply on top. A login that is still open when another session of the
   same call fails counts as failed without being checked.
-- If the security system or the User DB cannot be read, the login is refused (fail closed).
+- If the User DB entry cannot be read, the login is refused and the session ends with "Login not possible right
+  now" (fail closed).
+- If the security system fails, the login is not refused; the call lock (5 failures in 1 hour) applies instead,
+  also over Telnet.
+- Configured forward partners get no user login; for them the S&F password of section 4 applies.
 - A BBS that answers the challenge with its SID is not counted as a failed login; it is refused as a forward.
 - The sysop at the terminal and the loopback path are never asked and never locked.
 - The **first** password can only be set by a user whose call is proven: over Telnet with their own Telnet password
   (also via NODE → BBS). Otherwise the sysop sets it in the User DB editor. Changing a stored password or the
-  procedure needs the BBS login of this connection first.
+  procedure needs the BBS login of this connection first, or a call proven over Telnet with its own Telnet
+  password (the login mode of that Telnet login counts).
 - Over radio PoPT points out that the password was readable for everyone. Use a long random password for MD5.
 - The answer and the password are never logged.
 
@@ -114,6 +121,7 @@ BBS password of the partner in the User DB (as OpenBCM `SETUSER <box> PW`). Line
 | wrong or missing answer | `*** pw failure`, the called box disconnects |
 
 - Procedure set but no usable password for the partner: the forward fails closed and an error is logged.
+- If the security system fails, an incoming forward with S&F password is refused; the partner tries again later.
 - One check per challenge.
 - The SID line may be at most 118 characters (as OpenBCM).
 - The calling side answers only a challenge of the procedure set for this partner.
@@ -125,7 +133,7 @@ BBS password of the partner in the User DB (as OpenBCM `SETUSER <box> PW`). Line
 | B1 | no MD2 | FBB's MD2 number in `[…]` is ignored, only BayCom or MD5 is answered |
 | B2 | node SYS prompt without call | PoPT's own SYS server uses the old prompt `Enter password chars>`; it is BayCom only |
 | B3 | silent wrong SYS answers | no error text, as fake answers are normal; only a long series is noticed |
-| B4 | BBS login lock in memory | 5 failures in 1 h → 1 h lock, until restart; lasting locks via the security locks |
+| B4 | BBS login lock in memory | over radio 5 failures in 1 h → 1 h lock, until restart (over Telnet the security wait counts); lasting locks via the security locks |
 | B5 | strict client | PoPT answers only the prompt of the called station with nothing but the challenge; a station that puts more text in the same line gets no automatic answer |
 
 ## 6. Compatibility
