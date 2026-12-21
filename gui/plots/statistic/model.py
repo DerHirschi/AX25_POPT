@@ -86,6 +86,8 @@ class StatViewModel:
                 'views': []},
                {'id': AUDIT, 'title_key': 'stat_area_audit', 'available': True, 'reason': '', 'views': []}]
         for info in self._hub.providers():
+            if info.get('area', 'stats') != 'stats':
+                continue                    # route audit providers have their own window (PRIO 73)
             views = []
             if info['available']:
                 views = [{'id': v['id'], 'title_key': v['title_key']}

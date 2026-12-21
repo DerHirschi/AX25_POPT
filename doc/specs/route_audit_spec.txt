@@ -1,0 +1,77 @@
+Routen-Audit (PRIO 73) - Spezifikation
+══════════════════════════════════════════════════════════════════════════
+
+Plan: planung/ROUTEN_AUDIT/PLAN.md (Runden R1-R8, Regeln, Eigentümer).
+Stand: R1 (DEV-Statistik, 21.12.2026).
+
+Ein eigenes Fenster prüft und vergleicht die Wege aller Arten (AX.25,
+APRS, NET/ROM, BBS-Forward). Es zeigt nur und ändert nichts; Vorschläge und
+Übernahme folgen in R6/R7.
+
+1. Anbieter
+──────────────────────────────────────────────────────────────────────────
+
+Routen-Anbieter sind Statistik-Anbieter (core/statistics/provider.py):
+
+  class RouteProvider(StatProvider):
+      area = 'routes'          # Statistikfenster blendet sie aus
+      route_kind = 'ax25' | 'aprs' | 'netrom' | 'bbs'
+      routes(start, end, filters=None) -> Table | None
+      route_detail(route_id, start, end) -> dict | None
+      facts() -> dict          # Rohdaten für die Regeln (R6)
+
+StatProvider.area = 'stats' (Vorgabe). hub.providers() liefert 'area' mit;
+StatViewModel.nav() zeigt nur 'stats', das Routen-Audit nur 'routes'.
+KPIs und Ereignisse der Routen-Anbieter erscheinen wie alle anderen auch in
+der Übersicht und im Bereich „Ereignisse“ des Statistikfensters.
+
+Zeilen von routes() in der Reihenfolge ROUTE_COLUMNS:
+  id        eindeutig je Anbieter, Schlüssel für route_detail
+  target    Station / Knoten / BBS am Ende des Wegs
+  path      [Hop, …] von uns zum Ziel ([] = direkt)
+  port      Portname oder ''
+  last      letzte Nutzung oder letztes Hören (Epoche), None = unbekannt
+  heard     zuletzt gehört (Epoche), None = nicht gehört
+  connects  Versuche im Zeitraum, None = nicht gezählt
+  ok        davon gelungen, None = nicht gezählt
+  quality   0..100 % oder None
+filters: {'port': Portnummer oder Portname, 'search': Teil eines Rufzeichens
+(Ziel oder Hop)}.
+
+route_detail: {'chain': ['*', Hop, …, Ziel] ('*' = wir),
+               'rows': [[Zeit, text_key, params], …] (älteste zuerst),
+               'facts': {…}}.
+
+Hub: hub.routes(id, start, end, filters), hub.route_detail(id, route_id,
+start, end); cached-Arten 'routes' und 'route_detail' (Hub-Thread).
+
+2. Anbieter „ax25_routes“ (core/statistics/ax25_routes_provider.py, R1)
+──────────────────────────────────────────────────────────────────────────
+
+Quellen, nur lesend:
+  * MH-Liste: je Station und Port der zuletzt gehörte Weg (route, Zeit =
+    last_seen) und alle gehörten Wege (all_routes, ohne Zeit). Ein gehörter
+    Weg kommt in Senderichtung der Station und wird umgedreht, damit er wie
+    ein Connect-Weg von uns aus gelesen wird.
+  * Verbindungshistorie (MH.get_conn_hist_range): jeder Connect mit seinem
+    via-Weg ist ein Versuch; der Disconnect-Eintrag zählt als gelungen,
+    wenn er mindestens OK_MIN_S (30 s) dauerte und Daten flossen.
+    Inter-Connects zählen nicht.
+'*' an Rufzeichen wird entfernt. Zähler je Weg und Wegwechsel kommen mit E1
+in R2. KPIs: routes, used (mit Connects), via_digi, weak (≥ 3 Connects und
+< 30 % gelungen).
+
+3. Fenster (gui/route_audit/, R1)
+──────────────────────────────────────────────────────────────────────────
+
+RouteAuditWindow(root_win, hub=None, manager_attr='') - Öffner und
+Menüpunkt baut DEV-GUI (Patch per Post). Modell gui/route_audit/model.py
+(Tk-frei): Zeitraum 24h/7d/30d/1y (Vorgabe 7d, folgt der Uhr), Bereich
+(Übersicht oder Anbieter), Port- und Suchfilter, gewählter Weg.
+Daten nur über hub.cached im Hub-Thread; Ergebnisse über eine Queue in den
+Tk-Thread.
+Anzeige: Kacheln, Wegetabelle (Güte < 30 % rot, < 70 % gelb), Kette des
+gewählten Wegs (Ich ─ Hop ─ … ─ Ziel), Connects und Hören des Wegs.
+Export CSV (eigener Thread): Rufzeichen nur mit Häkchen „Rufzeichen
+exportieren“, sonst „Station n“ (gleiches Rufzeichen, gleiche Nummer);
+Adressen und Geheimnisse immer über log_ring.scrub (mask_host).

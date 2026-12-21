@@ -20,6 +20,7 @@ class StatProvider:
     title_key = ''              # string table key of the area name
     order = 100                 # position in the navigation
     public = False              # True: also for non-sysop CLI users (DEV-CLI S2)
+    area = 'stats'              # 'stats': statistics window | 'routes': route audit window (RouteProvider)
 
     def available(self) -> Tuple[bool, str]:
         """ (True, '') or (False, reason string table key) """
@@ -63,7 +64,44 @@ class StatProvider:
             'title_key': self.title_key,
             'order': self.order,
             'public': self.public,
+            'area': self.area,
             'metrics': [m.to_dict() for m in self.metrics()],
             'tables': [t.to_dict() for t in self.tables()],
             'views': [v.to_dict() for v in self.views()],
         }
+
+
+# ================================================================ route audit (PRIO 73, planung/ROUTEN_AUDIT/PLAN.md)
+ROUTE_COLUMNS = ('id', 'target', 'path', 'port', 'last', 'heard', 'connects', 'ok', 'quality')
+ROUTE_KINDS = ('ax25', 'aprs', 'netrom', 'bbs')
+
+
+class RouteProvider(StatProvider):
+    """ A provider of the route audit window (area 'routes'; the statistics window does not show it).
+    routes() rows follow ROUTE_COLUMNS:
+        id       str, unique within the provider (route_detail key)
+        target   station / node / BBS the route leads to
+        path     [hop, ...] between us and the target ([] = direct)
+        port     port name or ''
+        last     epoch second of the last use or hearing, None = unknown
+        heard    epoch second the route was last heard, None = not heard
+        connects attempts in the range, None = not counted
+        ok       successful ones, None = not counted
+        quality  0..100 (percent) or None
+    Everything else (metrics, series, events, kpis) as for every StatProvider. Tk-free, read only. """
+    area = 'routes'
+    route_kind = ''
+
+    def routes(self, start: float, end: float, filters: Optional[dict] = None) -> Optional[Table]:
+        """ filters: {'port': name, 'search': text} (both optional) """
+        return None
+
+    def route_detail(self, route_id: str, start: float, end: float) -> Optional[dict]:
+        """ {'chain': [hop, ...] from us to the target, 'rows': [[time, text_key, params], ...],
+        'facts': {key: value}} or None """
+        return None
+
+    def facts(self) -> dict:
+        """ raw data for the suggestion rules (R6), memory only, cheap """
+        return {}
+
