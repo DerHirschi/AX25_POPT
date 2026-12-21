@@ -15,7 +15,8 @@ from ax25.ax25_netrom import codec
 from ax25.ax25_netrom.codec import norm_call
 from cfg.logger_config import logger
 from core.routing.constants import (
-    L4_ACKDEL, L4_BSYDEL, L4_ALPHA1, L4_ALPHA2, L4_IRTT, L4_RETRY, L4_MAX_CIRCUITS, L4_MAX_TXQUEUE,
+    DG, L4_ACKDEL, L4_BSYDEL, L4_GRACE_GAP, L4_ALPHA1, L4_ALPHA2, L4_IRTT, L4_RETRY, L4_MAX_CIRCUITS,
+    L4_MAX_TXQUEUE,
 )
 
 # circuit states (TNN: L4SDSCED, L4SLKSUP, L4SIXFER, L4SDSCRQ)
@@ -73,6 +74,8 @@ class Circuit:
         self.srtt = L4_IRTT
         self.rtt = 0
         self.rttvs = 0
+        self.last_peer = None       # PoPT (PRIO 64 A2): neighbour of the last INFO frame
+        self.grace_at = None        # monotonic time of the last retry grace
 
     @property
     def numtx(self) -> int:
@@ -203,10 +206,39 @@ class NetRomL4:
         choke, nak = self._ack_flags(cir)
         opcode = codec.encode_opcode(codec.OP_INFO, choke=choke, nak=nak, more=more)
         transport = codec.l4_header(cir.part_idx, cir.part_id, seq & 0xFF, cir.vr & 0xFF, opcode) + data
-        self._to_l3(cir.l3node, transport, port_ok=cir.port_ok)
+        if self._to_l3(cir.l3node, transport, port_ok=cir.port_ok):
+            cir.last_peer = getattr(self.e.l3, 'last_l4_peer', None)
         item[3] = self._t1(cir, item[4])
         cir.stats['tx_frames'] += 1
         cir.stats['tx_bytes'] += len(data)
+
+    def _retry_grace(self, cir: Circuit):
+        """PoPT (PRIO 64 A2, not in TNN), once per second for a connected circuit with open frames: the best
+        neighbour to the circuit's node is no longer the one its frames went to (the old way failed or a
+        better one came up). Give the circuit a fresh start on the new way: retry counters of the open frames
+        to 0, they go out again at the next second, the running RTT measurement is dropped (it measured the
+        old way). Only when a frame was already repeated, at most once per L4_GRACE_GAP and circuit, so a
+        flapping route cannot keep a dead circuit alive (TNN would end it after L4_RETRY tries)."""
+        old = cir.last_peer
+        if old is None:
+            return
+        open_frames = cir.txq[:cir.unacked]
+        if not any(entry[4] for entry in open_frames):
+            return
+        _node, peer, quality = self.e.db.iscall(cir.l3node, DG, cir.port_ok)
+        if peer is None or not quality or peer is old:
+            return
+        now = time.monotonic()
+        if cir.grace_at is not None and now - cir.grace_at < L4_GRACE_GAP:
+            return
+        cir.grace_at = now
+        cir.last_peer = peer
+        for entry in open_frames:
+            entry[3] = 1
+            entry[4] = 0
+        self._rtt(cir, 'clear')
+        self.e.db.log_change('l4', f'cir {cir.index:02x}/{cir.my_id:02x} {cir.user_call}<>{cir.l3node}: '
+                                   f'route {old.call}>{peer.call}, retries reset')
 
     # ---- user API (thread safe parts) -------------------------------------
     @staticmethod
@@ -582,6 +614,7 @@ class NetRomL4:
                             self._end(cir, 'failure')
                             continue
             elif cir.state == CONNECTED and cir.unacked:
+                self._retry_grace(cir)
                 for item in cir.txq[:cir.unacked]:
                     item[3] -= 1
                     if item[3] <= 0:

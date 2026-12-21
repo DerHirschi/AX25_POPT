@@ -167,6 +167,7 @@ class NetRomL3:
         if self._send_i(best, frame):
             best.stats['tx_l3'] += 1
             self.e.l3heard.tx(node.call, len(frame))     # l3misc.c l3tx(): tx_bytes of the destination
+            self.last_l4_peer = best        # L4 retry grace (PRIO 64 A2): neighbour of this frame
             return True
         return False
 

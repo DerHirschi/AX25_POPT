@@ -108,6 +108,7 @@ L4_IRTT = 1000            # start SRTT
 L4_RETRY = 3
 L4_MAX_CIRCUITS = 200     # all.h NUMCIR
 L4_MAX_TXQUEUE = 150      # itocir() overload protection
+L4_GRACE_GAP = 60.0       # s, PoPT (PRIO 64 A2): at most one retry grace per circuit in this time
 DEMAND_QUEUE_MAX = 50     # N- on demand: L3 frames kept while the link is being set up
 
 # ---- default parameters (names follow TNN PARMS) ----------------------------
