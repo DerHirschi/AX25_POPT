@@ -284,7 +284,7 @@ Decision of the coordination (R38), as with mailboxes. Code on feature/telnet-r4
 | `max_per_ip` | 3 | 1–100 | sessions per IP | `_accept_new` |
 | `fail_lock_count` / `_window` / `_time` | 5 / 600 s / 600 s | 1–100 / 10–86400 / 10–86400 | own protection without the security system | `FailLock` |
 | `log_retention` | 180 days | 1–3650 | access log | `access_log.py` |
-| `takeover_same_ip` | on | on/off | a new login with password from the same IP takes over the old session (3.6; not yet merged, feature/telnet-r4). Port settings: checkbox "Neue Anmeldung mit Passwort von derselben Adresse übernimmt die alte Sitzung" | `TelnetServer._takeover_candidate` |
+| `takeover_same_ip` | on | on/off | a new login with password from the same IP takes over the old session (3.6; not yet merged, feature/telnet-r4). Port settings: checkbox "New login (same address) takes over the session" (DE "Neue Anmeldung (gleiche Adresse) übernimmt die Sitzung", 25d3c1ea) | `TelnetServer._takeover_candidate` |
 
 **Fixed values in the code:**
 
