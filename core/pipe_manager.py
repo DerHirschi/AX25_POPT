@@ -14,8 +14,10 @@ wait (quick: close the sockets) and the pipe start, which for a TCP client still
 start moves into the pipe loop thread with P3b. The old method names stay one round as forwarders.
 Tk-free. Python >= 3.8.
 """
+import logging
 import threading
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 
@@ -360,8 +362,13 @@ class PipeManager:
 
     def task(self):
         for pipe in self.get_all_pipes():
-            if hasattr(pipe, 'cron_exec'):
+            if not hasattr(pipe, 'cron_exec'):
+                continue
+            try:
                 pipe.cron_exec()
+            except Exception as ex:     # one broken pipe must not stop the others nor the core tasker
+                log_throttled(logger, logging.ERROR, ('pipe_task', getattr(pipe, 'uid', id(pipe))),
+                              f"PipeManager: pipe task failed: {ex!r}")
 
     def get_all_pipes(self, running_only=True):
         ret = []

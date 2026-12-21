@@ -11,9 +11,11 @@ TCP server backend of the pipe tool (P3b S4). One client at a time (more clients
 - Without a client, data from AX.25 is dropped (as before).
 Everything non-blocking, called only from the PipeLoop thread. Tk-free, Python >= 3.8.
 """
+import logging
 import socket
 import time
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.pipe.backends.base import Backend, Backoff
 
@@ -109,6 +111,10 @@ class TcpServerBackend(Backend):
             except OSError:
                 pass                        # already closed
             self._srv = None
+            try:
+                self.sec().unregister_service('pipe', port_id=self.port_id)
+            except Exception as ex:     # security bookkeeping only (review NIT-6)
+                logger.debug(f"Pipe tcp-server: unregister failed: {ex!r}")
         self._set_state('off')
 
     # ------------------------------------------------------------------ data
@@ -131,7 +137,8 @@ class TcpServerBackend(Backend):
         except (BlockingIOError, InterruptedError):
             return
         except OSError as ex:
-            logger.warning(f"Pipe tcp-server: accept failed: {ex!r}")
+            log_throttled(logger, logging.WARNING, ('pipe_srv_accept', self.port_id, type(ex).__name__),
+                          f"Pipe tcp-server: accept failed: {ex!r}")
             return
         ip = addr[0] if addr else ''
         try:
@@ -140,7 +147,9 @@ class TcpServerBackend(Backend):
             logger.error(f"Pipe tcp-server: security accept failed: {ex!r}")
             ok = False
         if not ok:
-            logger.warning("Pipe tcp-server: client refused (security)")
+            # a server not on loopback can be flooded from outside: throttled (review SOLL-4)
+            log_throttled(logger, logging.WARNING, ('pipe_srv_refused', self.port_id),
+                          "Pipe tcp-server: client refused (security)")
             try:
                 cli.close()
             except OSError:
@@ -229,6 +238,7 @@ class TcpServerBackend(Backend):
             self._drop_client()
 
     def _drop_client(self):
+        """ _to_ax25 is kept on purpose: what the client sent before it left still goes to air (review NIT-4) """
         cli, self._cli, self._cli_ip = self._cli, None, ''
         self._out = bytearray()
         if cli is None:
