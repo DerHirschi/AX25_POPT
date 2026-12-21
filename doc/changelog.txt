@@ -1,6 +1,24 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- DX-Modus, Kern (Grundlage für PRIO 53): Kommt DX, kann PoPT den Funkkanal frei machen und danach genau den
+  Zustand von vorher zurückbringen. Die Einstellungen werden dabei nie geändert, und ein Neustart beendet den Modus.
+  Ab Werk schaltet nur der Nutzer ihn ein; bei DX-Alarm nur, wenn eingestellt. Er endet nach einem Nachlauf nach dem
+  DX-Alarm, spätestens nach 2 Stunden. Baken, Forward, NODES und Dateiübertragungen hängen sich nach und nach ein.
+- DX-Modus: Baken und APRS-Baken setzen auf den Ports im DX-Modus aus (Einstellung „Baken aus“, ab Werk an).
+  Ein ausgefallener Termin wird nicht nachgeholt: Nach dem DX-Ende sendet jede Bake zu ihrem nächsten regulären
+  Termin, es gibt keinen Bakenschwall. Eine APRS-Bake mit mehreren Ports sendet weiter auf den Ports ohne DX.
+- DX-Modus, AX.25-Teil: Ist der DX-Modus an einem Port aktiv und dort PacLen/MaxFrame für DX eingestellt, bekommen
+  neue Verbindungen höchstens diese Werte, auch im EAX.25-Fenster. Kleinere eigene Werte (Station, Benutzer) bleiben.
+  Laufende Verbindungen behalten ihre Werte; Pipes und der TNC2-Emulator sind ausgenommen.
+  ACHTUNG, Funkverhalten geändert (nur bei eingeschaltetem DX-Modus).
+- Sicherheit: Allowlist je Port für eingehende Verbindungen (ab Werk aus). Ist sie an, nimmt der Port
+  Connects nur von eingetragenen Rufzeichen an (mit SSID genau diese, ohne SSID alle, Platzhalter * ?).
+  Die Blockliste hat Vorrang; ausgehende Verbindungen und Baken sind nie betroffen. Abgewiesene Connects
+  stehen im Logbuch und im Sicherheits-Ereignislog. Grundlage im Sicherheitssystem; Anschluss an Port,
+  Digi und NET/ROM folgen. Bedienung: Sicherheitsfenster, Reiter „Calls“ > „Allowlist je Port“ (Ein/Aus,
+  andere abweisen oder ignorieren, Digi, NET/ROM, nur für bestimmte eigene Stationen, Einträge) und
+  CLI SEC ALLOW. Der Reiter „Lage“ zeigt, an wie vielen Ports die Liste gilt und wie oft sie abwies.
 - DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
   Nur zum Ansehen, aktualisiert alle 2 s.
   - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
@@ -1193,8 +1211,9 @@ Fixes:
   KISS-TCP mit wachsender Wartezeit neu, die Verbindungen bleiben stehen. Fehler auf dem Weg zu einer Gegenstelle
   (ICMP, Netz kurz weg) verwerfen nur das eine Frame und öffnen nichts neu. Das gilt für jede ICMP-Meldung, die
   jemand fälschen könnte, und auch für eine Gegenstelle mit ungeeigneter Adresse. Bei unbekannten Fehlern öffnet
-  AXIP erst neu, wenn eine Minute lang kein Senden und kein Empfangen geklappt hat. Die eigene Adresse wird bei
-  jedem Öffnen neu ermittelt.
+  AXIP erst neu, wenn eine Minute lang kein Senden bzw. kein Empfangen geklappt hat (Senden und Empfangen getrennt
+  betrachtet). Die eigene Adresse wird bei jedem Öffnen neu ermittelt, und alle 30 s prüft AXIP, ob die gebundene
+  Adresse noch zum Rechner gehört (feste Adresse nach Zwangstrennung, neue DHCP-Adresse); wenn nicht, öffnet es neu.
 - AXIP fragt Hostnamen von Gegenstellen nicht mehr bei jedem Frame im DNS nach. Bisher hing bei einem langsamen
   Namensdienst der ganze Port, auch der Empfang. Jetzt merkt sich AXIP die Adresse 5 Minuten lang, einen
   Fehlschlag 1 Minute lang. Die erste Abfrage läuft im Hintergrund, bis dahin wiederholt L2 das Frame.

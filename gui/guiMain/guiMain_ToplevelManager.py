@@ -67,6 +67,12 @@ def _win_alive(win):
         return False
 
 
+def _dx_mode_win(root_win):
+    """ PRIO 53: the DX mode window of DEV-Plan-Automation; only opened from the menu when it is there """
+    from gui.automation.guiDxMode import DxModeWin
+    return DxModeWin(root_win)
+
+
 class ToplevelManager:
     def __init__(self, gui_root_cl):
         # ================================
@@ -106,6 +112,7 @@ class ToplevelManager:
         self.schema_detail_mcast    = None
         self.port_group_win         = None   # PRIO 12 port group window
         self.dama_diag_win          = None   # PRIO 46 DAMA diagnosis window
+        self.dx_mode_win            = None   # PRIO 53 DX mode window (gui/automation/guiDxMode.py, DEV-Plan-Automation)
         self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
         self.station_monitors       = {}     # PRIO 65 D4: {call: StationMonitorWin}, at most MAX_WINDOWS
         # ================================
@@ -343,6 +350,7 @@ class ToplevelManager:
             'system_schema': (self.schema_win, SystemSchemaWin),
             'port_group': (self.port_group_win, PortGroupWin),
             'dama_diag': (self.dama_diag_win, DamaDiagWin),
+            'dx_mode': (self.dx_mode_win, _dx_mode_win),
             'mon_filter': (self.mon_filter_win, MonFilterWin),
             'qso_export': (self.qso_export_win, QsoExportWin),
             'mesh_chat': (self.mesh_chat_win, MeshChatWin),
@@ -514,6 +522,7 @@ class ToplevelManager:
             self.schema_detail_mcast,
             self.port_group_win,
             self.dama_diag_win,
+            self.dx_mode_win,
             self.converse_win,
             self.mesh_chat_win,
             self.tnc_term_win,
