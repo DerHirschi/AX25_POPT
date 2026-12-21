@@ -362,14 +362,12 @@ class TestCommands(_Base):
             with self.subTest(text=text):
                 self.assertEqual(self.resolve(text), cmd)
 
-    @unittest.expectedFailure
     def test_l_lists_like_fbb(self):
-        """ FINDING B3: 'L' (FBB/OpenBCM: list the new messages since the last L) is ambiguous here. """
+        """ B3 (fixed by DEV-BBS 1a662db6): 'L' lists the new messages since the last L, like FBB/OpenBCM. """
         self.assertIn(self.resolve('L'), ('LN', 'LM', 'L'))
 
-    @unittest.expectedFailure
     def test_s_sends_like_fbb(self):
-        """ FINDING B3: 'S <call>' (FBB/OpenBCM: send, P or B from the address) is ambiguous here. """
+        """ B3 (fixed by DEV-BBS 1a662db6): 'S <call>' sends, P or B from the address, like FBB/OpenBCM. """
         self.assertIn(self.resolve('S'), ('SP', 'S'))
 
     def test_quit_and_bye_end_on_every_way(self):
