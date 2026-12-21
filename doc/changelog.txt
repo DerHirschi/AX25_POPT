@@ -502,6 +502,7 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- AXIP: Beim Beenden stand „Port N: AXIP closed“ zweimal im Log. Jetzt nur noch einmal.
 - Digipeater: Gesperrte Stationen mit UI-Frames erzeugen nur noch eine Logbuch-Zeile je Station und Minute;
   ein Fehler der Sperrprüfung wird gedrosselt geloggt (bisher je Frame mit Traceback).
 - Port-Schleife: Nach 100 Fehlern in Folge wird der Port erst geschlossen, wenn die Fehlerserie auch
