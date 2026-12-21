@@ -34,8 +34,8 @@ from cfg.runtime_store import RUNTIME_FILES, RuntimeFile, move_keys
 
 # Station config keys that are not in getNew_station_cfg() (absent = feature not used) but must survive the
 # update to the current defaults at load: the text variants of PRIO 52 (cfg/station_text_cfg.py) and the prompt
-# template of a station (DEV-CLI U1, CLI>CONFIG-9)
-STAT_OPTIONAL_KEYS = (STATION_TEXT_KEY, 'stat_parm_prompt')
+# template of a station (DEV-CLI U1, CLI>CONFIG-9), the WinSTOP ticks of a station (DEV-CLI, CLI>CONFIG-10)
+STAT_OPTIONAL_KEYS = (STATION_TEXT_KEY, 'stat_parm_prompt', 'stat_parm_winstop')
 
 # Entries of conn_history kept in popt_cfg.popt; 0 = all. Autosave V2 S3 (history in the SQL DB)
 # keeps the newest 500 here for older PoPT versions.
