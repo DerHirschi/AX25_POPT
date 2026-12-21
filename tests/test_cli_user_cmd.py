@@ -114,7 +114,7 @@ class TestCollect(unittest.TestCase):
                          telnet_ips={'MD1TEL': '192.0.2.9'}, aliases={})
         rows += C.collect(handler([Conn('MD1TEL')]), telnet_ips={'MD1TEL': '192.0.2.9'}, aliases={})
         got = {r['up']: (r['uid'], r['digis'], r['path'], r['bbs']) for r in rows}
-        self.assertEqual(got['MD1ABC'], ('AX-MD1ABC', ['MD1DIG'], ['port:0', 'digi', 'port:1'], False))
+        self.assertEqual(got['MD1ABC'], ('AX-MD1ABC', ['MD1DIG'], ['port:0', 'port:1'], False))
         self.assertEqual(got['MD1AXP'][2], ['port:2', 'axip'])
         self.assertEqual(got['MD9XYZ'][2], ['netrom'])
         self.assertEqual(got['MD5AAA'][2], ['port:0', 'digi'])

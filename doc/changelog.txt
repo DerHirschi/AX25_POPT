@@ -863,6 +863,10 @@ Fixes:
   der Digi für ihn unsichtbar sein soll (TNN schickt beim Connect über den Node nichts). Jetzt kommt kein Text
   mehr, und die Verbindung des Anrufers wird sofort mit dem UA des Ziels durchgeschaltet. Beim Connect aus der
   Node-CLI („C …“) bleibt die Meldung.
+- Gesamtsystem-Schema: Eine Verbindung, die über fremde Digipeater (Via) bei uns ankommt oder von uns
+  ausgeht, lief bisher über die Box DIGI, und CLI/NODE zählte den Nutzer nicht. Jetzt geht der Weg
+  Port -> HOST -> CLI/NODE; die Via-Rufzeichen stehen weiter in der Verbindungsliste. Über DIGI laufen nur
+  Verbindungen, die PoPT selbst digipeatet.
 - Statistikfenster › Security › Übersicht: Die Summenzeile der Tabelle „Ereignisarten“ hatte keine Beschriftung;
   sie heißt jetzt wie in den übrigen Tabellen „Summe“.
 - Routing-Fenster: Beim Öffnen wurde jedes Mal das große Logo (popt.png, 2,4 MB) neu geladen und als Fenstersymbol

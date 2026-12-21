@@ -84,13 +84,13 @@ def _link_target(link, aliases: dict):
 
 
 def _path(row: dict, conn) -> list:
-    """ Path tokens for the GUI system schema (DEV-GUI): 'port:<n>', 'digi', 'axip', 'telnet',
-        'netrom', 'local', 'host'. First the hop of the user, then the linked hop. USER ignores them. """
+    """ Path tokens for the GUI system schema (DEV-GUI): 'port:<n>', 'axip', 'telnet', 'netrom',
+        'local', 'host'. First the hop of the user, then the linked hop. USER ignores them.
+        Never 'digi': via calls of a connection that ends here or starts here are digipeaters on the
+        way of the other station, not our DIGI (row['digis'] shows them). Only _digi_rows gives 'digi'. """
     out = []
     if row.get('port') is not None:
         out.append('port:{}'.format(row['port']))
-    if row.get('digis'):
-        out.append('digi')
     if str(getattr(getattr(conn, 'own_port', None), 'port_typ', '') or '').upper() == 'AXIP':
         out.append('axip')
     if row.get('kind') == 'host':
@@ -109,8 +109,6 @@ def _path(row: dict, conn) -> list:
             out.append('netrom')
         elif _port_id(link) is not None:
             out.append('port:{}'.format(_port_id(link)))
-            if getattr(link, 'via_calls', None):
-                out.append('digi')
     return out
 
 
