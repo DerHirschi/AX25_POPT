@@ -11,7 +11,8 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from core.routing.debug_log import LOG, CATEGORIES, ENV_DEBUG, DEBUG_LIMITS
 from fnc.str_fnc import get_strTab
-from gui.routing.common import Tooltip
+from gui.routing.common import Tooltip, param_tip
+from gui.routing.param_tips import debug_key
 from gui.security.widgets import ScrollFrame
 
 
@@ -32,7 +33,9 @@ class DebugTab(ttk.Frame):
         log_box.pack(fill=tk.X, padx=6, pady=6)
         self._file_var = tk.StringVar(self, value='')
         ttk.Label(log_box, textvariable=self._file_var).pack(anchor='w', padx=6, pady=(4, 2))
-        ttk.Label(log_box, text=s('rt_dbg_categories')).pack(anchor='w', padx=6)
+        cat_label = ttk.Label(log_box, text=s('rt_dbg_categories'))
+        cat_label.pack(anchor='w', padx=6)
+        param_tip(debug_key('categories'), cat_label)
         cats = ttk.Frame(log_box)
         cats.pack(fill=tk.X, padx=6)
         self._cat_vars = {}
@@ -43,15 +46,22 @@ class DebugTab(ttk.Frame):
         row = ttk.Frame(log_box)
         row.pack(fill=tk.X, padx=6, pady=4)
         self._frames = tk.BooleanVar(self, value=st['frames'])
-        ttk.Checkbutton(row, text=s('rt_dbg_frames'), variable=self._frames).pack(side=tk.LEFT)
-        ttk.Label(row, text=s('rt_dbg_frame_calls')).pack(side=tk.LEFT, padx=(12, 2))
+        frames = ttk.Checkbutton(row, text=s('rt_dbg_frames'), variable=self._frames)
+        frames.pack(side=tk.LEFT)
+        calls_label = ttk.Label(row, text=s('rt_dbg_frame_calls'))
+        calls_label.pack(side=tk.LEFT, padx=(12, 2))
         self._calls = tk.StringVar(self, value=' '.join(st['frame_calls']))
-        ttk.Entry(row, textvariable=self._calls, width=30).pack(side=tk.LEFT)
+        calls = ttk.Entry(row, textvariable=self._calls, width=30)
+        calls.pack(side=tk.LEFT)
+        param_tip(debug_key('frames'), frames)
+        param_tip(debug_key('frame_calls'), calls_label, calls)
         self._build_limits(log_box)
         row2 = ttk.Frame(log_box)
         row2.pack(fill=tk.X, padx=6, pady=(0, 6))
         self._anon = tk.BooleanVar(self, value=st['anonymize'])
-        ttk.Checkbutton(row2, text=s('rt_dbg_anonymize'), variable=self._anon).pack(side=tk.LEFT)
+        anon = ttk.Checkbutton(row2, text=s('rt_dbg_anonymize'), variable=self._anon)
+        anon.pack(side=tk.LEFT)
+        param_tip(debug_key('anonymize'), anon)
         ttk.Button(row2, text=s('rt_dbg_apply'), command=self._apply).pack(side=tk.RIGHT)
 
         self._build_mark()
@@ -88,10 +98,12 @@ class DebugTab(ttk.Frame):
         place = dict(log_mb=(0, 0), log_files=(0, 3), status_min=(1, 0))
         for key, (default, low, high) in DEBUG_LIMITS.items():
             row, col = place.get(key, (len(place), 0))
-            ttk.Label(lim, text=s(f'rt_dbg_{key}')).grid(row=row, column=col, sticky='w', padx=(24 if col else 0, 0))
+            label = ttk.Label(lim, text=s(f'rt_dbg_{key}'))
+            label.grid(row=row, column=col, sticky='w', padx=(24 if col else 0, 0))
             var = tk.StringVar(self, value=str(st.get(key, default)))
-            ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=6).grid(row=row, column=col + 1,
-                                                                                  sticky='w', padx=(6, 0), pady=1)
+            spin = ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=6)
+            spin.grid(row=row, column=col + 1, sticky='w', padx=(6, 0), pady=1)
+            param_tip(debug_key(key), label, spin)
             ttk.Label(lim, text=f'{low}…{high}').grid(row=row, column=col + 2, sticky='w', padx=(4, 0))
             self._lim[key] = var
         ttk.Label(lim, textvariable=self._disk_var).grid(row=1, column=3, columnspan=3, sticky='w', padx=(24, 0))

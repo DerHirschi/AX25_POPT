@@ -61,7 +61,7 @@ class AdminLogModule(PRPAdminModuleBase):
             return json.dumps({"status": "ok", "log": log_name, "lines": []}).encode('utf-8')
 
         log_path = os.path.join(CFG_logging_path, files[-1])
-        with open(log_path, 'r', errors='replace') as fh:
+        with open(log_path, 'r', encoding='utf-8', errors='replace') as fh:
             tail = fh.readlines()[-lines:]
             return json.dumps({"status": "ok", "file": files[-1], "lines": tail}).encode('utf-8')
 

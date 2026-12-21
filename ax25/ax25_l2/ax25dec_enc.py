@@ -1067,6 +1067,8 @@ class AX25Frame:
         :param h_bit_enc: bool: Set H-Bit of call and encode Packet for digipeating
         :param call: str: Call we're looking for
         :return: bool:
+        With h_bit_enc, H is also set on earlier digis that have not repeated (N4 of the digi review). The
+        callers only get here with all earlier digis repeated (is_digipeated_pre_digi), so it does not happen.
         """
         if h_bit_enc:
             self._set_check_h_bits(dec=False)
