@@ -135,6 +135,29 @@ class StoreTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path))
         self.assertFalse(os.path.exists(self.path + '.tmp'))
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX only')
+    def test_folder_synced_after_rename(self):
+        """ SECURITY>PRP-24 SOLL-B: the rename is made durable (fsync of the folder) """
+        store = self._store(self.path)
+        with mock.patch.object(ui_sig.os, 'fsync', wraps=os.fsync) as sync:
+            store.set_key(A, B, KEY)
+        self.assertEqual(sync.call_count, 2)                                 # file, then folder
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX only')
+    def test_folder_sync_error_logged_not_raised(self):
+        store = self._store(self.path)
+        real_open = os.open
+
+        def fake_open(path, flags, *args):
+            if os.path.isdir(path):
+                raise OSError('folder')
+            return real_open(path, flags, *args)
+        with mock.patch.object(ui_sig.os, 'open', side_effect=fake_open), \
+                mock.patch.object(ui_sig, 'log_throttled') as log:
+            store.set_key(A, B, KEY)
+        self.assertTrue(store.has_key(A, B))
+        self.assertTrue(log.called)
+
     def test_save_error_sign_raises_and_keeps_counter(self):
         a, b = self._pair()
         with mock.patch.object(ui_sig.os, 'replace', side_effect=OSError('disk')):

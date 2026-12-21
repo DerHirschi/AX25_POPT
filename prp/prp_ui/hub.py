@@ -29,6 +29,8 @@ from prp.prp_ui.ui_sig import norm_call
 
 RX_QUEUE_MAX   = 64
 DUP_CACHE      = 16             # answered requests kept per peer (repeat -> same answer)
+# a repeated request gets the stored answer again - at most RETRY_MAX times and RETRY_BASE_S apart: a recorded
+# request played back by a stranger must not make the station send without end (SECURITY>PRP-24 SOLL-A)
 RETRY_MAX      = 3
 RETRY_BASE_S   = 6.0
 RETRY_DIGI_S   = 4.0
@@ -49,6 +51,13 @@ class _Out:
         self.own, self.peer, self.vias, self.info = own, peer, tuple(vias), bytes(info)
 
 
+class _Answered:
+    __slots__ = ('out', 'repeats', 'last')
+
+    def __init__(self, out, now):
+        self.out, self.repeats, self.last = out, 0, now
+
+
 class _Pending:
     __slots__ = ('own', 'peer', 'port_id', 'vias', 'service', 'req_id', 'counter', 'out', 'on_done',
                  'due', 'tries', 'wait')
@@ -56,9 +65,10 @@ class _Pending:
 
 class PRPDatagramHub:
     def __init__(self, store, send_ui, quiet_for, enabled=lambda: False, cfg=lambda: {}, clock=time.monotonic,
-                 rng=random.random, baud=lambda port_id: BAUD_DEFAULT):
+                 rng=random.random, baud=lambda port_id: BAUD_DEFAULT, own_calls=lambda: ()):
         """ store: ui_sig.UISigStore; send_ui(port_id, own, peer, vias, info) puts one UI frame out (PID F0);
-        quiet_for(port_id) -> s; enabled() -> prp_cfg 'ui_enabled'; cfg() -> burst settings """
+        quiet_for(port_id) -> s; enabled() -> prp_cfg 'ui_enabled'; cfg() -> burst settings;
+        own_calls() -> calls of this station (frames from them are echoes, dropped) """
         self._store = store
         self._send_ui = send_ui
         self._quiet_for = quiet_for
@@ -67,12 +77,13 @@ class PRPDatagramHub:
         self._clock = clock
         self._rng = rng
         self._baud = baud
+        self._own_calls = own_calls
         self._lock = threading.RLock()
         self._services = {}                     # id -> (name, handler)
         self._rx = deque()
         self._planners = {}                     # port id -> BurstPlanner
         self._pending = {}                      # peer -> _Pending
-        self._answered = {}                     # peer -> OrderedDict((service, id, counter, tag) -> _Out)
+        self._answered = {}                     # peer -> OrderedDict((service, id, counter, tag) -> _Answered)
         self._req_ids = {}                      # peer -> next request id
         self._thread = None
         self._stop = threading.Event()
@@ -240,7 +251,17 @@ class PRPDatagramHub:
                 planner.set_cfg(cfg)
                 planner.tick()
 
+    def _is_own(self, call) -> bool:
+        try:
+            return call in {norm_call(c) for c in self._own_calls()}
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_ui_own_calls', type(ex).__name__),
+                          f"PRP-UI: own calls not readable ({type(ex).__name__}), frame dropped")
+            return True                         # fail-closed: not known as foreign -> not taken
+
     def _handle(self, port_id, peer, own, vias, info, ip):
+        if self._is_own(peer):
+            return                              # echo of an own frame (digi, second port): never ours to answer
         if not self._store.has_key(own, peer):
             return                              # unknown pair: nothing, no answer
         dg = dgram.decode(info)
@@ -257,8 +278,15 @@ class PRPDatagramHub:
             cache = self._answered.setdefault(peer, OrderedDict())
             key = (dg.service, dg.req_id, dg.counter, dg.tag)
             old = cache.get(key)
-            if old is not None:
-                self._planner(port_id).put(old, prio=True)      # repeat: the same answer, not executed again
+            if old is not None:                 # repeat: the same answer, not executed again (limited, SOLL-A)
+                now = self._clock()
+                if old.repeats >= RETRY_MAX or now - old.last < RETRY_BASE_S:
+                    log_throttled(logger, logging.INFO, ('prp_ui_repeat_drop', peer),
+                                  f"PRP-UI: repeated request from {peer} not answered again (limit)")
+                    return
+                old.repeats += 1
+                old.last = now
+                self._planner(port_id).put(old.out, prio=True)
                 return
         if not self._store.verify(peer, own, dg.service, dg.req_id, dg.counter, dg.data, dg.tag, ip=ip or None):
             return
@@ -278,7 +306,7 @@ class PRPDatagramHub:
                                            req_counter=dg.counter))
         out = _Out(own, peer, tuple(reversed(vias)), info)
         with self._lock:
-            cache[key] = out
+            cache[key] = _Answered(out, self._clock())
             while len(cache) > DUP_CACHE:
                 cache.popitem(last=False)
             self._planner(port_id).put(out, prio=True)

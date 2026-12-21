@@ -78,7 +78,12 @@ def _make_hub(core) -> PRPDatagramHub:
         except (TypeError, ValueError, AttributeError):
             return BAUD_DEFAULT
 
-    return PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud)
+    def own_calls():
+        from ax25.ax25_ports.telnet.own_calls import own_station_calls
+        return own_station_calls()
+
+    return PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud,
+                          own_calls=own_calls)
 
 
 def get_hub(core, create=True):

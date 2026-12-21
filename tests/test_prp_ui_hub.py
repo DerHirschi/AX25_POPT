@@ -193,6 +193,48 @@ class HubTest(unittest.TestCase):
         self._run(rounds=2)
         self.assertEqual(self.done, [])
 
+    def _recorded_request(self):
+        self._request()
+        self.a.process()
+        return self.air.pop(0)[5]
+
+    def test_replayed_request_limited(self):
+        """ SECURITY>PRP-24 SOLL-A: 20 replays of a recorded request -> at most RETRY_MAX + 1 answers in all """
+        info = self._recorded_request()
+        for _ in range(20):
+            self.b.rx(0, self._conf(A, B, info))
+            self.b.process()
+            self.clock.now += hub_mod.RETRY_BASE_S
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len([f for f in self.air if f[0] == 'b']), hub_mod.RETRY_MAX + 1)
+
+    def test_replay_too_soon_not_answered(self):
+        info = self._recorded_request()
+        for _ in range(5):                               # all within RETRY_BASE_S: one answer only
+            self.b.rx(0, self._conf(A, B, info))
+            self.b.process()
+            self.clock.now += 1.0
+        self.assertEqual(len([f for f in self.air if f[0] == 'b']), 1)
+
+    def test_echo_of_own_frame_dropped(self):
+        """ NIT-1: own request heard back over a digi - dropped before the key and counter are looked at """
+        self.a._own_calls = lambda: {A.lower()}
+        info = self._recorded_request()
+        self.a._store = mock.Mock(wraps=self.a._store)
+        self.a.rx(0, self._conf(A, B, info, [('MD7DIG', True)]))
+        self.a.process()
+        self.a._store.has_key.assert_not_called()
+        self.a._store.verify.assert_not_called()
+
+    def test_own_calls_error_drops(self):
+        self.b._own_calls = mock.Mock(side_effect=RuntimeError('cfg'))
+        info = self._recorded_request()
+        with mock.patch.object(hub_mod, 'log_throttled') as log:
+            self.b.rx(0, self._conf(A, B, info))
+            self.b.process()
+        self.assertEqual(self.calls, [])
+        self.assertTrue(log.called)
+
     def test_rx_queue_bounded(self):
         info = dgram.encode(dgram.Datagram(1, 0, 1, b'', b'\0' * 6))
         for _ in range(hub_mod.RX_QUEUE_MAX + 5):

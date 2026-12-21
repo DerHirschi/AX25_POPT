@@ -45,6 +45,22 @@ FAIL_QUIET_S  = 1800.0
 _HEX_SEP = re.compile(r'[\s:\-]')
 
 
+def _fsync_dir(path):
+    """ make the rename durable (power loss after os.replace would bring the old counter back - replay,
+    SECURITY>PRP-24 SOLL-B). POSIX only; an error is logged, not raised: the file itself is written. """
+    if os.name == 'nt':
+        return
+    try:
+        fd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as ex:
+        log_throttled(logger, logging.WARNING, ('prp_ui_dir_fsync', type(ex).__name__),
+                      f"PRP-UI: folder of {os.path.basename(path)} not synced ({type(ex).__name__})")
+
+
 def new_key() -> bytes:
     return os.urandom(KEY_LEN)
 
@@ -155,6 +171,7 @@ class UISigStore:
                 pass
             raise
         os.replace(tmp, self._path)
+        _fsync_dir(self._path)
 
     # ------------------------------------------------------------------ keys (local only)
     @property
