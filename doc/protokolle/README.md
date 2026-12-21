@@ -11,7 +11,9 @@ owners: `INDEX.md`.
 |---|---|
 | `cli_station_ident_login.md` | station identification `{PoPT-…}`, PoPT login, CLI control lines |
 | `web_json_api.md` | web BBS JSON API |
-| `converse_hostlink.md` | Converse host link |
+| `converse_hostlink.md` | Converse host link, appendix A: TCP transport |
+| `userdb_sync.md` | user database sync UDS1 (draft, not built yet) |
+| `games.md` | games: line dialogue at a game table |
 | `tnc2_emulator.md` | TNC2 / TF host-mode emulator: deviations |
 | `mcast_server.md` | AXIP multicast server (MCast) |
 | `aprs_tracer.md` | APRS tracer (experimental identifier APZPOP) |
