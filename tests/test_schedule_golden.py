@@ -424,7 +424,7 @@ class TaskerGateGoldenTest(BerlinTZ):
 
 
 class FakeDx:
-    """ the query side of core/dx_mode.DxMode (DEV-Core aff4be46/60f55762): is_active(port) -> bool, cfg() """
+    """ the query side of an older core/dx_mode.DxMode (DEV-Core aff4be46/60f55762): is_active(port), cfg() """
 
     def __init__(self, ports=(), beacons_off=True):
         self.ports, self.beacons_off = set(ports), beacons_off
@@ -434,6 +434,19 @@ class FakeDx:
 
     def cfg(self) -> dict:
         return {'beacons_off': self.beacons_off}
+
+
+class FakeDxQuiet(FakeDx):
+    """ DEV-Core b761daf2: beacons_quiet(port), set only with beacons_off; is_active/cfg are not asked """
+
+    def beacons_quiet(self, port_id) -> bool:
+        return self.beacons_off and port_id in self.ports
+
+    def is_active(self, port_id):
+        raise AssertionError('beacons_quiet is there: is_active must not be asked')
+
+    def cfg(self):
+        raise AssertionError('beacons_quiet is there: cfg() must not be read in the tick')
 
 
 class TaskerDxModeGoldenTest(BerlinTZ):
@@ -449,7 +462,11 @@ class TaskerDxModeGoldenTest(BerlinTZ):
         return rec
 
     def test_beacon_skipped_on_dx_port_no_catch_up(self):
-        dx = FakeDx(ports={1})
+        for cls in (FakeDxQuiet, FakeDx):
+            with self.subTest(core=cls.__name__):
+                self._skipped_no_catch_up(cls(ports={1}))
+
+    def _skipped_no_catch_up(self, dx):
         cfg = FakeCfg([beacon('DX1', new_cfg(intervall=10)), beacon('OTHER', new_cfg(intervall=10), port_id=2)])
         rec = self._rec(cfg, dx)
         rec.run(1500)                                            # 10:00 .. 10:25, DX on port 1
@@ -464,13 +481,13 @@ class TaskerDxModeGoldenTest(BerlinTZ):
                           ('10:40:01', 'OTHER'), ('10:50:01', 'OTHER')])
 
     def test_beacons_off_false_and_no_dx_mode(self):
-        for dx in (FakeDx(ports={1}, beacons_off=False), None):
+        for dx in (FakeDx(ports={1}, beacons_off=False), FakeDxQuiet(ports={1}, beacons_off=False), None):
             with self.subTest(dx=dx):
                 rec = self._rec(FakeCfg([beacon('B', new_cfg(intervall=10))]), dx)
                 self.assertEqual(len(rec.run(700)), 1)
 
     def test_aprs_only_on_ports_without_dx(self):
-        dx = FakeDx(ports={1})
+        dx = FakeDxQuiet(ports={1})
         a = aprs_beacon('MD3XXX-10', new_cfg(intervall=10))          # be_ports [1, 3]
         rec = self._rec(FakeCfg(aprs={'MD3XXX-10': a}), dx)
         sent = []
@@ -484,11 +501,14 @@ class TaskerDxModeGoldenTest(BerlinTZ):
         self.assertEqual(sent, [[3]])                            # all its ports DX: skipped
 
     def test_dx_query_error_sends_anyway(self):
-        dx = mock.Mock()
-        dx.is_active.side_effect = RuntimeError('dx broken')
-        rec = self._rec(FakeCfg([beacon('B', new_cfg(intervall=10))]), dx)
-        with self.assertLogs('PoPT', 'ERROR'):
-            self.assertEqual(len(rec.run(700)), 1)
+        for name in ('beacons_quiet', 'is_active'):
+            with self.subTest(query=name):
+                dx = mock.Mock(spec=[name, 'cfg'])
+                getattr(dx, name).side_effect = RuntimeError(f'dx broken {name}')
+                rec = self._rec(FakeCfg([beacon('B', new_cfg(intervall=10))]), dx)
+                with mock.patch.object(popt_sched_tasker, 'log_throttled') as log:
+                    self.assertEqual(len(rec.run(700)), 1)          # sent anyway
+                self.assertIn('dx broken', log.call_args[0][3])
 
 
 if __name__ == '__main__':

@@ -76,14 +76,18 @@ class PoPTSchedule_Tasker:
     ####################################
     # DX mode (PRIO 53, E2, planung/AUTOMATION/SKIZZE_DXMODUS.md version 2)
     def _dx_blocked(self, port_ids) -> set:
-        """ the ports of port_ids on which the DX mode holds beacons back (dx.is_active(port) and
-        dx_mode_cfg beacons_off); empty without a DX mode in this core. Asked only AFTER is_schedule(): the
-        run is used up, so a beacon is skipped and not sent again when DX ends (no burst). """
+        """ the ports of port_ids on which the DX mode holds beacons back: dx.beacons_quiet(port) (DEV-Core
+        b761daf2: set only with dx_mode_cfg beacons_off); an older core without it: is_active(port) and
+        cfg() beacons_off. Empty without a DX mode in this core. Asked only AFTER is_schedule(): the run is
+        used up, so a beacon is skipped and not sent again when DX ends (no burst). """
         try:
             dx = getattr(getattr(self._port_handler, 'api', None), 'get_dx_mode', lambda: None)()
             if dx is None:
                 return set()
-            blocked = {p for p in port_ids if dx.is_active(p) is True}       # bool by contract
+            quiet = getattr(dx, 'beacons_quiet', None)
+            if callable(quiet):
+                return {p for p in port_ids if quiet(p) is True}            # bool by contract
+            blocked = {p for p in port_ids if dx.is_active(p) is True}
             if blocked and dx.cfg().get('beacons_off', True) is False:
                 return set()
             return blocked
