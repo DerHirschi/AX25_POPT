@@ -666,6 +666,8 @@ Neu:
 Fixes:
 - Port: Ein unerwarteter Fehler bei der Prüfung „Gegenstelle wartet auf Antwort“ steht jetzt als Warnung im Log
   (einmal pro Minute) statt still. Das Verhalten bleibt: normale Wartezeit nach dem Empfang.
+- Start: Der APRS-Teil wird jetzt vor den Ports aufgebaut. APRS-Pakete, die gleich beim Start ankamen, gingen
+  vorher verloren, weil der Empfänger noch fehlte. Die Anmeldung am APRS-IS-Server bremst den Start dabei nicht.
 - Serielle Ports (KISS seriell, 6PACK): Ist pyserial nicht installiert, meldet der Port das beim Öffnen klar
   („pyserial is not installed“, einmal pro Minute) statt mit einem Importfehler. Erster Schritt dazu, dass PoPT
   auch ohne pyserial startet (nur Netz-Ports).
