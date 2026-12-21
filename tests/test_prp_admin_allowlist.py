@@ -130,6 +130,18 @@ class TestAllowListArea(_AllowListBase):
         self.assertIn('allow list', res['reason'])
         self.assertEqual(self._mh(), before)
 
+    def test_raising_check_refuses_and_logs(self):
+        """ B-0318: an exception in check_remote_set refuses, logs and does not echo the value """
+        before = self._mh()
+        self.check.side_effect = ValueError('bad value 4711')
+        with self.assertLogs(prpAdminMod_config.logger, level='ERROR') as logs:
+            res = self._set('mh_cfg.parm_distance_alarm', 4711)
+        self.assertEqual(res.get('status'), 'error')
+        self.assertIn('check failed', res['reason'])
+        self.assertNotIn('4711', res['reason'])
+        self.assertNotIn('4711', '\n'.join(logs.output))
+        self.assertEqual(self._mh(), before)
+
     def test_get_unchanged(self):
         """ C8: reading is not touched by the allow list """
         res = self._req({'op': 'get', 'key': 'mh_cfg'})
