@@ -56,6 +56,7 @@ There is no radio or network protocol of its own. A notification is text.
 | `pms_fwd` | off | PMS forward exchanged mails | `PMS forward` | – |
 | `aprs_mail` | on | APRS message to the station | `New APRS message` | – |
 | `dx_alarm` | off | DX alarm of the MH list | `DX alarm` | – |
+| `dx_mode` | off | DX mode switched on or off (not yet merged, `feature/notify-o2` 1078add5) | – | – |
 | `tracer` | off | APRS tracer alarm | `APRS tracer alarm` | – |
 | `port_down` | on | port watch: a port stopped, or did not start within 120 s | `Port {port} is not running` | – |
 | `port_up` | on | port watch: the port runs again after `port_down` | `Port {port} is running again` | – |
