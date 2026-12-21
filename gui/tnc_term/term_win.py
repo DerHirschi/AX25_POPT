@@ -10,6 +10,7 @@ from tkinter import scrolledtext
 from tkinter.messagebox import askokcancel
 
 from cfg.logger_config import logger
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiToplevelBase import PoPTToplevel, theme_scrolled_text
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.tnc_term.term_model import TermModel, MAX_LINES
@@ -73,6 +74,20 @@ class TncTermWin(PoPTToplevel):
             ttk.Button(top, text=f'^{name}', width=4,
                        command=lambda n=name: self._model.send_ctrl(n) or self._update_state()
                        ).pack(side='right', padx=1)
+
+        # PRIO 35d: watch the host mode of a port (read only, off by default, memory only)
+        tap_row = ttk.Frame(self)
+        tap_row.pack(fill='x', padx=6, pady=(0, 4))
+        self._tap_var = tk.BooleanVar(self, value=False)
+        self._tap_box = ttk.Checkbutton(tap_row, text=tab('t2e_term_tap'), variable=self._tap_var,
+                                        command=self._on_tap)
+        self._tap_box.pack(side='left')
+        Tooltip(self._tap_box, tab('t2e_term_tap_tip'))
+        self._polls_var = tk.BooleanVar(self, value=True)
+        polls = ttk.Checkbutton(tap_row, text=tab('t2e_term_tap_polls'), variable=self._polls_var,
+                                command=self._on_tap_polls)
+        polls.pack(side='left', padx=(12, 0))
+        Tooltip(polls, tab('t2e_term_tap_polls_tip'))
 
         self._text = scrolledtext.ScrolledText(self, wrap='char', height=12, state='disabled', font='TkFixedFont')
         theme_scrolled_text(self._text)
@@ -141,6 +156,27 @@ class TncTermWin(PoPTToplevel):
         key, args = question
         return askokcancel(self._getTabStr('t2e_term_title'), self._getTabStr(key).format(*args), parent=self)
 
+    def _on_tap(self):
+        model = self._model
+        if self._tap_var.get():
+            port_id = self._selected_port()
+            if port_id is None or not model.start_tap(port_id, hide_polls=self._polls_var.get()):
+                self._tap_var.set(False)
+                if port_id is None:
+                    model.message = ('t2e_term_no_ports', ())
+        else:
+            model.stop_tap()
+            self._clear_text()          # host mode data can hold user texts: nothing stays on the screen
+        self._update_state()
+
+    def _on_tap_polls(self):
+        self._model.trace.hide_polls = bool(self._polls_var.get())
+
+    def _clear_text(self):
+        self._text.configure(state='normal')
+        self._text.delete('1.0', 'end')
+        self._text.configure(state='disabled')
+
     def _on_channel(self):
         try:
             self._model.select_channel(int(self._ch_var.get()))
@@ -183,18 +219,29 @@ class TncTermWin(PoPTToplevel):
         model = self._model
         tab = self._getTabStr
         count = model.channel_count() if model.connected else 0
-        shown = (model.connected, count, model.channel() if model.connected else 0, model.locked(), model.message)
+        waiting = model.tap_waiting()
+        shown = (model.connected, count, model.channel() if model.connected else 0, model.locked(), model.message,
+                 model.tapping, waiting)
         if shown == self._shown:
             return
         self._shown = shown
-        self._conn_btn.configure(text=tab('t2e_term_disconnect' if model.connected else 't2e_term_connect'))
-        self._port_box.configure(state='disabled' if model.connected else 'readonly')
+        if not model.tapping and self._tap_var.get():
+            self._tap_var.set(False)        # the port stopped under the tap
+            self._clear_text()
+        self._conn_btn.configure(text=tab('t2e_term_disconnect' if model.connected else 't2e_term_connect'),
+                                 state='disabled' if model.tapping else 'normal')
+        self._tap_box.configure(state='disabled' if model.connected else 'normal')
+        self._port_box.configure(state='disabled' if model.connected or model.tapping else 'readonly')
         self._ch_box.configure(values=[str(n) for n in range(count + 1)],
                                state='readonly' if count else 'disabled')
         if model.connected and self.focus_get() is not self._ch_box:
             self._ch_var.set(str(model.channel()))
         key, args = model.locked() or model.message
-        if model.connected:
+        if waiting:
+            key, args = 't2e_term_tap_wait', (model.port_id,)
+        if model.tapping:
+            state = 'wait' if waiting else 'up'
+        elif model.connected:
             state = 'wait' if model.locked() or key in WAIT_KEYS else 'up'
         else:
             state = 'down' if key in ('t2e_term_busy', 't2e_term_stopped', 't2e_term_closed') else 'off'
@@ -209,17 +256,18 @@ class TncTermWin(PoPTToplevel):
         if self._closed:
             return
         try:
-            was_connected = self._model.connected
+            was_active = self._model.connected or self._model.tapping
             text = self._model.poll()
             if text:
                 self._append(text)
-            if was_connected or self._model.connected:
+            if was_active or self._model.connected or self._model.tapping:
                 self._update_state()
         except tk.TclError:
             return
         except Exception as ex:
             logger.error(f'TNC terminal window: {ex!r}', exc_info=True)
-        self._after_id = self.after(POLL_MS if self._model.connected else POLL_IDLE_MS, self._poll)
+        active = self._model.connected or self._model.tapping
+        self._after_id = self.after(POLL_MS if active else POLL_IDLE_MS, self._poll)
 
     def destroy_win(self):
         self._closed = True
@@ -229,5 +277,6 @@ class TncTermWin(PoPTToplevel):
             except tk.TclError:
                 pass
             self._after_id = None
+        self._model.stop_tap()          # PRIO 35d: the copy in memory is forgotten
         self._model.disconnect()
         super().destroy_win()

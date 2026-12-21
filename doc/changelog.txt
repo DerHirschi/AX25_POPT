@@ -57,6 +57,11 @@ Neu:
     · Intern spricht das Fenster mit einem „Ziel“ statt fest mit dem Emulator-Port. Damit kann später der echte
       TNC an einem seriellen Port als zweites Ziel dazukommen (der Port wird dann für die Dauer exklusiv
       abgegeben, vorher fragt das Fenster nach). Heute gibt es nur den Emulator; am Verhalten ändert sich nichts.
+    · Neu: Schalter „Hostmode mitlesen“ (zur Fehlersuche, ab Werk aus). Nutzt ein Programm (z. B. ein Node) den
+      Port im Hostmode, zeigt das Fenster dessen Blöcke lesbar an: „->“ Programm an TNC, „<-“ TNC an Programm,
+      mit Kanal und Art. Die ständigen G-Abfragen lassen sich ausblenden. Das Fenster liest nur mit und ändert
+      nichts am Verkehr. Die Mitschrift bleibt im Speicher, geht nie in Log oder Datei und wird beim Ausschalten
+      und Schließen gelöscht, denn sie kann Texte von Nutzern enthalten.
 - Neuer Porttyp INTERN (intern, ohne Funk): zwei INTERN-Ports bilden ein Paar, im Speicher über Kreuz verbunden.
   Was der eine sendet, empfängt der andere. Nichts geht auf Funk; kein Routing, keine NODES, kein Digi, keine
   Baken. Neue Verbindungen nimmt ein INTERN-Port nur von PoPT-Stationen an, direkt (ohne Digi-Weg).

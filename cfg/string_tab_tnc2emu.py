@@ -720,6 +720,96 @@ _TR_TNC2EMU.update({
         "El puerto está en modo {}. La ventana solo trabaja en modo terminal."),
 })
 
+# PRIO 35d: watch the host mode in the TNC terminal window, every language (DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+_TAP = {
+    't2e_term_tap': ("Hostmode mitlesen", "Watch host mode", "Hostmode meelezen", "Suivre le mode hôte",
+                     "Sledovat hostmode", "Podgląd hostmode", "Acompanhar modo host", "Segui modo host",
+                     "Следить за режимом хоста", "Стежити за режимом хоста", "Seguir modo host"),
+    't2e_term_tap_tip': (
+        "Nur lesen: zeigt den Hostmode-Verkehr des gewählten Ports, wenn ein Programm (z. B. ein Node) ihn nutzt. "
+        "Ab Werk aus. Die Mitschrift bleibt im Speicher, nie in Log oder Datei, und wird beim Ausschalten und "
+        "Schließen gelöscht. Sie kann Texte von Nutzern enthalten.",
+        "Read only: shows the host mode traffic of the chosen port while a program (e.g. a node) uses it. Off by "
+        "default. The trace stays in memory, never in a log or file, and is deleted when switched off or closed. "
+        "It can contain texts of users.",
+        "Alleen lezen: toont het hostmode-verkeer van de gekozen poort als een programma (bijv. een node) die "
+        "gebruikt. Standaard uit. De registratie blijft in het geheugen, nooit in log of bestand, en wordt bij "
+        "uitschakelen en sluiten gewist. Ze kan teksten van gebruikers bevatten.",
+        "Lecture seule : affiche le trafic en mode hôte du port choisi lorsqu'un programme (p. ex. un nœud) "
+        "l'utilise. Désactivé par défaut. La trace reste en mémoire, jamais dans un journal ou un fichier, et est "
+        "effacée à la désactivation et à la fermeture. Elle peut contenir des textes d'utilisateurs.",
+        "Jen čtení: zobrazuje provoz hostmode zvoleného portu, když jej používá program (např. node). Výchozí "
+        "vyp. Záznam zůstává v paměti, nikdy v logu ani souboru, a při vypnutí a zavření se smaže. Může "
+        "obsahovat texty uživatelů.",
+        "Tylko odczyt: pokazuje ruch hostmode wybranego portu, gdy używa go program (np. node). Domyślnie wył. "
+        "Zapis zostaje w pamięci, nigdy w logu ani pliku, i jest usuwany przy wyłączeniu i zamknięciu. Może "
+        "zawierać teksty użytkowników.",
+        "Só leitura: mostra o tráfego em modo host da porta escolhida quando um programa (p. ex. um node) a usa. "
+        "Desligado por predefinição. O registo fica em memória, nunca em log ou ficheiro, e é apagado ao desligar "
+        "e ao fechar. Pode conter textos de utilizadores.",
+        "Sola lettura: mostra il traffico in modo host della porta scelta mentre un programma (p. es. un nodo) la "
+        "usa. Spento per default. La traccia resta in memoria, mai in log o file, e viene cancellata allo "
+        "spegnimento e alla chiusura. Può contenere testi degli utenti.",
+        "Только чтение: показывает обмен в режиме хоста выбранного порта, когда его использует программа "
+        "(например, узел). По умолчанию выкл. Запись хранится только в памяти, никогда в логе или файле, и "
+        "удаляется при выключении и закрытии. Может содержать тексты пользователей.",
+        "Лише читання: показує обмін у режимі хоста вибраного порту, коли його використовує програма "
+        "(наприклад, вузол). Типово вимк. Запис зберігається лише в пам’яті, ніколи в лозі чи файлі, і "
+        "видаляється при вимкненні та закритті. Може містити тексти користувачів.",
+        "Solo lectura: muestra el tráfico en modo host del puerto elegido mientras un programa (p. ej. un nodo) lo "
+        "usa. Apagado por defecto. La traza queda en memoria, nunca en log ni archivo, y se borra al apagar y al "
+        "cerrar. Puede contener textos de usuarios."),
+    't2e_term_tap_polls': ("Polls ausblenden", "Hide polls", "Polls verbergen", "Masquer les interrogations",
+                           "Skrýt dotazy", "Ukryj odpytania", "Ocultar sondagens", "Nascondi poll",
+                           "Скрыть опросы", "Приховати опитування", "Ocultar sondeos"),
+    't2e_term_tap_polls_tip': (
+        "Blendet die ständigen G-Abfragen des Programms und leere OK-Antworten aus.",
+        "Hides the program's constant G polls and empty OK answers.",
+        "Verbergt de voortdurende G-polls van het programma en lege OK-antwoorden.",
+        "Masque les interrogations G permanentes du programme et les réponses OK vides.",
+        "Skryje stálé dotazy G programu a prázdné odpovědi OK.",
+        "Ukrywa ciągłe odpytania G programu i puste odpowiedzi OK.",
+        "Oculta as sondagens G constantes do programa e as respostas OK vazias.",
+        "Nasconde i continui poll G del programma e le risposte OK vuote.",
+        "Скрывает постоянные G-опросы программы и пустые ответы OK.",
+        "Приховує постійні G-опитування програми та порожні відповіді OK.",
+        "Oculta los sondeos G constantes del programa y las respuestas OK vacías."),
+    't2e_term_tap_on': ("Hostmode von Port {} wird mitgelesen (nur lesen).",
+                        "Watching the host mode of port {} (read only).",
+                        "Hostmode van poort {} wordt meegelezen (alleen lezen).",
+                        "Suivi du mode hôte du port {} (lecture seule).",
+                        "Sleduje se hostmode portu {} (jen čtení).",
+                        "Podgląd hostmode portu {} (tylko odczyt).",
+                        "A acompanhar o modo host da porta {} (só leitura).",
+                        "Si segue il modo host della porta {} (sola lettura).",
+                        "Слежение за режимом хоста порта {} (только чтение).",
+                        "Стеження за режимом хоста порту {} (лише читання).",
+                        "Siguiendo el modo host del puerto {} (solo lectura)."),
+    't2e_term_tap_wait': ("Port {} ist gerade nicht im Hostmode. Die Mitschrift beginnt, sobald ein Programm "
+                          "JHOST1 sendet.",
+                          "Port {} is not in host mode right now. The trace starts as soon as a program sends "
+                          "JHOST1.",
+                          "Poort {} staat nu niet in hostmode. De registratie begint zodra een programma JHOST1 "
+                          "zendt.",
+                          "Le port {} n'est pas en mode hôte. La trace commence dès qu'un programme envoie JHOST1.",
+                          "Port {} teď není v hostmode. Záznam začne, jakmile program pošle JHOST1.",
+                          "Port {} nie jest teraz w hostmode. Zapis zacznie się, gdy program wyśle JHOST1.",
+                          "A porta {} não está em modo host. O registo começa assim que um programa enviar JHOST1.",
+                          "La porta {} non è in modo host. La traccia inizia appena un programma invia JHOST1.",
+                          "Порт {} сейчас не в режиме хоста. Запись начнётся, как только программа пошлёт JHOST1.",
+                          "Порт {} зараз не в режимі хоста. Запис почнеться, щойно програма надішле JHOST1.",
+                          "El puerto {} no está en modo host. La traza empieza en cuanto un programa envíe JHOST1."),
+    't2e_term_tap_off': ("Mitlesen beendet, Mitschrift gelöscht.", "Watching ended, trace deleted.",
+                         "Meelezen beëindigd, registratie gewist.", "Suivi terminé, trace effacée.",
+                         "Sledování ukončeno, záznam smazán.", "Podgląd zakończony, zapis usunięty.",
+                         "Acompanhamento terminado, registo apagado.", "Monitoraggio terminato, traccia cancellata.",
+                         "Слежение завершено, запись удалена.", "Стеження завершено, запис видалено.",
+                         "Seguimiento terminado, traza borrada."),
+}
+for _key, _texts in _TAP.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
 
 def _build() -> dict:
     table = {}
