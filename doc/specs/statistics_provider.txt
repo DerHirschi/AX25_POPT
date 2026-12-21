@@ -328,18 +328,24 @@ Anbieter „aprs_traffic“ (core/statistics/aprs_provider.py, order 51, public)
   (ax25aprs/aprs_mon_stats.APRSmonStats, nur im Speicher):
   - mon_stats.hourly (HourlyCounters, 48 h) mit den Namen rx_rf, rx_is,
     dupes, type:<Pakettyp>, st:<Absender> und dg:<Digi> (nur Funk),
-    dec:<Entscheidungscode> (ax25aprs/aprs_decisions). Damit gilt jeder
+    dec:<Entscheidungscode> (ax25aprs/aprs_decisions), msg:rx|tx|ack|rej|
+    timeout|resent (eigene Nachrichten) und bcn:tx (Baken). Damit gilt jeder
     Zeitraum innerhalb der letzten 48 Stunden; ältere Teile fehlen.
   - Ohne Ring: snapshot('start'), nur für einen Zeitraum, der den
     Programmstart einschließt und jetzt endet; sonst keine Werte.
   Metriken (Zähler): rx_rf, rx_is, msg (Typ msg), igate_rf_is (ig_is_ok),
-  igate_is_rf (ig_rf_ok), digi (digi_ok), dupes; stations = verschiedene
+  igate_is_rf (ig_rf_ok), digi (digi_ok), dupes, msg_rx, msg_tx, msg_ack,
+  msg_rej, msg_timeout, msg_resent, bcn_tx; stations = verschiedene
   Absender auf Funk je Bucket (über Stunden eines Tages einmal gezählt).
-  KPIs: rx, stations (nur mit Ring), msg, igate_rf_is, igate_is_rf, digi.
+  KPIs: rx, stations (nur mit Ring), msg, igate_rf_is, igate_is_rf, digi,
+  msg_tx, msg_rx, bcn_tx; msg_ack_rate = Ack / gesendet in % (nur wenn
+  gesendet, warn ab 5 gesendeten unter 50 %); msg_open = offene eigene
+  Nachrichten (APRS-Station msg_open_count(), nur für einen Zeitraum, der jetzt endet).
   Tabellen: types (Pakettyp, Anzahl, Anteil), decisions (Teil und
   Entscheidung als Textschlüssel aprs_dec_*), stations und digis (Top 20,
   public = False, weil mit Rufzeichen).
-  Ansichten: packets, gateway (I-Gate und Digi), stations.
+  Ansichten: packets, gateway (I-Gate und Digi), messages (Nachrichten und
+  Baken), stations.
 
 Weitere Anbieter (Beschreibung beim Eigentümer, hier nur der Verweis;
 Fenstertest je Anbieter in tests/test_statistics_*_window.py bzw. beim

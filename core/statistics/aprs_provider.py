@@ -34,6 +34,8 @@ RING_DECISION = 'dec:'      # + IGate / digi decision code (ax25aprs/aprs_decisi
 DEC_IGATE_RF_IS = 'ig_is_ok'    # heard on RF, gated to APRS-IS
 DEC_IGATE_IS_RF = 'ig_rf_ok'    # from APRS-IS, sent on RF
 DEC_DIGI = 'digi_ok'            # digipeated
+RING_MSG = 'msg:'               # + rx tx ack rej timeout resent: own messages (DEV-APRS 85510f84)
+RING_BEACON_TX = 'bcn:tx'       # beacons sent, per beacon and port
 
 # metric id -> ring name (counter metrics)
 COUNTERS = {
@@ -44,9 +46,17 @@ COUNTERS = {
     'igate_is_rf': RING_DECISION + DEC_IGATE_IS_RF,
     'digi': RING_DECISION + DEC_DIGI,
     'dupes': RING_DUPES,
+    'msg_rx': RING_MSG + 'rx',
+    'msg_tx': RING_MSG + 'tx',
+    'msg_ack': RING_MSG + 'ack',
+    'msg_rej': RING_MSG + 'rej',
+    'msg_timeout': RING_MSG + 'timeout',
+    'msg_resent': RING_MSG + 'resent',
+    'bcn_tx': RING_BEACON_TX,
 }
 CLI = {'rx_rf': 'RX RF', 'rx_is': 'RX IS', 'msg': 'Msg', 'igate_rf_is': 'IG RF>IS', 'igate_is_rf': 'IG IS>RF',
-       'digi': 'Digi', 'dupes': 'Dupes', 'stations': 'Stations'}
+       'digi': 'Digi', 'dupes': 'Dupes', 'stations': 'Stations', 'msg_rx': 'Msg RX', 'msg_tx': 'Msg TX',
+       'msg_ack': 'Ack', 'msg_rej': 'Rej', 'msg_timeout': 'Timeout', 'msg_resent': 'Resent', 'bcn_tx': 'Beacons'}
 
 
 class APRSTrafficProvider(StatProvider):
@@ -55,9 +65,11 @@ class APRSTrafficProvider(StatProvider):
     order = 51
     public = True               # APRS is public; tables with calls are marked sysop only
 
-    def __init__(self, get_mon_stats, clock=time.time):
-        """ get_mon_stats() -> APRSmonStats of the APRS station, or None (no APRS station) """
+    def __init__(self, get_mon_stats, clock=time.time, get_open_msgs=None):
+        """ get_mon_stats() -> APRSmonStats of the APRS station, or None (no APRS station);
+        get_open_msgs() -> own messages waiting for an answer (APRS station msg_open_count), optional """
         self._get_mon_stats = get_mon_stats
+        self._get_open_msgs = get_open_msgs
         self._clock = clock
 
     # ---------------------------------------------------------------- sources
@@ -174,6 +186,12 @@ class APRSTrafficProvider(StatProvider):
                 PanelDef('timeseries', ['msg']),
                 PanelDef('table', ['decisions']),
             ]),
+            ViewDef('messages', 'stat_v_aprs_messages', [
+                PanelDef('kpi', ['msg_tx', 'msg_rx', 'msg_open', 'msg_ack_rate']),
+                PanelDef('bar', ['msg_tx', 'msg_ack', 'msg_rej', 'msg_timeout', 'msg_resent']),
+                PanelDef('timeseries', ['msg_rx']),
+                PanelDef('timeseries', ['bcn_tx']),
+            ]),
             ViewDef('stations', 'stat_v_aprs_stations', [
                 PanelDef('table', ['stations']),
                 PanelDef('table', ['digis']),
@@ -250,9 +268,21 @@ class APRSTrafficProvider(StatProvider):
         if not sums.get('_top_only'):       # distinct stations only from the ring
             out.append(Kpi('stations', 'stat_k_aprs_stations',
                            float(len(self._with_prefix(sums, RING_STATION))), 'count', cli_label='APRS calls'))
-        for mid in ('msg', 'igate_rf_is', 'igate_is_rf', 'digi'):
+        for mid in ('msg', 'igate_rf_is', 'igate_is_rf', 'digi', 'msg_tx', 'msg_rx', 'bcn_tx'):
             out.append(Kpi(mid, f'stat_m_aprs_{mid}', float(sums.get(COUNTERS[mid], 0)), 'count',
                            cli_label=CLI[mid]))
+        sent = sums.get(COUNTERS['msg_tx'], 0)
+        if sent:                            # share of own messages answered with an ack in the range
+            rate = min(100.0, sums.get(COUNTERS['msg_ack'], 0) / sent * 100.0)
+            out.append(Kpi('msg_ack_rate', 'stat_k_aprs_ack_rate', round(rate, 1), 'percent',
+                           severity='warn' if sent >= 5 and rate < 50.0 else 'ok', cli_label='Ack%'))
+        if self._get_open_msgs is not None and self._is_now(end):
+            try:
+                opened = int(self._get_open_msgs())
+            except Exception:
+                log_source_error(self.id, 'APRS open messages')
+            else:
+                out.append(Kpi('msg_open', 'stat_k_aprs_msg_open', float(opened), 'count', cli_label='Msg open'))
         return out
 
 
@@ -293,4 +323,8 @@ def make(popt_core):
     def get_mon_stats():
         ais = popt_core.get_aprs_ais()
         return getattr(ais, 'mon_stats', None)
-    return APRSTrafficProvider(get_mon_stats=get_mon_stats)
+
+    def get_open_msgs():
+        getter = getattr(popt_core.get_aprs_ais(), 'msg_open_count', None)
+        return getter() if callable(getter) else 0      # older APRS station: nothing known
+    return APRSTrafficProvider(get_mon_stats=get_mon_stats, get_open_msgs=get_open_msgs)

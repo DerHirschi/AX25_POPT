@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Statistik, Bereich APRS: neue Ansicht „Nachrichten & Baken“. Sie zeigt gesendete und empfangene Nachrichten,
+  Bestätigungen, Ablehnungen, unbeantwortete und neu gesendete Nachrichten je Stunde, die Bestätigungsquote,
+  die noch offenen Nachrichten und die gesendeten Baken.
 - Neues Fenster „Routen-Audit“ (erster Teil): Es zeigt alle bekannten AX.25-Wege zu Stationen, gehört und
   aus der Verbindungshistorie, mit Port, zuletzt gehört, Zahl der Connects und wie viele davon gelungen sind
   (mindestens 30 s mit Daten). Ein Klick auf einen Weg zeigt ihn als Kette (Ich ─ Digi ─ … ─ Station) mit
