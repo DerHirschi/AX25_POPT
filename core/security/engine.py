@@ -17,13 +17,14 @@ Bans, call blocks and config changes made by the admin (GUI, CLI) run in the cal
 they only take the short locks of BanTable/CallBlockList and never do file I/O there.
 """
 import ipaddress
+import logging
 import os
 import queue
 import threading
 import time
 from collections import OrderedDict, deque
 
-from cfg.log_helpers import mask_host
+from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
 from core.security.calls import CallBlockList, norm_call
@@ -56,7 +57,8 @@ SETUP_FIRST_SEC = 60         # the first one a minute after start (partner addre
 LIVE_AUDIT = 500
 AUDIT_MAX_DETAIL = 16           # detail keys per audit record
 AUDIT_MAX_VALUE = 200           # characters per detail value
-AUDIT_SECRET_WORDS = ('pass', 'pw', 'secret', 'token', 'cookie', 'key', 'hash', 'salt', 'otp')
+AUDIT_SECRET_WORDS = ('pass', 'pw', 'secret', 'token', 'cookie', 'key', 'hash', 'salt', 'otp', 'code', 'session',
+                      'sid', 'auth')
 SNAPSHOT_BANS = 2000
 FLOOD_REPEAT = 10.0         # at most one flood event per IP and 10 s
 MAX_QUEUE_PER_PUMP = 5000
@@ -261,8 +263,10 @@ class SecurityEngine:
                 ent['detail'] = clean
             self._audit.append(ent)
             self.store.put('audit', ent)
-            logger.info(f"Security audit: {ent['service']} {ent['action']}"
-                        f"{' by ' + ent['call'] if ent['call'] else ''}{' from ' + mask_host(ip) if ip else ''}")
+            # one line per service/action and minute: a login_fail audit per attacker try must not flood (LOGS S2)
+            log_throttled(logger, logging.INFO, ('sec_audit', ent['service'], ent['action']),
+                          f"Security audit: {ent['service']} {ent['action']}"
+                          f"{' by ' + ent['call'] if ent['call'] else ''}{' from ' + mask_host(ip) if ip else ''}")
         except Exception as ex:          # never break the caller (web handler, CLI)
             self.errors += 1
             logger.error(f'Security: audit failed: {ex!r}')
@@ -448,7 +452,9 @@ class SecurityEngine:
                     self.tick()
             except Exception as ex:
                 self.errors += 1
-                logger.error(f'Security worker: {ex}', exc_info=True)
+                # the same error each pass would flood the log (LOGS S4)
+                log_throttled(logger, logging.ERROR, ('sec_worker', type(ex).__name__), f'Security worker: {ex}',
+                              exc_info=True)
 
     def pump(self, limit: int = MAX_QUEUE_PER_PUMP) -> int:
         """ Process queued events (worker; tests call it directly). """
@@ -592,7 +598,9 @@ class SecurityEngine:
         self.notices.add('security', 'alert', text=reason, text_key='sec_ntc_alert',
                          args={'rule': rule.rule_id, 'ip': ip, 'service': service, 'protected': protected},
                          severity='warn', ref=f'ip:{ip}', key=f'alert|{rule.rule_id}|{ip}')
-        logger.info(f"Security: alert {rule.rule_id} for {ip}{' (protected)' if protected else ''}: {reason}")
+        # a security event (logging guide rule 7): the IP stays, but one line per rule and minute (LOGS S1)
+        log_throttled(logger, logging.INFO, ('sec_alert', rule.rule_id),
+                      f"Security: alert {rule.rule_id} for {ip}{' (protected)' if protected else ''}: {reason}")
         for fnc in list(self._alert_callbacks):
             try:
                 fnc(dict(alert))
@@ -710,7 +718,8 @@ class SecurityEngine:
                 self.notices.dirty = False
             except OSError as ex:
                 self.errors += 1
-                logger.error(f'Security: saving notices.json failed: {ex}')
+                log_throttled(logger, logging.ERROR, ('sec_save', 'notices'),
+                              f'Security: saving notices.json failed: {ex}')
             self._last_save = now
         if self.calls.dirty or force:
             try:
@@ -718,7 +727,8 @@ class SecurityEngine:
                 write_json_atomic(os.path.join(self.store.path, 'call_bans.json'), self.calls.meta_to_dict())
             except OSError as ex:
                 self.errors += 1
-                logger.error(f'Security: saving call_bans.json failed: {ex}')
+                log_throttled(logger, logging.ERROR, ('sec_save', 'call_bans'),
+                              f'Security: saving call_bans.json failed: {ex}')
             self._last_save = now
 
     def _load(self):
