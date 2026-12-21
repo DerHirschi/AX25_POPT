@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Node-CLI: neue TNN-Befehle TIME (Datum und Uhrzeit des Knotens, Ortszeit und UTC) und TALK <Rufzeichen>
+  <Text> (eine Zeile an einen anderen Nutzer des Knotens, wie CH, aber nach Rufzeichen). Beide stehen in den
+  Rechtestufen basic und extended.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
