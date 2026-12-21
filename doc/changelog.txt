@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
+  „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
+  begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
+  Nutzer und Passwort in Adressen, IP-Adressen (verschleiert wie im Log) und E-Mail-Adressen sind nie zu
+  sehen. Zeilen aus Logbuch, Befehls-Log, Dateiübertragung und PRP-Admin zeigen nur Stufe und Quelle. Die
+  Daten reichen bis zum Start von PoPT zurück; das Fenster sagt, ab wann sie vollständig sind.
 - Statistikfenster: neuer Bereich „Ereignisse“ direkt unter der Übersicht. Er zeigt die Ereignisse und
   Warnungen aller Bereiche in einer Zeitleiste, heute vor allem Routing (Link ausgefallen und wieder da,
   Laufzeit-Timeout) und Security (Sperren, Alarme). Filter nach Schwere (ab Werk Alarm und Warnung, Info lässt

@@ -351,6 +351,24 @@ Eigentümer):
   sensors   automation/stat_provider.py          DEV-Plan-Automation order 80
             (entity_type sensor, host_sensor)
 
+Anbieter 'logs' (core/statistics/log_provider.py, order 95, nicht öffentlich)
+  Warnungen und Fehler des Logs seit dem Start, aus dem Log-Ring
+  core/statistics/log_ring.py (PRIO 71 A2). cfg/logger_config.py (DEV-Logs)
+  hängt den Ring mit log_ring.install() an den Root-Logger, Stufe WARNING.
+  Säubern VOR dem Speichern (scrub() in emit): Passwort-, Token- und
+  Schlüssel-Werte (key=value, „Passwort xyz“), HTTP-Auth, URL-Nutzer und
+  -Passwort, Rufzeichen:Passwort, IPv4/IPv6 (mask_host), E-Mail, lange
+  Hex-/Base64-Folgen, Steuerzeichen; höchstens TEXT_MAX Zeichen. Logbook,
+  CmdLog, FileTransfer, NetRomTraffic, PRP-Admin: nur Stufe und Quelle,
+  kein Text. Bei Ausnahmen nur der Typ, kein Traceback.
+  Fester Speicher für Dauerbetrieb: RING_MAX (2000) Einträge, Stundenzähler
+  48 h mit höchstens SOURCES_MAX Quellen (Rest „other“); dieselbe Zeile
+  innerhalb REPEAT_S zählt als Wiederholung (×n). emit loggt nie selbst und
+  wirft nie.
+  Ereignisse log_warn (warn) und log_error (alarm, ab ERROR), Text
+  stat_e_log; Kennzahlen warn/alarm; Tabelle sources; Ansicht logs.
+  coverage: Start bzw. ältester Eintrag, sobald der Ring voll ist.
+
 
 7. Panels mit Entitäten, Bändern, Ereignissen, Histogramm (S5)
 ══════════════════════════════════════════════════════════════════════════
@@ -424,7 +442,10 @@ FIXED_AREAS), kein Anbieter. Eine Zeitleiste aller Ereignisse, die die
 Anbieter mit events() liefern; jeder Anbieter, der events() füllt, erscheint
 dort ohne weitere Arbeit.
 
-Daten: eine Anfrage hub.cached('audit', '', start, end) im Hub-Thread. Die
+Daten: eine Anfrage hub.cached('audit', '', start, end) im Hub-Thread.
+Dazu 'since': {Anbieter: erste Sekunde mit Daten} für Anbieter mit
+Ereignissen, deren Daten erst nach dem Zeitraumbeginn anfangen (z. B. Logs
+seit dem Start); das Fenster zeigt das als „Daten erst ab …“. Die
 Zahl offener Security-Hinweise kommt aus get_security().state() (billig,
 jeder Thread); ohne laufendes Security-System (level 'none') fehlt sie. Die
 Filter arbeiten im Tk-Thread auf diesem Ergebnis (keine Locks, keine
