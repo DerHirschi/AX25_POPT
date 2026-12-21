@@ -188,15 +188,16 @@ __all__ = ('EXPERT_GROUP', 'FLAG_LIVE', 'FLAG_RESTART', 'FLAG_LOCKED', 'LOCK_LOC
            'order_keys', 'section_label', 'tip_text')
 
 
-def mask_paths(top_key, item, changes: dict, original_of, lang: int = 1) -> tuple:
+def mask_paths(top_key, item, changes: dict, original_of, lang: int = 1, deny=()) -> tuple:
     """ PRIO 17 P1b: changes of a settings mask (e.g. port_cfgs, port 3) -> editor changes.
     changes {key: new value}; original_of(path) -> the other station's value.
     -> ({path: checked value}, [(path, reason)] refused). Refused: locked fields (LOCK_*), secrets (never sent
-    from a mask: they are shown masked) and values the schema check rejects. Nothing refused is sent. """
+    from a mask: they are shown masked), keys in deny (fields the form does not show remotely, e.g. local
+    device matters) and values the schema check rejects. Nothing refused is sent. """
     paths, refused = {}, []
     for key in sorted(changes):
         path = f'{top_key}.{item}.{key}'
-        reason = lock_reason(path)
+        reason = LOCK_LOCAL if key in deny else lock_reason(path)
         if reason:
             refused.append((path, reason))
             continue

@@ -105,6 +105,23 @@ def test_snapshot_with_changes_and_port_item():
     assert snap == {'0': {'parm_T2': 2700}} and ports == {'0': {'parm_T2': 1500}}
 
 
+def test_keys_of_hidden_groups_and_deny():
+    """ R37 (45a): the TNC probe and other local device fields never go out of the remote form """
+    from gui.settings.port_settings import device_model, agw_model
+    keys = model.keys_of_groups({device_model.GROUP_TNC})
+    assert keys == {'parm_tnc_probe', 'parm_tnc_probe_kiss_exit'}
+    assert 'parm_dev_backoff_max' in model.keys_of_groups({device_model.GROUP_DEVICE})
+    assert set(agw_model.DEFAULTS) <= model.keys_of_groups({agw_model.GROUP})
+    assert model.keys_of_groups({'ax25', 'colors'}) == set()
+    original = {}.get
+    # not locked on the server (P1a editor), but refused from the form when the group is hidden
+    paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_tnc_probe': True}, original, 0)
+    assert 'port_cfgs.0.parm_tnc_probe' in paths and refused == []
+    paths, refused = fields.mask_paths('port_cfgs', '0', {'parm_tnc_probe': True, 'parm_T2': 2700}, original, 0,
+                                       deny=keys)
+    assert refused == [('port_cfgs.0.parm_tnc_probe', fields.LOCK_LOCAL)]
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 

@@ -901,6 +901,11 @@ class PortSetTab:
         self._show_errors()
         return new_cfg, errors
 
+    def remote_denied_keys(self) -> set:
+        """ P1b: keys of the field groups this type has but the remote form does not show (45a TNC probe,
+        device restart, AGW ...): a change of them is refused, not taken over """
+        return model.keys_of_groups(set(model.groups_of(self._form['choice'])) - REMOTE_GROUPS)
+
     def remote_changes(self) -> tuple:
         """ P1b: ({key: new value} the user changed in this remote tab, errors) """
         new_cfg, errors = self.collect_remote()

@@ -71,7 +71,7 @@ class PortMaskDialog(tk.Toplevel):
         if errors:
             return False                                # the form shows them
         paths, refused = fields.mask_paths(TOP_KEY, self._item, changes, self._editor.remote_path_value,
-                                           self._lang)
+                                           self._lang, deny=self.port_tab.remote_denied_keys())
         if refused:
             lines = '\n'.join(f'{path}  ({self._reason_text(reason)})' for path, reason in refused)
             logger.info(f"PRP-Admin mask: port {self._item}: refused {[p for p, _r in refused]}")

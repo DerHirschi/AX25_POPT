@@ -536,3 +536,18 @@ def mask_changes(base: dict, new: dict) -> dict:
     """ PRIO 17 P1b: {key: value} of new that differ from base. base = collect() of the unchanged form, so
     defaults collect() fills in (keys the stored config lacks, tuple vs list) are no change. """
     return {key: value for key, value in new.items() if key not in base or not _same(base[key], value)}
+
+
+def keys_of_groups(groups) -> set:
+    """ PRIO 17 P1b: config keys the field groups of device_model/agw_model write (R34, 45a, G6). The PRP
+    admin form refuses changes of these keys when their group is not shown remotely (local device matters
+    such as the TNC probe). """
+    keys = set()
+    for _field, key, group in device_model._BOOL_FIELDS:
+        if group in groups:
+            keys.add(key)
+    if device_model.GROUP_DEVICE in groups:
+        keys.add('parm_dev_backoff_max')
+    if agw_model.GROUP in groups:
+        keys |= set(agw_model.DEFAULTS)
+    return keys
