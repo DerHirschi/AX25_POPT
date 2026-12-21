@@ -13,10 +13,12 @@ the socket then goes to the network thread. Neither thread touches Tk. The secur
 before every connect (allow_tx: never to a banned address) and counts the traffic (service
 'converse_tcp').
 """
+import logging
 import selectors
 import socket
 import threading
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cli.cli_frontends.cliConvLink import LineAssembler
 
@@ -27,11 +29,19 @@ RX_CHUNK        = 4096
 
 
 def _security():
+    """ The security system (never None: NullSecurity before it runs). Errors are not caught here:
+    a failing security system must mean 'no connect' (fail closed, B-0318), never 'allowed'. """
+    from core.security import get_security
+    return get_security()
+
+
+def _count(ip, **kw):
     try:
-        from core.security import get_security
-        return get_security()
-    except Exception:
-        return None
+        _security().count(SERVICE, ip, **kw)
+    except Exception as ex:
+        # statistics only, no blocking path: logged, the link goes on
+        log_throttled(logger, logging.WARNING, ('conv_tcp_count', type(ex).__name__),
+                      f"Converse TCP: traffic not counted: {ex!r}")
 
 
 class TcpNet:
@@ -91,12 +101,11 @@ class TcpNet:
     def _start(self):
         """ under self._lock """
         if not self._registered:
-            sec = _security()
-            if sec is not None:
-                try:
-                    sec.register_service(SERVICE, proto='tcp')
-                except Exception as ex:
-                    logger.warning(f"Converse TCP: security service not registered: {ex}")
+            try:
+                _security().register_service(SERVICE, proto='tcp')
+            except Exception as ex:
+                # only the service list of the security tab; every connect is still checked (allow_tx)
+                logger.warning(f"Converse TCP: security service not registered: {ex!r}")
             self._registered = True
         self._sel = selectors.DefaultSelector()
         self._wake_r, self._wake_w = socket.socketpair()
@@ -283,7 +292,17 @@ class TcpHostLink:
         threading.Thread(target=self._connect, name='ConverseTCPdial', daemon=True).start()
 
     def _connect(self):
-        sec = _security()
+        try:
+            sec = _security()
+        except Exception as ex:
+            sec = None
+            log_throttled(logger, logging.ERROR, ('conv_tcp_sec', type(ex).__name__),
+                          f"Converse TCP: security system not available, no connect: {ex!r}")
+        if sec is None:
+            log_throttled(logger, logging.ERROR, ('conv_tcp_sec', 'none'),
+                          f"Converse TCP: no security system, {self.to_call_str} not dialed")
+            self._fail('tcp_blocked: security unavailable')     # fail closed (B-0318)
+            return
         try:
             infos = socket.getaddrinfo(self.addr, self.tcp_port, 0, socket.SOCK_STREAM)
         except (OSError, UnicodeError) as ex:
@@ -292,15 +311,18 @@ class TcpHostLink:
         last = 'tcp_refused'
         for family, stype, proto, _canon, sockaddr in infos:
             ip = sockaddr[0]
-            if sec is not None:
-                try:
-                    if not sec.allow_tx(SERVICE, ip):
-                        last = f'tcp_blocked: {ip} banned'
-                        continue
-                except Exception as ex:
-                    logger.warning(f"Converse TCP: security check for {ip} failed: {ex}")
-                    last = 'tcp_blocked: security check failed'
-                    continue        # fail closed
+            try:
+                allowed = sec.allow_tx(SERVICE, ip)
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('conv_tcp_allow', type(ex).__name__),
+                              f"Converse TCP: security check for {ip} failed, no connect: {ex!r}")
+                allowed = None
+            if allowed is None:
+                last = 'tcp_blocked: security check failed'
+                continue            # fail closed
+            if not allowed:
+                last = f'tcp_blocked: {ip} banned'
+                continue
             sock = socket.socket(family, stype, proto)
             sock.settimeout(self._timeout)
             try:
@@ -333,12 +355,7 @@ class TcpHostLink:
 
     # ------------------------------------------------------------------ network thread
     def received(self, data: bytes):
-        sec = _security()
-        if sec is not None:
-            try:
-                sec.count(SERVICE, self.ip, rx=len(data))
-            except Exception:
-                pass
+        _count(self.ip, rx=len(data))
         if not self._ended:
             self.cli_exec(data)
 
@@ -351,12 +368,7 @@ class TcpHostLink:
             return
         with self._lock:
             del self._tx[:sent]
-        sec = _security()
-        if sec is not None:
-            try:
-                sec.count(SERVICE, self.ip, tx=sent)
-            except Exception:
-                pass
+        _count(self.ip, tx=sent)
 
     @property
     def tx_pending(self) -> int:

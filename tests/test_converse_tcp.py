@@ -302,6 +302,27 @@ class TestTransport(unittest.TestCase):
             self.assertTrue(fac.lost.wait(5))
         self.assertTrue(fac.reasons[0].startswith('tcp_blocked'), fac.reasons)
 
+    def test_security_errors_mean_no_connect(self):
+        """ fail closed (DEV-Security MUSS-1/-2): no socket.connect when the check throws or the
+        security system is missing """
+        def boom(*a, **k):
+            raise RuntimeError('security down')
+        cases = (('allow_tx throws', SimpleNamespace(allow_tx=boom, register_service=lambda *a, **k: None,
+                                                     count=lambda *a, **k: None), None),
+                 ('no security', None, None),
+                 ('get_security throws', None, boom))
+        for label, sec, side in cases:
+            fac = FakeFacade()
+            target = patch('cli.converse_tcp._security', side_effect=side) if side else \
+                patch('cli.converse_tcp._security', return_value=sec)
+            with target, patch('socket.socket.connect') as connect, self.assertLogs('PoPT', 'ERROR') as cm:
+                link = TcpHostLink(fac, 'bb1', '127.0.0.1', free_port(), net=self.net)
+                link._connect()                     # in this thread: the log is caught here
+            self.assertFalse(connect.called, label)
+            self.assertTrue(fac.lost.is_set(), label)
+            self.assertTrue(fac.reasons[0].startswith('tcp_blocked'), (label, fac.reasons))
+            self.assertTrue(cm.output, label)
+
     def test_disconnect_by_us(self):
         srv = FakeConversd()
         self.addCleanup(srv.stop)
