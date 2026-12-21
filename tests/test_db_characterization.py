@@ -50,7 +50,7 @@ PUBLIC_METHODS = [
     'stat_duplicate_minutes', 'stat_oldest', 'stat_roll_up', 'stat_rows', 'stat_station_day_add',
     'stat_station_day_delete_older', 'stat_station_day_list', 'stat_uptime_delete_older', 'stat_uptime_list',
     'stat_uptime_seen', 'stat_uptime_start',
-    'check_tables_exists', 'close_db', 'conn_hist_count', 'conn_hist_delete_all', 'conn_hist_import',
+    'check_tables_exists', 'close_db', 'conn_hist_count', 'conn_hist_delete_all', 'conn_hist_delete_older', 'conn_hist_import',
     'conn_hist_insert', 'conn_hist_page', 'create_db_tables', 'db_commit', 'fwd_node_get', 'pms_copy_outMsg_by_MID',
     'pms_get_active_fwd_q', 'pms_get_active_fwd_q_for_GUI', 'pms_get_bid', 'pms_save_outMsg_by_MID',
     'pms_setFlag_fwdQ_by_MID', 'pms_setFlag_outMsg_by_MID', 'pms_set_bid', 'transaction', 'update_db_tables',
