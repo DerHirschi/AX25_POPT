@@ -83,10 +83,13 @@ class TestUpgradeFrom_2_127_11(unittest.TestCase):
 
     def test_first_start_keeps_data_and_adds_tables(self):
         before = dump(self.path)
-        with self.assertLogs('PoPT', 'WARNING') as logs:
+        with self.assertLogs('PoPT', 'INFO') as logs:
             db = self.start()
-        created = [line for line in logs.output if 'not exists' in line]
+        created = [r for r in logs.records if 'Table ' in r.getMessage() and 'missing, creating it' in r.getMessage()]
         self.assertEqual(len(created), len(NEW_TABLES))
+        # LOGS>DB-1: expected new tables after an update are INFO, not WARNING
+        self.assertEqual({r.levelname for r in created}, {'INFO'})
+        self.assertFalse([r for r in logs.records if r.levelno >= 30 and 'Table' in r.getMessage()])
         self.assertEqual(dump(self.path), before)
         tables = [r[0] for r in db.db.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
         for tab in NEW_TABLES:
@@ -97,7 +100,7 @@ class TestUpgradeFrom_2_127_11(unittest.TestCase):
         db.close_db()
 
     def test_reads_after_upgrade(self):
-        with self.assertLogs('PoPT', 'WARNING'):
+        with self.assertLogs('PoPT', 'INFO'):
             db = self.start()
         for name, args, count, length, first in ROW_SHAPES:
             with self.subTest(name):
@@ -109,7 +112,7 @@ class TestUpgradeFrom_2_127_11(unittest.TestCase):
         db.close_db()
 
     def test_writes_after_upgrade(self):
-        with self.assertLogs('PoPT', 'WARNING'):
+        with self.assertLogs('PoPT', 'INFO'):
             db = self.start()
         self.assertTrue(db.bbs_insert_msg_fm_fwd(dict(FWD_MSG)))
         self.assertTrue(db.bbs_check_mid_exists('F1'))
@@ -124,7 +127,7 @@ class TestUpgradeFrom_2_127_11(unittest.TestCase):
         conn.close()
 
     def test_second_start_changes_nothing(self):
-        with self.assertLogs('PoPT', 'WARNING'):
+        with self.assertLogs('PoPT', 'INFO'):
             self.start().close_db()
         after_first = dump(self.path)
         with self.assertNoLogs('PoPT', 'WARNING') if hasattr(self, 'assertNoLogs') else _nothing():
@@ -134,7 +137,7 @@ class TestUpgradeFrom_2_127_11(unittest.TestCase):
 
     def test_old_tables_keep_old_columns(self):
         """ Way back: 2.127.11 reads SELECT * by position, so every old table must keep exactly its columns. """
-        with self.assertLogs('PoPT', 'WARNING'):
+        with self.assertLogs('PoPT', 'INFO'):
             db = self.start()
         db.bbs_insert_msg_fm_fwd(dict(FWD_MSG))
         db.close_db()

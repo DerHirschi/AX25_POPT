@@ -270,7 +270,7 @@ class TestWrites(unittest.TestCase):
         """ BBS B0.17 (BBS>DB-5): marks live in pms_in_mark; created on start for old DBs, removed with the mail. """
         old = make_memory_db(with_data=False)
         old.db.conn.execute("DROP TABLE pms_in_mark")
-        with self.assertLogs('PoPT', 'WARNING'):
+        with self.assertLogs('PoPT', 'INFO'):
             old.check_tables_exists('bbs')
         old.db.conn.execute(sql_str.SQL_CREATE_PMS_IN_MARK_TAB)       # the repair tool: no error on a second run
         mark = "INSERT INTO pms_in_mark (MSGID, BID, mark, ts) VALUES (?,?,'TEXT_INCOMPLETE',?)"
@@ -478,7 +478,7 @@ class TestGroupIndexes(unittest.TestCase):
         self.assertEqual(created, ["CREATE INDEX idx_portstat_port_time ON PortStatistic(port_id, time);"])
         self.assertTrue(any('information_schema.statistics' in q for q, _ in fake.queries))
         db, fake = make_mysql_db(self, result=[(1,)])
-        with self.assertLogs('PoPT', 'WARNING'):          # the stand-in has no tables: "creating" warning
+        with self.assertLogs('PoPT', 'INFO'):             # the stand-in has no tables: "creating" info
             db.check_tables_exists('port_stat')
         self.assertFalse([q for q, _ in fake.queries if q.startswith('CREATE INDEX')])
 
