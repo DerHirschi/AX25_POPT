@@ -4,6 +4,9 @@ Specifications of the protocols PoPT defines itself, or adds to foreign protocol
 header table (status, version, owner, code, tests) and a short German summary ("Kurzfassung").
 Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports from 10093.
 
+Overview of **all** protocols PoPT speaks (standard, foreign-compatible, PoPT-own), with code places, gaps and
+owners: `INDEX.md`.
+
 | File | Topic |
 |---|---|
 | `cli_station_ident_login.md` | station identification `{PoPT-…}`, PoPT login, CLI control lines |
@@ -27,6 +30,7 @@ Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports fro
 | `netrom_popt_deviations.md` | PoPT additions and deviations in NET/ROM, INP and IP routing |
 | `bbs_forward.md` | BBS: SID `[PoPTBOX-…]`, forwarding (FBB/W0RLI) and PoPT additions |
 | `mqtt.md` | MQTT – experimental, not active (planned framework) |
+| `INDEX.md` | index of all protocols with gaps and owners |
 
 `doc/specs/telnet_port.txt` and
 `doc/specs/meshtastic_port.txt` stay as internal specifications (configuration, client API).
