@@ -15,6 +15,7 @@ Service side (port and server threads – all calls are non-blocking):
     sec.count('axip', ip, rx=123, port_id=3)          # or tx=..., packets=n
     sec.audit('web_sys', 'cfg_set', call='MD1ABC', ip=ip, path='security.rules')   # audit channel (A5)
     sec.login_wait('prp', call) -> float   seconds before the next login attempt may be checked (L25);
+    sec.login_wait_ip('telnet', ip) -> float   the same per address (R38 T-b);
                                           # raises on an internal error: then use an own lock or refuse
                                           # the attempt, never treat it as 0.0 (fail closed, AP-10 A2)
     sec.notice('bbs', 'login_fail', text='…', severity='warn', ref='call:MD1ABC') -> id
@@ -97,6 +98,9 @@ class NullSecurity:
     def login_wait(self, service, call) -> float:
         return 0.0
 
+    def login_wait_ip(self, service, ip) -> float:
+        return 0.0
+
     def call_state(self, port_id, call) -> int:
         return 0
 
@@ -149,6 +153,7 @@ class SecurityAPI:
         self.state = engine.state
         self.is_active = engine.is_active
         self.login_wait = engine.login_wait
+        self.login_wait_ip = engine.login_wait_ip
         self.is_whitelisted = engine.is_whitelisted
         self.accept = engine.accept
         self.check_data = engine.check_data

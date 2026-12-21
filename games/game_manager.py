@@ -16,6 +16,7 @@ import threading
 import time
 
 from games.game_base import ALL, VIEW, GameError, parse_words, render
+from games.lobby import Lobby
 from games.registry import find_game, game_list
 
 WAIT  = 'wait'
@@ -67,12 +68,14 @@ TXT = {
         ' .        Brett/Tisch anzeigen   AUTO  Brett auch nach eigenem Zug\r'
         ' ?        Hilfe                  RULES Regeln\r'
         ' WHO      Spieler                \'text Nachricht an den Tisch\r'
+        '                                 \'\'text an die Lobby\r'
         ' EXIT     Tisch verlassen (laufendes Spiel = aufgeben)\r'
         ' //<cmd>  normaler CLI-Befehl',
         'Table commands:\r'
         ' .        show board/table       AUTO  board after own move too\r'
         ' ?        help                   RULES rules\r'
         ' WHO      players                \'text message to the table\r'
+        '                                 \'\'text to the lobby\r'
         ' EXIT     leave table (running game = resign)\r'
         ' //<cmd>  normal CLI command'),
 }
@@ -106,6 +109,7 @@ class Table:
         self.t_turn     = now       # time the current turn started
         self.turn_key   = None
         self.reminded   = False
+        self.reserved   = None      # PRIO 79: base call this table is kept for (invitation)
 
     def human_seats(self):
         return [s for s in self.seats if not s.ai and not s.left]
@@ -135,6 +139,7 @@ class GameManager:
         self.tables     = {}        # id -> Table
         self._where     = {}        # call -> table id (player or watcher)
         self._last_tick = 0.0
+        self.lobby      = Lobby(self)   # PRIO 79: presence, picture, comings and goings
 
     # ================================================================ locking
     def _enter(self):
@@ -171,6 +176,10 @@ class GameManager:
 
     def _say(self, link, key, *args):
         self._send(link, _t(key, link.lang, *args) + '\r')
+
+    def _say_t(self, link, table, key, *args):
+        """ like _say, with the text table of another module (lobby) """
+        self._send(link, render(table, key, args, link.lang) + '\r')
 
     # =============================================================== queries
     def table_of(self, call):
@@ -239,6 +248,10 @@ class GameManager:
             if not self._free(link):
                 return False
             if tb.state != WAIT or len(tb.seats) >= tb.gcls.max_players:
+                self._say(link, 'table_full', tid)
+                return False
+            reserved = getattr(tb, 'reserved', None)       # PRIO 79: kept for an invited call
+            if reserved and link.call.split('-')[0].upper() != reserved:
                 self._say(link, 'table_full', tid)
                 return False
             tb.seats.append(Seat(link.call, link, auto=tb.gcls.auto_default))
@@ -342,6 +355,9 @@ class GameManager:
             cmd, args = parse_words(line)
             lang = link.lang
             # ---- common commands
+            if line.startswith("''"):                 # PRIO 79: chat to the lobby
+                self.lobby.chat_locked(link, line[2:])
+                return
             if line.startswith("'") or cmd == 'SAY':
                 text = line[1:].strip() if line.startswith("'") else ' '.join(args)
                 if text:
@@ -441,6 +457,7 @@ class GameManager:
         """ the connection of link is gone (disconnect, QUIT, CONV, C ...) """
         self._enter()
         try:
+            self.lobby.drop(link)
             tb = self.tables.get(self._where.get(link.call))
             if tb is None:
                 return
@@ -671,6 +688,10 @@ class GameManager:
                 self._tick_table(tb, now, force)
             except Exception as ex:
                 self._crash(tb, ex)
+        try:
+            self.lobby.tick_locked(now)
+        except Exception as ex:
+            self._log_err(f'lobby tick: {ex!r}')
 
     def _tick_table(self, tb, now, force):
         if tb.state == WAIT:

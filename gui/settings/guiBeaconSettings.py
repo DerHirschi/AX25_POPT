@@ -491,11 +491,13 @@ class BeaconSettings(ttk.Frame):
         try:
             sched['repeat_min'] = float(tab.intervall_var.get())
         except ValueError:
-            pass
+            logger.warning(f"Beacon {beacon['own_call']}>{beacon['dest_call']}: interval "
+                           f"{tab.intervall_var.get()!r} is no number, old value {sched.get('repeat_min')} kept")
         try:
             sched['move'] = int(tab.move_var.get())
         except ValueError:
-            pass
+            logger.warning(f"Beacon {beacon['own_call']}>{beacon['dest_call']}: offset "
+                           f"{tab.move_var.get()!r} is no whole number, old value {sched.get('move')} kept")
         beacon['text'] = tab.b_text_ent.get(0.0, tk.END)[:-1]
         beacon['text_filename'] = str(tab.be_txt_filename_var.get())
         beacon['typ'] = tab.beacon_type_var.get()

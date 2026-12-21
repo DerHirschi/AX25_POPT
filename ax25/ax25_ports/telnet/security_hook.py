@@ -107,6 +107,7 @@ class FailLock:
         return {ip: until for ip, until in self._locked.items() if until > now}
 
 
+LOCAL_BRAKE_SEC = 600.0    # a failed login wait check: own FailLock locks this long (even with security system)
 CALL_FAILED = object()      # _call(..., fail=CALL_FAILED): tells "the security system raised" apart from None
 
 
@@ -117,6 +118,8 @@ class TelnetSecurity:
         self._probe = probe if probe is not None else (_load_probe() or fallback_probe)
         self.faillock = FailLock(cfg.get('fail_lock_count', 5), cfg.get('fail_lock_window', 600),
                                  cfg.get('fail_lock_time', 600), clock)
+        self._clock = clock
+        self._local_brake_until = 0.0     # login_wait failed: own FailLock locks until then (B-0318)
 
     def _sec(self):
         if self._get_security is None:
@@ -210,6 +213,32 @@ class TelnetSecurity:
                           f'Telnet security: probe: {ex}')
             return ''
 
+    def login_wait(self, ip: str, call: str) -> float:
+        """ Seconds this login attempt has to wait (SECURITY>TELNET-5 T-a): the security system's wait per call
+        (LoginGuard) and per IP, the larger one. 0.0 = check the password now. Without security system 0.0: the
+        own FailLock brakes (admit/login_fail). If a wait check raises (B-0318): 0.0 for this attempt, and the
+        own FailLock locks from now on for LOCAL_BRAKE_SEC - never "no brake". """
+        sec = self._sec()
+        if sec is None:
+            return 0.0
+        base = str(call or '').upper().split('-')[0]
+        waits = [self._call('login_wait', SERVICE, base, fail=CALL_FAILED)]
+        if hasattr(sec, 'login_wait_ip'):
+            waits.append(self._call('login_wait_ip', SERVICE, ip, fail=CALL_FAILED))
+        if any(w is CALL_FAILED for w in waits):
+            self._local_brake_until = self._clock() + LOCAL_BRAKE_SEC
+            return 0.0
+        try:
+            return max(0.0, *(float(w or 0.0) for w in waits))
+        except (TypeError, ValueError) as ex:
+            log_throttled(logger, logging.WARNING, ('telnet_sec_wait_value', type(ex).__name__),
+                          f'Telnet security: login wait: bad value: {ex}')
+            self._local_brake_until = self._clock() + LOCAL_BRAKE_SEC
+            return 0.0
+
+    def _local_brake(self) -> bool:
+        return self._clock() < self._local_brake_until
+
     def call_block_state(self, call: str) -> int:
         """ Call block list of this port: 0 free, 1 ignore, 2 reject. With the security system its
         call_state() (timed blocks included), else the port's block list in POPT_CFG. Any thread. """
@@ -243,7 +272,7 @@ class TelnetSecurity:
                          reason=str(reason), attempt=int(attempt), fail=CALL_FAILED)
         # with the security system its rules lock the IP; if the report raised they never see this failure,
         # so the own FailLock locks (B-0318 rule 1: an error never means "no login brake")
-        return self.faillock.fail(ip, lock=not self.external or res is CALL_FAILED)
+        return self.faillock.fail(ip, lock=not self.external or res is CALL_FAILED or self._local_brake())
 
     def login_ok(self, ip: str, call: str):
         self._call('report', SERVICE, ip, 'login_ok', port_id=self.port_id, call=str(call))

@@ -52,6 +52,7 @@ def getNew_port_cfg():
         parm_PortName = '',
         parm_PortTyp = '',  # 'KISSTCP' (Direwolf), 'KISSSER' (Linux AX.25 Device (kissattach)), 'AXIP' AXIP UDP
         parm_PortParm = ('', 0),    # (IP, Port) | (Serial-Device, Baud)
+        parm_port_kind = 'auto',    # PRIO 43 statistics only: 'auto' (by type) | 'radio' | 'ip', cfg/port_kind.py
 
         parm_TXD = 400,  # TX Delay for RTT Calculation  !! Need to be high on AXIP for T1 calculation
         parm_digi_TXD_factor = 4,   # digi waits parm_TXD x factor after RX before digipeating (PRIO 38 D4)

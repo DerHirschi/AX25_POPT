@@ -1,5 +1,5 @@
 """
-Schiffe versenken / Battleship for two players, 10x10 (A-J, 1-10).
+Seeschlacht / Sea Battle for two players, 10x10 (A-J, 1-10).
 
 Fleet: 5, 4, 3, 3, 2 squares. Ships are placed at random and may not touch
 each other (not even diagonally). Before the first shot every player can
@@ -55,7 +55,7 @@ def random_fleet(rng):
 class Battleship(GameBase):
     key          = 'BS'
     aliases      = ('SCHIFFE', 'BATTLESHIP', 'SV')
-    title        = ('Schiffe versenken', 'Battleship')
+    title        = ('Seeschlacht', 'Sea Battle')
     has_ai       = True
     turn_timeout = 15 * 60
 
@@ -73,15 +73,15 @@ class Battleship(GameBase):
         'e_setup':  ('Erst OK (Flotte fertig).', 'First OK (fleet ready).'),
         'v_head':   ('   Gegner       Eigene', '   Enemy        Own'),
         'v_left':   ('Schiffe: du {0}, Gegner {1}', 'Ships: you {0}, enemy {1}'),
-        'help':     ('Schiffe versenken: Schuss mit Feld (b7). Vorher NEU/OK.\r'
+        'help':     ('Seeschlacht: Schuss mit Feld (b7). Vorher NEU/OK.\r'
                      'Zeichen: o Wasser, X Treffer, # Schiff',
-                     'Battleship: shoot with a square (b7). Before: NEW/OK.\r'
+                     'Sea Battle: shoot with a square (b7). Before: NEW/OK.\r'
                      'Symbols: o miss, X hit, # ship'),
-        'rules':    ('Schiffe versenken: 10x10, Flotte 5,4,3,3,2 Felder, die Schiffe beruehren\r'
+        'rules':    ('Seeschlacht: 10x10, Flotte 5,4,3,3,2 Felder, die Schiffe beruehren\r'
                      'sich nicht.\r'
                      'Die Flotte wird zufaellig gesetzt (NEU = neu, OK = fertig). Dann wird\r'
                      'abwechselnd geschossen. Wer zuerst alle Schiffe versenkt, gewinnt.',
-                     'Battleship: 10x10, fleet 5,4,3,3,2 squares, ships do not touch.\r'
+                     'Sea Battle: 10x10, fleet 5,4,3,3,2 squares, ships do not touch.\r'
                      'The fleet is placed at random (NEW = re-roll, OK = ready). Then the players\r'
                      'shoot in turn. Who sinks all enemy ships first wins.'),
     }

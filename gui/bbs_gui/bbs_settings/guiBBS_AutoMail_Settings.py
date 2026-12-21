@@ -271,12 +271,13 @@ class BBSAutoMailSettings(ttk.Frame):
             return
 
     def _save_cfg(self):
-        i = 0
         new_tasker_cfg = []
-        for task_cfg in self._autoMail_tasks:
+        for i, task_cfg in enumerate(self._autoMail_tasks):
             gui_var = self._gui_vars.get(i, {})
             if not gui_var:
+                # BS0 F2: keep the task as it is; skipping it without counting on lost every task after it
                 logger.error(self._logTag + f"_save_cfg() no gui_vars for ind: {i}")
+                new_tasker_cfg.append(task_cfg)
                 continue
             from_add  = gui_var.get('from_var').get()
             to_add    = gui_var.get('to_var').get()
@@ -312,7 +313,6 @@ class BBSAutoMailSettings(ttk.Frame):
             task_cfg['scheduler_cfg'] = gui_var.get('scheduler_cfg_var')
 
             new_tasker_cfg.append(task_cfg)
-            i += 1
         self._autoMail_tasks = new_tasker_cfg
 
     ##########################################
