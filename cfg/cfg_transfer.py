@@ -593,6 +593,7 @@ def _merge_mcast_members(old, new):
         for call in conf.get('ch_members') or []:
             if call not in local and call not in members:
                 members.append(call)
+                local.add(call)         # a file with a call in two channels: only the first one (B17)
         conf['ch_members'] = members
 
 
