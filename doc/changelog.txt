@@ -5,6 +5,9 @@ Neu:
   Zustand von vorher zurückbringen. Die Einstellungen werden dabei nie geändert, und ein Neustart beendet den Modus.
   Ab Werk schaltet nur der Nutzer ihn ein; bei DX-Alarm nur, wenn eingestellt. Er endet nach einem Nachlauf nach dem
   DX-Alarm, spätestens nach 2 Stunden. Baken, Forward, NODES und Dateiübertragungen hängen sich nach und nach ein.
+- DX-Modus: Baken und APRS-Baken setzen auf den Ports im DX-Modus aus (Einstellung „Baken aus“, ab Werk an).
+  Ein ausgefallener Termin wird nicht nachgeholt: Nach dem DX-Ende sendet jede Bake zu ihrem nächsten regulären
+  Termin, es gibt keinen Bakenschwall. Eine APRS-Bake mit mehreren Ports sendet weiter auf den Ports ohne DX.
 - DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
   Nur zum Ansehen, aktualisiert alle 2 s.
   - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
