@@ -342,6 +342,12 @@ Decision of the coordination (R38), as with mailboxes. Code on feature/telnet-r4
     - `login_wait_ip('telnet', ip)` per IP: from the 10th failed attempt 10 s, then doubled, at most 300 s;
       forgotten after 15 minutes without failure.
 
+    The larger of the two waits applies. Addresses on the protection list (by default loopback and LAN) never
+    wait because of the IP brake; the callsign brake still applies to them. The callsign and IP values are
+    constants and cannot be set. The FailLock values are in the port configuration (`fail_lock_count`,
+    `fail_lock_window`, `fail_lock_time`, default 5/600/600); without the security system only the FailLock
+    brakes.
+
     The values belong to the security core (`core/security/login_guard.py`, owner DEV-Security). A wait leads
     to no ban. The rule `login_fail` for Telnet stays "warn" (decision of the user).
   - This also stops an attacker who reconnects after every 3 attempts (`max_attempts`). Before, this was
