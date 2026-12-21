@@ -510,11 +510,16 @@ class NetRomL4Session:
     # D6, the same names as DEV-AX25 AX25Conn.request_*: a linked AX25Conn (link_disco in its port
     # thread) tells this session through them, and it is done in the core thread like all session work.
     def _in_core(self, method: str, *args, **kwargs) -> bool:
+        """Run session.<method>() in the core thread: at once when the caller is the core thread
+        already (e.g. a local link session ending its partner in cron(): same order as before),
+        else queued for it (engine.post_session_call). Without an engine: at once."""
         engine = self._get_engine()
-        if engine is None or not hasattr(engine, 'post_session_call'):
+        post = getattr(engine, 'post_session_call', None) if engine is not None else None
+        in_core = getattr(engine, 'in_core_thread', None) if engine is not None else None
+        if not callable(post) or (callable(in_core) and in_core() is True):
             getattr(self, method)(*args, **kwargs)
         else:
-            engine.post_session_call(self, method, *args, **kwargs)
+            post(self, method, *args, **kwargs)
         return True
 
     def request_link_disco(self, reason: str = '', unlink: bool = False) -> bool:

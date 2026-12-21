@@ -254,6 +254,20 @@ class TestSessionAsLinkedSide(unittest.TestCase):
         self.eng.dispatch_sessions()
         self.assertEqual(self.calls, [('cm_del_link', 'NR-1')])
 
+    def test_from_the_core_thread_at_once(self):
+        """Called in the core thread itself (e.g. a local link session in cron()): done at once, in
+        the order of the caller, not one round later."""
+        self.eng.core_task()                                # this thread is the core thread now
+        self.assertTrue(self.eng.in_core_thread())
+        self.session.request_cli_state(1, prompt=True)
+        me = threading.current_thread().name
+        self.assertEqual(self.calls, [('state', me, 1), ('prompt', me)])
+        seen = []
+        t = threading.Thread(target=lambda: seen.append(self.eng.in_core_thread()), name='Port')
+        t.start()
+        t.join(5)
+        self.assertEqual(seen, [False])
+
     def test_without_core_at_once(self):
         self.eng.popt = SimpleNamespace(core_tasker_running=lambda: False)
         self.in_port_thread(lambda: self.session.request_link_disco('x'))

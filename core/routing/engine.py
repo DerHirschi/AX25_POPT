@@ -162,6 +162,7 @@ class RoutingEngine:
         self._sess_events = deque()
         self._sess_lock = threading.Lock()          # guards the deque only
         self._sess_dispatch = threading.RLock()     # one dispatcher at a time (core / shutdown thread)
+        self._core_ident = None                     # thread id of the core tasker (core_task)
         self._thread = None
         self._running = False
         self._t0 = time.monotonic()
@@ -699,7 +700,12 @@ class RoutingEngine:
         self._q.put(('ip_ui', port_id, pid, frame_conf))
 
     # ================================================================ core thread
+    def in_core_thread(self) -> bool:
+        """Is the caller the core tasker thread (the one that runs core_task)?"""
+        return self._core_ident is not None and self._core_ident == threading.get_ident()
+
     def core_task(self):
+        self._core_ident = threading.get_ident()
         dispatch = getattr(self, 'dispatch_sessions', None)     # test doubles of the engine have none
         if dispatch is not None:
             dispatch()                      # L4 events of the worker first (sessions and services)
