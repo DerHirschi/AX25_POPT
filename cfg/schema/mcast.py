@@ -2,13 +2,18 @@
 Schema of the AXIP MCast server settings (config key 'mcast_cfg', cfg/default_config.getNew_mcast_cfg,
 read by ax25/ax25_ports/ax25Multicast.py and ax25/ax25_ports/mcast/limits.py). Channels and the
 address list (mcast_axip_list) are tables, not single fields: later with DEV-Multicast (SC2).
-No entry is remote yet: DEV-Multicast decides which ones the remote admin may set.
+No entry is remote yet: DEV-Multicast (MULTICAST>CONFIG-5) allows mcast_new_user_reg and mcast_welcome_text
+once the remote write keeps the server's runtime state (DEV-PRP); everything else stays local.
+mcast_server_call has no entry on purpose: the server sets it at every start and reinit from the station
+with CLI type MCAST (POPT_CFG.get_MCast_server_call), a field would have no effect.
 """
 from cfg.schema import P
 
 # = ax25/ax25_ports/mcast/limits.WELCOME_COOLDOWN_MAX (not imported: that package loads the port drivers;
 # tests/test_cfg_schema.py checks both are equal)
 WELCOME_COOLDOWN_MAX = 1440
+# the server cuts the welcome UI frame at 256 bytes (ax25Multicast._send_UI_to_user, MULTICAST>CONFIG-5)
+WELCOME_TEXT_MAX = 256
 
 GROUPS = {
     'mcast': ('MCast-Server', 'MCast server'),
@@ -17,9 +22,6 @@ GROUPS = {
 _OWNER = 'DEV-Multicast'
 
 ENTRIES = [
-    P('mcast_cfg.mcast_server_call', 'mcast', ('Rufzeichen des Servers', 'Server call'),
-      ('Rufzeichen, unter dem der MCast-Server arbeitet.', 'Call the MCast server works under.'),
-      'call', owner=_OWNER),
     P('mcast_cfg.mcast_new_user_reg', 'mcast', ('Neue Teilnehmer melden sich an', 'New members register'),
       ('Neue Teilnehmer müssen sich erst beim Server anmelden. Aus: nur der Sysop trägt sie ein.',
        'New members have to register with the server first. Off: only the sysop adds them.'),
@@ -29,8 +31,8 @@ ENTRIES = [
        'Without a sign of life a member counts as gone after this time.'),
       'int', range=(1, 10080), unit='min', owner=_OWNER),
     P('mcast_cfg.mcast_member_init_timeout', 'mcast', ('Zeitlimit nach Neustart', 'Timeout after restart'),
-      ('Zusätzliche Frist für Teilnehmer nach einem Neustart des Servers.',
-       'Extra time for members after a restart of the server.'),
+      ('Nach einem Neustart gelten bekannte Teilnehmer so lange noch als erreichbar.',
+       'After a restart, known members count as reachable for this time.'),
       'int', range=(0, 1440), unit='min', owner=_OWNER),
     P('mcast_cfg.mcast_fixed_add', 'mcast', ('Feste Adressen', 'Fixed addresses'),
       ('Rufzeichen mit fester Adresse (vom Sysop gesetzt, SETAXIP).',
@@ -44,5 +46,9 @@ ENTRIES = [
       ('Willkommenstexte insgesamt je Minute (Schutz), 0 = aus.', 'Welcome texts in total per minute (protection), 0 = off.'),
       'int', range=(0, 1000), unit='1/min', owner=_OWNER),
     P('mcast_cfg.mcast_welcome_text', 'mcast', ('Willkommenstext', 'Welcome text'),
-      ('Leer = Standardtext DE/EN.', 'Empty = standard text DE/EN.'), 'text', max_len=2000, owner=_OWNER),
+      ('Leer = Standardtext DE/EN. Variablen: $serverCall, $destCall, $ownCall und die Baken-Variablen. '
+       'Nach dem Ersetzen geht höchstens ein UI-Frame mit 256 Byte raus, der Rest wird abgeschnitten.',
+       'Empty = standard text DE/EN. Variables: $serverCall, $destCall, $ownCall and the beacon variables. '
+       'After replacing them at most one UI frame of 256 bytes goes out, the rest is cut off.'),
+      'text', max_len=WELCOME_TEXT_MAX, owner=_OWNER),
 ]
