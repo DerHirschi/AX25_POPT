@@ -23,6 +23,22 @@ class CliCmdUserDB(CliModulBase):
         CliCmd('PRMAIL', 2, 'cmd_set_pr_mail',    short_key='cmd_help_set_prmail', area='user'),
         CliCmd('EMAIL',  0, 'cmd_set_e_mail',     short_key='cmd_help_set_email', area='user'),
         CliCmd('WEB',    3, 'cmd_set_http',       short_key='cmd_help_set_http', area='user'),
+        # WinSTOP remote commands (cli/cli_winstop.py): hidden, whole words only, same rights as NAME
+        CliCmd('CITY',     0, 'cmd_set_qth',      short='WinSTOP: like QTH', help_key='si', area='user',
+               hidden=True),
+        CliCmd('LOCATOR',  0, 'cmd_set_loc',      short='WinSTOP: like LOC', help_key='si', area='user',
+               hidden=True),
+        CliCmd('SI',       0, 'cmd_winstop_si',   short='WinSTOP: send own name, QTH, locator', help_key='si',
+               area='user', hidden=True),
+        CliCmd('PERSONAL', 0, 'cmd_winstop_si',   short='WinSTOP: like SI', help_key='si', area='user',
+               hidden=True),
+        # private data of WinSTOP users: ignored, nothing stored, not in the command log
+        CliCmd('TEL',      0, 'cmd_winstop_ignore', short='WinSTOP: ignored', help_key='si', area='user',
+               hidden=True, log_args='none'),
+        CliCmd('BIRTHDAY', 0, 'cmd_winstop_ignore', short='WinSTOP: ignored', help_key='si', area='user',
+               hidden=True, log_args='none'),
+        CliCmd('GEB',      0, 'cmd_winstop_ignore', short='WinSTOP: ignored', help_key='si', area='user',
+               hidden=True, log_args='none'),
     )
 
     def __init__(self, cli_main):
@@ -124,6 +140,15 @@ class CliCmdUserDB(CliModulBase):
 
         logger.error("User-DB Error. cmd_set_name NO ENTRY FOUND !")
         return "\r # USER-DB Error !\r"
+
+    # ============================================
+    # WinSTOP: //SI answer, private fields ignored
+    def cmd_winstop_si(self):
+        return self._cliMain.winstop_si_answer()
+
+    @staticmethod
+    def cmd_winstop_ignore():
+        return ''
 
     # ============================================
     # QTH  & STR CMD

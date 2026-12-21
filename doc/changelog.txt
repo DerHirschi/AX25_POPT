@@ -4,6 +4,14 @@ Neu:
 - CLI-Aliase (N99): Ein Alias des Sysops, genau als Wort eingegeben (Groß/klein egal), geht jetzt vor einer
   Befehlsabkürzung, nie vor einem vollen Befehlsnamen. Beispiel: Alias M für die Mailbox wie bei TNN, MH bleibt MH.
   ALIAS + warnt, welche Abkürzungen der Alias ersetzt. Ab Werk gibt es keine Aliase, es ändert sich also nichts.
+- WinSTOP: Eine WinSTOP-Convers ({WinSTOPConv-…}) wird als Convers erkannt; PoPT schickt ihr nichts mehr
+  automatisch (vorher ggf. //N). Eine WinSTOP-Box ohne Flags ([WinSTOPBox-1.05-]) wird als Box erkannt.
+- WinSTOP: Kennt eine WinSTOP-Station unseren Namen nicht ('?'), schickt PoPT nach //N auch //QTH und //LOC.
+  Fehlen PoPT Name, QTH oder Locator der Station, fragt es einmal mit //SI. PoPT beantwortet //SI mit
+  //NAME, //QTH, //LOC und versteht //CITY und //LOCATOR (wie QTH, LOC). //TEL und //BIRTHDAY werden ohne
+  Antwort ignoriert. Schalter je Station unter Einstellungen › Stationen › WinSTOP.
+- Zeichensatz: Die Kennungs-Flags 1 und 2 (WinSTOP) schreiben Umlaute jetzt aus (ä → ae, ß → ss) statt sie
+  zu verlieren. Neue Auswahl ASCII-AE und C64 (C64 vorerst wie ASCII-AE).
 - Node-CLI: TALK <Rufzeichen> ohne Text startet ein Gespräch wie bei TNN. Jede Zeile geht an die Station, ihre
   Antworten erscheinen sofort. Ende mit /Q oder Strg-Z, nach 10 Minuten ohne Eingabe oder wenn die Station geht.
 - Stationen: Text für unbekannte Befehle einstellbar (Einstellungen › Stationen › Unbekannter Befehl, Datei

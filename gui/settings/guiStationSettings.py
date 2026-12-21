@@ -14,6 +14,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
 from cli import CLI_OPT
 from cli import cli_prompt
+from cli import cli_winstop
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 from fnc.gui_fnc import text_widget_select_all
@@ -71,6 +72,9 @@ class StatSetTab:
         self._name_var         = tk.StringVar(self.own_tab, value=stat_name)
         self._max_pac_var      = tk.StringVar(self.own_tab, value=str(stat_maxframe))
         self._len_pac_var      = tk.StringVar(self.own_tab, value=str(stat_paclen))
+        # WinSTOP name exchange switches (cli/cli_winstop.py), defaults when not stored
+        ws_cfg = cli_winstop.winstop_cfg(self._new_station_setting)
+        self._ws_vars = {k: tk.BooleanVar(self.own_tab, value=v) for k, v in ws_cfg.items()}
         self._prompt_var       = tk.StringVar(
             self.own_tab, value=self._new_station_setting.get(cli_prompt.PROMPT_KEY, '') or cli_prompt.PROMPT_POPT)
         # Bytes Counter
@@ -112,8 +116,10 @@ class StatSetTab:
         # Upper Frame
         u_frame = ttk.Frame(upper_frame)
         l_frame = ttk.Frame(upper_frame)
+        ws_frame = ttk.Frame(upper_frame)
         u_frame.pack(padx=5, pady=10,fill='x')
         l_frame.pack(padx=5, pady=10,fill='x')
+        ws_frame.pack(padx=5, pady=(0, 10), fill='x')
         # u_frame
         call_f = ttk.Frame(u_frame)
         cli_f  = ttk.Frame(u_frame)
@@ -175,6 +181,14 @@ class StatSetTab:
                                     values=cli_prompt.PRESETS, width=34)
         self._prompt.pack(side='left')
         ttk.Label(prompt_f, text=cli_prompt.VARIABLES).pack(side='left', padx=5)
+        #################
+        # WinSTOP name exchange ('?' in its station ID, //SI)
+        ttk.Label(ws_frame, text=self._getTabStr('stx_ws')).pack(side='left', padx=(10, 5))
+        for key, text in (('qth', '//QTH'), ('loc', '//LOC'),
+                          ('si_ask', self._getTabStr('stx_ws_si_ask')),
+                          ('si_answer', self._getTabStr('stx_ws_si_answer')),
+                          ('all_sysop', self._getTabStr('stx_ws_all'))):
+            ttk.Checkbutton(ws_frame, text=text, variable=self._ws_vars[key]).pack(side='left', padx=8)
 
         # ========================================================================================
         # ========================================================================================
@@ -822,6 +836,13 @@ class StatSetTab:
             self._new_station_setting[cli_prompt.PROMPT_KEY] = prompt
         else:
             self._new_station_setting.pop(cli_prompt.PROMPT_KEY, None)
+
+        # WinSTOP switches: stored only when they differ from the defaults
+        ws_cfg = cli_winstop.normalize_winstop_cfg({k: bool(v.get()) for k, v in self._ws_vars.items()})
+        if ws_cfg != cli_winstop.DEFAULTS:
+            self._new_station_setting[cli_winstop.WINSTOP_KEY] = ws_cfg
+        else:
+            self._new_station_setting.pop(cli_winstop.WINSTOP_KEY, None)
 
         #######################################################
         # New CFG

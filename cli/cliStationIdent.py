@@ -1,5 +1,5 @@
 from cfg.constant import STATION_ID_SYSOP, STATION_ID_NODE, STATION_ID_BBS, STATION_ID_ENCODING, BBS_FEATURE_FLAGS, \
-    BBS_REVERS_FWD_CMD, STATION_ID_MCAST
+    BBS_REVERS_FWD_CMD, STATION_ID_MCAST, STATION_ID_CONV, BBS_SID_NO_FLAGS
 from cfg.logger_config import logger
 
 def get_station_id_obj(inp_line):
@@ -11,6 +11,8 @@ def get_station_id_obj(inp_line):
         """ ? NODE ? ?? and SYSOP Stations ??"""
         res = validate_id_str(inp_line)
         if res:
+            if res[0] in STATION_ID_CONV:
+                return CONVid(inp_line)
             if res[0] in STATION_ID_NODE or \
                     'NODE' in res[0].upper():
                 return NODEid(inp_line)
@@ -31,7 +33,7 @@ def get_station_id_obj(inp_line):
 def validate_id_str(inp: str):
     tmp = inp[1:-1].split('-')
     if len(tmp) >= 3:
-        if tmp[0] in STATION_ID_SYSOP + STATION_ID_NODE + STATION_ID_BBS + STATION_ID_MCAST:
+        if tmp[0] in STATION_ID_SYSOP + STATION_ID_NODE + STATION_ID_BBS + STATION_ID_MCAST + STATION_ID_CONV:
             return tmp
         """
         for el in ['NODE', 'BOX', 'BBS']:
@@ -102,7 +104,10 @@ class BBSid:
         #  AB1FH  MR   X   $
         # $ABCFHILMRSTUX
         self.feat_flag = []
-        if flags:
+        if not flags and self.software in BBS_SID_NO_FLAGS:
+            # e.g. [WinSTOPBox-1.05-]: a BBS without feature flags (no forward), not an error
+            pass
+        elif flags:
             for el in BBS_FEATURE_FLAGS:
                 if el in flags:
                     self.feat_flag.append(str(el))
@@ -119,3 +124,14 @@ class BBSid:
 
 class SYSOPid(DefaultID):
     typ = 'SYSOP'
+
+
+class CONVid(DefaultID):
+    """ Converse server ({WinSTOPConv-..}): User-DB type CONVERS. knows_me stays None, so nothing is
+        sent automatically into a converse (no //N, //QTH, //LOC, //SI). """
+    typ = 'CONVERS'
+
+    def __init__(self, inp: str):
+        super().__init__(inp)
+        self.knows_me = None
+        self.e = False

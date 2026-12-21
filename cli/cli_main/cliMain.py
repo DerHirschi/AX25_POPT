@@ -33,6 +33,7 @@ from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FR
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli import cli_prompt
+from cli import cli_winstop
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
 from cli.cli_help.registry import CliCmd, resolve_cmd
 from cli.cli_help.help_render import transliterate
@@ -848,6 +849,7 @@ class DefaultCLI(object):
             if self.stat_identifier.knows_me is not None:
                 if not self.stat_identifier.knows_me:
                     self._send_name_cmd_back()
+            self._ask_winstop_si()
 
             if self.stat_identifier.txt_encoding is not None:
                 self._encoding = self.stat_identifier.txt_encoding, 'ignore'
@@ -893,19 +895,38 @@ class DefaultCLI(object):
                         return True
                     return True
         return False
-    # Auto Name sharing #NAM#
+    # Auto Name sharing ('?' in the peer's station ID; WinSTOP: cli/cli_winstop.py)
     def _send_name_cmd_back(self):
         if getattr(self._connection, 'stat_cfg_borrowed', False):
             return      # remote user linked through: not our station, don't send our name
+        if not self.stat_identifier:
+            return
         stat_cfg: dict = self._connection.get_stat_cfg
-        name = stat_cfg.get('stat_parm_Name', '')
-        if name:
-            if self.stat_identifier is not None:
-                if self.stat_identifier:
-                    if self.stat_identifier.typ == 'SYSOP':
-                        self.send_output(f'\r//N {name}\r', env_vars=False)
-                    else:
-                        self.send_output(f'\rN {name}\r', env_vars=False)
+        out = cli_winstop.name_lines(self.stat_identifier, stat_cfg.get('stat_parm_Name', ''),
+                                     POPT_CFG.get_guiCFG_qth(), POPT_CFG.get_guiCFG_locator(),
+                                     cli_winstop.winstop_cfg(stat_cfg))
+        if out:
+            self.send_output(out, env_vars=False)
+
+    def _ask_winstop_si(self):
+        """ A WinSTOP peer whose name, QTH or locator we lack: '//SI' once (it answers with //NAME ..).
+            Instead of #REQUESTNAME:, which WinSTOP does not know. """
+        if getattr(self._connection, 'stat_cfg_borrowed', False):
+            return
+        cfg = cli_winstop.winstop_cfg(self._connection.get_stat_cfg)
+        if cli_winstop.needs_si(self.stat_identifier, self._user_db_ent, cfg):
+            self.send_output('\r//SI\r', env_vars=False)
+
+    def winstop_si_answer(self) -> str:
+        """ Answer to an incoming //SI (cli_cmd_userDB): own name, QTH, locator as //-lines """
+        if getattr(self._connection, 'stat_cfg_borrowed', False):
+            return ''
+        if getattr(self.stat_identifier, 'typ', '') in ('CONVERS', 'BBS'):
+            return ''
+        stat_cfg: dict = self._connection.get_stat_cfg
+        return cli_winstop.si_answer(self.stat_identifier, stat_cfg.get('stat_parm_Name', ''),
+                                     POPT_CFG.get_guiCFG_qth(), POPT_CFG.get_guiCFG_locator(),
+                                     cli_winstop.winstop_cfg(stat_cfg))
     ###################################
     # Init PoPT Remote (Monitor)
     def _init_popt_remote(self):

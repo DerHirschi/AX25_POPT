@@ -114,6 +114,13 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                       'UDB',
                       'CONVERS',
                       'FS',
+                      'CITY',
+                      'LOCATOR',
+                      'SI',
+                      'PERSONAL',
+                      'TEL',
+                      'BIRTHDAY',
+                      'GEB',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -204,6 +211,13 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'GUEST',
                      'TIME',
                      'TALK',
+                     'CITY',
+                     'LOCATOR',
+                     'SI',
+                     'PERSONAL',
+                     'TEL',
+                     'BIRTHDAY',
+                     'GEB',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -275,6 +289,13 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    'LOGOUT',
                    'UDB',
                    'CONVERS',
+                   'CITY',
+                   'LOCATOR',
+                   'SI',
+                   'PERSONAL',
+                   'TEL',
+                   'BIRTHDAY',
+                   'GEB',
                    ]
 
 CLI_DEF_CMD_MCAST = ['QUIT',
@@ -328,6 +349,13 @@ CLI_DEF_CMD_MCAST = ['QUIT',
                               'HELP',
                               '?',
                               'UDB',
+                              'CITY',
+                              'LOCATOR',
+                              'SI',
+                              'PERSONAL',
+                              'TEL',
+                              'BIRTHDAY',
+                              'GEB',
                               ]
 
 
@@ -387,4 +415,5 @@ CLI_RIGHTS_MIGRATION = (
     (6, 'no_login', ['WEBCODE']),  # BBS-Web registration by radio (DEV-BBS for DEV-Web, B-0230)
     (7, 'no_login', ['SHOUT', 'GUEST']),
     (8, 'no_login', ['TIME', 'TALK']),
+    (9, 'no_login', ['CITY', 'LOCATOR', 'SI', 'PERSONAL', 'TEL', 'BIRTHDAY', 'GEB']),
 )

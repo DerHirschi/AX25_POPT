@@ -10,6 +10,7 @@
   "ATR",
   "AXIP",
   "BELL",
+  "BIRTHDAY",
   "BWSTAT",
   "BYE",
   "C!",
@@ -17,6 +18,7 @@
   "CHINFO",
   "CHIST",
   "CHLIST",
+  "CITY",
   "CONNECT",
   "CONV",
   "CONVERS",
@@ -29,6 +31,7 @@
   "FS",
   "FWDINFO",
   "GAME",
+  "GEB",
   "GUEST",
   "H",
   "HELP",
@@ -55,6 +58,7 @@
   "LMH",
   "LN",
   "LOC",
+  "LOCATOR",
   "LOGOUT",
   "MH",
   "MONITOR",
@@ -65,6 +69,7 @@
   "OP",
   "PARMS",
   "PATH",
+  "PERSONAL",
   "PING",
   "POKER",
   "POPT",
@@ -81,10 +86,12 @@
   "SB",
   "SETAXIP",
   "SHOUT",
+  "SI",
   "SP",
   "SR",
   "SYS",
   "TALK",
+  "TEL",
   "TIME",
   "U",
   "UDB",
@@ -162,7 +169,14 @@
   "SYS",
   "LOGOUT",
   "UDB",
-  "CONVERS"
+  "CONVERS",
+  "CITY",
+  "LOCATOR",
+  "SI",
+  "PERSONAL",
+  "TEL",
+  "BIRTHDAY",
+  "GEB"
  ],
  "CONV": [
   "L",
@@ -205,7 +219,14 @@
   "POPT",
   "HELP",
   "?",
-  "UDB"
+  "UDB",
+  "CITY",
+  "LOCATOR",
+  "SI",
+  "PERSONAL",
+  "TEL",
+  "BIRTHDAY",
+  "GEB"
  ],
  "NODE": [
   "QUIT",
@@ -279,7 +300,14 @@
   "SHOUT",
   "GUEST",
   "TIME",
-  "TALK"
+  "TALK",
+  "CITY",
+  "LOCATOR",
+  "SI",
+  "PERSONAL",
+  "TEL",
+  "BIRTHDAY",
+  "GEB"
  ],
  "ROUTING": [
   "NODES",
@@ -346,6 +374,13 @@
   "MONITOR",
   "UDB",
   "CONVERS",
-  "FS"
+  "FS",
+  "CITY",
+  "LOCATOR",
+  "SI",
+  "PERSONAL",
+  "TEL",
+  "BIRTHDAY",
+  "GEB"
  ]
 }

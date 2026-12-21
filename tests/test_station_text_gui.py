@@ -323,6 +323,19 @@ class TestStationWindow(unittest.TestCase):
         self.stat._prompt_var.set('')
         self.assertTrue(StationSettingsWin._text_vali(win))
 
+    def test_winstop_switches(self):
+        """ WinSTOP name exchange: five switches; the key is stored only when it differs from the defaults """
+        from cli import cli_winstop
+        self.assertEqual({k: v.get() for k, v in self.stat._ws_vars.items()}, cli_winstop.DEFAULTS)
+        with patch('gui.settings.guiStationSettings.POPT_CFG.del_pipe_CFG'):
+            self.stat._ws_vars['si_answer'].set(False)
+            self.stat.set_vars_to_cfg()
+            self.assertEqual(self.stat.get_new_stat_sett()[cli_winstop.WINSTOP_KEY],
+                             dict(cli_winstop.DEFAULTS, si_answer=False))
+            self.stat._ws_vars['si_answer'].set(True)
+            self.stat.set_vars_to_cfg()
+            self.assertNotIn(cli_winstop.WINSTOP_KEY, self.stat.get_new_stat_sett())
+
     def test_all_variants_gone_removes_the_key(self):
         tab = self.stat.text_variant_tab
         for _ in range(2):
