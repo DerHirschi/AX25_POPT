@@ -91,9 +91,7 @@ class MultiChannelTNC:
     # =========================================
     # RX
     def multi_ch_rx(self, rx_buffer: RxBuf):
-        # only the master reads the device and hands the other channels to its slaves; before, the check was
-        # inverted (since 3a03f301) and every frame of a slave channel was dropped (DEV-TNC TNC>AX25-3 M1)
-        if not self.is_multi_ch_tnc or self.is_multi_ch_slave:
+        if not self.is_multi_ch_slave:
             return False
         tnc_ch     = rx_buffer.tnc_channel
         slave_port = self._multi_ch_slave_ports.get(tnc_ch, None)

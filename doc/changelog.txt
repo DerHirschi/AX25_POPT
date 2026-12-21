@@ -358,9 +358,6 @@ Fixes:
   nach 100 Fehlern in Folge endet der Port und wird sauber geschlossen.
 - Digipeater (verwaltet): Trennte der Rufende, nachdem das Ziel schon weg war, oder scheiterte der Aufbau
   zum Ziel, löste das den Fehler oben aus. Behoben; ein gescheiterter Aufbau wird geloggt.
-- Mehrkanal-TNC, Funkverhalten geändert: Die Slave-Ports (weitere TNC-Kanäle) empfingen nichts. Der Master
-  liest das Gerät und soll Frames der anderen Kanäle an deren Slave-Port geben, verwarf sie aber alle
-  (Bedingung vertauscht). Slave-Kanäle empfangen jetzt, Verbindungen über sie kommen zustande.
 - TNC2-Emulator: Startet die Gegenstelle eine EAX.25-Verbindung (Modulo 128) neu (SABME), meldet der Emulator
   jetzt den Neustart wie bei SABM. Steht der Port auf EAX.25 „aus“, wird SABME wie bisher ignoriert.
 - Routing-Alias auf eine TNC2-EMU-Station: Ein Connect auf den Alias wird jetzt mit DM abgelehnt (Logbuch-
