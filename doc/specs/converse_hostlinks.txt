@@ -117,6 +117,14 @@ Abweichungen stehen in Abschnitt 9.
     title_key steht in cfg/string_tab_converse (11 Sprachen), params
     sind die Formatwerte. view = ('converse_settings', <partner>).
     Das Tab zeigt den wichtigsten Zustand in der Warnzeile.
+    Zwei eingetragene Partner mit demselben Namen: der zweite wird mit
+    'host in use: <name>' abgelehnt, nicht als Schleife 1 h gesperrt.
+    Schleife bleibt (wie TNN is_looped): unser eigener Name oder ein Host,
+    der nur weiter weg über einen anderen Link bekannt ist.
+    Testmatrix: tests/test_converse_links.py, TestConditionsMatrix (Abbruch
+    kurz/lang, Wiederaufbau, zweiter Abbruch mit neuem since, doppelter
+    Host, Hauptschalter aus, Partner aus, kein Node-Rufzeichen, NET/ROM
+    ohne Dienst, Schleife, accept-Partner kommt nie; Schlüssel eindeutig).
 
 
 3. Rahmen

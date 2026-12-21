@@ -245,6 +245,8 @@ Neu:
   schon vergeben, kein NET/ROM, Schleife, Partner länger als 5 min nicht verbunden; das wichtigste
   zuerst, dazu die Zahl der weiteren). Ein übernommener Converse-Name steht dort 10 min als Hinweis.
   Dieselben Zustände stehen dem gemeinsamen Warnsymbol und dem Statistikfenster zur Verfügung.
+  Nennen sich zwei eingetragene Partner gleich, wird der zweite abgelehnt ("Name schon vergeben")
+  statt als Schleife eine Stunde gesperrt.
 - Converse-Host-Links: Ein Partner wird nur Host-Link, wenn er über den eingetragenen Weg kommt:
   über AX.25 auf seinem Port, über NET/ROM nur von seinem eigenen Knoten. Wer nur das Rufzeichen
   eines Partners benutzt, bleibt ein normaler Teilnehmer (mit Warnung im Log).
