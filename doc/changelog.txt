@@ -1015,6 +1015,10 @@ Fixes:
   Adressen, 0.0.0.0:8023). Wer den Server erreicht, sendet ohne Anmeldung mit dem eigenen Rufzeichen auf
   Funk. Gespeicherte Pipes behalten ihre Adresse. Lauscht ein Pipe-Server nicht nur auf Loopback, steht
   beim Start eine Warnung im Log und als Sicherheitsmeldung (Adresse maskiert).
+- Pipe-Tool: Beim Schließen bleiben der TCP-Server ohne Client, der TCP-Client und die serielle Schnittstelle
+  nicht mehr offen. Ein Port-Neustart legt die Pipes nur noch einmal an, und „OK“ im Pipe-Dialog schließt die
+  alte Pipe, bevor die neue startet. Damit kommt kein „Address in use“ oder „Port belegt“ mehr. Ein
+  Pipe-Fehler auf einer Verbindung führt nicht mehr zu einem Programmfehler nach dem Trennen.
 - APRS-Wetter (CLI): Die Entfernung der Wetterstation zeigte die Port-Nummer statt der km. Die Messwerte
   einer Station kommen jetzt zeitlich sortiert.
 - Statistik: Neuer Bereich „Sensoren“ im Statistikfenster. Er zeigt den Verlauf von Temperatur, Luftdruck,

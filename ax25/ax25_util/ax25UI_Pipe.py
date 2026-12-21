@@ -17,6 +17,24 @@ from ax25.ax25_l2.ax25dec_enc import AX25Frame, via_calls_fm_str
 from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 
 
+def _close_quiet(dev, shut=False):
+    """ Close a socket or serial device, never raises. shut: socket shutdown first (ignored where unsupported) """
+    if dev is None:
+        return
+    if shut and isinstance(dev, socket.socket):
+        try:
+            dev.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass                                 # not connected (listening socket) / already closed
+    close = getattr(dev, 'close', None)
+    if not callable(close):
+        return
+    try:
+        close()
+    except Exception as ex:
+        logger.warning(f"Pipe: error at close: {ex!r}")
+
+
 def is_loopback(host) -> bool:
     """ True for 127.0.0.0/8 and ::1; anything else (0.0.0.0, LAN, names) counts as reachable from outside """
     try:
@@ -726,14 +744,10 @@ class AX25Pipe(object):
         except Exception as ex:
             logger.warning(f"Pipe: error while closing: {ex!r}")
         self._is_running = False
-        try:
-            self._tcp_connection.shutdown(socket.SHUT_RDWR)
-            self._device.shutdown(socket.SHUT_RDWR)
-            self._device.close()
-        except (OSError, AttributeError):
-            pass
-        except Exception as ex:
-            logger.warning(f"Pipe: error at shutdown: {ex!r}")
+        # each resource on its own: a missing TCP client must not leave the server socket or
+        # the serial device open ("Address in use" / port busy at the next init)
+        _close_quiet(self._tcp_connection, shut=True)
+        _close_quiet(self._device, shut=True)
         if disco_ax25:
             if hasattr(self._connection, 'conn_disco'):
                 self._connection.conn_disco()
