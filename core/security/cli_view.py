@@ -264,6 +264,34 @@ def show_notices(snap: dict, now=None) -> str:
     return frame([(f'Notices ({len(notices)})', table(cols, rows))], 'sysop: SEC ACK <id>|ALL  (seen)')
 
 
+def show_own_calls(snap: dict, now=None) -> str:
+    """ O1: own calls heard from foreign paths (measuring only). IPs are masked (radio). """
+    now = now or time.time()
+    oc = snap.get('own_call') or {}
+    if not oc.get('on'):
+        return '\r # Own call measuring is off (GUI: Security > Rules)\r'
+    counts = oc.get('counts') or {}
+    head = (f"Calls {oc.get('calls', 0)}  heard {counts.get('own_rx', 0)}  echo {counts.get('echo', 0)}  "
+            f"local {counts.get('local', 0)}  known {counts.get('known', 0)}  grace {counts.get('grace', 0)}")
+    cols = [('Call', 9, 'l'), ('Path', 24, 'l'), ('Kind', 7, 'l'), ('Level', 6, 'l'), ('n', 5, 'r'),
+            ('Last', 11, 'r')]
+    rows = [[e.get('call', ''), _mask_path(e.get('path', '')), e.get('kind', ''), e.get('level', ''),
+             str(e.get('n', 0)), fmt_time(e.get('last'), now)] for e in (oc.get('seen') or [])[:50]]
+    return frame([('Own calls (measuring)', [head]), (f'Foreign paths ({len(oc.get("seen") or [])})', table(cols, rows))],
+                 'measuring only - no notices yet')
+
+
+def _mask_path(path: str) -> str:
+    parts = str(path).split('|')
+    if len(parts) > 2:
+        try:
+            from cfg.log_helpers import mask_host
+            parts[2] = mask_host(parts[2])
+        except Exception:
+            parts[2] = 'host-?'
+    return '|'.join(parts)
+
+
 def show_waits(snap: dict) -> str:
     """ Calls whose login waits after failed logins (login_guard, L25). """
     waits = snap.get('login_waits') or []
@@ -306,6 +334,7 @@ HELP = (
     ' SEC RULES            rules, with the own values per service\r'
     ' SEC WAITS            calls that wait after failed logins\r'
     ' SEC NOTICES          open notices (alerts, hints)\r'
+    ' SEC OWNCALL          own calls heard from foreign paths\r'
     ' Sysop (SYS login):\r'
     ' SEC BAN <ip|net> [min|P] [reason]   ban (P = permanent, no min = next step)\r'
     ' SEC BAN! ...         ban a protected address (partner, LAN)\r'

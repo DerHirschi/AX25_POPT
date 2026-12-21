@@ -29,6 +29,17 @@ class TestAudit(unittest.TestCase):
         self.eng.f2b.set_enabled(False)
         shutil.rmtree(self.dir, ignore_errors=True)
 
+    def test_logs_audit_r20_throttle_and_secret_words(self):
+        # LOGS>SECURITY-1 S2/S7: many audits of one action give one log line; code/session/sid/auth stay out
+        with self.assertLogs('PoPT', level='INFO') as logs:
+            for _ in range(20):
+                self.api.audit('web_sys', 'login_fail_logs_s2', call='MD1ABC', ip=IP, web_code='1', session='s',
+                               sid='x', auth_hdr='y', page='admin')
+        self.assertEqual(sum('login_fail_logs_s2' in line for line in logs.output), 1)
+        detail = self.eng._audit[-1].get('detail') or {}
+        self.assertEqual(detail, {'page': 'admin'})
+        self.assertEqual(len(self.eng._audit), 20)                     # every record is kept, only the log is quiet
+
     def test_record_archive_and_snapshot(self):
         self.eng.store.start()
         with self.assertLogs('PoPT', level='INFO') as logs:

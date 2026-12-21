@@ -185,6 +185,9 @@ Neu:
 - Sicherheit: Regeln können je Dienst eigene Werte haben (Reiter „Regeln“, Zeile „nur <Dienst>“; CLI SEC RULES).
   Ab Werk: Fehllogins im System-Web und bei PRP über AXIP sperren nach 3 Versuchen in einer Stunde, im BBS-Web wird nach 10 in
   15 Minuten gewarnt; Web-Anfragen haben eine eigene, niedrigere Flut-Grenze.
+- Sicherheit: Neue Messung „Eigene Calls von fremden Stationen“ (ab Werk aus, Reiter Regeln): zählt, wo die
+  eigenen Calls über fremde Wege zu hören sind, ohne eigene Echos über Digis. Nur Log und Zähler, Ansicht in der
+  CLI mit SEC OWNCALL. Warnungen folgen nach der Messphase.
 - Sicherheit: Einrichtungsprüfung: Einmal je Stunde weist das Sicherheitssystem auf Schwächen der eigenen
   Einrichtung hin (z. B. System aus, TNC-EMU oder Pipe offen ohne Whitelist, weite Proxy-Netze, lesbare
   Schlüsseldatei). Die Hinweise erscheinen als Meldungen und verschwinden von selbst, wenn sie behoben sind.

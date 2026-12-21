@@ -199,6 +199,21 @@ Grundregeln
       jede Sekunde abfragen, nur bei Änderung neu zeichnen. Aufbewahrung
       quittierter Meldungen: Konfig notice_keep_days (Vorgabe 30, 1…3650).
 
+  sec.own_calls                                          (Call-Missbrauch O1, nur messen)
+      Zählt, wo eigene Calls (Stationen, BBS, Node, Pipes; weitere Bereiche:
+      sec.own_calls.register(area, fnc), fnc() -> ['MD2SAW-7', …]) von fremden
+      Wegen zu hören sind. Haken in ax25Port (DEV-AX25): tx_out und
+      _process_rx_buf (nur neue Frames, nach dem Portgruppen-Filter), jeweils
+      'if oc.on: oc.tx(frame, port_id)' bzw. 'oc.rx(frame, port_id, port_typ)'.
+      Nicht gezählt: eigenes Echo (Fingerabdruck ohne Via/H-Bits, echo_window_s),
+      Anlaufzeit (startup_grace_s), lokale Porttypen (Telnet, INTERN, TNC-Emus),
+      bekannte Geräte (known: call, path, until). Geteilte Ports (shared_ports)
+      und Mesh senken die Stärke. Fremde SSIDs nur mit foreign_ssid.
+      Konfig security.own_call_guard, measure ab Werk aus (GUI Reiter Regeln).
+      Ausgabe nur Log (eine INFO-Zeile je call|path, dann höchstens stündlich;
+      IPs über mask_host) und snapshot()['own_call']; CLI SEC OWNCALL.
+      Keine Meldungen, kein Popup (O2/O3, SKIZZE_CALL_MISSBRAUCH).
+
   sec.register_check(name, fnc)                          (Security Center C3)
       Einrichtungsprüfung: einmal je Stunde im Worker (die erste eine Minute
       nach dem Start) und auf Knopfdruck (admin.run_checks). Eigene Prüfungen:

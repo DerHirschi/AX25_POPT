@@ -145,6 +145,12 @@ class RulesTab(ttk.Frame):
         self._px_text.grid(row=1, column=0, sticky='ew', pady=(4, 0))
         self._px_text.bind('<FocusOut>', lambda _e: self._px_store())
         ttk.Label(px, text=tr('sec_proxies_hint'), wraplength=360, justify=tk.LEFT).grid(row=2, column=0, sticky='w')
+        # ---- own calls used by foreign stations (O1: measuring only, log and counters)
+        oc = ttk.LabelFrame(right, text=tr('sec_own_call'), padding=6)
+        oc.pack(fill=tk.X, pady=(10, 0))
+        self._oc_measure = tk.BooleanVar(self)
+        ttk.Checkbutton(oc, text=tr('sec_cfg_own_call_measure'), variable=self._oc_measure).pack(anchor='w')
+        ttk.Label(oc, text=tr('sec_own_call_hint'), wraplength=360, justify=tk.LEFT).pack(anchor='w')
         # ---- dangerous
         danger = danger_frame(right, tr('sec_danger'))
         danger.pack(fill=tk.X, pady=(10, 0))
@@ -176,6 +182,7 @@ class RulesTab(ttk.Frame):
                          (self._protect_private, 'protect_private'), (self._enabled, 'enabled'),
                          (self._tx_block, 'tx_block')):
             var.set(bool(cfg.get(key)))
+        self._oc_measure.set(bool((cfg.get('own_call_guard') or {}).get('measure')))
         self._show_rules()
         self._show_protect()
         self._wl_show()
@@ -368,6 +375,9 @@ class RulesTab(ttk.Frame):
                          (self._protect_private, 'protect_private'), (self._enabled, 'enabled'),
                          (self._tx_block, 'tx_block')):
             self._edit[key] = bool(var.get())
+        guard = dict(self._edit.get('own_call_guard') or {})
+        guard['measure'] = bool(self._oc_measure.get())
+        self._edit['own_call_guard'] = guard
         return self._wl_store() and self._px_store()
 
     def _save(self):
