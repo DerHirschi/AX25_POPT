@@ -184,7 +184,7 @@ def decide_rx(cfg: dict, call: str, size=None, other_calls=()):
     """
     (True, '') or (False, reason), or (None, '') for 'ask' when a front end can answer (ft_ask.available();
     deny list and size are checked before, a call of rx_allow_calls is accepted at once and never asked).
-    Without a front end 'ask' is rx_policy_headless.
+    Without a front end 'ask' is rx_policy_headless, also for a call of rx_allow_calls ('never' rejects it).
     call:        trusted call of the peer (peer_calls), '' = unknown
     size:        announced bytes, None if not known yet
     other_calls: further calls of the peer (checked against the deny list only)
@@ -202,11 +202,12 @@ def decide_rx(cfg: dict, call: str, size=None, other_calls=()):
             return False, REASON_SIZE
     policy = cfg.get('rx_policy', 'ask')
     if policy == 'ask':
-        if trusted and trusted in cfg.get('rx_allow_calls', []):
-            return True, ''             # known station: as before S6, no question (R22c MUSS-1)
         from ax25.ax25_ft import ft_ask
         if ft_ask.available():
+            if trusted and trusted in cfg.get('rx_allow_calls', []):
+                return True, ''         # known station: never asked (R22c MUSS-1)
             return None, ''
+        # nobody can ask: rx_policy_headless alone decides, 'never' rejects known calls too (R23c SOLL-1)
         policy = cfg.get('rx_policy_headless', 'known')
     return headless_decision(policy, trusted, cfg)
 

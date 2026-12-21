@@ -13,8 +13,9 @@ rx_policy_headless  policy when 'ask' cannot be asked or nobody answers in time:
 rx_ask_timeout_s    'ask': the operator has this long to answer (10..600 s), then rx_policy_headless decides
 history_max         transfers kept in the history (data/ft_history.json), 10..5000
 history_days        history entries older than this are dropped, 1..365
-rx_allow_calls      calls (without SSID) accepted by 'known' (and by 'ask' without a handler
-                    if rx_policy_headless is 'known'); at most MAX_CALLS. Checked against the L2
+rx_allow_calls      calls (without SSID) accepted by 'known'; 'ask' accepts them at once while a handler
+                    can ask (never asked), without one rx_policy_headless decides ('known'/'always'
+                    accept, 'never' rejects them too); at most MAX_CALLS. Checked against the L2
                     call of the connection; via a node the peer is 'unknown'. A convenience filter,
                     no authentication (AX.25 calls can be spoofed).
 rx_deny_calls       calls (without SSID) never accepted, before every policy (L2 call and the call

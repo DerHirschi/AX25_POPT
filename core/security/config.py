@@ -30,6 +30,7 @@ The config holds only settings; bans, history and statistics live in data/securi
 import copy
 import ipaddress
 
+from core.security.own_calls import getNew_own_call_guard_cfg, normalize_guard_cfg
 from core.security.rules import (RULE_DEFS, MODES, COUNT_RANGE, WINDOW_RANGE, PPS_RANGE, PPS_WINDOW_RANGE,
                                  MAX_RULE_SERVICES, SERVICE_NAME_LEN, default_rules_cfg, rule_keys)
 
@@ -72,6 +73,7 @@ def getNew_security_cfg() -> dict:
         'protect': [],
         'whitelist': {},
         'trusted_proxies': {},
+        'own_call_guard': getNew_own_call_guard_cfg(),
         'rules': default_rules_cfg(),
         'cli_rights': 0,        # migration step of the CLI right levels (cfg/popt_config.py)
     }
@@ -158,6 +160,7 @@ def normalize_security_cfg(cfg) -> dict:
         if nets:
             proxies[str(service)] = nets
     new['trusted_proxies'] = proxies
+    new['own_call_guard'] = normalize_guard_cfg(cfg.get('own_call_guard'))
     rules = new['rules']
     for rule_id, ent in (cfg.get('rules', {}) or {}).items():
         if rule_id not in RULE_DEFS or not isinstance(ent, dict):

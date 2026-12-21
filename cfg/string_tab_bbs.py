@@ -28,6 +28,8 @@ _DE_EN = {
     'userdb_bbs_pw_cut': ('Passwort auf {} Zeichen gekürzt.', 'Password cut to {} characters.'),
     'bbs_alter_pw_first_way': ('\r # Erstes Passwort nur über Telnet mit Passwort oder durch den Sysop.\r',
                                '\r # First password only over Telnet with password or by the sysop.\r'),
+    'bbs_alter_pw_locked': ('\r # Passwort ändern nur nach dem BBS-Login oder über Telnet mit Passwort.\r',
+                            '\r # Change the password only after the BBS login or over Telnet with password.\r'),
     'bbs_alter_pw_set': ('gesetzt', 'set'),
     'bbs_alter_pw_none': ('keins', 'none'),
     'bbs_alter_pw_deleted': ('\r # Passwort gelöscht, Login ohne Passwort.\r',
