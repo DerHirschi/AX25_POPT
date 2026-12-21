@@ -23,4 +23,5 @@ PORT_LIMITS = dict(
     parm_axip_fail=(0, 1000),
     parm_agw_port=(-1, 255),          # AGWPE (G4): -1 = TX on AGW port 0, RX from all; the port is one byte
     parm_agw_outstanding=(1, 64),     # AGWPE flow control: frames waiting at the server
+    parm_dev_backoff_max=(1, 3600),   # s, longest wait between two device restarts (X3b, AX25Port._backoff_max)
 )

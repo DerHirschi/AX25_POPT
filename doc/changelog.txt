@@ -851,6 +851,15 @@ Fixes:
   „Flusskontrolle (y)“, „Höchstens offen“, mit Erklärung als Tooltip, auch zu DAMA-Master und Flusskontrolle).
   „Höchstens offen“ ist nur mit Flusskontrolle bearbeitbar. Ab Werk ändert sich nichts. Die Werte stehen auch im
   Konfigurationsschema (Gruppe AGWPE), mit denselben Grenzen wie im Treiber.
+- Port-Einstellungen, Geräte-Werte jetzt einstellbar (jeweils mit Erklärung als Tooltip, ab Werk ändert sich
+  nichts):
+  - Typen KISS-TCP, KISS seriell, AGWPE-TCP, AX25-Kernel und Direwolf: „Gerät neu öffnen“ (parm_dev_reconnect)
+    und „Längste Pause (s)“ (parm_dev_backoff_max, 1-3600, Werte über 30 ändern nichts). Die Pause ist nur
+    bearbeitbar, wenn „Gerät neu öffnen“ an ist. Multi-Port-Slaves haben die Felder nicht, ihr Master öffnet neu.
+  - Typ KISS seriell: „Leitungen setzen“ (parm_serial_apply_lines) neben DTR/RTS/XON-XOFF.
+  - SMACK (parm_kiss_smack) bleibt im KISS-Fenster des Ports und hat dort jetzt einen Tooltip.
+  Alle vier Werte stehen auch im Konfigurationsschema (Gruppen Serielle Schnittstelle, KISS und neu Gerät).
+  Unveränderte Werte schreibt das Fenster nicht neu; ein Port wird ohne Änderung byte-gleich gespeichert.
 - Ports KISS-TCP, KISS seriell, AGWPE und AX25-Kernel: Fällt das Gerät aus (TNC/Soundmodem beendet die
   TCP-Verbindung, USB-Adapter gezogen, Schnittstelle weg), öffnet PoPT es selbst wieder. Wartezeit zwischen den
   Versuchen 1, 2, 5, 10, dann 30 s (parm_dev_backoff_max), ohne Begrenzung der Versuche. Abschalten:
