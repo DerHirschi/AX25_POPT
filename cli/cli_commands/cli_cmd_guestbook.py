@@ -115,11 +115,19 @@ class CliCmdGuestbook(CliModulBase):
         call = self._base_call()
         now = datetime.now().replace(microsecond=0)
         try:
-            if cfg['flood_interval_min'] and \
-                    db.gb_count(call, now - timedelta(minutes=cfg['flood_interval_min'])):
-                return self._flood_text(cfg)
-            if cfg['flood_per_day'] and db.gb_count(call, now - timedelta(days=1)) >= cfg['flood_per_day']:
-                return self._flood_text(cfg)
+            # gb_count is None when the database is off (DB>CLI-1): no entry then (fail closed)
+            if cfg['flood_interval_min']:
+                recent = db.gb_count(call, now - timedelta(minutes=cfg['flood_interval_min']))
+                if recent is None:
+                    return '\r # Not available\r'
+                if recent:
+                    return self._flood_text(cfg)
+            if cfg['flood_per_day']:
+                today = db.gb_count(call, now - timedelta(days=1))
+                if today is None:
+                    return '\r # Not available\r'
+                if today >= cfg['flood_per_day']:
+                    return self._flood_text(cfg)
             entry_id = db.gb_add(call, text, now, cfg['keep'])
         except Exception as ex:
             self._db_error('add', ex)

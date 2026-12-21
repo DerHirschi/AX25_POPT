@@ -193,6 +193,16 @@ class TestGuestbookFailClosed(GbCase):
         self.assertIn(b'Not available', self.run_line(c, sent, b'SHOUT hallo\r'))
         self.assertIn(b'Not available', self.run_line(c, sent, b'GUEST\r'))
 
+    def test_database_off(self):
+        # DB>CLI-1: with the database off gb_count/gb_add/gb_total give None, gb_list []
+        c, sent = self.session()
+        self.db.gb_count = MagicMock(return_value=None)
+        self.db.gb_add = MagicMock(return_value=None)
+        self.assertIn(b'Not available', self.run_line(c, sent, b'SHOUT hallo\r'))
+        self.db.gb_add.assert_not_called()
+        self.cfg = dict(CFG_ON, flood_interval_min=0, flood_per_day=0)
+        self.assertIn(b'Not available', self.run_line(c, sent, b'SHOUT hallo\r'))
+
     def test_database_error(self):
         c, sent = self.session()
         self.db.gb_add = MagicMock(side_effect=RuntimeError('locked'))
