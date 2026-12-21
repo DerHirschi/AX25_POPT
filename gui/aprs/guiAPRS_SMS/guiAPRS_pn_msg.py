@@ -7,7 +7,7 @@ from tkinter.scrolledtext import ScrolledText
 from gui.guiToplevelBase import theme_scrolled_text
 
 from ax25aprs.aprs_dec import is_cq_call
-from ax25aprs.aprs_msg_store import BULLETIN_FORMATS
+from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, msg_default_path
 from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -469,29 +469,21 @@ class APRS_msg_SYS_PN(tk.Toplevel):
     def _get_chat_address(self):
         from_call = str (self._antwort_pack.get('addresse', ''))
         to_call   = str (self._antwort_pack.get('from', ''))
-        path      = list(self._antwort_pack.get('path', []))
         port      = str (self._antwort_pack.get('port_id', ''))
-
-        for call in list(path):
-            if any((
-                    call.startswith('WIDE'),
-                    call.startswith('q'),
-                    call.startswith('TCPIP'),
-                   )):
-                path.remove(call)
+        # PRIO 32 Q3 (user decision): our default path of the port, not the reversed receive path
+        path      = msg_default_path(port)
 
         if from_call == to_call:
             self._msg_to_var.set(value=f"{self._getTabStr('to')}: -----   via: -----")
             self._chat_address = ('', [])
             return
         if from_call in POPT_CFG.get_stat_CFG_keys():
-            path.reverse()
+            pass
         elif to_call in POPT_CFG.get_stat_CFG_keys():
             tmp         = from_call
             from_call   = to_call
             to_call     = tmp
         else:
-            path.reverse()
             self._msg_to_var.set(value=f"{self._getTabStr('to')}: {to_call}   via: {' > '.join(path)}")
             self._port_var.set(value=f"Port: {port}")
             self._chat_address = (to_call, path)

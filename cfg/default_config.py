@@ -358,6 +358,13 @@ def getNew_APRS_ais_cfg():
         'aprs_msg_keep_days': 90,
         'aprs_msg_max': 5000,
         'aprs_bln_keep_days': 7,
+        # sending messages (PRIO 32 M2, user decisions Q2/Q3): retries after 30 s doubling up to 480 s,
+        # at most 6 tries; path of our messages and acks ('' = direct), per port {port_id: path} first
+        'aprs_msg_retry_first': 30,
+        'aprs_msg_retry_cap': 480,
+        'aprs_msg_retry_max': 6,
+        'aprs_msg_path': 'WIDE1-1,WIDE2-1',
+        'aprs_msg_port_paths': {},
 
     }
 

@@ -579,6 +579,15 @@ Fixes:
   und Bulletins 7 Tage nach dem letzten Empfang gelöscht (Einstellungen aprs_msg_keep_days, aprs_msg_max,
   aprs_bln_keep_days; 0 = ohne Grenze). Die Warteschlange der ausgehenden Nachrichten ist gegen gleichzeitige
   Änderungen aus mehreren Threads geschützt.
+- APRS-Nachrichten mit Bestätigung: Nach 3 Versuchen im Abstand von 60 s blieb eine unbestätigte Nachricht für
+  immer in der Warteschlange, und an dieselbe Station ging danach nichts mehr hinaus. Jetzt wird nach 30 s,
+  60 s, 120 s, 240 s und 480 s wiederholt (höchstens 6 Versuche); danach gilt die Nachricht als aufgegeben (im
+  Chat ❌) und die nächste Nachricht an die Station geht raus. Werte einstellbar (aprs_msg_retry_first,
+  aprs_msg_retry_cap, aprs_msg_retry_max).
+- APRS-Nachrichten: Bestätigungen (ack) und Nachrichten aus dem Nachrichtenfenster gehen jetzt über den eigenen
+  Standardpfad (WIDE1-1,WIDE2-1, einstellbar mit aprs_msg_path bzw. je Port mit aprs_msg_port_paths, leer =
+  direkt) statt über den umgedrehten Empfangspfad; eine feste Digi-Kette aus dem Empfang kam oft nicht an. Im
+  Dialog „Neue Nachricht“ gilt ein eingetippter Pfad weiter, ohne Eingabe der Standardpfad.
 - APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
   Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
   (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.

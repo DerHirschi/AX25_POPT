@@ -9,7 +9,8 @@ import aprslib
 from aprs_fakes import CfgStore, FakeHandler, aprs_cfg_patch, ax25_conf, digi_cfg, igate_cfg, make_aprs_main
 from ax25aprs.aprs_dec import extract_ack
 from ax25aprs.aprs_msg_store import (BLN_KEEP_DAYS_DEFAULT, MSG_KEEP_DAYS_DEFAULT, MSG_MAX_DEFAULT, bulletin_id,
-                                     prune, split_msg_no, store_limits, upsert_bulletin)
+                                     msg_default_path, parse_path, prune, retry_interval, retry_params,
+                                     split_msg_no, store_limits, upsert_bulletin)
 
 T0 = datetime(2026, 6, 1, 12, 0, 0)
 
@@ -66,10 +67,29 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(store_limits({'aprs_msg_keep_days': 'x', 'aprs_msg_max': -1, 'aprs_bln_keep_days': 0}),
                          (MSG_KEEP_DAYS_DEFAULT, 0, 0))
 
+    def test_retry_interval(self):
+        self.assertEqual([retry_interval(n) for n in range(1, 8)], [30, 60, 120, 240, 480, 480, 480])
+        self.assertEqual(retry_interval(10 ** 6), 480)
+        self.assertEqual(retry_params({'aprs_msg_retry_first': 0, 'aprs_msg_retry_cap': 5,
+                                       'aprs_msg_retry_max': 0}), (1, 5, 1))
+        self.assertEqual(retry_params({'aprs_msg_retry_first': 60, 'aprs_msg_retry_cap': 10}), (60, 60, 6))
+
+    def test_default_path(self):
+        self.assertEqual(msg_default_path(0, {}), ['WIDE1-1', 'WIDE2-1'])
+        self.assertEqual(msg_default_path('I-NET', {}), [])
+        cfg = {'aprs_msg_path': 'wide2-2', 'aprs_msg_port_paths': {1: '', '2': 'MD3DIG>WIDE1-1*'}}
+        self.assertEqual(msg_default_path(0, cfg), ['WIDE2-2'])
+        self.assertEqual(msg_default_path(1, cfg), [])
+        self.assertEqual(msg_default_path(2, cfg), ['MD3DIG', 'WIDE1-1'])
+        self.assertEqual(parse_path('WIDE1-1 qAR MD7IG,TCPIP*'), ['WIDE1-1'])
+        self.assertEqual(len(parse_path(','.join(['WIDE1-1'] * 20))), 8)
+
     def test_defaults_in_config(self):
         from cfg.default_config import getNew_APRS_ais_cfg
         cfg = getNew_APRS_ais_cfg()
         self.assertEqual(store_limits(cfg), (90, 5000, 7))
+        self.assertEqual(retry_params(cfg), (30, 480, 6))
+        self.assertEqual(msg_default_path(0, cfg), ['WIDE1-1', 'WIDE2-1'])
 
 
 class _GUI:
@@ -183,6 +203,65 @@ class TestReceive(unittest.TestCase):
         self.assertEqual([m['message_text'] for m in pool['message']], ['neu'])
         self.assertEqual(pool['bulletin'], [])
 
+    # review M1 S1: the runtime copy is taken under the pool lock and holds own dicts
+    def test_save_runtime_copies_dicts(self):
+        from ax25aprs.aprs_runtime import get_runtime
+        self.rx(':BLN1     :Netz')
+        self.rx(':MD9OWN   :hallo{3')
+        self.sms.save_runtime()
+        saved = get_runtime('aprs_msg_pool')
+        self.assertEqual(saved['bulletin'][0]['message_text'], 'Netz')
+        self.sms.aprs_msg_pool['bulletin'][0]['last_rx'] = 'x'
+        self.assertNotIn('last_rx', get_runtime('aprs_msg_pool')['bulletin'][0])
+
+    def test_save_runtime_while_rx_sets_keys(self):
+        for n in range(200):
+            self.rx(f':BLN{n % 10}     :b{n}', from_call=f'MD{n % 9}AAA')
+        errors, stop = [], threading.Event()
+
+        def touch():
+            n = 0
+            while not stop.is_set():
+                for pack in list(self.sms.aprs_msg_pool['bulletin']):
+                    with self.sms._pool_lock:
+                        pack[f'k{n % 50}'] = n
+                n += 1
+
+        worker = threading.Thread(target=touch)
+        worker.start()
+        try:
+            for _ in range(30):
+                self.sms.save_runtime()
+        except RuntimeError as ex:          # pragma: no cover
+            errors.append(ex)
+        finally:
+            stop.set()
+            worker.join(5)
+        self.assertEqual(errors, [])
+
+    # review M1 S2
+    def test_del_pn_msgs_of(self):
+        self.rx(':MD9OWN   :an mich')
+        self.rx(':MD2BBB   :andere', from_call='MD3CCC')
+        self.rx(':MD1AAA   :zurueck', from_call='MD9OWN')
+        self.sms.del_pn_msgs_of('MD1AAA')
+        self.assertEqual([m['message_text'] for m in self.pool('message')], ['andere'])
+
+    def test_cli_aclear_uses_core(self):
+        from types import SimpleNamespace
+        from cli.cli_commands.cli_cmd_aprsChat import CliCmdAprsChat
+        calls = []
+        ais = SimpleNamespace(aprs_sms=SimpleNamespace(del_pn_msgs_of=calls.append))
+        cli = SimpleNamespace(_popt_handler=SimpleNamespace(get_aprs_ais=lambda: ais), _to_call_str='MD1AAA-5',
+                              _getTabStr_CLI=lambda key: key)
+        self.assertIn('aprs_clear_done', CliCmdAprsChat.cmd_aprs_clear(cli))
+        self.assertEqual(calls, ['MD1AAA'])
+
+    # review M1 N2
+    def test_bulletin_text_keeps_brace_end(self):
+        self.rx(':BLN1     :Treffen {Ort')
+        self.assertEqual(self.pool('bulletin')[0]['message_text'], 'Treffen {Ort')
+
     # T1
     def test_spooler_buffer_is_a_copy(self):
         msg_no = self.send_with_ack()
@@ -232,7 +311,8 @@ class TestChatAckMark(unittest.TestCase):
         self.assertEqual(mark(msgNo='7', ack_state='rej'), '⛔')
         self.assertEqual(mark(msgNo='7', ack_state='ack'), '✔')
         self.assertEqual(mark(msgNo='5'), '⏳')
-        self.assertEqual(mark(msgNo='6'), '❌')
+        self.assertEqual(mark(msgNo='6'), '⏳')                     # M2: in the spooler = waiting
+        self.assertEqual(mark(msgNo='8', ack_state='timeout'), '❌')
         self.assertEqual(mark(), '')
 
 if __name__ == '__main__':
