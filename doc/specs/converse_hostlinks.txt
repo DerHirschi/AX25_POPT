@@ -55,7 +55,16 @@ Abweichungen stehen in Abschnitt 9.
                  Buchstabe); leer = Node-Rufzeichen klein ohne SSID
   host_ssid      SSID des Rufzeichens beim Wählen (0..15)
   host_links     bis zu 10 Partner, je:
-                   name     Hostname des Partners (1..15 Zeichen)
+                   name     Name des Eintrags (Schlüssel, 1..15 Zeichen;
+                            leer = Rufzeichen ohne SSID)
+                   host     Converse-Name, den der Partner in /..HOST
+                            nennt; leer = automatisch: beim ersten HOST
+                            übernommen und gespeichert, danach fest (wie
+                            TNN p->cname). Nennt er sich später anders:
+                            Abbruch 'wrong host: <name>', WARNING mit
+                            beiden Namen, im Tab Knopf 'Namen übernehmen'.
+                            Belegt ein anderer Link den Namen schon:
+                            'host in use: <name>'.
                    call     Rufzeichen des Partners
                    mode     'l2'     über AX.25 (port_id, via)
                             'l4'     über NET/ROM (L4-Verbindung)
@@ -74,6 +83,19 @@ Abweichungen stehen in Abschnitt 9.
   Bedienung: Reiter "Converse" der Einstellungen, oder am Node-Prompt
   CONV C / H / R / S (nur mit SYS-Login, Syntax wie TNN, siehe
   data/help/<lang>/conv.txt). Änderungen gelten sofort (reload_cfg).
+
+  Zustand und Log (nie still):
+    host_status()['state']  off | none | connecting | up | error, dazu
+                            up/active (verbunden/aktiv) und reason;
+                            Zeile "Zustand" im Tab, Quelle für das
+                            Systemschema.
+    Log beim Start und nach jedem Speichern (reload_cfg): eine INFO-Zeile
+    mit Hauptschalter, aktiven Partnern, Hostname und Node-Rufzeichen;
+    WARNING, wenn Partner aktiv sind und der Hauptschalter aus ist oder
+    das Node-Rufzeichen fehlt. Je Link: Anruf, "is up", Ende mit Grund;
+    gleiche Fehlerzeilen höchstens alle 10 min (_log_once).
+    Tab: aktiver Partner bei ausgeschaltetem Hauptschalter -> Hinweis,
+    "aus (Host-Links aus)" in der Liste und Rückfrage beim Speichern.
 
 
 3. Rahmen
@@ -104,10 +126,28 @@ Abweichungen stehen in Abschnitt 9.
   Annehmende Seite (B):
     - Wer am Node-Prompt CONV/CONVERS eingibt und ein eingetragener,
       eingeschalteter Partner ist (Rufzeichen ohne SSID), wird Host-Link
-      (accept_host_link); alle anderen sind Nutzer. Telnet-Gäste mit dem
+      (accept_host_link); alle anderen sind Nutzer. Das Rufzeichen allein
+      reicht nicht, der Weg muss passen (permlinks.route_ok):
+        AX.25:   nur auf dem eingetragenen Port des Partners ('l2',
+                 'accept'; 'l4' nur, wenn ein Port eingetragen ist);
+        NET/ROM: nur 'l4'/'accept', und der Ursprungsknoten der
+                 L4-Verbindung ist der Knoten des Partners.
+      Sonst Nutzer, mit Warnung im Log. Telnet-Gäste mit dem
       Rufzeichen eines Partners bleiben Nutzer. Gesperrte Stationen (L12)
       kommen weder als Nutzer noch als Link hinein.
     - Wartet host_timeout Sekunden auf HOST, sonst Trennung.
+  TNN als Partner (geprüft gegen TEST01, 21.12.): TNN nimmt ebenfalls
+  nur eingetragene Partner als Host an. Fehlt PoPT in seiner Liste, wird
+  'convers' zum normalen Nutzer, und TNN übergeht HOST ohne Antwort; PoPT
+  trennt nach host_timeout ('timeout') und schreibt einen Hinweis ins Log.
+  Eintrag bei TNN im Converse als Sysop: /l <hostname> <port> [via]. Der
+  Hostname ist bei TNN zugleich das Rufzeichen, das TNN anruft; daher
+  passt bei PoPT hostname '' (= Node-Rufzeichen ohne SSID). Umgekehrt muss
+  sein Converse-Name bei PoPT der Converse-Hostname des TNN sein (Kopf-
+  zeile "conversd @ <name>"); leer lassen, dann übernimmt PoPT ihn.
+  Hostnamen von 1..15 Zeichen werden angenommen (TNN host_ok will 4,
+  TNNs CONV H erlaubt aber 1..9); der eigene Hostname bleibt 4..9, damit
+  TNN-Partner unsere Nutzer annehmen.
   Ablauf: A sendet HOST -> B antwortet HOST + Bestandsliste -> A sendet
   seine Bestandsliste. Eine zweite Verbindung desselben Partners löst
   die alte ab ('link reorg').

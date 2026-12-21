@@ -123,9 +123,11 @@ class L4StartHint(unittest.TestCase):
             'MD6BOX': {'dest_call': 'MD6BOX', 'fwd_in_l4': True},        # already allowed
         }}
         self.stored = []
+        self.saves = []
         for p in (patch('bbs.bbs_main.POPT_CFG.get_BBS_cfg', side_effect=lambda: __import__('copy').deepcopy(
                             self.stored[-1] if self.stored else self.cfg)),
-                  patch('bbs.bbs_main.POPT_CFG.set_BBS_cfg', side_effect=self.stored.append)):
+                  patch('bbs.bbs_main.POPT_CFG.set_BBS_cfg', side_effect=self.stored.append),
+                  patch('bbs.bbs_main.POPT_CFG.request_save', side_effect=lambda: self.saves.append(1))):
             p.start()
             self.addCleanup(p.stop)
         logging.getLogger('PoPT').disabled = True
@@ -146,6 +148,7 @@ class L4StartHint(unittest.TestCase):
         self.assertIn('Forward auch über NET/ROM-L4 annehmen', msg)
         self.assertTrue(self.stored[-1]['fwd_bbs_cfg']['MD2BBS']['l4_hint_sent'])
         self.assertTrue(self.bbs._fwd_cfg['MD2BBS']['l4_hint_sent'])
+        self.assertEqual(self.saves, [1])                               # written now, not at exit
         self.assertEqual(self.bbs._l4_hint_check(), [])                 # flag kept: no second PN
         self.assertEqual(self.bbs.send_sysop_msg.call_count, 1)
 

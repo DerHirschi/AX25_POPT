@@ -111,6 +111,30 @@ class TestPlain(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+class TestRunState(unittest.TestCase):
+    """ KOORDINATION>WEB-7: what the server really does, sys greyed out, plain warning on save. """
+    def test_run_state(self):
+        self.assertEqual(wm.run_state({'running': True, 'address': ['127.0.0.1', 10081]}, True),
+                         ('up', 'web_run_on', '127.0.0.1:10081'))
+        self.assertEqual(wm.run_state({'running': True, 'address': ['::1', 10081]}, True)[2], '[::1]:10081')
+        self.assertEqual(wm.run_state({'running': False, 'problem': 'bind: in use'}, True),
+                         ('down', 'web_run_problem', 'bind: in use'))
+        self.assertIsNone(wm.run_state({'running': False, 'problem': 'off'}, False))
+        self.assertEqual(wm.run_state(None, True), ('wait', 'web_run_noservice', ''))
+        self.assertIsNone(wm.run_state(None, False))
+
+    def test_sys_not_available_yet(self):
+        self.assertFalse(wm.sys_available())
+
+    def test_plain_on_net(self):
+        cfg = getNew_web_cfg()
+        self.assertEqual(wm.plain_on_net(cfg), [])
+        cfg['bbs'].update(enabled=True, host='0.0.0.0', allow_plain=True)
+        self.assertEqual(wm.plain_on_net(cfg), ['bbs'])
+        cfg['bbs'].update(tls_cert='/x/c.pem', tls_key='/x/k.pem')
+        self.assertEqual(wm.plain_on_net(cfg), [])                    # TLS: not plain
+
+
 class TestTab(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
@@ -185,6 +209,37 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.tab._vars['bbs']['host'].set('0.0.0.0')
         self.assertIn('TLS', self.tab._start_labels['bbs'].cget('text'))
         self.assertIn('✕', self.tab._start_labels['bbs'].cget('text'))
+
+    def test_sys_switch_greyed_out_with_note(self):
+        widget = self.tab._widgets['sys']['enabled']
+        self.assertTrue(widget.instate(['disabled']))
+        self.assertIn('W4', self.tab._start_labels['sys'].cget('text'))
+        self.tab._vars['sys']['host'].set('0.0.0.0')                  # typing keeps the note
+        self.assertIn('W4', self.tab._start_labels['sys'].cget('text'))
+
+    def test_save_applies_and_shows_state(self):
+        self.tab._vars['bbs']['enabled'].set(True)
+        with patch('web.service.apply_web', return_value={'bbs': {'running': True, 'address': ['127.0.0.1', 10093]},
+                                                          'sys': {'running': False, 'problem': 'off'}}) as apply:
+            self.assertTrue(self.tab.save_config())
+        apply.assert_called_once()
+        self.assertIn('127.0.0.1:10093', self.tab._run_labels['bbs'].cget('text'))
+        self.assertEqual(self.tab._run_labels['sys'].cget('text'), '')
+
+    def test_save_without_running_web_says_so(self):
+        self.tab._vars['bbs']['enabled'].set(True)
+        self.assertTrue(self.tab.save_config())                     # no web service in the tests
+        self.assertTrue(self.tab._run_labels['bbs'].cget('text'))
+
+    def test_plain_in_network_warns_on_save_once(self):
+        for key, value in (('enabled', True), ('host', '0.0.0.0'), ('allow_plain', True)):
+            self.tab._vars['bbs'][key].set(value)
+        with patch('gui.settings.guiWebSettings.messagebox.showwarning') as warn:
+            self.assertTrue(self.tab.save_config())
+            warn.assert_called_once()
+            self.tab._vars['bbs']['max_conn'].set('20')            # other change: no second warning
+            self.tab.save_config()
+            warn.assert_called_once()
 
 
 if __name__ == '__main__':

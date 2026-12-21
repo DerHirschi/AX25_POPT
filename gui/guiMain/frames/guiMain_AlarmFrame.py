@@ -4,7 +4,7 @@ import tkinter as tk
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
 from fnc.str_fnc import get_strTab
-from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, service_states, security_level
+from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, service_states, security_level, web_problems
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
@@ -250,6 +250,7 @@ class AlarmIconFrame(tk.Frame):
             self._tips[name] = Tooltip(icon_tab[name].icon, self._tr(SERVICE_TIPS[name]))
         self._service_state = {}
         self._sec_level = None          # (level, open notices) last shown
+        self._web_problems = {}         # web areas on but not running -> reason (tooltip)
 
         ##############################
         # States
@@ -287,11 +288,22 @@ class AlarmIconFrame(tk.Frame):
                 self._service_state[name] = active
                 self._status_frame.set_icon_state(name, active)
         self._service_state['security'] = states['security']
+        self._show_web_problems(web_problems())
         try:
             level = security_level(self._popt_handler)
         except Exception:
             level = ('off', 0)
         self.show_security_level(*level)
+
+    def _show_web_problems(self, problems: dict):
+        """ KOORDINATION>WEB-7: why a switched-on web area does not run, in the icon's tooltip. """
+        if self._web_problems == problems:
+            return
+        self._web_problems = problems
+        tip = self._tr(SERVICE_TIPS['web'])
+        for area in sorted(problems):
+            tip += '\n' + self._tr('svc_icon_web_problem').format(area, problems[area])
+        self._tips['web'].set_text(tip)
 
     def show_security_level(self, level: str, notices: int):
         """ SECURITY>GUI-8: grey off, green ok, orange warn (open notices), red blinking alarm. Tk calls only

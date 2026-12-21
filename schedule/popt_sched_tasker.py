@@ -20,6 +20,10 @@ class PoPTSchedule_Tasker:
             TASK_TYP_MAIL:          self._start_SchedMail_Task,
             TASK_TYP_APRS_BEACON:   self._start_aprs_BeaconTask,
         }
+        # S-01: the queue is changed from other threads (settings in the GUI, PRP admin, wizard,
+        # APRS reinit) while the core tasker runs it. Every change and every read goes through
+        # this lock; the tasks themselves run on a copy, outside the lock.
+        self._q_lock            = threading.RLock()
         self._scheduled_tasks_q = []
         self.auto_connections   = {}      # [AutoConnTask()]
         self._task_timer_1sec   = time.time() + 1
@@ -42,8 +46,12 @@ class PoPTSchedule_Tasker:
     #################################
     # scheduled Tasks
     #
+    def _tasks_snapshot(self):
+        with self._q_lock:
+            return list(self._scheduled_tasks_q)
+
     def _scheduler_task(self):
-        for task in self._scheduled_tasks_q:
+        for task in self._tasks_snapshot():
             task_fnc = self._scheduled_tasks.get(task[1].get('task_typ', ''), None)
             if callable(task_fnc):
                 task_fnc(task[1], task[0])
@@ -93,9 +101,8 @@ class PoPTSchedule_Tasker:
     ####################################
     # Beacon Tasker
     def reinit_beacon_tasks(self):
-        self.del_scheduler_Task_by_Typ(TASK_TYP_BEACON)
-        self._init_beacon_tasks()
-                
+        self._replace_tasks_by_typ(TASK_TYP_BEACON, self._init_beacon_tasks)
+
     def _init_beacon_tasks(self):
         beacons_cfg = POPT_CFG.get_Beacon_tasks()
         for beacon in beacons_cfg:
@@ -122,8 +129,7 @@ class PoPTSchedule_Tasker:
     ####################################
     # APRS Beacon Tasker
     def reinit_aprs_beacon_tasks(self):
-        self.del_scheduler_Task_by_Typ(TASK_TYP_APRS_BEACON)
-        self._init_aprs_beacon_tasks()
+        self._replace_tasks_by_typ(TASK_TYP_APRS_BEACON, self._init_aprs_beacon_tasks)
 
     def _init_aprs_beacon_tasks(self):
         beacons_cfgs: dict = POPT_CFG.get_APRS_beacon_cfg()
@@ -151,8 +157,7 @@ class PoPTSchedule_Tasker:
     ####################################
     # BBS/PMS Scheduled-Mail Tasker
     def reinit_SchedMail_tasks(self):
-        self.del_scheduler_Task_by_Typ(TASK_TYP_MAIL)
-        self.init_SchedMail_tasks()
+        self._replace_tasks_by_typ(TASK_TYP_MAIL, self.init_SchedMail_tasks)
 
     def init_SchedMail_tasks(self):
         autoMail_tasks: list = POPT_CFG.get_BBS_AutoMail_cfg()
@@ -199,9 +204,17 @@ class PoPTSchedule_Tasker:
 
         """
         poptSched = PoPTSchedule(sched_cfg)
-        self._scheduled_tasks_q.append(
-            (poptSched, conf)
-        )
+        with self._q_lock:
+            self._scheduled_tasks_q.append(
+                (poptSched, conf)
+            )
+
+    def _replace_tasks_by_typ(self, typ: str, init_fnc):
+        """ reinit of one type as one step under the lock: the core tasker never sees the type
+        half deleted or half built (S-01) """
+        with self._q_lock:
+            self.del_scheduler_Task_by_Typ(typ)
+            init_fnc()
 
     def del_scheduler_Task(self, conf):
         """
@@ -216,17 +229,18 @@ class PoPTSchedule_Tasker:
 
         """
 
-        for task in list(self._scheduled_tasks_q):
-            if task[1] == conf:
-                self._scheduled_tasks_q.remove(task)
-                return
+        with self._q_lock:
+            for task in list(self._scheduled_tasks_q):
+                if task[1] == conf:
+                    self._scheduled_tasks_q.remove(task)
+                    return
     
     def del_scheduler_Task_by_Typ(self, typ: str):
         if not typ:
             return
-        for task in list(self._scheduled_tasks_q):
-            if task[1]['task_typ'] == typ:
-                self._scheduled_tasks_q.remove(task)
+        with self._q_lock:
+            self._scheduled_tasks_q = [task for task in self._scheduled_tasks_q
+                                       if task[1].get('task_typ', '') != typ]
 
     def start_scheduler_Task_manual(self, conf):
         """
@@ -241,9 +255,15 @@ class PoPTSchedule_Tasker:
 
         """
 
-        for task in list(self._scheduled_tasks_q):
+        for task in self._tasks_snapshot():
             if task[1] == conf:
                 if hasattr(task[0], 'manual_trigger'):
                     task[0].manual_trigger()
-                return self._start_AutoConnTask(task[1])
+                # S-04: start the task of its own type (before: always AutoConnect)
+                typ = task[1].get('task_typ', '')
+                task_fnc = self._scheduled_tasks.get(typ, None)
+                if not callable(task_fnc):
+                    logger.error(f"Sched-Tasker: manual start, unknown task type {typ!r}")
+                    return None
+                return task_fnc(task[1])
         return None
