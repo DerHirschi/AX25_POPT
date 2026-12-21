@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | compatibility notes (foreign protocols) – draft, content DEV-NetRom (NETROM>DOKU-15), text DEV-Doku; PID 0x08 section from the code (DEV-Doku) |
+| Status | compatibility notes (foreign protocols) – draft, content DEV-NetRom (NETROM>DOKU-15), text DEV-Doku; PID 0x08 section from the code (code DEV-AX25, text DEV-Doku); reviewed by DEV-NetRom (NETROM>DOKU-16) |
 | Version | wire format as spoken by TheNetNode-CB 1.79cb53 – document 2026-12-21 (based on VER 2.127.43, round 27) |
 | Owner | DEV-NetRom |
 | Code | `ax25/ax25_netrom/netrom_l3.py` (`NetRomL3`), `ax25/ax25_netrom/codec.py`, `ax25/ax25_netrom/l4.py` (`NetRomL4`), `ax25/ax25_netrom/l4_session.py`, `ax25/ax25_netrom/nrr.py` (`NetRomNRR`), `ax25/ax25_flexnet/flexnet_l3.py`, `core/routing/routing_db.py`, `core/routing/engine.py`, `core/routing/route_check.py`, `core/routing/ip/`, `ax25/ax25_l3/ax25Pid8.py` |
@@ -149,7 +149,7 @@ sent.
 | System | Status |
 |---|---|
 | TNN 1.79cb53 (N+, I) | measured in a test network; compatible, visible differences as in `netrom_popt_deviations.md` §8 |
-| BPQ32 (classic NET/ROM, INP3) | not tested; built from the source. Filtered destinations only expire there by ageing |
+| BPQ32 | not tested; built from the source. Over classic NET/ROM (NODES) a filtered destination only expires by ageing; over INP3 it is withdrawn as with TNN (not measured). BPQ uses INP3 routes only when no NODES route works, unless configured otherwise |
 | XRouter (INP3) | not tested; built from the source |
 | FlexNet | not tested |
 | Classic NET/ROM (N-) | not tested; built from the source |

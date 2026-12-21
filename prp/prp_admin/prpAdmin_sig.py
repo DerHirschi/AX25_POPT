@@ -18,8 +18,11 @@ Server die Signatur; ältere Clients arbeiten unsigniert weiter wie bisher.
 """
 import hashlib
 import hmac
+import logging
 import threading
 
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import PRP_ADMIN_LOG
 from fnc.str_fnc import version_tuple
 from prp.prp_const import PRP_VER_ADM_SIG
 
@@ -47,7 +50,11 @@ def remote_supports_sig(remote_identy) -> bool:
         return False
     try:
         return version_tuple(str(remote_identy.version)) >= version_tuple(PRP_VER_ADM_SIG)
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError) as e:
+        # SECURITY>PRP-13 (2): no signature asked for - visible in the log (L16 fixes it after the first signed
+        # request; the version comes from the handshake)
+        log_throttled(PRP_ADMIN_LOG, logging.WARNING, ('prp_sig_version', type(e).__name__),
+                      f"PRP Admin: remote version not readable ({type(e).__name__}), no signature required")
         return False
 
 

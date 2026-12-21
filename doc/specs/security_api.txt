@@ -218,6 +218,18 @@ Grundregeln
       einmal warnen, weiterzählen.
       Keine Meldungen, kein Popup (O2/O3, SKIZZE_CALL_MISSBRAUCH).
 
+  sec.register_lock_provider(service, rows_fnc, unlock_fnc)   (R28, BBS-Call-Sperre)
+  sec.unregister_lock_provider(service)
+      Login-Sperre eines anderen Bereichs (z. B. 'bbs_call') im Kasten
+      'Wartezeiten nach Fehlversuchen' (GUI, SEC WAITS). rows_fnc() ->
+      [{'call', 'fails', 'left'}], unlock_fnc(call) -> bool. Beide werden
+      ausserhalb der Security-Locks aufgerufen und muessen schnell sein.
+      admin.login_unlock(service, call) ruft fuer diesen Dienst unlock_fnc auf.
+      Fail-closed: wirft rows_fnc, fehlen nur dessen Zeilen (gedrosselte
+      ERROR-Zeile); wirft unlock_fnc oder liefert es nicht True, gilt nichts
+      als freigegeben (kein Audit, keine Erfolgsmeldung). Nur lokal (GUI,
+      SEC-CLI nach SYS), kein Fernweg. NullSecurity: no-op.
+
   sec.register_check(name, fnc)                          (Security Center C3)
       Einrichtungsprüfung: einmal je Stunde im Worker (die erste eine Minute
       nach dem Start) und auf Knopfdruck (admin.run_checks). Eigene Prüfungen:

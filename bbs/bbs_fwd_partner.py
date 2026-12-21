@@ -157,8 +157,12 @@ def conn_way(conn) -> str:
     try:
         if callable(check) and check() is True:
             return WAY_LOCAL
-    except Exception:
-        pass
+    except Exception as ex:
+        # fail closed (B-0318): unknown whether a local link -> treat it as one, it is no forward partner
+        from cfg.log_helpers import log_throttled
+        log_throttled(logging.getLogger('PoPT'), logging.ERROR, ('bbs_conn_way', type(ex).__name__),
+                      f'BBS: local link check failed ({type(ex).__name__}), connection taken as local link')
+        return WAY_LOCAL
     # NET/ROM L4: not only by the circuit (it can still be missing while the session is built)
     if getattr(conn, 'circuit', None) is not None or _is_l4_session(conn):
         return WAY_L4

@@ -378,6 +378,7 @@ while not run.is_preview():
 for key in state.get('_ticks', []):
     run.set_sends(key, True)
 print('finish', run.finish(), [r.text_key for r in run.results])
+POPT_CFG.close_saves()      # as PoPT at shutdown: the wizard saves in the background (R28 S1)
 """
 
 REAL_READ = r"""

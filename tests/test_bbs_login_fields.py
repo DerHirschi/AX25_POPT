@@ -100,8 +100,8 @@ class TestGuiSaveBbsPw(unittest.TestCase):
         mod.UserDB._update_bbs_pw_state(win)
         win._bbs_pw_clear = True
         mod.UserDB._update_bbs_pw_state(win)
-        self.assertEqual(shown, ['userdb_bbs_pw_state_set', 'userdb_bbs_pw_state_unset',
-                                 'userdb_bbs_pw_state_clear'])
+        self.assertEqual(shown, ['userdb_pw_state_set', 'userdb_pw_state_unset',
+                                 'userdb_pw_state_clear'])
 
 
 if __name__ == '__main__':

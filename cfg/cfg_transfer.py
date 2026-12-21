@@ -572,6 +572,31 @@ def _weaker_modes(key, old, new, rules_path, order, normalizer, weaker):
                 weaker.append(f'{path}: {before} -> {after}')
 
 
+def _merge_mcast_members(old, new):
+    """ MCast import in MERGE mode (decision DEV-Koordination R28, MULTICAST>CONFIG-8 b): the channel members
+    are combined, never dropped. A member is in one channel only (B17): a call that is in a local channel
+    stays there; calls of the file that are in no local channel are added to their channel of the file.
+    REPLACE takes the members of the file. """
+    old_ch = old.get('mcast_ch_conf') if isinstance(old, dict) else None
+    new_ch = new.get('mcast_ch_conf') if isinstance(new, dict) else None
+    if not isinstance(old_ch, dict) or not isinstance(new_ch, dict):
+        return
+    local = set()
+    for conf in old_ch.values():
+        if isinstance(conf, dict) and isinstance(conf.get('ch_members'), (list, tuple)):
+            local.update(conf['ch_members'])
+    for ch_id, conf in new_ch.items():
+        if not isinstance(conf, dict):
+            continue
+        before = old_ch.get(ch_id)
+        members = list(before.get('ch_members') or []) if isinstance(before, dict) else []
+        for call in conf.get('ch_members') or []:
+            if call not in local and call not in members:
+                members.append(call)
+                local.add(call)         # a file with a call in two channels: only the first one (B17)
+        conf['ch_members'] = members
+
+
 def _keep_local_keys(old, new, names):
     """ new with the keys in names (at any depth) set back to their value in old """
     if not isinstance(new, dict):
@@ -946,6 +971,8 @@ def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=Non
             new[key] = copy.deepcopy(imported)
     if name == 'web':
         _keep_local_allow_plain(old['web'], new['web'])
+    if name == 'mcast' and mode == MODE_MERGE:
+        _merge_mcast_members(old.get('mcast_cfg'), new.get('mcast_cfg'))
     for key, names in IMPORT_LOCAL_KEYS.items():
         if key in new and key in payload:
             _keep_local_keys(old.get(key), new[key], names)

@@ -44,6 +44,7 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         self._pers_store = {}   # name -> personal text (runtime only; UserDB field later, DEV-UserDB)
         self._out       = []    # (user or HostLink, str) collected under the lock
         self._closing   = []    # (closer, reason) of links the engine dropped, called after output
+        self._local_actor = False   # True while a local_only user acts: no host link output
         self._links     = {}    # link_id -> HostLink
         self._remote    = {}    # (link_id, name, host) -> RemoteUser
         self._dests     = {}    # host name -> Destination
@@ -66,8 +67,10 @@ class ConverseEngine(ConverseCommands, ConverseHost):
     ##########################################################
     # Frontend API
     def login(self, handle, call: str, sink, encoding: str = 'UTF-8', channel: int = 0,
-              sysop: bool = False, host: str = '') -> bool:
-        """ Logs a user in (TNN name_command). False: refused (closed engine, double login) """
+              sysop: bool = False, host: str = '', tag: str = '', local_only: bool = False) -> bool:
+        """ Logs a user in (TNN name_command). False: refused (closed engine, double login).
+        tag: shown in /who on this host ('web'); local_only: the user stays on this host, nothing
+        of him goes to the host links (web users, PRIO 42) """
         name = self.name_of(call)
         user = None
         with self._lock:
@@ -90,6 +93,8 @@ class ConverseEngine(ConverseCommands, ConverseHost):
                                                 f'*** call {name} is logged in at the host {remote.host}!\r')
             else:
                 user = LocalUser(handle, name, str(call), self.hostname, sink, encoding, sysop, self._clock())
+                user.tag = str(tag or '')[:8]
+                user.local_only = bool(local_only)
                 user.pers = self._pers_store.get(name, '')
                 for other in self._users.values():
                     if other.nick and other.nick.lower() == name:
@@ -98,7 +103,7 @@ class ConverseEngine(ConverseCommands, ConverseHost):
                         self._emit(other, f"*** Nickname removed, {name} has logged in.\r")
                 self._users[handle] = user
                 self.stats['logins'] += 1
-                self._login(user, channel)
+                self._as_actor(user, self._login, user, channel)
         self._flush()
         if user is None:
             logger.info(f"Converse: login of {call} refused, already logged in")
@@ -112,8 +117,16 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             user = self._users.get(handle)
             if user is None:
                 return
-            self._logout(user, reason)
+            self._as_actor(user, self._logout, user, reason)
         self._flush()
+
+    def _as_actor(self, user, fnc, *args):
+        """ Runs fnc for an action of user; a local_only user sends nothing to the host links """
+        old, self._local_actor = self._local_actor, bool(getattr(user, 'local_only', False))
+        try:
+            return fnc(*args)
+        finally:
+            self._local_actor = old
 
     def on_line(self, handle, line: bytes) -> bool:
         """ One complete input line (without CR). False: the user has left (quit/bye) """
@@ -126,10 +139,7 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             user.last_input = self._clock()
             user.lines_rx  += 1
             try:
-                if text.startswith('/'):
-                    self._command(user, text[1:])
-                elif text:
-                    self._text(user, text)
+                self._as_actor(user, self._input, user, text)
             except Exception as ex:
                 # A broken command must not take the port thread down
                 logger.error(f"Converse: error in input of {user.call}: {ex}", exc_info=True)
@@ -137,6 +147,12 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             alive = handle in self._users
         self._flush()
         return alive
+
+    def _input(self, user, text: str):
+        if text.startswith('/'):
+            self._command(user, text[1:])
+        elif text:
+            self._text(user, text)
 
     def system_message(self, text: str, channel: int = None, exclude=None):
         """ conversd notice to all users (or one channel), e.g. from the sysop """
@@ -200,6 +216,21 @@ class ConverseEngine(ConverseCommands, ConverseHost):
     def channel_numbers(self) -> list:
         with self._lock:
             return sorted(self._channels)
+
+    def channel_rows(self, handle=None) -> list:
+        """ Read only (web side panel, PRIO 42): [{'channel', 'topic', 'flags', 'users'}], users local
+        and remote. Secret and invisible channels only for their members (handle), no user texts """
+        with self._lock:
+            viewer = self._users.get(handle) if handle is not None else None
+            rows = []
+            for number in sorted(self._channels):
+                ch = self._channels[number]
+                member = viewer is not None and number in viewer.channels
+                if ('s' in ch.flags or 'i' in ch.flags) and not member:
+                    continue
+                rows.append({'channel': number, 'topic': ch.topic, 'flags': texts.flags_str(ch.flags),
+                             'users': self.count_users(number)})
+            return rows
 
     def channel_members(self, number: int) -> dict:
         """ handle -> LocalUser of one channel """
@@ -478,11 +509,19 @@ class ConverseEngine(ConverseCommands, ConverseHost):
                 self._emit(p, texts.formline(f"<{addchan}{sender.display_name()}>:", text, p.width))
             p.lines_tx += 1
 
+    def _local_only_note(self, target) -> str:
+        return (f"{self._ts()}{target.display_name()}@{target.host} is not reachable from here "
+                f"(local only).\r")
+
     def _send_to_user(self, sender, target, text: str):
         """ TNN send_msg_to_user. sender may be a SenderView (from a link), target a RemoteUser """
         self.stats['privmsgs'] += 1
         src_link = getattr(sender, 'link', None)
         if isinstance(target, RemoteUser):
+            if getattr(sender, 'local_only', False):
+                # web user that stays on this host (PRIO 42): say so instead of dropping silently
+                self._emit(sender, self._local_only_note(target))
+                return
             self._links_umsg(sender.display_name(), target, text, src_link)
             return
         if sender.name in target.filter:

@@ -61,7 +61,8 @@ class TestDbSettings(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual((got['database'], got['host'], got['port'], got['user']),
                          ('popt_test', '192.0.2.10', 10093, 'md1abc'))
         self.assertEqual(got['password'], SECRET)
-        self.assertTrue(got['raise_on_warnings'])
+        self.assertIs(got['raise_on_warnings'], False)              # warnings are logged, not raised (KOORDINATION 21.12.)
+        self.assertIs(got['get_warnings'], True)
         self.assertNotIn(SECRET, log)                               # never logged
 
     def test_sqlite_from_config_keeps_the_file(self):

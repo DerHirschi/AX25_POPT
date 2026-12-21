@@ -1,6 +1,6 @@
 """
 Wizard W15 'set up converse' (DEV-Wizard, agreed with DEV-Converse: CONVERSE>PLAN-WIZARD-1): flood
-protection, host name, one host link partner (L2 with port and digipeaters, NET/ROM, accept), radio rule
+protection, host name, own converse call (station type CONV and its ports), one host link partner (L2 with port and digipeaters, NET/ROM, accept), radio rule
 (partner and master switch only on with the preview tick), read-modify-write of the converse settings,
 the running converse reloads, real POPT_CFG in a temp dir. Example values: calls MD<n>xxx.
 """
@@ -20,6 +20,8 @@ PORTS = {
     1: {'parm_PortName': 'AXIP', 'parm_PortTyp': 'AXIP'},
     2: {'parm_PortName': 'Telnet', 'parm_PortTyp': 'TELNET'},
 }
+STATIONS = {'MD1ABC': {'stat_parm_Call': 'MD1ABC', 'stat_parm_cli': 'USER'},
+            'MD1ABC-5': {'stat_parm_Call': 'MD1ABC-5', 'stat_parm_cli': 'NODE'}}
 
 
 def _conv(**kw):
@@ -31,9 +33,30 @@ def _conv(**kw):
 
 class _FakeCfg:
 
-    def __init__(self, conv=None):
+    def __init__(self, conv=None, stations=None):
         self.conv = _conv() if conv is None else conv
+        self.stations = copy.deepcopy(STATIONS if stations is None else stations)
+        self.ports = copy.deepcopy(PORTS)
         self.log = []
+
+    def get_stat_CFGs(self):
+        return copy.deepcopy(self.stations)
+
+    def set_stat_CFG_fm_conf(self, conf):
+        self.log.append('station')
+        self.stations[conf['stat_parm_Call']] = dict(conf)
+        return True
+
+    def get_port_CFGs(self):
+        return copy.deepcopy(self.ports)
+
+    def set_port_CFG_fm_id(self, pid, cfg):
+        self.log.append(f'port{pid}')
+        self.ports[pid] = dict(cfg)
+        return True
+
+    def save_PORT_CFG_to_file(self):
+        self.log.append('save_ports')
 
     def get_converse_cfg(self):
         return copy.deepcopy(self.conv)
@@ -58,8 +81,9 @@ class _FakeConv:
         self.cfg.log.append('reload')
 
 
-def _build(conv=None, l4=False, settings_open=None):
-    return converse_wizard.build(_conv() if conv is None else conv, PORTS, 'MD2NOD-3', lambda: l4, settings_open)
+def _build(conv=None, l4=False, settings_open=None, stations=None, ports=None):
+    return converse_wizard.build(_conv() if conv is None else conv, PORTS if ports is None else ports, 'MD2NOD-3',
+                                 lambda: l4, settings_open, stations=STATIONS if stations is None else stations)
 
 
 def _walk(state=None, **kw):
@@ -80,14 +104,15 @@ class TestSteps(unittest.TestCase):
 
     def test_walk_local_only(self):
         run = _walk()
-        self.assertEqual([s.id for s in run.visible_steps()], ['local', 'host', 'links', '_preview', '_done'])
+        self.assertEqual([s.id for s in run.visible_steps()], ['local', 'host', 'conv', 'links', '_preview', '_done'])
+        self.assertEqual(run.get('conv'), 'none')
         self.assertEqual((run.get('flood'), run.get('hostname'), run.get('links')), ('std', '', 'no'))
         self.assertEqual(run.sends_fields(), [])              # nothing dials out without a partner
 
     def test_walk_with_partner(self):
         run = _walk(LINK)
         self.assertEqual([s.id for s in run.visible_steps()],
-                         ['local', 'host', 'links', 'partner', 'way', 'name', '_preview', '_done'])
+                         ['local', 'host', 'conv', 'links', 'partner', 'way', 'name', '_preview', '_done'])
         self.assertEqual((run.get('mode'), run.get('port_id')), ('l2', 0))
         self.assertFalse(run.get('enable_links'))
         self.assertEqual([f.key for f in run.sends_fields()], ['enable_links'])
@@ -116,7 +141,7 @@ class TestSteps(unittest.TestCase):
         conv = _conv(host_links=[{'name': 'md3cnv', 'call': 'MD3CNV', 'mode': 'accept', 'port_id': -1, 'via': [],
                                   'enabled': True, 'host': ''}])
         run = WizardRun(_build(conv=conv), state={'links': 'yes', 'partner_call': 'MD3CNV-5'})
-        for _ in range(3):
+        for _ in range(4):
             run.next()
         self.assertEqual(run.current_step().id, 'partner')
         self.assertFalse(run.next())
@@ -137,7 +162,7 @@ class TestSteps(unittest.TestCase):
         links = [{'name': f'md{i}abc', 'call': f'MD{i}ABC', 'mode': 'accept', 'port_id': -1, 'via': [],
                   'enabled': False, 'host': ''} for i in range(10)]
         run = WizardRun(_build(conv=_conv(host_links=links)), state={'links': 'yes', 'partner_call': 'MD4NEW'})
-        for _ in range(3):
+        for _ in range(4):
             run.next()
         self.assertFalse(run.next())
         self.assertEqual(run.errors[''], ('wz_err_cw_full', (10,)))
@@ -172,6 +197,76 @@ class TestSteps(unittest.TestCase):
         self.assertEqual(changes['wz_ch_cw_links_on'].new, '✖')
         run = _walk()
         self.assertEqual([c for c in run.plan() if c.text_key == 'wz_ch_cw_hostname'][0].new, 'md2nod (auto)')
+
+
+CONV = {'conv': 'new'}
+
+
+class TestConvCall(unittest.TestCase):
+
+    def test_walk_new_call(self):
+        run = _walk(CONV)
+        self.assertEqual([s.id for s in run.visible_steps()][:5], ['local', 'host', 'conv', 'conv_ports', 'links'])
+        self.assertEqual(run.get('conv_new_call'), 'MD1ABC-6')            # sysop call, SSID 6
+        self.assertEqual(run.get('conv_ports'), [0, 1])                   # no Telnet
+        self.assertEqual(run.sends_fields(), [])                          # the station only answers
+
+    def test_existing_conv_is_default(self):
+        st = dict(STATIONS, **{'MD1ABC-7': {'stat_parm_Call': 'MD1ABC-7', 'stat_parm_cli': 'CONV'}})
+        ports = dict(PORTS)
+        ports[1] = dict(PORTS[1], parm_StationCalls=['MD1ABC-7'])
+        run = _walk(stations=st, ports=ports)
+        self.assertEqual((run.get('conv'), run.get('conv_ports')), ('MD1ABC-7', [1]))
+        keys = [c.text_key for c in run.plan()]
+        self.assertNotIn('wz_ch_cw_station_new', keys)
+        self.assertIn('wz_ch_cw_conv_ports', keys)
+
+    def test_checks(self):
+        st = dict(STATIONS, **{'MD1ABC-7': {'stat_parm_Call': 'MD1ABC-7', 'stat_parm_cli': 'CONV'}})
+        run = WizardRun(_build(stations=st), state={'conv': 'new', 'conv_new_call': 'MD1ABC-5'})
+        run.next(), run.next()
+        self.assertEqual(run.current_step().id, 'conv')
+        self.assertFalse(run.next())
+        self.assertEqual(run.errors['conv_new_call'][0], 'wz_err_cw_taken')        # the node
+        run.set('conv_new_call', 'MD1ABC-7')
+        self.assertFalse(run.next())
+        self.assertEqual(run.errors['conv_new_call'][0], 'wz_err_cw_is_conv')
+        run.set('conv_new_call', 'MD1ABC-9')
+        self.assertTrue(run.next())
+        run.set('conv_ports', [])
+        self.assertFalse(run.next())
+        self.assertEqual(run.errors['conv_ports'][0], 'wz_err_cw_conv_ports')
+
+    def test_plan_and_note(self):
+        run = _walk(dict(CONV, conv_ports=[0]))
+        changes = {c.text_key: c for c in run.plan()}
+        self.assertEqual(changes['wz_ch_cw_station_new'].new, 'MD1ABC-6')
+        self.assertEqual(changes['wz_ch_cw_conv_ports'].new, 'MD1ABC-6: 0')
+        self.assertIn(('wz_note_cw_conv_call', ('MD1ABC-6',)), [(n.text_key, n.args) for n in run.notes()])
+
+    def test_apply_station_then_converse(self):
+        cfg = _FakeCfg()
+        results = _apply(_walk(dict(CONV, conv_ports=[1])), cfg, _FakeConv(cfg))
+        st = cfg.stations['MD1ABC-6']
+        self.assertEqual(st['stat_parm_cli'], 'CONV')
+        self.assertEqual(cfg.ports[1]['parm_StationCalls'], ['MD1ABC-6'])
+        self.assertNotIn('parm_StationCalls', cfg.ports[0])
+        self.assertEqual(cfg.log, ['station', 'port1', 'save_ports', 'set', 'save', 'reload'])
+        self.assertEqual([r.text_key for r in results][:3], ['wz_res_cw_station', 'wz_res_cw_conv_ports',
+                                                              'wz_res_cw_saved'])
+
+    def test_taken_call_refused_late(self):
+        cfg = _FakeCfg()
+        run = _walk(CONV)
+        cfg.stations['MD1ABC-6'] = {'stat_parm_Call': 'MD1ABC-6', 'stat_parm_cli': 'BOX'}
+        results = _apply(run, cfg)
+        self.assertEqual((results[-1].ok, results[-1].text_key), (False, 'wz_err_cw_taken'))
+        self.assertEqual(cfg.log, [])                                     # nothing saved
+
+    def test_none_touches_no_station(self):
+        cfg = _FakeCfg()
+        _apply(_walk(), cfg)
+        self.assertEqual(cfg.log, ['set', 'save'])
 
 
 class TestApply(unittest.TestCase):
@@ -245,12 +340,13 @@ from core.wizard.model import WizardRun
 from cfg.popt_config import POPT_CFG
 ports = {0: {'parm_PortName': 'Modem', 'parm_PortTyp': 'KISSTCP'}}
 state = json.loads(sys.argv[2])
-run = WizardRun(converse_wizard.build(POPT_CFG.get_converse_cfg(), ports, 'MD2NOD-3'), state=state,
+run = WizardRun(converse_wizard.build(POPT_CFG.get_converse_cfg(), ports, 'MD2NOD-3',
+                                      stations=POPT_CFG.get_stat_CFGs()), state=state,
                 ctx={'converse': None, 'backup': None})
 while not run.is_preview():
     assert run.next(), run.errors
 print('finish', run.finish(), [r.text_key for r in run.results])
-POPT_CFG.save_MAIN_CFG_to_file()
+POPT_CFG.close_saves()      # as PoPT at shutdown: the wizard saves in the background (R28 S1)
 """
 
 REAL_READ = r"""
@@ -261,6 +357,8 @@ c = POPT_CFG.get_converse_cfg()
 print('conv', c['rate_lines'], c['rate_window'], c['hostname'], c['host_enabled'])
 for l in c['host_links']:
     print('link', l['name'], l['call'], l['mode'], l['port_id'], l['via'], l['enabled'])
+for call, st in sorted(POPT_CFG.get_stat_CFGs().items()):
+    print('station', call, st.get('stat_parm_cli'))
 """
 
 
@@ -284,6 +382,19 @@ class TestRealSave(unittest.TestCase):
             out = self._py(REAL_READ, tmp)
             self.assertIn('conv 10 20  False', out)
             self.assertIn("link md3cnv MD3CNV-2 l2 0 ['MD5DIG'] False", out)
+
+    def test_conv_station(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'data', 'userdata'))
+            out = self._py(REAL_SAVE, tmp, json.dumps({'conv': 'new', 'conv_new_call': 'MD1ABC-6',
+                                                       'conv_ports': [0]}))
+            self.assertIn("finish True ['wz_res_cw_station', 'wz_res_cw_conv_ports'", out)
+            out = self._py(REAL_READ, tmp)
+            self.assertIn('station MD1ABC-6 CONV', out)
+            # second run: the station is offered as the existing one and nothing new is added
+            out = self._py(REAL_SAVE, tmp, json.dumps({}))
+            self.assertIn("finish True ['wz_res_cw_conv_ports'", out)
 
 
 if __name__ == '__main__':

@@ -62,8 +62,8 @@ class SchemaConsistencyTest(TmpDataDirMixin, unittest.TestCase):
 
     def test_allowlist_areas_fully_described(self):
         # test matrix D4: every key of an area in REMOTE_ALLOWLIST_AREAS has an entry or is runtime data,
-        # else a remote SET of the whole area is refused. mh_cfg: the pilot, checked before PRP switches it.
-        for area in sorted(REMOTE_ALLOWLIST_AREAS | {'mh_cfg'}):
+        # else a remote SET of the whole area is refused
+        for area in sorted(REMOTE_ALLOWLIST_AREAS):
             for path in S.leaf_paths({area: self.cfg.get_default_CFG_by_key(area)}):
                 with self.subTest(path=path):
                     self.assertTrue(S.find(path) is not None or S.is_runtime_path(path))
@@ -435,6 +435,10 @@ class RemoteSetTest(unittest.TestCase):
         self.assertEqual(S.check_remote_set('mh_cfg', {'parm_distance_alarm': 1}, self.local,
                                             extra_local={'parm_distance_alarm'}),
                          (None, ['mh_cfg.parm_distance_alarm'], []))
+
+    def test_allowlist_is_deliberate(self):
+        # every area here was accepted by DEV-Security (decision DEV-Koordination): adding one changes this test
+        self.assertEqual(REMOTE_ALLOWLIST_AREAS, {'mh_cfg'})
 
     def test_allowlist_and_runtime_helpers(self):
         for area in REMOTE_ALLOWLIST_AREAS:

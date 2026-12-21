@@ -58,6 +58,14 @@ Neu:
   Befehle der Stufe „basic“; bisher hatte sie über das (fälschbare) Rufzeichen alles, auch SEC und
   Routing-Sysop. PRP-Admin gibt es nur noch für die Stufe „admin“ (bzw. eigene Rechte mit prp_admin), nicht
   mehr automatisch für jede PRP-Anmeldung und nicht mehr über andere Stufen.
+- ACHTUNG, geändertes Verhalten (PRP-Admin, Freigabeliste): Die MH-Einstellungen (mh_cfg) lassen sich aus der
+  Ferne nur noch ändern, wo sie ausdrücklich freigegeben sind: Neues-Rufzeichen-Alarm, Entfernungs- und
+  Zuletzt-gehört-Alarm, Alarm-Ports, automatisches Zurücksetzen, Entfernungsalarm nur direkt. Die Größen der
+  MH-Liste (Einträge, Wege, Ziele) gehen nur noch lokal, denn ein zu kleiner Wert löscht MH-Einträge. Die Werte
+  werden strenger geprüft: Entfernung bis 20000 km, Tage bis 3650, Zurücksetzen bis 1440 min; 50.0 gilt als 50.
+  Ein einzelnes Element der Port-Liste lässt sich nicht mehr setzen, nur die ganze Liste. Enthält eine Anfrage
+  ein nicht freigegebenes oder unbekanntes Feld oder einen falschen Wert, wird sie ganz abgelehnt; die Antwort
+  nennt das Feld, nicht den Wert. Die Alarm-Historie bleibt immer lokal. Weitere Bereiche folgen einzeln.
 - Unbekannte Stationen sind ab jetzt Gast (wie bei TNN): verbinden, alle lesenden Befehle (MH, N, R, L,
   INFO, USER, Hilfe, Monitor, Converse, Spiele, eigener Name/QTH/Locator); in der Mailbox wie bei FBB
   Mails lesen und senden (SP, SR, SB). Nicht: C!, AXIP, SETAXIP, SEC, PING, APRS-Chat senden, Mails löschen,
@@ -149,10 +157,17 @@ Neu:
     der Vorschau, Filter „Umkreis um meinen Standort“) und I-Gate Funk → Internet. Internet → Funk bietet der
     Assistent nicht an. Bake und I-Gate bleiben aus, außer der Haken ist gesetzt. Gespeichert wird wie im
     APRS-Fenster; andere APRS-Einstellungen bleiben erhalten.
+  - Knoten (Node) einrichten: Node-Rufzeichen (vorhandene Node-Station oder neue, Vorschlag eigenes Rufzeichen mit
+    SSID 5), Alias, Ports (ohne Telnet), Rundsprüche „Standard (wie TNN)“; eigene Werte bleiben. Gespeichert wird
+    erst die Station mit den Ports, dann das Routing wie im Routing-Fenster (läuft das Routing nicht, schreibt
+    PoPT die Einstellungen im Hintergrund, das Fenster wartet nicht). Routing bleibt aus, außer der Haken
+    ist gesetzt; laufendes Routing bleibt an. Am Ende führt ein Knopf direkt zu „NET/ROM-Link hinzufügen“.
   - Converse einrichten: Flutschutz (empfohlen, streng, aus), Host-Name, dazu wahlweise ein Host-Link-Partner
     (über Funk mit Port und Digipeatern, über NET/ROM oder nur annehmen). Der neue Partner und die Host-Links
     bleiben aus, außer der Haken ist gesetzt; andere Partner bleiben unverändert. Das Converse übernimmt die
-    Einstellungen sofort.
+    Einstellungen sofort. Wahlweise ein eigenes Converse-Rufzeichen (Station vom Typ CONV, Vorschlag eigenes
+    Rufzeichen mit SSID 6) mit seinen Ports: wer es connectet, landet direkt im Converse; die Station ruft
+    selbst niemanden an.
   - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
   - Fenster „Einrichtung & Assistenten“: Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
     liest (z. B. Station an keinem Port, Telnet offen mit Gästen, Bake zu oft, IS→RF an). Zu jedem Fund ein
@@ -288,6 +303,10 @@ Neu:
   /online (wie /who), /sysinfo (Version, Systemtext des Sysops, Laufzeit; eigener Text in
   data/userdata/help/<sprache>/converse/sysi.txt) und /hostname (zeigt den Hostnamen; der Sysop
   ändert ihn, gespeichert wie in den Einstellungen, nur ohne offene Host-Links).
+- Converse für die Webseite (Vorbereitung, die Seite selbst baut DEV-Web): Web-Nutzer erscheinen in /who
+  und CONV O mit dem Zusatz "(web)". Ab Werk bleiben sie und ihre Texte auf diesem Host und gehen nicht
+  über Host-Links ins Converse-Netz (Häkchen "Web-Nutzer im Host-Netz" im Tab Converse, ab Werk aus).
+  /msg und /invite an Nutzer anderer Hosts sagen dann "not reachable from here (local only)".
 - Converse: Gesperrte Stationen (Sperrliste, User-DB) kommen auch über Brücken (Meshtastic, später Web)
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
@@ -306,6 +325,8 @@ Neu:
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die
   Statistik „Ports › Belegung“. Nur Funk-Ports (AXIP und Telnet haben keine Baudrate). Gezeichnet wird nur,
   wenn der Reiter sichtbar ist und neue Daten da sind (spart CPU).
+- Statistikfenster, Ports im Vergleich: neue Tabelle „Funk- und IP-Ports“ mit Frames, Connects und gehörten
+  Stationen getrennt nach Funkports und IP-/virtuellen Ports; die Summe über alle bleibt.
 - Statistikfenster: Ein Diagramm ohne Nachbarn nutzt die ganze Breite; Summenbalken von Zählwerten zeigen ganze Zahlen
   an der Achse (z. B. Sperren/Alarme im Bereich Sicherheit).
 - DX-Alarm: Die Einstellungen werden auch beim Ändern über CLI oder aus der Ferne auf die Grenzen der Einstellungsseite
@@ -547,6 +568,9 @@ Neu:
   MYCALL ist das erste Rufzeichen des Ports, KISSPORT dessen TCP-Port. Nichts Sendendes (kein Digipeater,
   keine Baken, kein IGate). Eine Datei, die nicht von PoPT stammt, wird nie überschrieben. Vorschau vor dem
   Speichern; geänderte Werte starten Dire Wolf und den Port nach dem Speichern neu. Ein Kanal je Instanz.
+- Direwolf-Port, "Von PoPT erzeugen": TXDELAY, PERSIST, SLOTTIME, TXTAIL und Vollduplex kommen jetzt aus den
+  KISS-Einstellungen des Ports (PoPT sendet sie beim Verbinden ohnehin an Dire Wolf) - eine Quelle statt zwei.
+  Der Abschnitt zeigt die Werte nur noch an; DWAIT und DCD bleiben dort einstellbar.
 - BBS: Will eine Box auf einem nicht freigegebenen Weg forwarden (z. B. über NET/ROM-L4, solange
   „Forward auch über NET/ROM-L4 annehmen“ aus ist, oder mit falscher SSID/Port), bekommt sie jetzt
   „*** …“ mit dem Grund und wird getrennt. Bisher lief die Verbindung als Nutzersitzung weiter und beide
@@ -596,6 +620,8 @@ Neu:
   derselben Bedeutung in BPQ32/LinBPQ und XRouter (z. B. MINQUAL, NODESINTERVAL, L3TTL), mit Abweichungen
   wie einer anderen Einheit; „–“, wo es kein Gegenstück gibt. Eigene Zuordnung nach der öffentlichen Doku
   dieser Programme.
+- Routing: Schlägt beim Anlegen eines Links die Abfrage des Ports fehl, wird der Link jetzt abgelehnt (mit
+  Warnung im Log), statt auf einem unbekannten Port zu landen.
 - Routing: Der Router-Zustand für das Status-Icon des Hauptfensters liefert jetzt auch, wie viele Links oben
   sind (konfigurierte und automatische), und einen kurzen Problem-Code für ein gelbes Icon: Router gestoppt,
   kein Link oben (erst nach 3 Minuten Anlauf) oder ein Nachbar verloren. N--Links „nur bei Bedarf“, lokale
@@ -641,6 +667,24 @@ Neu:
   der TNC ein gültiges SMACK-Frame geschickt hat. „on“: PoPT sendet von Anfang an mit CRC und stößt SMACK damit
   bei einem TNC an, der auf den Rechner wartet. „off“: PoPT sendet nie mit CRC.
 Fixes:
+- KISS seriell: Fällt das Gerät genau beim Öffnen weg (beim Lesen des TNC-Banners oder beim Umstellen der
+  Lesezeit), gilt das jetzt als normaler Öffnungsfehler: eine Logzeile, Gerät geschlossen, beim Wiederanlauf
+  der nächste Versuch nach der Wartezeit. Bisher konnte der Fehler den Port-Start bzw. den Wiederanlauf abbrechen.
+- ACHTUNG, Funkverhalten geändert: Ports senden jetzt pünktlich nach Ablauf der Wartezeit nach Empfang (parm_TXD)
+  bzw. T2. Bisher hing die Port-Schleife beim Lesen vom Gerät bis 0,2 s (KISS-TCP, AGWPE, AX25-Kernel) bzw. 0,4 s
+  (KISS seriell) und sendete erst danach. Antworten kamen so bis zu 0,2/0,4 s zu spät (Testnetz: Antwort auf Polls
+  von TNN nach 203 ms statt sofort). Das Lesen wartet jetzt höchstens 20 ms (6PACK: vorher 50 ms). Verbindungsaufbau
+  und Senden behalten ihre Timeouts; ein Lesen ohne Daten ist weiter kein Gerätefehler. KISS seriell: Beim Öffnen
+  (Banner, KISS-Start) wartet PoPT wie bisher bis 0,4 s auf die Antwort des TNC, erst danach gehen die
+  KISS-Parameter raus.
+- AX.25: Ein Connect (SABM) an eines unserer Rufzeichen wird sofort mit UA beantwortet. Bisher wartete PoPT nach
+  dem Empfang erst parm_TXD (400 ms) ab; das ist genau die Wiederholzeit von TNN, deshalb kam fast jeder Connect
+  doppelt, und vereinzelt gingen 2 UA und 2 Begrüßungen raus (Testnetz R27). Fremde Connects (Digi-Verkehr) warten
+  wie bisher.
+- Port: Ein unerwarteter Fehler bei der Prüfung „Gegenstelle wartet auf Antwort“ steht jetzt als Warnung im Log
+  (einmal pro Minute) statt still. Das Verhalten bleibt: normale Wartezeit nach dem Empfang.
+- Start: Der APRS-Teil wird jetzt vor den Ports aufgebaut. APRS-Pakete, die gleich beim Start ankamen, gingen
+  vorher verloren, weil der Empfänger noch fehlte. Die Anmeldung am APRS-IS-Server bremst den Start dabei nicht.
 - Serielle Ports (KISS seriell, 6PACK): Ist pyserial nicht installiert, meldet der Port das beim Öffnen klar
   („pyserial is not installed“, einmal pro Minute) statt mit einem Importfehler. Erster Schritt dazu, dass PoPT
   auch ohne pyserial startet (nur Netz-Ports).
@@ -658,6 +702,20 @@ Fixes:
 - Sound: Wird PoPT nicht aus seinem Programmordner gestartet, findet es seine Klänge jetzt trotzdem (erst
   data/sound im Arbeitsordner, dann im Programmordner). Fehlt eine Klangdatei, steht die Warnung höchstens
   einmal je Minute und Datei im Log statt bei jedem Klang (z. B. RX-Beep bei jedem Empfang).
+- KISS seriell: neue Port-Einstellung parm_serial_apply_lines. Ist sie an, setzt PoPT die gespeicherten Werte
+  für DTR, RTS und XON/XOFF auch unter Linux und Windows, nach jedem Öffnen (auch beim Wiederanlauf). Ab Werk aus:
+  Dort gelten wie bisher die Vorgaben von pyserial. Unter macOS werden die Werte wie bisher immer gesetzt. Ein
+  Schalter in den Einstellungen folgt; bis dahin steht der Wert nur in der Port-Konfiguration.
+- Ports KISS-TCP, KISS seriell, AGWPE und AX25-Kernel: Fällt das Gerät aus (TNC/Soundmodem beendet die
+  TCP-Verbindung, USB-Adapter gezogen, Schnittstelle weg), öffnet PoPT es selbst wieder. Wartezeit zwischen den
+  Versuchen 1, 2, 5, 10, dann 30 s (parm_dev_backoff_max), ohne Begrenzung der Versuche. Abschalten:
+  parm_dev_reconnect. Die Verbindungen bleiben stehen; ihre Timer laufen in der Ausfallzeit weiter, nach dem
+  Wiederanlauf können T1/N2 daher sofort zuschlagen. Bei Multi-Port-TNCs öffnet der Master neu, die
+  Slave-Kanäle bekommen ihre Parameter wieder. Bisher blieb ein KISS-TCP- oder AGWPE-Port nach dem Ende der
+  Verbindung stumm „laufend“, ein serieller Port ignorierte den Ausfall; beim Senden wurde ein neuer Socket
+  geöffnet, ohne den alten zu schließen.
+  Achtung, geändert: Mit parm_dev_reconnect aus schließt ein Sende- oder Lesefehler den Port sofort. Bisher
+  versuchte der Treiber beim Senden erst eine Neuinitialisierung (bei TCP mit offenem Alt-Socket).
 - KISS-Ports: Ein TNC-Parameter (TXD, Persistenz, Slot, Tail, Duplex) außerhalb von 0–255 verhinderte den
   Portstart; jetzt wird er auf den gültigen Bereich begrenzt und eine Warnung geschrieben. Die Werte 192 und 219
   gingen unmaskiert zum TNC und kamen dort nicht an; sie werden jetzt nach KISS-Regel maskiert.
@@ -669,6 +727,9 @@ Fixes:
   Eintrag im Log und Aktualisierung der Kanaltasten.
 - Pipe-Tool: PoPT startet jetzt auch ohne das Paket pyserial. Nur eine Pipe mit seriellem Gerät braucht es; fehlt es,
   meldet die Pipe das im Log ("pyserial not installed") statt den Start abzubrechen.
+- Rechte, Sicherheit: Ein Telnet-Gast (Rufzeichen nur behauptet) bekommt Sysop-Funktionen nie über ein Recht,
+  auch dann nicht, wenn routing_sysop in der Stufe telnet_guest angekreuzt ist. Alle Sysop-Prüfungen der CLI
+  laufen über eine Stelle; ein Fehler bei der Prüfung heißt „kein Zugriff“.
 - PRP-Admin (Sicherheit): Die Adresse einer Pipe (TCP-Ziel/-Bind-Adresse oder serielles Gerät) und der Text,
   den die Pipe beim Start sendet, ließen sich aus der Ferne ändern; die Sperre prüfte einen ungenutzten Schlüssel.
   Ebenso offen waren die Einstellungen von TNC2-EMU-Ports (TCP-Adresse, pty, serielles Gerät, Funkport), die

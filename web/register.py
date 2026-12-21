@@ -31,6 +31,8 @@ import threading
 import time
 from datetime import datetime
 
+from cfg.logger_config import logger
+
 from web.auth import (LoginBackoff, STATE_FULL, STATE_LIMITED, STATE_OFF, base_call, check_web_password,
                       hash_web_password, verify_web_password)
 
@@ -97,14 +99,17 @@ class Registrations:
         notify:     callable(call, event, info: dict) -> None, PN to the owner (DEV-BBS); may be None
         slots:      semaphore shared with WebAuth (PBKDF2 slots), None = own
         on_change:  callable(call) after a password/state change (ends the web sessions of the call)
+        on_change_failed: callable(call) if on_change raised (listener.recheck_user, B10)
     """
 
-    def __init__(self, accounts, security, notify=None, slots=None, on_change=None, clock=time.time,
+    def __init__(self, accounts, security, notify=None, slots=None, on_change=None, on_change_failed=None,
+                 clock=time.time,
                  enabled: bool = True, approve: bool = True, wait_slot: float = 5.0):
         self.accounts = accounts
         self.security = security
         self.notify = notify
         self.on_change = on_change
+        self.on_change_failed = on_change_failed
         self.enabled = bool(enabled)
         self.approve = bool(approve)
         self._clock = clock
@@ -275,6 +280,7 @@ class Registrations:
             self.security.login_fail(ip, call, 'pw_change_old')
             return 'web_pw_old'
         if not self.accounts.write(call, web_pw_hash=new_hash, web_pw_set=_today(self._clock())):
+            logger.error(f'Web: password change of {call} not stored (user DB not writable)')
             return 'error'
         self._changed(call)
         self.security.audit('web_pw_change', call, ip)
@@ -311,11 +317,23 @@ class Registrations:
 
     # ------------------------------------------------------------------ helpers
     def _changed(self, call: str):
-        if self.on_change is not None:
-            try:
-                self.on_change(call)
-            except Exception:
-                pass
+        """ Account changed: end every web session of the call (on_change). If that fails, the change itself
+        stays done and old sessions would live on (after a password change even for good). Fail closed
+        (CLEANUP>WEB-2 B10): one ERROR line, and on_change_failed makes every following request of the call
+        recheck the account at once (api_bbs._account_ok compares password fingerprint and state of the
+        session): the old sessions end at their next request, the new one of a password change lives. """
+        if self.on_change is None:
+            return
+        try:
+            self.on_change(call)
+        except Exception as ex:
+            logger.error(f'Web: sessions of {call} not ended after an account change ({ex.__class__.__name__})'
+                         f' - every request of the call now rechecks the account')
+            if self.on_change_failed is not None:
+                try:
+                    self.on_change_failed(call)
+                except Exception as ex2:
+                    logger.error(f'Web: recheck of {call} not switched on ({ex2.__class__.__name__})')
 
     def _notify(self, call: str, event: str, **info):
         if self.notify is None:

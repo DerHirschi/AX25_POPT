@@ -99,6 +99,9 @@ class UserDB(tk.Toplevel):
         self._bbs_pw_var = tk.StringVar(self, value='')     # only a NEW password; the stored one is never shown
         self._bbs_pw_state_var = tk.StringVar(self, value='')
         self._bbs_pw_clear = False                           # 'Delete' pressed, applied on save
+        self._sys_pw_var = tk.StringVar(self, value='')      # G3: same for the SYS password
+        self._sys_pw_state_var = tk.StringVar(self, value='')
+        self._sys_pw_clear = False
         self._stations_node_var = tk.StringVar(self)
         self._stations_bbs_var = tk.StringVar(self)
         self._stations_other_var = tk.StringVar(self)
@@ -454,16 +457,13 @@ class UserDB(tk.Toplevel):
         x = 20
         y = 20
         ttk.Label(tab3, text=self._getTabStr('syspassword')).place(x=x, y=y)
-        # self.sys_password_var = tk.StringVar(self)
-        self._sys_password_ent = tk.Text(tab3,
-                                         height=5,
-                                         width=80,
-                                         relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
-                                         highlightthickness=0,
-                                         )
+        # G3 (CLI>USERDB-6): only a NEW SYS password, masked, one line; the stored one is never shown
         x = 15
         y = 60
-        self._sys_password_ent.place(x=x, y=y)
+        ttk.Entry(tab3, textvariable=self._sys_pw_var, show='*', width=80).place(x=x, y=y)
+        ttk.Button(tab3, text=self._getTabStr('userdb_pw_clear'),
+                   command=self._clear_sys_pw).place(x=x, y=y + 35)
+        ttk.Label(tab3, textvariable=self._sys_pw_state_var).place(x=x + 110, y=y + 37)
         # Fake-Attempts inclusive real attempt
         x = 20
         y = 200
@@ -517,7 +517,7 @@ class UserDB(tk.Toplevel):
         ttk.Entry(tab3, textvariable=self._bbs_pw_var, show='*', width=30).place(x=x + 400, y=y - 2)
         # G2 (BBS-28/USERDB>BBS-7): stored password only as 'set / not set', plus 'Delete'
         ttk.Label(tab3, textvariable=self._bbs_pw_state_var).place(x=x + 400, y=y + 30)
-        ttk.Button(tab3, text=self._getTabStr('userdb_bbs_pw_clear'),
+        ttk.Button(tab3, text=self._getTabStr('userdb_pw_clear'),
                    command=self._clear_bbs_pw).place(x=x + 290, y=y + 28)
         # P19 SOLL-1: BAYCOM only stops guessing, not listening on the air (shown while BAYCOM is selected)
         ttk.Label(tab3, textvariable=self._bbs_pw_hint_var, wraplength=640).place(x=x, y=y + 65)
@@ -796,12 +796,13 @@ class UserDB(tk.Toplevel):
             self._ctext_ent.insert(tk.INSERT, self.current_ent.CText)
 
             # self.sys_password_ent.delete(0.0, tk.END)
-            self._sys_password_ent.delete(0.0, tk.END)
             if hasattr(self.current_ent, 'sys_pw_autologin'):
                 self._autoLogin_var.set(bool(self.current_ent.sys_pw_autologin))
             else:
                 self._autoLogin_var.set(False)
-            self._sys_password_ent.insert(tk.INSERT, str(self.current_ent.sys_pw))
+            self._sys_pw_var.set('')
+            self._sys_pw_clear = False
+            self._update_sys_pw_state()
             self._fake_attempts_var.set(str(self.current_ent.sys_pw_parm[0]))
             self._fill_char_var.set(str(self.current_ent.sys_pw_parm[1]))
             if len(self.current_ent.sys_pw_parm) == 2:
@@ -927,12 +928,46 @@ class UserDB(tk.Toplevel):
     def _update_bbs_pw_state(self):
         """ G2: 'set' / 'not set' / 'will be deleted' - never the password itself. """
         if getattr(self, '_bbs_pw_clear', False):
-            key = 'userdb_bbs_pw_state_clear'
+            key = 'userdb_pw_state_clear'
         elif self.current_ent is not None and getattr(self.current_ent, 'bbs_pw', ''):
-            key = 'userdb_bbs_pw_state_set'
+            key = 'userdb_pw_state_set'
         else:
-            key = 'userdb_bbs_pw_state_unset'
+            key = 'userdb_pw_state_unset'
         self._bbs_pw_state_var.set(self._getTabStr(key))
+
+    def _save_sys_pw(self):
+        """ G3 (CLI>USERDB-6): our SYS password at the remote station. The field only takes a NEW password;
+            empty keeps the stored one. CR/LF are removed everywhere (the CLI answers with the characters at
+            positions 1..n, a line break would split the answer), blanks stay (they count as positions),
+            no length limit (BPQ asks positions up to 256). 'Delete' clears it on save. """
+        if getattr(self, '_sys_pw_clear', False):
+            self.current_ent.sys_pw = ''
+        else:
+            new_pw = str(self._sys_pw_var.get()).replace('\r', '').replace('\n', '')
+            if new_pw:
+                self.current_ent.sys_pw = new_pw
+        self._sys_pw_clear = False
+        self._sys_pw_var.set('')
+        if hasattr(self, '_sys_pw_state_var'):
+            self._update_sys_pw_state()
+
+    def _clear_sys_pw(self):
+        """ G3 'Delete': marks the SYS password for deletion (applied on save). """
+        self._sys_pw_clear = True
+        self._sys_pw_var.set('')
+        self._update_sys_pw_state()
+
+    def _update_sys_pw_state(self):
+        """ G3: 'set' / 'not set' / 'will be deleted' - never the password itself. """
+        self._sys_pw_state_var.set(self._getTabStr(self._pw_state_key(
+            getattr(self, '_sys_pw_clear', False), 'sys_pw')))
+
+    def _pw_state_key(self, clear: bool, attr: str) -> str:
+        if clear:
+            return 'userdb_pw_state_clear'
+        if self.current_ent is not None and getattr(self.current_ent, attr, ''):
+            return 'userdb_pw_state_set'
+        return 'userdb_pw_state_unset'
 
     def _update_bbs_pw_hint(self):
         """ P19 SOLL-1 (DEV-Security): show the BAYCOM hint only while BAYCOM is chosen for the BBS login. """
@@ -959,7 +994,7 @@ class UserDB(tk.Toplevel):
         self.current_ent.CText = str(self._ctext_ent.get(0.0, tk.END)[:-1])
         self.current_ent.Info = str(self._info_ent.get(0.0, tk.END)[:-1])
 
-        self.current_ent.sys_pw = str(self._sys_password_ent.get(0.0, tk.END)[:-1])
+        self._save_sys_pw()
         self.current_ent.sys_pw_parm = [
             int(self._fake_attempts_var.get()),
             int(self._fill_char_var.get()),
@@ -1022,7 +1057,9 @@ class UserDB(tk.Toplevel):
         self._ctext_ent.delete(0.0, tk.END)
 
         # self.sys_password_ent.delete(0.0, tk.END)
-        self._sys_password_ent.delete(0.0, tk.END)
+        self._sys_pw_var.set('')
+        self._sys_pw_clear = False
+        self._sys_pw_state_var.set('')
         self._fake_attempts_var.set(str(0))
         self._fill_char_var.set(str(0))
 

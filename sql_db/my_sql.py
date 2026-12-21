@@ -10,9 +10,12 @@ CREATE USER 'popt'@'localhost' IDENTIFIED BY '<password>';
 GRANT ALL PRIVILEGES ON popt_db.* TO 'popt'@'localhost';
 FLUSH PRIVILEGES;
 """
+import logging
+import re
 import time
 
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 import mysql.connector
 
 from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError, SQLIntegrityError, SQLDataError
@@ -20,6 +23,14 @@ from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError, SQLIntegrityErr
 MYSQL_CONN_ATTEMPTS = 3
 RECONNECT_MIN_S = 10            # lost connection: at most one new connect attempt per 10 s (runs under the DB lock)
 RECONNECT_TIMEOUT_S = 5         # ... and it waits at most 5 s for the server
+DUPLICATE_ENTRY = 1062          # warning of a duplicate skipped by INSERT IGNORE: expected, not logged
+# quoted parts of a warning text are data (calls, subjects), except names after column/key/table/index
+_QUOTED = re.compile(r"(\b(?:column|key|table|index) )?'[^']*'")
+
+
+def warning_text(text) -> str:
+    """ Server warning text without data: quoted values become '...', names of columns/keys stay. """
+    return _QUOTED.sub(lambda m: m.group(0) if m.group(1) else "'...'", str(text or ''))[:200]
 
 
 class SQL_DB:
@@ -87,6 +98,28 @@ class SQL_DB:
         logger.info("MySQL: connection re-established")
         return True
 
+    @staticmethod
+    def _log_warnings(cursor, query: str):
+        """
+        Server warnings of the last statement (the connection runs with get_warnings, not raise_on_warnings):
+        logged as WARNING with code and text without data, at most once a minute per code. The duplicate
+        skipped by INSERT IGNORE is expected and not logged.
+        """
+        try:
+            warnings = cursor.fetchwarnings()
+        except Exception:
+            return
+        ignore = query.lstrip()[:13].upper() == 'INSERT IGNORE'
+        for warning in warnings or ():
+            try:
+                code, text = int(warning[1]), warning[2]
+            except (IndexError, TypeError, ValueError):
+                continue
+            if ignore and code == DUPLICATE_ENTRY:
+                continue
+            log_throttled(logger, logging.WARNING, ('mysql_warning', code),
+                          f"MySQL: warning {code}: {warning_text(text)}")
+
     def _execute(self, query: str, data=None, retry=True, insert=False):
         if not self._connected():
             self.conn = None
@@ -97,15 +130,12 @@ class SQL_DB:
             cursor = self.conn.cursor()
         except mysql.connector.Error as e:
             raise self._map_error(e) from e
-        # INSERT IGNORE: a skipped duplicate is a server warning; with raise_on_warnings it would be an error
-        quiet = query.lstrip()[:13].upper() == 'INSERT IGNORE' and getattr(self.conn, 'raise_on_warnings', False)
-        if quiet:
-            self.conn.raise_on_warnings = False
         try:
             if data is None:
                 cursor.execute(query)
             else:
                 cursor.execute(query, data)
+            self._log_warnings(cursor, query)
             if insert:
                 return cursor.lastrowid if cursor.rowcount > 0 else 0
             # no result set after INSERT/UPDATE/DDL: fetchall() would raise
@@ -129,8 +159,7 @@ class SQL_DB:
                 cursor.close()
             except Exception:
                 pass
-            if quiet and self.conn:
-                self.conn.raise_on_warnings = True
+
 
     def execute_query(self, query: str):
         return self._execute(query)

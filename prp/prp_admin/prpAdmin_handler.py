@@ -39,10 +39,12 @@ PAYLOAD (ab Byte 7):
 
 """
 import json
+import logging
 import threading
 from collections import deque
 from datetime import datetime
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
 from prp.prp_const import PRP_OPT_PRP_ADMIN, PRP_FNC_PRP_ADMIN
 
@@ -425,7 +427,9 @@ class PRPAdminHandler:
             conn = getattr(self._prp_root, 'connection', None) or self._prp_root
             report_conn(conn, 'prp', 'cmd_denied', cmd=SUB_OP_NAME.get(sub_op_id, str(sub_op_id)))
         except Exception as ex:      # the security layer must never break the admin protocol
-            logger.debug(f"PRP Admin: security report failed: {ex!r}")
+            # SECURITY>PRP-13 (3): visible, else cmd_probe silently stops counting
+            log_throttled(logger, logging.WARNING, ('prp_report_denied', type(ex).__name__),
+                          f"PRP Admin: security report cmd_denied failed ({type(ex).__name__})")
 
     def _normalize_request(self, uid, sub_op_id, payload, request_seq):
         """

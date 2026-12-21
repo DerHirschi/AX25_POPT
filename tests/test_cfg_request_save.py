@@ -16,10 +16,6 @@ MAIN_FILE = CFG_data_path + CFG_MAIN_data_file
 WAIT = 30   # upper bound only; the waits return as soon as the writer is done (CONFIG-23)
 
 
-def writer_threads():
-    return [t for t in threading.enumerate() if t.name == 'CFG-Writer']
-
-
 class RequestSaveTest(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
@@ -78,7 +74,8 @@ class RequestSaveTest(TmpDataDirMixin, unittest.TestCase):
         self.cfg.set_rx_echo_cfg({'links': [(0, 1, ['MD1ABC'])]})
         self.cfg.request_save()
         self.assertTrue(self.cfg.close_saves(timeout=WAIT))
-        self.assertEqual(writer_threads(), [])
+        # own writer only: other tests' config objects may have writers of their own (R28 S1)
+        self.assertFalse(self.cfg._writer._thread.is_alive())
         self.assertEqual(Main_CFG().get_rx_echo_links(), [(0, 1, ('MD1ABC',))])
 
     def test_after_close_saves_requests_are_synchronous(self):

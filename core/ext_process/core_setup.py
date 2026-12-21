@@ -53,6 +53,7 @@ def start_port_relink(manager, popt_handler, port_cfgs=None) -> Optional[PortRel
             reinit_port=popt_handler.port_manager.reinit_port,
             port_ids_for=lambda name: ports_of(port_cfgs(), name),
             is_running=lambda: bool(getattr(popt_handler, 'is_running', False)),
+            get_port=lambda port_id: getattr(popt_handler.port_manager, 'ax25_ports', {}).get(port_id),
         )
         relinker.start()
         return relinker

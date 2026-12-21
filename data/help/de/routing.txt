@@ -60,4 +60,7 @@ Herkunft (link_cfg, auto, manual, check, probation) und Zeit ("start":
 schon beim Start von PoPT vorhanden). Kurzzeichen je Link und Ziel:
 E< bekommt nicht alle Nodes, E> eigene Nodes werden zurückgehalten,
 T Transit-Sperre, Rn gesperrte Wege, Pn Wege in Bewährung.
+E> und T setzen auch die Link-Schalter "Nur den Nachbarn selbst melden"
+und "Durchgang nur für den Nachbarn selbst". E> hält nur zurück, was
+über diesen Link gelernt wurde; was PoPT an ihn meldet, sperrt nur E<.
 Mit <call> nur die Sperren, die diesen Link oder dieses Ziel betreffen.

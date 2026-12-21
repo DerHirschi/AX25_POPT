@@ -47,6 +47,7 @@ def getNew_port_cfg():
         parm_serial_rts        = True,
         parm_serial_dtr        = True,
         parm_serial_xonxoff    = False,
+        parm_serial_apply_lines = False,  # F3: DTR/RTS/XON-XOFF above also on Linux/Windows (macOS always)
         # Kiss Parameter
         parm_kiss_is_on        = True,
         parm_set_kiss_param    = True,
@@ -61,6 +62,8 @@ def getNew_port_cfg():
         parm_kiss_F_Duplex     = 0,
         parm_kiss_channel      = 0,
         parm_kiss_smack        = 'auto', # SMACK: 'auto' (TNC starts it), 'on' (host starts), 'off'
+        parm_dev_reconnect     = True,   # X3b: reopen the device after a loss (KISS TCP/serial, AGWPE, kernel)
+        parm_dev_backoff_max   = 30,     # X3b: longest wait between two attempts, s (1-3600)
         parm_kiss_multi_ch     = False,
         parm_kiss_multi_master = -1, # Master Port ID | -1 = self is Master
 

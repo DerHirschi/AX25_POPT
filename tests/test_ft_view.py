@@ -48,6 +48,28 @@ class TestFormat(unittest.TestCase):
 GET_DE = lambda key: __import__('fnc.str_fnc', fromlist=['get_strTab']).get_strTab(key, 0)     # noqa: E731
 
 
+class TestStatusModule(unittest.TestCase):
+    """ F5.3 E3: the status part lives in ax25/ax25_ft/ft_status.py; ft_view only re-exports it """
+
+    def test_same_objects(self):
+        from ax25.ax25_ft import ft_status
+        for name in ('active_rows', 'find_ft', 'history_rows', 'reason_text', 'fmt_size', 'fmt_secs',
+                     'progress_bar', 'pending_ask', 'asks_by_channel', 'answer', 'can_show', 'can_allow', 'peer',
+                     'REASON_KEYS', 'REASON_PREFIX_KEYS'):
+            self.assertIs(getattr(ft_view, name), getattr(ft_status, name), name)
+
+    def test_no_tk_no_gui(self):
+        import subprocess
+        import sys
+        code = ("import sys; sys.modules['tkinter'] = None; import ax25.ax25_ft.ft_status; "
+                "bad = sorted(m for m in sys.modules if m == 'gui' or m.startswith('gui.')); print(bad); "
+                "sys.exit(1 if bad else 0)")
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        res = subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True, text=True, timeout=120,
+                             env=dict(os.environ, POPT_LOG_LEVEL='CRITICAL'))
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr[-2000:])
+
+
 class TestSizeAndReason(unittest.TestCase):
     """ GUI>FILETRANSFER-2 SOLL-1 and SOLL-3 """
 

@@ -811,6 +811,17 @@ class MHList:
         ent = self.mh_get_data_fm_call(call_str, port_id)
         return self.proto_flags(ent) if ent else None
 
+    def heard_calls_by_port(self, since: datetime) -> dict:
+        """ {port_id: calls (with SSID) heard at or after `since`}; ports without such a call are left out.
+        Same rules as heard_calls_since. Statistics table port_kinds (radio / IP ports). """
+        out = {}
+        for port_id, port_db in list(self._MH_db.items()):
+            calls = {call for call, ent in list(port_db.items())
+                     if isinstance(getattr(ent, 'last_seen', None), datetime) and ent.last_seen >= since}
+            if calls:
+                out[port_id] = calls
+        return out
+
     def heard_calls_since(self, since: datetime) -> set:
         """ Calls (with SSID) heard on any port at or after `since` (last heard time). Only the last time is
         kept per station, so this answers 'heard since' - not 'heard within a past range'. Safe from any

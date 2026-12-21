@@ -129,8 +129,9 @@ def ensure_ready(manager, port_id: int, port_cfg: dict, timeout: Optional[float]
     return ok
 
 
-def sync_instance(manager, name: str, cfg_list) -> bool:
-    """ Take over a changed instance config (GUI save -> port reinit). True if replaced/added. """
+def sync_instance(manager, name: str, cfg_list, port_cfg=None) -> bool:
+    """ Take over a changed instance config (GUI save -> port reinit). True if replaced/added.
+        port_cfg: the port being initialised (values the profile takes from the port). """
     from core.ext_process.profiles import check_cfg, prepare_cfg, PROFILES
     for cfg in cfg_list or []:
         if isinstance(cfg, dict) and cfg.get('name') == name:
@@ -141,7 +142,7 @@ def sync_instance(manager, name: str, cfg_list) -> bool:
                 return False
             for warn in warnings:
                 logger.warning(f"ExtProc {name}: {warn}")
-            cfg, errors = prepare_cfg(cfg)
+            cfg, errors = prepare_cfg(cfg, port_cfg)
             if errors:
                 for err in errors:
                     logger.error(f"ExtProc {name}: {err} - config not taken over")
@@ -165,7 +166,7 @@ def ensure_ready_safe(popt_handler, port_id: int, port_cfg: dict, cfg_list=None)
                 if cfg_list is None:
                     from cfg.popt_config import POPT_CFG
                     cfg_list = POPT_CFG.get_ext_process_cfg()
-                sync_instance(manager, name, cfg_list)
+                sync_instance(manager, name, cfg_list, port_cfg)
             return ensure_ready(manager, port_id, port_cfg)
     except Exception as ex:
         logger.error(f"Port {port_id}: managed instance check failed: {ex!r}", exc_info=True)

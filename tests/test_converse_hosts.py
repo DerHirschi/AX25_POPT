@@ -517,6 +517,90 @@ class TestTree(unittest.TestCase):
         self.assertEqual(self.a.out(), '*** route: md2nod (0) md3nod -> md3nod\r')
 
 
+class TestWebUsers(_Two):
+    """ PRIO 42: a web user ('(web)' in /who) that stays on this host (local_only) """
+
+    def web(self, engine, call, local_only=True, channel=0):
+        u = User.__new__(User)
+        u.engine, u.sent = engine, []
+        u.ok = engine.login(u, call, u.sent.append, channel=channel, tag='web', local_only=local_only)
+        return u
+
+    def setUp(self):
+        super().setUp()
+        self.net.link(self.A, self.B)
+        self.b = User(self.B, 'MD2BBB')
+        self.net.pump()
+
+    def test_web_user_stays_on_this_host(self):
+        w = self.web(self.A, 'MD1WEB-1')
+        a = User(self.A, 'MD1AAA')
+        self.net.pump()
+        self.wire_before = len(self.net.wire)
+        self.assertTrue(w.ok)
+        w.say('hello from the web')
+        w.say('/join 5')
+        w.say('/msg md2bbb private')
+        w.say('/away gone')
+        w.say('/quit')
+        self.net.pump()
+        sent = b''.join(d for _h, d in self.net.wire[self.wire_before:])
+        self.assertNotIn(b'md1web', sent)
+        self.assertNotIn('md1web', self.b.out())
+        self.assertIn('hello from the web', a.out())      # local users see him
+        self.assertIn('md2bbb@md2nod is not reachable from here (local only)', w.out())
+
+    def test_web_user_reaches_local_users_privately(self):
+        w = self.web(self.A, 'MD1WEB')
+        a = User(self.A, 'MD1AAA')
+        w.say('/msg md1aaa hi local')
+        self.assertIn('hi local', a.out())
+        w.say('/invite md2bbb')
+        self.assertIn('not reachable from here (local only)', w.out())
+        w.say('/invite md9zzz')
+        self.assertIn('No such user: md9zzz', w.out())
+        self.net.pump()
+        self.assertNotIn('md1web', self.b.out())
+        self.assertGreater(self.A.stats['local_only'], 0)
+
+    def test_web_tag_in_who_only_on_this_host(self):
+        w = self.web(self.A, 'MD1WEB', local_only=False)
+        self.net.pump()
+        a = User(self.A, 'MD1AAA')
+        a.say('/who')
+        self.assertIn('md1web(web)', a.out())
+        self.assertIn('md1web(web)', self.A.online_text())
+        self.b.out()
+        self.b.say('/who')
+        who_b = self.b.out()
+        self.assertIn('md1web', who_b)                       # visible, the sysop allowed it
+        self.assertNotIn('(web)', who_b)                     # the tag never travels
+        w.say('/quit')
+
+    def test_inventory_of_a_new_link_leaves_the_web_user_out(self):
+        self.web(self.A, 'MD1WEB')
+        C = engine('md3nod', self.clock)
+        start = len(self.net.wire)
+        self.net.link(C, self.A)
+        self.net.pump()
+        sent = b''.join(d for _h, d in self.net.wire[start:])
+        self.assertIn(b'md2bbb', sent)
+        self.assertNotIn(b'md1web', sent)
+
+    def test_channel_rows(self):
+        w = self.web(self.A, 'MD1WEB')
+        self.b.say('/join 7')
+        self.b.say('/topic hello 7')
+        self.net.pump()
+        rows = {r['channel']: r for r in self.A.channel_rows()}
+        self.assertEqual(rows[0]['users'], 2)               # web user and md2bbb (/join keeps 0)
+        self.assertEqual((rows[7]['users'], rows[7]['topic']), (1, 'hello 7'))
+        w.say('/join 9')
+        w.say('/mode 9 +s')
+        self.assertNotIn(9, [r['channel'] for r in self.A.channel_rows()])
+        self.assertIn(9, [r['channel'] for r in self.A.channel_rows(w)])
+
+
 class TestTnnCommands(_Two):
     """ PRIO 9 TNN comparison: /cstat, /online, /sysinfo, /hostname (cvs_cmds.h cmdtable) """
 

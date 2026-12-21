@@ -16,6 +16,8 @@ host_links    configured partners (TNN permlinks), at most 10, names unique; one
 host_limits   overrides of the link limits (HOST_LIMITS of converse/hostcmds.py), each within
               HOST_LIMIT_RANGES; unknown keys and invalid values are dropped (built-in value then)
 trace         protocol trace of the host links to channel 32767 (default off)
+web_hostnet   users of the web converse (PRIO 42) are visible in the host network (default off:
+              they and their texts stay on this host)
 
 Unknown keys are kept (settings of a newer PoPT). IRC only after its own release.
 """
@@ -55,6 +57,7 @@ def getNew_converse_cfg() -> dict:
         host_links=[],
         host_limits={},
         trace=False,
+        web_hostnet=False,
     )
 
 
@@ -152,6 +155,7 @@ def normalize_converse_cfg(raw) -> dict:
         result[key] = _int_in(result.get(key, defaults[key]), low, high, defaults[key])
     result['host_enabled'] = result.get('host_enabled') is True
     result['trace']        = result.get('trace') is True
+    result['web_hostnet']  = result.get('web_hostnet') is True
     result['hostname']     = normalize_hostname(result.get('hostname', ''))
     result['host_links']   = normalize_host_links(result.get('host_links', []))
     result['host_limits']  = _host_limits(result.get('host_limits', {}))

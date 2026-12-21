@@ -7,6 +7,10 @@ after a crash, or started/restarted by hand), the ports bound to it
 (parm_ext_instance) get port_manager.reinit_port(). That path is tested by
 DEV-AX25 and rebuilds a port group as well.
 
+PRIO 39 D2 (with DEV-TNC): a driver that reconnects by itself (G1, port.reconnect_now())
+is not reinitialised; it only gets reconnect_now() (skip the backoff). Without that method,
+or when it returns False, reinit_port() as before. Only one place reconnects.
+
 Not reinitialised:
 - before start() (core port init still running: init_port waits for the instance itself),
 - while a port init waits for this instance (port_link.ensure_ready): that port connects anyway,
@@ -50,9 +54,11 @@ class PortRelinker:
                  port_ids_for: Callable[[str], Iterable[int]],
                  is_running: Callable[[], bool] = lambda: True,
                  delay: float = RELINK_DELAY,
-                 wait: Optional[Callable[[float], bool]] = None):
+                 wait: Optional[Callable[[float], bool]] = None,
+                 get_port: Optional[Callable[[int], object]] = None):
         self._manager      = manager
         self._reinit_port  = reinit_port
+        self._get_port     = get_port       # PRIO 39 D2: port object for reconnect_now()
         self._port_ids_for = port_ids_for
         self._is_running   = is_running
         self._delay        = max(0.0, float(delay))
@@ -103,6 +109,15 @@ class PortRelinker:
                 self._pending.discard(name)
             self.relink(name)
 
+    def _reconnect_now(self, port_id: int) -> bool:
+        """ PRIO 39 D2 (with DEV-TNC): only one place reconnects. A driver with its own reconnect
+            (G1) gets reconnect_now() (skip the backoff, non-blocking); False/missing -> reinit_port. """
+        if self._get_port is None:
+            return False
+        port = self._get_port(port_id)
+        func = getattr(port, 'reconnect_now', None)
+        return bool(func()) if callable(func) else False
+
     def relink(self, name: str) -> list:
         """ Reinit the ports bound to <name>. Returns the port ids handed to reinit_port. """
         if self._delay and self._wait(self._delay):
@@ -116,8 +131,12 @@ class PortRelinker:
         for port_id in port_ids:
             if self._stop_evt.is_set() or not self._is_running():
                 break
-            logger.info(f"ExtProc {name}: back again, reinit port {port_id}")
             try:
+                if self._reconnect_now(port_id):
+                    logger.info(f"ExtProc {name}: back again, port {port_id} reconnects now")
+                    done.append(port_id)
+                    continue
+                logger.info(f"ExtProc {name}: back again, reinit port {port_id}")
                 self._reinit_port(port_id)
                 done.append(port_id)
             except Exception as ex:

@@ -2,3 +2,5 @@
 @short wer ist in welchem Kanal (auch /users, /list, /online)
 @syntax /who
 Zeigt jeden Kanal mit Thema und den Nutzern darin.
+Zeichen hinter dem Namen: ! Sysop, @ Kanal-Operator, G abwesend (/away),
+(web) schreibt über die Webseite dieses Hosts.

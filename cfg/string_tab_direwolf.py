@@ -110,6 +110,10 @@ _DE_EN = {
     'dw_audio_none': ('Keine Aufnahmegeräte gefunden.', 'No capture devices found.'),
     'dw_audio_found': ('{} Aufnahmegerät(e) gefunden.', '{} capture device(s) found.'),
     'dw_preview_errors': ('Noch nicht erzeugbar: {}', 'Cannot be generated yet: {}'),
+    'dw_g_from_kiss': ('TXDELAY {0}, PERSIST {1}, SLOTTIME {2}, TXTAIL {3}, FULLDUP {4} – aus den '
+                       'KISS-Einstellungen des Ports (PoPT sendet sie beim Verbinden auch an Dire Wolf).',
+                       'TXDELAY {0}, PERSIST {1}, SLOTTIME {2}, TXTAIL {3}, FULLDUP {4} - from the KISS '
+                       'settings of the port (PoPT also sends them to Dire Wolf on connect).'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -401,6 +405,24 @@ _TR_DIREWOLF = {
                           'Nie można jeszcze utworzyć: {}', 'Ainda não pode ser gerada: {}',
                           'Non ancora generabile: {}', 'Пока нельзя создать: {}', 'Поки не можна створити: {}',
                           'Aún no se puede generar: {}'),
+    'dw_g_from_kiss': ('TXDELAY {0}, PERSIST {1}, SLOTTIME {2}, TXTAIL {3}, FULLDUP {4} – uit de KISS-instellingen '
+                       'van de poort (PoPT stuurt ze bij het verbinden ook naar Dire Wolf).',
+                       'TXDELAY {0}, PERSIST {1}, SLOTTIME {2}, TXTAIL {3}, FULLDUP {4} – repris des réglages KISS '
+                       'du port (PoPT les envoie aussi à Dire Wolf à la connexion).',
+                       'TXDELAY {0}, PERSIST {1}, SLOTTIME {2}, TXTAIL {3}, FULLDUP {4} – z nastavení KISS portu '
+                       '(PoPT je při připojení posílá také do Dire Wolf).',
+                       'TXDELAY {0}, PERSIST {1}, SLOTTIME {2}, TXTAIL {3}, FULLDUP {4} – z ustawień KISS portu '
+                       '(PoPT wysyła je też do Dire Wolf przy połączeniu).',
+                       'TXDELAY {0}, PERSIST {1}, SLOTTIME {2}, TXTAIL {3}, FULLDUP {4} – das definições KISS da '
+                       'porta (o PoPT também as envia ao Dire Wolf ao ligar).',
+                       'TXDELAY {0}, PERSIST {1}, SLOTTIME {2}, TXTAIL {3}, FULLDUP {4} – dalle impostazioni KISS '
+                       'della porta (PoPT le invia anche a Dire Wolf alla connessione).',
+                       'TXDELAY {0}, PERSIST {1}, SLOTTIME {2}, TXTAIL {3}, FULLDUP {4} – из настроек KISS порта '
+                       '(PoPT также передаёт их Dire Wolf при подключении).',
+                       'TXDELAY {0}, PERSIST {1}, SLOTTIME {2}, TXTAIL {3}, FULLDUP {4} – з налаштувань KISS порту '
+                       '(PoPT також передає їх Dire Wolf під час підключення).',
+                       'TXDELAY {0}, PERSIST {1}, SLOTTIME {2}, TXTAIL {3}, FULLDUP {4} – de los ajustes KISS del '
+                       'puerto (PoPT también los envía a Dire Wolf al conectar).'),
 }
 
 
