@@ -11,14 +11,16 @@ inputs, same view; rates come from the counters of the previous view.
 inputs = {
   'ts': float,                                          # time of the collection
   'host': {'call': str, 'running': bool, 'uptime': s},
-  'ports': [{'id', 'typ', 'name', 'running', 'rx_bytes', 'tx_bytes', 'digi': bool}],
+  'ports': [{'id', 'typ', 'name', 'running', 'rx_bytes', 'tx_bytes', 'digi': bool, 'digi_active': bool}],
   'conns': [row],      # rows like DEV-CLI cli_user_collect: kind l2|l4|host, up, dst, port, time, rx_bytes,
                        # tx_bytes, rtt, state; optional uid, path (list of node ids), digi, link, bbs
   'router': {'enabled', 'links_up', 'links', 'nodes', 'circuits'},
   'security': [line_states entry: service, port_id, level empty|half|full, alarm calm|busy|alert, sentence],
   'security_state': (text, 'ok'|'busy'|'off'|'down'),   # system_state() of DEV-Security, optional
   'local': {'stations': int, 'open': int},
-  'digi': {'active': int, 'routes': [(from_port, to_port, src, dst)]},   # digi_snapshot() of DEV-AX25, summed
+  'digi': {'active': int, 'routes': [(from_port, to_port, src, dst)],   # digi_snapshot() of DEV-AX25, summed
+           'l2_min': n, 'l2_active': bool, 'cfg_mode': 'L2'|'L3'|'L2+L3'|'',   # L2 digi (sources: frames tx)
+           'ports': {port_id: {'mode', 'l2_min', 'l3', 'active'}}},
   'rx_echo': {'on': bool, 'rules': [(src_port, dst_port, calls tuple)]},  # PortManager.rx_echo (PRIO 31)
   'telnet': [{'call', 'since', 'rx', 'tx'}],
   'mcast': mcast_snapshot() dict (DEV-Multicast),
@@ -289,6 +291,13 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     for e in view.edges:
         e.state = _edge_state(view.nodes.get(e.a), view.nodes.get(e.b))
         e.rate = sum(view.rates.get(e.a, (0.0, 0.0)))     # outer lines: rate of their port
+    for p in ports or []:           # the line port-digi is lit only with digi traffic of that port (L2 or L3)
+        e = view.edge(f"port:{p.get('id')}", 'digi')
+        if e is not None and 'digi_active' in p:
+            if p['digi_active'] and e.state == OK:
+                e.state = ACTIVE
+            elif not p['digi_active'] and e.state == ACTIVE:
+                e.state = OK
 
     _security(view, inputs.get('security'), ports or [], tr, inputs.get('security_state'))
     _conns(view, inputs.get('conns'), ports or [], tr)
@@ -339,12 +348,23 @@ def _local(node: SchemaNode, ll: Optional[dict], tr):
 def _digi(node: SchemaNode, d: Optional[dict], tr):
     if _nodata(node, d, tr):
         return
-    active = _as_int(d.get('active'))
-    node.lines = [f"{tr('sy_lg_active')} {active}"]
+    active = _as_int(d.get('active'))                  # L3: links of the managed digi
+    l2_min = _as_int(d.get('l2_min'))                  # L2: frames repeated in the last minute
+    count = [str(active)] if active or not l2_min else []
+    if l2_min:
+        count.append(f"{l2_min}/min")
+    node.lines = [f"{tr('sy_lg_active')} {' · '.join(count)}"]
+    ports = d.get('ports') or {}
+    if ports:       # mode per port with traffic in the last minute; else the mode of the config
+        node.lines.append(' '.join(f"P{pid} {p.get('mode', '')}" for pid, p in sorted(ports.items(), key=lambda kv: str(kv[0]))))
+    elif d.get('cfg_mode'):
+        node.lines.append(str(d['cfg_mode']))
     for route in list(d.get('routes') or [])[:2]:
         src_port, dst_port = route[0], route[1]
         node.lines.append(f"P{src_port}→{'?' if dst_port is None else 'P' + str(dst_port)}")
-    node.state = ACTIVE if active else OK
+    node.notes = [f"P{pid}: {p.get('mode', '')} · L2 {_as_int(p.get('l2_min'))}/min · L3 {_as_int(p.get('l3'))}"
+                  for pid, p in sorted(ports.items(), key=lambda kv: str(kv[0]))]
+    node.state = ACTIVE if active or d.get('l2_active') else OK
 
 
 def _rx_echo(node: SchemaNode, d: Optional[dict], tr):
