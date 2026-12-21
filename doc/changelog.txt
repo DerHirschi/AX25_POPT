@@ -1043,6 +1043,17 @@ Fixes:
 - Converse-Host-Links zu TNN: Text und private Nachrichten von TNN-Nutzern mit Nickname kamen nicht an,
   wenn der Nickname Leerzeichen enthält. Eine Nachricht von einem Partner, die niemanden erreicht, steht
   jetzt als Warnung im Log (ohne den Text).
+- BBS-Einstellungen: Eingaben gingen beim Speichern still verloren, das ist behoben. Ein umbenannter
+  Forward-Partner verschwand ganz; jetzt wird er unter dem neuen Rufzeichen gespeichert, mit seinen
+  Routing-Regeln. Ein neuer Partner wird auch mit dem großen „Speichern“ übernommen, nicht nur mit dem Knopf im
+  Reiter. Ist ein Feld eines Partners ungültig (Port, Rufzeichen, AXIP-Port) oder das BBS-Rufzeichen im Reiter
+  Allgemein, bleibt der alte Wert und der Monitor sagt, was nicht übernommen wurde; die übrigen Felder werden
+  gespeichert. Ein leerer AXIP-Port gilt als 0. Löschen einer Routing-Regel traf manchmal eine andere Regel
+  (aus „#HH“ wurde „HH“), Löschen einer Reject/Hold-Regel mit Zahlen schlug fehl, im Connect-Skript löschte
+  „Löschen“ immer die letzte Zeile und „Abbrechen“ behielt neue Zeilen. Auto-Mails: nach einer fehlerhaften
+  Aufgabe fielen alle folgenden weg. Routing-Häkchen gingen verloren, wenn sich beim selben Speichern die
+  Partnerliste änderte. Ohne laufende BBS öffnet das Fenster jetzt. Die Bildlaufleisten bei Reject und CC
+  funktionieren.
 - Direwolf-Port mit erzeugter direwolf.conf: Dire Wolf 1.7 öffnete neben dem KISS-Port von PoPT zusätzlich
   seinen Standardport 8001 auf allen Netzwerkschnittstellen. Die erzeugte Datei schaltet ihn jetzt ab
   (KISSPORT 0 vor dem Port von PoPT). PoPT schreibt die Datei beim nächsten Abgleich neu (Befund U2c).

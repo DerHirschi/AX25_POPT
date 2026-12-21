@@ -198,6 +198,10 @@ class BBSGeneralSettings(ttk.Frame):
         self._get_BID()
 
     def _get_BID(self):
+        if self._bbs_obj is None:           # BS0 F8: no BBS running (e.g. DB init failed) - the window still opens
+            self._bid_ent_var.set('')
+            self._bid_var.set("MID: -")
+            return
         bid = self._bbs_obj.get_bid()
         self._bid_ent_var.set(str(bid))
         bid_str = f"MID: {bid}"
@@ -209,17 +213,21 @@ class BBSGeneralSettings(ttk.Frame):
             mid = int(mid)
         except ValueError:
             return
+        if self._bbs_obj is None:           # BS0 F8
+            return
         self._bbs_obj.set_bid(mid)
         self._get_BID()
 
     ####################################
-    def _get_user_data_fm_vars(self):
+    def _get_user_data_fm_vars(self) -> bool:
+        """ False if the BBS call was not taken (BS0 F7): it keeps its old value, but every other field of this
+            tab is still saved - before, an invalid call silently dropped all of them. """
         user = self._own_call_var.get().upper()
-        if user == 'NOCALL':
-            return
-        if not validate_ax25Call(user):
-            return
-        self._pms_cfg['user']               = user
+        user_ok = user != 'NOCALL' and bool(validate_ax25Call(user))
+        if user_ok:
+            self._pms_cfg['user']           = user
+        else:
+            self.save_note = f"BBS-Call '{user}': {self._getTabStr('invalid_call_titel')}"
         self._pms_cfg['regio']              = str(self._own_regio_var.get().upper())  # TODO Validator
         self._pms_cfg['sysop']              = str(self._sysop_call_var.get())
         self._pms_cfg['single_auto_conn']   = bool(self._singleConn_var.get())
@@ -239,6 +247,7 @@ class BBSGeneralSettings(ttk.Frame):
         self._pms_cfg['local_theme']  = local_theme_cfg
         self._pms_cfg['block_bbs']    = block_bbs_cfg
         self._pms_cfg['block_call']   = block_call_cfg
+        return user_ok
 
     @staticmethod
     def _validate_entry(str_in: str):
@@ -259,5 +268,5 @@ class BBSGeneralSettings(ttk.Frame):
 
     ####################################
     def save_config(self):
-        self._get_user_data_fm_vars()
-        return True
+        self.save_note = ''
+        return self._get_user_data_fm_vars()
