@@ -412,7 +412,10 @@ DOC = {
          'their way back, but everything behind it stays local. Destinations already reported are withdrawn '
          'once (INP/N+); in UI NODES they are left out (N-). PoPT itself still knows and uses all '
          'destinations. In the lock marks this is E>.'),
-        ('Wirkt nur auf Meldungen, nicht auf Verkehr. Ab Werk aus.', 'Affects reports only, not traffic. Off by '
+        ('Wirkt nur auf Meldungen, nicht auf Verkehr, und nur in eine Richtung: Was PoPT DIESEM Nachbarn meldet '
+         '(auch das Live-Netz), bleibt ungefiltert; das sperrt nur die Export-Sperre (no_export_via). Ab Werk aus.',
+         'Affects reports only, not traffic, and only in one direction: what PoPT reports TO this neighbour '
+         '(the live network too) is not filtered; only the export lock (no_export_via) does that. Off by '
          'default.'),
         ('Am Link des Testnachbarn einschalten, nicht am Live-Link.',
          'Switch it on at the link of the test neighbour, not at the live link.'),
