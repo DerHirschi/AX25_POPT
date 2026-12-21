@@ -281,5 +281,45 @@ class TestSessionAsLinkedSide(unittest.TestCase):
             self.assertTrue(callable(getattr(self.session, name, None)), name)
 
 
+
+def _ax25conn():
+    try:
+        from ax25.ax25_l3.ax25Connection import AX25Conn
+    except Exception:       # pragma: no cover - import order of a stripped test copy
+        return None
+    return AX25Conn if hasattr(AX25Conn, '_end_linked_side') else None
+
+
+@unittest.skipIf(_ax25conn() is None, 'needs DEV-AX25 D6 (feature/ax25 f5d741a9)')
+class TestWithRealAX25ConnHelpers(unittest.TestCase):
+    """Together with DEV-AX25: their link_disco helpers, called in a port thread, reach the session
+    through its request_* methods; the work is done in the core thread."""
+    def setUp(self):
+        S.WIRE.clear()
+        S.ENGINES.clear()
+        self.eng = S.make_engine('AAA', 'NODEA', [])
+        self.eng.popt = SimpleNamespace(core_tasker_running=lambda: True)
+        self.calls = []
+        self.session = bare_session(self.eng, self.calls, link=object())
+
+    def run_in_port_thread(self, fnc):
+        t = threading.Thread(target=fnc, name='Port')
+        t.start()
+        t.join(5)
+        self.assertEqual(self.calls, [])
+        self.eng.dispatch_sessions()
+
+    def test_end_linked_side(self):
+        conn = _ax25conn()
+        self.run_in_port_thread(lambda: conn._end_linked_side(self.session, 'link ended', unlink=True))
+        self.assertEqual(self.calls, [('cm_del_link', 'NR-1'), ('conn_disco', threading.current_thread().name)])
+
+    def test_linked_cli_state(self):
+        conn = _ax25conn()
+        self.run_in_port_thread(lambda: conn._linked_cli_state(self.session, 1, prompt=True, unlink=True))
+        me = threading.current_thread().name
+        self.assertEqual(self.calls, [('cm_del_link', 'NR-1'), ('state', me, 1), ('prompt', me)])
+
+
 if __name__ == '__main__':
     unittest.main()
