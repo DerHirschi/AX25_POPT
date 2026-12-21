@@ -33,7 +33,7 @@ except ImportError:
     GTTS_AVAILABLE = False
     gTTS = None
 
-from sound.player import Player, speech_dir
+from sound.player import Player, speech_dir, sound_file
 from sound.speech import LocalSpeech, ENGINE_GTTS, ENGINE_LOCAL, normalize_engine, lang_code
 
 GTTS_TIMEOUT    = 10        # s, the Google request must never block closing PoPT (S2)
@@ -267,24 +267,24 @@ class POPT_Sound:
 
     ##########################################
     def new_conn_sound(self):
-        self.sound_play(self._root_dir + CFG_sound_CONN)
+        self.sound_play(sound_file(self._root_dir, CFG_sound_CONN))
 
     def disco_sound(self):
         """ fm PortHandler """
-        self.sound_play(self._root_dir + CFG_sound_DICO)
+        self.sound_play(sound_file(self._root_dir, CFG_sound_DICO))
 
     def bell_sound(self):
         """ fm mainGUI """
-        self.sound_play(self._root_dir + CFG_sound_BELL)
+        self.sound_play(sound_file(self._root_dir, CFG_sound_BELL))
 
     def rx_beep_sound(self):
-        self.sound_play(self._root_dir + CFG_sound_RX_BEEP)
+        self.sound_play(sound_file(self._root_dir, CFG_sound_RX_BEEP))
 
     def new_aprs_mail_sound(self):
-        self.sound_play(self._root_dir + CFG_sound_APRS_MAIL)
+        self.sound_play(sound_file(self._root_dir, CFG_sound_APRS_MAIL))
 
     def new_bbs_mail_sound(self):
-        self.sound_play(self._root_dir + CFG_sound_BBS_MAIL)
+        self.sound_play(sound_file(self._root_dir, CFG_sound_BBS_MAIL))
 
     # =======================================
     def _stop_all_sound(self):
