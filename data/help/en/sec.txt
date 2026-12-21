@@ -8,6 +8,7 @@
 @syntax SEC ACK <id>|ALL
 @syntax SEC UNBAN <ip|net>
 @syntax SEC CALL <call> I|R [port|*] [min]
+@syntax SEC OWNCALL KNOWN|DEL <call> [path]
 @syntax SEC ALLOW [port] [ON|OFF|DM|IGNORE|ADD <call>|DEL <call>]
 @see SYS
 View and control of the security system. Every SEC command needs the
@@ -22,8 +23,13 @@ SEC TRAFFIC      traffic per service, top IPs
 SEC RULES        rules, with the own values per service
 SEC WAITS        calls that wait after failed logins
 SEC NOTICES      open notices (alerts, hints)
-SEC OWNCALL      own calls heard from foreign paths (measuring; switch
-                 on in the window: Rules > System > Measure)
+SEC OWNCALL      own calls heard from foreign paths and known devices
+                 (switch on in the window: Rules > System; measure and
+                 notices). Column !: ! notice given (suspicion),
+                 ? foreign SSID (check), - below the threshold
+SEC OWNCALL KNOWN <call> [path] known device: no more notices (without
+                 a path for every path); its open notices are done
+SEC OWNCALL DEL <call> [path]   remove a known device again
 SEC BAN <ip|net> [min|P] [reason]
                  ban an address or network (P = permanent, without
                  minutes: next step of the ban ladder)

@@ -819,6 +819,9 @@ class SecurityEngine:
             self.store.put('actions', {'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
         self._flush_minute()
         self.own_calls.tick(now)
+        for ntc in self.own_calls.take_notices():       # O2: hints only - no event, no popup, no ban
+            self.notice('own_call', ntc['kind'], text_key=ntc['text_key'], args=ntc['args'],
+                        severity=ntc['severity'], ref=ntc['ref'], key=ntc['key'])
         if self._first_tick is None:
             self._first_tick = now
         if (self._checked is None and now - self._first_tick >= SETUP_FIRST_SEC) or \

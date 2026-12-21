@@ -241,7 +241,7 @@ Grundregeln
       jede Sekunde abfragen, nur bei Änderung neu zeichnen. Aufbewahrung
       quittierter Meldungen: Konfig notice_keep_days (Vorgabe 30, 1…3650).
 
-  sec.own_calls                                          (Call-Missbrauch O1, nur messen)
+  sec.own_calls                                          (Call-Missbrauch O1 messen, O2 Hinweise)
       Zählt, wo eigene Calls (Stationen, BBS, Node, Pipes; weitere Bereiche:
       sec.own_calls.register(area, fnc), fnc() -> ['MD2SAW-7', …]) von fremden
       Wegen zu hören sind. Haken in ax25Port (DEV-AX25): tx_out und
@@ -258,7 +258,19 @@ Grundregeln
       Beobachtungen in data/security/own_call.json (Autosave, Beenden; Laden beim
       Start oder beim Einschalten, dann wird addiert). Defekte Datei: .bad,
       einmal warnen, weiterzählen.
-      Keine Meldungen, kein Popup (O2/O3, SKIZZE_CALL_MISSBRAUCH).
+      O2 (warn, ab Werk aus; wer measure an hatte, bekommt warn mit an): Hinweise
+      im Security Center, area 'own_call', kind 'foreign_use' (genauer Call,
+      Stärke stark/mittel, severity warn, „Verdacht“) oder 'foreign_ssid'
+      (Grundcall unser, SSID fremd, severity info, „prüfen“). Je call|path ein
+      Hinweis (key own_call|<call>|<path>, ref owncall:<call>|<path>), wenn im
+      Fenster count_window_s (600) MIN_COUNT Treffer kommen: direct 2, digi 2,
+      connect 1. Danach höchstens einmal am Tag. Schwach (shared_ports) nie.
+      Kein Popup, kein PN, kein Ereignis, keine Sperre. Die Haken stellen nur
+      in eine Warteschlange, der Engine-Tick schreibt die Hinweise.
+      Ein-Klick „bekanntes Gerät“: admin.own_call_known(call, path='', hours=0,
+      note, who) -> A8-Eintrag, offene Hinweise dazu erledigt, Audit
+      sec_own_call_known; own_call_known_remove(call, path). CLI SEC OWNCALL
+      KNOWN|DEL <call> [path]. Popup bleibt O3.
 
   sec.register_lock_provider(service, rows_fnc, unlock_fnc)   (R28, BBS-Call-Sperre)
   sec.unregister_lock_provider(service)
