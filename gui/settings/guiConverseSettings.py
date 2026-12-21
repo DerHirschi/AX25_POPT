@@ -33,6 +33,7 @@ class ConverseSettings(SettingsTab):
         self._links = form['links']
         self._edit_name = None
         self._after_id = None
+        self._conds = []            # LocalConverse.conditions() (warning line)
         port_cfgs = POPT_CFG.get_port_CFGs() or {}
         self._port_ids = radio_cfg_ids(port_cfgs)
         self._port_texts = {pid: self._port_text(pid, port_cfgs.get(pid, {})) for pid in self._port_ids}
@@ -200,11 +201,24 @@ class ConverseSettings(SettingsTab):
                 self._get('cv_yes') if link['enabled'] else self._get('cv_no'), self._state_text(link, row))
 
     def _show_master_warning(self):
+        """ The warning line: master switch off in the form, else the current host link problems
+        (LocalConverse.conditions(), the same the system warning icon shows; CONVERSE-27) """
         count = model.master_off_partners(bool(self._host_enabled.get()), self._links)
         if count:
             show_state(self._master_warn, 'wait', self._get('cv_master_off_warn').format(count))
-        else:
+            return
+        line = model.condition_line(self._conds)
+        if line is None:
             self._master_warn.configure(text='')
+            return
+        look, key, params, more = line
+        try:
+            text = self._get(key).format(*params)
+        except (IndexError, KeyError, ValueError):
+            text = key
+        if more:
+            text += self._get('cv_cond_more').format(more)
+        show_state(self._master_warn, look, text)
 
     def _show_status(self):
         conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
@@ -217,6 +231,16 @@ class ConverseSettings(SettingsTab):
                 logger.debug(f"Converse settings: host status not readable: {ex}")
         look, key, args = model.summary(status)
         show_state(self._status, look, self._get(key).format(*args))
+        conds = []
+        get = getattr(conv, 'conditions', None)
+        if callable(get):
+            try:
+                conds = get()
+            except Exception as ex:
+                logger.debug(f"Converse settings: host link conditions not readable: {ex}")
+        if conds != self._conds:
+            self._conds = conds
+            self._show_master_warning()
 
     def _fill_list(self):
         rows = self._rows()

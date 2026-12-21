@@ -16,10 +16,12 @@ The worker thread (or process() in tests) does the rest:
 
 Tk-free, standard library only (Python >= 3.8).
 """
+import re
 import threading
 import time
 from collections import deque
 
+from cfg.log_helpers import mask_host
 from cfg.logger_config import logger
 from cfg.notify_cfg import normalize_notify_cfg, target_wants, target_details
 from core.notify.targets import make_target
@@ -33,6 +35,21 @@ PORT_PROBE_S  = 10.0        # port watch interval
 PORT_GRACE_S  = 120.0       # a port that never ran: port_down after this time
 TICK_S        = 1.0
 MAX_TEXT      = 1000        # characters per message
+
+
+
+# External targets (Telegram, later BBS mail) never get a plain IP address (review R25 SOLL-1):
+# callers give an external detail with mask_host(), and as a second line of defence every IPv4/IPv6
+# address left in an external detail is masked as well. Local targets (log) get the detail as it is.
+_IPV4_RE = re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])')
+_IPV6_RE = re.compile(r'(?<![\w:])(?=[0-9A-Fa-f:]*::|(?:[0-9A-Fa-f]{1,4}:){7})'
+                      r'[0-9A-Fa-f:]{2,39}(?:%\w+)?(?![\w:])')
+
+
+def mask_ips(text: str) -> str:
+    """ Every IPv4/IPv6 address in the text replaced by mask_host(address) """
+    text = _IPV4_RE.sub(lambda m: mask_host(m.group(0)), str(text or ''))
+    return _IPV6_RE.sub(lambda m: mask_host(m.group(0)), text)
 
 
 class _Group:
@@ -128,26 +145,30 @@ class NotifyHub:
             return False
         return any(target_wants(cfg, name, category) for name in cfg.get('targets', {}))
 
-    def publish(self, category: str, text: str, detail: str = '', key: str = '') -> bool:
-        """ True = queued. Cheap: callers are port, CLI and GUI threads """
+    def publish(self, category: str, text: str, detail: str = '', key: str = '', detail_ext=None) -> bool:
+        """ True = queued. Cheap: callers are port, CLI and GUI threads.
+            detail_ext: the detail for external targets (e.g. with mask_host); None = detail.
+            IP addresses still in it are masked anyway (mask_ips) """
         if not self.wanted(category):
             return False
         with self._lock:
             if len(self._inbox) >= INBOX_MAX:
                 self._inbox.popleft()
                 self.dropped += 1
-            self._inbox.append((category, str(text)[:MAX_TEXT], str(detail or '')[:MAX_TEXT], str(key)))
+            ext = detail if detail_ext is None else detail_ext
+            self._inbox.append((category, str(text)[:MAX_TEXT], str(detail or '')[:MAX_TEXT], str(key),
+                                str(ext or '')[:MAX_TEXT]))
         self._wake.set()
         return True
 
-    def alarm(self, category: str, on: bool, text: str, detail: str = '', key: str = '') -> bool:
+    def alarm(self, category: str, on: bool, text: str, detail: str = '', key: str = '', detail_ext=None) -> bool:
         """ Alarm states are set again and again (e.g. every new mail): send only off -> on """
         akey = (category, key)
         with self._lock:
             was = self._alarms.get(akey, False)
             self._alarms[akey] = bool(on)
         if on and not was:
-            return self.publish(category, text, detail, key)
+            return self.publish(category, text, detail, key, detail_ext)
         return False
 
     def on_security_alert(self, alert: dict):
@@ -155,9 +176,10 @@ class NotifyHub:
         lang = self._lang()
         rule = str(alert.get('rule', ''))
         service = str(alert.get('service', ''))
-        detail = f"{alert.get('ip', '')}: {alert.get('reason', '')}"
-        self.publish('security', _text('security', lang, rule=rule, service=service), detail,
-                     key=f'{rule}/{service}')
+        ip = str(alert.get('ip', ''))
+        reason = alert.get('reason', '')
+        self.publish('security', _text('security', lang, rule=rule, service=service), f"{ip}: {reason}",
+                     key=f'{rule}/{service}', detail_ext=f"{mask_host(ip)}: {reason}")
 
     def status_text(self) -> str:
         """ Answer to /status (Telegram): the headless status line, own call first """
@@ -176,9 +198,10 @@ class NotifyHub:
         lang = self._lang()
         rule = str(rec.get('rule', ''))
         service = str(rec.get('service', ''))
-        detail = f"{rec.get('key', '')}: {rec.get('reason', '')}"
-        self.publish('security', _text('security_ban', lang, rule=rule, service=service), detail,
-                     key=f'ban/{rule}/{service}')
+        host = str(rec.get('key', ''))
+        reason = rec.get('reason', '')
+        self.publish('security', _text('security_ban', lang, rule=rule, service=service), f"{host}: {reason}",
+                     key=f'ban/{rule}/{service}', detail_ext=f"{mask_host(host)}: {reason}")
 
     def send_test(self) -> bool:
         """ Test message to every enabled target (settings window / console), ignores categories """
@@ -250,7 +273,7 @@ class NotifyHub:
             events = list(self._inbox)
             self._inbox.clear()
         window = cfg.get('window_s', 60)
-        for category, txt, detail, key in events:
+        for category, txt, detail, key, detail_ext in events:
             gkey = (category, key)
             grp = self._groups.get(gkey)
             if grp is not None and now < grp.until:
@@ -259,7 +282,7 @@ class NotifyHub:
             if grp is not None:
                 self._flush_group(grp, window, category)
             self._groups[gkey] = _Group(txt, now + window)
-            self._emit(category, txt, detail, cfg)
+            self._emit(category, txt, detail, cfg, detail_ext)
         for gkey, grp in list(self._groups.items()):
             if now >= grp.until or final:
                 self._flush_group(grp, window, gkey[0])
@@ -272,14 +295,23 @@ class NotifyHub:
                        self._cfg)
         grp.extra = 0
 
-    def _emit(self, category, txt, detail, cfg):
+    def _is_local(self, name) -> bool:
+        """ Only targets that say so (log) are local; unknown = external """
+        entry = self._targets.get(name)
+        return bool(entry is not None and getattr(entry[1], 'local', False))
+
+    def _emit(self, category, txt, detail, cfg, detail_ext=None):
         with self._lock:
             for name in cfg.get('targets', {}):
                 if not target_wants(cfg, name, category):
                     continue
                 body = txt
                 if detail and target_details(cfg, name):
-                    body = f"{txt}\n{detail}"
+                    if self._is_local(name):
+                        body = f"{txt}\n{detail}"
+                    else:
+                        ext = mask_ips(detail if detail_ext is None else detail_ext)
+                        body = f"{txt}\n{ext}" if ext else txt
                 self._queue_out(name, body)
 
     def _queue_out(self, name, body):
