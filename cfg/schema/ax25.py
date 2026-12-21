@@ -8,6 +8,7 @@ parm_PortParm), monitor colours (GUI), parm_telnet (DEV-Telnet), parm_ext_instan
 multicast (DEV-Multicast) and the dict settings station_tx / dist_km of a group (no schema type yet).
 """
 from ax25.ax25_l2.ax25Kiss import SMACK_MODES
+from ax25.ax25_ports.ax25Port_AX25Kernel import KERNEL_OUTGOING_MODES
 from ax25.ax25_l3.eax_config import EAX_LIMITS, EAX_MODES
 from ax25.ax25_ports import dama_master, dama_slave
 from ax25.ax25_ports.port_group import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES
@@ -33,6 +34,12 @@ GROUPS = {
 _OWNER = 'DEV-AX25'
 _PORT = 'port_cfgs.*.'
 _GROUP = 'portGroup_cfg.*.'
+
+_KERNEL_OUT_NAMES = {
+    'monitor': ('nur Monitor', 'monitor only'),
+    'ignore': ('ignorieren', 'ignore'),
+    'rx': ('als Empfang', 'as reception'),
+}
 
 _SMACK_NAMES = {
     'auto': ('auto (TNC beginnt)', 'auto (TNC starts)'),
@@ -214,6 +221,14 @@ ENTRIES = [
                'Wert kürzt sie (5 = höchstens 5 s). Ab Werk 30.',
                'Longest wait between two attempts. The pauses grow 1, 2, 5, 10, 30 s; a smaller value cuts them '
                '(5 = at most 5 s). Default 30.'), 's'),
+    # == AX.25 kernel port (G5, ax25/ax25_ports/ax25Port_AX25Kernel.py)
+    P(_PORT + 'parm_kernel_outgoing', 'ax25.device', ('Fremde Sendungen (Kernel)', 'Foreign frames (kernel)'),
+      ('Nur AX.25-Kernel-Port: was andere Programme auf dem Interface senden (z. B. beacon). Monitor (ab Werk): '
+       'nur im Monitor zeigen. Ignorieren: gar nicht zeigen. Empfang: wie bis R37 als Empfang behandeln.',
+       'AX.25 kernel port only: what other programs send on the interface (e.g. beacon). Monitor (default): '
+       'show it in the monitor only. Ignore: do not show it. Reception: treat it as received, as up to R37.'),
+      'choice', choices=tuple((mode, _KERNEL_OUT_NAMES[mode]) for mode in KERNEL_OUTGOING_MODES), restart=True,
+      protect='access_port', owner=_OWNER),
     # == TNC probe at open (PRIO 45a, KISS serial, ax25/ax25_ports/tnc_probe.py)
     _port_bool('parm_tnc_probe', 'ax25.tnc', ('TNC beim Öffnen prüfen', 'Probe the TNC when opening'),
                ('Ab Werk aus. An: PoPT fragt beim Öffnen, in welchem Modus der TNC steht und welche Firmware er hat '

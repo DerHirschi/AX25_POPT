@@ -339,7 +339,7 @@ class TestTodayKernel(unittest.TestCase):
         FakeRawSocket.instances.clear()
 
     def test_no_cap_net_raw(self):
-        """ TODAY: no CAP_NET_RAW -> AX25DeviceFAIL logged in the constructor, port not running. G5 adds a hint """
+        """ no CAP_NET_RAW -> AX25DeviceFAIL logged in the constructor, port not running; G5: with a hint """
         def denied(*_a, **_k):
             raise PermissionError(1, 'Operation not permitted')
         sock_mod = kernel_socket_module()
@@ -348,6 +348,8 @@ class TestTodayKernel(unittest.TestCase):
             port = make_port(AX25KernelDEV, port_cfg(7, 'AX25KERNEL', ('ax0', 0)))
         self.assertFalse(port.device_is_running)
         self.assertIsNone(port.device)
+        self.assertIn('CAP_NET_RAW', port._init_error)
+        self.assertIn('setcap cap_net_raw=ep', port._init_error)
 
     def test_interface_missing(self):
         sock_mod = kernel_socket_module(bind_error=OSError(19, 'No such device'))
@@ -356,14 +358,56 @@ class TestTodayKernel(unittest.TestCase):
         self.assertFalse(port.device_is_running)
         self.assertTrue(FakeRawSocket.instances[-1].closed)
 
-    def test_own_frames_come_back_as_rx(self):
-        """ TODAY: recv() cannot tell own (outgoing) frames from received ones; both come back as RX.
-            G5 (F4) puts outgoing ones into the monitor only """
-        with mock.patch.object(kernel_mod, 'socket', kernel_socket_module(script=[b'\x00' + FRAME])):
+    def test_foreign_outgoing_frames(self):
+        """ G5 (F4/K7): what another program sends on ax0 (PACKET_OUTGOING) is no reception: monitor only
+            (default), ignored, or as before as a reception (parm_kernel_outgoing 'rx') """
+        out = kernel_mod.PACKET_OUTGOING
+        for mode, expect in (('monitor', [True, False]), ('ignore', [False]), ('rx', [False, False])):
+            cfg = port_cfg(7, 'AX25KERNEL', ('ax0', 0))
+            cfg['parm_kernel_outgoing'] = mode
+            script = [(b'\x00' + FRAME, out), b'\x00' + FRAME]
+            with mock.patch.object(kernel_mod, 'socket', kernel_socket_module(script=script)):
+                port = make_port(AX25KernelDEV, cfg)
+            self.addCleanup(port.close_device)
+            got = []
+            with mock.patch.object(kernel_mod, 'socket', kernel_socket_module()):
+                for _ in range(2):
+                    buf = port._rx()
+                    if buf is not None:
+                        got.append(bool(getattr(buf, 'monitor_only', False)))
+            self.assertEqual(got, expect, mode)
+
+    def test_monitor_only_frame_not_received(self):
+        with mock.patch.object(kernel_mod, 'socket', kernel_socket_module()):
             port = make_port(AX25KernelDEV, port_cfg(7, 'AX25KERNEL', ('ax0', 0)))
         self.addCleanup(port.close_device)
-        port._tx_device(tx_frame(FRAME))
-        self.assertEqual(drain_rx(port, timeout=0.5), [FRAME])
+        buf = SimpleNamespace(raw_data=FRAME, kiss_frame=b'\x00' + FRAME, monitor_only=True, tnc_channel=0,
+                              axip_add=('', 0))
+        with mock.patch.object(port, '_update_monitor') as monitor, \
+                mock.patch.object(port, 'rx_handler') as rx:
+            port._process_rx_buf(buf)
+        self.assertEqual(monitor.call_args.kwargs['tx'], True)
+        rx.assert_not_called()
+
+    def test_unknown_outgoing_mode_is_monitor(self):
+        self.assertEqual(kernel_mod.outgoing_mode({'parm_kernel_outgoing': 'xx'}), 'monitor')
+        self.assertEqual(kernel_mod.outgoing_mode({}), 'monitor')
+
+    def test_interface_call_warning(self):
+        """ G5 (K12): the interface has the call of a PoPT station -> one WARNING """
+        hw = bytes(ord(c) << 1 for c in 'MD1ABC') + bytes([(1 << 1) | 0x60])
+        self.assertEqual(kernel_mod.ax25_hw_call(hw), 'MD1ABC-1')
+        self.assertEqual(kernel_mod.ax25_hw_call(bytes(ord(c) << 1 for c in 'MD1ABC') + b'\x60'), 'MD1ABC')
+        for calls, warned in ((['MD1ABC-1', 'MD2XYZ'], 'MD1ABC-1'), (['MD2XYZ'], '')):
+            with mock.patch.object(kernel_mod, 'socket', kernel_socket_module()), \
+                    mock.patch.object(AX25KernelDEV, '_interface_call', return_value='MD1ABC-1'), \
+                    mock.patch.object(kernel_mod.POPT_CFG, 'get_stat_CFG_keys', return_value=calls):
+                port = make_port(AX25KernelDEV, port_cfg(7, 'AX25KERNEL', ('ax0', 0)))
+            self.addCleanup(port.close_device)
+            self.assertEqual(getattr(port, '_if_call_warned', ''), warned)
+
+    def test_receive_buffer(self):
+        self.assertGreaterEqual(kernel_mod.KERNEL_RX_MAX, 2048 + 20)
 
     def test_device_error_on_recv(self):
         with mock.patch.object(kernel_mod, 'socket', kernel_socket_module(script=[OSError(100, 'Network is down')])):
