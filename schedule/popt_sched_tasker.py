@@ -74,6 +74,24 @@ class PoPTSchedule_Tasker:
                               f"Sched-Tasker: task {name} failed: {ex!r}", exc_info=True)
 
     ####################################
+    # DX mode (PRIO 53, E2, planung/AUTOMATION/SKIZZE_DXMODUS.md version 2)
+    def _dx_blocked(self, port_ids) -> set:
+        """ the ports of port_ids on which the DX mode holds beacons back (dx.is_active(port) and
+        dx_mode_cfg beacons_off); empty without a DX mode in this core. Asked only AFTER is_schedule(): the
+        run is used up, so a beacon is skipped and not sent again when DX ends (no burst). """
+        try:
+            dx = getattr(getattr(self._port_handler, 'api', None), 'get_dx_mode', lambda: None)()
+            if dx is None:
+                return set()
+            blocked = {p for p in port_ids if dx.is_active(p) is True}       # bool by contract
+            if blocked and dx.cfg().get('beacons_off', True) is False:
+                return set()
+            return blocked
+        except Exception as ex:             # a broken DX mode must not stop the beacons
+            log_throttled(logger, logging.ERROR, 'sched_dx_mode', f"Sched-Tasker: DX mode query: {ex!r}")
+            return set()
+
+    ####################################
     # Auto Connection Tasker
     def _start_AutoConnTask(self, conf, sched_conf=None):
         if self._is_AutoConn_maxConn(conf):
@@ -144,6 +162,10 @@ class PoPTSchedule_Tasker:
         if sched_conf:
             if not sched_conf.is_schedule():
                 return
+        if self._dx_blocked([conf.get('port_id')]):
+            logger.debug(f"Sched-Tasker: beacon {conf.get('own_call')}>{conf.get('dest_call')} "
+                         f"port {conf.get('port_id')} skipped (DX mode)")
+            return
         beacon = BeaconTask(self._port_handler, conf)
         beacon.send_it()
 
@@ -171,7 +193,13 @@ class PoPTSchedule_Tasker:
             if not sched_conf.is_schedule():
 
                 return
-
+        dx_ports = self._dx_blocked(conf.get('be_ports', []))
+        if dx_ports:                        # X4: only on the ports without DX
+            ports = [p for p in conf.get('be_ports', []) if p not in dx_ports]
+            if not ports:
+                logger.debug(f"Sched-Tasker: APRS beacon {conf.get('be_from')} skipped (DX mode)")
+                return
+            conf = dict(conf, be_ports=ports)
         beacon = APRSbeaconTask(self._port_handler, conf)
         beacon.send_it()
 

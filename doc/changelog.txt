@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- DX-Modus: Baken und APRS-Baken setzen auf den Ports im DX-Modus aus (Einstellung „Baken aus“, ab Werk an).
+  Ein ausgefallener Termin wird nicht nachgeholt: Nach dem DX-Ende sendet jede Bake zu ihrem nächsten regulären
+  Termin, es gibt keinen Bakenschwall. Eine APRS-Bake mit mehreren Ports sendet weiter auf den Ports ohne DX.
 - Stationstexte (PRIO 52): Neue Regel-Aktion „Textvariante“ (text_variant). Eine Regel schaltet damit die Texte einer
   eigenen Station auf eine Variante um, zum Beispiel bei DX-Alarm oder über einen GPIO-Eingang. Beim Ende der Regel
   gelten wieder die normalen Texte, außer es wurde inzwischen von Hand (TEXT VAR) eine andere Variante gewählt.

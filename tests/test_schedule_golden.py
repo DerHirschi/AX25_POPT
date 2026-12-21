@@ -423,5 +423,73 @@ class TaskerGateGoldenTest(BerlinTZ):
         self.assertEqual([self.fmt(t)[11:] for t, _, _ in log], ['10:10:01.500000', '10:20:01.500000'])
 
 
+class FakeDx:
+    """ the query side of core/dx_mode.DxMode (DEV-Core aff4be46/60f55762): is_active(port) -> bool, cfg() """
+
+    def __init__(self, ports=(), beacons_off=True):
+        self.ports, self.beacons_off = set(ports), beacons_off
+
+    def is_active(self, port_id) -> bool:
+        return port_id in self.ports
+
+    def cfg(self) -> dict:
+        return {'beacons_off': self.beacons_off}
+
+
+class TaskerDxModeGoldenTest(BerlinTZ):
+    """ E2 (PRIO 53 DX mode): a beacon on a DX port is skipped AFTER is_schedule(): the run is used up, so
+    nothing is sent again when DX ends (no catch-up burst, unlike the gates above); the next run is on the
+    old grid. Other ports are not touched; an APRS beacon goes out on its ports without DX (X4). """
+    START = (2026, 12, 22, 10, 0, 0)
+
+    def _rec(self, cfg, dx):
+        rec = Recorder(cfg, self.ts(*self.START))
+        rec.tasker._port_handler.api.get_dx_mode.return_value = dx
+        self.addCleanup(rec.stop)
+        return rec
+
+    def test_beacon_skipped_on_dx_port_no_catch_up(self):
+        dx = FakeDx(ports={1})
+        cfg = FakeCfg([beacon('DX1', new_cfg(intervall=10)), beacon('OTHER', new_cfg(intervall=10), port_id=2)])
+        rec = self._rec(cfg, dx)
+        rec.run(1500)                                            # 10:00 .. 10:25, DX on port 1
+        dx.ports.clear()                                         # DX ends 10:25:00
+        log = rec.run(1600)                                      # .. 10:51:40
+        got = [(self.fmt(t)[11:19], key) for t, _, key in log]
+        # a gate would send at 10:25:01.5 (catch-up); DX used the runs up: next one on the old grid
+        self.assertEqual([g for g in got if g[1] == 'DX1'],
+                         [('10:30:01', 'DX1'), ('10:40:01', 'DX1'), ('10:50:01', 'DX1')])
+        self.assertEqual([g for g in got if g[1] == 'OTHER'],
+                         [('10:10:01', 'OTHER'), ('10:20:01', 'OTHER'), ('10:30:01', 'OTHER'),
+                          ('10:40:01', 'OTHER'), ('10:50:01', 'OTHER')])
+
+    def test_beacons_off_false_and_no_dx_mode(self):
+        for dx in (FakeDx(ports={1}, beacons_off=False), None):
+            with self.subTest(dx=dx):
+                rec = self._rec(FakeCfg([beacon('B', new_cfg(intervall=10))]), dx)
+                self.assertEqual(len(rec.run(700)), 1)
+
+    def test_aprs_only_on_ports_without_dx(self):
+        dx = FakeDx(ports={1})
+        a = aprs_beacon('MD3XXX-10', new_cfg(intervall=10))          # be_ports [1, 3]
+        rec = self._rec(FakeCfg(aprs={'MD3XXX-10': a}), dx)
+        sent = []
+        popt_sched_tasker.APRSbeaconTask.side_effect = lambda ph, conf: (
+            sent.append(list(conf['be_ports'])) or mock.Mock())
+        rec.run(700)
+        self.assertEqual(sent, [[3]])
+        self.assertEqual(a['be_ports'], [1, 3])                  # the scheduler's config is not changed
+        dx.ports.update({3})
+        rec.run(600)
+        self.assertEqual(sent, [[3]])                            # all its ports DX: skipped
+
+    def test_dx_query_error_sends_anyway(self):
+        dx = mock.Mock()
+        dx.is_active.side_effect = RuntimeError('dx broken')
+        rec = self._rec(FakeCfg([beacon('B', new_cfg(intervall=10))]), dx)
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(len(rec.run(700)), 1)
+
+
 if __name__ == '__main__':
     unittest.main()
