@@ -232,7 +232,7 @@ class DualPortSettingsWin(tk.Toplevel):
 
     def _save_cfg(self):
         self._set_cfg_to_port()
-        POPT_CFG.save_MAIN_CFG_to_file()
+        POPT_CFG.request_save()         # background writer, the GUI does not wait for the disk (R28 S1)
 
     def _set_new_port_tab(self):
         if -1 not in self.tab_list.keys():
