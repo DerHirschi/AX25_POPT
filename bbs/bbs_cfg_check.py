@@ -18,6 +18,19 @@ PORT_RANGES = dict(block_time=(0, 1440), send_limit=(0, 1024), conn_limit=(1, 10
 AXIP_PORT_TYPES = ('AXIP',)
 
 
+DEAD_CONN_DEFAULT = 5          # min, t_o_dead_conn
+
+
+def dead_conn_minutes(value) -> int:
+    """ t_o_dead_conn in minutes as the session uses it: 0, below 0 or no number -> the default 5 min
+        (KOORDINATION: a silent partner holding the link must never block a port for good); at least 1. """
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError):
+        return DEAD_CONN_DEFAULT
+    return minutes if minutes >= 1 else DEAD_CONN_DEFAULT
+
+
 def _part_ok(part: str) -> bool:
     return 1 <= len(part) <= WORD_MAX and part.isascii() and part.isalnum()
 

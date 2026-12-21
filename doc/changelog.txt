@@ -38,6 +38,9 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Forward-Partner: Ein Timeout für tote Verbindungen von 0 Minuten schaltete die Prüfung ganz ab. Ein
+  Partner, der die Verbindung hält und schweigt, blockierte damit den Port auf Dauer. 0 (oder weniger) gilt
+  jetzt als 5 Minuten und wird beim Laden so gespeichert, mit einem Hinweis im Log; die Untergrenze ist 1 Minute.
 - BBS: Dauerbetrieb: Scheitert ein Teilschritt der BBS-Zeitaufgaben dauerhaft (z. B. der Mail-Import),
   laufen die übrigen weiter; vorher konnte so der Forward still stehen bleiben. Der Fehler steht mit dem
   Namen des Schritts im Log.

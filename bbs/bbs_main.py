@@ -68,6 +68,7 @@ class BBS:
         # Config's
         self._pms_cfg: dict      = POPT_CFG.get_BBS_cfg()
         self._fwd_cfg            = self._pms_cfg.get('fwd_bbs_cfg',  {})
+        self._fix_dead_conn_timeouts()
         prime_hosts(self._fwd_cfg)      # AXIP host names, off the CLI thread (R19d SOLL 1)
         # call locks of the BBS login in the security window (SKIZZE_CALL_SPERRE_GUI, variant A)
         from core.security import get_security
@@ -175,6 +176,7 @@ class BBS:
             BBS_LOG.info(self._logTag + "ReInit: Read new Config")
             self._pms_cfg       = POPT_CFG.get_BBS_cfg()
             self._fwd_cfg       = self._pms_cfg.get('fwd_bbs_cfg', {})
+            self._fix_dead_conn_timeouts()
             prime_hosts(self._fwd_cfg)
             self._fwd_port_cfg  = self._pms_cfg.get('fwd_port_cfg', {})
 
@@ -325,6 +327,28 @@ class BBS:
     def tasker(self):
         """ Main Loop(Port-Handler) Speed """
         return self._tasker_queue()
+
+    def _fix_dead_conn_timeouts(self) -> list:
+        """ On load: t_o_dead_conn 0 / below 1 becomes 5 min, written back once (also for the connect task of
+            the scheduler, which reads the saved config) with one log line per partner. -> fixed partners """
+        fixed = []
+        for call, pcfg in (self._fwd_cfg or {}).items():
+            if not isinstance(pcfg, dict) or 't_o_dead_conn' not in pcfg:
+                continue
+            value = pcfg.get('t_o_dead_conn')
+            minutes = bbs_cfg_check.dead_conn_minutes(value)
+            if minutes != value:
+                pcfg['t_o_dead_conn'] = minutes
+                fixed.append(call)
+                logger.warning(self._logTag + f'Forward partner {call}: dead connection timeout {value!r} is not '
+                                              f'allowed (a silent partner would block the port), set to {minutes} min')
+        if fixed:
+            try:
+                POPT_CFG.set_BBS_cfg(self._pms_cfg)
+                POPT_CFG.request_save()
+            except Exception as ex:
+                logger.error(self._logTag + f'dead connection timeout: saving the fix failed: {ex!r}')
+        return fixed
 
     def _step(self, name: str, fnc, *args):
         """ Long run (CLEANUP>BBS-7 H2): one failing step must not stop the steps after it - before, a
