@@ -111,12 +111,16 @@ class _TcpFake:
         self.raw_in = bytearray()       # every byte the port sent
         self._lock = threading.Lock()
         self._stop = threading.Event()
+        self._refusing = False
         self._th = threading.Thread(target=self._run, daemon=True)
         self._th.start()
 
     def _run(self):
         while not self._stop.is_set():
             if self.conn is None:
+                if self._refusing:
+                    time.sleep(0.02)
+                    continue
                 try:
                     conn, _addr = self.sock.accept()
                 except (socket.timeout, OSError):
@@ -177,6 +181,15 @@ class _TcpFake:
             except OSError:
                 pass
         self._drop()
+
+    def refuse(self):
+        """ the TNC/soundmodem is gone: listening socket closed, every connect is refused (G1 backoff) """
+        self._refusing = True
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+        self.close_client()
 
     def wait_client(self, timeout=3.0, count=1) -> bool:
         return wait_for(lambda: self.conn is not None and self.accepted >= count, timeout)
