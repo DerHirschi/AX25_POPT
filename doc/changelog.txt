@@ -626,6 +626,15 @@ Neu:
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
   wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
+- Converse: Host-Links über TCP (PRIO 56, Stufe 1, ab Werk aus). Im Tab Converse gibt es für Partner den Weg
+  „anrufen (TCP)“ mit Adresse:Port (Vorgabe 3600), auch für Linux-conversd ohne Rufzeichen; am Node-Prompt
+  CONV C <name> <adresse> [<port>] wie bei TNN. Wahlweise mit Rückfall über AX.25 oder NET/ROM, wenn TCP
+  ausfällt. Zeilen eines TCP-Partners gehen nicht auf Funk (Funk-Links, Nutzer auf Funkports), außer der Sysop
+  setzt beim Partner „darf auf Funk“. Der TNB-Import übernimmt CONV C mit Adresse als TCP-Partner.
+- Converse: TCP-Server für Host-Links (PRIO 56, Stufe 2, ab Werk aus). Im Tab Converse neben „Host-Links ein“:
+  TCP-Server mit Adresse (ab Werk 127.0.0.1) und Port (3600). Er nimmt nur eingetragene Partner an, von ihrer
+  Adresse: Weg TCP oder „nur annehmen“ mit Adresse (dann ohne Rufzeichen, z. B. Linux-conversd). Das
+  Security-System prüft jede Verbindung; fremde Adressen und Protokolle werden abgewiesen.
 - Converse: NODES-Alias für die Converse-Station (optional, ab Werk leer = aus), z. B. CONV wie bei xnet. Im
   Tab Converse neben dem Hostnamen. Die Station erscheint damit im NET/ROM-Rundspruch als CONV:<Rufzeichen>,
   und Connects über NET/ROM an sie kommen an. Braucht eine Converse-Station; ein eigener Eintrag in der

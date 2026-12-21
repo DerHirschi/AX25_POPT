@@ -17,14 +17,24 @@ nodes_alias   alias of the converse station in the NET/ROM broadcast (NODES), li
               a local station (with_converse_alias), an entry of the sysop in the routing list
               'local' for the same call wins. Up to 6 characters A-Z 0-9 - _ (TNN alias)
 host_links    configured partners (TNN permlinks), at most 10, names unique; one entry:
-              {'name': 'md2nod', 'call': 'MD2NOD-3', 'mode': 'l2'|'l4'|'accept',
+              {'name': 'md2nod', 'call': 'MD2NOD-3', 'mode': 'l2'|'l4'|'accept'|'tcp',
                'port_id': 0, 'via': ['MD5DIG'], 'enabled': True}
+              mode 'tcp' (PRIO 56 S1, host link over TCP to PoPT/TNN/conversd) adds
+               'addr': host name or IP, 'tcp_port': 1..65535,
+               'fallback': ''|'l2'|'l4' (dialed when TCP fails; needs the call, 'l2' a port),
+               'to_radio': False - lines of this partner may go to radio links and radio users
+               (radio boundary, default off: an internet partner stays off the air);
+              the call may be '' for a 'tcp' partner without fallback (conversd has none)
               invalid entries are dropped, not repaired
 host_limits   overrides of the link limits (HOST_LIMITS of converse/hostcmds.py), each within
               HOST_LIMIT_RANGES; unknown keys and invalid values are dropped (built-in value then)
 trace         protocol trace of the host links to channel 32767 (default off)
 web_hostnet   users of the web converse (PRIO 42) are visible in the host network (default off:
               they and their texts stay on this host)
+tcp_listen    TCP server for host links (PRIO 56 S2, default off; only with host_enabled): accepts
+              only configured partners - way 'tcp', or 'accept' with an 'addr' - from their address
+tcp_bind      IP address of the server (default 127.0.0.1; '0.0.0.0' / '::' = all)
+tcp_listen_port  port of the server (default 3600, 1..65535)
 
 Unknown keys are kept (settings of a newer PoPT). IRC only after its own release.
 """
@@ -47,11 +57,58 @@ HOST_LIMIT_RANGES = {
     'host_timeout':     (10, 600),
 }
 MAX_HOST_LINKS = 10         # TNN MAXCVSHOST
-LINK_MODES     = ('l2', 'l4', 'accept')
+LINK_MODES     = ('l2', 'l4', 'accept', 'tcp')
+FALLBACK_MODES = ('', 'l2', 'l4')
+TCP_PORT_DEFAULT = 3600         # conversd / TNN IPCONV
 
 _CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
 _LINK_NAME_RE = re.compile(r'^[a-z0-9.\-]{1,15}$')
 _HOSTNAME_RE = re.compile(r'^(?=.*[a-z])[a-z0-9.\-]{4,9}$')
+_DNS_RE = re.compile(r'^(?=.{1,253}$)[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?)*$')
+
+
+def normalize_tcp_addr(raw) -> str:
+    """ Host name or IP address of a TCP partner, lower case; '' if not usable """
+    import ipaddress
+    addr = str(raw or '').strip().lower()
+    if addr.startswith('[') and addr.endswith(']'):
+        addr = addr[1:-1]
+    try:
+        return str(ipaddress.ip_address(addr))
+    except ValueError:
+        pass                # no IP literal: maybe a DNS name, checked below
+    return addr if _DNS_RE.match(addr) and not addr.replace('.', '').isdigit() else ''
+
+
+def parse_tcp_target(text: str):
+    """ 'host:port', '[v6]:port' or 'host' (port TCP_PORT_DEFAULT) -> (addr, port) or None """
+    text = str(text or '').strip()
+    port = TCP_PORT_DEFAULT
+    if text.startswith('['):
+        end = text.find(']')
+        if end < 0:
+            return None
+        host, rest = text[1:end], text[end + 1:]
+        if rest:
+            if not rest.startswith(':'):
+                return None
+            port = rest[1:]
+    elif text.count(':') == 1:
+        host, port = text.split(':')
+    else:
+        host = text                     # a bare host or an IPv6 address without port
+    try:
+        port = int(port)
+    except (TypeError, ValueError):
+        return None
+    addr = normalize_tcp_addr(host)
+    if not addr or not 1 <= port <= 65535:
+        return None
+    return addr, port
+
+
+def tcp_target_text(addr: str, port: int) -> str:
+    return f"[{addr}]:{port}" if ':' in addr else f"{addr}:{port}"
 
 
 def getNew_converse_cfg() -> dict:
@@ -67,6 +124,9 @@ def getNew_converse_cfg() -> dict:
         host_limits={},
         trace=False,
         web_hostnet=False,
+        tcp_listen=False,
+        tcp_bind='127.0.0.1',
+        tcp_listen_port=TCP_PORT_DEFAULT,
     )
 
 
@@ -90,13 +150,18 @@ def normalize_host_link(raw):
     if not isinstance(raw, dict):
         return None
     call = str(raw.get('call', '')).strip().upper()
-    if not _CALL_RE.match(call):
+    mode = str(raw.get('mode', 'l2')).lower()
+    if mode not in LINK_MODES:
+        return None
+    fallback = str(raw.get('fallback', '') or '').lower() if mode == 'tcp' else ''
+    if fallback not in FALLBACK_MODES:
+        return None
+    tcp_accept = mode == 'accept' and bool(str(raw.get('addr', '') or '').strip())
+    if not _CALL_RE.match(call) and not ((mode == 'tcp' and not fallback) or tcp_accept) or \
+            (call and not _CALL_RE.match(call)):
         return None
     name = str(raw.get('name', '') or base_call(call)).strip().lower()
     if not _LINK_NAME_RE.match(name):
-        return None
-    mode = str(raw.get('mode', 'l2')).lower()
-    if mode not in LINK_MODES:
         return None
     if isinstance(raw.get('port_id', -1), bool):
         return None
@@ -110,7 +175,7 @@ def normalize_host_link(raw):
     via = [str(v).strip().upper() for v in via]
     if not all(_CALL_RE.match(v) for v in via):
         return None
-    if mode == 'l2' and port_id < 0:
+    if (mode == 'l2' or fallback == 'l2') and port_id < 0:
         return None
     # converse host name the partner announces in /..HOST; '' = learned at the first link (like
     # TNN, which keeps it per partner: cvs_cmds.c h_host_command, p->cname). Not the key: that is 'name'.
@@ -119,8 +184,27 @@ def normalize_host_link(raw):
         host = ''                   # 'auto' = learned at the first link, like ''
     if host and not _LINK_NAME_RE.match(host):
         return None
-    return {'name': name, 'call': call, 'mode': mode, 'port_id': port_id, 'via': via,
-            'enabled': raw.get('enabled', True) is not False, 'host': host}
+    entry = {'name': name, 'call': call, 'mode': mode, 'port_id': port_id, 'via': via,
+             'enabled': raw.get('enabled', True) is not False, 'host': host}
+    if mode == 'tcp':
+        addr = normalize_tcp_addr(raw.get('addr', ''))
+        port = raw.get('tcp_port', TCP_PORT_DEFAULT)
+        if not addr or isinstance(port, bool):
+            return None
+        try:
+            port = int(port)
+        except (TypeError, ValueError):
+            return None
+        if not 1 <= port <= 65535:
+            return None
+        entry.update(addr=addr, tcp_port=port, fallback=fallback, to_radio=raw.get('to_radio', False) is True)
+    elif tcp_accept:
+        # 'accept' with an address (PRIO 56 S2): the partner may also come over TCP from there
+        addr = normalize_tcp_addr(raw.get('addr', ''))
+        if not addr:
+            return None
+        entry.update(addr=addr, to_radio=raw.get('to_radio', False) is True)
+    return entry
 
 
 def normalize_host_links(raw) -> list:
@@ -214,4 +298,25 @@ def normalize_converse_cfg(raw) -> dict:
     result['nodes_alias']  = normalize_nodes_alias(result.get('nodes_alias', ''))
     result['host_links']   = normalize_host_links(result.get('host_links', []))
     result['host_limits']  = _host_limits(result.get('host_limits', {}))
+    result['tcp_listen']   = result.get('tcp_listen') is True
+    result['tcp_bind']     = normalize_bind(result.get('tcp_bind', defaults['tcp_bind']))
+    result['tcp_listen_port'] = _int_in(result.get('tcp_listen_port', TCP_PORT_DEFAULT), 1, 65535,
+                                        TCP_PORT_DEFAULT)
     return result
+
+
+def normalize_bind(raw) -> str:
+    """ Bind address of the TCP server: an IP literal, else the safe default 127.0.0.1 """
+    import ipaddress
+    try:
+        return str(ipaddress.ip_address(str(raw or '').strip()))
+    except ValueError:
+        return '127.0.0.1'
+
+
+def is_loopback(addr: str) -> bool:
+    import ipaddress
+    try:
+        return ipaddress.ip_address(addr).is_loopback
+    except ValueError:
+        return False

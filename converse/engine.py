@@ -47,6 +47,7 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         self._out       = []    # (user or HostLink, str) collected under the lock
         self._closing   = []    # (closer, reason) of links the engine dropped, called after output
         self._local_actor = False   # True while a local_only user acts: no host link output
+        self._net_actor   = False   # True while lines of an internet link are handled: none on the air
         self._links     = {}    # link_id -> HostLink
         self._remote    = {}    # (link_id, name, host) -> RemoteUser
         self._dests     = {}    # host name -> Destination
@@ -65,7 +66,7 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         self.help_provider = None
         self._closed    = False
         self.stats      = {'logins': 0, 'logouts': 0, 'msgs': 0, 'privmsgs': 0, 'dropped': 0, 'rejected': 0,
-                           'loops': 0}
+                           'loops': 0, 'net_held': 0}
         # protocol trace for the converse window: callables(time, direction, link name, line), called
         # outside the engine lock, any thread; holds user texts: the subscriber keeps them in memory only
         self._trace_subs = []
@@ -74,10 +75,12 @@ class ConverseEngine(ConverseCommands, ConverseHost):
     ##########################################################
     # Frontend API
     def login(self, handle, call: str, sink, encoding: str = 'UTF-8', channel: int = 0,
-              sysop: bool = False, host: str = '', tag: str = '', local_only: bool = False) -> bool:
+              sysop: bool = False, host: str = '', tag: str = '', local_only: bool = False,
+              on_air: bool = False) -> bool:
         """ Logs a user in (TNN name_command). False: refused (closed engine, double login).
         tag: shown in /who on this host ('web'); local_only: the user stays on this host, nothing
-        of him goes to the host links (web users, PRIO 42) """
+        of him goes to the host links (web users, PRIO 42); on_air: the user is on a radio port and
+        gets no lines of internet host links (radio boundary, PRIO 56) """
         name = self.name_of(call)
         user = None
         with self._lock:
@@ -102,6 +105,7 @@ class ConverseEngine(ConverseCommands, ConverseHost):
                 user = LocalUser(handle, name, str(call), self.hostname, sink, encoding, sysop, self._clock())
                 user.tag = str(tag or '')[:8]
                 user.local_only = bool(local_only)
+                user.on_air = bool(on_air)
                 user.pers = self._pers_store.get(name, '')
                 for other in self._users.values():
                     if other.nick and other.nick.lower() == name:
@@ -346,6 +350,9 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             return self._list_text(viewer)
 
     def _emit(self, user, text: str):
+        if self._net_actor and getattr(user, 'on_air', False):
+            self.stats['net_held'] += 1         # radio boundary: internet lines stay off the air
+            return
         self._out.append((user, text))
 
     def _emit_raw(self, sink, encoding, text: str):
