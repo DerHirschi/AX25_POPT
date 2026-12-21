@@ -19,7 +19,7 @@ Digipeater und IGate (Funk → APRS-IS) sind eingebaut, ab Werk aber auf keinem 
 leer sind. Der Weg APRS-IS → Funk ist im Code fest gesperrt. Der eingebaute Server ist nur lesend: Nichts, was
 ein Client schickt, geht auf Funk oder ins APRS-IS. Getestet ist alles nur mit Fakes und auf 127.0.0.1 – nicht
 über Funk, nicht gegen das echte APRS-IS und nicht mit Xastir, YAAC oder APRSIS32. Offene Fragen sind mit
-„(open, DEV-APRS checks)“ markiert.
+„(known deviation, not changed)“ markiert.
 
 ## 1. Purpose
 
@@ -45,7 +45,7 @@ repeated here.
 | APRS-IS | lines from the APRS-IS connection | only the PoPT parser `aprs_is_override.parse` (`APRS_IS.__init__`); lines starting with `#` never reach PoPT (filtered inside aprslib) |
 
 - No PID check is visible in `_rx_UI_handler`. UI frames with other PIDs (also NET/ROM NODES or IP) are also
-  handed to the APRS part (open, DEV-APRS checks).
+  handed to the APRS part (known deviation, not changed).
 - An info field that is not valid UTF-8 is dropped and counted as parser error.
 
 **PoPT fallback parser** (`aprs_is_override.parse`, `_try_toparse_body`): a modified copy of the aprslib
@@ -89,7 +89,7 @@ Weather corrections before storing (`aprs_wx._correct_wrong_wx_data`, only insid
 becomes `h00`; a four-digit pressure below 1000 hPa (`b9xxx`) becomes five digits.
 
 Directed queries in message form (text starts with `?`) are stored as normal messages; no reply is sent. Whether
-the GUI does anything with them: (open, DEV-APRS checks).
+the GUI does anything with them: (known deviation, not changed).
 
 ### 2.3 What PoPT sends
 
@@ -133,7 +133,7 @@ Message details:
 - One frame per port in `be_ports`. Ports in DX mode are skipped.
 - Each beacon has its own schedule `be_scheduler_cfg` (`repeat_min`, offset `move`, optional minutes, hours,
   weekdays, months, days). The beacon module enforces no minimum interval; whether the GUI sets a lower bound:
-  (open, DEV-APRS checks).
+  (known deviation, not changed).
 - The automation (action APRS beacon) can also trigger a beacon (`automation/manager.py`).
 - Each sent beacon counts `bcn:tx` per port in the statistics (not yet merged, `feature/aprs-gui`).
 
@@ -145,7 +145,7 @@ Message details:
    message leaves the spooler and the next one to that station goes out.
 4. Any received message from that station resets try counter and wait of all open messages to it; they go out
    again at once (`_reset_address_in_spooler`). The total number of tries can thus exceed 6. Whether this is
-   intended: (open, DEV-APRS checks).
+   intended: (known deviation, not changed).
 5. States: `queued`, `sent` (with try count), `ack`, `rej`, `timeout`, `resent`.
 6. Resend only by the user and only after `rej` or `timeout`: new message, new number; the old one becomes
    `resent` (`resend_msg`, `can_resend`). Nothing is resent automatically.
@@ -206,12 +206,13 @@ Rules in code order (`handle_rx`, `_process_path`):
    - Other unused elements (e.g. a foreign explicit digi) are copied and the loop goes on
      (`test_skips_unused_explicit_digi`).
 8. Sent on the receive port, destination `APZPOP` instead of the original destination (`test_wide2_2`). Info
-   field unchanged.
+   field unchanged. See D1: fix proposed, decision of the user open.
 9. Decisions are logged for display (`digi_ok`, `digi_port`, `digi_dupe`, `digi_loop` …; `aprs_decisions.py`).
    This does not change behaviour.
 
-`aprs_digi.py` has no viscous delay and no fill-in delay. Whether the port's general digi wait
-(`parm_digi_TXD_factor`) also applies to APRS digi frames: (open, DEV-APRS checks).
+`aprs_digi.py` has no viscous delay and no fill-in delay. The port's digi wait (`parm_TXD` x
+`parm_digi_TXD_factor`) does not apply to APRS digi frames, unlike the digi for connections: they go through
+`ax25Port.send_UI_frame` into the UI buffer and are sent in the next TX cycle, at most `parm_MaxFrame` per cycle.
 
 ### 3.3 IGate
 
@@ -229,8 +230,7 @@ Code `aprs_igate.APRSiGate`; settings `aprs_igate` (`getNew_APRS_IGate_cfg`).
 
 **RF → IS** (`should_gate_to_is`, `send_full_aprs_to_is`), checks in order:
 1. IGate and RF → IS on.
-2. Port in `igate_ports`. The comment in `default_config.py` says "empty = all"; the code means "empty = none".
-   Which is intended: (open, DEV-APRS checks).
+2. Port in `igate_ports`. An empty list means no port (intended; by default nothing is sent).
 3. Not if `via` or the path holds TCPIP/TCPXX or a q construct (`qA` + letter, case sensitive,
    `is_q_construct`).
 4. Not if TCPIP, TCPXX, NOGATE or RFONLY is in the path (with or without `*`).
@@ -263,7 +263,7 @@ Code `aprs_station.APRSmain`; connection class `aprs_is_override.APRS_IS` (deriv
 - Login runs in the thread `ais_rx_task`, never at construction and never in the GUI thread. Without call,
   passcode or server: "Config Error", no attempt (`_login`).
 - The login line is built by aprslib, not by PoPT: `user CALL pass <passcode> vers aprslib <version>`. PoPT
-  therefore logs in with the library's name, not as PoPT (open, DEV-APRS checks).
+  therefore logs in with the library's name, not as PoPT (known deviation, not changed).
 - The filter is not in the login line. After a successful login PoPT sends `#filter <ais_filter>` (aprslib
   `set_filter`).
 - Login check (inside aprslib): the reply must contain the own call; with a passcode other than `-1` the status
@@ -326,7 +326,7 @@ Filters (`aprs_srv_filter.py`): `r/lat/lon/km`, `m/km` (around `ais_loc`), `p/`,
 `s/`, `d/`, `u/`, `g/`; a leading `-` excludes. Without a positive part: everything minus exclusions. Unknown
 parts are ignored and reported (`# filter part ignored: …`). Wildcards only as prefix, no regex. Filter in the
 login line or later by `#filter`; confirmation `# filter … active`. Not supported: e.g. `a/`, `e/`, `q/`, `f/`
-(open, DEV-APRS checks against the peer list). Type `i` never matches (items are not decoded); announcements
+(known deviation, not changed). Type `i` never matches (items are not decoded); announcements
 and group bulletins have no type letter (`_FORMAT_TYPE`).
 
 What clients receive (`_srv_feed`, `feed`, `_broadcast`):
@@ -415,7 +415,7 @@ Edge cases:
   the built-in server for `verified`. For its own APRS-IS login PoPT sends `ais_pass` unchanged; the server
   decides.
 - **Read-only APRS-IS login (`-1`).** The IGate does not check this and still sends RF → IS lines, which the
-  server drops (open, DEV-APRS checks).
+  server drops (known deviation, not changed).
 - **Logs** mask the APRS-IS host; connection events store no server address.
 - **Built-in server (not yet merged):**
   - off by default, bind 127.0.0.1;
@@ -467,29 +467,29 @@ Part of these is fixed on purpose by `tests/test_aprs_send_lock.py` (R1–R5) an
 
 | No. | Area | Deviation | Status |
 |---|---|---|---|
-| D1 | digi | destination replaced by `APZPOP` (R1). For Mic-E the destination holds the latitude, so such packets get broken | Mic-E effect in the field: (open, DEV-APRS checks) |
+| D1 | digi | destination replaced by `APZPOP` (R1). For Mic-E the destination holds the latitude, so such packets get broken | fix proposed (destination and info of foreign frames unchanged, `APZPOP` only on own packets); decision of the user open |
 | D2 | digi | duplicate key includes the path, not source/destination/info (R2) | code |
 | D3 | digi | unused explicit digi is skipped, a later WIDE is served (R3) | code |
 | D4 | digi | no hop limit for WIDEn-N; fill-in mode also serves WIDE2+ by default (R4) | code |
 | D5 | digi | own call as unused path entry counts as loop, no digipeat | code |
-| D6 | digi | at N = 1 the WIDE element is removed instead of kept as used | which form peers expect: (open, DEV-APRS checks) |
-| D7 | digi | with `digi_fillin = False` an unused WIDE1-1 stays and a later WIDE2-N is served; own call lands behind the unused WIDE1-1 | (open, DEV-APRS checks) |
-| D8 | digi, IGate | empty port list = no port, against the comment "empty = all" | (open, DEV-APRS checks) |
+| D6 | digi | at N = 1 the WIDE element is removed instead of kept as used | which form peers expect: (known deviation, not changed) |
+| D7 | digi | with `digi_fillin = False` an unused WIDE1-1 stays and a later WIDE2-N is served; own call lands behind the unused WIDE1-1 | (known deviation, not changed) |
+| D8 | digi, IGate | empty port list = no port | intended (decided 2026-12-22); by default nothing is sent |
 | D9 | IGate | rate limit passes 31 instead of 30 per minute, counts duplicates, drops excess | code |
-| D10 | IGate | unpacked third party goes to IS with `qAO` and the outer path | against the q construct rules: (open, DEV-APRS checks) |
+| D10 | IGate | unpacked third party goes to IS with `qAO` and the outer path | against the q construct rules: (known deviation, not changed) |
 | D11 | IGate | IS → RF (locked): no third-party wrapping, format name `position` never delivered by aprslib, missing `raw_message_text` – nothing would be sent (R5) | code, locked |
-| D12 | APRS-IS | login with `vers aprslib …` instead of PoPT | (open, DEV-APRS checks) |
-| D13 | APRS-IS | RF → IS also with passcode `-1` | (open, DEV-APRS checks) |
-| D14 | messages | reply-ack form uses up to five-digit decimal numbers (`{NNNNN}MM`); the APRS 1.1 addition has two-character numbers there | (open, DEV-APRS checks) |
-| D15 | messages | an incoming message resets the try counter; number of tries not strictly limited | (open, DEV-APRS checks) |
+| D12 | APRS-IS | login with `vers aprslib …` instead of PoPT | (known deviation, not changed) |
+| D13 | APRS-IS | RF → IS also with passcode `-1` | (known deviation, not changed) |
+| D14 | messages | reply-ack form uses up to five-digit decimal numbers (`{NNNNN}MM`); the APRS 1.1 addition has two-character numbers there | (known deviation, not changed) |
+| D15 | messages | an incoming message resets the try counter; number of tries not strictly limited | (known deviation, not changed) |
 | D16 | messages | no `rej`; no answers to queries (`?APRS?`, `?IGATE?`, directed queries) | code |
 | D17 | decoding | items, raw weather, raw GPS, Maidenhead beacons and queries dropped on radio; station capabilities only as `<IGATE,` | code |
-| D18 | decoding | every UI frame parsed as APRS, no PID check | (open, DEV-APRS checks) |
-| D19 | beacon | comment cut to 40 characters; `!`/`=` chosen by CLI type, not by real message capability | (open, DEV-APRS checks) |
-| D20 | APRS-IS | watchdog reset only by packets, not by server keepalives | (open, DEV-APRS checks) |
-| D21 | server | own sent packets with `qAC`, heard ones with `qAR` + server name | fit to q rules of a local server: (open, DEV-APRS checks); not yet merged |
-| D22 | server | only a subset of APRS-IS filters (3.5) | (open, DEV-APRS checks); not yet merged |
-| D23 | server | own form of greeting and keepalive (`# PoPT aprs-srv …`) | whether clients expect a certain form: (open, DEV-APRS checks); not yet merged |
+| D18 | decoding | every UI frame parsed as APRS, no PID check | (known deviation, not changed) |
+| D19 | beacon | comment cut to 40 characters; `!`/`=` chosen by CLI type, not by real message capability | (known deviation, not changed) |
+| D20 | APRS-IS | watchdog reset only by packets, not by server keepalives | (known deviation, not changed) |
+| D21 | server | own sent packets with `qAC`, heard ones with `qAR` + server name | fit to q rules of a local server: (known deviation, not changed); not yet merged |
+| D22 | server | only a subset of APRS-IS filters (3.5) | (known deviation, not changed); not yet merged |
+| D23 | server | own form of greeting and keepalive (`# PoPT aprs-srv …`) | whether clients expect a certain form: (known deviation, not changed); not yet merged |
 
 ## 9. Examples
 
