@@ -239,7 +239,7 @@ class RoutingEngine:
 
     def load_config(self):
         from cfg.popt_config import POPT_CFG
-        routing = POPT_CFG.get_routing_cfg()
+        routing = local_link.node_routing_cfg(POPT_CFG)     # + NODES alias of the converse station
         with self.db.lock:
             autoipr_before = int(self.params.get('autoipr', 3))
             self.params = dict(routing.get('params', DEFAULT_PARAMS))
@@ -460,7 +460,8 @@ class RoutingEngine:
         """Any thread: the PoPT stations of this host as local link targets (also without
         NET/ROM routing): dict(call, alias, cli, hidden, enabled)."""
         from cfg.popt_config import POPT_CFG
-        return local_link.local_stations(POPT_CFG, POPT_CFG.get_routing_cfg(), self.node_call, self.alias)
+        return local_link.local_stations(POPT_CFG, local_link.node_routing_cfg(POPT_CFG), self.node_call,
+                                         self.alias)
 
     def local_connect(self, conn, dest: str):
         """CLI thread: link the user connection `conn` to the local station `dest` (call or
