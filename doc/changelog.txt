@@ -8,6 +8,10 @@ Neu:
 - DX-Modus: Baken und APRS-Baken setzen auf den Ports im DX-Modus aus (Einstellung „Baken aus“, ab Werk an).
   Ein ausgefallener Termin wird nicht nachgeholt: Nach dem DX-Ende sendet jede Bake zu ihrem nächsten regulären
   Termin, es gibt keinen Bakenschwall. Eine APRS-Bake mit mehreren Ports sendet weiter auf den Ports ohne DX.
+- DX-Modus, AX.25-Teil: Ist der DX-Modus an einem Port aktiv und dort PacLen/MaxFrame für DX eingestellt, bekommen
+  neue Verbindungen höchstens diese Werte, auch im EAX.25-Fenster. Kleinere eigene Werte (Station, Benutzer) bleiben.
+  Laufende Verbindungen behalten ihre Werte; Pipes und der TNC2-Emulator sind ausgenommen.
+  ACHTUNG, Funkverhalten geändert (nur bei eingeschaltetem DX-Modus).
 - DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
   Nur zum Ansehen, aktualisiert alle 2 s.
   - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
