@@ -23,7 +23,7 @@ import selectors
 import socket
 import threading
 
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from cli.cli_frontends.cliConvLink import LineAssembler
 
@@ -89,8 +89,8 @@ class TcpNet:
                 sock.close()
             except (OSError, UnboundLocalError):
                 pass    # cleanup only: the socket/selector is gone anyway
-            self.listen_error = f'{bind}:{port}: {ex.strerror or ex}'
-            logger.error(f"Converse TCP: server not started on {self.listen_error}")
+            self.listen_error = f'port {port}: {ex.strerror or ex}'
+            logger.error(f"Converse TCP: server not started on {self.listen_error}")     # log rule 7: no address
             return False
         self.listen_error = ''
         try:
@@ -99,7 +99,8 @@ class TcpNet:
             # only the service list of the security tab; every accept is still checked
             logger.warning(f"Converse TCP: security service not registered: {ex!r}")
         self._call('listen', sock, on_accept)
-        logger.info(f"Converse TCP: server listens on {bind}:{port}")
+        logger.info(f"Converse TCP: server listens on port {port}"
+                    f"{' (this computer only)' if bind in ('127.0.0.1', '::1') else ''}")
         return True
 
     def unlisten(self):
@@ -210,7 +211,7 @@ class TcpNet:
         except Exception as ex:
             # an error in the accept path never lets the connection in (fail closed)
             log_throttled(logger, logging.ERROR, ('conv_tcp_on_accept', type(ex).__name__),
-                          f"Converse TCP: connection from {addr[0]} refused, accept failed: {ex!r}")
+                          f"Converse TCP: connection from {mask_host(addr[0])} refused, accept failed: {ex!r}")
             try:
                 sock.close()
             except OSError:
@@ -398,7 +399,7 @@ class TcpHostLink:
         self.ip          = ''
         self.sock        = None
         self.radio       = bool(to_radio)       # True: may reach radio links/users (sysop switch)
-        self.to_call_str = f"{name}@{addr}:{port}"
+        self.to_call_str = f"{name}@{mask_host(addr)}:{port}"     # for logs: never the address (log rule 7)
         self.l3_state_id = 0    # 5 = connected, like AX.25 state 5
         self.cli         = self
         self.incoming    = False
@@ -413,7 +414,7 @@ class TcpHostLink:
         link.incoming = True
         link._checked = False
         link.ip, link.sock = ip, sock
-        link.to_call_str = f"{name}<{ip}:{port}"
+        link.to_call_str = f"{name}<{mask_host(ip)}:{port}"
         return link
 
     def start(self):
@@ -454,13 +455,13 @@ class TcpHostLink:
                 allowed = sec.allow_tx(SERVICE, ip)
             except Exception as ex:
                 log_throttled(logger, logging.ERROR, ('conv_tcp_allow', type(ex).__name__),
-                              f"Converse TCP: security check for {ip} failed, no connect: {ex!r}")
+                              f"Converse TCP: security check for {mask_host(ip)} failed, no connect: {ex!r}")
                 allowed = None
             if allowed is None:
                 last = 'tcp_blocked: security check failed'
                 continue            # fail closed
             if not allowed:
-                last = f'tcp_blocked: {ip} banned'
+                last = 'tcp_blocked: banned'         # reason goes to INFO and the GUI: no address
                 continue
             sock = socket.socket(family, stype, proto)
             sock.settimeout(self._timeout)
@@ -509,7 +510,7 @@ class TcpHostLink:
             ok = _security().check_data(SERVICE, self.ip, bytes(data), expect='text')
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('conv_tcp_check', type(ex).__name__),
-                          f"Converse TCP: first data of {self.ip} not checked, closed: {ex!r}")
+                          f"Converse TCP: first data of {mask_host(self.ip)} not checked, closed: {ex!r}")
             ok = False
         if not ok:
             self._converse.note_close_reason(self, 'tcp_blocked: foreign protocol')
@@ -529,8 +530,8 @@ class TcpHostLink:
             _security().report(SERVICE, self.ip, 'decode_error')
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('conv_tcp_report', type(ex).__name__),
-                          f"Converse TCP: decode_error of {self.ip} not reported: {ex!r}")
-        log_throttled(logger, logging.WARNING, ('conv_tcp_greeting', self.ip),
+                          f"Converse TCP: decode_error of {mask_host(self.ip)} not reported: {ex!r}")
+        log_throttled(logger, logging.WARNING, ('conv_tcp_greeting',),
                       f"Converse TCP: {self.to_call_str} sent no converse HOST line, closed")
         self._converse.note_close_reason(self, 'no HOST line')
         self._net.close(self)
@@ -748,7 +749,7 @@ class TcpServer:
                     found[ip] = name
             except (OSError, UnicodeError) as ex:
                 log_throttled(logger, logging.WARNING, ('conv_tcp_dns', name),
-                              f"Converse TCP: address of partner {name} ({addr}) not found: {ex}")
+                              f"Converse TCP: address of partner {name} ({mask_host(addr)}) not found: {ex}")
         with self._lock:
             self._ips = found
             self._resolving = False
@@ -761,7 +762,7 @@ class TcpServer:
             allowed = sec.accept(SERVICE, ip) if sec is not None else None
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('conv_tcp_accept_sec', type(ex).__name__),
-                          f"Converse TCP: security check of {ip} failed, connection refused: {ex!r}")
+                          f"Converse TCP: security check of {mask_host(ip)} failed, connection refused: {ex!r}")
             allowed = None
         if not allowed:
             # banned, not on the whitelist of the service or no security system: never a byte
@@ -773,9 +774,10 @@ class TcpServer:
                 sec.report(SERVICE, ip, 'not_whitelisted')
             except Exception as ex:
                 log_throttled(logger, logging.WARNING, ('conv_tcp_report', type(ex).__name__),
-                              f"Converse TCP: not_whitelisted of {ip} not reported: {ex!r}")
-            log_throttled(logger, logging.WARNING, ('conv_tcp_unknown', ip),
-                          f"Converse TCP: connection from {ip} refused: no host link partner has this address")
+                              f"Converse TCP: not_whitelisted of {mask_host(ip)} not reported: {ex!r}")
+            # one key for all addresses: a scan gives one line (+n suppressed), the security system counts per IP
+            log_throttled(logger, logging.WARNING, ('conv_tcp_unknown',),
+                          f"Converse TCP: connection from {mask_host(ip)} refused: no host link partner has this address")
             self._close(sock)
             return
         if not self._on_link(name, sock, ip, self.port):

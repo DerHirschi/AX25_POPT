@@ -583,6 +583,32 @@ class TestServer(unittest.TestCase):
         self.assertFalse(self.srv.listening)
         self.assertIn(str(self.port), self.srv.error)
 
+    def test_no_address_in_logs(self):
+        """ DEV-Logs R39 C1/C2 (log rule 7): refused, blocked, foreign and failing paths never write the
+        address on INFO and above, and the close reason has none either """
+        with self.assertLogs('PoPT', 'INFO') as cm:
+            self.srv.configure(True, '127.0.0.1', self.port, [('bb1', '192.0.2.5')])
+            self.assertTrue(wait_for(lambda: self.srv.listening))
+            c = raw_client(self.port)                       # unknown address
+            self.assertTrue(closed_by_server(c))
+            c.close()
+            self.srv.configure(True, '127.0.0.1', self.port, [('bb1', '127.0.0.1')])
+            c = raw_client(self.port, b'hello\r')          # no HOST line
+            self.assertTrue(closed_by_server(c))
+            c.close()
+            self.sec.ok_accept = lambda *a: 1 / 0          # check throws
+            c = raw_client(self.port)
+            self.assertTrue(closed_by_server(c))
+            c.close()
+            fac = FakeFacade()
+            sec = SimpleNamespace(allow_tx=lambda service, ip: False, register_service=lambda *a, **k: None)
+            with patch('cli.converse_tcp._security', return_value=sec):
+                TcpHostLink(fac, 'bb1', '127.0.0.1', free_port(), net=self.net)._connect()
+        self.assertEqual(fac.reasons, ['tcp_blocked: banned'])
+        text = '\n'.join(cm.output)
+        self.assertNotIn('127.0.0.1', text)
+        self.assertIn('host-', text)                        # masked instead
+
     def test_plain_ip(self):
         self.assertEqual(plain_ip('::ffff:192.0.2.1'), '192.0.2.1')
         self.assertEqual(plain_ip('2001:db8::1'), '2001:db8::1')
@@ -665,6 +691,14 @@ class TestLocalServer(unittest.TestCase):
         c = raw_client(self.port)                     # says nothing
         self.addCleanup(c.close)
         self.assertTrue(wait_for(lambda: B.lc._tcp_pending, timeout=10))
+        # NIT-2: more empty connections - only the newest one waits
+        more = [raw_client(self.port) for _ in range(2)]
+        for m in more:
+            self.addCleanup(m.close)
+        self.assertTrue(closed_by_server(c))
+        self.assertTrue(closed_by_server(more[0]))
+        self.assertTrue(wait_for(lambda: len(B.lc._tcp_pending) == 1, timeout=10))
+        c = more[1]
         for _ in range(17):
             self.tick(A, B)
         self.assertTrue(closed_by_server(c))

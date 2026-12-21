@@ -402,13 +402,18 @@ class LocalConverse:
         with self._plock:
             running = p.handle is not None and p.handle in self._conn_peer
             self._tcp_login[link] = self._engine._clock()
+            older = []
             if running:
                 # the running link stays until the new one passed the HOST exchange (DEV-Security S2
-                # SOLL-1: an empty connection from a shared address must not drop it)
+                # SOLL-1: an empty connection from a shared address must not drop it); at most one
+                # waiting link per partner (NIT-2: the link table must not fill up)
+                older = [c for c, q in self._tcp_pending.items() if q is p]
                 self._tcp_pending[link] = p
             else:
                 self._conn_peer[link] = p
                 self._permlinks.connecting(p, link)
+        for conn in older:
+            self._closer(conn)('replaced by a newer connection')
         link.start()
         from cfg.log_helpers import mask_host
         logger.info(f"Converse: incoming host link from {p.name} over TCP ({mask_host(ip)})")     # log rule 7
