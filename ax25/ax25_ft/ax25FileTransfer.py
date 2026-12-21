@@ -11,7 +11,7 @@ from cfg.log_helpers import log_ctx, safe_text
 import datetime
 
 from cfg.constant import FT_MODES, FT_RX_HEADERS, NO_REMOTE_STATION_TYPE
-from ax25.ax25_ft.ft_yapp import YappEngine, RESUME_BACK, enc_nr
+from ax25.ax25_ft.ft_yapp import YappEngine, RESUME_BACK, enc_nr, ET as YAPP_ET
 from ax25.ax25_ft.ft_didadit import DidaditEngine
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
@@ -50,6 +50,10 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
     ri = is_yapp_RI(data)
     if ri:
         return ri
+    if data == FT_RX_HEADERS[1]:
+        # SI as a frame of its own: a YAPP start even when the previous frame has no CR at its end
+        # (e.g. ET of the previous YAPP transfer: '04 01' + '05 01' is no line that starts with SI)
+        last_pack = b''
     combined = last_pack + data
     pos = 0
     for line in combined.split(b'\r'):
@@ -209,6 +213,8 @@ class FileTransport(object):
         self.ask_req = None         # RX: open accept question (ft_ask, rx_policy "ask")
         self.history = True         # ft_end writes an entry into ft_history (not for a YAPP RI answer)
         self.ri_spec = None         # YAPP RI: the requested filespec; the object only answers it (_serve_ri)
+        self.yapp_batch = None      # TX YAPP: token shared by the files of one send (one YAPP transfer, F3.4)
+        self.yapp_cont = False      # TX YAPP: the previous file of the batch handed over: HD at once, no SI
         self.e = False
         self.done = False
         self.abort = False
@@ -544,8 +550,45 @@ class FileTransport(object):
             conn.unset_RNR()
             logger.debug(f"{self.log_prefix()} RNR pause released at the end of the transfer")
 
+    def yapp_pass_on(self) -> bool:
+        """
+        TX YAPP batch (F3.4), port thread: the next object in the queue of the link is the next file of
+        the same batch, loaded and not ended: it takes over the running transfer (HD without SI).
+        False: this file is the last one (the caller sends ET).
+        """
+        if self.yapp_batch is None or self.connection is None:
+            return False
+        queue = getattr(self.connection, 'ft_queue', None) or []
+        nxt = queue[0] if queue else None
+        if nxt is None or getattr(nxt, 'yapp_batch', None) is not self.yapp_batch:
+            return False
+        if nxt.dir != 'TX' or nxt.param_protocol not in YAPP_MODES or nxt.done or nxt.abort or nxt.e:
+            return False
+        if not nxt.is_loaded or not nxt.raw_data:
+            return False            # still loading or unreadable: it starts a transfer of its own (SI)
+        nxt.yapp_cont = True
+        return True
+
+    def _yapp_cont_unused(self):
+        """ handed over by the previous file but ended before its HD: pass on again, else ET (receiver in RH) """
+        if not self.yapp_cont or self.time_start or self.dir != 'TX':
+            return
+        self.yapp_cont = False
+        if self.yapp_pass_on():
+            return
+        conn = self.connection
+        if conn is None:
+            return
+        try:
+            conn.send_data(YAPP_ET, file_trans=True)
+        except Exception:
+            # the link may be gone (disconnect): the receiver ends by its own timeout
+            logger.warning(f"{self.log_prefix()} YAPP: ET after the skipped file not sent", exc_info=True)
+        logger.info(f"{self.log_prefix()} YAPP: {self.param_filename!r} not sent, batch ended with ET")
+
     def ft_end(self):
         # self.debug_find_missing_data()
+        self._yapp_cont_unused()
         if self.class_protocol is not None:
             self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
         self._release_rnr()
@@ -1611,6 +1654,9 @@ class BinMODE(DefaultMODE):
         self.ft_root.ft_recover_buff()
 
 
+YAPP_MODES = (FT_MODES[3], FT_MODES[4])     # YAPP, YappC
+
+
 class YappMODE(DefaultMODE):
     """ YAPP / YappC: host of ft_yapp.YappEngine (state tables of the spec, Anhang A2) """
 
@@ -1655,7 +1701,10 @@ class YappMODE(DefaultMODE):
             logger.warning(f"{self.ft_root.log_prefix()} YAPP: no file name")
             self.e = True
             return False
-        self.yapp.start_tx()
+        if self.ft_root.yapp_cont:
+            self.yapp.start_tx_next()       # F3.4: the previous file of the batch got AF, the receiver is in RH
+        else:
+            self.yapp.start_tx()
         self.state = 2
         self.start_ft()
         return True
@@ -1729,6 +1778,9 @@ class YappMODE(DefaultMODE):
 
     def tx_left(self) -> int:
         return len(self.ft_root.ft_tx_buf)
+
+    def tx_next(self) -> bool:
+        return self.ft_root.yapp_pass_on()
 
     def tx_seek(self, offset: int) -> bool:
         buf = self.ft_root.ft_tx_buf
