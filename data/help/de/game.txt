@@ -7,8 +7,7 @@
 @syntax GAME RULES <spiel>
 @syntax GAME INV <call> <spiel>   /   GAME ACC [nr]   /   GAME DEC [nr]
 @syntax GAME OPTIN [ON|PN|OFF]
-@see POKER
-@see CONV
+@see POKER, CONV
 GAME führt in die Spielelobby; wer einen Tisch hat, kommt an seinen Tisch.
 GAME L listet nur die Spiele und offenen Tische. GAME <spiel> eröffnet einen
 neuen Tisch, AI = mit n Computerspielern (Standard 1). J <nr> setzt dich

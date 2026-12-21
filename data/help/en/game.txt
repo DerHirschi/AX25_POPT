@@ -1,5 +1,5 @@
 # PoPT CLI help (game, en) - lines <= 79 chars, see data/help/README.txt
-@short Games: poker, chess, checkers, mill, four in a row ...
+@short Games: lobby, poker, chess, checkers, mill, four in a row ...
 @syntax GAME
 @syntax GAME L
 @syntax GAME <game> [AI [n]]
@@ -7,8 +7,7 @@
 @syntax GAME RULES <game>
 @syntax GAME INV <call> <game>   /   GAME ACC [no]   /   GAME DEC [no]
 @syntax GAME OPTIN [ON|PN|OFF]
-@see POKER
-@see CONV
+@see POKER, CONV
 GAME takes you to the game lobby; with a table of your own, to your table.
 GAME L only lists the games and open tables. GAME <game> opens a new table,
 AI = with n computer players (default 1). J <no> joins a table, W <no> watches,
