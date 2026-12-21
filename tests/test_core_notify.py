@@ -313,7 +313,7 @@ class TestHub(_HubCase):
         hub.process()
         self.assertEqual(self.texts(), [f"Sysop bell\nMD2ABC via {mask_host('192.0.2.10')} at 02:04:05"])
 
-    def test_local_log_target_keeps_detail(self):
+    def test_log_target_masks_ip_in_one_line(self):
         cfg = _cfg(details=True)
         cfg['targets'] = {'log': {'enabled': True}}
         hub = NotifyHub(lambda: cfg, lang=lambda: 'EN', station_call=lambda: 'MD1ABC', clock=Clock())
@@ -322,9 +322,53 @@ class TestHub(_HubCase):
                                 'service': 'telnet', 'reason': 'x'})
         with self.assertLogs('PoPT', 'INFO') as logs:
             hub.process()
-        self.assertIn('203.0.113.7: x', '\n'.join(logs.output))
+        out = '\n'.join(logs.output)
+        self.assertNotIn('203.0.113.7', out)                    # audit N4: no plain IP on INFO
+        self.assertIn(mask_host('203.0.113.7') + ': x', out)
+        self.assertEqual(len(logs.output), 1)
         self.assertTrue(LogTarget.local)
         self.assertFalse(NotifyTarget.local)
+
+    def test_log_target_line_has_no_control_chars(self):
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            LogTarget('log', {}).send('Sysop bell\nMD2XYZ: hi\x1b[2J\rfake line')
+        self.assertEqual(len(logs.output), 1)
+        line = logs.output[0]
+        self.assertNotIn('\n', line)
+        self.assertNotIn('\x1b', line)
+        self.assertNotIn('\r', line)
+        self.assertIn('Sysop bell | MD2XYZ: hi', line)
+
+    def test_dropped_warning_is_throttled(self):
+        log_helpers._THROTTLE.reset()
+        hub = self.make(ok=False)
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            for n in range(3):
+                hub.publish('station', f'up {n}', key=str(n))
+                for _try in range(MAX_TRIES):
+                    hub.process()
+                    self.clock.t += RETRY_BASE_S * (2 ** MAX_TRIES)
+        self.assertEqual(hub.failed, 3)
+        self.assertEqual(len([x for x in logs.output if 'dropped' in x]), 1)      # audit N2
+        log_helpers._THROTTLE.reset()
+
+    def test_worker_error_is_throttled(self):
+        log_helpers._THROTTLE.reset()
+        hub = self.make()
+        calls = []
+
+        def broken(final=False):
+            calls.append(1)
+            if len(calls) >= 5:
+                hub._stop.set()
+            raise ValueError('lasting fault')
+        hub.process = broken
+        hub._wake.wait = lambda _t: None
+        with self.assertLogs('PoPT', 'ERROR') as logs:
+            hub._run()
+        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(logs.output), 1)                   # audit N5: not one ERROR per second
+        log_helpers._THROTTLE.reset()
 
     def test_mask_ips(self):
         self.assertEqual(hub_mod.mask_ips('at 02:04:05, v2.127.41, MD1ABC-7'), 'at 02:04:05, v2.127.41, MD1ABC-7')
