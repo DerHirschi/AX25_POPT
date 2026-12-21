@@ -1,4 +1,5 @@
 import errno
+import ipaddress
 import logging
 import socket
 import struct
@@ -274,6 +275,10 @@ class AXIP(DeviceReopenMixin, AX25Port):
         host = str((getattr(self, '_port_param', None) or ('',))[0] or '')
         if not host or host == '0.0.0.0':
             return
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            return      # a host name: bind() would ask DNS here, in the port thread (SECURITY>AX25-12 NIT)
         probe = None
         try:
             probe = socket.socket(family=socket.AF_INET, type=socket.SOCK_DGRAM)

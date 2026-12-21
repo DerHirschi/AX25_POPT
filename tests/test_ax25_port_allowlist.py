@@ -194,7 +194,7 @@ class TestRoutingWays(_Base):
     def test_bridge_allowed(self):
         self.assertTrue(self.bridge('MD9USR'))
         self.engine.l2_uplink_to_l4.assert_called_once()
-        self.assertEqual(self.sec.asked, [(1, 'MD9USR', 'sabm', '')])
+        self.assertEqual(self.sec.asked, [(1, 'MD9USR', 'sabm', NODE)])     # SECURITY>AX25-12 SOLL-1
 
     def test_bridge_reject_dm(self):
         self.sec.answers['MD9USR'] = 'reject'
@@ -214,6 +214,10 @@ class TestRoutingWays(_Base):
         self.assertTrue(self.bridge('MD9USR'))
         self.engine.l2_uplink_to_l4.assert_not_called()
         self.assertEqual(len(self.dm), 1)
+
+    def test_routing_digi_asks_without_station(self):
+        self.digi('MD9USR')
+        self.assertEqual(self.sec.asked[-1][3], '')
 
     def test_routing_digi(self):
         made = self.digi('MD9USR')

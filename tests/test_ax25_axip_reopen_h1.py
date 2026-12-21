@@ -320,6 +320,14 @@ class TestBindCheck(unittest.TestCase):
                 with patcher:
                     port._rx()                 # no AX25DeviceERROR
 
+    def test_host_name_not_probed(self):
+        """ SECURITY>AX25-12 NIT: a host name would make bind() ask DNS in the port thread: no probe """
+        port = self._port('md-host.example')
+        patcher, probe = self._probe_raises(errno.EADDRNOTAVAIL)
+        with patcher:
+            port._rx()
+        probe.bind.assert_not_called()
+
     def test_real_local_address_passes(self):
         port = self._port('127.0.0.1')
         port._rx()                             # a real probe bind on 127.0.0.1:0

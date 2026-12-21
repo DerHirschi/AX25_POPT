@@ -766,7 +766,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return True
         if not ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
             return False
-        if self._routing_call_blocked(ax25_frame, 'Connection', reject=True):
+        if self._routing_call_blocked(ax25_frame, 'Connection', reject=True, station=node_call):
             return True
         uid = str(ax25_frame.addr_uid)
         try:
@@ -810,7 +810,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self.send_digi_frame(frame)
         return True
 
-    def _routing_call_blocked(self, ax25_frame, what: str, reject: bool) -> bool:
+    def _routing_call_blocked(self, ax25_frame, what: str, reject: bool, station: str = '') -> bool:
         """ Routing digi and L2 -> NET/ROM bridge (review L9): no station CLI checks the caller there,
         so the port block list (base call) and blocked stations (global block list, user DB) count
         here. True = handled: ignored, or a DM when reject (block state 2 or a blocked station). """
@@ -828,8 +828,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 blocked = True          # fail closed: no routing for an unchecked caller
             if not blocked:
                 # allowlist per port: digi (routing and L2, SABM/SABME only) and the L2 -> NET/ROM bridge
-                # (a connect on this port, kind 'sabm', no own station). Digi: dropped either way, no DM
-                verdict = AX25Port._call_allowed(self, ax25_frame, 'digi' if what == 'DIGI' else 'sabm', '')
+                # (a connect on this port, kind 'sabm', station = the node call: a list kept to other
+                # stations does not refuse it, SECURITY>AX25-12 SOLL-1). Digi: dropped either way, no DM
+                kind = 'digi' if what == 'DIGI' else 'sabm'
+                verdict = AX25Port._call_allowed(self, ax25_frame, kind, '' if kind == 'digi' else station)
                 if not verdict:
                     return False
                 if reject and verdict == 'reject':
