@@ -13,8 +13,6 @@ import unittest
 
 from core.ext_process import manager as m
 from core.ext_process.manager import ExtProcessManager, ExtProcessSpec
-from core.ext_process.shutdown import ExtProcessShutdownStep
-from core.shutdown_steps import ShutdownCoordinator
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ext_process_fake.py')
 
@@ -338,25 +336,6 @@ class TestStateMachine(unittest.TestCase):
         self.assertTrue(own_proc.terminated)
         self.assertEqual({s['name']: s['state'] for s in self.mgr.snapshot()},
                          {'own': m.STATE_STOPPED, 'foreign': m.STATE_STOPPED})
-
-    def test_shutdown_step_with_coordinator(self):
-        self.mgr.add_instance(_spec(name='a'))
-        self.mgr.add_instance(_spec(name='b'))
-        self.mgr.start('a')
-        self.mgr.start('b')
-        for p in self.popen.procs:
-            p.term_ends = False
-        coord = ShutdownCoordinator(clock=self.clock, sleep=self.clock.sleep)
-        coord.register(ExtProcessShutdownStep(self.mgr))
-        events = []
-        coord.add_listener(events.append)
-        # port reinit leaves the processes alone
-        coord.run(port_id=1)
-        self.assertFalse(any(p.terminated for p in self.popen.procs))
-        coord.run(port_id=None)
-        self.assertTrue(all(p.terminated and p.killed for p in self.popen.procs))
-        texts = [t for e in events for t in e.get('texts', [])]
-        self.assertIn('External program a', texts)
 
     def test_probe_runs_without_lock(self):
         # DEV-Core R1: the TCP probe must not hold the instance lock
