@@ -12,6 +12,12 @@ Neu:
   neue Verbindungen höchstens diese Werte, auch im EAX.25-Fenster. Kleinere eigene Werte (Station, Benutzer) bleiben.
   Laufende Verbindungen behalten ihre Werte; Pipes und der TNC2-Emulator sind ausgenommen.
   ACHTUNG, Funkverhalten geändert (nur bei eingeschaltetem DX-Modus).
+- Sicherheit, eigene Calls von fremden Stationen: Neben dem Messen gibt es jetzt Hinweise im Security Center
+  (Regeln › System, ab Werk aus; wer das Messen an hatte, bekommt sie mit an). Je Call und Weg kommt ein
+  Hinweis mit Port, Weg und Anzahl: „Verdacht“ beim genauen eigenen Call, „prüfen“ bei einer fremden SSID.
+  Eigenes Echo, die Anlaufzeit, lokale Ports und bekannte Geräte zählen nicht. Kein Popup, keine Sperre.
+  Der Knopf „Bekanntes Gerät …“ im Reiter Hinweise (oder CLI SEC OWNCALL KNOWN) trägt das Gerät ein,
+  danach kommt kein Hinweis mehr dazu.
 - Sicherheit: Allowlist je Port für eingehende Verbindungen (ab Werk aus). Ist sie an, nimmt der Port
   Connects nur von eingetragenen Rufzeichen an (mit SSID genau diese, ohne SSID alle, Platzhalter * ?).
   Die Blockliste hat Vorrang; ausgehende Verbindungen und Baken sind nie betroffen. Abgewiesene Connects
@@ -173,6 +179,18 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Kommt '/EX' oder eine Textzeile über zwei Funkrahmen verteilt an (z. B. '/EX' und das Zeilenende
+  getrennt), endet die Mail jetzt trotzdem richtig. Vorher landete '/EX' im Text und die Eingabe hing.
+- BBS: Datenschutz: Ein Telnet-Gast ohne Login nennt sein Rufzeichen nur. Er sieht an der Box weder die Zahl
+  neuer persönlicher Mails dieses Rufzeichens noch kann er sie auflisten, lesen, löschen oder als gelesen
+  markieren; Bulletins bleiben sichtbar. Nach einem BBS-Login mit Passwort gilt das Rufzeichen als bewiesen.
+- BBS: Ein gemeinsamer Sendeweg für Mails am Box-Prompt und im BBS-Web (Vorbereitung Webmail): Adressprüfung,
+  Weg, Speichern und Forward laufen für beide gleich. Am Prompt endet der Text jetzt wie bei FBB auch bei
+  '/ex' in jeder Schreibweise und bei einem Strg-Z mitten in der Zeile (der Text davor bleibt); im Web wird
+  beides abgelehnt, weil es die Mail beim Forward vorzeitig beenden würde. Bulletins aus dem Web nur in
+  Verteiler der neuen Sysop-Liste web_bl_dist (ab Werk leer, also keine).
+  Steuerzeichen im Betreff werden am Prompt zu Leerzeichen (im Web abgelehnt); Empfänger und Adresse werden
+  ganz geprüft (A–Z, 0–9, '.', '#', '-', höchstens 40 Zeichen, nur ein '@').
 - BBS: DX-Modus (PRIO 53): Auf Ports im DX-Modus fällt die MAIL-Bake aus; ihr Takt läuft weiter, nach
   dem Ende wird nichts nachgeholt. Der Forward auf diesen Ports ruht, bis der DX-Modus endet.
 - BBS: Netzdaten (PRIO 58c, Teil 1): Die BBS merkt sich aus den R:-Zeilen empfangener Mails, welche Boxen
@@ -643,6 +661,15 @@ Neu:
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
   wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
+- Converse: Host-Links über TCP (PRIO 56, Stufe 1, ab Werk aus). Im Tab Converse gibt es für Partner den Weg
+  „anrufen (TCP)“ mit Adresse:Port (Vorgabe 3600), auch für Linux-conversd ohne Rufzeichen; am Node-Prompt
+  CONV C <name> <adresse> [<port>] wie bei TNN. Wahlweise mit Rückfall über AX.25 oder NET/ROM, wenn TCP
+  ausfällt. Zeilen eines TCP-Partners gehen nicht auf Funk (Funk-Links, Nutzer auf Funkports), außer der Sysop
+  setzt beim Partner „darf auf Funk“. Der TNB-Import übernimmt CONV C mit Adresse als TCP-Partner.
+- Converse: TCP-Server für Host-Links (PRIO 56, Stufe 2, ab Werk aus). Im Tab Converse neben „Host-Links ein“:
+  TCP-Server mit Adresse (ab Werk 127.0.0.1) und Port (3600). Er nimmt nur eingetragene Partner an, von ihrer
+  Adresse: Weg TCP oder „nur annehmen“ mit Adresse (dann ohne Rufzeichen, z. B. Linux-conversd). Das
+  Security-System prüft jede Verbindung; fremde Adressen und Protokolle werden abgewiesen.
 - Converse: NODES-Alias für die Converse-Station (optional, ab Werk leer = aus), z. B. CONV wie bei xnet. Im
   Tab Converse neben dem Hostnamen. Die Station erscheint damit im NET/ROM-Rundspruch als CONV:<Rufzeichen>,
   und Connects über NET/ROM an sie kommen an. Braucht eine Converse-Station; ein eigener Eintrag in der
@@ -1185,6 +1212,8 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Planer: Ein geplanter Lauf, der ohne Ausnahme mit Fehler endet (zum Beispiel Mail nicht gespeichert), stand
+  nur in der Verlaufsliste. Jetzt steht er auch als Warnung im Log, höchstens einmal je Minute und Eintrag.
 - Converse-Host-Links zu TNN: Text und private Nachrichten von TNN-Nutzern mit Nickname kamen nicht an,
   wenn der Nickname Leerzeichen enthält. Eine Nachricht von einem Partner, die niemanden erreicht, steht
   jetzt als Warnung im Log (ohne den Text).

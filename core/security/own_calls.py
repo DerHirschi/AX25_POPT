@@ -19,6 +19,14 @@ the path, so snapshot, CLI, log and the file never hold an IP in clear text.
 O1b: while measuring, counters and observations are kept in data/security/own_call.json (engine autosave and stop,
 loaded at start or when the measurement is switched on): the measuring week survives restarts.
 
+O2 (user order 21.12., KOORDINATION): with 'warn' on, an observation that reaches MIN_COUNT[kind] within
+count_window_s gives ONE notice per call|path in the Security Center (sec.notice, area 'own_call'): 'foreign_use'
+(exact own call, strong or medium: "suspicion") or 'foreign_ssid' (base call ours, SSID not registered: "check").
+No popup, no PN, no event, no ban. The same call|path again: at most one notice a day (NOTICE_REPEAT_S); the
+notices dedup on their key. Weak observations (shared ports, A7) give none. The guard only queues the notices
+(port threads); the engine posts them in its tick (take_notices). Whoever had O1 measuring on gets O2 on with it
+(normalize: no 'warn' key -> warn = measure). A8 'known device' is the one-click way out (admin.own_call_known).
+
 Own calls come from providers: register(area, fnc) with fnc() -> iterable of call strings ('MD2SAW', 'MD2SAW-7').
 They are read in the worker (refresh), never in a port thread.
 """
@@ -50,12 +58,17 @@ KNOWN_MAX = 100
 LOG_REPEAT_SEC = 3600
 REFRESH_SEC = 60
 
-GUARD_RANGES = {'startup_grace_s': (0, 1800), 'echo_window_s': (10, 600)}
+GUARD_RANGES = {'startup_grace_s': (0, 1800), 'echo_window_s': (10, 600), 'count_window_s': (60, 86400)}
+# O2: hits of one call|path within count_window_s until a notice comes (sketch O2 §3; a connect at once)
+MIN_COUNT = {'direct': 2, 'digi': 2, 'connect': 1}
+NOTICE_REPEAT_S = 86400     # the same call|path at most one notice a day while it goes on
+PENDING_MAX = 50            # notices queued between two engine ticks
+_PRIVATE = ('logged', 'hits', 'noticed')        # per observation, never in the file or the snapshot
 
 
 def getNew_own_call_guard_cfg() -> dict:
-    return {'measure': False, 'startup_grace_s': 120, 'echo_window_s': 60, 'foreign_ssid': False,
-            'shared_ports': [], 'known': []}
+    return {'measure': False, 'warn': False, 'startup_grace_s': 120, 'echo_window_s': 60, 'count_window_s': 600,
+            'foreign_ssid': False, 'shared_ports': [], 'known': []}
 
 
 def split_call(call) -> tuple:
@@ -86,6 +99,8 @@ def normalize_guard_cfg(cfg) -> dict:
     for key in ('measure', 'foreign_ssid'):
         if key in cfg:
             new[key] = bool(cfg[key])
+    # O2: whoever had the measurement (O1) on gets the notices with it, once; then the stored key counts
+    new['warn'] = bool(cfg['warn']) if 'warn' in cfg else new['measure']
     for key, (low, high) in GUARD_RANGES.items():
         try:
             new[key] = int(min(high, max(low, int(cfg.get(key, new[key])))))
@@ -135,8 +150,11 @@ class NullOwnCalls:
     def register(self, *args, **kwargs):
         return None
 
+    def take_notices(self) -> list:
+        return []
+
     def snapshot(self) -> dict:
-        return {'on': False, 'counts': {}, 'seen': [], 'calls': 0}
+        return {'on': False, 'warn': False, 'counts': {}, 'seen': [], 'calls': 0}
 
 
 class OwnCallGuard:
@@ -154,6 +172,8 @@ class OwnCallGuard:
         self._started = 0.0
         self.cfg = getNew_own_call_guard_cfg()
         self.on = False
+        self.warn = False                       # O2: notices in the Security Center
+        self._pending = []                      # O2: notices for the engine tick
         self.loaded = False                      # O1b: own_call.json read (or found missing/bad)
         self.dirty = False
         self._bad_warned = False
@@ -166,10 +186,15 @@ class OwnCallGuard:
         self.cfg = cfg
         self._shared = frozenset(cfg['shared_ports'])
         now = self._clock()
-        if cfg['measure'] and enabled and not was_on:
+        active = bool((cfg['measure'] or cfg['warn']) and enabled)
+        if active and not was_on:
             self._started = now
             self.refresh(now)
-        self.on = bool(cfg['measure'] and enabled)
+        self.on = active
+        self.warn = bool(cfg['warn'] and enabled)
+        if not self.warn:
+            with self._lock:
+                self._pending = []
 
     def register(self, area: str, fnc):
         self._providers[str(area)] = fnc
@@ -236,7 +261,7 @@ class OwnCallGuard:
                 self._count('local')
                 return
             exact = (fc.call, int(fc.ssid)) in self._exact
-            if not exact and not self.cfg['foreign_ssid']:                       # Q7 off
+            if not exact and not self.cfg['foreign_ssid'] and not self.warn:     # Q7 off (O2: shown as 'check')
                 self._count('skipped_ssid')
                 return
             now = self._clock()
@@ -282,12 +307,49 @@ class OwnCallGuard:
             if LEVELS.index(LEVELS[level]) > LEVELS.index(ent['level']):
                 ent['level'] = LEVELS[level]
             self._seen.move_to_end(key)
+            if not exact:
+                ent['check'] = True
+            if self.warn:
+                self._o2(ent, key, exact, level, port_id, now)
             log_now = new or now - ent['logged'] >= LOG_REPEAT_SEC
             if log_now:
                 ent['logged'] = now
         if log_now:     # in between nothing (LOGS-3 F6): the count n is in the next line and in the snapshot
             logger.info(f"Security: own call {caller} heard from a foreign path {self._log_path(path, ip)} "
-                        f"({kind}, {LEVELS[level]}, {ent['n']}x) - measuring only")
+                        f"({kind}, {LEVELS[level]}, {ent['n']}x)" + ('' if self.warn else ' - measuring only'))
+
+    def _o2(self, ent: dict, key: str, exact: bool, level: int, port_id: int, now: float):
+        """ O2 (under self._lock): count the hit in the window; queue one notice when MIN_COUNT is reached """
+        if port_id in self._shared or (exact and level < 1):
+            return                                  # weak (A7 shared port): counted, never a notice
+        window = self.cfg['count_window_s']
+        hits = [t for t in ent.get('hits', ()) if now - t <= window][-8:]
+        hits.append(now)
+        ent['hits'] = hits
+        if len(hits) < MIN_COUNT.get(ent['kind'], 2) or now - ent.get('noticed', -NOTICE_REPEAT_S) < NOTICE_REPEAT_S:
+            return
+        ent['noticed'] = now
+        ent['over'] = True
+        self._count('notices')
+        if len(self._pending) >= PENDING_MAX:
+            self._count('notices_dropped')
+            return
+        hop = ent['path'].split('|')[1] if ent['path'].count('|') else ent['path']
+        self._pending.append({
+            'kind': 'foreign_use' if exact else 'foreign_ssid',
+            'severity': 'warn' if exact else 'info',
+            'key': f'own_call|{key}',
+            'ref': f'owncall:{key}',
+            'text_key': f"sec_ntc_own_call_{ent['kind'] if exact else 'ssid'}",
+            'args': {'call': ent['call'], 'port': port_id, 'hop': hop, 'path': ent['path'], 'n': ent['n'],
+                     'level': ent['level'] if exact else 'check', 'first': ent['first']},
+        })
+
+    def take_notices(self) -> list:
+        """ O2: the queued notices (engine tick, worker thread) """
+        with self._lock:
+            out, self._pending = self._pending, []
+        return out
 
     @staticmethod
     def _path(frame, port_id: int) -> tuple:
@@ -320,7 +382,7 @@ class OwnCallGuard:
     # ------------------------------------------------------------------ file (O1b, worker thread)
     def to_dict(self) -> dict:
         with self._lock:
-            seen = [{k: v for k, v in ent.items() if k != 'logged'} for ent in self._seen.values()]
+            seen = [{k: v for k, v in ent.items() if k not in _PRIVATE} for ent in self._seen.values()]
             return {'version': 1, 'counts': dict(self.counts), 'seen': seen}
 
     def load_dict(self, data) -> bool:
@@ -342,7 +404,8 @@ class OwnCallGuard:
                 seen.append({'call': call_str(*split_call(ent['call'])), 'path': str(ent.get('path', ''))[:80],
                              'port_id': int(ent.get('port_id', -1)), 'kind': str(ent.get('kind', ''))[:10],
                              'level': level, 'n': max(0, int(ent.get('n', 0))), 'first': float(ent.get('first', 0)),
-                             'last': float(ent.get('last', 0)), 'logged': 0.0})
+                             'last': float(ent.get('last', 0)), 'logged': 0.0,
+                             **{k: True for k in ('check', 'over') if ent.get(k)}})
         except (TypeError, ValueError, AttributeError) as ex:
             self.errors += 1
             if not self._bad_warned:
@@ -368,9 +431,9 @@ class OwnCallGuard:
     # ------------------------------------------------------------------ view
     def snapshot(self) -> dict:
         with self._lock:
-            seen = [{k: v for k, v in ent.items() if k != 'logged'} for ent in reversed(self._seen.values())]
+            seen = [{k: v for k, v in ent.items() if k not in _PRIVATE} for ent in reversed(self._seen.values())]
             counts = dict(self.counts)
-        return {'on': self.on, 'since': self._started if self.on else 0, 'counts': counts, 'seen': seen,
+        return {'on': self.on, 'warn': self.warn, 'measure': bool(self.cfg['measure']), 'since': self._started if self.on else 0, 'counts': counts, 'seen': seen,
                 'calls': len(self._exact), 'errors': self.errors}
 
 

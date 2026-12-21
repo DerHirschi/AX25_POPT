@@ -366,7 +366,6 @@ class TestKnownBugs(unittest.TestCase):
         e = c.conn.user_db_ent
         self.assertEqual((e.Name, e.QTH, e.LOC), ('Anna', '', ''))
 
-    @unittest.expectedFailure
     def test_u4_guest_sees_no_pn_count(self):                # DEV-BBS
         out = Cell(self, 'TN_GUEST', 'userdb', cli_typ='BOX').connect()
         self.assertNotIn(MAIL_NOTICE, out)
