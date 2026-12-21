@@ -18,6 +18,19 @@ PORT_RANGES = dict(block_time=(0, 1440), send_limit=(0, 1024), conn_limit=(1, 10
 AXIP_PORT_TYPES = ('AXIP',)
 
 
+DEAD_CONN_DEFAULT = 5          # min, t_o_dead_conn
+
+
+def dead_conn_minutes(value) -> int:
+    """ t_o_dead_conn in minutes as the session uses it: 0, below 0 or no number -> the default 5 min
+        (KOORDINATION: a silent partner holding the link must never block a port for good); at least 1. """
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError):
+        return DEAD_CONN_DEFAULT
+    return minutes if minutes >= 1 else DEAD_CONN_DEFAULT
+
+
 def _part_ok(part: str) -> bool:
     return 1 <= len(part) <= WORD_MAX and part.isascii() and part.isalnum()
 
@@ -105,9 +118,10 @@ def check_port_cfg(port_cfg: dict) -> list:
     return errors
 
 
-def check_partner(key: str, cfg: dict, ports: dict, own_calls=()) -> tuple:
+def check_partner(key: str, cfg: dict, ports: dict, own_calls=(), has_bbs_pw=None) -> tuple:
     """ -> (errors, warnings) of one forward partner. ports: {port_id: port type}; own_calls: base calls of this
-        station (BBS call, station calls). The same ways as bbs_fwd_partner.why_not_partner, found while editing. """
+        station (BBS call, station calls). The same ways as bbs_fwd_partner.why_not_partner, found while editing.
+        has_bbs_pw(call) -> bool (UserDB has a BBS password; the password itself never comes here). """
     cfg = cfg or {}
     errors, warnings = [], []
     dest, err = check_call(cfg.get('dest_call', ''))
@@ -138,6 +152,9 @@ def check_partner(key: str, cfg: dict, ports: dict, own_calls=()) -> tuple:
         errors.append(('fwd_mode', 'bbs_err_choice', cfg.get('fwd_mode')))
     if str(cfg.get('sf_pw_type', 'OFF')).upper() not in SF_PW_TYPES:
         errors.append(('sf_pw_type', 'bbs_err_choice', cfg.get('sf_pw_type')))
+    elif str(cfg.get('sf_pw_type', 'OFF')).upper() != 'OFF' and has_bbs_pw is not None and not err \
+            and not has_bbs_pw(dest.split('-')[0]):
+        warnings.append(('sf_pw_type', 'bbs_warn_sf_pw_missing', dest.split('-')[0]))
     for field in ('t_o_dead_conn', 't_o_next_conn'):
         value, err = check_int(cfg.get(field, 5), *MINUTES)
         if err:

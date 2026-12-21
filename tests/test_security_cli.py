@@ -201,6 +201,41 @@ class TestSecCli(SecCliEnv):
         self.assertIn('not running', self.run_sec(make_node_cli()))
 
 
+class TestSecAllow(SecCliEnv):
+    """ R39: SEC ALLOW - allow list per port """
+    def test_allow_flow(self):
+        node = make_node_cli(sysop=True)
+        self.assertIn('No allow list set', self.run_sec(node, 'ALLOW'))
+        out = self.run_sec(node, 'ALLOW 1 ON')
+        self.assertIn('Allow list port 1', out)
+        self.assertIn('connects only from the list', out)
+        self.assertEqual(self.eng.call_allowed(1, 'MD1ABC'), 'reject')
+        self.assertIn('MD1ABC', self.run_sec(node, 'ALLOW 1 ADD md1abc'))
+        self.assertEqual(self.eng.call_allowed(1, 'MD1ABC-4'), '')
+        self.run_sec(node, 'ALLOW 1 IGNORE')
+        self.assertEqual(self.eng.call_allowed(1, 'MD9XYZ'), 'ignore')
+        self.run_sec(node, 'ALLOW 1 NETROM ON')
+        self.assertEqual(self.eng.call_allowed(1, 'MD9XYZ', 'l4'), 'ignore')
+        self.assertIn('Error', self.run_sec(node, 'ALLOW 1 ADD *'))
+        self.assertIn('is not on the allow list', self.run_sec(node, 'ALLOW 1 DEL MD9XYZ'))
+        self.run_sec(node, 'ALLOW 1 DEL MD1ABC')
+        out = self.run_sec(node, 'ALLOW')
+        self.assertIn('list only', out)
+        for line in out.split('\r'):
+            self.assertLessEqual(len(line), 78)
+            line.encode('ascii')
+        self.run_sec(node, 'ALLOW 1 OFF')
+        self.assertEqual(self.eng.call_allowed(1, 'MD9XYZ'), '')
+        actions = [a.get('action') for a in self.eng._audit]
+        self.assertIn('sec_port_allow', actions)
+
+    def test_allow_usage_and_rights(self):
+        node = make_node_cli(sysop=True)
+        self.assertIn('SEC ALLOW <port>', self.run_sec(node, 'ALLOW X'))
+        self.assertIn('SEC ALLOW <port>', self.run_sec(node, 'ALLOW 1 FOO'))
+        self.assertIn('Sysop login', self.run_sec(make_node_cli(sysop=False), 'ALLOW 1 ON'))
+
+
 class TestSecCommandSet(unittest.TestCase):
     def test_lookup_and_lists(self):
         from cli.cli_const import CLI_DEF_CMD_NODE, CLI_DEF_CMD_SYSOP, CLI_DEF_CMD_ALL

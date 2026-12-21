@@ -15,6 +15,7 @@ KIND_LABEL = {
     'login_fail': 'login failed', 'login_ok': 'login ok', 'login_fail_series': 'SYS fail series', 'mcast_new_member': 'MCast member',
     'mcast_notice_limit': 'MCast notice limit',
     'ip_change': 'IP change', 'not_whitelisted': 'not whitelisted', 'call_blocked': 'call blocked',
+    'call_not_allowed': 'not on allow list',
     'cmd_unknown': 'unknown command', 'cmd_denied': 'command denied',
     'banned_hit': 'banned IP', 'tx_blocked': 'TX blocked', 'manual': 'manual',
     'prp_ui_bad_tag': 'PRP-UI bad tag',
@@ -221,6 +222,38 @@ def show_calls(snap: dict, now=None) -> str:
                  'sysop: SEC CALL <call> I|R [port] [min]  /  SEC CALL <call> -')
 
 
+def show_allow(port_allow: dict, state_of, port_id=None) -> str:
+    """ R39: allow lists per port. port_allow = cfg['port_allow']; state_of(port_id) -> port_allow_state """
+    usage = 'sysop: SEC ALLOW <port> ON|OFF|DM|IGNORE|DIGI ON|OFF|NETROM ON|OFF|ADD <call>|DEL <call>'
+    if port_id is None:
+        if not port_allow:
+            return '\r # No allow list set (all ports open)\r # ' + usage + '\r'
+        cols = [('Port', 4, 'r'), ('State', 9, 'l'), ('Action', 6, 'l'), ('Calls', 5, 'r'), ('Digi', 4, 'l'),
+                ('L4', 3, 'l'), ('Refused', 7, 'r'), ('Stations', 26, 'l')]
+        rows = []
+        for key in sorted(port_allow, key=int):
+            ent, st = port_allow[key], state_of(int(key))
+            rows.append([key, 'list only' if st.get('on') else 'open', 'DM' if ent['action'] == 'reject' else
+                         'ignore', str(len(ent['calls'])), 'yes' if ent['digi'] else 'no',
+                         'yes' if ent['netrom'] else 'no', str(st.get('refused', 0)),
+                         ','.join(ent['stations']) or 'all'])
+        return frame([('Allow list per port', table(cols, rows))], usage)
+    ent = port_allow.get(str(port_id))
+    if not ent:
+        return f'\r # Port {port_id}: no allow list (open)\r # {usage}\r'
+    st = state_of(int(port_id))
+    lines = [f"State   : {'on - connects only from the list' if st.get('on') else 'off - port open'}",
+             f"Others  : {'DM (reject)' if ent['action'] == 'reject' else 'ignored (no answer)'}"
+             f"   digi: {'list' if ent['digi'] else 'open'}   NET/ROM L4: {'list' if ent['netrom'] else 'open'}",
+             f"Stations: {', '.join(ent['stations']) or 'all own stations of the port'}",
+             f"Refused : {st.get('refused', 0)} since start"]
+    calls = ent['calls']
+    width = 12
+    per_row = (WIDTH - 4) // width
+    call_lines = [''.join(c.ljust(width) for c in calls[i:i + per_row]) for i in range(0, len(calls), per_row)]
+    return frame([(f'Allow list port {port_id}', lines), (f'Calls ({len(calls)})', call_lines or ['-'])], usage)
+
+
 def show_events(snap: dict, count: int = 20, now=None) -> str:
     now = now or time.time()
     events = snap.get('events', [])[-max(1, min(count, 200)):]
@@ -325,6 +358,7 @@ HELP = (
     ' SEC WAITS            calls that wait after failed logins\r'
     ' SEC NOTICES          open notices (alerts, hints)\r'
     ' SEC OWNCALL          own calls heard from foreign paths\r'
+    ' SEC ALLOW [port]     allow lists per port for incoming connects\r'
     ' Sysop (SYS login):\r'
     ' SEC BAN <ip|net> [min|P] [reason]   ban (P = permanent, no min = next step)\r'
     ' SEC BAN! ...         ban a protected address (partner, LAN)\r'
@@ -333,4 +367,7 @@ HELP = (
     ' SEC CALL <call> - [port|*]          unblock call\r'
     ' SEC UNLOCK <call> [service]         lift the login wait (all services)\r'
     ' SEC ACK <id>|ALL                    mark notices as seen\r'
+    ' SEC ALLOW <port> ON|OFF|DM|IGNORE   allow list on/off, answer to others\r'
+    ' SEC ALLOW <port> DIGI|NETROM ON|OFF also for digi / NET/ROM L4\r'
+    ' SEC ALLOW <port> ADD|DEL <call>     MD1ABC-3 = this SSID, MD1ABC = all, MD7*\r'
 )

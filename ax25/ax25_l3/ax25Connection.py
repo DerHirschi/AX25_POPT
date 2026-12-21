@@ -4,6 +4,7 @@
 """
 import time
 from collections import deque
+from collections.abc import Mapping
 from datetime import datetime
 
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
@@ -379,6 +380,64 @@ class AX25Conn:
                 self.parm_PacLen = int(self.user_db_ent.pac_len)
             if int(self.user_db_ent.max_pac):
                 self.parm_MaxFrame = int(self.user_db_ent.max_pac)
+        self._dx_apply()
+
+    ###################################################################
+    # DX mode (PRIO 53 E8, planung/AUTOMATION/SKIZZE_DXMODUS.md §10): PacLen/MaxFrame overlay of the port
+    def _dx_overlay(self):
+        """ the port's DX overlay {'paclen', 'maxframe', 'eax_maxframe'} (each optional) or None: DX mode off, no
+            core, a pipe or an app binding (TNC2 emulator: set there on purpose, X11). Never raises """
+        if getattr(self, 'pipe', None) is not None or getattr(self, 'app_bind', None) is not None:
+            return None
+        get_dx = getattr(getattr(self, '_popt_handler', None), 'get_dx_mode', None)
+        if get_dx is None:
+            return None
+        try:
+            dx = get_dx()
+            overlay = dx.overlay(self.port_id) if dx is not None else None
+        except Exception as ex:
+            logger.debug(f"Conn {getattr(self, 'uid', '?')}: DX overlay not read: {ex!r}")
+            return None
+        # a read-only Mapping (MappingProxyType from core/dx_mode.py), not necessarily a dict
+        return overlay if isinstance(overlay, Mapping) and overlay else None
+
+    @staticmethod
+    def _dx_cap(value: int, cap) -> int:
+        """ the minimum of value and cap, at least 1; no or a bad cap: value """
+        try:
+            cap = int(cap)
+        except (TypeError, ValueError):
+            return value
+        if cap <= 0:
+            return value
+        return max(1, min(int(value), cap))
+
+    def _dx_apply(self):
+        """ end of _set_packet_param (a new link; links already up keep their values, X6): the DX overlay can
+            only lower PacLen/MaxFrame (the minimum: never raises a smaller own value). Auto MaxFrame and XID work
+            below it. The values before stay in _dx_base: a pipe or app binding set later takes them back """
+        self._dx_base = None
+        self._dx_eax_cap = None
+        overlay = self._dx_overlay()
+        if not overlay:
+            return
+        self._dx_eax_cap = overlay.get('eax_maxframe')     # for _eax_maxframe at SABME/UA of this link
+        base = (int(self.parm_PacLen), int(self.parm_MaxFrame))
+        paclen = self._dx_cap(base[0], overlay.get('paclen'))
+        maxframe = self._dx_cap(base[1], overlay.get('maxframe'))
+        if (paclen, maxframe) == base:
+            return
+        self._dx_base = base
+        self.parm_PacLen, self.parm_MaxFrame = paclen, maxframe
+        logger.info(f"Conn {getattr(self, 'uid', '?')}: DX mode, PacLen {base[0]} -> {paclen}, "
+                    f"MaxFrame {base[1]} -> {maxframe}")
+
+    def _dx_undo(self):
+        """ a pipe or app binding comes: its link is not capped (X11), the values before the overlay again """
+        self._dx_eax_cap = None
+        base = self.__dict__.pop('_dx_base', None)
+        if base:
+            self.parm_PacLen, self.parm_MaxFrame = base
 
     ###################################################################
     # Converse Interconnect
@@ -462,7 +521,8 @@ class AX25Conn:
         return self.eax_cfg()['parm_eax_mode']
 
     def _eax_maxframe(self) -> int:
-        return self.eax_cfg()['parm_eax_maxframe']
+        """ the EAX window; DX mode (E8): at most the overlay's eax_maxframe, decided when the link came (X6) """
+        return self._dx_cap(self.eax_cfg()['parm_eax_maxframe'], self.__dict__.get('_dx_eax_cap'))
 
     def set_modulo(self, modulo: int):
         """ SABME/UA -> 128, SABM -> 8. A change of the modulus is a link (re)set: V(S), V(R) from 0, frames in
@@ -1339,6 +1399,7 @@ class AX25Conn:
         except Exception as ex:
             logger.error(f"Conn {self.uid}: set_pipe failed: {ex!r}", exc_info=True)
             return False
+        self._dx_undo()     # DX mode: pipes are not capped (X11)
         if pipe_cfg.get('pipe_parm_PacLen', 0):
             self.parm_PacLen = pipe_cfg.get('pipe_parm_PacLen', self.parm_PacLen)
         if pipe_cfg.get('pipe_parm_MaxFrame', 0):
@@ -1357,6 +1418,8 @@ class AX25Conn:
                                    or self.ft_queue or self.l3_link is not None):
             logger.warning(f'Conn {self.uid}: app binding refused (pipe/FT/link active)')
             return False
+        if binder is not None:
+            self._dx_undo()     # DX mode: the TNC2 emulator is not capped (X11)
         self.app_bind = binder
         return True
 

@@ -30,9 +30,10 @@ def _num(key, group, label, help_, unit=''):
 
 ENTRIES = [
     P(_K + 'enabled', 'net_inventory', ('Netz-Inventar ein', 'Network inventory on'),
-      ('Sammelt Nodes, BBS, Digis und Stationen aus den Quellen unten in eine eigene Datenbank. Ab Werk aus.',
-       'Collects nodes, BBS, digis and stations from the sources below into a database of its own. '
-       'Off by default.'),
+      ('Sammelt Nodes, BBS, Digis und Stationen aus den Quellen unten in eigene Tabellen der PoPT-Datenbank. '
+       'Ab Werk aus.',
+       'Collects nodes, BBS, digis and stations from the sources below into tables of their own in the PoPT '
+       'database. Off by default.'),
       'bool', owner=_OWNER),
     _src('src_nr', ('NET/ROM', 'NET/ROM')),
     _src('src_mh', ('Monitor (MH)', 'Monitor (MH)')),
@@ -47,7 +48,8 @@ ENTRIES = [
          ('Kleinere Positionsänderungen werden nicht gespeichert.', 'Smaller position changes are not stored.'),
          unit='m'),
     _num('pos_track_s', 'net_inventory.pos', ('Abstand Spurpunkte', 'Track point interval'),
-         ('Höchstens ein Spurpunkt je Station in dieser Zeit.', 'At most one track point per station in this time.'),
+         ('Höchstens ein Spurpunkt je mobiler Station in dieser Zeit.',
+          'At most one track point per mobile station in this time.'),
          unit='s'),
     _num('pos_jump_km', 'net_inventory.pos', ('Sprunggrenze', 'Jump limit'),
          ('Ein Sprung weiter als das gilt erst nach Bestätigung (unten).',
@@ -62,9 +64,9 @@ ENTRIES = [
     _num('buffer_max', 'net_inventory.load', ('Puffer höchstens', 'Buffer at most'),
          ('Höchstens so viele Einträge im Puffer; darüber wird verworfen und gezählt.',
           'At most this many entries in the buffer; more are dropped and counted.')),
-    _num('batch_max_items', 'net_inventory.load', ('Einträge je Takt', 'Entries per cycle'),
-         ('So viele zusammengefasste Einträge nimmt das Inventar je Takt aus dem Puffer.',
-          'This many merged entries the inventory takes from the buffer per cycle.')),
+    _num('batch_max_items', 'net_inventory.load', ('Einträge je Lieferung', 'Entries per delivery'),
+         ('Eine Lieferung einer Quelle mit mehr Einträgen wird ganz verworfen und gezählt.',
+          'A delivery of a source with more entries is dropped as a whole and counted.')),
     _num('tx_max_items', 'net_inventory.load', ('Sichtungen je Transaktion', 'Sightings per transaction'),
          ('Höchstens so viele Sichtungen schreibt das Inventar in einer Datenbank-Transaktion.',
           'At most this many sightings are written in one database transaction.')),
