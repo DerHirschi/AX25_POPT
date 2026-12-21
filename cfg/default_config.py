@@ -60,6 +60,7 @@ def getNew_port_cfg():
         parm_kiss_Tail         = 15,
         parm_kiss_F_Duplex     = 0,
         parm_kiss_channel      = 0,
+        parm_kiss_smack        = 'auto', # SMACK: 'auto' (TNC starts it), 'on' (host starts), 'off'
         parm_kiss_multi_ch     = False,
         parm_kiss_multi_master = -1, # Master Port ID | -1 = self is Master
 

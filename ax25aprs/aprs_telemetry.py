@@ -12,6 +12,7 @@ APRS telemetry, receive only (PRIO 37 T1, SKIZZE_APRS_TELEMETRIE §3.1). Core, n
   the APRS runtime store so they survive a restart (stations send them only every few hours)
 """
 import math
+import re
 import threading
 import time
 from collections import OrderedDict, deque
@@ -72,6 +73,31 @@ def parse_report(body):
     if all(v is None for v in analog) and not bits:
         return None
     return {'seq': seq, 'analog': analog, 'bits': bits, 'comment': comment}
+
+
+# Base91 telemetry in the comment of a position (APRS 1.1): |ss11223344556677| - 2 characters per value,
+# sequence first, then 1..5 analog values (0..8280), optionally an 8-bit field as 7th pair
+_BASE91_TELEM = re.compile(r'\|((?:[!-{]{2}){2,7})\|')
+
+
+def _base91(pair: str) -> int:
+    return (ord(pair[0]) - 33) * 91 + (ord(pair[1]) - 33)
+
+
+def parse_base91(info):
+    """ info field (or comment) with '|ss1122…|' -> report like parse_report; None: none in it.
+    Only the values that were sent: aprslib fills missing ones with 0 and always gives 8 bits. """
+    match = _BASE91_TELEM.search(str(info or ''))
+    if not match:
+        return None
+    text = match.group(1)
+    pairs = [_base91(text[i:i + 2]) for i in range(0, len(text), 2)]
+    analog = [float(v) for v in pairs[1:1 + ANALOG_N]]
+    analog += [None] * (ANALOG_N - len(analog))
+    bits = ''
+    if len(pairs) == 2 + ANALOG_N:
+        bits = format(pairs[-1] & 0xFF, '08b')[::-1]         # bit 1 = least significant (as aprslib)
+    return {'seq': str(pairs[0]), 'analog': analog, 'bits': bits, 'comment': '', 'base91': True}
 
 
 def new_definition():

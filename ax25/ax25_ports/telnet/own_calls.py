@@ -9,6 +9,9 @@ guest_refused(call)   guest login only: base call of our stations, the BBS sysop
 Read from POPT_CFG on every call (no cache: the sysop may change stations while the port runs).
 Errors count as "refused" (fail-safe).
 """
+import logging
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 
@@ -32,7 +35,7 @@ def own_call(call: str, node: str = '') -> bool:
     try:
         return call in own_station_calls()
     except Exception as ex:
-        logger.warning(f'Telnet login: own calls not readable: {ex}')
+        log_throttled(logger, logging.WARNING, ('telnet_own_calls', type(ex).__name__), f'Telnet login: own calls not readable: {ex}')
         return True
 
 
@@ -57,6 +60,6 @@ def guest_refused(call: str, rights_check=None) -> bool:
         if rights_check is not None and rights_check(call):
             return True
     except Exception as ex:
-        logger.warning(f'Telnet login: guest check failed: {ex}')
+        log_throttled(logger, logging.WARNING, ('telnet_guest_check', type(ex).__name__), f'Telnet login: guest check failed: {ex}')
         return True
     return False

@@ -224,18 +224,23 @@ def write_conf(path: str, text: str) -> str:
         except (OSError, UnicodeDecodeError):
             pass
     tmp = path + '.tmp'
+    created = False
     try:
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        if os.path.lexists(tmp):        # leftover of a crash, or a planted link: remove the entry itself
+            os.remove(tmp)
+        # R22b NIT: never follow a link, never reuse an existing file
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        created = True
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             f.write(text)
         os.replace(tmp, path)
     except OSError as ex:
-        try:
-            if os.path.exists(tmp):
+        if created:
+            try:
                 os.remove(tmp)
-        except OSError:
-            pass
+            except OSError:
+                pass
         return f"{GEN_FILE}: not written: {ex.strerror or ex}"
     return ''
 

@@ -35,9 +35,9 @@ class TestFormat(unittest.TestCase):
                          ['0:00', '0:59', '1:01', '1:01:01', '--:--', '--:--', '--:--'])
 
     def test_progress_bar(self):
-        self.assertEqual(ft_view.progress_bar(50, 4), '██░░  50.0 %')
-        self.assertEqual(ft_view.progress_bar(250, 2), '██ 100.0 %')
-        self.assertEqual(ft_view.progress_bar('x', 2), '░░   0.0 %')
+        self.assertEqual(ft_view.progress_bar(50, 4), '▮▮▯▯  50.0 %')
+        self.assertEqual(ft_view.progress_bar(250, 2), '▮▮ 100.0 %')
+        self.assertEqual(ft_view.progress_bar('x', 2), '▯▯   0.0 %')
 
     def test_estimate(self):
         self.assertEqual(ft_view.estimate_seconds(900, 1200), 10)       # 7200 bits / 720 usable baud
@@ -212,6 +212,18 @@ class TestWindowsSmoke(unittest.TestCase):
         win._pause_btn_cmd()
         win._abort_btn_cmd()
         self.assertEqual(got, ['pause', 'abort'])
+        # KANN-1: no send pause while a receive is selected; back in front of the buttons for a send
+        row = dict(can_abort=True, can_pause=True, dir='RX', state='ft_st_run', wait=0)
+        win._set_controls(row)
+        self.assertEqual(win._wait_box.winfo_manager(), '')
+        win._set_controls(row)                                  # stays hidden
+        self.assertEqual(win._wait_box.winfo_manager(), '')
+        win._set_controls(dict(row, dir='TX'))
+        self.assertEqual(win._wait_box.master.pack_slaves()[:2], [win._wait_box, win._pause_btn])
+        win._set_controls(dict(row, dir='RX'))
+        win._set_controls(None)                                 # nothing selected: shown (disabled)
+        self.assertEqual(win._wait_box.winfo_manager(), 'pack')
+        self.assertEqual(str(win._spin.cget('state')), 'disabled')
         # SOLL-2: no fixed column narrower than its widest text
         from tkinter import font as tkfont
         fnt = tkfont.Font(root=win, name='TkDefaultFont', exists=True)
@@ -220,6 +232,29 @@ class TestWindowsSmoke(unittest.TestCase):
             self.assertGreaterEqual(int(win._tree_hist.column(col, 'width')), fnt.measure(text), col)
         win.destroy_win()
         self.assertFalse(ft_ask.available())
+
+    def test_row_tip_follows_the_row(self):
+        from tkinter import ttk
+        from gui.ft.ft_rowtip import RowTip
+        tree = ttk.Treeview(self.tk, columns=('file',), show='headings')
+        texts = {'a': '/x/a.bin', 'b': '/y/b.bin'}
+        tip = RowTip(tree, texts.get)
+        where = {'region': 'cell', 'row': 'a'}
+        tree.identify_region = lambda x, y: where['region']        # not mapped: answer like Tk would
+        tree.identify_row = lambda y: where['row']
+        event = SimpleNamespace(x=5, y=7)
+        tip._motion(event)
+        self.assertEqual((tip.row, tip.text), ('a', '/x/a.bin'))
+        self.assertIsNotNone(tip._after)                           # the tip is on its way
+        where['row'] = 'b'
+        tip._motion(event)
+        self.assertEqual(tip.text, '/y/b.bin')
+        where['region'] = 'heading'
+        tip._motion(event)
+        self.assertIsNone(tip.row)
+        self.assertIsNone(tip._after)
+        self.assertEqual(tip.text, '')
+        tree.destroy()
 
     def test_send_dialog(self):
         from gui.ft.guiFileTX import FileSend
@@ -236,7 +271,17 @@ class TestWindowsSmoke(unittest.TestCase):
         win.protocol_var.set('Yapp')
         self.assertEqual(win.chosen_protocol(), 'Yapp')
         # SOLL-3: one size format; SOLL-2: the buttons keep their text width in a narrow window
-        self.assertTrue(win._tree.item(win._tree.get_children()[0], 'values')[1].endswith('KiB'))
+        iid = win._tree.get_children()[0]
+        self.assertTrue(win._tree.item(iid, 'values')[1].endswith('KiB'))
+        # KANN-3: only the name in the list, the whole path as the row's tooltip
+        self.assertEqual(win._tree.item(iid, 'values')[0], os.path.basename(__file__))
+        self.assertEqual(win.path_of(iid), __file__)
+        self.assertEqual(win.path_of('nope'), '')
+        self.assertIsNone(win._row_tip.row)
+        win._row_tip._row = iid
+        self.assertEqual(win._row_tip.text, __file__)
+        win._row_tip._left()
+        self.assertEqual(win._row_tip.text, '')
         # the button column is packed before the list: pack gives it its full width first (no window is mapped
         # here - mapping one made a later Tk test crash on ws, Python 3.11)
         files = win._tree.master
