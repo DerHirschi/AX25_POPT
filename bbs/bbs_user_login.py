@@ -101,6 +101,54 @@ def note_ok(call: str):
         _FAILS.pop(base_call(call), None)
 
 
+LOCK_PROVIDER = 'bbs_call'      # service name in the security window (SKIZZE_CALL_SPERRE_GUI, variant A)
+
+
+def locked_calls(now=None) -> list:
+    """ Calls with failed BBS logins, for the security window: [{'call', 'fails', 'left'}].
+        fails: failed logins within LOCK_WINDOW; left: seconds the call is still locked (0 = not locked).
+        Own station calls never get here (never counted, BBS-28). No password, no answer. """
+    now = time.time() if now is None else now
+    with _FAILS_LOCK:
+        calls = list(_FAILS)
+    rows = []
+    for call in calls:
+        with _FAILS_LOCK:
+            stamps = list(_recent(call, now))
+        if not stamps:
+            continue
+        left = 0
+        if is_locked(call, now=now):
+            ends = [stamps[i + LOCK_FAILS - 1] + LOCK_TIME for i in range(len(stamps) - LOCK_FAILS + 1)
+                    if stamps[i + LOCK_FAILS - 1] - stamps[i] < LOCK_WINDOW]
+            left = max(1, int(max(ends, default=now) - now + 0.999))
+        rows.append({'call': call, 'fails': len([s for s in stamps if now - s < LOCK_WINDOW]), 'left': left})
+    rows.sort(key=lambda row: (-row['left'], row['call']))
+    return rows
+
+
+def unlock(call) -> bool:
+    """ The sysop lifts the lock of a call (security window). True if there was something to lift. """
+    call = base_call(call)
+    with _FAILS_LOCK:
+        return _FAILS.pop(call, None) is not None
+
+
+def register_lock_provider(sec) -> bool:
+    """ Shows the BBS call locks in the security window, if the security system offers it
+        (sec.register_lock_provider by DEV-Security, R28). Older/Null security: nothing. """
+    fnc = getattr(sec, 'register_lock_provider', None)
+    if not callable(fnc):
+        return False
+    try:
+        fnc(LOCK_PROVIDER, locked_calls, unlock)
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('bbs_lock_provider', type(ex).__name__),
+                      f"BBS: call locks not shown in the security window ({type(ex).__name__})")
+        return False
+    return True
+
+
 def reset():
     """ Tests only. """
     with _FAILS_LOCK:

@@ -94,6 +94,45 @@ class TestUserLogin(unittest.TestCase):
         self.assertEqual(login.feed('x' * 1100), (False, ''))
 
 
+class TestLockList(unittest.TestCase):
+    """ Call lock in the security window (SKIZZE_CALL_SPERRE_GUI variant A, R28): list and lift. """
+    def setUp(self):
+        ul.reset()
+        self.addCleanup(ul.reset)
+
+    def test_locked_call_listed_and_expires(self):
+        t = 1000000.0
+        for i in range(ul.LOCK_FAILS):
+            ul.note_fail('MD3USR-1', now=t + i * 60)
+        ul.note_fail('MD4ABC', now=t)
+        rows = ul.locked_calls(now=t + 300)
+        self.assertEqual(rows[0], {'call': 'MD3USR', 'fails': ul.LOCK_FAILS, 'left': ul.LOCK_TIME - 60})
+        self.assertEqual(rows[1], {'call': 'MD4ABC', 'fails': 1, 'left': 0})
+        self.assertEqual(ul.locked_calls(now=t + 240 + ul.LOCK_TIME + ul.LOCK_WINDOW), [])
+        self.assertNotIn('pw', str(rows).lower())
+
+    def test_unlock_lifts_the_lock(self):
+        for _ in range(ul.LOCK_FAILS):
+            ul.note_fail('MD3USR')
+        self.assertTrue(ul.is_locked('MD3USR'))
+        self.assertTrue(ul.unlock('MD3USR-7'))                       # base call
+        self.assertFalse(ul.is_locked('MD3USR'))
+        self.assertEqual(ul.locked_calls(), [])
+        self.assertFalse(ul.unlock('MD3USR'))
+
+    def test_register_with_security(self):
+        got = []
+        sec = SimpleNamespace(register_lock_provider=lambda name, rows, unlock: got.append((name, rows, unlock)))
+        self.assertTrue(ul.register_lock_provider(sec))
+        self.assertEqual(got, [('bbs_call', ul.locked_calls, ul.unlock)])
+        self.assertFalse(ul.register_lock_provider(SimpleNamespace()))   # older / Null security
+
+        def broken(*_a):
+            raise RuntimeError('x')
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertFalse(ul.register_lock_provider(SimpleNamespace(register_lock_provider=broken)))
+
+
 class FakeSecurity:
     """ Like core.security (report, login_wait of the LoginGuard: a wait after 5 failures per call). """
     active = True
