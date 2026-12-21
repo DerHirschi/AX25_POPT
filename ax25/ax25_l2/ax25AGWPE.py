@@ -19,21 +19,26 @@ from cfg.logger_config import logger
 
 AGW_HEADER = 36
 AGW_PORT_ALL = -1                   # parm_agw_port default: TX on AGW port 0, RX from every AGW port
-AGW_PORT_MAX = 255                  # the port is one header byte
 AGW_OUTSTANDING_DEFAULT = 8
-AGW_OUTSTANDING_RANGE = (1, 64)
 AGW_Y_POLL_S = 0.1                  # flow control: ask again for the outstanding frames at most this often
 AGW_Y_SILENT_S = 5.0                # ... and give up the flow control after this long without any answer
 _AGW_BAUD = {0: 1200, 1: 2400, 2: 4800, 3: 9600}
 
 
+def _limits(key: str) -> tuple:
+    # one source with the config schema (G6); imported here: ax25_ports imports this module
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    return PORT_LIMITS[key]
+
+
 def agw_port_of(port_cfg: dict) -> int:
-    """ parm_agw_port as int: -1 (all, as before) or 0..AGW_PORT_MAX; anything else -> -1 """
+    """ parm_agw_port as int: -1 (all, as before) or a port within PORT_LIMITS; anything else -> -1 """
     try:
         value = int(port_cfg.get('parm_agw_port', AGW_PORT_ALL))
     except (TypeError, ValueError):
         return AGW_PORT_ALL
-    return value if 0 <= value <= AGW_PORT_MAX else AGW_PORT_ALL
+    low, high = _limits('parm_agw_port')
+    return value if max(0, low) <= value <= high else AGW_PORT_ALL
 
 
 def agw_outstanding_of(port_cfg: dict) -> int:
@@ -41,7 +46,8 @@ def agw_outstanding_of(port_cfg: dict) -> int:
         value = int(port_cfg.get('parm_agw_outstanding', AGW_OUTSTANDING_DEFAULT))
     except (TypeError, ValueError):
         return AGW_OUTSTANDING_DEFAULT
-    return min(max(value, AGW_OUTSTANDING_RANGE[0]), AGW_OUTSTANDING_RANGE[1])
+    low, high = _limits('parm_agw_outstanding')
+    return min(max(value, low), high)
 
 
 def _calls(raw: bytes):
