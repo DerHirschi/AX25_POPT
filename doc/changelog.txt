@@ -821,6 +821,8 @@ Neu:
   Mauszeiger, verschieben durch Ziehen des Hintergrunds. Vergrößert stehen auch bei vielen Zielen wieder deren
   Namen.
 Fixes:
+- Statistikfenster › Security › Übersicht: Die Summenzeile der Tabelle „Ereignisarten“ hatte keine Beschriftung;
+  sie heißt jetzt wie in den übrigen Tabellen „Summe“.
 - Einrichtung & Assistenten › Prüfung: Ein Port mit der MCAST-Server-Station meldete „nennt Station …, die es
   nicht (mehr) gibt“, obwohl die Station existiert. MCAST-Stationen zählen jetzt bei der Port-Prüfung als
   vorhanden; als eigene Station (z. B. „Station an keinem Port“) zählen sie weiter nicht.
