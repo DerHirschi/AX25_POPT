@@ -518,6 +518,18 @@ class SecurityImportTest(unittest.TestCase):
         T._never_switched_on({'own_call_guard': {'measure': True}}, new, ('own_call_guard', 'measure'))
         self.assertTrue(new['own_call_guard']['measure'])
 
+    def test_prp_switches_never_on(self):
+        # CONFIG>PRP-18: a foreign file does not switch on PRP over UI or RUN_COMMAND; switching off is taken
+        new = {'ui_enabled': True, 'admin_run_cmd': True, 'ui_mode': 'aggressive'}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['prp_cfg']:
+            T._never_switched_on({'ui_enabled': False}, new, path)
+        self.assertEqual(new, {'ui_enabled': False, 'admin_run_cmd': False, 'ui_mode': 'aggressive'})
+        new = {'ui_enabled': False, 'admin_run_cmd': True}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['prp_cfg']:
+            T._never_switched_on({'ui_enabled': True, 'admin_run_cmd': True}, new, path)
+        self.assertEqual(new, {'ui_enabled': False, 'admin_run_cmd': True})
+
+
 class LocalFieldsTest(unittest.TestCase):
     """ pipe finding M10: files, devices, programs and network endpoints never come from the file """
 

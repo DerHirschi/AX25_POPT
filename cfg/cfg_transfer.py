@@ -652,6 +652,9 @@ IMPORT_NEVER_SWITCHED_ON = {
     'security': (('own_call_guard', 'measure'),),
     # guestbook: guests write into this node; a decision of the sysop, not of a foreign export (R35)
     'guestbook': (('on',),),
+    # PRP (CONFIG>PRP-18): PRP over UI opens the station to datagrams, RUN_COMMAND runs programs - both only
+    # by the local sysop, like the remote admin lock (_PROTECTED_PRP_PREFIX); a file may switch them off
+    'prp_cfg': (('ui_enabled',), ('admin_run_cmd',)),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 
