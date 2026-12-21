@@ -99,6 +99,27 @@ class RightsTabTest(unittest.TestCase):
         self.tab.save()
         self.assertNotIn('XYZOTHER', self.base.rights['with_login'])
 
+    def test_notes_follow_the_shown_rights(self):
+        """ R5' (DEV-Rechte): the tab says where the rights come from and what the rules make of them """
+        t = self.tab._getTabStr
+        text = lambda: self.tab._notes_label.cget('text')
+        self.load(self.ssid)                                        # no own rights: base call MD1ABC (admin)
+        self.assertIn(t('rights_note_from_base').format('MD1ABC'), text())
+        self.base.rights = None
+        self.load(self.base)                                        # base call without rights: default level
+        self.assertIn(t('rights_note_from_default').format('basic'), text())
+        self.tab._blocked_var.set(True)
+        self.tab._update_notes()
+        self.assertIn(t('rights_note_blocked'), text())
+        self.tab._level_var.set('admin')
+        self.tab._apply_level(event=object())                       # chosen by the sysop: own rights
+        self.assertNotIn(t('rights_note_from_default').format('basic'), text())
+        self.tab._on_cmd_select_wo()
+        self.assertIn(t('rights_note_custom_base'), text())
+        self.gui.current_ent = None
+        self.tab._load_current()
+        self.assertEqual(text(), '')
+
 
 if __name__ == '__main__':
     unittest.main()
