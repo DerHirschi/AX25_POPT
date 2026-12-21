@@ -118,6 +118,39 @@ class TestReplySubject(unittest.TestCase):
         self.assertEqual('Re: \xe4', reply_subject(b'\xe4'))
 
 
+class TestRegistrationIsSelfEntry(unittest.TestCase):
+    """ B-0419 UserDB model v2: name, QTH, locator and home BBS typed at the registration are self entries """
+    def _reg(self, state, text):
+        c, _ = _box()
+        c._user_db_ent = MagicMock(Name='', QTH='', LOC='', PRmail='')
+        c._user_db.get_entry.return_value = None          # home BBS not in the user DB (state 5)
+        c._s9_state = state
+        c._raw_input = text
+        c._s9()
+        return c
+
+    def test_each_field_noted_as_u(self):
+        for state, text in ((1, b'Max\r'), (2, b'Somewhere\r'), (3, b'jo40ab\r'), (5, b'MD9BBS.#AB.DEU.EU\r')):
+            c = self._reg(state, text)
+            c._user_db.note_local_edit.assert_called_with(c._to_call, 'U')
+
+    def test_confirm_without_change_not_noted(self):
+        c, _ = _box()
+        c._user_db_ent = MagicMock(Name='Max', QTH='', LOC='', PRmail='')
+        c._s9_state = 1
+        c._raw_input = b'\r'
+        c._s9()
+        c._user_db.note_local_edit.assert_not_called()
+
+    def test_old_userdb_without_method(self):
+        c, _ = _box()
+        del c._user_db.note_local_edit
+        c._user_db_ent = MagicMock(Name='', QTH='', LOC='', PRmail='')
+        c._s9_state, c._raw_input = 1, b'Max\r'
+        c._s9()                                            # no error
+        self.assertEqual(c._user_db_ent.Name, 'Max')
+
+
 class TestPromptEndMarks(unittest.TestCase):
     """ DEV-Koordination 21.12.: at the prompt '/EX' in any case and Ctrl-Z end the text like FBB/OpenBCM;
         nothing typed is refused or lost """

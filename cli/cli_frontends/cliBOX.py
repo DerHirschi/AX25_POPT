@@ -308,6 +308,16 @@ class BoxCLI(DefaultCLI):
             own = set()
         return bbs_user_login.base_call(self._to_call) in own
 
+    def _note_self_entry(self):
+        """ UserDB model v2 (B-0419): what the user typed at the registration is a self entry ('U'), so a
+            learned address (R: lines, From:) never overwrites it. Older UserDB without the method: nothing. """
+        note = getattr(self._user_db, 'note_local_edit', None)
+        if callable(note):
+            try:
+                note(self._to_call, 'U')
+            except Exception as ex:     # the registration must go on; the entry is stored anyway
+                logger.warning(self._logTag + f"UserDB note_local_edit: {ex!r}")
+
     def _is_fwd_partner(self) -> bool:
         """ Configured forward partner or running forward: they have no user login here.
             Partner only with the exact call (SSID) and over the configured way (rights review L7). """
@@ -722,6 +732,7 @@ class BoxCLI(DefaultCLI):
             elif self._raw_input.endswith(eol):
                 name = self._raw_input.replace(eol, b'').decode(self._encoding[0], 'ignore')
                 self._user_db_ent.Name = str(name)
+                self._note_self_entry()
             ret = 'QTH                :'
             if self._user_db_ent.QTH:
                 ret += f" {self._user_db_ent.QTH} ?\r"
@@ -734,6 +745,7 @@ class BoxCLI(DefaultCLI):
             elif self._raw_input.endswith(eol):
                 qth = self._raw_input.replace(eol, b'').decode(self._encoding[0], 'ignore')
                 self._user_db_ent.QTH = str(qth)
+                self._note_self_entry()
             ret = 'Locator            :'
             if self._user_db_ent.LOC:
                 ret += f" {self._user_db_ent.LOC} ?\r"
@@ -746,6 +758,7 @@ class BoxCLI(DefaultCLI):
             elif self._raw_input.endswith(eol):
                 loc = self._raw_input.replace(eol, b'').decode(self._encoding[0], 'ignore').upper()
                 self._user_db_ent.LOC = str(loc)
+                self._note_self_entry()
             if self._user_db_ent.PRmail:
                 self.send_output(self._getTabStr_CLI('bbs_new_user_reg2_1').format(self._user_db_ent.PRmail.split('@')[-1]))
                 self._s9_state = 41
@@ -784,6 +797,7 @@ class BoxCLI(DefaultCLI):
                         self.send_output("\r # Error: BBS-Error !\r\r")
                     else:
                         self._user_db_ent.PRmail = f"{self._to_call}@{bbs_call}.{regio}"
+                        self._note_self_entry()
                         ret = self._getTabStr_CLI('bbs_new_user_reg4').format(self._user_db_ent.Name,
                                                                               self._user_db_ent.PRmail,
                                                                               self._user_db_ent.QTH,
@@ -823,6 +837,7 @@ class BoxCLI(DefaultCLI):
                 else:
                     bbs_add = str(db_ent.PRmail).split('@')[-1]
                     self._user_db_ent.PRmail = f"{self._to_call}@{bbs_add}"
+                self._note_self_entry()
 
 
                 ret = self._getTabStr_CLI('bbs_new_user_reg4').format(self._user_db_ent.Name,
