@@ -287,7 +287,7 @@ class SecurityStatProvider(StatProvider):
             total = sum(counts.values())
             rows = [[kind, group_of(kind), n, round(n / total * 100.0, 2) if total else 0.0]
                     for kind, n in sorted(counts.items(), key=lambda kv: -kv[1])]
-            return Table('kinds', rows[:limit], total=['', '', total, 100.0 if total else 0.0])
+            return Table('kinds', rows[:limit], total=['Total', '', total, 100.0 if total else 0.0])
         if table_id == 'services':
             counts = self._service_counts(self._hours(start, end))
             acts = {}
