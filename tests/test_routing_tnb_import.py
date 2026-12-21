@@ -76,9 +76,9 @@ class TestImport(unittest.TestCase):
         self.assertEqual((self.rows[14]['status'], self.rows[14]['target']), (T.TAKEN, 'beacon_tasks'))  # text
         self.assertEqual(self.rows[15]['status'], T.TAKEN)
         self.assertEqual((self.rows[16]['status'], self.rows[16]['target']), (T.TAKEN, 'beacon_tasks'))  # metric 0
-        # DEV-Scheduler (schedule/tnb_beacons): port 0 has a text but the status beacon -> proposal, switched off;
-        # port 1 has no text -> no proposal
-        self.assertEqual([(p['tnn_port'], p['beacon']['is_enabled']) for p in self.res['beacons']], [(0, False)])
+        # DEV-Scheduler (schedule/tnb_beacons): port 0 has a text and 10 min -> TNN sends it besides the status
+        # beacon -> proposal on; port 1 has no text -> no proposal
+        self.assertEqual([(p['tnn_port'], p['beacon']['is_enabled']) for p in self.res['beacons']], [(0, True)])
 
     def test_port_l4auto_and_manual_ports(self):
         self.assertEqual(self.r['auto']['ports'], {3: 2})

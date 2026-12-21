@@ -284,11 +284,11 @@ def _beacon(routing, rows, num, line, args, port_map, beacons=None):
         ports = set(routing['beacon']['status_ports'])
         ports.add(port_id)
         routing['beacon']['status_ports'] = sorted(ports)
-        text_note = ('Text-Bake dieses Ports: siehe Baken-Vorschläge' if beacons is not None else
+        text_note = ('Text-Bake dieses Ports (TNN sendet beide): siehe Baken-Vorschläge' if beacons is not None else
                      'die Text-Bake dieses Ports von Hand (Baken-Task)')
         _row(rows, num, line, TAKEN, 'beacon.status_ports', '; '.join(n for n in ('STATUS-Bake', text_note, note) if n))
         if beacons is not None:
-            tnb_beacons.note_status_port(beacons, num, int(args[0]), port_id, note)
+            tnb_beacons.note_status_port(beacons, num, args, port_id, note)
         return
     if not args:                                # BEACON alone lists the beacons (display only)
         _row(rows, num, line, IGNORED, note='ohne bleibende Wirkung')

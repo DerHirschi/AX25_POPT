@@ -13,7 +13,7 @@ TNB = """\
 ; made-up node
 BEACON 0 = MD9NOD Testknoten - Info mit I
 BEACON 0 30 0 QST
-BEACON 1 15 1 ID V MD5DIG
+BEACON 1 15 1 ID via md5dig MD6DIG*
 BEACON 1 = Zweiter Port
 BEACON 2 = nur Text, nie eingeschaltet
 BEACON 3 = Port mit Statusbake
@@ -42,22 +42,35 @@ class TnbBeaconTest(unittest.TestCase):
         self.assertEqual(self.props[0]['lines'], [2, 3])
 
     def test_order_via_and_metric(self):
-        """ switch line before the text, via with 'V', metric 1: text only, noted """
+        """ switch line before the text; TNB dump 'via D1 D2*' (word dropped, '*' cut); metric 1: text as usual """
         p = self.props[1]
         self.assertEqual((p['beacon']['dest_call'], p['beacon']['via_calls'], p['beacon']['port_id']),
-                         ('ID', ['MD5DIG'], 2))
+                         ('ID', ['MD5DIG', 'MD6DIG'], 2))
         self.assertTrue(p['beacon']['is_enabled'])
         self.assertEqual(p['beacon']['scheduler_cfg']['repeat_min'], 15)
-        self.assertTrue(any('Metric' in n for n in p['notes']))
 
     def test_switched_off_cases(self):
         self.assertFalse(self.props[2]['beacon']['is_enabled'])           # text without switch line
-        self.assertEqual(self.props[2]['beacon']['scheduler_cfg']['repeat_min'], B.TNN_DEFAULT_MIN)
-        self.assertFalse(self.props[3]['beacon']['is_enabled'])           # port with the status beacon
-        self.assertEqual(self.res['routing']['beacon']['status_ports'], [4])
+        self.assertEqual(self.props[2]['beacon']['scheduler_cfg']['repeat_min'], B.PROPOSAL_MIN)
         self.assertFalse(self.props[5]['beacon']['is_enabled'])           # 0 min = off
         self.assertNotIn(4, self.props)                                   # switch without a text: nothing to send
-        self.assertTrue(all(p['notes'] for n, p in self.props.items() if n in (2, 3, 5)))
+        self.assertTrue(all(p['notes'] for n, p in self.props.items() if n in (2, 5)))
+
+    def test_status_port_sends_text_too(self):
+        """ TNN sends the text beacon and the status beacon (metric 3): proposal on, to the line's
+        destination, with a note when that is STATUS """
+        p = self.props[3]
+        self.assertEqual(self.res['routing']['beacon']['status_ports'], [4])
+        self.assertTrue(p['beacon']['is_enabled'])
+        self.assertEqual((p['beacon']['dest_call'], p['beacon']['scheduler_cfg']['repeat_min']), ('STATUS', 60))
+        self.assertTrue(any('STATUS' in n for n in p['notes']))
+
+    def test_text_rules(self):
+        long_text = 'x' * 90
+        res = T.parse_tnb(f'BEACON 0 = {long_text}\nBEACON 0 10 0 QST\nBEACON 1 = Text\nBEACON 1 = .weg\n'
+                          'BEACON 1 10 0 QST\n', node_call='MD9NOD')
+        self.assertEqual([(p['tnn_port'], len(p['beacon']['text'])) for p in res['beacons']], [(0, 79)])
+        self.assertIn('79', res['rows'][0]['note'])
 
     def test_port_without_mapping_is_noted(self):
         self.assertEqual(self.props[5]['beacon']['port_id'], 5)

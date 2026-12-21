@@ -2,20 +2,23 @@
 Beacon part of the TNB import (umstieg TNN -> PoPT, DEV-Scheduler for DEV-NetRom's core/routing/tnb_import):
 TheNetNode text beacons -> proposals for PoPT beacon tasks (POPT_CFG beacon_tasks, Settings -> Beacons).
 
-TNN (onlhelp, BEACON):
-  BEACON <port> = <text>                          text of the port's beacon ('BEACON <port> =' removes it)
-  BEACON <port> <min> <metric> <dest> [via ...]   beacon on, every <min> minutes to <dest>; 0 min = off.
-                                                  metric 0 = text only, 1 = + metric, 2 = + STAT,
-                                                  3 = status beacon (stays in the routing import)
-A port's last line wins, like TNN. The text and the switch line may come in any order.
+TNN 1.79cb (beacon server and BEACON command, read in the source by DEV-NetRom, NETROM>SCHEDULER-1):
+  BEACON <port> = <text>                          text of the port's beacon ('=' alone or a text starting
+                                                  with '.' removes it; at most 79 characters)
+  BEACON <port> <min> <metric> <dest> [via ...]   every <min> minutes the text goes as UI to <dest> (with the
+                                                  digis, PID F0); 0 min = off; no text = nothing is sent.
+                                                  The text beacon does not depend on the metric: with
+                                                  metric 3 the status beacon goes in addition (PAR
+                                                  Statusbake, to STATUS; routing import), 1/2 add telemetry
+                                                  PoPT does not have. Default: dest QST, 0 min, no text.
+The TNB dump writes 'BEACON n = text' and then 'BEACON n <min> <metric> <dest> via D1 D2*' for every port;
+the via word is dropped (any case), a '*' (digi already repeated) is cut off. A port's last line wins.
 
-One proposal per TNN port that has a text: a beacon task (getNew_BEACON_cfg) of type 'Text' with
-port (port_map), own call (node call), destination, via, text and an interval plan (repeat_min).
-It is switched on only if the TNB switches the beacon on with metric 0..2; a text without a switch
-line, a switch with 0 minutes and a port whose switch line is the status beacon give a proposal
-that is switched off (the text is kept, nothing is sent by surprise). The metric/STAT part of TNN
-has no counterpart in PoPT: noted. Nothing is changed here: the caller shows the proposals and the
-sysop decides (merge_beacon_tasks() adds them to the existing list). Tk-free, no file access.
+One proposal per TNN port that has a text: a beacon task (getNew_BEACON_cfg) of type 'Text' with port
+(port_map), own call (node call), destination, via, text and an interval plan (repeat_min). It is on when
+the TNB sends it (interval > 0), else off with a note (interval PROPOSAL_MIN then). Nothing is changed here:
+the caller shows the proposals and the sysop decides (merge_beacon_tasks() adds them to the existing list).
+Tk-free, no file access.
 """
 import copy
 
@@ -25,9 +28,9 @@ from schedule.popt_sched import getNew_schedule_config
 TAKEN, MANUAL_ROW, IGNORED, ERROR = 'taken', 'manual', 'ignored', 'error'     # as core/routing/tnb_import
 TARGET = 'beacon_tasks'
 WHERE = 'Einstellungen → Baken: Vorschlag prüfen und übernehmen'
-TNN_DEFAULT_MIN = 10            # TNN: default interval of a beacon
+PROPOSAL_MIN = 10               # PoPT's interval for a proposal that is off (TNN has none: 0 = off)
 STATUS_METRIC = 3
-MAX_TEXT = 1024                 # longer texts are cut (a beacon is a few UI frames, not a file)
+MAX_TEXT = 79                   # TNN beacon text limit
 _VIA_WORDS = ('V', 'VIA')
 
 
@@ -52,26 +55,35 @@ def import_line(state: dict, num: int, line: str, args: list, port_id: int, port
     entry['lines'].append(num)
     if rest.startswith('='):
         text = rest[1:].strip()
-        entry['text'] = text[:MAX_TEXT] or None
-        if not text:
+        if not text or text.startswith('.'):
+            entry['text'] = None
             return IGNORED, TARGET, 'Bakentext entfernt'
-        return TAKEN, TARGET, _note('Vorschlag Baken-Task (Text)', port_note)
+        entry['text'] = text[:MAX_TEXT]
+        note = f'auf {MAX_TEXT} Zeichen gekürzt (TNN-Grenze)' if len(text) > MAX_TEXT else ''
+        return TAKEN, TARGET, _note('Vorschlag Baken-Task (Text)', note, port_note)
     if len(args) < 4 or not args[1].isdigit() or not args[2].isdigit():
         raise ValueError('BEACON <port> <min> <metric> <ziel> [via ...] oder BEACON <port> = <text>')
     minutes, metric = int(args[1]), int(args[2])
-    dest = args[3].upper()
-    via = [w.upper() for w in args[4:] if w.upper() not in _VIA_WORDS]
-    entry['switch'] = dict(minutes=minutes, metric=metric, dest=dest, via=via)
+    switch_line(state, tnn_port, minutes, metric, args[3], args[4:], port_id, port_note)
     if minutes == 0:
         return TAKEN, TARGET, _note('Bake aus (0 min): Vorschlag ausgeschaltet', port_note)
-    return TAKEN, TARGET, _note(f'Vorschlag Baken-Task: alle {minutes} min an {dest}', port_note)
+    return TAKEN, TARGET, _note(f'Vorschlag Baken-Task: alle {minutes} min an {args[3].upper().rstrip("*")}', port_note)
 
 
-def note_status_port(state: dict, num: int, tnn_port: int, port_id: int, port_note: str = ''):
-    """ the routing import took a status beacon line (metric 3) of this port """
+def switch_line(state: dict, tnn_port: int, minutes: int, metric: int, dest: str, via_words,
+                port_id: int, port_note: str = ''):
+    """ the switch line of a port (also the status beacon line the routing import takes) """
     entry = _entry(state, tnn_port, port_id, port_note)
-    entry['switch'] = dict(minutes=0, metric=STATUS_METRIC, dest='', via=[])
-    entry['lines'].append(num)
+    via = [w.upper().rstrip('*') for w in via_words if w.upper() not in _VIA_WORDS and w.rstrip('*')]
+    entry['switch'] = dict(minutes=minutes, metric=metric, dest=str(dest or '').upper().rstrip('*'), via=via)
+
+
+def note_status_port(state: dict, num: int, args: list, port_id: int, port_note: str = ''):
+    """ the routing import took a status beacon line (metric 3) of this port: the text beacon of the
+    port goes in addition (TNN sends both), to the destination of this line """
+    tnn_port = int(args[0])
+    switch_line(state, tnn_port, int(args[1]), int(args[2]), args[3], args[4:], port_id, port_note)
+    _entry(state, tnn_port, port_id, port_note)['lines'].append(num)
 
 
 def _note(*parts) -> str:
@@ -90,12 +102,9 @@ def finish(state: dict) -> list:
         notes = [entry['port_note']] if entry['port_note'] else []
         beacon = getNew_BEACON_cfg()
         beacon.update(port_id=entry['port_id'], own_call=own_call, text=entry['text'], typ='Text')
-        minutes, enabled = TNN_DEFAULT_MIN, False
+        minutes, enabled = PROPOSAL_MIN, False
         if switch is None:
-            notes.append('in der TNB nicht eingeschaltet: Vorschlag ausgeschaltet')
-            beacon['dest_call'] = 'QST'
-        elif switch['metric'] == STATUS_METRIC:
-            notes.append('Port hat bei TNN die Status-Bake (im Routing übernommen): Textbake ausgeschaltet')
+            notes.append(f'in der TNB nicht eingeschaltet: Vorschlag ausgeschaltet ({PROPOSAL_MIN} min)')
             beacon['dest_call'] = 'QST'
         else:
             beacon['dest_call'] = switch['dest'] or 'QST'
@@ -103,9 +112,9 @@ def finish(state: dict) -> list:
             if switch['minutes'] > 0:
                 minutes, enabled = switch['minutes'], True
             else:
-                notes.append('in der TNB ausgeschaltet (0 min): Vorschlag ausgeschaltet')
-            if switch['metric'] in (1, 2):
-                notes.append('Metric/STAT-Teil der TNN-Bake gibt es in PoPT nicht, nur der Text wird gesendet')
+                notes.append(f'in der TNB aus (0 min): Vorschlag ausgeschaltet ({PROPOSAL_MIN} min)')
+            if switch['metric'] == STATUS_METRIC and beacon['dest_call'] == 'STATUS':
+                notes.append('Ziel STATUS war für die Status-Bake gedacht, die Textbake geht auch dorthin: Ziel prüfen')
         if own_call == 'NOCALL':
             notes.append('kein Knoten-Call bekannt: eigenes Call in der Bake eintragen')
         beacon['is_enabled'] = enabled
