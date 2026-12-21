@@ -36,10 +36,10 @@ class BBSMailBeaconSettings(ttk.Frame):
         self._calls_var = tk.StringVar(self, value=str(cfg.get('mail_beacon_calls', mb.DEFAULT_MAX_CALLS)))
         self._days_var  = tk.StringVar(self, value=str(cfg.get('mail_beacon_days', mb.DEFAULT_MAX_AGE_DAYS)))
         ttk.Label(glob, text=self._getTabStr('bbs_mb_calls')).pack(side=tk.LEFT)
-        ttk.Spinbox(glob, from_=1, to=50, increment=1, width=4,
+        ttk.Spinbox(glob, from_=mb.RANGES['mail_beacon_calls'][0], to=mb.RANGES['mail_beacon_calls'][1], width=4,
                     textvariable=self._calls_var).pack(side=tk.LEFT, padx=(2, 12))
         ttk.Label(glob, text=self._getTabStr('bbs_mb_days')).pack(side=tk.LEFT)
-        ttk.Spinbox(glob, from_=1, to=60, increment=1, width=4,
+        ttk.Spinbox(glob, from_=mb.RANGES['mail_beacon_days'][0], to=mb.RANGES['mail_beacon_days'][1], width=4,
                     textvariable=self._days_var).pack(side=tk.LEFT, padx=2)
         ###########################################
         # Ports
@@ -97,13 +97,13 @@ class BBSMailBeaconSettings(ttk.Frame):
             ports[port_id] = dict(ports.get(port_id, {}) or {},
                                   enabled=bool(var['enabled'].get()),
                                   send_if_empty=bool(var['send_if_empty'].get()),
-                                  text=var['text'].get('1.0', 'end-1c').replace('\r', ''))
-        dmin = _int(self._dmin_var.get(), 60, 0, 3600)
-        dmax = _int(self._dmax_var.get(), 600, 0, 3600)
+                                  text=var['text'].get('1.0', 'end-1c').replace('\r', '')[:mb.TEXT_MAX])
+        dmin = _int(self._dmin_var.get(), 60, *mb.RANGES['mail_beacon_fwd_delay'])
+        dmax = _int(self._dmax_var.get(), 600, *mb.RANGES['mail_beacon_fwd_delay'])
         return {
             'mail_beacon': ports,
-            'mail_beacon_calls': _int(self._calls_var.get(), mb.DEFAULT_MAX_CALLS, 1, 50),
-            'mail_beacon_days': _int(self._days_var.get(), mb.DEFAULT_MAX_AGE_DAYS, 1, 60),
+            'mail_beacon_calls': _int(self._calls_var.get(), mb.DEFAULT_MAX_CALLS, *mb.RANGES['mail_beacon_calls']),
+            'mail_beacon_days': _int(self._days_var.get(), mb.DEFAULT_MAX_AGE_DAYS, *mb.RANGES['mail_beacon_days']),
             'mail_beacon_rx': bool(self._rx_var.get()),
             'mail_beacon_rx_known_only': bool(self._known_var.get()),
             'mail_beacon_rx_calls': sorted({mb.base_call(c) for c in

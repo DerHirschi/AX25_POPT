@@ -105,6 +105,14 @@ class TestMailBeaconSettings(unittest.TestCase):
         self.assertEqual(self.pms_cfg['mail_beacon_rx_calls'], ['MD5BOX', 'MD6BOX'])
         self.assertEqual(self.pms_cfg['mail_beacon_fwd_delay'], [30, 900])
 
+    def test_text_capped(self):
+        from bbs import bbs_mail_beacon as mb
+        text = self.win._port_vars[0]['text']
+        text.delete('1.0', 'end')
+        text.insert('1.0', 'x' * (mb.TEXT_MAX + 50))
+        self.win.save_config()
+        self.assertEqual(len(self.pms_cfg['mail_beacon'][0]['text']), mb.TEXT_MAX)
+
 
 if __name__ == '__main__':
     unittest.main()
