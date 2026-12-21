@@ -59,7 +59,7 @@ class SyncTest(TmpDataDirMixin, unittest.TestCase):
         ent.Info = 'private note'
         ent.rights = 'admin'
         ent.telnet_pw_hash = 'h'
-        self.db.update('MD1AAA', {'name': 'Otto', 'qth': 'Musterstadt', 'typ': 'SYSOP'}, 'U', ts=T0)
+        self.db.update('MD1AAA', {'name': 'Otto', 'qth': 'Musterstadt', 'typ': 'NODE'}, 'U', ts=T0)
         records, more, rev_to = merge.export_delta(self.db, 0)
         self.assertFalse(more)
         self.assertEqual(rev_to, self.db.current_rev)
@@ -69,6 +69,18 @@ class SyncTest(TmpDataDirMixin, unittest.TestCase):
         keys = {f.key for r in records for f in r.fields}
         self.assertEqual(keys, {'name', 'qth', 'typ'})
         self.assertEqual(merge.export_delta(self.db, rev_to)[0], [])                  # nothing new
+
+    def test_typ_sysop_never_sent_nor_taken(self):
+        """ SECURITY>USERDB-3 SOLL-1: SYSOP is a local key (chiefs list, name handling) """
+        self.db.update('MD1AAA', {'typ': 'SYSOP', 'name': 'Otto'}, 'M', ts=T0)
+        records, _more, _rev = merge.export_delta(self.db, 0)
+        self.assertEqual({f.key for r in records for f in r.fields}, {'name'})
+        m = self.msg(self.rec('MD5ABC', uds1.Field('typ', 'SYSOP', T0, 'U')),
+                     self.rec('MD6ABC', uds1.Field('typ', 'NODE', T0, 'U')))
+        items = self.items(m, cap='U')
+        self.assertEqual([it.action for it in items], [merge.INVALID, merge.NEW])
+        merge.apply(self.db, items)
+        self.assertIsNone(self.db.get_entry('MD5ABC', add_new=False))
 
     def test_delta_limit_and_cursor(self):
         for i in range(12):

@@ -28,7 +28,10 @@ RANKS = 'MUWCFRBAKI'                # = userdb_meta.RANKS (kept here so the code
 
 MAX_RECORDS = 500                   # per DATA message (all its parts)
 MAX_BODY = 64 * 1024                # decompressed body per DATA message (all its parts)
-MAX_PART = 2048                     # bytes on the wire per part
+MAX_PART = 2048                     # bytes on the wire per part (encode_parts)
+MAX_DATA_WIRE = 4096                # decode: a DATA/REQ/... message on the wire (one record always fits)
+MAX_PARTS = 64                      # parts of one DATA answer (500 records fit in far fewer)
+MAX_LINE_PARTS = 32                 # TAB pieces per record line (9 fields + metas); more = broken line
 FILE_MAX_RECORDS = 5000             # case (b): one file holds a whole BBS user list
 FILE_MAX_BODY = 256 * 1024
 FILE_MAX_WIRE = 64 * 1024
@@ -84,6 +87,7 @@ class Message(NamedTuple):
     records: Tuple[Record, ...] = ()
     skipped: int = 0            # lines or fields left out (broken), see decode()
     signed: bool = False        # a valid signature was checked
+    body_len: int = 0           # decompressed body bytes (PartCollector sums them up)
 
     def param_int(self, name: str, default: int = 0) -> int:
         value = self.params.get(name, '')
@@ -266,11 +270,12 @@ def _inflate(body: bytes, params: Dict[str, str], max_body: int) -> bytes:
 
 def decode_line(line: str, sender: str, base_ts: int) -> Tuple[Optional[Record], int]:
     """ (record or None, number of fields left out). Unknown and reserved codes are ignored (not counted). """
-    parts = line.split('\t')
+    parts = line.split('\t', MAX_LINE_PARTS)
     call = parts[0]
-    if not valid_call(call):
-        return None, 1
+    if len(parts) > MAX_LINE_PARTS or not valid_call(call):
+        return None, 1                                  # SECURITY>USERDB-3 MUSS-1a: bounded work per line
     fields: List[Field] = []
+    seen = set()
     meta = None
     skipped = 0
     for part in parts[1:]:
@@ -293,9 +298,10 @@ def decode_line(line: str, sender: str, base_ts: int) -> Tuple[Optional[Record],
         key = CODES.get(code)
         if key is None:
             continue                                    # unknown or reserved code: ignored
-        if meta is None or len(value) > MAX_VALUE or value != clean_value(value):
-            skipped += 1
+        if meta is None or code in seen or len(value) > MAX_VALUE or value != clean_value(value):
+            skipped += 1                                # a field code counts once per record
             continue
+        seen.add(code)
         if code == 'H' and value.startswith('@'):
             value = call + value
         fields.append(Field(key, value, meta[0], meta[1], meta[2], meta[3]))
@@ -314,8 +320,8 @@ def decode(data: bytes, key: Optional[bytes] = None, need_signature: bool = Fals
     kind, sender, base_ts, params, sig, signed_header = _parse_header(data[:end])
     body = data[end + 1:]
     is_file = kind == 'FILE'
-    if is_file and len(data) > FILE_MAX_WIRE:
-        raise UDSError('size')
+    if len(data) > (FILE_MAX_WIRE if is_file else MAX_DATA_WIRE):
+        raise UDSError('size')                          # SECURITY>USERDB-3 MUSS-1c
     signed = False
     if key or need_signature:
         if not key or not sig or not hmac.compare_digest(sig, sign(key, signed_header + b'\n' + body)):
@@ -343,7 +349,7 @@ def decode(data: bytes, key: Optional[bytes] = None, need_signature: bool = Fals
         skipped += bad
         if record is not None and record.fields:
             records.append(record)
-    return Message(kind, sender, base_ts, params, tuple(records), skipped, signed)
+    return Message(kind, sender, base_ts, params, tuple(records), skipped, signed, len(text))
 
 
 class PartCollector:
@@ -367,7 +373,7 @@ class PartCollector:
             raise UDSError('part')
         i, total = int(m.group(1)), int(m.group(2))
         first = self._parts[0] if self._parts else None
-        if i != len(self._parts) + 1 or total < 1 or i > total \
+        if i != len(self._parts) + 1 or total < 1 or i > total or total > MAX_PARTS \
                 or (first is not None and (total != self._total or msg.sender != first.sender
                                            or msg.params.get('r') != first.params.get('r'))):
             self.reset()
@@ -377,6 +383,9 @@ class PartCollector:
         if sum(len(x.records) for x in self._parts) > self.max_records:
             self.reset()
             raise UDSError('records')
+        if sum(x.body_len for x in self._parts) > MAX_BODY:     # over all parts (SECURITY>USERDB-3 MUSS-1b)
+            self.reset()
+            raise UDSError('size')
         if i < total:
             return None
         parts, self._parts = self._parts, []
@@ -385,4 +394,4 @@ class PartCollector:
         params.pop('p', None)
         params['n'] = str(len(records))
         return Message('DATA', parts[0].sender, parts[0].base_ts, params, records,
-                       sum(x.skipped for x in parts), all(x.signed for x in parts))
+                       sum(x.skipped for x in parts), all(x.signed for x in parts), sum(x.body_len for x in parts))

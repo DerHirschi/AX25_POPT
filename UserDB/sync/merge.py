@@ -17,6 +17,7 @@ FILE_CAP = 'C'                  # case (b): file of a BBS
 UNKNOWN_FILE_CAP = 'I'          # case (b): file without known origin
 MAX_NEW = 500                   # new entries per sync
 FUTURE_SLACK = 86400            # times more than a day ahead are set to now (rule 7)
+LOCAL_TYPS = frozenset(('SYSOP',))  # local key in STATION_TYPS: never sent, never taken (SECURITY>USERDB-3 SOLL-1)
 
 # Item.action
 NEW = 'new'                     # field empty here, value comes in
@@ -50,7 +51,8 @@ def export_delta(db, since: int, limit: int = uds1.MAX_RECORDS) -> Tuple[List[ud
     records = []
     for call, _rev, fields in rows:
         out = tuple(uds1.Field(key, value, ts, src, hops, origin)
-                    for key, (value, ts, src, origin, hops) in sorted(fields.items()) if key in uds1.KEYS)
+                    for key, (value, ts, src, origin, hops) in sorted(fields.items())
+                    if key in uds1.KEYS and not (key == 'typ' and value in LOCAL_TYPS))
         if out:
             records.append(uds1.Record(call, out))
     return records, more, rev_to
@@ -89,6 +91,8 @@ def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[
                 items.append(Item(record.call, f.key, f.value, ts, src, origin, hops, '', '', INVALID))
                 continue
             value = udb_meta.check_value(f.key, f.value)
+            if f.key == 'typ' and value in LOCAL_TYPS:
+                value = None
             old_value, cur, exists = db.peek_field(record.call, f.key)
             old_value = old_value if isinstance(old_value, str) else str(old_value)
             old_src = cur[1] if cur else ''

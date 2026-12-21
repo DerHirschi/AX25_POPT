@@ -82,6 +82,14 @@ class LineTest(unittest.TestCase):
             else:
                 self.assertEqual(tuple(f.key for f in back.fields), keys, line[:30])
 
+    def test_fields_per_record_bounded(self):
+        """ SECURITY>USERDB-3 MUSS-1a: 10 000 fields in one line = broken line; a code counts once """
+        line = 'MD1ABC\t@0U' + '\tNx' * 10000
+        back, skipped = uds1.decode_line(line, 'MD2BBB', T0)
+        self.assertEqual((back, skipped), (None, 1))
+        back, skipped = uds1.decode_line('MD1ABC\t@0U\tNa\tNb\tQc\t@1U\tNd', 'MD2BBB', T0)
+        self.assertEqual(([f.value for f in back.fields], skipped), (['a', 'c'], 2))
+
     def test_cleared_field(self):
         back, _ = uds1.decode_line('MD1ABC\t@0U\tQ', 'MD2BBB', T0)
         self.assertEqual(back.fields[0].value, '')
@@ -209,6 +217,41 @@ class PartsTest(unittest.TestCase):
         self.assertEqual(out.records, tuple(recs))
         self.assertTrue(out.signed)
         self.assertEqual(out.params['r'], '1-300')
+
+    def test_too_many_parts_and_body_sum(self):
+        """ SECURITY>USERDB-3 MUSS-1b: at most MAX_PARTS parts, MAX_BODY over all parts """
+        col = uds1.PartCollector()
+        empty = uds1.decode(b'UDS1 DATA MD2BBB 1 r=1-2 p=1/9999 n=0\n')
+        with self.assertRaises(UDSError) as cm:
+            col.add(empty)
+        self.assertEqual(cm.exception.reason, 'part')
+        total = uds1.MAX_PARTS
+        col = uds1.PartCollector()
+        line = 'MD1ABC\t@0U\tN' + 'x' * 250 + '\n'
+        body = (line * 4).encode()
+        out = None
+        with self.assertRaises(UDSError) as cm:
+            for i in range(1, total + 1):
+                part = uds1.Message('DATA', 'MD2BBB', T0, {'r': '1-2', 'p': f'{i}/{total}'},
+                                    (uds1.Record('MD1ABC', ()),), 0, False, len(body) * 20)
+                out = col.add(part)
+        self.assertEqual(cm.exception.reason, 'size')
+        self.assertIsNone(out)
+
+    def test_data_part_size_on_the_wire(self):
+        """ SECURITY>USERDB-3 MUSS-1c: a DATA message over MAX_DATA_WIRE is refused before inflating """
+        rnd = random.Random(9)
+        recs = [rec('MD%dA%s' % (i % 10, uds1.to36(i).upper().rjust(2, 'A')),
+                    Field('qth', ''.join(rnd.choice('abcdefghijklmnopqrstuvwxyz') for _ in range(30)), T0, 'U'))
+                for i in range(200)]
+        wire = uds1.encode('DATA', 'MD2BBB', T0, {}, recs)
+        self.assertGreater(len(wire), uds1.MAX_DATA_WIRE)
+        with self.assertRaises(UDSError) as cm:
+            uds1.decode(wire)
+        self.assertEqual(cm.exception.reason, 'size')
+        self.assertEqual(len(uds1.decode(uds1.encode('FILE', 'MD2BBB', T0, {}, recs)).records), 200)
+        for part in uds1.encode_parts('DATA', 'MD2BBB', T0, {}, recs, KEY):
+            uds1.decode(part, KEY)
 
     def test_order_and_mixing(self):
         parts = [uds1.decode(p) for p in uds1.encode_parts('DATA', 'MD2BBB', T0, {'r': '1-300'},
