@@ -1571,6 +1571,8 @@ class BoxCLI(DefaultCLI):
         return ret
 
     def _alter_lo(self, ent, args) -> str:
+        if not args:
+            return self._getTabStr_CLI('bbs_alter_lo_choose')        # review P19 SOLL-1: suggest MD5
         if len(args) != 1 or args[0].upper() not in lp.PW_TYPES:
             return self._getTabStr_CLI('box_parameter_error')
         pw_type = args[0].upper()
@@ -1581,6 +1583,8 @@ class BoxCLI(DefaultCLI):
                 return self._getTabStr_CLI('bbs_alter_pw_short')
         ent.bbs_pw_type = pw_type
         logger.info(self._logTag + f"BBS login type of {self._to_call} set to {pw_type} by the user")
+        if pw_type == lp.PW_TYPE_BAYCOM:
+            return self._alter_show(ent) + self._getTabStr_CLI('bbs_alter_baycom_weak')
         return self._alter_show(ent)
 
     def _cmd_box_fwdinfo(self):

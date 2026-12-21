@@ -30,6 +30,11 @@ _DE_EN = {
                                '\r # First password only over Telnet with password or by the sysop.\r'),
     'bbs_alter_pw_locked': ('\r # Passwort ändern nur nach dem BBS-Login oder über Telnet mit Passwort.\r',
                             '\r # Change the password only after the BBS login or over Telnet with password.\r'),
+    'bbs_alter_lo_choose': ('\r # A LO MD5 (empfohlen), A LO BAYCOM oder A LO OFF\r',
+                            '\r # A LO MD5 (recommended), A LO BAYCOM or A LO OFF\r'),
+    'bbs_alter_baycom_weak': (' # BAYCOM schützt nur gegen Ausprobieren, nicht gegen Mithören.\r'
+                              ' # MD5 bevorzugen.\r',
+                              ' # BAYCOM only stops guessing, not listening on the air.\r # Prefer MD5.\r'),
     'bbs_alter_pw_set': ('gesetzt', 'set'),
     'bbs_alter_pw_none': ('keins', 'none'),
     'bbs_alter_pw_deleted': ('\r # Passwort gelöscht, Login ohne Passwort.\r',

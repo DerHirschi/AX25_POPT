@@ -522,6 +522,8 @@ Fixes:
   (oder es mit A PW OFF löschen). A PW und A LO ändern jetzt nur noch nach dem BBS-Login dieser Verbindung oder
   über Telnet mit dem eigenen Telnet-Passwort. Ohne gespeichertes Passwort gilt wie bisher: das erste nur über
   Telnet mit Passwort oder durch den Sysop.
+- BBS: „A LO“ ohne Argument schlägt MD5 vor. Nach „A LO BAYCOM“ erscheint der Hinweis, dass BAYCOM nur gegen
+  Ausprobieren schützt, nicht gegen Mithören auf der Frequenz.
 - BBS-Forward W0RLI/MBL (Partner ohne F im SID, z. B. FBB mit „N 0“): Jede empfangene Mail wurde abgelehnt
   („DB insert failed“), obwohl schon OK gesendet war. Sie lag nur noch in data/bbs/rx_error. Die Größe kommt
   jetzt aus dem empfangenen Text.
