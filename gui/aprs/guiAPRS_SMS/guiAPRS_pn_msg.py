@@ -7,7 +7,7 @@ from tkinter.scrolledtext import ScrolledText
 from gui.guiToplevelBase import theme_scrolled_text
 
 from ax25aprs.aprs_dec import is_cq_call
-from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, msg_default_path
+from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, can_resend, msg_default_path, msg_status_text, retry_params
 from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -56,6 +56,7 @@ class APRS_msg_SYS_PN(tk.Toplevel):
         self.new_msg_win     = None
         self._is_in_update   = False
         self._antwort_pack   = {}
+        self._sel_msg_key    = None                 # M2: (from, to, msgNo) of the chosen message
         self._chat_address   = ('', [])
         self._sort_rev       = False
         self._dbl_pack       = []
@@ -115,7 +116,7 @@ class APRS_msg_SYS_PN(tk.Toplevel):
         tree_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self._messages_treeview = ttk.Treeview(
             pn_frame,
-            columns=("time", "port_id", "from", "to", 'via', 'path', 'msgno', 'text'),
+            columns=("time", "port_id", "from", "to", 'via', 'path', 'msgno', 'state', 'text'),
             show='tree headings',
             yscrollcommand=tree_scrollbar.set
         )
@@ -126,6 +127,7 @@ class APRS_msg_SYS_PN(tk.Toplevel):
         self._messages_treeview.heading("via",      text="VIA")
         self._messages_treeview.heading("path",     text="Path")
         self._messages_treeview.heading("msgno",    text="#")
+        self._messages_treeview.heading("state",    text=self._getTabStr('aprs_msg_c_state'))
         self._messages_treeview.heading("text",     text=self._getTabStr('message'))
         self._messages_treeview.column('#0', anchor='w', stretch=False, width=50)
         self._messages_treeview.column("time",      stretch=tk.NO,  width=130)
@@ -135,6 +137,7 @@ class APRS_msg_SYS_PN(tk.Toplevel):
         self._messages_treeview.column("via",       stretch=tk.NO,  width=85)
         self._messages_treeview.column("path",      stretch=tk.YES, width=120)
         self._messages_treeview.column("msgno",     stretch=tk.NO,  width=45)
+        self._messages_treeview.column("state",     stretch=tk.NO,  width=55)
         self._messages_treeview.column("text",      stretch=tk.YES, width=220)
         self._messages_treeview.tag_configure("not_own", background='white', foreground='black')
         self._messages_treeview.tag_configure("is_own",  background='green2', foreground='black')
@@ -147,7 +150,11 @@ class APRS_msg_SYS_PN(tk.Toplevel):
         btn_frame1 = ttk.Frame(pn_frame)
         btn_frame1.pack(expand=False)
         button5 = ttk.Button(btn_frame1, text=self._getTabStr('del_all'), command=self._btn_del_all_pn_msg)
-        button5.pack()
+        button5.pack(side=tk.LEFT, padx=5)
+        # PRIO 32 M2 (user decision Q2): a rejected / given-up message can be sent again by button
+        self._resend_btn = ttk.Button(btn_frame1, text=self._getTabStr('aprs_msg_resend'),
+                                      command=self._btn_resend_msg, state='disabled')
+        self._resend_btn.pack(side=tk.LEFT, padx=5)
         """BL"""
         tree_scrollbar = ttk.Scrollbar(bl_frame)
         tree_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
@@ -354,6 +361,8 @@ class APRS_msg_SYS_PN(tk.Toplevel):
         for i in self._messages_treeview.get_children():
             self._messages_treeview.delete(i)
 
+        spooled = self._aprs_ais.get_spooler_buffer()
+        max_tries = retry_params()[2]
         for from_msg in self._aprs_pn_msg:
             if not from_msg.get('addresse', '') and from_msg.get('addresse', ''):
                 # Fix für alte Daten struktur
@@ -378,6 +387,7 @@ class APRS_msg_SYS_PN(tk.Toplevel):
                      f"{from_msg.get('via', '')}",
                      f"{'>'.join(from_msg.get('path', []))}",
                      f"{from_msg.get('msgNo', '')}",
+                     self._state_text(from_msg, spooled, max_tries),
                      f"{from_msg.get('message_text', '')}",
                  )
             if hasattr(self._aprs_ais, 'get_symbol_fm_node_tab'):
@@ -389,6 +399,7 @@ class APRS_msg_SYS_PN(tk.Toplevel):
                 self._messages_treeview.insert('', 'end', values=tree_data, tags=tag, image=image)
             else:
                 self._messages_treeview.insert('', 'end', values=tree_data, tags=tag)
+        self._update_resend_btn()                   # M2: the status may have changed (timeout, rej)
 
     def _update_bl_tree(self):
         self._aprs_bl_msg = list(self._aprs_ais.get_aprs_msg_pool()['bulletin'])
@@ -414,6 +425,37 @@ class APRS_msg_SYS_PN(tk.Toplevel):
 
         for ret_ent in tree_data:
             self._bl_messages_treeview.insert('', 'end', values=ret_ent[0],)
+
+    @staticmethod
+    def _state_text(msg: dict, spooled: dict, max_tries: int) -> str:
+        """ M2: status column, only for our own messages with ack (received ones have no status) """
+        if msg.get('from', '') not in POPT_CFG.get_stat_CFG_keys():
+            return ''
+        return msg_status_text(msg, in_spooler=str(msg.get('msgNo', '')) in spooled, max_tries=max_tries)
+
+    def _selected_msg(self):
+        """ the message chosen last (the list is rebuilt on every update, so it is found by its key) """
+        key = self._sel_msg_key
+        if not key or not key[2]:
+            return None
+        for msg in self._aprs_pn_msg:
+            if (msg.get('from', ''), msg.get('addresse', ''), str(msg.get('msgNo', ''))) == key:
+                return msg
+        return None
+
+    def _update_resend_btn(self):
+        msg = self._selected_msg()
+        ok = msg is not None and can_resend(msg) and msg.get('from', '') in POPT_CFG.get_stat_CFG_keys()
+        self._resend_btn.configure(state='normal' if ok else 'disabled')
+
+    def _btn_resend_msg(self):
+        msg = self._selected_msg()
+        if msg is None or not can_resend(msg):
+            return
+        if not self._aprs_ais.resend_aprs_msg(msg.get('from', ''), msg.get('addresse', ''), msg.get('msgNo', '')):
+            logger.warning(f"APRS-PN: message {msg.get('msgNo', '')} could not be sent again")
+        self._update_tree()
+        self.update_spooler_tree()
 
     def update_spooler_tree(self):
         if not self._init_done:
@@ -457,6 +499,8 @@ class APRS_msg_SYS_PN(tk.Toplevel):
         selected_iid        = selected_iid[0]
         current_idx         = self._messages_treeview.index(selected_iid)
         self._antwort_pack  = copy.deepcopy(self._aprs_pn_msg[current_idx])
+        self._sel_msg_key   = (self._antwort_pack.get('from', ''), self._antwort_pack.get('addresse', ''),
+                               str(self._antwort_pack.get('msgNo', '')))
         if self._antwort_pack.get('msgNo', False):
             self._with_ack_var.set(True)
         else:

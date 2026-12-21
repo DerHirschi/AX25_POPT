@@ -121,6 +121,8 @@ _APRS = {
     'aprs_tel_def_for': ('Telemetrie-Definition für', 'Telemetry definition for', 'Telemetriedefinitie voor'),
     'aprs_tel_m_filter': ('Im Monitor filtern', 'Filter in the monitor', 'Filteren in de monitor'),
     'aprs_tel_m_copy_call': ('Rufzeichen kopieren', 'Copy callsign', 'Roepnaam kopiëren'),
+    'aprs_msg_c_state': ('Status', 'Status', 'Status'),
+    'aprs_msg_resend': ('Neu senden', 'Send again', 'Opnieuw verzenden'),
     'aprs_ana_window': ('Zeitraum:', 'Period:', 'Periode:'),
     'aprs_ana_w_10m': ('10 min', '10 min', '10 min'),
     'aprs_ana_w_1h': ('1 h', '1 h', '1 u'),
