@@ -180,6 +180,20 @@ class TestPortHooks(unittest.TestCase):
         self.assertFalse(port._dama_others_may_send())
         self.assertEqual(port.dama_snapshot()['polls_rx'], 0)
 
+    def test_repeated_rx_errors_logged_once(self):
+        """ DEV-Logs D1 (R26): a broken frame every time gives one throttled warning """
+        class SlaveRxBroken(Exception):
+            pass
+
+        def broken(*_a, **_kw):
+            raise SlaveRxBroken('x')
+        port = self.active_port()
+        port._dama.rx_frame = broken
+        with self.assertLogs('ax25.ax25_ports.dama_slave', 'WARNING') as logs:
+            for _ in range(20):
+                port._dama_rx(_master_frame(0x11))
+        self.assertEqual(len([r for r in logs.output if 'DAMA slave RX' in r]), 1)
+
     def test_port_defaults_match_model(self):
         from cfg.default_config import getNew_port_cfg
         cfg = dama_cfg_from_port(getNew_port_cfg())

@@ -24,6 +24,7 @@ import time
 from collections import deque
 
 from fnc.ax25_fnc import reverse_uid
+from cfg.log_helpers import log_throttled
 
 logger = logging.getLogger(__name__)
 
@@ -234,6 +235,29 @@ DAMA_POLL_WINDOW_S = 1.0        # TNN DAMA-Tout default: the master waits 1 s of
 DAMA_CSMA_FLAGS = ('SABM', 'SABME', 'DISC')     # link setup/teardown by CSMA (8.11.2: a master polls links only)
 
 
+def dama_conn_key(connections, conn) -> str:
+    """ key of conn in the port's connections dict. The key is the addr_uid of the link's frames (remote:own),
+        conn.uid of an incoming link is the other way round (own:remote): never compare conn.uid with a key. """
+    connections = connections or {}
+    uid = str(getattr(conn, 'uid', ''))
+    for key in (uid, reverse_uid(uid)):
+        if connections.get(key) is conn:
+            return key
+    for key, other in list(connections.items()):
+        if other is conn:
+            return key
+    return uid
+
+
+def dama_frame_key(connections, ax25_frame) -> str:
+    """ key in the port's connections dict of the link a received frame belongs to (either direction) """
+    connections = connections or {}
+    uid = str(getattr(ax25_frame, 'addr_uid', ''))
+    if uid in connections:
+        return uid
+    return reverse_uid(uid)
+
+
 def dama_cfg_from_port(port_cfg) -> dict:
     """ port keys parm_dama_* -> DamaSlave cfg """
     port_cfg = port_cfg if isinstance(port_cfg, dict) else {}
@@ -250,7 +274,7 @@ class DamaSlavePortMixin:
         self._dama = None
         if cfg['dama_slave_mode'] != 'off':
             self._dama = DamaSlave(cfg, own_calls=own_calls() if callable(own_calls) else own_calls)
-        self._dama_polled = {}          # conn uid -> time of the master's poll
+        self._dama_polled = {}          # connections key -> time of the master's poll
         self._dama_any_poll = 0.0
         self._dama_held = 0
         self._dama_access_on = False    # KISS persistence 255 / slot 0 sent (P7d)
@@ -262,7 +286,9 @@ class DamaSlavePortMixin:
         try:
             self._dama_rx_frame(dama, ax25_frame)
         except Exception as ex:     # never end the port thread (DEV-AX25 B-0255 review, digi report M1)
-            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA slave RX: {ex!r}")
+            log_throttled(logger, logging.WARNING,
+                          ('dama_s_rx', getattr(self, 'port_id', None), type(ex).__name__),
+                          f"Port {getattr(self, 'port_id', '?')}: DAMA slave RX: {ex!r}")
 
     def _dama_rx_frame(self, dama, ax25_frame):
         try:
@@ -273,8 +299,9 @@ class DamaSlavePortMixin:
             conf['via_rep'] = repeated[-1] if repeated else ''
         except AttributeError:
             return
-        uid = reverse_uid(str(getattr(ax25_frame, 'addr_uid', '')))
-        conf['to_us'] = uid in (getattr(self, 'connections', None) or {})     # also links/aliases of other calls
+        conns = getattr(self, 'connections', None) or {}
+        uid = dama_frame_key(conns, ax25_frame)
+        conf['to_us'] = uid in conns        # also links/aliases of other calls
         if dama.rx_frame(conf):
             now = dama._clock()
             self._dama_polled[uid] = now
@@ -312,7 +339,9 @@ class DamaSlavePortMixin:
         try:
             sent = setter(pers, slot)
         except Exception as ex:
-            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA slave KISS access: {ex!r}")
+            log_throttled(logger, logging.WARNING,
+                          ('dama_s_kiss', getattr(self, 'port_id', None), type(ex).__name__),
+                          f"Port {getattr(self, 'port_id', '?')}: DAMA slave KISS access: {ex!r}")
             sent = False
         self._dama.events.append((self._dama._clock(), 'kiss', '', f'pers {pers} slot {slot}'
                                   + ('' if sent else ' (not sent)')))
@@ -322,7 +351,7 @@ class DamaSlavePortMixin:
         if self._dama_master() is None:
             return True
         now = self._dama._clock()
-        polled = self._dama_polled.pop(str(conn.uid), None)
+        polled = self._dama_polled.pop(dama_conn_key(getattr(self, 'connections', None), conn), None)
         if polled is not None and now - polled <= DAMA_POLL_WINDOW_S:
             return True
         if frames and all(getattr(f.ctl_byte, 'flag', '') in DAMA_CSMA_FLAGS for f in frames):

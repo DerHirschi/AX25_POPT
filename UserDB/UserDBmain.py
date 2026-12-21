@@ -32,6 +32,7 @@ LOCAL_ONLY_FIELDS = frozenset((
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
+    'sys_profile', 'sys_profile_seen',
 ))
 
 # R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
@@ -52,6 +53,16 @@ def _clean_text(value, max_len: int) -> str:
         return ''
     text = ''.join(ch if ch.isprintable() else ' ' for ch in str(value))
     return ' '.join(text.split())[:max_len]
+
+
+_PROFILE_ID_CHARS = frozenset('abcdefghijklmnopqrstuvwxyz0123456789.-')
+
+
+def valid_profile_id(value) -> bool:
+    """ PRIO 62: id of a system profile (file name of cfg/sysprofile/<id>.ini): a-z, 0-9, '.', '-',
+        1-32 characters, starting with a letter or digit. """
+    return (isinstance(value, str) and 0 < len(value) <= 32 and value[0] not in '.-'
+            and all(ch in _PROFILE_ID_CHARS for ch in value))
 
 
 def plausible_locator(loc) -> str:
@@ -125,6 +136,9 @@ class Client(object):
     # and the MD5 challenge procedure need the password itself on both sides (OpenBCM, TNN, FBB).
     bbs_pw                              = ''
     bbs_pw_type                         = 'OFF'             # OFF/BAYCOM/MD5
+    # PRIO 62 SP1: system profile of the remote software (UserDB/sysprofile_detect.py), local only.
+    sys_profile                         = ''                # '' = detect, else profile id chosen by the sysop
+    sys_profile_seen                    = ''                # last detection '<id> <version>' (display only)
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
     auth_password: str or None          = None              # PW für Auth auf PoPT
     blocked                             = False             # Allow remote Access
@@ -166,6 +180,7 @@ class UserDB:
         self._lock = threading.RLock()          # self.db: add/delete/iterate (U5)
         self._save_lock = threading.Lock()      # one write at a time, newest snapshot last
         self._logTag = "User-DB: "
+        self._missing_profiles = set()          # PRIO 62: profile ids already warned about
         logger.info("User-DB: Init")
         self.not_public_vars = [    # TODO public Vars or new CLI CMD / CLI-Tab
             'not_public_vars',
@@ -183,6 +198,8 @@ class UserDB:
             'sys_pw_type',
             'bbs_pw',
             'bbs_pw_type',
+            'sys_profile',
+            'sys_profile_seen',
             'rights',
             'auth_password',
             'blocked',
@@ -281,7 +298,7 @@ class UserDB:
         new_glb = dict(glb)
         new_glb.pop(N54_USERDB_TASK, None)
         POPT_CFG.set_global_rights(new_glb)
-        POPT_CFG.save_MAIN_CFG_to_file()
+        POPT_CFG.request_save()         # background writer, created on the first call (R28 S1, USERDB>CONFIG-1)
 
     @staticmethod
     def _write_rights_report(task: dict, report: dict):
@@ -851,6 +868,54 @@ class UserDB:
     @_locked
     def get_database(self):
         return dict(self.db)
+
+    ##########################################
+    # PRIO 62 SP1: system profile of a remote station
+    def get_sys_profile(self, call_str: str) -> str:
+        """ Profile id the sysop chose for this station, '' = detect. """
+        ent = self.get_entry(call_str, add_new=False)
+        if not ent:
+            return ''
+        value = getattr(ent, 'sys_profile', '')
+        return value if valid_profile_id(value) else ''
+
+    @_locked
+    def set_sys_profile(self, call_str: str, profile_id: str) -> bool:
+        """ Sysop choice (GUI); '' goes back to detection. Only for an existing entry. """
+        if profile_id and not valid_profile_id(profile_id):
+            return False
+        ent = self.get_entry(call_str, add_new=False)
+        if not ent:
+            return False
+        ent.sys_profile = profile_id or ''
+        return True
+
+    @_locked
+    def note_profile_seen(self, call_str: str, result) -> bool:
+        """ Stores a detection (sysprofile_detect.DetectResult) for display. Never changes sys_profile,
+            never creates an entry. True if the stored value changed. """
+        ent = self.get_entry(call_str, add_new=False)
+        if not ent or not valid_profile_id(getattr(result, 'profile_id', '')):
+            return False
+        seen = result.seen_text()
+        if getattr(ent, 'sys_profile_seen', '') == seen:
+            return False
+        ent.sys_profile_seen = seen
+        return True
+
+    def resolve_profile(self, call_str: str, profiles, inp):
+        """ Profile for a connection to call_str: the sysop's choice decides alone (if that profile
+            exists), else detection. Returns a sysprofile_detect.DetectResult. """
+        from UserDB.sysprofile_detect import DetectResult, best_known, detect
+        profiles = tuple(profiles or ())
+        chosen = self.get_sys_profile(call_str)
+        if chosen:
+            if best_known(profiles, chosen) is not None:
+                return DetectResult(chosen, '', 0, ('sysop',))
+            if chosen not in self._missing_profiles:
+                self._missing_profiles.add(chosen)
+                logger.warning(f"User-DB: system profile '{chosen}' of {call_str} not found, detecting")
+        return detect(profiles, inp)
 
     ##########################################
     def save_data(self):

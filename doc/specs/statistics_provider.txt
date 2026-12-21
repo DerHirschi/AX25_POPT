@@ -119,7 +119,10 @@ Regeln
       alt, holt der Hub-Thread neu und ruft callback(result) IM HUB-THREAD
       (GUI: mit after() übergeben). kind: series(query) | table(table_id,
       start, end, …) | kpis(start, end, public_only) | events(start, end,
-      kinds, public_only) | snapshot
+      kinds, public_only) | snapshot | audit(start, end)
+      audit: {'events': [(id, Event)] aller Anbieter, 'notices': (offen,
+      offen mit Alarm) der Security-Hinweise oder None} für den Bereich
+      „Ereignisse“ (Abschnitt 8)
   hub.lookup(kind, id, callback=None, max_age=30, **args) -> (result, queued)
       Wie cached(), sagt zusätzlich, ob noch etwas kommt: queued True =
       callback folgt genau einmal (None, wenn der Anbieter scheiterte; nach
@@ -175,6 +178,15 @@ stations_heard (verschiedene Rufzeichen mit SSID, MH.heard_calls_since). Weil
 die MH-Liste je Station nur den letzten Zeitpunkt kennt, gibt es
 stations_heard nur für einen Zeitraum, der jetzt endet (NOW_SLACK_S 120 s).
 Fehlen die MH-Methoden, entfallen die KPIs.
+Tabelle port_kinds (öffentlich, Ansicht „Ports im Vergleich“): Zeilen Funk und
+IP/virtuell, Spalten Ports, Frames, Connects ein/aus, Stationen gehört. Die
+Summenzeile gilt für alle Ports; eine Station, die auf beiden Seiten gehört
+wurde, zählt dort einmal. Funk sind die Porttypen in RADIO_PORT_TYPES (KISSSER,
+KISSTCP, 6PACK, AX25KERNEL, AGWPE-TCP, MESHTASTIC, MESHCORE; abgestimmt mit
+DEV-AX25). Jeder andere oder unbekannte Typ (auch TNC-EMU-TCP-SRV/-CL) gilt
+als IP/virtuell, ebenso ein Connect
+ohne oder mit unbekanntem Port. Für den Monatsbericht (Plan-Headless §3)
+werden nur Funkports gezeigt.
 
 Anbieter 'portgroup' (core/statistics/portgroup_provider.py, D3, order 15)
   Wer wird auf welchem Port einer Portgruppe gehört (DEV-AX25,
@@ -308,6 +320,25 @@ core/statistics/hourly.HourlyCounters (Stundenzähler im Speicher)
   hours(start, end) -> [(Stundenbeginn, {name: Anzahl})]. 48 Stunden,
   threadsicher, nach Neustart leer.
 
+Anbieter „aprs_traffic“ (core/statistics/aprs_provider.py, order 51, public)
+  APRS-Verkehr im Statistikfenster, ohne Wetter (das bleibt im WX-Fenster,
+  Anbieter 'aprs'). Quelle sind die Monitorzähler der APRS-Station
+  (ax25aprs/aprs_mon_stats.APRSmonStats, nur im Speicher):
+  - mon_stats.hourly (HourlyCounters, 48 h) mit den Namen rx_rf, rx_is,
+    dupes, type:<Pakettyp>, st:<Absender> und dg:<Digi> (nur Funk),
+    dec:<Entscheidungscode> (ax25aprs/aprs_decisions). Damit gilt jeder
+    Zeitraum innerhalb der letzten 48 Stunden; ältere Teile fehlen.
+  - Ohne Ring: snapshot('start'), nur für einen Zeitraum, der den
+    Programmstart einschließt und jetzt endet; sonst keine Werte.
+  Metriken (Zähler): rx_rf, rx_is, msg (Typ msg), igate_rf_is (ig_is_ok),
+  igate_is_rf (ig_rf_ok), digi (digi_ok), dupes; stations = verschiedene
+  Absender auf Funk je Bucket (über Stunden eines Tages einmal gezählt).
+  KPIs: rx, stations (nur mit Ring), msg, igate_rf_is, igate_is_rf, digi.
+  Tabellen: types (Pakettyp, Anzahl, Anteil), decisions (Teil und
+  Entscheidung als Textschlüssel aprs_dec_*), stations und digis (Top 20,
+  public = False, weil mit Rufzeichen).
+  Ansichten: packets, gateway (I-Gate und Digi), stations.
+
 Weitere Anbieter (Beschreibung beim Eigentümer, hier nur der Verweis;
 Fenstertest je Anbieter in tests/test_statistics_*_window.py bzw. beim
 Eigentümer):
@@ -319,6 +350,24 @@ Eigentümer):
             (doc/specs/security_api.txt)
   sensors   automation/stat_provider.py          DEV-Plan-Automation order 80
             (entity_type sensor, host_sensor)
+
+Anbieter 'logs' (core/statistics/log_provider.py, order 95, nicht öffentlich)
+  Warnungen und Fehler des Logs seit dem Start, aus dem Log-Ring
+  core/statistics/log_ring.py (PRIO 71 A2). cfg/logger_config.py (DEV-Logs)
+  hängt den Ring mit log_ring.install() an den Root-Logger, Stufe WARNING.
+  Säubern VOR dem Speichern (scrub() in emit): Passwort-, Token- und
+  Schlüssel-Werte (key=value, „Passwort xyz“), HTTP-Auth, URL-Nutzer und
+  -Passwort, Rufzeichen:Passwort, IPv4/IPv6 (mask_host), E-Mail, lange
+  Hex-/Base64-Folgen, Steuerzeichen; höchstens TEXT_MAX Zeichen. Logbook,
+  CmdLog, FileTransfer, NetRomTraffic, PRP-Admin: nur Stufe und Quelle,
+  kein Text. Bei Ausnahmen nur der Typ, kein Traceback.
+  Fester Speicher für Dauerbetrieb: RING_MAX (2000) Einträge, Stundenzähler
+  48 h mit höchstens SOURCES_MAX Quellen (Rest „other“); dieselbe Zeile
+  innerhalb REPEAT_S zählt als Wiederholung (×n). emit loggt nie selbst und
+  wirft nie.
+  Ereignisse log_warn (warn) und log_error (alarm, ab ERROR), Text
+  stat_e_log; Kennzahlen warn/alarm; Tabelle sources; Ansicht logs.
+  coverage: Start bzw. ältester Eintrag, sobald der Ring voll ist.
 
 
 7. Panels mit Entitäten, Bändern, Ereignissen, Histogramm (S5)
@@ -381,3 +430,39 @@ Werkzeugleiste der Diagramme (PRIO 24)
   Vergrößern/Verschieben aktiv ist, ist die Zeitraumwahl durch Ziehen aus.
   Der Baustein ist für andere Fenster gedacht (APRS-Wettergraphen): Nutzung
   siehe Modultext.
+
+
+8. Bereich „Ereignisse“ (Audit, PRIO 71 A1)
+══════════════════════════════════════════════════════════════════════════
+
+Skizze: DEV-Statistik/berichte/SKIZZE_PRIO71_AUDIT.md. Kern
+core/statistics/audit.py (ohne Tk), Fenster gui/plots/statistic/window.py.
+Ein fester Bereich des Fensters wie die Übersicht (Modell: AUDIT = 'audit',
+FIXED_AREAS), kein Anbieter. Eine Zeitleiste aller Ereignisse, die die
+Anbieter mit events() liefern; jeder Anbieter, der events() füllt, erscheint
+dort ohne weitere Arbeit.
+
+Daten: eine Anfrage hub.cached('audit', '', start, end) im Hub-Thread.
+Dazu 'since': {Anbieter: erste Sekunde mit Daten} für Anbieter mit
+Ereignissen, deren Daten erst nach dem Zeitraumbeginn anfangen (z. B. Logs
+seit dem Start); das Fenster zeigt das als „Daten erst ab …“. Die
+Zahl offener Security-Hinweise kommt aus get_security().state() (billig,
+jeder Thread); ohne laufendes Security-System (level 'none') fehlt sie. Die
+Filter arbeiten im Tk-Thread auf diesem Ergebnis (keine Locks, keine
+Dateien, keine neue Anfrage; Modell-Änderung 'filter').
+
+Filter: Schwere (Alarm, Warnung, Info; ab Werk Alarm und Warnung, 'ok' zählt
+als Info), Bereiche (Menü, nichts oder alles gewählt = alle), Suchtext (ohne
+Groß/klein im übersetzten Text, in der Entität und im Bereichsnamen).
+Zeitraum wie im ganzen Fenster; Vergleichszeitraum gilt hier nicht.
+
+Anzeige: Kacheln Alarme, Warnungen, Links ausgefallen (link_down) der
+gewählten Bereiche und offene Security-Hinweise; gestapeltes Diagramm
+Ereignisse je Stunde nach Schwere (über 31 Tage je Tag); Liste neueste
+zuerst mit Zeit, Schwere, Bereich, Ereignis, Betrifft, höchstens
+audit.LIST_MAX (2000) Zeilen, darüber der Hinweis „Filter enger stellen“.
+
+Der Bereich zeigt und zählt nur. Quittieren und Handeln (Hinweise, Sperren,
+Regeln) bleiben im Security Center (PRIO 72, DEV-Security); die Hinweise
+erscheinen hier nur als Zahl. Nie angezeigt: Geheimnisse, Klartext-IPs
+(Anbieter maskieren mit mask_host), Nachrichteninhalte, User-DB-Daten.

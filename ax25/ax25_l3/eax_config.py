@@ -21,7 +21,7 @@ EAX_MODE_DEFAULT = 'accept'
 EAX_LIMITS = dict(
     parm_eax_maxframe=(32, 1, 63),          # window k at modulo 128 (63: resequencing, PE1CHL)
     parm_eax_fallback_tries=(2, 1, 20),     # SABME tries (T1) before falling back to SABM ('try')
-    parm_eax_burst_max_s=(10.0, 0.5, None), # longest block of I frames on air, seconds (P3e)
+    parm_eax_burst_max_s=(10.0, 0.5, 120.0),  # longest block of I frames on air, s (P3e; 120: k 63 x 256 B at 1200 Bd)
 )
 EAX_BOOLS = dict(
     parm_eax_dm_fallback=True,              # 'try': DM on SABME -> call again with SABM at once

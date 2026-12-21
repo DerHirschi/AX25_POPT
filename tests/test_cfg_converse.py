@@ -13,7 +13,7 @@ from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
 
 DEFAULT = {'rate_lines': 20, 'rate_window': 10, 'host_enabled': False, 'hostname': '', 'host_ssid': 0,
-           'host_links': [], 'host_limits': {}, 'trace': False}
+           'station_call': '', 'host_links': [], 'host_limits': {}, 'trace': False, 'web_hostnet': False}
 
 
 def expect(**kw):
@@ -25,6 +25,15 @@ class ConverseNormalizeTest(unittest.TestCase):
         self.assertEqual(getNew_converse_cfg(), DEFAULT)
         self.assertEqual(normalize_converse_cfg(None), DEFAULT)
         self.assertEqual(normalize_converse_cfg({}), DEFAULT)
+
+    def test_station_call(self):
+        """ PRIO 55: '' (node call) by default and for an old config without the key; a call is upper case,
+        anything else is read as '' """
+        old = {'rate_lines': 20, 'host_enabled': True, 'host_ssid': 3}
+        self.assertEqual(normalize_converse_cfg(old)['station_call'], '')
+        self.assertEqual(normalize_converse_cfg({'station_call': ' md2cnv-5 '})['station_call'], 'MD2CNV-5')
+        for bad in ('MD2CNV-16', 'not a call', 7, None, True):
+            self.assertEqual(normalize_converse_cfg({'station_call': bad})['station_call'], '', bad)
 
     def test_limits_and_invalid_values(self):
         self.assertEqual(normalize_converse_cfg({'rate_lines': 0, 'rate_window': 1}),

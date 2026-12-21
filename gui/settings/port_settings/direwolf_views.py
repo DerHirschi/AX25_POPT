@@ -29,7 +29,7 @@ REFRESH_MS = 1000
 LOG_LINES = 300
 
 NUMBER_ROWS = ('ready_timeout', 'restart_backoff', 'restart_max', 'restart_window', 'stop_timeout')
-TIMING_ROWS = ('txdelay', 'txtail', 'slottime', 'persist', 'dwait', 'dcd_gpio')
+TIMING_ROWS = ('dwait', 'dcd_gpio')      # TXDELAY/PERSIST/SLOTTIME/TXTAIL/duplex: from the port (PRIO 39 D1)
 AUDIO_POLL_MS = 200
 
 
@@ -176,6 +176,8 @@ class DirewolfView:
             ttk.Label(timing, text=self._get(f'dw_g_{key}') + ':').grid(row=r, column=c * 2, sticky='w', pady=1)
             ttk.Entry(timing, textvariable=self._gvar(frame, key), width=5
                       ).grid(row=r, column=c * 2 + 1, sticky='w', padx=(6, 16), pady=1)
+        self._kiss_label = ttk.Label(timing, text='', wraplength=560, justify='left')
+        self._kiss_label.grid(row=1, column=0, columnspan=4, sticky='w', pady=(2, 0))
         fec = ttk.Frame(frame)
         fec.grid(row=6, column=0, columnspan=3, sticky='w', pady=2)
         ttk.Label(fec, text=self._get('dw_g_fx25tx') + ':').grid(row=0, column=0, sticky='w')
@@ -186,9 +188,7 @@ class DirewolfView:
                      values=[str(v) for v in dwc.IL2P_VALUES]).grid(row=0, column=3, sticky='w', padx=(6, 0))
         last = ttk.Frame(frame)
         last.grid(row=7, column=0, columnspan=3, sticky='w', pady=(2, 0))
-        ttk.Checkbutton(last, text=self._get('dw_g_fulldup'), variable=self._gvar(frame, 'fulldup', tk.BooleanVar)
-                        ).grid(row=0, column=0, sticky='w', padx=(0, 16))
-        ttk.Button(last, text=self._get('dw_g_preview'), command=self._preview).grid(row=0, column=1, sticky='w')
+        ttk.Button(last, text=self._get('dw_g_preview'), command=self._preview).grid(row=0, column=0, sticky='w')
         return frame
 
     def _mode(self) -> str:
@@ -203,7 +203,14 @@ class DirewolfView:
         state = 'disabled' if generated else 'normal'
         self._conf_entry.configure(state=state)
         self._conf_browse.configure(state=state)
+        self._show_kiss()
         self._show_hints()
+
+    def _show_kiss(self):
+        """ PRIO 39 D1: the timing values the generated conf takes from the port's KISS settings """
+        txd, pers, slot, tail, dup = dm.port_kiss_summary(self._tab.port_setting)
+        self._kiss_label.configure(text=self._get('dw_g_from_kiss').format(
+            txd, pers, slot, tail, 'ON' if dup else 'OFF'))
 
     def _current_form(self) -> dict:
         form = {}
@@ -211,6 +218,7 @@ class DirewolfView:
         return form
 
     def _preview(self):
+        self._show_kiss()
         text, errors = dm.gen_preview(self._current_form(), self._tab.port_setting)
         if errors:
             text = self._get('dw_preview_errors').format('\n' + '\n'.join(errors))

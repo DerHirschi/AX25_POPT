@@ -254,6 +254,7 @@ run = WizardRun(beacon_wizard.build(ports, ['MD1ABC'], POPT_CFG.get_Beacon_tasks
 while not run.is_preview():
     assert run.next(), run.errors
 print('finish', run.finish(), [r.text_key for r in run.results])
+POPT_CFG.close_saves()      # as PoPT at shutdown: the wizard saves in the background (R28 S1)
 """
 
 REAL_READ = r"""

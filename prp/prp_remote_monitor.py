@@ -34,12 +34,18 @@ class PRPRemoteMonitor:
         # == Batch-Buffer und Timer
         self._batch_buffer = ListBuffer()  # Speichert ax25frame_conf Dict
         self._batch_timer  = time.time() + self._state_manager.get_own('batch_wait')
+        self._closed       = False     # link ended (close): nothing is collected or sent any more
 
     def _get_batch_wait(self):
         return self._state_manager.get_own('batch_wait')
 
     def _is_gui_rem_mon(self):
         return self._state_manager.get_own('gui_rem_mon')
+
+    def is_subscribed(self):
+        """ R34: data only while the other station has subscribed the stream (gui_rem_mon, taken over only
+        with its right). The CLI monitor (cli_rem_mon) is not built: it never carries monitor data. """
+        return not self._closed and self._state_manager.get_own('gui_rem_mon') is True
 
     def _is_cli_rem_mon(self):
         return self._state_manager.get_own('cli_rem_mon')
@@ -74,6 +80,9 @@ class PRPRemoteMonitor:
         """
         if self._prp_root.connection is None:
             # TODO Für eigene L3 Verbindung verfügbar machen
+            return
+        if not self.is_subscribed():
+            # R34: also the batch path below only with a subscription (it collected before without one)
             return
 
         port_id = ax25frame_conf.get('port', -1)
@@ -116,9 +125,8 @@ class PRPRemoteMonitor:
             self._batch_buffer.buffer_write(ax25frame_conf)
             return
 
-        # Direkt senden (nur GUI aktiv)
-        if self._is_gui_rem_mon():
-            self.send_single_frame(ax25frame_conf)
+        # Direkt senden (Abo geprüft oben)
+        self.send_single_frame(ax25frame_conf)
 
     # ===================================================================
     # Senden
@@ -156,6 +164,9 @@ class PRPRemoteMonitor:
 
     def send_batch(self):
         """Sendet den gesammelten Batch (wird vom Tasker aufgerufen)"""
+        if not self._batch_buffer.is_empty and not self.is_subscribed():
+            # R34 fail-closed: subscription gone (logout, rights, link end) - collected frames are dropped
+            self._batch_buffer.buffer_clear()
         if self._batch_buffer.is_empty:
             self._batch_timer = time.time() + self._get_batch_wait()
             return
@@ -204,4 +215,9 @@ class PRPRemoteMonitor:
         self._batch_buffer.buffer_clear()
 
         self._prp_control.handle_remote_mon_abort()  # Abort-Frame senden
+
+    def close(self):
+        """ Link end (PRPremote.close): drop collected frames, nothing is sent any more """
+        self._closed = True
+        self._batch_buffer.buffer_clear()
 

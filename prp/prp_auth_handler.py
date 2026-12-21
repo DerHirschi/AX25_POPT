@@ -1,6 +1,7 @@
 # prp/prp_auth_handler.py
 import hashlib
 import hmac
+import logging
 import os
 import threading
 import time
@@ -8,6 +9,7 @@ import weakref
 
 from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key, remote_supports_sig
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from core.security import get_security, report_conn
 from prp.prp_const import (
     PRP_OPT_LOGIN_REQ,
@@ -33,6 +35,24 @@ NONCE_MAX    = 1024
 # server handler and never evicts one: when full, or too many/too fast for one base call, a new challenge is
 # refused. Answered/replaced challenges are accepted nowhere any more; they stay in a separate list for a while
 # (still refused as reflection), which may be evicted - that is harmless.
+# Nutzerbefund R37 (PRP>KOORDINATION-64): a login from one own station to another own station of the same
+# instance (admin client and server in one PoPT) got its server's challenge refused as a reflection. Our
+# client answers an own challenge only when it provably went out on the other end of this very link:
+# (a) the client has a login pending, (b) the challenge is still open, (c) it was issued on another
+# connection, (d) that connection's calls are ours crosswise (its own call = our peer, its peer = our own
+# call, exactly with SSID) - the L2 addresses of the link (to_call_str_add), never the call a node reported
+# with '*** connected to' (to_call_str, written by the node itself), no fallback when they are empty - and
+# the same digi path (the server's incoming path is the reverse of ours), (e) that server handler still holds
+# it. Anything else stays a reflection.
+# Not a channel binding (SECURITY>PRP-21): a full man in the middle who appears at our server as our own call
+# and diverts our client's login to himself can pass a login through - as with any login A->B, which this
+# challenge-response never protected against. The pairing opens no new way.
+# Over a foreign node (d) never holds: refused with a clear message, and when the issuing connection's peer
+# is our own base call no login_fail (the user must not lock himself out) but a security notice.
+REFLECT_PAIRED   = 'paired'
+REFLECT_OWN      = 'own_route'
+REFLECT_FOREIGN  = 'reflection'
+
 NONCE_PER_CALL = 4         # pending challenges per base call (connections)
 NONCE_RATE     = 10        # challenges per base call ...
 NONCE_RATE_S   = 60.0      # ... within this time
@@ -47,19 +67,22 @@ class _NonceRegistry:
     def __init__(self):
         self._lock   = threading.Lock()
         self._issued = {}          # nonce -> (expiry (monotonic), base call) - open, never evicted
+        self._issuer = {}          # open nonce -> (weakref to the server handler, its own call, its peer call)
         self._used   = {}          # nonce -> expiry - answered/replaced, may be evicted
         self._rate   = {}          # base call -> [times of the last challenges]
 
     def _purge(self, now):
         for n in [n for n, (exp, _c) in self._issued.items() if exp <= now]:
             del self._issued[n]
+            self._issuer.pop(n, None)
         for n in [n for n, exp in self._used.items() if exp <= now]:
             del self._used[n]
         for c in [c for c, times in self._rate.items() if not times or now - times[-1] >= NONCE_RATE_S]:
             del self._rate[c]
 
-    def issue(self, nonce: bytes, call='') -> str:
-        """ registers a new challenge -> '' or the reason it is refused (nothing is evicted) """
+    def issue(self, nonce: bytes, call='', issuer=None, calls=('', '', ())) -> str:
+        """ registers a new challenge -> '' or the reason it is refused (nothing is evicted).
+        issuer: the server handler, calls: (own call, peer call, digis) of its connection """
         now, base = time.monotonic(), _base_call(call)
         with self._lock:
             self._purge(now)
@@ -72,7 +95,20 @@ class _NonceRegistry:
                 return 'too many login requests'
             self._rate[base] = times + [now]
             self._issued[bytes(nonce)] = (now + NONCE_TTL_S, base)
+            if issuer is not None:
+                self._issuer[bytes(nonce)] = (weakref.ref(issuer), calls)
             return ''
+
+    def issuer_of(self, nonce: bytes):
+        """ (server handler or None, its link calls (own, peer, digis)) of an OPEN challenge, else None """
+        with self._lock:
+            if bytes(nonce) not in self._issued:
+                return None
+            entry = self._issuer.get(bytes(nonce))
+        if entry is None:
+            return None
+        ref, calls = entry
+        return ref(), calls
 
     def is_ours(self, nonce: bytes) -> bool:
         now = time.monotonic()
@@ -89,6 +125,7 @@ class _NonceRegistry:
         if nonce is None:
             return
         with self._lock:
+            self._issuer.pop(bytes(nonce), None)
             if self._issued.pop(bytes(nonce), None) is not None:
                 self._used[bytes(nonce)] = time.monotonic() + NONCE_TTL_S
                 while len(self._used) > NONCE_MAX:
@@ -116,8 +153,9 @@ def _sec_login_wait(call):
         return None
     try:
         return max(0.0, float(fnc('prp', call)))
-    except Exception as ex:
-        logger.error(f"PRP Auth: login_wait failed: {ex!r}")
+    except Exception as ex:     # B-0318: the local counter takes over (never 'no wait'); one line per minute
+        log_throttled(logger, logging.ERROR, ('prp_sec_login_wait', type(ex).__name__),
+                      f"PRP Auth: login_wait failed ({type(ex).__name__}), using the local login counter")
         return None
 
 
@@ -179,6 +217,9 @@ class _LoginWait:
 
 _INSTANCES = weakref.WeakKeyDictionary()      # PoPT core (port_handler) -> (_NonceRegistry, _LoginWait)
 _REG_LOCK  = threading.Lock()
+# B-0318 / SECURITY>PRP-13 (1): a core that cannot be a weak key shares this one state. A new state per
+# connection would never count up: no login brake (the security wait may be down too) and no replay check.
+_FALLBACK_STATE = (_NonceRegistry(), _LoginWait())
 
 
 def _instance_state(prp_root):
@@ -194,7 +235,9 @@ def _instance_state(prp_root):
                 state = _INSTANCES[core] = (_NonceRegistry(), _LoginWait())
             return state
         except TypeError:          # not weak-referenceable / not hashable
-            return _NonceRegistry(), _LoginWait()
+            log_throttled(logger, logging.ERROR, 'prp_auth_state',
+                          f"PRP Auth: core {type(core).__name__} has no own login state, using the shared one")
+            return _FALLBACK_STATE
 
 
 class PRPAuthHandler:
@@ -219,6 +262,7 @@ class PRPAuthHandler:
         self._nonces, self._fails = _instance_state(prp_root)
         self._password_hash = None         # Client-seitig: hash(password)
         self._pending_key   = None         # Client: Signaturschlüssel bis zur Login-Bestätigung
+        self.login_refusal  = ''           # Client: REFLECT_OWN when our own server's challenge came by a foreign way
         # Signierte Admin-Anfragen (Phase 6): Schlüssel aus dem Login, gilt bis Logout/Disco
         self.admin_sig      = AdminSigner()
     @property
@@ -244,6 +288,7 @@ class PRPAuthHandler:
             return False
         # Password-Handling (später aus GUI/DB)
         self._password_hash = hashlib.sha256(str(pwd).encode()).digest()
+        self.login_refusal = ''
 
         # Pending für erfolgreichen Login
         self._state_manager.add_pending(PRP_OPT_LOGIN_RESP, {'login_ok': True})
@@ -331,7 +376,7 @@ class PRPAuthHandler:
         self._nonces.done(self._srv_nonce)                   # a new challenge replaces the open one
         self._srv_nonce = None
         nonce = os.urandom(16)
-        refused = self._nonces.issue(nonce, self._call)
+        refused = self._nonces.issue(nonce, self._call, issuer=self, calls=self._link_calls())
         if refused:
             logger.warning(f"PRP Auth: login request refused: {refused} ({self._prp_root.uid})")
             self._send_login_ack(False)
@@ -347,12 +392,12 @@ class PRPAuthHandler:
             return
 
         if self._nonces.is_ours(nonce):
-            # L1: our own challenge comes back as the other side's challenge - never answer it
-            logger.warning(f"PRP Auth: challenge is one we issued ourselves (reflection), not answered "
-                           f"({self._prp_root.uid})")
-            report_conn(self._sec_conn(), 'prp', 'login_fail', reason='reflected challenge')
-            self._cli_nonce = None
-            return
+            verdict = self._own_challenge(nonce)
+            if verdict != REFLECT_PAIRED:
+                self._refuse_own_challenge(verdict)
+                return
+            logger.info(f"PRP Auth: challenge of our own station on the other end of this link, answered "
+                        f"({self._prp_root.uid})")
         self._cli_nonce = bytes(nonce)
         logger.debug("PRP Auth: Challenge (Nonce) empfangen")
 
@@ -362,6 +407,63 @@ class PRPAuthHandler:
             self._pending_key = derive_key(self._password_hash, self._cli_nonce)
             self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_RESP, tx_flag=True, data=response, prio=True)
             logger.debug("PRP Auth: Login-Response gesendet")
+
+    def _link_calls(self) -> tuple:
+        """ (own call, peer call, digis in path order) of this PRP connection from its L2 addresses only, upper
+        case with SSID; '' when unknown (then never paired). No fallback to to_call_str: over a node it is the
+        call the node reported (SECURITY>PRP-21 SOLL-1). """
+        conn = getattr(self._prp_root, 'connection', None)
+        own = str(getattr(conn, 'my_call_str_add', '') or '').strip().upper()
+        peer = str(getattr(conn, 'to_call_str_add', '') or '').strip().upper()
+        digis = tuple(str(c).strip().upper() for c in (getattr(conn, 'via_calls', None) or ()))
+        return own, peer, digis
+
+    def _own_challenge(self, nonce: bytes) -> str:
+        """ Client: a challenge this instance issued -> REFLECT_PAIRED (answer), REFLECT_OWN or REFLECT_FOREIGN.
+        B-0318: any error is a reflection. """
+        try:
+            own, peer, digis = self._link_calls()
+            found = self._nonces.issuer_of(nonce)                                # (b) still open
+            if found is None:
+                return REFLECT_FOREIGN
+            server, (s_own, s_peer, s_digis) = found
+            if (self._password_hash is not None                                  # (a) our login is pending
+                    and server is not None and server is not self               # (c) another connection ...
+                    and getattr(server, '_prp_root', None) is not self._prp_root
+                    and own and peer and s_own == peer and s_peer == own        # (d) ... crosswise ours
+                    and tuple(reversed(s_digis)) == digis                       #     same digi path
+                    and getattr(server, '_srv_nonce', None) == bytes(nonce)):   # (e) still held there
+                return REFLECT_PAIRED
+            if own and s_peer and _base_call(s_peer) == _base_call(own):
+                return REFLECT_OWN
+            return REFLECT_FOREIGN
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, 'prp_auth_own_challenge',
+                          f"PRP Auth: own challenge not checkable ({type(ex).__name__}), refused as reflection")
+            return REFLECT_FOREIGN
+
+    def _refuse_own_challenge(self, verdict: str):
+        self._cli_nonce = None
+        if verdict == REFLECT_OWN:
+            # our own login over a foreign way (node): not provable, refused - no login_fail, no login wait,
+            # but a notice: someone forging our call shows up there too
+            self.login_refusal = REFLECT_OWN
+            log_throttled(logger, logging.WARNING, 'prp_auth_reflect_own',
+                          f"PRP Auth: login to an own station over a foreign way not possible, connect directly "
+                          f"({self._prp_root.uid})")
+            try:
+                own, peer, _digis = self._link_calls()
+                get_security().notice('prp', 'prp_reflect_own', severity='info', ref=f'call:{_base_call(own)}',
+                                      text=f'PRP login of own station {own} to {peer} came back over a foreign '
+                                           f'way and was refused (reflection check)')
+            except Exception as ex:
+                log_throttled(logger, logging.WARNING, 'prp_auth_reflect_notice',
+                              f"PRP Auth: security notice failed ({type(ex).__name__})")
+            return
+        # L1: our own challenge comes back as the other side's challenge - never answer it
+        logger.warning(f"PRP Auth: challenge is one we issued ourselves (reflection), not answered "
+                       f"({self._prp_root.uid})")
+        report_conn(self._sec_conn(), 'prp', 'login_fail', reason='reflected challenge')
 
     def _sec_conn(self):
         """ AX.25 connection of this PRP session (security report: call, port, AXIP address) """
@@ -453,6 +555,16 @@ class PRPAuthHandler:
         self.admin_sig.set_rx_key(None)
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGOUT, tx_flag=False, data=b'', prio=True)
         logger.info(f"PRP Auth: logout confirmed ({self._prp_root.uid})")
+        # R34: subscriptions that needed the login (remote monitor, log stream, CLI-ESC) end with it
+        try:
+            self._state_manager.drop_unallowed()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'prp_logout_drop',
+                          f"PRP Auth: ending subscriptions after logout failed, all switched off: {ex!r}")
+            own = getattr(self._state_manager, 'own', None)
+            for key in ('gui_rem_mon', 'cli_rem_mon', 'cli_esc', 'log_stream'):
+                if isinstance(own, dict) and key in own:
+                    own[key] = False
 
     def _finalize_logout(self):
         """Client: Logout abgeschlossen"""

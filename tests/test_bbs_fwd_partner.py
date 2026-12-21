@@ -51,6 +51,16 @@ class TestPartnerRules(unittest.TestCase):
         self.assertFalse(fp.is_partner_conn(CFGS, conn('MD6BOX', port_id=3, typ='AXIP', ip='198.51.100.9')))
         self.assertIn('port', fp.why_not_partner(CFGS['MD7BOX'], conn('MD7BOX-8', port_id=2)))
 
+    def test_failing_local_link_check_is_no_partner(self):
+        """ B-0318: is_local_link raises -> taken as local link (no partner), one log line. """
+        c = conn('MD7BOX-8')
+        def broken():
+            raise RuntimeError('wire gone')
+        c.is_local_link = broken
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(fp.conn_way(c), fp.WAY_LOCAL)
+            self.assertNotEqual(fp.why_not_partner(CFGS['MD7BOX'], c), '')
+
     def test_l4_without_circuit_and_axip_rules(self):
         self.assertFalse(fp.is_partner_conn(CFGS, NetRomL4Session('MD7BOX-8', port_id=1)))
         self.assertEqual(fp.conn_way(NetRomL4Session('MD7BOX-8')), fp.WAY_L4)

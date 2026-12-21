@@ -1,0 +1,8 @@
+# BPQ32 4.09 in the test network (DEV-TestBBS, BPQ409B_TESTNETZ.md section 3), shortened.
+# Lines as the remote station sends them; >>> marks what PoPT sends.
+>>> V
+BPQ4:MD4BPQ} Network System V4.09a for Win32 (250)
+>>> PASSWORD
+BPQ4:MD4BPQ} 08 31 08 36 27
+>>> PASSWORD <5 characters>
+BPQ4:MD4BPQ} Ok

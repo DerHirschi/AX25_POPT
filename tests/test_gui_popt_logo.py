@@ -76,6 +76,18 @@ class TestWindowIcon(_Root):
         photo.assert_called_once_with(False, 'icon')
 
 
+class TestNoFullLogoPerWindow(unittest.TestCase):
+    """PRIO 28: DEV-GUI windows take the window icon from the cache (set_popt_icon), never decode popt.png
+    (1024 px, 2.4 MB) at every open. The routing window did."""
+
+    def test_routing_window(self):
+        import inspect
+        from gui.routing import routing_window
+        src = inspect.getsource(routing_window)
+        self.assertNotIn("PhotoImage(file='popt.png')", src)
+        self.assertIn('set_popt_icon(self._window)', src)
+
+
 class TestStartSplashLogo(_Root):
     def labels_with_image(self, win):
         out, todo = [], [win]

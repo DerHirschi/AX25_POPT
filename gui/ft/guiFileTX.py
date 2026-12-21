@@ -5,15 +5,18 @@ The connection is taken when the window opens (PRIO 28: a channel switch later m
 Several files, protocol 'automatic' (DIDADIT if the station announced it, else AutoBIN) or a fixed one,
 send pause, rough duration from the baud rate of the port. OK puts one FileTransport per file into the queue
 of that connection, each file once; the files are read in a worker thread (load_async), never in the Tk thread.
+'Pack as ZIP' (F5.5, off when the window opens): all files as one archive (ax25_ft/ft_zip), one FileTransport.
 """
 import os
 import tkinter as tk
 from tkinter import filedialog as fd
 from tkinter import ttk
 
+from ax25.ax25_ft import ft_zip
 from ax25.ax25_ft.ax25FileTransfer import FileTransport
 from cfg.constant import FT_MODES
 from gui.ft import ft_view
+from gui.ft.ft_rowtip import RowTip
 from gui.ft.ft_tkfont import text_width
 from gui.guiToplevelBase import PoPTToplevel
 from gui.settings.port_settings.common import show_state
@@ -79,6 +82,8 @@ class FileSend(PoPTToplevel):
                                                    90),
                           stretch=False, anchor='e')
         self._tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        # only the file name in the list, the whole path as the row's tooltip (GUI>FILETRANSFER-2 KANN-3)
+        self._row_tip = RowTip(self._tree, self.path_of)
 
         proto = ttk.LabelFrame(main, text=self._getTabStr('ft_send_proto'), padding=(8, 6))
         proto.pack(fill=tk.X, pady=(8, 0))
@@ -99,6 +104,9 @@ class FileSend(PoPTToplevel):
         ttk.Spinbox(opts, from_=0, to=360, increment=5, width=4, textvariable=self.wait_tx_var,
                     command=self._change_settings).pack(side=tk.LEFT, padx=(6, 2))
         ttk.Label(opts, text='s').pack(side=tk.LEFT)
+        self.zip_var = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(opts, text=self._getTabStr('ft_send_zip'), variable=self.zip_var,
+                        command=self._change_settings).pack(side=tk.LEFT, padx=(20, 0))
         self._estimate = ttk.Label(main)
         self._estimate.pack(anchor='w', pady=(6, 0))
 
@@ -133,8 +141,13 @@ class FileSend(PoPTToplevel):
         if size is None:
             show_state(self._msg, 'down', self._getTabStr('ft_send_unreadable').format(os.path.basename(path)))
             return
-        iid = self._tree.insert('', tk.END, values=(path, ft_view.fmt_size(size, self._getTabStr)))
+        iid = self._tree.insert('', tk.END, values=(os.path.basename(path) or path,
+                                                    ft_view.fmt_size(size, self._getTabStr)))
         self._files[iid] = (path, size)
+
+    def path_of(self, iid) -> str:
+        """ whole path of a row in the list ('' if there is none) """
+        return self._files.get(iid, ('', None))[0]
 
     def _remove_files(self):
         for iid in self._tree.selection():
@@ -161,18 +174,43 @@ class FileSend(PoPTToplevel):
             else self._getTabStr('ft_send_estimate_none')
         if self._files and self.chosen_protocol() == 'Text':
             text += '\n' + self._getTabStr('ft_send_text_warn')
+        if self._files and self._zip_wanted():
+            text += '\n' + self._getTabStr('ft_send_zip_as').format(ft_zip.zip_name(self._paths()))
         self._estimate.configure(text=text if self._files else '')
         self._ok_btn.configure(state='normal' if self._files and usable(self.conn) else 'disabled')
+
+    def _zip_wanted(self) -> bool:
+        var = getattr(self, 'zip_var', None)
+        try:
+            return bool(var.get()) if var is not None else False
+        except tk.TclError:
+            return False
+
+    def _paths(self) -> list:
+        return [path for path, _size in self._files.values()]
 
     # ---------------------------------------------------------------- OK / cancel
     def _new_file_obj(self, path: str):
         return FileTransport(filename=path, protocol=self.chosen_protocol(), connection=self.conn,
                              tx_wait=self._get_wait(), direction='TX', load_async=True)
 
+    def _new_zip_obj(self, paths: list):
+        """ one FileTransport for all files, packed in its load worker """
+        return FileTransport(filename=ft_zip.zip_name(paths), protocol=self.chosen_protocol(), connection=self.conn,
+                             tx_wait=self._get_wait(), direction='TX', zip_paths=paths)
+
     def _ok_btn_cmd(self):
         objs = []
-        for path, _size in self._files.values():
-            ft = self._new_file_obj(path)
+        paths = FileSend._paths(self)
+        if FileSend._zip_wanted(self):
+            error = ft_zip.check(paths)         # a stat per file, no read
+            if error:
+                show_state(self._msg, 'down', self._getTabStr('ft_send_zip_error').format(error))
+                return
+            groups = [self._new_zip_obj(paths)]
+        else:
+            groups = [self._new_file_obj(path) for path in paths]
+        for ft in groups:
             if not ft.e:
                 ft.ft_init()
             objs.append(ft)

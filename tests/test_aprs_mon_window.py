@@ -261,6 +261,94 @@ class TestAprsMonitorWindow(unittest.TestCase):
         self.mon.tasker()
         self.assertIn('MD6ANA', tab.text.get('1.0', 'end'))
 
+    def test_telemetry_tab(self):
+        # PRIO 37 T2: list of telemetry stations, curves of the chosen one, bits, detail rows; receive only
+        import aprslib
+        from ax25aprs.aprs_telemetry import TelemetryStore, parse_report
+        store = TelemetryStore(limits=(50, 10))
+        now = T0.timestamp()
+        for n, volt in enumerate((1200, 1210, 1190)):
+            store.add_report('MD1TEL', parse_report(f'T#{n:03},{volt},20,,,,10'), '1', 'RF', rx_time=now - 60 * (3 - n))
+        store.add_report('MD2RAW', parse_report('T#1,5'), 'I-NET', 'IS', rx_time=now)
+        for info in (':MD1TEL   :PARM.Akku,Temp,,,,Netz,Tuer', ':MD1TEL   :UNIT.V,C,,,,an,zu',
+                     ':MD1TEL   :EQNS.0,0.01,0,0,1,0', ':MD1TEL   :BITS.11111111,Relais Nord'):
+            store.add_definition('MD1TEL', aprslib.parse(f'MD1TEL>APRS:{info}'))
+        self.ais.telemetry = store
+        tab = self.mon._telem_tab
+        self.mon._1_sec_task_timer = 0.0
+        self.mon.tasker()
+        self.assertEqual(tab.content()['rows'], [])                       # not visible: not read
+        self.mon._right_tabs.select(tab)
+        self.mon._1_sec_task_timer = 0.0
+        self.mon.tasker()
+        self.root.update()
+        self.assertEqual(sorted(tab.content()['rows']), ['MD1TEL', 'MD2RAW'])
+        self.assertEqual(tab.table.tree.set('MD1TEL', 'title'), 'Relais Nord')
+        self.assertEqual(tab.table.tree.set('MD2RAW', 'src'), 'IS')
+        tab.select('MD1TEL')
+        shown = tab.content()
+        self.assertEqual(shown['panels'], ['Akku V', 'Temp C'])
+        self.assertIn('Akku 11.9 V', shown['info'])
+        self.assertEqual(shown['bits'], ['● Netz', '○ Tuer'])
+        self.assertEqual(shown['channels'][:3], ['Akku V', 'Temp C', 'A3'])
+        drawn = tab.draw_count
+        tab.redraw()
+        self.assertEqual(tab.draw_count, drawn)                           # nothing changed: no redraw
+        tab.chan_vars[1].set(False)
+        tab.redraw()
+        self.assertEqual(tab.content()['panels'], ['Akku V'])
+        tab.period_var.set('all')
+        tab.redraw()
+        tab.filter_call()
+        self.assertEqual(self.mon._filter_bar.calls_var.get(), 'MD1TEL')
+        tab.select('MD2RAW')
+        self.assertEqual(tab.content()['panels'], ['A1'])                 # no definition: raw value, A1
+        # detail tab: a T# packet converted with the definition of its station
+        self.mon._detail.show({'from': 'MD1TEL', 'to': 'APRS', 'port_id': '1', 'format': 'telemetry',
+                               'telemetry_raw': 'T#004,1234,21,,,,01', 'path': [],
+                               'raw': 'MD1TEL>APRS:T#004,1234,21,,,,01', 'rx_time': T0})
+        text = self.mon._detail.content()
+        self.assertIn('Relais Nord', text)
+        self.assertIn('12.34 V   (', text)                                # converted, raw value behind
+        self.assertIn('○ Netz  ● Tuer', text)
+
+    def test_telemetry_tab_menu_actions(self):
+        # T2 rest: copy last report, station in a window of its own, show on the map (display only)
+        from unittest import mock
+        from ax25aprs.aprs_telemetry import TelemetryStore, parse_report
+        store = TelemetryStore(limits=(50, 10))
+        store.add_report('MD1TEL', parse_report('T#007,1200,20,,,,10'), '1', 'RF', rx_time=T0.timestamp())
+        self.ais.telemetry = store
+        tab = self.mon._telem_tab
+        self.mon._right_tabs.select(tab)
+        tab.refresh()
+        tab.select('MD1TEL')
+        self.assertEqual(tab.raw_text(), 'T#007,1200,20,,,,10')
+        tab.copy_raw()
+        self.assertEqual(self.root.clipboard_get(), 'T#007,1200,20,,,,10')
+        win = tab.open_window()
+        self.root.update()
+        self.assertEqual(win.frame.station, 'MD1TEL')
+        self.assertEqual(win.frame.content()['rows'], ['MD1TEL'])
+        store.add_report('MD5NEW', parse_report('T#1,5'), '1', 'RF', rx_time=T0.timestamp() + 1)
+        win._tick()                                                       # refreshes itself while open
+        self.assertEqual(sorted(win.frame.content()['rows']), ['MD1TEL', 'MD5NEW'])
+        win.destroy()
+        self.assertIsNone(win._after)
+        # map: position from the user DB; unknown position -> map tab stays where it is
+        db = mock.Mock()
+        db.get_location.return_value = (0, 0, '')
+        with mock.patch.object(self.mon, '_get_userDB', return_value=db):
+            self.assertFalse(self.mon._show_call_on_map('MD1TEL'))
+            self.assertEqual(self.mon._right_tabs.select(), str(tab))
+            db.get_location.return_value = (51.5, 7.5, 'JO31SM')
+            with mock.patch.object(self.mon._map_widget, 'set_path'), \
+                    mock.patch.object(self.mon._map_widget, 'set_marker'), \
+                    mock.patch.object(self.mon._map_widget, 'fit_bounding_box') as fit:
+                tab.show_on_map()
+            self.assertEqual(self.mon._right_tabs.select(), str(self.mon._map_tab_f))
+            self.assertTrue(fit.called)
+
     def test_bad_regex_named_and_ignored(self):
         bar = self.mon._filter_bar
         bar.text_var.set('(a+)+')

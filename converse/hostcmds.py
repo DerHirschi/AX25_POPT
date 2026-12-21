@@ -30,6 +30,7 @@ HOST_LIMITS = {
     'trace':            False,  # protocol trace to channel TRACE_CHANNEL (TNN cvs_pc)
 }
 TRACE_CHANNEL = 32767
+TRACE_OUT_MAX = 2000    # trace lines waiting for the next delivery (window subscribers)
 PING_FIRST    = 60      # s after the handshake
 PING_NOREPLY  = 7300    # s without PONG: rtt reset, destinations unreachable
 
@@ -158,6 +159,10 @@ class ConverseHost:
         return [l for l in self._links.values() if l.state == ST_HOST and l is not exclude]
 
     def _lsend(self, link, line: str):
+        if self._local_actor:
+            # a local_only user (web, PRIO 42) is invisible in the host network
+            self.stats['local_only'] = self.stats.get('local_only', 0) + 1
+            return
         self._out.append((link, line))
         link.lines_tx += 1
         self._trace('TX', link, line)
@@ -168,6 +173,8 @@ class ConverseHost:
 
     def _link_drop(self, link, reason: str):
         """ Engine-side disconnect (loop, timeout, reorg, queue) """
+        if reason == 'loop detect':
+            self.stats['loops'] = self.stats.get('loops', 0) + 1
         self._link_gone(link, reason)
         if link.closer is not None:
             self._closing.append((link.closer, reason))
@@ -191,17 +198,35 @@ class ConverseHost:
                 del self._remote[key]
         logger.info(f"Converse: host link {link.name or link.link_id} closed ({reason})")
 
+    def trace_subscribe(self, callback):
+        """ Converse window: callback(time, direction, link name, line) for every host line while
+        subscribed, independent of the 'trace' switch (coordinator decision CONVERSE>KOORDINATION-56) """
+        with self._lock:
+            if callback not in self._trace_subs:
+                self._trace_subs.append(callback)
+
+    def trace_unsubscribe(self, callback):
+        with self._lock:
+            if callback in self._trace_subs:
+                self._trace_subs.remove(callback)
+            if not self._trace_subs:
+                self._trace_out = []
+
     def _trace(self, direction: str, link, line: str):
-        """ TNN protocol trace on channel 32767 (user decision N27: allowed, off by default) """
-        if not self.limits.get('trace'):
-            return
-        readers = [u for u in self._users.values() if TRACE_CHANNEL in u.channels]
-        if not readers:
+        """ TNN protocol trace on channel 32767 (user decision N27: allowed, off by default),
+        and to the subscribers of the converse window (delivered by _flush, outside the lock) """
+        readers = [u for u in self._users.values() if TRACE_CHANNEL in u.channels] \
+            if self.limits.get('trace') else []
+        if not readers and not self._trace_subs:
             return
         shown = hp.clean(line.replace(hp.PREFIX, '/..').rstrip('\r\n'), 300)
-        out = f"{self._ts()}{direction} {link.name or link.link_id}: {shown}\r"
-        for u in readers:
-            self._emit(u, out)
+        name = link.name or str(link.link_id)
+        if self._trace_subs and len(self._trace_out) < TRACE_OUT_MAX:
+            self._trace_out.append((self._clock(), direction, name, shown))
+        if readers:
+            out = f"{self._ts()}{direction} {name}: {shown}\r"
+            for u in readers:
+                self._emit(u, out)
 
     def _is_looped(self, link, host: str) -> bool:
         """ TNN is_looped(): our own name, or known over another link """
@@ -377,6 +402,8 @@ class ConverseHost:
                 d.last_sent = d.rtt
         self._dest_update(link, link.host, 1, link.rev)
         for u in self._users.values():
+            if u.local_only:
+                continue                # web user: stays on this host (PRIO 42)
             for number, op in u.channels.items():
                 self._lsend(link, hp.fmt('user', u.name, self.hostname, int(u.login_time), -1, number, u.pers))
                 if op:

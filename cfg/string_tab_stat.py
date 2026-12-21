@@ -140,15 +140,65 @@ _PORT_KPI = {
     'stat_k_connects_in': ('Connects ein', 'Connects in', 'Connects in'),
     'stat_k_connects_out': ('Connects aus', 'Connects out', 'Connects uit'),
     'stat_k_stations_heard': ('Stationen gehört', 'Stations heard', 'Stations gehoord'),
+    'stat_t_port_kinds': ('Funk- und IP-Ports', 'Radio and IP ports', 'Radio- en IP-poorten'),
+    'stat_c_port_kind': ('Art', 'Kind', 'Soort'),
+    'stat_c_ports_n': ('Ports', 'Ports', 'Poorten'),
+    'stat_kind_radio': ('Funk', 'Radio', 'Radio'),
+    'stat_kind_ip': ('IP/virtuell', 'IP/virtual', 'IP/virtueel'),
 }
 _S5.update(_PORT_KPI)
 for _key, (_de, _en, _nl) in _S5.items():
     _DE_EN[_key] = (_de, _en)
     _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)
 
+# MCast: the other eight languages (FR, CZ, PL, PT, IT, RU, UA, ESP), DEV-Multicast (PRIO 7, M4 texts)
+_MCAST_TR = {
+    'stat_area_mcast': ('Serveur MCast', 'Server MCast', 'Serwer MCast', 'Servidor MCast', 'Server MCast',
+                        'Сервер MCast', 'Сервер MCast', 'Servidor MCast'),
+    'stat_mcast_no_server': ('pas de serveur MCast', 'žádný server MCast', 'brak serwera MCast',
+                             'sem servidor MCast', 'nessun server MCast', 'нет сервера MCast',
+                             'немає сервера MCast', 'sin servidor MCast'),
+    'stat_mcast_inactive': ('Serveur MCast inactif (aucune station avec le type CLI MCAST)',
+                            'Server MCast neaktivní (žádná stanice s typem CLI MCAST)',
+                            'Serwer MCast nieaktywny (brak stacji z typem CLI MCAST)',
+                            'Servidor MCast inativo (nenhuma estação com tipo CLI MCAST)',
+                            'Server MCast inattivo (nessuna stazione con tipo CLI MCAST)',
+                            'Сервер MCast неактивен (нет станции с типом CLI MCAST)',
+                            'Сервер MCast неактивний (немає станції з типом CLI MCAST)',
+                            'Servidor MCast inactivo (ninguna estación con tipo CLI MCAST)'),
+    'stat_v_mcast_overview': ("Vue d'ensemble", 'Přehled', 'Przegląd', 'Visão geral', 'Panoramica', 'Обзор',
+                              'Огляд', 'Resumen'),
+    'stat_t_mcast_channels': ('Canaux', 'Kanály', 'Kanały', 'Canais', 'Canali', 'Каналы', 'Канали', 'Canales'),
+    'stat_c_mcast_ch': ('Canal', 'Kanál', 'Kanał', 'Canal', 'Canale', 'Канал', 'Канал', 'Canal'),
+    'stat_c_mcast_name': ('Nom', 'Název', 'Nazwa', 'Nome', 'Nome', 'Название', 'Назва', 'Nombre'),
+    'stat_c_mcast_active': ('Actif', 'Aktivní', 'Aktywny', 'Ativo', 'Attivo', 'Активно', 'Активно', 'Activo'),
+    'stat_c_mcast_private': ('Privé', 'Soukromý', 'Prywatny', 'Privado', 'Privato', 'Приватный', 'Приватний',
+                             'Privado'),
+    'stat_c_mcast_rx_feed': ('Station propre/écho RX', 'Vlastní stanice/RX echo', 'Własna stacja/echo RX',
+                             'Estação própria/eco RX', 'Stazione propria/eco RX', 'Своя станция/RX-эхо',
+                             'Власна станція/RX-ехо', 'Estación propia/eco RX'),
+    'stat_c_mcast_call': ('Indicatif', 'Značka', 'Znak', 'Indicativo', 'Nominativo', 'Позывной', 'Позивний',
+                          'Indicativo'),
+    'stat_c_mcast_idle': ('Entendu il y a', 'Naposledy slyšen před', 'Ostatnio słyszany', 'Ouvido há',
+                          'Ultimo ascolto', 'Последний раз слышен', 'Востаннє чути', 'Oído hace'),
+    'stat_c_mcast_fixed': ('Adresse fixe', 'Pevná adresa', 'Stały adres', 'Endereço fixo', 'Indirizzo fisso',
+                           'Фиксированный адрес', 'Фіксована адреса', 'Dirección fija'),
+    'stat_c_mcast_host': ('Hôte (masqué)', 'Host (maskovaný)', 'Host (zamaskowany)', 'Host (mascarado)',
+                          'Host (mascherato)', 'Хост (скрыт)', 'Хост (приховано)', 'Host (enmascarado)'),
+    'stat_k_mcast_members_active': ('Membres actifs', 'Aktivní členové', 'Aktywni członkowie', 'Membros ativos',
+                                    'Membri attivi', 'Активные участники', 'Активні учасники',
+                                    'Miembros activos'),
+    'stat_k_mcast_learned': ('Stations apprises', 'Naučené stanice', 'Poznane stacje', 'Estações aprendidas',
+                             'Stazioni apprese', 'Запомненные станции', "Запам'ятовані станції",
+                             'Estaciones aprendidas'),
+}
+_MCAST_MEMBERS = ('Membres', 'Členové', 'Członkowie', 'Membros', 'Membri', 'Участники', 'Учасники', 'Miembros')
+for _key in ('stat_v_mcast_members', 'stat_t_mcast_members', 'stat_c_mcast_members', 'stat_k_mcast_members'):
+    _MCAST_TR[_key] = _MCAST_MEMBERS
+
 for _key, (_de, _en, _nl) in _MCAST.items():
     _DE_EN[_key] = (_de, _en)
-    _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)
+    _TR_STAT.setdefault(_key, (_nl,) + _MCAST_TR.get(_key, (_en,) * 8))
 
 
 # DEV-NetRom: statistics provider 'routing' (core/routing/stat_provider.py, link round trip graph)
@@ -448,6 +498,182 @@ for _i, _label in enumerate(('< 0,1 s', '< 0,2 s', '< 0,5 s', '< 1 s', '< 2 s', 
 for _key, (_de, _en, _nl) in _ROUTING.items():
     _DE_EN[_key] = (_de, _en)
     _TR_STAT.setdefault(_key, (_nl,) + (_en,) * 8)
+
+# APRS traffic area (core/statistics/aprs_provider.py): all eleven languages
+# DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_APRS_TRAFFIC = {
+    'stat_area_aprs_traffic': ('APRS', 'APRS', 'APRS', 'APRS', 'APRS', 'APRS', 'APRS', 'APRS', 'APRS', 'APRS',
+                               'APRS'),
+    'stat_aprs_no_station': ('keine APRS-Station', 'no APRS station', 'geen APRS-station', 'pas de station APRS',
+                             'žádná stanice APRS', 'brak stacji APRS', 'sem estação APRS', 'nessuna stazione APRS',
+                             'нет станции APRS', 'немає станції APRS', 'sin estación APRS'),
+    'stat_v_aprs_packets': ('Pakete', 'Packets', 'Pakketten', 'Paquets', 'Pakety', 'Pakiety', 'Pacotes',
+                            'Pacchetti', 'Пакеты', 'Пакети', 'Paquetes'),
+    'stat_v_aprs_gateway': ('I-Gate und Digi', 'IGate and digi', 'I-Gate en digi', 'I-Gate et digi',
+                            'I-Gate a digi', 'I-Gate i digi', 'I-Gate e digi', 'I-Gate e digi', 'I-Gate и диги',
+                            'I-Gate і дігі', 'I-Gate y digi'),
+    'stat_v_aprs_stations': ('Stationen', 'Stations', 'Stations', 'Stations', 'Stanice', 'Stacje', 'Estações',
+                             'Stazioni', 'Станции', 'Станції', 'Estaciones'),
+    'stat_m_aprs_rx_rf': ('Empfangen Funk', 'Received RF', 'Ontvangen radio', 'Reçus radio', 'Přijato rádio',
+                          'Odebrane radio', 'Recebidos rádio', 'Ricevuti radio', 'Принято радио',
+                          'Прийнято радіо', 'Recibidos radio'),
+    'stat_m_aprs_rx_is': ('Empfangen APRS-IS', 'Received APRS-IS', 'Ontvangen APRS-IS', 'Reçus APRS-IS',
+                          'Přijato APRS-IS', 'Odebrane APRS-IS', 'Recebidos APRS-IS', 'Ricevuti APRS-IS',
+                          'Принято APRS-IS', 'Прийнято APRS-IS', 'Recibidos APRS-IS'),
+    'stat_m_aprs_msg': ('Nachrichten', 'Messages', 'Berichten', 'Messages', 'Zprávy', 'Wiadomości', 'Mensagens',
+                        'Messaggi', 'Сообщения', 'Повідомлення', 'Mensajes'),
+    'stat_m_aprs_igate_rf_is': ('I-Gate Funk → IS', 'IGate RF → IS', 'I-Gate radio → IS', 'I-Gate radio → IS',
+                                'I-Gate rádio → IS', 'I-Gate radio → IS', 'I-Gate rádio → IS',
+                                'I-Gate radio → IS', 'I-Gate радио → IS', 'I-Gate радіо → IS',
+                                'I-Gate radio → IS'),
+    'stat_m_aprs_igate_is_rf': ('I-Gate IS → Funk', 'IGate IS → RF', 'I-Gate IS → radio', 'I-Gate IS → radio',
+                                'I-Gate IS → rádio', 'I-Gate IS → radio', 'I-Gate IS → rádio',
+                                'I-Gate IS → radio', 'I-Gate IS → радио', 'I-Gate IS → радіо',
+                                'I-Gate IS → radio'),
+    'stat_m_aprs_digi': ('Digi wiederholt', 'Digipeated', 'Digi herhaald', 'Digi répétés', 'Digi opakováno',
+                         'Digi powtórzone', 'Digi repetidos', 'Digi ripetuti', 'Диги повторено',
+                         'Дігі повторено', 'Digi repetidos'),
+    'stat_m_aprs_dupes': ('Duplikate', 'Duplicates', 'Duplicaten', 'Doublons', 'Duplikáty', 'Duplikaty',
+                          'Duplicados', 'Duplicati', 'Дубликаты', 'Дублікати', 'Duplicados'),
+    'stat_m_aprs_stations': ('Stationen auf Funk', 'Stations on RF', 'Stations op radio', 'Stations radio',
+                             'Stanice na rádiu', 'Stacje radiowe', 'Estações no rádio', 'Stazioni radio',
+                             'Станции в эфире', 'Станції в ефірі', 'Estaciones en radio'),
+    'stat_k_aprs_rx': ('APRS-Pakete', 'APRS packets', 'APRS-pakketten', 'Paquets APRS', 'Pakety APRS',
+                       'Pakiety APRS', 'Pacotes APRS', 'Pacchetti APRS', 'Пакеты APRS', 'Пакети APRS',
+                       'Paquetes APRS'),
+    'stat_k_aprs_stations': ('APRS-Stationen auf Funk', 'APRS stations on RF', 'APRS-stations op radio',
+                             'Stations APRS radio', 'Stanice APRS na rádiu', 'Stacje APRS radiowe',
+                             'Estações APRS no rádio', 'Stazioni APRS radio', 'Станции APRS в эфире',
+                             'Станції APRS в ефірі', 'Estaciones APRS en radio'),
+    'stat_t_aprs_types': ('Pakettypen', 'Packet types', 'Pakkettypen', 'Types de paquets', 'Typy paketů',
+                          'Typy pakietów', 'Tipos de pacote', 'Tipi di pacchetto', 'Типы пакетов',
+                          'Типи пакетів', 'Tipos de paquete'),
+    'stat_t_aprs_decisions': ('Entscheidungen I-Gate und Digi', 'IGate and digi decisions',
+                              'Beslissingen I-Gate en digi', 'Décisions I-Gate et digi', 'Rozhodnutí I-Gate a digi',
+                              'Decyzje I-Gate i digi', 'Decisões I-Gate e digi', 'Decisioni I-Gate e digi',
+                              'Решения I-Gate и диги', 'Рішення I-Gate і дігі', 'Decisiones I-Gate y digi'),
+    'stat_t_aprs_stations': ('Aktivste Stationen (Funk)', 'Busiest stations (RF)', 'Drukste stations (radio)',
+                             'Stations les plus actives (radio)', 'Nejaktivnější stanice (rádio)',
+                             'Najaktywniejsze stacje (radio)', 'Estações mais ativas (rádio)',
+                             'Stazioni più attive (radio)', 'Самые активные станции (радио)',
+                             'Найактивніші станції (радіо)', 'Estaciones más activas (radio)'),
+    'stat_t_aprs_digis': ('Genutzte Digis (Funk)', 'Digis used (RF)', 'Gebruikte digi\'s (radio)',
+                          'Digis utilisés (radio)', 'Použité digi (rádio)', 'Używane digi (radio)',
+                          'Digis usados (rádio)', 'Digi usati (radio)', 'Используемые диги (радио)',
+                          'Використані дігі (радіо)', 'Digis usados (radio)'),
+    'stat_c_aprs_t_call': ('Rufzeichen', 'Call', 'Roepnaam', 'Indicatif', 'Volací znak', 'Znak wywoławczy',
+                           'Indicativo', 'Nominativo', 'Позывной', 'Позивний', 'Indicativo'),
+    'stat_c_aprs_type': ('Typ', 'Type', 'Type', 'Type', 'Typ', 'Typ', 'Tipo', 'Tipo', 'Тип', 'Тип', 'Tipo'),
+    'stat_c_aprs_part': ('Teil', 'Part', 'Onderdeel', 'Partie', 'Část', 'Część', 'Parte', 'Parte', 'Часть',
+                         'Частина', 'Parte'),
+    'stat_c_aprs_decision': ('Entscheidung', 'Decision', 'Beslissing', 'Décision', 'Rozhodnutí', 'Decyzja',
+                             'Decisão', 'Decisione', 'Решение', 'Рішення', 'Decisión'),
+    'stat_c_aprs_packets': ('Pakete', 'Packets', 'Pakketten', 'Paquets', 'Pakety', 'Pakiety', 'Pacotes',
+                            'Pacchetti', 'Пакеты', 'Пакети', 'Paquetes'),
+    'stat_aprs_part_igate': ('I-Gate', 'IGate', 'I-Gate', 'I-Gate', 'I-Gate', 'I-Gate', 'I-Gate', 'I-Gate',
+                             'I-Gate', 'I-Gate', 'I-Gate'),
+    'stat_aprs_part_digi': ('Digi', 'Digi', 'Digi', 'Digi', 'Digi', 'Digi', 'Digi', 'Digi', 'Диги', 'Дігі',
+                            'Digi'),
+}
+for _key, _texts in _APRS_TRAFFIC.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
+
+# PRIO 71 A1: audit area "events" (core/statistics/audit.py): DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_AUDIT = {
+    'stat_area_audit': ('Ereignisse', 'Events', 'Gebeurtenissen', 'Événements', 'Události', 'Zdarzenia',
+                        'Eventos', 'Eventi', 'События', 'Події', 'Eventos'),
+    'stat_audit_severity': ('Schwere:', 'Severity:', 'Ernst:', 'Gravité :', 'Závažnost:', 'Waga:',
+                            'Gravidade:', 'Gravità:', 'Важность:', 'Важливість:', 'Gravedad:'),
+    'stat_audit_sev_alarm': ('Alarm', 'Alarm', 'Alarm', 'Alarme', 'Poplach', 'Alarm', 'Alarme', 'Allarme',
+                             'Тревога', 'Тривога', 'Alarma'),
+    'stat_audit_sev_warn': ('Warnung', 'Warning', 'Waarschuwing', 'Avertissement', 'Varování', 'Ostrzeżenie',
+                            'Aviso', 'Avviso', 'Предупреждение', 'Попередження', 'Aviso'),
+    'stat_audit_sev_info': ('Info', 'Info', 'Info', 'Info', 'Info', 'Info', 'Info', 'Info', 'Инфо', 'Інфо',
+                            'Info'),
+    'stat_audit_areas': ('Bereiche ▾', 'Areas ▾', 'Gebieden ▾', 'Domaines ▾', 'Oblasti ▾', 'Obszary ▾',
+                         'Áreas ▾', 'Aree ▾', 'Области ▾', 'Області ▾', 'Áreas ▾'),
+    'stat_audit_all_areas': ('Alle Bereiche', 'All areas', 'Alle gebieden', 'Tous les domaines',
+                             'Všechny oblasti', 'Wszystkie obszary', 'Todas as áreas', 'Tutte le aree',
+                             'Все области', 'Усі області', 'Todas las áreas'),
+    'stat_audit_search': ('Suche:', 'Search:', 'Zoeken:', 'Recherche :', 'Hledat:', 'Szukaj:', 'Procurar:',
+                          'Cerca:', 'Поиск:', 'Пошук:', 'Buscar:'),
+    'stat_audit_chart': ('Ereignisse nach Schwere', 'Events by severity', 'Gebeurtenissen naar ernst',
+                         'Événements par gravité', 'Události podle závažnosti', 'Zdarzenia według wagi',
+                         'Eventos por gravidade', 'Eventi per gravità', 'События по важности',
+                         'Події за важливістю', 'Eventos por gravedad'),
+    'stat_audit_c_severity': ('Schwere', 'Severity', 'Ernst', 'Gravité', 'Závažnost', 'Waga', 'Gravidade',
+                              'Gravità', 'Важность', 'Важливість', 'Gravedad'),
+    'stat_audit_c_entity': ('Betrifft', 'Concerns', 'Betreft', 'Concerne', 'Týká se', 'Dotyczy', 'Refere-se',
+                            'Riguarda', 'Касается', 'Стосується', 'Afecta'),
+    'stat_audit_more': ('{} weitere ausgeblendet - Filter enger stellen',
+                        '{} more hidden - narrow the filter',
+                        '{} meer verborgen - filter verfijnen',
+                        '{} masqués en plus - affiner le filtre',
+                        'dalších {} skryto - zužte filtr',
+                        '{} kolejnych ukrytych - zawęź filtr',
+                        'mais {} ocultos - restrinja o filtro',
+                        'altri {} nascosti - restringere il filtro',
+                        'ещё {} скрыто - сузьте фильтр',
+                        'ще {} приховано - звузьте фільтр',
+                        '{} más ocultos - ajuste el filtro'),
+    'stat_audit_count': ('{} von {} Ereignissen', '{} of {} events', '{} van {} gebeurtenissen',
+                         '{} sur {} événements', '{} z {} událostí', '{} z {} zdarzeń', '{} de {} eventos',
+                         '{} di {} eventi', '{} из {} событий', '{} з {} подій', '{} de {} eventos'),
+    'stat_k_audit_alarms': ('Alarme', 'Alarms', 'Alarmen', 'Alarmes', 'Poplachy', 'Alarmy', 'Alarmes',
+                            'Allarmi', 'Тревоги', 'Тривоги', 'Alarmas'),
+    'stat_k_audit_warnings': ('Warnungen', 'Warnings', 'Waarschuwingen', 'Avertissements', 'Varování',
+                              'Ostrzeżenia', 'Avisos', 'Avvisi', 'Предупреждения', 'Попередження',
+                              'Avisos'),
+    'stat_k_audit_links_down': ('Links ausgefallen', 'Links down', 'Links uitgevallen', 'Liens coupés',
+                                'Spoje vypadly', 'Łącza niedostępne', 'Ligações em baixo', 'Link caduti',
+                                'Линки упали', 'Лінки впали', 'Enlaces caídos'),
+    'stat_k_audit_notices': ('Offene Security-Hinweise', 'Open security notices',
+                             'Open beveiligingsmeldingen', 'Avis de sécurité ouverts',
+                             'Otevřená bezpečnostní upozornění', 'Otwarte powiadomienia bezpieczeństwa',
+                             'Avisos de segurança abertos', 'Avvisi di sicurezza aperti',
+                             'Открытые уведомления безопасности', 'Відкриті сповіщення безпеки',
+                             'Avisos de seguridad abiertos'),
+}
+for _key, _texts in _AUDIT.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
+
+# PRIO 71 A2: log ring (core/statistics/log_ring.py, log_provider.py): DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_LOGS = {
+    'stat_area_logs': ('Log', 'Log', 'Log', 'Journal', 'Log', 'Log', 'Registo', 'Log', 'Журнал', 'Журнал',
+                       'Registro'),
+    'stat_v_logs': ('Warnungen und Fehler', 'Warnings and errors', 'Waarschuwingen en fouten',
+                    'Avertissements et erreurs', 'Varování a chyby', 'Ostrzeżenia i błędy', 'Avisos e erros',
+                    'Avvisi ed errori', 'Предупреждения и ошибки', 'Попередження та помилки',
+                    'Avisos y errores'),
+    'stat_logs_no_ring': ('Log-Ring nicht aktiv', 'log ring not active', 'logring niet actief',
+                          'anneau du journal inactif', 'kruh logu není aktivní', 'bufor logu nieaktywny',
+                          'anel do registo inativo', 'anello del log non attivo', 'кольцо журнала не активно',
+                          'кільце журналу не активне', 'anillo del registro inactivo'),
+    'stat_m_logs_warn': ('Warnungen', 'Warnings', 'Waarschuwingen', 'Avertissements', 'Varování',
+                         'Ostrzeżenia', 'Avisos', 'Avvisi', 'Предупреждения', 'Попередження', 'Avisos'),
+    'stat_m_logs_error': ('Fehler', 'Errors', 'Fouten', 'Erreurs', 'Chyby', 'Błędy', 'Erros', 'Errori',
+                          'Ошибки', 'Помилки', 'Errores'),
+    'stat_t_logs_sources': ('Quellen', 'Sources', 'Bronnen', 'Sources', 'Zdroje', 'Źródła', 'Fontes', 'Fonti',
+                            'Источники', 'Джерела', 'Fuentes'),
+    'stat_c_logs_source': ('Quelle', 'Source', 'Bron', 'Source', 'Zdroj', 'Źródło', 'Fonte', 'Fonte',
+                           'Источник', 'Джерело', 'Fuente'),
+    'stat_e_log': ('{src} {level}: {text}{n}', '{src} {level}: {text}{n}', '{src} {level}: {text}{n}',
+                   '{src} {level} : {text}{n}', '{src} {level}: {text}{n}', '{src} {level}: {text}{n}',
+                   '{src} {level}: {text}{n}', '{src} {level}: {text}{n}', '{src} {level}: {text}{n}',
+                   '{src} {level}: {text}{n}', '{src} {level}: {text}{n}'),
+    'stat_audit_since': ('Daten erst ab: {}', 'Data only from: {}', 'Gegevens pas vanaf: {}',
+                         'Données seulement depuis : {}', 'Data teprve od: {}', 'Dane dopiero od: {}',
+                         'Dados só a partir de: {}', 'Dati solo da: {}', 'Данные только с: {}',
+                         'Дані лише з: {}', 'Datos solo desde: {}'),
+}
+for _key, _texts in _LOGS.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 
 def _build() -> dict:
     table = {}

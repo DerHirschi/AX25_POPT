@@ -287,7 +287,9 @@ class DP_MonitorTab(ttk.Frame):
 class DualPort_Monitor(PoPTToplevel):
     def __init__(self, root_win):
         self._popt_handler = root_win.get_PH_mainGUI()
-        super().__init__(root_win, title='Dual-Port Monitor', size=(1250, 700), offset=(0, 0),
+        # R34: title 'Port group monitor' like the menu entry (mb_pg_monitor, all languages)
+        super().__init__(root_win, title=get_strTab('mb_pg_monitor', POPT_CFG.get_guiCFG_language()),
+                         size=(1250, 700), offset=(0, 0),
                          manager_attr='dualPortMon_win')
         self.text_size  = root_win.text_size
         #################################################

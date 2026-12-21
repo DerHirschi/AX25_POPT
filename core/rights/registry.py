@@ -44,6 +44,8 @@ FUNCTION_RIGHTS = {
     'prp_admin': 'prp.admin',
     'routing_sysop': 'routing.sysop',
     'security_sysop': 'security.sysop',
+    'mesh_console': 'mesh.console',     # cli_const.CLI_RIGHT_MESH_CONSOLE (MESHTASTIC>RECHTE-2)
+    'file_sysop': 'file.sysop',         # cli_cmd_share.RIGHT_FILE_SYSOP (FILETRANSFER>RECHTE-3)
 }
 
 
@@ -134,6 +136,8 @@ def default_registry() -> RightsRegistry:
     reg.register(Right('prp.admin', 'prp', 'admin', needs_login=True))
     reg.register(Right('routing.sysop', 'routing', 'admin', needs_login=True))
     reg.register(Right('security.sysop', 'security', 'admin', needs_login=True))
+    reg.register(Right('mesh.console', 'mesh', 'admin', needs_login=True))
+    reg.register(Right('file.sysop', 'file', 'admin', needs_login=True))
     # Automation A5: GPIO only for a call with this right given explicitly, never through 'admin'
     reg.register(Right('gpio.set', 'gpio', 'admin', needs_login=True, explicit_only=True))
     # N51: never remotely, whatever the role

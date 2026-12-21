@@ -5,7 +5,9 @@ Made-up callsigns MD<n>xxx; no PoPT, no network.
 import os
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
+from cfg.converse_cfg import getNew_converse_cfg
 from cli.cli_help.help_store import HelpStore, lint_help
 from cli.converse_help import ConverseHelp, help_key, SUB_DIR
 from converse.commands import ConverseCommands
@@ -13,6 +15,16 @@ from converse.engine import ConverseEngine
 
 BASE = os.path.join('data', 'help')
 LANGS = ('de', 'en')
+# default converse settings, whatever config the process loaded from data/ (as test_converse_local)
+_CFG_PATCH = patch('cfg.popt_config.POPT_CFG.get_converse_cfg', side_effect=getNew_converse_cfg)
+
+
+def setUpModule():
+    _CFG_PATCH.start()
+
+
+def tearDownModule():
+    _CFG_PATCH.stop()
 
 
 def keys() -> set:

@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 
 from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
@@ -6,7 +7,9 @@ from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, EOM
 from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
+from bbs.bbs_status import format_cli as format_status_cli
 from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 from core.security import conn_ip, get_security
@@ -244,12 +247,12 @@ class BoxCLI(DefaultCLI):
         if getattr(port, 'port_kind', '') == 'TELNET':
             call = str(getattr(origin, 'to_call_str', '') or '')
             try:
-                for sess in port.get_telnet_sessions():
-                    if sess.get('call') == call:
-                        return str(sess.get('ip') or '')
+                ips = {str(sess.get('ip') or '') for sess in port.get_telnet_sessions() if sess.get('call') == call}
             except Exception:
                 return ''
-            return ''
+            # review P19 NIT-4: found by the call; two sessions with this call (e.g. guests) and different
+            # IPs: report none rather than the IP of the wrong session to the security system
+            return ips.pop() if len(ips) == 1 else ''
         return conn_ip(origin)
 
     def _report_login(self, kind: str, pw_type: str):
@@ -273,7 +276,10 @@ class BoxCLI(DefaultCLI):
         enabled = getattr(getattr(sec, 'engine', None), 'enabled', True)
         try:
             return bool(enabled() if callable(enabled) else enabled)
-        except Exception:
+        except Exception as ex:
+            # fail closed: Telnet gets the call lock (AP-10 A2)
+            log_throttled(logger, logging.ERROR, ('bbs_login_guard_on', type(ex).__name__),
+                          f"BBS login: security state not readable ({type(ex).__name__}), using the call lock")
             return False
 
     def _login_wait(self) -> float:
@@ -284,7 +290,12 @@ class BoxCLI(DefaultCLI):
             return 0.0
         try:
             return float(wait_fnc('bbs_login', bbs_user_login.base_call(self._to_call)) or 0.0)
-        except Exception:
+        except Exception as ex:
+            # AP-10 A2, contract core/security/api.py: never 'no wait' on an error. Not a wait > 0
+            # either (with a lasting error nobody would get in): this session uses the call lock.
+            self._sec_wait_failed = True
+            log_throttled(logger, logging.ERROR, ('bbs_login_wait', type(ex).__name__),
+                          f"BBS login: security wait failed ({type(ex).__name__}), using the call lock")
             return 0.0
 
     def _is_own_station(self) -> bool:
@@ -385,6 +396,8 @@ class BoxCLI(DefaultCLI):
             return False
         if self._origin_kind() != 'TELNET':
             return True
+        if getattr(self, '_sec_wait_failed', False):
+            return True                         # the guard failed in this session (AP-10 A2)
         return not self._login_guard_on()
 
     def _login_gate(self) -> bool:
@@ -417,15 +430,21 @@ class BoxCLI(DefaultCLI):
             False: no password (or own station); with _crone_state_index 100 the call is locked. """
         self._user_login_done = True
         pw_type, password = bbs_user_login.user_pw_cfg(self._user_db, self._to_call)
+        if pw_type == bbs_user_login.PW_DB_ERROR:
+            # fail closed: no login without the check (AP-10 A1); the error is logged there
+            BBS_LOG.error(self._logTag + f"BBS login of {self._to_call} refused: UserDB not readable")
+            self._user_login_quit(self._getTabStr_CLI('bbs_login_error'))
+            self._user_login_done = False
+            return False
         if not password:
             return False
+        wait = self._login_wait()               # first: a failing guard switches to the call lock
         if self._use_call_lock() and bbs_user_login.is_locked(self._to_call):
             logger.info(self._logTag + f"BBS login of {self._to_call} locked (too many failed logins)")
             BBS_LOG.info(self._logTag + f"BBS login of {self._to_call} locked (too many failed logins)")
             self._user_login_quit(self._getTabStr_CLI('bbs_login_locked'))
             self._user_login_done = False       # stays locked for every later path
             return False
-        wait = self._login_wait()
         if wait > 0:
             logger.info(self._logTag + f"BBS login of {self._to_call}: wait {int(wait + 0.999)} s (failed logins)")
             self._user_login_quit(self._getTabStr_CLI('bbs_login_wait').format(int(wait + 0.999)))
@@ -1587,10 +1606,26 @@ class BoxCLI(DefaultCLI):
             return self._alter_show(ent) + self._getTabStr_CLI('bbs_alter_baycom_weak')
         return self._alter_show(ent)
 
+    def _fwdinfo_status(self, partner: str = '') -> str:
+        """ Read only, from the published snapshot of the BBS (no DB, agreement R10/R11) """
+        get_snap = getattr(self._bbs, 'get_status_snapshot', None)
+        try:
+            snap = get_snap() if get_snap else None
+        except Exception as ex:
+            logger.error(self._logTag + f"FWDINFO STATUS: {ex!r}")
+            snap = None
+        return '\r' + format_status_cli(snap, sysop=bool(self.is_sysop_auth), partner=partner) + '\r'
+
     def _cmd_box_fwdinfo(self):
         if not self._bbs:
             logger.error(self._logTag + "_cmd_box_fwdinfo: No BBS available")
             return "\r # Error: No Mail-Box available !\r\r"
+
+        # PRIO 58b: 'FWDINFO STATUS [ALL|<call>]' (agreement DEV-CLI); FWDINFO alone stays as it was
+        self._decode_param(defaults=['', ''])
+        params = [str(p).upper() for p in (self._parameter or []) if p]
+        if params and 'STATUS'.startswith(params[0]) and len(params[0]) >= 2:
+            return self._fwdinfo_status(params[1] if len(params) > 1 and params[1] != 'ALL' else '')
 
         bbs_Qvars: dict = self._bbs.get_bbsQ_vars()
         sorted_k = sorted(bbs_Qvars)

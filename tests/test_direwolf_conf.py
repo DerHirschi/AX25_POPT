@@ -33,6 +33,7 @@ SLOTTIME 10
 PERSIST 63
 DWAIT 0
 
+KISSPORT 0
 KISSPORT 10093
 AGWPORT 0
 
@@ -82,6 +83,16 @@ class TestBuild(unittest.TestCase):
             g = _gen(**kw)
             self.assertEqual(dwc.check_gen(g, 10093), [], kw)
             self.assertIn(line + '\n', dwc.build_conf(g, 10093))
+
+    def test_only_the_popt_kiss_port(self):
+        """ U2c: Dire Wolf 1.7 keeps its default KISS port 8001 (all interfaces) next to KISSPORT n;
+            KISSPORT 0 first removes it. Stage 1 parser: PoPT connects to the generated port """
+        text = dwc.build_conf(_gen(), 10093)
+        lines = text.splitlines()
+        self.assertLess(lines.index('KISSPORT 0'), lines.index('KISSPORT 10093'))
+        info = dw.parse_conf(text)
+        self.assertEqual(info.kiss_port, 10093)
+        self.assertFalse([w for w in info.warnings() if 'KISSPORT' in w])
 
     def test_gpio_seen_by_stage1_parser(self):
         info = dw.parse_conf(dwc.build_conf(_gen(ptt_type='gpio', ptt_gpio=17), 10093))
@@ -176,6 +187,31 @@ class TestWrite(unittest.TestCase):
         with open(target) as f:
             self.assertEqual(f.read(), dwc.GEN_HEADER + '\n')
 
+    @unittest.skipUnless(hasattr(os, 'symlink') and os.name == 'posix', 'symlinks')
+    def test_tmp_symlink_not_followed(self):
+        """ R22b NIT: a link direwolf.conf.tmp in the data folder is removed, never written through """
+        target = os.path.join(self.tmp, 'victim')
+        with open(target, 'w') as f:
+            f.write('keep')
+        os.makedirs(os.path.dirname(self.path))
+        os.symlink(target, self.path + '.tmp')
+        self.assertEqual(dwc.write_conf(self.path, EXPECTED_DEFAULT), '')
+        with open(target) as f:
+            self.assertEqual(f.read(), 'keep')
+        self.assertFalse(os.path.islink(self.path))
+        self.assertFalse(os.path.lexists(self.path + '.tmp'))
+        with open(self.path) as f:
+            self.assertEqual(f.read(), EXPECTED_DEFAULT)
+
+    def test_stale_tmp_file_replaced(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path + '.tmp', 'w') as f:
+            f.write('half written')
+        self.assertEqual(dwc.write_conf(self.path, EXPECTED_DEFAULT), '')
+        self.assertFalse(os.path.lexists(self.path + '.tmp'))
+        with open(self.path) as f:
+            self.assertEqual(f.read(), EXPECTED_DEFAULT)
+
     def test_write_error(self):
         blocker = os.path.join(self.tmp, 'file')
         with open(blocker, 'w') as f:
@@ -258,6 +294,35 @@ class TestProfile(unittest.TestCase):
         cfg2, _ = dw.prepare_instance(self.cfg(gen=_gen(modem=9600)), data_path=self.tmp)
         spec2 = dw.build_spec(cfg2)
         self.assertNotEqual(spec.key(), spec2.key())        # new content -> instance restarts
+
+    def test_prepare_takes_port_kiss(self):
+        """ PRIO 39 D1: TXDELAY/PERSIST/SLOTTIME/TXTAIL/FULLDUP from the port's KISS parameters """
+        port = dict(parm_kiss_TXD=25, parm_kiss_Pers=192, parm_kiss_Slot=5, parm_kiss_Tail=3, parm_kiss_F_Duplex=1)
+        cfg, errors = dw.prepare_instance(self.cfg(), data_path=self.tmp, port_cfg=port)
+        self.assertEqual(errors, [])
+        with open(cfg['conf']) as f:
+            text = f.read()
+        for line in ('TXDELAY 25', 'PERSIST 192', 'SLOTTIME 5', 'TXTAIL 3', 'FULLDUP ON', 'DWAIT 0'):
+            self.assertIn(line + '\n', text)
+        self.assertEqual((cfg['gen']['txdelay'], cfg['gen']['fulldup']), (25, True))
+        same, _ = dw.prepare_instance(self.cfg(), data_path=self.tmp, port_cfg=dict(port))
+        self.assertEqual(dw.build_spec(same).key(), dw.build_spec(cfg).key())
+        plain, _ = dw.prepare_instance(self.cfg(), data_path=self.tmp)          # no port: gen as stored
+        self.assertNotEqual(dw.build_spec(plain).key(), dw.build_spec(cfg).key())
+        own = dw.new_instance_cfg(name='dw1', exe=self.exe, conf='')
+        self.assertIs(dw.prepare_instance(own, port_cfg=port)[0], own)
+
+    def test_port_kiss_values(self):
+        self.assertEqual(dwc.port_kiss_values(None), {})
+        self.assertEqual(dwc.port_kiss_values(dict(parm_kiss_TXD=30, parm_kiss_Pers=80, parm_kiss_Slot=40,
+                                                   parm_kiss_Tail=15, parm_kiss_F_Duplex=0)),
+                         dict(txdelay=30, persist=80, slottime=40, txtail=15, fulldup=False))
+        broken = dict(parm_kiss_TXD=300, parm_kiss_Pers='80', parm_kiss_Slot=True, parm_kiss_Tail=-1,
+                      parm_kiss_F_Duplex='1')
+        self.assertEqual(dwc.port_kiss_values(broken), {})                        # gen values stay
+        gen = dwc.with_port_kiss(_gen(txdelay=50), dict(parm_kiss_TXD=300, parm_kiss_Pers=200))
+        self.assertEqual((gen['txdelay'], gen['persist']), (50, 200))
+        self.assertEqual(dwc.check_gen(gen, 10093), [])
 
     def test_prepare_refuses_foreign(self):
         path = dwc.gen_conf_path('dw1', self.tmp)

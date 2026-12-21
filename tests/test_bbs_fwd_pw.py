@@ -43,6 +43,12 @@ class TestCfg(unittest.TestCase):
         db.entries['MD1BBS'].bbs_pw = '     '
         self.assertEqual(fp.sf_pw_cfg({'sf_pw_type': 'BAYCOM'}, db, 'MD1BBS'), ('BAYCOM', fp.ERR_NO_PW))
 
+    def test_unreadable_userdb_logs(self):
+        """ B-0318 NIT: a DB error stays fail closed (ERR_NO_PW) and gives a log line. """
+        db = SimpleNamespace(get_entry=lambda call, add_new=True: (_ for _ in ()).throw(OSError('db gone')))
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(fp.sf_pw_cfg({'sf_pw_type': 'MD5'}, db, 'MD1BBS'), ('MD5', fp.ERR_NO_PW))
+
 
 class TestRoundTrip(unittest.TestCase):
     def test_baycom(self):

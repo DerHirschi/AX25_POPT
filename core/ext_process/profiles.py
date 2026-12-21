@@ -23,14 +23,14 @@ def check_cfg(cfg: dict, check_files: bool = True):
     return prof.check_instance_cfg(cfg, check_files=check_files)
 
 
-def prepare_cfg(cfg: dict):
+def prepare_cfg(cfg: dict, port_cfg=None):
     """ (cfg to build the spec from, errors): profile step after the check, e.g. write a
-        generated conf (Dire Wolf conf_mode 'popt') """
+        generated conf (Dire Wolf conf_mode 'popt'). port_cfg: the port being initialised. """
     prep = getattr(PROFILES.get(cfg.get('profile', '')), 'prepare_instance', None)
     if prep is None:
         return cfg, []
     try:
-        return prep(cfg)
+        return prep(cfg, port_cfg=port_cfg) if port_cfg is not None else prep(cfg)
     except Exception as ex:
         return cfg, [f"prepare failed: {ex!r}"]
 

@@ -6,6 +6,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.bbs_gui.bbs_settings.guiBBS_AutoMail_Settings import BBSAutoMailSettings
 from gui.bbs_gui.bbs_settings.guiBBS_MailBeacon_Settings import BBSMailBeaconSettings
+from gui.bbs_gui.bbs_settings.guiBBS_Passive_Settings import BBSPassiveFwdSettings
 from gui.bbs_gui.bbs_settings.guiBBS_CC_Settings import BBSccSettings
 from gui.bbs_gui.bbs_settings.guiBBS_General_Settings import BBSGeneralSettings
 from gui.bbs_gui.bbs_settings.guiBBS_FWD_Settings import BBS_FWD_Settings
@@ -58,6 +59,7 @@ class BBSSettingsMain(tk.Toplevel):
             'cc_settings'       : BBSccSettings,
             'AutoMail_settings' : BBSAutoMailSettings,
             'mail_beacon_settings': BBSMailBeaconSettings,
+            'passive_fwd_settings': BBSPassiveFwdSettings,
         }
         ###############################################################
         main_f = ttk.Frame(self)

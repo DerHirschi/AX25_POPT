@@ -2,6 +2,7 @@ import random
 import string
 
 from cli.cli_main import login_pw as lp
+from cli.cli_main.login_profile import login_values
 
 
 def get_baycom_pw(password: str, req_pattern: str):
@@ -132,7 +133,12 @@ class BaycomLogin(object):
         self.attempts = 1
         self.attempt_count = 1
         self.wait_ok = True
-        cmd = self._sys_cmd.strip() or lp.BPQ_LOGIN_CMD
+        # command and answer form from the system profile 'bpq' (PRIO 62 SP2 b); the station's own
+        # login command wins
+        values = login_values()
+        if values['answer_form'] == 'chars':
+            return res + '\r'
+        cmd = self._sys_cmd.strip() or values['cmd']
         return cmd + ' ' + res + '\r'
 
     def _step_md5(self, inp: str):

@@ -5,7 +5,7 @@ a restart (RoutingAdmin.apply_config -> engine.reload_config).
 Label, help and unit come from the parameter reference core/routing/param_doc.py (PRIO 40, one
 source for manual, tooltips and schema); limits from the routing modules (param_doc.value_range).
 Not described here (tables, DEV-Config): links, local, check.blocked, auto.ports, ip.routes, ip.arp,
-ip.ports. Internal: version, cli_rights, migrated_from.
+ip.ports, route_quality. Internal: version, cli_rights, migrated_from.
 """
 from cfg.schema import P
 from core.routing import param_doc as D
@@ -27,9 +27,10 @@ _TYPES = {
     'ip.no_ip_links': ('list', dict(item_type='call')),
     'debug.categories': ('list', dict(item_type='choice', choices=tuple((c, (c, c)) for c in CATEGORIES))),
     'debug.frame_calls': ('list', dict(item_type='call')),
+    'beacon.status_ports': ('list', dict(item_type='port_id')),
 }
 # keys of param_doc that are no single value (tables, per port, pairs): DEV-Config's table type
-NOT_IN_SCHEMA = ('check.blocked',)
+NOT_IN_SCHEMA = ('check.blocked', 'route_quality')
 
 
 def _group(key: str) -> str:

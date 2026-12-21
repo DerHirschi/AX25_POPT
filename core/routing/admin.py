@@ -14,9 +14,10 @@ import copy
 import threading
 
 from ax25.ax25_netrom.codec import norm_call
-from core.routing.config import LINK_TYPES, normalize_link, norm_alias
+from core.routing.config import LINK_TYPES, ROUTE_QUALITY_RANGE, normalize_link, norm_alias
 from core.routing.constants import PARAM_LIMITS, INP
 from core.routing.config_saver import ConfigSaver
+from cfg.logger_config import logger
 
 # TNN PARMS numbers (TNN partab, l7cmds.c ccppar) of the parameters PoPT implements.
 PARMS_TAB = (
@@ -262,12 +263,18 @@ class RoutingAdmin:
         return self._change(fnc)
 
     def _port_exists(self, port_id: int) -> bool:
+        # no port list yet (start, simulation): nothing to check against, the link is kept
+        ports = getattr(getattr(self.e.popt, 'port_manager', None), 'ax25_ports', None)
+        if ports is None:
+            return True
         try:
-            port = self.e.popt.port_manager.ax25_ports.get(int(port_id))
+            port = ports.get(int(port_id))
             # virtual ports (Telnet) have no radio: no routing links there
             return port is not None and not getattr(port, 'is_virtual_port', False)
-        except Exception:
-            return True
+        except Exception as ex:
+            # AP-10 B5: a failing lookup must not let a link onto an unknown port (fail closed)
+            logger.warning(f'Routing admin: port {port_id!r} lookup failed, link refused: {ex!r}')
+            return False
 
     # ---- parameters ----------------------------------------------------
     def set_param(self, key: str, value: int) -> int:
@@ -291,9 +298,18 @@ class RoutingAdmin:
 
     # ---- ROUTES <call> QUAL= / CONSTATUS= (RoutesL4Para) -----------------
     def peer_l4para(self, call: str, port_id: int, quality: int | None = None, constatus: int | None = None):
+        """ROUTES <call> QUAL=/CONSTATUS=: applied at once and stored in the config (TNN keeps
+        both in its start file, 'R <call> QUAL=n CONSTATUS=n')."""
         if constatus in (0, 1):
             self.link_set(call, port_id, constatus=bool(constatus))
         if quality is not None:
+            low, high = ROUTE_QUALITY_RANGE
+            if low <= int(quality) <= high:
+                key = norm_call(call)
+
+                def fnc(routing):
+                    routing.setdefault('route_quality', {})[key] = int(quality)
+                self._change(fnc)
             self.e.post('peer_quality', norm_call(call), int(port_id), int(quality))
 
     # ---- IP (TNN IPADDR, IPROUTE, ARP, KERNELIF) ---------------------------

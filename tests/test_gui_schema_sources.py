@@ -104,7 +104,8 @@ class TestCollect(unittest.TestCase):
         self.assertIsNone(inp['ports'][1]['rx_bytes'])
         self.assertEqual(inp['host']['call'], 'MD1TES')
         self.assertGreater(inp['host']['uptime'], 86400)
-        self.assertEqual(inp['router'], {'enabled': True, 'links': 3, 'links_up': 2, 'nodes': 12, 'circuits': 1})
+        self.assertEqual(inp['router'], {'enabled': True, 'links': 3, 'links_up': 2, 'nodes': 12, 'circuits': 1,
+                                         'locks': None})                # no part 'locks' in this snapshot
         self.assertEqual(core.get_routing_engine().wanted, src.ROUTING_PARTS)
         self.assertEqual(inp['local'], {'stations': 1, 'open': 1})
         self.assertEqual(inp['digi']['active'], 1)
@@ -216,7 +217,7 @@ class TestRows(unittest.TestCase):
     def test_map_path(self):
         self.assertEqual(src.map_path(['port:3', 'axip']), ['port:3', 'security', 'host', 'cli'])
         self.assertEqual(src.map_path(['local']), ['local'])
-        self.assertEqual(src.map_path(['port:1', 'unknown', 'host']), ['port:1', 'host', 'cli'])
+        self.assertEqual(src.map_path(['port:1', 'unknown', 'host']), ['port:1', 'host'])     # served by the host
         self.assertEqual(src.map_path([]), [])
 
 

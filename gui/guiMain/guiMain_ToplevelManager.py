@@ -21,6 +21,7 @@ from gui.guiNewConnWin import NewConnWin
 from gui.guiPriv import PrivilegWin
 from gui.guiRightLevelEditor import RightLevelEditor
 from gui.schema.window import SystemSchemaWin
+from gui.portgroup.window import PortGroupWin
 from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.statistic.window import StatWindow
@@ -28,7 +29,6 @@ from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
 from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
 from gui.security.security_window import SecurityWindow as SecurityGUI
-from gui.settings.guiDualPortSettings import DualPortSettingsWin
 from gui.settings.guiLinkholderSettings import LinkHolderSettings
 from gui.settings.guiPipeToolSettings import PipeToolSettings
 from gui.settings.guiSettingsMain import SettingsMain
@@ -88,13 +88,17 @@ class ToplevelManager:
         self.MSG_Center_win         = None
         self.newPMS_MSG_win         = None
         self.fwd_Path_plot_win      = None
-        self.dualPort_settings_win  = None
         self.dualPortMon_win        = None
         self.routingTab_win         = None
         self.security_win           = None
         self.prp_admin_win          = None
         self.right_level_win        = None
         self.schema_win             = None   # SY2 system schema
+        self.schema_detail_circuits = None   # PRIO 49 detail schemas (gui/schema/detail_win.py)
+        self.schema_detail_converse = None
+        self.schema_detail_mcast    = None
+        self.port_group_win         = None   # PRIO 12 port group window
+        self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
         # ================================
 
     # ================================
@@ -181,6 +185,17 @@ class ToplevelManager:
         # SY2 system schema (every 2 s while visible)
         if hasattr(self.schema_win, 'tasker'):
             task = self.schema_win.tasker()
+            tasker_ret = task or tasker_ret
+
+        # PRIO 49 detail schemas (every 2 s while open)
+        for detail_win in (self.schema_detail_circuits, self.schema_detail_converse, self.schema_detail_mcast):
+            if hasattr(detail_win, 'tasker'):
+                task = detail_win.tasker()
+                tasker_ret = task or tasker_ret
+
+        # PRIO 12 port group window (status/stations every 2 s while visible)
+        if hasattr(self.port_group_win, 'tasker'):
+            task = self.port_group_win.tasker()
             tasker_ret = task or tasker_ret
 
         return tasker_ret
@@ -305,11 +320,11 @@ class ToplevelManager:
             'ft_send': (self.FileSend_win, FileSend),
             'PortStat': (self.port_stat_win, lambda root: StatWindow(root, manager_attr='port_stat_win')),
             'fwdPath': (self.fwd_Path_plot_win, FwdGraph),
-            'dualPort_settings': (self.dualPort_settings_win, DualPortSettingsWin),
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
             'right_level_editor': (self.right_level_win, RightLevelEditor),
             'system_schema': (self.schema_win, SystemSchemaWin),
+            'port_group': (self.port_group_win, PortGroupWin),
             'mon_filter': (self.mon_filter_win, MonFilterWin),
             'qso_export': (self.qso_export_win, QsoExportWin),
             'mesh_chat': (self.mesh_chat_win, MeshChatWin),
@@ -368,13 +383,36 @@ class ToplevelManager:
         if tab:
             self.security_win.show(tab)
 
-    def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = ''):
+    def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = '', sort: str = ''):
         if not hasattr(self.routingTab_win, 'lift'):
             RoutingWindow(self._gui_root, self._popt_handler)
         else:
             self.routingTab_win.lift()
         if area and hasattr(self.routingTab_win, 'show'):
-            self.routingTab_win.show(area, key, select=select)
+            if sort:                    # PRIO 10 (P10-4): system schema router box -> destinations by locks
+                self.routingTab_win.show(area, key, select=select, sort=sort)
+            else:
+                self.routingTab_win.show(area, key, select=select)
+
+    def open_schema_detail(self, box_id: str):
+        """PRIO 49: detail schema behind a box of the overall system (right-click menu); one window per kind."""
+        from gui.schema.detail_win import DETAILS
+        cls = DETAILS.get(box_id)
+        if cls is None:
+            return
+        win = getattr(self, f'schema_detail_{cls.KIND}', None)
+        if hasattr(win, 'lift'):
+            win.lift()
+            return
+        cls(self._gui_root)
+
+    def open_converse_win(self):
+        """ Converse window: host links, destinations, users, statistics, trace (DEV-Converse) """
+        if hasattr(self.converse_win, 'lift'):
+            self.converse_win.lift()
+            return
+        from gui.converse_win.window import ConverseWin
+        ConverseWin(self._gui_root)
 
     # ================================
     def destroy_win(self):
@@ -392,7 +430,6 @@ class ToplevelManager:
             self.MSG_Center_win,
             self.newPMS_MSG_win,
             self.fwd_Path_plot_win,
-            self.dualPort_settings_win,
             self.dualPortMon_win,
             self.routingTab_win,
             self.security_win,
@@ -401,6 +438,11 @@ class ToplevelManager:
             self.mon_filter_win,
             self.qso_export_win,
             self.schema_win,
+            self.schema_detail_circuits,
+            self.schema_detail_converse,
+            self.schema_detail_mcast,
+            self.port_group_win,
+            self.converse_win,
             self.mesh_chat_win,
             self.tnc_term_win,
         ]:

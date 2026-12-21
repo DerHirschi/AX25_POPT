@@ -85,6 +85,52 @@ class TestWakeRouting(unittest.TestCase):
         self.assertEqual(handler.engine.runs, 0)
 
 
+class TestWakeAndTick(unittest.TestCase):
+    """ R32 (DEV-NetRom): a wake-up in a round where the 0.5 s tick is due queued _routing_task twice
+    and logged a false 'still queued' warning. A real backlog must still be reported. """
+
+    @staticmethod
+    def _tick_due(tasker):
+        # the routing part of _05sec_task when the 0.5 s timer is due
+        tasker._05sec_task = lambda: tasker._add_task_to_q(tasker._routing_task)
+
+    @staticmethod
+    def _dup_warnings(log):
+        return [c for c in log.call_args_list if c.args[2] == ('core_tasker_dup', '_routing_task')]
+
+    def test_wake_with_tick_due_runs_once_without_warning(self):
+        handler = _Handler()
+        tasker = _tasker(handler)
+        self._tick_due(tasker)
+        tasker.wake_routing()
+        with mock.patch.object(ct, 'log_throttled') as log:
+            tasker.popt_core_task()
+        self.assertEqual(handler.engine.runs, 1)
+        self.assertEqual(self._dup_warnings(log), [])
+        self.assertFalse(tasker._routing_wake)
+
+    def test_wake_without_tick_runs_once(self):
+        handler = _Handler()
+        tasker = _tasker(handler)
+        tasker.wake_routing()
+        with mock.patch.object(ct, 'log_throttled') as log:
+            tasker.popt_core_task()
+        self.assertEqual(handler.engine.runs, 1)
+        self.assertEqual(self._dup_warnings(log), [])
+
+    def test_task_left_from_overload_still_warns(self):
+        """ a routing task still waiting from an overloaded round: the tick reports it, wake-up or not """
+        handler = _Handler()
+        tasker = _tasker(handler)
+        tasker._tasker_q.buffer_write(tasker._routing_task)       # left over from the round before
+        self._tick_due(tasker)
+        tasker.wake_routing()
+        with mock.patch.object(ct, 'log_throttled') as log:
+            tasker.popt_core_task()
+        self.assertEqual(len(self._dup_warnings(log)), 1)
+        self.assertEqual(handler.engine.runs, 1)                 # and it is not queued twice
+
+
 class TestCoreWrappers(unittest.TestCase):
 
     def test_without_tasker(self):

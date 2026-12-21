@@ -76,7 +76,9 @@ class DnsCache(unittest.TestCase):
         with patch('socket.getaddrinfo', side_effect=OSError('no dns')), self.assertLogs('PoPT', 'WARNING') as lg:
             fp.resolve_later(HOST)
             self.wait_lookups()
-        self.assertIn(HOST, lg.output[0])
+        from cfg.log_helpers import mask_host
+        self.assertNotIn(HOST, lg.output[0])                    # host only masked (LOGS>BBS-2)
+        self.assertIn(mask_host(HOST), lg.output[0])
         stamp = fp._dns_cache[HOST][1]
         self.assertLessEqual(stamp + fp.DNS_TTL, time.time() + fp.DNS_NEG_TTL)      # due in 30 s, not 10 min
         with patch('socket.getaddrinfo', return_value=_infos(IP)) as gai:

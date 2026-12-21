@@ -44,3 +44,10 @@ pre.mail.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
   #back { display: none; }
 }
 @media (max-width: 899px) { .cols.reading .list-pane { display: none; } }
+.conv { display: grid; gap: .5rem; }
+.conv-log { font: 14px/1.35 ui-monospace, monospace; height: 60vh; overflow-y: auto; border: 1px solid var(--line);
+  border-radius: 4px; padding: .4rem .6rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.conv-log .sys { color: var(--mute); }
+#conv-form { display: flex; gap: .4rem; }
+#conv-line { flex: 1; }
+#conv-ch { width: 6rem; }

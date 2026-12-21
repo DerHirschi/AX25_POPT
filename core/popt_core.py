@@ -1,4 +1,5 @@
 from datetime import datetime
+import logging
 import os
 import threading
 import time
@@ -9,6 +10,7 @@ from ax25.ax25_ports.ax25Multicast import ax25Multicast
 from core.routing.engine import RoutingEngine
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, prune_old_logs
+from cfg.log_helpers import log_throttled
 from core.connection_manager import ConnectionManager
 from core.ext_process.core_setup import create_ext_process, shutdown_ext_process, start_port_relink
 from core.core_api import CoreAPI
@@ -65,6 +67,17 @@ MON_BUFFER_MAX        = 2000
 REMOTE_MON_BUFFER_MAX = 1000
 MON_DROP_REPORT_S     = 60      # at most one warning per minute about dropped monitor frames
 
+# Parts of the core that are built during __init__ and read through get_*(). They exist as None from the
+# first line on, so a part that asks too early gets None ("not ready yet") instead of an AttributeError
+# (start order P0, DEV-Core/berichte/STARTREIHENFOLGE_CORE.md). Public attributes (api, port_manager, ...)
+# are not listed: callers test them with hasattr().
+CORE_PART_SLOTS = (
+    '_db', '_statistics', '_gui', '_bbs', '_aprs_ais', '_gpio', '_shutdown', '_db_nightjob', '_userDB', '_mh',
+    '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
+    '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
+    '_core_tasker', '_qso_store',
+)
+
 
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
@@ -77,6 +90,8 @@ class PoPTCore(object):
                  (unless start_blocked), QSO data is kept in the QSO store.
         """
         logger.info("PH: Init")
+        for name in CORE_PART_SLOTS:        # P0: every late part reads as None until it is built
+            setattr(self, name, None)
         self._gui_app       = bool(gui_app)
         # log files older than the retention time (config key log_cfg) – once per start
         prune_old_logs(POPT_CFG.get_logging_cfg().get('retention_days'))
@@ -98,10 +113,6 @@ class PoPTCore(object):
         self._ph_end        = False
         self._closing       = False
         ###########################
-        self._gui           = None
-        self._bbs           = None
-        self._aprs_ais      = None
-        self._gpio          = None
         #######################################################
         self._monitor_buffer            = BoundedBuffer(MON_BUFFER_MAX)
         self._remote_monitor_buffer_tx  = BoundedBuffer(REMOTE_MON_BUFFER_MAX)
@@ -132,14 +143,15 @@ class PoPTCore(object):
         self.api                = CoreAPI(self)
         self.connection_manager = ConnectionManager(self)
         self.pipe_manager       = PipeManager(self)
+        #######################################################
+        # Routing engine: built before its users (LocalConverse, ports), started after the ports (P1).
+        # The constructor is passive (no thread, no port access).
+        logger.info("PH: Routing Engine Init")
+        self._routing_engine    = RoutingEngine(self)
         self._scheduled_tasker  = PoPTSchedule_Tasker(self)
         self._mcast_server      = ax25Multicast(self)
         self._local_conv_obj    = LocalConverse(self)
         self._cliMon_manager    = CliMonitorManager()
-        #######################################################
-        # Init Routing Table
-        logger.info("PH: Routing Engine Init")
-        self._routing_engine    = RoutingEngine(self)
         #######################################################
         # Security (IP bans, call block list) - before the ports: they ask it for every packet
         logger.info("PH: Security Init")
@@ -161,6 +173,11 @@ class PoPTCore(object):
         logger.info("PH: External programs Init")
         self._ext_process = create_ext_process(POPT_CFG.get_ext_process_cfg())
         #######################################################
+        # APRS AIS Thread - before the ports (start order P2): the receiver exists before the first
+        # frame comes in. Building it needs no port; the APRS-IS login runs in the thread (DEV-APRS).
+        logger.info("PH: APRS-Client Init")
+        self.init_aprs_ais()
+        #######################################################
         # Init Ports/Devices with Config and running as Thread
         logger.info(f"PH: Port Init Max-Ports {MAX_PORTS}")
         for port_id in range(MAX_PORTS):  # Max Ports
@@ -175,11 +192,6 @@ class PoPTCore(object):
         self.port_manager.set_dualPort_fm_cfg()
         # Routing (NET/ROM, INP) worker thread
         self._routing_engine.start()
-
-        #######################################################
-        # APRS AIS Thread
-        logger.info("PH: APRS-Client Init")
-        self.init_aprs_ais()
 
         #######################################################
         # BBS
@@ -288,11 +300,8 @@ class PoPTCore(object):
         self._core_tasker.stop(timeout=5)
         self._routing_engine.stop()
         self._statistics.stop(timeout=2.0)
-        if self.close_sound_PH():
-            logger.info("PH: Sound Modul closed")
-        else:
-            # TODO Headless thread Garbage collector
-            logger.info("PH: Closing Sound Modul")
+        # close_sound_PH: True = was already closed, False = closing it now
+        logger.info("PH: sound module " + ("already closed" if self.close_sound_PH() else "closing"))
 
         # APRS
         logger.info("PH: Closing APRS-Client")
@@ -602,17 +611,29 @@ class PoPTCore(object):
 
     def handle_remote_monitor_rx(self, ax25pack: dict, remote_uid: str):
         """ Called fm prp._remote_mon_rx_process """
-        if not hasattr(self._gui, 'remote_monitor_update_gui'):
-            logger.error(f"Attribute Error handle_remote_monitor_rx: self._gui.")
-            return
-        self._gui.remote_monitor_update_gui(ax25pack, remote_uid)
+        gui = self._gui_target('remote_monitor_update_gui', 'remote monitor frame')
+        if gui is not None:
+            gui.remote_monitor_update_gui(ax25pack, remote_uid)
 
     def handle_prp_response(self, resp: str, remote_uid: str):
         """ Called fm prp """
-        if not hasattr(self._gui, 'prp_response_update'):
-            logger.error(f"Attribute Error handle_remote_monitor_rx: self._gui.")
-            return
-        self._gui.prp_response_update(resp, remote_uid)
+        gui = self._gui_target('prp_response_update', 'PRP response')
+        if gui is not None:
+            gui.prp_response_update(resp, remote_uid)
+
+    def _gui_target(self, method: str, what: str):
+        """ GUI for a PRP display call, or None. Headless (no GUI) the data has no reader: dropped
+        quietly (throttled DEBUG, R34). A GUI without the method is a real fault: throttled ERROR. """
+        gui = getattr(self, '_gui', None)
+        if gui is None:
+            log_throttled(logger, logging.DEBUG, ('popt_core_no_gui', method),
+                          f"PRP: no GUI, {what} dropped")
+            return None
+        if not hasattr(gui, method):
+            log_throttled(logger, logging.ERROR, ('popt_core_gui_method', method),
+                          f"PRP: GUI has no '{method}', {what} dropped")
+            return None
+        return gui
 
     ######################
     # Getta

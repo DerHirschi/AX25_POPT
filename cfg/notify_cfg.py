@@ -9,7 +9,7 @@ MQTT optional and off by default). Tk-free, standard library only.
       'window_s':   60,           # same event within the window -> one summary with the count
       'details':    False,        # privacy: by default no foreign calls, no QSO/mail text
       'categories': {name: bool}, # which events are sent (CATEGORIES)
-      'targets':    {name: {'enabled': bool, ...}},   # 'log' here, 'telegram' with S6
+      'targets':    {name: {'enabled': bool, ...}},   # 'log'; 'telegram', 'pr_mail', 'popup' when set up
     }
 
 Per target 'details' and 'categories' may be set, too; missing = the global value.
@@ -37,10 +37,18 @@ CATEGORIES = {
 
 WINDOW_RANGE = (5, 3600)
 
+# Telegram target (core/notify/telegram.py): limits of the settings tab and the schema (cfg/schema/notify.py)
+TELEGRAM_MAX_CHATS = 20                         # chat ids of one bot
+CHAT_ID_RANGE = (-(10 ** 15), 10 ** 15)         # Telegram ids fit into 52 bits; groups are negative
+TOKEN_MAX_LEN = 80
+
+# PR mail target (core/notify/bbs_mail.py): receiver call with SSID
+CALL_MAX_LEN = 9
+
 
 def _default_targets() -> dict:
     return {
-        'log': {'enabled': True},
+        'log': {'enabled': True, 'details': True},     # own log: details on (IPs masked in the line)
     }
 
 

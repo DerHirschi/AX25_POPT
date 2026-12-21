@@ -80,7 +80,8 @@ def _resolve(host: str):
                 _dns_warned[host] = now
                 warn = True
     if warn:
-        logging.getLogger('PoPT').warning(f'BBS: AXIP address {host} of a forward partner not resolved '
+        from cfg.log_helpers import mask_host        # host name only masked in the log (log guide rule 7)
+        logging.getLogger('PoPT').warning(f'BBS: AXIP address {mask_host(host)} of a forward partner not resolved '
                                           f'(DNS), the old addresses count at most {DNS_STALE_MAX // 60} min '
                                           f'after the last good lookup, then the partner is refused until it is '
                                           f'(retry in {DNS_NEG_TTL} s)')
@@ -156,8 +157,12 @@ def conn_way(conn) -> str:
     try:
         if callable(check) and check() is True:
             return WAY_LOCAL
-    except Exception:
-        pass
+    except Exception as ex:
+        # fail closed (B-0318): unknown whether a local link -> treat it as one, it is no forward partner
+        from cfg.log_helpers import log_throttled
+        log_throttled(logging.getLogger('PoPT'), logging.ERROR, ('bbs_conn_way', type(ex).__name__),
+                      f'BBS: local link check failed ({type(ex).__name__}), connection taken as local link')
+        return WAY_LOCAL
     # NET/ROM L4: not only by the circuit (it can still be missing while the session is built)
     if getattr(conn, 'circuit', None) is not None or _is_l4_session(conn):
         return WAY_L4

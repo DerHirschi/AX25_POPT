@@ -162,7 +162,7 @@ class TestReceive(unittest.TestCase):
         msg_no = self.send_with_ack()
         self.rx(f':MD9OWN   :ack{msg_no}', from_call='MD2BBB')
         self.assertIn(msg_no, self.sms.get_spooler_buffer())
-        self.assertNotIn('ack_state', self.pool('message')[-1])
+        self.assertEqual(self.pool('message')[-1]['ack_state'], 'queued')       # M2: unchanged
 
     # E3
     def test_reply_ack_acknowledges_our_message(self):
@@ -315,6 +315,81 @@ class TestChatAckMark(unittest.TestCase):
         self.assertEqual(mark(msgNo='6'), '⏳')                     # M2: in the spooler = waiting
         self.assertEqual(mark(msgNo='8', ack_state='timeout'), '❌')
         self.assertEqual(mark(), '')
+        self.assertEqual(mark(msgNo='9', ack_state='resent'), '↻')        # M2 rest
+        self.assertEqual(mark(msgNo='9', ack_state='queued'), '⏳')
+        self.assertEqual(mark(msgNo='9'), '✔')                     # stored before M2, no longer spooled
+
+
+class TestMsgStatus(unittest.TestCase):
+    """ PRIO 32 M2 rest: status per message (Tk-free helpers for the windows) """
+
+    def test_status(self):
+        from ax25aprs.aprs_msg_store import msg_status
+        self.assertEqual(msg_status({}), 'noack')
+        self.assertEqual(msg_status(None), 'noack')
+        self.assertEqual(msg_status({'msgNo': '3'}), 'old')
+        self.assertEqual(msg_status({'msgNo': '3'}, in_spooler=True), 'sent')
+        for state in ('queued', 'sent', 'ack', 'rej', 'timeout', 'resent'):
+            self.assertEqual(msg_status({'msgNo': '3', 'ack_state': state}), state)
+        self.assertEqual(msg_status({'msgNo': '3', 'ack_state': 'bogus'}), 'old')
+
+    def test_text_and_resend(self):
+        from ax25aprs.aprs_msg_store import can_resend, msg_status_text
+        self.assertEqual(msg_status_text({'msgNo': '3', 'ack_state': 'sent', 'tries': 2}, max_tries=6), '⏳ 2/6')
+        self.assertEqual(msg_status_text({'msgNo': '3', 'ack_state': 'timeout', 'tries': 6}), '❌ 6')
+        self.assertEqual(msg_status_text({'msgNo': '3', 'ack_state': 'ack', 'tries': 1}), '✔')
+        self.assertEqual(msg_status_text({}), '')
+        self.assertEqual([can_resend({'msgNo': '3', 'ack_state': s}) for s in ('rej', 'timeout', 'ack', 'sent',
+                                                                                'resent')],
+                         [True, True, False, False, False])
+        self.assertFalse(can_resend({'ack_state': 'timeout'}))
+        self.assertFalse(can_resend(None))
+
+
+class TestPnWindowResend(unittest.TestCase):
+    """ M2: PN window - status column and 'Neu senden' on the chosen message (without building the window) """
+
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from gui.aprs.guiAPRS_SMS.guiAPRS_pn_msg import APRS_msg_SYS_PN
+        self.cls = APRS_msg_SYS_PN
+        self._p = mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_pn_msg.POPT_CFG.get_stat_CFG_keys',
+                             return_value=['MD9OWN'])
+        self._p.start()
+        self.calls = []
+        btn_state = []
+        self.win = SimpleNamespace(
+            _aprs_pn_msg=[{'from': 'MD1AAA', 'addresse': 'MD9OWN', 'msgNo': '4'},
+                          {'from': 'MD9OWN', 'addresse': 'MD1AAA', 'msgNo': '7', 'ack_state': 'timeout',
+                           'tries': 6}],
+            _sel_msg_key=None,
+            _aprs_ais=SimpleNamespace(resend_aprs_msg=lambda *a: self.calls.append(a) or True),
+            _resend_btn=SimpleNamespace(configure=lambda **kw: btn_state.append(kw['state'])),
+            _update_tree=lambda: None, update_spooler_tree=lambda: None)
+        self.btn_state = btn_state
+        for name in ('_selected_msg', '_update_resend_btn', '_btn_resend_msg'):
+            setattr(self.win, name, getattr(self.cls, name).__get__(self.win))
+
+    def tearDown(self):
+        self._p.stop()
+
+    def test_state_column_only_own(self):
+        own, other = self.win._aprs_pn_msg[1], self.win._aprs_pn_msg[0]
+        self.assertEqual(self.cls._state_text(own, {}, 6), '❌ 6/6')
+        self.assertEqual(self.cls._state_text(other, {'4': {}}, 6), '')
+
+    def test_resend_chosen_message(self):
+        self.win._update_resend_btn()
+        self.win._sel_msg_key = ('MD9OWN', 'MD1AAA', '7')
+        self.win._update_resend_btn()
+        self.assertEqual(self.btn_state, ['disabled', 'normal'])
+        self.win._btn_resend_msg()
+        self.assertEqual(self.calls, [('MD9OWN', 'MD1AAA', '7')])
+        self.win._sel_msg_key = ('MD1AAA', 'MD9OWN', '4')               # received: nothing to resend
+        self.win._btn_resend_msg()
+        self.win._update_resend_btn()
+        self.assertEqual((len(self.calls), self.btn_state[-1]), (1, 'disabled'))
 
 if __name__ == '__main__':
     unittest.main()

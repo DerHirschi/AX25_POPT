@@ -18,6 +18,7 @@ import re
 
 from cfg.constant import LANG_IND, LANGUAGE, STYLES_AWTHEMES, STYLES_BULD_IN_LINUX, STYLES_BULD_IN_WIN
 from cfg.default_config import getNew_shutdown_cfg
+from cfg.guestbook_cfg import LIMITS as GUESTBOOK_LIMITS, normalize_guestbook_cfg
 from cfg.logger_config import LOG_LIMITS, normalize_logging_cfg
 from cfg.schema.general import DISCONNECT_TIMEOUT_MAX
 from cfg.units import UNIT_SYSTEMS, WIND_UNITS, METRIC, normalize_unit_cfg
@@ -36,12 +37,15 @@ GUI_KEYS = ('gui_lang', 'gui_cfg_qth', 'gui_cfg_locator', 'gui_parm_style_name',
 LOG_FIELDS = tuple(LOG_LIMITS)      # retention_days, max_mb, files
 SHUTDOWN_LIMITS = (0, DISCONNECT_TIMEOUT_MAX)   # s, 0 = hard at once (cfg/schema/general.py)
 SHUTDOWN_CFG_KEY = 'shutdown_cfg'               # = core/shutdown_disconnect.SHUTDOWN_CFG_KEY (cfg does not load core)
+# guestbook of the node CLI (DEV-CLI, config DEV-Config cfg/guestbook_cfg.py): form field -> config key
+GUESTBOOK_FIELDS = (('gb_interval', 'flood_interval_min'), ('gb_per_day', 'flood_per_day'), ('gb_keep', 'keep'))
 _LOCATOR = re.compile(r'^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2})?)?$')
 _COLOR = re.compile(r'^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{12})$|^[A-Za-z][A-Za-z0-9 ]*$')
 # string keys of the field labels (error sentences name the field)
 FIELD_LABELS = dict(autosave='cfg_gen_autosave_min', gui_cfg_vor_tx_col='cfg_gen_color_sent',
                     gui_cfg_vor_col='cfg_gen_color_typed', gui_cfg_vor_bg_col='cfg_gen_color_bg',
-                    shutdown_timeout='cfg_gen_shutdown_timeout',
+                    shutdown_timeout='cfg_gen_shutdown_timeout', gb_interval='cfg_gen_gb_interval',
+                    gb_per_day='cfg_gen_gb_per_day', gb_keep='cfg_gen_gb_keep',
                     **{'log_' + key: 'cfg_gen_log_' + key for key in LOG_LIMITS})
 _DEFAULT_COLORS = {'gui_cfg_vor_tx_col': 'white', 'gui_cfg_vor_col': '#25db04', 'gui_cfg_vor_bg_col': 'black'}
 
@@ -90,8 +94,9 @@ def shutdown_timeout(shutdown_cfg) -> int:
     return max(SHUTDOWN_LIMITS[0], min(SHUTDOWN_LIMITS[1], value))
 
 
-def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: dict = None) -> dict:
-    """ Start values of the form; all entry fields as str. """
+def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: dict = None,
+                  guestbook_cfg: dict = None) -> dict:
+    """ Start values of the form; all entry fields as str (the guestbook switch as bool). """
     gui_cfg = gui_cfg or {}
     unit_cfg = normalize_unit_cfg(unit_cfg)
     log_cfg = normalize_logging_cfg(log_cfg)
@@ -110,6 +115,10 @@ def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: di
         form[key] = str(gui_cfg.get(key, _DEFAULT_COLORS[key]) or _DEFAULT_COLORS[key])
     for key in LOG_FIELDS:
         form['log_' + key] = str(log_cfg[key])
+    guestbook = normalize_guestbook_cfg(guestbook_cfg)
+    form['gb_on'] = guestbook['on']
+    for field, key in GUESTBOOK_FIELDS:
+        form[field] = str(guestbook[key])
     return form
 
 
@@ -127,8 +136,8 @@ def _int_field(form: dict, field: str, low: int, high: int, errors: list):
 
 
 def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: dict = None,
-            shutdown_cfg: dict = None):
-    """ Form -> (result, errors). result holds complete new sub-dicts for gui/unit/log/shutdown. """
+            shutdown_cfg: dict = None, guestbook_cfg: dict = None):
+    """ Form -> (result, errors). result holds complete new sub-dicts for gui/unit/log/shutdown/guestbook. """
     errors = []
     gui = {}
     lang = form.get('language')
@@ -167,11 +176,19 @@ def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: di
     else:
         shutdown['disconnect_timeout'] = shutdown_timeout(shutdown_cfg)
 
-    return dict(gui=gui, unit=unit, log=log, shutdown=shutdown), errors
+    guestbook = normalize_guestbook_cfg(guestbook_cfg)     # keeps unknown keys of a newer PoPT
+    if 'gb_on' in form:                     # a form without the fields keeps the stored values
+        guestbook['on'] = bool(form['gb_on'])
+        for field, key in GUESTBOOK_FIELDS:
+            guestbook[key] = _int_field(form, field, *GUESTBOOK_LIMITS[key], errors)
+
+    return dict(gui=gui, unit=unit, log=log, shutdown=shutdown, guestbook=guestbook), errors
 
 
-def changed_parts(result: dict, gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: dict = None) -> set:
-    """ Names of the parts ('gui', 'unit', 'log', 'shutdown') whose values differ from the current config. """
+def changed_parts(result: dict, gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: dict = None,
+                  guestbook_cfg: dict = None) -> set:
+    """ Names of the parts ('gui', 'unit', 'log', 'shutdown', 'guestbook') whose values differ from the current
+    config. """
     parts = set()
     gui_cfg = gui_cfg or {}
     if any(result['gui'].get(key) != _normalized_gui(gui_cfg, key) for key in GUI_KEYS):
@@ -183,6 +200,9 @@ def changed_parts(result: dict, gui_cfg: dict, unit_cfg: dict, log_cfg: dict, sh
     if 'shutdown' in result and \
             result['shutdown'].get('disconnect_timeout') != shutdown_timeout(shutdown_cfg):
         parts.add('shutdown')
+    if 'guestbook' in result and \
+            normalize_guestbook_cfg(result['guestbook']) != normalize_guestbook_cfg(guestbook_cfg):
+        parts.add('guestbook')
     return parts
 
 
