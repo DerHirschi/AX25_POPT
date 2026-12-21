@@ -2,7 +2,7 @@ import socket
 import time
 from collections import deque
 
-from ax25.ax25_ports.serial_opt import serial, SerialException, require_serial    # pyserial optional (F5)
+from ax25.ax25_ports.serial_opt import serial, require_serial    # pyserial optional (F5)
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
@@ -72,15 +72,8 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
                                             self._port_param[1],
                                             timeout=0.4,
                                             #write_timeout=0.3
-                                            #dsrdtr=self._port_cfg.get('parm_serial_dtr',      True),
-                                            #rtscts=self._port_cfg.get('parm_serial_rts',      True),
-                                            #xonxoff= self._port_cfg.get('parm_serial_xonxoff',False)
                                             )
-                if is_macos():
-                    self.device.dtr      = self._port_cfg.get('parm_serial_dtr',    True)
-                    self.device.rts      = self._port_cfg.get('parm_serial_rts',    True)
-                    self.device.xonxoff  = self._port_cfg.get('parm_serial_xonxoff',False)
-
+                self._apply_serial_lines()
                 self.device_is_running = True
             except Exception as e:
                 self._init_failed(self._logTag + f'KISS serial device {self._port_param} open failed: {e}')
@@ -103,6 +96,23 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
                                                          f"setting KISS mode failed: {e}")
                         self._close_handle(final=False)
                         raise AX25DeviceFAIL
+
+    def _serial_lines_wanted(self) -> bool:
+        """ F3: the stored DTR/RTS/XON-XOFF values go to the line on macOS (as before) and on every other
+            system only with parm_serial_apply_lines (off by default: pyserial defaults, as before) """
+        return is_macos() or bool(self._port_cfg.get('parm_serial_apply_lines', False))
+
+    def _apply_serial_lines(self):
+        """ after each open (also after a device restart, X3b): set the stored line values """
+        if not self._serial_lines_wanted():
+            return
+        dtr = bool(self._port_cfg.get('parm_serial_dtr', True))
+        rts = bool(self._port_cfg.get('parm_serial_rts', True))
+        xonxoff = bool(self._port_cfg.get('parm_serial_xonxoff', False))
+        self.device.dtr = dtr
+        self.device.rts = rts
+        self.device.xonxoff = xonxoff
+        logger.info(self._logTag + f"Serial lines: DTR {int(dtr)}, RTS {int(rts)}, XON/XOFF {int(xonxoff)}")
 
     def _reset_rx(self):
         self._reset_kiss_rx()
