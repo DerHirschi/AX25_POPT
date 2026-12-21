@@ -22,8 +22,9 @@ from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
 from fnc.str_fnc import get_strTab
 from gui.routing.auto_model import mode_texts, collect_auto, link_from_auto, link_off_from_auto, auto_iid, \
     auto_peers_for_config, is_auto_link
-from gui.routing.common import SortableTree, palette
+from gui.routing.common import SortableTree, palette, param_tip, heading_tips
 from gui.routing.link_dialog import LinkDialog, port_choices
+from gui.routing import param_tips as pt
 
 # (key, string key); TNN PARMS number in the text
 PARAMS = [
@@ -126,16 +127,22 @@ class ConfigTab(ttk.Frame):
         node = ttk.LabelFrame(frame, text='Node', padding=4)
         node.pack(fill=tk.X, padx=4, pady=4)
         self._enabled = tk.BooleanVar(self)
-        ttk.Checkbutton(node, text=s('rt_chk_routing_on'), variable=self._enabled,
-                        command=self._mark).grid(row=0, column=0, sticky='w', padx=4)
-        ttk.Label(node, text=s('rt_lbl_node_call')).grid(row=0, column=1, padx=(16, 2))
+        enabled = ttk.Checkbutton(node, text=s('rt_chk_routing_on'), variable=self._enabled, command=self._mark)
+        enabled.grid(row=0, column=0, sticky='w', padx=4)
+        param_tip(pt.NODE['enabled'], enabled)
+        call_label = ttk.Label(node, text=s('rt_lbl_node_call'))
+        call_label.grid(row=0, column=1, padx=(16, 2))
         self._node_call = ttk.Combobox(node, state='readonly', width=10, values=get_node_stations(POPT_CFG))
         self._node_call.grid(row=0, column=2)
+        param_tip(pt.NODE['node_call'], call_label, self._node_call)
         self._node_call.bind('<<ComboboxSelected>>',
                              lambda _e: (self._mark(), self._fill_local(), self._update_auto_ports()))
-        ttk.Label(node, text='Alias:').grid(row=0, column=3, padx=(16, 2))
+        alias_label = ttk.Label(node, text='Alias:')
+        alias_label.grid(row=0, column=3, padx=(16, 2))
         self._alias = tk.StringVar(self)
-        ttk.Entry(node, textvariable=self._alias, width=8).grid(row=0, column=4)
+        alias_entry = ttk.Entry(node, textvariable=self._alias, width=8)
+        alias_entry.grid(row=0, column=4)
+        param_tip(pt.NODE['alias'], alias_label, alias_entry)
         self._alias.trace_add('write', lambda *_a: self._mark())
         if not get_node_stations(POPT_CFG):
             ttk.Label(node, text=s('rt_hint_no_node_station')).grid(row=1, column=0, columnspan=5, sticky='w')
@@ -152,6 +159,7 @@ class ConfigTab(ttk.Frame):
         ttk.Button(bar, text=s('rt_btn_delete'), command=self._del_link).pack(side=tk.LEFT, padx=2)
         self._links = SortableTree(links, LINK_COLUMNS, height=6)
         self._links.pack(fill=tk.BOTH, expand=True)
+        heading_tips(self._links, pt.LINK_COLUMN_KEYS)
         self._links.tree.bind('<Double-1>', lambda _e: self._edit_link())
 
         lower = ttk.PanedWindow(pane, orient=tk.HORIZONTAL)
@@ -164,6 +172,7 @@ class ConfigTab(ttk.Frame):
         ttk.Button(bar, text=s('rt_btn_delete'), command=lambda: self._del_link(True)).pack(side=tk.LEFT, padx=2)
         self._ext = SortableTree(ext, LINK_COLUMNS, height=3)
         self._ext.pack(fill=tk.BOTH, expand=True)
+        heading_tips(self._ext, pt.EXT_COLUMN_KEYS)
         self._ext.tree.bind('<Double-1>', lambda _e: self._edit_link(True))
 
         local = ttk.LabelFrame(lower, text=s('rt_cfg_own_local'))
@@ -175,6 +184,7 @@ class ConfigTab(ttk.Frame):
         ttk.Button(bar, text='Alias…', command=self._set_local_alias).pack(side=tk.LEFT, padx=2)
         self._local = SortableTree(local, LOCAL_COLUMNS, height=3)
         self._local.pack(fill=tk.BOTH, expand=True)
+        heading_tips(self._local, pt.LOCAL_COLUMN_KEYS)
         self._local.tree.bind('<Double-1>', lambda _e: self._set_local_alias())
         lower.add(ext, weight=1)
         lower.add(local, weight=1)
@@ -188,11 +198,14 @@ class ConfigTab(ttk.Frame):
         self._params = {}
         for index, (key, text_key) in enumerate(PARAMS):
             low, high = PARAM_LIMITS[key]
-            ttk.Label(box, text=s(text_key)).grid(row=index, column=0, sticky='w', padx=2, pady=1)
+            label = ttk.Label(box, text=s(text_key))
+            label.grid(row=index, column=0, sticky='w', padx=2, pady=1)
             var = tk.StringVar(self)
             var.trace_add('write', lambda *_a: self._mark())
-            ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=7).grid(row=index, column=1, padx=4)
+            spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=7)
+            spin.grid(row=index, column=1, padx=4)
             ttk.Label(box, text=f'{low}…{high}').grid(row=index, column=2, sticky='w')
+            param_tip(pt.param_key(key), label, spin)
             self._params[key] = var
 
     def _build_bridge(self, frame):
@@ -211,6 +224,7 @@ class ConfigTab(ttk.Frame):
                 var = tk.BooleanVar(self)
                 cb = ttk.Checkbutton(box, variable=var, command=self._mark)
                 cb.grid(row=row + 2, column=col + 1)
+                param_tip(pt.bridge_key(src, dst), cb)
                 if src == dst:
                     cb.state(['disabled'])
                 self._bridge[(src, dst)] = var
@@ -227,9 +241,12 @@ class ConfigTab(ttk.Frame):
         third.pack(side=tk.LEFT, fill=tk.Y, padx=(8, 0))
         own = ttk.LabelFrame(left, text=s('rt_ip_own'), padding=4)
         own.pack(fill=tk.X)
-        ttk.Label(own, text=s('rt_lbl_my_ip')).grid(row=0, column=0, sticky='w')
+        my_ip_label = ttk.Label(own, text=s('rt_lbl_my_ip'))
+        my_ip_label.grid(row=0, column=0, sticky='w')
         self._my_ip = tk.StringVar(self)
-        ttk.Entry(own, textvariable=self._my_ip, width=20).grid(row=0, column=1, padx=4)
+        my_ip_entry = ttk.Entry(own, textvariable=self._my_ip, width=20)
+        my_ip_entry.grid(row=0, column=1, padx=4)
+        param_tip(pt.IP_MY, my_ip_label, my_ip_entry)
         self._my_ip.trace_add('write', lambda *_a: self._mark())
         ttk.Label(own, text=s('rt_hint_my_ip'), wraplength=340, justify=tk.LEFT).grid(
             row=1, column=0, columnspan=3, sticky='w')
@@ -242,6 +259,7 @@ class ConfigTab(ttk.Frame):
         ttk.Button(bar, text=s('rt_btn_delete'), command=self._del_route).pack(side=tk.LEFT, padx=2)
         self._routes = SortableTree(routes, ROUTE_COLUMNS, height=3)
         self._routes.pack(fill=tk.BOTH, expand=True)
+        heading_tips(self._routes, pt.ROUTE_COLUMN_KEYS)
 
         arp = ttk.LabelFrame(left, text=s('rt_ip_static_arp'), padding=4)
         arp.pack(fill=tk.BOTH, expand=True)
@@ -251,18 +269,22 @@ class ConfigTab(ttk.Frame):
         ttk.Button(bar, text=s('rt_btn_delete'), command=self._del_arp).pack(side=tk.LEFT, padx=2)
         self._arp = SortableTree(arp, ARP_COLUMNS, height=3)
         self._arp.pack(fill=tk.BOTH, expand=True)
+        heading_tips(self._arp, pt.ARP_COLUMN_KEYS)
 
         kernel = ttk.LabelFrame(right, text=s('rt_ip_kernel'), padding=4)
         kernel.pack(fill=tk.X)
         self._k_enabled = tk.BooleanVar(self)
-        ttk.Checkbutton(kernel, text=s('rt_chk_kernel_on'), variable=self._k_enabled,
-                        command=self._mark).grid(row=0, column=0, columnspan=2, sticky='w')
-        ttk.Label(kernel, text=s('rt_lbl_kernel_dev')).grid(row=1, column=0, sticky='w')
-        self._k_dev = tk.StringVar(self)
-        ttk.Entry(kernel, textvariable=self._k_dev, width=10).grid(row=1, column=1, sticky='w')
-        ttk.Label(kernel, text=s('rt_lbl_kernel_ip')).grid(row=2, column=0, sticky='w')
-        self._k_ip = tk.StringVar(self)
-        ttk.Entry(kernel, textvariable=self._k_ip, width=18).grid(row=2, column=1, sticky='w')
+        k_on = ttk.Checkbutton(kernel, text=s('rt_chk_kernel_on'), variable=self._k_enabled, command=self._mark)
+        k_on.grid(row=0, column=0, columnspan=2, sticky='w')
+        param_tip(pt.ip_kernel_key('enabled'), k_on)
+        self._k_dev, self._k_ip = tk.StringVar(self), tk.StringVar(self)
+        for row, (key, text_key, var, width) in enumerate((('dev', 'rt_lbl_kernel_dev', self._k_dev, 10),
+                                                           ('ip', 'rt_lbl_kernel_ip', self._k_ip, 18)), start=1):
+            label = ttk.Label(kernel, text=s(text_key))
+            label.grid(row=row, column=0, sticky='w')
+            entry = ttk.Entry(kernel, textvariable=var, width=width)
+            entry.grid(row=row, column=1, sticky='w')
+            param_tip(pt.ip_kernel_key(key), label, entry)
         for var in (self._k_dev, self._k_ip):
             var.trace_add('write', lambda *_a: self._mark())
         ttk.Button(kernel, text=s('rt_btn_kernel_status'),
@@ -274,22 +296,29 @@ class ConfigTab(ttk.Frame):
         self._limits = {}
         for row, key in enumerate(LIMITS_RANGE):
             low, high = LIMITS_RANGE[key]
-            ttk.Label(limits, text=s(f'rt_lim_{key}')).grid(row=row, column=0, sticky='w')
+            label = ttk.Label(limits, text=s(f'rt_lim_{key}'))
+            label.grid(row=row, column=0, sticky='w')
             var = tk.StringVar(self)
             var.trace_add('write', lambda *_a: self._mark())
-            ttk.Spinbox(limits, from_=low, to=high, textvariable=var, width=6).grid(row=row, column=1, padx=4)
+            spin = ttk.Spinbox(limits, from_=low, to=high, textvariable=var, width=6)
+            spin.grid(row=row, column=1, padx=4)
+            param_tip(pt.ip_limit_key(key), label, spin)
             self._limits[key] = var
 
         ports = ttk.LabelFrame(third, text=s('rt_ip_ports'), padding=4)
         ports.pack(fill=tk.X)
-        ttk.Label(ports, text='IP').grid(row=0, column=1)
-        ttk.Label(ports, text='ARP').grid(row=0, column=2)
+        for col, (key, text) in enumerate((('ip', 'IP'), ('arp', 'ARP')), start=1):
+            head = ttk.Label(ports, text=text)
+            head.grid(row=0, column=col)
+            param_tip(pt.IP_PORT[key], head)
         self._port_vars = {}
         for row, (port_id, (name, typ)) in enumerate(sorted(port_choices(self._win.popt).items())):
             ttk.Label(ports, text=f'{port_id}: {name}').grid(row=row + 1, column=0, sticky='w')
             ip_var, arp_var = tk.BooleanVar(self), tk.BooleanVar(self)
-            ttk.Checkbutton(ports, variable=ip_var, command=self._mark).grid(row=row + 1, column=1)
-            ttk.Checkbutton(ports, variable=arp_var, command=self._mark).grid(row=row + 1, column=2)
+            for col, (key, var) in enumerate((('ip', ip_var), ('arp', arp_var)), start=1):
+                cb = ttk.Checkbutton(ports, variable=var, command=self._mark)
+                cb.grid(row=row + 1, column=col)
+                param_tip(pt.IP_PORT[key], cb)
             self._port_vars[port_id] = (ip_var, arp_var)
 
         noip = ttk.LabelFrame(third, text=s('rt_ip_no_ip_links'), padding=4)
@@ -297,6 +326,7 @@ class ConfigTab(ttk.Frame):
         ttk.Label(noip, text=s('rt_hint_no_ip_links'), wraplength=220, justify=tk.LEFT).pack(anchor='w')
         self._noip = tk.Listbox(noip, selectmode=tk.MULTIPLE, height=4, exportselection=False)
         self._noip.pack(fill=tk.BOTH, expand=True)
+        param_tip(pt.IP_NO_IP_LINKS, self._noip)
         self._noip.bind('<<ListboxSelect>>', lambda _e: self._mark())
 
     def _build_auto(self, frame):
@@ -317,6 +347,7 @@ class ConfigTab(ttk.Frame):
             box = ttk.Combobox(ports, state='readonly', width=14, values=modes)
             box.grid(row=index, column=1, padx=6)
             box.bind('<<ComboboxSelected>>', lambda _e: (self._mark(), self._update_auto_ports()))
+            param_tip(pt.AUTO_PORT, box)
             note = ttk.Label(ports, text='')
             note.grid(row=index, column=2, sticky='w')
             self._auto_modes[port_id] = (box, note)
@@ -325,20 +356,25 @@ class ConfigTab(ttk.Frame):
         self._auto_vals = {}
         for index, key in enumerate(('max_km', 'max_links', 'idle_min')):
             _default, low, high = AUTO_LIMITS[key]
-            ttk.Label(limits, text=s(f'rt_auto_{key}')).grid(row=index, column=0, sticky='w', pady=1)
+            label = ttk.Label(limits, text=s(f'rt_auto_{key}'))
+            label.grid(row=index, column=0, sticky='w', pady=1)
             var = tk.StringVar(self)
             var.trace_add('write', lambda *_a: self._mark())
-            ttk.Spinbox(limits, from_=low, to=high, textvariable=var, width=7).grid(row=index, column=1, padx=4)
+            spin = ttk.Spinbox(limits, from_=low, to=high, textvariable=var, width=7)
+            spin.grid(row=index, column=1, padx=4)
+            param_tip(pt.auto_key(key), label, spin)
             ttk.Label(limits, text=f'{low}…{high}').grid(row=index, column=2, sticky='w')
             self._auto_vals[key] = var
         self._auto_unknown = tk.BooleanVar(self)
-        ttk.Checkbutton(limits, text=s('rt_auto_unknown'), variable=self._auto_unknown,
-                        command=self._mark).grid(row=3, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        unknown = ttk.Checkbutton(limits, text=s('rt_auto_unknown'), variable=self._auto_unknown, command=self._mark)
+        unknown.grid(row=3, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        param_tip(pt.auto_key('unknown'), unknown)
         self._auto_locks = {}           # lock_export / lock_transit -> BooleanVar
         for index, key in enumerate(('lock_export', 'lock_transit')):
             var = tk.BooleanVar(self)
-            ttk.Checkbutton(limits, text=s(f'rt_auto_{key}'), variable=var,
-                            command=self._mark).grid(row=4 + index, column=0, columnspan=3, sticky='w')
+            lock = ttk.Checkbutton(limits, text=s(f'rt_auto_{key}'), variable=var, command=self._mark)
+            lock.grid(row=4 + index, column=0, columnspan=3, sticky='w')
+            param_tip(pt.auto_key(key), lock)
             self._auto_locks[key] = var
         ttk.Label(limits, text=s('rt_auto_lock_hint'), wraplength=380,
                   justify=tk.LEFT).grid(row=6, column=0, columnspan=3, sticky='w', pady=(2, 0))

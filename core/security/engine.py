@@ -17,13 +17,14 @@ Bans, call blocks and config changes made by the admin (GUI, CLI) run in the cal
 they only take the short locks of BanTable/CallBlockList and never do file I/O there.
 """
 import ipaddress
+import logging
 import os
 import queue
 import threading
 import time
 from collections import OrderedDict, deque
 
-from cfg.log_helpers import mask_host
+from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
 from core.security.calls import CallBlockList, norm_call
@@ -32,6 +33,7 @@ from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
 from core.security.login_guard import LoginGuard
 from core.security.notices import Notices
+from core.security.own_calls import OwnCallGuard
 from core.security import setup_check
 from core.security.rules import build_rules, rules_for
 from core.security.store import SecurityStore, write_json_atomic, read_json
@@ -49,13 +51,15 @@ SNAPSHOT_EVENTS = 300
 SNAPSHOT_AUDIT = 100
 SNAPSHOT_NOTICES = 200
 NOTICE_PRUNE_SEC = 3600
+OWN_CALL_FILE = 'own_call.json'   # O1b: counters of the own call measuring week
 NULL_STATE = {'enabled': False, 'level': 'none', 'notices_open': 0, 'notices_alarm': 0, 'bans': 0, 'generation': 0}
 SETUP_CHECK_SEC = 3600       # setup check (C3) once an hour
 SETUP_FIRST_SEC = 60         # the first one a minute after start (partner addresses resolved by then)
 LIVE_AUDIT = 500
 AUDIT_MAX_DETAIL = 16           # detail keys per audit record
 AUDIT_MAX_VALUE = 200           # characters per detail value
-AUDIT_SECRET_WORDS = ('pass', 'pw', 'secret', 'token', 'cookie', 'key', 'hash', 'salt', 'otp')
+AUDIT_SECRET_WORDS = ('pass', 'pw', 'secret', 'token', 'cookie', 'key', 'hash', 'salt', 'otp', 'code', 'session',
+                      'sid', 'auth')
 SNAPSHOT_BANS = 2000
 FLOOD_REPEAT = 10.0         # at most one flood event per IP and 10 s
 MAX_QUEUE_PER_PUMP = 5000
@@ -105,6 +109,8 @@ class SecurityEngine:
         self._audit = deque(maxlen=LIVE_AUDIT)
         self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
         self.notices = Notices(clock, keep_days=self._cfg['notice_keep_days'])   # Security Center C2
+        self.own_calls = OwnCallGuard(clock, self._cfg['own_call_guard'])      # O1: own calls, measuring only
+        self.own_calls.apply_cfg(self._cfg['own_call_guard'], self._cfg['enabled'])
         self._notice_pruned = 0.0
         self._checks = {}                        # name -> fnc() -> [hint]: checks of other areas (C3)
         self._checked = None                     # time of the last setup check
@@ -149,6 +155,8 @@ class SecurityEngine:
         self.bans.set_params(cfg)
         self.rules = build_rules(cfg['rules'])
         self.store.retention_days = cfg['retention_days']
+        if hasattr(self, 'own_calls'):
+            self.own_calls.apply_cfg(cfg['own_call_guard'], cfg['enabled'])
         if hasattr(self, 'notices'):
             self.notices.keep_days = cfg['notice_keep_days']
         self.f2b.set_enabled(cfg['f2b_log'])
@@ -256,8 +264,10 @@ class SecurityEngine:
                 ent['detail'] = clean
             self._audit.append(ent)
             self.store.put('audit', ent)
-            logger.info(f"Security audit: {ent['service']} {ent['action']}"
-                        f"{' by ' + ent['call'] if ent['call'] else ''}{' from ' + mask_host(ip) if ip else ''}")
+            # one line per service/action and minute: a login_fail audit per attacker try must not flood (LOGS S2)
+            log_throttled(logger, logging.INFO, ('sec_audit', ent['service'], ent['action']),
+                          f"Security audit: {ent['service']} {ent['action']}"
+                          f"{' by ' + ent['call'] if ent['call'] else ''}{' from ' + mask_host(ip) if ip else ''}")
         except Exception as ex:          # never break the caller (web handler, CLI)
             self.errors += 1
             logger.error(f'Security: audit failed: {ex!r}')
@@ -443,7 +453,9 @@ class SecurityEngine:
                     self.tick()
             except Exception as ex:
                 self.errors += 1
-                logger.error(f'Security worker: {ex}', exc_info=True)
+                # the same error each pass would flood the log (LOGS S4)
+                log_throttled(logger, logging.ERROR, ('sec_worker', type(ex).__name__), f'Security worker: {ex}',
+                              exc_info=True)
 
     def pump(self, limit: int = MAX_QUEUE_PER_PUMP) -> int:
         """ Process queued events (worker; tests call it directly). """
@@ -587,7 +599,9 @@ class SecurityEngine:
         self.notices.add('security', 'alert', text=reason, text_key='sec_ntc_alert',
                          args={'rule': rule.rule_id, 'ip': ip, 'service': service, 'protected': protected},
                          severity='warn', ref=f'ip:{ip}', key=f'alert|{rule.rule_id}|{ip}')
-        logger.info(f"Security: alert {rule.rule_id} for {ip}{' (protected)' if protected else ''}: {reason}")
+        # a security event (logging guide rule 7): the IP stays, but one line per rule and minute (LOGS S1)
+        log_throttled(logger, logging.INFO, ('sec_alert', rule.rule_id),
+                      f"Security: alert {rule.rule_id} for {ip}{' (protected)' if protected else ''}: {reason}")
         for fnc in list(self._alert_callbacks):
             try:
                 fnc(dict(alert))
@@ -651,6 +665,7 @@ class SecurityEngine:
             self._actions.append({'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
             self.store.put('actions', {'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
         self._flush_minute()
+        self.own_calls.tick(now)
         if self._first_tick is None:
             self._first_tick = now
         if (self._checked is None and now - self._first_tick >= SETUP_FIRST_SEC) or \
@@ -704,21 +719,44 @@ class SecurityEngine:
                 self.notices.dirty = False
             except OSError as ex:
                 self.errors += 1
-                logger.error(f'Security: saving notices.json failed: {ex}')
+                log_throttled(logger, logging.ERROR, ('sec_save', 'notices'),
+                              f'Security: saving notices.json failed: {ex}')
             self._last_save = now
+        own = self.own_calls
+        if own.on:                                       # O1b: only while measuring
+            if not own.loaded:                           # switched on while running: keep the earlier counts
+                self._load_own_calls()
+            if own.dirty or force:
+                try:
+                    os.makedirs(self.store.path, exist_ok=True)
+                    own.dirty = False
+                    write_json_atomic(os.path.join(self.store.path, OWN_CALL_FILE), own.to_dict())
+                except OSError as ex:
+                    own.dirty = True
+                    self.errors += 1
+                    log_throttled(logger, logging.ERROR, ('sec_save', 'own_call'),
+                                  f'Security: saving {OWN_CALL_FILE} failed: {ex}')
+                self._last_save = now
         if self.calls.dirty or force:
             try:
                 os.makedirs(self.store.path, exist_ok=True)
                 write_json_atomic(os.path.join(self.store.path, 'call_bans.json'), self.calls.meta_to_dict())
             except OSError as ex:
                 self.errors += 1
-                logger.error(f'Security: saving call_bans.json failed: {ex}')
+                log_throttled(logger, logging.ERROR, ('sec_save', 'call_bans'),
+                              f'Security: saving call_bans.json failed: {ex}')
             self._last_save = now
 
     def _load(self):
         self.bans.load_dict(self.store.load_bans())
         self.calls.load_meta(read_json(os.path.join(self.store.path, 'call_bans.json'), {}) or {})
         self.notices.load_dict(read_json(os.path.join(self.store.path, 'notices.json'), {}) or {})
+        if self.own_calls.on:
+            self._load_own_calls()
+
+    def _load_own_calls(self):
+        """ O1b: earlier counts of the measuring week. A bad file is moved to .bad by read_json; counting goes on. """
+        self.own_calls.load_dict(read_json(os.path.join(self.store.path, OWN_CALL_FILE), None))
 
     # ================================================================== admin (any thread)
     def ban(self, target, duration=None, reason='', source='manual', note='', service=''):
@@ -802,6 +840,7 @@ class SecurityEngine:
             'audit': list(self._audit)[-SNAPSHOT_AUDIT:],
             'login_waits': self.logins.waiting()[:100],
             'notices': self.notices.list(limit=SNAPSHOT_NOTICES),
+            'own_call': self.own_calls.snapshot(),
             'hours': [dict(h, events=dict(h['events'])) for h in hours],
             'traffic': self.traffic.snapshot(),
             'services': [dict(v, service=k[0], port_id=k[1]) for k, v in list(self._services.items())],

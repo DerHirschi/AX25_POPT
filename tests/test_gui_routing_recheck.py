@@ -11,7 +11,7 @@ TEXTS = {'rt_check_recheck_eff': 'eff {} min', 'rt_check_recheck_auto': '(auto)'
 
 class TestRecheck(unittest.TestCase):
     def test_strings(self):
-        for key in ('rt_check_lim_recheck_min', 'rt_check_tip_recheck_min', 'rt_check_recheck_eff',
+        for key in ('rt_check_lim_recheck_min', 'rt_check_recheck_eff',
                     'rt_check_recheck_auto'):
             self.assertEqual(len(STR_TABLE_ROUTING[key]), 11, key)
             self.assertTrue(all(STR_TABLE_ROUTING[key]), key)

@@ -136,6 +136,26 @@ class TestTooltipWidgets(unittest.TestCase):
         self.assertEqual((tip.text, btn.help_text), ('kurz', 'lang und ausführlich'))
         self.assertEqual(self.gt.attach_texts(self.entry, '', ''), (None, None))
 
+    def test_heading_tip_follows_the_column(self):
+        from types import SimpleNamespace
+        tree = ttk.Treeview(self.win, columns=('a', 'b'), show='headings', height=2)
+        for col in ('a', 'b'):
+            tree.heading(col, text=col.upper())
+            tree.column(col, width=80)
+        tree.pack()
+        self.win.update()
+        tip = self.gt.HeadingTip(tree, lambda col: {'a': 'help A'}.get(col, ''), delay=1)
+        tip._motion(SimpleNamespace(x=20, y=5))                  # heading of column a
+        self.assertEqual(tip.text, 'help A')
+        self.assertIsNotNone(tip._after)
+        tip._show()
+        self.assertTrue(tip.is_shown())
+        tip._motion(SimpleNamespace(x=120, y=5))                 # column b: other text, here none
+        self.assertFalse(tip.is_shown())
+        self.assertEqual(tip.text, '')
+        tip._motion(SimpleNamespace(x=20, y=40))                 # body, not the heading
+        self.assertIsNone(tip._col)
+
     def test_routing_common_uses_the_shared_tooltip(self):
         from gui.routing import common
         self.assertIs(common.Tooltip, self.gt.Tooltip)
