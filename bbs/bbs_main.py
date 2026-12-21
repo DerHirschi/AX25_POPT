@@ -838,15 +838,20 @@ class BBS:
     # Local system bulletin from any thread (monthly report, DEV-Plan-Headless PRIO 54)
     SYS_BL_Q_MAX = 10
 
-    def queue_system_bulletin(self, topic: str, subject: str, text: str, bid: str) -> bool:
-        """ Thread safe: queues a local bulletin (typ B to `topic`, no distributor), written by main_cron.
-            Stored in this box only: no forward, no mail bell. `bid` is fixed by the caller (1-12 of A-Z0-9);
-            a BID this box knows already is skipped when written, so a second run gives no double.
-            False on invalid values or a full queue. Never raises. """
+    def queue_system_bulletin(self, topic: str, subject: str, text: str, bid: str, dist: str = '') -> bool:
+        """ Thread safe: queues a bulletin (typ B to `topic`), written by main_cron; no mail bell. `bid` is fixed by
+            the caller (1-12 of A-Z0-9); a BID this box knows already is skipped when written, so a second run gives
+            no double. dist '' (default): stored in this box only, no forward. dist set (1-6 of A-Z0-9 and '#',
+            e.g. DL or EU; PLAN-HEADLESS>BBS-5, set by the sysop): topic@dist on the normal bulletin forward;
+            without a route it stays local. False on invalid values or a full queue. Never raises. """
         try:
             topic = str(topic or '').strip().upper()
             bid = str(bid or '').strip().upper()
             subject = str(subject or '').strip()
+            dist = str(dist or '').strip().upper()
+            if dist and not (len(dist) <= 6 and dist.replace('#', '').isalnum() and dist.isascii()):
+                log_throttled(BBS_LOG, logging.WARNING, 'sys_bl_arg', self._logTag + 'System bulletin: invalid values')
+                return False
             if not (topic.isalnum() and len(topic) <= 6 and bid.isalnum() and len(bid) <= 12
                     and topic.isascii() and bid.isascii() and subject):
                 log_throttled(BBS_LOG, logging.WARNING, 'sys_bl_arg', self._logTag + 'System bulletin: invalid values')
@@ -856,13 +861,13 @@ class BBS:
                 if len(q) >= self.SYS_BL_Q_MAX:
                     log_throttled(BBS_LOG, logging.WARNING, 'sys_bl_full', self._logTag + 'System bulletin queue full')
                     return False
-                q.append((topic, subject, str(text or ''), bid))
+                q.append((topic, subject, str(text or ''), bid, dist))
             return True
         except Exception as ex:
             logger.error(self._logTag + f'queue_system_bulletin: {ex!r}')
             return False
 
-    def _deliver_local_bulletin(self, topic: str, subject: str, text: str, bid: str):
+    def _deliver_local_bulletin(self, topic: str, subject: str, text: str, bid: str, dist: str = ''):
         """ -> MID, or None when the BID is known already (mail present, or noted in the BID table) """
         if self.is_bid_in_db(bid) != FWD_RESP_OK:
             BBS_LOG.info(self._logTag + f'Local system bulletin {bid}: known, skipped')
@@ -873,12 +878,16 @@ class BBS:
             sender          = str(self._pms_cfg.get('user', '')),
             sender_bbs      = str(self._own_bbs_address),
             receiver        = topic,
-            recipient_bbs   = '',
+            recipient_bbs   = dist,
             subject         = subject[:79],
             msg             = text.encode('UTF-8', 'ignore').replace(LF, CR),
             flag            = 'S+'
         ))
         mid = self.new_msg(out_msg)
+        if dist and self.add_local_msg_to_fwd_by_id(mid, bid=bid):
+            self.note_rx_bid(bid, mid)
+            BBS_LOG.info(self._logTag + f'System bulletin {bid} to {topic}@{dist}: {subject[:79]} (MID {mid})')
+            return mid
         msg_fm_db = self._db.bbs_get_msg_fm_outTab_by_mid(mid)
         if not msg_fm_db:
             raise ValueError(f'MID {mid} not in the out table')
@@ -894,9 +903,9 @@ class BBS:
         if bl_q:
             with self._sys_pn_lock:
                 todo_bl, bl_q[:] = list(bl_q), []
-            for topic, subject, text, bid in todo_bl:
+            for topic, subject, text, bid, dist in todo_bl:
                 try:
-                    self._deliver_local_bulletin(topic, subject, text, bid)
+                    self._deliver_local_bulletin(topic, subject, text, bid, dist)
                 except Exception as ex:
                     log_throttled(BBS_LOG, logging.ERROR, 'sys_bl_write', self._logTag + f'System bulletin {bid}: {ex!r}')
         if not getattr(self, '_sys_pn_q', None):
@@ -991,13 +1000,14 @@ class BBS:
 
     ###################################
     # Add Msg to system
-    def add_local_msg_to_fwd_by_id(self, mid: int, fwd_bbs_call=''):
+    def add_local_msg_to_fwd_by_id(self, mid: int, fwd_bbs_call='', bid=''):
+        """ bid: a fixed BID for a mail without one (system bulletin); else a new own BID """
         log_tag   = self._logTag + 'Forward Check - Local> '
         msg_fm_db = self._db.bbs_get_msg_fm_outTab_by_mid(mid)
         if not msg_fm_db:
             BBS_LOG.error(log_tag + 'No msg_fm_db')
             return False
-        new_msg = build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid)
+        new_msg = build_msg_header(msg_fm_db, self._own_bbs_address, (lambda _mid, fixed=bid: fixed) if bid else self._new_own_bid)
 
         bid     = new_msg.get('bid_mid', '')
         msg_typ = new_msg.get('message_type', '')
