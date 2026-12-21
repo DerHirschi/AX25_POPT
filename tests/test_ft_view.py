@@ -312,6 +312,39 @@ class TestWindowsSmoke(unittest.TestCase):
         win.destroy_win()
         self.assertIsNone(self.tm.FileSend_win)
 
+    def test_send_dialog_zip(self):
+        """ F5.5: 'pack as ZIP' is off when the window opens; on: one FileTransport for all files """
+        from gui.ft import guiFileTX
+        made = []
+
+        def fake_ft(**kw):
+            obj = mock.Mock(e=False, **{'ft_init.return_value': True})
+            made.append((kw, obj))
+            return obj
+
+        win = guiFileTX.FileSend(self.root)
+        self.assertFalse(win.zip_var.get())
+        other = os.path.join(os.path.dirname(__file__), 'ft_loopback.py')
+        win.add_file(__file__)
+        win.add_file(other)
+        win.zip_var.set(True)
+        win._change_settings()
+        self.assertIn('test_ft_view_2.zip', win._estimate.cget('text'))
+        with mock.patch.object(guiFileTX, 'FileTransport', side_effect=fake_ft):
+            with mock.patch.object(guiFileTX.ft_zip, 'ZIP_MAX_FILES', 1):
+                win._ok_btn_cmd()                               # limit: message, nothing queued, window stays
+            self.assertEqual(made, [])
+            self.assertIn('more than 1 files', win._msg.cget('text'))
+            win._ok_btn_cmd()
+        self.assertEqual(len(made), 1)
+        kw, obj = made[0]
+        self.assertEqual(kw['zip_paths'], [__file__, other])
+        self.assertEqual(kw['filename'], 'test_ft_view_2.zip')
+        self.assertEqual(kw['direction'], 'TX')
+        obj.ft_init.assert_called_once_with()
+        self.assertIn(obj, self.conn.ft_queue)
+        self.assertIsNone(self.tm.FileSend_win)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -22,7 +22,8 @@ from fnc.os_fnc import is_linux, is_macos
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
-from gui.settings.port_settings import model, mesh_model, direwolf_model
+from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings.port_settings import tnc2emu_model
 from gui.settings.port_settings.tnc2emu_views import Tnc2EmuView, FIELD_LABELS as TNC2EMU_LABELS
@@ -33,6 +34,7 @@ FIELD_LABELS.update({key: f'tn_lim_{key}' for key in TELNET_LIMITS})
 FIELD_LABELS.update(mesh_model.FIELD_LABELS)
 FIELD_LABELS.update(direwolf_model.FIELD_LABELS)
 FIELD_LABELS.update(TNC2EMU_LABELS)
+FIELD_LABELS.update(agw_model.FIELD_LABELS)
 
 
 def _platform() -> str:
@@ -226,7 +228,41 @@ class PortSetTab:
         if 'kiss' in groups:
             ttk.Button(extra, text=self._get('pset_kiss_btn'), command=self._open_kiss_cfg_toplevel
                        ).grid(row=0, column=col, sticky='w', padx=(8, 0))
+        if agw_model.GROUP in groups:
+            self._build_agw(frame).grid(row=3, column=0, columnspan=4, sticky='w', pady=(4, 0))
         return frame
+
+    def _build_agw(self, parent):
+        """ PRIO 39 G6: AGW port and flow control of an AGWPE-TCP port (values: agw_model) """
+        form = self._form.setdefault('agw', agw_model.form_of(self.port_setting))
+        row = ttk.Frame(parent)
+        ttk.Label(row, text=self._get('t2e_agw_port')).grid(row=0, column=0, sticky='w', padx=(0, 6))
+        port = ttk.Entry(row, textvariable=self._var('agw_port', tk.StringVar, form['agw_port']), width=5)
+        port.grid(row=0, column=1, sticky='w', padx=(0, 18))
+        port.bind('<KeyRelease>', self.set_need_reinit)
+        Tooltip(port, self._get('t2e_agw_port_tip'))
+        flow_var = self._var('agw_flow', tk.BooleanVar, form['agw_flow'])
+        flow = ttk.Checkbutton(row, text=self._get('t2e_agw_flow'), variable=flow_var,
+                               command=self._on_agw_flow)
+        flow.grid(row=0, column=2, sticky='w', padx=(0, 10))
+        Tooltip(flow, self._get('t2e_agw_flow_tip'))
+        ttk.Label(row, text=self._get('t2e_agw_outstanding')).grid(row=0, column=3, sticky='w', padx=(0, 6))
+        self._agw_out = ttk.Entry(row, width=4,
+                                  textvariable=self._var('agw_outstanding', tk.StringVar, form['agw_outstanding']))
+        self._agw_out.grid(row=0, column=4, sticky='w')
+        Tooltip(self._agw_out, self._get('t2e_agw_flow_tip'))
+        self._agw_out_state()
+        return row
+
+    def _agw_out_state(self):
+        var = self._vars.get('agw_flow')
+        if var is not None and getattr(self, '_agw_out', None) is not None:
+            on = agw_model.outstanding_enabled(dict(agw_flow=var.get()))
+            self._agw_out.configure(state='normal' if on else 'disabled')
+
+    def _on_agw_flow(self):
+        self._agw_out_state()
+        self.set_need_reinit()
 
     def _label(self, key: str) -> str:
         if not key:
@@ -581,6 +617,11 @@ class PortSetTab:
             self._dw_view.sync(form['direwolf'])
         if self._tnc2emu_view is not None:
             self._tnc2emu_view.sync()
+        if 'agw_flow' in self._vars:
+            agw = form.setdefault('agw', agw_model.form_of(self.port_setting))
+            agw['agw_port'] = self._vars['agw_port'].get()
+            agw['agw_flow'] = bool(self._vars['agw_flow'].get())
+            agw['agw_outstanding'] = self._vars['agw_outstanding'].get()
 
     def _on_type_change(self, _event=None):
         self._sync_form()

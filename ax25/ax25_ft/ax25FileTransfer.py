@@ -18,7 +18,7 @@ from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, load_ft_cfg, peer_calls, REASON_DENIED, \
     REASON_BATCH, REASON_STORE
 from ax25.ax25_ft.ft_resume import ResumableRxFile
-from ax25.ax25_ft import share_upload, ft_ask, ft_history
+from ax25.ax25_ft import share_upload, ft_ask, ft_history, ft_zip
 from ax25.ax25_ft.ft_log import trace_frame, trace_end
 try:        # statistics window, provider 'filetransfer' (DEV-Statistik, core/statistics/ft_stats.py; R22c ticket)
     from core.statistics.ft_stats import FT_STATS
@@ -156,13 +156,16 @@ class FileTransport(object):
                  direction: str = 'TX',
                  load_async: bool = False,
                  opener=None,
-                 read_limit: int = 0
+                 read_limit: int = 0,
+                 zip_paths=None
                  ):
         """
         load_async (TX, GUI): read the file and its CRC in a worker thread instead of the caller's
         thread; raw_data_len is the file size at once, the transfer starts when the file is loaded.
         opener (TX, file area): object with .size and .open() -> binary file object (share_area.ShareOpener:
         no link followed); read_limit: more bytes than this -> not sent (0 = no limit). Implies load_async.
+        zip_paths (TX, send dialog F5.5): pack these files as one ZIP (ft_zip) in the load worker and send it under
+        the name filename; the paths are only read, never sent as names. Implies load_async.
         Calls from other threads (GUI): request_abort / request_pause / request_wait only, they are
         carried out by ft_crone in the port thread.
         """
@@ -175,6 +178,7 @@ class FileTransport(object):
         self.connection = connection
         self._opener = opener
         self._read_limit = int(read_limit or 0)
+        self._zip_paths = list(zip_paths) if zip_paths else None
         self.file_mtime = None          # TX with opener: mtime of the opened file (fstat)
 
         """
@@ -240,7 +244,9 @@ class FileTransport(object):
             self.class_protocol = self.prot_dict[self.param_protocol](self)
 
         if self.dir == 'TX':
-            if opener is not None:
+            if self._zip_paths:
+                self._start_load_zip()
+            elif opener is not None:
                 self._start_load_opener()
             elif load_async:
                 self._start_load()
@@ -356,12 +362,32 @@ class FileTransport(object):
 
         threading.Thread(target=work, name='FT-TX-load', daemon=True).start()
 
+    def _start_load_zip(self):
+        """ TX of a packed archive (F5.5): the file sizes as a first guess, the ZIP built in a worker """
+        paths = self._zip_paths
+        error = ft_zip.check(paths)
+        if error:
+            self._set_loaded(b'', 0, error)
+            return
+        try:
+            self.raw_data_len = sum(os.path.getsize(p) for p in paths)
+        except (OSError, ValueError) as e:
+            self._set_loaded(b'', 0, str(e))
+            return
+
+        def work():
+            data, error = ft_zip.pack(paths)
+            self.file_mtime = time.time()       # never stat filename: it is only the name for the peer
+            self._set_loaded(data, get_crc(data) if data else 0, error)
+
+        threading.Thread(target=work, name='FT-TX-zip', daemon=True).start()
+
     def file_mtime_now(self):
         """ TX: modification time (opened file of the area, else the path), None if unknown """
         if self.file_mtime is not None:
             return self.file_mtime
-        if self._opener is not None:
-            return None             # never stat the path of an area file (it may be a link by now)
+        if self._opener is not None or self._zip_paths:
+            return None             # never stat the path of an area file (it may be a link by now) / a ZIP name
         try:
             return os.path.getmtime(self.param_filename)
         except (OSError, ValueError):
