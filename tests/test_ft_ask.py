@@ -166,6 +166,24 @@ class TestAsk(_Base):
             self.assertEqual(self.files(), [name], proto)
             os.remove(os.path.join(self.dl, name))
 
+    def test_known_call_headless_never(self):
+        # R23c SOLL-1: without a front end rx_policy_headless alone decides; 'never' rejects known calls too
+        ft_ask.set_available(False)
+        self.addCleanup(ft_ask.set_available, True)
+        from cfg.ft_cfg import normalize_ft_cfg
+        for headless, accept in (('never', False), ('known', True), ('always', True)):
+            n = normalize_ft_cfg(dict(rx_policy='ask', rx_policy_headless=headless, rx_allow_calls=['MD1TX']))
+            self.assertEqual(decide_rx(n, 'MD1TX-7', 10)[0], accept, headless)
+        n = normalize_ft_cfg(dict(rx_policy='ask', rx_policy_headless='never', rx_allow_calls=['MD1TX']))
+        ft_ask.set_available(True)                          # a front end again: known call at once
+        self.assertEqual(decide_rx(n, 'MD1TX-7', 10), (True, ''))
+        ft_ask.set_available(False)
+        for proto, name in PROTOS:
+            lb = self.start(proto, rx_allow_calls=['MD1TX'])     # start(): rx_policy_headless 'never'
+            self.assertEqual(ft_ask.pending(), [], proto)
+            self.finish(lb)
+            self.assertNotIn(name, self.files(), proto)
+
     def test_without_front_end_headless(self):
         ft_ask.set_available(False)
         self.addCleanup(ft_ask.set_available, True)         # setUp's cleanup takes it back down
