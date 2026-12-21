@@ -21,7 +21,7 @@ import re
 
 from cfg.log_helpers import safe_text
 from cfg.notify_cfg import (CALL_MAX_LEN, CALLS_MAX, CATEGORIES, CHAT_ID_RANGE, REPORT_NOTE_MAX, TELEGRAM_MAX_CHATS, WINDOW_RANGE,
-                            clean_topic, normalize_notify_cfg)
+                            clean_dist, clean_topic, normalize_notify_cfg)
 from cfg.schema.notify import CATEGORY_TEXTS, ENTRIES, GROUPS
 
 KEEP = object()                 # collect(token=KEEP): the stored token stays
@@ -234,6 +234,12 @@ def _collect_report(new: dict, form: dict, lang: int, errors: list):
         errors.append(('notify.status_report.topic', 'notify_err_topic', (label('notify.status_report.topic', lang),)))
     else:
         rep['topic'] = topic or rep['topic']
+    dist_in = str(form.get('dist', '') or '').strip()
+    dist = clean_dist(dist_in)
+    if dist_in and not dist:
+        errors.append(('notify.status_report.dist', 'notify_err_dist', (label('notify.status_report.dist', lang),)))
+    else:
+        rep['dist'] = dist
     note = str(form.get('note', '') or '').strip()
     if len(note) > REPORT_NOTE_MAX:
         errors.append(('notify.status_report.note', 'notify_err_note',
@@ -242,14 +248,21 @@ def _collect_report(new: dict, form: dict, lang: int, errors: list):
         rep['note'] = note
 
 
-def report_preview(note: str = None):
+def dist_needs_confirm(notify_cfg: dict, form: dict) -> bool:
+    """ A new distributor sends the report into the network: ask before saving """
+    old = normalize_notify_cfg(notify_cfg)['status_report']['dist']
+    new = clean_dist((form.get('report') or {}).get('dist', ''))
+    return bool(new) and new != old
+
+
+def report_preview(note: str = None, dist: str = None):
     """ (subject, text) of the previous month from the running PoPT, or None without one. Slow (reads the
     statistics of a month): call it outside the Tk thread. """
     from core.notify import status_report
     job = status_report.current_job()
     if job is None:
         return None
-    return job.build(job.preview_period(), note=note)
+    return job.build(job.preview_period(), note=note, dist=dist)
 
 
 def sysop_call() -> str:

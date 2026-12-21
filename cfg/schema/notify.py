@@ -6,7 +6,7 @@ Changes take effect without a restart: the hub reads the config every second.
 '*' in notify.targets.* is the name of a target ('log', 'telegram', 'pr_mail', 'popup'). The global 'details' and
 'categories' are the defaults of a target that has none of its own.
 """
-from cfg.notify_cfg import (CALLS_FIELD_MAX, CALLS_MAX, CHAT_ID_RANGE, REPORT_NOTE_MAX, REPORT_TOPIC_MAX, TELEGRAM_MAX_CHATS,
+from cfg.notify_cfg import (CALLS_FIELD_MAX, CALLS_MAX, CHAT_ID_RANGE, REPORT_DIST_MAX, REPORT_NOTE_MAX, REPORT_TOPIC_MAX, TELEGRAM_MAX_CHATS,
                              TOKEN_MAX_LEN, WINDOW_RANGE)
 from cfg.schema import P
 
@@ -120,6 +120,13 @@ def _entries():
           ('Kurzer Text am Ende des Berichts, höchstens 5 Zeilen. Umlaute werden umgeschrieben (ä → ae).',
            'Short text at the end of the report, at most 5 lines. Umlauts are transliterated (ä -> ae).'),
           'str', max_len=REPORT_NOTE_MAX, owner=OWNER),
+        P('notify.status_report.dist', 'notify.status_report', ('Verteiler', 'Distributor'),
+          ('Leer = nur die eigene BBS (Vorgabe). Mit Verteiler (z. B. eine Region, A–Z, 0–9 und #, höchstens 6 '
+           'Zeichen) geht der Bericht über den normalen Bulletin-Forward ins Netz. Erst nach Rückfrage.',
+           'Empty = the own BBS only (default). With a distributor (e.g. a region, A-Z, 0-9 and #, at most 6 '
+           'characters) the report goes into the network over the normal bulletin forward. Only after a '
+           'confirmation.'),
+          'str', max_len=REPORT_DIST_MAX, owner=OWNER),
     ]
     return ret
 

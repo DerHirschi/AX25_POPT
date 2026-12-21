@@ -261,24 +261,25 @@ class TestReportForm(unittest.TestCase):
         self.form = nm.form_from_cfg(self.cfg)
 
     def test_defaults_and_round_trip(self):
-        self.assertEqual(self.form['report'], {'enabled': False, 'topic': 'POPTST', 'note': ''})
+        self.assertEqual(self.form['report'], {'enabled': False, 'topic': 'POPTST', 'note': '', 'dist': ''})
         new, errors = nm.collect(self.cfg, self.form)
         self.assertEqual((new, errors), (self.cfg, []))
         self.assertFalse(nm.has_changes(self.cfg, self.form))
 
     def test_switch_topic_note(self):
-        self.form['report'] = {'enabled': True, 'topic': 'stat', 'note': '  Antenne neu  '}
+        self.form['report'] = {'enabled': True, 'topic': 'stat', 'note': '  Antenne neu  ', 'dist': ''}
         self.assertTrue(nm.has_changes(self.cfg, self.form))
         new, errors = nm.collect(self.cfg, self.form)
         self.assertEqual(errors, [])
-        self.assertEqual(new['status_report'], {'enabled': True, 'topic': 'STAT', 'note': 'Antenne neu'})
+        self.assertEqual(new['status_report'], {'enabled': True, 'topic': 'STAT', 'note': 'Antenne neu', 'dist': ''})
         self.assertFalse(new['enabled'])                        # independent of the master switch
         self.assertFalse(nm.has_changes(new, nm.form_from_cfg(new)))
 
     def test_errors_keep_the_old_value(self):
-        self.form['report'] = {'enabled': False, 'topic': 'TOOLONG', 'note': 'x' * (NC.REPORT_NOTE_MAX + 1)}
+        self.form['report'] = {'enabled': False, 'topic': 'TOOLONG', 'note': 'x' * (NC.REPORT_NOTE_MAX + 1),
+                               'dist': 'D L'}
         new, errors = nm.collect(self.cfg, self.form, EN)
-        self.assertEqual([k for _p, k, _a in errors], ['notify_err_topic', 'notify_err_note'])
+        self.assertEqual([k for _p, k, _a in errors], ['notify_err_topic', 'notify_err_dist', 'notify_err_note'])
         self.assertEqual(new['status_report'], self.cfg['status_report'])
 
     def test_schema(self):
@@ -286,6 +287,17 @@ class TestReportForm(unittest.TestCase):
         self.assertEqual(S.find('notify.status_report.note')['max_len'], NC.REPORT_NOTE_MAX)
         for key in ('enabled', 'topic', 'note'):
             self.assertFalse(S.remote_writable(f'notify.status_report.{key}'))
+
+    def test_distributor(self):
+        self.form['report']['dist'] = 'dl'
+        self.assertTrue(nm.dist_needs_confirm(self.cfg, self.form))
+        new, errors = nm.collect(self.cfg, self.form)
+        self.assertEqual((errors, new['status_report']['dist']), ([], 'DL'))
+        self.assertFalse(nm.dist_needs_confirm(new, nm.form_from_cfg(new)))       # unchanged: no question
+        form = nm.form_from_cfg(new)
+        form['report']['dist'] = ''
+        self.assertFalse(nm.dist_needs_confirm(new, form))                         # back to local: no question
+        self.assertEqual(S.find('notify.status_report.dist')['max_len'], NC.REPORT_DIST_MAX)
 
     def test_preview_without_running_popt(self):
         from core.notify import status_report
@@ -507,17 +519,32 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(self.tab.has_changes())
         self.assertTrue(self.tab.save_config())
         self.assertEqual(self.cfg.get_notify_cfg()['status_report'],
-                         {'enabled': True, 'topic': 'STAT', 'note': 'Port 1 im Dezember aus'})
+                         {'enabled': True, 'topic': 'STAT', 'note': 'Port 1 im Dezember aus', 'dist': ''})
         self.assertEqual(self.tab._vars['report_topic'].get(), 'STAT')
         self.assertFalse(self.tab.has_changes())
         self.tab._vars['report_topic'].set('A B')
         self.assertFalse(self.tab.save_config())
         self.assertEqual([k for _p, k, _a in self.tab.errors], ['notify_err_topic'])
 
+    def test_report_distributor_asks(self):
+        self.tab._vars['report_dist'].set('dl')
+        with patch('gui.settings.guiNotifySettings.messagebox.askyesno', return_value=False) as ask:
+            self.assertFalse(self.tab.save_config())
+        ask.assert_called_once()
+        self.assertIn('DL', ask.call_args[0][1])
+        self.assertEqual(self.tab._vars['report_dist'].get(), '')          # declined: back to local
+        self.assertEqual(self.cfg.get_notify_cfg()['status_report']['dist'], '')
+        self.tab._vars['report_dist'].set('dl')
+        with patch('gui.settings.guiNotifySettings.messagebox.askyesno', return_value=True):
+            self.assertTrue(self.tab.save_config())
+        self.assertEqual(self.cfg.get_notify_cfg()['status_report']['dist'], 'DL')
+        self.assertEqual(self.tab._vars['report_dist'].get(), 'DL')
+        self.assertFalse(self.tab.has_changes())
+
     def test_report_preview(self):
         notes = []
 
-        def fake(note):
+        def fake(note, dist=None):
             notes.append(note)
             return 'PoPT status MD1ABC 2026-11', 'line 1\nline 2\n'
         self.tab._note.insert('1.0', 'Hallo')
@@ -537,7 +564,7 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertNotIn('disabled', self.tab._preview_btn.state())
 
     def test_report_preview_without_core(self):
-        with patch('gui.settings.guiNotifySettings.nm.report_preview', lambda note: None), \
+        with patch('gui.settings.guiNotifySettings.nm.report_preview', lambda note, dist=None: None), \
                 patch('gui.settings.guiNotifySettings.PREVIEW_POLL_MS', 1), \
                 patch('gui.settings.guiNotifySettings.messagebox.showinfo') as info:
             self.tab._preview()

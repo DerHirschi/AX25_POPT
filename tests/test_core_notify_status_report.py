@@ -82,17 +82,22 @@ class TestCalendar(unittest.TestCase):
 
 class TestConfig(unittest.TestCase):
     def test_defaults_off(self):
-        self.assertEqual(sr.normalize_report_cfg(None), {'enabled': False, 'topic': 'POPTST', 'note': ''})
+        self.assertEqual(sr.normalize_report_cfg(None), {'enabled': False, 'topic': 'POPTST', 'note': '', 'dist': ''})
         self.assertEqual(getNew_notify_cfg()['status_report'], sr.normalize_report_cfg(None))
         self.assertEqual(normalize_notify_cfg({'status_report': {'enabled': True, 'topic': 'x' * 9}})
-                         ['status_report'], {'enabled': True, 'topic': 'POPTST', 'note': ''})
+                         ['status_report'], {'enabled': True, 'topic': 'POPTST', 'note': '', 'dist': ''})
 
     def test_topic_and_note(self):
         cfg = sr.normalize_report_cfg({'enabled': True, 'topic': 'stat', 'note': 5})
-        self.assertEqual(cfg, {'enabled': True, 'topic': 'STAT', 'note': ''})
+        self.assertEqual(cfg, {'enabled': True, 'topic': 'STAT', 'note': '', 'dist': ''})
         for bad in ('TOOLONG', 'A B', 'ÄÖ', ''):
             self.assertEqual(sr.normalize_report_cfg({'topic': bad})['topic'], 'POPTST', bad)
         self.assertFalse(sr.normalize_report_cfg({'enabled': 'yes'})['enabled'])
+
+    def test_dist(self):
+        self.assertEqual(sr.normalize_report_cfg({'dist': ' dl#by '})['dist'], 'DL#BY')
+        for bad in ('TOOLONG', 'D L', 'DL!', 'ÄÖ', None, 5):
+            self.assertEqual(sr.normalize_report_cfg({'dist': bad})['dist'], '', bad)
 
     def test_note_lines(self):
         lines = sr.note_lines('Grüße\tan alle\n\n' + '\n'.join(f'z{i}' for i in range(9)) + '\n' + 'x' * 200)
@@ -119,6 +124,12 @@ class TestRender(unittest.TestCase):
         self.assertIn('FUNKPORTS', sr.render(sample(), 'DE')[1])
         self.assertIn('RADIOPOORTEN', sr.render(sample(), 'NL')[1])
         self.assertIn('RADIO PORTS', sr.render(sample(), 'XX')[1])
+
+    def test_footer_names_the_distributor(self):
+        self.assertIn('Lokales Bulletin', sr.render(sample(), 'DE')[1])
+        text = sr.render(sample(dist='DL'), 'DE')[1]
+        self.assertIn('Bulletin an den Verteiler DL.', text)
+        self.assertNotIn('Lokales Bulletin', text)
 
     def test_banner(self):
         _subject, text = sr.render(sample(), 'EN')
@@ -227,9 +238,11 @@ class FakeBBS:
     def __init__(self, ok=True):
         self.ok = ok
         self.got = []
+        self.dists = []
 
-    def queue_system_bulletin(self, topic, subject, text, bid):
+    def queue_system_bulletin(self, topic, subject, text, bid, dist=''):
         self.got.append((topic, subject, text, bid))
+        self.dists.append(dist)
         return self.ok
 
 
@@ -422,6 +435,25 @@ class TestJob(unittest.TestCase):
         self.now = _ts(2027, 1, 1, 3, 30)
         job.tick()
         self.assertEqual([g[3] for g in self.bbs.got], ['PS2611MD1ABC', 'PS2612MD1ABC'])
+
+    def test_distributor_only_when_set(self):
+        job = self.job(_ts(2026, 12, 2))
+        job.tick()
+        self.assertEqual(self.bbs.dists, [''])
+        self.cfg['status_report']['dist'] = 'dl'
+        self.now = _ts(2027, 1, 2)
+        job.tick()
+        self.assertEqual(self.bbs.dists, ['', 'DL'])
+        self.assertIn('Verteiler DL', self.bbs.got[1][2])
+
+    def test_old_bbs_without_distributor(self):
+        self.cfg['status_report']['dist'] = 'DL'
+        self.core.bbs = SimpleNamespace(queue_system_bulletin=lambda topic, subject, text, bid: True)
+        job = self.job(_ts(2026, 12, 2))
+        with self.assertLogs(logger, 'WARNING') as logs:
+            job.tick()
+        self.assertIn('cannot send to a distributor', logs.output[0])
+        self.assertIsNone(job._done)
 
     def test_late_start_reports_previous_month(self):
         job = self.job(_ts(2026, 12, 17, 12))

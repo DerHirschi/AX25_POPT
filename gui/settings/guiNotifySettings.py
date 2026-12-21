@@ -197,10 +197,17 @@ class NotifySettings(SettingsTab):
         self._note.insert('1.0', rep['note'])
         self._note.edit_modified(False)
         self._note.bind('<<Modified>>', self._on_note)
+        ttk.Label(frame, text=nm.label('notify.status_report.dist', lang) + ':').grid(
+            row=4, column=0, sticky='w', pady=(4, 0))
+        self._vars['report_dist'] = tk.StringVar(self, value=rep['dist'])
+        ent = ttk.Entry(frame, textvariable=self._vars['report_dist'], width=8)
+        ent.grid(row=4, column=1, sticky='w', padx=(6, 0), pady=(4, 0))
+        self._tip(ent, nm.help_text('notify.status_report.dist', lang))
+        self._vars['report_dist'].trace_add('write', lambda *_a: self._changed())
         ttk.Label(frame, text=self._get('notify_report_hint'), wraplength=260, justify='left').grid(
-            row=4, column=0, columnspan=2, sticky='w', pady=(4, 0))
+            row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
         self._preview_btn = ttk.Button(frame, text=self._get('notify_report_preview'), command=self._preview)
-        self._preview_btn.grid(row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        self._preview_btn.grid(row=6, column=0, columnspan=2, sticky='w', pady=(4, 0))
 
     def _on_note(self, _event=None):
         if self._note.edit_modified():
@@ -217,10 +224,11 @@ class NotifySettings(SettingsTab):
         self._preview_btn.state(['disabled'])
         out = self._preview_out = []
         note = self._note_text()
+        dist = self._vars['report_dist'].get()
 
         def work():
             try:
-                out.append(nm.report_preview(note))
+                out.append(nm.report_preview(note, dist))
             except Exception as ex:         # shown in the tab, nothing in the log (DEV-GUI)
                 out.append(ex)
 
@@ -301,7 +309,8 @@ class NotifySettings(SettingsTab):
             'telegram': {'chat_ids': self._vars['chat_ids'].get(), 'commands': bool(self._vars['commands'].get())},
             'pr_mail': {'call': self._vars['pr_call'].get()},
             'report': {'enabled': bool(self._vars['report_on'].get()),
-                       'topic': self._vars['report_topic'].get().strip(), 'note': self._note_text()},
+                       'topic': self._vars['report_topic'].get().strip(), 'note': self._note_text(),
+                       'dist': self._vars['report_dist'].get().strip()},
         }
 
     def _on_target(self, name, key):
@@ -437,9 +446,21 @@ class NotifySettings(SettingsTab):
     def has_changes(self) -> bool:
         return self._token is not nm.KEEP or nm.has_changes(POPT_CFG.get_notify_cfg(), self._form_now())
 
+    def _confirm_dist(self, dist: str) -> bool:
+        try:
+            return bool(messagebox.askyesno(nm.label('notify.status_report.dist', self._lang),
+                                            self._get('notify_report_dist_confirm').format(dist),
+                                            icon='warning', default='no', parent=self))
+        except tk.TclError:
+            return False
+
     def save_config(self) -> bool:
         old = POPT_CFG.get_notify_cfg()
-        new, self.errors = nm.collect(old, self._form_now(), self._lang, token=self._token)
+        form = self._form_now()
+        if nm.dist_needs_confirm(old, form) and not self._confirm_dist(form['report']['dist'].upper()):
+            self._vars['report_dist'].set(nm.form_from_cfg(old)['report']['dist'])
+            form = self._form_now()
+        new, self.errors = nm.collect(old, form, self._lang, token=self._token)
         self.show_errors()
         if not self.errors and new == old and self._token is not nm.KEEP:
             self._token = nm.KEEP           # the same token again: nothing to save, no pending change
@@ -455,6 +476,7 @@ class NotifySettings(SettingsTab):
         self._vars['chat_ids'].set(self._form['telegram']['chat_ids'])
         self._vars['pr_call'].set(self._form['pr_mail']['call'])
         self._vars['report_topic'].set(self._form['report']['topic'])
+        self._vars['report_dist'].set(self._form['report']['dist'])
         if self._note_text() != self._form['report']['note']:
             self._note.delete('1.0', 'end')
             self._note.insert('1.0', self._form['report']['note'])
