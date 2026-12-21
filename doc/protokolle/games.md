@@ -39,13 +39,14 @@ input and output, states and time limits. The aim is a low radio load (1200 Bd �
 | `//<cmd>` | normal CLI command, then back at the table |
 
 - Common commands at every table: `?`/`H`/`HELP`, `RULES`/`REGELN`, `EXIT`/`LEAVE`/`QUIT`/`BYE` (leave; during a
-  game = resign), `WHO`, `.`/`BOARD`/`TABLE` (board again), `AUTO` (board also after the own move, on/off); while
+  two-player game = resign; in poker = fold now and leave the following hands, the others play on), `WHO`, `.`/`BOARD`/`TABLE` (board again), `AUTO` (board also after the own move, on/off); while
   the table waits: `START`, `AI`; after the end: `NEW`/`AGAIN`/`NEU` (rematch, sides or button change).
 - Everything else goes to the game of the table as a move.
 
 ### 2.2 Output (PoPT → player)
 
-- Plain ASCII text, line end CR, lines ≤ 79 characters (boards much narrower; chess 19 characters).
+- Plain ASCII text, line end CR, lines ≤ 79 characters (boards much narrower; chess 19 characters), except chat
+  lines `<CALL>> <text>` (text up to 200 characters).
 - German or English after the language of the connection.
 - After a move the mover gets only the move line (`<CALL>: <move>`); the opponent gets the move line, "your move",
   the board and "last move: …". With `AUTO` the mover also gets the board. At the end everyone gets the board.
@@ -75,7 +76,7 @@ GAME CHESS        ──────▶  create table n, MD1AAA = seat 1
                   ◀──────  "Table n: chess. Waiting for players (2-2). START, AI, EXIT, ?"
                                                             ◀──────  GAME J n
                   ◀──────  "MD2BBB sits down at table n (2/2)."  ──────▶
-                  ◀──────  board (MD1AAA white, "your move")     board turned ──────▶
+                  ◀──────  board (MD1AAA white, "your move")     board (turned for chess, checkers, mill) ──────▶
 e4                ──────▶  check move
                   ◀──────  "MD1AAA: e4"                          move + board ──────▶
 ...
@@ -161,7 +162,7 @@ Byte load measured in the test network (payload in I frames; gross incl. AX.25 h
 | chess move, opponent (move + board) | 223–225 (≈ 277) |
 | start of a chess game, per player | ≈ 270–280 (≈ 340) |
 | table opened (status line) | ≈ 70 |
-| chat line at the table | 11 + text length |
+| chat line at the table (`<CALL>> <text>` CR) | length of the call + 3 + text (9 + text with a 6-character call) |
 | end of game with board | ≈ 300 |
 
 At 1200 Bd a chess move takes just under 2 s at the opponent and under 0.5 s at the mover. Smaller games (four in a
