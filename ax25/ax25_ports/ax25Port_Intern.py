@@ -127,13 +127,12 @@ class InternPort(AX25Port):
 
     @staticmethod
     def _is_popt_station(call_str: str) -> bool:
-        call_str = str(call_str or '').upper()
-        base = call_str.split('-')[0]
-        for call in POPT_CFG.get_stat_CFGs():
-            call = str(call).upper()
-            if call == call_str or call.split('-')[0] == base:
-                return True
-        return False
+        """ Only stations that are entered (call with SSID; '-0' = no SSID), not every SSID of an own base call """
+        def norm(call):
+            call = str(call or '').upper().strip()
+            return call[:-2] if call.endswith('-0') else call
+        call_str = norm(call_str)
+        return any(norm(call) == call_str for call in POPT_CFG.get_stat_CFGs())
 
     def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):
         from_call = ax25_frame.from_call.call_str
