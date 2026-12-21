@@ -521,9 +521,27 @@ def _keep_local_keys(old, new, names):
 # value stays 'off' unless it was on locally already (same entry), the file may switch it off. They
 # make PoPT send or connect by itself, and entry keys (port numbers) of a foreign file need not match.
 # bbs_main (B-0293, CONFIG>BBS-1): MAIL beacon per port, forward started by a partner's beacon.
+# port_cfgs (KOORDINATION>PLAN-PROTOKOLL, DAMA): master (PoPT then controls the stations on the channel) and
+# slave mode (text: anything but 'off' is on) - switched on only locally, like PRP.
 IMPORT_NEVER_SWITCHED_ON = {
     'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon')),
+    'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode')),
 }
+_SWITCH_OFF_TEXT = ('', 'off')
+
+
+def _switch_is_on(value) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() not in _SWITCH_OFF_TEXT
+    return value is True
+
+
+def _switch_kept(before, value):
+    """ bool switch: True only if it was True locally; text mode (e.g. DAMA slave 'off'/'fixed'/'auto'):
+        a mode other than 'off' only if the local one was not 'off' either, else 'off' """
+    if isinstance(value, str):
+        return value if not _switch_is_on(value) or _switch_is_on(before) else 'off'
+    return before is True and value is True
 
 
 def _never_switched_on(old, new, path):
@@ -539,7 +557,7 @@ def _never_switched_on(old, new, path):
         if rest:
             _never_switched_on(before, new[key], rest)
         else:
-            new[key] = before is True and new[key] is True
+            new[key] = _switch_kept(before, new[key])
 
 
 _LINK_ID = ('name', 'call', 'mode', 'port_id', 'via')

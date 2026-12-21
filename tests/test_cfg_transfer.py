@@ -326,6 +326,42 @@ class ImportNeverSwitchedOnTest(unittest.TestCase):
             T._never_switched_on(None, new, path)
         self.assertFalse(new['mail_beacon'][0]['enabled'])
 
+    def test_dama_switches_only_locally(self):
+        # KOORDINATION>PLAN-PROTOKOLL (DAMA): an import never makes PoPT a DAMA master or slave
+        old = {0: {'parm_dama_master': True, 'parm_dama_slave_mode': 'off'},
+               1: {'parm_dama_master': False, 'parm_dama_slave_mode': 'fixed'},
+               2: {'parm_dama_master': False, 'parm_dama_slave_mode': 'off'}}
+        new = {0: {'parm_dama_master': True, 'parm_dama_slave_mode': 'auto'},
+               1: {'parm_dama_master': True, 'parm_dama_slave_mode': 'auto'},
+               2: {'parm_dama_master': True, 'parm_dama_slave_mode': ' Fixed '},
+               3: {'parm_dama_master': True, 'parm_dama_slave_mode': 'auto', 'parm_PortName': 'P3'},
+               4: {'parm_PortName': 'P4'}}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['port_cfgs']:
+            T._never_switched_on(old, new, path)
+        self.assertEqual({k: (v.get('parm_dama_master'), v.get('parm_dama_slave_mode')) for k, v in new.items()},
+                         {0: (True, 'off'), 1: (False, 'auto'), 2: (False, 'off'), 3: (False, 'off'),
+                          4: (None, None)})
+        self.assertEqual(new[3]['parm_PortName'], 'P3')                   # everything else from the file
+        # the file may switch off
+        new = {0: {'parm_dama_master': False}, 1: {'parm_dama_slave_mode': 'OFF'}}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['port_cfgs']:
+            T._never_switched_on(old, new, path)
+        self.assertEqual((new[0]['parm_dama_master'], new[1]['parm_dama_slave_mode']), (False, 'OFF'))
+
+
+class ImportDamaTest(TmpDataDirMixin, unittest.TestCase):
+    def test_dama_import_end_to_end(self):
+        src, dst = Main_CFG(), Main_CFG()
+        conf = port(0)
+        conf.update(parm_dama_master=True, parm_dama_slave_mode='auto')
+        src.set_port_CFG_fm_id(0, conf)
+        doc = T.loads_export(T.dumps_export(T.build_export(src, sections=['ports'])))
+        for mode in T.MODES:
+            dst.set_port_CFG_fm_id(0, port(0))
+            T.apply_import(dst, doc, modes={'ports': mode}, sections=['ports'], backup=False)
+            got = dst.get_port_CFG_fm_id(0)
+            self.assertEqual((got.get('parm_dama_master'), got.get('parm_dama_slave_mode')), (False, 'off'), mode)
+
 
 class LocalFieldsTest(unittest.TestCase):
     """ pipe finding M10: files, devices, programs and network endpoints never come from the file """
