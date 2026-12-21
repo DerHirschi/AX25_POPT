@@ -576,6 +576,8 @@ class PassiveForward:
                 return
             # both stations of the heard session have it already (sender and receiver): never offer it back
             db.bbs_add_in_marks(bid, heard_marks(here.call, there.call))
+            if hasattr(bbs, 'note_rx_bid'):
+                bbs.note_rx_bid(bid)
         except Exception:
             logger.exception(_LOG_TAG + f"store {bid}")
             _STATS.drop(DROP_PARSE, bid)
