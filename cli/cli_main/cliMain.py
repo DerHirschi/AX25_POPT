@@ -229,6 +229,7 @@ class DefaultCLI(object):
         #self._state_index       = 0
         self._crone_state_index = 0
         self._notices           = deque(maxlen=NOTICE_QUEUE_MAX)     # offer_notice(), PRIO 79 C1
+        self.notice_states      = {1}       # states that take lines at once (+ TALK mode, cli_cmd_tnn)
         self._notice_lock       = threading.Lock()
         self._ss_state          = 0
 
@@ -1404,6 +1405,9 @@ class DefaultCLI(object):
         if not self._connection.is_link:
             self.cli_state_crone()
         self._game_cmds.cron()
+        tnn = getattr(self, '_tnn_cmds', None)          # NODE: TALK mode timeout
+        if tnn is not None:
+            tnn.cron()
         self._flush_notices()
 
     ########################################################
@@ -1431,7 +1435,7 @@ class DefaultCLI(object):
 
     def _notice_free(self) -> bool:
         """ Command state, no prefix (operator chat), not linked through to another station """
-        return (self.state_index == 1 and not self.prefix
+        return (self.state_index in self.notice_states and not self.prefix
                 and not getattr(self._connection, 'is_link', False)
                 and not getattr(self._connection, 'LINK_Connection', None))
 
@@ -1448,7 +1452,8 @@ class DefaultCLI(object):
             lines = list(self._notices)
             self._notices.clear()
         out = '\r' + '\r'.join(lines)
-        out += self.get_ts_prompt() if self.cli_name != CLI_TYP_SYSOP else '\r'
+        # a prompt only in the command state (not in a talk: the user is typing lines, no commands)
+        out += self.get_ts_prompt() if self.cli_name != CLI_TYP_SYSOP and self.state_index == 1 else '\r'
         self.send_output(out, env_vars=False)       # never expand $variables of another user
 
     def cli_state_crone(self):
