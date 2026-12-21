@@ -696,6 +696,18 @@ class RoutingEngine:
         from cfg.popt_config import POPT_CFG
         return ctext_hold_default(POPT_CFG.get_port_CFG_fm_id(int(port_id)) or {})
 
+    def link_max_sabm(self, conn) -> int:
+        """B1, for the AX.25 connection: most SABM of one connect try. Only for a routing link we
+        call (l3_link set, outgoing); 0 = the port's N2. Only reads, never raises."""
+        try:
+            if getattr(conn, 'is_incoming_conn', True) or getattr(conn, 'l3_link', None) is not self:
+                return 0
+            return max(0, int(self.params.get('link_sabm', 0) or 0))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('link_max_sabm', type(ex).__name__),
+                          f'Routing: SABM limit check failed: {ex!r}')
+            return 0
+
     def claim_auto_link(self, conn, pid: int, data: bytes = b''):
         """Port thread (AX25Conn RX): first I-frame with PID 0xCF/0xCE on an incoming connection
         to the node call that is no configured link. Autorouting (TNN L4AUTO): the connection
@@ -1042,6 +1054,8 @@ class RoutingEngine:
             peer = self.db.find_peer(conf.get('from_call_str', ''), port_id)
             if peer is None and not conf.get('via_calls_str'):
                 peer = self._auto_from_nodes(port_id, conf)
+            if peer is not None and peer.enabled and not peer.internal:
+                self.links.heard(peer, 'UI')
             if peer is None or not peer.enabled or peer.internal:
                 # TNN ignores NODES from stations that are no configured link; we only
                 # remember them (GUI 'heard NODES', helps to add links) and never route.
@@ -1140,6 +1154,10 @@ class RoutingEngine:
         if action == 'measure' and peer.is_up and is_netrom_class(peer.typ):
             peer.rttstart = 0
             self.l3.send_l3srtt_frame(peer)
+        elif action in ('measure', 'reconnect') and not peer.is_up and peer.conn is None:
+            # sysop: connect now, whatever the pause after failed tries (B1)
+            self.links.reset_tries(peer)
+            self.db.log_change('link', f'{peer.call}: connect now by sysop')
         elif action == 'disconnect':
             peer.next_connect = time.time() + 60
             self.links.disconnect(peer)

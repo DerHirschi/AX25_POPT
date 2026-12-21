@@ -48,6 +48,9 @@ PARAMS = [
     ('max_nodes', 'rt_par_max_nodes'),
     ('cir_hang', 'rt_par_cir_hang'),
     ('link_fault', 'rt_par_link_fault'),
+    ('link_sabm', 'rt_par_link_sabm'),
+    ('link_tries_fast', 'rt_par_link_tries_fast'),
+    ('link_pause_max', 'rt_par_link_pause_max'),
 ]
 LINK_COLUMNS = [
     ('call', 'rt_col_alias_call', 130), ('typ', 'rt_col_type', 40, tk.CENTER), ('port', 'rt_col_port', 45, tk.CENTER),
@@ -199,15 +202,17 @@ class ConfigTab(ttk.Frame):
         box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=6)
         box.pack(side=tk.LEFT, anchor='n', padx=4, pady=4)
         self._params = {}
+        half = (len(PARAMS) + 1) // 2           # two column groups: the frame must not scroll (B-0400)
         for index, (key, text_key) in enumerate(PARAMS):
             low, high = PARAM_LIMITS[key]
+            row, col = index % half, 3 * (index // half)
             label = ttk.Label(box, text=s(text_key))
-            label.grid(row=index, column=0, sticky='w', padx=2, pady=1)
+            label.grid(row=row, column=col, sticky='w', padx=(2 if not col else 12, 2), pady=1)
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=7)
-            spin.grid(row=index, column=1, padx=4)
-            ttk.Label(box, text=f'{low}…{high}').grid(row=index, column=2, sticky='w')
+            spin.grid(row=row, column=col + 1, padx=4)
+            ttk.Label(box, text=f'{low}…{high}').grid(row=row, column=col + 2, sticky='w')
             param_tip(pt.param_key(key), label, spin)
             self._params[key] = var
         self._build_beacon(frame)

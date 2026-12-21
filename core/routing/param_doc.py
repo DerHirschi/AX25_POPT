@@ -336,6 +336,35 @@ DOC = {
             'Vorgabe 90 s; nur ändern, wenn die Anzeige zu oft oder zu selten warnt.',
             'Default 90 s; change it only when the display warns too often or too rarely.'),
         unit='s', gui=_P),
+    'params.link_sabm': Doc(
+        'l3', ('SABM je Linkversuch', 'SABM per link try'),
+        ('Höchstens so viele SABM, wenn PoPT einen Routing-Link aufbaut; 0 = N2 des Ports.',
+         'At most this many SABM when PoPT sets up a routing link; 0 = N2 of the port.'),
+        ('Gilt nur für Routing-Links, die PoPT selbst anruft. Antwortet der Nachbar nicht, endet der Versuch '
+         'nach diesen SABM statt nach N2 (bis 20). Der nächste Versuch kommt nach der Pause.',
+         'Only for routing links PoPT calls itself. When the neighbour does not answer, the try ends after '
+         'this many SABM instead of N2 (up to 20). The next try follows after the pause.'),
+        effect=('Weniger Funkbelegung durch einen toten Nachbarn.', 'Less channel load from a dead neighbour.'),
+        advice=('Vorgabe 5. Auf sehr gestörten Funkstrecken etwas höher.',
+                'Default 5. A little higher on very disturbed radio paths.'), origin='PoPT (B1)', gui=_P),
+    'params.link_tries_fast': Doc(
+        'l3', ('Linkversuche mit kurzer Pause', 'Link tries with short pause'),
+        ('So viele Fehlversuche in Folge mit 30 s Pause, die sich bis 600 s verdoppelt.',
+         'This many failed tries in a row with a 30 s pause that doubles up to 600 s.'),
+        ('Danach verdoppelt sich die Pause weiter bis zur längsten Pause. Jedes Frame des Nachbarn (Rundspruch, '
+         'Verbindungsaufbau) und ein Verbinden durch den Sysop setzen die Zählung zurück.',
+         'After that the pause keeps doubling up to the longest pause. Every frame of the neighbour (broadcast, '
+         'connect) and a connect by the sysop start the count again.'),
+        advice=('Vorgabe 6.', 'Default 6.'), origin='PoPT (B1)', gui=_P),
+    'params.link_pause_max': Doc(
+        'l3', ('Längste Pause bei totem Link', 'Longest pause dead link'),
+        ('Längste Pause zwischen zwei Versuchen zu einem Nachbarn, der nicht antwortet.',
+         'Longest pause between two tries to a neighbour that does not answer.'),
+        ('Nach den Versuchen mit kurzer Pause verdoppelt sich die Pause von 600 s bis zu diesem Wert.',
+         'After the tries with short pause the pause doubles from 600 s up to this value.'),
+        advice=('Vorgabe 1800 s. TheNetNode ruft einen toten Nachbarn deutlich öfter an.',
+                'Default 1800 s. TheNetNode calls a dead neighbour much more often.'), unit='s',
+        origin='PoPT (B1)', gui=_P),
     'params.link_fault': Doc(
         'l3', ('Gestörte Links umgehen', 'Avoid disturbed links'),
         ('1 = ein Link, der keine Frames mehr durchbringt, zählt sofort als unerreichbar.',
