@@ -189,6 +189,15 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Beim Schreiben einer Mail bricht eine Zeile '/ABORT' (Groß/klein egal) ab wie bei FBB: Die Mail wird
+  weder gesendet noch gespeichert, es geht zurück zum Prompt.
+- BBS: Wer an der Box Forward-Partner ist, entscheidet nur noch die Partnerliste (bzw. eine als BBS-Verbindung
+  markierte Verbindung), nicht mehr der in der UserDB gespeicherte Stationstyp. Wer dort als NODE, BBS oder
+  Digi geführt ist (z. B. weil sein Rufzeichen in Mail-Köpfen als BBS auftauchte), bekommt als Mensch wieder
+  den C-Text, den Mail-Hinweis und alle Befehle, wie bei FBB/OpenBCM.
+- BBS: Ruft ein eingetragener Forward-Partner als Mensch an und schickt statt einer SID einen Befehl, bekommt er
+  die normale Nutzer-BBS (mit Login, falls für das Rufzeichen eingestellt). Vorher wartete der Forward bis zum
+  Timeout auf eine SID.
 - BBS: Kommt '/EX' oder eine Textzeile über zwei Funkrahmen verteilt an (z. B. '/EX' und das Zeilenende
   getrennt), endet die Mail jetzt trotzdem richtig. Vorher landete '/EX' im Text und die Eingabe hing.
 - BBS: Datenschutz: Ein Telnet-Gast ohne Login nennt sein Rufzeichen nur. Er sieht an der Box weder die Zahl
