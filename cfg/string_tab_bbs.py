@@ -297,6 +297,19 @@ _DE_EN = {
                               "Start a forward when this box's MAIL beacon lists mail for us"),
     'bbs_tip_pn_fwd_alter_path': ('PN an diese Box auch dann geben, wenn sie nicht der eingetragene Weg ist',
                                   'Give PN to this box also when it is not the set route'),
+    # one way to send a user mail, prompt and web (webmail N1, bbs/bbs_submit.py)
+    'bbs_err_invalid_call': ('ungültiges Rufzeichen: {}', 'invalid call: {}'),
+    'bbs_err_invalid_bbs_call': ('ungültiges BBS-Rufzeichen: {}', 'invalid BBS call: {}'),
+    'bbs_err_msg_type': ('unbekannte Mail-Art: {}', 'unknown mail type: {}'),
+    'bbs_err_no_user_db': ('Benutzerdatenbank nicht verfügbar', 'user DB not available'),
+    'bbs_err_no_subject': ('Betreff fehlt', 'subject missing'),
+    'bbs_err_text_long': ('Text zu lang: {} Bytes, erlaubt sind {}', 'text too long: {} bytes, allowed are {}'),
+    'bbs_err_text_eom': ("Zeile {}: '/EX' oder Strg-Z würde die Mail beim Forward vorzeitig beenden. Bitte ändern.",
+                         "line {}: '/EX' or Ctrl-Z would end the mail early in the forward. Please change it."),
+    'bbs_err_store': ('Mail konnte nicht gespeichert werden. Bitte den Sysop verständigen.',
+                      'The mail could not be stored. Please tell the sysop.'),
+    'bbs_err_fwd': ('Mail gespeichert, aber kein Forward-Weg gefunden. Der Sysop ist informiert.',
+                    'Mail stored, but no forward route found. The sysop has been told.'),
 }
 
 _TR_BBS = {

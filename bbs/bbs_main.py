@@ -40,6 +40,7 @@ from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRA
 from bbs.bbs_mail_import import get_mail_import
 from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
+from bbs import bbs_submit as submit
 from bbs import bbs_net_data as net_data
 from bbs.bbs_net_data import NetDayStore
 from bbs.bbs_status import BBSStatus, ACTIVE_STATES, ST_ERROR, ST_BLOCKED, ST_OFF
@@ -52,6 +53,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
+from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import format_number, find_eol, get_strTab
 
 
@@ -122,6 +124,9 @@ class BBS:
         self._sys_pn_q              = []   # (call, topic, text) from any thread (queue_system_pn)
         self._sys_pn_lock           = threading.Lock()
         self._sys_bl_q              = []   # (topic, subject, text, bid) from any thread (queue_system_bulletin)
+        # webmail N1: mids stored by submit_user_msg from another thread, given to the forward by main_cron
+        self._user_msg_q            = []
+        self._user_msg_lock         = threading.Lock()
         # PRIO 58c: network data from the R: lines (today in memory, older days in the DB)
         self._net                   = NetDayStore(str(self._pms_cfg.get('user', '') or ''))
         self._net_lock              = threading.Lock()
@@ -400,7 +405,8 @@ class BBS:
         for name, fnc in (('prune_dead_fwd', self._prune_dead_fwd_conns), ('web_pn', self._web_pn_task),
                           ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                           ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
-                          ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task)):
+                          ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task),
+                          ('user_msg', self._user_msg_task)):
             self._step(name, fnc)
         if self._pms_cfg_hasChanged:
             if self._step('reinit', self._reinit):
@@ -939,6 +945,79 @@ class BBS:
                 self.send_user_pn(base, pn[0], pn[1])
             except Exception as ex:
                 logger.error(self._logTag + f'Web PN to {call}: {ex!r}')
+
+    ###################################
+    # One way to send a user mail: box prompt and BBS web (webmail N1, bbs/bbs_submit.py)
+    USER_MSG_Q_MAX = 200
+
+    def check_address(self, typ: str, to: str, at: str = '') -> dict:
+        """ Read only: dict(ok, receiver, recipient_bbs, route 'local'|'fwd', text_key, args). to may be
+            'CALL @ BBS' (then at stays empty). """
+        call, bbs_addr = submit.split_address(f'{to}@{at}' if at else to)
+        cfg = self._pms_cfg or {}
+        try:
+            user_db = self.get_userDB()
+        except Exception:
+            user_db = None
+        return submit.check_address(str(typ or '').upper(), call, bbs_addr, str(cfg.get('user', '') or ''),
+                                    user_db, cfg.get('local_dist', []) or [], cfg.get('local_theme', []) or [])
+
+    def submit_user_msg(self, sender: str, typ: str, to: str, at: str, subject, body,
+                        max_bytes=submit.WEB_MAX_BYTES, sync: bool = False) -> dict:
+        """ Web (any thread): address check, text check, store; the forward follows within 2 s (main_cron).
+            sender = the logged-in call (the caller makes sure). -> dict(ok, mid, bid, fwd_bbs, queued, text_key,
+            args); nothing is stored when ok is False before the store. """
+        if not validate_ax25Call(str(sender or '').upper().split('-')[0]):
+            return self._submit_res(False, text_key='bbs_err_invalid_call', args=(sender,))
+        addr = self.check_address(typ, to, at)
+        if not addr['ok']:
+            return self._submit_res(False, text_key=addr['text_key'], args=addr['args'])
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(message_type=str(typ).upper(), sender=str(sender).upper(),
+                            sender_bbs=str(self._own_bbs_address), receiver=addr['receiver'],
+                            recipient_bbs=addr['recipient_bbs'], subject=subject, msg=body))
+        return self.submit_prepared(out_msg, max_bytes=max_bytes, sync=sync, normalize=True)
+
+    def submit_prepared(self, out_msg: dict, max_bytes=None, sync: bool = True, normalize: bool = False) -> dict:
+        """ The common part: text check, new_msg, forward. The prompt calls it with the address checked at
+            SP/SB/SR (sync: answer with BID and forward partners at once, as before). """
+        subject, body, key, args = submit.check_text(out_msg.get('subject', ''), out_msg.get('msg', b''),
+                                                     max_bytes, normalize)
+        if key:
+            return self._submit_res(False, text_key=key, args=args)
+        msg = dict(out_msg)
+        msg.update(subject=subject, msg=body)
+        mid = self.new_msg(msg)
+        if not mid:
+            BBS_LOG.error(self._logTag + 'submit: no mid')
+            return self._submit_res(False, text_key='bbs_err_store')
+        if not sync:
+            with self._user_msg_lock:
+                if len(self._user_msg_q) >= self.USER_MSG_Q_MAX:
+                    BBS_LOG.error(self._logTag + f'submit: queue full, mail {mid} stays for the 60 s forward check')
+                else:
+                    self._user_msg_q.append(mid)
+            return self._submit_res(True, mid=mid, queued=True, size=len(body))
+        ret = self.add_cli_msg_to_fwd_by_id(mid)
+        if ret is None:
+            BBS_LOG.error(self._logTag + f'submit: mail {mid} not given to the forward')
+            return self._submit_res(False, mid=mid, text_key='bbs_err_fwd')
+        bid, fwd_bbs = ret
+        return self._submit_res(True, mid=mid, bid=bid, fwd_bbs=list(fwd_bbs), size=len(body))
+
+    @staticmethod
+    def _submit_res(ok, mid=None, bid='', fwd_bbs=(), queued=False, text_key='', args=(), size=0) -> dict:
+        return dict(ok=ok, mid=mid, bid=bid, fwd_bbs=list(fwd_bbs), queued=queued, text_key=text_key,
+                    args=tuple(args), size=size)
+
+    def _user_msg_task(self):
+        if not getattr(self, '_user_msg_q', None):
+            return
+        with self._user_msg_lock:
+            todo, self._user_msg_q[:] = list(self._user_msg_q), []
+        for mid in todo:
+            if self.add_cli_msg_to_fwd_by_id(mid) is None:
+                BBS_LOG.error(self._logTag + f'Web mail {mid}: not given to the forward')
 
     def _user_lang(self, call: str) -> str:
         try:

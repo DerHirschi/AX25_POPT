@@ -1,0 +1,157 @@
+""" One way to send a user mail for the box prompt and the BBS web (webmail N1, WEB>BBS-6):
+bbs/bbs_submit.py (address and text rules) and BBS.check_address / submit_user_msg / submit_prepared.
+The prompt's behaviour was compared before/after on 36 address and 48 send cases (identical). Invented calls. """
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import logging
+import threading
+import unittest
+from unittest.mock import MagicMock
+
+from bbs import bbs_submit as sub
+from bbs.bbs_main import BBS
+from cfg.string_tab_bbs import _DE_EN
+
+PR = {'MD3LOC': 'MD3LOC@MD1BBS.#TST.DEU.EU', 'MD4FAR': 'MD4FAR@MD5BBS.#ABC.DEU.EU',
+      'MD6BBS': 'MD6BBS@MD6BBS.#XY.NLD.EU'}
+
+
+def user_db():
+    db = MagicMock()
+    db.get_PRmail.side_effect = lambda call: PR.get(call, '')
+    return db
+
+
+def chk(typ, to, **kw):
+    call, at = sub.split_address(to)
+    return sub.check_address(typ, call, at, 'MD1BBS', user_db(), kw.get('dist', ()), kw.get('theme', ()))
+
+
+class TestAddress(unittest.TestCase):
+    def test_split(self):
+        self.assertEqual(sub.split_address('md2xyz @ md2bbs.#saw.deu.eu'), ('MD2XYZ', 'MD2BBS.#SAW.DEU.EU'))
+        self.assertEqual(sub.split_address('MD2XYZ'), ('MD2XYZ', ''))
+
+    def test_pn_routes(self):
+        r = chk('P', 'MD3LOC')
+        self.assertEqual((r['ok'], r['route'], r['text_key'], r['args']),
+                         (True, 'local', 'box_cmd_sp_local', ('MD3LOC@MD1BBS.#TST.DEU.EU', 'MD3LOC')))
+        r = chk('P', 'MD4FAR@MD9BBS.EU')                  # the user DB address wins, like the prompt
+        self.assertEqual((r['recipient_bbs'], r['route']), ('MD5BBS.#ABC.DEU.EU', 'fwd'))
+        r = chk('P', 'MD8USR@MD6BBS')                     # BBS call known in the user DB
+        self.assertEqual((r['recipient_bbs'], r['args']), ('MD6BBS.#XY.NLD.EU', ('MD8USR@MD6BBS.#XY.NLD.EU', 'MD8USR')))
+        r = chk('P', 'MD8USR')
+        self.assertEqual((r['ok'], r['route'], r['recipient_bbs']), (True, 'local', ''))
+        r = chk('P', 'MD8USR@MD9BBS.#AB.DEU.EU')
+        self.assertEqual((r['ok'], r['route']), (True, 'fwd'))
+        r = chk('P', 'MD8USR@MD1BBS.#TST.DEU.EU')
+        self.assertEqual(r['route'], 'local')
+
+    def test_errors(self):
+        self.assertEqual(chk('P', 'MD!X')['text_key'], 'bbs_err_invalid_call')
+        self.assertEqual(chk('P', 'MD8USR@X!')['text_key'], 'bbs_err_invalid_bbs_call')
+        self.assertEqual(chk('P', 'MD8USR@MD9BBS')['text_key'], 'box_error_invalid_dist')
+        self.assertEqual(chk('X', 'MD8USR')['text_key'], 'bbs_err_msg_type')
+        r = sub.check_address('P', 'MD8USR', '', 'MD1BBS', None)
+        self.assertEqual(r['text_key'], 'bbs_err_no_user_db')
+        self.assertFalse(any(chk(t, a)['ok'] for t, a in (('P', 'MD!X'), ('B', '!!'))))
+
+    def test_bulletin(self):
+        self.assertEqual(chk('B', 'TEST@EU')['route'], 'fwd')
+        self.assertEqual(chk('B', 'TEST')['route'], 'local')
+        self.assertEqual(chk('B', 'TEST@SAW', dist=('SAW',))['route'], 'local')
+        self.assertEqual(chk('B', 'LOCAL@WW', theme=('LOCAL',))['route'], 'local')
+
+
+class TestText(unittest.TestCase):
+    def test_subject(self):
+        self.assertEqual(sub.check_text('x' * 100, b'a')[0], 'x' * 79)
+        self.assertEqual(sub.check_text('  keep  ', b'a')[0], '  keep  ')          # never stripped (prompt)
+        self.assertEqual(sub.check_text('', b'a')[2], 'bbs_err_no_subject')
+        self.assertEqual(sub.check_text('a\r\nb', b'a')[0], 'a  b')
+
+    def test_end_marks_refused(self):
+        for body, line in ((b'a\r/EX\rb', 2), (b'a\n /ex \nb', 2), (b'a\r\nb\r\n/Ex', 3), (b'abc\x1adef', 1)):
+            _s, out, key, args = sub.check_text('S', body)
+            self.assertEqual((key, args, out), ('bbs_err_text_eom', (line,), b''), body)
+        for body in (b'text /EX in a line', b'NNNN', b'/EXIT'):
+            self.assertEqual(sub.check_text('S', body)[2], '', body)
+
+    def test_length_and_line_ends(self):
+        self.assertEqual(sub.check_text('S', b'x' * 11, max_bytes=10)[2:], ('bbs_err_text_long', (11, 10)))
+        self.assertEqual(sub.check_text('S', b'x' * 10, max_bytes=10)[2], '')
+        self.assertEqual(sub.check_text('S', b'x' * 10 ** 6)[2], '')                 # prompt: no limit
+        self.assertEqual(sub.check_text('S', b'a\r\nb\nc', normalize=True)[1], b'a\rb\rc')
+        self.assertEqual(sub.check_text('S', b'a\r\nb')[1], b'a\r\nb')                # prompt keeps its text
+        self.assertEqual(sub.check_text('S', 'ä')[1], 'ä'.encode())
+
+    def test_texts(self):
+        for key in ('bbs_err_invalid_call', 'bbs_err_invalid_bbs_call', 'bbs_err_msg_type', 'bbs_err_no_user_db',
+                    'bbs_err_no_subject', 'bbs_err_text_long', 'bbs_err_text_eom', 'bbs_err_store', 'bbs_err_fwd'):
+            self.assertIn(key, _DE_EN)
+
+
+class TestBBS(unittest.TestCase):
+    def setUp(self):
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        b = self.bbs = object.__new__(BBS)
+        b._logTag = 't: '
+        b._pms_cfg = {'user': 'MD1BBS', 'local_dist': [], 'local_theme': []}
+        b._own_bbs_address = 'MD1BBS.#TST.DEU.EU'
+        b._port_handler = MagicMock()
+        b._port_handler.get_userDB.return_value = user_db()
+        b._user_msg_q = []
+        b._user_msg_lock = threading.Lock()
+        self.stored = []
+        b.new_msg = lambda m: self.stored.append(dict(m)) or 42
+        b.add_cli_msg_to_fwd_by_id = MagicMock(return_value=('42_MD1BBS', ['MD5BBS']))
+
+    def test_web_stores_and_queues(self):
+        r = self.bbs.submit_user_msg('md2usr', 'P', 'MD4FAR', '', 'Hello', b'line1\r\nline2\n')
+        self.assertEqual((r['ok'], r['mid'], r['queued']), (True, 42, True))
+        m = self.stored[0]
+        self.assertEqual((m['sender'], m['sender_bbs'], m['receiver'], m['recipient_bbs'], m['msg']),
+                         ('MD2USR', 'MD1BBS.#TST.DEU.EU', 'MD4FAR', 'MD5BBS.#ABC.DEU.EU', b'line1\rline2\r'))
+        self.bbs.add_cli_msg_to_fwd_by_id.assert_not_called()              # not in the web thread
+        self.bbs._user_msg_task()
+        self.bbs.add_cli_msg_to_fwd_by_id.assert_called_once_with(42)
+        self.assertEqual(self.bbs._user_msg_q, [])
+
+    def test_web_refusals_store_nothing(self):
+        for args, key in ((('MD!X', 'P', 'MD4FAR', '', 'S', b'a'), 'bbs_err_invalid_call'),
+                          (('MD2USR', 'P', 'MD!X', '', 'S', b'a'), 'bbs_err_invalid_call'),
+                          (('MD2USR', 'P', 'MD4FAR', '', '', b'a'), 'bbs_err_no_subject'),
+                          (('MD2USR', 'P', 'MD4FAR', '', 'S', b'a\r/EX\rb'), 'bbs_err_text_eom'),
+                          (('MD2USR', 'P', 'MD4FAR', '', 'S', b'x' * (sub.WEB_MAX_BYTES + 1)), 'bbs_err_text_long')):
+            r = self.bbs.submit_user_msg(*args)
+            self.assertEqual((r['ok'], r['text_key']), (False, key), args)
+        self.assertEqual(self.stored, [])
+        self.assertEqual(self.bbs._user_msg_q, [])
+
+    def test_web_queue_bounded(self):
+        self.bbs._user_msg_q = [1] * self.bbs.USER_MSG_Q_MAX
+        r = self.bbs.submit_user_msg('MD2USR', 'B', 'TEST', 'EU', 'S', b'a')
+        self.assertTrue(r['ok'])                   # stored; the 60 s forward check takes it
+        self.assertEqual(len(self.bbs._user_msg_q), self.bbs.USER_MSG_Q_MAX)
+
+    def test_prompt_sync(self):
+        out = dict(message_type='P', sender='MD2USR', sender_bbs='MD1BBS.#TST.DEU.EU', receiver='MD4FAR',
+                   recipient_bbs='MD5BBS.#ABC.DEU.EU', subject='S', msg=b'a\r\n')
+        r = self.bbs.submit_prepared(out, sync=True)
+        self.assertEqual((r['ok'], r['bid'], r['fwd_bbs'], r['queued']), (True, '42_MD1BBS', ['MD5BBS'], False))
+        self.assertEqual(self.stored[0]['msg'], b'a\r\n')
+        self.bbs.add_cli_msg_to_fwd_by_id.return_value = None
+        r = self.bbs.submit_prepared(out, sync=True)
+        self.assertEqual((r['ok'], r['mid'], r['text_key']), (False, 42, 'bbs_err_fwd'))
+        self.bbs.new_msg = lambda m: 0
+        self.assertEqual(self.bbs.submit_prepared(out)['text_key'], 'bbs_err_store')
+
+    def test_check_address_combined_to(self):
+        r = self.bbs.check_address('P', 'MD8USR @ MD9BBS.#AB.DEU.EU')
+        self.assertEqual((r['ok'], r['route']), (True, 'fwd'))
+        r = self.bbs.check_address('B', 'TEST', 'EU')
+        self.assertEqual(r['recipient_bbs'], 'EU')
+
+
+if __name__ == '__main__':
+    unittest.main()

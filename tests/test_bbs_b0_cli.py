@@ -3,6 +3,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import unittest
 from unittest.mock import MagicMock
 
+from bbs import bbs_submit as submit
 from bbs.bbs_fnc import reply_subject
 from cli_fake import make_cli
 
@@ -19,6 +20,9 @@ def _box():
     c._bbs.get_pms_cfg.return_value = {'local_theme': [], 'local_dist': []}
     c._user_db = MagicMock()
     c._user_db.get_PRmail.return_value = ''
+    # SP/SB check through the BBS (webmail N1, bbs/bbs_submit.py): the real rules, not a mock
+    c._bbs.check_address.side_effect = lambda typ, call, at='': submit.check_address(
+        typ, call, at, 'MD1BBS', c._user_db, [], [])
     return c, sent
 
 
@@ -66,6 +70,20 @@ class TestSendAddress(unittest.TestCase):
     def test_sb_with_blanks(self):
         out = self._send('sb', ['TEST', '@', 'EU'])
         self.assertEqual(('TEST', 'EU'), (out['receiver'], out['recipient_bbs']))
+
+    def test_sp_routes_by_user_db(self):
+        # webmail N1: the prompt routes through bbs.check_address like before (PR mail address of the user DB)
+        c, _ = _box()
+        c._user_db.get_PRmail.side_effect = lambda call: {'MD4FAR': 'MD4FAR@MD5BBS.#ABC.DEU.EU'}.get(call, '')
+        c._parameter = [b'MD4FAR']
+        text = c._cmd_box_sp()
+        self.assertEqual(('P', 'MD5BBS.#ABC.DEU.EU'), (c._out_msg['message_type'], c._out_msg['recipient_bbs']))
+        self.assertEqual(c._getTabStr_CLI('box_cmd_sp_routing_to').format('MD5BBS.#ABC.DEU.EU', 'MD4FAR'), text)
+
+    def test_sp_invalid_call_old_wording(self):
+        c, _ = _box()
+        c._parameter = [b'MD!X']
+        self.assertEqual("\r # Error: Invalid Call > MD!X !\r\r", c._cmd_box_sp())
 
     def test_sp_without_address(self):
         c, _ = _box()
