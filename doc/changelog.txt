@@ -972,6 +972,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Direwolf-Port mit erzeugter direwolf.conf: Dire Wolf 1.7 öffnete neben dem KISS-Port von PoPT zusätzlich
+  seinen Standardport 8001 auf allen Netzwerkschnittstellen. Die erzeugte Datei schaltet ihn jetzt ab
+  (KISSPORT 0 vor dem Port von PoPT). PoPT schreibt die Datei beim nächsten Abgleich neu (Befund U2c).
 - L2, ACHTUNG, Funkverhalten geändert: Auf ein DISC der Gegenstelle antwortet PoPT nur noch mit UA. Vorher kam
   direkt danach noch ein eigenes DISC, z. B. am Ende einer Weiterleitung mit FBB (Befund Testnetz R37). Das kostete
   einen Frame und konnte bei anderen Gegenstellen ein DM auslösen. Wie AX.25 2.2 und TNN: Ist die Verbindung schon
