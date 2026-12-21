@@ -5,6 +5,7 @@ from cfg.constant import DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_RX_COL, DEF_PORT_MON_
     DEF_PORT_MON_BG_COL, TNC_KISS_CMD, TNC_KISS_CMD_END, DEF_STAT_QSO_BG_COL, DEF_TEXTSIZE, TASK_TYP_BEACON, \
     TASK_TYP_MAIL, CLI_TYP_NO_CLI
 from schedule.popt_sched import getNew_schedule_config
+from cfg.aprs_srv_cfg import getNew_APRS_srv_cfg  # noqa: F401  (PRIO 74: config key 'aprs_srv')
 
 
 #######################################
@@ -384,22 +385,6 @@ def getNew_APRS_DIGI_cfg():
         digi_dup_time       = 30,
         digi_ports          = [],
     )
-
-
-def getNew_APRS_srv_cfg():
-    """ built-in APRS server (PRIO 74, ax25aprs/aprs_server.py). Local only section (cfg/schema LOCAL_ONLY_SECTIONS):
-    it opens a listener. Off, loopback only; outside loopback only with server password (hash in 'secret'),
-    public networks only after the local confirmation ('public'). """
-    return {
-        'on':          False,
-        'bind':        '127.0.0.1',
-        'port':        14580,
-        'allow':       [],          # CIDR list; empty = every address the bind and 'public' allow
-        'public':      False,
-        'max_clients': 4,
-        'feed_is':     False,       # S7: also pass on what the own APRS-IS connection receives
-        'secret':      '',          # pbkdf2 hash of the server password, never the password itself
-    }
 
 
 def getNew_APRS_ais_cfg():

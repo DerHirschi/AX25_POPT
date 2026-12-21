@@ -376,6 +376,22 @@ class TestFormAndConfig(unittest.TestCase):
         self.assertEqual(cfg_from_form(cfg, True, '192.168.1.2', '10094', '192.168.1.0/24', '4', True,
                                        clear_pw=True)[1], 'no_secret')
 
+    def test_normalize(self):
+        # CONFIG>APRS-7 SOLL-1: a hand edited config never makes the server raise
+        from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
+        cfg = normalize_aprs_srv_cfg({'on': 'yes', 'port': '14580', 'allow': 'x', 'max_clients': 99,
+                                      'bind': '', 'secret': 5, 'feed_is': True, 'junk': 1})
+        self.assertEqual(cfg, dict(getNew_APRS_srv_cfg(), max_clients=16, feed_is=True))
+        cfg = normalize_aprs_srv_cfg({'port': 80, 'allow': ['192.168.1.0/24', 3, ''], 'bind': ' 192.168.1.2 '})
+        self.assertEqual((cfg['port'], cfg['allow'], cfg['bind']), (1024, ['192.168.1.0/24'], '192.168.1.2'))
+        self.assertEqual(normalize_aprs_srv_cfg(None), getNew_APRS_srv_cfg())
+        self.assertEqual(check_config(normalize_aprs_srv_cfg({'port': 'x'})), '')
+
+    def test_export_leaves_out_bind_and_allow(self):
+        # CONFIG>APRS-7 KANN-2: a shared export never shows the own LAN
+        from cfg import cfg_transfer
+        self.assertEqual(set(cfg_transfer.NOT_EXPORTED_SUBKEYS['aprs_srv']), {'bind', 'allow'})
+
     def test_config_section(self):
         from cfg.popt_config import POPT_CFG
         from cfg.schema import LOCAL_ONLY_SECTIONS
