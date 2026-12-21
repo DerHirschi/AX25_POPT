@@ -41,8 +41,12 @@ NONCE_MAX    = 1024
 # (a) the client has a login pending, (b) the challenge is still open, (c) it was issued on another
 # connection, (d) that connection's calls are ours crosswise (its own call = our peer, its peer = our own
 # call, exactly with SSID) - the L2 addresses of the link (to_call_str_add), never the call a node reported
-# with '*** connected to' (to_call_str, written by the node itself) - and the same digi path, (e) that server
-# handler still holds it. Anything else stays a reflection.
+# with '*** connected to' (to_call_str, written by the node itself), no fallback when they are empty - and
+# the same digi path (the server's incoming path is the reverse of ours), (e) that server handler still holds
+# it. Anything else stays a reflection.
+# Not a channel binding (SECURITY>PRP-21): a full man in the middle who appears at our server as our own call
+# and diverts our client's login to himself can pass a login through - as with any login A->B, which this
+# challenge-response never protected against. The pairing opens no new way.
 # Over a foreign node (d) never holds: refused with a clear message, and when the issuing connection's peer
 # is our own base call no login_fail (the user must not lock himself out) but a security notice.
 REFLECT_PAIRED   = 'paired'
@@ -405,13 +409,13 @@ class PRPAuthHandler:
             logger.debug("PRP Auth: Login-Response gesendet")
 
     def _link_calls(self) -> tuple:
-        """ (own call, peer call, digis) of this PRP connection as in its L2 addresses, upper case with SSID;
-        '' when unknown. Not to_call_str: over a node it is the call the node reported. """
+        """ (own call, peer call, digis in path order) of this PRP connection from its L2 addresses only, upper
+        case with SSID; '' when unknown (then never paired). No fallback to to_call_str: over a node it is the
+        call the node reported (SECURITY>PRP-21 SOLL-1). """
         conn = getattr(self._prp_root, 'connection', None)
-        own = str(getattr(conn, 'my_call_str_add', '') or getattr(conn, 'my_call_str', '') or '').strip().upper()
-        peer = str(getattr(conn, 'to_call_str_add', '') or getattr(conn, 'to_call_str', '') or self._call or ''
-                   ).strip().upper()
-        digis = tuple(sorted(str(c).strip().upper() for c in (getattr(conn, 'via_calls', None) or ())))
+        own = str(getattr(conn, 'my_call_str_add', '') or '').strip().upper()
+        peer = str(getattr(conn, 'to_call_str_add', '') or '').strip().upper()
+        digis = tuple(str(c).strip().upper() for c in (getattr(conn, 'via_calls', None) or ()))
         return own, peer, digis
 
     def _own_challenge(self, nonce: bytes) -> str:
@@ -427,7 +431,7 @@ class PRPAuthHandler:
                     and server is not None and server is not self               # (c) another connection ...
                     and getattr(server, '_prp_root', None) is not self._prp_root
                     and own and peer and s_own == peer and s_peer == own        # (d) ... crosswise ours
-                    and tuple(s_digis) == digis                                 #     same digi path
+                    and tuple(reversed(s_digis)) == digis                       #     same digi path
                     and getattr(server, '_srv_nonce', None) == bytes(nonce)):   # (e) still held there
                 return REFLECT_PAIRED
             if own and s_peer and _base_call(s_peer) == _base_call(own):

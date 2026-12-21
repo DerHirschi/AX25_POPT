@@ -22,7 +22,8 @@ class Root:
     def __init__(self, core, own_call, peer_call, uid='U', pw=PW):
         self.uid = uid
         self.to_call_str = peer_call
-        self.connection = SimpleNamespace(my_call_str=own_call, to_call_str=peer_call, port_id=1)
+        self.connection = SimpleNamespace(my_call_str=own_call, to_call_str=peer_call, my_call_str_add=own_call,
+                                          to_call_str_add=peer_call, port_id=1)
         self.port_handler = core
         self.own = {}
         self.prp_state_manager = SimpleNamespace(set_own=self.own.__setitem__, set_remote=lambda k, v: None,
@@ -131,6 +132,31 @@ class TestOwnStationLogin(unittest.TestCase):
         self.assertEqual(c_root.sent(PRP_OPT_LOGIN_RESP, True), [])
         self.assertEqual(client.login_refusal, REFLECT_OWN)
         self.assertEqual(self._login_fails(), [])
+
+    def test_d_l2_address_only_no_fallback(self):
+        """ SECURITY>PRP-21 SOLL-1: a link type without to_call_str_add is never paired, even when
+        to_call_str names the right call """
+        s_root, server, c_root, client = self._pair()
+        c_root.connection.to_call_str_add = ''
+        challenge = self._challenge(s_root, server)
+        client.request_login(PW)
+        client.handle_login_req(False, challenge)
+        self.assertEqual(c_root.sent(PRP_OPT_LOGIN_RESP, True), [])
+
+    def test_d_digi_order(self):
+        """ SECURITY>PRP-21 KANN-2: the server's incoming path is ours reversed - a swapped path differs """
+        s_root, server, c_root, client = self._pair()
+        c_root.connection.via_calls = ['MD7DIG', 'MD8DIG']
+        s_root.connection.via_calls = ['MD7DIG', 'MD8DIG']
+        challenge = self._challenge(s_root, server)
+        client.request_login(PW)
+        client.handle_login_req(False, challenge)
+        self.assertEqual(c_root.sent(PRP_OPT_LOGIN_RESP, True), [])
+        s_root.connection.via_calls = ['MD8DIG', 'MD7DIG']
+        challenge = self._challenge(s_root, server)
+        client.request_login(PW)
+        client.handle_login_req(False, challenge)
+        self.assertEqual(c_root.sent(PRP_OPT_LOGIN_RESP, True), [_answer(challenge)])
 
     def test_d_same_digi_path(self):
         s_root, server, c_root, client = self._pair()
