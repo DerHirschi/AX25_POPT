@@ -350,6 +350,25 @@ class TestTexts(unittest.TestCase):
                 self.assertEqual(text.count('{}'), holes, key)
 
 
+class TestCategoryTranslations(unittest.TestCase):
+    """ Every category has label and help in the 9 languages besides DE/EN (cfg/notify_category_tr.py) """
+    def test_complete(self):
+        from cfg.notify_category_tr import CATEGORY_TR
+        self.assertEqual(sorted(CATEGORY_TR), sorted(SN.CATEGORY_TEXTS))
+        for cat, (labels, helps) in CATEGORY_TR.items():
+            self.assertEqual((len(labels), len(helps)), (9, 9), cat)
+            self.assertTrue(all(isinstance(t, str) and t.strip() for t in labels + helps), cat)
+
+    def test_label_per_language(self):
+        from cfg.notify_category_tr import CATEGORY_TR
+        self.assertEqual(nm.category_label('dx_mode', 0), SN.CATEGORY_TEXTS['dx_mode'][0][0])
+        self.assertEqual(nm.category_label('dx_mode', 1), SN.CATEGORY_TEXTS['dx_mode'][0][1])
+        self.assertEqual(nm.category_label('dx_mode', 3), CATEGORY_TR['dx_mode'][0][1])          # FR
+        self.assertEqual(nm.category_help('security', 10), CATEGORY_TR['security'][1][8])      # ESP
+        self.assertEqual(nm.category_label('dx_mode', 11), SN.CATEGORY_TEXTS['dx_mode'][0][1])  # unknown: EN
+        self.assertEqual(nm.category_label('dx_mode', None), SN.CATEGORY_TEXTS['dx_mode'][0][1])
+
+
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
 class TestTab(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
