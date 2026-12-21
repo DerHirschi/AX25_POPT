@@ -16,6 +16,8 @@ Neu:
 - CLI-Aliase (N99): Ein Alias des Sysops, genau als Wort eingegeben (Groß/klein egal), geht jetzt vor einer
   Befehlsabkürzung, nie vor einem vollen Befehlsnamen. Beispiel: Alias M für die Mailbox wie bei TNN, MH bleibt MH.
   ALIAS + warnt, welche Abkürzungen der Alias ersetzt. Ab Werk gibt es keine Aliase, es ändert sich also nichts.
+- Stationstexte: Tk-freie Schreib- und Löschfunktion für <Call>[.<Variante>].<Art> (für den TNN-Umstiegsassistenten).
+  Rufzeichen, Art und Variante werden geprüft, nie ein Pfad.
 - CLI: Zeilen anderer Nutzer (CH, TALK, später Spielelobby) kommen nur noch im Befehlszustand an. Schreibt der
   Empfänger gerade eine Mail, eine Datei oder ist im Login, wartet die Zeile bis zu seinem nächsten Prompt
   (höchstens 5 Zeilen). Vorher landete sie mitten in seiner Eingabe.
@@ -343,7 +345,9 @@ Neu:
     was von Hand bleibt und was ohne Wirkung ist, dazu den ganzen Bericht. Gespeichert wird nach einer Sicherung:
     Links, Parameter, Converse-Einstellungen und die Converse-Station. Was senden würde (Routing ein, neue Links,
     Status-Bake, Autorouting), bleibt aus, außer der Haken ist gesetzt; Host-Links bleiben immer aus. Am Ende
-    eine Liste zum Abhaken, was von Hand zu tun bleibt, auch als Textdatei.
+    eine Liste zum Abhaken, was von Hand zu tun bleibt, auch als Textdatei. Auf Wunsch übernimmt er auch die
+    Texte: CTEXT.TXT als Begrüßung, INFO.TXT als Info-Text und CTEXT.<Port> als Zusatz auf dem zugeordneten
+    PoPT-Port (angehängt wie bei TNN). Vorhandene Texte nur mit Haken überschreiben.
   - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
   - Fenster „Einrichtung & Assistenten“ (Kacheln scrollen, wenn sie nicht passen; die Prüfung behält ihren
     Platz): Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur

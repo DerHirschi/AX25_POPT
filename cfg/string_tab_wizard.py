@@ -1093,6 +1093,43 @@ _DE_EN_NL = {
     'wz_err_tn_no_map': ('Bitte mindestens einen TNN-Port einem PoPT-Port zuordnen.',
                          'Please map at least one TNN port to a PoPT port.',
                          'Wijs minstens één TNN-poort aan een PoPT-poort toe.'),
+    # W17 phase 2: TNN texts
+    'wz_area_tnn_texts': ('Texte der Node-Station', 'Texts of the node station', 'Teksten van het node-station'),
+    'wz_tn_texts_title': ('Begrüßungs- und Info-Texte übernehmen?', 'Take over the connect and info texts?',
+                          'Welkomst- en infoteksten overnemen?'),
+    'wz_tn_texts_help': ('TNN hat CTEXT.TXT (Begrüßung), CTEXT.<Port> (Zusatz je Port) und INFO.TXT. PoPT legt '
+                         'sie als Texte der Node-Station an; die Port-Texte werden wie bei TNN angehängt.',
+                         'TNN has CTEXT.TXT (connect text), CTEXT.<port> (extra text per port) and INFO.TXT. PoPT '
+                         'makes them texts of the node station; the port texts are appended as in TNN.',
+                         'TNN heeft CTEXT.TXT (welkomst), CTEXT.<poort> (extra per poort) en INFO.TXT. PoPT maakt '
+                         'er teksten van het node-station van; de poortteksten worden zoals bij TNN toegevoegd.'),
+    'wz_tn_texts': ('Texte', 'Texts', 'Teksten'),
+    'wz_tn_texts_no': ('Nein, Texte behalten', 'No, keep the texts', 'Nee, teksten behouden'),
+    'wz_tn_texts_no_help': ('Die Texte von PoPT bleiben, wie sie sind', 'The texts of PoPT stay as they are',
+                            'De teksten van PoPT blijven zoals ze zijn'),
+    'wz_tn_texts_yes': ('Ja, TNN-Texte übernehmen', 'Yes, take over the TNN texts', 'Ja, TNN-teksten overnemen'),
+    'wz_tn_texts_yes_help': ('Vorhandene Texte nur mit Haken überschreiben', 'Existing texts only overwritten '
+                             'with the tick', 'Bestaande teksten alleen met vinkje overschrijven'),
+    'wz_tn_text_file': ('Ordner der Texte', 'Folder of the texts', 'Map van de teksten'),
+    'wz_tn_text_file_hint': ('Eine Datei in dem Ordner wählen, z. B. CTEXT.TXT – PoPT sucht daneben die anderen.',
+                             'Choose a file in that folder, e.g. CTEXT.TXT – PoPT looks for the others next to it.',
+                             'Kies een bestand in die map, bijv. CTEXT.TXT – PoPT zoekt de andere ernaast.'),
+    'wz_tn_texts_found': ('Gefunden: {}', 'Found: {}', 'Gevonden: {}'),
+    'wz_tn_text_overwrite': ('Vorhandene Texte der Node-Station überschreiben',
+                             'Overwrite existing texts of the node station',
+                             'Bestaande teksten van het node-station overschrijven'),
+    'wz_ch_tn_text_ctx': ('Begrüßungstext (C-Text)', 'Connect text (C text)', 'Welkomsttekst (C-tekst)'),
+    'wz_ch_tn_text_itx': ('Info-Text', 'Info text', 'Infotekst'),
+    'wz_ch_tn_text_port': ('Zusatztext auf Port {}', 'Extra text on port {}', 'Extra tekst op poort {}'),
+    'wz_res_tn_text': ('Text {} übernommen', 'Text {} taken over', 'Tekst {} overgenomen'),
+    'wz_res_tn_text_fail': ('Text {} konnte nicht geschrieben werden', 'Text {} could not be written',
+                            'Tekst {} kon niet worden geschreven'),
+    'wz_res_tn_text_cfg_fail': ('Die Port-Texte von {} konnten nicht eingetragen werden',
+                                'The port texts of {} could not be set', 'De poortteksten van {} konden niet '
+                                'worden ingesteld'),
+    'wz_err_tn_no_texts': ('Dort liegt keine CTEXT.TXT, CTEXT.<Port> oder INFO.TXT.',
+                           'There is no CTEXT.TXT, CTEXT.<port> or INFO.TXT.',
+                           'Daar staat geen CTEXT.TXT, CTEXT.<poort> of INFO.TXT.'),
     # ------------------------------------------------------------ W10 node
     'wz_rn_menu': ('Node-Assistent …', 'Node assistant …', 'Node-assistent …'),
     'wz_rn_title': ('Knoten (Node) einrichten', 'Set up the node', 'Knooppunt (node) instellen'),
