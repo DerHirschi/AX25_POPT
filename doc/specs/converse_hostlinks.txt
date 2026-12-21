@@ -171,7 +171,25 @@ Abweichungen stehen in Abschnitt 9.
   trennt nach host_timeout ('timeout') und schreibt einen Hinweis ins Log.
   Eintrag bei TNN im Converse als Sysop: /l <hostname> <port> [via]. Der
   Hostname ist bei TNN zugleich das Rufzeichen, das TNN anruft; daher
-  passt bei PoPT hostname '' (= Node-Rufzeichen ohne SSID). Umgekehrt muss
+  passt bei PoPT hostname '' (= Node-Rufzeichen ohne SSID).
+  Geprüft gegen TEST02 (TNN 1.79 mit conversd 3.14, 21.12.), Ablauf mit
+  Nutzern, Texten, Thema, /away, PING/PONG, Abbruch und Neuaufbau:
+    - TNN mit IP-Links (OS_IPLINK) will Name, Rufzeichen und Port:
+      /l + <name> <rufzeichen> <port>; die kurze Form gilt dort als
+      falsches Argument.
+    - Port 254 heißt bei TNN "trusted host": TNN nimmt den Partner nur
+      an und ruft ihn nie selbst. Für einen PoPT-Partner, der selbst
+      wählt, ist das der passende Eintrag: /l + <name> <rufzeichen> 254.
+      Mit einer echten Portnummer ruft TNN zusätzlich selbst an.
+    - Nach dem HOST-Austausch zeigt TNN den Eintrag unter dem
+      angekündigten Namen; löschen lässt er sich nur unter dem Namen, mit
+      dem er angelegt wurde (/l - <name>).
+    - Ein eingetragener Partner bekommt nach 'convers' keinen Text; TNN
+      wartet etwa eine Minute auf seine HOST-Zeile.
+    - Ohne gesetzten Converse-Hostnamen kündigt TNN 'xx0xx' an; PoPT
+      übernimmt das bei leerem Converse-Namen des Partners.
+  Bleibt die HOST-Antwort aus, nennt der Hinweis im Log den passenden
+  Eintrag mit Port 254 (eigener Converse-Name und Rufzeichen). Umgekehrt muss
   sein Converse-Name bei PoPT der Converse-Hostname des TNN sein (Kopf-
   zeile "conversd @ <name>"); leer lassen, dann übernimmt PoPT ihn.
   Hostnamen von 1..15 Zeichen werden angenommen (TNN host_ok will 4,
