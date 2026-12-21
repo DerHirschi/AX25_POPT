@@ -85,11 +85,19 @@ class AX25DigiConnection:
         """ log prefix: digi call and uid of the caller's first frame """
         return f"DIGI {getattr(self, '_digi_call', '')} {getattr(self, '_digi_key', '')}: "
 
+    def _stat_cfg_fallback(self) -> str:
+        """ Station config both links of the digi borrow (no CLI on them). Neither link ends at a PoPT station:
+            the caller's side is addressed to the target, the onward side comes from the caller. Routing digi:
+            the node call. Alias (D5): its station. Else the digi call itself, set_station_cfg also tries it
+            without SSID. R34: before, a managed digi under its own call passed no fallback and AX25Conn.__init__
+            raised ConnectionError ('No Station Config for <target>'): no connect went through. """
+        if self._route:
+            return str(self._digi_call)
+        return str(self._station or self._digi_call)
+
     def _init_digi_conn(self, ax25_frame):
         logger.debug(f"{self._tag}set up")
-        # routing digi: the connection ends at no PoPT station, borrow the node call's config (no CLI)
-        self._rx_conn = AX25Conn(ax25_frame, port=self._rx_port,
-                                 stat_cfg_fallback=self._digi_call if self._route else self._station)
+        self._rx_conn = AX25Conn(ax25_frame, port=self._rx_port, stat_cfg_fallback=self._stat_cfg_fallback())
         all_conn =  self._port_handler.get_all_connections()
         ch_id = 11
         while ch_id in all_conn:
@@ -142,7 +150,7 @@ class AX25DigiConnection:
                 port_id=tx_port_id,                                  # -1 Auto lookup in MH list
                 exclusive=True,                                      # True = no lookup in MH list
                 is_service=True,
-                stat_cfg_fallback=self._station,                     # alias: config of its station (R25A)
+                stat_cfg_fallback=self._stat_cfg_fallback(),         # the caller's call has no config (R34)
             )
         if not tx_conn[0]:
             # any other refusal of the onward link (rights, call, AXIP address): DM as well (S10)

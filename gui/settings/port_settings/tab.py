@@ -22,7 +22,7 @@ from fnc.os_fnc import is_linux, is_macos
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
-from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model
+from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings.port_settings.common import show_state, text_colors
@@ -36,6 +36,7 @@ FIELD_LABELS.update(mesh_model.FIELD_LABELS)
 FIELD_LABELS.update(direwolf_model.FIELD_LABELS)
 FIELD_LABELS.update(TNC2EMU_LABELS)
 FIELD_LABELS.update(agw_model.FIELD_LABELS)
+FIELD_LABELS.update(device_model.FIELD_LABELS)
 
 
 def _platform() -> str:
@@ -231,12 +232,51 @@ class PortSetTab:
                 ttk.Checkbutton(extra, text=text, variable=self._var(name, tk.BooleanVar, self._form[name])
                                 ).grid(row=0, column=col, sticky='w', padx=(0, 10))
                 col += 1
+        if device_model.GROUP_LINES in groups:
+            form = self._device_form()
+            box = ttk.Checkbutton(extra, text=self._get('t2e_serial_apply_lines'), command=self.set_need_reinit,
+                                  variable=self._var('serial_apply_lines', tk.BooleanVar, form['serial_apply_lines']))
+            box.grid(row=0, column=col, sticky='w', padx=(0, 10))
+            Tooltip(box, self._get('t2e_serial_apply_lines_tip'))
+            col += 1
         if 'kiss' in groups:
             ttk.Button(extra, text=self._get('pset_kiss_btn'), command=self._open_kiss_cfg_toplevel
                        ).grid(row=0, column=col, sticky='w', padx=(8, 0))
         if agw_model.GROUP in groups:
             self._build_agw(frame).grid(row=3, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        if device_model.GROUP_DEVICE in groups:
+            self._build_device(frame).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
         return frame
+
+    def _device_form(self) -> dict:
+        return self._form.setdefault('device', device_model.form_of(self.port_setting))
+
+    def _build_device(self, parent):
+        """ R34: device restart after a loss (values: device_model) """
+        form = self._device_form()
+        row = ttk.Frame(parent)
+        box = ttk.Checkbutton(row, text=self._get('t2e_dev_reconnect'), command=self._on_dev_reconnect,
+                              variable=self._var('dev_reconnect', tk.BooleanVar, form['dev_reconnect']))
+        box.grid(row=0, column=0, sticky='w', padx=(0, 18))
+        Tooltip(box, self._get('t2e_dev_reconnect_tip'))
+        ttk.Label(row, text=self._get('t2e_dev_backoff')).grid(row=0, column=1, sticky='w', padx=(0, 6))
+        self._dev_backoff = ttk.Entry(row, width=5,
+                                      textvariable=self._var('dev_backoff', tk.StringVar, form['dev_backoff']))
+        self._dev_backoff.grid(row=0, column=2, sticky='w')
+        self._dev_backoff.bind('<KeyRelease>', self.set_need_reinit)
+        Tooltip(self._dev_backoff, self._get('t2e_dev_backoff_tip'))
+        self._dev_backoff_state()
+        return row
+
+    def _dev_backoff_state(self):
+        var = self._vars.get('dev_reconnect')
+        if var is not None and getattr(self, '_dev_backoff', None) is not None:
+            on = device_model.backoff_enabled(dict(dev_reconnect=var.get()))
+            self._dev_backoff.configure(state='normal' if on else 'disabled')
+
+    def _on_dev_reconnect(self):
+        self._dev_backoff_state()
+        self.set_need_reinit()
 
     def _build_agw(self, parent):
         """ PRIO 39 G6: AGW port and flow control of an AGWPE-TCP port (values: agw_model) """
@@ -628,6 +668,12 @@ class PortSetTab:
             agw['agw_port'] = self._vars['agw_port'].get()
             agw['agw_flow'] = bool(self._vars['agw_flow'].get())
             agw['agw_outstanding'] = self._vars['agw_outstanding'].get()
+        device = self._device_form()
+        for name in ('serial_apply_lines', 'dev_reconnect'):
+            if name in self._vars:
+                device[name] = bool(self._vars[name].get())
+        if 'dev_backoff' in self._vars:
+            device['dev_backoff'] = self._vars['dev_backoff'].get()
 
     def _on_type_change(self, _event=None):
         self._sync_form()

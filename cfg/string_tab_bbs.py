@@ -90,9 +90,42 @@ _DE_EN = {
                      'Forward after a partner beacon, random delay min/max (s):'),
     'bbs_fwd_on_beacon': ('Forward starten, wenn die MAIL-Bake dieses Partners uns nennt',
                           "Start the forward when this partner's MAIL beacon lists us"),
+    # Main menu PMS/BBS: start the forward now (R34, before 'AutoFWD starten', same action bbs_auto_fwd)
+    'bbs_fwd_now': ('Forward jetzt starten …', 'Start forward now …'),
+    'bbs_fwd_now_title': ('Forward jetzt starten', 'Start forward now'),
+    'bbs_fwd_now_all': ('Alle Partner-BBS', 'All partner BBS'),
+    'bbs_fwd_now_pick': ('Oder einzelne Partner wählen:', 'Or pick single partners:'),
+    'bbs_fwd_now_none': ('Keine Partner-BBS eingerichtet.', 'No partner BBS configured.'),
+    'bbs_fwd_now_start': ('Starten', 'Start'),
+    'bbs_fwd_now_cancel': ('Abbrechen', 'Cancel'),
 }
 
-_TR_BBS = {}
+_TR_BBS = {
+    # NL, FR, CZ, PL, PT, IT, RU, UA, ESP (DEV-GUI R34, AI translated)
+    'bbs_fwd_now': ('Forward nu starten …', 'Lancer le forward maintenant …', 'Spustit forward nyní …',
+                    'Uruchom forward teraz …', 'Iniciar forward agora …', 'Avvia forward ora …',
+                    'Запустить forward сейчас …', 'Запустити forward зараз …', 'Iniciar forward ahora …'),
+    'bbs_fwd_now_title': ('Forward nu starten', 'Lancer le forward maintenant', 'Spustit forward nyní',
+                          'Uruchom forward teraz', 'Iniciar forward agora', 'Avvia forward ora',
+                          'Запустить forward сейчас', 'Запустити forward зараз', 'Iniciar forward ahora'),
+    'bbs_fwd_now_all': ('Alle partner-BBS', 'Toutes les BBS partenaires', 'Všechny partnerské BBS',
+                        'Wszystkie partnerskie BBS', 'Todas as BBS parceiras', 'Tutte le BBS partner',
+                        'Все партнёрские BBS', 'Усі партнерські BBS', 'Todas las BBS asociadas'),
+    'bbs_fwd_now_pick': ('Of kies afzonderlijke partners:', 'Ou choisir des partenaires :',
+                         'Nebo vyberte jednotlivé partnery:', 'Lub wybierz pojedynczych partnerów:',
+                         'Ou escolher parceiros individuais:', 'Oppure scegli singoli partner:',
+                         'Или выберите отдельных партнёров:', 'Або виберіть окремих партнерів:',
+                         'O elija socios concretos:'),
+    'bbs_fwd_now_none': ('Geen partner-BBS ingesteld.', 'Aucune BBS partenaire configurée.',
+                         'Není nastavena žádná partnerská BBS.', 'Brak skonfigurowanych partnerskich BBS.',
+                         'Nenhuma BBS parceira configurada.', 'Nessuna BBS partner configurata.',
+                         'Партнёрские BBS не настроены.', 'Партнерські BBS не налаштовано.',
+                         'No hay BBS asociadas configuradas.'),
+    'bbs_fwd_now_start': ('Starten', 'Lancer', 'Spustit', 'Uruchom', 'Iniciar', 'Avvia', 'Запустить',
+                          'Запустити', 'Iniciar'),
+    'bbs_fwd_now_cancel': ('Annuleren', 'Annuler', 'Zrušit', 'Anuluj', 'Cancelar', 'Annulla', 'Отмена',
+                           'Скасувати', 'Cancelar'),
+}
 
 
 def _build() -> dict:

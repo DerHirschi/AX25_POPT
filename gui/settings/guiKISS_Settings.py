@@ -10,6 +10,7 @@ from cfg.constant import TNC_KISS_CMD, TNC_KISS_CMD_END, TNC_KISS_START_CMD, TNC
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_tooltip import Tooltip
 
 
 class GuiKissSettings(tk.Toplevel):
@@ -194,8 +195,10 @@ class GuiKissSettings(tk.Toplevel):
         smack_f = ttk.Frame(kiss_ch_f)
         smack_f.pack(side='left', padx=10, pady=5)
         ttk.Label(smack_f, text='SMACK:').pack(side='left')
-        ttk.Combobox(smack_f, values=SMACK_MODES, width=5, state='readonly',
-                     textvariable=self._kiss_smack_var).pack(side='left')
+        smack_box = ttk.Combobox(smack_f, values=SMACK_MODES, width=5, state='readonly',
+                                 textvariable=self._kiss_smack_var)
+        smack_box.pack(side='left')
+        Tooltip(smack_box, self._getTabStr('t2e_kiss_smack_tip'))       # R34
 
         # ================================
         # ================================
