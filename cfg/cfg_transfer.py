@@ -653,7 +653,9 @@ def _keep_local_keys(old, new, names):
 # slave mode (text: anything but 'off' is on) - switched on only locally, like PRP.
 IMPORT_NEVER_SWITCHED_ON = {
     # passive forward (PRIO 57): listening to other stations is a decision of the sysop
-    'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon'), ('passive_fwd',)),
+    # guest_sp_sysop: a guest without login may write to the sysop - a decision of the sysop (BBS>CONFIG-4)
+    'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon'), ('passive_fwd',),
+                 ('guest_sp_sysop',)),
     'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode')),
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
     # (N71); a foreign export must not start it (SECURITY>CONFIG-4)
