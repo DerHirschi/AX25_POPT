@@ -365,8 +365,8 @@ class Planner:
         if not gate_ok:
             self._record(entry, now, f'manual:{by}', SKIPPED, gate_reason)
             return False, gate_reason
-        if entry.rule is not None:
-            entry.rule.restart(now)
+        if entry.rule is not None and not getattr(entry.rule, 'self_polled', False):
+            entry.rule.restart(now)                       # a self-polled action restarts its own plan
         return self._run(entry, now, f'manual:{by}', 0.0)
 
     def check_remote_trigger(self, eid: str, by: str, origin=None):
@@ -464,11 +464,15 @@ class Planner:
                         with self._lock:
                             self._changed()
             except Exception as ex:
-                logger.error(LOG_TAG + f"tick {entry.eid}: {ex!r}", exc_info=True)
+                log_throttled(logger, logging.ERROR, ('planner_tick', entry.eid),
+                              LOG_TAG + f"tick {entry.title}: {ex!r}", exc_info=True)
 
     def _tick_run(self, entry: _Entry, now: float):
         rule = entry.rule
         if rule is None:
+            return
+        if getattr(rule, 'self_polled', False):
+            self._tick_self_polled(entry, now)
             return
         due_at = rule.next_due()
         if due_at is None or now < due_at:
@@ -507,6 +511,40 @@ class Planner:
             return
         self._run(entry, now, REASON_SCHEDULE, now - due_at)
 
+    def _tick_self_polled(self, entry: _Entry, now: float):
+        """ S2 facade: the action itself decides whether it is due and gated (the old tasker start functions,
+        so the send times stay exactly as before). It returns None (nothing to do), (result, reason) or
+        any other value (ran). A gated run is recorded once per due date, like the F10 path above. """
+        due_at = entry.rule.next_due()                   # called every round, like the old tasker
+        if entry.suspended_until is not None:
+            if entry.suspended_until > now:
+                if due_at is not None and now >= due_at and entry.rule.poll(now) is not None:   # used up, skipped
+                    self._record(entry, now, REASON_SCHEDULE, SKIPPED, REASON_SUSPENDED)
+                return
+            entry.suspended_until = None
+        start = time.monotonic()
+        try:
+            res = entry.action(entry.spec, REASON_SCHEDULE)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('planner_action', entry.eid),
+                          LOG_TAG + f"{entry.title}: action failed: {ex!r}", exc_info=True)
+            self._record(entry, now, REASON_SCHEDULE, ERROR, f'{REASON_EXCEPTION}: {ex!r}'[:200],
+                         (time.monotonic() - start) * 1000.0, 0.0)
+            return
+        if res is None:
+            return
+        result, reason = (res[0], str(res[1] if len(res) > 1 else '')) if isinstance(res, tuple) else (OK, '')
+        if result not in (OK, SKIPPED, ERROR):
+            result = OK
+        if result == SKIPPED and reason != REASON_WINDOW and entry.rule.next_due() == due_at:
+            if entry.blocked_due == due_at:              # still gated, same due date: recorded already
+                return
+            entry.blocked_due = due_at
+        else:
+            entry.blocked_due = None
+        late = (now - due_at) if due_at is not None else 0.0
+        self._record(entry, now, REASON_SCHEDULE, result, reason, (time.monotonic() - start) * 1000.0, late)
+
     def _gate(self, entry: _Entry):
         if not entry.enabled:
             return False, REASON_DISABLED
@@ -529,7 +567,8 @@ class Planner:
         try:
             res = entry.action(entry.spec, trigger)
         except Exception as ex:
-            logger.error(LOG_TAG + f"{entry.eid}: action failed: {ex!r}", exc_info=True)
+            log_throttled(logger, logging.ERROR, ('planner_action', entry.eid),
+                          LOG_TAG + f"{entry.title}: action failed: {ex!r}", exc_info=True)
             self._record(entry, now, trigger, ERROR, f'{REASON_EXCEPTION}: {ex!r}'[:200],
                          (time.monotonic() - start) * 1000.0, late)
             return False, REASON_EXCEPTION
