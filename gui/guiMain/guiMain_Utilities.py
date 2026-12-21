@@ -662,4 +662,7 @@ class GuiUtilities:
 
     # ===================================
     def _do_pms_autoFWD(self):
-        self._popt_handler.get_bbs().start_man_autoFwd()
+        bbs = self._popt_handler.get_bbs()
+        if bbs is None:         # BBS init failed (DEV-Core STARTREIHENFOLGE P4)
+            return
+        bbs.start_man_autoFwd()

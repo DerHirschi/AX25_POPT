@@ -5,7 +5,8 @@ Cheap reads only (GUI tasker, Tk thread, about once a second):
   off|ok|warn|alarm|none and the number of open notices - cheap, any thread, never raises. Older cores
   without state(): SecurityAPI.snapshot() (the engine's published dict), on while it runs and is switched on
   (the rule of gui/security/model.state_sentence);
-* router:   RoutingEngine.enabled (routing switched on and a node call set);
+* router:   RoutingEngine.enabled (routing switched on and a node call set); router_health(): links and the
+            problem code of the published snapshot part 'status' (NETROM>GUI-14, no routing logic here);
 * web:      web.service.get_web_service().status() (short lock): active when one area listens. Without the
             web package (DEV-Web, feature/web) the icon stays off.
 Every read is guarded: an error or a missing part reads as 'off', never as an exception.
@@ -49,6 +50,47 @@ def security_level(core) -> tuple:
 
 def router_active(core) -> bool:
     return bool(getattr(_call(core, 'get_routing_engine'), 'enabled', False))
+
+
+ROUTER_PROBLEMS = ('not_running', 'no_links_up', 'neighbour_lost')
+
+
+def router_health(core) -> dict:
+    """ {'level': off|ok|warn, 'links_up', 'links_total', 'problem'} for the router icon (NETROM>GUI-14).
+    Reads only the snapshot the routing worker publishes (want_snapshot + latest_snapshot: no lock, Tk-safe).
+    Not published yet or an older core without the fields: ok without counts (never a guessed yellow). """
+    engine = _call(core, 'get_routing_engine')
+    out = {'level': 'off', 'links_up': None, 'links_total': None, 'problem': None}
+    if not getattr(engine, 'enabled', False):
+        return out
+    out['level'] = 'ok'
+    want = getattr(engine, 'want_snapshot', None)
+    if callable(want):
+        want('status')
+    snap = _call(engine, 'latest_snapshot')
+    status = snap.get('status') if isinstance(snap, dict) else None
+    if not isinstance(status, dict):
+        return out
+    for key in ('links_up', 'links_total'):
+        value = status.get(key)
+        out[key] = value if isinstance(value, int) and not isinstance(value, bool) else None
+    problem = status.get('problem')
+    if problem:
+        out['problem'] = str(problem)
+        out['level'] = 'warn'
+    return out
+
+
+def router_tip(health: dict, tr) -> str:
+    """ Tooltip of the router icon: base text, links up / total, the problem in words """
+    tip = tr('svc_icon_router')
+    if health.get('links_total') is not None and health.get('links_up') is not None:
+        tip += '\n' + tr('svc_router_links').format(health['links_up'], health['links_total'])
+    problem = health.get('problem')
+    if problem:
+        tip += '\n' + (tr('svc_router_' + problem) if problem in ROUTER_PROBLEMS
+                       else tr('svc_router_problem').format(problem))
+    return tip
 
 
 def web_active(service=None) -> bool:
