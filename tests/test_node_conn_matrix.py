@@ -469,18 +469,28 @@ class TestReconnectAndAbort(unittest.TestCase):
         side._linked_cli_state = AX25Conn._linked_cli_state
         return AX25Conn, side
 
-    def test_l2_onward_end_returns_user_with_station_call(self):
-        """U-2: over L2 the text names only the station call (L4: ALIAS:CALL)."""
+    def test_l2_onward_end_returns_user_to_the_prompt(self):
         for way in WAYS:
             with self.subTest(way=way):
                 user = _node_conn(way, 'unknown')
                 user.send_sys_Msg_to_gui = mock.Mock()
                 ax25conn, onward = self._l2_side(user)
                 ax25conn.link_disco(onward, reconnect=True)
-                user.tx_buf_rawData.buffer_write.assert_called_once_with(b'\r*** Reconnected to MD1NODE\r')
+                user.tx_buf_rawData.buffer_write.assert_called_once()
                 user.request_cli_state.assert_called_once()
                 self.assertEqual(user.request_cli_state.call_args.args[0], 1)
                 self.assertTrue(user.request_cli_state.call_args.kwargs['prompt'])
+
+    @unittest.expectedFailure
+    def test_l2_onward_end_names_alias_and_node_like_tnn(self):
+        """MX-2 (decision KOORDINATION: what TNN fixes, like TNN): TNN's recmsg names ALIAS:NODECALL on every
+        way, as PoPT's L4 path does. AX25Conn.link_disco sends only the station call
+        ('*** Reconnected to MD1NODE'). Owner DEV-AX25."""
+        user = _node_conn('L2_P2', 'unknown')
+        user.send_sys_Msg_to_gui = mock.Mock()
+        ax25conn, onward = self._l2_side(user)
+        ax25conn.link_disco(onward, reconnect=True)
+        user.tx_buf_rawData.buffer_write.assert_called_once_with(b'\r*** Reconnected to POPTNO:MD1NODE\r')
 
     def test_user_leaves_onward_link_is_ended(self):
         target = mock.MagicMock()
