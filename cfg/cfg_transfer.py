@@ -516,6 +516,31 @@ def _keep_local_keys(old, new, names):
             new[key] = copy.deepcopy(old[key])
 
 
+# Config key -> paths (dict keys, '*' = every entry) of switches an import never switches on: the
+# value stays 'off' unless it was on locally already (same entry), the file may switch it off. They
+# make PoPT send or connect by itself, and entry keys (port numbers) of a foreign file need not match.
+# bbs_main (B-0293, CONFIG>BBS-1): MAIL beacon per port, forward started by a partner's beacon.
+IMPORT_NEVER_SWITCHED_ON = {
+    'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon')),
+}
+
+
+def _never_switched_on(old, new, path):
+    """ new with the switch at path (see IMPORT_NEVER_SWITCHED_ON) on only where old had it on too """
+    if not path or not isinstance(new, dict):
+        return
+    old = old if isinstance(old, dict) else {}
+    # entry keys: port ids are int, older stands may have str (BBS>CONFIG-1): 0 and '0' are the same entry
+    old_by_text = {str(key): value for key, value in old.items()}
+    head, rest = path[0], path[1:]
+    for key in (list(new) if head == '*' else [head] if head in new else []):
+        before = old[key] if key in old else old_by_text.get(str(key))
+        if rest:
+            _never_switched_on(before, new[key], rest)
+        else:
+            new[key] = before is True and new[key] is True
+
+
 _LINK_ID = ('name', 'call', 'mode', 'port_id', 'via')
 
 
@@ -611,6 +636,10 @@ def _new_section(cfg, name, payload, mode, stripped_paths):
     for key, names in IMPORT_LOCAL_KEYS.items():
         if key in new and key in payload:
             _keep_local_keys(old.get(key), new[key], names)
+    for key, paths in IMPORT_NEVER_SWITCHED_ON.items():
+        if key in new and key in payload:
+            for path in paths:
+                _never_switched_on(old.get(key), new[key], path)
     if 'converse' in new and 'converse' in payload:
         _converse_links_never_switched_on(old.get('converse'), new['converse'])
     if name == 'stations':
@@ -717,12 +746,15 @@ def _write_section(cfg, name, new):
             cfg.set_CFG_by_key(key, value)
 
 
-def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
+def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=None) -> dict:
     """
     Writes the chosen sections (all of the document when None) into cfg and saves.
     Stations and ports in the file are added or replaced; existing ones that are
     not in the file stay. Returns dict(backup=<dir or ''>, sections=[...], restart=bool,
     review=[...]): review = imported program instances, autostart switched off, to be checked.
+    on_written(name) is called for each written section after the save: a part of the running
+    program that keeps its own copy of the config reloads it there (MCast server, MULTICAST>CONFIG-6),
+    else it would write its old copy back. The core here knows no running objects.
     """
     modes = _check_modes(modes)
     names = list(doc['sections'].keys()) if sections is None else list(sections)
@@ -746,4 +778,7 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
         if any(name == 'ports' for name, _, _ in planned):
             cfg.save_PORT_CFG_to_file()
     done = [n for n, _, _ in planned]
+    if on_written is not None:
+        for name in done:
+            on_written(name)
     return dict(backup=backup_dir, sections=done, restart=restart, review=_ext_process_review(doc, done))

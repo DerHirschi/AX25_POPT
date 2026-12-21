@@ -279,6 +279,54 @@ class ImportLocalKeysTest(unittest.TestCase):
         self.assertEqual(new['targets']['telegram']['chat_ids'], [1])
 
 
+class OnWrittenTest(TmpDataDirMixin, unittest.TestCase):
+    def test_called_per_section_after_the_save(self):
+        # MULTICAST>CONFIG-6: a running part reloads only what is written and saved already
+        cfg = Main_CFG()
+        doc = T.loads_export(T.dumps_export(T.build_export(cfg, sections=['mcast', 'gui'])))
+        seen = []
+        save = cfg.save_MAIN_CFG_to_file
+        cfg.save_MAIN_CFG_to_file = lambda: (seen.append('saved'), save())
+        result = T.apply_import(cfg, doc, backup=False, on_written=seen.append)
+        self.assertEqual(seen, ['saved', 'mcast', 'gui'])
+        self.assertEqual(result['sections'], ['mcast', 'gui'])
+
+
+class ImportNeverSwitchedOnTest(unittest.TestCase):
+    def test_mail_beacon_and_fwd_on_beacon(self):
+        # B-0293 / CONFIG>BBS-1: a foreign file must not make the BBS send beacons or start forwards
+        old = {'mail_beacon': {0: {'enabled': True, 'text': 'a'}, 1: {'enabled': False}},
+               'fwd_bbs_cfg': {'MD2BBS': {'fwd_on_beacon': True}, 'MD3BBS': {'fwd_on_beacon': False}}}
+        new = {'mail_beacon': {0: {'enabled': True, 'text': 'b'}, 1: {'enabled': True}, 2: {'enabled': True},
+                               3: {'enabled': 1}},
+               'fwd_bbs_cfg': {'MD2BBS': {'fwd_on_beacon': True}, 'MD3BBS': {'fwd_on_beacon': True},
+                               'MD4BBS': {'fwd_on_beacon': True}, 'MD5BBS': {}},
+               'mail_beacon_rx': False}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['bbs_main']:
+            T._never_switched_on(old, new, path)
+        self.assertEqual({k: v['enabled'] for k, v in new['mail_beacon'].items()},
+                         {0: True, 1: False, 2: False, 3: False})
+        self.assertEqual(new['mail_beacon'][0]['text'], 'b')               # everything else from the file
+        self.assertEqual({k: v.get('fwd_on_beacon') for k, v in new['fwd_bbs_cfg'].items()},
+                         {'MD2BBS': True, 'MD3BBS': False, 'MD4BBS': False, 'MD5BBS': None})
+        self.assertFalse(new['mail_beacon_rx'])
+        # the file may switch off
+        new = {'mail_beacon': {0: {'enabled': False}}, 'fwd_bbs_cfg': {'MD2BBS': {'fwd_on_beacon': False}}}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['bbs_main']:
+            T._never_switched_on(old, new, path)
+        self.assertFalse(new['mail_beacon'][0]['enabled'])
+        self.assertFalse(new['fwd_bbs_cfg']['MD2BBS']['fwd_on_beacon'])
+        # port id as str in the file, int locally (older stands): same entry
+        new = {'mail_beacon': {'0': {'enabled': True}, '1': {'enabled': True}}}
+        T._never_switched_on(old, new, ('mail_beacon', '*', 'enabled'))
+        self.assertEqual({k: v['enabled'] for k, v in new['mail_beacon'].items()}, {'0': True, '1': False})
+        # no local config / no such sub dicts: nothing breaks, nothing switches on
+        new = {'mail_beacon': {0: {'enabled': True}}, 'fwd_bbs_cfg': None}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['bbs_main']:
+            T._never_switched_on(None, new, path)
+        self.assertFalse(new['mail_beacon'][0]['enabled'])
+
+
 class ValidateTest(unittest.TestCase):
     def doc(self, **kw):
         doc = {'format': 'popt-config', 'format_version': 1, 'schema': 1, 'sections': {}}
@@ -452,6 +500,31 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                          [('md7loc', 'MD7LOC', 0), ('md2nod', 'MD2NOD-3', 1), ('md3new', 'MD3NEW', 0)])
         T.apply_import(self.dst, doc, modes={'general': T.MODE_REPLACE}, sections=['general'], backup=False)
         self.assertEqual([l['name'] for l in self.dst.get_converse_cfg()['host_links']], ['md2nod', 'md3new'])
+
+    def test_import_never_switches_mail_beacon_on(self):
+        # B-0293: MAIL beacon per port and forward on a partner's beacon only stay on if they were on locally
+        os.chdir(self._tmp.name)
+        bbs = self.src.get_BBS_cfg()
+        bbs['mail_beacon'] = {0: {'enabled': True, 'text': '%30', 'send_if_empty': True}, 1: {'enabled': True}}
+        bbs['mail_beacon_days'] = 3
+        bbs['fwd_bbs_cfg'] = {'MD2BBS': {'fwd_on_beacon': True}, 'MD3BBS': {'fwd_on_beacon': True}}
+        self.src.set_BBS_cfg(bbs)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src)))
+        os.chdir(self._dst_tmp.name)
+        for mode in T.MODES:
+            with self.subTest(mode):
+                bbs = self.dst.get_BBS_cfg()
+                bbs['mail_beacon'] = {1: {'enabled': True}}
+                bbs['fwd_bbs_cfg'] = {'MD3BBS': {'fwd_on_beacon': True}}
+                self.dst.set_BBS_cfg(bbs)
+                T.apply_import(self.dst, doc, modes={'bbs': mode}, sections=['bbs'], backup=False)
+                bbs = self.dst.get_BBS_cfg()
+                self.assertEqual({k: v['enabled'] for k, v in bbs['mail_beacon'].items()}, {0: False, 1: True})
+                self.assertEqual(bbs['mail_beacon'][0]['text'], '%30')
+                self.assertEqual(bbs['mail_beacon_days'], 3)
+                self.assertEqual({k: v['fwd_on_beacon'] for k, v in bbs['fwd_bbs_cfg'].items()},
+                                 {'MD2BBS': False, 'MD3BBS': True})
+        os.chdir(self._tmp.name)
 
     def test_import_never_switches_host_links_on(self):
         # review R21c: a foreign file must not open conversd links by itself

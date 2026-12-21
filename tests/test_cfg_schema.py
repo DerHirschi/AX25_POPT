@@ -59,9 +59,23 @@ class SchemaConsistencyTest(TmpDataDirMixin, unittest.TestCase):
         self.assertNotIn('mh_cfg.dx_alarm_hist', covered)
 
 
+def _non_empty_areas():
+    """ Areas with entries. An area may be empty only when it filters its entries by the keys the defaults
+    of this branch have (ft, digi, bbs: _ALL is set and not empty), never by mistake. """
+    import importlib
+    areas = set()
+    for area in S.AREAS:
+        module = importlib.import_module('cfg.schema.' + area)
+        if module.ENTRIES:
+            areas.add(area)
+        else:
+            assert getattr(module, '_ALL', None), f'schema area {area} has no entries'
+    return areas
+
+
 class SchemaEntriesTest(unittest.TestCase):
     def test_collected_areas(self):
-        self.assertEqual(set(e['area'] for e in S.SCHEMA), set(S.AREAS))
+        self.assertEqual(set(e['area'] for e in S.SCHEMA), _non_empty_areas())
         self.assertEqual(len({e['path'] for e in S.SCHEMA}), len(S.SCHEMA))
 
     def test_texts_de_en(self):
@@ -99,6 +113,44 @@ class SchemaEntriesTest(unittest.TestCase):
                     self.assertFalse(S.remote_writable(entry['path']))
         with self.assertRaises(ValueError):
             P('mh_cfg.x_password', 'mh', ('a', 'a'), None, 'str', secret=True, remote=True)
+
+    def test_digi_limits_same_as_port(self):
+        from ax25.ax25_ports.ax25Port import DIGI_MAX_VIAS
+        from cfg.default_config import getNew_digi_cfg
+        from cfg.schema import digi
+        self.assertEqual(digi.DIGI_MAX_VIAS, DIGI_MAX_VIAS)
+        defaults = getNew_digi_cfg()
+        for entry in digi.ENTRIES:
+            key = entry['path'].split('.')[-1]
+            with self.subTest(key=key):
+                self.assertIn(key, defaults)
+                self.assertTrue(S.validate('digi_cfg.MD1ABC.' + key, defaults[key])[0])
+                self.assertFalse(S.remote_writable('digi_cfg.MD1ABC.' + key))
+        self.assertFalse(S.validate('digi_cfg.MD1ABC.max_vias', 9)[0])
+        self.assertFalse(S.validate('digi_cfg.MD1ABC.rnr_frames_factor', -1)[0])
+
+    def test_bbs_mail_beacon_entries(self):
+        # B-0293: entries only for keys the defaults have; values of the defaults are valid; nothing remote
+        from cfg.default_config import getNew_BBS_cfg, getNew_BBS_FWD_cfg
+        from cfg.schema import bbs
+        defaults = getNew_BBS_cfg()
+        fwd = getNew_BBS_FWD_cfg()
+        for entry in bbs.ENTRIES:
+            with self.subTest(path=entry['path']):
+                self.assertFalse(entry['remote'])
+                parts = entry['path'].split('.')
+                if parts[1] == 'fwd_bbs_cfg':
+                    self.assertIn(parts[-1], fwd)
+                    self.assertTrue(S.validate('bbs_main.fwd_bbs_cfg.MD2BBS.' + parts[-1], fwd[parts[-1]])[0])
+                elif len(parts) == 2:
+                    self.assertIn(parts[1], defaults)
+                    self.assertTrue(S.validate(entry['path'], defaults[parts[1]])[0])
+        if 'mail_beacon_fwd_delay' in defaults:
+            self.assertFalse(S.validate('bbs_main.mail_beacon_fwd_delay', [60, 3601])[0])
+            self.assertFalse(S.validate('bbs_main.mail_beacon_fwd_delay', [1, 2, 3])[0])
+            self.assertTrue(S.validate('bbs_main.mail_beacon.0.enabled', True)[0])
+            self.assertFalse(S.validate('bbs_main.mail_beacon.0.text', 'x' * (bbs.BEACON_TEXT_MAX + 1))[0])
+            self.assertEqual(len(bbs.ENTRIES), len(bbs._ALL))
 
     def test_mcast_limit_same_as_server(self):
         from ax25.ax25_ports.mcast.limits import WELCOME_COOLDOWN_MAX
@@ -171,7 +223,7 @@ class AreasTest(unittest.TestCase):
         known = [name for name in S.ORDER if name in files]
         self.assertEqual(list(S.AREAS[:len(known)]), known)
         self.assertEqual(list(S.AREAS[len(known):]), sorted(files - set(S.ORDER)))
-        self.assertEqual({entry['area'] for entry in S.SCHEMA}, set(S.AREAS))     # none is empty
+        self.assertEqual({entry['area'] for entry in S.SCHEMA}, _non_empty_areas())   # empty only if filtered
 
 
 class FindTest(unittest.TestCase):

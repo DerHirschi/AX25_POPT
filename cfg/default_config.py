@@ -581,8 +581,9 @@ def getNew_pipe_cfg():
         # File <> Pipe
         pipe_parm_pipe_tx           ='',
         pipe_parm_pipe_rx           ='',
-        # Backend Param
-        pipe_be_c_address             = ('', 0),
+        # Backend Param. pipe_be_address has no default on purpose: its meaning and default depend on the
+        # backend (tcp server: loopback, SECURITY-57; serial: device/baud), the code gives it (CONFIG>PRP-8).
+        # (pipe_be_c_address was never read: removed)
         pipe_be_send_at_init          = '', # Send to Pipe (not to AX25) at init
         pipe_be_flush_rx_at_init      = False,
         # pipe_be_reinit_conn           = False,

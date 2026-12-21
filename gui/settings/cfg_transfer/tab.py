@@ -328,7 +328,9 @@ class ConfigTransferTab(ttk.Frame):
         if not messagebox.askyesno(self._get('cfg_import_confirm_title'),
                                    self._get('cfg_import_confirm').format(summary), parent=self):
             return
-        result, self.errors = model.run_import(POPT_CFG, self._doc, self._import_form)
+        get_handler = getattr(self._settings_win, 'get_popt_handler', None)
+        result, self.errors = model.run_import(POPT_CFG, self._doc, self._import_form,
+                                               popt_handler=get_handler() if callable(get_handler) else None)
         if self.errors:
             self._show_errors(self._import_state)
             return
