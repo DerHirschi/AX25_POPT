@@ -172,6 +172,15 @@ _TR_BBS = {
         'La BBS escucha el forward FBB entre dos estaciones anotadas y toma para sí los mensajes '
         'completos. Nunca transmite. El forward normal rechaza después esos mensajes con "-", solo se '
         'ahorra el texto del mensaje.'),
+    'bbs_pf_on': ('Passieve forward meeluisteren (alleen KISS-poorten en eigen MCast-server)',
+                  'Écouter le forward passif (ports KISS et serveur MCast propre uniquement)',
+                  'Odposlouchávat pasivní forward (jen porty KISS a vlastní server MCast)',
+                  'Nasłuchuj pasywnego forwardu (tylko porty KISS i własny serwer MCast)',
+                  'Escutar forward passivo (apenas portas KISS e servidor MCast próprio)',
+                  'Ascolta il forward passivo (solo porte KISS e server MCast proprio)',
+                  'Прослушивать пассивный forward (только порты KISS и свой сервер MCast)',
+                  'Прослуховувати пасивний forward (лише порти KISS і власний сервер MCast)',
+                  'Escuchar el forward pasivo (solo puertos KISS y servidor MCast propio)'),
     'bbs_pf_calls': ('Stations (beide kanten moeten ingevoerd zijn):',
                      'Stations (les deux extrémités doivent être inscrites) :',
                      'Stanice (oba konce musí být zapsány):',
