@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sicherheitsfenster: Der Reiter „Regeln“ scrollt nicht mehr. Er hat drei Unterreiter: „Regeln und Sperrzeit“,
+  „Schutz und Freigaben“ und „System (eigene Calls, Ein/Aus)“. Speichern und Verwerfen gelten für alle drei.
+  Die Messung „Eigene Calls von fremden Stationen“ steht unter Regeln > System.
 - Sicherheitssystem: neue Ereignisart „PRP-UI: falsche Signatur“ (prp_ui_bad_tag) für PRP über UI. Sie wird gezählt
   (Gruppe Login), löst aber keine Regel und keine Sperre aus.
 - Sicherheitssystem: Login-Bremse je IP-Adresse (`login_wait_ip`). Wer von einer Adresse viele Rufzeichen oder

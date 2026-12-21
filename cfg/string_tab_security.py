@@ -312,6 +312,9 @@ _DE_EN = {
                         'Changes apply after "Save". Values changed meanwhile via the CLI are kept unless '
                         'they were edited here.'),
     'sec_rules': ('Regeln (eine wählen, unten ändern)', 'Rules (select one, change below)'),
+    'sec_rules_sub_rules': ('Regeln und Sperrzeit', 'Rules and ban time'),
+    'sec_rules_sub_protect': ('Schutz und Freigaben', 'Protection and allow lists'),
+    'sec_rules_sub_system': ('System (eigene Calls, Ein/Aus)', 'System (own calls, on/off)'),
     'sec_btn_apply_rule': ('Übernehmen', 'Apply'),
     'sec_btn_save': ('Speichern', 'Save'),
     'sec_btn_discard': ('Verwerfen', 'Discard'),
@@ -4263,6 +4266,18 @@ _OTHER = {
         'PRP-UI: невірний підпис',
         'PRP-UI: firma incorrecta',
     ),
+    'sec_rules_sub_rules': ('Regels en blokkeertijd', 'Règles et durée de blocage', 'Pravidla a doba blokace',
+                            'Reguły i czas blokady', 'Regras e tempo de bloqueio', 'Regole e durata del blocco',
+                            'Правила и время блокировки', 'Правила і час блокування', 'Reglas y tiempo de bloqueo'),
+    'sec_rules_sub_protect': ('Bescherming en toestaanlijsten', 'Protection et listes autorisées',
+                              'Ochrana a povolené seznamy', 'Ochrona i listy dozwolonych', 'Proteção e listas permitidas',
+                              'Protezione e liste consentite', 'Защита и списки разрешённых',
+                              'Захист і списки дозволених', 'Protección y listas permitidas'),
+    'sec_rules_sub_system': ('Systeem (eigen calls, aan/uit)', 'Système (indicatifs propres, marche/arrêt)',
+                             'Systém (vlastní značky, zap/vyp)', 'System (własne znaki, wł./wył.)',
+                             'Sistema (indicativos próprios, ligar/desligar)', 'Sistema (nominativi propri, on/off)',
+                             'Система (свои позывные, вкл/выкл)', 'Система (власні позивні, увімк/вимк)',
+                             'Sistema (indicativos propios, encender/apagar)'),
 }
 
 

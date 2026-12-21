@@ -13,6 +13,7 @@ Anzeige und Steuerung des Sicherheitssystems. Jeder SEC-Befehl braucht
 den Sysop-Login (SYS) oder das Benutzerrecht security_sysop, weil die
 Ausgabe IP-Adressen anderer Benutzer zeigt.
 SEC              Übersicht: Zustand, Dienste, letzte Sperren, Alarme
+                 (im Sicherheitsfenster: Reiter Lage mit Zu tun)
 SEC BANS [ip]    aktive IP-Sperren oder Details einer Sperre
 SEC CALLS        Rufzeichen-Sperrliste
 SEC EV [n]       letzte n Ereignisse (Standard 20)
@@ -20,7 +21,8 @@ SEC TRAFFIC      Verkehr je Dienst, häufigste IPs
 SEC RULES        Regeln, mit eigenen Werten je Dienst
 SEC WAITS        Rufzeichen, die nach Fehllogins warten müssen
 SEC NOTICES      offene Meldungen (Alarme, Hinweise)
-SEC OWNCALL      eigene Calls von fremden Wegen (nur Messung)
+SEC OWNCALL      eigene Calls von fremden Wegen (nur Messung; einschalten
+                 im Fenster: Regeln > System > Messen)
 SEC BAN <ip|netz> [min|P] [grund]
                  Adresse oder Netz sperren (P = dauerhaft, ohne Minuten:
                  nächste Stufe der Sperrleiter)

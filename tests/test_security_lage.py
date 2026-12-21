@@ -148,5 +148,41 @@ class TestLageTab(TestWindow):
         self.assertIs(self.win.visible_tab(), self.win.tabs['bans'])
 
 
+
+class TestRulesSubTabs(TestLageTab):
+    """ B-0400: the rules tab has three sub tabs instead of a scrolling main frame """
+    def test_fact_click_opens_tab(self): pass                # noqa: E704  (runs in TestLageTab)
+    def test_todo_seen_and_cause(self): pass                 # noqa: E704
+    def test_nothing_to_do_and_more(self): pass              # noqa: E704
+    def test_fixable_hint_asks_first(self): pass             # noqa: E704
+    def test_latest_changes(self): pass                      # noqa: E704
+    def test_unreadable_state_is_not_all_fine(self): pass    # noqa: E704
+
+    def test_sub_tabs_and_own_call_path(self):
+        from gui.security.tab_rules import SUB_TABS
+        self.win.show('rules', section='system')                    # Rules > System > Measure (own calls)
+        tab = self.win.tabs['rules']
+        self.assertTrue(self.wait(lambda: tab._loaded))
+        self.assertEqual(tab._sub.select(), str(tab._pages['system']))
+        self.assertEqual([tab._sub.tab(p, 'text') for p in tab._sub.tabs()],
+                         [model.tr(f'sec_rules_sub_{k}') for k in SUB_TABS])
+
+    def test_main_frame_does_not_scroll(self):
+        try:
+            from gui.gui_classes import guiCL_fit as fit
+        except ImportError:
+            self.skipTest('guiCL_fit not in this base yet (feature/gui)')
+        self.win.show('rules')
+        tab = self.win.tabs['rules']
+        self.assertTrue(self.wait(lambda: tab._loaded))
+        top = self.win._window
+        for size in ('1280x720', '1536x810'):
+            top.geometry(size)
+            top.update()
+            for key in ('rules', 'protect', 'system'):
+                tab.show_sub(key)
+                top.update()
+                self.assertEqual(fit.overflow(top), [], (size, key))
+
 if __name__ == '__main__':
     unittest.main()
