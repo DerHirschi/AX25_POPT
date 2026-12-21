@@ -350,7 +350,7 @@ Neu:
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
   wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
-- Converse-Fenster (Menü Netz): Host-Links mit Zustand, Verlauf je Partner, Fehlern und PING/PONG-Zeit,
+- Converse-Fenster (Menü Netz › Converse öffnet es): Host-Links mit Zustand, Verlauf je Partner, Fehlern und PING/PONG-Zeit,
   Ziele und Nutzer anderer Hosts, Nutzer und Kanäle hier, Statistik (Zeilen, verworfene Zeilen,
   Schleifen) und ein Live-Mitschnitt des Host-Protokolls. Knöpfe "Neu aufbauen" und "Trennen" je
   Partner: Getrennt bleibt ein Partner bis "Neu aufbauen" oder /restart, ohne dass etwas gespeichert
