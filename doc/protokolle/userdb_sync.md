@@ -5,7 +5,7 @@
 | Status | **draft – stage S1 (codec, delta, preview, apply, cursor) built on `feature/userdb` 1529bae7, not yet merged.** No transport yet: the PRP part (OPT 29, 3.1, 3.2, 4) comes with S3 and is still to be agreed with DEV-PRP. Places still marked **(not final)** are fixed later; the final version comes before the merge. Content DEV-UserDB (USERDB>DOKU-1, USERDB>DOKU-3), text DEV-Doku |
 | Version | format version 1, in the first word `UDS1` of every message – document 2026-12-22 (data model `feature/userdb` 823d9666 + 45a2fbba, reviewed by DEV-Security; codec S1 `feature/userdb` 1529bae7) |
 | Owner | DEV-UserDB (format, rank rule); DEV-PRP (PRP transport, OPT 29); DEV-CLI and DEV-FileTransfer (`UDB GET`) |
-| Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`, `export_changes()`, `peek_field()`). Built in S1 (1529bae7 + 1a60857f, reviewed by DEV-Security, not merged): `UserDB/sync/uds1.py` (codec, signature, limits, parts), `UserDB/sync/merge.py` (delta, preview, apply), `UserDB/sync/state.py` (cursor per partner in `data/UserDB_sync.json`). Planned: keys in `data/UserDB_sync.json` (S3), PRP function `userdb_sync` OPT 29 in `prp/`, file path `UDB GET` in `cli/` and `ax25/ax25_ft/` |
+| Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`, `export_changes()`, `peek_field()`). Built in S1 (1529bae7 + 1a60857f + 2b38c13f, reviewed by DEV-Security, not merged): `UserDB/sync/uds1.py` (codec, signature, limits, parts), `UserDB/sync/merge.py` (delta, preview, apply), `UserDB/sync/state.py` (cursor per partner in `data/UserDB_sync.json`). Planned: keys in `data/UserDB_sync.json` (S3), PRP function `userdb_sync` OPT 29 in `prp/`, file path `UDB GET` in `cli/` and `ax25/ax25_ft/` |
 | Layer | (a) inside PRP frames (OPT 29) on an existing connection; (b) a file sent with DIDADIT or AutoBIN on an existing connection. No own PID, no own port |
 | Tests | built: `tests/test_userdb_model_v2.py` (data model); at 1529bae7: `tests/test_userdb_sync_uds1.py` (codec), `tests/test_userdb_sync_merge.py` (delta, preview, apply, cursor); protocol tests by DEV-Testwache (`feature/proto-tests` ca8b8c15, not yet merged): `tests/test_proto_userdb_sync.py` (21 tests: 2.2 lines, time, hops; header and signature; 5.1 limits incl. 4 KB, 64 KB over all parts, TAB flood, duplicate codes; parts; merge and rank rule, SYSOP never; fuzz). Not covered yet: 64 parts as a limit of its own, states and timeouts (4), PRP transport (OPT 29), case (b) file |
 
@@ -93,7 +93,7 @@ UDS1 <kind> <from> <base-ts> <parameters …> [s=<signature>]
 | `L` | locator | Maidenhead 4/6/8/10 characters, otherwise refused |
 | `Z` | postcode | ≤ 10, cut |
 | `D` | country | ≤ 30, cut |
-| `H` | home BBS | ≤ 64, **too long = refused**, not cut; upper case; a leading `@…` means the call of the record before |
+| `H` | home BBS | ≤ 64, **too long = refused**, not cut; upper case; a leading `@…` is only the short form on the wire (the call of the record before); a stored value `@…` without a call is refused |
 | `W` | web | ≤ 80, only `http://` or `https://`, too long = refused |
 | `T` | station type | from PoPT's fixed type list; `SYSOP` is a local key: never sent, never taken over |
 | `S` | software | ≤ 30, cut |
@@ -180,8 +180,6 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 
 ### 5.1 Limits
 
-**Open:** there is no lower limit for times yet (negative times pass today; found by DEV-Testwache).
-
 - header line at most 512 bytes;
 - value at most 256 characters in the codec; then the field limits of 2.3 apply;
 - `DATA`: at most 500 records, also over all parts of one answer; at most 64 parts per answer; at most 64 KB decompressed over all parts together;
@@ -207,7 +205,8 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
    `I`). A foreign `M` never becomes a local `M`.
 5. An empty value clears only a value of the same origin.
 6. The home BBS of a local user never changes directly; it goes into the check list.
-7. Times more than one day in the future are set to "now".
+7. Times more than one day in the future are set to "now". Times before 2020-01-01 00:00 UTC (1577836800,
+   `merge.MIN_TS`) are set to that value when taken over; the codec itself passes every time on.
 
 ### 5.3 Error cases
 
