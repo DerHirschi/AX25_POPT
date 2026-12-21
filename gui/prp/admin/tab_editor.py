@@ -6,6 +6,12 @@ Gegenüber dem alten Editor-Fenster:
       (ein Bereich wird nur einmal übertragen, "Aktualisieren" ist eine bewusste Entscheidung mit Preis)
     - gesendet wird nur, was geändert wurde; die Sendezeit dafür steht am Knopf
     - theme-nativ, keine festen Farben, Texte übersetzt
+
+PRIO 17 P1a (Konfiguration): Beschriftung, Einheit, Bereich und Hilfe aus dem zentralen Schema (dieselben
+Texte wie die lokalen Einstellungen), Felder nach Gruppen, unbekannte unter "Weitere (Expertenansicht)", der
+Variablenname klein dahinter. Was die Gegenstation ablehnen würde, ist gesperrt (mit Grund im Tooltip).
+Vor dem Senden eine Liste Vorher -> Nachher mit Wirkung (sofort / nach Neustart).
+Tk-freier Teil: prp/prp_admin/prpAdmin_fields.py.
 """
 import copy
 import json
@@ -13,6 +19,10 @@ import tkinter as tk
 from collections import OrderedDict
 from datetime import datetime, timedelta
 from tkinter import ttk
+
+from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_tooltip import Tooltip
+from prp.prp_admin import prpAdmin_fields as fields
 
 from .common import TabBase
 from .theme import tr, palette, theme_bg, fmt_duration
@@ -91,6 +101,19 @@ def parse_value(raw, typ):
     return raw
 
 
+_LOCK_TEXT = {fields.LOCK_LOCAL: 'prpa_ed_lock_local', fields.LOCK_RUNTIME: 'prpa_ed_lock_runtime',
+              fields.LOCK_ALLOW: 'prpa_ed_lock_allowlist', fields.LOCK_LIST: 'prpa_ed_lock_list'}
+_FLAG_TEXT = {fields.FLAG_LIVE: 'prpa_ed_flag_live', fields.FLAG_RESTART: 'prpa_ed_flag_restart',
+              fields.FLAG_LOCKED: 'prpa_ed_flag_locked'}
+
+
+def gui_lang() -> int:
+    try:
+        return int(POPT_CFG.get_guiCFG_language())
+    except (TypeError, ValueError, AttributeError):
+        return 1
+
+
 class EditorTab(TabBase):
     def __init__(self, master, win, mode):
         super().__init__(master, win)
@@ -99,6 +122,9 @@ class EditorTab(TabBase):
         self._changes = {}         # voller Pfad -> neuer Wert
         self._invalid = set()      # Pfade mit ungültiger Eingabe
         self._form_vars = {}
+        self._row_labels = {}      # Pfad -> Beschriftung (geändert = farbig)
+        self._errors = {}          # Pfad -> Fehlertext der Prüfung (Schema)
+        self._review = None        # offenes Fenster "Änderungen prüfen"
         self._rows_left = MAX_ROWS
         self._current = None
         if mode == MODE_CONFIG:
@@ -240,12 +266,18 @@ class EditorTab(TabBase):
         for item in sorted(items, key=str):
             item = str(item)
             tag = 'cached' if self.client.cached(self._item_key(item)) else 'remote'
-            self._tree.insert('', 'end', iid=item, text=item, tags=(tag,))
+            self._tree.insert('', 'end', iid=item, text=self._item_text(item), tags=(tag,))
             if item in self._values:
                 self._insert_subtree(item, self._values[item])
         if not self._current:
             self._path.configure(text=tr('prpa_ed_pick' if self.mode == MODE_CONFIG else 'prpa_ed_pick_udb'))
             self._path_info.configure(text=tr('prpa_ed_pick_hint'))
+
+    def _item_text(self, item, dirty=False):
+        """ P1a: 'MH-Liste und DX-Alarm (mh_cfg)' statt nur des Schlüssels """
+        label = fields.section_label(item, gui_lang()) if self.mode == MODE_CONFIG else ''
+        text = f'{label} ({item})' if label else str(item)
+        return f'{text}  *' if dirty else text
 
     def _insert_subtree(self, parent, value):
         for child in self._tree.get_children(parent):
@@ -333,6 +365,7 @@ class EditorTab(TabBase):
         for w in self._form.winfo_children():
             w.destroy()
         self._form_vars.clear()
+        self._row_labels.clear()
 
     def _show(self, path):
         self._current = path.split('.')[0]
@@ -348,6 +381,7 @@ class EditorTab(TabBase):
         else:
             self._build_row(path.split('.')[-1], value, path.rsplit('.', 1)[0] if '.' in path else '', 0, 0)
         self._form.columnconfigure(1, weight=1)
+        self._form.columnconfigure(3, weight=0)
         self._add_wheel(self._form)
         self._canvas.yview_moveto(0)
 
@@ -356,11 +390,21 @@ class EditorTab(TabBase):
         keys = sorted(data, key=str)
         simple = [k for k in keys if not isinstance(data[k], dict)]
         nested = [k for k in keys if isinstance(data[k], dict)]
-        for key in simple:
-            if self._rows_left <= 0:
-                return row
-            self._rows_left -= 1
-            row = self._build_row(key, data[key], base, depth, row)
+        if self.mode == MODE_CONFIG:
+            groups = fields.order_keys(base, simple, gui_lang())
+        else:
+            groups = [(fields.EXPERT_GROUP, simple)]
+        named = any(label for label, _keys in groups)
+        for label, group_keys in groups:
+            if named and self._rows_left > 0:
+                ttk.Label(self._form, text=label or tr('prpa_ed_expert'), style='PRPQuiet.TLabel').grid(
+                    row=row, column=0, columnspan=4, sticky='w', padx=(depth * 18, 0), pady=(10, 2))
+                row += 1
+            for key in group_keys:
+                if self._rows_left <= 0:
+                    return row
+                self._rows_left -= 1
+                row = self._build_row(key, data[key], base, depth, row)
         for key in nested:
             if self._rows_left <= 0:
                 return row
@@ -377,14 +421,52 @@ class EditorTab(TabBase):
             row = self._build_rows(data[key], f'{base}.{key}', depth + 1, row + 1)
         return row
 
+    def _field(self, path):
+        """ P1a: Feldbeschreibung; im Benutzer-Modus nur der Name (das Schema beschreibt die Konfiguration) """
+        if self.mode == MODE_CONFIG:
+            return fields.info(path, gui_lang())
+        name = path.rsplit('.', 1)[-1]
+        return {'path': path, 'name': name, 'label': name, 'help': '', 'unit': '', 'type': '', 'range': None,
+                'choices': [], 'restart': False, 'known': False, 'lock': '', 'secret': False}
+
     def _build_row(self, key, value, base, depth, row):
         path = f'{base}.{key}' if base else str(key)
         shown = self._changes.get(path, value)
-        ttk.Label(self._form, text=str(key)).grid(row=row, column=0, sticky='nw', padx=(depth * 18, 16), pady=3)
+        fi = self._field(path)
+        lock_text = tr(_LOCK_TEXT[fi['lock']]) if fi['lock'] else ''
+        tip = fields.tip_text(fi, lock_text) if (fi['known'] or lock_text) else ''
+        label = ttk.Label(self._form, text=('🔒 ' if fi['lock'] else '') + fi['label'],
+                          style='PRPAir.TLabel' if path in self._changes else 'TLabel')
+        label.grid(row=row, column=0, sticky='nw', padx=(depth * 18, 16), pady=3)
+        self._row_labels[path] = label
+        if fi['known']:
+            # Variablenname klein dahinter (Fehlersuche), Einheit neben dem Feld
+            ttk.Label(self._form, text=fi['name'], style='PRPQuiet.TLabel').grid(
+                row=row, column=3, sticky='nw', padx=(8, 0), pady=3)
+        if fi['unit']:
+            ttk.Label(self._form, text=fi['unit']).grid(row=row, column=2, sticky='nw', padx=(6, 0), pady=3)
+        if tip:
+            Tooltip(label, tip)
+        state = 'disabled' if fi['lock'] else 'normal'
         if isinstance(value, bool):
             var = tk.BooleanVar(self._form, value=bool(shown))
-            ttk.Checkbutton(self._form, variable=var).grid(row=row, column=1, sticky='w', pady=3)
+            chk = ttk.Checkbutton(self._form, variable=var, state=state)
+            chk.grid(row=row, column=1, sticky='w', pady=3)
+            if tip:
+                Tooltip(chk, tip)
             var.trace_add('write', lambda *_a, p=path, v=var: self._changed(p, v.get(), bool))
+        elif fi['choices'] and not isinstance(value, (list, tuple, dict)) and value is not None:
+            texts = [t for _c, t in fi['choices']]
+            current = next((t for c, t in fi['choices'] if c == shown), str(shown))
+            var = tk.StringVar(self._form, value=current)
+            box = ttk.Combobox(self._form, textvariable=var, values=texts,
+                               state='disabled' if fi['lock'] else 'readonly')
+            box.grid(row=row, column=1, sticky='ew', pady=3)
+            if tip:
+                Tooltip(box, tip)
+            by_text = {t: c for c, t in fi['choices']}
+            var.trace_add('write', lambda *_a, p=path, v=var, m=by_text: self._changed(p, m.get(v.get(), v.get()),
+                                                                                       None))
         elif isinstance(value, (list, tuple)) and len(value) > MAX_LIST:
             ttk.Label(self._form, text=tr('prpa_ed_too_big').format(len(value)), style='PRPQuiet.TLabel').grid(
                 row=row, column=1, sticky='w', pady=3)
@@ -397,8 +479,10 @@ class EditorTab(TabBase):
                 return row + 1
             var = tk.StringVar(self._form, value=text)
             mono = isinstance(value, (int, float))
-            ent = ttk.Entry(self._form, textvariable=var, font=self.fonts.mono if mono else None)
+            ent = ttk.Entry(self._form, textvariable=var, font=self.fonts.mono if mono else None, state=state)
             ent.grid(row=row, column=1, sticky='ew', pady=3)
+            if tip:
+                Tooltip(ent, tip)
             typ = type(value) if value is not None else str
             var.trace_add('write', lambda *_a, p=path, v=var, t=typ: self._changed(p, v.get(), t))
         else:
@@ -425,16 +509,34 @@ class EditorTab(TabBase):
     def _changed(self, path, raw, typ):
         original = self._get_path_value(path)
         try:
-            value = parse_value(raw, typ)
+            value = parse_value(raw, typ) if typ is not None else raw
         except ValueError:
             self._invalid.add(path)
+            self._errors.pop(path, None)
             self._update_footer()
             return
+        if self.mode == MODE_CONFIG:
+            # P1a: Typ und Bereich wie die lokalen Einstellungen (Schema); die Gegenstation prüft trotzdem
+            ok, checked, error = fields.check(path, value, original, gui_lang())
+            if not ok:
+                self._invalid.add(path)
+                self._errors[path] = error
+                self.win.set_status(error, 'danger')
+                self._update_footer()
+                return
+            value = checked
         self._invalid.discard(path)
+        self._errors.pop(path, None)
         if value == original or (isinstance(original, (list, tuple)) and list(value) == list(original)):
             self._changes.pop(path, None)
         else:
             self._changes[path] = value
+        lbl = self._row_labels.get(path)
+        if lbl is not None:
+            try:
+                lbl.configure(style='PRPAir.TLabel' if path in self._changes else 'TLabel')
+            except tk.TclError:
+                pass
         self._mark_tree()
         self._update_footer()
 
@@ -444,7 +546,7 @@ class EditorTab(TabBase):
             tags = ('dirty',) if item in dirty_tops else \
                    (('cached',) if self.client and self.client.cached(self._item_key(item)) else ('remote',))
             self._tree.item(item, tags=tags)
-            self._tree.item(item, text=f'{item}  *' if item in dirty_tops else item)
+            self._tree.item(item, text=self._item_text(item, item in dirty_tops))
 
     def _set_requests(self):
         """ -> [(args, label, top, [pfade])] """
@@ -488,13 +590,82 @@ class EditorTab(TabBase):
     def _discard(self):
         self._changes.clear()
         self._invalid.clear()
+        self._errors.clear()
         self._mark_tree()
         self._update_footer()
         sel = self._tree.selection()
         if sel:
             self._show(sel[0])
 
+    def review_rows(self):
+        """ P1a: Vorher -> Nachher je Änderung (Tk-frei berechnet) """
+        return fields.diff_rows(self._changes, self._get_path_value, gui_lang())
+
     def _send_changes(self):
+        if self.mode != MODE_CONFIG:
+            self._do_send()
+            return
+        if self._review is not None:
+            try:
+                self._review.lift()
+                return
+            except tk.TclError:
+                self._review = None
+        self._ask_send(self.review_rows(), self._do_send)
+
+    def _ask_send(self, rows, on_ok):
+        """ Fenster "Änderungen prüfen": Liste, [Senden] [Abbrechen]. Gesendet wird erst nach dem Blick darauf. """
+        pal = palette(self)
+        win = tk.Toplevel(self)
+        self._review = win
+        win.title(tr('prpa_ed_review_title'))
+        win.transient(self.winfo_toplevel())
+        frame = ttk.Frame(win, padding=12)
+        frame.pack(fill=tk.BOTH, expand=True)
+        frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(1, weight=1)
+        ttk.Label(frame, text=tr('prpa_ed_review_hint').format(self.call or '?'), style='PRPTitle.TLabel').grid(
+            row=0, column=0, columnspan=2, sticky='w', pady=(0, 8))
+        cols = ('before', 'after', 'effect')
+        tree = ttk.Treeview(frame, columns=cols, show='tree headings', height=min(12, max(3, len(rows))))
+        tree.heading('#0', text=tr('prpa_ed_col_field'), anchor='w')
+        tree.heading('before', text=tr('prpa_ed_col_before'), anchor='w')
+        tree.heading('after', text=tr('prpa_ed_col_after'), anchor='w')
+        tree.heading('effect', text=tr('prpa_ed_col_effect'), anchor='w')
+        tree.column('#0', width=280)
+        tree.column('before', width=150)
+        tree.column('after', width=150)
+        tree.column('effect', width=120)
+        tree.tag_configure(fields.FLAG_LOCKED, foreground=pal['danger'])
+        tree.tag_configure(fields.FLAG_RESTART, foreground=pal['air'])
+        for i, r in enumerate(rows):
+            tree.insert('', 'end', iid=str(i), text=r['label'],
+                        values=(r['before'], r['after'], tr(_FLAG_TEXT[r['flag']])), tags=(r['flag'],))
+        tree.grid(row=1, column=0, sticky='nsew')
+        sb = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=tree.yview)
+        sb.grid(row=1, column=1, sticky='ns')
+        tree.configure(yscrollcommand=sb.set)
+        btns = ttk.Frame(frame)
+        btns.grid(row=2, column=0, columnspan=2, sticky='e', pady=(10, 0))
+
+        def close():
+            self._review = None
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+
+        def ok():
+            close()
+            on_ok()
+        ttk.Button(btns, text=tr('prpa_cancel'), command=close).pack(side=tk.RIGHT)
+        send = ttk.Button(btns, text=tr('prpa_ed_send'), command=ok)
+        send.pack(side=tk.RIGHT, padx=(0, 8))
+        win.protocol('WM_DELETE_WINDOW', close)
+        win.bind('<Escape>', lambda e: close())
+        send.focus_set()
+
+    def _do_send(self):
         for args, label, top, paths in self._set_requests():
             values = {p: self._changes[p] for p in paths}
             job = self.request(self._sub_set, args, label=label,

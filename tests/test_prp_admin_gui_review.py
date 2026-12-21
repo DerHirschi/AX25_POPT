@@ -166,6 +166,70 @@ def test_files_fetch_logs_station_switch_cancels_on_the_old_station(setup):
         shutil.rmtree(tmp, True)
 
 
+def test_config_editor_labels_locks_and_review(setup):
+    """ PRIO 17 P1a: schema labels, units, groups, locks, range check, review before sending """
+    from unittest import mock
+    from tkinter import ttk
+    from gui.prp.admin import tab_editor
+    from prp.prp_admin import prpAdmin_fields
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    cfg = s.win._tabs[2][0]
+    value = {'parm_distance_alarm': 0, 'parm_new_call_alarm': False, 'parm_mh_max_entries': 5000,
+             'parm_alarm_ports': [0], 'dx_alarm_hist': [], 'parm_unknown_x': 'a'}
+    with mock.patch.object(tab_editor, 'gui_lang', return_value=0), \
+            mock.patch.object(prpAdmin_fields, 'allowlist_areas', return_value=frozenset({'mh_cfg'})):
+        cfg._take_value('mh_cfg', {'value': value})
+        cfg._show('mh_cfg')
+        s.root.update()
+        texts = [w.cget('text') for w in cfg._form.winfo_children() if isinstance(w, ttk.Label)]
+        assert 'Alarm ab Entfernung' in texts and 'parm_distance_alarm' in texts and 'km' in texts
+        assert 'MH-Liste und DX-Alarm' in texts                     # group heading
+        assert tab_editor.tr('prpa_ed_expert') in texts             # unknown key below
+        assert any(t.endswith('MH: höchstens Einträge') and t.startswith('🔒') for t in texts)
+        # unknown key: below the expert heading, locked in an allowlist area (mh_cfg)
+        assert texts.index('Alarm ab Entfernung') < texts.index('🔒 parm_unknown_x')
+        # locked field: entry disabled
+        locked = [w for w in cfg._form.winfo_children() if isinstance(w, ttk.Entry)
+                  and str(w.cget('textvariable')) == str(cfg._form_vars['mh_cfg.parm_mh_max_entries'])]
+        assert locked and str(locked[0].cget('state')) == 'disabled'
+        # range check from the schema
+        cfg._form_vars['mh_cfg.parm_distance_alarm'].set('30000')
+        assert 'mh_cfg.parm_distance_alarm' in cfg._invalid and not cfg._changes
+        assert str(cfg._send_btn.cget('state')) == 'disabled'
+        cfg._form_vars['mh_cfg.parm_distance_alarm'].set('500')
+        assert cfg._changes == {'mh_cfg.parm_distance_alarm': 500} and not cfg._invalid
+        assert str(cfg._row_labels['mh_cfg.parm_distance_alarm'].cget('style')) == 'PRPAir.TLabel'
+        cfg._form_vars['mh_cfg.parm_alarm_ports'].set('0, 2')
+        assert cfg._changes['mh_cfg.parm_alarm_ports'] == [0, 2]       # typed like the original
+        assert cfg._item_text('mh_cfg', True) == 'MH-Liste und DX-Alarm (mh_cfg)  *'
+        assert cfg._item_text('no_such_cfg') == 'no_such_cfg'
+        # review first: the real window, cancel sends nothing
+        with mock.patch.object(cfg, '_do_send') as do_send:
+            cfg._send_changes()
+            s.root.update()
+            win = cfg._review
+            assert win is not None and win.winfo_exists()
+            tree = [w for w in win.winfo_children()[0].winfo_children() if isinstance(w, ttk.Treeview)][0]
+            rows = [tree.item(i) for i in tree.get_children()]
+            assert [r['text'] for r in rows] == ['Alarm-Ports (parm_alarm_ports)',
+                                                 'Alarm ab Entfernung (parm_distance_alarm)']
+            assert rows[1]['values'][0:2] == ['0 km', '500 km']
+            win.event_generate('<Escape>')
+            s.root.update()
+            assert cfg._review is None and not do_send.called
+            # OK sends
+            cfg._send_changes()
+            s.root.update()
+            btn = [w for w in cfg._review.winfo_children()[0].winfo_children()[-1].winfo_children()
+                   if str(w.cget('text')) == tab_editor.tr('prpa_ed_send')][0]
+            btn.invoke()
+            assert do_send.call_count == 1 and cfg._review is None
+        reqs = cfg._set_requests()
+        assert [a['key'] for a, _l, _t, _p in reqs] == ['mh_cfg.parm_alarm_ports', 'mh_cfg.parm_distance_alarm']
+        assert reqs[1][0]['value'] == 500
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 

@@ -543,6 +543,14 @@ Neu:
   Einstellungen sind aus der Ferne weder sichtbar noch änderbar. Im PRP-Admin-Fenster neuer Reiter
   „Programme“ (Strg+9): Zustand, PID, Laufzeit, Neustarts, letzter Fehler; jede Aktion mit Rückfrage
   (Rufzeichen eintippen), das Ergebnis zeigt „Aktualisieren“.
+- PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen
+  Einstellungen, nach Gruppen geordnet, mit Einheit; der Variablenname steht klein dahinter. Der Tooltip zeigt
+  Hilfe und erlaubten Bereich. Felder ohne Beschreibung stehen unter „Weitere (Expertenansicht)“.
+  - Eingaben werden schon im Editor geprüft (Zahl, Bereich, Auswahl); ein falscher Wert wird nicht gesendet.
+  - Felder, die die Gegenstation aus der Ferne ablehnt (Dateien, Geräte, Netz, Rechte, Laufzeitdaten), sind
+    mit 🔒 gesperrt, der Grund steht im Tooltip.
+  - „Änderungen senden“ zeigt erst eine Liste Vorher → Nachher mit der Wirkung (sofort / nach Neustart);
+    gesendet wird erst nach Bestätigung. Passwörter erscheinen dort nur als ********.
 - PRP-Admin: Logs holen. Im Reiter „Dateien“ holt der neue Knopf „Logs holen“ alle Logdateien der Gegenstation
   in einem Rutsch, auch die rotierten, wahlweise nur ab einem Datum (JJJJ-MM-TT). Sie landen in einem neuen
   Unterordner „<Rufzeichen>_logs_<Datum-Uhrzeit>“ des gewählten Ordners; vorhandene Dateien werden nicht
