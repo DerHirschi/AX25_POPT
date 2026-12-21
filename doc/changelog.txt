@@ -502,6 +502,11 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- BBS, Sicherheit: Ist ein BBS-Login-Passwort gespeichert, die Abfrage aber noch aus, konnte ein Anrufer mit
+  fremdem Rufzeichen das Passwort mit A PW verlängern, mit A LO einschalten und so den Besitzer aussperren
+  (oder es mit A PW OFF löschen). A PW und A LO ändern jetzt nur noch nach dem BBS-Login dieser Verbindung oder
+  über Telnet mit dem eigenen Telnet-Passwort. Ohne gespeichertes Passwort gilt wie bisher: das erste nur über
+  Telnet mit Passwort oder durch den Sysop.
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
   Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;
