@@ -171,6 +171,7 @@ class RoutingEngine:
         self._running = False
         self._t0 = time.monotonic()
         self._local_calls = frozenset()
+        self._own_calls = frozenset()    # own_calls(): replaced as a whole on load_config
         self.virtual_ports = frozenset()    # ports without radio (Telnet): no links, no autorouting
         self._claim_map = {}            # (node_call, peer_call, port) -> True (read by port threads)
         self._snap_want = {}            # part -> monotonic time of the last request (GUI threads)
@@ -269,6 +270,7 @@ class RoutingEngine:
                     self.links.disconnect(peer)
             self.db.set_peers(peers)
             self._local_calls = frozenset(p.call for p in peers if p.internal)
+            self._own_calls = frozenset(c for c in (norm_call(x) for x in (node_call, *self._local_calls)) if c)
             self.refresh_claim_map()
             if self.enabled:
                 self._auto_recheck()
@@ -701,6 +703,7 @@ class RoutingEngine:
         entry['count'] += 1
         entry['last'] = time.time()
         entry['digis'] = ' '.join(conf.get('via_calls_str', []) or [])
+        entry['digis_h'] = [call for call, bit in conf.get('via_calls_str_c_bit', []) or [] if bit]  # repeated
         try:
             dec = codec.decode_nodes_broadcast(payload)
             entry['alias'] = dec.get('node_id', '') or entry['alias']
@@ -1682,6 +1685,11 @@ class RoutingEngine:
                     self._guard_errors.add(key)
                 WLOG.error(f'{name} step failed: {ex!r}', exc_info=True)
             return None
+
+    def own_calls(self) -> frozenset:
+        """Any thread, no lock: node call and the calls of the internal links (L/L+), upper case with SSID,
+        without '-0', no alias. The network inventory gives these no sightings."""
+        return self._own_calls
 
     def take_inventory(self) -> list:
         """Any thread, no lock: batches for the network inventory (core/routing/inventory_feed.py),
