@@ -51,6 +51,8 @@ PUBLIC_METHODS = [
     'stat_duplicate_minutes', 'stat_oldest', 'stat_roll_up', 'stat_rows', 'stat_station_day_add',
     'stat_station_day_delete_older', 'stat_station_day_list', 'stat_uptime_delete_older', 'stat_uptime_list',
     'stat_uptime_seen', 'stat_uptime_start',
+    'bbs_bid_add_foreign', 'bbs_bid_allocate', 'bbs_bid_backfill', 'bbs_bid_counter', 'bbs_bid_exists', 'bbs_bid_get',
+    'bbs_bid_set_ref',
     'gb_add', 'gb_count', 'gb_delete', 'gb_list', 'gb_total',
     'check_tables_exists', 'close_db', 'conn_hist_count', 'conn_hist_delete_all', 'conn_hist_delete_older', 'conn_hist_import',
     'conn_hist_insert', 'conn_hist_page', 'create_db_tables', 'db_commit', 'fwd_node_get', 'pms_copy_outMsg_by_MID',
