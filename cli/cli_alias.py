@@ -7,8 +7,11 @@ Config layout (main config key 'cli_alias', getter/setter by DEV-Config):
 
 Rules:
 - An alias is one word: letters, digits, '-' and '_', 1..10 characters, upper case.
-- Existing commands always win: an alias is only tried when no command matches
-  (exact word, no abbreviation). check_alias() reports an alias that a command shadows.
+- A full command name always wins: an alias can never be named like a command of its CLI.
+- An alias typed as its exact word (case does not matter) wins over a command abbreviation
+  (user decision N99, TNN 'M' for the mailbox): with alias M, 'm' runs the alias, 'MH' stays MH.
+  ALIAS + warns which abbreviations the alias replaces (abbreviated_by()). Ex works there are no
+  aliases, so nothing changes. Any other word that is no alias goes through the command finder.
 - The expansion is one command line (<= 79 characters). It runs with the rights of the
   user, exactly as if he had typed it; it is never expanded again (no alias chains).
 
@@ -69,17 +72,21 @@ def aliases_for(cfg: dict, cli_typ: str) -> dict:
 
 def check_alias(alias: str, commands: dict) -> str:
     """Conflict check against the commands of a CLI: {name: min_len}.
-    Returns '' (ok) or the name of the command that wins over the alias."""
+    Returns '' (ok) or the name of the command that wins over the alias: only a command with
+    exactly this name (N99: an alias wins over an abbreviation)."""
     alias = norm_alias(alias)
-    if not alias:
-        return ''
-    if alias in commands:
+    if alias and alias in commands:
         return alias
-    for name, min_len in commands.items():
-        # the command finder matches a command by any prefix of at least min_len characters
-        if name.startswith(alias) and len(alias) >= max(1, int(min_len or 0)):
-            return name
     return ''
+
+
+def abbreviated_by(alias: str, commands: dict) -> list:
+    """Commands of which the alias word is an abbreviation, sorted: the alias replaces that
+    abbreviation (the warning of ALIAS +). [] for a full command name or no prefix."""
+    alias = norm_alias(alias)
+    if not alias or alias in commands:
+        return []
+    return sorted(name for name in commands if name.startswith(alias))
 
 
 def expand(cfg: dict, cli_typ: str, word) -> str:

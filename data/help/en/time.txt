@@ -1,0 +1,5 @@
+# PoPT CLI help (time, en) - lines <= 79 chars, see data/help/README.txt
+@short Date and time of this node
+@syntax TIME
+@see VERSION
+Shows date and time of the node in local time and in UTC.
