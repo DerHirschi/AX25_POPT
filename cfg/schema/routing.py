@@ -27,6 +27,7 @@ _TYPES = {
     'ip.no_ip_links': ('list', dict(item_type='call')),
     'debug.categories': ('list', dict(item_type='choice', choices=tuple((c, (c, c)) for c in CATEGORIES))),
     'debug.frame_calls': ('list', dict(item_type='call')),
+    'beacon.status_ports': ('list', dict(item_type='port_id')),
 }
 # keys of param_doc that are no single value (tables, per port, pairs): DEV-Config's table type
 NOT_IN_SCHEMA = ('check.blocked',)
