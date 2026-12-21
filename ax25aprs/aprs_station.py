@@ -10,7 +10,7 @@ from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
 from ax25aprs.aprs_mon_stats import APRSmonStats
-from ax25aprs.aprs_telemetry import TelemetryStore, parse_report
+from ax25aprs.aprs_telemetry import TelemetryStore, parse_base91, parse_report
 from cfg.constant import APRS_MAX_BUFFER
 from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT, \
     APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
@@ -446,6 +446,14 @@ class APRSmain(object):
                 self.telemetry.add_report(aprs_pack.get('from', ''), report, aprs_pack.get('port_id', ''), source)
         elif fmt == 'telemetry-message':
             self.telemetry.add_definition(aprs_pack.get('addresse', ''), aprs_pack)
+        elif isinstance(aprs_pack.get('telemetry'), dict):
+            # T3: Base91 telemetry in the comment of a position (aprslib found it); values from the raw
+            # info field, so that values not sent stay missing
+            raw = str(aprs_pack.get('raw', '') or '')
+            report = parse_base91(raw.split(':', 1)[1] if ':' in raw else '')
+            if report is not None:
+                source = 'IS' if aprs_pack.get('port_id', '') == APRS_INET_PORT_ID else 'RF'
+                self.telemetry.add_report(aprs_pack.get('from', ''), report, aprs_pack.get('port_id', ''), source)
 
     ################################
     # TX

@@ -291,6 +291,9 @@ class TestAprsMonitorWindow(unittest.TestCase):
         self.assertIn('Akku 11.9 V', shown['info'])
         self.assertEqual(shown['bits'], ['● Netz', '○ Tuer'])
         self.assertEqual(shown['channels'][:3], ['Akku V', 'Temp C', 'A3'])
+        drawn = tab.draw_count
+        tab.redraw()
+        self.assertEqual(tab.draw_count, drawn)                           # nothing changed: no redraw
         tab.chan_vars[1].set(False)
         tab.redraw()
         self.assertEqual(tab.content()['panels'], ['Akku V'])

@@ -7,7 +7,7 @@
 """
 from datetime import datetime
 
-from ax25aprs.aprs_telemetry import ANALOG_N, BITS_N, apply_definition, new_definition, parse_report
+from ax25aprs.aprs_telemetry import ANALOG_N, BITS_N, apply_definition, new_definition, parse_base91, parse_report
 
 PERIODS = (('1h', 3600.0), ('24h', 86400.0), ('all', None))
 PERIOD_DEFAULT = '1h'
@@ -105,8 +105,13 @@ def detail_rows(pack: dict, definition_of, tr) -> list:
     """ detail tab: rows for a T# report (channels converted) or a PARM/UNIT/EQNS/BITS message.
     definition_of(call) -> definition dict; [] for other packets """
     fmt = (pack or {}).get('format', '')
+    report = None
     if fmt == 'telemetry':
         report = parse_report(pack.get('telemetry_raw', ''))
+    elif isinstance((pack or {}).get('telemetry'), dict):         # T3: Base91 in a position comment
+        raw = str(pack.get('raw', '') or '')
+        report = parse_base91(raw.split(':', 1)[1] if ':' in raw else '')
+    if fmt == 'telemetry' or report is not None:
         if report is None:
             return []
         defn = definition_of(pack.get('from', '')) or new_definition()

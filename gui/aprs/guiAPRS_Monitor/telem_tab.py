@@ -41,6 +41,7 @@ class TelemFrame(ttk.Frame):
         self._get_store = get_store
         self._on_filter_call = on_filter_call
         self.station = ''
+        self.draw_count = 0                     # real redraws only (smoke: no redraw without a change)
         self._list_sig = None
         self._draw_sig = None
         self._theme()
@@ -183,6 +184,7 @@ class TelemFrame(ttk.Frame):
         else:
             self.toolbar.update()
         self._layout = (self.station, len(series))
+        self.draw_count += 1
         self.canvas.draw_idle()
 
     def _style(self, ax, title):
@@ -208,6 +210,7 @@ class TelemFrame(ttk.Frame):
         ax.set_xticks([])
         ax.set_yticks([])
         ax.text(0.5, 0.5, text, ha='center', va='center', color=self.fg, transform=ax.transAxes)
+        self.draw_count += 1
         self.canvas.draw_idle()
 
     def _draw_bits(self, reports, defn):
