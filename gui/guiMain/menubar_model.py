@@ -68,6 +68,7 @@ MENUBAR = (
         ('statistic', 'statistic'),
         SEP,
         ('mb_pg_monitor', 'port_group_monitor'),
+        ('dd_menu', 'dama_diag'),
         ('=PRP-Admin', 'prp_admin'),
         ('mesh_chat', 'mesh_chat'),
     )),
