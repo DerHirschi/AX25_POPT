@@ -114,6 +114,15 @@ class TestFrontend(_Base):
         prev.cli_exec.assert_called_once_with(b'MH\r')
         self.assertIs(conn_c.cli, prev)
 
+    def test_refused_login_leaves_no_language_behind(self):
+        """ Review R21c: a refused login keeps no entry in _langs (nor _bridges) """
+        c, conn_c, sent_c = make_conv_cli(self.lc, 3, 'MD1AAA-9')
+        self.assertIn('none login possible', text(sent_c))
+        self.assertNotIn(conn_c, self.lc._langs)
+        self.assertFalse(self.lc.bridge_login('h9', 'MD1AAA', lambda _d: None))
+        self.assertNotIn('h9', self.lc._langs)
+        self.assertNotIn('h9', self.lc._bridges)
+
     def test_refused_login_keeps_previous_cli(self):
         from ax25.ax25_l3.ax25Connection import AX25Conn
         conn, sent = make_conn(3, 'MD1AAA-9')
