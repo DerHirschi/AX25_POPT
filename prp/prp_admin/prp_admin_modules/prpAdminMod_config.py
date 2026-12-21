@@ -8,7 +8,10 @@ from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
 from cfg.constant import CFG_data_path, CFG_usertxt_path
 from fnc.ax25_fnc import validate_ax25Call
+import cfg.schema as cfg_schema_areas
+from cfg import cfg_schema
 from cfg.schema import LOCAL_FIELDS, LOCAL_ONLY_SECTIONS, remote_write_refused
+from cfg.string_tab_config import STR_TABLE_CONFIG
 from fnc.file_fnc import get_str_fm_file
 from .prpAdminMod_Base import PRPAdminModuleBase
 from .. import cfg_apply
@@ -186,6 +189,57 @@ def _restore_fields(new, current, fields, fill=True):
             if str(ck) not in have and _is_field(ck, fields):
                 out[ck] = copy.deepcopy(cv)
     return out
+
+
+# -- Allow list (skizze SKIZZE_FREIGABELISTE_REMOTE, pilot mh_cfg): in an area of cfg/schema
+# REMOTE_ALLOWLIST_AREAS only schema entries with remote=True may change; cfg_schema.check_remote_set
+# (DEV-Config) decides per changed leaf, checks the values and keeps runtime keys local.
+def allowlist_areas() -> frozenset:
+    return frozenset(getattr(cfg_schema_areas, 'REMOTE_ALLOWLIST_AREAS', ()) or ())
+
+
+def below_schema_leaf(key: str):
+    """ the schema leaf a path goes below (mh_cfg.parm_alarm_ports.0 -> 'mh_cfg.parm_alarm_ports'), else None:
+    a list or other leaf is set as a whole only (CONFIG>PRP-12, test matrix A11) """
+    parts = str(key).split('.')
+    for i in range(2, len(parts)):
+        prefix = '.'.join(parts[:i])
+        if cfg_schema.find(prefix) is not None:
+            return prefix
+    return None
+
+
+def _schema_error_text(error) -> str:
+    """ one error of check_remote_set as English text, never with the refused value """
+    path = ''
+    if isinstance(error, (list, tuple)) and len(error) == 2 and isinstance(error[0], str) \
+            and isinstance(error[1], (list, tuple)) and len(error[1]) == 2 and isinstance(error[1][0], str):
+        path, error = error                                  # (path, (text key, params))
+    if isinstance(error, (list, tuple)) and len(error) == 2 and isinstance(error[0], str):
+        text_key, params = error
+        texts = STR_TABLE_CONFIG.get(text_key)
+        try:
+            text = texts[1].format(*params) if texts else f'{text_key}'
+        except (IndexError, KeyError, ValueError):
+            text = texts[1] if texts else f'{text_key}'
+    else:
+        text = str(error)
+    return f'{path}: {text}' if path else text
+
+
+def allowlist_refusal(top_key: str, section, current, extra_local=None):
+    """ -> (reason or None, allowed section). Fail closed: an allow list area without the check refuses. """
+    check = getattr(cfg_schema, 'check_remote_set', None)
+    if check is None:
+        return f"'{top_key}': remote allow list not available", section
+    allowed, refused, errors = check(top_key, section, current, extra_local=extra_local)
+    reasons = []
+    if refused:
+        reasons.append('not writable remotely: ' + ', '.join(sorted(str(p) for p in refused)))
+    reasons.extend(_schema_error_text(e) for e in errors or ())
+    if reasons:
+        return '; '.join(reasons), section
+    return None, allowed
 
 
 def local_only_reason(key: str, value, current_section):
@@ -480,6 +534,14 @@ class AdminConfigModule(PRPAdminModuleBase):
             section = cfg_apply.restore_int_keys(value, current)
         if type(section) is not type(current) and not (isinstance(section, dict) and isinstance(current, dict)):
             return self._error(f"'{top_key}' expects {type(current).__name__}")
+        if top_key in allowlist_areas():
+            leaf = below_schema_leaf(key)
+            reason = f"{leaf}: only the whole value can be set" if leaf else None
+            if reason is None:
+                reason, section = allowlist_refusal(top_key, section, current, _PRP_EXTRA_LOCAL_FIELDS.get(top_key))
+            if reason:
+                logger.warning(f"AdminConfig: SET {key} refused: {reason}")
+                return self._error(reason)
         section = cfg_apply.keep_runtime_subkeys(top_key, section, current)
         error = cfg_apply.check_section(self._core(), top_key, section, POPT_CFG)
         if error:
