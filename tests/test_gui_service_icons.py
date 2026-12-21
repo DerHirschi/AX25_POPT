@@ -56,6 +56,41 @@ class TestStates(unittest.TestCase):
         self.assertEqual(ss.security_level(core({'status': {'running': True}})), ('ok', 0))  # core without state()
         self.assertEqual(ss.security_level(core(False)), ('off', 0))
 
+    def test_router_health(self):
+        def engine(status=None, enabled=True, published=True):
+            wanted = []
+            eng = NS(enabled=enabled, want_snapshot=lambda *parts: wanted.extend(parts),
+                     latest_snapshot=lambda: {'status': status} if published else None)
+            return eng, wanted
+        self.assertEqual(ss.router_health(core(engine=None))['level'], 'off')
+        eng, wanted = engine(enabled=False)
+        self.assertEqual(ss.router_health(core(engine=eng))['level'], 'off')
+        self.assertEqual(wanted, [])                                    # off: no snapshot asked for
+        eng, wanted = engine(published=False)
+        self.assertEqual(ss.router_health(core(engine=eng)),
+                         {'level': 'ok', 'links_up': None, 'links_total': None, 'problem': None})
+        self.assertEqual(wanted, ['status'])
+        eng, _ = engine({'links_up': 2, 'links_total': 3, 'auto_up': 0, 'problem': None})
+        self.assertEqual(ss.router_health(core(engine=eng)),
+                         {'level': 'ok', 'links_up': 2, 'links_total': 3, 'problem': None})
+        eng, _ = engine({'links_up': 0, 'links_total': 3, 'problem': 'no_links_up'})
+        self.assertEqual(ss.router_health(core(engine=eng))['level'], 'warn')
+        eng, _ = engine({'enabled': True})                              # older core: no fields, no guess
+        self.assertEqual(ss.router_health(core(engine=eng))['level'], 'ok')
+        self.assertEqual(ss.router_health(core(engine=NS(enabled=True)))['level'], 'ok')    # no snapshot API
+
+    def test_router_tip(self):
+        tr = lambda key: key + '{}{}' if key in ('svc_router_links',) else key     # noqa: E731
+        self.assertEqual(ss.router_tip({'level': 'ok'}, tr), 'svc_icon_router')
+        tip = ss.router_tip({'level': 'warn', 'links_up': 1, 'links_total': 3, 'problem': 'neighbour_lost'}, tr)
+        self.assertEqual(tip.split('\n'), ['svc_icon_router', 'svc_router_links13', 'svc_router_neighbour_lost'])
+        unknown = lambda k: k + ' {}' if k == 'svc_router_problem' else k     # noqa: E731
+        tip = ss.router_tip({'level': 'warn', 'problem': 'new_code'}, unknown)
+        self.assertTrue(tip.endswith('svc_router_problem new_code'))
+        from cfg.string_tab_mon import STR_TABLE_MON
+        for key in ['svc_router_links', 'svc_router_problem'] + ['svc_router_' + p for p in ss.ROUTER_PROBLEMS]:
+            self.assertEqual(len(STR_TABLE_MON[key]), 11, key)
+
     def test_a_failing_read_is_off(self):
         def boom():
             raise RuntimeError('core going down')
@@ -110,6 +145,24 @@ class TestIconFrame(unittest.TestCase):
                                  ('#18e002', False, False)])
         self.frame.show_security_level('warn', 3)
         self.assertIn('3', self.frame._tips['security']._text)
+
+    def test_router_colours_and_tooltip(self):
+        icon = self.frame._status_frame.icon_tab['router']
+        shown = []
+        for health in ({'level': 'ok', 'links_up': 2, 'links_total': 2, 'problem': None},
+                       {'level': 'warn', 'links_up': 0, 'links_total': 2, 'problem': 'no_links_up'},
+                       {'level': 'ok', 'links_up': 2, 'links_total': 2, 'problem': None},
+                       {'level': 'off', 'links_up': None, 'links_total': None, 'problem': None}):
+            self.frame.show_router_health(health)
+            shown.append((icon.icon.cget('foreground'), icon.icon_state))
+        self.assertEqual(shown, [('#18e002', True), ('yellow', True), ('#18e002', True), ('#18e002', False)])
+        self.frame.show_router_health({'level': 'warn', 'links_up': 1, 'links_total': 4, 'problem': 'neighbour_lost'})
+        self.assertIn('4', self.frame._tips['router']._text)
+        icons = self.frame._status_frame
+        with mock.patch.object(icons, 'set_icon_state') as setter:      # only the counts changed: tip, no Tk icon call
+            self.frame.show_router_health({'level': 'warn', 'links_up': 2, 'links_total': 4,
+                                           'problem': 'neighbour_lost'})
+            self.assertEqual(setter.call_count, 0)
 
     def test_click_goes_to_notices_when_open(self):
         seen = []
