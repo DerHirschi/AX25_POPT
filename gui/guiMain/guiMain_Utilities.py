@@ -59,6 +59,14 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'Converse wizard: {ex!r}', exc_info=True)
 
+    def _open_tnn_wizard(self):
+        """ Settings > Switch from TNN (DEV-Wizard W17); imported late like the port wizard. """
+        try:
+            from gui.wizard.tnn_app import open_tnn_wizard
+            open_tnn_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'TNN wizard: {ex!r}', exc_info=True)
+
     def _open_node_wizard(self):
         """ Settings > Node assistant (DEV-Wizard W10); imported late like the port wizard. """
         try:
@@ -173,6 +181,7 @@ class GuiUtilities:
             'wizard_node':           self._open_node_wizard,
             'wizard_netrom':         self._open_netrom_wizard,
             'wizard_converse':       self._open_converse_wizard,
+            'wizard_tnn':            self._open_tnn_wizard,
             'port_group':            lambda: win('port_group'),                 # PRIO 12 / PG-4
             'right_level_editor':    lambda: win('right_level_editor'),
             'security':              lambda: tm.open_security_win(),            # tab Calls: was 'Block List'

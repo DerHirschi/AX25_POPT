@@ -342,8 +342,10 @@ class WizardWindow:
         """ Path of a file: entry plus 'choose file ...' (Tk dialog); the wizard reads and checks the file. """
         box = ttk.Frame(grid)
         box.grid(row=row, column=1, columnspan=2, sticky='w', pady=(8, 0))
+        line = ttk.Frame(box)
+        line.pack(anchor='w')
         var = tk.StringVar(self.win, value='' if value is None else str(value))
-        entry = ttk.Entry(box, textvariable=var, width=max(field.width, 36))
+        entry = ttk.Entry(line, textvariable=var, width=max(field.width, 36))
         entry.pack(side='left')
         var.trace_add('write', lambda *a, k=field.key, v=var: self._set(k, v.get()))
         entry.bind('<Return>', lambda e: self._next())
@@ -352,11 +354,11 @@ class WizardWindow:
             path = filedialog.askopenfilename(parent=self.win, title=self._t(field.label_key))
             if path:
                 var.set(path)
-        ttk.Button(box, text=self._t('wz_btn_browse'), command=browse).pack(side='left', padx=(8, 0))
+        ttk.Button(line, text=self._t('wz_btn_browse'), command=browse).pack(side='left', padx=(8, 0))
         hint = self._t(field.help_key) if field.help_key else ''
         if hint:
-            ttk.Label(grid, text=hint, foreground=self._muted(), wraplength=TEXT_W,
-                      justify='left').grid(row=row + 2, column=1, columnspan=2, sticky='w')
+            ttk.Label(box, text=hint, foreground=self._muted(), wraplength=TEXT_W,
+                      justify='left').pack(anchor='w', pady=(2, 0))
         err.grid(row=row + 1, column=1, columnspan=2, sticky='w')
         self._vars[field.key] = var
         self._err_labels[field.key] = err
