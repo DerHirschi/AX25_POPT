@@ -157,13 +157,23 @@ class TestRoutingDigi(_Base):
             self.assertEqual(sim.c_seen_path, (CALL_A, [STATION]))
             self.assertEqual(sim.digi_entries(), 1)
 
-    @unittest.expectedFailure
-    def test_data_both_ways(self):
-        """ Befund R1: both sides of a routing digi without route digis have mirrored uids on one port; frames
-            from C go to the caller's link (_rx_routing_digi: reverse_uid(uid) in connections) - no data """
+    def _route_data(self, from_c=False):
+        """ Befund R1 (R36): both sides of a routing digi without route digis have mirrored uids on one port;
+            frames from C went to the caller's link (_rx_routing_digi: reverse_uid(uid) in connections) - the
+            link stood still after the first I frame """
         with NodeSim(mode='route', node_call=STATION) as sim:
             self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
-            self._data_both_ways(sim)
+            sim.run_for(10)
+            text = bytes(sim.a.rx_data)         # R2: '*** Connected to' (until R37)
+            self._data_both_ways(sim, text_before=text)
+            self._clean_end(sim, from_c=from_c)
+            self._no_errors(sim)
+
+    def test_data_both_ways(self):
+        self._route_data()
+
+    def test_data_both_ways_end_from_target(self):
+        self._route_data(from_c=True)
 
     @unittest.expectedFailure
     def test_transparent_for_the_caller(self):
