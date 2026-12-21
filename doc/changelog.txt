@@ -29,6 +29,14 @@ Neu:
   - Testmeldung an alle eingeschalteten Ziele; der Knopf ist gesperrt, bis die Änderungen gespeichert sind.
     Darunter steht der Zustand je Ziel (bereit, kein gültiger Token, keine Chat-ID …) und die Zähler.
   - Nur lokal einstellbar, nie per Fernwartung. Änderungen gelten beim Speichern sofort.
+- Benachrichtigungen, zwei neue Ziele (ab Werk aus):
+  - PR-Mail: Die Meldung kommt als persönliche lokale BBS-Mail an den Sysop-Call der BBS-Einstellungen oder an
+    ein eingestelltes Rufzeichen. Betreff „PoPT: <Meldung>“. Die Mail bleibt lokal und wird nicht weitergeleitet.
+    Sie enthält keine IP-Adressen und ohne „Details“ keine fremden Rufzeichen oder Texte; „Details“ nur nach
+    Rückfrage. Höchstens eine Mail je 30 s. Meldungen über neue Mails gehen nie als Mail hinaus (keine Schleife).
+  - Popup: Die Meldung erscheint in einem Fenster, das mit OK bestätigt wird. PoPT läuft dabei weiter. Mehrere
+    Meldungen sammeln sich als Liste („OK“ für eine, „Alle OK“). Schließen über den Fensterrahmen legt das
+    Fenster nur ab, die Meldungen bleiben. Ohne GUI (--nogui) fällt das Ziel weg; das Log sagt es beim Start.
 - Telegram (Stufe 1): Benachrichtigungen an erlaubte Chats und /status (Kurzbericht). Der Bot verbindet nur nach
   außen (kein offener Port). Einrichten ohne GUI: PoPT.py --notify-telegram CHAT_ID (fragt den Bot-Token ohne
   Echo; für Skripte --password-stdin), --notify on|off, --notify-test. Der Token steht nie im Log und wird nur

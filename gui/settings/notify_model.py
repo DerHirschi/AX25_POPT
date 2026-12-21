@@ -18,14 +18,14 @@ import copy
 import re
 
 from cfg.log_helpers import safe_text
-from cfg.notify_cfg import CATEGORIES, CHAT_ID_RANGE, TELEGRAM_MAX_CHATS, WINDOW_RANGE, normalize_notify_cfg
+from cfg.notify_cfg import CALL_MAX_LEN, CATEGORIES, CHAT_ID_RANGE, TELEGRAM_MAX_CHATS, WINDOW_RANGE, normalize_notify_cfg
 from cfg.schema.notify import CATEGORY_TEXTS, ENTRIES, GROUPS
 
 KEEP = object()                 # collect(token=KEEP): the stored token stays
 DELETE = ''                     # collect(token=DELETE): the stored token is removed
 
-TARGETS = ('log', 'telegram')   # targets the tab offers, in this order; other targets of the config follow
-EXTERNAL = frozenset(('telegram',))   # targets that leave the station (details need a confirmation)
+TARGETS = ('log', 'telegram', 'pr_mail', 'popup')   # offered targets, in this order; others of the config follow
+EXTERNAL = frozenset(('telegram', 'pr_mail'))   # targets that leave the station (details need a confirmation)
 TELEGRAM_DEFAULT = {'enabled': False, 'details': False, 'commands': True}
 
 # problem texts of the targets (English, never with the token) -> string key
@@ -34,6 +34,10 @@ PROBLEM_KEYS = {
     'no chat id':           'notify_prob_chat',
     'api_url not allowed':  'notify_prob_url',
     'unknown target type':  'notify_prob_type',
+    'no receiver call':     'notify_prob_call',
+    'receiver call not valid': 'notify_prob_call_bad',
+    'BBS not running':      'notify_prob_bbs',
+    'BBS cannot take system mail': 'notify_prob_bbs_old',
 }
 
 _SPLIT = re.compile(r'[,;\s]+')
@@ -107,6 +111,7 @@ def form_from_cfg(notify_cfg: dict) -> dict:
             'chat_ids': ', '.join(str(c) for c in _chat_list(tg.get('chat_ids'))),
             'commands': bool(tg.get('commands', TELEGRAM_DEFAULT['commands'])),
         },
+        'pr_mail': {'call': str((cfg['targets'].get('pr_mail') or {}).get('call', '') or '')},
     }
 
 
@@ -164,10 +169,11 @@ def collect(notify_cfg: dict, form: dict, lang: int = 1, token=KEEP):
         new['window_s'] = number
 
     tg_form = form.get('telegram', {})
+    pm_form = form.get('pr_mail', {})
     for name, tform in form.get('targets', {}).items():
         if name not in old['targets'] and name not in TARGETS:
             continue
-        if name not in old['targets'] and not _touched(old, name, tform, tg_form, token):
+        if name not in old['targets'] and not _touched(old, name, tform, tg_form, token, pm_form):
             continue                    # never set up: no empty entry in the config
         tcfg = new['targets'].setdefault(name, {})
         tcfg['enabled'] = bool(tform.get('enabled'))
@@ -207,18 +213,42 @@ def collect(notify_cfg: dict, form: dict, lang: int = 1, token=KEEP):
                 errors.append(('notify.targets.telegram.token', 'notify_err_token_missing', ()))
             if not tg.get('chat_ids'):
                 errors.append(('notify.targets.telegram.chat_ids', 'notify_err_chats_missing', ()))
+    pm = new['targets'].get('pr_mail')
+    if pm is not None:
+        _collect_pr_mail(pm, pm_form, lang, errors)
     return normalize_notify_cfg(new), errors
 
 
-def _touched(old: dict, name: str, tform: dict, tg_form: dict, token) -> bool:
+def sysop_call() -> str:
+    from core.notify.bbs_mail import sysop_call as _sysop
+    return _sysop()
+
+
+def _collect_pr_mail(pm: dict, pm_form: dict, lang: int, errors: list):
+    call = str(pm_form.get('call', '') or '').strip().upper()
+    if call:
+        from core.notify.bbs_mail import valid_call
+        if len(call) > CALL_MAX_LEN or not valid_call(call):
+            errors.append(('notify.targets.pr_mail.call', 'notify_err_call',
+                           (label('notify.targets.*.call', lang),)))
+            return
+    if call or 'call' in pm:
+        pm['call'] = call
+    if pm.get('enabled') and not call and not sysop_call():
+        errors.append(('notify.targets.pr_mail.call', 'notify_err_call_missing', ()))
+
+
+def _touched(old: dict, name: str, tform: dict, tg_form: dict, token, pm_form=None) -> bool:
     """ Did the user set anything for a target the config does not have yet? """
-    if token is not KEEP and str(token or '').strip():
-        return name == 'telegram'
+    if name == 'telegram' and token is not KEEP and str(token or '').strip():
+        return True
     if tform != _target_form(old, name):
         return True
     if name == 'telegram':
         return (str(tg_form.get('chat_ids', '')).strip() != ''
                 or bool(tg_form.get('commands', True)) != TELEGRAM_DEFAULT['commands'])
+    if name == 'pr_mail':
+        return str((pm_form or {}).get('call', '')).strip() != ''
     return False
 
 
