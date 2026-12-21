@@ -2,7 +2,9 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
+from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
+from gui.settings.prp_ui_section import PRPUISection
 from prp.prp_admin.prp_admin_modules.prpAdminMod_system import AdminSystemModule
 
 
@@ -22,7 +24,15 @@ class PRPSettings(ttk.Frame):
 
     def _create_widgets(self):
         main_frame = ttk.LabelFrame(self, text=self._getTabStr('prp_options'))
-        main_frame.pack(fill="both", expand=True, padx=10, pady=10)
+        main_frame.pack(fill="x", padx=10, pady=(10, 4))
+        # PRIO 76: PRP over UI (switch, mode, pair keys)
+        try:
+            own_calls = POPT_CFG.get_stat_CFG_keys()
+        except Exception as ex:
+            logger.warning(f"PRP settings: own stations not readable ({type(ex).__name__})")
+            own_calls = []
+        self.ui_section = PRPUISection(self, self._getTabStr, own_calls=own_calls)
+        self.ui_section.pack(fill="x", padx=10, pady=(4, 10))
 
         ttk.Checkbutton(
             main_frame,
@@ -126,6 +136,7 @@ class PRPSettings(ttk.Frame):
         wl = cfg.get('admin_run_cmd_whitelist', [])
         self._run_cmd_whitelist_var.set(AdminSystemModule.format_whitelist_text(wl if isinstance(wl, (list, tuple)) else []))
         self._update_run_cmd_warn()
+        self.ui_section.load(cfg)
 
     def save_config(self):
         try:
@@ -141,6 +152,7 @@ class PRPSettings(ttk.Frame):
         cfg['handshake_timeout'] = timeout
         cfg['admin_run_cmd'] = bool(self._run_cmd_var.get())
         cfg['admin_run_cmd_whitelist'] = AdminSystemModule.parse_whitelist_text(self._run_cmd_whitelist_var.get())
+        self.ui_section.save_into(cfg)
         POPT_CFG.set_prp_cfg(cfg)
         return True
 

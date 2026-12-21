@@ -22,7 +22,8 @@ from prp.prp_ui.hub import PRPDatagramHub, BAUD_DEFAULT
 from prp.prp_ui.ui_sig import UISigStore, FILE_NAME
 
 _HUBS = weakref.WeakKeyDictionary()     # core -> hub
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()                # get_hub -> _make_hub -> get_store take it again
+_STORE = None                           # the one key store: hub and settings share it (counters in memory!)
 
 
 def _prp_cfg() -> dict:
@@ -42,6 +43,16 @@ def burst_cfg() -> dict:
         if 'ui_' + key in cfg:
             out[key] = cfg['ui_' + key]
     return out
+
+
+def get_store() -> UISigStore:
+    """ the key store of data/prp_ui_keys.json. One object only: two objects on the same file would write
+    each other's stale counters back (a counter going back allows a replay). """
+    global _STORE
+    with _LOCK:
+        if _STORE is None:
+            _STORE = UISigStore(os.path.join(CFG_data_path, FILE_NAME))
+        return _STORE
 
 
 def _port(core, port_id):
@@ -67,8 +78,7 @@ def _make_hub(core) -> PRPDatagramHub:
         except (TypeError, ValueError, AttributeError):
             return BAUD_DEFAULT
 
-    store = UISigStore(os.path.join(CFG_data_path, FILE_NAME))
-    return PRPDatagramHub(store, send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud)
+    return PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud)
 
 
 def get_hub(core, create=True):

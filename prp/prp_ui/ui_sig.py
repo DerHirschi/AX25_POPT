@@ -164,6 +164,12 @@ class UISigStore:
             self._load()
             return not self._broken
 
+    def pairs(self) -> list:
+        """ [(call, call)] of every pair with a key, sorted (for the settings; never the keys) """
+        with self._lock:
+            self._load()
+            return sorted(tuple(pid.split('|', 1)) for pid in self._pairs)
+
     def has_key(self, own, peer) -> bool:
         with self._lock:
             self._load()

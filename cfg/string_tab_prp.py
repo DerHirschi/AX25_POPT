@@ -2331,6 +2331,137 @@ _EXT = {
                        'Станція ще не знає цієї функції (старіша версія PoPT).',
                        'La estación aún no conoce esta función (versión PoPT anterior).'),
 }
+# PRIO 76 U3c: settings section "PRP over UI" (gui/settings/prp_ui_section.py)
+# order: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ES (complete tuples, not part of _TR_PRPA: no 'prpa_' keys)
+STR_TABLE_PRP.update({
+    'prp_ui_title': ('PRP über UI (ohne Verbindung)', 'PRP over UI (without a connection)',
+                     'PRP via UI (zonder verbinding)', 'PRP par UI (sans connexion)', 'PRP přes UI (bez spojení)',
+                     'PRP przez UI (bez połączenia)', 'PRP por UI (sem ligação)', 'PRP via UI (senza connessione)',
+                     'PRP через UI (без соединения)', 'PRP через UI (без з’єднання)', 'PRP por UI (sin conexión)'),
+    'prp_ui_enabled': ('Datagramme über UI-Frames annehmen und senden', 'Accept and send datagrams over UI frames',
+                       'Datagrammen via UI-frames ontvangen en verzenden', 'Accepter et envoyer des datagrammes par trames UI',
+                       'Přijímat a odesílat datagramy přes rámce UI', 'Przyjmuj i wysyłaj datagramy przez ramki UI',
+                       'Aceitar e enviar datagramas por tramas UI', 'Accetta e invia datagrammi tramite frame UI',
+                       'Принимать и отправлять датаграммы через UI-кадры', 'Приймати й надсилати датаграми через UI-кадри',
+                       'Aceptar y enviar datagramas por tramas UI'),
+    'prp_ui_hint': ('Angenommen wird nur von Stationen mit Schlüssel. Kopf und Inhalt bleiben für alle lesbar, der '
+                    'Schlüssel belegt nur die Herkunft. Den Schlüssel an beiden Stationen selbst eintragen, nie über '
+                    'Funk senden.',
+                    'Only stations with a key are accepted. Header and content stay readable for everyone, the key '
+                    'only proves the origin. Enter the key at both stations yourself, never send it over the air.',
+                    'Alleen stations met een sleutel worden geaccepteerd. Kop en inhoud blijven voor iedereen leesbaar, '
+                    'de sleutel bewijst alleen de herkomst. Voer de sleutel zelf in op beide stations, stuur hem nooit '
+                    'via de radio.',
+                    'Seules les stations avec une clé sont acceptées. En-tête et contenu restent lisibles par tous, la '
+                    'clé prouve seulement l\'origine. Saisis la clé toi-même sur les deux stations, ne l\'envoie jamais '
+                    'par radio.',
+                    'Přijímají se jen stanice s klíčem. Hlavička i obsah zůstávají čitelné pro všechny, klíč dokládá '
+                    'jen původ. Klíč zadej sám na obou stanicích, nikdy ho neposílej rádiem.',
+                    'Przyjmowane są tylko stacje z kluczem. Nagłówek i treść pozostają czytelne dla wszystkich, klucz '
+                    'potwierdza tylko pochodzenie. Wpisz klucz sam na obu stacjach, nigdy nie wysyłaj go przez radio.',
+                    'Só são aceites estações com chave. Cabeçalho e conteúdo ficam legíveis para todos, a chave só '
+                    'prova a origem. Introduz a chave tu mesmo nas duas estações, nunca a envies pelo rádio.',
+                    'Sono accettate solo stazioni con chiave. Intestazione e contenuto restano leggibili a tutti, la '
+                    'chiave prova solo l\'origine. Inserisci la chiave tu stesso su entrambe le stazioni, non inviarla '
+                    'mai via radio.',
+                    'Принимаются только станции с ключом. Заголовок и содержимое остаются читаемыми для всех, ключ '
+                    'подтверждает только происхождение. Введите ключ сами на обеих станциях, никогда не передавайте '
+                    'его по радио.',
+                    'Приймаються лише станції з ключем. Заголовок і вміст лишаються читабельними для всіх, ключ '
+                    'підтверджує лише походження. Введіть ключ самі на обох станціях, ніколи не передавайте його '
+                    'по радіо.',
+                    'Solo se aceptan estaciones con clave. Cabecera y contenido quedan legibles para todos, la clave '
+                    'solo prueba el origen. Introduce la clave tú mismo en ambas estaciones, nunca la envíes por radio.'),
+    'prp_ui_mode': ('Sendeart', 'Sending mode', 'Verzendwijze', 'Mode d\'envoi', 'Způsob vysílání', 'Tryb wysyłania',
+                    'Modo de envio', 'Modalità di invio', 'Режим передачи', 'Режим передавання', 'Modo de envío'),
+    'prp_ui_mode_passive': ('Zurückhaltend', 'Reserved', 'Terughoudend', 'Discret', 'Zdrženlivý', 'Powściągliwy',
+                            'Reservado', 'Riservato', 'Сдержанный', 'Стриманий', 'Reservado'),
+    'prp_ui_mode_normal': ('Normal', 'Normal', 'Normaal', 'Normal', 'Normální', 'Normalny', 'Normal', 'Normale',
+                           'Обычный', 'Звичайний', 'Normal'),
+    'prp_ui_mode_aggressive': ('Zügig', 'Brisk', 'Vlot', 'Rapide', 'Svižný', 'Szybki', 'Rápido', 'Rapido',
+                               'Быстрый', 'Швидкий', 'Rápido'),
+    'prp_ui_pairs': ('Schlüssel je Stationspaar', 'Key per station pair', 'Sleutel per stationspaar',
+                     'Clé par paire de stations', 'Klíč pro každou dvojici stanic', 'Klucz dla każdej pary stacji',
+                     'Chave por par de estações', 'Chiave per coppia di stazioni', 'Ключ для каждой пары станций',
+                     'Ключ для кожної пари станцій', 'Clave por par de estaciones'),
+    'prp_ui_call': ('Rufzeichen', 'Call', 'Roepnaam', 'Indicatif', 'Značka', 'Znak', 'Indicativo', 'Nominativo',
+                    'Позывной', 'Позивний', 'Indicativo'),
+    'prp_ui_own': ('Eigene Station', 'Own station', 'Eigen station', 'Station propre', 'Vlastní stanice',
+                   'Własna stacja', 'Estação própria', 'Stazione propria', 'Своя станция', 'Власна станція',
+                   'Estación propia'),
+    'prp_ui_peer': ('Gegenstation', 'Other station', 'Tegenstation', 'Station distante', 'Protistanice',
+                    'Stacja zdalna', 'Outra estação', 'Altra stazione', 'Другая станция', 'Інша станція',
+                    'Otra estación'),
+    'prp_ui_key': ('Schlüssel', 'Key', 'Sleutel', 'Clé', 'Klíč', 'Klucz', 'Chave', 'Chiave', 'Ключ', 'Ключ', 'Clave'),
+    'prp_ui_key_new': ('Neuer Schlüssel', 'New key', 'Nieuwe sleutel', 'Nouvelle clé', 'Nový klíč', 'Nowy klucz',
+                       'Nova chave', 'Nuova chiave', 'Новый ключ', 'Новий ключ', 'Nueva clave'),
+    'prp_ui_key_new_hint': ('Neuer Zufallsschlüssel im Feld. Aufschreiben, an der Gegenstation genauso eintragen, '
+                            'dann hier speichern.',
+                            'New random key in the field. Write it down, enter it the same way at the other station, '
+                            'then save it here.',
+                            'Nieuwe willekeurige sleutel in het veld. Noteer hem, voer hem op het andere station net '
+                            'zo in en sla hem hier op.',
+                            'Nouvelle clé aléatoire dans le champ. Note-la, saisis-la de même sur l\'autre station, '
+                            'puis enregistre-la ici.',
+                            'Nový náhodný klíč je v poli. Zapiš si ho, zadej ho stejně na protistanici a pak ho zde ulož.',
+                            'Nowy losowy klucz w polu. Zapisz go, wpisz tak samo na drugiej stacji, potem zapisz tutaj.',
+                            'Nova chave aleatória no campo. Anota-a, introduz igual na outra estação e guarda-a aqui.',
+                            'Nuova chiave casuale nel campo. Annotala, inseriscila uguale sull\'altra stazione, poi '
+                            'salvala qui.',
+                            'Новый случайный ключ в поле. Запишите его, введите так же на другой станции, затем '
+                            'сохраните здесь.',
+                            'Новий випадковий ключ у полі. Запишіть його, введіть так само на іншій станції, потім '
+                            'збережіть тут.',
+                            'Nueva clave aleatoria en el campo. Anótala, introdúcela igual en la otra estación y luego '
+                            'guárdala aquí.'),
+    'prp_ui_key_set': ('Speichern', 'Save', 'Opslaan', 'Enregistrer', 'Uložit', 'Zapisz', 'Guardar', 'Salva',
+                       'Сохранить', 'Зберегти', 'Guardar'),
+    'prp_ui_key_remove': ('Entfernen', 'Remove', 'Verwijderen', 'Supprimer', 'Odstranit', 'Usuń', 'Remover',
+                          'Rimuovi', 'Удалить', 'Видалити', 'Eliminar'),
+    'prp_ui_err_call': ('Rufzeichen ungültig (eigene Station und Gegenstation, verschieden).',
+                        'Invalid call (own station and other station, different).',
+                        'Ongeldige roepnaam (eigen station en tegenstation, verschillend).',
+                        'Indicatif invalide (station propre et station distante, différentes).',
+                        'Neplatná značka (vlastní stanice a protistanice, různé).',
+                        'Nieprawidłowy znak (własna stacja i stacja zdalna, różne).',
+                        'Indicativo inválido (estação própria e outra estação, diferentes).',
+                        'Nominativo non valido (stazione propria e altra stazione, diverse).',
+                        'Неверный позывной (своя и другая станция, разные).',
+                        'Невірний позивний (власна та інша станція, різні).',
+                        'Indicativo no válido (estación propia y otra estación, distintas).'),
+    'prp_ui_err_key': ('Schlüssel: 32 Hex-Zeichen (Leerzeichen und - erlaubt).',
+                       'Key: 32 hex digits (spaces and - allowed).',
+                       'Sleutel: 32 hex-tekens (spaties en - toegestaan).',
+                       'Clé : 32 chiffres hexadécimaux (espaces et - autorisés).',
+                       'Klíč: 32 hex znaků (mezery a - povoleny).',
+                       'Klucz: 32 znaki hex (spacje i - dozwolone).',
+                       'Chave: 32 dígitos hex (espaços e - permitidos).',
+                       'Chiave: 32 cifre esadecimali (spazi e - consentiti).',
+                       'Ключ: 32 шестнадцатеричных знака (пробелы и - допустимы).',
+                       'Ключ: 32 шістнадцяткові знаки (пробіли та - дозволені).',
+                       'Clave: 32 dígitos hex (espacios y - permitidos).'),
+    'prp_ui_err_store': ('Schlüsseldatei nicht schreibbar ({}).', 'Key file not writable ({}).',
+                         'Sleutelbestand niet schrijfbaar ({}).', 'Fichier de clés non inscriptible ({}).',
+                         'Soubor klíčů nelze zapsat ({}).', 'Nie można zapisać pliku kluczy ({}).',
+                         'Ficheiro de chaves não gravável ({}).', 'File delle chiavi non scrivibile ({}).',
+                         'Файл ключей недоступен для записи ({}).', 'Файл ключів недоступний для запису ({}).',
+                         'Archivo de claves no escribible ({}).'),
+    'prp_ui_saved': ('Schlüssel für {} gespeichert. An der Gegenstation denselben Schlüssel eintragen.',
+                     'Key for {} saved. Enter the same key at the other station.',
+                     'Sleutel voor {} opgeslagen. Voer dezelfde sleutel in op het andere station.',
+                     'Clé pour {} enregistrée. Saisis la même clé sur l\'autre station.',
+                     'Klíč pro {} uložen. Zadej stejný klíč na protistanici.',
+                     'Klucz dla {} zapisany. Wpisz ten sam klucz na drugiej stacji.',
+                     'Chave para {} guardada. Introduz a mesma chave na outra estação.',
+                     'Chiave per {} salvata. Inserisci la stessa chiave sull\'altra stazione.',
+                     'Ключ для {} сохранён. Введите тот же ключ на другой станции.',
+                     'Ключ для {} збережено. Введіть той самий ключ на іншій станції.',
+                     'Clave para {} guardada. Introduce la misma clave en la otra estación.'),
+    'prp_ui_removed': ('Schlüssel für {} entfernt.', 'Key for {} removed.', 'Sleutel voor {} verwijderd.',
+                       'Clé pour {} supprimée.', 'Klíč pro {} odstraněn.', 'Klucz dla {} usunięty.',
+                       'Chave para {} removida.', 'Chiave per {} rimossa.', 'Ключ для {} удалён.',
+                       'Ключ для {} видалено.', 'Clave para {} eliminada.'),
+})
 for _key, _all in _EXT.items():
     STR_TABLE_PRP[_key] = _L(*_all[:2])
     _TR_PRPA[_key] = _all[2:]

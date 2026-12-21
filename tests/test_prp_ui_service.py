@@ -56,6 +56,12 @@ class ServiceTest(unittest.TestCase):
         service.stop_hub(Core({}))
         self.assertFalse(service.ui_rx(self.core, 0, _conf(b'hallo')))   # not a datagram
 
+    def test_hub_and_settings_share_one_store(self):
+        """ two store objects on one file would write each other's old counters back (replay) """
+        hub = service.get_hub(self.core)
+        self.assertIs(hub._store, service.get_store())
+        self.assertIs(service.get_store(), service.get_store())
+
     def test_only_true_switches_on(self):
         for value in ('1', 1, 'True', None):
             self.cfg = {'ui_enabled': value}
