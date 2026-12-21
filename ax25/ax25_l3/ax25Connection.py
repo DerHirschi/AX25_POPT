@@ -76,8 +76,11 @@ class AX25Conn:
     _eax_fallen = False     # eax_mode 'try' fell back to SABM
     eax_request = False     # onward link of a digi whose caller used SABME (P3f): 'accept' calls like 'try'
 
-    def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = ''):
+    def __init__(self, ax25_frame, port, rx=True, stat_cfg_fallback: str = '', stat_cfg_alias_of: str = '',
+                 digi_rx: bool = False):
         """ AX25 L3 Connection
+        digi_rx: the caller's link of a digi (ax25Digi): its SABM is answered here, but it gets its channel and
+        is announced (logbook, history, sound) only when the digi joins it (add_rx_conn_cron)
         stat_cfg_fallback: station whose config is used when the own call has none
         (outgoing connection of a remote user, e.g. 'C' in the node CLI or a NET/ROM downlink)
         stat_cfg_alias_of: own call is the routing alias of this station (incoming connect
@@ -245,6 +248,7 @@ class AX25Conn:
         if rx:
             self._claim_l3_link()
         """ Init State Tab """
+        self._digi_rx = bool(digi_rx)
         if rx:
             self.set_T1()
             self.set_T3()
@@ -2146,6 +2150,15 @@ class AX25Conn:
 
     ######################################
     # New Connection Handling
+    def accept_digi_rx(self):
+        """ the caller's link of a digi joined, on its service channel: the announcement S1 left out (logbook
+        'Connected fm', history, live path). Before, S1 wrote it with channel 1 and the caller's target as own
+        call, a channel the digi then took back; the logbook read 'CH 1', the GUI played the connect sound
+        (TESTBBS>AX25-13) """
+        self._digi_rx = False
+        self._set_user_db_ent()
+        self._popt_handler.connection_manager.accept_new_connection(self)
+
     def accept_connection(self):
         self._set_user_db_ent()
         self._popt_handler.connection_manager.accept_new_connection(self)

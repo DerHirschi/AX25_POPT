@@ -244,8 +244,10 @@ class S1Frei(DefaultStat):  # INIT RX
         self._rx_SABM()
 
     def _rx_SABM(self):
-        self._ax25conn.insert_new_connection()
-        self._ax25conn.accept_connection()
+        if not getattr(self._ax25conn, '_digi_rx', False):
+            # the caller's link of a digi: channel and announcement when the digi joins it (accept_digi_rx)
+            self._ax25conn.insert_new_connection()
+            self._ax25conn.accept_connection()
         self._ax25conn.send_UA()
         self._change_state(5)
         self._ax25conn.n2 = 0

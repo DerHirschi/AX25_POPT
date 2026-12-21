@@ -79,6 +79,25 @@ class TestDigiL3(_Base):
         """ (b) R35: links of the digi use the port's parameters """
         self._run(station=False)
 
+    def test_logbook_caller_on_its_service_channel(self):
+        """ TESTBBS>AX25-13: the caller's 'Connected fm' was written with 'CH 1' and the target as own call (S1
+            in AX25Conn.__init__, before the digi gave the service channel), its 'Disconnected fm' with the
+            service channel. Now both with the same service channel and the digi call; one line each """
+        from cfg.logger_config import LOG_BOOK
+        lines = []
+        handler = logging.Handler()
+        handler.emit = lambda record: lines.append(record.getMessage())
+        LOG_BOOK.addHandler(handler)
+        self.addCleanup(LOG_BOOK.removeHandler, handler)
+        self._run()
+        conn_fm = [ln for ln in lines if f'*** Connected fm {CALL_A}' in ln]
+        disc_fm = [ln for ln in lines if f'*** Disconnected fm {CALL_A}' in ln]
+        self.assertEqual((len(conn_fm), len(disc_fm)), (1, 1), lines)
+        ch_conn, ch_disc = (int(ln.split('CH ')[1].split(' ')[0]) for ln in (conn_fm[0], disc_fm[0]))
+        self.assertGreaterEqual(ch_conn, SERVICE_CH_START)
+        self.assertEqual(ch_conn, ch_disc)
+        self.assertIn(f'- {STATION}: *** Connected fm', conn_fm[0])
+
 
 class TestNodeConnect(_Base):
     """ A connects to D's NODE station and types 'C MD3CCC [port]' (cli/cli_main/cliMain.py, real CLI) """
