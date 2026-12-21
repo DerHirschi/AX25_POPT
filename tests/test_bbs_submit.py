@@ -196,7 +196,8 @@ class TestStage2(unittest.TestCase):
         b._db = self.db = MagicMock()
         rows = {(7, 'MD2USR'): [(7, '7_MD1BBS')]}
         self.db.bbs_get_pn_msg_by_msg_id.side_effect = lambda msg_id, call: rows.get((msg_id, call), [])
-        self.db.bbs_del_pn_in_msg_by_IDs.side_effect = lambda ids, call: [(7,)] if (ids, call) == ([7], 'MD2USR') else []
+        self.db.bbs_del_pn_in_msg_by_IDs.side_effect = \
+            lambda ids, call: [(7,)] if (ids, call) == ([7], 'MD2USR') else []
 
     def test_mark_read_own_only(self):
         self.assertTrue(self.bbs.mark_read('md2usr-3', '7'))
