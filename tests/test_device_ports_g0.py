@@ -269,6 +269,22 @@ class TestKissParametersG3(unittest.TestCase):
         self.assertNotIn('secret', lines[0])
         self.assertIn('(16 bytes)', lines[0])
 
+    def test_undecodable_and_unknown_frames_throttled(self):
+        """ K1: bad SMACK / command byte >= 0x80 and other unknown frames - one line per reason, no raw bytes """
+        from cfg import log_helpers
+        k = Kiss({'parm_PortNr': 7})
+        smack_bad = b'\xc0\x90' + b'MD1ABC-secret' + b'\x00\x00\xc0'
+        unknown = b'\xc0\x0f' + b'MD1ABC-secret' + b'\xc0'
+        with mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle(60.0)):
+            with self.assertLogs('PoPT', 'DEBUG') as logs:
+                for _ in range(20):
+                    self.assertTrue(k.unknown_kiss_frame(smack_bad))
+                    self.assertTrue(k.unknown_kiss_frame(unknown))
+        warnings = [r for r in logs.output if r.startswith('WARNING')]
+        self.assertEqual(len(warnings), 2)
+        self.assertFalse(any('secret' in r for r in warnings))
+        self.assertTrue(any('0x90' in r for r in warnings))
+
     def test_not_a_number_uses_default(self):
         with self.assertLogs('PoPT', 'WARNING'):
             params = Kiss({'parm_kiss_Pers': 'abc'}).set_all_parameter()

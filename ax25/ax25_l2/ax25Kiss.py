@@ -346,14 +346,22 @@ class Kiss:
                 log_throttled(logger, logging.WARNING, ('kiss_foreign_ch', self._port_id, ch),
                               f"Port {self._port_id}: KISS frame for TNC channel {ch} on a single channel port, "
                               f"ignored ({len(inp)} bytes)")
+                logger.debug(f"Port {self._port_id}: KISS frame TNC channel {ch}: {bytes(inp[:40]).hex()}")
                 return True
             # if inp.startswith(FEND + SMACK_FRAME_0):
             if int(inp[1] / 16) in range(8, 16):
                 # K5: not decodable (bad SMACK CRC, parameter echo): no mode switch here, only a valid
                 # SMACK frame switches (decode_tnc_multi_ch)
-                logger.warning(f"Kiss: Received undecodable frame, command byte 0x{inp[1]:02x} > {inp}")
+                # K1 (log check R27): throttled per port and command byte, raw frame only shortened at DEBUG
+                log_throttled(logger, logging.WARNING, ('kiss_undecodable', self._port_id, inp[1]),
+                              f"Port {self._port_id}: KISS frame not decodable, command byte 0x{inp[1]:02x}, "
+                              f"ignored ({len(inp)} bytes)")
+                logger.debug(f"Port {self._port_id}: KISS frame not decodable: {bytes(inp[:40]).hex()}")
                 return True
-            logger.warning(f"Kiss: TNC KISS Frames ? > {inp}")
+            log_throttled(logger, logging.WARNING, ('kiss_unknown_frame', self._port_id),
+                          f"Port {self._port_id}: unknown KISS frame, command byte 0x{inp[1]:02x}, "
+                          f"ignored ({len(inp)} bytes)")
+            logger.debug(f"Port {self._port_id}: unknown KISS frame: {bytes(inp[:40]).hex()}")
             return True
         return False
 
