@@ -267,6 +267,11 @@ class PortManager:
             device restart): configured slaves that do not run start now. Does not block (own thread) """
         if self._closing:
             return
+        try:
+            if not multi_ch_slave_ids(POPT_CFG.get_port_CFGs(), master_id):
+                return                          # no channel ports configured: no thread (review CORE>TNC-6)
+        except Exception as ex:
+            logger.debug(f'PortManager: Port {master_id}: channel ports not readable: {ex!r}')
         threading.Thread(target=self._start_missing_slaves_now, args=(master_id,), daemon=True,
                          name=f'start_slaves-{master_id}').start()
 

@@ -135,20 +135,30 @@ class ConverseHost:
                      'via': self._link_name(d.link_id)} for d in sorted(self._dests.values(), key=lambda x: x.name)]
 
     def _host_tick(self, now: float):
+        # each link on its own: an error on one link must not stop PING and timeouts of the others
+        # (long-run review DEV-Cleanup L3)
         for link in list(self._links.values()):
-            if link.state == ST_UNKNOWN:
-                if now - link.since > float(self.limits['host_timeout']):
-                    self._link_drop(link, 'timeout')
-                continue
-            if link.test_next < now:
-                if link.test_wait and link.test_wait + PING_NOREPLY < now:
-                    link.rxtime = link.txtime = 0
-                    for d in list(self._dests.values()):
-                        if d.link_id == link.link_id:
-                            self._dest_update(link, d.name, 0, '')
-                self._lsend(link, hp.fmt('ping'))
-                link.test_wait = now
-                link.test_next = now + PING_NOREPLY
+            try:
+                self._host_tick_link(link, now)
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('converse-tick', link.link_id),
+                              f"Converse: clock of host link {link.name or link.link_id} failed: {ex!r}",
+                              exc_info=True)
+
+    def _host_tick_link(self, link, now: float):
+        if link.state == ST_UNKNOWN:
+            if now - link.since > float(self.limits['host_timeout']):
+                self._link_drop(link, 'timeout')
+            return
+        if link.test_next < now:
+            if link.test_wait and link.test_wait + PING_NOREPLY < now:
+                link.rxtime = link.txtime = 0
+                for d in list(self._dests.values()):
+                    if d.link_id == link.link_id:
+                        self._dest_update(link, d.name, 0, '')
+            self._lsend(link, hp.fmt('ping'))
+            link.test_wait = now
+            link.test_next = now + PING_NOREPLY
 
     ##########################################################
     # Link helpers

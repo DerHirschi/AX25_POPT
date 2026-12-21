@@ -171,7 +171,11 @@ class TestPortTab(_Tk):
         widths = [g.winfo_reqwidth() for g in tab._proto_flow._items]
         right_w = tab._columns[1].winfo_reqwidth()
         # old: three fixed columns (+ the protocol box around them) and the right column beside
-        self.assertGreater(widths[0] + max(widths[1], widths[3]) + widths[2] + 30 + 8 + right_w, 1320 - 4)
+        old = widths[0] + max(widths[1], widths[3]) + widths[2] + 30 + 8 + right_w
+        # measured with this host's font (ws: 1314 px, a fixed limit of 1316 failed there): a window 40 px
+        # narrower than the old layout cuts the old one off, the new one still fits it without a bar
+        self.assertGreater(old, 1000, 'old layout measured too small - groups missing?')
+        self.check_fits(old - 40)
 
 
 class TestHostNotebook(_Tk):

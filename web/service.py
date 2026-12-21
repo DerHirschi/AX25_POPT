@@ -21,8 +21,10 @@ Thread model: the listeners run their own threads (server.py). start/stop/apply 
 the core or the GUI; a lock keeps them apart.
 """
 import ipaddress
+import logging
 import threading
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 AREAS = ('bbs', 'sys')
@@ -252,11 +254,14 @@ class WebService:
 
 
 def _core_lang() -> int:
-    """ Language index of the station for /help in the converse (0 = DE). """
+    """ Language index of the station for /help in the converse (index as gui_lang: 0 = DE, 1 = EN, ...).
+    Unreadable -> 1, the same default as gui_lang in popt_config (get_guiCFG_language). """
     try:
         from cfg.popt_config import POPT_CFG
         return int(POPT_CFG.get_guiCFG_language())
-    except Exception:
+    except Exception as ex:     # noqa: BLE001 - only the /help language, the default of gui_lang is fine (AP-10)
+        log_throttled(logger, logging.WARNING, ('web_lang', ex.__class__.__name__),
+                      f'Web: station language not readable ({ex.__class__.__name__}) - converse help in the default language')
         return 1
 
 

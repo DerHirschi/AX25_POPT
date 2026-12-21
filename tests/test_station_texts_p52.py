@@ -301,6 +301,13 @@ class TestCliSession(unittest.TestCase):
         self.assertIn('station_text', [a[0][1] for a in c.rights_manager.is_cli_right.call_args_list])
 
     def test_text_var_and_auto(self):
+        class _Noon(datetime):          # the schedule 'nacht' (22-06) must not hit: fixed clock
+            @classmethod
+            def now(cls, tz=None):
+                return NOON
+        p = patch('cli.station_texts.datetime', _Noon)
+        p.start()
+        self.addCleanup(p.stop)
         c, sent = self._session(CFG, port_id=2, sysop=True)
         self.assertIn('TEXT', c.get_allowed_cmds())
         out = self._text(c, sent)

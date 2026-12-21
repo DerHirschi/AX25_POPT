@@ -5,5 +5,7 @@
 Sends one line to a station that is connected to this node now (see USER).
 Without SSID TALK only reaches the station if it is connected exactly once;
 otherwise give the call with SSID. CH does the same by channel number.
+If the station is busy (mail, file, login), the line arrives before its
+next prompt.
 Example:
   TALK MD2ABC Hello, are you there?

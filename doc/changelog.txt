@@ -16,6 +16,11 @@ Neu:
 - CLI-Aliase (N99): Ein Alias des Sysops, genau als Wort eingegeben (Groß/klein egal), geht jetzt vor einer
   Befehlsabkürzung, nie vor einem vollen Befehlsnamen. Beispiel: Alias M für die Mailbox wie bei TNN, MH bleibt MH.
   ALIAS + warnt, welche Abkürzungen der Alias ersetzt. Ab Werk gibt es keine Aliase, es ändert sich also nichts.
+- Stationstexte: Tk-freie Schreib- und Löschfunktion für <Call>[.<Variante>].<Art> (für den TNN-Umstiegsassistenten).
+  Rufzeichen, Art und Variante werden geprüft, nie ein Pfad.
+- CLI: Zeilen anderer Nutzer (CH, TALK, später Spielelobby) kommen nur noch im Befehlszustand an. Schreibt der
+  Empfänger gerade eine Mail, eine Datei oder ist im Login, wartet die Zeile bis zu seinem nächsten Prompt
+  (höchstens 5 Zeilen). Vorher landete sie mitten in seiner Eingabe.
 - Node-CLI: neue TNN-Befehle TIME (Datum und Uhrzeit des Knotens, Ortszeit und UTC) und TALK <Rufzeichen>
   <Text> (eine Zeile an einen anderen Nutzer des Knotens, wie CH, aber nach Rufzeichen). Beide stehen in den
   Rechtestufen basic und extended.
@@ -28,6 +33,17 @@ Neu:
   die Liste „Zu tun“ aus den offenen Meldungen (Alarm vor Warnung, höchstens 10, mit „Zur Ursache“, „Gesehen“ und
   „Beheben …“ mit Rückfrage) und die letzten fünf Änderungen aus dem Audit. Ein Klick auf eine Zahl öffnet den
   passenden Reiter. Ist der Zustand nicht lesbar, sagt der Reiter das, statt „läuft“ zu zeigen.
+- Stationstexte (PRIO 52): Neue Regel-Aktion „Textvariante“ (text_variant). Eine Regel schaltet damit die Texte einer
+  eigenen Station auf eine Variante um, zum Beispiel bei DX-Alarm oder über einen GPIO-Eingang. Beim Ende der Regel
+  gelten wieder die normalen Texte, außer es wurde inzwischen von Hand (TEXT VAR) eine andere Variante gewählt.
+  Die Aktion sendet nichts und unterliegt deshalb nicht der Sendebremse.
+- Baken vom Typ „Datei“ folgen der aktiven Textvariante ihrer Station: Bei Variante „dx“ wird statt bake.txt die
+  Datei bake.dx.txt gesendet, wenn es sie im Ordner data/beacon gibt; sonst bleibt es bei der normalen Datei.
+- TNB-Import (Umstieg von TheNetNode): Textbaken der TNB (BEACON <Port> = <Text> und BEACON <Port> <min> <Metric>
+  <Ziel> [via]) kommen jetzt als Vorschlag für einen Baken-Task mit Port, Knoten-Call, Ziel, Via, Text und Intervall,
+  statt in der Liste „von Hand übernehmen“. Eingeschaltet ist ein Vorschlag nur, wenn die TNB die Bake einschaltet;
+  ein Text ohne Einschaltzeile, eine Bake mit 0 Minuten und ein Port mit Status-Bake ergeben einen ausgeschalteten
+  Vorschlag mit Hinweis. Gleiche Baken werden beim Übernehmen nicht doppelt angelegt.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
@@ -65,6 +81,13 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Dauerbetrieb: Scheitert ein Teilschritt der BBS-Zeitaufgaben dauerhaft (z. B. der Mail-Import),
+  laufen die übrigen weiter; vorher konnte so der Forward still stehen bleiben. Der Fehler steht mit dem
+  Namen des Schritts im Log.
+- BBS: Dauerbetrieb: Gesendete oder abgelehnte Mails blieben samt Inhalt bis zum Neustart in der
+  Forward-Warteschlange im Speicher, und jeder Forward-Block schrieb alle davon erneut in die Datenbank.
+  Jetzt fallen sie nach der Quittung heraus. Die Statusübersicht zählt nur noch Mails, die noch zu senden
+  sind; „FWD-Q Done“ zählt weiter mit.
 - BBS: MAIL-Bake: Datum und Uhrzeit ($d, $T) stehen jetzt in UTC wie bei FBB. Hinweise der Box an den
   eigenen Sysop (z. B. neue Benutzeranmeldung) nennen ihn nicht mehr in der Liste „Messages for“.
 - BBS: Eigene BIDs sind jetzt netzweit eindeutig und höchstens 12 Zeichen lang. Neue Form: Zähler zur Basis 36 mit
@@ -144,12 +167,24 @@ Neu:
   - Nur lokal einstellbar, nie per Fernwartung. Änderungen gelten beim Speichern sofort.
 - Benachrichtigungen, zwei neue Ziele (ab Werk aus):
   - PR-Mail: Die Meldung kommt als persönliche lokale BBS-Mail an den Sysop-Call der BBS-Einstellungen oder an
-    ein eingestelltes Rufzeichen. Betreff „PoPT: <Meldung>“. Die Mail bleibt lokal und wird nicht weitergeleitet.
+    bis zu 5 eingestellte Rufzeichen (durch Komma getrennt). Betreff „PoPT: <Meldung>“. Die Mail bleibt lokal und wird nicht weitergeleitet.
     Sie enthält keine IP-Adressen und ohne „Details“ keine fremden Rufzeichen oder Texte; „Details“ nur nach
     Rückfrage. Höchstens eine Mail je 30 s. Meldungen über neue Mails gehen nie als Mail hinaus (keine Schleife).
   - Popup: Die Meldung erscheint in einem Fenster, das mit OK bestätigt wird. PoPT läuft dabei weiter. Mehrere
     Meldungen sammeln sich als Liste („OK“ für eine, „Alle OK“). Schließen über den Fensterrahmen legt das
     Fenster nur ab, die Meldungen bleiben. Ohne GUI (--nogui) fällt das Ziel weg; das Log sagt es beim Start.
+- Monatsbericht als Bulletin (ab Werk aus, Einstellungen > Benachrichtigungen > Monatsbericht): Am 1. des Monats
+  ab 03:00 legt PoPT einen Statusbericht des Vormonats als Bulletin in die eigene BBS (Rubrik einstellbar, Vorgabe
+  POPTST). Ab Werk wird der Bericht nicht weitergeleitet. Wer einen Verteiler einträgt (z. B. eine Region), schickt
+  ihn nach einer Rückfrage über den normalen Bulletin-Forward ins Netz. Er hat einen ASCII-Kopf und Tabellen, Zeilen bis 79 Zeichen, nur
+  7-Bit-ASCII, höchstens 6 KB. Inhalt sind nur öffentliche Zahlen: Laufzeit im Monat (Prozent und Summe der
+  Ausfälle, nie Zeitpunkte), Zustand, Funkports (Art, Baud, Frames, Last), Connects auf Funkports, BBS-Summen und
+  Forward je Partner, NET/ROM-Knoten, -Nachbarn und beste Routen mit Qualität, dazu ein kurzer Hinweis des Sysops.
+  Am Ende steht ein maschinenlesbarer Block (POPT-STATUS/1, mit Version, Zeilenzahl und Prüfsumme, Beschreibung in
+  doc/specs/popt_status_block.txt), den andere Stationen auswerten können. Die Laufzeit zählt PoPT selbst in
+  data/notify_uptime.json (nur Start und letzter Herzschlag je Lauf). IP-Ports, Adressen, Passwörter, Nutzer-Rufzeichen und Sicherheitszahlen kommen nie hinein. Jeder Monat
+  hat eine feste BID, ein Neustart erzeugt also kein zweites Bulletin. Der Knopf „Vorschau“ zeigt den Bericht,
+  ohne ihn zu senden. Unabhängig vom Hauptschalter der Benachrichtigungen.
 - Telegram (Stufe 1): Benachrichtigungen an erlaubte Chats und /status (Kurzbericht). Der Bot verbindet nur nach
   außen (kein offener Port). Einrichten ohne GUI: PoPT.py --notify-telegram CHAT_ID (fragt den Bot-Token ohne
   Echo; für Skripte --password-stdin), --notify on|off, --notify-test. Der Token steht nie im Log und wird nur
@@ -329,7 +364,9 @@ Neu:
     was von Hand bleibt und was ohne Wirkung ist, dazu den ganzen Bericht. Gespeichert wird nach einer Sicherung:
     Links, Parameter, Converse-Einstellungen und die Converse-Station. Was senden würde (Routing ein, neue Links,
     Status-Bake, Autorouting), bleibt aus, außer der Haken ist gesetzt; Host-Links bleiben immer aus. Am Ende
-    eine Liste zum Abhaken, was von Hand zu tun bleibt, auch als Textdatei.
+    eine Liste zum Abhaken, was von Hand zu tun bleibt, auch als Textdatei. Auf Wunsch übernimmt er auch die
+    Texte: CTEXT.TXT als Begrüßung, INFO.TXT als Info-Text und CTEXT.<Port> als Zusatz auf dem zugeordneten
+    PoPT-Port (angehängt wie bei TNN). Vorhandene Texte nur mit Haken überschreiben.
   - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
   - Fenster „Einrichtung & Assistenten“ (Kacheln scrollen, wenn sie nicht passen; die Prüfung behält ihren
     Platz): Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
@@ -1061,6 +1098,13 @@ Fixes:
   Aufgabe fielen alle folgenden weg. Routing-Häkchen gingen verloren, wenn sich beim selben Speichern die
   Partnerliste änderte. Ohne laufende BBS öffnet das Fenster jetzt. Die Bildlaufleisten bei Reject und CC
   funktionieren.
+- Scheduler: Eine fehlerhafte Bake, APRS-Bake, Mail- oder Forward-Aufgabe oder eine Auto-Verbindung hält die anderen
+  nicht mehr an. Jede Aufgabe läuft für sich; ein Fehler steht mit Typ, Rufzeichen und Port im Log (gedrosselt),
+  eine Auto-Verbindung mit Fehler wird beendet. Vorher liefen nach einem solchen Fehler keine Baken und keine
+  Forward-Connects mehr, bis PoPT neu gestartet wurde.
+- Dauerbetrieb: Warf eine Aufgabe des Kern-Taskers einen Fehler, brach die ganze Runde ab, und die übrigen
+  Aufgaben warteten bis zur nächsten Runde. Wirft die Aufgabe jedes Mal, wurden sie dauerhaft verzögert. Jetzt läuft
+  die Runde weiter, und das Log nennt die Aufgabe, die gescheitert ist (gedrosselt je Aufgabe).
 - Direwolf-Port mit erzeugter direwolf.conf: Dire Wolf 1.7 öffnete neben dem KISS-Port von PoPT zusätzlich
   seinen Standardport 8001 auf allen Netzwerkschnittstellen. Die erzeugte Datei schaltet ihn jetzt ab
   (KISSPORT 0 vor dem Port von PoPT). PoPT schreibt die Datei beim nächsten Abgleich neu (Befund U2c).
@@ -1232,6 +1276,16 @@ Fixes:
   für DTR, RTS und XON/XOFF auch unter Linux und Windows, nach jedem Öffnen (auch beim Wiederanlauf). Ab Werk aus:
   Dort gelten wie bisher die Vorgaben von pyserial. Unter macOS werden die Werte wie bisher immer gesetzt. Ein
   Schalter in den Einstellungen folgt; bis dahin steht der Wert nur in der Port-Konfiguration.
+- Ports: Gab ein Port nach 100 unerwarteten Fehlern in Folge auf, blieb er bisher bis zum Neustart von
+  PoPT aus, ohne dass Port-Einstellungen oder Web es zeigten. Geräte-Ports (KISS-TCP, KISS seriell, AGWPE,
+  AX25-Kernel, Direwolf) mit „Gerät neu öffnen“ starten jetzt neu wie nach einem Geräteausfall (Pausen 1,
+  2, 5, 10, 30 s, danach alle 30 s) und zeigen „verbindet …“. Fällt der Port bald danach wieder aus, wartet
+  PoPT von Mal zu Mal länger. Andere Ports, und Geräte-Ports mit „Gerät neu öffnen“ aus, stehen danach
+  sichtbar auf „ausgefallen“. In beiden Fällen steht eine Warnung im Log.
+- Geräte-Ports im Wiederanlauf über Stunden (z. B. TNC ausgeschaltet): Das Log bekommt eine Zeile beim Ausfall
+  und eine bei der Rückkehr, dazwischen einmal je Stunde „device still not reachable (n attempt(s))“ statt
+  einer Zeile pro Minute. Fällt die Port-Schleife immer wieder aus, steht die Warnung höchstens einmal je
+  Stunde und Port im Log, mit der Zahl der unterdrückten Zeilen.
 - Geräte-Ports (KISS-TCP, KISS seriell, AGWPE, AX25-Kernel, Direwolf): Ist das Gerät beim Start von PoPT
   noch nicht da (z. B. Direwolf startet nach PoPT beim Hochfahren einer VM), gab PoPT den Port bisher für
   immer auf. Jetzt versucht PoPT es weiter wie bei einem Ausfall im Betrieb (Pausen 1, 2, 5, 10, 30 s,
@@ -1527,6 +1581,15 @@ Fixes:
 - APRS-Einstellungen: Neuer Reiter „Monitor“ mit den Grenzen der Telemetrie (Berichte je Station
   10–5000, Vorgabe 500; Stationen 10–2000, Vorgabe 300). Werte außerhalb werden auf den Bereich gesetzt.
   Die Änderung gilt beim Speichern sofort, ohne die APRS-Station neu zu starten.
+- APRS: Neue Lese-Schnittstelle für die APRS-Karte im Web. Sie liefert die gehörten Stationen,
+  Wetterstationen und Objekte mit Position, standardmäßig die der letzten 2 Stunden (höchstens 24 h).
+  Je Eintrag gibt es Symbol, Herkunft (Funk oder APRS-IS) und Kommentar (gesäubert, höchstens
+  120 Zeichen). Gelöschte Objekte, Pfade, Nachrichten und Telemetrie gibt die Schnittstelle nicht heraus.
+  Gesendet wird nichts.
+- APRS: Für den APRS-Bereich im Statistikfenster werden zusätzlich je Stunde gezählt: empfangene
+  Nachrichten an die eigene Station, gesendete Nachrichten (je Nachricht, nicht je Versuch), Bestätigungen,
+  Ablehnungen, aufgegebene und neu gesendete Nachrichten sowie gesendete Baken (je Port). Dazu kommt die
+  Zahl der eigenen Nachrichten, die noch auf Antwort warten. Am Senden ändert sich nichts.
 - APRS-Monitor: Die Zähler des Monitors (Pakete Funk/APRS-IS, Typen, Duplikate, Stationen, Digis,
   Digi-/IGate-Entscheidungen) werden zusätzlich je Stunde für die letzten 48 Stunden gehalten. Das
   Statistikfenster kann daraus die APRS-Werte für frei gewählte Zeiträume zeigen.
