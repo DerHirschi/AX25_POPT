@@ -97,7 +97,7 @@ SUB_OP_OPS = {
     3:  ('set',            ('set',)),                   # SET_USERDB
     4:  ('get',            ('get', 'list')),            # GET_STATS (list: nur die Calls)
     5:  ('clear',          ('clear',)),                 # CLEAR_STATS
-    6:  ('get',            ('get',)),                   # GET_LOGS
+    6:  ('get',            ('get', 'files', 'fetch')),  # GET_LOGS (files/fetch: log download, P4)
     7:  ('clear',          ('clear',)),                 # CLEAR_LOGS
     8:  ('disconnect_all', ('disconnect_all',)),        # DISCONNECT_ALL
     9:  ('restart',        ('restart',                  # RESTART_POPT
