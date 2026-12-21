@@ -159,6 +159,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._CliMon_manager_task)
             self._add_task_to_q(self._converse_task)
             self._add_task_to_q(self._prp_guard_task)
+            self._add_task_to_q(self._station_debug_task)
             """"""
             self._task_timer_1sec = time.time() + 1
             return True
@@ -200,6 +201,16 @@ class PoPTCoreTasker:
         except Exception as ex:
             log_throttled(logger, logging.WARNING, 'core_station_dump',
                           f"Core-Tasker: station dump failed ({type(ex).__name__})")
+
+    def _station_debug_task(self):
+        """ PRIO 65 D3 (DEV-Logs): station debug, off unless a sysop switched a call on. Returns at once when
+        nothing is on; else starts the helper thread 'PoPT-StationDebug' (never works in the Tk thread). """
+        try:
+            from core.diag.station_debug import STATION_DEBUG
+            STATION_DEBUG.tick(self._popt_handler)
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, 'core_station_debug',
+                          f"Core-Tasker: station debug failed ({type(ex).__name__})")
 
     def _prp_guard_task(self):
         """ PRP remote admin (PRIO 17 P3): roll back an access port change not confirmed in time, also one
