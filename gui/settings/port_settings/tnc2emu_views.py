@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from ax25.ax25_ports.tnc_emu.config import TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, SER_BAUDS
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.settings.port_settings import tnc2emu_model as m
 from gui.settings.port_settings.common import show_state
 
@@ -56,7 +57,7 @@ class Tnc2EmuView:
         ttk.Label(parent, text=self._label(FIELD_LABELS[name])).grid(row=row, column=col, sticky='w', pady=3)
         entry = ttk.Entry(parent, textvariable=var, width=width)
         entry.grid(row=row, column=col + 1, sticky='w', padx=(6, 18), pady=3)
-        var.trace_add('write', self._changed)
+        trace_owned(parent, var, 'write', self._changed)
         return entry
 
     def _combo(self, parent, name, values, keys, row, col, label_key, command=None):
@@ -86,7 +87,7 @@ class Tnc2EmuView:
         tcp = ttk.Frame(frame)
         self._entry(tcp, 'tcp_bind', 0, 0, 18)
         self._entry(tcp, 'tcp_port', 0, 2, 7)
-        self._vars['tcp_bind'].trace_add('write', lambda *_a: self._show_transport())
+        trace_owned(self.frame, self._vars['tcp_bind'], 'write', lambda *_a: self._show_transport())
         pty = ttk.Frame(frame)
         self._entry(pty, 'pty_link', 0, 0, 30)
         ser = ttk.Frame(frame)

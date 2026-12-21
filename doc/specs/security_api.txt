@@ -148,6 +148,19 @@ Grundregeln
       würde sonst nie enden). Sysop: snapshot()['login_waits'],
       admin.login_unlock(service, call) (mit Audit). 0.0, wenn das System aus ist.
 
+  sec.login_wait_ip(service, ip) -> float        (R38 T-b, Telnet)
+      Wie login_wait, aber je (Dienst, IP-Adresse), gleich welches Rufzeichen
+      versucht wurde: bremst, wer von einer Adresse viele Rufzeichen oder viele
+      Verbindungen durchprobiert. Gespeist aus report(…, 'login_fail'|'login_ok')
+      mit ip. Ab dem 10. Fehlversuch 10 s, je weiterer Fehlversuch doppelt,
+      höchstens 5 min; nach 15 min ohne Fehlversuch vergessen; login_ok von
+      dieser Adresse setzt zurück. Adressen der Schutzliste warten nie (0.0)
+      und werden nicht gezählt. Höchstens 10000 Einträge. Aufrufer nehmen
+      max(login_wait, login_wait_ip). Wartende Versuche nicht prüfen und nicht
+      melden. 0.0, wenn das System aus ist oder bei NullSecurity. Interner
+      Fehler: Ausnahme (gezählt, gedrosselt geloggt) – der Aufrufer nimmt seine
+      eigene Sperre oder lehnt ab, nie „keine Wartezeit“ (B-0318).
+
   sec.audit(service, action, call='', ip='', **detail)
       Audit-Kanal (A5): was ein Benutzer in einem Dienst getan hat, z. B.
       audit('web_sys', 'cfg_set', call=…, ip=…, path='security.rules').
@@ -209,7 +222,7 @@ Grundregeln
       Anlaufzeit (startup_grace_s), lokale Porttypen (Telnet, INTERN, TNC-Emus),
       bekannte Geräte (known: call, path, until). Geteilte Ports (shared_ports)
       und Mesh senken die Stärke. Fremde SSIDs nur mit foreign_ssid.
-      Konfig security.own_call_guard, measure ab Werk aus (GUI Reiter Regeln).
+      Konfig security.own_call_guard, measure ab Werk aus (GUI Reiter Regeln > System).
       Ausgabe nur Log (eine INFO-Zeile je call|path, dann höchstens stündlich)
       und snapshot()['own_call']; CLI SEC OWNCALL. AXIP-Hosts stehen schon im
       Weg nur als mask_host. O1b: solange gemessen wird, liegen Zähler und

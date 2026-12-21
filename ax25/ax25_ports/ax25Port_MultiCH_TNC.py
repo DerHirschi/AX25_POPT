@@ -100,6 +100,20 @@ class MultiChannelTNC:
                 except Exception as ex:
                     logger.warning(self._logTag + f"slave port {slave_port.port_id}: KISS parameters after "
                                                   f"restart failed: {ex}")
+        self._start_missing_slaves()
+
+    def _start_missing_slaves(self):
+        """ U2c (review DEV-Core CORE>TNC-5 S1): configured slaves that could not start while the master had no
+            device (start, reinit) start now. Only triggered here: the PortManager starts them in its own thread
+            (the port thread of the master never blocks) """
+        manager = getattr(self._popt_handler, 'port_manager', None)
+        start = getattr(manager, 'start_missing_slaves', None)
+        if not callable(start):
+            return
+        try:
+            start(self._my_port.port_id)
+        except Exception as ex:
+            logger.warning(self._logTag + f"starting the missing slave ports failed: {ex!r}")
 
     # =========================================
     # TX

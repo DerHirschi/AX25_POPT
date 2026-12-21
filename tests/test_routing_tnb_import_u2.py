@@ -245,5 +245,46 @@ PAR 17 60
         self.assertEqual(res['station']['call'], 'MD2NOD-10')
 
 
+class TestWizardHelpers(unittest.TestCase):
+    """W17 (DEV-Plan-Wizard): port list, skipped ports, what would transmit"""
+    TEXT = """\
+PORT 0 NAME=CB24 MODE=1200 L4AUTO=2
+PORT 0 PACLEN=120
+PORT 5 NAME=AXIP L4AUTO=0
+LINKS + I 5 MD3AAA:MD3NOD
+LINKS + N P 7 MD4NOD
+BEACON 0 20 3 STATUS
+BEACON 9 = text
+"""
+
+    def test_tnn_ports(self):
+        self.assertEqual(T.tnn_ports(self.TEXT), [(0, 'CB24'), (5, 'AXIP'), (7, ''), (9, '')])
+        self.assertEqual(T.tnn_ports(''), [])
+
+    def test_port_mapped_to_none_is_skipped(self):
+        res = T.parse_tnb(self.TEXT, port_map={0: None, 5: 2, 7: 3, 9: None})
+        by_line = {r['line']: r for r in res['rows']}
+        for num in (1, 2, 6, 7):
+            self.assertEqual(by_line[num]['status'], T.IGNORED, num)
+            self.assertIn('nicht übernommen', by_line[num]['note'])
+        self.assertEqual(res['routing']['beacon']['status_ports'], [])
+        self.assertNotIn(0, res['routing']['auto']['ports'])
+        self.assertEqual(sorted((lk['call'], lk['port_id']) for lk in res['routing']['links']),
+                         [('MD3NOD', 2), ('MD4NOD', 3)])
+
+    def test_skipped_port_line_stays_out_of_converse(self):
+        res = T.parse_tnb('CONV C md3cnv MD3NOD 5', port_map={5: None})
+        self.assertEqual(len(res['rows']), 1)
+
+    def test_sending_changes(self):
+        res = T.parse_tnb(self.TEXT, port_map={0: 1, 5: 2, 7: 3})
+        paths = [p for p, _t in T.sending_changes(None, res['routing'])]
+        self.assertEqual(paths, ['links', 'links', 'beacon.status_ports', 'auto.ports'])
+        on = dict(res['routing'], enabled=True)
+        self.assertEqual(T.sending_changes(None, on)[0][0], 'enabled')
+        self.assertEqual(T.sending_changes(res['routing'], res['routing']), [])
+        self.assertEqual(T.sending_changes(None, T.getNew_routing_cfg()), [])
+
+
 if __name__ == '__main__':
     unittest.main()

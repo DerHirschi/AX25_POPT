@@ -530,6 +530,18 @@ class SecurityImportTest(unittest.TestCase):
         T._never_switched_on({'own_call_guard': {'measure': True}}, new, ('own_call_guard', 'measure'))
         self.assertTrue(new['own_call_guard']['measure'])
 
+    def test_prp_switches_never_on(self):
+        # CONFIG>PRP-18: a foreign file does not switch on PRP over UI or RUN_COMMAND; switching off is taken
+        new = {'ui_enabled': True, 'admin_run_cmd': True, 'ui_mode': 'aggressive'}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['prp_cfg']:
+            T._never_switched_on({'ui_enabled': False}, new, path)
+        self.assertEqual(new, {'ui_enabled': False, 'admin_run_cmd': False, 'ui_mode': 'aggressive'})
+        new = {'ui_enabled': False, 'admin_run_cmd': True}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['prp_cfg']:
+            T._never_switched_on({'ui_enabled': True, 'admin_run_cmd': True}, new, path)
+        self.assertEqual(new, {'ui_enabled': False, 'admin_run_cmd': True})
+
+
 class LocalFieldsTest(unittest.TestCase):
     """ pipe finding M10: files, devices, programs and network endpoints never come from the file """
 
@@ -703,6 +715,19 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
             self.assertEqual(T._read_section(reloaded, name), self.src_sections[name], name)
         self.assertEqual(read_text('MD1ABC', '.ctx'), 'Hallo $destName\n')
 
+    def test_run_cmd_whitelist_stays_local(self):
+        # CONFIG>PRP-19 / SECURITY>PRP-27: the list of programs is never taken from the file, in no mode
+        for foreign in (['*'], [], ['sh', 'ls']):
+            src_prp = dict(self.src.prp_cfg, admin_run_cmd=True, admin_run_cmd_whitelist=foreign)
+            self.src.set_prp_cfg(src_prp)
+            doc = T.loads_export(T.dumps_export(T.build_export(self.src, with_secrets=True)))
+            for mode in T.MODES:
+                self.dst.set_prp_cfg(dict(self.dst.prp_cfg, admin_run_cmd=True, admin_run_cmd_whitelist=['ls']))
+                result = T.apply_import(self.dst, doc, modes={'rights': mode}, sections=['rights'], backup=False)
+                self.assertEqual(self.dst.prp_cfg['admin_run_cmd_whitelist'], ['ls'], (foreign, mode))
+                if foreign != ['ls']:
+                    self.assertIn('prp_cfg.admin_run_cmd_whitelist', result['kept_local'], (foreign, mode))
+
     def test_preview_of_own_export_is_empty(self):
         os.chdir(self._tmp.name)
         doc = T.loads_export(self.text_full)
@@ -828,6 +853,31 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                          [('md7loc', 'MD7LOC', 0), ('md2nod', 'MD2NOD-3', 1), ('md3new', 'MD3NEW', 0)])
         T.apply_import(self.dst, doc, modes={'general': T.MODE_REPLACE}, sections=['general'], backup=False)
         self.assertEqual([l['name'] for l in self.dst.get_converse_cfg()['host_links']], ['md2nod', 'md3new'])
+
+    def test_import_never_switches_station_dump_on(self):
+        os.chdir(self._tmp.name)
+        log_cfg = self.src.get_logging_cfg()
+        log_cfg.update(dump_on=True, dump_min=30)
+        self.src.set_logging_cfg(log_cfg)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src)))
+        os.chdir(self._dst_tmp.name)
+        for mode in (T.MODE_MERGE, T.MODE_REPLACE):
+            with self.subTest(mode=mode):
+                T.apply_import(self.dst, doc, modes={'general': mode}, sections=['general'], backup=False)
+                cfg = self.dst.get_logging_cfg()
+                self.assertFalse(cfg['dump_on'])                # the file never switches it on
+                self.assertEqual(cfg['dump_min'], 30)           # the rest comes from the file
+        # switched on locally: an import with the dump off may switch it off
+        cfg = self.dst.get_logging_cfg()
+        cfg['dump_on'] = True
+        self.dst.set_logging_cfg(cfg)
+        log_cfg['dump_on'] = False
+        self.src.set_logging_cfg(log_cfg)
+        os.chdir(self._tmp.name)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src)))
+        os.chdir(self._dst_tmp.name)
+        T.apply_import(self.dst, doc, modes={'general': T.MODE_REPLACE}, sections=['general'], backup=False)
+        self.assertFalse(self.dst.get_logging_cfg()['dump_on'])
 
     def test_import_never_switches_mail_beacon_on(self):
         # B-0293: MAIL beacon per port and forward on a partner's beacon only stay on if they were on locally

@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import ttk, colorchooser
 
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.guiMain import mon_color_model as model
 from gui.settings.settings_base import SettingsTab
 
@@ -61,7 +62,7 @@ class MonColorSettings(SettingsTab):
                           font=('Courier', 10))
         sample.grid(row=row, column=3, sticky='w', padx=(10, 0))
         self._samples[cat] = sample
-        fg_var.trace_add('write', lambda *_a, c=cat: self._update_sample(c))
+        trace_owned(self, fg_var, 'write', lambda *_a, c=cat: self._update_sample(c))
         self._update_sample(cat)
 
     def _update_sample(self, cat: str):

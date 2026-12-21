@@ -32,7 +32,7 @@ LOCAL_ONLY_FIELDS = frozenset((
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
-    'sys_profile', 'sys_profile_seen',
+    'sys_profile', 'sys_profile_seen', 'game_invite',
 ))
 
 # R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
@@ -55,6 +55,7 @@ def _clean_text(value, max_len: int) -> str:
     return ' '.join(text.split())[:max_len]
 
 
+GAME_INVITE_LEVELS = ('off', 'online', 'pn')     # PRIO 79
 _PROFILE_ID_CHARS = frozenset('abcdefghijklmnopqrstuvwxyz0123456789.-')
 
 
@@ -139,6 +140,8 @@ class Client(object):
     # PRIO 62 SP1: system profile of the remote software (UserDB/sysprofile_detect.py), local only.
     sys_profile                         = ''                # '' = detect, else profile id chosen by the sysop
     sys_profile_seen                    = ''                # last detection '<id> <version>' (display only)
+    # PRIO 79 game lobby: invitations wanted? Only the user turns it on (GAME OPTIN), the sysop may only turn it off
+    game_invite                         = 'off'             # off | online | pn (on the entry of the base call)
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
     auth_password: str or None          = None              # PW für Auth auf PoPT
     blocked                             = False             # Allow remote Access
@@ -200,6 +203,7 @@ class UserDB:
             'bbs_pw_type',
             'sys_profile',
             'sys_profile_seen',
+            'game_invite',
             'rights',
             'auth_password',
             'blocked',
@@ -916,6 +920,32 @@ class UserDB:
                 self._missing_profiles.add(chosen)
                 logger.warning(f"User-DB: system profile '{chosen}' of {call_str} not found, detecting")
         return detect(profiles, inp)
+
+    ##########################################
+    # PRIO 79: game invitations (opt-in of the user himself)
+    def get_game_invite(self, call_str) -> str:
+        """ 'off' | 'online' | 'pn' of the base call; 'off' for an unknown station, bad value or error. """
+        try:
+            ent = self.db.get(call_tuple_fm_call_str(str(call_str).upper())[0])
+            value = getattr(ent, 'game_invite', 'off') if ent is not None else 'off'
+        except Exception:   # fail-closed by design (PLAN-AUTOMATION>USERDB-1): any doubt means no invitations
+            return 'off'
+        return value if value in GAME_INVITE_LEVELS else 'off'
+
+    @_locked
+    def set_game_invite(self, call_str, level, by_owner: bool = False) -> bool:
+        """ Only the user turns it on (by_owner=True: GAME OPTIN in his own session); anyone else only 'off'.
+            Never creates an entry. """
+        if level not in GAME_INVITE_LEVELS or (level != 'off' and by_owner is not True):
+            return False
+        try:
+            ent = self.db.get(call_tuple_fm_call_str(str(call_str).upper())[0])
+        except Exception:   # unusable call: nothing is set, the caller sees False (fail-closed)
+            return False
+        if ent is None:
+            return False
+        ent.game_invite = level
+        return True
 
     ##########################################
     def save_data(self):

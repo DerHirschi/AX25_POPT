@@ -37,6 +37,7 @@ WHERE_TCP = ('Converse über TCP (IPCONV) gibt es in PoPT nicht: Host-Link über
              '(Einstellungen → Converse)')
 WHERE_SWITCH = 'Einstellungen → Converse: Host-Links einschalten (nach Prüfung der Partner)'
 WHERE_STATION = 'Einstellungen → Station: neue Station Typ CONV {call}, an die Ports hängen'
+WHERE_PARTNER = 'Einstellungen → Converse: Partner von Hand anlegen (Port oder NET/ROM wählen)'
 
 
 def _row(rows, num, text, status, target='', note='', where='', what=()):
@@ -76,7 +77,8 @@ def import_line(state: dict, rows: list, num: int, line: str, port_map: Optional
     words = line.split()
     if not is_converse_line(words):
         return False
-    port_map = {int(k): int(v) for k, v in dict(port_map or {}).items()}
+    # None: the TNN port is not taken over (import wizard W17)
+    port_map = {int(k): (None if v is None else int(v)) for k, v in dict(port_map or {}).items()}
     first = words[0].upper()
     try:
         if _match(first, 'IPCONVERS', 3):
@@ -119,6 +121,12 @@ def _host_link(state, rows, num, line, args, port_map):
     rest = args[2:]
     if rest and int(rest[0]) != TNN_NO_PORT:
         tnn_port = int(rest[0])
+        if tnn_port in port_map and port_map[tnn_port] is None:
+            # its number could be another PoPT port: never guess, the sysop decides
+            _row(rows, num, line, MANUAL_ROW, 'Converse (Partner)',
+                 f'TNN-Port {tnn_port} wird nicht übernommen; Host-Link {cname} zu {target} von Hand anlegen',
+                 WHERE_PARTNER, (' '.join(args),))
+            return
         if tnn_port in port_map:
             port_id = port_map[tnn_port]
         else:

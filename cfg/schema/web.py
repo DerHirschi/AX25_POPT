@@ -82,6 +82,11 @@ _BBS_FIELDS = (
     ('reg_approve', ('Freigabe durch den Sysop', 'Approval by the sysop'),
      ('Neue Konten dürfen nur lesen, bis der Sysop sie freigibt.',
       'New accounts may only read until the sysop approves them.')),
+    ('aprs_map', ('APRS-Karte auf der Webseite', 'APRS map on the web page'),
+     ('Angemeldete Web-Nutzer sehen im Reiter „Karte“ die APRS-Stationen, Wetterstationen und Objekte, die diese '
+      'Station gehört hat. Ohne Kartenkacheln: Der Browser fragt keinen fremden Server.',
+      'Logged-in web users see the APRS stations, weather stations and objects this station heard in the tab '
+      '"Map". Without map tiles: the browser asks no other server.')),
     ('converse', ('Converse über die Webseite', 'Converse over the web page'),
      ('Freigegebene Web-Nutzer können am Converse teilnehmen (Reiter „Converse“). Ob ihre Texte über Host-Links '
       'gehen, stellt der Converse-Tab ein (ab Werk nur lokal).',
@@ -102,6 +107,11 @@ def _entries():
     for key, label, help_txt in _BBS_FIELDS:
         ret.append(P(f'web.bbs.{key}', group='web.bbs', label=label, help=help_txt, type='bool',
                      remote=False, restart=True, owner='DEV-Web'))
+    ret.append(P('web.bbs.map_max_age_min', group='web.bbs', label=('Karte: Zeitfenster', 'Map: time window'),
+                 help=('Die APRS-Karte zeigt, was in so vielen Minuten gehört wurde.',
+                       'The APRS map shows what was heard within this many minutes.'),
+                 type='int', range=RANGES.get('map_max_age_min'), unit='min', remote=False, restart=True,
+                 owner='DEV-Web'))
     return ret
 
 

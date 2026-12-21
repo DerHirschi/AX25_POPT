@@ -11,10 +11,10 @@ master=None: own tk.Tk (first start, before the main window exists) with its own
 """
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 
 from cfg.logger_config import logger
-from core.wizard.model import (KIND_BOOL, KIND_CHOICE, KIND_INFO, KIND_LIST, KIND_MEMO, KIND_PASSWORD,
+from core.wizard.model import (KIND_BOOL, KIND_CHOICE, KIND_FILE, KIND_INFO, KIND_LIST, KIND_MEMO, KIND_PASSWORD,
                                PROBE_FAIL, PROBE_OK, PROBE_WARN)
 from fnc.str_fnc import get_strTab
 from gui.wizard.icons import ACCENT, ERROR, WARN, draw_icon, step_marker
@@ -285,6 +285,8 @@ class WizardWindow:
             return self._list_widget(grid, field, choices, row, err)
         if field.kind == KIND_MEMO:
             return self._memo_widget(grid, field, value, row, err)
+        if field.kind == KIND_FILE:
+            return self._file_widget(grid, field, value, row, err)
         if field.kind == KIND_BOOL:
             var = tk.BooleanVar(self.win, value=bool(value))
             widget = ttk.Checkbutton(grid, variable=var,
@@ -335,6 +337,65 @@ class WizardWindow:
         self._err_labels[field.key] = err
         self._show_error(field.key)
         return box
+
+    def _file_widget(self, grid, field, value, row, err):
+        """ Path of a file: entry plus 'choose file ...' (Tk dialog); the wizard reads and checks the file. """
+        box = ttk.Frame(grid)
+        box.grid(row=row, column=1, columnspan=2, sticky='w', pady=(8, 0))
+        line = ttk.Frame(box)
+        line.pack(anchor='w')
+        var = tk.StringVar(self.win, value='' if value is None else str(value))
+        entry = ttk.Entry(line, textvariable=var, width=max(field.width, 36))
+        entry.pack(side='left')
+        var.trace_add('write', lambda *a, k=field.key, v=var: self._set(k, v.get()))
+        entry.bind('<Return>', lambda e: self._next())
+
+        def browse():
+            path = filedialog.askopenfilename(parent=self.win, title=self._t(field.label_key))
+            if path:
+                var.set(path)
+        ttk.Button(line, text=self._t('wz_btn_browse'), command=browse).pack(side='left', padx=(8, 0))
+        hint = self._t(field.help_key) if field.help_key else ''
+        if hint:
+            ttk.Label(box, text=hint, foreground=self._muted(), wraplength=TEXT_W,
+                      justify='left').pack(anchor='w', pady=(2, 0))
+        err.grid(row=row + 1, column=1, columnspan=2, sticky='w')
+        self._vars[field.key] = var
+        self._err_labels[field.key] = err
+        self._show_error(field.key)
+        return entry
+
+    def _show_text(self, title: str, text: str):
+        """ A long plain text (report) in its own window, read only. """
+        top = tk.Toplevel(self.win)
+        top.title(title)
+        top.geometry('760x480')
+        bg, fg = self._colors()
+        frame = ttk.Frame(top)
+        frame.pack(fill='both', expand=True)
+        bar = ttk.Scrollbar(frame, orient='vertical')
+        box = tk.Text(frame, wrap='none', background=bg, foreground=fg, font=('TkFixedFont', 9),
+                      yscrollcommand=bar.set)
+        bar.configure(command=box.yview)
+        bar.pack(side='right', fill='y')
+        box.pack(side='left', fill='both', expand=True)
+        box.insert('1.0', text)
+        box.configure(state='disabled')
+        ttk.Button(top, text=self._t('wz_btn_close'), command=top.destroy).pack(side='right', padx=8, pady=6)
+        return top
+
+    def _save_checklist(self):
+        """ Done page: the checklist as a text file where the user wants it. """
+        path = filedialog.asksaveasfilename(parent=self.win, title=self._t('wz_btn_save_list'),
+                                            defaultextension='.txt', initialfile=f'{self.run.wizard.id}_todo.txt')
+        if not path:
+            return
+        try:
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(self.run.checklist_text())
+        except OSError as ex:
+            logger.warning(f'Wizard checklist not saved: {ex!r}')
+            messagebox.showerror(self._t('wz_btn_save_list'), self._t('wz_save_list_fail', str(ex)), parent=self.win)
 
     def _memo_widget(self, grid, field, value, row, err):
         """ Text over several lines (beacon text); with max_len a counter 'n/max' under it.
@@ -495,7 +556,13 @@ class WizardWindow:
         """ Intro, the table of changes (scrolls when long), the radio block and the notes. Radio block and
         notes are packed from the bottom first: a long table never pushes the radio tick out of sight. """
         changes = self.run.plan()
-        ttk.Label(self._body, text=self._t('wz_preview_intro'), font=('TkDefaultFont', 11, 'bold')).pack(anchor='w')
+        head = ttk.Frame(self._body)
+        head.pack(fill='x', anchor='w')
+        ttk.Label(head, text=self._t('wz_preview_intro'), font=('TkDefaultFont', 11, 'bold')).pack(side='left')
+        report = self.run.report()
+        if report:
+            ttk.Button(head, text=self._t('wz_btn_report'),
+                       command=lambda r=report: self._show_text(self._t('wz_btn_report'), r)).pack(side='right')
         for note in reversed(self.run.notes()):
             line = ttk.Frame(self._body)
             line.pack(side='bottom', fill='x', anchor='w', pady=(4, 0))
@@ -592,14 +659,38 @@ class WizardWindow:
                 lbl.pack(anchor='w', padx=(26, 0))
                 self._poll_labels[i] = lbl
                 self.win.after(300, lambda n=i, r=res: self._poll_result(n, r))
-        ttk.Label(self._body, text=self._t('wz_done_next'), wraplength=WIN_W - SIDE_W - 60,
-                  justify='left').pack(anchor='w', pady=(16, 0))
+        todo = self.run.checklist()
+        if todo:
+            self._render_checklist(todo)
+        else:
+            ttk.Label(self._body, text=self._t('wz_done_next'), wraplength=WIN_W - SIDE_W - 60,
+                      justify='left').pack(anchor='w', pady=(16, 0))
         if ok and self._followups:
             box = ttk.Frame(self._body)
             box.pack(anchor='w', pady=(12, 0))
             for text_key, fnc in self._followups:
                 ttk.Button(box, text=self._t(text_key), command=lambda f=fnc: self._follow(f)).pack(side='left',
                                                                                               padx=(0, 8))
+
+    def _render_checklist(self, todo):
+        """ What is left to do by hand: boxes to tick (not stored), 'save list ...' as a text file. """
+        head = ttk.Frame(self._body)
+        head.pack(fill='x', anchor='w', pady=(12, 0))
+        ttk.Label(head, text=self._t('wz_done_checklist'), font=('TkDefaultFont', 10, 'bold')).pack(side='left')
+        ttk.Button(head, text=self._t('wz_btn_save_list'), command=self._save_checklist).pack(side='right')
+        area = self._scroll_area(self._body)
+        self._check_vars = []                   # keep the variables: a collected one clears its box
+        row = 0
+        for heading, items in todo:
+            ttk.Label(area, text=heading, wraplength=TEXT_W + 40, justify='left',
+                      font=('TkDefaultFont', 10, 'bold')).grid(row=row, column=0, sticky='w', pady=(6, 0))
+            row += 1
+            for item in items:
+                var = tk.BooleanVar(self.win, value=False)
+                self._check_vars.append(var)
+                ttk.Checkbutton(area, text=item, variable=var).grid(row=row, column=0, sticky='w', padx=(12, 0))
+                row += 1
+        self._bind_wheel(area)
 
     def _follow(self, fnc):
         """ Done page: close this wizard, then open the next one. """

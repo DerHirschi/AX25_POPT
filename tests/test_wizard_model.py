@@ -308,3 +308,32 @@ class TestStaleProbe(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestReportAndChecklist(unittest.TestCase):
+    """ W17 additions: file field kind, preview report, done page checklist. """
+
+    def _run(self, checklist=None, report=None):
+        from core.wizard.model import KIND_FILE
+        steps = [Step('file', 't_file', fields=[Field('path', KIND_FILE, 't_path', required=True)])]
+        wizard = Wizard('rc', 't_title', steps, lambda s: [], lambda s, c: [ApplyResult(True, 'r_ok')],
+                        report=report, checklist=checklist)
+        return WizardRun(wizard, state={'path': '/x/node.tnb'})
+
+    def test_file_kind_kept(self):
+        from core.wizard.model import KIND_FILE, KINDS
+        self.assertIn(KIND_FILE, KINDS)
+        self.assertEqual(Field('p', KIND_FILE).kind, KIND_FILE)
+
+    def test_report(self):
+        self.assertEqual(self._run().report(), '')
+        self.assertEqual(self._run(report=lambda s: 'line ' + s['path']).report(), 'line /x/node.tnb')
+
+    def test_checklist_only_after_finish(self):
+        run = self._run(checklist=lambda s, r: [('Routing', ['Z. 3 PARMS 5', 'Z. 4 X']), ('empty', [])])
+        self.assertEqual(run.checklist(), [])
+        run.next()
+        self.assertTrue(run.finish())
+        self.assertEqual(run.checklist(), [('Routing', ['Z. 3 PARMS 5', 'Z. 4 X'])])     # empty groups dropped
+        self.assertEqual(run.checklist_text(), 'Routing\n  [ ] Z. 3 PARMS 5\n  [ ] Z. 4 X\n')
+        self.assertEqual(self._run().checklist(), [])

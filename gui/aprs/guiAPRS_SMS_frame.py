@@ -8,6 +8,7 @@ from tkinter import ttk
 
 from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes import guiCL_wheel
 from gui.settings.port_settings.radio_ports import radio_port_ids
 from ax25aprs.aprs_dec import is_cq_call
 from ax25aprs.aprs_msg_store import MSG_STATE_SYMBOL, msg_status
@@ -150,7 +151,9 @@ class APRSChatFrame(ttk.Frame):
         self.canvas.configure(yscrollcommand=scrollbar.set)
 
         # Mousewheel Support
-        self.canvas.bind_all("<MouseWheel>", lambda e: self.canvas.yview_scroll(int(-1 * (e.delta / 120)), "units"))
+        # one wheel for all windows (gui/gui_classes/guiCL_wheel.py); bind_all replaced the wheel of every other
+        # window and never went away (R38 user bug)
+        guiCL_wheel.register(self.canvas, lambda step: (self.canvas.yview_scroll(step, "units"), True)[1])
 
         # INPUT FRAME
         bottom = ttk.Frame(right)

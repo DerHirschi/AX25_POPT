@@ -382,6 +382,35 @@ def notice_target(ref: str):
     return None
 
 
+SEVERITY_RANK = {'alarm': 0, 'warn': 1, 'info': 2}
+TODO_LIMIT = 10             # rows of the "to do" list on the situation tab (C4)
+RECENT_AUDIT = 5            # newest audit records on the situation tab
+
+
+def todo_rows(notices: list, now=None, s=tr, limit: int = TODO_LIMIT):
+    """ C4 "to do": open notices, alarm before warn before info, newest first within a level.
+        -> (rows [(iid, values, tags)], number left out). Seen/done notices are no longer to do. """
+    now = now or time.time()
+    todo = [n for n in notices or [] if n.get('state', 'open') == 'open']
+    todo.sort(key=lambda n: (SEVERITY_RANK.get(n.get('severity'), 1), -float(n.get('last') or 0)))
+    rows = []
+    for ntc in todo[:limit]:
+        sev = ntc.get('severity', 'warn')
+        rows.append((str(ntc.get('id')), (
+            f"{NOTICE_STATE_SYMBOL['open']} {s('sec_ntc_sev_' + sev)}",
+            fmt_clock(ntc.get('last'), now),
+            ntc.get('area', ''),
+            notice_text(ntc, s) + (f" ({ntc.get('count')}×)" if (ntc.get('count') or 1) > 1 else ''),
+        ), (NOTICE_SEVERITY_TAG.get(sev, 'flood'),)))
+    return rows, max(0, len(todo) - limit)
+
+
+def is_fixable(ntc) -> bool:
+    """ setup hint with a one-click fix (C3), still open or seen """
+    return bool(ntc) and ntc.get('area') == 'setup' and ntc.get('kind') in FIXABLE_HINTS \
+        and ntc.get('state') != 'done'
+
+
 def audit_detail(detail) -> str:
     """ 'key=value' pairs of an audit record; config changes (c1, c2 ...) as their text. """
     parts = []

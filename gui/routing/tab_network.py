@@ -13,6 +13,7 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.node_menu import NodeMenu
 from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, palette, map_palette, theme_background, \
     STATE_SYMBOL
@@ -75,7 +76,7 @@ class NetworkTab(ttk.Frame):
         for widget in (self._f_link, self._f_reach, self._f_proto):
             widget.bind('<<ComboboxSelected>>', lambda _e: self._mark())
         for var in (self._f_hops, self._f_text):
-            var.trace_add('write', lambda *_a: self._mark())
+            trace_owned(self, var, 'write', lambda *_a: self._mark())
         self._count = ttk.Label(bar, text='')
         self._count.pack(side=tk.RIGHT)
         # ---- options of schema and map (kept in the GUI settings; default: as before) ----

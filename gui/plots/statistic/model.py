@@ -62,6 +62,7 @@ class StatViewModel:
         self.ev_severities = set(DEFAULT_SEVERITIES)    # audit area filters (no new hub request)
         self.ev_areas = None                # provider ids, None = all
         self.ev_text = ''
+        self.ev_kind = ''                   # '' = every kind
 
     # ---------------------------------------------------------------- listeners
     def subscribe(self, fnc):
@@ -85,6 +86,8 @@ class StatViewModel:
                 'views': []},
                {'id': AUDIT, 'title_key': 'stat_area_audit', 'available': True, 'reason': '', 'views': []}]
         for info in self._hub.providers():
+            if info.get('area', 'stats') != 'stats':
+                continue                    # route audit providers have their own window (PRIO 73)
             views = []
             if info['available']:
                 views = [{'id': v['id'], 'title_key': v['title_key']}
@@ -259,9 +262,9 @@ class StatViewModel:
         return None
 
     # ---------------------------------------------------------------- audit filters
-    def set_event_filter(self, severities=None, area_ids=..., text=None):
+    def set_event_filter(self, severities=None, area_ids=..., text=None, kind=None):
         """ audit area: severities (iterable of AUDIT_SEVERITIES), area_ids (None = all, ... = unchanged),
-        text (search); only changed parts count """
+        text (search), kind ('' = all); only changed parts count """
         changed = False
         if severities is not None:
             sev = {s for s in severities if s in AUDIT_SEVERITIES}
@@ -273,6 +276,8 @@ class StatViewModel:
                 self.ev_areas, changed = areas, True
         if text is not None and text != self.ev_text:
             self.ev_text, changed = text, True
+        if kind is not None and kind != self.ev_kind:
+            self.ev_kind, changed = kind, True
         if changed:
             self._changed('filter')
 
