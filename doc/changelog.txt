@@ -706,6 +706,9 @@ Neu:
     es nicht (Dateibereich: FS GET).
   - Für einen eingeloggten Sysop ist die Abkürzung F jetzt mehrdeutig (FS/FT); FS geht weiter mit FS.
 Fixes:
+- BBS-Forward: Die Logzeile beim Verbindungs-Timeout nennt jetzt die Ursache: keine L2-Verbindung (Connect
+  nicht beantwortet), verbunden aber keine SID (mit Zahl der empfangenen Bytes) oder hängengeblieben nach der SID
+  (mit dem Schritt, auf den PoPT wartete). Bisher stand dort nur „Dead Connection?“.
 - KISS seriell: Fällt das Gerät genau beim Öffnen weg (beim Lesen des TNC-Banners oder beim Umstellen der
   Lesezeit), gilt das jetzt als normaler Öffnungsfehler: eine Logzeile, Gerät geschlossen, beim Wiederanlauf
   der nächste Versuch nach der Wartezeit. Bisher konnte der Fehler den Port-Start bzw. den Wiederanlauf abbrechen.

@@ -68,6 +68,7 @@ class BBSConnection:
         self._logTag         = f"BBS-Conn ({self._dest_bbs_call}): "
         self._conn_to_timer  = time.time()
         self._created        = time.time()
+        self._rx_total       = 0     # bytes received in this session (timeout log line, R31)
         ################################
         self._rx_buff        = b''
         self._rx_msg_header  = {}
@@ -176,6 +177,7 @@ class BBSConnection:
     def is_closed(self) -> bool:
         return self._closed
 
+    _rx_total = 0       # class default: sessions built without __init__ (tests, older pickles)
     DEAD_GRACE = 10     # s: the link sets bbs_connection right after bbs_main returned the session
 
     def is_dead(self, now=None) -> bool:
@@ -355,6 +357,7 @@ class BBSConnection:
     def connection_rx(self, raw_data: b''):
         if raw_data:
             self._reset_conn_timeout()
+            self._rx_total += len(raw_data)
         # self._debug_rx_buff += bytes(raw_data)
         logger.debug(f"fwd-conn-RX({self._dest_bbs_call}): State:    {self._state}")
         logger.debug(f"fwd-conn-RX({self._dest_bbs_call}): raw_data: {raw_data}")
@@ -498,10 +501,28 @@ class BBSConnection:
         if not timeout_var:
             return
         if time.time() > timeout_var + self._conn_to_timer:
-            BBS_LOG.warning(f"Connection Timeout for {self._dest_bbs_call}. Dead Connection?")
-            logger.debug(f"Connection Timeout for {self._dest_bbs_call}. Dead Connection?")
+            text = f"Connection Timeout for {self._dest_bbs_call} after {timeout_var // 60} min: {self._timeout_reason()}"
+            BBS_LOG.warning(text)
+            logger.debug(text)
             self.end_conn()
             return
+
+    _WAIT_TEXT = {1: 'waiting for the prompt', 2: 'sending', 3: 'waiting for proposals or FF',
+                  4: 'receiving a mail', 5: 'waiting for FS', 11: 'sent FF, waiting for FQ'}
+
+    def _timeout_reason(self) -> str:
+        """ R31: tell 'the L2 link never came up' from 'link up, but no SID' and from a stall after the SID. """
+        l2_state = getattr(self._ax25_conn, 'l3_state_id', None)
+        if isinstance(l2_state, int) and l2_state < 5:
+            if l2_state == 2:
+                return 'no L2 link (connect not answered)'
+            return f'no L2 link (L2 state {l2_state})'
+        if self._state == 20:
+            if not self._rx_total:
+                return 'link up, but nothing received (no SID)'
+            return f'link up, no SID ({self._rx_total} bytes received, no [..$] line)'
+        wait = self._WAIT_TEXT.get(self._state, f'state {self._state}')
+        return f'after the SID, {wait} (state {self._state}, {self._rx_total} bytes received)'
 
     def _reset_conn_timeout(self):
         self._conn_to_timer = time.time()
