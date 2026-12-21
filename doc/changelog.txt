@@ -733,6 +733,9 @@ Neu:
   Benachrichtigungsziel PR-Mail. Die PN bleibt immer in der eigenen Box, wird nie weitergeleitet und nicht zur
   Heimat-BBS des Empfängers umgeleitet; die Warteschlange fasst höchstens 50 PNs.
 Fixes:
+- Log: Nach NET/ROM-Ereignissen (z. B. BBS-Forward, Converse-Login) stand oft die Warnung „Core-Tasker: task
+  '_routing_task' still queued“, obwohl nichts hing. Die Routing-Aufgabe wurde nur zweimal eingereiht und lief
+  trotzdem einmal. Der Fehlalarm ist weg; ein echter Rückstau wird weiterhin gemeldet.
 - BBS-Forward: Die Logzeile beim Verbindungs-Timeout nennt jetzt die Ursache: keine L2-Verbindung (Connect
   nicht beantwortet), verbunden aber keine SID (mit Zahl der empfangenen Bytes) oder hängengeblieben nach der SID
   (mit dem Schritt, auf den PoPT wartete). Bisher stand dort nur „Dead Connection?“.
