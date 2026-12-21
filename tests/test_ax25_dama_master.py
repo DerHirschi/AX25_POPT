@@ -557,10 +557,13 @@ class TestSixPackTxDone(unittest.TestCase):
     def port(self, **cfg):
         from ax25.ax25_ports.ax25Port_6PACK import SixPackSerial
         port = SixPackSerial.__new__(SixPackSerial)
-        port._port_cfg = dict(cfg, parm_dama_pause_every_s=0)
+        # persistence 255: channel access at once. The link draws p-persistence from random.Random();
+        # with the default 80 poll() sends only in ~32 % of the runs (flaky test, R26)
+        port._port_cfg = dict(cfg, parm_dama_pause_every_s=0, parm_kiss_Pers=255, parm_kiss_Slot=0)
         port.port_id = 0
         port.tnc_channel = 0
         port._init_sixpack()
+        self.assertEqual(port.sixpack.persist, 255)
         port._dama_init(own_calls=())
         port._dama_master_init()
         port.sixpack.start()
