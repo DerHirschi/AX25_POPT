@@ -17,6 +17,10 @@ from fnc.os_fnc import is_linux, is_macos
 _log_close_error = log_close_error      # kept name (tests, local use)
 
 
+KISS_SER_INIT_TIMEOUT = 0.4    # R29 review DEV-TNC: read timeout while the TNC answers (banner, KISS start);
+                               # each readall() waits it once at the end. Afterwards reads use RX_POLL_S
+
+
 class _KissStreamRx:
     """ Stream framing for the KISS ports (K1): a read can hold several frames or a part of one.
         Complete frames wait in a queue, _rx() hands out one per call (port loop: one frame per round). """
@@ -70,7 +74,7 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
 
                 self.device = serial.Serial(self._port_param[0],
                                             self._port_param[1],
-                                            timeout=RX_POLL_S,     # R29: was 0.4 s
+                                            timeout=KISS_SER_INIT_TIMEOUT,
                                             #write_timeout=0.3
                                             )
                 self._apply_serial_lines()
@@ -96,6 +100,10 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
                                                          f"setting KISS mode failed: {e}")
                         self._close_handle(final=False)
                         raise AX25DeviceFAIL
+                # R29: the TNC is in KISS mode, its answers are read: from now on a read blocks at most
+                # RX_POLL_S (the port loop sends right after the RX wait). Before the TNC answer a short
+                # timeout would let the KISS parameters follow the start command after 20 ms (review DEV-TNC)
+                self.device.timeout = RX_POLL_S
 
     def _serial_lines_wanted(self) -> bool:
         """ F3: the stored DTR/RTS/XON-XOFF values go to the line on macOS (as before) and on every other

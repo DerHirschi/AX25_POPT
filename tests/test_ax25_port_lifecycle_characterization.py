@@ -169,7 +169,8 @@ class TestKissSerialClose(unittest.TestCase):
         with mock.patch.object(ax25Port_KISS.serial, 'Serial', side_effect=FakeSerial) as opener:
             KISSSerial.init(port)
         opener.assert_called_once()
-        self.assertEqual(opener.call_args.kwargs.get('timeout'), RX_POLL_S)     # R29: was 0.4 s
+        self.assertEqual(opener.call_args.kwargs.get('timeout'), ax25Port_KISS.KISS_SER_INIT_TIMEOUT)
+        self.assertEqual(port.device.timeout, RX_POLL_S)      # R29: after the init (was 0.4 s for ever)
         self.assertTrue(port.device_is_running)
         self.assertEqual(port.device.written, [b'\x1b@K\r'])
 

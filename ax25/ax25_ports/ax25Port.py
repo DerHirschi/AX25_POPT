@@ -63,9 +63,20 @@ def digi_txd_ms(port_cfg: dict) -> float:
     return txd * factor
 
 
+_POLL_MASK = getattr(select, 'POLLIN', 1) | getattr(select, 'POLLPRI', 2) | getattr(select, 'POLLERR', 8) \
+             | getattr(select, 'POLLHUP', 16)
+
+
 def wait_readable(sock, timeout: float = RX_POLL_S) -> bool:
     """ R29: True when the socket has something to read (data, EOF or an error, recv tells). Waits at most
-        `timeout`; the socket's own timeout stays for connect and send. Raises on a closed socket """
+        `timeout`; the socket's own timeout stays for connect and send. Raises on a closed socket.
+        poll() where there is one (Linux, macOS): select() fails for a descriptor >= FD_SETSIZE (1024), with
+        many open sockets (Telnet, web, MCast) every read would count as a device error. Windows: select()
+        (there the limit is the number of sockets per call, not their value) """
+    if hasattr(select, 'poll'):
+        poller = select.poll()
+        poller.register(sock, _POLL_MASK)
+        return bool(poller.poll(max(0, int(timeout * 1000))))
     return bool(select.select([sock], [], [], timeout)[0])
 
 

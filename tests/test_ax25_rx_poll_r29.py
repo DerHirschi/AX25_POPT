@@ -8,6 +8,7 @@ Real drivers against the device fakes of tests/device_fakes.py (no hardware, no 
 """
 import logging
 import os
+import socket
 import threading
 import time
 import unittest
@@ -56,6 +57,54 @@ class TestConstant(unittest.TestCase):
         self.assertEqual(sixpack_mod.SIXPACK_READ_TIMEOUT, RX_POLL_S)
 
 
+class TestWaitReadable(unittest.TestCase):
+    def pair(self):
+        a, b = socket.socketpair()
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        return a, b
+
+    def test_waits_at_most_the_limit(self):
+        a, b = self.pair()
+        t0 = time.monotonic()
+        self.assertFalse(port_mod.wait_readable(a))
+        self.assertLess(time.monotonic() - t0, MAX_IDLE_READ_S)
+        b.sendall(b'x')
+        self.assertTrue(port_mod.wait_readable(a, 1.0))
+        b.close()
+        a.recv(1)
+        self.assertTrue(port_mod.wait_readable(a, 1.0))     # EOF is readable: recv() gives b'' -> device loss
+
+    def test_closed_socket_raises(self):
+        a, _b = self.pair()
+        a.close()
+        with self.assertRaises((ValueError, OSError)):
+            port_mod.wait_readable(a)
+
+    @unittest.skipUnless(hasattr(port_mod.select, 'poll'), 'poll() needed (not on Windows)')
+    def test_descriptor_above_fd_setsize(self):
+        """ select() fails for fileno >= 1024 (FD_SETSIZE): with many open sockets every read would have
+            been a device error. A real socket on descriptor 2000 """
+        try:
+            import resource
+            soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+            if soft < 2100:
+                if hard != resource.RLIM_INFINITY and hard < 2100:
+                    self.skipTest('descriptor limit too low')
+                resource.setrlimit(resource.RLIMIT_NOFILE, (2100, hard))
+                self.addCleanup(resource.setrlimit, resource.RLIMIT_NOFILE, (soft, hard))
+        except (ImportError, ValueError, OSError) as ex:
+            self.skipTest(f'descriptor limit: {ex}')
+        a, b = self.pair()
+        os.dup2(a.fileno(), 2000)
+        high = socket.socket(fileno=2000)
+        self.addCleanup(high.close)
+        self.assertEqual(high.fileno(), 2000)
+        self.assertFalse(port_mod.wait_readable(high))
+        b.sendall(b'y')
+        self.assertTrue(port_mod.wait_readable(high, 1.0))
+
+
 class _TcpCase(unittest.TestCase):
     def kiss(self):
         tnc = FakeKissTnc(40)
@@ -83,9 +132,9 @@ class TestIdleRead(_TcpCase):
 
     def test_kiss_tcp_waits_rx_poll(self):
         tnc, port = self.kiss()
-        with mock.patch.object(port_mod.select, 'select', wraps=port_mod.select.select) as sel:
+        with mock.patch.object(kiss_mod, 'wait_readable', wraps=port_mod.wait_readable) as wait:
             port._rx()
-        self.assertEqual(sel.call_args[0][3], RX_POLL_S)
+        wait.assert_called_once_with(port.device)            # default timeout RX_POLL_S
         self.assertGreaterEqual(port.device.gettimeout(), 0.1)  # send/connect timeout unchanged
 
     def test_agwpe_tcp(self):
@@ -100,18 +149,56 @@ class TestIdleRead(_TcpCase):
         with mock.patch.object(kiss_mod.time, 'sleep'):      # init waits 1 s for the TNC banner
             port = make_port(KISSSerial, port_cfg(7, 'KISSSER', (pty.path, 9600)))
         self.addCleanup(port.close_device)
-        self.assertEqual(port.device.timeout, RX_POLL_S)
+        self.assertEqual(port.device.timeout, RX_POLL_S)     # after the init
         pty.read_all(0.1)
         self.assertLess(slowest_idle_read(port), MAX_IDLE_READ_S)
         pty.hear(FRAME)
         self.assertEqual(drain_rx(port), [FRAME])
+
+    @unittest.skipUnless(HAS_PTY, 'PTY needed (Linux/macOS)')
+    def test_kiss_serial_init_waits_for_the_tnc(self):
+        """ review DEV-TNC: the TNC answers the KISS start command 50 ms late. The init still reads the answer
+            (log TNC-MSG) before it sends the KISS parameters; only then the reads get short """
+        pty = PtySerial()
+        self.addCleanup(pty.close)
+        stop = threading.Event()
+        self.addCleanup(stop.set)
+
+        def tnc():
+            got = b''
+            while not stop.is_set() and b'@K' not in got:
+                try:
+                    got += os.read(pty.master, 64)
+                except (BlockingIOError, OSError):
+                    stop.wait(0.005)
+            stop.wait(0.05)                                    # threading wait: time.sleep is patched below
+            os.write(pty.master, b'KISS-ON-R29\r')
+        threading.Thread(target=tnc, daemon=True).start()
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, logging.CRITICAL)
+        with mock.patch.object(kiss_mod.time, 'sleep'), self.assertLogs('PoPT', level=logging.INFO) as logs:
+            port = make_port(KISSSerial, port_cfg(7, 'KISSSER', (pty.path, 9600)))
+        self.addCleanup(port.close_device)
+        msgs = [r.getMessage() for r in logs.records if 'TNC-MSG' in r.getMessage()]
+        self.assertTrue(msgs and 'KISS-ON-R29' in msgs[0], msgs)
+        self.assertEqual(port.device.timeout, RX_POLL_S)
+        self.assertEqual(drain_rx(port, timeout=0.2), [])     # the answer did not reach the receive path
+        deframer = port._kiss_deframer
+        self.assertEqual((bytes(deframer._buf), bytes(deframer._text), deframer.dropped), (b'', b'', 0))
 
     def test_kernel_socket(self):
         FakeRawSocket.instances.clear()
         with mock.patch.object(kernel_mod, 'socket', kernel_socket_module()):
             port = make_port(AX25KernelDEV, port_cfg(7, 'AX25KERNEL', ('ax0', 0)))
         self.addCleanup(port.close_device)
-        self.assertEqual(FakeRawSocket.instances[-1].timeout, RX_POLL_S)
+        sock = FakeRawSocket.instances[-1]
+        self.assertEqual(sock.timeout, kernel_mod.KERNEL_SEND_TIMEOUT)     # send timeout kept (review DEV-TNC)
+        with mock.patch.object(kernel_mod, 'socket', kernel_socket_module()):
+            self.assertLess(slowest_idle_read(port), MAX_IDLE_READ_S)
+            with mock.patch.object(kernel_mod, 'wait_readable', wraps=port_mod.wait_readable) as wait:
+                sock.script.append(b'\x00' + FRAME)
+                self.assertEqual(drain_rx(port, timeout=0.5), [FRAME])
+            wait.assert_called_with(sock)
 
 
 class TestLoop(_TcpCase):
