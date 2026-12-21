@@ -279,6 +279,19 @@ class ImportLocalKeysTest(unittest.TestCase):
         self.assertEqual(new['targets']['telegram']['chat_ids'], [1])
 
 
+class OnWrittenTest(TmpDataDirMixin, unittest.TestCase):
+    def test_called_per_section_after_the_save(self):
+        # MULTICAST>CONFIG-6: a running part reloads only what is written and saved already
+        cfg = Main_CFG()
+        doc = T.loads_export(T.dumps_export(T.build_export(cfg, sections=['mcast', 'gui'])))
+        seen = []
+        save = cfg.save_MAIN_CFG_to_file
+        cfg.save_MAIN_CFG_to_file = lambda: (seen.append('saved'), save())
+        result = T.apply_import(cfg, doc, backup=False, on_written=seen.append)
+        self.assertEqual(seen, ['saved', 'mcast', 'gui'])
+        self.assertEqual(result['sections'], ['mcast', 'gui'])
+
+
 class ImportNeverSwitchedOnTest(unittest.TestCase):
     def test_mail_beacon_and_fwd_on_beacon(self):
         # B-0293 / CONFIG>BBS-1: a foreign file must not make the BBS send beacons or start forwards

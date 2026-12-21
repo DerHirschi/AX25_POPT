@@ -156,6 +156,59 @@ class ModelTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(other.get_port_CFG_fm_id(0)['parm_PortName'], 'P0')
         self.assertEqual(other.get_stat_CFGs(), {})
 
+    def test_import_reloads_the_running_mcast_server(self):
+        # MULTICAST>CONFIG-6: the server keeps its own copy and wrote it back at shutdown
+        self.cfg.set_MCast_CFG(dict(self.cfg.get_MCast_CFG(), mcast_member_timeout=77))
+        model.run_export(self.cfg, model.export_form(), 'e.json')
+        doc, _ = model.load_file('e.json')
+        other = Main_CFG()
+        other.set_MCast_CFG(dict(other.get_MCast_CFG(), mcast_member_timeout=5))
+        seen = []
+
+        class Server:
+            def reinit_mcast_cfgs(self):
+                seen.append(other.get_MCast_CFG()['mcast_member_timeout'])      # imported state already there
+
+        class Handler:
+            def get_mcast_server(self):
+                return Server()
+
+        form = model.import_form(doc)
+        form['selected'] = {name: name in ('mcast', 'gui') for name in form['selected']}
+        result, errors = model.run_import(other, doc, form, popt_handler=Handler())
+        self.assertEqual(errors, [])
+        self.assertEqual(seen, [77])                    # once, only for mcast
+        # without a handler (tests, no core) the import still works
+        result, errors = model.run_import(other, doc, form)
+        self.assertEqual((errors, result['sections']), ([], ['mcast', 'gui']))
+
+    def test_reload_running(self):
+        calls = []
+
+        class Server:
+            def reinit_mcast_cfgs(self):
+                calls.append('reinit')
+
+        class Handler:
+            def __init__(self, server):
+                self.server = server
+
+            def get_mcast_server(self):
+                return self.server
+
+        self.assertTrue(model.reload_running(Handler(Server()), 'mcast'))
+        self.assertEqual(calls, ['reinit'])
+        self.assertFalse(model.reload_running(Handler(Server()), 'gui'))        # nothing keeps a copy
+        self.assertFalse(model.reload_running(None, 'mcast'))
+        self.assertFalse(model.reload_running(Handler(None), 'mcast'))
+
+        class Broken:
+            def reinit_mcast_cfgs(self):
+                raise RuntimeError('boom')
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertFalse(model.reload_running(Handler(Broken()), 'mcast'))   # never raises
+        self.assertEqual(calls, ['reinit'])
+
     def test_import_errors(self):
         self.assertEqual(model.import_errors(None, {}), [('file', 'cfg_err_no_file', ())])
         model.run_export(self.cfg, model.export_form(), 'e.json')

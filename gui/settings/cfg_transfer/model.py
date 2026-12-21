@@ -12,6 +12,7 @@ import datetime
 
 from cfg import cfg_transfer as T
 from cfg.constant import VER
+from cfg.logger_config import logger
 
 MAX_DETAIL_LINES = 40
 CHANGE_SYMBOL = {'added': '+', 'removed': '-', 'changed': '~'}
@@ -138,15 +139,43 @@ def import_rows(cfg, doc: dict, form: dict) -> list:
     return rows
 
 
-def run_import(cfg, doc, form: dict):
-    """ -> (result or None, errors); result from cfg_transfer.apply_import (backup, sections, restart) """
+# Sections a running part keeps its own copy of: getter on the popt handler, method that reloads the
+# copy from POPT_CFG. Without it the part writes its old copy back (MCast server at shutdown and on
+# a save of the MCast tab: MULTICAST>CONFIG-6).
+RUNNING_RELOAD = {
+    'mcast': ('get_mcast_server', 'reinit_mcast_cfgs'),
+}
+
+
+def reload_running(popt_handler, name: str) -> bool:
+    """ After an import of section name: the running part reloads it. True if it did. Never raises:
+    the import is written already, a failing reload is logged. """
+    getter, method = RUNNING_RELOAD.get(name, (None, None))
+    if getter is None or popt_handler is None:
+        return False
+    try:
+        part = getattr(popt_handler, getter)()
+        if part is None:
+            return False
+        getattr(part, method)()
+        return True
+    except Exception as ex:
+        logger.error(f'Config import: {name} written, but the running part did not reload it: {ex!r} '
+                     f'- restart PoPT', exc_info=True)
+        return False
+
+
+def run_import(cfg, doc, form: dict, popt_handler=None):
+    """ -> (result or None, errors); result from cfg_transfer.apply_import (backup, sections, restart).
+    popt_handler: running parts reload what they keep a copy of (RUNNING_RELOAD). """
     errors = import_errors(doc, form)
     if errors:
         return None, errors
     names = selected_sections(form)
     modes = {name: form.get('modes', {}).get(name, T.MODE_MERGE) for name in names}
     try:
-        return T.apply_import(cfg, doc, modes=modes, sections=names), []
+        return T.apply_import(cfg, doc, modes=modes, sections=names,
+                              on_written=lambda name: reload_running(popt_handler, name)), []
     except T.TransferError as e:
         return None, [('file', 'cfg_err_invalid', (str(e),))]
     except OSError as e:

@@ -746,12 +746,15 @@ def _write_section(cfg, name, new):
             cfg.set_CFG_by_key(key, value)
 
 
-def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
+def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=None) -> dict:
     """
     Writes the chosen sections (all of the document when None) into cfg and saves.
     Stations and ports in the file are added or replaced; existing ones that are
     not in the file stay. Returns dict(backup=<dir or ''>, sections=[...], restart=bool,
     review=[...]): review = imported program instances, autostart switched off, to be checked.
+    on_written(name) is called for each written section after the save: a part of the running
+    program that keeps its own copy of the config reloads it there (MCast server, MULTICAST>CONFIG-6),
+    else it would write its old copy back. The core here knows no running objects.
     """
     modes = _check_modes(modes)
     names = list(doc['sections'].keys()) if sections is None else list(sections)
@@ -775,4 +778,7 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True) -> dict:
         if any(name == 'ports' for name, _, _ in planned):
             cfg.save_PORT_CFG_to_file()
     done = [n for n, _, _ in planned]
+    if on_written is not None:
+        for name in done:
+            on_written(name)
     return dict(backup=backup_dir, sections=done, restart=restart, review=_ext_process_review(doc, done))
