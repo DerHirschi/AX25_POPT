@@ -21,8 +21,9 @@ TOLERANCE = 4               # px: borders and rounding
 
 
 def _children(widget):
+    """ child widgets without other windows (a Toplevel is measured on its own) """
     try:
-        return widget.winfo_children()
+        return [c for c in widget.winfo_children() if not isinstance(c, (tk.Toplevel, tk.Tk))]
     except tk.TclError:
         return []
 
@@ -39,55 +40,47 @@ def _is_scroll_frame(widget) -> bool:
         and hasattr(widget, 'inner')
 
 
-def _walk(widget):
+# widgets that work at any size: they scroll or shrink themselves, a smaller size is no cut
+SHRINKS = ('Text', 'Listbox', 'Treeview', 'Canvas', 'Panedwindow', 'TPanedwindow', 'Scrollbar', 'TScrollbar',
+           'TSeparator', 'TSizegrip', 'TNotebook')
+
+
+def _walk(widget, skip=()):
     for child in _children(widget):
-        if not _mapped(child):
+        if not _mapped(child) or child in skip:
             continue
         yield child
-        yield from _walk(child)
-
-
-def _nb_excess(widget) -> tuple:
-    """ (dx, dy): the most any mapped notebook inside widget asks for beyond its size """
-    dx = dy = 0
-    for child in _walk(widget):
-        if isinstance(child, ttk.Notebook):
-            dx = max(dx, child.winfo_reqwidth() - child.winfo_width())
-            dy = max(dy, child.winfo_reqheight() - child.winfo_height())
-    return dx, dy
-
-
-def _own_excess(widget) -> tuple:
-    """ what widget asks for beyond its size, minus what notebooks inside it explain (they ask for the size of
-    their largest page; that page is reported when it is shown) """
-    nb_dx, nb_dy = _nb_excess(widget)
-    return (widget.winfo_reqwidth() - widget.winfo_width() - nb_dx,
-            widget.winfo_reqheight() - widget.winfo_height() - nb_dy)
+        yield from _walk(child, skip)
 
 
 def overflow(top) -> list:
-    """ [(where, dx, dy)] px the main frame of top is short of, in its current tab selection """
+    """ [(where, dx, dy)] px the main frame of top is short of, in its current tab selection:
+    a scroll frame with more content than view, or the window: the largest cut of a widget that cannot shrink
+    (smaller than it asks for, or reaching out of the window); content of scroll frames is left to them. """
     top.update_idletasks()
     out = []
-    dx, dy = _own_excess(top)
-    if dx > TOLERANCE or dy > TOLERANCE:
-        out.append(('window', max(0, dx), max(0, dy)))
-    for widget in _walk(top):
-        if isinstance(widget, ttk.Notebook):
-            try:
-                page = widget.nametowidget(widget.select())
-            except (tk.TclError, KeyError):
-                continue
-            dx, dy = _own_excess(page)
-        elif _is_scroll_frame(widget):
-            canvas, inner = widget._canvas, widget.inner
-            dx = inner.winfo_reqwidth() - canvas.winfo_width()
-            dy = inner.winfo_reqheight() - canvas.winfo_height()
-            page = widget
-        else:
-            continue
+    frames = [w for w in _walk(top) if _is_scroll_frame(w)]
+    for widget in frames:
+        canvas, inner = widget._canvas, widget.inner
+        dx = inner.winfo_reqwidth() - canvas.winfo_width()
+        dy = inner.winfo_reqheight() - canvas.winfo_height()
         if dx > TOLERANCE or dy > TOLERANCE:
-            out.append((str(page), max(0, dx), max(0, dy)))
+            out.append((str(widget), max(0, dx), max(0, dy)))
+    right = top.winfo_rootx() + top.winfo_width()
+    bottom = top.winfo_rooty() + top.winfo_height()
+    cut_x = cut_y = 0
+    where = ''
+    for widget in _walk(top, skip={f.inner for f in frames}):
+        if widget.winfo_class() in SHRINKS or _children(widget) and any(_mapped(c) for c in _children(widget)):
+            continue                    # containers: their children tell
+        dx = max(widget.winfo_reqwidth() - widget.winfo_width(), widget.winfo_rootx() + widget.winfo_width() - right)
+        dy = max(widget.winfo_reqheight() - widget.winfo_height(),
+                 widget.winfo_rooty() + widget.winfo_height() - bottom)
+        if max(dx, dy) > max(cut_x, cut_y):
+            where = str(widget)
+        cut_x, cut_y = max(cut_x, dx), max(cut_y, dy)
+    if cut_x > TOLERANCE or cut_y > TOLERANCE:
+        out.insert(0, (f'window({where})', max(0, cut_x), max(0, cut_y)))
     return out
 
 
@@ -110,50 +103,34 @@ def _tab_text(notebook, tab) -> str:
 
 
 def each_tab(top, scope=None, path=()):
-    """ yields the tab path (tuple of tab texts) for every combination of selected tabs; selects them """
+    """ yields the tab path (tuple of tab texts) for every tab, nested ones under their tab; notebooks side by
+    side one after the other (not every combination); selects them and restores the selection """
     scope = top if scope is None else scope
     books = list(_notebooks(scope))
     if not books:
         yield path
         return
-    book = books[0]                     # the others in the same scope are handled after this one
-    rest = books[1:]
-    try:
-        tabs = list(book.tabs())
-        current = book.select()
-    except tk.TclError:
-        yield path
-        return
-    for tab in tabs:
+    for book in books:
         try:
-            if str(book.tab(tab, 'state')) == 'disabled':
-                continue
-            book.select(tab)
+            tabs = list(book.tabs())
+            current = book.select()
         except tk.TclError:
             continue
-        top.update_idletasks()
-        sub = path + (_tab_text(book, tab),)
-        page = book.nametowidget(tab)
-        for inner_path in each_tab(top, page, sub):
-            if rest:
-                for side_path in _each_of(top, rest, inner_path):
-                    yield side_path
-            else:
-                yield inner_path
-    try:
-        if current:
-            book.select(current)
-    except tk.TclError:
-        pass                            # the tab went away meanwhile
-
-
-def _each_of(top, books, path):
-    """ sibling notebooks in one scope (rare): every tab of each, one after the other """
-    for book in books:
-        for tab in book.tabs():
-            book.select(tab)
+        for tab in tabs:
+            try:
+                if str(book.tab(tab, 'state')) == 'disabled':
+                    continue
+                book.select(tab)
+            except tk.TclError:
+                continue
             top.update_idletasks()
-            yield path + (_tab_text(book, tab),)
+            yield from each_tab(top, book.nametowidget(tab), path + (_tab_text(book, tab),))
+        try:
+            if current:
+                book.select(current)
+                top.update_idletasks()
+        except tk.TclError:
+            pass                        # the tab went away meanwhile
 
 
 def fit_report(top, sizes=SIZES) -> list:

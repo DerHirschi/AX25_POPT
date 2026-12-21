@@ -305,9 +305,13 @@ class TestCliSession(unittest.TestCase):
             @classmethod
             def now(cls, tz=None):
                 return NOON
-        p = patch('cli.station_texts.datetime', _Noon)
-        p.start()
-        self.addCleanup(p.stop)
+        # patch the module object the TEXT command really uses (a reloaded cli.station_texts in
+        # sys.modules would not be the one cli_cmd_text holds; PLAN-HEADLESS>CLI-1)
+        from cli.cli_commands import cli_cmd_text
+        for mod in {id(m): m for m in (st, cli_cmd_text.station_texts)}.values():
+            p = patch.object(mod, 'datetime', _Noon)
+            p.start()
+            self.addCleanup(p.stop)
         c, sent = self._session(CFG, port_id=2, sysop=True)
         self.assertIn('TEXT', c.get_allowed_cmds())
         out = self._text(c, sent)

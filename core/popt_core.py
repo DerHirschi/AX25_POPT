@@ -75,7 +75,7 @@ CORE_PART_SLOTS = (
     '_db', '_statistics', '_gui', '_bbs', '_aprs_ais', '_gpio', '_shutdown', '_db_nightjob', '_userDB', '_mh',
     '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
     '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
-    '_core_tasker', '_qso_store',
+    '_core_tasker', '_qso_store', '_net_inventory',
 )
 
 
@@ -192,6 +192,8 @@ class PoPTCore(object):
         self.port_manager.set_dualPort_fm_cfg()
         # Routing (NET/ROM, INP) worker thread
         self._routing_engine.start()
+        # Net inventory (PRIO 63 B2, DEV-UserDB): needs the running engine; off by default (None)
+        self._net_inventory = self._start_net_inventory()
 
         #######################################################
         # BBS
@@ -414,6 +416,19 @@ class PoPTCore(object):
 
     #######################################################################
     # APRS
+    def _start_net_inventory(self):
+        """ Net inventory of DEV-UserDB (core/net_inventory): None when switched off, without DB or when the
+        module is not there; registers its own shutdown step. Never stops the core start """
+        try:
+            from core.net_inventory.runtime import start_net_inventory
+        except ImportError:
+            return None
+        try:
+            return start_net_inventory(self, self._shutdown)
+        except Exception as ex:
+            logger.error(f"PH: net inventory start failed: {ex!r}", exc_info=True)
+            return None
+
     def init_aprs_ais(self, aprs_obj=None):
         """ TODO self.sysmsg_to_gui( bla + StringTab ) """
         logger.info("PH: APRS-AIS Init")

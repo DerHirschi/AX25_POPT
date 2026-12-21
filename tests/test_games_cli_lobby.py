@@ -155,38 +155,62 @@ class TestOnlineNotice(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
+    @staticmethod
+    def _real_conn(c):
+        """ like a real incoming connection: it holds this CLI (cli._notice_target_ok, DEV-CLI) """
+        c._connection.cli = c
+        c._connection.is_incoming_conn = True
+        c._connection.LINK_Connection = None      # not linked through to another station
+        return c
+
     def test_notice_through_offer_notice(self):
+        """ the real cli.offer_notice of r38: command state -> sent at once """
         b, sb = make_cli('MD2XYZ')
-        got = []
-        b.offer_notice = lambda t: got.append(t) or True
+        self._real_conn(b)
         b._user_db = FakeUserDB()
         b._user_db.levels['MD2XYZ'] = 'online'
         self.gm.lobby._cli_hooks = False
         cli_cmd_game._install_lobby_hooks(self.gm, b)
         a, sa = make_cli('MD1ABC')
+        sb.clear()
         a.cli_exec(b'GAME INV MD2XYZ C4\r')
         self.assertEqual(a.state_index, TABLE)
-        self.assertEqual(len(got), 1)
-        self.assertIn('GAME ACC 1', got[0])
-        self.assertNotIn('\r', got[0])
+        got = text(sb)
+        self.assertIn('Einladung von MD1ABC', got)
+        self.assertIn('GAME ACC 1', got)
         b.cli_exec(b'GAME ACC 1\r')
         self.assertEqual(b.state_index, TABLE)
         self.assertEqual(self.gm.tables[1].state, 'run')
 
-    def test_without_offer_notice_nothing_is_sent(self):
+    def test_cli_replaced_on_its_connection_gets_nothing(self):
+        """ _notice_target_ok false (the connection holds another CLI): no notice, no table """
         b, sb = make_cli('MD2XYZ')
+        self._real_conn(b)
+        b._connection.cli = object()
         b._user_db = FakeUserDB()
         b._user_db.levels['MD2XYZ'] = 'online'
         self.gm.lobby._cli_hooks = False
         cli_cmd_game._install_lobby_hooks(self.gm, b)
-        if hasattr(b, 'offer_notice'):
-            self.skipTest('cli.offer_notice exists now')
         a, sa = make_cli('MD1ABC')
         sb.clear()
         a.cli_exec(b'GAME INV MD2XYZ C4\r')
         self.assertEqual(a.state_index, 1)
         self.assertIn('nimmt keine', text(sa))
         self.assertEqual(text(sb), '')
+        self.assertEqual(self.gm.tables, {})
+
+    def test_outgoing_connection_gets_nothing(self):
+        b, sb = make_cli('MD2XYZ')
+        self._real_conn(b)
+        b._connection.is_incoming_conn = False
+        b._user_db = FakeUserDB()
+        b._user_db.levels['MD2XYZ'] = 'online'
+        self.gm.lobby._cli_hooks = False
+        cli_cmd_game._install_lobby_hooks(self.gm, b)
+        a, sa = make_cli('MD1ABC')
+        a.cli_exec(b'GAME INV MD2XYZ C4\r')
+        self.assertEqual(a.state_index, 1)
+        self.assertEqual(self.gm.tables, {})
 
     def test_userdb_without_field_is_off(self):
         b, sb = make_cli('MD2XYZ')

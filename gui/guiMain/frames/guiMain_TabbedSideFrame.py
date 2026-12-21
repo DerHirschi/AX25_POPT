@@ -11,7 +11,7 @@ from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, g
 from gui.guiMain import conn_icons
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.gui_classes.table_models import traces_change_key, side_mh_key
 from gui.schema.frame import SystemSchemaFrame
 from gui.guiMain.mon_filter_model import describe
@@ -345,7 +345,8 @@ class SideTabbedFrame:
         # RM2: right-click menu without selecting (selecting a row opens the connect dialog)
         self._mh_menu = RowMenu(self._tree, (
             ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_route', 'mh_route'),
-            ('copy_rows', 'rm_copy_rows'), ('sep',), self._rm_userdb('mh_call')), self._getTabStr)
+            ('copy_rows', 'rm_copy_rows'), ('sep',), self._rm_userdb('mh_call'),
+            station_monitor_entry(self._root_class, 'mh_call')), self._getTabStr)
 
         btn_frame = ttk.Frame(tab2_mh)
         btn_frame.pack(pady=5)
@@ -633,7 +634,7 @@ class SideTabbedFrame:
         self._trace_tree.bind('<<TreeviewSelect>>', self._trace_entry_selected)
         self._trace_menu = RowMenu(self._trace_tree, (
             ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_path', 'path'), ('copy_rows', 'rm_copy_rows'),
-            ('sep',), self._rm_userdb('call')), self._getTabStr)
+            ('sep',), self._rm_userdb('call'), station_monitor_entry(self._root_class, 'call')), self._getTabStr)
 
         btn_frame_tr = ttk.Frame(tab7_tracer)
         btn_frame_tr.grid(row=1, column=0, columnspan=2)
@@ -714,7 +715,7 @@ class SideTabbedFrame:
         self._connects_menu = RowMenu(self._connects_tree, (
             ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'), ('copy_rows', 'rm_copy_rows'),
             ('sep',), ('action', 'rm_goto_channel', self._rm_goto_channel, 'channel'),
-            self._rm_userdb('call')), self._getTabStr)
+            self._rm_userdb('call'), station_monitor_entry(self._root_class, 'call')), self._getTabStr)
         self._connects_tree.pack(fill='both', expand=True)
         ######################################
         # Connect History Tab
@@ -756,7 +757,7 @@ class SideTabbedFrame:
         self._conn_his_rows = BoundedTree(self._conn_his_tab, SIDE_MAX_ROWS)
         self._conn_his_menu = RowMenu(self._conn_his_tab, (
             ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'), ('copy_rows', 'rm_copy_rows'),
-            ('sep',), self._rm_userdb('call')), self._getTabStr)
+            ('sep',), self._rm_userdb('call'), station_monitor_entry(self._root_class, 'call')), self._getTabStr)
         ######################################
         # Btn Frame
         btn_frame3 = ttk.Frame(main_f)

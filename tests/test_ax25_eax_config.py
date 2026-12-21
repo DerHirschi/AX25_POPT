@@ -20,7 +20,7 @@ class TestEaxConfig(unittest.TestCase):
     def test_defaults(self):
         cfg = normalize_eax_cfg({})
         self.assertEqual(cfg, dict(parm_eax_mode='accept', parm_eax_maxframe=32, parm_eax_fallback_tries=2,
-                                   parm_eax_burst_max_s=10.0, parm_eax_dm_fallback=True, parm_eax_xid=True))
+                                   parm_eax_burst_max_s=10.0, parm_eax_dm_fallback=True, parm_eax_xid=False))
         self.assertEqual(normalize_eax_cfg(None), cfg)
         self.assertEqual(normalize_eax_cfg('x'), cfg)
 

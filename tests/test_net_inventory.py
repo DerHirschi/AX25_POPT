@@ -54,6 +54,7 @@ class FakeHandler:
 
 
 def make(cfg=None, store=None, clock=None):
+    cfg = dict(dict(enabled=True), **(cfg or {}))       # factory default is off (B2)
     inv = NetInventory(store or MemoryStore(), cfg=cfg, clock=clock or Clock(), sleep=mock.Mock(),
                        ports=lambda: {1: 'KISS-1', 2: 'AXIP'})
     eng = FakeEngine()
@@ -258,6 +259,16 @@ class InventoryTest(unittest.TestCase):
         inv, eng = make(cfg=dict(enabled=False))
         inv.tick()
         self.assertEqual(eng.taken, 0)
+        self.assertFalse(cat.DEFAULTS['enabled'])                 # factory: off
+
+    def test_own_base_calls_cover_every_ssid(self):
+        inv = NetInventory(MemoryStore(), cfg=dict(enabled=True), clock=Clock(), sleep=mock.Mock(),
+                           own_bases=lambda: ['MD3OWN'])
+        inv.sight('NR', nr_sight('MD3OWN-9'))
+        inv.sight('NR', nr_sight('MD3OWNX'[:6] + '-1'))         # MD3OWN-1: own as well
+        inv.sight('NR', nr_sight('MD4ABC'))
+        inv.tick()
+        self.assertEqual(sorted(inv.store.station), ['MD4ABC'])
 
     def test_transactions_bounded_with_pause(self):
         inv, eng = make(cfg=dict(tx_max_items=2, tx_pause_ms=50))

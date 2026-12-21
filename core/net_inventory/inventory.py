@@ -25,14 +25,16 @@ _LINK_ORDER = ('net_link', 'net_link_day')
 
 
 class NetInventory:
-    def __init__(self, store, cfg: dict = None, clock=time.time, sleep=time.sleep, ports=None, own_calls=None):
+    def __init__(self, store, cfg: dict = None, clock=time.time, sleep=time.sleep, ports=None, own_calls=None,
+                 own_bases=None):
         """ store: store interface; cfg: overrides of catalog.DEFAULTS; ports: () -> {port_id: name} or None;
-            own_calls: () -> iterable of own calls (config: ports, stations), merged with the suppliers' own. """
+            own_calls: () -> iterable of own calls (exact, with SSID), merged with the suppliers' own;
+            own_bases: () -> iterable of own base calls (config stations: every SSID is own, like MH). """
         self.cfg = dict(cat.DEFAULTS)
         self.cfg.update(cfg or {})
         self.store = store
         self._clock, self._sleep = clock, sleep
-        self._ports_fn, self._own_fn = ports, own_calls
+        self._ports_fn, self._own_fn, self._own_bases_fn = ports, own_calls, own_bases
         self._sources = {}              # src -> take_fn
         self._own_sources = {}          # src -> own_calls_fn
         self.buffer = InventoryBuffer(self.cfg['buffer_max'])
@@ -69,15 +71,22 @@ class NetInventory:
         switch = cat.SRC_SWITCH.get(src)
         return switch is None or bool(self.cfg.get(switch, True))
 
-    def _own_calls(self) -> frozenset:
-        calls = set()
-        fns = list(self._own_sources.values()) + ([self._own_fn] if self._own_fn else [])
-        for fn in fns:
+    def _own_calls(self) -> tuple:
+        """ (exact own calls, own base calls) """
+        calls, bases = set(), set()
+        fns = [(f, calls) for f in self._own_sources.values()]
+        fns += [(self._own_fn, calls)] if self._own_fn else []
+        fns += [(self._own_bases_fn, bases)] if self._own_bases_fn else []
+        for fn, target in fns:
             try:
-                calls.update(c for c in (normalize_call(x) for x in (fn() or ())) if c)
+                target.update(c for c in (normalize_call(x) for x in (fn() or ())) if c)
             except Exception as ex:
                 self._warn('own_calls', 'core', f"own calls not readable: {ex!r}")
-        return frozenset(calls)
+        return frozenset(calls), frozenset(c.split('-', 1)[0] for c in bases)
+
+    @staticmethod
+    def _is_own(call, own) -> bool:
+        return call in own[0] or call.split('-', 1)[0] in own[1]
 
     def _ports(self):
         if self._ports_fn is None:
@@ -93,7 +102,7 @@ class NetInventory:
             return
         res = check_batch(batch, self._clock(), ports, self.cfg['batch_max_items'], default_src=src)
         own = self._own_calls() if own is None else own
-        sights = [s for s in res.sights if s['call'] not in own]
+        sights = [s for s in res.sights if not self._is_own(s['call'], own)]
         if len(sights) != len(res.sights):
             self.counts['own'] += len(res.sights) - len(sights)
         self.counts['accepted'] += len(sights) + len(res.links)

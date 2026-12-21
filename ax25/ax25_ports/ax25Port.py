@@ -70,6 +70,12 @@ RECONNECT_BACKOFF_S = (1, 2, 5, 10, 30)   # X3b: wait before restart attempt 1, 
 RECONNECT_TICK_S    = 0.5                 # X3b: in the backoff, D6 jobs and the watchdog at least this often
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
 GROUP_MON_SLACK    = 500    # trimmed in steps (no copy of the whole list per frame, B10)
+# PRIO 76 U0 (channel quiet): ports without a shared radio channel are always quiet
+QUIET_FREE_PORT_TYPES = ('AXIP', 'TELNET', 'INTERN')
+# never quiet (AX25>PRP-1): these ports do not see the radio channel they stand for (TNC2-EMU bridge carries no
+# AX.25 frames of its own, mesh ports are not AX.25 radio) - the timestamp would say "quiet" on a busy channel
+NEVER_QUIET_PORT_TYPES = ('TNC2-EMU', 'MESHTASTIC', 'MESHCORE')
+QUIET_OWN_CALLS_S     = 10.0   # own station calls re-read at most this often (port thread, per frame)
 
 # TNN link state names (TNN l2.h L2S*, names as in the TNN link list l7ccp.c); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
 _TNN_STATE_NAMES = {
@@ -148,6 +154,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self.tnc_channel     = self._port_cfg.get('parm_kiss_channel', 0)
         # =============================================================
         self._TXD = time.monotonic()      # internal TXD on the monotonic clock: a wall clock step can not mute the port
+        # PRIO 76 U0: last frame heard on the channel that is not one of ours (monotonic). Starts at "now":
+        # before the port ran nothing is known, so the channel counts as busy until the quiet time passed
+        self._heard_foreign   = time.monotonic()
+        self._quiet_own_calls = (0.0, frozenset())     # (read at, own station calls)
         # CONFIG ENDE
         #############
         """ KISS / AGWPE - TNC Protocol """
@@ -344,6 +354,44 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 port._set_TXD()
                 port._set_digi_TXD()
 
+    # ---- PRIO 76 U0: channel quiet (PRP over UI sends only after this much silence, bursts)
+    def _own_calls_for_quiet(self) -> frozenset:
+        read_at, calls = getattr(self, '_quiet_own_calls', (0.0, frozenset()))
+        now = time.monotonic()
+        if now - read_at >= QUIET_OWN_CALLS_S:
+            from ax25.ax25_ports.telnet.own_calls import own_station_calls
+            calls = frozenset(own_station_calls())
+            self._quiet_own_calls = (now, calls)
+        return calls
+
+    def _note_heard(self, ax25frame):
+        """ A frame (None: undecodable) was heard on this port. Our own frames heard back (echo, digi copy of
+        our frame) do not count. Any error counts as foreign: the channel is then busy (the safe side). """
+        try:
+            if ax25frame is not None:
+                call = str(ax25frame.from_call.call_str or '').upper()
+                if call and call in self._own_calls_for_quiet():
+                    return
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('port_quiet', getattr(self, 'port_id', None)),
+                          f"Port {getattr(self, 'port_id', '?')}: channel quiet: own calls not readable "
+                          f"({type(ex).__name__}), frame counts as foreign")
+        self._heard_foreign = time.monotonic()
+
+    def quiet_for(self) -> float:
+        """ Seconds since a foreign frame was heard on this channel (a port group is one channel: the latest of
+        all members). Ports without a shared radio channel (AXIP, Telnet, intern) are always quiet: inf; ports that
+        do not see their channel (TNC2-EMU, mesh) never: 0.0. """
+        if self.port_typ in QUIET_FREE_PORT_TYPES:
+            return float('inf')
+        if self.port_typ in NEVER_QUIET_PORT_TYPES:
+            return 0.0
+        heard = getattr(self, '_heard_foreign', time.monotonic())
+        if getattr(self, 'port_group', None) is not None:
+            for port in list(getattr(self, 'portGroup_ports', {}).values()):
+                heard = max(heard, getattr(port, '_heard_foreign', heard))
+        return max(0.0, time.monotonic() - heard)
+
     def _set_rx_digi_TXD(self):
         """ After a frame that waits for our answer (_rx_wants_answer): only the digi waits, on all members """
         self._set_digi_TXD()
@@ -491,6 +539,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def _rx_UI_handler(self, ax25_frame):
         # print(f"Port RX UI Handler - aprs_ais: {self.aprs_stat.aprs_ais}")
         ax25_frame_conf = ax25_frame.get_frame_conf()
+        # PRIO 76: PRP datagram over UI (off from the factory: returns at once, no hub is created)
+        from prp.prp_ui.service import ui_rx
+        if ui_rx(self._popt_handler, self.port_id, ax25_frame_conf):
+            return False
         if int(ax25_frame.pid_byte.hex) in (0xCC, 0xCD):   # IP / ARP (TNN l3misc.c L2CIP / L2CARP)
             get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
             engine = get_engine() if get_engine else None
@@ -1163,6 +1215,49 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 logger.debug(self._logTag + f"digi_rows: {e}")
         return rows
 
+    def buffer_stats(self) -> dict:
+        """
+        Read only (DEV-Logs PRIO 65 hourly port dump, TESTBBS>AX25-14 U3): lengths of the port's buffers, summed
+        over its connections. Tk-free, no lock is waited for (len() of the lists as they are), never raises,
+        any thread; no calls or addresses.
+          connections  AX.25 connections of the port
+          tx_raw_bytes data not yet packed into frames   tx_l3_frames  packed, waiting for the window
+          tx_2send     frames for the next send cycle      unack / unack_max  I frames without ack (sum / most
+                                                            on one connection)
+          digi_buf     frames in the digi buffer           digi_links  digi connections (caller + onward)
+          unproto_buf  UI frames waiting to be sent
+        """
+        stats = dict(port_id=getattr(self, 'port_id', None), connections=0, tx_raw_bytes=0, tx_l3_frames=0,
+                     tx_2send=0, unack=0, unack_max=0, digi_buf=0, digi_links=0, unproto_buf=0)
+
+        def _len(obj):
+            try:
+                return len(getattr(obj, '_buffer', obj) or ())
+            except TypeError:
+                return 0
+        try:
+            conns = []
+            for _try in range(3):               # the dict may change under us (other thread): read again
+                try:
+                    conns = list(getattr(self, 'connections', {}).values())
+                    break
+                except RuntimeError:
+                    continue
+            stats['connections'] = len(conns)
+            for conn in conns:
+                unack = _len(getattr(conn, 'tx_buf_unACK', None))
+                stats['unack'] += unack
+                stats['unack_max'] = max(stats['unack_max'], unack)
+                stats['tx_raw_bytes'] += _len(getattr(conn, 'tx_buf_rawData', None))
+                stats['tx_l3_frames'] += _len(getattr(conn, '_tx_buf_l3', None))
+                stats['tx_2send'] += _len(getattr(conn, 'tx_buf_2send', None))
+            stats['digi_buf'] = _len(getattr(self, '_digi_buf', None))
+            stats['digi_links'] = _len(getattr(self, '_digi_connections', None))
+            stats['unproto_buf'] = _len(getattr(self, '_unProto_buf', None))
+        except Exception as e:
+            logger.debug(f"{getattr(self, '_logTag', '')}buffer_stats: {e!r}")
+        return stats
+
     def digi_snapshot(self) -> dict:
         """
         Read only (DEV-GUI system schema, GUI>AX25-1): Tk-free, cheap, never raises, any thread.
@@ -1300,6 +1395,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             ax25frame.decode_ax25frame(buf.raw_data)
         except AX25DecodingERROR as ex:
             self._set_rx_TXD()
+            self._note_heard(None)          # garbage on the channel: it is busy
             # received garbage is not our error: one throttled WARNING per port, full frame at DEBUG
             raw = buf.raw_data or b''
             log_throttled(logger, logging.WARNING, ('ax25_decode', self.port_id),
@@ -1313,7 +1409,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             self._set_rx_digi_TXD()
         else:
             self._set_rx_TXD()
+        self._note_heard(ax25frame)
         ax25frame.axip_add          = buf.axip_add
+        self._axip_rx_seen(ax25frame)
         ax25frame_conf              = ax25frame.get_frame_conf()
         ax25frame_conf['port_id']   = int(self.port_id)
         # self._update_routingTab(ax25frame_conf)
@@ -1332,6 +1430,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if own_calls.on:
                 own_calls.rx(ax25frame, self.port_id, self.port_typ)
             self._rx_echo(ax25_frame=ax25frame)
+
+    def _axip_rx_seen(self, ax25frame):
+        """ PRIO 44: AXIP port notes sender call and UDP source address (axip_watch); other ports: nothing """
+        return
 
     def _rx_dualPort_handler(self, ax25_frame, frame_conf=None):
         """ Port group member received a frame: copy/echo filter of the group (N members), then the

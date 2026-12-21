@@ -88,51 +88,7 @@ class TestF2AutoMail(unittest.TestCase):
         self.assertEqual(win._autoMail_tasks[2]['msg_conf']['sender'], 'MD2AAA')
 
 
-class TestF7F8General(unittest.TestCase):
-    def _win(self, user, bbs_obj=None):
-        from gui.bbs_gui.bbs_settings import guiBBS_General_Settings as gs
-        win = gs.BBSGeneralSettings.__new__(gs.BBSGeneralSettings)
-        win._getTabStr = lambda key: key
-        win._bbs_obj = bbs_obj
-        win._pms_cfg = {'user': 'MD1BBS', 'regio': '', 'local_dist': []}
-        win._own_call_var = Var(user)
-        win._own_regio_var = Var('#tst.deu.eu')
-        win._sysop_call_var = Var('MD2XYZ')
-        win._singleConn_var = Var(True)
-        win._autoConn_var = Var(True)
-        win._bin_mode_var = Var(True)
-        win._bbs_mode_var = Var(False)
-        win._pnAutoPath_var = Var('2')
-        win._localDistr_var = Var('LOCAL HOME')
-        win._localTheme_var = Var('')
-        win._blockBBS_var = Var('')
-        win._blockCALL_var = Var('MD9SPM')
-        win._bid_var = Var()
-        win._bid_ent_var = Var()
-        return win
-
-    def test_invalid_call_keeps_the_other_fields(self):
-        win = self._win('MD1BBS-99')
-        self.assertFalse(win.save_config())
-        self.assertIn('MD1BBS-99', win.save_note)                 # said, not silent
-        self.assertEqual(win._pms_cfg['user'], 'MD1BBS')          # old call kept
-        self.assertEqual(win._pms_cfg['regio'], '#TST.DEU.EU')    # the rest is saved
-        self.assertEqual(win._pms_cfg['local_dist'], ['LOCAL', 'HOME'])
-        self.assertEqual(win._pms_cfg['block_call'], ['MD9SPM'])
-        self.assertEqual(win._pms_cfg['pn_auto_path'], 2)
-
-    def test_valid_call(self):
-        win = self._win('md4bbs')
-        self.assertTrue(win.save_config())
-        self.assertEqual(win.save_note, '')
-        self.assertEqual(win._pms_cfg['user'], 'MD4BBS')
-
-    def test_no_bbs_running(self):
-        win = self._win('MD1BBS', bbs_obj=None)
-        win._get_BID()                                            # no AttributeError
-        self.assertEqual(win._bid_var.get(), 'MID: -')
-        win._bid_ent_var.set('12')
-        win._set_MID()
+# F7/F8 (tab General): since BS2 the tab is a view of general_model, see tests/test_bbs_settings_bs2.py
 
 
 class TestF9RejectDelete(unittest.TestCase):
@@ -245,8 +201,12 @@ class TestF4SaveOrder(unittest.TestCase):
         win._win_tab = {'routing_settings': lambda *_a: Routing()}
         win._tabControl = SimpleNamespace(index=lambda *_a: 0, insert=lambda *_a, **_k: None,
                                           select=lambda *_a: None)
-        with mock.patch.object(sm, 'POPT_CFG') as cfg:
-            cfg.get_BBS_cfg.return_value = {}
+        win._msg_label = SimpleNamespace(configure=lambda **_k: None)
+        win._lang = 1
+        win._current_tab = lambda: ''
+        win.title = lambda *_a: 'BBS'
+        with mock.patch.object(sm, 'POPT_CFG'), \
+                mock.patch.object(sm.bss, 'save', return_value=(True, [], '')):     # BS2: one apply
             win._save_cfg()
         self.assertEqual(events, ['fwd saved', 'routing saved', 'routing rebuilt'])
         self.assertIn('MD3BBS', win._pms_cfg['fwd_bbs_cfg'])
