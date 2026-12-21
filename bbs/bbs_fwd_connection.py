@@ -1411,6 +1411,14 @@ class BBSConnection:
 
         self._rx_msg_header[bid]['msg']           = msg.replace(eol, LF)
         self._rx_msg_header[bid]['header']        = header.replace(eol, LF)
+        # F-R1: W0RLI/MBL (SP/SB) carries no size, the proposal header has '0'. The DB refuses a mail
+        # without size, after 'OK' was sent: the mail would be lost. Take the received text then.
+        try:
+            size_ok = int(self._rx_msg_header[bid].get('message_size', 0) or 0) > 0
+        except (TypeError, ValueError):
+            size_ok = False
+        if not size_ok:
+            self._rx_msg_header[bid]['message_size'] = max(1, len(self._rx_msg_header[bid]['msg']))
         # B2/C1: raw text and text offset, stored once the DB has the columns (B1)
         self._rx_msg_header[bid]['raw']           = raw_msg
         self._rx_msg_header[bid]['body_offset']   = parts['body_offset']

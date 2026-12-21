@@ -19,6 +19,16 @@ from core.notify import hub as hub_mod  # noqa: E402
 from core.notify.hub import NotifyHub, PortWatch, MAX_TRIES, RETRY_BASE_S  # noqa: E402
 from core.notify.targets import NotifyTarget, make_target, LogTarget  # noqa: E402
 import core.notify as notify  # noqa: E402
+from cfg import log_helpers  # noqa: E402
+from cfg.log_helpers import mask_host  # noqa: E402
+
+
+def setUpModule():
+    log_helpers.set_host_key(b'notify-test-key-' * 2)     # never the key file of an installation
+
+
+def tearDownModule():
+    log_helpers.set_host_key(None)
 
 
 class Clock:
@@ -31,6 +41,7 @@ class Clock:
 
 class FakeTarget(NotifyTarget):
     min_gap_s = 0.0
+    local = False               # like Telegram: leaves the station
 
     def __init__(self, name, cfg, sink, ok=True):
         super().__init__(name, cfg)
@@ -279,6 +290,46 @@ class TestHub(_HubCase):
         hub.on_security_action({'action': 'unban', 'source': 'auto', 'key': '203.0.113.7'})
         hub.process()
         self.assertEqual(self.texts(), ['Security: IP banned (login_fail, telnet)'])
+
+    def test_external_target_gets_masked_ip(self):
+        """ Review R25 SOLL-1: with details on, external targets never get the plain IP """
+        hub = self.make(_cfg(details=True))
+        hub.on_security_action({'action': 'ban', 'source': 'auto', 'key': '203.0.113.7', 'rule': 'login_fail',
+                                'service': 'telnet', 'reason': '5x login_fail in 300 s'})
+        hub.on_security_alert({'ip': '2001:db8::7', 'rule': 'conn_flood', 'service': 'web',
+                               'reason': 'from 198.51.100.9:10093'})
+        hub.process()
+        out = '\n'.join(self.texts())
+        self.assertNotIn('203.0.113.7', out)
+        self.assertNotIn('2001:db8::7', out)
+        self.assertNotIn('198.51.100.9', out)                   # IP inside the reason: masked as well
+        self.assertIn(mask_host('203.0.113.7') + ': 5x login_fail in 300 s', out)
+        self.assertIn(mask_host('2001:db8::7'), out)
+        self.assertIn(mask_host('198.51.100.9') + ':10093', out)
+
+    def test_any_detail_is_masked_for_external(self):
+        hub = self.make(_cfg(details=True))
+        hub.publish('sysop_bell', 'Sysop bell', detail='MD2ABC via 192.0.2.10 at 02:04:05', key='1')
+        hub.process()
+        self.assertEqual(self.texts(), [f"Sysop bell\nMD2ABC via {mask_host('192.0.2.10')} at 02:04:05"])
+
+    def test_local_log_target_keeps_detail(self):
+        cfg = _cfg(details=True)
+        cfg['targets'] = {'log': {'enabled': True}}
+        hub = NotifyHub(lambda: cfg, lang=lambda: 'EN', station_call=lambda: 'MD1ABC', clock=Clock())
+        hub._cfg = hub.cfg()
+        hub.on_security_action({'action': 'ban', 'source': 'auto', 'key': '203.0.113.7', 'rule': 'login_fail',
+                                'service': 'telnet', 'reason': 'x'})
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            hub.process()
+        self.assertIn('203.0.113.7: x', '\n'.join(logs.output))
+        self.assertTrue(LogTarget.local)
+        self.assertFalse(NotifyTarget.local)
+
+    def test_mask_ips(self):
+        self.assertEqual(hub_mod.mask_ips('at 02:04:05, v2.127.41, MD1ABC-7'), 'at 02:04:05, v2.127.41, MD1ABC-7')
+        self.assertEqual(hub_mod.mask_ips('fe80::1%eth0 ok'), mask_host('fe80::1%eth0') + ' ok')
+        self.assertEqual(hub_mod.mask_ips(''), '')
 
     def test_target_change_and_disable(self):
         hub = self.make()
