@@ -1,10 +1,12 @@
 """
 Schema of the digipeater settings per station (digi_cfg.<call>.*, cfg/default_config.getNew_digi_cfg,
 read by ax25/ax25_ports/ax25Port.py and ax25/ax25_l3/ax25Digi.py), DEV-AX25. So far only the keys of
-PRIO 38 D3/D4/S10 (R24); the older keys follow with DEV-AX25 (SC2).
+PRIO 38 D3/D4/S10 (R24) and R25A; the older keys follow with DEV-AX25 (SC2). Only keys getNew_digi_cfg
+has get an entry, so the file fits branches with and without the newest keys (like cfg/schema/ft.py).
 Not remote: every value changes what the digipeater sends on air. Read per frame or link, no restart.
 Missing or bad values fall back to the defaults in the digi code (old configs, imports).
 """
+from cfg.default_config import getNew_digi_cfg
 from cfg.schema import P
 
 # = ax25/ax25_ports/ax25Port.DIGI_MAX_VIAS (not imported, the schema stays light;
@@ -18,8 +20,9 @@ GROUPS = {
 
 _OWNER = 'DEV-AX25'
 _DIGI = 'digi_cfg.*.'
+_KEYS = frozenset(getNew_digi_cfg())
 
-ENTRIES = [
+_ALL = [
     P(_DIGI + 'max_vias', 'digi', ('Höchstens Digis im Weg', 'At most digis in the path'),
       ('Frames mit mehr Digipeatern im Adressfeld werden nicht weitergegeben.',
        'Frames with more digipeaters in the address field are not repeated.'),
@@ -32,4 +35,11 @@ ENTRIES = [
       ('Verwalteter Digi: Der Rufende bekommt ein DM, wenn der Aufbau zur Gegenstation scheitert.',
        'Managed digi: the caller gets a DM when the link to the other station cannot be set up.'),
       'bool', owner=_OWNER),
+    P(_DIGI + 'ui_mh_rx_port', 'digi', ('UI auf dem Empfangsport', 'UI on the receiving port'),
+      ('Sendeport-Regel „MH“: UI-Frames (kein Ziel zum Nachschlagen) gehen auf dem Port raus, auf dem sie '
+       'empfangen wurden. Aus: sie werden nicht weitergegeben.',
+       'TX port rule "MH": UI frames (no target to look up) go out on the port they were received on. '
+       'Off: they are not repeated.'),
+      'bool', owner=_OWNER),
 ]
+ENTRIES = [entry for entry in _ALL if entry['path'].split('.')[-1] in _KEYS]
