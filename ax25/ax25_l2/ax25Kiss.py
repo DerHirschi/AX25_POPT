@@ -5,9 +5,11 @@ Specs: doc-other/specs/KISS-AX25.pdf (KISS), doc-other/specs/SMACK.DOC (SMACK 1.
 Multi channel TNCs (KISS channels 1-15) have their own port type (ax25Port_MultiCH_TNC).
 """
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
+import logging
+
 from cfg.constant import TNC_KISS_CMD, TNC_KISS_CMD_END
 from cfg.logger_config import logger
-from cfg.log_helpers import fmt_hex
+from cfg.log_helpers import fmt_hex, log_throttled
 from ax25 import crc_x25, crc16_arc
 
 # SMACK CRC (SMACK 1.0, DL5UE/DK5SG; doc-other/specs/SMACK.DOC): CRC16 x^16+x^15+x^2+1, reflected, initial value 0,
@@ -339,7 +341,11 @@ class Kiss:
             # if inp.startswith(FEND + DATA_FRAME_1):
             if int(inp[1] / 16) in range(1, 8):
                 # N4: the parameter channel (_tnc_ch) stays, a foreign channel's frame does not change it
-                logger.warning(f"Kiss: Received Frame for TNC-CH {int(inp[1] / 16)} on a single channel port > {inp}")
+                # K1 (log check R27): one line per port, channel and minute, no raw frame in the main log
+                ch = int(inp[1] / 16)
+                log_throttled(logger, logging.WARNING, ('kiss_foreign_ch', self._port_id, ch),
+                              f"Port {self._port_id}: KISS frame for TNC channel {ch} on a single channel port, "
+                              f"ignored ({len(inp)} bytes)")
                 return True
             # if inp.startswith(FEND + SMACK_FRAME_0):
             if int(inp[1] / 16) in range(8, 16):
