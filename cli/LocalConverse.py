@@ -560,8 +560,8 @@ class LocalConverse:
         is refused with a warning, never taken over silently) """
         with self._plock:
             learned, self._learned = self._learned, {}
-        for peer, host in learned.items():
-            def change(cfg, _peer=peer, _host=host):
+        for peer, cv_name in learned.items():
+            def change(cfg, _peer=peer, _host=cv_name):
                 for entry in cfg.get('host_links', []):
                     if entry.get('name') == _peer and not entry.get('host'):
                         entry['host'] = _host
@@ -569,7 +569,7 @@ class LocalConverse:
                 return False, ''
             ok, _text = self._store(change)
             if ok:
-                logger.info(f"Converse: host link {peer}: partner calls itself '{host}', taken over")
+                logger.info(f"Converse: host link {peer}: partner calls itself '{cv_name}', taken over")
 
     def l4_available(self) -> bool:
         """ Can host links be dialed over NET/ROM (engine.l4_service_connect of DEV-NetRom)? """
