@@ -201,3 +201,63 @@ class ConverseCLI(DefaultCLI):
             if self._connection.l3_state_id not in [0, 1, 4]:
                 self._connection.change_l3_state(4)
         return ''
+
+
+class ConverseStationCLI(ConverseCLI):
+    """ CLI of an own converse station (station type CONV, PRIO 55): a connect to its call goes straight
+    into the converse, without the node prompt. Built by the connection when it starts (CLI_OPT), so
+    nothing happens here: _s0 runs when the link is up (C-text time) and decides:
+    - a blocked station: disconnected (as in the converse at the node);
+    - a configured host partner: host link (TNN sends 'convers' and /..HOST at once: the link ignores
+      everything before HOST);
+    - anyone else: C-text of the station and login into channel 0.
+    /quit and a refused login end the connection: there is no node to go back to. Outgoing connections
+    from this call (host links get their own CLI, a sysop connect) never feed the converse. """
+
+    def __init__(self, connection, channel=None):
+        self._line_buf = b''
+        self._left     = False
+        self._login_ch = self._channel_arg(channel)
+        DefaultCLI.__init__(self, connection)
+        self._converse = self._port_handler.get_loConverse()
+        self._current_channel_id = 0
+        self._prev_cli = None
+        self._blocked  = False
+
+    def _s0(self):
+        if getattr(self, '_blocked', False) or self.is_blocked_incoming():
+            return super()._s0()                    # state 5, out, disconnect
+        if self._converse is None:
+            self.send_output("\r*** Converse not available.\r", env_vars=False)
+            self._quit()
+            return ''
+        if self._converse.accept_host_link(self._connection):
+            self._left = True                       # ConverseLinkCLI took over (or refused: disconnected)
+            return ''
+        self.change_cli_state(1)
+        ret = self._get_own_identy_str() + '\r'
+        ret += self._c_text
+        self.send_output(ret, env_vars=True)
+        self._add_to_converse()
+        return ''
+
+    def _s1(self):
+        if self._left or not self._converse.is_participant(self._connection):
+            return ''                               # leaving, or an outgoing connection of this call
+        return super()._s1()
+
+    def _quit(self):
+        self._left = True
+        self.change_cli_state(5)
+        self._crone_state_index = 100               # Quit State: disconnect once everything is sent
+
+    def _leave_converse(self, logout=True):
+        """ /quit, /bye, the last /leave, a refused login: end the connection """
+        self._port_handler.connection_manager.update_conn_history(self._connection, disco=True, inter_connect=True)
+        if logout:
+            self._remove_fm_converse()
+        conn_dauer = get_time_delta(self.time_start)
+        ret = f"\r*** {self._getTabStr_CLI('time_connected')}: {conn_dauer}\r"
+        ret += "*** Converse session terminated.\r\r"
+        self.send_output(ret, env_vars=True)
+        self._quit()

@@ -15,6 +15,7 @@ from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import converse_model as model
 from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
@@ -108,7 +109,23 @@ class ConverseSettings(SettingsTab):
         self._web_hostnet = tk.BooleanVar(self, form['web_hostnet'])
         ttk.Checkbutton(frame, text=self._get('cv_web_hostnet'), variable=self._web_hostnet).grid(
             row=2, column=3, columnspan=2, sticky='w', padx=(10, 0), pady=(4, 0))
-        self._hint(frame, 'cv_axip_hint', row=3, column=0, columnspan=5, sticky='w', pady=(2, 0))
+        # PRIO 55: own converse station (station type CONV); first entry = node call with the SSID
+        ttk.Label(frame, text=self._get('cv_station')).grid(row=3, column=0, sticky='w', padx=(0, 8), pady=(4, 0))
+        self._station_none = self._get('cv_station_none')
+        try:
+            from cfg.constant import CLI_TYP_CONVERSE
+            conv_calls = POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_CONVERSE).keys()
+        except Exception as ex:
+            logger.debug(f"Converse settings: stations not readable: {ex}")
+            conv_calls = []
+        values = [self._station_none] + model.station_choices(conv_calls, form['station_call'])
+        self._station = tk.StringVar(self, form['station_call'] or self._station_none)
+        station = ttk.Combobox(frame, textvariable=self._station, values=values, state='readonly', width=17)
+        station.grid(row=3, column=1, sticky='w', pady=(4, 0))
+        Tooltip(station, self._get('cv_station_hint'))      # no row of its own: the partner list needs the height
+        # the AXIP hint shares the row with the station (CONVERSE-26)
+        hint = self._hint(frame, 'cv_axip_hint', row=3, column=2, columnspan=3, sticky='w', padx=(10, 0), pady=(4, 0))
+        hint.configure(wraplength=640)
         # state and master switch warning share one row: the partner list needs the height (CONVERSE-26)
         status = ttk.Frame(frame)
         status.grid(row=4, column=0, columnspan=5, sticky='w', pady=(2, 0))
@@ -362,6 +379,7 @@ class ConverseSettings(SettingsTab):
         return model.parse_main({
             'rate_lines': self._rate_lines.get(), 'rate_window': self._rate_window.get(),
             'host_ssid': self._ssid.get(), 'hostname': self._hostname.get(),
+            'station_call': '' if self._station.get() == self._station_none else self._station.get(),
             'host_enabled': bool(self._host_enabled.get()), 'trace': bool(self._trace.get()),
             'web_hostnet': bool(self._web_hostnet.get())})
 
