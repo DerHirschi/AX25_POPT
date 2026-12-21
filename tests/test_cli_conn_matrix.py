@@ -351,7 +351,6 @@ MAIL_NOTICE = get_strTab('box_new_mail_ctext', 0).format(2).strip()
 class TestKnownBugs(unittest.TestCase):
     """ Decided errors (DEV-Koordination 21.12.): red until the owner's fix. When a fix comes, the test
         is an unexpected success and fails the run: the owner removes the expectedFailure with the fix. """
-    @unittest.expectedFailure
     def test_u2_mcast_no_ctext_to_converse_host(self):       # DEV-Multicast / DEV-CLI
         for way in USER_WAYS:
             self.assertNotIn('CTEXT', Cell(self, way, 'convhost', cli_typ='MCAST').connect())
