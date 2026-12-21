@@ -101,6 +101,18 @@ class FacadeTest(BerlinTZ):
         rec.run(700)
         self.assertEqual(rec.tasker.planner.history(1)[0]['reason'], 'no_bbs')
 
+    def test_mail_result_of_bbs(self):
+        """ DEV-BBS a7f6366c: send_scheduled_mail -> mid / '' / False; None (older BBS) counts as OK """
+        for ret, want in ((17, (P.OK, '')), ('', (P.SKIPPED, 'empty_mail')), (False, (P.ERROR, 'store')),
+                          (None, (P.OK, ''))):
+            with self.subTest(ret=ret):
+                rec = self.rec(FakeCfg(mails=[mail('Wetter', new_cfg(intervall=10))]))
+                rec.tasker._port_handler.get_bbs.return_value.send_scheduled_mail.side_effect = \
+                    lambda conf, r=ret: r
+                rec.run(700)
+                h = rec.tasker.planner.history(1)[0]
+                self.assertEqual((h['result'], h['reason']), want)
+
     def test_dx_mode_in_history(self):
         rec = self.rec(FakeCfg([beacon('BEACON', new_cfg(intervall=10))]), dx=FakeDxQuiet(ports={1}))
         log = rec.run(700)

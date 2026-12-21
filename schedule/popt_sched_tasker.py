@@ -172,14 +172,24 @@ class PoPTSchedule_Tasker:
         res = task_fnc(conf)
         return self._manual_result(typ, res, reason)
 
-    @staticmethod
-    def _manual_result(typ, res, gate_reason):
+    def _mail_result(self, res):
+        if not hasattr(self._port_handler.get_bbs(), 'send_scheduled_mail'):
+            return SKIPPED, 'no_bbs'
+        if res == '':
+            return SKIPPED, 'empty_mail'
+        if res is False:
+            return ERROR, 'store'
+        return OK, ''
+
+    def _manual_result(self, typ, res, gate_reason):
         if res == REASON_DX_MODE:
             return SKIPPED, REASON_DX_MODE
         if gate_reason != 'gate':
             return SKIPPED, gate_reason
         if typ == TASK_TYP_FWD and res is None:
             return ERROR, 'conn_not_started'
+        if typ == TASK_TYP_MAIL:
+            return self._mail_result(res)
         return OK, ''
 
     def _run_task(self, task):
@@ -202,8 +212,8 @@ class PoPTSchedule_Tasker:
                 return SKIPPED, REASON_WINDOW
             if typ == TASK_TYP_FWD and res is None:          # AutoConnTask could not even start (no port,
                 return ERROR, 'conn_not_started'               # station, link); a later failure is in crone()
-            if typ == TASK_TYP_MAIL and not hasattr(self._port_handler.get_bbs(), 'send_scheduled_mail'):
-                return SKIPPED, 'no_bbs'
+            if typ == TASK_TYP_MAIL:
+                return self._mail_result(res)
             return OK, ''
         if before != float('inf') and before > 0 and time.time() >= before:
             return SKIPPED, self._gate_reason(typ, conf)     # due, a gate held it back (S-08)
@@ -389,7 +399,9 @@ class PoPTSchedule_Tasker:
                 return
         bbs = self._port_handler.get_bbs()
         if hasattr(bbs, 'send_scheduled_mail'):
-            bbs.send_scheduled_mail(conf=conf)
+            # DEV-BBS a7f6366c: mid = stored, '' = subject/text empty, False = not stored (None: older BBS)
+            return bbs.send_scheduled_mail(conf=conf)
+        return None
 
     ####################################
     # Scheduler Q
