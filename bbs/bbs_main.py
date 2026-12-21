@@ -125,6 +125,10 @@ class BBS:
         self._sys_bl_q              = []   # (topic, subject, text, bid) from any thread (queue_system_bulletin)
         # webmail N1: mids stored by submit_user_msg from another thread, given to the forward by main_cron
         self._user_msg_q            = []
+        # B3 'L' like FBB: highest MID each call has listed with L. In memory only (a persistent table is
+        # asked of DEV-DB): after a restart the first L lists everything once, which is harmless.
+        self._last_l                = {}
+        self._last_l_lock           = threading.Lock()
         self._user_msg_lock         = threading.Lock()
         # PRIO 58c: network data from the R: lines (today in memory, older days in the DB)
         self._net                   = NetDayStore(str(self._pms_cfg.get('user', '') or ''))
@@ -3039,6 +3043,19 @@ class BBS:
 
     def get_fwdPort_vars(self):
         return self._fwd_ports
+
+    def get_l_since_last(self, call: str, mark_call: str = '') -> list:
+        """ B3 'L' like FBB/OpenBCM: own PN and bulletins (rows like get_ll) newer than the last L of
+            mark_call (default call), newest first. The mark moves on to the newest mail listed.
+            call is whose PN are listed ('-' for a guest without login: bulletins only). """
+        rows = list(self._db.bbs_get_ll(call) or [])
+        key = str(mark_call or call or '').upper().split('-')[0]
+        with self._last_l_lock:
+            last = self._last_l.get(key, 0)
+            new = [row for row in rows if int(row[0]) > last]
+            if new:
+                self._last_l[key] = max(int(row[0]) for row in new)
+        return new
 
     def get_ll(self, numbers: int ,call: str):
         return self._db.bbs_get_ll(call)[:numbers]
