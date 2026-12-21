@@ -22,6 +22,7 @@ from sql_db.db_main import SQL_Database
 from sql_db.db_statistic import SCHEMA_TABLES, stat_tables
 from db_fixtures import lock_is_free
 from test_db_characterization import FWD_MSG, WX
+from test_db_guestbook import GuestbookCases
 from test_db_conn_hist import T0, entry
 from test_db_statistic import minute
 
@@ -291,6 +292,18 @@ class TestOtherTablesLive(LiveCase):
     def test_port_stat_insert(self):
         self.db.PortStat_insert_data({'time': '2026-12-19 05:01:00', 'port_id': 2, 'N_pack': 7, 'DATA': 99})
         self.assertEqual(self.count('PortStatistic'), 1)
+
+
+
+class TestGuestbookLive(GuestbookCases, LiveCase):
+    """ CLI>DB-1: guestbook on a real server (table created at the first use). """
+    groups = ()
+
+    def test_table_and_indexes(self):
+        self.db.gb_total()
+        self.assertIn('cli_guestbook', self.tables())
+        for name in ('idx_gb_ts', 'idx_gb_call'):
+            self.assertTrue(self.db._index_exists('cli_guestbook', name), name)
 
 
 if __name__ == '__main__':
