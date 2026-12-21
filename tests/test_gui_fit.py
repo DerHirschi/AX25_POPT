@@ -53,8 +53,28 @@ class TestFit(unittest.TestCase):
     def test_cut_off_window_is_reported(self):
         ttk.Frame(self.top, height=900, width=200).pack()
         rows = fit.fit_report(self.top, sizes=((800, 600),))
-        self.assertEqual([(r['where'], r['dx'], r['dy']) for r in rows], [('window', 0, 300)])
+        self.assertEqual([(r['where'][:7], r['dx'], r['dy']) for r in rows], [('window(', 0, 300)])
         self.assertIn('+300y', fit.fit_line('Test', rows[0]))
+
+    def test_big_text_fields_shrink_and_do_not_count(self):
+        """ the main window: monitor text asks for 30 lines, panes and text shrink - no cut """
+        pane = ttk.PanedWindow(self.top, orient='vertical')
+        pane.pack(fill='both', expand=True)
+        for _ in range(2):
+            pane.add(tk.Text(pane, height=30))
+        bar = ttk.Frame(self.top)
+        bar.pack(side='bottom', fill='x')
+        ttk.Button(bar, text='OK').pack()
+        self.assertEqual(fit.fit_report(self.top, sizes=((800, 400),)), [])
+
+    def test_notebooks_side_by_side_one_after_the_other(self):
+        for _ in range(2):
+            nb = ttk.Notebook(self.top)
+            nb.pack(side='left', fill='both', expand=True)
+            for n in range(3):
+                nb.add(ttk.Frame(nb), text=f'T{n}')
+        self.top.update()
+        self.assertEqual(len(list(fit.each_tab(self.top))), 6)
 
     def test_nested_tabs_have_a_path(self):
         outer = self.notebook(self.top)
