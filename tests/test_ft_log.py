@@ -79,14 +79,20 @@ class TestFtLog(unittest.TestCase):
 
     def test_fmt_hex(self):
         self.assertEqual(ft_log.fmt_hex(b'#BIN#\r'), '23 42 49 4e 23 0d |#BIN#.|')
-        self.assertTrue(ft_log.fmt_hex(bytes(100), 4).endswith('| +96'))
+        self.assertEqual(ft_log.fmt_hex(bytes(100), 4), '00 00 00 00 …(+96) |....|')
 
     def test_enabled_reads_log_cfg(self):
         from cfg.popt_config import POPT_CFG
+        ft_log.reset_switch_cache()
         with mock.patch.object(POPT_CFG, 'get_logging_cfg', lambda: {'ft_log': True}):
             self.assertTrue(ft_log.enabled())
+        ft_log.reset_switch_cache()
         with mock.patch.object(POPT_CFG, 'get_logging_cfg', lambda: {}):
             self.assertFalse(ft_log.enabled())
+        # cached for SWITCH_CACHE_S: no config read per frame
+        with mock.patch.object(POPT_CFG, 'get_logging_cfg', side_effect=AssertionError('read again')):
+            self.assertFalse(ft_log.enabled())
+        ft_log.reset_switch_cache()
 
     def test_not_in_main_log(self):
         from cfg import logger_config as lc

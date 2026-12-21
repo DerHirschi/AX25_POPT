@@ -250,7 +250,7 @@ class PortManager:
 
     def _run_shutdown_steps(self, port_id: int):
         """
-        Services end their work on this port first (e.g. BBS forward), fixed 5 s.
+        Services end their work on this port first (BBS forward, connections PRIO 34), 5 s or own limit.
         Runs in the reinit thread, not in the port loop (the port must still send).
         """
         if port_id not in self.ax25_ports:

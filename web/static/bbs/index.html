@@ -17,6 +17,7 @@
   </nav>
   <span class="grow"></span>
   <span id="who" class="mute"></span>
+  <button type="button" id="pwbtn" hidden>Passwort</button>
   <button type="button" id="logout" hidden>Abmelden</button>
 </header>
 <main>
@@ -26,7 +27,39 @@
     <label>Rufzeichen <input id="call" name="call" autocomplete="username" autocapitalize="characters" maxlength="9" required></label>
     <label>Passwort <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
     <button type="submit">Anmelden</button>
-    <p class="mute">Noch kein Zugang? Die Einrichtung über Funk folgt in Kürze.</p>
+    <p class="mute"><button type="button" class="link" id="toreg">Zugang einrichten</button> ·
+      <button type="button" class="link" id="toforgot">Passwort vergessen</button></p>
+  </form>
+
+  <form id="register" class="card" hidden>
+    <h2 id="reg-title">Web-Zugang einrichten</h2>
+    <p class="mute">Du wählst hier ein Passwort. Danach bestätigst du über Funk: verbinde dich mit der Mailbox
+      und gib den angezeigten Befehl ein. Über Funk geht dabei kein Passwort.</p>
+    <label>Rufzeichen (ohne SSID) <input id="reg-call" autocomplete="username" autocapitalize="characters" maxlength="9" required></label>
+    <label>Neues Passwort (mindestens 10 Zeichen) <input id="reg-pw" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+    <label>Passwort wiederholen <input id="reg-pw2" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+    <label class="check"><input id="reg-owner" type="checkbox" required> Ich bin Inhaber dieses Rufzeichens.</label>
+    <button type="submit">Code anfordern</button>
+    <button type="button" class="link" id="reg-back">Zurück zur Anmeldung</button>
+  </form>
+
+  <section id="code" class="card" hidden>
+    <h2>Jetzt über Funk bestätigen</h2>
+    <p>Verbinde dich mit deinem Rufzeichen <b id="code-call"></b> mit der Mailbox und gib ein:</p>
+    <p class="cmd" id="code-cmd"></p>
+    <p class="mute">Der Code gilt <span id="code-min"></span> Minuten und nur für dieses Rufzeichen. Danach kannst du dich hier
+      anmelden. Neue Zugänge können erst lesen, bis der Sysop sie freigibt.</p>
+    <button type="button" id="code-done">Zur Anmeldung</button>
+  </section>
+
+  <form id="pwform" class="card" hidden>
+    <h2>Passwort ändern</h2>
+    <label>Bisheriges Passwort <input id="pw-old" type="password" autocomplete="current-password" maxlength="128" required></label>
+    <label>Neues Passwort (mindestens 10 Zeichen) <input id="pw-new" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+    <label>Neues Passwort wiederholen <input id="pw-new2" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
+    <p class="mute">Alle anderen Anmeldungen mit diesem Rufzeichen werden danach beendet.</p>
+    <button type="submit">Ändern</button>
+    <button type="button" class="link" id="pw-back">Abbrechen</button>
   </form>
 
   <section id="app" class="cols" hidden>

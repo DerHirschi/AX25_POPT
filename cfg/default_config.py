@@ -96,6 +96,14 @@ def getNew_port_cfg():
         parm_eax_fallback_tries = 2,        # 'try': SABME tries before SABM
         parm_eax_dm_fallback    = True,     # 'try': DM on SABME -> SABM at once
         parm_eax_burst_max_s    = 10.0,     # longest I-frame block on air, seconds
+        parm_eax_xid            = True,     # own XID after UA on links set up with SABME
+        # DAMA slave (PLAN_PROTOKOLL P7, ax25/ax25_ports/dama_slave.py; N21: off by default)
+        parm_dama_slave_mode    = 'off',    # 'off' / 'fixed' (only parm_dama_masters) / 'auto'
+        parm_dama_masters       = [],       # calls with SSID, first = preferred
+        parm_dama_min_frames    = 3,        # a master needs this many DAMA frames ...
+        parm_dama_window_s      = 60.0,     # ... within this time (and must have answered us)
+        parm_dama_lost_s        = 120.0,    # no frame for this long: back to CSMA / next master
+        parm_dama_back_s        = 300.0,    # back to a more preferred master after this time
     )
 
 #######################################
@@ -160,6 +168,7 @@ def getNew_BBS_FWD_cfg():
         t_o_increment   = True,     # Increment Timeout after Fail attempt  # TODO GUI / Check Function
         fwd_in_l4       = False,    # Accept the incoming forward of this partner over a NET/ROM L4 circuit
         sf_pw_type      = 'OFF',    # S&F password (OFF/BAYCOM/MD5, OpenBCM SFPWTYPE); password = BBS password in the UserDB
+        l4_hint_sent    = False,    # sysop got the one-time note 'reachable over NET/ROM, fwd_in_l4 off' (BBS-42)
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
         # Routing
         pn_fwd              = True, # Allow PN FWD
@@ -561,6 +570,13 @@ def getNew_mcast_channel_cfg(channel_id: int):
         ch_members=[],
         ch_rx_feed=False,               # feed own station/RX-Echo into the channel (DEV-Multicast M3)
     )
+#####################################################
+# Shutdown (DEV-Core PRIO 34, core/shutdown_disconnect.py reads it, clamps 0..120)
+def getNew_shutdown_cfg():
+    return dict(
+        disconnect_timeout=10,          # s: soft disconnect of all links, then hard; 0 = hard at once
+    )
+
 #####################################################
 # 1Wire
 def getNew_1wire_cfg():

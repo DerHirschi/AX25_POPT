@@ -150,7 +150,8 @@ def parse_response(line):
 
 
 def answer(code: str, common_features) -> bytes:
-    """ Our answer to a SEND_CMD. REJ/LATER only with feature 'R', else NO. """
+    """ Our answer to a SEND_CMD. REJ/LATER only with feature 'R', else NO.
+        Our own SID has no R today, so REJ/LATER are not sent yet (kept for a later R in the SID). """
     if code in (FWD_RESP_OK, FWD_RESP_HLD):
         return b'OK\r'
     if 'R' in common_features:
