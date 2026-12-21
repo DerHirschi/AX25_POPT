@@ -549,7 +549,7 @@ def getNew_maniGUI_parm():
         # Autosave
         param_autosave              = 60, # Minutes
         #################
-        # Box mail list: read the mails of the own BBS boxes along (DEV-GUI, GUI>CONFIG-15)
+        # Box mail list: keep mail lists and mails a remote box prints in the QSO window (DEV-GUI, GUI>CONFIG-15)
         gui_parm_boxmail_on         = True,
     )
 

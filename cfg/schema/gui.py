@@ -38,11 +38,13 @@ ENTRIES = [
       'locator', owner=_OWNER),
     P(_BASE + 'gui_cfg_qth', 'gui', ('QTH', 'QTH'),
       ('Eigener Standort als Text.', 'Own location as text.'), 'str', max_len=60, owner=_OWNER),
-    _bool('gui_parm_boxmail_on', 'gui', ('Box-Mailliste mitlesen', 'Read the box mail list along'),
-          ('Liest die Mails der eigenen Boxen mit und zeigt sie in der Box-Mailliste. Die Mails liegen nur '
+    _bool('gui_parm_boxmail_on', 'gui', ('Box-Mailliste mitlesen', 'Keep the box mail list'),
+          ('Merkt sich Maillisten (L, LM, LB …) und mit R gelesene Mails, die eine fremde Box im QSO-Fenster '
+           'ausgibt, zum Offline-Lesen (Seitenreiter Box-Mails). Sendet nichts von selbst. Die Mails liegen nur '
            'auf diesem Rechner (userdata/<Call>/boxmail) und gehen nicht in den Konfig-Export.',
-           'Reads the mails of the own boxes along and shows them in the box mail list. The mails stay on '
-           'this computer (userdata/<call>/boxmail) and are not part of the config export.')),
+           'Keeps mail lists (L, LM, LB …) and mails read with R that a remote box prints in the QSO window, '
+           'for offline reading (side tab Box mails). Sends nothing by itself. The mails stay on this computer '
+           '(userdata/<call>/boxmail) and are not part of the config export.')),
     P(_BASE + 'param_autosave', 'gui', ('Automatisch speichern', 'Autosave'),
       ('Abstand zwischen zwei automatischen Speicherungen der Konfiguration, 0 = aus.',
        'Interval between two automatic saves of the configuration, 0 = off.'),
