@@ -24,7 +24,8 @@ from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from gui.gui_classes.guiCL_bind import bind_all_owned, trace_owned
+from gui.gui_classes import guiCL_wheel
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side, req_width
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings.port_settings.common import show_state, text_colors
@@ -866,19 +867,14 @@ class PortSetTab:
             canvas.configure(width=inner.winfo_reqwidth(), height=row_h * (rows_visible + 1),
                              scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
 
-        def wheel(event):
-            step = -1 if getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0 else 1
+        def wheel(step: int) -> bool:
             canvas.yview_scroll(step, 'units')
+            return True
 
         inner.bind('<Configure>', fit)
-        for widget in (canvas, inner):
-            # PRIO 28: bind_all() would register a new Tcl command per <Enter> that holds the window for good
-            widget.bind('<Enter>', lambda _e: (bind_all_owned(canvas, '<MouseWheel>', wheel),
-                                               bind_all_owned(canvas, '<Button-4>', wheel),
-                                               bind_all_owned(canvas, '<Button-5>', wheel)))
-            widget.bind('<Leave>', lambda _e: (canvas.unbind_all('<MouseWheel>'),
-                                               canvas.unbind_all('<Button-4>'),
-                                               canvas.unbind_all('<Button-5>')))
+        # one wheel for all windows: over the list only the list scrolls, the page around it stays (user bug R38;
+        # before, bind_all on <Enter> and unbind_all on <Leave> took the page's wheel away)
+        guiCL_wheel.register(canvas, wheel)
         self._port_canvas = canvas
         return inner
 
