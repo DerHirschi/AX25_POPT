@@ -314,20 +314,20 @@ class RouteAuditWindow(PoPTToplevel):
         for after_id in self._after_ids:
             try:
                 self.after_cancel(after_id)
-            except tk.TclError:
+            except tk.TclError:   # window or binding already gone on close
                 pass
         self._after_ids = []
         if self._poll_id is not None:
             try:
                 self.after_cancel(self._poll_id)
-            except tk.TclError:
+            except tk.TclError:   # window or binding already gone on close
                 pass
             self._poll_id = None
         self._gen += 1
         for var, trace_id in self._traces:
             try:
                 var.trace_remove('write', trace_id)
-            except tk.TclError:
+            except tk.TclError:   # window or binding already gone on close
                 pass
         self._traces = []
         super().destroy_win()

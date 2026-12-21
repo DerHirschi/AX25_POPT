@@ -70,7 +70,7 @@ class ScrollArea(ttk.Frame):
         for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
             try:
                 self.unbind_class(self._tag, seq)
-            except tk.TclError:
+            except tk.TclError:   # window or binding already gone on close
                 pass
 
     def needs_scroll(self) -> bool:
@@ -100,7 +100,7 @@ class ScrollArea(ttk.Frame):
                 widget.bindtags(widget.bindtags() + (self._tag,))
             for child in widget.winfo_children():
                 self.tag_wheel(child)
-        except tk.TclError:
+        except tk.TclError:   # window or binding already gone on close
             pass
 
     def _scrolled(self, event):
@@ -734,13 +734,13 @@ class StatWindow(PoPTToplevel):
         for after_id in self._after_ids:
             try:
                 self.after_cancel(after_id)
-            except tk.TclError:
+            except tk.TclError:   # window or binding already gone on close
                 pass
         self._after_ids = []
         if self._poll_id is not None:
             try:
                 self.after_cancel(self._poll_id)
-            except tk.TclError:
+            except tk.TclError:   # window or binding already gone on close
                 pass
             self._poll_id = None
         self._gen += 1                      # late hub results are dropped
@@ -748,7 +748,7 @@ class StatWindow(PoPTToplevel):
         for var, trace_id in self._traces:
             try:
                 var.trace_remove('write', trace_id)
-            except tk.TclError:
+            except tk.TclError:   # window or binding already gone on close
                 pass
         self._traces = []
         self._dispose_panels()

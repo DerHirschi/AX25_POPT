@@ -126,6 +126,15 @@ class TestAx25Routes(unittest.TestCase):
         self.assertIsNone(prov.routes(START, END))
         self.assertEqual(prov.kpis(START, END), [])
 
+    def test_broken_source_is_logged(self):
+        # AP-10: a failing MH list says so in the log (throttled), the provider answers 'no data'
+        def broken():
+            raise RuntimeError('broken MH')
+        prov = Ax25RoutesProvider(broken)
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            self.assertEqual(prov.available(), (False, 'stat_no_mh'))
+        self.assertIn('ax25_routes: reading MH list failed', logs.output[0])
+
     def test_ids_and_success_rule(self):
         self.assertEqual(split_id(route_id(3, 'MD1AAA', ['MD8DIG'])), (3, 'MD1AAA', ['MD8DIG']))
         self.assertEqual(split_id('x'), (None, '', []))

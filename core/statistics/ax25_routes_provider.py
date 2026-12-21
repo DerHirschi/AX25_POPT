@@ -13,7 +13,7 @@
 import time
 from datetime import datetime
 
-from core.statistics.provider import RouteProvider
+from core.statistics.provider import RouteProvider, log_source_error
 from core.statistics.types import ColumnDef, Kpi, Table, TableDef
 
 OK_MIN_S = 30.0             # a connect counts as successful with at least this duration and some data
@@ -78,6 +78,7 @@ class Ax25RoutesProvider(RouteProvider):
         try:
             return self._get_mh()
         except Exception:
+            log_source_error(self.id, 'MH list')
             return None
 
     def available(self):
@@ -99,6 +100,7 @@ class Ax25RoutesProvider(RouteProvider):
         try:
             port = (self._get_ports() or {}).get(port_id)
         except Exception:
+            log_source_error(self.id, 'port list')
             port = None
         name = getattr(port, 'portname', '') or ''
         return f'{port_id} {name}'.strip() if port_id is not None else ''
@@ -109,6 +111,7 @@ class Ax25RoutesProvider(RouteProvider):
         try:
             ports = list((getattr(mh, 'MH_db', None) or {}).items())
         except Exception:
+            log_source_error(self.id, 'MH list')
             return out
         for port_id, port_db in ports:
             for call, ent in list((port_db or {}).items()):
@@ -130,6 +133,7 @@ class Ax25RoutesProvider(RouteProvider):
         try:
             entries = getter(datetime.fromtimestamp(start), datetime.fromtimestamp(end)) or []
         except Exception:
+            log_source_error(self.id, 'connect history')
             return out
         for ent in entries:
             if ent.get('inter_connect'):

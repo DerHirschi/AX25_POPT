@@ -10,7 +10,11 @@
       * no passwords/login data, hosts only masked (cfg/log_helpers.mask_host)
     Errors raised here are caught by the hub (logged throttled, panel shows 'not available').
 """
+import logging
 from typing import List, Optional, Tuple
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 
 from core.statistics.types import Event, Kpi, MetricDef, Query, SeriesSet, Snapshot, Table, TableDef, ViewDef
 
@@ -69,6 +73,14 @@ class StatProvider:
             'tables': [t.to_dict() for t in self.tables()],
             'views': [v.to_dict() for v in self.views()],
         }
+
+
+def log_source_error(provider_id: str, source: str):
+    """ call in an except block: a data source failed. Logged with traceback at most once a minute per
+    provider and source (AP-10) - the provider still answers 'no data', but a broken MH list or DB no
+    longer looks like an empty one. """
+    log_throttled(logger, logging.WARNING, ('stat-source', provider_id, source),
+                  f'Statistics: {provider_id}: reading {source} failed', exc_info=True)
 
 
 # ================================================================ route audit (PRIO 73, planung/ROUTEN_AUDIT/PLAN.md)

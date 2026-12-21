@@ -17,7 +17,7 @@ from datetime import datetime
 from core.statistics.audit import ring_events
 from core.statistics.hourly import hour_start
 from core.statistics.periods import bucket_of, bucket_starts
-from core.statistics.provider import StatProvider
+from core.statistics.provider import StatProvider, log_source_error
 from core.statistics.types import ColumnDef, Event, Kpi, MetricDef, PanelDef, Series, SeriesSet, Table, TableDef, ViewDef
 
 NOW_SLACK_S = 120.0
@@ -65,6 +65,7 @@ class APRSTrafficProvider(StatProvider):
         try:
             stats = self._get_mon_stats()
         except Exception:
+            log_source_error(self.id, 'APRS station')
             return None
         return stats if callable(getattr(stats, 'snapshot', None)) else None
 
@@ -86,6 +87,7 @@ class APRSTrafficProvider(StatProvider):
         try:
             return stats.snapshot('start')
         except Exception:
+            log_source_error(self.id, 'APRS counters')
             return None
 
     def _sums(self, start, end):
@@ -270,6 +272,7 @@ class APRSTrafficProvider(StatProvider):
             try:
                 errors = getter()
             except Exception:
+                log_source_error(self.id, 'APRS parse errors')
                 errors = []
             for err in errors:
                 ts = float(err.get('time', 0) or 0)
