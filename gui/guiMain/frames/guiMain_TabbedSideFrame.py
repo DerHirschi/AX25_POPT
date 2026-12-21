@@ -20,6 +20,7 @@ from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.status_view import RoutingStatusView
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
+from gui.boxmail.view import BoxMailView
 from sound.popt_sound import SOUND
 
 
@@ -121,6 +122,10 @@ class SideTabbedFrame:
         self._schema = SystemSchemaFrame(self._tabControl, self._root_class, compact=True, theme='theme')
         self._tabControl.add(self._schema, text=self._getTabStr('sy_side_tab'))
         self._schema_tab_index = self._tabControl.index(self._schema)
+        # Box mail list (DEV-GUI 22.12., WinSTOP idea): passive list of a foreign box, last tab as well
+        self._boxmail = BoxMailView(self._tabControl, self._root_class, self._getTabStr, height=8)
+        self._tabControl.add(self._boxmail, text=self._getTabStr('bxm_side_tab'))
+        self._boxmail_tab_index = self._tabControl.index(self._boxmail)
 
         self._tabControl.pack(expand=1, fill="both")
         ################################################
@@ -911,6 +916,8 @@ class SideTabbedFrame:
                 return self._update_bbs_status()
             if ind == self._schema_tab_index:
                 return self._schema.tasker()
+            if ind == self._boxmail_tab_index:
+                return self._boxmail.tasker()
             if ind in self._tasker_dict.keys():
                 self._tasker_dict[ind]()
                 return True
