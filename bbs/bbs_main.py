@@ -312,6 +312,7 @@ class BBS:
         self._web_pn_task()
         self._l4_hint_task()
         self._mail_beacon_task()
+        self._mail_beacon_rx_task()
         if self._pms_cfg_hasChanged:
             if self._reinit():
                 return
@@ -534,6 +535,115 @@ class BBS:
         if sent:
             BBS_LOG.info(self._logTag + f'MAIL beacon port {port_id}: {len(frames)} frame(s) to {len(paths)} path(s)')
         return sent
+
+    # MAIL beacons of other boxes (user decisions F6/F7, BBS-15..17)
+    MB_RX_GROUP_S = 3           # s without a further frame of the sender: the beacon is complete
+    MB_RX_MAX_Q = 50
+
+    def on_ui_frame(self, port_id: int, frame_conf: dict) -> bool:
+        """ Port thread, cheap: a UI frame to MAIL/MAILS with PID F0 is queued for main_cron.
+            True if taken. Text in UI frames can be faked: only listed stations count (later). """
+        try:
+            if str(frame_conf.get('to_call', '')).upper() not in mail_beacon.BEACON_DESTS:
+                return False
+            if str(frame_conf.get('pid_hex', '')).lower() != '0xf0':
+                return False
+            item = (time.time(), int(port_id), str(frame_conf.get('from_call_str', '')).upper(),
+                    bytes(frame_conf.get('payload', b''))[:256])
+        except (TypeError, ValueError, AttributeError):
+            return False
+        with _REFUSED_LOCK:
+            q = getattr(self, '_mb_rx_q', None)
+            if q is None:
+                q = self._mb_rx_q = []
+            if len(q) >= self.MB_RX_MAX_Q:
+                return False
+            q.append(item)
+        return True
+
+    def _mb_rx_sender_known(self, sender_base: str) -> bool:
+        if sender_base in (self._fwd_cfg or {}):
+            return True
+        listed = self._pms_cfg.get('mail_beacon_rx_calls', []) or []
+        return sender_base in {mail_beacon.base_call(c) for c in listed}
+
+    def _mail_beacon_rx_task(self, now=None):
+        now = time.time() if now is None else now
+        with _REFUSED_LOCK:
+            q = getattr(self, '_mb_rx_q', None) or []
+            groups = getattr(self, '_mb_rx_groups', None)
+            if groups is None:
+                groups = self._mb_rx_groups = {}
+            for rx_time, port_id, sender, data in q:
+                grp = groups.setdefault((port_id, sender), [rx_time, b''])
+                grp[0] = rx_time
+                grp[1] = (grp[1] + data)[-2048:]
+            self._mb_rx_q = []
+            ready = [(key, grp[1]) for key, grp in groups.items() if now - grp[0] >= self.MB_RX_GROUP_S]
+            for key, _data in ready:
+                del groups[key]
+        for (port_id, sender), data in ready:
+            try:
+                self._on_mail_beacon(port_id, sender, data.decode('latin-1'), now)
+            except Exception as ex:
+                logger.error(self._logTag + f'MAIL beacon of {sender}: {ex!r}', exc_info=True)
+        trigger = getattr(self, '_mb_trigger', None)
+        if trigger is None:
+            return
+        for partner in trigger.due(now):
+            if self._is_bbs_connected(partner) or self._is_bbs_connected(
+                    str((self._fwd_cfg.get(partner) or {}).get('dest_call', ''))):
+                continue
+            BBS_LOG.info(self._logTag + f'MAIL beacon of {partner}: forward started')
+            self.start_autoFwd(partner)
+
+    def _on_mail_beacon(self, port_id: int, sender: str, text: str, now: float):
+        if not mail_beacon.has_call_list(text):
+            return
+        base = mail_beacon.base_call(sender)
+        known = self._mb_rx_sender_known(base)
+        if self._pms_cfg.get('mail_beacon_rx_known_only', True) and not known:
+            return
+        calls = mail_beacon.beacon_calls(text)
+        bbs_call = mail_beacon.base_call(self._pms_cfg.get('user', ''))
+        own = [c for c in list(POPT_CFG.get_stat_CFG_keys()) + [bbs_call] if c and c != 'NOCALL']
+        if self._pms_cfg.get('mail_beacon_rx', True):
+            watch = getattr(self, '_mb_watch', None)
+            if watch is None:
+                watch = self._mb_watch = mail_beacon.BeaconWatch()
+            for call in watch.on_beacon(base, calls, own):
+                self._note_beacon_mail(call, base)
+        # forward start (F7): only a configured partner with fwd_on_beacon, when it lists one of our calls
+        partner_cfg = (self._fwd_cfg or {}).get(base) or {}
+        if not partner_cfg.get('fwd_on_beacon', False) or not self._pms_cfg.get('enable_fwd', True):
+            return
+        if not set(calls) & {mail_beacon.base_call(c) for c in own}:
+            return
+        trigger = getattr(self, '_mb_trigger', None)
+        if trigger is None:
+            trigger = self._mb_trigger = mail_beacon.FwdTrigger()
+        delay = list(self._pms_cfg.get('mail_beacon_fwd_delay', [60, 600]) or [60, 600]) + [60, 600]
+        if trigger.on_beacon(base, now, delay[0], delay[1]):
+            BBS_LOG.info(self._logTag + f'MAIL beacon of {base} lists us: forward planned')
+
+    def _note_beacon_mail(self, call: str, bbs: str):
+        """ 'New mail for <call> at <bbs>' (F6: log, notification hub; the GUI reads get_beacon_notes). """
+        text = f'New mail for {call} at {bbs}'
+        BBS_LOG.info(self._logTag + f'MAIL beacon: {text}')
+        notes = getattr(self, '_mb_notes', None)
+        if notes is None:
+            notes = self._mb_notes = []
+        notes.append((time.time(), call, bbs))
+        del notes[:-20]
+        try:
+            from core import notify
+            notify.publish('pms_mail', text, key=f'mb_{bbs}_{call}')
+        except Exception as ex:
+            logger.debug(self._logTag + f'MAIL beacon note: {ex!r}')
+
+    def get_beacon_notes(self) -> list:
+        """ [(time, call, bbs)] of the last notes from MAIL beacons, newest last (for the GUI). """
+        return list(getattr(self, '_mb_notes', None) or [])
 
     # Once per partner (KOORDINATION>BBS-42, migration of rights review L7): a partner reachable over
     # NET/ROM with 'fwd_in_l4' off may have forwarded over L4 before the update and is refused now.
