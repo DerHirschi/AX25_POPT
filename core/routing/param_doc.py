@@ -603,6 +603,18 @@ DOC = {
             'Choose it longer than the broadcast interval of the N- neighbours, else they drop out between two '
              'broadcasts.'),
         unit='min', gui=_AUTO),
+    'auto.ctext_hold': Doc(
+        'auto', ('C-Text zurückhalten', 'Hold C-Text back'),
+        ('Auto-Routing-Port: C-Text und Prompt erst, wenn ein Mensch anruft, oder nach dieser Zeit.',
+         'Auto routing port: C-Text and prompt only when a person calls, or after this time.'),
+        ('Ruft ein Knoten an (NET/ROM, FlexNet), geht kein Text hinaus, wie bei TheNetNode. 0 = sofort senden. '
+         'Ports ohne Auto-Routing senden immer sofort.',
+         'When a node calls (NET/ROM, FlexNet), no text goes out, like TheNetNode. 0 = send at once. '
+         'Ports without auto routing always send at once.'),
+        advice=(
+            'Ab Werk 3 s. Länger nur, wenn langsame Nachbarknoten trotzdem Text bekommen.',
+            '3 s by default. Longer only when slow neighbour nodes still get text.'),
+        unit='s', gui=_AUTO),
     'auto.unknown': Doc(
         'auto', ('Unbekannte Entfernung zulassen', 'Allow unknown distance'),
         ('Stationen ohne bekannte Entfernung werden trotzdem aufgenommen.',

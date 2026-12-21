@@ -138,6 +138,11 @@ Neu:
   Andere werden abgewiesen (beschäftigt), auch bei der Aktion „ignorieren“. Achtung: Das Rufzeichen steht nur im
   Frame und ist nicht geprüft; die Liste hält Gelegenheitsnutzer fern, schützt aber nicht vor gefälschten Calls.
   Ab Werk aus.
+- Routing, Auto-Routing: neuer Wert „C-Text zurückhalten“ (Konfiguration › Auto-Routing, ab Werk 3 s, 0 = aus).
+  Auf Ports mit Auto-Routing gehen Kennung, C-Text und Prompt nach einem Connect an das Knotenrufzeichen erst hinaus,
+  wenn das erste Frame zeigt, dass ein Mensch anruft, oder nach dieser Zeit. Ruft ein Knoten an, geht kein Text
+  hinaus, wie bei TheNetNode. Ports ohne Auto-Routing senden wie bisher sofort. (Wirksam mit dem Gegenstück in
+  der AX.25-Verbindung.)
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
