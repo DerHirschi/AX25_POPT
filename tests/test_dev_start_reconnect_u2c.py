@@ -267,6 +267,12 @@ class TestMissingSlaves(unittest.TestCase):
         self.pm._start_missing_slaves_now(4)
         self.assertEqual(self.pm.started, [])
 
+    def test_no_thread_without_channel_ports(self):
+        with mock.patch.object(pm_mod, 'multi_ch_slave_ids', return_value=[]), \
+                mock.patch.object(pm_mod.threading, 'Thread') as thread:
+            self.pm.start_missing_slaves(4)
+        thread.assert_not_called()
+
     def test_threaded(self):
         done = threading.Event()
         with mock.patch.object(Slaves, '_start_missing_slaves_now', side_effect=lambda mid: done.set()):
