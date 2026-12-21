@@ -21,6 +21,7 @@ class StatusTab(ttk.Frame):
                    for key, head, width in zip(m.STATUS_COLUMNS, heads, widths)]
         self.table = SortableTree(self, columns, height=8, translate=False)
         self.table.pack(fill=tk.BOTH, expand=True, padx=8, pady=4)
+        self.first_tip = self.table.heading_tips({'first': tr('pg_tip_first')})        # AX25>GUI-9
         btn = ttk.Frame(self)
         btn.pack(fill=tk.X, padx=8, pady=(0, 8))
         self.reset_btn = ttk.Button(btn, text=tr('pg_reset'), command=self._reset)

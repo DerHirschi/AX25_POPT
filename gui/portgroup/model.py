@@ -407,8 +407,17 @@ def _port_counts(counts: dict) -> str:
     return ', '.join(f'{p} ({n})' for p, n in sorted(dict(counts or {}).items()))
 
 
-def station_rows(rows: list, station_tx: dict, tr) -> list:
-    """ (iid, values, tags) per station heard by the group; tag 'static' for a fixed assignment """
+def reason_text(reason, tx_mode, tr) -> str:
+    """ text of the column 'reason'; 'primary' outside mode primary is the fallback (nothing heard yet, too few
+    frames for 'best', or the chosen port can not send) - AX25>GUI-9 """
+    if reason == 'primary' and tx_mode not in (None, '', 'primary'):
+        return tr('pg_rs_primary_fb')
+    return tr(REASON_KEYS[reason]) if reason in REASON_KEYS else str(reason)
+
+
+def station_rows(rows: list, station_tx: dict, tr, tx_mode=None) -> list:
+    """ (iid, values, tags) per station heard by the group; tag 'static' for a fixed assignment;
+    tx_mode of the group: 'primary' as reason is shown as fallback when the mode is another one """
     out = []
     station_tx = {str(k).upper(): v for k, v in dict(station_tx or {}).items()}
     for row in rows or []:
@@ -418,7 +427,7 @@ def station_rows(rows: list, station_tx: dict, tr) -> list:
         dist = row.get('dist_km')
         out.append((call, (call, _port_counts(row.get('ports')), '' if row.get('first_port') is None else
                            row.get('first_port'), row.get('tx_port', ''),
-                           tr(REASON_KEYS[reason]) if reason in REASON_KEYS else str(reason),
+                           reason_text(reason, tx_mode, tr),
                            '' if fixed is None else fixed, '' if dist is None else f'{dist:.0f} km',
                            fmt_secs(row.get('age_s'))),
                     ('static',) if fixed is not None else ()))
