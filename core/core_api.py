@@ -1,3 +1,7 @@
+import logging
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from core import notify
 
@@ -14,6 +18,7 @@ class CoreAPI:
         self._port_manager      = popt_handler.port_manager
         self._core_tasker       = lambda : popt_handler.get_core_tasker
         self._get_macast_server = lambda : popt_handler.get_mcast_server()
+        self._no_automation_logged = False
         # self._scheduled_tasker  = lambda : popt_handler.get_scheduled_tasker()
 
     # ===============================================
@@ -88,9 +93,7 @@ class CoreAPI:
                 self._gui().set_aprsMail_alarm()
             else:
                 self._gui().reset_aprsMail_alarm()
-
-        if hasattr(self._gpio(), 'set_aprs_alarm'):
-            self._gpio().set_aprs_alarm(set_alarm)
+        self._set_automation_alarm('aprs', set_alarm)
 
     def set_pmsMailAlarm(self, set_alarm=True):
         if set_alarm:
@@ -100,9 +103,23 @@ class CoreAPI:
                 self._gui().pmsMail_alarm()
             else:
                 self._gui().reset_pmsMail_alarm()
+        self._set_automation_alarm('pms', set_alarm)
 
-        if hasattr(self._gpio(), 'set_pms_alarm'):
-            self._gpio().set_pms_alarm(set_alarm)
+    def _set_automation_alarm(self, name, value):
+        """ Alarm flag for the rule core (DEV-Automation S4d2; GPIO alarm outputs are rules there).
+        Called from port threads and the GUI: only sets a flag, never raises into the caller. """
+        try:
+            get_automation = getattr(self._popt_handler, 'get_automation', None)
+            automation = get_automation() if get_automation is not None else None
+            set_alarm = getattr(automation, 'set_alarm', None)
+            if set_alarm is None:
+                if not self._no_automation_logged:
+                    self._no_automation_logged = True
+                    logger.debug(f"CoreAPI: no rule core, alarm '{name}' not kept")
+                return
+            set_alarm(name, value)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'core_api_alarm', f"CoreAPI: alarm '{name}': {ex}")
 
     def set_pmsFwdAlarm(self, set_alarm=True):
         if set_alarm:
@@ -136,9 +153,7 @@ class CoreAPI:
                            detail=self._bell_detail(ch_id, msg), key=str(ch_id))
         if self._gui():
             self._gui().set_noty_bell(ch_id, msg)
-
-        if hasattr(self._gpio(), 'set_sysop_alarm'):
-            self._gpio().set_sysop_alarm(True)
+        self._set_automation_alarm('sysop', True)
 
     def _bell_detail(self, ch_id, msg='') -> str:
         """ Call and text of the bell: only sent with notify 'details' on (privacy) """
@@ -159,7 +174,5 @@ class CoreAPI:
 
         if hasattr(self._gui(), 'reset_noty_bell_alarm'):
             self._gui().reset_noty_bell_alarm()
-
-        if hasattr(self._gpio(), 'set_sysop_alarm'):
-            self._gpio().set_sysop_alarm(False)
+        self._set_automation_alarm('sysop', False)
 
