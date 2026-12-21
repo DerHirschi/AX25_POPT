@@ -42,6 +42,14 @@ Neu:
   Sysop-Passwort wird nie angezeigt. Die TNN-Portnummern ordnet man den PoPT-Ports zu. Es wird nichts
   gespeichert. Aufruf vorerst: python3 -m core.routing.tnb_import <datei.tnb> [tnnport=poptport ...]; die
   Übernahme im Routing-Fenster folgt.
+  Die Vorschau übernimmt jetzt auch ROUTES-Zeilen (QUAL=/CONSTATUS= eines Links, auch wenn sie vor den LINKS
+  stehen) und feste AXIP-Routen (AXIPR) als AXIP-Adresse des Links mit diesem Rufzeichen. Am Ende steht eine
+  Liste „Bitte von Hand übernehmen“: je Ort in PoPT (Fenster und Feld) die Werte aus der TNB, bei Ports mit
+  umgerechneten Einheiten, dazu die TELNET-Portzeile. Links auf einem AXIP-Port ohne feste Adresse (bei TNN
+  gelernte Routen) bekommen einen Hinweis: PoPT lernt die Adresse aus empfangenen Frames (MH-Liste) und behält
+  sie auch über einen Neustart; bis sich der Nachbar einmal meldet, ist er nicht erreichbar.
+- Routing: ROUTES <call> QUAL=n (Qualität eines N--Links, 10–255) wird jetzt gespeichert, wie in der
+  TNN-Startdatei, und gilt nach einem Neustart weiter. Bisher galt der Wert nur bis zum Neustart.
 - Routing: STATUS-Bake wie bei TheNetNode (BEACON_STATUS). Die Routing-Konfiguration hat dafür den neuen Abschnitt
   „Status-Bake“ mit den Funkports und dem Intervall (300–3600 s, Vorgabe 300), einzustellen im
   Routing-Fenster unter Konfiguration › Parameter. Die Bake geht vom Node-Rufzeichen an „STATUS“, ohne

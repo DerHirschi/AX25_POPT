@@ -301,7 +301,8 @@ class NetRomL3:
                         self.e.send_nodes_ui(peer, codec.encode_nodes_header(self.e.alias), to_peer=True)
                     peer.obscnt = OBC_BRO
             if peer.typ == THENET and peer.quality < 1:
-                peer.quality = self.e.params['min_quality']
+                # ROUTES <call> QUAL= of the config, else Min-Quality (TNN worqua)
+                peer.quality = getattr(peer, 'cfg_quality', 0) or self.e.params['min_quality']
 
     def rx_broadcast(self, peer, data: bytes):
         """NODES entries (UI or TNN BROAD), rx_broadcast()"""

@@ -460,6 +460,15 @@ DOC = {
             'Für N--Nachbarn über Funk, mit denen selten Verkehr ist.',
             'For N- neighbours over radio with rare traffic.'),
         origin='THENETMOD ConStatus (constatus)', gui=_LINKDLG),
+    'route_quality': Doc(
+        'links', ('Qualität von N--Links', 'Quality of N- links'),
+        ('Feste Qualität 10–255 je N--Nachbar (Rufzeichen → Qualität), statt Min-Quality.',
+         'Fixed quality 10-255 per N- neighbour (call -> quality), instead of Min-Quality.'),
+        ('Gesetzt mit ROUTES <call> QUAL=n oder im Routing-Fenster (Links, Qualität) und gespeichert wie in '
+         'der TNN-Startdatei. Wirkt nur bei Linktyp N- (TheNet).',
+         'Set with ROUTES <call> QUAL=n or in the routing window (links, quality) and stored like in the TNN '
+         'start file. Only for link type N- (TheNet).'),
+        origin='TheNetNode ROUTES <call> QUAL= (RoutesL4Para)', cli='ROUTES <call> QUAL=n'),
     'links.*.no_export_via': Doc(
         'links', ('Export-Sperre', 'Export lock'),
         ('An DIESEN Link nicht melden, was über die genannten Links läuft.',
