@@ -20,6 +20,7 @@ import time
 from cfg.logger_config import logger
 from core.security.bans import norm_ip, norm_target
 from core.security.config import normalize_security_cfg, validate_security_cfg, parse_net
+from core.security.port_allow import entry_problem, getNew_port_allow_entry, norm_entry
 from core.security.rules import RULE_DEFS, MODES, rule_keys
 
 REFRESH_SEC = 600
@@ -158,6 +159,37 @@ class SecurityAdmin:
             ent['nets'] = [n if isinstance(n, dict) else {'net': n, 'note': ''} for n in nets]
         cfg['whitelist'][service] = ent
         return self.set_cfg(cfg, save=save, who=who, action='sec_whitelist', svc=service)
+
+    def port_allow_set(self, port_id, save: bool = True, who: str = '', **fields) -> list:
+        """ R39: settings of the allow list of one port (on, action, calls, stations, digi, netrom; each optional).
+            Returns errors [(path, msg)]; nothing changes if there are any. """
+        cfg = self.get_cfg()
+        key = str(port_id)
+        ent = dict(cfg['port_allow'].get(key) or getNew_port_allow_entry())
+        unknown = set(fields) - set(ent)
+        if unknown:
+            return [(f'port_allow.{key}', f'unknown settings {sorted(unknown)}')]
+        ent.update(fields)
+        cfg['port_allow'][key] = ent
+        return self.set_cfg(cfg, save=save, who=who, action='sec_port_allow', port=key)
+
+    def port_allow_add(self, port_id, call, save: bool = True, who: str = '') -> list:
+        problem = entry_problem(call)
+        if problem:
+            return [('call', problem)]
+        ent = self.get_cfg()['port_allow'].get(str(port_id)) or getNew_port_allow_entry()
+        entry = norm_entry(call)
+        if entry in ent['calls']:
+            return []
+        return self.port_allow_set(port_id, save=save, who=who, calls=ent['calls'] + [entry])
+
+    def port_allow_remove(self, port_id, call, save: bool = True, who: str = '') -> bool:
+        ent = self.get_cfg()['port_allow'].get(str(port_id))
+        entry = norm_entry(call)
+        if not ent or entry not in ent['calls']:
+            return False
+        return not self.port_allow_set(port_id, save=save, who=who,
+                                       calls=[c for c in ent['calls'] if c != entry])
 
     def _save_async(self):
         if self._cfg_save is None:

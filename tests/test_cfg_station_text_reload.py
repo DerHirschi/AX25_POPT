@@ -28,6 +28,15 @@ class StationTextReloadTest(TmpDataDirMixin, unittest.TestCase):
         self.assertNotIn(STAT_KEY, getNew_station_cfg())
         self.assertIn(STAT_KEY, STAT_OPTIONAL_KEYS)
         self.assertIn('stat_parm_prompt', STAT_OPTIONAL_KEYS)
+        self.assertIn('stat_parm_winstop', STAT_OPTIONAL_KEYS)
+
+    def test_winstop_survives_reload(self):
+        cfg = Main_CFG()
+        ticks = {'qth': False, 'loc': True, 'si_ask': False, 'si_answer': True, 'all_sysop': False}
+        conf = dict(getNew_station_cfg(), stat_parm_Call=CALL, stat_parm_winstop=ticks)
+        self.assertTrue(cfg.set_stat_CFG_fm_conf(conf))
+        cfg.close_saves()
+        self.assertEqual(Main_CFG().get_stat_CFG_fm_call(CALL).get('stat_parm_winstop'), ticks)
 
     def test_prompt_survives_reload(self):
         cfg = Main_CFG()

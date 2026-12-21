@@ -40,6 +40,8 @@ from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRA
 from bbs.bbs_mail_import import get_mail_import
 from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
+from bbs import bbs_net_data as net_data
+from bbs.bbs_net_data import NetDayStore
 from bbs.bbs_status import BBSStatus, ACTIVE_STATES, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
 from bbs import bbs_cfg_check
@@ -68,6 +70,7 @@ class BBS:
         # Config's
         self._pms_cfg: dict      = POPT_CFG.get_BBS_cfg()
         self._fwd_cfg            = self._pms_cfg.get('fwd_bbs_cfg',  {})
+        self._fix_dead_conn_timeouts()
         prime_hosts(self._fwd_cfg)      # AXIP host names, off the CLI thread (R19d SOLL 1)
         # call locks of the BBS login in the security window (SKIZZE_CALL_SPERRE_GUI, variant A)
         from core.security import get_security
@@ -119,6 +122,11 @@ class BBS:
         self._sys_pn_q              = []   # (call, topic, text) from any thread (queue_system_pn)
         self._sys_pn_lock           = threading.Lock()
         self._sys_bl_q              = []   # (topic, subject, text, bid) from any thread (queue_system_bulletin)
+        # PRIO 58c: network data from the R: lines (today in memory, older days in the DB)
+        self._net                   = NetDayStore(str(self._pms_cfg.get('user', '') or ''))
+        self._net_lock              = threading.Lock()
+        self._net_flush_next        = time.time() + self.NET_FLUSH_EVERY
+        self._net_prune_day         = ''
         # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
@@ -175,6 +183,7 @@ class BBS:
             BBS_LOG.info(self._logTag + "ReInit: Read new Config")
             self._pms_cfg       = POPT_CFG.get_BBS_cfg()
             self._fwd_cfg       = self._pms_cfg.get('fwd_bbs_cfg', {})
+            self._fix_dead_conn_timeouts()
             prime_hosts(self._fwd_cfg)
             self._fwd_port_cfg  = self._pms_cfg.get('fwd_port_cfg', {})
 
@@ -277,19 +286,47 @@ class BBS:
             return False
         return True
 
-    def stop_fwd(self, port_id=None, call='', deadline_s=FWD_STOP_DEADLINE):
+    def stop_fwd(self, port_id=None, call='', deadline_s=FWD_STOP_DEADLINE, until_resume=False):
         """ Non blocking. No new forward on the port (None = all, PoPT exit), running sessions
-        end on their next turn with FQ. Port stops expire, so the port forwards again after reinit. """
+        end on their next turn with FQ. Port stops expire, so the port forwards again after reinit.
+        until_resume (PRIO 53 DX mode, E4): the port stop holds until resume_fwd(port_id). """
         if not call:
             if port_id is None:
                 self._fwd_stop[None] = float('inf')
-            else:
+            elif until_resume:
+                self._fwd_stop[port_id] = float('inf')
+            elif self._fwd_stop.get(port_id) != float('inf'):     # an expiring stop never shortens a held one
                 self._fwd_stop[port_id] = time.time() + float(deadline_s) + FWD_STOP_GRACE
         conns = self._get_fwd_conns(port_id, call)
         for bbs_conn in conns:
             bbs_conn.request_stop()
         BBS_LOG.info(self._logTag + f'Stop FWD: port {port_id} call {call or "*"}: {len(conns)} session(s)')
         return len(conns)
+
+    def resume_fwd(self, port_id) -> bool:
+        """ PRIO 53 DX mode (E4): ends a port stop of stop_fwd(port_id, until_resume=True); the next schedule run
+            forwards as usual. Never lifts the stop of the PoPT exit (port None). -> True if a stop was lifted """
+        if port_id is None or port_id not in self._fwd_stop:
+            return False
+        del self._fwd_stop[port_id]
+        BBS_LOG.info(self._logTag + f'Resume FWD: port {port_id}')
+        return True
+
+    def set_port_quiet_query(self, fnc=None):
+        """ PRIO 53 DX mode (E3): fnc(port_id) -> bool, True = the port is quiet: no MAIL beacon there.
+            None removes the query. Set by the DX core (core/dx_mode.py, DEV-Core). """
+        self._port_quiet_query = fnc if callable(fnc) else None
+
+    def is_port_quiet(self, port_id) -> bool:
+        fnc = getattr(self, '_port_quiet_query', None)
+        if fnc is None:
+            return False
+        try:
+            return bool(fnc(port_id))
+        except Exception as ex:
+            # the query must not stop the beacon task; a broken query counts as 'not quiet'
+            log_throttled(logger, logging.ERROR, 'bbs_port_quiet', self._logTag + f'port quiet query: {ex!r}')
+            return False
 
     def fwd_active(self, port_id=None) -> bool:
         return bool(self._get_fwd_conns(port_id))
@@ -326,6 +363,28 @@ class BBS:
         """ Main Loop(Port-Handler) Speed """
         return self._tasker_queue()
 
+    def _fix_dead_conn_timeouts(self) -> list:
+        """ On load: t_o_dead_conn 0 / below 1 becomes 5 min, written back once (also for the connect task of
+            the scheduler, which reads the saved config) with one log line per partner. -> fixed partners """
+        fixed = []
+        for call, pcfg in (self._fwd_cfg or {}).items():
+            if not isinstance(pcfg, dict) or 't_o_dead_conn' not in pcfg:
+                continue
+            value = pcfg.get('t_o_dead_conn')
+            minutes = bbs_cfg_check.dead_conn_minutes(value)
+            if minutes != value:
+                pcfg['t_o_dead_conn'] = minutes
+                fixed.append(call)
+                logger.warning(self._logTag + f'Forward partner {call}: dead connection timeout {value!r} is not '
+                                              f'allowed (a silent partner would block the port), set to {minutes} min')
+        if fixed:
+            try:
+                POPT_CFG.set_BBS_cfg(self._pms_cfg)
+                POPT_CFG.request_save()
+            except Exception as ex:
+                logger.error(self._logTag + f'dead connection timeout: saving the fix failed: {ex!r}')
+        return fixed
+
     def _step(self, name: str, fnc, *args):
         """ Long run (CLEANUP>BBS-7 H2): one failing step must not stop the steps after it - before, a
             mail import failing for good stopped the forward silently. Logged per step, throttled. """
@@ -341,13 +400,96 @@ class BBS:
         for name, fnc in (('prune_dead_fwd', self._prune_dead_fwd_conns), ('web_pn', self._web_pn_task),
                           ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                           ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
-                          ('passive_fwd', self._passive_fwd_task)):
+                          ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task)):
             self._step(name, fnc)
         if self._pms_cfg_hasChanged:
             if self._step('reinit', self._reinit):
                 return
         self._60sec_task()
         # self._30sec_task()
+
+    # PRIO 58c: network data and partner suggestion (bbs/bbs_net_data.py); read only, no network traffic
+    NET_FLUSH_EVERY = 600           # s
+    NET_KEEP_DAYS   = 400
+
+    def note_rx_path(self, lines, via_call: str = '', typ: str = '', passive: bool = False, rx_ts=None) -> bool:
+        """ A stored mail's R: lines (newest first). From any thread; never raises. """
+        try:
+            net = getattr(self, '_net', None)
+            if net is None:
+                return False
+            net.own_call = str(self._pms_cfg.get('user', '') or '').upper().split('-')[0]
+            with self._net_lock:
+                return net.add_mail(list(lines or ()), rx_ts, typ=str(typ or ''), via_call=str(via_call or ''),
+                                    src='passive' if passive else 'r', db=self._net_db(), passive=passive)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'bbs_net_note', self._logTag + f'net data: {ex!r}')
+            return False
+
+    def _net_db(self):
+        """ the DB layer if it has the 58c tables (DEV-DB db_bbs_net), else None: data stays in memory """
+        db = getattr(self, '_db', None)
+        return db if db is not None and hasattr(db, 'bbs_net_edges_upsert') else None
+
+    def _net_task(self, now: float = None):
+        now = time.time() if now is None else now
+        if now < getattr(self, '_net_flush_next', 0):
+            return
+        self._net_flush_next = now + self.NET_FLUSH_EVERY
+        db = self._net_db()
+        if db is None:
+            return
+        with self._net_lock:
+            self._net.flush(db, now)
+        today = net_data.utc_day(now)
+        if self._net_prune_day != today:
+            self._net_prune_day = today
+            db.bbs_net_prune(net_data.utc_day(now - self.NET_KEEP_DAYS * 86400))
+
+    def _net_reachable(self, call: str) -> str:
+        """ '' or how the box is reachable for us, from what is known anyway (no traffic) """
+        call = str(call or '').upper().split('-')[0]
+        get_engine = getattr(self._port_handler, 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        if engine is not None and getattr(engine, 'enabled', False):
+            engine.want_snapshot('nodes')       # NETROM>BBS-12: ask every time, else the worker stops building it
+            snap = engine.latest_snapshot() or {}
+            for node in snap.get('nodes') or ():
+                if str(node.get('call', '')).upper().split('-')[0] == call and (node.get('best_quality') or 0) > 0:
+                    return 'netrom'
+        get_mh = getattr(self._port_handler, 'get_MH', None)
+        mh = get_mh() if callable(get_mh) else None
+        if mh is not None:
+            for c in (call, *(f'{call}-{i}' for i in range(1, 16))):
+                if mh.mh_get_data_fm_call(c):
+                    return 'mh'
+        if self._mb_rx_sender_known(call):
+            return 'beacon'
+        return ''
+
+    def get_partner_suggestions(self, now: float = None) -> list:
+        """ PRIO 58c: suggestions on request (button in the forward settings). Only a list: nothing is saved and
+            no connection is made. Runs DB queries: call it off the Tk thread. """
+        now = time.time() if now is None else now
+        db = self._net_db()
+        if db is None:
+            return []
+        with self._net_lock:
+            self._net.flush(db, now)
+        rows = db.bbs_net_origins_since(net_data.utc_day(now - net_data.WINDOW_DAYS * 86400)) or []
+        nodes = {n.get('callsign'): n.get('address') or '' for n in (db.bbs_net_nodes() or [])}
+        hints = {(h.get('kind'), h.get('subject')): h for h in (db.bbs_net_hints() or [])}
+        stats = {c: q.get('bbs_fwd_statistic', {}) for c, q in self._fwd_BBS_q.items()}
+        return net_data.suggest(rows, list(self._fwd_cfg or {}), str(self._pms_cfg.get('user', '') or ''),
+                                reachable=self._net_reachable, nodes=nodes, statistics=stats, hints=hints, now=now)
+
+    def set_suggestion_state(self, kind: str, subject: str, state: str, text: str = '') -> bool:
+        """ 'declined' -> quiet for 3 months; 'accepted' -> never again (the editor is only pre-filled) """
+        db = self._net_db()
+        if db is None or state not in ('new', 'declined', 'accepted'):
+            return False
+        until = net_data.decline_until() if state == 'declined' else None
+        return bool(db.bbs_net_hint_set(kind, subject, state, until, text))
 
     def _passive_fwd_task(self):
         passive = getattr(self, '_passive_fwd', None)
@@ -525,6 +667,9 @@ class BBS:
         for port_id, pcfg in active.items():
             interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
             if not timer.due(port_id, interval, now):
+                continue
+            if self.is_port_quiet(port_id):
+                # DX mode (E3, SKIZZE_DXMODUS): skipped in its rhythm; the timer runs on, nothing is caught up
                 continue
             try:
                 self.send_mail_beacon(port_id, pcfg)

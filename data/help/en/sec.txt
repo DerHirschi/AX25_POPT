@@ -8,6 +8,7 @@
 @syntax SEC ACK <id>|ALL
 @syntax SEC UNBAN <ip|net>
 @syntax SEC CALL <call> I|R [port|*] [min]
+@syntax SEC ALLOW [port] [ON|OFF|DM|IGNORE|ADD <call>|DEL <call>]
 @see SYS
 View and control of the security system. Every SEC command needs the
 sysop login (SYS) or the user right security_sysop, because the output
@@ -31,6 +32,17 @@ SEC UNBAN <ip|net>  lift a ban
 SEC CALL <call> I|R [port|*] [min]
                  block a call (I = ignore, R = reject)
 SEC CALL <call> - [port|*]  unblock a call
+SEC ALLOW [port] show the allow lists per port for incoming connects
+SEC ALLOW <port> ON|OFF   port takes connects only from the list / open
+SEC ALLOW <port> DM|IGNORE  others get a DM (default) / no answer
+SEC ALLOW <port> DIGI ON|OFF    digi through the port follows the list
+SEC ALLOW <port> NETROM ON|OFF  check NET/ROM L4 connects too
+SEC ALLOW <port> ADD|DEL <call> entry: MD1ABC-3 only this SSID,
+                 MD1ABC every SSID, MD7* wildcards (* ?)
+                 The block list comes first. Outgoing connects, running
+                 links and beacons are never affected. Calls can be
+                 forged: the list keeps casual users out, it is no
+                 password.
 SEC UNLOCK <call> [service]  lift the wait after failed logins
 SEC ACK <id>|ALL     mark notices as seen
 Short forms: SEC B C E T R W N (BAN, UNBAN, CALL, UNLOCK, ACK in full).

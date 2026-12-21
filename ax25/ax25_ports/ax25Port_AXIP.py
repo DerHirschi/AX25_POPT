@@ -1,4 +1,5 @@
 import errno
+import ipaddress
 import logging
 import socket
 import struct
@@ -9,7 +10,6 @@ import time
 from ax25 import crc_x25
 from ax25.ax25Error import AX25DeviceFAIL, MCastInitError, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss
-from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
@@ -47,7 +47,24 @@ AXIP_PATH_ERRNOS = frozenset(getattr(errno, name) for name in (
     'ENOPROTOOPT', 'EOPNOTSUPP', 'EINVAL', 'EAFNOSUPPORT', 'EDESTADDRREQ')
     if hasattr(errno, name))
 AXIP_ERR_REOPEN_S = 60.0    # kind 3 only, with no working socket call in between: reopen after this
+AXIP_BIND_CHECK_S = 30.0    # NIT-1 b: this often the port checks that its bound address is still one of this host
 AXIP_DNS_PENDING_MAX = 8    # H1: host name lookups running in the background at a time (per port)
+
+
+def axip_unwrap(datagram: bytes):
+    """ One AXIP datagram (AX.25 frame + CRC-16/X.25, low byte first) -> (frame bytes, '') or (None, reason).
+    reason: 'oversize' (>= AXIP_RX_SIZE, probably truncated), 'short' (no room for a CRC), 'crc_error'.
+    Pure and Tk-free: the port (_rx_datagram) and the replay test (tests/axip_replay.py) use the same check """
+    datagram = bytes(datagram or b'')
+    if len(datagram) >= AXIP_RX_SIZE:
+        return None, 'oversize'
+    if len(datagram) < 3:
+        return None, 'short'
+    pack = datagram[:-2]
+    crc = datagram[-2] | (datagram[-1] << 8)
+    if crc_x25(pack) != crc:
+        return None, 'crc_error'
+    return pack, ''
 
 
 def _err_kind(ex: OSError) -> str:
@@ -121,6 +138,8 @@ class AXIP(DeviceReopenMixin, AX25Port):
                 raise AX25DeviceFAIL
 
             self.device_is_running = True
+            self._axip_bind_check_t = time.monotonic() + AXIP_BIND_CHECK_S     # the bind just worked
+            self._axip_err_since = {}
             get_security().register_service('axip', proto='udp', port_id=self.port_id, local=self._port_param)
             # MCast (reopen: the server still has this port, set_mcast_port would refuse a second time)
             if self._port_cfg.get('parm_axip_Multicast', False) and not (
@@ -216,11 +235,13 @@ class AXIP(DeviceReopenMixin, AX25Port):
         device = getattr(self, 'device', None)
         if device is None:
             raise AX25DeviceERROR('AXIP socket gone', self)
+        if time.monotonic() >= getattr(self, '_axip_bind_check_t', 0.0):
+            self._axip_bind_check()
         for _round in range(RX_ERR_ROUNDS):
             try:
                 udp_recv = device.recvfrom(AXIP_RX_SIZE)
             except (BlockingIOError, InterruptedError):
-                self._axip_sock_ok()
+                self._axip_sock_ok('RX')
                 return RxBuf()  # Keine Daten verfügbar
             except OSError as e:
                 # H1: a broken socket is a device loss, the port thread opens a new one. Before: logged and
@@ -233,12 +254,42 @@ class AXIP(DeviceReopenMixin, AX25Port):
                 log_throttled(logger, logging.ERROR, ('axip_rx', self.port_id),
                               f"Port {self.port_id}: AXIP RX failed: {e!r}")
                 return RxBuf()
-            self._axip_sock_ok()
+            self._axip_sock_ok('RX')
             return self._rx_datagram(udp_recv)
         return RxBuf()
 
-    def _axip_sock_ok(self):
-        self._axip_err_since = 0.0
+    def _axip_sock_ok(self, where: str):
+        """ a socket call worked: the safety net of this side starts again. RX and TX apart (SECURITY>AX25-7
+        NIT-1 a): an empty receive buffer at every idle poll must not hide a send side that only fails """
+        since = self.__dict__.get('_axip_err_since')
+        if since:
+            since.pop(where, None)
+
+    def _axip_bind_check(self):
+        """ SECURITY>AX25-7 NIT-1 b: the bound address is gone (fixed address after an ISP reconnect, a new
+        DHCP lease): sendto then reports ENETUNREACH, a path error that never reopens - the port stayed on a dead
+        address for good. A test bind to port 0 of the same address tells; gone -> device loss, the reopen
+        (backoff) binds again and resolves an empty host again. Every AXIP_BIND_CHECK_S, never for the
+        wildcard address """
+        self._axip_bind_check_t = time.monotonic() + AXIP_BIND_CHECK_S
+        host = str((getattr(self, '_port_param', None) or ('',))[0] or '')
+        if not host or host == '0.0.0.0':
+            return
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            return      # a host name: bind() would ask DNS here, in the port thread (SECURITY>AX25-12 NIT)
+        probe = None
+        try:
+            probe = socket.socket(family=socket.AF_INET, type=socket.SOCK_DGRAM)
+            probe.bind((host, 0))
+        except OSError as e:
+            if e.errno == errno.EADDRNOTAVAIL:
+                raise AX25DeviceERROR(f'AXIP bound address {host} is no longer one of this host', self)
+            logger.debug(f"Port {self.port_id}: AXIP bind check {host}: {e!r}")
+        finally:
+            if probe is not None:
+                probe.close()
 
     def _axip_sock_error(self, ex: OSError, where: str):
         """ H1: raises AX25DeviceERROR for a broken socket (kind 'socket', or kind 'other' for AXIP_ERR_REOPEN_S
@@ -248,11 +299,12 @@ class AXIP(DeviceReopenMixin, AX25Port):
             raise AX25DeviceERROR(f'AXIP {where}: {ex!r}', self)
         if kind == 'other':
             now = time.monotonic()
-            since = getattr(self, '_axip_err_since', 0.0) or now
-            self._axip_err_since = since
+            side = 'RX' if where == 'RX' else 'TX'
+            sides = self.__dict__.setdefault('_axip_err_since', {})
+            since = sides.setdefault(side, now)
             self.axip_other_errors = getattr(self, 'axip_other_errors', 0) + 1
             if now - since >= AXIP_ERR_REOPEN_S:
-                self._axip_err_since = 0.0
+                sides.pop(side, None)
                 raise AX25DeviceERROR(f'AXIP {where}: only errors for {now - since:.0f} s, last {ex!r}', self)
             log_throttled(logger, logging.WARNING, ('axip_other_err', self.port_id),
                           f"Port {self.port_id}: AXIP {where} error {ex!r}, frame dropped "
@@ -268,21 +320,17 @@ class AXIP(DeviceReopenMixin, AX25Port):
             if not security.allow('axip', src_ip):
                 return RxBuf()
             security.count('axip', src_ip, rx=len(recv_buff), port_id=self.port_id)
-            if len(recv_buff) >= AXIP_RX_SIZE:
+            pack, reason = axip_unwrap(recv_buff)
+            if reason == 'oversize':
                 security.report('axip', src_ip, 'oversize', port_id=self.port_id, size=len(recv_buff))
                 return RxBuf()
-            ###################################
-            # CRC
-            crc = recv_buff[-2:]
-            crc = int(bytearray2hexstr(crc[::-1]), 16) if len(crc) == 2 else -1
-            pack = recv_buff[:-2]
-            calc_crc = crc_x25(pack)
             ret = RxBuf()
             ret.axip_add = to_call_ip_addr
-            if calc_crc == crc:
+            if pack is not None:
                 ret.raw_data = pack
                 ret.kiss_frame = b''
             else:
+                # 'short' counted as a CRC error, as before (no room for a CRC)
                 security.report('axip', src_ip, 'crc_error', port_id=self.port_id, size=len(recv_buff))
             return ret
         except Exception as e:
@@ -338,7 +386,7 @@ class AXIP(DeviceReopenMixin, AX25Port):
                                   f"Port {self.port_id}: AXIP TX to {fmt_addr(frame.axip_add)} dropped "
                                   f"({errno.errorcode.get(e2.errno, e2.errno)}, {self.axip_tx_refused} so far)")
                     return
-            self._axip_sock_ok()
+            self._axip_sock_ok('TX')
             security.count('axip', axip_add, tx=len(frame.data_bytes) + 2, port_id=self.port_id)
             if self._axip_watch_on:
                 self._axip_watch.tx(tuple(frame.axip_add))

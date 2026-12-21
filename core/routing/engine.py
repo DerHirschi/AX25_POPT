@@ -63,6 +63,7 @@ SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (categor
 QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
 STOP_WAIT = 3.0           # s: stop() waits at most this long for db.lock
 INVENTORY_IDLE = 600.0    # s: the inventory feed stops when nobody took a batch for this long
+DX_FACTOR_MAX = 4         # DX mode: full NODES report to N+ neighbours at most this much rarer
 PORT_WAIT = 1.0           # s: port threads wait at most this long for db.lock
 WATCHDOG_EVERY = 1.0      # s: watchdog thread interval
 STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning with its stack
@@ -141,6 +142,7 @@ class RoutingEngine:
         self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
         self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
         self.best = BestTracker()         # route audit E2: change of the best neighbour per destination
+        self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
         self._l4_refused = {}            # blocked L4 caller -> last log (monotonic), accept_l4()
         self._inventory_wanted = None    # monotonic time of the last take_inventory()
@@ -1688,6 +1690,24 @@ class RoutingEngine:
                     self._guard_errors.add(key)
                 WLOG.error(f'{name} step failed: {ex!r}', exc_info=True)
             return None
+
+    def set_dx_factor_query(self, fnc):
+        """DX mode (DEV-Core, PRIO 53 E5): fnc(port_id) -> factor for the full NODES report on that port
+        (1 = normal). Called by the worker under db.lock: it must only read a field, never block or log.
+        None = off."""
+        self._dx_factor_query = fnc
+
+    def dx_factor(self, peer) -> int:
+        """Worker: factor for the full NODES report (infocast) to this neighbour. Only N+ neighbours
+        (L2-connected, routes there time out after 60 min): 1..DX_FACTOR_MAX. N- (UI broadcasts, the
+        neighbour drops us after 60 min), INP (nothing to stretch) and the rest: always 1."""
+        fnc = self._dx_factor_query
+        if fnc is None or peer.typ != TNN:
+            return 1
+        try:
+            return max(1, min(DX_FACTOR_MAX, int(fnc(peer.port_id) or 1)))
+        except Exception:       # a broken query must not stop the broadcasts: normal interval
+            return 1
 
     def _best_peer(self, dest: str) -> str:
         """Worker (db.lock held): call of the best neighbour to dest, '' = not reachable."""
