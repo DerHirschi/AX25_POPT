@@ -27,6 +27,7 @@ from prp.prp_admin import prpAdmin_fields as fields
 from prp.prp_admin import port_guard
 
 from .common import TabBase
+from .port_mask import PortMaskDialog, port_item_of
 from .theme import tr, palette, theme_bg, fmt_duration
 
 MODE_CONFIG = 'config'
@@ -205,9 +206,15 @@ class EditorTab(TabBase):
         self._path = ttk.Label(top, style='PRPTitle.TLabel')
         self._path.grid(row=0, column=0, sticky='w')
         self._reload_btn = ttk.Button(top, text=tr('prpa_refresh'), command=self._reload_current, state='disabled')
-        self._reload_btn.grid(row=0, column=1, sticky='e')
+        self._reload_btn.grid(row=0, column=2, sticky='e')
+        # P1b: the local settings form for a port (only config mode, only port_cfgs.<id>)
+        self._mask_btn = ttk.Button(top, text=tr('prpa_ed_mask'), command=self._open_mask, state='disabled')
+        self._mask_btn.grid(row=0, column=1, sticky='e', padx=(0, 8))
+        Tooltip(self._mask_btn, tr('prpa_ed_mask_tip'))
+        self._mask = None
+        self._mask_item = None
         self._path_info = ttk.Label(top, style='PRPQuiet.TLabel')
-        self._path_info.grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 6))
+        self._path_info.grid(row=1, column=0, columnspan=3, sticky='w', pady=(2, 6))
 
         form_f = ttk.Frame(self)
         form_f.grid(row=1, column=1, sticky='nsew')
@@ -423,6 +430,11 @@ class EditorTab(TabBase):
         self._current = path.split('.')[0]
         self._clear_form()
         self._path.configure(text=path)
+        self._mask_item = port_item_of(path) if self.mode == MODE_CONFIG else None
+        if self._mask_item is not None and not isinstance(self._get_path_value(f'port_cfgs.{self._mask_item}'),
+                                                          dict):
+            self._mask_item = None
+        self._mask_btn.configure(state='normal' if self._mask_item is not None else 'disabled')
         value = self._get_path_value(path)
         self._rows_left = MAX_ROWS
         if isinstance(value, dict):
@@ -648,6 +660,50 @@ class EditorTab(TabBase):
         sel = self._tree.selection()
         if sel:
             self._show(sel[0])
+
+    # ------------------------------------------------------------------
+    # P1b: settings form (gui/prp/admin/port_mask.py)
+    def remote_value(self, top):
+        return self._values.get(top)
+
+    def remote_path_value(self, path):
+        return self._get_path_value(path)
+
+    def pending_changes(self) -> dict:
+        return dict(self._changes)
+
+    def _open_mask(self):
+        item = getattr(self, '_mask_item', None)
+        if item is None:
+            return
+        if self._mask is not None:
+            try:
+                self._mask.lift()
+                return
+            except tk.TclError:
+                self._mask = None
+        self._mask = PortMaskDialog(self, item, self.call, gui_lang())
+
+    def take_mask_changes(self, paths: dict, shown=None) -> int:
+        """ checked {path: value} of the form -> changes (a value back at the original drops the change) """
+        for path, value in paths.items():
+            original = self._get_path_value(path)
+            if value == original or (isinstance(original, (list, tuple)) and isinstance(value, (list, tuple))
+                                     and list(value) == list(original)):
+                self._changes.pop(path, None)
+            else:
+                self._changes[path] = value
+            self._invalid.discard(path)
+            self._errors.pop(path, None)
+        self._mask = None
+        self._mark_tree()
+        self._update_footer()
+        sel = self._tree.selection()
+        if shown and self._tree.exists(shown):
+            self._show(shown)
+        elif sel:
+            self._show(sel[0])
+        return len(paths)
 
     def review_rows(self):
         """ P1a: Vorher -> Nachher je Änderung (Tk-frei berechnet) """
