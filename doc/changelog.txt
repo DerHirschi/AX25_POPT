@@ -11,6 +11,10 @@ Neu:
   Felder, die bei der gewählten Forward-Art oder dem Port nicht gelten, sind grau. Falsche Eingaben werden beim
   Wechsel zum nächsten Partner genannt, statt still verworfen zu werden; ein ungültiger Rufzeichen-Name legt
   keinen Partner „NOCALL“ mehr an. Routing-Eingaben bleiben erhalten, wenn ein Partner dazukommt oder geht.
+- Pipe-Werkzeug, Grundlage der Überarbeitung (PRIO 60): Pipes werden jetzt an einer Stelle im Kern
+  angelegt, geändert, gestartet und gestoppt. Eine geänderte Pipe ersetzt die alte sauber. Schlägt der Start
+  fehl, läuft die alte weiter und die Einstellung bleibt. Eine Pipe für alle Ports startet sofort auf jedem
+  laufenden Port, nicht erst nach einem Neustart. Bedienung und Fenster ändern sich noch nicht.
 - DX-Modus, Kern (Grundlage für PRIO 53): Kommt DX, kann PoPT den Funkkanal frei machen und danach genau den
   Zustand von vorher zurückbringen. Die Einstellungen werden dabei nie geändert, und ein Neustart beendet den Modus.
   Ab Werk schaltet nur der Nutzer ihn ein; bei DX-Alarm nur, wenn eingestellt. Er endet nach einem Nachlauf nach dem
@@ -1244,6 +1248,10 @@ Fixes:
   nur in der Verlaufsliste. Jetzt steht er auch als Warnung im Log, höchstens einmal je Minute und Eintrag.
 - MCast-Station: Der C-Text folgt jetzt derselben Regel wie bei NODE und BOX. Vorher bekam ein Converse-Host
   über seinen Host-Link den C-Text der MCast-Station, weil sie ihn beim Start neu lud.
+- Pipe mit Datei: Fehlt die Sendedatei, gilt das nicht mehr als Fehler (nichts zu senden), statt die Pipe nach
+  ein paar Runden abzuschalten. Die Empfangsdatei legt PoPT selbst an, wenn der Ordner existiert. Ein falscher
+  Pfad (Ordner statt Datei) bricht den Empfang nicht mehr ab. Beim Beenden schließt PoPT auch die Pipes von
+  Ports, deren Gerät gerade nicht läuft.
 - Converse-Host-Links zu TNN: Text und private Nachrichten von TNN-Nutzern mit Nickname kamen nicht an,
   wenn der Nickname Leerzeichen enthält. Eine Nachricht von einem Partner, die niemanden erreicht, steht
   jetzt als Warnung im Log (ohne den Text).
