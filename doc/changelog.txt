@@ -998,6 +998,10 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Scheduler: Eine fehlerhafte Bake, APRS-Bake, Mail- oder Forward-Aufgabe oder eine Auto-Verbindung hält die anderen
+  nicht mehr an. Jede Aufgabe läuft für sich; ein Fehler steht mit Typ, Rufzeichen und Port im Log (gedrosselt),
+  eine Auto-Verbindung mit Fehler wird beendet. Vorher liefen nach einem solchen Fehler keine Baken und keine
+  Forward-Connects mehr, bis PoPT neu gestartet wurde.
 - Direwolf-Port mit erzeugter direwolf.conf: Dire Wolf 1.7 öffnete neben dem KISS-Port von PoPT zusätzlich
   seinen Standardport 8001 auf allen Netzwerkschnittstellen. Die erzeugte Datei schaltet ihn jetzt ab
   (KISSPORT 0 vor dem Port von PoPT). PoPT schreibt die Datei beim nächsten Abgleich neu (Befund U2c).
