@@ -147,6 +147,29 @@ class TestLru(Base):
         self.assertFalse(any(n.endswith('.tmp') for n in os.listdir(folder)))
 
 
+class TestQuietPaths(Base):
+    """ AP-10: the two quiet excepts - missing meta file counts the image alone; a file that cannot be
+    removed is logged (throttled DEBUG), a file already gone is not. """
+    def test_tile_without_meta_counts_image(self):
+        self.cache.get(URL, 1, 1, 1, UA)
+        img = self.cache._path(URL, 1, 1, 1)
+        os.remove(self.cache._meta_path(img))
+        fresh = tdc.TileDiskCache(self.dir, 10 * 1024 * 1024, http_get=self.server, clock=self.clock)
+        self.assertEqual(fresh.size(), os.path.getsize(img))
+
+    def test_remove_gone_quiet_other_error_logged(self):
+        from unittest import mock
+        img = os.path.join(self.dir, 'gone.img')
+        with mock.patch('core.map.tile_disk_cache.log_throttled') as logged:
+            self.cache._remove(img)                         # neither file there: quiet
+        logged.assert_not_called()
+        with mock.patch('core.map.tile_disk_cache.os.remove', side_effect=PermissionError('ro')), \
+                mock.patch('core.map.tile_disk_cache.log_throttled') as logged:
+            self.cache._remove(img)
+        self.assertEqual(logged.call_count, 2)
+        self.assertIn('not removed (PermissionError)', logged.call_args[0][3])
+
+
 class TestThreads(Base):
     def test_parallel_gets(self):
         errors = []

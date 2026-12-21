@@ -187,7 +187,7 @@ class TileDiskCache:
         try:
             os.utime(img_path, (now, now))
         except OSError:
-            pass
+            pass                                    # only the LRU order on disk: the index has the new time
 
     def _write(self, img_path, data, meta, now):
         """data None: only the meta file (304). Atomic per file (tmp + replace)."""
@@ -229,7 +229,7 @@ class TileDiskCache:
                     try:
                         os.remove(path)             # left over from a crash
                     except OSError:
-                        pass
+                        pass                        # not ours to remove now: tried again at the next start
                     continue
                 if not name.endswith('.img'):
                     continue
@@ -239,7 +239,7 @@ class TileDiskCache:
                     try:
                         size += os.path.getsize(self._meta_path(path))
                     except OSError:
-                        pass
+                        pass                        # no meta file (old tile or crash): the image counts alone
                 except OSError:
                     continue
                 self._index[path] = [size, st.st_mtime]
@@ -264,8 +264,11 @@ class TileDiskCache:
         for path in (img_path, self._meta_path(img_path)):
             try:
                 os.remove(path)
-            except OSError:
-                pass
+            except FileNotFoundError:
+                pass                                # already gone (meta of an old tile, or removed by hand)
+            except OSError as e:
+                log_throttled(logger, logging.DEBUG, ('map_tile_remove', e.__class__.__name__),
+                              f"Map: tile cache file not removed ({e.__class__.__name__})")
 
 
 _shared = {'cache': None}
