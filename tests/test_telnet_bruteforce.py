@@ -127,6 +127,17 @@ class TestServerWait(_MatrixCase):
                                               for e in self.log.recent(0))))
         self.assertNotIn('report', sec.calls)                  # no login_fail report: the wait is not extended
 
+    def test_logbook_line_throttled_access_log_complete(self):
+        """ SECURITY NIT-1: one log book line per IP while it waits, every attempt in the access log. """
+        self.start_with(WaitSecurity(call_wait=45.0))
+        with self.assertLogs('Logbook', level='WARNING') as logs:
+            for _ in range(5):
+                c = self.login_password('falsch1')
+                self.assertTrue(c.closed(5))
+        self.assertEqual(len([r for r in logs.records if '(wait)' in r.getMessage()]), 1)
+        self.assertTrue(self.wait(lambda: len([e for e in self.log.recent(0)
+                                               if (e.get('d') or {}).get('reason') == 'wait']) == 5))
+
     def test_long_wait_shown_without_number(self):
         self.start_with(WaitSecurity(call_wait=600.0))
         c = self.login_password('falsch1')

@@ -24,7 +24,7 @@ from ax25.ax25_ports.telnet.access_log import TelnetAccessLog, safe_text, MAX_CA
 from ax25.ax25_ports.telnet.security_hook import TelnetSecurity
 from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
 from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output
-from cfg.log_helpers import log_throttled, mask_host
+from cfg.log_helpers import Throttle, log_throttled, mask_host
 from cfg.logger_config import logger, LOG_BOOK
 from ax25.ax25Error import fmt_addr
 
@@ -267,6 +267,7 @@ class TelnetServer:
             from cfg.constant import CFG_data_path
             access_log = get_access_log(CFG_data_path + 'telnet/', cfg.get('log_retention', 180))
         self.access_log = access_log
+        self._wait_log = Throttle()      # log book lines of waiting login attempts, per IP
         self.security = security or TelnetSecurity(self.port_id, cfg)
         self.auth = TelnetAuthenticator(port, user_db, call_block_state=self.security.call_block_state,
                                         sysop_rights=sysop_rights or _sysop_rights_check(handler))
@@ -564,7 +565,16 @@ class TelnetServer:
     def _login_failed(self, session, call: str, reason: str):
         call = safe_text(call, MAX_CALL_LEN)          # raw login input: no escape sequences in any log (T11)
         self.access_log.log('login_fail', self.port_id, session.ip, call, reason=reason)
-        LOG_BOOK.warning(f'Telnet port {self.port_id}: login failed {call or "-"} from {session.ip} ({reason})')
+        line = f'Telnet port {self.port_id}: login failed {call or "-"} from {session.ip} ({reason})'
+        if reason == 'wait':
+            # a botnet reconnecting fast while it has to wait: one log book line per IP and minute (SECURITY NIT-1);
+            # the access log keeps every attempt
+            ok, suppressed = self._wait_log.allow(session.ip)
+            if not ok:
+                return
+            if suppressed:
+                line += f' (+{suppressed} in {round(self._wait_log.interval)} s)'
+        LOG_BOOK.warning(line)
         if reason in NOT_A_LOGIN_FAIL:
             return
         if reason == 'call_blocked':
