@@ -334,7 +334,7 @@ Neu:
   Kopien, Duplikate, wegen fester Adresse verworfene Frames, Anmeldehinweise). Neuer
   Statistikbereich "mcast" (nur Sysop) mit Kanal- und Mitgliedertabelle; Adressen nur maskiert.
 - Verbindungs-Historie (Connect-History) liegt jetzt in der Datenbank (Tabelle ConnHistory, SQLite und
-  MySQL) und wird über Jahre geführt. Beim ersten Start wird die bisherige Liste aus popt_cfg.popt
+  MySQL). Beim ersten Start wird die bisherige Liste aus popt_cfg.popt
   übernommen (doppelte Einträge werden übersprungen). Danach bleiben in popt_cfg.popt nur die letzten
   500 Einträge (für ältere PoPT-Versionen) und alle, die noch nicht in der Datenbank sind. Der Autosave
   wird dadurch bei großen Historien deutlich schneller (21 000 Einträge: ca. 0,1 s weniger).
@@ -354,6 +354,9 @@ Neu:
   * Die Grenzen sind in der Konfiguration einstellbar (mh_cfg: parm_mh_max_entries 100–100000,
     parm_mh_max_routes 5–1000, parm_mh_max_to_calls 5–1000; nicht über PRP-Fernwartung). Eine Änderung
     gilt sofort.
+  Aufbewahrung: Einträge älter als 365 Tage löscht der Nachtjob der Datenbank einmal je Nacht im
+  Nachtfenster, in kleinen Portionen (auch bei MySQL). Einstellbar über conn_hist_keep_days im Abschnitt
+  db_maint_cfg; 0 = nie löschen. Im Log steht nur die Anzahl der gelöschten Einträge.
 - PRP-Admin RUN_COMMAND abgesichert. ACHTUNG, Verhaltensänderung: Wer "Befehle ausführen erlauben"
   eingeschaltet und die Liste der erlaubten Befehle LEER hat, kann ab jetzt KEINEN Befehl mehr ausführen.
   Alle Befehle erlaubt nur noch '*' in der Liste (Einstellungen > PRP). Außerdem:

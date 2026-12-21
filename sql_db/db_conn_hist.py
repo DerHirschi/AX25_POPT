@@ -14,7 +14,7 @@ Pages are ordered by (time, ID), newest first; IDs alone do not follow the time 
 imported after newer ones.
 
 Retention (KOORDINATION, 21.12.): conn_hist_keep_days, factory 365, 0 = never delete. The nightly job calls
-conn_hist_purge_old(); rows are deleted in short windows (conn_hist_delete_older), one log line with the count.
+conn_hist_purge_old(); rows are deleted in short windows (conn_hist_delete_older); the job logs the count.
 """
 from datetime import datetime, timedelta
 
@@ -258,7 +258,7 @@ def conn_hist_keep_days(value) -> int:
 def conn_hist_purge_old(db, keep_days=CONN_HIST_KEEP_DAYS, now=None, should_stop=None) -> int:
     """
     For the nightly job (never the Tk thread): deletes connection history older than keep_days days.
-    keep_days 0 = never. Logs one INFO line with the count (no data). Returns the number deleted.
+    keep_days 0 = never. Returns the number deleted; the nightly job logs the result line (CORE>DB-3).
     """
     days = conn_hist_keep_days(keep_days)
     if not days or db is None or not hasattr(db, 'conn_hist_delete_older'):
@@ -266,5 +266,5 @@ def conn_hist_purge_old(db, keep_days=CONN_HIST_KEEP_DAYS, now=None, should_stop
     cutoff = (now or datetime.now()) - timedelta(days=days)
     deleted = db.conn_hist_delete_older(cutoff, should_stop=should_stop) or 0
     if deleted:
-        logger.info(f"ConnHistory retention: {deleted} entries older than {days} days deleted")
+        logger.debug(f"ConnHistory: {deleted} entries older than {days} days deleted")   # DB-Nightjob logs INFO
     return deleted
