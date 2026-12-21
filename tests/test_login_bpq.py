@@ -39,6 +39,13 @@ class TestBpqPrompt(unittest.TestCase):
         self.assertTrue(lp.is_bpq_prompt(text, CALL))
         self.assertEqual(lp.parse_login_prompt(text, CALL)['baycom'], [64, 20, 46, 19, 77])
 
+    def test_capture_leading_zero_and_repeated_position(self):
+        # TESTBBS>CLI-3: '08' and the same position twice in one challenge
+        text = 'MD4GW:MD2BBS} 08 11 08 13 2\r'
+        self.assertTrue(lp.is_bpq_prompt(text, CALL))
+        self.assertEqual(lp.parse_login_prompt(text, CALL)['baycom'], [8, 11, 8, 13, 2])
+        self.assertEqual(client().step(text), 'PASSWORD HKHMB\r')
+
     def test_positions_with_leading_zero(self):
         self.assertEqual(lp.parse_login_prompt(PROMPT, CALL)['baycom'], [4, 2, 5, 6, 3])
 
