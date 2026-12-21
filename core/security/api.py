@@ -14,7 +14,9 @@ Service side (port and server threads – all calls are non-blocking):
     sec.report('axip', ip, 'crc_error', port_id=3, detail='...')
     sec.count('axip', ip, rx=123, port_id=3)          # or tx=..., packets=n
     sec.audit('web_sys', 'cfg_set', call='MD1ABC', ip=ip, path='security.rules')   # audit channel (A5)
-    sec.login_wait('prp', call) -> float   seconds before the next login attempt may be checked (L25)
+    sec.login_wait('prp', call) -> float   seconds before the next login attempt may be checked (L25);
+                                          # raises on an internal error: then use an own lock or refuse
+                                          # the attempt, never treat it as 0.0 (fail closed, AP-10 A2)
     sec.notice('bbs', 'login_fail', text='…', severity='warn', ref='call:MD1ABC') -> id
                                           # notice for the sysop, stays until acknowledged (C2)
     sec.register_check('web', fnc)        # own setup check, fnc() -> [setup_check.hint(...)] (C3)
