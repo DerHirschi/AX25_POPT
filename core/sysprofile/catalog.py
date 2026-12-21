@@ -44,6 +44,12 @@ LOGIN_STYLES = frozenset((
     'tnn_pos', 'fbb_pos_md5', 'bpq_password', 'bpq_sysoph', 'xrouter_matrix', 'popt_legacy', 'none',
 ))
 
+# [login] keys besides style (CLI>USERDB-5, sketch §10.2a); the procedure itself stays code (login_pw)
+ANSWER_FORMS = frozenset(('chars',          # only the characters (TNN, OpenBCM, PoPT)
+                          'cmd_chars'))     # login command, blank, characters (BPQ 'PASSWORD <5 chars>')
+PROMPT_ENDS = frozenset(('>', '}'))
+YES_NO = frozenset(('yes', 'no'))
+
 # [detect]: keys and comparisons (no regex in profiles, sketch §2.1)
 DETECT_KEYS = ('banner', 'ident', 'sid', 'nr_type', 'version')
 DETECT_OPS = frozenset(('startswith', 'contains', 'endswith', 'equals'))
@@ -58,6 +64,12 @@ CATALOG_KEYS = {
     ('prompt', 'line_end'): LINE_ENDS,
     ('prompt', 'charset'): CHARSETS,
     ('login', 'style'): LOGIN_STYLES,
+    ('login', 'answer_form'): ANSWER_FORMS,
+    ('login', 'prompt_end'): PROMPT_ENDS,
+    ('login', 'fill_ok'): YES_NO,
+    ('login', 'fake_answers_ok'): YES_NO,
+    ('login', 'leading_zero'): YES_NO,
+    ('login', 'md5'): YES_NO,
 }
 
 # sections a profile may have (sketch §2.1); others are dropped
