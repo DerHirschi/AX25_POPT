@@ -259,6 +259,7 @@ class PortSetTab:
             self._build_stations(right).grid(row=0, column=0, sticky='we', pady=(0, 8))
         if 'colors' in groups:
             self._build_colors(right).grid(row=1, column=0, sticky='we')
+            self._build_port_kind(right, row=2)
         if 'direwolf' in groups:
             from gui.settings.port_settings.direwolf_views import DirewolfView
             self._dw_view = DirewolfView(self, left, right, row + 1, self._form['direwolf'])
@@ -689,6 +690,25 @@ class PortSetTab:
         return frame
 
     # ------------------------------------------------------------------ monitor colours
+    def _build_port_kind(self, parent, row):
+        """ PRIO 43: 'port counts as' auto/radio/IP - statistics only, never remote (DEV-Config, port.stat) """
+        if self._remote:
+            return None
+        lang = self._src.language()
+        texts = model.port_kind_texts(lang)
+        self._port_kind_choices = model.port_kind_choices(self._form['choice'], self.port_setting, lang)
+        shown = dict(self._port_kind_choices)
+        frame = ttk.LabelFrame(parent, text=texts['group'], padding=(10, 4))
+        frame.grid(row=row, column=0, sticky='we', pady=(8, 0))
+        ttk.Label(frame, text=texts['label']).grid(row=0, column=0, sticky='w', padx=(0, 6))
+        var = self._var('port_kind', tk.StringVar, shown[self._form.get('port_kind', 'auto')])
+        texts_shown = [text for _value, text in self._port_kind_choices]
+        ttk.Combobox(frame, textvariable=var, state='readonly', values=texts_shown,
+                     width=max(len(text) for text in texts_shown)).grid(row=0, column=1, sticky='w')
+        ttk.Label(frame, text=texts['help'], wraplength=360, justify='left', foreground='grey'
+                  ).grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        return frame
+
     def _build_colors(self, parent):
         frame = ttk.LabelFrame(parent, text=self._get('mon_color'), padding=(10, 6))
         buttons = ttk.Frame(frame)
@@ -746,6 +766,7 @@ class PortSetTab:
         self._build_telnet_access(left).grid(row=1, column=0, sticky='we')
         self._build_telnet_banner(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
         self._build_colors(right).grid(row=1, column=0, sticky='we')
+        self._build_port_kind(right, row=2)
         left, right = limits
         self._build_telnet_limits(left).grid(row=0, column=0, sticky='we')
         self._build_telnet_links(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
@@ -952,6 +973,9 @@ class PortSetTab:
             agw['agw_flow'] = bool(self._vars['agw_flow'].get())
             agw['agw_outstanding'] = self._vars['agw_outstanding'].get()
         self._sync_protocol()
+        if 'port_kind' in self._vars:
+            by_text = {text: value for value, text in getattr(self, '_port_kind_choices', ())}
+            form['port_kind'] = by_text.get(self._vars['port_kind'].get(), form.get('port_kind', 'auto'))
         device = self._device_form()
         for name in ('serial_apply_lines', 'dev_reconnect', 'tnc_probe', 'tnc_probe_kiss_exit', 'tnc_auto_kiss',
                      'tnc_store_ok'):
