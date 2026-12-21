@@ -241,8 +241,21 @@ Neu:
   Hinweise gelb; „Speichern“ übernimmt die Gruppen sofort. Status: je Port Empfang, zuerst gehört, Kopien, nur
   hier, Echos, Senden und Warnungen (z. B. „hört nichts seit 25 min“), wer gerade sendet und ob ein Port den
   Primärport vertritt; Zähler zurücksetzen. Stationen: wo eine Station gehört wird, über welchen Port PoPT ihr
-  sendet und warum; Rechtsklick „Immer über Port N“ bzw. „Zuordnung lösen“. Das alte Dual-Port-Fenster bleibt
-  vorerst.
+  sendet und warum; Rechtsklick „Immer über Port N“ bzw. „Zuordnung lösen“. Das alte Dual-Port-Fenster und
+  sein Menüeintrag sind entfallen; Einstellungen › Portgruppe … öffnet das neue Fenster.
+- Menüleiste des Hauptfensters neu geordnet. Das große Menü „Tools“ ist aufgeteilt in „Stationen“ (MH,
+  User-Datenbank, User-DB-Baum, Locator-Rechner), „Netz“ (Routing, Gesamtsystem, Statistik, Portgruppen-Monitor,
+  PRP-Admin, Mesh-Chat) und „Dateien & Werkzeuge“ (Dateitransfer-Manager, Datei senden, Linkhalter, Pipe-Tool,
+  Priv, TNC-Terminal). Neu ist das Menü „Ansicht“: Monitor (F12), Monitor-Filter, Vollbild, Menüleiste, Schrift
+  größer/kleiner. Sicherheit und Rechte-Level-Editor stehen jetzt unter Einstellungen, die Kaffeemaschine ganz
+  unten in Hilfe. „Block List“ ist entfallen, weil es dasselbe Fenster wie „Sicherheit …“ öffnete (Reiter
+  Rufzeichen). Kein Menüpunkt ist sonst weggefallen, alle Tastenkürzel bleiben und stehen jetzt neben den
+  Einträgen (Esc/Alt+C, Alt+D, Ctrl+C, F12, F11, Ctrl+Plus/Minus).
+- Menütexte vereinheitlicht: „Trennen“ statt „Disconnecten“, „Beenden“ statt „Quit“, „Neue Verbindung …“, „QSO und
+  Eingabe leeren“, Bindestriche (User-Datenbank, Locator-Rechner, Nachrichten-Center …), Fenster mit Dialog enden
+  auf „…“. Englisch „Paste“ statt „Past“ und „input“ statt „Prescription window“. In den anderen Sprachen fehlende
+  oder falsche Menütexte ergänzt (u. a. User-Datenbank, Spanisch). Die Rechtsklick-Menüs von QSO, Eingabe und
+  Monitor zeigen dieselben Texte.
 - Sicherheit: neue Dienste für Webinterface (BBS-Web, System-Web), BBS-Login und Meshtastic-Textbrücke.
   Sie erscheinen mit Namen im Sicherheitsfenster, im Systemschema und in der Statistik; die Web-Dienste haben
   eine eigene Whitelist.

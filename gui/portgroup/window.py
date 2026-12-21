@@ -4,7 +4,7 @@ Group list on the left; tabs Settings, Status and Stations. Reads at runtime onl
 port_manager.get_port_groups() -> snapshot() / station_rows() (cheap, thread-safe), every 2 s and only
 for the visible tab. Saving: check with validate_groups() (errors stop it, warnings do not), then
 POPT_CFG.set_portGroup_CFG(), port_manager.set_portGroup_fm_cfg() and POPT_CFG.request_save().
-The old window guiDualPortSettings stays until this one is accepted (PG-4).
+The old window guiDualPortSettings was removed with PG-4 (R33).
 """
 import time
 import tkinter as tk

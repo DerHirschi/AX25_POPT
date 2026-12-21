@@ -22,7 +22,7 @@ WAIT = 30   # upper bound only
 # files whose saves run in the GUI (directly or from a wizard window)
 BACKGROUND_FILES = (
     'gui/settings/guiSettingsMain.py',
-    'gui/settings/guiDualPortSettings.py',
+    'gui/portgroup/window.py',                  # PG-4: replaces guiDualPortSettings
     'gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Main.py',
     'core/wizard/aprs_wizard.py',
     'core/wizard/beacon_wizard.py',
@@ -94,14 +94,6 @@ class GuiCallerTest(unittest.TestCase):
         cfg = self._cfg()
         with patch.object(mod, 'POPT_CFG', cfg):
             self.assertTrue(mod.SettingsMain._save_btn(win))
-        cfg.request_save.assert_called_once_with()
-
-    def test_dual_port(self):
-        from gui.settings import guiDualPortSettings as mod
-        win, cfg = MagicMock(), self._cfg()
-        with patch.object(mod, 'POPT_CFG', cfg):
-            mod.DualPortSettingsWin._save_cfg(win)
-        win._set_cfg_to_port.assert_called_once_with()
         cfg.request_save.assert_called_once_with()
 
     def test_no_synchronous_save_left(self):
