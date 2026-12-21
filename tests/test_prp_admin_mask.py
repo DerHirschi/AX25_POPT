@@ -109,7 +109,9 @@ def test_keys_of_hidden_groups_and_deny():
     """ R37 (45a): the TNC probe and other local device fields never go out of the remote form """
     from gui.settings.port_settings import device_model, agw_model
     keys = model.keys_of_groups({device_model.GROUP_TNC})
-    assert keys == {'parm_tnc_probe', 'parm_tnc_probe_kiss_exit'}
+    # every switch of the TNC group (45a probe, 45b auto KISS and consent, later ones too)
+    assert keys == {key for _f, key, group in device_model._BOOL_FIELDS if group == device_model.GROUP_TNC}
+    assert {'parm_tnc_probe', 'parm_tnc_probe_kiss_exit', 'parm_tnc_auto_kiss', 'parm_tnc_store_ok'} <= keys
     assert 'parm_dev_backoff_max' in model.keys_of_groups({device_model.GROUP_DEVICE})
     assert set(agw_model.DEFAULTS) <= model.keys_of_groups({agw_model.GROUP})
     assert model.keys_of_groups({'ax25', 'colors'}) == set()
