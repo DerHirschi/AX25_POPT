@@ -142,8 +142,9 @@ ALT_VARS = ('O', 'R')       # %O sysop call, %R BBS address with hierarchy (vari
 
 def render(body: str, values: dict, now=None) -> str:
     """ Replaces $x like FBB variable(): d T O c N E W Q; unknown -> '$x' (variable.c:611).
-        '%x' like alt_variable: %% -> %, %O / %R from values['%O'] / values['%R'], others stay. """
-    now = time.localtime() if now is None else now
+        '%x' like alt_variable: %% -> %, %O / %R from values['%O'] / values['%R'], others stay.
+        $d / $T in UTC like the FBB beacon and the R: lines (R37, TESTBBS>BBS-25). """
+    now = time.gmtime() if now is None else now
     fixed = {
         'd': f"{now.tm_mday:02d}-{_MONTHS[now.tm_mon - 1]}",      # variable.c:118-136
         'T': f"{now.tm_hour:02d}:{now.tm_min:02d}",               # variable.c:166-177
@@ -209,17 +210,20 @@ def beacon_calls_from_rows(pn_rows, rx_time_by_bid: dict, own_bbs: str,
         from_call, from_bbs, to_call, to_bbs, subject, time, new, flag) like FBB ins_iliste
         (arbre.c:336-373): unread (new=1), not held, not deleted, not to WP, for this BBS (to_bbs
         empty or our call), received less than max_age_days ago (rx_time 'YYYY-MM-DD HH:MM:SS' by BID;
-        no time known -> counted). -> sorted base calls. """
+        no time known -> counted), not sent by this BBS itself (system notices). -> sorted base calls. """
     now = datetime.datetime.now() if now is None else now
     oldest = now - datetime.timedelta(days=max(1, int(max_age_days or DEFAULT_MAX_AGE_DAYS)))
     own = base_call(own_bbs)
     calls = set()
     for row in pn_rows or ():
         try:
-            _msg_id, bid, _frm, _frm_bbs, to_call, to_bbs, _subj, _time, new, flag = row[:10]
+            _msg_id, bid, frm, _frm_bbs, to_call, to_bbs, _subj, _time, new, flag = row[:10]
         except (TypeError, ValueError):
             continue
         if int(new or 0) != 1 or str(flag or '').upper() in ('H', 'DL'):
+            continue
+        # R37 (TESTBBS>BBS-25): notices of the box itself (sender = own BBS call) are no mail from people
+        if own and base_call(frm) == own:
             continue
         to = base_call(to_call)
         if not to or to == 'WP':
