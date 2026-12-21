@@ -32,7 +32,7 @@ from core.routing.bridge import RoutingBridge
 from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids
 from core.routing.constants import (
     DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
-    L3_RTT_FAST_COUNT, is_netrom_class,
+    L3_RTT_FAST_COUNT, L3_RTT_FAST_MAX, L3_RTT_FAST_WINDOW, is_netrom_class,
 )
 from core.routing.l3_heard import L3Heard
 from core.routing.admin import RoutingAdmin
@@ -64,6 +64,7 @@ PORT_WAIT = 1.0           # s: port threads wait at most this long for db.lock
 WATCHDOG_EVERY = 1.0      # s: watchdog thread interval
 STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning with its stack
 WLOG = get_debug_log('worker')
+_fast_clock = time.monotonic   # clock of the fast L3RTT phase limit (tests replace it)
 STATUS_LOG = get_debug_log('status')
 SNAP_WANT_TTL = 3.0       # s: a part is built only while a reader asked for it within this time
 L4_REFUSED_LOG_S = 600.0  # s: a refused (blocked) L4 caller is logged at most this often
@@ -1070,10 +1071,18 @@ class RoutingEngine:
     @staticmethod
     def _netrom_status_tail(peer):
         """End of netrom_status(): measure at once, TNN/INP detected again, broadcast timer restarts.
-        PoPT: the first L3_RTT_FAST_COUNT measurements come quickly (constants.L3_RTT_FAST_TIME)."""
+        PoPT: the first L3_RTT_FAST_COUNT measurements come quickly (constants.L3_RTT_FAST_TIME),
+        at most L3_RTT_FAST_MAX times per L3_RTT_FAST_WINDOW and neighbour (review R25 SOLL-2)."""
         peer.rttstart = 0
         peer.rtt_time = 0
-        peer.rtt_fast = L3_RTT_FAST_COUNT
+        now = _fast_clock()
+        starts = [t for t in getattr(peer, 'rtt_fast_starts', []) if now - t < L3_RTT_FAST_WINDOW]
+        if len(starts) < L3_RTT_FAST_MAX:
+            starts.append(now)
+            peer.rtt_fast = L3_RTT_FAST_COUNT
+        else:
+            peer.rtt_fast = 0               # flapping: every L3_RTT_TIME s, like TNN
+        peer.rtt_fast_starts = starts
         peer.brotim = 0
         if peer.typ in (INP, TNN):
             peer._apply_type(NETROM)

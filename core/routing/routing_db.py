@@ -83,6 +83,7 @@ class Peer:
         self.rttstart = 0            # tic10 of outstanding measurement
         self.rtt_time = 0            # seconds until next measurement
         self.rtt_fast = 0            # PoPT: measurements left at L3_RTT_FAST_TIME (after link up/reset)
+        self.rtt_fast_starts = []    # PoPT: monotonic times of the last fast phases (L3_RTT_FAST_MAX)
         self.meas_conn = None        # L+: running test connection
         self.last_rtt = 0            # last measured rtt (10 ms)
         self.version = ''

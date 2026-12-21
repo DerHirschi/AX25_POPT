@@ -713,6 +713,12 @@ FIXED = {
                          'neighbour is measured in quickly and reported soon.'),
     'L3_RTT_FAST_COUNT': ('12', '', 'PoPT', 'So viele schnelle Messungen, danach alle 180 s.',
                           'That many fast measurements, then every 180 s.'),
+    'L3_RTT_FAST_MAX': ('3', '', 'PoPT', 'Höchstens so viele schnelle Phasen je Nachbar und Stunde. Ein '
+                        'flatternder Link wird danach wieder alle 180 s gemessen.',
+                        'At most that many fast phases per neighbour and hour. A flapping link is '
+                        'measured every 180 s again after that.'),
+    'L3_RTT_FAST_WINDOW': ('3600', 's', 'PoPT', 'Zeitfenster für L3_RTT_FAST_MAX.',
+                           'Time window of L3_RTT_FAST_MAX.'),
     'L3_RTT_TIMEOUT': ('180', 's', 'TheNetNode', 'Ohne Messantwort so lange: Link wird zurückgesetzt.',
                        'Without a measuring answer this long: the link is reset.'),
     'MESSTIME': ('180', 's', 'TheNetNode l3local.h', 'Abstand der Test-Connects zu L+-Stationen.',
