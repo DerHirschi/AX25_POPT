@@ -190,6 +190,23 @@ class TestEngineAndAdmin(unittest.TestCase):
         self.assertTrue(self.admin.own_call_known_remove('MD2SAW-7', 'p3|direct', who='GUI'))
         self.assertFalse(self.admin.own_call_known_remove('MD2SAW-7', 'p3|direct', who='GUI'))
 
+    def test_notify_callback_events(self):
+        got = []
+        self.eng.add_own_call_callback(lambda ev: (_ for _ in ()).throw(RuntimeError('boom')))   # never breaks
+        self.eng.add_own_call_callback(got.append)
+        oc = self.eng.own_calls
+        for call in ('MD2SAW-7', 'MD2SAW-9'):
+            oc.rx(frame(call, axip=('192.0.2.7', 10093)), 3, 'AXIP')
+            oc.rx(frame(call, axip=('192.0.2.7', 10093)), 3, 'AXIP')
+        self.eng.tick()
+        self.assertEqual([(e['event'], e['call']) for e in got],
+                         [('own_call_suspect', 'MD2SAW-7'), ('own_call_check', 'MD2SAW-9')])
+        self.assertNotIn('192.0.2.7', repr(got))
+        self.assertTrue(all(e['notice_id'] > 0 for e in got))
+        oc.rx(frame('MD2SAW-7'), 3, 'KISSTCP')
+        self.eng.tick()
+        self.assertEqual(len(got), 2)                       # below the threshold: nothing
+
     def test_known_every_path_and_bad_input(self):
         oc = self.eng.own_calls
         for via in ((), ('MD1DIG',)):

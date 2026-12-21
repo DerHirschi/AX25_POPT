@@ -270,7 +270,12 @@ Grundregeln
       Ein-Klick „bekanntes Gerät“: admin.own_call_known(call, path='', hours=0,
       note, who) -> A8-Eintrag, offene Hinweise dazu erledigt, Audit
       sec_own_call_known; own_call_known_remove(call, path). CLI SEC OWNCALL
-      KNOWN|DEL <call> [path]. Popup bleibt O3.
+      KNOWN|DEL <call> [path].
+      Benachrichtigungs-Center (Nutzer 21.12.): engine.add_own_call_callback(fnc),
+      fnc(event) im Worker, einmal je Hinweis (gleiche Drossel). event: 'event'
+      ('own_call_suspect' | 'own_call_check'), call, port, hop, path (maskiert), n,
+      level, first, notice_id. Wie gemeldet wird (Popup, PN, Ton, Mail) stellt
+      das Benachrichtigungs-Center ein; ab Werk dort aus.
 
   sec.register_lock_provider(service, rows_fnc, unlock_fnc)   (R28, BBS-Call-Sperre)
   sec.unregister_lock_provider(service)
