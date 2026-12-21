@@ -14,7 +14,7 @@ from unittest import mock
 
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_ports import axip_watch as aw
-from ax25.ax25_ports.ax25Port_AXIP import AXIP
+from ax25.ax25_ports.ax25Port_AXIP import AXIP, RX_ERR_ROUNDS
 from cfg.default_config import getNew_port_cfg
 from cfg.logger_config import logger as popt_logger
 
@@ -419,9 +419,10 @@ class TestReceiveGoesOn(unittest.TestCase):
         datagram, raw = self._datagram()
         sock = _RefusingSocket(500, exc, datagram)
         port = self._port(sock)
-        got = [port._rx() for _ in range(501)]
-        self.assertTrue(all(not buf.raw_data for buf in got[:500]))
-        self.assertEqual(got[500].raw_data, raw)
+        calls = 500 // RX_ERR_ROUNDS                # each call reads on after up to RX_ERR_ROUNDS errors
+        got = [port._rx() for _ in range(calls + 1)]
+        self.assertTrue(all(not buf.raw_data for buf in got[:calls]))
+        self.assertEqual(got[calls].raw_data, raw)
         self.assertIs(port.device, sock)
         self.assertFalse(sock.closed)
         self.assertEqual(log.lines(logging.ERROR) + log.lines(logging.WARNING), [])
@@ -431,7 +432,7 @@ class TestReceiveGoesOn(unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith('linux'), 'IP_RECVERR path: Linux')
     def test_linux_econnrefused(self):
         sock, _port = self._run(ConnectionRefusedError, 0)         # error queue empty: nothing to count
-        self.assertEqual(sock.errqueue_reads, 500)                   # one empty read per error, at most 16
+        self.assertEqual(sock.errqueue_reads, 500)                   # one empty read per error
 
     def test_windows_wsaeconnreset_is_only_counted(self):
         from ax25.ax25_ports import ax25Port_AXIP
@@ -439,6 +440,55 @@ class TestReceiveGoesOn(unittest.TestCase):
             sock, port = self._run(ConnectionResetError, 500)
         self.assertEqual(sock.errqueue_reads, 0)
         self.assertEqual(port.axip_watch_snapshot(), [])              # no finding A on Windows (KANN-2)
+
+
+    def test_datagram_after_errors_in_the_same_call(self):
+        """ SECURITY>AX25-4 SOLL-1: ICMP errors before a datagram do not delay it to the next call """
+        datagram, raw = self._datagram()
+        sock = _RefusingSocket(RX_ERR_ROUNDS - 1, ConnectionResetError, datagram)
+        port = self._port(sock)
+        with mock.patch.object(port, '_axip_icmp_error'):
+            self.assertEqual(port._rx().raw_data, raw)
+
+
+class _RefusingSendSocket:
+    """ sendto always raises ECONNREFUSED: a stream of (forged) ICMP for our port """
+
+    def __init__(self):
+        self.sent = 0
+
+    def sendto(self, data, addr):
+        self.sent += 1
+        raise ConnectionRefusedError()
+
+    def recvmsg(self, *args):
+        raise BlockingIOError()
+
+
+class TestSendRefused(unittest.TestCase):
+    """ SECURITY>AX25-4 MUSS-1: a refused second sendto never reinitialises the port (before: 'failed, reinit',
+    init(), AX25DeviceFAIL if that failed: anyone who can forge ICMP could restart or switch off the port) """
+
+    def test_no_reinit_frame_dropped(self):
+        port = TestReceiveGoesOn._port(self, _RefusingSendSocket())
+        port._mcast_server = None
+        frame = AX25Frame(dict(from_call_str=CALL, to_call_str='MD1AAA'))
+        frame.ctl_byte.UIcByte()
+        frame.pid_byte.text()
+        frame.encode_ax25frame()
+        frame.axip_add = ('192.0.2.7', 10093)
+        security = mock.MagicMock()
+        security.allow_tx.return_value = True
+        from ax25.ax25_ports import ax25Port_AXIP
+        with mock.patch.object(ax25Port_AXIP, 'get_security', return_value=security), \
+                mock.patch.object(ax25Port_AXIP, 'get_ip_by_hostname', side_effect=lambda h: h), \
+                mock.patch.object(AXIP, 'init', side_effect=AssertionError('reinit')) as init:
+            for _ in range(50):
+                port._tx_device(frame)
+        init.assert_not_called()
+        self.assertEqual(port.device.sent, 100)                 # first try and one more, per frame
+        self.assertEqual(port.axip_tx_refused, 50)
+        security.count.assert_not_called()
 
 
 if __name__ == '__main__':

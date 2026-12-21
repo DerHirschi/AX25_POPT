@@ -22,7 +22,8 @@ IP_RECVERR = getattr(socket, 'IP_RECVERR', 11)
 MSG_ERRQUEUE = getattr(socket, 'MSG_ERRQUEUE', 0x2000)
 SO_EE_ORIGIN_ICMP = 2
 ICMP_DEST_UNREACH, ICMP_PORT_UNREACH = 3, 3
-ERRQUEUE_MAX = 16       # entries read per error
+ERRQUEUE_MAX = 256      # entries read per error: until empty, they take room in the receive buffer (SECURITY>AX25-4)
+RX_ERR_ROUNDS = 4       # recvfrom tries per _rx call when ICMP errors come first (SECURITY>AX25-4 SOLL-1)
 
 
 class AXIP(AX25Port):
@@ -156,11 +157,30 @@ class AXIP(AX25Port):
                     self._axip_watch.unreachable_icmp(addr)
 
     def _rx(self):
+        """ one datagram. ICMP errors reported first (ECONNREFUSED / WSAECONNRESET) are noted and the read goes on,
+        up to RX_ERR_ROUNDS times in this call: a stream of (forged) ICMP does not starve the receive
+        (SECURITY>AX25-4 SOLL-1; before: empty result, the datagram waited for the next call) """
         #self.port_w_dog = time.time()
         if self._axip_watch_on:
             self._axip_watch.cron()
+        for _round in range(RX_ERR_ROUNDS):
+            try:
+                udp_recv = self.device.recvfrom(AXIP_RX_SIZE)
+            except BlockingIOError:
+                return RxBuf()  # Keine Daten verfügbar
+            except (ConnectionRefusedError, ConnectionResetError):
+                # an earlier datagram of ours was refused (ICMP port unreachable): not an error of this port
+                self._axip_icmp_error()
+                continue
+            except Exception as e:
+                log_throttled(logger, logging.ERROR, ('axip_rx', self.port_id),
+                              f"Port {self.port_id}: AXIP RX failed: {e!r}")
+                return RxBuf()
+            return self._rx_datagram(udp_recv)
+        return RxBuf()
+
+    def _rx_datagram(self, udp_recv):
         try:
-            udp_recv = self.device.recvfrom(AXIP_RX_SIZE)
             recv_buff = udp_recv[0]
             to_call_ip_addr = udp_recv[1]
             # Security: banned IPs are dropped before decoding (core/security)
@@ -186,12 +206,6 @@ class AXIP(AX25Port):
             else:
                 security.report('axip', src_ip, 'crc_error', port_id=self.port_id, size=len(recv_buff))
             return ret
-        except BlockingIOError:
-            return RxBuf()  # Keine Daten verfügbar
-        except (ConnectionRefusedError, ConnectionResetError):
-            # an earlier datagram of ours was refused (ICMP port unreachable): not an error of this port
-            self._axip_icmp_error()
-            return RxBuf()
         except Exception as e:
             log_throttled(logger, logging.ERROR, ('axip_rx', self.port_id),
                           f"Port {self.port_id}: AXIP RX failed: {e!r}")
@@ -229,7 +243,18 @@ class AXIP(AX25Port):
             except ConnectionRefusedError:
                 # PRIO 44: the pending ICMP error of an earlier datagram, not of this one: note it, send again
                 self._axip_icmp_error()
-                self.device.sendto(frame.data_bytes + calc_crc, frame.axip_add)
+                try:
+                    self.device.sendto(frame.data_bytes + calc_crc, frame.axip_add)
+                except ConnectionRefusedError:
+                    # refused again (more ICMP came in between): never a fault of this port, so no reinit -
+                    # anyone who knows our port can forge ICMP (SECURITY>AX25-4 MUSS-1). The frame is dropped,
+                    # L2 sends it again
+                    self._axip_icmp_error()
+                    self.axip_tx_refused = getattr(self, 'axip_tx_refused', 0) + 1
+                    log_throttled(logger, logging.INFO, ('axip_tx_refused', self.port_id),
+                                  f"Port {self.port_id}: AXIP TX to {fmt_addr(frame.axip_add)} dropped, the socket "
+                                  f"reports ICMP errors ({self.axip_tx_refused} so far)")
+                    return
             security.count('axip', axip_add, tx=len(frame.data_bytes) + 2, port_id=self.port_id)
             if self._axip_watch_on:
                 self._axip_watch.tx(tuple(frame.axip_add))

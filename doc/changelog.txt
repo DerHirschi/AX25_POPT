@@ -989,8 +989,11 @@ Fixes:
   ACHTUNG, Funkverhalten geändert.
 - Monitor: FRMR mit 5 Byte (EAX.25, modulo 128) wird jetzt gelesen, statt „Invalid I-Field length“ zu melden.
   Die Anzeige nennt das abgelehnte Frame, V(S)/V(R) und die Gründe W/X/Y/Z im Klartext.
+- Logbuch: Der Connect eines Digi-Anrufers steht jetzt mit seinem Dienstkanal und dem Digi-Rufzeichen im Logbuch,
+  wie sein Disconnect. Bisher stand dort „CH 1“ mit dem Ziel als eigenem Rufzeichen.
 - AXIP: PoPT erkennt jetzt Gegenstellen, deren UDP-Port nicht offen ist (neu, Port-Schalter „AXIP-Erreichbarkeit
-  prüfen“, ab Werk an). Es gibt drei Zeichen dafür:
+  prüfen“, ab Werk an). Gefälschte ICMP-Meldungen können den AXIP-Port weder neu starten noch abschalten noch
+  seinen Empfang aufhalten. Es gibt drei Zeichen dafür:
   - Die Gegenstelle antwortet mit ICMP „Port unreachable“ (nur Linux).
   - Ihr UDP-Quellport wechselt ständig (NAT ohne feste Weiterleitung).
   - Sie sendet selbst, ist aber auf eigene Anläufe nach einer Pause nicht erreichbar (Firewall zu).
