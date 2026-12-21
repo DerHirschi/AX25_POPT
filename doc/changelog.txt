@@ -505,7 +505,9 @@ Neu:
 - Verbindungsdialog: Die Adressliste behält höchstens die letzten 100 Einträge, die ältesten fallen heraus.
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt. Das Abschlussbild
-  zeigt die längste noch offene Wartezeit aller Schritte.
+  zeigt die längste noch offene Wartezeit aller Schritte. Es sieht jetzt aus wie das Startbild: PoPT-Logo,
+  kein Fensterrahmen mehr (der zeigte nur ein leeres Programm-Symbol), bleibt im Vordergrund. Auch das Startbild
+  hat keinen Rahmen mehr.
 - Einstellungen › Allgemein: neues Feld „Verbindungen trennen, max. (s)“ (0–120 s, Standard 10). So lange
   wartet PoPT beim Beenden auf das saubere Trennen, danach trennt es hart; 0 = sofort hart. Gilt ohne Neustart.
 Fixes:
