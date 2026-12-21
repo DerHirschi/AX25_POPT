@@ -529,6 +529,12 @@ Neu:
   RF/APRS-IS, Sortierung als Zahl; Kontextmenü: Graphen in neuem Fenster, CSV-Export, Daten einer Station löschen.
   Menü Daten: Aufbewahrung der Wetterdaten in Tagen. Die Daten kommen im Hintergrund, das Fenster friert nicht ein.
   Das alte Wetterfenster und das alte Plot-Fenster je Station sind entfernt.
+- Karten (APRS, Routing, MH, Locator-Rechner, Benutzerdatenbank): Kartenkacheln werden auf der Platte
+  zwischengespeichert (data/map_tiles), für alle Kartenfenster gemeinsam. Eine Kachel gilt mindestens 7 Tage (oder
+  länger, wenn der Kartenserver es sagt), wie es die Nutzungsregeln von OpenStreetMap verlangen; danach fragt PoPT
+  nur nach, ob sie sich geändert hat. Ist der Server oder das Netz weg, zeigt die Karte die gespeicherte Kachel
+  statt einer leeren Fläche. Größe einstellbar (Karten-Zwischenspeicher, Vorgabe 500 MB, 0 = aus); ist er voll,
+  gehen die am längsten nicht genutzten Kacheln.
 - APRS-Monitor: Neue Filterleiste für Tabellen und Monitor (Rufzeichen mit * und mehreren Einträgen, Pakettyp,
   Quelle RF/APRS-IS, Port, Digi/Pfad, Text oder Regex; wahlweise nur für die Tabellen oder nur den Monitor).
   Der Filter wirkt auch auf schon angezeigte Zeilen und den bisherigen Monitortext und bleibt gespeichert.
