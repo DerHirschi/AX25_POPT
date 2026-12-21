@@ -45,6 +45,7 @@ except ImportError:     # older config branch: the same values here
     DX_DEFAULTS = dict(_DX_DEFAULTS_FALLBACK)
 OVERLAY_KEYS = ('paclen', 'maxframe', 'eax_maxframe')
 STATE_FILE = os.path.join('automation', 'dx_mode.json')
+NOTIFY_CATEGORY = 'dx_alarm'
 _EMPTY = MappingProxyType({})
 
 
@@ -375,7 +376,8 @@ class DxMode:
     def _notify(text):
         try:
             from core import notify
-            notify.publish('dx_mode', text)
+            # category 'dx_alarm' (cfg/notify_cfg.CATEGORIES has no own one): whoever wants DX alarms gets on/off
+            notify.publish(NOTIFY_CATEGORY, text, key='dx_mode')
         except Exception as ex:
             logger.debug(f"DX mode: notify failed: {ex!r}")
 
