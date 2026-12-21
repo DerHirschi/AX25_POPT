@@ -39,17 +39,24 @@ class _Cfg:
         self.ports = {k: dict(v) for k, v in ports.items()}
         self.saved = 0
         self.fail = None
+        self.save_fail = None
+        self.refuse = set()      # set_port_CFG_fm_id answers False (like POPT_CFG without parm_PortTyp)
 
     def get_port_CFG_fm_id(self, pid):
         return dict(self.ports.get(pid, {}))
 
     def set_port_CFG_fm_id(self, pid, cfg):
-        if self.fail:
+        if self.fail and pid in getattr(self, 'fail_ports', {pid}):
             raise self.fail
+        if pid in self.refuse:
+            return False
         self.ports[pid] = dict(cfg)
         return True
 
     def save_PORT_CFG_to_file(self):
+        if self.save_fail:
+            err, self.save_fail = self.save_fail, None       # fails once
+            raise err
         self.saved += 1
 
 
@@ -270,6 +277,67 @@ class GuardTest(unittest.TestCase):
             self.assertEqual(self.guard.tick(self.core, self.cfg), [entry['id']])
         self.assertEqual(self.cfg.ports[1]['parm_baud'], 9600)
 
+    def test_save_failure_in_rollback_is_saved_and_applied_next_tick(self):
+        """ SECURITY>PRP-18 MUSS-1: old values already in memory count as rolled back, not as a local change """
+        entry = self._change(parm_baud=38400, parm_TXD=5000)
+        self.clock.t += 301
+        self.cfg.save_fail = OSError('disk')
+        with self.assertLogs(port_guard.logger, 'ERROR'):
+            self.assertEqual(self.guard.tick(self.core, self.cfg), [])
+        self.assertEqual((self.cfg.ports[1]['parm_baud'], self.cfg.saved, self.pm.applied), (9600, 0, []))
+        self.assertTrue(os.path.exists(self.path))                         # entry kept
+        with self.assertLogs(port_guard.logger, 'WARNING') as log:
+            self.assertEqual(self.guard.tick(self.core, self.cfg), [entry['id']])
+        self.assertEqual((self.cfg.saved, self.pm.applied, self.pm.reinit), (1, [1], [1]))
+        self.assertNotIn('changed locally', '\n'.join(log.output))
+        self.assertNotIn('TXD', self.cfg.ports[1])
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_error_between_two_ports_rolls_back_both(self):
+        self.cfg.ports[2] = {'parm_PortTyp': 'AXIP', 'parm_T2': 1000}
+        old = {p: self.cfg.get_port_CFG_fm_id(p) for p in (1, 2)}
+        new = {1: dict(old[1], parm_baud=38400), 2: dict(old[2], parm_T2=3000)}
+        entry = self.guard.open('MD1ABC', 300, port_changes(old, new))
+        self.cfg.ports.update({p: dict(v) for p, v in new.items()})
+        self.clock.t += 301
+        self.cfg.fail, self.cfg.fail_ports = OSError('x'), {2}               # port 1 set, port 2 throws
+        with self.assertLogs(port_guard.logger, 'ERROR'):
+            self.assertEqual(self.guard.tick(self.core, self.cfg), [])
+        self.cfg.fail = None
+        with self.assertLogs(port_guard.logger, 'WARNING'):
+            self.assertEqual(self.guard.tick(self.core, self.cfg), [entry['id']])
+        self.assertEqual((self.cfg.ports[1]['parm_baud'], self.cfg.ports[2]['parm_T2']), (9600, 1000))
+        self.assertEqual(sorted(self.pm.applied), [1, 2])
+
+    def test_failed_rollback_tells_the_gui_once(self):
+        msgs = []
+        self.core.api = SimpleNamespace(sysmsg_to_gui=msgs.append)
+        entry = self._change(parm_baud=38400)
+        self.clock.t += 301
+        self.cfg.fail = OSError('disk')
+        with self.assertLogs(port_guard.logger, 'ERROR'):
+            for _ in range(3):
+                self.assertEqual(self.guard.tick(self.core, self.cfg), [])
+        self.assertEqual(len(msgs), 1)
+        self.assertIn('1', msgs[0])
+        self.assertNotIn('38400', msgs[0])
+        self.cfg.fail = None
+        with self.assertLogs(port_guard.logger, 'WARNING'):
+            self.assertEqual(self.guard.tick(self.core, self.cfg), [entry['id']])
+        self.assertEqual(len(msgs), 2)                                  # then: rolled back
+
+    def test_setter_refusal_is_an_error(self):
+        """ NIT-1: set_port_CFG_fm_id -> False keeps the entry """
+        entry = self._change(parm_baud=38400)
+        self.clock.t += 301
+        self.cfg.refuse = {1}
+        with self.assertLogs(port_guard.logger, 'ERROR'):
+            self.assertEqual(self.guard.tick(self.core, self.cfg), [])
+        self.assertEqual(self.guard.pending('MD1ABC')[0]['id'], entry['id'])
+        self.cfg.refuse = set()
+        with self.assertLogs(port_guard.logger, 'WARNING'):
+            self.assertEqual(self.guard.tick(self.core, self.cfg), [entry['id']])
+
     def test_rollback_file_is_protected_from_file_download(self):
         for name in ('prp_rollback.json', 'prp_rollback.json.bad', 'PRP_ROLLBACK.json'):
             self.assertTrue(is_denied(name), name)
@@ -420,11 +488,28 @@ class ServerTest(TmpDataDirMixin, unittest.TestCase):
             self.assertEqual(self._set('port_cfgs.0.parm_T2', 1700)['status'], 'ok')
         self.assertEqual(seen, [True])
 
-    def test_write_failure_cancels_the_rollback(self):
+    def test_save_failure_keeps_rollback_and_restores_memory(self):
+        """ SECURITY>PRP-18 SOLL-1: written but not saved -> old values back in memory, the rollback stays and
+        its tick saves and applies them """
         with patch.object(self.cfg, 'save_PORT_CFG_to_file', side_effect=OSError('disk')):
             with self.assertRaises(OSError):
                 self.mod._handle_set('port_cfgs.0.parm_dama_master', True, {'timeout': 300})
+        self.assertFalse(self.cfg.get_port_CFG_fm_id(0)['parm_dama_master'])
+        self.assertEqual(len(self.guard.pending('MD1ABC')), 1)
+        self.assertEqual(self.pm.applied, [])
+        self.clock.t += 301
+        with patch('cfg.popt_config.POPT_CFG', self.cfg), self.assertLogs(port_guard.logger, 'WARNING') as log:
+            self.assertEqual(len(self.guard.tick(self.core)), 1)
+        self.assertNotIn('changed locally', '\n'.join(log.output))
+        self.assertEqual(self.pm.applied, [0])
         self.assertEqual(self.guard.pending('MD1ABC'), [])
+
+    def test_write_failure_before_writing_cancels_the_rollback(self):
+        with patch.object(prpAdminMod_config.cfg_apply, 'write_section', side_effect=ValueError('bad')):
+            with self.assertRaises(ValueError):
+                self.mod._handle_set('port_cfgs.0.parm_dama_master', True, {'timeout': 300})
+        self.assertEqual(self.guard.pending('MD1ABC'), [])
+        self.assertFalse(self.cfg.get_port_CFG_fm_id(0)['parm_dama_master'])
 
 
 if __name__ == '__main__':

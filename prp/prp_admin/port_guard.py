@@ -38,6 +38,7 @@ LEVEL_DANGER = 2
 
 # = core.port_manager.PORT_DISPLAY_KEYS (taken over live without a port restart; test keeps them equal)
 FREE_KEYS = frozenset({'parm_PortName', 'parm_mon_clr_tx', 'parm_mon_clr_rx', 'parm_mon_clr_bg'})
+# parm_full_duplex: listed as in the sketch, but locked remotely (R17b, prpAdminMod_config) - the lock wins
 WARN_KEYS = frozenset({'parm_T2', 'parm_T2_auto', 'parm_T3', 'parm_N2', 'parm_PacLen', 'parm_MaxFrame',
                        'parm_MaxFrameAuto', 'parm_TXD', 'parm_full_duplex'})
 
@@ -192,6 +193,7 @@ class PortGuard:
         self._lock    = threading.RLock()
         self._entries = {}          # id -> entry
         self._loaded  = False
+        self._failed  = set()       # ids whose rollback failed: GUI told once
 
     # ------------------------------------------------------------------ file
     def _load(self):
@@ -357,9 +359,16 @@ class PortGuard:
             try:
                 if self._rollback(core, cfg, eid):
                     done.append(eid)
-            except Exception as ex:      # keep the entry, try again at the next tick
+            except Exception as ex:      # keep the entry, try again at the next tick until it works
                 log_throttled(logger, logging.ERROR, ('prp_guard_rollback', eid),
                               f"PRP port guard: rollback of {eid} failed ({type(ex).__name__}), trying again")
+                if eid not in self._failed:
+                    self._failed.add(eid)
+                    entry = self._entries.get(eid, {})
+                    _gui_msg(core, 'prpa_guard_rollback_failed',
+                             ', '.join(sorted(entry.get('ports', {}))), entry.get('call', ''))
+            else:
+                self._failed.discard(eid)
         return done
 
     def _rollback(self, core, cfg, eid) -> bool:
@@ -374,8 +383,13 @@ class PortGuard:
             for pid_s, keys in entry['ports'].items():
                 pid = int(pid_s)
                 current = dict(cfg.get_port_CFG_fm_id(pid) or {})
+                if all(_decode(v['old']) == current.get(k, _ABSENT) for k, v in keys.items()):
+                    # old values in memory already: an earlier try of this rollback set them, but saving or
+                    # applying failed (SECURITY>PRP-18 MUSS-1) -> save and apply again, nothing to change
+                    restored[pid] = None
+                    continue
                 if any(_decode(v['new']) != current.get(k, _ABSENT) for k, v in keys.items()):
-                    # changed again locally meanwhile: the local change wins (sketch P3 7.)
+                    # neither the new nor the old values: changed again locally, the local change wins (P3 7.)
                     skipped.append(pid)
                     continue
                 for key, val in keys.items():
@@ -386,15 +400,18 @@ class PortGuard:
                         current[key] = old
                 restored[pid] = current
             for pid, port_cfg in restored.items():
-                cfg.set_port_CFG_fm_id(pid, port_cfg)
+                if port_cfg is not None and cfg.set_port_CFG_fm_id(pid, port_cfg) is False:
+                    # NIT-1: not taken -> an error, the entry stays and the next tick tries again
+                    raise RuntimeError(f'port {pid}: old settings not taken')
             if restored:
                 cfg.save_PORT_CFG_to_file()
+            # the entry goes only after the ports are back and saved; apply below cannot fail (logs, reinit)
             self._entries.pop(eid, None)
             try:
                 self._save()
             except Exception as ex:
-                # the ports are back already; a stale file entry finds the old values at the next start and
-                # drops itself (the values differ from 'new')
+                # the ports are back and saved already; a stale file entry finds the old values at the next
+                # start and is applied once more (MUSS-1 path), which changes nothing
                 log_throttled(logger, logging.ERROR, 'prp_guard_save',
                               f"PRP port guard: file not writable after rollback ({type(ex).__name__})")
         if skipped:
@@ -443,13 +460,17 @@ def _notify(core, entry, ports):
     except Exception as ex:
         log_throttled(logger, logging.WARNING, 'prp_guard_audit',
                       f"PRP port guard: security audit failed ({type(ex).__name__})")
+    _gui_msg(core, 'prpa_guard_rolled_back', ', '.join(map(str, ports)), entry.get('call', ''))
+
+
+def _gui_msg(core, key, *args):
+    """ system message to the local GUI (none without GUI); never raises """
     try:
         api = getattr(core, 'api', None)
         if api is not None and hasattr(api, 'sysmsg_to_gui'):
             from cfg.popt_config import POPT_CFG
             from fnc.str_fnc import get_strTab
-            api.sysmsg_to_gui(get_strTab('prpa_guard_rolled_back', POPT_CFG.get_guiCFG_language()).format(
-                ', '.join(map(str, ports)), entry.get('call', '')))
+            api.sysmsg_to_gui(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(*args))
     except Exception as ex:
         log_throttled(logger, logging.WARNING, 'prp_guard_notify',
                       f"PRP port guard: GUI message failed ({type(ex).__name__})")

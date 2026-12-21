@@ -90,8 +90,9 @@ def protected_cfg_reason(key: str):
 # for the remote admin, but wanted in an import (moving ports or forward partners).
 _PRP_EXTRA_LOCAL_FIELDS = {
     # port_cfgs: binding to an external program, and (decision DEV-Koordination on SECURITY>PRP-3 KANN 2)
-    # everything that names the device/address or decides whether the port works at all - remotely
-    # only with the access port protection and rollback (PRIO 17 P3), until then local only.
+    # everything that names the device/address or decides whether the port works at all - locked remotely,
+    # also with the access port rollback (PRIO 17 P3); opening a field only after acceptance by DEV-Security
+    # (SECURITY>PRP-18), network services also need the user's decision.
     # 'name*' = every field starting with name. Still remote: name, colours, T2/T3/N2, PacLen, MaxFrame, TXD.
     # CORE>KOORDINATION-31: also the backend dicts of TELNET, TNC2-EMU (TCP bind/port, pty, serial device,
     # radio port), MESHTASTIC/MESHCORE (connection type) and the peer of an INTERN port pair.
@@ -628,18 +629,30 @@ class AdminConfigModule(PRPAdminModuleBase):
 
     def _set_ports(self, key, current, section, guard) -> bytes:
         """ P3: access port check -> store -> apply the changed ports (restart after the answer went out) """
+        before = copy.deepcopy(current)       # write_section replaces the port dicts of the live section
         with port_guard.GUARD.locked():
             refusal, entry, ports = self._guard_port_change(current, section, guard)
             if refusal:
                 return refusal
+            written = False
             try:
                 cfg_apply.write_section(POPT_CFG, 'port_cfgs', section)
+                written = True
                 POPT_CFG.save_MAIN_CFG_to_file()
                 # port configs live in data/port<N>.popt, not in the main config file
                 POPT_CFG.save_PORT_CFG_to_file()
             except Exception:
-                if entry:
-                    port_guard.GUARD.cancel(entry['id'])
+                if not written:
+                    if entry:
+                        port_guard.GUARD.cancel(entry['id'])
+                else:
+                    # SECURITY>PRP-18 SOLL-1: port files may be half written. The old values go back into
+                    # memory at once; a rollback entry stays, its tick saves and applies them (MUSS-1 path)
+                    try:
+                        cfg_apply.write_section(POPT_CFG, 'port_cfgs', before)
+                    except Exception as e:
+                        log_throttled(logger, logging.ERROR, 'prp_guard_restore',
+                                      f"AdminConfig: old port settings not restored ({type(e).__name__})")
                 raise
         # a port restart only after the answer went out (the access port may go down with it)
         applied = port_guard.apply_ports(self._core(), ports, getattr(self._prp_admin_root, 'schedule_after_tx', None))
