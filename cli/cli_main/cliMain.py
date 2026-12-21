@@ -725,6 +725,17 @@ class DefaultCLI(object):
             logger.error(self._logTag + f"station text variant failed ({kind}): {ex!r}")
             return self.load_fm_file(station_texts.file_name(call, kind))
 
+    def _unknown_cmd_text(self) -> str:
+        """ Answer to an unknown (or not allowed) command: the station's text <Call>.utx if there is
+            one (U1 decision 3, like TNN; a text, never a program), else the PoPT line. The sysop's
+            text gets the C-text variables; the typed word is never echoed. """
+        text = (self.load_fm_file(self._stat_cfg_index_call + '.utx') or '').strip('\r\n')
+        if not text.strip():
+            return f"\r # {self._getTabStr_CLI('cmd_not_known')}\r"
+        text = replace_StringVARS(text, port=self._own_port, port_handler=self._port_handler,
+                                  connection=self._connection, user_db=self._user_db)
+        return '\r' + text.replace('\n', '\r') + '\r'
+
     def load_fm_file(self, filename: str):
         file_n = CFG_data_path + \
                  CFG_usertxt_path + \
@@ -939,7 +950,7 @@ class DefaultCLI(object):
                     self._log_cmd(known[0], cmd_log.RES_DENIED)
                 else:
                     self._log_cmd(inp_cmd, cmd_log.RES_UNKNOWN)
-                return f"\r # {self._getTabStr_CLI('cmd_not_known')}\r"
+                return self._unknown_cmd_text()
 
             # == Mehrere Treffer
             if len(treffer) > 1:

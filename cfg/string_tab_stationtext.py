@@ -9,6 +9,11 @@ placeholders ({}) and the technical terms (C-Text, TNN, HH:MM). A key missing in
 _DE_EN = {
     'stx_tab': ('Textvarianten', 'Text variants'),
     'stx_prompt': ('Prompt:', 'Prompt:'),
+    'stx_unknown_tab': ('Unbekannter Befehl', 'Unknown command'),
+    'stx_unknown_hint': ('Diesen Text bekommt ein Nutzer, wenn er einen unbekannten Befehl eingibt (wie bei TNN). '
+                         'Variablen wie im C-Text. Leer: die normale Zeile „Befehl unbekannt“.',
+                         'A user gets this text after an unknown command (like TNN). Variables as in the C-text. '
+                         'Empty: the normal line "unknown command".'),
     'stx_prompt_err': ('Prompt: eine Zeile, höchstens 60 Zeichen.', 'Prompt: one line, at most 60 characters.'),
     'stx_sub_texts': ('Texte', 'Texts'),
     'stx_sub_ports': ('Ports & Zeitplan', 'Ports & schedule'),
@@ -75,6 +80,28 @@ _DE_EN = {
 _TR = {
     'stx_tab': ('Tekstvarianten', 'Variantes de texte', 'Varianty textů', 'Warianty tekstów', 'Variantes de texto',
                 'Varianti di testo', 'Варианты текстов', 'Варіанти текстів', 'Variantes de texto'),
+    'stx_unknown_tab': ('Onbekend commando', 'Commande inconnue', 'Neznámý příkaz', 'Nieznane polecenie',
+                        'Comando desconhecido', 'Comando sconosciuto', 'Неизвестная команда', 'Невідома команда',
+                        'Comando desconocido'),
+    'stx_unknown_hint': (
+        'Deze tekst krijgt een gebruiker na een onbekend commando (zoals bij TNN). Variabelen zoals in de C-tekst. '
+        'Leeg: de normale regel "onbekend commando".',
+        'Un utilisateur reçoit ce texte après une commande inconnue (comme TNN). Variables comme dans le C-text. '
+        'Vide : la ligne normale « commande inconnue ».',
+        'Tento text dostane uživatel po neznámém příkazu (jako u TNN). Proměnné jako v C-textu. '
+        'Prázdné: běžný řádek „neznámý příkaz“.',
+        'Ten tekst użytkownik dostaje po nieznanym poleceniu (jak w TNN). Zmienne jak w C-tekście. '
+        'Pusto: zwykła linia „nieznane polecenie”.',
+        'O utilizador recebe este texto após um comando desconhecido (como no TNN). Variáveis como no C-texto. '
+        'Vazio: a linha normal "comando desconhecido".',
+        'Un utente riceve questo testo dopo un comando sconosciuto (come TNN). Variabili come nel C-testo. '
+        'Vuoto: la riga normale "comando sconosciuto".',
+        'Этот текст пользователь получает после неизвестной команды (как в TNN). Переменные как в C-тексте. '
+        'Пусто: обычная строка «неизвестная команда».',
+        'Цей текст користувач отримує після невідомої команди (як у TNN). Змінні як у C-тексті. '
+        'Порожньо: звичайний рядок «невідома команда».',
+        'El usuario recibe este texto tras un comando desconocido (como en TNN). Variables como en el C-texto. '
+        'Vacío: la línea normal "comando desconocido".'),
     'stx_prompt': ('Prompt:', 'Invite :', 'Výzva:', 'Znak zachęty:', 'Prompt:', 'Prompt:', 'Приглашение:',
                    'Запрошення:', 'Prompt:'),
     'stx_prompt_err': ('Prompt: één regel, hoogstens 60 tekens.', 'Invite : une ligne, 60 caractères au plus.',

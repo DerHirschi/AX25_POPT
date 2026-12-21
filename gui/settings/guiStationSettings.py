@@ -39,6 +39,7 @@ class StatSetTab:
         i_text  = self._load_fm_file(self._stat_call + '.itx')
         li_text = self._load_fm_file(self._stat_call + '.litx')
         a_text  = self._load_fm_file(self._stat_call + '.atx')
+        u_text  = self._load_fm_file(self._stat_call + '.utx') or ''     # unknown command (U1, TNN)
 
         if c_text is None:
             c_text = zeilenumbruch_lines(self._getTabStr('default_ctext'))
@@ -259,6 +260,19 @@ class StatSetTab:
         self._update_bytes_counter(self._a_text_count_var, a_text)
         # ########################################################################################
         # ========================================================================================
+        # Unknown command tab (U1 decision 3: a text, never a program; empty = the PoPT line)
+        tab_unknown = ttk.Frame(self._textTab)
+        tab_unknown.pack(expand=True, fill='both')
+        u_text_frame = ttk.Frame(tab_unknown)
+        u_text_frame.pack(padx=50, pady=10)
+        ttk.Label(u_text_frame, text=self._getTabStr('stx_unknown_hint'), wraplength=700,
+                  justify='left').pack(anchor='w', pady=(0, 5))
+        self._unknown_text_ent = tk.scrolledtext.ScrolledText(u_text_frame, font=("Courier", 12))
+        self._unknown_text_ent.configure(width=80, height=8)
+        self._unknown_text_ent.pack()
+        self._unknown_text_ent.insert(tk.END, u_text)
+        # ########################################################################################
+        # ========================================================================================
         # Pipe Tab
         tab_pipe = ttk.Frame(self._textTab)
 
@@ -436,6 +450,7 @@ class StatSetTab:
         self._textTab.add(tab_infotext,     text=self._getTabStr('i_text'))
         self._textTab.add(tab_loinfotext,   text=self._getTabStr('li_text'))
         self._textTab.add(tab_akttext,      text=self._getTabStr('news_text'))
+        self._textTab.add(tab_unknown,      text=self._getTabStr('stx_unknown_tab'))
         # PRIO 52 P52-4: text variants per port / schedule (gui/settings/guiStationTextTab.py)
         self.text_variant_tab = StationTextTab(
             self._textTab, self._stat_call, POPT_CFG.get_station_text_cfg(self._stat_call),
@@ -789,6 +804,11 @@ class StatSetTab:
         self._save_to_file(self._stat_call + '.itx', self._info_text_ent.get('1.0', tk.END)[:-1])
         self._save_to_file(self._stat_call + '.litx', self._long_info_text_ent.get('1.0', tk.END)[:-1])
         self._save_to_file(self._stat_call + '.atx', self._akt_info_text_ent.get('1.0', tk.END)[:-1])
+        u_text = self._unknown_text_ent.get('1.0', tk.END)[:-1]
+        if u_text.strip():
+            self._save_to_file(self._stat_call + '.utx', u_text)
+        else:
+            self._delete_file(self._stat_call + '.utx')          # no file: the PoPT line again
         # text variants (PRIO 52): files written/deleted only now; errors were checked before (_text_vali)
         text_cfg = self.text_variant_tab.apply(self._stat_call, self._save_to_file, self._delete_file)
         if text_cfg:
