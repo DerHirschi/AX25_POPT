@@ -550,6 +550,24 @@ Neu:
   bzw. Ziel sind.
 - Oberfläche: Einheitliche Tooltips (auch über die Tastatur, im dunklen Thema gut lesbar) und ein „?“-Knopf
   für längere Hilfe; zuerst im Routing-Fenster.
+- Routing, Parameter-Referenz (Handbuch): Neue Angabe BPQ/XRouter. Sie nennt je Parameter den Namen mit
+  derselben Bedeutung in BPQ32/LinBPQ und XRouter (z. B. MINQUAL, NODESINTERVAL, L3TTL), mit Abweichungen
+  wie einer anderen Einheit; „–“, wo es kein Gegenstück gibt. Eigene Zuordnung nach der öffentlichen Doku
+  dieser Programme.
+- Routing: Neuer Schalter je Link „Nur den Nachbarn selbst melden“ (export_self_only, ab Werk aus).
+  Von allem, was über diesen Link gelernt wurde, meldet PoPT an andere Links nur den Nachbarn selbst. Gedacht
+  für einen Testknoten am Live-Netz: Er bleibt von draußen erreichbar, das Testnetz dahinter bleibt lokal.
+  Schon gemeldete Ziele dahinter zieht PoPT einmal zurück (INP/N+), in UI-NODES (N-) fehlen sie. Wirkt nur auf
+  Meldungen, nicht auf Verkehr; PoPT selbst kennt und nutzt weiter alle Ziele. Sperren-Kurzzeichen E>.
+  Einstellung vorerst in der Konfiguration (links), das Kästchen im Link-Dialog folgt.
+- Routing: Neuer Schalter je Link „Durchgang nur für den Nachbarn selbst“ (transit_self_only, ab Werk aus).
+  Zwischen diesem Link und anderen Links leitet PoPT nur Verkehr an den Nachbarn selbst (L3-Ziel) und von ihm
+  selbst (L3-Absender) weiter, für L3, NRR und IP über NET/ROM. Zusammen mit „Nur den Nachbarn selbst melden“
+  bleibt ein Testnetz hinter dem Testknoten vom Live-Netz getrennt, der Testknoten selbst bleibt in beiden
+  Richtungen erreichbar. Eigene Verbindungen von PoPT sind nicht betroffen. Sperren-Kurzzeichen T.
+- Node-CLI: PA ? <nummer|name> und L4 ? <nummer|name> erklären einen Routing-Parameter (Bedeutung, Bereich,
+  Standard, Wirkung, Namen bei TNN, BPQ und XRouter), mit denselben Texten wie die Tooltips im Routing-Fenster.
+  PA ? allein listet alle Parameter mit Kurztext. Für alle Benutzer lesbar; ändern weiter nur der Sysop.
 - Routing-Fenster: Jedes Feld der Konfiguration (Node, Parameter, Autorouting, Export, IP), der Prüfung, des
   Debug-Logs und des Link-Dialogs erklärt sich im Tooltip: Kurztext, Bereich, Standard und Einheit. Auch die
   Spaltenköpfe der Link-, Stations-, Routen- und ARP-Tabellen haben Tooltips. Die Texte stammen aus der neuen
@@ -606,6 +624,13 @@ Fixes:
   Auch NET/ROM-Circuits trennen ihre AX.25-Seite künftig so (mit DEV-NetRom).
 - Digipeater (verwaltet): Verworfene UI-Frames mit der Sendeport-Regel „MH-Liste“ erzeugen keine Warnung je
   Frame mehr; der Port zählt sie getrennt (ui_mh_drop) statt als „kein Sendeport“.
+- Routing: NET/ROM-L4-Verbindungen rufen ihre Sitzung (Node-CLI, QSO-Fenster, PRP, Rückkehr zur Node-CLI)
+  nicht mehr aus dem Routing-Thread unter der Routing-Sperre auf, sondern im Core-Thread. Ein langsamer
+  CLI-Befehl eines L4-Benutzers hält das Routing nicht mehr an, und es gibt keine Sperren-Verschränkung
+  mehr. Die Reihenfolge der Daten je Verbindung bleibt erhalten. Daten einer durchgeschalteten Verbindung
+  (L4 <-> AX.25) gehen weiter ohne Verzögerung durch; Antworten der Node-CLI über L4 können bis zu 0,5 s
+  später kommen. Auch umgekehrt greift eine AX.25-Verbindung nicht mehr aus ihrem Port-Thread in eine
+  durchgeschaltete L4-Sitzung ein (Trennen, Rückkehr zur Node-CLI); das erledigt ebenfalls der Core-Thread.
 - Routing: Nach einem Neustart oder einem neuen Link meldete PoPT einen neuen Nachbarn an INP-Nachbarn mit
   MaxTime erst nach bis zu etwa 30 Minuten. So lange hatte deren Netz keinen Rückweg, und Verbindungen von
   diesem Nachbarn über PoPT bekamen keine Antwort. Ursache: Eine Erstmeldung braucht wie bei TNN eine

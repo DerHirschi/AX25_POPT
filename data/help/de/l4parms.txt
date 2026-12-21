@@ -1,9 +1,11 @@
 # PoPT CLI-Hilfe (l4parms, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
 @short L4-Parameter der N--Links
 @syntax L4
+@syntax L4 ? [nummer|name]
 @see PARMS, ROUTES
 Zeigt die L4-Parameter für N--Links (TheNetNode L4PARMS)
 mit Nummer, Name, Wert und Grenzen.
+L4 ? <nummer|name> zeigt die Hilfe zu einem Parameter.
 @sysop
 L4 <nummer|name> <wert> ändert einen Wert (Name abkürzbar).
 Beispiel:
