@@ -162,6 +162,7 @@ class SettingsWindowTest(TmpDataDirMixin, unittest.TestCase):
 
     def tearDown(self):
         self._patch.stop()
+        self.cfg.close_saves(timeout=30)
         super().tearDown()
 
     def test_ok_saves_and_closes(self):
@@ -170,6 +171,7 @@ class SettingsWindowTest(TmpDataDirMixin, unittest.TestCase):
         win._ok_btn()
         self.assertEqual(tab.saved_calls, 1)
         self.assertTrue(win.closed)
+        self.assertTrue(self.cfg.flush_saves(30))     # OK saves in the background (R28 S1)
         self.assertTrue(os.path.isfile(os.path.join('data', 'popt_cfg.popt')))
 
     def test_ok_with_errors_stays_open(self):

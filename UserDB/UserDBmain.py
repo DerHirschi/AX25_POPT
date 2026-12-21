@@ -281,7 +281,7 @@ class UserDB:
         new_glb = dict(glb)
         new_glb.pop(N54_USERDB_TASK, None)
         POPT_CFG.set_global_rights(new_glb)
-        POPT_CFG.save_MAIN_CFG_to_file()
+        POPT_CFG.request_save()         # background writer, created on the first call (R28 S1, USERDB>CONFIG-1)
 
     @staticmethod
     def _write_rights_report(task: dict, report: dict):

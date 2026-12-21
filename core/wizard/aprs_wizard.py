@@ -403,7 +403,9 @@ def apply(state: dict, ctx=None) -> list:
     igate = new_igate_cfg(state, old_igate)
     if igate != old_igate:
         cfg.set_CFG_aprs_igate(igate)
-    cfg.save_MAIN_CFG_to_file()
+    # in the background (R28 S1): the GUI does not wait for the disk; fakes without request_save: synchronous
+    saver = getattr(cfg, 'request_save', None)
+    saver() if callable(saver) else cfg.save_MAIN_CFG_to_file()
     call = checks.clean_call(state.get('aprs_call'))
     results.append(ApplyResult(True, 'wz_res_aw_saved', (call,)))
     if ais is not None:

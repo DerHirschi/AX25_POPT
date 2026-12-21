@@ -148,7 +148,7 @@ class UserDBHookTest(unittest.TestCase):
         self.assertEqual(udb.db['MD1ABC'].rights, 'basic')
         udb.save_data.assert_called_once()
         cfg.set_global_rights.assert_called_once_with({'default_level': 'guest'})
-        cfg.save_MAIN_CFG_to_file.assert_called_once()
+        cfg.request_save.assert_called_once()         # background writer (R28 S1)
         task, report = udb._write_rights_report.call_args[0]
         self.assertEqual(report['frozen'], ['MD1ABC'])
 

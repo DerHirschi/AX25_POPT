@@ -308,7 +308,9 @@ def apply(state: dict, ctx=None) -> list:
         if has_errors(problems):
             return results + [ApplyResult(False, 'wz_res_nl_fail', (problem_text(problems, ctx.get('lang', 0)),))]
         cfg.set_routing_cfg(new)
-        cfg.save_MAIN_CFG_to_file()
+        # in the background (R28 S1): the GUI does not wait for the disk; fakes without request_save: synchronous
+        saver = getattr(cfg, 'request_save', None)
+        saver() if callable(saver) else cfg.save_MAIN_CFG_to_file()
         results.append(ApplyResult(True, 'wz_res_nl_saved', label))
         results.append(ApplyResult(True, 'wz_res_nl_next_start'))
         return results
