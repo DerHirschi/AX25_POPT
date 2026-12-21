@@ -122,6 +122,54 @@ class TestStore(unittest.TestCase):
         other.load_defs(None)
 
 
+
+class TestMonitorModel(unittest.TestCase):
+    """ PRIO 37 T2: the Tk-free model of the monitor tab """
+
+    def setUp(self):
+        from gui.aprs.guiAPRS_Monitor import telem_model
+        self.m = telem_model
+        defn = None
+        for info in DEFS:
+            defn = update_definition(defn, parsed(info), now=1.0)
+        self.defn = defn
+        self.reports = [dict(parse_report('T#1,199,0,,,,01'), time=100.0), dict(parse_report('T#2,,0'), time=200.0),
+                        dict(parse_report('T#3,100,0,,,,10'), time=300.0)]
+
+    def test_series_gaps_and_since(self):
+        series = self.m.channel_series(self.reports, self.defn)
+        self.assertEqual([s[1] for s in series], ['Battery', 'Btemp'])
+        self.assertEqual(series[0][4][1], None)                       # missing value: a gap
+        self.assertAlmostEqual(series[0][4][2], 520.0)
+        self.assertEqual(len(self.m.channel_series(self.reports, self.defn, since=250.0)[0][3]), 1)
+        self.assertEqual(self.m.channel_series([], self.defn), [])
+
+    def test_lines_lamps_rows(self):
+        self.assertEqual(self.m.latest_lines(self.reports, self.defn)[0], 'Battery 520 v/100')
+        self.assertEqual(self.m.bit_lamps(self.reports, self.defn), [('Camra', True, 'Click'), ('Chut', True, 'OPEN')])
+        self.assertEqual(self.m.bit_history(self.reports, self.defn, 0), '○·●')
+        self.assertEqual(self.m.fmt_value(None), '–')
+        self.assertEqual(self.m.fmt_value(-0.0001), '0')
+        stations = [{'call': 'MD1TEL-11', 'title': '', 'seq': '3', 'time': 300.0, 'count': 3, 'port_id': '0',
+                     'source': 'RF', 'defined': False}]
+        (iid, values, tags), = self.m.station_rows(stations, lambda c: self.reports, lambda k: k)
+        self.assertEqual((iid, values[1], values[4], tags), ('MD1TEL-11', 'aprs_tel_no_def', '2+2', ('off',)))
+        self.assertEqual(self.m.period_seconds('x'), 3600.0)
+
+    def test_detail_rows(self):
+        tr = lambda k: k                                              # noqa: E731
+        rows = dict(self.m.detail_rows({'format': 'telemetry', 'from': 'MD1TEL-11', 'telemetry_raw': REPORT},
+                                       lambda c: self.defn, tr))
+        self.assertEqual(rows['Battery'], '1034.8 v/100   (aprs_tel_raw 199)')
+        self.assertIn('○ Camra', rows['aprs_tel_bits'])
+        rows = dict(self.m.detail_rows({'format': 'telemetry', 'from': 'X', 'telemetry_raw': 'T#1,5'},
+                                       lambda c: None, tr))
+        self.assertEqual(rows['A1'], '5')
+        rows = self.m.detail_rows(dict(parsed(DEFS[0]), format='telemetry-message'), lambda c: None, tr)
+        self.assertEqual(rows, [('aprs_tel_def_for', 'MD1TEL-11  (PARM)')])
+        self.assertEqual(self.m.detail_rows({'format': 'uncompressed'}, lambda c: None, tr), [])
+
+
 class TestReceive(unittest.TestCase):
 
     def setUp(self):

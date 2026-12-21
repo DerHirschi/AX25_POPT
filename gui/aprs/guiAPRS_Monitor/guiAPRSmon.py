@@ -18,6 +18,7 @@ from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_DIGI_Tab import APRSmonDIGIMonTree
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_IGate_Tab import IGateTab
 from gui.aprs.guiAPRS_Monitor.mon_stats_tab import MonStatsFrame
+from gui.aprs.guiAPRS_Monitor.telem_tab import TelemFrame
 from gui.aprs.guiAPRS_Monitor.mon_tabs import TABLES, MonDetailFrame, MonFilterBar, load_filter_cfg, \
     make_table, save_filter_cfg, table_add
 from gui.aprs.guiAPRS_Monitor.detail_model import newest_packet_of
@@ -134,7 +135,8 @@ class AISmonitor(tk.Toplevel):
         # G4: details of the chosen packet, first tab on the right (SKIZZE_APRS_GUI §3.4)
         self._detail = MonDetailFrame(tab2, get_buffer=lambda: self._ais_obj.ais_rx_buff,
                                       get_decisions=self._get_decisions,
-                                      on_filter_call=lambda call: self._filter_bar.filter_call(call))
+                                      on_filter_call=lambda call: self._filter_bar.filter_call(call),
+                                      get_telemetry=lambda: getattr(self._ais_obj, 'telemetry', None))
         mon_tab_f = ttk.Frame(tab2)
         map_tab_f = ttk.Frame(tab2)
         sms_tab_f = APRSChatFrame(tab2, self._popt_handler)
@@ -148,6 +150,10 @@ class AISmonitor(tk.Toplevel):
         self._right_tabs = tab2
         self._stats_tab  = MonStatsFrame(tab2, get_stats=lambda: getattr(self._ais_obj, 'mon_stats', None))
         tab2.add(self._stats_tab, text=self._getTabStr('aprs_mon_tab_analysis'))
+        # PRIO 37 T2: telemetry (receive only), refreshed like the analysis while visible
+        self._telem_tab  = TelemFrame(tab2, get_store=lambda: getattr(self._ais_obj, 'telemetry', None),
+                                      on_filter_call=lambda call: self._filter_bar.filter_call(call))
+        tab2.add(self._telem_tab, text=self._getTabStr('aprs_mon_tab_telemetry'))
         tab2.add(mon_tab_f, text="Monitor")
         tab2.add(map_tab_f, text="Map")
         tab2.add(sms_tab_f, text="SMS")
@@ -321,15 +327,16 @@ class AISmonitor(tk.Toplevel):
             self._tasker_q_dropped = 0
 
     def _refresh_stats_tab(self):
-        stats_tab = getattr(self, '_stats_tab', None)
-        if stats_tab is None:
-            return
-        try:
-            if self._right_tabs.select() != str(stats_tab):
+        """ analysis and telemetry tab: only the visible one reads the core """
+        for tab in (getattr(self, '_stats_tab', None), getattr(self, '_telem_tab', None)):
+            if tab is None:
+                continue
+            try:
+                if self._right_tabs.select() != str(tab):
+                    continue
+            except tk.TclError:
                 return
-        except tk.TclError:
-            return
-        stats_tab.refresh()
+            tab.refresh()
 
     def _update_counts(self):
         table = self._tables.get('nodes')

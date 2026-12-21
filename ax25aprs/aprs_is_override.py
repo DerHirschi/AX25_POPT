@@ -1,4 +1,5 @@
 import re
+import socket
 
 from aprslib.parsing import chardet, ParseError, UnknownFormat, parse_header, parse_thirdparty, \
     parse_invalid, parse_user_defined, parse_status, parse_mice, parse_message, parse_weather, parse_position
@@ -213,3 +214,10 @@ class APRS_IS(aprslib.IS):
                          port=port,
                          skip_login=skip_login)
         self._parse = parse
+
+    # aprslib waits up to 15 s for the TCP connect; the login runs in the thread ais_rx_task and PoPT's
+    # close must not wait that long for it (DEV-Core P2). The banner/login reads keep aprslib's 5 s.
+    CONNECT_TIMEOUT = 5
+
+    def _open_socket(self):
+        self.sock = socket.create_connection(self.server, self.CONNECT_TIMEOUT)
