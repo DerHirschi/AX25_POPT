@@ -152,7 +152,9 @@ class AISmonitor(tk.Toplevel):
         tab2.add(self._stats_tab, text=self._getTabStr('aprs_mon_tab_analysis'))
         # PRIO 37 T2: telemetry (receive only), refreshed like the analysis while visible
         self._telem_tab  = TelemFrame(tab2, get_store=lambda: getattr(self._ais_obj, 'telemetry', None),
-                                      on_filter_call=lambda call: self._filter_bar.filter_call(call))
+                                      on_filter_call=lambda call: self._filter_bar.filter_call(call),
+                                      on_show_map=self._show_call_on_map)
+        self._map_tab_f  = map_tab_f
         tab2.add(self._telem_tab, text=self._getTabStr('aprs_mon_tab_telemetry'))
         tab2.add(mon_tab_f, text="Monitor")
         tab2.add(map_tab_f, text="Map")
@@ -564,7 +566,18 @@ class AISmonitor(tk.Toplevel):
             return
         pack = table.row_pack(selected[0]) or {}
         call = str(table.row_key(selected[0]) or pack.get('from', '') or '').strip()
+        self._connect_to_call(call)
 
+    def _show_call_on_map(self, call: str):
+        """ PRIO 37 T2: 'show on the map' from the telemetry tab - line to the station, map tab in front;
+        -> False when its position is unknown """
+        shown = self._connect_to_call(call)
+        if shown:
+            self._right_tabs.select(self._map_tab_f)
+        return shown
+
+    def _connect_to_call(self, call: str) -> bool:
+        """ line from the own position to call (position from the user DB); False: no position """
         # Alten Pfad löschen, falls vorhanden
         if self._current_path:
             self._current_path.delete()
@@ -574,15 +587,15 @@ class AISmonitor(tk.Toplevel):
             self._map_widget.set_position(lat, lon)
             self._map_widget.set_zoom(8)
         if not call:
-            return
+            return False
 
         user_db = self._get_userDB()
         if not user_db:
-            return
+            return False
 
         target_lat, target_lon, target_loc = user_db.get_location(call)
         if not target_lat and not target_lon:
-            return  # Position unbekannt
+            return False  # Position unbekannt
 
         # Linie zeichnen
         path_coords = [(self._own_lat, self._own_lon), (target_lat, target_lon)]
@@ -626,6 +639,7 @@ class AISmonitor(tk.Toplevel):
         east_lon = max_lon + padding
 
         self._map_widget.fit_bounding_box((north_lat, west_lon), (south_lat, east_lon))
+        return True
     #######################################
     def _update_marker(self, node_id, lat, lon, symbol_table, symbol, last_update):
         if not node_id or lat is None or lon is None:

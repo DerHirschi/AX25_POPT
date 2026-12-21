@@ -810,6 +810,113 @@ for _key, _texts in _TAP.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
 
+# PRIO 45a: probe the TNC when the port opens (port window), every language (DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+_PROBE = {
+    't2e_tnc_probe': ("TNC beim Öffnen prüfen", "Probe the TNC when opening", "TNC bij openen controleren",
+                      "Sonder le TNC à l'ouverture", "Při otevření zjistit TNC", "Sprawdź TNC przy otwarciu",
+                      "Verificar o TNC ao abrir", "Verifica il TNC all'apertura", "Проверять TNC при открытии",
+                      "Перевіряти TNC під час відкриття", "Comprobar el TNC al abrir"),
+    't2e_tnc_probe_tip': (
+        "Ab Werk aus. An: PoPT fragt beim Öffnen, in welchem Modus der TNC steht und welche Firmware er hat "
+        "(TheFirmware, TAPR-artig), und zeigt das Ergebnis hier. Die Probe sendet erst ^C ^C ^C mit Pausen "
+        "(Kommandomodus), nie eine leere Zeile: der TNC sendet dabei nichts auf Funk. Für TNCs mit "
+        "Werkseinstellungen. Nicht erkannt: ein TNC im WA8DED-Hostmode. Das Öffnen dauert etwa 4 s länger.",
+        "Off by default. On: when the port opens PoPT asks which mode the TNC is in and which firmware it has "
+        "(TheFirmware, TAPR-like) and shows the result here. The probe first sends ^C ^C ^C with pauses (command "
+        "mode), never an empty line: the TNC sends nothing on the air. For TNCs with factory settings. Not "
+        "recognised: a TNC in WA8DED host mode. Opening takes about 4 s longer.",
+        "Standaard uit. Aan: bij het openen vraagt PoPT in welke modus de TNC staat en welke firmware hij heeft "
+        "(TheFirmware, TAPR-achtig) en toont het resultaat hier. De test zendt eerst ^C ^C ^C met pauzes "
+        "(commandomodus), nooit een lege regel: de TNC zendt daarbij niets uit. Voor TNC's met "
+        "fabrieksinstellingen. Niet herkend: een TNC in WA8DED-hostmode. Openen duurt ongeveer 4 s langer.",
+        "Désactivé par défaut. Activé : à l'ouverture, PoPT demande dans quel mode est le TNC et quel firmware il "
+        "a (TheFirmware, type TAPR) et affiche le résultat ici. Le sondage envoie d'abord ^C ^C ^C avec des "
+        "pauses (mode commande), jamais une ligne vide : le TNC n'émet rien. Pour des TNC aux réglages d'usine. "
+        "Non reconnu : un TNC en mode hôte WA8DED. L'ouverture prend environ 4 s de plus.",
+        "Výchozí vyp. Zap: při otevření PoPT zjistí, v jakém režimu TNC je a jaký má firmware (TheFirmware, typ "
+        "TAPR), a ukáže výsledek zde. Test nejprve pošle ^C ^C ^C s pauzami (příkazový režim), nikdy prázdný "
+        "řádek: TNC přitom nic nevysílá. Pro TNC s továrním nastavením. Nerozpozná: TNC v hostmode WA8DED. "
+        "Otevření trvá asi o 4 s déle.",
+        "Domyślnie wył. Wł.: przy otwarciu PoPT sprawdza, w jakim trybie jest TNC i jaki ma firmware "
+        "(TheFirmware, typu TAPR), i pokazuje wynik tutaj. Test najpierw wysyła ^C ^C ^C z przerwami (tryb "
+        "poleceń), nigdy pustej linii: TNC niczego nie nadaje. Dla TNC z ustawieniami fabrycznymi. Nie "
+        "rozpoznaje: TNC w hostmode WA8DED. Otwarcie trwa ok. 4 s dłużej.",
+        "Desligado por predefinição. Ligado: ao abrir, o PoPT pergunta em que modo está o TNC e que firmware tem "
+        "(TheFirmware, tipo TAPR) e mostra o resultado aqui. A sondagem envia primeiro ^C ^C ^C com pausas (modo "
+        "de comando), nunca uma linha vazia: o TNC não transmite nada. Para TNCs com definições de fábrica. Não "
+        "reconhecido: um TNC em modo host WA8DED. Abrir demora cerca de 4 s mais.",
+        "Spento per default. Acceso: all'apertura PoPT chiede in che modo è il TNC e che firmware ha "
+        "(TheFirmware, tipo TAPR) e mostra qui il risultato. La prova invia prima ^C ^C ^C con pause (modo "
+        "comandi), mai una riga vuota: il TNC non trasmette nulla. Per TNC con impostazioni di fabbrica. Non "
+        "riconosciuto: un TNC in modo host WA8DED. L'apertura dura circa 4 s in più.",
+        "По умолчанию выкл. Вкл.: при открытии PoPT выясняет, в каком режиме TNC и какая у него прошивка "
+        "(TheFirmware, типа TAPR), и показывает результат здесь. Проверка сначала посылает ^C ^C ^C с паузами "
+        "(командный режим), никогда пустую строку: TNC ничего не передаёт в эфир. Для TNC с заводскими "
+        "настройками. Не распознаётся: TNC в режиме хоста WA8DED. Открытие длится примерно на 4 с дольше.",
+        "Типово вимк. Увімк.: під час відкриття PoPT з'ясовує, у якому режимі TNC і яка в нього прошивка "
+        "(TheFirmware, типу TAPR), і показує результат тут. Перевірка спочатку надсилає ^C ^C ^C з паузами "
+        "(командний режим), ніколи порожній рядок: TNC нічого не передає в ефір. Для TNC із заводськими "
+        "налаштуваннями. Не розпізнається: TNC у режимі хоста WA8DED. Відкриття триває приблизно на 4 с довше.",
+        "Apagado por defecto. Encendido: al abrir, PoPT pregunta en qué modo está el TNC y qué firmware tiene "
+        "(TheFirmware, tipo TAPR) y muestra aquí el resultado. La prueba envía primero ^C ^C ^C con pausas (modo "
+        "comando), nunca una línea vacía: el TNC no transmite nada. Para TNC con ajustes de fábrica. No "
+        "reconocido: un TNC en modo host WA8DED. Abrir tarda unos 4 s más."),
+    't2e_tnc_probe_kiss_exit': ("Version auch im KISS-Modus", "Version also in KISS mode",
+                                "Versie ook in KISS-modus", "Version aussi en mode KISS", "Verze i v režimu KISS",
+                                "Wersja także w trybie KISS", "Versão também em modo KISS",
+                                "Versione anche in modo KISS", "Версия и в режиме KISS", "Версія і в режимі KISS",
+                                "Versión también en modo KISS"),
+    't2e_tnc_probe_kiss_exit_tip': (
+        "Ab Werk aus. Nur mit der Prüfung: antwortet der TNC nicht (KISS), holt PoPT ihn mit C0 FF C0 kurz aus "
+        "KISS, liest die Version und schaltet ihn auf dem Weg der Firmware zurück (TF: ESC @K, TAPR-artig: "
+        "RESTART). Klappt das nicht, steht eine Warnung im Log. Reine KISS-Geräte bleiben unberührt. PoPT "
+        "speichert dabei nichts im TNC.",
+        "Off by default. Only with the probe: if the TNC does not answer (KISS), PoPT takes it out of KISS with "
+        "C0 FF C0 for a moment, reads the version and switches it back the firmware's way (TF: ESC @K, TAPR-like: "
+        "RESTART). If that fails, a warning is logged. KISS-only devices are not touched. PoPT stores nothing in "
+        "the TNC.",
+        "Standaard uit. Alleen met de test: antwoordt de TNC niet (KISS), dan haalt PoPT hem met C0 FF C0 even "
+        "uit KISS, leest de versie en schakelt hem op de manier van de firmware terug (TF: ESC @K, TAPR-achtig: "
+        "RESTART). Lukt dat niet, dan staat er een waarschuwing in het log. Pure KISS-apparaten blijven "
+        "onaangeroerd. PoPT slaat daarbij niets op in de TNC.",
+        "Désactivé par défaut. Seulement avec le sondage : si le TNC ne répond pas (KISS), PoPT le sort un instant "
+        "de KISS avec C0 FF C0, lit la version et le remet à la manière du firmware (TF : ESC @K, type TAPR : "
+        "RESTART). En cas d'échec, un avertissement est journalisé. Les appareils purement KISS ne sont pas "
+        "touchés. PoPT n'enregistre rien dans le TNC.",
+        "Výchozí vyp. Jen s testem: když TNC neodpovídá (KISS), PoPT ho pomocí C0 FF C0 na chvíli vyvede z KISS, "
+        "přečte verzi a vrátí ho cestou firmwaru (TF: ESC @K, typ TAPR: RESTART). Když se to nepovede, je v logu "
+        "varování. Čistá KISS zařízení zůstanou nedotčena. PoPT přitom do TNC nic neukládá.",
+        "Domyślnie wył. Tylko z testem: gdy TNC nie odpowiada (KISS), PoPT na chwilę wyprowadza go z KISS przez "
+        "C0 FF C0, czyta wersję i przełącza z powrotem sposobem firmware (TF: ESC @K, typu TAPR: RESTART). Gdy "
+        "się nie uda, w logu jest ostrzeżenie. Czyste urządzenia KISS pozostają nietknięte. PoPT niczego nie "
+        "zapisuje w TNC.",
+        "Desligado por predefinição. Só com a sondagem: se o TNC não responder (KISS), o PoPT tira-o por um "
+        "momento do KISS com C0 FF C0, lê a versão e volta a pô-lo pela via do firmware (TF: ESC @K, tipo TAPR: "
+        "RESTART). Se falhar, fica um aviso no log. Aparelhos só KISS não são tocados. O PoPT não grava nada no "
+        "TNC.",
+        "Spento per default. Solo con la prova: se il TNC non risponde (KISS), PoPT lo fa uscire un attimo da "
+        "KISS con C0 FF C0, legge la versione e lo riporta indietro nel modo del firmware (TF: ESC @K, tipo TAPR: "
+        "RESTART). Se non riesce, c'è un avviso nel log. I dispositivi solo KISS non vengono toccati. PoPT non "
+        "salva nulla nel TNC.",
+        "По умолчанию выкл. Только вместе с проверкой: если TNC не отвечает (KISS), PoPT ненадолго выводит его "
+        "из KISS через C0 FF C0, читает версию и возвращает способом прошивки (TF: ESC @K, типа TAPR: RESTART). "
+        "Если не получилось, в логе предупреждение. Чистые KISS-устройства не затрагиваются. PoPT ничего не "
+        "сохраняет в TNC.",
+        "Типово вимк. Лише разом із перевіркою: якщо TNC не відповідає (KISS), PoPT ненадовго виводить його з "
+        "KISS через C0 FF C0, читає версію і повертає способом прошивки (TF: ESC @K, типу TAPR: RESTART). Якщо "
+        "не вдалося, у лозі попередження. Чисті KISS-пристрої не зачіпаються. PoPT нічого не зберігає в TNC.",
+        "Apagado por defecto. Solo con la prueba: si el TNC no responde (KISS), PoPT lo saca un momento de KISS "
+        "con C0 FF C0, lee la versión y lo devuelve a la manera del firmware (TF: ESC @K, tipo TAPR: RESTART). "
+        "Si falla, queda un aviso en el log. Los aparatos solo KISS no se tocan. PoPT no guarda nada en el TNC."),
+    't2e_tnc_probe_found': ("Zuletzt erkannt: {}", "Last found: {}", "Laatst herkend: {}",
+                            "Dernier résultat : {}", "Naposledy zjištěno: {}", "Ostatnio wykryto: {}",
+                            "Último resultado: {}", "Ultimo risultato: {}", "Последний результат: {}",
+                            "Останній результат: {}", "Último resultado: {}"),
+}
+for _key, _texts in _PROBE.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
 
 def _build() -> dict:
     table = {}

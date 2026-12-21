@@ -27,6 +27,8 @@ LANGS = ('de', 'en')
 CONVERSE_KEYS = {'L': 'list', 'U': 'who', 'H': 'help', 'Q': 'quit'}
 # frontends without commands: input never reaches the command table (own cli_exec)
 NO_COMMAND_CLIS = ('NoneCLI', 'ConverseLinkCLI')
+# subclasses that keep the command table of their parent (covered with it): station type CONV (PRIO 55)
+SAME_TABLE_CLIS = ('ConverseStationCLI',)
 
 
 def _page(*parts):
@@ -66,7 +68,7 @@ class TestEveryCommandHasHelp(unittest.TestCase):
             for name, cls in inspect.getmembers(mod, inspect.isclass):
                 if issubclass(cls, DefaultCLI) and cls is not DefaultCLI and cls.__module__ == mod.__name__:
                     found.add(name)
-        self.assertEqual(found - known - set(NO_COMMAND_CLIS), set(),
+        self.assertEqual(found - known - set(NO_COMMAND_CLIS) - set(SAME_TABLE_CLIS), set(),
                          'new CLI frontend: add it to cli_fake.CLI_TYPES or NO_COMMAND_CLIS')
 
     def test_no_command_clis_never_run_commands(self):

@@ -622,7 +622,8 @@ def _keep_local_keys(old, new, names):
 # port_cfgs (KOORDINATION>PLAN-PROTOKOLL, DAMA): master (PoPT then controls the stations on the channel) and
 # slave mode (text: anything but 'off' is on) - switched on only locally, like PRP.
 IMPORT_NEVER_SWITCHED_ON = {
-    'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon')),
+    # passive forward (PRIO 57): listening to other stations is a decision of the sysop
+    'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon'), ('passive_fwd',)),
     'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode')),
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
     # (N71); a foreign export must not start it (SECURITY>CONFIG-4)

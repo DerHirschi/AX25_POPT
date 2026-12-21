@@ -67,6 +67,8 @@ def getNew_port_cfg():
         parm_agw_outstanding   = 8,
         parm_dev_reconnect     = True,   # X3b: reopen the device after a loss (KISS TCP/serial, AGWPE, kernel)
         parm_dev_backoff_max   = 30,     # X3b: longest wait between two attempts, s (1-3600)
+        parm_tnc_probe         = False,  # PRIO 45a KISS serial: probe mode/firmware of the TNC at open
+        parm_tnc_probe_kiss_exit = False,  # PRIO 45a: with the probe, version also from a TNC in KISS (C0 FF C0)
         parm_kiss_multi_ch     = False,
         parm_kiss_multi_master = -1, # Master Port ID | -1 = self is Master
 
@@ -162,6 +164,10 @@ def getNew_BBS_cfg():
         mail_beacon_rx_calls = [],      # stations whose beacons count besides the forward partners (BBS-16/17)
         mail_beacon_rx_known_only = True,   # only forward partners / the list above (BBS-17, default on)
         mail_beacon_fwd_delay = [60, 600],  # s, random delay of a forward started by a partner beacon (F7)
+        # passive forward (PRIO 57, bbs/bbs_passive_fwd.py): listen to FBB forward between two listed stations
+        passive_fwd       = False,      # main switch, off by default
+        passive_fwd_calls = [],         # listed stations (base calls); both ends of a session must be listed
+        passive_fwd_hold_p = True,      # private mail taken passively is held until the sysop releases it (P3)
         # 0 = disabled (Use strict configs)
         # 1 = most current
         # 2 = best (low hops)

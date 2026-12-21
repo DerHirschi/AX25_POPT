@@ -4,7 +4,7 @@ L2 digi, L3 digi, routing digi and node connect, each A -> D -> C over one simul
 Real on D: port receive/send path, AX25Conn (station config, CLI, user DB, cleanup), ConnectionManager, POPT_CFG.
 Every green case also checks: data both ways byte for byte, clean disconnect from either end, nothing left on D,
 no ERROR/CRITICAL log line.
-Known findings of the report (DEV-AX25/berichte/BEFUND_L3DIGI_NODECONNECT.md) are expectedFailure with their
+Open findings of the report (DEV-AX25/berichte/BEFUND_L3DIGI_NODECONNECT.md) are expectedFailure with their
 number; a fix turns them into an unexpected success, then the decorator goes.
 """
 import unittest
@@ -48,7 +48,7 @@ class TestDigiL2(_Base):
 
 
 class TestDigiL3(_Base):
-    def _run(self, from_c=False, transparent=True, **kw):
+    def _run(self, from_c=False, **kw):
         with NodeSim(mode='l3', **kw) as sim:
             self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
             self.assertEqual(sim.digi_entries(), 1)
@@ -56,10 +56,8 @@ class TestDigiL3(_Base):
             self.assertEqual(len(set(channels)), 2)
             self.assertGreaterEqual(min(channels), SERVICE_CH_START)          # service channels (R35)
             sim.run_for(10)
-            text = bytes(sim.a.rx_data)
-            if transparent:
-                self.assertEqual(text, b'')                                   # no text of D for the caller
-            self._data_both_ways(sim, text_before=text)
+            self.assertEqual(bytes(sim.a.rx_data), b'')                       # no text of D for the caller
+            self._data_both_ways(sim)
             self._clean_end(sim, from_c=from_c)
             self._no_errors(sim)
             return sim
@@ -72,15 +70,10 @@ class TestDigiL3(_Base):
         self._run(from_c=True)
 
     def test_ssid_of_the_digi_call_picks_the_port(self):
-        """ digi_cfg under MD2DIG, path via MD2DIG-1: rule 'ssid' sends on port 1 """
-        sim = self._run(ports=(1,), digi_ssid=1, transparent=False)
+        """ digi_cfg under MD2DIG, path via MD2DIG-1: rule 'ssid' sends on port 1. Befund D1 (R37): the link was
+            not taken as a digi link (get_digi_is_enabled('MD2DIG-1')), the caller got '*** Connected to' """
+        sim = self._run(ports=(1,), digi_ssid=1)
         self.assertEqual(sim.c_seen_path, (CALL_A, [f'{STATION}-1']))
-
-    @unittest.expectedFailure
-    def test_ssid_of_the_digi_call_transparent(self):
-        """ Befund D1: accept_connection asks get_digi_is_enabled('MD2DIG-1'), digi_cfg is under 'MD2DIG': the
-            link is not taken as a digi link and the caller gets '*** Connected to MD3CCC' in his stream """
-        self._run(ports=(1,), digi_ssid=1)
 
     def test_digi_call_without_station_config(self):
         """ (b) R35: links of the digi use the port's parameters """
@@ -164,8 +157,8 @@ class TestRoutingDigi(_Base):
         with NodeSim(mode='route', node_call=STATION) as sim:
             self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
             sim.run_for(10)
-            text = bytes(sim.a.rx_data)         # R2: '*** Connected to' (until R37)
-            self._data_both_ways(sim, text_before=text)
+            self.assertEqual(bytes(sim.a.rx_data), b'')     # R2 (R37): no text of D
+            self._data_both_ways(sim)
             self._clean_end(sim, from_c=from_c)
             self._no_errors(sim)
 
@@ -175,9 +168,9 @@ class TestRoutingDigi(_Base):
     def test_data_both_ways_end_from_target(self):
         self._route_data(from_c=True)
 
-    @unittest.expectedFailure
     def test_transparent_for_the_caller(self):
-        """ Befund R2: D writes '*** Connected to MD3CCC' into the caller's stream (TNN: not on a via connect) """
+        """ Befund R2 (R37): D wrote '*** Connected to MD3CCC' into the caller's stream (TNN: nothing on a via
+            connect) """
         with NodeSim(mode='route', node_call=STATION) as sim:
             self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
             sim.run_for(10)

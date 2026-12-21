@@ -866,6 +866,7 @@ class TestSysopInterface(TestTransport):
         self.connect()
         self.assertEqual(self.A.lc.host_status(), {'state': 'up', 'active': 1, 'reason': '',
                                                    'enabled': True, 'hostname': 'md1nod', 'ssid': 0,
+                                                   'station': '', 'own_call': 'MD1NOD',
                                                    'links': 1, 'up': 1, 'locked': 0, 'since': None,
                                                    'trace': False})
         self.assertEqual(self.A.lc.restart_links(), (True, 'restarted'))

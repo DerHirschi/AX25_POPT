@@ -1,6 +1,24 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS: passiver Forward (Einstellungen › Passiver Forward). Die BBS hört FBB-Forward zwischen zwei
+  eingetragenen Stationen auf einem KISS-Port mit und übernimmt vollständige Mails für sich: private Mail an
+  die eigene BBS, lokale Verteiler oder lokale Benutzer, Bulletins wie im regulären Forward.
+  - Sie sendet dabei nie. Beide Enden der Sitzung müssen eingetragen sein. Ab Werk aus, Liste leer.
+  - Übernommen wird nur lückenlos Gehörtes mit gültiger Prüfsumme (B1/B2 auch CRC). Eine Lücke verwirft
+    den Rest des Vorschlagsblocks.
+  - Mitgehörte private Mails bleiben ab Werk gehalten, bis der Sysop sie freigibt. Mails ohne CRC (FB-Text
+    und einfaches B) werden immer gehalten, auch Bulletins; nur B1/B2 mit bestandener CRC gehen direkt
+    weiter. Gehaltene Mails werden erst nach der Freigabe weitergeforwardet.
+  - Bietet der Partner die Mail später regulär an, lehnt PoPT sie mit "-" ab: Es wird nur der Mailtext
+    gespart, nicht der Forward.
+  - Aus mitgehörten Mails werden keine Routen gelernt. Ein Import schaltet den passiven Forward nie ein.
+- Routing: STATUS-Bake wie bei TheNetNode (BEACON_STATUS). Die Routing-Konfiguration hat dafür den neuen Abschnitt
+  „Status-Bake“ mit den Funkports und dem Intervall (300–3600 s, Vorgabe 300); das Eingabefeld im Routing-Fenster
+  folgt. Die Bake geht vom Node-Rufzeichen an
+  „STATUS“, ohne Digipeater. Inhalt wie TheNetNode: Links, Convers, Dest/Nodes, Buffers (in PoPT die
+  L4-Verbindungen), Runtime und die Nachbarn mit Laufzeit; lange Texte werden wie bei TheNetNode geteilt.
+  Ab Werk ist kein Port eingetragen, es wird also nichts gesendet.
 - Node-Konsole: Gästebuch. SHOUT <Text> schreibt einen Eintrag (max. 140 Zeichen, Rufzeichen und Zeit aus der
   Verbindung), GUEST [n] zeigt die neuesten Einträge, GUEST DEL <Nr> löscht (nur Sysop nach SYS). Ab Werk aus;
   einschalten und Grenzen (Abstand je Rufzeichen, Einträge je Tag, gespeicherte Einträge) in den Einstellungen.
@@ -66,6 +84,14 @@ Neu:
       mit Kanal und Art. Die ständigen G-Abfragen lassen sich ausblenden. Das Fenster liest nur mit und ändert
       nichts am Verkehr. Die Mitschrift bleibt im Speicher, geht nie in Log oder Datei und wird beim Ausschalten
       und Schließen gelöscht, denn sie kann Texte von Nutzern enthalten.
+- KISS seriell: TNC beim Öffnen prüfen (Port-Einstellungen, ab Werk aus). PoPT erkennt, ob der TNC im
+  Kommando- oder Terminalmodus steht und welche Firmware er hat (TheFirmware, TAPR-artig), liest die Version und
+  zeigt das Ergebnis in den Port-Einstellungen („Zuletzt erkannt“) und im Log. Die Probe sendet zuerst ^C ^C ^C
+  mit Pausen (zurück in den Kommandomodus) und nie eine leere Zeile; ein CR folgt nur auf einer nachweislich
+  offenen Befehlszeile. Der TNC sendet dabei nichts auf Funk. Antwortet nichts, heißt das „still“ (KISS-Gerät,
+  TNC ohne Echo, tote Leitung). Wahlweise „Version auch im KISS-Modus“: PoPT holt den TNC mit C0 FF C0 kurz aus
+  KISS und schaltet ihn auf dem Weg der Firmware zurück (TF ESC @K, TAPR-artig RESTART); misslingt das, steht
+  eine Warnung im Log. PoPT speichert dabei nichts im TNC. Nicht erkannt wird ein TNC im WA8DED-Hostmode.
 - Neuer Porttyp INTERN (intern, ohne Funk): zwei INTERN-Ports bilden ein Paar, im Speicher über Kreuz verbunden.
   Was der eine sendet, empfängt der andere. Nichts geht auf Funk; kein Routing, keine NODES, kein Digi, keine
   Baken. Neue Verbindungen nimmt ein INTERN-Port nur von PoPT-Stationen an, direkt (ohne Digi-Weg).
@@ -363,6 +389,12 @@ Neu:
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
   wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
+- Converse als eigene Station (optional, ab Werk aus): In der Stationsverwaltung gibt es den Typ CONV.
+  Wer eine solche Station connectet, landet ohne Node-Prompt direkt im Converse (über AX.25 und
+  NET/ROM); eingetragene Partner werden dort Host-Link. Baken, MH- und Verbindungsliste laufen wie bei
+  jeder Station. Im Tab Converse wählt "Converse-Station", unter welchem Rufzeichen Host-Links anrufen;
+  ab Werk "(Node-Rufzeichen)" wie bisher, bestehende Einstellungen bleiben unverändert. Ist die gewählte
+  Station nicht (mehr) vom Typ CONV oder an keinem Port, wird nicht angerufen und die Warnzeile sagt warum.
 - Converse-Fenster (Menü Netz › Converse öffnet es): Host-Links mit Zustand, Verlauf je Partner, Fehlern und PING/PONG-Zeit,
   Ziele und Nutzer anderer Hosts, Nutzer und Kanäle hier, Statistik (Zeilen, verworfene Zeilen,
   Schleifen) und ein Live-Mitschnitt des Host-Protokolls. Knöpfe "Neu aufbauen" und "Trennen" je
@@ -606,6 +638,17 @@ Neu:
   - Ändert der Sysop denselben Port vorher selbst, gilt seine Änderung, der Rückfall entfällt.
   - Gerät, Adresse, Baudrate, KISS-Werte, Rufzeichen des Ports und Ähnliches bleiben wie bisher nur an der
     Station selbst einstellbar.
+- PRP-Admin, Reiter „Konfiguration“: Ports in derselben Maske wie in den lokalen Einstellungen. Wählt man
+  einen Port (port_cfgs › Nummer), öffnet „Maske …“ den gewohnten Port-Reiter mit den Werten der Gegenstation.
+  - Gesendet wird aus der Maske nichts. „In die Änderungen übernehmen“ legt die geänderten Felder in die
+    Änderungsliste; danach gilt wie bisher: Vorher → Nachher prüfen, „Änderungen senden“, am Zugangsport der
+    Rückfall.
+  - Porttyp, Gerät, Adresse und Verbindung sind nur zu sehen, nicht änderbar. Stationen sowie die
+    Einstellungen von Telnet, Mesh, Dire Wolf und TNC2-EMU erscheinen nicht; ein 🔒-Hinweis sagt, dass sie nur
+    an der Station selbst einstellbar sind.
+  - Ist unter den Änderungen ein gesperrtes, geheimes oder ungültiges Feld, wird gar nichts übernommen; eine
+    Meldung nennt die Felder.
+  - Die Maske liest und schreibt nie die eigene Konfiguration.
 - PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen
   Einstellungen, nach Gruppen geordnet, mit Einheit; der Variablenname steht klein dahinter. Der Tooltip zeigt
   Hilfe und erlaubten Bereich. Felder ohne Beschreibung stehen unter „Weitere (Expertenansicht)“.
@@ -846,6 +889,15 @@ Neu:
   lokal“); unverschlüsselt im Netz warnt er wie bisher. Läuft ein Bereich, steht der andere mit ○ darunter, so
   sind BBS und SYS immer zu sehen. Unter BBS steht, wie viele User über die BBS-Webseite im Converse sind.
 Fixes:
+- Digipeater (L3) und Routing-Digi, ACHTUNG, Funkverhalten geändert: Der Anrufer bekam beim Routing-Digi und
+  beim L3-Digi über ein Rufzeichen mit SSID (z. B. MD2DIG-1) „*** Connected to …“ in seinen Datenstrom, obwohl
+  der Digi für ihn unsichtbar sein soll (TNN schickt beim Connect über den Node nichts). Jetzt kommt kein Text
+  mehr, und die Verbindung des Anrufers wird sofort mit dem UA des Ziels durchgeschaltet. Beim Connect aus der
+  Node-CLI („C …“) bleibt die Meldung.
+- Gesamtsystem-Schema: Eine Verbindung, die über fremde Digipeater (Via) bei uns ankommt oder von uns
+  ausgeht, lief bisher über die Box DIGI, und CLI/NODE zählte den Nutzer nicht. Jetzt geht der Weg
+  Port -> HOST -> CLI/NODE; die Via-Rufzeichen stehen weiter in der Verbindungsliste. Über DIGI laufen nur
+  Verbindungen, die PoPT selbst digipeatet.
 - Statistikfenster › Security › Übersicht: Die Summenzeile der Tabelle „Ereignisarten“ hatte keine Beschriftung;
   sie heißt jetzt wie in den übrigen Tabellen „Summe“.
 - Routing-Fenster: Beim Öffnen wurde jedes Mal das große Logo (popt.png, 2,4 MB) neu geladen und als Fenstersymbol
@@ -858,6 +910,10 @@ Fixes:
   ohne weitere Digis auf denselben Port, blieb die Verbindung nach dem ersten Datenpaket stehen; die Pakete des
   Ziels landeten bei der Verbindung zum Anrufer. Jetzt gehen sie an die richtige Seite, Daten laufen in beide
   Richtungen.
+- Routing: Wird die Node-Station gelöscht oder bekommt sie einen anderen CLI-Typ als NODE, während das Routing
+  läuft, merkt das Routing es jetzt innerhalb von 30 s, lädt seine Konfiguration neu und hält an (Status „kein
+  Node-Rufzeichen“). Bisher lief es mit dem alten Rufzeichen weiter; Connects über den Routing-Digi und die
+  L2-NET/ROM-Brücke scheiterten dann mit „No Station Config“.
 - Einrichtung & Assistenten › Prüfung: Ein Port mit der MCAST-Server-Station meldete „nennt Station …, die es
   nicht (mehr) gibt“, obwohl die Station existiert. MCAST-Stationen zählen jetzt bei der Port-Prüfung als
   vorhanden; als eigene Station (z. B. „Station an keinem Port“) zählen sie weiter nicht.
@@ -1219,6 +1275,10 @@ Fixes:
   Standardpfad (WIDE1-1,WIDE2-1, einstellbar mit aprs_msg_path bzw. je Port mit aprs_msg_port_paths, leer =
   direkt) statt über den umgedrehten Empfangspfad; eine feste Digi-Kette aus dem Empfang kam oft nicht an. Im
   Dialog „Neue Nachricht“ gilt ein eingetippter Pfad weiter, ohne Eingabe der Standardpfad.
+- APRS-Monitor, Tab „Telemetrie“: Neue Einträge im Kontextmenü der Stationsliste.
+  „In neuem Fenster“ öffnet die Station in einem eigenen Fenster, das sich selbst aktualisiert.
+  „Auf der Karte zeigen“ zieht eine Linie zur Station und holt die Karte nach vorn, wenn ihre Position
+  bekannt ist. „Letzten Bericht kopieren (T#)“ kopiert den letzten Bericht in T#-Form.
 - APRS-Einstellungen: Neuer Reiter „Monitor“ mit den Grenzen der Telemetrie (Berichte je Station
   10–5000, Vorgabe 500; Stationen 10–2000, Vorgabe 300). Werte außerhalb werden auf den Bereich gesetzt.
   Die Änderung gilt beim Speichern sofort, ohne die APRS-Station neu zu starten.

@@ -92,6 +92,21 @@ _DE_EN = {
                           "Start the forward when this partner's MAIL beacon lists us"),
     # Main menu PMS/BBS: start the forward now (R34, before 'AutoFWD starten', same action bbs_auto_fwd)
     'bbs_fwd_now': ('Forward jetzt starten …', 'Start forward now …'),
+    # passive forward (PRIO 57)
+    'passive_fwd_settings': ('Passiver Forward', 'Passive forward'),
+    'bbs_pf_hint': ('Die BBS hört FBB-Forward zwischen zwei eingetragenen Stationen mit und übernimmt '
+                    'vollständige Mails für sich. Sie sendet dabei nie. Der reguläre Forward lehnt solche '
+                    'Mails später mit "-" ab, nur der Mailtext wird gespart.',
+                    'The BBS listens to the FBB forward between two listed stations and takes complete '
+                    'mails for itself. It never sends. The regular forward later refuses those mails '
+                    'with "-", only the mail text is saved.'),
+    'bbs_pf_on': ('Passiven Forward mithören (nur KISS-Ports)', 'Listen to passive forward (KISS ports only)'),
+    'bbs_pf_calls': ('Stationen (beide Enden müssen eingetragen sein):',
+                     'Stations (both ends must be listed):'),
+    'bbs_pf_suggest': ('Forward-Partner übernehmen', 'Add forward partners'),
+    'bbs_pf_hold': ('Mitgehörte private Mails halten (Freigabe durch den Sysop)',
+                    'Hold private mail taken by listening (released by the sysop)'),
+    'bbs_pf_stats': ('Seit dem Start übernommen: {}  verworfen: {}', 'Taken since start: {}  dropped: {}'),
     'bbs_fwd_now_title': ('Forward jetzt starten', 'Start forward now'),
     'bbs_fwd_now_all': ('Alle Partner-BBS', 'All partner BBS'),
     'bbs_fwd_now_pick': ('Oder einzelne Partner wählen:', 'Or pick single partners:'),

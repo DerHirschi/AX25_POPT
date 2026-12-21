@@ -312,6 +312,43 @@ class TestAprsMonitorWindow(unittest.TestCase):
         self.assertIn('12.34 V   (', text)                                # converted, raw value behind
         self.assertIn('○ Netz  ● Tuer', text)
 
+    def test_telemetry_tab_menu_actions(self):
+        # T2 rest: copy last report, station in a window of its own, show on the map (display only)
+        from unittest import mock
+        from ax25aprs.aprs_telemetry import TelemetryStore, parse_report
+        store = TelemetryStore(limits=(50, 10))
+        store.add_report('MD1TEL', parse_report('T#007,1200,20,,,,10'), '1', 'RF', rx_time=T0.timestamp())
+        self.ais.telemetry = store
+        tab = self.mon._telem_tab
+        self.mon._right_tabs.select(tab)
+        tab.refresh()
+        tab.select('MD1TEL')
+        self.assertEqual(tab.raw_text(), 'T#007,1200,20,,,,10')
+        tab.copy_raw()
+        self.assertEqual(self.root.clipboard_get(), 'T#007,1200,20,,,,10')
+        win = tab.open_window()
+        self.root.update()
+        self.assertEqual(win.frame.station, 'MD1TEL')
+        self.assertEqual(win.frame.content()['rows'], ['MD1TEL'])
+        store.add_report('MD5NEW', parse_report('T#1,5'), '1', 'RF', rx_time=T0.timestamp() + 1)
+        win._tick()                                                       # refreshes itself while open
+        self.assertEqual(sorted(win.frame.content()['rows']), ['MD1TEL', 'MD5NEW'])
+        win.destroy()
+        self.assertIsNone(win._after)
+        # map: position from the user DB; unknown position -> map tab stays where it is
+        db = mock.Mock()
+        db.get_location.return_value = (0, 0, '')
+        with mock.patch.object(self.mon, '_get_userDB', return_value=db):
+            self.assertFalse(self.mon._show_call_on_map('MD1TEL'))
+            self.assertEqual(self.mon._right_tabs.select(), str(tab))
+            db.get_location.return_value = (51.5, 7.5, 'JO31SM')
+            with mock.patch.object(self.mon._map_widget, 'set_path'), \
+                    mock.patch.object(self.mon._map_widget, 'set_marker'), \
+                    mock.patch.object(self.mon._map_widget, 'fit_bounding_box') as fit:
+                tab.show_on_map()
+            self.assertEqual(self.mon._right_tabs.select(), str(self.mon._map_tab_f))
+            self.assertTrue(fit.called)
+
     def test_bad_regex_named_and_ignored(self):
         bar = self.mon._filter_bar
         bar.text_var.set('(a+)+')

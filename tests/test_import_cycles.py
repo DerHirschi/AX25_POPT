@@ -45,11 +45,11 @@ class TestImportCycles(unittest.TestCase):
 
     def test_cli_package_names_unchanged(self):
         res = self._run(
-            'from cli import CLI_OPT, NoneCLI, NodeCLI, UserCLI, MCastCLI, BoxCLI; '
+            'from cli import CLI_OPT, NoneCLI, NodeCLI, UserCLI, MCastCLI, BoxCLI, ConverseStationCLI; '
             'from cfg.constant import CLI_TYP_PIPE; '
             'assert CLI_OPT[CLI_TYP_PIPE] is NoneCLI; '
-            'assert set(CLI_OPT.values()) == {NoneCLI, NodeCLI, UserCLI, MCastCLI, BoxCLI}; '
-            'assert len(CLI_OPT) == 6')
+            'assert set(CLI_OPT.values()) == {NoneCLI, NodeCLI, UserCLI, MCastCLI, BoxCLI, ConverseStationCLI}; '
+            'assert len(CLI_OPT) == 7')     # + station type CONV (PRIO 55)
         self.assertEqual(res.returncode, 0, res.stderr[-2000:])
 
 

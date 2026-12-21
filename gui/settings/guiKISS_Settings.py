@@ -19,7 +19,9 @@ class GuiKissSettings(tk.Toplevel):
         self._port_sett_root = port_set_tab_root
         self.port_setting    = port_set_tab_root.port_setting
         # ================================
-        self._getTabStr         = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+        # P1b: the config source of the port tab (remote: the other station's snapshot), else POPT_CFG
+        self._src               = getattr(port_set_tab_root, '_src', None)
+        self._getTabStr         = lambda str_k: get_strTab(str_k, self._language())
         win_width  = 840
         win_height = 620
         self.style      = master_toplevel.style
@@ -162,7 +164,7 @@ class GuiKissSettings(tk.Toplevel):
         ttk.Label(channel_f, text='TNC-Channel:').pack(side='left')
         ch_val = [str(x) for x in range(8)]
         if not self._is_multiport_master():
-            master_port_cfg = POPT_CFG.get_port_CFG_fm_id(self._get_multiport_master())
+            master_port_cfg = self._master_cfg(self._get_multiport_master())
             master_ch = master_port_cfg.get('parm_kiss_channel', 0)
             ch_val.remove(str(master_ch))
 
@@ -241,6 +243,14 @@ class GuiKissSettings(tk.Toplevel):
         self._set_kiss_param_ent()
 
     # ================================
+
+    def _language(self) -> int:
+        src = self._src
+        return src.language() if src is not None else POPT_CFG.get_guiCFG_language()
+
+    def _master_cfg(self, port_id) -> dict:
+        src = self._src
+        return src.port_cfg(port_id) if src is not None else POPT_CFG.get_port_CFG_fm_id(port_id)
     def _init_kiss_cmd_frame(self, parent_f: ttk.LabelFrame, cmd_lines: list):
         entry_vars = []
 

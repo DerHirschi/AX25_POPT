@@ -12,10 +12,11 @@ import logging
 import threading
 import time
 
-from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, SERVICE_CH_START
+from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
 from cfg.logger_config import logger
 from converse.engine import ConverseEngine
-from cfg.converse_cfg import normalize_host_link, normalize_hostname, base_call, MAX_HOST_LINKS
+from cfg.converse_cfg import normalize_host_link, normalize_hostname, normalize_station_call, base_call, \
+    MAX_HOST_LINKS
 from converse.permlinks import PermLinks, LOOP_REASON
 from converse.hostproto import PREFIX as _HOST_PREFIX
 from core.shutdown_steps import ShutdownStep
@@ -87,6 +88,7 @@ class LocalConverse:
         self._close_reason = {}     # connection -> reason of an engine-side disconnect
         self._host_enabled = False
         self._host_ssid    = 0
+        self._station_call = ''     # own converse station (PRIO 55); '' = node call with host_ssid
         self._web_hostnet  = False  # web users visible in the host network (PRIO 42, default off)
         self._l4_warned    = set()
         self._logged       = {}     # (topic, key) -> (text, time): repeated log lines throttled
@@ -273,6 +275,7 @@ class LocalConverse:
             self._host_ssid = min(max(int(cfg.get('host_ssid', 0)), 0), 15)
         except (TypeError, ValueError):
             self._host_ssid = 0
+        self._station_call = normalize_station_call(cfg.get('station_call', ''))
         hostname = normalize_hostname(cfg.get('hostname', ''))
         if not self._fixed_host and hostname != self._engine.hostname:
             node_name = ConverseEngine.name_of(self._node_call())
@@ -317,10 +320,15 @@ class LocalConverse:
         own = self._own_call() or '-'
         switch = 'on' if self._host_enabled else 'off'
         logger.info(f"Converse: host links {switch}, "
-                    f"{active} of {len(items)} partners active, converse name {name}, node call {own}")
+                    f"{active} of {len(items)} partners active, converse name {name}, "
+                    f"{'converse station' if self._station_call else 'node call'} {own}")
         if active and not self._host_enabled:
             logger.warning(f"Converse: {active} host link partner(s) active, but the master switch "
                            f"(host links on) is off: nothing is dialed or accepted")
+        elif active and self._host_enabled and own == '-' and self._station_call:
+            logger.warning(f"Converse: host links on, but the converse station {self._station_call} is "
+                           f"{'not on any port' if self.station_problem() == 'no_port' else 'no station of type CONV'}"
+                           f": nothing is dialed")
         elif active and self._host_enabled and own == '-':
             logger.warning("Converse: host links on, but there is no node call: nothing is dialed")
 
@@ -341,8 +349,30 @@ class LocalConverse:
             self._engine.hostname = ConverseEngine.name_of(self._node_call())
 
     def _own_call(self) -> str:
+        """ Call our host links dial from: the converse station (PRIO 55) when one is set, else the
+        node call with host_ssid. A station that is not usable gives '' (nothing is dialed, the
+        condition says why): never quietly the node call instead. """
+        if self._station_call:
+            return '' if self.station_problem() else self._station_call
         base = str(self._node_call()).split('-')[0].upper()
         return f"{base}-{self._host_ssid}" if base and self._host_ssid else base
+
+    def station_problem(self) -> str:
+        """ '' | 'missing' (no PoPT station of type CONV with station_call) | 'no_port' (the station is
+        on no port). Any thread, from the settings only. """
+        call = self._station_call
+        if not call:
+            return ''
+        try:
+            from cfg.popt_config import POPT_CFG
+            stat = POPT_CFG.get_stat_CFG_fm_call(call)
+            if not stat or stat.get('stat_parm_cli') != CLI_TYP_CONVERSE:
+                return 'missing'
+            if not any(call in POPT_CFG.get_stationCalls_fm_port(pid) for pid in POPT_CFG.get_port_CFGs()):
+                return 'no_port'
+        except Exception as ex:
+            logger.debug(f"Converse: converse station not checked: {ex}")
+        return ''
 
     def is_host_partner(self, connection) -> bool:
         from UserDB.rights_manager import fixed_rights_level
@@ -527,7 +557,8 @@ class LocalConverse:
             return
         cm = getattr(self._port_handler, 'connection_manager', None)
         if not own or cm is None:
-            reason = 'no node call' if not own else 'no connection manager'
+            reason = ('no converse station' if self._station_call else 'no node call') if not own \
+                else 'no connection manager'
             with self._plock:
                 self._permlinks.failed(p, reason)
             self._log_once('dial', p.name, logging.WARNING, f"Converse: host link {p.name} not dialed: {reason}")
@@ -852,6 +883,8 @@ class LocalConverse:
                 'enabled': self._host_enabled,
                 'hostname': self._engine.hostname or ConverseEngine.name_of(self._node_call()),
                 'ssid': self._host_ssid,
+                'station': self._station_call,
+                'own_call': self._own_call(),
                 'links': len(rows),
                 'up': sum(1 for r in rows if r['state'] == 'up'),
                 'locked': sum(1 for r in rows if r['locked']),
@@ -918,7 +951,10 @@ class LocalConverse:
             if active:
                 out.append(cond('master_off', 'cv_master_off_warn', (len(active),)))
             return out
-        if active and not self._node_call():
+        problem = self.station_problem()
+        if problem:
+            out.append(cond('station_' + problem, 'cv_cond_station_' + problem, (self._station_call,)))
+        elif active and not self._own_call():
             out.append(cond('no_call', 'cv_cond_no_call', ()))
         for r in active:
             name, reason = r['name'], str(r['reason'] or '')

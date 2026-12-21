@@ -38,6 +38,289 @@ def _head_log_value(key, val) -> bool:
         return False
     return not (key == 'message_size' and str(val).strip() == '0')
 
+def split_next_mail(buf: bytes, bin_mode=False):
+    """ Next complete mail from the received bytes: (mail, rest); (b'', buf) if none is complete yet.
+        Text: up to ^Z / '/EX' (not included). Binary (FBB B/B1/B2): SOH header, STX blocks, EOT + checksum.
+        Shared by the forward session and the passive forward (PRIO 57). """
+    if not buf:
+        return b'', buf
+
+    if not bin_mode:
+        # Text mode: ^Z EOL anywhere, '/EX' EOL only as a line of its own (R22d S1)
+        match = _EOM_RE.search(buf)
+        if match is None:
+            return b'', buf
+        return bytes(buf[:match.start()]), bytes(buf[match.end():])
+
+    # Binärmodus: FBB-Protokoll
+    if SOH not in buf:
+        logger.debug("no SOH")
+        return b'', buf
+
+    start_idx = buf.index(SOH)
+    if start_idx > 0:
+        buf = buf[start_idx:]
+
+    # Header lesen
+    if len(buf) < 2:
+        logger.debug("Mindestens SOH + Länge benötigt")
+        return b'', buf  # Mindestens SOH + Länge benötigt
+    if buf[0] != SOH:
+        logger.debug("Index 0 != SOH")
+        return b'', buf
+
+    header_length = buf[1]
+    header_end    = 2 + header_length
+    if len(buf) < header_end:
+        logger.debug("Nicht genug Daten für Header")
+        return b'', buf  # Nicht genug Daten für Header
+
+    # Datenblöcke verarbeiten
+    pos = header_end
+    total_data_size = 0
+    while pos < len(buf):
+        if buf[pos] == EOT:
+            if pos + 1 >= len(buf):
+                logger.debug("Keine Prüfsumme")
+                return b'', buf  # Keine Prüfsumme
+            # Vollständige Nachricht gefunden
+            end_idx = pos + 2  # EOT + Prüfsumme
+            return bytes(buf[:end_idx]), bytes(buf[end_idx:])
+        elif buf[pos] != STX:
+            # Ungültiger Blockstart, warte auf mehr Daten oder Fehler
+            logger.debug("Ungültiger Blockstart, warte auf mehr Daten oder Fehler")
+            return b'', buf
+
+        pos += 1
+        if pos >= len(buf):
+            #logger.debug("Keine Blockgröße")
+            return b'', buf  # Keine Blockgröße
+
+        block_size = buf[pos]
+        if block_size == 0:
+            block_size = 256  # 0 bedeutet 256 Bytes gemäß Protokoll
+        pos += 1
+
+        block_end = pos + block_size
+        if block_end > len(buf):
+            #logger.debug("Nicht genug Daten für Block")
+            return b'', buf  # Nicht genug Daten für Block
+        total_data_size += block_size
+        pos = block_end
+
+    #logger.debug("Kein EOT gefunden, warte auf mehr Daten")
+    # Kein EOT gefunden, warte auf mehr Daten
+    return b'', buf
+
+
+def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
+    """ Text of a received mail -> fields of its proposal headers[<first BID>] (sender/receiver, BBS,
+        msg, header, raw, path, fwd_path, time, subject, bid). Changes headers in place.
+        Shared by the forward session and the passive forward (PRIO 57), no DB, no UserDB.
+        Returns (bid, path_data, from_address, body). """
+    # TODO: Again ..
+    logTag  = log_tag + f"MSG-Parser> "
+    logger.debug(f"msg: {msg}")
+    # Find EOL Syntax
+    eol = find_eol(msg)
+    # BID und Binärmodus bestimmen
+    bid = list(headers.keys())[0]
+    bin_mode = headers.get(bid, {}).get('bin_mode', False)
+    if bin_mode:
+        subject = headers.get(bid, {}).get('subject', b'')
+        msg = subject + eol + msg
+    # F1: line based split like fbb, the raw text is kept (B2)
+    raw_msg     = msg
+    parts       = split_fwd_message(msg, eol)
+    lines       = [parts['subject']]
+    h1_lines    = [parts['subject']] + parts['stamps']
+    h2_lines    = parts['head_lines']
+    header      = parts['header']
+    msg         = parts['body']
+    subject     = subject_from_bytes(parts['subject'])     # B0.11: lossless
+    raw_stamps  = parts['stamps']
+    logger.debug("#########################################")
+    logger.debug(f"h1_lines : {h1_lines}")
+    logger.debug(f"h2_lines : {h2_lines}")
+    logger.debug(f"header   : {header}")
+    logger.debug(f"msg      : {msg}")
+    logger.debug(f"subject  : {subject}")
+    logger.debug(f"raw_stamps : {raw_stamps}")
+    logger.debug("#########################################")
+    ####################################
+    # Stamps   > R:
+    bid         = ''
+    bid_found   = False
+    bid_found_e = False
+    path        = []
+    path_data   = []
+
+    for stamp_line in list(raw_stamps):
+        stamp_bid = ''
+        if not stamp_line:
+            BBS_LOG.debug(logTag + f"Empty Stamp-Line: {raw_stamps}")
+            raw_stamps = raw_stamps[1:]
+            continue
+        if not stamp_line.startswith(STAMP):
+            BBS_LOG.debug(logTag + f"No Flag found in Stamp-Line: {stamp_line}")
+            tr = False
+            for msg_h in MSG_HEADER_ALL:
+                if stamp_line.startswith(msg_h):
+                    BBS_LOG.info(logTag + f"Header Flag found in Stamp-Line: {stamp_line}")
+                    header      = lines[0]
+                    h2_lines    = raw_stamps
+                    BBS_LOG.debug(logTag + f"New Header  : {header}")
+                    BBS_LOG.debug(logTag + f"New h2_lines: {h2_lines}")
+                    tr = True
+                    break
+            if tr:
+                break
+            raw_stamps = raw_stamps[1:]
+            continue
+
+        raw_stamps = raw_stamps[1:]
+        stamp_data = parse_path_line(stamp_line)
+        if not stamp_data:
+            BBS_LOG.warning(logTag + f"No StampData - Stamp-Line: {stamp_line}")
+            continue
+        path_data.append(stamp_data)
+        path_line   = stamp_data.get('path_str', '')
+        tmp_bid     = stamp_data.get('bid', '')
+        # BID Shit
+        if not stamp_bid and tmp_bid:
+            stamp_bid = str(tmp_bid)
+        if stamp_bid != tmp_bid and tmp_bid:
+            BBS_LOG.warning(logTag + f"Stamp BID != Last Stamp BID: {stamp_bid} != {tmp_bid}")
+        # BBS-18: an R: line without number/'$:' (e.g. WinBox) is valid and carries no BID
+        if tmp_bid:
+            stamp_bid = str(tmp_bid)
+
+        if bid != stamp_bid and bid and tmp_bid:
+            BBS_LOG.warning(logTag + f"Stamp BID != Last Stamp BID: {stamp_bid} != {tmp_bid}")
+            if bid in headers and stamp_bid in headers:
+                BBS_LOG.error(logTag + f"Two BIDs found in MSG Header: bid: {bid} - stamp_bid: {stamp_bid}")
+                BBS_LOG.error(logTag + f"Path-Line: {path_line}")
+                BBS_LOG.debug(logTag + f"MSG: {msg}")
+                bid_found_e = True
+
+        if stamp_bid == list(headers.keys())[0] and not bid_found:
+            BBS_LOG.info(logTag + f"BID found in MSG Header: {stamp_bid}")
+            BBS_LOG.debug(logTag + f"Path-Line: {path_line}")
+            bid         = str(stamp_bid)
+            bid_found   = True
+        # Path
+
+        if not path_line:
+            BBS_LOG.warning(logTag + f"No path_line in StampData - StampData: {stamp_data}")
+            continue
+        path.append(path_line)
+
+    ####################################
+    # Header 2 > From:/To:
+    from_address, to_address = '', ''
+    for h2_line in h2_lines:
+        if all((from_address, to_address)):
+            break
+        for h_from in MSG_H_FROM:
+            if h2_line.startswith(h_from):
+                from_address = h2_line.replace(h_from, b'')
+                from_address = from_address.decode('ASCII', 'ignore')
+                continue
+        for h_to in MSG_H_TO:
+            if h2_line.startswith(h_to):
+                to_address = h2_line.replace(h_to, b'')
+                to_address = to_address.decode('ASCII', 'ignore')
+                continue
+
+    if not all((from_address, to_address)):
+        BBS_LOG.warning(logTag + f" From:/To: not Found: {(from_address, to_address)}")
+
+    ####################################
+    # BID Checks
+    if bid_found_e:
+        BBS_LOG.warning(logTag + "BID parsing Error")
+        BBS_LOG.warning(logTag + f"Unsure BID: {bid}")
+        bid = list(headers.keys())[0]
+        BBS_LOG.info(logTag + f"Fallback to next BID in FWD-Header: {bid} ")
+
+    if not bid_found:
+        # BBS-22: R: lines without '$:' (OpenBCM, WinBox) are valid, the proposal carries the BID
+        bid = list(headers.keys())[0]
+        BBS_LOG.debug(logTag + f"No BID in Stamps, using BID of the proposal: {bid}")
+
+    if bid not in headers.keys():
+        BBS_LOG.warning(logTag + f"Header BID not Found: {bid}")
+        bid = list(headers.keys())[0]
+        BBS_LOG.info(logTag + f"Fallback to next BID in FWD-Header: {bid} ")
+
+    from_address = from_address.split(' ')
+    while '' in from_address:
+        from_address.remove('')
+    from_address = ''.join(from_address[:3]).replace(' ', '')
+    to_address = to_address.split(' ')
+    while '' in to_address:
+        to_address.remove('')
+    to_address   = ''.join(to_address[:3]).replace(' ', '')
+
+    try:
+        sender_call, sender_bbs     = from_address.split('@')
+    except ValueError:
+        BBS_LOG.warning(logTag + f"ValueError: from_address split @: {from_address}")
+        sender_call, sender_bbs = from_address, ''
+    try:
+        receiver_call, receiver_bbs = to_address.split('@')
+    except ValueError:
+        BBS_LOG.warning(logTag + f"ValueError: to_address split @: {to_address}")
+        receiver_call, receiver_bbs = to_address, ''
+
+    # B0.13: From:/To: win over the (maybe cut) proposal fields
+    for key, head_val in (('sender', sender_call), ('receiver', receiver_call)):
+        prop_val = headers[bid][key]
+        new_val  = prefer_head_value(head_val, prop_val)
+        if head_val and new_val != head_val.upper():
+            BBS_LOG.info(logTag + f"{key}: From:/To: {head_val} != proposal {prop_val}, using proposal")
+        if key == 'sender':
+            sender_call = new_val
+        else:
+            receiver_call = new_val
+    if not '.' in sender_bbs and '.' in headers[bid]['sender_bbs']:
+        sender_bbs = headers[bid]['sender_bbs']
+    if not '.' in sender_bbs and path_data:
+        # B0.13: origin BBS from the lowest R: line
+        sender_bbs = path_data[-1].get('bbs_address', '') or sender_bbs
+    if not '.' in receiver_bbs and '.' in headers[bid]['recipient_bbs']:
+        receiver_bbs = headers[bid]['recipient_bbs']
+
+    headers[bid]['sender_bbs']    = sender_bbs
+    headers[bid]['recipient_bbs'] = receiver_bbs
+    headers[bid]['sender']        = sender_call
+    headers[bid]['receiver']      = receiver_call
+
+    headers[bid]['msg']           = msg.replace(eol, LF)
+    headers[bid]['header']        = header.replace(eol, LF)
+    # F-R1: W0RLI/MBL (SP/SB) carries no size, the proposal header has '0'. The DB refuses a mail
+    # without size, after 'OK' was sent: the mail would be lost. Take the received text then.
+    try:
+        size_ok = int(headers[bid].get('message_size', 0) or 0) > 0
+    except (TypeError, ValueError):
+        size_ok = False
+    if not size_ok:
+        headers[bid]['message_size'] = max(1, len(headers[bid]['msg']))
+    # B2/C1: raw text and text offset, stored once the DB has the columns (B1)
+    headers[bid]['raw']           = raw_msg
+    headers[bid]['body_offset']   = parts['body_offset']
+    headers[bid]['path']          = path
+    headers[bid]['fwd_path']      = parse_fwd_paths(path) # TODO: get Time from Header timecode
+    # 'R:230513/2210z @:CB0ESN.#E.W.DLNET.DEU.EU [E|JO31MK] obcm1.07b5 LT:007'
+    if path_data:
+        headers[bid]['time']          = path_data[-1].get('time_stamp', '')
+    else:
+        headers[bid]['time']          = ''
+    headers[bid]['subject']       = subject
+    headers[bid]['bid']           = bid
+    return bid, path_data, from_address, msg
+
+
 class BBSConnection:
     def __init__(self, bbs_obj, ax25_connection, tx=True):
         self._ax25_conn      = ax25_connection
@@ -263,89 +546,9 @@ class BBSConnection:
         return []
 
     def _get_next_mail_fm_rx_buff(self, bin_mode=False):
-        """
-        Opt: by Grok3-beta (AI by x.com)
-        Extrahiert die nächste Nachricht aus dem RX-Buffer.
-
-        Args:
-            bin_mode (bool): True für Binärnachrichten (FBB-Protokoll), False für Textnachrichten.
-
-        Returns:
-            bytes: Die extrahierte Nachricht oder b'' wenn keine vollständige Nachricht vorhanden ist.
-        """
-        if not self._rx_buff:
-            return b''
-
-        if not bin_mode:
-            # Text mode: ^Z EOL anywhere, '/EX' EOL only as a line of its own (R22d S1)
-            match = _EOM_RE.search(self._rx_buff)
-            if match is None:
-                return b''
-            ret           = bytes(self._rx_buff[:match.start()])
-            self._rx_buff = bytes(self._rx_buff[match.end():])
-            return ret
-
-        # Binärmodus: FBB-Protokoll
-        if SOH not in self._rx_buff:
-            logger.debug("no SOH")
-            return b''
-
-        start_idx = self._rx_buff.index(SOH)
-        if start_idx > 0:
-            self._rx_buff = self._rx_buff[start_idx:]
-
-        # Header lesen
-        if len(self._rx_buff) < 2:
-            logger.debug("Mindestens SOH + Länge benötigt")
-            return b''  # Mindestens SOH + Länge benötigt
-        if self._rx_buff[0] != SOH:
-            logger.debug("Index 0 != SOH")
-            return b''
-
-        header_length = self._rx_buff[1]
-        header_end    = 2 + header_length
-        if len(self._rx_buff) < header_end:
-            logger.debug("Nicht genug Daten für Header")
-            return b''  # Nicht genug Daten für Header
-
-        # Datenblöcke verarbeiten
-        pos = header_end
-        total_data_size = 0
-        while pos < len(self._rx_buff):
-            if self._rx_buff[pos] == EOT:
-                if pos + 1 >= len(self._rx_buff):
-                    logger.debug("Keine Prüfsumme")
-                    return b''  # Keine Prüfsumme
-                # Vollständige Nachricht gefunden
-                end_idx = pos + 2  # EOT + Prüfsumme
-                ret = bytes(self._rx_buff[:end_idx])
-                self._rx_buff = bytes(self._rx_buff[end_idx:])
-                return ret
-            elif self._rx_buff[pos] != STX:
-                # Ungültiger Blockstart, warte auf mehr Daten oder Fehler
-                logger.debug("Ungültiger Blockstart, warte auf mehr Daten oder Fehler")
-                return b''
-
-            pos += 1
-            if pos >= len(self._rx_buff):
-                #logger.debug("Keine Blockgröße")
-                return b''  # Keine Blockgröße
-
-            block_size = self._rx_buff[pos]
-            if block_size == 0:
-                block_size = 256  # 0 bedeutet 256 Bytes gemäß Protokoll
-            pos += 1
-
-            block_end = pos + block_size
-            if block_end > len(self._rx_buff):
-                #logger.debug("Nicht genug Daten für Block")
-                return b''  # Nicht genug Daten für Block
-            total_data_size += block_size
-            pos = block_end
-
-        #logger.debug("Kein EOT gefunden, warte auf mehr Daten")
-        # Kein EOT gefunden, warte auf mehr Daten
-        return b''
+        """ The next mail from the RX buffer (b'' if none is complete yet), see split_next_mail """
+        mail, self._rx_buff = split_next_mail(self._rx_buff, bin_mode=bin_mode)
+        return mail
 
     def _connection_tx(self, raw_data: b''):
         logger.debug(f"fwd-conn-TX({self._dest_bbs_call}): State:    {self._state}")
@@ -1262,206 +1465,8 @@ class BBSConnection:
             logger.error(self._logTag + f"MSG-Parser> sysop msg failed: {ex!r}")
 
     def _parse_msg(self, msg: b''):
-        # TODO: Again ..
-        logTag  = self._logTag + f"MSG-Parser> "
-        logger.debug(f"msg: {msg}")
-        # Find EOL Syntax
-        eol = find_eol(msg)
-        # BID und Binärmodus bestimmen
-        bid = list(self._rx_msg_header.keys())[0]
-        bin_mode = self._rx_msg_header.get(bid, {}).get('bin_mode', False)
-        if bin_mode:
-            subject = self._rx_msg_header.get(bid, {}).get('subject', b'')
-            msg = subject + eol + msg
-        # F1: line based split like fbb, the raw text is kept (B2)
-        raw_msg     = msg
-        parts       = split_fwd_message(msg, eol)
-        lines       = [parts['subject']]
-        h1_lines    = [parts['subject']] + parts['stamps']
-        h2_lines    = parts['head_lines']
-        header      = parts['header']
-        msg         = parts['body']
-        subject     = subject_from_bytes(parts['subject'])     # B0.11: lossless
-        raw_stamps  = parts['stamps']
-        logger.debug("#########################################")
-        logger.debug(f"h1_lines : {h1_lines}")
-        logger.debug(f"h2_lines : {h2_lines}")
-        logger.debug(f"header   : {header}")
-        logger.debug(f"msg      : {msg}")
-        logger.debug(f"subject  : {subject}")
-        logger.debug(f"raw_stamps : {raw_stamps}")
-        logger.debug("#########################################")
-        ####################################
-        # Stamps   > R:
-        bid         = ''
-        bid_found   = False
-        bid_found_e = False
-        path        = []
-        path_data   = []
-
-        for stamp_line in list(raw_stamps):
-            stamp_bid = ''
-            if not stamp_line:
-                BBS_LOG.debug(logTag + f"Empty Stamp-Line: {raw_stamps}")
-                raw_stamps = raw_stamps[1:]
-                continue
-            if not stamp_line.startswith(STAMP):
-                BBS_LOG.debug(logTag + f"No Flag found in Stamp-Line: {stamp_line}")
-                tr = False
-                for msg_h in MSG_HEADER_ALL:
-                    if stamp_line.startswith(msg_h):
-                        BBS_LOG.info(logTag + f"Header Flag found in Stamp-Line: {stamp_line}")
-                        header      = lines[0]
-                        h2_lines    = raw_stamps
-                        BBS_LOG.debug(logTag + f"New Header  : {header}")
-                        BBS_LOG.debug(logTag + f"New h2_lines: {h2_lines}")
-                        tr = True
-                        break
-                if tr:
-                    break
-                raw_stamps = raw_stamps[1:]
-                continue
-
-            raw_stamps = raw_stamps[1:]
-            stamp_data = parse_path_line(stamp_line)
-            if not stamp_data:
-                BBS_LOG.warning(logTag + f"No StampData - Stamp-Line: {stamp_line}")
-                continue
-            path_data.append(stamp_data)
-            path_line   = stamp_data.get('path_str', '')
-            tmp_bid     = stamp_data.get('bid', '')
-            # BID Shit
-            if not stamp_bid and tmp_bid:
-                stamp_bid = str(tmp_bid)
-            if stamp_bid != tmp_bid and tmp_bid:
-                BBS_LOG.warning(logTag + f"Stamp BID != Last Stamp BID: {stamp_bid} != {tmp_bid}")
-            # BBS-18: an R: line without number/'$:' (e.g. WinBox) is valid and carries no BID
-            if tmp_bid:
-                stamp_bid = str(tmp_bid)
-
-            if bid != stamp_bid and bid and tmp_bid:
-                BBS_LOG.warning(logTag + f"Stamp BID != Last Stamp BID: {stamp_bid} != {tmp_bid}")
-                if bid in self._rx_msg_header and stamp_bid in self._rx_msg_header:
-                    BBS_LOG.error(logTag + f"Two BIDs found in MSG Header: bid: {bid} - stamp_bid: {stamp_bid}")
-                    BBS_LOG.error(logTag + f"Path-Line: {path_line}")
-                    BBS_LOG.debug(logTag + f"MSG: {msg}")
-                    bid_found_e = True
-
-            if stamp_bid == list(self._rx_msg_header.keys())[0] and not bid_found:
-                BBS_LOG.info(logTag + f"BID found in MSG Header: {stamp_bid}")
-                BBS_LOG.debug(logTag + f"Path-Line: {path_line}")
-                bid         = str(stamp_bid)
-                bid_found   = True
-            # Path
-
-            if not path_line:
-                BBS_LOG.warning(logTag + f"No path_line in StampData - StampData: {stamp_data}")
-                continue
-            path.append(path_line)
-
-        ####################################
-        # Header 2 > From:/To:
-        from_address, to_address = '', ''
-        for h2_line in h2_lines:
-            if all((from_address, to_address)):
-                break
-            for h_from in MSG_H_FROM:
-                if h2_line.startswith(h_from):
-                    from_address = h2_line.replace(h_from, b'')
-                    from_address = from_address.decode('ASCII', 'ignore')
-                    continue
-            for h_to in MSG_H_TO:
-                if h2_line.startswith(h_to):
-                    to_address = h2_line.replace(h_to, b'')
-                    to_address = to_address.decode('ASCII', 'ignore')
-                    continue
-
-        if not all((from_address, to_address)):
-            BBS_LOG.warning(logTag + f" From:/To: not Found: {(from_address, to_address)}")
-
-        ####################################
-        # BID Checks
-        if bid_found_e:
-            BBS_LOG.warning(logTag + "BID parsing Error")
-            BBS_LOG.warning(logTag + f"Unsure BID: {bid}")
-            bid = list(self._rx_msg_header.keys())[0]
-            BBS_LOG.info(logTag + f"Fallback to next BID in FWD-Header: {bid} ")
-
-        if not bid_found:
-            # BBS-22: R: lines without '$:' (OpenBCM, WinBox) are valid, the proposal carries the BID
-            bid = list(self._rx_msg_header.keys())[0]
-            BBS_LOG.debug(logTag + f"No BID in Stamps, using BID of the proposal: {bid}")
-
-        if bid not in self._rx_msg_header.keys():
-            BBS_LOG.warning(logTag + f"Header BID not Found: {bid}")
-            bid = list(self._rx_msg_header.keys())[0]
-            BBS_LOG.info(logTag + f"Fallback to next BID in FWD-Header: {bid} ")
-
-        from_address = from_address.split(' ')
-        while '' in from_address:
-            from_address.remove('')
-        from_address = ''.join(from_address[:3]).replace(' ', '')
-        to_address = to_address.split(' ')
-        while '' in to_address:
-            to_address.remove('')
-        to_address   = ''.join(to_address[:3]).replace(' ', '')
-
-        try:
-            sender_call, sender_bbs     = from_address.split('@')
-        except ValueError:
-            BBS_LOG.warning(logTag + f"ValueError: from_address split @: {from_address}")
-            sender_call, sender_bbs = from_address, ''
-        try:
-            receiver_call, receiver_bbs = to_address.split('@')
-        except ValueError:
-            BBS_LOG.warning(logTag + f"ValueError: to_address split @: {to_address}")
-            receiver_call, receiver_bbs = to_address, ''
-
-        # B0.13: From:/To: win over the (maybe cut) proposal fields
-        for key, head_val in (('sender', sender_call), ('receiver', receiver_call)):
-            prop_val = self._rx_msg_header[bid][key]
-            new_val  = prefer_head_value(head_val, prop_val)
-            if head_val and new_val != head_val.upper():
-                BBS_LOG.info(logTag + f"{key}: From:/To: {head_val} != proposal {prop_val}, using proposal")
-            if key == 'sender':
-                sender_call = new_val
-            else:
-                receiver_call = new_val
-        if not '.' in sender_bbs and '.' in self._rx_msg_header[bid]['sender_bbs']:
-            sender_bbs = self._rx_msg_header[bid]['sender_bbs']
-        if not '.' in sender_bbs and path_data:
-            # B0.13: origin BBS from the lowest R: line
-            sender_bbs = path_data[-1].get('bbs_address', '') or sender_bbs
-        if not '.' in receiver_bbs and '.' in self._rx_msg_header[bid]['recipient_bbs']:
-            receiver_bbs = self._rx_msg_header[bid]['recipient_bbs']
-
-        self._rx_msg_header[bid]['sender_bbs']    = sender_bbs
-        self._rx_msg_header[bid]['recipient_bbs'] = receiver_bbs
-        self._rx_msg_header[bid]['sender']        = sender_call
-        self._rx_msg_header[bid]['receiver']      = receiver_call
-
-        self._rx_msg_header[bid]['msg']           = msg.replace(eol, LF)
-        self._rx_msg_header[bid]['header']        = header.replace(eol, LF)
-        # F-R1: W0RLI/MBL (SP/SB) carries no size, the proposal header has '0'. The DB refuses a mail
-        # without size, after 'OK' was sent: the mail would be lost. Take the received text then.
-        try:
-            size_ok = int(self._rx_msg_header[bid].get('message_size', 0) or 0) > 0
-        except (TypeError, ValueError):
-            size_ok = False
-        if not size_ok:
-            self._rx_msg_header[bid]['message_size'] = max(1, len(self._rx_msg_header[bid]['msg']))
-        # B2/C1: raw text and text offset, stored once the DB has the columns (B1)
-        self._rx_msg_header[bid]['raw']           = raw_msg
-        self._rx_msg_header[bid]['body_offset']   = parts['body_offset']
-        self._rx_msg_header[bid]['path']          = path
-        self._rx_msg_header[bid]['fwd_path']      = parse_fwd_paths(path) # TODO: get Time from Header timecode
-        # 'R:230513/2210z @:CB0ESN.#E.W.DLNET.DEU.EU [E|JO31MK] obcm1.07b5 LT:007'
-        if path_data:
-            self._rx_msg_header[bid]['time']          = path_data[-1].get('time_stamp', '')
-        else:
-            self._rx_msg_header[bid]['time']          = ''
-        self._rx_msg_header[bid]['subject']       = subject
-        self._rx_msg_header[bid]['bid']           = bid
+        logTag = self._logTag + f"MSG-Parser> "
+        bid, path_data, from_address, msg = parse_rx_mail(self._rx_msg_header, msg, self._logTag)
         if POPT_CFG.get_BBS_cfg().get('enable_fwd', True):  # PMS Opt
             if self._rx_msg_header[bid]['hold']:
                 self._rx_msg_header[bid]['flag']      = 'H'

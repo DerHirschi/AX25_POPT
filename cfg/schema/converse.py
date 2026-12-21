@@ -44,6 +44,12 @@ ENTRIES = [
     P('converse.host_ssid', 'converse.host', ('SSID beim Wählen', 'SSID when dialing'),
       ('SSID des Node-Rufzeichens für ausgehende Host-Links.', 'SSID of the node call for outgoing host links.'),
       'int', range=LIMITS['host_ssid'], owner=_OWNER),
+    P('converse.station_call', 'converse.host', ('Converse-Station', 'Converse station'),
+      ('Rufzeichen einer eigenen Station mit Typ CONV: Host-Links rufen unter ihm an. Leer = Node-Rufzeichen '
+       'mit der SSID oben. Connects auf jede CONV-Station landen direkt im Converse.',
+       'Call of an own station of type CONV: host links dial from it. Empty = node call with the SSID '
+       'above. Connects to any CONV station go straight into the converse.'),
+      'str', max_len=9, owner=_OWNER),
     P('converse.web_hostnet', 'converse.host', ('Web-Nutzer im Host-Netz sichtbar', 'Web users visible in the host network'),
       ('Aus: Nutzer des Web-Converse und ihre Texte bleiben auf diesem Host (gehen nicht über Host-Links, '
        'also auch nicht auf Funk). Gilt ab der nächsten Anmeldung.',

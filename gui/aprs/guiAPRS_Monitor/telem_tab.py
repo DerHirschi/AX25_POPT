@@ -20,6 +20,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui import FigureCanvasTkAgg
 from gui.aprs.guiAPRS_Monitor import telem_model
+from gui.guiToplevelBase import set_popt_icon
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.plots.compact_toolbar import CompactToolbar
 from gui.routing.common import SortableTree, is_dark, palette, theme_background
@@ -33,13 +34,19 @@ def _tr(key):
     return get_strTab(key, POPT_CFG.get_guiCFG_language())
 
 
-class TelemFrame(ttk.Frame):
-    """ get_store() -> TelemetryStore or None; on_filter_call(call) filters the monitor """
+WINDOW_REFRESH_MS = 2000
 
-    def __init__(self, master, get_store, on_filter_call=None):
+
+class TelemFrame(ttk.Frame):
+    """ get_store() -> TelemetryStore or None; on_filter_call(call) filters the monitor; on_show_map(call)
+    shows the station on the monitor map (T2 rest, menu entry only when given) """
+
+    def __init__(self, master, get_store, on_filter_call=None, on_show_map=None):
         super().__init__(master)
         self._get_store = get_store
         self._on_filter_call = on_filter_call
+        self._on_show_map = on_show_map
+        self.windows = []                       # T2 rest (Q5): own windows opened from here
         self.station = ''
         self.draw_count = 0                     # real redraws only (smoke: no redraw without a change)
         self._list_sig = None
@@ -51,8 +58,14 @@ class TelemFrame(ttk.Frame):
         self.table = SortableTree(pw, [(key, _tr(title), width) for key, title, width in COLUMNS], height=5,
                                   translate=False)
         self.table.tree.bind('<<TreeviewSelect>>', self._selected, add='+')
-        self.table.row_menu([('action', _tr('aprs_tel_m_filter'), self.filter_call),
-                             ('copy', _tr('aprs_tel_m_copy_call'), 'call')])
+        menu = [('action', _tr('aprs_tel_m_filter'), self.filter_call)]
+        if on_show_map is not None:
+            menu.append(('action', _tr('aprs_tel_m_map'), self.show_on_map))
+        menu += [('action', _tr('aprs_tel_m_new_win'), self.open_window),
+                 ('sep',),
+                 ('copy', _tr('aprs_tel_m_copy_call'), 'call'),
+                 ('action', _tr('aprs_tel_m_copy_raw'), self.copy_raw)]
+        self.table.row_menu(menu)
         pw.add(self.table, weight=1)
         # graph part
         graph_f = ttk.Frame(pw)
@@ -140,6 +153,32 @@ class TelemFrame(ttk.Frame):
         call = call or self.station
         if call and self._on_filter_call:
             self._on_filter_call(call)
+
+    def show_on_map(self, call=None):
+        call = call or self.station
+        if call and self._on_show_map:
+            self._on_show_map(call)
+
+    def raw_text(self, call=None) -> str:
+        """ last report of the station in T# form ('' without one) """
+        store = self._store()
+        reports = store.reports(call or self.station) if store is not None and (call or self.station) else []
+        return telem_model.raw_line(reports[-1]) if reports else ''
+
+    def copy_raw(self, call=None):
+        text = self.raw_text(call)
+        if text:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+
+    def open_window(self, call=None):
+        """ Q5: the station in a window of its own (same store, refreshes itself while open) """
+        call = call or self.station
+        self.windows = [w for w in self.windows if w.winfo_exists()]
+        win = TelemWindow(self, self._get_store, call, on_filter_call=self._on_filter_call,
+                          on_show_map=self._on_show_map)
+        self.windows.append(win)
+        return win
 
     # ---------------------------------------------------------------- drawing
     def redraw(self):
@@ -238,3 +277,34 @@ class TelemFrame(ttk.Frame):
                 'bits': [lbl.cget('text') for lbl in self.bit_labels[1:]],
                 'panels': [ax.get_title(loc='left') for ax in self.fig.axes],
                 'channels': [box.cget('text') for box in self.chan_boxes]}
+
+
+class TelemWindow(tk.Toplevel):
+    """ T2 rest (user decision Q5: tab with 'in a new window'): one TelemFrame in a window of its own, refreshed
+    every WINDOW_REFRESH_MS while it is open (the monitor tab only refreshes while visible) """
+
+    def __init__(self, master, get_store, call='', on_filter_call=None, on_show_map=None):
+        super().__init__(master)
+        self.title(f"{_tr('aprs_mon_tab_telemetry')} {call}".strip())
+        self.geometry('760x560')
+        set_popt_icon(self)
+        self.frame = TelemFrame(self, get_store, on_filter_call=on_filter_call, on_show_map=on_show_map)
+        self.frame.pack(fill=tk.BOTH, expand=True)
+        self._after = None
+        if call:
+            self.frame.select(call)
+        self.protocol('WM_DELETE_WINDOW', self.destroy)
+        self._tick()
+
+    def _tick(self):
+        self.frame.refresh()
+        self._after = self.after(WINDOW_REFRESH_MS, self._tick)
+
+    def destroy(self):
+        if self._after is not None:
+            try:
+                self.after_cancel(self._after)
+            except tk.TclError:
+                pass        # window already gone (Tk shutdown): nothing left to cancel
+            self._after = None
+        super().destroy()
