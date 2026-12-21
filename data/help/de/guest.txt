@@ -1,0 +1,9 @@
+# PoPT CLI-Hilfe (guest, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Gästebuch: die neuesten Einträge
+@syntax GUEST [n]
+@syntax GUEST DEL <Nr>
+@see SHOUT
+Zeigt die neuesten n Einträge des Gästebuchs (ab Werk 10, höchstens 50),
+den neuesten zuerst, mit Nummer, Datum, Rufzeichen und Text.
+@sysop
+GUEST DEL <Nr> löscht einen Eintrag (nur nach dem Sysop-Login SYS).
