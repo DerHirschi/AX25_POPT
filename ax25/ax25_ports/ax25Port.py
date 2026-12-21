@@ -1158,6 +1158,49 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 logger.debug(self._logTag + f"digi_rows: {e}")
         return rows
 
+    def buffer_stats(self) -> dict:
+        """
+        Read only (DEV-Logs PRIO 65 hourly port dump, TESTBBS>AX25-14 U3): lengths of the port's buffers, summed
+        over its connections. Tk-free, no lock is waited for (len() of the lists as they are), never raises,
+        any thread; no calls or addresses.
+          connections  AX.25 connections of the port
+          tx_raw_bytes data not yet packed into frames   tx_l3_frames  packed, waiting for the window
+          tx_2send     frames for the next send cycle      unack / unack_max  I frames without ack (sum / most
+                                                            on one connection)
+          digi_buf     frames in the digi buffer           digi_links  digi connections (caller + onward)
+          unproto_buf  UI frames waiting to be sent
+        """
+        stats = dict(port_id=getattr(self, 'port_id', None), connections=0, tx_raw_bytes=0, tx_l3_frames=0,
+                     tx_2send=0, unack=0, unack_max=0, digi_buf=0, digi_links=0, unproto_buf=0)
+
+        def _len(obj):
+            try:
+                return len(getattr(obj, '_buffer', obj) or ())
+            except TypeError:
+                return 0
+        try:
+            conns = []
+            for _try in range(3):               # the dict may change under us (other thread): read again
+                try:
+                    conns = list(getattr(self, 'connections', {}).values())
+                    break
+                except RuntimeError:
+                    continue
+            stats['connections'] = len(conns)
+            for conn in conns:
+                unack = _len(getattr(conn, 'tx_buf_unACK', None))
+                stats['unack'] += unack
+                stats['unack_max'] = max(stats['unack_max'], unack)
+                stats['tx_raw_bytes'] += _len(getattr(conn, 'tx_buf_rawData', None))
+                stats['tx_l3_frames'] += _len(getattr(conn, '_tx_buf_l3', None))
+                stats['tx_2send'] += _len(getattr(conn, 'tx_buf_2send', None))
+            stats['digi_buf'] = _len(getattr(self, '_digi_buf', None))
+            stats['digi_links'] = _len(getattr(self, '_digi_connections', None))
+            stats['unproto_buf'] = _len(getattr(self, '_unProto_buf', None))
+        except Exception as e:
+            logger.debug(f"{getattr(self, '_logTag', '')}buffer_stats: {e!r}")
+        return stats
+
     def digi_snapshot(self) -> dict:
         """
         Read only (DEV-GUI system schema, GUI>AX25-1): Tk-free, cheap, never raises, any thread.
