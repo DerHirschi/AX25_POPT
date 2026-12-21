@@ -322,6 +322,8 @@ _DE_EN = {
                             'Empty: no bulletins from the web.'),
     'bbs_err_fwd': ('Mail gespeichert, aber kein Forward-Weg gefunden. Der Sysop ist informiert.',
                     'Mail stored, but no forward route found. The sysop has been told.'),
+    'bbs_grp_web': ('Web', 'Web'),
+    'bbs_web_bl_dist_empty': ('Leer = keine Bulletins aus dem Web.', 'Empty = no bulletins from the web.'),
 }
 
 _TR_BBS = {
