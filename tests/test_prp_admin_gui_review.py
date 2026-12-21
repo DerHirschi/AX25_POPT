@@ -414,6 +414,155 @@ def test_config_editor_port_mask(setup):
         dlg.destroy()
 
 
+def test_config_editor_digi_mask(setup):
+    """ PRIO 17 P1b: the local Digipeater tab in the admin window - snapshot only, changes into the editor """
+    import json
+    from unittest import mock
+    from cfg.default_config import getNew_digi_cfg
+    from cfg.popt_config import POPT_CFG
+    from gui.prp.admin import tab_editor, section_mask
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_config import _cfg_encode
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    cfg = s.win._tabs[2][0]
+    digi = getNew_digi_cfg()
+    digi.update(max_n2=4, digi_enabled=True, managed_digi=True)
+    wire = json.loads(json.dumps(_cfg_encode({'MD1ABC': digi})))
+    with mock.patch.object(tab_editor, 'gui_lang', return_value=0), \
+            mock.patch.object(POPT_CFG, 'get_digi_CFG', side_effect=AssertionError('local read')), \
+            mock.patch.object(POPT_CFG, 'set_digi_CFG', side_effect=AssertionError('local write')):
+        cfg._take_value('digi_cfg', {'value': wire})
+        cfg._show('digi_cfg')
+        assert str(cfg._mask_btn.cget('state')) == 'normal'
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        assert isinstance(dlg, section_mask.SectionMaskDialog)
+        assert dlg.tab.save_config() is False                       # a remote tab never writes
+        assert dlg.tab.remote_changes() == ({}, [])                 # defaults of collect() are no change
+        dlg.tab._tab_list['MD1ABC']._vars['max_n2'].set('7')
+        assert dlg.apply() is True
+        assert cfg._changes == {'digi_cfg.MD1ABC.max_n2': 7}
+        # invalid value: the tab shows it, nothing is taken over
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        assert dlg.tab._tab_list['MD1ABC']._vars['max_n2'].get() == '7'      # pending change shown
+        dlg.tab._tab_list['MD1ABC']._vars['max_n2'].set('99')
+        assert dlg.apply() is False and dlg.tab.errors
+        assert cfg._changes == {'digi_cfg.MD1ABC.max_n2': 7}
+        dlg.destroy()
+
+
+def test_config_editor_general_mask(setup):
+    """ PRIO 17 P1b: the local Allgemein tab - five sections, missing ones are loaded before it opens """
+    import json
+    from types import SimpleNamespace
+    from unittest import mock
+    from cfg.guestbook_cfg import getNew_guestbook_cfg
+    from cfg.popt_config import POPT_CFG
+    from gui.prp.admin import tab_editor, section_mask
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_config import _cfg_encode
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    cfg = s.win._tabs[2][0]
+    guestbook = getNew_guestbook_cfg()
+    remote = {'gui_main_parm': {'gui_lang': 0, 'gui_cfg_qth': 'Testort', 'gui_cfg_locator': 'JO40AA',
+                                'param_autosave': 60},
+              'unit_cfg': {}, 'log_cfg': {}, 'shutdown_cfg': {'disconnect_timeout': 10}, 'guestbook': guestbook}
+    wire = {key: json.loads(json.dumps(_cfg_encode(value))) for key, value in remote.items()}
+    requested = []
+
+    def fake_request(top):
+        requested.append(top)
+        cfg._on_item(SimpleNamespace(ok=True, result={'value': wire[top]}), top)
+
+    def local(*_a, **_k):
+        raise AssertionError('local config')
+    with mock.patch.object(tab_editor, 'gui_lang', return_value=0), \
+            mock.patch.object(cfg, '_request_item', side_effect=fake_request), \
+            mock.patch.object(POPT_CFG, 'load_guiPARM_main', side_effect=local), \
+            mock.patch.object(POPT_CFG, 'get_guestbook_cfg', side_effect=local), \
+            mock.patch.object(POPT_CFG, 'set_guiPARM_main', side_effect=local), \
+            mock.patch.object(POPT_CFG, 'set_guestbook_cfg', side_effect=local):
+        cfg._take_value('gui_main_parm', {'value': wire['gui_main_parm']})
+        cfg._show('gui_main_parm')
+        assert str(cfg._mask_btn.cget('state')) == 'normal'
+        cfg._open_mask()
+        s.root.update()
+        assert sorted(requested) == ['guestbook', 'log_cfg', 'shutdown_cfg', 'unit_cfg']
+        dlg = cfg._mask
+        assert isinstance(dlg, section_mask.SectionMaskDialog)
+        tab = dlg.tab
+        assert tab._vars['qth'].get() == 'Testort' and tab._vars['shutdown_timeout'].get() == '10'
+        assert tab.save_config() is False
+        assert tab.remote_changes() == ({}, [])
+        tab._vars['qth'].set('Neuort')
+        tab._vars['gb_keep'].set(str(guestbook['keep'] + 1))
+        assert dlg.apply() is True
+        assert cfg._changes == {'gui_main_parm.gui_cfg_qth': 'Neuort', 'guestbook.keep': guestbook['keep'] + 1}
+        cfg._open_mask()                    # everything loaded: opens at once, pending changes shown
+        s.root.update()
+        assert cfg._mask.tab._vars['qth'].get() == 'Neuort'
+        cfg._mask.tab._vars['locator'].set('XX')
+        assert cfg._mask.apply() is False and cfg._mask.tab.errors
+        cfg._mask.destroy()
+
+
+def test_config_editor_beacon_mask(setup):
+    """ PRIO 17 P1b: the local beacon tab - list by index, no new/deleted beacon, the file field stays local """
+    import json
+    from unittest import mock
+    from cfg.default_config import getNew_BEACON_cfg
+    from cfg.popt_config import POPT_CFG
+    from gui.prp.admin import tab_editor, section_mask
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_config import _cfg_encode
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    cfg = s.win._tabs[2][0]
+    tasks = []
+    for call, text in (('MD1ABC', 'Bake eins'), ('MD2ABC', 'Bake zwei')):
+        beacon = getNew_BEACON_cfg()
+        beacon.update(own_call=call, port_id=1, text=text, typ='Text', text_filename='')
+        tasks.append(beacon)
+    wire = json.loads(json.dumps(_cfg_encode(tasks)))
+
+    def local(*_a, **_k):
+        raise AssertionError('local config')
+    with mock.patch.object(tab_editor, 'gui_lang', return_value=0), \
+            mock.patch.object(POPT_CFG, 'get_Beacon_tasks', side_effect=local), \
+            mock.patch.object(POPT_CFG, 'set_Beacon_tasks', side_effect=local), \
+            mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', side_effect=local):
+        cfg._take_value('beacon_tasks', {'value': wire})
+        cfg._show('beacon_tasks')
+        assert str(cfg._mask_btn.cget('state')) == 'normal'
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        assert isinstance(dlg, section_mask.SectionMaskDialog)
+        tab = dlg.tab
+        assert tab.is_remote and len(tab.tab_list) == 2
+        assert tab.save_config() is False
+        assert tab.remote_changes() == ({}, [])
+        second = tab.tab_list[1]
+        second.b_text_ent.delete('1.0', 'end')
+        second.b_text_ent.insert('end', 'Neuer Text')
+        assert dlg.apply() is True
+        assert cfg._changes == {'beacon_tasks.1.text': 'Neuer Text'}
+        assert cfg.remote_path_value('beacon_tasks.1.text') == 'Bake zwei'
+        # the pending change is shown again; a file name (local only field) refuses the take-over
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        assert dlg.tab.tab_list[1].b_text_ent.get('1.0', 'end-1c') == 'Neuer Text'
+        dlg.tab.tab_list[0].be_txt_filename_var.set('/tmp/geheim.txt')
+        with mock.patch.object(section_mask.messagebox, 'showerror') as err:
+            assert dlg.apply() is False
+        assert 'beacon_tasks.0.text_filename' in err.call_args[0][1]
+        assert cfg._changes == {'beacon_tasks.1.text': 'Neuer Text'}
+        dlg.destroy()
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 
