@@ -178,6 +178,7 @@ class RoutingEngine:
         self._started = time.time()
         self._queue_warned = 0.0
         self.rx_peer = None             # worker: link of the L3 frame being processed (transit lock)
+        self.rx_origin = ''             # worker: its L3 origin (transit_self_only)
         self.traffic = TrafficMeter(self._port_byte_counters if popt_handler is not None else None,
                                     self._port_info if popt_handler is not None else None)
 
@@ -520,14 +521,22 @@ class RoutingEngine:
         self.counters[name] = self.counters.get(name, 0) + 1
 
     @staticmethod
-    def transit_blocked(in_peer, out_peer) -> bool:
+    def transit_blocked(in_peer, out_peer, origin: str = '', dest: str = '') -> bool:
         """PoPT transit lock between two links (symmetric, config no_transit_with; an auto link
-        with lock_transit_all is locked against every other link)."""
+        with lock_transit_all is locked against every other link). A link with transit_self_only
+        passes only traffic of the neighbour itself: to it (L3 destination) and from it (L3 origin).
+        origin / dest: L3 addresses of the frame (unknown: a link with transit_self_only locks)."""
         if in_peer is None or out_peer is None or in_peer is out_peer:
             return False
+        internal = getattr(in_peer, 'internal', False) or getattr(out_peer, 'internal', False)
         if (getattr(in_peer, 'lock_transit_all', False) or getattr(out_peer, 'lock_transit_all', False)) \
-                and not (getattr(in_peer, 'internal', False) or getattr(out_peer, 'internal', False)):
+                and not internal:
             return True     # PoPT-own stations (internal links) are part of the own node
+        if not internal:
+            if getattr(out_peer, 'transit_self_only', False) and dest != out_peer.call:
+                return True     # into the network behind the neighbour
+            if getattr(in_peer, 'transit_self_only', False) and origin != in_peer.call:
+                return True     # from the network behind the neighbour
         return out_peer.call in in_peer.no_transit_with or in_peer.call in out_peer.no_transit_with
 
     def get_port(self, port_id: int):

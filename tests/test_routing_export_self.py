@@ -1,6 +1,7 @@
 """
 links.*.export_self_only (PoPT): of everything learned over a link only the neighbour itself is
-announced on other links. Use: a test node at the live network stays reachable from outside,
+announced on other links. links.*.transit_self_only: transit over that link only to and from the
+neighbour itself (L3 destination / origin), for L3, NRR and IP over NET/ROM. Use: a test node at the live network stays reachable from outside,
 the test network behind it stays local (user wish after B-0296).
 
 Simulation (helpers of test_routing_sim): LIVE - POPT - TEST - {BEH1, BEH2}, all INP.
@@ -8,6 +9,7 @@ POPT has export_self_only on its link to TEST. Also: what no_transit_with does t
 the link, not the destination: the test node itself is locked as well).
 """
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from ax25.ax25_netrom import codec, netrom_l3
@@ -16,6 +18,8 @@ from core.routing.config import getNew_link_cfg, getNew_routing_cfg
 from core.routing.config_check import validate
 from core.routing.constants import INP, THENET, LOCAL, DEFAULT_PARAMS, HOST_MASK
 from core.routing.locks import collect, summarize, codes
+from core.routing.engine import RoutingEngine
+from core.routing.ip.ip_netrom import NetromIpIface
 from core.routing.routing_db import Peer
 from tests.test_routing_sim import WIRE, ENGINES, FakeSession, make_engine, link, pump, run_seconds
 
@@ -24,6 +28,7 @@ LIVE, POPT, TEST, BEH1, BEH2 = 'MD1LIV', 'MD2POP', 'MD3TST', 'MD4BEH', 'MD5BEH'
 
 class ExportSelfBase(unittest.TestCase):
     self_only = False
+    transit_only = False
 
     def setUp(self):
         WIRE.clear()
@@ -41,8 +46,9 @@ class ExportSelfBase(unittest.TestCase):
         self.peer_test = self.popt.db.find_peer(TEST, 0)
         self.peer_live = self.popt.db.find_peer(LIVE, 0)
         self.peer_test.export_self_only = self.self_only
+        self.peer_test.transit_self_only = self.transit_only
         self.conn_live, self.conn_popt_live = link(self.live, self.popt)
-        link(self.popt, self.test)
+        self.conn_popt_test, _ = link(self.popt, self.test)
         link(self.test, self.beh1)
         link(self.test, self.beh2)
         pump()
@@ -171,6 +177,132 @@ class TestNoTransitToday(ExportSelfBase):
         self.assertEqual(self.popt.counters.get('l3_forwarded', 0), 2)
 
 
+class TestTransitSelfOnly(ExportSelfBase):
+    """transit_self_only on POPT's link to TEST (together with export_self_only, as recommended)."""
+    self_only = True
+    transit_only = True
+
+    def rx(self, conn, origin, dest):
+        before = dict(self.popt.counters)
+        self.popt._handle(('rx', conn, 0xCF, codec.encode_info(origin, dest, 10, 1, 1, 0, 0, b'x')))
+        gained = {k: v - before.get(k, 0) for k, v in self.popt.counters.items() if v != before.get(k, 0)}
+        return gained
+
+    def test_live_to_the_neighbour_only(self):
+        self.assertEqual(self.rx(self.conn_popt_live, LIVE, TEST), {'l3_forwarded': 1})
+        for dest in (BEH1, BEH2):
+            self.assertEqual(self.rx(self.conn_popt_live, LIVE, dest), {'l3_transit_blocked': 1}, dest)
+
+    def test_from_behind_only_the_neighbour_itself(self):
+        self.assertEqual(self.rx(self.conn_popt_test, TEST, LIVE), {'l3_forwarded': 1})
+        for origin in (BEH1, BEH2):
+            self.assertEqual(self.rx(self.conn_popt_test, origin, LIVE), {'l3_transit_blocked': 1}, origin)
+
+    def test_popt_itself_not_affected(self):
+        """Frames to POPT itself are no transit: BEH1 -> POPT is delivered (L4), not locked."""
+        self.assertNotIn('l3_transit_blocked', self.rx(self.conn_popt_test, BEH1, POPT))
+
+    def circuit(self, eng, dest, user):
+        session = FakeSession()
+        cir = eng.l4.connect(session, dest, user)
+        pump()
+        self.advance(2)
+        return session, cir
+
+    def test_netscan_chain_over_l3(self):
+        """User on TEST (Telnet there) connects through POPT to LIVE: circuit and answers both ways."""
+        session, cir = self.circuit(self.test, LIVE, 'MD3USR')
+        self.assertEqual(session.state, 'connected')
+        remote = self.live.sessions[-1]
+        self.test.l4.queue_user_data(cir, b'scan\r')
+        self.advance(3)
+        self.assertEqual(bytes(remote.rx), b'scan\r')
+        rcir = list(self.live.l4.active())[0]
+        self.live.l4.queue_user_data(rcir, b'answer\r')
+        self.advance(3)
+        self.assertEqual(bytes(session.rx), b'answer\r')
+        self.assertEqual(self.popt.counters.get('l3_transit_blocked', 0), 0)
+        self.assertTrue(self.popt.counters.get('l3_forwarded', 0) > 0)
+
+    def test_netscan_chain_over_popt_cli(self):
+        """User on TEST connects to POPT (node), from there POPT connects to LIVE: no transit at all."""
+        session, _cir = self.circuit(self.test, POPT, 'MD3USR')
+        self.assertEqual(session.state, 'connected')
+        onward, cir = self.circuit(self.popt, LIVE, 'MD3USR')
+        self.assertEqual(onward.state, 'connected')
+        self.popt.l4.queue_user_data(cir, b'scan\r')
+        self.advance(3)
+        self.assertEqual(bytes(self.live.sessions[-1].rx), b'scan\r')
+
+    def test_behind_cannot_reach_live(self):
+        """BEH1 knows LIVE (TEST reports it), but its circuit attempt ends at POPT."""
+        self.assertTrue(self.beh1.db.find_best(LIVE, HOST_MASK)[0])
+        session, _cir = self.circuit(self.beh1, LIVE, 'MD4USR')
+        self.assertNotEqual(session.state, 'connected')
+        self.assertTrue(self.popt.counters.get('l3_transit_blocked', 0) > 0)
+        self.assertFalse([s for s in self.live.sessions if s.state == 'connected'])
+
+    def test_nrr(self):
+        nrr = self.popt.nrr
+        self.assertFalse(nrr._send(LIVE, BEH1, 10, bytes(5), [], rxpeer=self.peer_live))
+        self.assertEqual(self.popt.counters.get('nrr_transit_blocked', 0), 1)
+        self.assertTrue(nrr._send(LIVE, TEST, 10, bytes(5), [], rxpeer=self.peer_live))
+        self.assertFalse(nrr._send(BEH1, LIVE, 10, bytes(5), [], rxpeer=self.peer_test))
+        self.assertTrue(nrr._send(TEST, LIVE, 10, bytes(5), [], rxpeer=self.peer_test))
+        self.assertEqual(self.popt.counters.get('nrr_transit_blocked', 0), 2)
+
+    def test_ip_over_netrom(self):
+        """IP datagram received over NET/ROM and routed onward (gateway node = L3 destination)."""
+        sent, drops = [], []
+
+        def iface(rx_peer, origin, gateway_call):
+            best = {LIVE: self.peer_live, TEST: self.peer_test, BEH1: self.peer_test}[gateway_call]
+            engine = SimpleNamespace(
+                db=SimpleNamespace(iscall=lambda call, opt: (SimpleNamespace(call=call), best, 10)),
+                is_own_call=lambda call: False, transit_blocked=RoutingEngine.transit_blocked,
+                rx_peer=rx_peer, rx_origin=origin,
+                l3=SimpleNamespace(congested=lambda peer, limit: False,
+                                   send_l4=lambda call, data: sent.append(call) or True))
+            svc = SimpleNamespace(engine=engine, arp=SimpleNamespace(resolve=lambda gw, netrom: SimpleNamespace(
+                call=gateway_call)), count=lambda name: None, count_bytes=lambda name, n: None,
+                drop=lambda reason, text: drops.append(reason), limit=lambda name: 0)
+            return NetromIpIface(svc)
+        self.assertTrue(iface(self.peer_live, LIVE, TEST).send(1, b'ip'))
+        self.assertFalse(iface(self.peer_live, LIVE, BEH1).send(1, b'ip'))
+        self.assertTrue(iface(self.peer_test, TEST, LIVE).send(1, b'ip'))
+        self.assertFalse(iface(self.peer_test, BEH1, LIVE).send(1, b'ip'))
+        self.assertEqual(sent, [TEST, LIVE])
+        self.assertEqual(drops, ['transit_blocked', 'transit_blocked'])
+
+
+class TestTransitBlocked(unittest.TestCase):
+    """engine.transit_blocked() directly."""
+
+    def setUp(self):
+        self.live = Peer(dict(call=LIVE, typ=INP))
+        self.test = Peer(dict(call=TEST, typ=INP, transit_self_only=True))
+        self.other = Peer(dict(call=BEH2, typ=INP))
+        self.blocked = RoutingEngine.transit_blocked
+
+    def test_rules(self):
+        self.assertFalse(self.blocked(self.live, self.test, LIVE, TEST))
+        self.assertTrue(self.blocked(self.live, self.test, LIVE, BEH1))
+        self.assertFalse(self.blocked(self.test, self.live, TEST, LIVE))
+        self.assertTrue(self.blocked(self.test, self.live, BEH1, LIVE))
+        self.assertTrue(self.blocked(self.live, self.test))                  # unknown addresses: locked
+        self.assertFalse(self.blocked(self.live, self.other, LIVE, BEH1))    # other links: unchanged
+        self.assertFalse(self.blocked(None, self.test, LIVE, BEH1))          # own traffic of PoPT
+        self.assertFalse(self.blocked(self.test, self.test, BEH1, BEH2))
+
+    def test_off_by_default_and_internal(self):
+        plain = Peer(dict(call=TEST, typ=INP))
+        self.assertFalse(plain.transit_self_only)
+        self.assertFalse(self.blocked(self.live, plain, LIVE, BEH1))
+        box = Peer(dict(call='MD6BOX', typ=LOCAL, internal=True))
+        self.assertFalse(self.blocked(box, self.test, 'MD6BOX', BEH1))
+        self.assertFalse(self.blocked(self.test, box, BEH1, 'MD6BOX'))
+
+
 class TestExportBlocked(unittest.TestCase):
     """Peer.export_blocked() directly (6., 7.)."""
 
@@ -226,18 +358,24 @@ class TestConfig(unittest.TestCase):
         self.assertFalse(normalize_link(dict(call='MD3TST'))['export_self_only'])     # old config
         self.assertTrue(normalize_link(dict(call='MD3TST', export_self_only=1))['export_self_only'])
         self.assertTrue(normalize_link(dict(call='MD3TST', export_self_only='1'))['export_self_only'])
+        self.assertFalse(normalize_link(dict(call='MD3TST'))['transit_self_only'])
+        self.assertTrue(normalize_link(dict(call='MD3TST', transit_self_only=1))['transit_self_only'])
+        self.assertTrue(Peer(dict(call=TEST, transit_self_only=True)).transit_self_only)
         self.assertTrue(Peer(dict(call=TEST, export_self_only=True)).export_self_only)
 
     def _keys(self, typ):
         cfg = normalize_routing_cfg(getNew_routing_cfg())
         cfg.update(enabled=True, node_call=POPT, alias='POPT')
-        cfg['links'] = [dict(getNew_link_cfg(), call=TEST, typ=typ, port_id=2, export_self_only=True)]
+        cfg['links'] = [dict(getNew_link_cfg(), call=TEST, typ=typ, port_id=2, export_self_only=True,
+                             transit_self_only=True)]
         return {p.key for p in validate(cfg, ports={2})}
 
     def test_check_hint_for_local_types(self):
         self.assertIn('rt_val_export_self_only_local', self._keys('L'))
         self.assertIn('rt_val_export_self_only_local', self._keys('L+'))
         self.assertNotIn('rt_val_export_self_only_local', self._keys('I'))
+        self.assertIn('rt_val_transit_self_only_local', self._keys('L'))
+        self.assertNotIn('rt_val_transit_self_only_local', self._keys('I'))
 
     def test_lock_marks(self):
         entries = collect([Peer(dict(call=TEST, typ=INP, export_self_only=True)), Peer(dict(call=LIVE, typ=INP))])
@@ -246,6 +384,10 @@ class TestConfig(unittest.TestCase):
         links = summarize(entries)['links']
         self.assertEqual(codes(links[TEST]), 'E>')
         self.assertNotIn(LIVE, links)
+        entries = collect([Peer(dict(call=TEST, typ=INP, transit_self_only=True))])
+        self.assertEqual([(e['kind'], e['link'], e['other'], e['both']) for e in entries],
+                         [('transit', TEST, '*', True)])
+        self.assertEqual(codes(summarize(entries)['links'][TEST]), 'T')
 
 
 if __name__ == '__main__':

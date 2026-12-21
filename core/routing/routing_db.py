@@ -73,6 +73,7 @@ class Peer:
         self.no_export_via = frozenset(norm_call(c) for c in cfg.get('no_export_via', []) or [])
         self.no_transit_with = frozenset(norm_call(c) for c in cfg.get('no_transit_with', []) or [])
         self.export_self_only = bool(cfg.get('export_self_only', False))
+        self.transit_self_only = bool(cfg.get('transit_self_only', False))
         # runtime
         self.typ = self.soll_typ if self.soll_typ not in (0, 1) else NETROM   # INP/TNN are detected
         self.routes: dict[str, RouteEntry] = {}
@@ -187,7 +188,7 @@ class Peer:
             stats=dict(self.stats), last_error=self.last_error,
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),
             no_export_via=sorted(self.no_export_via), no_transit_with=sorted(self.no_transit_with),
-            export_self_only=self.export_self_only,
+            export_self_only=self.export_self_only, transit_self_only=self.transit_self_only,
             auto=self.auto, auto_km=self.auto_km, auto_source=self.auto_source,
             lock_export_all=self.lock_export_all, lock_transit_all=self.lock_transit_all,
         )

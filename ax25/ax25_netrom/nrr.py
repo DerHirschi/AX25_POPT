@@ -113,7 +113,7 @@ class NetRomNRR:
             _node, peer, _q = self.db.iscall(dest, DG, port_ok)
         if peer is None:
             return False
-        if self.e.transit_blocked(rxpeer, peer):
+        if self.e.transit_blocked(rxpeer, peer, origin, dest):
             self.e.stat('nrr_transit_blocked')
             return False
         frame = codec.encode_nrr(origin, dest, ttl, l4head, entries)

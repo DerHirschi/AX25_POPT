@@ -417,6 +417,24 @@ DOC = {
         ('Am Link des Testnachbarn einschalten, nicht am Live-Link.',
          'Switch it on at the link of the test neighbour, not at the live link.'),
         gui=_LINKDLG),
+    'links.*.transit_self_only': Doc(
+        'links', ('Durchgang nur für den Nachbarn selbst', 'Transit only for the neighbour itself'),
+        ('Zwischen DIESEM Link und anderen Links leitet PoPT nur Verkehr an den Nachbarn und von ihm weiter.',
+         'Between THIS link and other links PoPT forwards only traffic to and from the neighbour itself.'),
+        ('Für ein Testnetz am Live-Netz: Frames anderer Links gehen nur an den Nachbarn selbst (L3-Ziel), Frames '
+         'von diesem Link nur, wenn der Nachbar sie selbst schickt (L3-Absender). Was hinter dem Nachbarn liegt, '
+         'erreicht kein anderes Netz und umgekehrt. Gilt für L3, NRR und IP über NET/ROM; eigene Verbindungen '
+         'von PoPT und eigene PoPT-Stationen sind nicht betroffen. In den Sperren-Kurzzeichen heißt das T.',
+         'For a test network at the live network: frames of other links go only to the neighbour itself (L3 '
+         'destination), frames from this link only when the neighbour sends them itself (L3 origin). What lies '
+         'behind the neighbour reaches no other network and vice versa. Applies to L3, NRR and IP over NET/ROM; '
+         'connections of PoPT itself and own PoPT stations are not affected. In the lock marks this is T.'),
+        ('Wirkt auf Verkehr, nicht auf Meldungen; zusammen mit „Nur den Nachbarn selbst melden“ verwenden. '
+         'Ab Werk aus.',
+         'Affects traffic, not reports; use it together with "Report only the neighbour itself". Off by default.'),
+        ('Am Link des Testnachbarn einschalten, nicht am Live-Link.',
+         'Switch it on at the link of the test neighbour, not at the live link.'),
+        gui=_LINKDLG),
 
     # ---------------------------------------------------------------- autorouting
     'auto.ports.*': Doc(

@@ -10,7 +10,7 @@ Schema:
         alias     = str,        # node alias (TNN: ALIAS), max 6 chars
         params    = {...},      # TNN-like parameters, see constants.DEFAULT_PARAMS
         links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info,
-                       constatus, no_export_via, no_transit_with, export_self_only} ],
+                       constatus, no_export_via, no_transit_with, export_self_only, transit_self_only} ],
         local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
         auto      = {ports: {port_id: mode 0..4}, max_km, unknown, max_links, idle_min}  # TNN L4AUTO
         debug     = {categories, frames, frame_calls, log_mb, log_files, anonymize}  # debug_log.py
@@ -146,7 +146,7 @@ def normalize_check_cfg(check) -> dict:
 def getNew_link_cfg() -> dict:
     return dict(call='', alias='', typ='N', port_id=0, digis=[], hidden=False, enabled=True,
                 axip_ip='', axip_port=0, info='', constatus=True, no_export_via=[], no_transit_with=[],
-                export_self_only=False)
+                export_self_only=False, transit_self_only=False)
 
 
 def _norm_call(value) -> str:
@@ -201,6 +201,8 @@ def normalize_link(entry: dict) -> dict | None:
     # PoPT: of all nodes learned over this link only the neighbour itself is announced on other
     # links (a test node stays reachable from outside, the test network behind it stays local)
     link['export_self_only'] = bool(entry.get('export_self_only', False))
+    # PoPT: transit over this link only to and from the neighbour itself (L3 destination / origin)
+    link['transit_self_only'] = bool(entry.get('transit_self_only', False))
     return link
 
 

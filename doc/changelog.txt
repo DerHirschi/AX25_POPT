@@ -518,6 +518,11 @@ Neu:
   Schon gemeldete Ziele dahinter zieht PoPT einmal zurück (INP/N+), in UI-NODES (N-) fehlen sie. Wirkt nur auf
   Meldungen, nicht auf Verkehr; PoPT selbst kennt und nutzt weiter alle Ziele. Sperren-Kurzzeichen E>.
   Einstellung vorerst in der Konfiguration (links), das Kästchen im Link-Dialog folgt.
+- Routing: Neuer Schalter je Link „Durchgang nur für den Nachbarn selbst“ (transit_self_only, ab Werk aus).
+  Zwischen diesem Link und anderen Links leitet PoPT nur Verkehr an den Nachbarn selbst (L3-Ziel) und von ihm
+  selbst (L3-Absender) weiter, für L3, NRR und IP über NET/ROM. Zusammen mit „Nur den Nachbarn selbst melden“
+  bleibt ein Testnetz hinter dem Testknoten vom Live-Netz getrennt, der Testknoten selbst bleibt in beiden
+  Richtungen erreichbar. Eigene Verbindungen von PoPT sind nicht betroffen. Sperren-Kurzzeichen T.
 - Node-CLI: PA ? <nummer|name> und L4 ? <nummer|name> erklären einen Routing-Parameter (Bedeutung, Bereich,
   Standard, Wirkung, Namen bei TNN, BPQ und XRouter), mit denselben Texten wie die Tooltips im Routing-Fenster.
   PA ? allein listet alle Parameter mit Kurztext. Für alle Benutzer lesbar; ändern weiter nur der Sysop.

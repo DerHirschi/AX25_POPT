@@ -91,6 +91,8 @@ def collect(peers, check=None, db=None) -> list:
             out.append(_entry(EXPORT, SRC_LINK_CFG, call, other))
         if get(peer, 'export_self_only', False):
             out.append(_entry(EXPORT, SRC_LINK_CFG, ALL, call, self_only=True))
+        if get(peer, 'transit_self_only', False):
+            out.append(_entry(TRANSIT, SRC_LINK_CFG, call, ALL, both=True, self_only=True))
         for other in sorted(get(peer, 'no_transit_with', ()) or ()):
             out.append(_entry(TRANSIT, SRC_LINK_CFG, call, other, both=True))
     manual = set()

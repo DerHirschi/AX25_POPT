@@ -645,6 +645,8 @@ def _lock_text(e: dict) -> str:
     if kind == 'export':
         text = f"{e['link']} gets none via {e['other']}"
         return text + (' (both ways)' if e.get('both') else '')
+    if kind == 'transit' and e.get('self_only'):
+        return f"{e['link']} only own traffic"
     if kind == 'transit':
         return f"{e['link']} <> {e['other']}"
     if kind == 'penalty':

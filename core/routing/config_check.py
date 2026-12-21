@@ -127,6 +127,8 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
                 add(Problem(WARNING, where, 'rt_val_export_unknown', dict(call=other)))
         if link.get('export_self_only') and str(link.get('typ', '')).upper() in LOCAL_LINK_TYPES:
             add(Problem(WARNING, where, 'rt_val_export_self_only_local'))
+        if link.get('transit_self_only') and str(link.get('typ', '')).upper() in LOCAL_LINK_TYPES:
+            add(Problem(WARNING, where, 'rt_val_transit_self_only_local'))
         for other in list(link.get('no_transit_with', []) or []):
             other = _norm_call(other)
             if other == call:
