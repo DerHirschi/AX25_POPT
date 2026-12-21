@@ -45,7 +45,7 @@ def limits(cfg: dict = None) -> dict:
         if key in cfg:
             try:
                 out[key] = kind(cfg[key])
-            except (TypeError, ValueError):
+            except (TypeError, ValueError):  # bad value: the mode value stays (always inside the hard limits)
                 pass
     out['quiet_s'] = max(HARD_QUIET_MIN_S, out['quiet_s'])
     out['burst'] = min(HARD_BURST_MAX, max(1, out['burst']))
