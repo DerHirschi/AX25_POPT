@@ -250,6 +250,8 @@ _DE_EN = {
     'sm_frames': ('{} Frames im Puffer, {} empfangen', '{} frames kept, {} received'),
     'sm_max': ('Höchstens {} Stations-Monitore gleichzeitig – bitte erst einen schließen.',
                'At most {} station monitors at a time - please close one first.'),
+    # port settings: inner tab beside 'EAX.25 / DAMA' (user rule: the main frame does not scroll)
+    'port_inner_general': ('Allgemein', 'General'),
     # Settings tab "Web" (PRIO 21, B-0155); field labels and help come from cfg/schema/web.py
     'monf_fbar_open': ('Schnellfilter öffnen (Strg+Umschalt+F)', 'Open quick filter (Ctrl+Shift+F)'),
     'monf_fbar_close': ('Schließen (Esc, Strg+Umschalt+F)', 'Close (Esc, Ctrl+Shift+F)'),
@@ -541,6 +543,8 @@ _TR_MON = {
                'Не более {} мониторов станций одновременно – сначала закройте один.',
                'Не більше {} моніторів станцій одночасно – спершу закрийте один.',
                'Como máximo {} monitores de estación a la vez – cierre primero uno.'),
+    'port_inner_general': ('Algemeen', 'Général', 'Obecné', 'Ogólne', 'Geral', 'Generale', 'Общее', 'Загальне',
+                      'General'),
     # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
     'svc_router_links': (
         'Links actief: {} van {}',
