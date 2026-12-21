@@ -28,6 +28,7 @@ BEACON_TEXT_MAX = getattr(_mail_beacon, 'TEXT_MAX', None) or 2000
 
 GROUPS = {
     'bbs.mail_beacon': ('BBS: MAIL-Bake', 'BBS: MAIL beacon'),
+    'bbs.passive_fwd': ('BBS: Passiver Forward', 'BBS: Passive forward'),
 }
 
 _OWNER = 'DEV-BBS'
@@ -77,6 +78,21 @@ _ALL = [
     P('bbs_main.fwd_bbs_cfg.*.fwd_on_beacon', _G, ('Forward auf Bake', 'Forward on beacon'),
       ('Je Partner: Forward starten, wenn seine MAIL-Bake uns nennt. Ab Werk aus.',
        'Per partner: start a forward when its MAIL beacon lists us. Off by default.'),
+      'bool', owner=_OWNER),
+    # passive forward (PRIO 57, bbs/bbs_passive_fwd.py); an import never switches it on
+    P('bbs_main.passive_fwd', 'bbs.passive_fwd', ('Passiven Forward mithören', 'Listen to passive forward'),
+      ('FBB-Forward zwischen zwei eingetragenen Stationen mithören und vollständige Mails für diese BBS '
+       'übernehmen. Es wird nie gesendet. Ab Werk aus.',
+       'Listen to the FBB forward between two listed stations and take complete mails for this BBS. '
+       'Nothing is ever sent. Off by default.'),
+      'bool', owner=_OWNER),
+    P('bbs_main.passive_fwd_calls', 'bbs.passive_fwd', ('Stationen', 'Stations'),
+      ('Beide Enden einer Forward-Sitzung müssen hier stehen (Rufzeichen ohne SSID).',
+       'Both ends of a forward session must be listed here (calls without SSID).'),
+      'list', item_type='call', owner=_OWNER),
+    P('bbs_main.passive_fwd_hold_p', 'bbs.passive_fwd', ('Private Mails halten', 'Hold private mail'),
+      ('Mitgehörte private Mails bleiben gehalten, bis der Sysop sie freigibt (Absender sind fälschbar).',
+       'Private mail taken by listening is held until the sysop releases it (senders can be faked).'),
       'bool', owner=_OWNER),
 ]
 

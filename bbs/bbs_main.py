@@ -39,6 +39,7 @@ from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
 from bbs.bbs_mail_import import get_mail_import
 from bbs import bbs_mail_beacon as mail_beacon
+from bbs.bbs_passive_fwd import PassiveForward
 from cfg.cfg_fnc import init_bbs_dir
 from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
@@ -119,6 +120,8 @@ class BBS:
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
         self._last_fwd_error        = None
         self._incoming_fwd_bids     = []   # Incoming FWD BIDs
+        # PRIO 57: passive forward (listens only, off by default; hooked by main_cron)
+        self._passive_fwd           = PassiveForward(self)
 
         self._fwd_BBS_q             = {}   # BBS FWD Q
         self._fwd_ports             = {}   # Ports equivalent to port handler ports
@@ -305,6 +308,9 @@ class BBS:
         self._update_fwd_alarm()
 
     def close(self):
+        passive = getattr(self, '_passive_fwd', None)
+        if passive is not None:
+            passive.close()
         self._save_bbs_statistic()
         # self._email_server.stop()
         pass
@@ -322,11 +328,24 @@ class BBS:
         self._l4_hint_task()
         self._mail_beacon_task()
         self._mail_beacon_rx_task()
+        self._passive_fwd_task()
         if self._pms_cfg_hasChanged:
             if self._reinit():
                 return
         self._60sec_task()
         # self._30sec_task()
+
+    def _passive_fwd_task(self):
+        passive = getattr(self, '_passive_fwd', None)
+        if passive is None:
+            return
+        try:
+            passive.cron()
+        except Exception:
+            logger.exception(self._logTag + 'passive forward')
+
+    def get_passive_fwd(self):
+        return getattr(self, '_passive_fwd', None)
 
     ###################################
     # Task Q
