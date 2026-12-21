@@ -807,6 +807,10 @@ Fixes:
   wiederholten Frames der letzten Minute (z. B. „aktiv 12/min“), L3 wie bisher die Anzahl der Verbindungen. Neu
   zeigt der Kasten den Modus je Port (L2, L3 oder L2+L3); ohne Verkehr den Modus der eingeschalteten
   Digi-Stationen.
+- DAMA-Master: Stationen, die sich zu PoPT verbanden (eingehende Links), kamen nicht in Gang. PoPT gab ihre
+  Rahmen nach dem Poll nicht frei und zählte ihre Antworten nicht; die Links liefen in Zeitüberschreitungen bis
+  zum Abwurf. Ursache: Die Kennung eines eingehenden Links steht in umgekehrter Richtung. Master und Slave
+  ordnen Links jetzt in beiden Richtungen richtig zu (gefunden von DEV-Testwache, Fall k6).
 - Gesamtsystem-Schema: Der Kasten „CLI / NODE“ zählte ausgehende Link-Verbindungen (Link Setup des Routings),
   Verbindungen vom Sysop-Terminal und andere ausgehende Verbindungen ohne Nutzer als „User“ und stand dann
   dauerhaft auf aktiv. Jetzt zählen nur echte Sitzungen am Node bzw. CLI (auch über NET/ROM ankommende);
