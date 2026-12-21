@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sicherheit: Allowlist je Port für eingehende Verbindungen (ab Werk aus). Ist sie an, nimmt der Port
+  Connects nur von eingetragenen Rufzeichen an (mit SSID genau diese, ohne SSID alle, Platzhalter * ?).
+  Die Blockliste hat Vorrang; ausgehende Verbindungen und Baken sind nie betroffen. Abgewiesene Connects
+  stehen im Logbuch und im Sicherheits-Ereignislog. Grundlage im Sicherheitssystem; Anschluss an Port,
+  Digi und NET/ROM sowie Bedienung in GUI und CLI folgen.
 - Sicherheitsfenster: Der Reiter „Regeln“ scrollt nicht mehr. Er hat drei Unterreiter: „Regeln und Sperrzeit“,
   „Schutz und Freigaben“ und „System (eigene Calls, Ein/Aus)“. Speichern und Verwerfen gelten für alle drei.
   Die Messung „Eigene Calls von fremden Stationen“ steht unter Regeln > System.

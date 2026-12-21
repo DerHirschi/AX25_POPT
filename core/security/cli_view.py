@@ -15,6 +15,7 @@ KIND_LABEL = {
     'login_fail': 'login failed', 'login_ok': 'login ok', 'login_fail_series': 'SYS fail series', 'mcast_new_member': 'MCast member',
     'mcast_notice_limit': 'MCast notice limit',
     'ip_change': 'IP change', 'not_whitelisted': 'not whitelisted', 'call_blocked': 'call blocked',
+    'call_not_allowed': 'not on allow list',
     'cmd_unknown': 'unknown command', 'cmd_denied': 'command denied',
     'banned_hit': 'banned IP', 'tx_blocked': 'TX blocked', 'manual': 'manual',
     'prp_ui_bad_tag': 'PRP-UI bad tag',

@@ -83,6 +83,7 @@ _DE_EN = {
     'sec_kind_prp_ui_bad_tag': ('PRP-UI: falsche Signatur', 'PRP-UI: wrong signature'),
     'sec_kind_not_whitelisted': ('Nicht in der Whitelist', 'Not in the whitelist'),
     'sec_kind_call_blocked': ('Rufzeichen gesperrt', 'Call blocked'),
+    'sec_kind_call_not_allowed': ('Nicht auf der Allowlist des Ports', 'Not on the allow list of the port'),
     'sec_kind_banned_hit': ('Gesperrte IP abgewiesen', 'Banned IP refused'),
     'sec_kind_tx_blocked': ('Senden unterdrückt', 'Sending suppressed'),
     'sec_kind_manual': ('Manuell', 'Manual'),
@@ -4278,6 +4279,17 @@ _OTHER = {
                              'Sistema (indicativos próprios, ligar/desligar)', 'Sistema (nominativi propri, on/off)',
                              'Система (свои позывные, вкл/выкл)', 'Система (власні позивні, увімк/вимк)',
                              'Sistema (indicativos propios, encender/apagar)'),
+    'sec_kind_call_not_allowed': (
+        'Niet op de toegestane lijst van de poort',
+        'Absent de la liste autorisée du port',
+        'Není na seznamu povolených portu',
+        'Brak na liście dozwolonych portu',
+        'Não está na lista de permitidos da porta',
+        'Non nella lista consentiti della porta',
+        'Нет в списке разрешённых порта',
+        'Немає у списку дозволених порту',
+        'No está en la lista permitida del puerto',
+    ),
 }
 
 

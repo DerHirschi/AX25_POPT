@@ -46,7 +46,8 @@ EVENT_KINDS = ('crc_error', 'decode_error', 'oversize', 'flood', 'tcp_connect', 
                'login_fail', 'login_ok', 'login_fail_series', 'mcast_new_member', 'mcast_notice_limit', 'ip_change',
                'not_whitelisted', 'http_bad', 'slow_client',
                'call_blocked', 'cmd_unknown', 'cmd_denied', 'banned_hit', 'tx_blocked', 'manual',
-               'prp_ui_bad_tag')      # PRP over UI (DEV-PRP, PRIO 76): wrong signature, recorded only, no rule
+               'prp_ui_bad_tag',      # PRP over UI (DEV-PRP, PRIO 76): wrong signature, recorded only, no rule
+               'call_not_allowed')    # R39: connect refused by the allow list of a port, recorded only, no rule
 
 # Services known to the GUI/CLI. Others may register (DEV-Telnet: 'telnet', DEV-BBS: 'smtp' ...).
 KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_login', 'prp', 'cli',
