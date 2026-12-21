@@ -13,6 +13,10 @@ Neu:
   Der Port-Text ersetzt den Text, wahlweise wird er angehängt (wie bei TNN). Ohne Einstellung bleibt alles wie
   vorher. Die Variantendateien gehen bei Export und Import mit. Neuer Sysop-Befehl TEXT (zeigt die Wahl,
   TEXT VAR <Name>|AUTO schaltet um), nach SYS oder mit dem Recht station_text, das ab Werk niemand hat.
+- Einstellungen › Stationen: neuer Reiter „Textvarianten“ je Station. Dort legt man Varianten an (Texte je
+  Textart), stellt je Port den C-Text ein (normal, Variante oder kein C-Text), wählt „ersetzen“ oder „anhängen“
+  und pflegt den Zeitplan. Eine Vorschau zeigt, welcher Text bei welchem Port, welcher Uhrzeit und welcher von
+  Hand gesetzten Variante gilt und warum. Gespeichert und gelöscht wird erst mit dem Speichern der Station.
 - Systemprofile fremder Software (erster Schritt): PoPT liest Eigenheiten anderer Knoten- und Box-Software aus
   Textdateien in cfg/sysprofile/ statt aus festen Werten im Code. Dabei sind Profile für BPQ und PoPT selbst.
   Der BPQ-Login (Befehl, Antwortform, Erfolgstext) kommt jetzt aus dem Profil, das Verhalten bleibt gleich.
