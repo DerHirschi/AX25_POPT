@@ -16,7 +16,7 @@ import re
 import textwrap
 from datetime import datetime, timedelta
 
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
@@ -35,6 +35,7 @@ _GB_CFG_RANGE = {'flood_interval_min': (0, 1440), 'flood_per_day': (0, 1000), 'k
 _CTRL = re.compile(r'[\x00-\x1f\x7f-\x9f]')
 _LINE_WIDTH = 79
 _HEAD_WIDTH = 28                    # ' nnnn dd.mm. hh:mm CALL-----  '
+GB_LOG_THROTTLE = Throttle()        # one line per error kind and minute (tests reset it)
 
 
 def guestbook_cfg() -> dict:
@@ -45,7 +46,7 @@ def guestbook_cfg() -> dict:
         get = getattr(POPT_CFG, 'get_guestbook_cfg', None)
         stored = get() if callable(get) else None
     except Exception as ex:
-        log_throttled(logger, logging.ERROR, ('cli_guestbook', 'cfg'), f'CLI: guestbook cfg not readable: {ex}')
+        log_throttled(logger, logging.ERROR, ('cli_guestbook', 'cfg'), f'CLI: guestbook cfg not readable: {ex}', throttle=GB_LOG_THROTTLE)
         stored = None
     if isinstance(stored, dict):
         cfg['on'] = stored.get('on') is True
@@ -83,7 +84,7 @@ class CliCmdGuestbook(CliModulBase):
     @staticmethod
     def _db_error(what: str, ex):
         log_throttled(logger, logging.ERROR, ('cli_guestbook', what, type(ex).__name__),
-                      f'CLI: guestbook {what} failed: {ex}')
+                      f'CLI: guestbook {what} failed: {ex}', throttle=GB_LOG_THROTTLE)
 
     def _text_arg(self) -> str:
         enc = self._get_encoding()[0]

@@ -2,7 +2,8 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """
 Guestbook of the node CLI (SHOUT / GUEST, KOORDINATION>CLI R35, SKIZZE_SHOUTBOX.md). Real CLI
 sessions (cli_exec) against a real SQLite database. The table and the gb_* methods are the
-interface agreed with DEV-DB (CLI>DB); until their mixin is in, GbSqlite below stands for it.
+interface agreed with DEV-DB (CLI>DB-1, DB>CLI-2). Every case runs against GbSqlite below and, once
+sql_db/db_guestbook.py is in the tree, a second time against SQL_Database itself (SQLite in memory).
 Invented calls only (MD1ABC, MD2XYZ).
 """
 import sqlite3
@@ -13,6 +14,9 @@ from unittest.mock import MagicMock, patch
 from cfg.popt_config import POPT_CFG
 from cli.cli_commands import cli_cmd_guestbook as gb
 from cli_fake import make_cli
+from db_fixtures import make_memory_db
+
+HAS_DB_MIXIN = callable(getattr(make_memory_db(with_data=False), 'gb_add', None))
 
 
 class GbSqlite:
@@ -53,9 +57,11 @@ CFG_ON = {'on': True, 'flood_interval_min': 10, 'flood_per_day': 5, 'keep': 50}
 
 class GbCase(unittest.TestCase):
     cfg = CFG_ON
+    real_db = False                 # True: SQL_Database with the mixin of DEV-DB
 
     def setUp(self):
-        self.db = GbSqlite()
+        self.db = make_memory_db(with_data=False) if self.real_db else GbSqlite()
+        gb.GB_LOG_THROTTLE.reset()
         patcher = patch.object(POPT_CFG, 'get_guestbook_cfg', create=True, side_effect=lambda: dict(self.cfg))
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -128,11 +134,13 @@ class TestGuestbookOn(GbCase):
         c2, sent2 = self.session(call='MD2XYZ')
         self.assertIn(b'Saved', self.run_line(c2, sent2, b'SHOUT hallo\r'))
         # per day: 5 entries in the last 24 h, the newest older than the interval
-        for hours in (2, 3, 4, 5):
-            self.db.gb_add('MD1ABC', 'alt', datetime.now() - timedelta(hours=hours), 50)
-        self.db.con.execute("UPDATE cli_guestbook SET ts = ? WHERE text = 'eins'",
-                            (GbSqlite._ts(datetime.now() - timedelta(hours=1)),))
-        self.assertIn(b'5 per day', self.run_line(c, sent, b'SHOUT sechs\r'))
+        for hours in (1, 2, 3, 4, 5):
+            self.db.gb_add('MD3ABC', 'alt', datetime.now() - timedelta(hours=hours), 50)
+        c3, sent3 = self.session(call='MD3ABC')
+        self.assertIn(b'5 per day', self.run_line(c3, sent3, b'SHOUT sechs\r'))
+        self.db.gb_add('MD4ABC', 'alt', datetime.now() - timedelta(hours=25), 50)
+        c4, sent4 = self.session(call='MD4ABC')
+        self.assertIn(b'Saved', self.run_line(c4, sent4, b'SHOUT neu\r'))
 
     def test_keep(self):
         self.cfg = dict(CFG_ON, keep=3, flood_interval_min=0, flood_per_day=0)
@@ -214,6 +222,16 @@ class TestGuestbookFailClosed(GbCase):
         cfg = gb.guestbook_cfg()
         self.assertFalse(cfg['on'])                       # only True switches it on
         self.assertEqual((cfg['flood_interval_min'], cfg['flood_per_day'], cfg['keep']), (0, 5, 1000))
+
+
+@unittest.skipUnless(HAS_DB_MIXIN, 'sql_db/db_guestbook.py (DEV-DB) not in this tree yet')
+class TestGuestbookOnRealDb(TestGuestbookOn):
+    real_db = True
+
+
+@unittest.skipUnless(HAS_DB_MIXIN, 'sql_db/db_guestbook.py (DEV-DB) not in this tree yet')
+class TestGuestbookFailClosedRealDb(TestGuestbookFailClosed):
+    real_db = True
 
 
 if __name__ == '__main__':
