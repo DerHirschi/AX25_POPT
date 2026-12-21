@@ -318,7 +318,7 @@ block); the page sets only `textContent`.
 |---|---|
 | `manage` | account `full`: may mark own personal mail as read and delete it |
 | `send` | switch `web.bbs.send` on and account `full` |
-| `send_bulletins` | switch `web.bbs.send_bulletins` on and account `full` (independent of `send`) |
+| `send_bulletins` | switch `web.bbs.send_bulletins` on, `send` on and account `full`; bulletins come in addition to `send` (announced by DEV-Web after 380ae25c, WEB>DOKU-4; commit follows) |
 
 The flags only steer the page. `state` is the state of the login. The server checks again on every write (A.5).
 
@@ -369,15 +369,16 @@ The mail is stored; the forward follows within about 2 seconds.
 - Sender: always the call of the session. A request with a field `from`, `sender` or `bid` is refused
   (400 `mail_field`). The BBS assigns the BID.
 - `token`: 16 to 64 characters `A–Z a–z 0–9 _ -`, random from the page (else 400 `mail_token`). The same token
-  again after a successful send returns the first answer and sends nothing. A refused send keeps no token. The
-  last 20 tokens per account are kept.
+  again after a successful send returns the first answer and sends nothing. The token is entered as "running"
+  before sending; the same request while the first one runs gets 409 `mail_pending`. After a refusal or an
+  error the token is free again (announced by DEV-Web after 380ae25c, WEB>DOKU-4; commit follows). The last 20 tokens per account are kept.
 - Header fields: `to` ≤ 12, `at` ≤ 40, `subject` ≤ 79 characters; no control characters. `to` and `at` only
   letters, digits, `.`, `#`, `-`; no `@`, no space inside; outer spaces are removed, letters become capitals.
   Too long is refused, never cut (subject: 400 `mail_subject_long`, args = [79]). Empty subject:
   `bbs_err_no_subject`; control character in the subject: `bbs_err_subject_ctrl`.
 - Bulletin (`typ` `B`): `to` is the rubric, `at` the distribution. `at` must be in the sysop list `web_bl_dist`
   of the BBS (empty list = none; empty `at` is refused), else 400 `bbs_err_web_bl_dist`, args = [distribution].
-  A bulletin needs only the switch `web.bbs.send_bulletins`.
+  A bulletin needs `web.bbs.send` and `web.bbs.send_bulletins` (announced by DEV-Web after 380ae25c, WEB>DOKU-4; commit follows).
 - Text:
   - line ends LF or CRLF; the BBS stores CR;
   - no control characters except Tab, CR, LF (`bbs_err_text_ctrl`); so a Ctrl-Z is refused with this key;
@@ -397,7 +398,8 @@ The mail is stored; the forward follows within about 2 seconds.
     `bbs_err_text_long`, `bbs_err_web_bl_dist`, `bbs_err_store`, `bbs_err_fwd`, `bbs_err_no_user_db`.
 - 403, 404 `off` and 503 as in A.2 and A.3. Here the switch is checked first (A.5).
 - Audit: `web_mail_send` (call, IP, typ, to, at, mid); `web_mail_refused` (call, IP, reason `why`) on 400, 403
-  and 404. Subject and text are never in the audit.
+  and 404, at most 10 per account in 10 minutes; the rest follow as one line with `suppressed=n`, and the first
+  suppression logs `http_abuse` once with reason `mail_refused` (announced by DEV-Web after 380ae25c, WEB>DOKU-4; commit follows). Subject and text are never in the audit.
 
 ### A.5 Check on every write (mark, delete, check, send)
 
