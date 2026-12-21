@@ -25,6 +25,7 @@ from gui.portgroup.window import PortGroupWin
 from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.statistic.window import StatWindow
+from gui.route_audit.window import RouteAuditWindow
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
 from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
@@ -73,6 +74,7 @@ class ToplevelManager:
         self.mh_window              = None
         self.wx_window              = None
         self.port_stat_win          = None
+        self.route_audit_win        = None      # PRIO 73 route audit (gui/route_audit)
         self.mon_filter_win         = None   # G4 monitor filter dialog
         self.qso_export_win         = None   # G8b QSO export dialog
         self.locator_calc_window    = None
@@ -319,6 +321,8 @@ class ToplevelManager:
             'userDB_tree': (self.userDB_tree_win, UserDBtreeview),
             'ft_send': (self.FileSend_win, FileSend),
             'PortStat': (self.port_stat_win, lambda root: StatWindow(root, manager_attr='port_stat_win')),
+            'route_audit': (self.route_audit_win,
+                            lambda root: RouteAuditWindow(root, manager_attr='route_audit_win')),
             'fwdPath': (self.fwd_Path_plot_win, FwdGraph),
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
@@ -422,6 +426,7 @@ class ToplevelManager:
             self.mh_window,
             self.wx_window,
             self.port_stat_win,
+            self.route_audit_win,
             self.userdb_win,
             self.userDB_tree_win,
             self.aprs_mon_win,

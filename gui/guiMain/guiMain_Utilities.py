@@ -146,6 +146,7 @@ class GuiUtilities:
             'system_schema':         lambda: win('system_schema'),              # SY2
             'converse_win':          lambda: tm.open_converse_win(),            # DEV-Converse window
             'statistic':             lambda: win('PortStat'),
+            'route_audit':           lambda: win('route_audit'),                # PRIO 73 (DEV-Statistik)
             'port_group_monitor':    lambda: win('dualPort_monitor'),
             'prp_admin':             lambda: win('prp_admin'),
             'mesh_chat':             lambda: win('mesh_chat'),                  # Meshtastic console
