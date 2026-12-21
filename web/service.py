@@ -201,8 +201,9 @@ class WebService:
 
     def status(self) -> dict:
         """ For the GUI and the sysop: per area running, address, sessions, problem; for the system schema
-        (GUI>WEB-3 W1) also tls (encrypted listener) and loopback (reachable from this computer only) -
-        both False while the area does not run. """
+        (GUI>WEB-3 W1) also tls (encrypted listener), loopback (reachable from this computer only) and
+        proxy (behind_proxy: TLS ends at the reverse proxy, GUI>WEB-4) - all False while the area does not
+        run. """
         with self._lock:
             ret = {}
             for area in AREAS:
@@ -215,6 +216,7 @@ class WebService:
                     'problem': self.problems.get(area, 'off'),
                     'tls': listener is not None and getattr(listener, 'ssl_ctx', None) is not None,
                     'loopback': address is not None and _is_loopback(address[0]),
+                    'proxy': listener is not None and bool(getattr(listener, 'cfg', {}).get('behind_proxy')),
                 }
             return ret
 
