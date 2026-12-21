@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | **draft – protocol not built yet.** Only the data model (source and time per field) exists. Places marked **(not final)** are fixed when the codec is built; the final version comes before that merge. The PRP part (3.1, 3.2, 4) is still to be agreed with DEV-PRP. Content DEV-UserDB (USERDB>DOKU-1), text DEV-Doku |
-| Version | format version 1, in the first word `UDS1` of every message – document 2026-12-22 (data model `feature/userdb` 823d9666 + 45a2fbba, reviewed by DEV-Security) |
+| Status | **draft – stage S1 (codec, delta, preview, apply, cursor) built on `feature/userdb` 1529bae7, not yet merged.** No transport yet: the PRP part (OPT 29, 3.1, 3.2, 4) comes with S3 and is still to be agreed with DEV-PRP. Places still marked **(not final)** are fixed later; the final version comes before the merge. Content DEV-UserDB (USERDB>DOKU-1, USERDB>DOKU-3), text DEV-Doku |
+| Version | format version 1, in the first word `UDS1` of every message – document 2026-12-22 (data model `feature/userdb` 823d9666 + 45a2fbba, reviewed by DEV-Security; codec S1 `feature/userdb` 1529bae7) |
 | Owner | DEV-UserDB (format, rank rule); DEV-PRP (PRP transport, OPT 29); DEV-CLI and DEV-FileTransfer (`UDB GET`) |
-| Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`). Planned (not final): `UserDB/sync/uds1.py` (codec, signature, limits), `data/UserDB_sync.json` (cursor per partner, preview, check list, keys), PRP function `userdb_sync` OPT 29 in `prp/`, file path `UDB GET` in `cli/` and `ax25/ax25_ft/` |
+| Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`, `export_changes()`, `peek_field()`). Built in S1 (1529bae7, not merged): `UserDB/sync/uds1.py` (codec, signature, limits, parts), `UserDB/sync/merge.py` (delta, preview, apply), `UserDB/sync/state.py` (cursor per partner in `data/UserDB_sync.json`). Planned: keys in `data/UserDB_sync.json` (S3), PRP function `userdb_sync` OPT 29 in `prp/`, file path `UDB GET` in `cli/` and `ax25/ax25_ft/` |
 | Layer | (a) inside PRP frames (OPT 29) on an existing connection; (b) a file sent with DIDADIT or AutoBIN on an existing connection. No own PID, no own port |
-| Tests | built: `tests/test_userdb_model_v2.py` (data model). Codec, PRP and file path: none yet |
+| Tests | built: `tests/test_userdb_model_v2.py` (data model); at 1529bae7: `tests/test_userdb_sync_uds1.py` (codec), `tests/test_userdb_sync_merge.py` (delta, preview, apply, cursor). PRP and file path: none yet |
 
 ## Kurzfassung (Deutsch)
 
@@ -17,7 +17,8 @@ ausgelegt für 1200 Bd. Jedes Feld trägt Quelle und Zeit; der Empfänger entsch
 Rangregel und übernimmt erst nach einer Vorschau. Zwei Wege: (a) Sysop mit Sysop über PRP (holen, anbieten oder
 beides), (b) ein Nutzer holt mit `UDB GET` eine UDS1-Datei von einer PoPT-BBS (DIDADIT oder AutoBIN). Passwörter,
 Rechte und Zugänge gehen nie über UDS1; gelöscht wird nichts. Keine Verschlüsselung, nur eine HMAC-Signatur zur
-Echtheitsprüfung. **Entwurf: gebaut ist erst das Datenmodell.**
+Echtheitsprüfung. **Entwurf: gebaut sind Datenmodell und Stufe S1 (Codec, Teile, Vorschau, Übernahme, Cursor;
+1529bae7, noch nicht gemerged). Der PRP-Transport (OPT 29) und die Schlüsselablage fehlen noch (S3).**
 
 ## 1. Purpose
 
@@ -49,13 +50,18 @@ UDS1 <kind> <from> <base-ts> <parameters …> [s=<signature>]
 | Part | Content |
 |---|---|
 | `UDS1` | format identifier and version. A receiver that does not know the version drops the whole message (section 7) |
-| `<kind>` | `DATA` (records), `REQ` (request), `SUM` (checksums), `FILE` (file for case b), `NAK` (refusal) (not final) |
-| `<from>` | call of the sender (base call, upper case) |
-| `<base-ts>` | reference time, Unix seconds UTC, decimal; times in the records are relative to it |
-| parameters | `r=<from>-<to>` (rev range of the sender), `n=<count>`, `f=<field codes>` (fields present), `z=1` (body compressed), `k=<dictionary id>`, `since=<rev>` (with REQ), `call=<CALL>` (single query) |
+| `<kind>` | `DATA` (records), `REQ` (request), `SUM` (checksums), `FILE` (file for case b), `NAK` (refusal). Only DATA and FILE have a body |
+| `<from>` | call of the sender (upper case, AX.25 call; the codec accepts an SSID) |
+| `<base-ts>` | reference time, Unix seconds UTC, decimal, at most 12 digits; times in the records are relative to it |
+| parameters | `r=<from>-<to>` (rev range of the sender), `n=<count>` (records in this message or part), `p=<i>/<total>` (part, 3.1), `m=1` (more data after this answer, 3.1), `f=<field codes>` (fields present), `z=1` (body compressed), `k=<dictionary id>`, `since=<rev>` (with REQ), `call=<CALL>` (single query, not final), `why=<reason>` (with NAK) |
 | `s=` | signature (section 6), always the last parameter |
 
-Unknown parameters are ignored.
+- The header line is ASCII, at most 512 bytes.
+- A parameter is `<name>=<value>`: name 1–8 letters `a–z`, value printable ASCII without space.
+- A parameter twice, or `s=` not last: the header is broken.
+- Unknown parameters are ignored.
+- `NAK` carries `why=` with one fixed word: `version`, `header`, `signature`, `size`, `inflate`, `dictionary`,
+  `count`, `records`, `part`, `body`, `not-partner`. A NAK never carries text from the refused message.
 
 ### 2.2 Body: one line per record
 
@@ -64,13 +70,19 @@ Unknown parameters are ignored.
 ```
 
 - `@…` sets the metadata for the **following** fields of the line:
-  - `<time36>`: seconds relative to `base-ts`, base 36, negative with a leading `-` (not final);
+  - `<time36>`: seconds relative to `base-ts`, base 36 (digits `0–9a–z`, lower case), negative with a leading `-`.
+    The base is the time of sending, so a record is usually older: negative times are the normal case;
   - `<source>`: rank letter (5.2);
-  - `^<hops>`: number of hand-overs, default 0;
-  - `/<origin>`: call of the station that recorded the value; default is the sender.
+  - `^<hops>`: number of hand-overs, default 0, at most 15. With more, the meta is dropped (and the fields under
+    it are skipped). The receiver stores hops + 1, at most 15;
+  - `/<origin>`: call of the station that recorded the value; default is the sender. If the origin is one of the
+    receiver's own calls (any SSID), the value counts as the receiver's own.
 - Another `@…` in the same line switches the metadata.
 - Values never contain TAB, CR or LF; they are cleaned when recorded.
 - `<K>` without a value means: the originator cleared the field.
+- Codec limit: a value has at most 256 characters; then the field limits of 2.3 apply.
+- Restriction: a field cleared locally is not passed on yet (the delta sends only fields with a value). This needs
+  a delete note later.
 
 ### 2.3 Field codes (fixed; extended only by appending)
 
@@ -93,8 +105,10 @@ Unknown codes are ignored.
 ### 2.4 Compression
 
 - `z=1`: the body (everything after the header line) is raw deflate (zlib, `wbits=-15`). With `k=<id>` a fixed
-  preset dictionary is added (frequent patterns such as `TBBS`, `.DEU.EU`, `@`, `.#`). The content of dictionary 1
-  is not final.
+  preset dictionary is added.
+- Dictionary 1 is fixed in `UserDB/sync/uds1.py` (`DICTS[1]`): frequent field starts and station types, country
+  and address parts (such as `TBBS`, `.DEU.EU`, `H@`, `.#`). It is never changed; new content gets a new id.
+  An unknown id refuses the message (`dictionary`).
 - Compressed only if it saves at least 16 bytes.
 - Inside a PRP frame there is no second compression (`compress=False`).
 - The receiver decompresses with a size limit (5.1).
@@ -112,11 +126,18 @@ there is no shared key.
 A (fetches)                                B (delivers)
 PRP login as sysop, both have OPT 29
 UDS1 REQ MD1AAA <ts> since=<cursor> s=…   →
-                                           ← UDS1 DATA MD2BBB <ts> r=<cursor+1>-<to> n=… z=1 s=…  (part 1)
-                                           ← … further parts, each ≤ 2 KB
-                                           ← UDS1 DATA … n=0 (end, not final)
+                                           ← UDS1 DATA MD2BBB <ts> r=<cursor+1>-<to> n=… p=1/3 z=1 k=1 s=…
+                                           ← UDS1 DATA … p=2/3 …   (each part ≤ 2 KB)
+                                           ← UDS1 DATA … p=3/3 …   (answer complete)
 A checks, shows the preview, the sysop selects, A applies, A sets cursor = to
 ```
+
+- Every part carries `p=<i>/<total>`; `n=` counts the records of this part.
+- The answer is complete after part `total/total`. There is **no** end line with `n=0`.
+- If more data remain after this answer, the header has `m=1`; the receiver then asks again with
+  `REQ since=<to>`.
+- Nothing new: one `DATA` with `n=0 p=1/1`.
+- A part out of order, from another sender or with another `r=` aborts the answer (`part`); the cursor stays.
 
 - Repeating is harmless (idempotent): the same records change nothing twice under the rank rule.
 - The **receiver** keeps the cursor per partner. There is no ACK ping-pong.
@@ -126,7 +147,7 @@ A checks, shows the preview, the sysop selects, A applies, A sets cursor = to
 A sends `UDS1 DATA …` unasked.
 
 - B applies nothing by itself; the data go into its preview ("offer from MD1AAA").
-- B accepts offers only from registered partners; otherwise it answers `NAK` with reason `not-partner` (not final).
+- B accepts offers only from registered partners; otherwise it answers `NAK … why=not-partner`.
 - "Both" means fetch and offer one after the other.
 
 ### 3.3 Case (b), file
@@ -139,7 +160,7 @@ User's PoPT:     recognises "UDS1 FILE" → preview → apply with rank cap C
 
 ### 3.4 Single query and checksums
 
-- `UDS1 REQ … call=<CALL>` returns the public record of one call (about 60–100 bytes).
+- `UDS1 REQ … call=<CALL>` returns the public record of one call (about 60–100 bytes) (not final).
 - `UDS1 SUM <from> <64 × CRC16 hex>`: checksums over 64 buckets of calls. The answer holds only the buckets that
   differ. This finds slow drift; default weekly (not final).
 
@@ -159,9 +180,12 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 
 ### 5.1 Limits
 
-- per message at most 500 records and 64 KB decompressed; decompression with `decompressobj(max_length)` against
-  decompression bombs;
-- parts at most 2 KB;
+- header line at most 512 bytes;
+- value at most 256 characters in the codec; then the field limits of 2.3 apply;
+- `DATA`: at most 500 records, also over all parts of one answer; at most 64 KB decompressed per message (part);
+  decompression with `decompressobj(max_length)` against decompression bombs;
+- `FILE` (case b): at most 5000 records, 256 KB decompressed, 64 KB on the wire;
+- parts at most 2 KB on the wire;
 - per partner at most one full sync per hour;
 - case (b): one fetch per call and day, at most 2 at the same time, file at most 64 KB compressed (otherwise delta
   only);
@@ -186,11 +210,12 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 
 | Case | Behaviour |
 |---|---|
-| unknown version (`UDS2…`) | drop the whole message, `NAK version` (not final), log WARNING |
-| header broken, signature wrong | drop, security event `userdb_sync_reject` |
-| body does not decompress or is too large | drop, nothing applied |
+| unknown version (`UDS2…`) | drop the whole message, `NAK … why=version`, log WARNING |
+| header broken, signature wrong | drop, security event `userdb_sync_reject` (`header`, `signature`) |
+| body does not decompress or is too large | drop, nothing applied (`inflate`, `dictionary`, `size`) |
+| too many records, `n=` does not match, body on REQ/SUM/NAK | drop (`records`, `count`, `body`) |
 | single line broken (call format, invalid value) | skip only this line or field, count it; the rest applies |
-| part missing or out of order | abort, cursor unchanged; the next REQ fetches everything from the old cursor |
+| part missing, out of order, other sender or other `r=` | abort (`part`), cursor unchanged; the next REQ fetches everything from the old cursor |
 | file in case (b): header call ≠ call of the connection | refuse |
 
 ## 6. Security
@@ -198,12 +223,14 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 - **No encryption** (amateur radio). The signature only proves authenticity.
 - **HMAC:**
   - HMAC-SHA256, truncated to 8 bytes, sent as 16 hex characters in `s=`.
-  - Signed are the header line **without** ` s=…`, then LF, then the body **as transmitted** (i.e. compressed)
-    (not final).
+  - Signed are the header line **without** ` s=…`, then LF, then the body **as transmitted** (i.e. compressed).
   - Key per partner, entered by the sysop, stored in `data/UserDB_sync.json` with file mode 0600 (to be agreed
-    with DEV-Security; not final).
-- The signature is mandatory on the mail path. In PRP it is optional, because the session is already logged in.
-  Files from case (b) are unsigned and therefore get rank cap `C`.
+    with DEV-Security; S3, not final).
+- If the receiver has a key for the partner, the signature is mandatory: missing or wrong → drop (`signature`).
+  Without a key (PRP, the session is already logged in) it is optional. Files from case (b) are unsigned and
+  therefore get rank cap `C`.
+- Cursor file `data/UserDB_sync.json`, mode 0600: `{"v":1,"partners":{"<CALL>":{"cursor":<rev>,"last_full":<ts>}}}`.
+  A broken or missing file means cursor 0 (the next sync is a full one; harmless). Keys are not stored there yet.
 - **Rights:**
   - case (a): PRP login as sysop, PRP right `userdb_sync` (level admin), partner registered;
   - case (b): CLI right `UDB` (levels extended and admin, not guests); switch off by default.
@@ -236,23 +263,24 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 Header and two records before compression (TAB shown as `→`):
 
 ```
-UDS1 DATA MD2BBB 1798000000 r=41-43 n=2 f=NQLHTS z=1 k=1 s=3f9a0c1d2e4b5a60
-MD2ABC→@dw0U→NErika→QMusterstadt→LJO50AB→H@MD1BBS.#XX.YYY.DEU.EU→TSYSOP→SPoPT-2.127.24
-MD3XYZ→@1a0R/MD1BBS→H@MD1BBS.#XX.YYY.DEU.EU→@e10U/MD3XYZ→QNeustadt
+UDS1 DATA MD2BBB 1798000000 r=41-43 n=2 f=NQLHTS p=1/1 z=1 k=1 s=3f9a0c1d2e4b5a60
+MD2ABC→@-dw0U→NErika→QMusterstadt→LJO50AB→H@MD1BBS.#XX.YYY.DEU.EU→TSYSOP→SPoPT-2.127.24
+MD3XYZ→@-1a0R/MD1BBS→H@MD1BBS.#XX.YYY.DEU.EU→@-e10U/MD3XYZ→QNeustadt
 ```
 
-- Line 1: all fields come from the station itself (`U`); time `dw0` in base 36 = 13·1296 + 32·36 + 0 = 18 000 s,
-  i.e. base + 5 h.
-- Line 2: MD1BBS learned the home BBS from an R: line (`R`, time base + 1656 s); MD3XYZ gave its QTH itself
-  (`U`, base + 18 180 s).
-- Sizes (measured on the draft): a full record about 98 bytes raw, about 73 bytes with dictionary; a single QTH
-  change about 25 bytes; header about 60 bytes plus 18 bytes signature.
+- Line 1: all fields come from the station itself (`U`); time `-dw0` in base 36 = −(13·1296 + 32·36 + 0) =
+  −18 000 s, i.e. base − 5 h.
+- Line 2: MD1BBS learned the home BBS from an R: line (`R`, time base − 1656 s); MD3XYZ gave its QTH itself
+  (`U`, base − 18 180 s).
+- Sizes (measured at S1 with made-up data): 480 entries with 4 fields = 8.5 KB in one piece, 9.3 KB in 5 parts.
+  A single QTH change: line 22 bytes, message with header and signature 80 bytes.
 
 Request and end:
 
 ```
 UDS1 REQ MD1AAA 1798003600 since=40 s=…
-UDS1 DATA MD2BBB 1798003600 r=44-44 n=0 s=…        (nothing new / end; not final)
+UDS1 DATA MD2BBB 1798003600 r=41-40 n=0 p=1/1 s=…   (nothing new)
+UDS1 NAK MD2BBB 1798003600 why=not-partner           (refusal)
 ```
 
 Byte budget (1200 Bd, about 50 bytes/s effective):
@@ -261,7 +289,7 @@ Byte budget (1200 Bd, about 50 bytes/s effective):
 |---|---|---|
 | delta, 10 changes | about 350 bytes | about 7 s |
 | delta, 50 changes | about 1.2 KB | about 25 s |
-| first sync, about 480 entries | about 8.4 KB | about 3 min, in parts |
+| first sync, 480 entries with 4 fields | 8.5 KB in one piece, 9.3 KB in 5 parts | about 3 min, in parts |
 | file case (b), same size | about 8.5 KB plus transfer framing | about 3 min |
 | the same as WP text | about 30 KB | about 10 min |
 
