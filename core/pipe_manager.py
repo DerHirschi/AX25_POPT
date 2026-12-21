@@ -25,7 +25,7 @@ class PipeManager:
 
     """ Close """
     def close_all_pipes(self):
-        pipes = self.get_all_pipes()
+        pipes = self.get_all_pipes(running_only=False)      # S8: also ports whose device is down (server sockets)
         logger.info(f"Pipe-Manager: Closing {len(pipes)} Pipes..")
         n = 0
         for pipe in pipes:
@@ -33,7 +33,10 @@ class PipeManager:
             logger.info(f"Pipe-Manager:  Closing Pipe {n}")
             if not hasattr(pipe, 'close_pipe'):
                 continue
-            pipe.close_pipe(disco_ax25=True)
+            try:
+                pipe.close_pipe(disco_ax25=True)
+            except Exception as ex:     # one broken pipe must not keep the others open at PoPT exit
+                logger.error(f"Pipe-Manager: closing pipe {n} failed: {ex!r}")
 
     def close_pipes_by_port(self, port_id: int):
         port = self._popt_handler.get_port_by_index(port_id)
@@ -57,12 +60,12 @@ class PipeManager:
             if hasattr(pipe, 'cron_exec'):
                 pipe.cron_exec()
 
-    def get_all_pipes(self):
+    def get_all_pipes(self, running_only=True):
         ret = []
         for port_id, port in self._popt_handler.get_all_ports().items():
-            if not port.device_is_running:
+            if running_only and not getattr(port, 'device_is_running', False):
                 continue
-            for pipe_uid, pipe in port.pipes.items():
+            for pipe_uid, pipe in list(getattr(port, 'pipes', {}).items()):
                 # logger.debug(f"Pipe Port-ID: {port_id} - uid: {pipe_uid}")
                 ret.append(pipe)
         return ret
