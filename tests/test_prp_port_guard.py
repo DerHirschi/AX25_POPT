@@ -153,6 +153,15 @@ class GuardTest(unittest.TestCase):
         self.pm = _PM()
         self.core = _core(self.pm)
 
+    def test_chmod_error_logged(self):
+        """ AP-10: a failing chmod is no longer silent (the file itself was created 0600) """
+        from prp.prp_admin import port_guard as guard_mod
+        with patch.object(guard_mod.os, 'chmod', side_effect=OSError('rights')), \
+                patch.object(guard_mod.logger, 'warning') as warn:
+            self._change(parm_baud=1200)
+        warn.assert_called()
+        self.assertIn('0600', warn.call_args[0][0])
+
     def _change(self, **new):
         """ the remote SET: rollback first, then write """
         old = self.cfg.get_port_CFG_fm_id(1)

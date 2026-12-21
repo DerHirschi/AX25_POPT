@@ -524,6 +524,9 @@ IMPORT_LOCAL_PATHS = {
     'security': (('enabled',), ('tx_block',), ('auto_protect',), ('protect_private',), ('protect',),
                  ('whitelist',), ('trusted_proxies',), ('own_call_guard', 'known'),
                  ('own_call_guard', 'shared_ports')),
+    # programs a remote sysop may run: a list for this machine; a foreign file must neither widen nor
+    # replace it (up to '*') - CONFIG>PRP-19, SECURITY>PRP-27
+    'prp_cfg': (('admin_run_cmd_whitelist',),),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes
@@ -656,6 +659,9 @@ IMPORT_NEVER_SWITCHED_ON = {
     'net_inventory': (('enabled',),),
     # station dump (PRIO 65 D2c): writes to the disk at an interval, a decision of the local sysop (CONFIG>LOGS-5)
     'log_cfg': (('dump_on',),),
+    # PRP (CONFIG>PRP-18): PRP over UI opens the station to datagrams, RUN_COMMAND runs programs - both only
+    # by the local sysop, like the remote admin lock (_PROTECTED_PRP_PREFIX); a file may switch them off
+    'prp_cfg': (('ui_enabled',), ('admin_run_cmd',)),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 

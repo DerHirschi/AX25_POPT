@@ -1,0 +1,151 @@
+"""
+PRIO 76 U3c: settings section "PRP over UI" in the PRP tab - switch on, sending mode, pair keys.
+
+Keys are entered here only (SECURITY>PRP-23 MUSS-1: never sent). They go to the shared key store
+(prp/prp_ui/service.get_store) at once; the list shows the pairs, never a key. "New key" fills the field with
+16 random bytes to read out / write down for the other station. Switch and mode are written with the tab
+(save_into), like the other PRP settings.
+"""
+import tkinter as tk
+from tkinter import ttk
+
+from fnc.ax25_fnc import validate_ax25Call
+from prp.prp_ui.burst import MODES, DEFAULT_MODE
+from prp.prp_ui.ui_sig import format_key, new_key, parse_key, norm_call
+
+MODE_KEYS = tuple(MODES)                     # passive, normal, aggressive
+
+
+def check_pair(own, peer, key_text):
+    """ Tk-free: -> (own, peer, key bytes, None) or (None, None, None, string key of the error) """
+    own, peer = norm_call(own), norm_call(peer)
+    if not validate_ax25Call(own) or not validate_ax25Call(peer) or own == peer:
+        return None, None, None, 'prp_ui_err_call'
+    try:
+        key = parse_key(key_text)
+    except ValueError:
+        return None, None, None, 'prp_ui_err_key'
+    return own, peer, key, None
+
+
+class PRPUISection(ttk.LabelFrame):
+    def __init__(self, parent, get_str, own_calls=(), store=None):
+        ttk.LabelFrame.__init__(self, parent, text=get_str('prp_ui_title'))
+        self._get = get_str
+        self._store_obj = store
+        self._own_calls = {norm_call(c) for c in own_calls}
+        self.enabled_var = tk.BooleanVar(self)
+        self.mode_var = tk.StringVar(self)
+        self.own_var = tk.StringVar(self)
+        self.peer_var = tk.StringVar(self)
+        self.key_var = tk.StringVar(self)
+        self._mode_texts = [get_str('prp_ui_mode_' + m) for m in MODE_KEYS]
+
+        ttk.Checkbutton(self, text=get_str('prp_ui_enabled'), variable=self.enabled_var).grid(
+            row=0, column=0, columnspan=4, sticky='w', padx=15, pady=(8, 2))
+        ttk.Label(self, text=get_str('prp_ui_hint'), wraplength=600).grid(
+            row=1, column=0, columnspan=4, sticky='w', padx=30, pady=(0, 6))
+        ttk.Label(self, text=get_str('prp_ui_mode')).grid(row=2, column=0, sticky='w', padx=15, pady=4)
+        ttk.Combobox(self, textvariable=self.mode_var, values=self._mode_texts, state='readonly',
+                     width=max(len(t) for t in self._mode_texts) + 2).grid(row=2, column=1, sticky='w', pady=4)
+
+        ttk.Label(self, text=get_str('prp_ui_pairs')).grid(row=3, column=0, columnspan=4, sticky='w', padx=15,
+                                                           pady=(8, 2))
+        self.tree = ttk.Treeview(self, columns=('a', 'b'), show='headings', height=3, selectmode='browse')
+        self.tree.heading('a', text=get_str('prp_ui_call'))
+        self.tree.heading('b', text=get_str('prp_ui_call'))
+        self.tree.grid(row=4, column=0, columnspan=4, sticky='we', padx=15)
+        self.tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
+
+        ttk.Label(self, text=get_str('prp_ui_own')).grid(row=5, column=0, sticky='w', padx=15, pady=2)
+        ttk.Combobox(self, textvariable=self.own_var, values=sorted(own_calls), width=10).grid(
+            row=5, column=1, sticky='w', pady=2)
+        ttk.Label(self, text=get_str('prp_ui_peer')).grid(row=5, column=2, sticky='w', padx=(10, 4), pady=2)
+        ttk.Entry(self, textvariable=self.peer_var, width=10).grid(row=5, column=3, sticky='w', pady=2)
+        ttk.Label(self, text=get_str('prp_ui_key')).grid(row=6, column=0, sticky='w', padx=15, pady=2)
+        ttk.Entry(self, textvariable=self.key_var, width=44).grid(row=6, column=1, columnspan=3, sticky='w',
+                                                                  pady=2)
+        buttons = ttk.Frame(self)
+        buttons.grid(row=7, column=0, columnspan=4, sticky='w', padx=15, pady=4)
+        ttk.Button(buttons, text=get_str('prp_ui_key_new'), command=self.new_key).grid(row=0, column=0, padx=(0, 6))
+        ttk.Button(buttons, text=get_str('prp_ui_key_set'), command=self.save_key).grid(row=0, column=1, padx=(0, 6))
+        ttk.Button(buttons, text=get_str('prp_ui_key_remove'), command=self.remove_key).grid(row=0, column=2)
+        self.msg = ttk.Label(self, text='', wraplength=600)
+        self.msg.grid(row=8, column=0, columnspan=4, sticky='w', padx=15, pady=(0, 8))
+        self.refresh()
+
+    # ------------------------------------------------------------------ store
+    def _store(self):
+        if self._store_obj is None:
+            from prp.prp_ui.service import get_store
+            self._store_obj = get_store()
+        return self._store_obj
+
+    def _say(self, text, error=False):
+        self.msg.configure(text=text, foreground='#b00020' if error else '')
+
+    def refresh(self):
+        self.tree.delete(*self.tree.get_children())
+        try:
+            pairs = self._store().pairs()
+        except Exception as ex:
+            self._say(self._get('prp_ui_err_store').format(type(ex).__name__), error=True)
+            return
+        for a, b in pairs:
+            self.tree.insert('', 'end', values=(a, b))
+
+    def _on_select(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        a, b = self.tree.item(sel[0], 'values')[:2]
+        own = a if a in self._own_calls else b
+        self.own_var.set(own)
+        self.peer_var.set(b if own == a else a)
+        self.key_var.set('')                    # never shown again
+
+    # ------------------------------------------------------------------ buttons
+    def new_key(self):
+        self.key_var.set(format_key(new_key()))
+        self._say(self._get('prp_ui_key_new_hint'))
+
+    def save_key(self) -> bool:
+        own, peer, key, err = check_pair(self.own_var.get(), self.peer_var.get(), self.key_var.get())
+        if err:
+            self._say(self._get(err), error=True)
+            return False
+        try:
+            self._store().set_key(own, peer, key)
+        except Exception as ex:
+            self._say(self._get('prp_ui_err_store').format(type(ex).__name__), error=True)
+            return False
+        self.key_var.set('')
+        self._say(self._get('prp_ui_saved').format(f'{own} - {peer}'))
+        self.refresh()
+        return True
+
+    def remove_key(self) -> bool:
+        own, peer = norm_call(self.own_var.get()), norm_call(self.peer_var.get())
+        if not own or not peer or own == peer:
+            self._say(self._get('prp_ui_err_call'), error=True)
+            return False
+        try:
+            self._store().remove_key(own, peer)
+        except Exception as ex:
+            self._say(self._get('prp_ui_err_store').format(type(ex).__name__), error=True)
+            return False
+        self.key_var.set('')
+        self._say(self._get('prp_ui_removed').format(f'{own} - {peer}'))
+        self.refresh()
+        return True
+
+    # ------------------------------------------------------------------ switch and mode (saved with the tab)
+    def load(self, prp_cfg: dict):
+        self.enabled_var.set(prp_cfg.get('ui_enabled', False) is True)
+        mode = prp_cfg.get('ui_mode', DEFAULT_MODE)
+        self.mode_var.set(self._mode_texts[MODE_KEYS.index(mode if mode in MODE_KEYS else DEFAULT_MODE)])
+
+    def save_into(self, cfg: dict):
+        cfg['ui_enabled'] = bool(self.enabled_var.get())
+        text = self.mode_var.get()
+        cfg['ui_mode'] = MODE_KEYS[self._mode_texts.index(text)] if text in self._mode_texts else DEFAULT_MODE
