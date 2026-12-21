@@ -34,7 +34,7 @@ from cfg.cfg_fnc import write_file_atomic, is_safe_call_dirname
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
-from cfg.schema import LOCAL_FIELDS, is_local_field
+from cfg.schema import LOCAL_FIELDS, RUNTIME_SECTIONS, RUNTIME_SUBKEYS, is_local_field
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 
 FORMAT_NAME = 'popt-config'
@@ -70,18 +70,12 @@ SECTIONS = OrderedDict([
                   'shutdown_cfg')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
-# Config keys that hold runtime data or state, never configuration.
-RUNTIME_KEYS = frozenset((
-    'first_setup', 'bbs_fwd_statistics', 'aprs_node_tab', 'aprs_IGate_tab',
-    'gui_channel_vars', 'gui_pacman', 'netplan', 'conn_history',
-    'cfg_schema',       # file layout version of popt_cfg.popt (cfg/cfg_migrate.py), not a setting
-    'cli_rights',       # applied version of the CLI rights migration (cfg/popt_config.py), state
-))
-# Runtime sub keys inside exported config keys.
-RUNTIME_SUBKEYS = {
-    'aprs_ais': ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
-    'gui_main_parm': ('gui_parm_connect_history',),
-    'ft_cfg': ('rx_dir',),      # machine-local path: an imported config must not redirect received files
+# Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.
+RUNTIME_KEYS = RUNTIME_SECTIONS
+# LOCAL_FIELDS that are not even exported: they name a place on this computer (R17 SOLL-5: a shared
+# export must not show where received files go). The import keeps the local value (LOCAL_FIELDS).
+NOT_EXPORTED_SUBKEYS = {
+    'ft_cfg': ('rx_dir',),
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
@@ -247,11 +241,12 @@ def _station_text_path(call: str, suffix: str) -> str:
     return '{0}{1}{2}/{2}{3}'.format(CFG_data_path, CFG_usertxt_path, call, suffix)
 
 
-def _read_section(cfg, name: str) -> dict:
+def _read_section(cfg, name: str, export: bool = False) -> dict:
+    """ the config keys of section name, without runtime sub keys (export: also NOT_EXPORTED_SUBKEYS) """
     payload = {}
     for key in SECTIONS[name]:
         value = copy.deepcopy(cfg.get_CFG_by_key(key))
-        for sub in RUNTIME_SUBKEYS.get(key, ()):
+        for sub in RUNTIME_SUBKEYS.get(key, ()) + (NOT_EXPORTED_SUBKEYS.get(key, ()) if export else ()):
             if isinstance(value, dict):
                 value.pop(sub, None)
         payload[key] = value
@@ -280,7 +275,7 @@ def build_export(cfg, sections=None, with_secrets=False, strip_addresses=False, 
     for name in SECTIONS:
         if name not in names:
             continue
-        payload = _read_section(cfg, name)
+        payload = _read_section(cfg, name, export=True)
         paths = []
         if not with_secrets:
             _strip(payload, (), _is_secret, paths)
