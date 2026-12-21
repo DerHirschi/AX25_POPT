@@ -85,7 +85,11 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
                 raise AX25DeviceFAIL
             else:
                 time.sleep(1)
-                tnc_banner = self.device.readall().decode('UTF-8', 'ignore')
+                try:
+                    tnc_banner = self.device.readall().decode('UTF-8', 'ignore')
+                except Exception as e:
+                    # R30: device lost while the TNC banner is read: a clean open failure (restart), no crash
+                    self._init_step_failed('reading the TNC banner', e)
                 logger.info(self._logTag + f"TNC-Banner: {tnc_banner}")
                 kiss_start_cmd = self.tnc_protocol.device_start()
                 if self.tnc_protocol.is_enabled:
@@ -96,14 +100,21 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
                         if self.tnc_protocol.set_param:
                             self.set_kiss_parm()
                     except Exception as e:
-                        self._init_failed(self._logTag + f"KISS serial device {self._port_param}: "
-                                                         f"setting KISS mode failed: {e}")
-                        self._close_handle(final=False)
-                        raise AX25DeviceFAIL
+                        self._init_step_failed('setting KISS mode', e)
                 # R29: the TNC is in KISS mode, its answers are read: from now on a read blocks at most
                 # RX_POLL_S (the port loop sends right after the RX wait). Before the TNC answer a short
                 # timeout would let the KISS parameters follow the start command after 20 ms (review DEV-TNC)
-                self.device.timeout = RX_POLL_S
+                try:
+                    self.device.timeout = RX_POLL_S     # pyserial reconfigures the open port: can fail too
+                except Exception as e:
+                    self._init_step_failed('setting the read timeout', e)
+
+    def _init_step_failed(self, step: str, e: Exception):
+        """ R30: a failed step after the open (device lost meanwhile): one line, handle closed, AX25DeviceFAIL
+            (constructor: port not started; device restart: next attempt after the backoff) """
+        self._init_failed(self._logTag + f"KISS serial device {self._port_param}: {step} failed: {e}")
+        self._close_handle(final=False)
+        raise AX25DeviceFAIL
 
     def _serial_lines_wanted(self) -> bool:
         """ F3: the stored DTR/RTS/XON-XOFF values go to the line on macOS (as before) and on every other
