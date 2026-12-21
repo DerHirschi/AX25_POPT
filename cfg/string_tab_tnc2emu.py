@@ -1105,6 +1105,107 @@ for _key, _texts in _LEND.items():
     _TR_TNC2EMU[_key] = _texts[2:]
 
 
+# PRIO 50 (DEV-AX25): T2 learning and answers before the wait after RX, port window expert part
+# order: de, en, nl, fr, cs, pl, pt, it, ru, uk, es
+_ACKW = {
+    't2e_grp_ack': ("Quittung", "Acknowledge", "Bevestiging", "Acquittement", "Potvrzení", "Potwierdzenie",
+                    "Confirmação", "Conferma", "Подтверждение", "Підтвердження", "Confirmación"),
+    't2e_t2_learn': ("T2 lernen", "Learn T2", "T2 leren", "Apprendre T2", "Učit se T2", "Ucz się T2",
+                     "Aprender T2", "Apprendi T2", "Обучать T2", "Навчати T2", "Aprender T2"),
+    't2e_t2_learn_tip': (
+        "Ab Werk aus. An: Wiederholt die Gegenstelle ein I-Frame, bevor unser T2 abgelaufen ist, senkt PoPT T2 "
+        "dieser Verbindung auf den halben Wiederholabstand (mindestens 10 ms). Ändert nur die eigene Antwortzeit.",
+        "Off by default. On: if the peer repeats an I frame before our T2 ran out, PoPT lowers T2 of that link to "
+        "half the repeat interval (at least 10 ms). Only our own answer time changes.",
+        "Standaard uit. Aan: herhaalt het tegenstation een I-frame voordat onze T2 verlopen is, dan verlaagt PoPT "
+        "T2 van die verbinding tot de helft van de herhaalafstand (minstens 10 ms). Alleen de eigen antwoordtijd "
+        "verandert.",
+        "Désactivé par défaut. Activé : si la station distante répète une trame I avant la fin de notre T2, PoPT "
+        "abaisse T2 de cette liaison à la moitié de l'intervalle de répétition (au moins 10 ms). Seul notre temps "
+        "de réponse change.",
+        "Výchozí vypnuto. Zapnuto: zopakuje-li protistanice I-rámec dřív, než vyprší naše T2, sníží PoPT T2 "
+        "tohoto spojení na polovinu intervalu opakování (nejméně 10 ms). Mění se jen vlastní doba odpovědi.",
+        "Domyślnie wyłączone. Włączone: gdy stacja zdalna powtórzy ramkę I przed upływem naszego T2, PoPT obniża "
+        "T2 tego połączenia do połowy odstępu powtórzeń (co najmniej 10 ms). Zmienia się tylko własny czas "
+        "odpowiedzi.",
+        "Desligado por predefinição. Ligado: se a estação remota repetir uma trama I antes de o nosso T2 acabar, "
+        "o PoPT baixa o T2 dessa ligação para metade do intervalo de repetição (no mínimo 10 ms). Só muda o "
+        "nosso tempo de resposta.",
+        "Spento per default. Acceso: se la stazione remota ripete un frame I prima che scada il nostro T2, PoPT "
+        "abbassa il T2 di quel collegamento a metà dell'intervallo di ripetizione (almeno 10 ms). Cambia solo il "
+        "nostro tempo di risposta.",
+        "По умолчанию выкл. Вкл.: если корреспондент повторяет I-кадр раньше, чем истёк наш T2, PoPT снижает "
+        "T2 этого соединения до половины интервала повтора (не меньше 10 мс). Меняется только наше время "
+        "ответа.",
+        "Типово вимк. Увімк.: якщо кореспондент повторює I-кадр раніше, ніж минув наш T2, PoPT знижує T2 "
+        "цього з'єднання до половини інтервалу повтору (не менше 10 мс). Змінюється лише наш час відповіді.",
+        "Apagado por defecto. Encendido: si la estación remota repite una trama I antes de que acabe nuestro "
+        "T2, PoPT baja el T2 de ese enlace a la mitad del intervalo de repetición (al menos 10 ms). Solo cambia "
+        "nuestro tiempo de respuesta."),
+    't2e_rx_wait_bypass': ("Vor Ende der Wartezeit", "Before the wait ends", "Voor einde wachttijd",
+                           "Avant la fin de l'attente", "Před koncem čekání", "Przed końcem oczekiwania",
+                           "Antes do fim da espera", "Prima della fine dell'attesa", "До конца ожидания",
+                           "До кінця очікування", "Antes del fin de la espera"),
+    't2e_rx_wait_bypass_tip': (
+        "Nach jedem Empfang wartet PoPT TXD, bevor es sendet. aus (ab Werk): alles wartet. Poll-Antwort: die "
+        "Antwort auf einen Poll der Gegenstelle geht sofort. Mit Quittung: dazu jede fällige Quittung (RR/RNR). "
+        "I-Frames, UI, Digi und RX-Echo warten immer; nicht mit DAMA. Auf Simplex-Funk wird ein dritter Sender "
+        "nicht geschützt: für Kabel, Pty, AXIP und schnelle Strecken.",
+        "After each reception PoPT waits TXD before it sends. off (default): everything waits. poll answer: the "
+        "answer to a poll of the peer goes at once. with ack: also every due ack (RR/RNR). I frames, UI, digi and "
+        "RX echo always wait; not with DAMA. On a simplex radio channel a third station is not guarded: for "
+        "cable, pty, AXIP and fast links.",
+        "Na elke ontvangst wacht PoPT TXD voordat het zendt. uit (standaard): alles wacht. Poll-antwoord: het "
+        "antwoord op een poll gaat direct. Met bevestiging: ook elke verschuldigde bevestiging (RR/RNR). I-frames, "
+        "UI, digi en RX-echo wachten altijd; niet met DAMA. Op simplex-radio wordt een derde zender niet "
+        "beschermd: voor kabel, pty, AXIP en snelle verbindingen.",
+        "Après chaque réception, PoPT attend TXD avant d'émettre. arrêt (défaut) : tout attend. Réponse au poll : "
+        "la réponse à un poll part aussitôt. Avec acquittement : aussi chaque acquittement dû (RR/RNR). Trames I, "
+        "UI, digi et écho RX attendent toujours ; pas avec DAMA. Sur une voie radio simplex, une troisième station "
+        "n'est pas protégée : pour câble, pty, AXIP et liaisons rapides.",
+        "Po každém příjmu PoPT čeká TXD, než vysílá. vyp (výchozí): vše čeká. Odpověď na poll: odpověď na poll "
+        "jde ihned. S potvrzením: navíc každé splatné potvrzení (RR/RNR). I-rámce, UI, digi a RX echo čekají "
+        "vždy; ne s DAMA. Na simplexním rádiu není chráněna třetí stanice: pro kabel, pty, AXIP a rychlé trasy.",
+        "Po każdym odbiorze PoPT czeka TXD, zanim nada. wył. (domyślnie): wszystko czeka. Odpowiedź na poll: "
+        "odpowiedź na poll idzie od razu. Z potwierdzeniem: także każde należne potwierdzenie (RR/RNR). Ramki I, "
+        "UI, digi i echo RX czekają zawsze; nie z DAMA. Na radiu simplex trzecia stacja nie jest chroniona: dla "
+        "kabla, pty, AXIP i szybkich łączy.",
+        "Após cada receção, o PoPT espera TXD antes de emitir. desligado (predefinição): tudo espera. Resposta ao "
+        "poll: a resposta a um poll sai de imediato. Com confirmação: também cada confirmação devida (RR/RNR). "
+        "Tramas I, UI, digi e eco RX esperam sempre; não com DAMA. Em rádio simplex uma terceira estação não é "
+        "protegida: para cabo, pty, AXIP e ligações rápidas.",
+        "Dopo ogni ricezione PoPT attende TXD prima di trasmettere. spento (default): tutto attende. Risposta al "
+        "poll: la risposta a un poll parte subito. Con conferma: anche ogni conferma dovuta (RR/RNR). Frame I, UI, "
+        "digi ed eco RX attendono sempre; non con DAMA. Su radio simplex una terza stazione non è protetta: per "
+        "cavo, pty, AXIP e collegamenti veloci.",
+        "После каждого приёма PoPT ждёт TXD перед передачей. выкл (по умолчанию): всё ждёт. Ответ на опрос: "
+        "ответ на опрос уходит сразу. С подтверждением: также каждое положенное подтверждение (RR/RNR). I-кадры, "
+        "UI, дигипитер и RX-эхо ждут всегда; не с DAMA. На симплексном радиоканале третья станция не защищена: "
+        "для кабеля, pty, AXIP и быстрых линий.",
+        "Після кожного прийому PoPT чекає TXD перед передаванням. вимк (типово): усе чекає. Відповідь на "
+        "опитування: відповідь іде одразу. З підтвердженням: також кожне належне підтвердження (RR/RNR). "
+        "I-кадри, UI, дигіпітер і RX-луна чекають завжди; не з DAMA. На симплексному радіоканалі третя станція "
+        "не захищена: для кабелю, pty, AXIP і швидких ліній.",
+        "Tras cada recepción PoPT espera TXD antes de transmitir. apagado (por defecto): todo espera. Respuesta "
+        "al poll: la respuesta a un poll sale enseguida. Con confirmación: también cada confirmación debida "
+        "(RR/RNR). Tramas I, UI, digi y eco RX esperan siempre; no con DAMA. En radio símplex una tercera estación "
+        "no queda protegida: para cable, pty, AXIP y enlaces rápidos."),
+    't2e_rx_wait_bypass_off': ("aus", "off", "uit", "arrêt", "vyp", "wył.", "desligado", "spento", "выкл", "вимк",
+                               "apagado"),
+    't2e_rx_wait_bypass_poll': ("Poll-Antwort", "poll answer", "poll-antwoord", "réponse au poll",
+                                "odpověď na poll", "odpowiedź na poll", "resposta ao poll", "risposta al poll",
+                                "ответ на опрос", "відповідь на опитування", "respuesta al poll"),
+    't2e_rx_wait_bypass_ack': ("Poll-Antwort + Quittung", "poll answer + ack", "poll-antwoord + bevestiging",
+                               "réponse au poll + acquittement", "odpověď na poll + potvrzení",
+                               "odpowiedź na poll + potwierdzenie", "resposta ao poll + confirmação",
+                               "risposta al poll + conferma", "ответ на опрос + подтверждение",
+                               "відповідь на опитування + підтвердження", "respuesta al poll + confirmación"),
+}
+for _key, _texts in _ACKW.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():

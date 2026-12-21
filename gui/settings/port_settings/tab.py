@@ -532,9 +532,10 @@ class PortSetTab:
         self._proto_expert = ttk.Frame(frame)
         for col, (title, fields) in enumerate((('t2e_grp_eax', protocol_model.EXPERT_EAX),
                                                ('t2e_grp_dama_slave', protocol_model.EXPERT_SLAVE),
-                                               ('t2e_grp_dama_master', protocol_model.EXPERT_MASTER))):
+                                               ('t2e_grp_dama_master', protocol_model.EXPERT_MASTER),
+                                               ('t2e_grp_ack', protocol_model.EXPERT_ACK))):
             sub = ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2))
-            sub.grid(row=0, column=col, sticky='nw', padx=(0, 6))
+            sub.grid(row=col // 3, column=col % 3, sticky='nw', padx=(0, 6), pady=(0, 4))  # PRIO 50: 2nd row
             for row, (field, _key) in enumerate(fields):
                 self._proto_widgets[field] = self._proto_widget(sub, field, row, 0)
         self._show_proto_expert()

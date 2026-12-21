@@ -920,6 +920,14 @@ Neu:
   lokal“); unverschlüsselt im Netz warnt er wie bisher. Läuft ein Bereich, steht der andere mit ○ darunter, so
   sind BBS und SYS immer zu sehen. Unter BBS steht, wie viele User über die BBS-Webseite im Converse sind.
 Fixes:
+- Quittung auf schnellen Strecken (neu, zwei Port-Schalter im Port-Fenster unter Experte → Quittung, ab Werk aus),
+  ACHTUNG, Funkverhalten geändert, aber nur mit eingeschaltetem Schalter: „T2 lernen“ senkt die Antwortverzögerung T2
+  einer Verbindung, wenn die Gegenstelle ein I-Frame wiederholt, bevor T2 abgelaufen ist (halber Wiederholabstand,
+  mindestens 10 ms). „Vor Ende der Wartezeit“: Bei „Poll-Antwort“ geht die Antwort auf einen Poll der Gegenstelle
+  sofort raus, ohne die Wartezeit nach dem Empfang (TXD) abzuwarten. Bei „Poll-Antwort + Quittung“ gilt das auch für
+  jede fällige Quittung. Daten, Baken, Digi und RX-Echo warten weiter; mit DAMA bleibt alles beim Alten. Gedacht für
+  Kabel, Pty, AXIP und schnelle Strecken. Auf Simplex-Funk wird ein dritter Sender, der gerade sendet, damit nicht
+  geschützt.
 - Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
   bis das Routing nach dem Löschen oder Umstellen der Node-Station anhält, blieb ein SABM über das Node-Rufzeichen
   (Routing-Digi und L2→NET/ROM-Übergang) unbeantwortet, und jeder Versuch schrieb einen ERROR „No Station Config“

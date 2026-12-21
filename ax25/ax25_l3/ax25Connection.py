@@ -33,6 +33,7 @@ from fnc.loc_fnc import locator_distance
 # upper limit of the automatic T2, both in the units of calc_irtt (IRTT ms, T2 s). Live test 2026-12-20.
 AXIP_IRTT_MIN    = 500
 AXIP_T2_AUTO_MAX = 0.2
+T2_LEARN_MIN_S = 0.01      # PRIO 50 F2: lower limit of the learned T2 (10 ms)
 AXIP_SRTT_MAX    = 10000    # ms, measured round trip used for T1 at most (T1 = 3 x SRTT <= 30 s)
 
 
@@ -716,11 +717,14 @@ class AX25Conn:
             self._l3_link_reset_event()
 
     def process_I_frame(self):
+        self._t2_learn_check()
         # every I frame (also a repeat) starts T2 again: on a shared channel more of the peer's burst may follow
         # (tests/test_ax25_portgroup_sim: without it the answer hits the burst). A poll is answered without
         # T2 all the same (_final_now, TESTBBS N1)
         self.set_T2()
         if self._ns == self.vr:
+            if self._port_cfg.get('parm_T2_learn', False):
+                self.__dict__.setdefault('_t2_rx_first', {})[self._ns] = time.monotonic()
             self.vr = self.seq_inc(self.vr)
             self._process_recv_data(bytearray(self._frame_payload))
             self._frame_payload = bytearray()
@@ -732,6 +736,30 @@ class AX25Conn:
             self._reseq_store()
         # Duplikat oder außerhalb Fenster → stillschweigend ignorieren (modulo 128: ahead in the window is kept)
         return False
+
+    def _t2_learn_check(self):
+        """ PRIO 50 F2 (port switch parm_T2_learn, off by default): the peer repeats an I frame we took while
+        our ack for it still waits for T2 - its T1 is shorter than our T2 (AX.25 2.2: T2 < T1 of the peer). T2 of
+        this link drops to half the repeat interval (at least T2_LEARN_MIN_S), never rises again; one INFO per
+        link. Only our own answer time changes. A 1200 Bd peer with a long T1 never repeats that early. """
+        if not self._port_cfg.get('parm_T2_learn', False) or self.t2 <= time.time():
+            return
+        first = self.__dict__.get('_t2_rx_first', {}).get(self._ns)
+        if first is None or self._ns == self.vr:
+            return
+        interval = time.monotonic() - first
+        if not 0 < interval < float(self._parm_T2):
+            return                              # an old entry (one sequence round ago) or no early repeat
+        learned = max(T2_LEARN_MIN_S, interval / 2)
+        if learned >= float(self._parm_T2):
+            return
+        old = float(self._parm_T2)
+        self._t2_learned = learned
+        self._parm_T2 = learned
+        if not self.__dict__.get('_t2_learn_logged'):
+            self._t2_learn_logged = True
+            logger.info(f"Conn {self.uid}: peer repeats I frames after {interval * 1000:.0f} ms, before our T2 "
+                        f"{old * 1000:.0f} ms ran out: T2 of this link now {learned * 1000:.0f} ms (parm_T2_learn)")
 
     # ====== Resequencing (PLAN_PROTOKOLL P3g, PE1CHL; modulo 128 only, P-6)
     def _reseq_store(self):
@@ -1826,6 +1854,9 @@ class AX25Conn:
                 self._parm_T2 = min(self._parm_T2, AXIP_T2_AUTO_MAX)
         else:
             self._parm_T2   = float(self._port_cfg.get('parm_T2', 2888)) / 1000
+        learned = self.__dict__.get('_t2_learned')
+        if learned is not None:
+            self._parm_T2 = min(self._parm_T2, learned)      # PRIO 50 F2: a new calculation keeps what was learned
 
         if self.via_calls:
             hops = (len(self.via_calls) + 1) * 2
