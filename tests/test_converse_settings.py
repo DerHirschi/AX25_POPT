@@ -443,6 +443,8 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
 
     def test_tcp_partner_in_the_editor(self):
         tab = self._tab()
+        asked = []
+        tab._ask_to_radio = lambda name: asked.append(name) or False
         tab._e_name.set('bb1')
         tab._e_mode.set(tab._mode_texts['tcp'])
         tab._e_tcp.set('192.0.2.10:10093')
@@ -452,6 +454,13 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(tab.errors, [])
         self.assertEqual(tab._tree.set('bb1', 'port'), '192.0.2.10:10093')
         self.assertIn(tab._fb_texts['l4'], tab._tree.set('bb1', 'mode'))
+        self.assertEqual(asked, ['bb1'])                       # backbone hint, never silent
+        tab._e_active.set(True)
+        tab.set_from_editor()
+        self.assertEqual(asked, ['bb1'])                       # asked once, not on every change
+        tab._host_enabled.set(True)
+        tab._fill_list()
+        self.assertIn('bb1', tab._master_warn.cget('text'))   # the warning line names it
         self.assertTrue(tab.save_config())
         link = self.cfg.get_converse_cfg()['host_links'][0]
         self.assertEqual((link['mode'], link['addr'], link['tcp_port'], link['fallback'], link['to_radio']),
@@ -463,8 +472,19 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual((tab._e_tcp.get(), tab._e_fallback.get()), ('192.0.2.10:10093', tab._fb_texts['l4']))
         tab._e_to_radio.set(True)
         tab.set_from_editor()
+        tab._fill_list()
+        self.assertNotIn('bb1', tab._master_warn.cget('text'))
         self.assertTrue(tab.save_config())
         self.assertTrue(self.cfg.get_converse_cfg()['host_links'][0]['to_radio'])
+        # a new partner: 'yes' in the question ticks the box
+        tab.clear_editor()
+        tab._ask_to_radio = lambda name: True
+        tab._e_name.set('bb2')
+        tab._e_mode.set(tab._mode_texts['tcp'])
+        tab._e_tcp.set('192.0.2.11')
+        tab.set_from_editor()
+        self.assertTrue(tab._e_to_radio.get())
+        self.assertTrue(tab._link_named('bb2')['to_radio'])
         tab.destroy_win()
 
     def test_partner_list_keeps_its_height_in_the_settings_window(self):

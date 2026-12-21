@@ -198,6 +198,20 @@ def master_off_partners(host_enabled: bool, links) -> int:
     return sum(1 for link in links or [] if link.get('enabled'))
 
 
+def off_air_partners(links) -> list:
+    """ Names of active TCP partners without 'may go on air' (radio boundary): their radio users do
+    not reach ours - the tab says so (KOORDINATION, PRIO 56 S1) """
+    return [link['name'] for link in links or []
+            if link.get('mode') == 'tcp' and link.get('enabled') and not link.get('to_radio')]
+
+
+def asks_to_radio(entry: dict, old) -> bool:
+    """ Ask about 'may go on air' when a TCP partner is set without it, unless it was so already """
+    if entry.get('mode') != 'tcp' or entry.get('to_radio'):
+        return False
+    return not (old and old.get('mode') == 'tcp' and not old.get('to_radio'))
+
+
 _SEVERITY = {'alarm': 0, 'warn': 1, 'info': 2}
 _LOOK = {'alarm': 'down', 'warn': 'wait', 'info': 'up'}
 

@@ -134,6 +134,12 @@ class TcpNet:
     def _do(self, item):
         if item[0] == 'add':
             _op, link, sock = item
+            if link.ended:
+                try:
+                    sock.close()            # disconnected while the add waited
+                except OSError:
+                    pass
+                return
             try:
                 sock.setblocking(False)
                 self._sel.register(sock, selectors.EVENT_READ, link)
@@ -147,6 +153,13 @@ class TcpNet:
             sock = link.sock
             if sock is not None and sock in self._links:
                 self._drop(sock, link, '')
+            else:
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+                link.closed_by_net('')
 
     def _update_events(self):
         for sock, link in list(self._links.items()):
@@ -308,8 +321,9 @@ class TcpHostLink:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
             except OSError:
                 pass
-            self.l3_state_id = 5
+            # queued before anyone sees state 5: a close that follows is always handled after the add
             self._net.add(self, sock)
+            self.l3_state_id = 5
             return
         self._fail(last)
 

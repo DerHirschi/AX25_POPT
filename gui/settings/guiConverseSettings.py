@@ -261,7 +261,11 @@ class ConverseSettings(SettingsTab):
             return
         line = model.condition_line(self._conds)
         if line is None:
-            self._master_warn.configure(text='')
+            off_air = model.off_air_partners(self._links)
+            if off_air:
+                show_state(self._master_warn, 'wait', self._get('cv_off_air_warn').format(', '.join(off_air)))
+            else:
+                self._master_warn.configure(text='')
             return
         look, key, params, more = line
         try:
@@ -388,6 +392,11 @@ class ConverseSettings(SettingsTab):
             self._port_of(self._e_port.get()), self._e_via.get(), self._e_active.get(), self._port_ids,
             host=self._e_host.get(), tcp=self._e_tcp.get(), fallback=self._fallback_of(self._e_fallback.get()),
             to_radio=bool(self._e_to_radio.get()))
+        if not self.errors and model.asks_to_radio(entry, self._link_named(self._edit_name or entry['name'])):
+            # backbone partner without 'may go on air': its radio users would not reach ours (never silent)
+            if self._ask_to_radio(entry['name']):
+                entry['to_radio'] = True
+                self._e_to_radio.set(True)
         if not self.errors:
             self._links, self.errors = model.set_partner(self._links, entry, self._edit_name)
         self.show_errors()
@@ -455,6 +464,13 @@ class ConverseSettings(SettingsTab):
                 logger.error(f"Converse settings: reload failed: {ex}", exc_info=True)
         self._fill_list()
         return True
+
+    def _link_named(self, name):
+        return next((link for link in self._links if link['name'] == name), None)
+
+    def _ask_to_radio(self, name: str) -> bool:
+        return bool(messagebox.askyesno(self._get('cv_ask_to_radio_title'),
+                                        self._get('cv_ask_to_radio').format(name), parent=self))
 
     def _ask_master_on(self, count: int) -> bool:
         """ Active partners, master switch off: ask before saving (never silent) """

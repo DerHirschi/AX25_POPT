@@ -92,7 +92,10 @@ class TestParse(unittest.TestCase):
         """ every row with something left for the sysop names the place in PoPT (routing import hand list) """
         self.assertIn('Host-Links einschalten', self.by_line[5]['where'])
         self.assertEqual(self.by_line[5]['what'], ['md3cnv (MD3CNV, l2)'])
-        self.assertEqual(self.by_line[8]['what'], ['md8cnv (conv.example.net, tcp)'])
+        self.assertIn('darf auf Funk', self.by_line[8]['where'])            # backbone hint (KOORDINATION)
+        self.assertIn('Host-Links einschalten', self.by_line[8]['where'])
+        self.assertIn('Backbone', self.by_line[8]['what'][0])
+        self.assertEqual(self.by_line[8]['what'][1], 'md8cnv (conv.example.net, tcp)')
         self.assertIn('TCP', self.by_line[14]['where'])
         self.assertIn('Typ CONV MD2NOD-10', self.by_line[13]['where'])
         self.assertEqual(self.by_line[4]['where'], '')         # hostname: nothing left

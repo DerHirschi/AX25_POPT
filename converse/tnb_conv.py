@@ -39,6 +39,7 @@ WHERE_TCP = ('Converse-Nutzer über TCP (IPCONV) gibt es in PoPT noch nicht; Hos
              'stehen unter Einstellungen → Converse')
 WHERE_SWITCH = 'Einstellungen → Converse: Host-Links einschalten (nach Prüfung der Partner)'
 WHERE_STATION = 'Einstellungen → Station: neue Station Typ CONV {call}, an die Ports hängen'
+WHERE_TO_RADIO = 'Einstellungen → Converse: Partner {name}, Haken „darf auf Funk“ (Backbone)'
 WHERE_PARTNER = 'Einstellungen → Converse: Partner von Hand anlegen (Port oder NET/ROM wählen)'
 
 
@@ -157,20 +158,24 @@ def _tcp_link(state, rows, num, line, cname, addr, rest):
     if link is None:
         raise ValueError(f'Eintrag ungültig: {cname} {addr}')
     _add_link(state, rows, num, line, link,
-              [f'über TCP {tcp_target_text(*target)}; Zeilen bleiben vom Funk fern, bis der Sysop '
-               f'"darf auf Funk" setzt'])
+              [f'über TCP {tcp_target_text(*target)}; ohne "darf auf Funk" erreichen die Funk-Nutzer des '
+               f'Partners deine Funk-Nutzer nicht'],
+              where=WHERE_TO_RADIO.format(name=cname),
+              what=(f'{cname}: "darf auf Funk" setzen, wenn er ein Backbone-Knoten mit lizenzierten '
+                    f'Funk-Nutzern ist',))
 
 
-def _add_link(state, rows, num, line, link, notes):
+def _add_link(state, rows, num, line, link, notes, where='', what=()):
     links = [e for e in state['converse']['host_links'] if e['name'] != link['name']]
     if len(links) >= MAX_HOST_LINKS:
         raise ValueError(f'mehr als {MAX_HOST_LINKS} Partner')
     links.append(link)
     state['converse']['host_links'] = links
-    where, what = '', ()
+    what = tuple(what)
     if not state['converse']['host_enabled']:
         notes.append('Host-Links bleiben aus, bis der Sysop sie einschaltet')
-        where, what = WHERE_SWITCH, (f"{link['name']} ({link['call'] or link.get('addr', '')}, {link['mode']})",)
+        what += (f"{link['name']} ({link['call'] or link.get('addr', '')}, {link['mode']})",)
+        where = f'{where}; {WHERE_SWITCH}' if where else WHERE_SWITCH
     _row(rows, num, line, TAKEN, 'converse.host_links', '; '.join(notes), where, what)
 
 
