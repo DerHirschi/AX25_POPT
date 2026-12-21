@@ -19,6 +19,23 @@ Neu:
   Digi und NET/ROM folgen. Bedienung: Sicherheitsfenster, Reiter „Calls“ > „Allowlist je Port“ (Ein/Aus,
   andere abweisen oder ignorieren, Digi, NET/ROM, nur für bestimmte eigene Stationen, Einträge) und
   CLI SEC ALLOW. Der Reiter „Lage“ zeigt, an wie vielen Ports die Liste gilt und wie oft sie abwies.
+- Drucker (Stufe 1, für alte Nadel- und Zeilendrucker): neue Seite „Drucker“ in den Einstellungen mit den
+  Reitern Ziel, Format und Mitdrucken. Ab Werk reiner Text mit CR LF und Seitenvorschub, das läuft auf praktisch
+  jedem Drucker.
+  - Ziele: Gerät (Parallel oder USB-Adapter: /dev/lp0, /dev/usb/lp0, unter Windows LPT1 oder \\Rechner\Drucker),
+    serielle Schnittstelle (Baudrate, Datenbits, Parität, Stoppbits, Handshake RTS/CTS, DSR/DTR oder XON/XOFF),
+    Druckdienst lpr/lp (roh) oder Datei.
+  - Format: Spalten und Zeilen je Seite frei (Vorgaben 80/136 und 66/70/72), Ränder links, oben und unten,
+    Zeilenende CR LF, LF oder CR, Seitenvorschub je Seite, am Ende oder nie, wahlweise Kopfzeile mit Titel,
+    Datum und Seite.
+  - Zeichensatz: CP437, CP850, ASCII mit Umlaut-Ersatz (ä → ae) oder deutsch nach ISO 646 (mit ESC/P per ESC R 2).
+  - Steuerung: keine, Epson ESC/P, IBM Proprinter oder eigene Folgen vor und nach dem Druck (z. B. <ESC>@ oder
+    1B 40).
+  - Knopf „Testseite“ (Spaltenlineal, Zeichensatz, Umlaute, Einstellungen) prüft das Ziel, auch vor dem Einschalten.
+  - Empfangene Steuerzeichen (ESC, Klingel, Seitenvorschub …) erreichen den Drucker nie.
+  - Meldungen: Papier leer, offline, keine Berechtigung (Gruppe lp bzw. dialout), Gerät fehlt, Zeit abgelaufen.
+  - Die Einstellungen sind lokal: Ein Export enthält keine Pfade und keine eigenen Steuerfolgen, ein Import
+    schaltet Drucker und Mitdrucken nie ein. Mitdrucken kommt mit einer späteren Version.
 - DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
   Nur zum Ansehen, aktualisiert alle 2 s.
   - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
