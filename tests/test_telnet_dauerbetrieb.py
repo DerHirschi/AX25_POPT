@@ -303,6 +303,22 @@ class TestTakeover(_Stack):
         new.close()
         self.assert_all_gone()
 
+    def test_ping_pong_log_book_throttled_audit_complete(self):
+        audits = []
+        self.port.server.security.audit_takeover = lambda ip, call: audits.append(call)
+        c = self.login_pw()
+        with self.assertLogs('Logbook', level='WARNING') as logs:
+            for _ in range(4):                                  # two clients taking turns
+                new = self.login_pw()
+                self.assertTrue(c.closed(10))
+                c.close()
+                c = new
+        lines = [r.getMessage() for r in logs.records if 'taken over' in r.getMessage()]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(audits, [PW_CALL] * 4)
+        c.close()
+        self.assert_all_gone()
+
     def test_other_ip_stays_already_connected(self):
         old = self.login_pw()
         try:

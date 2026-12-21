@@ -274,6 +274,7 @@ class TelnetServer:
             access_log = get_access_log(CFG_data_path + 'telnet/', cfg.get('log_retention', 180))
         self.access_log = access_log
         self._wait_log = Throttle()      # log book lines of waiting login attempts, per IP
+        self._takeover_log = Throttle()  # log book lines of session takeovers, per call (SECURITY>TELNET-9 NIT-1)
         self.security = security or TelnetSecurity(self.port_id, cfg)
         self.auth = TelnetAuthenticator(port, user_db, call_block_state=self.security.call_block_state,
                                         sysop_rights=sysop_rights or _sysop_rights_check(handler))
@@ -668,8 +669,14 @@ class TelnetServer:
         self._port.submit_client_closed(old)          # the port ends the old station, then the call is free
         session.takeover_until = now + TAKEOVER_WAIT_SEC
         call = session.login.call
-        LOG_BOOK.warning(f'Telnet port {self.port_id}: {call} logged in again from the same address, '
-                         f'old session taken over')
+        # two clients reconnecting by themselves behind one address take turns: one log book line per call and
+        # minute (SECURITY>TELNET-9 NIT-1); the audit keeps every takeover
+        ok, suppressed = self._takeover_log.allow(call)
+        if ok:
+            line = f'Telnet port {self.port_id}: {call} logged in again from the same address, old session taken over'
+            if suppressed:
+                line += f' (+{suppressed} in {round(self._takeover_log.interval)} s)'
+            LOG_BOOK.warning(line)
         self.security.audit_takeover(session.ip, call)
 
     def _takeover_step(self, session, now: float):
