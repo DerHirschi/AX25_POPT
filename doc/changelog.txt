@@ -1,6 +1,18 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
+  Nur zum Ansehen, aktualisiert alle 2 s.
+  - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
+    gehörten Master mit dem Grund, warum PoPT sie nicht übernimmt (zum Beispiel „hat uns nie gepollt oder
+    geantwortet“ oder „nicht in der Master-Liste des Ports“).
+  - Master: Zyklus, gerade gepollter Nutzer, Zykluszeit, Poll-Last, Nutzer mit Zustand, Polls, Versuchen und
+    Verstößen.
+  - Ereignisse von Slave und Master, die neuesten zuerst.
+  - Ein Port ohne DAMA erscheint, wenn die MH-Liste dort einen DAMA-Master kennt („Master gehört, Slave aus“).
+- MH-Liste, Spalte „EAX/DAMA“: Auf eigenen DAMA-Ports steht jetzt DAMA-M● für den Master, dem unser Slave gerade
+  folgt, und DAMA-S für Nutzer unseres eigenen Master-Zyklus (sicher, statt nur „DAMA-S?“). Der Tooltip der
+  Spaltenüberschrift erklärt die Zeichen.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,

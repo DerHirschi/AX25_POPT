@@ -174,6 +174,7 @@ class GuiUtilities:
             'wizard_netrom':         self._open_netrom_wizard,
             'wizard_converse':       self._open_converse_wizard,
             'port_group':            lambda: win('port_group'),                 # PRIO 12 / PG-4
+            'dama_diag':             lambda: win('dama_diag'),                  # PRIO 46
             'right_level_editor':    lambda: win('right_level_editor'),
             'security':              lambda: tm.open_security_win(),            # tab Calls: was 'Block List'
             'keybinds':              lambda: sett('keybinds'),
