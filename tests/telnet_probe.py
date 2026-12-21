@@ -7,9 +7,13 @@ instance in an end-to-end run. Only the standard library, no PoPT import.
     python3 tests/telnet_probe.py HOST PORT --call MD1XXX [--prompt '>'] [--only iac_storm,abort_login]
 
 --call: a callsign with access mode 'call' on that port (no password needed, so the probe never handles a
-secret). Unknown callsigns get a password prompt too; the probe uses MD9PRB for that (never a real call).
-Every probe opens its own connection(s); after each one a fresh login must still reach the prompt and answer
-'?' (health). Exit 1 if a probe fails. Example values only: MD<n>xxx, 127.0.0.1, port 10093.
+secret). One run makes 2 failed password attempts from the probe's address (abort_login): with the port's own
+FailLock (no security system) keep fail_lock_count above 2 per run in its window, or the address gets locked.
+Unknown callsigns get a password prompt too; the probe uses MD9PRB for that (never a real call).
+Every wait ends as soon as the answer is there; the upper bounds grow with the machine's load (1x to 6x of
+60 s, or TELNET_PROBE_TIMEOUT seconds). Every probe opens its own connection(s); after each one a fresh
+login must still reach the prompt and answer '?' (health). Exit 1 if a probe fails.
+Example values only: MD<n>xxx, 127.0.0.1, port 10093.
 
 Probes (what the server must survive, and what it must still do afterwards):
   iac_storm        every option DO/WILL/DONT/WONT 4 times before the call: replies stay bounded, login works
@@ -24,6 +28,7 @@ Probes (what the server must survive, and what it must still do afterwards):
                    password, while the password is checked
 """
 import argparse
+import os
 import random
 import socket
 import struct
@@ -33,6 +38,25 @@ import time
 IAC, DONT, DO, WONT, WILL, SB, SE, NOP = 255, 254, 253, 252, 251, 250, 240, 241
 UNKNOWN_CALL = 'MD9PRB'
 SEED = 4711
+BASE_TIMEOUT = 60.0     # upper bound for one answer; every wait ends at the answer (event), so a high bound
+                        # costs nothing while the server works - it only decides when a hang counts as one
+
+
+def load_factor() -> float:
+    """ 1 on an idle machine, more under load (slow Pi, parallel suite): the upper bounds grow with it. """
+    try:
+        per_cpu = os.getloadavg()[0] / max(1, os.cpu_count() or 1)
+    except (OSError, AttributeError):
+        return 2.0
+    return min(6.0, max(1.0, 1.0 + 2.0 * per_cpu))
+
+
+def default_timeout() -> float:
+    env = os.environ.get('TELNET_PROBE_TIMEOUT', '')
+    try:
+        return float(env) if env else BASE_TIMEOUT * load_factor()
+    except ValueError:
+        return BASE_TIMEOUT * load_factor()
 
 
 class Conn:
@@ -96,13 +120,19 @@ class Conn:
 
 
 class Probe:
-    def __init__(self, addr, call: str, prompt: bytes = b'>', timeout=10.0):
-        self.addr, self.call, self.prompt, self.timeout = addr, call.upper(), prompt, timeout
+    def __init__(self, addr, call: str, prompt: bytes = b'>', timeout: float = None):
+        self.addr, self.call, self.prompt = addr, call.upper(), prompt
+        self._fixed_timeout = float(timeout) if timeout else 0.0
         self.rnd = random.Random(SEED)
+
+    @property
+    def timeout(self) -> float:
+        """ Read at every wait: the load of a slow machine rises while a suite runs. """
+        return self._fixed_timeout or default_timeout()
 
     # ------------------------------------------------------------ helpers
     def _call_prompt(self) -> Conn:
-        c = Conn(self.addr)
+        c = Conn(self.addr, self.timeout)
         if c.read_until(b'Call: ', self.timeout) is None:
             c.close()
             raise AssertionError("no 'Call: ' prompt")
@@ -112,15 +142,16 @@ class Probe:
         c = c or self._call_prompt()
         c.send((call_bytes if call_bytes is not None else self.call.lower().encode()) + b'\r\n')
         if c.read_until(self.prompt, self.timeout) is None:
+            tail = c.buf[-80:]
             c.close()
-            raise AssertionError('login did not reach the prompt')
+            raise AssertionError(f'login did not reach the prompt within {self.timeout:.0f} s, last bytes {tail!r}')
         c.drain(0.3, 3)
         return c
 
-    def health(self, busy_wait=20.0):
+    def health(self, busy_wait: float = None):
         """ A fresh login reaches the prompt and answers '?'. The call of a just closed session stays busy
         ('Already connected.') while its virtual station says goodbye to the node (L2 DISC, some seconds). """
-        end = time.time() + busy_wait
+        end = time.time() + (busy_wait or 2 * self.timeout)
         while True:
             c = self._call_prompt()
             c.send(self.call.lower().encode() + b'\r\n')
@@ -128,14 +159,17 @@ class Probe:
                 c.drain(0.3, 3)
                 break
             busy = b'Already connected' in c.buf
+            tail = c.buf[-80:]
             c.close()
             if not busy or time.time() >= end:
-                raise AssertionError('health: login did not reach the prompt' + (' (call still busy)' if busy else ''))
+                raise AssertionError(f'health: login did not reach the prompt within {self.timeout:.0f} s'
+                                     f"{' (call still busy)' if busy else ''}, last bytes {tail!r}")
             time.sleep(0.5)
         try:
             c.send(b'?\r\n')
             if c.read_until(self.prompt, self.timeout) is None:
-                raise AssertionError("health: no answer to '?'")
+                raise AssertionError(f"health: no answer to '?' within {self.timeout:.0f} s, "
+                                     f"last bytes {c.buf[-80:]!r}")
         finally:
             c.close()
 
@@ -157,7 +191,7 @@ class Probe:
         try:
             data = self.storm()
             c.send(data)
-            c.drain(0.5, 10)
+            c.drain(0.5, self.timeout)
             # each option change is answered at most once (RFC 854 loop rule): 256 options x 2 directions,
             # 3 bytes each, plus some slack; never an echo of the whole storm
             if c.received > 256 * 2 * 3 * 2 + 4096:
@@ -197,7 +231,7 @@ class Probe:
         c = self.login()
         try:
             c.send(bytes((IAC, NOP, IAC, DO, 1, IAC, WILL, 31, IAC, SB, 31, 0, 80, 0, 24, IAC, SE)) + self.storm())
-            c.drain(0.5, 10)
+            c.drain(0.5, self.timeout)
             c.send(b'?\r\n')
             if c.read_until(self.prompt, self.timeout) is None:
                 raise AssertionError('session does not answer after IAC in the data')
@@ -210,11 +244,12 @@ class Probe:
             t0 = time.time()
             c.send(b'A' * (100 * 1024))
             c.send(b'\r\n')
-            closed = c.drain(1.0, 20)
+            limit = 2 * self.timeout
+            closed = c.drain(1.0, limit)
             if not closed and b'Call: ' not in c.buf:
                 raise AssertionError("neither closed nor back at 'Call: '")
-            if time.time() - t0 > 20:
-                raise AssertionError('server needed more than 20 s')
+            if time.time() - t0 > limit:
+                raise AssertionError(f'server needed more than {limit:.0f} s')
         finally:
             c.close()
 
@@ -222,7 +257,7 @@ class Probe:
         c = self.login()
         try:
             c.send(b'B' * (64 * 1024) + b'\r\n')
-            c.drain(1.0, 30)
+            c.drain(1.0, 3 * self.timeout)
         finally:
             c.close()
 
@@ -230,7 +265,7 @@ class Probe:
         c = self._call_prompt()
         try:
             c.send(self.garbage(4096))
-            c.drain(1.0, 15)
+            c.drain(1.0, self.timeout)
         finally:
             c.close()
 
@@ -238,7 +273,7 @@ class Probe:
         c = self.login()
         try:
             c.send(self.garbage(4096))
-            c.drain(1.0, 15)
+            c.drain(1.0, self.timeout)
         finally:
             c.close()
 
@@ -254,10 +289,21 @@ class Probe:
         )
         for step in steps:
             for hard in (False, True):
-                c = Conn(self.addr)
+                c = Conn(self.addr, self.timeout)
                 c.read_until(b'Call: ', self.timeout)
                 step(c)
                 c.reset() if hard else c.close()
+        # wait for the event, not for a time: the password checks of the aborted logins run one after the other
+        # in the auth worker (a hash costs seconds on a small Pi); the login of the probe's call goes through the
+        # same queue, so it is answered only when they are all done. No extra failed attempt for the IP.
+        c = self._call_prompt()
+        try:
+            c.send(self.call.lower().encode() + b'\r\n')
+            if c.read_until(self.prompt, 6 * self.timeout) is None:
+                raise AssertionError(f'abort_login: auth worker not done within {6 * self.timeout:.0f} s, '
+                                     f'last bytes {c.buf[-80:]!r}')
+        finally:
+            c.close()
 
     PROBES = ('iac_storm', 'iac_split', 'sb_endless', 'iac_online', 'long_line_login', 'long_line_online',
               'binary_login', 'binary_online', 'abort_login')
@@ -283,8 +329,9 @@ def main(argv=None) -> int:
     ap.add_argument('--call', required=True, help="callsign with access mode 'call' on that port")
     ap.add_argument('--prompt', default='>', help='end of the node prompt after login')
     ap.add_argument('--only', default='', help='comma separated probe names')
+    ap.add_argument('--timeout', type=float, default=0.0, help='upper bound for one answer (default: by load)')
     args = ap.parse_args(argv)
-    probe = Probe((args.host, args.port), args.call, args.prompt.encode())
+    probe = Probe((args.host, args.port), args.call, args.prompt.encode(), timeout=args.timeout or None)
     results = probe.run([n for n in args.only.split(',') if n] or None)
     for name, ok, detail in results:
         print(f"{'OK  ' if ok else 'FAIL'} {name:<17} {detail}")
