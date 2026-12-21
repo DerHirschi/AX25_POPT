@@ -96,7 +96,7 @@ class SettingsMain(tk.Toplevel):
         style.configure('lefttab.TNotebook', tabposition='wn')
         self._tabControl = ttk.Notebook(main_f, style='lefttab.TNotebook', height=580)
         # self._tabControl.bind('<<NotebookTabChanged>>', self._tab_change)
-        self._tabControl.pack(expand=False, fill='x', padx=10, pady=10)
+        self._tabControl.pack(expand=True, fill='both', padx=10, pady=10)     # R33: pages grow with the window
         # Tab Vars
         self._tab_list = {}
         for strTab_name, frame in self._win_tab.items():
