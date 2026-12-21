@@ -87,6 +87,7 @@ class LocalConverse:
         self._close_reason = {}     # connection -> reason of an engine-side disconnect
         self._host_enabled = False
         self._host_ssid    = 0
+        self._web_hostnet  = False  # web users visible in the host network (PRIO 42, default off)
         self._l4_warned    = set()
         self._logged       = {}     # (topic, key) -> (text, time): repeated log lines throttled
         self._learned      = {}     # partner name -> host name announced, not yet stored
@@ -138,8 +139,12 @@ class LocalConverse:
             return False
         if self._bridge_blocked(call, bridge):
             return False
+        web = str(bridge) == 'web'
+        # web users (PRIO 42): '(web)' in /who on this host; in the host network only if the sysop
+        # allows it (web_hostnet, default off). Read at login: a change applies to the next login
         ok = self._engine.login(handle, str(call), sink, encoding=encoding,
-                                channel=self._bridge_channel(channel), sysop=False)
+                                channel=self._bridge_channel(channel), sysop=False,
+                                tag='web' if web else '', local_only=web and not self._web_hostnet)
         if ok:
             self._bridges[handle] = str(bridge or 'bridge')[:16]
             self._langs[handle] = lang
@@ -263,6 +268,7 @@ class LocalConverse:
         new.update(limits or {})
         self._engine.limits.update(new)
         self._host_enabled = cfg.get('host_enabled') is True
+        self._web_hostnet = cfg.get('web_hostnet') is True
         try:
             self._host_ssid = min(max(int(cfg.get('host_ssid', 0)), 0), 15)
         except (TypeError, ValueError):
@@ -898,6 +904,11 @@ class LocalConverse:
             rows.append({'call': user['call'], 'channel': user['channel'], 'conn': handle,
                          'since': user['since'], 'via': 'local'})
         return rows
+
+    def channel_rows(self, handle=None) -> list:
+        """ Read only, for the web side panel (PRIO 42): channel, topic, flags, users (local and
+        remote). Hidden channels only for their members: handle = the bridge handle of the viewer """
+        return self._engine.channel_rows(handle)
 
     def get_participant_count(self):
         return self._engine.user_count()

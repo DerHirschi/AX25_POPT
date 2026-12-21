@@ -273,6 +273,9 @@ Neu:
   /online (wie /who), /sysinfo (Version, Systemtext des Sysops, Laufzeit; eigener Text in
   data/userdata/help/<sprache>/converse/sysi.txt) und /hostname (zeigt den Hostnamen; der Sysop
   ändert ihn, gespeichert wie in den Einstellungen, nur ohne offene Host-Links).
+- Converse für die Webseite (Vorbereitung, die Seite selbst baut DEV-Web): Web-Nutzer erscheinen in /who
+  und CONV O mit dem Zusatz "(web)". Ab Werk bleiben sie und ihre Texte auf diesem Host und gehen nicht
+  über Host-Links ins Converse-Netz (Einstellung web_hostnet, ab Werk aus).
 - Converse: Gesperrte Stationen (Sperrliste, User-DB) kommen auch über Brücken (Meshtastic, später Web)
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:

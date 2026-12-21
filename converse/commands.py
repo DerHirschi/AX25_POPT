@@ -413,6 +413,9 @@ class ConverseCommands:
                 mark = '!' if p.sysop else ('@' if p.channels.get(number) else '')
                 mark += 'G' if p.away else ''
                 entry = f" {p.display_name()}" + (f"({mark})" if mark else '')
+                tag = getattr(p, 'tag', '')      # local users only: '(web)' (PRIO 42)
+                if tag:
+                    entry += f"({tag})"
                 if n > width - 12:
                     line += "\r       "
                     n = 9
