@@ -24,6 +24,8 @@ from core.shutdown_steps import ShutdownStep
 _HOST_PREFIX_BYTES = _HOST_PREFIX.encode('latin-1')
 _ENGINE_KEYS = ('rate_lines', 'rate_window', 'trace')
 NO_L4_REASON = 'NET/ROM not available'
+DOWN_GRACE   = 300.0    # s an active partner may be down before it is a condition (warning)
+LEARNED_SHOW = 600.0    # s a taken over partner name stays an 'info' condition
 _HOST_LIMIT_KEYS = ('link_rate_lines', 'link_rate_window', 'link_queue', 'remote_users_max', 'dests_max')
 
 
@@ -87,6 +89,8 @@ class LocalConverse:
         self._l4_warned    = set()
         self._logged       = {}     # (topic, key) -> (text, time): repeated log lines throttled
         self._learned      = {}     # partner name -> host name announced, not yet stored
+        self._learned_at   = {}     # partner name -> (host name, time) stored (info condition)
+        self._down_since   = {}     # partner name -> time since an active partner is not up
         self.reload_cfg(limits)
         get_coord = getattr(port_handler, 'get_shutdown_coordinator', None)
         if callable(get_coord):
@@ -576,6 +580,8 @@ class LocalConverse:
                 return False, ''
             ok, _text = self._store(change)
             if ok:
+                with self._plock:
+                    self._learned_at[peer] = (cv_name, self._engine._clock())
                 logger.info(f"Converse: host link {peer}: partner calls itself '{cv_name}', taken over")
 
     def l4_available(self) -> bool:
@@ -754,7 +760,15 @@ class LocalConverse:
                 'links': len(rows),
                 'up': sum(1 for r in rows if r['state'] == 'up'),
                 'locked': sum(1 for r in rows if r['locked']),
+                # since when the longest waiting active partner is not up (None: all up), GUI>CONVERSE-1 C2
+                'since': self._oldest_down(rows),
                 'trace': bool(self._engine.limits.get('trace'))}
+
+    def _oldest_down(self, rows: list):
+        with self._plock:
+            times = [self._down_since[r['name']] for r in rows
+                     if r['name'] in self._down_since and r['enabled'] and r['state'] != 'up']
+        return min(times) if times and self._host_enabled else None
 
     def _summary_state(self, rows: list) -> str:
         """ One word for all host links (settings tab, system schema):
@@ -772,6 +786,65 @@ class LocalConverse:
         if any(r['reason'] or r['locked'] for r in active if r['state'] != 'up'):
             return 'error'
         return 'connecting'         # waiting for the first try / an 'accept' partner not yet in
+
+    def _track_down(self, rows=None):
+        """ Clock: since when each active partner is not up (conditions 'down', host_status 'since') """
+        now = self._engine._clock()
+        rows = self.link_rows() if rows is None else rows
+        down = {r['name'] for r in rows if self._host_enabled and r['enabled'] and r['state'] != 'up'}
+        with self._plock:
+            for name in list(self._down_since):
+                if name not in down:
+                    del self._down_since[name]
+            for name in down:
+                self._down_since.setdefault(name, now)
+
+    def conditions(self) -> list:
+        """ Current host link problems: the data source of the status hub (provider 'converse' of
+        DEV-Statistik, SKIZZE_AUDIT_FENSTER §4; system warning icon, KOORDINATION>CONVERSE-27).
+        From memory only, cheap, any thread. One dict per problem, its key stays the same while the
+        problem lasts: key, title_key (cfg/string_tab_converse), params (format args), severity
+        (info | warn | alarm), entity_id (partner name or ''), since (epoch s), view (jump target). """
+        now = self._engine._clock()
+        rows = self.link_rows()
+        with self._plock:
+            down = dict(self._down_since)
+            learned = {n: v for n, v in self._learned_at.items() if now - v[1] < LEARNED_SHOW}
+            self._learned_at = learned
+
+        def cond(key, title_key, params, severity='warn', entity='', since=None):
+            return {'key': key, 'title_key': title_key, 'params': tuple(params), 'severity': severity,
+                    'entity_id': entity, 'since': now if since is None else since,
+                    'view': ('converse_settings', entity)}
+        out = []
+        active = [r for r in rows if r['enabled']]
+        if not self._host_enabled:
+            if active:
+                out.append(cond('master_off', 'cv_master_off_warn', (len(active),)))
+            return out
+        if active and not self._node_call():
+            out.append(cond('no_call', 'cv_cond_no_call', ()))
+        for r in active:
+            name, reason = r['name'], str(r['reason'] or '')
+            if r['state'] == 'up':
+                continue
+            if reason.startswith('wrong host: '):
+                out.append(cond('wrong_host:' + name, 'cv_cond_wrong_host', (name, reason[12:]),
+                                entity=name, since=r['since']))
+            elif reason.startswith('host in use: '):
+                out.append(cond('host_in_use:' + name, 'cv_cond_host_in_use', (name, reason[13:]),
+                                entity=name, since=r['since']))
+            elif r['no_l4']:
+                out.append(cond('no_l4:' + name, 'cv_cond_no_l4', (name,), entity=name,
+                                since=down.get(name)))
+            elif r['locked']:
+                out.append(cond('locked:' + name, 'cv_cond_locked', (name,), entity=name, since=r['since']))
+            elif name in down and now - down[name] >= DOWN_GRACE:
+                out.append(cond('down:' + name, 'cv_cond_down', (name, reason or '-'), entity=name,
+                                since=down[name]))
+        for name, (host, when) in sorted(learned.items()):
+            out.append(cond('learned:' + name, 'cv_cond_learned', (name, host), 'info', name, when))
+        return out
 
     ##########################################
     def user_rows(self) -> list:
@@ -812,6 +885,7 @@ class LocalConverse:
         try:
             self._store_learned()
             self._links_tick()
+            self._track_down()
         except Exception as ex:
             logger.error(f"Converse: host link clock failed: {ex}", exc_info=True)
 
