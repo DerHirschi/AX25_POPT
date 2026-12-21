@@ -613,6 +613,12 @@ Neu:
   Felder mit eigenem Menü (Hauptfenster, BBS, Einstellungen) behalten es; diese Menüs sperren die Menüleiste
   nicht mehr und stören keine anderen Mausklicks im Fenster.
 Fixes:
+- Kanäle: Zwei Verbindungen, die gleichzeitig auf verschiedenen Ports zustande kamen, konnten denselben Kanal
+  bekommen. Die Verbindungsliste schob dann eine davon zufällig auf einen anderen Kanal, ohne dass die Kanaltasten
+  davon erfuhren; das konnte sogar in die Service-Kanäle ab 11 gehen. Außerdem konnte eine schon eingetragene
+  Verbindung beim erneuten Eintragen einen neuen Kanal bekommen. Die Kanalvergabe ist jetzt gegen gleichzeitige
+  Aufrufe gesichert; eine Doppelbelegung wird nur noch im Fehlerfall aufgelöst, im passenden Bereich, mit
+  Eintrag im Log und Aktualisierung der Kanaltasten.
 - PRP-Admin (Sicherheit): Die Adresse einer Pipe (TCP-Ziel/-Bind-Adresse oder serielles Gerät) und der Text,
   den die Pipe beim Start sendet, ließen sich aus der Ferne ändern; die Sperre prüfte einen ungenutzten Schlüssel.
   Ebenso offen waren die Einstellungen von TNC2-EMU-Ports (TCP-Adresse, pty, serielles Gerät, Funkport), die
