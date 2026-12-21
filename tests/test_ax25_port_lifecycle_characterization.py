@@ -64,7 +64,8 @@ class TestPortTasker(unittest.TestCase):
     def _port(self, loop):
         calls = []
         port = SimpleNamespace(port_id=0, ende=False, device='dev', _port_loop=loop,
-                               close=lambda: calls.append('close'))
+                               close=lambda: calls.append('close'),
+                               _want_reconnect=lambda: False)     # X3b: no device restart here
         return port, calls
 
     def test_normal_end(self):
@@ -87,10 +88,13 @@ class TestPortTasker(unittest.TestCase):
         def rx():
             state['rx'] += 1
             raise AX25DeviceERROR('gone')
+        lost = []
         port = SimpleNamespace(port_id=0, _loop_is_running=True, _loop_watchdog=0, _rx=rx,
-                               _process_rx_buf=None, _task_Port=None, _tx_handler=None, _TXD=0)
+                               _process_rx_buf=None, _task_Port=None, _tx_handler=None, _TXD=0,
+                               _note_device_lost=lambda ex, where: lost.append(where))
         AX25Port._port_loop(port)
         self.assertEqual(state['rx'], 1)
+        self.assertEqual(lost, ['RX'])          # X3b: the tasker decides on a restart
 
 
 class TestDiscoAllConns(unittest.TestCase):
@@ -135,25 +139,29 @@ class TestKissSerialClose(unittest.TestCase):
         self.assertFalse(port.device_is_running)
         self.assertFalse(port._loop_is_running)
 
-    def test_ri5_close_not_idempotent(self):
-        """ RI5: a second close repeats the device commands (device is not reset to None) """
+    def test_ri5_close_is_idempotent(self):
+        """ RI5 fixed (X3b): a second close does nothing (device is None after the first) """
         dev = FakeSerial()
         port = _kiss_serial(dev)
         KISSSerial.close_device(port)
         KISSSerial.close_device(port)
-        self.assertEqual(dev.written, [b'\xc0\xff\xc0'] * 2)
-        self.assertEqual(dev.closed, 2)
+        self.assertEqual(dev.written, [b'\xc0\xff\xc0'])
+        self.assertEqual(dev.closed, 1)
+        self.assertIsNone(port.device)
 
-    def test_ri4_reinit_does_not_reopen(self):
-        """ RI4: _reinit() -> _close_dev() clears _loop_is_running, init() then does nothing:
-        the serial port stays closed for good """
+    def test_ri4_reopen_opens_again(self):
+        """ RI4 fixed (X3b): _device_reopen() closes the old handle without the KISS end command (dead line),
+        keeps the loop flag and opens the device again """
         dev = FakeSerial()
         port = _kiss_serial(dev)
         with mock.patch.object(ax25Port_KISS.serial, 'Serial', side_effect=FakeSerial) as opener:
-            KISSSerial._reinit(port)
-        opener.assert_not_called()
-        self.assertIs(port.device, dev)
-        self.assertFalse(port.device_is_running)
+            KISSSerial._device_reopen(port)
+        opener.assert_called_once()
+        self.assertEqual(dev.written, [])
+        self.assertEqual(dev.closed, 1)
+        self.assertIsNot(port.device, dev)
+        self.assertTrue(port.device_is_running)
+        self.assertTrue(port._loop_is_running)
 
     def test_init_opens_when_running(self):
         port = _kiss_serial(None)

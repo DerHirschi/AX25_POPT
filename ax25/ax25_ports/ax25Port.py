@@ -4,7 +4,8 @@ import threading
 import time
 from collections import deque
 
-from ax25.ax25_ports.ax25Port_Classes import RxBuf
+from ax25.ax25_ports.ax25Port_Classes import (RxBuf, DEVICE_RUNNING, DEVICE_RECONNECTING, DEVICE_FAILED,
+                                             DEVICE_CLOSED)
 from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
 from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 
@@ -32,6 +33,8 @@ LOOP_ERROR_WINDOW_S = 10.0   # ... once the row also lasts this long (R24a: 100 
 DIGI_BLOCK_LOG_S = 60.0      # log book line for a blocked UI caller at most once per port, call and minute
 DIGI_TXD_FACTOR = 4          # digi wait after RX = parm_TXD x factor (port key parm_digi_TXD_factor, D4)
 DIGI_MAX_VIAS = 8            # AX.25: at most 8 repeaters in the address field (digi_cfg 'max_vias', D3)
+RECONNECT_BACKOFF_S = (1, 2, 5, 10, 30)   # X3b: wait before restart attempt 1, 2, ... (capped: parm_dev_backoff_max)
+RECONNECT_TICK_S    = 0.5                 # X3b: in the backoff, D6 jobs and the watchdog at least this often
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
 GROUP_MON_SLACK    = 500    # trimmed in steps (no copy of the whole list per frame, B10)
 
@@ -58,6 +61,8 @@ def digi_txd_ms(port_cfg: dict) -> float:
 
 
 class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
+    supports_reconnect = False      # X3b: the driver can reopen its device after a loss (_device_reopen)
+
     def __init__(self, port_id: int, popt_handler):
         self._logTag = f"Port {port_id}: "
         #self.port_w_dog = time.time()   # Debuging
@@ -67,6 +72,15 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self.ende                       = False
         self.device                     = None
         self.device_is_running          = False
+        # X3b: device loss and restart (device_state, device_status())
+        self._device_state              = ''        # '' = from device_is_running; DEVICE_RECONNECTING/_FAILED
+        self._device_lost               = False
+        self._device_down_t             = 0.0
+        self._close_req                 = threading.Event()
+        self._reconnect_asap            = False     # reconnect_now(): next attempt without waiting
+        self.device_error               = ''
+        self.device_retries             = 0
+        self.device_next_try            = 0.0       # time.monotonic() of the next attempt, 0: none
         ############
         self._tnc_emu_connection        = None
         self._tnc_emu_client_address    = None
@@ -182,6 +196,15 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         pass
 
     def close(self):
+        close_req = getattr(self, '_close_req', None)
+        if close_req is not None:
+            close_req.set()
+        if (getattr(self, '_device_state', '') == DEVICE_RECONNECTING
+                and getattr(self, '_loop_thread', None) is not threading.current_thread()):
+            # X3b: in the backoff only flag and event; the port thread ends the wait at once and closes
+            # the port itself (finally in port_tasker), never close_device() beside a running reopen
+            self._loop_is_running = False
+            return
         # first: the other members must see this port as not running (review R17 S-A)
         self._loop_is_running = False
         # a closing member leaves its port group; the others stay one group (review R16 M1)
@@ -217,6 +240,12 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self.tx_out(frame, self.tnc_channel)
 
     def tx_out(self, frame, tnc_channel=0):
+        if self.device_state == DEVICE_RECONNECTING:
+            # X3b: no device (also a multi channel slave in its master's backoff, the property mirrors
+            # the master): the frame is lost like on air, L2 repeats it after the restart
+            log_throttled(logger, logging.DEBUG, ('dev_reconnect_tx', self.port_id),
+                          f"Port {self.port_id}: device restarting, TX frame dropped")
+            return
         setattr(frame, 'rx_time', datetime.datetime.now())
         # frame.rx_time = datetime.datetime.now()
         self._update_monitor(ax25frame=frame, tx=True)
@@ -232,6 +261,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         try:
             self._tx_device(frame, tnc_channel)
         except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
+            if self._reconnect_enabled():
+                # X3b: the port thread restarts the device (_port_loop sees _device_lost)
+                self._note_device_lost(ex, 'TX')
+                return
             logger.error(f"Port {self.port_id}: TX device error, closing port: {ex}")
             self.close()
 
@@ -1144,7 +1177,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         return lock
 
     def _group_port_running(self) -> bool:
-        return bool(getattr(self, '_loop_is_running', True)) and not getattr(self, 'ende', False)
+        # X3b: a member restarting its device is no group route (frames would go into a dead device)
+        return (bool(getattr(self, '_loop_is_running', True)) and not getattr(self, 'ende', False)
+                and self.device_state != DEVICE_RECONNECTING)     # property: a slave mirrors its master
 
     @staticmethod
     def _group_heard_call(frame) -> str:
@@ -1352,14 +1387,46 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if changed:
             self._group_report_up()
 
-    def _group_report_up(self):
-        """ Tell the port group whether our device runs. Never raises (called from every driver). """
+    @property
+    def device_state(self) -> str:
+        """ X3b: DEVICE_RUNNING / _RECONNECTING / _FAILED / _CLOSED. A multi channel slave mirrors its master """
+        master = self._multi_ch_master()
+        if master is not None:
+            return master.device_state
+        state = getattr(self, '_device_state', '')
+        if state:
+            return state
+        if self.device_is_running and getattr(self, '_loop_is_running', False) and not getattr(self, 'ende', False):
+            return DEVICE_RUNNING
+        return DEVICE_CLOSED
+
+    def device_up(self) -> bool:
+        return self.device_state == DEVICE_RUNNING
+
+    def device_status(self) -> dict:
+        """ X3b: for the port overview / GUI (G6): state, last error, attempts, next attempt (monotonic, 0) """
+        master = self._multi_ch_master()
+        if master is not None:
+            return master.device_status()
+        return dict(state=self.device_state, error=getattr(self, 'device_error', ''),
+                    retries=getattr(self, 'device_retries', 0), next_try=getattr(self, 'device_next_try', 0.0))
+
+    def _multi_ch_master(self):
+        mc = getattr(self, 'multi_ch_tnc', None)
+        if mc is None or not getattr(mc, 'is_multi_ch_slave', False):
+            return None
+        master = getattr(mc, 'multi_ch_master_port', None)
+        return master if master is not None and master is not self else None
+
+    def _group_report_up(self, up=None):
+        """ Tell the port group whether our device runs (up None: device_is_running). Never raises
+            (called from every driver). """
         group = getattr(self, 'port_group', None)
         hook = getattr(group, 'set_member_up', None)
         if not callable(hook):
             return
         try:
-            hook(self.port_id, self.device_is_running)
+            hook(self.port_id, self.device_is_running if up is None else bool(up))
         except Exception as ex:
             logger.debug(f"Port {getattr(self, 'port_id', '?')}: port group set_member_up: {ex!r}")
 
@@ -1917,11 +1984,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def port_tasker(self):
         """ Main Loop """
         try:
-            self._port_loop()
+            while True:
+                self._port_loop()
+                # X3b: device lost and a restart wanted: backoff, reopen, loop again
+                if not self._want_reconnect() or not self._reconnect():
+                    break
         except Exception as ex:
             logger.error(f"Port {self.port_id}: port loop failed: {ex!r}", exc_info=True)
         finally:
             # always: the port is closed and reports its end, never a silent death (D1)
+            lost = getattr(self, '_device_lost', False) and not self._close_requested()
+            self._device_state = DEVICE_FAILED if lost else ''
             logger.info(f"Port {self.port_id}: Loop End")
             try:
                 self.close()
@@ -1937,6 +2010,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         first_error = 0.0
         while self._loop_is_running:
             self._loop_watchdog = time.time()
+            if getattr(self, '_device_lost', False):
+                # X3b: TX (tx_out, also from another thread) lost the device
+                break
             active = False
             failed = False
             try:
@@ -1949,6 +2025,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 # being closed (loop flag already off) the device error is expected -> DEBUG
                 if self._loop_is_running:
                     logger.error(f"Port {self.port_id}: port loop stopped: {ex}")
+                    self._note_device_lost(ex, 'RX')
                 else:
                     logger.debug(f"Port {self.port_id}: port loop ended while closing: {ex}")
                 break
@@ -1976,6 +2053,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
                     if self._loop_is_running:
                         logger.error(f"Port {self.port_id}: port loop stopped (TX): {ex}")
+                        self._note_device_lost(ex, 'TX')
                     break
                 except Exception as ex:
                     # before: the port thread ended without close() (review R16 S2)
@@ -1988,6 +2066,117 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             self._disco_drain()
         if getattr(self, '_conn_tasks', None):
             self._conn_task_drain()
+
+    ##########################################################
+    # X3b: device restart (port thread only)
+    def _close_requested(self) -> bool:
+        req = getattr(self, '_close_req', None)
+        return bool(req is not None and req.is_set()) or not getattr(self, '_loop_is_running', False)
+
+    def _note_device_lost(self, ex, where: str):
+        """ device error in RX or TX: the port loop ends; a restart follows when wanted (not after
+            LOOP_ERROR_MAX unexpected errors: that is no device loss) """
+        detail = getattr(ex, 'error', None) if isinstance(ex, AX25DeviceERROR) else None
+        detail = detail if detail is not None else (str(ex) or repr(ex))
+        self.device_error = f"{where}: {detail}"
+        self._device_lost = True
+
+    def _reconnect_enabled(self) -> bool:
+        if not self.supports_reconnect or not self._port_cfg.get('parm_dev_reconnect', True):
+            return False
+        mc = getattr(self, 'multi_ch_tnc', None)
+        return not getattr(mc, 'is_multi_ch_slave', False)     # slaves: the master restarts the device
+
+    def _want_reconnect(self) -> bool:
+        return getattr(self, '_device_lost', False) and not self._close_requested() and self._reconnect_enabled()
+
+    def reconnect_now(self) -> bool:
+        """ X3b/D2: skip the rest of the backoff, the next attempt comes within RECONNECT_TICK_S (e.g. the
+            managed Dire Wolf runs again, core/ext_process/port_relink). Thread safe, does not block.
+            False: no device restart for this port (driver, parm_dev_reconnect off, slave) or it is closing """
+        if not self._reconnect_enabled() or self._close_requested():
+            return False
+        self._reconnect_asap = True
+        return True
+
+    def _backoff_max(self) -> float:
+        try:
+            return min(3600.0, max(1.0, float(self._port_cfg.get('parm_dev_backoff_max', RECONNECT_BACKOFF_S[-1]))))
+        except (TypeError, ValueError):
+            return float(RECONNECT_BACKOFF_S[-1])
+
+    def _reconnect(self) -> bool:
+        """ Backoff 1-2-5-10-30 s (cap parm_dev_backoff_max), unlimited attempts. True: device open again.
+            False: close requested (the caller ends the loop, finally closes) """
+        self._device_state = DEVICE_RECONNECTING
+        self._device_down_t = time.monotonic()
+        self.device_retries = 0
+        self._reconnect_asap = False        # a reconnect_now() from before the loss does not count
+        self._group_report_up(False)        # port group snapshot: 'down' at once (not at the first reopen)
+        cap = self._backoff_max()
+        logger.warning(f"Port {self.port_id}: device lost ({self.device_error}), restart with backoff up to "
+                       f"{cap:g} s; links stay")
+        try:
+            while True:
+                wait = min(cap, RECONNECT_BACKOFF_S[min(self.device_retries, len(RECONNECT_BACKOFF_S) - 1)])
+                self.device_next_try = time.monotonic() + wait
+                if not self._backoff_wait(self.device_next_try):
+                    return False
+                self.device_retries += 1
+                try:
+                    self._device_reopen()
+                    if not self.device_is_running:
+                        raise AX25DeviceERROR('device not running after reopen', self)
+                except Exception as ex:
+                    self.device_error = str(ex) or repr(ex)
+                    log_throttled(logger, logging.WARNING, ('dev_reconnect', self.port_id),
+                                  f"Port {self.port_id}: device restart attempt {self.device_retries} failed: "
+                                  f"{self.device_error}")
+                    continue
+                if self._close_requested():
+                    return False
+                logger.info(f"Port {self.port_id}: device back after {time.monotonic() - self._device_down_t:.1f} s, "
+                            f"{self.device_retries} attempt(s)")
+                self._device_lost = False
+                self.device_error = ''
+                self.device_next_try = 0.0
+                self._device_state = ''
+                self.multi_ch_tnc.master_reopened()     # slaves: new handle, their KISS parameters again
+                self._group_report_up()
+                return True
+        finally:
+            if self._device_state == DEVICE_RECONNECTING:
+                self._device_state = ''
+
+    def _backoff_wait(self, until: float) -> bool:
+        """ Wait until `until`; close() ends it at once (event). D6 jobs and the watchdog go on (also those
+            of multi channel slaves). False: close requested """
+        while True:
+            if self._close_requested():
+                return False
+            now = time.monotonic()
+            if now >= until or getattr(self, '_reconnect_asap', False):
+                self._reconnect_asap = False
+                return True
+            self._backoff_tick()
+            self._close_req.wait(min(RECONNECT_TICK_S, until - now))
+
+    def _backoff_tick(self):
+        for port in [self] + list(self.multi_ch_tnc.slave_ports()):
+            port._loop_watchdog = time.time()
+            try:
+                if getattr(port, '_disco_requests', None):
+                    port._disco_drain()
+                if getattr(port, '_conn_tasks', None):
+                    port._conn_task_drain()
+            except Exception as ex:
+                # logged (throttled, counted like a loop error); the backoff goes on
+                self._loop_error('backoff', ex)
+
+    def _device_reopen(self):
+        """ Driver hook (supports_reconnect): close the old handle, open the device again (init()).
+            Raises on failure; called in the port thread only """
+        raise AX25DeviceERROR('no device restart for this port type', self)
 
     def _loop_error(self, where: str, ex: Exception) -> bool:
         """ Unexpected error in the port loop: count, log (throttled per port and place), go on """

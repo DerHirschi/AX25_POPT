@@ -672,6 +672,16 @@ Fixes:
 - Sound: Wird PoPT nicht aus seinem Programmordner gestartet, findet es seine Klänge jetzt trotzdem (erst
   data/sound im Arbeitsordner, dann im Programmordner). Fehlt eine Klangdatei, steht die Warnung höchstens
   einmal je Minute und Datei im Log statt bei jedem Klang (z. B. RX-Beep bei jedem Empfang).
+- Ports KISS-TCP, KISS seriell, AGWPE und AX25-Kernel: Fällt das Gerät aus (TNC/Soundmodem beendet die
+  TCP-Verbindung, USB-Adapter gezogen, Schnittstelle weg), öffnet PoPT es selbst wieder. Wartezeit zwischen den
+  Versuchen 1, 2, 5, 10, dann 30 s (parm_dev_backoff_max), ohne Begrenzung der Versuche. Abschalten:
+  parm_dev_reconnect. Die Verbindungen bleiben stehen; ihre Timer laufen in der Ausfallzeit weiter, nach dem
+  Wiederanlauf können T1/N2 daher sofort zuschlagen. Bei Multi-Port-TNCs öffnet der Master neu, die
+  Slave-Kanäle bekommen ihre Parameter wieder. Bisher blieb ein KISS-TCP- oder AGWPE-Port nach dem Ende der
+  Verbindung stumm „laufend“, ein serieller Port ignorierte den Ausfall; beim Senden wurde ein neuer Socket
+  geöffnet, ohne den alten zu schließen.
+  Achtung, geändert: Mit parm_dev_reconnect aus schließt ein Sende- oder Lesefehler den Port sofort. Bisher
+  versuchte der Treiber beim Senden erst eine Neuinitialisierung (bei TCP mit offenem Alt-Socket).
 - KISS-Ports: Ein TNC-Parameter (TXD, Persistenz, Slot, Tail, Duplex) außerhalb von 0–255 verhinderte den
   Portstart; jetzt wird er auf den gültigen Bereich begrenzt und eine Warnung geschrieben. Die Werte 192 und 219
   gingen unmaskiert zum TNC und kamen dort nicht an; sie werden jetzt nach KISS-Regel maskiert.

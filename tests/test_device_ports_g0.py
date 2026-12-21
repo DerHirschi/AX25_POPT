@@ -134,43 +134,47 @@ class TestHarnessKernel(unittest.TestCase):
 
 
 # ================================================================== today (characterization)
-class TestTodayPeerClose(unittest.TestCase):
-    """ M2: the TNC/soundmodem closes the TCP link. TODAY: recv() gives b'', _rx() returns None, no error,
-        the port stays 'running' and receives nothing. G1 changes this (state reconnecting, restart). """
+class TestPeerCloseG1(unittest.TestCase):
+    """ M2 fixed (G1): the TNC/soundmodem closes the TCP link -> _rx() raises AX25DeviceERROR (before: None
+        for ever, port silent); the port thread restarts the device (test_device_reconnect_g1) """
 
-    def check_silent(self, port, fake):
+    def check_eof(self, port, fake):
+        from ax25.ax25Error import AX25DeviceERROR
         self.assertTrue(fake.wait_client())
         fake.close_client()
         self.assertTrue(wait_for(lambda: fake.conn is None))
-        for _ in range(2000):
-            self.assertIsNone(port._rx())
-        self.assertTrue(port.device_is_running)
+        with self.assertRaises(AX25DeviceERROR) as ctx:
+            for _ in range(2000):
+                port._rx()
+        self.assertIn('closed by the', str(ctx.exception))
 
     def test_kiss_tcp(self):
         tnc = FakeKissTnc(0)
         self.addCleanup(tnc.close)
         port = make_port(KissTCP, port_cfg(7, 'KISSTCP', tnc.address))
         self.addCleanup(port.close_device)
-        self.check_silent(port, tnc)
-        # TODAY: only sending brings the link back (init() again; the old socket is not closed)
+        self.check_eof(port, tnc)
+        # sending into the closed link: device error, no inline init() any more (it leaked the old socket)
+        from ax25.ax25Error import AX25DeviceERROR
+        with self.assertRaises(AX25DeviceERROR):
+            for _ in range(50):
+                port._tx_device(tx_frame(FRAME))
+        self.assertEqual(tnc.accepted, 1)
         old = port.device
-        port._tx_device(tx_frame(FRAME))
-        port._tx_device(tx_frame(FRAME))
+        port._device_reopen()
         self.assertTrue(tnc.wait_client(count=2))
-        self.assertIsNot(port.device, old)
-        self.assertNotEqual(old.fileno(), -1)                # leak: the old socket is still open
-        old.close()
+        self.assertEqual(old.fileno(), -1)                  # the old socket is closed
 
     def test_agwpe(self):
         agw = FakeAgwpe(0)
         self.addCleanup(agw.close)
         port = make_port(AGWPE_TCP, port_cfg(7, 'AGWPE-TCP', agw.address))
         self.addCleanup(port.close_device)
-        self.check_silent(port, agw)
+        self.check_eof(port, agw)
 
 
-class TestTodaySerial(unittest.TestCase):
-    """ M3/M4: serial errors. """
+class TestSerialG1(unittest.TestCase):
+    """ M3/M4 fixed (G1): serial errors are device errors, the device can be opened again """
 
     def make(self, device):
         port = object.__new__(KISSSerial)
@@ -185,28 +189,31 @@ class TestTodaySerial(unittest.TestCase):
         port._loop_is_running = True
         return port
 
-    def test_serial_exception_is_taken_as_no_data(self):
-        """ M3 TODAY: SerialException on read (pulled USB adapter) -> None, port stays running. G1 changes it """
+    def test_serial_exception_is_device_error(self):
+        """ M3: SerialException on read (pulled USB adapter) -> AX25DeviceERROR (before: None, port silent) """
+        from ax25.ax25Error import AX25DeviceERROR
         dev = mock.Mock(in_waiting=0)
         dev.read.side_effect = kiss_mod.serial.SerialException(
             'device reports readiness to read but returned no data')
         port = self.make(dev)
-        for _ in range(3):
-            self.assertIsNone(port._rx())
-        self.assertTrue(port.device_is_running)
-        self.assertTrue(port._loop_is_running)
+        with self.assertRaises(AX25DeviceERROR):
+            port._rx()
+        self.assertTrue(port._loop_is_running)              # the port thread decides (restart / close)
 
-    def test_reinit_opens_nothing(self):
-        """ M4 TODAY: _reinit() ends the loop flag first, so init() does not open the device again. G1 changes it """
+    def test_reopen_opens_the_device(self):
+        """ M4: before, _reinit() ended the loop flag first and init() opened nothing """
         port = self.make(mock.Mock())
-        with mock.patch.object(kiss_mod.serial, 'Serial') as serial_cls:
-            port._reinit()
-        serial_cls.assert_not_called()
-        self.assertFalse(port._loop_is_running)
+        with mock.patch.object(kiss_mod.serial, 'Serial') as serial_cls, mock.patch.object(kiss_mod.time, 'sleep'):
+            serial_cls.return_value.readall.return_value = b''
+            port._device_reopen()
+        serial_cls.assert_called_once()
+        self.assertTrue(port._loop_is_running)
+        self.assertTrue(port.device_is_running)
 
     @unittest.skipUnless(HAS_PTY, 'PTY needed (Linux/macOS)')
     def test_pty_hangup(self):
-        """ M3 TODAY with a real PTY: the other side goes away -> no exception out of _rx() """
+        """ M3 with a real PTY: the other side goes away -> AX25DeviceERROR out of _rx() """
+        from ax25.ax25Error import AX25DeviceERROR
         pty = PtySerial()
         self.addCleanup(pty.close)
         with mock.patch.object(kiss_mod.time, 'sleep'):
@@ -214,9 +221,9 @@ class TestTodaySerial(unittest.TestCase):
         self.addCleanup(port.close_device)
         self.assertTrue(port.device_is_running)
         pty.unplug()
-        for _ in range(3):
-            port._rx()
-        self.assertTrue(port.device_is_running)
+        with self.assertRaises(AX25DeviceERROR):
+            for _ in range(10):
+                port._rx()
 
 
 class TestKissParametersG3(unittest.TestCase):

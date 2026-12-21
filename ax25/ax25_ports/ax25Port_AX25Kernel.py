@@ -4,17 +4,18 @@ from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail
 from ax25.ax25_l2.ax25Kiss import Kiss
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
+from .device_reopen import DeviceReopenMixin
 from cfg.logger_config import logger
 
 
-class AX25KernelDEV(AX25Port):
+class AX25KernelDEV(DeviceReopenMixin, AX25Port):
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
         try:
             self.init()
         except AX25DeviceFAIL:
-            # raise AX25DeviceFAIL(self)  # TODO in PortINIT
+            self._start_failed()
             log_device_fail(self)
 
     def init(self):
@@ -25,10 +26,8 @@ class AX25KernelDEV(AX25Port):
             ETH_P_ALL = 3
             try:
                 self.device = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))
-            except PermissionError as e:
-                logger.error(f'Port {self.port_id}:Error. Cant connect to KISS TCP Device {self._port_param}')
-                logger.error('{}'.format(e))
-                self._loop_is_running = False
+            except (PermissionError, OSError) as e:
+                self._init_failed(f'Port {self.port_id}: AX25 kernel socket for {self._port_param} failed: {e}')
                 self.device = None
                 raise AX25DeviceFAIL
             try:
@@ -37,9 +36,8 @@ class AX25KernelDEV(AX25Port):
                 self.device_is_running = True
 
             except (OSError, ConnectionRefusedError, ConnectionError) as e:
-                logger.error(f'Port {self.port_id}:Error. Cant connect to KISS TCP Device {self._port_param}')
-                logger.error('{}'.format(e))
-                self.close_device()
+                self._init_failed(f'Port {self.port_id}: AX25 kernel interface {self._port_param} failed: {e}')
+                self._close_handle(final=False)
                 raise AX25DeviceFAIL
 
             else:
@@ -48,39 +46,16 @@ class AX25KernelDEV(AX25Port):
                 return
 
 
-    def __del__(self):
-        # self.device.shutdown(socket.SHUT_RDWR)
-        self.close_device()
-
-    def close_device(self):
-        self._loop_is_running = False
-        if self.device is None:
-            self.device_is_running = False
+    def _close_handle(self, final=True):
+        """ X3b: the socket only (never the loop flag); any number of calls """
+        device, self.device = self.device, None
+        self.device_is_running = False
+        if device is None:
             return
         try:
-            # Deactivate KISS Mode on TNC
-            """
-            if self.kiss.is_enabled:
-                self.device.sendall(self.kiss.device_kiss_end())
-            """
-            # self.device.shutdown(socket.SHUT_RDWR)
-            self.device.close()
-        except (OSError, ConnectionRefusedError, ConnectionError, AttributeError) as e:
-            logger.error(f"Port {self.port_id}: Error while closing Port !")
-            logger.error(f"Port {self.port_id}: {e}")
-            self.device_is_running = False
-            if self.device is not None:
-                try:
-                    self.device.close()
-                except (OSError, ConnectionRefusedError, ConnectionError, AttributeError) as e:
-                    logger.error(f"Port {self.port_id}: Error while closing Port !")
-                    logger.error(f"Port {self.port_id}: {e}")
-                    return
-        finally:
-            self.device_is_running = False
-            if self.device is not None:
-                self.device.close()
-            # print("KISS TCP FINALLY")
+            device.close()
+        except (OSError, AttributeError) as e:
+            logger.error(f"Port {self.port_id}: closing the kernel socket failed: {e}")
 
     def set_kiss_parm(self):
         if self.tnc_protocol.protocol_name != 'KISS':
@@ -97,8 +72,11 @@ class AX25KernelDEV(AX25Port):
 
     def _rx(self):
         #self.port_w_dog = time.time()
+        device = self.device
+        if device is None:
+            raise AX25DeviceERROR('no kernel socket', self)
         try:
-            recv_buff = self.device.recv(999)
+            recv_buff = device.recv(999)
         except socket.timeout:
             return None
         except OSError as e:
@@ -118,13 +96,11 @@ class AX25KernelDEV(AX25Port):
             return None
 
     def _tx_device(self, frame, tnc_channel=0):
+        device = self.device
+        if device is None:
+            raise AX25DeviceERROR('no kernel socket', self)
         try:
-            self.device.sendall(self.tnc_protocol.kiss_ax25kernel(frame.data_bytes))
-        except (OSError, ConnectionRefusedError, ConnectionError, socket.timeout) as e:
-            logger.error(f'Port {self.port_id}: Error. Cant send Packet to KISS TCP Device. Try Reinit Device {self._port_param}')
-            logger.error('{}'.format(e))
-            try:
-                self.init()
-            except AX25DeviceFAIL:
-                logger.error(f'Port {self.port_id}: Error. Reinit Failed !! {self._port_param}')
-                raise AX25DeviceFAIL
+            device.sendall(self.tnc_protocol.kiss_ax25kernel(frame.data_bytes))
+        except (OSError, socket.timeout) as e:
+            # X3b: no inline init() any more; the port thread restarts the device
+            raise AX25DeviceERROR(e, self)
