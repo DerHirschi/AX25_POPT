@@ -254,7 +254,7 @@ members of all channels with `ch_rx_feed=True` (`mcast_tx`). The option is off b
 - **Remote SET of `mcast_cfg`:** the whole SET runs under the state lock of the server (`ax25Multicast.cfg_lock()`,
   an RLock, taken through `cfg_apply.section_lock`): from the "local only" check over read, change and store to the
   reinit. Before, a participant that registered, changed channel or set SETAXIP in between was lost.
-  - Lock order: MCast lock before the POPT_CFG lock, as when saving at shutdown.
+  - Lock order: the MCast lock outside, the POPT_CFG lock inside when saving; never the other way round.
   - Without a server there is no lock; the remote admin is never blocked.
   - RX of the MCast port waits while the lock is held.
 - **Stop:** `mcast_save_cfgs()` writes the runtime state back: new members, channel changes and addresses. Learned
@@ -352,9 +352,10 @@ literal IP address.
 - **Security events** (service `mcast`): `mcast_new_member`, `ip_change`, `mcast_notice_limit`. The rule for new
   members is off by default. In the system schema the service `mcast` shows the port as -1.
 - **Clear text:** everything is unencrypted (AXIP). When forwarded to radio, the amateur radio rules apply.
-- **Remote admin (PRP):** in the schema only `mcast_new_user_reg` and `mcast_welcome_text` are `remote=True`;
-  everything else stays local. This takes effect only once `mcast_cfg` is in `REMOTE_ALLOWLIST_AREAS`; at
-  `c3a000d9` it is not. A remote SET takes the runtime state of the server as its base (`cfg_apply.live_section`)
+- **Remote admin (PRP):** a remote SET of `mcast_cfg` is allowed except for the local fields `mcast_axip_list`
+  and `mcast_fixed_add` (only together; protects fixed addresses). The schema marks only `mcast_new_user_reg` and
+  `mcast_welcome_text` as `remote=True`; this becomes an allowlist only once `mcast_cfg` is in
+  `REMOTE_ALLOWLIST_AREAS` (planned). A remote SET takes the runtime state of the server as its base (`cfg_apply.live_section`)
   and runs under the server state lock (section 3.6).
 - **Allowlist per port (R39):** also applies to registration, see section 3.1.
 - **Passive BBS forward (R37):** listens on the shared MCast medium, never sends there, see section 3.4.
@@ -389,11 +390,6 @@ notice the changes only by behaviour: they get fewer notices, and duplicates are
 
 Tested peers (version, date, result): none new since cf0fd103 (state 2026-12-22). Only PoPT participants and the
 test fakes are tested. TNN, BPQ and other AXUDP software remain **not tested**.
-
-Possible test (not ordered): a TNN node of the test network as MCast participant, with fakes or the test network
-only, no real participants and no live network. It would check registration by connect, CRC-16 at the end,
-forwarding to a second participant, and the duplicate and loop filter. The result would be entered here with TNN
-version and date. BPQ needs a test installation; there is none in the test network.
 
 Deliberate deviations:
 - The server is not a digipeater. It does not evaluate the digi field and sets no H bits; it only copies. It is not a
