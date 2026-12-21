@@ -26,7 +26,9 @@ GROUP_RX_QUEUE_MAX = 2000   # frames from other members waiting for the primary'
 LOOP_SLEEP_S = 0.001       # port loop pause while frames come and go
 LOOP_IDLE_ROUNDS = 50      # after this many rounds without RX/TX ...
 LOOP_IDLE_SLEEP_S = 0.01   # ... the pause grows: idle CPU of a port 6 % -> ~1 % (CLEANUP>AX25-2)
-LOOP_ERROR_MAX = 100         # unexpected errors in a row: the port loop gives up and closes the port (D1)
+LOOP_ERROR_MAX = 100         # unexpected errors in a row: the port loop gives up and closes the port (D1) ...
+LOOP_ERROR_WINDOW_S = 10.0   # ... once the row also lasts this long (R24a: 100 rounds took only 0.1-1 s)
+DIGI_BLOCK_LOG_S = 60.0      # log book line for a blocked UI caller at most once per port, call and minute
 DIGI_TXD_FACTOR = 4          # digi wait after RX = parm_TXD x factor (port key parm_digi_TXD_factor, D4)
 DIGI_MAX_VIAS = 8            # AX.25: at most 8 repeaters in the address field (digi_cfg 'max_vias', D3)
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
@@ -523,7 +525,8 @@ class AX25Port(DamaSlavePortMixin):
                 from UserDB.rights_manager import is_blocked
                 blocked = is_blocked(ax25_frame.from_call.call_str)
             except Exception as ex:
-                logger.error(self._logTag + f' Routing block check failed: {type(ex).__name__} {ex}', exc_info=True)
+                log_throttled(logger, logging.ERROR, ('block_check', self.port_id),
+                              self._logTag + f' Routing block check failed: {type(ex).__name__} {ex}', exc_info=True)
                 blocked = True          # fail closed: no routing for an unchecked caller
             if not blocked:
                 return False
@@ -542,17 +545,30 @@ class AX25Port(DamaSlavePortMixin):
         """ Block list for the L2 digi, simple and managed (PRIO 38 D3, the check of the routing digi): a
         blocked caller is not digipeated. Connect and UI frames are logged (log book, GUI warning), other
         frames of a blocked caller are dropped quietly. """
-        if ax25_frame.ctl_byte.flag in ('SABM', 'SABME', 'UI'):
+        flag = ax25_frame.ctl_byte.flag
+        if flag in ('SABM', 'SABME'):
             blocked = AX25Port._routing_call_blocked(self, ax25_frame, 'DIGI', reject=False)
-        elif (POPT_CFG.get_block_list_by_id(self.port_id) or {}).get(ax25_frame.from_call.call, 0) in (1, 2):
-            blocked = True
         else:
-            try:
-                from UserDB.rights_manager import is_blocked
-                blocked = bool(is_blocked(ax25_frame.from_call.call_str))
-            except Exception as ex:
-                logger.error(self._logTag + f' Digi block check failed: {type(ex).__name__} {ex}', exc_info=True)
-                blocked = True          # fail closed, like the routing digi
+            if (POPT_CFG.get_block_list_by_id(self.port_id) or {}).get(ax25_frame.from_call.call, 0) in (1, 2):
+                blocked = True
+            else:
+                try:
+                    from UserDB.rights_manager import is_blocked
+                    blocked = bool(is_blocked(ax25_frame.from_call.call_str))
+                except Exception as ex:
+                    log_throttled(logger, logging.ERROR, ('block_check', self.port_id),
+                                  self._logTag + f' Digi block check failed: {type(ex).__name__} {ex}', exc_info=True)
+                    blocked = True      # fail closed, like the routing digi
+            if blocked and flag == 'UI':
+                # log book and GUI warning once per caller and minute (R24a: before one line per UI frame)
+                now = time.monotonic()
+                logged = self.__dict__.setdefault('_digi_block_logged', {})
+                call = ax25_frame.from_call.call_str
+                if now - logged.get(call, -DIGI_BLOCK_LOG_S) >= DIGI_BLOCK_LOG_S:
+                    if len(logged) > 256:
+                        logged.clear()
+                    logged[call] = now
+                    AX25Port._routing_call_blocked(self, ax25_frame, 'DIGI', reject=False)
         if blocked:
             AX25Port.digi_count(self, 'blocked')
         return blocked
@@ -1775,6 +1791,7 @@ class AX25Port(DamaSlavePortMixin):
     def _port_loop(self):
         idle = 0
         errors_in_row = 0
+        first_error = 0.0
         while self._loop_is_running:
             self._loop_watchdog = time.time()
             active = False
@@ -1800,8 +1817,13 @@ class AX25Port(DamaSlavePortMixin):
                 self._task_Port()
             except Exception as ex:
                 failed = self._loop_error('task', ex)
-            errors_in_row = errors_in_row + 1 if failed else 0
-            if errors_in_row >= LOOP_ERROR_MAX:
+            if failed:
+                if not errors_in_row:
+                    first_error = time.monotonic()
+                errors_in_row += 1
+            else:
+                errors_in_row = 0
+            if errors_in_row >= LOOP_ERROR_MAX and time.monotonic() - first_error >= LOOP_ERROR_WINDOW_S:
                 logger.error(f"Port {self.port_id}: port loop stopped after {errors_in_row} errors in a row, "
                              f"port closed: {getattr(self, 'loop_last_error', '')}")
                 break

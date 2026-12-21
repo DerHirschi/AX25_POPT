@@ -464,6 +464,10 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- Digipeater: Gesperrte Stationen mit UI-Frames erzeugen nur noch eine Logbuch-Zeile je Station und Minute;
+  ein Fehler der Sperrprüfung wird gedrosselt geloggt (bisher je Frame mit Traceback).
+- Port-Schleife: Nach 100 Fehlern in Folge wird der Port erst geschlossen, wenn die Fehlerserie auch
+  mindestens 10 s anhält (bisher nach 0,1–1 s).
 - Digipeater (verwaltet), Funkverhalten geändert: Gibt es den Sendeport zur Digi-SSID nicht (z. B. SSID 0 ohne
   Port 0), bekommt der Rufende jetzt ein DM statt gar keiner Antwort; der Port zählt den Fall.
 - Digipeater (verwaltet): UI-Frames mit der Sendeport-Regel „MH-Liste“ wurden verworfen (es wurde Port -1
