@@ -720,7 +720,8 @@ Neu:
     Meldung nennt die Felder.
   - Die Maske liest und schreibt nie die eigene Konfiguration.
   - Ebenso mit Maske: Digipeater (digi_cfg), Allgemein (gui_main_parm, unit_cfg, log_cfg, shutdown_cfg,
-    guestbook; fehlende Teile werden beim Öffnen geladen) und Baken (beacon_tasks). Bei den Baken lassen sich
+    guestbook; fehlende Teile werden beim Öffnen geladen; ohne die Gruppen Darstellung und Farben, die nur den
+    Bildschirm der Station selbst betreffen) und Baken (beacon_tasks). Bei den Baken lassen sich
     nur bestehende Baken ändern, neue und gelöschte gehen weiter über den Editor; die Textdatei bleibt eine
     Sache der Station selbst. Stationen sind fern ganz gesperrt und haben keine Maske.
 - PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen
@@ -1010,6 +1011,14 @@ Fixes:
   die Stationskennung (wie bei TNN).
 - Port-Fenster (EAX.25 / DAMA) und Mesh-Chat: Ein geleerter Hinweis zeigte noch ein einsames „○“, zum Beispiel über
   „Expertenwerte zeigen“. Ohne Hinweistext bleibt die Zeile jetzt leer.
+- PRP-Admin: Die Anmeldung von einer eigenen Station auf eine andere eigene Station derselben PoPT-Instanz
+  scheiterte immer. Die Reflexionssperre hielt die Challenge des eigenen Servers für eine zurückgespiegelte, und
+  jeder Versuch zählte als Fehlanmeldung gegen 127.0.0.1. Jetzt gilt:
+  - Direkt verbunden klappt die Anmeldung. Beantwortet wird nur eine Challenge, die nachweisbar auf der
+    Gegenverbindung genau dieser Verbindung ausgegeben wurde.
+  - Über einen fremden Node bleibt sie gesperrt; das Admin-Fenster sagt „bitte direkt verbinden“. Dabei gibt es
+    keine Fehlanmeldung und keine Wartezeit, aber einen Hinweis im Security-Fenster.
+  - Eine echte Reflexion bleibt gesperrt und zählt wie bisher als Fehlanmeldung.
 - Routing (Node-Rufzeichen ohne Stationseinstellung), ACHTUNG, Funkverhalten geändert: In den höchstens 30 s,
   bis das Routing nach dem Löschen oder Umstellen der Node-Station anhält, blieb ein SABM über das Node-Rufzeichen
   (Routing-Digi und L2→NET/ROM-Übergang) unbeantwortet, und jeder Versuch schrieb einen ERROR „No Station Config“
