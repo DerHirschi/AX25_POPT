@@ -95,7 +95,7 @@ UDS1 <kind> <from> <base-ts> <parameters …> [s=<signature>]
 | `D` | country | ≤ 30, cut |
 | `H` | home BBS | ≤ 64, **too long = refused**, not cut; upper case; a leading `@…` means the call of the record before |
 | `W` | web | ≤ 80, only `http://` or `https://`, too long = refused |
-| `T` | station type | from PoPT's fixed type list |
+| `T` | station type | from PoPT's fixed type list; `SYSOP` is a local key: never sent, never taken over |
 | `S` | software | ≤ 30, cut |
 | `G` | last seen (day) | planned, display only (not final) |
 | `E` / `I` | e-mail / info | only if the partner released it; never by default, never in case (b) |
@@ -170,7 +170,7 @@ User's PoPT:     recognises "UDS1 FILE" → preview → apply with rank cap C
 |---|---|
 | `idle` | no sync running |
 | `requested` | REQ sent, waiting for DATA (timeout 120 s without a part → abort, cursor unchanged; not final) |
-| `receiving` | parts arrive and are collected (at most 64 KB decompressed) |
+| `receiving` | parts arrive and are collected (at most 64 parts, 64 KB decompressed in total) |
 | `review` | data wait in the preview (at most 2 open per partner, older ones are dropped) |
 | `applied` | applied, cursor set → `idle` |
 
@@ -182,10 +182,11 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 
 - header line at most 512 bytes;
 - value at most 256 characters in the codec; then the field limits of 2.3 apply;
-- `DATA`: at most 500 records, also over all parts of one answer; at most 64 KB decompressed per message (part);
+- `DATA`: at most 500 records, also over all parts of one answer; at most 64 parts per answer; at most 64 KB decompressed over all parts together;
   decompression with `decompressobj(max_length)` against decompression bombs;
 - `FILE` (case b): at most 5000 records, 256 KB decompressed, 64 KB on the wire;
-- parts at most 2 KB on the wire;
+- every message except `FILE` at most 4 KB on the wire; parts aim at 2 KB;
+- per record each field code counts once, a second one is skipped; a line with more than 32 TAB parts is broken;
 - per partner at most one full sync per hour;
 - case (b): one fetch per call and day, at most 2 at the same time, file at most 64 KB compressed (otherwise delta
   only);
@@ -234,7 +235,7 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 - **Rights:**
   - case (a): PRP login as sysop, PRP right `userdb_sync` (level admin), partner registered;
   - case (b): CLI right `UDB` (levels extended and admin, not guests); switch off by default.
-- **Never sent:** passwords and hashes, rights, lock, Telnet/GUI/web access, PRP options, AXIP, system profile;
+- **Never sent:** passwords and hashes, rights, lock, Telnet/GUI/web access, PRP options, AXIP, system profile, station type `SYSOP`;
   private notes, own C text, statistics, source and time as fields of their own (they only travel as `@…`).
   The receiver checks the field list itself and does not trust the sender.
 - **Case (b), privacy:** only entries with data from the person, the sysop or WP. Anyone can object with
@@ -264,7 +265,7 @@ Header and two records before compression (TAB shown as `→`):
 
 ```
 UDS1 DATA MD2BBB 1798000000 r=41-43 n=2 f=NQLHTS p=1/1 z=1 k=1 s=3f9a0c1d2e4b5a60
-MD2ABC→@-dw0U→NErika→QMusterstadt→LJO50AB→H@MD1BBS.#XX.YYY.DEU.EU→TSYSOP→SPoPT-2.127.24
+MD2ABC→@-dw0U→NErika→QMusterstadt→LJO50AB→H@MD1BBS.#XX.YYY.DEU.EU→TBBS→SPoPT-2.127.24
 MD3XYZ→@-1a0R/MD1BBS→H@MD1BBS.#XX.YYY.DEU.EU→@-e10U/MD3XYZ→QNeustadt
 ```
 
