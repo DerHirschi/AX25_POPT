@@ -31,6 +31,7 @@ from cfg.constant import VER, SERVICE_CH_START, CFG_data_path
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
+from core.routing.status_beacon import StatusBeacon
 from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids
 from core.routing.constants import (
     DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
@@ -133,6 +134,7 @@ class RoutingEngine:
         self.flex = FlexNetL3(self)
         self.l3 = NetRomL3(self)
         self.l4 = NetRomL4(self)
+        self.status_beacon = StatusBeacon(self)
         self.nrr = NetRomNRR(self)
         self.check = RouteCheck(self)    # route check / stabilisation (Phase 7)
         self.auto = AutoRoute(self)      # autorouting (TNN L4AUTO) with distance filter
@@ -273,6 +275,7 @@ class RoutingEngine:
             self.links.setup_static_routes()
             self.check.configure(routing.get('check', {}))
             DEBUG_LOG.configure(routing.get('debug', {}))
+            self.status_beacon.configure(routing.get('beacon', {}))
             check_cfg = routing.get('check', {})
             self.history.keep_days = int(check_cfg.get('keep_days', 180))
             self.history.enabled = bool(check_cfg.get('history', True)) and self.popt is not None
@@ -829,6 +832,7 @@ class RoutingEngine:
         self.l4.second_tick()
         self.nrr.second_tick()
         self.check.tick()
+        self._guarded('status_beacon', self.status_beacon.tick)
         if second % 10 == 0:
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)

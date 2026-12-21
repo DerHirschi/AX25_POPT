@@ -18,7 +18,7 @@ from __future__ import annotations
 import textwrap
 
 from core.routing.bridge import CLASSES
-from core.routing.config import (AUTO_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
+from core.routing.config import (AUTO_LIMITS, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
                                  normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
 from core.routing.debug_log import CATEGORIES, DEBUG_LIMITS
@@ -77,6 +77,11 @@ GROUPS = {
     'ip': ('IP über NET/ROM und AX.25', 'IP over NET/ROM and AX.25',
            'Eigene IP-Adresse, Routen und ARP wie bei TheNetNode, dazu optional ein TUN-Gerät zum Rechner.',
            'Own IP address, routes and ARP like TheNetNode, optionally a TUN device to the host.'),
+    'beacon': ('Status-Bake', 'Status beacon',
+               'Die STATUS-Bake wie bei TheNetNode: Zahl der Verbindungen, Converse-Nutzer und Ziele, Laufzeit '
+               'und die Nachbarn mit ihrer Laufzeit, als UI-Frame an „STATUS“.',
+               'The STATUS beacon like TheNetNode: number of connections, converse users and destinations, '
+               'uptime and the neighbours with their transport time, as a UI frame to "STATUS".'),
     'debug': ('Diagnose', 'Diagnostics',
               'Das Routing-Log data/logs/routing.log und das Debug-Paket für die Fehlersuche. Ändert nichts am Funk.',
               'The routing log data/logs/routing.log and the debug bundle for troubleshooting. No effect on the radio.'),
@@ -89,6 +94,7 @@ _AUTO = ('Konfiguration › Autorouting', 'Configuration › autorouting')
 _IP = ('IP', 'IP')
 _DBG = ('Debug', 'Debug')
 _NODE = ('Konfiguration › Node', 'Configuration › node')
+_BEACON = ('Konfiguration › Status-Bake', 'Configuration › status beacon')
 
 DOC = {
     # ---------------------------------------------------------------- node
@@ -989,6 +995,42 @@ DOC = {
                             ('Für Stationen, die selbst kein ARP können.', 'For stations that cannot do ARP themselves.'),
                             origin='TheNetNode ARP (P)', gui=_IP),
 
+    # ---------------------------------------------------------------- status beacon
+    'beacon.status_interval': Doc(
+        'beacon', ('Intervall', 'Interval'),
+        ('Abstand der STATUS-Baken in Sekunden.', 'Interval of the STATUS beacons in seconds.'),
+        ('Gilt für alle Ports der Liste „Ports“. Die erste Bake geht ein Intervall nach dem Einschalten '
+         'hinaus.',
+         'Applies to all ports of the list "ports". The first beacon goes out one interval after switching '
+         'it on.'),
+        effect=(
+            'Kleiner: mehr UI-Frames auf dem Kanal; je Bake ein Frame, bei vielen Nachbarn mehrere.',
+            'Smaller: more UI frames on the channel; one frame per beacon, several with many neighbours.'),
+        advice=(
+            'Vorgabe 300 s wie TheNetNode; auf langsamen Funkports eher 1800 s oder mehr.',
+            'Default 300 s like TheNetNode; on slow radio ports rather 1800 s or more.'),
+        unit='s', origin='TheNetNode PAR Statusbake (statustim, BEACON_STATUS)', gui=_BEACON),
+    'beacon.status_ports': Doc(
+        'beacon', ('Ports', 'Ports'),
+        ('Funkports, auf denen die STATUS-Bake gesendet wird; leer = keine Bake.',
+         'Radio ports that send the STATUS beacon; empty = no beacon.'),
+        ('Absender ist das Node-Rufzeichen, Ziel „STATUS“, ohne Digipeater, PID F0. Inhalt wie TheNetNode: '
+         'Links (AX.25-Verbindungen), Convers (Converse-Nutzer), Dest/Nodes, Buffers, Runtime und die Nachbarn '
+         'vom Typ I, N+, N-, N und F als Rufzeichen:Laufzeit („--“ ohne Messung). „Buffers“ zählt in PoPT die '
+         'L4-Verbindungen, weil es keinen Pufferspeicher wie in TheNetNode gibt. Über 256 Byte wird geteilt.',
+         'Sender is the node call, destination "STATUS", no digipeaters, PID F0. Contents like TheNetNode: '
+         'Links (AX.25 connections), Convers (converse users), Dest/Nodes, Buffers, Runtime and the neighbours '
+         'of type I, N+, N-, N and F as call:transport time ("--" without a measurement). "Buffers" counts the '
+         'L4 connections in PoPT, as there is no buffer pool like in TheNetNode. Above 256 bytes it is split.'),
+        effect=(
+            'Je Port und Intervall ein bis wenige UI-Frames; Telnet- und andere Ports ohne Funk werden '
+            'übersprungen.',
+            'One to a few UI frames per port and interval; Telnet and other ports without radio are skipped.'),
+        advice=(
+            'Ab Werk leer. Nur die Ports eintragen, auf denen Nachbarn oder Auswerter die Bake erwarten.',
+            'Empty by default. Enter only the ports where neighbours or monitoring tools expect the beacon.'),
+        origin='TheNetNode BEACON <port> … metric 3', cli='', gui=_BEACON),
+
     # ---------------------------------------------------------------- diagnostics
     'debug.categories': Doc('debug', ('Ausführlich für', 'Detailed for'),
                             ('Bereiche, die mit DEBUG ins routing.log schreiben.', 'Areas that write to routing.log at '
@@ -1100,6 +1142,8 @@ def _limits_table(key: str):
         return AUTO_LIMITS[name][1:]
     if section == 'check' and name in CHECK_LIMITS:
         return CHECK_LIMITS[name][1:]
+    if section == 'beacon' and name in BEACON_LIMITS:
+        return BEACON_LIMITS[name][1:]
     if section == 'debug' and name in DEBUG_LIMITS:
         return DEBUG_LIMITS[name][1:]
     if key.startswith('ip.limits.'):

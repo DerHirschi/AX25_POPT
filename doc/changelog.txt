@@ -11,6 +11,12 @@ Neu:
   - Bietet der Partner die Mail später regulär an, lehnt PoPT sie mit "-" ab: Es wird nur der Mailtext
     gespart, nicht der Forward.
   - Aus mitgehörten Mails werden keine Routen gelernt. Ein Import schaltet den passiven Forward nie ein.
+- Routing: STATUS-Bake wie bei TheNetNode (BEACON_STATUS). Die Routing-Konfiguration hat dafür den neuen Abschnitt
+  „Status-Bake“ mit den Funkports und dem Intervall (300–3600 s, Vorgabe 300); das Eingabefeld im Routing-Fenster
+  folgt. Die Bake geht vom Node-Rufzeichen an
+  „STATUS“, ohne Digipeater. Inhalt wie TheNetNode: Links, Convers, Dest/Nodes, Buffers (in PoPT die
+  L4-Verbindungen), Runtime und die Nachbarn mit Laufzeit; lange Texte werden wie bei TheNetNode geteilt.
+  Ab Werk ist kein Port eingetragen, es wird also nichts gesendet.
 - Node-Konsole: Gästebuch. SHOUT <Text> schreibt einen Eintrag (max. 140 Zeichen, Rufzeichen und Zeit aus der
   Verbindung), GUEST [n] zeigt die neuesten Einträge, GUEST DEL <Nr> löscht (nur Sysop nach SYS). Ab Werk aus;
   einschalten und Grenzen (Abstand je Rufzeichen, Einträge je Tag, gespeicherte Einträge) in den Einstellungen.
