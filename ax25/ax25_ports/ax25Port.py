@@ -251,6 +251,29 @@ class AX25Port(DamaSlavePortMixin):
                 port._set_TXD()
                 port._set_digi_TXD()
 
+    def _set_rx_digi_TXD(self):
+        """ After a frame that waits for our answer (_rx_wants_answer): only the digi waits, on all members """
+        self._set_digi_TXD()
+        for port in list(getattr(self, 'portGroup_ports', {}).values()):
+            if port is not self and getattr(self, 'port_group', None) is not None:
+                port._set_digi_TXD()
+
+    def _rx_wants_answer(self, ax25_frame) -> bool:
+        """ TESTBBS N1: a poll (command with P) or a repeated SABM for one of our established links, through
+        all its digis. The peer stopped sending and waits for us; its repeats must not hold our answer back.
+        Before, each repeat restarted the wait after RX (parm_TXD): with a peer T1 near parm_TXD (TNN on
+        KISS-TCP, 0.4 s) PoPT answered only once the peer paused - UA after 1.2 s, acks after ~3.5 s. """
+        try:
+            if not ax25_frame.is_digipeated:
+                return False
+            conn = self.connections.get(str(ax25_frame.addr_uid))
+            if conn is None or conn.l3_state_id < 5:
+                return False
+            ctl = ax25_frame.ctl_byte
+            return bool(ctl.flag in ('SABM', 'SABME') or (ctl.pf and ctl.cmd))
+        except Exception:
+            return False
+
     def _set_digi_TXD(self):
         """ Internal TXD. Not Kiss TXD """
         self._digi_TXD = time.monotonic() + self._parm_digi_TXD / 1000
@@ -983,11 +1006,11 @@ class AX25Port(DamaSlavePortMixin):
             self.multi_ch_tnc.multi_ch_rx(buf)
             return
 
-        self._set_rx_TXD()
         ax25frame = AX25Frame()
         try:
             ax25frame.decode_ax25frame(buf.raw_data)
         except AX25DecodingERROR as ex:
+            self._set_rx_TXD()
             # received garbage is not our error: one throttled WARNING per port, full frame at DEBUG
             raw = buf.raw_data or b''
             log_throttled(logger, logging.WARNING, ('ax25_decode', self.port_id),
@@ -997,6 +1020,10 @@ class AX25Port(DamaSlavePortMixin):
             if buf.axip_add and buf.axip_add[0]:
                 get_security().report('axip', buf.axip_add[0], 'decode_error', port_id=self.port_id)
             return
+        if self._rx_wants_answer(ax25frame):
+            self._set_rx_digi_TXD()
+        else:
+            self._set_rx_TXD()
         ax25frame.axip_add          = buf.axip_add
         ax25frame_conf              = ax25frame.get_frame_conf()
         ax25frame_conf['port_id']   = int(self.port_id)

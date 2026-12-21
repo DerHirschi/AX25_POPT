@@ -502,6 +502,16 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- AX.25, Funkverhalten geändert (Testnetz, KISS-TCP-Port zu TNN): Bestätigungen kamen erst nach ~3,5 s, der
+  UA erst nach 1,2 s, und TNN wiederholte jedes Frame mehrfach. Ursachen und Änderungen:
+  - Nach jedem Empfang wartete der Port parm_TXD (400 ms) und begann bei jeder Wiederholung der Gegenstelle
+    von vorn. Ein Poll oder ein wiederholtes SABM für eine eigene Verbindung startet die Wartezeit jetzt
+    nicht mehr neu (die Gegenstelle wartet auf uns); alle anderen Frames wie bisher.
+  - Die Antwort mit Final-Bit auf ein Poll wartete zusätzlich auf T2. Jetzt geht sie sofort (wie bei TNN).
+  - Im REJ-Zustand bekam ein I-Frame mit Poll keine Antwort. Jetzt RR mit Final.
+  - Mehrere SABM hintereinander gaben je ein UA und jedes Mal die Begrüßung (I00) erneut. SABM auf einer
+    bestehenden Verbindung setzt sie jetzt zurück wie in AX.25 2.2 und unter Linux: ein UA, Zähler auf 0,
+    unbestätigte Daten gehen einmal neu raus.
 - Digipeater (verwaltet) und Verbindungen über zwei Ports: RNR, Trennen und Annehmen auf der Verbindung des
   anderen Ports liefen im fremden Port-Thread. Jetzt erledigt sie der Port-Thread der Verbindung selbst
   (Auftrag wie beim Trennen beim Beenden). Gleiches Verhalten auf Funk, weniger Gefahr von Wettläufen.

@@ -695,6 +695,9 @@ class AX25Conn:
             self._l3_link_reset_event()
 
     def process_I_frame(self):
+        # every I frame (also a repeat) starts T2 again: on a shared channel more of the peer's burst may follow
+        # (tests/test_ax25_portgroup_sim: without it the answer hits the burst). A poll is answered without
+        # T2 all the same (_final_now, TESTBBS N1)
         self.set_T2()
         if self._ns == self.vr:
             self.vr = self.seq_inc(self.vr)
@@ -1961,6 +1964,7 @@ class AX25Conn:
         new_axFrame.ctl_byte.RRcByte()
         if not self.REJ_is_set:
             self.tx_buf_ctl = [new_axFrame]
+        self._final_now(pf_bit, cmd_bit)
 
     def send_REJ(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()
@@ -1970,6 +1974,7 @@ class AX25Conn:
         new_axFrame.ctl_byte.REJcByte()
         self.tx_buf_ctl = [new_axFrame]
         self.REJ_is_set = True
+        self._final_now(pf_bit, cmd_bit)
 
     def send_RNR(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()
@@ -1978,8 +1983,40 @@ class AX25Conn:
         new_axFrame.ctl_byte.nr = self.vr  # Receive PAC Counter
         new_axFrame.ctl_byte.RNRcByte()
         self.tx_buf_ctl = [new_axFrame]
+        self._final_now(pf_bit, cmd_bit)
         # ??? if not self.REJ_is_set:
         # self.REJ_is_set = True
+
+    def link_reset_by_peer(self):
+        """ SABM on an established link: the peer (re)starts it (AX.25 2.2 SDL "connected": UA, V(S) = V(R) =
+            V(A) = 0, T1 stopped; Linux ax25_std_in.c requeues the unacknowledged frames). Here too: they go out
+            again as new frames from N(S) 0, nothing is lost. One UA however often the SABM comes.
+            Before: one UA per SABM, counters kept, and the stopped T1 (0) counted as run out: the frame was
+            put into the send queue once more per SABM (TESTBBS N1: TNN repeated SABM 3x within 0.8 s,
+            PoPT sent 3 UA and the greeting I00 3x). """
+        unacked = list(self.tx_buf_unACK.values())
+        self.tx_buf_ctl = [f for f in self.tx_buf_ctl if f.ctl_byte.flag != 'UA']
+        self.tx_buf_2send = [f for f in self.tx_buf_2send if f.ctl_byte.flag != 'I']
+        for frame in reversed(unacked):
+            self._tx_buf_l3.appendleft((int(frame.pid_byte.hex), bytes(frame.payload)))
+        for ns in list(self.tx_buf_unACK):
+            self.RTT_Timer.discard(ns)
+        self.tx_buf_unACK = {}
+        self.vs = self.vr = 0
+        self._nr = -1
+        self.n2 = 0
+        self.REJ_is_set = False
+        self.set_T1(stop=True)
+        if unacked:
+            logger.info(f"Conn {self.uid}: link reset by the peer (SABM), {len(unacked)} unacknowledged "
+                        f"frames go out again")
+        self.send_UA()
+
+    def _final_now(self, pf_bit, cmd_bit):
+        """ A response with F answers a poll: the peer waits for it, it goes out without T2 (AX.25 2.2: a
+            poll is answered at the earliest opportunity; TNN does the same). TESTBBS N1. """
+        if pf_bit and not cmd_bit:
+            self.set_T2(stop=True)
 
     ######################################
     # New Connection Handling
