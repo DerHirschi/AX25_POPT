@@ -224,6 +224,13 @@ class NotifyHub:
         self._wake.set()
         self._thread.join(timeout + 2.0)
         self._thread = None
+        for job in list(self._jobs):
+            close = getattr(job, 'close', None)
+            if callable(close):
+                try:
+                    close()
+                except Exception as ex:     # a broken job must not block the stop
+                    logger.debug(f"Notify: close job {job!r}: {ex!r}")
         deadline = self._clock() + max(0.0, timeout)
         self.process(final=True)
         while self._pending() and self._clock() < deadline:

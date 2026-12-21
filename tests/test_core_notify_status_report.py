@@ -1,6 +1,9 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """Monthly status report as a local bulletin (PRIO 54). Tk-free: statistics hub, routing engine and BBS are
 stand-ins; the port config is patched. All calls MD..., all addresses RFC 5737."""
+import json
+import os
+import tempfile
 import time
 import unittest
 from datetime import datetime
@@ -14,6 +17,7 @@ from cfg.popt_config import POPT_CFG
 from core import notify
 from core.notify import status_report as sr
 from core.notify.hub import NotifyHub
+from core.notify.uptime import UptimeJournal
 from core.statistics.types import Kpi, Table
 
 CALL = 'MD1ABC'
@@ -40,6 +44,10 @@ def sample(**over):
         'conn': (230, 85),
         'bbs': {'mails': 311.0, 'partners': 3.0, 'queued': 4.0},
         'netrom': {'nodes': 42, 'neighbours': [('MD2NOD', 192), ('MD3NOD', 150)]},
+        'uptime': {'pct': 99.2, 'down_s': 5 * 3600 + 46 * 60, 'complete': True, 'since': '2026-10-01'},
+        'state': {'ports': (2, 3), 'bbs': True, 'netrom': True},
+        'routes': [('MD4NOD', 'NODE4', 'MD2NOD', 210), ('MD5NOD', '', 'MD3NOD', 340)],
+        'forward': [('MD2BBS', 210, 150, 900, 40, 3)],
     }
     data.update(over)
     return data
@@ -103,6 +111,11 @@ class TestRender(unittest.TestCase):
             self.assertIn('12.345', text)
             self.assertIn('MD2NOD', text)
             self.assertIn('2.127.54', text)
+            self.assertIn('99.2 %', text)
+            self.assertIn('5 h 46 min', text)
+            self.assertIn('2 / 3', text)
+            self.assertIn('NODE4', text)
+            self.assertIn('210/150', text)
         self.assertIn('FUNKPORTS', sr.render(sample(), 'DE')[1])
         self.assertIn('RADIOPOORTEN', sr.render(sample(), 'NL')[1])
         self.assertIn('RADIO PORTS', sr.render(sample(), 'XX')[1])
@@ -115,16 +128,21 @@ class TestRender(unittest.TestCase):
         self.assertEqual(len(sr.banner(CALL)), 5)
 
     def test_no_data(self):
-        data = sample(ports=None, conn=None, bbs=None, netrom=None, note='')
+        data = sample(ports=None, conn=None, bbs=None, netrom=None, note='', uptime=None, state=None, routes=None,
+                      forward=None)
         _subject, text = sr.render(data, 'DE')
-        self.assertEqual(text.count('keine Daten'), 4)
+        self.assertEqual(text.count('keine Daten'), 6)
+        self.assertNotIn('FORWARD', text)
         self.assertNotIn('HINWEIS', text)
         check_text(self, text)
 
     def test_size_limit(self):
         ports = [{'port': i, 'type': 'KISSTCP', 'baud': 9600, 'frames': 10 ** 9, 'load': 99.9} for i in range(100)]
         nbs = [(f'MD{i % 10}N{i:03d}', 255) for i in range(500)]
-        _subject, text = sr.render(sample(ports=ports, netrom={'nodes': 500, 'neighbours': nbs}), 'EN')
+        routes = [(f'MD{i % 10}R{i:03d}', 'ALIAS', 'MD2NOD', 999) for i in range(500)]
+        fwd = [(f'MD{i % 10}B{i:03d}', 10 ** 6, 10 ** 6, 10 ** 6, 10 ** 6, 10 ** 4) for i in range(50)]
+        _subject, text = sr.render(sample(ports=ports, netrom={'nodes': 500, 'neighbours': nbs}, routes=routes,
+                                          forward=fwd), 'EN')
         check_text(self, text)
         self.assertIn('more', text)
 
@@ -162,6 +180,10 @@ class FakeStats:
         if tid == 'ports':
             pid_ = entity_ids[0]
             return Table('ports', [[PORT_CFGS[pid_]['parm_PortName'], 100 + pid_, 0, 0, 0, 0, 0, 1.5]])
+        if pid == 'bbs' and tid == 'mails':
+            return Table('mails', [['MD2BBS', 210, 900, 150, 40, 0, 0, 0, 0, 0, 0]])
+        if pid == 'bbs' and tid == 'links':
+            return Table('links', [['MD2BBS', 'B1', 'x', 3, 9, 0, 0, 0, 0]])
         if tid == 'port_kinds':
             return Table('port_kinds', [['stat_kind_radio', 2, 300, 7, 3, None],
                                         ['stat_kind_ip', 1, 9999, 555, 444, None]])
@@ -179,6 +201,24 @@ class FakeBeacon:
     def collect():
         return {'links': 3, 'convers': 1, 'nodes': 17, 'buffers': 0, 'runtime_s': 99.0,
                 'neighbours': [('MD2NOD', 192), ('MD3NOD', None)]}
+
+
+class FakePeer:
+    def __init__(self, call, internal=False, hidden=False):
+        self.call, self.internal, self.hidden = call, internal, hidden
+
+
+class FakeRoutingDB:
+    def __init__(self):
+        mk = lambda call, alias: SimpleNamespace(call=call, alias=alias, hidden=alias.startswith('#'))  # noqa: E731
+        self.nodes = {'MD4NOD': mk('MD4NOD', 'NODE4'), 'MD5NOD': mk('MD5NOD', ''), 'MD6NOD': mk('MD6NOD', '#HID'),
+                      'MD7NOD': mk('MD7NOD', 'INT'), 'MD8NOD': mk('MD8NOD', 'DEAD')}
+        self.best = {'MD4NOD': (300, FakePeer('MD2NOD')), 'MD5NOD': (120, FakePeer('MD3NOD')),
+                     'MD6NOD': (100, FakePeer('MD2NOD')), 'MD7NOD': (100, FakePeer('MD1ABC-2', internal=True)),
+                     'MD8NOD': (0, None)}
+
+    def find_best(self, call):
+        return self.best[call]
 
 
 class FakeBBS:
@@ -208,7 +248,7 @@ class FakeCore:
 
 
 def full_core(bbs=None):
-    engine = SimpleNamespace(node_call='MD1ABC-1', status_beacon=FakeBeacon())
+    engine = SimpleNamespace(node_call='MD1ABC-1', status_beacon=FakeBeacon(), db=FakeRoutingDB())
     return FakeCore(bbs=bbs or FakeBBS(), stats=FakeStats(), engine=engine)
 
 
@@ -231,11 +271,19 @@ class TestCollect(unittest.TestCase):
         self.assertEqual(data['bbs'], {'mails': 50.0, 'partners': 2.0, 'queued': 1.0})
         self.assertEqual(data['netrom']['nodes'], 17)
         self.assertEqual(data['station']['bbs'], 'MD1ABC.#XX.MD.EU')
+        self.assertEqual(data['routes'], [('MD5NOD', '', 'MD3NOD', 120), ('MD4NOD', 'NODE4', 'MD2NOD', 300)])
+        self.assertEqual(data['forward'], [('MD2BBS', 210, 150, 900, 40, 3)])
         start, end = sr.month_range(*PERIOD)
-        self.assertTrue(all(c[2:4] == (start, end) for c in core.stats.calls))
+        self.assertTrue(all(c[2:4] == (start, end) for c in core.stats.calls if c[0] == 'ports'))
+
+    def test_state_now(self):
+        with patch('core.notify.port_states', return_value={0: True, 1: True, 2: False}):
+            state = sr.collect(full_core(), PERIOD)['state']
+        self.assertEqual(state, {'ports': (1, 2), 'bbs': True, 'netrom': True})     # AXIP port 1 not counted
 
     def test_no_ip_ports_no_addresses(self):
-        _subject, text = sr.render(sr.collect(full_core(), PERIOD), 'EN')
+        with patch('core.notify.port_states', return_value={0: True, 1: True, 2: True}):
+            _subject, text = sr.render(sr.collect(full_core(), PERIOD), 'EN')
         check_text(self, text)
         for secret in ('AXIP', '198.51.100', '10093', '9999', '555', '444'):
             self.assertNotIn(secret, text)
@@ -253,6 +301,77 @@ class TestCollect(unittest.TestCase):
         data = sr.collect(FakeCore(stats=stats), PERIOD)
         self.assertIsNone(data['bbs'])
         self.assertIsNotNone(data['ports'])
+
+
+class TestUptimeJournal(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.path = os.path.join(self.dir.name, 'sub', 'notify_uptime.json')
+        self.now = _ts(2026, 11, 1)
+
+    def journal(self):
+        return UptimeJournal(self.path, clock=lambda: self.now)
+
+    def run_for(self, journal, seconds, step=600):
+        end = self.now + seconds
+        while self.now < end:
+            journal.tick()
+            self.now += step
+        journal.tick()
+
+    def test_full_month_with_a_crash(self):
+        start, end = sr.month_range(2026, 11)
+        self.now = start - 3600
+        first = self.journal()
+        self.run_for(first, 10 * 86400 + 3600)          # ... then crash: no close()
+        self.now += 6 * 3600                            # 6 h down
+        second = self.journal()                         # new run reads the file
+        self.run_for(second, end - self.now + 600)
+        second.close()
+        up = second.uptime(start, end, now=end + 3600)
+        self.assertTrue(up['complete'])
+        self.assertAlmostEqual(up['down_s'], 6 * 3600 + 600, delta=600)
+        self.assertGreater(up['pct'], 99.0)
+        with open(self.path) as fh:
+            data = json.load(fh)
+        self.assertEqual(set(data), {'version', 'runs'})            # nothing else in the file
+        self.assertEqual(len(data['runs']), 2)
+
+    def test_first_month_partial_and_no_data(self):
+        start, end = sr.month_range(2026, 11)
+        self.now = _ts(2026, 11, 20)
+        journal = self.journal()
+        self.assertIsNone(journal.uptime(start, end))
+        self.run_for(journal, 86400)
+        up = journal.uptime(start, end, now=end)
+        self.assertFalse(up['complete'])
+        self.assertEqual(up['since'], '2026-11-20')
+        self.assertIsNone(journal.uptime(*sr.month_range(2026, 10), now=end))
+
+    def test_broken_file_and_unwritable(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, 'w') as fh:
+            fh.write('{broken')
+        with self.assertLogs(logger, 'WARNING'):
+            journal = self.journal()
+            journal.tick()
+        self.assertEqual(len(journal._runs), 1)
+        bad = UptimeJournal(os.path.join(self.path, 'x', 'y.json'), clock=lambda: self.now)
+        with self.assertLogs(logger, 'WARNING') as logs:
+            bad.tick()
+            self.now += 600
+            bad.tick()
+        self.assertEqual(len([o for o in logs.output if 'not written' in o]), 1)   # once until it works again
+
+    def test_old_runs_dropped(self):
+        journal = self.journal()
+        journal.tick()
+        journal.close()
+        self.now += 500 * 86400
+        later = self.journal()
+        later.tick()
+        self.assertEqual(len(later._runs), 1)
 
 
 class TestJob(unittest.TestCase):
@@ -377,7 +496,8 @@ class TestHubJobs(unittest.TestCase):
             hub = notify.create_notify(Cfg, popt_core=FakeCore())
             hub_no_core = notify.create_notify(Cfg)
         notify.uninstall()
-        self.assertEqual([type(j).__name__ for j in hub._jobs], ['StatusReportJob'])
+        self.assertEqual([type(j).__name__ for j in hub._jobs], ['UptimeJournal', 'StatusReportJob'])
+        self.assertIs(hub._jobs[1]._journal, hub._jobs[0])
         self.assertEqual(hub_no_core._jobs, [])
 
 

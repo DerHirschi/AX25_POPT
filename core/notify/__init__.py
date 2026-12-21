@@ -113,8 +113,11 @@ def create_notify(popt_cfg, popt_core=None, security=None):
     bbs_mail.set_bbs_provider(get_bbs if callable(get_bbs) else None)
     if popt_core is not None:                                   # monthly report (PRIO 54), off by default
         from core.notify import status_report
+        from core.notify.uptime import UptimeJournal
+        journal = UptimeJournal()
+        hub.add_job(journal)
         job = status_report.StatusReportJob(popt_cfg.get_notify_cfg, popt_core,
-                                            get_bbs if callable(get_bbs) else None)
+                                            get_bbs if callable(get_bbs) else None, journal=journal)
         status_report.set_current_job(job)
         hub.add_job(job)
     engine = getattr(security, 'engine', None)
