@@ -161,6 +161,7 @@ class TestLinkViews(unittest.TestCase):
     def test_x_labels_fit_the_width(self):
         chart = self.open('rtt')[0]
         ax = chart.fig.axes[0]
+        chart._place_ticks()                # the layout may change the axes width after the first placing
         labels = [t.get_text() for t in ax.get_xticklabels()]
         self.assertLessEqual(len(labels), chart._max_ticks(ax, labels))
         chart.fig.set_size_inches(2.0, 2.0)
