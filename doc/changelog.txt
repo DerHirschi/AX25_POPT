@@ -654,13 +654,22 @@ Fixes:
   eintrag); bisher entstand eine Verbindung ohne Programm dahinter, die nichts beantwortete.
 - Multiport-TNC (mehrere TNC-Kanäle über ein KISS-Gerät): Frames auf den Kanälen der Slave-Ports wurden
   verworfen, nur der Kanal des Master-Ports kam an. Jetzt gibt der Master sie an den Slave-Port des Kanals weiter.
+- Node-Konsole (nur nach SYS-Login): EXTPROC zeigt die von PoPT verwalteten externen Programme (z. B. Direwolf)
+  und startet, stoppt oder startet sie neu (EXTPROC START|STOP|RESTART <Name>).
 - Node-Konsole (nur nach SYS-Login): WEBUSER zeigt die BBS-Web-Konten und offenen Anmeldungen (WEBUSER O),
   WEBUSER <Call> FULL|LIMITED|OFF|RESET setzt ihren Zustand. MESH (Mesh-Konsole) gibt es jetzt auch hier,
   nach SYS-Login oder mit dem Recht mesh_console.
 Fixes:
 - SYS-Auto-Login: Bei einem TNN-Alias mit Bindestrich (z. B. „XX0-GW:CALL>“ oder „CALL:XX0-GW>“) erkannte
   PoPT den Prompt nicht und antwortete nicht. Die Prüfung, dass der Prompt zur gerufenen Station gehört, bleibt.
-- SYS-Auto-Login: Auch der BPQ-Prompt „ALIAS:CALL} “ (geschweifte Klammer statt „>“) wird erkannt, gleiche Prüfung. Die Anmeldung an BPQ selbst (Antwort „PASSWORD …“) folgt in einer späteren Version.
+- CLI-Ausgaben bei Stationen mit 7-Bit- oder anderem eingeschränkten Zeichensatz: Zeichen, die der Zeichensatz
+  nicht kann, werden umschrieben (ä → ae, Diagrammbalken → #, Linien → -) statt weggelassen. UTF-8 und CP437
+  bleiben unverändert.
+- SYS-Auto-Login: Auch der BPQ-Prompt „ALIAS:CALL} “ (geschweifte Klammer statt „>“) wird erkannt, gleiche Prüfung.
+- SYS-Login an BPQ-Knoten: Auf die Abfrage „ALIAS:CALL} n n n n n“ antwortet PoPT einmal mit
+  „PASSWORD <5 Zeichen>“ (eingetragener Login-Befehl, sonst PASSWORD), ohne Füllzeichen und Scheinantworten;
+  erst das „Ok“ der Station gibt den Sysop-Status (BPQ schweigt bei falscher Antwort). Login-Befehl in der
+  Station auf PASSWORD setzen.
 - BBS: Das FWD-Symbol blieb nach dem Ende eines Forwards manchmal an (Sitzung ohne Verbindung blieb in der
   Liste). Tote Forward-Sitzungen werden jetzt erkannt und entfernt, das Symbol folgt der Liste.
 - BBS: Eine Partner-SID mit Text dahinter (z. B. S&F-Passwort) wurde nicht als SID erkannt.
