@@ -292,5 +292,116 @@ class TestOtherPartners(FlowEnv):
         self.assertEqual(fa._mode, 'FBB')
 
 
+class TestReviewR22d(FlowEnv):
+    """ R22d S1-S3, N1-N3, N6 """
+
+    def slave(self, box):
+        cb = link(box.partner)
+        fb = BBSConnection(box.bbs, cb, tx=False)
+        self.feed(fb, f'{SID_XR}\r'.encode())
+        take(cb)
+        return fb, cb
+
+    def test_s1_ex_inside_a_line_is_no_end(self):
+        box = Box('MD2XR')
+        fb, cb = self.slave(box)
+        self.feed(fb, b'SP MD3USR @ MD1BBS < MD4XYZ $EX1\r')
+        self.assertEqual(take(cb), b'OK\r')
+        self.feed(fb, b'Links\r\r siehe http://a/ex\r')               # frame 1: no end yet
+        self.assertEqual(take(cb), b'')
+        self.assertEqual(box.stored, [])
+        self.feed(fb, b'Rest\r' + CNTRL_Z + b'\r')                     # frame 2
+        self.assertEqual(take(cb), b'>\r')
+        self.assertIn(b'http://a/ex', box.stored[0]['raw'])
+        self.assertIn(b'Rest', box.stored[0]['raw'])
+
+    def test_s1_ex_line_ends_the_mail(self):
+        box = Box('MD2XR')
+        fb, cb = self.slave(box)
+        self.feed(fb, b'SB ALL @ WW < MD4XYZ $EX2\r')
+        take(cb)
+        self.feed(fb, b'Titel\r\rText\r/EX\r')
+        self.assertEqual(take(cb), b'>\r')
+        self.assertEqual([m['bid'] for m in box.stored], ['EX2'])
+        self.assertNotIn(b'/EX', box.stored[0]['raw'])
+
+    def test_s2_greeting_with_arrow(self):
+        box = Box('MD2XR', mails=[('P', 'MD3A', 'MD2XR', 'MD4ABC', 'G1_MD1BBS')])
+        fa, ca = self.master(box)
+        self.feed(fa, f'{SID_XR}\rHallo -->\rde MD2XR>\r'.encode())
+        self.assertEqual(take(ca), box.sid().encode() + b'\r')
+        self.feed(fa, b'>\r')
+        self.assertEqual(take(ca), b'SP MD3A @ MD2XR < MD4ABC $G1_MD1BBS\r')
+        self.feed(fa, b'OK\r')
+        self.assertTrue(take(ca).endswith(CNTRL_Z + b'\r'))
+
+    def test_s2_greeting_split_and_arrow_at_frame_end(self):
+        box = Box('MD2XR', mails=[('P', 'MD3A', 'MD2XR', 'MD4ABC', 'G2_MD1BBS')])
+        fa, ca = self.master(box)
+        self.feed(fa, f'{SID_XR}\rWelcome <-->'.encode())                # no EOL: no prompt yet
+        self.assertEqual(take(ca), b'')
+        self.feed(fa, b' here\rHallo -->\r')                             # split at a line: early SID
+        take(ca)
+        # the slave still sends the end of its greeting, then '>' for our SID, then answers the SP
+        self.feed(fa, b'de MD2XR>\r')
+        self.assertEqual(take(ca), b'SP MD3A @ MD2XR < MD4ABC $G2_MD1BBS\r')
+        self.feed(fa, b'>\rOK\r')
+        self.assertTrue(take(ca).endswith(CNTRL_Z + b'\r'))
+        self.feed(fa, b'>\r')
+        self.assertEqual(box.acks, {'G2_MD1BBS': 'S+'})
+
+    def test_s2_prompt_split_over_frames(self):
+        box = Box('MD2XR')
+        fa, ca = self.master(box)
+        self.feed(fa, f'{SID_XR}\rMD2'.encode())
+        self.feed(fa, b'XR>\r')
+        self.assertEqual(take(ca), box.sid().encode() + b'\r')
+
+    def test_s3_no_second_offer_when_ack_fails(self):
+        box = Box('MD2XR', mails=[('P', 'MD3A', 'MD2XR', 'MD4ABC', 'L1_MD1BBS')])
+        box.bbs.ack_next_fwd_q = lambda fwd_id, flag: None             # DB gives no row: stays in next_q
+        fa, ca = self.master(box)
+        self.feed(fa, f'{SID_XR}\rMD2XR>\r'.encode())
+        self.feed(fa, b'>\r')
+        self.assertEqual(take(ca).count(b'SP '), 1)
+        self.feed(fa, b'NO\r>\r')
+        self.assertEqual(take(ca), b'F>\r')
+
+    def test_n1_unknown_send_command_gets_no(self):
+        box = Box('MD2XR')
+        fb, cb = self.slave(box)
+        self.feed(fb, b'SX MD3USR @ MD1BBS < MD4XYZ $X9\r')
+        self.assertEqual(take(cb), b'NO\r>\r')
+        self.assertFalse(fb.is_closed())
+
+    def test_n2_crlf_split_before_mail(self):
+        box = Box('MD2XR')
+        fb, cb = self.slave(box)
+        self.feed(fb, b'SB ALL @ WW < MD4XYZ $N2\r')
+        take(cb)
+        self.feed(fb, b'\nTitel N2\r\nText\r\n' + CNTRL_Z + b'\r\n')
+        self.assertEqual(box.stored[0]['subject'], 'Titel N2')
+
+    def test_n6_timeout_and_abort_in_mail(self):
+        box = Box('MD2XR', mails=[('P', 'MD3A', 'MD2XR', 'MD4ABC', 'T1_MD1BBS')])
+        fa, ca = self.master(box)
+        self.feed(fa, f'{SID_XR}\rMD2XR>\r'.encode())
+        self.feed(fa, b'>\rOK\r')
+        fa._conn_to_timer -= 3600                                       # dead link
+        fa.connection_cron()
+        self.assertTrue(fa.is_closed())
+        self.assertEqual(box.acks, {})
+        self.assertEqual(box.errors(), 1)
+        rx = Box('MD2XR')
+        fb, cb = self.slave(rx)
+        self.feed(fb, b'SB ALL @ WW < MD4XYZ $T2\r')
+        self.feed(fb, b'Titel\r\rhalbe Mail')
+        fb._conn_to_timer -= 3600
+        fb.connection_cron()
+        self.assertTrue(fb.is_closed())
+        self.assertEqual(rx.stored, [])
+        self.assertIn('T2', fb.get_fwd_header())                       # end_fwd_conn frees the incoming BID
+
+
 if __name__ == '__main__':
     unittest.main()

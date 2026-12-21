@@ -106,6 +106,32 @@ class TestMultiChReinit(unittest.TestCase):
                                  ('init', 1), ('init', 2)])
         self.assertEqual(sorted(pm.ax25_ports), [0, 1, 2])
 
+    def test_slave_only_reinit_leaves_master(self):
+        # K2 (AX25>CORE-7, fixed in ax25Port_MultiCH_TNC 68080993): a slave restarts alone
+        order = []
+        master, slave = mock.Mock(), mock.Mock()
+        pm = types.SimpleNamespace(_popt_handler=types.SimpleNamespace(api=mock.Mock()),
+                                   ax25_ports={0: master, 1: slave})
+
+        def close(pid):
+            order.append(('close', pid))
+            pm.ax25_ports.pop(pid, None)
+
+        def init(port_id):
+            order.append(('init', port_id))
+            pm.ax25_ports[port_id] = mock.Mock()
+            return True
+        pm._run_shutdown_steps = lambda pid: order.append(('steps', pid))
+        pm.close_port = close
+        pm.init_port = init
+        pm._start_reinit_port = lambda pid: PortManager._start_reinit_port(pm, pid)
+        with mock.patch('core.port_manager.time.sleep'), \
+                mock.patch('core.port_manager.POPT_CFG.get_port_CFGs', return_value=self.CFGS):
+            PortManager._reinit_port(pm, 1)
+        self.assertEqual(order, [('steps', 1), ('close', 1), ('init', 1)])
+        self.assertIs(pm.ax25_ports[0], master)
+        pm.ax25_ports[1].set_block_incoming_conn.assert_called_once_with(0)
+
     def test_reinits_run_one_at_a_time(self):
         import threading
         inside, overlap = [], []

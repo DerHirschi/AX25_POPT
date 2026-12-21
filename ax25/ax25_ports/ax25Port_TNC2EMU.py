@@ -258,19 +258,28 @@ class TNC2EMUPort(AX25Port):
 
     def _sync_local(self):
         """ Port thread: take the window's request over (client change of the session happens here). """
+        refused = None
         with self._local_lock:
             req, old = self._local_req, self._local
             if req is old:
                 return
+            if req is not None and self.transport is not None and self.transport.occupant():
+                # a TCP client got in between the window's check and 'suspended' (review R21a NIT-2):
+                # first come, first served - the window is told 'in use' instead of sharing the port
+                refused, req = req, None
+                self._local_req = None
             self._local = req
             if req is None and self.transport is not None:
                 self.transport.suspended = False
+        if refused is not None:
+            refused.busy_with = self.transport.occupant()
+            refused.close()                 # not opened: no client change of the session
         if old is not None:
             old.close()
         if req is not None:
             req.on_client = self._on_client
             req.open()
-        elif self.transport is not None and self.transport.connected:
+        elif old is not None and self.transport is not None and self.transport.connected:
             self._on_client(True, self.transport.peer)      # e.g. a PTY client that stayed open
 
     def _client_transport(self):

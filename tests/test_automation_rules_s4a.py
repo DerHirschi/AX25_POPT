@@ -104,6 +104,25 @@ class ValidateTest(unittest.TestCase):
         r['source'] = 'remote'
         self.assertTrue(any('at least 60' in e for e in R.validate_rule(r)[0]))
 
+    def test_local_rule_not_refused_by_brake(self):
+        """ review R21b: the hard limits only apply to rules with radio actions """
+        local = rule('a', {'type': 'cli', 'command': 'X'}, [{'type': 'gpio_set', 'pin': 17}],
+                     brake={'min_interval_s': 0, 'max_per_hour': 1000})
+        self.assertEqual(R.validate_rule(local), ([], []))
+        eng = R.RuleEngine([local])
+        self.assertEqual([r['id'] for r in eng.rules()], ['a'])
+        radio = dict(local, actions=[{'type': 'beacon', 'beacon_id': 'b'}])
+        self.assertTrue(R.validate_rule(radio)[0])
+        nan = dict(local, brake={'min_interval_s': float('nan'), 'max_per_hour': 6})
+        self.assertTrue(R.validate_rule(nan)[0])                    # still numbers, finite
+
+    def test_per_hour_whole_number(self):
+        for actions in ([{'type': 'var', 'name': 'x'}], [{'type': 'beacon', 'beacon_id': 'b'}]):
+            r = rule('a', {'type': 'cli', 'command': 'X'}, actions, brake={'min_interval_s': 600, 'max_per_hour': 6.5})
+            self.assertTrue(any('whole number' in e for e in R.validate_rule(r)[0]), actions)
+            r['brake']['max_per_hour'] = 6.0
+            self.assertEqual(R.validate_rule(r)[0], [])
+
     def test_mqtt_radio_needs_release(self):
         r = rule('a', {'type': 'mqtt', 'topic': 't'}, [{'type': 'beacon', 'beacon_id': 'b'}])
         self.assertTrue(R.validate_rule(r)[0])

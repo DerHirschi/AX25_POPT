@@ -84,6 +84,27 @@ class TestRequestDisco(unittest.TestCase):
         self.assertEqual(conn.calls, ['disco', 'disco', 'cleanup'])
         self.assertEqual(conn.tx_buf_ctl, [])
 
+    def test_loop_ends_while_queuing(self):
+        port, conn = make_port(), FakeConn()
+        port.connections[conn.uid] = conn
+
+        class EndingQueue(deque):
+            def append(self, item):
+                super().append(item)
+                port._loop_is_running = False           # port loop stops right now (other thread)
+        port._disco_requests = EndingQueue()
+        port.request_disco(conn, hard=True)
+        self.assertEqual(conn.calls, ['disco', 'disco', 'cleanup'])
+        self.assertFalse(port._disco_requests)
+
+    def test_loop_end_drains_the_rest(self):
+        port, conn = make_port(), FakeConn()
+        port.connections[conn.uid] = conn
+        port.request_disco(conn)                        # queued, loop still running
+        port._loop_is_running = False
+        port._port_loop()                               # loop body not entered, end of loop drains
+        self.assertEqual(conn.calls, ['disco'])
+
     def test_gone_link_and_errors(self):
         port, conn = make_port(), FakeConn()
         port.request_disco(conn, hard=True)                   # not (any more) on this port

@@ -7,7 +7,7 @@ import time
 from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
-    getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg
+    getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_shutdown_cfg
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
 from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
 
@@ -21,6 +21,7 @@ from cfg.ext_process_cfg import normalize_ext_process_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
 from cfg.web_cfg import getNew_web_cfg, normalize_web_cfg
+from cfg.notify_cfg import getNew_notify_cfg, normalize_notify_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
@@ -90,6 +91,7 @@ class Main_CFG:
         self._writer = None                     # BackgroundFileWriter, created by the first request_save()
         self._writer_closed = False             # after close_saves() every save is synchronous
         self._runtime = {}                      # name -> RuntimeFile (Autosave V2, cfg/runtime_store.py)
+        self._move_backup = ''                  # backup dir of this start before data moved (backup_before_move)
         self._default_cfg_tab = {
             ##########################
             SCHEMA_KEY: CFG_SCHEMA,             # file layout version (cfg/cfg_migrate.py)
@@ -100,6 +102,7 @@ class Main_CFG:
             ##########################
             # Units of the display (cfg/units.py); stored values stay metric
             'unit_cfg': getNew_unit_cfg,
+            'shutdown_cfg': getNew_shutdown_cfg,   # disconnect time limit at shutdown (core/shutdown_disconnect.py)
             'converse': getNew_converse_cfg,   # Converse settings (cfg/converse_cfg.py, DEV-Converse)
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
             'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
@@ -153,6 +156,9 @@ class Main_CFG:
             ##########################
             # -- Web interface (cfg/web_cfg.py, DEV-Web); local only, never written remotely
             'web': getNew_web_cfg,
+            ##########################
+            # -- Notifications (cfg/notify_cfg.py, Headless S2); off by default
+            'notify': getNew_notify_cfg,
             ##########################
             # -- STATION CFGs
             'stat_cfgs': {},
@@ -379,6 +385,15 @@ class Main_CFG:
         """ Normalized and stored. Local settings only: the remote admin never calls this. """
         self._config['web'] = normalize_web_cfg(web_cfg)
 
+    # Notifications (cfg/notify_cfg.py, Headless S2, H11)
+    def get_notify_cfg(self) -> dict:
+        """ A normalized copy """
+        return normalize_notify_cfg(self._config.get('notify', {}))
+
+    @_locked
+    def set_notify_cfg(self, notify_cfg: dict):
+        self._config['notify'] = normalize_notify_cfg(notify_cfg)
+
     # CLI command aliases (DEV-CLI CLI-22; normalized by cli/cli_alias.py)
     def get_cli_alias_cfg(self) -> dict:
         """ {CLI type: {ALIAS: command line}}, a normalized copy """
@@ -468,25 +483,29 @@ class Main_CFG:
     def _init_runtime_files(self, specs=None):
         """ Load the runtime files of RUNTIME_FILES; move their keys out of an old main config.
         If a runtime file cannot be written, its keys stay in the main config (next start again). """
-        backup_done = []
         moved = 0
-
-        def backup():
-            if not backup_done:
-                backup_done.append(make_backup(tag='runtime'))
-                logger.info(f'Main CFG: runtime data leaves {CFG_MAIN_data_file}, '
-                            f'backup of the config files: {backup_done[0]}')
-
         for name, spec in (RUNTIME_FILES if specs is None else specs).items():
             store = RuntimeFile(name, spec.filename, spec.factory)
             store.load()
             self._runtime[name] = store
             try:
-                moved += move_keys(self._config, store, spec.keys, backup=backup)
+                moved += move_keys(self._config, store, spec.keys, backup=self.backup_before_move)
             except Exception as ex:
                 logger.error(f'Main CFG: runtime data {name} not moved to {spec.filename}: {ex!r} '
                              f'- stays in {CFG_MAIN_data_file}', exc_info=True)
         return moved
+
+    def backup_before_move(self) -> str:
+        """ Copy of the config files before runtime data leaves popt_cfg.popt (Autosave V2): the
+        runtime files of RUNTIME_FILES here, the connection history before its import into the SQL
+        database (ax25Statistics, S3). One backup per start, taken by the first caller; later calls
+        return its directory. Raises OSError if the copy fails: the caller keeps the data where it is. """
+        with self._cfg_lock:
+            if not self._move_backup:
+                self._move_backup = make_backup(tag='runtime')
+                logger.info(f'Main CFG: runtime data leaves {CFG_MAIN_data_file}, '
+                            f'backup of the config files: {self._move_backup}')
+            return self._move_backup
 
     def runtime_file(self, name: str) -> RuntimeFile:
         """ Runtime data file of RUNTIME_FILES (KeyError if unknown). Access: see cfg/runtime_store.py """
