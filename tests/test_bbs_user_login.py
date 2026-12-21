@@ -325,6 +325,22 @@ class TestBoxLogin(unittest.TestCase):
         self.assertTrue(all('try again in' in out for out in outs[5:]))
         self.assertEqual(set(self.sec.seen), {('198.51.100.23', 'MD3USR')})   # telnet IP, base call
 
+    def test_origin_ip_two_sessions_same_call(self):
+        """ Review P19 NIT-4: the Telnet session is found by the call; with two sessions of this call and
+            different IPs no IP goes to the security system (not the wrong one). """
+        def origin_with(sessions):
+            return SimpleNamespace(to_call_str='MD3USR-7', is_local_link=None, axip_add=('', 0), via_calls=[],
+                                   own_port=SimpleNamespace(port_kind='TELNET', get_telnet_sessions=lambda: sessions))
+        for sessions, ip in (([dict(call='MD3USR-7', ip='198.51.100.23')], '198.51.100.23'),
+                             ([dict(call='MD3USR-7', ip='198.51.100.23'), dict(call='MD3USR-7', ip='203.0.113.9')], ''),
+                             ([dict(call='MD3USR-7', ip='198.51.100.23'), dict(call='MD3USR-7', ip='198.51.100.23'),
+                               dict(call='MD5ABC', ip='203.0.113.9')], '198.51.100.23')):
+            with self.subTest(sessions=sessions):
+                c, _ = self.box(call='MD3USR-7')
+                c._connection.is_local_link = lambda: True
+                c._connection._wire = SimpleNamespace(LINK_Connection=origin_with(sessions))
+                self.assertEqual(c._origin_ip(), ip)
+
     def test_forward_partner_is_not_asked(self):
         c, sent = self.box(call='MD7BOX', entries={'MD7BOX': ent()})
         bbs = c._port_handler.get_bbs.return_value

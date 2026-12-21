@@ -244,12 +244,12 @@ class BoxCLI(DefaultCLI):
         if getattr(port, 'port_kind', '') == 'TELNET':
             call = str(getattr(origin, 'to_call_str', '') or '')
             try:
-                for sess in port.get_telnet_sessions():
-                    if sess.get('call') == call:
-                        return str(sess.get('ip') or '')
+                ips = {str(sess.get('ip') or '') for sess in port.get_telnet_sessions() if sess.get('call') == call}
             except Exception:
                 return ''
-            return ''
+            # review P19 NIT-4: found by the call; two sessions with this call (e.g. guests) and different
+            # IPs: report none rather than the IP of the wrong session to the security system
+            return ips.pop() if len(ips) == 1 else ''
         return conn_ip(origin)
 
     def _report_login(self, kind: str, pw_type: str):
