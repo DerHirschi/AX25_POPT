@@ -818,6 +818,11 @@ Neu:
 - Einstellungen › Allgemein: neuer Rahmen „Gästebuch (Node-CLI)“ mit dem Schalter für das Gästebuch (SHOUT/GUEST)
   und drei Werten: Abstand je Rufzeichen in Minuten, Einträge je Rufzeichen und Tag (beide 0 = keine Grenze) und
   gespeicherte Einträge. Ab Werk aus. Wird der Reiter höher als das Fenster, rollt er senkrecht.
+- Routing › Netz › Schema: Sperren an den Link-Kanten. Die Kurzzeichen aus dem Reiter Links (E< E> T) stehen an
+  der Kante zum Link, eine Transit-Sperre zeichnet die Kante gestrichelt. Darunter die Legende; im Detail eines
+  Links oder Ziels stehen alle seine Sperren mit Quelle und Zeit. Gesamtsystem: im Kasten ROUTER die Zeile
+  „Sperren E2 T1 R3 P1“ (nur wenn es Sperren gibt); ein Doppelklick auf den Kasten öffnet das Routing-Fenster im
+  Reiter Ziele, nach Sperren sortiert.
 Fixes:
 - Routing-Fenster: Beim Öffnen wurde jedes Mal das große Logo (popt.png, 2,4 MB) neu geladen und als Fenstersymbol
   gesetzt; das kostete spürbar Zeit, auf dem Raspberry Pi deutlich mehr. Jetzt kommt das kleine Symbol aus dem

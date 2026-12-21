@@ -162,8 +162,9 @@ class RoutingWindow:
                 return tab_widget
         return area_widget
 
-    def show(self, area: str, key: str = '', select: str = ''):
-        """Switch to a tab (used by the status views: click on a line)."""
+    def show(self, area: str, key: str = '', select: str = '', sort: str = ''):
+        """Switch to a tab (used by the status views: click on a line). sort: column the tab sorts by, most
+        first (PRIO 10: 'locks' from the system schema)."""
         tab = self._tabs.get((area, key)) or next((t for (a, _k), t in self._tabs.items() if a == area), None)
         if tab is None:
             return
@@ -178,6 +179,8 @@ class RoutingWindow:
         if select and hasattr(tab, 'select_item'):
             self._pending_select[tab] = select
             tab.select_item(select)
+        if sort and hasattr(tab, 'sort_by_column'):
+            tab.sort_by_column(sort)
         self._next_data = 0.0
 
     # ---- tasker (Tk thread, called by guiMain's ToplevelManager / win_gc) ------------------
