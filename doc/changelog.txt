@@ -487,6 +487,11 @@ Neu:
   antwortet hinter ihrer SID; falsch: „*** pw failure“ und Trennung. Fehlversuche zählen beim Dienst
   BBS-Login der Sicherheit.
 - BBS: Forward über NET/ROM-L4 je Partner annehmbar (Forward-Einstellungen, ab Werk aus).
+- BBS: Achtung, geändert: Ein eingehender Forward wird nur noch angenommen, wenn der Partner genau so kommt
+  wie eingetragen: Rufzeichen mit der eingetragenen SSID, über den eingetragenen Port, bei AXIP von der
+  eingetragenen Adresse (ein AXIP-Partner ohne Adresse wird abgewiesen), über NET/ROM-L4 nur mit Haken,
+  über Telnet nie. Bisher reichte das Grundrufzeichen auf jedem Weg. Abgewiesene Partner meldet die BBS dem
+  Sysop per PN. AXIP-Hostnamen werden im Hintergrund aufgelöst und zwischengespeichert.
 - BBS-Web: Mailbox-Befehl WEBCODE <code> bestätigt eine Anmeldung im BBS-Web für das eigene Rufzeichen (bei
   gesetztem BBS-Passwort erst nach dem BBS-Login; über Telnet nur mit dem Telnet-Passwort dieses Rufzeichens).
 - Oberfläche: Das Startbild zeigt das PoPT-Logo; Hauptfenster und alle Fenster haben das Logo als Symbol.

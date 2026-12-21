@@ -47,6 +47,11 @@ _DE_EN = {
     'bbs_fwd_sf_pw_hint': ('Passwort = BBS-Passwort des Partners in der UserDB',
                            "Password = the partner's BBS password in the UserDB"),
     'bbs_fwd_in_l4': ('Forward auch über NET/ROM-L4 annehmen', 'Accept the forward over NET/ROM L4 too'),
+    # review R19d SOLL 2: neither way proves the partner's call
+    'bbs_fwd_way_hint': ('AXIP-Adresse und NET/ROM-L4 sind kein Nachweis (UDP-Absender fälschbar): '
+                         'nur nach Absprache, besser mit S&F-Passwort',
+                         'AXIP address and NET/ROM L4 prove nothing (UDP sender can be faked): '
+                         'only by arrangement, better with an S&F password'),
     'bbs_fwd_mode': ('Forward-Verfahren:', 'Forward protocol:'),
     'bbs_fwd_mode_hint': ('AUTO: FBB, wenn die SID des Partners F hat, sonst W0RLI/MBL (eine Mail je Vorgang)',
                           "AUTO: FBB if the partner's SID has F, else W0RLI/MBL (one mail at a time)"),

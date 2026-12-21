@@ -275,6 +275,8 @@ class BBS_FWD_Settings(ttk.Frame):
         ttk.Checkbutton(fwd_in_l4_f,
                         variable=fwd_in_l4_var,
                         text=self._getTabStr('bbs_fwd_in_l4')).pack(side=tk.LEFT, expand=False)
+        ttk.Label(fwd_in_l4_f, text=self._getTabStr('bbs_fwd_way_hint'),
+                  wraplength=420, justify=tk.LEFT).pack(side=tk.TOP, anchor=tk.W, expand=False)
 
         #################
         # sf_pw_f: password protected S&F (OpenBCM SFPWTYPE, PRIO 19)
