@@ -118,6 +118,8 @@ class APRSnodeTab:
             ent['altitude'] = aprs_pack['altitude']
         if 'weather' in aprs_pack:
             ent['weather'] = aprs_pack['weather']  # If it's a WX station
+        if is_object and 'alive' in aprs_pack:
+            ent['alive'] = bool(aprs_pack['alive'])  # killed objects stay off the web map (PRIO 66)
         # Add more fields as needed, e.g., 'status', 'telemetry', etc.
 
         if node_id in self._node_tab:
@@ -233,6 +235,13 @@ class APRSnodeTab:
     def get_pos_fm_node_tab(self, node_id: str):
         return self._node_tab.get(node_id, {}).get('position', (0, 0))
     """
+
+    def map_rows(self):
+        """ PRIO 66: shallow copies of the node and object entries for aprs_map (copied under the store lock,
+        the objects are written under the same lock in _update_node) """
+        with self._store.locked():
+            return ([dict(ent) for ent in self._node_tab.values()],
+                    [dict(ent) for ent in self._object_tab.values()])
 
     def get_obj_tab(self):
         return self._object_tab
