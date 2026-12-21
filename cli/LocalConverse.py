@@ -28,7 +28,8 @@ NO_L4_REASON = 'NET/ROM not available'
 TCP_LOGIN    = 15.0     # s an incoming TCP link has for its /..HOST exchange (DEV-Security, S2)
 DOWN_GRACE   = 300.0    # s an active partner may be down before it is a condition (warning)
 LEARNED_SHOW = 600.0    # s a taken over partner name stays an 'info' condition
-_HOST_LIMIT_KEYS = ('link_rate_lines', 'link_rate_window', 'link_queue', 'remote_users_max', 'dests_max')
+_HOST_LIMIT_KEYS = ('link_rate_lines', 'link_rate_window', 'link_queue', 'remote_users_max', 'dests_max',
+                    'dump_max', 'chan_per_remote', 'remote_members_link')
 
 
 class ConverseChannel:
@@ -396,7 +397,8 @@ class LocalConverse:
         link = TcpHostLink.accepted(self, p.name, sock, ip, port, to_radio=p.cfg.get('to_radio', False))
         self._ensure_hostname()
         if not self._engine.link_open(link, self._sink(link), self._closer(link), peer=p.name, outgoing=False,
-                                      expect=p.cfg.get('host', ''), on_air=False, net=not link.radio):
+                                      expect=p.cfg.get('host', ''), on_air=False, net=not link.radio,
+                                      pending=self._pending(link)):
             logger.warning(f"Converse: host link from {p.name} over TCP refused (table full or closed)")
             return False
         with self._plock:
@@ -547,7 +549,8 @@ class LocalConverse:
         from cli.cli_frontends.cliConvLink import ConverseLinkCLI, CLI_TYP_CONV_LINK
         self._ensure_hostname()
         if not self._engine.link_open(connection, self._sink(connection), self._closer(connection),
-                                      peer=p.name, outgoing=False, expect=p.cfg.get('host', '')):
+                                      peer=p.name, outgoing=False, expect=p.cfg.get('host', ''),
+                                      pending=self._pending(connection)):
             logger.warning(f"Converse: host link from {p.name} refused (table full or closed)")
             return False
         with self._plock:
@@ -560,6 +563,14 @@ class LocalConverse:
         connection.cli_type = CLI_TYP_CONV_LINK
         logger.info(f"Converse: incoming host link from {p.name}")
         return True
+
+    @staticmethod
+    def _pending(connection):
+        """ Bytes the transport of a host link still has to send (AX.25 tx buffer and unACK frames,
+        NET/ROM, TCP): the engine passes the state dump on in pieces while it is small """
+        def pending(_conn=connection):
+            return int(getattr(_conn, 'get_tx_buff_len', 0) or 0) + int(getattr(_conn, 'get_unACK_buff_len', 0) or 0)
+        return pending
 
     @staticmethod
     def _sink(connection):
@@ -791,7 +802,8 @@ class LocalConverse:
                         self._opened.add(conn)
                     if not self._engine.link_open(conn, self._sink(conn), self._closer(conn), peer=p.name,
                                                   outgoing=True, expect=p.cfg.get('host', ''),
-                                                  on_air=False, net=not getattr(conn, 'radio', False)):
+                                                  on_air=False, net=not getattr(conn, 'radio', False),
+                                                  pending=self._pending(conn)):
                         self._closer(conn)('refused')
                     continue
                 if sent_at is None:
@@ -808,7 +820,8 @@ class LocalConverse:
                         self._host_wait.pop(conn, None)
                         self._opened.add(conn)
                     if not self._engine.link_open(conn, self._sink(conn), self._closer(conn),
-                                                  peer=p.name, outgoing=True, expect=p.cfg.get('host', '')):
+                                                  peer=p.name, outgoing=True, expect=p.cfg.get('host', ''),
+                                                  pending=self._pending(conn)):
                         self._closer(conn)('refused')
                 elif now - sent_at > float(self._engine.limits['host_timeout']):
                     logger.info(f"Converse: host link {p.name}: 'convers' not acknowledged")
