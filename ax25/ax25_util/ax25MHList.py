@@ -71,6 +71,10 @@ def base_call(call: str) -> str:
 _MUTABLE_ATTS = ('to_calls', 'route', 'all_routes')
 
 
+# upper limits of the whole-number alarm settings (same as cfg/schema/mh.py)
+ALARM_INT_MAX = {'parm_distance_alarm': 20000, 'parm_lastseen_alarm': 3650, 'parm_alarm_auto_reset_min': 1440}
+
+
 class MyHeard:
     """
     The class attributes are the defaults (and the attribute list used by the
@@ -352,13 +356,13 @@ class MHList:
 
     def set_alarm_cfg(self, cfg: dict) -> bool:
         """ Sets the given keys of get_alarm_cfg(). Distances in km, days as whole numbers >= 0
-        (0 = off), ports 0..9. Invalid values -> False, nothing changed. """
+        (0 = off), ports 0..9; upper limits as in cfg/schema/mh.py. Invalid values -> False, nothing changed. """
         new = self.get_alarm_cfg()
         try:
-            for key in ('parm_distance_alarm', 'parm_lastseen_alarm', 'parm_alarm_auto_reset_min'):
+            for key, top in ALARM_INT_MAX.items():
                 if key in cfg:
                     val = int(cfg[key])
-                    if val < 0:
+                    if not 0 <= val <= top:
                         return False
                     new[key] = val
             for key in ('parm_new_call_alarm', 'parm_distance_direct_only'):

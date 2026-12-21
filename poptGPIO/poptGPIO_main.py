@@ -14,6 +14,19 @@ def _level(pin_conf: dict, value: bool) -> bool:
     return value
 
 
+class GpioNotConfigured(IOError):
+    """ No GPIO device and no pin configured: GPIO is simply off (most computers). A subclass of
+    IOError, so callers that catch IOError keep working; the core logs it only as DEBUG. """
+
+
+def has_configured_pins(gpio_cfg) -> bool:
+    """ True if the GPIO settings have at least one pin entry with a pin number """
+    for name, pin_conf in dict(gpio_cfg or {}).items():
+        if str(name).startswith('pin_') and isinstance(pin_conf, dict) and pin_conf.get('pin'):
+            return True
+    return False
+
+
 class poptGPIO_main:
     def __init__(self, port_handler):
         self._logTag = 'poptGPIO: '
@@ -23,8 +36,11 @@ class poptGPIO_main:
         # all hardware access runs in the hardware thread of the worker (G1).
         self._backend, backend_text = select_backend()
         if self._backend is None:
+            # LOGS>PLAN-AUTOMATION-1: without pins one INFO line; with pins one WARNING
+            if not has_configured_pins(POPT_CFG.get_gpio_cfg()):
+                logger.info(self._logTag + "no GPIO device, GPIO off")
+                raise GpioNotConfigured('no GPIO device, GPIO off')
             logger.warning(self._logTag + f"No GPIO Device found ! {backend_text}")
-            logger.warning(self._logTag + "Init failed !")
             raise IOError('No GPIO Device found !')
         logger.info(self._logTag + backend_text)
         self._is_pinctrl = self._backend.name == 'pinctrl'
@@ -35,11 +51,7 @@ class poptGPIO_main:
         self.cfg_generation = 1
         self._closed = False
 
-        ##################################
-        self._is_pms_alarm      = False
-        self._is_aprs_alarm     = False
-        self._is_sysop_alarm    = False
-        #self._is_custom_cli_cmd = {}
+        # S4d2: the alarm flags (PMS, APRS, sysop bell) live in the rule core (set_alarm via core_api)
         ##################################
         self._gpio_conf = POPT_CFG.get_gpio_cfg()
         ##################################
@@ -185,28 +197,6 @@ class poptGPIO_main:
 
     def get_pin_conf(self):
         return self._pin_cfg
-
-    #####################################################################
-    # get Alarms
-    def get_pms_alarm(self):
-        return bool(self._is_pms_alarm)
-
-    def get_aprs_alarm(self):
-        return bool(self._is_aprs_alarm)
-
-    def get_sysop_alarm(self):
-        return bool(self._is_sysop_alarm)
-
-    #####################################################################
-    # set Alarms
-    def set_pms_alarm(self, alarm: bool):
-        self._is_pms_alarm = bool(alarm)
-
-    def set_aprs_alarm(self, alarm: bool):
-        self._is_aprs_alarm = bool(alarm)
-
-    def set_sysop_alarm(self, alarm: bool):
-        self._is_sysop_alarm = bool(alarm)
 
     #####################################################################
     def _rest_levels(self) -> dict:

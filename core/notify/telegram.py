@@ -23,6 +23,7 @@ updates are logged (without token) and polling goes on after a growing pause (PO
 """
 import http.client
 import json
+import logging
 import re
 import ssl
 import threading
@@ -31,6 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from cfg.log_helpers import Throttle, log_throttled, mask_host
 from cfg.logger_config import logger
 from core.notify.targets import NotifyTarget
 
@@ -39,7 +41,7 @@ HTTP_TIMEOUT_S = 10
 POLL_TIMEOUT_S = 25             # long polling: the server holds the request up to this time
 POLL_BACKOFF_S = (5, 15, 30, 60, 120, 300)   # pause after 1st, 2nd, ... polling error in a row
 MAX_MSG_LEN    = 4000           # Telegram limit is 4096 characters
-UNKNOWN_LOG_S  = 600            # at most one log line per unknown chat in this time
+UNKNOWN_LOG_S  = 600            # at most one log line about unknown chats in this time (all chats together)
 TOKEN_RE       = re.compile(r'^\d{3,15}:[A-Za-z0-9_-]{30,64}$')
 _LOOPBACK      = ('127.0.0.1', 'localhost', '::1', '[::1]')
 _API_HOST      = 'api.telegram.org'
@@ -62,6 +64,11 @@ def parse_chat_ids(value) -> list:
         if chat and chat not in ret:
             ret.append(chat)
     return ret
+
+
+def mask_chat(chat) -> str:
+    """ Chat id for log lines: 'tg-' + 6 hex of the installation's host mask (not traceable without the key) """
+    return 'tg-' + mask_host(f'telegram:{chat}')[5:]
 
 
 def api_url_ok(base: str) -> bool:
@@ -164,8 +171,8 @@ class TelegramTarget(NotifyTarget):
             try:
                 self._api.send_message(chat, text)
                 done.add(chat)
-            except RuntimeError as ex:
-                logger.warning(f"Notify: telegram: {ex}")
+            except RuntimeError as ex:  # one try of one chat: the hub retries and logs the final drop (N2)
+                logger.debug(f"Notify: telegram: {ex}")
                 ok = False
         if ok:
             self._done = (None, set())
@@ -197,7 +204,7 @@ class TelegramPoller:
         self._offset     = 0
         self._stop       = threading.Event()
         self._thread     = None
-        self._unknown    = {}           # chat id: last log time
+        self._unknown    = Throttle(UNKNOWN_LOG_S, clock=lambda: self._clock())
         self.answered    = 0
         self.ignored     = 0
         self.errors      = 0
@@ -276,13 +283,14 @@ class TelegramPoller:
             self._api.send_message(chat, str(answer))
             self.answered += 1
         except RuntimeError as ex:
-            logger.warning(f"Notify: telegram answer: {ex}")
+            log_throttled(logger, logging.WARNING, ('notify', 'telegram', 'answer'), f"Notify: telegram answer: {ex}")
 
     def _log_unknown(self, chat):
+        """ Unknown senders: one INFO line per UNKNOWN_LOG_S for all of them, the chat id only masked
+            (a personal id, audit N3); many senders give no flood. """
         self.ignored += 1
-        now = self._clock()
-        if now - self._unknown.get(chat, -UNKNOWN_LOG_S) >= UNKNOWN_LOG_S:
-            self._unknown[chat] = now
-            if len(self._unknown) > 1000:
-                self._unknown.clear()
-            logger.warning(f"Notify: telegram: message from unknown chat {chat} ignored")
+        ok, suppressed = self._unknown.allow('unknown')
+        if ok:
+            more = f", +{suppressed} more" if suppressed else ''
+            logger.info(f"Notify: telegram: message from unknown chat {mask_chat(chat)} ignored"
+                        f"{more} ({self.ignored} in all)")

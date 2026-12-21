@@ -13,7 +13,9 @@ from cfg import cfg_schema as S
 from cfg import cfg_transfer
 from cfg.cfg_migrate import SCHEMA_KEY
 from cfg.popt_config import Main_CFG
-from cfg.schema import LOCAL_ONLY_SECTIONS, P, TYPES
+from cfg.default_config import getNew_MH_cfg
+from cfg.schema import (LOCAL_FIELDS, LOCAL_ONLY_SECTIONS, P, REMOTE_ALLOWLIST_AREAS, RUNTIME_SECTIONS,
+                        RUNTIME_SUBKEYS, TYPES, is_local_field)
 from cfg.string_tab_config import STR_TABLE_CONFIG
 
 from cfg_tmpdir import TmpDataDirMixin
@@ -57,6 +59,14 @@ class SchemaConsistencyTest(TmpDataDirMixin, unittest.TestCase):
                      'gui_main_parm.gui_lang', 'mcast_cfg.mcast_welcome_cooldown'):
             self.assertIn(path, covered)
         self.assertNotIn('mh_cfg.dx_alarm_hist', covered)
+
+    def test_allowlist_areas_fully_described(self):
+        # test matrix D4: every key of an area in REMOTE_ALLOWLIST_AREAS has an entry or is runtime data,
+        # else a remote SET of the whole area is refused. mh_cfg: the pilot, checked before PRP switches it.
+        for area in sorted(REMOTE_ALLOWLIST_AREAS | {'mh_cfg'}):
+            for path in S.leaf_paths({area: self.cfg.get_default_CFG_by_key(area)}):
+                with self.subTest(path=path):
+                    self.assertTrue(S.find(path) is not None or S.is_runtime_path(path))
 
 
 def _non_empty_areas():
@@ -347,6 +357,113 @@ class ValidateTest(unittest.TestCase):
 
     def test_unknown_path(self):
         self.assertEqual(self.bad('nothing.here', 1, 'cfg_sch_err_unknown')[1], ('nothing.here',))
+
+
+class RemoteSetTest(unittest.TestCase):
+    """ check_remote_set (allowlist step 1, draft DEV-PRP SKIZZE_FREIGABELISTE_REMOTE §9, test matrix
+    TESTMATRIX_FREIGABELISTE_MH A/B with mh_cfg) """
+
+    def setUp(self):
+        self.local = getNew_MH_cfg()
+        self.local['parm_alarm_ports'] = (0, 3)
+
+    def path_set(self, name, value):
+        found, current = S.get_path({'mh_cfg': self.local}, 'mh_cfg.' + name)
+        return S.check_remote_set('mh_cfg.' + name, value, current if found else None)
+
+    def test_single_paths(self):
+        for name, value, expected in (('parm_new_call_alarm', True, True), ('parm_distance_alarm', 120, 120),
+                                      ('parm_distance_alarm', '120', 120), ('parm_alarm_ports', [0, 3], (0, 3)),
+                                      ('parm_alarm_ports', [5], [5]), ('parm_alarm_auto_reset_min', 30, 30),
+                                      ('parm_distance_direct_only', False, False)):
+            with self.subTest(name=name, value=value):
+                self.assertEqual(self.path_set(name, value), (expected, [], []))
+        for name, value in (('parm_distance_alarm', -1), ('parm_distance_alarm', 20001),
+                            ('parm_distance_alarm', 'abc'), ('parm_distance_alarm', 50.5),
+                            ('parm_distance_alarm', True), ('parm_lastseen_alarm', 3651),
+                            ('parm_alarm_ports', [10]), ('parm_alarm_ports', '0,3')):
+            with self.subTest(name=name, value=value):
+                allowed, refused, errors = self.path_set(name, value)
+                self.assertEqual((allowed, refused, [e[0] for e in errors]), (None, [], ['mh_cfg.' + name]))
+                self.assertNotIn(str(value), repr(errors))              # never the value (§9.5)
+        for name, value in (('parm_alarm_ports.0', 5), ('parm_unknown', 1),       # A11, A14
+                            ('parm_mh_max_entries', 10)):                          # remote=False
+            with self.subTest(name=name):
+                self.assertEqual(self.path_set(name, value), (None, ['mh_cfg.' + name], []))
+        for name in ('dx_alarm_hist', 'last_alive'):                              # A15, A16: silently local
+            with self.subTest(name=name):
+                allowed, refused, errors = self.path_set(name, [1])
+                self.assertEqual((refused, errors), ([], []))
+                self.assertNotEqual(allowed, [1])
+
+    def test_whole_area(self):
+        local = self.local
+        self.assertEqual(S.check_remote_set('mh_cfg', dict(local), local), (local, [], []))           # B1
+        new = dict(local, parm_distance_alarm=120, dx_alarm_hist=['old'], last_alive=0)              # B2, B3
+        allowed, refused, errors = S.check_remote_set('mh_cfg', new, local)
+        self.assertEqual((refused, errors), ([], []))
+        self.assertEqual(allowed, dict(local, parm_distance_alarm=120))
+        self.assertIsNot(allowed, local)
+        self.assertEqual(S.check_remote_set('mh_cfg', dict(new, parm_unknown=1, parm_mh_max_routes=5), local),
+                         (None, ['mh_cfg.parm_mh_max_routes', 'mh_cfg.parm_unknown'], []))           # B4
+        self.assertEqual(S.check_remote_set('mh_cfg', {'parm_new_call_alarm': True}, local),
+                         (dict(local, parm_new_call_alarm=True), [], []))                           # B5
+        self.assertEqual(S.check_remote_set('mh_cfg', {}, local), (local, [], []))                  # B6
+        for value in ([], 'x', None):                                                               # B7
+            self.assertEqual(S.check_remote_set('mh_cfg', value, local), (None, ['mh_cfg'], []))
+        same = dict(local, parm_alarm_ports=[0, 3], parm_distance_alarm='50')                       # B8, B9
+        self.assertEqual(S.check_remote_set('mh_cfg', same, local), (local, [], []))
+        # equal after normalization also for a field that is not remote: no refusal (§9.4)
+        same = dict(local, parm_mh_max_entries=str(local['parm_mh_max_entries']))
+        self.assertEqual(S.check_remote_set('mh_cfg', same, local), (local, [], []))
+        allowed = S.check_remote_set('mh_cfg', dict(local, parm_distance_alarm=60.0), local)[0]       # B10
+        self.assertEqual((allowed['parm_distance_alarm'], type(allowed['parm_distance_alarm'])), (60, int))
+        # a key missing locally counts as changed (§9.1)
+        old = dict(local)
+        del old['parm_distance_direct_only']
+        self.assertEqual(S.check_remote_set('mh_cfg', dict(old, parm_distance_direct_only=True), old)[0],
+                         dict(old, parm_distance_direct_only=True))
+
+    def test_local_sections_fields_and_extra(self):
+        for key in ('security', 'web', 'netplan', 'first_setup', 'security.enabled'):
+            with self.subTest(key=key):
+                self.assertEqual(S.check_remote_set(key, {}, {}), (None, [key], []))
+        # LOCAL_FIELDS and the remote admin's own additions win over remote=True
+        with mock.patch.dict(LOCAL_FIELDS, {'mh_cfg': frozenset(('parm_new_call_alarm',))}):
+            self.assertEqual(self.path_set('parm_new_call_alarm', True), (None, ['mh_cfg.parm_new_call_alarm'], []))
+            self.assertEqual(self.path_set('parm_new_call_alarm', False), (False, [], []))       # unchanged
+        self.assertEqual(S.check_remote_set('mh_cfg', {'parm_distance_alarm': 1}, self.local,
+                                            extra_local={'parm_distance_alarm'}),
+                         (None, ['mh_cfg.parm_distance_alarm'], []))
+
+    def test_allowlist_and_runtime_helpers(self):
+        for area in REMOTE_ALLOWLIST_AREAS:
+            self.assertTrue(S.remote_allowlisted(area + '.x'))
+            self.assertNotIn(area, LOCAL_ONLY_SECTIONS | RUNTIME_SECTIONS)
+        self.assertFalse(S.remote_allowlisted('security'))
+        self.assertTrue(S.is_runtime_path('mh_cfg.dx_alarm_hist.0'))
+        self.assertTrue(S.is_runtime_path('netplan'))
+        self.assertFalse(S.is_runtime_path('mh_cfg.parm_distance_alarm'))
+        self.assertIs(cfg_transfer.RUNTIME_SUBKEYS, RUNTIME_SUBKEYS)                  # one table (CONFIG>PRP-12)
+        self.assertIs(cfg_transfer.RUNTIME_KEYS, RUNTIME_SECTIONS)
+
+    def test_mcast_remote_fields(self):
+        # MULTICAST>CONFIG-10: only these two, everything else of mcast_cfg stays local
+        remote = {e['path'] for e in S.SCHEMA if e['path'].startswith('mcast_cfg.') and e['remote']}
+        self.assertEqual(remote, {'mcast_cfg.mcast_new_user_reg', 'mcast_cfg.mcast_welcome_text'})
+
+    def test_schema_rules_for_remote(self):
+        # test matrix D1-D3, D5; no remote entry is a LOCAL_FIELDS name
+        for entry in S.SCHEMA:
+            with self.subTest(path=entry['path']):
+                self.assertFalse(entry['remote_deletable'])
+                if not entry['remote']:
+                    continue
+                self.assertNotIn(entry['type'], ('path', 'host', 'ip'))
+                self.assertNotIn(entry['item_type'], ('path', 'host', 'ip'))
+                self.assertFalse(entry['secret'])
+                parts = entry['path'].split('.')
+                self.assertFalse(any(is_local_field(p, LOCAL_FIELDS.get(parts[0], ())) for p in parts[1:]))
 
 
 class FlagsTest(unittest.TestCase):

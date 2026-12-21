@@ -87,10 +87,21 @@ def verify_password(password, stored) -> bool:
     """ True if the password matches the stored hash. Invalid/missing hash: False (same work). """
     parsed = parse_hash(stored)
     if parsed is None or not isinstance(password, str):
+        if parsed is None and stored:
+            _log_bad_hash()     # a stored hash we cannot read: refused, never "no password" (B-0318)
         dummy_verify(password)
         return False
     iterations, salt, digest = parsed
     return hmac.compare_digest(_pbkdf2(password, salt, iterations), digest)
+
+
+def _log_bad_hash():
+    # imported here: this module stays usable without the PoPT logging set-up (tools, tests)
+    import logging
+    from cfg.log_helpers import log_throttled
+    from cfg.logger_config import logger
+    log_throttled(logger, logging.WARNING, ('telnet_bad_hash',),
+                  'Telnet auth: stored password hash not readable - login refused (set a new password)')
 
 
 def dummy_verify(password=''):

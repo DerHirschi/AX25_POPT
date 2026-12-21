@@ -64,7 +64,12 @@ class GUI_PRP_Rights(ttk.Frame):
         self.level_combo.bind("<<ComboboxSelected>>", self._apply_level)
 
         ttk.Checkbutton(level_frame, text=self._getTabStr('block_remote_access'),
-                        variable=self._blocked_var).grid(row=0, column=2, sticky="w", padx=30, pady=8)
+                        variable=self._blocked_var,
+                        command=lambda: self._update_notes()).grid(row=0, column=2, sticky="w", padx=30, pady=8)
+        # R5' (DEV-Rechte): what today's rules make of the shown rights (display only)
+        self._notes_label = ttk.Label(level_frame, justify="left", wraplength=800)
+        self._notes_label.grid(row=1, column=0, columnspan=3, sticky="w", padx=10, pady=(0, 8))
+        self._notes_state = ('', '', '')      # (inherited, base call, rights shown)
 
         # === Individuelle Rechte === (mit horizontaler Scrollbar)
         rights_frame = ttk.LabelFrame(main_frame, text=self._getTabStr('individual_rights'))
@@ -248,6 +253,30 @@ class GUI_PRP_Rights(ttk.Frame):
                 self._functions_tab[cmd] = f"{cmd}"
         return self._functions_tab.get(func_key, func_key.replace('_', ' ').title())
 
+    # --- R5' (DEV-Rechte): notes for the shown entry (core.rights.legacy.entry_notes) ---
+    def _set_notes_state(self, own_rights):
+        from UserDB.rights_manager import inherited_rights
+        call = str(getattr(self._current_entry, 'call_str', '') or '').upper()
+        if own_rights:
+            self._notes_state = ('', '', own_rights)
+        else:
+            level, custom = inherited_rights(USER_DB, call)
+            base = call.split('-')[0]
+            base_entry = USER_DB.get_entry(base, add_new=False) if base != call else None
+            from_base = bool(getattr(base_entry, 'rights', None))
+            self._notes_state = ('base' if from_base else 'default', base, custom if custom is not None else level)
+        self._update_notes()
+
+    def _update_notes(self):
+        from core.rights.legacy import entry_notes
+        label = getattr(self, '_notes_label', None)
+        if label is None:
+            return
+        inherited, base, rights = getattr(self, '_notes_state', ('', '', ''))
+        notes = entry_notes(rights, POPT_CFG.right_level_tab, POPT_CFG.global_rights.get('default_level', 'basic'),
+                            inherited=inherited, base_call=base, blocked=bool(self._blocked_var.get()))
+        label.configure(text='\n'.join('• ' + self._getTabStr(key).format(*args) for key, args in notes))
+
     def _toggle_pw(self):
         show = "" if self._show_pw_var.get() else "*"
         self.pw_entry.config(show=show)
@@ -255,6 +284,9 @@ class GUI_PRP_Rights(ttk.Frame):
     def _apply_level(self, event=None):
         """Wendet vordefiniertes Level auf Checkboxes an"""
         self._hidden_custom = {}        # a level chosen: nothing of the former custom rights is kept
+        if event is not None:           # chosen by the sysop: own rights from now on
+            self._notes_state = ('', '', self._level_var.get())
+            self._update_notes()
         level = self._level_var.get()
         if not level or level not in POPT_CFG.right_level_tab:
             return
@@ -304,6 +336,8 @@ class GUI_PRP_Rights(ttk.Frame):
             self._pw_var.set("")
             self._blocked_var.set(False)
             self._telnet_frame.load(None)
+            self._notes_state = ('', '', '')
+            self._update_notes()
             return
 
         # Rechte aus DB laden (als dict mit 'no_login' / 'with_login')
@@ -340,6 +374,7 @@ class GUI_PRP_Rights(ttk.Frame):
         # Blocked
         self._blocked_var.set(getattr(self._current_entry, 'blocked', False))
         self._telnet_frame.load(self._current_entry)
+        self._set_notes_state(prp_rights)
 
     def _collect_custom(self) -> dict:
         from UserDB.rights_manager import CUSTOM_CLI_RIGHTS
@@ -387,6 +422,8 @@ class GUI_PRP_Rights(ttk.Frame):
     def _on_cmd_select_w(self, event=None):
         if self._level_var.get() != "Custom":
             self._level_var.set("Custom")
+            self._notes_state = ('', '', {'no_login': [], 'with_login': []})     # R5': own custom rights now
+            self._update_notes()
 
         for func, var in self._vars_w.items():
             if var[0].get():
@@ -398,6 +435,8 @@ class GUI_PRP_Rights(ttk.Frame):
     def _on_cmd_select_wo(self):
         if self._level_var.get() != "Custom":
             self._level_var.set("Custom")
+            self._notes_state = ('', '', {'no_login': [], 'with_login': []})     # R5': own custom rights now
+            self._update_notes()
 
         for func, var in self._vars_wo.items():
             if var[0].get():

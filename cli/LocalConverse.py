@@ -114,13 +114,17 @@ class LocalConverse:
         def sink(data: bytes, _conn=connection):
             _conn.send_data(data, use_prp=True)
         self._ensure_hostname()
-        return self._engine.login(connection,
-                                  str(connection.to_call_str),
-                                  sink,
-                                  encoding=encoding,
-                                  channel=channel,
-                                  sysop=sysop,
-                                  host=str(getattr(connection, 'my_call_str', '') or ''))
+        ok = self._engine.login(connection,
+                                str(connection.to_call_str),
+                                sink,
+                                encoding=encoding,
+                                channel=channel,
+                                sysop=sysop,
+                                host=str(getattr(connection, 'my_call_str', '') or ''))
+        if not ok:
+            # set before the login (its greeting may already use /help), dropped again (review R21c)
+            self._langs.pop(connection, None)
+        return ok
 
     # Text bridges (DEV-Meshtastic and others): a user that is no AX.25 connection.
     def bridge_login(self, handle, call: str, sink, channel: int = 0, encoding: str = 'UTF-8',
@@ -128,9 +132,11 @@ class LocalConverse:
         """ Logs a bridge user in as a local user, never as sysop. handle: any hashable object of
         the bridge, unique per user. sink(bytes) gets the output in the given encoding; it is called
         outside the converse locks, from the thread that caused the output. False: refused
-        (double login in the network, closed). """
+        (double login in the network, closed, blocked station). """
         self._ensure_hostname()
         if handle is None or not callable(sink):
+            return False
+        if self._bridge_blocked(call, bridge):
             return False
         ok = self._engine.login(handle, str(call), sink, encoding=encoding,
                                 channel=self._bridge_channel(channel), sysop=False)
@@ -138,6 +144,21 @@ class LocalConverse:
             self._bridges[handle] = str(bridge or 'bridge')[:16]
             self._langs[handle] = lang
         return ok
+
+    def _bridge_blocked(self, call, bridge) -> bool:
+        """ L12 for every bridge, in one place (the AX.25 way checks in ConverseCLI): a blocked
+            station never gets in. Fail-closed: an error of the check refuses the login. """
+        try:
+            from UserDB.rights_manager import is_blocked
+            blocked = bool(is_blocked(str(call or '')))
+        except Exception as ex:
+            self._log_once('bridge_block', str(bridge), logging.ERROR,
+                           f"Converse: block check for a {bridge} login failed, refused: {ex}")
+            return True
+        if blocked:
+            self._log_once('bridge_block', str(call).upper(), logging.WARNING,
+                           f"Converse: blocked station {str(call).upper()} refused ({bridge})")
+        return blocked
 
     @staticmethod
     def _bridge_channel(channel) -> int:

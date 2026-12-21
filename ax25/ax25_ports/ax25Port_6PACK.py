@@ -11,7 +11,7 @@ import logging
 import threading
 from collections import deque
 
-import serial
+from ax25.ax25_ports.serial_opt import serial, SerialException, require_serial    # pyserial optional (F5)
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error
 from ax25.ax25_l2.ax25_6pack import SixPackLink, led_cmd
@@ -52,6 +52,7 @@ class SixPackSerial(AX25Port):
         if not self._loop_is_running:
             return
         logger.info(self._logTag + "6PACK serial INIT")
+        require_serial(self._logTag)
         try:
             self.device = self._open_serial()
             self.device_is_running = True
@@ -125,7 +126,7 @@ class SixPackSerial(AX25Port):
             except Exception:
                 to_read = 1
             data = self.device.read(to_read)
-        except serial.SerialException:
+        except SerialException:
             return None
         except Exception as e:
             logger.warning(f'Port {self.port_id}: 6PACK device error {e}')

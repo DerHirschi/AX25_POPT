@@ -288,10 +288,24 @@ def _igate(c, x, y, s, fg, ac):
     c.create_line(x + s * 0.36, y + s * 0.82, x + s * 0.58, y + s * 0.82, fill=ac, width=_w(s) + 1, arrow='last')
 
 
+def _converse(c, x, y, s, fg, ac):
+    w = _w(s)
+    # two speech bubbles (group chat)
+    c.create_rectangle(x + s * 0.08, y + s * 0.14, x + s * 0.62, y + s * 0.50, outline=fg, width=w)
+    c.create_polygon(x + s * 0.18, y + s * 0.50, x + s * 0.30, y + s * 0.50, x + s * 0.14, y + s * 0.64,
+                     outline=fg, fill='', width=w)
+    c.create_rectangle(x + s * 0.40, y + s * 0.42, x + s * 0.92, y + s * 0.78, outline=ac, width=w + 1)
+    c.create_polygon(x + s * 0.72, y + s * 0.78, x + s * 0.84, y + s * 0.78, x + s * 0.88, y + s * 0.92,
+                     outline=ac, fill='', width=w)
+    for i in range(3):
+        cx = x + s * (0.54 + i * 0.12)
+        c.create_oval(cx - s * 0.03, y + s * 0.57, cx + s * 0.03, y + s * 0.63, fill=ac, outline=ac)
+
+
 _DRAW = dict(station=_station, tnc=_tnc, modem=_modem, internet=_internet, later=_later, language=_language,
              network=_network, preview=_preview, done=_done, fail=_fail, info=_info, warn=_warn,
              telnet=_telnet, kernel=_kernel, port=_port, beacon=_beacon, text=_text, clock=_clock,
-             aprs=_aprs, house=_house, car=_car, digi=_digi, igate=_igate)
+             aprs=_aprs, house=_house, car=_car, digi=_digi, igate=_igate, converse=_converse)
 NAMES = tuple(_DRAW)
 
 

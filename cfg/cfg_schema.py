@@ -10,6 +10,8 @@ cfg.schema.P); this module collects them and answers for one concrete path:
                                 cfg/string_tab (prefix cfg_err_ / cfg_sch_err_), None if ok
     remote_writable(path)       may the remote admin (PRP, later web) write it? Only entries with
                                 remote=True, outside LOCAL_ONLY_SECTIONS, never a secret
+    check_remote_set(...)       a remote SET of a config key (or a path in it) against the schema, for
+                                the areas in REMOTE_ALLOWLIST_AREAS (remote_allowlisted)
     is_secret(path)             never shown or sent in clear text
     describe(group, lang, config)  JSON-ready list for a settings form (remote admin GUI, CFG SHOW)
     coverage(config)            settings paths with and without an entry (report)
@@ -17,6 +19,7 @@ cfg.schema.P); this module collects them and answers for one concrete path:
 Defaults are not part of the schema; they stay in the getNew_* factories.
 SC2: the other areas add their file and their name to AREAS.
 """
+import copy
 import importlib
 import importlib.util
 import ipaddress
@@ -25,7 +28,8 @@ import pkgutil
 import re
 
 from cfg.constant import MAX_PORTS
-from cfg.schema import LOCAL_ONLY_SECTIONS, remote_write_refused, section_of
+from cfg.schema import (LOCAL_FIELDS, LOCAL_ONLY_SECTIONS, REMOTE_ALLOWLIST_AREAS, RUNTIME_SECTIONS,
+                        RUNTIME_SUBKEYS, is_local_field, remote_write_refused, section_of)
 from fnc.loc_fnc import clean_locator, is_valid_locator
 
 # Order of the areas (cfg/schema/<area>.py) in the settings tree. An area file not named here is
@@ -268,6 +272,107 @@ def restart_needed(path) -> bool:
 
 
 # ----------------------------------------------------------------------------------------------
+# remote SET with the allowlist (draft DEV-PRP/berichte/SKIZZE_FREIGABELISTE_REMOTE.md, §9; test matrix
+# DEV-PRP/berichte/TESTMATRIX_FREIGABELISTE_MH.md)
+_MISSING = object()
+
+
+def remote_allowlisted(top_key) -> bool:
+    """ True if a remote SET of this config key goes through check_remote_set """
+    return section_of(top_key) in REMOTE_ALLOWLIST_AREAS
+
+
+def is_runtime_path(path) -> bool:
+    """ True for a runtime section, a runtime sub key (RUNTIME_SUBKEYS) or a path below one """
+    parts = _parts(path)
+    return parts[0] in RUNTIME_SECTIONS or (len(parts) > 1 and parts[1] in RUNTIME_SUBKEYS.get(parts[0], ()))
+
+
+def _same(new, cur) -> bool:
+    return cur is not _MISSING and _json_value(new) == _json_value(cur)
+
+
+def _child_key(cur, key):
+    """ the key of cur that a key from the remote side means (digits: also the int key of port ids) """
+    if isinstance(cur, dict):
+        if key in cur:
+            return key
+        text_key = str(key)
+        if text_key.lstrip('-').isdigit() and int(text_key) in cur:
+            return int(text_key)
+        for k in cur:
+            if str(k) == text_key:
+                return k
+    return key
+
+
+def _remote_walk(path, new, cur, local, refused, errors):
+    """ value to store at path; refused/errors get the paths of changed leaves that are not allowed.
+    local: (path is below a local field, extra local field names) """
+    entry = find(path)
+    if entry is not None:                               # a schema leaf (a list is one leaf)
+        ok, normalized, error = validate(path, new)
+        if _same(new, cur):
+            return cur
+        if ok and cur is not _MISSING:
+            ok_cur, cur_norm, _error = validate(path, cur)
+            if ok_cur and _json_value(normalized) == _json_value(cur_norm):
+                return cur                              # unchanged after normalization (§9.4)
+        if local[0] or not remote_writable(path):
+            refused.append(path)
+        elif not ok:
+            errors.append((path, error))
+        return normalized
+    if isinstance(new, dict) and (cur is _MISSING or isinstance(cur, dict)):
+        result = copy.deepcopy(cur) if isinstance(cur, dict) else {}
+        top = section_of(path)
+        fields = LOCAL_FIELDS.get(top, frozenset()) | local[1]
+        for key, value in new.items():
+            sub = f'{path}.{key}'
+            if '.' not in path and str(key) in RUNTIME_SUBKEYS.get(top, ()):
+                continue                                # runtime data: the local value stays (A15/A16)
+            k = _child_key(cur, key)
+            before = cur.get(k, _MISSING) if isinstance(cur, dict) else _MISSING
+            result[k] = _remote_walk(sub, value, before, (local[0] or is_local_field(str(key), fields), local[1]),
+                                     refused, errors)
+        return result                                   # keys the SET leaves out: kept, never deleted (§9.2)
+    if not _same(new, cur):
+        refused.append(path)                            # no schema entry: never stored (§9.1, A14)
+    return cur
+
+
+def check_remote_set(top_key, new_value, current_value, extra_local=None):
+    """ A remote SET (PRP, later web) of a config key or a dotted path in it, for the areas in
+    REMOTE_ALLOWLIST_AREAS. -> (allowed_value, refused_paths, errors):
+
+    - Only changed leaves are checked; a leaf ends at the schema entry (a list is one leaf, a path into
+      it is refused). Unchanged = equal after normalization by the schema type; in doubt: changed.
+    - A changed leaf needs an entry with remote=True outside LOCAL_FIELDS (and extra_local, the remote
+      admin's own additions); otherwise its path is refused. A key missing locally counts as changed.
+    - A leaf missing in new_value keeps its local value (never deleted); runtime sub keys always keep it.
+    - errors: [(path, (text key, params))] of validate for allowed leaves with a bad value.
+    - refused_paths and errors never hold a value (it may be a secret). allowed_value (normalized, the
+      local value for everything not changed) is None unless both lists are empty: then store it. """
+    path = '.'.join(_parts(top_key))
+    parts = path.split('.')
+    extra = frozenset(extra_local or ())
+    if remote_write_refused(path) or parts[0] in RUNTIME_SECTIONS:
+        return None, [path], []
+    if is_runtime_path(path):
+        return copy.deepcopy(current_value), [], []     # runtime data: silently local (A15/A16)
+    if any(find('.'.join(parts[:i])) is not None for i in range(2, len(parts))):
+        return None, [path], []                         # below a schema leaf, e.g. a list index (A11)
+    fields = LOCAL_FIELDS.get(parts[0], frozenset()) | extra
+    local = any(is_local_field(part, fields) for part in parts[1:])
+    refused, errors = [], []
+    cur = _MISSING if current_value is None and len(parts) > 1 else current_value
+    allowed = _remote_walk(path, new_value, cur, (local, extra), refused, errors)
+    if refused or errors:
+        return None, sorted(set(refused)), sorted(errors, key=lambda item: item[0])
+    return allowed, [], []
+
+
+# ----------------------------------------------------------------------------------------------
 # describe / coverage
 def get_path(config: dict, path):
     """ (found, value) of a dotted path in a config dict (dict keys; digits also as int keys) """
@@ -348,5 +453,6 @@ def coverage(config: dict, skip=()) -> tuple:
 
 
 __all__ = ('AREAS', 'GROUPS', 'SCHEMA', 'LOCAL_ONLY_SECTIONS', 'MASK', 'SECRET_KEY', 'coverage',
+           'REMOTE_ALLOWLIST_AREAS', 'check_remote_set', 'is_runtime_path', 'remote_allowlisted',
            'describe', 'find', 'get_path', 'is_secret', 'label', 'leaf_paths', 'remote_writable',
            'restart_needed', 'section_of', 'text', 'validate')

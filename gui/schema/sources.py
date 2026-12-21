@@ -106,6 +106,7 @@ class SchemaSources:
         self._skip = {}             # source -> ticks it is still skipped
         self._last = {}             # source -> its last value
         self._conns_bg = Background('conns', self._conns, start=start)
+        self._converse_bg = Background('converse', self._converse, start=start)     # takes the partner lock
 
     def _timed(self, key: str, fnc: Callable, *args):
         """Run a Tk-thread source; slower than SLOW_S: warn and skip it for SKIP_TICKS ticks (GUI-54)."""
@@ -147,6 +148,8 @@ class SchemaSources:
             'mcast': timed('mcast', self._mcast),
             'aprs': timed('aprs', self._aprs),
             'bbs': timed('bbs', self._bbs),
+            'web': timed('web', self._web),             # status(): one short lock, no I/O (DEV-Web)
+            'converse': self._converse_bg.get(),
         }
 
     # ---------------------------------------------------------------- host, ports
@@ -270,6 +273,32 @@ class SchemaSources:
     def _bbs(self) -> Optional[dict]:
         state = _call(_call(self._core, 'get_bbs'), 'fwd_state')
         return dict(state) if isinstance(state, dict) else None
+
+    @staticmethod
+    def _web() -> Optional[dict]:
+        """DEV-Web status() per area; not started yet (or never switched on) = every area off, not 'no data'."""
+        try:
+            from web import service
+        except ImportError:
+            return None
+        svc = service.get_web_service()
+        if svc is None:
+            areas = {area: {'running': False, 'problem': 'off'} for area in service.AREAS}
+        else:
+            areas = {area: dict(st) for area, st in svc.status().items()}
+        return {'areas': areas, 'sys_available': bool(getattr(service, 'SYS_AVAILABLE', True))}
+
+    def _converse(self) -> Optional[dict]:
+        """DEV-Converse host_status() and the number of participants (a count, no calls)."""
+        conv = _call(self._core, 'get_loConverse')
+        state = _call(conv, 'host_status')
+        if not isinstance(state, dict):
+            return None
+        out = dict(state)
+        count = _call(conv, 'get_participant_count')
+        if isinstance(count, int):
+            out['participants'] = count
+        return out
 
 
 def map_path(tokens, bbs: bool = False) -> list:
