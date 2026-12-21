@@ -563,8 +563,9 @@ class Planner:
                 self._history.append(rec)
             self._changed()
             listeners = list(self._listeners)
-        if result == ERROR and not str(reason).startswith(REASON_EXCEPTION):
-            # an error answer without an exception (that path logs itself) was only in the history (log audit R39)
+        if result == ERROR and entry.mode == MODE_RUN and not str(reason).startswith(REASON_EXCEPTION):
+            # an error answer without an exception (that path logs itself) was only in the history (log audit R39);
+            # observe entries report through report(), their sources log their own errors (SCHEDULER>LOGS-1)
             log_throttled(logger, logging.WARNING, ('planner_result', entry.eid),
                           LOG_TAG + f"{entry.title}: {trigger} run failed ({reason or 'no reason'})")
         for cb in listeners:

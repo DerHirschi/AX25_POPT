@@ -74,6 +74,33 @@ class ResultLogTest(unittest.TestCase):
         self.assertFalse([o for o in cm.output if 'run failed' in o], cm.output)
         self.assertTrue([o for o in cm.output if 'action failed' in o], cm.output)
 
+    def test_observe_entry_error_report_stays_quiet(self):
+        # SCHEDULER>LOGS-1: observe entries (night job, rules ...) log their errors at the source
+        eid = 'logaudit:observe'
+        planner_test = self
+
+        class Prov:
+            source = eid
+
+            @staticmethod
+            def entries():
+                return [dict(eid=eid, kind=P.KIND_BEACON, title='Night job', target='', port_ids=(),
+                             mode=P.MODE_OBSERVE, rule=CalendarRule(new_cfg(intervall=10), planner_test.clock))]
+        self.assertTrue(self.pl.register(Prov()))
+        self.pl.tick()                  # the core thread owns the planner: report() runs at once
+        seen = []
+        handler = logging.Handler(logging.WARNING)
+        handler.emit = seen.append
+        logger = logging.getLogger('PoPT')
+        logger.addHandler(handler)
+        try:
+            res = self.pl.report(eid, P.ERROR, 'db locked')
+        finally:
+            logger.removeHandler(handler)
+        self.assertEqual(res, (True, ''))
+        self.assertEqual([r.getMessage() for r in seen], [])
+        self.assertEqual(self.pl.history(eid=eid)[0]['result'], P.ERROR)
+
     def test_ok_and_skipped_stay_quiet(self):
         for eid, ans in (('logaudit:ok', None), ('logaudit:skip', (P.SKIPPED, 'gate'))):
             self.answer[eid] = ans
