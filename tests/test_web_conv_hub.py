@@ -76,6 +76,21 @@ class TestQueue(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 2.0)
 
 
+class TestQueuePartial(unittest.TestCase):
+    def test_endless_text_without_line_end_overflows(self):
+        """ SECURITY>WEB-9 NIT-1: the unfinished line is bounded like the queue. """
+        q = ConvQueue(max_bytes=1024)
+        for _ in range(3):
+            q.sink(b'x' * 500)
+        self.assertTrue(q.overflow)
+        self.assertEqual(q._partial, '')
+        q2 = ConvQueue(max_bytes=1024)
+        q2.sink(b'x' * 500)
+        q2.sink(b'y\r')
+        self.assertFalse(q2.overflow)
+        self.assertEqual(q2.since(0), [(1, 'x' * 500 + 'y')])
+
+
 class TestInputClean(unittest.TestCase):
     def test_controls_and_escapes_removed(self):
         from web.conv_hub import LINE_MAX, clean_input
@@ -188,6 +203,36 @@ class TestHub(unittest.TestCase):
         self.assertEqual(self.conv.user_rows(), [])
         self.assertEqual(self.sec.audits[-1][3], {'reason': 'web blocked'})
 
+    def test_blocked_ip_leaves_on_tick_without_request(self):
+        """ SECURITY>WEB-9 SOLL-1: no request comes through any more - the tick alone takes the member out. """
+        self.hub.join('s1', 'MD1ABC', '192.0.2.1')
+        self.hub.reap()
+        self.assertEqual(self.hub.count(), 1)
+        self.sec.allowed = False
+        self.hub.reap()
+        self.assertEqual(self.hub.count(), 0)
+        self.assertEqual(self.conv.user_rows(), [])
+        self.assertEqual(self.sec.audits[-1][3], {'reason': 'web blocked'})
+
+    def test_ip_check_error_leaves_with_log(self):
+        self.hub.join('s1', 'MD1ABC', '192.0.2.1')
+
+        def broken(ip):
+            raise RuntimeError('x')
+        self.sec.allow = broken
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            self.hub.reap()
+        self.assertEqual(self.hub.count(), 0)
+        self.assertIn('IP check failed (RuntimeError)', '\n'.join(logs.output))
+
+    def test_empty_line_never_reaches_converse(self):
+        self.hub.join('s1', 'MD1ABC', '192.0.2.1')
+        sent = []
+        self.conv.bridge_input = lambda h, d: sent.append(d) or True
+        self.assertTrue(self.hub.say('s1', ''))
+        self.assertTrue(self.hub.say('s1', ' \x1b[2J\x07 '))
+        self.assertEqual(sent, [])
+
     def test_user_text_never_logged(self):
         self.hub.join('s1', 'MD1ABC', '192.0.2.1')
         with self.assertLogs('PoPT', level='DEBUG') as logs:
@@ -219,7 +264,7 @@ class TestConvHttp(unittest.TestCase):
         self.conv = conv()
         self.hub = ConvHub(lambda: self.conv, self.api.accounts, self.listener.security, poll_wait=0.2)
         self.addCleanup(self.hub.close_all)
-        install_conv_api(self.listener, self.hub)
+        self.conv_api = install_conv_api(self.listener, self.hub)
         self.assertEqual(self.listener.start(), '')
         self.addCleanup(self.listener.stop)
         self.host = f'127.0.0.1:{self.listener.address[1]}'
@@ -323,6 +368,46 @@ class TestConvHttp(unittest.TestCase):
         self.req('POST', '/api/conv/join', {}, cookie, csrf)
         codes = [self.req('POST', '/api/conv/say', {'line': 'x'}, cookie, csrf)[0] for _ in range(12)]
         self.assertIn(429, codes)
+
+    def joined_counting(self):
+        """ -> (cookie, csrf, sent texts): logged in, joined, every bridge_input recorded; the API clock stands. """
+        self.conv_api._clock = lambda: 1000.0
+        sent = []
+        real = self.conv.bridge_input
+
+        def counting(handle, data):
+            sent.append(data)
+            return real(handle, data)
+        self.conv.bridge_input = counting
+        cookie, csrf = self.login()
+        self.assertEqual(self.req('POST', '/api/conv/join', {}, cookie, csrf)[0], 200)
+        return cookie, csrf, sent
+
+    def test_say_800_newlines_send_nothing(self):
+        """ Review R28 (MUSS): one POST of 800 newlines must not become 800 converse lines. """
+        cookie, csrf, sent = self.joined_counting()
+        self.assertEqual(self.req('POST', '/api/conv/say', {'line': '\n' * 800}, cookie, csrf)[0], 400)
+        status, data = self.req('POST', '/api/conv/say', {'line': '\n' * 5}, cookie, csrf)[:2]
+        self.assertEqual((status, data['sent']), (200, 0))
+        self.assertEqual(sent, [])
+
+    def test_say_10_lines_refused_whole(self):
+        cookie, csrf, sent = self.joined_counting()
+        lines = '\n'.join(f'zeile {i}' for i in range(10))
+        self.assertEqual(self.req('POST', '/api/conv/say', {'line': lines}, cookie, csrf)[0], 400)
+        self.assertEqual(sent, [])
+        status, data = self.req('POST', '/api/conv/say', {'line': 'a\n\nb\nc'}, cookie, csrf)[:2]
+        self.assertEqual((status, data['sent']), (200, 3))
+        self.assertEqual(sent, [b'a', b'b', b'c'])
+
+    def test_say_rate_counts_lines(self):
+        cookie, csrf, sent = self.joined_counting()
+        self.assertEqual(self.req('POST', '/api/conv/say', {'line': 'a\nb\nc'}, cookie, csrf)[0], 200)
+        self.assertEqual(self.req('POST', '/api/conv/say', {'line': 'd\ne\nf'}, cookie, csrf)[0], 429)   # 6 > 5/s
+        self.assertEqual(len(sent), 3)
+        self.conv_api._clock = lambda: 1001.0
+        self.assertEqual(self.req('POST', '/api/conv/say', {'line': 'g\nh'}, cookie, csrf)[0], 200)
+        self.assertEqual(len(sent), 5)
 
 
 if __name__ == '__main__':

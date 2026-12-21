@@ -390,6 +390,7 @@
     api('POST', '/api/conv/say', { line: line }).then(function (r) {
       if (r.status === 200) { $('conv-line').value = ''; }
       else if (r.status === 429) { status('Zu schnell – bitte kurz warten.'); }
+      else if (r.status === 400) { status('Höchstens 3 Zeilen auf einmal.'); }
       else { convStop('Verbindung verloren – neu verbinden.'); }
     });
   });

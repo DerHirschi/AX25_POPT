@@ -21,10 +21,12 @@ import time
 
 from web.api_bbs import _int, _query
 from web.app import error_response, json_response
-from web.conv_hub import (JOIN_DENIED, JOIN_FULL, JOIN_OFF, JOIN_OK, JOIN_REFUSED, JOIN_TWICE, LINE_MAX, ConvHub)
+from web.conv_hub import (JOIN_DENIED, JOIN_FULL, JOIN_OFF, JOIN_OK, JOIN_REFUSED, JOIN_TWICE, LINE_MAX, ConvHub,
+                           clean_input)
 
 ROLE_BBS_USER = 'bbs_user'
-SAY_PER_SEC = 5
+SAY_PER_SEC = 5                 # converse lines per second and web session (not requests: one POST may carry lines)
+SAY_LINES = 3                   # lines of one say request; more -> 400 conv_lines, nothing is sent
 
 _JOIN_STATUS = {JOIN_OFF: 503, JOIN_FULL: 503, JOIN_DENIED: 403, JOIN_TWICE: 409, JOIN_REFUSED: 409}
 
@@ -60,16 +62,17 @@ class ConvApi:
             return None
         return handle if self.hub.recheck(handle) else None
 
-    def _too_fast(self, handle) -> bool:
+    def _too_fast(self, handle, lines: int) -> bool:
+        """ Charge lines (at least 1 per request) to the current second; True: over SAY_PER_SEC, send nothing. """
         sec = int(self._clock())
+        cost = max(1, lines)
         with self._lock:
             entry = self._said.get(handle)
             if entry is None or entry[0] != sec:
                 if len(self._said) > 4 * self.hub.max_users:
                     self._said = {h: e for h, e in self._said.items() if e[0] == sec}
-                self._said[handle] = [sec, 1]
-                return False
-            entry[1] += 1
+                entry = self._said[handle] = [sec, 0]
+            entry[1] += cost
             return entry[1] > SAY_PER_SEC
 
     def join(self, req):
@@ -90,16 +93,20 @@ class ConvApi:
         handle = self._member(req)
         if handle is None:
             return json_response({'error': 409, 'key': 'not_joined'}, 409)
-        if self._too_fast(handle):
-            return error_response(429, 'conv_rate')     # counted by the security system as http_bad
         data = req.json() or {}
         line = data.get('line')
         if not isinstance(line, str):
             return error_response(400)
-        for part in line[:4 * LINE_MAX].splitlines() or ['']:
+        # empty lines are dropped: a POST of 800 newlines must not become 800 converse (radio) lines
+        parts = [p for p in (clean_input(x) for x in line[:SAY_LINES * (LINE_MAX + 2)].splitlines()) if p.strip()]
+        if len(parts) > SAY_LINES or len(line) > SAY_LINES * (LINE_MAX + 2):
+            return error_response(400, 'conv_lines')
+        if self._too_fast(handle, len(parts)):
+            return error_response(429, 'conv_rate')     # counted by the security system as http_bad
+        for part in parts:
             if not self.hub.say(handle, part):
                 return json_response({'error': 410, 'key': 'gone'}, 410)
-        return json_response({'ok': True})
+        return json_response({'ok': True, 'sent': len(parts)})
 
     def poll(self, req):
         self.hub.reap()

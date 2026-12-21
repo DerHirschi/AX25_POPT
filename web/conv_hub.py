@@ -78,14 +78,20 @@ class ConvQueue:
     def sink(self, data: bytes):
         """ Called by the converse (any thread, outside its locks). Never raises, never blocks long. """
         try:
-            text = self._partial + bytes(data).decode('utf-8', 'replace')
+            text = bytes(data).decode('utf-8', 'replace')
         except Exception:           # noqa: BLE001 - the converse thread must never see an error from here
             return
         with self._cond:
             if self.closed or self.overflow:
                 return
+            text = self._partial + text
             parts = text.replace('\r\n', '\r').replace('\n', '\r').split('\r')
             self._partial = parts.pop()
+            if len(self._partial) > self._max_bytes:     # endless text without a line end (SECURITY>WEB-9 NIT-1)
+                self._partial = ''
+                self.overflow = True
+                self._cond.notify_all()
+                return
             for part in parts:
                 line = _clean(part)
                 size = len(line.encode('utf-8')) + 1
@@ -219,12 +225,14 @@ class ConvHub:
         return JOIN_OK
 
     def say(self, handle, line: str) -> bool:
-        """ One input line (cut to LINE_MAX). False: not (any more) in the converse. """
+        """ One input line (cleaned, cut to LINE_MAX; empty ones are dropped). False: not (any more) in the converse. """
         member = self.member(handle)
         conv = self._conv()
         if member is None or conv is None or member.queue.closed:
             return False
         text = clean_input(line)
+        if not text.strip():
+            return True             # empty lines never reach the converse (flood over radio, review R28)
         try:
             ok = conv.bridge_input(handle, text.encode('utf-8'))
         except Exception as ex:     # noqa: BLE001
@@ -276,7 +284,8 @@ class ConvHub:
         self.security.audit('web_conv_leave', member.call, member.ip, reason=reason)
 
     def reap(self):
-        """ Tick of the listener (about 1 s): members whose web session ended or who stopped polling leave. """
+        """ Tick of the listener (about 1 s): members whose web session ended, whose IP is blocked now or who
+        stopped polling leave. """
         now = self._clock()
         with self._lock:
             members = list(self._members.items())
@@ -285,6 +294,18 @@ class ConvHub:
                 self.leave(handle, GONE_IDLE)
             elif not self._session_alive(member):
                 self.leave(handle, GONE_ENDED)
+            elif not self._ip_allowed(member.ip):
+                self.leave(handle, GONE_BLOCKED)
+
+    def _ip_allowed(self, ip: str) -> bool:
+        """ Every tick (SECURITY>WEB-9 SOLL-1): a blocked IP sends no more requests (the listener refuses them
+        first), so recheck() would never run - the member must still leave at once. Error = blocked. """
+        try:
+            return self.security.allow(ip) is True
+        except Exception as ex:     # noqa: BLE001 - fail closed
+            log_throttled(logger, logging.ERROR, ('web_conv', 'allow', ex.__class__.__name__),
+                          f'Web converse: IP check failed ({ex.__class__.__name__}) - member leaves')
+            return False
 
     @staticmethod
     def _session_alive(member) -> bool:
