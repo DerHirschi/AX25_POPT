@@ -371,6 +371,21 @@ class AX25Port(DamaSlavePortMixin):
         self.pipes[uid].handle_rx(ax25_frame=ax25_frame)
         return True
 
+    def _rx_mail_beacon(self, ax25_frame_conf: dict):
+        """ FBB (to MAIL) / OpenBCM (to MAILS) mail beacon: to the BBS (DEV-BBS PRIO 9). on_ui_frame only queues
+        the frame for the BBS cron, it is cheap in the port thread. Without SSID on purpose, the boxes send none.
+        An error of the BBS side is logged once a minute per port, the port goes on. """
+        get_bbs = getattr(self._popt_handler, 'get_bbs', None)
+        bbs = get_bbs() if get_bbs else None
+        on_ui_frame = getattr(bbs, 'on_ui_frame', None)
+        if on_ui_frame is None:
+            return
+        try:
+            on_ui_frame(int(self.port_id), ax25_frame_conf)
+        except Exception as error:
+            log_throttled(logger, logging.ERROR, ('bbs_ui', self.port_id),
+                          self._logTag + f'BBS MAIL beacon handler error: {error!r}', exc_info=True)
+
     def _rx_UI_handler(self, ax25_frame):
         # print(f"Port RX UI Handler - aprs_ais: {self.aprs_stat.aprs_ais}")
         ax25_frame_conf = ax25_frame.get_frame_conf()
@@ -401,6 +416,8 @@ class AX25Port(DamaSlavePortMixin):
             # NetRom_decode_UI(ax25_frame_conf)
             return True
         """
+        if ax25_frame_conf.get('to_call', '') in ('MAIL', 'MAILS'):
+            self._rx_mail_beacon(ax25_frame_conf)
         aprs_ais = self._popt_handler.get_aprs_ais()
         if hasattr(aprs_ais, 'aprs_ax25frame_rx'):
             aprs_ais.aprs_ax25frame_rx(
