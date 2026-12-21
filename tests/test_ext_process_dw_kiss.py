@@ -153,5 +153,41 @@ class TestKissTcpAgainstDireWolf(unittest.TestCase):
         self.assertEqual(self.fake.count('refused'), 0, self.fake.lines)
 
 
+
+@unittest.skipUnless(HAS_G1, 'needs the driver reconnect of DEV-TNC (G1, reconnect_now)')
+class TestDireWolfEndsConnection(unittest.TestCase):
+    """ D3 with the real port thread: Dire Wolf ends the connection (restart, crash), the driver
+        notices it and reconnects by itself - with only ONE client place at Dire Wolf """
+    def setUp(self):
+        self.fake = FakeDireWolf('--max-clients', '1', '--close-after', '1')
+        self.addCleanup(self.fake.close)
+        self.port = make_port(self.fake.port)
+        self.port._mh_input = lambda conf, tx, copy=False: None
+        self.port._update_monitor = lambda **kw: None
+        self.port._rx_echo = lambda ax25_frame: None
+        self.port._mh = SimpleNamespace(count_port_bytes=lambda *a, **k: None)
+        self.port.rx_handler = lambda frame: None
+        # port_tasker: the port loop plus the driver's restart around it (G1)
+        self.loop = threading.Thread(target=self.port.port_tasker, daemon=True)
+        self.loop.start()
+        self.addCleanup(self._stop)
+
+    def _stop(self):
+        self.port._loop_is_running = False
+        try:
+            self.port.close()
+        except Exception:
+            self.port.close_device()
+        self.loop.join(5)
+
+    def test_reconnects_without_a_second_place(self):
+        self.assertTrue(self.fake.wait_for('client 1 closed by fake', 5), self.fake.lines)
+        self.assertTrue(self.port.reconnect_now())                      # port_relink: Dire Wolf runs again
+        self.assertTrue(self.fake.wait_for('client 2 connected', 5), self.fake.lines)
+        self.assertTrue(self.fake.wait_for('client 3 connected', 10), self.fake.lines)   # and again
+        self.assertEqual(self.fake.count('refused'), 0, self.fake.lines)
+        self.assertTrue(self.loop.is_alive())
+
+
 if __name__ == '__main__':
     unittest.main()
