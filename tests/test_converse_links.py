@@ -445,6 +445,8 @@ class TestTransport(unittest.TestCase):
         hints = [line for line in logs.output if 'no HOST answer' in line]
         self.assertEqual(len(hints), 1)
         self.assertIn('(md1nod)', hints[0])
+        # trusted host entry for TNN (interop test TEST02 21.12.): TNN only accepts, never dials
+        self.assertIn("'/l + md1nod MD1NOD 254'", hints[0])
 
     def test_l4_faked_partner_call_is_a_user(self):
         """ Review R21: the partner call over a circuit from another node is no host link """

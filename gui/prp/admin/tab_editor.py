@@ -15,14 +15,16 @@ Tk-freier Teil: prp/prp_admin/prpAdmin_fields.py.
 """
 import copy
 import json
+import time
 import tkinter as tk
 from collections import OrderedDict
 from datetime import datetime, timedelta
-from tkinter import ttk
+from tkinter import ttk, messagebox
 
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from prp.prp_admin import prpAdmin_fields as fields
+from prp.prp_admin import port_guard
 
 from .common import TabBase
 from .theme import tr, palette, theme_bg, fmt_duration
@@ -77,6 +79,45 @@ def encode_for_save(value):
     if isinstance(value, bytes):
         return {_TT: 'b', _TV: value.decode('utf-8', errors='replace')}
     return value
+
+
+def encode_deep(value):
+    """ encode_for_save for a whole dict/list (P3: one port as one value) """
+    if isinstance(value, dict) and not isinstance(value, OrderedDict):
+        return {k: encode_deep(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [encode_deep(v) for v in value]
+    if isinstance(value, tuple):
+        return {_TT: 't', _TV: [encode_deep(v) for v in value]}
+    return encode_for_save(value)
+
+
+# P3: open access port changes per station (base call), kept over a reconnect: {call: {id, deadline, ports}}
+PENDING_GUARDS = {}
+
+
+def _base(call) -> str:
+    return str(call or '').upper().split('-')[0]
+
+
+def port_change_level(paths) -> tuple:
+    """ -> (level, {port ids} or None = whole section) of changed config paths (port_guard table) """
+    level, pids = port_guard.LEVEL_FREE, set()
+    for path in paths:
+        parts = str(path).split('.')
+        if parts[0] != 'port_cfgs':
+            continue
+        if len(parts) < 3:
+            level = port_guard.LEVEL_DANGER
+            if len(parts) < 2:
+                pids = None
+            elif pids is not None:
+                pids.add(parts[1])
+            continue
+        level = max(level, port_guard.key_level(parts[2]))
+        if pids is not None:
+            pids.add(parts[1])
+    return level, pids
 
 
 def nested_set(d, parts, value):
@@ -198,6 +239,15 @@ class EditorTab(TabBase):
         self._discard_btn.pack(side=tk.RIGHT, padx=(0, 8))
         self._changes_lbl = ttk.Label(foot, style='PRPQuiet.TLabel')
         self._changes_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        # P3: open access port change of this station -> confirm (shown only then)
+        self._guard_bar = ttk.Frame(self)
+        self._guard_btn = ttk.Button(self._guard_bar, text=tr('prpa_guard_confirm'), command=self._guard_confirm)
+        self._guard_btn.pack(side=tk.RIGHT)
+        self._guard_lbl = ttk.Label(self._guard_bar, style='PRPAir.TLabel')
+        self._guard_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self._guard_access = None      # (prp, access port ids or None) from op 'pending'
+        self._guard_asked = None       # prp asked once after login
+        self._guard_dialog = None
 
     # ======================================================================
     def _item_key(self, item):
@@ -230,6 +280,8 @@ class EditorTab(TabBase):
     def tick(self, now):
         if self.client is None:
             return
+        if self.mode == MODE_CONFIG:
+            self._guard_tick(now)
         entry = self.client.cached(self._ck_list)
         if entry:
             cost = self.cost_text(self._ck_list)
@@ -611,7 +663,161 @@ class EditorTab(TabBase):
                 return
             except tk.TclError:
                 self._review = None
-        self._ask_send(self.review_rows(), self._do_send)
+        self._ask_send(self.review_rows(), self._guard_then_send)
+
+    # ------------------------------------------------------------------
+    # P3: access port protection (prp/prp_admin/port_guard.py)
+    def _logged_in(self):
+        try:
+            return bool(self.prp is not None and self.prp.get_rem_state_by_key('login_ok'))
+        except Exception:
+            return False
+
+    def _guard_tick(self, now):
+        pend = PENDING_GUARDS.get(_base(self.call))
+        if pend and pend['deadline'] < time.time():
+            PENDING_GUARDS.pop(_base(self.call), None)
+            pend = None
+        if pend:
+            mins, secs = divmod(max(0, int(pend['deadline'] - time.time())), 60)
+            self._guard_lbl.configure(text=tr('prpa_guard_open').format(
+                ', '.join(map(str, pend['ports'])), f'{mins}:{secs:02d}'))
+            self._guard_btn.configure(state='normal' if self._logged_in() else 'disabled')
+            if not self._guard_bar.winfo_manager():
+                self._guard_bar.grid(row=3, column=0, columnspan=2, sticky='ew', pady=(8, 0))
+        elif self._guard_bar.winfo_manager():
+            self._guard_bar.grid_remove()
+        # once per connection after the login, while this tab is shown: open changes and the access port
+        if self._guard_asked is not self.prp and self._logged_in() and self.winfo_ismapped():
+            self._guard_asked = self.prp
+            self._guard_query()
+
+    def _guard_query(self, then=None):
+        prp = self.prp
+
+        def done(job):
+            result = job.result if isinstance(job.result, dict) else {}
+            if job.ok:
+                access = result.get('access_ports')
+                self._guard_access = (prp, set(access) if isinstance(access, list) else None)
+                mine = result.get('pending') or []
+                if mine:
+                    p = mine[0]
+                    PENDING_GUARDS[_base(self.call)] = {'id': p['id'], 'ports': p.get('ports', []),
+                                                        'deadline': time.time() + p.get('remaining', 0)}
+                else:
+                    PENDING_GUARDS.pop(_base(self.call), None)
+            elif then is not None:
+                self._guard_access = (prp, None)     # older station / no answer: every port counts
+            if then is not None:
+                then()
+        job = self.request(self._sub_set, {'op': 'pending'}, label=tr('prpa_guard_job_query'), on_done=done,
+                           ask_cost=False)
+        if job is None and then is not None:
+            then()
+
+    def _guard_then_send(self):
+        level, pids = port_change_level(self._changes)
+        if level == port_guard.LEVEL_FREE:
+            self._do_send()
+            return
+        known = self._guard_access is not None and self._guard_access[0] is self.prp
+        if not known:
+            self._guard_query(then=self._guard_decide)
+            return
+        self._guard_decide()
+
+    def _guard_decide(self):
+        level, pids = port_change_level(self._changes)
+        access = self._guard_access[1] if self._guard_access and self._guard_access[0] is self.prp else None
+        if pids is not None and access is not None and not {int(p) for p in pids if str(p).isdigit()} & access:
+            self._do_send()            # not the port this connection runs over
+            return
+        if pids is None or len(pids) != 1:
+            messagebox.showwarning(tr('prpa_guard_title'), tr('prpa_guard_one_port'), parent=self)
+            return
+        self._ask_guard(level, next(iter(pids)))
+
+    def _ask_guard(self, level, pid):
+        """ 'Ändern mit Rückfall' (preselected; required at LEVEL_DANGER), 'Ohne Rückfall' (LEVEL_WARN), Abbrechen """
+        win = tk.Toplevel(self)
+        win.title(tr('prpa_guard_title'))
+        win.transient(self.winfo_toplevel())
+        frame = ttk.Frame(win, padding=14)
+        frame.pack(fill=tk.BOTH, expand=True)
+        text = tr('prpa_guard_text_danger' if level >= port_guard.LEVEL_DANGER else 'prpa_guard_text_warn')
+        ttk.Label(frame, text=text.format(pid), wraplength=440, justify='left').pack(anchor='w')
+        row = ttk.Frame(frame)
+        row.pack(anchor='w', pady=(10, 0))
+        ttk.Label(row, text=tr('prpa_guard_minutes')).pack(side=tk.LEFT)
+        minutes = tk.IntVar(win, value=port_guard.TIMEOUT_DEFAULT // 60)
+        spin = ttk.Spinbox(row, from_=port_guard.TIMEOUT_MIN // 60, to=port_guard.TIMEOUT_MAX // 60, width=4,
+                           textvariable=minutes)
+        spin.pack(side=tk.LEFT, padx=(6, 0))
+        btns = ttk.Frame(frame)
+        btns.pack(anchor='e', pady=(14, 0))
+        self._guard_dialog = win
+
+        def close():
+            self._guard_dialog = None
+            try:
+                win.destroy()
+            except tk.TclError:
+                pass
+
+        def with_guard():
+            try:
+                mins = int(minutes.get())
+            except (tk.TclError, ValueError):
+                mins = port_guard.TIMEOUT_DEFAULT // 60
+            mins = min(max(mins, port_guard.TIMEOUT_MIN // 60), port_guard.TIMEOUT_MAX // 60)
+            close()
+            self._do_send(guard={'timeout': mins * 60, 'port': pid})
+
+        def without():
+            close()
+            self._do_send()
+        ttk.Button(btns, text=tr('prpa_cancel'), command=close).pack(side=tk.RIGHT)
+        if level < port_guard.LEVEL_DANGER:
+            ttk.Button(btns, text=tr('prpa_guard_without'), command=without).pack(side=tk.RIGHT, padx=(0, 8))
+        ok = ttk.Button(btns, text=tr('prpa_guard_with'), command=with_guard)
+        ok.pack(side=tk.RIGHT, padx=(0, 8))
+        win.protocol('WM_DELETE_WINDOW', close)
+        win.bind('<Escape>', lambda e: close())
+        ok.focus_set()
+
+    def _guard_requests(self, guard):
+        """ one SET 'port_cfgs.<id>' with the whole port and the guard, the other changes as usual """
+        pid = str(guard['port'])
+        prefix = f'port_cfgs.{pid}.'
+        port_paths = [p for p in self._changes if p.startswith(prefix)]
+        port = copy.deepcopy(self._get_path_value(f'port_cfgs.{pid}'))
+        if not isinstance(port, dict) or not port_paths:
+            return None
+        for path in port_paths:
+            nested_set(port, path[len(prefix):].split('.'), self._changes[path])
+        key = f'port_cfgs.{pid}'
+        reqs = [({'op': 'set', 'key': key, 'value': encode_deep(port), 'guard': {'timeout': guard['timeout']}},
+                 tr('prpa_job_cfg_set').format(key), 'port_cfgs', port_paths)]
+        for args, label, top, paths in self._set_requests():
+            if paths[0] not in port_paths:
+                reqs.append((args, label, top, paths))
+        return reqs
+
+    def _guard_confirm(self):
+        pend = PENDING_GUARDS.get(_base(self.call))
+        if not pend:
+            return
+
+        def done(job):
+            if job.ok:
+                PENDING_GUARDS.pop(_base(self.call), None)
+                self.win.set_status(tr('prpa_guard_confirmed').format(', '.join(map(str, pend['ports']))), 'ready')
+            else:
+                self.win.report_error(job)
+                self._guard_query()
+        self.request(self._sub_set, {'op': 'confirm', 'id': pend['id']}, label=tr('prpa_guard_confirm'),
+                     on_done=done, ask_cost=False)
 
     def _ask_send(self, rows, on_ok):
         """ Fenster "Änderungen prüfen": Liste, [Senden] [Abbrechen]. Gesendet wird erst nach dem Blick darauf. """
@@ -665,8 +871,12 @@ class EditorTab(TabBase):
         win.bind('<Escape>', lambda e: close())
         send.focus_set()
 
-    def _do_send(self):
-        for args, label, top, paths in self._set_requests():
+    def _do_send(self, guard=None):
+        reqs = self._guard_requests(guard) if guard else self._set_requests()
+        if reqs is None:
+            self.win.set_status(tr('prpa_guard_one_port'), 'danger')
+            return
+        for args, label, top, paths in reqs:
             values = {p: self._changes[p] for p in paths}
             job = self.request(self._sub_set, args, label=label,
                                on_done=lambda job, t=top, v=values: self._on_set(job, t, v))
@@ -695,6 +905,14 @@ class EditorTab(TabBase):
             self.win.report_error(job)
             return
         self._show_apply(job)
+        info = job.result.get('guard') if isinstance(job.result, dict) else None
+        if isinstance(info, dict) and info.get('id'):
+            # P3: confirm over a new connection before the time runs out
+            ports = sorted({int(p.split('.')[1]) for p in values if p.split('.')[1].isdigit()})
+            PENDING_GUARDS[_base(self.call)] = {'id': str(info['id']), 'ports': ports,
+                                                'deadline': time.time() + int(info.get('timeout', 0))}
+        else:
+            info = None
         # Stand der Gegenstation lokal nachziehen (kein erneuter Abruf nötig)
         current = self._values.get(top)
         entry = self.client.cached(self._item_key(top))
@@ -713,4 +931,9 @@ class EditorTab(TabBase):
                     raw[field] = encode_for_save(value)
                 self.client.update_cache(self._item_key(top), raw)
                 entry = self.client.cached(self._item_key(top))
-        self.win.set_status(tr('prpa_ed_saved').format(job.label), 'ready')
+        if info:
+            self.win.set_status(tr('prpa_guard_pending').format(
+                ', '.join(map(str, PENDING_GUARDS[_base(self.call)]['ports'])), int(info.get('timeout', 0)) // 60),
+                'air')
+        else:
+            self.win.set_status(tr('prpa_ed_saved').format(job.label), 'ready')

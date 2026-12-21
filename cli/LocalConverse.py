@@ -465,10 +465,14 @@ class LocalConverse:
                            f"'{reason[len('host in use: '):]}', which another host link already uses")
         if sent_host and not was_up and reason == 'timeout':
             # TNN takes a caller that is not in its own partner list (/l) for a user and ignores
-            # the HOST line (TEST01 21.12.): say where to look
+            # the HOST line (TEST01 21.12.): say where to look. Port 254 = trusted host: TNN only
+            # accepts and never dials itself (interop test TEST02 21.12.)
+            host, call = self._engine.hostname, self._own_call() or '<call>'
             self._log_once('no-host', p.name, logging.WARNING,
                            f"Converse: host link {p.name}: no HOST answer from the partner. Is this host "
-                           f"({self._engine.hostname}) set up as a partner there (TNN: /l in its convers)?")
+                           f"({host}) set up as a partner there? TNN: in its convers as sysop "
+                           f"'/l + {host} {call} 254' (trusted host, only accepts; TNN without IP links: "
+                           f"'/l {call} 254')")
 
     def _l4_service(self):
         """ engine.l4_service_connect of DEV-NetRom, or None while it does not exist """
