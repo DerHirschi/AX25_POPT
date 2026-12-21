@@ -281,6 +281,7 @@ class McastDetailWin(SchemaDetailWin):
     def __init__(self, root_win, source=None):
         self._bg = Background('detail-mcast', self._read)
         self._last = None
+        self._last_at = ''
         super().__init__(root_win, source=source)
 
     def _read(self):
@@ -289,8 +290,11 @@ class McastDetailWin(SchemaDetailWin):
     def collect(self):
         value = self._bg.get()
         if value is not None:
-            self._last = value
-        return self._last
+            self._last, self._last_at = value, time.strftime('%H:%M:%S')
+            return value
+        if self._last is None:
+            return None
+        return dict(self._last, stale=self._last_at)     # MULTICAST>GUI-5 a): last picture, with its time
 
     def build(self, data) -> DetailView:
         return detail_mcast.build(data, self._tr)

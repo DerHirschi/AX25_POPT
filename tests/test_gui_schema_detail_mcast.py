@@ -76,8 +76,16 @@ class TestModel(unittest.TestCase):
         self.assertTrue(view.nodes['m:7:MD9ZZZ'].lines[0].endswith('■'))
         self.assertNotIn('host-', all_text(view))
 
+    def test_channel_order_and_stale_mark(self):
+        data = {'snap': {'active': True}, 'channels': [{'ch_id': c} for c in (10, 2, 'x', 0)], 'members': []}
+        view = dm.build(data)
+        xs = {nid: node.x for nid, node in view.nodes.items() if nid.startswith('ch:')}
+        self.assertEqual(sorted(xs, key=xs.get), ['ch:0', 'ch:2', 'ch:10', 'ch:x'])
+        self.assertNotIn('sy_d_stale', view.summary)
+        self.assertIn('sy_d_stale', dm.build(dict(data, stale='19:41:07')).summary)
+
     def test_texts(self):
-        for key in ('sy_d_mc_title', 'sy_d_mc_off', 'sy_d_mc_summary', 'sy_d_mc_channel', 'sy_d_mc_private',
+        for key in ('sy_d_stale', 'sy_d_mc_title', 'sy_d_mc_off', 'sy_d_mc_summary', 'sy_d_mc_channel', 'sy_d_mc_private',
                     'sy_d_mc_fixed', 'sy_d_mc_idle', 'sy_yes', 'sy_no'):
             texts = [get_strTab(key, lang) for lang in (0, 1, 2)]
             self.assertTrue(all(t and t != key for t in texts), key)
@@ -119,6 +127,7 @@ class TestWindow(unittest.TestCase):
                 win.tasker()
                 win.update()
                 self.assertTrue(win.canvas.find_withtag('n:m:0:MD1AAA'))      # last picture stays
+                self.assertIn('(', win._summary.cget('text'))                  # ... marked with its time
             win.destroy_win()
             self.assertIsNone(manager.schema_detail_mcast)
         finally:

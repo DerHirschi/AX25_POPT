@@ -44,6 +44,14 @@ def read(server) -> Optional[dict]:
             'members': member_rows(server.mcast_member_rows())}
 
 
+def channel_key(ch_id):
+    """channel 2 before channel 10 (number), anything else after the numbers"""
+    try:
+        return 0, int(ch_id), ''
+    except (TypeError, ValueError):
+        return 1, 0, str(ch_id)
+
+
 def _idle(idle_s) -> str:
     if idle_s is None:
         return '–'
@@ -60,12 +68,12 @@ def build(data: Optional[dict], tr=lambda k: k) -> DetailView:
     if data.get('off') or not snap.get('active', True):
         view.empty = tr('sy_d_mc_off')
         return view
-    channels = sorted(data.get('channels') or (), key=lambda c: str(c.get('ch_id')))
+    channels = sorted(data.get('channels') or (), key=lambda c: channel_key(c.get('ch_id')))
     members = data.get('members') or []
     by_ch = {}
     for row in members:
         by_ch.setdefault(str(row.get('ch_id')), []).append(row)
-    for ch_id in sorted(set(by_ch) - {str(c.get('ch_id')) for c in channels}):
+    for ch_id in sorted(set(by_ch) - {str(c.get('ch_id')) for c in channels}, key=channel_key):
         channels.append({'ch_id': ch_id, 'name': '', 'members': len(by_ch[ch_id])})   # member of an unknown channel
     view.add(DetailNode('server', ['MCast', f"{snap.get('members', len(members))} {tr('sy_members')}"], ACTIVE,
                         0.5, Y_SERVER, kind='own'),
@@ -73,6 +81,8 @@ def build(data: Optional[dict], tr=lambda k: k) -> DetailView:
                                                                'tx_pkts', 'dups', 'spoofed', 'notices')))
     view.summary = tr('sy_d_mc_summary').format(snap.get('rx_pkts', 0), snap.get('tx_pkts', 0),
                                                 snap.get('dups', 0), snap.get('spoofed', 0))
+    if data.get('stale'):           # the read hangs (server lock): the last picture, marked
+        view.summary += '  ' + tr('sy_d_stale').format(data['stale'])
     if not channels:
         return view
     xs = spread(len(channels), 0.08, 0.92)
