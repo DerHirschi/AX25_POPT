@@ -54,6 +54,14 @@ Abweichungen stehen in Abschnitt 9.
   hostname       Name des Hosts, 4..9 Zeichen a-z 0-9 . - (mind. ein
                  Buchstabe); leer = Node-Rufzeichen klein ohne SSID
   host_ssid      SSID des Rufzeichens beim Wählen (0..15)
+  station_call   eigene Converse-Station (PRIO 55): Rufzeichen einer
+                 PoPT-Station mit Typ CONV; Host-Links wählen unter
+                 ihm. Leer (ab Werk, auch bei alten Einstellungen ohne
+                 den Schlüssel) = Node-Rufzeichen mit host_ssid wie
+                 bisher. Gibt es die Station nicht (Typ CONV) oder ist
+                 sie an keinem Port: es wird nicht gewählt, nie still
+                 das Node-Rufzeichen; conditions() station_missing bzw.
+                 station_no_port.
   host_links     bis zu 10 Partner, je:
                    name     Name des Eintrags (Schlüssel, 1..15 Zeichen;
                             leer = Rufzeichen ohne SSID)
@@ -167,6 +175,17 @@ Abweichungen stehen in Abschnitt 9.
       Rufzeichen eines Partners bleiben Nutzer. Gesperrte Stationen (L12)
       kommen weder als Nutzer noch als Link hinein.
     - Wartet host_timeout Sekunden auf HOST, sonst Trennung.
+    - Converse-Station (PRIO 55): Ein Connect auf eine PoPT-Station mit
+      Typ CONV landet ohne Node-Prompt im Converse. Beim Linkaufbau
+      (AX.25 und NET/ROM-L4, Verbindungscode unverändert) wird
+      entschieden: gesperrt -> Trennung; eingetragener Partner auf
+      seinem Weg -> Host-Link, ohne C-Text; sonst Nutzer mit C-Text der
+      Station, Kanal 0. Ruft TNN selbst an, sendet es 'convers' und
+      gleich danach HOST; Zeilen vor HOST übergeht der Link. /quit oder
+      eine abgelehnte Anmeldung trennen die Verbindung (kein Node zum
+      Zurückkehren). Mehrere CONV-Stationen sind erlaubt, alle landen
+      im selben Converse; gewählt wird nur unter station_call. CONV am
+      Node-Prompt bleibt wie bisher.
   TNN als Partner (geprüft gegen TEST01, 21.12.): TNN nimmt ebenfalls
   nur eingetragene Partner als Host an. Fehlt PoPT in seiner Liste, wird
   'convers' zum normalen Nutzer, und TNN übergeht HOST ohne Antwort; PoPT
