@@ -21,6 +21,9 @@ ANALOG_N = 5
 BITS_N = 8
 MAX_REPORTS_DEFAULT = 500
 MAX_STATIONS_DEFAULT = 300
+# T4: ranges offered in the APRS settings (memory: reports x stations x ~200 bytes at most ~40 MB)
+REPORTS_RANGE = (10, 5000)
+STATIONS_RANGE = (10, 2000)
 
 
 def telem_limits(aprs_cfg=None):
@@ -36,6 +39,25 @@ def telem_limits(aprs_cfg=None):
         except (AttributeError, TypeError, ValueError):
             out.append(default)
     return tuple(out)
+
+
+def limits_from_text(reports, stations):
+    """ T4 (settings window): typed values -> ({'aprs_telem_max_reports': n, 'aprs_telem_max_stations': n},
+    [keys out of range or not a number]); values outside the range are clamped, not refused """
+    out, bad = {}, []
+    for key, text, (lo, hi), default in (('aprs_telem_max_reports', reports, REPORTS_RANGE, MAX_REPORTS_DEFAULT),
+                                         ('aprs_telem_max_stations', stations, STATIONS_RANGE,
+                                          MAX_STATIONS_DEFAULT)):
+        try:
+            value = int(str(text).strip())
+        except (TypeError, ValueError):
+            out[key] = default
+            bad.append(key)
+            continue
+        if not lo <= value <= hi:
+            bad.append(key)
+        out[key] = min(hi, max(lo, value))
+    return out, bad
 
 
 def _number(text):
