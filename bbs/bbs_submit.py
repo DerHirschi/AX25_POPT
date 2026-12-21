@@ -81,17 +81,28 @@ def check_address(typ: str, call: str, bbs_addr: str = '', own_call: str = '', u
         if own_call and own_call in user_db_address:
             # known local user: the given address stays as typed (like the prompt), the mail stays here
             return _result(True, call, bbs_addr, ROUTE_LOCAL, 'box_cmd_sp_local', (user_db_address, call))
-        to_bbs = user_db_address.split('@')[1]
+        to_bbs = user_db_address.split('@', 1)[1].upper()
+        if not ADDRESS_RE.fullmatch(to_bbs):
+            return _bad_learned(to_bbs)
         return _result(True, call, to_bbs, _route(to_bbs, own_call), 'box_cmd_sp_routing_to', (to_bbs, call))
     to_bbs = user_db.get_PRmail(bbs_call) or '' if bbs_call else ''
     if '@' in to_bbs:
-        to_bbs = to_bbs.split('@')[1]
+        to_bbs = to_bbs.split('@', 1)[1]
+    to_bbs = to_bbs.upper()
+    if to_bbs and not ADDRESS_RE.fullmatch(to_bbs):
+        return _bad_learned(to_bbs)
     if to_bbs:
         return _result(True, call, to_bbs, _route(to_bbs, own_call), 'box_cmd_sp_routing_to',
                        (f'{call}@{to_bbs}', call))
     if bbs_addr and '.' not in bbs_addr:
         return _result(False, text_key='box_error_invalid_dist', args=(bbs_addr,))
     return _result(True, call, bbs_addr, _route(bbs_addr, own_call), 'box_cmd_sp_local', (call,))
+
+
+def _bad_learned(to_bbs: str) -> dict:
+    # SECURITY>BBS-11 SOLL-1: the PR mail address of the user DB is learned from foreign forward headers;
+    # it goes into our S line / FA proposal, so it is checked like a typed one (fail closed)
+    return _result(False, text_key='bbs_err_address', args=(to_bbs[:ADDRESS_MAX],))
 
 
 def _lines(body: bytes) -> list:
@@ -124,6 +135,9 @@ def cut_at_end(body: bytes) -> bytes:
         end, keep = end_of_text(line)
         if end:
             return out + keep
+        if i + 1 >= len(parts) and line.strip().upper() == b'/EX':
+            # SECURITY>BBS-11 SOLL-2: a whole text is complete, its last piece is a line too
+            return out
         out += line
     return out
 

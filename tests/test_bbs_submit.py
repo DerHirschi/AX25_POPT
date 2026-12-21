@@ -84,6 +84,11 @@ class TestText(unittest.TestCase):
             _s, got, key, _args = sub.check_text('S', body)
             self.assertEqual((key, got), ('', body if out is None else out), body)
 
+    def test_last_line_ex_without_line_end(self):
+        # SECURITY>BBS-11 SOLL-2: a whole text never keeps a last '/EX' (the forward would end early)
+        for body, out in ((b'a\r/EX', b'a\r'), (b'a\r /ex ', b'a\r'), (b'/Ex', b''), (b'a\r/EXIT', b'a\r/EXIT')):
+            self.assertEqual(sub.cut_at_end(body), out, body)
+
     def test_end_of_text(self):
         self.assertEqual(sub.end_of_text(b'/eX\r'), (True, b''))
         self.assertEqual(sub.end_of_text(b'  /EX \r\n'), (True, b''))
@@ -105,6 +110,28 @@ class TestText(unittest.TestCase):
                     'bbs_err_invalid_call', 'bbs_err_invalid_bbs_call', 'bbs_err_msg_type', 'bbs_err_no_user_db',
                     'bbs_err_no_subject', 'bbs_err_text_long', 'bbs_err_text_eom', 'bbs_err_store', 'bbs_err_fwd'):
             self.assertIn(key, _DE_EN)
+
+
+class TestLearnedAddress(unittest.TestCase):
+    """ SECURITY>BBS-11 SOLL-1: PR mail addresses learned from foreign headers are checked like typed ones """
+    def check(self, prmail, to='MD8USR'):
+        db = MagicMock()
+        db.get_PRmail.side_effect = lambda call: prmail.get(call, '')
+        call, at = sub.split_address(to)
+        return sub.check_address('P', call, at, 'MD1BBS', db)
+
+    def test_bad_learned_refused(self):
+        for addr in ('MD8USR@MD9BBS.X;Z', 'MD8USR@MD9BBS.#A\x1a.EU', 'MD8USR@MD9BBS@X.EU', 'MD8USR@' + 'A' * 41):
+            r = self.check({'MD8USR': addr})
+            self.assertEqual((r['ok'], r['text_key']), (False, 'bbs_err_address'), repr(addr))
+        r = self.check({'MD9BBS': 'MD9BBS@MD9BBS.X;Z'}, 'MD8USR@MD9BBS')
+        self.assertEqual((r['ok'], r['text_key']), (False, 'bbs_err_address'))
+
+    def test_good_learned_taken(self):
+        r = self.check({'MD8USR': 'MD8USR@md9bbs.#ab.deu.eu'})
+        self.assertEqual((r['ok'], r['recipient_bbs']), (True, 'MD9BBS.#AB.DEU.EU'))
+        r = self.check({'MD9BBS': 'MD9BBS@MD9BBS.#AB.DEU.EU'}, 'MD8USR@MD9BBS')
+        self.assertEqual((r['ok'], r['recipient_bbs']), (True, 'MD9BBS.#AB.DEU.EU'))
 
 
 class TestSecurity(unittest.TestCase):
