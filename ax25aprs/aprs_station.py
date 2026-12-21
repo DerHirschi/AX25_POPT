@@ -116,6 +116,10 @@ class APRSmain(object):
                 self._retention_last = dict(ts=now, result='error', reason=type(ex).__name__)
                 logger.exception(f"APRS: retention failed: {ex}")
 
+    def set_node_limit(self, max_nodes: int):
+        """ settings tab: new aprs_node_max, the node table is trimmed at once (CORE>APRS-4) """
+        self._aprs_node_tab.set_limits(max_nodes)
+
     def plan_status(self) -> list:
         """ PRIO 69 S3 (schedule/plan_observe.py): the APRS retention for the planner view. Display only,
         cheap, never blocks; the timing stays here. last.reason of an ok run: number of dropped stations. """
@@ -150,6 +154,7 @@ class APRSmain(object):
         self._port_handler.reinit_aprs_beacon_task()
         self._beacons_count_time = 0.0
         self.telemetry.set_limits()
+        self._aprs_node_tab.set_limits()     # aprs_node_max (CORE>APRS-4)
         ais_cfg          = POPT_CFG.get_CFG_aprs_ais()
         self.ais_loc     = ais_cfg.get('ais_loc', '')
         if not self.ais_loc:

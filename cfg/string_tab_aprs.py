@@ -259,6 +259,17 @@ _APRS = {
     'aprs_mon_m_filter_call': ('Filter auf diese Station', 'Filter on this station', 'Filter op dit station'),
     'aprs_wx_keep_days': ('Wetterdaten behalten (Tage, 0 = immer)', 'Keep weather data (days, 0 = forever)',
                           'Weergegevens bewaren (dagen, 0 = altijd)'),
+    # CORE>APRS-4: station list limits (settings tab 'Monitor')
+    'aprs_set_nodes': ('Stationsliste', 'Station list', 'Stationslijst'),
+    'aprs_set_nodes_keep': ('Behalten (Tage, 0 = immer)', 'Keep (days, 0 = forever)', 'Bewaren (dagen, 0 = altijd)'),
+    'aprs_set_nodes_max': ('Höchstens Stationen', 'Most stations', 'Maximaal stations'),
+    'aprs_set_nodes_note': (
+        'Sind es mehr, fallen die am längsten nicht gehörten Stationen weg; eigene Rufzeichen bleiben. '
+        'Gilt beim Speichern sofort.',
+        'If there are more, the stations not heard for the longest time go first; own calls stay. '
+        'Takes effect at once when saved.',
+        'Zijn het er meer, dan vallen de langst niet gehoorde stations weg; eigen roepnamen blijven. '
+        'Geldt direct bij opslaan.'),
     # PRIO 74: built-in APRS server (settings tab 'Server', security notice)
     'aprs_srv_settings': ('Server', 'Server', 'Server'),
     'aprs_srv_frame': ('Eingebauter APRS-Server (nur lesen)', 'Built-in APRS server (read only)',
