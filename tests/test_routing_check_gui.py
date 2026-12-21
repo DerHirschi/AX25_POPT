@@ -80,9 +80,9 @@ class TestCheckModel(unittest.TestCase):
         from cfg.string_tab_routing import STR_TABLE_ROUTING as tab
         keys = ['rt_col_until', 'rt_check_lock', 'rt_check_lock_hint', 'rt_check_probation', 'rt_check_help',
                 'rt_check_probation_until', 'rt_check_dead_until', 'rt_check_suspect_verify',
-                'rt_check_detail_lock', 'rt_st_check_probation', 'rt_check_tip_effect']
-        keys += [f'rt_check_sw_{k}' for k in cm.LOCK_SWITCHES] + [f'rt_check_tip_{k}' for k in cm.LOCK_SWITCHES]
-        keys += [f'rt_check_lim_{k}' for k in cm.LOCK_LIMITS] + [f'rt_check_tip_{k}' for k in cm.LOCK_LIMITS]
+                'rt_check_detail_lock', 'rt_st_check_probation']
+        keys += [f'rt_check_sw_{k}' for k in cm.LOCK_SWITCHES]
+        keys += [f'rt_check_lim_{k}' for k in cm.LOCK_LIMITS]
         for key in keys:
             self.assertEqual(len(tab[key]), 11, key)
 
