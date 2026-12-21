@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.guiToplevelBase import set_popt_icon
 from gui.routing.common import Tooltip, theme_background, theme_foreground
 from gui.settings import notify_model as nm
@@ -70,7 +71,7 @@ class NotifySettings(SettingsTab):
         ent.grid(row=1, column=1, sticky='w', padx=(6, 0), pady=(4, 0))
         ttk.Label(top, text='s').grid(row=1, column=2, sticky='w', padx=(4, 0), pady=(4, 0))
         self._tip(ent, nm.help_text('notify.window_s', lang))
-        self._vars['window_s'].trace_add('write', lambda *_a: self._changed())
+        trace_owned(self, self._vars['window_s'], 'write', lambda *_a: self._changed())
 
         body = ttk.Frame(self, padding=(10, 0))
         body.pack(fill='both', expand=True)
@@ -148,7 +149,7 @@ class NotifySettings(SettingsTab):
         ent = ttk.Entry(frame, textvariable=self._vars['chat_ids'], width=24)
         ent.grid(row=2, column=1, sticky='we', padx=(6, 0))
         self._tip(ent, nm.help_text('notify.targets.*.chat_ids', lang))
-        self._vars['chat_ids'].trace_add('write', lambda *_a: self._changed())
+        trace_owned(self, self._vars['chat_ids'], 'write', lambda *_a: self._changed())
         self._vars['commands'] = tk.BooleanVar(self, value=self._form['telegram']['commands'])
         chk = ttk.Checkbutton(frame, text=nm.label('notify.targets.*.commands', lang),
                               variable=self._vars['commands'], command=self._changed)
@@ -165,7 +166,7 @@ class NotifySettings(SettingsTab):
         ent = ttk.Entry(frame, textvariable=self._vars['pr_call'], width=24)
         ent.grid(row=0, column=1, sticky='w', padx=(6, 0))
         self._tip(ent, nm.help_text('notify.targets.*.call', lang))
-        self._vars['pr_call'].trace_add('write', lambda *_a: self._changed())
+        trace_owned(self, self._vars['pr_call'], 'write', lambda *_a: self._changed())
         sysop = nm.sysop_call() or self._get('notify_pr_mail_none')
         ttk.Label(frame, text=self._get('notify_pr_mail_sysop').format(sysop), wraplength=260,
                   justify='left').grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
@@ -188,7 +189,7 @@ class NotifySettings(SettingsTab):
         ent = ttk.Entry(frame, textvariable=self._vars['report_topic'], width=8)
         ent.grid(row=1, column=1, sticky='w', padx=(6, 0), pady=(4, 0))
         self._tip(ent, nm.help_text('notify.status_report.topic', lang))
-        self._vars['report_topic'].trace_add('write', lambda *_a: self._changed())
+        trace_owned(self, self._vars['report_topic'], 'write', lambda *_a: self._changed())
         lbl = ttk.Label(frame, text=nm.label('notify.status_report.note', lang) + ':')
         lbl.grid(row=2, column=0, columnspan=2, sticky='w', pady=(4, 0))
         self._tip(lbl, nm.help_text('notify.status_report.note', lang))
@@ -203,7 +204,7 @@ class NotifySettings(SettingsTab):
         ent = ttk.Entry(frame, textvariable=self._vars['report_dist'], width=8)
         ent.grid(row=4, column=1, sticky='w', padx=(6, 0), pady=(4, 0))
         self._tip(ent, nm.help_text('notify.status_report.dist', lang))
-        self._vars['report_dist'].trace_add('write', lambda *_a: self._changed())
+        trace_owned(self, self._vars['report_dist'], 'write', lambda *_a: self._changed())
         ttk.Label(frame, text=self._get('notify_report_hint'), wraplength=260, justify='left').grid(
             row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
         self._preview_btn = ttk.Button(frame, text=self._get('notify_report_preview'), command=self._preview)

@@ -30,6 +30,7 @@ class TestFwdWithoutSupport(unittest.TestCase):
     def test_ax25_still_starts_forward(self):
         c = _box()
         c._connection.bbsFwd_start.return_value = True
+        c._raw_input = b'[FBB-7.0.15-AB1FHMRX$]\r'    # U1: the partner answers with its SID
         self.assertEqual('', c._s1())
         c._connection.bbsFwd_start.assert_called_once()
 

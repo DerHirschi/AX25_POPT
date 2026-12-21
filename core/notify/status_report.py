@@ -28,6 +28,8 @@ from datetime import datetime
 from cfg.logger_config import logger
 from cfg.notify_cfg import REPORT_TOPIC_DEFAULT as TOPIC_DEFAULT, clean_topic, normalize_report_cfg  # noqa: F401
 from core.notify.targets import mask_ips
+# one calendar for all statistics (DEV-Statistik 4fccd6d4): (start, end) local time, end exclusive
+from core.statistics.periods import month_range  # noqa: F401  (public here as before)
 
 LINE_MAX    = 79
 SIZE_MAX    = 6144              # bytes; about 50 s forward on 1200 Bd
@@ -128,13 +130,6 @@ _TXT = {
 
 
 # ---------------------------------------------------------------- calendar
-def month_range(year: int, month: int) -> tuple:
-    """ (start, end) of a calendar month in local time, as epoch seconds """
-    start = datetime(year, month, 1)
-    end = datetime(year + 1, 1, 1) if month == 12 else datetime(year, month + 1, 1)
-    return time.mktime(start.timetuple()), time.mktime(end.timetuple())
-
-
 def prev_month(dt: datetime) -> tuple:
     return (dt.year - 1, 12) if dt.month == 1 else (dt.year, dt.month - 1)
 
@@ -616,15 +611,19 @@ class StatusReportJob:
         if not callable(hand_in):
             self._log_problem('BBS not running' if bbs is None else 'BBS cannot take system bulletins')
             return False                    # again at the next check, no try counted
-        call = ((collect_station(self._core) or {}).get('call') if self._core is not None else '') or ''
         try:
+            call = ((collect_station(self._core) or {}).get('call') if self._core is not None else '') or ''
             if cfg['dist']:                 # into the network: only when the sysop set it (tab asks first)
-                ok = bool(hand_in(cfg['topic'], subject, text, bid(call, period), dist=cfg['dist']))
+                try:
+                    ok = bool(hand_in(cfg['topic'], subject, text, bid(call, period), dist=cfg['dist']))
+                except TypeError:           # BBS without the distributor parameter
+                    self._log_problem('BBS cannot send to a distributor')
+                    return False
             else:
                 ok = bool(hand_in(cfg['topic'], subject, text, bid(call, period)))
-        except TypeError:                   # BBS without the distributor parameter
-            self._log_problem('BBS cannot send to a distributor')
-            return False
+        except Exception as ex:             # e.g. BBS DB error: counts as a try, the worker must not die
+            logger.warning(f"Status report {period_text(period)}: not handed to the BBS: {ex!r}")
+            return self._failed(period)
         if not ok:
             return self._failed(period)
         self._problem = None

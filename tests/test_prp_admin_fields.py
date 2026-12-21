@@ -52,7 +52,7 @@ class TestLocks(unittest.TestCase):
         for path in ('web.bbs.port', 'stat_cfgs.MD1ABC.stat_parm_pipe', 'ext_process.dw.exe', 'gpio_cfg.x',
                      'port_cfgs.1.parm_PortParm', 'port_cfgs.1.parm_kiss_TXD', 'port_cfgs.1.parm_StationCalls',
                      'pipe_cfgs.1.pipe_parm_pipe_tx', 'prp_cfg.admin_run_cmd', 'prp_cfg.admin_run_cmd_list',
-                     'bbs_main.conn_script'):
+                     'bbs_main.conn_script', 'bbs_main.web_bl_dist'):
             self.assertEqual(F.lock_reason(path), F.LOCK_LOCAL, path)
 
     def test_runtime(self):

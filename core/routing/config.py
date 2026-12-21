@@ -12,7 +12,7 @@ Schema:
         links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info,
                        constatus, no_export_via, no_transit_with, export_self_only, transit_self_only} ],
         local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
-        auto      = {ports: {port_id: mode 0..4}, max_km, unknown, max_links, idle_min}  # TNN L4AUTO
+        auto      = {ports: {port_id: mode 0..4}, max_km, unknown, max_links, idle_min, ctext_hold}  # TNN L4AUTO
         debug     = {categories, frames, frame_calls, log_mb, log_files, anonymize}  # debug_log.py
 
 External stations without NET/ROM (TNN: LINKS + L/L+ Port ALIAS:CALL Digis)
@@ -83,7 +83,8 @@ def normalize_beacon_cfg(beacon) -> dict:
 # handling of stations whose distance is unknown.
 AUTO_MODES = (0, 1, 2, 3, 4)
 # (default, low, high)
-AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1, 1440))
+AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1, 1440),
+                   ctext_hold=(3, 0, 30))     # s: C-Text held back on auto routing ports (U-6), 0 = off
 # lock_export / lock_transit: new auto links are locked against all other links
 AUTO_SWITCHES = dict(unknown=False, lock_export=False, lock_transit=False)
 

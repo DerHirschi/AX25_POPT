@@ -179,7 +179,8 @@ class OverviewTab(ttk.Frame):
         return self._notices.get(iid) if iid else None
 
     def _update_fix(self):
-        self._fix_btn.configure(state=tk.NORMAL if model.is_fixable(self._todo_selected()) else tk.DISABLED)
+        ntc = self._todo_selected()
+        self._fix_btn.configure(state=tk.NORMAL if model.is_fixable(ntc) else tk.DISABLED, text=model.fix_label(ntc))
 
     def _todo_cause(self):
         ntc = self._todo_selected()

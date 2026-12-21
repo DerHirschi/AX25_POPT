@@ -529,6 +529,9 @@ IMPORT_LOCAL_PATHS = {
     # programs a remote sysop may run: a list for this machine; a foreign file must neither widen nor
     # replace it (up to '*') - CONFIG>PRP-19, SECURITY>PRP-27
     'prp_cfg': (('admin_run_cmd_whitelist',),),
+    # web bulletin distributors (webmail, DEV-Security M2): a permission of the sysop, never widened by a foreign
+    # file (CONFIG>BBS-3)
+    'bbs_main': (('web_bl_dist',),),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes
