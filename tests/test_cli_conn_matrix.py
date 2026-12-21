@@ -10,8 +10,9 @@ CLI types: NODE (all checks), BOX (C-text, new mail notice), MCAST (report only,
 Checked: C-text, station ident, prompt, //N and #NAM# exchange, #REQUESTNAME, new mail notice (BOX),
 bye text on QUIT, the rights request (the way never changes it; fixed level only for the telnet guest).
 
-Expectations follow TNN: no C-text only for a node interlink; a human always gets it, whatever way.
-Cells TNN does not decide clearly are UNCLEAR: listed in the report with what the code does, not asserted.
+Expectations follow TNN and the decisions of DEV-Koordination (21.12., DECIDED below): no C-text only for
+a node interlink the engine claimed and for a converse host on the way of its host link; a human always
+gets it, whatever way. Decided errors stay red in TestKnownBugs (expectedFailure) until the owner's fix.
 Report (DEV-Plan-Headless/berichte/CLI_VERBINDUNGSMATRIX.md):  python3 tests/test_cli_conn_matrix.py --table
 """
 import sys
@@ -26,7 +27,8 @@ from cli.cli_frontends.cliNODE import NodeCLI
 from cli.cli_frontends.cliBOX import BoxCLI
 from cli.cli_frontends.cliMCAST import MCastCLI
 from conn_matrix_fake import (FakeConn, WAYS, ROLES, NODE_CALL, STATION_CALL, PORT_RADIO, PORT_AXIP,
-                              NEIGHBOUR, TELNET_GUEST_LEVEL)
+                              NEIGHBOUR, CONV_HOST, TELNET_GUEST_LEVEL)
+from fnc.str_fnc import get_strTab
 
 NOON = datetime(2026, 12, 22, 12, 0)        # fixed clock: no night schedule
 USER_WAYS = tuple(WAYS)
@@ -111,32 +113,35 @@ def ident_in(out: str) -> bool:
 
 
 # =====================================================================================================
-# Expectation: C-text on connect. True / False / None (None = UNCLEAR, reported, not asserted)
+# Expectation: C-text on connect (decisions of DEV-Koordination 21.12., see the report).
 def expected_ctext(way: str, role: str, my_call: str = NODE_CALL):
     if role == 'convhost':
-        return None      # U1
+        return False     # U1: host link entry without mode = 'accept': no C-text on any way
+    return True          # a human user, whatever way; also the neighbour's call (U7)
+
+
+def known_bug(way: str, role: str, my_call: str = NODE_CALL, cli_typ: str = 'NODE') -> str:
+    """ Cells that stay red until the owner's fix (asserted in TestKnownBugs, expectedFailure) """
+    if cli_typ == 'MCAST' and role == 'convhost':
+        return 'U2'
     if role == 'neighbour' and way in ('L2', 'L2_DIGI') and my_call == NODE_CALL:
-        return None      # U7: L2 from the neighbour's call on its port to the node call, not claimed
-    return True          # a human user, whatever way
+        return 'U7'
+    return ''
 
 
-UNCLEAR = {
-    'U1': "Converse-Host-Call: Bekommt er einen C-Text, wenn er als Mensch anruft (ohne Host-Link)? r38 "
-          "unterdrückt nach Rufzeichen auf jedem Weg. DEV-CLI will künftig nach mode unterscheiden: l2 nur "
-          "auf dem eigenen Port, l4 nur über L4, accept überall, tcp und deaktivierte Einträge nie. In TNN "
-          "meldet sich ein Host-Link erst nach dem Connect mit /.. an.",
-    'U2': "MCast-Station: Die Sperre für Nachbar und Converse-Host greift nicht, weil MCastCLI.init den "
-          "C-Text neu lädt. Port '-' wirkt. Ist das gewollt?",
-    'U3': "Telnet-Gast: #NAM#, #QTH# und #LOC# ändern den UserDB-Eintrag des nur behaupteten Rufzeichens. "
-          "TNN hat dafür keine Entsprechung.",
-    'U4': "Telnet-Gast an der BOX: Er sieht die Zahl neuer PNs des nur behaupteten Rufzeichens.",
-    'U5': "//SI (WinSTOP) ist noch nicht in r38 (feature/cli bbe0397f) und wird hier nicht geprüft.",
-    'U6': "Die Stationskennung {PoPT…} geht an jeden Weg und jede Rolle, auch ohne C-Text (Port '-', "
-          "Host). TNN sendet keine; in PoPT ist sie eigen und für PRP gewollt. Nur zur Kenntnis.",
-    'U7': "Nachbar-Rufzeichen über L2 (direkt oder per Digi) auf dem Port des Nachbarn an das "
-          "Node-Rufzeichen, aber nicht von der Engine beansprucht (Nachbar deaktiviert oder Klasse ohne "
-          "L2-Link): DEV-CLI unterdrückt den C-Text nach TNN, denn das sei die Interlink-Verbindung. "
-          "Ein Mensch mit genau diesem Rufzeichen auf diesem Port bekäme dann keinen.",
+DECIDED = {
+    'U1': "Converse-Host-Call: unterdrückt nach mode des host_links-Eintrags. 'l2' nur auf seinem Port, "
+          "'l4' nur über L4, 'accept' oder ohne mode auf jedem Weg, 'tcp' und deaktiviert nie (DEV-CLI-Fix).",
+    'U2': "MCast-Station: Es gilt dieselbe Regel wie bei NODE. Heute sendet MCastCLI.init den C-Text auch an "
+          "Converse-Hosts. Fehler für DEV-Multicast/DEV-CLI.",
+    'U3': "Ein Telnet-Gast ohne Login darf die UserDB des behaupteten Rufzeichens nicht ändern; #NAM#, "
+          "#QTH# und #LOC# werden ignoriert. Fehler für DEV-CLI, Prüfung durch DEV-Security.",
+    'U4': "Ein Telnet-Gast ohne Login sieht an der BOX keine PN-Zahl des behaupteten Rufzeichens. Fehler für "
+          "DEV-BBS (Datenschutz).",
+    'U5': "//SI (WinSTOP): Die Matrix wird nach dem Merge erweitert.",
+    'U6': "Die Stationskennung {PoPT…} geht an jeden Weg und jede Rolle. Das bleibt so.",
+    'U7': "Nachbar-Rufzeichen über L2 auf dem Port des Nachbarn an das Node-Rufzeichen: Der C-Text wird "
+          "gesendet. Unterdrückt wird nur, wenn die Engine den Link wirklich beansprucht (l3_link). Fix: DEV-CLI.",
 }
 
 
@@ -151,8 +156,39 @@ class TestConnectCtext(unittest.TestCase):
                         out = Cell(self, way, role, my_call=my_call).connect()
                         self.assertTrue(ident_in(out), out)
                         self.assertIn(f'{my_call} (', out)                  # prompt
-                        if exp is not None:
+                        if not known_bug(way, role, my_call):
                             self.assertEqual('CTEXT-NORMAL' in out, exp, out)
+
+    def test_mcast_same_rule(self):
+        for way in USER_WAYS:
+            for role in ROLES:
+                if known_bug(way, role, NODE_CALL, 'MCAST'):
+                    continue
+                with self.subTest(way=way, role=role):
+                    out = Cell(self, way, role, cli_typ='MCAST').connect()
+                    self.assertEqual('CTEXT-NORMAL' in out, expected_ctext(way, role), out)
+
+    def test_converse_host_by_mode(self):
+        """ U1: the host link's mode decides on which way its call gets no C-text """
+        def entry(**kw):
+            return dict({'call': CONV_HOST, 'name': 'cv', 'enabled': True}, **kw)
+        cases = [  # (entry, way, C-text?)
+            (entry(mode='l2', port_id=PORT_RADIO), 'L2', False),
+            (entry(mode='l2', port_id=PORT_RADIO), 'L2_P2', True),
+            (entry(mode='l2', port_id=PORT_RADIO), 'L4', True),
+            (entry(mode='l4'), 'L4', False),
+            (entry(mode='l4'), 'L2', True),
+            (entry(mode='accept'), 'L2', False),
+            (entry(mode='accept'), 'TELNET', False),
+            (entry(), 'L4', False),
+            (entry(mode='tcp'), 'L2', True),
+            (entry(mode='tcp'), 'TELNET', True),
+            (entry(mode='accept', enabled=False), 'L2', True),
+        ]
+        for link, way, exp in cases:
+            with self.subTest(link=link, way=way):
+                out = Cell(self, way, 'convhost', host_links=(link,)).connect()
+                self.assertEqual('CTEXT-NORMAL' in out, exp, out)
 
     def test_neighbour_over_l4_and_radio(self):
         """ The live error: the routing neighbour as a human gets the C-text over L4, over radio on another
@@ -244,7 +280,9 @@ class TestAfterConnect(unittest.TestCase):
         self.assertNotIn('Opa', c.send(b'{PoPT-2.127.55-4}\r'))
 
     def test_nam_sets_userdb(self):
-        for way in USER_WAYS:          # U3: telnet guest too (what the code does)
+        for way in USER_WAYS:
+            if way == 'TN_GUEST':
+                continue               # U3: TestKnownBugs
             with self.subTest(way=way):
                 c = Cell(self, way, 'unknown')
                 c.connect()
@@ -296,15 +334,48 @@ class TestRights(unittest.TestCase):
 
 class TestBox(unittest.TestCase):
     def test_box_ctext_and_mail_notice(self):
-        """ BOX: C-text like NODE; new mail notice on every way, for every role (U4: telnet guest) """
+        """ BOX: C-text like NODE; new mail notice on every way but the telnet guest (U4) """
         for way in USER_WAYS:
             for role in ROLES:
                 with self.subTest(way=way, role=role):
                     out = Cell(self, way, role, cli_typ='BOX').connect()
-                    self.assertIn(' 2 ', out)
-                    exp = expected_ctext(way, role)
-                    if exp is not None:
-                        self.assertEqual('CTEXT-NORMAL' in out, exp, out)
+                    if way != 'TN_GUEST':
+                        self.assertIn(MAIL_NOTICE, out)
+                    if not known_bug(way, role, NODE_CALL, 'BOX'):
+                        self.assertEqual('CTEXT-NORMAL' in out, expected_ctext(way, role), out)
+
+
+MAIL_NOTICE = get_strTab('box_new_mail_ctext', 0).format(2).strip()
+
+
+class TestKnownBugs(unittest.TestCase):
+    """ Decided errors (DEV-Koordination 21.12.): red until the owner's fix. When a fix comes, the test
+        is an unexpected success and fails the run: the owner removes the expectedFailure with the fix. """
+    @unittest.expectedFailure
+    def test_u2_mcast_no_ctext_to_converse_host(self):       # DEV-Multicast / DEV-CLI
+        for way in USER_WAYS:
+            self.assertNotIn('CTEXT', Cell(self, way, 'convhost', cli_typ='MCAST').connect())
+
+    @unittest.expectedFailure
+    def test_u3_guest_cannot_change_userdb(self):            # DEV-CLI, review DEV-Security
+        c = Cell(self, 'TN_GUEST', 'userdb')
+        c.connect()
+        c.send(b'#NAM# Hans\r')
+        c.send(b'#QTH# Irgendwo\r')
+        c.send(b'#LOC# JO00AA\r')
+        e = c.conn.user_db_ent
+        self.assertEqual((e.Name, e.QTH, e.LOC), ('Anna', '', ''))
+
+    @unittest.expectedFailure
+    def test_u4_guest_sees_no_pn_count(self):                # DEV-BBS
+        out = Cell(self, 'TN_GUEST', 'userdb', cli_typ='BOX').connect()
+        self.assertNotIn(MAIL_NOTICE, out)
+
+    @unittest.expectedFailure
+    def test_u7_neighbour_call_on_its_port_unclaimed(self):  # DEV-CLI
+        for way in ('L2', 'L2_DIGI'):
+            for typ in ('NODE', 'BOX'):
+                self.assertIn('CTEXT-NORMAL', Cell(self, way, 'neighbour', cli_typ=typ).connect())
 
 
 # =====================================================================================================
@@ -319,7 +390,7 @@ def _actual(way, role, cli_typ='NODE', my_call=NODE_CALL, port_cfg=None) -> str:
 
 def table() -> str:
     """ Markdown: expected / actual C-text per way, role and called call """
-    sym = {True: 'ja', False: 'nein', None: 'UNKLAR'}
+    sym = {True: 'ja', False: 'nein'}
     rows = ["| Weg | Rolle | gerufen | erwartet | NODE | BOX | MCAST | Port '-' |",
             '|---|---|---|---|---|---|---|---|']
     for way in USER_WAYS:
@@ -329,7 +400,8 @@ def table() -> str:
                          for typ in ('NODE', 'BOX', 'MCAST')]
                 off = _actual(way, role, 'NODE', my_call, {'port_variant': {WAYS[way]['port_id']: st.PORT_NO_CTEXT}})
                 exp = expected_ctext(way, role, my_call)
-                mark = ' **ROT**' if exp is not None and (cells[0] == 'ja') != exp else ''
+                bug = known_bug(way, role, my_call)
+                mark = (f' **ROT ({bug})**' if bug else ' **ROT**') if (cells[0] == 'ja') != exp else ''
                 called = 'Node' if my_call == NODE_CALL else 'Station'
                 rows.append(f"| {way} | {role} | {called} | {sym[exp]} | {cells[0]}{mark} | {cells[1]} | "
                             f"{cells[2]} | {'ja' if 'CTEXT' in off else 'nein'} |")
