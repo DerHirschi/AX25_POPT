@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Statistik: Die Kennzahl-Kacheln passen sich der Fensterbreite an (mehr Spalten, flacher). Die Übersicht passt
+  so auch bei 1280×720 ohne abgeschnittene Teile ins Fenster.
 - Statistik, Bereich APRS: neue Ansicht „Nachrichten & Baken“. Sie zeigt gesendete und empfangene Nachrichten,
   Bestätigungen, Ablehnungen, unbeantwortete und neu gesendete Nachrichten je Stunde, die Bestätigungsquote,
   die noch offenen Nachrichten und die gesendeten Baken.

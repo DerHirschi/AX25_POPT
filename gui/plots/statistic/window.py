@@ -390,7 +390,7 @@ class StatWindow(PoPTToplevel):
             self._tiles = KpiTiles(self.body, tr)
             self._tiles.pack(fill=tk.X, padx=4)
             ttk.Label(self.body, text=tr('stat_win_events')).pack(anchor=tk.W, padx=6, pady=(8, 0))
-            self._events = EventsPanel(self.body, tr)
+            self._events = EventsPanel(self.body, tr, height=5)     # grows with the window, no main scroll
             self._events.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 4))
             return
         if self.model.area == AUDIT:

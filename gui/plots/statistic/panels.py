@@ -532,7 +532,10 @@ class TablePanel(ttk.Frame):
 
 
 class KpiTiles(ttk.Frame):
-    COLS = 4
+    """ KPI tiles in as many columns as the width allows (main frame does not scroll, GUI_LEITFADEN Layout,
+    B-0400): compact tiles - area as frame title, KPI title, value and change in one line below """
+    TILE_MIN_W = 165            # px per column; the columns follow the width of the frame
+    COLS_MAX = 8
 
     def __init__(self, master, tr, unit_cfg=None):
         super().__init__(master)
@@ -542,27 +545,50 @@ class KpiTiles(ttk.Frame):
         self.refs = None                    # view panel: KPI ids to show (None: all, overview)
         self.current = []
         self.compare = None
+        self._frames = []
+        self.cols = 0
+        self.bind('<Configure>', self._on_resize, add='+')
+
+    def _cols_for(self, width: int) -> int:
+        return max(1, min(self.COLS_MAX, len(self._frames) or 1, int(width) // self.TILE_MIN_W))
+
+    def _on_resize(self, event=None):
+        width = event.width if event is not None else self.winfo_width()
+        if width > 1 and self._cols_for(width) != self.cols:
+            self._layout(width)
+
+    def _layout(self, width=None):
+        width = width or self.winfo_width()
+        cols = self._cols_for(width if width > 1 else self.TILE_MIN_W * 4)
+        for col in range(max(cols, self.cols)):
+            self.columnconfigure(col, weight=1 if col < cols else 0, uniform='kpi' if col < cols else '')
+        self.cols = cols
+        for idx, tile in enumerate(self._frames):
+            tile.grid(row=idx // cols, column=idx % cols, sticky='nsew', padx=3, pady=2)
 
     def set_data(self, kpis, compare=None, area_titles=None):
         """ kpis/compare: [(provider id, Kpi)] """
         for child in self.winfo_children():
             child.destroy()
         self.tiles = {}
+        self._frames = []
         cmp_map = {(pid, k.id): k.value for pid, k in (compare or [])}
         if not kpis:
             ttk.Label(self, text=self._tr('stat_win_no_data')).grid(row=0, column=0, padx=8, pady=8)
             return
-        for idx, (pid, kpi) in enumerate(kpis):
+        for pid, kpi in kpis:
             tile = ttk.LabelFrame(self, text=(area_titles or {}).get(pid, pid))
-            tile.grid(row=idx // self.COLS, column=idx % self.COLS, sticky='nsew', padx=4, pady=4)
             ttk.Label(tile, text=self._tr(kpi.title_key)).pack(anchor=tk.W, padx=6)
+            line = ttk.Frame(tile)
+            line.pack(fill=tk.X, padx=6, pady=(0, 2))
             value = fmt.fmt_value(kpi.value, kpi.unit, self._unit_cfg)
-            ttk.Label(tile, text=value, font=('TkDefaultFont', 14, 'bold')).pack(anchor=tk.W, padx=6)
-            delta = fmt.fmt_delta(fmt.delta_pct(kpi.value, cmp_map.get((pid, kpi.id)))) if compare else ''
-            ttk.Label(tile, text=delta).pack(anchor=tk.W, padx=6, pady=(0, 4))
+            ttk.Label(line, text=value, font=('TkDefaultFont', 13, 'bold')).pack(side=tk.LEFT)
+            if compare:
+                delta = fmt.fmt_delta(fmt.delta_pct(kpi.value, cmp_map.get((pid, kpi.id))))
+                ttk.Label(line, text=delta).pack(side=tk.LEFT, padx=(8, 0))
             self.tiles[(pid, kpi.id)] = value
-        for col in range(self.COLS):
-            self.columnconfigure(col, weight=1)
+            self._frames.append(tile)
+        self._layout()
 
 
 class EventsPanel(ttk.Frame):
