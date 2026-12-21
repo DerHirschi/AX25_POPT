@@ -53,6 +53,7 @@ class NetEdge:
     kind: str                       # 'link' | 'best' | 'alt' | 'nrr' | 'check' (suspect/dead way)
     state: str = ''
     label: str = ''
+    lock: str = ''                  # PRIO 10 (P10-3), only 'link' edges: lock marks of the link ('E< E> T')
 
 
 @dataclass
@@ -224,6 +225,22 @@ def view_prune(net: Network, snap: dict, measured_only: bool = False, hide_no_ro
             continue
         edges.append(e)
     net.edges = edges
+    return net
+
+
+EDGE_LOCK_MARKS = ('E<', 'E>', 'T')          # the marks of a link that belong on its edge; R/P are per destination
+
+
+def mark_link_locks(net: Network, locks) -> Network:
+    """PRIO 10 (P10-3): put the export/transit marks of the core (snapshot part 'locks', the same short marks as
+    in the tab Links) on the edge own node -> link. Blocked ways (R) and probation (P) are already drawn as
+    'check' edges of their destination. Changes net in place and returns it."""
+    links = ((locks or {}).get('links') or {}) if isinstance(locks, dict) else {}
+    for edge in net.edges:
+        if edge.kind != 'link':
+            continue
+        codes = str((links.get(edge.b) or {}).get('codes', '') or '').split()
+        edge.lock = ' '.join(c for c in codes if c in EDGE_LOCK_MARKS)
     return net
 
 

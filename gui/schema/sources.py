@@ -18,7 +18,7 @@ import time
 from datetime import datetime
 from typing import Callable, Optional
 
-ROUTING_PARTS = ('status', 'peers')
+ROUTING_PARTS = ('status', 'peers', 'locks')
 SEC_FIELDS = ('service', 'port_id', 'proto', 'level', 'alarm', 'sentence')
 APRS_FIELDS = ('igate', 'rf_to_is', 'is_to_rf', 'is_to_rf_locked', 'rf_to_is_pkts', 'is_to_rf_pkts', 'beacon',
                'digi', 'rx_per_min', 'tx_per_min')
@@ -219,7 +219,8 @@ class SchemaSources:
         peers = list(snap.get('peers') or [])
         return {'enabled': bool(status.get('enabled')), 'links': len(peers),
                 'links_up': sum(1 for p in peers if p.get('link_state') in LINK_UP),
-                'nodes': status.get('num_nodes', 0), 'circuits': status.get('num_circuits', 0)}
+                'nodes': status.get('num_nodes', 0), 'circuits': status.get('num_circuits', 0),
+                'locks': lock_counts(snap.get('locks'))}
 
     def _local(self, engine) -> Optional[dict]:
         if engine is None or not hasattr(engine, 'local_stations'):
@@ -350,6 +351,20 @@ class SchemaSources:
         if isinstance(count, int):
             out['participants'] = count
         return out
+
+
+def lock_counts(locks) -> Optional[dict]:
+    """PRIO 10 (P10-4): number of locks per kind of the snapshot part 'locks' (DEV-NetRom core/routing/locks.py):
+    {'E': export, 'T': transit, 'R': blocked ways, 'P': ways on probation}; None while the part is not there."""
+    if not isinstance(locks, dict):
+        return None
+    out = {'E': 0, 'T': 0, 'R': 0, 'P': 0}
+    letter = {'export': 'E', 'transit': 'T', 'route': 'R', 'penalty': 'P'}
+    for entry in locks.get('entries') or ():
+        key = letter.get(entry.get('kind') if isinstance(entry, dict) else None)
+        if key:
+            out[key] += 1
+    return out
 
 
 def routing_peers(engine) -> set:

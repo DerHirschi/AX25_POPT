@@ -83,6 +83,11 @@ class NodesTab(ttk.Frame):
     def _mark(self):
         self.dirty = True
 
+    def sort_by_column(self, column: str):
+        """PRIO 10 (P10-4): sorted by locks from the system schema. Most first: the codes sort as text and an
+        empty cell before 'R..', so reverse puts the destinations with locks on top."""
+        self.nodes.set_sort(column, reverse=True)
+
     def select_item(self, iid: str):
         if self.nodes.tree.exists(iid):
             self.nodes.tree.selection_set(iid)

@@ -85,6 +85,11 @@ _DE_EN = {
     'sy_links': ('Links', 'Links'),
     'sy_nodes': ('Knoten', 'Nodes'),
     'sy_circuits': ('Circuits', 'Circuits'),
+    'sy_locks': ('Sperren', 'Locks'),
+    'sy_locks_hint': ('Doppelklick: Routing-Fenster, Reiter Ziele nach Sperren sortiert. '
+                      'E Export, T Transit, R gesperrte Wege, P Wege in Bewährung (Anzahl).',
+                      'Double-click: routing window, tab Destinations sorted by locks. '
+                      'E export, T transit, R blocked ways, P ways on probation (number).'),
     'sy_stations': ('Stationen', 'Stations'),
     'sy_open': ('offen', 'open'),
     'sy_fwd_active': ('Fwd', 'Fwd'),
@@ -2724,6 +2729,9 @@ _NL_SY = {
     'sy_links': 'Links',
     'sy_nodes': 'Knooppunten',
     'sy_circuits': 'Circuits',
+    'sy_locks': 'Blokkades',
+    'sy_locks_hint': 'Dubbelklik: routeringsvenster, tabblad Bestemmingen gesorteerd op blokkades. '
+                     'E export, T transit, R geblokkeerde routes, P routes in proeftijd (aantal).',
     'sy_stations': 'Stations',
     'sy_open': 'open',
     'sy_fwd_active': 'Fwd',

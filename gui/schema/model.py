@@ -14,7 +14,8 @@ inputs = {
   'ports': [{'id', 'typ', 'name', 'running', 'rx_bytes', 'tx_bytes', 'digi': bool, 'digi_active': bool}],
   'conns': [row],      # rows like DEV-CLI cli_user_collect: kind l2|l4|host, up, dst, port, time, rx_bytes,
                        # tx_bytes, rtt, state; optional uid, path (list of node ids), digi, link, bbs
-  'router': {'enabled', 'links_up', 'links', 'nodes', 'circuits'},
+  'router': {'enabled', 'links_up', 'links', 'nodes', 'circuits',
+             'locks': {'E', 'T', 'R', 'P'} counts or None},     # PRIO 10 (P10-4)
   'security': [line_states entry: service, port_id, level empty|half|full, alarm calm|busy|alert, sentence],
   'security_state': (text, 'ok'|'busy'|'off'|'down'),   # system_state() of DEV-Security, optional
   'local': {'stations': int, 'open': int},
@@ -335,7 +336,22 @@ def _router(node: SchemaNode, r: Optional[dict], tr):
     up, links = _as_int(r.get('links_up')), _as_int(r.get('links'))
     node.lines = [f"{tr('sy_links')} {up}/{links}", f"{tr('sy_nodes')} {r.get('nodes', 0)}",
                   f"{tr('sy_circuits')} {r.get('circuits', 0)}"]
+    locks = lock_line(r.get('locks'))
+    if locks:                       # PRIO 10 (P10-4): 'Sperren E2 T1 R3'; double-click -> routing window
+        node.lines.append(f"{tr('sy_locks')} {locks}")
+        node.notes.append(tr('sy_locks_hint'))
     node.state = WARN if links and up < links else (ACTIVE if r.get('circuits') else OK)
+
+
+LOCK_ORDER = ('E', 'T', 'R', 'P')
+
+
+def lock_line(counts) -> str:
+    """'E2 T1 R3' - only kinds with locks, '' without any. Letter and count like the marks of the core (R2 P1),
+    short enough for the box (the line is clipped in a narrow window, the detail panel shows it whole)."""
+    if not isinstance(counts, dict):
+        return ''
+    return ' '.join(f'{k}{_as_int(counts.get(k))}' for k in LOCK_ORDER if _as_int(counts.get(k)) > 0)
 
 
 def _local(node: SchemaNode, ll: Optional[dict], tr):

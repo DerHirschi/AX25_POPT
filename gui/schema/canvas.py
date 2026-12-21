@@ -263,12 +263,14 @@ def overlaps(routes, tol: float = 0.5) -> list:
 
 class SchemaCanvas(tk.Canvas):
     def __init__(self, master, tr: Callable[[str], str], style: str = 'dark',
-                 on_pick: Optional[Callable[[str, str], None]] = None, demo: bool = False):
+                 on_pick: Optional[Callable[[str, str], None]] = None, demo: bool = False,
+                 on_open: Optional[Callable[[str], None]] = None):
         super().__init__(master, highlightthickness=0, width=MIN_W, height=MIN_H)
         self._demo = demo
         self._tr = tr
         self._style = style
         self._on_pick = on_pick
+        self._on_open = on_open         # double-click on a box: node id (PRIO 10: router -> routing window)
         self._view: Optional[m.SchemaView] = None
         self._path: List[str] = []
         self._sig = None
@@ -291,6 +293,7 @@ class SchemaCanvas(tk.Canvas):
         self._f_mark.configure(size=30, weight='bold')
         self.bind('<Configure>', lambda _e: self.redraw(force=True))
         self.tag_bind('pick', '<Button-1>', self._click)
+        self.tag_bind('pick', '<Double-Button-1>', self._double_click)
 
     # ---------------------------------------------------------------- public
     def set_style(self, style: str):
@@ -468,6 +471,14 @@ class SchemaCanvas(tk.Canvas):
             self.itemconfigure(self._header_item, text=self._header_text(view))
 
     # ---------------------------------------------------------------- pick
+    def _double_click(self, _event):
+        if self._on_open is None:
+            return
+        for tag in self.gettags('current'):
+            if tag.startswith('n:'):
+                self._on_open(tag[2:])
+                return
+
     def _click(self, _event):
         if self._on_pick is None:
             return

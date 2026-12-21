@@ -374,13 +374,16 @@ class ToplevelManager:
         if tab:
             self.security_win.show(tab)
 
-    def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = ''):
+    def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = '', sort: str = ''):
         if not hasattr(self.routingTab_win, 'lift'):
             RoutingWindow(self._gui_root, self._popt_handler)
         else:
             self.routingTab_win.lift()
         if area and hasattr(self.routingTab_win, 'show'):
-            self.routingTab_win.show(area, key, select=select)
+            if sort:                    # PRIO 10 (P10-4): system schema router box -> destinations by locks
+                self.routingTab_win.show(area, key, select=select, sort=sort)
+            else:
+                self.routingTab_win.show(area, key, select=select)
 
     def open_converse_win(self):
         """ Converse window: host links, destinations, users, statistics, trace (DEV-Converse) """

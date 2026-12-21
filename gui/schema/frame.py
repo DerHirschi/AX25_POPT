@@ -97,7 +97,8 @@ class SystemSchemaFrame(ttk.Frame):
         self._style_var = tk.BooleanVar(self, value=(style != 'dark'))
         tr = self._tr
 
-        self.canvas = SchemaCanvas(self, tr, style=style, on_pick=self._on_pick, demo=self._demo)
+        self.canvas = SchemaCanvas(self, tr, style=style, on_pick=self._on_pick, demo=self._demo,
+                                   on_open=self._on_open)
         self._closed = False
         self._loop_id = None
         if win is not None:          # tab: no manager tasker, own loop
@@ -286,6 +287,15 @@ class SystemSchemaFrame(ttk.Frame):
                 return
             kind = 'edge'
         self._detail_var.set(pick_detail(kind, ident, self._view, self._tr))
+
+    def _on_open(self, node_id: str):
+        """Double-click on a box. PRIO 10 (P10-4): router -> routing window, tab Destinations sorted by locks.
+        The compact view opens the full window on the first click already."""
+        if getattr(self, '_compact', False) or node_id != 'router':
+            return
+        manager = getattr(self._gui_root, 'toplevel_manager', None)
+        if manager is not None and hasattr(manager, 'open_RoutingTab_win'):
+            manager.open_RoutingTab_win('operation', 'nodes', sort='locks')
 
     def _open_full(self):
         """Compact view (side tab): open the system schema window or bring it to the front."""
