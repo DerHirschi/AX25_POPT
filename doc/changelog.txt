@@ -324,8 +324,15 @@ Neu:
     Einstellungen sofort. Wahlweise ein eigenes Converse-Rufzeichen (Station vom Typ CONV, Vorschlag eigenes
     Rufzeichen mit SSID 6) mit seinen Ports: wer es connectet, landet direkt im Converse; die Station ruft
     selbst niemanden an.
+  - Von TNN umsteigen: liest die Startdatei (TNB) eines TheNetNode, ordnet die TNN-Ports den PoPT-Ports zu
+    (ab Werk „nicht übernehmen“, außer Nummer und Name passen) und zeigt vor dem Speichern, was übernommen wird,
+    was von Hand bleibt und was ohne Wirkung ist, dazu den ganzen Bericht. Gespeichert wird nach einer Sicherung:
+    Links, Parameter, Converse-Einstellungen und die Converse-Station. Was senden würde (Routing ein, neue Links,
+    Status-Bake, Autorouting), bleibt aus, außer der Haken ist gesetzt; Host-Links bleiben immer aus. Am Ende
+    eine Liste zum Abhaken, was von Hand zu tun bleibt, auch als Textdatei.
   - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
-  - Fenster „Einrichtung & Assistenten“: Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
+  - Fenster „Einrichtung & Assistenten“ (Kacheln scrollen, wenn sie nicht passen; die Prüfung behält ihren
+    Platz): Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
     liest (z. B. Station an keinem Port, Telnet offen mit Gästen, Bake zu oft, IS→RF an). Zu jedem Fund ein
     Knopf, der den passenden Assistenten oder die Einstellungen öffnet.
 - DAMA-Slave (neu, ab Werk aus): Ein Port kann als Slave an einem DAMA-Knoten (TNN, FlexNet) arbeiten. Einstellung
