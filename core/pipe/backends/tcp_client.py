@@ -20,6 +20,7 @@ from core.pipe.backends.base import Backend, Backoff
 
 RECV_MAX = 4096
 RESOLVE_TIMEOUT_S = 10.0
+CONNECT_TIMEOUT_S = 20.0        # a target that drops SYNs: give up before the kernel's ~2 min (review SOLL-3)
 FLUSH_S = 0.4
 
 
@@ -35,7 +36,9 @@ class TcpClientBackend(Backend):
         self._sock = None
         self._connecting = False
         self._connected_at = 0.0
+        self._connect_started = 0.0
         self._resolve = None            # [thread, result ip or '', error, started]
+        self._resolver = None           # last helper thread: a new one only after it ended (review NIT-1)
         self._to_ax25 = bytearray()
         self._out = bytearray()
         self._backoff = Backoff()
@@ -85,11 +88,17 @@ class TcpClientBackend(Backend):
         th = threading.Thread(target=work, name='PoPT-PipeResolve', daemon=True)
         res[0] = th
         self._resolve = res
+        self._resolver = th
         th.start()
 
     def tick(self, now=None):
         now = self._clock() if now is None else now
+        if self._connecting and now - self._connect_started > CONNECT_TIMEOUT_S:
+            self._lost('connect timed out')
+            return
         if self.state == 'waiting' and self._sock is None and self._resolve is None and now >= self._backoff.due:
+            if self._resolver is not None and self._resolver.is_alive():
+                return                  # the hanging lookup of the last try still runs: no second helper
             self._set_state('starting')
             self._start_resolve()
         res = self._resolve
@@ -109,11 +118,14 @@ class TcpClientBackend(Backend):
         self._connect(ip, now)
 
     def _connect(self, ip, now):
+        sock = None
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.setblocking(False)
             rc = sock.connect_ex((ip, self.port))
         except OSError as ex:
+            if sock is not None:
+                sock.close()            # review NIT-2: no fd until the GC
             self._fail(now, f'connect failed: {ex!r}')
             return
         if rc not in (0, errno.EINPROGRESS, errno.EWOULDBLOCK, getattr(errno, 'WSAEWOULDBLOCK', -1)):
@@ -121,6 +133,7 @@ class TcpClientBackend(Backend):
             self._fail(now, f'connect failed: {errno.errorcode.get(rc, rc)}')
             return
         self._sock, self._connecting = sock, rc != 0
+        self._connect_started = now
         if rc == 0:
             self._up(now)
 
