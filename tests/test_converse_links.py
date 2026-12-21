@@ -747,6 +747,30 @@ class TestSysopInterface(TestTransport):
         self.A.lc._store_learned()
         self.assertEqual(self.store['host_links'][0]['host'], 'musterstadt')
 
+    def test_hostname_command_of_the_sysop(self):
+        """ /hostname in the converse (TNN): through set_hostname, stored like CONV H """
+        class UserConn:                     # a local user: output goes through PRP
+            def __init__(self, call):
+                self.to_call_str, self.my_call_str, self.sent = call, 'MD1NOD', []
+
+            def send_data(self, data, use_prp=True, **_kw):
+                self.sent.append(bytes(data))
+        sysop, user = UserConn('MD1SYS'), UserConn('MD1AAA')
+        lc = self.A.lc
+        self.assertTrue(lc.add_participant(sysop, sysop=True))
+        self.assertTrue(lc.add_participant(user))
+        out = lambda c: b''.join(c.sent).decode('latin-1')
+        lc.on_line(user, b'/hostname md1abc')
+        self.assertIn('You must be an operator', out(user))
+        lc.on_line(sysop, b'/hostname md1abc')
+        self.assertIn('changed to md1abc', out(sysop))
+        self.assertEqual((self.store['hostname'], lc.engine.hostname), ('md1abc', 'md1abc'))
+        self.connect()
+        sysop.sent.clear()
+        lc.on_line(sysop, b'/hostname md1xyz')
+        self.assertIn('Not while host links are open', out(sysop))
+        self.assertEqual(self.store['hostname'], 'md1abc')
+
     def test_set_link_validates_and_stores(self):
         lc = self.A.lc
         self.assertEqual(lc.set_link({'call': 'bad call', 'port_id': 0}), (False, 'bad entry'))
