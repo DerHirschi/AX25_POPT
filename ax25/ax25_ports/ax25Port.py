@@ -18,6 +18,7 @@ from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
 from core.security import get_security
+from ax25.ax25_ports.dama_master import DamaMasterPortMixin
 from ax25.ax25_ports.dama_slave import DamaSlavePortMixin
 from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, RX_NEW, RX_COPY, GROUP_CHANGE_LOCK,
                                         HAND_BACK_CHECK_S)
@@ -56,7 +57,7 @@ def digi_txd_ms(port_cfg: dict) -> float:
     return txd * factor
 
 
-class AX25Port(DamaSlavePortMixin):
+class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def __init__(self, port_id: int, popt_handler):
         self._logTag = f"Port {port_id}: "
         #self.port_w_dog = time.time()   # Debuging
@@ -93,7 +94,8 @@ class AX25Port(DamaSlavePortMixin):
         self._digi_TXD      = time.monotonic()
         self._digi_buf      = ListBuffer()     # RX/TX
         self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0,      # digi_snapshot(): frames into / out of the digi buffer
-                               'blocked': 0, 'vias': 0, 'dupe': 0, 'no_port': 0}    # not repeated (D5)
+                               'blocked': 0, 'vias': 0, 'dupe': 0, 'no_port': 0,    # not repeated (D5)
+                               'ui_mh_drop': 0}
         self._digi_ui_seen  = {}                                # UI duplicate window (D5): key -> time
         """ """
         self._digi_connections  = {}
@@ -123,6 +125,11 @@ class AX25Port(DamaSlavePortMixin):
         # Primary: new frames received by other members; L2 work only in the primary's thread (B4)
         self._group_rx_queue        = deque(maxlen=GROUP_RX_QUEUE_MAX)
         self._disco_requests        = deque()   # (conn, hard) from other threads, done in the port loop
+        # D6 (S7): jobs for links of this port from other threads (digi on another port, NET/ROM, shutdown)
+        self._conn_tasks            = deque()   # (conn, fn, args, key), done in the port loop
+        self._conn_task_keys        = set()     # (id(conn), key) of pending jobs: one per kind and link
+        self._conn_task_lock        = threading.Lock()
+        self._loop_thread           = None      # thread of _port_loop (slaves: the master's)
         self.dualPort_monitor_buf   = []   # Prim: [[prim entry, other entry], ...]; under dualPort_monitor_lock
         self.dualPort_monitor_lock  = threading.Lock()
         """ MCast Server """
@@ -132,6 +139,8 @@ class AX25Port(DamaSlavePortMixin):
         self._block_incoming_conn   = 1     # 0 = no_blocking, 1 = ignore, 2 = reject, 3 = reject w msg.
         # DAMA slave (PLAN_PROTOKOLL P7, ax25/ax25_ports/dama_slave.py): off unless parm_dama_slave_mode is set
         self._dama_init(own_calls=lambda: POPT_CFG.get_stationCalls_fm_port(self.port_id))
+        # DAMA master (PLAN_PROTOKOLL P11b, ax25/ax25_ports/dama_master.py): off unless parm_dama_master
+        self._dama_master_init()
         ##############
         # AXIP VARs
         # self.axip_anti_spam = {}
@@ -248,6 +257,29 @@ class AX25Port(DamaSlavePortMixin):
                 port._set_TXD()
                 port._set_digi_TXD()
 
+    def _set_rx_digi_TXD(self):
+        """ After a frame that waits for our answer (_rx_wants_answer): only the digi waits, on all members """
+        self._set_digi_TXD()
+        for port in list(getattr(self, 'portGroup_ports', {}).values()):
+            if port is not self and getattr(self, 'port_group', None) is not None:
+                port._set_digi_TXD()
+
+    def _rx_wants_answer(self, ax25_frame) -> bool:
+        """ TESTBBS N1: a poll (command with P) or a repeated SABM for one of our established links, through
+        all its digis. The peer stopped sending and waits for us; its repeats must not hold our answer back.
+        Before, each repeat restarted the wait after RX (parm_TXD): with a peer T1 near parm_TXD (TNN on
+        KISS-TCP, 0.4 s) PoPT answered only once the peer paused - UA after 1.2 s, acks after ~3.5 s. """
+        try:
+            if not ax25_frame.is_digipeated:
+                return False
+            conn = self.connections.get(str(ax25_frame.addr_uid))
+            if conn is None or conn.l3_state_id < 5:
+                return False
+            ctl = ax25_frame.ctl_byte
+            return bool(ctl.flag in ('SABM', 'SABME') or (ctl.pf and ctl.cmd))
+        except Exception:
+            return False
+
     def _set_digi_TXD(self):
         """ Internal TXD. Not Kiss TXD """
         self._digi_TXD = time.monotonic() + self._parm_digi_TXD / 1000
@@ -259,6 +291,7 @@ class AX25Port(DamaSlavePortMixin):
         # print(ax25_frame.get_frame_conf())
         self._reset_ft_wait_timer(ax25_frame)
         self._dama_rx(ax25_frame)
+        self._dama_m_rx(ax25_frame)
         # Monitor / MH / Port-Statistic
         # self._gui_monitor(ax25frame=ax25_frame, tx=False)
         isUI = False
@@ -342,6 +375,21 @@ class AX25Port(DamaSlavePortMixin):
         self.pipes[uid].handle_rx(ax25_frame=ax25_frame)
         return True
 
+    def _rx_mail_beacon(self, ax25_frame_conf: dict):
+        """ FBB (to MAIL) / OpenBCM (to MAILS) mail beacon: to the BBS (DEV-BBS PRIO 9). on_ui_frame only queues
+        the frame for the BBS cron, it is cheap in the port thread. Without SSID on purpose, the boxes send none.
+        An error of the BBS side is logged once a minute per port, the port goes on. """
+        get_bbs = getattr(self._popt_handler, 'get_bbs', None)
+        bbs = get_bbs() if get_bbs else None
+        on_ui_frame = getattr(bbs, 'on_ui_frame', None)
+        if on_ui_frame is None:
+            return
+        try:
+            on_ui_frame(int(self.port_id), ax25_frame_conf)
+        except Exception as error:
+            log_throttled(logger, logging.ERROR, ('bbs_ui', self.port_id),
+                          self._logTag + f'BBS MAIL beacon handler error: {error!r}', exc_info=True)
+
     def _rx_UI_handler(self, ax25_frame):
         # print(f"Port RX UI Handler - aprs_ais: {self.aprs_stat.aprs_ais}")
         ax25_frame_conf = ax25_frame.get_frame_conf()
@@ -372,6 +420,8 @@ class AX25Port(DamaSlavePortMixin):
             # NetRom_decode_UI(ax25_frame_conf)
             return True
         """
+        if ax25_frame_conf.get('to_call', '') in ('MAIL', 'MAILS'):
+            self._rx_mail_beacon(ax25_frame_conf)
         aprs_ais = self._popt_handler.get_aprs_ais()
         if hasattr(aprs_ais, 'aprs_ax25frame_rx'):
             aprs_ais.aprs_ax25frame_rx(
@@ -919,7 +969,8 @@ class AX25Port(DamaSlavePortMixin):
 
     def digi_count(self, key: str):
         """ D5 counters of frames the digi does not repeat: blocked, vias (too many), dupe (UI duplicate),
-        no_port (no sending port). In digi_snapshot()['frames']. """
+        no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off).
+        In digi_snapshot()['frames']. """
         frames = self.__dict__.setdefault('_digi_frames', {})
         frames[key] = frames.get(key, 0) + 1
 
@@ -979,11 +1030,11 @@ class AX25Port(DamaSlavePortMixin):
             self.multi_ch_tnc.multi_ch_rx(buf)
             return
 
-        self._set_rx_TXD()
         ax25frame = AX25Frame()
         try:
             ax25frame.decode_ax25frame(buf.raw_data)
         except AX25DecodingERROR as ex:
+            self._set_rx_TXD()
             # received garbage is not our error: one throttled WARNING per port, full frame at DEBUG
             raw = buf.raw_data or b''
             log_throttled(logger, logging.WARNING, ('ax25_decode', self.port_id),
@@ -993,6 +1044,10 @@ class AX25Port(DamaSlavePortMixin):
             if buf.axip_add and buf.axip_add[0]:
                 get_security().report('axip', buf.axip_add[0], 'decode_error', port_id=self.port_id)
             return
+        if self._rx_wants_answer(ax25frame):
+            self._set_rx_digi_TXD()
+        else:
+            self._set_rx_TXD()
         ax25frame.axip_add          = buf.axip_add
         ax25frame_conf              = ax25frame.get_frame_conf()
         ax25frame_conf['port_id']   = int(self.port_id)
@@ -1157,10 +1212,11 @@ class AX25Port(DamaSlavePortMixin):
             if self._group_hold:
                 return True
         """All Connections"""
+        self._dama_m_step()     # DAMA master: whose turn (no-op when off)
         if self._tx_connection_buf():
             return True
-        if not self._dama_others_may_send():
-            """ DAMA slave: pipe, UI/beacons, digi, RX echo wait for a poll of our master """
+        if not self._dama_others_may_send() or not self._dama_m_others_may_send():
+            """ DAMA slave: pipe, UI/beacons, digi, RX echo wait for a poll of our master; master: for a pause """
             return False
         """Pipe-Tool"""
         if self._tx_pipe_buf():
@@ -1183,7 +1239,7 @@ class AX25Port(DamaSlavePortMixin):
             snd_buf = list(conn.tx_buf_ctl) + list(conn.tx_buf_2send)
             if not snd_buf:
                 continue
-            if not self._dama_may_send(conn, snd_buf):
+            if not self._dama_may_send(conn, snd_buf) or not self._dama_m_may_send(conn, snd_buf):
                 continue
             # TODO Buffer handling in ax25Conn
             conn.tx_buf_ctl = []
@@ -1654,6 +1710,56 @@ class AX25Port(DamaSlavePortMixin):
             # the loop ended between the check and the append: nobody else takes it (review R22a)
             self._disco_drain()
 
+    def _port_thread(self):
+        """ The thread that works on the links of this port: the port loop, for a multi channel slave the
+        loop of its master. None: no loop was started (tests, simulations). """
+        thread = getattr(self, '_loop_thread', None)
+        if thread is None:
+            mc = getattr(self, 'multi_ch_tnc', None)
+            master = getattr(mc, 'multi_ch_master_port', None) if getattr(mc, 'is_multi_ch_slave', False) else None
+            if master is not None and master is not self:
+                thread = getattr(master, '_loop_thread', None)
+        return thread
+
+    def request_conn_task(self, conn, fn, args=(), key=None) -> bool:
+        """ D6 (S7): a job for a link of this port (fn(*args), e.g. RNR, end of the linked side, CLI state)
+        from any thread - the digi on another port, the NET/ROM core or routing worker, the shutdown.
+        Done in the port loop like request_disco; at once when called in the port thread already, when no
+        loop runs (closed, shutdown) or none was started (tests, simulations).
+        key: at most one pending job of this kind per link. False: dropped, the same job is pending. """
+        thread = self._port_thread()
+        if thread is None or thread is threading.current_thread() or not getattr(self, '_loop_is_running', False):
+            self._conn_task_run(conn, fn, args)
+            return True
+        with self._conn_task_lock:
+            if key is not None:
+                if (id(conn), key) in self._conn_task_keys:
+                    return False
+                self._conn_task_keys.add((id(conn), key))
+            self._conn_tasks.append((conn, fn, tuple(args), key))
+        if not getattr(self, '_loop_is_running', False):
+            # the loop ended between the check and the append: nobody else takes it (as request_disco)
+            self._conn_task_drain()
+        return True
+
+    def _conn_task_drain(self):
+        while True:
+            with self._conn_task_lock:
+                if not self._conn_tasks:
+                    return
+                conn, fn, args, key = self._conn_tasks.popleft()
+                if key is not None:
+                    self._conn_task_keys.discard((id(conn), key))
+            self._conn_task_run(conn, fn, args)
+
+    def _conn_task_run(self, conn, fn, args):
+        try:
+            fn(*args)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('conn_task', self.port_id),
+                          f"Port {self.port_id}: job {getattr(fn, '__name__', fn)} for "
+                          f"{getattr(conn, 'uid', '?')} failed: {ex!r}", exc_info=True)
+
     def _disco_drain(self):
         queue = self._disco_requests
         while queue:
@@ -1822,6 +1928,7 @@ class AX25Port(DamaSlavePortMixin):
             self.ende = True
 
     def _port_loop(self):
+        self._loop_thread = threading.current_thread()
         idle = 0
         errors_in_row = 0
         first_error = 0.0
@@ -1876,6 +1983,8 @@ class AX25Port(DamaSlavePortMixin):
         if getattr(self, '_disco_requests', None):
             # requests queued while the loop ended: done here, not left behind (review R22a)
             self._disco_drain()
+        if getattr(self, '_conn_tasks', None):
+            self._conn_task_drain()
 
     def _loop_error(self, where: str, ex: Exception) -> bool:
         """ Unexpected error in the port loop: count, log (throttled per port and place), go on """
@@ -1891,6 +2000,8 @@ class AX25Port(DamaSlavePortMixin):
         """ Execute Port related Cronjob like Beacon sending"""
         if getattr(self, '_disco_requests', None):
             self._disco_drain()
+        if getattr(self, '_conn_tasks', None):
+            self._conn_task_drain()
         if self._group_rx_queue:
             """ Port group: frames received by the other members (B4) """
             self._group_rx_drain()

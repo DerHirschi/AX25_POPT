@@ -6856,6 +6856,18 @@ STR_TABLE = {
         'Количество',
         'Кількість',
     ),
+    'about_ai_note': (
+        'Mit Hilfe von KI-Werkzeugen wesentlich überarbeitet und erweitert (nicht vollständig KI-generiert). Logo: KI-generiert.',
+        'Substantially reworked and extended with the help of AI tools (not fully AI-generated). Logo: AI-generated.',
+        'Met behulp van AI-hulpmiddelen ingrijpend herzien en uitgebreid (niet volledig door AI gegenereerd). Logo: door AI gegenereerd.',
+        "Largement remanié et étendu à l'aide d'outils d'IA (pas entièrement généré par IA). Logo : généré par IA.",
+        'Podstatně přepracováno a rozšířeno s pomocí nástrojů AI (ne zcela generováno AI). Logo: generováno AI.',
+        'Znacząco przerobione i rozszerzone z pomocą narzędzi AI (nie w pełni wygenerowane przez AI). Logo: wygenerowane przez AI.',
+        'Substancialmente reformulado e ampliado com a ajuda de ferramentas de IA (não totalmente gerado por IA). Logótipo: gerado por IA.',
+        "Sostanzialmente rielaborato ed esteso con l'aiuto di strumenti di IA (non interamente generato dall'IA). Logo: generato dall'IA.",
+        'Существенно переработано и расширено с помощью инструментов ИИ (не полностью сгенерировано ИИ). Логотип: сгенерирован ИИ.',
+        'Суттєво перероблено й розширено за допомогою інструментів ШІ (не повністю згенеровано ШІ). Логотип: згенеровано ШІ.',
+    ),
 # ======== END =====================
 }   # < End of dict
 

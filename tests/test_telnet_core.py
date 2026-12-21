@@ -51,8 +51,9 @@ class TestTelnetDecoder(unittest.TestCase):
     def test_long_subnegotiation_dropped_never_raises(self):
         dec = TelnetDecoder()
         data, _ = dec.feed(bytes((IAC, SB)) + b'x' * 2000 + b'Z')
-        self.assertTrue(data.endswith(b'Z'))
-        self.assertLess(len(data), 2000)
+        self.assertEqual(data, b'')                      # dropped up to its IAC SE (hardening)
+        data, _ = dec.feed(bytes((IAC, IAC, IAC, SE)) + b'Z')
+        self.assertEqual(data, b'Z')
         dec.feed(bytes(range(256)) * 4)       # garbage: no exception
 
 

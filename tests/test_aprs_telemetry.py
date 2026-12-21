@@ -1,0 +1,164 @@
+"""APRS telemetry, receive only (PRIO 37 T1, SKIZZE_APRS_TELEMETRIE): T# reports from RF and APRS-IS,
+PARM/UNIT/EQNS/BITS definitions, conversion, store limits. Never digipeated or gated (user decision Q3).
+Examples after APRS 1.0.1 ch. 13 with invented calls MD<n>xxx."""
+import unittest
+
+import aprslib
+
+from aprs_fakes import CfgStore, FakeHandler, FakeIS, aprs_cfg_patch, ax25_conf, digi_cfg, igate_cfg, make_aprs_main
+from ax25aprs.aprs_dec import parse_aprs_with_fallback
+from ax25aprs.aprs_mon_filter import pack_type
+from ax25aprs.aprs_telemetry import (MAX_REPORTS_DEFAULT, MAX_STATIONS_DEFAULT, TelemetryStore, apply_definition,
+                                     new_definition, parse_report, telem_limits, update_definition)
+
+REPORT = 'T#005,199,000,255,073,123,01101001'
+DEFS = (':MD1TEL-11:PARM.Battery,Btemp,ATemp,Pres,Alt,Camra,Chut,Sun,10m,ATV',
+        ':MD1TEL-11:UNIT.v/100,deg.F,deg.F,Mbar,Kft,Click,OPEN,on,on,hi',
+        ':MD1TEL-11:EQNS.0,5.2,0,0,.53,-32,3,4.39,49,-32,3,18,1,2,3',
+        ':MD1TEL-11:BITS.10110000,Wetterballon 3')
+
+
+def parsed(info, from_call='MD2OPS'):
+    return aprslib.parse(f'{from_call}>APRS:{info}')
+
+
+class TestParse(unittest.TestCase):
+
+    def test_spec_examples(self):
+        self.assertEqual(parse_report(REPORT), {'seq': '005', 'analog': [199.0, 0.0, 255.0, 73.0, 123.0],
+                                                'bits': '01101001', 'comment': ''})
+        for body in ('T#MIC199,000,255,073,123,01101001', 'T#MIC,199,000,255,073,123,01101001'):
+            with self.subTest(body=body):
+                report = parse_report(body)
+                self.assertEqual((report['seq'], report['analog'][0], report['bits']), ('MIC', 199.0, '01101001'))
+
+    def test_short_decimal_comment_and_junk(self):
+        self.assertEqual(parse_report('T#12,1.5,2')['analog'], [1.5, 2.0, None, None, None])
+        report = parse_report('T#001,1,2,3,4,5,1100 Akku ok')
+        self.assertEqual((report['bits'], report['comment']), ('1100', 'Akku ok'))
+        self.assertEqual(parse_report('T#001,x,2,nan,4,5,')['analog'], [None, 2.0, None, 4.0, 5.0])
+        for body in ('', 'T#', 'T#005', 'T#005,,,,,', 'X#005,1,2', '!5130.00N', None):
+            with self.subTest(body=body):
+                self.assertIsNone(parse_report(body))
+
+    def test_rf_frame_now_parsed(self):
+        # B1: aprslib does not know 'T#' - the PoPT fallback takes it, receive/display only
+        pack = parse_aprs_with_fallback(f'MD1TEL>APRS,WIDE2-1:{REPORT}')
+        self.assertEqual(pack['format'], 'telemetry')
+        self.assertTrue(pack['popt_fallback'])
+        self.assertEqual(pack_type(pack), 'telem')
+
+
+class TestDefinitions(unittest.TestCase):
+
+    def defn(self):
+        out = None
+        for info in DEFS:
+            out = update_definition(out, parsed(info), now=1.0)
+        return out
+
+    def test_spec_conversion(self):
+        values = apply_definition(self.defn(), parse_report(REPORT))
+        name, value, unit, raw = values['analog'][0]
+        self.assertEqual((name, unit, raw), ('Battery', 'v/100', 199.0))
+        self.assertAlmostEqual(value, 1034.8)                  # spec: 10.348 volts in hundredths
+        self.assertAlmostEqual(values['analog'][1][1], 0.53 * 0 - 32)
+        self.assertEqual(values['bits'][0], ('Camra', '0', False, 'Click'))  # sense 1, bit 0: not active
+        self.assertEqual(values['bits'][1], ('Chut', '1', False, 'OPEN'))   # sense 0, bit 1: not active
+        self.assertEqual(values['bits'][2][2], True)                        # sense 1, bit 1
+        self.assertEqual(self.defn()['title'], 'Wetterballon 3')
+
+    def test_without_definition_raw_values_and_names(self):
+        values = apply_definition(None, parse_report('T#1,10,20'))
+        self.assertEqual(values['analog'][0], ('A1', 10.0, '', 10.0))
+        self.assertEqual(values['analog'][4], ('A5', None, '', None))
+        self.assertEqual(values['bits'][7], ('B8', '', False, ''))
+
+    def test_partial_lists_and_bad_coefficients(self):
+        defn = update_definition(None, {'tEQNS': [[0, 2, 1], ['x', 1, 0], [1, 2]]})
+        self.assertEqual(defn['eqns'][0], [0.0, 2.0, 1.0])
+        self.assertEqual(defn['eqns'][1], [0.0, 1.0, 0.0])     # unreadable: stays the identity
+        self.assertEqual(defn['eqns'][2], [0.0, 1.0, 0.0])     # incomplete as well
+        defn = update_definition(defn, parsed(':MD1TEL   :PARM.Spannung'))
+        self.assertEqual(defn['names'][:2], ['Spannung', ''])
+        self.assertEqual(defn['eqns'][0], [0.0, 2.0, 1.0])     # other parts kept
+        self.assertEqual(new_definition()['bit_sense'], '11111111')
+
+
+class TestStore(unittest.TestCase):
+
+    def test_limits(self):
+        self.assertEqual(telem_limits({}), (MAX_REPORTS_DEFAULT, MAX_STATIONS_DEFAULT))
+        self.assertEqual(telem_limits({'aprs_telem_max_reports': 0, 'aprs_telem_max_stations': 'x'}),
+                         (1, MAX_STATIONS_DEFAULT))
+        store = TelemetryStore(limits=(3, 2), clock=lambda: 5.0)
+        for n in range(5):
+            store.add_report('MD1AAA', parse_report(f'T#{n},{n}'))
+        self.assertEqual([r['seq'] for r in store.reports('md1aaa')], ['2', '3', '4'])
+        store.add_report('MD2BBB', parse_report('T#1,1'))
+        store.add_report('MD3CCC', parse_report('T#1,1'))
+        self.assertEqual([s['call'] for s in store.stations()], ['MD3CCC', 'MD2BBB'])   # oldest heard left
+        store.set_limits((1, 1))
+        self.assertEqual([(s['call'], s['count']) for s in store.stations()], [('MD3CCC', 1)])
+
+    def test_reports_are_copies_and_since(self):
+        times = iter([10.0, 20.0])
+        store = TelemetryStore(limits=(10, 10), clock=lambda: next(times))
+        store.add_report('MD1AAA', parse_report('T#1,1'))
+        store.add_report('MD1AAA', parse_report('T#2,2'))
+        self.assertEqual([r['seq'] for r in store.reports('MD1AAA', since=15.0)], ['2'])
+        store.reports('MD1AAA')[0]['analog'][0] = 99
+        self.assertEqual(store.reports('MD1AAA')[0]['analog'][0], 1.0)
+
+    def test_definitions_roundtrip(self):
+        store = TelemetryStore(limits=(10, 10), clock=lambda: 7.0)
+        self.assertTrue(store.add_definition('MD1TEL-11', parsed(DEFS[0])))
+        self.assertFalse(store.add_definition('MD1TEL-11', parsed(DEFS[0])))
+        snap = store.defs_snapshot()
+        other = TelemetryStore(limits=(10, 10))
+        other.load_defs(dict(snap, MD9BAD='x', MD8BAD={'eqns': 'zz'}))
+        self.assertEqual(other.definition('MD1TEL-11')['names'][0], 'Battery')
+        self.assertEqual(other.definition('MD8BAD')['eqns'][0], [0.0, 1.0, 0.0])
+        other.load_defs(None)
+
+
+class TestReceive(unittest.TestCase):
+
+    def setUp(self):
+        self.store = CfgStore(digi=digi_cfg(digi_ports=[0]), igate=igate_cfg(igate_ports=[0]))
+        self._p = aprs_cfg_patch(self.store)
+        self._p.__enter__()
+        self.handler = FakeHandler()
+        self.main, _ = make_aprs_main(self.handler)
+        self.ais = FakeIS()
+        self.main._ais = self.ais
+        self.port = self.handler.ports[0]
+
+    def tearDown(self):
+        self._p.__exit__(None, None, None)
+
+    def test_rf_report_stored_not_digipeated_not_gated(self):
+        self.main.aprs_ax25frame_rx(0, ax25_conf('MD1TEL', 'APRS', ['WIDE1-1', 'WIDE2-1'], REPORT))
+        self.assertEqual(self.port.sent + self.port.refused, [])
+        self.assertEqual(self.ais.lines, [])
+        self.assertEqual([(s['call'], s['source'], s['port_id']) for s in self.main.telemetry.stations()],
+                         [('MD1TEL', 'RF', '0')])
+        self.assertEqual(self.main.mon_stats.parse_errors(), [])          # B1: no longer a parser error
+
+    def test_is_report(self):
+        from ax25aprs import aprs_is_override
+        self.main.callback(aprs_is_override.parse(f'MD2TEL>APRS,TCPIP*,qAC,T2TEST:{REPORT}'))
+        self.assertEqual([(s['call'], s['source']) for s in self.main.telemetry.stations()], [('MD2TEL', 'IS')])
+
+    def test_definitions_kept_and_saved(self):
+        from ax25aprs.aprs_runtime import get_runtime
+        for info in DEFS:
+            self.main.aprs_ax25frame_rx(0, ax25_conf('MD1TEL', 'APRS', ['WIDE1-1'], info))
+        self.assertEqual(self.main.telemetry.definition('MD1TEL-11')['title'], 'Wetterballon 3')
+        self.assertEqual(self.main.get_aprs_msg_pool()['message'], [])      # not a chat message
+        self.main._save_telem_runtime()
+        self.assertEqual(get_runtime('aprs_telem_defs')['MD1TEL-11']['names'][0], 'Battery')
+
+
+if __name__ == '__main__':
+    unittest.main()

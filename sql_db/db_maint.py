@@ -24,11 +24,10 @@ import os
 import re
 import shutil
 import sqlite3
-import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, time as day_time
+from datetime import datetime
 from typing import Optional
 
 BACKUP_PREFIX = 'popt_db_'
@@ -478,78 +477,3 @@ def vacuum_offline(path: str, min_free_ratio: float = VACUUM_MIN_FREE_RATIO, for
         return MaintResult(False, 'vacuum', 'error', time.monotonic() - start, path, {'error': str(e)})
     details['size_mb'] = _mb(db_size(path))
     return MaintResult(True, 'vacuum', '', time.monotonic() - start, path, details)
-
-
-# --- job for the tasker (data plan S4) ------------------------------------------------------------------
-
-class DbMaintJob:
-    """
-    Nightly backup and weekly quick_check for the tasker (S4, the job itself is DEV-Core's).
-
-        job = DbMaintJob(db_path, backup_dir, backup_enabled=...)
-        backup, check = job.due(now)         # cheap: in the tasker, e.g. once a minute
-        if backup or check:
-            results = job.run(now)            # seconds to minutes: in a worker thread, never in the tasker
-            for r in results: log r.line() at r.level, event r.level
-
-    Inside the window [at, at + window) the backup runs once per day (when enabled), the check once per ISO
-    week on check_weekday (0 = Monday). A run that fails is not repeated before the next day/week (one error,
-    no storm). After a restart the newest backup file tells whether today's backup is done.
-    """
-
-    def __init__(self, path: str, backup_dir: str, backup_enabled: bool = False, check_enabled: bool = True,
-                 at: day_time = day_time(3, 30), window: timedelta = timedelta(hours=4), check_weekday: int = 6,
-                 keep_daily: int = 3, keep_weekly: int = 2):
-        self.path, self.backup_dir = path, backup_dir
-        self.backup_enabled, self.check_enabled = backup_enabled, check_enabled
-        self.at, self.window, self.check_weekday = at, window, check_weekday
-        self.keep_daily, self.keep_weekly = keep_daily, keep_weekly
-        backups = list_backups(backup_dir)
-        self.last_backup_day = backups[0][0].date() if backups else None
-        self.last_check_week = None
-        self._running = threading.Lock()
-
-    def _in_window(self, now: datetime) -> bool:
-        start = datetime.combine(now.date(), self.at)
-        return start <= now < start + self.window
-
-    def due(self, now: Optional[datetime] = None) -> tuple:
-        """ (backup due, check due) """
-        if self._running.locked():
-            return False, False
-        return self._due(now or datetime.now())
-
-    def run(self, now: Optional[datetime] = None, should_stop=None) -> list:
-        """ Does what is due; [] if nothing is due or a run is going on. Never raises.
-        should_stop: see backup_online (PoPT is ending). """
-        now = now or datetime.now()
-        if not self._running.acquire(blocking=False):
-            return []
-        try:
-            backup, check_ = self._due(now)
-            results = []
-            if backup:
-                self.last_backup_day = now.date()
-                results.append(self._safe('backup', lambda: backup_online(
-                    self.path, self.backup_dir, keep_daily=self.keep_daily, keep_weekly=self.keep_weekly, now=now,
-                    should_stop=should_stop)))
-            if check_:
-                self.last_check_week = now.isocalendar()[:2]
-                results.append(self._safe('quick_check', lambda: check(self.path)))
-            return results
-        finally:
-            self._running.release()
-
-    def _due(self, now: datetime) -> tuple:
-        if not self._in_window(now):
-            return False, False
-        return (self.backup_enabled and self.last_backup_day != now.date(),
-                self.check_enabled and now.weekday() == self.check_weekday
-                and self.last_check_week != now.isocalendar()[:2])
-
-    @staticmethod
-    def _safe(action: str, func) -> MaintResult:
-        try:
-            return func()
-        except Exception as e:                      # the job must not end the tasker
-            return MaintResult(False, action, 'error', details={'error': repr(e)})

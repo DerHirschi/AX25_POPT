@@ -46,14 +46,11 @@ class CliStrCommands(CliModulBase):
         if qth:
             qth = f'\r#QTH# {qth}\r'
         if loc:
-            if hasattr(self._stat_identifier, 'software'):
-                if 'PoPT' == self._stat_identifier.software:
-                    loc = f'\r#LOC# {loc}\r'
-            else:
-                try:
-                    loc = f'\r#LOC# {loc[:6]}\r'
-                except IndexError:
-                    loc = ''
+            # PoPT stations get the full locator, all others 6 characters; always with '#LOC#'
+            # (before: a known non-PoPT station got the bare locator without the mark)
+            if getattr(self._stat_identifier, 'software', None) != 'PoPT':
+                loc = loc[:6]
+            loc = f'\r#LOC# {loc}\r'
         tmp = self._parameter[0]
         cmd_dict = {
             b'+++#': name + qth + loc,

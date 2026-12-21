@@ -303,13 +303,15 @@ class ConfigTransferTab(ttk.Frame):
         self._import_btn.configure(state='normal' if ok else 'disabled')
 
     def _show_details(self, row: dict):
+        kept = row.get('kept_local')
+        kept_line = [self._get('cfg_import_kept_local').format(model.kept_local_text(kept))] if kept else []
         if not row['changes']:
-            self._set_details([self._get(row['label_key']) + ': ' + self._get('cfg_no_changes')])
+            self._set_details([self._get(row['label_key']) + ': ' + self._get('cfg_no_changes')] + kept_line)
             return
         lines = [self._get(row['label_key']) + ':'] + row['details']
         if row['more']:
             lines.append(self._get('cfg_details_more').format(row['more']))
-        self._set_details(lines)
+        self._set_details(lines + kept_line)
 
     def _set_details(self, lines):
         self._details.configure(state='normal')
@@ -328,7 +330,9 @@ class ConfigTransferTab(ttk.Frame):
         if not messagebox.askyesno(self._get('cfg_import_confirm_title'),
                                    self._get('cfg_import_confirm').format(summary), parent=self):
             return
-        result, self.errors = model.run_import(POPT_CFG, self._doc, self._import_form)
+        get_handler = getattr(self._settings_win, 'get_popt_handler', None)
+        result, self.errors = model.run_import(POPT_CFG, self._doc, self._import_form,
+                                               popt_handler=get_handler() if callable(get_handler) else None)
         if self.errors:
             self._show_errors(self._import_state)
             return
@@ -338,6 +342,9 @@ class ConfigTransferTab(ttk.Frame):
         if result.get('review'):
             # imported external programs come without autostart (DEV-Direwolf)
             text += '\n' + self._get('dw_import_review').format(', '.join(result['review']))
+        if result.get('kept_local'):
+            # files, devices, programs and network addresses stay local (pipe finding M10)
+            text += '\n' + self._get('cfg_import_kept_local').format(model.kept_local_text(result['kept_local']))
         self._sys_msg(text)
         messagebox.showinfo(self._get('cfg_import_title'), text, parent=self)
         # the other tabs still hold the old values: rebuild them (this tab included)

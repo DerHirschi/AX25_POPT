@@ -11,7 +11,7 @@ class About(PoPTToplevel):
     def __init__(self, main_win):
         # settings slot 'about' (open_settings_window): no manager_attr, see destroy_win
         super().__init__(main_win, title=f"{get_strTab('about', POPT_CFG.get_guiCFG_language())} PoPT",
-                         size=(680, 580), resizable=(False, False))
+                         size=(680, 640), resizable=(False, False))
         self.main_cl = main_win
         self.configure(background="#f0f0f0")
 
@@ -97,6 +97,9 @@ class About(PoPTToplevel):
                          font=("Segoe UI", 10), foreground="#0066cc", cursor="hand2")
         link.pack(side='left', anchor="w", fill='x')
         link.bind("<Button-1>", lambda e: self.open_github())
+        # note on the use of AI tools (user decision 2026-12-21; the same text is in the README)
+        ttk.Label(main_f, text=get_strTab('about_ai_note', POPT_CFG.get_guiCFG_language()), wraplength=580,
+                  font=("Segoe UI", 9), justify="left").pack(anchor="w", before=gh_frame)
 
         # ==================== OK Button ====================
         btn_frame = ttk.Frame(gh_frame)
