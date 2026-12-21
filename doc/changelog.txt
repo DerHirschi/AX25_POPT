@@ -564,6 +564,20 @@ Fixes:
   währenddessen ein Frame mit neuer Route kam. Die Diagramme hängen nicht mehr am globalen pyplot und werden
   mit dem Fenster freigegeben; „Alle Fenster schließen“ erreicht jetzt auch die BBS-Weiterleitungswege. Der
   Pacman-Reiter zeichnet beim Kanalwechsel nur noch, wenn er sichtbar ist.
+- BBS, Sicherheit: Ist ein BBS-Login-Passwort gespeichert, die Abfrage aber noch aus, konnte ein Anrufer mit
+  fremdem Rufzeichen das Passwort mit A PW verlängern, mit A LO einschalten und so den Besitzer aussperren
+  (oder es mit A PW OFF löschen). A PW und A LO ändern jetzt nur noch nach dem BBS-Login dieser Verbindung oder
+  über Telnet mit dem eigenen Telnet-Passwort. Ohne gespeichertes Passwort gilt wie bisher: das erste nur über
+  Telnet mit Passwort oder durch den Sysop.
+- BBS-Forward W0RLI/MBL (Partner ohne F im SID, z. B. FBB mit „N 0“): Jede empfangene Mail wurde abgelehnt
+  („DB insert failed“), obwohl schon OK gesendet war. Sie lag nur noch in data/bbs/rx_error. Die Größe kommt
+  jetzt aus dem empfangenen Text.
+- BBS-Forward im Textmodus (FBB ohne Binär-Forward, W0RLI/MBL): Eine Textzeile, die mit „/EX“ beginnt (auch
+  klein, z. B. „/EXTRA“), oder ein ^Z im Text beendete die Mail beim Partner. FBB schnitt sie ab und brach den
+  Forward mit „*** Protocol error“ ab, PoPT hielt die Mail für gesendet. Solche Zeilen gehen jetzt mit einem
+  Leerzeichen davor hinaus, ein ^Z im Text entfällt. FBB, OpenBCM und BPQ speichern solche Zeilen gar nicht erst,
+  weil ihre Eingabe dort endet. Der Binär-Forward ist nicht betroffen. Beim Empfang beendet bei PoPT nur eine
+  Zeile, die genau „/EX“ lautet, oder ^Z mit Zeilenende die Mail.
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
   Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;
