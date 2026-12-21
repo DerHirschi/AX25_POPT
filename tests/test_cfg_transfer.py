@@ -817,6 +817,31 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         T.apply_import(self.dst, doc, modes={'general': T.MODE_REPLACE}, sections=['general'], backup=False)
         self.assertEqual([l['name'] for l in self.dst.get_converse_cfg()['host_links']], ['md2nod', 'md3new'])
 
+    def test_import_never_switches_station_dump_on(self):
+        os.chdir(self._tmp.name)
+        log_cfg = self.src.get_logging_cfg()
+        log_cfg.update(dump_on=True, dump_min=30)
+        self.src.set_logging_cfg(log_cfg)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src)))
+        os.chdir(self._dst_tmp.name)
+        for mode in (T.MODE_MERGE, T.MODE_REPLACE):
+            with self.subTest(mode=mode):
+                T.apply_import(self.dst, doc, modes={'general': mode}, sections=['general'], backup=False)
+                cfg = self.dst.get_logging_cfg()
+                self.assertFalse(cfg['dump_on'])                # the file never switches it on
+                self.assertEqual(cfg['dump_min'], 30)           # the rest comes from the file
+        # switched on locally: an import with the dump off may switch it off
+        cfg = self.dst.get_logging_cfg()
+        cfg['dump_on'] = True
+        self.dst.set_logging_cfg(cfg)
+        log_cfg['dump_on'] = False
+        self.src.set_logging_cfg(log_cfg)
+        os.chdir(self._tmp.name)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src)))
+        os.chdir(self._dst_tmp.name)
+        T.apply_import(self.dst, doc, modes={'general': T.MODE_REPLACE}, sections=['general'], backup=False)
+        self.assertFalse(self.dst.get_logging_cfg()['dump_on'])
+
     def test_import_never_switches_mail_beacon_on(self):
         # B-0293: MAIL beacon per port and forward on a partner's beacon only stay on if they were on locally
         os.chdir(self._tmp.name)
