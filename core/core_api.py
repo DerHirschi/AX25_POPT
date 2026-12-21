@@ -78,6 +78,23 @@ class CoreAPI:
                 self._mh().dx_alarm_trigger = False
             if self._gui():
                 self._gui().reset_dx_alarm()
+        self._dx_mode_alarm(bool(set_alarm))
+
+    def get_dx_mode(self):
+        """ DX mode (PRIO 53) or None: callers use is_active(port) / overlay(port), None = off """
+        try:
+            return self._popt_handler.get_dx_mode()
+        except Exception:       # core without DX mode (tests, early start): DX mode counts as off
+            return None
+
+    def _dx_mode_alarm(self, on: bool):
+        dx = self.get_dx_mode()
+        if dx is None:
+            return
+        try:
+            dx.on_dx_alarm(on)
+        except Exception as ex:
+            logger.error(f"DX mode: DX alarm hook failed: {ex!r}")
 
     def get_dxAlarm(self):
         if hasattr(self._mh(), 'dx_alarm_trigger'):
