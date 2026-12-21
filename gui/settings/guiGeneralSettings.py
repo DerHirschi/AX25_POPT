@@ -29,7 +29,7 @@ class GeneralSettings(SettingsTab):
                 ('shutdown', model.SHUTDOWN_CFG_KEY), ('guestbook', 'guestbook'))
     # P1b KANN 1: the groups Anzeige and Farben are about the local screen of that station - not shown in the
     # remote form, their keys are never sent and their errors never block it
-    REMOTE_HIDDEN = ('gui_parm_style_name', 'gui_cfg_txtWin_pos') + tuple(model.COLOR_KEYS)
+    REMOTE_HIDDEN = ('gui_parm_style_name', 'gui_cfg_txtWin_pos') + tuple(model.COLOR_KEYS) + model.STAT_BAR_KEYS
 
     def __init__(self, tabctl, root_win=None, source=None):
         SettingsTab.__init__(self, tabctl, root_win, source=source, padding=(14, 4))
@@ -137,6 +137,22 @@ class GeneralSettings(SettingsTab):
         ttk.Combobox(frame, textvariable=self._var('style', form['style']), values=styles, state='readonly',
                      width=max(len(t) for t in styles) + 1).grid(row=1, column=1, sticky='w', pady=2)
         self._hint(frame, 2, 'cfg_gen_restart_hint')
+        self._build_stat_bars(frame, 3, form)
+
+    def _build_stat_bars(self, frame, row: int, form):
+        """ user 22.12.: font size and padding of the upper and the lower status bar, applied at once on save """
+        bars = ttk.Frame(frame)
+        bars.grid(row=row, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        ttk.Label(bars, text=self._get('sbsz_size')).grid(row=0, column=1, sticky='w', padx=(0, 8))
+        ttk.Label(bars, text=self._get('sbsz_pad')).grid(row=0, column=2, sticky='w')
+        for line, bar in enumerate(('top', 'bottom'), start=1):
+            ttk.Label(bars, text=self._get('sbsz_' + bar)).grid(row=line, column=0, sticky='w', padx=(0, 10))
+            for column, what in enumerate(('size', 'pad'), start=1):
+                field = f'sb_{bar}_{what}'
+                _key, (low, high), _default = model.STAT_BAR_FIELDS[field]
+                ttk.Spinbox(bars, from_=low, to=high, width=4, textvariable=self._var(field, form[field])).grid(
+                    row=line, column=column, sticky='w', padx=(0, 8), pady=1)
+        self._hint(frame, row + 1, 'sbsz_hint')
 
     def _build_guestbook(self, parent, form):
         """ Guestbook of the node CLI (SHOUT/GUEST, DEV-CLI): switch and three limits (cfg/guestbook_cfg.py). """
@@ -263,6 +279,7 @@ class GeneralSettings(SettingsTab):
         if 'gui' in parts:
             POPT_CFG.set_guiPARM_main(result['gui'])
             self._apply_autosave()
+            self._apply_stat_bars()
         if 'unit' in parts:
             POPT_CFG.set_unit_cfg(result['unit'])
         if 'log' in parts:
@@ -273,6 +290,13 @@ class GeneralSettings(SettingsTab):
             POPT_CFG.set_guestbook_cfg(result['guestbook'])     # read by the node CLI at each command
         self._start_form = self.get_form()
         return bool(parts)
+
+    def _apply_stat_bars(self):
+        """ the status bars of the main window take the new size at once (user 22.12.) """
+        get_main = getattr(self._root_win, 'get_root_gui', None)     # root_win: the settings window
+        apply = getattr(get_main() if get_main else None, 'apply_stat_bar_size', None)
+        if apply is not None:
+            apply()
 
     def _apply_autosave(self):
         try:

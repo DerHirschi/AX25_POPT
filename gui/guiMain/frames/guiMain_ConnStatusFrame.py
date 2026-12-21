@@ -4,7 +4,7 @@ from tkinter import ttk
 from cfg.constant import COLOR_MAP, FONT_STAT_BAR, STATION_TYPS, STAT_BAR_TXT_CLR, STAT_BAR_CLR, \
     ENCODINGS, CLI_TYP_DIGI, CLI_TYP_PIPE
 from cfg.logger_config import logger
-from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact
+from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact, apply_size as size_bar, bar_cfg
 from fnc.str_fnc import get_time_delta
 
 
@@ -32,6 +32,12 @@ class ConnStatusBar(ttk.Frame):
         # ================================
         self._init_frame()
         compact(self)                   # GUI-79 (a): no vertical padding
+        self.apply_size()
+
+    def apply_size(self, size: int = None, pad: int = None):
+        """ font size and padding from the GUI settings (user, 22.12.); a value given wins """
+        cfg_size, cfg_pad = bar_cfg('bottom')
+        size_bar(self, cfg_size if size is None else size, cfg_pad if pad is None else pad)
 
     # ================================
     def _init_frame(self):

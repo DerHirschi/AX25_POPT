@@ -5,7 +5,7 @@ from tkinter import ttk
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB
 from cfg.constant import FONT_STAT_BAR, STAT_BAR_TXT_CLR, COLOR_MAP, STATUS_BG
 from cfg.popt_config import POPT_CFG
-from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact
+from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact, apply_size as size_bar, bar_cfg
 from fnc.str_fnc import get_strTab
 
 
@@ -40,6 +40,12 @@ class AX25StatusFrame(ttk.Frame):
         # ================================
         self._init_ax25status_frame()
         compact(self)                   # GUI-79 (a): no vertical padding
+        self.apply_size()
+
+    def apply_size(self, size: int = None, pad: int = None):
+        """ font size and padding from the GUI settings (user, 22.12.); a value given wins """
+        cfg_size, cfg_pad = bar_cfg('top')
+        size_bar(self, cfg_size if size is None else size, cfg_pad if pad is None else pad)
 
     # ===========================================
     def _init_ax25status_frame(self):

@@ -536,9 +536,36 @@ _DE_EN = {
     'bxm_incomplete': ('(unvollständig)', '(incomplete)'),
     'bxm_copy': ('Kopieren', 'Copy'),
     'bxm_close': ('Schließen', 'Close'),
+    # adjustable status bars (user 22.12., DEV-GUI): group in Settings > General > Display
+    'sbsz_top': ('Obere Statusleiste', 'Upper status bar'),
+    'sbsz_bottom': ('Untere Statusleiste', 'Lower status bar'),
+    'sbsz_size': ('Schrift (pt)', 'Font (pt)'),
+    'sbsz_pad': ('Abstand (px)', 'Padding (px)'),
+    'sbsz_hint': ('Die Höhe der Leiste folgt der Schrift. Wirkt sofort.',
+                  'The bar height follows the font. Takes effect at once.'),
 }
 
 _TR_MON = {
+    # adjustable status bars (DEV-GUI, AI translated): NL FR CZ PL PT IT RU UA ES
+    'sbsz_top': ('Bovenste statusbalk', "Barre d'état du haut", 'Horní stavový řádek', 'Górny pasek stanu',
+                 'Barra de estado superior', 'Barra di stato superiore', 'Верхняя строка состояния',
+                 'Верхній рядок стану', 'Barra de estado superior'),
+    'sbsz_bottom': ('Onderste statusbalk', "Barre d'état du bas", 'Dolní stavový řádek', 'Dolny pasek stanu',
+                    'Barra de estado inferior', 'Barra di stato inferiore', 'Нижняя строка состояния',
+                    'Нижній рядок стану', 'Barra de estado inferior'),
+    'sbsz_size': ('Letter (pt)', 'Police (pt)', 'Písmo (pt)', 'Czcionka (pt)', 'Fonte (pt)', 'Carattere (pt)',
+                  'Шрифт (pt)', 'Шрифт (pt)', 'Fuente (pt)'),
+    'sbsz_pad': ('Marge (px)', 'Marge (px)', 'Odsazení (px)', 'Odstęp (px)', 'Margem (px)', 'Margine (px)',
+                 'Отступ (px)', 'Відступ (px)', 'Margen (px)'),
+    'sbsz_hint': ('De hoogte van de balk volgt de letter. Werkt meteen.',
+                  'La hauteur de la barre suit la police. Effet immédiat.',
+                  'Výška řádku se řídí písmem. Platí hned.',
+                  'Wysokość paska zależy od czcionki. Działa od razu.',
+                  'A altura da barra segue a fonte. Vale de imediato.',
+                  'L’altezza della barra segue il carattere. Effetto immediato.',
+                  'Высота строки зависит от шрифта. Действует сразу.',
+                  'Висота рядка залежить від шрифту. Діє одразу.',
+                  'La altura de la barra sigue a la fuente. Efecto inmediato.'),
     # R40 print button (DEV-GUI, AI translated)
     'qexp_print': ('Afdrukken', 'Imprimer', 'Tisk', 'Drukuj', 'Imprimir', 'Stampa', 'Печать', 'Друк', 'Imprimir'),
     'qexp_print_tip': ('Stuurt de export (tekenset en pagina’s zoals hierboven) naar de ingestelde printer.',

@@ -888,6 +888,16 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         engine = SOUND.set_speech_engine(ENGINE_GTTS if want else ENGINE_LOCAL)
         self.setting_sprech_gtts.set(engine == ENGINE_GTTS)
 
+    def apply_stat_bar_size(self):
+        """ user 22.12.: font size and padding of both status bars from the GUI settings, at once """
+        for bar in (getattr(self, 'AX25StatusBar', None), getattr(self, 'ConnStatusBar', None)):
+            if bar is None:
+                continue
+            try:
+                bar.apply_size()
+            except tk.TclError as ex:
+                logger.warning(f"GUI-Main: status bar size: {ex}")
+
     def apply_status_bars(self):
         """ GUI-79: show/hide the channel status bars (quick settings 'Global'), at once, for all channels.
         Shown again in their old place: top bar first, bottom bar at the bottom edge of the QSO frame. """
