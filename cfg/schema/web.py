@@ -74,6 +74,17 @@ _FIELDS = (
 )
 
 
+# only in the area 'bbs' (B-0230, DEV-Web W2): key, label, help
+_BBS_FIELDS = (
+    ('reg_radio', ('Anmeldung per Funk', 'Registration by radio'),
+     ('Konten per Funkbestätigung (WEBCODE in der BOX). Aus: nur der Sysop legt Konten an.',
+      'Accounts by radio confirmation (WEBCODE in the BOX). Off: only the sysop sets up accounts.')),
+    ('reg_approve', ('Freigabe durch den Sysop', 'Approval by the sysop'),
+     ('Neue Konten dürfen nur lesen, bis der Sysop sie freigibt.',
+      'New accounts may only read until the sysop approves them.')),
+)
+
+
 def _entries():
     ret = []
     for area in AREAS:
@@ -83,6 +94,9 @@ def _entries():
             ret.append(P(f'web.{area}.{key}', group=f'web.{area}', label=label, help=help_txt, type=typ,
                          range=RANGES.get(key), unit=unit, item_type='host' if typ == 'list' else '',
                          remote=False, restart=True, owner='DEV-Web'))
+    for key, label, help_txt in _BBS_FIELDS:
+        ret.append(P(f'web.bbs.{key}', group='web.bbs', label=label, help=help_txt, type='bool',
+                     remote=False, restart=True, owner='DEV-Web'))
     return ret
 
 

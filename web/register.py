@@ -1,0 +1,412 @@
+"""
+BBS-Web account by radio confirmation (DEV-Web W2, PLAN_WEB §3.4 variant b, Q4/Q5).
+
+Flow:
+ 1. Browser: call + self chosen password + "I hold this call" -> start() hashes the password
+    (PBKDF2, web iterations) and returns a code (8 characters without look-alikes, 30 min).
+    Nothing is written to the user DB yet; open registrations live in memory only.
+ 2. Radio: the station connects to the BBS and types  WEBCODE <code>  -> confirm() with the source
+    call of the connection. Call = registered call, code fits, not expired -> account set.
+    No secret ever goes over the radio: the code alone only confirms an account whose password
+    the radio listener does not know (variant c, code from the BBS, is rejected in the plan).
+ 3. New accounts are 'limited' until the sysop approves them (Q5, default on, switch approve);
+    a confirmation for an existing account (password forgotten) keeps its state.
+ 4. The owner gets a PN "web access for <call> activated" (notify hook, DEV-BBS), so a
+    confirmation by a stranger with a forged call stands out.
+
+Hardening (PLAN_WEB §3.4):
+ * One open registration per call; a new one replaces the old.
+ * A call on the block list or an account the sysop switched off ('off') is never confirmed.
+ * Has the station a BBS password (DEV-BBS block I), WEBCODE <code> counts only after the BBS login
+   (login_required/logged_in from the BOX).
+ * Wrong codes: MAX_CODE_TRIES per open registration, then it is dropped. A code typed by another
+   call drops the registration as well (the code leaked) and is audited.
+ * Registration starts per IP are limited (LoginBackoff), the PBKDF2 shares the slots of the login.
+ * Audit (DEV-Security A5): web_register, web_confirm, web_confirm_fail, web_pw_change, sysop actions.
+"""
+import hmac
+import math
+import secrets
+import threading
+import time
+from datetime import datetime
+
+from web.auth import (LoginBackoff, STATE_FULL, STATE_LIMITED, STATE_OFF, base_call, check_web_password,
+                      hash_web_password, verify_web_password)
+
+CODE_ALPHABET = 'ACDEFHJKMNPRTUVWXY3479'       # without look-alikes: 0 O Q 1 I L 2 Z 5 S 8 B 6 G
+CODE_LEN = 8
+BOX_COMMAND = 'WEBCODE'     # the page shows  WEBCODE <code>  (CLI>WEB-1)
+CODE_TTL = 30 * 60.0
+MAX_CODE_TRIES = 5
+MAX_OPEN = 1000
+START_FREE = 3              # registrations per IP without wait, then 60 s, 120 s, ... (LoginBackoff)
+START_BASE = 60.0
+START_MAX = 60 * 60.0
+
+# start() results
+REG_OK = 'ok'
+REG_OFF = 'off'             # radio registration switched off by the sysop
+REG_BAD_CALL = 'bad_call'
+REG_OWNER = 'owner'         # "I hold this call" not ticked
+REG_WAIT = 'wait'           # too many registrations from this IP
+REG_BUSY = 'busy'           # no free hash slot
+REG_PENDING = 'pending'     # an open registration of this call from another IP (R21c)
+# confirm() results (the BOX shows a text per key; never tells whether the call has an account)
+CONF_OK = 'ok'
+CONF_NO = 'no_code'         # no open registration for this call, or wrong code
+CONF_EXPIRED = 'expired'
+CONF_LOCKED = 'locked'      # call blocked or web account switched off
+CONF_LOGIN = 'need_login'   # BBS password set, BBS login missing
+CONF_ERROR = 'error'        # user DB not writable
+CONF_OFF = 'off'
+
+
+def new_code() -> str:
+    return ''.join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
+
+
+def clean_code(raw) -> str:
+    """ What the user typed -> code form (case, blanks and dashes ignored); '' if it cannot be one. """
+    if not isinstance(raw, str) or len(raw) > 32:
+        return ''
+    code = raw.upper().replace(' ', '').replace('-', '')
+    if len(code) != CODE_LEN or any(c not in CODE_ALPHABET for c in code):
+        return ''
+    return code
+
+
+class _Open:
+    __slots__ = ('call', 'pw_hash', 'code', 'expires', 'ip', 'tries')
+
+    def __init__(self, call: str, pw_hash: str, code: str, expires: float, ip: str):
+        self.call = call
+        self.pw_hash = pw_hash
+        self.code = code
+        self.expires = expires
+        self.ip = ip
+        self.tries = 0
+
+
+class Registrations:
+    """ Open registrations of BBS-Web and the account changes that follow from them.
+
+        accounts:   object with state(call) -> (web_state, blocked) | None and
+                    write(call, add_new=False, **fields) -> bool (UserDBAccounts)
+        security:   WebSecurity of the BBS listener (audit, login_fail)
+        notify:     callable(call, event, info: dict) -> None, PN to the owner (DEV-BBS); may be None
+        slots:      semaphore shared with WebAuth (PBKDF2 slots), None = own
+        on_change:  callable(call) after a password/state change (ends the web sessions of the call)
+    """
+
+    def __init__(self, accounts, security, notify=None, slots=None, on_change=None, clock=time.time,
+                 enabled: bool = True, approve: bool = True, wait_slot: float = 5.0):
+        self.accounts = accounts
+        self.security = security
+        self.notify = notify
+        self.on_change = on_change
+        self.enabled = bool(enabled)
+        self.approve = bool(approve)
+        self._clock = clock
+        self._slots = slots if slots is not None else threading.BoundedSemaphore(2)
+        self._wait_slot = float(wait_slot)
+        self._lock = threading.Lock()
+        self._open = {}         # call -> _Open
+        self.ip_limit = LoginBackoff(free=START_FREE, base=START_BASE, maximum=START_MAX, clock=clock)
+
+    # ------------------------------------------------------------------ browser side
+    def start(self, call_raw, password, owner_ok, ip: str):
+        """ -> (result, error key or '', code or '', seconds valid) """
+        if not self.enabled:
+            return REG_OFF, '', '', 0
+        call = base_call(call_raw)
+        if not call:
+            return REG_BAD_CALL, '', '', 0
+        if owner_ok is not True:
+            return REG_OWNER, '', '', 0
+        err = check_web_password(call, password if isinstance(password, str) else '')
+        if err:
+            return err, err, '', 0
+        if self.ip_limit.wait(ip) > 0:
+            self.security.login_fail(ip, call, 'register_wait')
+            return REG_WAIT, '', '', 0
+        if self._foreign_open(call, ip):
+            # someone else's code runs: no replacing from another IP until it expires (R21c, code DoS)
+            self.ip_limit.fail(ip)
+            self.security.audit('web_register_pending', call, ip)
+            return REG_PENDING, '', '', 0
+        if not self._slots.acquire(timeout=self._wait_slot):
+            return REG_BUSY, '', '', 0
+        try:
+            pw_hash = hash_web_password(password)
+        finally:
+            self._slots.release()
+        self.ip_limit.fail(ip)          # every start counts; the wait only begins after START_FREE
+        code = new_code()
+        now = self._clock()
+        with self._lock:
+            self._expire(now)
+            other = self._open.get(call)
+            if other is not None and other.ip != ip:
+                return REG_PENDING, '', '', 0     # opened from another IP while this start hashed
+            self._open.pop(call, None)
+            while len(self._open) >= MAX_OPEN:
+                self._open.pop(next(iter(self._open)))
+            self._open[call] = _Open(call, pw_hash, code, now + CODE_TTL, ip)
+        self.security.audit('web_register', call, ip)
+        return REG_OK, '', code, int(CODE_TTL)
+
+    def _foreign_open(self, call: str, ip: str) -> bool:
+        now = self._clock()
+        with self._lock:
+            self._expire(now)
+            other = self._open.get(call)
+            return other is not None and other.ip != ip
+
+    def cancel(self, call_raw) -> bool:
+        with self._lock:
+            return self._open.pop(base_call(call_raw), None) is not None
+
+    def is_open(self, call_raw) -> bool:
+        now = self._clock()
+        with self._lock:
+            self._expire(now)
+            return base_call(call_raw) in self._open
+
+    def list_open(self) -> list:
+        """ For the sysop: open registrations [{'call', 'minutes', 'ip'}], never the code. """
+        now = self._clock()
+        with self._lock:
+            self._expire(now)
+            return [{'call': r.call, 'minutes': int(math.ceil((r.expires - now) / 60)), 'ip': r.ip}
+                    for r in sorted(self._open.values(), key=lambda r: r.call)]
+
+    def _expire(self, now: float):
+        for call in [c for c, o in self._open.items() if o.expires < now]:
+            del self._open[call]
+
+    # ------------------------------------------------------------------ radio side (BOX command WEBCODE <code>)
+    def confirm(self, call_raw, code_raw, login_required: bool = False, logged_in: bool = False,
+                channel: str = '') -> str:
+        """ call_raw: source call of the BBS connection (never typed by the user).
+        channel: where it came from, for the audit ('radio port 1', 'telnet', ...). """
+        if not self.enabled:
+            return CONF_OFF
+        call = base_call(call_raw)
+        code = clean_code(code_raw)
+        if not call:
+            return CONF_NO
+        if login_required and logged_in is not True:
+            self.security.audit('web_confirm_fail', call, '', why='need_login', via=channel)
+            return CONF_LOGIN
+        now = self._clock()
+        with self._lock:
+            reg = self._open.get(call)
+            if reg is not None and reg.expires < now:
+                del self._open[call]
+                expired = True
+                reg = None
+            else:
+                expired = False
+            if reg is None:
+                other = self._find_code(code) if code else None
+                if other is not None:       # the code of another call: it leaked, drop that registration
+                    del self._open[other.call]
+            elif not code or not hmac.compare_digest(code, reg.code):
+                reg.tries += 1
+                if reg.tries >= MAX_CODE_TRIES:
+                    del self._open[call]
+                other = None
+                reg_failed = True
+            else:
+                del self._open[call]
+                other = None
+                reg_failed = False
+        if reg is None:
+            if other is not None:
+                self.security.audit('web_confirm_fail', call, '', why='code_of_other_call', other=other.call,
+                                    via=channel)
+                return CONF_NO
+            self.security.audit('web_confirm_fail', call, '', why='expired' if expired else 'no_open', via=channel)
+            return CONF_EXPIRED if expired else CONF_NO
+        if reg_failed:
+            self.security.audit('web_confirm_fail', call, '', why='wrong_code', via=channel)
+            return CONF_NO
+        state = self.accounts.state(call)
+        old_state, blocked = state if state is not None else ('', False)
+        if blocked or old_state == STATE_OFF:
+            self.security.audit('web_confirm_fail', call, reg.ip, why='locked', via=channel)
+            return CONF_LOCKED
+        if old_state in (STATE_LIMITED, STATE_FULL):
+            new_state = old_state                   # password forgotten: state stays
+        else:
+            new_state = STATE_LIMITED if self.approve else STATE_FULL
+        if not self.accounts.write(call, add_new=True, web_pw_hash=reg.pw_hash, web_state=new_state,
+                                   web_pw_set=_today(now)):
+            return CONF_ERROR
+        self._changed(call)
+        new = old_state not in (STATE_LIMITED, STATE_FULL)
+        self.security.audit('web_confirm', call, reg.ip, new=new, state=new_state, via=channel)
+        self._notify(call, 'web_activated' if new else 'web_pw_reset', ip=reg.ip, time=_stamp(now), via=channel)
+        return CONF_OK
+
+    def _find_code(self, code: str):
+        for reg in self._open.values():
+            if hmac.compare_digest(code, reg.code):
+                return reg
+        return None
+
+    # ------------------------------------------------------------------ logged-in user
+    def change_password(self, call_raw, old_password, new_password, ip: str) -> str:
+        """ -> '' ok | error key ('web_pw_old', password rule keys, 'busy', 'error') """
+        call = base_call(call_raw)
+        account = self.accounts.lookup(call) if call else None
+        err = check_web_password(call, new_password if isinstance(new_password, str) else '')
+        if err:
+            return err
+        if not self._slots.acquire(timeout=self._wait_slot):
+            return 'busy'
+        try:
+            ok = verify_web_password(old_password, account.pw_hash if account is not None else '')
+            new_hash = hash_web_password(new_password) if ok else ''
+        finally:
+            self._slots.release()
+        if not ok or account is None or not account.can_login:
+            self.security.login_fail(ip, call, 'pw_change_old')
+            return 'web_pw_old'
+        if not self.accounts.write(call, web_pw_hash=new_hash, web_pw_set=_today(self._clock())):
+            return 'error'
+        self._changed(call)
+        self.security.audit('web_pw_change', call, ip)
+        self._notify(call, 'web_pw_changed', ip=ip, time=_stamp(self._clock()))
+        return ''
+
+    # ------------------------------------------------------------------ sysop (CLI WEBUSER / Tk-GUI, later W7)
+    def sysop_set_state(self, call_raw, state: str, by: str = 'sysop') -> bool:
+        """ approve (full), limit, switch off. Never creates an account without a password. """
+        call = base_call(call_raw)
+        if not call or state not in (STATE_LIMITED, STATE_FULL, STATE_OFF):
+            return False
+        cur = self.accounts.state(call)
+        if cur is None or not cur[0]:
+            return False
+        if not self.accounts.write(call, web_state=state):
+            return False
+        if state == STATE_OFF:
+            self._changed(call)
+        self.security.audit('web_sysop_state', call, '', state=state, by=by)
+        return True
+
+    def sysop_reset(self, call_raw, by: str = 'sysop') -> bool:
+        """ Password removed, account gone ('' = no web account); the owner registers again by radio. """
+        call = base_call(call_raw)
+        if not call or self.accounts.state(call) is None:
+            return False
+        if not self.accounts.write(call, web_pw_hash=None, web_state='', web_pw_set=''):
+            return False
+        self.cancel(call)
+        self._changed(call)
+        self.security.audit('web_sysop_reset', call, '', by=by)
+        return True
+
+    # ------------------------------------------------------------------ helpers
+    def _changed(self, call: str):
+        if self.on_change is not None:
+            try:
+                self.on_change(call)
+            except Exception:
+                pass
+
+    def _notify(self, call: str, event: str, **info):
+        if self.notify is None:
+            return
+        try:
+            self.notify(call, event, info)
+        except Exception:
+            pass        # the account change stands; the missing PN shows in the BBS log
+
+
+def _today(now: float) -> str:
+    return datetime.fromtimestamp(now).strftime('%Y-%m-%d')
+
+
+def _stamp(now: float) -> str:
+    return datetime.fromtimestamp(now).strftime('%Y-%m-%d %H:%M')
+
+
+# ---------------------------------------------------------------------- BOX command  WEBCODE <code>
+# Name/short form agreed with DEV-CLI (CLI>WEB-1: WEBCODE, WEBC; WEB stays the user DB command;
+# log_args=False, the code must not reach the command log). DEV-BBS builds the command in cliBOX and
+# only calls confirm_code(call, code) with the source call of the connection, then sends the text.
+# Only one BBS-Web runs per PoPT, so there is one active set of registrations.
+_ACTIVE = None
+_ACTIVE_LOCK = threading.Lock()
+
+BOX_TEXT = {
+    'de': {
+        CONF_OK: 'Web-Zugang bestaetigt.',
+        CONF_NO: 'Code unbekannt. Bitte im Browser neu anmelden.',
+        CONF_EXPIRED: 'Code abgelaufen. Bitte im Browser neu anmelden.',
+        CONF_LOCKED: 'Web-Zugang gesperrt. Bitte an den Sysop wenden.',
+        CONF_LOGIN: 'Bitte zuerst mit dem BBS-Passwort anmelden.',
+        CONF_ERROR: 'Fehler beim Speichern. Bitte spaeter noch einmal.',
+        CONF_OFF: 'Web-Anmeldung per Funk ist abgeschaltet.',
+        'usage': 'Aufruf: WEBCODE <Code>  (Code von der Web-Anmeldung)',
+    },
+    'en': {
+        CONF_OK: 'Web access confirmed.',
+        CONF_NO: 'Unknown code. Please register again in the browser.',
+        CONF_EXPIRED: 'Code expired. Please register again in the browser.',
+        CONF_LOCKED: 'Web access locked. Please contact the sysop.',
+        CONF_LOGIN: 'Please log in with your BBS password first.',
+        CONF_ERROR: 'Could not save. Please try again later.',
+        CONF_OFF: 'Web registration by radio is switched off.',
+        'usage': 'Usage: WEBCODE <code>  (code from the web registration)',
+    },
+    'nl': {
+        CONF_OK: 'Webtoegang bevestigd.',
+        CONF_NO: 'Onbekende code. Meld je opnieuw aan in de browser.',
+        CONF_EXPIRED: 'Code verlopen. Meld je opnieuw aan in de browser.',
+        CONF_LOCKED: 'Webtoegang geblokkeerd. Neem contact op met de sysop.',
+        CONF_LOGIN: 'Log eerst in met je BBS-wachtwoord.',
+        CONF_ERROR: 'Opslaan mislukt. Probeer het later opnieuw.',
+        CONF_OFF: 'Webregistratie via de radio is uitgeschakeld.',
+        'usage': 'Gebruik: WEBCODE <code>  (code van de webregistratie)',
+    },
+}
+
+
+def set_active(registrations):
+    global _ACTIVE
+    with _ACTIVE_LOCK:
+        _ACTIVE = registrations
+
+
+def get_active():
+    with _ACTIVE_LOCK:
+        return _ACTIVE
+
+
+def box_web(call, args, login_required: bool = False, logged_in: bool = False, channel: str = '') -> str:
+    """ BOX command WEBCODE <code>. call: source call of the connection. -> key for box_text().
+    Without a running BBS-Web the answer is CONF_OFF. """
+    if not isinstance(args, str) or not args.strip():
+        return 'usage'
+    reg = get_active()
+    if reg is None:
+        return CONF_OFF
+    return reg.confirm(call, args.strip(), login_required=login_required, logged_in=logged_in, channel=channel)
+
+
+def box_text(key: str, lang: str = 'de') -> str:
+    table = BOX_TEXT.get(str(lang or 'de').lower()[:2], BOX_TEXT['en'])
+    return table.get(key, table[CONF_NO])
+
+
+def confirm_code(call, code, login_required: bool = False, logged_in: bool = False, channel: str = '',
+                 lang: str = 'de'):
+    """ For the BOX command (DEV-BBS): -> (ok, text to send). call: source call of the connection
+    (SSID is ignored), never a call the user typed. login_required/logged_in: BBS password (block I)
+    set / BBS login done. channel: for the audit, e.g. 'port 1' or 'telnet'. """
+    key = box_web(call, code, login_required=login_required, logged_in=logged_in, channel=channel)
+    return key == CONF_OK, box_text(key, lang)

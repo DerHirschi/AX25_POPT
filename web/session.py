@@ -14,6 +14,7 @@ Thread-safe (the HTTP server runs one thread per connection).
 """
 import hashlib
 import hmac
+import ipaddress
 import secrets
 import threading
 import time
@@ -21,6 +22,18 @@ import time
 MAX_SESSIONS = 1000
 MAX_ANON = 256
 MAX_ANON_IP = 8         # anonymous sessions of one IP: a flood only pushes out its own (R18 S5)
+
+
+def ip_group(ip: str) -> str:
+    """ IPv6: the /64 prefix (one host usually holds a whole /64 - R20b W-N3); IPv4 unchanged. """
+    ip = str(ip or '')
+    if ':' not in ip:
+        return ip
+    try:
+        net = ipaddress.ip_network(ip.split('%')[0] + '/64', strict=False)
+    except ValueError:
+        return ip
+    return str(net)
 
 
 def _digest(token: str) -> str:
@@ -80,12 +93,13 @@ class SessionStore:
                 del self._sessions[sess.sid_hash]
 
     def create(self, user: str = '', role: str = '', ip: str = ''):
-        """ -> (token for the cookie, Session). ip: client address (limit of anonymous sessions per IP). """
+        """ -> (token for the cookie, Session). ip: client address (limit of anonymous sessions per IP;
+        IPv6 counted per /64). """
         token = secrets.token_urlsafe(32)
         now = self._clock()
-        sess = Session(_digest(token), now, user, role, ip)
+        sess = Session(_digest(token), now, user, role, ip_group(ip))
         with self._lock:
-            self._make_room(now, bool(user), ip)
+            self._make_room(now, bool(user), ip_group(ip))
             self._sessions[sess.sid_hash] = sess
         return token, sess
 
@@ -105,10 +119,10 @@ class SessionStore:
             sess.last_seen = now
             return sess
 
-    def rotate(self, token, user: str, role: str):
+    def rotate(self, token, user: str, role: str, ip: str = ''):
         """ Login: drop the old session (if any), return a new (token, Session) for user/role. """
         self.drop(token)
-        return self.create(user, role)
+        return self.create(user, role, ip)
 
     def drop(self, token):
         if not isinstance(token, str) or not token:

@@ -24,6 +24,7 @@ from schedule.popt_sched_tasker import PoPTSchedule_Tasker
 from sound.null_sound import NullSound
 from sql_db.db_main import SQL_Database
 from core.db_nightjob import DbNightJob
+from core.shutdown_disconnect import DisconnectAllStep
 from UserDB.UserDBmain import USER_DB
 from ax25.ax25_util.ax25Statistics import MH
 from ax25aprs.aprs_station import APRSmain
@@ -33,6 +34,7 @@ from cfg.constant import MAX_PORTS, MON_BATCH_TO_PROCESS
 from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
+from core.notify import create_notify, install as install_notify, uninstall as uninstall_notify
 from core.statistics.hub import StatisticsHub
 from automation.manager import AutomationManager
 from automation.sensors import SensorManager, default_sources
@@ -102,8 +104,12 @@ class PoPTCore(object):
         self._remote_monitor_buffer_tx  = BoundedBuffer(REMOTE_MON_BUFFER_MAX)
         self._qso_store                 = QsoStore()
         self._mon_drop_report_t         = time.monotonic() + MON_DROP_REPORT_S
-        # Teardown steps of services (BBS forward, ...) at reinit/exit, fixed 5 s, progress events
+        # Teardown steps of services (BBS forward, ...) at reinit/exit, 5 s or the step's own limit
         self._shutdown                  = ShutdownCoordinator()
+        # PRIO 34: end all connections cleanly (L4 DISREQ first, then L2 DISC/UA), own limit (10 s)
+        self._shutdown.register(DisconnectAllStep(
+            get_ports=lambda: getattr(getattr(self, 'port_manager', None), 'ax25_ports', {}),
+            get_engine=lambda: getattr(self, '_routing_engine', None)))
         # Nightly APRS-WX retention, DB backup/quick_check (data plan S4, PRIO 23 F2), worker thread
         self._db_nightjob               = DbNightJob(is_mysql=getattr(self._db, 'MYSQL', False),
                                                      get_db=self.get_database)
@@ -137,6 +143,16 @@ class PoPTCore(object):
         self._security = create_security(POPT_CFG, CFG_data_path + 'security', user_db=USER_DB)
         install_security(self._security)
         self._security.start()
+        #######################################################
+        # Notifications (core/notify, Headless S2): after security (alert callback), before the ports
+        # (port watch). Off by default; an error here must not stop the core start.
+        self._notify = None
+        try:
+            self._notify = create_notify(POPT_CFG, popt_core=self, security=self._security)
+            install_notify(self._notify)
+            self._notify.start()
+        except Exception as ex:
+            logger.error(f"PH: Notify Init: {ex}")
         #######################################################
         # Managed programs (Direwolf ...) - before the ports: a KISSTCP port waits for its instance
         logger.info("PH: External programs Init")
@@ -207,6 +223,11 @@ class PoPTCore(object):
                 self.port_manager.unblock_all_ports()
 
         #######################################################
+        # Web interface (DEV-Web, KOORDINATION>CORE-16): last, security and BBS already run.
+        # Every area off (default) -> nothing listens. Never stops the core start.
+        self._start_web()
+
+        #######################################################
         logger.info("PH: Init Complete")
 
     #######################################################################
@@ -221,6 +242,25 @@ class PoPTCore(object):
         self._thread_manager.add_thread(thread)
 
     #######################################################################
+    # Web interface (web/service.py, DEV-Web)
+    def _start_web(self):
+        """ start_web(self); an error (also a missing web package) is logged, never raised """
+        try:
+            from web.service import start_web
+            start_web(self)
+        except Exception as ex:
+            logger.error(f"PH: Web Init: {ex!r}", exc_info=True)
+
+    @staticmethod
+    def _stop_web():
+        """ stop_web(); never raises """
+        try:
+            from web.service import stop_web
+            stop_web()
+        except Exception as ex:
+            logger.error(f"PH: Web stop: {ex!r}", exc_info=True)
+
+    #######################################################################
     # Closing
     def close_popt(self):
         if self._closing:
@@ -228,7 +268,14 @@ class PoPTCore(object):
             return
         self._closing   = True
         logger.info("PH: Closing PoPT")
-        # Services end their own work first (e.g. BBS forward), at most 5 s, while everything still runs
+        # Web first: no new web logins/requests while the rest closes (KOORDINATION>CORE-16)
+        self._stop_web()
+        # Notifications first: the stop message goes out, closing ports are no 'port down'
+        notify_hub = getattr(self, '_notify', None)
+        if notify_hub is not None:
+            uninstall_notify()
+            notify_hub.stop(timeout=3.0)
+        # Services end their own work first (BBS forward, connections PRIO 34, ...) while everything still runs
         self._shutdown.run(port_id=None)
         # self.block_all_ports(1)
         self.is_running = False
@@ -622,6 +669,10 @@ class PoPTCore(object):
 
     def get_security(self):
         return self._security
+
+    def get_notify(self):
+        """ Notification hub (core/notify) or None """
+        return getattr(self, '_notify', None)
 
     def get_ext_process(self):
         """ ExtProcessManager (core/ext_process): snapshot(), get_log(), start/stop/restart by name """

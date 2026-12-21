@@ -15,26 +15,38 @@ import itertools
 import logging
 import time
 
+from cfg.log_helpers import fmt_hex as _log_hex
+
 FT_LOG = logging.getLogger('FileTransfer')
 HEX_MAX = 64                    # bytes of a frame shown as hex and text (the length is always logged)
+SWITCH_CACHE_S = 1.0            # the switch is read at most once a second (many frames on AXIP, LOGS NIT 3)
 _ids = itertools.count(1)
+_switch = [0.0, False]          # [time read (monotonic), value]
 
 
 def enabled() -> bool:
+    now = time.monotonic()
+    if now - _switch[0] < SWITCH_CACHE_S:
+        return _switch[1]
     try:
         from cfg.popt_config import POPT_CFG
-        return bool(POPT_CFG.get_logging_cfg().get('ft_log', False))
+        value = bool(POPT_CFG.get_logging_cfg().get('ft_log', False))
     except Exception:
-        return False
+        value = False
+    _switch[0], _switch[1] = now, value
+    return value
+
+
+def reset_switch_cache():
+    """ tests / settings window: read the switch again at the next frame """
+    _switch[0] = 0.0
 
 
 def fmt_hex(data: bytes, limit: int = HEX_MAX) -> str:
-    """ '23 42 49 4E |#BIN| ...' of the first limit bytes """
-    head = bytes(data[:limit])
-    hexs = head.hex(' ')
-    text = ''.join(chr(b) if 32 <= b < 127 else '.' for b in head)
-    more = f" +{len(data) - limit}" if len(data) > limit else ''
-    return f"{hexs} |{text}|{more}"
+    """ '23 42 49 4e |#BIN|' of the first limit bytes; hex as in all logs (log_helpers, '…(+n)' for the rest) """
+    data = bytes(data)
+    text = ''.join(chr(b) if 32 <= b < 127 else '.' for b in data[:limit])
+    return f"{_log_hex(data, limit)} |{text}|"
 
 
 def _tid(ft) -> str:

@@ -1,0 +1,71 @@
+"""
+Schema of the main window settings (config key 'gui_main_parm', cfg/default_config.getNew_maniGUI_parm).
+Settings of the local GUI: no entry is remote. Window positions, colours and the monitor filter
+are left out (set by the GUI itself, not by a form).
+"""
+from cfg.constant import LANG_IND
+from cfg.schema import P
+
+GROUPS = {
+    'gui':        ('Oberfläche', 'User interface'),
+    'gui.alarms': ('Hinweise und Alarme', 'Notices and alarms'),
+}
+
+_LANG_NAMES = {
+    'DE': ('Deutsch', 'German'), 'EN': ('Englisch', 'English'), 'NL': ('Niederländisch', 'Dutch'),
+    'FR': ('Französisch', 'French'), 'CZ': ('Tschechisch', 'Czech'), 'PL': ('Polnisch', 'Polish'),
+    'PT': ('Portugiesisch', 'Portuguese'), 'IT': ('Italienisch', 'Italian'), 'RU': ('Russisch', 'Russian'),
+    'UA': ('Ukrainisch', 'Ukrainian'), 'ESP': ('Spanisch', 'Spanish'),
+}
+LANG_CHOICES = tuple((index, _LANG_NAMES.get(code, (code, code)))
+                     for code, index in sorted(LANG_IND.items(), key=lambda item: item[1]))
+
+_BASE = 'gui_main_parm.'
+_OWNER = 'DEV-GUI'
+
+
+def _bool(key, group, label, help_text, restart=False):
+    return P(_BASE + key, group, label, help_text, 'bool', restart=restart, owner=_OWNER)
+
+
+ENTRIES = [
+    P(_BASE + 'gui_lang', 'gui', ('Sprache', 'Language'),
+      ('Sprache der Oberfläche und der Texte.', 'Language of the interface and the texts.'),
+      'choice', choices=LANG_CHOICES, restart=True, owner=_OWNER),
+    P(_BASE + 'gui_cfg_locator', 'gui', ('Locator', 'Locator'),
+      ('Eigener Maidenhead-Locator (z. B. JO31NF), für Entfernungen und Karte.',
+       'Own Maidenhead locator (e.g. JO31NF), for distances and the map.'),
+      'locator', owner=_OWNER),
+    P(_BASE + 'gui_cfg_qth', 'gui', ('QTH', 'QTH'),
+      ('Eigener Standort als Text.', 'Own location as text.'), 'str', max_len=60, owner=_OWNER),
+    P(_BASE + 'param_autosave', 'gui', ('Automatisch speichern', 'Autosave'),
+      ('Abstand zwischen zwei automatischen Speicherungen der Konfiguration, 0 = aus.',
+       'Interval between two automatic saves of the configuration, 0 = off.'),
+      'int', range=(0, 1440), unit='min', owner='DEV-Config'),
+    P(_BASE + 'gui_parm_map_tile_cache_mb', 'gui', ('Karten-Zwischenspeicher', 'Map tile cache'),
+      ('Größe des Zwischenspeichers für Kartenkacheln, 0 = aus.', 'Size of the map tile cache, 0 = off.'),
+      'int', range=(0, 100000), unit='MB', owner=_OWNER),
+    _bool('gui_cfg_sound', 'gui.alarms', ('Töne', 'Sounds'),
+          ('Töne bei Verbindungen und Alarmen.', 'Sounds on connections and alarms.')),
+    _bool('gui_cfg_sprech', 'gui.alarms', ('Sprachausgabe', 'Speech output'),
+          ('Liest Hinweise vor.', 'Reads notices aloud.')),
+    P(_BASE + 'gui_cfg_sprech_engine', 'gui.alarms', ('Stimme', 'Voice'),
+      ('Systemstimme oder Google-Stimme. Die Google-Stimme sendet die Texte an einen Online-Dienst.',
+       'System voice or Google voice. The Google voice sends the texts to an online service.'),
+      'choice', choices=(('local', ('Systemstimme', 'System voice')),
+                         ('gtts', ('Google-Stimme (online)', 'Google voice (online)'))),
+      owner='DEV-Logs'),
+    _bool('gui_cfg_noty_bell', 'gui.alarms', ('Sysop-Glocke', 'Sysop bell'),
+          ('Meldet, wenn eine verbundene Station den Sysop ruft.', 'Notifies when a connected station calls the sysop.')),
+    _bool('gui_cfg_dx_alarm', 'gui.alarms', ('DX-Alarm', 'DX alarm'),
+          ('Meldet neue oder weit entfernte Stationen (Einstellungen in der MH-Liste).',
+           'Notifies new or distant stations (settings in the MH list).')),
+    _bool('gui_cfg_tracer', 'gui.alarms', ('APRS-Tracer', 'APRS tracer'),
+          ('APRS-Tracer eingeschaltet.', 'APRS tracer switched on.')),
+    _bool('gui_cfg_auto_tracer', 'gui.alarms', ('APRS-Auto-Tracer', 'APRS auto tracer'),
+          ('Startet den Tracer automatisch.', 'Starts the tracer automatically.')),
+    _bool('gui_cfg_beacon', 'gui', ('Baken', 'Beacons'),
+          ('Hauptschalter der Baken.', 'Master switch of the beacons.')),
+    _bool('gui_cfg_rx_echo', 'gui', ('RX-Echo', 'RX echo'),
+          ('Hauptschalter des RX-Echos.', 'Master switch of the RX echo.')),
+]

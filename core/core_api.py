@@ -1,4 +1,5 @@
 from cfg.popt_config import POPT_CFG
+from core import notify
 
 
 class CoreAPI:
@@ -66,6 +67,7 @@ class CoreAPI:
 
             if self._gui():
                 self._gui().dx_alarm()
+            notify.publish('dx_alarm')
         else:
             if self._mh():
                 self._mh().dx_alarm_trigger = False
@@ -78,6 +80,9 @@ class CoreAPI:
         return False
     # ===============================================
     def set_aprsMailAlarm_PH(self, set_alarm=True):
+        if set_alarm:
+            # without GUI nobody resets the alarm: every new one is an event (grouped by the hub)
+            notify.publish('aprs_mail')
         if self._gui():
             if set_alarm:
                 self._gui().set_aprsMail_alarm()
@@ -88,6 +93,8 @@ class CoreAPI:
             self._gpio().set_aprs_alarm(set_alarm)
 
     def set_pmsMailAlarm(self, set_alarm=True):
+        if set_alarm:
+            notify.publish('pms_mail')
         if self._gui():
             if set_alarm:
                 self._gui().pmsMail_alarm()
@@ -98,6 +105,8 @@ class CoreAPI:
             self._gpio().set_pms_alarm(set_alarm)
 
     def set_pmsFwdAlarm(self, set_alarm=True):
+        if set_alarm:
+            notify.publish('pms_fwd')
         if self._gui():
             if set_alarm:
                 self._gui().pmsFwd_alarm()
@@ -105,6 +114,8 @@ class CoreAPI:
                 self._gui().reset_pmsFwd_alarm()
 
     def set_tracerAlarm(self, set_alarm=True):
+        if set_alarm:
+            notify.publish('tracer')
         if self._gui():
             if set_alarm:
                 self._gui().tracer_alarm()
@@ -120,11 +131,23 @@ class CoreAPI:
 
     # ===============================================
     def set_noty_bell_PH(self, ch_id, msg=''):
+        if notify.get_notify() is not None:
+            notify.publish('sysop_bell', notify.message('sysop_bell', ch=ch_id),
+                           detail=self._bell_detail(ch_id, msg), key=str(ch_id))
         if self._gui():
             self._gui().set_noty_bell(ch_id, msg)
 
         if hasattr(self._gpio(), 'set_sysop_alarm'):
             self._gpio().set_sysop_alarm(True)
+
+    def _bell_detail(self, ch_id, msg='') -> str:
+        """ Call and text of the bell: only sent with notify 'details' on (privacy) """
+        try:
+            conn = self._popt_handler.get_all_connections().get(ch_id)
+        except Exception:
+            conn = None
+        call = str(getattr(conn, 'to_call_str', '') or '')
+        return ': '.join(x for x in (call, str(msg or '').strip()) if x)
 
     def reset_noty_bell_PH(self):
         all_conn = self._popt_handler.get_all_connections()
