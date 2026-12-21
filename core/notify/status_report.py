@@ -16,6 +16,7 @@ Never: IP addresses, hosts, paths, passwords, user calls (MH, logins), mail subj
 numbers, times of outages, error texts. As a last line of defence the whole text goes through
 mask_ips; a hit is logged as a WARNING (without the address).
 
+The machine readable block (core/notify/status_block.py, doc/specs/popt_status_block.txt) ends the text.
 Pure functions (collect from a core object, render to text) plus StatusReportJob, which the notify
 hub ticks from its own thread; building runs in a short worker thread, never in the Tk thread.
 Tk-free, standard library only.
@@ -482,19 +483,28 @@ def _render(data: dict, t: dict, top: int) -> list:
     return lines
 
 
-def render(data: dict, lang: str = 'EN') -> tuple:
-    """ (subject, text): lines <= LINE_MAX, printable ASCII, text <= SIZE_MAX (tables shortened) """
+def render(data: dict, lang: str = 'EN', block: bool = True, now: float = None) -> tuple:
+    """ (subject, text): lines <= LINE_MAX, printable ASCII, text <= SIZE_MAX (tables shortened).
+        block: the machine readable block (core/notify/status_block.py) is appended at the very end. """
     t = _texts(lang)
     st = data.get('station') or {}
     subject = to_ascii(t['subject'].format(call=st.get('call', ''), period=period_text(data['period'])))
+    tail = ''
+    if block:
+        from core.notify.status_block import build_block
+        tail = '\n' + build_block(data, now) + '\n'
+        if mask_ips(tail) != tail:          # checked before sending: a masked block would fail its crc
+            logger.warning("Status report: an IP address was found in the machine block; block left out "
+                           "(please report)")
+            tail = ''
     text = ''
     for top in TOP_STEPS:
         lines = [to_ascii(line).rstrip()[:LINE_MAX] for line in _render(data, t, top)]
         text = '\n'.join(lines) + '\n'
-        if len(text) <= SIZE_MAX:
+        if len(text) + len(tail) <= SIZE_MAX:
             break
-    text = text[:SIZE_MAX]
-    return guard(subject[:SUBJECT_MAX]), guard(text)
+    text = text[:SIZE_MAX - len(tail)]
+    return guard(subject[:SUBJECT_MAX]), guard(text) + tail
 
 
 def guard(text: str) -> str:

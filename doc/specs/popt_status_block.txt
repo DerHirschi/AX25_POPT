@@ -1,0 +1,107 @@
+POPT-STATUS/1 - machine readable block of the PoPT monthly status report
+==========================================================================
+
+PoPT can put a monthly status report into its own BBS as a bulletin (Settings > Notifications > Monthly
+report, off by default). The text part is for people. At its very end stands this block, for programs:
+other PoPT stations (evaluator: stage 2) and any other software. Reading it needs no library.
+Code: core/notify/status_block.py (build_block, parse_block).
+
+
+1. Layout (example values invented, the crc of the example is not real)
+----------------------------------------------------------------------
+
+    -----BEGIN POPT-STATUS-----
+    fmt=POPT-STATUS/1
+    call=MD1ABC
+    bbs=MD1ABC.#XX.MD.EU
+    sw=PoPT/2.127.54
+    period=2026-11
+    gen=2026-12-01T03:41Z
+    up_pct=99.2
+    up_down_s=20760
+    up_complete=1
+    state=2/3,1,1
+    port.1=KISSSER,1200,12345,7.2
+    conn=230,85
+    bbs.sum=311,3,4
+    bbs.fwd.1=MD2BBS,210,150,900,40,3
+    nr.nodes=42
+    nr.nb.1=MD2NOD,192
+    nr.rt.1=MD4NOD,NODE4,MD2NOD,210
+    lines=17
+    crc=3A5F09C2
+    -----END POPT-STATUS-----
+
+* Exactly one 'key=value' per line. Keys: [a-z0-9._], 1-24 characters. Values: A-Z a-z 0-9 and . # / , : + -
+  only (no blanks, no '='). Every line has at most 64 characters, so a forward that wraps at 72 or 79
+  characters leaves it alone.
+* 'fmt' is the first line, 'lines' and 'crc' are the last two. A key appears once.
+* Fields of a value are separated by commas, in a fixed order per key and version. An empty field means
+  "unknown". Numbered keys (port.<port number>, bbs.fwd.<n>, nr.nb.<n>, nr.rt.<n>) carry lists.
+* Units are fixed here, not in the value: percent with one decimal, times in seconds, 'gen' in UTC.
+* A reader ignores keys it does not know (newer minor versions). A new major version (POPT-STATUS/2) needs a
+  new reader; a reader of version 1 answers "unsupported".
+
+
+2. Keys of version 1
+--------------------
+
+  fmt          POPT-STATUS/1
+  call         station call
+  bbs          hierarchical address of the own BBS (may be empty)
+  sw           PoPT/<version>
+  period       report month, YYYY-MM (local calendar month of the station)
+  gen          time the report was made, YYYY-MM-DDTHH:MMZ
+  up_pct       share of the month PoPT was running, percent
+  up_down_s    sum of the downtime in the month, seconds (never points in time)
+  up_complete  1 = the uptime journal covers the whole month, 0 = it began during the month
+  state        radio ports running/configured, BBS on (1/0), NET/ROM on (1/0) - at the time of 'gen'
+  port.<n>     radio port n: type, baud, frames in the month, load percent. IP ports (AXIP, Telnet, ...)
+               never appear, not even as a count.
+  conn         connects on radio ports in the month: incoming, outgoing
+  bbs.sum      BBS: mails, forward partners, queued mails
+  bbs.fwd.<i>  BBS forward partner: call, PN out, PN in, bulletins out, bulletins in, queued
+               (counters since the last reset of the BBS statistics, not per month)
+  nr.nodes     number of known NET/ROM nodes (at the time of 'gen')
+  nr.nb.<i>    NET/ROM neighbour: call, quality (as in the status beacon)
+  nr.rt.<i>    best route: node call, alias, neighbour call, quality (transport time, 10 ms; lower is better)
+  lines        number of lines from 'fmt' up to the line before 'lines'
+  crc          CRC-32 (zlib, 8 hex digits, upper case) over the normalized lines from 'fmt' to 'lines'
+
+Not more than 16 port, 16 bbs.fwd, 16 nr.nb and 20 nr.rt lines.
+
+
+3. Checksum
+-----------
+
+Normalize: split at CR and/or LF, strip blanks and tabs at both ends of each line, drop empty lines, join
+with LF. CR, CRLF and trailing blanks added on the way therefore do not change the result.
+'lines' detects a missing line even if the CRC happened to match.
+
+The CRC protects against transmission damage only, not against forgery: anyone can write a block with a
+matching CRC. Without a signature the content counts as "stated by the station". A signature (HMAC) and
+the sequence number 'seq' against replays are planned as an optional extension (sig=<key_id>:<hex>
+before 'crc'); readers of version 1 ignore unknown keys.
+
+
+4. Reading (rules for every reader)
+-----------------------------------
+
+* Mails over 16 KB are not looked at. The block (BEGIN to END) has at most 4 KB and 120 lines.
+* Exactly one BEGIN and one END line, else "damaged".
+* Check every line against the patterns above, then 'lines', then 'crc'.
+* Nothing in a block is executed or used as a command, path, pattern or format string. Calls and numbers
+  are only stored and shown.
+* Data from a report never overwrites own observations (routes, neighbours, forward paths). Show it apart,
+  e.g. "as reported by MD2NOD (2026-11)".
+* 'call' should match the sender of the bulletin (first R: line / From); otherwise treat it as foreign.
+
+
+5. Privacy (fixed, no switch)
+-----------------------------
+
+Never in the block or in the text part: IP addresses, host names, ports of IP services, which IP services
+run, error texts, points in time of outages, versions other than PoPT, user rights, passwords, tokens,
+keys, calls of users (MH, logins), mail contents and subjects, security numbers, positions. Before the
+report is handed to the BBS the whole text is checked for IP addresses once more; if the block would
+contain one, the block is left out and a warning is logged.
