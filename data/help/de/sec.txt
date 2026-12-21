@@ -8,6 +8,7 @@
 @syntax SEC ACK <id>|ALL
 @syntax SEC UNBAN <ip|netz>
 @syntax SEC CALL <call> I|R [port|*] [min]
+@syntax SEC ALLOW [port] [ON|OFF|DM|IGNORE|ADD <call>|DEL <call>]
 @see SYS
 Anzeige und Steuerung des Sicherheitssystems. Jeder SEC-Befehl braucht
 den Sysop-Login (SYS) oder das Benutzerrecht security_sysop, weil die
@@ -31,6 +32,17 @@ SEC UNBAN <ip|netz>  Sperre aufheben
 SEC CALL <call> I|R [port|*] [min]
                  Rufzeichen sperren (I = ignorieren, R = abweisen)
 SEC CALL <call> - [port|*]  Rufzeichen-Sperre aufheben
+SEC ALLOW [port] Allowlist je Port für eingehende Connects anzeigen
+SEC ALLOW <port> ON|OFF   Port nimmt nur noch Calls der Liste an / offen
+SEC ALLOW <port> DM|IGNORE  andere abweisen (DM, Standard) / ignorieren
+SEC ALLOW <port> DIGI ON|OFF    Digi über den Port folgt der Liste
+SEC ALLOW <port> NETROM ON|OFF  NET/ROM-L4-Connects auch prüfen
+SEC ALLOW <port> ADD|DEL <call> Eintrag: MD1ABC-3 nur diese SSID,
+                 MD1ABC alle SSIDs, MD7* Platzhalter (* ?)
+                 Die Sperrliste hat Vorrang. Ausgehende Connects, laufende
+                 Verbindungen und Baken sind nie betroffen. Rufzeichen
+                 sind fälschbar: die Liste hält Gelegenheitsnutzer fern,
+                 sie ersetzt kein Passwort.
 SEC UNLOCK <call> [dienst]  Wartezeit nach Fehllogins aufheben
 SEC ACK <id>|ALL     Meldungen als gesehen markieren
 Kurzformen: SEC B, C, E, T, R, W, N (BAN, UNBAN, CALL, UNLOCK, ACK voll).

@@ -2,6 +2,7 @@ import re
 import threading
 import time
 
+from bbs.bbs_cfg_check import dead_conn_minutes
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_RESP_ERR, FWD_ERR_OFFSET, \
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, EOT, SOH, LF, STX
@@ -700,9 +701,8 @@ class BBSConnection:
             logger.error(f"No fwd_cfg found for {self._dest_bbs_call}")
             self.end_conn()
             return
-        timeout_var = self._fwd_cfg.get('t_o_dead_conn', 5) * 60
-        if not timeout_var:
-            return
+        # 0 used to switch the timeout off: a silent partner holding the link blocked the port for good
+        timeout_var = dead_conn_minutes(self._fwd_cfg.get('t_o_dead_conn', 5)) * 60
         if time.time() > timeout_var + self._conn_to_timer:
             text = f"Connection Timeout for {self._dest_bbs_call} after {timeout_var // 60} min: {self._timeout_reason()}"
             BBS_LOG.warning(text)
@@ -1516,6 +1516,10 @@ class BBSConnection:
         res = self._db.bbs_insert_msg_fm_fwd(dict(self._rx_msg_header[bid]))
         if res and hasattr(self._bbs, 'note_rx_bid'):
             self._bbs.note_rx_bid(bid)      # PRIO 58a: the BID stays known after the mail is gone
+        if res and hasattr(self._bbs, 'note_rx_path'):
+            # PRIO 58c: network data (edges, way to us) from the R: lines
+            self._bbs.note_rx_path([e.get('path_str', '') for e in path_data or ()], self._dest_bbs_call,
+                                   self._rx_msg_header.get(bid, {}).get('message_type', ''))
         # self._bbs.new_msg_alarm[str(self._rx_msg_header[_k]['typ'])] = True
         if not res:
             BBS_LOG.error(logTag + f"Nachricht BID: {bid} fm {from_address} konnte nicht in die DB geschrieben werden.")

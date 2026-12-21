@@ -448,8 +448,12 @@ class SideTabbedFrame:
         ###################################################################################
         # Monitor Frame
         ###################################################################################
-        ui_tx_f = ttk.LabelFrame(tab6_monitor, text='TX (UI)', width=300, height=180)
-        ui_tx_f.pack(padx=10, pady=5, anchor='w')
+        # user rule 21.12. (the main frame does not scroll): both boxes one below the other were ~510 px high,
+        # +110 px more than the side panel has at 1280x720 - now two inner tabs, the fields stay as they were
+        mon_nb = ttk.Notebook(tab6_monitor)
+        mon_nb.pack(padx=6, pady=4, anchor='nw')
+        ui_tx_f = ttk.Frame(mon_nb, width=300, height=180)
+        mon_nb.add(ui_tx_f, text='TX (UI)')
         # Address
         x = 5
         y = 5
@@ -522,8 +526,8 @@ class SideTabbedFrame:
         # Monitor Filter
         # =============================================
         # Auto Scrolling
-        mon_filter_f = ttk.LabelFrame(tab6_monitor, text="Options/Filter", width=300, height=300)
-        mon_filter_f.pack(padx=10, pady=10, anchor='w')
+        mon_filter_f = ttk.Frame(mon_nb, width=300, height=300)
+        mon_nb.add(mon_filter_f, text="Options/Filter")
         x = 5
         y = 5
         # self.mon_scroll_var = tk.BooleanVar(tab6_monitor)

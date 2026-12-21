@@ -75,7 +75,7 @@ CORE_PART_SLOTS = (
     '_db', '_statistics', '_gui', '_bbs', '_aprs_ais', '_gpio', '_shutdown', '_db_nightjob', '_userDB', '_mh',
     '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
     '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
-    '_core_tasker', '_qso_store', '_net_inventory',
+    '_core_tasker', '_qso_store', '_net_inventory', '_dx_mode',
 )
 
 
@@ -199,6 +199,8 @@ class PoPTCore(object):
         # BBS
         logger.info("PH: BBS Init")
         self._init_bbs()
+        # DX mode (PRIO 53): after BBS and routing, it sets their queries; off at every start
+        self._dx_mode = self._start_dx_mode()
 
         #######################################################
         # GPIO
@@ -296,6 +298,9 @@ class PoPTCore(object):
             notify_hub.stop(timeout=3.0)
         # Services end their own work first (BBS forward, connections PRIO 34, ...) while everything still runs
         self._shutdown.run(port_id=None)
+        # DX mode ends with PoPT (nothing stored to undo; the areas close themselves)
+        if self._dx_mode is not None:
+            self._dx_mode.close()
         # self.block_all_ports(1)
         self.is_running = False
         # Own core tasker thread (no GUI): let it finish its loop before closing modules
@@ -416,6 +421,27 @@ class PoPTCore(object):
 
     #######################################################################
     # APRS
+    def _start_dx_mode(self):
+        """ Builds the DX mode and hands its read-only queries to BBS and routing (their hooks, PRIO 53 E3-E5).
+        None on an error: every area then works as without DX mode """
+        try:
+            from core.dx_mode import DxMode
+            dx = DxMode(self)
+        except Exception as ex:
+            logger.error(f"PH: DX mode init failed: {ex!r}", exc_info=True)
+            return None
+        for owner, setter, query in ((self._bbs, 'set_port_quiet_query', dx.beacons_quiet),
+                                     (self._routing_engine, 'set_dx_factor_query', dx.nodes_factor)):
+            fnc = getattr(owner, setter, None)
+            if callable(fnc):
+                try:
+                    fnc(query)
+                except Exception as ex:
+                    logger.error(f"PH: DX mode: {setter} failed: {ex!r}")
+        if dx.was_active:
+            logger.info("PH: DX mode was on when PoPT ended; it stays off (switch it on again by hand)")
+        return dx
+
     def _start_net_inventory(self):
         """ Net inventory of DEV-UserDB (core/net_inventory): None when switched off, without DB or when the
         module is not there; registers its own shutdown step. Never stops the core start """
@@ -700,6 +726,10 @@ class PoPTCore(object):
 
     def get_bbs(self):
         return self._bbs
+
+    def get_dx_mode(self):
+        """ DX mode (core/dx_mode.DxMode) or None """
+        return getattr(self, '_dx_mode', None)
 
     def get_mcast_server(self):
         return self._mcast_server
