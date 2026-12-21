@@ -165,5 +165,46 @@ class TestBBS(unittest.TestCase):
         self.assertEqual(box._new_own_bid(5), 'A00000MD4BBS')
 
 
+class TestRealDB(unittest.TestCase):
+    """ With DEV-DB's SQLite layer (bbs_bid table, DB>BBS-8); skipped while that layer is not in this tree. """
+    def setUp(self):
+        from db_fixtures import make_memory_db
+        self.db = make_memory_db()
+        if not OwnBids(self.db, CALL).available():
+            self.skipTest('BID table layer (DEV-DB) not in this tree')
+
+    def test_allocate_restart_and_skip_foreign(self):
+        fmt = make_fmt(CALL)
+        self.db.bbs_bid_add_foreign(fmt(first_value(6) + 1))           # a foreign box happens to hold A00001MD4BBS
+        a = OwnBids(self.db, CALL).new_bid(101)
+        b = OwnBids(self.db, CALL).new_bid(102)                         # new process, same DB
+        self.assertEqual((a, b), ('A00000MD4BBS', 'A00002MD4BBS'))
+        self.assertEqual(self.db.bbs_bid_get(a)[1], 'O')
+        self.assertEqual(self.db.bbs_bid_get(a)[3], 101)
+        many = {OwnBids(self.db, CALL).new_bid(i) for i in range(200, 260)}
+        self.assertEqual(len(many), 60)
+        self.assertFalse(many & {a, b})
+
+    def test_abort_in_fmt_writes_nothing(self):
+        before = self.db.bbs_bid_counter()
+
+        def bad(_value):
+            raise RuntimeError('abort')
+        with self.assertRaises(RuntimeError):
+            self.db.bbs_bid_allocate(bad, first_value(6))
+        self.assertEqual(self.db.bbs_bid_counter(), before)
+        self.assertEqual(OwnBids(self.db, CALL).new_bid(1), 'A00000MD4BBS')
+
+    def test_backfill_keeps_old_bids_known(self):
+        """ seed mails of the fixture: their BIDs are known after the first allocation, unchanged """
+        rows = self.db._send_query_bin("SELECT BID FROM pms_in_msg;", ()) or []
+        old = [r[0].decode() if isinstance(r[0], bytes) else r[0] for r in rows if r[0]]
+        bids = OwnBids(self.db, CALL)
+        bids.new_bid(1)
+        for bid in old:
+            self.assertTrue(bids.known(bid), bid)
+            self.assertTrue(self.db.bbs_check_mid_exists(bid))
+
+
 if __name__ == '__main__':
     unittest.main()
