@@ -299,7 +299,7 @@ class NetRomL4:
         choke = bool(opbyte & codec.FLAG_CHOKE)
         data = payload[20:]
         if opcode == codec.OP_CONNECT_REQUEST:
-            self._rx_conreq(origin, dest, idx, cid, data)
+            self._rx_conreq(origin, dest, idx, cid, data, peer=peer)
             return
         cir = None
         if idx < len(self.circuits):
@@ -375,7 +375,7 @@ class NetRomL4:
             cir.rx_os = {k - 1: v for k, v in cir.rx_os.items() if k - 1 >= 0}
         return cir.rx_os
 
-    def _rx_conreq(self, origin: str, dest: str, idx: int, cid: int, data: bytes):
+    def _rx_conreq(self, origin: str, dest: str, idx: int, cid: int, data: bytes, peer=None):
         if len(data) < 15:
             return
         window = data[0] & 0x7F
@@ -407,7 +407,8 @@ class NetRomL4:
         cir = self._free()
         target = None if self.e.is_local_station(dest) else self.e.downlink_route(dest)
         local_call = dest if self.e.is_local_station(dest) else self.e.node_call
-        accept = cir is not None and codec.is_valid_call(user_call) and self.e.accept_l4(local_call, user_call)
+        accept = (cir is not None and codec.is_valid_call(user_call)
+                  and self.e.accept_l4(local_call, user_call, port_id=getattr(peer, 'port_id', None), station=dest))
         if not accept:
             refuse = codec.l4_header(idx, cid, 0, 0, codec.encode_opcode(codec.OP_CONNECT_ACK, choke=True))
             self._to_l3(origin, refuse)

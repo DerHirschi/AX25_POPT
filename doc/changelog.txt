@@ -111,7 +111,14 @@ Neu:
   zählt ein Link, der keine Frames mehr durchbringt (Gerät weg, T1 3-mal in Folge abgelaufen oder ältester
   unquittierter Frame seit 60 s), sofort als unerreichbar. PoPT nimmt dann einen Ersatzweg und meldet das den
   Nachbarn, statt bis zu 3 Minuten auf die Laufzeitmessung zu warten. Der Link wird nicht getrennt und zählt
-  nach 60 s ohne Störung wieder. PoPT-eigen, TheNetNode kennt das nicht.
+  nach 60 s ohne Störung wieder. PoPT-eigen, TheNetNode kennt das nicht. Damit eine Verbindung über das Netz
+  den Ausfall übersteht, muss der Parameter auch am anderen Ende an sein: Sonst schickt die Gegenseite ihre
+  Quittungen weiter über den gestörten Link, bis ihr eigenes AX.25 aufgibt.
+- Routing, Allowlist je Port für NET/ROM: Ist sie an einem Port an und dort die Option NET/ROM gesetzt, bekommt
+  eine Verbindung über das Netz (L4) nur ein Rufzeichen der Liste, das über einen Nachbarn an diesem Port kommt.
+  Andere werden abgewiesen (beschäftigt), auch bei der Aktion „ignorieren“. Achtung: Das Rufzeichen steht nur im
+  Frame und ist nicht geprüft; die Liste hält Gelegenheitsnutzer fern, schützt aber nicht vor gefälschten Calls.
+  Ab Werk aus.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
