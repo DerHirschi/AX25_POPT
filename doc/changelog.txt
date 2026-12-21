@@ -534,6 +534,9 @@ Fixes:
   Verbindungsart von Meshtastic-/MeshCore-Ports und die Gegenstelle eines INTERN-Portpaars. Alle sind jetzt nur
   lokal änderbar. Ebenso nur noch lokal: die GPIO-Einstellungen (sie schalten Hardware), der Verbindungsweg eines
   BBS-Forward-Partners und der Gerätepfad eines 1-Wire-Sensors.
+- 1-Wire: Ein Sensor wird nur noch gelesen, wenn sein Name wie auf dem 1-Wire-Bus aussieht (z. B.
+  28-0000075e3b4f). Ein anderer Name aus der Konfiguration (etwa mit ../) wird nicht gelesen und einmal im Log
+  gemeldet.
 - PRP-Admin: Wurde eine MCast-Einstellung aus der Ferne geändert (z. B. nur der Begrüßungstext), verlor der
   MCast-Server alles seit dem letzten Speichern: angemeldete Mitglieder, Kanalwechsel, per SETAXIP gesetzte
   und feste Adressen. Fernabfrage und Fernänderung nehmen jetzt den Stand des laufenden Servers.
