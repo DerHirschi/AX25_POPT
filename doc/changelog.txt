@@ -66,6 +66,23 @@ Neu:
   Frames je Burst und 30 je Minute und Port); die Sendeart (zurückhaltend, normal, zügig) ist einstellbar. Der
   Monitor zeigt diese Frames lesbar an. Noch ohne Dienst: der erste (Fern-GPIO) folgt. Beschreibung:
   doc/protokolle/prp.md, Anhang B.
+- Statistik: Die Kennzahl-Kacheln passen sich der Fensterbreite an (mehr Spalten, flacher). Die Übersicht passt
+  so auch bei 1280×720 ohne abgeschnittene Teile ins Fenster.
+- Statistik, Bereich APRS: neue Ansicht „Nachrichten & Baken“. Sie zeigt gesendete und empfangene Nachrichten,
+  Bestätigungen, Ablehnungen, unbeantwortete und neu gesendete Nachrichten je Stunde, die Bestätigungsquote,
+  die noch offenen Nachrichten und die gesendeten Baken.
+- Neues Fenster „Routen-Audit“ (erster Teil): Es zeigt alle bekannten AX.25-Wege zu Stationen, gehört und
+  aus der Verbindungshistorie, mit Port, zuletzt gehört, Zahl der Connects und wie viele davon gelungen sind
+  (mindestens 30 s mit Daten). Ein Klick auf einen Weg zeigt ihn als Kette (Ich ─ Digi ─ … ─ Station) mit
+  seinen Connects. Filter nach Port und Rufzeichen; Export als CSV, Rufzeichen dabei nur auf Wunsch, sonst
+  als „Station 1, 2 …“. Das Fenster zeigt nur und ändert nichts. APRS-, NET/ROM- und BBS-Wege sowie
+  Verbesserungsvorschläge folgen.
+- Statistikfenster, Bereich „Ereignisse“: Jetzt melden sich auch BBS-Forward (Abbrüche, keine Verbindung,
+  Fehler, abgelehnte Mails je Partner), Dateiübertragung (Abbrüche und Fehler), externe Programme (Abstürze,
+  Startfehler, Neustarts), die Automatik (Sendebremse, fehlgeschlagene Aktionen) und APRS (I-Gate-Sendegrenze,
+  Digi-Schleifen, unlesbare Pakete, nur als Anzahl). Diese Bereiche zählen je Stunde, die Liste zeigt eine
+  Zeile je Stunde. Neu: Filter nach Art, Export der gefilterten Liste als CSV, und ein Doppelklick (oder
+  Rechtsklick › Bereich öffnen) springt ins passende Fenster, z. B. bei einer Sperre ins Security Center.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,

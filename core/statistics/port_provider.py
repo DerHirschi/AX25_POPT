@@ -12,7 +12,7 @@ from datetime import datetime
 from cfg.constant import SQL_TIME_FORMAT
 from cfg.popt_config import POPT_CFG
 from core.statistics.periods import bucket_of, bucket_seconds, bucket_starts
-from core.statistics.provider import StatProvider
+from core.statistics.provider import StatProvider, log_source_error
 from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Snapshot,
                                    Table, TableDef, ViewDef)
 
@@ -312,6 +312,7 @@ class PortStatProvider(StatProvider):
         try:
             entries = mh.get_conn_hist_range(datetime.fromtimestamp(start), datetime.fromtimestamp(end))
         except Exception:
+            log_source_error(self.id, 'connect history')
             return None
         if entries is None:
             return None
@@ -324,6 +325,7 @@ class PortStatProvider(StatProvider):
         try:
             return mh.heard_calls_by_port(datetime.fromtimestamp(start))
         except Exception:
+            log_source_error(self.id, 'MH heard calls')
             return None
 
     def kpis(self, start, end):
@@ -356,6 +358,7 @@ class PortStatProvider(StatProvider):
             try:
                 heard = len(mh.heard_calls_since(datetime.fromtimestamp(start)))
             except Exception:
+                log_source_error(self.id, 'MH heard calls')
                 heard = None
             if heard is not None:
                 out.append(Kpi('stations_heard', 'stat_k_stations_heard', float(heard), 'count',
