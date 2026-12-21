@@ -59,7 +59,7 @@ SECTIONS = OrderedDict([
     ('pipes',    ('pipe_cfgs',)),
     ('mcast',    ('mcast_cfg',)),
     ('bbs',      ('bbs_main',)),
-    ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi')),
+    ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi', 'aprs_srv')),
     ('routing',  ('routing',)),
     ('security', ('security',)),
     ('web',      ('web',)),         # allow_plain is never imported (local GUI only, N51)

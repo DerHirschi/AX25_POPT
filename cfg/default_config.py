@@ -385,6 +385,22 @@ def getNew_APRS_DIGI_cfg():
     )
 
 
+def getNew_APRS_srv_cfg():
+    """ built-in APRS server (PRIO 74, ax25aprs/aprs_server.py). Local only section (cfg/schema LOCAL_ONLY_SECTIONS):
+    it opens a listener. Off, loopback only; outside loopback only with server password (hash in 'secret'),
+    public networks only after the local confirmation ('public'). """
+    return {
+        'on':          False,
+        'bind':        '127.0.0.1',
+        'port':        14580,
+        'allow':       [],          # CIDR list; empty = every address the bind and 'public' allow
+        'public':      False,
+        'max_clients': 4,
+        'feed_is':     False,       # S7: also pass on what the own APRS-IS connection receives
+        'secret':      '',          # pbkdf2 hash of the server password, never the password itself
+    }
+
+
 def getNew_APRS_ais_cfg():
     return {
         'ais_call': '',

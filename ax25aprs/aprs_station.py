@@ -89,6 +89,9 @@ class APRSmain(object):
         self._ais_active = ais_cfg.get('ais_active', False)
         # No login here: it runs in the thread ais_rx_task, building must not wait for the network
         # (DEV-Core P2: APRS is built before the ports).
+        """ Built-in APRS server (PRIO 74): off by default, started only by its own setting """
+        self._srv = None
+        self.srv_apply()
         logger.info("APRS-IS: Init complete")
 
     def del_ais_rx_buff(self):
@@ -319,6 +322,76 @@ class APRSmain(object):
                     self._ais.close()
                 logger.info("APRS-IS: consumer stopped")
 
+    ################################
+    # Built-in APRS server (PRIO 74 stage 1): read only for the programs, no way out
+    def srv_apply(self):
+        """ (re)start or stop the server after its setting; -> (running, reason). Never touches beacons,
+        digi or IGate (no reinit). """
+        self.srv_stop()
+        cfg = POPT_CFG.get_CFG_aprs_srv()
+        if not cfg.get('on'):
+            self._srv_problem = 'off'
+            return False, 'off'
+        from ax25aprs.aprs_server import APRSServer
+        from cfg.constant import VER
+        srv = APRSServer(cfg, self._srv_name(), on_client_packet=self._srv_client_packet,
+                         own_pos=self._own_position, version=VER)
+        ok, reason = srv.start()
+        self._srv = srv if ok else None
+        self._srv_problem = reason
+        return ok, reason
+
+    def srv_stop(self):
+        srv, self._srv = getattr(self, '_srv', None), None
+        if srv is not None:
+            srv.stop()
+
+    def srv_status(self) -> dict:
+        srv = getattr(self, '_srv', None)
+        if srv is None:
+            return {'running': False, 'problem': getattr(self, '_srv_problem', '')}
+        return srv.status()
+
+    def _srv_name(self) -> str:
+        call = str(POPT_CFG.get_CFG_aprs_ais().get('ais_call', '') or '').upper()
+        if not call:
+            calls = list(POPT_CFG.get_stat_CFG_keys())
+            call = str(calls[0]).upper() if calls else 'POPT'
+        return call[:9]
+
+    def _own_position(self):
+        from fnc.loc_fnc import locator_to_coordinates
+        if not self.ais_loc:
+            return None
+        lat, lon = locator_to_coordinates(self.ais_loc)
+        return None if not lat and not lon else (lat, lon)
+
+    def _srv_feed(self, aprs_pack: dict, source: str):
+        """ copy of a heard ('rf' / 'is') or own sent packet to the programs; RF gets the IGate q-construct """
+        srv = self._srv
+        if srv is None:
+            return
+        raw = str(aprs_pack.get('raw', '') or '')
+        head, sep, info = raw.partition(':')
+        if not sep or '>' not in head:
+            return
+        if source == 'rf' and ',q' not in head:
+            raw = f"{head},qAR,{srv.name}:{info}"
+        elif source == 'own':
+            raw = f"{head},qAC,{srv.name}:{info}"
+        srv.feed(raw, dict(aprs_pack), source)
+
+    def _srv_client_packet(self, pack: dict, store: bool):
+        """ packet of a local/LAN program (server thread). MUSS-2: display and message store only - never an
+        ack, an answer, a digi/IGate decision or any other transmission. """
+        pack['port_id'] = 'SRV'
+        pack['rx_time'] = datetime.now()
+        ais_mon_gui = self._get_ais_mon_gui()
+        if hasattr(ais_mon_gui, 'pack_to_mon'):
+            ais_mon_gui.pack_to_mon(dict(pack))
+        if store:
+            self.aprs_sms.srv_msg_rx(pack)
+
     def _ais_event(self, kind: str):
         """ PRIO 71 A4: one entry of the APRS-IS connection history (memory only, bounded) """
         with self._ais_events_lock:
@@ -354,6 +427,7 @@ class APRSmain(object):
         logger.info("APRS-IS: close")
         self._ais_stopped = True
         self._close_connection()
+        self.srv_stop()
 
     def _close_connection(self):
         """ Close the current connection (watchdog: a new login follows) """
@@ -382,6 +456,7 @@ class APRSmain(object):
         self._rx_count.add()
         packet['port_id'] = APRS_INET_PORT_ID
         packet['rx_time'] = datetime.now()
+        self._srv_feed(packet, 'is')
 
         # === I-Gate IS → RF ===
         new_packet =  self._i_gate.should_gate_to_rf(packet)
@@ -413,6 +488,7 @@ class APRSmain(object):
 
         aprs_pack['port_id'] = str(port_id)
         aprs_pack['rx_time'] = datetime.now()
+        self._srv_feed(aprs_pack, 'rf')
 
         if aprs_pack.get('popt_fallback', False):
             # only known to the PoPT fallback parser: receive/display only (no IGate, no digi)
@@ -520,6 +596,11 @@ class APRSmain(object):
         if sent:
             self._tx_count.add()
             logger.debug(f"APRS →RF: {from_call} ({add_str}) auf Port {port_id}")
+            if not digi:
+                via = ','.join(p for p in path if p.upper() not in ('TCPIP', 'TCPXX'))
+                head = f"{from_call}>{APRS_SW_ID}{',' + via if via else ''}"
+                self._srv_feed({'raw': f"{head}:{pack.get('raw_message_text', '')}", 'from': from_call,
+                                'to': APRS_SW_ID, 'path': list(path)}, 'own')
         else:
             logger.debug(f"APRS →RF: Port {port_id} hat das Frame von {from_call} nicht angenommen")
         return bool(sent)

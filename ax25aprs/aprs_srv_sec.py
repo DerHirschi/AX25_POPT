@@ -1,0 +1,192 @@
+"""
+    PoPT - built-in APRS server <-> PoPT security system (PRIO 74, SKIZZE_APRS_SERVER.md §3, §10-12;
+    reviews SECURITY>APRS-1..4). Tk-free; called from the server thread only; never blocks, never raises.
+
+    - admit(ip): sec.accept('aprs_srv', ip) right after accept(), before the first byte is sent.
+    - check_first(ip, data): sec.check_data on the first received bytes (scanner detection).
+    - login_wait(ip, call): max(login_wait per call, login_wait_ip); wait > 0 -> close without check.
+    - login_ok / login_fail(ip, call, reason): reasons 'no_secret' | 'bad_secret' | 'bad_call'.
+    - public_notice(open): sec.notice('aprs', 'srv_public', severity='warn', key=...) while the server is open
+      to public networks; done when it closes again.
+    A raising security system means refuse (B-0318): accept/check -> False, a raising wait check switches the
+    own FailLock on (5 failed logins in 10 min -> 10 min) for LOCAL_BRAKE_SEC. Without a security system the
+    own FailLock does the braking.
+"""
+import ipaddress
+import logging
+import time
+
+from ax25.ax25_ports.telnet.security_hook import FailLock
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+
+SERVICE = 'aprs_srv'
+NOTICE_KEY = 'aprs|srv_public'
+LOCAL_BRAKE_SEC = 600.0
+FAIL_COUNT, FAIL_WINDOW, FAIL_LOCK = 5, 600.0, 600.0
+_FAILED = object()
+
+
+def norm_ip(ip) -> str:
+    """ '::ffff:198.51.100.7' -> '198.51.100.7'; other text unchanged (as core.security hot_ip) """
+    text = str(ip or '')
+    try:
+        addr = ipaddress.ip_address(text.split('%', 1)[0])
+    except ValueError:
+        return text
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return str(addr.ipv4_mapped)
+    return str(addr)
+
+
+def address_class(ip) -> str:
+    """ 'loopback' | 'private' | 'public' of a client address (SECURITY>APRS-3 SOLL-2): private are only
+    RFC 1918, fc00::/7 and link-local; CGNAT 100.64.0.0/10 and everything unreadable counts as public """
+    try:
+        addr = ipaddress.ip_address(norm_ip(ip).split('%', 1)[0])
+    except ValueError:
+        return 'public'
+    if addr.is_loopback:
+        return 'loopback'
+    if addr.is_link_local:
+        return 'private'
+    if isinstance(addr, ipaddress.IPv4Address):
+        if any(addr in net for net in _V4_PRIVATE):
+            return 'private'
+        return 'public'
+    if addr in _V6_ULA:
+        return 'private'
+    return 'public'
+
+
+def network_is_private(net) -> bool:
+    """ an allow entry counts as private only inside RFC 1918, fc00::/7, link-local or loopback (Python's
+    is_private would also take documentation and other reserved ranges) """
+    if net.version == 4:
+        return any(net.subnet_of(p) for p in _V4_PRIVATE + _V4_LOCAL)
+    return any(net.subnet_of(p) for p in _V6_LOCAL)
+
+
+_V4_PRIVATE = tuple(ipaddress.ip_network(n) for n in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+_V6_ULA = ipaddress.ip_network('fc00::/7')
+_V4_LOCAL = tuple(ipaddress.ip_network(n) for n in ('127.0.0.0/8', '169.254.0.0/16'))
+_V6_LOCAL = tuple(ipaddress.ip_network(n) for n in ('fc00::/7', 'fe80::/10', '::1/128'))
+
+
+def _load_security():
+    try:
+        from core.security import get_security
+        return get_security
+    except ImportError:
+        return None
+
+
+class APRSServerSecurity:
+    def __init__(self, clock=time.time, get_security=None):
+        self._get_security = get_security if get_security is not None else _load_security()
+        self._clock = clock
+        self.faillock = FailLock(FAIL_COUNT, FAIL_WINDOW, FAIL_LOCK, clock)
+        self._local_brake_until = 0.0
+        self._notice_id = 0
+
+    def _sec(self):
+        if self._get_security is None:
+            return None
+        try:
+            sec = self._get_security()
+        except Exception as ex:     # noqa: BLE001 - documented state "no security system": own FailLock
+            log_throttled(logger, logging.ERROR, ('aprs_srv_sec_get', type(ex).__name__),
+                          f'APRS server: security system not available, own lock in use: {ex}')
+            return None
+        return sec if getattr(sec, 'active', True) else None
+
+    def _call(self, name, *args, fail=None, **kwargs):
+        sec = self._sec()
+        if sec is None or not hasattr(sec, name):
+            return None
+        try:
+            return getattr(sec, name)(*args, **kwargs)
+        except Exception as ex:     # noqa: BLE001 - the caller decides fail closed via `fail`
+            log_throttled(logger, logging.WARNING, ('aprs_srv_sec', name, type(ex).__name__),
+                          f'APRS server security: {name}: {ex}')
+            return fail
+
+    @property
+    def external(self) -> bool:
+        return self._sec() is not None
+
+    # ------------------------------------------------------------------ service
+    def register(self, local: tuple):
+        self._call('register_service', SERVICE, proto='tcp', local=tuple(local))
+
+    def unregister(self):
+        self._call('unregister_service', SERVICE)
+
+    # ------------------------------------------------------------------ checks
+    def admit(self, ip) -> bool:
+        """ right after accept(), before any byte: False = close at once """
+        ip = norm_ip(ip)
+        if self.faillock.is_locked(ip):
+            return False
+        return self._call('accept', SERVICE, ip, fail=False) is not False
+
+    def check_first(self, ip, data: bytes) -> bool:
+        """ first received bytes: False = foreign protocol (scanner), close """
+        return self._call('check_data', SERVICE, norm_ip(ip), bytes(data[:256]), expect='text',
+                          fail=False) is not False
+
+    def allow_tx(self, ip) -> bool:
+        return self._call('allow_tx', SERVICE, norm_ip(ip), fail=False) is not False
+
+    def login_wait(self, ip, call: str) -> float:
+        """ seconds this login attempt has to wait; > 0: close without checking the password """
+        ip = norm_ip(ip)
+        if self._clock() < self._local_brake_until and self.faillock.is_locked(ip):
+            return FAIL_LOCK
+        sec = self._sec()
+        if sec is None:
+            return FAIL_LOCK if self.faillock.is_locked(ip) else 0.0
+        base = str(call or '').upper().split('-')[0]
+        waits = [self._call('login_wait', SERVICE, base, fail=_FAILED),
+                 self._call('login_wait_ip', SERVICE, ip, fail=_FAILED)]
+        if any(w is _FAILED for w in waits):
+            self._local_brake_until = self._clock() + LOCAL_BRAKE_SEC
+            return FAIL_LOCK if self.faillock.is_locked(ip) else 0.0
+        try:
+            return max(0.0, *(float(w or 0.0) for w in waits))
+        except (TypeError, ValueError):
+            self._local_brake_until = self._clock() + LOCAL_BRAKE_SEC
+            return 0.0
+
+    def login_ok(self, ip, call: str):
+        ip = norm_ip(ip)
+        self.faillock.ok(ip)
+        self._call('report', SERVICE, ip, 'login_ok', call=str(call or '')[:12])
+
+    def login_fail(self, ip, call: str, reason: str):
+        """ every login without a valid server password from outside loopback (SECURITY>APRS-3 SOLL-1) """
+        ip = norm_ip(ip)
+        local = self._sec() is None or self._clock() < self._local_brake_until
+        self.faillock.fail(ip, lock=local)
+        self._call('report', SERVICE, ip, 'login_fail', call=str(call or '')[:12], reason=str(reason)[:16])
+
+    # ------------------------------------------------------------------ notice
+    def public_notice(self, is_open: bool):
+        """ SECURITY>APRS-2 MUSS-P5 / APRS-3 NIT-1: one notice while open to public networks, done when closed """
+        if is_open:
+            nid = self._call('notice', 'aprs', 'srv_public', severity='warn', key=NOTICE_KEY,
+                             text_key='sec_ntc_aprs_srv_public',
+                             text='APRS server is reachable from public networks (read only, server password)')
+            self._notice_id = int(nid or 0)
+            return
+        if not self._notice_id:
+            return
+        sec = self._sec()
+        admin = getattr(sec, 'admin', None) if sec is not None else None
+        if admin is not None and hasattr(admin, 'notice_state'):
+            try:
+                admin.notice_state([self._notice_id], 'done', who='aprs_srv')
+            except Exception as ex:     # noqa: BLE001 - only the notice state, the server is closed anyway
+                log_throttled(logger, logging.WARNING, ('aprs_srv_notice', type(ex).__name__),
+                              f'APRS server security: notice: {ex}')
+        self._notice_id = 0

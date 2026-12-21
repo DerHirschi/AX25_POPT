@@ -1674,6 +1674,19 @@ Fixes:
   Verbindung verloren, Anmeldung fehlgeschlagen, Server nicht erreichbar sowie „ohne Daten, neu
   verbinden“ (Watchdog). PoPT hält die letzten 200 davon im Speicher. Gespeichert werden nur Zeitpunkt
   und Art, keine Serveradresse.
+- APRS-Server (neu, APRS-Einstellungen › Reiter „Server“, ab Werk aus): Eigene APRS-Programme (Xastir,
+  YAAC, APRSIS32 …) verbinden sich mit PoPT wie mit einem APRS-IS-Server und bekommen, was PoPT über Funk
+  hört (auf Wunsch auch den eigenen APRS-IS-Empfang). Filter wie beim APRS-IS (r, m, p, b, o, t, s, d, u, g,
+  „-“ schließt aus). Die Programme lesen nur: Nichts, was sie schicken, geht über Funk oder ins APRS-IS,
+  und PoPT antwortet nie darauf (keine Bestätigung). Programme auf diesem Rechner oder im eigenen Netz
+  sehen ihre Pakete gegenseitig; Nachrichten an die eigene Station landen mit Server-Passwort in der
+  Nachrichtenablage.
+  - Ab Werk nur 127.0.0.1:14580. Jede andere Adresse braucht ein Server-Passwort (mind. 12 Zeichen,
+    gespeichert wird nur ein Hash); ohne Passwort startet der Server dort nicht.
+  - Aus öffentlichen Netzen erreichbar erst nach zweifacher Rückfrage. Dort dürfen Programme nur lesen
+    und den Filter ändern. Solange der Server offen ist, zeigt das Sicherheitssystem einen Hinweis.
+  - Grenzen: höchstens 16 Programme (Vorgabe 4), 2 je Adresse; Anmeldung binnen 10 s (öffentlich) bzw.
+    15 s; Fehlversuche werden gebremst und dem Sicherheitssystem gemeldet.
 - APRS-Nachrichten: Der Spooler-Bereich rechts wird nicht mehr aus dem Fenster geschoben; die Knöpfe
   „Reset“ und „Löschen“ bleiben sichtbar. Wird es eng, wird zuerst die Nachrichtenliste schmaler.
 - APRS-Monitor: Die Zähler des Monitors (Pakete Funk/APRS-IS, Typen, Duplikate, Stationen, Digis,
