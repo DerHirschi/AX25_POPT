@@ -103,6 +103,14 @@ class SchemaTest(unittest.TestCase):
         self.assertEqual(tuple(c[0] for c in S.find('planner_cfg.catchup')['choices']), CATCHUP_CHOICES)
         self.assertFalse(S.validate('planner_cfg.history_max', 10)[0])
 
+    def test_not_yet_marked(self):
+        from cfg.schema.planner import NOT_YET
+        self.assertLessEqual(NOT_YET, set(DEFAULTS))
+        for key in DEFAULTS:
+            help_ = S.find('planner_cfg.' + key)['help']
+            self.assertEqual(help_[0].endswith('Noch ohne Wirkung (kommt später).'), key in NOT_YET, key)
+            self.assertEqual(help_[1].endswith('No effect yet (comes later).'), key in NOT_YET, key)
+
     def test_local_fields(self):
         self.assertNotIn('planner_cfg', LOCAL_ONLY_SECTIONS)
         self.assertEqual(LOCAL_FIELDS['planner_cfg'], frozenset(LOCAL_KEYS))

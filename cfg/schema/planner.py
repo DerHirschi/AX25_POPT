@@ -20,12 +20,25 @@ _CATCHUP_NAMES = {
 _K = 'planner_cfg.'
 
 
+# switches the planner does not use yet (SCHEDULER>CONFIG-2/-3): S7, S1b, CMD (F9); max_search_years is not
+# passed on yet. Remove a key here when its stage is merged.
+NOT_YET = frozenset(('gate_advances', 'interval_grid', 'catchup', 'catchup_max_min', 'burst_spread_s',
+                     'history_file', 'history_file_max_kb', 'cmd_enabled', 'max_search_years'))
+_NOT_YET_TEXT = (' Noch ohne Wirkung (kommt später).', ' No effect yet (comes later).')
+
+
+def _help(key, help_):
+    if key not in NOT_YET:
+        return help_
+    return help_[0] + _NOT_YET_TEXT[0], help_[1] + _NOT_YET_TEXT[1]
+
+
 def _bool(key, group, label, help_):
-    return P(_K + key, group, label, help_, 'bool', owner=_OWNER)
+    return P(_K + key, group, label, _help(key, help_), 'bool', owner=_OWNER)
 
 
 def _num(key, group, label, help_, unit=''):
-    return P(_K + key, group, label, help_, 'int', range=LIMITS[key], unit=unit, owner=_OWNER)
+    return P(_K + key, group, label, _help(key, help_), 'int', range=LIMITS[key], unit=unit, owner=_OWNER)
 
 
 ENTRIES = [
@@ -47,9 +60,9 @@ ENTRIES = [
           ('Intervalle laufen auf einem festen Raster statt ab dem letzten Lauf.',
            'Intervals run on a fixed grid instead of from the last run.')),
     P(_K + 'catchup', 'planner', ('Verpasste Läufe', 'Missed runs'),
-      ('Nicht nachholen: verpasste Läufe entfallen. Einmal nachholen: einer wird nachgeholt, wenn er nicht zu '
+      _help('catchup', ('Nicht nachholen: verpasste Läufe entfallen. Einmal nachholen: einer wird nachgeholt, wenn er nicht zu '
        'alt ist.',
-       'Do not catch up: missed runs are dropped. Catch up once: one is caught up when it is not too old.'),
+       'Do not catch up: missed runs are dropped. Catch up once: one is caught up when it is not too old.')),
       'choice', choices=tuple((mode, _CATCHUP_NAMES[mode]) for mode in CATCHUP_CHOICES), owner=_OWNER),
     _num('catchup_max_min', 'planner', ('Nachholen bis', 'Catch up within'),
          ('So spät darf ein verpasster Lauf noch nachgeholt werden.', 'A missed run is caught up only this late.'),
