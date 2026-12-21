@@ -109,6 +109,18 @@ class TestPortClosedICMP(_Base):
         self.assertTrue(any('ended' in line for line in infos))
         self.assertFalse(any('host-' in line or PEER[0] in line for line in infos))   # INFO without address
 
+    def test_end_line_only_after_a_logged_start(self):
+        """ CLEANUP>R39: forged ICMP + the next real frame, again and again: one start and one end line per hour,
+        not one INFO line per cycle """
+        for _ in range(10):
+            self.w.tx(PEER)
+            for _ in range(aw.UNREACH_COUNT):
+                self.w.unreachable_icmp(PEER)
+            self.w.rx(CALL, PEER)
+            self.at(30)
+        self.assertEqual(len(self.warnings()), 1)
+        self.assertEqual(len([x for x in self.log.lines(logging.INFO) if 'ended' in x]), 1)
+
     def test_spread_icmp_is_no_finding(self):
         for _ in range(5):
             self.w.tx(PEER)

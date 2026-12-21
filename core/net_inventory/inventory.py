@@ -9,10 +9,12 @@ PRIO 63 part B (owner DEV-UserDB), planung/NETZ_LAGEBILD/SKIZZE.md section 5. Tk
 B1: the store is any object with the store interface (memory_store.MemoryStore in tests). B2 connects the
 DB methods of DEV-DB and starts the worker from the core.
 """
+import logging
 import threading
 import time
 from collections import Counter
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.net_inventory import catalog as cat
 from core.net_inventory.buffer import InventoryBuffer
@@ -230,8 +232,9 @@ class NetInventory:
         while not self._stop.wait(max(5, int(self.cfg['pull_s']))):
             try:
                 self.tick()
-            except Exception as ex:
-                logger.error(f"NetInventory: tick failed: {ex!r}", exc_info=True)
+            except Exception as ex:     # every pull_s: a lasting error must not flood the log (CLEANUP R39)
+                log_throttled(logger, logging.ERROR, ('net_inventory_tick', type(ex).__name__),
+                              f"NetInventory: tick failed: {ex!r}", exc_info=True)
 
     # ---- diagnosis
     def summary(self) -> dict:

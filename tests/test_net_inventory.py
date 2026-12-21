@@ -160,6 +160,18 @@ class BufferTest(unittest.TestCase):
         self.assertEqual((ent.first, ent.last, ent.fields['alias'], ent.new_windows), (NOW - 700, NOW, 'NEW', 2))
 
 
+class WorkerLogTest(unittest.TestCase):
+    def test_lasting_tick_error_logged_once(self):
+        """ CLEANUP>R39: a tick failing in every round of the worker logs once, not a traceback per pull_s """
+        inv, _ = make()
+        inv._ports_fn = None
+        inv._stop = mock.Mock(wait=mock.Mock(side_effect=[False] * 6 + [True]))
+        with mock.patch.object(inv, 'tick', side_effect=RuntimeError('lasting r39')), \
+                self.assertLogs('PoPT', 'ERROR') as logs:
+            inv._run()
+        self.assertEqual(len([o for o in logs.output if 'lasting r39' in o]), 1)
+
+
 class InventoryTest(unittest.TestCase):
     def test_netrom_tick_writes_everything(self):
         inv, eng = make()

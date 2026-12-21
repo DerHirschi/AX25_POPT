@@ -43,7 +43,7 @@ from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
 from bbs import bbs_net_data as net_data
 from bbs.bbs_net_data import NetDayStore
-from bbs.bbs_status import BBSStatus, ACTIVE_STATES, ST_ERROR, ST_BLOCKED, ST_OFF
+from bbs.bbs_status import BBSStatus, ACTIVE_STATES, PENDING_FLAGS, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
 from bbs import bbs_cfg_check
 from cfg.cfg_fnc import init_bbs_dir
@@ -1994,7 +1994,7 @@ class BBS:
             self._db.bbs_ack_outMsg_by_BID(bid, bid_flag)
         self._prune_done_fwd_q(to_ack_flags)
 
-    FWD_Q_PENDING = ('F', 'S=', '$', 'SW')     # still to send (SW: the partner said later)
+    FWD_Q_PENDING = PENDING_FLAGS             # still to send (SW: the partner said later); one list with the status
 
     def _prune_done_fwd_q(self, done_flags):
         """ Long run (R38): a sent or refused mail left its entry - with the whole mail - in the queue until

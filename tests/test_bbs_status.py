@@ -263,5 +263,13 @@ class TestView(unittest.TestCase):
         bbs.fwd_now.assert_called_once_with(A)
 
 
+class TestPendingFlagsOneList(unittest.TestCase):
+    def test_queue_prune_and_status_count_the_same_flags(self):
+        """ CLEANUP>R39: the status overview and _prune_done_fwd_q used two copies of the pending flags """
+        from bbs import bbs_main, bbs_status
+        self.assertIs(bbs_main.BBS.FWD_Q_PENDING, bbs_status.PENDING_FLAGS)
+
+
 if __name__ == '__main__':
     unittest.main()
+
