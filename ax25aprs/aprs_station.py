@@ -348,7 +348,7 @@ class APRSmain(object):
             if sock is not None:
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
-                except OSError:
+                except OSError:     # socket already closed or never connected: nothing left to wake
                     pass
             ais.close()
 
