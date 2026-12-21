@@ -63,6 +63,7 @@ class RefDB:
 
     def bbs_web_in_count(self, typ, to_call=None, subject_like=None, exclude_flags=(), new_only=False):
         where, args = self._where(typ, to_call, subject_like, exclude_flags, new_only=new_only)
+        self.queries.append(('count', typ, to_call, exclude_flags))
         return self.con.execute(f'SELECT COUNT(*) FROM pms_in_msg WHERE {where}', args).fetchone()[0]
 
     def bbs_web_in_get(self, msg_id, typ, to_call=None, exclude_flags=()):
@@ -145,9 +146,11 @@ class TestFacade(unittest.TestCase):
     def test_keyset_pages(self):
         for n in range(130):
             self.db.add_in('B', 'ALLE', subject=f'n{n}'.encode())
-        seen, before = [], None
+        seen, before, totals = [], None, []
+        self.db.queries.clear()
         while True:
             page = self.f.list('MD1ABC', 'B', before_id=before, limit=500)
+            totals.append(page['total'])
             self.assertLessEqual(len(page['items']), MAX_LIMIT)
             seen += [i['mid'] for i in page['items']]
             before = page['next']
@@ -155,7 +158,10 @@ class TestFacade(unittest.TestCase):
                 break
         self.assertEqual(len(seen), 132)
         self.assertEqual(seen, sorted(seen, reverse=True))
-        self.assertEqual(page['total'], 132)
+        # R28 (finding DEV-Web): the total is counted once, on the first page - not again per page
+        self.assertEqual(totals[0], 132)
+        self.assertEqual(totals[1:], [None] * (len(totals) - 1))
+        self.assertEqual(sum(1 for q in self.db.queries if q[0] == 'count'), 1)
 
     def test_outbox_own_only(self):
         own = self.db.add_out('MD1ABC', 'MD2XYZ')

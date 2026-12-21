@@ -6,7 +6,7 @@ JSON API of BBS-Web (DEV-Web W1). Role bbs_user only; a BBS account never gets s
     POST /api/login     {"call": "MD1ABC", "password": "…"}  -> {"user", "state"} | 401 | 503
     POST /api/logout
     GET  /api/me        -> {"user", "state"}
-    GET  /api/mail      ?box=P|B&before=<mid>&rubric=<to>&q=<subject part>  -> {items, next, total}
+    GET  /api/mail      ?box=P|B&before=<mid>&rubric=<to>&q=<subject part>  -> {items, next, total} (total only on the first page, else null)
     GET  /api/read      ?box=P|B&mid=<mid>                                   -> one mail | 404
     GET  /api/outbox    ?before=<mid>                                        -> {items, next}
     GET  /api/rubrics   -> {rubrics: [{rubric, count}]}
