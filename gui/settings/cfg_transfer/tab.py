@@ -303,8 +303,10 @@ class ConfigTransferTab(ttk.Frame):
         self._import_btn.configure(state='normal' if ok else 'disabled')
 
     def _show_details(self, row: dict):
-        kept = row.get('kept_local')
+        kept, weaker = row.get('kept_local'), row.get('weaker')
         kept_line = [self._get('cfg_import_kept_local').format(model.kept_local_text(kept))] if kept else []
+        if weaker:
+            kept_line.append(self._get('cfg_import_weaker').format(model.kept_local_text(weaker)))
         if not row['changes']:
             self._set_details([self._get(row['label_key']) + ': ' + self._get('cfg_no_changes')] + kept_line)
             return
@@ -345,6 +347,9 @@ class ConfigTransferTab(ttk.Frame):
         if result.get('kept_local'):
             # files, devices, programs and network addresses stay local (pipe finding M10)
             text += '\n' + self._get('cfg_import_kept_local').format(model.kept_local_text(result['kept_local']))
+        if result.get('weaker'):
+            # security rule modes weaker than locally: taken, the user checks them (R27)
+            text += '\n' + self._get('cfg_import_weaker').format(model.kept_local_text(result['weaker']))
         self._sys_msg(text)
         messagebox.showinfo(self._get('cfg_import_title'), text, parent=self)
         # the other tabs still hold the old values: rebuild them (this tab included)
