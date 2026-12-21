@@ -958,7 +958,7 @@ class BBS:
         try:
             user_db = self.get_userDB()
         except Exception:
-            user_db = None
+            user_db = None      # no user DB: check_address answers 'bbs_err_no_user_db' for a PN
         return submit.check_address(str(typ or '').upper(), call, bbs_addr, str(cfg.get('user', '') or ''),
                                     user_db, cfg.get('local_dist', []) or [], cfg.get('local_theme', []) or [])
 
