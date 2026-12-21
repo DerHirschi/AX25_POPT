@@ -69,7 +69,7 @@ SECTIONS = OrderedDict([
     ('extproc',  ('ext_process',)),
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
-                  'shutdown_cfg', 'guestbook', 'net_inventory')),
+                  'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.
@@ -654,6 +654,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     'guestbook': (('on',),),
     # network inventory (PRIO 63 B2): collects and stores data of the net, a decision of the local sysop
     'net_inventory': (('enabled',),),
+    # DX mode (PRIO 53): starting by itself with a DX alarm is a decision of the local sysop (X1)
+    'dx_mode_cfg': (('auto_on_dx_alarm',),),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 
@@ -1121,6 +1123,8 @@ def _write_section(cfg, name, new):
             cfg.set_guestbook_cfg(value)        # normalized (cfg/guestbook_cfg.py)
         elif key == 'net_inventory':
             cfg.set_net_inventory_cfg(value)    # normalized (cfg/net_inventory_cfg.py)
+        elif key == 'dx_mode_cfg':
+            cfg.set_dx_mode_cfg(value)          # normalized (cfg/dx_mode_cfg.py)
         elif key == 'ft_cfg':
             cfg.set_ft_cfg(value)               # normalized (cfg/ft_cfg.py)
         elif key == 'cli_alias':
