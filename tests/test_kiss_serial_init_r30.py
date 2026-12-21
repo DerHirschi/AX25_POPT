@@ -96,6 +96,7 @@ class TestInitDeviceLost(unittest.TestCase):
 
     def test_banner_read_lost(self):
         port = _port()
+        port._port_cfg = {'parm_dev_reconnect': False}    # U2c: with restart the first failure is DEBUG only
         with self.assertLogs(ax25Port_KISS.logger, 'ERROR'):
             with self.assertRaises(AX25DeviceFAIL):
                 self._init(port, 'banner')
@@ -103,6 +104,7 @@ class TestInitDeviceLost(unittest.TestCase):
 
     def test_timeout_switch_lost(self):
         port = _port()
+        port._port_cfg = {'parm_dev_reconnect': False}    # U2c: with restart the first failure is DEBUG only
         with self.assertLogs(ax25Port_KISS.logger, 'ERROR'):
             with self.assertRaises(AX25DeviceFAIL):
                 self._init(port, 'timeout')

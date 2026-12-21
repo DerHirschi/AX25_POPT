@@ -6,6 +6,7 @@
 <title>PoPT BBS</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
 <link rel="stylesheet" href="/app.css">
+<script src="/map.js" defer></script>
 <script src="/bbs.js" defer></script>
 </head>
 <body>
@@ -16,6 +17,7 @@
     <button type="button" data-box="B" id="tab-B">Bulletins</button>
     <button type="button" data-box="O" id="tab-O">Gesendet</button>
     <button type="button" data-box="C" id="tab-C" hidden>Converse</button>
+    <button type="button" data-box="M" id="tab-M" hidden>Karte</button>
   </nav>
   <span class="grow"></span>
   <span id="who" class="mute"></span>
@@ -77,6 +79,24 @@
       <input id="conv-line" autocomplete="off" maxlength="250" aria-label="Zeile für den Converse">
       <button type="submit">Senden</button>
     </form>
+  </section>
+
+  <section id="map" class="map" hidden>
+    <div class="tools">
+      <button type="button" id="map-in" aria-label="Hineinzoomen">+</button>
+      <button type="button" id="map-out" aria-label="Herauszoomen">−</button>
+      <button type="button" id="map-home">Eigene Station</button>
+      <label><input type="checkbox" id="map-is" checked> APRS-IS zeigen</label>
+      <span id="map-zoom" class="mute"></span>
+      <span id="map-status" class="mute" role="status"></span>
+    </div>
+    <div id="map-area" class="map-area">
+      <canvas id="map-canvas"></canvas>
+      <div id="map-marks" class="map-marks"></div>
+      <div id="map-info" class="map-info card" hidden></div>
+    </div>
+    <p class="mute">Hintergrund: Maidenhead-Gitter (Felder, Quadrate, Unterquadrate). Keine Kartenkacheln, der Browser fragt
+      keinen fremden Server.</p>
   </section>
 
   <section id="app" class="cols" hidden>

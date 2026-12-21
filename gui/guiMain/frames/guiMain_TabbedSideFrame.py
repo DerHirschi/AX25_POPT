@@ -19,6 +19,7 @@ from gui.routing.common import Tooltip
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.status_view import RoutingStatusView
+from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
 from sound.popt_sound import SOUND
 
 
@@ -110,6 +111,12 @@ class SideTabbedFrame:
         self._routing_status = RoutingStatusView(tab_routing, on_select=self._open_routing, height=12)
         self._routing_status.pack(fill='both', expand=True)
         self._routing_tab_index = self._tabControl.index(tab_routing)
+        # PRIO 58b (DEV-BBS K1c): compact BBS status right after the routing status; memory snapshot, no DB
+        tab_bbs = ttk.Frame(self._tabControl)
+        self._tabControl.add(tab_bbs, text=self._getTabStr('bbs_side_tab'))
+        self._bbs_status = BBSStatusView(tab_bbs, on_select=self._open_bbs, on_action=self._bbs_action, height=12)
+        self._bbs_status.pack(fill='both', expand=True)
+        self._bbs_tab_index = self._tabControl.index(tab_bbs)
         # SY7: system schema, compact (boxes and states); a click opens the full window. Last tab as well.
         self._schema = SystemSchemaFrame(self._tabControl, self._root_class, compact=True, theme='theme')
         self._tabControl.add(self._schema, text=self._getTabStr('sy_side_tab'))
@@ -895,6 +902,8 @@ class SideTabbedFrame:
                 return self._prp_control.tasker()
             if ind == self._routing_tab_index:
                 return self._update_routing_status()
+            if ind == self._bbs_tab_index:
+                return self._update_bbs_status()
             if ind == self._schema_tab_index:
                 return self._schema.tasker()
             if ind in self._tasker_dict.keys():
@@ -914,6 +923,25 @@ class SideTabbedFrame:
             return False
         self._routing_status.update_snapshot(snap)
         return False
+
+    def _get_bbs(self):
+        get_bbs = getattr(self._root_class.get_PH_mainGUI(), 'get_bbs', None)
+        return get_bbs() if callable(get_bbs) else None
+
+    def _update_bbs_status(self):
+        """BBS tab: BBS.get_status_snapshot() reads memory only (cached 1 s), no DB in the Tk thread."""
+        bbs = self._get_bbs()
+        self._bbs_status.update_snapshot(bbs.get_status_snapshot() if bbs is not None else None)
+        return False
+
+    def _bbs_action(self, action: str, call: str):
+        """Right-click on a partner: forward now / block / release (as the FWD queue window does)."""
+        if bbs_run_action(self._get_bbs(), action, call):
+            self._update_bbs_status()
+
+    def _open_bbs(self, area: str, key: str):
+        """Click on a line: partner and hold -> FWD queue window, new mail -> message center."""
+        self._toplevelMng.open_window('pms_msg_center' if area == 'new' else 'pms_fwq_q')
 
     def _open_routing(self, area: str, key: str):
         from gui.routing.status_model import AREA_TARGETS

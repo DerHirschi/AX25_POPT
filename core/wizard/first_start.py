@@ -173,6 +173,8 @@ def build_port_cfg(state: dict, port_id: int, new_cfg: dict, existing: bool = Fa
             calls.append(call)
         cfg['parm_StationCalls'] = calls
         return cfg
+    from cfg.default_config import port_type_defaults
+    cfg.update(port_type_defaults(typ))         # U2c B3: factory values of the type, only for a new port
     cfg['parm_kiss_multi_master'] = -1
     cfg['parm_axip_Multicast'] = False
     cfg['parm_StationCalls'] = [call]

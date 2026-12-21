@@ -7,8 +7,9 @@ Hosts (Local: alias:call(typ)). Ein Alias oder eine lokale Station wird
 wie ein Befehl eingegeben: BBS = die für BBS hinterlegte Zeile, bzw. C BBS
 für eine lokale Station. Die lokale Station wird im Host verbunden, nichts
 geht über Funk. Zurück mit B oder QUIT: '*** Reconnected to ...'.
-Höchstens 3 lokale Sprünge. Befehle haben immer Vorrang vor Aliassen
-(ganzes Wort, keine Abkürzung).
+Höchstens 3 lokale Sprünge. Ein voller Befehlsname geht immer vor. Ein
+Alias, genau als Wort eingegeben (Groß/klein egal), geht vor einer
+Befehlsabkürzung: mit Alias M führt M den Alias aus, MH bleibt MH.
 '*** Failure with ...': Station aus, ohne CLI, Schleife, mehr als 3
 Sprünge oder du bist schon lokal verbunden.
 In der BBS gibt es kein C: nur Aliase des Sysops führen hinaus.
@@ -22,6 +23,8 @@ inzwischen neue persönliche Mail eingegangen ist.
 ALIAS + <alias> <befehlszeile>   Alias für diesen CLI-Typ setzen
 ALIAS - <alias>                  Alias löschen
 '# <alias>: command X wins': der Name gehört schon zum Befehl X.
+'# Warning: M no longer abbreviates ...': der Alias ersetzt diese
+Abkürzung; die Befehle gehen weiter mit längerer Eingabe.
 Ein Alias 'C <eigene Station>' verbindet ohne CONNECT-Recht; in der BBS
 ist er der einzige Weg hinaus (ab Werk keiner).
 Lokale Stationen: * = für Benutzer verborgen, - = abgeschaltet.

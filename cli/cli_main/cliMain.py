@@ -897,9 +897,14 @@ class DefaultCLI(object):
             inp_cmd = str(self._cmd.decode(self._encoding[0], 'ignore'))
             inp_cmd = inp_cmd.replace(' ', '')
             cmds    = self.get_allowed_cmds()
-            treffer = self.resolve(inp_cmd, cmds)
-
             self._cmd = b''
+            # N99: a sysop alias typed as its exact word (any case) wins over a command abbreviation,
+            # never over a full command name (TNN 'M' for the mailbox)
+            if self._alias_word_wins(inp_cmd):
+                ret = self._try_alias(inp_cmd)
+                if ret is not None:
+                    return ret
+            treffer = self.resolve(inp_cmd, cmds)
 
             # == Keine Treffer
             if not treffer:
@@ -1109,6 +1114,13 @@ class DefaultCLI(object):
     # CLI types without C/C!: the only way to another own station is a sysop alias
     # 'C <station>' (user decision N18/7, KOORDINATION>CLI-25). Factory default: no way out.
     ALIAS_ONLY_LINK_TYPES = (CLI_TYP_BOX,)
+
+    def _alias_word_wins(self, word: str) -> bool:
+        """ The word is a command alias of the sysop for this CLI type and no full command name """
+        alias = cli_alias.norm_alias(word)
+        if not alias or alias in self._command_set or self._alias_running:
+            return False
+        return bool(cli_alias.expand(self._alias_cfg(), self.cli_name, alias))
 
     def _try_alias(self, word: str):
         """ No command matched the word: 1. command alias of the sysop for this CLI type,

@@ -308,3 +308,72 @@ class TestBeaconWizardWindow(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+class TestFileReportChecklist(unittest.TestCase):
+    """ W17 additions: file field with 'choose file', report button in the preview, checklist on the done
+    page that can be saved as text. """
+
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.root.withdraw()
+        from core.wizard.model import KIND_FILE, Field, Step, Wizard
+        steps = [Step('file', 'wz_cw_title', fields=[Field('path', KIND_FILE, 'wz_btn_browse', required=True)])]
+        wizard = Wizard('rc', 'wz_cw_title', steps, lambda s: [], lambda s, c: [ApplyResult(True, 'wz_res_cw_saved')],
+                        report=lambda s: 'REPORT-LINE', checklist=lambda s, r: [('Routing', ['Z. 3 PAR 5'])])
+        self.run = WizardRun(wizard)
+        from gui.wizard.tk_wizard import WizardWindow
+        self.win = WizardWindow(self.run, master=self.root, lang=0)
+        self.root.update_idletasks()
+
+    def tearDown(self):
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
+
+    def _texts(self, widget=None):
+        widget = widget or self.win.win
+        out = []
+        for child in widget.winfo_children():
+            if isinstance(child, (ttk.Label, ttk.Button, ttk.Checkbutton)):
+                out.append(str(child.cget('text')))
+            out += self._texts(child)
+        return out
+
+    def test_walk(self):
+        import tempfile
+        self.assertIn('Datei wählen …', self._texts())
+        with mock.patch('tkinter.filedialog.askopenfilename', return_value='/tmp/node.tnb'):
+            btn = [w for w in self._all(self.win.win) if isinstance(w, ttk.Button)
+                   and w.cget('text') == 'Datei wählen …'][0]
+            btn.invoke()
+        self.assertEqual(self.run.get('path'), '/tmp/node.tnb')
+        self.win._next()
+        self.assertTrue(self.run.is_preview())
+        self.assertIn('Bericht ansehen', self._texts())
+        top = self.win._show_text('Bericht ansehen', self.run.report())
+        text = [w for w in self._all(top) if isinstance(w, tk.Text)][0]
+        self.assertIn('REPORT-LINE', text.get('1.0', 'end'))
+        top.destroy()
+        self.win._finish()
+        texts = self._texts()
+        self.assertIn('Bitte noch von Hand erledigen:', texts)
+        self.assertIn('Z. 3 PAR 5', texts)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'todo.txt')
+            with mock.patch('tkinter.filedialog.asksaveasfilename', return_value=path):
+                self.win._save_checklist()
+            with open(path, encoding='utf-8') as fh:
+                self.assertEqual(fh.read(), 'Routing\n  [ ] Z. 3 PAR 5\n')
+
+    def _all(self, widget):
+        out = []
+        for child in widget.winfo_children():
+            out.append(child)
+            out += self._all(child)
+        return out

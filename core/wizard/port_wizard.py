@@ -239,6 +239,8 @@ def build_port_cfg(state: dict, port_id: int, new_cfg: dict) -> dict:
     cfg['parm_PortParm'] = parm
     cfg['parm_baud'] = baud
     cfg['parm_kiss_is_on'] = typ in KISSDEVICES
+    from cfg.default_config import port_type_defaults      # lazy like getNew_port_cfg (no import cycle)
+    cfg.update(port_type_defaults(typ))         # U2c B3: factory values of the type (new port)
     cfg['parm_kiss_multi_master'] = -1
     cfg['parm_axip_Multicast'] = False
     if typ == 'TELNET':

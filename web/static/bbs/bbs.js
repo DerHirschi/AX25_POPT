@@ -38,7 +38,7 @@
   function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
 
   // ------------------------------------------------------------------ session
-  const PANES = ['login', 'register', 'code', 'pwform', 'app', 'conv'];
+  const PANES = ['login', 'register', 'code', 'pwform', 'app', 'conv', 'map'];
   function only(id) { PANES.forEach(function (p) { $(p).hidden = p !== id; }); }
 
   function showLogin() {
@@ -47,6 +47,8 @@
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     convStop('');
     $('tab-C').hidden = true;
+    $('tab-M').hidden = true;
+    if (window.PoptMap) { window.PoptMap.hide(); }
   }
 
   function showApp(user, state) {
@@ -54,7 +56,10 @@
     $('who').textContent = user + (state === 'limited' ? ' (nur lesen, Freigabe steht aus)' : '');
     selectBox('P');
     refreshCount();
-    api('GET', '/api/me').then(function (m) { $('tab-C').hidden = !(m.status === 200 && m.data.converse === true); });
+    api('GET', '/api/me').then(function (m) {
+      $('tab-C').hidden = !(m.status === 200 && m.data.converse === true);
+      $('tab-M').hidden = !(m.status === 200 && m.data.aprs_map === true && window.PoptMap);
+    });
     if (!pollTimer) { pollTimer = setInterval(refreshCount, 60000); }   // no push before C2
   }
 
@@ -181,10 +186,12 @@
   }
 
   function selectBox(which) {
-    ['P', 'B', 'O', 'C'].forEach(function (b) {
+    ['P', 'B', 'O', 'C', 'M'].forEach(function (b) {
       if (b === which) { $('tab-' + b).setAttribute('aria-current', 'page'); } else { $('tab-' + b).removeAttribute('aria-current'); }
     });
+    if (window.PoptMap && which !== 'M') { window.PoptMap.hide(); }
     if (which === 'C') { only('conv'); return; }
+    if (which === 'M') { only('map'); window.PoptMap.show(api); return; }
     box = which;
     only('app');
     $('filter').hidden = which !== 'B';
