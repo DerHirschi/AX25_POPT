@@ -298,17 +298,22 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 port._set_digi_TXD()
 
     def _rx_wants_answer(self, ax25_frame) -> bool:
-        """ TESTBBS N1: a poll (command with P) or a repeated SABM for one of our established links, through
-        all its digis. The peer stopped sending and waits for us; its repeats must not hold our answer back.
+        """ TESTBBS N1: a poll (command with P) or a repeated SABM for one of our established links, or a SABM
+        for a new link to one of our station calls (R28), through all its digis. The peer stopped sending and waits for us; its repeats must not hold our answer back.
         Before, each repeat restarted the wait after RX (parm_TXD): with a peer T1 near parm_TXD (TNN on
         KISS-TCP, 0.4 s) PoPT answered only once the peer paused - UA after 1.2 s, acks after ~3.5 s. """
         try:
             if not ax25_frame.is_digipeated:
                 return False
-            conn = self.connections.get(str(ax25_frame.addr_uid))
-            if conn is None or conn.l3_state_id < 5:
-                return False
             ctl = ax25_frame.ctl_byte
+            conn = self.connections.get(str(ax25_frame.addr_uid))
+            if conn is None:
+                # R28 (TESTBBS>AX25-4): the first SABM of a new link to one of our calls waits for the UA as
+                # well. Before, it waited parm_TXD (0.4 s) = the T1 of TNN: every connect came twice
+                return bool(ctl.flag in ('SABM', 'SABME')
+                            and ax25_frame.to_call.call_str in POPT_CFG.get_stationCalls_fm_port(self.port_id))
+            if conn.l3_state_id < 5:
+                return False
             return bool(ctl.flag in ('SABM', 'SABME') or (ctl.pf and ctl.cmd))
         except Exception as ex:
             # only a slower answer (the usual wait after RX), but a programming error must show (AP-10 B6)
