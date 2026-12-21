@@ -125,6 +125,10 @@ class MonitorFrame(ttk.Frame):
             msg = self._getTabStr('mon_start_msg2')
             if all_ports[port_k].device_is_running:
                 msg = self._getTabStr('mon_start_msg3')
+            elif getattr(all_ports[port_k], 'device_state', '') == 'reconnecting':
+                # U2c (DEV-TNC, review CORE>TNC-5 K2): device not there yet, the port keeps connecting
+                msg = self._getTabStr('t2e_dev_state_reconnecting').format(
+                    int(all_ports[port_k].device_status().get('retries', 0) or 0) + 1)
             port_cfg = POPT_CFG.get_port_CFG_fm_id(port_k)
             self.sysMsg_to_monitor_task('Info: Port {}: {} - {} {}'
                                    .format(port_k,

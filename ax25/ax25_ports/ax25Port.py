@@ -2496,9 +2496,27 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     port._disco_drain()
                 if getattr(port, '_conn_tasks', None):
                     port._conn_task_drain()
+                port._drop_tx_backlog()
             except Exception as ex:
                 # logged (throttled, counted like a loop error); the backoff goes on
                 self._loop_error('backoff', ex)
+
+    def _drop_tx_backlog(self):
+        """ U2c B1: no device (backoff, also for days when the TNC/modem does not come): beacons/UI, digi and
+            RX-Echo frames are lost like on air instead of piling up (tx_out drops them the same way); the
+            link buffers of the connections are L2's (window, N2) """
+        dropped = 0
+        for buf in (getattr(self, '_unProto_buf', None), getattr(self, '_digi_buf', None)):
+            if buf is not None and not buf.is_empty:
+                dropped += len(buf.buffer_read_all())
+        echo = getattr(getattr(self._popt_handler, 'port_manager', None), 'rx_echo', {}).get(self.port_id)
+        if echo is not None and echo.tx_buff:
+            dropped += len(echo.tx_buff)
+            echo.tx_buff = []
+        if dropped:
+            log_throttled(logger, logging.DEBUG, ('dev_reconnect_backlog', self.port_id),
+                          f"Port {self.port_id}: device restarting, {dropped} queued TX frame(s) dropped")
+        return dropped
 
     def _device_reopen(self):
         """ Driver hook (supports_reconnect): close the old handle, open the device again (init()).
