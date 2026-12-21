@@ -811,6 +811,9 @@ Neu:
   Mauszeiger, verschieben durch Ziehen des Hintergrunds. Vergrößert stehen auch bei vielen Zielen wieder deren
   Namen.
 Fixes:
+- Hauptfenster, Seitenleiste › MH: Wurde die zuletzt gehörte Station erneut gehört, blieben ihre Zeit und
+  Paketzahl in der Tabelle stehen, bis eine andere Station nach vorne rückte. Jetzt wird die Zeile bei jeder
+  Änderung aufgefrischt.
 - Einrichtung & Assistenten › Prüfung: Ein Port mit der MCAST-Server-Station meldete „nennt Station …, die es
   nicht (mehr) gibt“, obwohl die Station existiert. MCAST-Stationen zählen jetzt bei der Port-Prüfung als
   vorhanden; als eigene Station (z. B. „Station an keinem Port“) zählen sie weiter nicht.
