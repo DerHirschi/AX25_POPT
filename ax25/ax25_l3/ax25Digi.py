@@ -5,7 +5,7 @@ from cfg.logger_config import logger
 
 class AX25DigiConnection:
     def __init__(self, digi_conf: dict):
-        self._conf_max_buff = digi_conf.get('max_buff', 10)
+        self._conf_max_buff = digi_conf.get('max_buff', 10)     # BYTES waiting in the other side's TX buffer
         self._conf_max_n2 = digi_conf.get('max_n2', 5)
         self._conf_short_via = digi_conf.get('short_via_calls', True)
         self._conf_UI_short_via = digi_conf.get('UI_short_via', True)
@@ -458,7 +458,7 @@ class AX25DigiConnection:
         )):
             return False
         if self._conf_max_n2:
-            if self._tx_conn.n2 > self._conf_max_n2:
+            if self._tx_conn.n2 >= self._conf_max_n2:      # same as the RX side (before: >, PRIO 38 D4/S6)
                 #print(f"RNR n2: {self._tx_conn.n2}")
                 return True
         if not self._conf_max_buff:

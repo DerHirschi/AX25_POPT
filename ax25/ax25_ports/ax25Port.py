@@ -27,6 +27,7 @@ LOOP_SLEEP_S = 0.001       # port loop pause while frames come and go
 LOOP_IDLE_ROUNDS = 50      # after this many rounds without RX/TX ...
 LOOP_IDLE_SLEEP_S = 0.01   # ... the pause grows: idle CPU of a port 6 % -> ~1 % (CLEANUP>AX25-2)
 LOOP_ERROR_MAX = 100         # unexpected errors in a row: the port loop gives up and closes the port (D1)
+DIGI_TXD_FACTOR = 4          # digi wait after RX = parm_TXD x factor (port key parm_digi_TXD_factor, D4)
 DIGI_MAX_VIAS = 8            # AX.25: at most 8 repeaters in the address field (digi_cfg 'max_vias', D3)
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
 GROUP_MON_SLACK    = 500    # trimmed in steps (no copy of the whole list per frame, B10)
@@ -36,6 +37,21 @@ _TNN_STATE_NAMES = {
     1: 'DSC', 2: 'SET', 3: 'FMR', 4: 'DRQ', 5: 'IXF', 6: 'REJ', 7: 'WAK', 8: 'DBS',
     9: 'RBS', 10: 'BBS', 11: 'WDB', 12: 'WRB', 13: 'WBB', 14: 'RDB', 15: 'RRB', 16: 'RBB',
 }
+
+
+def digi_txd_ms(port_cfg: dict) -> float:
+    """ Wait of the digi after each reception: parm_TXD x parm_digi_TXD_factor (before: always x 4) """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_digi_TXD_factor']
+    try:
+        factor = min(high, max(low, float(port_cfg.get('parm_digi_TXD_factor', DIGI_TXD_FACTOR))))
+    except (TypeError, ValueError):
+        factor = DIGI_TXD_FACTOR
+    try:
+        txd = float(port_cfg.get('parm_TXD', 400))
+    except (TypeError, ValueError):
+        txd = 400.0
+    return txd * factor
 
 
 class AX25Port(DamaSlavePortMixin):
@@ -71,7 +87,7 @@ class AX25Port(DamaSlavePortMixin):
         self.tnc_protocol = None
         """ DIGI """
         # self.digi_calls = self._port_cfg.parm_Digi_calls
-        self._parm_digi_TXD = self._port_cfg.get('parm_TXD', 400) * 4  # TODO add to Settings GUI
+        self._parm_digi_TXD = digi_txd_ms(self._port_cfg)
         self._digi_TXD      = time.monotonic()
         self._digi_buf      = ListBuffer()     # RX/TX
         self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0}      # digi_snapshot(): frames into / out of the digi buffer
