@@ -375,7 +375,7 @@ def needs_reinit(old: dict, new: dict) -> bool:
 LIMIT_KEYS = tuple(TELNET_LIMITS)
 LIMIT_UNITS = dict(login_timeout='tn_unit_s', idle_timeout='tn_unit_s', fail_lock_window='tn_unit_s',
                    fail_lock_time='tn_unit_s', log_retention='tn_unit_days')
-TELNET_FLAGS = ('echo_off', 'guest_login', 'show_monitor')
+TELNET_FLAGS = ('echo_off', 'guest_login', 'takeover_same_ip', 'show_monitor')
 
 
 def telnet_form(parm_telnet) -> dict:
