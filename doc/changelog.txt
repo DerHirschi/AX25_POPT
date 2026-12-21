@@ -18,6 +18,7 @@ Neu:
     weiter. Gehaltene Mails werden erst nach der Freigabe weitergeforwardet.
   - Bietet der Partner die Mail später regulär an, lehnt PoPT sie mit "-" ab: Es wird nur der Mailtext
     gespart, nicht der Forward.
+  - Beide Stationen der mitgehörten Sitzung haben die Mail schon: Sie wird keiner von beiden angeboten.
   - Aus mitgehörten Mails werden keine Routen gelernt. Ein Import schaltet den passiven Forward nie ein.
 - Routing: Vorschau für den Umzug von TheNetNode. Eine TNN-Startdatei (TNN179.TNB) wird gelesen und auf die
   Routing-Konfiguration abgebildet: Links, PARMS/L4PARMS, STATUS-Bake, L4AUTO je Port, eigene IP und lokale Hosts.
