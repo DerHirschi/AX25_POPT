@@ -1,0 +1,199 @@
+""" BS3: Tk-free model of the forward partner list and editor (gui/bbs_gui/bbs_settings/partner_model.py),
+    test matrix TESTMATRIX_BBS_EINSTELLUNGEN.md 3.1-3.8, 3.11. """
+import importlib.util
+import os
+import types
+import unittest
+
+from bbs import bbs_cfg_check as chk
+from bbs import bbs_fwd_partner as fp
+from cfg.default_config import getNew_BBS_FWD_cfg, getNew_BBS_cfg
+from cfg.string_tab_bbs import _DE_EN
+
+_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_spec = importlib.util.spec_from_file_location(
+    'partner_model', os.path.join(_HERE, 'gui', 'bbs_gui', 'bbs_settings', 'partner_model.py'))
+pm = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pm)
+
+PORTS = {0: 'KISSSER', 1: 'AXIP', 2: 'TELNET'}
+OWN = ('MD1BBS', 'MD1ABC')
+
+
+def cfg_with(**partners):
+    cfg = getNew_BBS_cfg()
+    cfg['user'] = 'MD1BBS'
+    cfg['fwd_bbs_cfg'] = {}
+    for call, extra in partners.items():
+        entry = dict(getNew_BBS_FWD_cfg(), dest_call=call)
+        entry.update(extra)
+        cfg['fwd_bbs_cfg'][call] = entry
+    return cfg
+
+
+class TestList(unittest.TestCase):
+    def test_calls_and_rows(self):
+        cfg = cfg_with(MD3BBS={}, MD2BBS=dict(port_id=1))
+        cfg['fwd_bbs_cfg']['NOCALL'] = dict(getNew_BBS_FWD_cfg())
+        self.assertEqual(pm.partner_calls(cfg), ['MD2BBS', 'MD3BBS'])          # 3.4 placeholder not shown
+        rows = pm.list_rows(cfg, {'MD2BBS': dict(state='connected', last_err='')})
+        self.assertEqual([(r['call'], r['port_id'], r['state']) for r in rows],
+                         [('MD2BBS', 1, 'connected'), ('MD3BBS', 0, '')])
+
+
+class TestNewCopyRename(unittest.TestCase):
+    def test_3_1_new(self):
+        cfg = cfg_with()
+        cfg['fwd_bbs_cfg']['NOCALL'] = dict(getNew_BBS_FWD_cfg())
+        new, err = pm.new_partner(cfg, 'md2bbs-3')
+        self.assertEqual(err, '')
+        entry = new['fwd_bbs_cfg']['MD2BBS']
+        self.assertEqual((entry['dest_call'], entry['fwd_mode'], entry['fwd_in_l4']), ('MD2BBS', 'AUTO', False))
+        self.assertNotIn('l4_hint_sent', entry)
+        self.assertNotIn('NOCALL', new['fwd_bbs_cfg'])                         # 3.4 never created again
+        self.assertNotIn('MD2BBS', cfg['fwd_bbs_cfg'])                          # input unchanged
+        self.assertEqual(pm.new_partner(new, 'MD2BBS')[1], 'bbs_err_partner_exists')
+        self.assertTrue(pm.new_partner(new, 'X')[1])
+
+    def test_3_2_copy(self):
+        cfg = cfg_with(MD2BBS=dict(port_id=1, conn_script=['C MD2BBS'], l4_hint_sent=True, fwd_mode='FBB',
+                                   pn_fwd_h_out=['DEU']))
+        new, err = pm.copy_partner(cfg, 'MD2BBS', 'MD3BBS')
+        self.assertEqual(err, '')
+        entry = new['fwd_bbs_cfg']['MD3BBS']
+        self.assertEqual((entry['dest_call'], entry['port_id'], entry['conn_script'], entry['fwd_mode'],
+                          entry['pn_fwd_h_out']), ('MD3BBS', 1, ['C MD2BBS'], 'FBB', ['DEU']))
+        self.assertNotIn('l4_hint_sent', entry)
+        entry['conn_script'].append('x')
+        self.assertEqual(cfg['fwd_bbs_cfg']['MD2BBS']['conn_script'], ['C MD2BBS'])   # no shared lists
+        self.assertEqual(pm.copy_partner(cfg, 'MD9BBS', 'MD3BBS')[1], 'bbs_err_partner_unknown')
+
+    def test_3_3_rename(self):
+        sched = dict(getNew_BBS_FWD_cfg()['scheduler_cfg'], repeat_min=42)
+        cfg = cfg_with(MD2BBS=dict(scheduler_cfg=sched))
+        new, err = pm.rename_partner(cfg, 'MD2BBS', 'MD4BBS')
+        self.assertEqual(err, '')
+        self.assertEqual(list(new['fwd_bbs_cfg']), ['MD4BBS'])
+        self.assertEqual(new['fwd_bbs_cfg']['MD4BBS']['scheduler_cfg']['repeat_min'], 42)
+
+    def test_3_11_delete(self):
+        new, err = pm.delete_partner(cfg_with(MD2BBS={}, MD3BBS={}), 'md2bbs')
+        self.assertEqual((err, list(new['fwd_bbs_cfg'])), ('', ['MD3BBS']))
+        self.assertEqual(pm.delete_partner(new, 'MD2BBS')[1], 'bbs_err_partner_unknown')
+
+
+class TestFormCollect(unittest.TestCase):
+    def test_round_trip_keeps_everything_else(self):
+        cfg = cfg_with(MD2BBS=dict(port_id=1, axip_add=('192.0.2.7', 10093), via_calls=['MD5DIG'],
+                                   pn_fwd_h_out=['DEU'], future_key='x', l4_hint_sent=True))
+        form = pm.form_from_cfg(cfg, 'MD2BBS')
+        self.assertEqual((form['axip_host'], form['axip_port'], form['via_calls']), ('192.0.2.7', '10093', 'MD5DIG'))
+        self.assertTrue(all(isinstance(v, (str, bool)) for v in form.values()))
+        new, errors = pm.collect(cfg, 'MD2BBS', form, PORTS, OWN)
+        self.assertEqual(errors, [])
+        self.assertEqual(new, cfg)
+
+    def test_change_fields(self):
+        cfg = cfg_with(MD2BBS={})
+        form = pm.form_from_cfg(cfg, 'MD2BBS')
+        form.update(via_calls='md5dig, md6dig', t_o_dead_conn='3', fwd_mode='fbb', noConnect=True)
+        new, errors = pm.collect(cfg, 'MD2BBS', form, PORTS, OWN)
+        self.assertEqual(errors, [])
+        e = new['fwd_bbs_cfg']['MD2BBS']
+        self.assertEqual((e['via_calls'], e['t_o_dead_conn'], e['fwd_mode'], e['noConnect']),
+                         (['MD5DIG', 'MD6DIG'], 3, 'FBB', True))
+
+    def test_3_5_errors_with_field(self):
+        cases = [
+            (dict(dest_call='MD7BBS'), 'MD2BBS.dest_call', 'bbs_err_partner_key'),
+            (dict(port_id='5'), 'MD2BBS.port_id', 'bbs_err_port_unknown'),
+            (dict(port_id='1', axip_host='', axip_port='10093'), 'MD2BBS.axip_add', 'bbs_err_axip_host'),
+            (dict(port_id='1', axip_host='192.0.2.7', axip_port='0'), 'MD2BBS.axip_add', 'bbs_err_axip_port'),
+            (dict(port_id='1', axip_host='192.0.2.7', axip_port='70000'), 'MD2BBS.axip_add', 'bbs_err_axip_port'),
+            (dict(port_id='1', axip_host='192.0.2.7', axip_port='x'), 'MD2BBS.axip_add', 'bbs_err_number'),
+            (dict(via_calls=' '.join(f'MD{i}DIG' for i in range(1, 9))), 'MD2BBS.via_calls', 'bbs_err_via_many'),
+            (dict(fwd_mode='XYZ'), 'MD2BBS.fwd_mode', 'bbs_err_choice'),
+            (dict(t_o_dead_conn='0'), 'MD2BBS.t_o_dead_conn', 'bbs_err_range'),
+            (dict(t_o_next_conn='1441'), 'MD2BBS.t_o_next_conn', 'bbs_err_range'),
+            (dict(t_o_next_conn='abc'), 'MD2BBS.t_o_next_conn', 'bbs_err_number'),
+            (dict(regio='#ABC.DEU'), 'MD2BBS.regio', None),
+        ]
+        for change, field, key in cases:
+            cfg = cfg_with(MD2BBS={})
+            form = pm.form_from_cfg(cfg, 'MD2BBS')
+            form.update(change)
+            new, errors = pm.collect(cfg, 'MD2BBS', form, PORTS, OWN)
+            fields = [e[0] for e in errors]
+            self.assertIn(field, fields, change)
+            self.assertEqual(len(errors), 1, (change, errors))
+            if key:
+                self.assertEqual(errors[0][1], key, change)
+        new, errors = pm.collect(cfg_with(MD1BBS={}), 'MD1BBS', pm.form_from_cfg(cfg_with(MD1BBS={}), 'MD1BBS'),
+                                 PORTS, OWN)
+        self.assertEqual([e[1] for e in errors], ['bbs_err_partner_own'])
+
+    def test_3_7_password_warning_only(self):
+        cfg = cfg_with(MD2BBS=dict(sf_pw_type='MD5'))
+        form = pm.form_from_cfg(cfg, 'MD2BBS')
+        self.assertFalse(any('pw' in k and k != 'sf_pw_type' for k in form))     # never a password field
+        _new, errors = pm.collect(cfg, 'MD2BBS', form, PORTS, OWN, has_bbs_pw=lambda c: False)
+        self.assertEqual(errors, [])
+        self.assertEqual(pm.warnings(cfg, 'MD2BBS', PORTS, OWN, has_bbs_pw=lambda c: False),
+                         [('MD2BBS.sf_pw_type', 'bbs_warn_sf_pw_missing', 'MD2BBS')])
+        self.assertEqual(pm.warnings(cfg, 'MD2BBS', PORTS, OWN, has_bbs_pw=lambda c: True), [])
+        off = cfg_with(MD2BBS={})
+        self.assertEqual(pm.warnings(off, 'MD2BBS', PORTS, OWN, has_bbs_pw=lambda c: False), [])
+
+    def test_texts_exist(self):
+        for key in ('bbs_err_partner_exists', 'bbs_err_partner_unknown', 'bbs_warn_sf_pw_missing',
+                    'bbs_err_number', 'bbs_err_range', 'bbs_err_choice', 'bbs_err_port_unknown'):
+            self.assertIn(key, _DE_EN, key)
+
+
+class TestFieldStates(unittest.TestCase):
+    def test_3_8(self):
+        st = pm.field_states(dict(fwd_mode='W0RLI', port_id='0', noConnect=True), PORTS)
+        self.assertFalse(st['bin_mode'])
+        self.assertFalse(st['axip_host'])
+        self.assertFalse(st['via_calls'])
+        self.assertFalse(st['schedule'])
+        st = pm.field_states(dict(fwd_mode='AUTO', port_id='1', noConnect=False), PORTS)
+        self.assertTrue(st['bin_mode'] and st['axip_host'] and st['axip_port'] and st['via_calls'] and st['schedule'])
+
+
+class _Conn:
+    def __init__(self, call, port_id, typ='KISSSER', host='', l4=False):
+        self.to_call_str = call
+        self.port_id = port_id
+        self.own_port = types.SimpleNamespace(port_kind='TELNET' if typ == 'TELNET' else '', port_typ=typ)
+        self.axip_add = (host, 10093)
+        self.circuit = object() if l4 else None
+        self.is_local_link = lambda: False
+
+
+class TestAgreesWithForward(unittest.TestCase):
+    """ 3.6: what check_partner lets through, why_not_partner accepts for the matching connection """
+    def test_table(self):
+        cases = [
+            (dict(port_id=0, dest_call='MD2BBS-1'), _Conn('MD2BBS-1', 0)),      # SSID: entered as connected
+            (dict(port_id=1, axip_add=('192.0.2.7', 10093)), _Conn('MD2BBS', 1, 'AXIP', '192.0.2.7')),
+            (dict(port_id=0, fwd_in_l4=True), _Conn('MD2BBS', 0, l4=True)),
+        ]
+        for extra, conn in cases:
+            cfg = cfg_with(MD2BBS=extra)
+            errors, _w = chk.check_partner('MD2BBS', cfg['fwd_bbs_cfg']['MD2BBS'], PORTS, OWN)
+            self.assertEqual(errors, [], extra)
+            self.assertEqual(fp.why_not_partner(cfg['fwd_bbs_cfg']['MD2BBS'], conn), '', extra)
+        # an SSID that differs from the connection: refused by the forward (the editor shows the dest_call)
+        self.assertTrue(fp.why_not_partner(dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0),
+                                           _Conn('MD2BBS-1', 0)))
+        # rejected by check_partner -> also refused by the forward
+        bad = dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=1, axip_add=('', 0))
+        self.assertTrue(chk.check_partner('MD2BBS', bad, PORTS, OWN)[0])
+        self.assertTrue(fp.why_not_partner(bad, _Conn('MD2BBS', 1, 'AXIP', '192.0.2.7')))
+        telnet = dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=2)
+        self.assertTrue(fp.why_not_partner(telnet, _Conn('MD2BBS', 2, 'TELNET')))
+
+
+if __name__ == '__main__':
+    unittest.main()
