@@ -1,0 +1,227 @@
+"""
+BBS settings, tab "Partner" (BS3): Tk-free model of pms_cfg['fwd_bbs_cfg'] for the partner list and its editor.
+
+Fields of the form are str/bool only. Errors come as [(f'{CALL}.{field}', string_tab_key, value)].
+The rules are in bbs/bbs_cfg_check.py (check_partner); here only the form, the list and the partner actions.
+
+- partner_calls(pms_cfg)                       -> sorted partner calls (the old 'NOCALL' placeholder is dropped)
+- list_rows(pms_cfg, states)                   -> rows for the list (call, port, mode, state from get_partner_states)
+- form_from_cfg(pms_cfg, call)                 -> form of one partner
+- collect(pms_cfg, call, form, ports=None, own_calls=(), has_bbs_pw=None) -> (new_cfg, errors)
+- warnings(pms_cfg, call, ports, own_calls, has_bbs_pw) -> warnings that don't block saving
+- field_states(form, ports)                    -> {field: bool enabled} (which fields the editor greys out)
+- new_partner / copy_partner / rename_partner / delete_partner -> (new_cfg, error_key or '')
+
+collect copies the config and changes only the fields of the editor: the routing lists (BS4 routing_model), the
+schedule, the connect script and keys unknown to this version stay as they are. No password ever passes here:
+has_bbs_pw(call) only answers whether the user DB holds one.
+"""
+import copy
+
+from bbs import bbs_cfg_check as chk
+from cfg.default_config import getNew_BBS_FWD_cfg
+
+PLACEHOLDER = 'NOCALL'
+TEXT_FIELDS = ('dest_call', 'regio', 'via_calls', 'axip_host', 'axip_port', 't_o_dead_conn', 't_o_next_conn')
+CHOICE_FIELDS = ('port_id', 'fwd_mode', 'sf_pw_type')
+# pn_fwd_alter_path: the one routing switch the old Forward tab showed (MULTICAST>BBS-5); the lists come with BS4
+BOOL_FIELDS = ('reverseFWD', 'noConnect', 'bin_mode', 't_o_increment', 'fwd_in_l4', 'fwd_on_beacon',
+               'pn_fwd_alter_path')
+FIELDS = TEXT_FIELDS + CHOICE_FIELDS + BOOL_FIELDS
+# not copied to a new partner: set by the running BBS for one partner only
+NOT_COPIED = chk.RUNTIME_PARTNER_FIELDS
+
+
+def _partners(pms_cfg: dict) -> dict:
+    return (pms_cfg or {}).get('fwd_bbs_cfg') or {}
+
+
+def _key(call) -> str:
+    return str(call or '').strip().upper().split('-')[0]
+
+
+def partner_calls(pms_cfg: dict) -> list:
+    return sorted(c for c, p in _partners(pms_cfg).items() if c != PLACEHOLDER and isinstance(p, dict))
+
+
+def list_rows(pms_cfg: dict, states: dict = None) -> list:
+    """ states: BBS.get_partner_states() -> {call: dict(state, next_try, last_err, ...)}; missing = 'off' unknown """
+    rows = []
+    for call in partner_calls(pms_cfg):
+        pcfg = _partners(pms_cfg)[call]
+        st = (states or {}).get(call) or {}
+        rows.append(dict(call=call, port_id=pcfg.get('port_id'), fwd_mode=str(pcfg.get('fwd_mode', 'AUTO')),
+                         state=st.get('state', ''), next_try=st.get('next_try'), last_err=st.get('last_err', '')))
+    return rows
+
+
+def form_from_cfg(pms_cfg: dict, call: str) -> dict:
+    entry = dict(getNew_BBS_FWD_cfg())
+    entry.update(_partners(pms_cfg).get(_key(call)) or {})
+    addr = list(entry.get('axip_add') or ('', 0)) + ['', 0]
+    form = dict(
+        dest_call=str(entry.get('dest_call', '') or '') if entry.get('dest_call') != PLACEHOLDER else _key(call),
+        regio=str(entry.get('regio', '') or ''),
+        via_calls=' '.join(str(v) for v in (entry.get('via_calls') or [])),
+        axip_host=str(addr[0] or ''),
+        axip_port=str(addr[1] or '') if addr[1] else '',
+        t_o_dead_conn=str(entry.get('t_o_dead_conn', 5)),
+        t_o_next_conn=str(entry.get('t_o_next_conn', 5)),
+        port_id=str(entry.get('port_id', 0)),
+        fwd_mode=str(entry.get('fwd_mode', 'AUTO')).upper(),
+        sf_pw_type=str(entry.get('sf_pw_type', 'OFF')).upper(),
+    )
+    form.update({k: bool(entry.get(k, False)) for k in BOOL_FIELDS})
+    return form
+
+
+def _int(text):
+    try:
+        return int(str(text).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _entry_from_form(old: dict, form: dict) -> tuple:
+    """ -> (entry, field errors that check_partner can't see because the text is no number) """
+    entry = copy.deepcopy(old)
+    errors = []
+    if 'dest_call' in form:
+        entry['dest_call'] = str(form['dest_call'] or '').strip().upper()
+    if 'regio' in form:
+        regio = str(form['regio'] or '').strip().upper()
+        if regio:
+            regio, err = chk.check_regio(regio)
+            if err:
+                errors.append(('regio', err, regio))
+        entry['regio'] = regio
+    if 'via_calls' in form:
+        entry['via_calls'] = [v.upper() for v in str(form['via_calls'] or '').replace(',', ' ').split()]
+    if 'axip_host' in form or 'axip_port' in form:
+        old_addr = list(entry.get('axip_add') or ('', 0)) + ['', 0]
+        host = str(form.get('axip_host', old_addr[0]) or '').strip()
+        raw_port = str(form.get('axip_port', old_addr[1]) or '').strip()
+        port = _int(raw_port) if raw_port else 0
+        if port is None:
+            errors.append(('axip_add', 'bbs_err_number', raw_port))
+            port = 0
+        entry['axip_add'] = (host, port)
+    for key in ('t_o_dead_conn', 't_o_next_conn'):
+        if key in form:
+            value = _int(form[key])
+            if value is None:
+                errors.append((key, 'bbs_err_number', form[key]))
+            else:
+                entry[key] = value
+    if 'port_id' in form:
+        value = _int(form['port_id'])
+        if value is None:
+            errors.append(('port_id', 'bbs_err_number', form['port_id']))
+        else:
+            entry['port_id'] = value
+    for key in ('fwd_mode', 'sf_pw_type'):
+        if key in form:
+            entry[key] = str(form[key] or '').strip().upper()
+    for key in BOOL_FIELDS:
+        if key in form:
+            entry[key] = bool(form[key])
+    return entry, errors
+
+
+def collect(pms_cfg: dict, call: str, form: dict, ports: dict = None, own_calls=(), has_bbs_pw=None) -> tuple:
+    """ -> (new_cfg, errors). ports: {port_id: port type} (bbs_cfg_check.port_types); None skips the port checks
+        that need it. new_cfg is a deep copy; only this partner changes. """
+    key = _key(call)
+    new = copy.deepcopy(pms_cfg or {})
+    partners = new.setdefault('fwd_bbs_cfg', {})
+    partners.pop(PLACEHOLDER, None)
+    old = dict(getNew_BBS_FWD_cfg())
+    old.update(partners.get(key) or {})
+    entry, errors = _entry_from_form(old, form or {})
+    failed = {f for f, _k, _v in errors}
+    if ports is None:
+        ports = {entry.get('port_id'): ''}
+    rule_errors, _warn = chk.check_partner(key, entry, ports, own_calls, has_bbs_pw)
+    errors += [e for e in rule_errors if e[0] not in failed]
+    partners[key] = entry
+    return new, [(f'{key}.{field}', err, value) for field, err, value in errors]
+
+
+def warnings(pms_cfg: dict, call: str, ports: dict = None, own_calls=(), has_bbs_pw=None) -> list:
+    key = _key(call)
+    entry = _partners(pms_cfg).get(key) or {}
+    if ports is None:
+        ports = {entry.get('port_id'): ''}
+    return [(f'{key}.{field}', err, value)
+            for field, err, value in chk.check_partner(key, entry, ports, own_calls, has_bbs_pw)[1]]
+
+
+def field_states(form: dict, ports: dict = None) -> dict:
+    """ {field: enabled}. W0RLI -> no bin_mode; not an AXIP port -> no AXIP address; noConnect -> no via_calls
+        (schedule and connect script are greyed out by the editor with the same flag 'schedule'). """
+    form = form or {}
+    states = {f: True for f in FIELDS}
+    if str(form.get('fwd_mode', 'AUTO')).upper() == 'W0RLI':
+        states['bin_mode'] = False
+    port = _int(form.get('port_id'))
+    is_axip = str((ports or {}).get(port, '')).upper() in chk.AXIP_PORT_TYPES
+    states['axip_host'] = states['axip_port'] = is_axip
+    no_conn = bool(form.get('noConnect'))
+    states['via_calls'] = not no_conn
+    states['schedule'] = not no_conn
+    states['conn_script'] = not no_conn
+    return states
+
+
+def new_partner(pms_cfg: dict, call: str) -> tuple:
+    """ -> (new_cfg, error key or ''). Defaults of getNew_BBS_FWD_cfg, fwd_mode AUTO. """
+    key = _key(call)
+    _c, err = chk.check_call(key)
+    if err:
+        return copy.deepcopy(pms_cfg or {}), err
+    if key in _partners(pms_cfg):
+        return copy.deepcopy(pms_cfg or {}), 'bbs_err_partner_exists'
+    new = copy.deepcopy(pms_cfg or {})
+    partners = new.setdefault('fwd_bbs_cfg', {})
+    partners.pop(PLACEHOLDER, None)
+    entry = dict(getNew_BBS_FWD_cfg())
+    for field in NOT_COPIED:
+        entry.pop(field, None)
+    entry.update(dest_call=key, fwd_mode='AUTO')
+    partners[key] = entry
+    return new, ''
+
+
+def copy_partner(pms_cfg: dict, src: str, call: str) -> tuple:
+    """ Everything but dest_call and the runtime flags (l4_hint_sent); conn_script and schedule are copied. """
+    src, key = _key(src), _key(call)
+    if src not in _partners(pms_cfg):
+        return copy.deepcopy(pms_cfg or {}), 'bbs_err_partner_unknown'
+    new, err = new_partner(pms_cfg, key)
+    if err:
+        return new, err
+    entry = copy.deepcopy(_partners(pms_cfg)[src])
+    for field in NOT_COPIED:
+        entry.pop(field, None)
+    entry['dest_call'] = key
+    new['fwd_bbs_cfg'][key] = entry
+    return new, ''
+
+
+def rename_partner(pms_cfg: dict, old: str, call: str) -> tuple:
+    """ copy + delete; the runtime flags stay with the old call and go with it """
+    new, err = copy_partner(pms_cfg, old, call)
+    if err:
+        return new, err
+    return delete_partner(new, old)
+
+
+def delete_partner(pms_cfg: dict, call: str) -> tuple:
+    """ The BBS applies it after a running forward (apply_cfg -> pending); asking first is the editor's job. """
+    key = _key(call)
+    new = copy.deepcopy(pms_cfg or {})
+    partners = new.get('fwd_bbs_cfg') or {}
+    if key not in partners:
+        return new, 'bbs_err_partner_unknown'
+    del partners[key]
+    return new, ''
