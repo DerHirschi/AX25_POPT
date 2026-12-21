@@ -167,7 +167,10 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         for key, value in (('pipe_cfgs.0-MD1XXX.pipe_parm_pipe_tx', '/home/u/.ssh/id_rsa'),
                            ('pipe_cfgs.0-MD1XXX.pipe_parm_pipe_rx', '/home/u/.ssh/authorized_keys'),
                            ('pipe_cfgs.0-MD1XXX.pipe_parm_backend', 'tcp-server'),
-                           ('pipe_cfgs.0-MD1XXX.pipe_be_c_address', ['192.0.2.1', 22])):
+                           # CORE>PRP-1: the key the pipe really uses (TCP target/bind, serial device)
+                           ('pipe_cfgs.0-MD1XXX.pipe_be_address', ['192.0.2.1', 22]),
+                           ('pipe_cfgs.0-MD1XXX.pipe_be_address', ['/dev/ttyS0', 9600]),
+                           ('pipe_cfgs.0-MD1XXX.pipe_be_send_at_init', 'AT&F')):
             ret = self._set(key, value)
             self.assertEqual(ret['status'], 'error', key)
             self.assertIn('locally only', ret['reason'])
@@ -183,6 +186,37 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         new_pipe = dict(pipe, pipe_parm_own_call='MD2XXX')
         self.assertEqual(self._set('pipe_cfgs.0-MD2XXX', new_pipe)['status'], 'error')
         self.assertEqual(self.cfg.get_pipe_CFG()['0-MD1XXX']['pipe_parm_pipe_rx'], '/tmp/x/rx')
+
+    def test_pipe_address_in_whole_section(self):
+        """ CORE>PRP-1: a whole pipe entry may not move the backend address; unchanged it keeps the local
+        value (tuple, the transfer brings a list) """
+        pipe = self._pipe(pipe_parm_backend='tcp-client', pipe_be_address=('192.0.2.7', 10093),
+                          pipe_be_send_at_init='hello')
+        evil = dict(pipe, pipe_be_address=['198.51.100.9', 10094])
+        ret = self._set('pipe_cfgs.0-MD1XXX', evil)
+        self.assertEqual(ret['status'], 'error')
+        self.assertIn('pipe_be_address', ret['reason'])
+        evil = dict(pipe, pipe_be_send_at_init='rm -rf ~')
+        self.assertEqual(self._set('pipe_cfgs.0-MD1XXX', evil)['status'], 'error')
+        same = dict(pipe, pipe_parm_PacLen=64)
+        self.assertEqual(self._set('pipe_cfgs.0-MD1XXX', same)['status'], 'ok')
+        stored = self.cfg.get_pipe_CFG()['0-MD1XXX']
+        self.assertEqual(stored['pipe_be_address'], ('192.0.2.7', 10093))
+        self.assertEqual(stored['pipe_be_send_at_init'], 'hello')
+        self.assertEqual(stored['pipe_parm_PacLen'], 64)
+
+    def test_pipe_address_not_added_to_a_pipe_without_it(self):
+        """ CONFIG>PRP-8: pipe_be_address has no default on purpose (loopback fallback of the TCP server,
+        SECURITY-57) - a remote admin may not add one """
+        bare = self._pipe(pipe_parm_backend='tcp-server')
+        bare.pop('pipe_be_address', None)
+        self.cfg.set_pipe_CFG(bare)
+        self.assertNotIn('pipe_be_address', self.cfg.get_pipe_CFG()['0-MD1XXX'])
+        self.assertEqual(self._set('pipe_cfgs.0-MD1XXX', dict(bare, pipe_be_address=['0.0.0.0', 10093]))['status'],
+                         'error')
+        self.assertEqual(self._set('pipe_cfgs.0-MD1XXX.pipe_be_address', ['0.0.0.0', 10093])['status'], 'error')
+        self.assertEqual(self._set('pipe_cfgs.0-MD1XXX', dict(bare, pipe_parm_PacLen=64))['status'], 'ok')
+        self.assertNotIn('pipe_be_address', self.cfg.get_pipe_CFG()['0-MD1XXX'])
 
     def test_filetransfer_settings_never_writable(self):
         # KOORDINATION>PRP-30 (CONFIG-32): ft_cfg is wholly local - also with rx_dir under data/
@@ -245,6 +279,42 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(stored['parm_kiss_end_cmd'], port['parm_kiss_end_cmd'])
         self.assertEqual(stored['parm_N2'], 10)
 
+    def test_port_backend_dicts_and_peer_refused(self):
+        """ CORE>KOORDINATION-31: TNC2-EMU (TCP bind, pty, serial device), mesh connection, INTERN peer """
+        port = getNew_port_cfg()
+        port.update(parm_PortNr=0, parm_PortName='P0', parm_PortTyp='TNC2-EMU',
+                    parm_tnc2emu={'transport': 'tcp', 'tcp_bind': '127.0.0.1', 'tcp_port': 10093})
+        self.cfg.set_port_CFG_fm_id(0, port)
+        for field, value in (('parm_tnc2emu', {'transport': 'tcp', 'tcp_bind': '0.0.0.0', 'tcp_port': 10093}),
+                             ('parm_tnc2emu', {'transport': 'serial', 'ser_dev': '/dev/ttyS0'}),
+                             ('parm_meshtastic', {'conn': 'serial'}), ('parm_meshcore', {'conn': 'serial'}),
+                             ('parm_intern_peer', 3)):
+            ret = self._set(f'port_cfgs.0.{field}', value)
+            self.assertEqual(ret['status'], 'error', field)
+            self.assertIn('locally only', ret['reason'], field)
+            self.assertEqual(self._set('port_cfgs.0', dict(port, **{field: value}))['status'], 'error', field)
+        self.assertEqual(self.cfg.get_port_CFG_fm_id(0)['parm_tnc2emu']['tcp_bind'], '127.0.0.1')
+        self.assertEqual(self._set('port_cfgs.0', dict(self.cfg.get_port_CFG_fm_id(0), parm_T3=200))['status'],
+                         'ok')
+
+    def test_forward_path_onewire_device_and_gpio_refused(self):
+        """ SECURITY-58: BBS forward connect path (L4), 1-Wire device path (L5), whole gpio_cfg (L3) """
+        from cfg.default_config import getNew_1wire_cfg, getNew_1wire_device_cfg
+        onewire = dict(getNew_1wire_cfg(), sensor_cfg={'$1wire-1': getNew_1wire_device_cfg('28-0000')})
+        self.cfg.set_CFG_by_key('1wire_cfg', onewire)
+        for key, value in (('1wire_cfg.sensor_cfg.$1wire-1.device_path', '../../etc'),
+                           ('1wire_cfg', dict(onewire, sensor_cfg={'$1wire-1': dict(
+                               onewire['sensor_cfg']['$1wire-1'], device_path='../x')})),
+                           ('bbs_main', {'fwd_bbs_cfg': {'MD2XXX': {'conn_script': [{'cmd': 'C MD9XXX'}]}}})):
+            ret = self._set(key, value)
+            self.assertEqual(ret['status'], 'error', key)
+            self.assertIn('locally only', ret['reason'], key)
+        self.assertEqual(self.cfg.get_CFG_by_key('1wire_cfg')['sensor_cfg']['$1wire-1']['device_path'], '28-0000')
+        self.assertEqual(self._set('1wire_cfg.loop_timer', 120)['status'], 'ok')
+        ret = self._set('gpio_cfg', {'pin_5': {'pin': 5, 'pin_dir_in': False, 'value': True}})
+        self.assertEqual(ret['status'], 'error')
+        self.assertIn('not writable remotely', ret['reason'])
+
     def test_web_section_local_only_and_read_partly(self):
         web = {'bbs': {'enabled': True, 'host': '192.0.2.7', 'port': 8080, 'tls_cert': '/etc/x.pem',
                        'tls_key': '/etc/x.key', 'allow_plain': False, 'behind_proxy': True},
@@ -281,6 +351,75 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
             self.assertNotIn('12345', text, key)
         info = json.loads(self.mod.handle(json.dumps({'op': 'info', 'key': 'db_cfg'}).encode()).decode())
         self.assertNotIn('geheim123', json.dumps(info))
+
+
+class TestLocalOnlyFieldNames(unittest.TestCase):
+    """ CORE>KOORDINATION-31: a lock on a key the program does not use protects nothing
+    ('pipe_be_c_address' was locked while the pipe reads 'pipe_be_address'). """
+
+    # read and written without a default on purpose: the fallback depends on the backend and is loopback for
+    # the TCP server (CONFIG>PRP-8, SECURITY-57)
+    NOT_IN_DEFAULTS = frozenset({'pipe_be_address'})
+
+    @staticmethod
+    def _defaults():
+        from cfg import default_config as dc
+        from ax25.ax25_ports.mesh.config import getNew_mesh_cfg
+        from ax25.ax25_ports.telnet.config import getNew_telnet_cfg
+        from ax25.ax25_ports.tnc_emu.config import getNew_tnc2emu_cfg
+        port = dict(dc.getNew_port_cfg(), parm_meshtastic=getNew_mesh_cfg(), parm_meshcore=getNew_mesh_cfg())
+        port['parm_telnet'], port['parm_tnc2emu'] = getNew_telnet_cfg(), getNew_tnc2emu_cfg()
+        return {
+            'pipe_cfgs': dc.getNew_pipe_cfg(),
+            'port_cfgs': port,
+            'beacon_tasks': dc.getNew_BEACON_cfg(),
+            'aprs_ais': dc.getNew_APRS_ais_cfg(),
+            'mcast_cfg': dc.getNew_mcast_cfg(),
+            'bbs_main': dict(dc.getNew_BBS_cfg(), fwd=dc.getNew_BBS_FWD_cfg()),
+            '1wire_cfg': dict(dc.getNew_1wire_cfg(), sensor_cfg={'$1wire-1': dc.getNew_1wire_device_cfg('28-0')}),
+        }
+
+    @staticmethod
+    def _keys(value, out):
+        if isinstance(value, dict):
+            for k, v in value.items():
+                out.add(str(k))
+                TestLocalOnlyFieldNames._keys(v, out)
+        return out
+
+    @staticmethod
+    def _match(field, keys) -> bool:
+        if field.endswith('*'):
+            return any(k.startswith(field[:-1]) for k in keys)
+        return field in keys
+
+    def test_every_locked_field_is_in_the_default_config(self):
+        defaults = self._defaults()
+        self.assertEqual(set(prpAdminMod_config._LOCAL_ONLY_FIELDS), set(defaults))
+        for section, fields in prpAdminMod_config._LOCAL_ONLY_FIELDS.items():
+            keys = self._keys(defaults[section], set())
+            for field in fields - self.NOT_IN_DEFAULTS:
+                self.assertTrue(self._match(field, keys), f'{section}: {field} not in the default config')
+
+    def test_every_locked_field_is_used_by_the_program(self):
+        """ the key text appears in program code besides the default config and the admin module """
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        skip_dirs = {os.path.join(root, d) for d in ('tests', os.path.join('prp', 'prp_admin'))}
+        skip_files = {os.path.join(root, 'cfg', 'default_config.py')}
+        texts = []
+        for base, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if os.path.join(base, d) not in skip_dirs and not d.startswith('.')
+                       and d not in ('__pycache__', 'data')]
+            for name in files:
+                path = os.path.join(base, name)
+                if name.endswith('.py') and path not in skip_files:
+                    with open(path, encoding='utf-8', errors='replace') as f:
+                        texts.append(f.read())
+        code = '\n'.join(texts)
+        for section, fields in prpAdminMod_config._LOCAL_ONLY_FIELDS.items():
+            for field in fields:
+                needle = "'" + (field[:-1] if field.endswith('*') else field + "'")
+                self.assertTrue(needle in code, f'{section}: {field} is not used by the program')
 
 
 if __name__ == '__main__':

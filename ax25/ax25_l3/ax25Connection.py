@@ -1214,6 +1214,7 @@ class AX25Conn:
             if pipe_data:
                 self.send_data(pipe_data)
             self.conn_disco()
+            return True                     # conn_disco() removed the pipe (self.pipe is None now)
         if self.pipe.handle_rx_rawdata(raw_data):
             return True
         return True

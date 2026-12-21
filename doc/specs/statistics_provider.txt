@@ -168,6 +168,13 @@ ports), Belegung und Fehler/Qualität je Port (by_entity), Tagesprofil
 (Summe der gewählten Ports). snapshot().state['ports'][id]:
 rx_bytes, tx_bytes, rx_frames, tx_frames (seit Start), busy_pct_10min,
 busy_pct_peak_10s, busy_basis ('rx' bis S2c), baud. public = True.
+KPIs: frames, bytes, active_ports; dazu (nur Zahlen, öffentlich):
+connects_in / connects_out aus der Verbindungshistorie (MH.get_conn_hist_range,
+ohne Disconnect- und interne Einträge; für jeden Zeitraum genau) und
+stations_heard (verschiedene Rufzeichen mit SSID, MH.heard_calls_since). Weil
+die MH-Liste je Station nur den letzten Zeitpunkt kennt, gibt es
+stations_heard nur für einen Zeitraum, der jetzt endet (NOW_SLACK_S 120 s).
+Fehlen die MH-Methoden, entfallen die KPIs.
 
 Anbieter 'portgroup' (core/statistics/portgroup_provider.py, D3, order 15)
   Wer wird auf welchem Port einer Portgruppe gehört (DEV-AX25,

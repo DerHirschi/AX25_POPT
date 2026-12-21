@@ -517,6 +517,96 @@ class TestTree(unittest.TestCase):
         self.assertEqual(self.a.out(), '*** route: md2nod (0) md3nod -> md3nod\r')
 
 
+class TestTnnCommands(_Two):
+    """ PRIO 9 TNN comparison: /cstat, /online, /sysinfo, /hostname (cvs_cmds.h cmdtable) """
+
+    def setUp(self):
+        super().setUp()
+        self.net.link(self.A, self.B)
+        self.a = User(self.A, 'MD1AAA')
+        self.s = User(self.A, 'MD1SYS', sysop=True)
+        self.net.pump()
+        self.a.out(), self.s.out()
+
+    def test_order_keeps_old_abbreviations(self):
+        from converse.commands import ConverseCommands
+        resolve = lambda w: ConverseCommands.resolve(w)[0]
+        self.assertEqual([resolve(w) for w in ('c', 'cs', 'h', 'ho', 'hosts', 'n', 'ni', 'o', 's', 'sy')],
+                         ['channel', 'cstat', 'help', 'hostname', 'hosts', 'name', 'nickname', 'online',
+                          'send', 'sysinfo'])
+
+    def test_cstat_is_links_and_hosts(self):
+        self.a.say('/links')
+        self.a.say('/hosts')
+        both = self.a.out()
+        self.a.say('/cstat')
+        self.assertEqual(self.a.out(), both)
+        self.a.say('/hosts #')
+        only = self.a.out()
+        self.a.say('/cstat #')
+        self.assertEqual(self.a.out(), only)
+        self.assertIn('md2nod', only)
+
+    def test_online_is_who(self):
+        self.a.say('/who')
+        who = self.a.out()
+        self.a.say('/online')
+        self.assertEqual(self.a.out(), who)
+        self.assertIn('md1aaa', who.lower())
+
+    def test_name_only_changes_the_channel(self):
+        """ /name of conversd clients: the name is ignored, the channel joined like /join """
+        self.a.say('/name md1zzz 7')
+        self.a.out()
+        self.a.say('/channel')
+        out = self.a.out()
+        self.assertIn('channel 7', out)
+        self.a.say('/who')
+        who = self.a.out().lower()
+        self.assertIn('md1aaa', who)
+        self.assertNotIn('md1zzz', who)
+        self.a.say('/name md1zzz')
+        self.assertIn('channel 7', self.a.out())
+
+    def test_sysinfo(self):
+        asked = []
+        self.A.help_provider = lambda topic, user: asked.append(topic) or 'Our node: test text\r'
+        self.a.say('/sysinfo')
+        out = self.a.out()
+        self.assertEqual(asked, ['sysinfo'])
+        self.assertTrue(out.startswith('*** PoPT-Converse'))
+        self.assertIn('Our node: test text\r', out)
+        self.assertIn('is up for', out)
+        self.A.help_provider = None                     # no help files: version and run time
+        self.a.say('/sysinfo')
+        self.assertEqual(self.a.out().count('\r'), 2)
+
+    def test_hostname_shown_to_all_changed_only_by_the_sysop(self):
+        calls = []
+
+        def hook(name):
+            calls.append(name)
+            if name == 'md1new':
+                self.A.hostname = name
+                return True, name
+            return False, {'x': 'bad name', 'md1old': 'links open'}.get(name, '?')
+        self.A.hostname_hook = hook
+        self.a.say('/hostname')
+        self.assertEqual(self.a.out(), '*** Hostname is md1nod.\r')
+        self.a.say('/hostname md1new')
+        self.assertEqual((self.a.out(), calls), ('*** You must be an operator!\r', []))
+        self.s.say('/hostname x')
+        self.assertIn('4 to 9 characters', self.s.out())
+        self.s.say('/hostname md1old')
+        self.assertIn('Not while host links are open', self.s.out())
+        self.s.say('/hostname md1new  extra')
+        self.assertEqual(self.s.out(), '*** Convers hostname changed to md1new.\r')
+        self.assertEqual(calls, ['x', 'md1old', 'md1new'])
+        self.A.hostname_hook = None
+        self.s.say('/hostname md1xyz')
+        self.assertIn('cannot be changed here', self.s.out())
+
+
 class TestLimits(_Two):
 
     def test_link_flood_is_dropped(self):

@@ -1,0 +1,5 @@
+# PoPT-Converse-Hilfe (csta, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Host-Links und erreichbare Hosts auf einen Blick
+@syntax /cstat [#]
+Zeigt /links und danach /hosts. Mit # nur die erreichbaren Hosts mit
+Laufzeit und Link, wie /hosts #.

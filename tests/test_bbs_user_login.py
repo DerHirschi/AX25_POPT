@@ -453,6 +453,14 @@ class TestAlter(unittest.TestCase):
         self.alter(c, 'LO OFF')
         self.assertEqual(self.db.entries['MD3USR'].bbs_pw_type, 'OFF')
 
+    def test_lo_hints(self):
+        """ Review P19 SOLL-1: 'A LO' alone suggests MD5, BAYCOM gets the note about listening. """
+        c, _ = self.box(entries={'MD3USR': proven(bbs_pw='k3x9qZt7')}, telnet=True)
+        self.assertIn('A LO MD5 (recommended)', self.alter(c, 'LO'))
+        self.assertEqual(self.db.entries['MD3USR'].bbs_pw_type, 'OFF')
+        self.assertIn('Prefer MD5', self.alter(c, 'LO BAYCOM'))
+        self.assertNotIn('Prefer MD5', self.alter(c, 'LO MD5'))
+
     def test_show_without_login(self):
         c, _ = self.box(entries={'MD3USR': proven(bbs_pw='k3x9q')}, telnet=False)
         c.set_parameter([])

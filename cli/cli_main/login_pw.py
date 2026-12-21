@@ -172,6 +172,39 @@ def parse_login_prompt(text: str, expected_call=None, legacy_ok=True) -> dict:
     return ret
 
 
+# BPQ node (G8BPQ, PASSWORD command; DEV-TestBBS capture of BPQ32 4.09b, TESTBBS>CLI-1):
+# every reply starts with 'ALIAS:CALL} ', the challenge is 'ALIAS:CALL} n n n n n ' (positions from 1),
+# the answer must be 'PASSWORD <5 characters>' exactly, success is 'ALIAS:CALL} Ok', a wrong answer
+# gets no reply at all.
+BPQ_LOGIN_CMD = 'PASSWORD'
+
+
+def _bpq_rest(text: str, expected_call: str):
+    """ The text after the '}' prompt of the expected station in the last line, or None. """
+    line = _last_line(text)
+    rest = _prompt_rest(line, expected_call)
+    if rest is None or rest.startswith('\x00'):
+        return None
+    head = line[:len(line) - len(rest)].rstrip()
+    if not head.endswith('}'):
+        return None
+    return rest
+
+
+def is_bpq_prompt(text: str, expected_call: str) -> bool:
+    """ BPQ challenge of the expected station: '}' prompt and 5 positions, nothing else. """
+    rest = _bpq_rest(text, expected_call)
+    if rest is None:
+        return False
+    return re.fullmatch(r'\s*\d{1,3}(?:[ \t]+\d{1,3}){4}[ \t]*', rest) is not None
+
+
+def is_login_ok(text: str, expected_call: str) -> bool:
+    """ 'Ok' of the expected station after a BPQ login ('ALIAS:CALL} Ok'). """
+    rest = _bpq_rest(text, expected_call)
+    return rest is not None and rest.strip().upper() == 'OK'
+
+
 def login_answer(pw_type: str, password: str, prompt: str, expected_call: str):
     """ Client answer to the login prompt of expected_call without line end, or None if the
         prompt does not fit. BayCom without fill characters (BaycomLogin adds fill/fake answers). """

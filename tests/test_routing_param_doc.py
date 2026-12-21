@@ -97,5 +97,60 @@ class TestFacts(unittest.TestCase):
             self.assertIn('L4_MAX_CIRCUITS', md)
 
 
+
+class TestOthers(unittest.TestCase):
+    """BPQ/XRouter column: only known keys and programs with a source, '–' where there is none."""
+    def test_keys_and_programs(self):
+        self.assertEqual(set(P.OTHER_SOURCES), {'BPQ', 'XRouter'})
+        for key, progs in P.OTHERS.items():
+            self.assertTrue(key in P.DOC or key in P.FIXED, key)
+            self.assertTrue(progs, key)
+            for prog, (name, de, en) in progs.items():
+                self.assertIn(prog, P.OTHER_SOURCES, key)
+                self.assertRegex(name, r'^[A-Z][A-Z0-9]+$', key)
+                self.assertEqual(bool(de), bool(en), key)
+
+    def test_text(self):
+        self.assertEqual(P.others('params.min_quality', 1),
+                         'BPQ MINQUAL (also per port) · XRouter MINQUAL (also per port)')
+        self.assertEqual(P.others('L4_ACKDEL', 0), 'BPQ L4DELAY · XRouter –')
+        self.assertEqual(P.others('params.l4_retrans'), '–')
+        self.assertEqual(P.others('nope'), '–')
+
+    def test_markdown_column(self):
+        for lang in (0, 1):
+            md = P.render_markdown(lang)
+            self.assertIn('| BPQ/XRouter |', md)
+            self.assertIn('BPQ/XRouter: BPQ MINQUAL', md)
+            self.assertIn('G8BPQ', md)
+            self.assertIn('XROUTER.CFG', md)
+
+
+class TestCliHelp(unittest.TestCase):
+    def test_every_cli_parameter_has_help(self):
+        from core.routing.admin import L4PARMS_TAB, PARMS_TAB
+        for _num, _label, key in PARMS_TAB + L4PARMS_TAB:
+            self.assertIn('params.' + key, P.DOC, key)
+
+    def test_width_and_languages(self):
+        for key in P.DOC:
+            for lang in (0, 1):
+                lines = P.cli_help(key, lang, head='Parms 17 Min-Quality = 40')
+                self.assertTrue(lines, key)
+                self.assertLessEqual(max(len(x) for x in lines), P.CLI_WIDTH, key)
+        de, en = P.cli_help('params.min_quality', 0), P.cli_help('params.min_quality', 1)
+        self.assertTrue(de[0].startswith(P.DOC['params.min_quality'].name[0]))
+        self.assertTrue(en[0].startswith(P.DOC['params.min_quality'].name[1]))
+        self.assertIn(P.tooltip('params.min_quality', 1).split('\n')[1].replace('–', '-').replace('·', '|'),
+                      ' '.join(en))                                                     # same facts
+        for key in P.DOC:                       # nothing the CLI encodings (CP437, Latin-1) would lose
+            for lang in (0, 1):
+                text = '\n'.join(P.cli_help(key, lang)) + P.cli_short(key, lang)
+                self.assertEqual(text.encode('cp437', 'replace').decode('cp437'), text, key)
+                text.encode('latin-1')
+        self.assertEqual(P.cli_help('nope'), [])
+        self.assertEqual(P.cli_short('nope'), '')
+
+
 if __name__ == '__main__':
     unittest.main()

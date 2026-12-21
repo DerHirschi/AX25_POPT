@@ -375,6 +375,24 @@ class TestTelnetPort(unittest.TestCase):
         self.assertEqual(self.port._stations, {})
         self.assertTrue(self.port.reserve_call(NODE))            # released again
 
+    def test_login_mode_on_the_connection(self):
+        """ BBS review P19 S2: the mode of this login is kept on the connection (cliBOX reads it for the
+        first BBS password); a later change of the UserDB entry does not change it. """
+        from ax25.ax25_ports.telnet import telnet_auth
+        entry = self.port.popt_handler.userDB.get_entry(USER, add_new=True)
+        telnet_auth.set_access(entry, telnet_auth.TN_ACCESS_CALL)
+        self.login(mode='call')
+        conn = self.port.connections[f'{USER}:{NODE}']
+        self.assertEqual(conn.telnet_login_mode, 'call')
+        telnet_auth.set_access(entry, telnet_auth.TN_ACCESS_PASSWORD)      # sysop switches during the session
+        self.assertEqual(conn.telnet_login_mode, 'call')
+        self.login(call='MD9XYZ', mode='guest')
+        self.assertEqual(self.port.connections[f'MD9XYZ:{NODE}'].telnet_login_mode, 'guest')
+
+    def test_password_login_mode(self):
+        self.login(mode='password')
+        self.assertEqual(self.port.connections[f'{USER}:{NODE}'].telnet_login_mode, 'password')
+
     def test_guest_gets_guest_rights_not_the_calls(self):
         """L3: a guest login claiming a call with level admin gets the telnet guest command list (R-M2: fixed
         level 'telnet_guest', no CONNECT/MONITOR/mailbox), not 'all'; a password login of the same call keeps

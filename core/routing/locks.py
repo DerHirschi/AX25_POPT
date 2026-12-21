@@ -89,6 +89,10 @@ def collect(peers, check=None, db=None) -> list:
             out.append(_entry(TRANSIT, SRC_AUTO, call, ALL, both=True))
         for other in sorted(get(peer, 'no_export_via', ()) or ()):
             out.append(_entry(EXPORT, SRC_LINK_CFG, call, other))
+        if get(peer, 'export_self_only', False):
+            out.append(_entry(EXPORT, SRC_LINK_CFG, ALL, call, self_only=True))
+        if get(peer, 'transit_self_only', False):
+            out.append(_entry(TRANSIT, SRC_LINK_CFG, call, ALL, both=True, self_only=True))
         for other in sorted(get(peer, 'no_transit_with', ()) or ()):
             out.append(_entry(TRANSIT, SRC_LINK_CFG, call, other, both=True))
     manual = set()
@@ -125,7 +129,9 @@ def summarize(entries: list) -> dict:
                                            routes=0, penalties=0, codes=''))
 
     for e in entries:
-        if e['kind'] == EXPORT:
+        if e['kind'] == EXPORT and e.get('self_only'):
+            link(e['other'])['export_out'] = True      # only the neighbour itself goes out
+        elif e['kind'] == EXPORT:
             link(e['link'])['export_in'] = True
             if e['both']:
                 link(e['link'])['export_out'] = True

@@ -71,4 +71,18 @@ STR_TABLE_USERDB = {
         "{} записів переведено на новий рівень:\n{}",
         "{} entradas cambiadas al nuevo nivel:\n{}",
     ),
+    # P19 review SOLL-1 (DEV-Security): hint next to the BBS login type, shown while BAYCOM is selected
+    'userdb_bbs_baycom_hint': (
+        "BAYCOM schützt nur gegen Ausprobieren, nicht gegen Mithören auf der Frequenz. MD5 bevorzugen.",
+        "BAYCOM only stops guessing, not listening on the air. Prefer MD5.",
+        "BAYCOM beschermt alleen tegen raden, niet tegen meeluisteren op de frequentie. Gebruik bij voorkeur MD5.",
+        "BAYCOM protège seulement contre les essais, pas contre l'écoute sur la fréquence. Préférez MD5.",
+        "BAYCOM chrání jen proti zkoušení, ne proti odposlechu na kmitočtu. Dejte přednost MD5.",
+        "BAYCOM chroni tylko przed zgadywaniem, nie przed podsłuchem na częstotliwości. Preferuj MD5.",
+        "BAYCOM só protege contra tentativas, não contra escuta na frequência. Prefira MD5.",
+        "BAYCOM protegge solo dai tentativi, non dall'ascolto sulla frequenza. Preferire MD5.",
+        "BAYCOM защищает только от подбора, но не от прослушивания на частоте. Лучше MD5.",
+        "BAYCOM захищає лише від підбору, а не від прослуховування на частоті. Краще MD5.",
+        "BAYCOM solo protege contra intentos, no contra la escucha en la frecuencia. Prefiera MD5.",
+    ),
 }

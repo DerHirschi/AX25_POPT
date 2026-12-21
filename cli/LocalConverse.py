@@ -72,6 +72,7 @@ class LocalConverse:
         self._permlinks    = PermLinks(clock)
         self._engine.partner_rows = self.link_rows
         self._engine.help_provider = self._help_text
+        self._engine.hostname_hook = self.set_hostname
         self._engine.restart_hook = self.restart_links
         self._engine.host_learned = self._host_learned
         # Guards _permlinks, _conn_peer, _opened, _host_wait, _close_reason (port threads and core clock).

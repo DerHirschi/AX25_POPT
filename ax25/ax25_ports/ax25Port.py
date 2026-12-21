@@ -18,6 +18,7 @@ from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
 from core.security import get_security
+from ax25.ax25_ports.dama_master import DamaMasterPortMixin
 from ax25.ax25_ports.dama_slave import DamaSlavePortMixin
 from ax25.ax25_ports.port_group import (PortGroup, estimate_airtime, RX_NEW, RX_COPY, GROUP_CHANGE_LOCK,
                                         HAND_BACK_CHECK_S)
@@ -56,7 +57,7 @@ def digi_txd_ms(port_cfg: dict) -> float:
     return txd * factor
 
 
-class AX25Port(DamaSlavePortMixin):
+class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def __init__(self, port_id: int, popt_handler):
         self._logTag = f"Port {port_id}: "
         #self.port_w_dog = time.time()   # Debuging
@@ -138,6 +139,8 @@ class AX25Port(DamaSlavePortMixin):
         self._block_incoming_conn   = 1     # 0 = no_blocking, 1 = ignore, 2 = reject, 3 = reject w msg.
         # DAMA slave (PLAN_PROTOKOLL P7, ax25/ax25_ports/dama_slave.py): off unless parm_dama_slave_mode is set
         self._dama_init(own_calls=lambda: POPT_CFG.get_stationCalls_fm_port(self.port_id))
+        # DAMA master (PLAN_PROTOKOLL P11b, ax25/ax25_ports/dama_master.py): off unless parm_dama_master
+        self._dama_master_init()
         ##############
         # AXIP VARs
         # self.axip_anti_spam = {}
@@ -288,6 +291,7 @@ class AX25Port(DamaSlavePortMixin):
         # print(ax25_frame.get_frame_conf())
         self._reset_ft_wait_timer(ax25_frame)
         self._dama_rx(ax25_frame)
+        self._dama_m_rx(ax25_frame)
         # Monitor / MH / Port-Statistic
         # self._gui_monitor(ax25frame=ax25_frame, tx=False)
         isUI = False
@@ -1208,10 +1212,11 @@ class AX25Port(DamaSlavePortMixin):
             if self._group_hold:
                 return True
         """All Connections"""
+        self._dama_m_step()     # DAMA master: whose turn (no-op when off)
         if self._tx_connection_buf():
             return True
-        if not self._dama_others_may_send():
-            """ DAMA slave: pipe, UI/beacons, digi, RX echo wait for a poll of our master """
+        if not self._dama_others_may_send() or not self._dama_m_others_may_send():
+            """ DAMA slave: pipe, UI/beacons, digi, RX echo wait for a poll of our master; master: for a pause """
             return False
         """Pipe-Tool"""
         if self._tx_pipe_buf():
@@ -1234,7 +1239,7 @@ class AX25Port(DamaSlavePortMixin):
             snd_buf = list(conn.tx_buf_ctl) + list(conn.tx_buf_2send)
             if not snd_buf:
                 continue
-            if not self._dama_may_send(conn, snd_buf):
+            if not self._dama_may_send(conn, snd_buf) or not self._dama_m_may_send(conn, snd_buf):
                 continue
             # TODO Buffer handling in ax25Conn
             conn.tx_buf_ctl = []
@@ -1546,10 +1551,29 @@ class AX25Port(DamaSlavePortMixin):
 
     ############################################################
     # Pipe-Tool
+    def _close_same_pipes(self, pipe_cfg: dict):
+        """ Close the pipes of the same identity (own call + destination) before a new one is built, so it
+        can bind and no old socket/thread stays behind (pipe P1, M5/M13). The entry is overwritten by the
+        new pipe, not removed: the port thread walks self.pipes without a lock. """
+        ident = (pipe_cfg.get('pipe_parm_own_call', ''), pipe_cfg.get('pipe_parm_address_str', ''))
+        for uid, old in list(self.pipes.items()):
+            if old is None:
+                continue
+            try:
+                old_cfg = old.get_cfg_fm_pipe()
+                if (old_cfg.get('pipe_parm_own_call', ''), old_cfg.get('pipe_parm_address_str', '')) != ident:
+                    continue
+                if old.get_pipe_connection() is not None:
+                    continue                            # pipe of a connection: not ours to replace
+                old.close_pipe()
+            except Exception as ex:
+                logger.warning(f"Port {self.port_id}: closing old pipe {uid} failed: {ex!r}")
+
     def add_pipe(self, pipe_cfg=None, pipe=None):
         if pipe is None and not pipe_cfg:
             return None
         if pipe is None:
+            self._close_same_pipes(pipe_cfg)
             try:
                 pipe = AX25Pipe(pipe_cfg=pipe_cfg)
             except AttributeError:
@@ -1558,6 +1582,12 @@ class AX25Port(DamaSlavePortMixin):
             except Exception as ex:
                 logger.error(f"Port {self.port_id}: adding AX25Pipe failed: {ex!r}", exc_info=True)
                 return None
+        old = self.pipes.get(pipe.get_pipe_uid())
+        if old is not None and old is not pipe:
+            try:
+                old.close_pipe()
+            except Exception as ex:
+                logger.warning(f"Port {self.port_id}: closing replaced pipe failed: {ex!r}")
         self.pipes[pipe.get_pipe_uid()] = pipe
         return pipe
 

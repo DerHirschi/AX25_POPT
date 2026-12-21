@@ -20,6 +20,8 @@ every method from any thread, changes return (ok: bool, text: str):
     set_hostname(name) ('' or '-' = node call) / set_host_enabled(on) / restart_links()
 A missing method answers 'not available' (the CLI works before and after V2b).
 """
+import time
+
 from cfg.logger_config import logger
 from cli.cli_modulBase import CliModulBase
 
@@ -77,6 +79,8 @@ def link_table(rows) -> list:
         note = 'locked' if r.get('locked') else ''
         if r.get('reason'):
             note = (note + ' ' + str(r['reason'])).strip()
+        elif r.get('host') and str(r['host']).lower() != str(r.get('name', '')).lower():
+            note = (note + ' host ' + str(r['host'])).strip()      # partner calls itself so (learned)
         out.append('{:<9} {:<9} {:<18} {:<6} {:>5} {:<6} {}'.format(
             str(r.get('name', ''))[:9], str(r.get('call', ''))[:9], _way(r)[:18], state[:6],
             r.get('tries', '') if r.get('tries') is not None else '', _mmss(r.get('next_try')),
@@ -88,7 +92,12 @@ def link_table(rows) -> list:
 
 def status_lines(st: dict) -> list:
     st = st or {}
+    state = str(st.get('state', '') or '')
+    since = st.get('since')          # time.time() since when the longest waiting partner is not up
+    if state and isinstance(since, (int, float)):
+        state += ' for ' + _mmss(max(0.0, time.time() - since))
     return ['Host links : {}'.format('on' if st.get('enabled') else 'off'),
+            'State      : {}'.format(state or '-'),
             'Host name  : {}'.format(st.get('hostname', '') or '-'),
             'SSID       : {}'.format(st.get('ssid', 0)),
             'Links      : {} up / {}'.format(st.get('up', 0), st.get('links', 0)),

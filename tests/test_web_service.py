@@ -53,9 +53,11 @@ class TestWebService(unittest.TestCase):
         status = svc.status()['bbs']
         self.assertTrue(status['running'])
         self.assertEqual(status['address'][0], LOCAL)
+        self.assertEqual((status['tls'], status['loopback'], status['proxy']), (False, True, False))   # GUI>WEB-3
         svc.stop()
         self.assertIsNone(register.get_active())
-        self.assertEqual(svc.status()['bbs'], {'running': False, 'address': None, 'sessions': 0, 'problem': 'off'})
+        self.assertEqual(svc.status()['bbs'], {'running': False, 'address': None, 'sessions': 0, 'problem': 'off',
+                                               'tls': False, 'loopback': False, 'proxy': False})
 
     def test_refused_start_keeps_reason(self):
         svc = self.make(Cfg(bbs={'enabled': True, 'host': '192.0.2.1'}))     # no TLS, no proxy
@@ -128,6 +130,24 @@ class TestCoreHook(unittest.TestCase):
 
     def test_without_config_section(self):
         self.assertIsInstance(service._config_web_cfg(), dict)
+
+
+class TestLoopback(unittest.TestCase):
+    def test_is_loopback(self):
+        self.assertTrue(service._is_loopback('127.0.0.1'))
+        self.assertTrue(service._is_loopback('::1'))
+        self.assertFalse(service._is_loopback('0.0.0.0'))
+        self.assertFalse(service._is_loopback('192.0.2.1'))
+        self.assertFalse(service._is_loopback('host.example'))
+
+
+    def test_status_proxy_flag(self):
+        svc = WebService(get_cfg=Cfg(), listener_factory=factory, accounts=MemAccounts())
+        svc.listeners['bbs'] = SimpleNamespace(address=('192.0.2.5', 10093), sessions={}, ssl_ctx=None,
+                                               cfg={'behind_proxy': True})      # GUI>WEB-4: TLS at the proxy
+        st = svc.status()['bbs']
+        self.assertEqual((st['running'], st['tls'], st['loopback'], st['proxy']), (True, False, False, True))
+        svc.listeners.clear()
 
 
 class TestApplyWeb(unittest.TestCase):

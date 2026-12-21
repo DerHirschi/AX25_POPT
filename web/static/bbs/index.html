@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PoPT BBS</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
 <link rel="stylesheet" href="/app.css">
 <script src="/bbs.js" defer></script>
 </head>
 <body>
 <header>
-  <h1>PoPT BBS</h1>
+  <h1><img class="logo" src="/popt_logo.png" width="32" height="32" alt="PoPT-Logo"> PoPT BBS</h1>
   <nav id="nav" hidden>
     <button type="button" data-box="P" id="tab-P">Postfach <span id="newcount"></span></button>
     <button type="button" data-box="B" id="tab-B">Bulletins</button>
@@ -85,5 +86,9 @@
     </article>
   </section>
 </main>
+<footer>
+  <small class="mute" id="about">PoPT – substantially reworked and extended with the help of AI tools (not fully AI-generated). Logo: AI-generated.</small>
+  <small id="credits" class="mute" hidden></small>
+</footer>
 </body>
 </html>
