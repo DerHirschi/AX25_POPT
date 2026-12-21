@@ -3,7 +3,6 @@ import socket
 import threading
 import time
 
-import serial
 
 from cfg.default_config import getNew_pipe_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.logger_config import logger
@@ -640,6 +639,13 @@ class AX25Pipe(object):
             logger.error(f"Pipe ({self._backend_typ}): no serial port or baud rate configured "
                          f"(port={ser_port!r}, baud={ser_baud!r})")
             raise AttributeError
+        try:
+            # pyserial is optional (PRIO 26 F5): only the serial backend needs it, the core starts without
+            import serial
+        except ImportError:
+            logger.error(f"Pipe ({self._backend_typ}): pyserial not installed, serial backend not available "
+                         f"(pip install pyserial)")
+            raise
         try:
             self._device = serial.Serial(
                 ser_port,

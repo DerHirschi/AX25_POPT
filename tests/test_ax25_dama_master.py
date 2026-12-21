@@ -478,6 +478,23 @@ class TestMasterPortHook(unittest.TestCase):
         self.assertEqual(polls[-1], True)                       # the poll opened the slave's window
         self.assertEqual(len(air), 4)
 
+    def test_repeated_errors_logged_once(self):
+        """ DEV-Logs D1 (R26): an exception that comes every port round is logged throttled, not each time """
+        class StepBroken(Exception):
+            pass
+
+        def broken(*_a, **_kw):
+            raise StepBroken('x')
+        port = self.port([FakeConn('MD1AAA:MD2BBB')], parm_dama_master=True)
+        port._dama_m.next_step = broken
+        port._dama_m.heard = broken
+        with self.assertLogs('ax25.ax25_ports.dama_master', 'WARNING') as logs:
+            for _ in range(20):
+                port._tx_handler()
+                port._dama_m_rx(_frame(0x11, to='MD1AAA', src='MD2BBB', cmd=False))
+        self.assertEqual(len([r for r in logs.output if 'DAMA master step' in r]), 1)
+        self.assertEqual(len([r for r in logs.output if 'DAMA master RX' in r]), 1)
+
     def test_port_group_blocked(self):
         port = self.port([FakeConn('MD1AAA:MD2BBB', data=1)], parm_dama_master=True)
         port.port_group = object()

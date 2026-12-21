@@ -10,7 +10,7 @@ from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
 from ax25aprs.aprs_mon_stats import APRSmonStats
-from ax25aprs.aprs_telemetry import TelemetryStore, parse_report
+from ax25aprs.aprs_telemetry import TelemetryStore, parse_base91, parse_report
 from cfg.constant import APRS_MAX_BUFFER
 from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT, \
     APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
@@ -67,6 +67,8 @@ class APRSmain(object):
         """ Loop Control """
         self.loop_is_running            = False
         self._ais_closing               = False     # own close(): socket errors that follow are expected
+        self._ais_stopped               = False     # final close (PoPT end): no new login
+        self._login_running             = False     # the thread ais_rx_task is logging in
         self._non_prio_task_timer       = time.time()
         self._runtime_sync_timer        = time.time() + APRS_RUNTIME_SYNC_INTERVAL
         self._runtime_purge_timer       = time.time() + APRS_RUNTIME_PURGE_INTERVAL
@@ -77,9 +79,8 @@ class APRSmain(object):
         """ AIS """
         self.ais_rx_buff = deque([] * APRS_MAX_BUFFER, maxlen=APRS_MAX_BUFFER)
         self._ais_active = ais_cfg.get('ais_active', False)
-        if self._ais_active:
-            """ Init (Login to APRS-Server) """
-            self._login()
+        # No login here: it runs in the thread ais_rx_task, building must not wait for the network
+        # (DEV-Core P2: APRS is built before the ports).
         logger.info("APRS-IS: Init complete")
 
     def del_ais_rx_buff(self):
@@ -184,17 +185,16 @@ class APRSmain(object):
             self._ais.logger.addFilter(self._ais_log_filter)
         try:
             self._ais.connect()
-        except aprslib.ConnectionError:
-            logger.error("APRS-IS: Connecting to APRS-Server failed! Connection Error !")
+        except (aprslib.ConnectionError, aprslib.LoginError, IndexError, OSError) as ex:
+            if self._ais_stopped:
+                logger.debug(f"APRS-IS: login ended by close: {ex!r}")
+            else:
+                kind = 'Login Error' if isinstance(ex, aprslib.LoginError) else 'Connection Error'
+                logger.error(f"APRS-IS: Connecting to APRS-Server failed! {kind} !")
             self._ais = None
             return False
-        except aprslib.LoginError:
-            logger.error("APRS-IS: Connecting to APRS-Server failed! Login Error !")
-            self._ais = None
-            return False
-        except IndexError:
-            logger.error("APRS-IS: Connecting to APRS-Server failed! IndexError !")
-            self._ais = None
+        if self._ais_stopped:                   # closed while logging in
+            self._close_connection()
             return False
 
         if ais_filter:
@@ -210,23 +210,24 @@ class APRSmain(object):
         self._watchdog_last = time.time() + self._parm_watchdog
 
     def _watchdog_task(self, run_now=False):
-        if not self._ais_active:
+        if not self._ais_active or self._ais_stopped:
             return
         if time.time() < self._watchdog_last and not run_now:
+            return
+        if self._login_running:                 # a login is on its way (thread ais_rx_task)
+            self._watchdog_reset()
             return
         logger.warning("APRS-IS: Watchdog: No APRS-Server activity detected! ")
         if self.loop_is_running:
             logger.warning("APRS-IS: Watchdog: Try to close old connection!")
-            self.ais_close()
+            self._close_connection()
             self._watchdog_last = time.time() + 10
             return
+        # the login runs in the new thread (ais_rx_task), never here in the core tasker / GUI (reinit)
         logger.info("APRS-IS: Watchdog: Try reconnecting to APRS-Server !")
-        if self._login():
-            logger.info("APRS-IS: Watchdog:  APRS-Server login successful!")
-            self._port_handler.init_aprs_ais(aprs_obj=self)
-            self._watchdog_last = time.time() + self._parm_watchdog
-            return
-        logger.error("APRS-IS: Watchdog: Failed to reconnecting to APRS-Server!")
+        self._watchdog_reset()
+        if not self._port_handler.init_aprs_ais(aprs_obj=self):
+            logger.error("APRS-IS: Watchdog: Failed to reconnecting to APRS-Server!")
 
     def task(self):
         # self.prio_tasks()
@@ -256,8 +257,25 @@ class APRSmain(object):
 
     ################################
     # APRS Server Stuff
+    def _connected(self) -> bool:
+        ais = self._ais
+        return ais is not None and bool(getattr(ais, '_connected', False))
+
     def ais_rx_task(self):
-        """ Thread loop called fm Porthandler Init """
+        """ Thread loop called fm Porthandler Init: login (if not connected), then the consumer """
+        if not self._ais_active or self._ais_stopped:
+            return
+        if not self._connected():
+            self._login_running = True
+            try:
+                logged_in = self._login()
+            except Exception as ex:             # never let the thread die with a traceback only
+                logger.error(f"APRS-IS: login failed: {ex!r}", exc_info=True)
+                logged_in = False
+            finally:
+                self._login_running = False
+            if not logged_in:
+                return
         if self._ais is not None:
             if self._ais_active:
                 # print("APRS-Consumer start")
@@ -307,7 +325,14 @@ class APRSmain(object):
         return not self._ais_closing
 
     def ais_close(self):
+        """ Final close (PoPT end): no new login afterwards; a login still running ends at once
+        (socket shut down) or after its connect timeout (APRS_IS.CONNECT_TIMEOUT) """
         logger.info("APRS-IS: close")
+        self._ais_stopped = True
+        self._close_connection()
+
+    def _close_connection(self):
+        """ Close the current connection (watchdog: a new login follows) """
         ais = self._ais     # one read: other threads may set it to None meanwhile
         if ais is not None:
             self._ais_closing = True
@@ -323,7 +348,7 @@ class APRSmain(object):
             if sock is not None:
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
-                except OSError:
+                except OSError:     # socket already closed or never connected: nothing left to wake
                     pass
             ais.close()
 
@@ -421,6 +446,14 @@ class APRSmain(object):
                 self.telemetry.add_report(aprs_pack.get('from', ''), report, aprs_pack.get('port_id', ''), source)
         elif fmt == 'telemetry-message':
             self.telemetry.add_definition(aprs_pack.get('addresse', ''), aprs_pack)
+        elif isinstance(aprs_pack.get('telemetry'), dict):
+            # T3: Base91 telemetry in the comment of a position (aprslib found it); values from the raw
+            # info field, so that values not sent stay missing
+            raw = str(aprs_pack.get('raw', '') or '')
+            report = parse_base91(raw.split(':', 1)[1] if ':' in raw else '')
+            if report is not None:
+                source = 'IS' if aprs_pack.get('port_id', '') == APRS_INET_PORT_ID else 'RF'
+                self.telemetry.add_report(aprs_pack.get('from', ''), report, aprs_pack.get('port_id', ''), source)
 
     ################################
     # TX

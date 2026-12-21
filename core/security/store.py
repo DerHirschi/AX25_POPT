@@ -37,7 +37,14 @@ def month_key(ts: float) -> str:
     return time.strftime('%Y-%m', time.localtime(ts))
 
 
+# AP-10 S2: files that exist but could not be read at the start (rights, I/O). They are never overwritten
+# until the next start, else the next save would replace the intact bans with an empty list.
+_UNREADABLE = set()
+
+
 def write_json_atomic(path: str, obj):
+    if os.path.abspath(path) in _UNREADABLE:
+        raise OSError(f'{path} could not be read at the start, not overwritten (fix the file rights, restart)')
     tmp = path + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as file:
         json.dump(obj, file, ensure_ascii=False, separators=(',', ':'))
@@ -52,13 +59,18 @@ def read_json(path: str, default=None):
             return json.load(file)
     except FileNotFoundError:
         return default
-    except (OSError, ValueError) as ex:
+    except ValueError as ex:                        # broken JSON (also bad UTF-8): keep it aside, start empty
         logger.error(f'Security: {path} not readable: {ex}')
         try:
             os.replace(path, path + '.bad')
             logger.error(f'Security: {path} moved to {path}.bad')
         except OSError:
             pass
+        return default
+    except OSError as ex:                           # file may be intact (rights, I/O): leave it, never overwrite
+        _UNREADABLE.add(os.path.abspath(path))
+        logger.error(f'Security: {path} not readable ({ex}) - left as it is and not overwritten until the '
+                     f'next start; fix the file rights')
         return default
 
 

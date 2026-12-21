@@ -143,14 +143,17 @@ class FileTransferManager(PoPTToplevel):
         self._ask_bar.hide()
         ctl = ttk.Frame(det)
         ctl.pack(fill=tk.X, pady=(6, 0))
-        ttk.Label(ctl, text=self._getTabStr('ft_det_wait')).pack(side=tk.LEFT)
+        # send pause: only for a send - hidden while a receive is selected (GUI KANN-1)
+        self._wait_box = ttk.Frame(ctl)
+        self._wait_box.pack(side=tk.LEFT)
+        ttk.Label(self._wait_box, text=self._getTabStr('ft_det_wait')).pack(side=tk.LEFT)
         self._tx_wait_var = tk.StringVar(self)
-        self._spin = ttk.Spinbox(ctl, textvariable=self._tx_wait_var, width=4, from_=0, to=360, increment=5,
-                                 state='disabled', command=self._tx_wait_combox_cmd)
+        self._spin = ttk.Spinbox(self._wait_box, textvariable=self._tx_wait_var, width=4, from_=0, to=360,
+                                 increment=5, state='disabled', command=self._tx_wait_combox_cmd)
         self._spin.pack(side=tk.LEFT, padx=(4, 2))
         for seq in ('<Return>', '<KP_Enter>', '<FocusOut>'):
             self._spin.bind(seq, self._tx_wait_combox_cmd)
-        ttk.Label(ctl, text='s').pack(side=tk.LEFT, padx=(0, 12))
+        ttk.Label(self._wait_box, text='s').pack(side=tk.LEFT, padx=(0, 12))
         self._pause_btn = ttk.Button(ctl, text=self._getTabStr('ft_btn_pause'), command=self._pause_btn_cmd,
                                      state='disabled')
         self._pause_btn.pack(side=tk.LEFT)
@@ -293,6 +296,11 @@ class FileTransferManager(PoPTToplevel):
                                   text=self._getTabStr('ft_btn_resume' if row and row['state'] == 'ft_st_pause'
                                                        else 'ft_btn_pause'))
         self._spin.configure(state='normal' if active and row['dir'] == 'TX' else 'disabled')
+        receive = bool(row) and row['dir'] == 'RX'
+        if receive and self._wait_box.winfo_manager():
+            self._wait_box.pack_forget()
+        elif not receive and not self._wait_box.winfo_manager():
+            self._wait_box.pack(side=tk.LEFT, before=self._pause_btn)
         if row is not None and str(self.focus_get()) != str(self._spin):
             self._tx_wait_var.set(str(row['wait']))
 

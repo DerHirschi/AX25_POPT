@@ -82,6 +82,11 @@ _BBS_FIELDS = (
     ('reg_approve', ('Freigabe durch den Sysop', 'Approval by the sysop'),
      ('Neue Konten dürfen nur lesen, bis der Sysop sie freigibt.',
       'New accounts may only read until the sysop approves them.')),
+    ('converse', ('Converse über die Webseite', 'Converse over the web page'),
+     ('Freigegebene Web-Nutzer können am Converse teilnehmen (Reiter „Converse“). Ob ihre Texte über Host-Links '
+      'gehen, stellt der Converse-Tab ein (ab Werk nur lokal).',
+      'Approved web users can join the converse (tab "Converse"). Whether their texts go over host links is set '
+      'in the converse tab (local only by default).')),
 )
 
 

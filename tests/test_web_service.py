@@ -112,7 +112,10 @@ class TestCoreHook(unittest.TestCase):
     def test_never_raises(self):
         def broken():
             raise RuntimeError('config broken')
-        svc = start_web(None, get_cfg=broken, listener_factory=factory)
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            svc = start_web(None, get_cfg=broken, listener_factory=factory)
+        self.assertIn('Web: start failed: config broken', logs.output[0])
+        self.assertTrue(logs.records[0].exc_info)                   # with traceback, not on stderr
         self.assertIs(service.get_web_service(), svc)
         self.assertEqual(svc.listeners, {})
         stop_web()
@@ -148,6 +151,72 @@ class TestLoopback(unittest.TestCase):
         st = svc.status()['bbs']
         self.assertEqual((st['running'], st['tls'], st['loopback'], st['proxy']), (True, False, False, True))
         svc.listeners.clear()
+
+
+class TestConverseSwitch(unittest.TestCase):
+    """ PRIO 42: the converse is only installed with web.bbs.converse on (default off). """
+    def setUp(self):
+        self.addCleanup(register.set_active, None)
+
+    def routes(self, **bbs):
+        svc = WebService(SimpleNamespace(get_loConverse=lambda: None), get_cfg=Cfg(bbs=dict(enabled=True, host=LOCAL, **bbs)),
+                         listener_factory=factory, accounts=MemAccounts())
+        svc.start()
+        self.addCleanup(svc.stop)
+        listener = svc.listeners['bbs']
+        return {path for (method, path) in listener.app.routes}, svc.apis["bbs"]
+
+    def test_default_off(self):
+        from cfg.web_cfg import getNew_web_cfg
+        self.assertIs(getNew_web_cfg()['bbs']['converse'], False)
+        routes, api = self.routes()
+        self.assertNotIn('/api/conv/join', routes)
+        self.assertFalse(api.converse)
+
+    def test_on(self):
+        routes, api = self.routes(converse=True)
+        self.assertTrue({'/api/conv/join', '/api/conv/say', '/api/conv/poll', '/api/conv/leave'} <= routes)
+        self.assertTrue(api.converse)
+
+
+class TestSetupCheck(unittest.TestCase):
+    """ SECURITY>WEB-5: hint 'web_plain' for areas that really listen in clear text on the network. """
+    def svc(self, **areas):
+        svc = WebService(get_cfg=Cfg(), listener_factory=factory, accounts=MemAccounts())
+        for area, (host, tls, proxy) in areas.items():
+            svc.listeners[area] = SimpleNamespace(address=(host, 10093), sessions={},
+                                                  ssl_ctx=object() if tls else None, cfg={'behind_proxy': proxy})
+        self.addCleanup(svc.listeners.clear)
+        return svc
+
+    def test_plain_on_net(self):
+        hints = service.setup_hints(self.svc(bbs=('192.0.2.5', False, False), sys=('192.0.2.5', False, False)))
+        self.assertEqual([(h['check'], h['obj'], h['severity']) for h in hints],
+                         [('web_plain', 'bbs', 'warn'), ('web_plain', 'sys', 'alarm')])
+        self.assertEqual(hints[1]['ref'], 'service:web_sys')
+        self.assertEqual(hints[1]['text_key'], 'sec_hint_web_plain')
+        self.assertEqual((hints[0]['args']['host'], hints[0]['args']['port']), ('192.0.2.5', 10093))
+
+    def test_no_hint(self):
+        self.assertEqual(service.setup_hints(self.svc(bbs=('127.0.0.1', False, False),      # loopback
+                                                      sys=('192.0.2.5', True, False))), [])   # TLS
+        self.assertEqual(service.setup_hints(self.svc(bbs=('192.0.2.5', False, True))), [])   # proxy
+        self.assertEqual(service.setup_hints(self.svc()), [])                               # nothing runs
+        stop_web()
+        self.assertEqual(service.setup_hints(), [])                                         # no service
+
+    def test_never_raises(self):
+        broken = SimpleNamespace(status=lambda: 1 / 0)
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.assertEqual(service.setup_hints(broken), [])
+
+    def test_registered_on_start(self):
+        calls = []
+        sec = SimpleNamespace(register_check=lambda name, fnc: calls.append((name, fnc)))
+        self.addCleanup(stop_web)
+        self.addCleanup(register.set_active, None)
+        start_web(None, get_cfg=Cfg(), listener_factory=factory, accounts=MemAccounts(), get_security=lambda: sec)
+        self.assertEqual(calls, [('web', service.setup_hints)])
 
 
 class TestApplyWeb(unittest.TestCase):

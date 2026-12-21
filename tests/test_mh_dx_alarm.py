@@ -287,8 +287,17 @@ class TestAlarmCfg(_AlarmCase):
         self.assertEqual((saved['parm_distance_alarm'], saved['parm_alarm_ports'], saved['dx_alarm_hist']),
                          (80, [1, 3], []))
 
+    def test_limits_match_the_schema(self):
+        from cfg.schema.mh import ENTRIES
+        from ax25.ax25_util.ax25MHList import ALARM_INT_MAX
+        schema = {e['path'].split('.', 1)[1]: e['range'][1] for e in ENTRIES
+                  if e['path'].split('.', 1)[1] in ALARM_INT_MAX}
+        self.assertEqual(schema, ALARM_INT_MAX)
+        self.assertTrue(self.mh.set_alarm_cfg({'parm_alarm_auto_reset_min': 1440}))
+
     def test_set_invalid_changes_nothing(self):
-        for bad in ({'parm_distance_alarm': -1}, {'parm_alarm_auto_reset_min': -5}, {'parm_lastseen_alarm': 'x'}, {'parm_alarm_ports': [10]},
+        for bad in ({'parm_distance_alarm': -1}, {'parm_alarm_auto_reset_min': -5},
+                    {'parm_alarm_auto_reset_min': 1441}, {'parm_distance_alarm': 20001}, {'parm_lastseen_alarm': 3651}, {'parm_lastseen_alarm': 'x'}, {'parm_alarm_ports': [10]},
                     {'parm_alarm_ports': [0, -1]}, {'parm_alarm_ports': None}):
             self.assertFalse(self.mh.set_alarm_cfg(dict(bad, parm_new_call_alarm=True)), bad)
         self.assertFalse(self.mh.parm_new_call_alarm)

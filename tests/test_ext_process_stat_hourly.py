@@ -4,6 +4,7 @@ fake clock as in test_ext_process_manager - nothing is started."""
 import time
 import unittest
 
+from cfg.logger_config import logger
 from core.ext_process.manager import ExtProcessManager
 from core.statistics.extproc_provider import ExtProcStatProvider
 from tests.test_ext_process_manager import _Clock, _FakePopen, _Probe, _spec
@@ -80,6 +81,23 @@ class TestExtProcStatHourly(unittest.TestCase):
         self.run_for(10)
         self.assertEqual(self.mgr.get_instance('dw2').state, 'foreign')
         self.assertEqual((self.count('start:dw2'), self.count('up_s:dw2')), (0, 0))
+
+    def test_failing_counter_logged_once(self):
+        """ AP-10 B13 (DEV-Cleanup): a counter that raises never stops the supervisor; one ERROR line """
+        class _Broken:
+            def add(self, *a, **kw):
+                raise RuntimeError('ring broken')
+        self.mgr.stat_hourly = _Broken()
+        with self.assertLogs(logger, 'ERROR') as cm:
+            self.mgr.start('dw1')
+            self.run_for(3)
+            self.popen.last.returncode = 1      # crash
+            self.mgr.tick()
+            self.run_for(6)                     # automatic restart
+        self.assertEqual(self.mgr.get_instance('dw1').state, 'running')
+        lines = [r for r in cm.output if 'statistics counter failed' in r]
+        self.assertEqual(len(lines), 1, cm.output)
+        self.assertIn('ring broken', lines[0])
 
     def test_provider_reads_the_real_manager(self):
         self.mgr.start('dw1')

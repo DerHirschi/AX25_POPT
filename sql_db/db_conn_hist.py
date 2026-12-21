@@ -170,6 +170,8 @@ class ConnHistDBMixin:
         before_id: only entries older than the entry with this ID (keyset: pass the ID of the last row of the
         previous page); an unknown ID gives [].
         Filters: port_id; call (exact from_call); call_base (the call with every SSID: 'MD1ABC', 'MD1ABC-1' ..., uses the index);
+        call and call_base are upper-cased first (calls are stored upper case), so SQLite (case-sensitive) and MySQL
+        (case-insensitive collation) give the same rows;
         typ_like (SQL LIKE pattern on typ); since <= time < until (datetime or time text); incoming (bool).
         """
         where, args = [], []
@@ -184,10 +186,10 @@ class ConnHistDBMixin:
             args.append(int(port_id))
         if call:
             where.append('from_call = %s')
-            args.append(str(call))
+            args.append(str(call).strip().upper())
         if call_base:
             # base and base-<SSID>; a range instead of LIKE, so the index on from_call is used ('.' follows '-')
-            base = str(call_base).split('-')[0]
+            base = str(call_base).strip().upper().split('-')[0]
             where.append("(from_call = %s OR (from_call >= %s AND from_call < %s))")
             args += [base, base + '-', base + '.']
         if typ_like:

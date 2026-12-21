@@ -11,16 +11,17 @@ import logging
 import threading
 from collections import deque
 
-import serial
+from ax25.ax25_ports.serial_opt import serial, SerialException, require_serial    # pyserial optional (F5)
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error
 from ax25.ax25_l2.ax25_6pack import SixPackLink, led_cmd
-from .ax25Port import AX25Port
+from .ax25Port import AX25Port, RX_POLL_S
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 
-SIXPACK_READ_TIMEOUT = 0.05     # short: the channel access runs in the read loop (slot time 10 ms units)
+SIXPACK_READ_TIMEOUT = RX_POLL_S    # short: the channel access runs in the read loop (slot time 10 ms units);
+                                    # R29: the common driver read limit (was 0.05 s)
 
 
 class SixPackSerial(AX25Port):
@@ -52,6 +53,7 @@ class SixPackSerial(AX25Port):
         if not self._loop_is_running:
             return
         logger.info(self._logTag + "6PACK serial INIT")
+        require_serial(self._logTag)
         try:
             self.device = self._open_serial()
             self.device_is_running = True
@@ -125,7 +127,7 @@ class SixPackSerial(AX25Port):
             except Exception:
                 to_read = 1
             data = self.device.read(to_read)
-        except serial.SerialException:
+        except SerialException:
             return None
         except Exception as e:
             logger.warning(f'Port {self.port_id}: 6PACK device error {e}')

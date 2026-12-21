@@ -50,6 +50,22 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'APRS wizard: {ex!r}', exc_info=True)
 
+    def _open_converse_wizard(self):
+        """ Settings > Converse assistant (DEV-Wizard W15); imported late like the port wizard. """
+        try:
+            from gui.wizard.converse_app import open_converse_wizard
+            open_converse_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Converse wizard: {ex!r}', exc_info=True)
+
+    def _open_node_wizard(self):
+        """ Settings > Node assistant (DEV-Wizard W10); imported late like the port wizard. """
+        try:
+            from gui.wizard.node_app import open_node_wizard
+            open_node_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Node wizard: {ex!r}', exc_info=True)
+
     def _open_netrom_wizard(self):
         """ Settings > NET/ROM link assistant (DEV-Wizard W6); imported late like the port wizard. """
         try:
@@ -206,8 +222,14 @@ class GuiUtilities:
         MenuSettings.add_command(label=self._getTabStr('wz_aw_menu'),
                                  command=self._open_aprs_wizard,
                                  underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_rn_menu'),
+                                 command=self._open_node_wizard,
+                                 underline=0)
         MenuSettings.add_command(label=self._getTabStr('wz_nl_menu'),
                                  command=self._open_netrom_wizard,
+                                 underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_cw_menu'),
+                                 command=self._open_converse_wizard,
                                  underline=0)
         MenuSettings.add_separator()
 

@@ -212,6 +212,10 @@ Abweichungen stehen in Abschnitt 9.
   LINK <name> <host>                 Link-Tabelle eines Hosts (/links @host)
 
   Kanäle mit Flag l (lokal) gehen nicht über Host-Links.
+  Web-Nutzer (Brücke 'web', PRIO 42) bleiben ab Werk auf diesem Host:
+  nichts von ihnen geht über Host-Links, auch nicht in der Bestandsliste
+  (web_hostnet = aus). Mit web_hostnet = an sind sie normale lokale
+  Nutzer. Der Zusatz '(web)' in /who gilt nur auf diesem Host.
   Jedes Ereignis geht an jeden anderen Link höchstens einmal und nie
   zurück an seine Quelle.
 

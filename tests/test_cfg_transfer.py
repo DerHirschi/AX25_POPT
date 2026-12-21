@@ -6,6 +6,7 @@ Every test runs in its own temporary working directory (all PoPT paths are relat
 a second directory plays the "other" PoPT installation the export is imported into.
 Addresses are documentation examples (RFC 5737), secrets are dummies.
 """
+import copy
 import datetime
 import json
 import math
@@ -443,6 +444,80 @@ class RoutingImportRulesTest(unittest.TestCase):
         self.assertEqual((new['enabled'], new['links'][0]['enabled'], new['check']['cyclic']), (False, False, False))
 
 
+class SecurityImportTest(unittest.TestCase):
+    """ SECURITY>CONFIG-1/-2, decision DEV-Koordination R27: a foreign export neither makes networks trusted
+    nor switches the protection off; weaker rule modes are taken but reported """
+
+    def test_local_paths(self):
+        old = {'enabled': True, 'tx_block': True, 'protect': [{'net': '192.0.2.0/24', 'note': ''}],
+               'trusted_proxies': {}, 'own_call_guard': {'known': ['MD1ABC'], 'measure': False},
+               'ban_base_min': 10}
+        new = {'enabled': False, 'tx_block': True, 'protect': [], 'whitelist': {'tnc_emu': {'enabled': True}},
+               'trusted_proxies': {'web_bbs': [{'net': '198.51.100.0/24', 'note': ''}]},
+               'own_call_guard': {'known': ['MD6EVL'], 'measure': True}, 'ban_base_min': 5}
+        kept = []
+        T._keep_local_paths('security', old, new, T.IMPORT_LOCAL_PATHS['security'], kept)
+        self.assertEqual(new, {'enabled': True, 'tx_block': True, 'protect': [{'net': '192.0.2.0/24', 'note': ''}],
+                               'trusted_proxies': {}, 'own_call_guard': {'known': ['MD1ABC'], 'measure': True},
+                               'ban_base_min': 5})                       # whitelist: no local value -> default
+        # switching off and an empty list count as changes too
+        self.assertEqual(sorted(kept), ['security.enabled', 'security.own_call_guard.known', 'security.protect',
+                                        'security.trusted_proxies', 'security.whitelist'])
+        # the same values: no note; missing in the file: the local value stays
+        new = {'enabled': True, 'own_call_guard': {'measure': False}}
+        kept = []
+        T._keep_local_paths('security', old, new, T.IMPORT_LOCAL_PATHS['security'], kept)
+        self.assertEqual((kept, new['protect'], new['own_call_guard']['known']),
+                         ([], [{'net': '192.0.2.0/24', 'note': ''}], ['MD1ABC']))
+
+    def weaker(self, old, new):
+        weaker = []
+        rules_path, order, normalizer = T.IMPORT_WEAKER_MODES['security']
+        T._weaker_modes('security', old, new, rules_path, order, normalizer, weaker)
+        return weaker
+
+    def test_weaker_modes(self):
+        # effective modes after normalization (rule ids from core/security/rules.RULE_DEFS)
+        old = {'rules': {'protocol_probe': {'mode': 'ban'}, 'login_fail': {'mode': 'warn'},
+                         'flood': {'mode': 'ban', 'per_service': {'web_sys': {'mode': 'ban'}}}}}
+        new = {'rules': {'protocol_probe': {'mode': 'off'}, 'login_fail': {'mode': 'ban'},
+                         'flood': {'mode': 'warn', 'per_service': {'web_sys': {'mode': 'off'},
+                                                                   'web_bbs': {'mode': 'ban'}}}}}
+        self.assertEqual(sorted(self.weaker(old, new)), ['security.rules.flood.mode: ban -> warn',
+                                                         'security.rules.flood.per_service.web_sys.mode: ban -> off',
+                                                         'security.rules.protocol_probe.mode: ban -> off'])
+        self.assertEqual(new['rules']['protocol_probe']['mode'], 'off')     # taken, only reported
+        # same rules, an invalid mode (normalized to the default ban): no note
+        same = copy.deepcopy(old)
+        same['rules']['protocol_probe']['mode'] = 'x'
+        self.assertEqual(self.weaker(old, same), [])
+        # a rule the file leaves out falls back to the default: weaker than a stricter local one
+        self.assertIn('security.rules.flood.mode: ban -> warn', self.weaker(old, {'rules': {}}))
+
+    def test_deleted_service_mode_is_weaker(self):
+        # SECURITY>CONFIG-4 MUSS-1: a stored per_service replaces the defaults; a file without web_sys
+        # lets login_fail on web_sys fall back to the rule mode warn (user N47: ban)
+        old = {'rules': {'login_fail': {'mode': 'warn', 'per_service': {'web_sys': {'mode': 'ban'}}}}}
+        for per_service in ({}, {'web_bbs': {'mode': 'warn'}}):
+            with self.subTest(per_service=per_service):
+                new = {'rules': {'login_fail': {'mode': 'warn', 'per_service': per_service}}}
+                self.assertEqual(self.weaker(old, new), ['security.rules.login_fail.per_service.web_sys.mode: ban -> warn'])
+
+    def test_missing_node_and_measure(self):
+        # SECURITY>CONFIG-4 NIT-1: the file without own_call_guard keeps the local list; measure only
+        # switches on locally
+        old = {'own_call_guard': {'known': ['MD1ABC'], 'measure': False}}
+        new = {'enabled': True}
+        T._keep_local_paths('security', old, new, T.IMPORT_LOCAL_PATHS['security'], [])
+        self.assertEqual(new['own_call_guard'], {'known': ['MD1ABC']})
+        new = {'own_call_guard': {'measure': True}}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['security']:
+            T._never_switched_on(old, new, path)
+        self.assertFalse(new['own_call_guard']['measure'])
+        new = {'own_call_guard': {'measure': True}}
+        T._never_switched_on({'own_call_guard': {'measure': True}}, new, ('own_call_guard', 'measure'))
+        self.assertTrue(new['own_call_guard']['measure'])
+
 class LocalFieldsTest(unittest.TestCase):
     """ pipe finding M10: files, devices, programs and network endpoints never come from the file """
 
@@ -670,6 +745,32 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
             self.assertEqual(data['aprs_msg_pool']['bulletin'], [('local', 'bln')])
             self.assertEqual(data['aprs_msg_pool']['message'], [])
 
+    def test_mh_runtime_and_rx_dir(self):
+        # central tables (cfg/schema): mh_cfg alarm history and last_alive are runtime data (not exported,
+        # the local ones stay); ft_cfg.rx_dir is a local field that is not even exported (R17 SOLL-5)
+        os.chdir(self._tmp.name)
+        mh = dict(self.src.get_CFG_MH(), dx_alarm_hist=['MD6HIS'], last_alive=1234, parm_distance_alarm=77)
+        self.src.set_CFG_MH(mh)
+        self.src.set_ft_cfg(dict(self.src.get_ft_cfg(), rx_dir='src_dir'))
+        doc = T.build_export(self.src, sections=['general'])
+        os.chdir(self._dst_tmp.name)
+        self.assertFalse({'dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive'} & set(doc['sections']['general']['mh_cfg']))
+        self.assertNotIn('rx_dir', doc['sections']['general']['ft_cfg'])
+        self.dst.set_CFG_MH(dict(self.dst.get_CFG_MH(), dx_alarm_hist=['MD7LOC'], last_alive=99))
+        self.dst.set_ft_cfg(dict(self.dst.get_ft_cfg(), rx_dir='dst_dir'))
+        doc = T.loads_export(T.dumps_export(doc))
+        doc['sections']['general']['mh_cfg']['last_alive'] = 0          # a hand-made file
+        doc['sections']['general']['ft_cfg']['rx_dir'] = 'foreign_dir'
+        for mode in T.MODES:
+            with self.subTest(mode):
+                result = T.apply_import(self.dst, doc, modes={'general': mode}, sections=['general'], backup=False)
+                got = self.dst.get_CFG_MH()
+                self.assertEqual((got['dx_alarm_hist'], got['last_alive'], got['parm_distance_alarm']),
+                                 (['MD7LOC'], 99, 77))
+                self.assertEqual(self.dst.get_ft_cfg()['rx_dir'], 'dst_dir')
+                self.assertIn('ft_cfg.rx_dir', result['kept_local'])
+        os.chdir(self._tmp.name)
+
     def test_old_runtime_subkeys_in_import_stay_out(self):
         doc = T.loads_export(self.text_full)
         doc['sections']['aprs']['aprs_ais']['aprs_msg_pool'] = {'message': [('old', 'msg')]}
@@ -679,6 +780,7 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
     def test_merge_and_replace(self):
         mcast = self.dst.get_MCast_CFG()
         mcast['mcast_axip_list'] = {'MD7LOC': ('198.51.100.2', 10093)}
+        mcast['mcast_fixed_add'] = ['MD7LOC']
         self.dst.set_MCast_CFG(mcast)
         local_beacon = getNew_BEACON_cfg()
         local_beacon.update(own_call='MD7LOC')
@@ -691,6 +793,8 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         T.apply_import(self.dst, doc, modes={'mcast': T.MODE_REPLACE, 'beacons': T.MODE_REPLACE},
                        sections=['mcast', 'beacons'], backup=False)
         self.assertEqual(set(self.dst.get_MCast_CFG()['mcast_axip_list']), {'MD7LOC'})
+        # the fixed marks belong to the addresses: local too (MULTICAST>CONFIG-8 a)
+        self.assertEqual(self.dst.get_MCast_CFG()['mcast_fixed_add'], ['MD7LOC'])
         self.assertEqual([b['own_call'] for b in self.dst.get_Beacon_tasks()], ['MD1ABC'])
 
     def test_converse_host_links_merged_by_name(self):
@@ -811,6 +915,36 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual({l['call']: l['enabled'] for l in routing['links']}, {'MD4NOD': False, 'MD5NOD': True})
                 self.assertEqual(routing['links'][0]['axip_ip'], '203.0.113.10')     # the link itself comes
                 self.assertEqual({str(k): v for k, v in routing['auto']['ports'].items() if v}, {})
+        os.chdir(self._tmp.name)
+
+    def test_import_keeps_security_protection(self):
+        # R27: protection list, proxies, whitelist and the switches stay; a weaker rule is reported
+        os.chdir(self._tmp.name)
+        sec = self.src.get_security_cfg()
+        sec.update(enabled=False, tx_block=False, protect=[{'net': '198.51.100.0/24', 'note': 'foreign'}],
+                   trusted_proxies={'web_bbs': [{'net': '198.51.100.7', 'note': ''}]}, ban_base_min=20)
+        rule_id = next(iter(sec['rules']))
+        sec['rules'][rule_id]['mode'] = 'off'
+        self.src.set_security_cfg(sec)
+        doc = T.loads_export(T.dumps_export(T.build_export(self.src, sections=['security'])))
+        os.chdir(self._dst_tmp.name)
+        for mode in T.MODES:
+            with self.subTest(mode):
+                local = self.dst.get_security_cfg()
+                local.update(enabled=True, tx_block=True, protect=[{'net': '192.0.2.0/24', 'note': 'local'}],
+                             trusted_proxies={})
+                local['rules'][rule_id]['mode'] = 'ban'
+                self.dst.set_security_cfg(local)
+                preview = T.preview_import(self.dst, doc, {'security': mode})
+                self.assertIn(f'security.rules.{rule_id}.mode: ban -> off', preview['security']['weaker'])
+                result = T.apply_import(self.dst, doc, modes={'security': mode}, sections=['security'], backup=False)
+                got = self.dst.get_security_cfg()
+                self.assertEqual((got['enabled'], got['tx_block'], got['trusted_proxies']), (True, True, {}))
+                self.assertEqual([p['net'] for p in got['protect']], ['192.0.2.0/24'])
+                self.assertEqual(got['ban_base_min'], 20)                   # times come from the file
+                self.assertEqual(got['rules'][rule_id]['mode'], 'off')       # taken ...
+                self.assertIn(f'security.rules.{rule_id}.mode: ban -> off', result['weaker'])   # ... and reported
+                self.assertIn('security.enabled', result['kept_local'])
         os.chdir(self._tmp.name)
 
     def test_import_never_switches_host_links_on(self):

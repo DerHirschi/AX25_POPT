@@ -25,6 +25,7 @@ from gui.settings.guiRxEchoSettings import RxEchoSettings
 from gui.settings.guiMonColorSettings import MonColorSettings
 from gui.settings.guiStationSettings import StationSettingsWin
 from gui.settings.guiWebSettings import WebSettings
+from gui.settings.guiNotifySettings import NotifySettings
 from gui.settings.guiFTSettings import FTSettings
 
 
@@ -72,6 +73,7 @@ class SettingsMain(tk.Toplevel):
             'converse_settings' : ConverseSettings,    # DEV-Converse, host links (PRIO 9)
             'cfg_monc_tab'      : MonColorSettings,     # DEV-GUI G6b
             'web_settings'      : WebSettings,          # DEV-GUI, PRIO 21 (B-0155), local only
+            'notify_settings'   : NotifySettings,       # DEV-Plan-Headless E5 (B-0304), local only
             'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
             'cfg_transfer_tab'  : ConfigTransferTab,
         }
@@ -221,7 +223,7 @@ class SettingsMain(tk.Toplevel):
     def _save_btn(self) -> bool:
         error_tab = self._save_cfg()
         POPT_CFG.save_PORT_CFG_to_file()
-        POPT_CFG.save_MAIN_CFG_to_file()
+        POPT_CFG.request_save()         # background writer, the GUI does not wait for the disk (R28 S1)
         if error_tab:
             self._show_error_tab(error_tab)
             return False

@@ -1,3 +1,4 @@
+import threading
 from datetime import datetime
 
 from UserDB.UserDBmain import USER_DB
@@ -9,7 +10,21 @@ from cfg.log_helpers import fmt_logbook
 from cfg.popt_config import POPT_CFG
 
 
+def _next_free_ch(used, start: int) -> int:
+    """ first channel >= start that is not a key of used """
+    ch = int(start)
+    while ch in used:
+        ch += 1
+    return ch
+
+
 class ConnectionManager:
+    # Channel assignment (insert_new_connection_PH, port threads) and get_all_connections (GUI, core)
+    # run under this lock, so two connects at the same time never get the same channel (AP-4).
+    # Reentrant: insert reads get_all_connections while holding it. Class attribute: test objects
+    # built with __new__ have it too. Never call into ports, connections or the GUI while holding it.
+    _ch_lock = threading.RLock()
+
     def __init__(self, popt_handler):
         logger.info("Connection-Manager: Init")
         self._popt_handler = popt_handler
@@ -23,27 +38,32 @@ class ConnectionManager:
 
 
     def insert_new_connection_PH(self, new_conn, ind=1, is_service=False):
-        """ Insert connection for handling """
-        """ Assign Connection to free Channel """
-        all_conn = self.get_all_connections()
-        # Check if Connection is already in all_conn...
+        """
+        Assigns new_conn the first free channel from ind (service connections from SERVICE_CH_START).
+        Reading the used channels and setting ch_index happen under _ch_lock, the GUI is told after it.
+        """
         if is_service:
             ind = SERVICE_CH_START
-        for k in list(all_conn.keys()):
-            if new_conn == all_conn[k]:
-                if new_conn.ch_index != k:
-                    # print("Channel Index != Real Index !!!")
-                    logger.warning("Connection-Manager: Channel Index != Real Index !!!")
-                    new_conn.ch_index = int(k)
-                    if hasattr(self._gui(), 'conn_btn_update'):
-                        self._gui().conn_btn_update()
-                    return
+        with self._ch_lock:
+            all_conn = self.get_all_connections()
+            known = [k for k, conn in all_conn.items() if conn == new_conn]
+            if known:
+                fixed = known[0] != new_conn.ch_index
+                if fixed:
+                    new_conn.ch_index = int(known[0])
+            else:
+                fixed = True
+                new_conn.ch_index = int(_next_free_ch(all_conn, ind))
+        if known and fixed:
+            logger.warning("Connection-Manager: Channel Index != Real Index !!!")
+        if fixed:
+            self._gui_conn_btn_update()
 
-        while ind in list(all_conn.keys()):
-            ind += 1
-        new_conn.ch_index = int(ind)
-        if hasattr(self._gui(), 'conn_btn_update'):
-            self._gui().conn_btn_update()
+    def _gui_conn_btn_update(self):
+        """ outside _ch_lock """
+        gui = self._gui()
+        if hasattr(gui, 'conn_btn_update'):
+            gui.conn_btn_update()
 
     def accept_new_connection(self, connection):
         call_str    = str(connection.to_call_str)
@@ -302,32 +322,43 @@ class ConnectionManager:
         return self.l4_sessions.get(uid, None)
 
     def get_all_connections(self, with_null=False):
-        # TODO Need a better solution to get all connections
-        ret = {}
-        for port_id, port in self._popt_handler.port_manager.ax25_ports.items():
-            if not port:
-                continue
-            all_port_conn = port.connections
-            for conn_key, conn in all_port_conn.items():
-                if conn and (conn.ch_index or with_null):  # Not Channel 0 unless with_null is True
-                    while conn.ch_index in ret:
-                        # print(f"!! Connection {conn_key} on Port {port_id} has same CH-ID: {conn.ch_index}")
-                        logger.error(f"!! Connection {conn_key} on Port {port_id} has same CH-ID: {conn.ch_index}")
-                        conn.ch_index += 1  # FIXME
-                    ret[int(conn.ch_index)] = conn
-                    """
-                    if conn.ch_index not in ret:
-                        ret[conn.ch_index] = conn
-                    else:
-                        print(f"!! Connection {conn_key} on Port {port_id} has same CH-ID: {conn.ch_index}")
-                        conn.ch_index += 1  # FIXME
-                    """
-        for conn in list(self.l4_sessions.values()):
-            if conn and (conn.ch_index or with_null):
-                while conn.ch_index in ret:
-                    conn.ch_index += 1
-                ret[int(conn.ch_index)] = conn
-        return dict(ret)
+        """
+        {channel: connection} of the AX.25 connections of all ports and the NET/ROM L4 sessions, a new dict.
+        Channel 0 (no channel yet) only with with_null. Two connections on one channel can only come from
+        code that sets ch_index itself (the assignment runs under _ch_lock): the first keeps it, the other
+        gets the next free channel of its range (from 1, service from SERVICE_CH_START), logged, and the
+        GUI is told after the lock.
+        """
+        moved = []
+        with self._ch_lock:
+            found = []
+            for port_id, port in list(self._popt_handler.port_manager.ax25_ports.items()):
+                if not port:
+                    continue
+                for conn_key, conn in list(port.connections.items()):
+                    if conn and (conn.ch_index or with_null):  # Not Channel 0 unless with_null is True
+                        found.append((f'{conn_key} on Port {port_id}', conn))
+            for uid, conn in list(self.l4_sessions.items()):
+                if conn and (conn.ch_index or with_null):
+                    found.append((f'L4 {uid}', conn))
+            ret = {}
+            twins = []
+            for name, conn in found:
+                ch = int(conn.ch_index)
+                if ch in ret:
+                    twins.append((name, conn, ch))
+                else:
+                    ret[ch] = conn
+            for name, conn, ch in twins:
+                new_ch = _next_free_ch(ret, SERVICE_CH_START if ch >= SERVICE_CH_START else 1)
+                conn.ch_index = new_ch
+                ret[new_ch] = conn
+                moved.append((name, ch, new_ch))
+        for name, ch, new_ch in moved:
+            logger.error(f"Connection-Manager: {name} had the same channel {ch} as another one, now {new_ch}")
+        if moved:
+            self._gui_conn_btn_update()
+        return ret
 
     def get_free_ssid_s_fm_call(self, call: str):
         all_ownCalls = POPT_CFG.get_all_stationCalls()

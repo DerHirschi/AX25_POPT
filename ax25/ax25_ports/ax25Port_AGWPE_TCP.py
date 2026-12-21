@@ -1,16 +1,15 @@
-import logging
 import socket
 from collections import deque
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25AGWPE import AGWPEHandler, AGWPEDeframer
-from .ax25Port import AX25Port
+from .ax25Port import AX25Port, wait_readable
 from .ax25Port_Classes import RxBuf
+from .device_reopen import DeviceReopenMixin
 from cfg.logger_config import logger
-from cfg.log_helpers import log_throttled
 
 
-class AGWPE_TCP(AX25Port):
+class AGWPE_TCP(DeviceReopenMixin, AX25Port):
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = AGWPEHandler(self._port_cfg)
@@ -19,8 +18,8 @@ class AGWPE_TCP(AX25Port):
         self._agw_rx_queue = deque()
         try:
             self.init()
-        except AX25DeviceFAIL:
-            # raise AX25DeviceFAIL(self)  # TODO in PortINIT
+        except (AX25DeviceFAIL, AX25DeviceERROR):
+            self._start_failed()
             log_device_fail(self)
 
     def init(self):
@@ -38,8 +37,8 @@ class AGWPE_TCP(AX25Port):
                 self.device_is_running = True
 
             except Exception as e:
-                logger.error(f'Port {self.port_id}: AGWPE connect to {fmt_addr(self._port_param)} failed: {e}')
-                self.close_device()
+                self._init_failed(f'Port {self.port_id}: AGWPE connect to {fmt_addr(self._port_param)} failed: {e}')
+                self._close_handle(final=False)
                 raise AX25DeviceFAIL
 
             start_seq = self.tnc_protocol.device_start()
@@ -49,8 +48,8 @@ class AGWPE_TCP(AX25Port):
                     self.device.sendall(start_cmd)
                     # print(self.device.recv(999))
                 except Exception as e:
-                    logger.error(f'Port {self.port_id}: AGWPE start command failed: {e}')
-                    self.close_device()
+                    self._init_failed(f'Port {self.port_id}: AGWPE start command failed: {e}')
+                    self._close_handle(final=False)
                     raise AX25DeviceFAIL
                 try:
                     recv_buff = self.device.recv(4096)
@@ -59,49 +58,48 @@ class AGWPE_TCP(AX25Port):
                 except socket.timeout:
                     pass
                 except Exception as e:
-                    raise AX25DeviceERROR(e, self)
+                    self._init_failed(f'Port {self.port_id}: AGWPE start answer failed: {e}')
+                    self._close_handle(final=False)
+                    raise AX25DeviceFAIL
             logger.info(f'Port {self.port_id}: AGWPE TCP INIT Done...')
 
 
-    def close_device(self):
-        self._loop_is_running = False
-        if self.device is None:
-            self.device_is_running = False
+    def _reset_rx(self):
+        self._agw_deframer.reset()
+        self._agw_rx_queue.clear()
+
+    def _close_handle(self, final=True):
+        """ X3b: the socket only (never the loop flag); any number of calls """
+        device, self.device = self.device, None
+        self.device_is_running = False
+        if device is None:
             return
         try:
-            # Deactivate KISS Mode on TNC
-            """
-            if self.kiss.is_enabled:
-                self.device.sendall(self.kiss.device_kiss_end())
-            """
-            self.device.shutdown(socket.SHUT_RDWR)
-            self.device.close()
+            device.shutdown(socket.SHUT_RDWR)
+        except Exception as e:
+            if final:
+                log_close_error(self.port_id, e)
+        try:
+            device.close()
         except Exception as e:
             log_close_error(self.port_id, e)
-            self.device_is_running = False
-            if self.device is not None:
-                try:
-                    self.device.close()
-                except Exception as e:
-                    log_close_error(self.port_id, e)
-
-        finally:
-            self.device_is_running = False
-            if self.device is not None:
-                self.device.close()
-            # print("KISS TCP FINALLY")
-        #self.ende = True
 
     def _rx(self):
         if not self._agw_rx_queue:
+            device = self.device
+            if device is None:
+                raise AX25DeviceERROR('no AGWPE connection', self)
             try:
-                recv_buff = self.device.recv(4096)
+                if not wait_readable(device):
+                    return None         # R29: nothing within RX_POLL_S (no device error), the loop sends now
+                recv_buff = device.recv(4096)
             except socket.timeout:
                 return None
             except Exception as e:
                 raise AX25DeviceERROR(e, self)
             if not recv_buff:
-                return None
+                # M2: b'' = the AGWPE server closed the connection (before: None for ever, port silent)
+                raise AX25DeviceERROR('connection closed by the AGWPE server', self)
             self._agw_rx_queue.extend(self._agw_deframer.feed(recv_buff))
         while self._agw_rx_queue:
             agw_frame  = self._agw_rx_queue.popleft()
@@ -114,18 +112,11 @@ class AGWPE_TCP(AX25Port):
         return None
 
     def _tx_device(self, frame, tnc_channel=0):
+        device = self.device
+        if device is None:
+            raise AX25DeviceERROR('no AGWPE connection', self)
         try:
-            self.device.sendall(self.tnc_protocol.encode_tnc(frame.data_bytes))
-            # self.device.sendall(b'\xC0' + b'\x00' + frame.bytes + b'\xC0')
+            device.sendall(self.tnc_protocol.encode_tnc(frame.data_bytes))
         except Exception as e:
-            log_throttled(logger, logging.WARNING, ('agwpe_tx', self.port_id),
-                          f'Port {self.port_id}: sending to AGWPE device failed, reinit: {e}')
-            try:
-                self.init()
-            except Exception as e:
-                logger.error(f'Port {self.port_id}: AGWPE reinit ({fmt_addr(self._port_param)}) failed: {e}')
-                raise AX25DeviceFAIL
-        # else:
-        #     self._mh.bw_mon_inp(frame, self.port_id)
-
-        ############################################
+            # X3b: no inline init() any more (old socket stayed open); the port thread restarts the device
+            raise AX25DeviceERROR(e, self)

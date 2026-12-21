@@ -34,6 +34,8 @@ from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
 from cfg.string_tab_automation import STR_TABLE_AUTOMATION
+from cfg.string_tab_rights import STR_TABLE_RIGHTS
+from cfg.string_tab_notify import STR_TABLE_NOTIFY
 
 STR_TABLE = {
     #  GER
@@ -6914,8 +6916,12 @@ STR_TABLE.update(STR_TABLE_USERDB)
 STR_TABLE.update(STR_TABLE_APRS)
 # DEV-Automation (GPIO pin check): complete rows incl. ESP, see cfg/string_tab_automation.py
 STR_TABLE.update(STR_TABLE_AUTOMATION)
+# DEV-Plan-Headless (settings tab notifications, E5 B-0304), see cfg/string_tab_notify.py
+STR_TABLE.update(STR_TABLE_NOTIFY)
 # DEV-FileTransfer (S6 FT manager, send dialog, accept bar, settings tab), see cfg/string_tab_ft.py
 STR_TABLE.update(STR_TABLE_FT)
+# DEV-Rechte (R5': notes and report in the rights level editor), see cfg/string_tab_rights.py
+STR_TABLE.update(STR_TABLE_RIGHTS)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

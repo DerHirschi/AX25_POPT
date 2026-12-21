@@ -2,3 +2,5 @@
 @short who is in which channel (also /users, /list, /online)
 @syntax /who
 Shows each channel with its topic and the users in it.
+Marks after a name: ! sysop, @ channel operator, G away (/away),
+(web) writes through the web page of this host.

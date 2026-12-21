@@ -6,6 +6,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 from core.security import report_conn, install, uninstall
@@ -104,6 +105,20 @@ class TestEngine(unittest.TestCase):
         self.eng.apply_cfg(dict(self.eng.cfg, enabled=False))
         self.assertEqual(self.api.login_wait('prp', CALL), 0)
         self.assertEqual(NullSecurity().login_wait('prp', CALL), 0.0)
+
+
+    def test_internal_error_raises_instead_of_no_wait(self):
+        # AP-10 A2: 0.0 on an error would switch the brake off unseen; the caller falls back instead
+        with mock.patch.object(self.eng.logins, 'wait', side_effect=RuntimeError('boom')):
+            with self.assertLogs('PoPT', level='ERROR'):
+                with self.assertRaises(RuntimeError):
+                    self.api.login_wait('prp', CALL)
+        self.assertEqual(self.api.login_wait('prp', CALL), 0)              # works again afterwards
+
+    def test_prp_falls_back_to_its_own_counter(self):
+        from prp import prp_auth_handler as pah
+        with mock.patch.object(self.eng.logins, 'wait', side_effect=RuntimeError('boom')):
+            self.assertIsNone(pah._sec_login_wait(CALL))                   # -> PRP uses _LoginWait
 
 
 class TestBaseCall(unittest.TestCase):

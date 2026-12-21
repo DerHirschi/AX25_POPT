@@ -75,5 +75,38 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(RoutingEngine(popt_handler=None).virtual_ports, frozenset())
 
 
+
+class TestPortLookup(unittest.TestCase):
+    """AP-10 B5: a link is checked against the real port list; a failing lookup refuses the link
+    (fail closed, one WARNING with the reason), no port list at all (start, simulation) keeps it."""
+
+    def setUp(self):
+        self.eng = make_engine('MD1NOD', 'NOD', [])
+
+    def test_lookup_fails_link_refused(self):
+        from cfg.logger_config import logger
+
+        class Broken(dict):
+            def get(self, *_a):
+                raise RuntimeError('port table busy')
+        self.eng.popt = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports=Broken()))
+        with self.assertLogs(logger, 'WARNING') as logs:
+            with self.assertRaises(AdminError):
+                self.eng.admin.link_add('N', 0, '', 'MD2TES', [])
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn('lookup failed, link refused', logs.output[0])
+
+    def test_missing_and_real_port(self):
+        self.eng.popt = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={0: SimpleNamespace()}))
+        self.assertTrue(self.eng.admin._port_exists(0))
+        self.assertFalse(self.eng.admin._port_exists(5))
+
+    def test_no_port_list_yet(self):
+        self.eng.popt = SimpleNamespace()
+        self.assertTrue(self.eng.admin._port_exists(0))
+        self.eng.popt = SimpleNamespace(port_manager=None)
+        self.assertTrue(self.eng.admin._port_exists(0))
+
+
 if __name__ == '__main__':
     unittest.main()

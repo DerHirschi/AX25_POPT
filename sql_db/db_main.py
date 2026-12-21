@@ -84,7 +84,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, BbsReadDBMixin, AprsWxDBMixin, Stati
                 'host': settings.get('host', ''),
                 'port': int(settings.get('port') or DEFAULT_MYSQL_PORT),
                 'database': settings.get('name', ''),
-                'raise_on_warnings': True
+                'raise_on_warnings': False,     # warnings are logged throttled by my_sql (KOORDINATION 21.12.)
+                'get_warnings': True,
             }
         else:
             self._db_config = {'database': SQLITE_DB_FILE}
