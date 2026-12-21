@@ -562,6 +562,11 @@ def getNew_digi_cfg():
 
 #######################################
 # PIPE CFG
+# Pipe TCP server: default bind address of a NEW pipe (SECURITY-57). Loopback only: a pipe server
+# lets anyone who reaches it send on air with our call. Stored configs keep their address.
+PIPE_TCP_DEFAULT_ADDR = ('127.0.0.1', 8023)
+
+
 def getNew_pipe_cfg():
     return dict(
         pipe_parm_own_call          ='',

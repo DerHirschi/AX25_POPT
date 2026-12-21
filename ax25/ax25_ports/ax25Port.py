@@ -1500,10 +1500,29 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     ############################################################
     # Pipe-Tool
+    def _close_same_pipes(self, pipe_cfg: dict):
+        """ Close the pipes of the same identity (own call + destination) before a new one is built, so it
+        can bind and no old socket/thread stays behind (pipe P1, M5/M13). The entry is overwritten by the
+        new pipe, not removed: the port thread walks self.pipes without a lock. """
+        ident = (pipe_cfg.get('pipe_parm_own_call', ''), pipe_cfg.get('pipe_parm_address_str', ''))
+        for uid, old in list(self.pipes.items()):
+            if old is None:
+                continue
+            try:
+                old_cfg = old.get_cfg_fm_pipe()
+                if (old_cfg.get('pipe_parm_own_call', ''), old_cfg.get('pipe_parm_address_str', '')) != ident:
+                    continue
+                if old.get_pipe_connection() is not None:
+                    continue                            # pipe of a connection: not ours to replace
+                old.close_pipe()
+            except Exception as ex:
+                logger.warning(f"Port {self.port_id}: closing old pipe {uid} failed: {ex!r}")
+
     def add_pipe(self, pipe_cfg=None, pipe=None):
         if pipe is None and not pipe_cfg:
             return None
         if pipe is None:
+            self._close_same_pipes(pipe_cfg)
             try:
                 pipe = AX25Pipe(pipe_cfg=pipe_cfg)
             except AttributeError:
@@ -1512,6 +1531,12 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             except Exception as ex:
                 logger.error(f"Port {self.port_id}: adding AX25Pipe failed: {ex!r}", exc_info=True)
                 return None
+        old = self.pipes.get(pipe.get_pipe_uid())
+        if old is not None and old is not pipe:
+            try:
+                old.close_pipe()
+            except Exception as ex:
+                logger.warning(f"Port {self.port_id}: closing replaced pipe failed: {ex!r}")
         self.pipes[pipe.get_pipe_uid()] = pipe
         return pipe
 
