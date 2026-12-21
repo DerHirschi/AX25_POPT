@@ -18,7 +18,8 @@ KEYS = ('rt_f_measured_only', 'rt_f_hide_no_route', 'rt_tip_measured_only', 'rt_
 def snap():
     return dict(
         status=dict(node_call='MD1TES', alias='TESTN'),
-        peers=[dict(call='TEST01', port_id=1, typ='I', enabled=True, link_state='up', quality=42, last_rtt=40),
+        peers=[dict(call='TEST01', port_id=1, typ='I', enabled=True, link_state='up', quality=42, my_quality=40,
+                    last_rtt=0),
                dict(call='TEST02', port_id=1, typ='L', enabled=True, link_state='up', quality=60, last_rtt=0)],
         nodes=[dict(call='MD2XYZ', alias='', best_quality=80, best_peer='TEST01', hops=2,
                     routes=[dict(peer='TEST01', quality=80, lt=2), dict(peer='TEST02', quality=90, lt=3)]),
@@ -49,6 +50,18 @@ class TestModel(unittest.TestCase):
         ways = sorted((e.a, e.b, e.kind) for e in net.edges if e.kind != 'link')
         self.assertEqual(ways, [('TEST01', 'MD2XYZ', 'best')])          # the way over L link TEST02 is gone
         self.assertIn('TEST02', net.nodes)                              # links stay
+
+    def test_link_kinds_and_learnt_route(self):
+        from gui.routing.topology import link_measured, ROUTE_LEARN
+        self.assertTrue(link_measured({'typ': 'N+', 'my_quality': 5, 'last_rtt': 0}))
+        self.assertTrue(link_measured({'typ': 'F', 'my_quality': 5}))
+        self.assertTrue(link_measured({'typ': 'L+', 'last_rtt': 3}))
+        self.assertFalse(link_measured({'typ': 'L+', 'my_quality': 5, 'last_rtt': 0}))
+        self.assertFalse(link_measured({'typ': 'N-', 'my_quality': 5}))
+        self.assertFalse(link_measured({'typ': 'I', 'my_quality': 0, 'last_rtt': 9}))
+        s = snap()
+        s['nodes'][0]['routes'][0]['route_quality'] = ROUTE_LEARN          # only learnt, not yet reported
+        self.assertEqual(measured_routes(s)['MD2XYZ'], set())
 
     def test_hide_no_route(self):
         net = view_prune(build_network(snap()), snap(), hide_no_route=True)

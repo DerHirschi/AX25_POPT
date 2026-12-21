@@ -172,15 +172,29 @@ def normalize_view_cfg(raw) -> dict:
     return out
 
 
+MEASURED_TYPES = ('I', 'N+', 'N', 'F')     # L3RTT / FlexNet run time -> peer my_quality (DEV-NetRom, NETROM>GUI-15)
+ROUTE_LEARN = 59999                         # route_quality of a quickly learnt route, not yet reported
+
+
+def link_measured(peer: dict) -> bool:
+    """the run time of this link is measured: I, N+, N, F by L3RTT / FlexNet (my_quality > 0), L+ by the local
+    measurement (last_rtt > 0). Never N- and L (fixed quality)."""
+    typ = peer.get('typ', '')
+    if typ in MEASURED_TYPES:
+        return bool(peer.get('my_quality'))
+    return typ == 'L+' and bool(peer.get('last_rtt'))
+
+
 def measured_routes(snap: dict) -> dict:
-    """dest call -> set of links whose route to it is measured: a real transport time (quality > 0) over a link
-    whose round trip is measured (last_rtt > 0: L3RTT, L+). Routes over links without a measurement (L, N- with
-    a fixed quality) and routes with quality 0 are not measured."""
-    measured_links = {p['call'] for p in snap.get('peers', []) if p.get('last_rtt')}
+    """dest call -> set of links whose route to it is measured (DEV-NetRom, NETROM>GUI-15): total time > 0
+    (quality; not route_quality, that can be > 0 over a dead link), not only learnt (route_quality LEARN), over a
+    measured link. Only the first hop is measured; the rest comes from the neighbour's reports."""
+    measured_links = {p['call'] for p in snap.get('peers', []) if link_measured(p)}
     out = {}
     for node in snap.get('nodes', []):
         out[node['call']] = {r['peer'] for r in node.get('routes', [])
-                             if r.get('quality') and r.get('peer') in measured_links}
+                             if r.get('quality') and r.get('route_quality') != ROUTE_LEARN
+                             and r.get('peer') in measured_links}
     return out
 
 

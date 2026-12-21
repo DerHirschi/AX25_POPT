@@ -12,7 +12,7 @@ from gui.guiMain import conn_icons
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
-from gui.gui_classes.table_models import traces_change_key
+from gui.gui_classes.table_models import traces_change_key, side_mh_key
 from gui.schema.frame import SystemSchemaFrame
 from gui.guiMain.mon_filter_model import describe
 from gui.routing.common import Tooltip
@@ -47,6 +47,7 @@ class SideTabbedFrame:
         # M
         self._tree_data   = []
         self._last_mh_ent = []
+        self._last_mh_key = None        # side_mh_key(): the entries change in place (PRIO 28)
         self._mh_iid_map  = {}  # Map: unique_key (z.B. call-port) -> Treeview IID
         # Tracer Tab
         self._trace_tree_data       = []
@@ -1125,7 +1126,9 @@ class SideTabbedFrame:
     def _update_side_mh(self):
         mh = self._get_mh()
         mh_ent = list(mh.output_sort_entr(20))
-        if mh_ent != self._last_mh_ent:
+        key = side_mh_key(mh_ent)
+        if key != self._last_mh_key:
+            self._last_mh_key = key
             self._last_mh_ent = mh_ent
             self._format_tree_ent()
             self._update_tree()
