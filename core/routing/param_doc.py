@@ -605,6 +605,9 @@ DOC = {
         advice=(
             'Eingeschaltet lassen (Vorgabe): kostet keinen Funkverkehr.',
             'Leave it on (default): it costs no radio traffic.'),
+        effect=(
+            'Kein Funkverkehr; aus: Verbindungserfolge und -fehler zählen nicht mehr, nur noch NRR-Prüfungen.',
+            'No radio traffic; off: connection successes and failures no longer count, only NRR checks.'),
         gui=_CHECK),
     'check.on_demand': Doc(
         'check', ('Bei Verdacht prüfen', 'Check on suspicion'), ('Ein verdächtiger Weg wird mit NRR nachgeprüft.',
@@ -624,7 +627,11 @@ DOC = {
                                                        'Unsuspicious destinations are also checked regularly with NRR.'),
         ('Je Ziel höchstens alle „Abstand je Ziel“ Stunden.', 'Per destination at most every "interval per '
          'destination" hours.'), ('Belastet den Kanal dauerhaft; im Live-Netz zurückhaltend.', 'Loads the channel '
-                                  'permanently; use with care in the live network.'), gui=_CHECK),
+                                  'permanently; use with care in the live network.'),
+        advice=(
+            'Ab Werk aus. Nur auf schnellen Links (AXIP, Internet) einschalten, mit „Geprüfte Links“ eingegrenzt.',
+            'Off by default. Switch it on only on fast links (AXIP, internet), limited with "checked links".'),
+        gui=_CHECK),
     'check.alternatives': Doc(
         'check', ('Ersatzwege mitprüfen', 'Check alternatives too'),
         ('Bei Verdacht werden auch die anderen Wege zum Ziel geprüft.', 'On suspicion the other ways to the '
@@ -654,19 +661,44 @@ DOC = {
         'check', ('Verlauf speichern', 'Keep history'), ('Ereignisse der Prüfung in data/routing speichern.',
                                                          'Store the check events in data/routing.'),
         ('Monatsdateien; ältere als „Verlauf aufbewahren“ werden gelöscht.', 'Monthly files; files older than '
-         '"keep history" are deleted.'), gui=_CHECK),
+         '"keep history" are deleted.'),
+        effect=(
+            'Kein Funkverkehr; nur Plattenplatz in data/routing.',
+            'No radio traffic; only disk space in data/routing.'),
+        advice=(
+            'Eingeschaltet lassen (Vorgabe): Ohne Verlauf lässt sich eine Sperre später nicht nachvollziehen.',
+            'Leave it on (default): without history a lock cannot be traced later.'),
+        gui=_CHECK),
     'check.verify': Doc(
         'check', ('Nachprüfung', 'Verification'),
         ('Ein manuelles „no route“/„loop“ sperrt nicht sofort, sondern nach einer automatischen Nachprüfung.',
          'A manual "no route"/"loop" does not lock at once but after one automatic check.'),
         ('Kurz vor dem Ende einer Sperre geht außerdem eine NRR über den gesperrten Nachbarn.',
-         'Shortly before a lock ends one NRR also goes over the locked neighbour.'), gui=_CHECK),
+         'Shortly before a lock ends one NRR also goes over the locked neighbour.'),
+        effect=(
+            'Ein: je manueller Meldung und vor einem Sperrende eine NRR-Prüfung, auch wenn „Bei Verdacht prüfen“ '
+             'aus ist. Aus: ein manuelles „no route“/„loop“ macht den Weg sofort tot.',
+            'On: one NRR check per manual report and before a lock ends, even with "check on suspicion" off. '
+             'Off: a manual "no route"/"loop" makes the way dead at once.'),
+        advice=(
+            'Eingeschaltet lassen (Vorgabe): Eine einzelne Fehlmessung sperrt so keinen guten Weg.',
+            'Leave it on (default): a single wrong measurement then locks no good way.'),
+        gui=_CHECK),
     'check.backoff': Doc(
         'check', ('Sperre verdoppeln', 'Double the lock'),
         ('Jede neue Sperre desselben Wegs nach gescheiterter Bewährung dauert doppelt so lang.',
          'Every new lock of the same way after a failed probation lasts twice as long.'),
         ('Bis zur längsten Sperre; eine bestandene Bewährung setzt zurück.', 'Up to the longest lock; a passed '
-         'probation resets it.'), gui=_CHECK),
+         'probation resets it.'),
+        effect=(
+            'Ein: Ein immer wieder scheiternder Weg wird seltener geprüft und bleibt länger gesperrt. Aus: jede '
+             'Sperre dauert gleich lang.',
+            'On: a way that keeps failing is checked less often and stays locked longer. Off: every lock lasts the '
+             'same time.'),
+        advice=(
+            'Eingeschaltet lassen (Vorgabe): spart Prüfverkehr auf dauerhaft kaputten Wegen.',
+            'Leave it on (default): saves check traffic on ways that stay broken.'),
+        gui=_CHECK),
     'check.min_gap': Doc('check', ('Mindestabstand', 'Minimum gap'), ('Zwischen zwei NRR-Prüfungen liegt mindestens so viel Zeit.',
                                                                     'At least this much time lies between two NRR checks.'),
                          ('Gilt für alle Ziele zusammen; es läuft immer nur eine Prüfung.', 'Applies to all '
@@ -674,12 +706,22 @@ DOC = {
         advice=(
             'Vorgabe 60 s; auf langsamen Funkwegen eher größer.',
             'Default 60 s; on slow radio ways rather larger.'),
+        effect=(
+            'Größer: weniger Prüfverkehr, tote Wege werden später erkannt.',
+            'Larger: less check traffic, dead ways are found later.'),
         unit='s', gui=_CHECK),
     'check.per_dest': Doc('check', ('Abstand je Ziel', 'Interval per destination'),
                           ('Dasselbe Ziel wird höchstens alle so viele Stunden geprüft.',
                            'The same destination is checked at most every that many hours.'),
                           ('Gilt für zyklische Prüfungen und Ersatzwege, nicht für Nachprüfungen.',
-                           'Applies to cyclic checks and alternatives, not to rechecks.'), unit='h', gui=_CHECK),
+                           'Applies to cyclic checks and alternatives, not to rechecks.'),
+        effect=(
+            'Kleiner: mehr zyklischer Prüfverkehr je Ziel.',
+            'Smaller: more cyclic check traffic per destination.'),
+        advice=(
+            'Vorgabe 6 h beibehalten; wirkt nur mit „Zyklisch prüfen“ oder „Ersatzwege mitprüfen“.',
+            'Keep the default 6 h; it only acts with "cyclic check" or "check alternatives too".'),
+        unit='h', gui=_CHECK),
     'check.bytes_hour': Doc('check', ('Byte-Budget je Stunde', 'Byte budget per hour'),
                             ('So viele Bytes dürfen NRR-Prüfungen je Stunde auf allen Hops zusammen kosten.',
                              'NRR checks may cost this many bytes per hour on all hops together.'),
@@ -688,6 +730,9 @@ DOC = {
         advice=(
             'Vorgabe 4000 B je Stunde; über Funk nicht erhöhen.',
             'Default 4000 B per hour; do not raise it over radio.'),
+        effect=(
+            'Harte Obergrenze für den gesamten Prüfverkehr; ist sie erreicht, pausiert die Prüfung („budget“).',
+            'Hard upper limit for all check traffic; when it is reached the check pauses ("budget").'),
         unit='B', gui=_CHECK),
     'check.timeout': Doc('check', ('Antwort-Timeout', 'Answer timeout'), ('So lange wartet PoPT auf die NRR-Antwort.',
                                                                           'PoPT waits this long for the NRR answer.'),
@@ -695,6 +740,9 @@ DOC = {
         advice=(
             'Vorgabe 120 s; länger, wenn Wege über mehrere langsame Funk-Hops gehen.',
             'Default 120 s; longer when ways run over several slow radio hops.'),
+        effect=(
+            'Zu kurz: langsame, aber gute Wege gelten als gescheitert.',
+            'Too short: slow but good ways count as failed.'),
         unit='s', gui=_CHECK),
     'check.fail_count': Doc('check', ('Fehler bis „tot“', 'Failures until "dead"'),
                             ('So viele Fehlschläge im Zeitfenster machen einen Weg tot.',
@@ -706,54 +754,125 @@ DOC = {
         advice=(
             'Vorgabe 3; kleiner sperrt schneller, aber auch bei kurzen Störungen.',
             'Default 3; smaller locks faster, but also on short disturbances.'),
+        effect=(
+            'Kleiner: Wege werden schneller tot und gesperrt.',
+            'Smaller: ways become dead and locked sooner.'),
         gui=_CHECK),
     'check.fail_window': Doc('check', ('Fehler-Zeitfenster', 'Failure window'), ('Zeitfenster für „Fehler bis tot“.',
                                                                                   'Window for "failures until dead".'),
                              ('Ältere Fehlschläge zählen nicht mehr.', 'Older failures no longer count.'),
-                             unit='min', gui=_CHECK),
+        effect=(
+            'Größer: auch verstreute Fehlschläge machen einen Weg tot; bestimmt auch den automatischen '
+             'Nachprüf-Abstand.',
+            'Larger: scattered failures make a way dead too; it also sets the automatic recheck interval.'),
+        advice=(
+            'Vorgabe 30 min beibehalten.',
+            'Keep the default 30 min.'),
+        unit='min', gui=_CHECK),
     'check.ok_count': Doc('check', ('Erfolge bis „ok“', 'Successes until "ok"'),
                           ('So viele erfolgreiche Prüfungen geben einen toten Weg wieder frei.',
                            'This many successful checks release a dead way.'),
                           ('Eine neue Meldung nach einer Abmeldung gibt ebenfalls frei.', 'A new report after a '
-                           'withdrawal releases it too.'), gui=_CHECK),
+                           'withdrawal releases it too.'),
+        effect=(
+            'Größer: Ein toter Weg bleibt länger aus dem Verkehr.',
+            'Larger: a dead way stays out of service longer.'),
+        advice=(
+            'Vorgabe 2 beibehalten.',
+            'Keep the default 2.'),
+        gui=_CHECK),
     'check.max_block': Doc('check', ('Sperrdauer', 'Lock time'), ('Jede Sperre endet spätestens nach dieser Zeit.',
                                                                   'Every lock ends after this time at the latest.'),
                            ('Mit Backoff wird sie bei Wiederholung länger.', 'With backoff it grows on repetition.'),
-                           unit='min', gui=_CHECK),
+        effect=(
+            'Länger: weniger Nachprüfungen, ein wieder heiler Weg bleibt aber länger gesperrt.',
+            'Longer: fewer rechecks, but a way that works again stays locked longer.'),
+        advice=(
+            'Vorgabe 120 min beibehalten.',
+            'Keep the default 120 min.'),
+        unit='min', gui=_CHECK),
     'check.keep_days': Doc('check', ('Verlauf aufbewahren', 'Keep history'), ('Alter, ab dem Verlaufsdateien gelöscht werden.',
                                                                              'Age from which history files are deleted.'),
-                           ('Betrifft data/routing.', 'Concerns data/routing.'), unit='d', gui=_CHECK),
+                           ('Betrifft data/routing.', 'Concerns data/routing.'),
+        effect=(
+            'Kein Funkverkehr; nur Plattenplatz.',
+            'No radio traffic; only disk space.'),
+        advice=(
+            'Vorgabe 180 Tage; bei wenig Platz kürzer.',
+            'Default 180 days; shorter when space is short.'),
+        unit='d', gui=_CHECK),
     'check.probation_factor': Doc('check', ('Bewährung: Startfaktor', 'Probation: start factor'),
                                   ('Ein freigegebener Weg gilt zunächst als so viel mal langsamer.',
                                    'A released way first counts as this many times slower.'),
                                   ('Der Faktor halbiert sich je Stufe bis 1, nur wenn es einen anderen Weg gibt. Ein '
                                    'Fehler in der Bewährung sperrt wieder.',
                                    'The factor halves per step down to 1, only if another way exists. A failure '
-                                   'during probation locks again.'), gui=_CHECK),
+                                   'during probation locks again.'),
+        effect=(
+            'Größer: Ein freigegebener Weg bekommt anfangs weniger Verkehr; das gilt auch für die Meldungen an '
+             'andere Knoten.',
+            'Larger: a released way gets less traffic at first; this also applies to the reports to other nodes.'),
+        advice=(
+            'Vorgabe 4 beibehalten.',
+            'Keep the default 4.'),
+        gui=_CHECK),
     'check.probation_step': Doc('check', ('Bewährung: Stufe', 'Probation: step'), ('Minuten je Halbierung des Faktors.',
                                                                                    'Minutes per halving of the factor.'),
-                                ('Nur mit „Tote Wege sperren“.', 'Only with "lock dead ways".'), unit='min', gui=_CHECK),
+                                ('Nur mit „Tote Wege sperren“.', 'Only with "lock dead ways".'),
+        effect=(
+            'Länger: Die Bewährung dauert länger, der Weg kommt langsamer zurück.',
+            'Longer: the probation lasts longer, the way comes back more slowly.'),
+        advice=(
+            'Vorgabe 10 min beibehalten.',
+            'Keep the default 10 min.'),
+        unit='min', gui=_CHECK),
     'check.backoff_max': Doc('check', ('Längste Sperre (Backoff)', 'Longest lock (backoff)'),
                              ('Obergrenze für verdoppelte Sperren.', 'Upper limit for doubled locks.'),
-                             ('Nur mit „Sperre verdoppeln“.', 'Only with "double the lock".'), unit='min', gui=_CHECK),
+                             ('Nur mit „Sperre verdoppeln“.', 'Only with "double the lock".'),
+        effect=(
+            'Größer: Ein dauerhaft kaputter Weg wird seltener geprüft.',
+            'Larger: a way that stays broken is checked less often.'),
+        advice=(
+            'Vorgabe 1440 min (1 Tag) beibehalten.',
+            'Keep the default 1440 min (1 day).'),
+        unit='min', gui=_CHECK),
     'check.recheck_min': Doc('check', ('Nachprüfen alle', 'Recheck every'),
                              ('Abstand zwischen zwei Nachprüfungen eines verdächtigen Wegs; 0 = automatisch.',
                               'Interval between two rechecks of a suspect way; 0 = automatic.'),
                              ('Automatisch = Fehler-Zeitfenster geteilt durch „Fehler bis tot“, nie kürzer als der '
                               'Mindestabstand.',
                               'Automatic = failure window divided by "failures until dead", never shorter than '
-                              'the minimum gap.'), unit='min', cli='ROUTING CHECK RECHECK', gui=_CHECK),
+                              'the minimum gap.'),
+        effect=(
+            'Kleiner: Ein verdächtiger Weg wird schneller entschieden, mit mehr Prüfverkehr.',
+            'Smaller: a suspect way is decided faster, with more check traffic.'),
+        advice=(
+            'Auf 0 (automatisch) lassen.',
+            'Leave it at 0 (automatic).'),
+        unit='min', cli='ROUTING CHECK RECHECK', gui=_CHECK),
     'check.links': Doc('check', ('Geprüfte Links', 'Checked links'), ('Nur Wege über diese Links prüfen; leer = alle.',
                                                                       'Check only ways over these links; empty = all.'),
                        ('Schützt langsame Links vor NRR-Verkehr.', 'Keeps NRR traffic off slow links.'),
         advice=(
             'Langsame Funklinks hier weglassen, wenn sie keinen Prüfverkehr tragen sollen.',
             'Leave slow radio links out here when they shall carry no check traffic.'),
+        effect=(
+            'Wege über nicht aufgeführte Links werden weder bei Verdacht noch zyklisch geprüft; Beobachten und '
+             'Nachprüfungen wirken dort weiter.',
+            'Ways over links not listed are checked neither on suspicion nor cyclically; watching and '
+             'verification still act there.'),
         gui=_CHECK),
     'check.blocked': Doc('check', ('Manuelle Sperren', 'Manual locks'), ('Paare aus Ziel und Nachbar, die immer gesperrt sind.',
                                                                          'Pairs of destination and neighbour that are always locked.'),
                          ('Wirken unabhängig von „Tote Wege sperren“. Im Sperren-Kurzzeichen R.',
-                          'Act independently of "lock dead ways". Lock mark R.'), cli='ROUTING BLOCK|UNBLOCK', gui=_CHECK),
+                          'Act independently of "lock dead ways". Lock mark R.'),
+        effect=(
+            'Der Verkehr zum Ziel meidet diesen Nachbarn, bis die Sperre entfernt wird.',
+            'Traffic to the destination avoids this neighbour until the lock is removed.'),
+        advice=(
+            'Nur für bekannte Dauerfehler; vorübergehende Probleme regelt die Prüfung selbst.',
+            'Only for known permanent faults; temporary problems are handled by the check itself.'),
+        cli='ROUTING BLOCK|UNBLOCK', gui=_CHECK),
 
     # ---------------------------------------------------------------- IP
     'ip.my_ip': Doc('ip', ('Eigene IP-Adresse', 'Own IP address'), ('IP-Adresse des Knotens; leer = IP aus.',
