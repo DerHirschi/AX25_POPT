@@ -118,6 +118,28 @@ class TestLoggedInStillProtected(_Base):
         self.assertEqual(self.cfg.tab['glb_rights'], {'default_level': 'basic', 'remote_access_allowed': True})
         self.assertEqual(self.cfg.saved, 0)
 
+    def test_set_userdb_noted_as_sysop_edit(self):
+        """ DEV-UserDB A3 S0 (USERDB>PRP-4): a PRP admin's change is source M, before saving """
+        order = []
+        self.udb.note_local_edit = lambda call, source: order.append(('note', call, source))
+        self.udb.save_data = lambda: order.append(('save',))
+        resp = self._req('SET_USERDB', {'call': 'md1atk', 'data': {'Name': 'Neu'}})
+        self.assertEqual(resp['status'], 'ok')
+        self.assertEqual(order, [('note', 'MD1ATK', 'M'), ('save',)])
+
+    def test_set_userdb_note_error_still_saves(self):
+        def boom(call, source):
+            raise RuntimeError('x')
+        self.udb.note_local_edit = boom
+        with mock.patch.object(prpAdminMod_userdb, 'log_throttled') as log:
+            resp = self._req('SET_USERDB', {'call': 'MD1ATK', 'data': {'Name': 'Neu'}})
+        self.assertEqual((resp['status'], self.udb.saved), ('ok', 1))
+        self.assertTrue(log.called)
+
+    def test_set_userdb_without_note_function(self):
+        resp = self._req('SET_USERDB', {'call': 'MD1ATK', 'data': {'Name': 'Neu'}})
+        self.assertEqual((resp['status'], self.udb.saved), ('ok', 1))
+
     def test_protected_keys_are_real_config_keys(self):
         # review R17 follow-up: 'global_rights' is only the property name, the key is 'glb_rights'
         from cfg.popt_config import POPT_CFG
