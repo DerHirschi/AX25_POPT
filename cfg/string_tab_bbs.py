@@ -324,6 +324,10 @@ _DE_EN = {
                     'Mail stored, but no forward route found. The sysop has been told.'),
     'bbs_grp_web': ('Web', 'Web'),
     'bbs_web_bl_dist_empty': ('Leer = keine Bulletins aus dem Web.', 'Empty = no bulletins from the web.'),
+    'cmd_l': ('Listet eigene PN und Bulletins seit dem letzten L (wie FBB).',
+              'Lists own private mail and bulletins since the last L (like FBB).'),
+    'cmd_s': ('S <An>[@BBS] : Sendet eine PN an ein Rufzeichen, sonst ein Bulletin.',
+              'S <to>[@BBS] : Sends a private mail to a call, otherwise a bulletin.'),
 }
 
 _TR_BBS = {

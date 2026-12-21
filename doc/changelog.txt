@@ -11,6 +11,10 @@ Neu:
   Felder, die bei der gewählten Forward-Art oder dem Port nicht gelten, sind grau. Falsche Eingaben werden beim
   Wechsel zum nächsten Partner genannt, statt still verworfen zu werden; ein ungültiger Rufzeichen-Name legt
   keinen Partner „NOCALL“ mehr an. Routing-Eingaben bleiben erhalten, wenn ein Partner dazukommt oder geht.
+- Pipe-Werkzeug, Grundlage der Überarbeitung (PRIO 60): Pipes werden jetzt an einer Stelle im Kern
+  angelegt, geändert, gestartet und gestoppt. Eine geänderte Pipe ersetzt die alte sauber. Schlägt der Start
+  fehl, läuft die alte weiter und die Einstellung bleibt. Eine Pipe für alle Ports startet sofort auf jedem
+  laufenden Port, nicht erst nach einem Neustart. Bedienung und Fenster ändern sich noch nicht.
 - DX-Modus, Kern (Grundlage für PRIO 53): Kommt DX, kann PoPT den Funkkanal frei machen und danach genau den
   Zustand von vorher zurückbringen. Die Einstellungen werden dabei nie geändert, und ein Neustart beendet den Modus.
   Ab Werk schaltet nur der Nutzer ihn ein; bei DX-Alarm nur, wenn eingestellt. Er endet nach einem Nachlauf nach dem
@@ -189,6 +193,18 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: An der Box gibt es jetzt 'L' und 'S' wie bei FBB. L listet die eigenen persönlichen Mails und die
+  Bulletins seit dem letzten L. 'S <ziel>' schickt eine persönliche Mail, wenn das Ziel ein Rufzeichen ist
+  (es enthält eine Ziffer), sonst ein Bulletin. L braucht das Recht für LL, S das für SP bzw. SB.
+- BBS: Beim Schreiben einer Mail bricht eine Zeile '/ABORT' (Groß/klein egal) ab wie bei FBB: Die Mail wird
+  weder gesendet noch gespeichert, es geht zurück zum Prompt.
+- BBS: Wer an der Box Forward-Partner ist, entscheidet nur noch die Partnerliste (bzw. eine als BBS-Verbindung
+  markierte Verbindung), nicht mehr der in der UserDB gespeicherte Stationstyp. Wer dort als NODE, BBS oder
+  Digi geführt ist (z. B. weil sein Rufzeichen in Mail-Köpfen als BBS auftauchte), bekommt als Mensch wieder
+  den C-Text, den Mail-Hinweis und alle Befehle, wie bei FBB/OpenBCM.
+- BBS: Ruft ein eingetragener Forward-Partner als Mensch an und schickt statt einer SID einen Befehl, bekommt er
+  die normale Nutzer-BBS (mit Login, falls für das Rufzeichen eingestellt). Vorher wartete der Forward bis zum
+  Timeout auf eine SID.
 - BBS: Kommt '/EX' oder eine Textzeile über zwei Funkrahmen verteilt an (z. B. '/EX' und das Zeilenende
   getrennt), endet die Mail jetzt trotzdem richtig. Vorher landete '/EX' im Text und die Eingabe hing.
 - BBS: Datenschutz: Ein Telnet-Gast ohne Login nennt sein Rufzeichen nur. Er sieht an der Box weder die Zahl
@@ -302,6 +318,12 @@ Neu:
   - Popup: Die Meldung erscheint in einem Fenster, das mit OK bestätigt wird. PoPT läuft dabei weiter. Mehrere
     Meldungen sammeln sich als Liste („OK“ für eine, „Alle OK“). Schließen über den Fensterrahmen legt das
     Fenster nur ab, die Meldungen bleiben. Ohne GUI (--nogui) fällt das Ziel weg; das Log sagt es beim Start.
+- Benachrichtigungen: neues Ereignis „DX-Modus“ (ab Werk aus). Die Meldung des DX-Modus (an/aus, Ports, bis wann)
+  kam bisher nie an, weil die Kategorie fehlte.
+- Benachrichtigungen: zwei neue Ereignisse, wenn fremde Stationen das eigene Rufzeichen benutzen (ab Werk aus):
+  „Eigener Call: Verdacht“ (genau das eigene Rufzeichen über einen fremden Weg) und „Eigener Call: prüfen (SSID)“
+  (eigener Grundcall mit fremder SSID). Den Eintrag im Security Center gibt es unabhängig davon immer, sobald unter
+  Sicherheit > Regeln > System die Hinweise an sind. Digi und Weg gehen nur mit „Details“ hinaus.
 - Monatsbericht als Bulletin (ab Werk aus, Einstellungen > Benachrichtigungen > Monatsbericht): Am 1. des Monats
   ab 03:00 legt PoPT einen Statusbericht des Vormonats als Bulletin in die eigene BBS (Rubrik einstellbar, Vorgabe
   POPTST). Ab Werk wird der Bericht nicht weitergeleitet. Wer einen Verteiler einträgt (z. B. eine Region), schickt
@@ -1226,6 +1248,11 @@ Fixes:
   nur in der Verlaufsliste. Jetzt steht er auch als Warnung im Log, höchstens einmal je Minute und Eintrag.
 - MCast-Station: Der C-Text folgt jetzt derselben Regel wie bei NODE und BOX. Vorher bekam ein Converse-Host
   über seinen Host-Link den C-Text der MCast-Station, weil sie ihn beim Start neu lud.
+- Pipes: Wirft eine Pipe im Takt einen Fehler, laufen die übrigen Pipes weiter (Fehler gedrosselt im Log).
+- Pipe mit Datei: Fehlt die Sendedatei, gilt das nicht mehr als Fehler (nichts zu senden), statt die Pipe nach
+  ein paar Runden abzuschalten. Die Empfangsdatei legt PoPT selbst an, wenn der Ordner existiert. Ein falscher
+  Pfad (Ordner statt Datei) bricht den Empfang nicht mehr ab. Beim Beenden schließt PoPT auch die Pipes von
+  Ports, deren Gerät gerade nicht läuft.
 - Converse-Host-Links zu TNN: Text und private Nachrichten von TNN-Nutzern mit Nickname kamen nicht an,
   wenn der Nickname Leerzeichen enthält. Eine Nachricht von einem Partner, die niemanden erreicht, steht
   jetzt als Warnung im Log (ohne den Text).

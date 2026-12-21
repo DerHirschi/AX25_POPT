@@ -50,7 +50,7 @@ from cfg.cfg_fnc import init_bbs_dir
 from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
 from fnc.str_fnc import format_number, find_eol, get_strTab
@@ -125,6 +125,10 @@ class BBS:
         self._sys_bl_q              = []   # (topic, subject, text, bid) from any thread (queue_system_bulletin)
         # webmail N1: mids stored by submit_user_msg from another thread, given to the forward by main_cron
         self._user_msg_q            = []
+        # B3 'L' like FBB: highest MID each call has listed with L. In memory only (a persistent table is
+        # asked of DEV-DB): after a restart the first L lists everything once, which is harmless.
+        self._last_l                = {}
+        self._last_l_lock           = threading.Lock()
         self._user_msg_lock         = threading.Lock()
         # PRIO 58c: network data from the R: lines (today in memory, older days in the DB)
         self._net                   = NetDayStore(str(self._pms_cfg.get('user', '') or ''))
@@ -675,11 +679,50 @@ class BBS:
                 continue
             if self.is_port_quiet(port_id):
                 # DX mode (E3, SKIZZE_DXMODUS): skipped in its rhythm; the timer runs on, nothing is caught up
+                self._mb_note(port_id, now, 'skipped', 'DX mode')
                 continue
             try:
-                self.send_mail_beacon(port_id, pcfg)
+                sent = self.send_mail_beacon(port_id, pcfg)
             except Exception as ex:
                 logger.error(self._logTag + f'MAIL beacon port {port_id}: {ex!r}', exc_info=True)
+                self._mb_note(port_id, now, 'error', 'see log')
+                continue
+            if sent:
+                self._mb_note(port_id, now, 'ok', '')
+            else:
+                self._mb_note(port_id, now, 'skipped',
+                              'no new mail' if not pcfg.get('send_if_empty', False) else 'nothing sent')
+
+    def _mb_note(self, port_id, ts, result, reason):
+        """ last result of the MAIL beacon of a port, for plan_status (main_cron only writes) """
+        last = getattr(self, '_mb_last', None)
+        if last is None:
+            last = self._mb_last = {}
+        last[port_id] = dict(ts=float(ts), result=result, reason=reason)
+
+    def plan_status(self) -> list:
+        """ PRIO 69 S3 (SCHEDULER>BBS-5, schedule/plan_observe.py): the MAIL beacon of each switched on port for
+            the planner view, display only; the timing stays here. Cheap, no DB, never blocks or raises
+            (core thread, every 5 s). Beacon off (default) -> []. """
+        try:
+            active = self._mail_beacon_cfg()
+        except Exception:       # display only, called every 5 s: a broken cfg shows nothing, the task logs it
+            return []
+        timer = getattr(self, '_mb_timer', None)
+        last = dict(getattr(self, '_mb_last', None) or {})
+        out = []
+        for port_id, pcfg in sorted(active.items()):
+            try:
+                interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
+            except Exception:   # display only: the task itself logs a broken beacon text
+                interval = mail_beacon.DEFAULT_INTERVAL_MIN
+            interval = max(mail_beacon.MIN_INTERVAL_MIN, int(interval or mail_beacon.DEFAULT_INTERVAL_MIN))
+            note = last.get(port_id)
+            out.append(dict(eid=f'mailbeacon:{port_id}', title=f'MAIL-Bake Port {port_id}',
+                            next_due=timer.next_due(port_id) if timer is not None else None,
+                            rule_text=f'alle {interval} min', note='', enabled=True, port_ids=(port_id,),
+                            last=[dict(note)] if note else []))
+        return out
 
     def _mail_beacon_calls(self) -> list:
         rows = self._db.bbs_get_pn_msg_Tab_for_GUI() or []
@@ -984,7 +1027,13 @@ class BBS:
         out_msg.update(dict(message_type=str(typ).upper(), sender=str(sender).upper(),
                             sender_bbs=str(self._own_bbs_address), receiver=addr['receiver'],
                             recipient_bbs=addr['recipient_bbs'], subject=subject, msg=body))
-        return self.submit_prepared(out_msg, max_bytes=max_bytes, sync=sync, normalize=True)
+        res = self.submit_prepared(out_msg, max_bytes=max_bytes, sync=sync, normalize=True)
+        if res.get('ok'):
+            # LOGS>BBS-4 W1: where a mail came from (never subject or text)
+            to_txt = safe_text(str(to).upper(), 40)
+            BBS_LOG.info(getattr(self, '_logTag', '') +
+                         f"Web mail {res.get('mid')} from {str(sender).upper()} ({typ} to {to_txt})")
+        return res
 
     def submit_prepared(self, out_msg: dict, max_bytes=None, sync: bool = True, normalize: bool = False) -> dict:
         """ The common part: text check, new_msg, forward. The prompt calls it with the address checked at
@@ -3035,6 +3084,19 @@ class BBS:
     def get_fwdPort_vars(self):
         return self._fwd_ports
 
+    def get_l_since_last(self, call: str, mark_call: str = '') -> list:
+        """ B3 'L' like FBB/OpenBCM: own PN and bulletins (rows like get_ll) newer than the last L of
+            mark_call (default call), newest first. The mark moves on to the newest mail listed.
+            call is whose PN are listed ('-' for a guest without login: bulletins only). """
+        rows = list(self._db.bbs_get_ll(call) or [])
+        key = str(mark_call or call or '').upper().split('-')[0]
+        with self._last_l_lock:
+            last = self._last_l.get(key, 0)
+            new = [row for row in rows if int(row[0]) > last]
+            if new:
+                self._last_l[key] = max(int(row[0]) for row in new)
+        return new
+
     def get_ll(self, numbers: int ,call: str):
         return self._db.bbs_get_ll(call)[:numbers]
 
@@ -3346,7 +3408,10 @@ class BBS:
         call, mid = self._own_mail_args(call, mid)
         if not call:
             return False
-        return bool(self._db.bbs_del_pn_in_msg_by_IDs([mid], call))
+        ok = bool(self._db.bbs_del_pn_in_msg_by_IDs([mid], call))
+        if ok:
+            BBS_LOG.info(getattr(self, '_logTag', '') + f"Web: {call} deleted mail {mid}")     # LOGS>BBS-4 W2
+        return ok
 
     @staticmethod
     def _own_mail_args(call, mid) -> tuple:

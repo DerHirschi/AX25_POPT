@@ -1,6 +1,8 @@
 {
  "BOX": {
   "allowed_full": [
+   "L",
+   "S",
    "QUIT",
    "BYE",
    "CONV",
@@ -61,7 +63,7 @@
    "ALTER",
    "WEBCODE"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r ALIAS      = Command aliases and local stations\r CH         = Send a short message to another channel\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (frames, bytes, load)\r RTT        = Packet round trip time measurement\r-- Info --\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r UDB        = User database: entry or search\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: lobby, poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- BBS / mail --\r ALTER      = Own BBS login password (A PW, A LO)\r FWDINFO    = Forward partners of the mail box\r K          = Delete messages\r KM         = Delete your read personal messages\r L<         = List bulletins from a call\r L>         = List messages to a call or board\r L@         = List bulletins to a distribution\r LB         = List all bulletins\r LL         = List the latest messages\r LM         = List your personal messages\r LN         = List your new personal messages\r MR         = Mark your messages as read\r R          = Read a message\r SB         = Send a bulletin\r SP         = Send a personal message\r SR         = Reply to a message\r-- Sysop --\r LOGOUT     = End the sysop login\r SYS        = Sysop login (BayCom procedure)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r ALIAS      = Command aliases and local stations\r CH         = Send a short message to another channel\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (frames, bytes, load)\r RTT        = Packet round trip time measurement\r-- Info --\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r UDB        = User database: entry or search\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: lobby, poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- BBS / mail --\r ALTER      = Own BBS login password (A PW, A LO)\r FWDINFO    = Forward partners of the mail box\r K          = Delete messages\r KM         = Delete your read personal messages\r L          = List the messages since your last L\r L<         = List bulletins from a call\r L>         = List messages to a call or board\r L@         = List bulletins to a distribution\r LB         = List all bulletins\r LL         = List the latest messages\r LM         = List your personal messages\r LN         = List your new personal messages\r MR         = Mark your messages as read\r R          = Read a message\r S          = Send a message (personal or bulletin)\r SB         = Send a bulletin\r SP         = Send a personal message\r SR         = Reply to a message\r-- Sysop --\r LOGOUT     = End the sysop login\r SYS        = Sysop login (BayCom procedure)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
@@ -193,7 +195,7 @@
    "KM": "KM",
    "KMX": "\r # The system does not know this command !\r",
    "KX": "\r # The system does not know this command !\r",
-   "L": "\r # The system does not know this command !\r # LCSTATUS LINFO LOC LANG LOGOUT LB LN LM LL L< L> L@ ?\r",
+   "L": "L",
    "L<": "L<",
    "L<X": "\r # The system does not know this command !\r",
    "L>": "L>",
@@ -235,6 +237,7 @@
    "LOGOU": "LOGOUT",
    "LOGOUT": "LOGOUT",
    "LOGOUTX": "\r # The system does not know this command !\r",
+   "LX": "\r # The system does not know this command !\r",
    "M": "MR",
    "MH": "\r # The system does not know this command !\r",
    "MHX": "\r # The system does not know this command !\r",
@@ -299,7 +302,7 @@
    "RTT": "RTT",
    "RTTX": "\r # The system does not know this command !\r",
    "RX": "\r # The system does not know this command !\r",
-   "S": "\r # The system does not know this command !\r # SYS SP SB SR ?\r",
+   "S": "S",
    "SB": "SB",
    "SBX": "\r # The system does not know this command !\r",
    "SE": "\r # The system does not know this command !\r",
@@ -309,6 +312,7 @@
    "SPX": "\r # The system does not know this command !\r",
    "SR": "SR",
    "SRX": "\r # The system does not know this command !\r",
+   "SX": "\r # The system does not know this command !\r",
    "SY": "SYS",
    "SYS": "SYS",
    "SYSX": "\r # The system does not know this command !\r",
@@ -481,7 +485,7 @@
    "KM": "KM",
    "KMX": "\r # The system does not know this command !\r",
    "KX": "\r # The system does not know this command !\r",
-   "L": "\r # The system does not know this command !\r # LCSTATUS LINFO LOC LANG LOGOUT LB LN LM LL L< L> L@ ?\r",
+   "L": "L",
    "L<": "L<",
    "L<X": "\r # The system does not know this command !\r",
    "L>": "L>",
@@ -523,6 +527,7 @@
    "LOGOU": "LOGOUT",
    "LOGOUT": "LOGOUT",
    "LOGOUTX": "\r # The system does not know this command !\r",
+   "LX": "\r # The system does not know this command !\r",
    "M": "MR",
    "MH": "\r # The system does not know this command !\r",
    "MHX": "\r # The system does not know this command !\r",
@@ -587,7 +592,7 @@
    "RTT": "RTT",
    "RTTX": "\r # The system does not know this command !\r",
    "RX": "\r # The system does not know this command !\r",
-   "S": "\r # The system does not know this command !\r # SYS SP SB SR ?\r",
+   "S": "S",
    "SB": "SB",
    "SBX": "\r # The system does not know this command !\r",
    "SE": "\r # The system does not know this command !\r",
@@ -597,6 +602,7 @@
    "SPX": "\r # The system does not know this command !\r",
    "SR": "SR",
    "SRX": "\r # The system does not know this command !\r",
+   "SX": "\r # The system does not know this command !\r",
    "SY": "SYS",
    "SYS": "SYS",
    "SYSX": "\r # The system does not know this command !\r",
@@ -638,7 +644,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ACHAT ACLEAR ALIAS ALTER AMSGS BELL BWSTAT BYE CH CHIST \r # CONV CSTAT EMAIL ENCODER FWDINFO GAME HELP INFO K KM L< \r # L> L@ LANG LB LCSTATUS LINFO LL LM LN LOC LOGOUT MR NAME \r # NEWS OP PATH POKER POPT PRMAIL PSTAT QTH QUIT R RTT SB \r # SP SR SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
+  "shelp": "\r # ? ACHAT ACLEAR ALIAS ALTER AMSGS BELL BWSTAT BYE CH CHIST \r # CONV CSTAT EMAIL ENCODER FWDINFO GAME HELP INFO K KM L \r # L< L> L@ LANG LB LCSTATUS LINFO LL LM LN LOC LOGOUT MR NAME \r # NEWS OP PATH POKER POPT PRMAIL PSTAT QTH QUIT R RTT \r # S SB SP SR SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -971,6 +977,18 @@
     "File transfers (Sysop) [L|I|P|A|W|Q|J|N|H]"
    ],
    [
+    "L",
+    1,
+    false,
+    "Lists own private mail and bulletins since the last L (like FBB)."
+   ],
+   [
+    "S",
+    1,
+    false,
+    "S <to>[@BBS] : Sends a private mail to a call, otherwise a bulletin."
+   ],
+   [
     "LB",
     2,
     false,
@@ -1081,7 +1099,7 @@
    "H",
    "Q"
   ],
-  "help": "\r=== Help ===\r /H          = Show help\r /L          = List available channels\r /Q          = Quit\r /U          = List User in channel\r\r",
+  "help": "\r=== Help ===\r /H          = Show help\r /L          = List the messages since your last L\r /Q          = Quit\r /U          = List User in channel\r\r",
   "resolve_basic": {
    "H": "H",
    "HX": "\r # The system does not know this command !\r",

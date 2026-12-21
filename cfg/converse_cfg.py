@@ -55,6 +55,9 @@ HOST_LIMIT_RANGES = {
     'remote_users_max': (10, 5000),
     'dests_max':        (10, 1000),
     'host_timeout':     (10, 600),
+    'dump_max':         (65536, 16777216),
+    'chan_per_remote':  (1, 1000),
+    'remote_members_link': (100, 100000),
 }
 MAX_HOST_LINKS = 10         # TNN MAXCVSHOST
 LINK_MODES     = ('l2', 'l4', 'accept', 'tcp')
