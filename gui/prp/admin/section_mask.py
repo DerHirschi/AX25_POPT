@@ -22,7 +22,10 @@ _GENERAL = ('gui.settings.guiGeneralSettings', 'GeneralSettings',
 # config section -> (module, settings tab class taking source=, sections the tab reads)
 AREAS = {
     'digi_cfg': ('gui.settings.guiDigiSettings', 'DIGI_SettingsWin', ('digi_cfg',)),
+    # the beacon tab places its widgets (no natural size): GEOMETRY
+    'beacon_tasks': ('gui.settings.guiBeaconSettings', 'BeaconSettings', ('beacon_tasks',)),
 }
+GEOMETRY = {'beacon_tasks': '1090x640'}
 AREAS.update({key: _GENERAL for key in _GENERAL[2]})
 
 
@@ -38,20 +41,41 @@ def sections_of(top) -> tuple:
 
 
 def apply_changes(top: str, value, changes: dict):
-    """ a copy of the section value with the editor's pending changes below top (dict levels only) """
-    result = copy.deepcopy(value)
+    """ a copy of the section value with the editor's pending changes below top (dicts, lists by index) """
+    result = _lists(copy.deepcopy(value))
     for path, new in (changes or {}).items():
         parts = path.split('.')
-        if parts[0] != top or len(parts) < 2 or not isinstance(result, dict):
+        if parts[0] != top or len(parts) < 2 or not isinstance(result, (dict, list)):
             continue
         node = result
         for part in parts[1:-1]:
-            node = node.get(part) if isinstance(node, dict) else None
-            if not isinstance(node, dict):
+            node = _child(node, part)
+            if not isinstance(node, (dict, list)):
                 break
         else:
-            node[parts[-1]] = copy.deepcopy(new)
+            last = parts[-1]
+            if isinstance(node, dict):
+                node[last] = copy.deepcopy(new)
+            elif last.isdigit() and int(last) < len(node):
+                node[int(last)] = copy.deepcopy(new)
     return result
+
+
+def _lists(value):
+    """ tuples -> lists (a pending change can then be put in), dicts keep their keys """
+    if isinstance(value, dict):
+        return {k: _lists(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)) and any(isinstance(v, (dict, list, tuple)) for v in value):
+        return [_lists(v) for v in value]
+    return value
+
+
+def _child(node, part):
+    if isinstance(node, dict):
+        return node.get(part)
+    if isinstance(node, list) and part.isdigit() and int(part) < len(node):
+        return node[int(part)]
+    return None
 
 
 def reason_text(reason):
@@ -86,7 +110,7 @@ class SectionMaskDialog(tk.Toplevel):
         foot.grid(row=1, column=0, sticky='ew', padx=8, pady=(0, 8))
         ttk.Button(foot, text=tr('prpa_cancel'), command=self.destroy).pack(side=tk.RIGHT)
         ttk.Button(foot, text=tr('prpa_mask_apply'), command=self.apply).pack(side=tk.RIGHT, padx=(0, 8))
-        self.geometry('980x600')
+        self.geometry(GEOMETRY.get(top, '980x600'))
 
     def apply(self):
         """ -> True when taken over (the dialog closes) """

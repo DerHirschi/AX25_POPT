@@ -133,6 +133,10 @@ def test_section_helpers_and_mask_check():
     got = apply_changes('digi_cfg', digi, {'digi_cfg.MD1ABC.max_n2': 7, 'digi_cfg.MD9ABC.max_n2': 1,
                                            'beacon_tasks.0.x': 1})
     assert got == {'MD1ABC': {'max_n2': 7, 'digi_enabled': False}} and digi['MD1ABC']['max_n2'] == 4
+    beacons = [{'text': 'a', 'cmd_poll': (False, True)}, {'text': 'b'}]
+    got = apply_changes('beacon_tasks', beacons, {'beacon_tasks.1.text': 'c', 'beacon_tasks.5.text': 'x'})
+    assert got == [{'text': 'a', 'cmd_poll': (False, True)}, {'text': 'c'}] and beacons[1]['text'] == 'b'
+    assert fields.lock_reason('beacon_tasks.0.text_filename') == fields.LOCK_LOCAL
     original = {'digi_cfg.MD1ABC.max_n2': 4}.get
     paths, refused = fields.mask_check({'digi_cfg.MD1ABC.max_n2': 7}, original, 0)
     assert paths == {'digi_cfg.MD1ABC.max_n2': 7} and refused == []

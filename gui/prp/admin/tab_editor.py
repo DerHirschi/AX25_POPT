@@ -418,6 +418,9 @@ class EditorTab(TabBase):
         parts = path.split('.')
         value = self._values.get(parts[0])
         for part in parts[1:]:
+            if isinstance(value, (list, tuple)) and part.isdigit():
+                value = value[int(part)] if int(part) < len(value) else None      # beacon_tasks.0.text
+                continue
             if not isinstance(value, dict):
                 return None
             value = value.get(part)

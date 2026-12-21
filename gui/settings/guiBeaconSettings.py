@@ -1,3 +1,4 @@
+import copy
 import tkinter as tk
 from tkinter import filedialog as fd
 from tkinter import ttk as ttk
@@ -21,6 +22,7 @@ class BeaconTab:
         self._tab_clt = tabclt
         self._root_win = root
         self._popt_handler = root.get_popt_handler()
+        remote = getattr(root, 'is_remote', False)
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self.own_tab = ttk.Frame(self._tab_clt)
         self.beacon: dict = beacon
@@ -34,7 +36,7 @@ class BeaconTab:
         call_label.place(x=call_x, y=call_y)
         self.from_select_var = tk.StringVar(self.own_tab)
         # from_opt = dict(PORT_HANDLER.ax25_stations_settings)
-        opt = list(POPT_CFG.get_stat_CFG_keys())
+        opt = root.call_options()
         if not opt:
             opt = ['NOCALL']
         self.from_select_var.set(beacon.get('own_call', 'NOCALL'))  # default value
@@ -99,7 +101,7 @@ class BeaconTab:
         call_label.place(x=call_x, y=call_y)
         self.port_select_var = tk.StringVar(self.own_tab)
         self.port_select_var.set(str(beacon.get('port_id', 0)))  # default value
-        opt = radio_port_ids(self._popt_handler.get_all_ports())
+        opt = root.port_options()
         if not opt:
             opt = ['0']
         opt = [self.port_select_var.get()] + opt
@@ -201,6 +203,10 @@ class BeaconTab:
         self._be_txt_filename.place(x=call_x + 140, y=call_y)
         be_txt_openfile_btn = ttk.Button(self.own_tab, text=self._getTabStr('file_1'), command=self._select_files)
         be_txt_openfile_btn.place(x=call_x + 710, y=call_y - 2)
+        # P1b: the file is on the other station (local only field, R17b): neither shown for change nor read here
+        self._file_locked = remote
+        if remote:
+            be_txt_openfile_btn.configure(state='disabled')
         #################
         # Byte Zähler
         call_x = 10
@@ -364,7 +370,8 @@ class BeaconTab:
             self._be_txt_filename.configure(state='disabled', background=GUI_DISABLED_CLR)
         elif self.beacon_type_var.get() == "File":
             self.b_text_ent.configure(state='disabled', background=GUI_DISABLED_CLR)
-            self._be_txt_filename.configure(state='normal', background=self._b_text_bg_color)
+            self._be_txt_filename.configure(state='disabled' if getattr(self, '_file_locked', False) else 'normal',
+                                            background=self._b_text_bg_color)
         # elif self.beacon_type_var.get() == "MH":
         else:
             self.b_text_ent.configure(state='disabled', background=GUI_DISABLED_CLR)
@@ -396,24 +403,31 @@ class BeaconTab:
         return self._need_reinit
 
 class BeaconSettings(ttk.Frame):
-    def __init__(self, tabctl, main_win):
+    SECTION = 'beacon_tasks'      # P1b: config section of the remote form
+
+    def __init__(self, tabctl, main_win, source=None):
         ttk.Frame.__init__(self, tabctl)
+        # P1b: with a remote source (PRP admin) the tab reads the snapshot, never writes, and keeps the
+        # list as it is (no new or deleted beacon: those go through the editor)
+        self._src = source
+        self.is_remote = bool(getattr(source, 'remote', False))
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._need_reinit  = False
-        self._popt_handler = main_win.get_popt_handler()
+        self._popt_handler = None if self.is_remote else main_win.get_popt_handler()
         self.win_height    = 540
         self.win_width     = 1060
         self.schedule_win  = None
         ####################################
         # New Station, Del Station Buttons
-        ttk.Button(self,
+        new_btn = ttk.Button(self,
                   text=self._getTabStr('new_beacon'),
                   # font=("TkFixedFont", 15),
                   # bg="green",
                   #height=1,
                   width=10,
-                  command=self._new_beacon_btn_cmd).place(x=20, y=self.win_height - 530)
-        tk.Button(self,
+                  command=self._new_beacon_btn_cmd)
+        new_btn.place(x=20, y=self.win_height - 530)
+        del_btn = tk.Button(self,
                   text=self._getTabStr('delete'),
                   # font=("TkFixedFont", 15),
                   bg="red3",
@@ -422,21 +436,85 @@ class BeaconSettings(ttk.Frame):
                   command=self._del_beacon_btn_cmd,
                   relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
                   highlightthickness=0,
-                  ).place(x=self.win_width - 141, y=self.win_height - 530)
+                  )
+        del_btn.place(x=self.win_width - 141, y=self.win_height - 530)
+        if self.is_remote:
+            new_btn.configure(state='disabled')
+            del_btn.configure(state='disabled')
 
         ############################################
         self.tabControl = ttk.Notebook(self, height=self.win_height - 140, width=self.win_width - 40)
         self.tabControl.place(x=20, y=50)
         self.tab_list = []
+        self._tasks = self._load_tasks()
         # Tab Frames
-        for beacon in POPT_CFG.get_Beacon_tasks():
+        for index, beacon in enumerate(self._tasks):
             port_id = beacon.get('port_id', 0)
             own_call = beacon.get('own_call', '')
             if own_call:
                 label_txt = '{} {}'.format(own_call, port_id)
                 tab = BeaconTab(self, self.tabControl, beacon)
+                tab.task_index = index
                 self.tabControl.add(tab.own_tab, text=label_txt)
                 self.tab_list.append(tab)
+        self._remote_base = self._collect_tasks() if self.is_remote else None
+
+    # ------------------------------------------------------------------ P1b source
+    def _load_tasks(self) -> list:
+        if self.is_remote:
+            tasks = self._src.section(self.SECTION)
+            return [dict(t) for t in tasks if isinstance(t, dict)] if isinstance(tasks, list) else []
+        return POPT_CFG.get_Beacon_tasks()
+
+    def call_options(self) -> list:
+        if self.is_remote:      # station configs are local only (L17): the calls the beacons already use
+            return sorted({str(t.get('own_call')) for t in self._tasks if t.get('own_call')})
+        return list(POPT_CFG.get_stat_CFG_keys())
+
+    def port_options(self) -> list:
+        if self.is_remote:
+            ports = self._src.port_cfgs() if hasattr(self._src, 'port_cfgs') else {}
+            ids = {str(pid) for pid in ports} | {str(t.get('port_id', 0)) for t in self._tasks}
+            return sorted(ids, key=lambda x: (len(x), x))
+        return radio_port_ids(self._popt_handler.get_all_ports())
+
+    @staticmethod
+    def _task_of(tab) -> dict:
+        """ the beacon of a tab from its form, a new dict (the tab's own data stays) """
+        beacon = copy.deepcopy(tab.beacon)
+        beacon['own_call'] = tab.from_select_var.get()
+        beacon['dest_call'] = tab.call.get()
+        beacon['via_calls'] = tab.via.get().split(' ')
+        beacon['cmd_poll'] = (bool(tab.aprs_check_var.get()), bool(tab.pool_check_var.get()))
+        beacon['port_id'] = int(tab.port_select_var.get())
+        sched = beacon.setdefault('scheduler_cfg', getNew_schedule_config())
+        try:
+            sched['repeat_min'] = float(tab.intervall_var.get())
+        except ValueError:
+            pass
+        try:
+            sched['move'] = int(tab.move_var.get())
+        except ValueError:
+            pass
+        beacon['text'] = tab.b_text_ent.get(0.0, tk.END)[:-1]
+        beacon['text_filename'] = str(tab.be_txt_filename_var.get())
+        beacon['typ'] = tab.beacon_type_var.get()
+        return beacon
+
+    def _collect_tasks(self) -> dict:
+        """ {list index: beacon} of the shown beacons """
+        return {tab.task_index: self._task_of(tab) for tab in self.tab_list if hasattr(tab, 'task_index')}
+
+    def remote_changes(self) -> tuple:
+        """ P1b: {beacon_tasks.<index>.<key>: value} the user changed in this remote form """
+        from gui.settings.port_settings.model import mask_changes
+        if not self.is_remote:
+            return {}, []
+        paths = {}
+        for index, beacon in self._collect_tasks().items():
+            for key, value in mask_changes(self._remote_base.get(index, {}), beacon).items():
+                paths[f'{self.SECTION}.{index}.{key}'] = value
+        return paths, []
 
     def _set_vars(self):
         beacon_tasks = []
@@ -515,6 +593,8 @@ class BeaconSettings(ttk.Frame):
     def save_config(self):
         # The settings window writes the main config once after all tabs (CONFIG-35);
         # the beacon tasks read POPT_CFG in memory.
+        if self.is_remote:
+            return False            # P1b: a remote form never writes the local config
         self._set_vars()
         if self._need_reinit:
             self._re_init_beacons()

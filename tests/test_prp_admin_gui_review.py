@@ -509,6 +509,60 @@ def test_config_editor_general_mask(setup):
         cfg._mask.destroy()
 
 
+def test_config_editor_beacon_mask(setup):
+    """ PRIO 17 P1b: the local beacon tab - list by index, no new/deleted beacon, the file field stays local """
+    import json
+    from unittest import mock
+    from cfg.default_config import getNew_BEACON_cfg
+    from cfg.popt_config import POPT_CFG
+    from gui.prp.admin import tab_editor, section_mask
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_config import _cfg_encode
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    cfg = s.win._tabs[2][0]
+    tasks = []
+    for call, text in (('MD1ABC', 'Bake eins'), ('MD2ABC', 'Bake zwei')):
+        beacon = getNew_BEACON_cfg()
+        beacon.update(own_call=call, port_id=1, text=text, typ='Text', text_filename='')
+        tasks.append(beacon)
+    wire = json.loads(json.dumps(_cfg_encode(tasks)))
+
+    def local(*_a, **_k):
+        raise AssertionError('local config')
+    with mock.patch.object(tab_editor, 'gui_lang', return_value=0), \
+            mock.patch.object(POPT_CFG, 'get_Beacon_tasks', side_effect=local), \
+            mock.patch.object(POPT_CFG, 'set_Beacon_tasks', side_effect=local), \
+            mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', side_effect=local):
+        cfg._take_value('beacon_tasks', {'value': wire})
+        cfg._show('beacon_tasks')
+        assert str(cfg._mask_btn.cget('state')) == 'normal'
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        assert isinstance(dlg, section_mask.SectionMaskDialog)
+        tab = dlg.tab
+        assert tab.is_remote and len(tab.tab_list) == 2
+        assert tab.save_config() is False
+        assert tab.remote_changes() == ({}, [])
+        second = tab.tab_list[1]
+        second.b_text_ent.delete('1.0', 'end')
+        second.b_text_ent.insert('end', 'Neuer Text')
+        assert dlg.apply() is True
+        assert cfg._changes == {'beacon_tasks.1.text': 'Neuer Text'}
+        assert cfg.remote_path_value('beacon_tasks.1.text') == 'Bake zwei'
+        # the pending change is shown again; a file name (local only field) refuses the take-over
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        assert dlg.tab.tab_list[1].b_text_ent.get('1.0', 'end-1c') == 'Neuer Text'
+        dlg.tab.tab_list[0].be_txt_filename_var.set('/tmp/geheim.txt')
+        with mock.patch.object(section_mask.messagebox, 'showerror') as err:
+            assert dlg.apply() is False
+        assert 'beacon_tasks.0.text_filename' in err.call_args[0][1]
+        assert cfg._changes == {'beacon_tasks.1.text': 'Neuer Text'}
+        dlg.destroy()
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 
