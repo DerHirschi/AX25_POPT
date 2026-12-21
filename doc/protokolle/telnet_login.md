@@ -300,7 +300,7 @@ Decision of the coordination (R38), as with mailboxes. Code on feature/telnet-r4
 | L2: repetition 3 s, at most 3; acknowledgement 5 s | virtual station |
 | `KEEPALIVE_IDLE` 120 s / `KEEPALIVE_INTVL` 30 s / `KEEPALIVE_CNT` 4 | TCP keepalive (2.1) |
 | `WAIT_SHOW_MAX` 60 s | longer brute-force waits are shown without the number |
-| `LOCAL_BRAKE_SEC` 600 s | the wait check failed: the own FailLock locks this long (section 6) |
+| `LOCAL_BRAKE_SEC` 600 s | the wait check failed: for this long the own FailLock locks (`fail_lock_*`), also with an active security system (section 6) |
 | `LOOP_ERROR_MAX` 20 | errors in a row in the server loop until the server gives up |
 | `TAKEOVER_WAIT_SEC` 10 s | a takeover login waits this long for the callsign (3.6; not yet merged) |
 
@@ -349,8 +349,9 @@ Decision of the coordination (R38), as with mailboxes. Code on feature/telnet-r4
   - The check also runs for unknown callsigns that get a password prompt, so the wait gives no hint whether a
     callsign exists.
   - **Fail-closed:** if the wait check raises or returns a value that is no number, this attempt goes on to the
-    password check, and from then on the own FailLock locks for 600 s (`LOCAL_BRAKE_SEC`), also with an active
-    security system. A throttled log line is written. An error never means "no brake".
+    password check normally. For the next 600 s (`LOCAL_BRAKE_SEC`) the own FailLock counts and locks by its
+    settings (`fail_lock_count`/`_window`/`_time`), as without the security system, also with an active
+    security system. It does not lock for a flat 600 s. A throttled log line is written. An error never means "no brake".
   - `wait` is no failed attempt (`NOT_A_LOGIN_FAIL`): a stranger must not be able to extend the wait of another
     user.
   - **Logs:** the log book gets one line per IP and minute while it must wait. The access log has every attempt
