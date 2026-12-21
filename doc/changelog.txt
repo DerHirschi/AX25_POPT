@@ -143,6 +143,18 @@ Neu:
   Solange der Master aktiv ist, stellt PoPT am KISS-TNC Persistence 255 und Slot 0 ein (der Poll ist der
   Kanalzugang); danach wieder die Werte des Ports.
   Für Ports in einer Portgruppe ist der DAMA-Slave noch nicht freigegeben (bleibt dort aus).
+- DAMA-Master (neu, ab Werk aus, je Port mit parm_dama_master einschaltbar). ACHTUNG: Eingeschaltet steuert PoPT
+  die Stationen auf diesem Kanal – nur mit Einverständnis der Nutzer des Kanals, Funkbetrieb erst nach Test im
+  Testnetz. Ablauf wie TNN: Die Verbindungen kommen in der Reihenfolge ihrer Ankunft dran, je Schritt eine. Mit
+  Daten sendet PoPT seine I-Frames (P im letzten), sonst ein RR-Kommando mit P. Das Fenster schließt mit der
+  Final-Antwort oder nach parm_dama_tout_s (1 s) Ruhe. Stationen ohne Daten werden seltener gepollt (1 bis 15 s,
+  nach 10 min Ruhe alle 60 s). Nach parm_dama_n2 (10) Polls ohne Antwort wird die Verbindung getrennt. Alle 30 s
+  bleibt der Kanal kurz frei für neue Connects; Baken und UI gehen nur dann oder wenn niemand dran ist. T1 ruht.
+  Eigene Frames tragen das DAMA-Kennzeichen (Bit 0x20 der Absender-SSID gelöscht). Master und Slave schließen sich
+  aus (der Slave gewinnt); in Portgruppen noch nicht freigegeben. Auf einem Master-Port gibt es keine EAX.25-
+  Verbindungen (modulo 128; parm_eax_mode wirkt wie 'off'). Nach jedem gehörten Frame wartet der Master
+  parm_dama_tout_s Ruhe ab, bevor er die nächste Station pollt. Digi-Verbindungen werden mitgepollt, ihre Frames
+  tragen aber kein DAMA-Kennzeichen; ein PoPT-Slave wertet ein P-Kommando über seinen Master als Digi als Poll.
 - Konsolen-Werkzeuge (--import-cfg, --set-password, --add-port …) brechen ab, solange PoPT auf demselben
   Datenverzeichnis läuft (Sperrdatei data/popt.lock, Hinweis mit PID). Schlägt das Speichern fehl (z. B.
   schreibgeschütztes Verzeichnis), enden sie mit Fehler statt „gesetzt“. Exporte werden nur für den Besitzer

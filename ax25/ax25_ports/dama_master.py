@@ -20,8 +20,14 @@ Algorithm as TNN l2dama.c, with the changes of 8.4 ("Master (X8b)"):
 - statistics per round (cycle time last/avg/max) and a poll load estimate: share of channel time used by EMPTY
   polls (§3.0: 10 idle users at 15 s on 1200 Bd ~ 57 % without aging -> the reason aging is a must).
 """
+import logging
 import time
 from collections import OrderedDict, deque
+
+from fnc.ax25_fnc import reverse_uid
+from ax25.ax25_l3.eax_config import dama_master_wanted
+
+logger = logging.getLogger(__name__)
 
 DAMA_MASTER_DEFAULTS = dict(
     dama_tout_s=1.0,            # TNN DAMA-Tout 100 = 1 s (0-10 s)
@@ -36,6 +42,7 @@ DAMA_MASTER_DEFAULTS = dict(
 _LIMITS = dict(dama_tout_s=(0.0, 10.0), dama_max_prio=(1, 60), dama_idle_after_s=(10.0, 86400.0),
                dama_idle_poll_s=(1.0, 600.0), dama_pause_every_s=(0.0, 3600.0), dama_n2=(1, 100),
                dama_max_poll_violations=(0, 1000))
+RANGES = _LIMITS     # public: cfg/schema reads the limits from here (one source, DEV-Config SC2)
 EVENTS_MAX = 500
 USER_STATES = ('wartet', 'gepollt', 'sendet', 'inaktiv', 'getrennt')
 
@@ -134,6 +141,13 @@ class DamaMaster:
         if self.current is not None:
             self._deadline = max(self._deadline, until + self.cfg['dama_tout_s'])
 
+    def heard(self, now=None):
+        """ a frame heard on the channel: the next poll only after dama_tout_s of silence (TNN DAMA-Tout; also
+            after a final: frames may still follow, DEV-AX25 review P11b answer 2) """
+        now = self._clock() if now is None else now
+        self.channel_busy(now)
+        self._busy_until = max(self._busy_until, now + self.cfg['dama_tout_s'])
+
     def _interval(self, user, now):
         if now - user.last_activity >= self.cfg['dama_idle_after_s']:
             return self.cfg['dama_idle_poll_s']
@@ -229,6 +243,10 @@ class DamaMaster:
             user.last_activity = now
             user.had_data = True
             user.state = 'sendet'
+            if self.current != uid:
+                # his frames after the final (one burst) or unasked: active, polled in the next round
+                user.empty_polls = 0
+                user.next_poll_at = min(user.next_poll_at, now)
         if poll and self.current != uid:
             user.violations += 1
             self._event(now, 'violation', user.call, f'{user.violations}')
@@ -288,3 +306,208 @@ class DamaMaster:
                     users=[u.as_dict(now) for u in self.users.values()], poll_load=self.poll_load(now),
                     channel_busy_est_until_s=round(max(0.0, self._busy_until - now), 1),
                     events=list(self.events)[-50:])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Port hooks (PLAN_PROTOKOLL P11b, planung/PROTOKOLL/P11B_HAKEN.md). AX25Port inherits the mixin and calls
+# _dama_master_init() (port start), _dama_m_rx(frame) (rx_handler), _dama_m_step() (_tx_handler, before the
+# connections), _dama_m_may_send(conn, frames) (per connection in _tx_connection_buf) and _dama_m_others_may_send()
+# (UI, digi, pipe, RX echo). Off unless parm_dama_master is True (KOORDINATION-9: off by default, warning: PoPT
+# then controls foreign stations).
+DAMA_T1_REST_S = 5.0                            # T1 pushed on while the cycle does its work
+DAMA_M_CSMA_FLAGS = ('SABM', 'SABME', 'DISC', 'UA', 'DM', 'FRMR')     # link setup/teardown answers at once
+
+
+def dama_master_cfg_from_port(port_cfg) -> dict:
+    """ port keys parm_dama_* (master part) -> DamaMaster cfg """
+    port_cfg = port_cfg if isinstance(port_cfg, dict) else {}
+    return normalize_dama_master_cfg({key: port_cfg[f'parm_{key}'] for key in DAMA_MASTER_DEFAULTS
+                                      if f'parm_{key}' in port_cfg})
+
+
+def _raw_waiting(conn) -> bool:
+    """ data not yet cut into I frames: AX25Conn._is_tx_buffer() (raw buffer, PRP remote, L3 buffer) """
+    waiting = getattr(conn, '_is_tx_buffer', None)
+    try:
+        return bool(waiting()) if callable(waiting) else False
+    except Exception:
+        return False
+
+
+def _dama_m_marks(conn) -> bool:
+    """ frames of this link carry the DAMA bit: not on digi links, whose frames have the caller as source
+        (a slave would take him for a second master); they are polled all the same (DEV-AX25 review P11b, 3b) """
+    if getattr(conn, 'is_digi', False):
+        return False
+    digi_call = getattr(conn, 'digi_call', '')
+    return not digi_call or str(getattr(conn, 'my_call_str', '')) == str(digi_call)
+
+
+def _frame_bytes(frame) -> int:
+    """ size on air before encoding: addresses + control (+ PID) + info """
+    via = len(getattr(frame, 'via_calls', None) or [])
+    ctl = getattr(frame, 'ctl_byte', None)
+    size = 14 + 7 * via + (2 if getattr(ctl, 'modulo', 8) == 128 and getattr(ctl, 'flag', '') in
+                           ('I', 'RR', 'RNR', 'REJ', 'SREJ') else 1)
+    if getattr(ctl, 'pid', False):
+        size += 1
+    return size + len(getattr(frame, 'payload', b'') or b'')
+
+
+class DamaMasterPortMixin:
+    """ DAMA master behaviour of a port: one link at a time is polled, everybody else waits """
+
+    def _dama_master_init(self):
+        cfg = getattr(self, '_port_cfg', None) or {}
+        self._dama_m = None
+        self._dama_m_open = None        # uid whose frames may go now (one batch per poll)
+        self._dama_m_quiet_until = 0.0  # pause window: UI/digi/... may go
+        self._dama_m_idle = True        # nobody due: UI/digi/... may go
+        if cfg.get('parm_dama_master', False) is not True:
+            return
+        if not dama_master_wanted(cfg):
+            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master and slave both set - "
+                           f"the slave wins, master off")
+            return
+        self._dama_m = DamaMaster(dama_master_cfg_from_port(cfg))
+        logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA MASTER ON - PoPT controls the stations "
+                       f"on this channel (only with the consent of its users); EAX.25 (modulo 128) off")
+
+    def _dama_m_blocked(self) -> str:
+        if getattr(self, 'port_group', None) is not None:
+            return 'port group (not checked yet)'
+        return ''
+
+    def _dama_m_active(self) -> bool:
+        return getattr(self, '_dama_m', None) is not None and not self._dama_m_blocked()
+
+    def _dama_m_airtime(self, nbytes: int) -> float:
+        from ax25.ax25_ports.port_group import estimate_airtime
+        cfg = getattr(self, '_port_cfg', None) or {}
+        return estimate_airtime(nbytes, cfg.get('parm_baud', 1200), txd_ms=cfg.get('parm_kiss_TXD', 30) * 10,
+                                tail_ms=cfg.get('parm_kiss_Tail', 15) * 10)
+
+    def _dama_m_sync(self):
+        """ links of the cycle = established connections (S5+); T1 rests on them """
+        master = self._dama_m
+        conns = getattr(self, 'connections', None) or {}
+        rest = time.time() + DAMA_T1_REST_S
+        for uid, conn in list(conns.items()):
+            if getattr(conn, 'l3_state_id', 0) >= 5:
+                if uid not in master.users:
+                    master.add_link(uid, getattr(conn, 'to_call_str', '') or str(uid).split(':')[-1])
+                if getattr(conn, 't1', 0):
+                    conn.t1 = max(conn.t1, rest)
+        for uid in list(master.users):
+            conn = conns.get(uid)
+            if conn is None or getattr(conn, 'l3_state_id', 0) < 5:
+                master.remove_link(uid)
+
+    def _dama_m_has_data(self, uid) -> bool:
+        conn = (getattr(self, 'connections', None) or {}).get(uid)
+        return conn is not None and bool(conn.tx_buf_2send or conn.tx_buf_unACK or _raw_waiting(conn))
+
+    @staticmethod
+    def _dama_m_prepare(conn, with_data: bool) -> list:
+        """ our turn on this link: I frames up to k with P in the last, else one S frame as command with P """
+        if with_data:
+            if not conn.tx_buf_2send and _raw_waiting(conn):
+                conn.build_I_fm_raw_buf()
+            if not conn.tx_buf_2send and conn.tx_buf_unACK:
+                conn.resend_unACK_buf()     # not acknowledged after his last answer: lost
+        i_frames = [f for f in conn.tx_buf_2send if f.ctl_byte.flag == 'I']
+        if i_frames:
+            for frame in i_frames:
+                frame.ctl_byte.pf = False
+            i_frames[-1].ctl_byte.pf = True
+            i_frames[-1].ctl_byte.cmd = True
+        else:
+            s_frames = [f for f in conn.tx_buf_ctl if f.ctl_byte.flag in ('RR', 'RNR', 'REJ')]
+            if s_frames:
+                s_frames[-1].ctl_byte.cmd = True
+                s_frames[-1].ctl_byte.pf = True
+            else:
+                conn.send_RR(pf_bit=True, cmd_bit=True)
+        return list(conn.tx_buf_ctl) + list(conn.tx_buf_2send)
+
+    def _dama_m_drop(self, uid, why):
+        conn = (getattr(self, 'connections', None) or {}).get(uid)
+        self._dama_m.remove_link(uid)
+        logger.info(f"Port {getattr(self, 'port_id', '?')}: DAMA master drops {uid}: {why}")
+        if conn is not None:
+            try:
+                conn.conn_disco()
+            except Exception as ex:
+                logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master drop {uid}: {ex!r}")
+
+    def _dama_m_step(self):
+        if not self._dama_m_active():
+            return
+        try:
+            self._dama_m_sync()
+            master = self._dama_m
+            step = master.next_step(has_data=self._dama_m_has_data)
+            self._dama_m_idle = step is None and master.current is None
+            if step is None:
+                return
+            if step[0] == 'drop':
+                self._dama_m_drop(step[1], 'no answer (N2)')
+            elif step[0] == 'pause':
+                self._dama_m_quiet_until = master._clock() + step[1]
+            elif step[0] == 'poll':
+                uid, with_data = step[1], step[2]
+                conn = self.connections[uid]
+                frames = self._dama_m_prepare(conn, with_data)
+                nbytes = sum(_frame_bytes(f) for f in frames)
+                n_i = len([f for f in frames if f.ctl_byte.flag == 'I'])
+                master.polled(uid, airtime_s=self._dama_m_airtime(nbytes), frames=len(frames), nbytes=nbytes,
+                              with_data=bool(n_i))
+                conn.t2 = 0
+                self._dama_m_open = uid
+        except Exception as ex:     # never end the port thread
+            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master step: {ex!r}")
+
+    def _dama_m_may_send(self, conn, frames) -> bool:
+        if not self._dama_m_active():
+            return True
+        uid = str(conn.uid)
+        mark = _dama_m_marks(conn)
+        if uid == self._dama_m_open:
+            self._dama_m_open = None
+            for frame in frames:
+                frame.dama_master = mark        # encoder: bit 0x20 of the source SSID cleared
+            return True
+        if frames and all(getattr(f.ctl_byte, 'flag', '') in DAMA_M_CSMA_FLAGS for f in frames):
+            for frame in frames:
+                frame.dama_master = mark
+            return True
+        return False
+
+    def _dama_m_others_may_send(self) -> bool:
+        if not self._dama_m_active():
+            return True
+        return self._dama_m_idle or self._dama_m._clock() < self._dama_m_quiet_until
+
+    def _dama_m_rx(self, ax25_frame):
+        if not self._dama_m_active():
+            return
+        try:
+            master = self._dama_m
+            master.heard()                              # the silence timer starts again
+            uid = reverse_uid(str(getattr(ax25_frame, 'addr_uid', '')))
+            if uid not in master.users:
+                return
+            ctl = ax25_frame.ctl_byte
+            nbytes = len(getattr(ax25_frame, 'payload', b'') or b'')
+            if master.rx(uid, final=bool(not ctl.cmd and ctl.pf), poll=bool(ctl.cmd and ctl.pf),
+                         info_frames=1 if ctl.flag == 'I' else 0, nbytes=nbytes) == 'drop':
+                self._dama_m_drop(uid, 'polls by itself')
+        except Exception as ex:
+            logger.warning(f"Port {getattr(self, 'port_id', '?')}: DAMA master RX: {ex!r}")
+
+    def dama_master_snapshot(self):
+        if getattr(self, '_dama_m', None) is None:
+            return None
+        snap = self._dama_m.snapshot()
+        snap['blocked'] = self._dama_m_blocked()
+        return snap

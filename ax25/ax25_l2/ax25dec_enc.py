@@ -965,6 +965,10 @@ class AX25Frame:
         # Modulo 8 leaves the bits alone: digipeated foreign frames keep theirs.
         if self.modulo == 128:
             self.from_call.r_bits = '0' + str(self.from_call.r_bits or '11').zfill(2)[1]
+        # DAMA master (PLAN_PROTOKOLL P11b): bit 0x20 of the source SSID cleared in our frames on a master port
+        # (TNN, PE1CHL); set by the port per frame, digipeated foreign frames never have it
+        if getattr(self, 'dama_master', False):
+            self.from_call.r_bits = str(self.from_call.r_bits or '11').zfill(2)[0] + '0'
         self.ctl_byte.modulo = self.modulo
         # Encode Address Fields
         try:
