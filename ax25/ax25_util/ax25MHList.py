@@ -11,7 +11,9 @@
                          (list(...)) because the tasker may add entries meanwhile.
 """
 import copy
+import os
 import pickle
+import shutil
 import threading
 import time
 from collections import deque
@@ -35,10 +37,32 @@ DAMA_SLAVE_MIN_OBS = 5          # user decision P-13: 'DAMA slave' only as "like
 DAMA_MASTER_KEEP_S = 24 * 3600  # a station counts as DAMA master this long after its last master frame
 PROTO_KINDS = ('eax', 'dama_master', 'dama_slave')
 # Retention (ROADMAP_CLEANUP 13g, user decision 2026-12-18): the MH no longer grows without limit
+# Defaults; the limits are set in mh_cfg (see MH_LIMITS, cfg/schema/mh.py)
 MH_MAX_ENTRIES = 500            # entries (call per port) over all ports; the longest unheard go first
 MH_MAX_ROUTES_PER_CALL = 20     # all_routes per entry, the oldest go first
 MH_MAX_TO_CALLS_PER_CALL = 50   # to_calls per entry, the destination seen longest ago goes first
 MH_TRIM_EVERY_SEC = 600         # mh_task checks the limit at most this often (and save_mh_data always)
+# mh_cfg key: (default, lowest, highest); values outside are clamped, unreadable ones give the default
+MH_LIMITS = (
+    ('parm_mh_max_entries',   MH_MAX_ENTRIES,           100, 100000),
+    ('parm_mh_max_routes',    MH_MAX_ROUTES_PER_CALL,   5,   1000),
+    ('parm_mh_max_to_calls',  MH_MAX_TO_CALLS_PER_CALL, 5,   1000),
+)
+# Copy of the MH file made once before the first trim (KOORDINATION>CLEANUP-16)
+MH_BACKUP_SUFFIX = '.pre_retention'
+MH_BACKUP_RETRY_SEC = 600       # a failed copy is retried after this time; nothing is trimmed meanwhile
+
+
+def mh_limits(mh_cfg) -> tuple:
+    """ (max entries, max routes per entry, max destinations per entry) from mh_cfg, within MH_LIMITS """
+    ret = []
+    for key, default, lowest, highest in MH_LIMITS:
+        try:
+            value = int((mh_cfg or {}).get(key, default))
+        except (TypeError, ValueError, AttributeError):
+            value = default
+        ret.append(min(max(value, lowest), highest))
+    return tuple(ret)
 
 
 def base_call(call: str) -> str:
@@ -117,12 +141,12 @@ def _time_key(value) -> datetime:
     return value if isinstance(value, datetime) else datetime.min
 
 
-def _trim_to_calls(ent):
-    """ to_calls ({destination: {route: time}}) to MH_MAX_TO_CALLS_PER_CALL: the newest stay. """
+def _trim_to_calls(ent, keep: int = MH_MAX_TO_CALLS_PER_CALL):
+    """ to_calls ({destination: {route: time}}) to keep entries: the newest stay. """
     newest = sorted(ent.to_calls.items(),
                     key=lambda kv: max((_time_key(t) for t in kv[1].values()), default=datetime.min)
                     if isinstance(kv[1], dict) else datetime.min)
-    ent.to_calls = dict(newest[-MH_MAX_TO_CALLS_PER_CALL:])
+    ent.to_calls = dict(newest[-keep:])
 
 
 def _repair_shared_containers(mh_db: dict):
@@ -162,7 +186,10 @@ class MHList:
     _downtime_sec = 0.0
     _ssid_index = None
     _own_bases = (0.0, frozenset())
+    _own_bases_err = False
     _mh_trim_next = 0.0
+    _mh_lim = (MH_MAX_ENTRIES, MH_MAX_ROUTES_PER_CALL, MH_MAX_TO_CALLS_PER_CALL)
+    _mh_backup_due = 0.0        # 0.0: no backup needed (made, or no old file), else monotonic() of the next try
 
     def __init__(self, popt_handler):
         self._port_handler                  = popt_handler
@@ -193,6 +220,11 @@ class MHList:
         self._own_bases             = (0.0, frozenset())
         self._load_fm_cfg()
         self._mh_trim_next          = 0.0           # time.monotonic() of the next periodic trim
+        self._mh_lim                = mh_limits(POPT_CFG.get_CFG_MH())
+        # the backup is due only if the old file exists and no backup was made yet
+        backup = CFG_mh_data_file + MH_BACKUP_SUFFIX
+        self._mh_backup_due         = 0.0 if os.path.exists(backup) or not os.path.exists(CFG_mh_data_file) \
+            else time.monotonic()
         with self._lock:
             self.trim_mh()                          # files of older versions may be larger
 
@@ -392,9 +424,11 @@ class MHList:
         if not bases or now - stamp > OWN_CALLS_REFRESH_SEC:
             try:
                 bases = frozenset(base_call(c) for c in POPT_CFG.get_stat_CFG_keys() if c)
+                self._own_bases_err = False
             except Exception:
                 logger.exception('MH: own station calls not readable')
                 bases = frozenset()
+                self._own_bases_err = True
             self._own_bases = (now, bases)
         return bases
 
@@ -555,16 +589,17 @@ class MHList:
                 ent.route.append(via_call)
                 last_digi = via_call
 
+        _, max_routes, max_to_calls = self._mh_lim
         if ent.route not in ent.all_routes:
             ent.all_routes.append(list(ent.route))
-            if len(ent.all_routes) > MH_MAX_ROUTES_PER_CALL:
-                del ent.all_routes[:len(ent.all_routes) - MH_MAX_ROUTES_PER_CALL]
+            if len(ent.all_routes) > max_routes and self._mh_backup_once():
+                del ent.all_routes[:len(ent.all_routes) - max_routes]
         # TO Calls
         to_c_str = ax25_frame.get('to_call_str', '')
         route_key = ','.join(ent.route)
         ent.to_calls.setdefault(to_c_str, {})[route_key] = rx_time
-        if len(ent.to_calls) > MH_MAX_TO_CALLS_PER_CALL:
-            _trim_to_calls(ent)
+        if len(ent.to_calls) > max_to_calls and self._mh_backup_once():
+            _trim_to_calls(ent, max_to_calls)
         ent.last_dest = to_c_str
         # Update AXIP Address
         axip_add = ax25_frame.get('axip_add', ('', 0))
@@ -594,17 +629,65 @@ class MHList:
     #########################
     # Retention (ROADMAP_CLEANUP 13g)
     def mh_trim_task(self):
-        """ Periodic limit check; the caller holds self._lock (mh_task after the frames). """
+        """
+        Periodic limit check; the caller holds self._lock (mh_task after the frames).
+        Changed limits in mh_cfg are taken over at once and trimmed to without waiting for the interval.
+        """
         now = time.monotonic()
+        limits = mh_limits(POPT_CFG.get_CFG_MH())
+        if limits != self._mh_lim:
+            logger.info(f"MH: limits changed to {limits[0]} entries, {limits[1]} routes, "
+                        f"{limits[2]} destinations")
+            self._mh_lim = limits
+            self._mh_trim_next = 0.0
         if now < self._mh_trim_next:
             return 0
         self._mh_trim_next = now + MH_TRIM_EVERY_SEC
         return self.trim_mh()
 
-    def _mh_trim_protected(self) -> set:
-        """ Calls that are never trimmed: own stations (all SSIDs) and calls of the DX alarm list. """
+    def _mh_backup_once(self) -> bool:
+        """
+        Before the first trim: copy of the MH file as it is on disk (CFG_mh_data_file + MH_BACKUP_SUFFIX),
+        made once and never overwritten. True if trimming may go on (backup there or not needed).
+        A failed copy blocks trimming and is retried after MH_BACKUP_RETRY_SEC.
+        """
+        due = self._mh_backup_due
+        if not due:
+            return True
+        now = time.monotonic()
+        if now < due:
+            return False
+        src = CFG_mh_data_file
+        dst = src + MH_BACKUP_SUFFIX
+        tmp = dst + '.tmp'
+        try:
+            if not os.path.exists(dst):
+                shutil.copy2(src, tmp)
+                os.replace(tmp, dst)
+                logger.info(f"MH: backup of the MH list before the first trim: {dst}")
+        except FileNotFoundError:
+            pass                                    # no old file: nothing to keep
+        except OSError as e:
+            logger.error(f"MH: backup {dst} failed ({e!r}), MH is not trimmed, next try in "
+                         f"{MH_BACKUP_RETRY_SEC} s")
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            self._mh_backup_due = now + MH_BACKUP_RETRY_SEC
+            return False
+        self._mh_backup_due = 0.0
+        return True
+
+    def _mh_trim_protected(self):
+        """
+        Calls that are never trimmed: own stations (all SSIDs) and calls of the DX alarm list.
+        None if the own calls are not readable (config not ready): then no entry may go.
+        """
         protected = set(getattr(self, '_dx_alarm_hist', None) or [])
         own = self._own_base_calls()
+        if self._own_bases_err:
+            return None
         if own:
             for port_db in self._MH_db.values():
                 protected.update(c for c in port_db if base_call(c) in own)
@@ -612,26 +695,42 @@ class MHList:
 
     def trim_mh(self, max_entries: int = None) -> int:
         """
-        Limits the MH to max_entries entries over all ports: the entries heard longest ago go first.
+        Limits the MH to max_entries entries (call per port) over all ports, default from mh_cfg:
+        the entries heard longest ago go first.
         Never removed: entries with an AXIP address (get_AXIP_fm_DB_MH reads them when the UserDB has
         none), own stations and calls of the DX alarm list - so the MH can stay above the limit.
         Also limits routes and destinations of every entry (files of older versions).
+        Before the first cut the MH file is copied once (_mh_backup_once); without that copy nothing is cut.
         The caller holds self._lock. Returns the number of removed entries.
         """
+        lim_entries, max_routes, max_to_calls = self._mh_lim
         if max_entries is None:
-            max_entries = MH_MAX_ENTRIES
+            max_entries = lim_entries
         total = 0
+        long_ents = []
         for port_db in self._MH_db.values():
             total += len(port_db)
             for ent in port_db.values():
-                if len(getattr(ent, 'all_routes', None) or ()) > MH_MAX_ROUTES_PER_CALL:
-                    ent.all_routes = list(ent.all_routes[-MH_MAX_ROUTES_PER_CALL:])
-                if len(getattr(ent, 'to_calls', None) or ()) > MH_MAX_TO_CALLS_PER_CALL:
-                    _trim_to_calls(ent)
+                if len(getattr(ent, 'all_routes', None) or ()) > max_routes or \
+                        len(getattr(ent, 'to_calls', None) or ()) > max_to_calls:
+                    long_ents.append(ent)
         over = total - max_entries
+        if (over <= 0 and not long_ents) or not self._mh_backup_once():
+            return 0
+        for ent in long_ents:
+            if len(getattr(ent, 'all_routes', None) or ()) > max_routes:
+                ent.all_routes = list(ent.all_routes[-max_routes:])
+            if len(getattr(ent, 'to_calls', None) or ()) > max_to_calls:
+                _trim_to_calls(ent, max_to_calls)
+        if long_ents:
+            logger.info(f"MH: routes/destinations of {len(long_ents)} entries cut to "
+                        f"{max_routes}/{max_to_calls}")
         if over <= 0:
             return 0
         protected = self._mh_trim_protected()
+        if protected is None:
+            logger.warning(f"MH: {total} entries over the limit {max_entries}, not trimmed: own calls unknown")
+            return 0
         candidates = []
         for port_id, port_db in self._MH_db.items():
             for call, ent in port_db.items():
@@ -648,8 +747,10 @@ class MHList:
                 short_mh.remove(ent)
         if removed:
             self._ssid_index = None
-            logger.info(f"MH: {len(removed)} entries heard longest ago removed (limit {max_entries}, "
-                        f"{total - len(removed)} left)")
+        # INFO only when something went: protected entries over the limit would log every interval
+        (logger.info if removed else logger.debug)(
+            f"MH: {total} entries, limit {max_entries}: {len(removed)} heard longest ago removed, "
+            f"{total - len(removed)} left ({over - len(removed)} over the limit are protected)")
         return len(removed)
 
     @staticmethod

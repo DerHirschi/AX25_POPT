@@ -257,6 +257,11 @@ def getNew_MH_cfg():
         'parm_distance_alarm': 50,
         'parm_lastseen_alarm': 1,
         'parm_alarm_ports': [],
+        # retention (ax25MHList.MH_LIMITS): entries (call per port) over all ports, routes and
+        # destinations per entry
+        'parm_mh_max_entries': 500,
+        'parm_mh_max_routes': 20,
+        'parm_mh_max_to_calls': 50,
         # '_short_MH': deque([], maxlen=40),
     }
 

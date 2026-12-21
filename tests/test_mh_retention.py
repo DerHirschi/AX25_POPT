@@ -1,13 +1,18 @@
 """MH retention (ROADMAP_CLEANUP 13g, user decision 2026-12-18): MHList.trim_mh and the per-entry limits.
 
 The MH kept every station ever heard, with every route and destination. Now:
-  - at most MH_MAX_ENTRIES entries over all ports, the entries heard longest ago go first,
+  - at most n entries (call per port) over all ports, the entries heard longest ago go first,
   - never removed: entries with an AXIP address (get_AXIP_fm_DB_MH falls back to them), own stations,
-    calls of the DX alarm list,
-  - per entry at most MH_MAX_ROUTES_PER_CALL routes and MH_MAX_TO_CALLS_PER_CALL destinations,
-  - checked when loading, when saving and at most every MH_TRIM_EVERY_SEC in mh_task.
-Synthetic calls MD<n>xxx; MH file in a temporary directory; USER_DB faked.
+    calls of the DX alarm list; nothing is removed while the own calls are unreadable,
+  - per entry at most n routes and n destinations,
+  - the limits come from mh_cfg (parm_mh_max_*, default 500/20/50, clamped to MH_LIMITS),
+  - before the first cut the MH file is copied once to <file>.pre_retention (KOORDINATION>CLEANUP-16),
+  - checked when loading, when saving, at most every MH_TRIM_EVERY_SEC in mh_task and at once
+    when the limits change.
+Synthetic calls MD<n>xxx; MH file in a temporary directory; USER_DB faked; the limits are faked
+(10 entries) because the configurable lowest value is 100.
 """
+import os
 import pickle
 import tempfile
 import time
@@ -20,6 +25,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 from ax25.ax25_util import ax25MHList, ax25Statistics
 from ax25.ax25_util.ax25MHList import MyHeard
 from cfg.cfg_fnc import cleanup_obj_dict
+from cfg.default_config import getNew_MH_cfg
 
 T0 = datetime(2026, 12, 1, 12, 0, 0)
 
@@ -59,12 +65,17 @@ class _Case(unittest.TestCase):
             data = {port: cleanup_obj_dict(calls) for port, calls in self.MH_LOAD().items()}
             with open(self.mh_file, 'wb') as f:
                 pickle.dump(data, f)
+        self.backup_file = self.mh_file + ax25MHList.MH_BACKUP_SUFFIX
+        self.limits = (10, ax25MHList.MH_MAX_ROUTES_PER_CALL, ax25MHList.MH_MAX_TO_CALLS_PER_CALL)
         for target, name, value in ((ax25MHList, 'CFG_mh_data_file', self.mh_file),
                                     (ax25MHList, 'USER_DB', _FakeUserDB()),
-                                    (ax25MHList, 'MH_MAX_ENTRIES', 10)):
+                                    (ax25MHList, 'mh_limits', lambda cfg: self.limits)):
             p = mock.patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
+        self.start()
+
+    def start(self):
         self.mh = ax25Statistics.MH(SimpleNamespace(api=SimpleNamespace(set_dxAlarm=lambda: None)))
         self.mh._own_bases = (time.monotonic() + 3600, frozenset({'MD1OWN'}))
 
@@ -208,6 +219,109 @@ class TestLoadSave(_Case):
         self.assertEqual(sum(1 for c in saved[0] if c.startswith('MD7')), 5)
 
 
+class TestBackup(_Case):
+    MH_LOAD = staticmethod(_big_file)
+
+    def load_backup(self):
+        with open(self.backup_file, 'rb') as f:
+            return pickle.load(f)
+
+    def test_backup_holds_the_untrimmed_file(self):
+        saved = self.load_backup()
+        self.assertEqual(len(saved[0]), 14)
+        self.assertEqual(len(saved[0]['MD2X13']['all_routes']), ax25MHList.MH_MAX_ROUTES_PER_CALL + 3)
+        self.assertEqual(len(self.mh._MH_db[0]), 10)
+        self.assertFalse(os.path.exists(self.backup_file + '.tmp'))
+
+    def test_backup_is_made_once_and_never_overwritten(self):
+        self.mh.save_mh_data()
+        self.fill(5, start=T0 + timedelta(days=3), prefix='MD7')
+        self.start()                                    # second start, file over the limit again
+        self.mh.save_mh_data()
+        self.assertEqual(len(self.load_backup()[0]), 14)
+
+    def test_failed_backup_blocks_trimming_until_it_works(self):
+        os.remove(self.backup_file)
+        clock = [1000.0]
+        with mock.patch.object(ax25MHList.time, 'monotonic', lambda: clock[0]), \
+                mock.patch.object(ax25MHList.shutil, 'copy2', side_effect=OSError('disk full')), \
+                self.assertLogs(ax25MHList.logger, 'ERROR'):
+            self.start()
+            self.assertEqual(len(self.mh._MH_db[0]), 14)
+            ent = self.mh._MH_db[0]['MD2X13']
+            self.assertEqual(len(ent.all_routes), ax25MHList.MH_MAX_ROUTES_PER_CALL + 3)
+            self.feed(_frame('MD2X13', vias=[('MD5DNEW', True)], rx_time=T0 + timedelta(days=1)))
+            self.assertEqual(len(ent.all_routes), ax25MHList.MH_MAX_ROUTES_PER_CALL + 4)  # not cut either
+            self.assertEqual(self.mh.trim_mh(), 0)
+        self.assertFalse(os.path.exists(self.backup_file))
+        with mock.patch.object(ax25MHList.time, 'monotonic', lambda: clock[0]):
+            self.assertEqual(self.mh.trim_mh(), 0)                          # retry not yet due
+            clock[0] += ax25MHList.MH_BACKUP_RETRY_SEC
+            self.assertEqual(self.mh.trim_mh(), 5)
+        self.assertEqual(len(self.load_backup()[0]), 14)
+        self.assertEqual(len(ent.all_routes), ax25MHList.MH_MAX_ROUTES_PER_CALL)
+
+
+class TestNoBackup(_Case):
+    def test_without_old_file_no_backup(self):
+        self.fill(12)
+        self.assertEqual(self.mh.trim_mh(), 2)
+        self.mh.save_mh_data()
+        self.assertFalse(os.path.exists(self.backup_file))
+
+
+class TestSmallFile(_Case):
+    MH_LOAD = staticmethod(lambda: {0: {'MD2X00': _ent('MD2X00', T0)}})
+
+    def test_nothing_to_trim_no_backup(self):
+        self.assertEqual(len(self.mh._MH_db[0]), 1)
+        self.mh.save_mh_data()
+        self.assertFalse(os.path.exists(self.backup_file))
+
+
+class TestOwnCallsUnreadable(_Case):
+    def test_no_entry_goes_but_routes_are_cut(self):
+        self.fill(12)
+        ent = self.mh._MH_db[0]['MD2X00']
+        ent.all_routes = [[f'MD5D{r:02d}'] for r in range(ax25MHList.MH_MAX_ROUTES_PER_CALL + 3)]
+        self.mh._own_bases = (0.0, frozenset())
+        with mock.patch.object(ax25MHList.POPT_CFG, 'get_stat_CFG_keys', side_effect=KeyError('stat_cfgs')), \
+                self.assertLogs(ax25MHList.logger, 'WARNING') as logs:
+            self.assertEqual(self.mh.trim_mh(), 0)
+        self.assertTrue(any('own calls unknown' in line for line in logs.output))
+        self.assertEqual(len(self.calls()), 12)
+        self.assertEqual(len(ent.all_routes), ax25MHList.MH_MAX_ROUTES_PER_CALL)
+        self.mh._own_bases = (0.0, frozenset())                                 # readable again
+        self.assertEqual(self.mh.trim_mh(), 2)
+
+
+class TestLimitsFromConfig(unittest.TestCase):
+    def test_defaults_match_the_config_defaults(self):
+        cfg = getNew_MH_cfg()
+        for key, default, lowest, highest in ax25MHList.MH_LIMITS:
+            self.assertEqual(cfg[key], default)
+            self.assertLessEqual(lowest, default)
+            self.assertLessEqual(default, highest)
+        self.assertEqual(ax25MHList.mh_limits(cfg), (500, 20, 50))
+
+    def test_missing_unreadable_and_out_of_range(self):
+        self.assertEqual(ax25MHList.mh_limits({}), (500, 20, 50))
+        self.assertEqual(ax25MHList.mh_limits(None), (500, 20, 50))
+        self.assertEqual(ax25MHList.mh_limits({'parm_mh_max_entries': 'x', 'parm_mh_max_routes': None,
+                                               'parm_mh_max_to_calls': '70'}), (500, 20, 70))
+        self.assertEqual(ax25MHList.mh_limits({'parm_mh_max_entries': 3, 'parm_mh_max_routes': 0,
+                                               'parm_mh_max_to_calls': 10 ** 9}), (100, 5, 1000))
+
+    def test_schema_ranges_match(self):
+        from cfg import cfg_schema
+        for key, _default, lowest, highest in ax25MHList.MH_LIMITS:
+            entry = cfg_schema.find(f'mh_cfg.{key}')
+            self.assertIsNotNone(entry, key)
+            self.assertEqual(entry['range'], (lowest, highest), key)
+            self.assertEqual(entry['type'], 'int')
+            self.assertFalse(entry['remote'], key)       # a low value deletes MH entries
+
+
 class TestTask(_Case):
     def test_task_trims_at_most_every_interval(self):
         clock = [1000.0]
@@ -224,6 +338,17 @@ class TestTask(_Case):
             self.feed(_frame('MD8NEW', rx_time=T0 + timedelta(days=5, seconds=2)))
             self.assertEqual(len(self.calls()), 10)
             self.assertIn((0, 'MD8NEW'), self.calls())
+
+    def test_changed_limit_trims_at_once(self):
+        clock = [1000.0]
+        with mock.patch.object(ax25MHList.time, 'monotonic', lambda: clock[0]):
+            self.fill(10)
+            self.mh._mh_trim_next = clock[0] + 100                          # interval not due
+            self.limits = (8,) + self.limits[1:]
+            with self.assertLogs(ax25MHList.logger, 'INFO'):
+                self.feed(_frame('MD2X09', rx_time=T0 + timedelta(days=1)))
+            self.assertEqual(len(self.calls()), 8)
+            self.assertNotIn((0, 'MD2X00'), self.calls())
 
     def test_task_without_init_attributes(self):
         """ test objects built with __new__ (other test modules) have no _mh_trim_next """
