@@ -52,6 +52,10 @@ class _FakeCfg:
     def save_MAIN_CFG_to_file(self):
         self.log.append('save')
 
+    def request_save(self):
+        self.log.append('request_save')
+        return True
+
     def get_stat_CFGs(self):
         return copy.deepcopy(self.stations)
 
@@ -229,6 +233,14 @@ class TestApply(unittest.TestCase):
         self.assertEqual(cfg.routing['node_call'], 'MD1ABC-5')
         self.assertFalse(cfg.routing['enabled'])
         self.assertEqual(results[-1].text_key, 'wz_res_nl_next_start')
+        self.assertEqual(cfg.log[-2:], ['routing', 'request_save'])      # background save (R28 S1)
+
+    def test_without_engine_fake_without_request_save(self):
+        class _OldCfg(_FakeCfg):
+            request_save = None
+        cfg = _OldCfg()
+        node_wizard.apply(_walk().state, {'cfg': cfg, 'admin': None, 'backup': None})
+        self.assertEqual(cfg.log[-2:], ['routing', 'save'])
 
     def test_taken_call_refused_late(self):
         cfg = _FakeCfg()
@@ -278,16 +290,18 @@ if not POPT_CFG.get_stat_CFGs():
                                           parm_StationCalls=['MD1ABC'])
     POPT_CFG.set_port_CFG_fm_id(0, port)
 run = WizardRun(node_wizard.build(POPT_CFG.get_routing_cfg(), POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFGs()),
-                state=json.loads(sys.argv[2]), ctx={'admin': RoutingAdmin(Engine())})
+                state=json.loads(sys.argv[2]),
+                ctx={'admin': None if sys.argv[3:] == ['no_engine'] else RoutingAdmin(Engine())})
 while not run.is_preview():
     assert run.next(), run.errors
 if run.sends_fields():
     run.set_sends('routing_on', True)
 print('finish', run.finish(), [r.text_key for r in run.results])
-poll = next(r.poll for r in run.results if getattr(r, 'poll', None) is not None)
-poll.thread.join(10)
-print('poll', poll(), 'reloads', Engine.reloads)
-POPT_CFG.save_MAIN_CFG_to_file()
+poll = next((r.poll for r in run.results if getattr(r, 'poll', None) is not None), None)
+if poll is not None:
+    poll.thread.join(10)
+    print('poll', poll(), 'reloads', Engine.reloads)
+POPT_CFG.close_saves()      # as PoPT at shutdown: the wizard saves in the background (R28 S1)
 """
 
 REAL_READ = r"""
@@ -326,6 +340,18 @@ class TestRealSave(unittest.TestCase):
             self.assertIn("['wz_res_backup', 'wz_res_rn_ports', 'wz_res_rn_saved', 'wz_res_rn_on']", out)
             out = self._py(REAL_READ, tmp)
             self.assertIn('routing True MD1ABC-5 MDXYZ', out)
+
+    def test_without_engine_request_save(self):
+        # no routing engine: validate + set_routing_cfg + request_save; close_saves() writes it (R28 S1)
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'data', 'userdata'))
+            out = self._py(REAL_ADMIN, tmp, json.dumps({'alias': 'MDABC'}), 'no_engine')
+            self.assertIn("'wz_res_rn_saved', 'wz_res_nl_next_start'", out)
+            self.assertNotIn('poll', out)
+            out = self._py(REAL_READ, tmp)
+            self.assertIn('routing True MD1ABC-5 MDABC', out)
+            self.assertIn('station NODE', out)
 
 
 class TestFollowup(unittest.TestCase):

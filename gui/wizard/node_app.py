@@ -24,8 +24,9 @@ def open_node_wizard(main_gui):
         try:
             win.win.lift()
             win.win.focus_force()
-        except Exception:
-            pass
+        except Exception as ex:
+            # the window is closing right now: nothing to bring to the front
+            logger.debug(f'Node wizard: lift failed: {ex!r}')
         return win
     lang = POPT_CFG.get_guiCFG_language()
     wizard = node_wizard.build(POPT_CFG.get_routing_cfg(), POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFGs(),
