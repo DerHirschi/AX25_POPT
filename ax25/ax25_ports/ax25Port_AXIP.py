@@ -4,6 +4,7 @@ import socket
 import struct
 import sys
 import threading
+import time
 
 from ax25 import crc_x25
 from ax25.ax25Error import AX25DeviceFAIL, MCastInitError, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
@@ -27,32 +28,47 @@ SO_EE_ORIGIN_ICMP = 2
 ICMP_DEST_UNREACH, ICMP_PORT_UNREACH = 3, 3
 ERRQUEUE_MAX = 256      # entries read per error: until empty, they take room in the receive buffer (SECURITY>AX25-4)
 RX_ERR_ROUNDS = 4       # recvfrom tries per _rx call when ICMP errors come first (SECURITY>AX25-4 SOLL-1)
-# H1 (CLEANUP>AX25-4, KOORDINATION 21.12.): socket errors that say something about the path to one peer, not about
-# our socket. With IP_RECVERR (Linux) every ICMP error of an earlier datagram comes back like this in recvfrom
-# and sendto, and anyone who knows our port can forge one: never a reason to open the socket again (MUSS-1).
-# Also the local ones of a network that is gone for a while (ISP reconnect: ENETUNREACH, ENETDOWN), a full send
-# buffer, a firewall rule. The frame is dropped, L2 repeats it.
+# H1 (CLEANUP>AX25-4, KOORDINATION 21.12.; SECURITY>AX25-6): socket errors in three kinds.
+# 1. AXIP_SOCKET_ERRNOS: our socket is broken (closed handle, device or bound address gone) -> device loss, the
+#    port thread opens a new socket with backoff. The only kind that reopens at once.
+# 2. AXIP_PATH_ERRNOS: about the path to one peer. With IP_RECVERR (Linux) every ICMP error of an earlier datagram
+#    comes back like this in recvfrom and sendto (icmp_err_convert / icmpv6_err_convert: all codes are here), and
+#    anyone who knows our port can forge one: never a reason to reopen (SECURITY>AX25-4/-6 MUSS-1). Also a network
+#    gone for a while (ISP reconnect), a full send buffer, a firewall rule, a peer address unfit for this socket
+#    (EINVAL, EAFNOSUPPORT, EDESTADDRREQ: a wrong DNS answer). The frame is dropped, L2 repeats it.
+# 3. any other errno: dropped and counted like 2; only when no socket call has worked for AXIP_ERR_REOPEN_S while
+#    such errors come, the socket counts as broken (safety net for errors not foreseen here, SECURITY>AX25-6 SOLL-1)
+AXIP_SOCKET_ERRNOS = frozenset(getattr(errno, name) for name in (
+    'EBADF', 'ENOTSOCK', 'ENODEV', 'ENXIO', 'ENOTCONN', 'EADDRNOTAVAIL', 'EFAULT')
+    if hasattr(errno, name))
 AXIP_PATH_ERRNOS = frozenset(getattr(errno, name) for name in (
     'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EHOSTDOWN', 'ENETDOWN', 'ENONET', 'EPROTO',
-    'EMSGSIZE', 'EPERM', 'EACCES', 'ENOBUFS', 'EAGAIN', 'EWOULDBLOCK', 'EINTR', 'ETIMEDOUT')
+    'EMSGSIZE', 'EPERM', 'EACCES', 'ENOBUFS', 'EAGAIN', 'EWOULDBLOCK', 'EINTR', 'ETIMEDOUT',
+    'ENOPROTOOPT', 'EOPNOTSUPP', 'EINVAL', 'EAFNOSUPPORT', 'EDESTADDRREQ')
     if hasattr(errno, name))
+AXIP_ERR_REOPEN_S = 60.0    # kind 3 only, with no working socket call in between: reopen after this
 AXIP_DNS_PENDING_MAX = 8    # H1: host name lookups running in the background at a time (per port)
 
 
-def _path_error(ex: OSError) -> bool:
-    """ H1: an error about the path to a peer (AXIP_PATH_ERRNOS), our socket is fine """
-    # the classes too: Windows reports WSA codes, and stand-ins raise them without errno
-    return isinstance(ex, (BlockingIOError, InterruptedError, socket.timeout, ConnectionRefusedError,
-                           ConnectionResetError)) or ex.errno in AXIP_PATH_ERRNOS
+def _err_kind(ex: OSError) -> str:
+    """ H1: 'socket' (ours is broken), 'path' (about one peer) or 'other' (see AXIP_SOCKET_ERRNOS) """
+    # the classes first: Windows reports WSA codes, and stand-ins raise them without errno
+    if isinstance(ex, (BlockingIOError, InterruptedError, socket.timeout, ConnectionRefusedError,
+                       ConnectionResetError)) or ex.errno in AXIP_PATH_ERRNOS:
+        return 'path'
+    if ex.errno in AXIP_SOCKET_ERRNOS:
+        return 'socket'
+    return 'other'
 
 
 class AXIP(DeviceReopenMixin, AX25Port):
     """ H1 (CLEANUP>AX25-4): device restart like KISS TCP (device_reopen.py). Before: a send error ran init()
     inline; a failing bind there closed the port for good (close_device -> loop flag off, AXIP had no restart) -
     after the nightly ISP reconnect the port stayed off until a manual reinit. And _rx swallowed every OSError: a
-    broken socket left the port deaf while it seemed to run. Now: a broken socket (EBADF, ENOTSOCK, the bound
-    address gone, ...) in RX or TX is a device loss -> backoff 1-2-5-10-30 s, reopen, links stay; errors about the
-    path to a peer (AXIP_PATH_ERRNOS, ICMP) never reopen (SECURITY>AX25-4 MUSS-1). As before: the first open at
+    broken socket left the port deaf while it seemed to run. Now: a broken socket (AXIP_SOCKET_ERRNOS) in RX or
+    TX is a device loss -> backoff 1-2-5-10-30 s, reopen, links stay; errors about the path to a peer
+    (AXIP_PATH_ERRNOS, every ICMP) never reopen (SECURITY>AX25-4/-6 MUSS-1); others only after AXIP_ERR_REOPEN_S
+    without a working socket call. As before: the first open at
     start failing leaves the port off (no restart at start). """
 
     def __init__(self, port_id: int, port_handler):
@@ -204,12 +220,12 @@ class AXIP(DeviceReopenMixin, AX25Port):
             try:
                 udp_recv = device.recvfrom(AXIP_RX_SIZE)
             except (BlockingIOError, InterruptedError):
+                self._axip_sock_ok()
                 return RxBuf()  # Keine Daten verfügbar
             except OSError as e:
-                if not _path_error(e):
-                    # H1: the socket itself is broken (EBADF, ENOTSOCK, ...): a device loss, the port thread
-                    # opens a new one. Before: logged and swallowed, the port was deaf for good
-                    raise AX25DeviceERROR(f'AXIP RX: {e!r}', self)
+                # H1: a broken socket is a device loss, the port thread opens a new one. Before: logged and
+                # swallowed, the port was deaf for good
+                self._axip_sock_error(e, 'RX')
                 # an earlier datagram of ours was refused (ICMP port unreachable etc.): not an error of this port
                 self._axip_icmp_error()
                 continue
@@ -217,8 +233,30 @@ class AXIP(DeviceReopenMixin, AX25Port):
                 log_throttled(logger, logging.ERROR, ('axip_rx', self.port_id),
                               f"Port {self.port_id}: AXIP RX failed: {e!r}")
                 return RxBuf()
+            self._axip_sock_ok()
             return self._rx_datagram(udp_recv)
         return RxBuf()
+
+    def _axip_sock_ok(self):
+        self._axip_err_since = 0.0
+
+    def _axip_sock_error(self, ex: OSError, where: str):
+        """ H1: raises AX25DeviceERROR for a broken socket (kind 'socket', or kind 'other' for AXIP_ERR_REOPEN_S
+        without a working socket call); returns for errors about a peer (the caller drops the frame) """
+        kind = _err_kind(ex)
+        if kind == 'socket':
+            raise AX25DeviceERROR(f'AXIP {where}: {ex!r}', self)
+        if kind == 'other':
+            now = time.monotonic()
+            since = getattr(self, '_axip_err_since', 0.0) or now
+            self._axip_err_since = since
+            self.axip_other_errors = getattr(self, 'axip_other_errors', 0) + 1
+            if now - since >= AXIP_ERR_REOPEN_S:
+                self._axip_err_since = 0.0
+                raise AX25DeviceERROR(f'AXIP {where}: only errors for {now - since:.0f} s, last {ex!r}', self)
+            log_throttled(logger, logging.WARNING, ('axip_other_err', self.port_id),
+                          f"Port {self.port_id}: AXIP {where} error {ex!r}, frame dropped "
+                          f"({self.axip_other_errors} so far)")
 
     def _rx_datagram(self, udp_recv):
         try:
@@ -284,15 +322,13 @@ class AXIP(DeviceReopenMixin, AX25Port):
             try:
                 device.sendto(frame.data_bytes + calc_crc, frame.axip_add)
             except OSError as e:
-                if not _path_error(e):
-                    raise
+                self._axip_sock_error(e, f'TX to {fmt_addr(frame.axip_add)}')
                 # PRIO 44: the pending ICMP error of an earlier datagram, not of this one: note it, send again
                 self._axip_icmp_error()
                 try:
                     device.sendto(frame.data_bytes + calc_crc, frame.axip_add)
                 except OSError as e2:
-                    if not _path_error(e2):
-                        raise
+                    self._axip_sock_error(e2, f'TX to {fmt_addr(frame.axip_add)}')
                     # refused again (more ICMP came in between, network gone for a while): never a fault of this
                     # socket, so no reopen - anyone who knows our port can forge ICMP (SECURITY>AX25-4 MUSS-1).
                     # The frame is dropped, L2 sends it again
@@ -302,13 +338,10 @@ class AXIP(DeviceReopenMixin, AX25Port):
                                   f"Port {self.port_id}: AXIP TX to {fmt_addr(frame.axip_add)} dropped "
                                   f"({errno.errorcode.get(e2.errno, e2.errno)}, {self.axip_tx_refused} so far)")
                     return
+            self._axip_sock_ok()
             security.count('axip', axip_add, tx=len(frame.data_bytes) + 2, port_id=self.port_id)
             if self._axip_watch_on:
                 self._axip_watch.tx(tuple(frame.axip_add))
-        except OSError as e:
-            # H1: the socket itself is broken: a device loss, the port thread opens a new one with backoff
-            # (WARNING there). Before: init() inline, and a failing bind there ended the port for good
-            raise AX25DeviceERROR(f'AXIP TX to {fmt_addr(frame.axip_add)}: {e!r}', self)
         except TypeError as e:
             logger.error(f"Port {self.port_id}: AXIP TX to {fmt_addr(frame.axip_add)} failed: {e!r}")
             logger.debug(f"Port {self.port_id}: AXIP TX frame {frame.data_bytes + calc_crc!r}")

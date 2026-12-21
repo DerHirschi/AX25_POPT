@@ -18,6 +18,7 @@ import unittest
 from unittest import mock
 
 import cli  # noqa: F401  (import order: avoids circular imports)
+from ax25.ax25Error import AX25DeviceERROR
 from ax25.ax25_ports import ax25Port as port_mod
 from ax25.ax25_ports import ax25Port_AXIP
 from ax25.ax25_ports.ax25Port_AXIP import AXIP
@@ -200,6 +201,66 @@ class TestStart(_Base):
             port._close_handle(final=False)
             port.init()
             self.assertEqual(port._port_param[0], '127.0.0.2')
+
+
+class TestErrnoKinds(unittest.TestCase):
+    """ SECURITY>AX25-6: every errno a (forgeable) ICMP error turns into never reopens; per-peer sendto errors
+    neither; unknown errors only after AXIP_ERR_REOPEN_S without a working socket call """
+    FORGEABLE = ('ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'EHOSTDOWN', 'ENONET', 'EPROTO', 'EMSGSIZE',
+                 'EACCES', 'ENOPROTOOPT', 'EOPNOTSUPP')          # icmp_err_convert / icmpv6_err_convert
+    PER_PEER = ('EINVAL', 'EAFNOSUPPORT', 'EDESTADDRREQ')
+
+    def _port(self, err):
+        port = AXIP.__new__(AXIP)
+        port.port_id = 5
+        port.device = mock.Mock()
+        port.device.sendto.side_effect = OSError(err, errno.errorcode.get(err, '?'))
+        port.device.recvfrom.side_effect = OSError(err, errno.errorcode.get(err, '?'))
+        return port
+
+    def _send(self, port):
+        frame = types.SimpleNamespace(data_bytes=b'\x00' * 16, axip_add=('192.0.2.40', 10094))
+        sec = mock.Mock()
+        sec.allow_tx.return_value = True
+        with mock.patch.object(ax25Port_AXIP, 'get_security', return_value=sec):
+            port._tx_device(frame, multicast=False)
+
+    def test_forgeable_and_per_peer_errnos_never_reopen(self):
+        for name in self.FORGEABLE + self.PER_PEER:
+            with self.subTest(name):
+                port = self._port(getattr(errno, name))
+                self._send(port)                   # no AX25DeviceERROR
+                port._rx()
+                self.assertEqual(port.axip_tx_refused, 1)
+                self.assertEqual(getattr(port, 'axip_other_errors', 0), 0)
+
+    def test_broken_socket_errnos_reopen(self):
+        for name in ('EBADF', 'ENOTSOCK', 'ENODEV'):
+            with self.subTest(name):
+                port = self._port(getattr(errno, name))
+                with self.assertRaises(AX25DeviceERROR):
+                    self._send(port)
+                with self.assertRaises(AX25DeviceERROR):
+                    port._rx()
+
+    def test_unknown_errno_dropped_then_safety_net(self):
+        port = self._port(errno.EIO)
+        with mock.patch.object(ax25Port_AXIP, 'AXIP_ERR_REOPEN_S', 0.2):
+            self._send(port)
+            port._rx()
+            self.assertGreaterEqual(port.axip_other_errors, 2)
+            time.sleep(0.25)
+            with self.assertRaises(AX25DeviceERROR):
+                self._send(port)
+
+    def test_unknown_errno_with_working_calls_in_between_stays(self):
+        port = self._port(errno.EIO)
+        port.device.recvfrom.side_effect = BlockingIOError()     # the socket still answers
+        with mock.patch.object(ax25Port_AXIP, 'AXIP_ERR_REOPEN_S', 0.2):
+            for _ in range(4):
+                self._send(port)
+                port._rx()
+                time.sleep(0.1)
 
 
 class TestHostNames(unittest.TestCase):

@@ -1007,8 +1007,10 @@ Fixes:
   Zwangstrennung, den Port endgültig abschalten, wenn das neue Binden scheiterte. Dann half nur ein Neustart von
   Hand. Außerdem blieb ein kaputter Socket taub, obwohl der Port scheinbar lief. Jetzt öffnet AXIP den Socket wie
   KISS-TCP mit wachsender Wartezeit neu, die Verbindungen bleiben stehen. Fehler auf dem Weg zu einer Gegenstelle
-  (ICMP, Netz kurz weg) verwerfen nur das eine Frame und öffnen nichts neu. Die eigene Adresse wird bei jedem
-  Öffnen neu ermittelt.
+  (ICMP, Netz kurz weg) verwerfen nur das eine Frame und öffnen nichts neu. Das gilt für jede ICMP-Meldung, die
+  jemand fälschen könnte, und auch für eine Gegenstelle mit ungeeigneter Adresse. Bei unbekannten Fehlern öffnet
+  AXIP erst neu, wenn eine Minute lang kein Senden und kein Empfangen geklappt hat. Die eigene Adresse wird bei
+  jedem Öffnen neu ermittelt.
 - AXIP fragt Hostnamen von Gegenstellen nicht mehr bei jedem Frame im DNS nach. Bisher hing bei einem langsamen
   Namensdienst der ganze Port, auch der Empfang. Jetzt merkt sich AXIP die Adresse 5 Minuten lang, einen
   Fehlschlag 1 Minute lang. Die erste Abfrage läuft im Hintergrund, bis dahin wiederholt L2 das Frame.
