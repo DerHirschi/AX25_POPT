@@ -136,6 +136,9 @@ DOC = {
          'completely. An N- neighbour without its own quality gets this value.'),
         ('Höher: weniger, aber bessere Ziele und kürzere Rundsprüche.', 'Higher: fewer but better destinations and '
          'shorter broadcasts.'),
+        advice=(
+            'Vorgabe 40 beibehalten; nur anheben, wenn die Zielliste über Funk zu lang wird.',
+            'Keep the default 40; raise it only when the destination list over radio gets too long.'),
         unit='', origin='TheNetNode PARMS 17 Min-Quality (worqua)', cli='PARMS Min-Quality', gui=_P),
     'params.l3_max_lt': Doc(
         'l3', ('Höchste Hop-Zahl', 'Maximum hop count'),
@@ -162,6 +165,9 @@ DOC = {
          'this interval runs out. The value counts in steps of 10 seconds: 60 are 10 minutes.'),
         ('Kleiner: mehr Last auf den Links, Ziele schneller vollständig.', 'Smaller: more load on the links, '
          'destinations complete faster.'),
+        advice=(
+            'Vorgabe 60 (10 Minuten) beibehalten: Änderungen gehen ohnehin sofort hinaus.',
+            'Keep the default 60 (10 minutes): changes go out at once anyway.'),
         unit='×10 s', origin='TheNetNode PARMS 19 Infocast (broint_i)', cli='PARMS Infocast', gui=_P),
     'params.broadcast': Doc(
         'l3', ('Broadcast-Intervall', 'Broadcast interval'),
@@ -175,6 +181,9 @@ DOC = {
          'N+ neighbours do not use it.'),
         ('UI-Rundsprüche belegen den Funkkanal für alle; kleiner Wert = mehr Last.', 'UI broadcasts take up the '
          'radio channel for everybody; small value = more load.'),
+        advice=(
+            'Auf Funkports mit N--Nachbarn lieber größer als kleiner (Vorgabe 30 Minuten).',
+            'On radio ports with N- neighbours rather larger than smaller (default 30 minutes).'),
         unit='min / ×10 s', origin='TheNetNode PARMS 20 Broadcast (broint_ui), THENETMOD L4PARMS 4',
         cli='PARMS Broadcast, L4PARMS Broadcast', gui=_P),
     'params.lifetime': Doc(
@@ -184,6 +193,10 @@ DOC = {
          'NRR-Anfragen (Routenverfolgung).',
          'Every node subtracts 1 and drops the frame at 0. This ends loops in the network. Also used for NRR '
          'requests (route trace).'),
+        effect=(
+            'Größer: Frames kommen weiter, kreisen bei einer Schleife aber auch länger.',
+            'Larger: frames get further, but also circle longer in a loop.'),
+        advice=('Vorgabe 30 beibehalten.', 'Keep the default 30.'),
         unit='Hops', origin='TheNetNode PARMS 21 Lifetime (timliv)', cli='PARMS Lifetime', gui=_P),
     'params.max_nodes': Doc(
         'l3', ('Höchstzahl der Ziele', 'Maximum number of destinations'),
@@ -193,6 +206,12 @@ DOC = {
          'alte verschwinden.',
          'Protects memory and CPU time in large networks. When the list is full, new destinations are dropped '
          'until old ones disappear.'),
+        effect=(
+            'Kleiner: weniger Speicher und kürzere eigene Meldungen, aber Ziele fehlen.',
+            'Smaller: less memory and shorter own reports, but destinations are missing.'),
+        advice=(
+            'Größer wählen als die Zahl der Ziele im Netz (Kopfzeile von NODES).',
+            'Choose it larger than the number of destinations in the network (header line of NODES).'),
         gui=_P),
     'params.l3_max_time': Doc(
         'l3', ('Höchste Laufzeit (MaxTime)', 'Maximum transport time (MaxTime)'),
@@ -203,6 +222,9 @@ DOC = {
          'PoPT tells the value to INP neighbours in the link measurement ($M). The neighbour then reports no '
          'destinations with a longer transport time, new ones only up to half of it.'),
         ('Kleiner: weniger, aber schnellere Ziele über INP.', 'Smaller: fewer but faster destinations over INP.'),
+        advice=(
+            '0 lassen, außer langsame Wege sollen gezielt wegbleiben.',
+            'Leave it at 0 unless slow ways shall be left out on purpose.'),
         unit='×10 ms', origin='TheNetNode PARMS 2 L3-MaxTime (mymaxtime)', cli='PARMS L3-MaxTime', gui=_P),
     'params.autoipr': Doc(
         'ip', ('Automatische IP-Routen (AutoIPR)', 'Automatic IP routes (AutoIPR)'),
@@ -212,6 +234,12 @@ DOC = {
          'und 3 lassen nur plausible Adressen zu.',
          'INP neighbours can report the IP address of a destination. PoPT adds routes from it; levels 2 and 3 '
          'accept only plausible addresses.'),
+        effect=(
+            'Nur für IP über NET/ROM von Bedeutung; kein zusätzlicher Funkverkehr.',
+            'Matters only for IP over NET/ROM; no additional radio traffic.'),
+        advice=(
+            'Vorgabe 3 (strengste Prüfung) beibehalten; 0, wenn kein IP über NET/ROM genutzt wird.',
+            'Keep the default 3 (strictest check); 0 when IP over NET/ROM is not used.'),
         origin='TheNetNode PARMS 12 AutoIPR', cli='PARMS AutoIPR', gui=_P),
 
     # ---------------------------------------------------------------- layer 4
@@ -223,6 +251,9 @@ DOC = {
          'PoPT offers this value when the circuit is set up; the smaller value of both sides applies.'),
         ('Größer: schneller auf guten Wegen, mehr Wiederholungen auf schlechten.', 'Larger: faster on good ways, '
          'more retries on bad ones.'),
+        advice=(
+            'Auf langsamen oder gestörten Funkwegen kleiner wählen; über AXIP kann die Vorgabe 10 bleiben.',
+            'Choose it smaller on slow or disturbed radio ways; over AXIP the default 10 can stay.'),
         unit='Frames', origin='TheNetNode PARMS 22 T-Window (trawir)', cli='PARMS T-Window', gui=_P),
     'params.l4_retrans': Doc(
         'l4', ('Faktor Wiederhol-Timer (T1)', 'Retransmit timer factor (T1)'),
@@ -232,6 +263,7 @@ DOC = {
          'Not a counter: the number of tries is fixed (3). From the second try on PoPT doubles the time.'),
         ('Kleiner: schnellere Wiederholung, auf langsamen Wegen unnötige Doppel.', 'Smaller: faster retries, '
          'needless duplicates on slow ways.'),
+        advice=('Vorgabe 3 beibehalten.', 'Keep the default 3.'),
         unit='× SRTT', origin='TheNetNode PARMS 24 L4-Retrans (l4_beta1)', cli='PARMS L4-Retrans', gui=_P),
     'params.l4_acktim': Doc(
         'l4', ('Faktor Quittungs-Timer (T2)', 'Ack timer factor (T2)'),
@@ -239,6 +271,14 @@ DOC = {
          'T2 = SRTT × factor: PoPT waits this long before it acknowledges received frames.'),
         ('Wartet PoPT etwas, kann eine Quittung mehrere Frames abdecken oder mit Daten mitfahren.',
          'When PoPT waits a little, one acknowledgement can cover several frames or ride along with data.'),
+        effect=(
+            'Größer: weniger Quittungen, aber die Gegenseite erfährt später vom Empfang.',
+            'Larger: fewer acknowledgements, but the other side learns later about the reception.'),
+        advice=(
+            'Kleiner halten als L4-Retrans der Gegenseite, sonst wiederholt sie, bevor die Quittung kommt. '
+             'Vorgabe 1.',
+            'Keep it smaller than the L4-Retrans of the other side, else it repeats before the acknowledgement '
+             'arrives. Default 1.'),
         unit='× SRTT', origin='TheNetNode PARMS 25 L4-Acktim (l4_beta2)', cli='PARMS L4-Acktim', gui=_P),
     'params.l4_bsytim': Doc(
         'l4', ('Faktor Busy-Timer (T3)', 'Busy timer factor (T3)'),
@@ -246,6 +286,10 @@ DOC = {
          'T3 = SRTT × factor (at least 30 s): time to wait for set-up, disconnect and the end of a "busy".'),
         ('Läuft T3 ab, gilt der Aufbau oder Abbau als gescheitert bzw. PoPT fragt beim Nachbarn nach.',
          'When T3 runs out, the set-up or disconnect counts as failed, or PoPT asks the other side again.'),
+        effect=(
+            'Kleiner: Fehlschläge werden früher erkannt, auf langsamen Wegen aber auch fälschlich.',
+            'Smaller: failures are found earlier, but on slow ways also wrongly.'),
+        advice=('Vorgabe 20 beibehalten.', 'Keep the default 20.'),
         unit='× SRTT', origin='TheNetNode PARMS 23 L4-Bsytim (l4_beta3), THENETMOD L4PARMS 5',
         cli='PARMS L4-Bsytim, L4PARMS L4-Busytim', gui=_P),
     'params.timeout': Doc(
@@ -256,6 +300,10 @@ DOC = {
          'belegen.',
          'The counter restarts with every frame. It removes forgotten connections that would otherwise occupy a '
          'circuit.'),
+        effect=(
+            'Kleiner: vergessene Verbindungen verschwinden früher, ruhige Nutzer werden aber auch getrennt.',
+            'Smaller: forgotten connections go away sooner, but quiet users are disconnected too.'),
+        advice=('Vorgabe 3600 s (1 Stunde) beibehalten.', 'Keep the default 3600 s (1 hour).'),
         unit='s', origin='TheNetNode PARMS 13 Timeout (ininat)', cli='PARMS Timeout', gui=_P),
     'params.l4_timeout': Doc(
         'l4', ('Abbau N--Link bei Bedarf', 'Drop of an N- link on demand'),
@@ -265,6 +313,12 @@ DOC = {
          'wieder auf, wenn Verkehr ansteht.',
          'Only for links of type N- with "connect only on demand". Afterwards PoPT sets the connection up again '
          'only when traffic is waiting.'),
+        effect=(
+            'Kleiner: der Funkkanal ist früher frei, der Link muss aber öfter neu aufgebaut werden.',
+            'Smaller: the radio channel is free sooner, but the link has to be set up again more often.'),
+        advice=(
+            'Vorgabe 900 s (15 Minuten); auf stark belegten Funkkanälen eher kleiner.',
+            'Default 900 s (15 minutes); on busy radio channels rather smaller.'),
         unit='s', origin='THENETMOD L4PARMS 6 L4-Timeout (L4Timeout)', cli='L4PARMS L4-Timeout', gui=_P),
     'params.cir_hang': Doc(
         'l4', ('Hänger-Schwelle', 'Hang threshold'),
@@ -272,6 +326,9 @@ DOC = {
          'A circuit in set-up or disconnect counts as hanging in the display after this time.'),
         ('Nur Überwachung: Die Übersicht hebt solche Circuits hervor. Am Protokoll ändert sich nichts.',
          'Monitoring only: the overview highlights such circuits. Nothing changes in the protocol.'),
+        advice=(
+            'Vorgabe 90 s; nur ändern, wenn die Anzeige zu oft oder zu selten warnt.',
+            'Default 90 s; change it only when the display warns too often or too rarely.'),
         unit='s', gui=_P),
 
     # ---------------------------------------------------------------- local stations
@@ -283,6 +340,12 @@ DOC = {
          'Die Antwortzeit wird zur Qualität des Ziels.',
          'Every 180 s PoPT sets up a short connection to every L+ station with the node call and this SSID. The '
          'answer time becomes the quality of the destination.'),
+        effect=(
+            'Kostet je L+-Station alle 180 s einen kurzen Connect auf dem Port der Station.',
+            'Costs one short connect per L+ station every 180 s on the port of the station.'),
+        advice=(
+            'Eine SSID wählen, die sonst niemand am Node nutzt; Vorgabe 15.',
+            'Choose an SSID nobody else at the node uses; default 15.'),
         origin='TheNetNode PARMS 10 TestSSID (testid)', cli='PARMS TestSSID', gui=_P),
     'local.*.call': Doc('local', ('Rufzeichen', 'Call'), ('Rufzeichen der lokalen Station.', 'Call of the local station.'),
                         ('Meist eine eigene PoPT-Station oder eine BBS am selben Standort.',
