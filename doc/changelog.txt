@@ -1433,6 +1433,10 @@ Optimierung/Änderungen:
   „TNC-Terminal“ und „Ohne Funk: INTERN-Ports“.
 - Handbuch (DE/EN/NL): Converse mit Einstellungs-Tab und automatischem Converse-Namen, Direwolf-Port Stufe 2
   (direwolf.conf von PoPT erzeugen, EXTPROC, alte Instanz beenden), neuer Abschnitt 6PACK-Port.
+- Handbuch (DE/EN/NL) auf 2.127.42: neuer Abschnitt „Start und Beenden“ (Start- und Abschlussbild, Feld
+  „Verbindungen trennen, max. (s)“); Sicherheit: Messung „Eigene Calls von fremden Stationen“ (SEC OWNCALL);
+  Routing: schnelle L3RTT-Messung neuer Links; SYS-Auto-Login erkennt den BPQ-Prompt; Converse-Host-Links über
+  NET/ROM und Warnzeile im Tab Converse.
 - Routing: Port-Filter je Nutzer-Port (Telnet-Port "link_ports"): NET/ROM-Circuits
   eines solchen Nutzers laufen bei jedem Frame nur über erlaubte Ports, der Wegtest
   (NODES/DEST <call>) startet nur auf einem erlaubten Port, PING ist dort gesperrt.
