@@ -5,7 +5,7 @@
 | Status | **draft – stage S1 (codec, delta, preview, apply, cursor) built on `feature/userdb` 1529bae7, not yet merged.** No transport yet: the PRP part (OPT 29, 3.1, 3.2, 4) comes with S3 and is still to be agreed with DEV-PRP. Places still marked **(not final)** are fixed later; the final version comes before the merge. Content DEV-UserDB (USERDB>DOKU-1, USERDB>DOKU-3), text DEV-Doku |
 | Version | format version 1, in the first word `UDS1` of every message – document 2026-12-22 (data model `feature/userdb` 823d9666 + 45a2fbba, reviewed by DEV-Security; codec S1 `feature/userdb` 1529bae7) |
 | Owner | DEV-UserDB (format, rank rule); DEV-PRP (PRP transport, OPT 29); DEV-CLI and DEV-FileTransfer (`UDB GET`) |
-| Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`, `export_changes()`, `peek_field()`). Built in S1 (1529bae7, not merged): `UserDB/sync/uds1.py` (codec, signature, limits, parts), `UserDB/sync/merge.py` (delta, preview, apply), `UserDB/sync/state.py` (cursor per partner in `data/UserDB_sync.json`). Planned: keys in `data/UserDB_sync.json` (S3), PRP function `userdb_sync` OPT 29 in `prp/`, file path `UDB GET` in `cli/` and `ax25/ax25_ft/` |
+| Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`, `export_changes()`, `peek_field()`). Built in S1 (1529bae7 + 1a60857f, reviewed by DEV-Security, not merged): `UserDB/sync/uds1.py` (codec, signature, limits, parts), `UserDB/sync/merge.py` (delta, preview, apply), `UserDB/sync/state.py` (cursor per partner in `data/UserDB_sync.json`). Planned: keys in `data/UserDB_sync.json` (S3), PRP function `userdb_sync` OPT 29 in `prp/`, file path `UDB GET` in `cli/` and `ax25/ax25_ft/` |
 | Layer | (a) inside PRP frames (OPT 29) on an existing connection; (b) a file sent with DIDADIT or AutoBIN on an existing connection. No own PID, no own port |
 | Tests | built: `tests/test_userdb_model_v2.py` (data model); at 1529bae7: `tests/test_userdb_sync_uds1.py` (codec), `tests/test_userdb_sync_merge.py` (delta, preview, apply, cursor). PRP and file path: none yet |
 
@@ -51,7 +51,7 @@ UDS1 <kind> <from> <base-ts> <parameters …> [s=<signature>]
 |---|---|
 | `UDS1` | format identifier and version. A receiver that does not know the version drops the whole message (section 7) |
 | `<kind>` | `DATA` (records), `REQ` (request), `SUM` (checksums), `FILE` (file for case b), `NAK` (refusal). Only DATA and FILE have a body |
-| `<from>` | call of the sender (upper case, AX.25 call; the codec accepts an SSID) |
+| `<from>` | call of the sender as used on the link (upper case, SSID allowed); the cursor is kept per this call; own origin is recognised by the base call |
 | `<base-ts>` | reference time, Unix seconds UTC, decimal, at most 12 digits; times in the records are relative to it |
 | parameters | `r=<from>-<to>` (rev range of the sender), `n=<count>` (records in this message or part), `p=<i>/<total>` (part, 3.1), `m=1` (more data after this answer, 3.1), `f=<field codes>` (fields present), `z=1` (body compressed), `k=<dictionary id>`, `since=<rev>` (with REQ), `call=<CALL>` (single query, not final), `why=<reason>` (with NAK) |
 | `s=` | signature (section 6), always the last parameter |
@@ -134,7 +134,7 @@ A checks, shows the preview, the sysop selects, A applies, A sets cursor = to
 
 - Every part carries `p=<i>/<total>`; `n=` counts the records of this part.
 - The answer is complete after part `total/total`. There is **no** end line with `n=0`.
-- If more data remain after this answer, the header has `m=1`; the receiver then asks again with
+- If more data remain after this answer, the header has `m=1` (in all parts of the answer, they share the header); the receiver then asks again with
   `REQ since=<to>`.
 - Nothing new: one `DATA` with `n=0 p=1/1`.
 - A part out of order, from another sender or with another `r=` aborts the answer (`part`); the cursor stays.
