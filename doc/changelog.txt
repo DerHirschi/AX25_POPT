@@ -460,9 +460,16 @@ Neu:
   bzw. Ziel sind.
 - Oberfläche: Einheitliche Tooltips (auch über die Tastatur, im dunklen Thema gut lesbar) und ein „?“-Knopf
   für längere Hilfe; zuerst im Routing-Fenster.
+- Routing-Fenster: Jedes Feld der Konfiguration (Node, Parameter, Autorouting, Export, IP), der Prüfung, des
+  Debug-Logs und des Link-Dialogs erklärt sich im Tooltip: Kurztext, Bereich, Standard und Einheit. Auch die
+  Spaltenköpfe der Link-, Stations-, Routen- und ARP-Tabellen haben Tooltips. Die Texte stammen aus der neuen
+  Parameter-Referenz, in Deutsch und Englisch; andere Sprachen sehen Englisch.
 - Verbindungsdialog: Die Adressliste behält höchstens die letzten 100 Einträge, die ältesten fallen heraus.
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
-  Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
+  Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt. Das Abschlussbild
+  zeigt die längste noch offene Wartezeit aller Schritte.
+- Einstellungen › Allgemein: neues Feld „Verbindungen trennen, max. (s)“ (0–120 s, Standard 10). So lange
+  wartet PoPT beim Beenden auf das saubere Trennen, danach trennt es hart; 0 = sofort hart. Gilt ohne Neustart.
 Fixes:
 - TNC2-Emulator: Startet die Gegenstelle eine EAX.25-Verbindung (Modulo 128) neu (SABME), meldet der Emulator
   jetzt den Neustart wie bei SABM. Steht der Port auf EAX.25 „aus“, wird SABME wie bisher ignoriert.
