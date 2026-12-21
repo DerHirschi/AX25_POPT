@@ -36,8 +36,9 @@ from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlis
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
 from bbs.bbs_mail_import import get_mail_import
+from bbs import bbs_mail_beacon as mail_beacon
 from cfg.cfg_fnc import init_bbs_dir
-from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP
+from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, BBS_LOG
@@ -310,6 +311,7 @@ class BBS:
         self._prune_dead_fwd_conns()
         self._web_pn_task()
         self._l4_hint_task()
+        self._mail_beacon_task()
         if self._pms_cfg_hasChanged:
             if self._reinit():
                 return
@@ -438,6 +440,100 @@ class BBS:
         BBS_LOG.warning(self._logTag + f'Forward of {call} refused ({reason})')
         self.send_sysop_msg(topic=f'FORWARD REFUSED {base}', msg=msg)
         return True
+
+    #############################################
+    # MAIL beacon (PRIO 9, user decisions F1-F9): FBB BEACONx.SYS format per port, off by default
+    def _mail_beacon_cfg(self) -> dict:
+        """ port_id -> port config of the ports whose MAIL beacon is switched on """
+        ports = (self._pms_cfg or {}).get('mail_beacon', {}) or {}
+        out = {}
+        for port_id, pcfg in ports.items():
+            if isinstance(pcfg, dict) and pcfg.get('enabled', False):
+                try:
+                    out[int(port_id)] = pcfg
+                except (TypeError, ValueError):
+                    continue
+        return out
+
+    def _mail_beacon_task(self, now=None):
+        try:
+            active = self._mail_beacon_cfg()
+        except Exception as ex:
+            logger.error(self._logTag + f'MAIL beacon cfg: {ex!r}')
+            return
+        timer = getattr(self, '_mb_timer', None)
+        if timer is None:
+            timer = self._mb_timer = mail_beacon.SendTimer()
+        timer.forget(list(active))
+        now = time.time() if now is None else now
+        for port_id, pcfg in active.items():
+            interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
+            if not timer.due(port_id, interval, now):
+                continue
+            try:
+                self.send_mail_beacon(port_id, pcfg)
+            except Exception as ex:
+                logger.error(self._logTag + f'MAIL beacon port {port_id}: {ex!r}', exc_info=True)
+
+    def _mail_beacon_calls(self) -> list:
+        rows = self._db.bbs_get_pn_msg_Tab_for_GUI() or []
+        cand = sorted({mail_beacon.base_call(r[4]) for r in rows if len(r) > 9 and int(r[8] or 0) == 1})
+        rx_by_bid = {}
+        if cand:
+            for row in self._db.bbs_get_pn_msg_Tab_for_PMS(pms_user=cand) or []:
+                try:
+                    bid, rx = row[0], row[6]            # BID -> rx_time (the query returns bytes)
+                except (IndexError, TypeError):
+                    continue
+                bid = bid.decode('utf-8', 'replace') if isinstance(bid, bytes) else str(bid)
+                rx_by_bid[bid] = rx.decode('utf-8', 'replace') if isinstance(rx, bytes) else rx
+        return mail_beacon.beacon_calls_from_rows(
+            rows, rx_by_bid, self._pms_cfg.get('user', ''),
+            max_age_days=self._pms_cfg.get('mail_beacon_days', mail_beacon.DEFAULT_MAX_AGE_DAYS))
+
+    def _mail_beacon_values(self) -> dict:
+        user = str(self._pms_cfg.get('user', '') or '')
+        regio = str(self._pms_cfg.get('regio', '') or '')
+        try:
+            count = len(self._db.bbs_get_pn_msg_Tab_for_GUI() or []) + len(self._db.bbs_get_bl_msg_Tab_for_GUI() or [])
+        except Exception:
+            count = 0
+        return {'O': user, 'c': regio, 'N': count, 'E': f'PoPT {VER}',
+                '%O': str(self._pms_cfg.get('sysop', '') or user), '%R': f'{user}.{regio}' if regio else user}
+
+    def send_mail_beacon(self, port_id: int, pcfg: dict) -> int:
+        """ One MAIL beacon on a port (every frame to every path). -> number of UI frames sent. """
+        own_call = str(self._pms_cfg.get('user', '') or '')
+        if not own_call or own_call == 'NOCALL':
+            return 0
+        rotations = getattr(self, '_mb_rotation', None)
+        if rotations is None:
+            rotations = self._mb_rotation = {}
+        rotation = rotations.setdefault(port_id, mail_beacon.CallRotation())
+        try:
+            paclen = int((POPT_CFG.get_port_CFG_fm_id(port_id) or {}).get('parm_PacLen', 0) or 0)
+        except Exception:
+            paclen = 0
+        paths, frames = mail_beacon.build_beacon(
+            pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE, self._mail_beacon_calls(), self._mail_beacon_values(),
+            rotation, max_calls=self._pms_cfg.get('mail_beacon_calls', mail_beacon.DEFAULT_MAX_CALLS),
+            paclen=paclen or mail_beacon.DEFAULT_PACLEN, send_if_empty=bool(pcfg.get('send_if_empty', False)))
+        api = getattr(self._port_handler, 'api', None)
+        sent = 0
+        for frame in frames:
+            for dest, digis in paths:
+                ok = api.send_UI({
+                    'port_id': port_id,
+                    'own_call': own_call,
+                    'add_str': ' '.join([dest] + list(digis)),
+                    'text': frame,
+                    'cmd_poll': (False, False),
+                    'pid': 0xF0,
+                })
+                sent += 1 if ok is not False else 0
+        if sent:
+            BBS_LOG.info(self._logTag + f'MAIL beacon port {port_id}: {len(frames)} frame(s) to {len(paths)} path(s)')
+        return sent
 
     # Once per partner (KOORDINATION>BBS-42, migration of rights review L7): a partner reachable over
     # NET/ROM with 'fwd_in_l4' off may have forwarded over L4 before the update and is refused now.

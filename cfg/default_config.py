@@ -136,6 +136,14 @@ def getNew_BBS_cfg():
         reject_tab      = [],           # Reject/Hold Tab
         cc_tab          = {},           # CC Tab
         auto_mail_tasks = [],           # Auto-Mails like Routingmails
+        # MAIL beacon in the FBB BEACONx.SYS format (PRIO 9, user decisions F1-F9, bbs/bbs_mail_beacon.py)
+        mail_beacon     = {},           # port_id -> dict(enabled=False, text=<BEACONx.SYS>, send_if_empty=False)
+        mail_beacon_calls = 20,         # max. calls per beacon ($Q, FBB max_indic)
+        mail_beacon_days  = 7,          # only unread private mail younger than this (F5)
+        mail_beacon_rx    = True,       # note 'new mail for <own call> at <bbs>' from beacons of other boxes (F6)
+        mail_beacon_rx_calls = [],      # stations whose beacons count besides the forward partners (BBS-16/17)
+        mail_beacon_rx_known_only = True,   # only forward partners / the list above (BBS-17, default on)
+        mail_beacon_fwd_delay = [60, 600],  # s, random delay of a forward started by a partner beacon (F7)
         # 0 = disabled (Use strict configs)
         # 1 = most current
         # 2 = best (low hops)
@@ -173,6 +181,7 @@ def getNew_BBS_FWD_cfg():
         sf_pw_type      = 'OFF',    # S&F password (OFF/BAYCOM/MD5, OpenBCM SFPWTYPE); password = BBS password in the UserDB
         l4_hint_sent    = False,    # sysop got the one-time note 'reachable over NET/ROM, fwd_in_l4 off' (BBS-42)
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
+        fwd_on_beacon   = False,    # start a forward when this partner's MAIL beacon lists us (F7, off by default)
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD
