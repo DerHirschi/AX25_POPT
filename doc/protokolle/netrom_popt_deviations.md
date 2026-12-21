@@ -1,0 +1,276 @@
+# PoPT additions and deviations in NET/ROM, INP and IP routing
+
+| | |
+|---|---|
+| Status | draft, content DEV-NetRom (NETROM>DOKU-6/-7), text DEV-Doku; reviewed by DEV-NetRom (NETROM>DOKU-7) |
+| Version | no own wire version; L3RTT software ident `POPT<minor>` (2.127.42: `POPT127`) – document 2026-12-21 (ai-dev round 26 incl. 33a92fd3, 2.127.42) |
+| Owner | DEV-NetRom |
+| Code | `ax25/ax25_netrom/codec.py` (L3RTT, NRR frames), `ax25/ax25_netrom/nrr.py` (NRR, first hop), `core/routing/engine.py` (ident, fast measurement, transit, L4 accept), `ax25/ax25_netrom/netrom_l3.py` (reports, L3RTT), `core/routing/routing_db.py` (filters, locks), `core/routing/bridge.py`, `core/routing/locks.py`, `core/routing/route_check.py`, `core/routing/auto_route.py`, `core/routing/config.py`, `core/routing/constants.py`, `core/routing/ip/` (IP) |
+| Layer | NET/ROM L3/L4 and INP (RIF/RIP, L3RTT) over AX.25 (I frames PID 0xCF, UI NODES); NRR; IP (PID 0xCC) over NET/ROM and AX.25 |
+| Tests | `tests/test_netrom_codec.py`, `tests/test_routing_first_report.py`, `tests/test_routing_locks.py`, `tests/test_routing_locks_cli.py`, `tests/test_routing_auto.py`, `tests/test_routing_phase7.py`, `tests/test_routing_ip.py`, `tests/test_routing_config_check.py`, `tests/test_routing_sim.py` |
+
+## Kurzfassung (Deutsch)
+
+PoPT spricht NET/ROM L3/L4, INP (RIF/RIP, L3RTT) und NRR im selben Drahtformat wie TheNetNode (TNN); diese
+Protokolle sind fremd und hier nicht beschrieben. Dieses Dokument listet nur, was PoPT zusätzlich oder anders
+macht und ob ein Nachbar (TNN, BPQ, XRouter) es merkt. Sichtbar sind: die Kennung `POPT<minor>` im L3RTT,
+mehr L3RTT in den ersten 2 Minuten eines neuen Links, auf Wunsch zusätzliche NRR über einen gewählten Nachbarn,
+fehlende oder zurückgezogene Ziele durch Filter (`no_export_via`, `export_self_only`, `no_transit_with`, `transit_self_only`, Brücken, `hidden`) sowie
+einige IP-Drosseln. Sperren, Autorouting-Filter und die meisten IP-Abweichungen wirken nur lokal. Aktive
+Wege-Prüfungen und automatische Sperren sind ab Werk aus, die Filter leer. Tipp: Für einen Testknoten am
+Live-Netz setzt man `export_self_only` und `transit_self_only` am Link ZUM Testknoten: das erste verschweigt das
+Netz dahinter, das zweite trennt den Verkehr; der Testknoten selbst bleibt erreichbar. `no_export_via` am Link ins
+übrige Netz und `no_transit_with` würden auch den Testknoten selbst verschweigen bzw. sperren.
+
+## 1. Purpose
+
+PoPT works as a NET/ROM/INP node in a network of TNN, BPQ and XRouter nodes. The base protocols (NET/ROM L3/L4,
+INP with RIF/RIP and L3RTT, NRR) are foreign; PoPT follows TNN (TheNetNode CB) and they are described in their
+own sources, not here. PoPT is built with the same build options as TNN CB, THENETMOD and L4NOBAKE
+(`core/routing/constants.py`); behaviour that follows from them is not a deviation.
+
+This document lists only what PoPT does **in addition** or **differently**. For each item it gives the code
+location (file and function, relative to the repository root), defaults and config keys, and
+whether a neighbour running TNN, BPQ or XRouter notices it.
+
+## 2. Frame format
+
+The wire format of L3, L4, INP and NRR is the same as TNN. Only the PoPT-visible fields are listed here.
+
+### 2.1 L3RTT text
+
+Code: `ax25/ax25_netrom/codec.py` (`encode_l3rtt`), ident `core/routing/engine.py` (`version_str`).
+
+```
+l3rtt-text = "L3RTT: " tic10 SP srtt SP rtt SP ident SP alias6 SP "LEVEL3_V2.1" SP version
+             [SP "$M" maxtime] SP "$N" CR
+```
+
+- Each number field (`tic10`, `srtt`, `rtt`, `ident`) is 10 characters wide (right aligned, space padded); `srtt` and `rtt` are in units of 10 ms.
+- `alias6`: own alias, padded with spaces / cut to 6 characters.
+- `version`: `POPT` plus the middle part of the PoPT version, for 2.127.42 `POPT127`. TNN puts its own ident here.
+- `$N` only on links of type I (INP); `$M<maxtime>` only if `params.l3_max_time` > 0 (default 0 = off)
+  (`netrom_l3.py`). Without INP both `$M` and `$N` are left out.
+- TTL 2; the frame is padded with spaces up to the MTU, as in TNN.
+- Receive: the word after `LEVEL3_V2.1` is stored as the neighbour's software ident (`netrom_l3.py`).
+
+### 2.2 Other frames
+
+NRR (`codec.py`, `nrr.py`), RIF/RIP, NODES broadcasts, L4 frames and IP datagrams: format as TNN.
+PoPT differs only in when and to whom it sends them (sections 3 and 5) and in which entries it leaves out
+(section 3.4).
+
+## 3. Procedures
+
+Only where PoPT differs from TNN.
+
+### 3.1 Fast measurement of new links (visible, more L3RTT)
+
+- After a link is set up or reset, PoPT measures the first 12 times every 10 s instead of every 180 s.
+- At most 3 such phases per neighbour within 3600 s; after that a flapping link is measured every 180 s again,
+  as in TNN.
+- Reason: a new route is reported to INP neighbours only when its round trip time is at most half of their
+  MaxTime (as in TNN). With the slow smoothing this took up to about 30 min.
+- Values are fixed, no config keys: `L3_RTT_FAST_TIME=10` s, `L3_RTT_FAST_COUNT=12`, `L3_RTT_FAST_MAX=3`,
+  `L3_RTT_FAST_WINDOW=3600` s (`core/routing/constants.py`).
+- Code: start and limit `core/routing/engine.py` (`_netrom_status_tail`), timing
+  `netrom_l3.py`.
+- Effect on neighbours: in the first 2 minutes the neighbour sees up to 12 L3RTT frames instead of one and
+  echoes them. Nothing else changes.
+
+### 3.2 NRR (route record) over a chosen first hop
+
+- Format as TNN. New in PoPT: a request may go over a **chosen neighbour** (the "first hop") instead of the best
+  neighbour (`nrr.py`). This is used by the route check.
+- Conditions for the first hop (`first_hop()`, `nrr.py`): the link is active, it belongs to the NET/ROM
+  class, and the neighbour reports the destination itself, not only as learned (LEARN).
+- Limits:
+  - without an answer the check ends after `check.timeout` (default 120 s);
+  - a budget limits bytes per hour: `check.bytes_hour` 4000, cost by `nrr_cost()`
+    (`core/routing/route_check.py`);
+  - at least `check.min_gap` (60 s) between two checks, at most `check.per_dest` (6) per destination.
+- Further rules: `no_transit_with` also applies to forwarded NRR (`nrr.py`); Telnet users stay on their
+  allowed ports (`port_ok`, `nrr.py`).
+- Default: active checks off (`check.on_demand` / `check.cyclic` off); only passive observation is on
+  (`core/routing/config.py`).
+- Effect on neighbours: only with checks switched on there are additional NRR frames in normal TNN format, sent
+  over the chosen neighbour instead of the best one.
+
+### 3.3 Locks on single routes (local only)
+
+- Sources of a lock: link configuration, autorouting, manual, route check, probation (`core/routing/locks.py`).
+- Manual lock: pairs (destination, neighbour) in `check.blocked` (`config.py`); in the CLI for sysops
+  `ROUTING BLOCK|UNBLOCK <destination> <neighbour>` (`cli/cli_commands/cli_cmd_routing.py`,
+  `core/routing/admin.py`). It always applies, even with `check.effect` off.
+- Effect:
+  - the quality of this route is locally 0 (`routing_db.py`);
+  - further reports of the neighbour for this destination are ignored while the lock holds
+    (`routing_db.py`);
+  - a released route counts worse by `check.probation_factor` (4) during probation, also in the reports
+    (`routing_db.py`).
+- Automatic locks only with `check.effect` on (default off); states in `route_check.py`.
+- Effect on neighbours: no own message. At most they see PoPT's best route change, or a destination withdrawn
+  when PoPT has no other route.
+
+### 3.4 Filters for reports and transit (visible only as missing entries)
+
+| Filter | Default | Code | Effect |
+|---|---|---|---|
+| `links.*.no_export_via` | empty (`config.py`) | `core/routing/routing_db.py` | a destination whose best route runs over one of the named neighbours is not reported **to this link**; traffic is unchanged |
+| `links.*.no_transit_with` | empty (`getNew_link_cfg`) | `engine.py`; used in `netrom_l3.py`, `nrr.py`, `ip_netrom.py` | symmetric: no transit of L3, NRR and IP between the two links; also blocks traffic to the neighbour itself |
+| `bridge.<from>.<to>` | all allowed | `core/routing/bridge.py` | classes local/netrom/inp/flexnet; blocked classes are reported with quality 0 (`netrom_l3.py`) |
+| `links.*.export_self_only` | off | `routing_db.py` (`Peer.export_blocked(best, node_call)`), lock code `E>` | of everything learnt over this link, PoPT reports to other links only the neighbour itself; INP / N+: what was already reported is withdrawn once, N-: it is missing. Affects reports only, not traffic (since round 26; set in the configuration, a switch in the link dialog follows) |
+| `links.*.transit_self_only` | off | `engine.py` (`engine.transit_blocked(in_peer, out_peer, origin, dest)`), lock code `T` | between this link and other links PoPT forwards only traffic to the neighbour itself (L3 destination) and from it (L3 source); applies to L3, NRR and IP over NET/ROM; PoPT's own connections and own PoPT stations are not affected; visible to neighbours only as dropped frames (since round 26; set in the configuration, a switch in the link dialog follows) |
+| `links.*.hidden` | off (False) | `netrom_l3.py` | a hidden link also hides its own node |
+
+- `no_export_via`, INP / N+: a destination already reported is withdrawn once with quality 0 or HORIZON, then
+  never reported again (`netrom_l3.py`). N- (UI NODES): the destination is simply missing
+  (`netrom_l3.py`).
+- Hidden destinations (alias with `#`) are withdrawn once and then no longer reported
+  (`netrom_l3.py`). TNN does the same (l3netrom.c, report loop); this is **not** a
+  deviation. The switch `links.*.hidden` is PoPT-own; whether TNN has a counterpart (not verified).
+- Effect on neighbours: destinations are missing or withdrawn, transit frames are dropped. There is no own
+  protocol element for it.
+
+### 3.5 Autorouting with filters (local)
+
+- As TNN: `auto.ports.<id>` (modes 0–4, TNN L4AUTO).
+- PoPT keys (`config.py`, logic `core/routing/auto_route.py`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `max_km` | 0 | 0 = no limit; distance from the locators in the UserDB |
+| `max_links` | 10 (1–100) | PoPT takes no more auto links; configured links do not count |
+| `idle_min` | 30 min (1–1440) | an auto link without connection is removed after this time; broadcasts of an N- neighbour keep it alive |
+| `unknown` | off | take stations with unknown distance anyway; without an own locator every distance is unknown |
+| `lock_export` | off | an auto link gets nothing from other links, and what it reports goes to no other link; own PoPT stations are exempt (`routing_db.py`) |
+| `lock_transit` | off | no transit between an auto link and other links; own PoPT stations are exempt; also applies to existing auto links |
+
+- Rules: Telnet and virtual ports never get autorouting (`auto_route.py`); PoPT never sets up a permanent
+  L2 connection to an auto link itself (`auto_route.py`); auto links are not in the configuration.
+- Effect on neighbours: a refused station gets no routing; PoPT drops its NET/ROM frames to the node call
+  (`engine.py`).
+
+### 3.6 IP over NET/ROM and AX.25
+
+Keys (`core/routing/ip/ip_config.py`): `ip.my_ip`, `my_bits`, `routes` (with `dynamic`, like TNN RTDYNAMIC),
+`arp`, `kernel` (TUN, off by default), `ports`, `no_ip_links`, `limits` (`arp_per_min` 1, `icmp_per_sec` 1,
+`netrom_queue` 16). `params.autoipr` is 3.
+
+Local only (not visible):
+- Several stations report the same network: the first keeps route or ARP entry, the others wait and take over
+  when it goes. In TNN the last one wins (`ip_inp.py`).
+- A new own IP takes effect at once on the known node IPs (`ip_inp.py`).
+- Routes into the host network are always masqueraded (`ip_tables.py`).
+- TUN: persistent TUN without root, MTU 236 (`ip_kernel.py`).
+
+Visible:
+
+| Item | PoPT | TNN | Code |
+|---|---|---|---|
+| `no_ip_links` | IP option missing in INP reports to these links | – | `ip_service.py`, `netrom_l3.py` |
+| ARP requests | throttled per address, neighbour sees fewer ARP frames | per datagram | `ip_ax25.py` |
+| ICMP errors | limited to `icmp_per_sec` | – | `ip_service.py` |
+| IP over NET/ROM | queue over `netrom_queue`: dropped | – | `ip_netrom.py` |
+| AX.25 VC mode | not built; UI datagrams instead | supported | `ip_ax25.py` |
+
+### 3.7 Others
+
+- N- on demand (THENETMOD): while the link is set up at most `DEMAND_QUEUE_MAX`=50 L3 frames wait
+  (`constants.py`, `netrom_l3.py`). Teardown after `params.l4_timeout` (900 s).
+- `params.max_nodes` (500, range 10–5000): above it PoPT takes no new destinations (`routing_db.py`). Whether
+  TNN has the same limit (not verified).
+- Blocked caller: a station blocked in the UserDB gets a CONACK with choke, i.e. a refusal
+  (`engine.py`). Visible.
+- On shutdown: one DISREQ per circuit, without waiting for DISACK (`l4.py`); no new circuits
+  (`engine.py`).
+- Internal, no effect outside: L4 sessions run in the core thread, not under the routing lock (`engine.py`
+  `dispatch_sessions`); `params.cir_hang` (90 s) is only used for monitoring.
+
+## 4. States
+
+Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
+`engine.py`), the locks (`locks.py`, `route_check.py`) and the route check budget
+(`route_check.py`); none of it appears on the wire.
+
+## 5. Errors and timeouts
+
+| Case | Reaction | Timer / limit (default, config key) |
+|---|---|---|
+| L3RTT fast phase | 12 measurements every 10 s, then 180 s | `L3_RTT_FAST_TIME`, `L3_RTT_FAST_COUNT` (fixed) |
+| link flapping | at most 3 fast phases per 3600 s, then 180 s | `L3_RTT_FAST_MAX`, `L3_RTT_FAST_WINDOW` (fixed) |
+| NRR without answer | check ends | `check.timeout` 120 s |
+| NRR volume | budget per hour | `check.bytes_hour` 4000, `check.min_gap` 60 s, `check.per_dest` 6 |
+| too many destinations | no new destinations | `params.max_nodes` 500 (10–5000) |
+| N- link being set up | at most 50 L3 frames wait | `DEMAND_QUEUE_MAX` (fixed) |
+| N- link idle | teardown | `params.l4_timeout` 900 s |
+| IP over NET/ROM queue full | datagram dropped | `ip.limits.netrom_queue` 16 |
+| ARP | throttled per address | `ip.limits.arp_per_min` 1 |
+| ICMP errors | limited | `ip.limits.icmp_per_sec` 1 |
+| blocked caller (UserDB) | CONACK with choke | – |
+| frames from a refused auto station to the node call | dropped | – |
+
+## 6. Security
+
+- NET/ROM/INP itself has no authentication; PoPT adds none on the wire.
+- The fast-phase limit (3 per 3600 s) also protects against a forged neighbour call forcing permanent fast
+  measurement (`constants.py`).
+- Active route checks and automatic locks are off by default; manual locks and `ROUTING BLOCK|UNBLOCK` are for
+  sysops only.
+- Test node on the live network: set `export_self_only` and `transit_self_only` on the link TO the test node: the
+  first hides the network behind it, the second separates the traffic; the test node itself stays reachable in both
+  directions. `no_export_via` on the link into the rest of the network would also hide the test node itself, and
+  `no_transit_with` would also block it, because it blocks links, not destinations.
+- Limit of both transit filters: a user who connects to PoPT and from there onwards is not transit.
+- Stations blocked in the UserDB are refused at L4.
+- IP: TUN off by default; routes into the host network always masqueraded.
+
+## 7. Versions
+
+| Version | PoPT version | Change | Compatible with |
+|---|---|---|---|
+| `POPT127` (L3RTT ident) | 2.127.42 | state described here | TNN, XRouter, BPQ (see section 8) |
+
+The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
+L3RTT frame unchanged, so a new ident does not affect the measurement.
+
+## 8. Compatibility with FBB, TNN and BPQ
+
+| System | Status | Notes |
+|---|---|---|
+| TNN (N+, I) | fully compatible | visible only: ident `POPT<minor>` in L3RTT (2.1), more L3RTT in the first minutes (3.1), optional extra NRR (3.2) |
+| BPQ (classic NET/ROM, N-, no measurement) | compatible | L3RTT and INP play no role; filters (3.4) visible as missing entries; classic NET/ROM cannot withdraw, so a filtered destination only expires there by ageing |
+| XRouter (INP) | compatible, as TNN | ident in L3RTT and fast measurement visible |
+| FBB | not affected | no NET/ROM node |
+
+Whether and where a neighbour shows the `POPT<minor>` ident is up to that system (not verified).
+
+Deliberate deviations from TNN: fast measurement of new links (faster first report to INP neighbours); NRR over
+a chosen first hop; filters `no_export_via`, `export_self_only`, `no_transit_with`, `transit_self_only`, `bridge`, `hidden`; locks with probation;
+autorouting filters; IP: first reporter wins, ARP per address, ICMP and queue limits, no AX.25 VC mode.
+
+## 9. Examples
+
+L3RTT text from MD1NOD (alias `MUST1`, INP link, `params.l3_max_time` 0), as in section 2.1:
+
+```
+L3RTT:      12345        120        110          7 MUST1  LEVEL3_V2.1 POPT127 $N<CR>
+```
+
+Filter: PoPT MD1NOD has a link to MD2NOD (rest of the network) and to MD3NOD (test network). With
+`no_export_via` (MD3NOD) set on the MD2NOD link, MD2NOD gets no report of destinations whose best route runs over
+MD3NOD; an INP neighbour MD2NOD sees them withdrawn once, a N- neighbour simply does not see them.
+
+Manual lock (sysop, CLI):
+
+```
+ROUTING BLOCK MD4NOD MD3NOD        ; route to MD4NOD via MD3NOD: quality 0, reports ignored
+ROUTING UNBLOCK MD4NOD MD3NOD      ; released, probation factor 4
+```
+
+## 10. References
+
+- Code: `AX25_POPT/core/routing/`, `AX25_POPT/ax25/ax25_netrom/`; tests: see header.
+- Content: DEV-NetRom, internal contribution.
+- TheNetNode CB source: `l3rtt.c` (L3RTT), `l3netrom.c` (reports, first report limit), `l3thenet.c` (THENETMOD),
+  `include/allmodif.h` (build options) – read for behaviour, nothing copied.

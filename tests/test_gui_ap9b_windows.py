@@ -67,7 +67,7 @@ class _Case(unittest.TestCase):
 class TestGroupA(_Case):
     def test_about(self):
         from gui.guiAbout import About
-        self.check_slot('about', About, '680x580', (50, 50))
+        self.check_slot('about', About, '680x640', (50, 50))
 
     def test_keybinds(self):
         from gui.guiHelpKeybinds import KeyBindsHelp

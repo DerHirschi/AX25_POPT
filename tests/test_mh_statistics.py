@@ -166,6 +166,21 @@ class TestMHList(_MHTestCase):
         self.assertTrue(self.mh.mh_get_data_fm_call('BBB'))
 
 
+class TestHeardCalls(_MHTestCase):
+    """ MHList.heard_calls_since for the statistics KPI stations_heard (TESTMATRIX_PORT_KPIS T5, T9) """
+
+    def test_repeating_digi_counts_as_station(self):
+        start = datetime.now() - timedelta(minutes=1)
+        self._feed(_frame('MD1AAA', vias=[('MD2DIG', True), ('MD3DIG', False)]))
+        self.assertEqual(self.mh.heard_calls_since(start), {'MD1AAA', 'MD2DIG'})   # MD3DIG did not repeat yet
+
+    def test_port_group_copy_is_not_heard(self):
+        start = datetime.now() - timedelta(minutes=1)
+        self.mh.mh_input(_frame('MD4CPY'), 0, tx=False, copy=True)
+        self.mh.mh_task()
+        self.assertEqual(self.mh.heard_calls_since(start), set())
+
+
 class TestPortStatistic(unittest.TestCase):
     def test_minute_flush_and_struct(self):
         db = mock.Mock()

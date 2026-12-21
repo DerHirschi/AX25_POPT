@@ -20,14 +20,17 @@ AREA_TITLES = {
     'conv': 'Converse', 'sysop': 'Sysop',
 }
 
-# Umlauts etc. for user encodings that cannot show them (otherwise dropped by 'ignore')
+# Umlauts etc. for user encodings that cannot show them (otherwise dropped by 'ignore');
+# DefaultCLI.send_output uses it for every output (KOORDINATION>CLI-75 A)
 _TRANSLIT = {'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss',
              'é': 'e', 'è': 'e', 'ê': 'e', 'á': 'a', 'à': 'a', 'ó': 'o', 'ú': 'u', 'ñ': 'n', 'ç': 'c',
-             '–': '-', '—': '-', '„': '"', '“': '"', '”': '"', '‚': "'", '‘': "'", '’': "'", '…': '...'}
+             '–': '-', '—': '-', '„': '"', '“': '"', '”': '"', '‚': "'", '‘': "'", '’': "'", '…': '...',
+             # chart and line graphics of the CLI outputs (BWSTAT, PSTAT, history, PATH)
+             '█': '#', '▀': '#', '▄': '#', '─': '-', '│': '|', '·': '.', '×': 'x', '°': 'o'}
 
 
 def transliterate(text: str, encoding: str) -> str:
-    """ Replace characters the user encoding cannot show (help texts only). """
+    """ Replace characters the user encoding cannot show (help texts and every CLI output). """
     try:
         text.encode(encoding)
         return text

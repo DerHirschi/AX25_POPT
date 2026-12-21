@@ -234,9 +234,64 @@ def _clock(c, x, y, s, fg, ac):
                      fill=ac, outline=ac)
 
 
+def _aprs(c, x, y, s, fg, ac):
+    w = _w(s)
+    # map pin (position) with radio waves
+    cx, top = x + s * 0.40, y + s * 0.14
+    r = s * 0.22
+    c.create_oval(cx - r, top, cx + r, top + 2 * r, outline=fg, width=w)
+    c.create_polygon(cx - r * 0.85, top + r * 1.5, cx + r * 0.85, top + r * 1.5, cx, y + s * 0.90,
+                     outline=fg, fill='', width=w)
+    c.create_oval(cx - r * 0.4, top + r * 0.6, cx + r * 0.4, top + r * 1.4, fill=ac, outline=ac)
+    for rr in (0.16, 0.26):
+        q = s * rr
+        ox, oy = x + s * 0.66, y + s * 0.30
+        c.create_arc(ox - q, oy - q, ox + q, oy + q, start=-40, extent=80, style='arc', outline=ac, width=w)
+    c.create_line(x + s * 0.10, y + s * 0.92, x + s * 0.90, y + s * 0.92, fill=fg, width=w)
+
+
+def _house(c, x, y, s, fg, ac):
+    w = _w(s)
+    c.create_polygon(x + s * 0.12, y + s * 0.50, x + s * 0.50, y + s * 0.14, x + s * 0.88, y + s * 0.50,
+                     outline=ac, fill='', width=w + 1)
+    c.create_rectangle(x + s * 0.22, y + s * 0.48, x + s * 0.78, y + s * 0.88, outline=fg, width=w)
+    c.create_rectangle(x + s * 0.44, y + s * 0.62, x + s * 0.58, y + s * 0.88, outline=fg, fill=ac, width=w)
+
+
+def _car(c, x, y, s, fg, ac):
+    w = _w(s)
+    c.create_polygon(x + s * 0.08, y + s * 0.66, x + s * 0.08, y + s * 0.50, x + s * 0.28, y + s * 0.48,
+                     x + s * 0.38, y + s * 0.30, x + s * 0.70, y + s * 0.30, x + s * 0.82, y + s * 0.48,
+                     x + s * 0.92, y + s * 0.52, x + s * 0.92, y + s * 0.66, outline=fg, fill='', width=w)
+    c.create_line(x + s * 0.40, y + s * 0.34, x + s * 0.34, y + s * 0.48, fill=fg, width=max(1, w - 1))
+    for wx in (0.28, 0.72):
+        r = s * 0.09
+        c.create_oval(x + s * wx - r, y + s * 0.66 - r, x + s * wx + r, y + s * 0.66 + r, fill=ac, outline=fg,
+                      width=w)
+
+
+def _digi(c, x, y, s, fg, ac):
+    w = _w(s)
+    # mast with an arrow in and an arrow out (repeats packets)
+    mx = x + s * 0.50
+    c.create_line(mx, y + s * 0.20, x + s * 0.36, y + s * 0.90, fill=fg, width=w)
+    c.create_line(mx, y + s * 0.20, x + s * 0.64, y + s * 0.90, fill=fg, width=w)
+    c.create_oval(mx - s * 0.05, y + s * 0.15, mx + s * 0.05, y + s * 0.25, fill=ac, outline=ac)
+    c.create_line(x + s * 0.06, y + s * 0.30, x + s * 0.34, y + s * 0.30, fill=ac, width=w + 1, arrow='last')
+    c.create_line(x + s * 0.66, y + s * 0.30, x + s * 0.94, y + s * 0.30, fill=ac, width=w + 1, arrow='last')
+
+
+def _igate(c, x, y, s, fg, ac):
+    # mast (radio) on the left, globe (internet) on the right, arrow from radio to internet only
+    _digi(c, x - s * 0.22, y + s * 0.10, s * 0.80, fg, ac)
+    _internet(c, x + s * 0.48, y + s * 0.22, s * 0.50, fg, ac)
+    c.create_line(x + s * 0.36, y + s * 0.82, x + s * 0.58, y + s * 0.82, fill=ac, width=_w(s) + 1, arrow='last')
+
+
 _DRAW = dict(station=_station, tnc=_tnc, modem=_modem, internet=_internet, later=_later, language=_language,
              network=_network, preview=_preview, done=_done, fail=_fail, info=_info, warn=_warn,
-             telnet=_telnet, kernel=_kernel, port=_port, beacon=_beacon, text=_text, clock=_clock)
+             telnet=_telnet, kernel=_kernel, port=_port, beacon=_beacon, text=_text, clock=_clock,
+             aprs=_aprs, house=_house, car=_car, digi=_digi, igate=_igate)
 NAMES = tuple(_DRAW)
 
 

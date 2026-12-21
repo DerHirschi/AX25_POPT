@@ -81,21 +81,30 @@ def protected_cfg_reason(key: str):
 # filetransfer rx_dir -> ~/.ssh/authorized_keys) or open TCP servers/clients and serial devices.
 # Refused as a path and inside a whole section, if the value differs from the local one.
 _LOCAL_ONLY_FIELDS = {
-    'pipe_cfgs': frozenset({'pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_c_address'}),
+    # CORE>PRP-1: the pipe reads its TCP host/port or serial device/baud from pipe_be_address (the
+    # default config still names the unused pipe_be_c_address) and sends pipe_be_send_at_init to it
+    'pipe_cfgs': frozenset({'pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_address',
+                            'pipe_be_send_at_init'}),
     # (ft_cfg: the whole section is local only, CONFIG>PRP-6)
     # port_cfgs: binding to an external program, and (decision DEV-Koordination on SECURITY>PRP-3 KANN 2)
     # everything that names the device/address or decides whether the port works at all - remotely
     # only with the access port protection and rollback (PRIO 17 P3), until then local only.
     # 'name*' = every field starting with name. Still remote: name, colours, T2/T3/N2, PacLen, MaxFrame, TXD.
+    # CORE>KOORDINATION-31: also the backend dicts of TELNET, TNC2-EMU (TCP bind/port, pty, serial device,
+    # radio port), MESHTASTIC/MESHCORE (connection type) and the peer of an INTERN port pair.
     'port_cfgs': frozenset({'parm_ext_instance', 'parm_PortNr', 'parm_PortTyp', 'parm_PortParm', 'parm_baud',
                             'parm_serial_*', 'parm_kiss_*', 'parm_set_kiss_param', 'parm_full_duplex',
-                            'parm_StationCalls', 'parm_telnet', 'parm_axip_*'}),
+                            'parm_StationCalls', 'parm_telnet', 'parm_axip_*', 'parm_tnc2emu',
+                            'parm_meshtastic', 'parm_meshcore', 'parm_intern_peer'}),
     # R18 P4-M1: a 'File' beacon sends the file over the air -> the file name is local only (list entries)
     'beacon_tasks': frozenset({'text_filename'}),
     # R18 P4-S1: network endpoints (APRS-IS server, AXIP addresses of MCast members, BBS forward via AXIP)
     'aprs_ais':     frozenset({'ais_host'}),
     'mcast_cfg':    frozenset({'mcast_axip_list'}),
-    'bbs_main':     frozenset({'axip_add'}),
+    # SECURITY-58 L4: the connect path of a forward partner (redirects the forward and its mail)
+    'bbs_main':     frozenset({'axip_add', 'conn_script'}),
+    # SECURITY-58 L5: put into a file path below the 1-Wire folder unchecked
+    '1wire_cfg':    frozenset({'device_path'}),
 }
 
 
@@ -374,7 +383,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                         if k in _LARGE_NON_CFG_KEYS:
                             all_cfg[k] = None
                             continue
-                        v = remote_view(k, POPT_CFG.get_CFG_by_key(k))
+                        v = remote_view(k, self._section(k))
                         if v is not None:
                             all_cfg[k] = _cfg_encode(mask_secrets(v, k))
                     return json.dumps({"status": "ok", "key": "*", "value": all_cfg}).encode('utf-8')
@@ -385,7 +394,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                 if top_key in _LARGE_NON_CFG_KEYS:
                     return json.dumps({"status": "error",
                                        "reason": f"'{top_key}' ist Laufzeitdaten/Statistik – kann nicht übertragen werden"}).encode('utf-8')
-                value = POPT_CFG.get_CFG_by_key(top_key)
+                value = self._section(top_key)
                 if value is None:
                     return json.dumps({"status": "error", "reason": f"key '{top_key}' nicht gefunden"}).encode('utf-8')
                 value = remote_view(top_key, value)
@@ -437,12 +446,16 @@ class AdminConfigModule(PRPAdminModuleBase):
     def _core(self):
         return getattr(self._prp_root, 'port_handler', None)
 
+    def _section(self, top_key):
+        """ the section as the running program has it (mcast_cfg: the MCast server's own copy) """
+        return cfg_apply.live_section(self._core(), top_key, POPT_CFG)
+
     def _handle_set(self, key: str, value) -> bytes:
-        reason = local_only_reason(key, value, POPT_CFG.get_CFG_by_key(key.split('.')[0]))
+        reason = local_only_reason(key, value, self._section(key.split('.')[0]))
         if reason:
             logger.warning(f"AdminConfig: SET {key} refused: {reason}")
             return self._error(reason)
-        value = keep_local_only(key, value, POPT_CFG.get_CFG_by_key(key.split('.')[0]))
+        value = keep_local_only(key, value, self._section(key.split('.')[0]))
         return self._handle_set_checked(key, value)
 
     def _handle_set_checked(self, key: str, value) -> bytes:
@@ -454,7 +467,7 @@ class AdminConfigModule(PRPAdminModuleBase):
         if reason:
             logger.warning(f"AdminConfig: SET {key} refused: {reason}")
             return self._error(reason)
-        current = POPT_CFG.get_CFG_by_key(top_key)
+        current = self._section(top_key)
         if current is None:
             return self._error(f"key '{top_key}' nicht gefunden")
         target = _nested_get(current, '.'.join(parts[1:])) if len(parts) > 1 else current
@@ -538,7 +551,7 @@ class AdminConfigModule(PRPAdminModuleBase):
         if key == '*':
             sections = []
             for k in sorted(POPT_CFG._default_cfg_tab.keys()):
-                v = remote_view(k, POPT_CFG.get_CFG_by_key(k))
+                v = remote_view(k, self._section(k))
                 meta = self._entry_meta(v)
                 meta['key'] = k
                 meta['runtime'] = k in _LARGE_NON_CFG_KEYS
@@ -551,7 +564,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                 "total_sections": len(sections),
                 "cfg_file_size": file_size,
             }).encode('utf-8')
-        v = remote_view(key, POPT_CFG.get_CFG_by_key(key))
+        v = remote_view(key, self._section(key))
         if v is None:
             return json.dumps({"status": "error", "reason": f"key '{key}' nicht gefunden"}).encode('utf-8')
         meta = self._entry_meta(v)

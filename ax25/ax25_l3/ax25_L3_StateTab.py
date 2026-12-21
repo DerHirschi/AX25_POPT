@@ -479,9 +479,8 @@ class S5Ready(DefaultStat):
     stat_index = 5  # BEREIT
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
-        self._ax25conn.set_T1(stop=True)
-        #self._ax25conn.set_T2(stop=True)
+        # link reset by the peer: one UA, counters 0, unacknowledged data again (TESTBBS N1)
+        self._ax25conn.link_reset_by_peer()
 
     def _rx_UA(self):
         pass
@@ -586,7 +585,7 @@ class S6sendREJ(DefaultStat):
         self._ax25conn.build_I_fm_raw_buf()
 
     def _rx_SABM(self):
-        self._ax25conn.send_UA()
+        self._ax25conn.link_reset_by_peer()      # as in S5 (TESTBBS N1)
         self._change_state(5)
 
     def _rx_I(self):
@@ -596,6 +595,11 @@ class S6sendREJ(DefaultStat):
             elif self._ax25conn.is_tx_buff_empty:
                 self._ax25conn.send_RR(pf_bit=self._pf, cmd_bit=False)
             self._change_state(5)
+        elif self._pf:
+            # still not the rejected frame, but a poll: tell the peer V(R) (AX.25 2.2 REJ exception: I with P
+            # -> RR F). Before: no answer, the peer polled again until its T1/N2 (TESTBBS N1)
+            self._ax25conn.REJ_is_set = False
+            self._ax25conn.send_RR(pf_bit=True, cmd_bit=False)
 
     def _rx_REJ(self):
 

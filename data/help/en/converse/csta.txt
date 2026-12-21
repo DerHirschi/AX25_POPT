@@ -1,0 +1,5 @@
+# PoPT converse help (csta, en) - /help in the converse, lines <= 79 chars
+@short host links and reachable hosts at a glance
+@syntax /cstat [#]
+Shows /links and then /hosts. With # only the reachable hosts with
+round trip time and link, like /hosts #.

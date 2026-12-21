@@ -5,6 +5,7 @@ Built from the central schema (cfg/schema/web.py): every field with label, unit 
 Logic in gui/settings/web_model.py (Tk-free). Local only: no remote path writes this section.
 allow_plain (N51): off by default; for the System-Web a confirmation and a lasting red warning.
 """
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -17,6 +18,7 @@ from gui.settings.settings_base import SettingsTab
 
 ENTRY_WIDTH = {'host': 22, 'path': 28, 'list': 28, 'int': 8, 'float': 8, 'str': 22}
 WRAP = 560
+APPLY_POLL_MS = 100              # check of the apply worker (WEB-8)
 
 
 class WebSettings(SettingsTab):
@@ -28,6 +30,7 @@ class WebSettings(SettingsTab):
         self._plain_labels = {}
         self._start_labels = {}
         self._run_labels = {}
+        self._apply_gen = 0             # newest save; an older apply result is not shown
         self._widgets = {area: {} for area in AREAS}
         self._tooltips = []
 
@@ -196,8 +199,15 @@ class WebSettings(SettingsTab):
             from web.service import apply_web
         except ImportError:
             apply_web = None
-        status = apply_web() if apply_web is not None else None
-        self._show_run_state(status)
+        if apply_web is None:
+            self._show_run_state(None)
+        else:
+            # stopping a listener can take up to ~2 s: never in the Tk thread (KOORDINATION>WEB-8)
+            self._apply_gen += 1
+            box = {'gen': self._apply_gen}
+            worker = threading.Thread(target=self._apply_worker, args=(apply_web, box), name='WebApply', daemon=True)
+            worker.start()
+            self.after(APPLY_POLL_MS, self._apply_poll, box, worker)
         plain = [a for a in wm.plain_on_net(new) if a not in wm.plain_on_net(old)]
         if plain:
             areas = ', '.join(wm.area_title(a, self._lang) for a in plain)
@@ -206,6 +216,27 @@ class WebSettings(SettingsTab):
                                        self._get('web_plain_saved').format(areas), parent=self)
             except tk.TclError:
                 pass
+
+    @staticmethod
+    def _apply_worker(apply_web, box: dict):
+        """ Worker thread: only web.service, no Tk. apply_web never raises; the guard is for a stub. """
+        try:
+            box['status'] = apply_web()
+        except Exception:
+            box['status'] = None
+
+    def _apply_poll(self, box: dict, worker):
+        """ Tk thread: shows the result once the worker is done; an older save's result is dropped. """
+        try:
+            if not self.winfo_exists():
+                return
+            if worker.is_alive():
+                self.after(APPLY_POLL_MS, self._apply_poll, box, worker)
+                return
+        except tk.TclError:             # window closed meanwhile: the web server applied anyway
+            return
+        if box['gen'] == self._apply_gen:
+            self._show_run_state(box.get('status'))
 
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:

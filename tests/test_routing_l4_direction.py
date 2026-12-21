@@ -7,6 +7,7 @@ engine.start_downlink(), engine.l2_uplink_to_l4() and core.routing.local_link.co
 requested_call (review R19 MUSS 1, like AX25Conn): the destination our side chose on an outgoing
 session, '' on an incoming one; DEV-CLI's auto login compares it with to_call_str.
 """
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -75,7 +76,7 @@ class DirectionBase(unittest.TestCase):
         self.inserted = []
         self.eng = SimpleNamespace(
             popt=self.popt, node_call='MD1NOD', alias='POPTNO', _peer_port=lambda call: 0,
-            db=SimpleNamespace(log_change=lambda *a: self.log.append(a)), post=lambda *a: self.log.append(a),
+            db=SimpleNamespace(log_change=lambda *a: self.log.append(a), lock=threading.RLock()), post=lambda *a: self.log.append(a),
             l4=SimpleNamespace(request_disconnect=lambda cir: self.log.append(('disc', cir))))
 
     def _insert(self, new_conn, ind=1, is_service=False):

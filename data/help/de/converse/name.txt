@@ -1,0 +1,7 @@
+# PoPT-Converse-Hilfe (name, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Anmeldezeile von conversd-Programmen (wechselt nur den Kanal)
+@syntax /name <rufzeichen> [kanal]
+Manche Converse-Programme senden beim Start "/name <rufzeichen> <kanal>".
+Du bist schon angemeldet: Der Name wird nicht geändert, mit Kanal wird
+der Kanal gewechselt wie mit /join. Ohne Kanal zeigt es den Kanal.
+Spitznamen setzt /nickname.

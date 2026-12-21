@@ -16,6 +16,8 @@ from core.statistics.provider import StatProvider
 from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Snapshot,
                                    Table, TableDef, ViewDef)
 
+# a range ending this close to now counts as 'now' (stations heard: MH keeps only the last time)
+NOW_SLACK_S = 120.0
 FRAME_TYPES = ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', 'FRMR')
 # PortStatistic row layout (SELECT *), see sql_db/sql_str.py
 COL = {'time': 1, 'port_id': 2, 'N_pack': 3, 'DATA_W_HEADER': 26, 'DATA': 27}
@@ -260,7 +262,34 @@ class PortStatProvider(StatProvider):
             Kpi('frames', 'stat_k_frames', float(frames), 'count', cli_label='Frames'),
             Kpi('bytes', 'stat_k_bytes', float(byt), 'bytes', cli_label='Bytes'),
             Kpi('active_ports', 'stat_k_active_ports', float(active), 'count', cli_label='Ports'),
-        ]
+        ] + self._conn_kpis(start, end)
+
+    def _conn_kpis(self, start, end) -> list:
+        """ Public counts only (PLAN-HEADLESS-11, KOORDINATION 21.12.): connects in/out from the connection
+        history (exact for any range); stations heard from the MH list, which keeps only the last time per
+        station - so only for a range that ends now (NOW_SLACK_S), otherwise left out. """
+        mh = self._get_mh()
+        out = []
+        if hasattr(mh, 'get_conn_hist_range'):
+            try:
+                entries = mh.get_conn_hist_range(datetime.fromtimestamp(start), datetime.fromtimestamp(end))
+            except Exception:
+                entries = None
+            if entries is not None:
+                conns = [e for e in entries if not e.get('disco') and not e.get('inter_connect')]
+                n_in = sum(1 for e in conns if e.get('conn_incoming'))
+                out += [Kpi('connects_in', 'stat_k_connects_in', float(n_in), 'count', cli_label='Conn in'),
+                        Kpi('connects_out', 'stat_k_connects_out', float(len(conns) - n_in), 'count',
+                            cli_label='Conn out')]
+        if hasattr(mh, 'heard_calls_since') and end >= self._clock() - NOW_SLACK_S:
+            try:
+                heard = len(mh.heard_calls_since(datetime.fromtimestamp(start)))
+            except Exception:
+                heard = None
+            if heard is not None:
+                out.append(Kpi('stations_heard', 'stat_k_stations_heard', float(heard), 'count',
+                               cli_label='Heard'))
+        return out
 
     def snapshot(self):
         mh = self._get_mh()

@@ -76,6 +76,29 @@ class RightsTabTest(unittest.TestCase):
         self.tab.save()
         self.assertEqual(self.base.rights, 'basic')
 
+    def test_function_rights_survive_load_and_save(self):
+        """ USERDB>RECHTE-2 (3): custom rights with mesh_console (and a name without a check box) -> load ->
+        save -> still there; the function rights have a check box with their text """
+        from cli.cli_const import CLI_FUNCTION_RIGHTS
+        for right, text in CLI_FUNCTION_RIGHTS.items():
+            self.assertIn(right, self.tab._vars_wo)
+            self.assertEqual(self.tab._get_function_name(right), text)
+        self.base.rights = {'no_login': ['QUIT', 'mesh_console'], 'with_login': ['routing_sysop', 'XYZOTHER']}
+        self.load(self.base)
+        self.assertTrue(self.tab._vars_wo['mesh_console'][0].get())
+        self.tab.save()
+        self.assertIn('mesh_console', self.base.rights['no_login'])
+        self.assertEqual(set(self.base.rights['with_login']), {'routing_sysop', 'XYZOTHER'})
+
+    def test_level_chosen_drops_hidden_custom_names(self):
+        self.base.rights = {'no_login': ['QUIT'], 'with_login': ['XYZOTHER']}
+        self.load(self.base)
+        self.tab._level_var.set('guest')
+        self.tab._apply_level()
+        self.tab._level_var.set('Custom')
+        self.tab.save()
+        self.assertNotIn('XYZOTHER', self.base.rights['with_login'])
+
 
 if __name__ == '__main__':
     unittest.main()

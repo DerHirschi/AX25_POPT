@@ -1,12 +1,19 @@
 ══════════════════════════════════════════════════════════════════════════
                   PoPT TELNET-PORT – Spezifikation
 ══════════════════════════════════════════════════════════════════════════
-                  Port-Typ 'TELNET'  (Stand: 19. Dezember 2026)
+                  Port-Typ 'TELNET'  (Stand: 21. Dezember 2026)
 ══════════════════════════════════════════════════════════════════════════
 
 Zweck: Zugang zur Node-Konsole (NODE-CLI) über TCP/Telnet, z. B. für
 Nutzer ohne Funk, für den Sysop von unterwegs oder für Skripte und
 KI-Agenten. Der Telnet-Zugang ist ein normaler PoPT-Port ohne Funkgerät.
+
+Diese Datei ist die interne Spezifikation: Aufbau, Zugangsarten in der
+User-DB, Port-Konfiguration, Zugriffsprotokoll und TNLOG.
+Das Protokoll an der Leitung – Telnet-Schicht (IAC), Zeilen, Dialogtexte,
+Anmeldeablauf, Zustände, Zeitlimits, Login-Modus (telnet_login_mode),
+virtuelle L2-Station, Sicherheit und Kompatibilität – steht in
+  doc/protokolle/telnet_login.md   (englisch, DEV-Doku, PRIO 41)
 
 
 1. Aufbau
@@ -43,14 +50,9 @@ KI-Agenten. Der Telnet-Zugang ist ein normaler PoPT-Port ohne Funkgerät.
 2. Login
 ══════════════════════════════════════════════════════════════════════════
 
-  Ablauf: [Banner]  "Call: "  [ "Password: " ]  → Node-Prompt
+  Ablauf, Dialogtexte, Zustände und Zeitlimits: doc/protokolle/telnet_login.md
+  (Abschnitte 2–5). Hier nur, was der Sysop in der User-DB einstellt:
 
-  • Ohne Telnet-Aushandlung: funktioniert mit telnet, nc, Skripten und
-    KI-Agenten. Zeilenenden CR LF, CR NUL, CR oder LF.
-  • Optional (echo_off): IAC WILL ECHO vor dem Passwort, danach WONT ECHO.
-  • Rufzeichen: SSID erlaubt (MD2SAW-3); die User-DB wird mit dem
-    Grund-Rufzeichen gefragt. Unbekannte Rufzeichen legen NIE einen
-    User-DB-Eintrag an.
   • Zugangsarten je User-DB-Eintrag (telnet_access):
         ''         nie eingestellt (Vorgabe jedes Eintrags) – gilt wie
                    unbekannt: mit guest_login als Gast, sonst kein Zugang
@@ -59,24 +61,15 @@ KI-Agenten. Der Telnet-Zugang ist ein normaler PoPT-Port ohne Funkgerät.
         call       nur Rufzeichen, ohne Passwort (bewusste Wahl des Sysops)
     Port-Option guest_login: unbekannte Rufzeichen dürfen ohne Passwort.
     Der erste Connect eines Gastes legt (wie jede Verbindung) einen
-    User-DB-Eintrag an; da dessen telnet_access leer ist, bleibt er Gast
-    und kann sich beliebig oft wieder anmelden.
-    Gesperrte Einträge (blocked) kommen nie hinein, ebenso Rufzeichen auf der
-    Rufzeichen-Sperrliste des Telnet-Ports (mit Security-System dessen
-    call_state() inkl. befristeter Sperren, sonst block_list in POPT_CFG).
-    Sie sehen aus wie ein unbekanntes Rufzeichen (Grund call_blocked).
-  • Unbekannt, gesperrt, Zugang aus und falsches Passwort sehen gleich aus
-    ("Password: " und "Login incorrect.") und kosten gleich viel Zeit
-    (Schein-Hash). Ein Angreifer erfährt nicht, ob ein Rufzeichen existiert.
-  • max_attempts Fehlversuche je Verbindung, dann Trennung.
-  • Ein Rufzeichen nur einmal gleichzeitig ("Already connected.") – je
-    Telnet-Port. Mit zwei Telnet-Ports kann dasselbe Rufzeichen auf jedem
-    Port einmal angemeldet sein (bewusst; die Node-Verbindungen laufen auf
-    verschiedenen Ports und stören sich nicht).
-  • Eingaben beim Login werden für Logs, GUI und TNLOG gekürzt (Rufzeichen
-    16, sonst 80 Zeichen) und nicht druckbare Zeichen durch "?" ersetzt.
-  • Eingaben vor dem Prompt (z. B. ein Skript schickt alles auf einmal)
-    werden gepuffert und nach dem Verbindungsaufbau an die CLI gegeben.
+    User-DB-Eintrag an; da dessen telnet_access leer ist, bleibt er Gast.
+    Unbekannte Rufzeichen legen beim Login selbst NIE einen Eintrag an.
+  • Gesperrte Einträge (blocked) und Rufzeichen auf der Rufzeichen-
+    Sperrliste des Telnet-Ports (mit Security-System dessen call_state()
+    inkl. befristeter Sperren, sonst block_list in POPT_CFG) kommen nie
+    hinein (Grund blocked bzw. call_blocked).
+  • Ein Rufzeichen nur einmal gleichzeitig je Telnet-Port. Mit zwei
+    Telnet-Ports kann dasselbe Rufzeichen auf jedem Port einmal
+    angemeldet sein (bewusst).
 
 
 3. Passwörter
@@ -85,7 +78,7 @@ KI-Agenten. Der Telnet-Zugang ist ein normaler PoPT-Port ohne Funkgerät.
   • Nur als Hash: pbkdf2_sha256$<iterationen>$<salt>$<hash> (100 000
     Iterationen, 16 Byte Salt je Passwort, Vergleich mit compare_digest).
   • Gesetzt vom Sysop (GUI User-DB, rights_manager.set_telnet_access).
-    Regeln: 6–128 Zeichen, keine Steuerzeichen, kein Leerzeichen am Rand.
+    Regeln (6–128 Zeichen …): doc/protokolle/telnet_login.md Abschnitt 6.
   • Felder der User-DB (privat, nie in CLI-Ausgaben oder CSV-Export):
     telnet_access, telnet_pw_hash, telnet_pw_set (Datum).
   • Unabhängig vom SYS-Passwort (Baycom) und vom PRP-Passwort. Ein
@@ -156,31 +149,12 @@ KI-Agenten. Der Telnet-Zugang ist ein normaler PoPT-Port ohne Funkgerät.
 6. Sicherheit
 ══════════════════════════════════════════════════════════════════════════
 
-  Mit PoPT-Security (core.security, API-Stand 1, DEV-Security):
-    register_service / unregister_service ('telnet', tcp)
-    accept()          nach socket.accept   → False: still schließen
-    check_data(expect='text')  erste Bytes → fremdes Protokoll: schließen
-    allow()           bei jedem Empfang    → gebannt: Sitzung sofort beenden
-    allow_tx()        vor jedem Senden
-    report login_fail / login_ok (call=, reason=, attempt=)
-    report call_blocked (call=, action='reject') bei Login eines gesperrten Rufzeichens
-    call_state(port_id, call)  Rufzeichen-Sperrliste beim Login
-    count(rx, tx)     höchstens 1× je Sekunde und Sitzung
-  Sperren, Regeln und Archiv macht dann das Security-System.
-
-  Ohne Security-System (oder auf Branches ohne core.security): eigener
-  Schutz FailLock – fail_lock_count Fehllogins einer IP im Zeitfenster
-  sperren die IP für fail_lock_time (nur im Speicher, höchstens 1000 IPs),
-  einfache Protokollerkennung (TLS; HTTP und SSH nur als vollständige,
-  case-sensitive Protokollzeile – "connect DB0XYZ" ist kein Treffer).
-
-  "Already connected" und fehlende NODE-Station zählen nicht als Fehllogin.
-  Kein TLS: Für Zugang aus dem Internet einen SSH-Tunnel/VPN empfehlen.
-
-  Bekannte Grenzen (Review T7, bewusst offen): Unangemeldete Verbindungen
-  belegen bis zum login_timeout einen Platz (max_sessions, max_per_ip);
-  ein Login-Timeout zählt als Fehlversuch der IP. Hinter NAT teilen sich
-  viele Nutzer eine IP; IPv6 wird je Adresse gezählt, nicht je /64.
+  Security-API (accept, check_data, allow, allow_tx, report, call_state,
+  count), eigener Schutz FailLock, gleiche Antworten für alle Fehlerfälle,
+  maskierte IPs in Logs und bekannte Grenzen (NAT, IPv6, unangemeldete
+  Verbindungen): doc/protokolle/telnet_login.md Abschnitt 6.
+  Code: ax25/ax25_ports/telnet/security_hook.py (TelnetSecurity, FailLock).
+  Tests mit der echten Security-Engine: tests/test_telnet_security_matrix.py.
 
 
 7. Zugriffsprotokoll und CLI

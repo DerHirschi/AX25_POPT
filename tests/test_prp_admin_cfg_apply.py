@@ -91,12 +91,14 @@ class PRPAdminCfgApplyTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self.mcast.calls, [('reinit_mcast_cfgs', ())])
         self.assertEqual(self.cfg.get_MCast_CFG()['mcast_default_ch'], 3)
 
-    def test_gpio_hook_and_routing_local_only(self):
+    def test_gpio_and_routing_local_only(self):
         ret = self._set('routing', self.cfg.get_routing_cfg())         # L17: local only
         self.assertEqual(ret['status'], 'error')
         self.assertEqual(self.routing.calls, [])
-        self.assertEqual(self._set('gpio_cfg', self.cfg.get_gpio_cfg())['apply'], 'live')
-        self.assertEqual(self.gpio.calls, [('reinit_gpio', ())])
+        ret = self._set('gpio_cfg', self.cfg.get_gpio_cfg())           # SECURITY-58 L3: local only
+        self.assertEqual(ret['status'], 'error')
+        self.assertIn('not writable remotely', ret['reason'])
+        self.assertEqual(self.gpio.calls, [])
 
     def test_bbs_hook_and_note(self):
         ret = self._set('bbs_main', self.cfg.get_BBS_cfg())
@@ -115,8 +117,8 @@ class PRPAdminCfgApplyTest(TmpDataDirMixin, unittest.TestCase):
         self.assertIn('not running', ret['note'])
 
     def test_failing_hook_answers_restart(self):
-        self.gpio.reinit_gpio = _Rec(x=OSError('pin busy')).x
-        ret = self._set('gpio_cfg', self.cfg.get_gpio_cfg())
+        self.bbs.set_pms_cfg = _Rec(x=OSError('bbs busy')).x
+        ret = self._set('bbs_main', self.cfg.get_BBS_cfg())
         self.assertEqual((ret['status'], ret['apply']), ('ok', 'restart'))
         self.assertIn('failed', ret['note'])
 
