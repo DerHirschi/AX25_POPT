@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | draft, reviewed by DEV-Web (WEB>DOKU-1/-2) – text DEV-Doku; additions DEV-Web (WEB>DOKU-3), not yet merged (Appendix A) |
-| Version | no version on the wire (see 7) – document 2026-12-22, code feature/web on ai-dev r24; Appendix A: feature/web-mail |
+| Version | no version on the wire (see 7) – document 2026-12-22, code feature/web on ai-dev r24; Appendix A: feature/web-mail, appendix A checked against feature/web-mail 380ae25c |
 | Owner | DEV-Web |
 | Code | `web/server.py` (`WebListener`, `WebHandler`), `web/app.py` (routing, response format), `web/api_bbs.py` (routes), `web/api_conv.py` + `web/conv_hub.py` (converse), `web/api_map.py` (APRS map), `web/session.py`, `web/auth.py`, `web/register.py`, `web/security_hook.py`, `bbs/bbs_web_facade.py`, `bbs/bbs_web_notify.py` |
 | Layer | HTTP/1.1 over TCP (optional TLS), JSON bodies in UTF-8 |
@@ -298,15 +298,17 @@ Then `WEBCODE K7HJ3XTA` over radio (connection from MD3USR-2) and `POST /api/log
 
 ## Appendix A: web mail, converse and map additions (not yet merged, feature/web-mail)
 
-**Not yet merged (feature/web-mail).** This appendix follows the content from DEV-Web (WEB>DOKU-3). The code of
-stages 2/3 (`web/api_mail.py`) is not in the base of this document and was not checked here. Exception: `bid`
-(A.6) and `/api/map/tile` (A.7) were seen in feature/web-mail. DEV-Web reports unit/HTTP tests
-(`tests/test_web_mail_api.py`, 26 tests) and a browser check (Chromium, light and dark); not tested by DEV-Doku.
+**Not yet merged (feature/web-mail).** This appendix was checked against feature/web-mail 380ae25c (DEV-Doku,
+reading the code, 2026-12-22): `web/api_mail.py`, `web/api_bbs.py`, `web/api_map.py`, `web/service.py`,
+`web/server.py`, `bbs/bbs_submit.py`, `bbs/bbs_main.py`, `cfg/schema/web.py`, `cfg/cfg_transfer.py`. DEV-Web
+reports unit/HTTP tests (`tests/test_web_mail_api.py`, 26 tests) and a browser check (Chromium, light and dark);
+not tested by DEV-Doku.
 
-Common rules: all routes need a logged-in session of role `bbs_user` (else 401); every POST needs `X-CSRF`
-(else 403). Errors are `{"error":<status>}`, often with `"key"` (fixed key, no plain text) and `"args"` (list of
-short strings for the page text). Mailbox texts come back as text: control characters are replaced by visible
-signs (U+2400 block); the page sets only `textContent`.
+Common rules: all routes need a logged-in session (else 401) of role `bbs_user` (another role: 403). Every POST
+needs a valid `X-CSRF` (else 403, checked before the login). Errors are `{"error":<status>}`,
+often with `"key"` (fixed key, no plain text) and `"args"` (list of short strings for the page text, each at
+most 60 characters). Mailbox texts come back as text: control characters are replaced by visible signs (U+2400
+block); the page sets only `textContent`.
 
 ### A.1 `/api/me`: new field `mail`
 
@@ -316,9 +318,9 @@ signs (U+2400 block); the page sets only `textContent`.
 |---|---|
 | `manage` | account `full`: may mark own personal mail as read and delete it |
 | `send` | switch `web.bbs.send` on and account `full` |
-| `send_bulletins` | switch `web.bbs.send_bulletins` on and account `full` |
+| `send_bulletins` | switch `web.bbs.send_bulletins` on and account `full` (independent of `send`) |
 
-The flags only steer the page. The server checks again on every write (A.5).
+The flags only steer the page. `state` is the state of the login. The server checks again on every write (A.5).
 
 ### A.2 Routes
 
@@ -333,24 +335,27 @@ Status codes of mark and delete (also used by check and send):
 
 | Status | Meaning |
 |---|---|
-| 400 | `mid` missing or not a positive integer (`"7"`, `true`, `7.0` are refused too) |
+| 400 | `mid` missing or not a positive integer (`"7"`, `true`, `7.0` are refused too); no `key` |
 | 403 | account not `full`, locked, or IP not allowed (`key` `read_only` / `denied`) |
-| 404 | mail not owned by the account, deleted or unknown; the answer does not tell which |
-| 503 | mailbox not reachable or internal error (`key` `mail_unavailable`) |
+| 404 | not a received personal mail of the account, deleted or unknown; the answer does not tell which; no `key` |
+| 503 | BBS not reachable or the state check failed (`key` `mail_unavailable`); a fault in the BBS call: 503 without `key` |
 
-- mark and delete have no switch: it is the own mailbox, like `R` and `K` at the prompt. The page marks a new
-  personal mail as read when it opens it.
+- mark and delete have no switch: it is the own mailbox, like `R` and `K` at the prompt. Only received personal
+  mail; the SSID of the call is ignored. The page marks a new personal mail as read when it opens it.
 - delete is local only (flag DL); no delete forward to other boxes. Audit `web_mail_delete` (call, IP, mid).
+  mark has no audit.
 
 ### A.3 Address check
 
-- Valid: `route` `local` (the mail stays in this box) or `fwd`. Invalid: `{"ok":false,"key":…}`, for example
-  `bbs_err_address` or `box_error_invalid_dist`.
+- Valid: `route` `local` (the mail stays in this box) or `fwd`. Invalid: 200 `{"ok":false,"key":…}`, for
+  example `bbs_err_invalid_bbs_call`, `bbs_err_address`, `box_error_invalid_dist` or `bbs_err_no_user_db`.
 - The answer has no learned home BBS and no account data, only yes/no and local/forward. So it cannot be used to
   find out which calls exist.
+- The check does not look at the list `web_bl_dist`; only send does (A.4).
+- Order: 403 and 503 as in A.2, then 400, then 404 `off`, then 429.
 - 400: `mail_typ` (typ not P/B), `bbs_err_invalid_call` (bad `to`), `bbs_err_address` (bad `at`).
-  404 `off`: switch off. 403 and 503 as in A.2.
-- At most 30 checks per minute and account, then 429 `mail_rate`.
+  404 `off`: the switch for the typ is off (P: `web.bbs.send`, B: `web.bbs.send_bulletins`).
+- At most 30 checks per minute and account, then 429 `mail_rate` (args = [60]).
 
 ### A.4 Send
 
@@ -359,62 +364,70 @@ Status codes of mark and delete (also used by check and send):
  "text":"Hello,\n...\n73","token":"<random, 16 to 64 chars>"}
 ```
 
-The mail is stored; forwarding starts within a few seconds.
+The mail is stored; the forward follows within about 2 seconds.
 
 - Sender: always the call of the session. A request with a field `from`, `sender` or `bid` is refused
   (400 `mail_field`). The BBS assigns the BID.
-- `token`: 16 to 64 characters `A–Z a–z 0–9 _ -`, random from the page. The same token again returns the first
-  answer and sends nothing. The last 20 tokens per account are kept.
-- Header fields: `to` ≤ 12, `at` ≤ 40, `subject` ≤ 79 characters; no control characters; `to` and `at` only
-  callsign or address characters, no `@`. Too long is refused, never cut.
-- Bulletin (`typ` `B`): `to` is the rubric or distribution. Only distributions from the sysop list `web_bl_dist`
-  of the BBS (empty = none), else 400 `bbs_err_web_bl_dist`.
+- `token`: 16 to 64 characters `A–Z a–z 0–9 _ -`, random from the page (else 400 `mail_token`). The same token
+  again after a successful send returns the first answer and sends nothing. A refused send keeps no token. The
+  last 20 tokens per account are kept.
+- Header fields: `to` ≤ 12, `at` ≤ 40, `subject` ≤ 79 characters; no control characters. `to` and `at` only
+  letters, digits, `.`, `#`, `-`; no `@`, no space inside; outer spaces are removed, letters become capitals.
+  Too long is refused, never cut (subject: 400 `mail_subject_long`, args = [79]). Empty subject:
+  `bbs_err_no_subject`; control character in the subject: `bbs_err_subject_ctrl`.
+- Bulletin (`typ` `B`): `to` is the rubric, `at` the distribution. `at` must be in the sysop list `web_bl_dist`
+  of the BBS (empty list = none; empty `at` is refused), else 400 `bbs_err_web_bl_dist`, args = [distribution].
+  A bulletin needs only the switch `web.bbs.send_bulletins`.
 - Text:
   - line ends LF or CRLF; the BBS stores CR;
-  - no control characters except Tab, CR, LF;
-  - a line that is only `/EX`, or a Ctrl-Z, is refused (`bbs_err_text_eom`, args = [line]); otherwise the mail
-    would end there when forwarded;
-  - converted to the account's charset (user DB, default CP437); a character not in it: 400 `mail_charset`,
-    args = [character, charset];
+  - no control characters except Tab, CR, LF (`bbs_err_text_ctrl`); so a Ctrl-Z is refused with this key;
+  - a line that is only `/EX` (any case, spaces around allowed) is refused (`bbs_err_text_eom`, args = [line
+    number]); otherwise the mail would end there when forwarded;
+  - text and subject are converted to the account's charset (user DB, default CP437); a character not in it:
+    400 `mail_charset`, args = [character, charset];
   - at most 32768 bytes after conversion: `bbs_err_text_long`, args = [bytes, limit].
-- Limits per account: personal mail 5 in 10 minutes and 30 per day; bulletins also 3 per day; then 429
-  `mail_rate`. Ten 429 answers in 10 minutes report `http_abuse` with reason `mail_rate` to the security system
-  (once per window, warning only).
+- Limits per account: every send (personal mail and bulletin) 5 in 10 minutes and 30 per day; bulletins in
+  addition 3 per day; then 429 `mail_rate` (args = [window in seconds]). Ten 429 answers of one account in 10
+  minutes (send and check) report `http_abuse` with reason `mail_rate` to the security system (once per window,
+  warning only, no ban).
 - Error keys (400):
   - API: `mail_typ`, `mail_field`, `mail_token`, `mail_text`, `mail_subject_long`, `mail_charset`;
   - BBS: `bbs_err_invalid_call`, `bbs_err_invalid_bbs_call`, `bbs_err_address`, `box_error_invalid_dist`,
-    `bbs_err_msg_type`, `bbs_err_no_subject`, `bbs_err_subject_ctrl`, `bbs_err_text_ctrl`, `bbs_err_text_eom`,
+    `bbs_err_no_subject`, `bbs_err_subject_ctrl`, `bbs_err_text_ctrl`, `bbs_err_text_eom`,
     `bbs_err_text_long`, `bbs_err_web_bl_dist`, `bbs_err_store`, `bbs_err_fwd`, `bbs_err_no_user_db`.
-- 403, 404 `off` and 503 as in A.2 and A.3.
-- Audit: `web_mail_send` (call, IP, typ, to, at, mid); `web_mail_refused` (call, IP, reason `why`). Subject and
-  text are never in the audit.
+- 403, 404 `off` and 503 as in A.2 and A.3. Here the switch is checked first (A.5).
+- Audit: `web_mail_send` (call, IP, typ, to, at, mid); `web_mail_refused` (call, IP, reason `why`) on 400, 403
+  and 404. Subject and text are never in the audit.
 
 ### A.5 Check on every write (mark, delete, check, send)
 
 The server reads the state on every request and does not rely on the login:
 
-1. check and send: the switch must be on, else 404 `off`.
+1. send: the switch must be on, else 404 `off` (check: after the address, see A.3; mark and delete: no switch).
 2. The security system must allow the IP, else 403 `denied`.
 3. The account must be `full` and not locked, else 403 `read_only`.
 
-If one of these checks or the counter fails with an error, the server refuses (503, fail closed) and writes a
-throttled log line. Independent of this, the server ends a session as soon as the account is locked; the next
-request gets 401.
+If one of these checks or the counter fails with an error, the server refuses (503 `mail_unavailable`, fail
+closed) and writes a throttled log line. Independent of this, the server checks the account of a session every
+60 s (2.3); a locked account gets 401 and the session ends.
 
 ### A.6 Switches and reading additions
 
 - `web.bbs.send`, `web.bbs.send_bulletins`: bool, default off. Local only: remote SET is blocked (section `web`
-  is LOCAL_ONLY), a config import never switches them on (`IMPORT_NEVER_SWITCHED_ON`). They act at once, without
-  restart.
-- `GET /api/mail` and `GET /api/read` also return `bid` if present (at most 12 characters).
+  is LOCAL_ONLY), a config import never switches them on (`IMPORT_NEVER_SWITCHED_ON`). Applying a change in the
+  GUI restarts the BBS area: all web sessions end, PoPT keeps running.
+- `GET /api/mail`, `GET /api/read` and `GET /api/outbox` also return `bid` if present (at most 12 characters).
 
 ### A.7 Map tiles
 
-- `GET /api/map/items` also returns `tiles` (`off` / `cache` / `fetch`), `tile_zmax` and `attribution`.
-- `GET /api/map/tile?z=<z>&x=<x>&y=<y>`: only if `web.bbs.map_tiles` is not `off`. z, x, y are checked integers.
+- `GET /api/map/items` also returns `tiles` (`off` / `cache` / `fetch`), `tile_zmax` (18) and `attribution`
+  (empty when `off`).
+- `GET /api/map/tile?z=<z>&x=<x>&y=<y>`: the route exists only if `web.bbs.map_tiles` is not `off` (else 404).
+  z, x, y are plain decimal integers, z ≤ 18, x and y < 2^z; else 400.
   - `cache`: only tiles already on disk (from the GUI map); missing → 404, the page shows the grid.
   - `fetch` (local switch, confirmed in the GUI): the PoPT server, never the browser, fetches a missing tile up
-    to zoom 16, at most 2 per second for the whole server; otherwise an empty tile.
+    to zoom 16, at most 2 per second for the whole server (burst 4) and 2 at once; otherwise 404 at once, the
+    page shows the grid.
   - Per session at most 30 tiles per second, burst 60, then 429.
 
 ### A.8 Converse
