@@ -6,6 +6,8 @@
   height; Tk only gets a new text when the line changed; the end button calls stop_from_gui()
 The view (automation/dx_mode_view.py) is faked here: these tests run without the branch of DEV-Plan-Automation.
 """
+import inspect
+import re
 import sys
 import tkinter as tk
 import types
@@ -72,11 +74,9 @@ class TestWindowManager(unittest.TestCase):
         fake = types.ModuleType('gui.automation.guiDxMode')
         fake.DxModeWin = DxModeWin
         tm = tmm.ToplevelManager.__new__(tmm.ToplevelManager)
-        for name in ('new_conn_win', 'wx_window', 'locator_calc_window', 'aprs_mon_win', 'aprs_pn_msg_win',
-                     'BBS_fwd_q_list', 'MSG_Center_win', 'newPMS_MSG_win', 'userDB_tree_win', 'FileSend_win',
-                     'port_stat_win', 'fwd_Path_plot_win', 'dualPortMon_win', 'prp_admin_win', 'right_level_win',
-                     'schema_win', 'port_group_win', 'dama_diag_win', 'mon_filter_win', 'qso_export_win',
-                     'mesh_chat_win', 'tnc_term_win', 'dx_mode_win'):
+        # every window slot __init__ sets to None (other packages add slots, e.g. route_audit_win in r38)
+        src = inspect.getsource(tmm.ToplevelManager.__init__)
+        for name in re.findall(r'self\.(\w+)\s*=\s*None', src):
             setattr(tm, name, None)
         root = NS(toplevel_manager=tm)
         tm._gui_root = root
