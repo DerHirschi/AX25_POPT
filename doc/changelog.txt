@@ -19,6 +19,15 @@ Neu:
 - Node-CLI: neue TNN-Befehle TIME (Datum und Uhrzeit des Knotens, Ortszeit und UTC) und TALK <Rufzeichen>
   <Text> (eine Zeile an einen anderen Nutzer des Knotens, wie CH, aber nach Rufzeichen). Beide stehen in den
   Rechtestufen basic und extended.
+- Sicherheitssystem: neue Ereignisart „PRP-UI: falsche Signatur“ (prp_ui_bad_tag) für PRP über UI. Sie wird gezählt
+  (Gruppe Login), löst aber keine Regel und keine Sperre aus.
+- Sicherheitssystem: Login-Bremse je IP-Adresse (`login_wait_ip`). Wer von einer Adresse viele Rufzeichen oder
+  viele Verbindungen durchprobiert, wartet ab dem 10. Fehlversuch 10 s, danach doppelt so lange, höchstens 5 min.
+  Adressen der Schutzliste (Loopback, LAN) warten nie. Telnet nutzt sie zusammen mit der Bremse je Rufzeichen.
+- Sicherheitsfenster: Der erste Reiter heißt jetzt „Lage“. Neben Zustand, 24-Stunden-Streifen und Zahlen zeigt er
+  die Liste „Zu tun“ aus den offenen Meldungen (Alarm vor Warnung, höchstens 10, mit „Zur Ursache“, „Gesehen“ und
+  „Beheben …“ mit Rückfrage) und die letzten fünf Änderungen aus dem Audit. Ein Klick auf eine Zahl öffnet den
+  passenden Reiter. Ist der Zustand nicht lesbar, sagt der Reiter das, statt „läuft“ zu zeigen.
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
