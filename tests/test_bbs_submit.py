@@ -100,7 +100,8 @@ class TestText(unittest.TestCase):
         self.assertEqual(sub.check_text('S', 'ä')[1], 'ä'.encode())
 
     def test_texts(self):
-        for key in ('bbs_err_web_bl_dist', 'bbs_lbl_web_bl_dist', 'bbs_tip_web_bl_dist', 'bbs_err_address', 'bbs_err_subject_ctrl', 'bbs_err_text_ctrl',
+        for key in ('bbs_err_web_bl_dist', 'bbs_lbl_web_bl_dist', 'bbs_tip_web_bl_dist',
+                    'bbs_err_address', 'bbs_err_subject_ctrl', 'bbs_err_text_ctrl',
                     'bbs_err_invalid_call', 'bbs_err_invalid_bbs_call', 'bbs_err_msg_type', 'bbs_err_no_user_db',
                     'bbs_err_no_subject', 'bbs_err_text_long', 'bbs_err_text_eom', 'bbs_err_store', 'bbs_err_fwd'):
             self.assertIn(key, _DE_EN)

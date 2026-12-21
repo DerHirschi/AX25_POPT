@@ -104,7 +104,8 @@ class TestGeneralModel(unittest.TestCase):
         self.assertEqual((new['web_bl_dist'], errors), (['DEU', 'EU', 'W'], []))
         form['web_bl_dist'] = 'EU #X'
         self.assertEqual(general_model.collect(cfg, form)[1], [('web_bl_dist', 'bbs_err_list_entry', '#X')])
-        self.assertIn(('web_bl_dist', 'bbs_err_list_entry', '#X'), chk.check_general(dict(cfg, web_bl_dist=['EU', '#X']))[0])
+        errors = chk.check_general(dict(cfg, web_bl_dist=['EU', '#X']))[0]
+        self.assertIn(('web_bl_dist', 'bbs_err_list_entry', '#X'), errors)
 
     def test_invalid_user_keeps_the_other_fields(self):
         """ F7 of the old tab: NOCALL lost all other fields silently; now an error and the rest is taken """
