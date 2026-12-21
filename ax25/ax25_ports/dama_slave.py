@@ -220,7 +220,7 @@ class DamaSlave:
                 heard.append(dict(call=cand.call, last_s=round(now - cand.last, 1), polls=cand.polls,
                                   proof=bool(cand.proof), active=cand.call == self._master,
                                   reason=reason))
-            return dict(mode=self.cfg['dama_slave_mode'], master=self._master,
+            return dict(now=now, mode=self.cfg['dama_slave_mode'], master=self._master,
                         active_s=round(now - self._since, 1) if self._master else 0.0,
                         active_until_s=round(self.cfg['dama_lost_s'] - (now - self._cand[self._master].last), 1)
                         if self._master else 0.0,

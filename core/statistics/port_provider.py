@@ -18,11 +18,9 @@ from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, 
 
 # a range ending this close to now counts as 'now' (stations heard: MH keeps only the last time)
 NOW_SLACK_S = 120.0
-# port types that go on the air (radio); every other or unknown type counts as an IP/virtual port (safe side:
-# the monthly report shows no IP ports, KOORDINATION B-0322). Names as in ax25/ax25_ports AX25DeviceTAB.
-# TNC-EMU-TCP-SRV/-CL are IP (DEV-AX25, Re STATISTIK>AX25-5)
-RADIO_PORT_TYPES = frozenset(('KISSSER', 'KISSTCP', '6PACK', 'AX25KERNEL', 'AGWPE-TCP', 'MESHTASTIC', 'MESHCORE'))
-KIND_RADIO, KIND_IP = 'radio', 'ip'
+# radio / IP port: cfg/port_kind.py (PRIO 43, DEV-Config) - the port switch parm_port_kind wins, 'auto' derives it
+# from the type. RADIO_PORT_TYPES stays importable here (moved unchanged, KOORDINATION B-0322, Re STATISTIK>AX25-5)
+from cfg.port_kind import KIND_IP, KIND_RADIO, RADIO_PORT_TYPES, port_kind as _cfg_port_kind  # noqa: F401
 FRAME_TYPES = ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', 'FRMR')
 # PortStatistic row layout (SELECT *), see sql_db/sql_str.py
 COL = {'time': 1, 'port_id': 2, 'N_pack': 3, 'DATA_W_HEADER': 26, 'DATA': 27}
@@ -268,9 +266,10 @@ class PortStatProvider(StatProvider):
         return None
 
     def port_kind(self, port_id) -> str:
-        """ 'radio' for a port type that goes on the air, else 'ip' (also for unknown types and ports) """
+        """ 'radio' or 'ip': the port switch parm_port_kind, 'auto' by the port type (cfg/port_kind.py, PRIO 43);
+        'ip' also for unknown types and ports """
         cfg = (self._get_port_cfgs() or {}).get(int(port_id), {}) or {}
-        return KIND_RADIO if str(cfg.get('parm_PortTyp', '')).upper() in RADIO_PORT_TYPES else KIND_IP
+        return _cfg_port_kind(cfg)
 
     def _port_kinds(self, start, end) -> Table:
         """ rows radio / ip: configured ports, frames, connects in/out, stations heard (None for a range that

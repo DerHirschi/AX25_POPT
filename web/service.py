@@ -21,8 +21,10 @@ Thread model: the listeners run their own threads (server.py). start/stop/apply 
 the core or the GUI; a lock keeps them apart.
 """
 import ipaddress
+import logging
 import threading
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 AREAS = ('bbs', 'sys')
@@ -110,6 +112,22 @@ class WebService:
             self.apis[area] = api
             if getattr(listener, 'cfg', {}).get('converse') is True:     # PRIO 42, default off
                 self._install_converse(listener, api)
+            if getattr(listener, 'cfg', {}).get('aprs_map') is True:     # PRIO 66, default off
+                self._install_map(listener, api)
+
+    def _install_map(self, listener, api):
+        """ APRS map on the BBS page; data from DEV-APRS (APRSmain.map_snapshot). """
+        from web.api_map import install_map_api
+        core = self.popt_core
+
+        def snapshot(bbox, max_age_s, limit):
+            get_ais = getattr(core, 'get_aprs_ais', None) if core is not None else None
+            ais = get_ais() if callable(get_ais) else None
+            fn = getattr(ais, 'map_snapshot', None)
+            return fn(bbox=bbox, max_age_s=max_age_s, limit=limit) if callable(fn) else None
+        install_map_api(listener, snapshot, listener.cfg.get('map_max_age_min', 120))
+        api.aprs_map = True
+        logger.info('Web bbs: APRS map on')
 
     def _install_converse(self, listener, api):
         """ Converse over the BBS page: web users join the converse of this PoPT as bridge users. """
@@ -236,11 +254,14 @@ class WebService:
 
 
 def _core_lang() -> int:
-    """ Language index of the station for /help in the converse (0 = DE). """
+    """ Language index of the station for /help in the converse (index as gui_lang: 0 = DE, 1 = EN, ...).
+    Unreadable -> 1, the same default as gui_lang in popt_config (get_guiCFG_language). """
     try:
         from cfg.popt_config import POPT_CFG
         return int(POPT_CFG.get_guiCFG_language())
-    except Exception:
+    except Exception as ex:     # noqa: BLE001 - only the /help language, the default of gui_lang is fine (AP-10)
+        log_throttled(logger, logging.WARNING, ('web_lang', ex.__class__.__name__),
+                      f'Web: station language not readable ({ex.__class__.__name__}) - converse help in the default language')
         return 1
 
 

@@ -4,6 +4,9 @@ KOORDINATION>GUI-92 round 1: tk_popup closes the menu itself, so the menu no lon
 on the window (its unbind removed every other binding of these events there), no longer disables the menu bar,
 and binds with add='+' (Button-3; on macOS Button-2 and Ctrl+click). Plain Cut/Copy/Paste menus for fields
 without a menu of their own come from gui/gui_classes/guiCL_text_menu.py.
+PRIO 67: being phased out. Plain Cut/Copy/Paste menus are not needed (the class menu above does it); menus with
+entries of their own use gui/gui_classes/guiCL_object_menu.ObjectMenu. Left: BBS, UserDB, station and beacon
+settings (stage 2, their owners).
 """
 import tkinter as tk
 

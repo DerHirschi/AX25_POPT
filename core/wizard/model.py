@@ -31,8 +31,9 @@ KIND_LIST = 'list'          # several of choices(state)
 KIND_PASSWORD = 'password'
 KIND_INFO = 'info'          # text only, no value
 KIND_MEMO = 'memo'          # text over several lines (e.g. a beacon text)
+KIND_FILE = 'file'          # path of a file to read; the display adds a 'choose file' button (dialog stays there)
 KINDS = (KIND_TEXT, KIND_CALL, KIND_LOCATOR, KIND_INT, KIND_CHOICE, KIND_BOOL, KIND_LIST,
-         KIND_PASSWORD, KIND_INFO, KIND_MEMO)
+         KIND_PASSWORD, KIND_INFO, KIND_MEMO, KIND_FILE)
 
 # Probe results
 PROBE_OK = 'ok'
@@ -223,10 +224,15 @@ class Wizard:
     plan:  fnc(state) -> [Change]          (preview, pure)
     apply: fnc(state, ctx) -> [ApplyResult] (the only place that writes)
     notes: fnc(state) -> [Note]            (preview hints, e.g. 'the TNC gets KISS init at start')
+    report: fnc(state) -> str               (optional long plain text behind a 'show report' button in the
+                                             preview, e.g. the line by line report of an import)
+    checklist: fnc(state, results) -> [(heading, [item text])]  (optional: what the user still has to do by
+                                             hand, shown on the done page to tick off and to save as text)
     """
 
     def __init__(self, wizard_id: str, title_key: str, steps, plan, apply, help_key: str = '',
-                 icon: str = '', needs_core: bool = False, console: bool = True, notes=None):
+                 icon: str = '', needs_core: bool = False, console: bool = True, notes=None, report=None,
+                 checklist=None):
         self.id = wizard_id
         self.title_key = title_key
         self.steps = list(steps)
@@ -237,6 +243,8 @@ class Wizard:
         self.needs_core = needs_core
         self.console = console
         self.notes = notes
+        self.report = report
+        self.checklist = checklist
         ids = [s.id for s in self.steps]
         if len(ids) != len(set(ids)):
             raise ValueError(f'wizard {wizard_id}: step ids not unique')
@@ -482,6 +490,28 @@ class WizardRun:
 
     def notes(self) -> list:
         return list(self.wizard.notes(self.state) or []) if self.wizard.notes is not None else []
+
+    def report(self) -> str:
+        """ Long text of the preview ('' = no report button). """
+        if self.wizard.report is None:
+            return ''
+        return str(self.wizard.report(self.state) or '')
+
+    def checklist(self) -> list:
+        """ Done page: [(heading, [item])] still to do by hand; only after finish(). """
+        if self.wizard.checklist is None or not self.finished:
+            return []
+        return [(str(head), [str(i) for i in items]) for head, items in
+                (self.wizard.checklist(self.state, self.results) or []) if items]
+
+    def checklist_text(self) -> str:
+        """ The checklist as plain text with boxes, for saving. """
+        lines = []
+        for head, items in self.checklist():
+            lines.append(head)
+            lines += [f'  [ ] {item}' for item in items]
+            lines.append('')
+        return '\n'.join(lines)
 
     def check_all(self) -> dict:
         """ All visible steps; first error per field. Returns {step id: errors}. """

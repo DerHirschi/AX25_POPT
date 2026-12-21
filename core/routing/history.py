@@ -41,6 +41,7 @@ from collections import deque
 from cfg.logger_config import logger
 
 FLUSH_SEC = 60
+QUEUE_MAX = 20000           # items for the writer; beyond this new items are dropped and counted
 FLAP_WINDOW = 600           # s: node lost and learned again within this time = one flap
 FLAP_TOP = 20               # nodes per hour with their own flap count (the rest as one sum)
 RECENT_RTT = 40            # last round trips per link in memory (statistics, span 1 h)
@@ -48,6 +49,71 @@ RECENT_HOURS = 24           # closed hours kept in memory (CLI ROUTING FLAP, no 
 RTT_CLASSES = (10, 20, 50, 100, 200, 500, 1000)    # 10 ms: upper bounds of rtt_h classes 0..6
 COUNT_ONLY = frozenset(('route+', 'route-', 'l4'))
 LINK_KINDS = frozenset(('link', 'rtt', 'type', 'clear'))   # text starts with the link call
+
+
+BEST_MIN_GAP = 600.0        # s: at most one 'best' event per destination in this time (route audit E2)
+
+
+class BestTracker:
+    """Worker: the best neighbour of every destination; a change is logged as change log entry 'best'
+    (route audit E2, events_*.jsonl) with the text '<dest> <old>><new>[ +n]': old/new neighbour call,
+    '-' = not reachable, +n = changes in between that were not logged (at most one event per
+    destination and BEST_MIN_GAP). The first sight of a destination logs nothing."""
+
+    RECENT_MAX = 64             # change times kept per destination (memory, for the route audit rules)
+
+    def __init__(self, clock=time.time):
+        self._clock = clock
+        self._best = {}             # dest -> [neighbour logged, time logged, changes not logged, current]
+        self.recent = {}            # dest -> deque(times of every change), worker writes
+
+    def update(self, db, best_of, log):
+        """Caller holds db.lock. best_of(dest) -> neighbour call or ''; log(kind, text)."""
+        now = self._clock()
+        seen = set()
+        for dest in list(db.nodes):
+            seen.add(dest)
+            peer = best_of(dest)
+            entry = self._best.get(dest)
+            if entry is None:
+                self._best[dest] = [peer, 0.0, 0, peer]
+                continue
+            if peer != entry[3]:
+                entry[3] = peer
+                entry[2] += 1               # changes since the last event
+                ring = self.recent.get(dest)
+                if ring is None:
+                    ring = self.recent[dest] = deque(maxlen=self.RECENT_MAX)
+                ring.append(now)
+            if entry[3] == entry[0] or now - entry[1] < BEST_MIN_GAP:
+                continue                    # no change against the event, or too soon: later
+            more = f' +{entry[2] - 1}' if entry[2] > 1 else ''
+            log('best', f"{dest} {entry[0] or '-'}>{entry[3] or '-'}{more}")
+            entry[:] = [entry[3], now, 0, entry[3]]
+        for dest in [d for d in self._best if d not in seen]:
+            del self._best[dest]
+            self.recent.pop(dest, None)
+
+    def counts(self, since: float) -> dict:
+        """Any thread, no lock: {dest: changes of the best neighbour since `since`} (memory, since start)."""
+        for _ in range(3):
+            try:
+                out = {dest: sum(1 for t in list(ring) if t >= since) for dest, ring in list(self.recent.items())}
+                return {dest: n for dest, n in out.items() if n}
+            except RuntimeError:            # changed by the worker meanwhile: try again
+                continue
+        return {}
+
+
+def parse_best(text: str) -> tuple:
+    """'best' event text -> (dest, old neighbour, new neighbour, changes not logged); '' = not reachable"""
+    try:
+        dest, rest = str(text).split(' ', 1)
+        pair, _, more = rest.partition(' +')
+        old, new = pair.split('>', 1)
+        return dest, ('' if old == '-' else old), ('' if new == '-' else new), int(more or 0)
+    except ValueError:
+        return '', '', '', 0
 
 
 def month_key(ts: float) -> str:
@@ -162,10 +228,11 @@ class RoutingHistory:
         self.path = path
         self.keep_days = int(keep_days)
         self.enabled = bool(enabled)
-        self._q = queue.Queue()
+        self._q = queue.Queue(maxsize=QUEUE_MAX)
         self._thread = None
         self.hour = HourStats(hour_start(time.time()))
         self.errors = 0
+        self.dropped = 0            # items not queued: writer too slow or dead (queue full)
         self.recent_rtt = {}                        # link -> deque((time, rtt)) worker writes
         self.recent = deque(maxlen=RECENT_HOURS)    # closed hour records (also with history off)
         self._lost = {}                             # node -> time of node- (flap detection)
@@ -246,7 +313,12 @@ class RoutingHistory:
         self.hour.nodes(nodes)
 
     def _put(self, name: str, obj: dict):
-        self._q.put((name, obj.get('t', time.time()), obj))
+        try:
+            self._q.put_nowait((name, obj.get('t', time.time()), obj))
+        except queue.Full:
+            self.dropped += 1
+            if self.dropped == 1 or self.dropped % 10000 == 0:
+                logger.warning(f'Routing history: writer queue full, {self.dropped} entries dropped')
 
     # ------------------------------------------------------------------ writer thread
     def start(self):
@@ -258,7 +330,10 @@ class RoutingHistory:
     def stop(self, timeout: float = 2.0):
         if self._thread is None:
             return
-        self._q.put(None)
+        try:
+            self._q.put(None, timeout=timeout)
+        except queue.Full:
+            logger.warning('Routing history: writer queue full at stop, last entries not written')
         self._thread.join(timeout=timeout)
         self._thread = None
 
@@ -266,23 +341,32 @@ class RoutingHistory:
         buffer = {}                 # file name -> [lines]
         first = None
         last_cleanup = 0.0
+        failed = set()              # errors already logged (each kind once)
         while True:
             try:
                 item = self._q.get(timeout=5)
             except queue.Empty:
                 item = False
-            if item:
-                name, ts, obj = item
-                fname = f'{name}_{month_key(ts)}.jsonl'
-                buffer.setdefault(fname, []).append(json.dumps(obj, separators=(',', ':'), ensure_ascii=False))
-                first = first or time.monotonic()
             stop = item is None
-            if buffer and (stop or time.monotonic() - first >= FLUSH_SEC or sum(map(len, buffer.values())) > 500):
-                self._flush(buffer)
+            try:
+                if item:
+                    name, ts, obj = item
+                    fname = f'{name}_{month_key(ts)}.jsonl'
+                    buffer.setdefault(fname, []).append(
+                        json.dumps(obj, separators=(',', ':'), ensure_ascii=False, default=str))
+                    first = first or time.monotonic()
+                if buffer and (stop or time.monotonic() - first >= FLUSH_SEC or sum(map(len, buffer.values())) > 500):
+                    self._flush(buffer)
+                    buffer, first = {}, None
+                if time.time() - last_cleanup > 86400:
+                    last_cleanup = time.time()
+                    self.cleanup()
+            except Exception as ex:     # the writer must not die: the queue would grow, the history stop
+                self.errors += 1
                 buffer, first = {}, None
-            if time.time() - last_cleanup > 86400:
-                last_cleanup = time.time()
-                self.cleanup()
+                if repr(ex) not in failed and len(failed) < 20:
+                    failed.add(repr(ex))
+                    logger.error(f'Routing history: writer error: {ex!r}', exc_info=True)
             if stop:
                 return
 

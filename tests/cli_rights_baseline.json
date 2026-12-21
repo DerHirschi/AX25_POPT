@@ -84,6 +84,8 @@
   "SP",
   "SR",
   "SYS",
+  "TALK",
+  "TIME",
   "U",
   "UDB",
   "UMLAUT",
@@ -275,7 +277,9 @@
   "CONVERS",
   "FS",
   "SHOUT",
-  "GUEST"
+  "GUEST",
+  "TIME",
+  "TALK"
  ],
  "ROUTING": [
   "NODES",
