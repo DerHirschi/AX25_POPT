@@ -798,6 +798,9 @@ Neu:
   seit 2025 auskommentierte Punkt „FWD Starten“ (Reverse-Forward im aktuellen Kanal) kommt nicht zurück: Den
   Reverse startet PoPT bei verbundenen Partnern selbst.
 Fixes:
+- Einrichtung & Assistenten › Prüfung: Ein Port mit der MCAST-Server-Station meldete „nennt Station …, die es
+  nicht (mehr) gibt“, obwohl die Station existiert. MCAST-Stationen zählen jetzt bei der Port-Prüfung als
+  vorhanden; als eigene Station (z. B. „Station an keinem Port“) zählen sie weiter nicht.
 - Gesamtsystem-Schema: Der Kasten „CLI / NODE“ zählte ausgehende Link-Verbindungen (Link Setup des Routings),
   Verbindungen vom Sysop-Terminal und andere ausgehende Verbindungen ohne Nutzer als „User“ und stand dann
   dauerhaft auf aktiv. Jetzt zählen nur echte Sitzungen am Node bzw. CLI (auch über NET/ROM ankommende);
