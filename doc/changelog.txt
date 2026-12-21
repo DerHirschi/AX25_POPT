@@ -313,7 +313,9 @@ Neu:
     was von Hand bleibt und was ohne Wirkung ist, dazu den ganzen Bericht. Gespeichert wird nach einer Sicherung:
     Links, Parameter, Converse-Einstellungen und die Converse-Station. Was senden würde (Routing ein, neue Links,
     Status-Bake, Autorouting), bleibt aus, außer der Haken ist gesetzt; Host-Links bleiben immer aus. Am Ende
-    eine Liste zum Abhaken, was von Hand zu tun bleibt, auch als Textdatei.
+    eine Liste zum Abhaken, was von Hand zu tun bleibt, auch als Textdatei. Auf Wunsch übernimmt er auch die
+    Texte: CTEXT.TXT als Begrüßung, INFO.TXT als Info-Text und CTEXT.<Port> als Zusatz auf dem zugeordneten
+    PoPT-Port (angehängt wie bei TNN). Vorhandene Texte nur mit Haken überschreiben.
   - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
   - Fenster „Einrichtung & Assistenten“ (Kacheln scrollen, wenn sie nicht passen; die Prüfung behält ihren
     Platz): Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
