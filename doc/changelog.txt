@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Statistikfenster: neuer Bereich „Ereignisse“ direkt unter der Übersicht. Er zeigt die Ereignisse und
+  Warnungen aller Bereiche in einer Zeitleiste, heute vor allem Routing (Link ausgefallen und wieder da,
+  Laufzeit-Timeout) und Security (Sperren, Alarme). Filter nach Schwere (ab Werk Alarm und Warnung, Info lässt
+  sich zuschalten), nach Bereichen und mit Suchtext. Oben Kacheln mit Alarmen, Warnungen, ausgefallenen
+  Links und offenen Security-Hinweisen, darunter Ereignisse je Stunde als Balken und die Liste, neueste
+  zuerst. Der Bereich zeigt nur; Hinweise quittieren und Sperren aufheben geht weiter im Security Center.
 - Stationstexte nach Zeitplan und je Port: C-, Bye-, Info-, Langinfo- und News-Text einer eigenen Station
   können Varianten haben (Dateien <Call>.<Variante>.ctx usw.). Welche gilt, bestimmt ein Zeitplan (z. B.
   nachts kurz), der Einstiegsport oder ein von Hand gesetzter Zustand. Ein Port kann ganz ohne C-Text sein.
