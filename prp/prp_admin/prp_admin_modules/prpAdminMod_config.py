@@ -498,12 +498,14 @@ class AdminConfigModule(PRPAdminModuleBase):
         return cfg_apply.live_section(self._core(), top_key, POPT_CFG)
 
     def _handle_set(self, key: str, value) -> bytes:
-        reason = local_only_reason(key, value, self._section(key.split('.')[0]))
-        if reason:
-            logger.warning(f"AdminConfig: SET {key} refused: {reason}")
-            return self._error(reason)
-        value = keep_local_only(key, value, self._section(key.split('.')[0]))
-        return self._handle_set_checked(key, value)
+        # mcast_cfg: under the server's state lock from reading to the reinit (KOORDINATION R27 race)
+        with cfg_apply.section_lock(self._core(), key.split('.')[0]):
+            reason = local_only_reason(key, value, self._section(key.split('.')[0]))
+            if reason:
+                logger.warning(f"AdminConfig: SET {key} refused: {reason}")
+                return self._error(reason)
+            value = keep_local_only(key, value, self._section(key.split('.')[0]))
+            return self._handle_set_checked(key, value)
 
     def _handle_set_checked(self, key: str, value) -> bytes:
         """ P2: copy of the section -> change -> own setter -> save -> apply hook; the answer says
