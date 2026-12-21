@@ -385,6 +385,28 @@ def test_config_editor_port_mask(setup):
         btns = [w for w in descendants(dlg) if isinstance(w, ttk.Button)
                 and w.cget('text') == dlg.port_tab._get('pset_kiss_btn')]
         assert btns and all('disabled' in str(b.cget('state')) for b in btns)
+        dlg.destroy()
+        # R37 (45a): a KISS serial port - the TNC probe is not built remotely; a changed probe value (form
+        # tampered with) is refused, not taken over
+        ser = dict(port, parm_PortNr=2, parm_PortName='P2', parm_PortTyp='KISSSER',
+                   parm_PortParm=('/dev/ttyS1', 9600), parm_tnc_probe=False)
+        cfg._take_value('port_cfgs', {'value': json.loads(json.dumps(_cfg_encode({0: port, 1: kiss, 2: ser})))})
+        cfg._show('port_cfgs.2')
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
+        assert 'tnc_probe' not in dlg.port_tab._vars and 'tnc_probe_kiss_exit' not in dlg.port_tab._vars
+        assert 'parm_tnc_probe' in dlg.port_tab.remote_denied_keys()
+        dlg.port_tab._form.setdefault('device', {})['tnc_probe'] = True
+        with mock.patch.object(port_mask.messagebox, 'showerror') as err:
+            assert dlg.apply() is False
+        assert err.called and 'parm_tnc_probe' in err.call_args[0][1]
+        assert not any('tnc_probe' in p for p in cfg._changes)
+        dlg.destroy()
+        cfg._show('port_cfgs.1')
+        cfg._open_mask()
+        s.root.update()
+        dlg = cfg._mask
         from gui.settings.guiKISS_Settings import GuiKissSettings
         kd = object.__new__(GuiKissSettings)
         kd._src = dlg.port_tab._src
