@@ -522,6 +522,9 @@ Neu:
   hat keinen Rahmen mehr.
 - Einstellungen › Allgemein: neues Feld „Verbindungen trennen, max. (s)“ (0–120 s, Standard 10). So lange
   wartet PoPT beim Beenden auf das saubere Trennen, danach trennt es hart; 0 = sofort hart. Gilt ohne Neustart.
+- Verbindungen: NET/ROM-L4- und lokale Link-Verbindungen haben ein eigenes Symbol (Funkmast), Converse-Sitzungen
+  und Converse-Host-Links eines mit Telefon; in der Connects-Liste und in allen Verbindungsverläufen (MH,
+  Seitenleiste, UserDB). Ältere Verlaufseinträge behalten ihr bisheriges Symbol.
 Fixes:
 - Routing: Nach einem Neustart oder einem neuen Link meldete PoPT einen neuen Nachbarn an INP-Nachbarn mit
   MaxTime erst nach bis zu etwa 30 Minuten. So lange hatte deren Netz keinen Rückweg, und Verbindungen von
@@ -555,6 +558,10 @@ Fixes:
   UI-Frames (ui_dupe_sec) und die Sendeport-Regel als ein Wert (tx_port_rule: ssid, mh, rx; leer = wie
   bisher aus den beiden Schaltern). Der Port zählt nicht wiederholte Frames (gesperrt, zu viele Digis,
   Dublette, kein Sendeport).
+- Graph-Fenster (MH-Karte, Netplan, Pacman-Reiter, BBS-Weiterleitungswege): Das Neuzeichnen brach ab, wenn
+  währenddessen ein Frame mit neuer Route kam. Die Diagramme hängen nicht mehr am globalen pyplot und werden
+  mit dem Fenster freigegeben; „Alle Fenster schließen“ erreicht jetzt auch die BBS-Weiterleitungswege. Der
+  Pacman-Reiter zeichnet beim Kanalwechsel nur noch, wenn er sichtbar ist.
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
   Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;
