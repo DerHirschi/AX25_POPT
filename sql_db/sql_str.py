@@ -445,6 +445,29 @@ CONN_HIST_TABLES = {
 SQLITE_CONN_HIST_TABLES = {
     "ConnHistory": SQLITE_CREATE_CONN_HIST_TAB,
 }
+# Guestbook of the node CLI (sql_db/db_guestbook.py, CLI>DB-1). ts as fixed text 'YYYY-MM-DD HH:MM:SS'.
+# MySQL: utf8mb4 for the text (any language), VARCHAR counts characters.
+SQL_CREATE_GUESTBOOK_TAB = ("CREATE TABLE IF NOT EXISTS cli_guestbook (\n"
+                    "	`id` int NOT NULL AUTO_INCREMENT,\n"
+                    "	`ts` varchar(19) NOT NULL,\n"
+                    "	`call` varchar(10) NOT NULL,\n"
+                    "	`text` varchar(140) NOT NULL,\n"
+                    "	PRIMARY KEY (id),\n"
+                    "	KEY idx_gb_ts (ts, id),\n"
+                    "	KEY idx_gb_call (`call`, ts)\n"
+                    ") DEFAULT CHARSET=utf8mb4;")
+SQLITE_CREATE_GUESTBOOK_TAB = ("CREATE TABLE IF NOT EXISTS cli_guestbook (\n"
+                    "	`id` INTEGER PRIMARY KEY AUTOINCREMENT,\n"
+                    "	`ts` varchar(19) NOT NULL,\n"
+                    "	`call` varchar(10) NOT NULL,\n"
+                    "	`text` varchar(140) NOT NULL\n"
+                    ");")
+GUESTBOOK_TABLES = {
+    "cli_guestbook": SQL_CREATE_GUESTBOOK_TAB,
+}
+SQLITE_GUESTBOOK_TABLES = {
+    "cli_guestbook": SQLITE_CREATE_GUESTBOOK_TAB,
+}
 # Indexes per table group: (table, index name, DDL for SQLite, DDL for MySQL or None = part of CREATE TABLE).
 # check_tables_exists creates an index only if it is missing, with a log line before and after (may take a
 # while on a big existing table).
@@ -454,6 +477,10 @@ _APRSWX_CALL_TIME_IDX = "CREATE INDEX idx_aprswx_call_time ON APRSwx(from_call, 
 _APRSWX_TIME_CALL_IDX = "CREATE INDEX idx_aprswx_time_call ON APRSwx(rx_time, from_call);"
 
 GROUP_INDEXES = {
+    'guestbook': (
+        ('cli_guestbook', 'idx_gb_ts', "CREATE INDEX IF NOT EXISTS idx_gb_ts ON cli_guestbook(ts, id);", None),
+        ('cli_guestbook', 'idx_gb_call', "CREATE INDEX IF NOT EXISTS idx_gb_call ON cli_guestbook(`call`, ts);", None),
+    ),
     'aprs': (
         # WX series of one station; stations heard since a time (APRS>DB-1, forced in db_aprs_wx).
         # Same DDL on both backends.
