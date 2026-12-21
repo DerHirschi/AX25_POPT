@@ -116,6 +116,7 @@ class NotifyHub:
         self._problems      = {}    # name: last problem text (logged once)
         self._ports         = PortWatch()
         self._next_probe    = 0.0
+        self._jobs          = []    # periodic jobs, ticked from the worker (status report, PRIO 54)
         self._cfg           = normalize_notify_cfg(None)
         self.dropped        = 0
         self.sent           = 0
@@ -223,6 +224,13 @@ class NotifyHub:
         self._wake.set()
         self._thread.join(timeout + 2.0)
         self._thread = None
+        for job in list(self._jobs):
+            close = getattr(job, 'close', None)
+            if callable(close):
+                try:
+                    close()
+                except Exception as ex:     # a broken job must not block the stop
+                    logger.debug(f"Notify: close job {job!r}: {ex!r}")
         deadline = self._clock() + max(0.0, timeout)
         self.process(final=True)
         while self._pending() and self._clock() < deadline:
@@ -259,6 +267,8 @@ class NotifyHub:
         if self._port_probe is not None and now >= self._next_probe and not final:
             self._next_probe = now + PORT_PROBE_S
             self._probe_ports(now)
+        if not final:
+            self._tick_jobs()
         with self._lock:
             events = list(self._inbox)
             self._inbox.clear()
@@ -278,6 +288,17 @@ class NotifyHub:
                 self._flush_group(grp, window, gkey[0])
                 del self._groups[gkey]
         self._deliver(now, final)
+
+    def add_job(self, job):
+        """ job.tick() is called on every worker step; it must be cheap and decide itself when to work """
+        self._jobs.append(job)
+
+    def _tick_jobs(self):
+        for job in list(self._jobs):
+            try:
+                job.tick()
+            except Exception as ex:     # a broken job must not stop the notifications
+                log_throttled(logger, logging.ERROR, ('notify', 'job'), f"Notify: job {job!r}: {ex!r}")
 
     def _flush_group(self, grp, window, category=None):
         if grp.extra and category is not None:

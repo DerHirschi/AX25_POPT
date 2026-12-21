@@ -1,0 +1,3 @@
+# BPQ mailbox (DEV-Netzscan, BEISPIELZEILEN_JE_TYP.md), generalised: SID and prompt.
+[BPQ-6.0.26-B2FWIHJM$]
+de MD1BBB>

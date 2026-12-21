@@ -317,7 +317,7 @@ class DamaMaster:
         if not self._poll_airtime_s:
             return 0.0
         load = 0.0
-        for user in self.users.values():
+        for user in list(self.users.values()):
             interval = max(self._interval(user, now), self.cfg['dama_tout_s'], 0.1)
             load += 2 * self._poll_airtime_s / interval
         return round(min(load, 1.0), 3)
@@ -325,11 +325,12 @@ class DamaMaster:
     def snapshot(self, now=None) -> dict:
         now = self._clock() if now is None else now
         times = list(self.cycle_times)
-        return dict(current=self.current, cycle_no=self.cycle_no, paused=self.paused,
+        users = list(self.users.values())     # one C-level copy: the port thread may add/remove users meanwhile
+        return dict(now=now, current=self.current, cycle_no=self.cycle_no, paused=self.paused,
                     cycle_time_s=dict(last=round(times[-1], 1) if times else 0.0,
                                       avg=round(sum(times) / len(times), 1) if times else 0.0,
                                       max=round(max(times), 1) if times else 0.0),
-                    users=[u.as_dict(now) for u in self.users.values()], poll_load=self.poll_load(now),
+                    users=[u.as_dict(now) for u in users], poll_load=self.poll_load(now),
                     channel_busy_est_until_s=round(max(0.0, self._busy_until - now), 1),
                     tx_feedback=self.tx_feedback,
                     tx_end_err_s=dict(last=round(self.tx_end_err[-1], 2) if self.tx_end_err else 0.0,

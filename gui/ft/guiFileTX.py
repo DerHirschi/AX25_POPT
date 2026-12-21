@@ -13,7 +13,7 @@ from tkinter import filedialog as fd
 from tkinter import ttk
 
 from ax25.ax25_ft import ft_zip
-from ax25.ax25_ft.ax25FileTransfer import FileTransport
+from ax25.ax25_ft.ax25FileTransfer import FileTransport, YAPP_MODES
 from cfg.constant import FT_MODES
 from gui.ft import ft_view
 from gui.ft.ft_rowtip import RowTip
@@ -47,6 +47,17 @@ def queue_files(conn, ft_objs) -> int:
             conn.ft_queue.append(ft)
             added += 1
     return added
+
+
+def mark_yapp_batch(ft_objs) -> bool:
+    """ several YAPP files of one send: one YAPP transfer (SI once, HD per file, ET after the last; F3.4) """
+    objs = [ft for ft in ft_objs if ft is not None and getattr(ft, 'param_protocol', '') in YAPP_MODES]
+    if len(objs) < 2 or len(objs) != len(ft_objs):
+        return False
+    token = object()
+    for ft in objs:
+        ft.yapp_batch = token
+    return True
 
 
 class FileSend(PoPTToplevel):
@@ -210,6 +221,7 @@ class FileSend(PoPTToplevel):
             groups = [self._new_zip_obj(paths)]
         else:
             groups = [self._new_file_obj(path) for path in paths]
+            mark_yapp_batch(groups)
         for ft in groups:
             if not ft.e:
                 ft.ft_init()

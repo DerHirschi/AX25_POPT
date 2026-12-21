@@ -139,7 +139,9 @@ class BidCases:
                          ('O', 1, 'S'))
         self.assertEqual(self.db.bbs_bid_get('000002MD3BBS')[1], 'O')                   # in both: own
         self.assertEqual(self.db.bbs_bid_get('77AB_MD9XYZ')[1], 'F')
-        self.assertEqual(self.db.bbs_bid_backfill(), (0, 0))                            # idempotent
+        with mock.patch.object(db_bbs_bid.logger, 'warning') as warn:                    # (3.8: no assertNoLogs)
+            self.assertEqual(self.db.bbs_bid_backfill(), (0, 0))                        # idempotent
+        warn.assert_not_called()                                                        # no warning at every start
         self.assertEqual(self.db.bbs_bid_allocate(fmt), fmt(1))                         # new format: no clash
 
     def test_values_are_bound(self):

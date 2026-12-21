@@ -52,9 +52,14 @@ class TestAliasModule(unittest.TestCase):
     def test_check_alias(self):
         commands = {'MH': 0, 'MONITOR': 3, 'NODES': 1, 'CONNECT': 1}
         self.assertEqual(cli_alias.check_alias('MH', commands), 'MH')
-        self.assertEqual(cli_alias.check_alias('NOD', commands), 'NODES')        # abbreviation hits
-        self.assertEqual(cli_alias.check_alias('MO', commands), '')              # too short for MONITOR
+        # N99: only a full command name wins; an abbreviation is replaced by the alias (with warning)
+        self.assertEqual(cli_alias.check_alias('mh', commands), 'MH')
+        self.assertEqual(cli_alias.check_alias('NOD', commands), '')
         self.assertEqual(cli_alias.check_alias('BBS', commands), '')
+        self.assertEqual(cli_alias.abbreviated_by('m', commands), ['MH', 'MONITOR'])
+        self.assertEqual(cli_alias.abbreviated_by('NOD', commands), ['NODES'])
+        self.assertEqual(cli_alias.abbreviated_by('MH', commands), [])
+        self.assertEqual(cli_alias.abbreviated_by('BBS', commands), [])
 
     def test_set_del(self):
         cfg = cli_alias.set_alias({}, 'NODE', 'bbs', 'c md2box')
@@ -104,13 +109,52 @@ class TestAliasCli(unittest.TestCase):
         out = run(c, 'HI there')
         self.assertEqual(out, 'hello there\r')
 
-    def test_command_wins_over_alias(self):
-        c, _ = self.cli('NODE')
+    def _mh_stub(self, c):
         c._my_heard_cmds.cmd_mh = MagicMock(return_value='MHLIST')
         c._command_set['MH'] = (c._command_set['MH'][0], c._my_heard_cmds.cmd_mh) + tuple(c._command_set['MH'][2:])
-        # 'M' already hits commands (MH, MONITOR): the command finder answers, not the alias
+
+    def test_exact_alias_wins_over_abbreviation(self):
+        """ N99 (user: 'ja aber nicht case sensitiv'): alias M -> the alias, any case; MH stays MH """
+        self.cfg = {'NODE': {'M': 'ECHO mailbox', 'MAIL': 'ECHO mail'}}
+        c, _ = self.cli('NODE')
+        self._mh_stub(c)
+        for word in ('M', 'm'):
+            self.assertEqual(run(c, word), 'mailbox\r', word)
+        for word in ('MAIL', 'mail', 'Mail'):
+            self.assertEqual(run(c, word), 'mail\r', word)
+        for word in ('MH', 'mh', 'Mh'):
+            self.assertEqual(run(c, word), 'MHLIST', word)
+
+    def test_without_alias_m_is_unchanged(self):
+        self.cfg = {'NODE': {'MAIL': 'ECHO mail'}}
+        c, _ = self.cli('NODE')
+        self._mh_stub(c)
         self.assertIn('MH MONITOR', run(c, 'M'))
+        self.assertIn('MH MONITOR', run(c, 'm'))
         self.assertEqual(run(c, 'MH'), 'MHLIST')
+        self.cfg = {}
+        self.assertIn('MH MONITOR', run(c, 'M'))
+
+    def test_full_command_name_never_an_alias(self):
+        self.cfg = {'NODE': {'MH': 'ECHO never'}}           # e.g. written by hand into the config
+        c, _ = self.cli('NODE')
+        self._mh_stub(c)
+        self.assertEqual(run(c, 'mh'), 'MHLIST')
+
+    def test_sysop_gets_a_warning(self):
+        self.cfg = {}
+        c, _ = self.cli('NODE', sysop=True)
+        out = run(c, 'ALIAS + m C MD2BOX')
+        self.assertIn('M = C MD2BOX', out)
+        self.assertIn('Warning: M no longer abbreviates', out)
+        self.assertIn('MH', out)
+        self.assertIn('MONITOR', out)
+        self.assertIn('command MH wins', run(c, 'ALIAS + mh ECHO x'))
+        self.assertNotIn('MH', self.cfg['NODE'])
+        self.assertNotIn('Warning', run(c, 'ALIAS + BBS C MD2BOX'))
+        c2, _ = self.cli('NODE')
+        self.assertIn('SYS', run(c2, 'ALIAS + Q ECHO x').upper())       # only the sysop
+        self.assertNotIn('Q', self.cfg['NODE'])
 
     def test_alias_to_local_station(self):
         c, _ = self.cli()

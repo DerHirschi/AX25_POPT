@@ -98,6 +98,14 @@ class ConverseSettings(SettingsTab):
         self._hostname = tk.StringVar(self, form['hostname'])
         ttk.Entry(frame, textvariable=self._hostname, width=12).grid(row=1, column=1, sticky='w', pady=(4, 0))
         self._hint(frame, 'cv_hostname_hint', row=1, column=2, sticky='w', padx=(10, 0), pady=(4, 0))
+        # NODES alias of the converse station (U2): same row, the partner list needs the height
+        alias_frame = ttk.Frame(frame)
+        alias_frame.grid(row=1, column=3, columnspan=2, sticky='w', padx=(10, 0), pady=(4, 0))
+        ttk.Label(alias_frame, text=self._get('cv_nodes_alias')).pack(side='left', padx=(0, 6))
+        self._nodes_alias = tk.StringVar(self, form.get('nodes_alias', ''))
+        alias = ttk.Entry(alias_frame, textvariable=self._nodes_alias, width=8)
+        alias.pack(side='left')
+        Tooltip(alias, self._get('cv_nodes_alias_hint'))
         ttk.Label(frame, text=self._get('cv_ssid')).grid(row=2, column=0, sticky='w', padx=(0, 8), pady=(4, 0))
         self._ssid = tk.StringVar(self, str(form['host_ssid']))
         ttk.Spinbox(frame, from_=0, to=15, width=4, textvariable=self._ssid).grid(
@@ -381,7 +389,7 @@ class ConverseSettings(SettingsTab):
             'host_ssid': self._ssid.get(), 'hostname': self._hostname.get(),
             'station_call': '' if self._station.get() == self._station_none else self._station.get(),
             'host_enabled': bool(self._host_enabled.get()), 'trace': bool(self._trace.get()),
-            'web_hostnet': bool(self._web_hostnet.get())})
+            'web_hostnet': bool(self._web_hostnet.get()), 'nodes_alias': self._nodes_alias.get()})
 
     def has_changes(self) -> bool:
         values, errors = self._form_values()

@@ -76,6 +76,22 @@ class TestAppEvents(unittest.TestCase):
             sim.b._l3_state_exec.state_rx_handle(frame)
         self.assertIn(('frmr', {'dir': 'fm', 'frmr': b'\x11\x22\x33'}), self.rec.of('MD2BBB'))
 
+    def test_frmr_eax_whole_field(self):
+        """ TNC>AX25-22: EAX.25 FRMR has 5 octets; before the event carried only the last 3 """
+        from ax25.ax25_l2.ax25dec_enc import encode_frmr_info, frmr_info_of
+        field = encode_frmr_info(b'\xaf\x00', 1, 2, False, w=True, x=True, modulo=128)
+        self.assertEqual(len(field), 5)
+        with Sim() as sim:
+            self._connect(sim)
+            frame = SimpleNamespace(ctl_byte=SimpleNamespace(flag='FRMR', pf=False, cmd=False),
+                                    data_bytes=bytearray(b'\x00' * 15 + field), frmr_raw=field,
+                                    frmr_info=frmr_info_of(field))
+            sim.b._l3_state_exec.state_rx_handle(frame)
+        events = [i for k, i in self.rec.of('MD2BBB') if k == 'frmr']
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]['frmr'], field)
+        self.assertIn('V(S) 1, V(R) 2', events[0]['frmr_text'])
+
     def test_broken_app_does_not_stop_the_link(self):
         self.rec.fail = True
         with Sim() as sim:

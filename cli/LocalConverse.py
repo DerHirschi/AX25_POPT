@@ -16,7 +16,7 @@ from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERS
 from cfg.logger_config import logger
 from converse.engine import ConverseEngine
 from cfg.converse_cfg import normalize_host_link, normalize_hostname, normalize_station_call, base_call, \
-    MAX_HOST_LINKS
+    MAX_HOST_LINKS, converse_local_entry
 from converse.permlinks import PermLinks, LOOP_REASON
 from converse.hostproto import PREFIX as _HOST_PREFIX
 from core.shutdown_steps import ShutdownStep
@@ -89,6 +89,8 @@ class LocalConverse:
         self._host_enabled = False
         self._host_ssid    = 0
         self._station_call = ''     # own converse station (PRIO 55); '' = node call with host_ssid
+        self._nodes_entry = None    # the station's NODES alias as routing 'local' entry (U2), None = off
+        self._nodes_seen = False    # settings read once (the routing engine reads them itself at start)
         self._web_hostnet  = False  # web users visible in the host network (PRIO 42, default off)
         self._l4_warned    = set()
         self._logged       = {}     # (topic, key) -> (text, time): repeated log lines throttled
@@ -237,6 +239,27 @@ class LocalConverse:
             return False
         return True
 
+    def _nodes_alias_changed(self, entry):
+        """ NODES alias or converse station changed: the routing engine reads the config again (its
+        hook adds the station as local station, cfg.converse_cfg.with_converse_alias). The first read
+        at start needs no reload: the engine reads it itself when it starts. """
+        old, self._nodes_entry = self._nodes_entry, entry
+        if old == entry or (old is None and not getattr(self, '_nodes_seen', False)):
+            self._nodes_seen = True
+            return
+        self._nodes_seen = True
+        if self._port_handler is None or not self._routing_ready():
+            return
+        try:
+            engine = self._port_handler.get_routing_engine()
+            reload = getattr(engine, 'reload_config', None)
+            if callable(reload):
+                reload()
+                logger.info(f"Converse: NODES alias {'%s:%s' % (entry['alias'], entry['call']) if entry else 'off'}"
+                            f" -> routing config reloaded")
+        except Exception as ex:
+            logger.warning(f"Converse: routing not told about the NODES alias: {ex}")
+
     def _node_call(self) -> str:
         """ Converse host name: the node call of the routing, else the first NODE station
         (sorted), else '' (then the engine takes the own call of the first login) """
@@ -276,6 +299,7 @@ class LocalConverse:
         except (TypeError, ValueError):
             self._host_ssid = 0
         self._station_call = normalize_station_call(cfg.get('station_call', ''))
+        self._nodes_alias_changed(converse_local_entry(cfg))
         hostname = normalize_hostname(cfg.get('hostname', ''))
         if not self._fixed_host and hostname != self._engine.hostname:
             node_name = ConverseEngine.name_of(self._node_call())
