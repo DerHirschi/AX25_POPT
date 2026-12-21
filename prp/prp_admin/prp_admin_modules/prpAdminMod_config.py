@@ -374,7 +374,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                         if k in _LARGE_NON_CFG_KEYS:
                             all_cfg[k] = None
                             continue
-                        v = remote_view(k, POPT_CFG.get_CFG_by_key(k))
+                        v = remote_view(k, self._section(k))
                         if v is not None:
                             all_cfg[k] = _cfg_encode(mask_secrets(v, k))
                     return json.dumps({"status": "ok", "key": "*", "value": all_cfg}).encode('utf-8')
@@ -385,7 +385,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                 if top_key in _LARGE_NON_CFG_KEYS:
                     return json.dumps({"status": "error",
                                        "reason": f"'{top_key}' ist Laufzeitdaten/Statistik – kann nicht übertragen werden"}).encode('utf-8')
-                value = POPT_CFG.get_CFG_by_key(top_key)
+                value = self._section(top_key)
                 if value is None:
                     return json.dumps({"status": "error", "reason": f"key '{top_key}' nicht gefunden"}).encode('utf-8')
                 value = remote_view(top_key, value)
@@ -437,12 +437,16 @@ class AdminConfigModule(PRPAdminModuleBase):
     def _core(self):
         return getattr(self._prp_root, 'port_handler', None)
 
+    def _section(self, top_key):
+        """ the section as the running program has it (mcast_cfg: the MCast server's own copy) """
+        return cfg_apply.live_section(self._core(), top_key, POPT_CFG)
+
     def _handle_set(self, key: str, value) -> bytes:
-        reason = local_only_reason(key, value, POPT_CFG.get_CFG_by_key(key.split('.')[0]))
+        reason = local_only_reason(key, value, self._section(key.split('.')[0]))
         if reason:
             logger.warning(f"AdminConfig: SET {key} refused: {reason}")
             return self._error(reason)
-        value = keep_local_only(key, value, POPT_CFG.get_CFG_by_key(key.split('.')[0]))
+        value = keep_local_only(key, value, self._section(key.split('.')[0]))
         return self._handle_set_checked(key, value)
 
     def _handle_set_checked(self, key: str, value) -> bytes:
@@ -454,7 +458,7 @@ class AdminConfigModule(PRPAdminModuleBase):
         if reason:
             logger.warning(f"AdminConfig: SET {key} refused: {reason}")
             return self._error(reason)
-        current = POPT_CFG.get_CFG_by_key(top_key)
+        current = self._section(top_key)
         if current is None:
             return self._error(f"key '{top_key}' nicht gefunden")
         target = _nested_get(current, '.'.join(parts[1:])) if len(parts) > 1 else current
@@ -538,7 +542,7 @@ class AdminConfigModule(PRPAdminModuleBase):
         if key == '*':
             sections = []
             for k in sorted(POPT_CFG._default_cfg_tab.keys()):
-                v = remote_view(k, POPT_CFG.get_CFG_by_key(k))
+                v = remote_view(k, self._section(k))
                 meta = self._entry_meta(v)
                 meta['key'] = k
                 meta['runtime'] = k in _LARGE_NON_CFG_KEYS
@@ -551,7 +555,7 @@ class AdminConfigModule(PRPAdminModuleBase):
                 "total_sections": len(sections),
                 "cfg_file_size": file_size,
             }).encode('utf-8')
-        v = remote_view(key, POPT_CFG.get_CFG_by_key(key))
+        v = remote_view(key, self._section(key))
         if v is None:
             return json.dumps({"status": "error", "reason": f"key '{key}' nicht gefunden"}).encode('utf-8')
         meta = self._entry_meta(v)

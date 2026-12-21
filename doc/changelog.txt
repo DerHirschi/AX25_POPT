@@ -502,6 +502,9 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- PRP-Admin: Wurde eine MCast-Einstellung aus der Ferne geändert (z. B. nur der Begrüßungstext), verlor der
+  MCast-Server alles seit dem letzten Speichern: angemeldete Mitglieder, Kanalwechsel, per SETAXIP gesetzte
+  und feste Adressen. Fernabfrage und Fernänderung nehmen jetzt den Stand des laufenden Servers.
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
   Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;
