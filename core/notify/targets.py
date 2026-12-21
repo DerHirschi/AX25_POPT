@@ -6,7 +6,21 @@ retries and the privacy filter. 'telegram' (S6) is built in, more through regist
 A target's send() runs in the notify worker thread, never in the port or GUI thread.
 It may block, but at most a few seconds (own timeout). Tk-free.
 """
+import re
+
+from cfg.log_helpers import mask_host, safe_text
 from cfg.logger_config import logger
+
+_IPV4_RE = re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])')
+_IPV6_RE = re.compile(r'(?<![\w:])(?=[0-9A-Fa-f:]*::|(?:[0-9A-Fa-f]{1,4}:){7})'
+                      r'[0-9A-Fa-f:]{2,39}(?:%\w+)?(?![\w:])')
+LOG_LINE_MAX = 300      # characters of one notification in the log
+
+
+def mask_ips(text: str) -> str:
+    """ Every IPv4/IPv6 address in the text replaced by mask_host(address) """
+    text = _IPV4_RE.sub(lambda m: mask_host(m.group(0)), str(text or ''))
+    return _IPV6_RE.sub(lambda m: mask_host(m.group(0)), text)
 
 
 class NotifyTarget:
@@ -30,12 +44,15 @@ class NotifyTarget:
 
 
 class LogTarget(NotifyTarget):
-    """ Writes the notification into the PoPT log (always available; also for tests) """
+    """ Writes the notification into the PoPT log (always available; also for tests).
+        Log lines on INFO and higher carry no plain IP (audit N4): masked here, one line,
+        no control characters from texts that came over the air or the network. """
     min_gap_s = 0.0
     local     = True
 
     def send(self, text: str) -> bool:
-        logger.info(f"Notify: {text}")
+        line = ' | '.join(mask_ips(part) for part in str(text or '').split('\n'))
+        logger.info(f"Notify: {safe_text(line, LOG_LINE_MAX)}")
         return True
 
 

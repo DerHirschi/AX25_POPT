@@ -20,7 +20,15 @@ Neu:
   Alarm, Port ausgefallen/wieder da, Security-Alarm, PoPT gestartet/beendet laufen über eine gemeinsame
   Schnittstelle. Gleiche Meldungen innerhalb von 60 s werden zu einer zusammengefasst. Standard: aus, und ohne
   fremde Rufzeichen oder Texte (nur „Sysop-Glocke auf Kanal 3“); Details nur nach Einstellung. Erstes Ziel ist
-  das Log. Einstellung vorerst nur in der Konfiguration (Abschnitt notify) bzw. ohne GUI per Konsole.
+  das Log. Einstellung im neuen Reiter Einstellungen › Benachrichtigungen oder ohne GUI per Konsole.
+- Einstellungen › Benachrichtigungen (neu):
+  - Hauptschalter, Zeitfenster für gleiche Meldungen und eine Tabelle „Ereignis × Ziel“ (Log, Telegram).
+  - „Details senden“ je Ziel; ab Werk beim Log an, bei Telegram aus. Für Telegram nur nach Rückfrage.
+  - Telegram: Bot-Token (wird nie angezeigt, nur „gesetzt“; neu eingeben in verdecktem Feld, Löschen mit
+    Rückfrage), Chat-IDs (ungültige Einträge werden gemeldet, nicht still verworfen), /status beantworten.
+  - Testmeldung an alle eingeschalteten Ziele; der Knopf ist gesperrt, bis die Änderungen gespeichert sind.
+    Darunter steht der Zustand je Ziel (bereit, kein gültiger Token, keine Chat-ID …) und die Zähler.
+  - Nur lokal einstellbar, nie per Fernwartung. Änderungen gelten beim Speichern sofort.
 - Telegram (Stufe 1): Benachrichtigungen an erlaubte Chats und /status (Kurzbericht). Der Bot verbindet nur nach
   außen (kein offener Port). Einrichten ohne GUI: PoPT.py --notify-telegram CHAT_ID (fragt den Bot-Token ohne
   Echo; für Skripte --password-stdin), --notify on|off, --notify-test. Der Token steht nie im Log und wird nur
@@ -28,8 +36,11 @@ Neu:
   deshalb gehen standardmäßig keine fremden Rufzeichen oder Texte hinaus. Nachrichten unbekannter Chats werden
   ignoriert. Bei Netz- oder Serverfehlern fragt der Bot mit wachsender Pause weiter ab (5 s bis 5 min) und
   beantwortet /status wieder, sobald Telegram erreichbar ist. Auch mit „Details“ gehen keine IP-Adressen an
-  Telegram (z. B. bei automatischen Sperren): sie werden maskiert (host-xxxxxx, auflösbar über SEC FIND); die
-  volle Adresse steht nur im eigenen Log. Gruppen-Chat-IDs (negativ): jedes Mitglied der Gruppe darf /status.
+  Telegram (z. B. bei automatischen Sperren): sie werden maskiert (host-xxxxxx, auflösbar über SEC FIND). Auch die
+  Benachrichtigungszeile im eigenen Log zeigt die Adresse nur maskiert, einzeilig. Gruppen-Chat-IDs (negativ): jedes
+  Mitglied der Gruppe darf /status. Nachrichten unbekannter Chats: höchstens eine Logzeile alle 10 min (INFO, Chat-ID
+  maskiert als tg-xxxxxx, mit Anzahl). Fehlgeschlagene Einzelversuche stehen nur im Debug-Log; eine endgültig
+  verworfene Meldung und Dauerfehler erscheinen höchstens einmal pro Minute.
   - Neues Fenster TNC-Terminal (Menü Tools, oder Knopf in den Port-Einstellungen):
     · Man bedient den TF-Terminalmodus eines TNC2-EMU-Ports direkt in PoPT, ohne externes Programm.
     · Es gibt nur einen Client je Port, wer zuerst kommt, gewinnt. Das Fenster zeigt, wer den Port belegt.
