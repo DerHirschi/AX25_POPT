@@ -70,6 +70,7 @@ MENUBAR = (
         SEP,
         ('mb_pg_monitor', 'port_group_monitor'),
         ('dd_menu', 'dama_diag'),
+        ('dx_menu', 'dx_mode'),                  # PRIO 53 (DEV-Plan-Automation): only with OPTIONAL's module
         ('=PRP-Admin', 'prp_admin'),
         ('mesh_chat', 'mesh_chat'),
     )),
@@ -125,6 +126,24 @@ MENUBAR = (
         ('mb_coffee', 'coffee'),
     )),
 )
+
+# entries shown only when their module is there (an optional part from another team's branch)
+OPTIONAL = {
+    'dx_mode': 'gui.automation.guiDxMode',      # PRIO 53 DX mode window (DEV-Plan-Automation)
+}
+
+
+def available(action_id: str) -> bool:
+    """ False only for an OPTIONAL entry whose module is missing """
+    module = OPTIONAL.get(action_id)
+    if not module:
+        return True
+    import importlib.util
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        return False
+
 
 # Menu entries of the old menu bar (before PRIO 11) and where they are now; 'Block List' opened the same
 # security window as 'Security' (now its tab Calls) and 'Dual-Port' the old port group window (PG-4).
