@@ -561,6 +561,22 @@ def test_config_editor_beacon_mask(setup):
         assert 'beacon_tasks.0.text_filename' in err.call_args[0][1]
         assert cfg._changes == {'beacon_tasks.1.text': 'Neuer Text'}
         dlg.destroy()
+        # GUI>PRP-7: before sending the list is fetched again; a moved entry is not sent
+        from types import SimpleNamespace
+        answers = []
+
+        def fake_request(_sub, args, label='', on_done=None, **_kw):
+            on_done(SimpleNamespace(ok=True, result={'value': answers.pop(0)}))
+        with mock.patch.object(cfg, 'request', side_effect=fake_request), \
+                mock.patch.object(cfg, '_ask_send') as ask, \
+                mock.patch.object(tab_editor.messagebox, 'showerror') as err:
+            answers.append(json.loads(json.dumps(_cfg_encode(tasks[1:]))))       # first beacon deleted over there
+            cfg._send_changes()
+            assert not ask.called and 'beacon_tasks.1.text' in err.call_args[0][1]
+            assert cfg._changes == {'beacon_tasks.1.text': 'Neuer Text'}
+            answers.append(wire)                                                 # unchanged: review as before
+            cfg._send_changes()
+            assert ask.called
 
 
 # unittest: run the test functions above (tests/fn_testcase.py)

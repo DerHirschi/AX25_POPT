@@ -160,6 +160,19 @@ def test_remote_source_sections_are_copies():
     assert src.section('digi_cfg') == {'MD1ABC': {'max_n2': 4}} and src.section('beacon_tasks') is None
 
 
+def test_list_entries_checked_before_sending():
+    """ GUI>PRP-7: a beacon changed by index is sent only when the entry over there is still the same """
+    from gui.prp.admin.section_mask import list_tops, moved_paths
+    old = [{'own_call': 'MD1ABC', 'port_id': 1}, {'own_call': 'MD2ABC', 'port_id': 1}]
+    changes = {'beacon_tasks.1.text': 'x', 'digi_cfg.MD1ABC.max_n2': 3}
+    assert list_tops(changes) == {'beacon_tasks'} and list_tops({'digi_cfg.MD1ABC.max_n2': 3}) == set()
+    assert moved_paths('beacon_tasks', old, [dict(e, text='t') for e in old], changes) == []
+    assert moved_paths('beacon_tasks', old, old[1:], changes) == ['beacon_tasks.1.text']           # one deleted
+    assert moved_paths('beacon_tasks', old, [old[1], old[0]], changes) == ['beacon_tasks.1.text']  # reordered
+    assert moved_paths('beacon_tasks', old, None, changes) == ['beacon_tasks.1.text']              # unreadable
+    assert moved_paths('beacon_tasks', old, ['x', 'y'], changes) == ['beacon_tasks.1.text']
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 
