@@ -70,7 +70,6 @@ class TestConverseHostLimits(unittest.TestCase):
             e.link_input('L0', HOST + b'DEST md%dtwd %d PoPT' % (n, 100 + n))
         self.assertLessEqual(len(e._dests), int(e.limits['dests_max']))
 
-    @unittest.expectedFailure
     def test_new_link_survives_handshake_with_many_channel_memberships(self):
         """ BEFUND (Testwache 22.12.): the state dump to a new neighbour (_dump) goes out in ONE
         delivery; above link_queue (131072 bytes) the new link is dropped with 'queue overflow'.
@@ -85,7 +84,6 @@ class TestConverseHostLimits(unittest.TestCase):
         self.assertEqual([], closed)
         self.assertIn('L1', e._links)
 
-    @unittest.expectedFailure
     def test_channels_per_remote_user_capped(self):
         """ BEFUND (same): one remote user may hold any number of channels (up to 32768), each a
         Channel object and a line in every dump; remote_users_max (500) caps only the users. """
