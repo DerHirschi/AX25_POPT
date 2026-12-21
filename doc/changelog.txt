@@ -189,6 +189,9 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: An der Box gibt es jetzt 'L' und 'S' wie bei FBB. L listet die eigenen persönlichen Mails und die
+  Bulletins seit dem letzten L. 'S <ziel>' schickt eine persönliche Mail, wenn das Ziel ein Rufzeichen ist
+  (es enthält eine Ziffer), sonst ein Bulletin. L braucht das Recht für LL, S das für SP bzw. SB.
 - BBS: Beim Schreiben einer Mail bricht eine Zeile '/ABORT' (Groß/klein egal) ab wie bei FBB: Die Mail wird
   weder gesendet noch gespeichert, es geht zurück zum Prompt.
 - BBS: Wer an der Box Forward-Partner ist, entscheidet nur noch die Partnerliste (bzw. eine als BBS-Verbindung

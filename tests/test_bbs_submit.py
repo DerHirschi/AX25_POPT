@@ -192,6 +192,16 @@ class TestBBS(unittest.TestCase):
         self.bbs.add_cli_msg_to_fwd_by_id.assert_called_once_with(42)
         self.assertEqual(self.bbs._user_msg_q, [])
 
+    def test_web_mail_logged_without_text(self):
+        # LOGS>BBS-4 W1: origin web, never subject or text
+        logging.disable(logging.NOTSET)             # setUp switches logging off
+        with self.assertLogs('BBS', level='INFO') as logs:
+            self.bbs.submit_user_msg('md2usr', 'P', 'MD4FAR', '', 'Secret subject', b'secret text')
+        line = [x for x in logs.output if 'Web mail' in x]
+        self.assertEqual(len(line), 1)
+        self.assertIn('Web mail 42 from MD2USR (P to MD4FAR)', line[0])
+        self.assertFalse(any('ecret' in x for x in logs.output))
+
     def test_web_refusals_store_nothing(self):
         for args, key in ((('MD!X', 'P', 'MD4FAR', '', 'S', b'a'), 'bbs_err_invalid_call'),
                           (('MD2USR', 'P', 'MD!X', '', 'S', b'a'), 'bbs_err_invalid_call'),
@@ -268,6 +278,15 @@ class TestStage2(unittest.TestCase):
         self.assertFalse(self.bbs.delete_own('MD2USR', 0))
         self.assertEqual(self.db.bbs_del_pn_in_msg_by_IDs.call_count, 2)       # mid 0 never reaches the DB
         self.assertFalse(any(n.startswith('bbs_del_out') or 'fwd' in n for n, *_ in self.db.mock_calls))
+
+    def test_delete_own_logged(self):
+        # LOGS>BBS-4 W2: a web delete leaves one log line; a refused one none
+        with self.assertLogs('BBS', level='INFO') as logs:
+            self.bbs.delete_own('md2usr-3', 7)
+            self.bbs.delete_own('MD3OTH', 7)
+        self.assertEqual([x for x in logs.output if 'deleted' in x and 'MD2USR deleted mail 7' in x],
+                         [x for x in logs.output if 'deleted' in x])
+        self.assertEqual(len([x for x in logs.output if 'deleted' in x]), 1)
 
 
 class TestScheduledMailResult(unittest.TestCase):

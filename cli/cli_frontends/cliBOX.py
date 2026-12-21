@@ -8,7 +8,7 @@ from bbs.bbs_constant import GET_MSG_STRUC, CNTRL_Z
 from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
 from bbs.bbs_status import format_cli as format_status_cli
-from bbs.bbs_submit import end_of_text, is_abort, split_address
+from bbs.bbs_submit import end_of_text, is_abort, is_call, split_address
 from cfg.constant import BBS_SW_ID, LANG_IND, CLI_TYP_BOX
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
@@ -17,6 +17,7 @@ from core.security import conn_ip, get_security
 from cli.StringVARS import replace_StringVARS
 from cli.cli_help.registry import CliCmd
 from cli.cli_main import login_pw as lp
+from cli import cli_cmd_log as cmd_log
 from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
 from fnc.str_fnc import zeilenumbruch, find_eol
@@ -33,6 +34,10 @@ class BoxCLI(DefaultCLI):
     # Mail box commands (registry, cli/cli_help/registry.py). Names, short forms, handlers and
     # order unchanged; only the declaration moved here (DEV-CLI B6, agreed by DEV-Koordination).
     CMDS_BOX = (
+        # B3 (DEV-Koordination 22.12.): 'L' and 'S' like FBB/OpenBCM. Allowed with LL resp. SP/SB
+        # (get_allowed_cmds), so the stored right tables need no new entry.
+        CliCmd('L',       1, '_cmd_box_l',       short_key='cmd_l',       area='bbs'),
+        CliCmd('S',       1, '_cmd_box_s',       short_key='cmd_s',       area='bbs'),
         CliCmd('LB',      2, '_cmd_box_lb',      short_key='cmd_lb',      area='bbs'),
         CliCmd('LN',      2, '_cmd_box_ln',      short_key='cmd_ln',      area='bbs'),
         CliCmd('LM',      2, '_cmd_box_lm',      short_key='cmd_lm',      area='bbs'),
@@ -1186,6 +1191,42 @@ class BoxCLI(DefaultCLI):
                 BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
+    def get_allowed_cmds(self):
+        """ B3: 'L' comes with the right for LL, 'S' with SP or SB (like GAME with POKER) """
+        # no CLI_RIGHTS_MIGRATION entry: L/S follow LL resp. SP/SB only, also if a stored right table lists them
+        allowed = [cmd for cmd in DefaultCLI.get_allowed_cmds(self) if cmd not in ('L', 'S')]
+        extra = []
+        if 'LL' in allowed:
+            extra.append('L')
+        if 'SP' in allowed or 'SB' in allowed:
+            extra.append('S')
+        # first: the exact one-letter word wins over every other short form ('L' is no LINFO/LOC)
+        return extra + [cmd for cmd in allowed if cmd not in extra]
+
+    def _cmd_box_l(self):
+        """ B3 'L' like FBB/OpenBCM: own PN and bulletins since the last L """
+        bbs = self._port_handler.get_bbs()
+        if not hasattr(bbs, 'get_l_since_last'):
+            logger.error(self._logTag + "_cmd_box_l: No BBS available")
+            return "\r # Error: No Mail-Box available !\r\r"
+        msg_list = bbs.get_l_since_last(self._pn_call(), self._to_call)
+        if not msg_list:
+            return f"{self._getTabStr_CLI('hint_no_mail')}\r"
+        return self._ll_table(msg_list)
+
+    def _cmd_box_s(self):
+        """ B3 'S <to>[@<bbs>]' like FBB/OpenBCM: a call gets a PN (SP), anything else a bulletin (SB);
+            only with the right for that one """
+        raw = b''.join(p for p in self._parameter if isinstance(p, bytes))
+        to, _at = split_address(raw.decode(self._encoding[0], 'ignore').replace('\r', '').strip())
+        base = to.split('-')[0]
+        # a station call has a digit (ALL, TEST, DX are AX.25-valid but topics)
+        cmd = 'SP' if (not to or (is_call(to) and any(ch.isdigit() for ch in base))) else 'SB'
+        if cmd not in DefaultCLI.get_allowed_cmds(self):
+            self._log_cmd(cmd, cmd_log.RES_DENIED)
+            return f"\r # {self._getTabStr_CLI('cmd_not_known')}\r"
+        return self._cmd_box_sp() if cmd == 'SP' else self._cmd_box_sb()
+
     def _cmd_box_ll(self):
         bbs = self._port_handler.get_bbs()
         if not hasattr(bbs, 'del_pn_in_by_IDs'):
@@ -1200,6 +1241,10 @@ class BoxCLI(DefaultCLI):
         msg_list = bbs.get_ll(self._parameter[0], self._pn_call())
         if not msg_list:
             return f"{self._getTabStr_CLI('hint_no_mail')}\r"
+        return self._ll_table(msg_list)
+
+    def _ll_table(self, msg_list) -> str:
+        """ the list of LL and L (rows of bbs_get_ll) """
         self._ss_state = 1
         ret = '\r'
         BOX_MAIL_TAB_HEADER = (self._getTabStr_CLI('box_lm_header') +
