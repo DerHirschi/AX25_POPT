@@ -738,7 +738,9 @@ class AX25Port(DamaSlavePortMixin):
             if not tmp_cfg.get('digi_enabled', False):
                 continue
             if station != call.call:
-                # alias (D5): its SSID is no port number - the rule 'ssid' sends on the receiving port
+                # alias (D5): its SSID is no port number - the rule 'ssid' sends on the receiving port;
+                # the alias has no station config, its links borrow the station's (R25A SOLL-1)
+                tmp_cfg['digi_station'] = station
                 if tx_port_rule(tmp_cfg) == 'ssid':
                     tmp_cfg['tx_port_rule'] = 'rx'
             # if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):

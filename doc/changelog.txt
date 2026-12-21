@@ -508,10 +508,12 @@ Fixes:
   mindestens 10 s anhält (bisher nach 0,1–1 s).
 - Digipeater (verwaltet), Funkverhalten geändert: Gibt es den Sendeport zur Digi-SSID nicht (z. B. SSID 0 ohne
   Port 0), bekommt der Rufende jetzt ein DM statt gar keiner Antwort; der Port zählt den Fall.
-- Digipeater (verwaltet): UI-Frames mit der Sendeport-Regel „MH-Liste“ wurden verworfen (es wurde Port -1
-  gesucht). Jetzt gehen sie auf dem Empfangsport raus.
+- Digipeater (verwaltet): UI-Frames mit der Sendeport-Regel „MH-Liste“ werden weiterhin verworfen (es gibt
+  kein Ziel, nach dem gesucht werden könnte). Mit der neuen Option ui_mh_rx_port (ab Werk aus) gehen sie auf
+  dem Empfangsport raus.
 - Digipeater: Neue Optionen je Digi-Rufzeichen, ab Werk aus: Alias-Rufzeichen (digi_alias, genauer Vergleich
-  mit SSID; über den Alias sendet der Empfangsport, wenn die Regel „SSID“ gilt), Dubletten-Fenster für
+  mit SSID; über den Alias sendet der Empfangsport, wenn die Regel „SSID“ gilt, und die Verbindungen nutzen
+  die Stationseinstellungen des Digi-Rufzeichens), Dubletten-Fenster für
   UI-Frames (ui_dupe_sec) und die Sendeport-Regel als ein Wert (tx_port_rule: ssid, mh, rx; leer = wie
   bisher aus den beiden Schaltern). Der Port zählt nicht wiederholte Frames (gesperrt, zu viele Digis,
   Dublette, kein Sendeport).

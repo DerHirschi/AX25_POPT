@@ -16,7 +16,8 @@ ALIAS = 'MD2RLY'
 class TestDefaults(unittest.TestCase):
     def test_off_by_default(self):
         cfg = getNew_digi_cfg()
-        self.assertEqual((cfg['tx_port_rule'], cfg['digi_alias'], cfg['ui_dupe_sec']), ('', '', 0))
+        self.assertEqual((cfg['tx_port_rule'], cfg['digi_alias'], cfg['ui_dupe_sec'], cfg['ui_mh_rx_port']),
+                         ('', '', 0, False))
 
     def test_rule_from_the_old_switches(self):
         self.assertEqual(tx_port_rule(getNew_digi_cfg()), 'ssid')
@@ -85,10 +86,17 @@ class TestTxPortRule(unittest.TestCase):
             self.assertEqual(sim.mon('D2'), [])
             self.assertEqual(sorted(c.port_id for c in sim.d_conns()), [1, 1])
 
-    def test_mh_rule_ui_on_the_receiving_port(self):
-        # before: the UI looked up port -1 and was dropped
+    def test_mh_rule_ui_dropped_by_default(self):
+        # as before: the UI looks up port -1 and is dropped (R25A SOLL-3: new radio behaviour only by option)
         with DigiSim(ports=(1, 2), digi_ssid=2, a_connects=False,
                      digi_cfg=dict(digi_ssid_port=False, digi_auto_port=True)) as sim:
+            sim.send_from_a('UI')
+            sim.run_for(5)
+            self.assertEqual(sim.mon('D1') + sim.mon('D2'), [])
+
+    def test_mh_rule_ui_on_the_receiving_port_by_option(self):
+        with DigiSim(ports=(1, 2), digi_ssid=2, a_connects=False,
+                     digi_cfg=dict(digi_ssid_port=False, digi_auto_port=True, ui_mh_rx_port=True)) as sim:
             sim.send_from_a('UI')
             sim.run_for(5)
             self.assertEqual(sim.mon('D1'), [f'{CALL_A}>{CALL_C},MD2DIG-2* UI'])
