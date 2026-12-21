@@ -52,6 +52,49 @@ class TestTaskerProfile(unittest.TestCase):
     def test_stop_without_start_is_harmless(self):
         self.assertFalse(tp.LoopProfiler(self.path, 0.2).stop(5.0))
 
+    def test_start_after_a_loop_that_raised(self):
+        """R25A SOLL-5: a loop that raised before stop() leaves no profile running."""
+        prof = tp.LoopProfiler(self.path, 0.2)
+        prof.start()
+        first = prof._prof
+        prof.start()                                         # no stop() in between
+        self.assertTrue(prof.active)
+        self.assertIsNot(prof._prof, first)
+        prof.stop(0.0)
+        first.enable()                                       # the old one is really off: can be enabled again
+        first.disable()
+
+    def test_big_file_is_cut_at_start(self):
+        with open(self.path, 'w') as fh:
+            fh.write('x' * (tp.MAX_FILE_BYTES + 1))
+        tp.make(self._dir.name, 0.2, environ={tp.ENV: '1'})
+        self.assertEqual(os.path.getsize(self.path), 0)
+        with open(self.path, 'w') as fh:
+            fh.write('keep')
+        tp.make(self._dir.name, 0.2, environ={tp.ENV: '1'})
+        self.assertEqual(os.path.getsize(self.path), 4)
+
+    def test_tasker_stops_the_profiler_when_the_loop_raises(self):
+        from gui.guiMain.guiMain_Tasker import GuiTasker
+        stops = []
+
+        class Prof:
+            def start(self):
+                pass
+
+            def stop(self, t):
+                stops.append(t)
+
+        tasker = GuiTasker.__new__(GuiTasker)
+        tasker._profiler = Prof()
+
+        def boom():
+            raise RuntimeError('x')
+        tasker._tasker_loop = boom
+        with self.assertRaises(RuntimeError):
+            tasker.tasker()
+        self.assertEqual(stops, [-1.0])
+
 
 if __name__ == '__main__':
     unittest.main()

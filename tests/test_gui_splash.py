@@ -180,6 +180,46 @@ class TestSplashWindows(unittest.TestCase):
         finally:
             reinit.destroy()
 
+    def test_never_topmost(self):
+        """R25A MUSS-1/SOLL-2: neither splash stays above every program."""
+        self.ctl.start_exit()
+        self.assertFalse(int(self.ctl._exit_win.attributes('-topmost')))
+        start = self.mod.StartSplash(self.root)
+        try:
+            self.assertFalse(int(start._win.attributes('-topmost')))
+        finally:
+            start.close()
+
+    def test_exit_window_closes_itself_when_the_shutdown_hangs(self):
+        now = [100.0]
+        win = self.mod.SplashWin(self.root, 'x', SplashState(None), plain=True, max_s=30, clock=lambda: now[0])
+        now[0] = 129.0
+        win._poll()
+        self.assertTrue(win.winfo_exists())
+        now[0] = 130.0
+        win._poll()
+        self.assertFalse(self.root.winfo_children())             # gone, poll timer cancelled
+
+    def test_exit_time_limit_follows_the_setting(self):
+        from unittest import mock
+        with mock.patch.object(self.mod.POPT_CFG, 'get_CFG_by_key', return_value={'disconnect_timeout': 25}):
+            self.assertEqual(self.mod.exit_max_s(), 25 + self.mod.EXIT_EXTRA_S)
+        with mock.patch.object(self.mod.POPT_CFG, 'get_CFG_by_key', side_effect=KeyError('x')):
+            self.assertEqual(self.mod.exit_max_s(), 10 + self.mod.EXIT_EXTRA_S)
+
+    def test_frameless_exit_window_is_lifted_now_and_then(self):
+        from unittest import mock
+        now = [0.0]
+        win = self.mod.SplashWin(self.root, 'x', SplashState(None), plain=True, clock=lambda: now[0])
+        with mock.patch.object(win, 'lift') as lift:
+            now[0] = 0.5
+            win._poll()
+            now[0] = 2.5
+            win._poll()
+            win._poll()
+        self.assertEqual(lift.call_count, 1)
+        win.destroy()
+
     def test_without_logo_and_without_frameless(self):
         from unittest import mock
         with mock.patch.object(self.mod, 'logo_image', return_value=None):

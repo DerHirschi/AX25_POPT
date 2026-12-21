@@ -4,7 +4,8 @@ Opt-in profiling of the GUI tasker loop (KOORDINATION>GUI-88: 'GUI-Tasker: overl
 Off unless the environment variable POPT_GUI_PROFILE is set (any value but '' / '0'). Then every tasker loop
 runs under cProfile; a loop that takes longer than the overload limit appends its slowest functions to
 data/logs/gui_tasker_profile.txt (plain text, no log lines). At most MAX_REPORTS loops per run, so the file
-stays small. The user can send that file; it holds only function names and times, no station data.
+stays small. The user can send that file; it holds only function names and times, no station data. Over
+MAX_FILE_BYTES it is cut back to empty at start (review R25A NIT-6: append mode would let it grow over runs).
 
 Tk-free; the tasker calls start() and stop(t_delta) around its loop.
 """
@@ -18,6 +19,7 @@ ENV = 'POPT_GUI_PROFILE'
 FILE_NAME = 'gui_tasker_profile.txt'
 MAX_REPORTS = 50
 TOP = 25
+MAX_FILE_BYTES = 2 * 1024 * 1024
 
 
 def wanted(environ=None) -> bool:
@@ -36,6 +38,9 @@ class LoopProfiler:
     def start(self):
         if not self.active:
             return
+        if self._prof is not None:  # the last loop raised before stop(): end that profile first (R25A SOLL-5)
+            self._prof.disable()
+            self._prof = None
         prof = cProfile.Profile()
         try:
             prof.enable()
@@ -74,4 +79,10 @@ def make(log_dir: str, limit: float, environ=None):
     """The profiler when POPT_GUI_PROFILE is set, else None."""
     if not wanted(environ):
         return None
-    return LoopProfiler(os.path.join(log_dir, FILE_NAME), limit)
+    path = os.path.join(log_dir, FILE_NAME)
+    try:
+        if os.path.getsize(path) > MAX_FILE_BYTES:
+            open(path, 'w').close()
+    except OSError:
+        pass                        # no file yet
+    return LoopProfiler(path, limit)
