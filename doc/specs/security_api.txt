@@ -49,6 +49,10 @@ Grundregeln
              nur eingetragene Partner (sonst not_whitelisted), erste Zeile
              über check_data(expect='text'), kein Passwort (TNN/conversd),
              login_fail erst mit S4 (Nutzer-Clients).
+  aprs_srv   APRS-Server für Clients (TCP)      DEV-APRS (PRIO 74): ab Werk aus, nur
+             lesend, auch öffentliche Netze erlaubt (Notice srv_public).
+             login_fail warnt ab Werk; Fehlversuche bremsen über
+             login_wait_ip (S8), Sperre nur als Option im Regelwerk.
 
   Neue Dienste: Name in core/security/rules.py KNOWN_SERVICES eintragen
   (TCP-Dienste zusätzlich in TCP_SERVICES), sonst zeigt die GUI ihn nur

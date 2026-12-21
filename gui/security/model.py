@@ -740,6 +740,8 @@ SERVICE_EVENTS = {
     'ax25': (),
     # S2: host links without password (TNN/conversd); login_fail comes with S4 (user clients)
     'converse_tcp': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'decode_error'),
+    # PRIO 74 S8: failed logins slow down (login_wait_ip), login_fail only warns by default
+    'aprs_srv': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'decode_error'),
 }
 for _svc in TCP_SERVICES:
     SERVICE_EVENTS.setdefault(_svc, ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail'))
