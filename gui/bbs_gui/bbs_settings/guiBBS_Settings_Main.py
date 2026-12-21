@@ -13,7 +13,6 @@ from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import BBSRoutingSettings
 from gui.bbs_gui.bbs_settings.guiBBS_fwdPort_Settings import BBS_FWD_PortSettings
 
 
-# from gui.bbs_gui.bbs_settings.guiBBS_Swap_Settings import BBSSwapSettings
 
 
 class BBSSettingsMain(tk.Toplevel):
@@ -57,7 +56,6 @@ class BBSSettingsMain(tk.Toplevel):
             'reject_settings'   : BBSRejectSettings,
             'cc_settings'       : BBSccSettings,
             'AutoMail_settings' : BBSAutoMailSettings,
-            #'swap_settings'     : BBSSwapSettings,
         }
         ###############################################################
         main_f = ttk.Frame(self)
