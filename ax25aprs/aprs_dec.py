@@ -240,18 +240,11 @@ def format_aprs_msg(aprs_frame: aprslib.parse, own_locator, full_aprs_frame: apr
 
 
 def extract_ack(text):
-    start_index = text.find('{')  # Finde den Index der ersten öffnenden Klammer
-    end_index = text.find('}')    # Finde den Index der ersten schließenden Klammer
-
-    if start_index == -1 or end_index == -1:  # Überprüfe, ob beide Klammern im String vorhanden sind
-        return text, None
-
-    value = text[start_index + 1:end_index]  # Extrahiere den Wert zwischen den Klammern
-    if start_index > 0:  # Überprüfe, ob es Text vor der öffnenden Klammer gibt
-        text_before = text[:start_index]  # Extrahiere den Text vor der öffnenden Klammer
-        return text_before, value
-
-    return '', value
+    """ 'text{12' / 'text{12}' / 'text{12}AB' -> ('text', '12'); without a message number -> (text, None).
+    PRIO 32 E4: the usual form without '}' was not found before. Reply-ack: aprs_msg_store.split_msg_no """
+    from ax25aprs.aprs_msg_store import split_msg_no
+    text, msg_no, _reply_ack = split_msg_no(text)
+    return text, msg_no
 
 
 def get_last_digi_fm_path(pack: dict):

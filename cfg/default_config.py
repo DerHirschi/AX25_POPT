@@ -369,6 +369,23 @@ def getNew_APRS_ais_cfg():
         # WX packets in the SQL DB (table APRSwx): deleted n days after reception by the
         # nightly job (ax25aprs/aprs_wx.wx_purge_old); 0 = never (PRIO 23 F2)
         'aprs_wx_keep_days': 365,
+        # APRS messages / bulletins (runtime aprs_msg_pool, PRIO 32 Q6): messages n days after they were
+        # heard and at most n messages, bulletins n days after they were last heard; 0 = no limit
+        'aprs_msg_keep_days': 90,
+        'aprs_msg_max': 5000,
+        'aprs_bln_keep_days': 7,
+        # sending messages (PRIO 32 M2, user decisions Q2/Q3): retries after 30 s doubling up to 480 s,
+        # at most 6 tries; path of our messages and acks ('' = direct), per port {port_id: path} first
+        'aprs_msg_retry_first': 30,
+        'aprs_msg_retry_cap': 480,
+        'aprs_msg_retry_max': 6,
+        'aprs_msg_path': 'WIDE1-1,WIDE2-1',
+        'aprs_msg_port_paths': {},
+        # APRS 1.1 reply-acks (Q4) only to stations that use them themselves; on (user decision 2026-12-21)
+        'aprs_msg_reply_ack': True,
+        # telemetry (PRIO 37, user decision Q1/Q2): received reports in memory only, per station / stations
+        'aprs_telem_max_reports': 500,
+        'aprs_telem_max_stations': 300,
 
     }
 
@@ -384,6 +401,7 @@ def getNew_aprs_runtime():
         'aprs_msg_pool':            {'message': [], 'bulletin': []},
         'aprs_msg_ack_c':           0,
         'aprs_retention':           {'last_run': None, 'pauses': []},   # running time for the retention
+        'aprs_telem_defs':          {},     # call -> telemetry definition (PARM/UNIT/EQNS/BITS, PRIO 37)
     }
 
 def getNew_APRS_beacon_cfg():

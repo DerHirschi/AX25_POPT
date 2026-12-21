@@ -308,7 +308,7 @@ Neu:
   allein gehört hat. Summenzeilen der Tabellen sind übersetzt.
 - Statistik-Hub (für Entwickler): hub.lookup() liefert wie cached() das letzte Ergebnis und dazu, ob noch ein
   Rückruf kommt; Fenster brauchen dann keine Fristen für ausstehende Aufträge.
-- Die übrigen Diagrammfenster (alter APRS-Wetterplot, Routing-Statistik, MH-Verbindungspfade, BBS-Weiterleitung)
+- Die übrigen Diagrammfenster (Routing-Statistik, MH-Verbindungspfade, BBS-Weiterleitung)
   haben jetzt auch die kleine Werkzeugleiste des Statistikfensters statt der großen matplotlib-Leiste.
 - Statistikfenster: Ansichten mit vielen Diagrammen (z. B. Sicherheit › Sperren) rollen jetzt, statt die
   Diagramme zusammenzudrücken. Eine Station/ein Dienst hat in allen Diagrammen einer Ansicht dieselbe Farbe,
@@ -694,6 +694,36 @@ Fixes:
   WIDE2-1; WIDE2-2) plus die Wege früherer Nachrichten. Beim Senden von Nachrichten und Acks wird der Pfad
   bereinigt: Ein „*“ aus einem übernommenen Empfangspfad setzte das H-Bit, der Digi wiederholte dann nicht;
   APRS-IS-Teile (TCPIP, q-Konstrukt mit IGate) fliegen raus.
+- APRS-Nachrichten: Ankündigungen (BLNA–BLNZ) und Gruppen-Bulletins (z. B. BLN3WX) gingen still verloren; jetzt
+  stehen sie mit den Bulletins in der Liste. Ein Bulletin mit neuem Text ersetzt die alte Zeile desselben
+  Absenders mit derselben Kennung, Wiederholungen erscheinen nicht neu. Die Bulletin-Liste aktualisiert sich
+  jetzt beim Empfang.
+- APRS-Nachrichten: Eine Ablehnung (rej) galt wie eine Bestätigung. Jetzt wird die Nachricht als abgelehnt
+  markiert (im Chat ⛔). Ein Reply-Ack (APRS 1.1, „text{12}AB“) in der Antwort der Gegenstelle bestätigt jetzt
+  unsere Nachricht; die Nummer ohne schließende Klammer („text{12“) wird überall erkannt.
+- APRS-Nachrichten: Der Speicher war unbegrenzt. Jetzt werden Nachrichten nach 90 Tagen bzw. über 5000 Stück
+  und Bulletins 7 Tage nach dem letzten Empfang gelöscht (Einstellungen aprs_msg_keep_days, aprs_msg_max,
+  aprs_bln_keep_days; 0 = ohne Grenze). Die Warteschlange der ausgehenden Nachrichten ist gegen gleichzeitige
+  Änderungen aus mehreren Threads geschützt.
+- APRS-Nachrichten mit Bestätigung: Nach 3 Versuchen im Abstand von 60 s blieb eine unbestätigte Nachricht für
+  immer in der Warteschlange, und an dieselbe Station ging danach nichts mehr hinaus. Jetzt wird nach 30 s,
+  60 s, 120 s, 240 s und 480 s wiederholt (höchstens 6 Versuche); danach gilt die Nachricht als aufgegeben (im
+  Chat ❌) und die nächste Nachricht an die Station geht raus. Werte einstellbar (aprs_msg_retry_first,
+  aprs_msg_retry_cap, aprs_msg_retry_max).
+- APRS-Nachrichten: Bestätigungen (ack) und Nachrichten aus dem Nachrichtenfenster gehen jetzt über den eigenen
+  Standardpfad (WIDE1-1,WIDE2-1, einstellbar mit aprs_msg_path bzw. je Port mit aprs_msg_port_paths, leer =
+  direkt) statt über den umgedrehten Empfangspfad; eine feste Digi-Kette aus dem Empfang kam oft nicht an. Im
+  Dialog „Neue Nachricht“ gilt ein eingetippter Pfad weiter, ohne Eingabe der Standardpfad.
+- APRS-Nachrichten: Reply-Acks nach APRS 1.1 werden gesendet (Einstellung aprs_msg_reply_ack, ab Werk an):
+  nur an Stationen, die selbst Reply-Acks benutzen; die Bestätigung wird dann wörtlich zurückgegeben
+  („ack12}AB“), und unsere nächste Nachricht an die Station trägt deren letzte Nummer mit („{3}12“).
+- APRS-Telemetrie: Telemetrie-Berichte (T#…) gingen verloren, über Funk und über APRS-IS; im Analyse-Tab
+  zählten sie als Parserfehler. Jetzt werden sie empfangen und mit den Definitionen der Station (PARM, UNIT,
+  EQNS, BITS) in Werte umgerechnet. Nur Empfang: Digi und IGate geben sie weiterhin nicht weiter. Gehalten
+  werden die letzten 500 Berichte je Station, höchstens 300 Stationen, nur im Speicher; die Definitionen
+  bleiben über einen Neustart erhalten (aprs_telem_max_reports, aprs_telem_max_stations). Die Anzeige im
+  APRS-Monitor folgt.
+- APRS-Monitor: Ankündigungen und Gruppen-Bulletins zählen im Filter und in der Analyse als Nachricht.
 - APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
   Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
   (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.
