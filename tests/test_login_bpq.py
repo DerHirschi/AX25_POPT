@@ -77,5 +77,46 @@ class TestBpqAnswer(unittest.TestCase):
         self.assertFalse(lp.is_login_ok('Ok, das war es\r', CALL))
 
 
+class TestBpqSysopStatus(unittest.TestCase):
+    """ TESTBBS>CLI-2: BPQ is silent on a wrong answer, so PoPT must wait for 'Ok' (manual SYS). """
+    def _cli(self, pw=PW):
+        from cli_fake import make_cli
+        c, sent = make_cli('SYSOP', call=CALL)
+        c._user_db_ent.sys_pw, c._user_db_ent.sys_pw_parm = pw, [5, 80, 'PASSWORD']
+        c._user_db_ent.sys_pw_type = 'BAYCOM'
+        c._sys_login = None
+        c.sysop_priv = False
+        c.start_baycom_login()
+        sent.clear()
+        return c, sent
+
+    def test_ok_gives_sysop_status(self):
+        c, sent = self._cli()
+        c.cli_exec(PROMPT.encode())
+        self.assertIn(ANSWER.encode(), b''.join(sent))
+        self.assertFalse(c.sysop_priv)                       # not before the 'Ok'
+        c.cli_exec(b'MD2GW:MD2BBS} Ok\r')
+        self.assertTrue(c.sysop_priv)
+        self.assertIsNone(c._sys_login)
+
+    def test_silence_or_other_text_no_status(self):
+        c, sent = self._cli(pw='ZZZZZZZZZZZZZ')               # wrong password: BPQ stays silent
+        c.cli_exec(PROMPT.encode())
+        self.assertFalse(c.sysop_priv)
+        c.cli_exec(b'MD2GW:MD2BBS} Nodes:\r')                # the next reply is no 'Ok'
+        c.cli_exec(b'MD2GW:MD2BBS} Routes:\r')
+        self.assertFalse(c.sysop_priv)
+        self.assertIsNone(c._sys_login)                       # login given up
+        sent.clear()
+        c.cli_exec(PROMPT.encode())                           # no second answer
+        self.assertNotIn(b'PASSWORD ', b''.join(sent))
+
+    def test_foreign_ok_no_status(self):
+        c, _ = self._cli()
+        c.cli_exec(PROMPT.encode())
+        c.cli_exec(b'MD2GW:MD9EVL} Ok\r')
+        self.assertFalse(c.sysop_priv)
+
+
 if __name__ == '__main__':
     unittest.main()

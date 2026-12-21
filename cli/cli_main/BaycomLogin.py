@@ -65,6 +65,9 @@ class BaycomLogin(object):
         self._length = int(sys_pw_parm[1])
         self.attempt_count = 0
         self.fail_counter = 0
+        # BPQ answers a right login with 'Ok' and a wrong one with silence: after the answer the
+        # caller waits for 'Ok' instead of assuming success (wait_ok)
+        self.wait_ok = False
         self._hot_attempt = 1
         if not self.attempts:
             self.attempts = 1
@@ -77,6 +80,8 @@ class BaycomLogin(object):
         # TODO FBB can handle random fill just after real response
         # TODO Maybe own gui_classes for each SW
         if self.attempt_count == self.attempts:
+            if self.wait_ok:
+                self.fail_counter += 1      # BPQ: a line that is not 'Ok'
             return ''       # all attempts sent; stays silent (Baycom rule, log guide)
 
         if self.pw_type == lp.PW_TYPE_MD5:
@@ -126,6 +131,7 @@ class BaycomLogin(object):
         self.fail_counter = 0
         self.attempts = 1
         self.attempt_count = 1
+        self.wait_ok = True
         cmd = self._sys_cmd.strip() or lp.BPQ_LOGIN_CMD
         return cmd + ' ' + res + '\r'
 

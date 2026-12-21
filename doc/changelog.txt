@@ -632,7 +632,8 @@ Fixes:
 - SYS-Auto-Login: Auch der BPQ-Prompt „ALIAS:CALL} “ (geschweifte Klammer statt „>“) wird erkannt, gleiche Prüfung.
 - SYS-Login an BPQ-Knoten: Auf die Abfrage „ALIAS:CALL} n n n n n“ antwortet PoPT einmal mit
   „PASSWORD <5 Zeichen>“ (eingetragener Login-Befehl, sonst PASSWORD), ohne Füllzeichen und Scheinantworten;
-  „Ok“ der Station gilt als Erfolg. Login-Befehl in der Station auf PASSWORD setzen.
+  erst das „Ok“ der Station gibt den Sysop-Status (BPQ schweigt bei falscher Antwort). Login-Befehl in der
+  Station auf PASSWORD setzen.
 - BBS: Das FWD-Symbol blieb nach dem Ende eines Forwards manchmal an (Sitzung ohne Verbindung blieb in der
   Liste). Tote Forward-Sitzungen werden jetzt erkannt und entfernt, das Symbol folgt der Liste.
 - BBS: Eine Partner-SID mit Text dahinter (z. B. S&F-Passwort) wurde nicht als SID erkannt.

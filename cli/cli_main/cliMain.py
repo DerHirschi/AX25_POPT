@@ -1410,7 +1410,7 @@ class DefaultCLI(object):
 
                 self.change_cli_state(1)
             return ""
-        if self._sys_login.attempt_count == self._sys_login.attempts:
+        if self._sys_login.attempt_count == self._sys_login.attempts and not self._sys_login.wait_ok:
             del self._sys_login
             self._sys_login = None
             # print("END")
@@ -1475,7 +1475,7 @@ class DefaultCLI(object):
             # print("----")
             # self._sys_login.attempts += 1
             return ""
-        if self._sys_login.attempt_count == self._sys_login.attempts:
+        if self._sys_login.attempt_count == self._sys_login.attempts and not self._sys_login.wait_ok:
             del self._sys_login
             self._sys_login = None
             # print("END")
