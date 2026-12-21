@@ -41,6 +41,7 @@ from collections import deque
 from cfg.logger_config import logger
 
 FLUSH_SEC = 60
+QUEUE_MAX = 20000           # items for the writer; beyond this new items are dropped and counted
 FLAP_WINDOW = 600           # s: node lost and learned again within this time = one flap
 FLAP_TOP = 20               # nodes per hour with their own flap count (the rest as one sum)
 RECENT_RTT = 40            # last round trips per link in memory (statistics, span 1 h)
@@ -227,10 +228,11 @@ class RoutingHistory:
         self.path = path
         self.keep_days = int(keep_days)
         self.enabled = bool(enabled)
-        self._q = queue.Queue()
+        self._q = queue.Queue(maxsize=QUEUE_MAX)
         self._thread = None
         self.hour = HourStats(hour_start(time.time()))
         self.errors = 0
+        self.dropped = 0            # items not queued: writer too slow or dead (queue full)
         self.recent_rtt = {}                        # link -> deque((time, rtt)) worker writes
         self.recent = deque(maxlen=RECENT_HOURS)    # closed hour records (also with history off)
         self._lost = {}                             # node -> time of node- (flap detection)
@@ -311,7 +313,12 @@ class RoutingHistory:
         self.hour.nodes(nodes)
 
     def _put(self, name: str, obj: dict):
-        self._q.put((name, obj.get('t', time.time()), obj))
+        try:
+            self._q.put_nowait((name, obj.get('t', time.time()), obj))
+        except queue.Full:
+            self.dropped += 1
+            if self.dropped == 1 or self.dropped % 10000 == 0:
+                logger.warning(f'Routing history: writer queue full, {self.dropped} entries dropped')
 
     # ------------------------------------------------------------------ writer thread
     def start(self):
@@ -323,7 +330,10 @@ class RoutingHistory:
     def stop(self, timeout: float = 2.0):
         if self._thread is None:
             return
-        self._q.put(None)
+        try:
+            self._q.put(None, timeout=timeout)
+        except queue.Full:
+            logger.warning('Routing history: writer queue full at stop, last entries not written')
         self._thread.join(timeout=timeout)
         self._thread = None
 
@@ -331,23 +341,32 @@ class RoutingHistory:
         buffer = {}                 # file name -> [lines]
         first = None
         last_cleanup = 0.0
+        failed = set()              # errors already logged (each kind once)
         while True:
             try:
                 item = self._q.get(timeout=5)
             except queue.Empty:
                 item = False
-            if item:
-                name, ts, obj = item
-                fname = f'{name}_{month_key(ts)}.jsonl'
-                buffer.setdefault(fname, []).append(json.dumps(obj, separators=(',', ':'), ensure_ascii=False))
-                first = first or time.monotonic()
             stop = item is None
-            if buffer and (stop or time.monotonic() - first >= FLUSH_SEC or sum(map(len, buffer.values())) > 500):
-                self._flush(buffer)
+            try:
+                if item:
+                    name, ts, obj = item
+                    fname = f'{name}_{month_key(ts)}.jsonl'
+                    buffer.setdefault(fname, []).append(
+                        json.dumps(obj, separators=(',', ':'), ensure_ascii=False, default=str))
+                    first = first or time.monotonic()
+                if buffer and (stop or time.monotonic() - first >= FLUSH_SEC or sum(map(len, buffer.values())) > 500):
+                    self._flush(buffer)
+                    buffer, first = {}, None
+                if time.time() - last_cleanup > 86400:
+                    last_cleanup = time.time()
+                    self.cleanup()
+            except Exception as ex:     # the writer must not die: the queue would grow, the history stop
+                self.errors += 1
                 buffer, first = {}, None
-            if time.time() - last_cleanup > 86400:
-                last_cleanup = time.time()
-                self.cleanup()
+                if repr(ex) not in failed and len(failed) < 20:
+                    failed.add(repr(ex))
+                    logger.error(f'Routing history: writer error: {ex!r}', exc_info=True)
             if stop:
                 return
 
