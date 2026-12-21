@@ -40,6 +40,8 @@ from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRA
 from bbs.bbs_mail_import import get_mail_import
 from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
+from bbs import bbs_net_data as net_data
+from bbs.bbs_net_data import NetDayStore
 from bbs.bbs_status import BBSStatus, ACTIVE_STATES, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
 from bbs import bbs_cfg_check
@@ -120,6 +122,11 @@ class BBS:
         self._sys_pn_q              = []   # (call, topic, text) from any thread (queue_system_pn)
         self._sys_pn_lock           = threading.Lock()
         self._sys_bl_q              = []   # (topic, subject, text, bid) from any thread (queue_system_bulletin)
+        # PRIO 58c: network data from the R: lines (today in memory, older days in the DB)
+        self._net                   = NetDayStore(str(self._pms_cfg.get('user', '') or ''))
+        self._net_lock              = threading.Lock()
+        self._net_flush_next        = time.time() + self.NET_FLUSH_EVERY
+        self._net_prune_day         = ''
         # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
@@ -365,13 +372,96 @@ class BBS:
         for name, fnc in (('prune_dead_fwd', self._prune_dead_fwd_conns), ('web_pn', self._web_pn_task),
                           ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                           ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
-                          ('passive_fwd', self._passive_fwd_task)):
+                          ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task)):
             self._step(name, fnc)
         if self._pms_cfg_hasChanged:
             if self._step('reinit', self._reinit):
                 return
         self._60sec_task()
         # self._30sec_task()
+
+    # PRIO 58c: network data and partner suggestion (bbs/bbs_net_data.py); read only, no network traffic
+    NET_FLUSH_EVERY = 600           # s
+    NET_KEEP_DAYS   = 400
+
+    def note_rx_path(self, lines, via_call: str = '', typ: str = '', passive: bool = False, rx_ts=None) -> bool:
+        """ A stored mail's R: lines (newest first). From any thread; never raises. """
+        try:
+            net = getattr(self, '_net', None)
+            if net is None:
+                return False
+            net.own_call = str(self._pms_cfg.get('user', '') or '').upper().split('-')[0]
+            with self._net_lock:
+                return net.add_mail(list(lines or ()), rx_ts, typ=str(typ or ''), via_call=str(via_call or ''),
+                                    src='passive' if passive else 'r', db=self._net_db(), passive=passive)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'bbs_net_note', self._logTag + f'net data: {ex!r}')
+            return False
+
+    def _net_db(self):
+        """ the DB layer if it has the 58c tables (DEV-DB db_bbs_net), else None: data stays in memory """
+        db = getattr(self, '_db', None)
+        return db if db is not None and hasattr(db, 'bbs_net_edges_upsert') else None
+
+    def _net_task(self, now: float = None):
+        now = time.time() if now is None else now
+        if now < getattr(self, '_net_flush_next', 0):
+            return
+        self._net_flush_next = now + self.NET_FLUSH_EVERY
+        db = self._net_db()
+        if db is None:
+            return
+        with self._net_lock:
+            self._net.flush(db, now)
+        today = net_data.utc_day(now)
+        if self._net_prune_day != today:
+            self._net_prune_day = today
+            db.bbs_net_prune(net_data.utc_day(now - self.NET_KEEP_DAYS * 86400))
+
+    def _net_reachable(self, call: str) -> str:
+        """ '' or how the box is reachable for us, from what is known anyway (no traffic) """
+        call = str(call or '').upper().split('-')[0]
+        get_engine = getattr(self._port_handler, 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        if engine is not None and getattr(engine, 'enabled', False):
+            engine.want_snapshot('nodes')       # NETROM>BBS-12: ask every time, else the worker stops building it
+            snap = engine.latest_snapshot() or {}
+            for node in snap.get('nodes') or ():
+                if str(node.get('call', '')).upper().split('-')[0] == call and (node.get('best_quality') or 0) > 0:
+                    return 'netrom'
+        get_mh = getattr(self._port_handler, 'get_MH', None)
+        mh = get_mh() if callable(get_mh) else None
+        if mh is not None:
+            for c in (call, *(f'{call}-{i}' for i in range(1, 16))):
+                if mh.mh_get_data_fm_call(c):
+                    return 'mh'
+        if self._mb_rx_sender_known(call):
+            return 'beacon'
+        return ''
+
+    def get_partner_suggestions(self, now: float = None) -> list:
+        """ PRIO 58c: suggestions on request (button in the forward settings). Only a list: nothing is saved and
+            no connection is made. Runs DB queries: call it off the Tk thread. """
+        now = time.time() if now is None else now
+        db = self._net_db()
+        if db is None:
+            return []
+        with self._net_lock:
+            self._net.flush(db, now)
+        rows = db.bbs_net_origins_since(net_data.utc_day(now - net_data.WINDOW_DAYS * 86400)) or []
+        nodes = {n.get('callsign'): n.get('address') or '' for n in (db.bbs_net_nodes() or [])}
+        hints = {(h.get('kind'), h.get('subject')): h for h in (db.bbs_net_hints() or [])}
+        stats = {c: q.get('bbs_fwd_statistic', {}) for c, q in self._fwd_BBS_q.items()}
+        return net_data.suggest(rows, list(self._fwd_cfg or {}), str(self._pms_cfg.get('user', '') or ''),
+                                reachable=self._net_reachable, nodes=nodes, statistics=stats, hints=hints, now=now)
+
+    def set_suggestion_state(self, kind: str, subject: str, state: str, text: str = '') -> bool:
+        """ 'declined' -> quiet for 3 months; 'accepted' -> never again (the editor is only pre-filled) """
+        db = self._net_db()
+        if db is None or state not in ('new', 'declined', 'accepted'):
+            return False
+        until = net_data.decline_until() if state == 'declined' else None
+        return bool(db.bbs_net_hint_set(kind, subject, state, until, text))
 
     def _passive_fwd_task(self):
         passive = getattr(self, '_passive_fwd', None)

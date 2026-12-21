@@ -1516,6 +1516,10 @@ class BBSConnection:
         res = self._db.bbs_insert_msg_fm_fwd(dict(self._rx_msg_header[bid]))
         if res and hasattr(self._bbs, 'note_rx_bid'):
             self._bbs.note_rx_bid(bid)      # PRIO 58a: the BID stays known after the mail is gone
+        if res and hasattr(self._bbs, 'note_rx_path'):
+            # PRIO 58c: network data (edges, way to us) from the R: lines
+            self._bbs.note_rx_path([e.get('path_str', '') for e in path_data or ()], self._dest_bbs_call,
+                                   self._rx_msg_header.get(bid, {}).get('message_type', ''))
         # self._bbs.new_msg_alarm[str(self._rx_msg_header[_k]['typ'])] = True
         if not res:
             BBS_LOG.error(logTag + f"Nachricht BID: {bid} fm {from_address} konnte nicht in die DB geschrieben werden.")

@@ -171,11 +171,16 @@ class NetDayStore:
         self.dropped = 0
         self._seeded = set()        # days already reseeded from the DB
 
-    def add_mail(self, lines, rx_ts: float = None, typ: str = '', via_call: str = '', src: str = 'r', db=None):
+    def add_mail(self, lines, rx_ts: float = None, typ: str = '', via_call: str = '', src: str = 'r', db=None,
+                 passive: bool = False):
+        """ passive: heard between two other stations, it never reached us -> only the edges between the boxes
+            of the R: lines, no last hop to us and no origin row """
         rx_ts = time.time() if rx_ts is None else rx_ts
-        edges, origin, nodes = analyse_mail(lines, rx_ts, self.own_call, via_call)
+        edges, origin, nodes = analyse_mail(lines, rx_ts, '' if passive else self.own_call, via_call)
         if origin is None:
             return False
+        if passive:
+            origin = None
         day = utc_day(rx_ts)
         if db is not None and day not in self._seeded:
             self.reseed(db, day)
@@ -183,10 +188,11 @@ class NetDayStore:
             acc = self._get(self._edges, (day, src_call, dst_call))
             if acc is not None:
                 acc.add(dur, typ)
-        o_call, via, hops, dur = origin
-        acc = self._get(self._origins, (day, o_call, via))
-        if acc is not None:
-            acc.add(dur, typ, hops)
+        if origin is not None:
+            o_call, via, hops, dur = origin
+            acc = self._get(self._origins, (day, o_call, via))
+            if acc is not None:
+                acc.add(dur, typ, hops)
         for call, address in nodes:
             self._nodes[call] = (address, src)
         return True

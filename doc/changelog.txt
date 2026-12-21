@@ -99,6 +99,10 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Netzdaten (PRIO 58c, Teil 1): Die BBS merkt sich aus den R:-Zeilen empfangener Mails, welche Boxen
+  einander Post zustellen und wie lange das dauert, und über welchen Partner die Post einer Box bei uns
+  ankommt. Mitgehörte Mails zählen nur für die Wege zwischen den Boxen. Es wird nichts gesendet; die Daten
+  bleiben 400 Tage. Die Partnervorschläge darauf folgen in den Einstellungen.
 - BBS: Forward-Partner: Ein Timeout für tote Verbindungen von 0 Minuten schaltete die Prüfung ganz ab. Ein
   Partner, der die Verbindung hält und schweigt, blockierte damit den Port auf Dauer. 0 (oder weniger) gilt
   jetzt als 5 Minuten und wird beim Laden so gespeichert, mit einem Hinweis im Log; die Untergrenze ist 1 Minute.
