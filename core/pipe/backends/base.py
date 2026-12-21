@@ -48,3 +48,28 @@ class Backend:
 
     def close(self):
         self._set_state('off')
+
+
+BACKOFF_S = (2, 4, 8, 16, 30, 60)
+
+
+class Backoff:
+    """ wait before the next attempt: 2, 4, 8, 16, 30, 60, 60 ... s (P3b §5); reset() after a success """
+    def __init__(self, steps=BACKOFF_S):
+        self._steps = tuple(steps)
+        self._n = 0
+        self.due = 0.0
+
+    def fail(self, now) -> float:
+        wait = self._steps[min(self._n, len(self._steps) - 1)]
+        self._n += 1
+        self.due = now + wait
+        return wait
+
+    def reset(self):
+        self._n = 0
+        self.due = 0.0
+
+    @property
+    def attempts(self) -> int:
+        return self._n
