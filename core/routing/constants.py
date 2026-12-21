@@ -34,6 +34,10 @@ L3_RTT_TIMEOUT = 180      # seconds without RTT answer -> link reset
 # limit for a first report (l3netrom.c) - meanwhile that network had no way back to it.
 L3_RTT_FAST_TIME = 10
 L3_RTT_FAST_COUNT = 12
+# Security review R25 SOLL-2: at most L3_RTT_FAST_MAX fast phases per neighbour within
+# L3_RTT_FAST_WINDOW s; a flapping link (or a forged neighbour call) is measured every 180 s again.
+L3_RTT_FAST_MAX = 3
+L3_RTT_FAST_WINDOW = 3600
 DONT_CHANGE_QUAL = 65535
 
 # ---- link / peer types (typedef.h, global.c:typtbl) -------------------------

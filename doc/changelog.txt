@@ -514,7 +514,8 @@ Fixes:
   Laufzeit von höchstens der Hälfte des MaxTime; die geglättete Laufzeit eines neuen Links startet beim
   Dreifachen der ersten Messung und sank bei einer Messung alle 180 s nur langsam. Jetzt misst PoPT einen
   neuen oder zurückgesetzten Link die ersten 12 Male alle 10 s (Abweichung von TNN); der Nachbar wird damit
-  meist nach unter einer Minute gemeldet.
+  meist nach unter einer Minute gemeldet. Höchstens 3 solche schnellen Phasen je Nachbar und Stunde, danach wird
+  ein flatternder Link wieder alle 180 s gemessen.
 - Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
   (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
   Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;

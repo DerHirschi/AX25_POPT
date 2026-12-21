@@ -11,7 +11,9 @@ over a slow link (B has A as N, A sends $N: N -> I).
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 import unittest
 
-from core.routing.constants import INP, NETROM, L3_RTT_TIME, L3_RTT_FAST_TIME, L3_RTT_FAST_COUNT
+from core.routing import engine as engine_mod
+from core.routing.constants import (INP, NETROM, L3_RTT_TIME, L3_RTT_FAST_TIME, L3_RTT_FAST_COUNT,
+                                    L3_RTT_FAST_MAX, L3_RTT_FAST_WINDOW)
 from tests import test_routing_sim as S
 
 SLOW = 25           # extra ticks (10 ms) per frame on the wire: A-B round trip ~0.5 s
@@ -117,6 +119,61 @@ class TestMeasureCadence(FirstReportBase):
         self.b._link_reset(peer.conn)
         self.assertEqual(peer.rtt_fast, L3_RTT_FAST_COUNT)
         self.assertEqual(peer.rtt_time, 0)
+
+
+
+class TestFlappingDamped(FirstReportBase):
+    """Security review R25 SOLL-2: at most L3_RTT_FAST_MAX fast phases per hour and neighbour."""
+    def setUp(self):
+        super().setUp()
+        self.now = 1000.0
+        saved = engine_mod._fast_clock
+        engine_mod._fast_clock = lambda: self.now
+        self.addCleanup(setattr, engine_mod, '_fast_clock', saved)
+        S.link(self.a, self.b)
+        self.pump()
+        self.peer = self.b.db.find_peer('AAA')
+
+    def reset(self):
+        self.b._link_reset(self.peer.conn)
+
+    def test_three_fast_phases_then_tnn_interval(self):
+        self.assertEqual(self.peer.rtt_fast, L3_RTT_FAST_COUNT)          # 1st: link up
+        for _ in range(L3_RTT_FAST_MAX - 1):
+            self.now += 60
+            self.reset()
+            self.assertEqual(self.peer.rtt_fast, L3_RTT_FAST_COUNT)
+        self.now += 60
+        self.reset()                                                     # one too many this hour
+        self.assertEqual(self.peer.rtt_fast, 0)
+        self.assertEqual(len(self.peer.rtt_fast_starts), L3_RTT_FAST_MAX)
+
+    def test_flapping_link_measures_every_180_s(self):
+        for _ in range(L3_RTT_FAST_MAX):
+            self.now += 60
+            self.reset()
+        self.tick(1)                                                     # measurement at once
+        self.tick(5)
+        self.assertGreater(self.peer.rtt_time, L3_RTT_FAST_TIME)
+        self.assertLessEqual(self.peer.rtt_time, L3_RTT_TIME)
+
+    def test_window_slides(self):
+        for _ in range(L3_RTT_FAST_MAX):
+            self.now += 60
+            self.reset()
+        self.assertEqual(self.peer.rtt_fast, 0)
+        self.now += L3_RTT_FAST_WINDOW                                   # an hour later
+        self.reset()
+        self.assertEqual(self.peer.rtt_fast, L3_RTT_FAST_COUNT)
+
+    def test_per_neighbour(self):
+        for _ in range(L3_RTT_FAST_MAX):
+            self.now += 60
+            self.reset()
+        other = self.b.db.find_peer('CCC')
+        self.now += 60
+        self.b._link_reset(other.conn)
+        self.assertEqual(other.rtt_fast, L3_RTT_FAST_COUNT)
 
 
 if __name__ == '__main__':
