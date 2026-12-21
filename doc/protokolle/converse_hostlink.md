@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | stable over AX.25 (tested live against ping-pong conversd 3.14t); TNN end to end not yet tested; TCP transport (appendix A) **not yet merged** – draft, reviewed by DEV-Converse (CONVERSE>DOKU-3/-4), appendix A and additions DEV-Converse (CONVERSE>DOKU-5), text DEV-Doku |
-| Version | REV `PoPT-cv2`, FEATURES `Admpun` – document 2026-12-21 (feature/converse up to 4e27dfec; appendix A: S1 935ff1e3, S2 cd2fa030) |
+| Version | REV `PoPT-cv2`, FEATURES `Admpun` – document 2026-12-21 (feature/converse up to 4e27dfec; appendix A: S1 935ff1e3, S2 cd2fa030 + 09cfcfe5 + 2eb9da39) |
 | Owner | DEV-Converse |
 | Code | `converse/hostproto.py` (frame, arguments, REV/FEATURES), `converse/hostcmds.py` (handshake, host commands, PING, loops, `HOST_LIMITS`), `converse/hostlink.py` (link and remote user state), `converse/permlinks.py` (partners, dial plan, route check), `cli/LocalConverse.py` (AX.25/NET/ROM transport, settings, states), `cli/cli_frontends/cliConvLink.py` (lines over AX.25), `cli/converse_l4.py` (link over NET/ROM L4), `cli/converse_tcp.py` (TCP transport, appendix A), `converse/tnb_conv.py` (TNB import) |
 | Layer | AX.25 L7 (I frames, PID 0xF0) via the node command `convers`, or a NET/ROM L4 connection to the partner node, or TCP (appendix A); text, line by line |
@@ -173,8 +173,8 @@ See section 3. Name takeover: partner `md9nod` without a fixed name sends
 
 ## Appendix A: TCP transport (not yet merged)
 
-Stage S1 (dialling) is planned for the next merge (935ff1e3), stage S2 (server) waits for the security review
-(cd2fa030). The host protocol (sections 2–5) is unchanged; only the transport is new.
+Stage S1 (dialling) is planned for the next merge (935ff1e3). Stage S2 (server) is reviewed by DEV-Security
+(cd2fa030, 09cfcfe5, 2eb9da39) but not merged yet. The host protocol (sections 2–5) is unchanged; only the transport is new.
 
 **Code:** `cli/converse_tcp.py` (`TcpNet` network thread with selectors, `TcpHostLink` one link, `TcpServer`
 accept, address cache, setup check); `cli/LocalConverse.py` (`_dial_tcp`, `_tcp_incoming`, `_tcp_server_cfg`,
@@ -223,7 +223,12 @@ Per partner as in section 4 (`idle` → `connecting` → `up`, plus `off`, `held
   `closed by partner`, `read`/`write`, `send queue full`; accepting `login timeout`, `no HOST line`,
   `tcp_blocked: foreign protocol`, `link reorg`.
 - Line up to 2048 bytes (as TNN); send buffer 64 KiB, more means disconnect; login deadline 15 s until the HOST
-  exchange; one link per partner, a new one replaces the old.
+  exchange.
+- One link per partner: a second TCP link of the same partner replaces the running one only after it has passed
+  the HOST exchange; until then the old link keeps running. If the new one misses the login deadline
+  (`login timeout`), the old one stays. A host known via the running link of the same partner counts as the new
+  link of that partner, not as a loop.
+- If two partners have the same address, only one of them can come in over TCP; PoPT warns in the log.
 - Names are never resolved in the accept path, only beforehand in a thread and again every 10 min. IPv4 in IPv6
   (`::ffff:`) counts as IPv4.
 - If the server cannot bind (port in use), reason and port appear in the warning line of the tab and in the log;
@@ -260,7 +265,7 @@ is needed before HOST.
 ### A.9 Examples
 
 Dialling: `CONV C md2tcp 192.0.2.10 10093` → partner `md2tcp`, way TCP, address 192.0.2.10, port 10093. Log:
-`Converse: dialing host link md2tcp over TCP (md2tcp@192.0.2.10:10093)`, then `... host link md2tcp is up`.
+`Converse: dialing host link md2tcp over TCP (host-xxxxxx, port 10093)` (address masked in the log), then `... host link md2tcp is up`.
 
 Accepting: server on 0.0.0.0:10094, partner `md3cnv` "accept only", address 198.51.100.7, without call.
 Connection from 198.51.100.7 → `convers` (optional) → `/\xff\x80HOST md3cnv ...` → answer with the own HOST line.
