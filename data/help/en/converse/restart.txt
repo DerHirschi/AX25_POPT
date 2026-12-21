@@ -1,0 +1,5 @@
+# PoPT converse help (restart, en) - /help in the converse, lines <= 79 chars
+@short sysop: restart the host links
+@syntax /restart
+Clears the locks of all partners (e.g. after a loop) and dials again
+at once, like CONV R at the node prompt.

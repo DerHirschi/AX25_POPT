@@ -1,0 +1,13 @@
+# PoPT CLI help (webuser, en) - lines <= 79 chars, see data/help/README.txt
+@short Web accounts of the BBS web (sysop)
+@syntax WEBUSER
+@syntax WEBUSER O
+@syntax WEBUSER <call> FULL|LIMITED|OFF
+@syntax WEBUSER <call> RESET
+Without an argument: all web accounts with state, password date and block.
+O shows the open registrations still waiting for the radio confirmation
+(call, minutes left, IP address).
+FULL approves an account, LIMITED allows reading only, OFF switches it off.
+RESET removes the password; the owner then registers again by radio.
+The command never shows passwords or confirmation codes.
+Only after the sysop login (SYS) and only while the BBS web runs.

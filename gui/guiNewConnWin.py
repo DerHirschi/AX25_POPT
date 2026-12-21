@@ -9,6 +9,15 @@ from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import PoPTToplevel
 
+CONN_HISTORY_MAX = 100      # cleanup 13g (user decision 2026-12-18): oldest entries drop out
+
+
+def trim_conn_history(hist: dict, limit: int = CONN_HISTORY_MAX) -> dict:
+    """ Keep the newest `limit` entries in place (dict insertion order: oldest first). """
+    for key in list(hist.keys())[:max(0, len(hist) - limit)]:
+        del hist[key]
+    return hist
+
 
 def getNew_ConnHistory(own_call: str,
                        ssid: int,
@@ -386,6 +395,7 @@ class NewConnWin(PoPTToplevel):
                         add_str=addrs_str,
                         port_id=self._port_index,
                     )
+                    trim_conn_history(self._conn_hist)
                     self._main.ch_status_update()
                     self._destroy_new_conn_win()
                 else:

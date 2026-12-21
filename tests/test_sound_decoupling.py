@@ -78,7 +78,7 @@ class TestNullSound(unittest.TestCase):
         self.assertFalse(self.snd.master_sprech_on)
 
     def test_silent(self):
-        self.assertFalse(self.snd.sprech('DL1ABC', wait=False))
+        self.assertFalse(self.snd.sprech('MD1ABC', wait=False))
         self.assertFalse(self.snd.sound_play('x.wav'))
         self.assertEqual(self.snd.get_sound_thread(), [])
         self.assertFalse(self.snd.is_gTTS())

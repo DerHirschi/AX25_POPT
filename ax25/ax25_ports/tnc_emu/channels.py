@@ -77,6 +77,7 @@ class Channel:
         self.dest = ''
         self.digis = []
         self.active = False         # link not disconnected (set on C / incoming, cleared on link down)
+        self.up = False             # CONNECTED reported for the current link (cleared on link down / new C)
         self.params = {}
 
     def reset(self, mycall: str, params: dict):
@@ -85,6 +86,7 @@ class Channel:
         self.dest = ''
         self.digis = []
         self.active = False
+        self.up = False
         self.params = dict(params)
 
 

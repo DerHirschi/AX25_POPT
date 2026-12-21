@@ -67,3 +67,42 @@ class TestSlaveRestart(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestMasterRxDispatch(unittest.TestCase):
+    """ PRIO 39 M1: the master hands frames of other TNC channels to the slave of that channel """
+    def setUp(self):
+        self.master = port(1, 0)
+        self.master.multi_ch_tnc = MultiChannelTNC(self.master, None)
+        self.got = []
+        slave = port(4, 2, master=1)
+        slave.multi_ch_process_rx_buf = self.got.append
+        self.master.multi_ch_tnc.init_multi_channel_slave(2, slave)
+
+    @staticmethod
+    def buf(channel):
+        from ax25.ax25_ports.ax25Port_Classes import RxBuf
+        b = RxBuf()
+        b.tnc_channel, b.raw_data = channel, b'x'
+        return b
+
+    def test_frame_reaches_slave(self):
+        b = self.buf(2)
+        self.assertTrue(self.master.multi_ch_tnc.multi_ch_rx(b))
+        self.assertEqual(self.got, [b])
+
+    def test_channel_without_slave_dropped(self):
+        self.assertFalse(self.master.multi_ch_tnc.multi_ch_rx(self.buf(5)))
+        self.assertEqual(self.got, [])
+
+    def test_slave_and_plain_port_do_not_dispatch(self):
+        handler = SimpleNamespace(get_port_by_index=lambda i: self.master)
+        s = port(5, 3, master=1)
+        s.multi_ch_tnc = MultiChannelTNC(s, handler)
+        self.assertFalse(s.multi_ch_tnc.multi_ch_rx(self.buf(2)))
+        plain = port(6, 0)
+        plain.port_get_port_cfg = lambda: {}
+        plain.multi_ch_tnc = MultiChannelTNC(plain, None)
+        self.assertFalse(plain.multi_ch_tnc.multi_ch_rx(self.buf(2)))
+        self.assertEqual(self.got, [])
+

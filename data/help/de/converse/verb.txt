@@ -1,0 +1,5 @@
+# PoPT-Converse-Hilfe (verb, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short ausführliche Meldungen ein/aus
+@syntax /verbose
+Zeigt zusätzlich An- und Abmeldungen in Kanälen, in denen du nicht
+bist.

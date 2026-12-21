@@ -1,0 +1,5 @@
+# PoPT converse help (pers, en) - /help in the converse, lines <= 79 chars
+@short personal text (also /note)
+@syntax /personal [text]
+Shown after your name in /who, e.g. name and QTH. Without a text the
+saved one is shown.

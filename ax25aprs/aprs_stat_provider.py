@@ -20,8 +20,7 @@ from datetime import datetime
 from cfg.constant import SQL_TIME_FORMAT
 from core.statistics.periods import bucket_of, bucket_starts
 from core.statistics.provider import StatProvider
-from core.statistics.types import ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Table, \
-    TableDef, ViewDef
+from core.statistics.types import ColumnDef, Entity, Kpi, MetricDef, Series, SeriesSet, Table, TableDef
 from fnc.str_fnc import convert_str_to_datetime
 
 MS_TO_KMH = 3.6
@@ -241,16 +240,8 @@ class APRSStatProvider(StatProvider):
                          [ColumnDef(cid, f'stat_c_aprs_{cid}', unit) for cid, unit, _c, _f in STATION_COLUMNS],
                          default_sort='last', entity_type='station')]
 
-    def views(self):
-        by_station = {'by_entity': True}
-        return [ViewDef('wx', 'stat_v_aprs_wx', [
-            PanelDef('timeseries', ['wx_temp'], dict(by_station), 'stat_m_wx_temp'),
-            PanelDef('timeseries', ['wx_pressure'], dict(by_station), 'stat_m_wx_pressure'),
-            PanelDef('timeseries', ['wx_wind', 'wx_gust'], dict(by_station), 'stat_m_wx_wind'),
-            PanelDef('timeseries', ['wx_rain_1h'], dict(by_station), 'stat_m_wx_rain_1h'),
-            PanelDef('timeseries', ['wx_humidity'], dict(by_station), 'stat_m_wx_humidity'),
-            PanelDef('table', ['wx_stations']),
-        ])]
+    # no views (user 20.12.): APRS weather is not shown in the statistics window, only in the WX window
+    # (G2), which reads series/table/entities of this provider through the hub
 
     def entities(self, entity_type, start, end):
         if entity_type != 'station':
@@ -305,8 +296,7 @@ class APRSStatProvider(StatProvider):
         return Table('wx_stations', rows)
 
     def kpis(self, start, end):
-        out = [Kpi('wx_stations', 'stat_k_aprs_wx_stations', float(len(self.station_rows(start, end))),
-                   cli_label='WX stations')]
+        out = []
         stats = self._get_mon_stats() if self._get_mon_stats is not None else None
         if stats is not None:
             # live monitor counters (memory only): packets received in the last 10 minutes, trend per minute

@@ -9,7 +9,9 @@ and the program settings go into the main config key 'ext_process' (cfg/ext_proc
 The form (form['direwolf']) holds strings and bools:
     name, exe, conf, extra_args (one string, split like a command line - never run by a shell),
     autostart, restart, ready_timeout, restart_backoff ("5, 10, 30, 60"), restart_max,
-    restart_window, stop_timeout
+    restart_window, stop_timeout,
+    conf_mode ('own' | 'popt', stage 2), g_<key> for every value of the generated conf
+    (direwolf_conf.GEN_DEFAULTS without mycall: MYCALL and KISSPORT come from the port itself)
 Errors use the format of model.collect(): [(field, text key, format args)].
 
 Status helpers turn ExtProcessManager.snapshot() into (state tag, text key, args) for the view.
@@ -18,6 +20,7 @@ No Tk here; tests run without a display.
 import shlex
 
 from core.ext_process import direwolf as dw
+from core.ext_process import direwolf_conf as dwc
 from core.ext_process import manager as em
 
 TYPE_CHOICE = 'DIREWOLF'            # pseudo type in the type list
@@ -31,7 +34,14 @@ FIELD_LABELS = dict(
     dw_name='dw_name', dw_exe='dw_exe', dw_conf='dw_conf', dw_extra_args='dw_extra_args',
     dw_ready_timeout='dw_ready_timeout', dw_restart_backoff='dw_restart_backoff',
     dw_restart_max='dw_restart_max', dw_restart_window='dw_restart_window', dw_stop_timeout='dw_stop_timeout',
+    dw_conf_mode='dw_conf_mode', dw_kiss_port='dw_kiss_port', dw_g_mycall='dw_g_mycall',
 )
+# stage 2: form fields of the generated conf (form key g_<key>)
+GEN_INT_FIELDS  = ('arate', 'modem', 'ptt_gpio', 'dcd_gpio', 'txdelay', 'txtail', 'slottime', 'persist', 'dwait',
+                   'fx25tx', 'il2ptx')
+GEN_STR_FIELDS  = ('adevice', 'ptt_type', 'ptt_device', 'ptt_line')
+GEN_BOOL_FIELDS = ('ptt_invert', 'fulldup')
+FIELD_LABELS.update({f'dw_g_{key}': f'dw_g_{key}' for key in GEN_INT_FIELDS + GEN_STR_FIELDS + GEN_BOOL_FIELDS})
 NUMBER_FIELDS = ('ready_timeout', 'restart_max', 'restart_window', 'stop_timeout')
 
 # manager state -> (state tag for show_state, text key)
@@ -95,7 +105,37 @@ def dw_form(inst_cfg: dict) -> dict:
         restart_max=_fmt_num(cfg['restart_max']),
         restart_window=_fmt_num(cfg['restart_window']),
         stop_timeout=_fmt_num(cfg['stop_timeout']),
+        **gen_form(cfg),
     )
+
+
+def gen_form(cfg: dict) -> dict:
+    """ conf_mode + g_<key> strings/bools of an instance config """
+    mode = cfg.get('conf_mode', dwc.CONF_MODE_OWN)
+    gen = dwc.normalize_gen(cfg.get('gen'))
+    out = dict(conf_mode=mode if mode in dwc.CONF_MODES else dwc.CONF_MODE_OWN)
+    for key in GEN_INT_FIELDS:
+        out[f'g_{key}'] = str(gen[key])
+    for key in GEN_STR_FIELDS:
+        out[f'g_{key}'] = gen[key]
+    for key in GEN_BOOL_FIELDS:
+        out[f'g_{key}'] = bool(gen[key])
+    return out
+
+
+def port_mycall(port_cfg) -> str:
+    """ MYCALL of a generated conf: the first station call of the port ('' if none) """
+    calls = (port_cfg or {}).get('parm_StationCalls') or []
+    return str(calls[0]).upper() if calls else ''
+
+
+def port_tcp(port_cfg) -> int:
+    """ KISSPORT of a generated conf: the TCP port of the PoPT port (0 if not a number) """
+    parm = tuple((port_cfg or {}).get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
+    try:
+        return int(str(parm[1]).strip())
+    except (TypeError, ValueError):
+        return 0
 
 
 def dw_form_of(port_cfg: dict, ext_cfgs=None) -> dict:
@@ -124,8 +164,26 @@ def _float(text):
         return None
 
 
-def instance_from_form(form: dict):
-    """ -> (instance cfg dict, errors). Paths stay as typed (strip only). """
+def gen_from_form(form: dict, port_cfg=None):
+    """ -> (gen dict, errors) from the g_<key> fields; MYCALL from the port """
+    errors = []
+    gen = dwc.new_gen(mycall=port_mycall(port_cfg))
+    for key in GEN_INT_FIELDS:
+        val = _float(form.get(f'g_{key}', gen[key]))
+        if val is None or val != int(val):
+            errors.append((f'dw_g_{key}', 'tn_err_number', ()))
+        else:
+            gen[key] = int(val)
+    for key in GEN_STR_FIELDS:
+        gen[key] = str(form.get(f'g_{key}', gen[key]) or '').strip()
+    for key in GEN_BOOL_FIELDS:
+        gen[key] = bool(form.get(f'g_{key}', gen[key]))
+    return gen, errors
+
+
+def instance_from_form(form: dict, port_cfg=None):
+    """ -> (instance cfg dict, errors). Paths stay as typed (strip only).
+        port_cfg: the port being saved (stage 2: MYCALL and KISSPORT of the generated conf). """
     errors = []
     inst = dw.new_instance_cfg(
         name=str(form.get('name', '') or '').strip(),
@@ -153,6 +211,15 @@ def instance_from_form(form: dict):
                 break
             waits.append(val)
     inst['restart_backoff'] = waits
+    mode = form.get('conf_mode', dwc.CONF_MODE_OWN)
+    inst['conf_mode'] = mode if mode in dwc.CONF_MODES else dwc.CONF_MODE_OWN
+    inst['gen'], gen_errors = gen_from_form(form, port_cfg)
+    if inst['conf_mode'] == dwc.CONF_MODE_POPT:
+        errors += gen_errors
+        inst['kiss_port'] = port_tcp(port_cfg)
+    else:
+        if gen_errors:                          # not used: keep the stored values valid
+            inst['gen'] = dwc.new_gen(mycall=port_mycall(port_cfg))
     return inst, errors
 
 
@@ -161,7 +228,7 @@ def check_instance(inst: dict, check_files: bool = True):
     errs, warnings, _info = dw.check_instance_cfg(inst, check_files=check_files)
     errors = []
     for text in errs:
-        field = text.split(':', 1)[0].strip()
+        field = text.split(':', 1)[0].strip().replace('gen.', 'g_')
         errors.append((f'dw_{field}' if f'dw_{field}' in FIELD_LABELS else 'dw_name', 'dw_err_text', (text,)))
     return errors, warnings
 
@@ -169,7 +236,7 @@ def check_instance(inst: dict, check_files: bool = True):
 def apply_to_cfg(new: dict, form: dict, errors: list, check_files: bool = True):
     """ model.collect() hook for kind 'direwolf': port saved as KISSTCP + instance reference """
     dwf = form.get('direwolf') or {}
-    inst, errs = instance_from_form(dwf)
+    inst, errs = instance_from_form(dwf, new)
     errors += errs
     if not errs:
         more, _warn = check_instance(inst, check_files=check_files)
@@ -194,13 +261,13 @@ def merge_instance(ext_cfgs: list, inst: dict) -> list:
     return result
 
 
-def save_instance(form: dict, cfg=None) -> bool:
-    """ Store form['direwolf'] in 'ext_process' (call after a successful collect).
-        True if the instance config changed (port reinit restarts the program). """
+def save_instance(form: dict, cfg=None, port_cfg=None) -> bool:
+    """ Store form['direwolf'] in 'ext_process' (call after a successful collect, port_cfg =
+        the saved port). True if the instance config changed (port reinit restarts the program). """
     if cfg is None:
         from cfg.popt_config import POPT_CFG
         cfg = POPT_CFG
-    inst, errors = instance_from_form(form.get('direwolf') or {})
+    inst, errors = instance_from_form(form.get('direwolf') or {}, port_cfg)
     if errors:
         return False
     old_list = cfg.get_ext_process_cfg()
@@ -210,9 +277,35 @@ def save_instance(form: dict, cfg=None) -> bool:
     return stored != find_instance(inst['name'], old_list)
 
 
-def conf_hints(form: dict):
+def gen_preview(form: dict, port_cfg=None):
+    """ (text of the generated conf, errors [str]) for the preview """
+    gen, errs = gen_from_form(form or {}, port_cfg)
+    if errs:
+        return '', ['{}: number'.format(field[5:]) for field, _k, _a in errs]
+    kiss = port_tcp(port_cfg)
+    errors = dwc.check_gen(gen, kiss)
+    if errors:
+        return '', errors
+    return dwc.build_conf(gen, kiss), []
+
+
+def audio_choices(devices) -> list:
+    """ Combobox values 'plughw:1,0' from list_audio_devices() and a label per value """
+    return [dev for dev, _label in devices or []]
+
+
+def conf_hints(form: dict, port_cfg=None):
     """ [(state tag, text)] about the conf for the view: warnings of the check, KISS port """
     dwf = form or {}
+    if dwf.get('conf_mode') == dwc.CONF_MODE_POPT:
+        hints = [('up', 'dw_hint_gen', ())]
+        if not port_mycall(port_cfg):
+            hints.append(('down', 'dw_hint_gen_nocall', ()))
+        if dwf.get('g_ptt_type', 'none') == 'none':
+            hints.append(('wait', 'dw_hint_ptt_vox', ()))
+        elif dwf.get('g_ptt_type') == 'gpio':
+            hints.append(('wait', 'dw_hint_gpio', (dwf.get('g_ptt_gpio', ''),)))
+        return hints
     conf = str(dwf.get('conf', '') or '').strip()
     if not conf:
         return [('off', 'dw_hint_no_conf', ())]
@@ -263,6 +356,14 @@ def fmt_duration(seconds) -> str:
     hours, rest = divmod(seconds, 3600)
     minutes, secs = divmod(rest, 60)
     return f'{hours}:{minutes:02d}:{secs:02d}'
+
+
+def leftover_pid(snapshot):
+    """ PID of a Dire Wolf left over from an earlier PoPT run (button 'End old instance'), else None """
+    if not snapshot or snapshot.get('state') != em.STATE_FOREIGN:
+        return None
+    pid = snapshot.get('leftover_pid')
+    return pid if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1 else None
 
 
 def buttons_enabled(snapshot) -> dict:

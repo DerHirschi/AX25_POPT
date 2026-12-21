@@ -8,6 +8,7 @@ from cfg.popt_config import POPT_CFG
 from core.routing.constants import rtt2qual
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_tables import bind_deselect
+from gui.gui_classes.guiCL_tooltip import Tooltip   # noqa: F401  shared tooltip (PRIO 40); routing users import it here
 from gui.routing.status_model import link_state
 
 # State colours (light theme, dark theme). Colour is never the only signal: every
@@ -275,58 +276,3 @@ class LogText(ttk.Frame):
 
     def clear(self):
         self.text.delete('1.0', tk.END)
-
-
-class Tooltip:
-    """Help text shown while the mouse rests on a widget (theme colours of the window)."""
-    DELAY = 600                     # ms
-
-    def __init__(self, widget, text: str, wraplength: int = 360):
-        self._widget, self._text, self._wrap = widget, text, wraplength
-        self._after = None
-        self._tip = None
-        widget.bind('<Enter>', self._schedule, add='+')
-        widget.bind('<Leave>', self._hide, add='+')
-        widget.bind('<ButtonPress>', self._hide, add='+')
-
-    def set_text(self, text: str):
-        """New help text (shown from the next hover on)."""
-        self._text = text
-
-    def _schedule(self, _event=None):
-        self._cancel()
-        self._after = self._widget.after(self.DELAY, self._show)
-
-    def _cancel(self):
-        if self._after is not None:
-            try:
-                self._widget.after_cancel(self._after)
-            except tk.TclError:
-                pass
-            self._after = None
-
-    def _show(self):
-        self._after = None
-        if self._tip is not None or not self._text:
-            return
-        try:
-            x = self._widget.winfo_rootx() + 12
-            y = self._widget.winfo_rooty() + self._widget.winfo_height() + 4
-            tip = tk.Toplevel(self._widget)
-            tip.wm_overrideredirect(True)
-            tip.wm_geometry(f'+{x}+{y}')
-            frame = ttk.Frame(tip, padding=6, relief=tk.SOLID, borderwidth=1)
-            frame.pack()
-            ttk.Label(frame, text=self._text, wraplength=self._wrap, justify=tk.LEFT).pack()
-            self._tip = tip
-        except tk.TclError:
-            self._tip = None
-
-    def _hide(self, _event=None):
-        self._cancel()
-        if self._tip is not None:
-            try:
-                self._tip.destroy()
-            except tk.TclError:
-                pass
-            self._tip = None

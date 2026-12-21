@@ -61,7 +61,7 @@ oder Ergänzungen gegenüber TF.
   Richtungen über eine Queue.
 
 
-2. Port-Konfiguration (parm_tnc2emu, CFG_SCHEMA 5)
+2. Port-Konfiguration (parm_tnc2emu)
 ══════════════════════════════════════════════════════════════════════════
 
   Schlüssel        Werte / Standard                 Bedeutung
@@ -366,6 +366,32 @@ oder Ergänzungen gegenüber TF.
   Rufzeichen werden als CALL bzw. CALL-SSID geschrieben (SSID 0 ohne
   Endung). Bytes unter 0x20 im Call erscheinen als ^x.
 
+7.7 Link-Ereignisse aus PoPT (AX25Conn._emit_event, DEV-AX25)
+
+  Die Statusmeldungen aus 7.6 entstehen aus Ereignissen der gebundenen
+  AX25Conn. Sie ruft im L2-Thread des Funkports
+  app_bind.on_event(conn, kind, info) auf, nur wenn eine Bindung gesetzt
+  ist. Fehler darin werden geloggt, nie weitergeworfen. Der Emulator stellt
+  das Ereignis nur in seine Queue, ausgewertet wird im Port-Thread.
+
+    kind            info
+    'connected'     {'dir': 'fm' (ankommend) | 'to' (abgehend)}
+    'disconnected'  {'dir': 'fm' (Gegenseite oder Link beendet) | 'to' (DISC von uns),
+                     'reason': '' | 'busy' (DM auf unser SABM) | 'failed' (N2 bei unserem SABM)}
+    'reset'         {'dir': 'fm' (SABM der Gegenseite im verbundenen Zustand) | 'to' (unser SABM, N2)}
+    'frmr'          {'dir': 'fm', 'frmr': bytes (I-Feld, 3 Bytes bei Modulo 8)}
+
+  Zuordnung zu 7.6: connected → CONNECTED (dir wird nicht ausgewertet);
+  disconnected → DISCONNECTED, mit reason busy → BUSY, failed → LINK
+  FAILURE; reset → LINK RESET fm/to; frmr → FRAME REJECT fm.
+  [PoPT] FRAME REJECT to (selbst gesendetes FRMR) kommt nicht vor: PoPT
+  sendet kein FRMR (AX.25 2.2, siehe ax25dec_enc.py), _emit_event liefert
+  'frmr' nur mit dir 'fm'. Der Emulator könnte dir 'to' trotzdem melden.
+  Wird eine ankommende Verbindung erst nach dem Aufbau gebunden, meldet
+  ChannelBinder.attach das CONNECTED selbst. Ein zweites 'connected' für
+  denselben Link verwirft die Sitzung (Review R20a MUSS-1): keine zweite
+  Meldung, kein zweiter Ctext über Funk.
+
 
 8. WA8DED-Hostmode
 ══════════════════════════════════════════════════════════════════════════
@@ -515,9 +541,15 @@ oder Ergänzungen gegenüber TF.
             ersten Bytes. Die Erkennung ist im Terminalmodus weich: ESC,
             ^Q, ^X und Text sind erwartet.
           - [PoPT] Im Hostmode beginnt jeder Block mit einer Kanalnummer.
-            Manche Blöcke sehen aus wie SOCKS (04 01 …, 05 01 00 …). Beginnt
-            die Sitzung mit einer gültigen Kanalnummer (oder 0xFF), wird
-            darum nicht geprüft. Im KISS-Modus gilt 'kiss', sonst 'any'.
+            Beginnt die Sitzung mit einer gültigen Kanalnummer (oder 0xFF),
+            wird nicht auf fremde Protokolle geprüft. Im KISS-Modus gilt
+            'kiss', sonst 'any'. Grund: Seit e72632ab (DEV-Security) gilt
+            '05 01 00 …' nicht mehr als SOCKS5. Mehrere Blöcke in einem
+            Schreibvorgang, die mit Kanal 4 beginnen, sehen aber weiter wie
+            SOCKS4 aus: z. B. '04 01 00 47 00 01 00 47 00 01 00 47' (Kanal 4 G,
+            Kanal 0 G, Kanal 0 G; das NUL hinter Byte 8 gilt als Ende der
+            User-ID). Die Ausnahme bleibt darum. Ein Browser beginnt immer mit
+            einem Buchstaben und fällt nie unter sie (Review R19f 4.4).
           - [PoPT] Schutz gegen Webseiten (Review R19f): Ein Browser kann per
             POST an 127.0.0.1:<port> senden. Im Terminalmodus würden ESC-
             Zeilen im Body als Befehle laufen. Darum prüft der Emulator
@@ -527,11 +559,16 @@ oder Ergänzungen gegenüber TF.
               PUT, OPTIONS, CONNECT, DELETE, PATCH, PROPFIND, TRACE; groß
               geschrieben) und einem Ziel '/', '*' oder 'http(s):', wird
               getrennt. Die ersten Bytes werden zurückgehalten, bis das
-              entschieden ist (höchstens bis 'METHODE https:').
+              entschieden ist (höchstens bis 'METHODE https:'). Leere Zeilen
+              (CR/LF) vor der Request-Zeile werden übergangen, wie es ein
+              HTTP-Server tut (RFC 9112 §2.2, Review R19g TNC-S5). Kommen nur
+              leere Zeilen, hält der Emulator davon höchstens die letzten 64
+              Bytes zurück.
             · Enthält eine Zeile in den ersten 4096 Bytes einen typischen
               Header (Host:, Origin:, User-Agent:, Referer:, Sec-Fetch-…:),
               wird ebenfalls getrennt. Das gilt nicht, wenn die Sitzung binär
-              beginnt (Hostmode, KISS).
+              beginnt (Hostmode, KISS). ESC, CR und LF gelten dabei nicht als
+              binärer Anfang.
             · Gemeldet wird an Security als 'protocol_probe' (probe 'http').
               Die Trennung erfolgt immer, auch wenn die Regel nur warnt.
           - Ein Client, der 2 s lang nichts liest, wird getrennt.
@@ -614,3 +651,23 @@ oder Ergänzungen gegenüber TF.
   - zwei PoPT-Kopien über AXIP (127.0.0.1:10094/10095);
   - Emulator auf TCP 127.0.0.1:10093;
   - Rufzeichen MD1TNC und MD2xxx.
+  [PoPT] Ergebnis T9 (20.12.2026, Scratch-Kopien mit allen Review-Diffs):
+  - 13 von 13 Prüfpunkten erfüllt:
+    · I, C, CONNECTED, Ctext des Nodes, L;
+    · Rück-Connect des Nodes kommt auf Kanal 2 als
+      "CONNECTED to MD1TNC-1 via MD2NOD";
+    · 20 × 256 Bytes ohne Verlust und in Reihenfolge (rund 540 B/s über
+      AXIP mit den Standard-L2-Werten);
+    · Monitor auf Kanal 0;
+    · D auf beiden Kanälen.
+  - Poll-Antwortzeit:
+    · Median 1,2 ms, p95 2,4 ms, höchstens 82 ms;
+    · 1584 Abfragen.
+  - Ein POST mit langem Pfad wird am laufenden Port getrennt und an
+    Security gemeldet.
+  - Logbuch:
+    · Client verbunden/getrennt;
+    · Connect/Disconnect je Kanal;
+    · Start und Ende des Ports.
+  - Hinweis: Die Ereignisse (CONNECTED/DISCONNECTED) kamen im Test von
+    einem Platzhalter für den Haken _emit_event (DEV-AX25, noch offen).

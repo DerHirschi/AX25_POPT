@@ -34,6 +34,30 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'Port wizard: {ex!r}', exc_info=True)
 
+    def _open_beacon_wizard(self):
+        """ Settings > Beacon assistant (DEV-Wizard W3); imported late like the port wizard. """
+        try:
+            from gui.wizard.beacon_app import open_beacon_wizard
+            open_beacon_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Beacon wizard: {ex!r}', exc_info=True)
+
+    def _open_netrom_wizard(self):
+        """ Settings > NET/ROM link assistant (DEV-Wizard W6); imported late like the port wizard. """
+        try:
+            from gui.wizard.netrom_app import open_netrom_wizard
+            open_netrom_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'NET/ROM link wizard: {ex!r}', exc_info=True)
+
+    def _open_setup_center(self):
+        """ Settings > Setup & assistants (DEV-Wizard S9): assistants + setup check. """
+        try:
+            from gui.wizard.center_app import open_setup_center
+            open_setup_center(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Setup center: {ex!r}', exc_info=True)
+
     # ===================================
     # Main Menu Bar
     def init_menubar(self):
@@ -132,6 +156,8 @@ class GuiUtilities:
                               underline=0)
         MenuTools.add_command(label=self._getTabStr('mesh_chat'),                     # mesh console (Meshtastic)
                               command=lambda: self._toplevelMng.open_window('mesh_chat'))
+        MenuTools.add_command(label=self._getTabStr('t2e_term_title'),                # TNC2-EMU terminal (DEV-TNC)
+                              command=lambda: self._toplevelMng.open_window('tnc_term'))
         MenuTools.add_separator()
         MenuTools.add_command(label=self._getTabStr('right_level_editor'),
                               command=lambda: self._toplevelMng.open_window('right_level_editor'),
@@ -160,8 +186,17 @@ class GuiUtilities:
         MenuSettings.add_command(label=self._getTabStr('settings'),
                                  command=lambda: self._toplevelMng.open_settings_window('all_sett'),
                                  underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_sc_menu'),
+                                 command=self._open_setup_center,
+                                 underline=0)
         MenuSettings.add_command(label=self._getTabStr('wz_pw_menu'),
                                  command=self._open_port_wizard,
+                                 underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_bw_menu'),
+                                 command=self._open_beacon_wizard,
+                                 underline=0)
+        MenuSettings.add_command(label=self._getTabStr('wz_nl_menu'),
+                                 command=self._open_netrom_wizard,
                                  underline=0)
         MenuSettings.add_separator()
 

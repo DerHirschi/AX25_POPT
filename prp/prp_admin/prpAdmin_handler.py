@@ -98,12 +98,14 @@ SUB_OP_OPS = {
     6:  ('get',            ('get',)),                   # GET_LOGS
     7:  ('clear',          ('clear',)),                 # CLEAR_LOGS
     8:  ('disconnect_all', ('disconnect_all',)),        # DISCONNECT_ALL
-    9:  ('restart',        ('restart',)),               # RESTART_POPT
+    9:  ('restart',        ('restart',                  # RESTART_POPT
+                            # P-11: managed external programs (core/ext_process), by name only
+                            'extproc_start', 'extproc_stop', 'extproc_restart')),
     10: ('reboot',         ('reboot',)),                # REBOOT
     11: ('shutdown',       ('shutdown',)),              # SHUTDOWN
     12: ('info',           ('info', 'chunk', 'list')),  # FILE_DOWNLOAD (list: Dateibrowser)
     13: ('chunk',          ('chunk',)),                 # FILE_CHUNK_REQ
-    14: ('sysinfo',        ('sysinfo',)),               # SYS_INFO
+    14: ('sysinfo',        ('sysinfo', 'extproc_list')),  # SYS_INFO (extproc_list: login only, P-11)
     15: ('ping',           ('ping',)),                  # PING
     16: ('run',            ('run',)),                   # RUN_COMMAND
     17: ('cancel',         ('cancel',)),                # CANCEL

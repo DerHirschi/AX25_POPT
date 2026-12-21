@@ -3,6 +3,8 @@ from tkinter import ttk
 from tkinter.messagebox import askyesno
 
 from cfg.default_config import getNew_BBS_FWD_cfg
+from cli.cli_main.login_pw import PW_TYPES, PW_TYPE_OFF, norm_pw_type
+from bbs.bbs_fwd_w0rli import FWD_MODES, norm_fwd_mode
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import get_list_fm_viaStr, validate_ax25Call
@@ -98,6 +100,9 @@ class BBS_FWD_Settings(ttk.Frame):
         bin_mode_var          = tk.BooleanVar(self, value=cfg.get('bin_mode',             False))
         conn_timeout_var      = tk.StringVar(self, value=cfg.get('t_o_next_conn',        '5'))
         dead_conn_timeout_var = tk.StringVar(self, value=cfg.get('t_o_dead_conn',        '5'))
+        fwd_in_l4_var         = tk.BooleanVar(self, value=bool(cfg.get('fwd_in_l4',     False)))
+        sf_pw_type_var        = tk.StringVar(self, value=norm_pw_type(cfg.get('sf_pw_type', PW_TYPE_OFF)))
+        fwd_mode_var          = tk.StringVar(self, value=norm_fwd_mode(cfg.get('fwd_mode')))
 
         #pn_fwd_var            = tk.BooleanVar(self, value=cfg.get('pn_fwd',               True))
         #bl_fwd_var            = tk.BooleanVar(self, value=cfg.get('bl_fwd',               True))
@@ -189,6 +194,9 @@ class BBS_FWD_Settings(ttk.Frame):
         conn_timeout_f      = ttk.Frame(r_frame, borderwidth=10)
         dead_conn_tout_f    = ttk.Frame(r_frame, borderwidth=10)
         conn_script_f       = ttk.Frame(r_frame, borderwidth=10)
+        fwd_in_l4_f         = ttk.Frame(r_frame, borderwidth=10)
+        sf_pw_f             = ttk.Frame(r_frame, borderwidth=10)
+        fwd_mode_f          = ttk.Frame(r_frame, borderwidth=10)
         # Pack it
         rev_fwd_frame.pack(     side=tk.TOP, expand=False, fill=tk.X)
         noConnect.pack(         side=tk.TOP, expand=False, fill=tk.X)
@@ -198,6 +206,9 @@ class BBS_FWD_Settings(ttk.Frame):
         conn_timeout_f.pack(    side=tk.TOP, expand=False, fill=tk.X)
         dead_conn_tout_f.pack(  side=tk.TOP, expand=False, fill=tk.X)
         conn_script_f.pack(     side=tk.TOP, expand=False, fill=tk.X)
+        fwd_in_l4_f.pack(       side=tk.TOP, expand=False, fill=tk.X)
+        sf_pw_f.pack(           side=tk.TOP, expand=False, fill=tk.X)
+        fwd_mode_f.pack(        side=tk.TOP, expand=False, fill=tk.X)
         #################
         # rev_fwd_frame
         ttk.Checkbutton(rev_fwd_frame,
@@ -259,6 +270,31 @@ class BBS_FWD_Settings(ttk.Frame):
                    command=self._open_conn_sc_win
                    ).pack(side="left", expand=False)
 
+        #################
+        # fwd_in_l4_f (rights review L7: off by default)
+        ttk.Checkbutton(fwd_in_l4_f,
+                        variable=fwd_in_l4_var,
+                        text=self._getTabStr('bbs_fwd_in_l4')).pack(side=tk.LEFT, expand=False)
+
+        #################
+        # sf_pw_f: password protected S&F (OpenBCM SFPWTYPE, PRIO 19)
+        ttk.Label(sf_pw_f, text=self._getTabStr('bbs_fwd_sf_pw')).pack(side=tk.LEFT, expand=False)
+        ttk.Combobox(sf_pw_f,
+                     textvariable=sf_pw_type_var,
+                     values=list(PW_TYPES),
+                     state='readonly',
+                     width=8).pack(side=tk.LEFT, expand=False, padx=5)
+        ttk.Label(sf_pw_f, text=self._getTabStr('bbs_fwd_sf_pw_hint')).pack(side=tk.LEFT, expand=False)
+        #################
+        # fwd_mode_f: FBB batch or W0RLI/MBL (one mail per exchange), AUTO from the SID (KOORDINATION>BBS-39)
+        ttk.Label(fwd_mode_f, text=self._getTabStr('bbs_fwd_mode')).pack(side=tk.LEFT, expand=False)
+        ttk.Combobox(fwd_mode_f,
+                     textvariable=fwd_mode_var,
+                     values=list(FWD_MODES),
+                     state='readonly',
+                     width=8).pack(side=tk.LEFT, expand=False, padx=5)
+        ttk.Label(fwd_mode_f, text=self._getTabStr('bbs_fwd_mode_hint')).pack(side=tk.LEFT, expand=False)
+
 
         return {
             'port_id_var'           : port_id_var,
@@ -277,6 +313,9 @@ class BBS_FWD_Settings(ttk.Frame):
             'pn_fwd_alter_path'     : pn_fwd_alter_path_var,
             'conn_timeout_var'      : conn_timeout_var,
             'dead_conn_timeout_var' : dead_conn_timeout_var,
+            'fwd_in_l4_var'         : fwd_in_l4_var,
+            'sf_pw_type_var'        : sf_pw_type_var,
+            'fwd_mode_var'          : fwd_mode_var,
         }
 
     def _del_homeBBS_tab(self):
@@ -364,6 +403,9 @@ class BBS_FWD_Settings(ttk.Frame):
             fwd_bbs_cfg['pn_fwd_alter_path']   = pn_fwd_alter_path
             fwd_bbs_cfg['t_o_next_conn']       = conn_timeout
             fwd_bbs_cfg['t_o_dead_conn']       = dead_conn_timeout
+            fwd_bbs_cfg['fwd_in_l4']           = bool(self._bbs_vars[k]['fwd_in_l4_var'].get())
+            fwd_bbs_cfg['sf_pw_type']          = norm_pw_type(self._bbs_vars[k]['sf_pw_type_var'].get())
+            fwd_bbs_cfg['fwd_mode']            = norm_fwd_mode(self._bbs_vars[k]['fwd_mode_var'].get())
             if k != dest_call:
                 self._bbs_vars[dest_call] = dict(self._bbs_vars[k])
                 self._set_tab_name(dest_call)

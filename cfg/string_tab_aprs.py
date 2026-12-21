@@ -10,9 +10,7 @@ _APRS = {
     # statistics provider 'aprs' (ax25aprs/aprs_stat_provider.py)
     'stat_area_aprs': ('APRS', 'APRS', 'APRS'),
     'stat_aprs_no_db': ('keine Datenbank', 'no database', 'geen database'),
-    'stat_v_aprs_wx': ('Wetterstationen', 'Weather stations', 'Weerstations'),
     'stat_t_aprs_wx_stations': ('Wetterstationen', 'Weather stations', 'Weerstations'),
-    'stat_k_aprs_wx_stations': ('Wetterstationen gehört', 'Weather stations heard', 'Weerstations gehoord'),
     'stat_k_aprs_rx_10m': ('APRS-Pakete (10 min)', 'APRS packets (10 min)', 'APRS-pakketten (10 min)'),
     'stat_m_wx_temp': ('Temperatur', 'Temperature', 'Temperatuur'),
     'stat_m_wx_pressure': ('Luftdruck', 'Air pressure', 'Luchtdruk'),

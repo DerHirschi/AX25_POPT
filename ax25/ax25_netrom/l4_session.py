@@ -7,6 +7,7 @@ from cfg.constant import CLI_TYP_NO_CLI, TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STAT
 from cfg.logger_config import LOG_BOOK, logger
 from cfg.log_helpers import fmt_logbook
 from cli import CLI_OPT, NoneCLI
+from ax25.ax25_ft.ft_transport import ft_rx, ft_cron, ft_disconnected, l4_backlog
 from cfg.default_config import getNew_station_cfg
 from cfg.popt_config import POPT_CFG
 
@@ -62,6 +63,7 @@ class _DummyUser:
     is_new = True
     # read by cliMain.__init__ (a CLI is built for every session, also for unknown calls)
     Encoding = 'UTF-8'
+    cli_sidestop = 0          # read by cliMain.send_output (0 = no paging)
     software_str = ''
     CText = ''
     Name = ''
@@ -79,9 +81,10 @@ class NetRomL4Session:
     """Minimal GUI/CLI-compatible NetRom L4 session adapter."""
 
     net_label = 'NET/ROM'      # shown in the channel's system messages
+    ft_stepwise = True         # file transfers send in pieces (the circuit queue has no room for a file)
 
     def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None,
-                 incoming: bool = False):
+                 incoming: bool = False, fixed_rights_level: str = ''):
         self._popt_handler = popt_handler
         self._userDB = popt_handler.userDB
         self.port_id = int(port_id)
@@ -93,6 +96,9 @@ class NetRomL4Session:
         # Direction first: the CLI reads it while it is built (BBS auto login only on our own
         # outgoing connections, review R18).
         self._incoming_conn = bool(incoming)
+        # Fixed rights level bound to the connection (UserDB.rights_manager.fixed_rights_level), e.g.
+        # a telnet guest that came over a local link stays a guest. Set before PRP and the CLI exist.
+        self.fixed_rights_level = str(fixed_rights_level or '')
         self.uid = f"NR-{int(time.time() * 1000)}-{id(self) & 0xFFFF:04X}"
         self.to_call_str_add = str(dest_call or '').upper()
         self.to_call_str = str(dest_call or '').upper()
@@ -269,7 +275,8 @@ class NetRomL4Session:
 
     @property
     def _is_service_connection(self):
-        return False
+        # like AX25Conn: the CLI decides (BOX/NODE: service channel >= 11, SYSOP/CONV: normal channel)
+        return bool(getattr(self.cli, 'service_cli', False))
 
     @property
     def prp(self):
@@ -297,7 +304,9 @@ class NetRomL4Session:
 
     @property
     def get_tx_buff_len(self):
-        return self.tx_buf_rawData.length + self._prp_raw_out.length
+        # + data queued on the circuit and not sent yet: file transfers send more only when this is 0
+        # (the L4 queue must stay below L4_MAX_TXQUEUE, DEV-FileTransfer S7)
+        return self.tx_buf_rawData.length + self._prp_raw_out.length + l4_backlog(self.circuit)
 
     @property
     def get_unACK_buff_len(self):
@@ -309,7 +318,7 @@ class NetRomL4Session:
 
     @property
     def is_tx_buff_empty(self):
-        return self.tx_buf_rawData.is_empty and self._prp_raw_out.is_empty
+        return self.tx_buf_rawData.is_empty and self._prp_raw_out.is_empty and not l4_backlog(self.circuit)
 
     def is_disco(self):
         return self._disconnected
@@ -420,6 +429,10 @@ class NetRomL4Session:
             self.rx_buf_last_data = bytearray(data)
             self._bbs_rx.buffer_write(bytes(data))
             return
+        if ft_rx(self, data):
+            # file transfer (header line or running transfer, as AX25Conn: before PRP and CLI; S7)
+            self.rx_buf_last_data = bytearray()
+            return
         if self._has_prp:
             data = self._prp_remote.prp_rx(bytes(data))   # PRP-Frames heraus, Rest ist Text
             if not data:
@@ -441,7 +454,15 @@ class NetRomL4Session:
         return True
 
     def enter_converse_cli(self, channel=None):
-        return False
+        """ CONV / CONVERS at the node prompt, like AX25Conn: a configured converse host partner
+        (TNN conversd over NET/ROM, its port 255) becomes a host link, everybody else a user.
+        channel: join this converse channel instead of 0 (CONV <channel>). Proposal DEV-Converse. """
+        from cli.cli_frontends.cliConv import ConverseCLI
+        cli = ConverseCLI(self, channel=channel)
+        # host link: accept_host_link has set ConverseLinkCLI; refused login: the old CLI is back
+        if not cli.has_left():
+            self.cli = cli
+        return True
 
     def conn_disco(self):
         """ User/CLI wants to disconnect: DISREQ is sent by the L4 after the TX queue is empty """
@@ -525,6 +546,7 @@ class NetRomL4Session:
 
     def conn_cleanup(self):
         self._disconnected = True
+        ft_disconnected(self)               # a running transfer ends, a partial file stays '.part'
         try:
             self.link_disco()
         except Exception as ex:
@@ -534,6 +556,12 @@ class NetRomL4Session:
                 self.cli.cli_conn_cleanup()
             except Exception:
                 pass
+        prp_close = getattr(getattr(self, '_prp_remote', None), 'close', None)
+        if callable(prp_close):
+            try:
+                prp_close()     # PRP log stream leaves the log hub (F3); _DummyPRP has none
+            except Exception as ex:
+                logger.error(f'NetRomL4Session: PRP close failed: {ex}', exc_info=True)
 
     def clear_tx_buff(self):
         self.tx_buf_rawData.buffer_clear()
@@ -689,6 +717,7 @@ class NetRomL4Session:
         """ Core thread: data a linked AX.25 connection wrote into tx_buf_rawData goes out via L4 """
         if self._disconnected:
             return
+        ft_cron(self)                       # file transfer over the circuit (DEV-FileTransfer S7)
         link = self.LINK_Connection
         if self.is_link and isinstance(link, NetRomL4Session):
             # L4 <-> L4 (node CLI user on a circuit connects on via NET/ROM): an AX25Conn

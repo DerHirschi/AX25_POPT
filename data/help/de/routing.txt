@@ -3,7 +3,7 @@
 @syntax ROUTING [STAT]
 @syntax ROUTING CIRCUITS
 @syntax ROUTING LOG [n]
-@syntax ROUTING CHECK | AUTO | DEBUG | FLAP
+@syntax ROUTING CHECK | AUTO | DEBUG | FLAP | LOCKS
 @see LINKS, ROUTES, NODES
 ROUTING zeigt den Zustand des NET/ROM-Routings: Knoten, aktive Links,
 Knotenzahl, L4-Verbindungen und Zähler. CIRCUITS listet die
@@ -53,3 +53,11 @@ ROUTING FLAP [1..24] zeigt die Knoten, die in den letzten Stunden
 (Standard 1) verschwunden und binnen 10 Minuten wieder aufgetaucht sind
 ("Flattern"), mit Anzahl und dem Link, über den sie erreicht werden.
 Die Zahlen stehen auch je Stunde in data/routing/hours_*.jsonl.
+@sub LOCKS
+ROUTING LOCKS [call] zeigt alle Sperren des Routings: Export- und
+Transit-Sperren der Links, gesperrte Wege und Wege in Bewährung, je mit
+Herkunft (link_cfg, auto, manual, check, probation) und Zeit ("start":
+schon beim Start von PoPT vorhanden). Kurzzeichen je Link und Ziel:
+E< bekommt nicht alle Nodes, E> eigene Nodes werden zurückgehalten,
+T Transit-Sperre, Rn gesperrte Wege, Pn Wege in Bewährung.
+Mit <call> nur die Sperren, die diesen Link oder dieses Ziel betreffen.

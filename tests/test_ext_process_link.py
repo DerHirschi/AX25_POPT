@@ -5,6 +5,7 @@ from cfg.ext_process_cfg import EXT_PROCESS_MAX, normalize_ext_process_cfg
 from core.ext_process import manager as m
 from core.ext_process.manager import ExtProcessManager, ExtProcessSpec
 from core.ext_process.core_setup import create_ext_process, shutdown_ext_process
+from core.ext_process import core_setup, port_link
 from core.ext_process.port_link import ensure_ready, ensure_ready_safe, port_mismatch
 from test_ext_process_manager import _Clock, _FakePopen, _Probe
 
@@ -58,6 +59,8 @@ class TestPortLink(unittest.TestCase):
         self.mgr = ExtProcessManager(clock=self.clock, probe=self.probe, popen=self.popen)
         self.inst = self.mgr.add_instance(ExtProcessSpec(name='dw1', argv=['/opt/dw/direwolf'],
                                                          ready_port=10093, ready_timeout=2, autostart=True))
+        port_link._timed_out.clear()
+        self.addCleanup(port_link._timed_out.clear)
 
     def _cfg(self, **kw):
         d = dict(parm_PortTyp='KISSTCP', parm_PortParm=('127.0.0.1', 10093), parm_ext_instance='dw1')
@@ -92,6 +95,43 @@ class TestPortLink(unittest.TestCase):
     def test_not_ready_in_time(self):
         self.assertFalse(self._wait_ok(self._cfg()))
         self.assertEqual(self.inst.state, m.STATE_STARTING)
+
+    def test_info_before_wait(self):
+        with self.assertLogs(port_link.logger, 'INFO') as cm:
+            self._wait_ok(self._cfg())
+        self.assertTrue(any("Port 1: waiting for instance 'dw1' (max 2 s)" in ln for ln in cm.output))
+
+    def test_no_second_wait_same_start(self):
+        # AX25>DIREWOLF-2: one timeout per instance start, not one per port
+        self.assertFalse(self._wait_ok(self._cfg()))
+        t0 = self.clock.t
+        with self.assertLogs(port_link.logger, 'WARNING') as cm:
+            self.assertFalse(ensure_ready(self.mgr, 2, self._cfg()))
+        self.assertEqual(self.clock.t, t0)                  # did not wait
+        self.assertIn('not waiting again', cm.output[-1])
+        self.assertEqual(len(self.popen.procs), 1)
+
+    def test_wait_again_after_new_start(self):
+        self.assertFalse(self._wait_ok(self._cfg()))
+        self.mgr.stop('dw1')
+        self.mgr.start('dw1')                               # new process -> new generation
+        t0 = self.clock.t
+        self.assertFalse(self._wait_ok(self._cfg()))
+        self.assertGreater(self.clock.t, t0)
+        self.assertEqual(len(self.popen.procs), 2)
+
+    def test_ready_later_clears_mark(self):
+        self.assertFalse(self._wait_ok(self._cfg()))
+        self.probe.up = True
+        self.inst.tick()
+        self.assertEqual(self.inst.state, m.STATE_RUNNING)
+        self.assertTrue(self._wait_ok(self._cfg()))
+        self.assertNotIn('dw1', port_link._timed_out)
+
+    def test_generation_counts_spawns(self):
+        self.assertEqual(self.inst.generation, 0)
+        self.mgr.start('dw1')
+        self.assertEqual(self.inst.generation, 1)
 
     def test_foreign_ok_no_start(self):
         self.probe.up = True
@@ -165,6 +205,19 @@ class TestCoreGlue(unittest.TestCase):
         self.assertIsNone(mgr._supervisor)
         shutdown_ext_process(mgr)
         shutdown_ext_process(None)
+
+    def test_create_manager_error_returns_none(self):
+        # CORE>DIREWOLF-3 H1: the core start never breaks on the manager
+        orig = core_setup.ExtProcessManager
+
+        def boom():
+            raise RuntimeError('x')
+        core_setup.ExtProcessManager = boom
+        try:
+            with self.assertLogs(core_setup.logger, 'ERROR'):
+                self.assertIsNone(create_ext_process([]))
+        finally:
+            core_setup.ExtProcessManager = orig
 
     def test_create_empty(self):
         self.assertEqual(create_ext_process(None).get_names(), [])
