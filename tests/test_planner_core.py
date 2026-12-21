@@ -11,7 +11,7 @@ import unittest
 from datetime import datetime
 
 from schedule import planner as P
-from schedule.plan_rules import CalendarRule, DailyRule
+from schedule.plan_rules import CalendarRule, DailyRule, WindowRule
 from schedule.popt_sched import getNew_schedule_config as new_cfg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -554,3 +554,20 @@ class BoundaryTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ObserveWindowTest(_Base):
+    def test_open_window_does_not_change_every_round(self):
+        """ PLAN-AUTOMATION>SCHEDULER-11: an open window kept the generation counting every tick """
+        self.clock.t = datetime(2027, 3, 2, 9, 0).timestamp()
+        self.prov.add('rule:w', kind=P.KIND_RULE, rule=WindowRule('08:00', '10:00', None, self.clock),
+                      mode=P.MODE_OBSERVE, action=None, gate=None)
+        self.pl.register(self.prov)
+        self.pl.tick()
+        gen = self.pl.generation()
+        self.run_until(self.clock.t + 60)
+        self.assertEqual(self.pl.generation(), gen)
+        self.assertEqual(self.pl.entry('rule:w')['next_due'], datetime(2027, 3, 2, 8, 0).timestamp())
+        self.run_until(datetime(2027, 3, 2, 10, 0, 3).timestamp())               # closed: next window
+        self.assertEqual(self.pl.entry('rule:w')['next_due'], datetime(2027, 3, 3, 8, 0).timestamp())
+        self.assertGreater(self.pl.generation(), gen)
