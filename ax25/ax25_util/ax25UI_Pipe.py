@@ -799,5 +799,10 @@ class AX25Pipe(object):
     def get_thread(self):
         return self._work_thread
 
+    @property
+    def is_running(self) -> bool:
+        """ backend open and working (PipeManager.status) """
+        return bool(self._is_running)
+
     def is_error(self):
         return self._is_error_limit()
