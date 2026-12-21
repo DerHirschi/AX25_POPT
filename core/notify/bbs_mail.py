@@ -93,11 +93,6 @@ class PrMailTarget(NotifyTarget):
             calls = split_calls(sysop_call())
         return calls[:CALLS_MAX]
 
-    def receiver(self) -> str:
-        """ the first receiver (older callers) """
-        calls = self.receivers()
-        return calls[0] if calls else ''
-
     def problem(self) -> str:
         calls = self.receivers()
         if not calls:
