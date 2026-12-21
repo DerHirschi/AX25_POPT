@@ -12,6 +12,7 @@ Real KissTCP against tests/device_fakes.py; LOOP_ERROR_MAX shortened to 5, backo
 import logging
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import cli  # noqa: F401  (import order: avoids circular imports)
@@ -106,6 +107,97 @@ class TestLoopFailRestart(_Case):
         port.close.assert_called_once()
         self.assertTrue(port.ende)
         self.assertEqual(port._device_state, DEVICE_FAILED)
+
+
+class TestLogThrottled(unittest.TestCase):
+    """ review CORE>TNC-8: a loop that keeps failing logs one WARNING per port and LOOP_FAIL_LOG_S, the
+        restart lines of _reconnect are DEBUG then """
+    def setUp(self):
+        self.clock = {'t': 5000.0}
+        patcher = mock.patch.object(port_mod, '_LOOP_FAIL_LOG',
+                                    port_mod.Throttle(port_mod.LOOP_FAIL_LOG_S, clock=lambda: self.clock['t']))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def port(port_id):
+        port = AX25Port.__new__(AX25Port)
+        port.port_id = port_id
+        port._port_cfg = {}
+        port._reconnect_enabled = lambda: True
+        port._loop_is_running = True                # not closing
+        return port
+
+    def warnings(self, port, times):
+        with mock.patch.object(port_mod.logger, 'log') as log:
+            for _ in range(times):
+                port._note_loop_failed(100)
+                self.clock['t'] += 40
+        return [c for c in log.call_args_list if c.args[0] == logging.WARNING]
+
+    def test_one_warning_per_interval_and_port(self):
+        port_a, port_b = self.port(3), self.port(4)
+        self.assertEqual(len(self.warnings(port_a, 10)), 1)         # 400 s: one line
+        self.assertEqual(len(self.warnings(port_b, 1)), 1)          # other port: own key
+        self.clock['t'] += port_mod.LOOP_FAIL_LOG_S
+        lines = self.warnings(port_a, 1)
+        self.assertEqual(len(lines), 1)
+        self.assertIn('suppressed', lines[0].args[1])
+
+    def test_reconnect_lines_debug_after_loop_failure(self):
+        port = self.port(3)
+        port.device_error = ''
+        port._group_report_up = lambda up=True: None
+        port._backoff_wait = lambda until: False
+        with mock.patch.object(port_mod.logger, 'log') as log:
+            port._note_loop_failed(100)
+            port._reconnect()
+        levels = [c.args[0] for c in log.call_args_list if 'device lost' in str(c.args[1])]
+        self.assertEqual(levels, [logging.DEBUG])
+        self.assertFalse(port._lost_by_loop)
+
+
+class TestLongRestartLog(unittest.TestCase):
+    """ Koordination: a device away for hours (attempt every 30 s): 'device lost' once, the failed attempts
+        once an hour ('still not reachable (n attempts)'), 'device back' once """
+    def test_hours_without_device(self):
+        clock = {'t': 1000.0}
+        port = AX25Port.__new__(AX25Port)
+        port.port_id = 5
+        port._port_cfg = {}
+        port.device_error = 'connect refused'
+        port.device_is_running = False
+        port._loop_is_running = True                # not closing
+        port._group_report_up = lambda up=True: None
+        attempts = {'n': 0}
+        hours = 3
+
+        def wait(until):
+            clock['t'] = until
+            return True
+
+        def reopen():
+            attempts['n'] += 1
+            if attempts['n'] < hours * 120:             # 3 h at 30 s
+                raise ConnectionRefusedError('refused')
+            port.device_is_running = True
+        port._backoff_wait = wait
+        port._device_reopen = reopen
+        port.multi_ch_tnc = SimpleNamespace(master_reopened=lambda: None)
+        throttle = port_mod.Throttle(port_mod.RECONNECT_LOG_S, clock=lambda: clock['t'])
+        with mock.patch.object(port_mod.time, 'monotonic', lambda: clock['t']), \
+                mock.patch.object(port_mod, '_RECONNECT_LOG', throttle), \
+                mock.patch.object(port_mod.logger, 'log') as log, mock.patch.object(port_mod.logger, 'warning') as warn, \
+                mock.patch.object(port_mod, 'RECONNECT_BACKOFF_S', (1, 2, 5, 10, 30)):
+            self.assertTrue(port._reconnect())
+        lines = [str(c.args[1]) for c in log.call_args_list] + [str(c.args[0]) for c in warn.call_args_list]
+        still = [line for line in lines if 'still not reachable' in line]
+        self.assertLessEqual(len(still), hours + 1)
+        self.assertGreaterEqual(len(still), hours)
+        self.assertTrue(any('suppressed' in line for line in still[1:]))
+        self.assertEqual(sum('device lost' in line for line in lines), 1)
+        self.assertEqual(sum('device back' in line for line in lines), 1)
+        self.assertLess(len(lines), 10)
 
 
 class TestBackoffSteps(unittest.TestCase):

@@ -15,7 +15,7 @@ from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, LOG_BOOK
-from cfg.log_helpers import log_ctx, log_throttled, fmt_hex
+from cfg.log_helpers import Throttle, log_ctx, log_throttled, fmt_hex
 from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
@@ -62,6 +62,10 @@ DIGI_BLOCK_LOG_S = 60.0      # log book line for a blocked UI caller at most onc
 DIGI_TXD_FACTOR = 4          # digi wait after RX = parm_TXD x factor (port key parm_digi_TXD_factor, D4)
 DIGI_MAX_VIAS = 8            # AX.25: at most 8 repeaters in the address field (digi_cfg 'max_vias', D3)
 LOOP_FAIL_RESET_S = 300.0     # M2: a loop failure within this time after the last one starts the backoff further on
+RECONNECT_LOG_S = 3600.0      # M2 (CORE>TNC-8, Koordination): long restarts log a line per state change, then once an hour
+LOOP_FAIL_LOG_S = RECONNECT_LOG_S   # ... also for a loop that keeps failing (one WARNING per port and hour)
+_LOOP_FAIL_LOG = Throttle(LOOP_FAIL_LOG_S)
+_RECONNECT_LOG = Throttle(RECONNECT_LOG_S)
 RECONNECT_BACKOFF_S = (1, 2, 5, 10, 30)   # X3b: wait before restart attempt 1, 2, ... (capped: parm_dev_backoff_max)
 RECONNECT_TICK_S    = 0.5                 # X3b: in the backoff, D6 jobs and the watchdog at least this often
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
@@ -2421,8 +2425,12 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._loop_fail_t = now
         self._backoff_start = self._loop_fail_streak
         if self._reconnect_enabled() and not self._close_requested():
-            logger.warning(f"Port {self.port_id}: port loop stopped after {errors} errors in a row, restarting "
-                           f"the port: {last}")
+            # a loop that fails again and again (a bug, not the device): ~every 40 s -> throttled per port; the
+            # '+n suppressed' count still shows how often. The restart lines of _reconnect are DEBUG then
+            self._lost_by_loop = True
+            log_throttled(logger, logging.WARNING, ('port_loop_failed', self.port_id),
+                          f"Port {self.port_id}: port loop stopped after {errors} errors in a row, restarting "
+                          f"the port: {last}", throttle=_LOOP_FAIL_LOG)
         else:
             logger.warning(f"Port {self.port_id}: port loop stopped after {errors} errors in a row, port off, "
                            f"restart needed: {last}")
@@ -2465,8 +2473,11 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._reconnect_asap = False        # a reconnect_now() from before the loss does not count
         self._group_report_up(False)        # port group snapshot: 'down' at once (not at the first reopen)
         cap = self._backoff_max()
-        logger.warning(f"Port {self.port_id}: device lost ({self.device_error}), restart with backoff up to "
-                       f"{cap:g} s; links stay")
+        by_loop = getattr(self, '_lost_by_loop', False)     # M2: _note_loop_failed logged it (throttled)
+        self._lost_by_loop = False
+        logger.log(logging.DEBUG if by_loop else logging.WARNING,
+                   f"Port {self.port_id}: device lost ({self.device_error}), restart with backoff up to "
+                   f"{cap:g} s; links stay")
         try:
             while True:
                 wait = min(cap, RECONNECT_BACKOFF_S[min(self.device_retries + start, len(RECONNECT_BACKOFF_S) - 1)])
@@ -2480,14 +2491,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                         raise AX25DeviceERROR('device not running after reopen', self)
                 except Exception as ex:
                     self.device_error = str(ex) or repr(ex)
+                    # every 30 s for hours: the first failure at once, then once an hour (the state change
+                    # lines 'device lost' / 'device back' always come)
                     log_throttled(logger, logging.WARNING, ('dev_reconnect', self.port_id),
-                                  f"Port {self.port_id}: device restart attempt {self.device_retries} failed: "
-                                  f"{self.device_error}")
+                                  f"Port {self.port_id}: device still not reachable ({self.device_retries} "
+                                  f"attempt(s)): {self.device_error}", throttle=_RECONNECT_LOG)
                     continue
                 if self._close_requested():
                     return False
-                logger.info(f"Port {self.port_id}: device back after {time.monotonic() - self._device_down_t:.1f} s, "
-                            f"{self.device_retries} attempt(s)")
+                logger.log(logging.DEBUG if by_loop else logging.INFO,
+                           f"Port {self.port_id}: device back after {time.monotonic() - self._device_down_t:.1f} s, "
+                           f"{self.device_retries} attempt(s)")
                 self._device_lost = False
                 self.device_error = ''
                 self.device_next_try = 0.0
