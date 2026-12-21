@@ -288,7 +288,7 @@ class TestMessageTxPath(_Base):
 
 class TestReplyAckSend(_Base):
     """ PRIO 32 Q4 (APRS 1.1 replyacks.txt): reply-acks only to stations that use them themselves;
-    option 'aprs_msg_reply_ack', off until the user decides - then nothing changes on air """
+    option 'aprs_msg_reply_ack', on by default (user decision); switched off nothing changes on air """
     digi = dict(digi_ports=[])
 
     def tick(self, t=1000):
@@ -301,10 +301,14 @@ class TestReplyAckSend(_Base):
         self.tick()
         return self.sent()[-1][2]
 
-    def test_default_off_unchanged(self):
+    def test_default_on(self):
         from ax25aprs.aprs_msg_store import reply_ack_on
         from cfg.default_config import getNew_APRS_ais_cfg
-        self.assertFalse(reply_ack_on(getNew_APRS_ais_cfg()))
+        self.assertTrue(reply_ack_on(getNew_APRS_ais_cfg()))
+        self.assertTrue(reply_ack_on({}))
+
+    def test_off_unchanged(self):
+        self.store.ais['aprs_msg_reply_ack'] = False
         self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :hi{12}AB')
         self.assertEqual(self.sent()[-1][2], b':MD1AAA   :ack12')
         self.assertEqual(self.send(), b':MD1AAA   :hallo{0')

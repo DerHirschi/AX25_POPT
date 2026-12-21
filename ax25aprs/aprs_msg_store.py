@@ -26,8 +26,9 @@ RETRY_MAX_DEFAULT = 6
 MSG_PATH_DEFAULT = 'WIDE1-1,WIDE2-1'
 MSG_PATH_MAX_HOPS = 8
 INET_PORT_IDS = ('I-NET',)
-# Q4 (reply-acks, APRS 1.1 replyacks.txt): off until the user decides (send behaviour)
-REPLY_ACK_DEFAULT = False
+# Q4 (reply-acks, APRS 1.1 replyacks.txt): on by default (user decision 2026-12-21); only towards
+# stations that use reply-acks themselves
+REPLY_ACK_DEFAULT = True
 
 # APRS 1.1 reply-ack form in the raw text: '{MM}' or '{MM}AA' - the station understands reply-acks
 _REPLY_ACK_RAW = re.compile(r'\{([A-Za-z0-9]{1,5}\}[A-Za-z0-9]{0,5})\s*$')

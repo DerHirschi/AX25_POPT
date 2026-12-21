@@ -365,8 +365,8 @@ def getNew_APRS_ais_cfg():
         'aprs_msg_retry_max': 6,
         'aprs_msg_path': 'WIDE1-1,WIDE2-1',
         'aprs_msg_port_paths': {},
-        # APRS 1.1 reply-acks (Q4) to stations that use them themselves; off until the user decides
-        'aprs_msg_reply_ack': False,
+        # APRS 1.1 reply-acks (Q4) only to stations that use them themselves; on (user decision 2026-12-21)
+        'aprs_msg_reply_ack': True,
         # telemetry (PRIO 37, user decision Q1/Q2): received reports in memory only, per station / stations
         'aprs_telem_max_reports': 500,
         'aprs_telem_max_stations': 300,

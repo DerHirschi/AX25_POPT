@@ -171,7 +171,8 @@ class TestReceive(unittest.TestCase):
         self.assertEqual(self.sms.get_spooler_buffer(), {})
         self.assertEqual(self.pool('message')[-2]['ack_state'], 'ack')
         self.assertEqual(self.pool('message')[-1]['message_text'], 'ja gerne')
-        self.assertEqual(self.port.sent[-1]['text'], b':MD1AAA   :ack7')          # our ack: unchanged (M2)
+        # Q4 (on by default): to a reply-ack station the ack is the exact copy 'ackMM}AA'
+        self.assertEqual(self.port.sent[-1]['text'], f':MD1AAA   :ack7}}{msg_no}'.encode())
 
     def test_reply_ack_capable_without_ack(self):
         msg_no = self.send_with_ack()
