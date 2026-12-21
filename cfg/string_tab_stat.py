@@ -140,6 +140,11 @@ _PORT_KPI = {
     'stat_k_connects_in': ('Connects ein', 'Connects in', 'Connects in'),
     'stat_k_connects_out': ('Connects aus', 'Connects out', 'Connects uit'),
     'stat_k_stations_heard': ('Stationen gehört', 'Stations heard', 'Stations gehoord'),
+    'stat_t_port_kinds': ('Funk- und IP-Ports', 'Radio and IP ports', 'Radio- en IP-poorten'),
+    'stat_c_port_kind': ('Art', 'Kind', 'Soort'),
+    'stat_c_ports_n': ('Ports', 'Ports', 'Poorten'),
+    'stat_kind_radio': ('Funk', 'Radio', 'Radio'),
+    'stat_kind_ip': ('IP/virtuell', 'IP/virtual', 'IP/virtueel'),
 }
 _S5.update(_PORT_KPI)
 for _key, (_de, _en, _nl) in _S5.items():

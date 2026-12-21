@@ -18,6 +18,11 @@ from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, 
 
 # a range ending this close to now counts as 'now' (stations heard: MH keeps only the last time)
 NOW_SLACK_S = 120.0
+# port types that go on the air (radio); every other or unknown type counts as an IP/virtual port (safe side:
+# the monthly report shows no IP ports, KOORDINATION B-0322). Names as in ax25/ax25_ports AX25DeviceTAB.
+RADIO_PORT_TYPES = frozenset(('KISSSER', 'KISSTCP', '6PACK', 'AX25KERNEL', 'AGWPE-TCP', 'TNC-EMU-TCP-SRV',
+                              'TNC-EMU-TCP-CL', 'MESHTASTIC', 'MESHCORE'))
+KIND_RADIO, KIND_IP = 'radio', 'ip'
 FRAME_TYPES = ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', 'FRMR')
 # PortStatistic row layout (SELECT *), see sql_db/sql_str.py
 COL = {'time': 1, 'port_id': 2, 'N_pack': 3, 'DATA_W_HEADER': 26, 'DATA': 27}
@@ -94,6 +99,15 @@ class PortStatProvider(StatProvider):
                 ColumnDef('n_REJ', 'stat_c_n_rej', 'count', cli_label='REJ'),
                 ColumnDef('busy_pct', 'stat_c_busy', 'percent', cli_label='Load%'),
             ], default_sort='port', entity_type='port'),
+            # sums split into radio and IP ports, total in the total row (monthly report §3, B-0322)
+            TableDef('port_kinds', 'stat_t_port_kinds', [
+                ColumnDef('kind', 'stat_c_port_kind', 'key', cli_label='Kind'),
+                ColumnDef('ports', 'stat_c_ports_n', 'count', cli_label='Ports'),
+                ColumnDef('frames', 'stat_c_frames', 'count', cli_label='Frames'),
+                ColumnDef('connects_in', 'stat_k_connects_in', 'count', cli_label='Conn in'),
+                ColumnDef('connects_out', 'stat_k_connects_out', 'count', cli_label='Conn out'),
+                ColumnDef('stations_heard', 'stat_k_stations_heard', 'count', cli_label='Heard'),
+            ], default_sort='kind'),
         ]
 
     def views(self):
@@ -108,6 +122,7 @@ class PortStatProvider(StatProvider):
                 PanelDef('timeseries', ['frames'], {'by_entity': True}),
                 PanelDef('timeseries', ['busy_pct'], {'by_entity': True}),
                 PanelDef('table', ['ports']),
+                PanelDef('table', ['port_kinds']),
             ]),
             ViewDef('load', 'stat_v_port_load', [
                 PanelDef('timeseries', ['busy_pct'], {'by_entity': True}),
@@ -248,7 +263,69 @@ class PortStatProvider(StatProvider):
                 for idx in range(1, 7):
                     total[idx] += row[idx]
             return Table('ports', rows[:limit], total=total)
+        if table_id == 'port_kinds':
+            return self._port_kinds(start, end)
         return None
+
+    def port_kind(self, port_id) -> str:
+        """ 'radio' for a port type that goes on the air, else 'ip' (also for unknown types and ports) """
+        cfg = (self._get_port_cfgs() or {}).get(int(port_id), {}) or {}
+        return KIND_RADIO if str(cfg.get('parm_PortTyp', '')).upper() in RADIO_PORT_TYPES else KIND_IP
+
+    def _port_kinds(self, start, end) -> Table:
+        """ rows radio / ip: configured ports, frames, connects in/out, stations heard (None for a range that
+        does not end now, see _conn_kpis); total row = all ports """
+        kinds = (KIND_RADIO, KIND_IP)
+        sums = {k: [0, 0, None, None, None] for k in kinds}       # ports, frames, in, out, heard
+        port_ids = {int(p) for p in (self._get_ports() or {})}
+        for port_id in port_ids:
+            row = sums[self.port_kind(port_id)]
+            row[0] += 1
+            row[1] += self._totals(port_id, start, end).get('N_pack', 0)
+        mh = self._get_mh()
+        entries = self._conn_entries(mh, start, end)
+        if entries is not None:
+            for k in kinds:
+                sums[k][2] = sums[k][3] = 0
+            for ent in entries:
+                kind = KIND_IP if ent.get('port_id') is None else self.port_kind(ent['port_id'])
+                sums[kind][2 if ent.get('conn_incoming') else 3] += 1
+        heard = self._heard_by_port(mh, start, end)
+        if heard is not None:
+            calls = {k: set() for k in kinds}
+            for port_id, port_calls in heard.items():
+                calls[self.port_kind(port_id)].update(port_calls)
+            for k in kinds:
+                sums[k][4] = len(calls[k])
+        rows = [['stat_kind_' + k] + sums[k] for k in kinds]
+        total = ['']
+        for idx in range(5):
+            vals = [sums[k][idx] for k in kinds]
+            total.append(None if any(v is None for v in vals) else sum(vals))
+        if heard is not None:                       # one station on a radio and an IP port counts once
+            total[5] = len(set().union(*heard.values())) if heard else 0
+        return Table('port_kinds', rows, total=total)
+
+    def _conn_entries(self, mh, start, end):
+        """ connect entries (no disconnect, no converse link) of the range, None without the MH method """
+        if not hasattr(mh, 'get_conn_hist_range'):
+            return None
+        try:
+            entries = mh.get_conn_hist_range(datetime.fromtimestamp(start), datetime.fromtimestamp(end))
+        except Exception:
+            return None
+        if entries is None:
+            return None
+        return [e for e in entries if not e.get('disco') and not e.get('inter_connect')]
+
+    def _heard_by_port(self, mh, start, end):
+        """ {port_id: calls heard since start}, only for a range ending now; None otherwise """
+        if not hasattr(mh, 'heard_calls_by_port') or end < self._clock() - NOW_SLACK_S:
+            return None
+        try:
+            return mh.heard_calls_by_port(datetime.fromtimestamp(start))
+        except Exception:
+            return None
 
     def kpis(self, start, end):
         frames = byt = 0
@@ -270,17 +347,12 @@ class PortStatProvider(StatProvider):
         station - so only for a range that ends now (NOW_SLACK_S), otherwise left out. """
         mh = self._get_mh()
         out = []
-        if hasattr(mh, 'get_conn_hist_range'):
-            try:
-                entries = mh.get_conn_hist_range(datetime.fromtimestamp(start), datetime.fromtimestamp(end))
-            except Exception:
-                entries = None
-            if entries is not None:
-                conns = [e for e in entries if not e.get('disco') and not e.get('inter_connect')]
-                n_in = sum(1 for e in conns if e.get('conn_incoming'))
-                out += [Kpi('connects_in', 'stat_k_connects_in', float(n_in), 'count', cli_label='Conn in'),
-                        Kpi('connects_out', 'stat_k_connects_out', float(len(conns) - n_in), 'count',
-                            cli_label='Conn out')]
+        conns = self._conn_entries(mh, start, end)
+        if conns is not None:
+            n_in = sum(1 for e in conns if e.get('conn_incoming'))
+            out += [Kpi('connects_in', 'stat_k_connects_in', float(n_in), 'count', cli_label='Conn in'),
+                    Kpi('connects_out', 'stat_k_connects_out', float(len(conns) - n_in), 'count',
+                        cli_label='Conn out')]
         if hasattr(mh, 'heard_calls_since') and end >= self._clock() - NOW_SLACK_S:
             try:
                 heard = len(mh.heard_calls_since(datetime.fromtimestamp(start)))

@@ -177,6 +177,60 @@ class TestConnAndHeardKpis(unittest.TestCase):
         self.assertTrue({'connects_in', 'connects_out', 'stations_heard'} <= ids)
 
 
+class TestPortKinds(unittest.TestCase):
+    """ table port_kinds: sums of radio and IP ports, total over all (monthly report §3, B-0322) """
+
+    def setUp(self):
+        from datetime import timedelta
+        self.mh = FakeMH()
+        self.mh.rows[0] = [row('2026-12-19 10:05:00', 0, N_pack=10, DATA_W_HEADER=800)]
+        self.mh.rows[1] = [row('2026-12-19 10:10:00', 1, N_pack=5, DATA_W_HEADER=150)]
+        t0 = datetime.fromtimestamp(T)
+        e = lambda m, port, inc, disco=False: dict(time=t0 + timedelta(minutes=m), port_id=port,
+                                                   conn_incoming=inc, disco=disco, inter_connect=False)
+        hist = [e(1, 0, True), e(2, 0, False), e(3, 1, True), e(4, 1, True, disco=True), e(5, None, True),
+                e(6, 7, False)]                                  # port 7: not configured -> IP side
+        self.mh.get_conn_hist_range = MagicMock(side_effect=lambda a, b: [h for h in hist if a <= h['time'] < b])
+        self.mh.heard_calls_by_port = MagicMock(return_value={0: {'MD1AAA', 'MD2BBB'}, 1: {'MD2BBB', 'MD3CCC'}})
+        self.now = T + 3600
+        self.cfgs = {0: {'parm_baud': 1200, 'parm_PortTyp': 'KISSSER'}, 1: {'parm_baud': 9600, 'parm_PortTyp': 'AXIP'},
+                     2: {'parm_PortTyp': 'NEWTYPE'}}
+        self.prov = PortStatProvider(lambda: self.mh, lambda: {0: _port('DW'), 1: _port('AXIP'), 2: _port('X')},
+                                     get_port_cfgs=lambda: self.cfgs, clock=lambda: self.now)
+
+    def test_radio_ip_and_total(self):
+        tab = self.prov.table('port_kinds', T, self.now)
+        self.assertEqual(tab.rows, [['stat_kind_radio', 1, 10, 1, 1, 2],
+                                    ['stat_kind_ip', 2, 5, 2, 1, 2]])
+        self.assertEqual(tab.total, ['', 3, 15, 3, 2, 3])            # MD2BBB on both sides counts once
+
+    def test_kind_of_port_types(self):
+        for typ in ('KISSSER', 'kisstcp', '6PACK', 'AX25KERNEL', 'MESHTASTIC'):
+            self.cfgs[0]['parm_PortTyp'] = typ
+            self.assertEqual(self.prov.port_kind(0), 'radio', typ)
+        for typ in ('AXIP', 'TELNET', 'TNC2-EMU', 'INTERN', '', 'NEWTYPE'):
+            self.cfgs[0]['parm_PortTyp'] = typ
+            self.assertEqual(self.prov.port_kind(0), 'ip', typ)
+        self.assertEqual(self.prov.port_kind(9), 'ip')                 # unknown port: safe side
+
+    def test_past_range_without_heard(self):
+        tab = self.prov.table('port_kinds', T, T + 600)
+        self.assertEqual([r[5] for r in tab.rows] + [tab.total[5]], [None, None, None])
+        self.assertEqual([r[3] for r in tab.rows], [1, 2])
+
+    def test_without_mh_methods(self):
+        del self.mh.get_conn_hist_range, self.mh.heard_calls_by_port
+        tab = self.prov.table('port_kinds', T, self.now)
+        self.assertEqual(tab.rows[0][3:], [None, None, None])
+        self.assertEqual(tab.total, ['', 3, 15, None, None, None])
+
+    def test_public_and_in_ports_view(self):
+        tables = {t.id: t for t in self.prov.tables()}
+        self.assertTrue(tables['port_kinds'].public)
+        views = {v.id: v for v in self.prov.views()}
+        self.assertIn(['port_kinds'], [p.refs for p in views['ports'].panels])
+
+
 class TestMHAccessors(unittest.TestCase):
     """ ax25MHList.heard_calls_since and ax25Statistics.MH.get_conn_hist_range (memory, no database) """
 
@@ -189,6 +243,15 @@ class TestMHAccessors(unittest.TestCase):
                      1: {'MD1AAA': SimpleNamespace(last_seen=t0), 'MD3CCC-1': SimpleNamespace(last_seen=t0.replace(hour=9))}}
         self.assertEqual(mh.heard_calls_since(t0), {'MD1AAA'})
         self.assertEqual(mh.heard_calls_since(t0.replace(hour=8)), {'MD1AAA', 'MD3CCC-1'})
+
+    def test_heard_calls_by_port(self):
+        from types import SimpleNamespace
+        from ax25.ax25_util.ax25MHList import MHList
+        mh = MHList.__new__(MHList)
+        t0 = datetime(2026, 12, 19, 10, 0, 0)
+        mh._MH_db = {0: {'MD1AAA': SimpleNamespace(last_seen=t0), 'MD2BBB': SimpleNamespace(last_seen=None)},
+                     1: {'MD1AAA': SimpleNamespace(last_seen=t0.replace(hour=9))}}
+        self.assertEqual(mh.heard_calls_by_port(t0), {0: {'MD1AAA'}})
 
     def test_conn_hist_range_without_database(self):
         from datetime import timedelta

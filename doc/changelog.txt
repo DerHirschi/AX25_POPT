@@ -289,6 +289,8 @@ Neu:
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die
   Statistik „Ports › Belegung“. Nur Funk-Ports (AXIP und Telnet haben keine Baudrate). Gezeichnet wird nur,
   wenn der Reiter sichtbar ist und neue Daten da sind (spart CPU).
+- Statistikfenster, Ports im Vergleich: neue Tabelle „Funk- und IP-Ports“ mit Frames, Connects und gehörten
+  Stationen getrennt nach Funkports und IP-/virtuellen Ports; die Summe über alle bleibt.
 - Statistikfenster: Ein Diagramm ohne Nachbarn nutzt die ganze Breite; Summenbalken von Zählwerten zeigen ganze Zahlen
   an der Achse (z. B. Sperren/Alarme im Bereich Sicherheit).
 - DX-Alarm: Die Einstellungen werden auch beim Ändern über CLI oder aus der Ferne auf die Grenzen der Einstellungsseite
