@@ -1,0 +1,88 @@
+"""
+BBS settings window (PRIO 68 BS2): the one save path and the error lines, Tk-free.
+
+save() hands the window's config to BBS.apply_cfg (running BBS) or bbs_cfg_check.apply_offline (no BBS): the
+same check for GUI, CLI and Web, nothing is set when it finds an error. error_lines() turns the errors
+(field, string_tab_key, value) of the tab models and of bbs_cfg_check.check_all into sentences that name the
+field; tab_of() tells which tab shows the field, so the window can bring it to the front.
+"""
+from bbs import bbs_cfg_check as chk
+from fnc.str_fnc import get_strTab
+
+GENERAL_FIELDS = ('user', 'sysop', 'regio', 'enable_fwd', 'auto_conn', 'single_auto_conn', 'bin_mode',
+                  'pn_auto_path', 'local_dist', 'local_theme', 'block_bbs', 'block_call')
+# label keys of fields; a field without one is shown by its name
+LABEL_KEY = {
+    'user': 'bbs_lbl_user', 'sysop': 'bbs_lbl_sysop', 'regio': 'bbs_lbl_regio',
+    'enable_fwd': 'bbs_lbl_enable_fwd', 'auto_conn': 'bbs_lbl_auto_conn', 'bin_mode': 'bbs_lbl_bin_mode',
+    'pn_auto_path': 'bbs_lbl_pn_auto_path',
+    'local_dist': 'bbs_sett_local_dist', 'local_theme': 'bbs_sett_local_theme',
+    'block_bbs': 'bbs_sett_block_bbs', 'block_call': 'bbs_sett_block_call',
+    'block_time': 'bbs_lbl_block_time', 'send_limit': 'bbs_lbl_send_limit', 'conn_limit': 'bbs_lbl_conn_limit',
+}
+ROUTING_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path')
+MAX_LINES = 8                       # more errors: the first ones and '+n'
+
+
+def save(pms_cfg: dict, bbs=None, popt_cfg=None) -> tuple:
+    """ -> (ok, errors, note_key). note_key: '' / 'bbs_apply_pending' (a forward runs, the BBS takes it after it)
+        / 'bbs_apply_offline' (no BBS: saved, takes effect after a restart). """
+    apply_cfg = getattr(bbs, 'apply_cfg', None) if bbs is not None else None
+    if callable(apply_cfg):
+        ok, errors, pending = apply_cfg(pms_cfg)
+        return ok, list(errors or []), ('bbs_apply_pending' if ok and pending else '')
+    ok, errors, _pending = chk.apply_offline(pms_cfg, popt_cfg)
+    return ok, list(errors or []), ('bbs_apply_offline' if ok else '')
+
+
+def _split(field: str) -> tuple:
+    """ 'MD2BBS.port_id' -> ('MD2BBS', 'port_id'); '1.send_limit' -> ('1', 'send_limit'); 'user' -> ('', 'user') """
+    head, _sep, tail = str(field).partition('.')
+    return (head, tail) if tail else ('', head)
+
+
+def tab_of(field: str) -> str:
+    """ Name of the tab (BBSSettingsMain._win_tab) that shows the field. """
+    owner, name = _split(field)
+    if not owner:
+        return 'general_settings'
+    if owner.isdigit():
+        return 'fwd_port_settings'
+    if name in ROUTING_FIELDS or name.startswith(('pn_fwd_', 'bl_')):
+        return 'routing_settings'
+    return 'fwd_settings'
+
+
+def field_label(field: str, lang: int) -> str:
+    owner, name = _split(field)
+    key = LABEL_KEY.get(name)
+    label = get_strTab(key, lang, warning=False) if key else name
+    if not owner:
+        return label
+    if owner.isdigit():
+        return f"Port {owner} · {label}"
+    return f"{owner} · {label}"
+
+
+def error_line(error, lang: int) -> str:
+    field, key, value = (tuple(error) + ('', '', ''))[:3]
+    args = value if isinstance(value, tuple) else (value,)
+    text = get_strTab(key, lang, warning=False)
+    try:
+        text = text.format(*args)
+    except (IndexError, KeyError, ValueError):
+        pass                        # a text without (or with other) fields: shown as it is
+    return f"{field_label(field, lang)}: {text}"
+
+
+def error_lines(errors, lang: int) -> list:
+    lines = [error_line(err, lang) for err in errors or ()]
+    if len(lines) > MAX_LINES:
+        lines = lines[:MAX_LINES] + [f"+{len(lines) - MAX_LINES}"]
+    return lines
+
+
+def first_tab(errors) -> str:
+    for err in errors or ():
+        return tab_of(err[0])
+    return ''

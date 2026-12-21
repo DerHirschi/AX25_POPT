@@ -1,16 +1,25 @@
 """
-Security window: overview tab – state sentence, 24 h watch strip, facts, recent events.
+Security window: situation tab ("Lage", Security Center C4) – state sentence, 24 h watch strip, facts
+(click opens the tab), "to do" from the open notices, the newest admin changes and recent events.
+Sketch: DEV-Security berichte/SKIZZE_SECURITY_CENTER.md §3a. Nothing dangerous here: unban all, system off
+and the like stay in their tabs.
 """
+import logging
 import time
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from gui.routing.common import SortableTree
 from gui.security import model
 from gui.security.model import tr
+from gui.security.tab_lists import fix_notice, open_notice_cause
 from gui.security.widgets import StackedBars, legend, update_legend, sec_palette, apply_tags
 
-RECENT_EVENTS = 12
+RECENT_EVENTS = 6
+# facts row -> tab a click opens (model.overview_facts order)
+FACT_TABS = ('bans', 'calls', 'rules', 'events', 'notices', 'traffic', 'allow')    # allow: Calls > Allow list
 
 
 class OverviewTab(ttk.Frame):
@@ -41,17 +50,51 @@ class OverviewTab(ttk.Frame):
         facts = ttk.Frame(body)
         facts.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 16))
         self._facts = []
-        for row in range(6):
-            lab = ttk.Label(facts, text='')
-            val = ttk.Label(facts, text='', font='TkFixedFont')
+        for row, tab in enumerate(FACT_TABS):
+            lab = ttk.Label(facts, text='', cursor='hand2')
+            val = ttk.Label(facts, text='', font='TkFixedFont', cursor='hand2')
             lab.grid(row=row, column=0, sticky='w', pady=1)
             val.grid(row=row, column=1, sticky='e', padx=(12, 0), pady=1)
+            for widget in (lab, val):
+                widget.bind('<Button-1>', lambda _e, t=tab: self._open_fact(t))
             self._facts.append((lab, val))
         ttk.Label(facts, text=tr('sec_services')).grid(row=7, column=0, columnspan=2, sticky='w', pady=(12, 2))
         self._services = ttk.Label(facts, text='', font='TkFixedFont', justify=tk.LEFT)
         self._services.grid(row=8, column=0, columnspan=2, sticky='w')
         right = ttk.Frame(body)
         right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        # -- to do (open notices, C4)
+        todo_head = ttk.Frame(right)
+        todo_head.pack(fill=tk.X)
+        ttk.Label(todo_head, text=tr('sec_lage_todo'), font='TkHeadingFont').pack(side=tk.LEFT)
+        ttk.Button(todo_head, text=tr('sec_btn_ntc_cause'), command=self._todo_cause).pack(side=tk.RIGHT)
+        self._fix_btn = ttk.Button(todo_head, text=tr('sec_btn_ntc_fix'), command=self._todo_fix,
+                                   state=tk.DISABLED)
+        self._fix_btn.pack(side=tk.RIGHT, padx=(0, 6))
+        ttk.Button(todo_head, text=tr('sec_btn_ntc_seen'), command=self._todo_seen).pack(side=tk.RIGHT, padx=(0, 6))
+        self._todo = SortableTree(right, [
+            ('severity', tr('sec_col_ntc_severity'), 90), ('last', tr('sec_col_last'), 80),
+            ('area', tr('sec_col_origin'), 80), ('text', tr('sec_col_ntc_text'), 420),
+        ], height=5, translate=False)
+        self._todo.pack(fill=tk.X, pady=(4, 0))
+        apply_tags(self._todo.tree, self)
+        self._todo.tree.bind('<Double-1>', lambda _e: self._todo_cause())
+        self._todo.tree.bind('<<TreeviewSelect>>', lambda _e: self._update_fix())
+        self._todo_note = ttk.Label(right, text='', cursor='hand2')
+        self._todo_note.pack(anchor='w', pady=(2, 8))
+        self._todo_note.bind('<Button-1>', lambda _e: self._win.show('notices'))
+        self._notices = {}
+        # -- newest admin changes (audit, C1)
+        ttk.Label(right, text=tr('sec_lage_changes')).pack(anchor='w')
+        self._changes = SortableTree(right, [
+            ('time', tr('sec_col_time'), 80), ('origin', tr('sec_col_origin'), 70),
+            ('action', tr('sec_col_action'), 120), ('call', tr('sec_col_call'), 80),
+            ('detail', tr('sec_col_detail'), 300),
+        ], height=model.RECENT_AUDIT, translate=False)
+        self._changes.pack(fill=tk.X, pady=(4, 0))
+        self._changes.tree.bind('<Double-1>', lambda _e: self._win.show('audit'))
+        self._changes_empty = ttk.Label(right, text=tr('sec_lage_no_changes'))
+        self._changes_empty.pack(anchor='w', pady=(2, 8))
         ttk.Label(right, text=tr('sec_recent_events')).pack(anchor='w')
         self._events = SortableTree(right, [
             ('time', tr('sec_col_time'), 70), ('service', tr('sec_col_service'), 70),
@@ -62,8 +105,32 @@ class OverviewTab(ttk.Frame):
         self._events.tree.bind('<Double-1>', self._open_event)
         self._empty = ttk.Label(right, text=tr('sec_no_events'))
 
+    def _open_fact(self, tab: str):
+        if tab == 'allow':
+            self._win.show('calls', section='allow')
+        else:
+            self._win.show(tab)
+
     def update_snapshot(self, snap: dict):
+        try:
+            self._update(snap)
+        except Exception as ex:
+            # B-0318: an error is never shown as "all fine" - say the state is not readable
+            log_throttled(logger, logging.ERROR, ('sec_gui_lage', type(ex).__name__),
+                          f'Security window: situation not readable: {ex!r}')
+            pal = sec_palette(self)
+            self._state_sym.configure(text=model.STATE_SYMBOL['down'], foreground=pal['login'])
+            self._state.configure(text=tr('sec_lage_unreadable'))
+
+    def _update(self, snap: dict):
         now = time.time()
+        self._update_todo(snap, now)
+        rows = model.audit_rows(snap.get('audit') or [], now, limit=model.RECENT_AUDIT)
+        self._changes.set_rows(rows)
+        if rows:
+            self._changes_empty.pack_forget()
+        else:
+            self._changes_empty.pack(anchor='w', pady=(2, 8), after=self._changes)
         text, state = model.state_sentence(snap, now)
         pal = sec_palette(self)
         color = {'ok': pal['ok'], 'busy': pal['garbage'], 'off': pal['knock'], 'down': pal['login']}[state]
@@ -92,3 +159,42 @@ class OverviewTab(ttk.Frame):
         ip = self._events.tree.set(iid, 'ip')
         if ip and ip != '–':
             self._win.show('events', search=ip)
+
+    # ---- to do (C4)
+    def _update_todo(self, snap: dict, now: float):
+        self._notices = {str(n.get('id')): n for n in snap.get('notices') or []}
+        rows, more = model.todo_rows(snap.get('notices') or [], now)
+        self._todo.set_rows(rows)
+        if not rows:
+            note = tr('sec_lage_nothing_todo')
+        elif more:
+            note = tr('sec_lage_todo_more').format(more)
+        else:
+            note = ''
+        self._todo_note.configure(text=note)
+        self._update_fix()
+
+    def _todo_selected(self):
+        iid = self._todo.selected()
+        return self._notices.get(iid) if iid else None
+
+    def _update_fix(self):
+        self._fix_btn.configure(state=tk.NORMAL if model.is_fixable(self._todo_selected()) else tk.DISABLED)
+
+    def _todo_cause(self):
+        ntc = self._todo_selected()
+        if ntc is None:
+            self._win.set_status(tr('sec_select_notice'), 'knock')
+            return
+        open_notice_cause(self._win, ntc)
+
+    def _todo_fix(self):
+        fix_notice(self._win, self._todo_selected(), self)
+
+    def _todo_seen(self):
+        ntc = self._todo_selected()
+        if ntc is None:
+            self._win.set_status(tr('sec_select_notice'), 'knock')
+            return
+        self._win.submit(self._win.admin.notice_state, [str(ntc.get('id'))], 'seen', who='GUI',
+                         done_text=tr('sec_done_ntc_seen').format(1))

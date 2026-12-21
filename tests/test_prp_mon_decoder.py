@@ -294,6 +294,42 @@ def test_repeated_plain_text_is_always_shown():
 
 
 # unittest: run the test functions above (tests/fn_testcase.py)
+def _ui_dgram(answer=False, data=b'Relais 1 an'):
+    from prp.prp_ui.frame import Datagram, encode
+    return encode(Datagram(1, 7, 42, data, b'\xaa' * 6, answer, 41 if answer else None))
+
+
+def test_ui_datagram_readable():
+    """ PRIO 76 U4: PRP over UI (OPT 40) in the monitor - kind, service, id, counter, data in plain text """
+    dec = PRPMonDecoder()
+    c = _conf(_ui_dgram(), None, ctl='UI', to='MD2XYZ')
+    dec.feed(c)
+    item = c['prp_mon']['items'][0]
+    assert item['k'] == 'dgram' and item['service'] == 1 and item['req_id'] == 7 and item['counter'] == 42
+    text, rest = render_prp_mon(c['prp_mon'], 'short', False, 80)
+    assert '[PRP-UI] request, service 1, id 7, #42, 11 B, signed' in text and 'Relais 1 an' in text
+    assert rest == b''
+    c = _conf(_ui_dgram(answer=True, data=bytes(range(20))), None, ctl='UI')
+    dec.feed(c)
+    text, _rest = render_prp_mon(c['prp_mon'], 'full', False, 80)
+    assert 'answer to #41' in text and '00 01 02 03' in text
+    out = monitor_frame_inp(c, MON)
+    assert '[PRP-UI] answer to #41' in out
+
+
+def test_ui_datagram_other_frames_untouched():
+    dec = PRPMonDecoder()
+    for c in (_conf(b'CQ CQ de MD1ABC', None, ctl='UI'), _conf(_ui_dgram(), None, ctl='UI', pid='0xcf')):
+        assert dec.feed(c) is None and 'prp_mon' not in c
+    bad = bytearray(_ui_dgram())
+    bad[-1] ^= 0xFF                                                     # CRC broken
+    c = _conf(bytes(bad), None, ctl='UI')
+    dec.feed(c)
+    assert c['prp_mon']['items'][0]['k'] == 'dgram_bad'
+    assert 'not a valid datagram (crc)' in render_prp_mon(c['prp_mon'], 'short', False, 80)[0]
+    assert dec._links == {} or not dec._links                          # no link state for UI
+
+
 from tests.fn_testcase import function_test_case  # noqa: E402
 
 TestCase = function_test_case(globals())

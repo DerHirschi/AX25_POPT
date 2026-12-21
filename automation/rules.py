@@ -41,6 +41,7 @@ from datetime import datetime
 
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
+from cfg.station_text_cfg import valid_variant
 
 LOG_TAG = 'Automation: '
 
@@ -50,7 +51,7 @@ TRIGGERS = STATE_TRIGGERS + EVENT_TRIGGERS
 CONDITIONS = ('window', 'gpio_level', 'sensor')
 ALARMS = ('dx', 'conn', 'pms', 'aprs', 'sysop', 'fwd')
 RADIO_ACTIONS = ('beacon', 'aprs_beacon', 'automail', 'connect_cmd')
-LOCAL_ACTIONS = ('gpio_set', 'gpio_follow', 'gpio_pulse', 'var', 'sysop_msg', 'mqtt_publish')
+LOCAL_ACTIONS = ('gpio_set', 'gpio_follow', 'gpio_pulse', 'var', 'sysop_msg', 'mqtt_publish', 'text_variant')
 ACTIONS = LOCAL_ACTIONS + RADIO_ACTIONS
 TICK_ACTIONS = ('gpio_follow', 'gpio_pulse')
 
@@ -177,6 +178,10 @@ def validate_rule(rule: dict) -> tuple:
             errors.append(f"action {idx + 1}: variable name must be 1-16 letters/digits/_ (no $)")
         elif kind == 'gpio_pulse' and not _finite(act.get('seconds', 1.0)):
             errors.append(f"action {idx + 1}: seconds must be a number")
+        elif kind == 'text_variant' and not str(act.get('call', '') or '').strip():
+            errors.append(f"action {idx + 1}: call missing (own station)")
+        elif kind == 'text_variant' and not valid_variant(act.get('variant')):
+            errors.append(f"action {idx + 1}: variant must be 1-16 of a-z 0-9 _ -")
     trig = (rule.get('trigger') or {}).get('type')
     if trig == 'mqtt' and is_radio_rule(rule) and not rule.get('mqtt_radio_ok'):
         errors.append('MQTT may trigger radio actions only with mqtt_radio_ok (F13)')

@@ -3,8 +3,9 @@ PLAN_PROTOKOLL P4a: XID on an established link (AX.25 2.2 4.3.3.7). The decoder 
 (before: dropped, payload empty), XIDcByte() encodes the frame, a command is always answered with a response
 carrying our values (P-5), and the peer's values are taken: our TX window <= its RX window, our I field <= its
 N1, N2 the greater. Before the link is up an XID is ignored.
-P4b: own XID command after UA on links we set up with SABME (TM201 = T1, NM201 3); FRMR or DM to it: the link
-stays, no XID to that station again (TNN-EAX).
+P4b: own XID command after UA on links we set up with SABME (TM201 = T1, NM201 3); off by default since the live
+report of 21.12. (TNN answers XID with FRMR). DM to it: the link stays; FRMR: link reset (tests/
+test_ax25_frmr_link_reset.py), the data goes on; no XID to that station again.
 P4c: a received SREJ repeats only the frame asked for.
 """
 import unittest
@@ -179,6 +180,7 @@ class TestOwnXid(unittest.TestCase):
     def _sim(self, mode='try', drop=None, **cfg):
         sim = Sim(maxframe=7, baud=9600, drop=drop)
         sim.a._port_cfg['parm_eax_mode'] = mode
+        sim.a._port_cfg['parm_eax_xid'] = True          # off by default (21.12.), switched on here
         sim.a._port_cfg.update(cfg)
         return sim
 
@@ -230,8 +232,11 @@ class TestOwnXid(unittest.TestCase):
             sim.b.handle_XID = refuse
             self.assertTrue(sim.run_until(lambda: sim_b_xid and not sim.a._xid_pending))
             sim.run_until(lambda: False, max_ticks=sim.tick + 300)
-            self.assertEqual(sim.a.l3_state_id, 5)                  # the link stays
+            self.assertEqual(sim.a.l3_state_id, 5)                  # the link stays (FRMR: after its reset)
             self.assertTrue(xid_refused('MD2BBB', sim.clock.time()))
+            self.assertNotIn('DISC+', sim.chan.mon('A'))
+            if flag == 'FRMR':
+                self.assertIn('SABME+', sim.chan.mon('A')[2:])     # link reset after the FRMR
             data = _data(500, 1)
             sim.a.tx_raw += data
             self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(data)))
@@ -247,6 +252,22 @@ class TestOwnXid(unittest.TestCase):
             xid_refused_set('MD2BBB', sim.clock.time())
             self._up(sim)
             sim.run_until(lambda: False, max_ticks=sim.tick + 500)
+            self.assertNotIn('XID+', sim.chan.mon())
+
+
+class TestXidDefault(unittest.TestCase):
+    def test_off_by_default(self):
+        """ live report 21.12.: TNN answers XID with FRMR """
+        from ax25.ax25_l3.eax_config import EAX_BOOLS
+        from cfg.default_config import getNew_port_cfg
+        self.assertFalse(EAX_BOOLS['parm_eax_xid'])
+        self.assertFalse(getNew_port_cfg()['parm_eax_xid'])
+        eax_peers_clear()
+        with Sim(maxframe=7, baud=9600) as sim:
+            sim.a._port_cfg['parm_eax_mode'] = 'try'
+            self.assertTrue(sim.run_until(lambda: sim.b is not None and sim.a.l3_state_id == 5))
+            sim.run_until(lambda: False, max_ticks=sim.tick + 500)
+            self.assertEqual(sim.chan.mon('A')[0], 'SABME+')
             self.assertNotIn('XID+', sim.chan.mon())
 
 

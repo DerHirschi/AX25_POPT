@@ -12,6 +12,7 @@ from gui.routing.common import SortableTree, Tooltip
 from gui.security import model
 from gui.security.model import tr
 from gui.security.widgets import DetailText, danger_frame, apply_tags
+from gui.security.tab_allow import PortAllowPage
 
 DURATIONS = ('', '30m', '2h', '1d', '7d', '30d', 'P')
 CALL_DURATIONS = ('', '1h', '1d', '7d', '30d')
@@ -208,7 +209,15 @@ class CallsTab(ttk.Frame):
         self._calls = {}
         self._bans = []
         self._form_for = ''            # row the form was last filled from
-        left, right = _split(self)
+        # R39: two sub tabs - the block list and the allow list per port (no scrolling main frame, B-0400)
+        self._sub = ttk.Notebook(self)
+        self._sub.pack(fill=tk.BOTH, expand=True)
+        block = ttk.Frame(self._sub, padding=6)
+        self._sub.add(block, text=tr('sec_calls_sub_block'))
+        self.allow = PortAllowPage(self._sub, win)
+        self._sub.add(self.allow, text=tr('sec_calls_sub_allow'))
+        self._pages = {'block': block, 'allow': self.allow}
+        left, right = _split(block)
         ttk.Label(left, text=tr('sec_calls_intro'), wraplength=600, justify=tk.LEFT).pack(anchor='w', pady=(0, 4))
         self._tree = _tree(left, [
             ('call', tr('sec_col_call'), 90), ('port', tr('sec_col_port'), 45, tk.CENTER),
@@ -270,6 +279,7 @@ class CallsTab(ttk.Frame):
         self._calls = {f"{c.get('port_id')}|{c.get('call')}": c for c in calls}
         self._bans = snap.get('bans', [])
         self._tree.set_rows(model.call_rows(calls))
+        self.allow.update_snapshot(snap)
         rows = model.login_wait_rows(snap)
         self._waits.set_rows(rows)
         if rows:
@@ -290,8 +300,11 @@ class CallsTab(ttk.Frame):
             return True
         return False
 
-    def prefill(self, call: str = '', **_kw):
-        self._call.set(call)
+    def prefill(self, call: str = '', section: str = '', **_kw):
+        if section in self._pages:
+            self._sub.select(self._pages[section])
+        if call:
+            self._call.set(call)
 
     def _selected(self):
         return self._calls.get(self._tree.selected())
@@ -570,6 +583,28 @@ class AuditTab(ttk.Frame):
 
 
 # ============================================================================== notices (C2)
+def open_notice_cause(win, ntc) -> bool:
+    """ Jump to the tab of a notice's cause (its ref); status line if there is none. Also used by "Lage" (C4). """
+    target = model.notice_target((ntc or {}).get('ref'))
+    if target is None:
+        win.set_status(tr('sec_ntc_no_cause'), 'knock')
+        return False
+    tab, kwargs = target
+    win.show(tab, **kwargs)
+    return True
+
+
+def fix_notice(win, ntc, parent) -> bool:
+    """ One-click fix of a setup hint (C3), only after the question. Also used by "Lage" (C4). """
+    if not model.is_fixable(ntc):
+        return False
+    kind = ntc.get('kind')
+    if not messagebox.askyesno(tr('sec_confirm_title'), tr(f'sec_fix_confirm_{kind}'), parent=parent):
+        return False
+    win.submit(win.admin.fix_hint, kind, who='GUI', done_text=tr('sec_done_ntc_fix'))
+    return True
+
+
 class NoticesTab(ttk.Frame):
     """ Notices that stay until a person has seen them: alerts, setup hints, other areas. """
 
@@ -636,10 +671,7 @@ class NoticesTab(ttk.Frame):
     def _fix_kind(self):
         ids = self._selected_ids()
         ntc = self._notices.get(ids[0]) if len(ids) == 1 else None
-        if ntc and ntc.get('area') == 'setup' and ntc.get('kind') in model.FIXABLE_HINTS \
-                and ntc.get('state') != 'done':
-            return ntc.get('kind')
-        return ''
+        return ntc.get('kind') if model.is_fixable(ntc) else ''
 
     def _update_fix(self):
         self._fix_btn.configure(state=tk.NORMAL if self._fix_kind() else tk.DISABLED)
@@ -648,12 +680,9 @@ class NoticesTab(ttk.Frame):
         self._win.submit(self._win.admin.run_checks, done_text=tr('sec_done_ntc_check'))
 
     def _fix(self):
-        kind = self._fix_kind()
-        if not kind:
-            return
-        if not messagebox.askyesno(tr('sec_confirm_title'), tr(f'sec_fix_confirm_{kind}'), parent=self):
-            return
-        self._win.submit(self._win.admin.fix_hint, kind, who='GUI', done_text=tr('sec_done_ntc_fix'))
+        ids = self._selected_ids()
+        if len(ids) == 1:
+            fix_notice(self._win, self._notices.get(ids[0]), self)
 
     def _set(self, state: str):
         ids = self._selected_ids()
@@ -674,10 +703,5 @@ class NoticesTab(ttk.Frame):
         if not ids:
             self._win.set_status(tr('sec_select_notice'), 'knock')
             return
-        target = model.notice_target(self._notices[ids[0]].get('ref'))
-        if target is None:
-            self._win.set_status(tr('sec_ntc_no_cause'), 'knock')
-            return
-        tab, kwargs = target
-        self._win.show(tab, **kwargs)
+        open_notice_cause(self._win, self._notices[ids[0]])
 

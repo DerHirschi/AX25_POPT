@@ -17,9 +17,10 @@ from core.wizard import setup_check
 from fnc.str_fnc import get_strTab
 from gui.wizard.icons import ACCENT, draw_icon
 
-WIN_W, WIN_H = 760, 640
-TILE_PIC = 48
-TILE_COLS = 2       # assistant tiles per row (more assistants come: W9, W10, W15)
+WIN_W, WIN_H = 760, 680
+TILE_PIC = 36
+CHECK_H = 110       # the check list keeps this height; the tiles above scroll when they do not fit
+TILE_COLS = 2       # assistant tiles per row
 ROW_PIC = 22
 LEVEL_ICON = {setup_check.LEVEL_ERROR: 'fail', setup_check.LEVEL_WARN: 'warn', setup_check.LEVEL_INFO: 'info'}
 
@@ -31,6 +32,7 @@ ASSISTANTS = (
     ('node', 'wz_rn_title', 'wz_sc_node_help', 'network'),
     ('netrom', 'wz_nl_title', 'wz_sc_netrom_help', 'network'),
     ('converse', 'wz_cw_title', 'wz_sc_converse_help', 'converse'),
+    ('tnn', 'wz_tn_title', 'wz_sc_tnn_help', 'network'),
 )
 
 _OPEN = {}
@@ -55,6 +57,9 @@ def _open_assistant(main_gui, name):
     if name == 'netrom':
         from gui.wizard.netrom_app import open_netrom_wizard
         return open_netrom_wizard(main_gui)
+    if name == 'tnn':
+        from gui.wizard.tnn_app import open_tnn_wizard
+        return open_tnn_wizard(main_gui)
     if name == setup_check.FIX_SETTINGS:
         manager = getattr(main_gui, 'toplevel_manager', None)
         if manager is not None:
@@ -129,7 +134,8 @@ class SetupCenter:
     def _center(self):
         try:
             sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-            self.win.geometry(f'{WIN_W}x{WIN_H}+{max(0, (sw - WIN_W) // 2)}+{max(0, (sh - WIN_H) // 2)}')
+            height = min(WIN_H, max(420, sh - 60))          # small screens: the tiles scroll
+            self.win.geometry(f'{WIN_W}x{height}+{max(0, (sw - WIN_W) // 2)}+{max(0, (sh - height) // 2)}')
         except tk.TclError:
             pass
         self.win.minsize(620, 420)
@@ -155,40 +161,18 @@ class SetupCenter:
         box.pack(side='left', fill='x', expand=True)
         ttk.Label(box, text=self._t('wz_sc_title'), font=('TkDefaultFont', 14, 'bold')).pack(anchor='w')
         ttk.Label(box, text=self._t('wz_sc_help'), wraplength=WIN_W - 140, justify='left').pack(anchor='w')
-        # assistants
-        ttk.Label(outer, text=self._t('wz_sc_assistants'), font=('TkDefaultFont', 11, 'bold')).pack(
-            anchor='w', padx=18, pady=(8, 2))
-        tiles = ttk.Frame(outer)
-        tiles.pack(fill='x', padx=18)
-        self.tiles = {}
-        cols = min(len(ASSISTANTS), TILE_COLS)
-        for i, (name, title_key, help_key, icon) in enumerate(ASSISTANTS):
-            col = i % cols
-            tile = ttk.Frame(tiles, relief='groove', borderwidth=2, padding=8, cursor='hand2')
-            tile.grid(row=i // cols, column=col, sticky='nsew', padx=(0, 10 if col < cols - 1 else 0),
-                      pady=(0, 8))
-            tiles.columnconfigure(col, weight=1, uniform='tiles')
-            pic = self._icon(tile, icon, TILE_PIC)
-            pic.grid(row=0, column=0, rowspan=2, padx=(0, 10))
-            title = ttk.Label(tile, text=self._t(title_key), font=('TkDefaultFont', 11, 'bold'))
-            title.grid(row=0, column=1, sticky='w')
-            hint = ttk.Label(tile, text=self._t(help_key), foreground=self._muted(),
-                             wraplength=(WIN_W - 60) // cols - TILE_PIC - 40, justify='left')
-            hint.grid(row=1, column=1, sticky='w')
-            for widget in (tile, pic, title, hint):
-                widget.bind('<Button-1>', lambda e, n=name: self.open(n))
-            self.tiles[name] = tile
-        # check
-        line = ttk.Frame(outer)
-        line.pack(fill='x', padx=18, pady=(14, 2))
+        # check (packed from the bottom before the tiles: it always keeps its room)
+        check = ttk.Frame(outer)
+        check.pack(side='bottom', fill='x')
+        line = ttk.Frame(check)
+        line.pack(fill='x', padx=18, pady=(10, 2))
         ttk.Label(line, text=self._t('wz_sc_check'), font=('TkDefaultFont', 11, 'bold')).pack(side='left')
         ttk.Button(line, text=self._t('wz_sc_again'), command=self.refresh).pack(side='right')
-        self.summary = ttk.Label(outer, text='')
+        self.summary = ttk.Label(check, text='')
         self.summary.pack(anchor='w', padx=18)
-        # scrollable list of findings
-        frame = ttk.Frame(outer)
-        frame.pack(fill='both', expand=True, padx=18, pady=(4, 6))
-        self._canvas = tk.Canvas(frame, highlightthickness=0, borderwidth=0, background=bg)
+        frame = ttk.Frame(check)
+        frame.pack(fill='x', padx=18, pady=(4, 6))
+        self._canvas = tk.Canvas(frame, highlightthickness=0, borderwidth=0, background=bg, height=CHECK_H)
         bar = ttk.Scrollbar(frame, orient='vertical', command=self._canvas.yview)
         self._canvas.configure(yscrollcommand=bar.set)
         bar.pack(side='right', fill='y')
@@ -197,6 +181,67 @@ class SetupCenter:
         self._list_id = self._canvas.create_window(0, 0, anchor='nw', window=self.list)
         self.list.bind('<Configure>', lambda e: self._canvas.configure(scrollregion=self._canvas.bbox('all')))
         self._canvas.bind('<Configure>', lambda e: self._canvas.itemconfigure(self._list_id, width=e.width))
+        # assistants: tiles in a scroll area that takes the rest of the height
+        ttk.Label(outer, text=self._t('wz_sc_assistants'), font=('TkDefaultFont', 11, 'bold')).pack(
+            anchor='w', padx=18, pady=(8, 2))
+        tiles = self._tile_area(outer, bg)
+        self.tiles = {}
+        cols = min(len(ASSISTANTS), TILE_COLS)
+        for i, (name, title_key, help_key, icon) in enumerate(ASSISTANTS):
+            col = i % cols
+            tile = ttk.Frame(tiles, relief='groove', borderwidth=2, padding=(8, 4), cursor='hand2')
+            tile.grid(row=i // cols, column=col, sticky='nsew', padx=(0, 10 if col < cols - 1 else 0),
+                      pady=(0, 6))
+            tiles.columnconfigure(col, weight=1, uniform='tiles')
+            pic = self._icon(tile, icon, TILE_PIC)
+            pic.grid(row=0, column=0, rowspan=2, padx=(0, 10))
+            title = ttk.Label(tile, text=self._t(title_key), font=('TkDefaultFont', 10, 'bold'))
+            title.grid(row=0, column=1, sticky='w')
+            hint = ttk.Label(tile, text=self._t(help_key), foreground=self._muted(),
+                             wraplength=(WIN_W - 60) // cols - TILE_PIC - 40, justify='left')
+            hint.grid(row=1, column=1, sticky='w')
+            for widget in (tile, pic, title, hint):
+                widget.bind('<Button-1>', lambda e, n=name: self.open(n))
+            self.tiles[name] = tile
+        self._wheel(tiles)                      # the tiles and everything in them
+
+    def _tile_area(self, parent, bg):
+        """ Frame for the tiles in a canvas; a scroll bar (and the mouse wheel) only when they do not fit. """
+        box = ttk.Frame(parent)
+        box.pack(fill='both', expand=True, padx=18)
+        canvas = tk.Canvas(box, highlightthickness=0, borderwidth=0, background=bg)
+        bar = ttk.Scrollbar(box, orient='vertical', command=canvas.yview)
+        canvas.configure(yscrollcommand=bar.set)
+        canvas.pack(side='left', fill='both', expand=True)
+        inner = ttk.Frame(canvas)
+        item = canvas.create_window(0, 0, anchor='nw', window=inner)
+
+        def update(_event=None):
+            canvas.configure(scrollregion=canvas.bbox('all') or (0, 0, 0, 0))
+            if inner.winfo_reqheight() > canvas.winfo_height() > 1:
+                if not bar.winfo_ismapped():
+                    bar.pack(side='right', fill='y')
+            elif bar.winfo_ismapped():
+                bar.pack_forget()
+                canvas.yview_moveto(0)
+
+        def width(event):
+            canvas.itemconfigure(item, width=event.width)
+            update()
+        inner.bind('<Configure>', update)
+        canvas.bind('<Configure>', width)
+        self._tile_canvas, self._tile_bar = canvas, bar
+        return inner
+
+    def _wheel(self, widget):
+        def scroll(event):
+            if self._tile_bar.winfo_ismapped():
+                step = -1 if (getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0) else 1
+                self._tile_canvas.yview_scroll(step, 'units')
+        for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            widget.bind(seq, scroll, add='+')
+        for child in widget.winfo_children():
+            self._wheel(child)
 
     # ------------------------------------------------------------ actions
     def refresh(self):

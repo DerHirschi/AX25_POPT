@@ -6,7 +6,8 @@ Changes take effect without a restart: the hub reads the config every second.
 '*' in notify.targets.* is the name of a target ('log', 'telegram', 'pr_mail', 'popup'). The global 'details' and
 'categories' are the defaults of a target that has none of its own.
 """
-from cfg.notify_cfg import CALL_MAX_LEN, CHAT_ID_RANGE, TELEGRAM_MAX_CHATS, TOKEN_MAX_LEN, WINDOW_RANGE
+from cfg.notify_cfg import (CALLS_FIELD_MAX, CALLS_MAX, CHAT_ID_RANGE, REPORT_DIST_MAX, REPORT_NOTE_MAX, REPORT_TOPIC_MAX, TELEGRAM_MAX_CHATS,
+                             TOKEN_MAX_LEN, WINDOW_RANGE)
 from cfg.schema import P
 
 OWNER = 'DEV-Plan-Headless'
@@ -17,6 +18,7 @@ GROUPS = {
     'notify.target':   ('Ziele', 'Targets'),
     'notify.telegram': ('Telegram', 'Telegram'),
     'notify.pr_mail':  ('PR-Mail an den Sysop', 'PR mail to the sysop'),
+    'notify.status_report': ('Monatsbericht', 'Monthly report'),
 }
 
 # category: (label DE/EN, help DE/EN). Same keys as CATEGORIES (test).
@@ -92,12 +94,39 @@ def _entries():
           ('Der Bot beantwortet /status der erlaubten Chats mit einem Kurzbericht.',
            'The bot answers /status of the allowed chats with a short report.'),
           'bool', owner=OWNER),
-        P('notify.targets.*.call', 'notify.pr_mail', ('Empfänger', 'Receiver'),
-          ('Rufzeichen, das die PR-Mail (persönliche lokale BBS-Mail) bekommt. Leer = Sysop-Call aus den '
-           'BBS-Einstellungen. Mails über neue Mails werden nie als Mail geschickt.',
-           'Call that gets the PR mail (personal local BBS mail). Empty = the sysop call of the BBS settings. '
-           'Notifications about new mail are never sent as mail.'),
-          'str', max_len=CALL_MAX_LEN, owner=OWNER),
+        P('notify.targets.*.call', 'notify.pr_mail', ('Empfänger', 'Receivers'),
+          (f'Rufzeichen, die die PR-Mail (persönliche lokale BBS-Mail) bekommen, bis zu {CALLS_MAX}, durch Komma '
+           'getrennt. Leer = Sysop-Call aus den BBS-Einstellungen. Die Mail bleibt in der eigenen BBS. Mails über '
+           'neue Mails werden nie als Mail geschickt.',
+           f'Calls that get the PR mail (personal local BBS mail), up to {CALLS_MAX}, separated by commas. Empty = '
+           'the sysop call of the BBS settings. The mail stays in the own BBS. Notifications about new mail are '
+           'never sent as mail.'),
+          'str', max_len=CALLS_FIELD_MAX, owner=OWNER),
+        P('notify.status_report.enabled', 'notify.status_report', ('Monatsbericht erzeugen', 'Make a monthly report'),
+          ('Am 1. des Monats ab 03:00 geht ein Statusbericht des Vormonats als Bulletin in die eigene BBS. Er '
+           'wird nicht weitergeleitet. Inhalt sind nur öffentliche Zahlen: Funkports, Connects, BBS-Summen und '
+           'NET/ROM-Nachbarn. Keine IP-Adressen, Passwörter oder Nutzerdaten. Ab Werk aus. Unabhängig vom '
+           'Hauptschalter.',
+           'From 03:00 on the 1st of a month a status report of the previous month goes to the own BBS as a '
+           'bulletin. It is not forwarded. It holds public numbers only: radio ports, connects, BBS sums and '
+           'NET/ROM neighbours. No IP addresses, passwords or user data. Off by default. Independent of the '
+           'master switch.'),
+          'bool', owner=OWNER),
+        P('notify.status_report.topic', 'notify.status_report', ('Rubrik', 'Category'),
+          ('Rubrik (An-Feld) des Bulletins, A–Z und 0–9, höchstens 6 Zeichen.',
+           'Category (To field) of the bulletin, A-Z and 0-9, at most 6 characters.'),
+          'str', max_len=REPORT_TOPIC_MAX, owner=OWNER),
+        P('notify.status_report.note', 'notify.status_report', ('Hinweis des Sysops', 'Note of the sysop'),
+          ('Kurzer Text am Ende des Berichts, höchstens 5 Zeilen. Umlaute werden umgeschrieben (ä → ae).',
+           'Short text at the end of the report, at most 5 lines. Umlauts are transliterated (ä -> ae).'),
+          'str', max_len=REPORT_NOTE_MAX, owner=OWNER),
+        P('notify.status_report.dist', 'notify.status_report', ('Verteiler', 'Distributor'),
+          ('Leer = nur die eigene BBS (Vorgabe). Mit Verteiler (z. B. eine Region, A–Z, 0–9 und #, höchstens 6 '
+           'Zeichen) geht der Bericht über den normalen Bulletin-Forward ins Netz. Erst nach Rückfrage.',
+           'Empty = the own BBS only (default). With a distributor (e.g. a region, A-Z, 0-9 and #, at most 6 '
+           'characters) the report goes into the network over the normal bulletin forward. Only after a '
+           'confirmation.'),
+          'str', max_len=REPORT_DIST_MAX, owner=OWNER),
     ]
     return ret
 

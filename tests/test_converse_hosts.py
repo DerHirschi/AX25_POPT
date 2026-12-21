@@ -290,6 +290,29 @@ class TestTraffic(_Two):
         self.B.link_input('from-md1nod', b'/\xff\x80CMSG md1aaa 0 bad\x07\x1b[2Jtext')
         self.assertEqual(self.b.out(), '<md1aaa>: bad[2Jtext\r')
 
+    def test_tnn_sender_with_nickname_and_blanks(self):
+        """ TestBBS r37 (TNN TEST02): TNN sends 'call:Nick' unquoted, the nickname may contain blanks:
+        CMSG md5gst:MD5GST Testnutze 0 text / UMSG md5gst:MD5GST Testnutze md2bbb text. Both arrive. """
+        self.B.link_input('from-md1nod', b'/\xff\x80CMSG md5gst:MD5GST Testnutze 0 Testtext 4 im Kanal 0')
+        self.assertIn('Testtext 4 im Kanal 0', self.b.out())
+        self.B.link_input('from-md1nod', b'/\xff\x80UMSG md5gst:MD5GST Testnutze md2bbb Testtext 5 privat')
+        out = self.b.out()
+        self.assertIn('Testtext 5 privat', out)
+        self.assertIn('md5gst', out)
+        # without blanks and without a nickname unchanged
+        self.B.link_input('from-md1nod', b'/\xff\x80CMSG md5gst:Max 0 eins')
+        self.assertIn('eins', self.b.out())
+        self.B.link_input('from-md1nod', b'/\xff\x80UMSG md5gsv md2bbb zwei')
+        self.assertIn('zwei', self.b.out())
+
+    def test_message_that_reaches_nobody_is_logged(self):
+        """ never silent, but without the text (user data) """
+        with self.assertLogs('', level='WARNING') as logs:
+            self.B.link_input('from-md1nod', b'/\xff\x80UMSG md5gst:Max md9xxx geheim')
+        self.assertIn('umsg from md5gst:max', ' '.join(logs.output).lower())
+        self.assertNotIn('geheim', ' '.join(logs.output))
+        self.assertEqual(self.b.out(), '')
+
     def test_latin1_on_the_wire(self):
         self.a.say('Grüße')
         self.net.pump()
@@ -729,6 +752,35 @@ class TestLimits(_Two):
             User(self.A, f'MD1A{i:02d}')
         self.net.link(self.A, B)
         self.assertEqual(len(B.snapshot()['remote_users']), 3)
+
+
+class TestLongRun(_Two):
+    """ Long-run review DEV-Cleanup L3: one bad link or user must not stop the others """
+
+    def test_error_on_one_link_keeps_ping_on_the_others(self):
+        C = engine('md3nod', self.clock)
+        self.net.link(self.A, self.B)
+        self.net.link(self.A, C)
+        broken = self.A._links['to-md2nod']
+        broken.test_next = None                     # comparing it raises TypeError
+        self.net.wire.clear()
+        self.clock.t += 61
+        with self.assertLogs('PoPT', level='ERROR') as cm:
+            self.A.tick()
+        self.assertTrue(any('md2nod' in r or 'to-md2nod' in r for r in cm.output))
+        self.net.pump()
+        self.assertIn('/\xff\x80PING\r', b''.join(d for h, d in self.net.wire if h == 'md1nod').decode('latin-1'))
+
+    def test_unknown_encoding_falls_back_to_latin1(self):
+        a = User(self.A, 'MD1AAA')
+        sent = []
+        with self.assertLogs('PoPT', level='WARNING') as cm:
+            self.assertTrue(self.A.login(object(), 'MD1BBB', sent.append, encoding='no-such-codec'))
+        self.assertTrue(any('no-such-codec' in r for r in cm.output))
+        self.assertIn(b'PoPT-Converse', b''.join(sent))                # the welcome got through
+        sent.clear()
+        a.say('Grüße')
+        self.assertIn('Grüße'.encode('latin-1'), b''.join(sent))
 
 
 class TestTrace(_Two):

@@ -12,6 +12,10 @@ host_ssid     SSID of the own call when dialing a partner (0..15)
 station_call  own converse station (PRIO 55): call of a PoPT station with CLI 'CONV'; host links dial
               from it. '' (default) = node call with host_ssid, as before. Connects to any CONV station
               land in the converse; an invalid call is read as ''
+nodes_alias   alias of the converse station in the NET/ROM broadcast (NODES), like xnet's 'CONV'
+              node: '' (default) = not announced. Needs station_call; the routing engine adds it as
+              a local station (with_converse_alias), an entry of the sysop in the routing list
+              'local' for the same call wins. Up to 6 characters A-Z 0-9 - _ (TNN alias)
 host_links    configured partners (TNN permlinks), at most 10, names unique; one entry:
               {'name': 'md2nod', 'call': 'MD2NOD-3', 'mode': 'l2'|'l4'|'accept',
                'port_id': 0, 'via': ['MD5DIG'], 'enabled': True}
@@ -58,6 +62,7 @@ def getNew_converse_cfg() -> dict:
         hostname='',
         host_ssid=0,
         station_call='',
+        nodes_alias='',
         host_links=[],
         host_limits={},
         trace=False,
@@ -140,6 +145,42 @@ def normalize_station_call(raw) -> str:
     return call if _CALL_RE.match(call) else ''
 
 
+def normalize_nodes_alias(raw) -> str:
+    """ NODES alias like the routing alias (core/routing/config.norm_alias, not imported: cfg stays
+    free of core): up to 6 characters, upper case, A-Z 0-9 - _, no leading '#' """
+    if not isinstance(raw, str):
+        return ''
+    alias = ''.join(raw.split()).upper().lstrip('#')
+    return ''.join(ch for ch in alias if ch.isalnum() and ch.isascii() or ch in '-_')[:6]
+
+
+def converse_local_entry(converse_cfg):
+    """ The routing 'local' entry that announces the converse station in NODES, or None (off,
+    no station). """
+    cfg = converse_cfg if isinstance(converse_cfg, dict) else {}
+    alias = normalize_nodes_alias(cfg.get('nodes_alias', ''))
+    call = normalize_station_call(cfg.get('station_call', ''))
+    if not alias or not call:
+        return None
+    return dict(call=call, alias=alias, typ='L', hidden=False, enabled=True)
+
+
+def with_converse_alias(routing, converse_cfg):
+    """ Routing config as the engine reads it, plus the converse station as local station with its
+    NODES alias (hook of the routing engine, DEV-NetRom). Returns a new dict and never changes the
+    given one; unchanged (same object) when the alias is off or the sysop has an own 'local' entry
+    for the call (his entry wins). """
+    entry = converse_local_entry(converse_cfg)
+    if entry is None or not isinstance(routing, dict):
+        return routing
+    local = [e for e in list(routing.get('local', []) or []) if isinstance(e, dict)]
+    if any(str(e.get('call', '')).upper() == entry['call'] for e in local):
+        return routing
+    result = dict(routing)
+    result['local'] = local + [entry]
+    return result
+
+
 def normalize_hostname(raw) -> str:
     name = str(raw or '').strip().lower()
     return name if _HOSTNAME_RE.match(name) else ''
@@ -170,6 +211,7 @@ def normalize_converse_cfg(raw) -> dict:
     result['web_hostnet']  = result.get('web_hostnet') is True
     result['hostname']     = normalize_hostname(result.get('hostname', ''))
     result['station_call'] = normalize_station_call(result.get('station_call', ''))
+    result['nodes_alias']  = normalize_nodes_alias(result.get('nodes_alias', ''))
     result['host_links']   = normalize_host_links(result.get('host_links', []))
     result['host_limits']  = _host_limits(result.get('host_limits', {}))
     return result

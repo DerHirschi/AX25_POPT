@@ -56,7 +56,7 @@ CHANGE_KINDS = {
     'link': ('link', logging.INFO), 'type': ('link', logging.INFO), 'clear': ('link', logging.INFO),
     'rtt': ('link', logging.DEBUG),
     'node+': ('l3', logging.INFO), 'node-': ('l3', logging.INFO),
-    'route+': ('l3', logging.DEBUG), 'route-': ('l3', logging.DEBUG),
+    'route+': ('l3', logging.DEBUG), 'route-': ('l3', logging.DEBUG), 'best': ('l3', logging.DEBUG),
     'l4': ('l4', logging.INFO), 'nrr': ('nrr', logging.INFO), 'check': ('check', logging.INFO),
     'cfg': ('cfg', logging.INFO), 'ip': ('ip', logging.INFO),
 }
