@@ -659,7 +659,8 @@ Neu:
     Meldung nennt die Felder.
   - Die Maske liest und schreibt nie die eigene Konfiguration.
   - Ebenso mit Maske: Digipeater (digi_cfg), Allgemein (gui_main_parm, unit_cfg, log_cfg, shutdown_cfg,
-    guestbook; fehlende Teile werden beim Öffnen geladen) und Baken (beacon_tasks). Bei den Baken lassen sich
+    guestbook; fehlende Teile werden beim Öffnen geladen; ohne die Gruppen Darstellung und Farben, die nur den
+    Bildschirm der Station selbst betreffen) und Baken (beacon_tasks). Bei den Baken lassen sich
     nur bestehende Baken ändern, neue und gelöschte gehen weiter über den Editor; die Textdatei bleibt eine
     Sache der Station selbst. Stationen sind fern ganz gesperrt und haben keine Maske.
 - PRP-Admin, Reiter „Konfiguration“: Die Felder tragen jetzt dieselben Beschriftungen wie die lokalen

@@ -592,7 +592,53 @@ def test_config_editor_beacon_mask(setup):
             assert ask.called
 
 
+def test_general_remote_hides_display_and_colors(setup):
+    """ P1b KANN 1: Anzeige and Farben are local screen matters - the remote form has neither group, never
+    sends their keys and is not blocked by a bad stored colour of that station """
+    from tkinter import ttk
+    from unittest import mock
+    from cfg.guestbook_cfg import getNew_guestbook_cfg
+    from cfg.popt_config import POPT_CFG
+    from gui.settings.cfg_source import RemoteCfgSource
+    from gui.settings.guiGeneralSettings import GeneralSettings
+    s = setup
+    gui = {'gui_lang': 0, 'gui_cfg_qth': 'Testort', 'gui_cfg_locator': 'JO40AA', 'param_autosave': 60,
+           'gui_parm_style_name': 'default', 'gui_cfg_txtWin_pos': (0, 1, 2),
+           'gui_cfg_vor_tx_col': 'kaputt', 'gui_cfg_vor_col': '#ffffff', 'gui_cfg_vor_bg_col': '#000000'}
+    sections = {'gui_main_parm': gui, 'unit_cfg': {}, 'log_cfg': {}, 'shutdown_cfg': {'disconnect_timeout': 10},
+                'guestbook': getNew_guestbook_cfg()}
+
+    def local(*_a, **_k):
+        raise AssertionError('local config')
+    book = ttk.Notebook(s.root)
+    try:
+        with mock.patch.object(POPT_CFG, 'load_guiPARM_main', side_effect=local), \
+                mock.patch.object(POPT_CFG, 'set_guiPARM_main', side_effect=local):
+            tab = GeneralSettings(book, None, source=RemoteCfgSource(sections=sections))
+
+            def frames(widget):
+                for child in widget.winfo_children():
+                    if isinstance(child, ttk.LabelFrame):
+                        yield str(child.cget('text'))
+                    yield from frames(child)
+            titles = (tab._get('cfg_gen_display'), tab._get('cfg_gen_colors'))
+            shown = list(frames(tab))
+            assert shown and not any(t in titles for t in shown), shown
+            assert tab.remote_changes() == ({}, [])
+            tab._vars['style'].set('clam')
+            tab.set_color('gui_cfg_vor_bg_col', '#123456')     # no preview, no error
+            tab._vars['qth'].set('Neuort')
+            assert tab.remote_changes() == ({'gui_main_parm.gui_cfg_qth': 'Neuort'}, [])
+        local_tab = GeneralSettings(book, None)                 # the own settings window keeps both groups
+        titles = (local_tab._get('cfg_gen_display'), local_tab._get('cfg_gen_colors'))
+        shown = list(frames(local_tab))
+        assert sum(t in titles for t in shown) == 2, shown
+    finally:
+        book.destroy()
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 
 TestCase = function_test_case(globals(), fixtures={'setup': setup})
+
