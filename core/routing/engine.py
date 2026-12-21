@@ -833,6 +833,8 @@ class RoutingEngine:
             for peer in self.db.peers:
                 self.l3.brosrv10(peer)
             self._guarded('locks', self._locks)     # first-seen times of new locks (10 s resolution)
+        if second % 30 == 0:
+            self._guarded('node_call', self._check_node_call)
         if second % 60 == 0:
             if THENETMOD:
                 self.l3.broadcast_bake()
@@ -1634,6 +1636,18 @@ class RoutingEngine:
         Same data as the snapshot part 'locks', but changes nothing (first-seen times are only
         read). The GUI never calls this (Tk thread, NETROM-60): it takes the snapshot part."""
         return build_locks(self.db.peers, self.check, self.db, self.lock_seen, observe=False)
+
+    def _check_node_call(self):
+        """Worker, every 30 s: the node station was deleted or is no longer of CLI type NODE while
+        routing runs (station settings do not reload the routing config). Without a station config
+        the routing digi and the L2->L4 bridge cannot take connects (R37 R3, DEV-AX25): reload, the
+        engine then stops with status no_node_call. The reload is the state change, logged once."""
+        from cfg.popt_config import POPT_CFG
+        if not self.node_call or self.node_call in get_node_stations(POPT_CFG):
+            return
+        logger.warning(f'Routing: node station {self.node_call} no longer exists as NODE station, '
+                       f'routing config reloaded')
+        self.load_config()
 
     def _guarded(self, name: str, fnc, *args):
         """Worker: an optional step of the second tick; its error must not stop the steps after
