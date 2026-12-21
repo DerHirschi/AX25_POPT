@@ -47,6 +47,7 @@ def getNew_port_cfg():
         parm_serial_rts        = True,
         parm_serial_dtr        = True,
         parm_serial_xonxoff    = False,
+        parm_serial_apply_lines = False,  # F3: DTR/RTS/XON-XOFF above also on Linux/Windows (macOS always)
         # Kiss Parameter
         parm_kiss_is_on        = True,
         parm_set_kiss_param    = True,

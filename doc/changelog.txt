@@ -640,6 +640,10 @@ Neu:
 - KISS-Ports: neue Einstellung SMACK im KISS-Fenster. „auto“ (ab Werk, wie bisher): PoPT sendet mit CRC, sobald
   der TNC ein gültiges SMACK-Frame geschickt hat. „on“: PoPT sendet von Anfang an mit CRC und stößt SMACK damit
   bei einem TNC an, der auf den Rechner wartet. „off“: PoPT sendet nie mit CRC.
+- KISS seriell: neue Port-Einstellung parm_serial_apply_lines. Ist sie an, setzt PoPT die gespeicherten Werte
+  für DTR, RTS und XON/XOFF auch unter Linux und Windows, nach jedem Öffnen (auch beim Wiederanlauf). Ab Werk aus:
+  Dort gelten wie bisher die Vorgaben von pyserial. Unter macOS werden die Werte wie bisher immer gesetzt. Ein
+  Schalter in den Einstellungen folgt; bis dahin steht der Wert nur in der Port-Konfiguration.
 Fixes:
 - Ports KISS-TCP, KISS seriell, AGWPE und AX25-Kernel: Fällt das Gerät aus (TNC/Soundmodem beendet die
   TCP-Verbindung, USB-Adapter gezogen, Schnittstelle weg), öffnet PoPT es selbst wieder. Wartezeit zwischen den
