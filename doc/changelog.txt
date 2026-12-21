@@ -557,6 +557,9 @@ Neu:
   MYCALL ist das erste Rufzeichen des Ports, KISSPORT dessen TCP-Port. Nichts Sendendes (kein Digipeater,
   keine Baken, kein IGate). Eine Datei, die nicht von PoPT stammt, wird nie überschrieben. Vorschau vor dem
   Speichern; geänderte Werte starten Dire Wolf und den Port nach dem Speichern neu. Ein Kanal je Instanz.
+- Direwolf-Port, "Von PoPT erzeugen": TXDELAY, PERSIST, SLOTTIME, TXTAIL und Vollduplex kommen jetzt aus den
+  KISS-Einstellungen des Ports (PoPT sendet sie beim Verbinden ohnehin an Dire Wolf) - eine Quelle statt zwei.
+  Der Abschnitt zeigt die Werte nur noch an; DWAIT und DCD bleiben dort einstellbar.
 - BBS: Will eine Box auf einem nicht freigegebenen Weg forwarden (z. B. über NET/ROM-L4, solange
   „Forward auch über NET/ROM-L4 annehmen“ aus ist, oder mit falscher SSID/Port), bekommt sie jetzt
   „*** …“ mit dem Grund und wird getrennt. Bisher lief die Verbindung als Nutzersitzung weiter und beide
