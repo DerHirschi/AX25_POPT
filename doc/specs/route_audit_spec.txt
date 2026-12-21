@@ -35,6 +35,8 @@ Zeilen von routes() in der Reihenfolge ROUTE_COLUMNS:
   connects  Versuche im Zeitraum, None = nicht gezählt
   ok        davon gelungen, None = nicht gezählt
   quality   0..100 % oder None
+  hops      optional (Zeile darf davor enden): INP3-Hops, None = unbekannt;
+            Anzeige über route_findings.hops_text (10/11 → „10?“, ≥ 30 → „∞“)
 filters: {'port': Portnummer oder Portname, 'search': Teil eines Rufzeichens
 (Ziel oder Hop)}.
 
@@ -85,3 +87,70 @@ in %, connects/ok = None. Detail-Zeilen ra_d_nr_* (best mit {old} {new}
 {more}; more > 0 hängt ra_d_nr_more an). Texte in cfg/string_tab_stat.py.
 Fehlt das Modul eines eingetragenen Anbieters (anderer Zweig noch nicht
 gemergt), meldet der Hub das nur als INFO.
+
+5. Live-Befunde: Verdacht je Nachbar (PRIO 73, Mitschnitt B1/B5/B6/B7)
+──────────────────────────────────────────────────────────────────────────
+
+Quelle: anonymisierter Befundbericht der Koordination, Skizze
+planung/ROUTEN_AUDIT/SKIZZE_NETZ_STABILISIERUNG.md §1/§8. Nur Anzeige: Es
+wird nichts ausgelöst, solange die Freigabestufen der Netzstabilisierung
+(N107) offen sind. Schwellen mit DEV-Plan-Protokoll abgestimmt
+(PLAN-PROTOKOLL>STATISTIK-5), Daten mit DEV-NetRom (NETROM>STATISTIK-12).
+
+Regeln: core/statistics/route_findings.py (Tk-frei, reine Funktionen).
+  dead   tries_failed ≥ 10 im Zeitraum und kein Up (ein Versuch = Aufbau
+         bis N2 ohne UA); Zeitraum unter 1 h: „tot?“ (dead_maybe)     (B1)
+  flap   ≥ 5 Flaps in einer Stunde (peak_h; ein Flap = Ab mit folgendem
+         Auf); fehlt peak_h, flaps je Stunde des Zeitraums (mind. 1 h) (B1, E8, M5 Stufe 1)
+  echo   Zahl der zurückgemeldeten Ziele nur als Info (TNN hat kein Split
+         Horizon); markiert nur bei p11 > 0 oder pingpong > 0          (B7, P11, LB7)
+  hops   10/11 gemeldet = unbekannt („10?“); von PoPT angenommen
+         (NODES/LEARN, hops_assumed) = „(10)“; hops > l3_max_lt (30)
+         oder TT ≥ 60000 = unerreichbar („∞“)                          (B5, B6)
+
+Vertrag mit dem Anbieter (DEV-NetRom): tables() enthält
+'suspect_neighbours' (route_findings.NEIGHBOUR_TABLE), table(id, start, end)
+liefert Zeilen in der Reihenfolge NEIGHBOUR_COLUMNS:
+  nbr, port, tries (Verbindungsversuche), tries_failed (ohne Up), ups,
+  downs, flaps (Ab mit folgendem Auf, E8), echo (Ziele, die der Nachbar mit
+  endlicher Laufzeit meldet, obwohl unser bester Weg über ihn läuft),
+  pingpong (Ziele, deren bester Weg ≥ 3-mal je Stunde zwischen ihm und genau
+  einem anderen Nachbarn pendelt, E6), p11 (Treffer der Echo-Sperre; None
+  bis S2), last (Epoche), peak_h (optional: meiste Flaps in einer Stunde).
+  Kürzere Zeilen gelten, fehlende Werte sind None.
+Wege: routes()-Zeilen dürfen 'hops' und 'hops_assumed' (True bei NODES/LEARN)
+anhängen. Weitere Tabelle 'suspect_targets' (Ziel, Wechsel, die beiden
+Nachbarn) erscheint allgemein als Unterreiter.
+SABM/UA/DM-Zähler gibt es im Routing nicht (L2, DEV-AX25); bei Bedarf dort.
+
+Fenster:
+  - Unterreiter je Anbieter: „Wege“ und jede weitere Tabelle aus tables()
+    (R3). Unbekannte Tabellen erscheinen allgemein (Spalten aus TableDef,
+    Einheit time/percent formatiert).
+  - Reiter „Nachbarn: Verdacht“: Spalte Befund (tot / tot? / flattert /
+    Echo), rot bei tot, gelb sonst; Hinweiszeile „nur Anzeige“ mit den
+    Schwellen.
+  - Wegetabelle: Spalte Hops; das Detail eines Wegs nennt „Hops unbekannt“,
+    „Hops angenommen“ bzw. „unerreichbar gemeldet“.
+  - Kacheln des Anbieters: tote, flatternde und Echo-Nachbarn, Wege mit
+    unbekannten Hops (nur wenn der Anbieter die Tabelle bzw. Hops liefert).
+  - CSV des Reiters: wie die Wegetabelle (Station n ohne Häkchen, keine
+    IP-Adressen).
+  - Kein Hauptrahmen-Scroll bei 1280×720 und 1536×810 (B-0400).
+
+Tests: tests/test_route_findings.py (Regeln, Modell, Export),
+tests/test_route_audit_window.py (Fake-Anbieter, Passform),
+tests/test_route_findings_corpus.py: Replay über tests/axip_replay.py und
+codec.decode_RIF (Zähler-Ersatz in tests/route_findings_corpus.py, bis der
+Anbieter E8 selbst zählt), in zwei Stufen:
+  - immer: Auszug tests/replay_axip_anon_excerpt.jsonl.gz (aus dem
+    anonymisierten Korpus: Linkrahmen SABM/UA/DM/DISC von MD001Q, RIF
+    MD001Q↔MD0012; 507 Zeilen);
+  - Volltest: POPT_TEST_CORPUS = Datei oder Ordner (darin der erste
+    Treffer von '*_anon_*.jsonl.gz'), ohne die Variable übersprungen. Der
+    volle Korpus liegt nicht im Repo; sein Name gehört nicht ins Repo.
+Ergebnis auf dem Korpus (64 min): MD022 tot (31 Versuche, 93 SABM, keine
+Antwort). MD0012 und MD01L-14 gehen je 2–3-mal ab und auf, das liegt unter
+5 Flaps/h und wird nur gezählt. Echo: MD0012 186 Ziele je Richtung (372
+Paare), weitere Nachbarn 39–77, nur Info. Hops 10/11 nur „unbekannt“,
+Hops 30/TT 60000 nur „unerreichbar“.

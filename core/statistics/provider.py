@@ -84,7 +84,8 @@ def log_source_error(provider_id: str, source: str):
 
 
 # ================================================================ route audit (PRIO 73, planung/ROUTEN_AUDIT/PLAN.md)
-ROUTE_COLUMNS = ('id', 'target', 'path', 'port', 'last', 'heard', 'connects', 'ok', 'quality')
+ROUTE_COLUMNS = ('id', 'target', 'path', 'port', 'last', 'heard', 'connects', 'ok', 'quality', 'hops',
+                 'hops_assumed')
 ROUTE_KINDS = ('ax25', 'aprs', 'netrom', 'bbs')
 
 
@@ -100,6 +101,10 @@ class RouteProvider(StatProvider):
         connects attempts in the range, None = not counted
         ok       successful ones, None = not counted
         quality  0..100 (percent) or None
+        hops     optional (rows may end before it): INP3 hop count, None = unknown; 10/11 and
+                 > l3_max_lt are judged by core/statistics/route_findings.hops_state
+        hops_assumed optional: True = PoPT's own default (NODES / LEARN routes), not reported
+    Further tables() (e.g. route_findings.NEIGHBOUR_TABLE) appear as sub tabs of the provider.
     Everything else (metrics, series, events, kpis) as for every StatProvider. Tk-free, read only. """
     area = 'routes'
     route_kind = ''
