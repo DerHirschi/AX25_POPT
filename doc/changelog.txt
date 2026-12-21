@@ -489,6 +489,10 @@ Neu:
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
   wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
+- Converse: NODES-Alias für die Converse-Station (optional, ab Werk leer = aus), z. B. CONV wie bei xnet. Im
+  Tab Converse neben dem Hostnamen. Die Station erscheint damit im NET/ROM-Rundspruch als CONV:<Rufzeichen>,
+  und Connects über NET/ROM an sie kommen an. Braucht eine Converse-Station; ein eigener Eintrag in der
+  Routing-Liste „lokal“ für dasselbe Rufzeichen hat Vorrang.
 - Converse als eigene Station (optional, ab Werk aus): In der Stationsverwaltung gibt es den Typ CONV.
   Wer eine solche Station connectet, landet ohne Node-Prompt direkt im Converse (über AX.25 und
   NET/ROM); eingetragene Partner werden dort Host-Link. Baken, MH- und Verbindungsliste laufen wie bei

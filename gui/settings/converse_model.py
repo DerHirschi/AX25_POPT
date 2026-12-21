@@ -16,11 +16,12 @@ An error is (field, string key, format args), as in gui/settings/settings_base.p
 import re
 
 from cfg.converse_cfg import (LIMITS, LINK_MODES, MAX_HOST_LINKS, base_call, normalize_converse_cfg,
-                              normalize_host_link, normalize_hostname, normalize_station_call)
+                              normalize_host_link, normalize_hostname, normalize_station_call,
+                              normalize_nodes_alias)
 
 _SPLIT = re.compile(r'[\s,;]+')
 MAIN_KEYS = ('rate_lines', 'rate_window', 'host_enabled', 'hostname', 'host_ssid', 'station_call', 'trace',
-             'web_hostnet')
+             'web_hostnet', 'nodes_alias')
 
 
 def form_from_cfg(cfg) -> dict:
@@ -60,6 +61,13 @@ def parse_main(texts: dict):
     values['hostname'] = hostname
     # PRIO 55: '' = node call with host_ssid (choice 'none' of the list)
     values['station_call'] = normalize_station_call(texts.get('station_call', ''))
+    # NODES alias of the converse station: '' = off; only with a converse station
+    alias = ''.join(str(texts.get('nodes_alias', '') or '').split()).upper()
+    if alias and normalize_nodes_alias(alias) != alias:
+        errors.append(('nodes_alias', 'cv_err_nodes_alias', ()))
+    elif alias and not values['station_call']:
+        errors.append(('nodes_alias', 'cv_err_nodes_alias_station', ()))
+    values['nodes_alias'] = normalize_nodes_alias(alias)
     return values, errors
 
 

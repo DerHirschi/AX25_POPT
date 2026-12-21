@@ -62,6 +62,15 @@ Abweichungen stehen in Abschnitt 9.
                  sie an keinem Port: es wird nicht gewählt, nie still
                  das Node-Rufzeichen; conditions() station_missing bzw.
                  station_no_port.
+  nodes_alias    Alias der Converse-Station im NET/ROM-Rundspruch
+                 (NODES), z. B. CONV wie bei xnet. Leer (ab Werk) = nicht
+                 melden. Nur mit station_call. Die Routing-Engine nimmt
+                 die Station über with_converse_alias() als lokale
+                 Station (Typ L) mit diesem Alias auf; ein eigener Eintrag
+                 des Sysops in der Routing-Liste 'local' für dasselbe
+                 Rufzeichen hat Vorrang. Damit kommen auch L4-Connects an
+                 die Station an. Änderung: LocalConverse lädt die
+                 Routing-Konfig neu (reload_config).
   host_links     bis zu 10 Partner, je:
                    name     Name des Eintrags (Schlüssel, 1..15 Zeichen;
                             leer = Rufzeichen ohne SSID)
