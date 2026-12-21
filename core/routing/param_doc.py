@@ -601,12 +601,24 @@ DOC = {
         'check', ('Beobachten', 'Watch'), ('Gelingende und scheiternde L4-Verbindungen zählen als Prüfung, ohne Funkverkehr.',
                                            'Working and failing L4 connections count as checks, without radio traffic.'),
         ('Ein einzelner Fehlschlag sperrt nie; dafür braucht es mindestens eine NRR-Prüfung.',
-         'A single failure never locks; that needs at least one NRR check.'), gui=_CHECK),
+         'A single failure never locks; that needs at least one NRR check.'),
+        advice=(
+            'Eingeschaltet lassen (Vorgabe): kostet keinen Funkverkehr.',
+            'Leave it on (default): it costs no radio traffic.'),
+        gui=_CHECK),
     'check.on_demand': Doc(
         'check', ('Bei Verdacht prüfen', 'Check on suspicion'), ('Ein verdächtiger Weg wird mit NRR nachgeprüft.',
                                                                  'A suspect way is checked again with NRR.'),
         ('Sendet NRR-Frames über den Weg; begrenzt durch Mindestabstand und Byte-Budget.',
-         'Sends NRR frames over the way; limited by the minimum gap and the byte budget.'), gui=_CHECK),
+         'Sends NRR frames over the way; limited by the minimum gap and the byte budget.'),
+        effect=(
+            'Jede Prüfung sendet NRR-Frames über alle Hops des Wegs.',
+            'Every check sends NRR frames over all hops of the way.'),
+        advice=(
+            'Ab Werk aus. Einschalten, wenn tote Wege gesperrt werden sollen; dann zusammen mit „Tote Wege '
+             'sperren“.',
+            'Off by default. Switch it on when dead ways shall be locked; then together with "lock dead ways".'),
+        gui=_CHECK),
     'check.cyclic': Doc(
         'check', ('Zyklisch prüfen', 'Cyclic check'), ('Auch unverdächtige Ziele werden regelmäßig mit NRR geprüft.',
                                                        'Unsuspicious destinations are also checked regularly with NRR.'),
@@ -617,13 +629,27 @@ DOC = {
         'check', ('Ersatzwege mitprüfen', 'Check alternatives too'),
         ('Bei Verdacht werden auch die anderen Wege zum Ziel geprüft.', 'On suspicion the other ways to the '
          'destination are checked too.'), ('Hilft zu entscheiden, welcher Weg übernimmt.', 'Helps to decide which '
-                                           'way takes over.'), gui=_CHECK),
+                                           'way takes over.'),
+        effect=(
+            'Mehr NRR-Frames je Verdacht, im Rahmen von Byte-Budget und Mindestabstand.',
+            'More NRR frames per suspicion, within the byte budget and the minimum gap.'),
+        advice=(
+            'Eingeschaltet lassen (Vorgabe).',
+            'Leave it on (default).'),
+        gui=_CHECK),
     'check.effect': Doc(
         'check', ('Tote Wege sperren', 'Lock dead ways'),
         ('Ein toter Weg bekommt Qualität 0, Meldungen des Nachbarn für dieses Ziel werden ignoriert.',
          'A dead way gets quality 0, reports of the neighbour for that destination are ignored.'),
         ('Ohne Haken wird nur angezeigt („tot, ignoriert“). Manuelle Sperren wirken immer.',
-         'Without it the state is only shown ("dead, ignored"). Manual locks always act.'), gui=_CHECK),
+         'Without it the state is only shown ("dead, ignored"). Manual locks always act.'),
+        effect=(
+            'Ein: Der Verkehr zum Ziel geht über den nächstbesten Weg, auch für laufende Verbindungen.',
+            'On: traffic to the destination goes over the next best way, running connections too.'),
+        advice=(
+            'Ab Werk aus. Erst einschalten, wenn die Anzeige („tot, ignoriert“) eine Weile plausibel war.',
+            'Off by default. Switch it on only after the display ("dead, ignored") was plausible for a while.'),
+        gui=_CHECK),
     'check.history': Doc(
         'check', ('Verlauf speichern', 'Keep history'), ('Ereignisse der Prüfung in data/routing speichern.',
                                                          'Store the check events in data/routing.'),
@@ -644,7 +670,11 @@ DOC = {
     'check.min_gap': Doc('check', ('Mindestabstand', 'Minimum gap'), ('Zwischen zwei NRR-Prüfungen liegt mindestens so viel Zeit.',
                                                                     'At least this much time lies between two NRR checks.'),
                          ('Gilt für alle Ziele zusammen; es läuft immer nur eine Prüfung.', 'Applies to all '
-                          'destinations together; only one check runs at a time.'), unit='s', gui=_CHECK),
+                          'destinations together; only one check runs at a time.'),
+        advice=(
+            'Vorgabe 60 s; auf langsamen Funkwegen eher größer.',
+            'Default 60 s; on slow radio ways rather larger.'),
+        unit='s', gui=_CHECK),
     'check.per_dest': Doc('check', ('Abstand je Ziel', 'Interval per destination'),
                           ('Dasselbe Ziel wird höchstens alle so viele Stunden geprüft.',
                            'The same destination is checked at most every that many hours.'),
@@ -655,17 +685,28 @@ DOC = {
                              'NRR checks may cost this many bytes per hour on all hops together.'),
                             ('PoPT schätzt die Kosten vorher und lässt Prüfungen aus, die das Budget sprengen.',
                              'PoPT estimates the cost beforehand and skips checks that would exceed the budget.'),
-                            unit='B', gui=_CHECK),
+        advice=(
+            'Vorgabe 4000 B je Stunde; über Funk nicht erhöhen.',
+            'Default 4000 B per hour; do not raise it over radio.'),
+        unit='B', gui=_CHECK),
     'check.timeout': Doc('check', ('Antwort-Timeout', 'Answer timeout'), ('So lange wartet PoPT auf die NRR-Antwort.',
                                                                           'PoPT waits this long for the NRR answer.'),
-                         ('Keine Antwort zählt als Fehlschlag.', 'No answer counts as a failure.'), unit='s', gui=_CHECK),
+                         ('Keine Antwort zählt als Fehlschlag.', 'No answer counts as a failure.'),
+        advice=(
+            'Vorgabe 120 s; länger, wenn Wege über mehrere langsame Funk-Hops gehen.',
+            'Default 120 s; longer when ways run over several slow radio hops.'),
+        unit='s', gui=_CHECK),
     'check.fail_count': Doc('check', ('Fehler bis „tot“', 'Failures until "dead"'),
                             ('So viele Fehlschläge im Zeitfenster machen einen Weg tot.',
                              'This many failures within the window make a way dead.'),
                             ('Mindestens einer davon muss aus einer NRR-Prüfung stammen. „no route“ oder „loop“ in '
                              'der Antwort macht sofort tot.',
                              'At least one of them must come from an NRR check. "no route" or "loop" in the answer '
-                             'makes it dead at once.'), gui=_CHECK),
+                             'makes it dead at once.'),
+        advice=(
+            'Vorgabe 3; kleiner sperrt schneller, aber auch bei kurzen Störungen.',
+            'Default 3; smaller locks faster, but also on short disturbances.'),
+        gui=_CHECK),
     'check.fail_window': Doc('check', ('Fehler-Zeitfenster', 'Failure window'), ('Zeitfenster für „Fehler bis tot“.',
                                                                                   'Window for "failures until dead".'),
                              ('Ältere Fehlschläge zählen nicht mehr.', 'Older failures no longer count.'),
@@ -704,7 +745,11 @@ DOC = {
                               'the minimum gap.'), unit='min', cli='ROUTING CHECK RECHECK', gui=_CHECK),
     'check.links': Doc('check', ('Geprüfte Links', 'Checked links'), ('Nur Wege über diese Links prüfen; leer = alle.',
                                                                       'Check only ways over these links; empty = all.'),
-                       ('Schützt langsame Links vor NRR-Verkehr.', 'Keeps NRR traffic off slow links.'), gui=_CHECK),
+                       ('Schützt langsame Links vor NRR-Verkehr.', 'Keeps NRR traffic off slow links.'),
+        advice=(
+            'Langsame Funklinks hier weglassen, wenn sie keinen Prüfverkehr tragen sollen.',
+            'Leave slow radio links out here when they shall carry no check traffic.'),
+        gui=_CHECK),
     'check.blocked': Doc('check', ('Manuelle Sperren', 'Manual locks'), ('Paare aus Ziel und Nachbar, die immer gesperrt sind.',
                                                                          'Pairs of destination and neighbour that are always locked.'),
                          ('Wirken unabhängig von „Tote Wege sperren“. Im Sperren-Kurzzeichen R.',
