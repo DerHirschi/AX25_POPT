@@ -321,8 +321,28 @@ class TestConnectMatrix(unittest.TestCase):
                     new_out(node_cli).assert_not_called()
                     self.assertTrue(node_cli._connection.is_link)
 
+    def test_c_local_station_links_inside_the_host(self):
+        """U-5: 'C <own station>' links the user to the local station (engine.local_connect, nothing on the air),
+        on every way. (The unproven telnet guest gets no connect at all: test_telnet_guest_gets_no_onward_connect.)"""
+        for way in WAYS:
+            for dest in (LOCAL_BOX, 'BOX'):
+                with self.subTest(way=way, dest=dest):
+                    node_cli = self._cli(way)
+                    with mock.patch.object(node_cli.engine, 'local_connect',
+                                           return_value=(object(), '')) as local:
+                        run(node_cli, f'C {dest}')
+                    local.assert_called_once_with(node_cli._connection, dest)
+                    new_out(node_cli).assert_not_called()
+                    self.assertEqual(node_cli.state_index, 4)
+
+    def test_c_local_station_refused_text(self):
+        node_cli = self._cli('L4')
+        with mock.patch.object(node_cli.engine, 'local_connect', return_value=(None, '*** BOX busy')):
+            self.assertIn('*** BOX busy', run(node_cli, f'C {LOCAL_BOX}'))
+        new_out(node_cli).assert_not_called()
+
     def test_telnet_guest_gets_no_onward_connect(self):
-        for dest in ('MD7TGT', 'FRN'):
+        for dest in ('MD7TGT', 'FRN', LOCAL_BOX):
             with self.subTest(dest=dest):
                 _FakeL4Session.made = []
                 node_cli = self._cli('TN_GUEST')
