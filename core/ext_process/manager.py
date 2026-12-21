@@ -756,14 +756,18 @@ class ExtProcessManager:
             inst.set_leftover_pid(found.get(name))
         return dict(found)
 
-    def end_leftover(self, name: str) -> str:
+    def end_leftover(self, name: str, pid: int) -> str:
         """ Local GUI only, never remote (KOORDINATION): SIGTERM to the leftover program of
-            instance <name> after checking PID, start time and program name again.
+            instance <name>. <pid> is the PID the sysop confirmed in the dialog; it must still be
+            the leftover of <name>, then PID, start time and program name are checked again.
             Returns 'ended', 'none' (no leftover), 'changed' or 'error'. """
         inst = self.get_instance(name)
-        pid = inst.leftover_pid() if inst is not None else None
-        if pid is None or self._pids is None:
+        current = inst.leftover_pid() if inst is not None else None
+        if current is None or self._pids is None:
             return 'none'
+        if current != pid:
+            logger.warning(f"ExtProc {name}: leftover PID {pid} not ended - leftover is now PID {current}")
+            return 'changed'
         try:
             res = self._pids.end_leftover(name, pid)
         except Exception as ex:
