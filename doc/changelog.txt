@@ -1011,6 +1011,10 @@ Fixes:
   nachts (03:30–07:30). Bei MySQL und kleinen Datenbanken entstehen die Indizes wie bisher sofort beim Start.
   Fortschritt und Dauer stehen im Log. Wird PoPT vorher beendet, geht es beim nächsten Start weiter.
 Fixes:
+- Pipe-Tool, Sicherheit: Ein neuer Pipe-TCP-Server lauscht ab Werk nur noch auf 127.0.0.1 (bisher auf allen
+  Adressen, 0.0.0.0:8023). Wer den Server erreicht, sendet ohne Anmeldung mit dem eigenen Rufzeichen auf
+  Funk. Gespeicherte Pipes behalten ihre Adresse. Lauscht ein Pipe-Server nicht nur auf Loopback, steht
+  beim Start eine Warnung im Log und als Sicherheitsmeldung (Adresse maskiert).
 - APRS-Wetter (CLI): Die Entfernung der Wetterstation zeigte die Port-Nummer statt der km. Die Messwerte
   einer Station kommen jetzt zeitlich sortiert.
 - Statistik: Neuer Bereich „Sensoren“ im Statistikfenster. Er zeigt den Verlauf von Temperatur, Luftdruck,
