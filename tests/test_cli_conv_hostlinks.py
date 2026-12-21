@@ -2,7 +2,7 @@
 of the LocalConverse interface of DEV-Converse (feature/converse@38ccc50b, see the module docstring)."""
 import unittest
 
-from cli.cli_commands.cli_cmd_conv import CliCmdConv, link_table
+from cli.cli_commands.cli_cmd_conv import CliCmdConv, link_table, status_lines
 from cli.cli_main.cliMain import split_cmd_line
 from cli_fake import make_cli
 
@@ -103,6 +103,26 @@ class TestConvHostCommands(unittest.TestCase):
         self.assertRegex(lines[3], r'^old +MD1OLD +0 +off +0$')
         self.assertTrue(all(len(ln) <= 79 for ln in lines))
         self.assertEqual(link_table([]), [link_table([])[0], '(no partners)'])
+
+    def test_learned_host_name_in_note(self):
+        # CONVERSE>CLI-9 (a): the name the partner calls itself, when it differs; a reason wins
+        row = dict(name='tnn', call='MD2NOD', mode='l2', port_id=1, via=[], enabled=True, state='up',
+                   locked=False, tries=0, next_try=None, reason='', host='md2nod')
+        self.assertTrue(link_table([row])[1].endswith('host md2nod'))
+        self.assertNotIn('host', link_table([dict(row, host='')])[1])          # automatic: nothing
+        self.assertNotIn('host', link_table([dict(row, host='TNN')])[1])       # same as the name
+        line = link_table([dict(row, reason="wrong host: md2xx")])[1]
+        self.assertTrue(line.endswith('wrong host: md2xx'))
+        self.assertNotIn('host md2nod', line)
+
+    def test_status_state_and_waiting_time(self):
+        # CONVERSE>CLI-9 (b): state, and how long the longest waiting partner is not up ('since')
+        import time
+        lines = status_lines(dict(enabled=True, state='error', since=time.time() - 725))
+        self.assertIn('State      : error for 12:0', '\r'.join(lines))
+        self.assertIn('State      : up', '\r'.join(status_lines(dict(enabled=True, state='up', since=None))))
+        self.assertIn('State      : -', '\r'.join(status_lines({})))                 # before r26: no field
+        self.assertTrue(all(len(line) <= 79 for line in lines))
 
     def test_set_remove_switch(self):
         c = self._cli()
