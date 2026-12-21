@@ -23,6 +23,7 @@ GROUPS = {
     'ax25.axip': ('AXIP', 'AXIP'),
     'ax25.agwpe': ('AGWPE', 'AGWPE'),
     'ax25.device': ('Gerät', 'Device'),
+    'ax25.tnc': ('TNC-Erkennung', 'TNC detection'),
     'ax25.eax': ('EAX.25 (Modulo 128)', 'EAX.25 (modulo 128)'),
     'ax25.dama_slave': ('DAMA-Slave', 'DAMA slave'),
     'ax25.dama_master': ('DAMA-Master', 'DAMA master'),
@@ -188,6 +189,25 @@ ENTRIES = [
                'Wert kürzt sie (5 = höchstens 5 s). Ab Werk 30.',
                'Longest wait between two attempts. The pauses grow 1, 2, 5, 10, 30 s; a smaller value cuts them '
                '(5 = at most 5 s). Default 30.'), 's'),
+    # == TNC probe at open (PRIO 45a, KISS serial, ax25/ax25_ports/tnc_probe.py)
+    _port_bool('parm_tnc_probe', 'ax25.tnc', ('TNC beim Öffnen prüfen', 'Probe the TNC when opening'),
+               ('Ab Werk aus. An: PoPT fragt beim Öffnen, in welchem Modus der TNC steht und welche Firmware er hat '
+                '(TheFirmware, TAPR-artig), und zeigt das Ergebnis. Die Probe sendet erst ^C ^C ^C mit Pausen '
+                '(Kommandomodus), nie eine leere Zeile; der TNC sendet dabei nichts auf Funk. Für TNCs mit '
+                'Werkseinstellungen. Nicht erkannt: ein TNC im WA8DED-Hostmode. Das Öffnen dauert etwa 4 s länger.',
+                'Off by default. On: when the port opens PoPT asks which mode the TNC is in and which firmware it '
+                'has (TheFirmware, TAPR-like) and shows the result. The probe first sends ^C ^C ^C with pauses '
+                '(command mode), never an empty line; the TNC sends nothing on the air. For TNCs with factory '
+                'settings. Not recognised: a TNC in WA8DED host mode. Opening takes about 4 s longer.')),
+    _port_bool('parm_tnc_probe_kiss_exit', 'ax25.tnc', ('Version auch im KISS-Modus', 'Version also in KISS mode'),
+               ('Ab Werk aus. Nur mit der Prüfung: antwortet der TNC nicht (KISS), holt PoPT ihn mit C0 FF C0 kurz '
+                'aus KISS, liest die Version und schaltet ihn auf dem Weg der Firmware zurück (TF: ESC @K, '
+                'TAPR-artig: RESTART). Klappt das nicht, steht eine Warnung im Log. Reine KISS-Geräte bleiben '
+                'unberührt. PoPT speichert dabei nichts im TNC.',
+                'Off by default. Only with the probe: if the TNC does not answer (KISS), PoPT takes it out of KISS '
+                'with C0 FF C0 for a moment, reads the version and switches it back the firmware\'s way (TF: ESC '
+                '@K, TAPR-like: RESTART). If that fails, a warning is logged. KISS-only devices are not touched. '
+                'PoPT stores nothing in the TNC.')),
     # == EAX.25 (ax25/ax25_l3/eax_config.py, PLAN_PROTOKOLL P3)
     P(_PORT + 'parm_eax_mode', 'ax25.eax', ('EAX.25', 'EAX.25'),
       ('Modulo 128 (SABME). nie: SABME wird mit DM abgelehnt. nur wenn Gegenstelle (ab Werk): SABME wird '

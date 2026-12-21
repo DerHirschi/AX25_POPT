@@ -250,6 +250,8 @@ class PortSetTab:
             self._build_agw(frame).grid(row=3, column=0, columnspan=4, sticky='w', pady=(4, 0))
         if device_model.GROUP_DEVICE in groups:
             self._build_device(frame).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        if device_model.GROUP_TNC in groups:
+            self._build_tnc_probe(frame).grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
         return frame
 
     def _device_form(self) -> dict:
@@ -271,6 +273,37 @@ class PortSetTab:
         Tooltip(self._dev_backoff, self._get('t2e_dev_backoff_tip'))
         self._dev_backoff_state()
         return row
+
+    def _build_tnc_probe(self, parent):
+        """ PRIO 45a: probe the TNC when the port opens (values: device_model), last result of the running port """
+        form = self._device_form()
+        row = ttk.Frame(parent)
+        box = ttk.Checkbutton(row, text=self._get('t2e_tnc_probe'), command=self._on_tnc_probe,
+                              variable=self._var('tnc_probe', tk.BooleanVar, form['tnc_probe']))
+        box.grid(row=0, column=0, sticky='w', padx=(0, 18))
+        Tooltip(box, self._get('t2e_tnc_probe_tip'))
+        self._tnc_exit_box = ttk.Checkbutton(row, text=self._get('t2e_tnc_probe_kiss_exit'),
+                                             command=self.set_need_reinit,
+                                             variable=self._var('tnc_probe_kiss_exit', tk.BooleanVar,
+                                                                form['tnc_probe_kiss_exit']))
+        self._tnc_exit_box.grid(row=0, column=1, sticky='w')
+        Tooltip(self._tnc_exit_box, self._get('t2e_tnc_probe_kiss_exit_tip'))
+        found = device_model.probe_text(getattr(self, '_port_obj', None))
+        if found:
+            ttk.Label(row, text=self._get('t2e_tnc_probe_found').format(found)).grid(
+                row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        self._tnc_exit_state()
+        return row
+
+    def _tnc_exit_state(self):
+        var = self._vars.get('tnc_probe')
+        if var is not None and getattr(self, '_tnc_exit_box', None) is not None:
+            on = device_model.kiss_exit_enabled(dict(tnc_probe=var.get()))
+            self._tnc_exit_box.configure(state='normal' if on else 'disabled')
+
+    def _on_tnc_probe(self):
+        self._tnc_exit_state()
+        self.set_need_reinit()
 
     def _dev_backoff_state(self):
         var = self._vars.get('dev_reconnect')
@@ -778,7 +811,7 @@ class PortSetTab:
             agw['agw_outstanding'] = self._vars['agw_outstanding'].get()
         self._sync_protocol()
         device = self._device_form()
-        for name in ('serial_apply_lines', 'dev_reconnect'):
+        for name in ('serial_apply_lines', 'dev_reconnect', 'tnc_probe', 'tnc_probe_kiss_exit'):
             if name in self._vars:
                 device[name] = bool(self._vars[name].get())
         if 'dev_backoff' in self._vars:
