@@ -295,7 +295,7 @@ class SystemSchemaFrame(ttk.Frame):
             return
         manager = getattr(self._gui_root, 'toplevel_manager', None)
         if manager is not None and hasattr(manager, 'open_RoutingTab_win'):
-            manager.open_RoutingTab_win('nodes', sort='locks')
+            manager.open_RoutingTab_win('operation', 'nodes', sort='locks')
 
     def _open_full(self):
         """Compact view (side tab): open the system schema window or bring it to the front."""

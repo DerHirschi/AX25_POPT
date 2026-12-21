@@ -90,7 +90,7 @@ class TestDoubleClick(unittest.TestCase):
         return calls
 
     def test_router_opens_destinations_sorted_by_locks(self):
-        self.assertEqual(self._open('router'), [(('nodes',), {'sort': 'locks'})])
+        self.assertEqual(self._open('router'), [(('operation', 'nodes'), {'sort': 'locks'})])
 
     def test_other_boxes_and_compact_view(self):
         self.assertEqual(self._open('digi'), [])
