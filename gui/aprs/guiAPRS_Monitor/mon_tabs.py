@@ -14,7 +14,7 @@ from ax25aprs.aprs_constant import APRS_INET_PORT_ID
 from ax25aprs.aprs_mon_filter import PACK_TYPES, SOURCES, APRSMonFilter, normalize_mon_filter_cfg, pack_type
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
-from gui.aprs.guiAPRS_Monitor import detail_model
+from gui.aprs.guiAPRS_Monitor import detail_model, telem_model
 from gui.aprs.guiAPRS_Monitor.mon_table import Col, MonTable
 from gui.routing.common import is_dark, palette, theme_background
 
@@ -274,9 +274,10 @@ class MonDetailFrame(ttk.Frame):
     get_buffer() -> RX buffer (read), get_decisions(raw) -> {'igate': [...], 'digi': [...]},
     on_filter_call(call) """
 
-    def __init__(self, master, get_buffer, get_decisions, on_filter_call=None):
+    def __init__(self, master, get_buffer, get_decisions, on_filter_call=None, get_telemetry=None):
         super().__init__(master)
         self._get_buffer = get_buffer
+        self._get_telemetry = get_telemetry      # -> TelemetryStore or None (PRIO 37 T2)
         self._get_decisions = get_decisions
         self._on_filter_call = on_filter_call
         self.pack_data = None
@@ -346,12 +347,30 @@ class MonDetailFrame(ttk.Frame):
             if label in ('IGate', 'Digi'):
                 tag = 'sent' if value in sent_lines else 'notsent'
             text.insert(tk.END, f'{value}\n', tag)
+        telem_rows = self._telem_rows(pack)
+        if telem_rows:
+            text.insert(tk.END, '\n')
+            for label, value in telem_rows:
+                text.insert(tk.END, f'{label}\t', 'label')
+                text.insert(tk.END, f'{value}\n')
         if self.fields_var.get():
             text.insert(tk.END, '\n')
             for key, value in detail_model.fields(pack):
                 text.insert(tk.END, f'{key:<18} ', 'dim')
                 text.insert(tk.END, f'{value}\n')
         text.configure(state='disabled')
+
+    def _telem_rows(self, pack):
+        """ T# report: channels converted with the station's definition; PARM/UNIT/...: for which station """
+        try:
+            store = self._get_telemetry() if self._get_telemetry else None
+        except Exception:   # noqa: BLE001 - display aid
+            store = None
+        if store is None:
+            definition_of = lambda _call: None      # noqa: E731 - raw values, A1..A5
+        else:
+            definition_of = store.definition
+        return telem_model.detail_rows(pack, definition_of, _tr)
 
     def _fields_toggled(self):
         self.show(self.pack_data)
