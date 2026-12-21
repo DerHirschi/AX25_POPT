@@ -250,9 +250,11 @@ def _int(text):
         return None
 
 
-def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
+def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=(), is_new: bool = False):
     """ Form -> (new port config, errors). errors: [(field, error key, format args)]; with errors
-    the result must not be saved. port_cfg_of(port_id) -> dict gives the master port config. """
+    the result must not be saved. port_cfg_of(port_id) -> dict gives the master port config.
+    is_new: a port not saved yet gets the factory values of its type (U2c B3, default_config.port_type_defaults);
+    a saved port never (also not on a type change). """
     errors = []
     new = dict(cfg)
     choice = form.get('choice', '')
@@ -364,6 +366,9 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         new['parm_tnc2emu'] = tnc_cfg
         new['parm_PortParm'] = ('', 0)
         new['parm_kiss_is_on'] = False
+    if is_new:
+        from cfg.default_config import port_type_defaults
+        new.update(port_type_defaults(new.get('parm_PortTyp', '')))     # after the Direwolf hook: KISSTCP
     return new, errors
 
 
@@ -459,7 +464,18 @@ def port_state(port, is_new: bool = False):
         return 'down', 'pset_state_not_init'
     if getattr(port, 'device_is_running', False):
         return 'up', 'pset_state_running'
+    if getattr(port, 'device_state', '') == 'reconnecting':
+        return 'wait', 't2e_dev_state_reconnecting'     # U2c B1 (DEV-TNC): device restart with backoff
     return 'down', 'pset_state_not_running'
+
+
+def port_state_args(port) -> tuple:
+    """ format args of the port_state text (U2c B1: attempt number while reconnecting) """
+    if port is not None and getattr(port, 'device_state', '') == 'reconnecting':
+        status = getattr(port, 'device_status', None)
+        retries = status().get('retries', 0) if callable(status) else 0
+        return (int(retries or 0) + 1,)
+    return ()
 
 
 def fmt_duration(seconds) -> str:

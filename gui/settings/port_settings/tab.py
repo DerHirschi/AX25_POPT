@@ -147,8 +147,20 @@ class PortSetTab:
             type_box.configure(state='disabled')        # the port type is set at the station only
             show_state(self._state_label, 'off', self._get('prpa_mask_remote_state'))
             return
+        self._show_port_state()
+
+    def _show_port_state(self):
+        """ header state; while the device restarts it follows the attempts (U2c B1, every 2 s) """
+        label = self._state_label
+        try:
+            if not label.winfo_exists():
+                return
+        except tk.TclError:
+            return
         tag, key = model.port_state(self._port_obj, self._is_new)
-        show_state(self._state_label, tag, self._get(key))
+        show_state(label, tag, self._get(key).format(*model.port_state_args(self._port_obj)))
+        if tag == 'wait':
+            label.after(2000, self._show_port_state)
 
     # ================================================================== body
     def _kind(self) -> str:
@@ -959,7 +971,7 @@ class PortSetTab:
         self._sync_form()
         old_cfg = dict(self.port_setting)
         new_cfg, self.errors = model.collect(self.port_setting, self._form, POPT_CFG.get_port_CFG_fm_id,
-                                             self._station_keys)
+                                             self._station_keys, is_new=self._is_new)
         tnc2emu = self._kind() == 'tnc2emu'
         if tnc2emu and not self.errors:
             # TNC2-EMU: callsigns -> PoPT stations (CLI TNC) on the radio port; check before saving

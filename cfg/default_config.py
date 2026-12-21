@@ -34,6 +34,18 @@ def getNew_station_cfg():
 
 #######################################
 # Port CFG
+# U2c B3 (DEV-Config CONFIG>TNC-2): factory values per port type, only for NEW ports (GUI, wizard, console).
+# getNew_port_cfg() stays type free: it also fills missing keys of old configs. Import keeps the file values.
+PORT_TYPE_DEFAULTS = {
+    'KISSTCP': dict(parm_kiss_send_init=False),     # KISS over TCP (Direwolf, soundmodem): no TNC init strings
+}
+
+
+def port_type_defaults(typ: str) -> dict:
+    """ copy of the factory values of a port type for a new port ({} for other types) """
+    return dict(PORT_TYPE_DEFAULTS.get(str(typ or ''), {}))
+
+
 def getNew_port_cfg():
     return dict(
         parm_PortNr = -1,

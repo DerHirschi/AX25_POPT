@@ -1132,6 +1132,20 @@ Fixes:
   für DTR, RTS und XON/XOFF auch unter Linux und Windows, nach jedem Öffnen (auch beim Wiederanlauf). Ab Werk aus:
   Dort gelten wie bisher die Vorgaben von pyserial. Unter macOS werden die Werte wie bisher immer gesetzt. Ein
   Schalter in den Einstellungen folgt; bis dahin steht der Wert nur in der Port-Konfiguration.
+- Geräte-Ports (KISS-TCP, KISS seriell, AGWPE, AX25-Kernel, Direwolf): Ist das Gerät beim Start von PoPT
+  noch nicht da (z. B. Direwolf startet nach PoPT beim Hochfahren einer VM), gab PoPT den Port bisher für
+  immer auf. Jetzt versucht PoPT es weiter wie bei einem Ausfall im Betrieb (Pausen 1, 2, 5, 10, 30 s,
+  „Längste Pause“), sobald „Gerät neu öffnen“ an ist (ab Werk an). Die Port-Einstellungen zeigen dann
+  „verbindet … (Versuch n)“, der Monitor eine Systemmeldung. Solange das Gerät fehlt, sendet der Port
+  nichts; Baken, Digi- und RX-Echo-Frames sammeln sich nicht an, sondern gehen verloren wie auf Funk. Ein
+  Abschalten des Ports oder das Beenden von PoPT bricht das Warten sofort ab. Mit „Gerät neu öffnen“ aus
+  bleibt es wie bisher. Außerdem:
+  - „NO KISS Frame“ (z. B. ein TNC, der nicht in KISS steht) steht höchstens einmal je Minute als Warnung
+    im Log, die Bytes nur noch auf Stufe DEBUG.
+  - Die Zeile „… INIT“ der Treiber steht bei Wiederanlauf-Versuchen nur noch auf Stufe DEBUG.
+  - Neue KISS-TCP-Ports (Einstellungen, Assistenten, Konsole) senden ab Werk keinen KISS-Init mehr
+    („KISS-Init senden“ aus); KISS über TCP braucht keine TNC-Befehle, Direwolf antwortete darauf mit
+    „cmd:“. Bestehende Ports behalten ihren Wert.
 - AX25-Kernel-Port: Was andere Programme auf dem Interface senden (z. B. Baken von „beacon“), galt bisher als
   Empfang. Jetzt zeigt PoPT es ab Werk nur im Monitor (als gesendet). Neue Port-Einstellung
   parm_kernel_outgoing: „monitor“ (ab Werk), „ignore“ (gar nicht zeigen) oder „rx“ (wie bisher als Empfang).

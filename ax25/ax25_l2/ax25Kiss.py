@@ -291,7 +291,10 @@ class Kiss:
         if inp.startswith(FEND + DATA_FRAME_0):
             return False
         if not inp.startswith(FEND) and len(inp) > 3:
-            logger.warning(f"Kiss: NO KISS Frame > {inp}")
+            # U2c B2: one WARNING per minute (a talking TNC or a wrong device sends a lot), bytes only at DEBUG
+            log_throttled(logger, logging.WARNING, ('kiss_no_frame', id(self)),
+                          f"Kiss: no KISS frame ({len(inp)} bytes) - device not in KISS mode or wrong device?")
+            logger.debug(f"Kiss: NO KISS Frame > {inp[:400]}")
             return True
         if inp.startswith(TNC_EMU_DC1_CMD):
             logger.info(f"Kiss: TNC-CMD received (TNC-EMU) DC1 (prevents XOFF lockup)> {inp}")

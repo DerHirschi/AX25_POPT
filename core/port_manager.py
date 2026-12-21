@@ -6,6 +6,7 @@ from ax25.ax25Error import AX25DeviceFAIL
 from ax25.ax25_ports import AX25DeviceTAB
 from ax25.ax25_ports.ax25Port import RECONNECT_BACKOFF_S
 from ax25.ax25_ports.port_limits import PORT_LIMITS
+from ax25.ax25_ports.ax25Port_Classes import DEVICE_RECONNECTING
 # port groups are set from the GUI thread, the reinit threads, closing ports and the start: one at a time
 from ax25.ax25_ports.port_group import GROUP_CHANGE_LOCK as _PORT_GROUP_LOCK
 from cfg.logger_config import logger
@@ -126,7 +127,15 @@ class PortManager:
                 return False
         ###########################################
         # Check
-        if not temp.device_is_running:
+        if not temp.device_is_running and getattr(temp, 'device_state', '') == DEVICE_RECONNECTING:
+            # U2c B1: the device is not there yet (e.g. Direwolf starts after PoPT); the port thread opens it
+            # with backoff (parm_dev_reconnect). The port is kept, nothing is sent until the device runs.
+            logger.warning(f'PortManager: Port {port_id}: device not reachable at start, '
+                           f'the port keeps trying ({getattr(temp, "device_error", "")})')
+            if hasattr(self._popt_handler, 'api'):
+                self._popt_handler.api.sysmsg_to_gui(get_strTab('t2e_dev_start_wait',
+                                                                POPT_CFG.get_guiCFG_language()).format(port_id))
+        elif not temp.device_is_running:
             logger.error(f'PortManager: Could not initialise Port {port_id}. Device not running.')
             if hasattr(self._popt_handler, 'api'):
                 self._popt_handler.api.sysmsg_to_gui(get_strTab('port_not_init', POPT_CFG.get_guiCFG_language()).format(port_id))
