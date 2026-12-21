@@ -1259,6 +1259,10 @@ Fixes:
   2, 5, 10, 30 s, danach alle 30 s) und zeigen „verbindet …“. Fällt der Port bald danach wieder aus, wartet
   PoPT von Mal zu Mal länger. Andere Ports, und Geräte-Ports mit „Gerät neu öffnen“ aus, stehen danach
   sichtbar auf „ausgefallen“. In beiden Fällen steht eine Warnung im Log.
+- Geräte-Ports im Wiederanlauf über Stunden (z. B. TNC ausgeschaltet): Das Log bekommt eine Zeile beim Ausfall
+  und eine bei der Rückkehr, dazwischen einmal je Stunde „device still not reachable (n attempt(s))“ statt
+  einer Zeile pro Minute. Fällt die Port-Schleife immer wieder aus, steht die Warnung höchstens einmal je
+  Stunde und Port im Log, mit der Zahl der unterdrückten Zeilen.
 - Geräte-Ports (KISS-TCP, KISS seriell, AGWPE, AX25-Kernel, Direwolf): Ist das Gerät beim Start von PoPT
   noch nicht da (z. B. Direwolf startet nach PoPT beim Hochfahren einer VM), gab PoPT den Port bisher für
   immer auf. Jetzt versucht PoPT es weiter wie bei einem Ausfall im Betrieb (Pausen 1, 2, 5, 10, 30 s,
