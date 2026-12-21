@@ -77,6 +77,16 @@ class TermTarget:
     def channel_count(self) -> int:
         return 0
 
+    # -- read-only host mode tap (PRIO 35d); targets without it keep supports_tap False
+    supports_tap = False
+
+    def start_tap(self):
+        """ -> tap with take() -> [(direction, bytes)] and .stopped, or None """
+        return None
+
+    def stop_tap(self, tap):
+        pass
+
 
 class EmuTarget(TermTarget):
     """ a running TNC2-EMU port; the window is its local client """
@@ -135,6 +145,14 @@ class EmuTarget(TermTarget):
 
     def channel_count(self) -> int:
         return int(getattr(self._session(), 'channel_count', 0) or 0)
+
+    supports_tap = True
+
+    def start_tap(self):
+        return self.port.start_host_tap()
+
+    def stop_tap(self, tap):
+        self.port.stop_host_tap(tap)
 
 
 # kinds the window offers, in this order; a SerialTncTarget joins here later (see the module text)
