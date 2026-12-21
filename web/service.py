@@ -125,7 +125,8 @@ class WebService:
             ais = get_ais() if callable(get_ais) else None
             fn = getattr(ais, 'map_snapshot', None)
             return fn(bbox=bbox, max_age_s=max_age_s, limit=limit) if callable(fn) else None
-        install_map_api(listener, snapshot, listener.cfg.get('map_max_age_min', 120))
+        install_map_api(listener, snapshot, listener.cfg.get('map_max_age_min', 120),
+                        tiles=listener.cfg.get('map_tiles', 'off'))
         api.aprs_map = True
         logger.info('Web bbs: APRS map on')
 

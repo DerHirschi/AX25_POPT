@@ -3,7 +3,7 @@ Schema of the config section 'web' (cfg/web_cfg.py). Fields agreed with DEV-Web 
 Local only: no entry is remote (WEB>PRP-1, N51). Changes take effect when the listener restarts.
 """
 from cfg.schema import P
-from cfg.web_cfg import AREAS, RANGES
+from cfg.web_cfg import AREAS, CHOICES, RANGES
 
 GROUPS = {
     'web':     ('Web-Oberfläche', 'Web interface'),
@@ -112,6 +112,15 @@ def _entries():
                        'The APRS map shows what was heard within this many minutes.'),
                  type='int', range=RANGES.get('map_max_age_min'), unit='min', remote=False, restart=True,
                  owner='DEV-Web'))
+    names = {'off': ('Aus (nur Gitter)', 'Off (grid only)'),
+             'cache': ('Nur gespeicherte Kacheln', 'Stored tiles only')}
+    ret.append(P('web.bbs.map_tiles', group='web.bbs', label=('Karte: Hintergrund', 'Map: background'),
+                 help=('Aus: nur das Maidenhead-Gitter. Nur gespeicherte: Kacheln, die die Karte der GUI schon geladen '
+                       'hat; der Browser fragt keinen fremden Server, es wird nichts nachgeladen.',
+                       'Off: Maidenhead grid only. Stored tiles: tiles the GUI map already loaded; the browser asks no '
+                       'other server, nothing is fetched.'),
+                 type='choice', choices=tuple((v, names[v]) for v in CHOICES['map_tiles']), remote=False,
+                 restart=True, owner='DEV-Web'))
     return ret
 
 

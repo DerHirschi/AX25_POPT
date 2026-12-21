@@ -1,6 +1,7 @@
 """Disk cache for map tiles (PRIO 27, DEV-GUI; moved here from gui/MapView for the web map, PRIO 66).
 
-Tk-free. Used only from the tile threads of SafeTkinterMapView (any thread, internally locked).
+Tk-free. Used from the tile threads of SafeTkinterMapView and by the web map (web/api_map.py, peek only:
+never a request to the tile server from there). Any thread, internally locked.
 
 * Files: <root>/<server>/<z>/<x>/<y>.img (raw tile bytes) and <y>.json (validators and expiry).
 * Fresh for max(Cache-Control max-age / Expires, MIN_FRESH_S); OSM Tile Usage Policy asks for >= 7 days.
@@ -113,6 +114,19 @@ class TileDiskCache:
             self._count('stale')
             return data
         return None
+
+    def peek(self, url_template: str, zoom: int, x: int, y: int):
+        """Tile bytes from the disk only, expired or not; None if not cached. Never asks the server.
+        For the web map in 'cache' mode (PRIO 66 K2): offline, no request to any other host. Any thread."""
+        if not self.limit:
+            return None
+        img_path = self._path(url_template, zoom, x, y)
+        data, _meta = self._read(img_path)
+        if data is None:
+            return None
+        self._count('hit')
+        self._touch(img_path, self._clock())
+        return data
 
     def size(self) -> int:
         with self._lock:

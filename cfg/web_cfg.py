@@ -36,6 +36,8 @@ Only 'bbs' (B-0230, DEV-Web W2):
     converse        converse over the BBS page for full accounts (PRIO 42, default off)
     aprs_map        APRS map tab on the BBS page for logged-in accounts (PRIO 66, default off)
     map_max_age_min the map shows what was heard in the last so many minutes (15..1440)
+    map_tiles       map background: 'off' (grid only), 'cache' (tiles the GUI map already has on disk, no
+                    request to any other host)
 
 Unknown keys are kept; invalid values fall back to the default.
 """
@@ -47,7 +49,8 @@ MAX_ALLOWED_HOSTS = 64
 
 _AREA_DEFAULTS = {
     'bbs': dict(enabled=False, host=LOOPBACK_HOST, port=10081, idle_minutes=60, reg_radio=True, reg_approve=True,
-                converse=False, aprs_map=False, map_max_age_min=120),
+                converse=False, aprs_map=False, map_max_age_min=120,
+                map_tiles='off'),
     'sys': dict(enabled=False, host=LOOPBACK_HOST, port=10082, idle_minutes=15),
 }
 
@@ -66,6 +69,11 @@ _COMMON_DEFAULTS = dict(
     max_body=65536,
     abs_hours=12,
 )
+
+# allowed values of the choice keys (anything else -> default)
+CHOICES = {
+    'map_tiles': ('off', 'cache'),
+}
 
 # (min, max) of the numeric keys
 RANGES = {
@@ -124,6 +132,8 @@ def normalize_web_area_cfg(area: str, raw) -> dict:
             ret[key] = _num(value, default, *RANGES[key])
         elif isinstance(default, bool):
             ret[key] = value if isinstance(value, bool) else default
+        elif key in CHOICES:
+            ret[key] = value if value in CHOICES[key] else default
         elif isinstance(default, str):
             ret[key] = value.strip() if isinstance(value, str) else default
         elif isinstance(default, list):
