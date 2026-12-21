@@ -19,7 +19,10 @@ from core.port_manager import PortManager
 from core.qso_store import QsoStore
 from core.shutdown_steps import ShutdownCoordinator
 from core.thread_manager import ThreadManager
+from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
+# no GPIO pins configured (DEV-Plan-Automation, subclass of IOError); () while that module has none
+GpioNotConfigured = getattr(_gpio_module, 'GpioNotConfigured', ())
 from schedule.popt_sched_tasker import PoPTSchedule_Tasker
 from sound.null_sound import NullSound
 from sql_db.db_main import SQL_Database
@@ -188,7 +191,9 @@ class PoPTCore(object):
         logger.info("PH: PoPT-GPIO Init")
         try:
             self._gpio = poptGPIO_main(self)
-        except IOError as e:
+        except GpioNotConfigured as e:     # no pins set up: normal, the GPIO module logs it itself
+            logger.debug(f"PH: PoPT-GPIO Init: {e}")
+        except IOError as e:                # pins set up, device missing/failing
             logger.warning(f"PH: PoPT-GPIO Init: {e}")
 
         #######################################################
