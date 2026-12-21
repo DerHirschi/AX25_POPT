@@ -378,7 +378,10 @@ class MeshLink:
             self._driver.subscribe(self.on_receive, self.on_lost)
             my_id = self._driver.my_node_id(iface)
         except (Exception, SystemExit) as ex:
-            logger.error(f'Port {self.port_id}: {self._label}: setup after connect failed: {ex!r}', exc_info=True)
+            # every reconnect may hit this (device gone again): one line with traceback per throttle window (LOGS M1)
+            log_throttled(logger, logging.ERROR, ('mesh_setup', self.port_id),
+                          f'Port {self.port_id}: {self._label}: setup after connect failed: {type(ex).__name__}',
+                          exc_info=True)
             self._close_iface()
             return None
         with self._lock:
@@ -415,7 +418,8 @@ class MeshLink:
                 self._driver.send(iface, payload, portnum, dest, channel, hop_limit, want_ack)
             except (Exception, SystemExit) as ex:      # older library versions call sys.exit() (R19 NIT)
                 self._count('tx_error')
-                logger.warning(f'Port {self.port_id}: {self._label}: send failed ({type(ex).__name__}), reconnect')
+                log_throttled(logger, logging.WARNING, ('mesh_lost', self.port_id),     # same key as 'lost' (LOGS M2)
+                              f'Port {self.port_id}: {self._label}: send failed ({type(ex).__name__}), reconnect')
                 logger.debug(f'Port {self.port_id}: {self._label}: send error {ex!r}')
                 return
             self._last_tx = self._clock()

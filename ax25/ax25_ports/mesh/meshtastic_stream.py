@@ -15,6 +15,7 @@ Start-up (client API docs): ToRadio.want_config_id(nonce) -> the device sends it
 FromRadio.config_complete_id(nonce). PoPT reads only my_info from that dump; node infos are counted, not kept
 (no positions, no keys, names give no rights anyway).
 """
+import logging
 import random
 import threading
 import time
@@ -23,6 +24,7 @@ from ax25.ax25_ports.mesh import meshtastic_proto as mt
 from ax25.ax25_ports.mesh import protowire as pw
 from ax25.ax25_ports.mesh.config import CONN_SERIAL
 from ax25.ax25_ports.mesh.meshcore_driver import SocketTransport, SerialTransport
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 CONFIG_TIMEOUT = 30.0           # the node DB dump of a busy mesh takes a while over serial
@@ -167,7 +169,8 @@ class MeshtasticDevice:
             try:
                 callback(packet)
             except Exception as ex:
-                logger.error(f'Meshtastic stream: packet handler failed: {ex!r}', exc_info=True)
+                log_throttled(logger, logging.ERROR, ('mesh_stream_handler', id(self)),      # per packet (LOGS M4)
+                              f'Meshtastic stream: packet handler failed: {type(ex).__name__}', exc_info=True)
 
     # ------------------------------------------------------------------ keeper thread
     def _keep_loop(self):

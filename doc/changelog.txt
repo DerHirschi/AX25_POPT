@@ -72,6 +72,8 @@ Neu:
   lokale Konsole und (Direktnachrichten) in einen Converse-Kanal, nur für Rufzeichen aus der
   User-DB, mit Zeilenlimits. Braucht das optionale Python-Paket "meshtastic" (nicht
   mitgeliefert). Ab Werk ist die Brücke aus. Spezifikation: doc/specs/meshtastic_port.txt.
+  Neu und noch im Test: In den Port-Einstellungen lässt sich unter „Mesh-Gerät“ der Treiber
+  „PoPT (eingebaut)“ wählen; er braucht das Paket nicht. Ab Werk bleibt das Paket der Treiber.
 - Neuer Port-Typ MESHCORE: dasselbe für ein MeshCore-Mesh (Companion-Firmware per TCP oder
   USB). AX.25-UI-Frames als Kanal-Datagramme, Kanal-Chat in die lokale Konsole. Keine
   Direktnachrichten, daher keine Converse-Brücke. Braucht kein Zusatzpaket.
@@ -290,8 +292,9 @@ Neu:
 - Statistikfenster, Bereich Ports: neue Kennzahlen „Connects ein“ und „Connects aus“ (aus der Verbindungshistorie)
   und „Stationen gehört“ (verschiedene Rufzeichen; nur für Zeiträume bis jetzt).
 - Statistikfenster: neuer Bereich „Mesh (Meshtastic)“ für Meshtastic- und MeshCore-Ports: Zähler seit Start je
-  Port (Textnachrichten, AX.25 empfangen/gesendet, verworfen, abgelehnt) und die gehörten Knoten. Den Verlauf je
-  Stunde (Nachrichten, verschiedene Knoten) gibt es, sobald der Mesh-Port Stundenzähler führt.
+  Port (Textnachrichten, AX.25 empfangen/gesendet, verworfen, abgelehnt) und die gehörten Knoten, dazu der Verlauf
+  je Stunde (Nachrichten, AX.25 empfangen/gesendet, verworfen, verschiedene Knoten; Datagramme von MeshCore ohne
+  Absender zählen nicht als Knoten).
 - Statistikfenster: neuer Bereich „Dateiübertragung“: Übertragungen je Protokoll (Text, Bin, AutoBin, YAPP,
   DIDADIT …) und Richtung, fertig/abgebrochen/Fehler, Bytes, je Stunde und seit Start, dazu die Gründe für
   Abbrüche und Ablehnungen. Keine Dateinamen. Zählt, sobald die Dateiübertragung ihr Ende meldet.
