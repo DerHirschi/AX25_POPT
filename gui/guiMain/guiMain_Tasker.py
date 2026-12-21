@@ -60,15 +60,21 @@ class GuiTasker:
 
     # ================================
     def tasker(self):  # MAINLOOP
-        if self._profiler is not None:
-            self._profiler.start()
+        if self._profiler is None:
+            self._tasker_loop()
+            return
+        self._profiler.start()
+        try:
+            self._tasker_loop()
+        finally:
+            self._profiler.stop(-1.0)               # no-op after the loop's own stop (R25A SOLL-5)
+
+    def _tasker_loop(self):
         timer_overall    = time.time()
         self._win_gc_tasker()
         if self.quit:
             if self._tasker_quit():
-                if self._profiler is not None:
-                    self._profiler.stop(0.0)        # never leave the profiler running
-                return
+                return                              # tasker() stops the profiler
             self._tasker_queue(timer_overall)
 
         else:
