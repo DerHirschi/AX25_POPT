@@ -416,6 +416,9 @@ class NetRomL3:
             self.inform_peer(peer, CHANGES)
         if peer.typ != INP:
             broint = self.e.params['infocast'] if peer.typ == TNN else self.e.params['broadcast']
+            factor = getattr(self.e, 'dx_factor', None)
+            if factor is not None:
+                broint *= factor(peer)          # DX mode: full report rarer (N+ only), CHANGES unchanged
             peer.brotim += 1
             if peer.brotim >= broint:
                 peer.brotim = 0
