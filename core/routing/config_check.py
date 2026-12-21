@@ -16,7 +16,7 @@ import sys
 from dataclasses import dataclass, field
 
 from ax25.ax25_netrom.codec import is_valid_call
-from core.routing.config import LINK_TYPES, CHECK_LIMITS, AUTO_LIMITS, norm_alias
+from core.routing.config import LINK_TYPES, LOCAL_LINK_TYPES, CHECK_LIMITS, AUTO_LIMITS, norm_alias
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import ip2int, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE
@@ -125,6 +125,8 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
                 add(Problem(WARNING, where, 'rt_val_export_self'))
             elif other not in link_calls:
                 add(Problem(WARNING, where, 'rt_val_export_unknown', dict(call=other)))
+        if link.get('export_self_only') and str(link.get('typ', '')).upper() in LOCAL_LINK_TYPES:
+            add(Problem(WARNING, where, 'rt_val_export_self_only_local'))
         for other in list(link.get('no_transit_with', []) or []):
             other = _norm_call(other)
             if other == call:

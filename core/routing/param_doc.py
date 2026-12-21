@@ -393,6 +393,29 @@ DOC = {
          'Knotens ist nicht betroffen. In den Sperren-Kurzzeichen heißt das T.',
          'Frames from this link are not forwarded to the named links and vice versa. Traffic of the node itself '
          'is not affected. In the lock marks this is T.'),
+        ('Sperrt auch den Verkehr an den Nachbarn selbst: Mit diesem Link gesperrt ist der Nachbar von den '
+         'genannten Links aus nicht erreichbar. Soll nur das Netz HINTER einem Nachbarn draußen bleiben: '
+         '„Nur den Nachbarn selbst melden“ am Link dieses Nachbarn.',
+         'Also blocks traffic to the neighbour itself: locked with this link, the neighbour cannot be reached '
+         'from the named links. To keep only the network BEHIND a neighbour out: "Report only the neighbour '
+         'itself" on the link of that neighbour.'),
+        gui=_LINKDLG),
+    'links.*.export_self_only': Doc(
+        'links', ('Nur den Nachbarn selbst melden', 'Report only the neighbour itself'),
+        ('Von allem, was über DIESEN Link gelernt wurde, meldet PoPT an andere Links nur den Nachbarn selbst.',
+         'Of everything learned over THIS link, PoPT reports only the neighbour itself to other links.'),
+        ('Für ein Testnetz am Live-Netz: Der Testknoten bleibt von draußen erreichbar, Antworten finden zurück, '
+         'aber alles dahinter bleibt lokal. Schon gemeldete Ziele zieht PoPT einmal zurück (INP/N+); in '
+         'UI-NODES fehlen sie (N-). PoPT selbst kennt und nutzt weiter alle Ziele. In den Sperren-Kurzzeichen '
+         'heißt das E>.',
+         'For a test network at the live network: the test node stays reachable from outside, answers find '
+         'their way back, but everything behind it stays local. Destinations already reported are withdrawn '
+         'once (INP/N+); in UI NODES they are left out (N-). PoPT itself still knows and uses all '
+         'destinations. In the lock marks this is E>.'),
+        ('Wirkt nur auf Meldungen, nicht auf Verkehr. Ab Werk aus.', 'Affects reports only, not traffic. Off by '
+         'default.'),
+        ('Am Link des Testnachbarn einschalten, nicht am Live-Link.',
+         'Switch it on at the link of the test neighbour, not at the live link.'),
         gui=_LINKDLG),
 
     # ---------------------------------------------------------------- autorouting

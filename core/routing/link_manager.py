@@ -53,6 +53,7 @@ class LinkManager:
                 prev.cfg, prev.alias, prev.hidden, prev.enabled = peer.cfg, peer.alias, peer.hidden, peer.enabled
                 prev.axip, prev.info, prev.constatus = peer.axip, peer.info, peer.constatus
                 prev.no_export_via, prev.no_transit_with = peer.no_export_via, peer.no_transit_with
+                prev.export_self_only = peer.export_self_only
                 if prev.auto:
                     self._take_over_auto(prev)
                 peer = prev
