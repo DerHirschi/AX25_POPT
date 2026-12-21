@@ -25,6 +25,7 @@ from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes.guiCL_bind import bind_all_owned
+from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side, req_width
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings.port_settings import tnc2emu_model
@@ -67,8 +68,8 @@ def _platform() -> str:
     return 'windows'
 
 
-# expert part of the protocol box: (row, column, rowspan) of EAX, DAMA slave, DAMA master, Acknowledge, UI gateway
-_PROTO_EXPERT_POS = ((0, 0, 1), (0, 1, 1), (0, 2, 2), (1, 1, 1), (1, 0, 1))
+# room the protocol box takes around its expert groups (padding and border of the LabelFrame)
+_PROTO_PAD = 30
 
 
 class PortSetTab:
@@ -124,6 +125,9 @@ class PortSetTab:
         self._scroll.grid(row=1, column=0, sticky='nsew')
         self._scroll.inner.columnconfigure(0, weight=1)
         self._scroll.inner.rowconfigure(0, weight=1)
+        self._columns = None            # (left, right) of the two-column body; None for telnet/mesh
+        self._proto_flow = None         # expert groups that wrap (guiCL_flow)
+        self._scroll.on_width(self._reflow)
         self._build_body()
         # P1b: the start values of a remote tab, collected once (collect() fills in defaults; comparing
         # against this keeps those out of the changes)
@@ -169,6 +173,8 @@ class PortSetTab:
             self._body.destroy()
         self._tnc2emu_view = None
         self._vars = {}
+        self._columns = None
+        self._proto_flow = None
         self._body = ttk.Frame(self._scroll.inner)
         self._body.grid(row=0, column=0, sticky='nsew')
         groups = model.groups_of(self._form['choice'])
@@ -185,12 +191,17 @@ class PortSetTab:
             from gui.settings.port_settings.mesh_views import MeshSettingsView
             self._mesh_view = MeshSettingsView(self, self._body, groups)
             return
-        self._body.columnconfigure(0, weight=3, uniform='col')
-        self._body.columnconfigure(1, weight=2, uniform='col')
+        # user report (1536x810, expert values): no uniform columns - they made the right column 2/3 as wide
+        # as the left one, so the wide expert block pushed the whole page out to the right. _reflow() puts the
+        # right column below the left one and wraps the expert groups when the page is narrow.
+        self._body.columnconfigure(0, weight=3)
+        self._body.columnconfigure(1, weight=2)
         left = ttk.Frame(self._body)
         left.grid(row=0, column=0, sticky='nsew', padx=(0, 8))
         right = ttk.Frame(self._body)
         right.grid(row=0, column=1, sticky='nsew')
+        self._columns = (left, right)
+        self._last_width = 0
         left.columnconfigure(0, weight=1)
         right.columnconfigure(0, weight=1)
         row = 0
@@ -221,6 +232,32 @@ class PortSetTab:
         if 'direwolf' in groups:
             from gui.settings.port_settings.direwolf_views import DirewolfView
             self._dw_view = DirewolfView(self, left, right, row + 1, self._form['direwolf'])
+        if self._scroll._width_seen:
+            self.tab.after_idle(self._reflow, self._scroll._width_seen)
+
+    def _reflow(self, width: int):
+        """ Lay the body out for the visible width: expert groups in as many columns as fit, the right column
+        (stations, colours) beside the left one while both fit, below it otherwise (guiCL_flow). """
+        if self._columns is None or not width:
+            return
+        left, right = self._columns
+        try:
+            if not left.winfo_exists():
+                return
+            avail = width - 4
+            beside = avail - req_width(right) - 8
+            flow = self._proto_flow
+            shown = flow is not None and bool(self._proto_expert.winfo_manager())
+            if flow is not None:
+                flow.reflow(beside - _PROTO_PAD)
+            # beside only while the expert groups keep two columns there; one long column is worse than
+            # the stations and colours below the page
+            fits = req_width(left) <= beside and (not shown or flow.columns() >= 2)
+            if not fits and flow is not None:
+                flow.reflow(avail - _PROTO_PAD)
+            side_by_side(left, right, fits)
+        except tk.TclError:
+            pass        # tab rebuilt or closed meanwhile
 
     def _open_tnc_terminal(self):
         """ TNC terminal window on this TNC2-EMU port (PRIO 35, DEV-TNC). """
@@ -534,18 +571,19 @@ class PortSetTab:
         expert_var = self._var('p_expert', tk.BooleanVar, form['expert_open'])
         ttk.Checkbutton(frame, text=self._get('t2e_proto_expert'), variable=expert_var,
                         command=self._show_proto_expert).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
-        self._proto_expert = ttk.Frame(frame)
+        # GUI>AX25-12 order; with three columns the tall DAMA master group keeps its column, Acknowledge and the
+        # UI gateway fill the gaps below; narrower: two columns or one (user report 1536x810)
+        self._proto_flow = FlowColumns(frame, max_cols=3)
+        self._proto_expert = self._proto_flow.frame
         for col, (title, fields) in enumerate((('t2e_grp_eax', protocol_model.EXPERT_EAX),
                                                ('t2e_grp_dama_slave', protocol_model.EXPERT_SLAVE),
                                                ('t2e_grp_dama_master', protocol_model.EXPERT_MASTER),
                                                ('t2e_grp_ack', protocol_model.EXPERT_ACK),
                                                ('t2e_grp_gateway', protocol_model.EXPERT_GW))):
-            sub = ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2))
-            # GUI>AX25-12: the tall DAMA master group spans both rows, the DEV-AX25 groups fill the gaps below
-            row_, col_, span = _PROTO_EXPERT_POS[col]
-            sub.grid(row=row_, column=col_, rowspan=span, sticky='nw', padx=(0, 6), pady=(0, 4))
+            sub = self._proto_flow.add(ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2)))
             for row, (field, _key) in enumerate(fields):
                 self._proto_widgets[field] = self._proto_widget(sub, field, row, 0)
+        self._proto_flow.reflow(10 ** 6)     # all side by side until the first _reflow() knows the width
         self._show_proto_expert()
         self._protocol_state()
         return frame
@@ -559,6 +597,8 @@ class PortSetTab:
             self._proto_expert.grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
         else:
             self._proto_expert.grid_remove()
+        if self._scroll._width_seen and self._columns is not None:
+            self.tab.after_idle(self._reflow, self._scroll._width_seen)
 
     def _protocol_state(self):
         """ EAX is off on a DAMA master port, the master is off with a slave mode: say so under the switch """

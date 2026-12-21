@@ -55,6 +55,39 @@ class ScrollFrame(ttk.Frame):
         self.bind('<Enter>', lambda _e: self._wheel(True), add='+')
         self.bind('<Leave>', self._leave, add='+')
         self.bind('<Destroy>', lambda e: self._wheel(False) if e.widget is self else None, add='+')
+        self._width_cbs = []
+        self._width_seen = 0
+        self._width_job = None
+
+    # ------------------------------------------------------------ width for content that wraps
+    def on_width(self, fnc):
+        """fnc(width): called (Tk idle) with the width the content has without a horizontal bar, at once if
+        known and again whenever it changes; content that wraps (guiCL_flow) lays itself out for it."""
+        self._width_cbs.append(fnc)
+        if self._width_seen:
+            self.after_idle(fnc, self._width_seen)
+
+    def _width_changed(self, width: int):
+        if width == self._width_seen or not self._width_cbs:
+            return
+        self._width_seen = width
+        if self._width_job is None:
+            self._width_job = self.after_idle(self._run_width_cbs)
+
+    def _run_width_cbs(self):
+        self._width_job = None
+        for fnc in list(self._width_cbs):
+            try:
+                fnc(self._width_seen)
+            except tk.TclError:
+                pass        # content already destroyed (window closing)
+        # the content may now ask for less room: <Configure> only follows real size changes, so measure again
+        # once the geometry managers are through (they pass the new size up one level per idle round)
+        try:
+            self.update_idletasks()
+            self.fit()
+        except tk.TclError:
+            pass        # window closed meanwhile
 
     # ------------------------------------------------------------ size
     def needs_scroll(self) -> bool:
@@ -67,6 +100,7 @@ class ScrollFrame(ttk.Frame):
             return
         rw, rh = self.inner.winfo_reqwidth(), self.inner.winfo_reqheight()
         bar_w, bar_h = self._ysb.winfo_reqwidth(), self._xsb.winfo_reqheight()
+        self._width_changed(width - bar_w)      # the vertical bar's room always counts: no flip-flop
         # decide from the OUTER size (fixed while the bars come and go): no show/hide loop
         need_y = rh > height
         need_x = rw > width - (bar_w if need_y else 0)
