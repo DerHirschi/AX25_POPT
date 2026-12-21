@@ -5,7 +5,6 @@ RefDB implements the page queries agreed with DEV-DB (WEB>DB-2) on the real tabl
 import ast
 import os
 import sqlite3
-import time
 import unittest
 
 from bbs.bbs_web_facade import BbsWebFacade, COMMANDS, MAX_LIMIT
@@ -178,12 +177,25 @@ class TestFacade(unittest.TestCase):
         self.db.con.executemany(
             'INSERT INTO pms_in_msg (BID, from_call, from_bbs, to_call, to_bbs, size, subject, header, msg, path,'
             ' time, rx_time, new, flag, typ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', rows)
-        start = time.perf_counter()
+        # no wall clock (flaky under load): count SQLite VM steps instead - a page must cost far less than
+        # one pass over the table (keyset + index, not scan and sort of 20000 rows)
+        steps = [0]
+
+        def count():
+            steps[0] += 1
+            return 0
+        self.db.con.set_progress_handler(count, 100)
+        self.addCleanup(self.db.con.set_progress_handler, None, 0)
+        self.db.con.execute("SELECT count(*) FROM pms_in_msg WHERE subject LIKE '%x%'").fetchone()
+        full_scan, steps[0] = steps[0], 0
         page = self.f.list('MD1ABC', 'B', rubric='TECHNIK')
         page2 = self.f.list('MD1ABC', 'B', rubric='TECHNIK', before_id=page['next'])
-        elapsed = time.perf_counter() - start
         self.assertEqual(len(page2['items']), 50)
-        self.assertLess(elapsed / 2, 0.05)
+        self.assertGreater(full_scan, 0)
+        # the page query itself (keyset, without the 'total' count, which reads all matching rows)
+        steps[0] = 0
+        self.db.bbs_web_in_page('B', to_call='TECHNIK', exclude_flags=('DL', 'H'), before_id=page['next'])
+        self.assertLess(steps[0], full_scan / 4, (steps[0], full_scan))
 
 
 class TestFacadeIsolation(unittest.TestCase):
