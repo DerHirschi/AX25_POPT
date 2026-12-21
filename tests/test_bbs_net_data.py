@@ -194,6 +194,111 @@ class TestSuggest(unittest.TestCase):
         self.assertEqual(nd.region_of('MD5BBS.#Q.DEU.EU.WW'), 'Q.DEU.EU')
 
 
+class TestBBSWiring(unittest.TestCase):
+    """ bbs_main: note_rx_path, _net_task, get_partner_suggestions, set_suggestion_state """
+    def box(self, db=None):
+        import threading
+        from unittest import mock
+        from bbs.bbs_main import BBS
+        b = object.__new__(BBS)
+        b._logTag = 'test: '
+        b._pms_cfg = dict(user=OWN)
+        b._fwd_cfg = {'MD3BBS': {}}
+        b._fwd_BBS_q = {}
+        b._db = db
+        b._net = nd.NetDayStore(OWN)
+        b._net_lock = threading.Lock()
+        b._net_flush_next = 0
+        b._net_prune_day = ''
+        b._port_handler = mock.Mock(spec=['get_routing_engine', 'get_MH'])
+        b._port_handler.get_routing_engine.return_value = None
+        b._port_handler.get_MH.return_value = None
+        b._mb_rx_sender_known = lambda call: False
+        return b
+
+    def test_collect_flush_prune(self):
+        db = FakeDB()
+        db.pruned = []
+        db.bbs_net_prune = lambda before: db.pruned.append(before) or {}
+        b = self.box(db)
+        self.assertTrue(b.note_rx_path(MAIL, 'MD3BBS', 'B', rx_ts=RX))
+        self.assertFalse(b.note_rx_path(['no R: line'], 'MD3BBS'))
+        b._net_task(now=RX)
+        self.assertIn((nd.utc_day(RX), 'MD3BBS', OWN), db.edges)
+        self.assertEqual(db.pruned, [nd.utc_day(RX - b.NET_KEEP_DAYS * 86400)])
+        b.note_rx_path(MAIL, 'MD3BBS', 'B', rx_ts=RX)
+        b._net_task(now=RX + 60)                                    # before the next flush: nothing
+        self.assertEqual(db.edges[(nd.utc_day(RX), 'MD3BBS', OWN)]['n'], 1)
+        b._net_task(now=RX + b.NET_FLUSH_EVERY + 1)                 # same day: no second prune
+        self.assertEqual(db.edges[(nd.utc_day(RX), 'MD3BBS', OWN)]['n'], 2)
+        self.assertEqual(len(db.pruned), 1)
+
+    def test_passive_no_way_to_us(self):
+        db = FakeDB()
+        db.bbs_net_prune = lambda before: {}
+        b = self.box(db)
+        b.note_rx_path(MAIL, typ='B', passive=True, rx_ts=RX)
+        b._net_task(now=RX)
+        self.assertEqual(db.origins, {})
+        self.assertNotIn(OWN, {k[2] for k in db.edges})
+        self.assertIn((nd.utc_day(RX), 'MD4BBS', 'MD3BBS'), db.edges)
+        self.assertEqual(db.nodes['MD5BBS'][1], 'passive')
+
+    def test_without_db_tables_memory_only_and_no_error(self):
+        b = self.box(db=object())                                   # old DB layer without the 58c tables
+        self.assertTrue(b.note_rx_path(MAIL, 'MD3BBS', 'B', rx_ts=RX))
+        b._net_task(now=RX)
+        self.assertEqual(b.get_partner_suggestions(now=RX), [])
+        self.assertFalse(b.set_suggestion_state('direct', 'MD5BBS', 'declined'))
+
+    def test_note_never_raises(self):
+        b = self.box(FakeDB())
+        b._net = None
+        self.assertFalse(b.note_rx_path(MAIL, 'MD3BBS'))
+        b._net = nd.NetDayStore(OWN)
+        b._net.add_mail = lambda *a, **k: 1 / 0
+        import logging
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        self.assertFalse(b.note_rx_path(MAIL, 'MD3BBS'))
+
+    def _db_with_origin(self):
+        db = FakeDB()
+        db.bbs_net_nodes = lambda: [dict(callsign='MD5BBS', address='MD5BBS.#QQQ.ABC.NLD.EU')]
+        db.hints = {}
+        db.bbs_net_hints = lambda: [dict(kind=k[0], subject=k[1], **v) for k, v in db.hints.items()]
+
+        def hint_set(kind, subject, state, until_ts=None, text=None):
+            db.hints[(kind, subject)] = dict(state=state, until_ts=until_ts)
+            return True
+        db.bbs_net_hint_set = hint_set
+        for row in orows('MD5BBS', 'MD3BBS', 10, 5, 3, start=NOW - 12 * 86400):
+            db.origins[(row['day'], row['origin_call'], row['via_call'])] = row
+        return db
+
+    def test_suggestion_with_netrom_and_mh(self):
+        from unittest import mock
+        db = self._db_with_origin()
+        b = self.box(db)
+        self.assertEqual(b.get_partner_suggestions(now=NOW), [])          # not reachable
+        engine = mock.Mock(enabled=True)
+        engine.latest_snapshot.return_value = {'nodes': [dict(call='MD5BBS-0', best_quality=0)]}
+        b._port_handler.get_routing_engine.return_value = engine
+        self.assertEqual(b.get_partner_suggestions(now=NOW), [])          # quality 0 = not usable
+        engine.want_snapshot.assert_called_with('nodes')
+        engine.latest_snapshot.return_value = {'nodes': [dict(call='MD5BBS', best_quality=120)]}
+        out = b.get_partner_suggestions(now=NOW)
+        self.assertEqual([(h['subject'], h['how']) for h in out], [('MD5BBS', 'netrom')])
+        b._port_handler.get_routing_engine.return_value = None
+        mh = mock.Mock()
+        mh.mh_get_data_fm_call.side_effect = lambda c: c == 'MD5BBS-8'
+        b._port_handler.get_MH.return_value = mh
+        self.assertEqual([h['how'] for h in b.get_partner_suggestions(now=NOW)], ['mh'])
+        self.assertTrue(b.set_suggestion_state('direct', 'MD5BBS', 'declined'))
+        self.assertEqual(b.get_partner_suggestions(now=NOW), [])
+        self.assertFalse(b.set_suggestion_state('direct', 'MD5BBS', 'whatever'))
+
+
 class TestNoTk(unittest.TestCase):
     def test_no_tk_import(self):
         import ast
