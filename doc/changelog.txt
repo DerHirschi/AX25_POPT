@@ -1446,6 +1446,10 @@ Fixes:
   Je Eintrag gibt es Symbol, Herkunft (Funk oder APRS-IS) und Kommentar (gesäubert, höchstens
   120 Zeichen). Gelöschte Objekte, Pfade, Nachrichten und Telemetrie gibt die Schnittstelle nicht heraus.
   Gesendet wird nichts.
+- APRS: Für den APRS-Bereich im Statistikfenster werden zusätzlich je Stunde gezählt: empfangene
+  Nachrichten an die eigene Station, gesendete Nachrichten (je Nachricht, nicht je Versuch), Bestätigungen,
+  Ablehnungen, aufgegebene und neu gesendete Nachrichten sowie gesendete Baken (je Port). Dazu kommt die
+  Zahl der eigenen Nachrichten, die noch auf Antwort warten. Am Senden ändert sich nichts.
 - APRS-Monitor: Die Zähler des Monitors (Pakete Funk/APRS-IS, Typen, Duplikate, Stationen, Digis,
   Digi-/IGate-Entscheidungen) werden zusätzlich je Stunde für die letzten 48 Stunden gehalten. Das
   Statistikfenster kann daraus die APRS-Werte für frei gewählte Zeiträume zeigen.
