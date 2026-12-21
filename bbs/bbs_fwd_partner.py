@@ -80,7 +80,8 @@ def _resolve(host: str):
                 _dns_warned[host] = now
                 warn = True
     if warn:
-        logging.getLogger('PoPT').warning(f'BBS: AXIP address {host} of a forward partner not resolved '
+        from cfg.log_helpers import mask_host        # host name only masked in the log (log guide rule 7)
+        logging.getLogger('PoPT').warning(f'BBS: AXIP address {mask_host(host)} of a forward partner not resolved '
                                           f'(DNS), the old addresses count at most {DNS_STALE_MAX // 60} min '
                                           f'after the last good lookup, then the partner is refused until it is '
                                           f'(retry in {DNS_NEG_TTL} s)')
