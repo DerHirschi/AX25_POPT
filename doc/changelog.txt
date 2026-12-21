@@ -794,6 +794,11 @@ Neu:
   Benachrichtigungsziel PR-Mail. Die PN bleibt immer in der eigenen Box, wird nie weitergeleitet und nicht zur
   Heimat-BBS des Empfängers umgeleitet; die Warteschlange fasst höchstens 50 PNs.
 Fixes:
+- Gesamtsystem-Schema: Der Kasten „CLI / NODE“ zählte ausgehende Link-Verbindungen (Link Setup des Routings),
+  Verbindungen vom Sysop-Terminal und andere ausgehende Verbindungen ohne Nutzer als „User“ und stand dann
+  dauerhaft auf aktiv. Jetzt zählen nur echte Sitzungen am Node bzw. CLI (auch über NET/ROM ankommende);
+  Link-Verbindungen zu Routing-Nachbarn laufen zum Router, BBS-Forward zur BBS. Der Kasten ist nur aktiv, wenn
+  auch seine Leitung aktiv ist.
 - Einstellungen › Port: Der Reiter eines Ports wuchs nicht mit dem Fenster. Der Inhalt war bei etwa 430 px
   abgeschnitten, ohne Scrollbalken; bei langen Porttypen wie DIREWOLF, AGWPE oder KISS fehlten unten z. B.
   „Programm (Dire Wolf)“ und „Zustand und Log“. Jetzt füllt der Reiter das Fenster und rollt senkrecht
