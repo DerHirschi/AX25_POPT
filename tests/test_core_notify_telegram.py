@@ -50,6 +50,13 @@ class FakeBotAPI:
                     self.send_header('Content-Length', '0')
                     self.end_headers()
                     return None
+                if method == 'truncated':           # announces more bytes than it sends
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Content-Length', '500')
+                    self.end_headers()
+                    self.wfile.write(b'{"ok": true, "res')
+                    return None
                 if method == 'getUpdates':
                     result, api.updates = api.updates, []
                     return self._answer(200, {'ok': True, 'result': result})
@@ -97,8 +104,13 @@ class TestHelpers(unittest.TestCase):
 
     def test_api_url(self):
         self.assertTrue(tg.api_url_ok('https://api.telegram.org'))
+        self.assertTrue(tg.api_url_ok('https://API.telegram.org/'))
         self.assertTrue(tg.api_url_ok('http://127.0.0.1:10093'))
+        self.assertTrue(tg.api_url_ok('https://[::1]:10093'))
         self.assertFalse(tg.api_url_ok('http://192.0.2.10:10093'))
+        self.assertFalse(tg.api_url_ok('https://192.0.2.10:10093'))      # https alone is not enough
+        self.assertFalse(tg.api_url_ok('https://api.telegram.org.example.net'))
+        self.assertFalse(tg.api_url_ok('http://api.telegram.org'))
         self.assertFalse(tg.api_url_ok('ftp://127.0.0.1'))
 
 
@@ -107,7 +119,8 @@ class TestTarget(_Case):
     def test_problems(self):
         self.assertEqual(self.target(token='').problem(), 'no valid bot token')
         self.assertEqual(self.target(chat_ids=[]).problem(), 'no chat id')
-        self.assertEqual(self.target(api_url='http://192.0.2.10:10093').problem(), 'api_url must be https')
+        self.assertEqual(self.target(api_url='http://192.0.2.10:10093').problem(), 'api_url not allowed')
+        self.assertEqual(self.target(api_url='https://192.0.2.10').problem(), 'api_url not allowed')
         self.assertEqual(self.target().problem(), '')
         self.assertFalse(self.target(token='').send('x'))
 
@@ -151,7 +164,92 @@ class TestTarget(_Case):
         self.assertEqual(len(self.fake.sent[0][1]), tg.MAX_MSG_LEN)
 
 
+class FlakyAPI:
+    """ get_updates answers from a script: an exception instance is raised, anything else returned """
+    def __init__(self, script, stop):
+        self.script = list(script)
+        self.stop = stop
+        self.sent = []
+
+    @staticmethod
+    def _clean(text):
+        return str(text).replace(TOKEN, '<token>')
+
+    def get_updates(self, offset, timeout=0):
+        if not self.script:
+            self.stop()
+            return []
+        item = self.script.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+    def send_message(self, chat, text):
+        self.sent.append((chat, text))
+
+
+class TestPollerSurvives(unittest.TestCase):
+    """ R22b/R23b: the /status thread must not end on errors; it pauses with a growing backoff """
+
+    @staticmethod
+    def upd(uid, chat, text):
+        return {'update_id': uid, 'message': {'chat': {'id': chat}, 'text': text}}
+
+    def run_script(self, script, status=lambda: 'ok'):
+        holder = {}
+        api = FlakyAPI(script, lambda: holder['poller']._stop.set())
+        poller = tg.TelegramPoller(api, [1001], status)
+        holder['poller'] = poller
+        waits = []
+        poller._wait = waits.append
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            poller._run()                       # in this thread: ends when the script is used up
+        return poller, api, waits, '\n'.join(logs.output)
+
+    def test_errors_backoff_and_recover(self):
+        import http.client
+        script = [http.client.IncompleteRead(b'x'), RuntimeError('HTTP 502 Bad Gateway'),
+                  ValueError('odd'), TypeError('unexpected'), RuntimeError(f'leak {TOKEN}'),
+                  KeyError('x'), RuntimeError('7th'), {'not': 'a list'},
+                  [self.upd(1, 1001, '/status')], RuntimeError('after success')]
+        poller, api, waits, log = self.run_script(script)
+        # 8 errors in a row (capped at 300 s), a good poll resets the backoff (5), the last empty poll: 1 s
+        self.assertEqual(waits, [5, 15, 30, 60, 120, 300, 300, 300, 5, 1.0])
+        self.assertEqual(api.sent, [(1001, 'ok')])
+        self.assertEqual(poller.errors, 9)
+        self.assertNotIn(TOKEN, log)
+        self.assertIn('IncompleteRead', log)
+
+    def test_broken_updates_are_skipped(self):
+        script = [['x', None, {'update_id': 'a'}, {'update_id': 1, 'message': 'text'},
+                   {'update_id': 2, 'message': {'chat': 'x', 'text': '/status'}},
+                   {'update_id': 3, 'message': {'chat': {'id': [1001]}, 'text': '/status'}},
+                   {'update_id': 4, 'message': {'chat': {'id': True}, 'text': '/status'}},
+                   {'update_id': 5, 'message': {'chat': {'id': 1001}, 'text': 5}},
+                   {'update_id': 6, 'message': {'chat': {'id': 1001}, 'text': ['/status']}},
+                   {'update_id': 10 ** 30, 'message': None},
+                   self.upd(7, 1001, '/status')]]
+        poller, api, waits, _log = self.run_script(script)
+        self.assertEqual(api.sent, [(1001, 'ok')])
+        self.assertEqual(poller._offset, 10 ** 30 + 1)
+
+    def test_status_text_error_does_not_stop(self):
+        def status():
+            raise ZeroDivisionError('boom')
+        script = [[self.upd(1, 1001, '/status'), self.upd(2, 1001, '/help')]]
+        poller, api, _waits, log = self.run_script(script, status)
+        self.assertEqual(api.sent, [(1001, 'PoPT: /status')])
+        self.assertIn('update skipped', log)
+        self.assertEqual(poller._offset, 3)
+
+
 class TestPoller(_Case):
+
+    def test_incomplete_answer_is_runtime_error(self):
+        api = tg.TelegramAPI(TOKEN, self.fake.base)
+        with self.assertRaises(RuntimeError) as ctx:
+            api.call('truncated', {})
+        self.assertNotIn(TOKEN, str(ctx.exception))
 
     def poller(self):
         api = tg.TelegramAPI(TOKEN, self.fake.base)

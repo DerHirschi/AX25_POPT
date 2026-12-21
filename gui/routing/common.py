@@ -8,7 +8,8 @@ from cfg.popt_config import POPT_CFG
 from core.routing.constants import rtt2qual
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_tables import bind_deselect
-from gui.gui_classes.guiCL_tooltip import Tooltip, HeadingTip   # shared tooltip (PRIO 40); routing users import it here
+from gui.gui_classes.guiCL_tooltip import Tooltip, HeadingTip, tip_colors   # shared tooltip (PRIO 40); routing users import it here
+from gui.gui_classes.tooltip_model import tip_position
 from gui.routing.param_tips import tip as param_tip_text
 from gui.routing.status_model import link_state
 
@@ -197,6 +198,10 @@ class SortableTree(ttk.Frame):
         """Right-click menu on the rows. items: (label, callback(iid)) - see row_menu()."""
         return self.row_menu([('action', label, callback) for label, callback in items])
 
+    def heading_tips(self, tips: dict) -> HeadingTooltip:
+        """Tooltips on column headings. tips: column key -> text (or function returning it)."""
+        return HeadingTooltip(self.tree, tips)
+
     def row_menu(self, entries: list):
         """RM4 right-click menu (gui/gui_classes/row_menu_model.py): opening it does not change the
         selection; choosing an action selects the row under the mouse first and then calls
@@ -245,6 +250,82 @@ class SortableTree(ttk.Frame):
         items.sort(reverse=rev)
         for index, (_v, iid) in enumerate(items):
             tree.move(iid, '', index)
+
+
+class HeadingTooltip(Tooltip):
+    """Tooltip for single column headings of a Treeview: shown while the mouse rests on a heading that has
+    a text in tips (column key -> text or function), placed below that heading. Keyboard focus shows nothing."""
+
+    def __init__(self, tree: ttk.Treeview, tips: dict):
+        self._tips = dict(tips)
+        self._col = ''
+        super().__init__(tree, self._col_text, focus=False)
+        tree.bind('<Motion>', self._on_motion, add='+')
+
+    def _col_text(self):
+        text = self._tips.get(self._col, '')
+        return text() if callable(text) else text
+
+    def _column_at(self, x: int, y: int) -> str:
+        tree = self._widget
+        try:
+            if tree.identify_region(x, y) != 'heading':
+                return ''
+            col = tree.identify_column(x)               # '#1' ... in display order
+            names = tree['displaycolumns']
+            if not names or names[0] == '#all':
+                names = tree['columns']
+            idx = int(col.lstrip('#')) - 1
+            return names[idx] if 0 <= idx < len(names) else ''
+        except (tk.TclError, ValueError):
+            return ''
+
+    def _on_motion(self, event):
+        col = self._column_at(event.x, event.y)
+        if col == self._col:
+            return
+        self._col = col
+        self._hide()
+        if col in self._tips:
+            self._schedule()
+
+    def _schedule(self, _event=None, delay=None):
+        if self._col in self._tips:
+            super()._schedule(_event, delay)
+
+    def _show(self):
+        self._after = None
+        text = self.text
+        tree = self._widget
+        if self._tip is not None or not text:
+            return
+        try:
+            if not tree.winfo_viewable():
+                return
+            x = tree.winfo_pointerx()
+            bbox_y = tree.winfo_rooty()
+            tip = tk.Toplevel(tree)
+            tip.wm_overrideredirect(True)
+            tip.withdraw()
+            fg, bg = tip_colors(tree)
+            tip.configure(background=fg)
+            self._label = tk.Label(tip, text=text, wraplength=self._wrap, justify=tk.LEFT, foreground=fg,
+                                   background=bg, font='TkDefaultFont', padx=6, pady=4)
+            self._label.pack(padx=1, pady=1)
+            tip.update_idletasks()
+            head_h = 24                                 # ttk heading row; the tip must not cover it
+            x, y = tip_position(x - 12, bbox_y, head_h, tip.winfo_reqwidth(), tip.winfo_reqheight(),
+                                tree.winfo_screenwidth(), tree.winfo_screenheight())
+            tip.wm_geometry(f'+{x}+{y}')
+            tip.deiconify()
+            self._tip = tip
+        except tk.TclError:
+            self._tip = self._label = None
+
+    def _hide(self, _event=None):
+        if _event is not None and getattr(_event, 'type', None) == tk.EventType.Leave:
+            self._col = ''
+        super()._hide(_event)
 
 
 class LogText(ttk.Frame):

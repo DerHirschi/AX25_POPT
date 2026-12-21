@@ -158,10 +158,11 @@ class DigiSim:
       loss          frame loss on every link (seeded)
       a_connects    False: A does not connect (UI tests); send frames with send_from_a()
       block         port block list of D {base call: 1 ignore | 2 reject}
+      a_via         A's path (default [digi_call]), e.g. an alias of D
     """
 
     def __init__(self, digi_cfg=None, ports=(1,), digi_ssid=1, c_present=True, c_refuses=False, loss=0.0,
-                 seed=1, baud=1200, paclen=128, maxframe=3, n2=10, a_connects=True, block=None):
+                 seed=1, baud=1200, paclen=128, maxframe=3, n2=10, a_connects=True, block=None, a_via=None):
         self.clock = Clock()
         self.medium = Medium(self.clock, seed=seed)
         self.conn_kw = dict(paclen=paclen, maxframe=maxframe, n2=n2, baud=baud)
@@ -214,7 +215,7 @@ class DigiSim:
         self.a = None
         if a_connects:
             self.a = SimConn(CALL_A, CALL_C, incoming=False, **self.conn_kw)
-            self.a.via_calls = [self.digi_call]
+            self.a.via_calls = list(a_via or [self.digi_call])
         self.c = None
         self.rx_frames = []         # (port_id, frame) everything D received
         self.a_rx_frames = []       # everything A heard
