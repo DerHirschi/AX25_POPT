@@ -29,7 +29,6 @@ from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
 from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
 from gui.security.security_window import SecurityWindow as SecurityGUI
-from gui.settings.guiDualPortSettings import DualPortSettingsWin
 from gui.settings.guiLinkholderSettings import LinkHolderSettings
 from gui.settings.guiPipeToolSettings import PipeToolSettings
 from gui.settings.guiSettingsMain import SettingsMain
@@ -89,7 +88,6 @@ class ToplevelManager:
         self.MSG_Center_win         = None
         self.newPMS_MSG_win         = None
         self.fwd_Path_plot_win      = None
-        self.dualPort_settings_win  = None
         self.dualPortMon_win        = None
         self.routingTab_win         = None
         self.security_win           = None
@@ -312,7 +310,6 @@ class ToplevelManager:
             'ft_send': (self.FileSend_win, FileSend),
             'PortStat': (self.port_stat_win, lambda root: StatWindow(root, manager_attr='port_stat_win')),
             'fwdPath': (self.fwd_Path_plot_win, FwdGraph),
-            'dualPort_settings': (self.dualPort_settings_win, DualPortSettingsWin),
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
             'right_level_editor': (self.right_level_win, RightLevelEditor),
@@ -400,7 +397,6 @@ class ToplevelManager:
             self.MSG_Center_win,
             self.newPMS_MSG_win,
             self.fwd_Path_plot_win,
-            self.dualPort_settings_win,
             self.dualPortMon_win,
             self.routingTab_win,
             self.security_win,
