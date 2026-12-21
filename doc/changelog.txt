@@ -548,6 +548,9 @@ Fixes:
 Fixes:
 - SYS-Auto-Login: Bei einem TNN-Alias mit Bindestrich (z. B. „XX0-GW:CALL>“ oder „CALL:XX0-GW>“) erkannte
   PoPT den Prompt nicht und antwortete nicht. Die Prüfung, dass der Prompt zur gerufenen Station gehört, bleibt.
+- CLI-Ausgaben bei Stationen mit 7-Bit- oder anderem eingeschränkten Zeichensatz: Zeichen, die der Zeichensatz
+  nicht kann, werden umschrieben (ä → ae, Diagrammbalken → #, Linien → -) statt weggelassen. UTF-8 und CP437
+  bleiben unverändert.
 - SYS-Auto-Login: Auch der BPQ-Prompt „ALIAS:CALL} “ (geschweifte Klammer statt „>“) wird erkannt, gleiche Prüfung.
 - BBS: Das FWD-Symbol blieb nach dem Ende eines Forwards manchmal an (Sitzung ohne Verbindung blieb in der
   Liste). Tote Forward-Sitzungen werden jetzt erkannt und entfernt, das Symbol folgt der Liste.

@@ -3,7 +3,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 CLI outputs of every command in every frontend (KOORDINATION, R26, like test_cli_help_coverage):
   * no line longer than 79 characters,
   * 7-bit safe: every character is ASCII or one that help_render.transliterate() can spell out for
-    a 7-bit terminal (umlauts -> ae, dash -> '-'), apart from the known graphic characters below.
+    a 7-bit terminal (umlauts -> ae, dash -> '-', chart block -> '#'); send_output does that.
 Every command runs with no parameter and with one bad parameter, as user and as sysop, in en and de.
 The fake connection has no data, so this covers headers, short answers and error texts; lists with
 real data are checked in the tests of the single commands.
@@ -19,9 +19,6 @@ WIDTH = 79
 LANGS = {'de': 0, 'en': 1}
 # commands whose output must contain a non-ASCII character on purpose
 NON_ASCII_ON_PURPOSE = {'UMLAUT'}        # asks the user to send an 'ä' (encoding test)
-# Graphic characters of the statistics charts (BWSTAT, PSTAT, ...): fine in UTF-8 and CP437, dropped
-# for a 7-bit user today. Proposal CLI>KOORDINATION-75: spell them out centrally ('#', '-').
-KNOWN_GRAPHICS = set('\u2588\u2500')     # full block, box drawing horizontal
 
 
 def _lines(text):
@@ -71,7 +68,7 @@ class TestCliOutputWidthAnd7Bit(unittest.TestCase):
 
     def test_7_bit_safe(self):
         def left(line):
-            return ''.join(ch for ch in transliterate(line, 'ascii') if ord(ch) > 126 and ch not in KNOWN_GRAPHICS)
+            return ''.join(ch for ch in transliterate(line, 'ascii') if ord(ch) > 126)
         bad = {(typ, name, lang): line for typ, name, lang, _sysop, line in self.lines
                if name not in NON_ASCII_ON_PURPOSE and left(line)}
         self.assertEqual({}, bad)
@@ -82,6 +79,33 @@ class TestCliOutputWidthAnd7Bit(unittest.TestCase):
                if any(ord(ch) < 32 and ch not in ok for ch in line)}
         self.assertEqual({}, bad)
 
+
+
+class TestSendOutputSpellsOut(unittest.TestCase):
+    """ KOORDINATION>CLI-75 A: send_output spells out only what the user encoding cannot show """
+    TEXT = 'Ung\u00fcltig \u2588\u2588 a\u2013b \u2500\u2500\r'
+
+    def _sent(self, encoding):
+        cli_obj, sent = make_cli('NODE')
+        cli_obj._encoding = (encoding, 'ignore')
+        cli_obj.send_output(self.TEXT, env_vars=False)
+        return b''.join(sent)
+
+    def test_ascii(self):
+        self.assertEqual(self._sent('ascii'), b'Ungueltig ## a-b --\r')
+
+    def test_cp437_keeps_what_it_has(self):
+        # umlaut, block and line exist in CP437; the en dash does not
+        self.assertEqual(self._sent('cp437'), 'Ung\u00fcltig \u2588\u2588 a-b \u2500\u2500\r'.encode('cp437'))
+
+    def test_utf8_unchanged(self):
+        self.assertEqual(self._sent('UTF-8'), self.TEXT.encode('utf-8'))
+
+    def test_bytes_unchanged(self):
+        cli_obj, sent = make_cli('NODE')
+        cli_obj._encoding = ('ascii', 'ignore')
+        cli_obj.send_output(b'\xe4 raw', env_vars=False)
+        self.assertEqual(sent, [b'\xe4 raw'])
 
 if __name__ == '__main__':
     unittest.main()
