@@ -232,10 +232,12 @@ class ValidateTest(unittest.TestCase):
         self.bad('db_cfg.backend', 'postgres', 'cfg_sch_err_choice')
 
     def test_call_locator_time_host(self):
-        self.assertEqual(self.ok('mcast_cfg.mcast_server_call', ' md1abc-7 '), 'MD1ABC-7')
-        self.assertEqual(self.ok('mcast_cfg.mcast_server_call', ''), '')
+        entry = P('x.call', 'x', ('a', 'b'), (), 'call')
+        self.assertEqual(S._check(entry, 'call', ' md1abc-7 ', 'x')[:2], (True, 'MD1ABC-7'))
+        self.assertEqual(S._check(entry, 'call', '', 'x')[:2], (True, ''))
         for value in ('MD1ABC-16', 'MD1ABCDE', 'MD1 ABC', 7):
-            self.bad('mcast_cfg.mcast_server_call', value)
+            self.assertFalse(S._check(entry, 'call', value, 'x')[0], value)
+        self.assertIsNone(S.find('mcast_cfg.mcast_server_call'))     # set by the server (MULTICAST>CONFIG-5)
         self.assertEqual(self.ok('gui_main_parm.gui_cfg_locator', 'jo31nf'), 'JO31NF')
         self.bad('gui_main_parm.gui_cfg_locator', 'ZZ99', 'cfg_err_locator')
         self.assertEqual(self.ok('db_maint_cfg.time', '03:30'), '03:30')
@@ -257,7 +259,8 @@ class ValidateTest(unittest.TestCase):
 
     def test_text_and_str(self):
         self.assertEqual(self.ok('mcast_cfg.mcast_welcome_text', 'Hallo\nWelt '), 'Hallo\nWelt ')
-        self.bad('mcast_cfg.mcast_welcome_text', 'x' * 2001, 'cfg_sch_err_len')
+        self.assertEqual(len(self.ok('mcast_cfg.mcast_welcome_text', 'x' * 256)), 256)
+        self.bad('mcast_cfg.mcast_welcome_text', 'x' * 257, 'cfg_sch_err_len')
         self.bad('mcast_cfg.mcast_welcome_text', 'a\x00b', 'cfg_sch_err_text')
         self.assertEqual(self.ok('gui_main_parm.gui_cfg_qth', ' Ort '), 'Ort')
         self.bad('gui_main_parm.gui_cfg_qth', 'a\x1bb', 'cfg_sch_err_text')
