@@ -9,6 +9,10 @@ the Tk thread (thread rule, AGENTS/wissen/GUI_LEITFADEN.md).
   window.
 * Port reinit: a small window opens only while a service makes the reinit wait (e.g. a BBS forward), and closes
   itself shortly after.
+* GUI-90: start and exit splash look alike: PoPT logo on the left, no window frame (the frame showed an empty
+  app icon), a 1 px edge in the text colour of the theme. Without the logo only the text; where the window
+  manager refuses a frameless window it keeps its frame. Reinit windows keep their frame (they come up while
+  the user works and name the port in the title bar).
 """
 import functools
 import tkinter as tk
@@ -42,23 +46,58 @@ def _tr(key: str) -> str:
     return get_strTab(key, POPT_CFG.get_guiCFG_language())
 
 
+def frameless(win) -> bool:
+    """ No window frame (GUI-90). Call before the window is mapped (macOS needs that). A 1 px edge in the
+    theme's text colour sets the window off from what lies behind it, light and dark. True when it took. """
+    try:
+        win.overrideredirect(True)
+    except tk.TclError:
+        return False
+    try:
+        # without a frame the window manager no longer keeps it above (Windows, macOS): it stays on top while it
+        # is open; it is open only seconds and closes itself; it takes no focus (no input)
+        win.attributes('-topmost', True)
+    except tk.TclError:
+        pass
+    try:
+        style = ttk.Style(win)
+        edge = style.lookup('TLabel', 'foreground') or style.lookup('.', 'foreground') or 'black'
+        win.configure(background=edge)
+    except tk.TclError:
+        pass
+    return True
+
+
+def add_logo(parent, win):
+    """ PoPT logo on the left of parent; None (and nothing shown) when it cannot be loaded. """
+    image = logo_image(win, SPLASH_SIZE)
+    if image is not None:
+        ttk.Label(parent, image=image).pack(side='left', anchor='n', padx=(0, 16))
+    return image
+
+
 class SplashWin(tk.Toplevel):
     """Small window without buttons; reads a SplashState every POLL_MS."""
 
-    def __init__(self, master, title: str, state: SplashState):
+    def __init__(self, master, title: str, state: SplashState, plain: bool = False):
+        """plain: the look of the start splash - logo, no frame (GUI-90; the exit window)."""
         super().__init__(master)
         self._state = state
         self._version = -1
         self._after = None
         self.title(title)
         self.resizable(False, False)
+        self.is_frameless = frameless(self) if plain else False
         try:
             self.transient(master)
         except tk.TclError:
             pass
         self.protocol('WM_DELETE_WINDOW', lambda: None)        # closes itself
-        body = ttk.Frame(self, padding=14)
-        body.pack(fill='both', expand=True)
+        outer = ttk.Frame(self, padding=14)
+        outer.pack(fill='both', expand=True, padx=1 if self.is_frameless else 0, pady=1 if self.is_frameless else 0)
+        self.logo = add_logo(outer, self) if plain else None
+        body = ttk.Frame(outer)
+        body.pack(side='left', fill='both', expand=True)
         ttk.Label(body, text=title, font=(None, 12, 'bold')).pack(anchor='w')
         self._lines_var = tk.StringVar(self, value='')
         self._lines_lbl = ttk.Label(body, textvariable=self._lines_var, justify='left', wraplength=WRAP)
@@ -141,16 +180,17 @@ class StartSplash:
         self._win = None
         self._step_var = None
         self.logo = None
+        self.is_frameless = False
         try:
             win = tk.Toplevel(main_win)
             win.title(_tr('splash_start_title'))
             win.resizable(False, False)
+            self.is_frameless = frameless(win)            # GUI-90: no frame with an empty app icon
             frame = ttk.Frame(win, padding=16)
-            frame.pack(fill='both', expand=True)
+            frame.pack(fill='both', expand=True, padx=1 if self.is_frameless else 0,
+                       pady=1 if self.is_frameless else 0)
             # PRIO 33: the logo on the left (small copy, see gui/popt_logo.py); without it only the text
-            self.logo = logo_image(win, SPLASH_SIZE)
-            if self.logo is not None:
-                ttk.Label(frame, image=self.logo).pack(side='left', anchor='n', padx=(0, 16))
+            self.logo = add_logo(frame, win)
             body = ttk.Frame(frame)
             body.pack(side='left', fill='both', expand=True)
             ttk.Label(body, text=_tr('splash_start_title'), font=(None, 12, 'bold')).pack(anchor='w')
@@ -162,6 +202,7 @@ class StartSplash:
             x = max(0, (win.winfo_screenwidth() - win.winfo_reqwidth()) // 2)
             y = max(0, (win.winfo_screenheight() - win.winfo_reqheight()) // 3)
             win.geometry(f'+{x}+{y}')
+            win.lift()
             self._win = win
             self._draw()
         except tk.TclError as ex:
@@ -231,7 +272,7 @@ class SplashController:
             self._destroy_win(win)
         self._reinit_wins.clear()
         try:
-            self._exit_win = SplashWin(self._main_win, _tr('splash_exit_title'), self.exit_state)
+            self._exit_win = SplashWin(self._main_win, _tr('splash_exit_title'), self.exit_state, plain=True)
         except tk.TclError as ex:
             logger.debug(f"Splash: exit window failed: {ex!r}")
 

@@ -158,6 +158,42 @@ class TestSplashWindows(unittest.TestCase):
         self._pump(1200)
         self.assertEqual(self.ctl._reinit_wins, {})
 
+    def test_exit_and_start_look_alike(self):
+        """GUI-90: exit splash like the start splash - logo, no frame; reinit windows keep the frame."""
+        self.ctl.start_exit()
+        win = self.ctl._exit_win
+        self.assertTrue(win.is_frameless)
+        self.assertTrue(win.overrideredirect())
+        self.assertIsNotNone(win.logo)                       # gui/popt_logo_128.png is in the repository
+        start = self.mod.StartSplash(self.root, '2.127.x')
+        try:
+            self.assertTrue(start.is_frameless)
+            self.assertTrue(start._win.overrideredirect())
+            self.assertIsNotNone(start.logo)
+        finally:
+            start.close()
+        reinit = self.mod.SplashWin(self.root, 'Port 1', SplashState(1))
+        try:
+            self.assertFalse(reinit.is_frameless)
+            self.assertFalse(reinit.overrideredirect())
+            self.assertIsNone(reinit.logo)
+        finally:
+            reinit.destroy()
+
+    def test_without_logo_and_without_frameless(self):
+        from unittest import mock
+        with mock.patch.object(self.mod, 'logo_image', return_value=None):
+            self.ctl.start_exit()
+        win = self.ctl._exit_win
+        self.assertIsNone(win.logo)                          # only the text
+        with mock.patch.object(tk.Toplevel, 'overrideredirect', side_effect=tk.TclError('no')):
+            start = self.mod.StartSplash(self.root)
+        try:
+            self.assertFalse(start.is_frameless)             # keeps its frame, still shown
+            self.assertIsNotNone(start._win)
+        finally:
+            start.close()
+
     def test_exit_window_shows_lines_and_wait(self):
         self.ctl.add_line('ignored before exit')
         self.ctl.start_exit()
