@@ -8,6 +8,12 @@
   let next = null;
   let pollTimer = null;
 
+  // Icons on the tabs (KOORDINATION, logo task): bbs_rx/bbs_tx of data/image/gui_png, cut by the user from
+  // the APRS symbol set github.com/hessu/aprs-symbols (cleared with the user). 64x32 copies in
+  // web/static/common/; the page loads nothing from outside. Set ICONS = null to switch them off.
+  const ICONS = { P: '/icon_in.png', O: '/icon_out.png',
+    credit: 'Icons: APRS symbol set by OH7LZB and contributors, github.com/hessu/aprs-symbols (licenses per symbol)' };
+
   function status(text) { $('status').textContent = text || ''; }
 
   function api(method, path, body) {
@@ -278,5 +284,25 @@
   $('rlines').addEventListener('click', function () { toggle($('rlines'), function (on) { $('rheader').hidden = !on; }); });
   $('text').classList.add('wrap');
 
+  function showIcons() {
+    if (!ICONS) { return; }
+    const alt = { P: 'Eingang', B: 'Bulletins', O: 'Gesendet' };
+    ['P', 'B', 'O'].forEach(function (b) {
+      if (!ICONS[b]) { return; }
+      const img = document.createElement('img');
+      img.src = ICONS[b];
+      img.alt = alt[b];
+      img.className = 'tab-icon';
+      img.width = 32;
+      img.height = 16;
+      $('tab-' + b).prepend(img);
+    });
+    if (ICONS.credit) {
+      $('credits').textContent = ICONS.credit;
+      $('credits').hidden = false;
+    }
+  }
+
+  showIcons();
   start();
 }());

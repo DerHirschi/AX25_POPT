@@ -5,7 +5,7 @@ from tkinter import ttk, messagebox, simpledialog
 from UserDB.UserDBmain import USER_DB
 from cfg.constant import COLOR_MAP
 from cfg.popt_config import POPT_CFG
-from cli.cli_const import CLI_DEF_CMD_ALL, CLI_DEF_CMD_CONV
+from cli.cli_const import CLI_DEF_CMD_ALL, CLI_DEF_CMD_CONV, CLI_FUNCTION_RIGHTS
 from fnc.str_fnc import get_strTab
 from prp.prp_const import PRP_FNC_TAB
 from gui.guiToplevelBase import PoPTToplevel
@@ -31,7 +31,8 @@ class RightLevelEditor(PoPTToplevel):
         #self._functions_tab = PRP_FNC_TAB
         #self._functions = CLI_DEF_CMD_ALL + list(self._functions_tab.keys())
         self._functions_tab = dict(PRP_FNC_TAB)  # Kopie machen!
-        self._functions     = sorted(list(CLI_DEF_CMD_ALL)) + list(PRP_FNC_TAB.keys())
+        self._functions_tab.update(CLI_FUNCTION_RIGHTS)
+        self._functions     = sorted(list(CLI_DEF_CMD_ALL)) + list(PRP_FNC_TAB.keys()) + list(CLI_FUNCTION_RIGHTS)
         self._conv_fncs     = sorted(list(CLI_DEF_CMD_CONV))
 
         # Level und Vars
@@ -276,6 +277,10 @@ class RightLevelEditor(PoPTToplevel):
     def _save_level(self, level_name: str):
         no_login   = [f for f, var in self._no_login_vars[level_name].items() if var.get()]
         with_login = [f for f, (var, _) in self._with_login_vars[level_name].items() if var.get()]
+        # entries without a check box ('all', commands of other modules) are kept, not dropped silently
+        old = self._levels.get(level_name) or {}
+        no_login   += [f for f in old.get('no_login', []) if f not in self._no_login_vars[level_name]]
+        with_login += [f for f in old.get('with_login', []) if f not in self._with_login_vars[level_name]]
 
         self._levels[level_name] = {'no_login': no_login, 'with_login': with_login}
         POPT_CFG.set_right_level_tab(self._levels)

@@ -230,6 +230,20 @@ class TestGiveWay(unittest.TestCase):
         self.assertEqual(self.states('idx_aprswx_call_time')[-2:], ['start', 'done'])  # at night: no giving way
         self.assertEqual(index_names(self.db.db.conn), ['idx_aprswx_call_time', 'idx_aprswx_time_call'])
 
+    def test_night_wait_is_logged_once(self):
+        """ R20b NIT: at night a write waits for the build without limit; one WARNING per build says so. """
+        self.db._index_yield = threading.Event()
+        self.db._index_no_yield = True
+        self.db._night_wait_logged = False
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            self.db._write_blocked()
+            self.db._write_blocked()
+        self.assertEqual(len([l for l in logs.output if 'night window' in l]), 1)
+        self.assertFalse(self.db._index_yield.is_set())                    # at night: no giving way
+        self.db._index_no_yield = False
+        self.db._write_blocked()
+        self.assertTrue(self.db._index_yield.is_set())                     # by day: the build gives way
+
     def test_writer_asks_again(self):
         """ A give-way request that gets lost (made just before the next try clears it) is repeated. """
         asked = []

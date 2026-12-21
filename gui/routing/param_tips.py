@@ -7,7 +7,7 @@ from core.routing import param_doc
 
 NODE = dict(enabled='enabled', node_call='node_call', alias='alias')
 LINK_FIELDS = ('call', 'alias', 'typ', 'port_id', 'digis', 'hidden', 'enabled', 'axip_ip', 'axip_port', 'info',
-               'constatus', 'no_export_via', 'no_transit_with')
+               'constatus', 'no_export_via', 'no_transit_with', 'export_self_only', 'transit_self_only')
 LOCAL_FIELDS = ('call', 'alias', 'typ', 'hidden', 'enabled')
 AUTO_VALUES = ('max_km', 'max_links', 'idle_min')
 AUTO_SWITCHES = ('unknown', 'lock_export', 'lock_transit')

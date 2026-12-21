@@ -147,6 +147,17 @@ class TestRuntime(_MHCase):
         self.mh.conn_hist_task()
         self.assertEqual(len(self.mh.get_conn_hist_since(T0 + timedelta(minutes=5))), 6)    # no doubles
 
+    def test_range_is_half_open(self):                      # statistics KPIs, TESTMATRIX_PORT_KPIS T21
+        got = self.mh.get_conn_hist_range(T0 + timedelta(minutes=2), T0 + timedelta(minutes=4))
+        self.assertEqual([e['time'] for e in got], [T0 + timedelta(minutes=2), T0 + timedelta(minutes=3)])
+
+    def test_range_merges_database_and_memory_once(self):    # T22
+        self.mh.add_conn_hist(ent(minutes=20, disco=False))
+        since, until = T0 + timedelta(minutes=5), T0 + timedelta(minutes=30)
+        self.assertEqual(len(self.mh.get_conn_hist_range(since, until)), 6)      # 5 stored + 1 not yet written
+        self.mh.conn_hist_task()
+        self.assertEqual(len(self.mh.get_conn_hist_range(since, until)), 6)      # no doubles after writing
+
     def test_connect_and_disco_at_same_time_are_two_entries(self):
         self.mh.add_conn_hist(ent(minutes=600, disco=False))
         self.mh.add_conn_hist(ent(minutes=600, disco=True))

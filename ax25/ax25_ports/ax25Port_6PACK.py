@@ -24,6 +24,8 @@ SIXPACK_READ_TIMEOUT = 0.05     # short: the channel access runs in the read loo
 
 
 class SixPackSerial(AX25Port):
+    DAMA_TX_FEEDBACK = True     # the TX counter gives the real end of our transmission (DAMA master, P11)
+
     def __init__(self, port_id: int, popt_handler):
         super().__init__(port_id, popt_handler)
         self._init_sixpack()
@@ -36,7 +38,8 @@ class SixPackSerial(AX25Port):
         cfg = self._port_cfg
         self.sixpack = SixPackLink(txd=cfg.get('parm_kiss_TXD', 30), persist=cfg.get('parm_kiss_Pers', 80),
                                    slot=cfg.get('parm_kiss_Slot', 40),
-                                   full_duplex=bool(cfg.get('parm_kiss_F_Duplex', 0)))
+                                   full_duplex=bool(cfg.get('parm_kiss_F_Duplex', 0)),
+                                   on_tx_done=self._sixpack_tx_done)
         self._sixpack_rx = deque()
         self._sixpack_lock = threading.RLock()
 
@@ -165,6 +168,16 @@ class SixPackSerial(AX25Port):
                           f'oldest frame dropped ({self.sixpack.stats["tx_dropped"]} so far)')
 
     # ------------------------------------------------------------------ state (DAMA, GUI)
+    def _sixpack_tx_done(self, channel, _t=None):
+        """ TX counter of the TNC (port thread, from _rx): nothing of ours left on our channel = the real end of
+            our transmission for the DAMA master (no-op when the master is off) """
+        if int(channel) != int(getattr(self, 'tnc_channel', 0) or 0):
+            return
+        state = self.sixpack.snapshot(channel)
+        if state['tx_pending'] or state['queued']:
+            return
+        self._dama_m_tx_done()
+
     def channel_busy(self, tnc_channel=None) -> bool:
         """ DCD of the TNC or our own transmission on air (real, not estimated like on KISS) """
         return self.sixpack.busy(self.tnc_channel if tnc_channel is None else tnc_channel)

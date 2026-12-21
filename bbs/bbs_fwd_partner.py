@@ -14,6 +14,10 @@ Rules for an INCOMING connection (our own outgoing forward is not checked here):
 - Telnet and the local link: never.
 Pure module, no Tk.
 """
+import logging
+import threading
+import time
+
 WAY_PORT   = 'PORT'
 WAY_AXIP   = 'AXIP'
 WAY_TELNET = 'TELNET'
@@ -39,24 +43,112 @@ def _is_l4_session(conn) -> bool:
     return False
 
 
+# Host names of AXIP partners, resolved off the CLI/port thread (review R19d SOLL 1): a slow DNS must
+# not stall an incoming connect. {host: (ips, next_due_stamp, last_ok)}; a name not resolved yet does not match.
+DNS_TTL = 600           # s, then resolved again in the background (the old IPs count meanwhile)
+DNS_STALE_MAX = 3600    # s after the last successful lookup the old IPs count at most (review P19 SOLL-3)
+DNS_NEG_TTL = 30        # s after a FAILED lookup until the next try (review P19R S1)
+DNS_WARN_EVERY = 3600   # s, one log line per host name and hour for a failed lookup
+DNS_WAIT = 0.5          # s the caller waits at most for the FIRST lookup of a name (cache miss)
+_dns_cache = {}
+_dns_pending = {}       # host -> Event, set when the lookup is done
+_dns_warned = {}        # host -> time of the last log line about a failed lookup
+_dns_lock = threading.Lock()
+
+
+def _resolve(host: str):
+    import socket
+    try:
+        ips = frozenset(info[4][0] for info in socket.getaddrinfo(host, None))
+    except (OSError, UnicodeError):
+        ips = None
+    now = time.time()
+    warn = False
+    with _dns_lock:
+        done = _dns_pending.pop(host, None)
+        if ips is not None:
+            _dns_cache[host] = (ips, now, now)
+        else:
+            # failed: keep old IPs up to DNS_STALE_MAX after the last good lookup (a DDNS address can
+            # belong to someone else by then, review P19 SOLL-3), try again after DNS_NEG_TTL
+            # (stamp backdated, review P19R S1/N2)
+            old, _stamp, last_ok = _dns_cache.get(host, (frozenset(), 0, 0))
+            if now - last_ok >= DNS_STALE_MAX:
+                old = frozenset()
+            _dns_cache[host] = (old, now - DNS_TTL + DNS_NEG_TTL, last_ok)
+            if now - _dns_warned.get(host, 0) >= DNS_WARN_EVERY:
+                _dns_warned[host] = now
+                warn = True
+    if warn:
+        logging.getLogger('PoPT').warning(f'BBS: AXIP address {host} of a forward partner not resolved '
+                                          f'(DNS), the old addresses count at most {DNS_STALE_MAX // 60} min '
+                                          f'after the last good lookup, then the partner is refused until it is '
+                                          f'(retry in {DNS_NEG_TTL} s)')
+    if done is not None:
+        done.set()
+
+
+def _is_ip(host: str) -> bool:
+    import ipaddress
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def resolve_later(host: str, now=None):
+    """ Start the background lookup of `host` unless it is an IP, cached and fresh, or running.
+        Returns the Event of a running lookup (None if nothing runs). """
+    if not host or _is_ip(host):
+        return None
+    now = time.time() if now is None else now
+    with _dns_lock:
+        hit = _dns_cache.get(host)
+        if host in _dns_pending:
+            return _dns_pending[host]
+        if hit is not None and now - hit[1] < DNS_TTL:
+            return None
+        done = _dns_pending[host] = threading.Event()
+    threading.Thread(target=_resolve, args=(host,), name='BBS-AXIP-DNS', daemon=True).start()
+    return done
+
+
+def prime_hosts(fwd_cfgs: dict) -> None:
+    """ BBS start / config change: look up the AXIP host names of all partners in the background. """
+    hosts = set()
+    for cfg in dict(fwd_cfgs or {}).values():
+        axip = (cfg or {}).get('axip_add') or ('', 0)
+        host = str(axip[0] if isinstance(axip, (list, tuple)) and axip else '').strip()
+        if host:
+            hosts.add(host)
+        resolve_later(host)
+    with _dns_lock:                     # names of removed partners (review P19R N3)
+        for host in [h for h in _dns_cache if h not in hosts and h not in _dns_pending]:
+            del _dns_cache[host]
+
+
 def _same_host(cfg_host: str, conn_host: str) -> bool:
-    """ The configured AXIP address (IP or host name) against the IP of the connection. """
+    """ The configured AXIP address (IP or host name) against the IP of the connection.
+        A host name matches from the cache, refreshed in the background; only a name never looked up
+        (normally done at BBS start, prime_hosts) waits up to DNS_WAIT for its first lookup. """
     if not cfg_host or not conn_host:
         return False
     if cfg_host == conn_host:
         return True
-    import ipaddress
-    try:
-        ipaddress.ip_address(cfg_host)
+    if _is_ip(cfg_host):
         return False                    # an IP that differs
-    except ValueError:
-        pass
-    import socket
-    try:
-        infos = socket.getaddrinfo(cfg_host, None)
-    except (OSError, UnicodeError):
+    done = resolve_later(cfg_host)
+    with _dns_lock:
+        hit = _dns_cache.get(cfg_host)
+    if hit is None and done is not None:
+        done.wait(DNS_WAIT)
+        with _dns_lock:
+            hit = _dns_cache.get(cfg_host)
+    if not hit or conn_host not in hit[0]:
         return False
-    return conn_host in {info[4][0] for info in infos}
+    # also when no lookup ran for long (e.g. a hanging resolver): no old address past DNS_STALE_MAX
+    return time.time() - hit[2] < DNS_STALE_MAX
 
 
 def conn_way(conn) -> str:

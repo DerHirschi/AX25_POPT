@@ -70,6 +70,7 @@ _DE_EN = {
     'sec_kind_oversize': ('Paket zu groß', 'Packet too large'),
     'sec_kind_flood': ('Paketflut', 'Packet flood'),
     'sec_kind_tcp_connect': ('TCP-Verbindung', 'TCP connection'),
+    'sec_kind_open_service': ('Offener Dienst', 'Open service'),     # pipe server not on loopback (SECURITY-57)
     'sec_kind_protocol_probe': ('Fremdes Protokoll', 'Foreign protocol'),
     'sec_kind_login_fail': ('Login fehlgeschlagen', 'Login failed'),
     'sec_kind_login_ok': ('Login erfolgreich', 'Login ok'),

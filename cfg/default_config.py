@@ -107,6 +107,17 @@ def getNew_port_cfg():
         parm_dama_window_s      = 60.0,     # ... within this time (and must have answered us)
         parm_dama_lost_s        = 120.0,    # no frame for this long: back to CSMA / next master
         parm_dama_back_s        = 300.0,    # back to a more preferred master after this time
+        # DAMA master (PLAN_PROTOKOLL P11, ax25/ax25_ports/dama_master.py): off by default; when on, PoPT
+        # controls the stations on the channel - only with the consent of its users (KOORDINATION-9)
+        parm_dama_master        = False,
+        parm_dama_tout_s        = 1.0,      # silence after a poll before the next user (TNN DAMA-Tout)
+        parm_dama_max_prio      = 15,       # longest poll interval of an idle user, s
+        parm_dama_idle_after_s  = 600.0,    # no data both ways for this long ...
+        parm_dama_idle_poll_s   = 60.0,     # ... then polled only every 60 s
+        parm_dama_pause_every_s = 30.0,     # silent window for new connects (0 = none)
+        parm_dama_n2            = 10,       # polls without answer -> link dropped
+        parm_dama_max_poll_violations = 0,  # users polling by themselves: 0 = only count
+        parm_dama_mc_rotation   = True,     # multi connect: one link per station and round
     )
 
 #######################################
@@ -136,6 +147,14 @@ def getNew_BBS_cfg():
         reject_tab      = [],           # Reject/Hold Tab
         cc_tab          = {},           # CC Tab
         auto_mail_tasks = [],           # Auto-Mails like Routingmails
+        # MAIL beacon in the FBB BEACONx.SYS format (PRIO 9, user decisions F1-F9, bbs/bbs_mail_beacon.py)
+        mail_beacon     = {},           # port_id -> dict(enabled=False, text=<BEACONx.SYS>, send_if_empty=False)
+        mail_beacon_calls = 20,         # max. calls per beacon ($Q, FBB max_indic)
+        mail_beacon_days  = 7,          # only unread private mail younger than this (F5)
+        mail_beacon_rx    = True,       # note 'new mail for <own call> at <bbs>' from beacons of other boxes (F6)
+        mail_beacon_rx_calls = [],      # stations whose beacons count besides the forward partners (BBS-16/17)
+        mail_beacon_rx_known_only = True,   # only forward partners / the list above (BBS-17, default on)
+        mail_beacon_fwd_delay = [60, 600],  # s, random delay of a forward started by a partner beacon (F7)
         # 0 = disabled (Use strict configs)
         # 1 = most current
         # 2 = best (low hops)
@@ -173,6 +192,7 @@ def getNew_BBS_FWD_cfg():
         sf_pw_type      = 'OFF',    # S&F password (OFF/BAYCOM/MD5, OpenBCM SFPWTYPE); password = BBS password in the UserDB
         l4_hint_sent    = False,    # sysop got the one-time note 'reachable over NET/ROM, fwd_in_l4 off' (BBS-42)
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
+        fwd_on_beacon   = False,    # start a forward when this partner's MAIL beacon lists us (F7, off by default)
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD
@@ -257,6 +277,13 @@ def getNew_MH_cfg():
         'parm_distance_alarm': 50,
         'parm_lastseen_alarm': 1,
         'parm_alarm_ports': [],
+        # retention (ax25MHList.MH_LIMITS): entries (call per port) over all ports, routes and
+        # destinations per entry
+        'parm_mh_max_entries': 500,
+        'parm_mh_max_routes': 20,
+        'parm_mh_max_to_calls': 50,
+        'parm_alarm_auto_reset_min': 10,    # 0 = until reset by hand (ax25MHList)
+        'parm_distance_direct_only': True,  # distance alarm only for stations heard directly
         # '_short_MH': deque([], maxlen=40),
     }
 
@@ -353,6 +380,23 @@ def getNew_APRS_ais_cfg():
         # WX packets in the SQL DB (table APRSwx): deleted n days after reception by the
         # nightly job (ax25aprs/aprs_wx.wx_purge_old); 0 = never (PRIO 23 F2)
         'aprs_wx_keep_days': 365,
+        # APRS messages / bulletins (runtime aprs_msg_pool, PRIO 32 Q6): messages n days after they were
+        # heard and at most n messages, bulletins n days after they were last heard; 0 = no limit
+        'aprs_msg_keep_days': 90,
+        'aprs_msg_max': 5000,
+        'aprs_bln_keep_days': 7,
+        # sending messages (PRIO 32 M2, user decisions Q2/Q3): retries after 30 s doubling up to 480 s,
+        # at most 6 tries; path of our messages and acks ('' = direct), per port {port_id: path} first
+        'aprs_msg_retry_first': 30,
+        'aprs_msg_retry_cap': 480,
+        'aprs_msg_retry_max': 6,
+        'aprs_msg_path': 'WIDE1-1,WIDE2-1',
+        'aprs_msg_port_paths': {},
+        # APRS 1.1 reply-acks (Q4) only to stations that use them themselves; on (user decision 2026-12-21)
+        'aprs_msg_reply_ack': True,
+        # telemetry (PRIO 37, user decision Q1/Q2): received reports in memory only, per station / stations
+        'aprs_telem_max_reports': 500,
+        'aprs_telem_max_stations': 300,
 
     }
 
@@ -368,6 +412,7 @@ def getNew_aprs_runtime():
         'aprs_msg_pool':            {'message': [], 'bulletin': []},
         'aprs_msg_ack_c':           0,
         'aprs_retention':           {'last_run': None, 'pauses': []},   # running time for the retention
+        'aprs_telem_defs':          {},     # call -> telemetry definition (PARM/UNIT/EQNS/BITS, PRIO 37)
     }
 
 def getNew_APRS_beacon_cfg():
@@ -528,6 +573,11 @@ def getNew_digi_cfg():
 
 #######################################
 # PIPE CFG
+# Pipe TCP server: default bind address of a NEW pipe (SECURITY-57). Loopback only: a pipe server
+# lets anyone who reaches it send on air with our call. Stored configs keep their address.
+PIPE_TCP_DEFAULT_ADDR = ('127.0.0.1', 8023)
+
+
 def getNew_pipe_cfg():
     return dict(
         pipe_parm_own_call          ='',
@@ -547,8 +597,9 @@ def getNew_pipe_cfg():
         # File <> Pipe
         pipe_parm_pipe_tx           ='',
         pipe_parm_pipe_rx           ='',
-        # Backend Param
-        pipe_be_c_address             = ('', 0),
+        # Backend Param. pipe_be_address has no default on purpose: its meaning and default depend on the
+        # backend (tcp server: loopback, SECURITY-57; serial: device/baud), the code gives it (CONFIG>PRP-8).
+        # (pipe_be_c_address was never read: removed)
         pipe_be_send_at_init          = '', # Send to Pipe (not to AX25) at init
         pipe_be_flush_rx_at_init      = False,
         # pipe_be_reinit_conn           = False,
