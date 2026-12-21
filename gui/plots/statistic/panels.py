@@ -245,6 +245,10 @@ class ChartPanel(ttk.Frame, _Themed):
             ax.bar(range(len(refs)), tot, color=[self.colors[i % len(self.colors)] for i in range(len(refs))])
             ax.set_xticks(range(len(refs)))
             ax.set_xticklabels(names, fontsize=7)
+            if not any(tot):
+                ax.set_ylim(0, 1)           # only zeros: no axis around 0
+            if unit == 'count':
+                ax.yaxis.set_major_locator(MaxNLocator(integer=True))     # period totals of counts: no 0.25 steps
             self._buckets = []
             return
         elif ptype == 'bar' and self._opt('by_entity') and self._draw_bar_by_entity(ax, result, refs[0], unit, xs):
