@@ -54,6 +54,7 @@ class ConverseCommands:
         ('msg',          '_c_msg',      'MSG',  False),
         ('me',           '_c_me',       'ME',   False),
         ('mode',         '_c_mode',     'MODE', False),
+        ('name',         '_c_name',     'NAME', False),
         ('nickname',     '_c_nick',     'NICK', False),
         ('nonickname',   '_c_nonick',   'NONICK', False),
         ('notify',       '_c_notify',   'NOTI', False),
@@ -606,6 +607,12 @@ class ConverseCommands:
                    f"    {ch.topic}\r"
         self._channel_notice(number, note, exclude=user)
         self._lflood(hp.fmt('topi', user.name, self.hostname, when, number, ch.topic))
+
+    def _c_name(self, user, arg):
+        """ /name <call> [channel]: login line of conversd clients (TNN). The user is logged in
+            already and keeps his name; only the channel is changed, like /join """
+        words = arg.split()
+        self._c_channel(user, words[1] if len(words) > 1 else '')
 
     def _c_cstat(self, user, arg):
         """ TNN /cstat: /links and /hosts in one; '/cstat #' only the destinations with rtt """

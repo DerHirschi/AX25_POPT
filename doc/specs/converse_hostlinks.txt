@@ -266,6 +266,8 @@ Abweichungen stehen in Abschnitt 9.
     /hosts [# | ziel]   bekannte Hosts, mit Weg, oder Weg zu einem Ziel
     /cstat [#]          /links und /hosts zusammen (wie TNN)
     /online             wie /who
+    /name <call> [kanal]  Anmeldezeile von conversd-Programmen: nur
+                        Kanalwechsel, der Name bleibt
     /sysinfo            Version, Systemtext des Sysops (Hilfeseite
                         sysi, eigene in data/userdata/...), Laufzeit
     /hostname [name|-]  zeigt den Hostnamen; Sysop: ändern ('-' =
@@ -297,6 +299,6 @@ Abweichungen stehen in Abschnitt 9.
   - Converse-Name eines Partners wird beim ersten HOST übernommen und
     gespeichert, danach fest (TNN merkt ihn nur im Speicher, cname).
   - Zwei Partner mit demselben Namen: 'host in use' statt Schleife.
-  - /zap und /name (Anmeldezeile von conversd-Clients) gibt es nicht.
+  - /zap gibt es nicht; /name wechselt nur den Kanal (TNN: neue Anmeldung).
   - Prompt des Partner-Nodes vor dem Handshake wird verworfen.
   - /prompt wird nicht unterstützt.
