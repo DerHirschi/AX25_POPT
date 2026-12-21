@@ -703,6 +703,19 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
             self.assertEqual(T._read_section(reloaded, name), self.src_sections[name], name)
         self.assertEqual(read_text('MD1ABC', '.ctx'), 'Hallo $destName\n')
 
+    def test_run_cmd_whitelist_stays_local(self):
+        # CONFIG>PRP-19 / SECURITY>PRP-27: the list of programs is never taken from the file, in no mode
+        for foreign in (['*'], [], ['sh', 'ls']):
+            src_prp = dict(self.src.prp_cfg, admin_run_cmd=True, admin_run_cmd_whitelist=foreign)
+            self.src.set_prp_cfg(src_prp)
+            doc = T.loads_export(T.dumps_export(T.build_export(self.src, with_secrets=True)))
+            for mode in T.MODES:
+                self.dst.set_prp_cfg(dict(self.dst.prp_cfg, admin_run_cmd=True, admin_run_cmd_whitelist=['ls']))
+                result = T.apply_import(self.dst, doc, modes={'rights': mode}, sections=['rights'], backup=False)
+                self.assertEqual(self.dst.prp_cfg['admin_run_cmd_whitelist'], ['ls'], (foreign, mode))
+                if foreign != ['ls']:
+                    self.assertIn('prp_cfg.admin_run_cmd_whitelist', result['kept_local'], (foreign, mode))
+
     def test_preview_of_own_export_is_empty(self):
         os.chdir(self._tmp.name)
         doc = T.loads_export(self.text_full)
