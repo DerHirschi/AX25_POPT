@@ -811,6 +811,9 @@ Neu:
 - Routing › Netz › Schema: Zoom-Leiste (−, +, Einpassen) über dem Bild; Zoomen auch mit dem Mausrad um den
   Mauszeiger, verschieben durch Ziehen des Hintergrunds. Vergrößert stehen auch bei vielen Zielen wieder deren
   Namen.
+- Einstellungen › Allgemein: neuer Rahmen „Gästebuch (Node-CLI)“ mit dem Schalter für das Gästebuch (SHOUT/GUEST)
+  und drei Werten: Abstand je Rufzeichen in Minuten, Einträge je Rufzeichen und Tag (beide 0 = keine Grenze) und
+  gespeicherte Einträge. Ab Werk aus. Wird der Reiter höher als das Fenster, rollt er senkrecht.
 Fixes:
 - Hauptfenster, Seitenleiste › MH: Wurde die zuletzt gehörte Station erneut gehört, blieben ihre Zeit und
   Paketzahl in der Tabelle stehen, bis eine andere Station nach vorne rückte. Jetzt wird die Zeile bei jeder
