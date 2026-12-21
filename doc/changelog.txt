@@ -838,6 +838,10 @@ Neu:
   Links oder Ziels stehen alle seine Sperren mit Quelle und Zeit. Gesamtsystem: im Kasten ROUTER die Zeile
   „Sperren E2 T1 R3 P1“ (nur wenn es Sperren gibt); ein Doppelklick auf den Kasten öffnet das Routing-Fenster im
   Reiter Ziele, nach Sperren sortiert.
+- Gesamtsystem › CONVERSE: Der Kasten zeigt jetzt auch die lokalen User, die User bei den Partnern (fern), die
+  Kanäle und je Host-Partner eine Zeile mit Zustand (● verbunden, ◐ verbindet, ✕ getrennt, ○ aus, ■ angehalten).
+  Sind die Host-Links aus, steht „Host aus“ statt nur „aus“, und der Kasten bleibt aktiv, solange lokal jemand
+  spricht. Ein Klick zeigt alle Partner mit Grund; ein Doppelklick öffnet das Converse-Fenster.
 Fixes:
 - Statistikfenster › Security › Übersicht: Die Summenzeile der Tabelle „Ereignisarten“ hatte keine Beschriftung;
   sie heißt jetzt wie in den übrigen Tabellen „Summe“.
