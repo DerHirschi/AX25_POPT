@@ -10,6 +10,7 @@ Session life:  accept -> (limits, ban, FailLock) -> login dialog -> auth worker 
                -> port.submit_session() -> virtual station connects the NODE station -> online
                -> client closes / PoPT disconnects / idle timeout -> logout (access log)
 """
+import logging
 import queue
 import selectors
 import socket
@@ -22,7 +23,7 @@ from ax25.ax25_ports.telnet.access_log import TelnetAccessLog, safe_text, MAX_CA
 from ax25.ax25_ports.telnet.security_hook import TelnetSecurity
 from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
 from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output
-from cfg.log_helpers import mask_host
+from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger, LOG_BOOK
 from ax25.ax25Error import fmt_addr
 
@@ -149,6 +150,9 @@ def _sysop_rights_check(handler):
     return check
 
 
+_DB_ERROR = object()        # TelnetAuthenticator._entry: the user DB raised (never "unknown call")
+
+
 class TelnetAuthenticator:
     """ User DB rules of the telnet login (auth worker thread; needs_password: server thread). """
 
@@ -165,8 +169,8 @@ class TelnetAuthenticator:
         try:
             return self._user_db.get_entry(base, add_new=False)
         except Exception as ex:
-            logger.warning(f'Telnet auth: user DB: {ex}')
-            return None
+            log_throttled(logger, logging.WARNING, ('telnet_auth_db', type(ex).__name__), f'Telnet auth: user DB: {ex}')
+            return _DB_ERROR
 
     def _cfg(self) -> dict:
         return self._port.telnet_cfg
@@ -184,6 +188,9 @@ class TelnetAuthenticator:
         if self._call_block_state is not None and self._call_block_state(call.split('-')[0]):
             return 'call_blocked'
         entry = self._entry(call)
+        if entry is _DB_ERROR:
+            # fail closed: without the user DB a blocked call must not become a guest
+            return 'unknown'
         if entry and getattr(entry, 'blocked', False):
             return 'blocked'
         if not entry or not telnet_auth.access_configured(entry):
@@ -207,7 +214,8 @@ class TelnetAuthenticator:
             return True, mode
         if mode == 'password':
             entry = self._entry(call)
-            if telnet_auth.verify_password(password, getattr(entry, 'telnet_pw_hash', None)):
+            pw_hash = None if entry is _DB_ERROR else getattr(entry, 'telnet_pw_hash', None)
+            if telnet_auth.verify_password(password, pw_hash):
                 return True, 'password'
             return False, 'bad_pw'
         telnet_auth.dummy_verify(password)

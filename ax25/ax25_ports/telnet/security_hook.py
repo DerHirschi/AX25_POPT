@@ -11,9 +11,11 @@ locks (no double bans).
 
 All methods are called from the telnet server thread; nothing blocks, nothing raises.
 """
+import logging
 import time
 from collections import OrderedDict, deque
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 SERVICE = 'telnet'
@@ -128,15 +130,19 @@ class TelnetSecurity:
         """ True if the PoPT security system is running (it does the IP bans). """
         return self._sec() is not None
 
-    def _call(self, name: str, *args, **kwargs):
+    def _call(self, name: str, *args, fail=None, **kwargs):
+        """ fail: the answer if the security system raises. Checks that let someone in pass fail=False
+        (fail closed, like the web server): a broken check must not let a banned IP in. """
         sec = self._sec()
         if sec is None:
             return None
         try:
             return getattr(sec, name)(*args, **kwargs)
         except Exception as ex:
-            logger.warning(f'Telnet security: {name}: {ex}')
-            return None
+            # throttled: rx_allowed/allow_tx run per packet, a broken security system must not flood the log
+            log_throttled(logger, logging.WARNING, ('telnet_sec', name, type(ex).__name__),
+                          f'Telnet security: {name}: {ex}')
+            return fail
 
     # ------------------------------------------------------------------ service
     def register(self, local: tuple):
@@ -155,25 +161,28 @@ class TelnetSecurity:
         if sec is None:
             return ''
         if hasattr(sec, 'accept'):
-            ok = self._call('accept', SERVICE, ip, port_id=self.port_id)
+            ok = self._call('accept', SERVICE, ip, port_id=self.port_id, fail=False)
         else:       # API before 'accept'
-            ok = self._call('allow', SERVICE, ip)
+            ok = self._call('allow', SERVICE, ip, fail=False)
             if ok is not False:
                 self._call('report', SERVICE, ip, 'tcp_connect', port_id=self.port_id)
         return 'banned' if ok is False else ''
 
     def rx_allowed(self, ip: str) -> bool:
         """ Every receive of a session: False = IP banned in the meantime. """
-        return self._call('allow', SERVICE, ip) is not False
+        return self._call('allow', SERVICE, ip, fail=False) is not False
 
     def allow_tx(self, ip: str) -> bool:
-        return self._call('allow_tx', SERVICE, ip) is not False
+        return self._call('allow_tx', SERVICE, ip, fail=False) is not False
 
     def check_first(self, ip: str, data: bytes) -> str:
         """ First bytes of a session: '' = ok, else the foreign protocol (session must close).
         With the security system it reports protocol_probe itself (rule: ban at once). """
         sec = self._sec()
         if sec is not None and hasattr(sec, 'check_data'):
+            # check_data raising -> None -> "no foreign protocol", the session goes on (DEV-Security decision,
+            # SECURITY>TELNET-2 a): protocol detection reports, it is no access gate; every receive and send
+            # is checked by allow/allow_tx, which fail closed. The error is logged (throttled) in _call.
             ok = self._call('check_data', SERVICE, ip, bytes(data[:256]), expect='text', port_id=self.port_id)
             if ok is not False:
                 return ''
@@ -196,6 +205,9 @@ class TelnetSecurity:
         call = str(call or '').upper().split('-')[0]
         sec = self._sec()
         if sec is not None and hasattr(sec, 'call_state'):
+            # call_state raising -> None -> 0 "not blocked" on purpose (DEV-Security decision, SECURITY>TELNET-2 b,
+            # same as S1 in the security core): 2 for all would refuse every call on a program error, and the
+            # call block is no login gate (login has password/FailLock). Logged (throttled) in _call.
             state = self._call('call_state', self.port_id, call)
             return int(state or 0)
         try:
