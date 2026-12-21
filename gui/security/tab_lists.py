@@ -12,6 +12,7 @@ from gui.routing.common import SortableTree, Tooltip
 from gui.security import model
 from gui.security.model import tr
 from gui.security.widgets import DetailText, danger_frame, apply_tags
+from gui.security.tab_allow import PortAllowPage
 
 DURATIONS = ('', '30m', '2h', '1d', '7d', '30d', 'P')
 CALL_DURATIONS = ('', '1h', '1d', '7d', '30d')
@@ -208,7 +209,15 @@ class CallsTab(ttk.Frame):
         self._calls = {}
         self._bans = []
         self._form_for = ''            # row the form was last filled from
-        left, right = _split(self)
+        # R39: two sub tabs - the block list and the allow list per port (no scrolling main frame, B-0400)
+        self._sub = ttk.Notebook(self)
+        self._sub.pack(fill=tk.BOTH, expand=True)
+        block = ttk.Frame(self._sub, padding=6)
+        self._sub.add(block, text=tr('sec_calls_sub_block'))
+        self.allow = PortAllowPage(self._sub, win)
+        self._sub.add(self.allow, text=tr('sec_calls_sub_allow'))
+        self._pages = {'block': block, 'allow': self.allow}
+        left, right = _split(block)
         ttk.Label(left, text=tr('sec_calls_intro'), wraplength=600, justify=tk.LEFT).pack(anchor='w', pady=(0, 4))
         self._tree = _tree(left, [
             ('call', tr('sec_col_call'), 90), ('port', tr('sec_col_port'), 45, tk.CENTER),
@@ -270,6 +279,7 @@ class CallsTab(ttk.Frame):
         self._calls = {f"{c.get('port_id')}|{c.get('call')}": c for c in calls}
         self._bans = snap.get('bans', [])
         self._tree.set_rows(model.call_rows(calls))
+        self.allow.update_snapshot(snap)
         rows = model.login_wait_rows(snap)
         self._waits.set_rows(rows)
         if rows:
@@ -290,8 +300,11 @@ class CallsTab(ttk.Frame):
             return True
         return False
 
-    def prefill(self, call: str = '', **_kw):
-        self._call.set(call)
+    def prefill(self, call: str = '', section: str = '', **_kw):
+        if section in self._pages:
+            self._sub.select(self._pages[section])
+        if call:
+            self._call.set(call)
 
     def _selected(self):
         return self._calls.get(self._tree.selected())
@@ -585,10 +598,24 @@ def fix_notice(win, ntc, parent) -> bool:
     """ One-click fix of a setup hint (C3), only after the question. Also used by "Lage" (C4). """
     if not model.is_fixable(ntc):
         return False
+    if ntc.get('area') == 'own_call':
+        return known_device(win, ntc, parent)
     kind = ntc.get('kind')
     if not messagebox.askyesno(tr('sec_confirm_title'), tr(f'sec_fix_confirm_{kind}'), parent=parent):
         return False
     win.submit(win.admin.fix_hint, kind, who='GUI', done_text=tr('sec_done_ntc_fix'))
+    return True
+
+
+def known_device(win, ntc, parent) -> bool:
+    """ O2: own call notice -> 'known device' (A8) after the question: this path only (yes) or every path (no) """
+    call, path = model.own_call_of(ntc)
+    answer = messagebox.askyesnocancel(tr('sec_confirm_title'),
+                                       tr('sec_own_call_known_confirm').format(call=call, path=path), parent=parent)
+    if answer is None:
+        return False
+    win.submit(win.admin.own_call_known, call, path if answer else '', who='GUI',
+               done_text=tr('sec_done_own_call_known').format(call))
     return True
 
 
@@ -661,7 +688,9 @@ class NoticesTab(ttk.Frame):
         return ntc.get('kind') if model.is_fixable(ntc) else ''
 
     def _update_fix(self):
-        self._fix_btn.configure(state=tk.NORMAL if self._fix_kind() else tk.DISABLED)
+        ids = self._selected_ids()
+        ntc = self._notices.get(ids[0]) if len(ids) == 1 else None
+        self._fix_btn.configure(state=tk.NORMAL if self._fix_kind() else tk.DISABLED, text=model.fix_label(ntc))
 
     def _check(self):
         self._win.submit(self._win.admin.run_checks, done_text=tr('sec_done_ntc_check'))

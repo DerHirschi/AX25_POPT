@@ -203,12 +203,23 @@ class TestSelection(unittest.TestCase):
         self.assertEqual(st.choice(dict(CFG, kinds=['btx']), STAT, 'ctx', 2, NOON), 'normal')
 
     def test_link_partner(self):
-        self.assertTrue(st.is_link_partner('MD2NOD-3', ['MD2NOD-3'], []))
-        self.assertTrue(st.is_link_partner('md2nod', ['MD2NOD-0'], []))
-        self.assertFalse(st.is_link_partner('MD2NOD-4', ['MD2NOD-3'], []))
-        self.assertTrue(st.is_link_partner('MD3CNV-1', [], [{'name': 'x', 'call': 'MD3CNV-1'}]))
-        self.assertFalse(st.is_link_partner('MD4USR', ['MD2NOD'], [{'call': 'MD3CNV'}, 'x', None]))
-        self.assertFalse(st.is_link_partner('', ['MD2NOD'], []))
+        self.assertTrue(st.is_link_partner('MD3CNV-1', [{'name': 'x', 'call': 'MD3CNV-1'}]))
+        self.assertTrue(st.is_link_partner('md3cnv', [{'call': 'MD3CNV-0'}]))
+        self.assertFalse(st.is_link_partner('MD3CNV-2', [{'call': 'MD3CNV-1'}]))
+        self.assertFalse(st.is_link_partner('MD4USR', [{'call': 'MD3CNV'}, 'x', None]))
+        self.assertFalse(st.is_link_partner('', [{'call': 'MD3CNV'}]))
+
+    def test_converse_host_by_mode(self):
+        l2 = {'call': 'MD3CNV', 'mode': 'l2', 'port_id': 0}
+        self.assertTrue(st.is_link_partner('MD3CNV', [l2], port_id=0))
+        self.assertFalse(st.is_link_partner('MD3CNV', [l2], port_id=1))
+        self.assertFalse(st.is_link_partner('MD3CNV', [l2], l4=True, port_id=0))
+        l4 = {'call': 'MD3CNV', 'mode': 'l4', 'port_id': -1}
+        self.assertTrue(st.is_link_partner('MD3CNV', [l4], l4=True))
+        self.assertFalse(st.is_link_partner('MD3CNV', [l4], port_id=0))
+        self.assertTrue(st.is_link_partner('MD3CNV', [{'call': 'MD3CNV', 'mode': 'accept'}], l4=True))
+        self.assertFalse(st.is_link_partner('MD3CNV', [dict(l2, enabled=False)], port_id=0))
+        self.assertFalse(st.is_link_partner('MD3CNV', [{'call': 'MD3CNV', 'mode': 'tcp'}], port_id=0))
 
 
 class TestCliSession(unittest.TestCase):
@@ -218,7 +229,7 @@ class TestCliSession(unittest.TestCase):
         st.set_active_variant(STAT, '')
 
     def _session(self, text_cfg=None, port_id=0, call='MD4USR', peers=(), host_links=(), sysop=False,
-                 right=False):
+                 right=False, uid='P0-1'):
         texts = {'MD1NODE.ctx': 'Hallo normal', 'MD1NODE.kurz.ctx': 'Hallo kurz'}
         patches = [
             patch('cli.cli_main.cliMain.POPT_CFG.get_station_text_cfg', create=True,
@@ -235,6 +246,7 @@ class TestCliSession(unittest.TestCase):
         conn.get_stat_cfg = {'stat_parm_Call': STAT}
         conn.my_call_str = STAT
         conn.to_call_str = call
+        conn.uid = uid
         conn.own_port.port_id = port_id
         conn.is_link = False
         conn.bbs_connection = False
@@ -243,7 +255,7 @@ class TestCliSession(unittest.TestCase):
                                            bbs_newUser=False)
         handler = conn.own_port.popt_handler
         handler.get_routing_engine.return_value = SimpleNamespace(
-            db=SimpleNamespace(peers=[SimpleNamespace(call=p) for p in peers]))
+            node_call=STAT, db=SimpleNamespace(peers=[SimpleNamespace(call=p, port_id=n) for p, n in peers]))
         sent = []
         conn.send_data.side_effect = lambda d, use_prp=False: sent.append(bytes(d))
         with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', side_effect=lambda n: texts.get(n, '')):
@@ -271,13 +283,25 @@ class TestCliSession(unittest.TestCase):
         c, _ = self._session(CFG, port_id=1)
         self.assertEqual(c._c_text, '')
 
-    def test_no_ctext_for_routing_neighbour_and_converse_host(self):
-        c, _ = self._session(None, call='MD2NOD-3', peers=['MD2NOD-3'])
-        self.assertEqual(c._c_text, '')
+    def test_no_ctext_for_converse_host(self):
         c, _ = self._session(None, call='MD3CNV', host_links=[{'name': 'md3cnv', 'call': 'MD3CNV'}])
         self.assertEqual(c._c_text, '')
-        c, _ = self._session(None, call='MD4USR', peers=['MD2NOD-3'])
-        self.assertEqual(c._c_text, 'Hallo normal')
+        c, _ = self._session(None, call='MD3CNV', host_links=[
+            {'name': 'md3cnv', 'call': 'MD3CNV', 'mode': 'l4', 'port_id': -1}], uid='NR-1-0001')
+        self.assertEqual(c._c_text, '')
+        c, _ = self._session(None, call='MD3CNV', host_links=[
+            {'name': 'md3cnv', 'call': 'MD3CNV', 'mode': 'l4', 'port_id': -1}])
+        self.assertEqual(c._c_text, 'Hallo normal')                  # same call over L2: a user
+
+    def test_routing_neighbour_as_user_gets_the_ctext(self):
+        # live fix R39 (U7): the interlink itself is claimed by the routing engine and never gets a
+        # CLI; the neighbour's call on a connection with a CLI is a user: L2 on its port, L4, radio
+        peers = [('MD2NOD-3', 0)]
+        for kw in (dict(), dict(uid='NR-1-0001'), dict(port_id=2)):
+            c, _ = self._session(None, call='MD2NOD-3', peers=peers, **kw)
+            self.assertEqual(c._c_text, 'Hallo normal', kw)
+        c, _ = self._session(CFG, call='MD2NOD-3', peers=[('MD2NOD-3', 1)], port_id=1)
+        self.assertEqual(c._c_text, '')                              # port 1 is '-' in CFG
 
     def test_check_error_keeps_the_ctext(self):
         with patch('cli.station_texts.is_link_partner', side_effect=RuntimeError('x')):

@@ -42,6 +42,7 @@ class PoPTCoreTasker:
         self._parm_save_data_task_timer = guiCfg.get('param_autosave', 60)  # min
         self._get_save_data_task_timer  = lambda: time.time() + self._parm_save_data_task_timer * 60
         self._save_data_task_timer      = self._get_save_data_task_timer()
+        self._autosave_last             = None      # (ts, 'ok'|'error', reason) for plan_status()
 
         self._tasker_q = ListBuffer()     # must exist before the non-GUI tasker thread starts
         self._last_tick     = None        # monotonic time of the last popt_core_task() run (is_ticking)
@@ -157,7 +158,7 @@ class PoPTCoreTasker:
             """"""
             self._add_task_to_q(self._Sched_task)
             self._add_task_to_q(self._aprs_task)
-            self._add_task_to_q(self._popt_handler.pipe_manager.pipeTool_task)
+            self._add_task_to_q(self._popt_handler.pipe_manager.task)
             self._add_task_to_q(self._gpio_task)
             self._add_task_to_q(self._routing_task)
             self._add_task_to_q(self._popt_handler.qso_drain_task)
@@ -176,6 +177,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._CliMon_manager_task)
             self._add_task_to_q(self._converse_task)
             self._add_task_to_q(self._prp_guard_task)
+            self._add_task_to_q(self._dx_mode_task)
             self._add_task_to_q(self._station_debug_task)
             """"""
             self._task_timer_1sec = time.time() + 1
@@ -207,6 +209,7 @@ class PoPTCoreTasker:
             self._task_timer_30sec = time.time() + 30
             return True
         return False
+
     def _station_dump_task(self):
         """ PRIO 65 D2c (DEV-Logs): periodic station dump popt_dump.jsonl, off by default. Only checks the time
         here; the snapshot and the file run in the helper thread 'PoPT-Dump' (never in the Tk thread). """
@@ -228,6 +231,12 @@ class PoPTCoreTasker:
         except Exception as ex:
             log_throttled(logger, logging.WARNING, 'core_station_debug',
                           f"Core-Tasker: station debug failed ({type(ex).__name__})")
+
+    def _dx_mode_task(self):
+        """ DX mode (PRIO 53): tail after the DX alarm, maximum time """
+        dx = getattr(self._popt_handler, 'get_dx_mode', lambda: None)()
+        if dx is not None:
+            dx.tick()
 
     def _prp_guard_task(self):
         """ PRP remote admin (PRIO 17 P3): roll back an access port change not confirmed in time, also one
@@ -255,8 +264,23 @@ class PoPTCoreTasker:
         if time.time() < self._save_data_task_timer:
             return
         logger.info("Core-Tasker: Autosave all Data")
-        self._popt_handler.save_popt_data()
+        try:
+            self._popt_handler.save_popt_data()
+        except Exception as ex:
+            self._autosave_last = (time.time(), 'error', repr(ex)[:120])
+            raise                   # the tasker logs it as before
+        self._autosave_last = (time.time(), 'ok', '')
         self.set_parm_autosave()
+
+    def plan_status(self) -> list:
+        """ PRIO 69 S3 (schedule/plan_observe.py): the autosave for the planner view; cheap, never blocks """
+        minutes = self._parm_save_data_task_timer
+        on = bool(self._save_data_task_timer) and bool(minutes)
+        last = self._autosave_last
+        return [dict(eid='job:autosave', title='Autosave',
+                     next_due=self._save_data_task_timer if on else None,
+                     rule_text=f'alle {minutes} min', note='' if on else 'aus', enabled=on, port_ids=(),
+                     last=[dict(ts=last[0], result=last[1], reason=last[2])] if last else [])]
 
     def set_parm_autosave(self):
         guiCfg = POPT_CFG.load_guiPARM_main()

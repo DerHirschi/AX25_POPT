@@ -30,6 +30,7 @@ from gui.dama.window import DamaDiagWin
 from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.statistic.window import StatWindow
+from gui.route_audit.window import RouteAuditWindow
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
 from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
@@ -66,6 +67,12 @@ def _win_alive(win):
         return False
 
 
+def _dx_mode_win(root_win):
+    """ PRIO 53: the DX mode window of DEV-Plan-Automation; only opened from the menu when it is there """
+    from gui.automation.guiDxMode import DxModeWin
+    return DxModeWin(root_win)
+
+
 class ToplevelManager:
     def __init__(self, gui_root_cl):
         # ================================
@@ -78,6 +85,7 @@ class ToplevelManager:
         self.mh_window              = None
         self.wx_window              = None
         self.port_stat_win          = None
+        self.route_audit_win        = None      # PRIO 73 route audit (gui/route_audit)
         self.mon_filter_win         = None   # G4 monitor filter dialog
         self.qso_export_win         = None   # G8b QSO export dialog
         self.locator_calc_window    = None
@@ -104,6 +112,7 @@ class ToplevelManager:
         self.schema_detail_mcast    = None
         self.port_group_win         = None   # PRIO 12 port group window
         self.dama_diag_win          = None   # PRIO 46 DAMA diagnosis window
+        self.dx_mode_win            = None   # PRIO 53 DX mode window (gui/automation/guiDxMode.py, DEV-Plan-Automation)
         self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
         self.station_monitors       = {}     # PRIO 65 D4: {call: StationMonitorWin}, at most MAX_WINDOWS
         # ================================
@@ -332,6 +341,8 @@ class ToplevelManager:
             'userDB_tree': (self.userDB_tree_win, UserDBtreeview),
             'ft_send': (self.FileSend_win, FileSend),
             'PortStat': (self.port_stat_win, lambda root: StatWindow(root, manager_attr='port_stat_win')),
+            'route_audit': (self.route_audit_win,
+                            lambda root: RouteAuditWindow(root, manager_attr='route_audit_win')),
             'fwdPath': (self.fwd_Path_plot_win, FwdGraph),
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
@@ -339,6 +350,7 @@ class ToplevelManager:
             'system_schema': (self.schema_win, SystemSchemaWin),
             'port_group': (self.port_group_win, PortGroupWin),
             'dama_diag': (self.dama_diag_win, DamaDiagWin),
+            'dx_mode': (self.dx_mode_win, _dx_mode_win),
             'mon_filter': (self.mon_filter_win, MonFilterWin),
             'qso_export': (self.qso_export_win, QsoExportWin),
             'mesh_chat': (self.mesh_chat_win, MeshChatWin),
@@ -488,6 +500,7 @@ class ToplevelManager:
             self.mh_window,
             self.wx_window,
             self.port_stat_win,
+            self.route_audit_win,
             self.userdb_win,
             self.userDB_tree_win,
             self.aprs_mon_win,
@@ -509,6 +522,7 @@ class ToplevelManager:
             self.schema_detail_mcast,
             self.port_group_win,
             self.dama_diag_win,
+            self.dx_mode_win,
             self.converse_win,
             self.mesh_chat_win,
             self.tnc_term_win,

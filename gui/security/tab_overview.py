@@ -19,7 +19,7 @@ from gui.security.widgets import StackedBars, legend, update_legend, sec_palette
 
 RECENT_EVENTS = 6
 # facts row -> tab a click opens (model.overview_facts order)
-FACT_TABS = ('bans', 'calls', 'rules', 'events', 'notices', 'traffic')
+FACT_TABS = ('bans', 'calls', 'rules', 'events', 'notices', 'traffic', 'allow')    # allow: Calls > Allow list
 
 
 class OverviewTab(ttk.Frame):
@@ -56,7 +56,7 @@ class OverviewTab(ttk.Frame):
             lab.grid(row=row, column=0, sticky='w', pady=1)
             val.grid(row=row, column=1, sticky='e', padx=(12, 0), pady=1)
             for widget in (lab, val):
-                widget.bind('<Button-1>', lambda _e, t=tab: self._win.show(t))
+                widget.bind('<Button-1>', lambda _e, t=tab: self._open_fact(t))
             self._facts.append((lab, val))
         ttk.Label(facts, text=tr('sec_services')).grid(row=7, column=0, columnspan=2, sticky='w', pady=(12, 2))
         self._services = ttk.Label(facts, text='', font='TkFixedFont', justify=tk.LEFT)
@@ -104,6 +104,12 @@ class OverviewTab(ttk.Frame):
         apply_tags(self._events.tree, self)
         self._events.tree.bind('<Double-1>', self._open_event)
         self._empty = ttk.Label(right, text=tr('sec_no_events'))
+
+    def _open_fact(self, tab: str):
+        if tab == 'allow':
+            self._win.show('calls', section='allow')
+        else:
+            self._win.show(tab)
 
     def update_snapshot(self, snap: dict):
         try:
@@ -173,7 +179,8 @@ class OverviewTab(ttk.Frame):
         return self._notices.get(iid) if iid else None
 
     def _update_fix(self):
-        self._fix_btn.configure(state=tk.NORMAL if model.is_fixable(self._todo_selected()) else tk.DISABLED)
+        ntc = self._todo_selected()
+        self._fix_btn.configure(state=tk.NORMAL if model.is_fixable(ntc) else tk.DISABLED, text=model.fix_label(ntc))
 
     def _todo_cause(self):
         ntc = self._todo_selected()

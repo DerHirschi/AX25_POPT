@@ -51,6 +51,7 @@ from core.routing.traffic import TrafficMeter
 from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
 from core.routing.history import BestTracker, RoutingHistory
+from core.routing.link_fault import LinkFault
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -63,6 +64,7 @@ SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (categor
 QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
 STOP_WAIT = 3.0           # s: stop() waits at most this long for db.lock
 INVENTORY_IDLE = 600.0    # s: the inventory feed stops when nobody took a batch for this long
+DX_FACTOR_MAX = 4         # DX mode: full NODES report to N+ neighbours at most this much rarer
 PORT_WAIT = 1.0           # s: port threads wait at most this long for db.lock
 WATCHDOG_EVERY = 1.0      # s: watchdog thread interval
 STALL_WARN = 10.0         # s: worker loop not seen for this long -> warning with its stack
@@ -141,6 +143,8 @@ class RoutingEngine:
         self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
         self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
         self.best = BestTracker()         # route audit E2: change of the best neighbour per destination
+        self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
+        self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
         self._l4_refused = {}            # blocked L4 caller -> last log (monotonic), accept_l4()
         self._inventory_wanted = None    # monotonic time of the last take_inventory()
@@ -521,10 +525,13 @@ class RoutingEngine:
                 logger.error(f'Routing: user_rows local links failed: {ex}', exc_info=True)
         return rows
 
-    def accept_l4(self, local_call: str, user_call: str) -> bool:
+    def accept_l4(self, local_call: str, user_call: str, port_id=None, station: str = '') -> bool:
         """Worker: CONREQ of a NET/ROM circuit (refused with a choked CONACK on False). A blocked
         station (global block list, user DB, base call too) gets no circuit: neither a session on
-        an own station nor a downlink (review L9)."""
+        an own station nor a downlink (review L9). Then the allow list of the L3 neighbour's port
+        (port_id, security system, off by default): user_call is only what the frame says, the list
+        keeps casual users out, it is no protection against forged calls. port_id None: no allow
+        list check (old callers). station: the CONREQ's destination (own station or downlink)."""
         if not self.enabled or getattr(self, '_shutting_down', False):     # test doubles: no flag
             return False
         try:
@@ -540,6 +547,21 @@ class RoutingEngine:
                     self._l4_refused.clear()
                 self._l4_refused[user_call] = now
                 logger.info(f'Routing: L4 connect {user_call} > {local_call} refused, station blocked')
+            return False
+        if port_id is None:
+            return True
+        try:
+            from core.security import get_security
+            verdict = get_security().call_allowed(int(port_id), user_call, kind='l4', station=station or local_call)
+        except Exception as ex:
+            # the API never raises; if it does, refuse (an error never means 'accepted', B-0318)
+            log_throttled(logger, logging.ERROR, ('l4_allow', type(ex).__name__),
+                          f'Routing: L4 allow list check for {user_call} failed: {ex!r}')
+            verdict = 'reject'
+        if verdict:
+            # 'reject' and 'ignore' alike: choked CONACK (silence would only make the far end repeat).
+            # call_allowed writes the logbook line and the event itself, only counted here
+            self.stat('l4_not_allowed')
             return False
         return True
 
@@ -637,6 +659,32 @@ class RoutingEngine:
         self._claim_map = {(p.call, p.port_id): p for p in self.db.peers
                            if self.links.needs_l2_link(p) or (p.enabled and is_netrom_class(p.soll_typ))
                            or (p.enabled and getattr(p, 'auto', False))}
+
+    def ctext_hold(self, conn) -> float:
+        """Port thread (AX25Conn, after the UA of an incoming connection): seconds to hold back
+        identification, C-Text and prompt (U-6). On a port with auto routing a node that connects the
+        node call gets no text, like TNN: the first I-frame decides (PID 0xCF/0xCE -> claim_auto_link,
+        anything else -> a person, send now); without such a frame the text goes out after this time.
+        0 = send at once: routing off, outgoing or claimed connection, not the node call, port without
+        auto routing (or virtual), own call, configured link, or ctext_hold 0. Only reads, never raises."""
+        try:
+            if not self.enabled or not getattr(conn, 'is_incoming_conn', False):
+                return 0.0
+            if getattr(conn, 'l3_link', None) is not None:
+                return 0.0
+            if norm_call(conn.my_call_str) != self.node_call:
+                return 0.0
+            port_id = int(conn.port_id)
+            if port_id in getattr(self, 'virtual_ports', ()) or not self.auto.mode(port_id):
+                return 0.0
+            call = norm_call(conn.to_call_str)
+            if not call or self.is_own_call(call) or (call, port_id) in self._claim_map:
+                return 0.0
+            return float(max(0, int(self.auto.cfg.get('ctext_hold', 0) or 0)))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('ctext_hold', type(ex).__name__),
+                          f'Routing: C-Text hold check failed: {ex!r}')
+            return 0.0
 
     def claim_auto_link(self, conn, pid: int, data: bytes = b''):
         """Port thread (AX25Conn RX): first I-frame with PID 0xCF/0xCE on an incoming connection
@@ -851,6 +899,8 @@ class RoutingEngine:
         self.lplus.tick()
         self.flex.service()
         self.l3.l3rtt_service()
+        self._guarded('link_fault', self.link_fault.update, self.db.peers, self.get_port, self.db.log_change,
+                      bool(self.params.get('link_fault', 0)))
         self.l4.second_tick()
         self.nrr.second_tick()
         self.check.tick()
@@ -1688,6 +1738,24 @@ class RoutingEngine:
                     self._guard_errors.add(key)
                 WLOG.error(f'{name} step failed: {ex!r}', exc_info=True)
             return None
+
+    def set_dx_factor_query(self, fnc):
+        """DX mode (DEV-Core, PRIO 53 E5): fnc(port_id) -> factor for the full NODES report on that port
+        (1 = normal). Called by the worker under db.lock: it must only read a field, never block or log.
+        None = off."""
+        self._dx_factor_query = fnc
+
+    def dx_factor(self, peer) -> int:
+        """Worker: factor for the full NODES report (infocast) to this neighbour. Only N+ neighbours
+        (L2-connected, routes there time out after 60 min): 1..DX_FACTOR_MAX. N- (UI broadcasts, the
+        neighbour drops us after 60 min), INP (nothing to stretch) and the rest: always 1."""
+        fnc = self._dx_factor_query
+        if fnc is None or peer.typ != TNN:
+            return 1
+        try:
+            return max(1, min(DX_FACTOR_MAX, int(fnc(peer.port_id) or 1)))
+        except Exception:       # a broken query must not stop the broadcasts: normal interval
+            return 1
 
     def _best_peer(self, dest: str) -> str:
         """Worker (db.lock held): call of the best neighbour to dest, '' = not reachable."""

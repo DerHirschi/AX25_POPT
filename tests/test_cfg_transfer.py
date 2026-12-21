@@ -470,6 +470,18 @@ class SecurityImportTest(unittest.TestCase):
         self.assertEqual((kept, new['protect'], new['own_call_guard']['known']),
                          ([], [{'net': '192.0.2.0/24', 'note': ''}], ['MD1ABC']))
 
+    def test_web_bl_dist_stays_local(self):
+        # CONFIG>BBS-3: the web bulletin distributors are a permission; a file never widens or sets them
+        for local, file_value in (([], ['WW', 'EU']), (['DEU'], ['DEU', 'WW']), (None, ['WW'])):
+            old = {'user': 'MD1BBS', 'local_dist': ['HOME']}
+            if local is not None:
+                old['web_bl_dist'] = local
+            new = {'user': 'MD1BBS', 'local_dist': ['LOKAL'], 'web_bl_dist': file_value}
+            kept = []
+            T._keep_local_paths('bbs_main', old, new, T.IMPORT_LOCAL_PATHS['bbs_main'], kept)
+            self.assertEqual((new.get('web_bl_dist'), new['local_dist'], kept),
+                             (local, ['LOKAL'], ['bbs_main.web_bl_dist']), local)
+
     def weaker(self, old, new):
         weaker = []
         rules_path, order, normalizer = T.IMPORT_WEAKER_MODES['security']
@@ -517,6 +529,18 @@ class SecurityImportTest(unittest.TestCase):
         new = {'own_call_guard': {'measure': True}}
         T._never_switched_on({'own_call_guard': {'measure': True}}, new, ('own_call_guard', 'measure'))
         self.assertTrue(new['own_call_guard']['measure'])
+
+    def test_prp_switches_never_on(self):
+        # CONFIG>PRP-18: a foreign file does not switch on PRP over UI or RUN_COMMAND; switching off is taken
+        new = {'ui_enabled': True, 'admin_run_cmd': True, 'ui_mode': 'aggressive'}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['prp_cfg']:
+            T._never_switched_on({'ui_enabled': False}, new, path)
+        self.assertEqual(new, {'ui_enabled': False, 'admin_run_cmd': False, 'ui_mode': 'aggressive'})
+        new = {'ui_enabled': False, 'admin_run_cmd': True}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['prp_cfg']:
+            T._never_switched_on({'ui_enabled': True, 'admin_run_cmd': True}, new, path)
+        self.assertEqual(new, {'ui_enabled': False, 'admin_run_cmd': True})
+
 
 class LocalFieldsTest(unittest.TestCase):
     """ pipe finding M10: files, devices, programs and network endpoints never come from the file """
@@ -690,6 +714,19 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         for name in T.SECTIONS:
             self.assertEqual(T._read_section(reloaded, name), self.src_sections[name], name)
         self.assertEqual(read_text('MD1ABC', '.ctx'), 'Hallo $destName\n')
+
+    def test_run_cmd_whitelist_stays_local(self):
+        # CONFIG>PRP-19 / SECURITY>PRP-27: the list of programs is never taken from the file, in no mode
+        for foreign in (['*'], [], ['sh', 'ls']):
+            src_prp = dict(self.src.prp_cfg, admin_run_cmd=True, admin_run_cmd_whitelist=foreign)
+            self.src.set_prp_cfg(src_prp)
+            doc = T.loads_export(T.dumps_export(T.build_export(self.src, with_secrets=True)))
+            for mode in T.MODES:
+                self.dst.set_prp_cfg(dict(self.dst.prp_cfg, admin_run_cmd=True, admin_run_cmd_whitelist=['ls']))
+                result = T.apply_import(self.dst, doc, modes={'rights': mode}, sections=['rights'], backup=False)
+                self.assertEqual(self.dst.prp_cfg['admin_run_cmd_whitelist'], ['ls'], (foreign, mode))
+                if foreign != ['ls']:
+                    self.assertIn('prp_cfg.admin_run_cmd_whitelist', result['kept_local'], (foreign, mode))
 
     def test_preview_of_own_export_is_empty(self):
         os.chdir(self._tmp.name)

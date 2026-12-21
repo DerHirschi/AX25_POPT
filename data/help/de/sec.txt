@@ -8,11 +8,14 @@
 @syntax SEC ACK <id>|ALL
 @syntax SEC UNBAN <ip|netz>
 @syntax SEC CALL <call> I|R [port|*] [min]
+@syntax SEC OWNCALL KNOWN|DEL <call> [weg]
+@syntax SEC ALLOW [port] [ON|OFF|DM|IGNORE|ADD <call>|DEL <call>]
 @see SYS
 Anzeige und Steuerung des Sicherheitssystems. Jeder SEC-Befehl braucht
 den Sysop-Login (SYS) oder das Benutzerrecht security_sysop, weil die
 Ausgabe IP-Adressen anderer Benutzer zeigt.
 SEC              Übersicht: Zustand, Dienste, letzte Sperren, Alarme
+                 (im Sicherheitsfenster: Reiter Lage mit Zu tun)
 SEC BANS [ip]    aktive IP-Sperren oder Details einer Sperre
 SEC CALLS        Rufzeichen-Sperrliste
 SEC EV [n]       letzte n Ereignisse (Standard 20)
@@ -20,7 +23,13 @@ SEC TRAFFIC      Verkehr je Dienst, häufigste IPs
 SEC RULES        Regeln, mit eigenen Werten je Dienst
 SEC WAITS        Rufzeichen, die nach Fehllogins warten müssen
 SEC NOTICES      offene Meldungen (Alarme, Hinweise)
-SEC OWNCALL      eigene Calls von fremden Wegen (nur Messung)
+SEC OWNCALL      eigene Calls von fremden Wegen und bekannte Geräte
+                 (einschalten im Fenster: Regeln > System; Messen und
+                 Hinweise). Spalte !: ! Hinweis gegeben (Verdacht),
+                 ? fremde SSID (prüfen), - unter der Schwelle
+SEC OWNCALL KNOWN <call> [weg]  bekanntes Gerät: kein Hinweis mehr (ohne
+                 Weg für jeden Weg); offene Hinweise dazu sind erledigt
+SEC OWNCALL DEL <call> [weg]    bekanntes Gerät wieder entfernen
 SEC BAN <ip|netz> [min|P] [grund]
                  Adresse oder Netz sperren (P = dauerhaft, ohne Minuten:
                  nächste Stufe der Sperrleiter)
@@ -29,6 +38,17 @@ SEC UNBAN <ip|netz>  Sperre aufheben
 SEC CALL <call> I|R [port|*] [min]
                  Rufzeichen sperren (I = ignorieren, R = abweisen)
 SEC CALL <call> - [port|*]  Rufzeichen-Sperre aufheben
+SEC ALLOW [port] Allowlist je Port für eingehende Connects anzeigen
+SEC ALLOW <port> ON|OFF   Port nimmt nur noch Calls der Liste an / offen
+SEC ALLOW <port> DM|IGNORE  andere abweisen (DM, Standard) / ignorieren
+SEC ALLOW <port> DIGI ON|OFF    Digi über den Port folgt der Liste
+SEC ALLOW <port> NETROM ON|OFF  NET/ROM-L4-Connects auch prüfen
+SEC ALLOW <port> ADD|DEL <call> Eintrag: MD1ABC-3 nur diese SSID,
+                 MD1ABC alle SSIDs, MD7* Platzhalter (* ?)
+                 Die Sperrliste hat Vorrang. Ausgehende Connects, laufende
+                 Verbindungen und Baken sind nie betroffen. Rufzeichen
+                 sind fälschbar: die Liste hält Gelegenheitsnutzer fern,
+                 sie ersetzt kein Passwort.
 SEC UNLOCK <call> [dienst]  Wartezeit nach Fehllogins aufheben
 SEC ACK <id>|ALL     Meldungen als gesehen markieren
 Kurzformen: SEC B, C, E, T, R, W, N (BAN, UNBAN, CALL, UNLOCK, ACK voll).

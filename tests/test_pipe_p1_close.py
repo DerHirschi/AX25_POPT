@@ -161,6 +161,7 @@ class TestReinitOnce(unittest.TestCase):
         pm.ax25_ports = {1: mock.Mock()}
         PortManager._start_reinit_port(pm, 1)
         pm._popt_handler.pipe_manager.pipeTool_init_by_port.assert_not_called()
+        pm._popt_handler.pipe_manager.init_port.assert_not_called()
         pm.ax25_ports[1].set_block_incoming_conn.assert_called_once_with(0)
 
 

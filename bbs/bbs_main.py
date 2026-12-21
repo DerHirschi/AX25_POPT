@@ -40,14 +40,17 @@ from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRA
 from bbs.bbs_mail_import import get_mail_import
 from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
-from bbs.bbs_status import BBSStatus, ACTIVE_STATES, ST_ERROR, ST_BLOCKED, ST_OFF
+from bbs import bbs_submit as submit
+from bbs import bbs_net_data as net_data
+from bbs.bbs_net_data import NetDayStore
+from bbs.bbs_status import BBSStatus, ACTIVE_STATES, PENDING_FLAGS, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
 from bbs import bbs_cfg_check
 from cfg.cfg_fnc import init_bbs_dir
 from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
 from fnc.str_fnc import format_number, find_eol, get_strTab
@@ -68,6 +71,7 @@ class BBS:
         # Config's
         self._pms_cfg: dict      = POPT_CFG.get_BBS_cfg()
         self._fwd_cfg            = self._pms_cfg.get('fwd_bbs_cfg',  {})
+        self._fix_dead_conn_timeouts()
         prime_hosts(self._fwd_cfg)      # AXIP host names, off the CLI thread (R19d SOLL 1)
         # call locks of the BBS login in the security window (SKIZZE_CALL_SPERRE_GUI, variant A)
         from core.security import get_security
@@ -119,6 +123,18 @@ class BBS:
         self._sys_pn_q              = []   # (call, topic, text) from any thread (queue_system_pn)
         self._sys_pn_lock           = threading.Lock()
         self._sys_bl_q              = []   # (topic, subject, text, bid) from any thread (queue_system_bulletin)
+        # webmail N1: mids stored by submit_user_msg from another thread, given to the forward by main_cron
+        self._user_msg_q            = []
+        # B3 'L' like FBB: highest MID each call has listed with L. In memory only (a persistent table is
+        # asked of DEV-DB): after a restart the first L lists everything once, which is harmless.
+        self._last_l                = {}
+        self._last_l_lock           = threading.Lock()
+        self._user_msg_lock         = threading.Lock()
+        # PRIO 58c: network data from the R: lines (today in memory, older days in the DB)
+        self._net                   = NetDayStore(str(self._pms_cfg.get('user', '') or ''))
+        self._net_lock              = threading.Lock()
+        self._net_flush_next        = time.time() + self.NET_FLUSH_EVERY
+        self._net_prune_day         = ''
         # J3: ports (or None = whole PoPT) where the forward is being stopped -> expiry (time.time())
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
@@ -175,6 +191,7 @@ class BBS:
             BBS_LOG.info(self._logTag + "ReInit: Read new Config")
             self._pms_cfg       = POPT_CFG.get_BBS_cfg()
             self._fwd_cfg       = self._pms_cfg.get('fwd_bbs_cfg', {})
+            self._fix_dead_conn_timeouts()
             prime_hosts(self._fwd_cfg)
             self._fwd_port_cfg  = self._pms_cfg.get('fwd_port_cfg', {})
 
@@ -277,19 +294,47 @@ class BBS:
             return False
         return True
 
-    def stop_fwd(self, port_id=None, call='', deadline_s=FWD_STOP_DEADLINE):
+    def stop_fwd(self, port_id=None, call='', deadline_s=FWD_STOP_DEADLINE, until_resume=False):
         """ Non blocking. No new forward on the port (None = all, PoPT exit), running sessions
-        end on their next turn with FQ. Port stops expire, so the port forwards again after reinit. """
+        end on their next turn with FQ. Port stops expire, so the port forwards again after reinit.
+        until_resume (PRIO 53 DX mode, E4): the port stop holds until resume_fwd(port_id). """
         if not call:
             if port_id is None:
                 self._fwd_stop[None] = float('inf')
-            else:
+            elif until_resume:
+                self._fwd_stop[port_id] = float('inf')
+            elif self._fwd_stop.get(port_id) != float('inf'):     # an expiring stop never shortens a held one
                 self._fwd_stop[port_id] = time.time() + float(deadline_s) + FWD_STOP_GRACE
         conns = self._get_fwd_conns(port_id, call)
         for bbs_conn in conns:
             bbs_conn.request_stop()
         BBS_LOG.info(self._logTag + f'Stop FWD: port {port_id} call {call or "*"}: {len(conns)} session(s)')
         return len(conns)
+
+    def resume_fwd(self, port_id) -> bool:
+        """ PRIO 53 DX mode (E4): ends a port stop of stop_fwd(port_id, until_resume=True); the next schedule run
+            forwards as usual. Never lifts the stop of the PoPT exit (port None). -> True if a stop was lifted """
+        if port_id is None or port_id not in self._fwd_stop:
+            return False
+        del self._fwd_stop[port_id]
+        BBS_LOG.info(self._logTag + f'Resume FWD: port {port_id}')
+        return True
+
+    def set_port_quiet_query(self, fnc=None):
+        """ PRIO 53 DX mode (E3): fnc(port_id) -> bool, True = the port is quiet: no MAIL beacon there.
+            None removes the query. Set by the DX core (core/dx_mode.py, DEV-Core). """
+        self._port_quiet_query = fnc if callable(fnc) else None
+
+    def is_port_quiet(self, port_id) -> bool:
+        fnc = getattr(self, '_port_quiet_query', None)
+        if fnc is None:
+            return False
+        try:
+            return bool(fnc(port_id))
+        except Exception as ex:
+            # the query must not stop the beacon task; a broken query counts as 'not quiet'
+            log_throttled(logger, logging.ERROR, 'bbs_port_quiet', self._logTag + f'port quiet query: {ex!r}')
+            return False
 
     def fwd_active(self, port_id=None) -> bool:
         return bool(self._get_fwd_conns(port_id))
@@ -326,6 +371,28 @@ class BBS:
         """ Main Loop(Port-Handler) Speed """
         return self._tasker_queue()
 
+    def _fix_dead_conn_timeouts(self) -> list:
+        """ On load: t_o_dead_conn 0 / below 1 becomes 5 min, written back once (also for the connect task of
+            the scheduler, which reads the saved config) with one log line per partner. -> fixed partners """
+        fixed = []
+        for call, pcfg in (self._fwd_cfg or {}).items():
+            if not isinstance(pcfg, dict) or 't_o_dead_conn' not in pcfg:
+                continue
+            value = pcfg.get('t_o_dead_conn')
+            minutes = bbs_cfg_check.dead_conn_minutes(value)
+            if minutes != value:
+                pcfg['t_o_dead_conn'] = minutes
+                fixed.append(call)
+                logger.warning(self._logTag + f'Forward partner {call}: dead connection timeout {value!r} is not '
+                                              f'allowed (a silent partner would block the port), set to {minutes} min')
+        if fixed:
+            try:
+                POPT_CFG.set_BBS_cfg(self._pms_cfg)
+                POPT_CFG.request_save()
+            except Exception as ex:
+                logger.error(self._logTag + f'dead connection timeout: saving the fix failed: {ex!r}')
+        return fixed
+
     def _step(self, name: str, fnc, *args):
         """ Long run (CLEANUP>BBS-7 H2): one failing step must not stop the steps after it - before, a
             mail import failing for good stopped the forward silently. Logged per step, throttled. """
@@ -341,13 +408,97 @@ class BBS:
         for name, fnc in (('prune_dead_fwd', self._prune_dead_fwd_conns), ('web_pn', self._web_pn_task),
                           ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                           ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
-                          ('passive_fwd', self._passive_fwd_task)):
+                          ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task),
+                          ('user_msg', self._user_msg_task)):
             self._step(name, fnc)
         if self._pms_cfg_hasChanged:
             if self._step('reinit', self._reinit):
                 return
         self._60sec_task()
         # self._30sec_task()
+
+    # PRIO 58c: network data and partner suggestion (bbs/bbs_net_data.py); read only, no network traffic
+    NET_FLUSH_EVERY = 600           # s
+    NET_KEEP_DAYS   = 400
+
+    def note_rx_path(self, lines, via_call: str = '', typ: str = '', passive: bool = False, rx_ts=None) -> bool:
+        """ A stored mail's R: lines (newest first). From any thread; never raises. """
+        try:
+            net = getattr(self, '_net', None)
+            if net is None:
+                return False
+            net.own_call = str(self._pms_cfg.get('user', '') or '').upper().split('-')[0]
+            with self._net_lock:
+                return net.add_mail(list(lines or ()), rx_ts, typ=str(typ or ''), via_call=str(via_call or ''),
+                                    src='passive' if passive else 'r', db=self._net_db(), passive=passive)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'bbs_net_note', self._logTag + f'net data: {ex!r}')
+            return False
+
+    def _net_db(self):
+        """ the DB layer if it has the 58c tables (DEV-DB db_bbs_net), else None: data stays in memory """
+        db = getattr(self, '_db', None)
+        return db if db is not None and hasattr(db, 'bbs_net_edges_upsert') else None
+
+    def _net_task(self, now: float = None):
+        now = time.time() if now is None else now
+        if now < getattr(self, '_net_flush_next', 0):
+            return
+        self._net_flush_next = now + self.NET_FLUSH_EVERY
+        db = self._net_db()
+        if db is None:
+            return
+        with self._net_lock:
+            self._net.flush(db, now)
+        today = net_data.utc_day(now)
+        if self._net_prune_day != today:
+            self._net_prune_day = today
+            db.bbs_net_prune(net_data.utc_day(now - self.NET_KEEP_DAYS * 86400))
+
+    def _net_reachable(self, call: str) -> str:
+        """ '' or how the box is reachable for us, from what is known anyway (no traffic) """
+        call = str(call or '').upper().split('-')[0]
+        get_engine = getattr(self._port_handler, 'get_routing_engine', None)
+        engine = get_engine() if callable(get_engine) else None
+        if engine is not None and getattr(engine, 'enabled', False):
+            engine.want_snapshot('nodes')       # NETROM>BBS-12: ask every time, else the worker stops building it
+            snap = engine.latest_snapshot() or {}
+            for node in snap.get('nodes') or ():
+                if str(node.get('call', '')).upper().split('-')[0] == call and (node.get('best_quality') or 0) > 0:
+                    return 'netrom'
+        get_mh = getattr(self._port_handler, 'get_MH', None)
+        mh = get_mh() if callable(get_mh) else None
+        if mh is not None:
+            for c in (call, *(f'{call}-{i}' for i in range(1, 16))):
+                if mh.mh_get_data_fm_call(c):
+                    return 'mh'
+        if self._mb_rx_sender_known(call):
+            return 'beacon'
+        return ''
+
+    def get_partner_suggestions(self, now: float = None) -> list:
+        """ PRIO 58c: suggestions on request (button in the forward settings). Only a list: nothing is saved and
+            no connection is made. Runs DB queries: call it off the Tk thread. """
+        now = time.time() if now is None else now
+        db = self._net_db()
+        if db is None:
+            return []
+        with self._net_lock:
+            self._net.flush(db, now)
+        rows = db.bbs_net_origins_since(net_data.utc_day(now - net_data.WINDOW_DAYS * 86400)) or []
+        nodes = {n.get('callsign'): n.get('address') or '' for n in (db.bbs_net_nodes() or [])}
+        hints = {(h.get('kind'), h.get('subject')): h for h in (db.bbs_net_hints() or [])}
+        stats = {c: q.get('bbs_fwd_statistic', {}) for c, q in self._fwd_BBS_q.items()}
+        return net_data.suggest(rows, list(self._fwd_cfg or {}), str(self._pms_cfg.get('user', '') or ''),
+                                reachable=self._net_reachable, nodes=nodes, statistics=stats, hints=hints, now=now)
+
+    def set_suggestion_state(self, kind: str, subject: str, state: str, text: str = '') -> bool:
+        """ 'declined' -> quiet for 3 months; 'accepted' -> never again (the editor is only pre-filled) """
+        db = self._net_db()
+        if db is None or state not in ('new', 'declined', 'accepted'):
+            return False
+        until = net_data.decline_until() if state == 'declined' else None
+        return bool(db.bbs_net_hint_set(kind, subject, state, until, text))
 
     def _passive_fwd_task(self):
         passive = getattr(self, '_passive_fwd', None)
@@ -526,10 +677,52 @@ class BBS:
             interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
             if not timer.due(port_id, interval, now):
                 continue
+            if self.is_port_quiet(port_id):
+                # DX mode (E3, SKIZZE_DXMODUS): skipped in its rhythm; the timer runs on, nothing is caught up
+                self._mb_note(port_id, now, 'skipped', 'DX mode')
+                continue
             try:
-                self.send_mail_beacon(port_id, pcfg)
+                sent = self.send_mail_beacon(port_id, pcfg)
             except Exception as ex:
                 logger.error(self._logTag + f'MAIL beacon port {port_id}: {ex!r}', exc_info=True)
+                self._mb_note(port_id, now, 'error', 'see log')
+                continue
+            if sent:
+                self._mb_note(port_id, now, 'ok', '')
+            else:
+                self._mb_note(port_id, now, 'skipped',
+                              'no new mail' if not pcfg.get('send_if_empty', False) else 'nothing sent')
+
+    def _mb_note(self, port_id, ts, result, reason):
+        """ last result of the MAIL beacon of a port, for plan_status (main_cron only writes) """
+        last = getattr(self, '_mb_last', None)
+        if last is None:
+            last = self._mb_last = {}
+        last[port_id] = dict(ts=float(ts), result=result, reason=reason)
+
+    def plan_status(self) -> list:
+        """ PRIO 69 S3 (SCHEDULER>BBS-5, schedule/plan_observe.py): the MAIL beacon of each switched on port for
+            the planner view, display only; the timing stays here. Cheap, no DB, never blocks or raises
+            (core thread, every 5 s). Beacon off (default) -> []. """
+        try:
+            active = self._mail_beacon_cfg()
+        except Exception:       # display only, called every 5 s: a broken cfg shows nothing, the task logs it
+            return []
+        timer = getattr(self, '_mb_timer', None)
+        last = dict(getattr(self, '_mb_last', None) or {})
+        out = []
+        for port_id, pcfg in sorted(active.items()):
+            try:
+                interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
+            except Exception:   # display only: the task itself logs a broken beacon text
+                interval = mail_beacon.DEFAULT_INTERVAL_MIN
+            interval = max(mail_beacon.MIN_INTERVAL_MIN, int(interval or mail_beacon.DEFAULT_INTERVAL_MIN))
+            note = last.get(port_id)
+            out.append(dict(eid=f'mailbeacon:{port_id}', title=f'MAIL-Bake Port {port_id}',
+                            next_due=timer.next_due(port_id) if timer is not None else None,
+                            rule_text=f'alle {interval} min', note='', enabled=True, port_ids=(port_id,),
+                            last=[dict(note)] if note else []))
+        return out
 
     def _mail_beacon_calls(self) -> list:
         rows = self._db.bbs_get_pn_msg_Tab_for_GUI() or []
@@ -795,6 +988,94 @@ class BBS:
             except Exception as ex:
                 logger.error(self._logTag + f'Web PN to {call}: {ex!r}')
 
+    ###################################
+    # One way to send a user mail: box prompt and BBS web (webmail N1, bbs/bbs_submit.py)
+    USER_MSG_Q_MAX = 200
+
+    def check_address(self, typ: str, to: str, at: str = '') -> dict:
+        """ Read only: dict(ok, receiver, recipient_bbs, route 'local'|'fwd', text_key, args). to may be
+            'CALL @ BBS' (then at stays empty). """
+        call, bbs_addr = submit.split_address(f'{to}@{at}' if at else to)
+        cfg = self._pms_cfg or {}
+        try:
+            user_db = self.get_userDB()
+        except Exception:
+            user_db = None      # no user DB: check_address answers 'bbs_err_no_user_db' for a PN
+        return submit.check_address(str(typ or '').upper(), call, bbs_addr, str(cfg.get('user', '') or ''),
+                                    user_db, cfg.get('local_dist', []) or [], cfg.get('local_theme', []) or [])
+
+    def submit_user_msg(self, sender: str, typ: str, to: str, at: str, subject, body,
+                        max_bytes=submit.WEB_MAX_BYTES, sync: bool = False) -> dict:
+        """ Web (any thread): address check, text check, store; the forward follows within 2 s (main_cron).
+            sender = the logged-in call; callers must never take it from user input (SECURITY>BBS-10, the BBS
+            trusts the caller and checks only the form: full call incl. SSID).
+            -> dict(ok, mid, bid, fwd_bbs, queued, text_key, args); nothing is stored when ok is False before
+            the store. """
+        if not submit.is_call(str(sender or '').upper()):
+            return self._submit_res(False, text_key='bbs_err_invalid_call', args=(sender,))
+        addr = self.check_address(typ, to, at)
+        if not addr['ok']:
+            return self._submit_res(False, text_key=addr['text_key'], args=addr['args'])
+        if str(typ).upper() == 'B':
+            # web bulletins only into distributors of the sysop list web_bl_dist (empty by default = none;
+            # DEV-Security M2, decision DEV-Koordination 21.12.), any case
+            dist = str(addr['recipient_bbs'] or '').upper()
+            allowed = [str(x).upper() for x in ((self._pms_cfg or {}).get('web_bl_dist') or [])]
+            if not dist or dist not in allowed:
+                return self._submit_res(False, text_key='bbs_err_web_bl_dist', args=(dist,))
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(message_type=str(typ).upper(), sender=str(sender).upper(),
+                            sender_bbs=str(self._own_bbs_address), receiver=addr['receiver'],
+                            recipient_bbs=addr['recipient_bbs'], subject=subject, msg=body))
+        res = self.submit_prepared(out_msg, max_bytes=max_bytes, sync=sync, normalize=True)
+        if res.get('ok'):
+            # LOGS>BBS-4 W1: where a mail came from (never subject or text)
+            to_txt = safe_text(str(to).upper(), 40)
+            BBS_LOG.info(getattr(self, '_logTag', '') +
+                         f"Web mail {res.get('mid')} from {str(sender).upper()} ({typ} to {to_txt})")
+        return res
+
+    def submit_prepared(self, out_msg: dict, max_bytes=None, sync: bool = True, normalize: bool = False) -> dict:
+        """ The common part: text check, new_msg, forward. The prompt calls it with the address checked at
+            SP/SB/SR (sync: answer with BID and forward partners at once, as before). """
+        subject, body, key, args = submit.check_text(out_msg.get('subject', ''), out_msg.get('msg', b''),
+                                                     max_bytes, normalize)
+        if key:
+            return self._submit_res(False, text_key=key, args=args)
+        msg = dict(out_msg)
+        msg.update(subject=subject, msg=body)
+        mid = self.new_msg(msg)
+        if not mid:
+            BBS_LOG.error(self._logTag + 'submit: no mid')
+            return self._submit_res(False, text_key='bbs_err_store')
+        if not sync:
+            with self._user_msg_lock:
+                if len(self._user_msg_q) >= self.USER_MSG_Q_MAX:
+                    BBS_LOG.error(self._logTag + f'submit: queue full, mail {mid} stays for the 60 s forward check')
+                else:
+                    self._user_msg_q.append(mid)
+            return self._submit_res(True, mid=mid, queued=True, size=len(body))
+        ret = self.add_cli_msg_to_fwd_by_id(mid)
+        if ret is None:
+            BBS_LOG.error(self._logTag + f'submit: mail {mid} not given to the forward')
+            return self._submit_res(False, mid=mid, text_key='bbs_err_fwd')
+        bid, fwd_bbs = ret
+        return self._submit_res(True, mid=mid, bid=bid, fwd_bbs=list(fwd_bbs), size=len(body))
+
+    @staticmethod
+    def _submit_res(ok, mid=None, bid='', fwd_bbs=(), queued=False, text_key='', args=(), size=0) -> dict:
+        return dict(ok=ok, mid=mid, bid=bid, fwd_bbs=list(fwd_bbs), queued=queued, text_key=text_key,
+                    args=tuple(args), size=size)
+
+    def _user_msg_task(self):
+        if not getattr(self, '_user_msg_q', None):
+            return
+        with self._user_msg_lock:
+            todo, self._user_msg_q[:] = list(self._user_msg_q), []
+        for mid in todo:
+            if self.add_cli_msg_to_fwd_by_id(mid) is None:
+                BBS_LOG.error(self._logTag + f'Web mail {mid}: not given to the forward')
+
     def _user_lang(self, call: str) -> str:
         try:
             ent = self.get_userDB().get_entry(call, add_new=False)
@@ -952,6 +1233,8 @@ class BBS:
     #############################################
     # Add preconfigured Mail to the system
     def send_scheduled_mail(self, conf: dict):
+        """ AutoMail of the scheduler. -> mid (int) when stored, '' when subject or text is empty (nothing to
+            send), False when storing failed (SCHEDULER>BBS-3: None stays 'old version without a result'). """
         log_tag = self._logTag + 'Send Scheduled MSG> '
 
         msg_conf = conf.get('msg_conf', GET_MSG_STRUC())
@@ -962,7 +1245,7 @@ class BBS:
         raw_msg = str(msg_conf.get('raw_msg', ''))
         subject = msg_conf.get('subject', '')
         if any((not raw_msg, not subject)):
-            return
+            return ''
 
         raw_msg = "\n*** This message was generated automatically ***\n\n" + raw_msg
 
@@ -973,11 +1256,15 @@ class BBS:
         msg_conf['x_info'] = "This message was generated automatically"
 
         mid = self.new_msg(msg_conf)
+        if not mid:
+            BBS_LOG.error(log_tag + f"not stored: {msg_conf.get('subject')}")
+            return False
         self.add_local_msg_to_fwd_by_id(mid=mid)
         BBS_LOG.info(log_tag + "Exec Task")
         BBS_LOG.info(log_tag + f"  To   : {msg_conf.get('receiver', '')} @ {msg_conf.get('recipient_bbs', '')}")
         BBS_LOG.info(log_tag + f"  MID  : {mid}")
         BBS_LOG.info(log_tag + f"  Topic: {msg_conf.get('subject')}")
+        return mid
 
     def _init_scheduled_tasks(self):
         if hasattr(self._port_handler, 'init_AutoMail_tasks'):
@@ -1756,7 +2043,7 @@ class BBS:
             self._db.bbs_ack_outMsg_by_BID(bid, bid_flag)
         self._prune_done_fwd_q(to_ack_flags)
 
-    FWD_Q_PENDING = ('F', 'S=', '$', 'SW')     # still to send (SW: the partner said later)
+    FWD_Q_PENDING = PENDING_FLAGS             # still to send (SW: the partner said later); one list with the status
 
     def _prune_done_fwd_q(self, done_flags):
         """ Long run (R38): a sent or refused mail left its entry - with the whole mail - in the queue until
@@ -2797,6 +3084,19 @@ class BBS:
     def get_fwdPort_vars(self):
         return self._fwd_ports
 
+    def get_l_since_last(self, call: str, mark_call: str = '') -> list:
+        """ B3 'L' like FBB/OpenBCM: own PN and bulletins (rows like get_ll) newer than the last L of
+            mark_call (default call), newest first. The mark moves on to the newest mail listed.
+            call is whose PN are listed ('-' for a guest without login: bulletins only). """
+        rows = list(self._db.bbs_get_ll(call) or [])
+        key = str(mark_call or call or '').upper().split('-')[0]
+        with self._last_l_lock:
+            last = self._last_l.get(key, 0)
+            new = [row for row in rows if int(row[0]) > last]
+            if new:
+                self._last_l[key] = max(int(row[0]) for row in new)
+        return new
+
     def get_ll(self, numbers: int ,call: str):
         return self._db.bbs_get_ll(call)[:numbers]
 
@@ -3028,7 +3328,11 @@ class BBS:
     def get_partner_states(self) -> dict:
         """ {call: dict(state, mode, next_try, last_ok, last_err, queued_pn, queued_bl)} for the partner tab, any
             thread; from the status overview (memory only, cached 1 s). state: connected / waiting / error /
-            blocked (sysop) / off (no connect and no reverse forward) / pms (forward off). """
+            blocked (sysop) / off (no connect and no reverse forward) / pms (forward off).
+            Promise to the partner tab (BS3, polled every 2 s in the Tk thread, MULTICAST>BBS-7): never blocks:
+            no DB, no file I/O, no lock held by the forward (only the overview's short copy lock). Tested in
+            test_bbs_apply_cfg TestPartnerStates.test_no_db_no_file_no_config; tell DEV-Multicast before
+            changing it. """
         try:
             snap = self.get_status_snapshot()
         except RuntimeError:            # a queue changed while it was read: the last overview
@@ -3083,6 +3387,42 @@ class BBS:
             'typ': data[0][15],
             'flag': data[0][16],
         }
+
+    def mark_read(self, call: str, mid) -> bool:
+        """ Web (any thread, webmail stage 2): mark the user's own PN as read, like 'R' at the prompt.
+            call = the logged-in call (SSID ignored, like the prompt); never from user input.
+            Ownership is checked by the query (to_call); a foreign, deleted or unknown mid answers False
+            (the web shows it as 'not there'). Bulletins have no read flag per user: False. """
+        call, mid = self._own_mail_args(call, mid)
+        if not call:
+            return False
+        msg = self._db.bbs_get_pn_msg_by_msg_id(msg_id=mid, call=call)
+        if not msg:
+            return False
+        self._db.bbs_set_in_msg_notNew(msg[0][1])
+        return True
+
+    def delete_own(self, call: str, mid) -> bool:
+        """ Web (any thread, webmail stage 2): delete the user's own received PN, like 'K' at the prompt:
+            local only (flag DL), no kill forward. Ownership in the query; foreign or unknown mid: False. """
+        call, mid = self._own_mail_args(call, mid)
+        if not call:
+            return False
+        ok = bool(self._db.bbs_del_pn_in_msg_by_IDs([mid], call))
+        if ok:
+            BBS_LOG.info(getattr(self, '_logTag', '') + f"Web: {call} deleted mail {mid}")     # LOGS>BBS-4 W2
+        return ok
+
+    @staticmethod
+    def _own_mail_args(call, mid) -> tuple:
+        call = str(call or '').upper().split('-')[0]
+        try:
+            mid = int(mid)
+        except (TypeError, ValueError):
+            return '', 0
+        if mid <= 0 or not submit.is_call(call):
+            return '', 0
+        return call, mid
 
     def del_old_pn_msg_by_call(self, call: str):
         return self._db.bbs_del_old_pn_msg_by_call(call)

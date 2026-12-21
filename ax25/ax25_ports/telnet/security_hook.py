@@ -274,6 +274,10 @@ class TelnetSecurity:
         # so the own FailLock locks (B-0318 rule 1: an error never means "no login brake")
         return self.faillock.fail(ip, lock=not self.external or res is CALL_FAILED or self._local_brake())
 
+    def audit_takeover(self, ip: str, call: str):
+        """ Sysop audit: a new login of the same call from the same IP took over the old session. """
+        self._call('audit', SERVICE, 'session_takeover', call=str(call), ip=ip, port_id=self.port_id)
+
     def login_ok(self, ip: str, call: str):
         self._call('report', SERVICE, ip, 'login_ok', port_id=self.port_id, call=str(call))
         self.faillock.ok(ip)
