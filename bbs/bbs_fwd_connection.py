@@ -177,6 +177,7 @@ class BBSConnection:
     def is_closed(self) -> bool:
         return self._closed
 
+    _rx_total = 0       # class default: sessions built without __init__ (tests, older pickles)
     DEAD_GRACE = 10     # s: the link sets bbs_connection right after bbs_main returned the session
 
     def is_dead(self, now=None) -> bool:
