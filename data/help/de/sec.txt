@@ -8,6 +8,7 @@
 @syntax SEC ACK <id>|ALL
 @syntax SEC UNBAN <ip|netz>
 @syntax SEC CALL <call> I|R [port|*] [min]
+@syntax SEC OWNCALL KNOWN|DEL <call> [weg]
 @syntax SEC ALLOW [port] [ON|OFF|DM|IGNORE|ADD <call>|DEL <call>]
 @see SYS
 Anzeige und Steuerung des Sicherheitssystems. Jeder SEC-Befehl braucht
@@ -22,8 +23,13 @@ SEC TRAFFIC      Verkehr je Dienst, häufigste IPs
 SEC RULES        Regeln, mit eigenen Werten je Dienst
 SEC WAITS        Rufzeichen, die nach Fehllogins warten müssen
 SEC NOTICES      offene Meldungen (Alarme, Hinweise)
-SEC OWNCALL      eigene Calls von fremden Wegen (nur Messung; einschalten
-                 im Fenster: Regeln > System > Messen)
+SEC OWNCALL      eigene Calls von fremden Wegen und bekannte Geräte
+                 (einschalten im Fenster: Regeln > System; Messen und
+                 Hinweise). Spalte !: ! Hinweis gegeben (Verdacht),
+                 ? fremde SSID (prüfen), - unter der Schwelle
+SEC OWNCALL KNOWN <call> [weg]  bekanntes Gerät: kein Hinweis mehr (ohne
+                 Weg für jeden Weg); offene Hinweise dazu sind erledigt
+SEC OWNCALL DEL <call> [weg]    bekanntes Gerät wieder entfernen
 SEC BAN <ip|netz> [min|P] [grund]
                  Adresse oder Netz sperren (P = dauerhaft, ohne Minuten:
                  nächste Stufe der Sperrleiter)

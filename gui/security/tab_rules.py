@@ -165,6 +165,8 @@ class RulesTab(ttk.Frame):
         oc.pack(fill=tk.X)
         self._oc_measure = tk.BooleanVar(self)
         ttk.Checkbutton(oc, text=tr('sec_cfg_own_call_measure'), variable=self._oc_measure).pack(anchor='w')
+        self._oc_warn = tk.BooleanVar(self)         # O2: notices in the Security Center (no popup, no ban)
+        ttk.Checkbutton(oc, text=tr('sec_cfg_own_call_warn'), variable=self._oc_warn).pack(anchor='w')
         ttk.Label(oc, text=tr('sec_own_call_hint'), wraplength=560, justify=tk.LEFT).pack(anchor='w')
         # ---- dangerous
         danger = danger_frame(system, tr('sec_danger'))
@@ -209,6 +211,7 @@ class RulesTab(ttk.Frame):
                          (self._tx_block, 'tx_block')):
             var.set(bool(cfg.get(key)))
         self._oc_measure.set(bool((cfg.get('own_call_guard') or {}).get('measure')))
+        self._oc_warn.set(bool((cfg.get('own_call_guard') or {}).get('warn')))
         self._show_rules()
         self._show_protect()
         self._wl_show()
@@ -403,6 +406,7 @@ class RulesTab(ttk.Frame):
             self._edit[key] = bool(var.get())
         guard = dict(self._edit.get('own_call_guard') or {})
         guard['measure'] = bool(self._oc_measure.get())
+        guard['warn'] = bool(self._oc_warn.get())
         self._edit['own_call_guard'] = guard
         return self._wl_store() and self._px_store()
 

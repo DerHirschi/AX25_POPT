@@ -23,6 +23,7 @@ from cfg.log_helpers import safe_text
 from cfg.notify_cfg import (CALL_MAX_LEN, CALLS_MAX, CATEGORIES, CHAT_ID_RANGE, REPORT_NOTE_MAX, TELEGRAM_MAX_CHATS, WINDOW_RANGE,
                             clean_dist, clean_topic, normalize_notify_cfg)
 from cfg.schema.notify import CATEGORY_TEXTS, ENTRIES, GROUPS
+from cfg.notify_category_tr import CATEGORY_TR
 
 KEEP = object()                 # collect(token=KEEP): the stored token stays
 DELETE = ''                     # collect(token=DELETE): the stored token is removed
@@ -75,12 +76,24 @@ def categories() -> list:
     return list(CATEGORIES)
 
 
+def _category_text(cat: str, part: int, lang) -> str:
+    """ part 0 = label, 1 = help. DE/EN from CATEGORY_TEXTS, languages 2..10 from CATEGORY_TR, else EN """
+    try:
+        idx = int(lang) - 2
+    except (TypeError, ValueError):
+        idx = -1
+    texts = CATEGORY_TR.get(cat, ((), ()))[part]
+    if 0 <= idx < len(texts) and texts[idx]:
+        return texts[idx]
+    return text_of(CATEGORY_TEXTS[cat][part], lang)
+
+
 def category_label(cat: str, lang: int) -> str:
-    return text_of(CATEGORY_TEXTS[cat][0], lang)
+    return _category_text(cat, 0, lang)
 
 
 def category_help(cat: str, lang: int) -> str:
-    return text_of(CATEGORY_TEXTS[cat][1], lang)
+    return _category_text(cat, 1, lang)
 
 
 def target_names(cfg: dict) -> list:

@@ -227,5 +227,19 @@ class TestMasterSnapshotThreads(unittest.TestCase):
         self.assertEqual(errors, [])
 
 
+class TestSnapshotErrors(unittest.TestCase):
+    def test_failing_port_counts_as_off_and_is_logged_throttled(self):
+        """ CLEANUP>R39: a port whose snapshot raises is off in the window, but no longer silently """
+        def boom():
+            raise RuntimeError('r39 snapshot')
+        port = SimpleNamespace(portname='P1', dama_snapshot=boom, dama_master_snapshot=lambda: None)
+        from unittest import mock
+        from cfg.log_helpers import Throttle
+        with mock.patch('cfg.log_helpers._THROTTLE', Throttle()), self.assertLogs('PoPT', 'WARNING') as logs:
+            for _ in range(5):
+                self.assertEqual(m.port_snapshots({7: port}), [(7, 'P1', None, None)])
+        self.assertEqual(len([o for o in logs.output if 'r39 snapshot' in o]), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

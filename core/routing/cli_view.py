@@ -585,7 +585,8 @@ def show_auto(snap: dict) -> str:
     lines = [
         f"Autorouting: {modes}",
         f"Filter:      {km}, unknown distance {'accepted' if cfg.get('unknown') else 'refused'}, "
-        f"max {cfg.get('max_links')} links, removed after {cfg.get('idle_min')} min without link",
+        f"max {cfg.get('max_links')} links, removed after {cfg.get('idle_min')} min without link, "
+        f"C-Text held {cfg.get('ctext_hold', 0)} s",
         f"Locks:       export {'on' if cfg.get('lock_export') else 'off'}, "
         f"transit {'on' if cfg.get('lock_transit') else 'off'} (auto links against all other links)",
     ]

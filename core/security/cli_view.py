@@ -298,21 +298,38 @@ def show_notices(snap: dict, now=None) -> str:
     return frame([(f'Notices ({len(notices)})', table(cols, rows))], 'sysop: SEC ACK <id>|ALL  (seen)')
 
 
-def show_own_calls(snap: dict, now=None) -> str:
-    """ O1: own calls heard from foreign paths (measuring only). IPs are masked (radio). """
+OWN_CALL_FOOTER = 'sysop: SEC OWNCALL KNOWN <call> [path]  /  SEC OWNCALL DEL <call> [path]'
+
+
+def show_own_calls(snap: dict, now=None, known=None) -> str:
+    """ O1/O2: own calls heard from foreign paths. IPs are masked (radio). Hint: '!' suspicion (notice given),
+        '?' check (foreign SSID), '-' below the threshold. known = cfg['own_call_guard']['known'] """
     now = now or time.time()
     oc = snap.get('own_call') or {}
     if not oc.get('on'):
-        return '\r # Own call measuring is off (GUI: Security > Rules)\r'
+        return '\r # Own call measuring and notices are off (GUI: Security > Rules > System)\r'
     counts = oc.get('counts') or {}
     head = (f"Calls {oc.get('calls', 0)}  heard {counts.get('own_rx', 0)}  echo {counts.get('echo', 0)}  "
             f"local {counts.get('local', 0)}  known {counts.get('known', 0)}  grace {counts.get('grace', 0)}")
-    cols = [('Call', 9, 'l'), ('Path', 24, 'l'), ('Kind', 7, 'l'), ('Level', 6, 'l'), ('n', 5, 'r'),
-            ('Last', 11, 'r')]
-    rows = [[e.get('call', ''), e.get('path', ''), e.get('kind', ''), e.get('level', ''),
-             str(e.get('n', 0)), fmt_time(e.get('last'), now)] for e in (oc.get('seen') or [])[:50]]
-    return frame([('Own calls (measuring)', [head]), (f'Foreign paths ({len(oc.get("seen") or [])})', table(cols, rows))],
-                 'measuring only - no notices yet')
+    state = (f"Notices {'on' if oc.get('warn') else 'off'}  given {counts.get('notices', 0)}  "
+             f"SSID {counts.get('skipped_ssid', 0) if not oc.get('warn') else 'shown as check'}")
+    cols = [('Call', 9, 'l'), ('Path', 24, 'l'), ('Kind', 7, 'l'), ('Level', 6, 'l'), ('!', 1, 'l'),
+            ('n', 5, 'r'), ('Last', 11, 'r')]
+
+    def hint(e):
+        if e.get('check'):
+            return '?'
+        return '!' if e.get('over') else '-'
+    rows = [[e.get('call', ''), e.get('path', ''), e.get('kind', ''), 'check' if e.get('check') else e.get('level', ''),
+             hint(e), str(e.get('n', 0)), fmt_time(e.get('last'), now)] for e in (oc.get('seen') or [])[:50]]
+    blocks = [('Own calls', [head, state]),
+              (f'Foreign paths ({len(oc.get("seen") or [])})', table(cols, rows))]
+    if known:
+        kcols = [('Call', 9, 'l'), ('Path', 24, 'l'), ('Until', 11, 'r'), ('Note', 26, 'l')]
+        blocks.append((f'Known devices ({len(known)})', table(kcols, [
+            [k.get('call', ''), k.get('path') or '*', fmt_time(k['until'], now) if k.get('until') else 'always',
+             k.get('note', '')] for k in known])))
+    return frame(blocks, OWN_CALL_FOOTER if oc.get('warn') else 'measuring only - notices off')
 
 
 def show_waits(snap: dict) -> str:
@@ -357,7 +374,7 @@ HELP = (
     ' SEC RULES            rules, with the own values per service\r'
     ' SEC WAITS            calls that wait after failed logins\r'
     ' SEC NOTICES          open notices (alerts, hints)\r'
-    ' SEC OWNCALL          own calls heard from foreign paths\r'
+    ' SEC OWNCALL          own calls heard from foreign paths, known devices\r'
     ' SEC ALLOW [port]     allow lists per port for incoming connects\r'
     ' Sysop (SYS login):\r'
     ' SEC BAN <ip|net> [min|P] [reason]   ban (P = permanent, no min = next step)\r'
@@ -367,6 +384,7 @@ HELP = (
     ' SEC CALL <call> - [port|*]          unblock call\r'
     ' SEC UNLOCK <call> [service]         lift the login wait (all services)\r'
     ' SEC ACK <id>|ALL                    mark notices as seen\r'
+    ' SEC OWNCALL KNOWN|DEL <call> [path]  known device (A8): no notice\r'
     ' SEC ALLOW <port> ON|OFF|DM|IGNORE   allow list on/off, answer to others\r'
     ' SEC ALLOW <port> DIGI|NETROM ON|OFF also for digi / NET/ROM L4\r'
     ' SEC ALLOW <port> ADD|DEL <call>     MD1ABC-3 = this SSID, MD1ABC = all, MD7*\r'

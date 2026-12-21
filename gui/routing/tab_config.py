@@ -46,6 +46,7 @@ PARAMS = [
     ('autoipr', 'rt_par_autoipr'),
     ('max_nodes', 'rt_par_max_nodes'),
     ('cir_hang', 'rt_par_cir_hang'),
+    ('link_fault', 'rt_par_link_fault'),
 ]
 LINK_COLUMNS = [
     ('call', 'rt_col_alias_call', 130), ('typ', 'rt_col_type', 40, tk.CENTER), ('port', 'rt_col_port', 45, tk.CENTER),
@@ -386,7 +387,7 @@ class ConfigTab(ttk.Frame):
         limits = ttk.LabelFrame(row, text=s('rt_auto_filter'), padding=6)
         limits.pack(side=tk.LEFT, anchor='n', padx=8)
         self._auto_vals = {}
-        for index, key in enumerate(('max_km', 'max_links', 'idle_min')):
+        for index, key in enumerate(('max_km', 'max_links', 'idle_min', 'ctext_hold')):
             _default, low, high = AUTO_LIMITS[key]
             label = ttk.Label(limits, text=s(f'rt_auto_{key}'))
             label.grid(row=index, column=0, sticky='w', pady=1)
@@ -399,7 +400,7 @@ class ConfigTab(ttk.Frame):
             self._auto_vals[key] = var
         self._auto_unknown = tk.BooleanVar(self)
         unknown = ttk.Checkbutton(limits, text=s('rt_auto_unknown'), variable=self._auto_unknown, command=self._mark)
-        unknown.grid(row=3, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        unknown.grid(row=4, column=0, columnspan=3, sticky='w', pady=(4, 0))
         param_tip(pt.auto_key('unknown'), unknown)
         self._auto_locks = {}           # lock_export / lock_transit -> BooleanVar
         for index, key in enumerate(('lock_export', 'lock_transit')):

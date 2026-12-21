@@ -9,10 +9,12 @@ Tabs General and Ports are SettingsTab views of the Tk-free models of DEV-BBS; t
 BS3-BS6. User rule: at 1280x720 no tab needs scrolling.
 """
 import copy
+import functools
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
+from bbs.bbs_fwd_pw import has_bbs_pw
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.bbs_gui.bbs_settings import bbs_settings_save as bss
@@ -22,7 +24,7 @@ from gui.bbs_gui.bbs_settings.guiBBS_MailBeacon_Settings import BBSMailBeaconSet
 from gui.bbs_gui.bbs_settings.guiBBS_Passive_Settings import BBSPassiveFwdSettings
 from gui.bbs_gui.bbs_settings.guiBBS_CC_Settings import BBSccSettings
 from gui.bbs_gui.bbs_settings.guiBBS_General_Settings import BBSGeneralSettings
-from gui.bbs_gui.bbs_settings.guiBBS_FWD_Settings import BBS_FWD_Settings
+from gui.bbs_gui.bbs_settings.guiBBS_Partner_Settings import BBSPartnerSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Reject_Settings import BBSRejectSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import BBSRoutingSettings
 from gui.bbs_gui.bbs_settings.guiBBS_fwdPort_Settings import BBS_FWD_PortSettings
@@ -66,11 +68,12 @@ class BBSSettingsMain(tk.Toplevel):
         self._pms_cfg0  = copy.deepcopy(self._pms_cfg)      # 'no change' for Cancel
         self._visited   = set()                             # old tabs without has_changes(): opened = maybe changed
         self._busy      = False
+        self._first_field = ''                              # field of the first apply error (show_field)
         ###############################################################
         self._win_tab   = {
             'general_settings'  : BBSGeneralSettings,
+            'fwd_settings'      : BBSPartnerSettings,       # BS3: partner list + editor (key kept: bss.tab_of)
             'fwd_port_settings' : BBS_FWD_PortSettings,
-            'fwd_settings'      : BBS_FWD_Settings,
             'routing_settings'  : BBSRoutingSettings,
             'reject_settings'   : BBSRejectSettings,
             'cc_settings'       : BBSccSettings,
@@ -93,13 +96,15 @@ class BBSSettingsMain(tk.Toplevel):
         for strTab_name, frame in self._win_tab.items():
             tab = frame(self._tabControl, self)
             self._tab_list[strTab_name] = tab
-            port_lable_text = f"{self._getTabStr(strTab_name).ljust(12)}"
+            port_lable_text = f"{self._tab_title(strTab_name).ljust(12)}"
             self._tabControl.add(tab, text=port_lable_text)
 
         self._tabControl.bind('<<NotebookTabChanged>>', self._tab_changed)
         ###########################################
         # error / note line (symbol + text, never colour only)
         self._msg_label = ttk.Label(main_f, justify='left', wraplength=1100)
+        # wrap with the window width, never cut off (review GUI>MULTICAST-8 NIT 1)
+        main_f.bind('<Configure>', lambda e: self._msg_label.configure(wraplength=max(200, e.width - 24)), add='+')
         btn_frame = ttk.Frame(main_f, height=50)
         # bottom first (before= the notebook): a long error line never pushes the buttons out of the window
         btn_frame.pack(side=tk.BOTTOM, expand=False, fill=tk.X, padx=10, pady=(4, 10), before=self._tabControl)
@@ -114,6 +119,11 @@ class BBSSettingsMain(tk.Toplevel):
         abort_btn.pack(side=tk.RIGHT, anchor=tk.E)
         self.bind('<Escape>', lambda _e: self._abort_btn())
         self.bind('<Return>', self._on_return)
+
+    TITLE_KEY = {'fwd_settings': 'bbs_tab_partner'}
+
+    def _tab_title(self, name: str) -> str:
+        return self._getTabStr(self.TITLE_KEY.get(name, name))
 
     ################################################
     def get_root_pms_cfg(self):
@@ -153,7 +163,7 @@ class BBSSettingsMain(tk.Toplevel):
             self._tab_list[refresh_tab] = new_tab
 
             # Neuen Tab an der gleichen Stelle einfügen
-            self._tabControl.insert(tab_index, new_tab, text=f"{self._getTabStr(refresh_tab).ljust(12)}")
+            self._tabControl.insert(tab_index, new_tab, text=f"{self._tab_title(refresh_tab).ljust(12)}")
 
             # Ursprünglichen Tab-Index wiederherstellen
             try:
@@ -162,18 +172,16 @@ class BBSSettingsMain(tk.Toplevel):
                 # Falls der Index ungültig ist, den ersten Tab auswählen
                 self._tabControl.select(0)
 
-    ################################################
-    def set_fwdBBS_cfg(self, pms_cfg_k: str, bbs_cfg: dict):
-        old_cfg = list(self._pms_cfg['fwd_bbs_cfg'].keys())
-        self._pms_cfg['fwd_bbs_cfg'][pms_cfg_k] = dict(bbs_cfg)
-        if old_cfg != list(self._pms_cfg['fwd_bbs_cfg'].keys()):
-            self._reinit_fwdBBS_tabs()
+    def flush_routing(self):
+        """ BS3 (matrix 3.12): the routing tab writes its inputs into the config before the partner list
+            changes; the rebuild after it (partners_changed) then shows them again """
+        tab = self._tab_list.get('routing_settings')
+        if tab is not None and hasattr(tab, 'save_config'):
+            tab.save_config()
 
-    def del_fwdBBS_cfg(self, pms_cfg_k: str):
-        if pms_cfg_k in self._pms_cfg['fwd_bbs_cfg'].keys():
-            self._pms_cfg['fwd_bbs_cfg'][pms_cfg_k] = None
-            del self._pms_cfg['fwd_bbs_cfg'][pms_cfg_k]
-            self._reinit_fwdBBS_tabs()
+    def partners_changed(self):
+        """ the partner tab added/removed/renamed a partner: the routing tab (until BS4) lists partners """
+        self._reinit_fwdBBS_tabs()
 
     def _save_cfg(self) -> bool:
         """ All tabs into the window's copy, then one apply (BS2). True = saved. """
@@ -186,7 +194,7 @@ class BBSSettingsMain(tk.Toplevel):
                     continue
                 tab.save_config()
                 if getattr(tab, 'save_note', ''):   # BS0: a value the tab did not take is said, never dropped
-                    self._root_win.sysMsg_to_monitor(f"{self._getTabStr(strTab_name)}: {tab.save_note}")
+                    self._root_win.sysMsg_to_monitor(f"{self._tab_title(strTab_name)}: {tab.save_note}")
         finally:
             self._saving = False
         if self._reinit_pending:
@@ -196,11 +204,13 @@ class BBSSettingsMain(tk.Toplevel):
         for strTab_name, tab in self._tab_list.items():
             if getattr(tab, 'errors', None):
                 lines = tab.error_lines() if hasattr(tab, 'error_lines') else bss.error_lines(tab.errors, self._lang)
+                self._first_field = ''
                 self._show_errors(lines, strTab_name)
                 return False
         # the 'NOCALL' placeholder and the runtime flags (l4_hint_sent) are handled by apply_cfg (merge_runtime)
         ok, errors, note = bss.save(self._pms_cfg, self._bbs_obj, POPT_CFG)
         if not ok:
+            self._first_field = errors[0][0] if errors else ''
             self._show_errors(bss.error_lines(errors, self._lang), bss.first_tab(errors))
             return False
         self._pms_cfg0 = copy.deepcopy(self._pms_cfg)
@@ -220,6 +230,9 @@ class BBSSettingsMain(tk.Toplevel):
     def _show_errors(self, lines: list, tab_name: str):
         tab = self._tab_list.get(tab_name)
         if tab is not None:
+            show_field = getattr(tab, 'show_field', None)
+            if callable(show_field) and self._first_field:
+                show_field(self._first_field)       # e.g. the partner of 'MD2BBS.port_id'
             try:
                 self._tabControl.select(tab)
             except tk.TclError:
@@ -228,7 +241,7 @@ class BBSSettingsMain(tk.Toplevel):
             ('\n' + STATE_SYMBOL['down'] + ' ').join(lines)
         show_state(self._msg_label, 'down', text)
         self._root_win.sysMsg_to_monitor(
-            get_strTab('cfg_settings_not_saved', self._lang).format(self._getTabStr(tab_name).strip()))
+            get_strTab('cfg_settings_not_saved', self._lang).format(self._tab_title(tab_name).strip()))
 
     ################################################
     def _tab_changed(self, _event=None):
@@ -258,9 +271,13 @@ class BBSSettingsMain(tk.Toplevel):
                 return True
         return self._pms_cfg != self._pms_cfg0
 
+    # Return means OK only in a field (review GUI>MULTICAST-8 NIT 2): on a focused button (Cancel!), a list or
+    # a table Return must not save
+    RETURN_OK_WIDGETS = (ttk.Entry, ttk.Spinbox, ttk.Combobox, ttk.Checkbutton, tk.Entry, tk.Checkbutton)
+
     def _on_return(self, event=None):
-        """ Return = OK, but not in a multi-line text field (there it is a new line) """
-        if isinstance(getattr(event, 'widget', None), tk.Text):
+        """ Return = OK in entry fields and switches; not in text fields, buttons, lists, tables """
+        if not isinstance(getattr(event, 'widget', None), self.RETURN_OK_WIDGETS):
             return None
         self._ok_btn()
         return 'break'
@@ -309,6 +326,18 @@ class BBSSettingsMain(tk.Toplevel):
     def sysMsg_to_monitor(self, msg: str):
         """ for the tabs (BS0: notes of a save) """
         self._root_win.sysMsg_to_monitor(msg)
+
+    def get_has_bbs_pw(self):
+        """ for the partner tab: call -> has the user DB a BBS password (yes/no only, never the password) """
+        get_db = getattr(self._popt_handler, 'get_userDB', None)
+        if not callable(get_db):
+            return None
+        try:
+            user_db = get_db()
+        except Exception as ex:             # no user DB yet (start, tests): the editor shows no password state
+            logger.warning(f"BBS settings: user DB not reachable ({type(ex).__name__})")
+            return None
+        return functools.partial(has_bbs_pw, user_db) if user_db is not None else None
 
     def get_popt_handler(self):
         return self._popt_handler

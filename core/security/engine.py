@@ -137,6 +137,7 @@ class SecurityEngine:
         self._services = {}                 # (service, port_id) -> {'proto', 'local', 'since'}
         self._svc = {}                      # (service, port_id) -> {'m': deque [minute, events, alerts], 'last'}
         self._alert_callbacks = []
+        self._own_call_callbacks = []        # O2: notification center (core/notify), own events
         self._tick_callbacks = []
         self._seq = 0                       # running number of live events (GUI change detection)
         self._last_save = 0.0
@@ -564,6 +565,12 @@ class SecurityEngine:
         """ fnc(alert_dict) – called in the worker thread (e.g. CoreAPI.sysmsg_to_gui). """
         self._alert_callbacks.append(fnc)
 
+    def add_own_call_callback(self, fnc):
+        """ O2: fnc(event) in the worker thread, once per own call notice (same throttle: one per call|path,
+            then at most daily). event = {'event': 'own_call_suspect' | 'own_call_check', 'call', 'port', 'hop',
+            'path' (AXIP host masked), 'n', 'level', 'first', 'notice_id'}. Never raises into the engine. """
+        self._own_call_callbacks.append(fnc)
+
     # ================================================================== worker
     def start(self):
         if self._thread is not None:
@@ -761,6 +768,21 @@ class SecurityEngine:
             except Exception as ex:
                 logger.debug(f'Security: alert callback: {ex}')
 
+    def _own_call_event(self, ntc: dict, nid: int):
+        """ O2: the notification center decides (its categories, off by default) how it goes further """
+        if not self._own_call_callbacks:
+            return
+        args = ntc['args']
+        event = {'event': 'own_call_suspect' if ntc['kind'] == 'foreign_use' else 'own_call_check',
+                 'call': args['call'], 'port': args['port'], 'hop': args['hop'], 'path': args['path'],
+                 'n': args['n'], 'level': args['level'], 'first': args['first'], 'notice_id': nid}
+        for fnc in list(self._own_call_callbacks):
+            try:
+                fnc(dict(event))
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('sec_own_call_cb', type(ex).__name__),
+                              f'Security: own call callback failed: {ex!r}')
+
     def _action(self, action: str, ban: dict, ts=None):
         rec = {'t': ts or self._clock(), 'action': action, 'key': ban.get('key', ''),
                'until': ban.get('until', 0), 'count': ban.get('count', 0), 'rule': ban.get('rule', ''),
@@ -819,6 +841,10 @@ class SecurityEngine:
             self.store.put('actions', {'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
         self._flush_minute()
         self.own_calls.tick(now)
+        for ntc in self.own_calls.take_notices():       # O2: hints only - no security event, no ban
+            nid = self.notice('own_call', ntc['kind'], text_key=ntc['text_key'], args=ntc['args'],
+                              severity=ntc['severity'], ref=ntc['ref'], key=ntc['key'])
+            self._own_call_event(ntc, nid)
         if self._first_tick is None:
             self._first_tick = now
         if (self._checked is None and now - self._first_tick >= SETUP_FIRST_SEC) or \
