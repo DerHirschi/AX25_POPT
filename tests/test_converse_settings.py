@@ -362,6 +362,30 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         tab._tree.selection = real
         tab.destroy_win()
 
+    def test_partner_list_keeps_its_height_in_the_settings_window(self):
+        """ CONVERSE-26: in the settings window (notebook 580 px high, guiSettingsMain) the new rows had
+        squeezed the partner list to less than one row. At least 4 partners stay visible, with the
+        longer German texts and the master switch warning shown. """
+        from tkinter import ttk
+        self.cfg.set_guiCFG_language(0)
+        self.notebook.destroy()
+        self.notebook = ttk.Notebook(self.root, height=580)
+        self.notebook.pack(expand=False, fill='x')
+        self.root.geometry('1200x660')
+        self.root.deiconify()
+        tab = self._tab()
+        for i in range(6):
+            tab.clear_editor()
+            tab._e_call.set(f'md{i}nod')
+            tab._e_port.set('Port 0: AXIP')
+            tab._e_active.set(True)
+            tab.set_from_editor()
+        self.root.update()
+        self.assertTrue(tab._master_warn.cget('text'))
+        visible = [iid for iid in tab._tree.get_children() if tab._tree.bbox(iid)]
+        self.assertGreaterEqual(len(visible), 4, f'only {len(visible)} partner rows visible')
+        tab.destroy_win()
+
     def test_state_line(self):
         tab = self._tab()
         self.assertEqual(tab._status.cget('text').split(' ', 1)[1], STR_TABLE['cv_sum_nodata'][tab._lang])
