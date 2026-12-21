@@ -113,6 +113,18 @@ class FacadeTest(BerlinTZ):
                 h = rec.tasker.planner.history(1)[0]
                 self.assertEqual((h['result'], h['reason']), want)
 
+    def test_planner_cfg_from_popt_cfg(self):
+        """ DEV-Config fa31658e: POPT_CFG.get_planner_cfg(); without it the planner defaults """
+        cfg = FakeCfg([beacon('BEACON', new_cfg(intervall=10))])
+        rec = self.rec(cfg)
+        self.assertEqual(rec.tasker.planner.cfg(), P.getNew_planner_cfg())
+        cfg.get_planner_cfg = lambda: {'history_max': 50, 'log_skips': False}
+        rec.tasker.reinit_beacon_tasks()
+        self.assertEqual((rec.tasker.planner.cfg()['history_max'], rec.tasker.planner.cfg()['log_skips']), (50, False))
+        cfg.get_planner_cfg = mock.Mock(side_effect=RuntimeError('broken cfg'))
+        rec.tasker.reinit_beacon_tasks()                       # logged, the scheduler goes on
+        self.assertEqual(len(rec.tasker._tasks_snapshot()), 1)
+
     def test_dx_mode_in_history(self):
         rec = self.rec(FakeCfg([beacon('BEACON', new_cfg(intervall=10))]), dx=FakeDxQuiet(ports={1}))
         log = rec.run(700)

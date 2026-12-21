@@ -75,12 +75,24 @@ class PoPTSchedule_Tasker:
         self._eids              = {}      # id(queue task) -> eid, from the last sync
         self._synced            = None
         self.planner            = Planner(clock=lambda: time.time())
+        self.apply_planner_cfg()
         self.planner.register(_QueueProvider(self))
         self._init_beacon_tasks()
         self._init_aprs_beacon_tasks()
 
     def get_planner(self):
         return self.planner
+
+    def apply_planner_cfg(self):
+        """ planner_cfg from POPT_CFG (DEV-Config fa31658e: get_planner_cfg); a config without it: the
+        planner's own defaults. Called at start and with the beacon reinit (settings saved). """
+        try:
+            getter = getattr(POPT_CFG, 'get_planner_cfg', None)
+            cfg = getter() if callable(getter) else None
+            if isinstance(cfg, dict):
+                self.planner.set_cfg(cfg)
+        except Exception as ex:             # the scheduler must run with defaults
+            log_throttled(logger, logging.ERROR, 'sched_planner_cfg', f"Sched-Tasker: planner_cfg: {ex!r}")
 
     def tasker(self):
         """ 0.5 Sek called fm Porthandler Loop """
@@ -316,6 +328,7 @@ class PoPTSchedule_Tasker:
     ####################################
     # Beacon Tasker
     def reinit_beacon_tasks(self):
+        self.apply_planner_cfg()
         self._replace_tasks_by_typ(TASK_TYP_BEACON, self._init_beacon_tasks)
 
     def _init_beacon_tasks(self):
