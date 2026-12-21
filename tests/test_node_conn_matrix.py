@@ -166,26 +166,19 @@ class TestGreetingMatrix(unittest.TestCase):
                     self.assertIn(CTEXT, start(make_node_cli(way, role)))
 
     @unittest.expectedFailure
-    def test_ctext_for_neighbour_as_person_off_its_interlink(self):
-        """MX-1 (live fault): TNN sends the C-text to every user session; only the interlink (the neighbour's
-        call on its link port to the node call) gets none. PoPT suppresses it for every connection whose call
-        is in db.peers (cliMain._ctext_suppressed -> station_texts.is_link_partner), on every way. Ways off the
-        interlink: second radio port, AXIP, incoming L4, local link, Telnet. Fix: DEV-CLI (CLI>PLAN-PROTOKOLL-1)."""
-        missing = [way for way in ('L2_P2', 'AXIP', 'L4', 'LOCAL', 'TELNET')
-                   if CTEXT not in start(make_node_cli(way, 'neighbour'))]
+    def test_ctext_for_neighbour_as_person_on_every_way(self):
+        """MX-1 (live fault): TNN sends the C-text to every user session. PoPT suppresses it for every connection
+        whose call is in db.peers (cliMain._ctext_suppressed -> station_texts.is_link_partner), on every way.
+        Coordination decision U7 (CLI>PLAN-PROTOKOLL-2): no peer check at all - the real interlink is claimed by
+        the engine (l3_link) and never reaches the CLI. So also L2 on the neighbour's own port to the node call
+        and over a digipeater get the C-text. Fix: DEV-CLI."""
+        missing = [way for way in WAYS if CTEXT not in start(make_node_cli(way, 'neighbour'))]
         self.assertEqual(missing, [])
 
-    def test_no_ctext_for_neighbour_on_its_interlink(self):
-        """TNN: L2 on the neighbour's link port to the node call is the interlink -> no C-text (also after the
-        MX-1 fix, DEV-CLI). Identity and prompt still go out."""
-        text = start(make_node_cli('L2', 'neighbour'))
-        self.assertNotIn(CTEXT, text)
-        self.assertRegex(text, PROMPT_RE)
-
-    def test_ctext_neighbour_over_digi_on_its_port_as_it_is(self):
-        """U-8: the neighbour over a digipeater on its link port to the node call: no C-text today (and with the
-        DEV-CLI fix, which looks at port and call only). TNN's link entry carries the digi path; unclear."""
-        self.assertNotIn(CTEXT, start(make_node_cli('L2_DIGI', 'neighbour')))
+    def test_neighbour_as_person_gets_identity_and_prompt(self):
+        for way in WAYS:
+            with self.subTest(way=way):
+                self.assertRegex(start(make_node_cli(way, 'neighbour')), PROMPT_RE)
 
     def test_ctext_converse_host_as_it_is(self):
         """U-1: the converse host call (host_links entry without mode) gets no C-text on any way. Per DEV-CLI's
