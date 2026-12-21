@@ -9,6 +9,7 @@ import unittest
 from types import SimpleNamespace
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
+from cfg import log_helpers
 from ax25.ax25_ports.telnet.security_hook import TelnetSecurity, fallback_probe
 from ax25.ax25_ports.telnet.telnet_server import TelnetAuthenticator
 
@@ -48,6 +49,9 @@ def hook(sec):
 
 
 class TestSecurityFailsClosed(unittest.TestCase):
+    def setUp(self):
+        log_helpers._THROTTLE.reset()       # the log lines below are throttled per key
+
     def test_accept_raises_refuses(self):
         with self.assertLogs('PoPT', level='WARNING'):
             self.assertEqual(hook(RaisingSecurity('accept')).admit(IP), 'banned')
@@ -63,6 +67,23 @@ class TestSecurityFailsClosed(unittest.TestCase):
         with self.assertLogs('PoPT', level='WARNING'):
             self.assertFalse(h.rx_allowed(IP))
             self.assertFalse(h.allow_tx(IP))
+
+    def test_log_is_throttled_per_packet(self):
+        """ SECURITY>TELNET-2 SOLL-1: rx/tx are checked per packet; a broken check logs once, not per packet. """
+        h = hook(RaisingSecurity('allow', 'allow_tx'))
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            for _ in range(50):
+                self.assertFalse(h.rx_allowed(IP))
+                self.assertFalse(h.allow_tx(IP))
+        self.assertEqual(len(logs.records), 2)                # one line per check (allow, allow_tx)
+
+    def test_check_data_and_call_state_stay_open_with_log(self):
+        """ DEV-Security decision (a)/(b): documented open, logged. """
+        h = hook(RaisingSecurity('check_data', 'call_state'))
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            self.assertEqual(h.check_first(IP, b'MD1CAL\r\n'), '')
+            self.assertEqual(h.call_block_state('MD1CAL'), 0)
+        self.assertEqual(len(logs.records), 2)
 
     def test_working_security_still_admits(self):
         h = hook(RaisingSecurity())
@@ -90,6 +111,9 @@ class RaisingUserDB:
 
 
 class TestUserDbFailsClosed(unittest.TestCase):
+    def setUp(self):
+        log_helpers._THROTTLE.reset()
+
     def auth(self, user_db, guest=True):
         port = SimpleNamespace(telnet_cfg={'guest_login': guest}, node_station=lambda: 'MD1NOD')
         return TelnetAuthenticator(port, user_db, call_block_state=lambda call: 0,
@@ -97,12 +121,11 @@ class TestUserDbFailsClosed(unittest.TestCase):
 
     def test_blocked_call_is_no_guest_when_db_raises(self):
         a = self.auth(RaisingUserDB(), guest=True)
-        with self.assertLogs('PoPT', level='WARNING'):
+        with self.assertLogs('PoPT', level='WARNING') as logs:
             self.assertEqual(a.mode_of('MD2BLK'), 'unknown')
-        with self.assertLogs('PoPT', level='WARNING'):
             self.assertTrue(a.needs_password('MD2BLK'))
-        with self.assertLogs('PoPT', level='WARNING'):
             self.assertEqual(a.authenticate('MD2BLK', 'egal1'), (False, 'unknown'))
+        self.assertEqual(len(logs.records), 1)                # throttled
 
     def test_guest_still_works_with_db(self):
         db = SimpleNamespace(get_entry=lambda call, add_new=True: None)
