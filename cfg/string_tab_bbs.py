@@ -63,6 +63,24 @@ _DE_EN = {
                         '\r # WEBCODE only over radio or Telnet with password.\r'),
     'bbs_alter_pw_short': ('\r # Für BAYCOM mind. 5 Zeichen ohne Leerzeichen nötig.\r',
                            '\r # BAYCOM needs at least 5 characters without blanks.\r'),
+    # MAIL beacon (PRIO 9): BBS settings tab and partner switch
+    'mail_beacon_settings': ('MAIL-Bake', 'MAIL beacon'),
+    'bbs_mb_on': ('MAIL-Bake auf diesem Port senden', 'Send the MAIL beacon on this port'),
+    'bbs_mb_empty': ('Auch ohne neue Mail senden ($Q = None)', 'Send also without new mail ($Q = None)'),
+    'bbs_mb_text': ('Bakentext im Format FBB BEACONx.SYS (%Minuten, ! Ziel v Digi, $Q = Rufzeichen):',
+                    'Beacon text in the FBB BEACONx.SYS format (%minutes, ! dest v digi, $Q = calls):'),
+    'bbs_mb_hint': ('Die Bake nennt Rufzeichen mit ungelesener PN öffentlich auf Funk. Mindestintervall 10 min.',
+                    'The beacon names calls with unread private mail on air. Interval at least 10 min.'),
+    'bbs_mb_calls': ('Höchstens Rufzeichen je Bake:', 'Max. calls per beacon:'),
+    'bbs_mb_days': ('Nur PN jünger als (Tage):', 'Only mail younger than (days):'),
+    'bbs_mb_default': ('FBB-Vorlage', 'FBB template'),
+    'bbs_mb_rx': ('Fremde MAIL-Baken auswerten (Hinweis bei eigenem Rufzeichen)',
+                  'Evaluate MAIL beacons of other boxes (note for own calls)'),
+    'bbs_mb_rx_known': ('Nur von Forward-Partnern und diesen Stationen:', 'Only from forward partners and these stations:'),
+    'bbs_mb_delay': ('Forward nach Partner-Bake, Zufallsversatz min/max (s):',
+                     'Forward after a partner beacon, random delay min/max (s):'),
+    'bbs_fwd_on_beacon': ('Forward starten, wenn die MAIL-Bake dieses Partners uns nennt',
+                          "Start the forward when this partner's MAIL beacon lists us"),
 }
 
 _TR_BBS = {}
