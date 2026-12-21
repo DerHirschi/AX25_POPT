@@ -207,8 +207,22 @@ class TestPrMailForm(unittest.TestCase):
         self.assertEqual(new['targets']['pr_mail']['call'], 'MD2XYZ-3')
         self.assertFalse(new['targets']['pr_mail']['enabled'])
 
+    def test_several_calls(self):
+        self.form['pr_mail']['call'] = 'md2xyz-3  MD3ABC,md2xyz-3'
+        new, errors = nm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertEqual(new['targets']['pr_mail']['call'], 'MD2XYZ-3, MD3ABC')
+        self.assertFalse(nm.has_changes(new, nm.form_from_cfg(new)))
+        form = nm.form_from_cfg(self.cfg)
+        form['pr_mail']['call'] = ', '.join(f'MD{i}ABC' for i in range(1, 7))
+        _new, errors = nm.collect(self.cfg, form, EN)
+        self.assertEqual([k for _p, k, _a in errors], ['notify_err_calls_many'])
+        form['pr_mail']['call'] = 'MD2XYZ, MD2 XYZ!'
+        _new, errors = nm.collect(self.cfg, form, EN)
+        self.assertEqual([k for _p, k, _a in errors], ['notify_err_call'])
+
     def test_bad_call(self):
-        for bad in ('MD2XYZ-16', 'X', 'MD2 XYZ', 'MD2XYZ12345'):
+        for bad in ('MD2XYZ-16', 'X', 'MD2XYZ!', 'MD2XYZ12345'):
             with self.subTest(call=bad):
                 form = nm.form_from_cfg(self.cfg)
                 form['pr_mail']['call'] = bad
@@ -228,7 +242,7 @@ class TestPrMailForm(unittest.TestCase):
 
     def test_schema(self):
         entry = S.find('notify.targets.pr_mail.call')
-        self.assertEqual(entry['max_len'], NC.CALL_MAX_LEN)
+        self.assertEqual(entry['max_len'], NC.CALLS_FIELD_MAX)
         self.assertFalse(S.is_secret('notify.targets.pr_mail.call'))
         self.assertFalse(S.remote_writable('notify.targets.pr_mail.call'))
 

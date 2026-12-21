@@ -117,7 +117,7 @@ Neu:
   - Nur lokal einstellbar, nie per Fernwartung. Änderungen gelten beim Speichern sofort.
 - Benachrichtigungen, zwei neue Ziele (ab Werk aus):
   - PR-Mail: Die Meldung kommt als persönliche lokale BBS-Mail an den Sysop-Call der BBS-Einstellungen oder an
-    ein eingestelltes Rufzeichen. Betreff „PoPT: <Meldung>“. Die Mail bleibt lokal und wird nicht weitergeleitet.
+    bis zu 5 eingestellte Rufzeichen (durch Komma getrennt). Betreff „PoPT: <Meldung>“. Die Mail bleibt lokal und wird nicht weitergeleitet.
     Sie enthält keine IP-Adressen und ohne „Details“ keine fremden Rufzeichen oder Texte; „Details“ nur nach
     Rückfrage. Höchstens eine Mail je 30 s. Meldungen über neue Mails gehen nie als Mail hinaus (keine Schleife).
   - Popup: Die Meldung erscheint in einem Fenster, das mit OK bestätigt wird. PoPT läuft dabei weiter. Mehrere
@@ -126,9 +126,12 @@ Neu:
 - Monatsbericht als Bulletin (ab Werk aus, Einstellungen > Benachrichtigungen > Monatsbericht): Am 1. des Monats
   ab 03:00 legt PoPT einen Statusbericht des Vormonats als Bulletin in die eigene BBS (Rubrik einstellbar, Vorgabe
   POPTST). Der Bericht wird nicht weitergeleitet. Er hat einen ASCII-Kopf und Tabellen, Zeilen bis 79 Zeichen, nur
-  7-Bit-ASCII, höchstens 6 KB. Inhalt sind nur öffentliche Zahlen: Funkports (Art, Baud, Frames, Last), Connects
-  auf Funkports, BBS-Summen, NET/ROM-Knoten und -Nachbarn wie in der Status-Bake, dazu ein kurzer Hinweis des
-  Sysops. IP-Ports, Adressen, Passwörter, Nutzer-Rufzeichen und Sicherheitszahlen kommen nie hinein. Jeder Monat
+  7-Bit-ASCII, höchstens 6 KB. Inhalt sind nur öffentliche Zahlen: Laufzeit im Monat (Prozent und Summe der
+  Ausfälle, nie Zeitpunkte), Zustand, Funkports (Art, Baud, Frames, Last), Connects auf Funkports, BBS-Summen und
+  Forward je Partner, NET/ROM-Knoten, -Nachbarn und beste Routen mit Qualität, dazu ein kurzer Hinweis des Sysops.
+  Am Ende steht ein maschinenlesbarer Block (POPT-STATUS/1, mit Version, Zeilenzahl und Prüfsumme, Beschreibung in
+  doc/specs/popt_status_block.txt), den andere Stationen auswerten können. Die Laufzeit zählt PoPT selbst in
+  data/notify_uptime.json (nur Start und letzter Herzschlag je Lauf). IP-Ports, Adressen, Passwörter, Nutzer-Rufzeichen und Sicherheitszahlen kommen nie hinein. Jeder Monat
   hat eine feste BID, ein Neustart erzeugt also kein zweites Bulletin. Der Knopf „Vorschau“ zeigt den Bericht,
   ohne ihn zu senden. Unabhängig vom Hauptschalter der Benachrichtigungen.
 - Telegram (Stufe 1): Benachrichtigungen an erlaubte Chats und /status (Kurzbericht). Der Bot verbindet nur nach

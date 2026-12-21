@@ -20,7 +20,7 @@ import copy
 import re
 
 from cfg.log_helpers import safe_text
-from cfg.notify_cfg import (CALL_MAX_LEN, CATEGORIES, CHAT_ID_RANGE, REPORT_NOTE_MAX, TELEGRAM_MAX_CHATS, WINDOW_RANGE,
+from cfg.notify_cfg import (CALL_MAX_LEN, CALLS_MAX, CATEGORIES, CHAT_ID_RANGE, REPORT_NOTE_MAX, TELEGRAM_MAX_CHATS, WINDOW_RANGE,
                             clean_topic, normalize_notify_cfg)
 from cfg.schema.notify import CATEGORY_TEXTS, ENTRIES, GROUPS
 
@@ -258,13 +258,16 @@ def sysop_call() -> str:
 
 
 def _collect_pr_mail(pm: dict, pm_form: dict, lang: int, errors: list):
-    call = str(pm_form.get('call', '') or '').strip().upper()
-    if call:
-        from core.notify.bbs_mail import valid_call
-        if len(call) > CALL_MAX_LEN or not valid_call(call):
-            errors.append(('notify.targets.pr_mail.call', 'notify_err_call',
-                           (label('notify.targets.*.call', lang),)))
-            return
+    from core.notify.bbs_mail import split_calls, valid_call
+    calls = split_calls(pm_form.get('call', ''))
+    if any(len(c) > CALL_MAX_LEN or not valid_call(c) for c in calls):
+        errors.append(('notify.targets.pr_mail.call', 'notify_err_call', (label('notify.targets.*.call', lang),)))
+        return
+    if len(calls) > CALLS_MAX:
+        errors.append(('notify.targets.pr_mail.call', 'notify_err_calls_many',
+                       (label('notify.targets.*.call', lang), CALLS_MAX)))
+        return
+    call = ', '.join(calls)
     if call or 'call' in pm:
         pm['call'] = call
     if pm.get('enabled') and not call and not sysop_call():

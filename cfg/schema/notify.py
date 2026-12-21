@@ -6,7 +6,7 @@ Changes take effect without a restart: the hub reads the config every second.
 '*' in notify.targets.* is the name of a target ('log', 'telegram', 'pr_mail', 'popup'). The global 'details' and
 'categories' are the defaults of a target that has none of its own.
 """
-from cfg.notify_cfg import (CALL_MAX_LEN, CHAT_ID_RANGE, REPORT_NOTE_MAX, REPORT_TOPIC_MAX, TELEGRAM_MAX_CHATS,
+from cfg.notify_cfg import (CALLS_FIELD_MAX, CALLS_MAX, CHAT_ID_RANGE, REPORT_NOTE_MAX, REPORT_TOPIC_MAX, TELEGRAM_MAX_CHATS,
                              TOKEN_MAX_LEN, WINDOW_RANGE)
 from cfg.schema import P
 
@@ -94,12 +94,14 @@ def _entries():
           ('Der Bot beantwortet /status der erlaubten Chats mit einem Kurzbericht.',
            'The bot answers /status of the allowed chats with a short report.'),
           'bool', owner=OWNER),
-        P('notify.targets.*.call', 'notify.pr_mail', ('Empfänger', 'Receiver'),
-          ('Rufzeichen, das die PR-Mail (persönliche lokale BBS-Mail) bekommt. Leer = Sysop-Call aus den '
-           'BBS-Einstellungen. Mails über neue Mails werden nie als Mail geschickt.',
-           'Call that gets the PR mail (personal local BBS mail). Empty = the sysop call of the BBS settings. '
-           'Notifications about new mail are never sent as mail.'),
-          'str', max_len=CALL_MAX_LEN, owner=OWNER),
+        P('notify.targets.*.call', 'notify.pr_mail', ('Empfänger', 'Receivers'),
+          (f'Rufzeichen, die die PR-Mail (persönliche lokale BBS-Mail) bekommen, bis zu {CALLS_MAX}, durch Komma '
+           'getrennt. Leer = Sysop-Call aus den BBS-Einstellungen. Die Mail bleibt in der eigenen BBS. Mails über '
+           'neue Mails werden nie als Mail geschickt.',
+           f'Calls that get the PR mail (personal local BBS mail), up to {CALLS_MAX}, separated by commas. Empty = '
+           'the sysop call of the BBS settings. The mail stays in the own BBS. Notifications about new mail are '
+           'never sent as mail.'),
+          'str', max_len=CALLS_FIELD_MAX, owner=OWNER),
         P('notify.status_report.enabled', 'notify.status_report', ('Monatsbericht erzeugen', 'Make a monthly report'),
           ('Am 1. des Monats ab 03:00 geht ein Statusbericht des Vormonats als Bulletin in die eigene BBS. Er '
            'wird nicht weitergeleitet. Inhalt sind nur öffentliche Zahlen: Funkports, Connects, BBS-Summen und '

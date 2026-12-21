@@ -45,8 +45,10 @@ TELEGRAM_MAX_CHATS = 20                         # chat ids of one bot
 CHAT_ID_RANGE = (-(10 ** 15), 10 ** 15)         # Telegram ids fit into 52 bits; groups are negative
 TOKEN_MAX_LEN = 80
 
-# PR mail target (core/notify/bbs_mail.py): receiver call with SSID
+# PR mail target (core/notify/bbs_mail.py): receiver calls with SSID, local only
 CALL_MAX_LEN = 9
+CALLS_MAX = 5                   # receivers of one PR mail ('call': 'MD1ABC, MD2XYZ')
+CALLS_FIELD_MAX = CALLS_MAX * (CALL_MAX_LEN + 2)
 
 # Monthly status report (core/notify/status_report.py): bulletin category (To field) and sysop note
 REPORT_TOPIC_DEFAULT = 'POPTST'

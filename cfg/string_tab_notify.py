@@ -380,4 +380,9 @@ STR_TABLE_NOTIFY = {
         '{} : {} caractères au plus.', '{}: nejvýše {} znaků.', '{}: najwyżej {} znaków.',
         '{}: no máximo {} caracteres.', '{}: al massimo {} caratteri.', '{}: не более {} знаков.',
         '{}: не більше {} знаків.', '{}: como máximo {} caracteres.'),
+    'notify_err_calls_many': (
+        '{}: höchstens {} Rufzeichen.', '{}: at most {} calls.', '{}: hoogstens {} roepnamen.',
+        '{} : {} indicatifs au plus.', '{}: nejvýše {} značek.', '{}: najwyżej {} znaków wywoławczych.',
+        '{}: no máximo {} indicativos.', '{}: al massimo {} nominativi.', '{}: не более {} позывных.',
+        '{}: не більше {} позивних.', '{}: como máximo {} indicativos.'),
 }

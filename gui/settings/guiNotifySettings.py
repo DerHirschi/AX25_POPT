@@ -162,7 +162,7 @@ class NotifySettings(SettingsTab):
         frame.columnconfigure(1, weight=1)
         ttk.Label(frame, text=nm.label('notify.targets.*.call', lang) + ':').grid(row=0, column=0, sticky='w')
         self._vars['pr_call'] = tk.StringVar(self, value=self._form['pr_mail']['call'])
-        ent = ttk.Entry(frame, textvariable=self._vars['pr_call'], width=12)
+        ent = ttk.Entry(frame, textvariable=self._vars['pr_call'], width=24)
         ent.grid(row=0, column=1, sticky='w', padx=(6, 0))
         self._tip(ent, nm.help_text('notify.targets.*.call', lang))
         self._vars['pr_call'].trace_add('write', lambda *_a: self._changed())
