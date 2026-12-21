@@ -147,6 +147,24 @@ class TestRx(GuardCase):
         self.assertEqual(len(infos), 1)
         self.assertEqual(self.seen()['MD2SAW-7|p3|direct']['n'], 3)
 
+    def test_logs3_throttled_errors_and_no_debug_per_frame(self):
+        from core.security import own_calls as oc
+        from cfg.log_helpers import Throttle
+        with mock.patch.object(oc, '_ERR_THROTTLE', Throttle(3600)):
+            self.g.register('broken2', lambda: (_ for _ in ()).throw(RuntimeError('boom')))
+            with self.assertLogs('PoPT', level='DEBUG') as logs:
+                for _ in range(5):
+                    self.g.refresh()
+                    self.g.rx(object(), 3, 'KISSTCP')                    # broken frame: AttributeError
+                    self.g.tx(object(), 3)
+                    self.g.rx(frame('MD2SAW-7'), 3, 'KISSTCP')          # heard again within the hour
+            text = [r.getMessage() for r in logs.records]
+        self.assertEqual(sum("'broken2' failed" in t for t in text), 1)
+        self.assertEqual(sum('own call RX' in t for t in text), 1)
+        self.assertEqual(sum('own call TX' in t for t in text), 1)
+        self.assertEqual(sum('heard from a foreign path' in t for t in text), 1)    # F6: no DEBUG in between
+        self.assertGreaterEqual(self.g.errors, 15)                                # counting goes on
+
     def test_t21_providers_and_errors(self):
         def broken():
             raise RuntimeError('boom')

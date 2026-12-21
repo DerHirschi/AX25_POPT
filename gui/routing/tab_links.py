@@ -168,6 +168,9 @@ class LinksTab(ttk.Frame):
                 locks=lock_text(s, peer) or s('rt_auto_locked_none')))
         lines += [
             s('rt_link_detail_transit').format(calls=' '.join(peer.get('no_transit_with', [])) or '-'),
+            s('rt_link_detail_self_only').format(
+                export=s('rt_yes') if peer.get('export_self_only') else s('rt_no'),
+                transit=s('rt_yes') if peer.get('transit_self_only') else s('rt_no')),
             'Stat: ' + '  '.join(f'{k}={v}' for k, v in peer['stats'].items()),
             f"{s('rt_last_message')}: {peer['last_error'] or '-'}",
         ]

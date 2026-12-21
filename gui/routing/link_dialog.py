@@ -1,5 +1,6 @@
 """Dialog 'New link' / 'Edit link' (TNN: LINKS + TYP [P] Port ALIAS:CALL Digis), plus the PoPT
-fields export filter (no_export_via) and N- on demand (constatus)."""
+fields export filter (no_export_via), transit lock (no_transit_with), "neighbour itself only" for
+reports and transit (export_self_only / transit_self_only) and N- on demand (constatus)."""
 from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -163,6 +164,11 @@ class LinkDialog(tk.Toplevel):
         tip('no_export_via', self._export)
         if not calls:
             ttk.Label(exp, text=s('rt_hint_export_no_links')).pack(anchor='w')
+        # of everything learned over this link only the neighbour itself is announced on other links
+        self._export_self = tk.BooleanVar(self, value=bool(data.get('export_self_only', False)))
+        self._export_self_cb = ttk.Checkbutton(exp, text=s('rt_chk_export_self_only'), variable=self._export_self)
+        self._export_self_cb.pack(anchor='w')
+        tip('export_self_only', self._export_self_cb)
         row += 1
         # PoPT transit lock (no forwarding between this link and the marked links)
         tra = ttk.LabelFrame(frm, text=s('rt_lbl_transit_lock'), padding=4)
@@ -180,6 +186,14 @@ class LinkDialog(tk.Toplevel):
         tip('no_transit_with', self._transit)
         if not t_calls:
             ttk.Label(tra, text=s('rt_hint_export_no_links')).pack(anchor='w')
+        # transit between this link and other links only to / from the neighbour itself
+        self._transit_self = tk.BooleanVar(self, value=bool(data.get('transit_self_only', False)))
+        self._transit_self_cb = ttk.Checkbutton(tra, text=s('rt_chk_transit_self_only'), variable=self._transit_self)
+        self._transit_self_cb.pack(anchor='w')
+        tip('transit_self_only', self._transit_self_cb)
+        row += 1
+        ttk.Label(frm, text=s('rt_hint_self_only_test'), wraplength=420, justify=tk.LEFT).grid(
+            row=row, column=0, columnspan=4, sticky='w')
         row += 1
         btn = ttk.Frame(frm)
         btn.grid(row=row, column=0, columnspan=4, sticky='e', pady=(8, 0))
@@ -203,6 +217,10 @@ class LinkDialog(tk.Toplevel):
         self._axip_ip_entry.configure(state=state)
         self._axip_port_entry.configure(state=state)
         self._constatus_cb.state(['!disabled'] if self._selected_type() == 'N-' else ['disabled'])
+        # both switches have no effect on local stations (L/L+): locked there (config_check warns)
+        local = ['disabled'] if self._selected_type() in LOCAL_LINK_TYPES else ['!disabled']
+        self._export_self_cb.state(local)
+        self._transit_self_cb.state(local)
 
     def _error(self, key: str, **args):
         messagebox.showerror('Link', self._getTabStr(key).format(**args), parent=self)
@@ -236,6 +254,8 @@ class LinkDialog(tk.Toplevel):
             constatus=self._constatus.get(),
             no_export_via=[self._export_calls[i] for i in self._export.curselection()],
             no_transit_with=[self._transit_calls[i] for i in self._transit.curselection()],
+            export_self_only=bool(self._export_self.get()),
+            transit_self_only=bool(self._transit_self.get()),
         ))
         if link is None:
             return self._error('rt_err_link_data')

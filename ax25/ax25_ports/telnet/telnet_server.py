@@ -22,6 +22,7 @@ from ax25.ax25_ports.telnet.access_log import TelnetAccessLog, safe_text, MAX_CA
 from ax25.ax25_ports.telnet.security_hook import TelnetSecurity
 from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
 from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output
+from cfg.log_helpers import mask_host
 from cfg.logger_config import logger, LOG_BOOK
 from ax25.ax25Error import fmt_addr
 
@@ -33,6 +34,10 @@ COUNT_SEC = 1.0                # security traffic counter interval
 MAX_INPUT_QUEUED = 64 * 1024   # input handed to the port but not processed yet: above -> stop reading (T3)
 RESUME_INPUT = 16 * 1024       # ... read again below this
 LISTEN_BACKLOG = 16
+ACCEPT_PAUSE = 1.0             # accept() failed (e.g. EMFILE): stop listening this long, no busy loop
+ACCEPT_LOG_SEC = 60.0          # ... and log it at most once per this time
+SHUTDOWN_SEND_SEC = 0.5        # stop: goodbye to one client at most this long ...
+SHUTDOWN_TOTAL_SEC = 1.5       # ... and to all of them together (inside stop()'s join of 3 s)
 
 LOGIN = 'login'
 ONLINE = 'online'
@@ -237,6 +242,9 @@ class TelnetServer:
         self._auth_thread = None
         self._next_count = 0.0
         self.local_addr = None
+        self._accept_paused_until = 0.0
+        self._accept_logged = -ACCEPT_LOG_SEC
+        self._accept_errors = 0
 
     # ------------------------------------------------------------------ life
     def start(self):
@@ -305,11 +313,13 @@ class TelnetServer:
                     if key.data is None:
                         self._accept()
                     else:
-                        self._read(key.data)
+                        self._guarded(key.data, self._read)
                 now = self._clock()
+                if self._accept_paused_until and now >= self._accept_paused_until:
+                    self._resume_accept()
                 self._auth_results(now)
                 for session in list(self._sessions.values()):
-                    self._service(session, now)
+                    self._guarded(session, self._service, now)
                 if now >= self._next_count:
                     self._next_count = now + COUNT_SEC
                     self._count_traffic()
@@ -318,20 +328,49 @@ class TelnetServer:
         finally:
             self._shutdown()
 
-    def _shutdown(self):
-        for session in list(self._sessions.values()):
+    def _guarded(self, session, fnc, *args):
+        """ An unexpected error while serving one client closes that client, never the server
+        (hardening: one bad session took the listener down for everybody). """
+        try:
+            fnc(session, *args)
+        except Exception as ex:
+            logger.error(f'Port {self.port_id}: Telnet session error ({mask_host(session.ip)}): {ex}', exc_info=True)
             try:
-                session.sock.setblocking(True)
-                session.sock.settimeout(0.5)
-                session.sock.sendall(session.take_out() + encode_output(f'\r{MSG_SHUTDOWN}\r'.encode()))
+                if session.state == ONLINE:
+                    self._port.submit_client_closed(session)
+                self._close(session, 'error', notify_port=False)
+            except Exception as ex2:
+                logger.error(f'Port {self.port_id}: Telnet session close failed: {ex2}')
+                self._sessions = {key: value for key, value in self._sessions.items() if value is not session}
+
+    def _shutdown(self):
+        # listener first: a port reinit can bind again at once
+        if self._listen is not None:
+            try:
+                if self._sel is not None:
+                    self._sel.unregister(self._listen)
+            except (KeyError, ValueError, OSError):
+                pass
+            try:
+                self._listen.close()
             except OSError:
                 pass
+        # clients that do not read (full TCP window) cost at most SHUTDOWN_TOTAL_SEC together; before,
+        # 0.5 s each (100 sessions: 50 s) outlived stop() and the port loop (hardening)
+        end = time.monotonic() + SHUTDOWN_TOTAL_SEC
+        for session in list(self._sessions.values()):
+            left = min(SHUTDOWN_SEND_SEC, end - time.monotonic())
+            if left > 0.01:
+                try:
+                    session.sock.setblocking(True)
+                    session.sock.settimeout(left)
+                    session.sock.sendall(session.take_out() + encode_output(f'\r{MSG_SHUTDOWN}\r'.encode()))
+                except OSError:
+                    pass
             self._close(session, 'shutdown', notify_port=False)
         try:
             if self._sel is not None:
                 self._sel.close()
-            if self._listen is not None:
-                self._listen.close()
         except OSError:
             pass
         logger.info(f'Port {self.port_id}: Telnet server stopped')
@@ -345,8 +384,38 @@ class TelnetServer:
         except (BlockingIOError, InterruptedError):
             return
         except OSError as ex:
-            logger.warning(f'Port {self.port_id}: Telnet accept: {ex}')
+            self._accept_failed(ex)
             return
+        try:
+            self._accept_new(sock, addr)
+        except Exception as ex:
+            logger.error(f'Port {self.port_id}: Telnet accept error: {ex}', exc_info=True)
+            self._hard_close(sock)
+
+    def _accept_failed(self, ex):
+        """ The pending connection stays in the backlog: without a pause select() reports it again
+        at once - a busy loop with one log line per round (hardening). """
+        now = self._clock()
+        self._accept_errors += 1
+        if now - self._accept_logged >= ACCEPT_LOG_SEC:
+            more = f' ({self._accept_errors} times)' if self._accept_errors > 1 else ''
+            logger.warning(f'Port {self.port_id}: Telnet accept: {ex}{more}')
+            self._accept_logged = now
+            self._accept_errors = 0
+        try:
+            self._sel.unregister(self._listen)
+        except (KeyError, ValueError, OSError):
+            pass
+        self._accept_paused_until = now + ACCEPT_PAUSE
+
+    def _resume_accept(self):
+        self._accept_paused_until = 0.0
+        try:
+            self._sel.register(self._listen, selectors.EVENT_READ, None)
+        except (KeyError, ValueError, OSError):
+            pass
+
+    def _accept_new(self, sock, addr):
         ip = str(addr[0])
         cfg = self._port.telnet_cfg
         reason = self.security.admit(ip)
@@ -463,20 +532,23 @@ class TelnetServer:
                 session, ok, reason = self._result_q.get_nowait()
             except queue.Empty:
                 return
-            if session.state != LOGIN or session.login.state != AUTH_WAIT:
-                continue
-            login = session.login
-            call = login.call
-            message = ''
-            if ok and not self._port.reserve_call(call):
-                ok, reason, message = False, 'busy', MSG_ALREADY
-            if ok and not self._port.node_station():
-                self._port.release_call(call)
-                ok, reason, message = False, 'no_node', 'Node not available.'
-            session.send_raw(login.auth_result(ok, reason, now, message=message))
-            if ok:
-                self._online(session, call, reason)
-            self._after_login_step(session)
+            self._guarded(session, self._auth_result, ok, reason, now)
+
+    def _auth_result(self, session, ok: bool, reason: str, now: float):
+        if session.state != LOGIN or session.login.state != AUTH_WAIT:
+            return
+        login = session.login
+        call = login.call
+        message = ''
+        if ok and not self._port.reserve_call(call):
+            ok, reason, message = False, 'busy', MSG_ALREADY
+        if ok and not self._port.node_station():
+            self._port.release_call(call)
+            ok, reason, message = False, 'no_node', 'Node not available.'
+        session.send_raw(login.auth_result(ok, reason, now, message=message))
+        if ok:
+            self._online(session, call, reason)
+        self._after_login_step(session)
 
     def _online(self, session, call: str, mode: str):
         login = session.login
@@ -489,7 +561,7 @@ class TelnetServer:
         session.queued_lines += session.editor.feed(b'')
         self.security.login_ok(session.ip, call)
         self.access_log.log('login_ok', self.port_id, session.ip, call, mode=mode)
-        LOG_BOOK.info(f'Telnet port {self.port_id}: {call} logged in from {session.ip} ({mode})')
+        LOG_BOOK.info(f'Telnet port {self.port_id}: {call} logged in from {mask_host(session.ip)} ({mode})')
         self._port.submit_session(session)
 
     def _pause_reading(self, session):

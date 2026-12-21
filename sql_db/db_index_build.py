@@ -53,6 +53,7 @@ class IndexBuildMixin:
     _index_build_stop = None
     _index_yield = None             # set by a write that waited WRITE_WAIT_MAX
     _index_no_yield = False         # night window: writes wait for the build
+    _night_wait_logged = False      # one log line per night build when a write has to wait for it
     _pending_indexes = None
     _index_build_done = 0
     _pending_lock = threading.Lock()
@@ -132,7 +133,13 @@ class IndexBuildMixin:
 
     def _write_blocked(self):
         """ DBBase._acquire: a write waited WRITE_WAIT_MAX for the gate. The build gives way (not at night). """
-        if not self._index_no_yield and self._index_yield is not None:
+        if self._index_no_yield:
+            if not self._night_wait_logged:          # R20b NIT: the night wait has no limit - say so, once
+                self._night_wait_logged = True
+                logger.warning(self._logTag + "a write waits for the index build in the night window "
+                                              "(no time limit until the index is done)")
+            return
+        if self._index_yield is not None:
             self._index_yield.set()
 
     def stop_index_build(self, timeout: float = 5.0) -> bool:
@@ -204,8 +211,10 @@ class IndexBuildMixin:
                         self._requeue(job)
                         break
                 report(step, table, name, 'start', 0)
-                logger.info(self._logTag + f"Index {name} on {table}: creating in the background ...")
+                logger.info(self._logTag + f"Index {name} on {table}: creating in the background"
+                                           f"{' (night window: writes wait until it is done)' if night else ''} ...")
                 start = time.monotonic()
+                self._night_wait_logged = False
                 self._index_no_yield = night
                 self._index_yield.clear()
                 try:
