@@ -1,0 +1,751 @@
+# PoPT Remote Protocol (PRP)
+
+| | |
+|---|---|
+| Status | draft, content DEV-PRP (PRP>DOKU-1), text DEV-Doku; reviewed by DEV-PRP (PRP>DOKU-2) |
+| Version | no protocol version on the wire; peers are told apart by the PoPT version in the station identification – document 2026-12-21 (code `feature/prp` @ 4a8c2d00, PoPT 2.127.41) |
+| Owner | DEV-PRP |
+| Code | `prp/prp_protocol_handler.py` (frame, escaping, dispatch), `prp/prp_dec_fnc.py` (OPT byte), `fnc/crc_fnc.py` (CRC), `prp/prp_rx_processor.py` (receive, resync, ABORT), `prp/prp_tx_buffer.py` (send priority, preemption), `prp/prp_handshake_handler.py`, `prp/prp_auth_handler.py`, `prp/prp_password.py`, `prp/prp_state_manager.py`, `prp/prp_control_handler.py`, `prp/prp_remote.py` (`PRPremote`, one per connection), `prp/prp_remote_monitor.py`, `prp/prp_mon_decoder.py`, `prp/prp_log_stream.py`, `prp/prp_admin/*` (PRP-Admin), `UserDB/rights_manager.py` (`PRPRightsManager`); carriers `ax25/ax25_l3/ax25Connection.py` (`_prp_rx`), `ax25/ax25_netrom/l4_session.py` (`_init_prp`, `_prp_cron`); L3 transport `prp/prp_l3/*` (appendix, off) |
+| Layer | inside the data stream of an existing connection: AX.25 I frames (PID 0xF0) or a NET/ROM L4 circuit; binary frames between normal text; no own PID, no own port |
+| Tests | `tests/test_prp_phase1.py`, `tests/test_prp_phase2.py`, `tests/test_prp_options.py`, `tests/test_prp_remote_smoke.py`, `tests/test_prp_rx_resync.py`, `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_password.py`, `tests/test_prp_close_on_cleanup.py`, `tests/test_prp_mon_decoder.py`, `tests/test_prp_log_stream.py`, `tests/test_prp_netrom_l4.py`, `tests/test_prp_admin_*.py`, `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py` |
+
+## Kurzfassung (Deutsch)
+
+PRP ist das Fernsteuer-Protokoll zwischen zwei PoPT-Stationen. Es läuft als binäre Rahmen (Kennung `8D 81`)
+mitten im Datenstrom einer bestehenden AX.25- oder NET/ROM-Verbindung, zwischen dem normalen Text. Darüber laufen
+Handshake, Anmeldung (Challenge-Response, das Passwort geht nie über die Luft), Fern-Monitor, Log-Stream,
+komprimierte CLI-Ausgabe (CLI-ESC) und die Fernwartung PRP-Admin. Nichts ist verschlüsselt (Amateurfunk), nur
+LZHUF-komprimiert; Admin-Anfragen werden nach dem Login signiert. PoPT sendet von sich aus nichts: der automatische
+Handshake ist ab Werk aus (`handshake_always`), Fernzugriff braucht `remote_access_allowed`, die Rechte der
+Gegenstation in der UserDB und für PRP-Admin die Stufe „admin“ und ein Passwort (min. 8 Zeichen). Nur
+PoPT↔PoPT; FBB, TNN und BPQ sind nicht betroffen. Der gesicherte Transport PRP-L3 (Anhang) ist ein Entwurf und im
+Betrieb aus.
+
+## 1. Purpose
+
+- Remote control of one PoPT station by another: remote monitor, log stream, compressed CLI output, remote
+  administration (configuration, user DB, statistics, logs, files, restart, external programs).
+- Peers: PoPT↔PoPT only. No foreign system speaks or understands PRP, and PRP is not modelled on a foreign
+  protocol. The only link to a common convention is the station identification `{Software-Version-Flags}`
+  (see `cli_station_ident_login.md`, owner DEV-CLI).
+- PRP runs inside an existing connection, in the middle of the normal text: AX.25 I frames (PID 0xF0) or a
+  NET/ROM L4 circuit. Ordering and retransmission are done by AX.25 L2 or NET/ROM L4; PRP has no retransmission
+  of its own on these ways (the L3 transport is off, see the appendix).
+- "L4" is the PoPT-internal name for this frame layer on top of the connection stream; it is not OSI layer 4.
+- Every connection has a `PRPremote` instance (`prp/prp_remote.py`), also without a PoPT peer. The receive path
+  searches **every** received block for `8D 81`; non-PRP bytes go unchanged to the CLI/QSO display
+  (`prp/prp_rx_processor.py` `process`).
+- Roles: **client** = the station that controls (sysop, PRP-Admin window); **server** = the station that is
+  controlled. One connection can be both at the same time.
+
+Code of the carriers: `ax25/ax25_l3/ax25Connection.py` `_prp_rx`;
+`ax25/ax25_netrom/l4_session.py` `_init_prp`, `_prp_cron` and its receive path.
+
+## 2. Frame format
+
+Code: `prp/prp_protocol_handler.py` (`encode_frame`, `decode_and_dispatch`), `prp/prp_dec_fnc.py`
+(`pack_6bit_int_and_bool`), `fnc/crc_fnc.py` (`crc16_ccitt`).
+
+| Offset | Size | Field | Values / meaning |
+|---|---|---|---|
+| 0 | 2 | flag | `0x8D 0x81` |
+| 2 | 1 | OPT | bit 0–5 OPT-ID, bit 6 F1, bit 7 F2 |
+| 3 | 2 | LEN | payload length **after** compression and escaping, little endian, max. 65535 |
+| 5 | LEN | payload | escaped, optionally LZHUF-compressed |
+| 5+LEN | 2 | CRC | CRC-16, low byte first |
+
+- **F2** = payload is LZHUF-compressed (set only if the result is shorter; `encode_frame`). LZHUF is the only
+  compression.
+- **F1** for OPT ≥ 20: 1 = command/request (CMD), 0 = answer (RESP/ACK).
+- **F1 for OPT 0–19 (monitor) means something else:** 1 = the overheard frame was sent by the station itself,
+  0 = received (`prp_remote_monitor.py` `send_single_frame`: `tx_flag=tx` of the frame).
+- **LEN** above 65535: the encoder refuses the frame (log error, `encode_frame` OverflowError).
+- **Escaping** (`encode_frame`): first 0x8F → `8F 9B`, then 0x8D → `8F 92`; receive the other way round
+  (`decode_and_dispatch`). Flag, OPT, LEN and CRC are **not** escaped.
+- **CRC**: CRC-16/CCITT-FALSE (polynomial 0x1021, init 0xFFFF, no reflection, XorOut 0x0000) over OPT + LEN +
+  escaped payload (without the flag), sent **low byte first** (`fnc/crc_fnc.py` `crc16_ccitt`, code comment:
+  SMACK CRC as in TheFirmware 2.42). Check value for "123456789": 0x29B1.
+- **Order when sending**: payload → LZHUF (if shorter) → escaping → header → CRC → flag in front.
+- ACK/NACK characters are **one byte**: `O` (0x4F) = ACK, `F` (0x46) = NACK (`PRP_ACK`, `PRP_NACK`).
+- **PRP-ABORT** is the fixed byte string `8D 81 15 00 00 0F 64` (OPT 21, F1 = 0, LEN 0).
+
+### 2.1 Detection on receive
+
+Code: `prp/prp_rx_processor.py`.
+
+1. `8D 81` found and at least 5 bytes there → read OPT and LEN.
+2. The payload area must obey the escape rule (no raw 0x8D, 0x8F only before 0x92/0x9B, `_escaping_ok`);
+   otherwise the 0x8D is plain text and the search continues at the next byte.
+3. Frame incomplete → keep the rest, continue with the next block (`_rest_buffer`).
+4. CRC wrong → `EncodingWarning`, the 0x8D is plain text, search continues at the next byte (nothing dropped).
+5. If a block ends with 0x8D, this byte is held back (it could be the start of a flag).
+
+- Non-PRP bytes between frames keep their order and go to the CLI.
+- If the PRP-ABORT pattern appears inside a frame that has been started, the started frame is dropped
+  (`process`; the search only looks up to frame end + 6).
+
+### 2.2 OPT-IDs
+
+Complete list, `prp/prp_const.py`.
+
+| OPT | Name | CMD (F1 = 1) | RESP (F1 = 0) | Acknowledged? |
+|---|---|---|---|---|
+| 0–19 | monitor port n | – (F1 = direction) | – | no |
+| 20 | handshake | identification [+ `00` + states] | identification [+ `00` + states] / `F` | the answer is the acknowledgement |
+| 21 | abort | abort wish (CLI-ESC) | ABORT frame | no |
+| 22 | disconnect | empty | – (no answer) | no |
+| 23 | login REQ | empty | 16 byte nonce / `F` | – |
+| 24 | login RESP | 32 byte SHA-256 | `O` / `F` | – |
+| 25 | logout | empty | empty | answer = acknowledgement |
+| 26 | state update | key list | accepted keys / `O` / `F` | yes |
+| 27 | PRP-Admin | admin payload | admin payload | via admin SEQ |
+| 28 | log stream | records (server → client, F1 = 1) | – | no |
+| 30–34, 39 | L3 (appendix) | | | |
+| 62 | CLI-ESC | compressed CLI text | – | no |
+| 63 | batch | several complete PRP frames, compressed together | – | no |
+
+- `PRP_DONT_ACK` = 20, 21, 22, 23, 24, 27: for these no central "pending state" acknowledgement runs
+  (`decode_and_dispatch`).
+- Unknown OPT-ID: warning in the log ("Possibly older PoPT version?"), frame ignored.
+- The monitor decoder (overhearing foreign PRP connections) knows only 0–19 and the entries of `PRP_CTL_TAB`.
+
+### 2.3 Payloads
+
+**Monitor (0–19)**: 3 byte BCD time (HH MM SS) + raw AX.25 frame as received/sent; optionally LZHUF, then
+escaped. OPT-ID = port number.
+
+**Handshake (20)**, `prp/prp_handshake_handler.py`:
+
+- Short form: only the station identification in ASCII, e.g. `{PoPT-2.127.41-4}`.
+- Long form: identification, `00`, then a state list as in OPT 26 (all public own states). Detection: the
+  payload contains a 0x00 → long form.
+- Answer in the same form as the request; refusal = `F`.
+- Identification format `{<software>-<version>-<flags>}`; flags: first digit charset (4 = UTF-8), `D` = DIDADIT
+  receive, `?` = "I do not know you" (`cli/cli_main/cliMain.py` `_get_own_identy_str`, `cli/cliStationIdent.py`).
+  Defined in `cli_station_ident_login.md` (DEV-CLI).
+
+**Login (23/24)**, `prp/prp_auth_handler.py`: nonce 16 bytes (`os.urandom`); answer
+`SHA256( SHA256(password UTF-8) ‖ nonce )` = 32 bytes; result `O` / `F`.
+
+**State update (26)**, `prp/prp_state_manager.py`: repeated `key-ID (1 byte) | length (1 byte) | value
+(0–255 bytes)`. The key-ID is the position of the key in the code's state list (`stat_identy` = 0); new keys
+are only appended.
+
+| ID | Key | Type | Coding |
+|---|---|---|---|
+| 0 | `stat_identy` | private | never sent as a state, not even in the handshake (there the identification goes only as text in front of the `00`) |
+| 1 | `cli_rem_mon` | bool | `00` / `01` |
+| 2 | `gui_rem_mon` | bool | `00` / `01` |
+| 3 | `rem_mon_port` | uint8 | 0–19 only; any other value is refused (the answer does not contain this key) |
+| 4 | `rem_mon_incl` | call list | NUL-separated UTF-8 calls + `00 00`; empty list = `00 00`; a list without the closing `00 00` is read as an empty list (= no filter) |
+| 5 | `rem_mon_excl` | call list | as 4 |
+| 6 | `batch_mode` | enum | 0 = auto, 1 = on, 2 = off |
+| 7 | `batch_wait` | uint16 LE | seconds |
+| 8 | `cli_esc` | bool | `00` / `01` |
+| 9 | `login_ok` | private | never sent, ignored on receive |
+| 10 | `log_stream` | bool | log stream on/off (login + right `prp_admin`) |
+| 11 | `log_level` | uint8 | minimum level 10/20/30/40/50 (DEBUG … CRITICAL) |
+| 12 | `log_src` | uint8 | source bit mask, see log stream |
+| 13 | `log_wait` | uint16 LE | collecting time in seconds, 0–600 |
+
+Answer: the keys actually accepted, in the same format (the client records only these as the peer's state;
+keys not confirmed count as refused); `O` if the request was valid but nothing was left to encode (today's server
+practically never sends `O`, it confirms every accepted key singly; the client understands `O`); `F` if no key
+was accepted or nothing could be decoded. Unknown key-IDs are skipped. Switching off (bool → False) is always
+allowed.
+
+**Log stream (28)**, `prp/prp_log_stream.py`: sequence of records `time (3 byte BCD) | head (1 byte: bit 7–5
+level, bit 4–0 source) | text (UTF-8, max. 200 characters) | 00`. Level 1–5 = DEBUG, INFO, WARNING, ERROR,
+CRITICAL. Level 0 = meta record: source is the meta type, text the count (ASCII): 1 REPEAT (the previous line
+repeated n times), 2 DROPPED (n lines dropped, ring buffer full). Every run of whitespace in the log text (also tab,
+line break, several spaces) and 0x00 become one space. IP addresses are masked and the text of an exception is
+appended; then the text is cut to 200 characters. Sources (bit in `log_src`): bit 0 PoPT (logger "PoPT"), bit 1 BBS ("BBS"), bit 2 PRP-Admin
+("PRP-Admin"), bit 3 NetRom ("NetRomTraffic"), bit 4 logbook ("Logbook"). Frames are sent with F1 = 1,
+LZHUF-compressed, no ACK.
+
+**CLI-ESC (62)**: compressed CLI text of the connection. Only sent if the finished frame (with escaping, header
+and CRC) is at least 16 bytes shorter than the plain text (`PRP_ESC_MIN_GAIN`); otherwise the text goes out as
+normal CLI output.
+
+**Batch (63)**: payload = sequence of complete frames **with** flag and CRC (monitor frames, each
+uncompressed), the whole compressed once. Collecting into batches starts only when more than
+`PRP_BATCH_MIN_PACK` = 4 monitor frames have been collected; a single batch may still contain only 1 frame.
+The target size of a batch frame is one L2 send window (PacLen × MaxFrame); this is not a hard limit, a batch
+frame can exceed it (a single large frame, or after 3 compression attempts).
+
+**PRP-Admin (27)**, `prp/prp_admin/*`: `ADMIN-FLAG (1 byte) | SEQ (1 byte) | data`.
+
+| Bit of ADMIN-FLAG | Name | Meaning |
+|---|---|---|
+| 7 | S | request: signed, the last 4 bytes of the data are the HMAC tag; answer: always 0 (formerly "E = encrypted", abolished) |
+| 6 | N | NACK (answer only, data empty) |
+| 5 | V2 | request: client understands v2 answers; answer: data in v2 format |
+| 4–0 | sub-op | see table |
+
+SEQ: uint8 per connection. The server does not reorder and does not wait for gaps: a new SEQ (up to 127 ahead)
+is executed at once and counting continues from it; a SEQ 128 or more behind counts as old or duplicate and is
+ignored. Refused requests also use up their SEQ. Requests are compact JSON (e.g.
+`{"op":"ping"}`); answers to older clients are JSON without spaces.
+
+| Sub-op | Name | ops (first = default) |
+|---|---|---|
+| 0 | GET_CONFIG | get, list, info |
+| 1 | SET_CONFIG | set, reset |
+| 2 | GET_USERDB | get, list |
+| 3 | SET_USERDB | set |
+| 4 | GET_STATS | get, list (list: calls only) |
+| 5 | CLEAR_STATS | clear |
+| 6 | GET_LOGS | get |
+| 7 | CLEAR_LOGS | clear |
+| 8 | DISCONNECT_ALL | disconnect_all |
+| 9 | RESTART_POPT | restart, extproc_start, extproc_stop, extproc_restart |
+| 10 | REBOOT | reboot |
+| 11 | SHUTDOWN | shutdown |
+| 12 | FILE_DOWNLOAD | info, chunk, list |
+| 13 | FILE_CHUNK_REQ | chunk |
+| 14 | SYS_INFO | sysinfo, extproc_list |
+| 15 | PING | ping |
+| 16 | RUN_COMMAND | run |
+| 17 | CANCEL | cancel (v2: `{"s": <SEQ>}`, drops the parts of that answer not yet queued, same connection only; needs no login; no answer) |
+
+The sub-op in the ADMIN-FLAG decides; the `op` field may only select a variant allowed for that sub-op
+(`prpAdmin_handler.py` `SUB_OP_OPS`).
+
+v2 answer data: `CTL (1 byte) | [IDX u16 LE | TOTAL u16 LE] (only with MULTI) | DATA`. CTL bit 0–2 status
+(0 ok, 1 error, 2 unchanged), bit 3 MULTI (answer in parts), bit 4 Z (the assembled body is LZHUF-compressed),
+bit 5–7 reserved (0). Body: ok = HLEN (uvarint) + head (JSON object without "status") + RAW (optional);
+error = reason, UTF-8, cut to 400 bytes; unchanged = empty. A binary answer to a v1 client is replaced by the
+text "binary response needs v2". If the request carries `"h"` = CRC32 of the ok body of the client's
+cached answer and the new body is equal, the answer is CTL = unchanged only (3 byte admin payload). As soon as a
+body does not fit into one part (part size max(128, PacLen × MaxFrame − 9)), it is compressed once and cut into
+parts (`prpAdmin_v2.py`), so a single-part answer can also carry Z = 1: part ≥ 128 bytes, head 5 bytes,
+≤ 65535 parts, part ≤ PacLen × MaxFrame; parts go through the stream queue, the next part is queued only when no
+admin frame is left in the TX buffer. Small answers (one part) go as priority frames.
+
+Signature (`prpAdmin_sig.py`), from `PRP_VER_ADM_SIG`:
+
+```
+K   = HMAC-SHA256( SHA256(password), "PRP-ADM-SIG" ‖ nonce )          ; both sides, after a successful login
+TAG = HMAC-SHA256( K, COUNTER(4 byte LE) ‖ ADMIN-FLAG(with S) ‖ SEQ ‖ data )[0:4]
+```
+
+COUNTER counts every signed request from 0 and restarts at 0 at every login (new key, `set_tx_key` /
+`set_rx_key` after the login); it is not in the frame. The server accepts the expected counter up to +8 ahead
+and continues from there; an old request cannot be replayed. After 3 consecutive signature errors the server
+ends the login; every valid signature resets this error count.
+
+## 3. Procedures
+
+Example: MD1ABC (client) is connected to MD2XYZ (server).
+
+### 3.1 Handshake
+
+```
+MD1ABC -> MD2XYZ   OPT 20 CMD  "{PoPT-2.127.41-4}" 00 <states>    ; long form
+MD1ABC <- MD2XYZ   OPT 20 RESP "{PoPT-2.127.41-4D}" 00 <states>   ; or "F" = refused
+```
+
+- **When is it sent?**
+  - Automatically only if the CLI detects a station identification `{…}` in the received lines **and**
+    `handshake_always` is on: per station (UserDB `prp_handshake_always`) before global
+    (`prp_cfg.handshake_always`, **off by default**). `cliMain._software_identifier` → `_init_popt_remote` →
+    `PRPHandshakeHandler.init_from_cli`.
+  - Otherwise only by hand (PRP-Admin window / GUI: `PRPremote.manual_handshake`).
+- **Server**: checks only `is_remote_access_allowed` (global switch `remote_access_allowed`, block list, blocked
+  base call). Then answer with own identification and states, otherwise `F`. The identification only has to be
+  syntactically valid; the software is **not** checked for "PoPT".
+- `cli_esc` is set on in the handshake if `cli_esc_always` is on (UserDB before `prp_cfg`, on by default).
+- **Client**: answer with identification → handshake done (`is_completed`), then `auto_login()` (only if the
+  UserDB entry `prp_auto_login` is on for this station and a password is stored).
+- Timeout: section 5.
+
+### 3.2 Login
+
+```
+MD1ABC -> MD2XYZ   OPT 23 CMD  (empty)
+MD1ABC <- MD2XYZ   OPT 23 RESP nonce(16)                 ; or "F" without challenge
+MD1ABC -> MD2XYZ   OPT 24 CMD  SHA256(SHA256(pw) ‖ nonce)
+MD1ABC <- MD2XYZ   OPT 24 RESP "O" | "F"
+```
+
+- The server sends **no** challenge but `F` at once if: no handshake, a login waiting time is running, the call
+  is blocked, too many open challenges (limits in section 5). These refusals do not count as failed attempts.
+- A challenge is valid for exactly one answer; a new challenge replaces the open one of the connection.
+- A client never answers a challenge that its own PoPT instance issued as a server (mirror protection,
+  `_NonceRegistry.is_ours`, 600 s); it reports this as `login_fail` to the security system.
+- Password: `auth_password` of the base call in the UserDB, falling back to the SSID entry
+  (`UserDB/rights_manager.py` `get_auth_password`). Both sides need it in clear text.
+- After success both sides derive the signature key (section 2.3).
+- Logout: `OPT 25 CMD` empty → the server switches `login_ok` off, drops the key and answers `OPT 25 RESP`
+  empty. The server also ends the login after 3 consecutive wrong admin signatures (`revoke_admin_login`).
+
+### 3.3 Normal operation
+
+```
+MD1ABC -> MD2XYZ   OPT 26 CMD  02 01 01  03 01 01                  ; gui_rem_mon = on, rem_mon_port = 1
+MD1ABC <- MD2XYZ   OPT 26 RESP 02 01 01  03 01 01                  ; both accepted
+MD1ABC <- MD2XYZ   OPT 1 (F1=0) <3 byte BCD time><AX.25 frame>     ; monitor, single or as batch (63)
+MD1ABC -> MD2XYZ   OPT 27 CMD  <ADMIN-FLAG><SEQ><JSON>             ; PRP-Admin, answer OPT 27 RESP
+MD1ABC <- MD2XYZ   OPT 62 CMD  <compressed CLI text>               ; only if cli_esc on and gain ≥ 16 bytes
+```
+
+- Services are switched on and off only by state update (26). Switching on checks the right of the peer
+  (`is_key_allowed`): `gui_rem_mon`, `cli_rem_mon`, `cli_esc` per function; `log_stream` needs login + right
+  `prp_admin`. Switching off is always allowed.
+- Remote monitor filter on the server (`prp_remote_monitor.py` `update`): only port `rem_mon_port`; the own
+  PRP connection (both directions) never; `rem_mon_excl`, `rem_mon_incl` by from/to call.
+- `batch_mode` auto: send singly while the send path is free, otherwise collect; on: always collect; off: never
+  collect.
+- Log stream: switched on by state update (`log_stream` = True plus `log_level`, `log_src`, `log_wait`). Ring of
+  200 lines, overflow counts DROPPED; equal successive lines become REPEAT. Sent only when the priority queue, the normal
+  CLI output and the stream queue are empty and no started frame is still waiting, at the earliest after `log_wait` seconds; ERROR and CRITICAL at once. A
+  frame is at most PacLen × MaxFrame. Own PRP messages below WARNING are not streamed. Logout, disconnect or
+  `log_stream` = False end the stream; a started frame is cut off by ABORT (OPT 21).
+- The server needs the handshake **only for the login**. State updates (26) and admin requests (27) are
+  checked by rights (and login), not by the handshake state. The client (GUI) sends them only after the
+  handshake.
+
+### 3.4 Send priority (TX buffer)
+
+Code: `prp/prp_tx_buffer.py`.
+
+1. Rest of a started PRP frame (a frame is never interrupted by other bytes).
+2. Priority queue: control, handshake, login, state, CLI-ESC, admin (small answers).
+3. Normal CLI output of the connection (only between PRP frames).
+4. Stream queue: remote monitor, log stream, large admin answers in parts.
+
+- A stream frame starts in an I frame that already carries other bytes only if it fits completely.
+- **Preemption**: if priority or CLI data are waiting and the running stream frame has more than one packet left,
+  it is aborted (ABORT frame in front of the priority queue). OPT-IDs in `requeue_opt_ids` (log stream, admin
+  parts) are queued again afterwards; monitor data are dropped.
+
+### 3.5 End
+
+- The normal end is the end of the AX.25 / NET/ROM connection; PRP has no teardown of its own. `conn_cleanup`
+  calls `PRPremote.close()` (ends the log stream subscription).
+- `OPT 22 CMD` (disconnect): the server switches monitor and log stream off, aborts running admin answers,
+  empties the PRP send buffer and disconnects the connection (`prp_control_handler.py`).
+- Logout (25) ends only the login, not the connection.
+
+## 4. States
+
+There is no single state machine; the state is held in several objects per connection.
+
+| State | Where | Entered by | Leaves on |
+|---|---|---|---|
+| no handshake | `PRPHandshakeHandler` (remote `stat_identy` = None) | start of the connection | handshake answer |
+| handshake running | `_pending` = True, `_pending_since` | `initiate()` | answer, `F`, timeout |
+| handshake done | `is_completed`: peer identification known, not pending | valid answer **or** valid request of the peer | timeout of a new attempt, end of connection |
+| challenge open (server) | `PRPAuthHandler._srv_nonce` + `_NonceRegistry` | OPT 23 CMD | answer, new challenge, logout, 600 s |
+| logged in (server view) | own `login_ok` | correct answer | logout, 3 consecutive wrong signatures, wrong answer, end of connection |
+| logged in (client view) | remote `login_ok` | `O` on OPT 24 | `F`, logout answer |
+| signature required | `AdminSigner._rx_sig_required` | login of a station able to sign, or first valid signature | logout / new login |
+| services on/off | `PRPStateManager._own_states` (server: what it delivers) / `_remote_states` (client: what the peer confirmed) | OPT 26 | OPT 26, disconnect, logout (`log_stream`) |
+| started RX frame | `PRP_RX_Processor._rest_buffer` | incomplete frame | rest received, ABORT |
+| started TX frame | `PrpTxBuffer._tx_buf_prp_Rest` | frame longer than one packet | sent, preemption, disconnect |
+
+## 5. Errors and timeouts
+
+| Case | Detection | Reaction | Value (source) |
+|---|---|---|---|
+| handshake not answered | `PRPHandshakeHandler.tasker` | attempt dropped, warning in log, GUI hint | 90 s, range 60–3600, `prp_cfg.handshake_timeout` (`rights_manager.get_prp_handshake_timeout`) |
+| handshake identification not ASCII / invalid | `_handle_*_format` | answer `F` | – |
+| CRC wrong | `decode_and_dispatch` | byte as plain text, resync (section 2.1); log debug/error | – |
+| escape rule violated | `_escaping_ok` | byte as plain text | – |
+| frame too large when sending | `encode_frame` | not sent, log | LEN ≤ 65535 |
+| unknown OPT-ID | `decode_and_dispatch` | ignored, log warning | – |
+| unknown state key-ID | `decode_payload` | skipped | – |
+| login: nonce length ≠ 16 | `_receive_challenge` | ignored | – |
+| login: wrong answer | `_verify_response` | `F`, security `login_fail` | – |
+| login waiting time | `_wait_refusal` | `F` without challenge, also before checking an answer | security `login_wait('prp', call)`; without security locally: 5 failed attempts free, then 30 s, ×2 for each further one, max. 900 s, forgotten after 3600 s without failed attempt, per base call, table 10000 entries |
+| too many challenges | `_NonceRegistry.issue` | `F` without challenge | open per connection 1; per base call 4 open, 10 per 60 s; 1024 open in total; validity 600 s |
+| admin signature wrong | `AdminSigner.verify` | NACK; after 3 consecutive errors logout (a valid signature resets the count) | counter look-ahead +8 |
+| admin job without answer (client) | `prpAdmin_client.py` | job error | 180 s + 4 × expected send time, from the last movement, max. 3600 s |
+| open admin request (client side only; the server holds no open requests) | `prpAdmin_handler.py` `_cleanup_pending` | dropped | 3600 s (`ADMIN_PENDING_TIMEOUT`) |
+| restart/reboot/shutdown without confirmed answer | `prpAdmin_handler.py` | action anyway | 300 s (`ADMIN_DEFERRED_ACTION_TIMEOUT`) |
+| admin answer too large | `prpAdmin_handler.py` | error | 256 KiB (`MAX_RESPONSE_BODY`) |
+| stream queue full | `PrpTxBuffer._limit_stream_queue` | oldest droppable frames removed (counted) | 4096 bytes (`STREAM_MAX_BYTES`) |
+| monitor collecting time | `PRPRemoteMonitor.send_batch` | send batch | `batch_wait` 60 s (state 7), at once from 31 collected frames |
+| CLI-ESC not worth it | `encode_frame` | text goes out as normal CLI | frame must be ≥ 16 bytes shorter (`PRP_ESC_MIN_GAIN`) |
+| log stream | `prp_log_stream.py` | see section 3.3 | ring 200 lines, 200 characters/line, `log_wait` 30 s (0–600), from ERROR at once |
+| GET_LOGS | `prpAdminMod_log.py` | cut | 16000 bytes, 500 lines, first fetch at most 256 KiB from the end of the file |
+| file download | `prpAdminMod_files.py` | – | range ≤ 16384 bytes (v2), list ≤ 200 entries, v1 chunk 2000 |
+| v2 answer in parts | `prpAdmin_v2.py` | – | part ≥ 128 bytes, head 5 bytes, ≤ 65535 parts, part ≤ PacLen × MaxFrame |
+| overhearing (monitor decoder) | `prp_mon_decoder.py` | – | 64 links, 600 s, frame ≤ 64 KiB, unpacked ≤ 64 KiB |
+| error in a handler | `PRP_RX_Processor.process`, `PRPremote.tasker` | frame dropped, log with stack trace; never into the port thread | – |
+
+**Never in the log:** password, password hash, nonce, login answer, signature key. The monitor decoder shows no
+nonces or hashes for login frames.
+
+Monitor decoder (`prp/prp_mon_decoder.py`): a PRP frame is usually spread over several I frames. PoPT reassembles
+the stream per link (port + from + to, per direction, only I frames with PID 0xF0); repetitions are recognised by
+N(S) + content, missed frames are marked "incomplete", only the CRC makes a frame valid. A false header in plain
+text fails at the escape rule or the CRC at the latest; the bytes then appear as normal text.
+
+## 6. Security
+
+- **No encryption** (amateur radio). Everything is clear text, only LZHUF-compressed. The former bit
+  "E = encrypted" in the ADMIN-FLAG is abolished; bit 7 is now S (signed).
+- **Who may do what** (`UserDB/rights_manager.py`):
+  - Handshake: `remote_access_allowed` globally on and call not blocked.
+  - Services: function rights `gui_rem_mon`, `cli_rem_mon`, `cli_esc` (rights level of the station).
+  - PRP-Admin: function `prp_admin`, level "admin" only. In addition, login required per sub-op/op (principle:
+    without login only `NO_LOGIN_OPS`); some things local only (below).
+- **Login**: challenge–response, the password never goes over the air. Protection against replay (nonce per
+  attempt, one answer only), mirroring, failed attempts (waiting time) and flooding (limits in section 5).
+  Minimum password length 8 characters (`prp/prp_password.py`).
+- Radio is readable by everyone. A login that was overheard (challenge and answer) allows offline guessing of
+  weak passwords, because the answer is an unsalted SHA-256. Use long passwords. A login v2 is planned.
+- **Signed admin requests** (from `PRP_VER_ADM_SIG` = 2.127.15): HMAC-SHA256 tag, 4 bytes, with counter; protects
+  against taken-over connections and forged senders after the login. Required as soon as the logged-in station
+  can sign according to its identification (fixed per login; an older version reported later does not lift
+  it until logout). Older clients stay unsigned. The content stays clear text; the signature only proves origin.
+- **Forged call without password** can: get a handshake, and without login the reading admin ops
+  (`NO_LOGIN_OPS`: GET_CONFIG with masked secrets, GET_STATS, SYS_INFO, PING) if the forged station has rights
+  level "admin". Decided deliberately.
+- **Admin access rules** (server, `prp/prp_admin/*`):
+  - Order of the checks: an `op` that does not fit the sub-op is refused with "op … not allowed", an unknown
+    sub-op with NACK, both before the login is checked (no security event `cmd_denied` in these cases).
+  - CANCEL (17) needs no login; it is executed before the admin right and the login are checked and only drops
+    unsent parts of a response on the same connection, so it cannot cancel anything of another connection.
+  - Without login only (sub-op, op): 0 get/list/info, 4 get/list, 14 sysinfo, 15 ping, and 17 CANCEL (above).
+    GET_USERDB and GET_LOGS (data of third parties) only after login. Everything else, also future sub-ops, needs
+    a login on this connection, reason "login required"; the refusal goes to the security system as
+    `prp/cmd_denied`.
+  - 9 RESTART_POPT, 10 REBOOT, 11 SHUTDOWN, 16 RUN_COMMAND only after login; 16 additionally only as a signed
+    request ("signed request required …").
+  - RUN_COMMAND (local `prp_cfg`): `admin_run_cmd` on AND the first word of the command exactly in
+    `admin_run_cmd_whitelist` (`*` = all; empty list = none, reason "RUN_COMMAND disabled …"). No shell;
+    `.bat`/`.cmd` refused; one command per connection ("busy …"); output read up to 64 KB; on timeout the whole
+    process group is ended.
+  - External programs: `extproc_list` (14), `extproc_start|stop|restart` (9) by instance name only, after
+    login and with PRP-Admin right; never paths, arguments, configuration or autostart remotely.
+  - 1 SET_CONFIG and 3 SET_USERDB only after login. Never writable remotely: `prp_cfg.admin_run_cmd*`,
+    `right_level_tab`, `glb_rights`, the sections in `cfg/schema` `LOCAL_ONLY_SECTIONS` and further device and
+    path fields; in the UserDB only released fields (no passwords/secret fields, not call/SSID, not rights,
+    not TYP). An inadmissible field refuses the whole request.
+  - These are the main rules only. The complete lists are in the code (`cfg/schema` `LOCAL_ONLY_SECTIONS` and
+    `_LOCAL_ONLY_FIELDS` in `prp/prp_admin/prpAdminMod_config.py`) and change over time. New local-only entries
+    in development round 26: `gpio_cfg` as a whole section, the pipe address and the start text of a pipe, the
+    settings of TNC2-EMU, Meshtastic/MeshCore and INTERN ports, the connection path of a BBS forward partner and
+    the device path of a 1-Wire sensor. A change to an explicit release list (schema field `remote`) is planned
+    but not implemented.
+  - 12 FILE_DOWNLOAD and 13 FILE_CHUNK_REQ only after login; user DB, configuration, key, lock, backup and
+    temporary files and `security` are never readable.
+  - GET_CONFIG masks secrets as `********`; a SET with `********` at such a place keeps the stored value.
+- **Security events** to the security system (`core/security` `report_conn`): `prp/login_ok`, `prp/login_fail`
+  (also "reflected challenge", "no password"), `prp/cmd_denied` (admin refusal without login).
+- **Stored password**: both stations store the PRP login password in clear text in their user database; it is
+  also used as SYS password. Protect the data directory.
+- **Defaults**: automatic handshake off (`handshake_always` = False); without a handshake no PRP frames are sent.
+
+## 7. Versions
+
+**There is no protocol version on the wire.** "v1.6" was the version of the old document. The peer is identified
+by the **PoPT version in the station identification** from the handshake (`{PoPT-2.127.41-…}`, format in
+`cli_station_ident_login.md`), compared with thresholds from `prp/prp_const.py`:
+
+| Threshold | Value | Meaning |
+|---|---|---|
+| `PRP_VER_LOG_STREAM` | 2.127.15 | the client offers the log stream (OPT 28, state keys 10–13) only from this version |
+| `PRP_VER_ADM_SIG` | 2.127.15 | the server requires signatures from stations from this version (all identifications starting with "PoPT": PoPT, PoPTNode, PoPTBOX, PoPTMCast) |
+| `PRP_VER_RESTR`, `PRP_VER_RESTR_HANDSHAKE`, `PRP_SW_RESTR` | 2.123.20, 2.123.24, "PoPT" | **not used in the code** (only defined); there is no version lock for the handshake |
+
+Further negotiation without a version:
+
+- Admin answer format v2: bit 5 in the ADMIN-FLAG of the request; older servers ignore it and answer JSON.
+- New admin ops in old sub-ops: an old server answers `op '…' not allowed for …`.
+- New sub-op: an old server answers NACK (not distinguishable from "refused").
+- New state keys: an old station skips the key-ID and does not confirm it.
+- New OPT-ID: an old station ignores it (log warning).
+- The handshake short form (identification only) is still understood.
+
+| Doc. version | PoPT | Change | Compatible with |
+|---|---|---|---|
+| up to 1.5 | up to 2.127.14 | basic format, handshake, login, state update, admin (JSON), CLI-ESC, batch, monitor (exact history not reconstructed) | – |
+| 1.6 | 2.127.15 | log stream (OPT 28, keys 10–13), admin v2 (bit 5, parts, hash, CANCEL), signed admin requests (bit 7), state table corrected | older stations, by the negotiation above |
+| (no format change) | 2.127.32 ff. | login-required principle for admin ops, login refusals without challenge, limits for challenges | all |
+| (no format change) | 2.127.38 ff. | new admin ops `extproc_*` in sub-op 9 and 14 | older servers answer "not allowed" |
+
+## 8. Compatibility with FBB, TNN and BPQ
+
+| System | Status | Notes |
+|---|---|---|
+| FBB | not affected | sees PRP bytes only if a PoPT sysop starts a handshake by hand on a connection to it; not tested |
+| TNN (TheNetNode) | not affected | as FBB |
+| BPQ | not affected | as FBB |
+
+- PRP is **PoPT↔PoPT only**; no foreign system speaks or understands it.
+- **PoPT sends nothing unasked**: without a handshake no PRP frames go out, and the automatic handshake is off
+  by default. With `handshake_always` on, however, PoPT would send a binary handshake to every station that sends
+  a `{…}` identification, also to a foreign node program (the software is not checked, section 7). The foreign
+  station then shows ~20–60 bytes of garbage and does not answer; the attempt expires after 90 s.
+- **Receive**: PoPT searches every connection stream for `8D 81`. This sequence can occur in texts of foreign
+  stations (e.g. CP437 "ìü"). A false hit would have to pass the escape rule and the CRC; otherwise the bytes go
+  on unchanged as text (section 2.1).
+
+## 9. Examples
+
+Hex dumps generated with the real encoder (`PRPProtocolHandler.encode_frame`) in a test copy (source: DEV-PRP,
+internal contribution).
+MD1ABC (client, PoPT 2.127.41) ↔ MD2XYZ (server). Password: placeholder `<password>`; nonce
+artificially `10 11 … 1F` (real: random).
+
+```
+; MD1ABC -> MD2XYZ  handshake CMD, long form, OPT 0x54 = F1 + 20, LEN 0x25 = 37
+0000  8d 81 54 25 00 7b 50 6f 50 54 2d 32 2e 31 32 37   ..T%.{PoPT-2.127
+0010  2e 34 31 2d 34 7d 00 01 01 00 02 01 00 03 01 00   .41-4}..........
+0020  06 01 00 07 02 3c 00 08 01 00 f3 27               .....<.....'
+;     identification "{PoPT-2.127.41-4}", 00, states: 01 cli_rem_mon=0, 02 gui_rem_mon=0, 03 rem_mon_port=0,
+;     06 batch_mode=auto, 07 batch_wait=60 (3c 00), 08 cli_esc=0; CRC f3 27
+;     (shortened: real handshakes carry all public states, also 04/05 and 10–13)
+
+; MD1ABC <- MD2XYZ  handshake RESP, short form (OPT 0x14 = 20, F1 = 0)
+0000  8d 81 14 12 00 7b 50 6f 50 54 2d 32 2e 31 32 37   .....{PoPT-2.127
+0010  2e 34 31 2d 34 44 7d 9f 69                        .41-4D}.i
+
+; MD1ABC -> MD2XYZ  login REQ (OPT 0x57 = F1 + 23, LEN 0)
+0000  8d 81 57 00 00 c2 17                              ..W....
+
+; MD1ABC <- MD2XYZ  login challenge (OPT 0x17, LEN 16, nonce)
+0000  8d 81 17 10 00 10 11 12 13 14 15 16 17 18 19 1a   ................
+0010  1b 1c 1d 1e 1f b0 5f                              ......_
+
+; MD1ABC -> MD2XYZ  login RESP = SHA256(SHA256(<password>) ‖ nonce)
+0000  8d 81 58 20 00 <32 bytes answer>  <CRC 2 bytes>
+;     OPT 0x58 = F1 + 24, LEN 0x20 = 32; answer and CRC depend on the password (not shown)
+
+; MD1ABC <- MD2XYZ  login ACK "O"
+0000  8d 81 18 01 00 4f bf 94                           .....O..
+
+; MD1ABC -> MD2XYZ  state update: gui_rem_mon (02) = 1, rem_mon_port (03) = 1
+0000  8d 81 5a 06 00 02 01 01 03 01 01 e3 56            ..Z.........V
+; MD1ABC <- MD2XYZ  answer: both accepted (same keys, F1 = 0)
+0000  8d 81 1a 06 00 02 01 01 03 01 01 3a 09            ...........:.
+
+; MD1ABC -> MD2XYZ  PRP-Admin PING: ADMIN-FLAG 0x2f = V2 (0x20) + sub-op 15, SEQ 7, JSON {"op":"ping"}
+0000  8d 81 5b 0f 00 2f 07 7b 22 6f 70 22 3a 22 70 69   ..[../.{"op":"pi
+0010  6e 67 22 7d d3 eb                                 ng"}..
+;     (after the login of a station able to sign: bit 7 set, 4 byte HMAC tag at the end)
+
+; PRP-ABORT (OPT 21, F1 = 0, LEN 0) – fixed byte value
+0000  8d 81 15 00 00 0f 64                              ......d
+
+; escaping: CLI-ESC uncompressed with payload 41 8D 42 8F 43 -> LEN 7
+0000  8d 81 7e 07 00 41 8f 92 42 8f 9b 43 69 88         ..~..A..B..Ci.
+```
+
+Monitor, batch and log stream (generated with `PRPProtocolHandler.encode_frame` and
+`prp_log_stream.encode_record`, time 14:30:05). One UI frame MD1XXX → MD2XXX with the text "Test".
+
+- **Monitor (OPT 0–19 = port number):** payload = time, 3 byte BCD (`14 30 05`) + raw AX.25 frame without FCS.
+  F1 (bit 6) = 1: the station sent the frame itself. A single frame is sent with a compression attempt; here the
+  plain text is shorter, so F2 = 0.
+- **Batch (OPT 63):** payload = several complete, uncompressed PRP frames in a row (each with `8D 81`, LEN and
+  CRC), the whole LZHUF-compressed (F2 = 1) and with F1 = 1. Collecting into batches starts only with more than
+  `PRP_BATCH_MIN_PACK` = 4 waiting frames (the example shows the format with only 3); the target size of a batch
+  frame is one L2 send window (section 2.3).
+- **Log stream (OPT 28):** sequence of records `time (3, BCD) | level<<5 + source (1 byte) | text UTF-8 | 00`.
+  Level 1–5 = DEBUG … CRITICAL; level 0 = meta record, then "source" is the kind (1 = repetition of the previous
+  record, text = count; 2 = dropped, text = count). Sources: 0 PoPT, 1 BBS, 2 PRP-Admin, 3 NetRom, 4 logbook.
+  IP addresses are masked before sending. In the example: `60` = level 3 (WARNING), source 0; then meta
+  "4 repetitions" (`01`, text `34`).
+
+```
+; AX.25 UI raw (MD1XXX>MD2XXX, "Test"), 20 bytes
+0000  9a 88 64 b0 b0 b0 60 9a 88 62 b0 b0 b0 61 03 f0   ..d...`..b...a..
+0010  54 65 73 74                                       Test
+
+; monitor OPT 1 (port 1, received, F1 = 0), single, 30 bytes
+0000  8d 81 01 17 00 14 30 05 9a 88 64 b0 b0 b0 60 9a   ......0...d...`.
+0010  88 62 b0 b0 b0 61 03 f0 54 65 73 74 be 09         .b...a..Test..
+
+; monitor OPT 1 (port 1, sent, F1 = 1), single, 30 bytes
+0000  8d 81 41 17 00 14 30 05 9a 88 64 b0 b0 b0 60 9a   ..A...0...d...`.
+0010  88 62 b0 b0 b0 61 03 f0 54 65 73 74 f7 84         .b...a..Test..
+
+;   batch content 1, 30 bytes
+0000  8d 81 01 17 00 14 30 05 9a 88 64 b0 b0 b0 60 9a   ......0...d...`.
+0010  88 62 b0 b0 b0 61 03 f0 54 65 73 74 be 09         .b...a..Test..
+;   batch content 2, 30 bytes
+0000  8d 81 41 17 00 14 30 07 9a 88 64 b0 b0 b0 60 9a   ..A...0...d...`.
+0010  88 62 b0 b0 b0 61 03 f0 54 65 73 74 3a 3f         .b...a..Test:?
+;   batch content 3, 30 bytes
+0000  8d 81 00 17 00 14 30 08 9a 88 64 b0 b0 b0 60 9a   ......0...d...`.
+0010  88 62 b0 b0 b0 61 03 f0 54 65 73 74 e4 d8         .b...a..Test..
+
+; batch OPT 63 (3 monitor frames, LZHUF), 65 bytes
+0000  8d 81 ff 3a 00 5a 00 00 00 19 0d c6 e8 f1 9a 0d   ...:.Z..........
+0010  e6 44 98 53 e0 79 75 73 d9 7b 79 ee 8c 03 7b 71   .D.S.yus.{y...{q
+0020  ef 9e 0f 8f 9b fc 01 2b 2b 8b 89 cd 8f 92 0e e4   .......++.......
+0030  e7 43 bc 6e 5c f9 f8 35 41 dc a5 40 ed c1 90 e7   .C.n\..5A..@....
+0040  ac                                                .
+
+; log stream payload (2 records), 26 bytes
+0000  14 30 05 60 50 6f 72 74 20 31 3a 20 6c 69 6e 6b   .0.`Port 1: link
+0010  20 75 70 00 14 30 05 01 34 00                      up..0..4.
+
+; log stream OPT 28, 33 bytes
+0000  8d 81 5c 1a 00 14 30 05 60 50 6f 72 74 20 31 3a   ..\...0.`Port 1:
+0010  20 6c 69 6e 6b 20 75 70 00 14 30 05 01 34 00 3c    link up..0..4.<
+0020  37                                                7
+```
+
+## 10. References
+
+- Code and tests: see the header table; per part:
+
+| Part | Code | Tests |
+|---|---|---|
+| frame, escaping, CRC, dispatch, handshake, states | `prp/prp_protocol_handler.py`, `prp/prp_dec_fnc.py`, `fnc/crc_fnc.py`, `prp/prp_handshake_handler.py`, `prp/prp_state_manager.py` | `tests/test_prp_phase1.py`, `tests/test_prp_phase2.py`, `tests/test_prp_options.py`, `tests/test_prp_remote_smoke.py` |
+| receive, resync, ABORT | `prp/prp_rx_processor.py` | `tests/test_prp_rx_resync.py` |
+| send, priority, preemption | `prp/prp_tx_buffer.py` | `tests/test_prp_phase2.py` |
+| login, waiting time, nonces, mirroring | `prp/prp_auth_handler.py`, `prp/prp_password.py` | `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_password.py` |
+| control 21/22, end of connection | `prp/prp_control_handler.py`, `PRPremote.close` | `tests/test_prp_close_on_cleanup.py` |
+| monitor, overhearing | `prp/prp_remote_monitor.py`, `prp/prp_mon_decoder.py` | `tests/test_prp_mon_decoder.py` |
+| log stream | `prp/prp_log_stream.py` | `tests/test_prp_log_stream.py` |
+| NET/ROM L4 as carrier | `ax25/ax25_netrom/l4_session.py` | `tests/test_prp_netrom_l4.py` |
+| admin (signature, v2, SEQ, login requirement, write guard, files, …) | `prp/prp_admin/*` | `tests/test_prp_admin_*.py` (among others `_sig`, `_v2`, `_seq`, `_login_gate`, `_write_guard`, `_files_guard`, `_client`), `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py` |
+| rights | `UserDB/rights_manager.py` (`PRPRightsManager`) | via the admin/phase tests |
+
+- Station identification line: `cli_station_ident_login.md` (DEV-CLI).
+- Older text: `doc/specs/prp_specification.txt` (German, v1.6). **This file replaces it after completion**; a
+  pointer to this file remains there. Corrections against v1.6: appendix "Changes compared with v1.6" (L4) and
+  appendix A.7 (L3).
+- Foreign sources: none (PRP is PoPT-own). The CRC routine follows the SMACK CRC of TheFirmware 2.42 (code comment
+  in `fnc/crc_fnc.py`).
+
+## Appendix: Changes compared with v1.6
+
+Deviations of the old `doc/specs/prp_specification.txt` v1.6 from the code (L4 part); this file follows the code.
+
+| # | v1.6 said | Code does | Note |
+|---|---|---|---|
+| 1 | chap. 5, OPT 24: login ACK `b"OK"` / `b"FAIL"` | `O` / `F` (1 byte) | section 2.2 |
+| 2 | chap. 2: F1 = "command" for all OPT-IDs | for OPT 0–19 F1 = frame sent by the station itself | section 2 |
+| 3 | chap. 1: "CRC16-CCITT"; low/high only in the drawing, variant not named exactly | CRC-16/CCITT-FALSE, low byte first, check value 0x29B1 | section 2 |
+| 4 | chap. 3: escaping 8D first, then 8F | 8F first, then 8D | otherwise 8F 92 would be replaced twice |
+| 5 | chap. 5, OPT 20: identification string only | long/short form; `F` = refusal | section 2.3 |
+| 6 | chap. 5, OPT 26: answer keys or NACK | also `O` = valid, nothing left to encode | section 2.3 |
+| 7 | chap. 9 "Aktueller Implementierungsstand (04.01.2026)" | date outdated; L3 is off in operation | appendix PRP-L3 |
+| 8 | `PRP_VER_RESTR*` / `PRP_SW_RESTR` (version restriction) | defined, but not used | no version lock for the handshake (section 7) |
+| 9 | chap. 6 "only LZHUF is used" | correct; batch contents singly uncompressed, the batch as a whole compressed | the monitor decoder unpacks at most 64 KiB |
+
+## Appendix: PRP-L3 transport (experimental, not interoperable)
+
+| | |
+|---|---|
+| Status | current draft, not interoperable, off in operation |
+| Code | `prp/prp_l3/prp_transport_layer.py`, `prp/prp_l3/prp_transport_states.py`, `prp/prp_l3/prp_tx_scheduler.py`, `PRPProtocolHandler.encode_l3_frame` |
+| Tests | none for the L3 logic; `tests/test_prp_remote_smoke.py` only checks that no scheduler is created for `ax25_l3` |
+
+Not part of anything a station sends today. This appendix records the draft and the state of the code so that
+nobody takes it for finished. Source: code read by DEV-PRP, not executed; statements about misbehaviour when
+switched on are a reading of the code, not measured. **Chapters 7–10 of the old specification
+(`doc/specs/prp_specification.txt`) are superseded by this appendix and no longer valid.** Whether L3 is pursued
+at all is decided by DEV-Koordination.
+
+### A.1 Purpose and status
+
+- Intended as a reliable transport for ways **without** their own reliability (UI frames, APRS, mail transport),
+  with fragments, selective acknowledgement and two channels (prio / noprio). OPT-IDs 30–39 are reserved for it.
+- **Off in operation:** all real connections create PRP with `conn_typ = 'ax25_l3'`
+  (`ax25/ax25_l3/ax25Connection.py`, `ax25/ax25_netrom/l4_session.py`); for this type
+  `use_transport = False` (`prp/prp_l3/prp_transport_layer.py` `_config_per_type`, head comment: AX.25 L2
+  already provides reliability). Consequences:
+  - the L3 scheduler is not created, the L3 tasker does not run (`prp/prp_remote.py`);
+  - `prp_tx_reliable` (e.g. PRP-Admin) sends as a normal L4 frame (`prp_remote.py`);
+  - received OPT 30–39 are dropped without answer (debug log, `prp_protocol_handler.py`).
+- **No config key**: the parameters are fixed in the code per connection type. Switching on would only be possible
+  with another `conn_typ` (only the old test program `prp/prp_TestAPP/` does that, and it no longer fits the code).
+
+### A.2 Frame format (as in the code)
+
+Same outer frame as L4, with a SEQ byte after LEN (`PRPProtocolHandler.encode_l3_frame`):
+
+```
+8D 81 | OPT | LEN lo | LEN hi | SEQ | DATA (escaped) | CRC lo | CRC hi      ; LEN = 1 + len(DATA escaped)
+```
+
+| OPT | Name | Bit 6 | Bit 7 | SEQ | DATA |
+|---|---|---|---|---|---|
+| 39 | DATA | 1 = prio channel | 1 = more fragments follow | send sequence of the channel | fragment of an inner L4 frame (below) |
+| 31 | ACK / NACK / ACK request | 1 = prio channel | 1 = answer or request (read as "request" on receive) | next expected SEQ | BITMASK_LEN (1 byte) + bit mask; `00` = pure ACK |
+| 30 | SYN | answer (SYN-ACK) | command (SYN) | own prio SEQ | own noprio SEQ, expected prio SEQ, expected noprio SEQ (1 byte each) |
+| 32 | FIN | | | own prio SEQ | own noprio SEQ |
+| 33 | RST | | | as SYN | as SYN |
+| 34 | ERROR | | | as SYN | as SYN (no error code) |
+| 35–38 | free | | | | |
+
+- **Inner frame in DATA**: OPT byte of the original frame (bit 6 = tx, bit 7 = LZHUF) + its escaped, possibly
+  compressed payload, **without** flag, LEN and CRC (`encode_frame(..., layer3=True)`). It is escaped a second
+  time in the outer frame.
+- **SEQ**: 8 bit, wrap modulo 256, one counter per channel. Window `min(window_size, 128)`; "lies behind me" =
+  distance ≥ 128 (half ring).
+- **Bit mask**: bit i (byte i//8, LSB first) = SEQ (next expected + i) is present at the receiver. Length
+  `(distance + 7) // 8 + 1`: at most 17 bytes within the window (128), 33 bytes arithmetically (distance up to
+  255); plus one length byte in each case.
+- **Fragment size**: `pac_size − 8` bytes; last fragment bit 7 = 0.
+
+### A.3 Procedure (draft, as laid out in the code)
+
+```
+A -> B   SYN (bit 7)              ; A: INIT -> SYN_SENT
+A <- B   SYN-ACK (bit 6)          ; B: INIT -> ESTABLISHED; A: -> ESTABLISHED
+A -> B   DATA seq n, n+1 … (bit 7 = more)
+A <- B   ACK next=n+k, mask 00    ; or NACK with mask: missing SEQs
+A -> B   DATA (repetition of the missing SEQs)
+```
+
+- Acknowledgement per `ack_mode`: `always` (every fragment), `on_end` (last fragment), `on_request`; sent after
+  `ack_delay`.
+- Repetition after `retry_timer` without acknowledgement, up to `retry_limit`; then RST and abort.
+- SYN repetition without upper limit; SEQ values in the SYN are not evaluated on receive.
+- FIN and ERROR are never sent; a received FIN → FIN_WAIT.
+
+### A.4 States
+
+`PRPState` (`prp/prp_l3/prp_transport_states.py`): CLOSED, INIT, SYN_SENT, SYN_RCVD, ESTABLISHED, ACK_WAIT,
+RECOVERY, FIN_WAIT, CLOSING. Table `STATE_TABLE`; unknown event = state stays. Held in
+`PRPTransportLayer._l3_state` per channel (start: prio INIT, noprio ESTABLISHED); the connection state is that of
+the prio channel. The send scheduler (`prp/prp_l3/prp_tx_scheduler.py`, `TxBatchState`: IDLE, PREPARE_BATCH,
+SEND_FRAME, WAIT_FOR_ACK, RETRY_SELECT, ABORTED) is an unfinished draft.
+
+### A.5 Parameters (fixed in the code, `_config_per_type`)
+
+| Type | on | retry_limit | retry_timer | pac_size | window | ack_mode | ack_delay | timeout / keepalive |
+|---|---|---|---|---|---|---|---|---|
+| ax25_l2 | yes | 1000 | 0.8 s | 180 | 128 | always | 0.08 s | 1800 / 600 s |
+| **ax25_l3 (all real connections)** | **no** | 1000 | 0.8 s | 180 | 128 | always | 0.08 s | 1800 / 600 s |
+| pr_mail | yes | 0 | 0 | 8000 | 8 | on_end | 0.06 s | 604800 / 86400 s |
+| aprs | yes | 3 | 600 s | 100 | 32 | on_end | 0.5 s | 3600 / 800 s |
+
+`timeout` and `keepalive_interval` are evaluated nowhere. No backoff, no rate limit.
+
+### A.6 Known gaps (reading of the code; relevant only if L3 is ever switched on)
+
+- New data are taken from the buffer only in state ACK_WAIT; a sender in ESTABLISHED never sends.
+- Every ACK carries bit 7 = 1 and is treated as an ACK request by the receiver (possible ping-pong).
+- The receiver does not decompress the inner frame, although it is sent compressed.
+- `pac_size = None` from the admin call leads to a runtime error; the adapter is `None`.
+- The scheduler calls methods that do not exist.
+- CLOSED is a dead end (the transition to INIT is never triggered).
+- On a normal acknowledgement "Dropping stale pending" is logged and the callback is reported with an error.
+
+### A.7 Differences to the old specification (chapters 7–10)
+
+1. DATA: old spec bit 7 = prio, bit 6 = more; code the other way round (bit 6 = prio, bit 7 = more). The comment
+   in `prp_protocol_handler.py` is also wrong.
+2. ACK: old spec bit 7 = prio, bit 6 = 0, bit mask = LEN−1 (0–254 bytes); code bit 6 = prio, bit 7 =
+   answer/request; bit mask at most 17 bytes within the window (128), 33 bytes arithmetically; plus one length
+   byte in each case.
+3. DATA content: old spec "complete L4 frame without flags/CRC"; code also without LEN, escaped twice.
+4. SYN: old spec bit 6 = resync request, all control packets bit 7 = 1; code bit 6 = SYN-ACK, SYN-ACK has
+   bit 7 = 0, flags are ignored on receive.
+5. ERROR: old spec error code + text; code 4 SEQ bytes, never sent.
+6. Lazy handshake "on first DATA → ESTABLISHED": commented out in the code.
+7. "Enabled for PRP-Admin (27), CLI-ESC (62)": only in a list; off in operation.
+8. Chap. 10 (TX control) describes states that do not exist in the code; the modes batch/aggressive/passive are
+   missing.
+9. "Window default 128" only for `ax25_*`; aprs 32, pr_mail 8.
+10. Chap. 9 "Stand 04.01.2026" outdated.

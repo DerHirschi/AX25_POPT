@@ -14,7 +14,10 @@ Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports fro
 | `aprs_tracer.md` | APRS tracer (experimental identifier APZPOP) |
 | `file_transfer_popt.md` | PoPT additions around file transfer (FS share area, YAPP RI, `BIN-TX OK`) |
 | `foreign_protocols_file_transfer.md` | compatibility notes: AutoBIN, YAPP, DIDADIT |
+| `prp.md` | PoPT Remote Protocol (PRP), with appendix PRP-L3 transport (experimental) |
+| `telnet_login.md` | Telnet login and virtual L2 station |
+| `mesh_envelope.md` | mesh envelope: AX.25 over Meshtastic and MeshCore |
 | `mqtt.md` | MQTT – experimental, not active (planned framework) |
 
-More specifications (PRP, NET/ROM additions, Meshtastic, Telnet, BBS) follow. Older texts in `doc/specs/` stay
-until their replacement is here.
+More specifications (NET/ROM additions, BBS) follow. `doc/specs/telnet_port.txt` and
+`doc/specs/meshtastic_port.txt` stay as internal specifications (configuration, client API).
