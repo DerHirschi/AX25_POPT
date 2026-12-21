@@ -192,6 +192,11 @@ class FakeConverse:
     def reload_cfg(self):
         self.reloads += 1
 
+    server = {'on': False, 'bind': '', 'port': 0, 'error': ''}
+
+    def tcp_server_state(self):
+        return dict(self.server)
+
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
 class TabTest(TmpDataDirMixin, unittest.TestCase):
@@ -439,6 +444,45 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
             tab._on_select()
         self.assertIn('not loaded into the editor', logs.output[0])
         tab._tree.selection = real
+        tab.destroy_win()
+
+    def test_tcp_server_fields(self):
+        """ S2: server off by default, saved with address and port; a bad address is an error """
+        tab = self._tab()
+        self.assertFalse(tab._tcp_listen.get())
+        self.assertEqual((tab._tcp_bind.get(), tab._tcp_port.get()), ('127.0.0.1', '3600'))
+        tab._tcp_bind.set('server.example.net')
+        self.assertFalse(tab.save_config())
+        self.assertIn('tcp_bind', [e[0] for e in tab.errors])
+        tab._tcp_bind.set('0.0.0.0')
+        tab._tcp_port.set('70000')
+        self.assertFalse(tab.save_config())
+        self.assertIn('tcp_listen_port', [e[0] for e in tab.errors])
+        tab._tcp_port.set('10093')
+        tab._tcp_listen.set(True)
+        self.assertTrue(tab.save_config())
+        saved = self.cfg.get_converse_cfg()
+        self.assertEqual((saved['tcp_listen'], saved['tcp_bind'], saved['tcp_listen_port']), (True, '0.0.0.0', 10093))
+        # a server that cannot listen is told in the warning line
+        self.conv.server = {'on': False, 'bind': '0.0.0.0', 'port': 10093, 'error': '0.0.0.0:10093: in use'}
+        tab._show_status()
+        self.assertIn('in use', tab._master_warn.cget('text'))
+        tab.destroy_win()
+
+    def test_accept_partner_with_tcp_address(self):
+        """ S2: 'accept only' with an address = the partner may come over TCP; no call needed """
+        tab = self._tab()
+        tab._ask_to_radio = lambda name: False
+        tab._e_name.set('bb3')
+        tab._e_mode.set(tab._mode_texts['accept'])
+        tab._e_tcp.set('192.0.2.12')
+        tab.set_from_editor()
+        self.assertEqual(tab.errors, [])
+        link = tab._link_named('bb3')
+        self.assertEqual((link['mode'], link['call'], link['addr']), ('accept', '', '192.0.2.12'))
+        tab._e_tcp.set('')
+        tab.set_from_editor()
+        self.assertIn('call', [e[0] for e in tab.errors])      # without an address the call is needed
         tab.destroy_win()
 
     def test_tcp_partner_in_the_editor(self):

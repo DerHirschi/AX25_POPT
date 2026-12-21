@@ -1,4 +1,4 @@
-"""PRIO 56 S1: converse host link over TCP (cli/converse_tcp.py), config of 'tcp' partners, the radio
+"""PRIO 56 S1/S2: converse host link over TCP (cli/converse_tcp.py), config of 'tcp' partners, the radio
 boundary of the engine (internet lines stay off the air) and the fallback way of LocalConverse.
 TCP only on 127.0.0.1, test ports 10093+n, a small fake conversd in a thread. Made-up values only:
 callsigns MD<n>xxx, RFC 5737 addresses in configs (never dialed)."""
@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from cfg.converse_cfg import normalize_host_link, parse_tcp_target, tcp_target_text
-from cli.converse_tcp import TcpHostLink, TcpNet
+from cli.converse_tcp import TcpHostLink, TcpNet, TcpServer, plain_ip
 from converse import hostproto as hp
 from converse.engine import ConverseEngine
 from test_converse_links import Clock, Wire, station, link_cfg, cfg
@@ -417,6 +417,258 @@ class TestLocalConverse(unittest.TestCase):
             self.assertFalse(A.lc._on_air(SimpleNamespace(port_id=1)))
         self.assertTrue(A.lc._on_air(SimpleNamespace(port_id=None, net_label='NET/ROM')))
 
+
+
+# ---------------------------------------------------------------------------------- S2: server
+class FakeSec:
+    """ Security stub: records accept/report/check_data/audit; answers as set """
+
+    def __init__(self, accept=True, check=True):
+        self.ok_accept, self.ok_check = accept, check
+        self.calls = []
+
+    def __getattr__(self, name):
+        def call(*a, **k):
+            self.calls.append((name,) + a)
+            if name == 'accept':
+                return self.ok_accept(*a) if callable(self.ok_accept) else self.ok_accept
+            if name == 'check_data':
+                return self.ok_check
+            if name == 'allow_tx':
+                return True
+            return None
+        return call
+
+    def kinds(self, name):
+        return [c for c in self.calls if c[0] == name]
+
+
+def raw_client(port, data=b'', wait=0.0):
+    """ A plain TCP client on 127.0.0.1 (the 'partner'); returns the socket """
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)     # no name lookup in the client
+    s.settimeout(3)
+    s.connect(('127.0.0.1', port))
+    if data:
+        s.sendall(data)
+    if wait:
+        time.sleep(wait)
+    return s
+
+
+def closed_by_server(sock, timeout=5.0) -> bool:
+    sock.settimeout(timeout)
+    try:
+        while True:
+            data = sock.recv(4096)
+            if not data:
+                return True
+    except (socket.timeout, OSError) as ex:
+        return not isinstance(ex, socket.timeout)
+
+
+class TestServer(unittest.TestCase):
+    """ TcpServer + TcpNet without LocalConverse: who gets in (DEV-Security (a)/(b)) """
+
+    def setUp(self):
+        from cfg import log_helpers
+        p = patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle())     # every warning is seen
+        p.start()
+        self.addCleanup(p.stop)
+        self.net = TcpNet()
+        self.addCleanup(self.net.stop)
+        self.links = []
+        self.port = free_port()
+        self.srv = TcpServer(self._on_link, net=self.net)
+        self.addCleanup(self.srv.stop)
+        self.sec = FakeSec()
+        p = patch('cli.converse_tcp._security', side_effect=lambda: self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _on_link(self, name, sock, ip, port):
+        fac = FakeFacade()
+        link = TcpHostLink.accepted(fac, name, sock, ip, port, net=self.net)
+        self.links.append((link, fac))
+        link.start()
+        return True
+
+    def test_off_by_default_and_only_partners(self):
+        self.srv.configure(False, '127.0.0.1', self.port, [('bb1', '127.0.0.1')])
+        self.assertFalse(self.srv.listening)
+        with self.assertRaises(OSError):
+            raw_client(self.port)
+        # a partner with another address: 127.0.0.1 is unknown -> not_whitelisted, closed, no link
+        self.srv.configure(True, '127.0.0.1', self.port, [('bb1', '192.0.2.5')])
+        self.assertTrue(wait_for(lambda: self.srv.listening))
+        with self.assertLogs('PoPT', 'WARNING') as cm:
+            c = raw_client(self.port)
+            self.assertTrue(closed_by_server(c))
+        c.close()
+        self.assertEqual(self.links, [])
+        self.assertEqual(self.sec.kinds('accept')[0][1:3], ('converse_tcp', '127.0.0.1'))
+        self.assertEqual([k[3] for k in self.sec.kinds('report')], ['not_whitelisted'])
+        self.assertIn('no host link partner', '\n'.join(cm.output))
+
+    def test_security_says_no_or_fails(self):
+        self.srv.configure(True, '127.0.0.1', self.port, [('bb1', '127.0.0.1')])
+        for label, accept in (('banned', False), ('throws', lambda *a: 1 / 0)):
+            self.sec.ok_accept = accept
+            c = raw_client(self.port)
+            self.assertTrue(closed_by_server(c), label)
+            c.close()
+            self.assertEqual(self.links, [], label)
+            self.assertFalse(self.sec.kinds('report'), label)     # the security system reports itself
+
+    def test_partner_gets_in_and_must_say_host(self):
+        self.srv.configure(True, '127.0.0.1', self.port, [('bb1', '127.0.0.1')])
+        c = raw_client(self.port, b'convers\r/\xff\x80HOST md2pop 9.9 n\r')
+        self.addCleanup(c.close)
+        self.assertTrue(wait_for(lambda: self.links and self.links[0][1].lines))
+        link, fac = self.links[0]
+        self.assertTrue(link.incoming)
+        self.assertEqual(fac.lines, [b'/\xff\x80HOST md2pop 9.9 n'])      # 'convers' never reaches the engine
+        self.assertEqual(self.sec.kinds('check_data')[0][1:3], ('converse_tcp', '127.0.0.1'))
+        self.assertTrue(link.send_data(b'/\xff\x80HOST md1pop 9.9 n\r'))
+        c.settimeout(3)
+        self.assertTrue(c.recv(100).startswith(b'/\xff\x80HOST md1pop'))
+
+    def test_foreign_protocol_and_no_host_line(self):
+        self.srv.configure(True, '127.0.0.1', self.port, [('bb1', '127.0.0.1')])
+        self.sec.ok_check = False                       # e.g. HTTP: the security system says so
+        c = raw_client(self.port, b'GET / HTTP/1.0\r\n\r\n')
+        self.assertTrue(closed_by_server(c))
+        c.close()
+        self.assertTrue(self.links[0][1].lost.wait(3))
+        self.assertIn('tcp_blocked: foreign protocol', self.links[0][1].reasons)
+        self.assertEqual(self.links[0][1].lines, [])
+        self.assertFalse([k for k in self.sec.kinds('report') if k[3] == 'protocol_probe'])  # never ourselves
+        self.sec.ok_check = True
+        with self.assertLogs('PoPT', 'WARNING'):
+            c = raw_client(self.port, b'hello there\r')
+            self.assertTrue(closed_by_server(c))
+        c.close()
+        self.assertEqual([k[3] for k in self.sec.kinds('report')], ['decode_error'])
+        self.assertEqual(self.links[1][1].lines, [])
+
+    def test_names_resolved_outside_the_accept_path(self):
+        with patch('socket.getaddrinfo', return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, '',
+                                                        ('127.0.0.1', 0))]) as gai:
+            self.srv.configure(True, '127.0.0.1', self.port, [('bb1', 'conv.example.net')])
+            self.assertTrue(wait_for(lambda: self.srv.peer_of('127.0.0.1') == 'bb1'))
+        self.assertEqual(gai.call_args[0][0], 'conv.example.net')
+        self.assertEqual(self.srv.peer_of('::ffff:127.0.0.1'), 'bb1')
+        with patch('socket.getaddrinfo', side_effect=AssertionError('lookup in the accept path')):
+            c = raw_client(self.port, b'/\xff\x80HOST md2pop 9.9 n\r')
+            self.addCleanup(c.close)
+            self.assertTrue(wait_for(lambda: self.links and self.links[0][1].lines))
+
+    def test_setup_check(self):
+        self.srv.configure(True, '127.0.0.1', self.port, [('bb1', '127.0.0.1'), ('bb2', '198.51.100.7')])
+        self.assertEqual(self.sec.kinds('register_check')[0][1], 'converse_tcp')
+        self.assertEqual(self.srv.setup_hints(), [])            # loopback only
+        self.srv.bind = '0.0.0.0'
+        with patch('cli.converse_tcp.is_public', side_effect=lambda ip: ip == '198.51.100.7'):
+            hints = self.srv.setup_hints()
+        self.assertEqual(len(hints), 1)
+        self.assertEqual(hints[0]['severity'], 'warn')
+        self.assertIn('bb2', hints[0]['text'])
+
+    def test_bind_error_is_told(self):
+        busy = socket.socket()
+        self.addCleanup(busy.close)
+        busy.bind(('127.0.0.1', self.port))
+        busy.listen(1)
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.srv.configure(True, '127.0.0.1', self.port, [])
+        self.assertFalse(self.srv.listening)
+        self.assertIn(str(self.port), self.srv.error)
+
+    def test_plain_ip(self):
+        self.assertEqual(plain_ip('::ffff:192.0.2.1'), '192.0.2.1')
+        self.assertEqual(plain_ip('2001:db8::1'), '2001:db8::1')
+        self.assertEqual(plain_ip('conv.example.net'), '')
+
+
+class TestLocalServer(unittest.TestCase):
+    """ PoPT <-> PoPT over TCP: A dials, B's server accepts its partner (127.0.0.1) """
+
+    def setUp(self):
+        patcher = patch('cli.cli_main.cliMain.DefaultCLI.__init__', lambda self, conn: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.clock = Clock()
+        self.wire = Wire()
+        self.peers = {}
+        self.port = free_port()
+        self.sec = FakeSec()
+        p = patch('cli.converse_tcp._security', side_effect=lambda: self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+        self.audits = []
+        sec = SimpleNamespace(audit=lambda service, action, **kw: self.audits.append((action, kw.get('way'))))
+        p = patch('core.security.get_security', return_value=sec)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def tick(self, *stations):
+        self.clock.t += 1
+        for s in stations:
+            s.lc.tick()
+        self.wire.pump()
+
+    def server(self, links, **kw):
+        B = station('md2nod', self.wire, self.clock,
+                    cfg(host_links=links, tcp_listen=True, tcp_bind='127.0.0.1', tcp_listen_port=self.port, **kw),
+                    self.peers)
+        self.addCleanup(B.lc.shutdown)
+        self.assertTrue(wait_for(lambda: B.lc.tcp_server_state()['on']))
+        return B
+
+    def test_off_by_default(self):
+        B = station('md2nod', self.wire, self.clock, cfg(host_links=[]), self.peers)
+        self.assertEqual(B.lc.tcp_server_state(), {'on': False, 'bind': '', 'port': 0, 'error': ''})
+        B = station('md3nod', self.wire, self.clock,
+                    cfg(host_enabled=False, tcp_listen=True, tcp_listen_port=self.port), self.peers)
+        self.assertFalse(B.lc.tcp_server_state()['on'])          # never without the master switch
+
+    def test_popt_to_popt(self):
+        B = self.server([dict(name='md1nod', call='', mode='accept', addr='127.0.0.1')])
+        A = station('md1nod', self.wire, self.clock,
+                    cfg(host_links=[dict(name='md2nod', call='', mode='tcp', addr='127.0.0.1', tcp_port=self.port)]),
+                    self.peers)
+        self.addCleanup(A.lc.shutdown)
+        up = lambda: A.lc.link_rows()[0]['state'] == 'up' and B.lc.link_rows()[0]['state'] == 'up'
+        self.assertTrue(wait_for(up, tick=lambda: self.tick(A, B)))
+        item = B.lc.engine.link_items()[0]
+        self.assertEqual((item['net'], item['on_air']), (True, False))     # radio boundary on both sides
+        self.assertIn(('link_up', 'in'), self.audits)
+        self.assertIn(('link_up', 'out'), self.audits)
+        # one link per partner: a second connection of the same partner replaces the first
+        first = B.lc._permlinks.get('md1nod').handle
+        c = raw_client(self.port, b'/\xff\x80HOST md1nod 9.9 n\r')
+        self.addCleanup(c.close)
+        self.assertTrue(wait_for(lambda: first.ended, tick=lambda: self.tick(A, B)))
+        self.assertIsNot(B.lc._permlinks.get('md1nod').handle, first)
+        self.assertIn(('link_down', 'in'), self.audits)
+
+    def test_login_deadline(self):
+        B = self.server([dict(name='md1nod', call='', mode='accept', addr='127.0.0.1')])
+        c = raw_client(self.port)                     # says nothing
+        self.addCleanup(c.close)
+        self.assertTrue(wait_for(lambda: B.lc.link_rows()[0]['state'] == 'connecting', timeout=10),
+                        B.lc.link_rows())
+        for _ in range(16):
+            self.tick(B)
+        self.assertTrue(closed_by_server(c))
+        self.assertTrue(wait_for(lambda: B.lc.link_rows()[0]['state'] != 'connecting', tick=lambda: self.tick(B)))
+        self.assertEqual(B.lc.link_rows()[0]['reason'], 'login timeout')
+
+    def test_held_or_off_partner_is_refused(self):
+        B = self.server([dict(name='md1nod', call='', mode='accept', addr='127.0.0.1', enabled=False)])
+        c = raw_client(self.port, b'/\xff\x80HOST md1nod 9.9 n\r')
+        self.assertTrue(closed_by_server(c))
+        c.close()
+        self.assertEqual(B.lc.engine.link_items(), [])
 
 
 # ---------------------------------------------------------------------------------- CONV C (sysop CLI)

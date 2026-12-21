@@ -31,6 +31,10 @@ host_limits   overrides of the link limits (HOST_LIMITS of converse/hostcmds.py)
 trace         protocol trace of the host links to channel 32767 (default off)
 web_hostnet   users of the web converse (PRIO 42) are visible in the host network (default off:
               they and their texts stay on this host)
+tcp_listen    TCP server for host links (PRIO 56 S2, default off; only with host_enabled): accepts
+              only configured partners - way 'tcp', or 'accept' with an 'addr' - from their address
+tcp_bind      IP address of the server (default 127.0.0.1; '0.0.0.0' / '::' = all)
+tcp_listen_port  port of the server (default 3600, 1..65535)
 
 Unknown keys are kept (settings of a newer PoPT). IRC only after its own release.
 """
@@ -72,7 +76,7 @@ def normalize_tcp_addr(raw) -> str:
     try:
         return str(ipaddress.ip_address(addr))
     except ValueError:
-        pass
+        pass                # no IP literal: maybe a DNS name, checked below
     return addr if _DNS_RE.match(addr) and not addr.replace('.', '').isdigit() else ''
 
 
@@ -120,6 +124,9 @@ def getNew_converse_cfg() -> dict:
         host_limits={},
         trace=False,
         web_hostnet=False,
+        tcp_listen=False,
+        tcp_bind='127.0.0.1',
+        tcp_listen_port=TCP_PORT_DEFAULT,
     )
 
 
@@ -149,7 +156,9 @@ def normalize_host_link(raw):
     fallback = str(raw.get('fallback', '') or '').lower() if mode == 'tcp' else ''
     if fallback not in FALLBACK_MODES:
         return None
-    if not _CALL_RE.match(call) and not (mode == 'tcp' and not call and not fallback):
+    tcp_accept = mode == 'accept' and bool(str(raw.get('addr', '') or '').strip())
+    if not _CALL_RE.match(call) and not ((mode == 'tcp' and not fallback) or tcp_accept) or \
+            (call and not _CALL_RE.match(call)):
         return None
     name = str(raw.get('name', '') or base_call(call)).strip().lower()
     if not _LINK_NAME_RE.match(name):
@@ -189,6 +198,12 @@ def normalize_host_link(raw):
         if not 1 <= port <= 65535:
             return None
         entry.update(addr=addr, tcp_port=port, fallback=fallback, to_radio=raw.get('to_radio', False) is True)
+    elif tcp_accept:
+        # 'accept' with an address (PRIO 56 S2): the partner may also come over TCP from there
+        addr = normalize_tcp_addr(raw.get('addr', ''))
+        if not addr:
+            return None
+        entry.update(addr=addr, to_radio=raw.get('to_radio', False) is True)
     return entry
 
 
@@ -283,4 +298,25 @@ def normalize_converse_cfg(raw) -> dict:
     result['nodes_alias']  = normalize_nodes_alias(result.get('nodes_alias', ''))
     result['host_links']   = normalize_host_links(result.get('host_links', []))
     result['host_limits']  = _host_limits(result.get('host_limits', {}))
+    result['tcp_listen']   = result.get('tcp_listen') is True
+    result['tcp_bind']     = normalize_bind(result.get('tcp_bind', defaults['tcp_bind']))
+    result['tcp_listen_port'] = _int_in(result.get('tcp_listen_port', TCP_PORT_DEFAULT), 1, 65535,
+                                        TCP_PORT_DEFAULT)
     return result
+
+
+def normalize_bind(raw) -> str:
+    """ Bind address of the TCP server: an IP literal, else the safe default 127.0.0.1 """
+    import ipaddress
+    try:
+        return str(ipaddress.ip_address(str(raw or '').strip()))
+    except ValueError:
+        return '127.0.0.1'
+
+
+def is_loopback(addr: str) -> bool:
+    import ipaddress
+    try:
+        return ipaddress.ip_address(addr).is_loopback
+    except ValueError:
+        return False

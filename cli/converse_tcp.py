@@ -7,6 +7,11 @@ cli.reset_input/cli_exec. Differences:
 - radio = False: the engine keeps lines of this link off radio links and radio users unless the
   partner is set 'to_radio' (radio boundary, default off).
 
+S2: a server (TcpNet.listen, default off) accepts host links of configured partners only; the
+accept callback of LocalConverse runs in the network thread, without name lookups (the addresses of
+the partners are resolved before, LocalConverse._resolve_tcp_peers). An incoming link checks its
+first bytes with the security system (check_data) and must start with 'convers' or /..HOST.
+
 One network thread (TcpNet, selectors) serves every TCP host link: reading, and writing what
 send_data queued. Dialing (name lookup and connect, which can block) runs in a short thread per try;
 the socket then goes to the network thread. Neither thread touches Tk. The security system is asked
@@ -26,6 +31,7 @@ SERVICE         = 'converse_tcp'
 CONNECT_TIMEOUT = 20.0
 TX_MAX          = 64 * 1024     # queued bytes; more is a dead partner: the link is closed
 RX_CHUNK        = 4096
+HOST_LINE       = b'/\xff\x80HOST'   # converse/hostproto PREFIX_B + HOST
 
 
 def _security():
@@ -57,6 +63,8 @@ class TcpNet:
         self._todo    = []          # ('add', link, sock) | ('close', link)
         self._stop    = False
         self._registered = False
+        self._listener = None       # (socket, on_accept) of the server (S2)
+        self.listen_error = ''      # why the server is not listening ('' = fine or off)
 
     # ------------------------------------------------------------------ API (any thread)
     def add(self, link, sock):
@@ -65,13 +73,57 @@ class TcpNet:
     def close(self, link):
         self._call('close', link)
 
+    def listen(self, bind: str, port: int, on_accept) -> bool:
+        """ Starts the server: on_accept(sock, ip) in the network thread for every connection.
+        False (and listen_error) when the address cannot be bound. """
+        self.unlisten()
+        try:
+            family = socket.AF_INET6 if ':' in bind else socket.AF_INET
+            sock = socket.socket(family, socket.SOCK_STREAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((bind, int(port)))
+            sock.listen(8)
+            sock.setblocking(False)
+        except OSError as ex:
+            try:
+                sock.close()
+            except (OSError, UnboundLocalError):
+                pass    # cleanup only: the socket/selector is gone anyway
+            self.listen_error = f'{bind}:{port}: {ex.strerror or ex}'
+            logger.error(f"Converse TCP: server not started on {self.listen_error}")
+            return False
+        self.listen_error = ''
+        try:
+            _security().register_service(SERVICE, proto='tcp', local=(bind, int(port)))
+        except Exception as ex:
+            # only the service list of the security tab; every accept is still checked
+            logger.warning(f"Converse TCP: security service not registered: {ex!r}")
+        self._call('listen', sock, on_accept)
+        logger.info(f"Converse TCP: server listens on {bind}:{port}")
+        return True
+
+    def unlisten(self):
+        with self._lock:
+            had = self._listener is not None or any(t[0] == 'listen' for t in self._todo)
+        if had:
+            self._call('unlisten')
+            try:
+                _security().unregister_service(SERVICE)
+            except Exception as ex:
+                logger.warning(f"Converse TCP: security service not unregistered: {ex!r}")
+
+    @property
+    def listening(self) -> bool:
+        with self._lock:
+            return self._listener is not None or any(t[0] == 'listen' for t in self._todo)
+
     def wake(self):
         w = self._wake_w
         if w is not None:
             try:
                 w.send(b'x')
             except OSError:
-                pass
+                pass    # wake buffer full (the thread wakes anyway) or closed
 
     def stop(self):
         with self._lock:
@@ -127,12 +179,15 @@ class TcpNet:
                 if stop:
                     break
                 with self._lock:
-                    if not self._links and not self._todo:
+                    if not self._links and not self._todo and self._listener is None:
                         break               # idle: the next add starts a new thread
                 self._update_events()
                 for key, mask in self._sel.select(timeout=1.0):
                     if key.data is None:
                         self._drain_wake()
+                        continue
+                    if key.data == 'listen':
+                        self._accept(key.fileobj)
                         continue
                     self._io(key.data, key.fileobj, mask)
         except Exception as ex:
@@ -140,14 +195,63 @@ class TcpNet:
         finally:
             self._shutdown()
 
+    def _accept(self, lsock):
+        try:
+            sock, addr = lsock.accept()
+        except (BlockingIOError, InterruptedError):
+            return
+        except OSError as ex:
+            log_throttled(logger, logging.WARNING, ('conv_tcp_accept', type(ex).__name__),
+                          f"Converse TCP: accept failed: {ex!r}")
+            return
+        listener = self._listener
+        try:
+            listener[1](sock, addr[0])
+        except Exception as ex:
+            # an error in the accept path never lets the connection in (fail closed)
+            log_throttled(logger, logging.ERROR, ('conv_tcp_on_accept', type(ex).__name__),
+                          f"Converse TCP: connection from {addr[0]} refused, accept failed: {ex!r}")
+            try:
+                sock.close()
+            except OSError:
+                pass    # cleanup only: the socket/selector is gone anyway
+
+    def _close_listener(self):
+        listener, self._listener = self._listener, None
+        if listener is None:
+            return
+        try:
+            self._sel.unregister(listener[0])
+        except (KeyError, ValueError, OSError):
+            pass    # cleanup only: the socket/selector is gone anyway
+        try:
+            listener[0].close()
+        except OSError:
+            pass    # cleanup only: the socket/selector is gone anyway
+
     def _do(self, item):
+        if item[0] == 'listen':
+            self._close_listener()
+            try:
+                self._sel.register(item[1], selectors.EVENT_READ, 'listen')
+            except (OSError, ValueError) as ex:
+                logger.error(f"Converse TCP: server socket not usable: {ex!r}")
+                item[1].close()
+                return
+            with self._lock:
+                self._listener = (item[1], item[2])
+            return
+        if item[0] == 'unlisten':
+            with self._lock:
+                self._close_listener()
+            return
         if item[0] == 'add':
             _op, link, sock = item
             if link.ended:
                 try:
                     sock.close()            # disconnected while the add waited
                 except OSError:
-                    pass
+                    pass    # cleanup only: the socket/selector is gone anyway
                 return
             try:
                 sock.setblocking(False)
@@ -167,7 +271,7 @@ class TcpNet:
                     try:
                         sock.close()
                     except OSError:
-                        pass
+                        pass    # cleanup only: the socket/selector is gone anyway
                 link.closed_by_net('')
 
     def _update_events(self):
@@ -177,7 +281,7 @@ class TcpNet:
                 if self._sel.get_key(sock).events != want:
                     self._sel.modify(sock, want, link)
             except (KeyError, ValueError, OSError):
-                pass
+                pass    # cleanup only: the socket/selector is gone anyway
 
     def _io(self, link, sock, mask):
         if mask & selectors.EVENT_READ:
@@ -211,11 +315,11 @@ class TcpNet:
         try:
             self._sel.unregister(sock)
         except (KeyError, ValueError, OSError):
-            pass
+            pass    # cleanup only: the socket/selector is gone anyway
         try:
             sock.close()
         except OSError:
-            pass
+            pass    # cleanup only: the socket/selector is gone anyway
         link.closed_by_net(reason)
 
     def _drain_wake(self):
@@ -223,39 +327,51 @@ class TcpNet:
             while self._wake_r.recv(256):
                 pass
         except (BlockingIOError, InterruptedError, OSError):
-            pass
+            pass    # wake socket empty: nothing more to read
 
     def _shutdown(self):
         with self._lock:
             links, self._links = dict(self._links), {}
             todo, self._todo = self._todo, []
             restart = bool(todo) and not self._stop
+            if restart:
+                listener, self._listener = self._listener, None     # the new thread takes it over
+            else:
+                listener = None
+                self._close_listener()
         for sock, link in links.items():
             try:
                 sock.close()
             except OSError:
-                pass
+                pass    # cleanup only: the socket/selector is gone anyway
             link.closed_by_net('shutdown')
         for item in todo:
+            if item[0] == 'listen' and not restart:
+                try:
+                    item[1].close()
+                except OSError:
+                    pass    # cleanup only: the socket/selector is gone anyway
             if item[0] == 'add' and not restart:
                 try:
                     item[2].close()
                 except OSError:
-                    pass
+                    pass    # cleanup only: the socket/selector is gone anyway
                 item[1].closed_by_net('shutdown')
         for s in (self._wake_r, self._wake_w):
             try:
                 s.close()
             except (OSError, AttributeError):
-                pass
+                pass    # cleanup only: the socket/selector is gone anyway
         try:
             self._sel.close()
         except Exception:
-            pass
+            pass    # cleanup only: the socket/selector is gone anyway
         with self._lock:
             self._wake_r = self._wake_w = None
             if restart:
                 # an add came after the idle check: a new thread takes it
+                if listener is not None:
+                    todo = [('listen', listener[0], listener[1])] + todo
                 self._todo = todo + self._todo
                 self._start()
 
@@ -285,6 +401,29 @@ class TcpHostLink:
         self.to_call_str = f"{name}@{addr}:{port}"
         self.l3_state_id = 0    # 5 = connected, like AX.25 state 5
         self.cli         = self
+        self.incoming    = False
+        self._checked    = True     # incoming: first bytes not checked yet (check_data)
+        self._greeting   = 0        # incoming: lines seen before /..HOST
+
+    @classmethod
+    def accepted(cls, converse, name: str, sock, ip: str, port: int, to_radio: bool = False,
+                 net: TcpNet = None):
+        """ An incoming link of a configured partner (S2); net.add follows by the caller """
+        link = cls(converse, name, ip, port, to_radio=to_radio, net=net)
+        link.incoming = True
+        link._checked = False
+        link.ip, link.sock = ip, sock
+        link.to_call_str = f"{name}<{ip}:{port}"
+        return link
+
+    def start(self):
+        """ Incoming: the socket goes to the network thread """
+        try:
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        except OSError:
+            pass            # keepalive is only a help to find dead links
+        self._net.add(self, self.sock)
+        self.l3_state_id = 5
 
     # ------------------------------------------------------------------ dialing
     def dial(self):
@@ -342,7 +481,7 @@ class TcpHostLink:
             try:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
             except OSError:
-                pass
+                pass        # keepalive is only a help to find dead links
             # queued before anyone sees state 5: a close that follows is always handled after the add
             self._net.add(self, sock)
             self.l3_state_id = 5
@@ -356,8 +495,46 @@ class TcpHostLink:
     # ------------------------------------------------------------------ network thread
     def received(self, data: bytes):
         _count(self.ip, rx=len(data))
+        if not self._checked:
+            self._checked = True
+            if not self._first_data_ok(data):
+                return
         if not self._ended:
             self.cli_exec(data)
+
+    def _first_data_ok(self, data: bytes) -> bool:
+        """ Incoming: HTTP, TLS, SSH ... are reported by the security system itself (protocol_probe);
+        False or an error closes the link (fail closed) """
+        try:
+            ok = _security().check_data(SERVICE, self.ip, bytes(data), expect='text')
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('conv_tcp_check', type(ex).__name__),
+                          f"Converse TCP: first data of {self.ip} not checked, closed: {ex!r}")
+            ok = False
+        if not ok:
+            self._converse.note_close_reason(self, 'tcp_blocked: foreign protocol')
+            self._net.close(self)
+        return bool(ok)
+
+    def _greeting_ok(self, line: bytes) -> bool:
+        """ Incoming: before the HOST line (/..HOST) at most one 'convers' (TNN, conversd); anything else is no
+        converse host (report decode_error: a warning, no ban) """
+        if line[:7].upper() == HOST_LINE:
+            self._greeting = -1
+            return True
+        if self._greeting == 0 and line.strip().lower() == b'convers':
+            self._greeting = 1
+            return True
+        try:
+            _security().report(SERVICE, self.ip, 'decode_error')
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('conv_tcp_report', type(ex).__name__),
+                          f"Converse TCP: decode_error of {self.ip} not reported: {ex!r}")
+        log_throttled(logger, logging.WARNING, ('conv_tcp_greeting', self.ip),
+                      f"Converse TCP: {self.to_call_str} sent no converse HOST line, closed")
+        self._converse.note_close_reason(self, 'no HOST line')
+        self._net.close(self)
+        return False
 
     def tx_peek(self) -> bytes:
         with self._lock:
@@ -417,6 +594,11 @@ class TcpHostLink:
 
     def cli_exec(self, inp=b''):
         for line in self._lines.feed(inp):
+            if self.incoming and self._greeting >= 0:
+                if not self._greeting_ok(line):
+                    break
+                if self._greeting > 0:
+                    continue            # 'convers': nothing for the engine
             if not self._converse.link_line(self, line):
                 break
         return ''
@@ -434,3 +616,193 @@ class TcpHostLink:
             self._tx = bytearray()
         self.l3_state_id = 0
         self._converse.link_lost(self)
+
+
+def plain_ip(ip) -> str:
+    """ '::ffff:192.0.2.1' -> '192.0.2.1'; anything else as ipaddress writes it ('' = no address) """
+    import ipaddress
+    try:
+        addr = ipaddress.ip_address(str(ip).split('%')[0])
+    except ValueError:
+        return ''
+    mapped = getattr(addr, 'ipv4_mapped', None)
+    return str(mapped or addr)
+
+
+def is_public(ip: str) -> bool:
+    import ipaddress
+    try:
+        return ipaddress.ip_address(ip).is_global
+    except ValueError:
+        return False
+
+
+class TcpServer:
+    """ The server side of the TCP host links (PRIO 56 S2, default off).
+
+    Accepts only addresses of configured partners: their names are resolved here before (a short
+    thread, again every RESOLVE_EVERY s), never in the accept path. Every connection is first
+    checked by the security system (accept: ban and whitelist), an unknown address is reported as
+    'not_whitelisted' and closed. on_link(name, sock, ip, port) of LocalConverse makes the link;
+    False closes the socket. """
+    RESOLVE_EVERY = 600.0
+
+    def __init__(self, on_link, net: TcpNet = None, clock=None):
+        import time
+        self._on_link  = on_link
+        self._net      = net or NET
+        self._clock    = clock or time.monotonic
+        self._lock     = threading.Lock()
+        self._peers    = ()         # (name, addr) of the partners that may come over TCP
+        self._ips      = {}         # ip -> partner name
+        self._resolved = 0.0
+        self._resolving = False
+        self._want     = None       # (bind, port) while the server shall run
+        self._check_on = False
+        self.bind      = ''
+        self.port      = 0
+
+    # ------------------------------------------------------------------ settings (any thread)
+    def configure(self, run: bool, bind: str, port: int, peers):
+        """ peers: [(name, addr)] of the enabled partners with a TCP address """
+        peers = tuple((str(n), str(a)) for n, a in peers if a)
+        with self._lock:
+            changed = peers != self._peers
+            self._peers = peers
+        if changed:
+            self._resolve(peers)
+        want = (str(bind), int(port)) if run else None
+        if want == self._want and (want is None or self._net.listening):
+            return
+        self._want = want
+        if want is None:
+            self._net.unlisten()
+            return
+        self.bind, self.port = want
+        self._net.listen(want[0], want[1], self._accept)
+        self._register_check()
+
+    def stop(self):
+        self._want = None
+        self._net.unlisten()
+
+    def tick(self):
+        """ 1-s clock: the addresses of the partners again every RESOLVE_EVERY s """
+        if self._want is not None and self._clock() - self._resolved > self.RESOLVE_EVERY:
+            with self._lock:
+                peers = self._peers
+            self._resolve(peers)
+
+    @property
+    def listening(self) -> bool:
+        return self._want is not None and self._net.listening
+
+    @property
+    def error(self) -> str:
+        return self._net.listen_error if self._want is not None else ''
+
+    def peer_of(self, ip: str) -> str:
+        with self._lock:
+            return self._ips.get(plain_ip(ip), '')
+
+    # ------------------------------------------------------------------ addresses
+    def _resolve(self, peers):
+        """ Literal addresses at once, names in a short thread (never in the accept path) """
+        ips, names = {}, []
+        for name, addr in peers:
+            ip = plain_ip(addr)
+            if ip:
+                ips[ip] = name
+            else:
+                names.append((name, addr))
+        self._resolved = self._clock()
+        with self._lock:
+            # a name keeps its old addresses until the new lookup is done
+            looked_up = {nm for nm, _a in names}
+            old = {ip: n for ip, n in self._ips.items() if n in looked_up}
+            self._ips = dict(old, **ips)
+            if not names or self._resolving:
+                return
+            self._resolving = True
+        threading.Thread(target=self._lookup, args=(names, ips), name='ConverseTCPdns', daemon=True).start()
+
+    def _lookup(self, names, ips):
+        found = dict(ips)
+        for name, addr in names:
+            try:
+                for info in socket.getaddrinfo(addr, None, 0, socket.SOCK_STREAM):
+                    found[plain_ip(info[4][0])] = name
+            except (OSError, UnicodeError) as ex:
+                log_throttled(logger, logging.WARNING, ('conv_tcp_dns', name),
+                              f"Converse TCP: address of partner {name} ({addr}) not found: {ex}")
+        with self._lock:
+            self._ips = found
+            self._resolving = False
+
+    # ------------------------------------------------------------------ accept (network thread)
+    def _accept(self, sock, ip):
+        ip = plain_ip(ip)
+        try:
+            sec = _security()
+            allowed = sec.accept(SERVICE, ip) if sec is not None else None
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('conv_tcp_accept_sec', type(ex).__name__),
+                          f"Converse TCP: security check of {ip} failed, connection refused: {ex!r}")
+            allowed = None
+        if not allowed:
+            # banned, not on the whitelist of the service or no security system: never a byte
+            self._close(sock)
+            return
+        name = self.peer_of(ip)
+        if not name:
+            try:
+                sec.report(SERVICE, ip, 'not_whitelisted')
+            except Exception as ex:
+                log_throttled(logger, logging.WARNING, ('conv_tcp_report', type(ex).__name__),
+                              f"Converse TCP: not_whitelisted of {ip} not reported: {ex!r}")
+            log_throttled(logger, logging.WARNING, ('conv_tcp_unknown', ip),
+                          f"Converse TCP: connection from {ip} refused: no host link partner has this address")
+            self._close(sock)
+            return
+        if not self._on_link(name, sock, ip, self.port):
+            self._close(sock)
+
+    @staticmethod
+    def _close(sock):
+        try:
+            sock.close()
+        except OSError:
+            pass            # already closed by the peer: nothing left to free
+
+    # ------------------------------------------------------------------ setup check (security tab)
+    def _register_check(self):
+        if self._check_on:
+            return
+        try:
+            _security().register_check(SERVICE, self.setup_hints)
+            self._check_on = True
+        except Exception as ex:
+            logger.warning(f"Converse TCP: setup check not registered: {ex!r}")
+
+    def setup_hints(self) -> list:
+        """ WARN: the server listens beyond this computer and a partner has a public address - host
+        links have no password (TNN, conversd), only the address protects them """
+        if self._want is None:
+            return []
+        import ipaddress
+        try:
+            local = ipaddress.ip_address(self.bind).is_loopback
+        except ValueError:
+            local = False
+        if local:
+            return []
+        with self._lock:
+            public = sorted({n for ip, n in self._ips.items() if is_public(ip)})
+        if not public:
+            return []
+        from core.security import setup_check
+        where = f'{self.bind}:{self.port}'
+        return [setup_check.hint('converse_tcp_public', where,
+                                 f"Converse TCP server on {where} accepts host links without a password from "
+                                 f"public addresses ({', '.join(public)}): only the address protects them.",
+                                 addr=where, partners=', '.join(public))]

@@ -25,6 +25,7 @@ from core.shutdown_steps import ShutdownStep
 _HOST_PREFIX_BYTES = _HOST_PREFIX.encode('latin-1')
 _ENGINE_KEYS = ('rate_lines', 'rate_window', 'trace')
 NO_L4_REASON = 'NET/ROM not available'
+TCP_LOGIN    = 15.0     # s an incoming TCP link has for its /..HOST exchange (DEV-Security, S2)
 DOWN_GRACE   = 300.0    # s an active partner may be down before it is a condition (warning)
 LEARNED_SHOW = 600.0    # s a taken over partner name stays an 'info' condition
 _HOST_LIMIT_KEYS = ('link_rate_lines', 'link_rate_window', 'link_queue', 'remote_users_max', 'dests_max')
@@ -98,6 +99,9 @@ class LocalConverse:
         self._learned_at   = {}     # partner name -> (host name, time) stored (info condition)
         self._down_since   = {}     # partner name -> time since an active partner is not up
         self._log_pending  = False  # state line waits for the routing engine (core start)
+        self._tcp_server   = None   # cli.converse_tcp.TcpServer, made when the server is switched on
+        self._tcp_login    = {}     # incoming TCP link -> time it came (login deadline)
+        self._tcp_up       = {}     # TCP link -> partner name, audited 'link_up' (link_down follows)
         self.reload_cfg(limits)
         get_coord = getattr(port_handler, 'get_shutdown_coordinator', None)
         if callable(get_coord):
@@ -344,10 +348,76 @@ class LocalConverse:
         if dropped:
             logger.warning(f"Converse: {len(dropped)} host link entries are invalid and not used")
         self._close_orphans()
+        self._tcp_server_cfg(cfg)
         if self._routing_ready():
             self._log_state()
         else:
             self._log_pending = True        # core start: logged at the first clock tick
+
+    def _tcp_server_cfg(self, cfg: dict):
+        """ TCP server (PRIO 56 S2): only with the master switch and tcp_listen (both off by default) """
+        run = self._host_enabled and cfg.get('tcp_listen') is True
+        if not run and self._tcp_server is None:
+            return
+        if self._tcp_server is None:
+            from cli.converse_tcp import TcpServer
+            self._tcp_server = TcpServer(self._tcp_incoming, clock=self._engine._clock)
+        with self._plock:
+            peers = [(p.name, p.cfg.get('addr', '')) for p in self._permlinks.items()
+                     if p.cfg['enabled'] and p.mode in ('tcp', 'accept') and p.cfg.get('addr')]
+        from cfg.converse_cfg import TCP_PORT_DEFAULT, normalize_bind
+        try:
+            port = int(cfg.get('tcp_listen_port', TCP_PORT_DEFAULT))
+        except (TypeError, ValueError):
+            port = TCP_PORT_DEFAULT
+        self._tcp_server.configure(run, normalize_bind(cfg.get('tcp_bind', '127.0.0.1')), port, peers)
+
+    def tcp_server_state(self) -> dict:
+        """ GUI/CLI: {'on': listening, 'bind', 'port', 'error'} of the TCP server """
+        srv = self._tcp_server
+        if srv is None:
+            return {'on': False, 'bind': '', 'port': 0, 'error': ''}
+        return {'on': srv.listening, 'bind': srv.bind, 'port': srv.port, 'error': srv.error}
+
+    def _tcp_incoming(self, name: str, sock, ip: str, port: int) -> bool:
+        """ Network thread: a connection from the address of partner `name` (security checked).
+        False = the server closes the socket. """
+        if not self._host_enabled or self._engine.closed:
+            return False
+        with self._plock:
+            p = self._permlinks.get(name)
+        if p is None or not p.cfg['enabled'] or p.mode not in ('tcp', 'accept'):
+            return False
+        if p.held:
+            logger.info(f"Converse: incoming host link from {p.name} over TCP refused: held by the sysop")
+            return False
+        from cli.converse_tcp import TcpHostLink
+        link = TcpHostLink.accepted(self, p.name, sock, ip, port, to_radio=p.cfg.get('to_radio', False))
+        self._ensure_hostname()
+        if not self._engine.link_open(link, self._sink(link), self._closer(link), peer=p.name, outgoing=False,
+                                      expect=p.cfg.get('host', ''), on_air=False, net=not link.radio):
+            logger.warning(f"Converse: host link from {p.name} over TCP refused (table full or closed)")
+            return False
+        with self._plock:
+            old = p.handle if p.handle is not None and p.handle in self._conn_peer else None
+            self._conn_peer[link] = p
+            self._permlinks.connecting(p, link)
+            self._tcp_login[link] = self._engine._clock()
+        if old is not None and old is not link:
+            self._closer(old)('link reorg')         # at most one link per partner: the new one wins
+        link.start()
+        logger.info(f"Converse: incoming host link from {p.name} over TCP ({ip})")
+        return True
+
+    def _tcp_audit(self, action: str, conn, name: str):
+        if getattr(conn, 'net_label', '') != 'TCP':
+            return
+        try:
+            from core.security import get_security
+            get_security().audit('converse_tcp', action, ip=getattr(conn, 'ip', ''), partner=name,
+                                 way='in' if getattr(conn, 'incoming', False) else 'out')
+        except Exception as ex:
+            self._log_once('tcp-audit', name, logging.WARNING, f"Converse: audit of TCP link {name} failed: {ex!r}")
 
     def _log_once(self, topic: str, key: str, level: int, text: str, every: float = 600.0):
         """ A log line, repeated for the same topic/key only after `every` s or with a new text """
@@ -527,7 +597,12 @@ class LocalConverse:
             sent_host = connection in self._opened      # outgoing, our /..HOST was sent
             self._opened.discard(connection)
             self._host_wait.pop(connection, None)
+            self._tcp_login.pop(connection, None)
+            audited = self._tcp_up.pop(connection, None)
             p = self._conn_peer.pop(connection, None)
+        if audited is not None:
+            self._tcp_audit('link_down', connection, audited)       # also a link replaced by a new one
+        with self._plock:
             if p is None or p.handle is not connection:
                 return
             was_up = p.state == 'up'
@@ -705,6 +780,18 @@ class LocalConverse:
                         self._permlinks.up(p, conn)
                 if is_up:
                     logger.info(f"Converse: host link {p.name} is up")
+                    with self._plock:
+                        self._tcp_login.pop(conn, None)
+                        if getattr(conn, 'net_label', '') == 'TCP':
+                            self._tcp_up[conn] = p.name
+                    self._tcp_audit('link_up', conn, p.name)
+                continue
+            with self._plock:
+                came = self._tcp_login.get(conn)
+            if came is not None and now - came > TCP_LOGIN:
+                # incoming TCP: no /..HOST exchange within the login time (DEV-Security S2)
+                logger.info(f"Converse: incoming host link {p.name} over TCP: no HOST exchange in time")
+                self._closer(conn)('login timeout')
         if self._host_enabled and not self._engine.closed:
             with self._plock:
                 due = self._permlinks.due()
@@ -1115,10 +1202,14 @@ class LocalConverse:
             self._store_learned()
             self._links_tick()
             self._track_down()
+            if self._tcp_server is not None:
+                self._tcp_server.tick()
         except Exception as ex:
             logger.error(f"Converse: host link clock failed: {ex}", exc_info=True)
 
     def shutdown(self, reason: str = 'shutdown'):
+        if self._tcp_server is not None:
+            self._tcp_server.stop()
         self._engine.shutdown(reason)
 
     def close_converse(self):

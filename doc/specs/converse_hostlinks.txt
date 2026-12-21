@@ -242,7 +242,6 @@ Abweichungen stehen in Abschnitt 9.
   TCP (PRIO 56 Stufe 1, cli/converse_tcp.py): Partner mit Weg 'tcp',
   Adresse (Name oder IP) und Port (Vorgabe 3600), Rufzeichen dabei frei
   (Linux-conversd hat keins).
-    - PoPT wählt nur; annehmen über TCP kommt mit Stufe 2.
     - Kein Node-Prompt, kein 'convers': Steht TCP, geht HOST sofort raus.
       Ob TNN über TCP vorher 'convers' erwartet, klärt der Testnetz-Lauf.
     - Ein Netz-Thread (selectors) für alle TCP-Links. Der Verbindungs-
@@ -261,6 +260,30 @@ Abweichungen stehen in Abschnitt 9.
       '>L4 <adresse>' (bzw. '>L2'), solange der Rückfall dran ist.
     - Eingehend über AX.25/NET/ROM gilt für einen TCP-Partner der Weg
       seines Rückfalls (route_ok).
+  TCP-Server (PRIO 56 Stufe 2, TcpServer): tcp_listen, ab Werk aus, nur
+  mit dem Hauptschalter. Bind ab Werk 127.0.0.1, Port 3600.
+    - Angenommen werden nur eingetragene Partner: Weg 'tcp' oder 'nur
+      annehmen' mit Adresse (dann ohne Rufzeichen möglich). Ihre Namen
+      löst ein kurzer Thread vorher auf (alle 10 min neu), nie im
+      Accept-Pfad; IPv4 in IPv6 ('::ffff:') zählt als IPv4.
+    - Vor jedem Byte sec.accept('converse_tcp', ip): Sperre und Whitelist.
+      Fehler oder kein Security-System: zu. Unbekannte Adresse:
+      report 'not_whitelisted', zu, Log gedrosselt.
+    - Erste Daten durch sec.check_data(expect='text'); HTTP, TLS, SSH
+      meldet das Security-System selbst (protocol_probe). Danach höchstens
+      ein 'convers', dann muss /..HOST kommen; sonst report
+      'decode_error' (Warnung) und zu.
+    - Login-Frist 15 s bis zum HOST-Austausch ('login timeout'). Je
+      Partner ein Link: ein neuer ersetzt den alten ('link reorg').
+      Zeile bis 2048 Byte (TNN cnvinbuf), Sendepuffer 64 KiB.
+    - Funk-Grenze und to_radio wie beim Wählen.
+    - Audit 'converse_tcp' link_up/link_down mit Partner und Richtung
+      (in/out), für beide Richtungen.
+    - Setup-Check 'converse_tcp_public': Warnung, wenn der Server nicht
+      nur auf Loopback hört und ein Partner eine öffentliche Adresse hat
+      (Host-Links haben kein Passwort).
+    - Kann der Server nicht binden (Port belegt), steht der Grund in der
+      Warnzeile des Tabs und im Log; jedes Speichern versucht es neu.
   Funk-Grenze (Entscheid Koordination 21.12.): Zeilen eines TCP-Links
   gehen nicht an Host-Links über Funk (AX.25, NET/ROM) und nicht an
   lokale Nutzer auf Funkports. Funk ist jeder Port außer TELNET,

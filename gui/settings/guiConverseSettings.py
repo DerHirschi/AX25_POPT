@@ -94,7 +94,23 @@ class ConverseSettings(SettingsTab):
         self._host_enabled = tk.BooleanVar(self, form['host_enabled'])
         ttk.Checkbutton(frame, text=self._get('cv_host_enabled'), variable=self._host_enabled,
                         command=self._fill_list).grid(row=0, column=0, columnspan=2, sticky='w')
-        self._hint(frame, 'cv_host_enabled_hint', row=0, column=2, columnspan=3, sticky='w', padx=(10, 0))
+        enabled_hint = self._hint(frame, 'cv_host_enabled_hint', row=0, column=2, columnspan=2, sticky='w',
+                                  padx=(10, 0))
+        enabled_hint.configure(wraplength=520)
+        # TCP server (PRIO 56 S2, off by default): in the row of the master switch, no extra height
+        server = ttk.Frame(frame)
+        server.grid(row=0, column=4, columnspan=2, sticky='e', padx=(10, 0))
+        self._tcp_listen = tk.BooleanVar(self, form['tcp_listen'])
+        listen = ttk.Checkbutton(server, text=self._get('cv_tcp_server'), variable=self._tcp_listen)
+        listen.pack(side='left')
+        Tooltip(listen, self._get('cv_tcp_server_hint'))
+        self._tcp_bind = tk.StringVar(self, form['tcp_bind'])
+        bind = ttk.Entry(server, textvariable=self._tcp_bind, width=13)
+        bind.pack(side='left', padx=(4, 0))
+        Tooltip(bind, self._get('cv_tcp_server_hint'))
+        ttk.Label(server, text=':').pack(side='left')
+        self._tcp_port = tk.StringVar(self, str(form['tcp_listen_port']))
+        ttk.Entry(server, textvariable=self._tcp_port, width=6).pack(side='left')
         ttk.Label(frame, text=self._get('cv_hostname')).grid(row=1, column=0, sticky='w', padx=(0, 8), pady=(4, 0))
         self._hostname = tk.StringVar(self, form['hostname'])
         ttk.Entry(frame, textvariable=self._hostname, width=12).grid(row=1, column=1, sticky='w', pady=(4, 0))
@@ -184,7 +200,9 @@ class ConverseSettings(SettingsTab):
         tcp = ttk.Frame(frame)
         tcp.grid(row=3, column=4, columnspan=2, sticky='w', pady=(2, 0))
         ttk.Label(tcp, text=self._get('cv_tcp')).pack(side='left', padx=(0, 4))
-        ttk.Entry(tcp, textvariable=self._e_tcp, width=22).pack(side='left')
+        tcp_entry = ttk.Entry(tcp, textvariable=self._e_tcp, width=22)
+        tcp_entry.pack(side='left')
+        Tooltip(tcp_entry, self._get('cv_tcp_hint'))
         ttk.Label(tcp, text=self._get('cv_fallback')).pack(side='left', padx=(10, 4))
         ttk.Combobox(tcp, textvariable=self._e_fallback, state='readonly', width=10,
                      values=[self._fb_texts[f] for f in _FALLBACKS]).pack(side='left')
@@ -260,6 +278,10 @@ class ConverseSettings(SettingsTab):
             show_state(self._master_warn, 'wait', self._get('cv_master_off_warn').format(count))
             return
         line = model.condition_line(self._conds)
+        server_error = self._server_state().get('error', '')
+        if line is None and server_error:
+            show_state(self._master_warn, 'down', self._get('cv_tcp_server_error').format(server_error))
+            return
         if line is None:
             off_air = model.off_air_partners(self._links)
             if off_air:
@@ -275,6 +297,15 @@ class ConverseSettings(SettingsTab):
         if more:
             text += self._get('cv_cond_more').format(more)
         show_state(self._master_warn, look, text)
+
+    def _server_state(self) -> dict:
+        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
+        get = getattr(conv, 'tcp_server_state', None)
+        try:
+            return get() if callable(get) else {}
+        except Exception as ex:
+            logger.debug(f"Converse settings: TCP server state not readable: {ex}")
+            return {}
 
     def _show_status(self):
         conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
@@ -294,8 +325,10 @@ class ConverseSettings(SettingsTab):
                 conds = get()
             except Exception as ex:
                 logger.debug(f"Converse settings: host link conditions not readable: {ex}")
-        if conds != self._conds:
+        server_error = self._server_state().get('error', '')
+        if conds != self._conds or server_error != getattr(self, '_server_error', ''):
             self._conds = conds
+            self._server_error = server_error
             self._show_master_warning()
 
     def _fill_list(self):
@@ -433,7 +466,9 @@ class ConverseSettings(SettingsTab):
             'host_ssid': self._ssid.get(), 'hostname': self._hostname.get(),
             'station_call': '' if self._station.get() == self._station_none else self._station.get(),
             'host_enabled': bool(self._host_enabled.get()), 'trace': bool(self._trace.get()),
-            'web_hostnet': bool(self._web_hostnet.get()), 'nodes_alias': self._nodes_alias.get()})
+            'web_hostnet': bool(self._web_hostnet.get()), 'nodes_alias': self._nodes_alias.get(),
+            'tcp_listen': bool(self._tcp_listen.get()), 'tcp_bind': self._tcp_bind.get(),
+            'tcp_listen_port': self._tcp_port.get()})
 
     def has_changes(self) -> bool:
         values, errors = self._form_values()
