@@ -83,8 +83,10 @@ def cut_name(name: str) -> str:
 
 
 def host_ok(host: str) -> bool:
-    """ TNN host_ok(): at least 4 characters of [A-Za-z0-9.-], at least one letter """
-    return (len(host) >= 4 and bool(_HOST_RE.match(host))
+    """ Like TNN host_ok() ([A-Za-z0-9.-], at least one letter), but from 1 character on: TNN wants
+    4, yet its CONV H allows 1..9, and real TNN hosts have 3-character names (user report 21.12.);
+    with 4 their users would be dropped. Our own host name stays 4..9 (cfg/converse_cfg.py). """
+    return (1 <= len(host) <= NAME_LEN and bool(_HOST_RE.match(host))
             and any(c.isalpha() for c in host))
 
 

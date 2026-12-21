@@ -31,6 +31,14 @@ Neu:
     · Man bedient den TF-Terminalmodus eines TNC2-EMU-Ports direkt in PoPT, ohne externes Programm.
     · Es gibt nur einen Client je Port, wer zuerst kommt, gewinnt. Das Fenster zeigt, wer den Port belegt.
     · ESC JHOST1 und ESC @K lehnt das Fenster ab, damit es sich nicht selbst aussperrt.
+- Neuer Porttyp INTERN (intern, ohne Funk): zwei INTERN-Ports bilden ein Paar, im Speicher über Kreuz verbunden.
+  Was der eine sendet, empfängt der andere. Nichts geht auf Funk; kein Routing, keine NODES, kein Digi, keine
+  Baken. Neue Verbindungen nimmt ein INTERN-Port nur von PoPT-Stationen an, direkt (ohne Digi-Weg).
+  Einstellung: im Feld „Gegenport“ die Nummer des anderen INTERN-Ports.
+  TNC2-Emulator ohne Funk: In den Emulator-Einstellungen gibt es beim Funkport die Wahl „intern (ohne Funk)“.
+  Beim Speichern legt PoPT ein INTERN-Paar an: Die TNC-Seite wird Funkport des Emulators, mit der Client-Station
+  (Vorgabe TNC2). Auf der PoPT-Seite stehen die PoPT-Stationen; über diesen Port connectet PoPT TNC2 und landet
+  im angeschlossenen Programm. Umgekehrt connectet das Programm PoPT-Stationen.
 - ACHTUNG, geändertes Verhalten (Rechte, Entscheidung N54): Admin-Rechte gibt es nur noch nach dem SYS-Login.
   Eine Station mit der Stufe „admin“ (oder eigenen Rechten mit „all“ ohne Login) hat ohne Login nur noch die
   Befehle der Stufe „basic“; bisher hatte sie über das (fälschbare) Rufzeichen alles, auch SEC und
@@ -220,6 +228,22 @@ Neu:
   Befehl, in der Sprache des Nutzers (Deutsch, Englisch; sonst Englisch). Eigene Texte des
   Sysops unter data/userdata/help/<sprache>/converse/. /restart (Sysop) baut die Host-Links
   neu auf und hebt Sperren auf.
+- Converse-Host-Links: Ist ein Partner aktiv, der Hauptschalter "Host-Links einschalten" aber aus,
+  zeigt das Tab "Converse" einen Hinweis und in der Liste "aus (Host-Links aus)"; beim Speichern
+  fragt PoPT, ob der Hauptschalter eingeschaltet werden soll, und sagt, was dann gesendet wird.
+  Neue Zeile "Zustand" (aus, verbunden, baut auf, Fehler mit Grund). Im Log stehen beim Start und
+  nach jedem Speichern der Zustand der Host-Links (Hauptschalter, aktive Partner, Hostname,
+  Node-Rufzeichen), dazu Aufbau, Erfolg und Fehler je Link; Wiederholungen gedrosselt.
+  Neue Partner sind im Tab ab Werk nicht aktiv. Fehlt der NET/ROM-Weg (noch), steht das bei Partnern
+  der Art NET/ROM in der Auswahl, im Zustand und in CONV C ("NET/ROM not available").
+- Converse-Host-Links: Der Converse-Name eines Partners wird automatisch übernommen (neues Feld
+  "Converse-Name", leer = automatisch, auch für bestehende Partner): beim ersten Link gespeichert,
+  danach fest. Nennt sich ein Partner anders, steht sein Name im Log, im Zustand ("falscher Name:
+  Partner nennt sich …") und bei CONV C; der Knopf "Namen übernehmen" trägt ihn ein. Hostnamen von
+  Partnern mit 1 bis 3 Zeichen (bei TNN möglich) werden angenommen, ihre Nutzer sind sichtbar.
+- Converse-Host-Links: Ein Partner wird nur Host-Link, wenn er über den eingetragenen Weg kommt:
+  über AX.25 auf seinem Port, über NET/ROM nur von seinem eigenen Knoten. Wer nur das Rufzeichen
+  eines Partners benutzt, bleibt ein normaler Teilnehmer (mit Warnung im Log).
 - BW-Plot im Seitenframe überarbeitet: Farben wie das Theme (hell/dunkel) und wie die Statistik-Diagramme,
   „jetzt“ rechts, y-Achse passt sich an (10/25/50/100 %), Legende über dem Plot mit dem Mittel der letzten
   10 Minuten je Port; Klick auf einen Port in der Legende blendet ihn aus/ein, Klick in den Plot öffnet die
@@ -366,6 +390,11 @@ Neu:
   · Schutz gegen stumme oder langsame Verbindungen, auch auf TLS: Das erste Byte muss binnen 5 s kommen,
     höchstens 2 solche Verbindungen je Adresse; ist der Server voll, weicht die älteste ruhende Verbindung.
     Angemeldete Sitzungen enden, wenn der Sysop den Zugang sperrt oder abschaltet.
+  · Einstellungen, Reiter Web: Speichern übernimmt die Änderungen sofort (Bereich an/aus, Adresse, Port), ohne
+    PoPT-Neustart. Unter jedem Bereich steht, was der Webserver wirklich tut (läuft unter Adresse:Port oder der
+    Grund, warum nicht); der Grund steht auch im Tooltip des Web-Symbols in der Statusleiste. System-Web ist
+    ausgegraut, bis es fertig ist (Stufe W4). Wer einen Bereich ohne TLS ins Netz stellt, bekommt beim Speichern
+    eine Warnung.
 - Direwolf-Port (Kern, Stufe 1): PoPT kann Dire Wolf (oder andere Hilfsprogramme) selbst starten, überwachen
   und beenden. Instanzen stehen im neuen Konfig-Schlüssel "ext_process" (Programm, eigene direwolf.conf, nur
   absolute lokale Pfade, nie per Fernzugriff). Ein KISSTCP-Port mit "parm_ext_instance" startet seine Instanz
@@ -439,6 +468,15 @@ Neu:
   MYCALL ist das erste Rufzeichen des Ports, KISSPORT dessen TCP-Port. Nichts Sendendes (kein Digipeater,
   keine Baken, kein IGate). Eine Datei, die nicht von PoPT stammt, wird nie überschrieben. Vorschau vor dem
   Speichern; geänderte Werte starten Dire Wolf und den Port nach dem Speichern neu. Ein Kanal je Instanz.
+- BBS: Will eine Box auf einem nicht freigegebenen Weg forwarden (z. B. über NET/ROM-L4, solange
+  „Forward auch über NET/ROM-L4 annehmen“ aus ist, oder mit falscher SSID/Port), bekommt sie jetzt
+  „*** …“ mit dem Grund und wird getrennt. Bisher lief die Verbindung als Nutzersitzung weiter und beide
+  Seiten warteten bis zum Timeout. Der Sysop bekommt eine PN „FORWARD REFUSED <Rufzeichen>“, die den
+  fehlenden Haken nennt (einmal je Partner und Grund). Hat der Partner ein BBS-Passwort, zählt seine SID
+  nicht mehr als Fehllogin.
+- BBS: Einmalige Sysop-PN „FORWARD OVER L4? <Rufzeichen>“ für jeden Forward-Partner, der über NET/ROM
+  erreichbar ist und bei dem der Forward über NET/ROM-L4 nicht freigegeben ist (seit der Rechte-Umstellung
+  ab Werk aus). Eingeschaltet wird nichts automatisch.
 - BBS-Forward ohne FBB-Modus (W0RLI/MBL, z. B. XRouter, BPQ): Hat die SID des Partners kein „F“, forwardet
   PoPT jetzt eine Mail je Vorgang (SP/SB, OK/NO/REJ/LATER, Text mit ^Z, Prompt „>“, Rückwärts-Forward mit
   „F>“), senden und empfangen. Bisher brach PoPT mit „no mode F“ ab. Je Partner einstellbar (Forward-
@@ -464,6 +502,40 @@ Neu:
 - Beenden: Die Oberfläche trennt die Verbindungen nicht mehr selbst hart; das übernimmt der neue
   Abschluss-Schritt, der erst sauber trennt und im Abschlussbild den Fortschritt zeigt.
 Fixes:
+- Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
+  (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
+  Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;
+  der 29. Februar wird auch nach 2028 wieder gefunden. Alle anderen Termine bleiben gleich.
+- Zeitplan: Versatz 59 s schaltete die Aufgabe still ab. Sie läuft jetzt in Sekunde 59 der Minute.
+- Zeitplan: Wurden Baken-, APRS-Baken- oder AutoMail-Einstellungen (auch per PRP-Admin) gespeichert, während
+  der Planer lief, konnten einzelne Aufgaben übersprungen werden. Die Aufgabenliste ist jetzt gesperrt.
+- Zeitplan: Manuelles Starten einer Aufgabe startet jetzt die Aufgabe ihres Typs (bisher immer einen Connect).
+- Digipeater (verwaltet), Funkverhalten geändert: Scheitert die Weiterverbindung (DM vom Ziel, keine Antwort
+  nach N2, oder der Rufende ruft länger als last_rx_fail_sec nicht erneut), bekommt der Rufende jetzt ein DM
+  (wie TNN/TF). Bisher bekam er keine Antwort und gab erst nach seinem eigenen N2 auf. Abschaltbar je
+  Digi-Rufzeichen (digi_cfg digi_dm_on_fail, Vorgabe an).
+- Digipeater (verwaltet), Funkverhalten geändert: RNR an die Gegenseite erst, wenn mehr als 2 × MaxFrame
+  Frames warten (bisher schon ab 10 Byte, also bei fast jedem I-Frame). Übertragungen über den Digi werden
+  deutlich schneller. Einstellbar je Digi-Rufzeichen (digi_cfg rnr_frames_factor, 0 = alte Byte-Schwelle
+  max_buff).
+- Digipeater (verwaltet), Funkverhalten geändert: Die Sendeseite setzt RNR jetzt wie die Empfangsseite schon
+  bei Erreichen von max_n2 Wiederholungen (bisher erst eine danach).
+- Digipeater: Die Wartezeit nach jedem Empfang (bisher fest 4 × TXD) ist je Port einstellbar
+  (parm_digi_TXD_factor, 0–20, Vorgabe 4 wie bisher).
+- Digipeater (verwaltet), Funkverhalten geändert: UI-Frames gingen ohne gesetztes H-Bit raus; Empfänger hielten
+  sie für noch nicht wiederholt. Jetzt wird das eigene H-Bit gesetzt wie beim einfachen Digipeater.
+- Digipeater, Funkverhalten geändert: Frames mit mehr als 8 Digipeatern im Pfad (AX.25-Grenze) werden nicht
+  mehr wiederholt, einmal je Station und Minute steht ein Hinweis im Log. Die Grenze ist je Digi-Rufzeichen
+  einstellbar (digi_cfg max_vias, Vorgabe 8).
+- Digipeater, Funkverhalten geändert: Die Sperrliste des Ports gilt jetzt auch für den einfachen und den
+  verwalteten Digipeater (bisher nur für den Routing-Digi); gesperrte Stationen werden nicht wiederholt.
+- Digipeater: Das Kürzen des Pfads (short_via_calls) verglich Rufzeichen als Teilstring („MD1DI“ traf auch
+  „MD1DIG“) und konnte die eigene Station aus dem Pfad nehmen. Jetzt genauer Vergleich.
+- Ports: Ein unerwarteter Fehler beim Empfang (z. B. im Digipeater) beendete den Port still; er empfing und
+  sendete danach nichts mehr, ohne Meldung. Jetzt wird der Fehler geloggt und der Port läuft weiter. Erst
+  nach 100 Fehlern in Folge endet der Port und wird sauber geschlossen.
+- Digipeater (verwaltet): Trennte der Rufende, nachdem das Ziel schon weg war, oder scheiterte der Aufbau
+  zum Ziel, löste das den Fehler oben aus. Behoben; ein gescheiterter Aufbau wird geloggt.
 - TNC2-Emulator: Startet die Gegenstelle eine EAX.25-Verbindung (Modulo 128) neu (SABME), meldet der Emulator
   jetzt den Neustart wie bei SABM. Steht der Port auf EAX.25 „aus“, wird SABME wie bisher ignoriert.
 - Routing-Alias auf eine TNC2-EMU-Station: Ein Connect auf den Alias wird jetzt mit DM abgelehnt (Logbuch-
@@ -1221,6 +1293,9 @@ Optimierung/Änderungen:
   Verbindung einmal normal getrennt: Restdaten im Sendepuffer gehen noch raus, PoPT wartet auf die
   Bestätigung der Gegenstation. Was nach dem Zeitlimit noch offen ist, wird hart getrennt.
   Zeitlimit einstellbar, Vorgabe 10 Sekunden, 0 = sofort hart wie bisher.
+- Webinterface: Der Webserver startet jetzt mit PoPT, wenn er in den Einstellungen aktiviert ist
+  (bisher lauschte trotz Aktivierung nichts). Er startet als Letztes beim Hochfahren und stoppt
+  als Erstes beim Beenden. Ein Fehler beim Web-Start hält PoPT nicht auf, er steht im Log.
 - CLI-Rechte: Neue CLI-Befehle kommen bei bestehenden Installationen automatisch in die
   gespeicherten Rechtestufen 'basic' und 'extended' (einmal je Version, Hinweis im Log).
   Befehle, die der Sysop dort entfernt hat, bleiben entfernt.

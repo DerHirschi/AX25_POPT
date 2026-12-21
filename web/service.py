@@ -4,6 +4,9 @@ Start and stop of the web interface inside PoPT (DEV-Web W2b; PLAN_WEB §3.2, §
 The core hooks in with two calls (DEV-Core, after its approval):
     start_web(popt_core)    at the end of the core start (security system already running)
     stop_web()              at the beginning of the core shutdown
+The GUI calls apply_web() after saving the web settings (areas switched on/off or changed restart at
+once, no PoPT restart) and area_problems() for the reasons shown in the settings tab and at the status
+icon (KOORDINATION>WEB-7). Each area logs one line at start: listening / off / the reason.
 Nothing else of PoPT is changed here. Without the config section 'web' (DEV-Config) or with every
 area off - the default - nothing listens and nothing is imported beyond this module.
 
@@ -22,6 +25,7 @@ import threading
 from cfg.logger_config import logger
 
 AREAS = ('bbs', 'sys')
+SYS_AVAILABLE = False           # System-Web (W4) not built yet: the GUI greys its switch out
 SYS_NOT_BUILT = 'System-Web comes with W4 (after C2)'
 FACADE_QUERIES = ('bbs_web_in_page', 'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_out_page', 'bbs_web_rubrics')
 
@@ -126,10 +130,11 @@ class WebService:
         area_cfg = _area_cfg(self._cfg, area)
         if area_cfg.get('enabled') is not True:
             self.problems[area] = 'off'
+            logger.info(f'Web {area}: off')
             return
-        if area == 'sys':
+        if area == 'sys' and not SYS_AVAILABLE:
             self.problems[area] = SYS_NOT_BUILT
-            logger.info(f'Web: {SYS_NOT_BUILT}, not started')
+            logger.info(f'Web {area}: not started: {SYS_NOT_BUILT}')
             return
         try:
             listener = self._new_listener(area, area_cfg)
@@ -214,13 +219,9 @@ def start_web(popt_core=None, **kwargs) -> WebService:
             _SERVICE = WebService(popt_core, **kwargs)
         service = _SERVICE
     try:
-        result = service.start()
+        service.start()             # one log line per area: listening / off / the reason (listener or here)
     except Exception as ex:         # the web must never stop PoPT from starting
-        logger.error(f'Web: start failed: {ex}')
-        return service
-    for area, problem in result.items():
-        if problem and problem != 'off':
-            logger.warning(f'Web {area}: not started: {problem}')
+        logger.error(f'Web: start failed: {ex}', exc_info=True)
     return service
 
 
@@ -233,6 +234,35 @@ def stop_web():
             service.stop()
         except Exception as ex:
             logger.error(f'Web: stop failed: {ex}')
+
+
+def apply_web():
+    """ After saving the web settings (GUI): restart changed areas without a PoPT restart.
+    -> status() of the service, or None while the core has not started the web (start_web). Never raises. """
+    service = get_web_service()
+    if service is None:
+        return None
+    try:
+        service.apply()
+        return service.status()
+    except Exception as ex:
+        logger.error(f'Web: apply failed: {ex}', exc_info=True)
+        return None
+
+
+def area_problems(service=None) -> dict:
+    """ {area: reason} for every area that is switched on but does not listen (status icon, settings tab).
+    {} without a service. Cheap: one short lock. """
+    if service is None:
+        service = get_web_service()
+    if service is None:
+        return {}
+    try:
+        status = service.status()
+    except Exception:
+        return {}
+    return {area: st.get('problem') for area, st in status.items()
+            if not st.get('running') and st.get('problem') not in ('', 'off', None)}
 
 
 def get_web_service():
