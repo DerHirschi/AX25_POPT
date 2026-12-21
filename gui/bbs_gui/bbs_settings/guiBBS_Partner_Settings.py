@@ -71,6 +71,8 @@ class BBSPartnerSettings(SettingsTab):
         self._bbs_obj = root_win.get_root_bbs_obj() if hasattr(root_win, 'get_root_bbs_obj') else None
         self._pms_cfg: dict = root_win.get_root_pms_cfg()
         self._pms_cfg.get('fwd_bbs_cfg', {}).pop(pm.PLACEHOLDER, None)     # matrix 3.4: dropped on load
+        if has_bbs_pw is None and callable(getattr(root_win, 'get_has_bbs_pw', None)):
+            has_bbs_pw = root_win.get_has_bbs_pw()
         self._has_bbs_pw = has_bbs_pw
         self._ports = chk.port_types(self._popt_cfg)
         self._port_names = self._read_port_names()
@@ -212,7 +214,8 @@ class BBSPartnerSettings(SettingsTab):
         row = 2
         for key, label in (('reverseFWD', 'bbs_lbl_reverseFWD'), ('noConnect', 'noConnect'),
                            ('bin_mode', 'bbs_lbl_bin_mode'), ('fwd_in_l4', 'bbs_fwd_in_l4'),
-                           ('fwd_on_beacon', 'bbs_fwd_on_beacon')):
+                           ('fwd_on_beacon', 'bbs_fwd_on_beacon'),
+                           ('pn_fwd_alter_path', 'bbs_lbl_pn_fwd_alter_path')):
             row = self._check(fwd, row, key, label)
         ttk.Label(fwd, text=self._get('bbs_fwd_way_hint'), wraplength=HINT_WRAP, justify='left') \
             .grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 6))

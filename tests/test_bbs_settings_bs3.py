@@ -173,6 +173,41 @@ class TestEditor(_Base):
         self.assertEqual(self.cfg['fwd_bbs_cfg']['MD2BBS']['scheduler_cfg'], {'repeat_min': 30})
 
 
+class TestPasswordAndAlterPath(_Base):
+    def test_pw_state_shown_never_the_password(self):
+        from gui.bbs_gui.bbs_settings.guiBBS_Partner_Settings import BBSPartnerSettings
+        asked = []
+        tab = BBSPartnerSettings(ttk.Notebook(self.root), self.root_win, popt_cfg=FakePopt(),
+                                 has_bbs_pw=lambda call: asked.append(call) or call == 'MD2BBS')
+        self.addCleanup(tab.destroy_win)
+        self.assertTrue(tab._pw_label.cget('text').startswith('●'))
+        tab._tree.selection_set('MD4BBS')
+        tab.update()
+        self.assertTrue(tab._pw_label.cget('text').startswith('▲'))
+        self.assertEqual(asked[:2], ['MD2BBS', 'MD4BBS'])
+        self.assertNotIn('bbs_pw', tab.form_now())
+
+    def test_window_passes_user_db(self):
+        from gui.bbs_gui.bbs_settings import guiBBS_Settings_Main as sm
+        win = sm.BBSSettingsMain.__new__(sm.BBSSettingsMain)
+        entry = SimpleNamespace(bbs_pw='x')
+        db = SimpleNamespace(get_entry=lambda call, add_new=False: entry if call == 'MD2BBS' else None)
+        win._popt_handler = SimpleNamespace(get_userDB=lambda: db)
+        check = win.get_has_bbs_pw()
+        self.assertTrue(check('MD2BBS-1'))
+        self.assertFalse(check('MD4BBS'))
+        win._popt_handler = SimpleNamespace()
+        self.assertIsNone(win.get_has_bbs_pw())
+
+    def test_alter_path_switch(self):
+        from gui.bbs_gui.bbs_settings.bbs_settings_save import tab_of
+        self.tab._vars['pn_fwd_alter_path'].set(True)
+        self.assertTrue(self.tab.save_config(), self.tab.errors)
+        self.assertTrue(self.cfg['fwd_bbs_cfg']['MD2BBS']['pn_fwd_alter_path'])
+        self.assertEqual(tab_of('MD2BBS.pn_fwd_alter_path'), 'fwd_settings')
+        self.assertEqual(tab_of('MD2BBS.pn_fwd_h_out'), 'routing_settings')
+
+
 class TestActions(_Base):
     def test_new(self):
         with self.ask('md6bbs'):

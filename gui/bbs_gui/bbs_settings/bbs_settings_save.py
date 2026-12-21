@@ -24,9 +24,10 @@ LABEL_KEY = {
     'port_id': 'bbs_lbl_port', 'fwd_mode': 'bbs_fwd_mode', 'sf_pw_type': 'bbs_fwd_sf_pw',
     'reverseFWD': 'bbs_lbl_reverseFWD', 'noConnect': 'noConnect', 't_o_next_conn': 'conn_intervall',
     't_o_dead_conn': 'conn_timeout', 't_o_increment': 'bbs_lbl_t_o_increment', 'fwd_in_l4': 'bbs_fwd_in_l4',
-    'fwd_on_beacon': 'bbs_fwd_on_beacon',
+    'fwd_on_beacon': 'bbs_fwd_on_beacon', 'pn_fwd_alter_path': 'bbs_lbl_pn_fwd_alter_path',
 }
 ROUTING_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path')
+PARTNER_TAB_FIELDS = ('pn_fwd_alter_path',)        # a routing switch shown in the partner editor (BS3)
 MAX_LINES = 8                       # more errors: the first ones and '+n'
 
 
@@ -54,6 +55,8 @@ def tab_of(field: str) -> str:
         return 'general_settings'
     if owner.isdigit():
         return 'fwd_port_settings'
+    if name in PARTNER_TAB_FIELDS:
+        return 'fwd_settings'
     if name in ROUTING_FIELDS or name.startswith(('pn_fwd_', 'bl_')):
         return 'routing_settings'
     return 'fwd_settings'

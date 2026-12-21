@@ -9,10 +9,12 @@ Tabs General and Ports are SettingsTab views of the Tk-free models of DEV-BBS; t
 BS3-BS6. User rule: at 1280x720 no tab needs scrolling.
 """
 import copy
+import functools
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
+from bbs.bbs_fwd_pw import has_bbs_pw
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.bbs_gui.bbs_settings import bbs_settings_save as bss
@@ -324,6 +326,18 @@ class BBSSettingsMain(tk.Toplevel):
     def sysMsg_to_monitor(self, msg: str):
         """ for the tabs (BS0: notes of a save) """
         self._root_win.sysMsg_to_monitor(msg)
+
+    def get_has_bbs_pw(self):
+        """ for the partner tab: call -> has the user DB a BBS password (yes/no only, never the password) """
+        get_db = getattr(self._popt_handler, 'get_userDB', None)
+        if not callable(get_db):
+            return None
+        try:
+            user_db = get_db()
+        except Exception as ex:             # no user DB yet (start, tests): the editor shows no password state
+            logger.warning(f"BBS settings: user DB not reachable ({type(ex).__name__})")
+            return None
+        return functools.partial(has_bbs_pw, user_db) if user_db is not None else None
 
     def get_popt_handler(self):
         return self._popt_handler
