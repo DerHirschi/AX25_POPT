@@ -569,6 +569,46 @@ class TestStartRefused(unittest.TestCase):
         self.assertTrue(listener.start().startswith('TLS'))
 
 
+class TestLogo(WebEnv):
+    """ Logo and favicon (copies in web/static/common, never a path into gui/ or data/). """
+    PNG = b'\x89PNG\r\n\x1a\n'
+
+    def check_area(self, listener):
+        c = self.conn(listener)
+        for path in ('/popt_logo.png', '/favicon.png', '/icon_in.png', '/icon_out.png'):
+            c.request('GET', path, headers={'Host': self.host(listener)})
+            r = c.getresponse()
+            body = r.read()
+            self.assertEqual((r.status, r.getheader('Content-Type')), (200, 'image/png'), path)
+            self.assertTrue(body.startswith(self.PNG), path)
+            self.assertIsNone(r.getheader('Content-Encoding'))          # images are not gzipped
+            self.assertLess(len(body), 64 * 1024, path)                 # small, not popt.png (2.4 MB)
+        c.request('GET', '/', headers={'Host': self.host(listener)})
+        page = c.getresponse().read().decode('utf-8')
+        self.assertIn('src="/popt_logo.png"', page)
+        self.assertIn('alt="PoPT-Logo"', page)
+        self.assertIn('rel="icon" type="image/png" sizes="32x32" href="/favicon.png"', page)
+        self.assertIn('substantially reworked and extended with the help of AI tools (not fully AI-generated). '
+                      'Logo: AI-generated.', page)                     # footer note (user, via KOORDINATION)
+        for path in ('/../gui/popt_logo_128.png', '/%2e%2e/%2e%2e/gui/popt_logo_128.png', '/common/popt_logo.png',
+                     '/gui/popt_logo_128.png', '/popt.png', '/data/image/gui_png/status_ok.png', '/icons/x.png',
+                     '/popt_logo.png/', '/POPT_LOGO.PNG'):
+            c.request('GET', path, headers={'Host': self.host(listener)})
+            r = c.getresponse()
+            r.read()
+            self.assertEqual(r.status, 404, path)
+
+    def test_bbs_logo_favicon_no_escape(self):
+        self.check_area(self.listener)
+
+    def test_sys_logo_favicon_no_escape(self):
+        sys_listener = WebListener('sys', dict(enabled=True, host=LOCAL), security=make_hook('sys', FakeSec()))
+        sys_listener.cfg['port'] = 0
+        self.assertEqual(sys_listener.start(), '')
+        self.addCleanup(sys_listener.stop)
+        self.check_area(sys_listener)
+
+
 class TestSysArea(WebEnv):
     area = 'sys'
 
