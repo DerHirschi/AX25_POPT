@@ -13,6 +13,8 @@ Factory default is safe: backup OFF (user question 5: on only after WX retention
 quick_check ON (read only). MySQL: no backup/check (no backup API, plan S7), the WX retention runs.
 WX retention: days from the APRS config (DEV-APRS ax25aprs.aprs_wx.wx_purge_old, 0 = never), deleted in
 batches by DEV-DB (aprsWX_delete_older); missing module or DB -> skipped.
+Connection history retention (DB>CORE-3): 'conn_hist_keep_days' (365, 0 = never), after the WX retention
+and before the backup, also on MySQL; DEV-DB sql_db.db_conn_hist.conn_hist_purge_old deletes in windows.
 
 Days/weeks already done are remembered in memory; the backup day also from the newest backup file, so
 a restart on the same day does not copy the database again. PoPT off in the window of the check
@@ -41,7 +43,9 @@ DB_MAINT_DEFAULTS = {
     'keep_weekly':   2,         # ... and of each of the last n ISO weeks
     'check_on':      True,      # weekly quick_check (read only)
     'check_weekday': 6,         # 0 = Monday ... 6 = Sunday
+    'conn_hist_keep_days': 365, # connection history retention in days, 0 = keep for ever (DB>CORE-3)
 }
+CONN_HIST_DAYS_MAX = 36500
 STARTUP_GRACE_S = 600           # no job in the first 10 min after start (start already loads the disk)
 WINDOW_S        = 4 * 3600      # jobs start only within [time, time + 4 h), same as DEV-DB's DbMaintJob
 KEEP_MAX        = 366
@@ -84,6 +88,9 @@ def merged_cfg(cfg) -> dict:
     out['keep_daily'] = _int_in(out['keep_daily'], 1, KEEP_MAX, DB_MAINT_DEFAULTS['keep_daily'])
     out['keep_weekly'] = _int_in(out['keep_weekly'], 1, KEEP_MAX, DB_MAINT_DEFAULTS['keep_weekly'])
     out['check_weekday'] = _int_in(out['check_weekday'], 0, 6, DB_MAINT_DEFAULTS['check_weekday'])
+    # negative/unreadable -> factory value (same rule as DEV-DB conn_hist_keep_days), 0 = never
+    days = _int_in(out['conn_hist_keep_days'], -1, CONN_HIST_DAYS_MAX, -1)
+    out['conn_hist_keep_days'] = DB_MAINT_DEFAULTS['conn_hist_keep_days'] if days < 0 else days
     if not isinstance(out['backup_dir'], str):
         out['backup_dir'] = ''
     return out
@@ -145,15 +152,16 @@ class _DefaultJobs:
 
 
 class _CountResult:
-    """ Result of the WX retention for _call (same shape as db_maint.MaintResult) """
+    """ Result of a retention run for _call (same shape as db_maint.MaintResult) """
     ok, reason, level = True, '', LEVEL_INFO
 
-    def __init__(self, count, secs):
+    def __init__(self, count, secs, label='APRS-WX retention'):
         self.count = int(count or 0)
         self.secs = secs
+        self.label = label
 
     def line(self):
-        return f"APRS-WX retention: {self.count} rows deleted in {self.secs:.1f} s"
+        return f"{self.label}: {self.count} rows deleted in {self.secs:.1f} s"
 
 
 class _NightJobShutdownStep(ShutdownStep):
@@ -175,12 +183,14 @@ class _NightJobShutdownStep(ShutdownStep):
 class DbNightJob:
     def __init__(self, get_cfg=None, jobs=None, is_mysql=False,
                  now_fn=datetime.now, clock=time.monotonic, run_async=True,
-                 get_db=None, wx_purge=None):
+                 get_db=None, wx_purge=None, conn_purge=None):
         """
         get_cfg:  callable -> dict (default: POPT_CFG.get_CFG_by_key('db_maint_cfg'))
         jobs:     object with db_path/backup_dir/last_backup_date/backup/check (default: db_maint adapter)
         get_db:   callable -> SQL DB for the WX retention (None and no wx_purge: retention off)
         wx_purge: callable(should_stop) -> rows deleted (default: ax25aprs.aprs_wx.wx_purge_old(get_db()))
+        conn_purge: callable(keep_days, should_stop) -> rows deleted
+                  (default: sql_db.db_conn_hist.conn_hist_purge_old(get_db(), ...))
         run_async False: run in the calling thread (tests)
         """
         self._get_cfg   = get_cfg or self._cfg_from_popt
@@ -199,6 +209,8 @@ class DbNightJob:
         self._get_db     = get_db
         self._wx_purge   = wx_purge # callable, False = not available
         self._wx_day     = None     # day of the last WX retention run
+        self._conn_purge = conn_purge   # callable, False = not available
+        self._conn_day   = None     # day of the last connection history retention run
         self._current    = ''       # label of the running action (shutdown progress)
         self._listeners  = []
         self._last       = {}       # action -> event dict
@@ -256,21 +268,24 @@ class DbNightJob:
         today = start.date()
         week = start.isocalendar()[:2]
         do_purge = self._wx_day != today and self._load_wx()
+        do_conn = (self._conn_day != today and cfg['conn_hist_keep_days'] > 0 and self._load_conn())
         do_backup = do_check = False
         if (cfg['backup_on'] or cfg['check_on']) and self._maint_possible() and self._load_jobs():
             do_backup = cfg['backup_on'] and self._backup_due(cfg, today)
             do_check = (cfg['check_on'] and start.weekday() == cfg['check_weekday']
                         and self._check_week != week)
-        if not (do_purge or do_backup or do_check):
+        if not (do_purge or do_conn or do_backup or do_check):
             return
         # count as done before the run: a failure is not retried every 30 s (next day/week again)
         if do_purge:
             self._wx_day = today
+        if do_conn:
+            self._conn_day = today
         if do_backup:
             self._backup_day = today
         if do_check:
             self._check_week = week
-        args = (cfg, now, do_backup, do_check, do_purge)
+        args = (cfg, now, do_backup, do_check, do_purge, do_conn)
         if self._async:
             self._thread = threading.Thread(target=self._run, args=args, name='DB-Nightjob', daemon=True)
             self._thread.start()
@@ -302,6 +317,23 @@ class DbNightJob:
                     self._wx_purge = lambda should_stop: fnc(get_db(), should_stop=should_stop)
         return self._wx_purge is not False
 
+    def _load_conn(self) -> bool:
+        """ Connection history retention available? (imported late: comes with DEV-DB's feature/db) """
+        if self._conn_purge is None:
+            if self._get_db is None:
+                self._conn_purge = False
+            else:
+                try:
+                    fnc = importlib.import_module('sql_db.db_conn_hist').conn_hist_purge_old
+                except (ImportError, AttributeError) as ex:
+                    logger.info(f"DB-Nightjob: connection history retention not available ({ex})")
+                    self._conn_purge = False
+                else:
+                    get_db = self._get_db
+                    self._conn_purge = lambda keep_days, should_stop: fnc(get_db(), keep_days=keep_days,
+                                                                          should_stop=should_stop)
+        return self._conn_purge is not False
+
     def _load_jobs(self) -> bool:
         if self._disabled:
             return False
@@ -327,11 +359,14 @@ class DbNightJob:
                 logger.warning(f"DB-Nightjob: cannot read backup dir: {ex!r}")
         return self._backup_day != today
 
-    def _run(self, cfg, now, do_backup, do_check, do_purge=False):
+    def _run(self, cfg, now, do_backup, do_check, do_purge=False, do_conn=False):
         try:
             if do_purge and not self._stop.is_set():
                 self._current = 'APRS-WX'
                 self._call('wx_purge', self._run_wx_purge)
+            if do_conn and not self._stop.is_set():
+                self._current = 'ConnHistory'
+                self._call('conn_hist_purge', lambda: self._run_conn_purge(cfg['conn_hist_keep_days']))
             if do_backup and not self._stop.is_set():
                 self._current = 'DB-Backup'
                 self._call('backup', lambda: self._jobs.backup(cfg, now, self._stop.is_set))
@@ -345,6 +380,11 @@ class DbNightJob:
         t0 = self._clock()
         count = self._wx_purge(self._stop.is_set)
         return _CountResult(count, self._clock() - t0)
+
+    def _run_conn_purge(self, keep_days):
+        t0 = self._clock()
+        count = self._conn_purge(keep_days, self._stop.is_set)
+        return _CountResult(count, self._clock() - t0, label='ConnHistory retention')
 
     def _call(self, action, fnc):
         t0 = self._clock()
