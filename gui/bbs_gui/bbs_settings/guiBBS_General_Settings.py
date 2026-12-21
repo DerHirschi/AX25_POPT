@@ -1,272 +1,191 @@
+"""
+BBS settings, tab "General" (PRIO 68 BS2): view of gui/bbs_gui/bbs_settings/general_model.py (DEV-BBS).
+
+Groups in two columns, no scrolling at 1280x720 (user rule): Box (call, sysop, regio), Forward (switches,
+PN path), mail number (MID), "stays in the box" (local distributors and topics) and blocks (until BS5 moves
+them to Filter/Rules). The model checks; this tab only shows. Wrong values are listed by the window
+(BBSSettingsMain), never dropped silently (BS0 F7). Setting the MID acts at once, so it is an action of its
+own with a question, greyed without a running BBS (BS0 F8).
+"""
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
-from cfg.constant import CLI_TYP_BOX
-from cfg.popt_config import POPT_CFG
-from fnc.ax25_fnc import validate_ax25Call
-from fnc.str_fnc import get_strTab
+from cfg.logger_config import logger
+from gui.bbs_gui.bbs_settings import general_model as gm
+from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
+from gui.gui_classes.guiCL_tooltip import attach_texts
+from gui.settings.settings_base import SettingsTab
 
-
-class BBSGeneralSettings(ttk.Frame):
-    def __init__(self, tabctl, root_win):
-        ttk.Frame.__init__(self, tabctl)
-        self.style      = root_win.style
-        self._root_win  = root_win
-        self._bbs_obj   = root_win.get_popt_handler().get_bbs()
-        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
-        ###################################
-        # CFG
-        self._pms_cfg: dict     = self._root_win.get_root_pms_cfg()
-        ###################################
-        # Vars
-        self._bid_var           = tk.StringVar(self)
-        self._bid_ent_var       = tk.StringVar(self)
-        self._sysop_call_var    = tk.StringVar(self,  value=str(self._pms_cfg.get('sysop',              '')))
-        self._own_regio_var     = tk.StringVar(self,  value=str(self._pms_cfg.get('regio',              '')))
-        self._own_call_var      = tk.StringVar(self,  value=str(self._pms_cfg.get('user',               '')))
-        self._singleConn_var    = tk.BooleanVar(self, value=bool(self._pms_cfg.get('single_auto_conn',  True)))
-        self._autoConn_var      = tk.BooleanVar(self, value=bool(self._pms_cfg.get('auto_conn',         False)))
-        self._pnAutoPath_var    = tk.StringVar(self,  value=str(self._pms_cfg.get('pn_auto_path',       1)))
-        self._bin_mode_var      = tk.BooleanVar(self, value=bool(self._pms_cfg.get('bin_mode',          True)))
-        self._bbs_mode_var      = tk.BooleanVar(self, value=bool(not self._pms_cfg.get('enable_fwd',          True)))
-        local_distr_cfg         = ' '.join(self._pms_cfg.get('local_dist',  []))
-        local_theme_cfg         = ' '.join(self._pms_cfg.get('local_theme', []))
-        block_bbs_cfg           = ' '.join(self._pms_cfg.get('block_bbs',   []))
-        block_call_cfg          = ' '.join(self._pms_cfg.get('block_call',  []))
-        self._localDistr_var    = tk.StringVar(self,  value=local_distr_cfg)
-        self._localTheme_var    = tk.StringVar(self,  value=local_theme_cfg)
-        self._blockBBS_var      = tk.StringVar(self,  value=block_bbs_cfg)
-        self._blockCALL_var     = tk.StringVar(self,  value=block_call_cfg)
-
-        ###################################
-        # GUI Stuff
-        ###########################################
-        # L/R Frames
-        l_frame = ttk.Frame(self, borderwidth=20)
-        r_frame = ttk.Frame(self, borderwidth=10)
-
-        l_frame.pack(side=tk.LEFT, expand=False, fill=tk.Y)
-        ttk.Separator(self, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, expand=False)
-        r_frame.pack(side=tk.LEFT, expand=False, fill=tk.Y)
-
-        ###########################################
-        # L Frames
-        sysop_call_fr   = ttk.Frame(l_frame, borderwidth=5)
-        own_call_fr     = ttk.Frame(l_frame, borderwidth=5)
-        own_regio_fr    = ttk.Frame(l_frame, borderwidth=5)
-
-        bid_fr          = ttk.Frame(l_frame, borderwidth=5)
-        bid_btn_fr      = ttk.Frame(l_frame, borderwidth=5)
-        btn_fr          = ttk.Frame(l_frame, borderwidth=5)
-        chk_fr          = ttk.Frame(l_frame, borderwidth=5)
-        binM_f          = ttk.Frame(l_frame, borderwidth=5)
-        bbsM_f          = ttk.Frame(l_frame, borderwidth=5)
-        chk_f2          = ttk.Frame(l_frame, borderwidth=5)
-        help_f          = ttk.Frame(l_frame, borderwidth=5)
-        #############
-        ttk.Label(l_frame, text=self._getTabStr('own_station')).pack(side=tk.TOP, expand=False)
-
-        sysop_call_fr.pack( side=tk.TOP, fill=tk.X, expand=False, pady=12)
-        own_call_fr.pack(   side=tk.TOP, fill=tk.X, expand=False)
-        own_regio_fr.pack(  side=tk.TOP, fill=tk.X, expand=False)
-        bid_fr.pack(        side=tk.TOP, fill=tk.X, expand=False)
-        bid_btn_fr.pack(    side=tk.TOP, fill=tk.X, expand=False)
-        btn_fr.pack(        side=tk.TOP, fill=tk.X, expand=False)
-        chk_fr.pack(        side=tk.TOP, fill=tk.X, expand=False)
-        binM_f.pack(        side=tk.TOP, fill=tk.X, expand=False)
-        bbsM_f.pack(        side=tk.TOP, fill=tk.X, expand=False)
-        chk_f2.pack(        side=tk.TOP, fill=tk.X, expand=False)
-        help_f.pack(        side=tk.TOP, fill=tk.X, expand=False)
-
-        ttk.Label(sysop_call_fr, text='Sysop-CALL: ', width=10).pack(side=tk.LEFT, expand=False)
-        opt = list(POPT_CFG.get_stat_CFGs_by_typ().keys())
-        if not opt:
-            opt = ['']
-        self._sysop_call_var.set(str(self._pms_cfg.get('sysop', '')))
-        opt = [self._sysop_call_var.get()] + opt
-        ttk.OptionMenu(sysop_call_fr,
-                 self._sysop_call_var,
-                 *opt,
-                 ).pack(side=tk.LEFT, expand=False)
-        ttk.Label(own_call_fr, text='BBS-CALL: ', width=10).pack(side=tk.LEFT, expand=False)
-        opt = list(POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_BOX).keys()) + list(POPT_CFG.get_stat_CFGs_by_typ('USER').keys())
-        if not opt:
-            opt = ['']
-        opt = [self._own_call_var.get()] + opt
-        ttk.OptionMenu(own_call_fr,
-                self._own_call_var,
-                 *opt
-                 ).pack(side=tk.LEFT, expand=False)
-        ttk.Label(own_regio_fr, text=f"{self._getTabStr('region')}: ", width=10).pack(side=tk.LEFT, expand=False)
-        ttk.Entry(own_regio_fr,
-                 textvariable=self._own_regio_var,
-                 width=20).pack(side=tk.LEFT, expand=False)
-
-        ttk.Label(bid_fr, textvariable=self._bid_var).pack(side=tk.LEFT, expand=False, padx=110)
-
-        ttk.Button(bid_btn_fr,
-                  text='Set MID',
-                  command=self._set_MID
-                  ).pack(side=tk.LEFT, fill=tk.X, expand=False, padx=15)
-        ttk.Entry(bid_btn_fr,
-                 width=8,
-                 textvariable=self._bid_ent_var
-                 ).pack(side=tk.LEFT, fill=tk.X, expand=False)
-
-        ###################
-        # chk_fr
-        ttk.Checkbutton(chk_fr,
-                       variable=self._autoConn_var,
-                       text='Outgoing FWD').pack(side=tk.LEFT, expand=False)
-        ttk.Checkbutton(chk_fr,
-                       variable=self._singleConn_var,
-                       text='Single Conn').pack(side=tk.LEFT, expand=False)
-        ###################
-        # binM_f
-        ttk.Checkbutton(binM_f,
-                       variable=self._bin_mode_var,
-                       text='BIN Mode').pack(side=tk.LEFT, expand=False)
-        ###################
-        # bbsM_f
-        ttk.Checkbutton(bbsM_f,
-                       variable=self._bbs_mode_var,
-                       text='PMS Mode (no S&F)').pack(side=tk.LEFT, expand=False)
-        ###################
-        # chk_f2
-        ttk.Spinbox(chk_f2,
-                    from_=0,
-                    to=2,
-                    increment=1,
-                    width=2,
-                    textvariable=self._pnAutoPath_var,
-                 ).pack(side=tk.LEFT, expand=False, padx=7, pady=15)
-        ttk.Label(chk_f2, text='PN Auto-Path').pack(side=tk.LEFT, expand=False, padx=5)
-        ###################
-        # help_f
-        help_text  = self._getTabStr('fwd_autoPath_help').split('\n')
-        for line in help_text:
-            ttk.Label(help_f, text=line).pack(side=tk.TOP, expand=False, padx=20, anchor='w')
-        ##############################d#############
-        # R Frames
-        local_dist_ent_f         = ttk.Frame(r_frame, borderwidth=5)
-        local_theme_ent_f        = ttk.Frame(r_frame, borderwidth=5)
-        block_bbs_ent_f          = ttk.Frame(r_frame, borderwidth=5)
-        block_call_ent_f         = ttk.Frame(r_frame, borderwidth=5)
-        #############
-        ttk.Label(r_frame, text=self._getTabStr('bbs_sett_fwd_global')).pack(side=tk.TOP, expand=False)
-
-        local_dist_ent_f.pack(  side=tk.TOP, fill=tk.X, expand=False, pady=12)
-        local_theme_ent_f.pack( side=tk.TOP, fill=tk.X, expand=False)
-        block_bbs_ent_f.pack(   side=tk.TOP, fill=tk.X, expand=False)
-        block_call_ent_f.pack(  side=tk.TOP, fill=tk.X, expand=False)
-
-        ###################
-        # local_dist_ent_f Dist
-        ttk.Label(local_dist_ent_f,
-                 text=f"{self._getTabStr('bbs_sett_local_dist')}: ").pack(side=tk.TOP, expand=False, anchor='w')
-        ttk.Entry(local_dist_ent_f,
-                 textvariable=self._localDistr_var,
-                 width=84).pack(side=tk.TOP, expand=True, anchor='w')
-
-        ###################
-        # local_theme_ent_f Theme
-        ttk.Label(local_theme_ent_f,
-                 text=f"{self._getTabStr('bbs_sett_local_theme')}: ").pack(side=tk.TOP, expand=False, anchor='w')
-        ttk.Entry(local_theme_ent_f,
-                 textvariable=self._localTheme_var,
-                 width=84).pack(side=tk.TOP, expand=True, anchor='w')
-
-        ###################
-        # block_bbs_ent_f BBS Block
-        ttk.Label(block_bbs_ent_f,
-                 text=f"{self._getTabStr('bbs_sett_block_bbs')}: ").pack(side=tk.TOP, expand=False, anchor='w')
-        ttk.Entry(block_bbs_ent_f,
-                 textvariable=self._blockBBS_var,
-                 width=84).pack(side=tk.TOP, expand=True, anchor='w')
-
-        ###################
-        # block_call_ent_f CALL Block
-        ttk.Label(block_call_ent_f,
-                 text=f"{self._getTabStr('bbs_sett_block_call')}: ").pack(side=tk.TOP, expand=False, anchor='w')
-        ttk.Entry(block_call_ent_f,
-                 textvariable=self._blockCALL_var,
-                 width=84).pack(side=tk.TOP, expand=True, anchor='w')
+ENTRY_WIDTH = 14
+LIST_WIDTH = 40
+PN_AUTO_PATH_KEYS = {0: 'bbs_pn_auto_path_0', 1: 'bbs_pn_auto_path_1', 2: 'bbs_pn_auto_path_2'}
 
 
-        ###################################
-        # INIT Stuff
-        self._get_BID()
+class BBSGeneralSettings(SettingsTab):
+    def __init__(self, tabctl, root_win, source=None):
+        SettingsTab.__init__(self, tabctl, root_win, source=source)
+        self._root_win = root_win
+        self._bbs_obj = root_win.get_root_bbs_obj() if hasattr(root_win, 'get_root_bbs_obj') else None
+        self._pms_cfg: dict = root_win.get_root_pms_cfg()
+        form = gm.form_from_cfg(self._pms_cfg)
+        self._form0 = dict(form)            # fields not shown (single_auto_conn) go back unchanged
+        self._vars = {}
+        self._tips = []
+        self._pn_choice = {}                # shown text -> number
+        self._build(form)
+        self._base = self._general(gm.collect(self._pms_cfg, self.form_now())[0])     # 'no change' = as loaded
 
-    def _get_BID(self):
-        if self._bbs_obj is None:           # BS0 F8: no BBS running (e.g. DB init failed) - the window still opens
-            self._bid_ent_var.set('')
-            self._bid_var.set("MID: -")
+    # ------------------------------------------------------------------ build
+    def _build(self, form: dict):
+        page = ttk.Frame(self, padding=(10, 8))
+        page.pack(fill=tk.BOTH, expand=True)
+        for col in (0, 1):
+            page.columnconfigure(col, weight=1, uniform='bbs_gen')
+        box = ttk.LabelFrame(page, text=self._get('bbs_grp_box'), padding=(10, 6))
+        box.grid(row=0, column=0, sticky='nsew', padx=(0, 6), pady=(0, 6))
+        fwd = ttk.LabelFrame(page, text=self._get('bbs_grp_fwd'), padding=(10, 6))
+        fwd.grid(row=1, column=0, sticky='nsew', padx=(0, 6), pady=(0, 6))
+        mid = ttk.LabelFrame(page, text=self._get('bbs_grp_mid'), padding=(10, 6))
+        mid.grid(row=2, column=0, sticky='nsew', padx=(0, 6))
+        local = ttk.LabelFrame(page, text=self._get('bbs_grp_local'), padding=(10, 6))
+        local.grid(row=0, column=1, sticky='nsew', pady=(0, 6))
+        block = ttk.LabelFrame(page, text=self._get('bbs_grp_block'), padding=(10, 6))
+        block.grid(row=1, column=1, rowspan=2, sticky='nsew')
+
+        row = 0
+        for key in ('user', 'sysop', 'regio'):
+            row = self._entry(box, key, form[key], row, width=ENTRY_WIDTH if key != 'regio' else 24)
+        row = 0
+        for key in ('enable_fwd', 'auto_conn', 'bin_mode'):
+            row = self._check(fwd, key, form[key], row)
+        self._pn_auto_path(fwd, form['pn_auto_path'], row)
+        row = 0
+        for key in ('local_dist', 'local_theme'):
+            row = self._entry(local, key, form[key], row, width=LIST_WIDTH, label_key=f'bbs_sett_{key}', above=True)
+        row = 0
+        for key in ('block_bbs', 'block_call'):
+            row = self._entry(block, key, form[key], row, width=LIST_WIDTH, label_key=f'bbs_sett_{key}', above=True)
+        self._build_mid(mid)
+
+    def _entry(self, frame, key, value, row, width, label_key=None, above=False) -> int:
+        frame.columnconfigure(1, weight=1)
+        var = tk.StringVar(self, value=value)
+        label = ttk.Label(frame, text=self._get(label_key or f'bbs_lbl_{key}') + ':')
+        entry = ttk.Entry(frame, textvariable=var, width=width)
+        if above:
+            label.grid(row=row, column=0, columnspan=2, sticky='w')
+            entry.grid(row=row + 1, column=0, columnspan=2, sticky='we', pady=(0, 6))
+            row += 2
+        else:
+            label.grid(row=row, column=0, sticky='w', pady=2)
+            entry.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+            row += 1
+        self._vars[key] = var
+        self._tip(entry, key)
+        return row
+
+    def _check(self, frame, key, value, row) -> int:
+        var = tk.BooleanVar(self, value=bool(value))
+        widget = ttk.Checkbutton(frame, text=self._get(f'bbs_lbl_{key}'), variable=var)
+        widget.grid(row=row, column=0, columnspan=2, sticky='w', pady=2)
+        self._vars[key] = var
+        self._tip(widget, key)
+        return row + 1
+
+    def _pn_auto_path(self, frame, value, row) -> int:
+        self._pn_choice = {self._get(text_key): str(num) for num, text_key in PN_AUTO_PATH_KEYS.items()}
+        shown = next((text for text, num in self._pn_choice.items() if num == str(value)), None)
+        if shown is None:                   # a number of a newer version: stays until changed (model warning)
+            shown = str(value)
+            self._pn_choice[shown] = shown
+        ttk.Label(frame, text=self._get('bbs_lbl_pn_auto_path') + ':').grid(row=row, column=0, sticky='w', pady=2)
+        var = tk.StringVar(self, value=shown)
+        combo = ttk.Combobox(frame, textvariable=var, values=list(self._pn_choice), state='readonly', width=22)
+        combo.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+        self._vars['pn_auto_path'] = var
+        self._tip(combo, 'pn_auto_path')
+        return row + 1
+
+    def _build_mid(self, frame):
+        self._mid_label = ttk.Label(frame)
+        self._mid_label.grid(row=0, column=0, sticky='w')
+        self._mid_var = tk.StringVar(self)
+        self._mid_entry = ttk.Entry(frame, textvariable=self._mid_var, width=10)
+        self._mid_entry.grid(row=0, column=1, sticky='w', padx=(10, 6))
+        self._mid_btn = ttk.Button(frame, text=self._get('bbs_mid_set'), command=self._set_mid)
+        self._mid_btn.grid(row=0, column=2, sticky='w')
+        self._show_mid()
+
+    def _tip(self, widget, key):
+        text = self._get(f'bbs_tip_{key}')
+        if text and text != f'bbs_tip_{key}':
+            self._tips.append(attach_texts(widget, text))
+
+    # ------------------------------------------------------------------ MID (acts at once)
+    def _show_mid(self):
+        if self._bbs_obj is None:
+            self._mid_label.configure(text=self._get('bbs_mid_no_bbs'))
+            self._mid_entry.state(['disabled'])
+            self._mid_btn.state(['disabled'])
             return
-        bid = self._bbs_obj.get_bid()
-        self._bid_ent_var.set(str(bid))
-        bid_str = f"MID: {bid}"
-        self._bid_var.set(bid_str)
-
-    def _set_MID(self):
-        mid = self._bid_ent_var.get()
         try:
-            mid = int(mid)
-        except ValueError:
+            mid = self._bbs_obj.get_bid()
+        except Exception as ex:             # the BBS DB may be gone; the tab stays usable
+            logger.warning(f"BBS settings: MID not readable: {ex}")
+            mid = '-'
+        self._mid_label.configure(text=self._get('bbs_mid_now').format(mid))
+        self._mid_var.set(str(mid))
+
+    def _set_mid(self):
+        if self._bbs_obj is None:
             return
-        if self._bbs_obj is None:           # BS0 F8
+        try:
+            mid = int(str(self._mid_var.get()).strip())
+        except ValueError:
+            self._mid_label.configure(text=self._get('bbs_err_number').format(self._mid_var.get()))
+            return
+        if mid < 0:
+            self._mid_label.configure(text=self._get('bbs_err_range').format(mid))
+            return
+        try:
+            yes = messagebox.askyesno(self._get('bbs_grp_mid'), self._get('bbs_mid_confirm').format(mid),
+                                      icon='warning', default='no', parent=self)
+        except tk.TclError:
+            return
+        if not yes:
             return
         self._bbs_obj.set_bid(mid)
-        self._get_BID()
+        self._show_mid()
 
-    ####################################
-    def _get_user_data_fm_vars(self) -> bool:
-        """ False if the BBS call was not taken (BS0 F7): it keeps its old value, but every other field of this
-            tab is still saved - before, an invalid call silently dropped all of them. """
-        user = self._own_call_var.get().upper()
-        user_ok = user != 'NOCALL' and bool(validate_ax25Call(user))
-        if user_ok:
-            self._pms_cfg['user']           = user
-        else:
-            self.save_note = f"BBS-Call '{user}': {self._getTabStr('invalid_call_titel')}"
-        self._pms_cfg['regio']              = str(self._own_regio_var.get().upper())  # TODO Validator
-        self._pms_cfg['sysop']              = str(self._sysop_call_var.get())
-        self._pms_cfg['single_auto_conn']   = bool(self._singleConn_var.get())
-        self._pms_cfg['auto_conn']          = bool(self._autoConn_var.get())
-        self._pms_cfg['bin_mode']           = bool(self._bin_mode_var.get())
-        self._pms_cfg['enable_fwd']         = not bool(self._bbs_mode_var.get())
-        try:
-            self._pms_cfg['pn_auto_path']   = int(self._pnAutoPath_var.get())
-        except ValueError:
-            self._pms_cfg['pn_auto_path']   = 0
-
-        local_distr_cfg     =   self._validate_entry(self._localDistr_var.get())
-        local_theme_cfg     =   self._validate_entry(self._localTheme_var.get())
-        block_bbs_cfg       =   self._validate_entry(self._blockBBS_var.get())
-        block_call_cfg      =   self._validate_entry(self._blockCALL_var.get())
-        self._pms_cfg['local_dist']   = local_distr_cfg
-        self._pms_cfg['local_theme']  = local_theme_cfg
-        self._pms_cfg['block_bbs']    = block_bbs_cfg
-        self._pms_cfg['block_call']   = block_call_cfg
-        return user_ok
+    # ------------------------------------------------------------------ form
+    def form_now(self) -> dict:
+        form = dict(self._form0)
+        for key, var in self._vars.items():
+            form[key] = var.get()
+        form['pn_auto_path'] = self._pn_choice.get(form.get('pn_auto_path'), form.get('pn_auto_path'))
+        return form
 
     @staticmethod
-    def _validate_entry(str_in: str):
-        tmp = str_in.split(' ')
-        ret = []
-        for el in tmp:
-            tmp_el = el.split('-')[0].upper()
-            if not tmp_el:
-                continue
-            if tmp_el in ret:
-                continue
-            if not validate_ax25Call(tmp_el):
-                continue
-            ret.append(tmp_el)
-        return ret
+    def _general(cfg: dict) -> dict:
+        return {key: cfg.get(key) for key in gm.FIELDS}
 
+    def has_changes(self) -> bool:
+        return self._general(gm.collect(self._pms_cfg, self.form_now())[0]) != self._base
 
+    def save_config(self) -> bool:
+        """ Into the window's config (saved by the window via apply_cfg). Errors: nothing written. """
+        new, self.errors = gm.collect(self._pms_cfg, self.form_now())
+        if self.errors:
+            return False
+        changed = self._general(new) != self._general(self._pms_cfg)
+        for key in gm.FIELDS:
+            if key in new:
+                self._pms_cfg[key] = new[key]
+        return changed
 
-    ####################################
-    def save_config(self):
-        self.save_note = ''
-        return self._get_user_data_fm_vars()
+    def saved(self):
+        """ the window saved: the state now is the new 'no change' """
+        self._base = self._general(gm.collect(self._pms_cfg, self.form_now())[0])
+
+    def error_lines(self) -> list:
+        return [error_line(err, self._lang) for err in self.errors]
