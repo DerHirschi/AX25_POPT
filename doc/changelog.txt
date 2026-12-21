@@ -588,6 +588,9 @@ Fixes:
   Standardpfad (WIDE1-1,WIDE2-1, einstellbar mit aprs_msg_path bzw. je Port mit aprs_msg_port_paths, leer =
   direkt) statt über den umgedrehten Empfangspfad; eine feste Digi-Kette aus dem Empfang kam oft nicht an. Im
   Dialog „Neue Nachricht“ gilt ein eingetippter Pfad weiter, ohne Eingabe der Standardpfad.
+- APRS-Nachrichten: Reply-Acks nach APRS 1.1 lassen sich senden (Einstellung aprs_msg_reply_ack, ab Werk aus):
+  nur an Stationen, die selbst Reply-Acks benutzen; die Bestätigung wird dann wörtlich zurückgegeben
+  („ack12}AB“), und unsere nächste Nachricht an die Station trägt deren letzte Nummer mit („{3}12“).
 - APRS-Telemetrie: Telemetrie-Berichte (T#…) gingen verloren, über Funk und über APRS-IS; im Analyse-Tab
   zählten sie als Parserfehler. Jetzt werden sie empfangen und mit den Definitionen der Station (PARM, UNIT,
   EQNS, BITS) in Werte umgerechnet. Nur Empfang: Digi und IGate geben sie weiterhin nicht weiter. Gehalten

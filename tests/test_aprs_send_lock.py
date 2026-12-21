@@ -285,6 +285,50 @@ class TestMessageTxPath(_Base):
         self.assertEqual(self.sent(), [('MD9OWN', 'APZPOP WIDE1-1 WIDE2-1', b':MD1AAA   :ack12', False)])
 
 
+
+class TestReplyAckSend(_Base):
+    """ PRIO 32 Q4 (APRS 1.1 replyacks.txt): reply-acks only to stations that use them themselves;
+    option 'aprs_msg_reply_ack', off until the user decides - then nothing changes on air """
+    digi = dict(digi_ports=[])
+
+    def tick(self, t=1000):
+        with mock.patch('ax25aprs.aprs_sms.time.time', return_value=t):
+            self.main.aprs_sms.aprs_sms_tasker()
+
+    def send(self):
+        self.main.send_aprs_text_msg({'addresse': 'MD1AAA', 'from': 'MD9OWN', 'path': [], 'port_id': '0'},
+                                     'hallo', with_ack=True)
+        self.tick()
+        return self.sent()[-1][2]
+
+    def test_default_off_unchanged(self):
+        from ax25aprs.aprs_msg_store import reply_ack_on
+        from cfg.default_config import getNew_APRS_ais_cfg
+        self.assertFalse(reply_ack_on(getNew_APRS_ais_cfg()))
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :hi{12}AB')
+        self.assertEqual(self.sent()[-1][2], b':MD1AAA   :ack12')
+        self.assertEqual(self.send(), b':MD1AAA   :hallo{0')
+
+    def test_on_to_station_with_reply_acks(self):
+        self.store.ais['aprs_msg_reply_ack'] = True
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :hi{12}AB')
+        self.assertEqual(self.sent()[-1][2], b':MD1AAA   :ack12}AB')          # #4: exact copy
+        self.assertEqual(self.send(), b':MD1AAA   :hallo{0}12')              # #1/#5: newest number of the station
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :noch was{13}')
+        self.assertEqual(self.sent()[-1][2], b':MD1AAA   :ack13}')
+        self.tick(1030)                                                       # retry: AA taken at sending
+        self.assertEqual(self.sent()[-1][2], b':MD1AAA   :hallo{0}13')
+
+    def test_on_to_station_without_reply_acks(self):
+        self.store.ais['aprs_msg_reply_ack'] = True
+        self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], ':MD9OWN   :hi{12')
+        self.assertEqual(self.sent()[-1][2], b':MD1AAA   :ack12')
+        self.assertEqual(self.send(), b':MD1AAA   :hallo{0')
+        from ax25aprs.aprs_msg_store import reply_ack_field
+        self.assertEqual(reply_ack_field('MD1AAA>APRS::MD9OWN   :hi{12}AB\r\n'), '12}AB')
+        self.assertIsNone(reply_ack_field('MD1AAA>APRS::MD9OWN   :hi{12'))
+
+
 class TestChatPathChoice(unittest.TestCase):
     """ PRIO 32 S1: the chat tab offers a fixed, ordered list - no WIDE3-3..WIDE7-7, no random default """
 

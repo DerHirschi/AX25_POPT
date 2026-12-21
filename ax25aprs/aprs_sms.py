@@ -8,7 +8,7 @@ from datetime import datetime
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe, is_cq_call
 from ax25aprs.aprs_constant import APRS_SW_ID
 from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, bulletin_id, clean_tx_path, msg_default_path, prune, \
-    retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
+    reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
 from ax25aprs.aprs_runtime import get_runtime, put_if_changed
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -30,6 +30,8 @@ class APRSsms:
         self._rx_lock           = threading.Lock()
         self._prune_time        = 0.0
         self._spooler_buffer    = {}
+        # Q4: (own call, station) -> newest message number received from a station that uses reply-acks
+        self._reply_ack_peers   = {}
         self._del_spooler_tr    = False
         # runtime data (message pool, ack counter): data/aprs_runtime.popt
         self._ack_counter       = get_runtime('aprs_msg_ack_c', 0) or 0
@@ -196,6 +198,8 @@ class APRSsms:
                     self._pool_add('message', aprs_pack)
                     self._aprs_msg_sys_new_msg(dict(aprs_pack))
                 to_us = aprs_pack.get('addresse', '') in POPT_CFG.get_stat_CFG_keys()
+                if to_us and aprs_pack.get('msgNo', None) is not None and reply_ack_field(aprs_pack.get('raw', '')):
+                    self._note_reply_ack_peer(aprs_pack)
                 if to_us and aprs_pack.get('msgNo', None) is not None:
                     self._send_ack(aprs_pack)
                 if to_us and reply_ack:
@@ -209,6 +213,26 @@ class APRSsms:
                     self._aprs_msg_sys_new_bn(aprs_pack)
         elif 'response' in aprs_pack:
             self._handle_response(pack=aprs_pack)
+
+    _REPLY_ACK_PEERS_MAX = 500
+
+    def _note_reply_ack_peer(self, pack: dict):
+        """ replyacks.txt #5: the station's message number becomes the reply-ack of our next message to it """
+        key = (pack.get('addresse', ''), pack.get('from', ''))
+        with self._spool_lock:
+            self._reply_ack_peers.pop(key, None)
+            self._reply_ack_peers[key] = str(pack.get('msgNo', ''))
+            while len(self._reply_ack_peers) > self._REPLY_ACK_PEERS_MAX:
+                self._reply_ack_peers.pop(next(iter(self._reply_ack_peers)))
+
+    def _tx_raw(self, pack: dict, reply_ack: bool) -> str:
+        """ raw text of a spooled message at the instant of sending (replyacks.txt #1/#6): '{MM}AA' to a
+        station that uses reply-acks (AA = its newest message number), else '{MM}' as before """
+        head = f":{pack['addresse'].ljust(9)}:{pack['message_text']}{{{pack['msgNo']}"
+        if not reply_ack:
+            return head
+        peer_no = self._reply_ack_peers.get((pack.get('from', ''), pack.get('addresse', '')))
+        return head if peer_no is None else f"{head}}}{peer_no}"
 
     def _handle_response(self, pack):
         """ ack / rej for one of our messages. E2: a rej no longer counts as ack - the message leaves the
@@ -369,6 +393,7 @@ class APRSsms:
         up ('timeout') and leaves the spooler - the next message to that station goes on (before: the
         entry stayed for ever and blocked the address). Packets are sent outside the lock. """
         first, cap, max_tries = retry_params()
+        reply_ack = reply_ack_on()
         now = time.time()
         to_send, given_up, busy = [], [], set()
         with self._spool_lock:
@@ -386,7 +411,7 @@ class APRSsms:
                 busy.add(slot)
                 pack['N'] += 1
                 pack['send_timer'] = now + retry_interval(pack['N'], first, cap)
-                to_send.append(dict(pack))
+                to_send.append(dict(pack, raw_message_text=self._tx_raw(pack, reply_ack)))
         for pack in given_up:
             logger.info(f"APRS-SMS: message {pack.get('msgNo')} to {pack.get('addresse', '')} given up "
                         f"after {pack.get('N')} tries")
@@ -410,7 +435,9 @@ class APRSsms:
             pack['addresse']    = to_call
             pack['from']        = from_call
             pack['path']        = path
-            self.send_aprs_text_msg(pack, f"ack{msg_no}", False)
+            # Q4 (replyacks.txt #4): to a station that uses reply-acks the ack is the exact copy 'ackMM}AA'
+            field = reply_ack_field(pack_to_resp.get('raw', '')) if reply_ack_on() else None
+            self.send_aprs_text_msg(pack, f"ack{field or msg_no}", False)
 
     """
     def send_rej(self, pack_to_resp):

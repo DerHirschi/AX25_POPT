@@ -26,7 +26,11 @@ RETRY_MAX_DEFAULT = 6
 MSG_PATH_DEFAULT = 'WIDE1-1,WIDE2-1'
 MSG_PATH_MAX_HOPS = 8
 INET_PORT_IDS = ('I-NET',)
+# Q4 (reply-acks, APRS 1.1 replyacks.txt): off until the user decides (send behaviour)
+REPLY_ACK_DEFAULT = False
 
+# APRS 1.1 reply-ack form in the raw text: '{MM}' or '{MM}AA' - the station understands reply-acks
+_REPLY_ACK_RAW = re.compile(r'\{([A-Za-z0-9]{1,5}\}[A-Za-z0-9]{0,5})\s*$')
 # message number at the end of the text: 1..5 alphanumerics, optional '}' + reply-ack (0..5).
 # Only the fallback when aprslib gave no msgNo; free text ending in '{ok' would be taken as number (review N3).
 _MSG_NO = re.compile(r'\{([A-Za-z0-9]{1,5})(?:\}([A-Za-z0-9]{0,5}))?\s*$')
@@ -110,6 +114,23 @@ def msg_default_path(port_id, aprs_cfg=None) -> list:
             text = value
             break
     return parse_path(MSG_PATH_DEFAULT if text is None else text)
+
+
+def reply_ack_field(raw):
+    """ 'MD1AAA>APRS::MD9OWN   :hi{12}AB' -> '12}AB'; 'hi{12}' -> '12}'; no reply-ack form -> None """
+    match = _REPLY_ACK_RAW.search(str(raw or '').rstrip('\r\n'))
+    return match.group(1) if match else None
+
+
+def reply_ack_on(aprs_cfg=None) -> bool:
+    """ Q4: send reply-acks to stations that use them themselves ('aprs_msg_reply_ack') """
+    if aprs_cfg is None:
+        from cfg.popt_config import POPT_CFG
+        aprs_cfg = POPT_CFG.get_CFG_aprs_ais()
+    try:
+        return bool(aprs_cfg.get('aprs_msg_reply_ack', REPLY_ACK_DEFAULT))
+    except AttributeError:
+        return REPLY_ACK_DEFAULT
 
 
 def split_msg_no(text):
