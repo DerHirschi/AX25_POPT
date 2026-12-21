@@ -309,6 +309,17 @@ class LevelNotesTest(unittest.TestCase):
         self.assertEqual(report['with_login'], [('MD1BAS', 'basic')])
         self.assertEqual(report['default'], ('basic', 2))
 
+    def test_entry_notes(self):
+        from core.rights import legacy as lg
+        self.assertEqual(lg.entry_notes('basic', self.LEVELS, 'basic', inherited='default'),
+                         [(lg.NOTE_FROM_DEFAULT, ('basic',)), (lg.NOTE_ALL_WITH_LOGIN, ()), (lg.NOTE_NO_PRP_ADMIN, ())])
+        self.assertEqual(lg.entry_notes('admin', self.LEVELS, 'basic', inherited='base', base_call='MD1ABC',
+                                        blocked=True)[:2],
+                         [(lg.NOTE_BLOCKED, ()), (lg.NOTE_FROM_BASE, ('MD1ABC',))])
+        self.assertEqual(lg.entry_notes({'no_login': ['all'], 'with_login': []}, self.LEVELS),
+                         [(lg.NOTE_CUSTOM_BASE, ()), (lg.NOTE_ALL_NO_LOGIN, ()), (lg.NOTE_ALL_WITH_LOGIN, ())])
+        self.assertEqual(lg.entry_notes('', self.LEVELS), [])
+
 
 if __name__ == '__main__':
     unittest.main()

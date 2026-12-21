@@ -220,3 +220,31 @@ def all_report(levels: dict, glb_rights: dict, entries: dict) -> dict:
             report['with_login'].append((call, name))
     report['default'] = (default_level, following)
     return report
+
+
+NOTE_BLOCKED = 'rights_note_blocked'                    # entry blocked: no remote access at all
+NOTE_FROM_BASE = 'rights_note_from_base'                # no own rights: those of the base call ({})
+NOTE_FROM_DEFAULT = 'rights_note_from_default'          # no own rights: the default level ({})
+NOTE_CUSTOM_BASE = 'rights_note_custom_base'            # custom rights: plus the base level (minimal)
+
+
+def entry_notes(rights, levels: dict, default_level: str = 'basic', inherited: str = '', base_call: str = '',
+                blocked: bool = False) -> list:
+    """ R5' notes for one User-DB entry (display only) -> [(key, format args)].
+    rights: what the tab shows (level name or custom dict); inherited: '' (own rights), 'base' or 'default'. """
+    notes = []
+    if blocked:
+        notes.append((NOTE_BLOCKED, ()))
+    if inherited == 'base':
+        notes.append((NOTE_FROM_BASE, (base_call,)))
+    elif inherited == 'default':
+        notes.append((NOTE_FROM_DEFAULT, (str(rights),)))
+    if isinstance(rights, dict):
+        notes.append((NOTE_CUSTOM_BASE, ()))
+        if ALL in _items(rights.get('no_login')):
+            notes.append((NOTE_ALL_NO_LOGIN, ()))
+        if ALL in _items(rights.get('no_login')) + _items(rights.get('with_login')):
+            notes.append((NOTE_ALL_WITH_LOGIN, ()))
+    elif rights:
+        notes += [(key, ()) for key in level_notes(levels, str(rights), default_level) if key != NOTE_DEFAULT]
+    return notes
