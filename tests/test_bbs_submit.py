@@ -189,5 +189,30 @@ class TestBBS(unittest.TestCase):
         self.assertEqual(r['recipient_bbs'], 'EU')
 
 
+class TestStage2(unittest.TestCase):
+    """ webmail stage 2 (WEB>BBS-7, DEV-Security M4): own PN only, foreign mid like 'not there', delete local """
+    def setUp(self):
+        b = self.bbs = object.__new__(BBS)
+        b._db = self.db = MagicMock()
+        rows = {(7, 'MD2USR'): [(7, '7_MD1BBS')]}
+        self.db.bbs_get_pn_msg_by_msg_id.side_effect = lambda msg_id, call: rows.get((msg_id, call), [])
+        self.db.bbs_del_pn_in_msg_by_IDs.side_effect = lambda ids, call: [(7,)] if (ids, call) == ([7], 'MD2USR') else []
+
+    def test_mark_read_own_only(self):
+        self.assertTrue(self.bbs.mark_read('md2usr-3', '7'))
+        self.db.bbs_set_in_msg_notNew.assert_called_once_with('7_MD1BBS')
+        self.db.bbs_set_in_msg_notNew.reset_mock()
+        for call, mid in (('MD3OTH', 7), ('MD2USR', 8), ('MD2USR', 'x'), ('MD2USR', -7), ('MD!X', 7), ('', 7)):
+            self.assertFalse(self.bbs.mark_read(call, mid), (call, mid))
+        self.db.bbs_set_in_msg_notNew.assert_not_called()
+
+    def test_delete_own_only_local(self):
+        self.assertTrue(self.bbs.delete_own('MD2USR', 7))
+        self.assertFalse(self.bbs.delete_own('MD3OTH', 7))
+        self.assertFalse(self.bbs.delete_own('MD2USR', 0))
+        self.assertEqual(self.db.bbs_del_pn_in_msg_by_IDs.call_count, 2)       # mid 0 never reaches the DB
+        self.assertFalse(any(n.startswith('bbs_del_out') or 'fwd' in n for n, *_ in self.db.mock_calls))
+
+
 if __name__ == '__main__':
     unittest.main()

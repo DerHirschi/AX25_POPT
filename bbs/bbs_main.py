@@ -3313,6 +3313,39 @@ class BBS:
             'flag': data[0][16],
         }
 
+    def mark_read(self, call: str, mid) -> bool:
+        """ Web (any thread, webmail stage 2): mark the user's own PN as read, like 'R' at the prompt.
+            call = the logged-in call (SSID ignored, like the prompt); never from user input.
+            Ownership is checked by the query (to_call); a foreign, deleted or unknown mid answers False
+            (the web shows it as 'not there'). Bulletins have no read flag per user: False. """
+        call, mid = self._own_mail_args(call, mid)
+        if not call:
+            return False
+        msg = self._db.bbs_get_pn_msg_by_msg_id(msg_id=mid, call=call)
+        if not msg:
+            return False
+        self._db.bbs_set_in_msg_notNew(msg[0][1])
+        return True
+
+    def delete_own(self, call: str, mid) -> bool:
+        """ Web (any thread, webmail stage 2): delete the user's own received PN, like 'K' at the prompt:
+            local only (flag DL), no kill forward. Ownership in the query; foreign or unknown mid: False. """
+        call, mid = self._own_mail_args(call, mid)
+        if not call:
+            return False
+        return bool(self._db.bbs_del_pn_in_msg_by_IDs([mid], call))
+
+    @staticmethod
+    def _own_mail_args(call, mid) -> tuple:
+        call = str(call or '').upper().split('-')[0]
+        try:
+            mid = int(mid)
+        except (TypeError, ValueError):
+            return '', 0
+        if mid <= 0 or not submit.is_call(call):
+            return '', 0
+        return call, mid
+
     def del_old_pn_msg_by_call(self, call: str):
         return self._db.bbs_del_old_pn_msg_by_call(call)
 
