@@ -14,6 +14,7 @@ from .tf_text import (
 from .tfparse import Cursor, TRUE, ERROR, call_base, ascii_upper
 
 UTEXT_MAX = 72
+TIMER_MAX = 65535                # [PoPT] @T2/@T3 in 10 ms: a 16-bit word (the TF manuals give no limit, D5)
 MON_FILTER_MAX = 8
 CH_BUF_LIMIT = 8192             # [PoPT] bytes per channel (spec §7.3), basis for @B
 
@@ -55,6 +56,14 @@ def msg(text):
 
 def err(text):
     return Result(R_ERR, str(text))
+
+
+def _token(cur: Cursor, limit: int = 12) -> str:
+    """ the refused word for the error line: printable ASCII only, at most limit characters """
+    start = cur.pos
+    while cur.peek() is not None and cur.peek() != 0x20 and cur.pos - start < limit:
+        cur.pos += 1
+    return ''.join(chr(b) if 0x21 <= b <= 0x7E else '?' for b in cur.data[start:cur.pos])
 
 
 class TFState:
@@ -512,10 +521,14 @@ class TFCommands:
                 return err(INVALID_EXT_COMMAND + 'T')
             cur.pos += 1
             key = '@T2' if which == ord('2') else '@T3'
-            if not cur.left():
+            if not cur.skip_spaces():
                 return msg(self.st.v[key])
-            self.st.v[key] = cur.get_number()
-            return ok()
+            # D5 (r42): unit 10 ms like TF; a value that is no number or above a 16-bit word is refused, the old one
+            # stays (before: 'x' set 0, any size was taken)
+            char = cur.peek()
+            if not 0x30 <= char <= 0x39:
+                return err(INVALID_VALUE + _token(cur))
+            return self._set_number(cur, key, 0, TIMER_MAX)
         if letter == 'U':
             return self._number_cmd(cur, '@U', 0, 1)
         if letter == 'V':

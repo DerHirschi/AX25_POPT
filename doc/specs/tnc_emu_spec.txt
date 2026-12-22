@@ -137,6 +137,10 @@ oder Ergänzungen gegenüber TF.
     Leerzeichen nach dem Befehlsbuchstaben sind erlaubt.
   - Jede andere Zeile (mit CR) sind Daten für den gewählten Kanal (S).
     Auf Kanal 0 gehen sie als UI an den Pfad aus "C" (Kanal 0).
+  - Auch eine leere Zeile (nur CR) ist Daten: Sie geht wie bei TNC2/TF als
+    einzelnes CR hinaus. Die PRIO-45-Regel "CR oder leere Zeile löst nie ein
+    Paket aus" gilt für PoPTs eigenes Terminal, nicht für den Emulator
+    (Entscheid Koordination, KOORDINATION>TNC-22 D1).
   - Echo (E=1): Zeichen ab 0x20 gehen unverändert zurück, BEL und TAB
     ebenfalls, alle anderen nicht druckbaren Zeichen als ".".
 
@@ -246,14 +250,20 @@ oder Ergänzungen gegenüber TF.
                                  INVALID EXTENDED COMMAND: K
   @S    –          –      ja     Linkzustand des Kanals (8.5 f); Kanal 0:
                                  INVALID EXTENDED COMMAND: S
-  @T2   Wert       150    –      T2 ×10 ms → Verbindungsparameter
-  @T3   Wert       18000  –      T3 ×10 ms → Verbindungsparameter
+  @T2   0…65535    150    –      T2 ×10 ms → Verbindungsparameter
+  @T3   0…65535    18000  –      T3 ×10 ms → Verbindungsparameter
   @U    0|1        0      –      UIPOLL (nur gespeichert)
   @V    0|1        0      –      Rufzeichenprüfung bei C und I (1 = nur gültige
                                  Amateurfunk-Rufzeichen)
   @x    sonst      –      –      INVALID EXTENDED COMMAND: x
 
   Bereichsfehler ergeben "INVALID VALUE: n".
+  @T2/@T3 (D5): Einheit 10 ms wie bei TF (150 = 1,5 s, 18000 = 3 min). Die
+  TF-Handbücher nennen keine Grenze; [PoPT] nimmt ein 16-Bit-Wort
+  (0…65535). Ein Wert darüber oder ein Wort, das keine Zahl ist, ergibt
+  "INVALID VALUE: <Wort>" (höchstens 12 druckbare ASCII-Zeichen), der alte
+  Wert bleibt. Ohne Wert (auch nur Leerzeichen) antwortet der Befehl mit
+  dem aktuellen Wert.
   radio_params='virtual': Der Wert wird gespeichert und angezeigt, der
   Funkport bleibt unverändert. Bei 'port' übernimmt PoPT den Wert in die
   Port-Konfiguration; das ist nur bei einem Port ohne Portgruppe zulässig.
