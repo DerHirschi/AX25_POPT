@@ -259,83 +259,52 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         if self.db:
             self._commit_query(query)
 
+    # columns of pms_in_msg filled from the old mail tables pms_pn_msg / pms_bl_msg (before 2.117.0)
+    OLD_MAIL_COLUMNS = ('BID', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'size', 'subject', 'header', 'msg',
+                        'path', 'time', 'rx_time', 'new', 'flag')
+
+    def _table_columns(self, table: str) -> set:
+        if self.MYSQL:
+            ret = self._run("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                            "AND table_name = %s;", (table,))
+            return {str(r[0]) for r in ret or ()}
+        return {str(r[1]) for r in self._run(f"PRAGMA table_info({table});") or ()}
+
     def update_db_tables(self):
+        """
+        DBs before 2.117.0: moves the mails of pms_pn_msg (typ 'P') and pms_bl_msg (typ 'B') into pms_in_msg,
+        oldest rx_time first, then drops the old tables.
+        Bug hunt DB migration (22.12.): the old code read the rows by position as if they began with MSGID; the old
+        tables have none, so every start with such a DB ended in an IndexError (PoPT did not start) and nothing was
+        moved. Now by column name, both tables or either one, in ONE transaction (SQLite: the copy and the DROP
+        together; MySQL commits at DROP, so a mail already moved (same BID and typ) is never copied twice).
+        """
         if not self.db:
             return
-
         if self.MYSQL:
             query = "SHOW TABLES;"
         else:
             query = "SELECT name FROM sqlite_master WHERE type ='table' AND  name NOT LIKE 'sqlite_%';"
-
-        ret = self._commit_query(query)
-        need_update = False
-        for i, tab in enumerate(ret):
-            if any((tab[0] == 'pms_pn_msg',
-                    tab[0] == 'pms_bl_msg')):
-                need_update = True
-
-        if not need_update:
+        ret = self._commit_query(query) or ()
+        names = {str(tab[0]) for tab in ret}
+        old = [(tab, typ) for tab, typ in (('pms_pn_msg', 'P'), ('pms_bl_msg', 'B')) if tab in names]
+        if not old:
             return
-
         logger.info("Database: Table pms_pn_msg and pms_bl_msg get modified")
-
-        query = "SELECT * FROM pms_pn_msg;"
-        ret = self._commit_query(query)
-        tmp = []
-        for el in list(ret):
-            new = list(el)
-            new.append('P')
-            tmp.append(new)
-        query = "SELECT * FROM pms_bl_msg;"
-        ret = self._commit_query(query)
-        for el in list(ret):
-            new = list(el)
-            new.append('B')
-            tmp.append(new)
-
-        tmp = sorted(tmp, key=lambda x: x[12], reverse=False)
-
-        for el in tmp:
-            query = ("INSERT INTO pms_in_msg (BID, "
-                     "from_call, "
-                     "from_bbs, "
-                     "to_call, "
-                     "to_bbs, "
-                     "size, "
-                     "subject, "
-                     "header, "
-                     "msg, "
-                     "path,"
-                     "time, "
-                     "rx_time,"
-                     "new,"
-                     "flag, "
-                     "typ)"
-
-                     f"VALUES ({', '.join(['%s'] * 15)});")
-            query_data = (el[1],
-                          el[2],
-                          el[3],
-                          el[4],
-                          el[5],
-                          el[6],
-                          el[7],
-                          el[8],
-                          el[9],
-                          el[10],
-                          el[11],
-                          el[12],
-                          el[13],
-                          el[14],
-                          el[15],
-                          )
-            self._commit_query_bin(query, query_data)
-
-        query = "DROP TABLE pms_pn_msg;"
-        self._commit_query(query)
-        query = "DROP TABLE pms_bl_msg;"
-        self._commit_query(query)
+        cols = ', '.join(self.OLD_MAIL_COLUMNS)
+        parts, data = [], []
+        for tab, typ in old:
+            have = self._table_columns(tab)
+            sel = ', '.join(f"o.{c}" if c in have else 'NULL' for c in self.OLD_MAIL_COLUMNS)
+            parts.append(f"SELECT {sel}, %s AS typ FROM {tab} o WHERE NOT EXISTS "
+                         f"(SELECT 1 FROM pms_in_msg i WHERE i.BID = o.BID AND i.typ = %s)")
+            data += [typ, typ]
+        with self.transaction():
+            # MySQL needs a derived table to order a UNION before the INSERT
+            self._run(f"INSERT INTO pms_in_msg ({cols}, typ) SELECT * FROM ({' UNION ALL '.join(parts)}) m "
+                      f"ORDER BY m.rx_time, m.typ DESC;", tuple(data), commit=True)
+            for tab, _typ in old:
+                self._run(f"DROP TABLE {tab};", commit=True)
         logger.info("Database: Table pms_pn_msg and pms_bl_msg get modified. Done !")
 
     def _drope_tabel(self):
