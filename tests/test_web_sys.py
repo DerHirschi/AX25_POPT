@@ -487,6 +487,15 @@ class TestSysRules(unittest.TestCase):
         self.assertIn('id="rows-rules"', html)
         self.assertNotRegex(js, r"api\('POST', '/api/rules")       # stage A: no switching
 
+    def test_view_change_while_loading(self):
+        """ O-4: a view change while a load runs was dropped (busy) - the new view stayed empty up to 5 s. Now
+        it is noted and loaded at the end of the running load; a background poll is not. """
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys')
+        with open(os.path.join(root, 'sys.js'), encoding='utf-8') as f:
+            load = f.read().split('function load(poll) {')[1].split('function schedule')[0]
+        self.assertIn("if (busy) { if (poll !== true) { again = true; } return; }", load)
+        self.assertIn('if (again) { load(); }', load)
+
     def test_phone_filters_own_line(self):
         """ browser hunt 375x812: the filter buttons (accounts, log) were squeezed beside the title and cut off -
         on a phone the head wraps and they get a line of their own """

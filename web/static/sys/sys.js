@@ -12,6 +12,7 @@
   let current = 'overview';
   let timer = null;
   let busy = false;
+  let again = false;          // a view change while loading: load once more at the end (O-4)
   let accFilter = '';
   let logLevel = 'INFO';
   let logPaused = false;
@@ -285,8 +286,9 @@
     accounts: ['accounts'], security: ['security'], rules: ['rules'], log: ['log'] };
 
   function load(poll) {
-    if (busy) { return; }
+    if (busy) { if (poll !== true) { again = true; } return; }
     busy = true;
+    again = false;
     const want = NEEDS[current];
     Promise.all(want.map(function (s) { return api('GET', '/api/' + s, null, poll === true); })).then(function (res) {
       busy = false;
@@ -296,7 +298,8 @@
         RENDER[want[i]](cache[want[i]]);
       });
       status('');
-    }).catch(function () { busy = false; status('Server nicht erreichbar.'); });
+      if (again) { load(); }
+    }).catch(function () { busy = false; again = false; status('Server nicht erreichbar.'); });
   }
   function schedule() {
     if (timer) { clearTimeout(timer); }
