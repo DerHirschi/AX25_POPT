@@ -187,7 +187,7 @@ class TestBuild(Base):
             (FakeCfg(), dict(exe=os.path.join(self.tmp, 'none')), 'not found'),
             (FakeCfg(), dict(conf=os.path.join(self.tmp, 'no.conf')), 'conf'),
             (FakeCfg(), dict(ptt='serial,a b'), 'ptt_device'),
-            (FakeCfg(), dict(adevice='plug hw'), 'adevice'),
+            (FakeCfg(), dict(adevice='plug hw x'), 'adevice'),   # one or two devices (P16), not three
         )
         for cfg, kw, text in cases:
             kw = dict(kw)
