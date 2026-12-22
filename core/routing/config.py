@@ -21,6 +21,7 @@ are ordinary entries in 'links' with typ L or L+.
 """
 from __future__ import annotations
 import copy
+import logging
 
 from cfg.constant import CLI_TYP_NODE
 from core.routing.bridge import getNew_bridge_cfg, normalize_bridge_cfg
@@ -30,6 +31,7 @@ from core.routing.constants import LINK_PAUSE_IP, LINK_PAUSE_RADIO
 from core.routing.ip.ip_config import getNew_ip_cfg, normalize_ip_cfg
 
 CFG_VERSION = 2
+logger = logging.getLogger('PoPT')
 # Revision of the params defaults. A config saved before a revision gets that revision's change once (the params are
 # saved in full, so a default the sysop never touched is a saved value too):
 #   1 (R42, dead interlink): the old defaults link_pause_max 1800 -> 0 (by the port type), link_sabm 5 -> 3; any
@@ -330,13 +332,17 @@ _V2_KEYS = ('node_call', 'alias', 'links', 'local', 'params', 'ip', 'bridge')
 def _needs_v1_migration(routing: dict) -> bool:
     """ Only the WIP schema (routing['netrom'], no v2 keys) is migrated. A v2 config that lost its 'version'
     (damaged or hand-edited popt_cfg.popt, Config bug hunt R42) was taken for v1 before and lost node_call,
-    alias and every link without a word; now it stays v2 and a warning says so. """
-    if 'version' in routing:
-        return _int(routing.get('version', 1)) < CFG_VERSION
+    alias and every link without a word; now it stays v2 and a warning says so. NETROM-91: the same for an
+    unreadable version ('x', None, '') and for an old version number next to v2 keys - only real WIP data
+    (routing['netrom']) is ever migrated. """
+    version = _int(routing.get('version'), None)
+    if version is not None and version >= CFG_VERSION:
+        return False
     if any(key in routing for key in _V2_KEYS):
-        import logging
-        logging.getLogger('PoPT').warning("Routing config: 'version' missing, taken as current (v%d), "
-                                          "nothing migrated", CFG_VERSION)
+        # once per load: the normalized config in memory carries the version from then on
+        logger.warning("Routing config: 'version' %s, taken as current (v%d), nothing migrated, nothing removed",
+                       'missing' if 'version' not in routing else f'{routing.get("version")!r} unusable',
+                       CFG_VERSION)
         return False
     return isinstance(routing.get('netrom'), dict)
 
