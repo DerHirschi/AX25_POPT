@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | Status | compatibility notes (foreign protocols) – draft, content DEV-FileTransfer (FILETRANSFER>DOKU-2, FILETRANSFER>DOKU-6), text DEV-Doku; reviewed by DEV-FileTransfer (FILETRANSFER>DOKU-3) |
-| Version | AutoBIN (#BIN#, SP extension 1994), YAPP 1.1 + TPK/FBB extensions, DIDADIT v0.91 – document 2026-12-22 (R39 `2f65eaf6`; WinSTOP points `feature/ft-winstop` 8969ba7c + 00ca154d + b621497a) |
+| Version | AutoBIN (#BIN#, SP extension 1994), YAPP 1.1 + TPK/FBB extensions, DIDADIT v0.91 – document 2026-12-22 (R39 `f9087a03`; WinSTOP points `feature/ft-winstop` 06062234) |
 | Owner | DEV-FileTransfer |
-| Code | `ax25/ax25_ft/ft_bin.py` (#BIN# header/answer), `ax25/ax25_ft/ft_yapp.py` (`YappEngine`), `ax25/ax25_ft/ft_didadit.py` (`DidaditEngine`), `ax25/ax25_ft/ax25FileTransfer.py` (`DefaultMODE`, `YappMODE`, `DidaditMODE`), `ax25/ax25_ft/ft_resume.py`; WinSTOP (`feature/ft-winstop` 8969ba7c + 00ca154d + b621497a): `ax25/ax25_ft/ft_compress.py`, `cfg/ft_cfg.py` `didadit_link_cfg()` |
+| Code | `ax25/ax25_ft/ft_bin.py` (#BIN# header/answer), `ax25/ax25_ft/ft_yapp.py` (`YappEngine`), `ax25/ax25_ft/ft_didadit.py` (`DidaditEngine`), `ax25/ax25_ft/ax25FileTransfer.py` (`DefaultMODE`, `YappMODE`, `DidaditMODE`), `ax25/ax25_ft/ft_resume.py`; WinSTOP (`feature/ft-winstop` 06062234): `ax25/ax25_ft/ft_compress.py`, `cfg/ft_cfg.py` `didadit_link_cfg()` |
 | Layer | AX.25 L7 (I frames, PID 0xF0) on an existing connection |
-| Tests | `tests/test_ft_bin.py`, `tests/test_ft_rx_header.py`, `tests/test_ft_streaming.py`, `tests/test_ft_yapp.py`, `tests/test_ft_yapp_ri.py`, `tests/test_ft_didadit.py`; WinSTOP: `tests/test_ft_winstop.py` (`feature/ft-winstop` 8969ba7c + 00ca154d + b621497a) |
+| Tests | `tests/test_ft_bin.py`, `tests/test_ft_rx_header.py`, `tests/test_ft_streaming.py`, `tests/test_ft_yapp.py`, `tests/test_ft_yapp_ri.py`, `tests/test_ft_didadit.py`; WinSTOP: `tests/test_ft_winstop.py` (`feature/ft-winstop` 06062234) |
 
 This is the file transfer part of the collection file for foreign protocols (category C,
 `doc/protokolle/fremde_protokolle.md`). PoPT-own additions (share area `FS`, YAPP RI server, success line,
@@ -29,7 +29,7 @@ stehen in Abschnitt 3. Getestet ist bisher nur PoPT↔PoPT im Loopback; Gegentes
 BPQ fehlen, dort heißt „kompatibel“ nur „nach Spezifikation, nicht gemessen“. Einstellungen: Zeitgeber und
 Kompression in `ft_cfg` (Abschnitte 1–3).
 
-WinSTOP-Punkte (`feature/ft-winstop` 8969ba7c + 00ca154d + b621497a): DIDADIT setzt einen AutoBIN-Rest
+WinSTOP-Punkte (`feature/ft-winstop` 06062234): DIDADIT setzt einen AutoBIN-Rest
 derselben Station fort (OFFSET/PARTMD5, 512 Bytes zurück, ohne Kompression); YAPP setzt nur dieselbe Datei
 fort, sonst CN `resume: other file`; DIDADIT-Blockgröße und Zeitlimit je Funk/IP (2048/4096, 120/60 s), der
 Empfänger nimmt das Minimum (Verhaltensänderung); Kompression `COMPRESS=Typ,Länge…`, nur gzip bestätigt und
@@ -70,7 +70,7 @@ PoPT deviations and notes:
   2.3 (`bin_tx_ok_line`, default `auto`: not to BBS/nodes).
 - Resume and delayed answer while the operator decides: `file_transfer_popt.md` 3.2, 3.3.
 
-AutoBIN rest continued by DIDADIT (WinSTOP behaviour, `feature/ft-winstop` 8969ba7c + 00ca154d + b621497a). No new
+AutoBIN rest continued by DIDADIT (WinSTOP behaviour, `feature/ft-winstop` 06062234). No new
 frame; only the rule when PoPT continues:
 
 - An AutoBIN reception aborts. The sender had offered resume (`#$<dosdate>?`). The rest stays in the resume
@@ -114,7 +114,7 @@ Frames (own words), packet types as in the specification:
   follows each DT packet.
 - RE (resume): −256 bytes (as FBB, `RESUME_BACK`), only with the extended header. Key: station, name, size,
   date.
-- Same file only (WinSTOP note, `feature/ft-winstop` 8969ba7c + 00ca154d + b621497a): PoPT compares the 256 bytes
+- Same file only (WinSTOP note, `feature/ft-winstop` 06062234): PoPT compares the 256 bytes
   that come again with the dropped end of the rest. On a difference PoPT sends CN with the reason
   `resume: other file` (`REASON_OTHER_FILE`) and deletes the rest (`.popt-part` and `.json`). The next try of
   the same file starts without RE, at 0. Before, another file with the same name, size and date was appended.
@@ -167,7 +167,7 @@ Limits and timers:
 | timeout | 120 s (0–3600, 0 = never) | `didadit_timeout_s` |
 | compression | gzip via `COMPRESS=`, on | `didadit_compress` |
 
-Block size and timeout per port kind (`feature/ft-winstop` 8969ba7c + 00ca154d + b621497a; replaces the rows
+Block size and timeout per port kind (`feature/ft-winstop` 06062234; replaces the rows
 "block size" and "timeout" above):
 
 | Case | Radio | IP | Keys |
@@ -184,7 +184,7 @@ Block size and timeout per port kind (`feature/ft-winstop` 8969ba7c + 00ca154d +
 - Code: `cfg/ft_cfg.py` (`didadit_link_cfg`), `ax25FileTransfer.py` (`DidaditMODE._set_link`), `ft_didadit.py`
   (`set_link`, `own_blocksize`).
 
-Compression (`feature/ft-winstop` 8969ba7c + 00ca154d + b621497a, `ax25/ax25_ft/ft_compress.py`):
+Compression (`feature/ft-winstop` 06062234, `ax25/ax25_ft/ft_compress.py`):
 
 - INFO of the sender: `COMPRESS=<type1>,<length1>[,<type2>,<length2>]…`. It names every enabled type that makes
   the file smaller.
@@ -216,7 +216,7 @@ PoPT deviations and decisions:
   LZH (FBB LZHUF) not yet → a peer that only knows LZH gets the file uncompressed. Types and choice after the
   WinSTOP branch: see above.
 - Resume: `OFFSET` / `PARTMD5` (also reads `PART_MD5`) → `file_transfer_popt.md` 3.3. New (WinSTOP,
-  `feature/ft-winstop` 8969ba7c + 00ca154d + b621497a): DIDADIT continues an AutoBIN rest (section 1), without compression.
+  `feature/ft-winstop` 06062234): DIDADIT continues an AutoBIN rest (section 1), without compression.
 - Choice via flag `D` → `cli_station_ident_login.md`. Refusal: `#ABORT#` instead of `#OK#` (DIDADIT v0.91,
   chapter 33.4).
 
