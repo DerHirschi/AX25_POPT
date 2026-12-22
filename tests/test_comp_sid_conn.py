@@ -76,7 +76,8 @@ class TestSidOverTheConnection(unittest.TestCase):
 
     def test_sid_with_c_switches_on(self):
         """ the order of DEV-Koordination: SID with C -> switching on works, over the real connection """
-        for sid in (b'[LinKT-4.1-C]\r', b'[PoPT-2.127-C$]\r', b'\r[SP-9.75-C$]\r'):
+        for sid in (b'[LinKT-4.1-C]\r', b'[PoPT-2.127-C$]\r', b'\r[SP-9.75-C$]\r', b'{PoPT-2.127-4DC}\r',
+                    b'{PoPTNode-2.127-4C}\r'):
             with self.subTest(sid=sid):
                 on, got, answered = run(sid + b'Willkommen bei MD2BBB\r')
                 self.assertTrue(on)
@@ -88,6 +89,8 @@ class TestSidOverTheConnection(unittest.TestCase):
             ohne_sid=dict(greeting=b'Willkommen bei MD2BBB\r'),
             sid_spaeter=dict(greeting=b'Willkommen bei MD2BBB\r[LinKT-4.1-C]\r'),
             box_sid=dict(greeting=b'[PoPTBOX-2.127-FMHC$]\r'),
+            popt_ohne_c=dict(greeting=b'{PoPT-2.127-4D}\r'),
+            fremde_kennung=dict(greeting=b'{WinSTOP-2.0-4C}\r'),
             wir_zuerst=dict(greeting=b'[LinKT-4.1-C]\r', first_from_a=b'R 1234\r'),
             station_off=dict(greeting=b'[LinKT-4.1-C]\r', comp_peer='off'),
         )
