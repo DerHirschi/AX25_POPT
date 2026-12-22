@@ -9,10 +9,12 @@
 | Layer | below AX.25 L2: byte stream (TCP or serial line) between PoPT and a TNC/modem |
 | Tests | `tests/test_ax25_kiss_characterization.py`, `tests/test_ax25_kiss_stream_rx.py`, `tests/test_ax25_portgroup_kisstcp.py`, `tests/test_ext_process_dw_kiss.py`, `tests/test_direwolf_conf.py`, `tests/test_ext_process_relink.py`, `tests/test_device_reconnect_g1.py`, `tests/test_dev_start_reconnect_u2c.py`, `tests/test_serial_lines_g2.py`, `tests/test_port_type_defaults_u2c.py` |
 
-> **Tests and measurements.** The unit tests never start Dire Wolf. They use a fake program
-> (`tests/ext_process_fake.py --kiss`) and a KISS server inside the test process. In addition DEV-Direwolf
+> **Tests and measurements.** Most unit tests use a fake program (`tests/ext_process_fake.py --kiss`) and a
+> KISS server inside the test process; a few start a real Dire Wolf when it is installed (audio "null", no PTT,
+> e.g. `tests/test_direwolf_start_faults.py`). In addition DEV-Direwolf
 > measured by hand against a real **Dire Wolf 1.7** on 2026-12-21: local, audio "null", no PTT, nothing
-> transmitted. Statements marked **measured** refer to this. **Dire Wolf 1.6 is not tested.** Other
+> transmitted. Statements marked **measured** refer to this. **Dire Wolf 1.6** was measured on 2026-12-22 for the
+> start faults only (table below); those are not measured with 1.7. Other
 > statements about Dire Wolf mean "per Dire Wolf documentation". The KISS codec is tested against fake TNCs and
 > byte-exact characterisation tests.
 
@@ -22,7 +24,7 @@
 |---|---|---|---|
 | Dire Wolf, KISS TCP, started by PoPT (Direwolf port) | 1.7 | 2026-12-21 | ok: connect, KISS parameters, restart, kill, frames |
 | Dire Wolf, KISS TCP, started outside PoPT (own conf) | 1.7 | 2026-12-21 | ok, with the client place limit (D10) |
-| Dire Wolf | 1.6 | – | not tested |
+| Dire Wolf, started by PoPT: start faults | 1.6 | 2026-12-22 | measured on three hosts: without a readable conf it runs with its defaults (default sound card, AGW 8000 and KISS 8001 on all interfaces); a KISSPORT above 49151 silently becomes 8001; a taken KISS port leaves it running without KISS; a missing sound card ends it after about 5 s (exit code 1); quick restart and SIGTERM ok. PoPT handles all of them from VER 2.127.x (changelog) |
 | Dire Wolf with several channels on one instance | – | – | not tested (code only) |
 | Dire Wolf with `-p` (virtual KISS TNC on a pty), port type KISS serial | 1.6, 1.7 | 2026-12-22 | ok: device `/tmp/kisstnc`, reopen and KISS parameters after a Dire Wolf restart (D11) |
 | TNC with KISS firmware on a serial line (K8–K11) | – | 2026-12-22 | tested with byte-exact fakes only; not yet confirmed on real hardware |
@@ -45,7 +47,7 @@ PoPT folgt KISS. Die Abweichungen und Zusätze stehen in Abschnitt 3:
 * Dire Wolf mit `-p` (nur Linux): im Port KISS seriell `/tmp/kisstnc` als Gerät eintragen, nicht `/dev/pts/<n>` – die Nummer wechselt bei jedem Start (D11).
 * Erkennung und Auto-KISS eines echten TNC stehen in `foreign_protocols_tnc_host.md` (K11).
 
-Gemessen ist Dire Wolf 1.7 (von Hand, 21.12.2026); Dire Wolf 1.6 ist nicht getestet. Die Unit-Tests nutzen einen Fake.
+Gemessen ist Dire Wolf 1.7 (von Hand, 21.12.2026); Dire Wolf 1.6 nur für die Startfehler (22.12.2026). Die meisten Unit-Tests nutzen einen Fake.
 
 ## 1. KISS framing (own words)
 
@@ -146,7 +148,7 @@ Example (channel 0, TXDELAY 30 = 300 ms): `C0 01 1E C0`. Example (channel 1, dat
 
 ## 4. Open points
 
-* Dire Wolf 1.6 not tested.
+* Dire Wolf 1.6: only the start faults measured. The start faults are not measured with Dire Wolf 1.7.
 * Several channels on one Dire Wolf instance: code exists, not measured.
 * KISS parameters: Dire Wolf confirms nothing; PoPT only sees that it can send. Not checkable.
 * Frames over 4096 bytes: the length limit applies per received chunk; memory stays bounded.
