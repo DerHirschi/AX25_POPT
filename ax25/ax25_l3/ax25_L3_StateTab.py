@@ -252,6 +252,17 @@ class S1Frei(DefaultStat):  # INIT RX
         self._ax25conn.set_modulo(128)
         self._rx_SABM()
 
+    def _rx_XID(self):
+        """ XID command before the link (AX.25 2.2 4.3.3.7: a command is answered; KOORDINATION B5 of the 3 h TNN
+            corpus: two 2.2 stations asked every 5 s for 3 h, TNN never answered, they never connected).
+            Answered with our values (XID response, F = P). eax_mode 'off' (no 2.2 on this port) or a field that
+            does not parse: DM, the peer falls back to SABM (as on SABME with 'off'). A response: ignored. """
+        if not self._cmd:
+            logger.debug("XID response in state 1 ignored")
+            return
+        if not self._eax_accepted() or not self._ax25conn.handle_XID_setup(self._pf):
+            self._reject()
+
     def _rx_SABM(self):
         if getattr(self._ax25conn, '_digi_rx', False) is not True:
             # the caller's link of a digi: channel and announcement when the digi joins it (accept_digi_rx)
@@ -259,6 +270,8 @@ class S1Frei(DefaultStat):  # INIT RX
             self._ax25conn.accept_connection()
         self._ax25conn.send_UA()
         self._change_state(5)
+        if hasattr(self._ax25conn, 'xid_setup_apply'):
+            self._ax25conn.xid_setup_apply()    # values of an XID before the link (B5), modulo 128 only
         self._ax25conn.n2 = 0
         self._ax25conn.set_T1(stop=True)
         self._ax25conn.set_T2(stop=True)

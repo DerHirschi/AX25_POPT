@@ -7,7 +7,7 @@
 | Owner | DEV-AX25 (L2 state machine); DEV-Plan-Protokoll (EAX.25, DAMA, 6PACK) |
 | Code | `ax25/ax25_l3/ax25_L3_StateTab.py` (`DefaultStat._rx_SABME`, `_rx_SABM`, `_eax_accepted`, `DefaultStat._link_reset`); `ax25/ax25_l3/ax25Connection.py` (`AX25Conn.link_reset_by_peer`, `set_modulo`, sequence counters, `_reseq_store`/`_reseq_drain`, `resend_SREJ`, XID negotiation); `ax25/ax25_l3/eax_config.py` (modes, limits, peer memory, `dama_master_wanted`); `ax25/ax25_l2/ax25_xid.py` (XID codec); `ax25/ax25_l2/ax25dec_enc.py` (2-byte control field, reserved bits); `ax25/ax25_ports/dama_slave.py` (`DamaSlave`, `DamaSlavePortMixin`); `ax25/ax25_ports/dama_master.py` (`DamaMaster`, `DamaMasterPortMixin`, `tx_done`); `ax25/ax25_ports/ax25Port.py` (integration) |
 | Layer | AX.25 link layer (L2), DAMA channel access on the port |
-| Tests | `tests/test_ax25_l2_sabm_reset.py` (reset in all connected states, L2/L3; round 27); `tests/test_ax25_sabme_dm.py` (DM on connection setup with `off`); `tests/test_ax25_l3_state_tab_golden.py` with `tests/ax25_l3_state_tab_golden.json` (all states, including the silent ignore of L1); `tests/test_ax25_eax_config.py`, `tests/test_ax25_eax_l2.py`, `tests/test_ax25_eax_digi.py`, `tests/test_ax25_eax_passive.py`, `tests/test_ax25_xid_l2.py`, `tests/test_eax_port_statistic.py`, `tests/test_eax_prp_mon.py`; `tests/test_ax25_dama_slave.py`, `tests/test_ax25_dama_master.py` |
+| Tests | `tests/test_ax25_l2_sabm_reset.py` (reset in all connected states, L2/L3; round 27); `tests/test_ax25_sabme_dm.py` (DM on connection setup with `off`); `tests/test_ax25_l3_state_tab_golden.py` with `tests/ax25_l3_state_tab_golden.json` (all states, including the silent ignore of L1); `tests/test_ax25_eax_config.py`, `tests/test_ax25_eax_l2.py`, `tests/test_ax25_eax_digi.py`, `tests/test_ax25_eax_passive.py`, `tests/test_ax25_xid_l2.py`, `tests/test_ax25_corpus_3h.py` (XID before the link, replay), `tests/test_eax_port_statistic.py`, `tests/test_eax_prp_mon.py`; `tests/test_ax25_dama_slave.py`, `tests/test_ax25_dama_master.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -73,6 +73,12 @@ extended-sequence-number note commonly used by TNN; Dire Wolf source (public, re
   Negotiated are window, maximum I field length and N2. PoPT takes N2 at most up to its own port value. PoPT keeps
   its T1, because it computes T1 itself. PoPT answers an XID from the peer. FRMR, DM or a timeout in answer to XID
   leave the link up with 2.0 values (see L6).
+- **XID before the link** (round 40, KOORDINATION B5: in a TNN capture two stations asked by XID every 5 s for
+  3 h and got no answer). An XID command to a free link is answered with an XID response carrying PoPT's values
+  for the modulus the peer offered (F = P). The peer's values count for the link only if it then comes up with
+  SABME; after SABM the link keeps its 2.0 values, as with XID on a modulo-8 link. With `eax_mode` `off`, or an
+  XID field that does not parse, PoPT answers DM and the peer falls back to SABM. An XID response to a free link
+  is ignored. On an established modulo-8 link XID stays ignored (as before).
 - **SREJ.**
   - With modulo 128 PoPT repeats exactly the requested frame on an incoming SREJ. With P/F = 1 the SREJ also
     acknowledges up to N(R)−1.

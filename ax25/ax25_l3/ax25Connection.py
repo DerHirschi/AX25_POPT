@@ -660,6 +660,28 @@ class AX25Conn:
         else:
             self._xid_pending = False           # answer to our XID (P4b)
 
+    def handle_XID_setup(self, pf: bool) -> bool:
+        """ XID command before the link (S1, KOORDINATION B5): answer with our values and keep the peer's for the
+            link. The state table only calls this when the port takes 2.2 (eax_mode not 'off'). Our values are for
+            the modulus the peer offers (128 or 8; the link's modulus is set later by SABME/SABM).
+            False: the field does not parse (the state table answers DM). """
+        peer = decode_xid_info(bytes(self._frame_payload))
+        if peer is None:
+            logger.debug(f"Conn {self.uid}: XID before the link with unreadable parameter field")
+            return False
+        modulo = 128 if peer.get('modulo') == 128 else 8
+        self._xid_setup = (modulo, dict(peer))
+        self.send_XID(cmd=False, pf=pf, modulo=modulo)
+        logger.debug(f"Conn {self.uid}: XID before the link from {self.to_call_str} answered (modulo {modulo})")
+        return True
+
+    def xid_setup_apply(self):
+        """ link up after an XID before it: its values count for a modulo-128 link; a modulo-8 link keeps its
+            2.0 values as with an XID on the link (R22a) """
+        pre = self.__dict__.pop('_xid_setup', None)
+        if pre is not None and pre[0] == 128 and self.modulo == 128:
+            self._xid_apply(pre[1])
+
     def _xid_apply(self, peer: dict):
         """ negotiation (2.2 4.3.3.7): our TX window <= the peer's RX window, our I field <= its N1, N2 the
             greater but never above the port's parm_N2 (R22a); T1 stays ours (PoPT computes it); no SREJ offered, so REJ stays """
@@ -756,22 +778,23 @@ class AX25Conn:
         if getattr(self, 'l3_link', None) is not None:
             self._l3_link_reset_event()     # as a reset by the peer (TNN: L2MLREST like L2MLRESF, reset_peer)
 
-    def _xid_info(self) -> bytes:
+    def _xid_info(self, modulo=None) -> bytes:
+        modulo = modulo or self.modulo
         try:
             t1_ms = int(float(self._get_rtt()) * 3)
         except Exception:       # noqa: values for the air, never break the RX path
             t1_ms = 3000
         return encode_xid_info(half_duplex=not self._port_cfg.get('parm_full_duplex', False), rej=True,
-                               srej=False, modulo=self.modulo, n1_rx=max(int(self.parm_PacLen), self.XID_N1_RX),
-                               k_rx=K_MAX_MOD128 if self.modulo == 128 else K_MAX_MOD8,
+                               srej=False, modulo=modulo, n1_rx=max(int(self.parm_PacLen), self.XID_N1_RX),
+                               k_rx=K_MAX_MOD128 if modulo == 128 else K_MAX_MOD8,
                                t1_ms=max(0, min(t1_ms, 0xFFFF)), n2=max(0, min(int(self.parm_N2), 0xFF)))
 
-    def send_XID(self, cmd: bool, pf: bool):
+    def send_XID(self, cmd: bool, pf: bool, modulo=None):
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.cmd = bool(cmd)
         new_axFrame.ctl_byte.pf = bool(pf)
         new_axFrame.ctl_byte.XIDcByte()
-        new_axFrame.payload = self._xid_info()
+        new_axFrame.payload = self._xid_info(modulo)
         if cmd:
             self.tx_buf_2send.append(new_axFrame)
         else:
@@ -2324,7 +2347,22 @@ class AX25Conn:
         new_axFrame.ctl_byte.RRcByte()
         if not self.REJ_is_set:
             self.tx_buf_ctl = [new_axFrame]
+        elif pf_bit and not self._final_on_pending_rej(cmd_bit):
+            self.tx_buf_ctl.append(new_axFrame)
         self._final_now(pf_bit, cmd_bit)
+
+    def _final_on_pending_rej(self, cmd_bit) -> bool:
+        """ A poll while our REJ still waits for T2: the REJ answers it with F (AX.25 2.2: RR, RNR or REJ response).
+            Before, the RR F was dropped for the REJ (without F) and the poll went unanswered until the peer polled
+            again or gave up (KOORDINATION finding 4, 3 h corpus: TNN's RR P in the replay). """
+        for frame in self.tx_buf_ctl:
+            if frame.ctl_byte.flag == 'REJ':
+                frame.ctl_byte.pf = True
+                frame.ctl_byte.cmd = bool(cmd_bit)
+                frame.ctl_byte.nr = self.vr
+                frame.ctl_byte.REJcByte()
+                return True
+        return False
 
     def send_REJ(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()
