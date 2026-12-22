@@ -1156,6 +1156,7 @@ class AX25Conn:
     # Crone
     def exec_cron(self):
         """ DefaultStat.cron() """
+        self._app_bind_tick()
         ###############################################
         """  DIGI / BBS / FT / CLI /LH Funktion """
         self._app_cron()
@@ -1422,6 +1423,16 @@ class AX25Conn:
             self._dx_undo()     # DX mode: the TNC2 emulator is not capped (X11)
         self.app_bind = binder
         return True
+
+    def _app_bind_tick(self):
+        """ optional tick(conn) of the app binder in the port thread (pipe endpoint S3: RX rest, RNR, TX) """
+        tick = getattr(getattr(self, 'app_bind', None), 'tick', None)
+        if tick is None:
+            return
+        try:
+            tick(self)
+        except Exception as ex:     # never break the L2 thread
+            logger.error(f'Conn {self.uid}: app binding tick failed: {ex!r}')
 
     def _app_bind_rx(self, data):
         try:
