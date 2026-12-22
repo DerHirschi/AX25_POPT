@@ -1288,6 +1288,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Assistenten: Das PoPT-Logo im Assistentenfenster gehört jetzt zum Fenster selbst. Vorher konnte es nach einem
+  Fehler in einem anderen Fenster mit „image pyimage… doesn't exist“ ausfallen; dann zeichnet der Assistent sein
+  eigenes Symbol. get_image() nimmt dafür optional das Fenster (master) an.
 - Knoten: Endet eine Weiterverbindung über AX.25, meldet PoPT jetzt „*** Reconnected to ALIAS:KNOTENCALL“ wie
   TheNetNode und wie schon der NET/ROM-Weg. Vorher stand dort nur das Rufzeichen. Das gilt, wenn der Nutzer mit dem
   Knotenrufzeichen verbunden ist und ein Alias eingestellt ist; sonst bleibt es beim Rufzeichen der Station.
