@@ -13,6 +13,7 @@ from prp.prp_admin.prpAdmin_handler import ADMIN_SUB_OP
 from prp.prp_remote import PRPremote
 from prp.prp_remote import logger as remote_logger
 from tests.test_prp_phase1 import _admin, _last_response
+from tests.log_assert import assert_no_logs
 
 LOGGER = prpAdmin_handler.logger
 
@@ -56,7 +57,7 @@ class TestDeferredOnClose(unittest.TestCase):
 
     def test_nothing_planned_nothing_logged(self):
         admin, _root = _admin()
-        with self.assertNoLogs(LOGGER, level='WARNING'):
+        with assert_no_logs(self, LOGGER, level='WARNING'):
             self.assertEqual(admin.drop_deferred('link closed'), 0)
 
     def test_remote_close_drops(self):

@@ -6,11 +6,12 @@ import json
 import os
 import re
 import tempfile
-import contextlib
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest import mock
+
+from log_assert import assert_no_logs
 
 from web import register
 from web.api_sys import SysApi
@@ -562,11 +563,6 @@ if __name__ == '__main__':
     unittest.main()
 
 
-@contextlib.contextmanager
-def _nothing():
-    yield
-
-
 class TestSysNoProxy(unittest.TestCase):
     """ SECURITY>WEB-15 MUSS-1: stage A is for this computer only - a reverse proxy on this computer must not make
     it reachable from outside (behind_proxy, allowed_hosts, proxy headers). Each with the counter test. """
@@ -622,7 +618,7 @@ class TestSysNoProxy(unittest.TestCase):
             self.assertIn('behind_proxy', text.format('behind_proxy'))
 
     def test_counter_no_old_values_nothing_cleared(self):
-        with self.assertNoLogs('PoPT', level='WARNING') if hasattr(self, 'assertNoLogs') else _nothing():
+        with assert_no_logs(self, 'PoPT', level='WARNING'):
             svc, problem = self.start(behind_proxy=False, allowed_hosts=[], tls_cert='')
         self.assertEqual(problem, '')
         self.assertEqual(self.cleared, [])
