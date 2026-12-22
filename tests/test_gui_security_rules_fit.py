@@ -1,7 +1,8 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """Security Center, tab Rules (three sub tabs) without cut widgets at 1280x720 and 1536x810, also with 10 % wider
-fonts, in all eleven GUI languages (R42 fit check, DEV-GUI-2; SECURITY>GUI-2-3), with the longest rule help shown. The ban time group sits below the
-rule list: side by side the sub tab 'Rules and ban time' was 36-109 px too wide at 1280x720 in FR/RU/UA."""
+fonts, in all eleven GUI languages and the built-in themes (R42 fit check, DEV-GUI-2; SECURITY>GUI-2-3), with the
+longest rule help shown. The ban time sits in one column beside the rule list, the editor below both: in two columns
+beside list and editor the sub tab was 36-109 px too wide (FR/RU/UA), below them 54 px too high (classic, +10 %)."""
 import os
 import tkinter as tk
 import tkinter.font as tkfont
@@ -12,6 +13,7 @@ from unittest.mock import MagicMock, patch
 from cfg.constant import LANG_IND
 
 SIZES = ((1280, 720), (1536, 810))
+THEMES = ('default', 'clam', 'alt', 'classic')     # built in; awdark/awlight need data/ (not on the test hosts)
 LANG = 'gui.security.model.POPT_CFG.get_guiCFG_language'
 
 
@@ -54,15 +56,22 @@ class TestSecurityRulesFits(unittest.TestCase):
 
     def misfits(self):
         from gui.gui_classes import guiCL_fit
+        style = ttk.Style(self.root)
+        theme0 = style.theme_use()
         rows = []
-        for lang in range(len(LANG_IND)):
-            with patch(LANG, return_value=lang):
-                for width, height in SIZES:
-                    top, _tab = self.build(width, height)
-                    for path in guiCL_fit.each_tab(top):
-                        top.update()
-                        rows += [(lang, width, path, r) for r in guiCL_fit.overflow(top)]
-                    top.destroy()
+        try:
+            for theme in [t for t in THEMES if t in style.theme_names()]:
+                style.theme_use(theme)
+                for lang in range(len(LANG_IND)):
+                    with patch(LANG, return_value=lang):
+                        for width, height in SIZES:
+                            top, _tab = self.build(width, height)
+                            for path in guiCL_fit.each_tab(top):
+                                top.update()
+                                rows += [(theme, lang, width, path, r) for r in guiCL_fit.overflow(top)]
+                            top.destroy()
+        finally:
+            style.theme_use(theme0)
         return rows
 
     def test_fits(self):
@@ -92,15 +101,17 @@ class TestSecurityRulesFits(unittest.TestCase):
                     self.assertNotIn((int(info['row']), col), cells, w)     # nothing lies on top of another
                     cells[(int(info['row']), col)] = w
 
-    def test_ban_time_below_the_rule_list(self):
+    def test_ban_time_beside_the_rule_list_editor_below(self):
         with patch(LANG, return_value=1):
             _top, tab = self.build(*SIZES[0])
             page = tab._pages['rules']
-            left, ban_col = page.pack_slaves()
-            self.assertEqual(left.pack_info()['side'], 'top')
-            self.assertEqual(ban_col.pack_info()['side'], 'top')
+            lists, form_row = page.pack_slaves()
+            left, ban_col = lists.pack_slaves()
             self.assertIn(tab._rules, left.pack_slaves())
-            self.assertGreater(ban_col.winfo_y(), tab._rules.winfo_y())
+            self.assertIs(tab._f2b_widget.master.master, ban_col)
+            self.assertGreater(ban_col.winfo_x(), tab._rules.winfo_x() + tab._rules.winfo_width() - 1)
+            self.assertIs(tab._rule_help.master, form_row)
+            self.assertGreaterEqual(form_row.winfo_y(), lists.winfo_y() + lists.winfo_height())
 
 
 if __name__ == '__main__':
