@@ -3,7 +3,9 @@
 Engine only (converse.engine.ConverseEngine), fake clock, no network. Host names and calls are
 invented (md<n>tw<x>). Findings stay as expectedFailure until the owner fixes them.
 """
+import json
 import logging
+import os
 import unittest
 
 import cli  # noqa: F401  (import order as in PoPT)
@@ -156,6 +158,37 @@ class TestConverseHostDestNames(unittest.TestCase):
 
     def test_dest_name_must_be_a_host_name(self):
         self.assertEqual(self._dests_after(b'DEST \t 5 x', b'DEST :x 5 r', b'DEST 28 5 r'), set())
+
+
+_CORPUS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'converse_replay', 'host_link_anon_3h.json')
+
+
+@unittest.skipUnless(os.path.exists(_CORPUS), 'no converse replay corpus (DEV-Converse b47001c7)')
+class TestConverseHostCorpusFuzz(unittest.TestCase):
+    """ the received lines of the real corpus (DEV-Converse replay), mutated: no error, limits hold """
+
+    def test_mutated_corpus_lines(self):
+        with open(_CORPUS, encoding='utf-8') as fh:
+            rows = json.load(fh)
+        lines = [('/\xff\x80' + r['cmd'] + ''.join(' ' + a for a in r.get('args', []))).encode('latin-1', 'replace')
+                 for r in rows if r.get('dir') == 'rx']
+        self.assertTrue(lines)
+        r = rng('converse-corpus')
+        e, clk = engine()
+        for i in range(3):
+            open_host(e, 'L%d' % i, b'md%dtwx' % (i + 2), 'MD%dTWX' % (i + 2))
+        with LogCounter() as logs:
+            for _ in range(FUZZ_CASES * 10):
+                clk.t += r.random()
+                raw = r.choice(lines)
+                for _ in range(r.randint(0, 3)):
+                    raw = mutate(r, raw, keep_head=3)
+                lid = 'L%d' % r.randint(0, 2)
+                if not e.link_input(lid, raw):
+                    open_host(e, lid, b'md9tw' + lid.encode(), 'MD9TW' + lid)
+        self.assertEqual(0, logs.count, [x.getMessage()[:120] for x in logs.records[:3]])
+        self.assertLessEqual(len(e._dests), int(e.limits['dests_max']))
+        self.assertLessEqual(len(e._remote), int(e.limits['remote_users_max']))
 
 
 if __name__ == '__main__':
