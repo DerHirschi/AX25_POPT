@@ -1,6 +1,33 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Verbindungshistorie ohne Datenbank: Sie hält jetzt höchstens 50 000 Einträge, die ältesten fallen weg. Bisher
+  wuchs sie unbegrenzt mit und landete ganz in popt_cfg.popt. Beim ersten Wegfallen steht einmal eine Warnung im
+  Log. Mit Datenbank ändert sich nichts.
+- Statistik braucht bei vollem APRS-IS-Feed weniger Speicher: Die Liste der je Stunde gesehenen Stationen wird nur
+  noch für die laufende Stunde gehalten. Die Zahlen der vergangenen 48 Stunden bleiben erhalten.
+- Routen-Audit, Verdacht je Nachbar (nur Anzeige): Ein neuer Reiter zeigt Nachbarn, die tot sind (10 und mehr
+  Verbindungsversuche ohne Antwort) oder deren Link oft ab- und wieder aufgeht (5 und mehr Mal in einer Stunde).
+  Er zeigt auch, wie viele unserer eigenen Wege ein Nachbar zurückmeldet (fehlendes Split Horizon, nur als Info).
+  Wege mit pauschal 10 Hops sind als „Hops unbekannt“ markiert, Abmeldungen als unerreichbar. Kacheln zählen die
+  Fälle. PoPT löst daraus nichts aus. Die Daten liefert das NET/ROM-Routing; bis dahin bleibt der Reiter leer.
+- AX.25-Verbindung, ACHTUNG, Funkverhalten geändert:
+  - Gegenstück zu „C-Text zurückhalten“ (Auto-Routing): Nach dem UA hält die Verbindung Kennung, C-Text und
+    Prompt so lange zurück, wie das Routing angibt. Das erste I-Frame entscheidet. Trägt es keine Knoten-PID
+    (CF/CE), ruft ein Mensch an: Er bekommt den Text und gleich danach die Antwort auf seine Eingabe. Ein Knoten
+    bekommt nichts. Kommt kein Frame, geht der Text nach Ablauf der Frist hinaus; trennt der Anrufer vorher,
+    nicht.
+  - Ruft PoPT einen Routing-Link zu einem Nachbarn an, sendet ein Versuch höchstens so viele SABM, wie das
+    Routing vorgibt (ab Werk 5 statt N2 des Ports, meist 20), danach gilt er als gescheitert. Steht der Link,
+    gilt wieder N2 des Ports. Zusammen mit den längeren Pausen im Routing ruft PoPT einen toten Nachbarn
+    deutlich seltener als TheNetNode.
+  - Ruft PoPT einen Routing-Link an, geht das erste L3-Frame gleich nach dem UA hinaus. Vorher wartete es auf
+    T1 (bei 1200 Bd etwa 8,6 s), also länger als die Frist des angerufenen Knotens. Menschliche Anrufer senden
+    wie bisher.
+- Pipe-Tool neu gebaut (PRIO 60): Alle Pipes laufen in einem eigenen Thread mit Rückstau statt Datenverlust. Ein
+  TCP-Server lauscht weiter, wenn das Programm geht. Ein TCP-Client und ein serielles Gerät verbinden sich nach
+  einer Störung selbst neu. PacLen/MaxFrame der Pipe gelten jetzt auch für die verbundene Pipe, und dort bremst
+  MaxPacDelay nicht mehr. Der Status zeigt Bytes, Wartendes und den letzten Fehler.
 - BBS-Einstellungen, Reiter „Allgemein“, neue Gruppe „Web“: Liste der Bulletin-Verteiler, in die Nutzer über
   das Web Bulletins schreiben dürfen (z. B. DEU EU). Leer bedeutet: keine Bulletins aus dem Web.
 - BBS-Einstellungen, Reiter „Partner“ (ersetzt „Forward“ mit einem Unterreiter je Partner): links die Liste
@@ -42,6 +69,13 @@ Neu:
 - Behoben: Ein Nutzer, dessen Rufzeichen zugleich Routing-Nachbar ist, bekam keinen C-Text mehr, auf keinem Weg
   (L2, Digi, AXIP, NET/ROM, Funk). Der Interlink selbst hat ohnehin keine CLI; der C-Text entfällt jetzt nur noch
   bei Port '-' und auf Converse-Host-Links je nach Art (L2 auf ihrem Port, L4, accept; nie bei TCP oder aus).
+- Behoben: Ein Telnet-Gast ohne Login konnte Name, QTH, Locator usw. des behaupteten Rufzeichens in der
+  User-DB ändern (NAME, QTH, LOC, ZIP, PRMAIL, EMAIL, WEB und #NAM#/#QTH#/#LOC#). Jetzt darf er sie nur lesen.
+  Sprache, Seitenumbruch (OP), Zeichensatz (UM, ENC) und die Stationskennung eines solchen Gastes gelten nur
+  für seine Sitzung und landen nicht mehr im Eintrag des behaupteten Rufzeichens. Er sieht auch keine
+  APRS-Nachrichten dieses Rufzeichens mehr (Hinweis im C-Text, AMSGS, ACHAT); ACLEAR löscht sie nicht.
+  An der Box durchläuft er die Neuanmeldung nicht mehr, sie hätte Name, QTH, Locator und Heimat-BBS
+  (Postweg) des behaupteten Rufzeichens gesetzt; sie bleibt für den echten Nutzer offen.
 - DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
   Nur zum Ansehen, aktualisiert alle 2 s.
   - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
@@ -142,11 +176,17 @@ Neu:
   Andere werden abgewiesen (beschäftigt), auch bei der Aktion „ignorieren“. Achtung: Das Rufzeichen steht nur im
   Frame und ist nicht geprüft; die Liste hält Gelegenheitsnutzer fern, schützt aber nicht vor gefälschten Calls.
   Ab Werk aus.
-- Routing, Auto-Routing: neuer Wert „C-Text zurückhalten“ (Konfiguration › Auto-Routing, ab Werk 3 s, 0 = aus).
+- Routing: Ein toter Nachbar wird seltener angerufen. Nach 6 Fehlversuchen in Folge (Pause 30 s bis 600 s)
+  verdoppelt sich die Pause weiter bis 30 min, und ein Versuch schickt höchstens 5 SABM (mit dem Gegenstück in
+  der AX.25-Verbindung). Ein Rundspruch oder Connect des Nachbarn und „Messen“ bzw. Verbinden durch den Sysop
+  beenden die Pause sofort. Neue Parameter „SABM je Linkversuch“, „Linkversuche mit kurzer Pause“ und
+  „Längste Pause toter Link“; die Link-Details zeigen Zahl der Fehlversuche und Restpause.
+- Routing, Auto-Routing: neuer Wert „C-Text zurückhalten“ je Port (Konfiguration › Auto-Routing, 0 = aus).
   Auf Ports mit Auto-Routing gehen Kennung, C-Text und Prompt nach einem Connect an das Knotenrufzeichen erst hinaus,
   wenn das erste Frame zeigt, dass ein Mensch anruft, oder nach dieser Zeit. Ruft ein Knoten an, geht kein Text
-  hinaus, wie bei TheNetNode. Ports ohne Auto-Routing senden wie bisher sofort. (Wirksam mit dem Gegenstück in
-  der AX.25-Verbindung.)
+  hinaus, wie bei TheNetNode. Ab Werk bestimmt der Port die Zeit: IP-Ports (AXIP, TNC-Emulation über TCP) 3 s,
+  Funk bis 1200 Bd 15 s, schneller 6 s. Ports ohne Auto-Routing senden wie bisher sofort. (Wirksam mit dem
+  Gegenstück in der AX.25-Verbindung.)
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
@@ -193,6 +233,9 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Sicherheit: Ein Telnet-Gast ohne Login kann an der Box keine Nachricht mehr anlegen (S, SP, SB, SR);
+  er bekommt 'Login first', wie bei FBB. Einzige Ausnahme, ab Werk aus (Schalter guest_sp_sysop): eine
+  persönliche Nachricht an den Sysop dieser Box, nur lokal, mit '[unverified]' vor dem Betreff.
 - BBS: An der Box gibt es jetzt 'L' und 'S' wie bei FBB. L listet die eigenen persönlichen Mails und die
   Bulletins seit dem letzten L. 'S <ziel>' schickt eine persönliche Mail, wenn das Ziel ein Rufzeichen ist
   (es enthält eine Ziffer), sonst ein Bulletin. L braucht das Recht für LL, S das für SP bzw. SB.
@@ -1244,6 +1287,21 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Knoten: Endet eine Weiterverbindung über AX.25, meldet PoPT jetzt „*** Reconnected to ALIAS:KNOTENCALL“ wie
+  TheNetNode und wie schon der NET/ROM-Weg. Vorher stand dort nur das Rufzeichen. Das gilt, wenn der Nutzer mit dem
+  Knotenrufzeichen verbunden ist und ein Alias eingestellt ist; sonst bleibt es beim Rufzeichen der Station.
+- AX.25 L2 (Befunde aus dem Live-Mitschnitt eines TNN-Knotens), ACHTUNG, Funkverhalten geändert:
+  - Quittiert eine Gegenstelle dauerhaft Frames, die PoPT nie gesendet hat (ungültiges N(R) in mindestens
+    3 Frames hintereinander über mindestens 10 s, ohne gültiges dazwischen), setzt PoPT die Verbindung jetzt
+    zurück (SABM), wie nach einem FRMR; unbestätigte Daten gehen danach erneut raus. Vorher wurde das
+    stillschweigend übergangen, und mit einer solchen Gegenstelle drehte sich die Verbindung ohne Fortschritt
+    und ohne Ende im Kreis. Geschieht das 3-mal hintereinander, ohne dass dazwischen etwas quittiert wird,
+    trennt PoPT die Verbindung. Einzelne verspätete Kopien (SDR-Empfänger einer Portgruppe, voller TNC,
+    zweiter Digi-Weg) lösen nichts aus.
+  - Wartet PoPT auf die Antwort auf die eigene Abfrage und fragt die Gegenstelle gleichzeitig selbst ab,
+    beantwortet PoPT diese Abfrage jetzt. Vorher galt sie als Antwort auf die eigene und blieb unbeantwortet.
+  - Ein fremdes FRMR leitet der Digipeater jetzt unverändert weiter. Vorher ging statt der drei Info-Bytes
+    der Monitortext hinaus, und das F-Bit fehlte; auch im Monitor stand das F-Bit falsch.
 - Planer: Ein geplanter Lauf, der ohne Ausnahme mit Fehler endet (zum Beispiel Mail nicht gespeichert), stand
   nur in der Verlaufsliste. Jetzt steht er auch als Warnung im Log, höchstens einmal je Minute und Eintrag.
 - MCast-Station: Der C-Text folgt jetzt derselben Regel wie bei NODE und BOX. Vorher bekam ein Converse-Host

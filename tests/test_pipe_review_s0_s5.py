@@ -284,7 +284,7 @@ class TestManagerTaskSoll5(unittest.TestCase):
                 if self.fail:
                     raise RuntimeError('broken pipe')
         pipes = [P(True), P(False)]
-        mgr = pmod.PipeManager.__new__(pmod.PipeManager)
+        mgr = pmod.PipeManager(mock.Mock())
         with mock.patch.object(pmod.PipeManager, 'get_all_pipes', return_value=pipes), \
                 mock.patch.object(pmod, 'logger'):
             mgr.task()

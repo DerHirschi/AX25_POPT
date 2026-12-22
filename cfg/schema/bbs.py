@@ -30,6 +30,7 @@ GROUPS = {
     'bbs.mail_beacon': ('BBS: MAIL-Bake', 'BBS: MAIL beacon'),
     'bbs.passive_fwd': ('BBS: Passiver Forward', 'BBS: Passive forward'),
     'bbs.web': ('BBS: Web', 'BBS: Web'),
+    'bbs.guest': ('BBS: Gäste', 'BBS: Guests'),
 }
 
 _OWNER = 'DEV-BBS'
@@ -103,6 +104,14 @@ _ALL = [
        'Distributors web users may write bulletins to (e.g. DEU, EU). Empty by default: no bulletins from the '
        'web. Case does not matter.'),
       'list', owner=_OWNER),
+    # Telnet guest without login (MUSS, DEV-Security, decision DEV-Koordination 22.12.): no mail at all, the only
+    # exception is this switch. Off by default, never switched on by an import, never set remotely (PRP).
+    P('bbs_main.guest_sp_sysop', 'bbs.guest', ('Gäste dürfen dem Sysop schreiben', 'Guests may write to the sysop'),
+      ('Ein Telnet-Gast ohne Login darf eine persönliche Nachricht an den Sysop dieser Box schreiben, nur lokal, '
+       "mit '[unverified]' vor dem Betreff. Sonst kann ein Gast nichts senden. Ab Werk aus.",
+       'A Telnet guest without login may write a personal message to the sysop of this box, local only, with '
+       "'[unverified]' before the subject. Otherwise a guest cannot send anything. Off by default."),
+      'bool', owner=_OWNER),
 ]
 
 

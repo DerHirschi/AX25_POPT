@@ -209,9 +209,15 @@ class DefaultCLI(object):
         if self._c_text and self._ctext_suppressed():
             self._c_text = ''
 
+        # U3: settings of a Telnet guest without login hold for this session only (call_unproven)
+        self._session_lang          = None
+        self._session_sidestop      = None
         # ==== Set Default CLI Language
         if self._user_db_ent.Language == -1:
-            self._user_db_ent.Language = int(POPT_CFG.get_guiCFG_language())
+            if self.call_unproven():
+                self._session_lang = int(POPT_CFG.get_guiCFG_language())
+            else:
+                self._user_db_ent.Language = int(POPT_CFG.get_guiCFG_language())
 
         # ==== Station Identy
         # == Gegenstation
@@ -472,10 +478,29 @@ class DefaultCLI(object):
     # CLI Lang
     @property
     def cli_lang(self):
+        if self._session_lang is not None:
+            return self._session_lang
         return self._user_db_ent.Language
 
     def set_cli_lang(self, lang_id: int):
+        if self.call_unproven():
+            self._session_lang = int(lang_id)       # U3: not into the entry of the claimed call
+            return
         self._user_db_ent.Language    = int(lang_id)
+
+    ################
+    # Paging (OP): lines per page, 0 = off
+    @property
+    def cli_sidestop(self) -> int:
+        if self._session_sidestop is not None:
+            return self._session_sidestop
+        return self._user_db_ent.cli_sidestop if self._user_db_ent else 0
+
+    def set_cli_sidestop(self, lines: int):
+        if self.call_unproven():
+            self._session_sidestop = int(lines)     # U3: not into the entry of the claimed call
+            return
+        self._user_db_ent.cli_sidestop = int(lines)
 
     @property
     def is_sysop_login(self) -> bool:
@@ -595,7 +620,7 @@ class DefaultCLI(object):
             ret = ret.replace(b'\n', b'\r')
         if all((
                 self.can_sidestop,
-                self._user_db_ent.cli_sidestop,
+                self.cli_sidestop,
                 self.state_index == 1
         )):
             self._send_out_sidestop(ret)
@@ -603,13 +628,13 @@ class DefaultCLI(object):
         self._connection.send_data(ret, use_prp=True)
 
     def _send_out_sidestop(self, cli_out: bytes):
-        if not self._user_db_ent.cli_sidestop:
+        if not self.cli_sidestop:
             self._connection.send_data(cli_out, use_prp=True)
             self.change_cli_state(1)
             return
         tmp = cli_out.split(b'\r')
-        out_lines = b'\r'.join(tmp[:self._user_db_ent.cli_sidestop])
-        self._tx_buffer.buffer_set(b'\r'.join(tmp[self._user_db_ent.cli_sidestop:]))
+        out_lines = b'\r'.join(tmp[:self.cli_sidestop])
+        self._tx_buffer.buffer_set(b'\r'.join(tmp[self.cli_sidestop:]))
         if self._tx_buffer.is_empty:
             self._connection.send_data(cli_out, use_prp=True)
             self.change_cli_state(1)
@@ -823,7 +848,9 @@ class DefaultCLI(object):
             return False
 
     def _set_user_db_software_id(self):
-        if self._user_db_ent:
+        # U3: the station ID of a Telnet guest without login holds for this session only
+        # (self.stat_identifier); TYP 'BBS' in the entry of the claimed call would change its mail
+        if self._user_db_ent and not self.call_unproven():
             self._user_db_ent.software_str = str(self.stat_identifier.id_str)
             self._user_db_ent.Software = str(self.stat_identifier.software) + '-' + str(self.stat_identifier.version)
             if not self._user_db_ent.TYP:
@@ -843,7 +870,7 @@ class DefaultCLI(object):
 
             if self.stat_identifier.txt_encoding is not None:
                 self._encoding = self.stat_identifier.txt_encoding, 'ignore'
-                if self._user_db_ent:
+                if self._user_db_ent and not self.call_unproven():
                     self._user_db_ent.Encoding = self.stat_identifier.txt_encoding
 
             # PRP-Remote
@@ -1217,6 +1244,17 @@ class DefaultCLI(object):
             return check(conn) is True
         except Exception as ex:
             logger.error(f'{self._logTag}guest check failed: {ex}')
+            return True
+
+    def call_unproven(self) -> bool:
+        """ U3 / R-M1: the remote call is only claimed (Telnet guest without login, is_unproven_guest):
+            nothing of this session goes into the user DB entry of that call (language, paging,
+            encoding, station ID; the setters refuse), and no private data of it is shown (APRS
+            messages; BBS PN: cliBOX._pn_call). Fail closed: an error counts as unproven. """
+        try:
+            return self.is_unproven_guest()
+        except Exception as ex:
+            logger.error(f'{self._logTag}guest check failed: {ex!r}')
             return True
 
     def is_blocked_incoming(self) -> bool:
@@ -1637,7 +1675,7 @@ class DefaultCLI(object):
             logger.warning(self._logTag + f"CLI: _s7: No tx_buffer but in S7 !!")
             self.change_cli_state(1)
             return
-        if not self._user_db_ent.cli_sidestop:
+        if not self.cli_sidestop:
             logger.warning(self._logTag + f"CLI: _s7: No UserOpt but in S7 !!")
             self.change_cli_state(1)
             return

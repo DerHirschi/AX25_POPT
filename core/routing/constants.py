@@ -131,6 +131,10 @@ DEFAULT_PARAMS = dict(
     max_nodes=500,
     cir_hang=90,          # PoPT monitoring: a circuit in Setup/DiscReq longer than this (s) counts as hanging
     link_fault=0,         # PoPT (PRIO 64 A1): 1 = a disturbed L2 link counts as quality 0 (link_fault.py)
+    # PoPT (B1, dead neighbour): connect tries of a routing link that is down
+    link_sabm=5,          # SABM per try of a routing link we call (0 = N2 of the port; the AX.25 side asks)
+    link_tries_fast=6,    # failed tries in a row with the short pause (30 s doubling up to 600 s)
+    link_pause_max=1800,  # after that the pause keeps doubling up to this (s)
 )
 MESSTIME = 180            # l3local.h: L+ test interval (s)
 
@@ -139,4 +143,5 @@ PARAM_LIMITS = dict(
     lifetime=(4, 127), t_window=(4, 127), l4_bsytim=(1, 1000), l4_retrans=(1, 1000),
     l4_acktim=(1, 1000), timeout=(60, 54000), l4_timeout=(60, 54000), l3_max_time=(0, 60000), test_ssid=(0, 15), autoipr=(0, 3),
     max_nodes=(10, 5000), cir_hang=(10, 3600), link_fault=(0, 1),
+    link_sabm=(0, 20), link_tries_fast=(1, 50), link_pause_max=(600, 7200),
 )

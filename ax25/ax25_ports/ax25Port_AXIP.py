@@ -85,8 +85,7 @@ class AXIP(DeviceReopenMixin, AX25Port):
     broken socket left the port deaf while it seemed to run. Now: a broken socket (AXIP_SOCKET_ERRNOS) in RX or
     TX is a device loss -> backoff 1-2-5-10-30 s, reopen, links stay; errors about the path to a peer
     (AXIP_PATH_ERRNOS, every ICMP) never reopen (SECURITY>AX25-4/-6 MUSS-1); others only after AXIP_ERR_REOPEN_S
-    without a working socket call. As before: the first open at
-    start failing leaves the port off (no restart at start). """
+    without a working socket call. A first open at start that fails restarts the same way (_start_failed). """
 
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
