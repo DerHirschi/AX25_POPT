@@ -44,6 +44,10 @@ Neu:
   Q, QUIT, D …, innerhalb von 3 Minuten) und schaltet nur zur Station direkt davor zurück, und zwar auf das
   gespeicherte Rufzeichen, nicht auf das aus der Zeile. Beendet die Gegenstation selbst, bleibt das Rufzeichen
   stehen. Nach einem Wechsel des Rufzeichens durch eine Zeile des Knotens gibt es nie einen automatischen
+- Weiter-Connect über einen Knoten: „reconnected to“ schaltet nur noch auf eine Station zurück, über die die
+  Verbindung wirklich gelaufen ist (auch mehrere Stufen zurück, auch wenn die Gegenstation selbst beendet hat),
+  und zwar auf das gespeicherte Rufzeichen samt Alias, nicht auf das aus der Zeile. Ein Rufzeichen, über das die
+  Verbindung nie lief, wird nie übernommen; nach dem Rücksprung gilt es als unbewiesen. Nach einem Wechsel des Rufzeichens durch eine Zeile des Knotens gibt es nie einen automatischen
   SYS-Login. Erkannt werden nur noch echte Zeilenanfänge (keine
   Monitor-Ausgabe, kein Text, der über Rahmengrenzen zusammengesetzt ist). Chat-Zeilen wie „c ok“ gelten nicht
   mehr als Connect-Befehl.

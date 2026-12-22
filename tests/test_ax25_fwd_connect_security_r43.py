@@ -1,18 +1,17 @@
 """
 Onward connect, Security bug hunt on r42 (SECURITY>AX25-36): MUSS 1 'reconnected to' took the call of the answer
-line and armed the SYS auto login again (KOORDINATION>AX25-44: only after our leave command, in the window; no SYS
-auto login after any call change by a line); SOLL 2 line start faked over frame borders; SOLL 3 monitor payload; SOLL 4
+line and armed the SYS auto login again (only a stored hop, KOORDINATION>AX25-46 / PP AX25-50: any hop below, also
+without our leave command; no SYS auto login after any call change by a line); SOLL 2 line start faked over frame borders; SOLL 3 monitor payload; SOLL 4
 '-0'; SOLL 5 AutoConnTask's exact destination replaced by the alias of its command; NIT 6 chat as alias, NIT 7
 LF line ends, NIT 8 non ASCII command and the cut TX tail. Calls and aliases are free inventions (MD<n>xxx).
 """
 import cli  # noqa: F401  (import order: avoids circular imports)
-import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from ax25.ax25_l3.ax25Connection import AX25Conn
-from ax25.ax25_l3.fwd_connect import FWD_CONNECT_WINDOW_S, RX_LINE_MAX, command_target, fwd_state, is_leave_command
+from ax25.ax25_l3.fwd_connect import RX_LINE_MAX, command_target, fwd_state
 from test_ax25_fwd_connect_r42 import _Base
 
 
@@ -42,18 +41,22 @@ class TestMust1Reconnected(_Sec):
         self.assertTrue(self.conn.call_by_reconnect)
         self.assertTrue(self.conn.call_by_alias)            # the hop's own state (typed alias)
 
-    def test_only_the_hop_directly_below(self):
+    def test_back_over_two_hops_takes_the_stored_start_call(self):
         self.onward()
-        self.send(b'B\r')
-        self.assertFalse(self.rx(b'*** reconnected to MD6NOD\r'))       # the start call, two hops down
-        self.assertEqual(self.remote(), ('MD1DX', ''))
+        self.assertTrue(self.rx(b'*** reconnected to MD6NOD-0\r'))     # the start call, two hops down
+        self.assertEqual(self.remote(), ('MD6NOD', ''))                # SOLL 4: -0 dropped
+        self.assertEqual(fwd_state(self.conn).hops, [])                # the hops above it are gone
+        self.assertIs(self.conn.call_by_alias, False)
+        self.assertTrue(self.conn.call_by_reconnect, 'back on the start call by a line: unproven')
+
+    def test_alias_only_names_the_alias_of_the_hop(self):
+        self.onward()
+        self.assertFalse(self.rx(b'*** reconnected to XBOX\r'))
         self.assertTrue(self.rx(b'*** reconnected to BOX\r'))           # the node names the alias only
         self.assertEqual(self.remote(), ('MD1BBS', 'BOX'))
         self.send(b'BYE\r')
-        self.assertTrue(self.rx(b'*** reconnected to MD6NOD-0\r'))
-        self.assertEqual(self.remote(), ('MD6NOD', ''))                # SOLL 4: -0 dropped
-        self.assertIs(self.conn.call_by_alias, False)
-        self.assertTrue(self.conn.call_by_reconnect, 'back on the start call by a line: unproven')
+        self.assertTrue(self.rx(b'*** reconnected to MD6NOD\r'))
+        self.assertEqual(self.remote(), ('MD6NOD', ''))
 
     def test_reconnected_without_hops(self):
         self.send(b'B\r')
@@ -83,36 +86,68 @@ class TestMust1Reconnected(_Sec):
         self.assertIs(AX25Conn.call_unproven.fget(SimpleNamespace()), False)
 
 
-class TestReconnectWindow(_Sec):
-    """ KOORDINATION>AX25-44: a reconnect only after our own leave command, within the window """
+class TestReconnectAnyHop(_Sec):
+    """ KOORDINATION>AX25-46, PLAN-PROTOKOLL>AX25-50, SECURITY>AX25-39: a reconnect to any hop below counts, also
+        without our leave command (the remote side ends by itself); a call never on the stack never """
 
-    def test_without_a_leave_command_ignored(self):
+    def test_without_a_leave_command_taken(self):
         self.onward()
-        self.assertFalse(self.rx(b'*** reconnected to BOX:MD1BBS\r'))
+        self.assertTrue(self.rx(b'*** reconnected to BOX:MD1BBS\r'))
+        self.assertEqual(self.remote(), ('MD1BBS', 'BOX'))
+        self.assertTrue(AX25Conn.call_unproven.fget(self.conn))
+
+    def test_remote_side_leaves_then_a_new_onward_connect(self):
+        """ PP's case: MD4XXX leaves by itself; the call must not stay, nor land on the stack """
+        self.send(b'C MD4XXX\r')
+        self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
+        self.assertTrue(self.rx(b'*** reconnected to MD6NOD\r'))
+        self.assertEqual(self.remote(), ('MD6NOD', ''))
+        self.send(b'C MD5YYY\r')
+        self.assertTrue(self.rx(b'*** connected to MD5YYY\r'))
+        self.assertEqual([h[0] for h in fwd_state(self.conn).hops], ['MD6NOD'])
+        self.send(b'B\r')
+        self.assertTrue(self.rx(b'*** reconnected to MD6NOD\r'))
+        self.assertEqual(self.remote(), ('MD6NOD', ''))
+
+    def test_never_a_call_that_was_not_on_the_stack(self):
+        self.onward()
+        for line in (b'*** reconnected to MD9BAD\r', b'*** reconnected to MD1DX\r', b'*** reconnected to MD6NOD-1\r'):
+            self.assertFalse(self.rx(line), line)
         self.assertEqual(self.remote(), ('MD1DX', ''))
 
-    def test_window_runs_out(self):
+    def test_foreign_line_back_to_the_start_call_unproven_no_state_6(self):
+        """ Security AX25-39 condition 4: a foreign 'reconnected to <start call>' without a leave command """
+        cli_obj = mock.Mock()
+
+        def reinit():
+            stand_in = SimpleNamespace(cli_type=None, pipe=None, _init_cli=mock.Mock(), cli=cli_obj,
+                                       user_db_ent=SimpleNamespace(sys_pw_autologin=True),
+                                       call_unproven=AX25Conn.call_unproven.fget(self.conn),
+                                       call_by_line=self.conn.call_by_line)
+            AX25Conn._reinit_cli(stand_in)
+        self.send(b'C MD4XXX\r')
+        self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
+        self.conn._reinit_cli.side_effect = reinit
+        self.assertTrue(self.rx(b'*** reconnected to MD6NOD\r'))
+        self.assertEqual(self.remote(), ('MD6NOD', ''))
+        self.assertTrue(AX25Conn.call_unproven.fget(self.conn))
+        cli_obj.change_cli_state.assert_called_once_with(state=1)
+
+    def test_call_by_line_stays_for_the_whole_connection(self):
+        """ Security AX25-39 condition 1 """
         self.onward()
-        self.send(b'B\r', now=time.time() - FWD_CONNECT_WINDOW_S - 1)
-        self.assertFalse(self.rx(b'*** reconnected to BOX:MD1BBS\r'))
-
-    def test_one_leave_command_one_reconnect(self):
-        self.onward()
-        self.send(b'B\r')
-        self.assertTrue(self.rx(b'*** reconnected to BOX:MD1BBS\r'))
-        self.assertFalse(self.rx(b'*** reconnected to MD6NOD\r'))
-        self.assertEqual(self.remote(), ('MD1BBS', 'BOX'))
-
-    def test_leave_words(self):
-        for line in (b'B', b'bye', b' Q ', b'quit', b'D', b'disc', b'exit'):
-            self.assertTrue(is_leave_command(line), line)
-        for line in (b'B MD1ABC', b'by', b'Bye now', b'', b'\xc3B'):
-            self.assertFalse(is_leave_command(line), line)
-
-    def test_any_call_change_by_a_line_no_auto_login(self):
+        self.assertTrue(self.rx(b'*** reconnected to MD6NOD\r'))
         self.send(b'C MD4XXX\r')
         self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
         self.assertIs(self.conn.call_by_line, True)
+
+    def test_info_line_with_old_and_new_call(self):
+        self.onward()
+        from cfg import log_helpers
+        with mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle()), \
+                self.assertLogs('PoPT', 'INFO') as cm:
+            self.assertTrue(self.rx(b'*** reconnected to BOX:MD1BBS\r'))
+        self.assertTrue(any('MD1DX -> back to MD1BBS' in line for line in cm.output), cm.output)
 
 
 class TestFromCli(unittest.TestCase):
@@ -127,8 +162,6 @@ class TestFromCli(unittest.TestCase):
         conn = self.conn()
         self.assertTrue(AX25Conn.send_data(conn, b'C BOX\r', from_cli=True))
         self.assertIsNone(fwd_state(conn).expect)
-        AX25Conn.send_data(conn, b'B\r', from_cli=True)
-        self.assertFalse(fwd_state(conn).expect_back)
         self.assertTrue(AX25Conn.SEND_FROM_CLI)
 
     def test_operator_line_split_by_cli_text_is_none(self):

@@ -17,14 +17,14 @@ a mail, a foreign station's text): the link took a call it never connected to. N
    Destination typed as a call (it has a digit): the call of the answer must be the same, SSID exact (-0 = none);
    another call is foreign text in the window and only logged at DEBUG. Destination typed as an alias: the call of
    the answer is its resolution and is taken.
-2. 'reconnected to X' counts only when X is the hop directly below the current one (hop stack, the start call at
-   the bottom), its call SSID exact (an answer with the alias only: the alias of that hop). The link goes back to
-   the STORED hop (call, alias), never to the call of the answer line (Security MUSS AX25-36). A call we went back
-   to this way is unproven (conn.call_by_reconnect): no SYS auto login, the line may be foreign text.
-   KOORDINATION>AX25-44: like a connect, a reconnect counts only after our own leave command over this link
-   (LEAVE_WORDS: B, BYE, Q, QUIT, D, DISC, ... as the whole line) within FWD_CONNECT_WINDOW_S; a hop that ends by
-   itself leaves the link on its call (only a debug line). No SYS auto login after any call change by a node's
-   line (conn.call_by_line).
+2. 'reconnected to X' counts when X is a hop below the current one on the hop stack (the start call at the bottom),
+   also without a leave command of ours and over several hops (the remote side ends by itself, the node reports
+   the way back: KOORDINATION>AX25-46, PLAN-PROTOKOLL>AX25-50; before: AX25-44). Its call SSID exact; an answer
+   with the alias only must name the alias of that hop. The link goes back to the STORED hop (call and alias),
+   never to the call of the answer line, and the hops above it are gone (Security MUSS AX25-36, AX25-39). A call
+   that was never on the stack is never taken. A call we went back to this way is unproven (call_by_reconnect):
+   the line may be foreign text, so no SYS auto login, no rights above the level. No SYS auto login after any call
+   change by a node's line (conn.call_by_line, for the whole connection).
 3. Lines that are plainly monitor output ('fm X to Y ctl ...', a time stamp, 'X>Y') are never looked at, nor the
    lines after such a head in the same frame (its payload; a head as the last line of a frame: also the first line
    of the next one, Security SOLL 3).
@@ -41,7 +41,6 @@ FWD_CONNECT_WINDOW_S = 180.0
 CONNECT_WORDS = frozenset(('c', 'co', 'conn', 'connect'))
 # a whole line that leaves the current hop of a node (TNN, TheNet/NET/ROM, BPQ, FlexNet): the node answers
 # 'reconnected to' the hop below (KOORDINATION>AX25-44)
-LEAVE_WORDS = frozenset(('b', 'bye', 'q', 'quit', 'd', 'disc', 'disconnect', 'e', 'exit', 'end', 'logout'))
 _SKIP_WORDS = frozenset(('via', 'v'))
 _TX_TAIL_MAX = 256
 RX_LINE_MAX = 512
@@ -60,7 +59,7 @@ _ANSWER = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)(?P<again>re)?connec
 # 'LOOP DETECTED' is only a warning of TNN and ends nothing
 _END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:busy\s+from|failure\s+with|link\s+failure|no\s+route'
                   rb'|node\s+not\s+(?:available|avilabile)|node\s+busy|link\s+table\s+full'
-                  rb'|circuit\s+table\s+full|port\s+not\s+in\s+use)', re.I)
+                  rb'|circuit\s+table\s+full|port\s+not\s+in\s+use)\b', re.I)
 _MONITOR_HEAD = re.compile(rb'^\s*(?:fm\s+\S+\s+to\s|\d{1,2}:\d{2}(?::\d{2})?\s|[A-Za-z0-9\-]{1,9}>[A-Za-z0-9\-]{1,9})',
                            re.I)
 _MONITOR_CTL = re.compile(rb'\sctl\s', re.I)
@@ -111,15 +110,6 @@ def command_target(line: bytes):
         if rest[0].lower() not in _SKIP_WORDS or not digis or not all(_is_destination(d) for d in digis):
             return None
     return target
-
-
-def is_leave_command(line: bytes) -> bool:
-    """ the whole line is a leave command of a node ('B', 'quit') """
-    try:
-        words = bytes(line).decode('ASCII').split()
-    except UnicodeDecodeError:
-        return False
-    return len(words) == 1 and words[0].lower() in LEAVE_WORDS
 
 
 def is_call(text: str) -> bool:
@@ -174,7 +164,6 @@ class FwdConnect:
         self.tx_tail = b''
         self.tx_broken = False      # the tail is cut (longer than _TX_TAIL_MAX): its line is no command
         self.expect = None          # dict(target, until, explicit)
-        self.expect_back = 0.0      # our leave command: a 'reconnected to' counts until then (0: none)
         self.hops = []              # [(call, alias, call_by_alias)], the start call at the bottom
         self.rx_buf = b''           # the line in work (no CR yet)
         self.rx_broken = False      # ... does not start at a line start (too long, data passed by: rx_gap)
@@ -197,8 +186,6 @@ class FwdConnect:
             target = command_target(line)
             if target:
                 self.expect_target(target, now)
-            elif is_leave_command(line):
-                self.expect_back = now + FWD_CONNECT_WINDOW_S
 
     def note_tx_gap(self):
         """ text of our CLI went out (from_cli): it may mirror the remote side ('ECHO C BOX'), so it sets nothing, and
@@ -218,11 +205,6 @@ class FwdConnect:
             old['until'] = now + FWD_CONNECT_WINDOW_S
             return
         self.expect = dict(target=target, until=now + FWD_CONNECT_WINDOW_S, explicit=bool(explicit))
-
-    def expecting_back(self, now: float) -> bool:
-        if self.expect_back and now > self.expect_back:
-            self.expect_back = 0.0
-        return bool(self.expect_back)
 
     def rx_lines(self, data: bytes) -> list:
         """ the complete lines this data ends, each only if it starts at a real line start and is no monitor
@@ -262,21 +244,23 @@ class FwdConnect:
         return self.expect
 
     def back_to(self, call: str, alias: str):
-        """ 'reconnected to': the hop directly below (call, alias, call_by_alias), taken off the stack, else None.
-            Security MUSS AX25-36: only that hop, its call SSID exact; an alias of the answer must be its alias too;
-            an answer with the alias only (no call) must name its alias. The caller takes the STORED hop. """
-        if not self.hops:
-            return None
-        h_call, h_alias = self.hops[-1][:2]
-        h_alias = (h_alias or '').upper()
+        """ 'reconnected to': the nearest hop below that matches (call, alias, call_by_alias); it and the hops above
+            it are taken off the stack, else None (PLAN-PROTOKOLL>AX25-50). Security MUSS AX25-36: its call SSID
+            exact; an alias of the answer must be its alias too; an answer with the alias only (no call) must name
+            its alias. The caller takes the STORED hop. """
         alias = (alias or '').upper()
-        if is_call(call):
-            ok = _norm(h_call) == _norm(call) and (not alias or not h_alias or alias == h_alias)
-        else:
-            ok = bool(h_alias) and (call or '').upper() == h_alias and not alias
-        if not ok:
-            return None
-        return self.hops.pop()
+        for i in range(len(self.hops) - 1, -1, -1):
+            h_call, h_alias = self.hops[i][:2]
+            h_alias = (h_alias or '').upper()
+            if is_call(call):
+                ok = _norm(h_call) == _norm(call) and (not alias or not h_alias or alias == h_alias)
+            else:
+                ok = bool(h_alias) and (call or '').upper() == h_alias and not alias
+            if ok:
+                hop = self.hops[i]
+                del self.hops[i:]
+                return hop
+        return None
 
 
 def fwd_state(conn) -> FwdConnect:
