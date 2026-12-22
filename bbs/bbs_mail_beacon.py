@@ -416,3 +416,6 @@ class BeaconWatch:
                 del self._listed[bbs]
         if len(self._noted) > self.MAX_BBS:
             self._noted = {k: t for k, t in self._noted.items() if now - t < self.NOTE_GAP_S}
+        if len(self._noted) > self.MAX_BBS:         # hard cap (SECURITY>BBS-27 NIT): drop the oldest notes
+            keep = sorted(self._noted.items(), key=lambda kv: kv[1])[-self.MAX_BBS:]
+            self._noted = dict(keep)

@@ -170,7 +170,8 @@ class TestSendTimerAndWatch(unittest.TestCase):
         self.assertEqual(len(w._listed), mb.BeaconWatch.MAX_BBS)
         self.assertIn('MD9B249', w._listed)                 # the newest stay
         self.assertNotIn('MD0B000', w._listed)
-        self.assertLessEqual(len(w._noted), mb.BeaconWatch.MAX_BBS + 50)
+        self.assertEqual(len(w._noted), mb.BeaconWatch.MAX_BBS)    # hard cap, also within the hour
+        self.assertIn(('MD9B249', 'MD3USR'), w._noted)
         w.on_beacon('MD1XXX', ['MD3USR'], own, 2000.0 + 10 * mb.BeaconWatch.NOTE_GAP_S)
         self.assertEqual(len(w._noted), 1)                  # old notes forgotten once there are many
 
