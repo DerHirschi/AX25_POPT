@@ -8,7 +8,7 @@ Rules:
 * read only: no function here changes the BBS, the queue or the DB (stage B actions come with their own module
   after DEV-Security, SECURITY>BBS-28);
 * allowlist: every answer is built field by field from fixed names (FIELDS); no password, S&F or FWDNEG secret,
-  no header or path of a PN, no PN text (reading a PN is a stage B action with audit);
+  no header or path of a PN, no PN text and no PN subject (None; reading a PN is a stage B action with audit);
 * fail closed: a section that fails gives None for that section only - never partial data, never an exception
   into the request; one throttled ERROR line per section and error class, without calls or text from the net;
 * texts from the network are made one display line (no control characters, length limited); addresses in
@@ -75,6 +75,12 @@ def _line(value, max_len: int = SUBJECT_MAX) -> str:
     text = display_text(value if value is not None else '')
     text = ''.join(ch if ch.isprintable() else '?' for ch in text)
     return text if len(text) <= max_len else text[:max_len - 1] + '…'
+
+
+def _subject(typ, value):
+    """ SECURITY (stage A, review b17756922): the subject of a private mail is private like its text - only a
+        bulletin shows it; a PN (and any other type, e.g. NTS 'T') gives None """
+    return _line(value) if display_addr(typ).upper() == TYP_BL else None
 
 
 def _call(value) -> str:
@@ -234,7 +240,8 @@ class BbsSysopRead:
                 continue
             item = dict(fwd_id=_line(fwd_id, 24), bid=_line(bid, 16), partner=_call(fwd_call),
                         typ=_line(typ, 2), from_call=_call(from_call), to_call=_call(to_call),
-                        to_bbs=_addr(to_bbs_call), subject=_line(subject), size=_num(size), flag=_line(flag, 3),
+                        to_bbs=_addr(to_bbs_call), subject=_subject(typ, subject), size=_num(size),
+                        flag=_line(flag, 3),
                         pending=flag in PENDING_FLAGS, tx_ts=_ts(tx_time))
             items.append(_with_fp(_pick('queue', item)))
         return {'items': items, 'total': total}
@@ -248,7 +255,8 @@ class BbsSysopRead:
         items = []
         for entry in hold.list(LIST_MAX):
             row = dict(bid=_line(entry.get('bid'), 16), typ=_line(entry.get('typ'), 2), frm=_addr(entry.get('frm')),
-                       to=_addr(entry.get('to')), subject=_line(entry.get('subject')), size=_num(entry.get('size')),
+                       to=_addr(entry.get('to')), subject=_subject(entry.get('typ'), entry.get('subject')),
+                       size=_num(entry.get('size')),
                        reason=_line(entry.get('reason'), 40), reason_arg=_line(entry.get('reason_arg'), 40),
                        rx_ts=_ts(entry.get('rx_ts')))
             items.append(_with_fp(_pick('hold', row)))
@@ -268,7 +276,8 @@ class BbsSysopRead:
     def _mail(self, typ, before, subject, to_call) -> dict:
         if typ not in (TYP_PN, TYP_BL):
             return {'items': [], 'next': None}
-        subject_like = str(subject or '').strip()[:SUBJECT_FILTER_MAX] or None
+        # no subject search in PNs: the hits would tell the private subject (SECURITY, review b17756922)
+        subject_like = None if typ == TYP_PN else (str(subject or '').strip()[:SUBJECT_FILTER_MAX] or None)
         to_call = display_addr(to_call or '').strip().upper()[:12] or None
         rows = self._db().bbs_web_in_page(typ, to_call=to_call, subject_like=subject_like,
                                           exclude_flags=MAIL_HIDDEN_FLAGS, before_id=_before(before),
@@ -281,7 +290,7 @@ class BbsSysopRead:
                 continue
             row = dict(mid=mid, bid=_line(src.get('bid'), 16), typ=typ, from_call=_call(src.get('from_call')),
                        from_bbs=_addr(src.get('from_bbs')), to_call=_call(src.get('to_call')),
-                       to_bbs=_addr(src.get('to_bbs')), subject=_line(src.get('subject')),
+                       to_bbs=_addr(src.get('to_bbs')), subject=_subject(typ, src.get('subject')),
                        size=_num(src.get('size')), rx_ts=_ts(src.get('rx_time')), new=bool(src.get('new')))
             items.append(_with_fp(_pick('mail', row)))
         nxt = items[-1]['mid'] if len(rows) >= PAGE_MAX and items else None

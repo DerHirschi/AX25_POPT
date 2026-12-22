@@ -126,6 +126,14 @@ class Queue(unittest.TestCase):
         self.assertEqual([i['pending'] for i in out['items']], [True, False])
         self.assertIsInstance(out['items'][1]['tx_ts'], int)
 
+    def test_pn_subject_hidden(self):
+        items = self.f.queue()['items']
+        self.assertIsNone(items[1]['subject'])                     # P2 is a PN
+        self.assertNotIn("'Test'", repr(items))
+        hold = self.f.hold()['items'][0]                           # a held PN
+        self.assertIsNone(hold['subject'])
+        self.assertNotIn('Spam', repr(hold))
+
     def test_subject_decoded_and_cleaned(self):
         subject = self.f.queue()['items'][0]['subject']
         self.assertTrue(subject.startswith('Grüße'), subject)     # CP437 from another box
@@ -137,12 +145,20 @@ class Mail(unittest.TestCase):
         self.db = FakeDB()
         self.f = facade(FakeBBS(self.db))
 
-    def test_pn_list_has_no_text(self):
+    def test_pn_list_has_no_text_no_subject(self):
         out = self.f.mail('P', subject='Pri', to_call='md4xyz')
         item = out['items'][0]
         self.assertNotIn('body', item)
+        self.assertIsNone(item['subject'])
         self.assertNotIn('secret pn text', repr(out))
-        self.assertEqual(self.db.calls[-1], ('page', 'P', 'MD4XYZ', 'Pri', ('DL',), None, ws.PAGE_MAX))
+        self.assertNotIn('Privat', repr(out))
+        # no subject search in PNs (the hits would tell the subject)
+        self.assertEqual(self.db.calls[-1], ('page', 'P', 'MD4XYZ', None, ('DL',), None, ws.PAGE_MAX))
+
+    def test_bulletin_list_keeps_subject_and_search(self):
+        item = self.f.mail('B', subject='Gr')['items'][0]
+        self.assertEqual(item['subject'], 'Grüße')
+        self.assertEqual(self.db.calls[-1][3], 'Gr')
 
     def test_bad_typ_and_before(self):
         self.assertEqual(self.f.mail('X'), {'items': [], 'next': None})
