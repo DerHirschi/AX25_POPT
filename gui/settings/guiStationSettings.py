@@ -24,6 +24,7 @@ from gui.guiMsgBoxes import AskMsg, call_vali_warning
 from gui.gui_classes import guiCL_text_menu as text_menu
 from gui.gui_classes.guiCL_row_menu import mouse_buttons
 from gui.gui_classes.guiCL_info import info_icon
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.guiStationTextTab import StationTextTab
 
@@ -522,15 +523,9 @@ class StatSetTab:
             menu.add_separator()
             menu.add_command(label=self._getTabStr('default_text'), command=self._set_default_c_text,
                              state='normal' if text_menu.editable(widget) else 'disabled')
-            menu.tk_popup(event.x_root, event.y_root)
+            popup_menu(menu, event.x_root, event.y_root)
         except tk.TclError:
             pass                        # window closed while opening the menu
-        finally:
-            if menu is not None:
-                try:
-                    menu.grab_release()
-                except tk.TclError:
-                    pass                # menu already gone
         return 'break'
 
     #=============================================

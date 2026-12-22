@@ -15,6 +15,7 @@ from tkinter import ttk
 from bbs import bbs_status as bs
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.routing.common import palette, STATE_SYMBOL
 
 # overview state -> (symbol key, colour tag) of gui/routing/common
@@ -161,10 +162,7 @@ class BBSStatusView(ttk.Frame):
         else:
             menu.add_command(label=self._tr('bbs_st_act_block'), command=lambda: self._on_action(ACT_BLOCK, call))
             menu.add_command(label=self._tr('bbs_st_act_unblock'), command=lambda: self._on_action(ACT_UNBLOCK, call))
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        popup_menu(menu, event.x_root, event.y_root)
 
     def destroy(self):
         if self._menu is not None:

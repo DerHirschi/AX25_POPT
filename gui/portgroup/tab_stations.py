@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from gui.gui_classes.guiCL_row_menu import RowMenu
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.portgroup import model as m
 from gui.routing.common import SortableTree
 
@@ -68,8 +69,5 @@ class StationsTab(ttk.Frame):
         if not iid:
             return 'break'
         menu = self.build(iid, self._base.column_at(event.x))
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        popup_menu(menu, event.x_root, event.y_root)
         return 'break'              # the Treeview class menu (base entries alone) must not open as well

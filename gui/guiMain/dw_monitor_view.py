@@ -19,6 +19,7 @@ from cfg.constant import FONT
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.guiMain import dw_monitor_model as dm
 from gui.guiMain.dw_monitor_model import DwMonitorModel, build_choices, default_choice
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.routing.common import Tooltip
 from gui.settings.port_settings.common import STATE_COLORS, STATE_SYMBOL, is_dark
 
@@ -318,10 +319,7 @@ class DwMonitorView(ttk.Frame):
         self.txt.tag_add(tk.SEL, '1.0', 'end-1c')
 
     def _context(self, event):
-        try:
-            self._ctx.tk_popup(event.x_root, event.y_root)
-        finally:
-            self._ctx.grab_release()
+        popup_menu(self._ctx, event.x_root, event.y_root)
 
     def jump_to_problem(self):
         line = self.model.problem_line()

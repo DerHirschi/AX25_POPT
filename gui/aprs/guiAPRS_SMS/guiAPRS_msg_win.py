@@ -29,6 +29,7 @@ from fnc.str_fnc import convert_umlaute_to_ascii, get_strTab, tk_filter_bad_char
 from gui.aprs.guiAPRS_SMS.guiAPRSnewMSG import NewMessageWindow
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema, to_map
 from gui.gui_classes.guiCL_info import info_icon
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import HeadingTip, Tooltip
 from gui.routing.common import theme_background, theme_foreground
 from gui.settings.port_settings.common import is_dark
@@ -203,10 +204,7 @@ class APRSMessageWindow(tk.Toplevel):
         menu.add_command(label=_tr('aprs_mw_copy'), command=lambda: self._copy_bubble(idx))
         menu.add_command(label=_tr('aprs_mw_info'), command=lambda: messagebox.showinfo(
             title=_tr('aprs_mw_info'), message=self.bubble_info(idx) or self._bubbles[idx]['text'], parent=self))
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        popup_menu(menu, event.x_root, event.y_root)
 
     def _copy_bubble(self, idx):
         self.clipboard_clear()

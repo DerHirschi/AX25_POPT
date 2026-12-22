@@ -262,6 +262,8 @@ Neu:
   (Gespräche, Bulletins, Ausgang) bietet „Auf der Karte zeigen“, „Nachricht an …“ und „In User-DB öffnen“.
   „Nachricht an …“ öffnet nur das Fenster für eine neue Nachricht mit dem Empfänger; gesendet wird erst mit
   dem Knopf. „Auf der Karte zeigen“ ist grau, solange die Position der Station unbekannt ist.
+- Behoben (Linux): Rechtsklick-Menüs schließen wieder, wenn man daneben klickt, ohne etwas zu wählen.
+  Vorher blieben sie offen, bis ein Eintrag gewählt war. Unter Windows und macOS ändert sich nichts.
 - Behoben (Linux/Xfce): Die ausgeblendete Menüleiste erschien nach dem Einschalten (Rechtsklick > Menüleiste oder
   Ctrl+Shift+M) erst wieder, wenn sich die Fenstergröße änderte. PoPT stößt das Neu-Zeichnen jetzt selbst an.
 - Behoben: Die Karte im APRS-Nachrichtenfenster startet ohne eigene APRS-Position beim eigenen Locator statt

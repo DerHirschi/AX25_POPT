@@ -1,4 +1,5 @@
 import tkinter as tk
+from gui.gui_classes.guiCL_popup import popup_menu
 from datetime import datetime
 from tkinter import ttk, TclError, messagebox
 
@@ -1137,10 +1138,7 @@ class SideTabbedFrame:
                                  command=lambda p=page, v=var: self.show_page(p, v.get()))
         self._add_bars_menu(menu)
         self._tab_menu_vars = menu          # keeps the BooleanVars alive while the menu is open
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        popup_menu(menu, event.x_root, event.y_root)
         return 'break'
 
     def _add_bars_menu(self, menu):

@@ -9,6 +9,7 @@ entries of their own use gui/gui_classes/guiCL_object_menu.ObjectMenu. Left: BBS
 settings (stage 2, their owners).
 """
 import tkinter as tk
+from gui.gui_classes.guiCL_popup import popup_menu
 
 
 class ContextMenu:
@@ -41,15 +42,8 @@ class ContextMenu:
     def _show(self, event):
         """Zeigt das Kontextmenü an der Mausposition"""
         self.is_menu_active = True
-        try:
-            self._menu.tk_popup(event.x_root, event.y_root)
-        except tk.TclError:
+        if not popup_menu(self._menu, event.x_root, event.y_root):
             self._cleanup()
-        finally:
-            try:
-                self._menu.grab_release()
-            except tk.TclError:
-                pass
         return 'break'
 
     def _cleanup(self):
