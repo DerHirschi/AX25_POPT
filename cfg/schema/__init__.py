@@ -47,7 +47,9 @@ LOCAL_FIELDS = {
                                'pipe_be_send_at_init', 'pipe_parm_Proto', 'pipe_parm_permanent')),
     # program, its config file and arguments, the generated config (devices, PTT) and whether PoPT writes
     # it, start on launch, local KISS port (DEV-Security, SECURITY>CONFIG-2)
-    'ext_process':  frozenset(('exe', 'conf', 'extra_args', 'gen', 'conf_mode', 'autostart', 'kiss_port')),
+    # tx_confirm ('-d o', R42) and restart: switched on only locally (SECURITY>CONFIG-15)
+    'ext_process':  frozenset(('exe', 'conf', 'extra_args', 'gen', 'conf_mode', 'autostart', 'kiss_port',
+                               'tx_confirm', 'restart')),
     'beacon_tasks': frozenset(('text_filename',)),                # a 'File' beacon sends the file on air
     'aprs_ais':     frozenset(('ais_host',)),
     # built-in APRS server: an import never switches it on or opens it to other addresses (PRIO 74)
