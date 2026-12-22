@@ -791,11 +791,9 @@ class PoPTCore(object):
         if not self._thread_manager.add_thread(th):
             logger.error("PH: APRS-AIS Init Error! Can't start AIS Thread")
             return False
-        gui = self.get_gui()
-        if hasattr(gui, 'get_ais_mon_gui'):
-            ais_mon_gui = gui.get_ais_mon_gui()
-            if hasattr(ais_mon_gui, 'set_ais_obj'):
-                ais_mon_gui.set_ais_obj()
+        # S1 U7: the APRS monitor window takes the new object in the Tk thread (Tk adapter: set_ais_obj)
+        if self.ui_events is not None:
+            self.ui_events.publish('aprs_ais_changed')
         logger.info("PH: APRS-AIS Init complete.")
         return True
 

@@ -151,6 +151,17 @@ class TestOrderAndCleanup(unittest.TestCase):
         self.assertLess(src.index('self.ui_jobs.stop('), src.index('self._unsubscribe_tk()'))
 
 
+class TestAisChanged(unittest.TestCase):
+    """ S1 U7, popt_core part: after a new APRS-IS object the monitor window hears 'aprs_ais_changed' """
+
+    def test_popt_core_publishes_instead_of_calling(self):
+        import inspect
+        from core.popt_core import PoPTCore
+        src = inspect.getsource(PoPTCore)
+        self.assertIn("self.ui_events.publish('aprs_ais_changed')", src)
+        self.assertNotIn('set_ais_obj()', src)
+
+
 class TestJobIds(unittest.TestCase):
 
     def test_id_and_tag_in_job_done(self):

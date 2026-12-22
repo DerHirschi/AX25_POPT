@@ -34,8 +34,8 @@ KNOWN = {   # U<n>: the S1 job that removes the entry
     'core/connection_manager.py': {                                                     # U2
         'conn_btn_update': 4, 'add_LivePath_plot': 1, 'ch_status_update': 3, 'sysMsg_to_qso': 2,
         'resetHome_LivePath_plot': 1},
-    'core/popt_core.py': {                                                              # U3, U7
-        'add_save_all_data_task': 1, 'get_ais_mon_gui': 1, 'set_ais_obj': 1, 'remote_monitor_update_gui': 1,
+    'core/popt_core.py': {                                                              # U3
+        'add_save_all_data_task': 1, 'remote_monitor_update_gui': 1,
         'prp_response_update': 1},
     'ax25/ax25_ports/ax25Port.py': {'set_port_block_warning': 10},                      # U4
     'ax25/ax25_l3/ax25Connection.py': {'add_LivePath_plot': 1, 'on_channel_status_change': 1},     # U4
