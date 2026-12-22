@@ -182,5 +182,20 @@ class TestShortMH(_Case):
         self.assertNotIn('MD2X00', out)
 
 
+class TestTimedeltaFuture(unittest.TestCase):
+    """ get_timedelta_CLIstr (MH/CLI 'heard ... ago'): a time in the future (DST end, clock set back) """
+
+    def test_future_is_zero_not_minus_one_day(self):
+        from fnc.str_fnc import get_timedelta_CLIstr
+        future = datetime.now() + timedelta(minutes=59)
+        self.assertEqual('0s', get_timedelta_CLIstr(future, r_just=False))
+        self.assertEqual('      0s', get_timedelta_CLIstr(future))
+
+    def test_past_unchanged(self):
+        from fnc.str_fnc import get_timedelta_CLIstr
+        self.assertEqual('2d,3h', get_timedelta_CLIstr(datetime.now() - timedelta(days=2, hours=3, minutes=1),
+                                                       r_just=False))
+
+
 if __name__ == '__main__':
     unittest.main()

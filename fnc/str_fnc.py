@@ -84,6 +84,9 @@ def str_to_datetime(date_str=None):
 
 def get_timedelta_CLIstr(dateti: datetime.now(), r_just=True):
     time_delta = datetime.now() - dateti
+    if time_delta.days < 0:
+        # a time in the future (local time set back: DST end, clock corrected): '0s', not '-1d,23h'
+        time_delta = timedelta(0)
     td_days = time_delta.days
     td_hours = int(time_delta.seconds / 3600)
     td_min = int(time_delta.seconds / 60)
