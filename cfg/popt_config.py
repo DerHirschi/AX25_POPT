@@ -22,6 +22,7 @@ from cfg.guestbook_cfg import getNew_guestbook_cfg, normalize_guestbook_cfg
 from cfg.printer_cfg import getNew_printer_cfg, normalize_printer_cfg
 from cfg.net_inventory_cfg import getNew_net_inventory_cfg, normalize_net_inventory_cfg
 from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
+from automation.rules_store import getNew_automation_rules_cfg, normalize_automation_rules_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
 from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
@@ -120,6 +121,7 @@ class Main_CFG:
             'guestbook': getNew_guestbook_cfg,     # node CLI guestbook, default off (cfg/guestbook_cfg.py, DEV-CLI)
             'net_inventory': getNew_net_inventory_cfg,   # network inventory, default off (cfg/net_inventory_cfg.py, DEV-UserDB)
             'dx_mode_cfg': getNew_dx_mode_cfg,   # DX mode, by hand only (cfg/dx_mode_cfg.py, DEV-Core PRIO 53)
+            'automation_rules_cfg': getNew_automation_rules_cfg,  # own rules (automation/rules_store.py)
             'planner_cfg': getNew_planner_cfg,   # planner settings (cfg/planner_cfg.py, DEV-Scheduler PRIO 69)
             'printer_cfg': getNew_printer_cfg,  # dot matrix/line printer, default off (cfg/printer_cfg.py, DEV-TNC)
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
@@ -364,6 +366,16 @@ class Main_CFG:
     @_locked
     def set_dx_mode_cfg(self, dx_cfg: dict):
         self._config['dx_mode_cfg'] = normalize_dx_mode_cfg(dx_cfg)
+
+    # Own automation rules (DEV-Plan-Automation, automation/rules_store.py). Local only.
+    def get_automation_rules_cfg(self) -> dict:
+        """ Copy with the loadable rules only (version and schema checked) """
+        return normalize_automation_rules_cfg(self._config.get('automation_rules_cfg', {}))
+
+    @_locked
+    def set_automation_rules_cfg(self, rules_cfg: dict):
+        """ Rules that do not pass the checks are not stored; then AutomationManager.reload_rules() """
+        self._config['automation_rules_cfg'] = normalize_automation_rules_cfg(rules_cfg)
 
     # Planner settings (PRIO 69, DEV-Scheduler schedule/planner.py; cfg/planner_cfg.py)
     def get_planner_cfg(self) -> dict:

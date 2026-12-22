@@ -1135,3 +1135,60 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AutomationRulesImportTest(TmpDataDirMixin, unittest.TestCase):
+    """ Own automation rules (automation/rules_store.py): own section, checked import (SECURITY>PLAN-AUTOMATION-1) """
+
+    @staticmethod
+    def rule(rid, **kw):
+        rule = {'id': rid, 'name': 'Regel', 'enabled': True,
+                'trigger': {'type': 'time', 'at': '22:00'}, 'actions': [{'type': 'var', 'name': 'v'}]}
+        rule.update(kw)
+        return rule
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = Main_CFG()
+        self.cfg.set_port_CFG_fm_id(0, port(0))
+        self.cfg.set_automation_rules_cfg({'version': 1, 'rules': [self.rule('lokal')]})
+
+    def doc(self, *rules):
+        doc = T.build_export(self.cfg, sections=['automation'])
+        doc['sections']['automation']['automation_rules_cfg'] = {'version': 1, 'rules': list(rules)}
+        return T.loads_export(T.dumps_export(doc))
+
+    def test_export_has_section(self):
+        doc = T.build_export(self.cfg)
+        self.assertIn('automation', doc['sections'])
+        self.assertEqual(doc['sections']['automation']['automation_rules_cfg']['rules'][0]['id'], 'lokal')
+        self.assertNotIn('automation', T.RESTART_SECTIONS)
+
+    def test_import_checks_rules(self):
+        gpio = self.rule('pin', actions=[{'type': 'gpio_pulse', 'pin': 24}])
+        far = self.rule('fern', actions=[{'type': 'beacon', 'beacon_id': '7:MD1ABC>ID'}])
+        here = self.rule('bake', actions=[{'type': 'beacon', 'beacon_id': '0:MD1ABC>ID'}])
+        with self.assertLogs(level='WARNING'):
+            result = T.apply_import(self.cfg, self.doc(gpio, far, here), backup=False)
+        self.assertEqual(sorted(r.split(':')[0] for r in result['refused']),
+                         ['automation_rules_cfg.rules.fern', 'automation_rules_cfg.rules.pin'])
+        rules = {r['id']: r for r in self.cfg.get_automation_rules_cfg()['rules']}
+        self.assertEqual(sorted(rules), ['bake', 'lokal'])              # merge keeps the local rule
+        self.assertEqual((rules['bake']['enabled'], rules['bake']['imported']), (False, True))
+        self.assertTrue(rules['lokal']['enabled'])
+        self.assertEqual([r['id'] for r in result['automation_taken']], ['bake'])
+        self.assertEqual(result['kept_local'], [])
+
+    def test_replace_only_file(self):
+        T.apply_import(self.cfg, self.doc(self.rule('neu')), modes={'automation': T.MODE_REPLACE}, backup=False)
+        self.assertEqual([r['id'] for r in self.cfg.get_automation_rules_cfg()['rules']], ['neu'])
+
+    def test_preview_reports_refused(self):
+        gpio = self.rule('pin_vorschau', actions=[{'type': 'gpio_set', 'pin': 5}])     # own id: log is throttled
+        with self.assertLogs(level='WARNING'):
+            preview = T.preview_import(self.cfg, self.doc(gpio))
+        self.assertEqual(len(preview['automation']['refused']), 1)
+
+    def test_local_only(self):
+        from cfg.schema import remote_write_refused
+        self.assertTrue(remote_write_refused('automation_rules_cfg.rules'))

@@ -26,6 +26,7 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'aprs_srv',         # built-in APRS server: listener, bind, allowed networks, password hash (PRIO 74)
     'dx_mode_cfg',      # DX mode: stops beacons, forward and transfers on radio ports (PRIO 53, B-0403)
     'printer_cfg',      # devices, files and lpr: no remote redirect of printed QSOs (CONFIG>TNC-5)
+    'automation_rules_cfg',     # own rules: radio and GPIO actions, PRP/web never write them (R40)
 ))
 
 
