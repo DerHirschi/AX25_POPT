@@ -22,6 +22,8 @@ TICK_MAX_AGE = 2.0      # s: is_ticking() - GUI loop 0.1 s, own thread 0.25 s, p
 class PoPTCoreTasker:
     _dup_round = None       # see __init__ (class defaults: tests build the tasker with __new__)
     _overloaded = False
+    _rounds = 0             # rounds run since the start (the first one does the first-time init of its tasks)
+    _slowest = (0.0, '')    # (seconds, name) of the slowest task of the current round
 
     def __init__(self, popt_handler, gui_app=True):
         logger.info("Core-Tasker: Init")
@@ -56,6 +58,8 @@ class PoPTCoreTasker:
         self._station_dump  = None        # PRIO 65 D2c: core/diag/station_dump.PeriodicDump, made on first use
         self._dup_round     = None        # names of tasks found still queued while a round adds its tasks (L2)
         self._overloaded    = False       # the last round hit GUI_TASKER_TIME_D_UNTIL_BURN
+        self._rounds        = 0
+        self._slowest       = (0.0, '')
         """"""
         if not gui_app:
             self._init_PH_tasker()
@@ -117,12 +121,14 @@ class PoPTCoreTasker:
         start_timer = time.monotonic()
         # every step on its own: one failing step must not cost the others their round (CLEANUP>CORE-7 M1)
         self._dup_round = []
+        self._rounds += 1
+        self._slowest = (0.0, '')
         try:
-            self._run_task(self._prio_task)
-            self._run_task(self._05sec_task)
-            self._run_task(self._1sec_task)
-            self._run_task(self._2sec_task)
-            self._run_task(self._30sec_task)
+            self._run_timed(self._prio_task)
+            self._run_timed(self._05sec_task)
+            self._run_timed(self._1sec_task)
+            self._run_timed(self._2sec_task)
+            self._run_timed(self._30sec_task)
             if self._routing_wake:
                 # after the timed tasks: the 0.5 s tick may have queued the routing task in this round
                 # already - then nothing to add and no "still queued" warning (R32, DEV-NetRom). A task
@@ -140,15 +146,30 @@ class PoPTCoreTasker:
         while not self._tasker_q.is_empty and t_delta < GUI_TASKER_TIME_D_UNTIL_BURN:
             fnc = self._tasker_q.buffer_read
             if callable(fnc):
-                self._run_task(fnc)
+                self._run_timed(fnc)
             n += 1
             t_delta = time.monotonic() - start_timer
 
         self._overloaded = t_delta >= GUI_TASKER_TIME_D_UNTIL_BURN
         if self._overloaded:
-            log_throttled(logger, logging.WARNING, 'core_tasker_overload',
+            # LOGS>CORE-9: name the slowest task of the round, not the one that happened to run last. The first
+            # round after the start does the first-time init of many tasks: INFO there (own throttle key, so it
+            # does not hide a real overload right after it)
+            first = self._rounds == 1
+            slow_s, slow_name = self._slowest
+            log_throttled(logger, logging.INFO if first else logging.WARNING,
+                          'core_tasker_overload_first' if first else 'core_tasker_overload',
                           f"Core-Tasker: overload, loop took {round(t_delta, 2)} s, "
-                          f"last task={getattr(fnc, '__name__', fnc)}, done={n}, still queued={self._tasker_q.length}")
+                          f"slowest={slow_name or '-'} {round(slow_s, 2)} s, done={n}, "
+                          f"still queued={self._tasker_q.length}" + (" (first round after start)" if first else ''))
+
+    def _run_timed(self, fnc):
+        """ _run_task, and the slowest task of the round is kept for the overload line """
+        t0 = time.monotonic()
+        self._run_task(fnc)
+        dt = time.monotonic() - t0
+        if dt > self._slowest[0]:
+            self._slowest = (dt, task_name(fnc))
 
     @staticmethod
     def _run_task(fnc):
