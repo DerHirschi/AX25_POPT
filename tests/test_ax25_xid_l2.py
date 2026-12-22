@@ -3,17 +3,19 @@ PLAN_PROTOKOLL P4a: XID on an established link (AX.25 2.2 4.3.3.7). The decoder 
 (before: dropped, payload empty), XIDcByte() encodes the frame, a command is always answered with a response
 carrying our values (P-5), and the peer's values are taken: our TX window <= its RX window, our I field <= its
 N1, N2 the greater. Before the link is up an XID is ignored.
-P4b: own XID command after UA on links we set up with SABME (TM201 = T1, NM201 3); off by default since the live
-report of 21.12. (TNN answers XID with FRMR). DM to it: the link stays; FRMR: link reset (tests/
-test_ax25_frmr_link_reset.py), the data goes on; no XID to that station again.
+P4b: own XID command BEFORE the SABME on links we set up with SABME (AX.25 2.2 order, KOORDINATION>AX25-50; before:
+after the UA, TNN 1.79 went into its frame reject state, the user's first input was lost). TM201 = T1, NM201 3 (at
+most N2); off by default. DM, FRMR or no answer (TNN 1.79): connect without, no XID to that station again.
 P4c: a received SREJ repeats only the frame asked for.
 """
 import unittest
+from unittest import mock
 
 import cli  # noqa: F401  (import order: circular imports in PoPT)
 from ax25.ax25_l2.ax25_xid import decode_xid_info, describe_xid, encode_xid_info
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3.eax_config import eax_peers_clear, xid_refused, xid_refused_set
+from ax25.ax25_l3.ax25_L3_StateTab import S1Frei
 from tests.test_ax25_l2_two_station_sim import Sim, SimConn, _data
 
 
@@ -171,14 +173,15 @@ class TestXidOnLink(unittest.TestCase):
 
 
 class TestOwnXid(unittest.TestCase):
-    """ P4b: own XID command after UA on links we set up with SABME; TM201/NM201; FRMR/DM -> link stays """
+    """ P4b, KOORDINATION>AX25-50: own XID command BEFORE the SABME (AX.25 2.2 order), never after the UA; TM201 = T1,
+    NM201 (at most N2); FRMR, DM or silence -> connect without, no XID to that station again """
 
     def setUp(self):
         eax_peers_clear()
         self.addCleanup(eax_peers_clear)
 
     def _sim(self, mode='try', drop=None, **cfg):
-        sim = Sim(maxframe=7, baud=9600, drop=drop)
+        sim = Sim(maxframe=7, baud=9600, drop=drop, renew_b=True)     # B's S1 object ends after its XID answer
         sim.a._port_cfg['parm_eax_mode'] = mode
         sim.a._port_cfg['parm_eax_xid'] = True          # off by default (21.12.), switched on here
         sim.a._port_cfg.update(cfg)
@@ -188,16 +191,29 @@ class TestOwnXid(unittest.TestCase):
         self.assertTrue(sim.run_until(lambda: sim.b is not None and sim.a.l3_state_id == 5
                                       and sim.b.l3_state_id == 5))
 
-    def test_xid_after_sabme(self):
-        data = _data(2000, 4)
+    def _data_goes(self, sim, n=2000):
+        data = _data(n, 4)
+        sim.a.tx_raw += data
+        self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(data) and not sim.a.tx_buf_unACK,
+                                      max_ticks=sim.tick + 20000))
+        self.assertEqual(bytes(sim.b.rx_data), data)
+
+    def test_xid_before_sabme(self):
         with self._sim() as sim:
             self._up(sim)
-            self.assertTrue(sim.run_until(lambda: getattr(sim.a, 'xid_peer', None) is not None))
-            self.assertEqual(sim.chan.mon()[:4], ['SABME+', 'UA+', 'XID+', 'XID+'])
-            self.assertFalse(sim.a._xid_pending)
-            self.assertEqual(sim.b.xid_peer['modulo'], 128)
-            sim.a.tx_raw += data
-            self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(data) and not sim.a.tx_buf_unACK))
+            self.assertEqual(sim.chan.mon()[:4], ['XID+', 'XID+', 'SABME+', 'UA+'])
+            self.assertEqual(sim.a.modulo, 128)
+            self.assertEqual(sim.a.xid_peer['modulo'], 128)     # B's values, taken after the UA
+            self._data_goes(sim)
+            self.assertEqual(sim.chan.mon('A').count('XID+'), 1)
+
+    def test_never_after_the_ua(self):
+        """ the user report (TNN 1.79mh03): SABME+, UA+, then XID+ on the link put TNN into its frame reject state """
+        with self._sim() as sim:
+            self._up(sim)
+            self._data_goes(sim)
+            mon = sim.chan.mon('A')
+            self.assertNotIn('XID+', mon[mon.index('SABME+'):])
 
     def test_no_xid_with_sabm_or_switched_off(self):
         for mode, cfg in (('accept', {}), ('try', dict(parm_eax_xid=False))):
@@ -207,39 +223,50 @@ class TestOwnXid(unittest.TestCase):
                 self.assertNotIn('XID+', sim.chan.mon())
 
     def test_no_answer_nm201(self):
+        """ TNN 1.79 (live TEST03 22.12.): no answer to an XID before the link - 3 tries, then SABME; that station
+            gets no XID again """
         def drop(src, conf, n):
             return conf['ctl_flag'] == 'XID'
         with self._sim(drop=drop) as sim:
             self._up(sim)
-            self.assertTrue(sim.run_until(lambda: sim.a.__dict__.get('_xid_tries') == 3
-                                          and not sim.a._xid_pending, max_ticks=20000))
-            self.assertEqual(sim.chan.mon('A').count('XID+'), 3)
-            self.assertEqual(sim.a.l3_state_id, 5)
+            mon = sim.chan.mon('A')
+            self.assertEqual(mon[:4], ['XID+', 'XID+', 'XID+', 'SABME+'])
+            self.assertEqual(sim.a.modulo, 128)
+            self.assertTrue(xid_refused('MD2BBB', sim.clock.time()))
+            self._data_goes(sim)
+
+    def test_tries_at_most_n2(self):
+        def drop(src, conf, n):
+            return conf['ctl_flag'] == 'XID'
+        with self._sim(drop=drop) as sim:
+            sim.a.parm_N2 = 2
+            self._up(sim)
+            self.assertEqual(sim.chan.mon('A')[:3], ['XID+', 'XID+', 'SABME+'])
+
+    def test_silence_and_no_station_not_remembered(self):
+        """ nobody answers at all: the XID silence says nothing about XID, nothing is remembered """
+        with self._sim(drop=lambda src, conf, n: True) as sim:
+            sim.a.parm_N2 = 3
+            self.assertTrue(sim.run_until(lambda: sim.a.closed or sim.a.l3_state_id == 0, max_ticks=40000))
+            self.assertFalse(xid_refused('MD2BBB', sim.clock.time()))
 
     def _refused(self, flag):
-        with self._sim() as sim:
-            sim_b_xid = []
-
-            def refuse(cmd, pf):
-                sim_b_xid.append(cmd)
-                frame = sim.b._get_new_ax25frame()
-                frame.ctl_byte.cmd, frame.ctl_byte.pf = False, True
-                (frame.ctl_byte.DMcByte if flag == 'DM' else frame.ctl_byte.FRMRcByte)()
-                if flag == 'FRMR':
-                    frame.payload = b'\x00\xbf\x00\x00\x01'
-                sim.b.tx_buf_ctl.append(frame)
-            self._up(sim)
-            sim.b.handle_XID = refuse
-            self.assertTrue(sim.run_until(lambda: sim_b_xid and not sim.a._xid_pending))
-            sim.run_until(lambda: False, max_ticks=sim.tick + 300)
-            self.assertEqual(sim.a.l3_state_id, 5)                  # the link stays (FRMR: after its reset)
-            self.assertTrue(xid_refused('MD2BBB', sim.clock.time()))
-            self.assertNotIn('DISC+', sim.chan.mon('A'))
+        def refuse(state):
+            frame = state._ax25conn._get_new_ax25frame()
+            frame.ctl_byte.cmd, frame.ctl_byte.pf = False, True
+            (frame.ctl_byte.DMcByte if flag == 'DM' else frame.ctl_byte.FRMRcByte)()
             if flag == 'FRMR':
-                self.assertIn('SABME+', sim.chan.mon('A')[2:])     # link reset after the FRMR
-            data = _data(500, 1)
-            sim.a.tx_raw += data
-            self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(data)))
+                frame.payload = b'\xbf\x00\x00'
+            state._ax25conn.tx_buf_ctl.append(frame)
+        with self._sim() as sim, mock.patch.object(S1Frei, '_rx_XID', refuse):
+            self._up(sim)
+            mon = sim.chan.mon('A')
+            self.assertEqual(mon[:2], ['XID+', 'SABME+'])        # at once, not after T1
+            self.assertEqual(sim.a.modulo, 128)
+            self.assertTrue(xid_refused('MD2BBB', sim.clock.time()))
+            self.assertNotIn('DISC+', mon)
+            self.assertNotEqual(sim.a.l2_end_reason, 'busy')     # a DM to the XID is no 'busy'
+            self._data_goes(sim, 500)
 
     def test_dm_refusal(self):
         self._refused('DM')
@@ -253,6 +280,28 @@ class TestOwnXid(unittest.TestCase):
             self._up(sim)
             sim.run_until(lambda: False, max_ticks=sim.tick + 500)
             self.assertNotIn('XID+', sim.chan.mon())
+            self.assertEqual(sim.chan.mon('A')[0], 'SABME+')
+
+    def test_modulo_8_offered(self):
+        """ the answer offers modulo 8 only ('try'): SABM, the link keeps its 2.0 values """
+        real = SimConn.handle_XID_setup
+
+        def setup_mod8(conn, pf):
+            conn._frame_payload = encode_xid_info(modulo=8)
+            return real(conn, pf)
+        with self._sim() as sim, mock.patch.object(SimConn, 'handle_XID_setup', setup_mod8):
+            self._up(sim)
+            self.assertEqual(sim.chan.mon('A')[:2], ['XID+', 'SABM+'])
+            self.assertEqual(sim.a.modulo, 8)
+
+    def test_no_xid_on_a_link_reset(self):
+        with self._sim() as sim:
+            self._up(sim)
+            n = len(sim.chan.mon('A'))
+            sim.a.link_reset_own(why='test')
+            sim.a.change_l3_state(2)                            # as DefaultStat._rx_FRMR does
+            self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5 and not sim.a._own_link_reset))
+            self.assertNotIn('XID+', sim.chan.mon('A')[n:])
 
 
 class TestXidDefault(unittest.TestCase):

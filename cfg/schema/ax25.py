@@ -358,12 +358,13 @@ ENTRIES = [
                'time. Further XID stay unanswered until then and the station calls with SABM. 0 = answer every '
                'XID. Default 60 s.'), 's', _eax_limits('parm_eax_xid_answer_s')),
     _port_bool('parm_eax_xid', 'ax25.eax', ('XID senden', 'Send XID'),
-               ('Nach UA auf eigenes SABME die eigenen Werte per XID melden. Ab Werk aus: TNN und andere '
-                'AX.25-2.0-Knoten lehnen XID mit FRMR ab. PoPT setzt den Link dann zurück und schickt dieser Station '
-                'kein XID mehr, es kostet aber einen Link-Reset.',
-                'After UA to our SABME, report our values with XID. Off by default: TNN and other AX.25 2.0 nodes '
-                'refuse XID with FRMR. PoPT then resets the link and sends that station no XID again, but it costs '
-                'a link reset.')),
+               ('Vor dem eigenen SABME die eigenen Werte per XID melden (Reihenfolge nach AX.25 2.2), nie auf einem '
+                'bestehenden Link. Ab Werk aus: TNN und andere AX.25-2.0-Knoten antworten nicht (dann bis zu drei '
+                'Versuche, so lange wartet der Verbindungsaufbau) oder lehnen mit DM/FRMR ab. PoPT ruft dann ohne XID '
+                'und schickt dieser Station kein XID mehr.',
+                'Report our values with XID before our SABME (AX.25 2.2 order), never on an established link. Off by '
+                'default: TNN and other AX.25 2.0 nodes do not answer (then up to three tries, the connect waits that '
+                'long) or refuse with DM/FRMR. PoPT then calls without XID and sends that station no XID again.')),
     # == DAMA slave (ax25/ax25_ports/dama_slave.py, PLAN_PROTOKOLL P7)
     P(_PORT + 'parm_dama_slave_mode', 'ax25.dama_slave', ('DAMA-Slave', 'DAMA slave'),
       ('aus (ab Werk): normales CSMA. feste Master: nur die eingetragenen Master gelten. automatisch: ein Master '

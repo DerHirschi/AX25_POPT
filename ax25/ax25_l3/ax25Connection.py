@@ -735,10 +735,12 @@ class AX25Conn:
         """ S2: the UA answers what we sent last, SABME (modulo 128) or SABM (8) """
         if self._eax_sent:
             eax_peer_set(self.to_call_str, True, time.time())
-            # P4b (P-5): own XID only on links we set up with SABME; sent from the cron once the link is up
-            self._xid_due = bool(self.eax_cfg()['parm_eax_xid']) and not xid_refused(self.to_call_str, time.time())
         elif self._eax_fallen:
             eax_peer_set(self.to_call_str, False, time.time())     # SABME unanswered, SABM taken: 2.0
+        if self.__dict__.pop('_xid_first_silent', False):
+            # our XID before the connect went unanswered, the connect did not: the station is there and takes no
+            # XID (TNN 1.79) - none to it again
+            xid_refused_set(self.to_call_str, time.time())
         self.set_modulo(128 if self._eax_sent else 8)
 
     def _eax_call_mode(self, cfg: dict) -> str:
@@ -820,8 +822,6 @@ class AX25Conn:
         self._xid_apply(peer)
         if cmd:
             self.send_XID(cmd=False, pf=pf)
-        else:
-            self._xid_pending = False           # answer to our XID (P4b)
 
     def handle_XID_setup(self, pf: bool) -> bool:
         """ XID command before the link (S1, KOORDINATION B5): answer with our values and keep the peer's for the
@@ -873,39 +873,84 @@ class AX25Conn:
         logger.info(f"Conn {self.uid}: XID from {self.to_call_str}: k {self.k_max()}, "
                     f"N1 {self.parm_PacLen}, N2 {self.parm_N2}")
 
-    # P4b: own XID command, TM201 = T1 of the link, NM201 tries
+    # P4b, KOORDINATION>AX25-50: own XID command BEFORE the first SABME (AX.25 2.2 order), never on an
+    # established link. Before (r41): XID after the UA - TNN 1.79 took it as a U frame with an I field, went into its
+    # frame reject state, the user's first input was lost and the link was reset (user report 22.12.).
+    # TM201 = T1 of the connect, NM201 tries (at most N2); FRMR, DM or no answer: connect without, and that
+    # station gets no XID again (eax_config.xid_refused, EAX_PEER_TTL_S)
     XID_NM201 = 3
 
-    def _xid_cron(self):
-        if self.__dict__.get('_xid_due') and self.l3_state_id == 5:
-            self._xid_due = False
-            self._xid_tries = 0
-            self._xid_pending = True
-            self._xid_t = 0.0
-        if not self.__dict__.get('_xid_pending') or time.time() < self._xid_t:
-            return
-        if self._xid_tries >= self.XID_NM201:
-            self._xid_pending = False           # no answer: 2.0 values, the link stays
-            logger.info(f"Conn {self.uid}: no XID answer from {self.to_call_str}, values unchanged")
-            return
-        self._xid_tries += 1
-        self.send_XID(cmd=True, pf=True)
-        self._xid_t = time.time() + max(float(self._get_rtt()) * 3 / 1000, 1.0)
-
-    def _xid_refused_by(self, flag: str) -> bool:
-        """ FRMR or DM while our XID is open: the peer does not take XID (TNN-EAX: FRMR). 2.0 values, no XID
-            to this station again. DM: the link stays as before. FRMR: the peer is in its frame reject state now
-            and answers every frame with FRMR until the link is reset (AX.25 2.0; TNN l2rx.c sdfrmr(0x03) 'U frame
-            with I field', state L2SFRREJ): the state table resets the link (DefaultStat._rx_FRMR). Before (live
-            report 21.12.): 'values unchanged', the link went on, TNN took no I frame, PoPT sent DISC. """
-        if not self.__dict__.get('_xid_pending'):
+    def _xid_first_wanted(self) -> bool:
+        """ an XID before this connect: parm_eax_xid on, the connect goes with SABME (eax_mode 'try'/'only' or a
+            request), not a link reset, the station did not refuse XID """
+        if getattr(self, '_own_link_reset', False) is True or self.modulo == 128:
             return False
-        self._xid_pending = False
+        if not self.eax_cfg()['parm_eax_xid'] or xid_refused(self.to_call_str, time.time()):
+            return False
+        return self._eax_wanted()
+
+    def xid_first_t1(self) -> bool:
+        """ S2, T1 (also the first one that starts the connect): True - our XID went (again), T1 runs;
+            False - no XID (any more), the state table sends SABME/SABM """
+        state = self.__dict__.get('_xid_first')
+        if state is None:
+            state = self._xid_first = 'open' if self._xid_first_wanted() else 'done'
+            self._xid_first_tries = 0
+        if state != 'open':
+            return False
+        if self._xid_first_tries >= max(1, min(self.XID_NM201, int(self.parm_N2))):
+            self._xid_first = 'done'
+            self._xid_first_silent = True       # remembered when the connect is answered (set_modulo_from_ua)
+            logger.info(f"Conn {self.uid}: no XID answer from {self.to_call_str}, connecting without")
+            return False
+        self._xid_first_tries += 1
+        self.send_XID(cmd=True, pf=True, modulo=128)
+        return True
+
+    def xid_first_answer(self) -> bool:
+        """ S2: XID response to our XID before the connect. Its values count for the link (xid_setup_apply after
+            the UA, modulo 128 only); a peer that offers modulo 8 gets SABM ('try'). False: no XID of ours open """
+        if self.__dict__.get('_xid_first') != 'open':
+            return False
+        self._xid_first = 'done'
+        peer = decode_xid_info(bytes(self._frame_payload))
+        if peer is None:
+            logger.info(f"Conn {self.uid}: XID answer from {self.to_call_str} does not parse, connecting without")
+            return True
+        if peer.get('modulo') == 8 and self._eax_call_mode(self.eax_cfg()) == 'try':
+            self._eax_fallen = True
+            eax_peer_set(self.to_call_str, False, time.time())
+        self._xid_setup = (8 if peer.get('modulo') == 8 else 128, dict(peer))
+        logger.info(f"Conn {self.uid}: XID answer from {self.to_call_str} before the link (modulo "
+                    f"{self._xid_setup[0]})")
+        return True
+
+    def xid_first_refused(self, flag: str) -> bool:
+        """ S2: DM or FRMR while our XID before the connect is open - the station takes no XID ('XID not
+            supported', no error, AX.25 2.2): connect without, no XID to it again. False: no XID of ours open """
+        if self.__dict__.get('_xid_first') != 'open':
+            return False
+        self._xid_first = 'done'
         xid_refused_set(self.to_call_str, time.time())
-        if flag == 'FRMR':
-            logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} (FRMR), no XID to it again")
-        else:
-            logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}), values unchanged")
+        logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}) before the link, connecting "
+                    f"without, no XID to it again")
+        return True
+
+    # FRMR again and again after our link resets (live TEST03 22.12.: ~1 reset per second until the path was cut):
+    # the 4th FRMR within FRMR_RESETS_S ends the link (DISC) instead of a 4th reset
+    FRMR_RESETS_MAX = 3
+    FRMR_RESETS_S = 60.0
+
+    def frmr_reset_loop(self) -> bool:
+        """ FRMR on an established link: True - too many link resets after FRMR lately, give the link up """
+        now = time.time()
+        times = [t for t in self.__dict__.get('_frmr_resets', ()) if 0 <= now - t < self.FRMR_RESETS_S]
+        times.append(now)
+        self._frmr_resets = times
+        if len(times) <= self.FRMR_RESETS_MAX:
+            return False
+        logger.warning(f"Conn {self.uid}: FRMR from {self.to_call_str} again after {len(times) - 1} link resets in "
+                       f"{int(self.FRMR_RESETS_S)} s, link given up (DISC)")
         return True
 
     def link_reset_own(self, frmr_info=None, why: str = ''):
@@ -930,7 +975,6 @@ class AX25Conn:
         self._nr_bad = None                 # a fresh count after the reset (PLAN-PROTOKOLL>AX25-13 KANN 3)
         self.__dict__.pop('_reseq', None)
         self.__dict__.pop('_k_peer', None)
-        self._xid_due = self._xid_pending = False
         self.REJ_is_set = False
         self.n2 = 0
         self.tx_buf_ctl = []
@@ -1037,11 +1081,6 @@ class AX25Conn:
                 return
             if ax25_frame.ctl_byte.flag == 'SABM':
                 self.set_modulo(8)      # SABM sets the link up (again) modulo 8, also after EAX
-        if (ax25_frame.ctl_byte.flag in ('DM', 'FRMR') and not ax25_frame.ctl_byte.cmd
-                and self.__dict__.get('_xid_pending') and self._xid_refused_by(ax25_frame.ctl_byte.flag)
-                and ax25_frame.ctl_byte.flag == 'DM'):
-            self.set_T3()
-            return
         self._rx_frmr_info = (getattr(ax25_frame, 'frmr_info', None)
                               if ax25_frame.ctl_byte.flag == 'FRMR' else None)
         if AX25Conn._nr_error(self, ax25_frame):      # unbound: stand-in conns of tests
@@ -1536,7 +1575,6 @@ class AX25Conn:
         self._app_cron()
         """ Zustandstabelle Crone """
         self._l3_state_exec.cron()
-        self._xid_cron()
         if self.l3_state_id == 0:
             self.conn_cleanup()
             return
@@ -2854,6 +2892,22 @@ class AX25Conn:
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.SABMEcByte()
         self.tx_buf_2send.append(new_axFrame)
+
+    _NR_AT_TX = {'I': 'IcByte', 'RR': 'RRcByte', 'RNR': 'RNRcByte', 'REJ': 'REJcByte'}
+
+    def nr_at_tx(self, frame):
+        """ N(R) of an I, RR, RNR or REJ frame = V(R) when it goes out (AX.25 2.0 2.3.2.1.2 / 2.2 4.2.4.4: V(R) at
+            the time of transmission). The frame is built earlier: _send_I fills the window at once, the port sends
+            after T2 and its TX turn; frames that came in meanwhile raised V(R). Before (live test TEST03 22.12.,
+            AX25-50 probe): RR26, then I frames with N(R) 24 in the same burst - N(R) went back below the RR, TNN
+            1.79 (modulo 128) answered 'Z: invalid N(R)' with FRMR, after each link reset again (loop). Never SREJ:
+            its N(R) names the missing frame. Called by the port right before encoding. """
+        ctl = frame.ctl_byte
+        name = self._NR_AT_TX.get(ctl.flag)
+        if name is None or ctl.nr == self.vr:
+            return
+        ctl.nr = self.vr
+        getattr(ctl, name)()                    # monitor text; the octets come from enc_cbyte when encoding
 
     def send_RR(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()

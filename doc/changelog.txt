@@ -53,6 +53,15 @@ Neu:
   Dateirechte), startet die Sicherheit ohne sie, und vorher gesperrte Adressen kommen wieder herein. Das stand bisher
   nur im Log. Jetzt zeigt es eine Alarm-Meldung unter Sicherheit > Lage > „Zu tun“, der Lagesatz beginnt mit
   „Achtung“, und im Monitor erscheint eine Systemzeile.
+- AX.25, ACHTUNG, Funkverhalten geändert: Das N(R) in I-Frames und RR/RNR/REJ ist jetzt der Stand beim Senden.
+  Bisher galt der Stand beim Bauen des Frames; kamen bis zum Senden (T2, Sendefolge) Frames herein, ging hinter
+  einem RR ein I-Frame mit kleinerem N(R) hinaus. TNN 1.79 lehnte das bei EAX.25 (Modulo 128) mit FRMR ab und PoPT
+  setzte den Link immer wieder zurück (Live-Test 22.12.). Bekommt PoPT nach seinen Link-Resets innerhalb von 60 s
+  zum vierten Mal FRMR, beendet es den Link (DISC), statt endlos neu aufzubauen.
+- AX.25, ACHTUNG, Funkverhalten geändert: Das eigene XID (Schalter „XID senden“, ab Werk aus) geht jetzt vor dem
+  SABME, nie mehr nach dem UA auf dem bestehenden Link. TNN 1.79 ging durch das XID nach dem UA in seinen
+  Fehlerzustand, die erste Eingabe nach dem Connect ging verloren und der Link wurde zurückgesetzt. Antwortet die
+  Gegenstation nicht (TNN) oder mit DM/FRMR, ruft PoPT ohne XID und schickt ihr keines mehr.
 - Windows: PoPT startet wieder (seit dem AX.25-Kernel-Port der Vorversion brach der Start mit „No module named
   fcntl“ ab).
 - APRS-Einstellungen: neuer Reiter „Nachrichten“. Dort lassen sich jetzt einstellen: der Pfad eigener Nachrichten

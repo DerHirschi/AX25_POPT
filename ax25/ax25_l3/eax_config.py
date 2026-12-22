@@ -28,8 +28,9 @@ EAX_LIMITS = dict(
 )
 EAX_BOOLS = dict(
     parm_eax_dm_fallback=True,              # 'try': DM on SABME -> call again with SABM at once
-    parm_eax_xid=False,                     # own XID after UA on links we set up with SABME (P4b, P-5). Off by
-                                            # default (live report 21.12.): TNN answers XID with FRMR
+    parm_eax_xid=False,                     # own XID BEFORE the SABME of our connects (P4b, AX.25 2.2 order;
+                                            # KOORDINATION>AX25-50: never on a link). Off by default: TNN 1.79
+                                            # answers no XID (live TEST03 22.12.), it only costs time
 )
 
 

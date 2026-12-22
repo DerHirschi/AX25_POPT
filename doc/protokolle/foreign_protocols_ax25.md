@@ -17,7 +17,7 @@ Code-Stelle. Erster Eintrag: Ein SABME auf einer bestehenden Verbindung bei ausg
 ignoriert statt mit DM beantwortet, damit die bestehende Verbindung der Gegenstelle nicht getrennt wird.
 
 EAX.25 (AX.25 2.2 mit Modulo 128) ist je Port in vier Stufen einstellbar; ab Werk nimmt PoPT ein SABME an, ruft
-selbst aber mit SABM. XID handelt PoPT nach eigenen SABME-Verbindungen einmal aus, SREJ beantwortet es nur, sendet
+selbst aber mit SABM. XID schickt PoPT (Schalter, ab Werk aus) vor dem eigenen SABME, nie auf einem bestehenden Link; SREJ beantwortet es nur, sendet
 es aber selbst nicht. DAMA kann PoPT als Slave und als Master, beides ist ab Werk aus; ein Master gilt für PoPT
 erst, wenn er nachweislich mit PoPT gesprochen hat. Gegen TNN, FlexNet, Dire Wolf oder Linux ist nichts davon
 gemessen, nur PoPT gegen PoPT in Simulation.
@@ -36,7 +36,7 @@ authors of other software know what to expect. The base protocol is foreign and 
 | L3 | Link reset while PoPT itself is busy | AX.25 2.2 clears the busy state | Sends RNR right after the UA | The own receive buffer is still full; the peer must not send yet. RNR is allowed at any time by the specification, so only the order differs | `ax25Connection.py` `AX25Conn.link_reset_by_peer`, called from `ax25_L3_StateTab.py` `DefaultStat._link_reset` |
 | L4 | Own I and S frames on a modulo-128 link | AX.25 2.2 does not use bit 0x40 of the source SSID byte for this | Clears bit 0x40 in the source SSID byte | TNN evaluates this bit per frame (extended-sequence-number note commonly used by TNN); with it cleared, TNN reads PoPT's frames as modulo 128 | `ax25dec_enc.py` (`RBIT_EAX`, reserved bits) |
 | L5 | XID parameter PI 2 (classes of procedures) | The example in the specification shows `00 20` | Sends `21 00`, as Dire Wolf does. PI 3 follows the specification example `86 A8 02` | The `00 20` example is a known misprint (ABM bit missing, bytes swapped) | `ax25_xid.py` |
-| L6 | XID rejected by the peer (FRMR or DM) | Nothing specified beyond falling back to 2.0 values | Keeps the link with 2.0 values and remembers the rejection per callsign; that station gets no further XID | TNN EAX stations answer XID with FRMR. TNN cannot recognise PoPT in advance, so the first XID goes out once | `ax25Connection.py` (XID negotiation), `eax_config.py` (peer memory) |
+| L6 | XID rejected by the peer (FRMR, DM or no answer) | 2.2: XID before SABME; FRMR/DM/timeout -> on without XID | Our XID goes only before the SABME (never on an established link, KOORDINATION>AX25-50 22.12.); FRMR, DM or 3 unanswered tries (at most N2) -> SABME/SABM without XID at once, remembered per callsign (no answer: only once the connect is answered); that station gets no further XID | TNN 1.79 leaves an XID before the link unanswered (live TEST03 22.12.) and went into its frame reject state on an XID after the UA (user report 22.12.: the first input was lost, link reset). TNN cannot recognise PoPT in advance, so the first XID goes out | `ax25Connection.py` (XID negotiation), `eax_config.py` (peer memory) |
 | L7 | UA in answer to SABM/SABME/DISC | F equals the P bit of the command | Fixed in round 41: F = P. Up to round 40 UA always carried F = 1 | – | `ax25Connection.py` `AX25Conn.send_UA` |
 | L8 | DAMA master port | – | EAX.25 is always `off` on a DAMA master port | With modulo 128 both reserved bits of the SSID byte would be cleared and the DAMA mark would be lost (see section 4) | `eax_config.py` (`dama_master_wanted`) |
 
@@ -225,10 +225,14 @@ extended-sequence-number note commonly used by TNN; Dire Wolf source (public, re
 - **Resequencing, modulo 128 only.** I frames that arrive ahead of the expected one are kept. When the missing
   frame arrives, PoPT delivers all of them together, so the peer only has to repeat what was really lost. With
   modulo 8 there is no resequencing, because "old" and "ahead" cannot be told apart safely.
-- **XID.** After the UA on a link PoPT set up itself with SABME, PoPT sends XID once (switch `parm_eax_xid`).
-  Negotiated are window, maximum I field length and N2. PoPT takes N2 at most up to its own port value. PoPT keeps
-  its T1, because it computes T1 itself. PoPT answers an XID from the peer. FRMR, DM or a timeout in answer to XID
-  leave the link up with 2.0 values (see L6).
+- **XID.** On a connect PoPT makes with SABME, PoPT sends XID (command, P) before the SABME (switch `parm_eax_xid`,
+  off by default; AX.25 2.2 order), never after the UA and never on a link reset (KOORDINATION>AX25-50, 22.12.;
+  before: after the UA, which put TNN 1.79 into its frame reject state). T1 paces the tries, at most 3 and never more
+  than N2. An XID response is the answer: its values count once the UA came (modulo 128); an answer that offers
+  modulo 8 only makes PoPT call with SABM (`eax_mode` `try`). FRMR or DM: PoPT calls at once without XID; no answer:
+  after the last try. Negotiated are window, maximum I field length and N2. PoPT takes N2 at most up to its own port
+  value. PoPT keeps its T1, because it computes T1 itself. PoPT answers an XID from the peer on a modulo-128 link
+  (see L6).
 - **XID before the link** (round 40, KOORDINATION B5: in a TNN capture two stations asked by XID every 5 s for
   3 h and got no answer). An XID command to a free link is answered with an XID response carrying PoPT's values
   for the modulus the peer offered (F = P). The peer's values count for the link only if it then comes up with

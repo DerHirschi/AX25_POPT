@@ -1753,6 +1753,13 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return True
         return False
 
+    @staticmethod
+    def _nr_at_tx(conn, frame):
+        """ N(R) = V(R) now (AX25Conn.nr_at_tx); stand-in conns of tests without it send as built """
+        nr_at_tx = getattr(type(conn), 'nr_at_tx', None)
+        if nr_at_tx is not None and isinstance(getattr(conn, 'vr', None), int):
+            nr_at_tx(conn, frame)
+
     def _tx_connection_buf(self):
         for conn_id, conn in self.connections.items():
             if time.time() < conn.t2:
@@ -1769,6 +1776,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             for el in snd_buf:
                 # if el.digi_call and conn.is_link:
                 try:
+                    AX25Port._nr_at_tx(conn, el)
                     if conn.digi_call:
                         # TODO Just check for digi_call while encoding
                         # print(conn.digi_call)
@@ -1828,6 +1836,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             conn.REJ_is_set = conn.REJ_is_set and not any(f.ctl_byte.flag == 'REJ' for f in frames)
             for frame in frames:
                 try:
+                    AX25Port._nr_at_tx(conn, frame)
                     if conn.digi_call:
                         frame.digi_check_and_encode(call=conn.digi_call, h_bit_enc=True)
                     else:

@@ -181,12 +181,13 @@ class Channel:
 
 
 class Sim:
-    def __init__(self, drop=None, with_b=True, **conn_kw):
+    def __init__(self, drop=None, with_b=True, renew_b=False, **conn_kw):
         self.clock = Clock()
         self.chan = Channel(drop)
         self.a = SimConn('MD1AAA', 'MD2BBB', incoming=False, **conn_kw)
         self.b = None               # created by the first received frame, like AX25Conn(rx=True)
         self._with_b = with_b
+        self._renew_b = renew_b     # like the port: a frame to an ended link object makes a new one (S1)
         self._conn_kw = conn_kw
         self.tick = 0
         self._patches = [mock.patch.object(m, 'time', SimpleNamespace(time=self.clock.time))
@@ -222,7 +223,7 @@ class Sim:
         for dst_name, raw in [(d, r) for _t, d, r in self.chan.due(self.tick)]:
             frame = AX25Frame()
             frame.decode_ax25frame(raw)
-            if dst_name == 'B' and self.b is None:
+            if dst_name == 'B' and (self.b is None or (self._renew_b and (self.b.closed or self.b.l3_state_id == 0))):
                 if not self._with_b:
                     continue
                 # AX25Conn.__init__(rx=True): set_T1(), set_T3(), state S1, handle_rx(first frame)

@@ -176,9 +176,12 @@ class DefaultStat(object):
         if self.stat_index >= 5:
             # connected (S5-S16): link reset, not DISC (AX.25 2.0 / 2.2 SDL; TNN in its frame reject state takes
             # SABM(E) and keeps the session). Before: DISC, the session was gone (live report 21.12.)
-            self._ax25conn.link_reset_own()
-            self._change_state(2)
-            return
+            loop = getattr(self._ax25conn, 'frmr_reset_loop', None)
+            if loop is None or loop() is not True:
+                self._ax25conn.link_reset_own()
+                self._change_state(2)
+                return
+            # FRMR after every reset (live TEST03 22.12.): DISC as below, no endless resets
         if self.stat_index:
             self._ax25conn.send_DISC()
             self._ax25conn.set_T1()
@@ -507,6 +510,8 @@ class S2Aufbau(DefaultStat):  # INIT TX
             self._change_state(8 if self._ax25conn.is_RNR else 5)
             return
         self._ax25conn.set_modulo_from_ua()     # UA answers our SABME (128) or SABM (8)
+        if hasattr(self._ax25conn, 'xid_setup_apply'):
+            self._ax25conn.xid_setup_apply()    # values of our XID before the connect (AX25-50), modulo 128 only
         self._accept()
         # R41c (L12, AX.25 2.2 SDL 'awaiting connection': UA -> stop T1, start T3): the first data goes right after
         # the UA. Before only a routing link (U-6a) stopped T1; on every other link S5 tx() waited for T1 of the
@@ -518,6 +523,8 @@ class S2Aufbau(DefaultStat):  # INIT TX
             self._ax25conn._own_link_reset = False
             self.S1_end_connection()            # the peer has no link any more
             return
+        if self._xid_refused('DM'):
+            return
         if self._eax_fall_back('DM'):
             return
         self._reject()
@@ -525,10 +532,34 @@ class S2Aufbau(DefaultStat):  # INIT TX
     def _rx_FRMR(self):
         if self._own_reset():
             return                              # its frame reject state: our SABM(E) goes again with T1
+        if self._xid_refused('FRMR'):
+            return
         self._eax_fall_back('FRMR')
 
     def _rx_I(self):
         pass
+
+    def _rx_XID(self):
+        """ answer to our XID before the connect (KOORDINATION>AX25-50): its values are kept, now SABME (SABM if
+            the peer offers modulo 8 only). Anything else (a command, no XID of ours open): ignored as before """
+        if not self._cmd:
+            answer = getattr(self._ax25conn, 'xid_first_answer', None)
+            if answer is not None and answer() is True:
+                self._connect_now()
+                return
+        logger.debug("XID in state 2 ignored")
+
+    def _xid_refused(self, flag: str) -> bool:
+        """ DM/FRMR to our XID before the connect: 'XID not supported', no error - connect without at once """
+        refused = getattr(self._ax25conn, 'xid_first_refused', None)
+        if refused is None or refused(flag) is not True:
+            return False
+        self._connect_now()
+        return True
+
+    def _connect_now(self):
+        self._ax25conn.send_connect()
+        self._ax25conn.set_T1()
 
     def _eax_fall_back(self, reason: str) -> bool:
         """ P3d: our SABME was refused - call again at once with SABM (eax_mode 'try') """
@@ -556,6 +587,10 @@ class S2Aufbau(DefaultStat):  # INIT TX
         pass
 
     def _t1_fail(self):
+        if not self._own_reset() and getattr(self._ax25conn, 'xid_first_t1', None) and \
+                self._ax25conn.xid_first_t1() is True:
+            self._ax25conn.set_T1()             # our XID before the connect (AX25-50); n2 counts the connect
+            return
         if self._ax25conn.n2 < self._ax25conn.parm_N2:
             self._ax25conn.send_connect()
         self._ax25conn.n2 += 1

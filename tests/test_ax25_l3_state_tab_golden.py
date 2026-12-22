@@ -201,6 +201,12 @@ class TestStateTabGolden(unittest.TestCase):
         # P4a: XID on an established link goes to handle_XID (a command is answered), before the link: ignored
         self.assertEqual(snap['S05 a rx XID pf=1 cmd=1'], 'handle_XID(True,True)')
         self.assertEqual(snap['S02 a rx XID pf=1 cmd=1'], '-')
+        # KOORDINATION>AX25-50: our XID goes BEFORE the SABME (S2 T1 asks xid_first_t1 first), an XID response in S2
+        # is the answer to it, DM/FRMR in S2 may refuse it ('XID not supported'); no XID after the UA any more
+        self.assertTrue(snap['S02 a cron t1'].startswith('xid_first_t1 send_connect'), snap['S02 a cron t1'])
+        self.assertTrue(snap['S02 a rx XID pf=1 cmd=0'].startswith('xid_first_answer'), snap['S02 a rx XID pf=1 cmd=0'])
+        self.assertTrue(snap['S02 a rx DM pf=1 cmd=0'].startswith('xid_first_refused('), snap['S02 a rx DM pf=1 cmd=0'])
+        self.assertIn('set_modulo_from_ua xid_setup_apply', snap['S02 a rx UA pf=1 cmd=0'])
         # B5 (3 h TNN corpus, R40): a free link answers an XID command (handle_XID_setup; DM if it refuses), a
         # response is ignored. Before: '-' (no answer)
         self.assertIn('handle_XID_setup(True)', snap['S01 a rx XID pf=1 cmd=1'])
@@ -219,10 +225,12 @@ class TestStateTabGolden(unittest.TestCase):
         self.assertTrue(snap['S02 a rx UA pf=1 cmd=0'].startswith('set_modulo_from_ua'), snap['S02 a rx UA pf=1 cmd=0'])
         # P3d: connect requests and link resets go through send_connect (SABME or SABM by eax_mode); DM and FRMR in
         # S2 ask eax_fall_back first (here it declines: DM still ends the attempt as 'busy', FRMR does nothing)
-        self.assertEqual(snap['S02 a cron t1'], 'send_connect set_T1 n2=1')
-        self.assertTrue(snap['S02 a rx DM pf=1 cmd=0'].startswith("eax_fall_back('DM') send_sys_Msg_to_gui"))
+        self.assertEqual(snap['S02 a cron t1'], 'xid_first_t1 send_connect set_T1 n2=1')     # AX25-50: XID asked first
+        # (AX25-50: xid_first_refused before; the fake has no XID of ours open)
+        self.assertTrue(snap['S02 a rx DM pf=1 cmd=0'].startswith("xid_first_refused('DM') eax_fall_back('DM') "
+                                                                  "send_sys_Msg_to_gui"))
         self.assertIn("l2_end_reason='busy'", snap['S02 a rx DM pf=1 cmd=0'])
-        self.assertEqual(snap['S02 a rx FRMR pf=1 cmd=0'], "eax_fall_back('FRMR')")
+        self.assertEqual(snap['S02 a rx FRMR pf=1 cmd=0'], "xid_first_refused('FRMR') eax_fall_back('FRMR')")
         # S1 answers SABM with UA and goes to S5
         self.assertIn('send_UA(True) ->5', snap['S01 a rx SABM pf=1 cmd=1'])
         # S5: DISC command is answered with UA, the link ends (state 1)
@@ -230,7 +238,7 @@ class TestStateTabGolden(unittest.TestCase):
         # live report 21.12. (TNN 1.79, EAX): FRMR on an established link resets it with SABM(E) (S2), the session
         # stays; before: DISC (S4), the session was gone
         for st in range(5, 17):
-            self.assertEqual(snap[f'S{st:02d} a rx FRMR pf=0 cmd=0'], 'link_reset_own ->2')
+            self.assertEqual(snap[f'S{st:02d} a rx FRMR pf=0 cmd=0'], 'frmr_reset_loop link_reset_own ->2')    # 22.12.: loop guard asked first
 
 
 if __name__ == '__main__':
