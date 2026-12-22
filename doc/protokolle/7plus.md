@@ -281,7 +281,7 @@ merge copies, list missing parts and lines, join data only if complete.
 | Peer | Direction | Status |
 |---|---|---|
 | 7plus 2.25 (clean-room basis) | check values | all check values of the clean-room description were cross-checked against files of an unmodified 7plus 2.25 build |
-| real 7PLUS mails | 7plus → PoPT (decode) | the coordination checked the clean-room rules against 148 real mails (46 690 code lines, 0 differences); the data stays with the coordination. Repeating this with `decode_mails()` as a test: **(open)** |
+| real 7PLUS mails | 7plus → PoPT (decode) | the coordination checked the clean-room rules against 148 real mails (46 690 code lines, 0 differences) and then ran `decode_mails()` on the same 148 mails: 24 files, 23 complete; all 10 ZIP files pass the zipfile CRC test (end-to-end proof of decoding and bit order); 1 file correctly found incomplete (11 parts missing); 0 repairs. The data stays with the coordination, so an automatic test with these mails is not possible: **(open)** |
 | 7plus (any version) | PoPT → 7plus (decode our encoding there) | **not tested yet (open)** |
 | FBB, BayCom/OpenBCM, TNN, BPQ | as transport (mails) | not relevant for the format; BBS integration **(open)** |
 
@@ -364,13 +364,15 @@ line `/Test.txt////…`. A one-part file `one.txt` ends with ` stop_7+. (ONE.7PL
 
 ### 9.7 Mail example
 
-A part may stand inside any mail text, with CR LF or LF line ends:
+A part may stand inside any mail text, with CR LF or LF line ends. The name `pic.jpg` is lower case, so part 1
+carries the marker `*` and a long-name line after the head (section 2):
 
 ```
 From: MD1xxx
 Subject: pic.jpg 1
 
- go_7+. 001 of 005 PIC.JPG      0005000 0500 014 (7PLUS v2.2) ...
+ go_7+. 001 of 005 PIC.JPG      0005000 0500 014 (7PLUS v2.2) ...   (marker '*')
+/pic.jpg////...                                                      (long-name line)
 ...
  stop_7+. (PIC.P01/05) [0] ...
 73 de MD1xxx
