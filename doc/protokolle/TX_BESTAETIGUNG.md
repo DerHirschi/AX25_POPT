@@ -7,7 +7,7 @@
 | Owner | DEV-Direwolf (source, matching), DEV-AX25 (state machine), DEV-TNC (port driver) |
 | Code | Port: `ax25/ax25_ports/tx_confirm_port.py` (DEV-TNC); `core/ext_process/tx_confirm.py` (`TxConfirm`, `key_from_bytes()`, `parse_line()`, `attach()`, `has_tx_lines()`), `core/ext_process/direwolf.py` (instance switch `tx_confirm` → start argument `-d o`) |
 | Layer | between the port driver and the AX.25 L2 state machine (T1, RTT); input: log lines of a Dire Wolf that PoPT starts itself |
-| Tests | `tests/test_tx_confirm.py` (matching, time limit, switching off; lines as Dire Wolf 1.6/1.7 writes them), `tests/test_tx_confirm_direwolf.py` (real Dire Wolf on a simulated radio channel, ws/ws2/pi1) |
+| Tests | `tests/test_tx_confirm.py` (matching, time limit, switching off; lines as Dire Wolf 1.6/1.7 writes them), `tests/test_tx_confirm_direwolf.py` (real Dire Wolf on a simulated radio channel, ws/ws2/pi1), `tests/test_tx_confirm_port.py` (port part, `is_frame_pending`) |
 | Measurement | `DEV-Direwolf/berichte/R41_TX_BESTAETIGUNG_SKIZZE.md` |
 
 ## Kurzfassung (Deutsch)
@@ -84,11 +84,14 @@ fallback applies (section 5).
 ## 4a. Port (DEV-TNC)
 - File `ax25/ax25_ports/tx_confirm_port.py` (`TxConfirmPortMixin`), included in KissTCP and KISSSerial.
 - A matcher is only created if all of these hold:
-  - `parm_tx_confirm` is `'ptt'` (factory value `'off'`).
+  - `parm_tx_confirm` is `'ptt'` (new KISS ports from R42; old configurations without the key: `'off'`, see §6).
   - The port has a managed instance (`parm_ext_instance`), and it writes the PTT lines (`has_tx_lines`).
   - Half duplex (`parm_kiss_F_Duplex` off).
   - The port is not a multi-channel slave.
   Otherwise there is no matcher, and today's behaviour stays.
+- If the instance writes no PTT lines, the port logs this at DEBUG only (from R42 `'ptt'` is the default, so an
+  instance without `-d o` is normal). "instance not found" stays INFO. (not yet merged, `fix/tnc-r42-noptt-debug`
+  bfeb01b3)
 - Only frames on the port's own KISS channel are confirmed. Frames that a slave writes via the master get no
   ID.
 - One ID per write. A retransmission of the same frame object gets a new ID.
@@ -227,4 +230,5 @@ fallback applies (section 5).
 - Measurement report: `DEV-Direwolf/berichte/R41_TX_BESTAETIGUNG_SKIZZE.md`
 - Sketch of the source `queue`: `DEV-Direwolf/berichte/R42_TX_BESTAETIGUNG_NOCH_BEIM_TNC_SKIZZE.md` §4
 - Code: `ax25/ax25_ports/tx_confirm_port.py`, `core/ext_process/tx_confirm.py`, `core/ext_process/direwolf.py`
-- Tests: `tests/test_tx_confirm.py`, `tests/test_tx_confirm_direwolf.py`
+- Tests: `tests/test_tx_confirm.py`, `tests/test_tx_confirm_direwolf.py`, `tests/test_tx_confirm_port.py` (port part,
+  including `is_frame_pending`; DEV-TNC)
