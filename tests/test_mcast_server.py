@@ -68,6 +68,18 @@ class TestForwarding(McastEnv):
         self.assertEqual(self.port.tx, [])
         self.assertTrue(any('Loop detected' in m for m in cap.messages(logging.WARNING)))
 
+    def test_frames_with_server_call_do_not_flood_the_log(self):
+        """ Bug hunt 22.12.: each frame with the server call (loop over another server, forged sender) wrote two
+            WARNING lines (address update and mcast_rx), unthrottled. Now one throttled line, nothing learned. """
+        with LogCapture() as cap:
+            for n in range(50):
+                self.rx(make_frame(SERVER_CALL, IP_D, 10093 + n, to_call='CH2ALL', payload=f'n{n}'))
+        self.assertEqual(len(cap.messages(logging.WARNING)), 1)
+        self.assertEqual(self.port.tx, [])
+        self.assertNotIn(SERVER_CALL, self.srv.get_mcast_timeout_list())
+        self.assertEqual(self.srv.get_member_ip(SERVER_CALL), ())
+        self.assertEqual(self.reports, [])
+
     def test_no_port_no_forwarding(self):
         self.srv.del_mcast_port()
         self.rx(make_frame('MD1AAA', IP_A, 10093))

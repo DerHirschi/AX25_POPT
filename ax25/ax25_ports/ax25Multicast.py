@@ -463,6 +463,9 @@ class ax25Multicast:
         )):
             logger.error(f"MCast: Attribut Error mcast_update_member_ip ")
             return
+        if str(ax25frame.from_call.call_str) == self._mcast_server_call:
+            # our own call from outside (loop over another server, or forged): never learned; mcast_rx notes it
+            return
         if self._check_dup(ax25frame):
             # a looped/duplicated frame does not move a member address
             return
@@ -614,7 +617,9 @@ class ax25Multicast:
         call = str(ax25frame.from_call.call_str)
         uid = str(ax25frame.addr_uid)
         if call == self._mcast_conf.get('mcast_server_call', ''):
-            logger.warning(f'MCast: Loop detected - mcast_rx ! {call} - {uid}')
+            # throttled: every such frame (loop, forged sender) was a WARNING line, a flood could fill the log
+            log_throttled(logger, logging.WARNING, ('mcast_loop',),
+                          f'MCast: Loop detected - frame with the server call {call} dropped')
             return
 
         if uid in self._mcast_port.connections.keys():
