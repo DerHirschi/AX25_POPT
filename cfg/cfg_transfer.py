@@ -39,7 +39,7 @@ from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
-from cfg.station_text_cfg import valid_variant as valid_text_variant
+from cfg.station_text_cfg import valid_variant as valid_text_variant, TEXT_KINDS as VARIANT_TEXT_KINDS
 from cfg.schema import LOCAL_FIELDS, RUNTIME_SECTIONS, RUNTIME_SUBKEYS, is_local_field
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 
@@ -95,6 +95,7 @@ STATION_TEXT_FILES = OrderedDict([
     ('stat_parm_itext',  '.itx'),
     ('stat_parm_litext', '.litx'),
     ('stat_parm_atext',  '.atx'),
+    ('stat_parm_utext',  '.utx'),     # unknown command text (DEV-CLI, U1)
 ])
 # Keys holding a secret; matched against every dict key of an exported section.
 SECRET_KEY = re.compile(r'(^|_)(pass|passwd|password|secret|token|api_?key)($|_)', re.I)
@@ -259,14 +260,17 @@ def _text_field_suffix(field: str):
         return None
     if not sep:
         return suffix
+    if suffix[1:] not in VARIANT_TEXT_KINDS:        # e.g. .utx: no variants
+        return None
     return '.{}{}'.format(variant, suffix) if valid_text_variant(variant) else None
 
 
 def _station_text_fields(conf) -> list:
-    """ The text fields of one station: the five base files, then those of its variants """
+    """ The text fields of one station: the base files, then those of its variants (not .utx) """
     fields = list(STATION_TEXT_FILES)
     variants = normalize_station_text_cfg((conf or {}).get(STATION_TEXT_KEY)).get('variants', [])
-    fields += ['{}@{}'.format(field, variant) for variant in variants for field in STATION_TEXT_FILES]
+    fields += ['{}@{}'.format(field, variant) for variant in variants for field, suffix in STATION_TEXT_FILES.items()
+               if suffix[1:] in VARIANT_TEXT_KINDS]
     return fields
 
 

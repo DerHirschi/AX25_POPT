@@ -110,6 +110,21 @@ class TestGuestUserDb(unittest.TestCase):
         aprs.get_pn_msg_for_call.assert_called_once()
 
 
+    def test_passed_bbs_login_proves_the_call(self):          # SECURITY>CLI-8 NIT-1
+        c, sent, ent = self._cli(True)
+        c._user_login_passed = True
+        ent.cli_sidestop = 0
+        self.assertFalse(c.call_unproven())
+        run(c, sent, b'OP 20')
+        run(c, sent, b'NAME Hans')
+        self.assertEqual((ent.cli_sidestop, ent.Name), (20, 'Hans'))
+
+    def test_login_flag_must_be_true(self):
+        c, _, _ = self._cli(True)
+        c._user_login_passed = 'yes'                            # only True itself counts
+        self.assertTrue(c.call_unproven())
+
+
 class TestGuestBoxRegistration(unittest.TestCase):
     """ MUSS-1: BOX registration (bbs_newUser) only for a proven call """
     def _box(self, guest: bool):

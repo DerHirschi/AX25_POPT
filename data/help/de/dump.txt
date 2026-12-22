@@ -1,0 +1,11 @@
+# PoPT CLI-Hilfe (dump, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Stations-Momentaufnahme (Sysop)
+@syntax DUMP
+@syntax DUMP <call>
+@see DEBUG
+Für Live-Tests: eine Momentaufnahme des laufenden Zustands. Ohne Rufzeichen:
+jeder Port (Zustand, Wiederholungen, Warteschlangen) und jede AX.25-Verbindung
+(Zustand, V(S)/V(R), offene Frames und Fenster, T1, N2, IRTT). Mit Rufzeichen
+nur dessen Verbindungen (ohne SSID: jede SSID). Nur Zahlen und Zustände,
+nie der Text. Die Tabelle kommt einen Moment später, wenn sie fertig ist.
+Nur nach dem SYS-Login.

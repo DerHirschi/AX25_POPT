@@ -1,0 +1,11 @@
+# PoPT CLI help (dump, en) - lines <= 79 characters, see data/help/README.txt
+@short Station dump (sysop)
+@syntax DUMP
+@syntax DUMP <call>
+@see DEBUG
+For live tests: a snapshot of the running state. Without a call: every port
+(state, retries, queues) and every AX.25 connection (state, V(S)/V(R),
+unacked frames and window, T1, N2, IRTT). With a call: only its connections
+(without SSID: every SSID). Only numbers and states, never the text.
+The table comes a moment later, when the snapshot is taken.
+Only after the SYS login.

@@ -14,6 +14,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
 from cli import CLI_OPT
 from cli import cli_prompt
+from cli import cli_winstop
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 from fnc.gui_fnc import text_widget_select_all
@@ -41,6 +42,7 @@ class StatSetTab:
         i_text  = self._load_fm_file(self._stat_call + '.itx')
         li_text = self._load_fm_file(self._stat_call + '.litx')
         a_text  = self._load_fm_file(self._stat_call + '.atx')
+        u_text  = self._load_fm_file(self._stat_call + '.utx') or ''     # unknown command (U1, TNN)
 
         if c_text is None:
             c_text = zeilenumbruch_lines(self._getTabStr('default_ctext'))
@@ -72,6 +74,9 @@ class StatSetTab:
         self._name_var         = tk.StringVar(self.own_tab, value=stat_name)
         self._max_pac_var      = tk.StringVar(self.own_tab, value=str(stat_maxframe))
         self._len_pac_var      = tk.StringVar(self.own_tab, value=str(stat_paclen))
+        # WinSTOP name exchange switches (cli/cli_winstop.py), defaults when not stored
+        ws_cfg = cli_winstop.winstop_cfg(self._new_station_setting)
+        self._ws_vars = {k: tk.BooleanVar(self.own_tab, value=v) for k, v in ws_cfg.items()}
         self._prompt_var       = tk.StringVar(
             self.own_tab, value=self._new_station_setting.get(cli_prompt.PROMPT_KEY, '') or cli_prompt.PROMPT_POPT)
         # Bytes Counter
@@ -113,9 +118,11 @@ class StatSetTab:
         # Upper Frame
         u_frame = ttk.Frame(upper_frame)
         l_frame = ttk.Frame(upper_frame)
+        ws_frame = ttk.Frame(upper_frame)
         # pady 4 (was 10): the text variants tab needs the height with 10 % wider fonts (user 22.12.)
         u_frame.pack(padx=5, pady=(6, 2), fill='x')
         l_frame.pack(padx=5, pady=(2, 4), fill='x')
+        ws_frame.pack(padx=5, pady=(0, 4), fill='x')
         # u_frame
         call_f = ttk.Frame(u_frame)
         cli_f  = ttk.Frame(u_frame)
@@ -183,6 +190,14 @@ class StatSetTab:
         self._prompt.pack(side='left')
         # the variables behind ⓘ: as a label the row was 37 px too wide at 1280x720 with DejaVu Sans (user 22.12.)
         info_icon(prompt_f, cli_prompt.VARIABLES).pack(side='left', padx=5)
+        #################
+        # WinSTOP name exchange ('?' in its station ID, //SI)
+        ttk.Label(ws_frame, text=self._getTabStr('stx_ws')).pack(side='left', padx=(10, 5))
+        for key, text in (('qth', '//QTH'), ('loc', '//LOC'),
+                          ('si_ask', self._getTabStr('stx_ws_si_ask')),
+                          ('si_answer', self._getTabStr('stx_ws_si_answer')),
+                          ('all_sysop', self._getTabStr('stx_ws_all'))):
+            ttk.Checkbutton(ws_frame, text=text, variable=self._ws_vars[key]).pack(side='left', padx=8)
 
         # ========================================================================================
         # ========================================================================================
@@ -266,6 +281,19 @@ class StatSetTab:
         # Byte Counter
         ttk.Label(a_text_frame, textvariable=self._a_text_count_var).pack(anchor='w', )
         self._update_bytes_counter(self._a_text_count_var, a_text)
+        # ########################################################################################
+        # ========================================================================================
+        # Unknown command tab (U1 decision 3: a text, never a program; empty = the PoPT line)
+        tab_unknown = ttk.Frame(self._textTab)
+        tab_unknown.pack(expand=True, fill='both')
+        u_text_frame = ttk.Frame(tab_unknown)
+        u_text_frame.pack(padx=50, pady=10)
+        ttk.Label(u_text_frame, text=self._getTabStr('stx_unknown_hint'), wraplength=700,
+                  justify='left').pack(anchor='w', pady=(0, 5))
+        self._unknown_text_ent = tk.scrolledtext.ScrolledText(u_text_frame, font=("Courier", 12))
+        self._unknown_text_ent.configure(width=80, height=8)
+        self._unknown_text_ent.pack()
+        self._unknown_text_ent.insert(tk.END, u_text)
         # ########################################################################################
         # ========================================================================================
         # Pipe Tab
@@ -445,6 +473,7 @@ class StatSetTab:
         self._textTab.add(tab_infotext,     text=self._getTabStr('i_text'))
         self._textTab.add(tab_loinfotext,   text=self._getTabStr('li_text'))
         self._textTab.add(tab_akttext,      text=self._getTabStr('news_text'))
+        self._textTab.add(tab_unknown,      text=self._getTabStr('stx_unknown_tab'))
         # PRIO 52 P52-4: text variants per port / schedule (gui/settings/guiStationTextTab.py)
         self.text_variant_tab = StationTextTab(
             self._textTab, self._stat_call, POPT_CFG.get_station_text_cfg(self._stat_call),
@@ -804,6 +833,11 @@ class StatSetTab:
         self._save_to_file(self._stat_call + '.itx', self._info_text_ent.get('1.0', tk.END)[:-1])
         self._save_to_file(self._stat_call + '.litx', self._long_info_text_ent.get('1.0', tk.END)[:-1])
         self._save_to_file(self._stat_call + '.atx', self._akt_info_text_ent.get('1.0', tk.END)[:-1])
+        u_text = self._unknown_text_ent.get('1.0', tk.END)[:-1]
+        if u_text.strip():
+            self._save_to_file(self._stat_call + '.utx', u_text)
+        else:
+            self._delete_file(self._stat_call + '.utx')          # no file: the PoPT line again
         # text variants (PRIO 52): files written/deleted only now; errors were checked before (_text_vali)
         text_cfg = self.text_variant_tab.apply(self._stat_call, self._save_to_file, self._delete_file)
         if text_cfg:
@@ -817,6 +851,13 @@ class StatSetTab:
             self._new_station_setting[cli_prompt.PROMPT_KEY] = prompt
         else:
             self._new_station_setting.pop(cli_prompt.PROMPT_KEY, None)
+
+        # WinSTOP switches: stored only when they differ from the defaults
+        ws_cfg = cli_winstop.normalize_winstop_cfg({k: bool(v.get()) for k, v in self._ws_vars.items()})
+        if ws_cfg != cli_winstop.DEFAULTS:
+            self._new_station_setting[cli_winstop.WINSTOP_KEY] = ws_cfg
+        else:
+            self._new_station_setting.pop(cli_winstop.WINSTOP_KEY, None)
 
         #######################################################
         # New CFG

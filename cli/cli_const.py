@@ -26,6 +26,8 @@ CLI_SYSOP_ONLY_CMDS = {
     'WEBUSER': '',                          # BBS web accounts (PLAN_WEB W2, B-0230)
     'FT':      '',                          # file transfers; the handler also needs file_sysop (F5.3)
     'TEXT':    'station_text',              # station text variants (PRIO 52), right ex works for nobody
+    'DEBUG':   '',                          # station debug (PRIO 65 D3c, DEV-Logs core)
+    'DUMP':    '',                          # station dump (PRIO 65 D2a, DEV-Logs core)
     'DAMA':    '',                          # DAMA diagnosis, read only (PRIO 46, R40, DEV-Plan-Protokoll)
 }
 CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines of one frame run (flood guard)
@@ -115,6 +117,13 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                       'UDB',
                       'CONVERS',
                       'FS',
+                      'CITY',
+                      'LOCATOR',
+                      'SI',
+                      'PERSONAL',
+                      'TEL',
+                      'BIRTHDAY',
+                      'GEB',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -205,6 +214,13 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'GUEST',
                      'TIME',
                      'TALK',
+                     'CITY',
+                     'LOCATOR',
+                     'SI',
+                     'PERSONAL',
+                     'TEL',
+                     'BIRTHDAY',
+                     'GEB',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -276,6 +292,13 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    'LOGOUT',
                    'UDB',
                    'CONVERS',
+                   'CITY',
+                   'LOCATOR',
+                   'SI',
+                   'PERSONAL',
+                   'TEL',
+                   'BIRTHDAY',
+                   'GEB',
                    'L',
                    'S',
                    ]
@@ -331,6 +354,13 @@ CLI_DEF_CMD_MCAST = ['QUIT',
                               'HELP',
                               '?',
                               'UDB',
+                              'CITY',
+                              'LOCATOR',
+                              'SI',
+                              'PERSONAL',
+                              'TEL',
+                              'BIRTHDAY',
+                              'GEB',
                               ]
 
 
@@ -390,4 +420,6 @@ CLI_RIGHTS_MIGRATION = (
     (6, 'no_login', ['WEBCODE']),  # BBS-Web registration by radio (DEV-BBS for DEV-Web, B-0230)
     (7, 'no_login', ['SHOUT', 'GUEST']),
     (8, 'no_login', ['TIME', 'TALK']),
+    (9, 'no_login', ['CITY', 'LOCATOR', 'SI', 'PERSONAL', 'TEL', 'BIRTHDAY', 'GEB']),
+    (10, 'no_login', ['L', 'S']),
 )

@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sysop-Befehle DEBUG und DUMP (nur nach dem SYS-Login), für die Auswertung von Live-Tests:
+  DEBUG <call> ON [Minuten] schreibt für höchstens 4 Stationen und höchstens 60 Minuten mit, warum PoPT auf
+  deren Verbindungen etwas tut (T1, N2, REJ, Wiederholungen, Fenster ...), nach data/logs/station_debug.log;
+  DEBUG <call> OFF schaltet ab, DEBUG allein zeigt, was läuft. DUMP [call] zeigt eine Momentaufnahme aller
+  Ports und Verbindungen bzw. der Verbindungen eines Rufzeichens. Beides nur Zahlen und Zustände, nie Text.
 - TNC2-Emulator: neuer Start-Modus „TAPR (cmd:)“ für Programme, die einen TAPR-TNC-2 erwarten. Befehlsmodus mit
   „cmd:“, Konvers (K, zurück mit ^C) und Transparent (T, zurück mit 1 s Pause und dreimal ^C), die Grundbefehle
   MYCALL, CONNECT, DISCONNECT, UNPROTO, MONITOR/MCOM/MCON/MSTAMP, CTEXT/CMSG, ECHO, AUTOLF, PACLEN, MAXFRAME,
@@ -149,6 +154,8 @@ Neu:
   APRS-Nachrichten dieses Rufzeichens mehr (Hinweis im C-Text, AMSGS, ACHAT); ACLEAR löscht sie nicht.
   An der Box durchläuft er die Neuanmeldung nicht mehr, sie hätte Name, QTH, Locator und Heimat-BBS
   (Postweg) des behaupteten Rufzeichens gesetzt; sie bleibt für den echten Nutzer offen.
+  Hat sich der Gast an der Box mit seinem BBS-Passwort angemeldet, gilt sein Rufzeichen als nachgewiesen:
+  Einstellungen und User-DB-Angaben werden dann wieder gespeichert.
 - Drucker (Stufe 1, für alte Nadel- und Zeilendrucker): neue Seite „Drucker“ in den Einstellungen mit den
   Reitern Ziel, Format und Mitdrucken. Ab Werk reiner Text mit CR LF und Seitenvorschub, das läuft auf praktisch
   jedem Drucker.
@@ -181,6 +188,20 @@ Neu:
 - CLI-Aliase (N99): Ein Alias des Sysops, genau als Wort eingegeben (Groß/klein egal), geht jetzt vor einer
   Befehlsabkürzung, nie vor einem vollen Befehlsnamen. Beispiel: Alias M für die Mailbox wie bei TNN, MH bleibt MH.
   ALIAS + warnt, welche Abkürzungen der Alias ersetzt. Ab Werk gibt es keine Aliase, es ändert sich also nichts.
+- WinSTOP: Eine WinSTOP-Convers ({WinSTOPConv-…}) wird als Convers erkannt; PoPT schickt ihr nichts mehr
+  automatisch (vorher ggf. //N). Eine WinSTOP-Box ohne Flags ([WinSTOPBox-1.05-]) wird als Box erkannt.
+- WinSTOP: Kennt eine WinSTOP-Station unseren Namen nicht ('?'), schickt PoPT nach //N auch //QTH und //LOC.
+  Fehlen PoPT Name, QTH oder Locator der Station, fragt es einmal mit //SI. PoPT beantwortet //SI mit
+  //NAME, //QTH, //LOC und versteht //CITY und //LOCATOR (wie QTH, LOC). //TEL und //BIRTHDAY werden ohne
+  Antwort ignoriert. Schalter je Station unter Einstellungen › Stationen › WinSTOP.
+- Zeichensatz: Die Kennungs-Flags 1 und 2 (WinSTOP) schreiben Umlaute jetzt aus (ä → ae, ß → ss) statt sie
+  zu verlieren. Neue Auswahl ASCII-AE und C64 (C64 vorerst wie ASCII-AE).
+- Node-CLI: TALK <Rufzeichen> ohne Text startet ein Gespräch wie bei TNN. Jede Zeile geht an die Station, ihre
+  Antworten erscheinen sofort. Ende mit /Q oder Strg-Z, nach 10 Minuten ohne Eingabe oder wenn die Station geht.
+- Stationen: Text für unbekannte Befehle einstellbar (Einstellungen › Stationen › Unbekannter Befehl, Datei
+  <Call>.utx), wie bei TNN. Er ersetzt die Zeile „Befehl unbekannt“; Variablen wie im C-Text. Es wird nie ein
+  Programm gestartet. Leer: wie bisher. Bei mehrdeutiger Eingabe kommt weiter die Trefferliste. Export und
+  Import der Konfiguration nehmen den Text mit.
 - Stationen: Prompt je Station einstellbar (Einstellungen › Stationen, Feld Prompt), mit den Vorlagen „wie PoPT“
   ($ownCall ($time)>) und „wie TNN“ ($destCall de $ownCall ($hhmm)>). Variablen: $ownCall $destCall $time $hhmm
   $utc $date. Eine Zeile, höchstens 60 Zeichen. Ab Werk bleibt der Prompt wie bisher; die BBS behält ihren Prompt.

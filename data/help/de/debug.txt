@@ -1,0 +1,16 @@
+# PoPT CLI-Hilfe (debug, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Stations-Debug (Sysop)
+@syntax DEBUG
+@syntax DEBUG <call> ON [<minuten>]
+@syntax DEBUG <call> OFF
+@see DUMP
+Für Live-Tests: schreibt mit, warum PoPT auf den Verbindungen einer Station
+etwas tut (Zustandswechsel, T1, N2, Wiederholungen, REJ/SREJ, Folgefehler,
+volles Fenster, T2, I-Frames mit ihrer Länge). Nur Zahlen und Zustände,
+nie der Text. Die Zeilen gehen nach data/logs/station_debug.log, nicht in
+die CLI. DEBUG allein zeigt die eingeschalteten Stationen und ihre Restzeit.
+Höchstens 4 Stationen und höchstens 60 Minuten (ab Werk), dann schaltet es
+sich selbst ab. Ein Neustart schaltet alles ab. Ein Rufzeichen ohne SSID
+gilt für jede SSID. Nur nach dem SYS-Login.
+Beispiel:
+  DEBUG MD1ABC ON 15
