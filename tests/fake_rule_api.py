@@ -3,11 +3,12 @@ tests, already in the editor's face (schedule.rule_view.Api): kinds/fields(kind,
 methods. Rules in memory. Calls are free inventions (MD<n>xxx)."""
 import copy
 
-KINDS = {'trigger': ('time', 'window', 'cli'), 'condition': ('window',), 'action': ('beacon', 'sysop_msg')}
+KINDS = {'trigger': ('time', 'window', 'cli', 'mqtt'), 'condition': ('window',), 'action': ('beacon', 'sysop_msg')}
 FIELDS = {
     'time': [dict(key='at', typ='hhmm', required=True), dict(key='days', typ='days', required=False)],
     'window': [dict(key='from', typ='hhmm', required=True), dict(key='to', typ='hhmm', required=True)],
     'cli': [dict(key='command', typ='str', required=True)],
+    'mqtt': [dict(key='topic', typ='str', required=True)],
     'beacon': [dict(key='beacon_id', typ='str', required=True)],
     'sysop_msg': [dict(key='text', typ='text', required=True), dict(key='urgent', typ='bool', required=False)],
 }

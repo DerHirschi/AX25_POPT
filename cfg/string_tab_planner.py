@@ -461,6 +461,41 @@ _ROWS = (
      'на годину: від 1 до 60', 'por hora: 1 a 60'),
     ('rl_yes', 'ja', 'yes', 'ja', 'oui', 'ano', 'tak', 'sim', 'sì', 'да', 'так', 'sí'),
     ('rl_no', 'nein', 'no', 'nee', 'non', 'ne', 'nie', 'não', 'no', 'нет', 'ні', 'no'),
+    ('rl_mqtt_radio',
+     'MQTT darf funken',
+     'MQTT may transmit',
+     'MQTT mag zenden',
+     'MQTT peut émettre',
+     'MQTT smí vysílat',
+     'MQTT może nadawać',
+     'MQTT pode transmitir',
+     'MQTT può trasmettere',
+     'MQTT может передавать',
+     'MQTT може передавати',
+     'MQTT puede transmitir'),
+    ('rl_mqtt_radio_warn',
+     'Damit kann jeder, der auf deinem MQTT-Broker schreiben darf, über diese Regel senden lassen. Nur '
+     'einschalten, wenn der Broker abgesichert ist. Sendebremse und Sperren gelten weiter.',
+     'Anyone who may write to your MQTT broker can then make this rule transmit. Only switch it on if the '
+     'broker is secured. The send brake and blocks still apply.',
+     'Iedereen die op je MQTT-broker mag schrijven, kan deze regel dan laten zenden. Alleen inschakelen '
+     'als de broker beveiligd is. Zendrem en blokkades blijven gelden.',
+     'Toute personne pouvant écrire sur votre broker MQTT peut alors faire émettre cette règle. N’activez '
+     'que si le broker est sécurisé. Le frein d’émission et les blocages restent actifs.',
+     'Kdokoli, kdo smí zapisovat do vašeho MQTT brokeru, pak může přes toto pravidlo vysílat. Zapněte jen,'
+     ' je-li broker zabezpečený. Brzda vysílání a blokace platí dál.',
+     'Każdy, kto może pisać do twojego brokera MQTT, może wtedy wywołać nadawanie tej reguły. Włącz tylko,'
+     ' gdy broker jest zabezpieczony. Hamulec nadawania i blokady nadal obowiązują.',
+     'Qualquer pessoa que possa escrever no seu broker MQTT poderá fazer esta regra transmitir. Ative só '
+     'se o broker estiver protegido. O freio de envio e os bloqueios continuam valendo.',
+     'Chiunque possa scrivere sul tuo broker MQTT potrà far trasmettere questa regola. Attivalo solo se il'
+     ' broker è protetto. Freno di invio e blocchi restano validi.',
+     'Тогда любой, кто может писать в ваш MQTT-брокер, сможет заставить это правило передавать. Включайте,'
+     ' только если брокер защищён. Тормоз передачи и блокировки действуют.',
+     'Тоді будь-хто, хто може писати у ваш MQTT-брокер, зможе змусити це правило передавати. Вмикайте, '
+     'лише якщо брокер захищений. Гальмо передачі й блокування діють.',
+     'Cualquiera que pueda escribir en tu broker MQTT podrá hacer que esta regla transmita. Actívalo solo '
+     'si el broker está protegido. El freno de envío y los bloqueos siguen vigentes.'),
 )
 
 STR_TABLE_PLANNER = {row[0]: tuple(row[1:]) for row in _ROWS}

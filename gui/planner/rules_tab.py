@@ -179,6 +179,13 @@ class RuleDialog(tk.Toplevel):
         ttk.Label(brake, text=tr('rl_brake_hour')).pack(side=tk.LEFT)
         ttk.Spinbox(brake, from_=rv.BRAKE_HOUR[0], to=rv.BRAKE_HOUR[1], width=4,
                     textvariable=self._brake_hour).pack(side=tk.LEFT, padx=(6, 0))
+        # R43: 'MQTT may transmit' (F13), only for an MQTT trigger; local only (the GUI), with a warning
+        self._mqtt_radio = tk.BooleanVar(self, value=bool(self._rule.get('mqtt_radio_ok')))
+        self.mqtt_box = ttk.Checkbutton(brake, text='⚠ ' + tr('rl_mqtt_radio'), variable=self._mqtt_radio,
+                                        command=self._on_mqtt_radio)
+        self.mqtt_box.pack(side=tk.RIGHT)
+        self.trigger._type.trace_add('write', lambda *_a: self._update_mqtt())
+        self._update_mqtt()
 
         self._note = tk.StringVar(self)
         ttk.Label(body, textvariable=self._note, wraplength=640, justify=tk.LEFT).pack(anchor=tk.W, pady=(8, 0))
@@ -238,6 +245,7 @@ class RuleDialog(tk.Toplevel):
         else:
             rule['condition'] = None
         rule['actions'] = [dict(a) for a in self._actions]
+        rule['mqtt_radio_ok'] = bool(self._mqtt_radio.get()) and rv.mqtt_trigger(rule)
         brake, bad = rv.brake_from_form(self._brake_min.get(), self._brake_hour.get())
         if brake is not None:
             rule['brake'] = dict(rule.get('brake') or {}, **brake)
@@ -247,6 +255,14 @@ class RuleDialog(tk.Toplevel):
         if not rule['actions']:
             problems.append(self._tr('rl_need_action'))
         return rule, problems
+
+    def _update_mqtt(self):
+        on = rv.mqtt_trigger({'trigger': {'type': self.trigger._type.get()}})
+        self.mqtt_box.configure(state='normal' if on else 'disabled')
+
+    def _on_mqtt_radio(self):
+        if self._mqtt_radio.get():          # warn when it is switched on (shows only, sends nothing)
+            messagebox.showwarning(self._tr('rl_mqtt_radio'), self._tr('rl_mqtt_radio_warn'), parent=self)
 
     def check(self) -> bool:
         rule, problems = self.collect()

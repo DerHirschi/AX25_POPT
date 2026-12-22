@@ -134,6 +134,11 @@ def confirm_lines(info: dict, tab=lambda k: k, describe_trigger=None) -> List[st
     return out
 
 
+def mqtt_trigger(rule: dict) -> bool:
+    """ 'MQTT may transmit' (mqtt_radio_ok) is only offered and stored for an MQTT trigger """
+    return str(((rule or {}).get('trigger') or {}).get('type') or '') == 'mqtt'
+
+
 # ------------------------------------------------------------------ send brake
 BRAKE_MIN_S, BRAKE_HOUR = 10, (1, 60)       # limits of the form (PLAN-AUTOMATION>SCHEDULER-19); check() warns < 60 s
 
