@@ -148,7 +148,8 @@ class TestPortsModel(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(new['fwd_port_cfg'][2], cfg['fwd_port_cfg'][2])
         self.assertEqual(new['fwd_port_cfg'][0]['extra'], 'x')
-        self.assertEqual(new['fwd_port_cfg'][1], dict(block_time=3, send_limit=1, conn_limit=1))
+        # port 1 is AXIP: the factory values of an IP link (R43)
+        self.assertEqual(new['fwd_port_cfg'][1], dict(block_time=3, send_limit=0, conn_limit=2))
 
     def test_range_errors_keep_old_value(self):
         cfg = getNew_BBS_cfg()

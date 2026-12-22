@@ -32,7 +32,7 @@ class Rx(unittest.TestCase):
         self.bbs._fwd_cfg = {'MD2BBS': dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0)}
         self.bbs._fwd_connections = []
         self.bbs._fwd_ports = {0: {}}
-        self.bbs._fwd_port_cfg = {}
+        self.bbs._fwd_port_cfg = {0: dict(block_time=3, send_limit=1, conn_limit=1)}   # a radio port (R43 port kind)
         self.bbs._fwd_BBS_q = {'MD2BBS': {}}
         self.bbs._fwd_stop = {}
         self.bbs.start_autoFwd = MagicMock()

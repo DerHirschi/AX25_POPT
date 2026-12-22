@@ -56,6 +56,7 @@ from cfg.cfg_fnc import init_bbs_dir
 from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
+from cfg.port_kind import port_kind
 from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger, BBS_LOG
 from bbs.bbs_bin_encode import BinEncoder
@@ -1291,7 +1292,7 @@ class BBS:
             return 'waiting for the retry time'
         if self._is_bbs_connected(call) or self._is_bbs_connected(str(cfg.get('dest_call', '') or '')):
             return 'already connected'
-        limit = (self._fwd_port_cfg.get(port_id) or getNew_BBS_Port_cfg()).get('conn_limit', 1)
+        limit = self._port_cfg(port_id).get('conn_limit', 1)
         if len(self._get_port_connections(port_id)) >= limit:
             return 'port connect limit'
         return ''
@@ -2231,7 +2232,7 @@ class BBS:
     def _fwd_port_task(self):
         # Check Block Timer
         for fwd_port_id, fwd_port_vars in self._fwd_ports.items():
-            fwd_port_cfg = self._fwd_port_cfg.get(fwd_port_id, getNew_BBS_Port_cfg())
+            fwd_port_cfg = self._port_cfg(fwd_port_id)
             # Reset Port Block Timer
             if ((fwd_port_cfg.get('block_time', 30) * 60) <
                     (time.time() - fwd_port_vars.get('block_timer', time.time()))):
@@ -2505,9 +2506,17 @@ class BBS:
         self._fwd_BBS_q[bbs_call]['bbs_fwd_timeout'] = time.time()
         self._check_msg2fwd()
 
+    def _port_cfg(self, port_id) -> dict:
+        """ the saved fwd_port_cfg entry of the port, else the factory values for its kind: radio 1 kB per 3 min,
+            an IP link (AXIP, Telnet, ...; cfg.port_kind incl. the 'is radio' switch) without send limit (R43) """
+        entry = self._fwd_port_cfg.get(port_id)
+        if entry:
+            return entry
+        return getNew_BBS_Port_cfg(port_kind(POPT_CFG.get_port_CFG_fm_id(port_id)))
+
     # Block
     def _is_block_limit(self, port_id: int):
-        fwd_port_cfg = self._fwd_port_cfg.get(port_id, getNew_BBS_Port_cfg())
+        fwd_port_cfg = self._port_cfg(port_id)
         send_limit   = fwd_port_cfg.get('send_limit', 1)
         if send_limit:
             send_limit = send_limit  * 1024
@@ -2660,7 +2669,7 @@ class BBS:
         for port_id, fwd_port in self._fwd_ports.items():
             if self.is_fwd_stopping(port_id):
                 continue
-            fwd_port_cfg       = self._fwd_port_cfg.get(port_id, getNew_BBS_Port_cfg())
+            fwd_port_cfg       = self._port_cfg(port_id)
             conn_limit: int    = fwd_port_cfg.get('conn_limit', 1)
             port_tasks: list   = fwd_port.get('block_fwd_tasks', [])
             port_conn_c        = len(self._get_port_connections(port_id))

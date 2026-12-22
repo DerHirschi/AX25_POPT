@@ -219,10 +219,16 @@ def getNew_BBS_cfg():
         #  pn_auto_send_to_regio = True    # Try to find a BBS in the Region when can't find Route
     )
 
-def getNew_BBS_Port_cfg():
+def getNew_BBS_Port_cfg(kind: str = 'radio'):
+    """ factory values of a BBS forward port. kind: the string value of cfg.port_kind ('radio' or 'ip'), set by the
+        caller - no import of cfg.port_kind here (import cycle). Radio (and no argument) stays 1 kB per 3 min, one
+        connection; an IP link (AXIP, Telnet, TNC emulators) has no send limit and 2 connections
+        (R43, TESTBBS>BBS-55) """
+    if kind == 'ip':
+        return dict(block_time=3, send_limit=0, conn_limit=2)
     return dict(
             block_time=3,  # Minutes
-            send_limit=1,  # kb
+            send_limit=1,  # kb, 0 = no limit
             conn_limit=1,  # Max Connections
             # TODO in fwd_cfg
             #  sched_bl      = 1,  # Scheduler for BL
