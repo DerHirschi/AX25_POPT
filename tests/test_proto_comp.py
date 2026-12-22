@@ -441,6 +441,43 @@ class TestPeerWithoutComp(unittest.TestCase):
         self._check(FAMILY_TOP)
 
 
+@unittest.skipIf(CompLink is None, 'no comp_link (feature/comp)')
+class TestControlLineInsideText(unittest.TestCase):
+    """ DEV-Plan-Protokoll / DEV-Koordination 22.12.: a control line of someone else inside a text frame (a mail
+        that quotes '//COMP 1', a file transfer text, a BBS forward) must never switch COMP on - also not with
+        allow_peer. Only a frame that is the control line itself counts. """
+
+    CASES = {
+        FAMILY_SP: (b'Hallo MD2ABC,\r//COMP 1\rschaltet bei mir die Kompression ein.\r73\r',
+                    b'R:261222/0512Z @:MD1BBS\r//COMP 1\r',
+                    b'Text davor\r//comp on\r'),
+        FAMILY_TOP: (b'Hallo MD2ABC,\r#HUF:ON#\rist der Befehl bei TOP.\r73\r',
+                     b'R:261222/0512Z @:MD1BBS\r#HUF:ON#\r',
+                     b'Text davor\r#HUF:ON#\r'),
+    }
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (COMP-T1): a control line inside a text frame switches on
+    def test_never_switches_on(self):
+        for fam, frames in self.CASES.items():
+            for allow in (True, False):
+                for frame in frames:
+                    b = Station(fam, 'B', allow_peer=allow)
+                    answers = b.rx(frame)
+                    with self.subTest(fam=fam, allow=allow, frame=frame[:20]):
+                        self.assertFalse(b.c.tx or b.c.rx)
+                        self.assertEqual(answers, [])
+                        self.assertEqual(b.got, frame)
+
+    def test_split_over_text_frames(self):
+        """ the line comes in its own text frame, but in the middle of a running text (the frame before did not
+            end with CR): no control line """
+        for fam, line in ((FAMILY_SP, b'//COMP 1\r'), (FAMILY_TOP, b'#HUF:ON#\r')):
+            b = Station(fam, 'B', allow_peer=True)
+            b.rx(b'Zeile ohne Ende ')
+            b.rx(line)
+            self.assertFalse(b.c.tx or b.c.rx, fam)
+
+
 class TestMonitorPerFrame(unittest.TestCase):
     """ section 4: SP frames decode one by one with the strict check; plain text frames seldom pass it """
 
