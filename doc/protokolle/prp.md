@@ -1100,7 +1100,7 @@ BODY of OPT 42 `OCTL` (after unescaping):
 
 | TYPE | Name | FIELDS | Direction |
 |---|---|---|---|
-| 1 | `ANN` announce | `SIZE` (4, BE, transferred bytes) · `PSIZE` (1, 32–200) · `ORIG` (4, BE, size after decompression) · `COMP` (1: 0 none, 1 LZHUF) · `HASH` (32) · `BLHASH` (32) · `L` (1: BLIST pieces, 0 = BLIST inline) · [`BLIST` inline, `NB` × 8, only if `L` = 0] · `KIND` (1: 1 file, 2 service answer) · `NAME` (0–64, UTF-8, file name without path) | sender → |
+| 1 | `ANN` announce | `SIZE` (4, BE, transferred bytes) · `PSIZE` (1, 32–200) · `ORIG` (4, BE, size after decompression) · `COMP` (1: 0 none, 1 LZHUF) · `HASH` (32) · `BLHASH` (32) · `L` (1: BLIST pieces, 0 = BLIST inline) · [`BLIST` inline, `NB` × 8, only if `L` = 0] · `MTIME` (4, BE, Unix time of the file, 0 = unknown) · `KIND` (1: 1 file, 2 service answer) · `NAME` (0–64, UTF-8, file name without path) | sender → |
 | 2 | `QRY` ask for gaps | `ROUND` (1) | sender → |
 | 3 | `GAPS` gap list | `ROUND` (1) · `HAVE` (1: 0 nothing, 1 some, 2 complete) · `K` (1) · `K` × (`START` 2, `LEN` 2, BE) | receiver → |
 | 4 | `DONE` end | `RESULT` (1: 0 ok, 1 given up, 2 refused) | sender → / receiver → |
@@ -1149,7 +1149,7 @@ BODY of OPT 42 `OCTL` (after unescaping):
   object: 52 pieces, 2 blocks (BLIST 16 byte inline), 13 bursts, ≈ 86 s on air; with the quiet rule of B.6 on a
   shared channel realistically 5–20 min (mode `passive` for objects, D3: more).
 - Block check costs 8 byte per 32 pieces (0.13 %); 1 MiB object: 5243 pieces, 164 blocks, 7 list pieces.
-- `ANN` ≈ 20 + 7 + 14 + 76 + inline BLIST (0–64) + name + 6 ≈ 125–250 byte; `QRY` ≈ 48 byte; `GAPS` with 3 ranges
+- `ANN` ≈ 20 + 7 + 14 + 80 + inline BLIST (0–64) + name + 6 ≈ 130–255 byte; `QRY` ≈ 48 byte; `GAPS` with 3 ranges
   ≈ 62 byte. Control per round with one receiver: ≈ 250 byte, independent of the object size.
 
 ### C.5 Procedure (sender)
@@ -1182,7 +1182,8 @@ same time; a round never sends a piece twice.
 
 - `COMP` = 1: the whole object compressed with LZHUF (`fnc/lzhuf.py`) before splitting, only if it saves at least
   10 %. `ORIG` = size before, `SIZE` = size after.
-- Receiver: decompresses only after the HASH check, with output limit `ORIG` (and never above `obj_max`) and the time
+- Receiver: decompresses only after the HASH check; decompression **stops as soon as the output would exceed** `ORIG`
+  (never above `obj_max`; no check only afterwards) and at the time
   limit of the PRP limits (`MAX_S_PRP`); a larger output or a timeout = the object is dropped and counted as forged
   (security notice `prp_ui_obj_bomb`; B-0318: no "allowed" on error).
 - Decompression runs in the hub thread, never in the port thread.
@@ -1257,10 +1258,23 @@ same time; a round never sends a piece twice.
   signed `ANN` (or one from the allow list) brings the same HASH and the same BLHASH, the kept BLIST is checked
   against it, then every kept block against the BLIST; only then do they count and shorten the `GAPS` answer.
   Nothing is sent for passively collected objects.
-- Hand-over of a complete object: `KIND` 1 file → `data/prp_ui_in/<sender>/<NAME>` (name cleaned like the PRP admin
-  file module; an existing name gets a suffix), event to the file transfer manager (DEV-FileTransfer: list,
-  progress, acceptance); `KIND` 2 → the service of appendix B that asked for it (B.8 `on_done` with the bytes).
+- Hand-over of a complete object, `KIND` 1 file: through the hand-over function of DEV-FileTransfer
+  (`ax25/ax25_ft`, planned `handover(sender, name, data, verified, mtime)`), the same rules as file transfers over
+  connections (FILETRANSFER>PRP-2):
+  - folder `data/prp_ui_in/<SENDER>/`, SENDER = base call without SSID, upper case, cleaned;
+  - name through `ft_rx_guard.sanitize_filename` (empty result: `fallback_name`); an existing name gets the suffix
+    scheme of `RxFile`; never overwritten;
+  - acceptance: a directed object is trusted by key and tag; a broadcast object by `ui_obj_bc_from`;
+  - before writing: minimum free space as `ft_cfg` `min_free`, and the budgets `obj_in_max_sender` (per sender) and
+    `obj_in_max` (whole folder); over budget or too little space: not handed over, the object stays in the store,
+    notice in the log;
+  - file time = `MTIME` when given and not in the future, else the time of the hand-over;
+  - "unverified" (broadcast) is a mark in the event and in the history, never in the file name.
+- `KIND` 2 → the service of appendix B that asked for it (B.8 `on_done` with the bytes).
 - Disk full or write error: the object is dropped (no partial hand-over), notice in the log.
+- Display (file transfer manager: open objects, progress, "send to") belongs to DEV-GUI. The PRP side gives
+  `snapshot()` with plain values (per object: HASH, name, sender, size, blocks checked / total, round, state),
+  readable from the GUI thread.
 
 ### C.11 Parameters (configuration `prp_cfg`, local only like all `ui_*` settings)
 
@@ -1273,6 +1287,8 @@ same time; a round never sends a piece twice.
 | `ui_obj_bc_auto` | `false` | bool | want every broadcast object of the allow list |
 | `obj_max` | 1 MiB | 1 KiB – 8 MiB | object size |
 | `obj_store_max` | 50 MiB | 1 – 500 MiB | piece store |
+| `obj_in_max` | 200 MiB | 1 MiB – 10 GiB | received files in `data/prp_ui_in/` (C.10) |
+| `obj_in_max_sender` | 20 MiB | 1 MiB – `obj_in_max` | received files per sender |
 | `obj_psize` | 200 | 32 – 200 | piece size sent (D4) |
 | `rounds_max` | 6 | 1 – 10 | rounds of the sender |
 | `bc_resend_max` | 1 × (`L`+`N`) | 0 – 3 × (`L`+`N`) | pieces resent per broadcast object after round 1 |
@@ -1303,6 +1319,7 @@ profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must 
 | T9 | directed `ANN` with wrong tag / old counter / directed frame without tag | dropped, no `GAPS`; never read as broadcast; B.4 lock-out rules |
 | T10 | `ANN` with `SIZE` > `obj_max`, `PSIZE` 0/201, `L` + `N` > 65 536, wrong `L`, inline BLIST not matching BLHASH, `K` > 40, unknown FLAGS bit | dropped, throttled log, no exception |
 | T11 | LZHUF object whose output exceeds `ORIG` | dropped as bomb, notice, never more than `ORIG` byte written |
+| T12a | hand-over: name with path parts / reserved name / existing name; folder budget per sender full; too little free space | cleaned name, suffix, never overwritten; over budget: not handed over, stays in the store, log |
 | T12 | store full | oldest incomplete object evicted; a new `ANN` that does not fit is refused |
 | T13 | gap beacon: sender silent after round 1 | receiver sends `GAPS` after `gap_beacon_s`, at most 6 times |
 | T14 | connected traffic (AX.25 link with CLI text) on the same port during a transfer | the link's frames are never held by object frames |
