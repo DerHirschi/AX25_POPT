@@ -104,3 +104,17 @@ ENTRIES = [
     _bool('gui_cfg_rx_echo', 'gui', ('RX-Echo', 'RX echo'),
           ('Hauptschalter des RX-Echos.', 'Master switch of the RX echo.')),
 ]
+
+# user DB overview (DEV-UserDB, KOORDINATION>USERDB-34 c; audit Z16): only on branches whose defaults have it
+try:
+    from cfg.default_config import getNew_maniGUI_parm as _gui_defaults
+    _HAS_MAP_MAX = 'gui_parm_userdb_map_max' in _gui_defaults()
+except ImportError:                     # pragma: no cover
+    _HAS_MAP_MAX = False
+if _HAS_MAP_MAX:
+    ENTRIES.append(P(_BASE + 'gui_parm_userdb_map_max', 'gui', ('Nutzer-DB-Karte: höchstens Marker',
+                                                                'User DB map: most markers'),
+                     ('Die Übersicht der Nutzer-DB zeigt auf der Karte höchstens so viele Stationen, die zuletzt '
+                      'verbundenen zuerst. Ab Werk 1000.',
+                      'The user DB overview shows at most this many stations on its map, the ones connected last '
+                      'first. 1000 by default.'), 'int', range=(10, 20000), owner='DEV-UserDB'))

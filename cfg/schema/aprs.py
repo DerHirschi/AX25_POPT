@@ -15,7 +15,9 @@ GROUPS_MAX = 20                 # list entries (the schema limits the count; nam
 
 GROUPS = {
     'aprs.bulletins': ('APRS: Bulletins', 'APRS: Bulletins'),
+    'aprs.messages': ('APRS: Nachrichten', 'APRS: Messages'),
 }
+MSG_PATH_MAX_LEN = 80           # characters of a path text ('WIDE1-1,WIDE2-1'); at most 8 hops are used
 
 _OWNER = 'DEV-APRS'
 _G = 'aprs.bulletins'
@@ -42,4 +44,18 @@ ENTRIES = [
        f'Group bulletins (BLNnGROUP) that are reported, at most {GROUPS_MAX}. Empty = all. Names longer than '
        f'{BLN_GROUP_MAX} characters do not count. Everything is stored; general bulletins and announcements '
        'always.'), 'list', item_type='str', max_len=GROUPS_MAX, owner=_OWNER),
+    # sending messages (PRIO 32 M2, ax25aprs/aprs_msg_store.msg_default_path / reply_ack_on; audit Z16,
+    # KOORDINATION>CONFIG-48). Read at every message: no restart.
+    P('aprs_ais.aprs_msg_path', 'aprs.messages', ('Weg für Nachrichten', 'Path for messages'),
+      ('Digipeater-Weg für eigene Nachrichten und Bestätigungen auf Funk, z. B. WIDE1-1,WIDE2-1. Leer = direkt. '
+       'Höchstens 8 Einträge werden genutzt. APRS-IS: nie ein Weg.',
+       'Digipeater path of own messages and acks on radio, e.g. WIDE1-1,WIDE2-1. Empty = direct. At most 8 '
+       'hops are used. APRS-IS: never a path.'), 'str', max_len=MSG_PATH_MAX_LEN, owner=_OWNER),
+    P('aprs_ais.aprs_msg_port_paths.*', 'aprs.messages', ('Weg je Port', 'Path per port'),
+      ('Je Port ein eigener Weg; er gilt vor dem allgemeinen. Leer = direkt.',
+       'A path of its own per port; it comes before the general one. Empty = direct.'),
+      'str', max_len=MSG_PATH_MAX_LEN, owner=_OWNER),
+    P('aprs_ais.aprs_msg_reply_ack', 'aprs.messages', ('Reply-Acks senden', 'Send reply-acks'),
+      ('APRS-1.1-Reply-Acks nur an Stationen, die sie selbst benutzen. Ab Werk an.',
+       'APRS 1.1 reply-acks only to stations that use them themselves. On by default.'), 'bool', owner=_OWNER),
 ]

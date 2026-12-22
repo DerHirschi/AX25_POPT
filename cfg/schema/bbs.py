@@ -33,6 +33,7 @@ GROUPS = {
     'bbs.guest': ('BBS: Gäste', 'BBS: Guests'),
     'bbs.balance': ('BBS: PN-Verteilung', 'BBS: Mail balancing'),
     'bbs.fwd': ('BBS: Forward', 'BBS: Forward'),
+    'bbs.fwdneg': ('BBS: Forward-Aushandlung', 'BBS: Forward negotiation'),
 }
 
 _OWNER = 'DEV-BBS'
@@ -162,6 +163,24 @@ _ALL = [
       ('Nur diese Bulletin-Gruppen wirken. Ab Werk keine. Der Import übernimmt sie nicht.',
        'Only these bulletin groups take effect. None by default. Not taken over by an import.'),
       'list', item_type='str', max_len=16, owner=_OWNER),
+    # FWDNEG (PRIO 58e, doc/protokolle/bbs_fwdneg.md; audit Z16, KOORDINATION>CONFIG-48). Accepting is a decision
+    # of this sysop: an import never switches it on (IMPORT_NEVER_SWITCHED_ON), the block list stays local
+    P('bbs_main.fwdneg_accept', 'bbs.fwdneg', ('Aushandlung annehmen', 'Accept the negotiation'),
+      ('Diese BBS beantwortet eine Forward-Aushandlung (FWDNEG) einer anderen PoPT-BBS: annehmen, ein '
+       'Gegenangebot oder ablehnen, nach den eigenen Einstellungen. Gespeichert wird erst mit dem Klick des '
+       'Sysops. Ab Werk aus.',
+       'This BBS answers a forward negotiation (FWDNEG) of another PoPT BBS: accept, one counter offer or '
+       "refuse, by its own settings. Nothing is saved before the sysop's click. Off by default."),
+      'bool', owner=_OWNER),
+    P('bbs_main.fwdneg_send_path', 'bbs.fwdneg', ('Weg im Angebot senden', 'Send the path in the offer'),
+      ('Das Angebot nennt den Weg (PATH), wie die Gegenseite uns erreicht; nur Rufzeichen, keine Adressen. '
+       'Ab Werk an.',
+       'The offer gives the path (PATH) the other side reaches us on; calls only, no addresses. On by default.'),
+      'bool', owner=_OWNER),
+    P('bbs_main.fwdneg_block', 'bbs.fwdneg', ('Gesperrte Rufzeichen', 'Blocked calls'),
+      ('Von diesen Stationen nimmt die BBS keine Aushandlung an. Der Import übernimmt die Liste nicht.',
+       'The BBS accepts no negotiation from these stations. Not taken over by an import.'),
+      'list', item_type='call', owner=_OWNER),
 ]
 
 
