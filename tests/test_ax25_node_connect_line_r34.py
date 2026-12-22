@@ -50,7 +50,7 @@ class TestNodeConnectLine(unittest.TestCase):
         self.assertEqual(self.conn._reinit_cli.call_count, 1)
 
     def test_line_split_over_two_frames(self):
-        self._cmd(b'C MD4XXX\r')
+        self._cmd(b'C MD4XXX-2\r')
         self.assertFalse(self._rx(b'Hello\r*** connected '))
         self.assertTrue(self._rx(b'to NOD:MD4XXX-2\rmore'))
         self.assertFalse(self._rx(b' text\r'))

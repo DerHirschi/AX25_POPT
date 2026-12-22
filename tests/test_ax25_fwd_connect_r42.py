@@ -132,18 +132,26 @@ class TestNotExpected(_Base):
 
 
 class TestDestination(_Base):
-    def test_without_ssid_and_alias_match(self):
+    def test_typed_call_ssid_exact(self):
+        """ KOORDINATION>AX25-36 (2): a typed call must be the call of the answer, SSID exact, -0 = none """
         self.send(b'C MD4XXX\r')
-        self.assertTrue(self.rx(b'*** connected to MD4XXX-2\r'))
-        self.send(b'C BOX\r')
-        self.assertTrue(self.rx(b'MD4XXX-2} Connected to BOX:MD5BOX\r'))
-        self.assertEqual(self.remote(), ('MD5BOX', 'BOX'))
+        self.assertFalse(self.rx(b'*** connected to MD4XXX-2\r'))
+        self.assertTrue(self.rx(b'*** connected to MD4XXX-0\r'))
+        self.send(b'C NOD:MD5BOX-1\r')
+        self.assertTrue(self.rx(b'MD4XXX-0} Connected to BOX:MD5BOX-1\r'))
+        self.assertEqual(self.remote(), ('MD5BOX-1', 'BOX'))
 
-    def test_other_destination_never_taken(self):
-        """ Security SOLL S1: another destination than typed is foreign text, also as the only answer """
-        self.send(b'C DIGI\r')
-        self.assertFalse(self.rx(b'*** connected to MD4XXX\r'))
+    def test_other_call_never_taken(self):
+        """ Security SOLL S1: another call than typed is foreign text, also as the only answer """
+        self.send(b'C MD4XXX\r')
+        self.assertFalse(self.rx(b'*** connected to MD9BAD\r'))
         self.assertEqual(self.remote(), ('MD6NOD', ''))
+
+    def test_typed_alias_takes_the_resolved_call(self):
+        """ KOORDINATION>AX25-36 (2): an alias typed (no digit), the node answers with the call it resolved to """
+        self.send(b'C DIGI\r')
+        self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
+        self.assertEqual(self.remote(), ('MD4XXX', ''))
 
     def test_chat_line_is_no_command(self):
         """ Security SOLL S1: 'c u later' set an expectation (destination 'U') """
@@ -222,7 +230,10 @@ class TestSendData(unittest.TestCase):
         self.assertEqual(command_target(b'C 2 MD4XXX'), 'MD4XXX')
         self.assertEqual(command_target(b'connect md4xxx via MD2DIG'), 'MD4XXX')
         self.assertEqual(command_target(b'  CO NOD:MD4XXX'), 'NOD:MD4XXX')
-        for line in (b'C', b'C 2', b'cq MD4XXX', b'conv MD4XXX', b'', b'73', b'c u later', b'C MD4XXX!'):
+        self.assertEqual(command_target(b'C MD4XXX v MD2DIG,MD3DIG'), 'MD4XXX')
+        self.assertEqual(command_target(b'C BOX'), 'BOX')
+        for line in (b'C', b'C 2', b'cq MD4XXX', b'conv MD4XXX', b'', b'73', b'c u later', b'C MD4XXX!',
+                     b'C MD4XXX hello', b'con MD4XXX', b'C MD4XXX via', b'C TOOLONGALIAS'):
             self.assertIsNone(command_target(line), line)
 
 
