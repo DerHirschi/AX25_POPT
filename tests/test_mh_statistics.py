@@ -190,6 +190,7 @@ class TestPortStatistic(unittest.TestCase):
         stat.add_frame(1, _frame(flag='RR', raw_len=15, payload_len=0))
         stat._stat_minute -= timedelta(hours=1)       # same minute() one hour earlier
         stat.add_frame(1, _frame(flag='UI'))
+        stat.flush_pending()                          # the writer thread may not have run yet
         data = db.PortStat_insert_data.call_args[0][0]
         self.assertEqual((data['port_id'], data['N_pack'], data['n_I'], data['I'], data['DATA']),
                          (1, 2, 1, 30, 10))

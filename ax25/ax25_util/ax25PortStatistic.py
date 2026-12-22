@@ -7,20 +7,26 @@
     traffic monitor.
 
     Threads
-      * add_frame()          core tasker thread (via MH.mh_task)
+      * add_frame()          core tasker thread (via MH.mh_task); the rows of a finished minute go to a queue
+      * PortStat-Writer      writes the queued minute rows into the database (own thread, U3 r42: inserting
+                             them in the tasker at the first frame of each minute held it 0.35-1.5 s)
       * count_port_bytes()   port threads (RX in MH.mh_input, TX in ax25Port.tx_out)
       * get_*()              GUI / CLI / routing threads
 """
+import logging
 import threading
 import time
 from collections import deque
 from datetime import datetime
 
 from cfg.constant import SQL_TIME_FORMAT
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 BW_BUCKET_SEC = 10
 BW_BUCKETS = 60
+PENDING_MAX = 20000     # minute rows waiting for the database (one per port and minute); older ones are dropped
+WRITER_IDLE_S = 5.0     # the writer looks at the queue at least this often
 BW_CLOCK_BACK = 3       # the clock stood this many buckets behind the history: it was set back (NTP step)
 
 FRAME_TYPES = ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', 'FRMR')
@@ -49,6 +55,11 @@ class PortStatistic:
         self._clock             = time.time
         self._port_bytes_lock   = threading.Lock()
         self._port_bytes        = {}        # port_id -> [rx_bytes, tx_bytes, rx_frames, tx_frames]
+        self._pending           = deque()   # minute rows (dicts with port_id) for the database, oldest first
+        self._write_lock        = threading.Lock()      # one writer at a time: rows keep their order
+        self._wake              = threading.Event()
+        self._writer            = None
+        self._dropped           = 0
 
     def set_DB(self, sql_db):
         self._db = sql_db or None
@@ -71,10 +82,8 @@ class PortStatistic:
             return
         buf, self._stat_buf = self._stat_buf, {}
         self._stat_minute = now_min
-        for port_id, data_struc in buf.items():
-            data_struc = dict(data_struc)
-            data_struc['port_id'] = port_id
-            self._db.PortStat_insert_data(data_struc)
+        self._queue_rows(buf)
+        self._kick_writer()
 
     def _add_to_minute(self, port_id: int, ax_frame: dict):
         stat = self._stat_buf.get(port_id)
@@ -178,10 +187,63 @@ class PortStatistic:
             return
         with self._lock:
             buf, self._stat_buf = self._stat_buf, {}
+            self._queue_rows(buf)
+        self.flush_pending()            # in the caller's thread: everything is in the database afterwards
+
+    # ---- minute rows to the database (writer thread; save()/tests: caller) -----
+    def _queue_rows(self, buf: dict):
+        """ (lock held) rows of buf {port_id: struct} to the queue; at most PENDING_MAX rows wait """
         for port_id, data_struc in buf.items():
             data_struc = dict(data_struc)
             data_struc['port_id'] = port_id
-            self._db.PortStat_insert_data(data_struc)
+            self._pending.append(data_struc)
+        while len(self._pending) > PENDING_MAX:
+            self._pending.popleft()
+            self._dropped += 1
+        if self._dropped and log_throttled(logger, logging.WARNING, 'portstat_pending',
+                                           f'PortStatistic: database too slow, {self._dropped} oldest minute '
+                                           f'rows dropped'):
+            self._dropped = 0
+
+    def _kick_writer(self):
+        writer = self._writer
+        if writer is None or not writer.is_alive():
+            writer = self._writer = threading.Thread(target=self._writer_run, name='PortStat-Writer', daemon=True)
+            writer.start()
+        self._wake.set()
+
+    def _writer_run(self):
+        while True:
+            self._wake.wait(WRITER_IDLE_S)
+            self._wake.clear()
+            try:
+                self.flush_pending()
+            except Exception:   # never let the writer die: rows of later minutes still need it
+                logger.exception('PortStatistic: writer failed')
+
+    def flush_pending(self) -> int:
+        """ Write all queued minute rows (any thread, one at a time); returns the number written.
+        A row the database refuses is logged (throttled) and dropped, as the old direct insert did. """
+        written = 0
+        with self._write_lock:
+            while self._pending:
+                try:
+                    row = self._pending.popleft()
+                except IndexError:
+                    break
+                db = self._db
+                if not db:
+                    continue
+                try:
+                    db.PortStat_insert_data(row)
+                    written += 1
+                except Exception:
+                    log_throttled(logger, logging.ERROR, 'portstat_insert',
+                                  'PortStatistic: minute row not written', exc_info=True)
+        return written
+
+    def pending_rows(self) -> int:
+        return len(self._pending)
 
     def get_data_by_port(self, port_id: int):
         if not self._db:
@@ -197,4 +259,6 @@ class PortStatistic:
         if not self._db:
             return
         logger.info('PortStatistic: reset (DB data deleted)')
-        self._db.PortStat_delete_data()
+        with self._write_lock:
+            self._pending.clear()
+            self._db.PortStat_delete_data()

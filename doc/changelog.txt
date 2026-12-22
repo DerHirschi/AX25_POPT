@@ -16,6 +16,8 @@ Neu:
 - APRS-Einstellungen: Ungültige Zahlen in den Reitern IGate und Digi, Breite/Länge mit Komma oder ein ungültiger
   Server-Port im Reiter APRS-IS melden sich jetzt mit einem Hinweis; was gespeichert wird, ist wie bisher.
   Ein fehlgeschlagener CSV-Export im Wetterfenster zeigt eine Fehlermeldung.
+- Port-Statistik: Die Minutenwerte schreibt jetzt ein eigener Thread in die Datenbank. Zur vollen Minute hielt das
+  Schreiben bisher den Kern bis zu 1,5 s auf (Meldung „Core-Tasker: overload … _mh_task“).
 - Statistik: Tage der Zeitumstellung werden richtig gezählt (im März doppelte Werte um 3 Uhr, im Oktober fehlte die
   wiederholte Stunde); „24h“ sind auch an diesen Tagen 24 Stunden. Nach einem Neustart zeigen APRS, BBS, Logs usw.
   wieder Stundenwerte statt ein, zwei Tagesbalken.
