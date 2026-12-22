@@ -6,6 +6,7 @@ Tk-free core module. Config key 'dx_mode_cfg', local only (cfg/schema LOCAL_ONLY
 
 ports             [] = port of the DX alarm; else a fixed list (core/dx_mode keeps radio ports only)
 auto_on_dx_alarm  start with a DX alarm (X1: default OFF, by hand only)
+auto_reasons      X-H: station alarm reasons that start it (with auto_on_dx_alarm); default ['dx'], X10
 tail_min          after the DX alarm ends (only when the alarm switched the mode on)
 max_min           maximum time, then the mode ends (X7: 2 h)
 beacons_off       E2 + E3 (+ APRS beacons X4)
@@ -29,6 +30,10 @@ LIMITS = {
     'nodes_factor': (1, 4),     # DEV-NetRom reads 0 as 1 (normal), CORE>CONFIG-10
 }
 SWITCHES = ('auto_on_dx_alarm', 'beacons_off', 'bbs_fwd_off', 'ft_pause')
+# X-H (CORE>CONFIG-19): station alarm reasons of core/station_alarm.REASONS without the flood summary 'more'.
+# Written out here (no core import in cfg); tests/test_cfg_dx_mode_reasons.py checks they stay equal.
+AUTO_REASONS = ('new', 'back', 'rare', 'dx', 'unknown', 'list')
+AUTO_REASONS_DEFAULT = ('dx',)
 # overlay values per port: the same limits as the port settings (ax25/ax25_ports/port_limits.PORT_LIMITS,
 # ax25/ax25_l3/eax_config.EAX_LIMITS). Written out here: cfg.popt_config imports this module, and importing
 # the ax25 package from there is a circular import. tests/test_cfg_dx_mode.py checks they stay equal.
@@ -43,6 +48,7 @@ def getNew_dx_mode_cfg() -> dict:
     return dict(
         ports=[],
         auto_on_dx_alarm=False,
+        auto_reasons=list(AUTO_REASONS_DEFAULT),
         tail_min=10,
         max_min=120,
         beacons_off=True,
@@ -86,6 +92,15 @@ def _port_params(raw) -> dict:
     return result
 
 
+def normalize_auto_reasons(raw) -> list:
+    """ list of known reasons in AUTO_REASONS order, no doubles; missing, broken or empty -> the default """
+    if not isinstance(raw, (list, tuple)):
+        return list(AUTO_REASONS_DEFAULT)
+    wanted = {value for value in raw if isinstance(value, str)}
+    reasons = [reason for reason in AUTO_REASONS if reason in wanted]
+    return reasons or list(AUTO_REASONS_DEFAULT)
+
+
 def normalize_dx_mode_cfg(raw) -> dict:
     """ Config value -> a new, valid dict with exactly the known keys """
     raw = raw if isinstance(raw, dict) else {}
@@ -99,6 +114,7 @@ def normalize_dx_mode_cfg(raw) -> dict:
     ports = raw.get('ports')
     if isinstance(ports, (list, tuple)):
         result['ports'] = sorted({p for p in (_port_id(v) for v in ports) if p is not None})
+    result['auto_reasons'] = normalize_auto_reasons(raw.get('auto_reasons'))
     variant = raw.get('text_variant')
     if variant == '' or valid_variant(variant):
         result['text_variant'] = variant
