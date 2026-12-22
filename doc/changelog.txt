@@ -2076,7 +2076,7 @@ Neu:
 
 Fixes:
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
-  Benachrichtigung 'db_lost' hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
+  Benachrichtigung (Kategorie 'database') hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
   gingen still verloren.
 - Nachrichtencenter: „Alle als gelesen markieren“ (Menü Bearbeiten) war abgeschaltet und tat nichts. Jetzt gilt
   es für den gezeigten Reiter. Im PMS-Reiter betrifft es nur die PNs an die eigenen Sysop-Rufzeichen.

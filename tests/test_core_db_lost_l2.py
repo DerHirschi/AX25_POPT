@@ -1,7 +1,7 @@
 """
 L2 (gap audit R42 part 2, DB>CORE-17): a database lost in operation was only a log line. DEV-DB's DBBase tells
 its state listeners once (in the thread that met the loss, under the DB lock); the core only queues it there and
-the core tasker (1 s) shows it: system line in the monitor, notification 'db_lost', one ERROR line. get_db_state()
+the core tasker (1 s) shows it: system line in the monitor, notification 'database'/'db_lost', one ERROR line. get_db_state()
 gives the state to the status views. Invented values only.
 """
 import types
@@ -60,8 +60,9 @@ class TestDbLost(unittest.TestCase):
         core.api.sysmsg_to_gui.assert_called_once()
         self.assertIn(STATE['reason'], core.api.sysmsg_to_gui.call_args[0][0])
         pub.assert_called_once()
-        self.assertEqual(pub.call_args[0][0], 'db_lost')
-        self.assertEqual(pub.call_args[1]['key'], 'mysql')
+        self.assertEqual(pub.call_args[0][0], 'database')
+        self.assertEqual(pub.call_args[1]['key'], 'db_lost')
+        self.assertTrue(pub.call_args[1]['detail'].startswith('mysql: '))
         self.assertEqual(len(cm.output), 1)
 
     def test_monitor_gone_keeps_log_and_notify(self):

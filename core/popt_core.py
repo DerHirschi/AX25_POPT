@@ -740,7 +740,7 @@ class PoPTCore(object):
 
     def db_state_task(self):
         """ Core tasker (1 s), L2: a database lost in operation -> system line in the monitor, notification
-            'db_lost' (DEV-Plan-Headless category; a hub without it drops it) and one ERROR line """
+            'database'/'db_lost' (category of DEV-Plan-Headless; a hub without it drops it) and one ERROR line """
         q = getattr(self, '_db_lost_q', None)
         while q is not None:
             try:
@@ -754,8 +754,10 @@ class PoPTCore(object):
             except Exception as ex:     # the monitor may be gone (GUI closing); the log line stays
                 logger.debug(f"PH: db lost sysmsg: {ex!r}")
             from core import notify
-            notify.publish('db_lost', text, detail=str((state or {}).get('reason', '') or ''),
-                           key=str((state or {}).get('backend', '') or ''))
+            # one category 'database' for all DB cases (L2 here, L18 db_none/db_fallback/conn_hist_cut by
+            # DEV-Statistik): one switch for the user; the key tells the case
+            notify.publish('database', text, detail=f"{(state or {}).get('backend', '') or '?'}: "
+                                                    f"{(state or {}).get('reason', '') or ''}", key='db_lost')
 
     def get_db_state(self):
         """ L2: {'ok', 'backend', 'lost_since', 'reason', 'dropped'} of DEV-DB (any thread, no DB access), or
