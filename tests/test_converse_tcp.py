@@ -11,6 +11,7 @@ from collections import deque
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from cfg import log_helpers
 from cfg.converse_cfg import normalize_host_link, parse_tcp_target, tcp_target_text
 from cli.LocalConverse import TCP_LOGIN
 from cli.converse_tcp import TcpHostLink, TcpNet, TcpServer, plain_ip
@@ -311,6 +312,11 @@ class TestTransport(unittest.TestCase):
     def test_security_errors_mean_no_connect(self):
         """ fail closed (DEV-Security MUSS-1/-2): no socket.connect when the check throws or the
         security system is missing """
+        # every error is seen: the global log throttle would hide it from the second run on (R40, 20 runs)
+        p = patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle())
+        p.start()
+        self.addCleanup(p.stop)
+
         def boom(*a, **k):
             raise RuntimeError('security down')
         cases = (('allow_tx throws', SimpleNamespace(allow_tx=boom, register_service=lambda *a, **k: None,
