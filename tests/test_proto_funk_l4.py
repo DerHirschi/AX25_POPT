@@ -314,6 +314,59 @@ def run_orphan(seed):
     return res
 
 
+def run_cli(kw, seed, cmds=(b'\r', b'H\r', b'?\r', b'P\r', b'V\r')):
+    """ A types commands at node B over the circuit; B answers with its real NODE CLI (tests/cli_fake.make_cli,
+        the output goes into B's L4 session as the CLI would send it). All output reaches A, in order. The first
+        line only gets the C text; H is the long one (about 3.4 kB). """
+    key = ('cli', _desc(kw), seed, tuple(cmds))
+    if key in _RUNS:
+        return _RUNS[key]
+    res = _Result(key)
+    from tests.cli_fake import make_cli
+    with _Run(seed, **kw) as r:
+        a, b = r.open(res)
+        if a is not None:
+            out = bytearray()
+
+            def b_send(d, use_prp=False, **_kw):
+                out.extend(bytes(d))
+                return b.send_data(bytes(d), gui_echo=False)
+            c, _sent = make_cli('NODE', call=USER_A)
+            c._connection.send_data.side_effect = b_send
+            b.cli = c
+            t0 = r.s.clock.now
+            mark = len(a.rx_buf_rawData)
+            for cmd in cmds:
+                n = len(out)
+                a.send_data(cmd, gui_echo=False)
+
+                def cond():
+                    r.watch(a)
+                    return (len(out) > n and bytes(a.rx_buf_rawData[mark:]) == bytes(out)) or not r.circuit_ok(a)
+                r.l4.run_until(cond, WORK_MAX_S)
+            got = bytes(a.rx_buf_rawData[mark:])
+            res.check('daten', len(out) > 3000 and got == bytes(out), f'A got {len(got)}/{len(out)} byte of output')
+            res.check('circuit_bleibt', r.circuit_ok(a))
+            r.figures(res, a, len(out) + sum(len(x) for x in cmds), t0)
+    _RUNS[key] = res
+    return res
+
+
+class TestL4Cli(_Base):
+    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1): the INFOACK for A's next command waits in B's L2 queue
+    def test_cli_long_output_clean_channel(self):          # behind the help text, A's circuit fails ('failure')
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_cli(CLEAN, seed))
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1)
+    def test_cli_long_output_on_air(self):
+        for kw in ON_AIR:
+            for seed in SEEDS:
+                with self.subTest(_desc(kw), seed=seed):
+                    self.assertRun(run_cli(kw, seed))
+
+
 class TestL4CleanChannel(_Base):
     """ 1200 Bd half duplex without foreign traffic and loss """
 
