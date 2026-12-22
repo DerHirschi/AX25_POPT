@@ -31,6 +31,12 @@ Neu:
   wurde die Jahresansicht auf einem Raspberry Pi vorher nicht fertig.
 - CLI-Befehl RULE (Sysop, nur nach SYS): zeigt die eingeschalteten eigenen Automatik-Regeln mit
   CLI-Auslöser; RULE FIRE <Befehl> löst sie aus (nächster Takt, Funk-Aktionen hinter der Sendebremse).
+- Routing › Netz › Schema: Ein Link mit sehr vielen Zielen bündelt seine Linien nicht mehr in einem einzigen Punkt.
+  Große Gruppen bekommen je Bogenstück einen sichtbaren Anker auf einem Bogen vor dem Ring, gemessene Wege laufen
+  diesen Bogen entlang statt quer durch den Ring, Zielnamen erscheinen, wo Platz ist, und die Sperr-Marken
+  (E< E> T) stehen neben der Linie statt auf Namen. Jede Link-Gruppe ist mindestens 20° breit.
+- Routing/IP: Wie TNN nimmt PoPT IP-Datagramme in einem UI-Frame nur bis 256 Byte an; längere werden verworfen und
+  gezählt (IPSTAT *). Die Grenze ist unter Routing › Konfiguration › IP › Grenzen einstellbar (0 = ohne Grenze).
 - Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Schalter "altes PoPT-Prompt erlauben" je Station
   (ab Werk aus) schickt PoPT direkt nach dem eigenen Connect einmal SYS (bzw. den Login-Befehl der Station) und
   beantwortet genau ein altes Prompt "Enter password chars>" in den nächsten 30 Sekunden. Nur bei direkter
