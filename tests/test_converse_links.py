@@ -418,6 +418,31 @@ class TestTransport(unittest.TestCase):
         self.tick(10)
         self.assertEqual(len(self.A.dialed), 2)
 
+    def test_silent_stale_partner_is_redialed_soon_after_the_timeout(self):
+        """ Converse hunt R42 round 2 (TEST03): after kill + quick restart TNN took our SABM as a reset
+        of its old session and sent nothing at all (no PING): 60 s HOST timeout, then 90 s more to the
+        next dial. Now the first timeout in a row dials again after 5 s; the second keeps the clock and
+        still gets the setup hint. """
+        silent = SimpleNamespace(incoming=[], lc=SimpleNamespace(accept_host_link=lambda conn: True))
+        self.peers['MD2NOD'] = silent
+        for _ in range(3):
+            self.tick()                                     # dial, convers, HOST (no answer)
+        self.tick(61)
+        p = self.A.lc._permlinks.get('md2nod')
+        self.assertEqual((p.state, p.reason), ('idle', 'timeout'))
+        self.assertEqual(len(self.A.dialed), 1)
+        self.tick(4)
+        self.assertEqual(len(self.A.dialed), 1)
+        self.tick(2)
+        self.assertEqual(len(self.A.dialed), 2)             # 5 s, not 90 s
+        for _ in range(2):
+            self.tick()
+        with self.assertLogs('', 'INFO') as logs:
+            self.tick(61)                                   # second timeout in a row
+        self.assertIn('no HOST answer from the partner', '\n'.join(logs.output))
+        self.tick(10)
+        self.assertEqual(len(self.A.dialed), 2)             # back on the normal retry clock
+
     def test_engine_drop_disconnects_with_reason(self):
         self.connect()
         out = self.A.lc._permlinks.get('md2nod').handle
@@ -467,7 +492,7 @@ class TestTransport(unittest.TestCase):
         """ TNN on TEST01 (21.12.): a caller not in its partner list is a user, HOST is ignored """
         self.B.lc._permlinks.configure([])
         with self.assertLogs('', 'INFO') as logs:
-            for _ in range(70):
+            for _ in range(66):                             # the timeout, before the quick retry (5 s)
                 self.tick()
         rows = self.A.lc.link_rows()
         self.assertEqual((rows[0]['state'], rows[0]['reason']), ('idle', 'timeout'))

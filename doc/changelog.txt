@@ -350,6 +350,10 @@ Neu:
   (Gespräche, Bulletins, Ausgang) bietet „Auf der Karte zeigen“, „Nachricht an …“ und „In User-DB öffnen“.
   „Nachricht an …“ öffnet nur das Fenster für eine neue Nachricht mit dem Empfänger; gesendet wird erst mit
   dem Knopf. „Auf der Karte zeigen“ ist grau, solange die Position der Station unbekannt ist.
+- Behoben: Converse-Host-Link nach schnellem Neustart von PoPT: Antwortete der Partner (TNN) gar nicht auf HOST,
+  weil er noch die alte Sitzung hielt, wartete PoPT nach dem 60-s-Timeout noch 90 s bis zum nächsten Anruf.
+  Jetzt ruft PoPT beim ersten Timeout nach 5 s neu an (der Link ist dann sofort oben); der Rückzug bei
+  weiteren Fehlversuchen bleibt wie bisher und wird durch den schnellen Anruf nicht verlängert.
 - Behoben: Converse-Fenster „Rauswerfen“: Ein Nutzer einer Converse-Station hing danach. Jede Eingabe ging ins
   Leere, auch /q, und PoPT trennte nicht. Jetzt endet die Sitzung wie bei /q („Converse session terminated“, dann
   Trennung); im Converse am Knoten geht es sofort zurück zum Prompt. Gefunden gegen TNN-convers im Testnetz.

@@ -160,12 +160,16 @@ class PermLinks:
         p.statetime = self._clock()
         p.note(p.statetime, 'failed', reason)
 
-    def retry_soon(self, p):
-        """ The partner still held our old link (hostproto.STALE_REASON): on the first try the next
-        one comes after STALE_RETRY s instead of the doubled wait; later tries keep the clock """
+    def retry_soon(self, p, why: str = 'stale host session'):
+        """ The partner still held our old link (hostproto.STALE_REASON, or no HOST answer at all on the
+        first try): the next try comes after STALE_RETRY s instead of the doubled wait; later tries keep
+        the clock """
         if p.tries <= 1:
             p.retrytime = min(p.retrytime, self._clock() + STALE_RETRY)
-            p.note(self._clock(), 'retry soon', 'stale host session')
+            # the quick try must not push the back-off one step further (due() doubles the wait)
+            if p.waittime != WAIT_FIRST:
+                p.waittime = max(75, p.waittime / 2)
+            p.note(self._clock(), 'retry soon', why)
 
     def up(self, p, handle):
         now = self._clock()

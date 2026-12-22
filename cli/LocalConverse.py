@@ -737,6 +737,11 @@ class LocalConverse:
                 self._permlinks.failed(p, reason or 'no link')
                 if reason == STALE_REASON:
                     self._permlinks.retry_soon(p)
+                elif sent_host and reason == 'timeout' and self._host_timeouts(p) == 1:
+                    # Converse hunt R42 round 2: after a quick restart TNN takes our SABM as a reset of
+                    # its old session and may stay silent (no PING, so no STALE_REASON): our DISC at
+                    # the timeout ends that session, the next dial works at once - after 5 s, not 90 s
+                    self._permlinks.retry_soon(p, 'no HOST answer')
             replaced = reason == 'link reorg' and p in self._tcp_pending.values()
             if reason != LOOP_REASON and not p.held and not replaced:
                 # (a link replaced by a new TCP link of the partner: no fallback way)
@@ -777,7 +782,7 @@ class LocalConverse:
         """ Dial attempts in a row (newest first) that ended without a HOST answer """
         count = 0
         for _when, event, why in reversed(p.history):
-            if event == 'connecting':
+            if event in ('connecting', 'retry soon'):
                 continue
             if event != 'failed' or why != 'timeout':
                 break
