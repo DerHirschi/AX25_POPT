@@ -400,10 +400,10 @@ class TestDefaultsOff(Base):
         from cfg.cfg_transfer import IMPORT_NEVER_SWITCHED_ON, _never_switched_on
         self.assertIn(('bbs', 'send'), IMPORT_NEVER_SWITCHED_ON['web'])
         self.assertIn(('bbs', 'send_bulletins'), IMPORT_NEVER_SWITCHED_ON['web'])
-        for path in IMPORT_NEVER_SWITCHED_ON['web']:
-            new = {'bbs': {'send': True, 'send_bulletins': True}}
+        for path in IMPORT_NEVER_SWITCHED_ON['web']:       # also enabled of both areas (SECURITY>CONFIG-19 W6)
+            new = {'bbs': {'send': True, 'send_bulletins': True, 'enabled': True}, 'sys': {'enabled': True}}
             _never_switched_on({'bbs': {'send': False}}, new, path)
-            self.assertIs(new['bbs'][path[1]], False, path)
+            self.assertIs(new[path[0]][path[1]], False, path)
 
     def test_m5_remote_set_refused(self):
         from cfg.schema import LOCAL_ONLY_SECTIONS

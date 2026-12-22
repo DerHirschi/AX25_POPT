@@ -556,6 +556,10 @@ IMPORT_LOCAL_PATHS = {
     # TNC2-EMU symlink of the pty: a path on this computer, an import must not plant or move it
     # (SECURITY>CONFIG-11 NIT). Only this field: the other port fields move with an import (CONFIG>PRP-10).
     'port_cfgs': (('*', 'parm_tnc2emu', 'pty_link'),),
+    # web listeners (SECURITY>CONFIG-19 SOLL W6): the address a listener binds to, the certificate paths on this
+    # computer and the proxy/host trust are this host's own; a foreign file must not move or open them
+    'web': tuple((area, key) for area in ('bbs', 'sys')
+                 for key in ('host', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes
@@ -724,7 +728,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     # by the local sysop, like the remote admin lock (_PROTECTED_PRP_PREFIX); a file may switch them off
     'prp_cfg': (('ui_enabled',), ('admin_run_cmd',), ('ui_obj_enabled',), ('ui_obj_passive',)),
     # webmail (SECURITY>WEB-12 M5): writing mails over the web page is a decision of the local sysop
-    'web': (('bbs', 'send'), ('bbs', 'send_bulletins')),
+    # web listeners (SECURITY>CONFIG-19 SOLL W6): a file may switch a web area off, never on
+    'web': (('bbs', 'send'), ('bbs', 'send_bulletins'), ('bbs', 'enabled'), ('sys', 'enabled')),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 
