@@ -45,8 +45,8 @@ greift der Fallback (Abschnitt 5).
      (`L`) bleiben untereinander in ihrer Reihenfolge. Auf dieser Annahme beruht die Regel für wartende Frames
      davor.
    - Modulo 128: Dire Wolf 1.6 zeigt die Folgenummern richtig an (gemessen, auch ohne vorheriges SABME). Es
-     erkennt das Modulo aber am Inhalt des Frames. Darum vergleicht der Zuordner bei Modulo 128 keine
-     Folgenummern und ordnet nur über die Reihenfolge zu.
+     erkennt das Modulo aber am Inhalt des Frames. Darum nimmt der Zuordner bei Modulo 128 eine Zeile an, wenn
+     sie zur Modulo-128- oder zur Modulo-8-Lesart derselben Bytes passt. Ein Frame mit anderen Nummern passt nie.
 3. `PTT k = 0`: Alle Frames, die seit `PTT k = 1` gesendet wurden, bekommen `t_end` = Zeit dieser Zeile
    (`time.monotonic()` beim Lesen) und die Quelle `ptt`.
 4. Halbduplex: Das Ende der Aussendung ist für jeden ihrer Frames richtig, weil die Gegenstation erst danach

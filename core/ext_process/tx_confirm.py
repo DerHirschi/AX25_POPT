@@ -146,12 +146,16 @@ def parse_line(line: str):
     return 'tx', int(m.group(1)), FrameKey(mon.group(1), mon.group(2), via, ftype, cr, ns, nr, pf)
 
 
-class _Pending:
-    __slots__ = ('frame_id', 'key', 'deadline', 'since', 'on_air', 'missed')
+def _fits(keys, shown: FrameKey) -> bool:
+    return any(k.matches(shown) for k in keys)
 
-    def __init__(self, frame_id, key, deadline, since):
+
+class _Pending:
+    __slots__ = ('frame_id', 'keys', 'deadline', 'since', 'on_air', 'missed')
+
+    def __init__(self, frame_id, keys, deadline, since):
         self.frame_id = frame_id
-        self.key = key
+        self.keys = keys        # the readings of the frame Dire Wolf may show (two at modulo 128)
         self.deadline = deadline
         self.since = since
         self.on_air = False
@@ -192,17 +196,19 @@ class TxConfirm:
         """ the port wrote this frame to Dire Wolf. False = no confirmation will come (tracker off,
             frame not decodable, too many waiting): the caller keeps today's behaviour for it """
         key = key_from_bytes(frame_bytes, modulo)
+        keys = (key,)
         if key is not None and modulo == 128:
             # Dire Wolf tells modulo 8 from 128 by the frame's contents (measured right with 1.6, but a guess):
-            # here the order alone decides, no sequence numbers compared
-            key = key._replace(ns=None, nr=None, pf=None)
+            # its line is taken if it fits the modulo 128 OR the modulo 8 reading of the same bytes
+            alt = key_from_bytes(frame_bytes, 8)
+            keys = (key, alt) if alt is not None else keys
         now = self._clock()
         with self._lock:
             if not self.enabled or key is None or len(self._pending) >= MAX_PENDING:
                 return False
             start = max(now, self._pending[-1].deadline - self._base) if self._pending else now
             deadline = start + self._base + 2.0 * max(0.0, float(airtime_s))
-            self._pending.append(_Pending(frame_id, key, deadline, now))
+            self._pending.append(_Pending(frame_id, keys, deadline, now))
             return True
 
     def feed(self, line: str, t: Optional[float] = None):
@@ -227,11 +233,11 @@ class TxConfirm:
     def _on_air(self, key: FrameKey):
         items = list(self._pending)
         for idx, item in enumerate(items):
-            if not item.on_air and item.key.matches(key):
+            if not item.on_air and _fits(item.keys, key):
                 break
         else:
             for old in self._expired:
-                if old.matches(key):                # ours, but sent after its time limit (busy channel):
+                if _fits(old, key):                 # ours, but sent after its time limit (busy channel):
                     self._expired.remove(old)       # the format and the matching work
                     self.stats['late'] += 1
                     self._fails = 0
@@ -266,7 +272,7 @@ class TxConfirm:
         self._out.append(Confirm(item.frame_id, None, SOURCE_NONE))
         self.stats['none'] += 1
         self.stats['busy'] += 1
-        self._expired.append(item.key)
+        self._expired.append(item.keys)
 
     def _fail(self, item: _Pending):
         self._out.append(Confirm(item.frame_id, None, SOURCE_NONE))
