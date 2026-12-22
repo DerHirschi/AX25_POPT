@@ -90,6 +90,14 @@ oder Ergänzungen gegenüber TF.
                                                     Hostmode-Block nach dieser Zeit
   tf_defaults      dict                             Startwerte der TF-Parameter (Tab. 5)
 
+  tf_defaults (E1): In den Port-Einstellungen das Feld "TF-Startwerte",
+  Paare aus TF-Befehl und Wert ("T 30  W 10  @T3 30000"; Komma, Semikolon
+  und "=" zählen als Leerzeichen; "M -" = keine Monitor-Arten). Jeder Wert
+  wird mit dem TF-Befehl selbst geprüft, die Grenzen sind also dieselben wie
+  bei ESC/Hostmode. Was der Befehl abweisen würde, keine Zahl ist oder kein
+  Startwert ist (z. B. U), lehnt die GUI mit "nicht übernommen: ..." ab.
+  Beim Laden einer Konfiguration (Import) fallen solche Werte still weg.
+
   Ab Werk gibt es keinen TNC2-EMU-Port. Die Typen TNC-EMU-TCP-SRV und
   TNC-EMU-TCP-CL (reines KISS) bleiben unverändert.
   Jeder Port nimmt genau EINEN Client an. Weitere Clients werden abgewiesen

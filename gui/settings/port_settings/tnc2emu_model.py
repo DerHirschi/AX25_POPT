@@ -11,8 +11,9 @@ is already a PoPT station of another CLI type is an error (no second L2 on the s
 """
 from ax25.ax25_ports.tnc_emu.config import (
     normalize_tnc2emu_cfg, TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, CHANNELS_MIN, CHANNELS_MAX,
-    CALL_MAX, SER_BAUDS, PORT_TYPE, NOT_RADIO_TYPES,
+    CALL_MAX, SER_BAUDS, PORT_TYPE, NOT_RADIO_TYPES, tf_default_value,
 )
+from ax25.ax25_ports.tnc_emu.commands import TF_DEFAULTS
 from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format, norm_bind
 from cfg.constant import CLI_TYP_TNC
 
@@ -26,7 +27,8 @@ INTERN_CALL = 'TNC2'                # default client call behind the internal pa
 INTERN_BAUD = 19200                 # L2 timers of the pair (memory link): 1200 delayed the first data ~10 s
 
 FORM_TEXT = ('transport', 'tcp_bind', 'tcp_port', 'pty_link', 'ser_dev', 'ser_baud', 'ser_format',
-             'radio_port', 'channels', 'mycalls', 'start_mode', 'radio_params', 'kiss_mode', 'resync_timeout')
+             'radio_port', 'channels', 'mycalls', 'start_mode', 'radio_params', 'kiss_mode', 'resync_timeout',
+             'tf_text')
 FORM_BOOL = ('ser_rtscts',)
 
 
@@ -63,6 +65,35 @@ def parse_radio_choice(text):
         return None
 
 
+# ------------------------------------------------------------------ TF start values (E1)
+def tf_text(values) -> str:
+    """ tf_defaults -> 'T 30  W 10  @T3 30000' in the order of the TF table """
+    values = dict(values or {})
+    order = [key for key in TF_DEFAULTS if key in values] + (['Y'] if 'Y' in values else [])
+    return '  '.join(f'{key} {values[key]}' if str(values[key]) != '' else f'{key} -' for key in order)
+
+
+def parse_tf_text(text, channels=CHANNELS_MAX):
+    """ 'T 30, W=10 @t3 30000' -> (tf_defaults, refused parts). Pairs of TF command and value; ',', ';'
+    and '=' count as spaces. 'M -' sets no monitor flags. """
+    words = str(text or '').replace(',', ' ').replace(';', ' ').replace('=', ' ').split()
+    values, bad = {}, []
+    pos = 0
+    while pos < len(words):
+        key = words[pos].upper()
+        if pos + 1 >= len(words):
+            bad.append(words[pos])
+            break
+        value = words[pos + 1]
+        checked = tf_default_value(key, '' if key == 'M' and value == '-' else value, channels)
+        if checked is None:
+            bad.append(f'{words[pos]} {value}')
+        else:
+            values[key] = checked
+        pos += 2
+    return values, bad
+
+
 def parse_calls(text) -> list:
     """ 'md1abc, MD1ABC-1 md1abc' -> ['MD1ABC', 'MD1ABC-1'] (order kept, no doubles). """
     out = []
@@ -94,6 +125,7 @@ def tnc2emu_form(parm, port_cfgs=None) -> dict:
         channels=str(cfg['channels']), mycalls=' '.join(cfg['mycalls']), start_mode=cfg['start_mode'],
         radio_params=cfg['radio_params'], kiss_mode=cfg['kiss_mode'],
         resync_timeout=str(cfg['resync_timeout']), tf_defaults=dict(cfg['tf_defaults']),
+        tf_text=tf_text(cfg['tf_defaults']),
     )
 
 
@@ -173,6 +205,12 @@ def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None):
     if resync is None or not RESYNC_RANGE[0] <= resync <= RESYNC_RANGE[1]:
         errors.append(('resync_timeout', 't2e_err_range', RESYNC_RANGE))
     raw['resync_timeout'] = resync or 0
+
+    if 'tf_text' in form:
+        tf_channels = channels if channels is not None and CHANNELS_MIN <= channels <= CHANNELS_MAX else CHANNELS_MAX
+        raw['tf_defaults'], bad = parse_tf_text(form.get('tf_text'), tf_channels)
+        if bad:
+            errors.append(('tf_text', 't2e_err_tf', ('; '.join(bad),)))
     cfg = normalize_tnc2emu_cfg(raw)
     if radio == INTERN_RADIO:
         cfg['radio_port'] = INTERN_RADIO    # only until saving: create_intern_pair() puts the real port in

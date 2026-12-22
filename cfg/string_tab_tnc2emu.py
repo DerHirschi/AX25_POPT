@@ -1351,6 +1351,44 @@ for _key, _texts in _ACKW.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
 
+# E1 (Lückenprüfung Einrichten): TF start values in the port settings
+_SETUP = {
+    't2e_tf_text': (
+        'TF-Startwerte:', 'TF start values:', 'TF-startwaarden:', 'Valeurs TF au démarrage :',
+        'Startovní hodnoty TF:', 'Wartości startowe TF:', 'Valores iniciais TF:', 'Valori iniziali TF:',
+        'Стартовые значения TF:', 'Стартові значення TF:', 'Valores iniciales TF:'),
+    't2e_tf_hint': (
+        'TF-Befehl und Wert, z. B. „T 30  W 10  @T3 30000“. Gilt nach jedem Start des Ports; '
+        'leer = TF-Vorgaben. Grenzen wie bei den ESC-Befehlen.',
+        'TF command and value, e.g. "T 30  W 10  @T3 30000". Applies after every start of the port; '
+        'empty = TF defaults. Limits as for the ESC commands.',
+        'TF-commando en waarde, bv. "T 30  W 10  @T3 30000". Geldt na elke start van de poort; '
+        'leeg = TF-standaard. Grenzen als bij de ESC-commando\'s.',
+        'Commande TF et valeur, p. ex. « T 30  W 10  @T3 30000 ». Vaut après chaque démarrage du port ; '
+        'vide = valeurs TF par défaut. Limites comme pour les commandes ESC.',
+        'Příkaz TF a hodnota, např. „T 30  W 10  @T3 30000“. Platí po každém startu portu; '
+        'prázdné = výchozí TF. Meze jako u příkazů ESC.',
+        'Polecenie TF i wartość, np. „T 30  W 10  @T3 30000”. Obowiązuje po każdym starcie portu; '
+        'puste = domyślne TF. Granice jak dla poleceń ESC.',
+        'Comando TF e valor, p. ex. "T 30  W 10  @T3 30000". Vale após cada arranque da porta; '
+        'vazio = predefinições TF. Limites como nos comandos ESC.',
+        'Comando TF e valore, p. es. "T 30  W 10  @T3 30000". Vale dopo ogni avvio della porta; '
+        'vuoto = valori TF predefiniti. Limiti come per i comandi ESC.',
+        'Команда TF и значение, напр. «T 30  W 10  @T3 30000». Действует после каждого запуска порта; '
+        'пусто = значения TF по умолчанию. Границы как у команд ESC.',
+        'Команда TF і значення, напр. «T 30  W 10  @T3 30000». Діє після кожного запуску порту; '
+        'порожньо = типові значення TF. Межі як у команд ESC.',
+        'Comando TF y valor, p. ej. "T 30  W 10  @T3 30000". Vale tras cada arranque del puerto; '
+        'vacío = valores TF por defecto. Límites como en los comandos ESC.'),
+    't2e_err_tf': (
+        'nicht übernommen: {}', 'not taken: {}', 'niet overgenomen: {}', 'non repris : {}', 'nepřevzato: {}',
+        'nie przyjęto: {}', 'não aceite: {}', 'non accettato: {}', 'не принято: {}', 'не прийнято: {}',
+        'no aceptado: {}'),
+}
+for _key, _texts in _SETUP.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
 
 def _build() -> dict:
     table = {}
