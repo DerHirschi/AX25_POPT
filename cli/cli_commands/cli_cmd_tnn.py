@@ -5,6 +5,11 @@ TNN user commands of the node CLI (U1 gap list, KANN; sketch DEV-CLI/SKIZZE_TNN_
     TALK <call> <text>   one line to another user of this PoPT, by call (CH does it by channel)
     TALK <call>          talk mode: every line goes to the user until /Q (or Ctrl-Z), TALK_IDLE
                          seconds without input or the user leaving; his lines show up at once
+    STAT P|E|L|I [...]   the TNN status letters: PSTAT, CSTAT, BWSTAT, IPSTAT (the rest of the line goes along)
+
+Short forms like TNN (PRIO 9 E10, DEV-Converse report, decision DEV-Koordination): T = TALK, S = STAT. STAT runs
+the target command through the normal right check (get_allowed_cmds): a letter whose command the station may not
+use answers like an unknown command.
 
 TALK finds the user among the connections that have a CLI (not the own one, no BBS forward):
 the exact call with SSID, or the call without SSID if exactly one connection has it. The line
@@ -16,12 +21,15 @@ import time
 from datetime import datetime, timezone
 
 from cli.cli_help.registry import CliCmd
+from cli import cli_cmd_log as cmd_log
 from cli.cli_modulBase import CliModulBase
 
 TALK_MAX = 200          # characters of one TALK line
 TALK_STATE = 11         # CLI state of the talk mode (free: 0-7, 10, 20, 21, 30, 50 are taken)
 TALK_IDLE = 600         # seconds without own input: the talk mode ends
 TALK_END = ('/Q', '/QUIT', '\x1a')
+# STAT letter -> command (TNN: S P ports, S E connections, S L links/bandwidth, S I IP)
+STAT_LETTERS = {'P': 'PSTAT', 'E': 'CSTAT', 'L': 'BWSTAT', 'I': 'IPSTAT'}
 
 
 def _base(call: str) -> str:
@@ -49,8 +57,10 @@ def find_talk_targets(connections, own_conn, call: str) -> list:
 class CliCmdTnn(CliModulBase):
     CLI_CMDS = (
         CliCmd('TIME', 2, 'cmd_time', short='Date and time of this node', area='node', log_args='none'),
-        CliCmd('TALK', 2, 'cmd_talk', short='Send one line to another user of this node', area='node',
-               log_args='none'),
+        CliCmd('TALK', 1, 'cmd_talk', short='Send one line to another user of this node', area='node',
+               log_args='none'),        # 1: 'T' is TALK like TNN (PRIO 9 E10)
+        CliCmd('STAT', 1, 'cmd_stat', short='Status like TNN: S P|E|L|I (PSTAT CSTAT BWSTAT IPSTAT)', area='stat',
+               deny=('BOX', 'MCAST')),  # 1: 'S' is STAT like TNN (PRIO 9 E10); in the BOX 'S' stays send
     )
 
     def __init__(self, cli_main):
@@ -84,6 +94,24 @@ class CliCmdTnn(CliModulBase):
             return list(self._popt_handler.get_all_connections().values())
         except Exception:         # no connection list (e.g. during shutdown): nobody to reach
             return []
+
+    def cmd_stat(self):
+        """ S P|E|L|I [...]: the TNN status letter runs its PoPT command with the rest of the line """
+        words = list(self._parameter)
+        letter = words[0].decode(self._get_encoding()[0], 'ignore').strip().upper() if words else ''
+        target = STAT_LETTERS.get(letter)
+        if target is None:
+            return '\r # S P = PSTAT, S E = CSTAT, S L = BWSTAT, S I = IPSTAT\r'
+        cli = self._cliMain
+        if target not in cli.get_allowed_cmds() or target not in cli._command_set:
+            cli._log_cmd(target, cmd_log.RES_DENIED)
+            return cli._unknown_cmd_text()
+        handler = cli._command_set[target][1]
+        if not callable(handler):
+            return ''
+        cli.set_parameter(words[1:])
+        cli._log_cmd(target, cmd_log.RES_OK)
+        return handler()
 
     def _send_to(self, target, text: str) -> bool:
         offer = getattr(getattr(target, 'cli', None), 'offer_notice', None)

@@ -6,6 +6,13 @@ Neu:
   eine Warnung im Log. Bitte die Dateien in den Pipe-Ordner verschieben und nur noch den Namen eintragen. Ziele
   in anderen PoPT-Daten (z. B. data/popt_cfg.popt) lehnt die Pipe ab. Neue Empfangsdateien sind nur für den
   Benutzer lesbar.
+- Node-CLI, ACHTUNG, Kurzbefehle wie bei TNN geändert:
+  - T ist jetzt TALK, für alle. Das Telnet-Log (TNLOG) erreicht der Sysop jetzt mit TN statt mit T.
+  - S ist jetzt der neue Befehl STAT mit den TNN-Buchstaben: S P = PSTAT, S E = CSTAT, S L = BWSTAT,
+    S I = IPSTAT. Es gelten die Rechte des jeweiligen Befehls. SYS, SEC und SCHED gehen mit SY, SE und SC.
+    In der BBS bleibt S das Senden einer Mail.
+- MH filtert jetzt wie bei TNN: MH MD2* zeigt nur Calls, die so anfangen, MH MD2ABC genau diesen Call.
+  MH ... + zeigt die lange Liste (wie LMH). Die Zahlen für Port und Anzahl gelten wie bisher.
 - AX.25-Verbindung, ACHTUNG, Funkverhalten geändert (TX-Bestätigung 'ptt'): Liegt das eigene Frame wegen eines
   Dauerträgers beim TNC fest, hält PoPT T1 je Verbindung jetzt höchstens 300 s lang, seit die Gegenstation zuletzt
   zu hören war. Danach läuft T1 wieder normal und N2 zählt. Bei Dauerträger und stummer Gegenstation gibt die

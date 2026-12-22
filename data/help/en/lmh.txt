@@ -2,8 +2,9 @@
 @short Long MH list with details
 @syntax LMH [count]
 @syntax LMH <port> [count]
+@syntax LMH [port] [count] [call*]
 @see MH, PATH
-Like MH, with more details per station.
+Like MH, with more details per station. The same: MH ... +
 A first number smaller than the number of ports is taken as the port,
 otherwise as the count (default 10). A count after a port is the count.
 Without parameters: all ports.

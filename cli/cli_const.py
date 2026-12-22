@@ -238,6 +238,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'BIRTHDAY',
                      'GEB',
                      'COMP',
+                     'STAT',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -441,4 +442,5 @@ CLI_RIGHTS_MIGRATION = (
     (9, 'no_login', ['CITY', 'LOCATOR', 'SI', 'PERSONAL', 'TEL', 'BIRTHDAY', 'GEB']),
     (10, 'no_login', ['L', 'S']),
     (11, 'no_login', ['COMP']),
+    (12, 'no_login', ['STAT']),
 )

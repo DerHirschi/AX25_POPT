@@ -2,11 +2,15 @@
 @short MH-Liste: gehörte Stationen
 @syntax MH [anzahl]
 @syntax MH <port> [anzahl]
+@syntax MH [port] [anzahl] [call*] [+]
 @see LMH, PATH, AXIP
 Von diesem PoPT gehörte Stationen, die neuesten zuerst.
 Eine erste Zahl kleiner als die Anzahl der Ports gilt als Port, sonst als
 Anzahl (Standard 20). Eine Zahl nach dem Port ist die Anzahl.
 Ohne Parameter: alle Ports.
+Ein Rufzeichen filtert: MD2* zeigt alle Calls, die so anfangen, ohne * nur
+genau diesen Call. + zeigt die lange Liste wie LMH.
 Beispiele:
   MH
   MH 1 30
+  MH MD2* +

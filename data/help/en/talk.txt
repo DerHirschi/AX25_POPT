@@ -11,5 +11,6 @@ arrives before its next prompt.
 Without a text a talk starts: every line goes to the station, its answers
 show up at once. End with /Q or Ctrl-Z; after 10 minutes without input or
 when the station leaves it ends by itself. For groups there is CONV.
+Short form T like TNN.
 Example:
   TALK MD2ABC Hello, are you there?
