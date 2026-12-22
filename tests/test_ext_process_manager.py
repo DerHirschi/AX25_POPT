@@ -283,6 +283,50 @@ class TestStateMachine(unittest.TestCase):
         self.assertIn('No such file', inst.snapshot()['last_error'])
         self.assertIn('start failed', inst.get_log()[-1])
 
+    def test_needed_file_missing_no_start(self):
+        """ Dire Wolf 1.6 without its conf runs with defaults (default sound card, AGW 8000 and KISS 8001
+            on all interfaces): a missing or unreadable needed file means no start at all """
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            conf = os.path.join(d, 'dw.conf')
+            inst = self.mgr.add_instance(_spec(need_files=(conf,)))
+            self.assertEqual(inst.start(), m.STATE_FAILED)
+            self.assertEqual(self.popen.procs, [])
+            self.assertIn(conf, inst.snapshot()['last_error'])
+            self.assertIn('start failed', inst.get_log()[-1])
+            os.mkdir(conf)                      # a directory is no file either
+            self.assertEqual(inst.start(), m.STATE_FAILED)
+            self.assertEqual(self.popen.procs, [])
+            os.rmdir(conf)
+            with open(conf, 'w') as f:
+                f.write('KISSPORT 10093\n')
+            self.assertEqual(inst.start(), m.STATE_RUNNING)
+            self.assertEqual(len(self.popen.procs), 1)
+
+    def test_needed_file_gone_before_auto_restart(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            conf = os.path.join(d, 'dw.conf')
+            with open(conf, 'w') as f:
+                f.write('KISSPORT 10093\n')
+            inst = self.mgr.add_instance(_spec(need_files=(conf,), restart_backoff=[5]))
+            inst.start()
+            os.remove(conf)
+            self.popen.last.returncode = 1
+            inst.tick()
+            self.assertEqual(inst.state, m.STATE_CRASHED)
+            self.clock.t += 5
+            inst.tick()
+            self.assertEqual(inst.state, m.STATE_FAILED)    # no endless restarts either
+            self.assertEqual(len(self.popen.procs), 1)
+            self.clock.t += 60
+            inst.tick()
+            self.assertEqual(len(self.popen.procs), 1)
+
+    def test_needed_files_in_key(self):
+        self.assertNotEqual(_spec().key(), _spec(need_files=('/tmp/x.conf',)).key())
+        self.assertEqual(_spec(need_files=['/tmp/x.conf']).need_files, ('/tmp/x.conf',))
+
     def test_stop_terminate(self):
         inst = self.mgr.add_instance(_spec())
         inst.start()

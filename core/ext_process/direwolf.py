@@ -329,4 +329,5 @@ def build_spec(cfg: dict, info: Optional[DirewolfConfInfo] = None) -> ExtProcess
         restart_window=cfg.get('restart_window', RESTART_WINDOW),
         stop_timeout=cfg.get('stop_timeout', STOP_TIMEOUT),
         conf_key=cfg.get('_conf_key', ''),
+        need_files=(conf,),         # without it Dire Wolf starts with its defaults (default sound card)
     )

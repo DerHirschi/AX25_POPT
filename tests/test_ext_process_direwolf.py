@@ -191,6 +191,7 @@ class TestSpec(_Files):
         self.assertEqual(spec.cwd, os.path.dirname(self.conf))
         self.assertTrue(spec.autostart)
         self.assertEqual(spec.profile, 'direwolf')
+        self.assertEqual(spec.need_files, (self.conf,))     # no start without the conf (default sound card)
 
     def test_spec_restart_params(self):
         spec = dw.build_spec(self.cfg(restart_backoff=[3, 9], restart_max=7, restart_window=120,

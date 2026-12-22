@@ -169,6 +169,19 @@ def check_restart_params(backoff=RESTART_BACKOFF, restart_max=RESTART_MAX, windo
     return waits, restart_max, win, stop
 
 
+def missing_file(paths) -> Optional[OSError]:
+    """ None if every path is a readable file, else the error (start not possible) """
+    for path in paths:
+        try:
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f"file not found: {path}")
+            with open(path, 'rb'):
+                pass
+        except OSError as ex:
+            return ex
+    return None
+
+
 class _ErrorThrottle:
     """ one log entry per key and period (B-0318): a listener that fails on every line must not flood the log """
     def __init__(self, every_s: float = LISTENER_ERROR_EVERY_S):
@@ -211,6 +224,7 @@ class ExtProcessSpec:
                  restart_window: float = RESTART_WINDOW,
                  stop_timeout: float = STOP_TIMEOUT,
                  conf_key: str = '',
+                 need_files=(),
                  ):
         if not name or not isinstance(name, str):
             raise ValueError("ExtProcessSpec: name missing")
@@ -227,6 +241,9 @@ class ExtProcessSpec:
         self.restart       = bool(restart)
         self.env           = dict(env) if env else None
         self.conf_key      = str(conf_key or '')   # e.g. digest of a generated conf: change = restart
+        # files the program needs: checked before every start (a Dire Wolf without its conf runs with its own
+        # defaults: default sound card, AGW 8000 and KISS 8001 on all interfaces - measured with 1.6)
+        self.need_files    = tuple(str(f) for f in (need_files or ()))
         (self.restart_backoff, self.restart_max,
          self.restart_window, self.stop_timeout) = check_restart_params(restart_backoff, restart_max,
                                                                         restart_window, stop_timeout)
@@ -235,7 +252,8 @@ class ExtProcessSpec:
         """ Everything that matters for the running program (compare old/new config) """
         return (self.name, tuple(self.argv), self.profile, self.cwd, self.ready_host, self.ready_port,
                 self.ready_timeout, self.autostart, self.restart, tuple(sorted((self.env or {}).items())),
-                self.restart_backoff, self.restart_max, self.restart_window, self.stop_timeout, self.conf_key)
+                self.restart_backoff, self.restart_max, self.restart_window, self.stop_timeout, self.conf_key,
+                self.need_files)
 
 
 def line_level(line: str) -> str:
@@ -610,6 +628,8 @@ class ExtProcessInstance:
             foreign = bool(spec.ready_port) and self._probe(spec.ready_host, spec.ready_port)
             proc, err = None, None
             if not foreign:
+                err = missing_file(spec.need_files)
+            if not foreign and err is None:
                 try:
                     proc = self._popen(spec.argv, **self._popen_kwargs())
                 except (OSError, ValueError, subprocess.SubprocessError) as ex:
