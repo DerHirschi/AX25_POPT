@@ -189,7 +189,7 @@ class TestCliSysopRight(unittest.TestCase):
     def cli(self, sys_login=True, right=True):
         return SimpleNamespace(
             _BaycomAuth_srv=SimpleNamespace(is_auth=sys_login), _connection=SimpleNamespace(to_call_str='MD2XYZ'),
-            is_unproven_guest=lambda: False, _fixed_rights_level='',
+            is_unproven_guest=lambda: False, conn_call_unproven=lambda: False, _fixed_rights_level='',
             rights_manager=SimpleNamespace(is_cli_right=lambda *a, **k: right),
             _sysop_right_error=lambda *a: None)
 
