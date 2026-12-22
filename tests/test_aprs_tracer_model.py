@@ -87,6 +87,15 @@ class TestParse(unittest.TestCase):
         self.assertEqual(roles(['MD2DIG', 'WIDE1*', 'qAR', 'MD3IG']), [('MD2DIG', 'fillin')])   # IS part ignored
         self.assertEqual(roles(['TCPIP*', 'qAC', 'MD5SRV']), [])
 
+    def test_more_real_paths(self):
+        """ TESTWACHE>APRS-2: qAO counts as IGate, qAS/qAX have none; three digis """
+        self.assertEqual(igate_fm_path(['MD2DIG', 'WIDE1*', 'qAO', 'MD3IG-10']), ('qAO', 'MD3IG-10'))
+        self.assertEqual(igate_fm_path(['MD2DIG', 'WIDE1*', 'qAS', 'MD5SRV']), ('qAS', ''))
+        self.assertEqual(igate_fm_path(['MD2DIG', 'WIDE1*', 'qAX', 'MD5SRV']), ('qAX', ''))
+        digis = path_digis(['MD2DIG-2', 'WIDE1', 'MD4DIG', 'MD6DIG', 'WIDE2*'])
+        self.assertEqual([(d['call'], d['role']) for d in digis],
+                         [('MD2DIG-2', 'fillin'), ('MD4DIG', 'unknown'), ('MD6DIG', 'digi')])
+
     def test_igate(self):
         self.assertEqual(igate_fm_path(['MD2DIG', 'WIDE1*', 'qAR', 'MD3IG']), ('qAR', 'MD3IG'))
         self.assertEqual(igate_fm_path(['WIDE1-1', 'qAo', 'MD3IG']), ('qAo', 'MD3IG'))
@@ -320,6 +329,64 @@ class TestPersistence(unittest.TestCase):
         self.assertEqual(m.snapshot(), {})
         m.sent(T0)
         self.assertEqual(m.snapshot()['version'], 1)
+
+    def test_restore_mutated_snapshot(self):
+        """ TR-2: a damaged snapshot is refused as a whole, or taken so that every reader works """
+        import copy
+        import random
+        m, clock = self._filled()
+        clock.now = T0 + 700
+        m.sent(T0 + 600)
+        m.echo(is_(T0 + 600, 'MD4DIG,WIDE2*,qAR,MD3IG'))
+        good = m.snapshot()
+        rnd = random.Random(4711)
+        bad_values = (None, 'x', float('nan'), float('inf'), -1, [], {}, [1, 2], {'a': 1}, True, 10 ** 30)
+
+        def spots(node, path=()):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    yield path + (k,)
+                    yield from spots(v, path + (k,))
+            elif isinstance(node, list):
+                for i, v in enumerate(node):
+                    yield path + (i,)
+                    yield from spots(v, path + (i,))
+        places = list(spots(good))
+        crashes = []
+        for n in range(600):
+            data = copy.deepcopy(good)
+            for _ in range(rnd.randint(1, 3)):
+                where = rnd.choice(places)
+                node = data
+                try:
+                    for k in where[:-1]:
+                        node = node[k]
+                    node[where[-1]] = rnd.choice(bad_values)
+                except (KeyError, IndexError, TypeError):
+                    continue
+            m2 = model(clock)
+            try:
+                m2.restore(data)
+                m2.runs()
+                m2.ways()
+                m2.ways(by='igate')
+                m2.timeline()
+                m2.purge(clock.now + 40 * DAY_S)
+                m2.snapshot()
+                m2.echo(is_(T0 + 600, 'MD2DIG,WIDE1*,qAR,MD5IG'))
+            except Exception as ex:     # noqa: BLE001 - counted, the test shows them
+                crashes.append((n, repr(ex)))
+        self.assertEqual(crashes[:5], [])
+
+    def test_legacy_rtt_not_finite(self):
+        """ TR-1: 'nan' / 'inf' from old runtime data are skipped """
+        old = {'k': [dict(rf(T0, 'MD2DIG,WIDE1*'), rtt=float('nan')),
+                     dict(rf(T0, 'MD4DIG,WIDE2*'), rtt=float('inf')),
+                     dict(rf(T0, 'MD6DIG,WIDE2*'), rtt=2.0)]}
+        m = model(Clock(T0 + 100))
+        self.assertEqual(m.import_legacy(old), 1)
+        self.assertEqual(m.ways()[0]['key'], 'MD6DIG | RF')
+        self.assertIsNone(m.echo(rf(T0, 'MD2DIG,WIDE1*'), rx_ts=float('nan')))
 
     def test_restore_garbage(self):
         m = model()

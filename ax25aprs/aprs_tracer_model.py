@@ -44,6 +44,26 @@ _DIGI_SYMBOL = '#'
 _IGATE_SYMBOL = '&'
 
 
+DIGI_ROLES = ('digi', 'fillin', 'igate', 'unknown')
+
+
+def _finite(value) -> float:
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError('not finite')
+    return value
+
+
+def _opt_finite(value):
+    return None if value is None else _finite(value)
+
+
+def _str_list(value) -> list:
+    if not isinstance(value, (list, tuple)):
+        raise TypeError('list expected')
+    return [str(v) for v in value][:16]
+
+
 def tracer_stamp(comment):
     """ time stamp of a tracer beacon from its comment, None if it is none """
     m = _STAMP.search(str(comment or ''))
@@ -228,7 +248,11 @@ class TracerModel:
         stamp = tracer_stamp(pack.get('comment', ''))
         if stamp is None:
             return None, None
-        now = self._clock() if rx_ts is None else float(rx_ts)
+        try:
+            now = _finite(self._clock() if rx_ts is None else rx_ts)
+            stamp = _finite(stamp)
+        except (TypeError, ValueError, OverflowError):
+            return None, None
         if stamp > now + STAMP_FUTURE_S or stamp < now - STAMP_MAX_AGE_S:
             return None, None
         path = _path_list(pack.get('path'))
@@ -400,36 +424,69 @@ class TracerModel:
         return {k: v for k, v in copy.items() if k != 'route'}
 
     def restore(self, data) -> bool:
-        """ back from snapshot(); unreadable data is ignored (False) """
+        """ back from snapshot(); anything unreadable (types, non-finite numbers) -> False, nothing taken
+        (TESTWACHE>APRS-2 TR-2: a damaged runtime file must not break the readers later) """
         if not isinstance(data, dict) or data.get('version') != 1:
             return False
         try:
+            raw_runs = data.get('runs', [])
+            raw_ways = data.get('ways', {})
+            if not isinstance(raw_runs, list) or not isinstance(raw_ways, dict):
+                return False
             runs = deque()
-            for r in data.get('runs', []):
-                run = {'id': int(r['id']), 'ts': float(r['ts']), 'port': r.get('port'),
-                       'path': list(r.get('path', [])), 'sent': bool(r.get('sent', True)), 'rf': [], 'is': []}
+            for r in raw_runs[-RUNS_RANGE[1]:]:
+                port = r.get('port')
+                run = {'id': int(r['id']), 'ts': _finite(r['ts']),
+                       'port': port if isinstance(port, (str, int)) and not isinstance(port, bool) else None,
+                       'path': _str_list(r.get('path', [])), 'sent': bool(r.get('sent', True)), 'rf': [], 'is': []}
                 for ch in ('rf', 'is'):
-                    for c in r.get(ch, [])[:COPIES_MAX]:
-                        c = dict(c)
-                        c['route'] = message_route({'from': '', 'path': c.get('path', []),
-                                                    'port_id': c.get('port_id', '')})
-                        run[ch].append(c)
+                    copies = r.get(ch, [])
+                    if not isinstance(copies, list):
+                        return False
+                    run[ch] = [self._restore_copy(c, ch) for c in copies[:COPIES_MAX]]
                 runs.append(run)
             ways = {}
-            for k, s in dict(data.get('ways', {})).items():
-                s = dict(s)
-                s['rtt'] = deque((float(v) for v in s.get('rtt', [])), maxlen=RTT_SAMPLES)
-                s['days'] = {int(d): int(c) for d, c in dict(s.get('days', {})).items()}
-                ways[str(k)] = s
-        except (KeyError, TypeError, ValueError):
+            for key, stat in list(raw_ways.items())[-WAYS_RANGE[1]:]:
+                days = {int(d): int(c) for d, c in dict(stat.get('days', {})).items()}
+                if any(c < 0 for c in days.values()):
+                    return False
+                ways[str(key)] = {
+                    'key': str(key), 'digis': _str_list(stat.get('digis', [])),
+                    'igate': str(stat.get('igate', '') or ''), 'channel': str(stat.get('channel', 'rf') or 'rf'),
+                    'days': days, 'rtt': deque((_finite(v) for v in list(stat.get('rtt', []))[-RTT_SAMPLES:]),
+                                               maxlen=RTT_SAMPLES),
+                    'first_ts': _finite(stat['first_ts']), 'last_ts': _finite(stat['last_ts']),
+                    'dist_km': _opt_finite(stat.get('dist_km'))}
+            next_id = int(data.get('next_id', 1))
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             return False
         with self._lock:
-            self._runs = runs
-            self._by_stamp = {_stamp_key(r['ts']): r for r in runs}
+            self._runs = deque(sorted(runs, key=lambda r: r['ts']))
+            self._by_stamp = {_stamp_key(r['ts']): r for r in self._runs}
             self._ways = ways
-            self._next_id = max([int(data.get('next_id', 1))] + [r['id'] + 1 for r in runs])
+            self._next_id = max([next_id] + [r['id'] + 1 for r in self._runs])
             self.purge()
         return True
+
+    @staticmethod
+    def _restore_copy(c, channel) -> dict:
+        if not isinstance(c, dict):
+            raise TypeError('copy')
+        digis = []
+        for d in c.get('digis', []):
+            role = str(d.get('role', 'unknown'))
+            digis.append({'call': str(d['call']), 'role': role if role in DIGI_ROLES else 'unknown',
+                          'dist_km': _opt_finite(d.get('dist_km'))})
+        igate = str(c.get('igate', '') or '')
+        path = _str_list(c.get('path', []))
+        port_id = str(c.get('port_id', '') or '')
+        return {
+            'channel': channel, 'rx_ts': _finite(c['rx_ts']), 'rtt': _finite(c.get('rtt', 0.0)), 'path': path,
+            'port_id': port_id, 'digis': digis, 'last_digi': digis[-1]['call'] if digis else '', 'igate': igate,
+            'q': str(c.get('q', '') or ''), 'dist_km': digis[-1]['dist_km'] if digis else None,
+            'way': way_key(digis, igate),
+            'route': message_route({'from': '', 'path': path, 'port_id': port_id}),
+        }
 
     def import_legacy(self, traced_packets) -> int:
         """ old runtime data be_tracer_traced_packets {str(path): [pack]} -> runs (decision T4: where readable).
@@ -441,8 +498,8 @@ class TracerModel:
                     continue
                 stamp = tracer_stamp(pack.get('comment', ''))
                 try:
-                    rtt = float(pack.get('rtt', 0) or 0)
-                except (TypeError, ValueError):
+                    rtt = _finite(pack.get('rtt', 0) or 0)      # TR-1: 'nan' in old data
+                except (TypeError, ValueError, OverflowError):
                     continue
                 if stamp is None:
                     continue
