@@ -173,6 +173,17 @@ class TestEstimator(Base):
         self.assertIsNone(link.c._srtt_end)
         self.assertEqual(link.c.__dict__.get('_tx_end', {}), {})
 
+    def test_no_sample_from_a_report_after_our_poll(self):
+        """ Plan-Protokoll NIT: the 'ptt' report of an open frame comes only after our poll (the TNC held it on a
+            busy channel): no end time, the final gives no sample """
+        link = self.burst()
+        link.run(3.5)
+        self.assertEqual(link.c.l3_state_id, 7)
+        link.confirm(link.ids('I')[-1], 0.0)
+        self.assertEqual(link.c.__dict__.get('_tx_end', {}), {})
+        link.run(4.5, [(4.4, _frame('RR', nr=3, pf=True))])
+        self.assertIsNone(link.c._srtt_end)
+
     def test_one_sample_per_acknowledgement(self):
         """ Plan-Protokoll KANN: an RR over a burst is one sample, from the newest frame (ends 0.1/0.2/0.3 s, RR at
             1.3 s: 1.0 s), not one per frame (before: 1.2, 1.1, 1.0 averaged to about 1.17) """

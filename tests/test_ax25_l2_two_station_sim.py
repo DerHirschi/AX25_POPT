@@ -322,9 +322,9 @@ class TestDataTransfer(unittest.TestCase):
             self.assertLess(first_i['B'], 10)
             self.assertGreater(first_i['A'], 80)
 
-    def test_rej_repeats_one_frame_and_maxframe_drops(self):
-        """ L3: after REJ only the rejected frame is repeated; the frame after it (already sent,
-        dropped by B as out of sequence) follows only after the next RR. """
+    def test_rej_repeats_from_nr(self):
+        """ L3: after REJ every open frame from its N(R) is repeated at once (go back N, AX.25 2.0 2.4.4.6 / 2.2;
+        R41b AX-S4 - before only the rejected frame, the one after it followed after the next RR) """
         lost = []
 
         def drop(src, conf, n):
@@ -337,7 +337,7 @@ class TestDataTransfer(unittest.TestCase):
             sim.a.tx_raw += _data(1000, 3)
             self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == 1000 and not sim.a.tx_buf_unACK))
             self.assertEqual(sim.chan.mon()[2:10],
-                             ['I00-', 'I01-', 'I02-', 'REJ1-', 'I01-', 'RR2-', 'I02-', 'RR3-'])
+                             ['I00-', 'I01-', 'I02-', 'REJ1-', 'I01-', 'I02-', 'RR3-', 'I03-'])
 
     def test_lost_i_frame_is_repeated(self):
         """ The 2nd I frame of A is lost once: B rejects, A repeats; data arrives complete and in order """
@@ -396,9 +396,9 @@ class TestDataTransfer(unittest.TestCase):
     # (40, 37, 966) - one poll more per loss, the I frames only once
     EXPECTED = {
         'clean':   (19, 13, 203),
-        'lost_i':  (11, 8, 222),
+        'lost_i':  (11, 6, 184),      # R41b: REJ go back N (R41: 11, 8, 222)
         'lost_rr': (5, 3, 181),
-        'loss7':   (44, 41, 967),
+        'loss7':   (44, 32, 758),      # R41b (R41: 44, 41, 967)
     }
 
     def characterize(self, sim, name):

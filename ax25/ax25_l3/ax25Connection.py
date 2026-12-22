@@ -67,6 +67,7 @@ K_MAX_MOD8   = 7
 NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an acknowledged frame, then DISC
 NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
 NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
+POLL_OPEN_STATES = (7, 11, 12, 13)    # timer recovery: our poll waits for its final (TX confirmation: no samples)
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
@@ -991,6 +992,9 @@ class AX25Conn:
         if self.modulo == 128:
             self._reseq_store()
         # Duplikat oder außerhalb Fenster → stillschweigend ignorieren (modulo 128: ahead in the window is kept)
+        # R41b (AX-S3, AX.25 2.0 2.3.5.2 / 2.2): the data is dropped, its N(R) still acknowledges our frames. An
+        # old copy carries an N(R) at or before V(A): delUNACK finds nothing to drop
+        self.delUNACK()
         return False
 
     def _t2_learn_check(self):
@@ -2205,11 +2209,14 @@ class AX25Conn:
             t_end = float(t_end)
         except (TypeError, ValueError):
             return
-        for ns, pac in self.tx_buf_unACK.items():
-            if getattr(pac, 'tx_frame_id', None) == frame_id:
-                if ns not in self._karn_ns():
-                    self._tx_end_at()[ns] = t_end
-                break
+        # no end time while our poll is open (S7, S11-S13): its acknowledgement is the final and holds the wait for
+        # T1 (_poll_no_sample; a 'ptt' report that comes after the poll would bring it back, Plan-Protokoll NIT)
+        if self.l3_state_id not in POLL_OPEN_STATES:
+            for ns, pac in self.tx_buf_unACK.items():
+                if getattr(pac, 'tx_frame_id', None) == frame_id:
+                    if ns not in self._karn_ns():
+                        self._tx_end_at()[ns] = t_end
+                    break
         anchor = self._t1_anchor
         if anchor is None or not self.t1 or getattr(anchor, 'tx_frame_id', None) != frame_id:
             return
