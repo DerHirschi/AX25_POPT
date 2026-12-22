@@ -34,7 +34,7 @@ import zlib
 from collections import OrderedDict, deque
 
 from fnc.crc_fnc import crc16_ccitt
-from fnc.lzhuf import LZHUF_Comp
+from fnc.lzhuf import LZHUF_Comp, MAX_S_PRP
 from prp.prp_const import (PRP_FLAG, PRP_FEND, PRP_ABORT_FRAME, PRP_CTL_TAB, PRP_FESC_TFEND, PRP_FESC_TFESC,
                            PRP_FESC)
 from prp.prp_dec_fnc import unpack_6bit_int_and_bool
@@ -320,7 +320,7 @@ class PRPMonDecoder:
                 info['detail'] = f'{size} B packed, not unpacked'
                 return info
             try:
-                data = bytes(LZHUF_Comp().decode(data))
+                data = bytes(LZHUF_Comp().decode(data, max_out=MAX_DECOMP, max_s=MAX_S_PRP))
             except (IndexError, ValueError, TypeError):
                 info['detail'] = 'LZHUF error'
                 return info

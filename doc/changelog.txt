@@ -1347,6 +1347,12 @@ Fixes:
     beantwortet PoPT diese Abfrage jetzt. Vorher galt sie als Antwort auf die eigene und blieb unbeantwortet.
   - Ein fremdes FRMR leitet der Digipeater jetzt unverändert weiter. Vorher ging statt der drei Info-Bytes
     der Monitortext hinaus, und das F-Bit fehlte; auch im Monitor stand das F-Bit falsch.
+- Sicherheit, LZHUF: Komprimierte Daten einer Gegenstation konnten PoPT minutenlang beschäftigen und viel
+  Speicher belegen. Die Längenangabe vorn in den Daten wurde ungeprüft geglaubt: 8 Bytes, die 256 KiB ankündigten,
+  banden den Port-Thread rund 6 s, größere Angaben entsprechend länger. Möglich war das bei PRP schon vor dem Login
+  und beim mitgehörten FBB-Forward. Jetzt gilt je Verwendung eine Obergrenze: PRP-Frame 64 KiB, Binärmail 1 MiB,
+  Admin-Antwort 4 MiB. Daten, die vor der angekündigten Länge enden, werden sofort verworfen, und es gibt eine
+  Zeitgrenze je Aufruf. Ein betroffenes PRP-Frame wird verworfen, eine betroffene Binärmail abgelehnt.
 - Planer: Ein geplanter Lauf, der ohne Ausnahme mit Fehler endet (zum Beispiel Mail nicht gespeichert), stand
   nur in der Verlaufsliste. Jetzt steht er auch als Warnung im Log, höchstens einmal je Minute und Eintrag.
 - MCast-Station: Der C-Text folgt jetzt derselben Regel wie bei NODE und BOX. Vorher bekam ein Converse-Host

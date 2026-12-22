@@ -242,7 +242,6 @@ class TestPrpLzhufBomb(unittest.TestCase):
         Any station that speaks PRP to us can send it before the login; the RX runs in the port thread.
         Expectation: inconsistent data is refused at once (size limit / input exhausted), no CPU or memory burn. """
 
-    @unittest.expectedFailure   # TESTWACHE: LZHUF decode trusts the size header (4 data bytes -> 64 KiB output; owner DEV-FileTransfer)
     def test_lying_size_header_is_refused_fast(self):
         """ Deterministic (no timing): 4 bytes of LZHUF data cannot hold 64 KiB. The decoder must refuse
             (exception or empty result) or stop when the input is used up - never produce what the header claims.
