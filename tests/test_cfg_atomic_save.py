@@ -10,6 +10,7 @@ import pickle
 import stat
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from cfg import cfg_fnc
@@ -143,16 +144,33 @@ class JsonSaveErrorTest(TmpDataDirMixin, unittest.TestCase):
 
 
 class UserDBSaveErrorTest(TmpDataDirMixin, unittest.TestCase):
-    def test_failing_dump_keeps_old_userdb_file(self):
-        from UserDB.UserDBmain import USER_DB
+    """ Since 8335f2c0 (USERDB-30) save_data dumps a snapshot outside the lock and only falls back to
+        cleanup_obj_dict under the lock when the dump hits a value changed meanwhile: both dumps must keep
+        the old file when they fail. """
+    def _old_file(self):
         with open('data/UserDB.json', 'w') as f:
             f.write('{"OLD": {}}')
-        with patch('UserDB.UserDBmain.cleanup_obj_dict', return_value={'X': object()}), \
-                patch.object(USER_DB, 'db', {}):
-            USER_DB.save_data()                     # error is logged as before, not raised
+
+    def _check_old_file(self):
         with open('data/UserDB.json') as f:
             self.assertEqual(f.read(), '{"OLD": {}}')
         self.assertEqual(sorted(os.listdir('data')), ['UserDB.json', 'userdata'])
+
+    def test_failing_dump_keeps_old_userdb_file(self):
+        from UserDB.UserDBmain import USER_DB
+        self._old_file()
+        with patch('UserDB.UserDBmain._entry_snapshot', return_value={'X': object()}), \
+                patch.object(USER_DB, 'db', {'MD1ABC': SimpleNamespace(last_conn=None)}):
+            USER_DB.save_data()                     # error is logged as before, not raised
+        self._check_old_file()
+
+    def test_failing_retry_under_the_lock_keeps_old_userdb_file(self):
+        from UserDB.UserDBmain import USER_DB
+        self._old_file()
+        with patch('UserDB.UserDBmain.json.dumps', side_effect=[RuntimeError('changed'), TypeError('x')]), \
+                patch.object(USER_DB, 'db', {'MD1ABC': SimpleNamespace(last_conn=None)}):
+            USER_DB.save_data()
+        self._check_old_file()
 
 
 class MHSaveErrorTest(TmpDataDirMixin, unittest.TestCase):
