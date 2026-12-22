@@ -27,6 +27,7 @@ from datetime import datetime
 from automation.gpio_actions import GpioFollowExecutor, rules_from_gpio_cfg
 from automation.plan_provider import RuleProvider
 from automation.rules import Facts, RuleEngine
+from automation.rules_store import load_rules_cfg
 from automation.sensors import STORE, TEXT
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
@@ -67,6 +68,8 @@ class AutomationManager:
         self._throttle = Throttle()
         self._gpio_gen = None
         self._user_rules = []
+        self._stored_loaded = False     # own rules from the setting automation_rules_cfg (first tick)
+        self.rejected_rules = []        # [(id, reason)] of the last load, for GUI and CLI
         self._dirty = True
         self._stopped = False
         self._pulses = {}               # (rule id, pin): time to switch off
@@ -90,8 +93,37 @@ class AutomationManager:
 
     # ------------------------------------------------------------ rules
     def set_user_rules(self, rules):
+        """ own rules given directly (editor, tests): they stay until reload_rules() asks for the setting """
+        self._stored_loaded = True
         self._user_rules = [dict(r) for r in rules or [] if isinstance(r, dict)]
         self._dirty = True
+
+    @staticmethod
+    def _port_ok(conf):
+        """ port_id -> bool from the port settings (a beacon of a rule must use a port of this station) """
+        ports = getattr(conf, 'get_port_CFGs', None)
+        if not callable(ports):
+            return None
+        known = set(ports() or {})
+        return lambda port_id: port_id in known
+
+    def reload_rules(self):
+        """ the setting automation_rules_cfg changed (settings saved, import): load it in the next tick """
+        self._stored_loaded = False
+
+    def _load_stored(self):
+        """ own rules from the setting (rules_store: version and schema checked, a rule whole or not at
+        all). A config without the getter (DEV-Config) or without rules: nothing changes. """
+        self._stored_loaded = True
+        conf = self._get_cfg()
+        getter = getattr(conf, 'get_automation_rules_cfg', None)
+        if not callable(getter):
+            return
+        rules, rejected = load_rules_cfg(getter(), port_ok=self._port_ok(conf))
+        self.rejected_rules = list(rejected)
+        for rid, reason in rejected:
+            logger.warning(LOG_TAG + f"stored rule {rid!r} not loaded: {reason}")
+        self.set_user_rules(rules)
 
     def _reload(self, gpio):
         builtin = rules_from_gpio_cfg(gpio.get_gpio_conf()) if gpio is not None else []
@@ -106,6 +138,11 @@ class AutomationManager:
         """ core loop, 0.5 s """
         if self._stopped:
             return
+        if not self._stored_loaded:
+            try:
+                self._load_stored()
+            except Exception as ex:             # a broken setting must not stop the core loop
+                log_throttled(logger, logging.ERROR, 'automation_load', LOG_TAG + f"stored rules: {ex!r}")
         gpio = self._get_gpio()
         gen = getattr(gpio, 'cfg_generation', None) if gpio is not None else None
         if self._dirty or gen != self._gpio_gen:
