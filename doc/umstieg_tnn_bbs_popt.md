@@ -52,7 +52,7 @@ Vor jedem Schritt eine vollständige Sicherung beider Systeme anlegen und an ein
   ```
   python3 -I tools/popt_dbtool.py --mysql-db popt_db_restore import ORDNER --apply
   ```
-  Danach in den Einstellungen unter „Datenbank“ den Namen auf `popt_db_restore` stellen. Ein Fehler
+  Danach den Datenbanknamen in der Konfiguration (Abschnitt `db_cfg`, siehe `doc/mysql_setup.txt`, Abschnitt 3) auf `popt_db_restore` stellen; das gilt nach einem Neustart. Ein Fehler
   macht den Import ganz rückgängig; die alte Datenbank bleibt unberührt, bis du sicher bist. Ein
   `mariadb-dump` geht weiterhin (siehe `doc/mysql_setup.txt`, Abschnitt 5).
 

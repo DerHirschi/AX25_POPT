@@ -9,5 +9,7 @@ connette al nodo e ti raggiunge con TALK o in CONV.
 Al massimo 79 caratteri, solo caratteri semplici. Un CQ per nominativo ogni
 5 minuti, 6 all'ora per tutto il nodo. Solo via radio, non via Telnet senza
 login.
+I 79 caratteri valgono per l'intera riga "CQ de <nominativo>: <testo>"; gli
+altri caratteri diventano '?'.
 Esempi:
   CQ Chi è in CONV stasera?

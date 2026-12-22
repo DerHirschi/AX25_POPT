@@ -2,4 +2,5 @@
 @short Deine APRS-Nachrichten
 @syntax AMSGS [anzahl]
 @see ACHAT, ACLEAR
-APRS-Nachrichten von und an dein Rufzeichen, Standard 15.
+APRS-Nachrichten von und an dein Rufzeichen und an ALL/QST/CQ, Standard 15.
+Betrachtet werden nur die letzten 50 Nachrichten des Speichers.

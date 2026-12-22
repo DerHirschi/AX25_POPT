@@ -8,5 +8,7 @@ připojen k tomuto uzlu. Odesílatelem je uzel. Kdo chce odpovědět, připojí 
 k uzlu a zastihne tě přes TALK nebo v CONV.
 Nejvýše 79 znaků, jen jednoduché znaky. Jedno CQ na značku za 5 minut, 6 za
 hodinu pro celý uzel. Jen přes rádio, ne přes Telnet bez přihlášení.
+79 znaků platí pro celý řádek „CQ de <značka>: <text>“; jiné znaky se změní
+na '?'.
 Příklady:
   CQ Kdo je dnes večer v CONV?

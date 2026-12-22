@@ -35,7 +35,7 @@ Beispiel:
 @sub H
 @sysop
 CONV H          zeigt den Hostnamen dieses Converse
-CONV H <name>   setzt ihn (4..9 Zeichen a-z 0-9 . -)
+CONV H <name>   setzt ihn (4..9 Zeichen a-z 0-9 . -, mind. ein Buchstabe)
 CONV H -        zurück auf das Node-Rufzeichen
 @sub R
 @sysop
