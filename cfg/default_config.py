@@ -604,6 +604,9 @@ def getNew_maniGUI_parm():
         gui_parm_text_font          = '',
         gui_parm_ax25_details       = True,
         gui_parm_ax25_details_open  = False,
+        # settings window (DEV-GUI-2, R41): the page shown last, kept over a restart (window state; '' = the
+        # first page, an unknown name too: cfg/settings_page.py)
+        gui_parm_settings_page      = '',
     )
 
 
