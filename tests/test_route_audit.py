@@ -231,5 +231,36 @@ class TestTexts(unittest.TestCase):
                 text.format(old='a', new='b', more=2, text='t')
 
 
+
+class TestDetailOneStation(unittest.TestCase):
+    """ Bug hunt many stations: route_detail built the heard map of every station (7 s per click on pi1 with
+    60 000 stations). Now only the clicked station; the result is the same as from the full map. """
+
+    def test_same_detail_as_full_map(self):
+        from unittest import mock
+        mh = FakeMH()
+        mh.path_stats = lambda: {(1, 'MD1AAA'): {'MD8DIG,MD9DIG': (NOW - timedelta(days=2), NOW, 7), '': (
+            NOW - timedelta(days=9), NOW - timedelta(days=1), 3)}, (2, 'MD2BBB'): {'': (NOW, NOW, 1)}}
+        prov = provider(mh)
+        rows = prov.routes(START, END).rows
+        self.assertTrue(rows)
+        full_heard, full_stats = Ax25RoutesProvider._heard, Ax25RoutesProvider._path_stats
+        for row in rows:
+            fast = prov.route_detail(row[0], START, END)
+            with mock.patch.object(Ax25RoutesProvider, '_heard',
+                                   lambda self, mh, stats=None, only=None: full_heard(self, mh, None)), \
+                    mock.patch.object(Ax25RoutesProvider, '_path_stats',
+                                      lambda self, mh, only=None: full_stats(self, mh)):
+                slow = prov.route_detail(row[0], START, END)
+            self.assertEqual(fast, slow, row[0])
+
+    def test_only_reads_the_station(self):
+        mh = FakeMH()
+        prov = provider(mh)
+        heard = prov._heard(mh, only=(1, 'MD1AAA'))
+        self.assertTrue(heard)
+        self.assertEqual({(k[0], k[1]) for k in heard}, {(1, 'MD1AAA')})
+
+
 if __name__ == '__main__':
     unittest.main()
