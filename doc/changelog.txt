@@ -54,6 +54,9 @@ Neu:
   Laufzeit des ersten Links, nicht der ganze Weg); so ist sie nicht mit den gemessenen Wegen im Schema zu verwechseln.
 - Routing/IP: Wie TNN nimmt PoPT IP-Datagramme in einem UI-Frame nur bis 256 Byte an; längere werden verworfen und
   gezählt (IPSTAT *). Die Grenze ist unter Routing › Konfiguration › IP › Grenzen einstellbar (0 = ohne Grenze).
+- Routing/IP: Längere IP-Datagramme sendet PoPT auf AX.25-Ports jetzt in Fragmenten zu höchstens 256 Byte (RFC 791),
+  damit PoPT- und TNN-Gegenstellen sie annehmen; ist „nicht fragmentieren“ gesetzt, geht ICMP „fragmentation
+  needed“ an den Absender. Einstellbar unter Routing › Konfiguration › IP › Grenzen (IP-MTU auf AX.25, 0 = ungeteilt).
 - Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Schalter "altes PoPT-Prompt erlauben" je Station
   (ab Werk aus) schickt PoPT direkt nach dem eigenen Connect einmal SYS (bzw. den Login-Befehl der Station) und
   beantwortet genau ein altes Prompt "Enter password chars>" in den nächsten 30 Sekunden. Nur bei direkter

@@ -1104,6 +1104,20 @@ DOC = {
             'Vorgabe 256 beibehalten; nur für Nachbarn mit größeren Frames erhöhen oder 0 setzen.',
             'Keep the default 256; raise it or set 0 only for neighbours that send longer frames.'),
         gui=_IP),
+    'ip.limits.ax25_mtu': Doc('ip', ('IP-MTU auf AX.25', 'IP MTU on AX.25'),
+                              ('Längere IP-Datagramme werden auf AX.25-Ports in Fragmente dieser Größe geteilt; '
+                               '0 = ungeteilt wie früher.',
+                               'Longer IP datagrams are fragmented to this size on AX.25 ports; 0 = not fragmented '
+                               'as before.'),
+                              ('Fragmente nach RFC 791; mit gesetztem DF geht ICMP „fragmentation needed“ zurück. '
+                               'Werte unter 68 gelten als 68. Gegenstellen (PoPT, TNN) nehmen ab Werk nur 256 Byte '
+                               'je UI-Frame an.',
+                               'Fragments as in RFC 791; with DF set, ICMP "fragmentation needed" goes back. Values '
+                               'below 68 count as 68. Peers (PoPT, TNN) take only 256 bytes per UI frame by default.'),
+        advice=(
+            'Vorgabe 256 beibehalten; nur erhöhen, wenn alle Gegenstellen auf dem Port längere Frames annehmen.',
+            'Keep the default 256; raise it only if every peer on the port takes longer frames.'),
+        gui=_IP),
     'ip.ports.*.ip': Doc('ip', ('IP auf dem Port', 'IP on the port'), ('IP-Datagramme auf diesem Port zulassen.',
                                                                       'Allow IP datagrams on this port.'),
                          ('Vorgabe an.', 'Default on.'),

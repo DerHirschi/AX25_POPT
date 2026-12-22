@@ -12,7 +12,7 @@ from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
 from core.routing.ip import ip_codec as c
 from core.routing.ip.ip_ax25 import Ax25IpIface
-from core.routing.ip.ip_config import DEFAULT_LIMITS, normalize_ip_cfg
+from core.routing.ip.ip_config import DEFAULT_LIMITS, AX25_MTU_MIN, normalize_ip_cfg
 from core.routing.ip.ip_inp import IpInpBinding
 from core.routing.ip.ip_kernel import KernelTun
 from core.routing.ip.ip_netrom import NetromIpIface
@@ -148,8 +148,10 @@ class IpService:
         if iface == KERNEL:
             state = self.kernel.snapshot() if self.kernel is not None else {}
             return int(state.get('mtu') or 1500)
-        port = self.engine.get_port(iface)
-        return int(getattr(port, 'parm_PacLen', 0) or 256) if port is not None else 256
+        # AX.25 port (IP-RX1, Testwache 22.12.): the peer takes only rx_max_info (factory 256, TNN 256), so
+        # datagrams are fragmented to ip.limits.ax25_mtu; 0 = no limit (one UI frame, as before)
+        limit = self.limit('ax25_mtu')
+        return max(AX25_MTU_MIN, limit) if limit else 65535
 
     # ------------------------------------------------------------------ I/O
     def send(self, iface, gateway: int, datagram: bytes, tos: int = 0) -> bool:

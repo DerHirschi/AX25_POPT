@@ -5,7 +5,7 @@ Runs in the routing worker thread (or another thread holding engine.db.lock).
 Interfaces: 'LOCAL' (own datagrams, ip_send()), NETROM, KERNEL, AX.25 port id.
 """
 from core.routing.ip import ip_codec as c
-from core.routing.ip.ip_tables import NETROM, KERNEL
+from core.routing.ip.ip_tables import KERNEL
 
 LOCAL = 'LOCAL'
 
@@ -70,7 +70,8 @@ class IpRouter:
         if c.IPLEN + len(header.options) + len(payload) <= mtu:
             svc.send(route.iface, gateway, c.build_ip(header, payload), header.tos)
             return
-        if route.iface == NETROM:
+        if route.iface != KERNEL:
+            # NET/ROM and AX.25 ports (IP-RX1): fragment to the MTU (RFC 791), with DF tell the sender
             if header.df:
                 self.icmp_output(header, payload, c.ICMP_DEST_UNREACH, c.ICMP_FRAG_NEEDED,
                                  rest=bytes([0, 0, (mtu >> 8) & 0xFF, mtu & 0xFF]))
@@ -86,7 +87,7 @@ class IpRouter:
                 svc.send(route.iface, gateway, part, header.tos)
             svc.count('ipFragCreates', len(parts))
         else:
-            # AX.25 / kernel: TNN leaves larger datagrams to the link layer
+            # kernel: the host has its own MTU (TUN)
             svc.send(route.iface, gateway, c.build_ip(header, payload), header.tos)
         svc.count('ipFragOKs')
 

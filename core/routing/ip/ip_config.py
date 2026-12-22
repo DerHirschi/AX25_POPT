@@ -11,12 +11,16 @@ Configuration of IP over NET/ROM / AX.25: routing['ip'] (AutoIPR lives in routin
     no_ip_links            link calls that get no IP options (own and learned) in INP updates
     limits                 arp_per_min, icmp_per_sec, netrom_queue (frames in the L2 TX queue),
                            rx_max_info (longest IP frame taken from AX.25, 0 = no limit; TNN manual
-                           (ARP): TNN takes only 256 bytes for FlexNet compatibility)
+                           (ARP): TNN takes only 256 bytes for FlexNet compatibility),
+                           ax25_mtu (longest IP datagram sent in one UI frame; longer ones are fragmented
+                           (RFC 791), with DF ICMP 'fragmentation needed'; 0 = no limit, as before)
 """
 from core.routing.ip.ip_codec import parse_cidr, int2ip
 
-DEFAULT_LIMITS = dict(arp_per_min=1, icmp_per_sec=1, netrom_queue=16, rx_max_info=256)
-LIMITS_RANGE = dict(arp_per_min=(1, 60), icmp_per_sec=(0, 100), netrom_queue=(0, 1000), rx_max_info=(0, 4096))
+DEFAULT_LIMITS = dict(arp_per_min=1, icmp_per_sec=1, netrom_queue=16, rx_max_info=256, ax25_mtu=256)
+LIMITS_RANGE = dict(arp_per_min=(1, 60), icmp_per_sec=(0, 100), netrom_queue=(0, 1000), rx_max_info=(0, 4096),
+                    ax25_mtu=(0, 4096))
+AX25_MTU_MIN = 68              # RFC 791: every host must take a datagram of 68 bytes unfragmented
 
 
 def getNew_ip_cfg() -> dict:
