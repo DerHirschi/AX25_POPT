@@ -142,6 +142,40 @@ class TestReceiverLimits(_Dir):
         self.assertLessEqual(self.rx._buf_bytes(), 600)
         self.assertGreater(self.rx._buf_bytes(), 0)
 
+    def _real(self):
+        return sum(len(x) for o in self.rx._open.values() for cand in (o.cand, o.list_cand)
+                   for lst in cand.values() for x in lst)
+
+    def test_buffer_counter_matches_the_pieces(self):
+        """ SECURITY>PRP-49 NIT: RxObj.buf (O(1)) always equals the bytes really held, also when checked blocks
+        leave the candidates and after the object is done """
+        ann, body, octl = _ann_octl(47, size=9000)
+        self.rx.on_ann(0, 'MD5CNT', 'MD9OWN', (), octl, 'directed')
+        o = self.rx._open[('MD5CNT', ann.hash)]
+        seen_nonzero = False
+        for idx in range(ann.l + ann.n):
+            if idx < ann.l:
+                data = (ann.blist or b'')[idx * 200:(idx + 1) * 200]
+                if not data:
+                    continue
+            else:
+                i = idx - ann.l
+                data = body[i * 200:(i + 1) * 200]
+            self.rx.on_piece('MD5CNT', NS(oid4=ann.hash[:4], index=idx, data=data, round=0, last=False))
+            self.assertEqual(self.rx._buf_bytes(), self._real(), idx)
+            seen_nonzero |= self.rx._buf_bytes() > 0
+        self.assertTrue(seen_nonzero)
+        self.assertTrue(o.entry.done or o.entry.dropped)
+        self.assertEqual(o.buf, 0)
+
+    def test_buffer_counter_duplicate_piece_counts_once(self):
+        ann, body, octl = _ann_octl(48, size=3000)
+        self.rx.on_ann(0, 'MD5DUP', 'MD9OWN', (), octl, 'listener')
+        for _ in range(3):
+            self.rx.on_piece('MD5DUP', NS(oid4=ann.hash[:4], index=ann.l, data=body[:200], round=0, last=False))
+        self.assertEqual(self.rx._buf_bytes(), 200)
+        self.assertEqual(self.rx._buf_bytes(), self._real())
+
     def test_receiver_closes_object_whose_entry_was_dropped(self):
         ann, body, octl = _ann_octl(43, size=3000)
         self.rx.on_ann(0, 'MD5DRP', 'MD9OWN', (), octl, 'listener')

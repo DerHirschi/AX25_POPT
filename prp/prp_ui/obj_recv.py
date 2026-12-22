@@ -34,13 +34,15 @@ HASH_FAIL_S    = 600.0
 
 class RxObj:
     __slots__ = ('sender', 'own', 'port_id', 'vias', 'ann', 'entry', 'kind', 'cand', 'list_cand', 'gaps_sent',
-                 'heard', 'beacons', 'nak', 'last_flag_round', 'last_flag_at', 'round', 'gaps_at', 'all_sent', 'round_cap')
+                 'heard', 'beacons', 'nak', 'last_flag_round', 'last_flag_at', 'round', 'gaps_at', 'all_sent', 'round_cap',
+                 'buf')
 
     def __init__(self, sender, own, port_id, vias, ann, entry, kind, now):
         self.sender, self.own, self.port_id, self.vias = sender, own, port_id, tuple(vias)
         self.ann, self.entry, self.kind = ann, entry, kind      # kind: 'directed' / 'broadcast' / 'listener'
         self.cand = {}                  # data index -> [bytes, ...] (not yet in a checked or kept block)
         self.list_cand = {}             # list index -> [bytes, ...]
+        self.buf = 0                    # bytes in cand + list_cand (SECURITY>PRP-49 NIT: O(1) instead of a sum)
         self.gaps_sent = set()          # rounds answered
         self.heard = now
         self.beacons = 0
@@ -113,8 +115,7 @@ class ObjReceiver:
 
     def _buf_bytes(self) -> int:
         """ bytes held as candidate pieces over all open objects (RAM, SECURITY>PRP-48 (2)) """
-        return sum(len(x) for o in self._open.values() for cand in (o.cand, o.list_cand)
-                   for lst in cand.values() for x in lst)
+        return sum(o.buf for o in self._open.values())     # at most OPEN_MAX_TOTAL steps
 
     def _closed_if_dropped(self, o) -> bool:
         """ the store dropped its entry (room for another object): the receive ends here, nothing is
@@ -209,6 +210,7 @@ class ObjReceiver:
                 if (o.ann.blhash, o.ann.size, o.ann.psize, o.ann.l) != (ann.blhash, ann.size, ann.psize, ann.l):
                     o.cand.clear()
                     o.list_cand.clear()
+                    o.buf = 0
                 o.ann, o.entry, o.own, o.port_id, o.vias = ann, trust_entry, to, port_id, tuple(vias)
                 o.kind = 'directed' if kind == 'directed' else \
                     'broadcast_wanted' if cfg['ui_obj_bc_auto'] else 'broadcast'
@@ -257,7 +259,7 @@ class ObjReceiver:
                 return
             if not self._buf_room(sender, len(piece.data)):
                 return
-            self._add(o.list_cand, piece.index, piece.data)
+            o.buf += self._add(o.list_cand, piece.index, piece.data)
             self._check_blist(o)
             return
         i = piece.index - ann.l
@@ -270,7 +272,7 @@ class ObjReceiver:
             return
         if not self._buf_room(sender, len(piece.data)):
             return
-        self._add(o.cand, i, piece.data)
+        o.buf += self._add(o.cand, i, piece.data)
         self._check_block(o, b)
 
     def _buf_room(self, sender, size) -> bool:
@@ -281,12 +283,19 @@ class ObjReceiver:
         return False
 
     @staticmethod
-    def _add(cand, index, data):
+    def _add(cand, index, data) -> int:
+        """ -> bytes added (for RxObj.buf) """
         lst = cand.setdefault(index, [])
         if data not in lst:
             if len(lst) >= CANDIDATES_MAX + 1:
-                return                  # already too many: the block will be dropped on its check
+                return 0                # already too many: the block will be dropped on its check
             lst.append(bytes(data))
+            return len(data)
+        return 0
+
+    @staticmethod
+    def _taken(lists) -> int:
+        return sum(len(x) for lst in lists if lst for x in lst)
 
     def _combos(self, cand, indexes):
         lists = [cand[i] for i in indexes]
@@ -313,6 +322,7 @@ class ObjReceiver:
                         self._drop(o, f"store error ({type(ex).__name__})")
                         return
                     break
+        o.buf -= self._taken(o.list_cand.values())
         o.list_cand.clear()
         if not ok:
             self._failed(o, 'BLIST')
@@ -342,8 +352,7 @@ class ObjReceiver:
                 if of.block_hash(joined) == want:
                     data = joined
                     break
-        for i in indexes:
-            o.cand.pop(i, None)
+        o.buf -= self._taken(o.cand.pop(i, None) for i in indexes)
         if data is None:
             self._failed(o, f'block {b}')
             return
