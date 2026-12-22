@@ -32,6 +32,7 @@ _DE_EN = {
     't2e_mode_terminal': ('Terminal (TF)', 'Terminal (TF)'),
     't2e_mode_host': ('Hostmode (WA8DED)', 'Host mode (WA8DED)'),
     't2e_mode_kiss': ('KISS', 'KISS'),
+    't2e_mode_tapr': ('TAPR (cmd:)', 'TAPR (cmd:)'),
     't2e_radio_params': ('Funkparameter (T, P, W, @D):', 'Radio parameters (T, P, W, @D):'),
     't2e_rp_virtual': ('nur anzeigen', 'show only'),
     't2e_rp_port': ('auf den Funkport anwenden', 'apply to the radio port'),

@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- TNC2-Emulator: neuer Start-Modus „TAPR (cmd:)“ für Programme, die einen TAPR-TNC-2 erwarten. Befehlsmodus mit
+  „cmd:“, Konvers (K, zurück mit ^C) und Transparent (T, zurück mit 1 s Pause und dreimal ^C), die Grundbefehle
+  MYCALL, CONNECT, DISCONNECT, UNPROTO, MONITOR/MCOM/MCON/MSTAMP, CTEXT/CMSG, ECHO, AUTOLF, PACLEN, MAXFRAME,
+  RETRY, FRACK, TXDELAY, USERS, DISPLAY sowie KISS ON + RESTART und KISSM. Ein Datenstrom (Stream A).
 - Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie
