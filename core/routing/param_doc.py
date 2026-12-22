@@ -380,9 +380,9 @@ DOC = {
          'Only for routing links PoPT calls itself. When the neighbour does not answer, the try ends after '
          'this many SABM instead of N2 (up to 20). The next try follows after the pause.'),
         effect=('Weniger Funkbelegung durch einen toten Nachbarn.', 'Less channel load from a dead neighbour.'),
-        advice=('Vorgabe 3 wie TheNetNode (bis R42: 5; ein gespeicherter Wert bleibt). Auf sehr gestörten '
+        advice=('Vorgabe 3 wie TheNetNode (bis R42: 5; gespeicherte 5 wurden einmalig zu 3). Auf sehr gestörten '
                 'Funkstrecken etwas höher.',
-                'Default 3 like TheNetNode (up to R42: 5; a saved value stays). A little higher on very disturbed '
+                'Default 3 like TheNetNode (up to R42: 5; a saved 5 became 3 once). A little higher on very disturbed '
                 'radio paths.'), origin='PoPT (B1)', gui=_P),
     'params.link_tries_fast': Doc(
         'l3', ('Linkversuche mit kurzer Pause', 'Link tries with short pause'),
@@ -409,9 +409,9 @@ DOC = {
                 'Nachbarn.',
                 'How fast a link comes back after an outage, against channel load from a dead neighbour.'),
         advice=('Vorgabe 0. TheNetNode ruft einen toten Nachbarn etwa alle 2 min an (3 SABM). Bis R42 war die '
-                'Vorgabe 1800 s; ein gespeicherter Wert bleibt.',
+                'Vorgabe 1800 s; gespeicherte 1800 s wurden einmalig zu 0.',
                 'Default 0. TheNetNode calls a dead neighbour about every 2 min (3 SABM). Up to R42 the default '
-                'was 1800 s; a saved value stays.'), unit='s',
+                'was 1800 s; a saved 1800 s became 0 once.'), unit='s',
         origin='PoPT (B1)', gui=_P),
     'params.link_fault': Doc(
         'l3', ('Gestörte Links umgehen', 'Avoid disturbed links'),
@@ -1232,7 +1232,7 @@ for _src in CLASSES:
             gui=('Konfiguration › Export', 'Configuration › export'))
 
 # Config keys with no entry: internal state, not set by the sysop.
-INTERNAL = ('version', 'cli_rights', 'migrated_from')
+INTERNAL = ('version', 'cli_rights', 'migrated_from', 'params_rev')
 
 # Fixed values (not adjustable), for the appendix of the manual: name -> (value, unit, origin, DE, EN)
 FIXED = {

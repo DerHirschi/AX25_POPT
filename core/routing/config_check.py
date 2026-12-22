@@ -304,7 +304,7 @@ def diff_configs(old: dict, new: dict, prefix: str = '') -> list[str]:
     result = []
     if isinstance(old, dict) and isinstance(new, dict):
         for key in sorted(set(old) | set(new), key=str):
-            if key in ('cli_rights', 'version'):
+            if key in ('cli_rights', 'version', 'params_rev'):
                 continue
             result += diff_configs(old.get(key), new.get(key), f'{prefix}.{key}' if prefix else str(key))
         return result

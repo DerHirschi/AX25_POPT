@@ -16,7 +16,22 @@ from cfg.popt_config import POPT_CFG
 L4_DISC_FLUSH_MAX = 60.0    # s
 # Remote monitor: NET/ROM interlink call pairs kept to hide their frames; the oldest go first above this
 INTERLINKS_MAX = 256
+# Security review COMP B5 (R42, as AX25Conn RX_RAW_MAX): rx_buf_rawData (the QSO text read by the PMS forward start
+# of AutoConnTask after its connect script) keeps only its newest bytes instead of growing over the whole circuit.
+RX_RAW_MAX = 32768
 
+
+def add_rx_raw(session, data):
+    """received QSO text for the PMS forward start (AutoConnTask), only the newest RX_RAW_MAX bytes (a function, not
+    a method: test fakes of the session call receive_netrom_data unbound)"""
+    buf = session.rx_buf_rawData
+    if not isinstance(buf, bytearray):
+        buf = bytearray(buf or b'')
+    buf += data
+    over = len(buf) - RX_RAW_MAX
+    if over > 0:
+        del buf[:over]
+    session.rx_buf_rawData = buf
 
 
 class _NetRomL3State:
@@ -488,7 +503,7 @@ class NetRomL4Session:
         self.rx_pack_count += 1
         if link_done:
             self.rx_buf_last_data = bytearray(data)
-            self.rx_buf_rawData += data
+            add_rx_raw(self, data)
             self._send_gui_QSO_rx(bytes(data))
             if not self.downlink:
                 self.exec_cli(bytes(data))
@@ -508,7 +523,7 @@ class NetRomL4Session:
             if not data:
                 return
         self.rx_buf_last_data = bytearray(data)
-        self.rx_buf_rawData += data
+        add_rx_raw(self, data)
         self._send_gui_QSO_rx(bytes(data))
         if self.is_link and self.LINK_Connection is not None:
             # like AX25Conn._process_recv_data(): the partner pulls it in its _link_crone()
