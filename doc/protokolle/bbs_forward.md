@@ -328,7 +328,7 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
   - Private mail is held by default (`passive_fwd_hold_p`, default on), because AX.25 senders can be forged.
 - **Later regular forward:** if a partner offers the mail later, PoPT answers `-`, because the BID is known.
 - **Load:** port threads only copy frames into a bounded queue. The work is done in the BBS cycle (every 2 s).
-- **Counters:** the GUI (Settings > BBS > Passive forward) shows the totals "taken over" and "dropped"
+- **Counters:** the GUI (menu PMS/BBS > BBS settings > Passive forward) shows the totals "taken over" and "dropped"
   (`bbs_pf_stats` from `PassiveForward.stats()`, counters `rx_*` and `drop_*`). Single reasons are only in the
   BBS log, each with the BID. There is no display at the prompt or in `FWDINFO`.
 - **Not yet:** the plain ASCII/MBL forward without FBB proposals (stage 1b).

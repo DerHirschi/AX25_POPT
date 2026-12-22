@@ -220,7 +220,7 @@ Dateien
   nur direkt), format_entry/format_line, send(port_id, text, call) mit
   Ergebnis ok|empty|no_port|bridge_off|offline|unknown_dest|limit|failed.
   Ziel-Knoten nur aus bridge_nodes. Fenster gui/mesh/guiMeshChat.py
-  ('mesh_chat', Menü Tools → Mesh-Chat) holt alle 250 ms im Tk-Thread ab.
+  ('mesh_chat', Menü Netz → Mesh-Chat) holt alle 250 ms im Tk-Thread ab.
   CLI: cli/cli_commands/cli_cmd_mesh.py, Befehl MESH [port [S text | D call
   text]], nur nach SYS-Login oder mit Recht mesh_console (Prüfung
   DefaultCLI._mesh_console_ok auf feature/cli, im Handler erneut, fehlt sie:

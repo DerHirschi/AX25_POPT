@@ -1,7 +1,7 @@
 # PoPT CLI-Hilfe (webcode, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
 @short Web-Anmeldung bestätigen (WEBCODE <Code>)
 @syntax WEBCODE <Code>
-@see ALTER, WEB
+@see ALTER, WEB, WEBUSER
 Bestätigt deine Anmeldung im BBS-Web dieser Station. Bei der Anmeldung im
 Browser bekommst du einen Code; schick ihn hier mit WEBCODE <Code>. Damit
 zeigst du, dass dir das Rufzeichen gehört.

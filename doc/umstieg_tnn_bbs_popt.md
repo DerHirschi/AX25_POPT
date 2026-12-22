@@ -65,7 +65,7 @@ Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem n
 1. PoPT in der gewünschten Version auf der VM installieren (eigener Benutzer, kein root).
 2. Ohne Bildschirm läuft PoPT mit `--nogui`. Die Ersteinrichtung geht auch ohne GUI:
    ```
-   python3 PoPT.py --setup --call MD1NOD --name ... --locator ... --qth ... --lang de
+   python3 PoPT.py --nogui --setup --call MD1NOD --name ... --locator ... --qth ... --lang de
    python3 PoPT.py --set-password MD1NOD --for sys --password-stdin
    ```
 3. Grundaufbau der neuen Instanz: **eine** Instanz mit mehreren eigenen Stationen:
@@ -158,8 +158,8 @@ Port Links stehen, die Node-Station dort aber nicht eingetragen ist.
 **Bekannte Lücken** (vor dem Umstieg klären, ob sie gebraucht werden):
 - IPCONV (Converse über TCP) gibt es in PoPT nicht. Hängt etwas daran (z. B. eine Brücke zu einem
   Chat-Dienst), ist das vor dem Umstieg zu lösen.
-- TOP, Digimail MSG/MSY, PACSAT, GRAPH und externe TNN-Programme fehlen. TNN-Befehle wie CQ und
-  TRACE gibt es nicht. TALK (ohne `ALL`) und TIME gibt es seit r41/r42.
+- TOP, Digimail MSG/MSY, PACSAT, GRAPH und externe TNN-Programme fehlen. TRACE gibt es nicht;
+  CQ gibt es seit r42. TALK (ohne `ALL`) und TIME gibt es seit r41/r42.
 - DXCLUSTER gibt es nicht als Befehl. Ersatz: ein CLI-Alias, der zum DX-Cluster connectet, z. B. als
   Sysop `ALIAS + DXC C MD1DXC` (Rufzeichen des Clusters einsetzen). Die Nutzer tippen dann `DXC`.
 - `C!` bedeutet in PoPT etwas anderes als in TNN: In TNN ist es ein Connect ohne Reconnect (nach dem
@@ -173,7 +173,7 @@ Port Links stehen, die Node-Station dort aber nicht eingetragen ist.
 ## 5. Stationstexte je Port
 
 Bei TNN gibt es einen C-Text je Port (`ctext.0`, `ctext.5` …). In PoPT:
-- Einstellungen › Stationen › Station MD1NOD › Reiter **„Textvarianten“**.
+- Einstellungen › Station › MD1NOD › Reiter **„Textvarianten“**.
 - Für jede TNN-Textdatei eine Variante anlegen und den Text einfügen.
 - Je Port wählen: normaler C-Text, eine Variante oder **kein** C-Text; dazu „ersetzen“ oder „anhängen“
   (anhängen wie bei TNN).
@@ -181,7 +181,7 @@ Bei TNN gibt es einen C-Text je Port (`ctext.0`, `ctext.5` …). In PoPT:
 - Die Vorschau zeigt, welcher Text bei welchem Port und zu welcher Uhrzeit gilt.
 - Gespeichert wird erst mit dem Speichern der Station.
 
-Im Betrieb zeigt der Sysop-Befehl `TEXT` die aktuelle Wahl; `TEXT VAR <Name>` oder `TEXT AUTO` schaltet um.
+Im Betrieb zeigt der Sysop-Befehl `TEXT` die aktuelle Wahl; `TEXT VAR <Name>` oder `TEXT VAR AUTO` schaltet um.
 Das gilt nach SYS oder für Benutzer mit dem Recht „station_text“.
 
 Der TNN-Textbefehl INFO entspricht dem Info-/Langinfo-Text der Station (Befehle INFO bzw. LINFO).
@@ -190,7 +190,7 @@ Der TNN-Textbefehl INFO entspricht dem Info-/Langinfo-Text der Station (Befehle 
 
 ## 6. Converse-Station und Host-Links
 
-1. **Converse-Station anlegen:** Einstellungen › Stationen › neue eigene Station **MD1NOD-10**, CLI-Typ
+1. **Converse-Station anlegen:** Einstellungen › Station › neue eigene Station **MD1NOD-10**, CLI-Typ
    **CONV**, an die gewünschten Ports hängen. Ein Connect an MD1NOD-10 führt dann direkt ins Converse,
    wie ConvSSID 10 bei TNN.
 2. **Einstellungen › Converse**, Rahmen „Host-Links“:
@@ -216,8 +216,8 @@ Datenbankdatei der alten Box. Sie ersetzt die Datenbank der neuen Instanz vollst
 Benutzerdaten, MH und Statistik. Deshalb erst ganz am Ende, unmittelbar vor dem Umschalten.
 
 Ablauf:
-1. Forward-Partner kurz vorher informieren. Auf der alten Box im Seitenreiter „BBS“ (oder mit
-   `FWDINFO STATUS ALL`) den ausgehenden Forward sperren und laufende Forwards abwarten.
+1. Forward-Partner kurz vorher informieren. Auf der alten Box im Seitenreiter „BBS“ per Rechtsklick
+   den ausgehenden Forward sperren und laufende Forwards abwarten (`FWDINFO STATUS ALL` zeigt nur an).
 2. **Zählstand alt** festhalten:
    ```
    python3 -I tools/popt_dbtool.py info

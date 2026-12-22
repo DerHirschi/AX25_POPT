@@ -10,3 +10,9 @@ after a successful login the sysop commands and sysop help are available.
 'Login not allowed' comes when the station has no sysop password for your
 call, after 5 failed tries on this connection, or for a Telnet guest
 without login.
+The sysop sets the password only at the program: user database, base call,
+tab "Remote Rights", field "Access password (for PRP login)" (SYS and PRP
+share this password), without GUI with PoPT.py --set-password <call>.
+Which commands work after SYS depends on the rights level (list "With
+Login", see HELP RIGHTS). All sysop commands come with the level admin;
+with guest or basic SYS brings little.
