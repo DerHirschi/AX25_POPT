@@ -41,25 +41,8 @@ def _tk_root():
     return root
 
 
-class TestF1RoutingDelete(unittest.TestCase):
-    """ Deleting the rule '#HH' must not delete the rule 'HH' (the first char was cut off every entry). """
-    def test_rule_from_tag_only(self):
-        from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import rules_of_items
-        items = [{'values': ['#HH'], 'tags': ['dummy', '_#HH']},
-                 {'values': [815], 'tags': ['dummy', '_0815']},          # Tk gives '0815' as int 815
-                 {'values': ['x'], 'tags': []}]
-        self.assertEqual(rules_of_items(items), ['#HH', '0815'])
-
-    def test_delete_takes_the_selected_rule_only(self):
-        from gui.bbs_gui.bbs_settings import guiBBS_Routing_Settings as rs
-        win = rs.BBSRoutingSettings.__new__(rs.BBSRoutingSettings)
-        partner = dict(getNew_BBS_FWD_cfg(), pn_fwd_h_out=['#HH', 'HH', 'DEU'])
-        win._pms_cfg = {'fwd_bbs_cfg': {'MD2BBS': partner}}
-        win._update_all_trees = lambda: None
-        selected = rs.rules_of_items([{'values': ['#HH'], 'tags': ['dummy', '_#HH']}])
-        win._del_rule = ('pn_fwd_h_out', 'MD2BBS', selected)
-        win._del_btn()
-        self.assertEqual(partner['pn_fwd_h_out'], ['HH', 'DEU'])
+# F1 (deleting '#HH' deleted 'HH') and the 'add rule' window: since BS4 the routing tab edits the lists as text on
+# routing_model, no tree tags and no rule window any more - see tests/test_bbs_settings_bs4.py
 
 
 class TestF2AutoMail(unittest.TestCase):
@@ -127,43 +110,6 @@ class TestF5Dialogs(unittest.TestCase):
         self.assertFalse(save_script(pms_cfg, 'NOCALL', script))          # no throw-away dict
         self.assertNotIn('NOCALL', pms_cfg['fwd_bbs_cfg'])
 
-    def _rule_win(self, pms_cfg, call, text):
-        from gui.bbs_gui.bbs_settings import guiBBS_R_Settings_add_rule as ra
-        win = ra.BBS_addRuleWin.__new__(ra.BBS_addRuleWin)
-        win._logTag = 'test: '
-        win._getTabStr = lambda key: key
-        win._pms_cfg = pms_cfg
-        win._dest_call = call
-        win._rule_opt = 0
-        win._opt_var = Var('H')
-        win._ent_var = Var(text)
-        notes = []
-        win._root_win = SimpleNamespace(update_tabs=lambda: None, sysMsg_to_monitor=notes.append)
-        win.destroy_win = lambda: notes.append('closed')
-        return win, notes
-
-    def test_routing_rule_goes_into_the_partner(self):
-        pms_cfg = {'fwd_bbs_cfg': {'MD2BBS': getNew_BBS_FWD_cfg()}}
-        win, _notes = self._rule_win(pms_cfg, 'MD2BBS', '#hh')
-        win._save_btn()
-        win._save_btn()                                                   # no double entry
-        self.assertEqual(pms_cfg['fwd_bbs_cfg']['MD2BBS']['pn_fwd_h_out'], ['#HH'])
-
-    def test_routing_rule_unknown_partner_is_said(self):
-        pms_cfg = {'fwd_bbs_cfg': {}}
-        win, notes = self._rule_win(pms_cfg, 'MD7NEW', '#HH')
-        with self.assertLogs('PoPT', 'WARNING'):
-            win._save_btn()
-        self.assertTrue(any('MD7NEW' in str(n) for n in notes))
-        self.assertEqual(pms_cfg['fwd_bbs_cfg'], {})
-
-    def test_empty_rule_not_added(self):
-        pms_cfg = {'fwd_bbs_cfg': {'MD2BBS': getNew_BBS_FWD_cfg()}}
-        win, notes = self._rule_win(pms_cfg, 'MD2BBS', '  ')
-        win._save_btn()
-        self.assertEqual(pms_cfg['fwd_bbs_cfg']['MD2BBS']['pn_fwd_h_out'], [])
-        self.assertNotIn('closed', notes)                                 # dialog stays open
-
 
 class TestF4SaveOrder(unittest.TestCase):
     """ A changed partner list rebuilt the routing tab during the save, before its values were read. """
@@ -188,17 +134,10 @@ class TestF4SaveOrder(unittest.TestCase):
                 events.append('routing saved')
                 return True
 
-            def destroy_win(tab_self):
-                events.append('routing rebuilt')
-
-            def winfo_children(tab_self):
-                return []
-
-            def destroy(tab_self):
-                pass
+            def partners_changed(tab_self):                         # BS4: follows, no rebuild
+                events.append('routing follows')
 
         win._tab_list = {'fwd_settings': Fwd(), 'routing_settings': Routing()}
-        win._win_tab = {'routing_settings': lambda *_a: Routing()}
         win._tabControl = SimpleNamespace(index=lambda *_a: 0, insert=lambda *_a, **_k: None,
                                           select=lambda *_a: None)
         win._msg_label = SimpleNamespace(configure=lambda **_k: None)
@@ -208,7 +147,7 @@ class TestF4SaveOrder(unittest.TestCase):
         with mock.patch.object(sm, 'POPT_CFG'), \
                 mock.patch.object(sm.bss, 'save', return_value=(True, [], '')):     # BS2: one apply
             win._save_cfg()
-        self.assertEqual(events, ['fwd saved', 'routing saved', 'routing rebuilt'])
+        self.assertEqual(events, ['fwd saved', 'routing saved', 'routing follows'])
         self.assertIn('MD3BBS', win._pms_cfg['fwd_bbs_cfg'])
 
 

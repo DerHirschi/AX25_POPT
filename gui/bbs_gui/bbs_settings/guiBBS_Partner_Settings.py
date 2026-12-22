@@ -197,8 +197,9 @@ class BBSPartnerSettings(SettingsTab):
         combo.bind('<<ComboboxSelected>>', lambda _e: self._update_states())
         self._vars['port_id'], self._widgets['port_id'] = var, combo
         self._tip(combo, 'port_id')
-        row = self._entry(conn, row + 1, 'via_calls', 'bbs_lbl_via_calls', width=24)
-        row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=24, tip='axip_add')
+        # +10 % fonts (DEV-GUI GUI>MULTICAST-11): smaller start width, the long fields grow with the column
+        row = self._entry(conn, row + 1, 'via_calls', 'bbs_lbl_via_calls', width=18, grow=True)
+        row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=18, tip='axip_add', grow=True)
         self._entry(conn, row, 'axip_port', 'bbs_lbl_axip_port', width=7, tip='axip_add')
 
         times = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_times'), padding=(8, 4))
@@ -242,12 +243,12 @@ class BBSPartnerSettings(SettingsTab):
         """ 'Text:' - some older texts bring their colon already """
         return self._get(label_key).strip().rstrip(':').strip() + ':'
 
-    def _entry(self, frame, row, key, label_key, width, tip=None) -> int:
+    def _entry(self, frame, row, key, label_key, width, tip=None, grow=False) -> int:
         ttk.Label(frame, text=self._label(label_key), wraplength=200, justify='left') \
             .grid(row=row, column=0, sticky='w', pady=2)
         var = tk.StringVar(self)
         entry = ttk.Entry(frame, textvariable=var, width=width)
-        entry.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+        entry.grid(row=row, column=1, sticky='we' if grow else 'w', padx=(6, 0), pady=2)
         self._vars[key], self._widgets[key] = var, entry
         self._tip(entry, tip or key)
         return row + 1

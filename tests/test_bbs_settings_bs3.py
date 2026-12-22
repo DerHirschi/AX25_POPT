@@ -1,6 +1,7 @@
 """PRIO 68 BS3: BBS settings, tab Partner (list + editor on partner_model of DEV-BBS). Matrix 3.4, 3.8, 3.9, 3.11-3.16,
 2.13 (DEV-BBS/berichte/TESTMATRIX_BBS_EINSTELLUNGEN.md). Calls MD<n>xxx only. Needs a display (xvfb)."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import contextlib
 import tkinter as tk
 import unittest
 from tkinter import ttk
@@ -19,6 +20,25 @@ def _tk_root():
         raise unittest.SkipTest(f'no display: {ex}')
     root.withdraw()
     return root
+
+
+@contextlib.contextmanager
+def wider_fonts(root, factor=1.1):
+    """ the named Tk fonts +10 % for a fit test (coordination: every window, like test_gui_*_fit), restored after """
+    import tkinter.font as tkfont
+    from gui.gui_classes import guiCL_fit
+    sizes = {}
+    for name in guiCL_fit.NAMED_FONTS:
+        try:
+            sizes[name] = tkfont.Font(root=root, name=name, exists=True).cget('size')
+        except tk.TclError:
+            continue                # font not in this Tk
+    try:
+        guiCL_fit.scale_fonts(root, factor)
+        yield
+    finally:
+        for name, size in sizes.items():
+            tkfont.Font(root=root, name=name, exists=True).configure(size=size)
 
 
 def _partner(call, **kw):
@@ -326,15 +346,19 @@ class TestWindow(unittest.TestCase):
         self.assertEqual(self.tab._call, 'MD4BBS')
 
     def test_new_partner_keeps_routing_input(self):
-        """ 3.12: the routing tab is rebuilt after a new partner, its inputs are still there """
+        """ 3.12: the routing tab follows a new partner (BS4: no rebuild), its unsaved input is in the config """
         routing = self.win._tab_list['routing_settings']
+        routing._select('MD4BBS')
+        routing._texts['bl_dist_out'].insert('1.0', 'eu')
         with mock.patch.object(routing, 'save_config', wraps=routing.save_config) as save, \
                 mock.patch(f'{MOD}.simpledialog.askstring', return_value='MD6BBS'):
             self.tab._new()
         save.assert_called_once()
-        self.assertIsNot(self.win._tab_list['routing_settings'], routing)          # rebuilt
+        self.assertIs(self.win._tab_list['routing_settings'], routing)
         self.assertEqual(self.win._pms_cfg['fwd_bbs_cfg']['MD2BBS']['pn_fwd_h_out'], ['#HH'])
+        self.assertEqual(self.win._pms_cfg['fwd_bbs_cfg']['MD4BBS']['bl_dist_out'], ['EU'])
         self.assertIn('MD6BBS', self.win._pms_cfg['fwd_bbs_cfg'])
+        self.assertIn('MD6BBS', routing._tree.get_children())
 
     def test_ok_saves_partner(self):
         self.tab._vars['regio'].set('#HH.DEU.EU')
@@ -351,6 +375,10 @@ class TestWindow(unittest.TestCase):
         mine = tuple(self.win._tab_title(n).strip() for n in ('general_settings', 'fwd_settings', 'fwd_port_settings'))
         rows = [r for r in fit_report(self.win) if r['tab'].startswith(mine)]
         self.assertEqual(rows, [], rows)
+
+    def test_partner_tab_fits_wider_fonts(self):
+        with wider_fonts(self.root):
+            self.test_partner_tab_fits()
 
 
 if __name__ == '__main__':

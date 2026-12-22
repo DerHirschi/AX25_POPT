@@ -12,7 +12,7 @@ from unittest import mock
 from cfg.constant import LANG_IND
 from cfg.default_config import getNew_BBS_cfg
 from fnc.str_fnc import get_strTab
-from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root
+from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root, wider_fonts
 
 SMOD = 'gui.bbs_gui.bbs_settings.guiBBS_Suggest'
 SUGS = [
@@ -301,6 +301,13 @@ class TestFit(unittest.TestCase):
                     bad += [dict(r, lang=lang) for r in fit_report(win) if r['tab'].startswith(mine)]
                     win.destroy_win()
         self.assertEqual(bad, [], bad)
+
+    def test_wider_fonts(self):
+        """ dialog and partner tab with +10 % fonts (DEV-GUI GUI>MULTICAST-11) """
+        with wider_fonts(self.root):
+            self.test_dialog_fits_all_languages()
+            self.test_dialog_fits_long_translations()
+            self.test_partner_tab_fits_all_languages()
 
 
 if __name__ == '__main__':
