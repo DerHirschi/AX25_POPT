@@ -9,8 +9,68 @@ from cli.cli_const import CLI_DEF_CMD_ALL, CLI_DEF_CMD_CONV, CLI_FUNCTION_RIGHTS
 from fnc.str_fnc import get_strTab
 from prp.prp_const import PRP_FNC_TAB
 from gui.guiToplevelBase import PoPTToplevel
+from gui.gui_classes.guiCL_cmd_rights import CmdRights
 from UserDB.rights_manager import level_edit_error
 from core.rights.legacy import level_notes, all_report
+
+
+# Groups of the list: the help areas of the CLI commands (CliCmd.area); PRP functions, function rights, converse
+GROUP_PRP = 'prp'
+GROUP_FUNCTION = 'function'
+GROUP_CONV = 'conv'
+
+
+CLI_DECL_MODULES = ('cli.cli_main.cliMain', 'cli.cli_frontends.cliNODE', 'cli.cli_frontends.cliBOX',
+                    'cli.cli_frontends.cliMCAST')
+
+
+def _declared(obj):
+    """ the CliCmd tuples of a class: CLI_CMDS (command modules) and CMDS_* (DefaultCLI, frontends) """
+    for attr in dir(obj):
+        if attr == 'CLI_CMDS' or attr.startswith('CMDS_'):
+            cmds = getattr(obj, attr, None)
+            if isinstance(cmds, (tuple, list)):
+                yield cmds
+
+
+def cmd_areas() -> dict:
+    """ command name -> help area (cli/cli_help/registry.py AREAS) from the command declarations of the CLI:
+    DefaultCLI first, then the command modules, then the frontends (a command declared twice keeps its first
+    area, e.g. CH of DefaultCLI before the MCast CH). Commands without a declaration: not in the dict. """
+    import importlib
+    import sys
+    from cli.cli_help.registry import CliCmd
+    for name in CLI_DECL_MODULES:
+        importlib.import_module(name)
+    names = [n for n in CLI_DECL_MODULES[:1]] + \
+        sorted(n for n in sys.modules if n.startswith('cli.cli_commands.')) + list(CLI_DECL_MODULES[1:])
+    areas = {}
+    for name in names:
+        mod = sys.modules.get(name)
+        for obj in list(vars(mod).values()) if mod is not None else ():
+            if not isinstance(obj, type) or obj.__module__ != name:
+                continue
+            for cmds in _declared(obj):
+                for cmd in cmds:
+                    if isinstance(cmd, CliCmd):
+                        areas.setdefault(cmd.name, cmd.area)
+    return areas
+
+
+def rights_rows(cmds, prp_fncs, function_rights, conv_cmds, areas=None) -> list:
+    """ [(key, group)] for the list: CLI commands by help area (no declaration: converse or 'general'), then PRP functions,
+    function rights and converse commands (a key that is also a CLI command stays with the command) """
+    areas = cmd_areas() if areas is None else areas
+    rows = [(cmd, areas.get(cmd) or (GROUP_CONV if cmd in conv_cmds else 'general')) for cmd in cmds]
+    rows += [(key, GROUP_PRP) for key in prp_fncs]
+    rows += [(key, GROUP_FUNCTION) for key in function_rights]
+    rows += [(key, GROUP_CONV) for key in conv_cmds]
+    seen, out = set(), []
+    for key, group in rows:
+        if key not in seen:
+            seen.add(key)
+            out.append((key, group))
+    return out
 
 
 class RightLevelEditor(PoPTToplevel):
@@ -35,11 +95,15 @@ class RightLevelEditor(PoPTToplevel):
         self._functions_tab.update(CLI_FUNCTION_RIGHTS)
         self._functions     = sorted(list(CLI_DEF_CMD_ALL)) + list(PRP_FNC_TAB.keys()) + list(CLI_FUNCTION_RIGHTS)
         self._conv_fncs     = sorted(list(CLI_DEF_CMD_CONV))
+        # one list per level and login state (guiCL_cmd_rights): keys and their group
+        rows = rights_rows(sorted(CLI_DEF_CMD_ALL), list(PRP_FNC_TAB), list(CLI_FUNCTION_RIGHTS), self._conv_fncs)
+        self._rows = [(key, self._getTabStr('rights_group_' + group)) for key, group in rows]
+        self._row_keys = [key for key, _group in rows]
 
         # Level und Vars
         self._levels = dict(POPT_CFG.right_level_tab)
-        self._no_login_vars = {}
-        self._with_login_vars = {}
+        self._no_login_vars = {}        # level name -> CmdRights (without login)
+        self._with_login_vars = {}      # level name -> CmdRights (with login)
         self._note_labels = {}      # R5': level name -> label with the notes
 
         # Globale Rechte laden
@@ -181,108 +245,39 @@ class RightLevelEditor(PoPTToplevel):
         self._create_rights_grid(tab_with, level_name, is_no_login=False)
 
     def _create_rights_grid(self, parent: ttk.Frame, level_name: str, is_no_login: bool):
-        canvas = tk.Canvas(parent, bg=self._bg, background=self._bg,
-                           relief="flat", highlightthickness=0)
-        scrollbar_x = ttk.Scrollbar(parent, orient="horizontal", command=canvas.xview)
-        canvas.configure(xscrollcommand=scrollbar_x.set)
-
-        scrollbar_x.pack(side="bottom", fill="x")
-        canvas.pack(side="left", fill="both", expand=True)
-
-        inner_frame = ttk.Frame(canvas)
-        canvas.create_window((0, 0), window=inner_frame, anchor="nw")
-
-        if level_name not in self._no_login_vars:
-            self._no_login_vars[level_name] = {}
-            self._with_login_vars[level_name] = {}
-
-        vars_dict = self._no_login_vars[level_name] if is_no_login else self._with_login_vars[level_name]
-
-        row = 0
-        col = 0
-        max_rows = 9
-
+        """ the commands and rights of the level as a list (only the list scrolls, user 22.12.) """
         level_cfg = self._levels.get(level_name, {'no_login': [], 'with_login': []})
-        allowed_no = set(level_cfg.get('no_login', []))
-        allowed_with = set(level_cfg.get('with_login', []))
+        key = 'no_login' if is_no_login else 'with_login'
+        box = CmdRights(parent, rows=self._rows, checked=set(level_cfg.get(key, [])),
+                        get_text=self._row_text, tr=self._getTabStr,
+                        on_change=lambda changed, l=level_name, n=is_no_login: self._on_rights_change(l, n))
+        box.pack(fill="both", expand=True, padx=5, pady=5)
+        (self._no_login_vars if is_no_login else self._with_login_vars)[level_name] = box
+        if not is_no_login:
+            no_box = self._no_login_vars.get(level_name)
+            if no_box is not None:      # with login: what is allowed without login already is shown as (✓)
+                box.set_disabled(no_box.get())
 
-        for func in self._functions:
-            var = tk.BooleanVar()
-            text = self._get_function_name(func)
-            cb = ttk.Checkbutton(inner_frame, text=text, variable=var)
+    def _on_rights_change(self, level_name: str, is_no_login: bool):
+        if is_no_login:
+            self._update_dependency(level_name)
+        else:
+            self._save_level(level_name)
 
-            if is_no_login:
-                cb.configure(command=lambda f=func, l=level_name: self._update_dependency(l, f))
-                var.set(func in allowed_no)
-                vars_dict[func] = var
-            else:
-                var.set(func in allowed_with)
-                if func in allowed_no:
-                    cb.config(state="disabled")
-                vars_dict[func] = (var, cb)
-
-            cb.grid(row=row, column=col, sticky="w", padx=15, pady=4)
-            row += 1
-            if row > max_rows:
-                row = 0
-                col += 1
-
-        # ==============
-        # Converse
-        for func in self._conv_fncs:
-            var = tk.BooleanVar()
-            text = f"Converse - {func}"
-            cb = ttk.Checkbutton(inner_frame, text=text, variable=var)
-
-            if is_no_login:
-                cb.configure(command=lambda f=func, l=level_name: self._update_dependency(l, f))
-                var.set(func in allowed_no)
-                vars_dict[func] = var
-            else:
-                var.set(func in allowed_with)
-                if func in allowed_no:
-                    cb.config(state="disabled")
-                vars_dict[func] = (var, cb)
-
-            cb.grid(row=row, column=col, sticky="w", padx=15, pady=4)
-            row += 1
-            if row > max_rows:
-                row = 0
-                col += 1
-
-        inner_frame.update_idletasks()
-        canvas.config(scrollregion=canvas.bbox("all"))
-        inner_frame.bind("<Configure>", lambda e: canvas.config(scrollregion=canvas.bbox("all")))
-
-        # Horizontales Mausrad-Scrolling (nur wenn Maus über Canvas oder inner_frame)
-        def _on_mousewheel(event):
-            if event.widget.winfo_containing(event.x_root, event.y_root) in [canvas, inner_frame]:
-                canvas.xview_scroll(-1 * int(event.delta / 120), "units")
-
-        canvas.bind("<MouseWheel>", _on_mousewheel)
-        inner_frame.bind("<MouseWheel>", _on_mousewheel)
-
-        # Linux
-        canvas.bind("<Button-4>", lambda e: canvas.xview_scroll(-1, "units"))
-        canvas.bind("<Button-5>", lambda e: canvas.xview_scroll(1, "units"))
-        inner_frame.bind("<Button-4>", lambda e: canvas.xview_scroll(-1, "units"))
-        inner_frame.bind("<Button-5>", lambda e: canvas.xview_scroll(1, "units"))
-
-    def _update_dependency(self, level_name: str, func: str):
-        no_var = self._no_login_vars[level_name].get(func)
-        if no_var is None:
-            return
-
-        with_entry = self._with_login_vars[level_name].get(func)
-        if with_entry:
-            with_var, with_cb = with_entry
-            if no_var.get():
-                with_cb.config(state="disabled")
-                with_var.set(False)
-            else:
-                with_cb.config(state="normal")
-
+    def _update_dependency(self, level_name: str, func: str = ''):
+        """ allowed without login: not again with login (that box is cleared and disabled), then save """
+        no_box = self._no_login_vars.get(level_name)
+        with_box = self._with_login_vars.get(level_name)
+        if no_box is not None and with_box is not None:
+            given = no_box.get()
+            with_box.set(with_box.get() - given)
+            with_box.set_disabled(given)
         self._save_level(level_name)
+
+    def _row_text(self, key: str) -> str:
+        if key in self._conv_fncs and key not in CLI_DEF_CMD_ALL:
+            return f"Converse - {key}"
+        return self._get_function_name(key)
 
     def _get_function_name(self, func_key: str):
         return self._functions_tab.get(func_key, func_key)
@@ -320,12 +315,15 @@ class RightLevelEditor(PoPTToplevel):
         messagebox.showinfo(self._getTabStr('rights_report_title'), self._report_text(), parent=self)
 
     def _save_level(self, level_name: str):
-        no_login   = [f for f, var in self._no_login_vars[level_name].items() if var.get()]
-        with_login = [f for f, (var, _) in self._with_login_vars[level_name].items() if var.get()]
-        # entries without a check box ('all', commands of other modules) are kept, not dropped silently
+        no_set = self._no_login_vars[level_name].get()
+        with_set = self._with_login_vars[level_name].get()
+        no_login   = [f for f in self._row_keys if f in no_set]
+        with_login = [f for f in self._row_keys if f in with_set]
+        # entries without a row ('all', commands of other modules) are kept, not dropped silently
         old = self._levels.get(level_name) or {}
-        no_login   += [f for f in old.get('no_login', []) if f not in self._no_login_vars[level_name]]
-        with_login += [f for f in old.get('with_login', []) if f not in self._with_login_vars[level_name]]
+        rows = set(self._row_keys)
+        no_login   += [f for f in old.get('no_login', []) if f not in rows]
+        with_login += [f for f in old.get('with_login', []) if f not in rows]
 
         self._levels[level_name] = {'no_login': no_login, 'with_login': with_login}
         POPT_CFG.set_right_level_tab(self._levels)
