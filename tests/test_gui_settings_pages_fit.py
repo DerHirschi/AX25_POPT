@@ -17,8 +17,9 @@ MAIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'gui', 'se
 OWN_TEST = {
     'general_settings': 'test_gui_general_settings_fit',
     'port': 'test_gui_port_settings_scroll',
+    'stat_settings': 'test_gui_station_settings_fit',
 }
-PENDING = {'stat_settings', 'web_settings', 'converse_settings', 'notify_settings'}
+PENDING = {'web_settings', 'converse_settings', 'notify_settings'}
 
 
 def window_pages() -> dict:
