@@ -85,6 +85,55 @@ class TestUpperBar(_Base):
         self.assertEqual(self.n2_bg(4), normal)
 
 
+class TestChannelChecks(_Base):
+    """ user 22.12. ~17:00: RX-BEEP, ANSI and time show their state alike - tick and green - also after a
+        channel change and a restart (show_channel_checks from update_qso_Vars) """
+    def setUp(self):
+        super().setUp()
+        self.ch = SimpleNamespace(rx_beep_opt=False, ansi_opt=False, timestamp_opt=False)
+        self.gui.get_ch_var = lambda ch_index=None: self.ch
+        self.gui.qso_frame = None
+        self.bar = AX25StatusFrame(self.gui, self.root)
+        self.bg = self.bar._get_colorMap()[1]
+
+    def boxes(self):
+        return ((self.bar.rx_beep_var, self.bar.rx_beep_box), (self.bar.ansi_var, self.bar.ansi_box),
+                (self.bar.ts_box_var, self.bar.ts_box))
+
+    def test_tick_visible(self):
+        """ the indicator takes the bar colour, not Tk's default white select colour """
+        for _var, box in self.boxes():
+            self.assertEqual(str(box.cget('selectcolor')), str(box.cget('bg')))
+
+    def test_show_channel_checks(self):
+        self.bar.show_channel_checks(rx_beep=True, ansi=True, timestamp=True)
+        for var, box in self.boxes():
+            self.assertEqual(var.get(), 1)
+            self.assertEqual(box.cget('bg'), 'green')
+        self.bar.show_channel_checks(rx_beep=False, ansi=False, timestamp=False)
+        for var, box in self.boxes():
+            self.assertEqual(var.get(), 0)
+            self.assertEqual(box.cget('bg'), self.bg)
+
+    def test_clicks_colour_and_store(self):
+        for var, box in self.boxes():
+            var.set(1)
+        self.bar._chk_rx_beep()
+        self.bar._chk_ansi()
+        self.bar._chk_timestamp()
+        self.assertTrue(self.ch.rx_beep_opt and self.ch.ansi_opt and self.ch.timestamp_opt)
+        self.assertEqual({box.cget('bg') for _v, box in self.boxes()}, {'green'})
+
+    def test_monitor_channel_stays_off(self):
+        self.gui.channel_index = 0
+        self.bar.ansi_var.set(1)
+        self.bar._chk_ansi()
+        self.bar.ts_box_var.set(1)
+        self.bar._chk_timestamp()
+        self.assertEqual((self.bar.ansi_var.get(), self.bar.ts_box_var.get()), (0, 0))
+        self.assertEqual(self.bar.ansi_box.cget('bg'), self.bg)
+
+
 class TestLowerBarClick(_Base):
     def setUp(self):
         super().setUp()

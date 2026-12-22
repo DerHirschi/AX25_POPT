@@ -801,26 +801,15 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._pre_txt_frame.update_qso_Vars()
 
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
-        bg      = self._get_colorMap()[1]
         ch_vars.new_data_tr = False
         ch_vars.rx_beep_tr  = False
 
         # self.main_class: gui.guiMainNew.TkMainWin
-        if ch_vars.rx_beep_opt and self.channel_index:
-            self.AX25StatusBar.rx_beep_var.set(1)
-            self.AX25StatusBar.rx_beep_box.configure(bg='green')
-        else:
-            self.AX25StatusBar.rx_beep_var.set(0)
-            self.AX25StatusBar.rx_beep_box.configure(bg=bg)
-
-        self.AX25StatusBar.ansi_var.set(1 if (getattr(ch_vars, 'ansi_opt', False) and self.channel_index) else 0)
-
-        if ch_vars.timestamp_opt and self.channel_index:
-            self.AX25StatusBar.ts_box_var.set(True)
-            #self._ts_box_box.configure(bg='green')
-        else:
-            self.AX25StatusBar.ts_box_var.set(False)
-            #self._ts_box_box.configure(bg=bg)
+        # user 22.12.: tick + green for RX-BEEP, ANSI and time alike (channel change and start)
+        on = bool(self.channel_index)
+        self.AX25StatusBar.show_channel_checks(rx_beep=on and bool(ch_vars.rx_beep_opt),
+                                               ansi=on and bool(getattr(ch_vars, 'ansi_opt', False)),
+                                               timestamp=on and bool(ch_vars.timestamp_opt))
 
     def sysMsg_to_qso(self, data: str, ch_index):
         self._GuiTasker.add_tasker_q(self.qso_frame.sysMsg_to_qso_task, (data, ch_index))

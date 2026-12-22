@@ -268,6 +268,10 @@ class AX25StatusFrame(ttk.Frame):
                                      highlightthickness=0,
                                      )
         self.ts_box.pack(side='left', anchor='w')
+        # user 22.12.: the tick was missing (indicator in the bar colour on the default white select colour):
+        # the indicator box takes the bar colour, the tick the text colour; on = green like RX-BEEP
+        for box in self._check_boxes():
+            box.configure(selectcolor=bg)
 
     # ===========================================
     def update_status_bar(self):
@@ -369,12 +373,31 @@ class AX25StatusFrame(ttk.Frame):
         return ret
 
     # ===========================================
+    def _check_boxes(self) -> tuple:
+        return self.rx_beep_box, self.ansi_box, self.ts_box
+
+    def _paint_check(self, box, on: bool):
+        """ one look for the three channel switches: ticked and green when on, the bar colour when off """
+        bg = 'green' if on else self._get_colorMap()[1]
+        if box.cget('bg') != bg:
+            box.configure(bg=bg, activebackground=bg, background=bg, selectcolor=bg)
+
+    def show_channel_checks(self, rx_beep: bool, ansi: bool, timestamp: bool):
+        """ channel change / start: ticks and colours from the channel's options (ChVars) """
+        for var, box, on in ((self.rx_beep_var, self.rx_beep_box, rx_beep), (self.ansi_var, self.ansi_box, ansi),
+                             (self.ts_box_var, self.ts_box, timestamp)):
+            var.set(1 if on else 0)
+            self._paint_check(box, bool(on))
+
+    # ===========================================
     def _chk_ansi(self):
         ch_vars = self._gui_root.get_ch_var()
         if not self._gui_root.channel_index:
             self.ansi_var.set(0)
+            self._paint_check(self.ansi_box, False)
             return
         ch_vars.ansi_opt = bool(self.ansi_var.get())
+        self._paint_check(self.ansi_box, ch_vars.ansi_opt)
         qso_frame = getattr(self._gui_root, 'qso_frame', None)
         if qso_frame is not None and hasattr(qso_frame, 'reset_ansi'):
             qso_frame.reset_ansi(self._gui_root.channel_index)       # no half sequence from before
@@ -385,8 +408,10 @@ class AX25StatusFrame(ttk.Frame):
         ch_vars = self._gui_root.get_ch_var()
         if not self._gui_root.channel_index:
             self.ts_box_var.set(0)
+            self._paint_check(self.ts_box, False)
             return
         ch_vars.timestamp_opt = bool(self.ts_box_var.get())
+        self._paint_check(self.ts_box, ch_vars.timestamp_opt)
         qso_frame = getattr(self._gui_root, 'qso_frame', None)
         if ch_vars.timestamp_opt and qso_frame is not None and hasattr(qso_frame, 'stamper'):
             qso_frame.stamper.reset(self._gui_root.channel_index)
@@ -394,11 +419,5 @@ class AX25StatusFrame(ttk.Frame):
     # ===========================================
     def _chk_rx_beep(self):
         rx_beep_check = self.rx_beep_var.get()
-        bg = self._get_colorMap()[1]
-        if rx_beep_check:
-            if self.rx_beep_box.cget('bg') != 'green':
-                self.rx_beep_box.configure(bg='green', activebackground='green')
-        else:
-            if self.rx_beep_box.cget('bg') != bg:
-                self.rx_beep_box.configure(bg=bg, activebackground=bg, background=bg)
+        self._paint_check(self.rx_beep_box, bool(rx_beep_check))
         self._gui_root.get_ch_var().rx_beep_opt = rx_beep_check
