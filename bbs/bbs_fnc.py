@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from bbs.bbs_constant import GET_MSG_STRUC, STAMP, MSG_ID, STAMP_BID, STAMP_MSG_NUM, CR, MSG_H_TO, SP, MSG_H_FROM, \
     SOH, NUL, EOT, STX, MSG_XH_INFO, LF, MSG_HEADER_ALL
-from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN, prop_addr_ok
+from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN, prop_addr_ok, prop_bid_ok, BID_MAX
 from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -197,6 +197,12 @@ def parse_forward_header(header):
     if not all(prop_addr_ok(field) for field in hdr[2:5]):
         _bad_header("Header address field refused", header)
         return None
+    if not prop_bid_ok(hdr[5]):
+        _bad_header("Header BID refused", header)           # SECURITY>BBS-17: no control byte, at most 12
+        return None
+    if not hdr[6].isdigit() or len(hdr[6]) > 9:
+        _bad_header("Header size not a number", header)
+        return None
     if hdr[0] == 'FA':
         bin_mode = True
 
@@ -244,13 +250,37 @@ def guard_text_eom(content: bytes) -> bytes:
     return _EX_LINE_RE.sub(lambda m: m.group(1) + b' ' + m.group(2), content.replace(b'\x1a', b''))
 
 
+def display_body(header, msg, subject=None) -> bytes:
+    """ U5 (a), display only, the DB stays as it is: mails stored before F1 (3b290bd8) without a blank line
+        after the R: lines have their whole text in 'header' and an empty 'msg'. Then the text is the header
+        without title, R: lines, From:/To: block and leading blank lines (split like F1), lines ended by CR.
+        A mail with text is returned unchanged. Line 0 counts as the title only if it is not an R: line and,
+        when the subject is given, equals it. """
+    msg = _as_bytes(msg)
+    if msg.strip():
+        return msg
+    header = _as_bytes(header).replace(CR + LF, CR).replace(LF, CR)
+    if not header.strip():
+        return msg
+    lines = header.split(CR)
+    title = _as_bytes(subject).strip() if subject is not None else None
+    if lines[0].startswith(STAMP) or (title is not None and lines[0].strip() != title):
+        header = CR + header                # no title line: an empty one keeps the text
+    return split_fwd_message(header, CR)['body'].rstrip(CR)
+
+
+def _as_bytes(value) -> bytes:
+    if value is None:
+        return b''
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value)
+    return str(value).encode('latin-1', 'replace')
+
+
 def join_fwd_header_text(header: bytes, text: bytes) -> bytes:
     """ Header lines + exactly one blank line + text, like FBB (F-A, FBB test 2026-12-20).
         The stored header may or may not end with CR LF. """
     return header.rstrip(CR + LF) + CR + LF + CR + LF + text
-
-
-BID_MAX = 12        # FBB / pms_fwd_q.BID VARCHAR(12)
 
 
 def fallback_bid(mid, bbs_call: str) -> str:

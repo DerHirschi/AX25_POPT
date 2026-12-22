@@ -79,6 +79,20 @@ class TestParsers(unittest.TestCase):
 class TestListOutput(unittest.TestCase):
     """ rows stored before the check: the L/LL list never sends control bytes """
 
+    def test_bid_checked_security_17(self):
+        with mock.patch.object(bbs_fnc, 'logger'), mock.patch.object(bbs_fnc, 'BBS_LOG'):
+            for bid in ('18243\x1b[2J', '1824\x00MD2', 'A' * 13, '12\x9bX', '12\x7fX'):
+                self.assertIsNone(bbs_fnc.parse_forward_header(f'FB P MD1ABC MD2BBS MD3USR {bid} 502'), repr(bid))
+            for size in ('5x', '-1', '1' * 10):
+                self.assertIsNone(bbs_fnc.parse_forward_header(f'FB P MD1ABC MD2BBS MD3USR 1-MD2BBS {size}'))
+            ok = bbs_fnc.parse_forward_header('FB P MD1ABC MD2BBS MD3USR ' + 'A' * 12 + ' 502')
+            latin = bbs_fnc.parse_forward_header('FB P MD1ABC MD2BBS MD3USR 61\xd7MD7BOX00W 100')
+        self.assertEqual(ok['bid_mid'], 'A' * 12)
+        self.assertEqual(latin['bid_mid'], '61\xd7MD7BOX00W')      # travels in the net (B0), FBB takes it
+        for line in (b'SP MD3USR @ MD2BBS < MD1ABC $12\x1b[2J', b'SP MD3USR @ MD2BBS < MD1ABC $1\x00_MD1'):
+            self.assertIsNone(w0rli.parse_send_cmd(line), repr(line))
+        self.assertEqual(w0rli.parse_send_cmd(b'SP MD3USR @ MD2BBS < MD1ABC $1234_MD1ABC')['bid_mid'], '1234_MD1ABC')
+
     def test_ll_table(self):
         c, _bbs, _sent = _box(guest=False)
         row = (7, '7_MD3\x1b]0;x\x07', 'MD3\x1b[2J', 'MD2\x00BBS.#AB.DEU.EU', 'MD5\x9bABC', '2026-12-22 10:00:00',
