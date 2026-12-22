@@ -2078,6 +2078,9 @@ Fixes:
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
   Benachrichtigung (Kategorie 'database') hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
   gingen still verloren.
+- BBS-Umlaute: Titel aus Windows-Programmen (cp1252, z. B. mit €) wurden als DOS-Zeichen gezeigt („Ç … ⁿ“). Ein
+  auf 80 Bytes gekürzter UTF-8-Titel (B1-Forward) zeigte alle Umlaute falsch („Ã¼“); jetzt wird an der
+  Zeichengrenze gekürzt, und gekürzte Titel fremder Boxen werden richtig angezeigt.
 - Nachrichtencenter: „Alle als gelesen markieren“ (Menü Bearbeiten) war abgeschaltet und tat nichts. Jetzt gilt
   es für den gezeigten Reiter. Im PMS-Reiter betrifft es nur die PNs an die eigenen Sysop-Rufzeichen.
 - BBS-Routing: Wartet Post länger als 24 h auf ihr Forward-Zeitfenster, steht das jetzt rot im Routing-Reiter

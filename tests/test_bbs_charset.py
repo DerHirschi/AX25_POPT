@@ -47,6 +47,61 @@ class TestDisplay(unittest.TestCase):
         self.assertEqual('Schönen 2. Advent', display_text(CP437))
 
 
+class TestCp1252(unittest.TestCase):
+    """ R42 BBS hunt: bytes 0x80-0x9F were always CP437; a Windows text (cp1252) with '€' became 'Ç ... ⁿ' """
+
+    def test_windows_text_with_euro(self):
+        for text in ('Preis 5 € für Öl', 'Grüße äöü ÄÖÜ €'):       # a lone 0x80 (Ç or €) stays CP437
+            self.assertEqual(display_text(text.encode('cp1252')), text)
+
+    def test_dos_text_stays_cp437(self):
+        for text in ('Grüße äöü ÄÖÜ', 'Größe Bäume Öfen', 'Bäume ö', 'é à ç'):
+            self.assertEqual(display_text(text.encode('cp437')), text)
+
+    def test_byte_not_in_cp1252_is_cp437(self):
+        self.assertEqual(display_text('ü'.encode('cp437')), 'ü')         # 0x81: no char in cp1252
+
+    def test_stored_subject_str(self):
+        """ a received subject is stored latin-1 decoded: the same guess on the stored str """
+        raw = 'Preis 5 € für Öl'.encode('cp1252')
+        self.assertEqual(display_text(raw.decode('latin-1')), 'Preis 5 € für Öl')
+
+
+class TestUtf8Cut(unittest.TestCase):
+    """ R42 BBS hunt: the FA title is cut to 80 bytes; inside a UTF-8 char the whole title was shown as latin-1 """
+
+    def test_cut_at_char_boundary(self):
+        from bbs.bbs_charset import cut_bytes
+        raw = ('x' * 79 + 'ü€').encode('utf-8')
+        self.assertEqual(cut_bytes(raw, 80), b'x' * 79)
+        self.assertEqual(cut_bytes(('x' * 77 + '€').encode('utf-8'), 80), ('x' * 77 + '€').encode('utf-8'))
+        self.assertEqual(cut_bytes(('x' * 78 + '€y').encode('utf-8'), 80), b'x' * 78)
+        self.assertEqual(cut_bytes(b'abc', 80), b'abc')
+
+    def test_latin1_cut_per_byte(self):
+        from bbs.bbs_charset import cut_bytes
+        raw = ('x' * 79 + 'üä').encode('latin-1')
+        self.assertEqual(cut_bytes(raw, 80), raw[:80])
+
+    def test_header_title_stays_utf8(self):
+        title = ('Grüße ' * 9 + 'xxxxxxxü Ende').encode('utf-8').decode('latin-1')   # byte 80 inside 'ü'
+        header = create_bin_mail_header(title)
+        got = bytes(header[2:2 + header[1] - 3])
+        self.assertLessEqual(len(got), SUBJECT_MAX_BIN)
+        got.decode('utf-8')                                              # raises if cut inside a char
+
+    def test_display_of_a_title_cut_by_a_foreign_box(self):
+        raw = ('Grüße ' * 9 + 'xxxxxxxü Ende').encode('utf-8')[:80]           # ends inside 'ü'
+        self.assertEqual(raw[-1], 0xC3)
+        shown = display_text(raw)
+        self.assertTrue(shown.startswith('Grüße Grüße'), shown)
+        self.assertNotIn('Ã', shown)
+
+    def test_broken_utf8_in_the_middle_not_hidden(self):
+        raw = b'Gr\xc3 \xc3\xbc'                     # bad sequence inside: not UTF-8, old guess
+        self.assertEqual(display_text(raw), raw.decode('latin-1'))
+
+
 class TestBinHeader(unittest.TestCase):
     """ O18: an umlaut in the title raised UnicodeEncodeError, the mail was never sent binary. """
 
