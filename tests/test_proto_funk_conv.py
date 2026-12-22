@@ -110,8 +110,7 @@ class TestConverseOverL4(unittest.TestCase):
             with self.subTest(seed=seed):
                 self.assertRun(run_conv(CLEAN, seed))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1, NR-F2): seed 2: A's circuit fails before its DISREQ,
-    def test_converse_on_air(self):                         # B's stays up: the radio user stays in the converse
+    def test_converse_on_air(self):
         for kw in ON_AIR:
             for seed in SEEDS:
                 with self.subTest(_desc(kw), seed=seed):
