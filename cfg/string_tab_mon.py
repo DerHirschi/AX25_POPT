@@ -284,6 +284,10 @@ _DE_EN = {
         'Login einrichten: {} (Rolle und eigenes Passwort).',
         'Set up the login: {} (role and own password).',
     ),
+    'web_note_stage_a_cleared': (
+        'System-Web: Stufe A läuft nur auf diesem Rechner – die alten Werte {} wurden ignoriert und gelöscht.',
+        'System web: stage A runs on this computer only – the old values {} were ignored and cleared.',
+    ),
     'web_sys_stage_a': (
         'Stufe A: nur dieser Rechner (127.0.0.1) und nur lesen – alle Rollen sehen dasselbe. TLS, Proxy und erlaubte Hosts wirken erst ab Stufe B.',
         'Stage A: this computer only (127.0.0.1) and read only – every role sees the same. TLS, proxy and allowed hosts take effect from stage B on.',
@@ -1778,6 +1782,17 @@ _TR_MON = {
         'Настройка входа: {} (роль и собственный пароль).',
         'Налаштування входу: {} (роль і власний пароль).',
         'Configurar el acceso: {} (rol y contraseña propia).',
+    ),
+    'web_note_stage_a_cleared': (
+        'Systeem-web: fase A draait alleen op deze computer – de oude waarden {} zijn genegeerd en gewist.',
+        'Web système : l’étape A ne fonctionne que sur cet ordinateur – les anciennes valeurs {} ont été ignorées et effacées.',
+        'Systémový web: fáze A běží jen na tomto počítači – staré hodnoty {} byly ignorovány a smazány.',
+        'Web systemowy: etap A działa tylko na tym komputerze – stare wartości {} zostały pominięte i usunięte.',
+        'Web do sistema: a fase A só funciona neste computador – os valores antigos {} foram ignorados e apagados.',
+        'Web di sistema: la fase A funziona solo su questo computer – i vecchi valori {} sono stati ignorati e cancellati.',
+        'Системный веб: этап A работает только на этом компьютере – старые значения {} проигнорированы и удалены.',
+        'Системний веб: етап A працює лише на цьому комп’ютері – старі значення {} проігноровано й видалено.',
+        'Web del sistema: la fase A solo funciona en este ordenador – los valores antiguos {} se ignoraron y borraron.',
     ),
     'web_sys_stage_a': (
         'Fase A: alleen deze computer (127.0.0.1) en alleen lezen – elke rol ziet hetzelfde. TLS, proxy en toegestane hosts werken pas vanaf fase B.',

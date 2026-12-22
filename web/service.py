@@ -259,6 +259,11 @@ class WebService:
         clean = dict(area_cfg)
         clean.update({key: default[key] for key in SYS_STAGE_A_IGNORED})
         logger.warning(f"Web sys: stage A runs on this computer only - old {', '.join(old)} ignored and cleared")
+        try:                            # also in the monitor, not only in the log (KOORDINATION>WEB-18)
+            from cfg import cfg_notices
+            cfg_notices.add('web_note_stage_a_cleared', ', '.join(old))
+        except Exception as ex:     # noqa: BLE001 - the log line is written
+            logger.warning(f'Web sys: monitor note not shown ({ex.__class__.__name__})')
         self._cfg = dict(self._cfg)
         self._cfg['sys'] = clean        # apply() sees no change from the cleared config
         if self._clear_cfg is not None:
