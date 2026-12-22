@@ -247,7 +247,9 @@ class TestCoreGlue(unittest.TestCase):
             pc = f.read()
         self.assertIn('ensure_ready_safe(self._popt_handler, port_id, new_cfg)', pm)
         # programs end after the ports are closed
-        self.assertLess(pc.index('self.port_manager.close_all_ports()'), pc.index('shutdown_ext_process('))
+        # close_popt runs its parts as step(...) since the restart work (R42): ports first, then the programs
+        self.assertLess(pc.index("step('ports', self.port_manager.close_all_ports)"),
+                        pc.index("step('external programs', shutdown_ext_process"))
         # instances are created before the ports
         self.assertLess(pc.index('create_ext_process('), pc.index('self.port_manager.init_port(port_id=port_id)'))
 
