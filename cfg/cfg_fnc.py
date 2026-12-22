@@ -88,7 +88,8 @@ def write_file_atomic(path: str, write_fn, binary=True, mode=None):
     directory = os.path.dirname(path) or '.'
     fd, tmp_path = tempfile.mkstemp(prefix='.' + os.path.basename(path) + '.', suffix='.tmp', dir=directory)
     try:
-        with os.fdopen(fd, 'wb' if binary else 'w') as file:
+        # text: UTF-8 on every system, not the locale (cp1252 on Windows, P9)
+        with (os.fdopen(fd, 'wb') if binary else os.fdopen(fd, 'w', encoding='utf-8')) as file:
             write_fn(file)
             file.flush()
             os.fsync(file.fileno())
