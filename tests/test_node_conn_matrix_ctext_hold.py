@@ -15,6 +15,7 @@ is when exec_cli (C-text/prompt, then the input) is called. Calls are free inven
 import unittest
 from unittest import mock
 
+from core.routing.config import normalize_auto_cfg
 from core.routing.engine import RoutingEngine
 from tests import test_ax25_l2_two_station_sim as simmod
 
@@ -26,10 +27,14 @@ _CLOCK = [None]             # the running simulation's clock
 
 
 def make_engine(auto_ports=None, hold=3):
+    """hold: the simulation port's hold time. U-6 (a58a5fae) had one value for all ports, U-6a (DEV-NetRom) has
+    {port_id: s} with a default by port type and baud rate; given here as the port's own value either way."""
     eng = RoutingEngine(popt_handler=None)
     eng.enabled = True
     eng.node_call = NODE
-    eng.auto.configure({'ports': {PORT: 2} if auto_ports is None else auto_ports, 'ctext_hold': hold})
+    per_port = isinstance(normalize_auto_cfg({}).get('ctext_hold'), dict)
+    eng.auto.configure({'ports': {PORT: 2} if auto_ports is None else auto_ports,
+                        'ctext_hold': {PORT: hold} if per_port else hold})
     return eng
 
 
@@ -164,6 +169,19 @@ class TestCtextHoldMatrix(unittest.TestCase):
         self._send(sim, b'0', 0xCE)
         self._run_for(sim, self.hold + 2)
         self.assertEqual(sim.b.claims, [0xCE])
+        self.assertEqual(sim.b.cli_calls, [])
+
+    @unittest.expectedFailure       # SOLL 1b, fixed by DEV-AX25 71cb5d37 (feature/ax25): marker off with its merge
+    def test_l3_segment_first_keeps_the_text_held(self):
+        """A first I-frame with PID 0x08 (segment of an L3 frame, TNN pid8frag) says nothing about the caller and is
+        no user input: the text stays held, the segment does not reach the CLI; the next frame decides."""
+        sim = self._sim(make_engine(), claim_result='claimed', caller_routing=True)
+        self._send(sim, b'\x01\x02segment', 0x08)
+        self._run_for(sim, 0.8)
+        self.assertEqual(sim.b.cli_calls, [])
+        self._send(sim, b'\xffNBR   ', 0xCF)
+        self._run_for(sim, self.hold + 1)
+        self.assertEqual(sim.b.claims, [0xCF])
         self.assertEqual(sim.b.cli_calls, [])
 
     def test_no_i_frame_text_after_the_hold_time(self):
