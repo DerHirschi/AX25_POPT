@@ -157,6 +157,28 @@ class TestMemberRate(McastEnv):
         self.assertEqual(len(self.rate_reports()), 1)
 
 
+class TestClocks(unittest.TestCase):
+    """ DEV-Security SOLL (SECURITY>MULTICAST-8): no limiter of the server may stall when the wall clock steps back """
+
+    def test_server_limiters_use_the_monotonic_clock(self):
+        import time
+        from ax25.ax25_ports.mcast.limits import WelcomeLimiter, MemberRateLimiter, PartnerCache
+        self.assertIs(WelcomeLimiter()._clock, time.monotonic)
+        self.assertIs(MemberRateLimiter()._clock, time.monotonic)
+        self.assertIs(PartnerCache(lambda: ((), (), ()))._clock, time.monotonic)
+
+    def test_welcome_cap_and_cooldown_survive_a_step_back(self):
+        from ax25.ax25_ports.mcast.limits import WelcomeLimiter
+        clock = Clock()
+        lim = WelcomeLimiter(interval=600, max_per_min=3, clock=clock)
+        for n in range(3):
+            self.assertTrue(lim.allow(f'MD5X{n}', IP_A))
+        self.assertFalse(lim.allow('MD5X9', IP_A))                 # cap reached
+        clock.now -= 3600                                          # clock jumps back one hour
+        self.assertTrue(lim.allow('MD5X9', IP_A))                  # cap not stuck for an hour
+        self.assertTrue(lim.allow('MD5X0', IP_A))                  # cooldown not stuck either
+
+
 class TestMemberRateUnit(unittest.TestCase):
     def test_memory_bounded(self):
         from ax25.ax25_ports.mcast.limits import MemberRateLimiter, MEMBER_RATE_MEMORY

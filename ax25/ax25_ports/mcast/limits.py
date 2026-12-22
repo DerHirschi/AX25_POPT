@@ -45,7 +45,10 @@ def clamp_member_pps(value, default=MEMBER_MAX_PPS) -> int:
 
 
 class WelcomeLimiter:
-    def __init__(self, interval=WELCOME_INTERVAL, max_per_min=WELCOME_MAX_PER_MIN, clock=time.time):
+    """ Monotonic clock (DEV-Security SOLL): with the wall clock stepping back (NTP on a Pi without RTC) the
+        cooldowns and the global cap stayed blocked until the clock caught up; times 'in the future' count as
+        expired anyway. """
+    def __init__(self, interval=WELCOME_INTERVAL, max_per_min=WELCOME_MAX_PER_MIN, clock=time.monotonic):
         self._interval = interval
         self._max_per_min = max_per_min
         self._clock = clock
@@ -69,14 +72,14 @@ class WelcomeLimiter:
 
     def allow(self, call: str, ip: str) -> bool:
         now = self._clock()
-        self._minute = [t for t in self._minute if now - t < 60]
+        self._minute = [t for t in self._minute if 0 <= now - t < 60]
         if len(self._sent) >= WELCOME_MEMORY_MAX:
-            self._sent = {k: t for k, t in self._sent.items() if now - t < self._interval}
+            self._sent = {k: t for k, t in self._sent.items() if 0 <= now - t < self._interval}
             if len(self._sent) >= WELCOME_MEMORY_MAX:
                 newest = sorted(self._sent.items(), key=lambda kv: kv[1])[len(self._sent) // 2:]
                 self._sent = dict(newest)
         last = self._sent.get((call, ip))
-        if self._interval and last is not None and now - last < self._interval:
+        if self._interval and last is not None and 0 <= now - last < self._interval:
             self.suppressed += 1
             return False
         if self._max_per_min and len(self._minute) >= self._max_per_min:
@@ -156,7 +159,7 @@ def learned_to_drop(learned: dict, now: float, max_count=LEARNED_MAX, max_age=LE
 
 class PartnerCache:
     """ Known AXIP partners and own calls. source() -> (calls, ips, own_calls); refreshed at most every PARTNER_REFRESH s. """
-    def __init__(self, source, clock=time.time):
+    def __init__(self, source, clock=time.monotonic):
         self._source = source
         self._clock = clock
         self._next = 0.0
