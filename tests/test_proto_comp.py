@@ -292,7 +292,6 @@ class TestHandshakeTop(unittest.TestCase):
         _run(a, b, a.user(b'plain\r'))
         self.assertTrue(b.got.endswith(b'plain\r'))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (COMP-H1): both send #HUF:ON# at once -> garbled text
     def test_both_switch_on_at_once(self):
         """ the plain '#HUF:1#' of each side arrives after its RX was already switched on by the peer's ON """
         a, b = Station(FAMILY_TOP, 'A'), Station(FAMILY_TOP, 'B')
