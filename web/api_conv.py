@@ -105,8 +105,12 @@ class ConvApi:
         if not isinstance(line, str):
             return error_response(400)
         # empty lines are dropped: a POST of 800 newlines must not become 800 converse (radio) lines
-        parts = [p for p in (clean_input(x) for x in line[:SAY_LINES * (LINE_MAX + 2)].splitlines()) if p.strip()]
-        if len(parts) > SAY_LINES or len(line) > SAY_LINES * (LINE_MAX + 2):
+        raw = line[:SAY_LINES * (LINE_MAX + 2) + 1].splitlines()
+        parts = [p for p in (clean_input(x) for x in raw) if p.strip()]
+        # spec web_json_api 2.5: at most SAY_LINES lines of at most LINE_MAX characters - a longer line is
+        # refused whole (400 conv_lines), never cut and sent (KOORDINATION>WEB-10, S14)
+        if (len(parts) > SAY_LINES or len(line) > SAY_LINES * (LINE_MAX + 2)
+                or any(len(x) > LINE_MAX for x in raw)):
             return error_response(400, 'conv_lines')
         if self._too_fast(handle, len(parts)):
             return error_response(429, 'conv_rate')     # counted by the security system as http_bad

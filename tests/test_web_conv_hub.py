@@ -454,6 +454,19 @@ class TestConvHttp(unittest.TestCase):
         self.assertEqual((status, data['sent']), (200, 3))
         self.assertEqual(sent, [b'a', b'b', b'c'])
 
+    def test_say_long_line_refused_not_cut(self):
+        """ KOORDINATION>WEB-10 S14 (spec web_json_api 2.5): a line over LINE_MAX characters -> 400 conv_lines,
+        nothing is sent (was: cut to 250 and sent with 200). Exactly LINE_MAX is fine. """
+        from web.conv_hub import LINE_MAX
+        cookie, csrf, sent = self.joined_counting()
+        for line in ('x' * (LINE_MAX + 1), 'x' * 600, 'kurz\n' + 'y' * (LINE_MAX + 1), 'z' * 756):
+            status, data = self.req('POST', '/api/conv/say', {'line': line}, cookie, csrf)[:2]
+            self.assertEqual(status, 400, len(line))
+            self.assertEqual(sent, [], len(line))
+        status, data = self.req('POST', '/api/conv/say', {'line': 'w' * LINE_MAX}, cookie, csrf)[:2]
+        self.assertEqual((status, data['sent']), (200, 1))
+        self.assertEqual(sent, [b'w' * LINE_MAX])
+
     def test_say_rate_counts_lines(self):
         cookie, csrf, sent = self.joined_counting()
         self.assertEqual(self.req('POST', '/api/conv/say', {'line': 'a\nb\nc'}, cookie, csrf)[0], 200)
