@@ -20,7 +20,9 @@ Huffman-Tabelle. SP (auch WinGT, LinKT, MCuT) packt jedes Info-Frame einzeln und
 untereinander nicht kompatibel. PoPT spricht beide, je Verbindung höchstens eines. Ein Frame, das die
 strenge SP-Prüfung nicht besteht, gilt als Klartext. Bei eingeschalteter Kompression ist PACLEN höchstens 255.
 Eine Gegenstation darf die Kompression einschalten (Einstellung ab Werk an, je Station in der UserDB
-änderbar); ausschalten darf sie immer. Rechte ändert die Kompression nicht. Eine Station ohne COMP bekommt
+änderbar); ausschalten darf sie immer. Lehnt PoPT ein `//COMP 1` ab, hat die Gegenstation schon eingeschaltet
+(SP kennt keine Antwort); PoPT schickt dann `//COMP 0` gepackt zurück und entpackt bis dahin, höchstens
+300 s, die Frames, die die strenge Prüfung bestehen. So sieht keine Seite gepackte Bytes (ab R42). Rechte ändert die Kompression nicht. Eine Station ohne COMP bekommt
 kein gepacktes Byte: SP schaltet nur ein, wenn die Gegenstation COMP angekündigt hat (oder der Nutzer es
 ausdrücklich will), TOP hält den Text zurück, bis `#HUF:1#` kommt. Auf diese Antwort wartet TOP beliebig
 lange (über einen Digi auch Minuten); nach 60 s gibt es nur einen Hinweis. Abbrechen kann der Nutzer mit
@@ -96,6 +98,7 @@ Example `eee` → `49 55 62`.
 | switch on | `//COMP 1` CR | plain | sender: both directions on right after it; receiver: both on, no answer |
 | switch off | `//COMP 0` CR | packed | sender: both off after it; receiver: unpacks it, then both off |
 | before disconnect | `//COMP 0` CR | packed | as switch off |
+| decline | `//COMP 0` CR | packed | answer to a `//COMP 1` this station does not allow (6); peer: both off |
 
 The line is recognised after unpacking, case does not matter, blanks between word and argument. Only a frame
 that is the control line itself counts (COMP-T1): the line starts at the start of a frame (CR/LF before it
@@ -104,6 +107,15 @@ over several frames. A line quoted in a mail, a forward header or after other te
 switches. The same holds for the TOP lines (3.2) and for the monitor (9). `//COMP ON` / `//COMP OFF` from the peer are remote commands: PoPT then does the steps above
 itself. `//COMP 1` while on, or `//COMP 0` while off, does nothing; an answer is not expected and does no
 harm (other SP family programs may send one).
+
+Declining (R42): the peer that sent `//COMP 1` has switched both directions on already, so a request that is
+only noted would leave it sending packed frames that we show as they are. PoPT therefore answers a `//COMP 1`
+it does not allow with `//COMP 0`, packed, as the peer's RX is on: the peer unpacks it and switches off, as
+after any `//COMP 0`. Until then, for at most `DECLINE_WINDOW` (300 s), received frames that pass the strict
+check are unpacked, all others are taken as they are; our own TX and RX stay off. A peer that reads `//COMP 0`
+only in plain text would show one frame of packed bytes and stay on: not seen with PoPT, LinKT not checked yet
+(11.2). `//COMP ON` and `#HUF:ON#` / `#HUF:1#` are still only noted: a remote command switches nothing by
+itself, and TOP holds the text until its answer.
 
 There is no answer that would tell a failure, so PoPT switches SP on only when the peer has offered it (flag
 `C` in its SID, or a `//COMP` line seen: `peer_can`), or when the user says so (`start(force=True)`).
@@ -258,8 +270,8 @@ SP has one flag for both directions. A switch acts from the next frame on.
 - May the peer switch on? Decision of DEV-Koordination 2026-12-22: a global setting "peer may switch COMP
   on" (`ft_cfg` `comp_allow_peer`), **on** by default like WinSTOP, overridable per station in the UserDB
   (`comp_peer`: `on` / `off` / empty = global). Without permission a request (`//COMP 1`, `//COMP ON`,
-  `#HUF:ON#`, `#HUF:1#`) is only noted (`peer_can`, `err`) and nothing happens. A setting that cannot be read
-  counts as "not allowed".
+  `#HUF:ON#`, `#HUF:1#`) is only noted (`peer_can`, `err`); a `//COMP 1` is also declined with a packed
+  `//COMP 0` (3.1, R42). A setting that cannot be read counts as "not allowed".
 - While a pipe, a BBS forward or a file transfer runs on the connection, its received text is not looked at
   for requests at all (decision of DEV-Koordination after PLAN-PROTOKOLL>KOORDINATION-65): a `//COMP 1` or
   `#HUF:ON#` line in a mail, a forwarded message or a file never switches, also when it stands alone in a
@@ -321,6 +333,7 @@ SP `eeee` → `03 49 20`, TOP `eee` → `49 55 62`.
 ### 11.2 Open questions (to be settled with recordings)
 
 1. **(open)** Whether SP, WinGT or MCuT answer `//COMP 1` (LinKT does not). Harmless either way.
+   Also open: whether they and LinKT take a packed `//COMP 0` as the answer to their `//COMP 1` (decline, 3.1).
 2. **(open)** Whether SP sends `//COMP 1` when it switches on by itself (`LEV=…C`, an option per station in
    the SP greeting file that switches compression on automatically).
 3. **(open)** How original TOP cuts lines into units (CR inside, lines over 255 bytes). The decoder takes both.

@@ -225,7 +225,7 @@ class ConnComp:
     def rx(self, data) -> bytes:
         """ the text of a received info field (PID F0); answers go to the control line queue """
         data = bytes(data)
-        act = self.active()
+        act = self.active() or next((x for x in self.links.values() if x.declining()), None)
         busy = self._is_busy()
         if act is not None:
             act.allow_peer = not busy and self._allowed()  # switching off still acts
