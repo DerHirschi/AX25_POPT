@@ -94,6 +94,20 @@ class TestMcastSettingsFit(PageFitTest):
         self.assertEqual(page._mcast.fixed, set())
         self.assertIn('MD2BBB', [tab._tree.item(i)['values'][0] for i in tab._tree.get_children()])
 
+    def test_tab_change_keeps_typed_values(self):
+        """ every change of the channel tab reset all fields to the server state: unsaved input was lost """
+        _top, page = self.build(page_cls(), *ROOMS[0], owner=owner())
+        typed = {'_member_to_var': '15', '_init_to_var': '3', '_notice_cd_var': '30', '_notice_max_var': '9',
+                 '_member_pps_var': '40', '_notice_text_var': 'typed', '_default_ch_var': '1'}
+        for attr, value in typed.items():
+            getattr(page, attr).set(value)
+        page._reg_new_user.set(False)
+        page._tab_change()
+        page._tabControl.select(1)
+        page.update()
+        self.assertEqual({attr: getattr(page, attr).get() for attr in typed}, typed)
+        self.assertFalse(page._reg_new_user.get())
+
     @staticmethod
     def widgets(w):
         out = [w]

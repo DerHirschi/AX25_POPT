@@ -624,8 +624,12 @@ class MulticastSettings(ttk.Frame):
     def reinit_MCastGui(self):
         """ Members changed on the server (tab change, add/move/del member): refresh the member lists.
             The fields keep what the sysop typed: before, every change of the channel tab reset them to the server
-            state, unsaved input was lost. """
+            state, unsaved input was lost (gap audit 22.12.). """
         self._mcast_cfg: dict = self._mcast.get_mcast_cfgs()
+        choices = self._channel_choices()
+        self._default_ch_box.configure(values=choices)
+        if str(self._default_ch_var.get()) not in choices:
+            self._default_ch_var.set(str(self._mcast_cfg.get('mcast_default_ch', 0)))
         for ch_id, tab in self._tab_list.items():
             if hasattr(tab, 'set_ch_conf'):
                 tab.set_ch_conf(self._mcast_cfg.get('mcast_ch_conf', {}).get(ch_id, getNew_mcast_channel_cfg(ch_id)))
