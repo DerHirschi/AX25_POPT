@@ -219,8 +219,8 @@ class TestCliHelpCommands(HelpDirs):
         self.assertEqual(self.run_cmd(c, 'cmd_help', 'C nope'), "\rNo HELP available for 'CONNECT nope'.\r")
 
     def test_ambiguous(self):
-        out = self.run_cmd(self.cli(), 'cmd_help', 'CO')
-        self.assertIn('CONNECT CONV COMP ?', out)          # COMP since R41 (DEV-FileTransfer)
+        out = self.run_cmd(self.cli(), 'cmd_help', 'LIN')
+        self.assertIn('LINFO LINKS ?', out)                # CO is CONNECT since the TNN check
 
     def test_short_help_one_line(self):
         self.put(self.shipped, 'en', 'connect.txt', CONNECT_EN)
