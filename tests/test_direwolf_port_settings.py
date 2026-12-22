@@ -755,3 +755,27 @@ class TestView(_Files):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestDocSecondChannel(unittest.TestCase):
+    """ Lückenprüfung L1: the example of doc/direwolf_zweiter_kanal.md is a conf the port settings accept """
+    def test_example_conf(self):
+        import tempfile
+        from core.ext_process import direwolf_conf as dwc
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, 'doc', 'direwolf_zweiter_kanal.md'), encoding='utf-8') as f:
+            text = f.read()
+        example = text.split('```\n', 2)[1].split('```', 1)[0]
+        self.assertEqual(dwc.conf_channels(example), {0, 1})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'direwolf.conf')
+            with open(path, 'w') as f:
+                f.write(example)
+            info, err = dm.dw.read_conf(path)
+            self.assertIsNotNone(info, err)
+            self.assertEqual(info.warnings(), [])
+            self.assertEqual(info.kiss_port, 10094)
+            keys = [k for _t, k, _a in dm.conf_hints(dict(conf=path))]
+            self.assertIn('dw_hint_channels', keys)
+        for call in ('MD1ABC', 'MD1ABC-1'):
+            self.assertIn(call, example)
