@@ -9,9 +9,10 @@ NODE = dict(enabled='enabled', node_call='node_call', alias='alias')
 LINK_FIELDS = ('call', 'alias', 'typ', 'port_id', 'digis', 'hidden', 'enabled', 'axip_ip', 'axip_port', 'info',
                'constatus', 'no_export_via', 'no_transit_with', 'export_self_only', 'transit_self_only')
 LOCAL_FIELDS = ('call', 'alias', 'typ', 'hidden', 'enabled')
-AUTO_VALUES = ('max_km', 'max_links', 'idle_min', 'ctext_hold')
+AUTO_VALUES = ('max_km', 'max_links', 'idle_min')
 AUTO_SWITCHES = ('unknown', 'lock_export', 'lock_transit')
 AUTO_PORT = 'auto.ports.*'
+AUTO_HOLD = 'auto.ctext_hold.*'
 IP_PORT = dict(ip='ip.ports.*.ip', arp='ip.ports.*.arp')
 IP_KERNEL = ('enabled', 'dev', 'ip')
 IP_MY = 'ip.my_ip'

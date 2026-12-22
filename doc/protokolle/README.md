@@ -4,11 +4,18 @@ Specifications of the protocols PoPT defines itself, or adds to foreign protocol
 header table (status, version, owner, code, tests) and a short German summary ("Kurzfassung").
 Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports from 10093.
 
+Overview of **all** protocols PoPT speaks (standard, foreign-compatible, PoPT-own), with code places, gaps and
+owners: `INDEX.md`.
+
 | File | Topic |
 |---|---|
 | `cli_station_ident_login.md` | station identification `{PoPT-…}`, PoPT login, CLI control lines |
 | `web_json_api.md` | web BBS JSON API |
-| `converse_hostlink.md` | Converse host link |
+| `converse_hostlink.md` | Converse host link, appendix A: TCP transport |
+| `userdb_sync.md` | user database sync UDS1 (draft, not built yet) |
+| `games.md` | games: line dialogue at a game table and in the lobby |
+| `pipe.md` | pipe: AX.25 to file, TCP or serial line |
+| `notify.md` | events and notifications (log, PR mail, popup, Telegram) |
 | `tnc2_emulator.md` | TNC2 / TF host-mode emulator: deviations |
 | `mcast_server.md` | AXIP multicast server (MCast) |
 | `aprs_tracer.md` | APRS tracer (experimental identifier APZPOP) |
@@ -17,6 +24,9 @@ Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports fro
 | `foreign_protocols_ax25.md` | AX.25 link layer: deliberate deviations (SABME with EAX.25 off, link reset, XID), EAX.25 (modulo 128), XID, SREJ and DAMA slave/master |
 | `foreign_protocols_kiss.md` | KISS, SMACK, KISS-FCS, KISS over TCP and Dire Wolf managed by PoPT |
 | `foreign_protocols_6pack.md` | 6PACK PC–TNC protocol: checksum forms, synchronisation, channel access by PoPT |
+| `foreign_protocols_aprs.md` | APRS: decoding, sending, digi, IGate, APRS-IS client and built-in server |
+| `foreign_protocols_tnc_host.md` | real TNC: detection, auto-KISS with consent, terminal window (no host-mode client) |
+| `foreign_protocols_ax25_kernel.md` | Linux kernel AX.25 port: sockets, rights, interface call |
 | `foreign_protocols_axip_agwpe.md` | AXIP (AXUDP over IPv4) and the AGWPE TCP interface (raw frames) |
 | `foreign_protocols_telegram.md` | Telegram Bot API for notifications (sendMessage, getUpdates) |
 | `foreign_protocols_netrom.md` | NET/ROM family: NET/ROM L3/L4, N+ (L3RTT), INP3, NRR, FlexNet, IP over NET/ROM |
@@ -27,6 +37,7 @@ Examples use only example values: calls `MD<n>xxx`, IPs from RFC 5737, ports fro
 | `netrom_popt_deviations.md` | PoPT additions and deviations in NET/ROM, INP and IP routing |
 | `bbs_forward.md` | BBS: SID `[PoPTBOX-…]`, forwarding (FBB/W0RLI) and PoPT additions |
 | `mqtt.md` | MQTT – experimental, not active (planned framework) |
+| `INDEX.md` | index of all protocols with gaps and owners |
 
 `doc/specs/telnet_port.txt` and
 `doc/specs/meshtastic_port.txt` stay as internal specifications (configuration, client API).

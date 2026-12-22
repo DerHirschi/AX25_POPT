@@ -355,7 +355,6 @@ class TestKnownBugs(unittest.TestCase):
         for way in USER_WAYS:
             self.assertNotIn('CTEXT', Cell(self, way, 'convhost', cli_typ='MCAST').connect())
 
-    @unittest.expectedFailure
     def test_u3_guest_cannot_change_userdb(self):            # DEV-CLI, review DEV-Security
         c = Cell(self, 'TN_GUEST', 'userdb')
         c.connect()

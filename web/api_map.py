@@ -9,6 +9,14 @@ to any other host - the browser only talks to PoPT).
   snapshot is shared by all users for SNAPSHOT_TTL seconds, the box is cut here (date line: west > east).
 * GET /api/map/icon?f=0-12.png     -> APRS symbol from data/image/APRS_icons, names from a whitelist read
   once (never a path from the request).
+* GET /api/map/tile?z=&x=&y=       -> K2, web.bbs.map_tiles 'cache': a tile the GUI map already has on disk
+  (core/map/tile_disk_cache, peek: never a request to the tile server). z, x, y are checked integers, the
+  path is computed from them. Missing -> 404, the page shows the grid there. Per session at most TILE_BURST
+  tiles at once and TILE_RATE per second (429, not counted as a bad request: panning is bursty).
+  K3, 'fetch' (local switch with a confirmation in the GUI only): a missing tile up to FETCH_ZMAX is fetched by
+  the PoPT server - never by the browser - through the same cache (OSM user agent, stored 7 days), at most
+  FETCH_RATE per second for the whole server and FETCH_PARALLEL at once; otherwise nothing is fetched and the
+  answer is 404 at once (the page shows the grid there and asks again later).
 
 Everything from APRS came over radio or the internet and is hostile: only whitelisted fields leave, numbers
 checked, texts cleaned of control characters and cut. No positions or calls in the log; the audit has one
@@ -40,6 +48,20 @@ ICON_RE = re.compile(r'^[0-9]-\d{2}\.png$')
 KINDS = ('station', 'wx', 'object', 'item')
 WX_KEYS = ('temp', 'wind', 'gust', 'dir', 'rain_1h', 'press', 'hum')
 NUM_KEYS = ('course', 'speed', 'alt')
+# K2: the tile template of the GUI map (tkintermapview default, the GUI has no setting for it). The same
+# template gives the same folder in data/map_tiles, so the web map finds what the GUI map stored.
+TILE_TEMPLATE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+TILE_ATTRIBUTION = '© OpenStreetMap-Mitwirkende'
+TILE_MODES = ('off', 'cache', 'fetch')
+FETCH_ZMAX = 16                 # K3: no fetching above this zoom
+FETCH_RATE = 2.0                # tiles per second fetched for the whole server (OSM Tile Usage Policy: modest)
+FETCH_BURST = 4
+FETCH_PARALLEL = 2              # requests to the tile server at once; more -> 404 at once
+TILE_ZMAX = 18
+TILE_MAX_BYTES = 512 * 1024
+TILE_CACHE = 'private, max-age=604800'
+TILE_RATE = 30.0                # tiles per second and session (refill)
+TILE_BURST = 60                 # tiles at once (first view, quick pan)
 
 
 def clean_text(value, limit: int) -> str:
@@ -144,13 +166,34 @@ def load_icons(root: str = CFG_aprs_icon_path) -> dict:
     return icons
 
 
+def tile_type(data: bytes) -> str:
+    """ MIME type of tile bytes by their magic, '' if neither PNG nor JPEG (never sent then). """
+    if data[:8] == b'\x89PNG\r\n\x1a\n':
+        return 'image/png'
+    if data[:3] == b'\xff\xd8\xff':
+        return 'image/jpeg'
+    return ''
+
+
+def _default_cache():
+    from core.map.tile_disk_cache import shared_cache
+    return shared_cache()
+
+
 class MapApi:
-    def __init__(self, listener, get_snapshot, max_age_min: int = 120, icons=None, clock=time.monotonic):
+    def __init__(self, listener, get_snapshot, max_age_min: int = 120, icons=None, clock=time.monotonic,
+                 tiles: str = 'off', get_cache=_default_cache):
         """ get_snapshot: callable(bbox, max_age_s, limit) -> dict (DEV-APRS contract) or None when APRS
-        is not there (yet). """
+        is not there (yet). tiles: 'off' | 'cache' (web.bbs.map_tiles); get_cache: -> TileDiskCache. """
         self.listener = listener
         self._get_snapshot = get_snapshot
         self.max_age_min = int(max_age_min)
+        self.tiles = tiles if tiles in TILE_MODES else 'off'
+        self._get_cache = get_cache
+        self._fetch_slots = threading.BoundedSemaphore(FETCH_PARALLEL)
+        self._fetch_bucket = [float(FETCH_BURST), clock()]
+        if self.tiles == 'fetch':
+            logger.info('Web map: missing tiles are fetched from the tile server of the GUI map on demand')
         self.icons = load_icons() if icons is None else dict(icons)
         self._clock = clock
         self._lock = threading.Lock()
@@ -158,6 +201,8 @@ class MapApi:
         app = listener.app
         app.route('GET', '/api/map/items', self.items, role=ROLE_BBS_USER)
         app.route('GET', '/api/map/icon', self.icon, role=ROLE_BBS_USER)
+        if self.tiles != 'off':
+            app.route('GET', '/api/map/tile', self.tile, role=ROLE_BBS_USER)
 
     # ------------------------------------------------------------------ data
     def _snapshot(self) -> dict:
@@ -193,7 +238,8 @@ class MapApi:
             self.listener.security.audit('web_map_open', sess.user, req.ip)
         return json_response({'enabled': data['enabled'], 'own': data['own'], 'items': items[:ITEMS_MAX],
                               'truncated': data['truncated'] or len(items) > ITEMS_MAX,
-                              'max_age_min': self.max_age_min})
+                              'max_age_min': self.max_age_min, 'tiles': self.tiles, 'tile_zmax': TILE_ZMAX,
+                              'attribution': TILE_ATTRIBUTION if self.tiles != 'off' else ''})
 
     def icon(self, req):
         name = _query(req).get('f', '')
@@ -203,5 +249,72 @@ class MapApi:
         return Response(200, body, 'image/png', cache=ICON_CACHE)
 
 
-def install_map_api(listener, get_snapshot, max_age_min: int = 120, icons=None) -> MapApi:
-    return MapApi(listener, get_snapshot, max_age_min, icons)
+    # ------------------------------------------------------------------ tiles (K2)
+    def _tile_allowed(self, sess) -> bool:
+        """ Token bucket per session: TILE_BURST at once, TILE_RATE per second. """
+        now = self._clock()
+        with self._lock:
+            tokens, last = sess.data.get('map_tiles', (float(TILE_BURST), now))
+            tokens = min(float(TILE_BURST), tokens + (now - last) * TILE_RATE)
+            if tokens < 1:
+                sess.data['map_tiles'] = (tokens, now)
+                return False
+            sess.data['map_tiles'] = (tokens - 1, now)
+            return True
+
+    def tile(self, req):
+        query = _query(req)
+        z, x, y = (_int_or_none(query.get(k)) for k in ('z', 'x', 'y'))
+        if z is None or x is None or y is None or z > TILE_ZMAX or x >= 1 << z or y >= 1 << z:
+            return error_response(400)
+        if not self._tile_allowed(req.session):
+            return Response(429, b'{"error":429}', cache='no-store')
+        try:
+            cache = self._get_cache()
+            data = cache.peek(TILE_TEMPLATE, z, x, y)
+            if data is None and self.tiles == 'fetch' and z <= FETCH_ZMAX:
+                data = self._fetch(cache, z, x, y)
+        except Exception as ex:     # noqa: BLE001 - fail closed: no tile, the grid shows
+            log_throttled(logger, logging.ERROR, ('web_map', 'tile', ex.__class__.__name__),
+                          f'Web map: tile cache not readable ({ex.__class__.__name__})')
+            return error_response(404)
+        ctype = tile_type(data) if isinstance(data, bytes) and len(data) <= TILE_MAX_BYTES else ''
+        if not ctype:
+            return error_response(404)
+        return Response(200, data, ctype, cache=TILE_CACHE)
+
+
+    def _fetch_allowed(self) -> bool:
+        """ Token bucket for the whole server: FETCH_BURST at once, FETCH_RATE per second. """
+        now = self._clock()
+        with self._lock:
+            tokens = min(float(FETCH_BURST), self._fetch_bucket[0] + (now - self._fetch_bucket[1]) * FETCH_RATE)
+            self._fetch_bucket[1] = now
+            if tokens < 1:
+                self._fetch_bucket[0] = tokens
+                return False
+            self._fetch_bucket[0] = tokens - 1
+            return True
+
+    def _fetch(self, cache, z, x, y):
+        """ K3: a missing tile from the tile server of the GUI map (TileDiskCache.get: OSM user agent, stored,
+        7 days fresh). Over the rate or with both slots busy: None at once - the page asks again later. """
+        from core.map.tile_disk_cache import USER_AGENT
+        if not self._fetch_allowed():
+            return None
+        if not self._fetch_slots.acquire(blocking=False):
+            return None
+        try:
+            return cache.get(TILE_TEMPLATE, z, x, y, USER_AGENT)
+        finally:
+            self._fetch_slots.release()
+
+
+def _int_or_none(value):
+    """ Plain decimal digits (no sign, no spaces, at most 6) -> int, else None. """
+    value = value if isinstance(value, str) else ''
+    return int(value) if value.isascii() and value.isdigit() and len(value) <= 6 else None
+
+
+def install_map_api(listener, get_snapshot, max_age_min: int = 120, icons=None, tiles: str = 'off') -> MapApi:
+    return MapApi(listener, get_snapshot, max_age_min, icons, tiles=tiles)

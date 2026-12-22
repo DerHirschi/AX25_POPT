@@ -326,7 +326,9 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
                                onewire['sensor_cfg']['$1wire-1'], device_path='../x')})),
                            ('bbs_main', {'fwd_bbs_cfg': {'MD2XXX': {'conn_script': [{'cmd': 'C MD9XXX'}]}}}),
                            # SECURITY>BBS-12: web bulletin distributors only by the sysop on site
-                           ('bbs_main.web_bl_dist', ['WW']), ('bbs_main', {'web_bl_dist': ['WW']})):
+                           ('bbs_main.web_bl_dist', ['WW']), ('bbs_main', {'web_bl_dist': ['WW']}),
+                           # guest exception (MUSS, guest without login): only on site
+                           ('bbs_main.guest_sp_sysop', True), ('bbs_main', {'guest_sp_sysop': True})):
             ret = self._set(key, value)
             self.assertEqual(ret['status'], 'error', key)
             self.assertIn('locally only', ret['reason'], key)
@@ -398,6 +400,7 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
             'port_cfgs': port,
             'beacon_tasks': dc.getNew_BEACON_cfg(),
             'aprs_ais': dc.getNew_APRS_ais_cfg(),
+            'aprs_srv': dc.getNew_APRS_srv_cfg(),
             'mcast_cfg': dc.getNew_mcast_cfg(),
             'bbs_main': dict(dc.getNew_BBS_cfg(), fwd=dc.getNew_BBS_FWD_cfg()),
             '1wire_cfg': dict(dc.getNew_1wire_cfg(), sensor_cfg={'$1wire-1': dc.getNew_1wire_device_cfg('28-0')}),
@@ -465,7 +468,7 @@ class TestLocalOnlyFieldsFromSchema(unittest.TestCase):
         'beacon_tasks': {'text_filename'},
         'aprs_ais': {'ais_host'},
         'mcast_cfg': {'mcast_axip_list'},
-        'bbs_main': {'axip_add', 'conn_script', 'web_bl_dist'},
+        'bbs_main': {'axip_add', 'conn_script', 'web_bl_dist', 'guest_sp_sysop'},
         '1wire_cfg': {'device_path'},
     }
 

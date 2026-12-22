@@ -118,6 +118,9 @@ class PipeLoop:
                 logger.warning(f"PipeLoop: thread did not end within {timeout} s, it closes the backends itself")
                 return
         self._close_pending()
+        self._close_wake()
+
+    def _close_wake(self):
         for s in (self._wake_r, self._wake_w):
             try:
                 s.close()
@@ -147,6 +150,8 @@ class PipeLoop:
                 logger.error(f"PipeLoop: round failed: {ex!r}", exc_info=True)
                 time.sleep(SELECT_TIMEOUT_S)
         self._close_pending()
+        if self._stopped:
+            self._close_wake()      # stop() returned early (thread hung): the loop closes its wake sockets itself
 
     def run_once(self, timeout=0.0):
         """ one round (the thread calls it; tests call it directly without a thread) """

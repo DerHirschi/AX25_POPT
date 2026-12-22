@@ -234,6 +234,22 @@ class APRSsms:
         elif 'response' in aprs_pack:
             self._handle_response(pack=aprs_pack)
 
+    def srv_msg_rx(self, aprs_pack: dict) -> bool:
+        """ PRIO 74: a message from a program of the built-in APRS server (loopback/LAN, with server password)
+        addressed to an own call goes into the message store and the GUI - nothing else. SECURITY>APRS-1 MUSS-2:
+        no ack, no reply-ack, no spooler reset, no callbacks (the CLI chat would pass it on over AX.25). """
+        if aprs_pack.get('format', '') != 'message' or 'message_text' not in aprs_pack:
+            return False
+        if aprs_pack.get('addresse', '') not in POPT_CFG.get_stat_CFG_keys():
+            return False
+        if aprs_pack.get('msgNo', None) is None:
+            aprs_pack['message_text'], aprs_pack['msgNo'], _reply = split_msg_no(aprs_pack['message_text'])
+        if self._is_rx_duplicate(aprs_pack):
+            return False
+        self._pool_add('message', aprs_pack)
+        self._update_msg_gui(dict(aprs_pack))
+        return True
+
     _REPLY_ACK_PEERS_MAX = 500
 
     def _note_reply_ack_peer(self, pack: dict):
