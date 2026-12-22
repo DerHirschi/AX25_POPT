@@ -48,7 +48,7 @@ def remote_supports_sig(remote_identy) -> bool:
     # Signaturen vom Sysop -> jede Admin-Anfrage an eine Node wurde abgelehnt.
     if remote_identy is None or not str(getattr(remote_identy, 'software', '')).startswith('PoPT'):
         return False
-    # bug hunt 22.12.: by the leading digits like the admin client (prpAdmin_client._version_key). Before,
+    # bug hunt 22.12.: by the leading digits like the admin client (one rule: fnc.str_fnc.version_key). Before,
     # version_tuple() refused a version with an appendix ('2.128.0-dev', '2.127.15b'): such a station never
     # signed and was never asked to - the protection against injected admin frames was off without a word,
     # while the admin client still sent it requests.

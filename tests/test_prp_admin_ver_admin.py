@@ -108,6 +108,34 @@ class TestClientGate(unittest.TestCase):
         self.assertEqual(client.request('PING', {}).state, JOB_DONE)
 
 
+class TestOneVersionRule(unittest.TestCase):
+    """ KOORDINATION>PRP-47 / SECURITY>PRP-44: admin gate and signature read a remote version by one rule
+    (fnc.str_fnc.version_key) - a station the client asks is also asked to sign, from PRP_VER_ADM_SIG on """
+
+    def test_client_uses_the_shared_key(self):
+        from prp.prp_admin import prpAdmin_client
+        self.assertFalse(hasattr(prpAdmin_client, '_version_key'))
+        self.assertIs(prpAdmin_client.version_key, __import__('fnc.str_fnc', fromlist=['x']).version_key)
+
+    def test_gate_and_signature_agree(self):
+        from fnc.str_fnc import version_tuple
+        from prp.prp_admin.prpAdmin_sig import remote_supports_sig
+        from prp.prp_const import PRP_VER_ADM_SIG
+        for ver in ('2.127.11', '2.127.11-dev', '2.127.15', '2.127.15b', '2.128.0-dev', '2.127.\u00b2', 'x.y'):
+            with self.subTest(ver=ver):
+                ident = SimpleNamespace(software='PoPT', version=ver, typ='SYSOP')
+                client, _sent = TestClientGate._client_with(self, ident)
+                asked = not client.remote_too_old()
+                signed = remote_supports_sig(ident)
+                key = __import__('fnc.str_fnc', fromlist=['x']).version_key(ver)
+                if key is not None:
+                    self.assertEqual(signed, key >= version_tuple(PRP_VER_ADM_SIG))
+                    self.assertEqual(asked, key >= version_tuple(PRP_VER_ADMIN))
+                else:
+                    self.assertTrue(asked)          # unreadable: asked as before, no signature (logged)
+                    self.assertFalse(signed)
+
+
 class TestLoginUnchanged(unittest.TestCase):
     def test_auto_login_to_2_127_11_unchanged(self):
         """ only admin is closed: the PRP auto login after the handshake still goes to a 2.127.11 """

@@ -25,7 +25,7 @@ from collections import deque
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
-from fnc.str_fnc import version_tuple
+from fnc.str_fnc import version_key, version_tuple
 from prp.prp_const import PRP_OPT_PRP_ADMIN, PRP_VER_ADMIN
 from .prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME, ADMIN_PENDING_TIMEOUT, AdminV2Result
 
@@ -33,21 +33,6 @@ logger = PRP_ADMIN_LOG
 
 REMOTE_TOO_OLD = f'remote too old (needs {PRP_VER_ADMIN})'
 
-
-def _version_key(ver: str):
-    """ '2.127.11' -> (2, 127, 11); a part with an appendix counts by its leading digits ('2.84.3dev',
-    '2.127.11-dev' -> (2, 84, 3), (2, 127, 11); PLAN-PROTOKOLL>PRP-27 KANN). None if a part has no leading digit. """
-    key = []
-    for part in str(ver).strip().split('.'):
-        digits = ''
-        for ch in part:
-            if ch not in '0123456789':      # not isdigit(): it takes '²' etc., which int() refuses
-                break
-            digits += ch
-        if not digits:
-            return None
-        key.append(int(digits))
-    return tuple(key)
 
 # Zustände eines Auftrags
 JOB_QUEUED    = 'queued'      # im TX-Puffer
@@ -231,7 +216,7 @@ class PRPAdminClient:
         ver = self.remote_version()
         if not ver:
             return False
-        key = _version_key(ver)
+        key = version_key(ver)
         if key is None:
             log_throttled(logger, logging.WARNING, ('prp_admin_ver', 'unreadable'),
                           "PRP-Admin-Client: remote version not readable, requests are sent")
