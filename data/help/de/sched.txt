@@ -17,7 +17,8 @@ SCHED I <Nr> zeigt einen Eintrag mit Plan, Zuständen und letzten Läufen.
 Die Nummer stammt aus der letzten Liste von SCHED oder SCHED N.
 SCHED T <Nr> löst sofort aus. Das sendet auf Funk, deshalb kommt zuerst
 eine Rückfrage; erst SCHED T <Nr> J löst aus. Sendebremse und Sperren
-gelten auch hier.
+gelten auch hier; bremst sie, steht da, wann es wieder geht.
+Befehls-Einträge (CMD) setzt nur der Sysop nach SYS aus oder fort.
 SCHED S <Nr> setzt aus: ohne Dauer bis auf Weiteres, sonst 1H bis 168H,
 1D bis 30D oder MORGEN (bis Mitternacht). SCHED R <Nr> setzt fort.
 Aussetzen gilt nur bis zum Neustart von PoPT.

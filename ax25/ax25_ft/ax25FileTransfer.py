@@ -2296,8 +2296,8 @@ class DidaditMODE(DefaultMODE):
             try:
                 for chunk in iter(lambda: src.read(_CHUNK), b''):
                     self._check_point()
-                    pieces = unpack.feed(chunk)
-                    for out in pieces:
+                    for out in unpack.pieces(chunk):    # one piece at a time (DEV-Cleanup r42 SOLL-1)
+                        self._check_point()
                         total += len(out)
                         if total > size:
                             return 'unpacked size differs from SIZE', ''

@@ -41,6 +41,25 @@ def confirmed_names(pms_cfg: dict) -> set:
         return set()
 
 
+def overview(pms_cfg: dict) -> list:
+    """ For the settings window (also unsaved input): every group name used by a partner, sorted:
+        [dict(name, members, confirmed, active)], active = confirmed and at least two members """
+    ok = confirmed_names(pms_cfg)
+    named = {}
+    for call, cfg in ((pms_cfg or {}).get('fwd_bbs_cfg') or {}).items():
+        name = norm_name((cfg or {}).get(GROUP_KEY, '')) if isinstance(cfg, dict) else ''
+        if name:
+            named.setdefault(name, []).append(call)
+    return [dict(name=name, members=sorted(calls), confirmed=name in ok, active=name in ok and len(calls) > 1)
+            for name, calls in sorted(named.items())]
+
+
+def confirm(pms_cfg: dict, names) -> list:
+    """ The new value of fwd_bl_groups_ok: the given names that are valid, sorted, each once. Names no partner
+        uses are kept too (the sysop may confirm before filling the group). """
+    return sorted({n for n in (norm_name(x) for x in (names or ())) if n})
+
+
 def groups(fwd_cfg: dict, pms_cfg: dict) -> dict:
     """ {name: [partner, ...]} of the active groups: confirmed and at least two members (config order) """
     ok = confirmed_names(pms_cfg)

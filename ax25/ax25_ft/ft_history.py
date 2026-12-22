@@ -5,6 +5,7 @@ their result, kept in data/ft_history.json (local data, never exported). At most
 
     record(ft)      core thread, FileTransport.ft_end: one entry per transfer (never raises); the file is
                     written by a background writer (cfg_writer.BackgroundFileWriter), never in the port thread
+    record_entry()  a file received without a connection (PRP objects, ft_handover), never raises
     entries()       any thread: list of dict copies, newest first (GUI reads this)
     clear()         operator: empty the history
     flush(timeout)  wait until the file is written (tests, shutdown: also registered with atexit)
@@ -147,6 +148,22 @@ def _entry(ft) -> dict:
 def record(ft):
     try:
         entry = _entry(ft)
+        cfg = _cfg()
+        with _lock:
+            entries = _prune(_all() + [entry], cfg)
+            _all()[:] = entries
+            _save(entries)
+    except Exception as ex:
+        logger.warning(f"FT: history entry failed: {ex!r}", exc_info=True)
+
+
+def record_entry(call: str, name: str, proto: str, size: int, path: str, direct: bool, reason: str = ''):
+    """ one received file that came without a connection (PRP objects over UI, ft_handover): never raises """
+    try:
+        now = time.time()
+        entry = dict(time=now, start=now, dir='RX', call=_text(call), direct=bool(direct), name=_text(name),
+                     proto=_text(proto), size=int(size), bytes=int(size), result='DONE', reason=_text(reason),
+                     port_id=-1, ch=0, path=_path_text(path))
         cfg = _cfg()
         with _lock:
             entries = _prune(_all() + [entry], cfg)

@@ -10,12 +10,18 @@ BBS settings, tab "Routing" (BS4): Tk-free model of the routing lists and switch
 - field_states(form)                -> {field: bool enabled}: PN lists greyed while pn_fwd is off, BL lists while
                                        bl_fwd is off
 - LIST_HINT                         -> {field: string_tab_key} of the line under each list ('empty = ...')
+- fwd_bl_group (TEXT_FIELDS)        -> bulletin group name of the partner (PRIO 58d), '' = none, read with
+                                       bl_group_from_cfg; collect takes it if the form has it, a bad name is the
+                                       error 'bbs_err_bl_group' and keeps the old value
+- bl_groups(pms_cfg)                -> overview of the groups for the confirm dialog (bbs_bl_group.overview)
+- confirm_bl_groups(pms_cfg, names) -> (new_cfg): fwd_bl_groups_ok set to the names the sysop ticked
 
 Switching between partners with unsaved input (TESTMATRIX 4.4) is the window's part: keep one form per call and
 collect each changed call in turn. pn_fwd_alter_path stays in the partner tab (BS3).
 """
 import copy
 
+from bbs import bbs_bl_group as bl_group
 from bbs import bbs_cfg_check as chk
 
 PN_LISTS = ('pn_fwd_bbs_out', 'pn_fwd_not_bbs_out', 'pn_fwd_h_out', 'pn_fwd_not_h_out',
@@ -23,7 +29,8 @@ PN_LISTS = ('pn_fwd_bbs_out', 'pn_fwd_not_bbs_out', 'pn_fwd_h_out', 'pn_fwd_not_
 BL_LISTS = ('bl_dist_out', 'bl_dist_not_out', 'bl_top_out', 'bl_top_not_out')
 LIST_FIELDS = PN_LISTS + BL_LISTS
 BOOL_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path', 'fwd_balance_pn')
-FIELDS = LIST_FIELDS + BOOL_FIELDS
+TEXT_FIELDS = ('fwd_bl_group',)
+FIELDS = LIST_FIELDS + BOOL_FIELDS + TEXT_FIELDS
 _BOOL_DEFAULT = {'pn_fwd': True, 'bl_fwd': True, 'pn_prio': True, 'pn_fwd_auto_path': False, 'fwd_balance_pn': False}
 LIST_HINT = {f: ('bbs_hint_route_block' if '_not_' in f else 'bbs_hint_route_all') for f in LIST_FIELDS}
 
@@ -50,6 +57,12 @@ def form_from_cfg(pms_cfg: dict, call: str) -> dict:
     return form
 
 
+def bl_group_from_cfg(pms_cfg: dict, call: str) -> str:
+    """ PRIO 58d: the group field of the form. Not in form_from_cfg, so a window without the field keeps comparing
+        equal; a window with it adds form['fwd_bl_group'] = bl_group_from_cfg(...) itself. """
+    return str((_partners(pms_cfg).get(_key(call)) or {}).get('fwd_bl_group', '') or '')
+
+
 def collect(pms_cfg: dict, call: str, form: dict) -> tuple:
     """ -> (new_cfg, errors). A list with a bad entry keeps its old value; the other fields are taken. """
     key = _key(call)
@@ -70,7 +83,24 @@ def collect(pms_cfg: dict, call: str, form: dict) -> tuple:
     for field in BOOL_FIELDS:
         if field in (form or {}):
             entry[field] = bool(form[field])
+    if 'fwd_bl_group' in (form or {}):
+        raw = str(form['fwd_bl_group'] or '').strip()
+        name = bl_group.norm_name(raw)
+        if raw and not name:
+            errors.append((f'{key}.fwd_bl_group', 'bbs_err_bl_group', raw))
+        else:
+            entry['fwd_bl_group'] = name
     return new, errors
+
+
+def bl_groups(pms_cfg: dict) -> list:
+    return bl_group.overview(pms_cfg)
+
+
+def confirm_bl_groups(pms_cfg: dict, names) -> dict:
+    new = copy.deepcopy(pms_cfg or {})
+    new[bl_group.GROUPS_OK_KEY] = bl_group.confirm(pms_cfg, names)
+    return new
 
 
 def warnings(pms_cfg: dict, call: str) -> list:
@@ -88,4 +118,5 @@ def field_states(form: dict) -> dict:
     states['pn_prio'] = pn
     states['pn_fwd_auto_path'] = pn
     states['fwd_balance_pn'] = pn
+    states['fwd_bl_group'] = bl
     return states

@@ -180,6 +180,8 @@ class ConfigTab(ttk.Frame):
         self._links.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._links, pt.LINK_COLUMN_KEYS)
         self._links.tree.bind('<Double-1>', lambda _e: self._edit_link())
+        self._links.row_menu([('action', 'rt_btn_edit', lambda _iid: self._edit_link()), ('sep',)]
+                             + self._links.call_entries(self._win, 'call'))
 
         # one below the other (not side by side): their button bars do not fit next to each other at 1536 px
         ext = ttk.LabelFrame(pane, text=s('rt_cfg_ext_local'))
@@ -193,6 +195,8 @@ class ConfigTab(ttk.Frame):
         self._ext.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._ext, pt.EXT_COLUMN_KEYS)
         self._ext.tree.bind('<Double-1>', lambda _e: self._edit_link(True))
+        self._ext.row_menu([('action', 'rt_btn_edit', lambda _iid: self._edit_link(True)), ('sep',)]
+                           + self._ext.call_entries(self._win, 'call'))
 
         local = ttk.LabelFrame(pane, text=s('rt_cfg_own_local'))
         bar = ttk.Frame(local)

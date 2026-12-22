@@ -1,12 +1,14 @@
 """COMP Security B1 over a real connection: the peer's SID offer lets it switch on (DEV-Koordination R42, N2).
 
 Two real AX25Conn link ends on the channel model (tests/funk_sim, as tests/test_proto_funk_comp.py) with the real
-AX25Conn hooks: _process_recv_data (comp.rx for every text frame, also while COMP is off), _comp_peer_allowed
-(station_allows, UserDB entry), _comp_busy and the direction (is_incoming_conn). A calls B. B is the peer that
+AX25Conn hooks: _process_recv_data (comp.rx for every text frame, also while COMP is off) and ConnComp as
+AX25Conn._new_comp builds it: _comp_peer_allowed (station_allows, UserDB entry), _comp_busy and the direction
+(outgoing = not is_incoming_conn, Security SOLL S1). A calls B. B is the peer that
 offers COMP in the first line of its greeting and then switches on with //COMP 1. Checked: A switches on and
 reads the packed text; without the offer, with the SID later, after our own text first, or with 'off' it does
 not (its packed text is still shown unpacked for DECLINE_WINDOW). Calls MD<n>xxx, invented.
 """
+import inspect
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -26,15 +28,16 @@ TEXT = b'Hallo MD1AAA, hier ist MD2BBB mit gepacktem Text im QSO. 73\r' * 4
 
 
 class PolicyConn(CompAppConn):
-    """ the COMP hooks of AX25Conn as in AX25Conn.__init__, with the real policy: no offer given by the test """
+    """ ConnComp as AX25Conn.__init__ builds it (AX25Conn._new_comp: policy, busy, direction); no offer given by
+        the test. Replaced: the clock (virtual) and the notice (no GUI). """
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
+        clock = self.comp._clock
         self.user_db_ent = None
-        self.comp = ConnComp(peer_allowed=lambda: AX25Conn._comp_peer_allowed(self),
-                             notice=lambda text: self._event(f'comp:{text}'),
-                             clock=self.comp._clock, busy=lambda: AX25Conn._comp_busy(self),
-                             outgoing=lambda: not self.is_incoming_conn)
+        self.comp = AX25Conn._new_comp(self)
+        self.comp._clock = clock
+        self.comp._notice = lambda text: self._event(f'comp:{text}')
 
 
 def run(greeting, first_from_a=b'', comp_peer='', typ='', seed=1):
@@ -66,6 +69,10 @@ def run(greeting, first_from_a=b'', comp_peer='', typ='', seed=1):
 
 @unittest.skipIf(ConnComp is None, 'COMP (ax25.ax25_comp.conn_comp) not in this tree')
 class TestSidOverTheConnection(unittest.TestCase):
+
+    def test_init_builds_comp_with_new_comp(self):
+        """ the runs below use AX25Conn._new_comp: AX25Conn.__init__ must build its COMP the same way """
+        self.assertIn('self.comp              = self._new_comp()', inspect.getsource(AX25Conn.__init__))
 
     def test_sid_with_c_switches_on(self):
         """ the order of DEV-Koordination: SID with C -> switching on works, over the real connection """

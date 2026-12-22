@@ -140,6 +140,20 @@ _ALL = [
        'After this long without a clean forward session a taking part partner counts as down; the mail '
        'balancing then takes another one. Default 6 h.'),
       'int', range=(1, 168), unit='h', owner=_OWNER),
+    # bulletin partner groups (PRIO 58d, bbs/bbs_bl_group.py): only groups the sysop confirmed take effect;
+    # both kept local on import (cfg_transfer), never written by the remote admin
+    P('bbs_main.fwd_bbs_cfg.*.fwd_bl_group', 'bbs.balance', ('Bulletin-Gruppe', 'Bulletin group'),
+      ('Je Partner: Name einer Bulletin-Gruppe (A–Z, 0–9, _ und -, bis 16 Zeichen), leer = keine. Ein Bulletin geht '
+       'nur an das schnellste Mitglied der Gruppe; steht ein Mitglied schon im Pfad, bekommt es keins. Wirkt erst, '
+       'wenn die Gruppe bestätigt ist und mindestens zwei Partner hat.',
+       'Per partner: name of a bulletin group (A-Z, 0-9, _ and -, up to 16 characters), empty = none. A bulletin '
+       'goes only to the fastest member of the group; if a member is already in the path, none gets it. Takes '
+       'effect only when the group is confirmed and has at least two partners.'),
+      'str', max_len=16, owner=_OWNER),
+    P('bbs_main.fwd_bl_groups_ok', 'bbs.balance', ('Bestätigte Bulletin-Gruppen', 'Confirmed bulletin groups'),
+      ('Nur diese Bulletin-Gruppen wirken. Ab Werk keine. Der Import übernimmt sie nicht.',
+       'Only these bulletin groups take effect. None by default. Not taken over by an import.'),
+      'list', item_type='str', max_len=16, owner=_OWNER),
 ]
 
 

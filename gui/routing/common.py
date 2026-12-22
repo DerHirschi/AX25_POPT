@@ -198,6 +198,23 @@ class SortableTree(ttk.Frame):
         """Right-click menu on the rows. items: (label, callback(iid)) - see row_menu()."""
         return self.row_menu([('action', label, callback) for label, callback in items])
 
+    def call_entries(self, window, column: str, show_node: bool = True) -> list:
+        """PRIO 67 stage 2: row menu entries for a call column ('ALIAS:CALL' is cut to the call): show the
+        node in Netz › Netzübersicht, only this node in the frame monitor, the station monitor. They only show
+        or filter; greyed out on an empty cell."""
+        from gui.gui_classes.row_menu_model import call_from_shown, is_empty
+
+        def call_of(iid):
+            return call_from_shown(self.tree.set(iid, column)).upper()
+
+        def has_call(values):
+            return not is_empty(values.get(column)) and bool(call_from_shown(values.get(column)))
+        entries = [('action', 'rt_rm_show_node', lambda iid: window.show_node(call_of(iid)), has_call)] \
+            if show_node else []
+        return entries + [
+            ('action', 'rt_rm_monitor_node', lambda iid: window.monitor_node(call_of(iid)), has_call),
+            ('action', 'sm_menu', lambda iid: window.station_monitor(call_of(iid)), has_call)]
+
     def heading_tips(self, tips: dict) -> HeadingTooltip:
         """Tooltips on column headings. tips: column key -> text (or function returning it)."""
         return HeadingTooltip(self.tree, tips)
@@ -212,7 +229,7 @@ class SortableTree(ttk.Frame):
         get = self._getTabStr
 
         def tr(key):
-            return get(key) if key.startswith(('rt_', 'rm_')) else key
+            return get(key) if key.startswith(('rt_', 'rm_', 'sm_')) else key
 
         def wrap(ent):
             if ent[0] != 'action':

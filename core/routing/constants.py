@@ -146,21 +146,28 @@ DEFAULT_PARAMS = dict(
     cir_hang=90,          # PoPT monitoring: a circuit in Setup/DiscReq longer than this (s) counts as hanging
     link_fault=0,         # PoPT (PRIO 64 A1): 1 = a disturbed L2 link counts as quality 0 (link_fault.py)
     # PoPT (B1, dead neighbour): connect tries of a routing link that is down
-    link_sabm=5,          # SABM per try of a routing link we call (0 = N2 of the port; the AX.25 side asks)
+    # New configs and unset values only; saved values stay (R42: before 5 SABM and 1800 s for every port).
+    link_sabm=3,          # SABM per try of a routing link we call (0 = N2 of the port; the AX.25 side asks)
     link_tries_fast=6,    # failed tries in a row with the short pause (30 s doubling up to 600 s)
-    link_pause_max=1800,  # after that the pause keeps doubling up to this (s)
+    link_pause_max=0,     # after that the pause keeps doubling up to this (s); 0 = by the port type
     # PoPT (NR-F1, slow links): L4 over a link that drains slower than the L4 T1
     l4_l2_queue=4,        # L4 hands no new frame to a link whose L2 queue holds this many L3 frames (0 = off)
     l4_irtt=L4_IRTT,      # start SRTT of a new circuit (x10 ms, TNN fixed 1000)
     l4_l2_wait=L4_L2_WAIT_MAX,    # s, longest wait of an L4 frame in the L2 queue before its T1 runs
 )
 MESSTIME = 180            # l3local.h: L+ test interval (s)
+# link_pause_max 0: longest pause by the port type. IP ports (AXIP, TNC emulator over TCP) cost no channel
+# time and come back after 5 min at most (TNN calls a dead neighbour every ~2 min); on radio every try takes
+# the channel.
+LINK_PAUSE_IP, LINK_PAUSE_RADIO, LINK_PAUSE_MIN = 300, 900, 120
 
 PARAM_LIMITS = dict(
     min_quality=(0, 255), l3_max_lt=(5, 50), infocast=(6, 960), broadcast=(1, 240),
     lifetime=(4, 127), t_window=(4, 127), l4_bsytim=(1, 1000), l4_retrans=(1, 1000),
     l4_acktim=(1, 1000), timeout=(60, 54000), l4_timeout=(60, 54000), l3_max_time=(0, 60000), test_ssid=(0, 15), autoipr=(0, 3),
     max_nodes=(10, 5000), cir_hang=(10, 3600), link_fault=(0, 1),
-    link_sabm=(0, 20), link_tries_fast=(1, 50), link_pause_max=(600, 7200),
+    link_sabm=(0, 20), link_tries_fast=(1, 50), link_pause_max=(0, 7200),
     l4_l2_queue=(0, 50), l4_irtt=(100, 10000), l4_l2_wait=(60, 3600),
 )
+# 0 (= automatic) or at least this
+PARAM_ZERO_OR_MIN = dict(link_pause_max=LINK_PAUSE_MIN)

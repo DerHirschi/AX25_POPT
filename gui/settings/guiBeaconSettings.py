@@ -521,7 +521,9 @@ class BeaconSettings(ttk.Frame):
                 stat_call = tab.beacon['own_call']
                 label_txt = f'{stat_call} {port_id}'
                 self.tabControl.tab(self.tab_list.index(tab), text=label_txt)
-                beacon_tasks.append(dict(tab.beacon))
+            # B3: every tab is saved, also one still on NOCALL (a draft; the planner skips it with 'nocall').
+            # Before, such a beacon vanished from the config at the next OK.
+            beacon_tasks.append(dict(tab.beacon))
         POPT_CFG.set_Beacon_tasks(beacon_tasks)
 
     def _re_init_beacons(self):

@@ -47,17 +47,24 @@ class ConnHistWorker:
         if thread is not None:
             thread.join(timeout)
             if thread.is_alive():
-                logger.warning(f"MH: Conn-History writer still busy after {timeout} s (database slow)")
+                logger.warning(f"MH: Conn-History writer still busy after {timeout} s (database slow), "
+                               f"the last write at shutdown waits for it")
         if getattr(self._mh, 'conn_hist_in_worker', False):
             self._mh.conn_hist_in_worker = False
 
     def _run(self):
-        while not self._stop.wait(self._interval):
-            try:
-                self._mh.conn_hist_task()
-            except Exception as ex:
-                log_throttled(logger, logging.ERROR, 'conn_hist_worker',
-                              f"MH: Conn-History writer failed: {ex!r}", exc_info=True)
+        try:
+            while not self._stop.wait(self._interval):
+                try:
+                    self._mh.conn_hist_task()
+                except Exception as ex:
+                    log_throttled(logger, logging.ERROR, 'conn_hist_worker',
+                                  f"MH: Conn-History writer failed: {ex!r}", exc_info=True)
+        finally:
+            if not self._stop.is_set():
+                # the thread ends unasked (SECURITY>CORE-9 S1): the tasker writes again, not silently nobody
+                self._mh.conn_hist_in_worker = False
+                logger.error("MH: Conn-History writer ended unexpectedly, the core tasker writes again")
 
 
 def start_conn_hist_worker(mh):

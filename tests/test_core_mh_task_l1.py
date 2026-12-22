@@ -206,6 +206,62 @@ class TestSlowLog(_MHCase):
         self.assertIn('mostly conn_hist', cm.output[-1])
 
 
+class TestFlood(_MHCase):
+    """ SECURITY>CORE-9 M1: a frame flood must not grow the queue without bound """
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch('cfg.log_helpers._THROTTLE', Throttle(interval=60))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_queue_is_bounded_oldest_go(self):
+        q = ax25Statistics.FrameQueue(maxlen=5)
+        for i in range(12):
+            q.buffer_write(i)
+        self.assertEqual(q.length, 5)
+        self.assertEqual(q.take_dropped(), 7)
+        self.assertEqual(q.take_dropped(), 0)
+        self.assertEqual([q.buffer_read for _ in range(6)], [7, 8, 9, 10, 11, None])
+        self.assertTrue(q.is_empty)
+
+    def test_flood_bounded_and_logged(self):
+        with mock.patch.object(self.mh, '_mh_inp_buffer', ax25Statistics.FrameQueue(maxlen=300)), \
+                mock.patch.object(ax25Statistics, 'MH_BACKLOG_WARN', 100), \
+                mock.patch.object(ax25Statistics, 'MH_INP_MAX', 300):
+            self._feed(1000)
+            self.assertEqual(self.mh._mh_inp_buffer.length, 300)
+            with self.assertLogs(ax25Statistics.logger, 'WARNING') as cm:
+                self.mh.mh_task(budget_s=0.0)
+                self._feed(50)
+                self.mh.mh_task(budget_s=0.0)                  # throttled: no second line
+        lines = [m for m in cm.output if 'frames waiting' in m]
+        self.assertEqual(len(lines), 1, cm.output)
+        self.assertIn('MH: 300 frames waiting, 700 oldest dropped (limit 300', lines[0])
+
+    def test_backlog_gets_the_bigger_budget(self):
+        seen = []
+        real = self.mh._mh_frames
+
+        def frames(clock, deadline):
+            seen.append(deadline - clock())
+            return real(clock, deadline)
+        with mock.patch.object(ax25Statistics, 'MH_BACKLOG_WARN', 10), \
+                mock.patch.object(self.mh, '_mh_frames', frames), \
+                mock.patch.object(ax25Statistics.logger, 'warning'):
+            self._feed(5)
+            self.mh.mh_task()
+            self._feed(20)
+            self.mh.mh_task()
+        self.assertLess(seen[0], 0.11)
+        self.assertGreater(seen[1], 0.3)
+
+    def test_no_line_without_backlog(self):
+        with assert_no_logs(self, ax25Statistics.logger, 'WARNING'):
+            self._feed(10)
+            self.mh.mh_task()
+
+
 class TestWorker(unittest.TestCase):
     def test_runs_and_stops(self):
         calls = []
@@ -240,6 +296,21 @@ class TestWorker(unittest.TestCase):
                 time.sleep(0.01)
             worker.stop()
         self.assertGreaterEqual(len(calls), 2)
+
+    def test_unexpected_end_gives_writing_back(self):
+        """ SECURITY>CORE-9 S1: a thread killed by a BaseException does not leave nobody writing """
+        def task():
+            raise SystemExit('gone')
+        mh = SimpleNamespace(conn_hist_task=task, conn_hist_in_worker=False)
+        worker = ConnHistWorker(mh, interval=0.01)
+        with self.assertLogs(conn_hist_worker.logger, 'ERROR') as cm:
+            worker.start()
+            deadline = time.monotonic() + 2
+            while worker.running and time.monotonic() < deadline:
+                time.sleep(0.01)
+        self.assertFalse(mh.conn_hist_in_worker)
+        self.assertIn('ended unexpectedly', cm.output[-1])
+        worker.stop()
 
     def test_old_or_missing_mh(self):
         self.assertIsNone(start_conn_hist_worker(None))

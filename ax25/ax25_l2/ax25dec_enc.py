@@ -1085,16 +1085,24 @@ class AX25Frame:
         :return: bool:
         With h_bit_enc, H is also set on earlier digis that have not repeated (N4 of the digi review). The
         callers only get here with all earlier digis repeated (is_digipeated_pre_digi), so it does not happen.
+        Our call twice or more in a row ('MD1NOD,MD1NOD', TNN puts its node call so, capture 22.12.): H on all of
+        these entries at once, one transmission. Before only the first one got H: nobody repeated the second one
+        (we do not hear our own transmission), the link never came up, and a copy heard back (echo, port group)
+        was repeated again.
         """
         if h_bit_enc:
             self._set_check_h_bits(dec=False)
-        for ca in self.via_calls:
+        for ind, ca in enumerate(self.via_calls):
             """ C-Bit = H-Bit in Digi Address Space """
             if (not ca.c_bit and not ca.call_str == call) and h_bit_enc:
                 ca.c_bit = True
             if not ca.c_bit and ca.call_str == call:
                 if h_bit_enc:
                     ca.c_bit = True
+                    for nxt in self.via_calls[ind + 1:]:
+                        if nxt.call_str != call:
+                            break
+                        nxt.c_bit = True
                     self.encode_ax25frame(digi=True)    # TODO !!! Double encoding ??
                 return True
         return False

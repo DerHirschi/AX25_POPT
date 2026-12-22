@@ -89,6 +89,7 @@ class APRSMessageWindow(tk.Toplevel):
         self._closing = False
         self.is_destroyed = False
         self._build()
+        self._row_menus()
         self._apply_theme()
         self.bind('<<ThemeChanged>>', lambda _e: self._apply_theme(), add='+')
         root_win.toplevel_manager.aprs_pn_msg_win = self
@@ -230,6 +231,13 @@ class APRSMessageWindow(tk.Toplevel):
         self._build_msgs(self._msg_tab)
         self._build_bulletins(self._bln_tab)
         self._build_outbox(self._out_tab)
+
+    def _row_menus(self):
+        """ PRIO 67 stage 2: show on the map, message to …, user DB (only open, gui/aprs/aprs_row_actions.py) """
+        from gui.aprs.aprs_row_actions import call_entries
+        from gui.gui_classes.guiCL_row_menu import RowMenu
+        for tree, column in ((self._conv_tree, 'peer'), (self._bln_tree, 'from'), (self._out_tree, 'addr')):
+            RowMenu(tree, call_entries(self._root_cl, column), _tr)
 
     def _build_msgs(self, tab):
         self._pw = ttk.PanedWindow(tab, orient='horizontal')
@@ -493,8 +501,7 @@ class APRSMessageWindow(tk.Toplevel):
             from gui.routing.map_layer import NetworkMapLayer
             self._map = SafeTkinterMapView(root_win=self, master=self._map_f, corner_radius=0)
             self._map.pack(fill='both', expand=True)
-            ais = POPT_CFG.get_CFG_aprs_ais()
-            self._map.set_position(ais.get('ais_lat', 0.0), ais.get('ais_lon', 0.0))
+            self._map.set_position(*self.map_home())
             self._map.set_zoom(8)
             self._layer = NetworkMapLayer(self._map, map_palette())
         except Exception as ex:
@@ -502,6 +509,22 @@ class APRSMessageWindow(tk.Toplevel):
             self._map = self._layer = None
             return
         self._show_route()
+
+    @staticmethod
+    def map_home() -> tuple:
+        """ start position of the map: the own APRS position, else the own locator; (0, 0) only if neither is
+            set (the map then shows open sea, which looks like a map without tiles) """
+        ais = POPT_CFG.get_CFG_aprs_ais()
+        try:
+            lat, lon = float(ais.get('ais_lat') or 0.0), float(ais.get('ais_lon') or 0.0)
+        except (TypeError, ValueError):
+            lat = lon = 0.0
+        if (lat, lon) != (0.0, 0.0):
+            return lat, lon
+        from fnc.loc_fnc import locator_to_coordinates
+        loc = (ais.get('ais_loc') or POPT_CFG.get_guiCFG_locator() or '').strip()
+        lat, lon = locator_to_coordinates(loc) if loc else (0, 0)
+        return float(lat), float(lon)
 
     def _conv_port(self):
         """ port of the conversation: the last message received from the partner, else the last one sent """
@@ -594,6 +617,15 @@ class APRSMessageWindow(tk.Toplevel):
     def _btn_new_msg(self):
         if self.new_msg_win is None:
             NewMessageWindow(self)
+
+    def new_message_to(self, call: str) -> bool:
+        """ PRIO 67 stage 2: new message window with the recipient filled in (nothing is sent) """
+        self._btn_new_msg()
+        win = self.new_msg_win
+        if not hasattr(win, 'set_recipient'):
+            return False
+        win.set_recipient(call)
+        return True
 
     # NewMessageWindow uses these
     def get_aprs_ais(self):

@@ -91,6 +91,18 @@ def t1_jitter(port_cfg) -> float:
     return min(max(value, low), high) / 100
 
 
+def t1_hold_total_s(port_cfg) -> float:
+    """ parm_T1_hold_total of a port config in seconds, within PORT_LIMITS (a broken value: the factory value);
+        0 = no total cap """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_T1_hold_total']
+    try:
+        value = int(float((port_cfg or {}).get('parm_T1_hold_total', TX_HOLD_TOTAL_S)))
+    except (TypeError, ValueError):
+        value = int(TX_HOLD_TOTAL_S)
+    return float(min(max(value, low), high))
+
+
 def _norm_call(call) -> str:
     """ 'md2bbb-0 ' -> 'MD2BBB' (compare calls: case and SSID 0 do not count) """
     call = str(call or '').strip().upper()
@@ -111,6 +123,8 @@ RX_RAW_MAX = 32768
 
 TX_HOLD_STEP_S = 1.0      # TX confirmation section 5 rule 6: T1 anchor still at the TNC -> T1 again in this long
 TX_HOLD_MAX_S = 150.0     # ... at most this long per T1 start (the tracker's limit gives 'none' before)
+TX_HOLD_TOTAL_S = 300.0   # ... and at most this long per link since the peer was heard last (PLAN-PROTOKOLL>AX25-37 b;
+#                           port parameter parm_T1_hold_total, 0 = no total cap, only TX_HOLD_MAX_S per T1 start)
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
@@ -145,6 +159,10 @@ class AX25Conn:
     _t1_dur = 0.0           # duration of T1 set by set_T1, s (incl. retry growth, without the EAX block)
     _srtt_end = None        # smoothed answer time measured from the end of our transmission, s (None: no sample yet)
     _t1_hold_since = None   # rule 6: time of the first hold of this T1 start (None: not held)
+    _t1_hold_last = None    # rule 6: time of the last hold of this T1 start
+    _hold_total_s = 0.0     # rule 6: time held since the peer was heard last (TX_HOLD_TOTAL_S)
+    _hold_rx_mark = -1      # rx_frame_count when _hold_total_s started; another value = progress, a new budget
+    _hold_total_told = False    # the INFO line about TX_HOLD_TOTAL_S was written (once until progress)
     # PRIO 65 D3b station debug (DEV-Logs core/diag/station_debug.py): None = off. On, it is an object with
     # event(name, **values) that only queues (L2 thread, never raises, never logs itself). Each hook below is one
     # 'if self.diag is not None' and reads values only: with it off the frames stay bit for bit as before.
@@ -193,6 +211,7 @@ class AX25Conn:
         self._parm_T1_min       = t1_min_s(self._port_cfg)     # s, lower limit of T1 (R41)
         self._parm_T1_max       = t1_max_s(self._port_cfg)     # s, upper limit of the grown T1 (R42 c2)
         self._parm_T1_jitter    = t1_jitter(self._port_cfg)    # fraction, random addition to T1 (AX-HT1, R42)
+        self._parm_T1_hold_total = t1_hold_total_s(self._port_cfg)  # s, total T1 hold per link (rule 6, R42; 0 = off)
         self.parm_N2            = self._port_cfg.get('parm_N2', 20)  # Max Try   Default 20
         self._parm_baud         = self._port_cfg.get('parm_baud', 1200)  # Baud for calculating Timer
         """ Config new Connection Address """
@@ -223,8 +242,7 @@ class AX25Conn:
         self.l3_link           = None   # Routing link handler if this connection is a node interlink
         self.l2_end_reason     = ''     # '' / 'busy' (DM on SABM) / 'failed' (N2 on SABM)
         # online compression SP //COMP / TOP #HUF# (ax25/ax25_comp, doc/protokolle/comp.md)
-        self.comp              = ConnComp(peer_allowed=self._comp_peer_allowed, notice=self._comp_notice,
-                                          family_default=comp_default_family(), busy=self._comp_busy)
+        self.comp              = self._new_comp()
         self._is_tx_buffer     = lambda : (self.comp.tx_waiting() or bool(self._tx_buf_l3) or
                                            (not self.comp.holding() and
                                             (self._prp_remote.is_tx_buffer() or
@@ -630,7 +648,14 @@ class AX25Conn:
         except Exception as ex:
             logger.warning(f"Conn {getattr(self, 'uid', '')}: COMP off before the link failed: {ex!r}")
 
-    def _comp_peer_allowed(self):
+    def _new_comp(self) -> ConnComp:
+        """ COMP of this connection; outgoing: when we called, the peer's SID counts only before our first text
+            (comp.md 7, Security SOLL S1) """
+        return ConnComp(peer_allowed=self._comp_peer_allowed, notice=self._comp_notice,
+                        family_default=comp_default_family(), busy=self._comp_busy,
+                        outgoing=lambda: not self.is_incoming_conn)
+
+    def _comp_peer_allowed(self) -> bool:
         """ COMP: may the peer switch compression on (global ft_cfg, per station UserDB comp_peer) """
         return station_allows(getattr(self, 'user_db_ent', None))
 
@@ -1359,14 +1384,19 @@ class AX25Conn:
         if self._nr == -1:  # Check if right Packet
             return
         acked = []
+        gone = []
         for i in list(self.tx_buf_unACK.keys()):
             if i == self._nr:
                 break
-            del self.tx_buf_unACK[i]
+            gone.append(self.tx_buf_unACK.pop(i))
             self._nr_err_resets = 0         # progress: an N(R) error before was a single one (_nr_error)
             # RTT
             self.RTT_Timer.rtt_rx(i)
             acked.append(i)
+        if gone and self.tx_buf_2send:
+            # a repeat still waiting to go (REJ 0 queued 0..n, then REJ 2 / RR 2 came): acknowledged, it does not go -
+            # the peer would see N(S) < V(R), out of sequence, maybe another REJ (PLAN-PROTOKOLL>AX25-35 KANN)
+            self.tx_buf_2send = [f for f in self.tx_buf_2send if not any(f is pac for pac in gone)]
         # TX confirmation: one sample per acknowledgement, from the newest frame it covers (AX.25 2.2 takes one
         # round trip per ack; one per frame of a burst weighed the same answer k times, Plan-Protokoll KANN)
         for i in acked:
@@ -2313,6 +2343,7 @@ class AX25Conn:
     # ====== Mr.T
     def set_T1(self, stop=False):
         self._t1_hold_since = None
+        self._t1_hold_last = None
         if stop:
             self.n2 = 0
             self.t1 = 0
@@ -2358,6 +2389,11 @@ class AX25Conn:
             is_frame_pending or answers False/None (on the air, confirmed, 'none', tracker off - the port has a
             tracker only with parm_tx_confirm 'ptt': new KISS ports have it since R42, older configs 'off'), and
             after TX_HOLD_MAX_S per T1 start.
+            Total cap (PLAN-PROTOKOLL>AX25-37 b, R42): the time held is summed per link since the last progress - any
+            frame of the peer for this link (rx_frame_count; an acknowledgement moving V(A) comes in such a frame).
+            From parm_T1_hold_total (port, factory TX_HOLD_TOTAL_S; 0 = no total cap) on nothing is held until the
+            next progress: T1 runs, N2 counts. Without it a
+            permanent carrier with a silent peer held N2 x TX_HOLD_MAX_S (about 1 h) before the link gave up.
             The 'ptt' confirmation ends the hold through on_frame_transmitted (T1 from the end of transmission). """
         anchor = self._t1_anchor
         if anchor is None or not self.t1 or self.l3_state_id < 5:
@@ -2373,11 +2409,27 @@ class AX25Conn:
         if waiting is not True:
             return False
         now = time.time()
+        rx_count = int(getattr(self, 'rx_frame_count', 0) or 0)
+        if rx_count != self._hold_rx_mark:
+            # progress since the budget began (the peer was heard): a new budget
+            self._hold_rx_mark = rx_count
+            self._hold_total_s = 0.0
+            self._hold_total_told = False
         since = self._t1_hold_since
+        if since is not None:
+            if now - since >= TX_HOLD_MAX_S:
+                return False
+            self._hold_total_s += max(0.0, now - (self._t1_hold_last or since))
+        cap = self._t1_hold_total_s()
+        if cap > 0 and self._hold_total_s >= cap:
+            if not self._hold_total_told:
+                self._hold_total_told = True
+                logger.info(f"Conn {self.uid}: TX confirmation: T1 held {round(self._hold_total_s)} s without a "
+                            f"frame of {self.to_call_str}, T1 runs again (parm_T1_hold_total)")
+            return False
         if since is None:
             self._t1_hold_since = since = now
-        elif now - since >= TX_HOLD_MAX_S:
-            return False
+        self._t1_hold_last = now
         self.t1 = now + TX_HOLD_STEP_S
         if self.diag is not None:
             self.diag.event('t1_hold', held_s=round(now - since, 3), frame_id=frame_id)
@@ -2498,6 +2550,13 @@ class AX25Conn:
         value = self.__dict__.get('_parm_T1_max')
         if value is None:
             value = t1_max_s(getattr(self, '_port_cfg', None))
+        return float(value)
+
+    def _t1_hold_total_s(self) -> float:
+        """ total cap of the T1 hold in s (parm_T1_hold_total; links made without __init__: from _port_cfg); 0 = off """
+        value = self.__dict__.get('_parm_T1_hold_total')
+        if value is None:
+            value = t1_hold_total_s(getattr(self, '_port_cfg', None))
         return float(value)
 
     def _t1_min_s(self) -> float:

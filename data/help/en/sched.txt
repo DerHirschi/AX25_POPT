@@ -16,7 +16,9 @@ Kind: BAKE, APRS, FWD, MAIL, REGEL, JOB, MBAKE or CMD.
 SCHED I <nr> shows one entry with its plan, state and last runs.
 The number comes from the last list of SCHED or SCHED N.
 SCHED T <nr> runs a task now. That sends on air, so you get a question
-first; only SCHED T <nr> Y runs it. Send brake and blocks apply here too.
+first; only SCHED T <nr> Y runs it. Send brake and blocks apply here too;
+when it brakes, you see when it is possible again. Command entries (CMD)
+are suspended or resumed only by the sysop after SYS.
 SCHED S <nr> suspends: without a duration until resumed, else 1H to 168H,
 1D to 30D or TOMORROW (until midnight). SCHED R <nr> resumes.
 Suspending lasts until PoPT restarts.

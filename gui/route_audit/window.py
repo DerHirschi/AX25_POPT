@@ -111,9 +111,6 @@ class RouteAuditWindow(PoPTToplevel):
         ttk.Entry(bar, textvariable=self._search_var, width=14).pack(side=tk.LEFT)
         for var in (self._port_var, self._search_var):      # removed in destroy_win (B-0369)
             self._traces.append((var, var.trace_add('write', lambda *_a: self._filter_changed())))
-        self._calls_var = tk.BooleanVar(bar, value=False)
-        ttk.Button(bar, text=s('stat_audit_export'), command=self._export).pack(side=tk.RIGHT)
-        ttk.Checkbutton(bar, text=s('ra_export_calls'), variable=self._calls_var).pack(side=tk.RIGHT, padx=4)
 
         pane = ttk.PanedWindow(root, orient=tk.HORIZONTAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
@@ -128,8 +125,15 @@ class RouteAuditWindow(PoPTToplevel):
 
         self._tiles = KpiTiles(body, s)
         self._tiles.pack(fill=tk.X)
-        self._tab_bar = ttk.Frame(body)
-        self._tab_bar.pack(fill=tk.X, pady=(4, 0))
+        # sub tabs left, export right: the export sits here and not in the top bar, which was too wide at 1280 px
+        # with 10 % wider fonts (FR +37 px, GUI-2>STATISTIK-1)
+        tab_row = ttk.Frame(body)
+        tab_row.pack(fill=tk.X, pady=(4, 0))
+        self._calls_var = tk.BooleanVar(tab_row, value=False)
+        ttk.Button(tab_row, text=s('stat_audit_export'), command=self._export).pack(side=tk.RIGHT)
+        ttk.Checkbutton(tab_row, text=s('ra_export_calls'), variable=self._calls_var).pack(side=tk.RIGHT, padx=4)
+        self._tab_bar = ttk.Frame(tab_row)
+        self._tab_bar.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self._tab_var = tk.StringVar(self._tab_bar, value=ROUTES_TAB)
         self._routes_box = ttk.Frame(body)
         self._routes_box.pack(fill=tk.BOTH, expand=True)
