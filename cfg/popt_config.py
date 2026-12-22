@@ -50,6 +50,55 @@ STAT_OPTIONAL_KEYS = (STATION_TEXT_KEY, 'stat_parm_prompt', 'stat_parm_winstop')
 CONN_HIST_KEEP = 0
 
 
+def _typed_value(default, value):
+    """ (ok, value) of a stored station/port value against the type of its factory value: a value of a clearly
+    wrong type (broken file, foreign tool) is converted where the meaning is plain, else not ok. A factory value
+    None, or a type not listed, accepts anything. """
+    if default is None:
+        return True, value
+    if isinstance(default, bool):
+        return (True, value) if isinstance(value, bool) or value in (0, 1) else (False, None)
+    if isinstance(default, (int, float)):
+        if isinstance(value, (int, float)):
+            return True, value
+        if isinstance(value, str):
+            try:
+                return True, type(default)(value.strip())
+            except ValueError:
+                return False, None
+        return False, None
+    if isinstance(default, (list, tuple)):
+        if isinstance(value, (list, tuple)):
+            return True, value
+        if isinstance(value, str):
+            return True, [value] if value.strip() else []
+        return False, None
+    if isinstance(default, dict):
+        return (True, value) if isinstance(value, dict) else (False, None)
+    if isinstance(default, str):
+        return (True, value) if isinstance(value, str) else (False, None)
+    return True, value
+
+
+def _typed_record(defaults: dict, stored: dict, what: str) -> dict:
+    """ defaults filled with the stored values; values of a wrong type converted or left at the factory value,
+    with one WARNING naming the keys (old configs hunt, KOORDINATION>CONFIG-37) """
+    replaced = []
+    for key, default in defaults.items():
+        if key not in stored:
+            continue
+        ok, value = _typed_value(default, stored[key])
+        if ok:
+            defaults[key] = value
+            if value is not stored[key] and value != stored[key]:
+                replaced.append('{}={!r}->{!r}'.format(key, stored[key], value))
+        else:
+            replaced.append('{}={!r}->factory'.format(key, stored[key]))
+    if replaced:
+        logger.warning('{}: values of a wrong type: {}'.format(what, ', '.join(replaced)[:500]))
+    return defaults
+
+
 def _valid_port_id(port_id) -> bool:
     return isinstance(port_id, int) and not isinstance(port_id, bool) and 0 <= port_id < MAX_PORTS
 
@@ -746,10 +795,13 @@ class Main_CFG:
     def _update_old_STAT_CFGs(self):
         new_stat_cfgs = {}
         for call, conf in self._config.get('stat_cfgs', {}).items():
-            new_conf = getNew_station_cfg()
-            new_keys = list(new_conf.keys())
-            for k in new_keys:
-                new_conf[k] = conf.get(k, new_conf.get(k, None))
+            if not isinstance(conf, dict):
+                logger.error('Station CFG {}: the file holds no station config ({}), station left out'.format(
+                    call, type(conf).__name__))
+                continue
+            new_conf = _typed_record(getNew_station_cfg(), conf, 'Station CFG {}'.format(call))
+            if not isinstance(conf.get('stat_parm_Call'), str) or not conf.get('stat_parm_Call'):
+                new_conf['stat_parm_Call'] = call       # the folder name is the call
             for k in STAT_OPTIONAL_KEYS:        # keys without a default: kept when set (PLAN-WIZARD>CONFIG-6)
                 if k in conf:
                     new_conf[k] = conf[k]
@@ -785,11 +837,11 @@ class Main_CFG:
     def _update_old_PORT_CFGs(self):
         new_port_cfgs = {}
         for port_id, conf in self._config.get('port_cfgs', {}).items():
-            new_conf = getNew_port_cfg()
-            new_keys = list(new_conf.keys())
-            for k in new_keys:
-                new_conf[k] = conf.get(k, new_conf.get(k, None))
-            new_port_cfgs[port_id] = new_conf
+            if not isinstance(conf, dict):
+                logger.error('Port CFG {}: the file holds no port config ({}), port left out'.format(
+                    port_id, type(conf).__name__))
+                continue
+            new_port_cfgs[port_id] = _typed_record(getNew_port_cfg(), conf, 'Port CFG {}'.format(port_id))
         self._config['port_cfgs'] = new_port_cfgs
 
         logger.debug(f"Port CFG: updated to current defaults{_key_list(new_port_cfgs)}")
