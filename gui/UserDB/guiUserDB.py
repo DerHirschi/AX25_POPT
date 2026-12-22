@@ -15,6 +15,7 @@ from gui.UserDB.guiUserDB_connHistory import GuiUserDbConnHistory
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.UserDB.userdb_notice import save_blocked
+from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry
 
@@ -628,12 +629,23 @@ class UserDB(tk.Toplevel):
             logger.error("not hasattr(user_db, 'get_location')")
             return
 
-        for call, ent in user_database.items():
-            ent: Client
+        # Pi measurement (10 000 entries): every move of the map redraws every marker, a selection took 4.4 s.
+        # At most the cap of the overview (same setting), the stations connected last first; the selected
+        # station gets its marker in _draw_connection anyway.
+        newest = user_db.get_sort_entr(flag_str='last_conn', reverse=False) \
+            if hasattr(user_db, 'get_sort_entr') else user_database
+
+        def located(key):
+            ent_ = user_database.get(key)
+            if ent_ is None:
+                return None
+            lat_, lon_, _loc = user_db.get_location(ent_.call_str)
+            return (lat_, lon_) if (lat_ or lon_) else None
+        limit = ovm.norm_map_max(POPT_CFG.get_guiPARM_main_param_by_key(ovm.MAP_MAX_KEY))
+        chosen, _total = ovm.pick_markers(list(newest), located, limit)
+        for key, lat, lon in chosen:
+            ent: Client = user_database[key]
             if ent.call_str in self._markers:
-                continue
-            lat, lon, loc = user_db.get_location(ent.call_str)
-            if not lat and not lon:
                 continue
 
             offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
@@ -666,14 +678,12 @@ class UserDB(tk.Toplevel):
         if not values:
             return
 
-        # Alten Pfad löschen, falls vorhanden
+        # Alten Pfad löschen, falls vorhanden. The map moves once per selection (fit_bounding_box below, or back
+        # to the own place when the station has no position): each move redraws every marker (Pi: 4.4 s).
+        had_path = bool(self._current_path)
         if self._current_path:
             self._current_path.delete()
             self._current_path = None
-            ais_cfg = POPT_CFG.get_CFG_aprs_ais()
-            lat, lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
-            self._map_widget.set_position(lat, lon)
-            self._map_widget.set_zoom(2)
 
         # Bestimme Indizes je nach Treeview
         call_index = 0  # mh_call
@@ -687,6 +697,10 @@ class UserDB(tk.Toplevel):
 
         target_lat, target_lon, target_loc = user_db.get_location(call)
         if not target_lat or not target_lon:
+            if had_path:                        # position unknown: the view of the last station goes
+                ais_cfg = POPT_CFG.get_CFG_aprs_ais()
+                self._map_widget.set_position(ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0))
+                self._map_widget.set_zoom(2)
             return  # Position unbekannt
 
         # Linie zeichnen
