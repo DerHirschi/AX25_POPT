@@ -53,8 +53,8 @@ Dateien
   Schlüssel          Standard  Grenzen       Bedeutung
   conn               tcp       tcp|serial
   driver             library   library|builtin  Python-Paket meshtastic oder eigener Code
-                                           (§10, MS3a: wählbar; Standard builtin erst
-                                           mit MS3b nach Lese- und Sendetest am Gerät)
+                                           (§10, MS3a: wählbar; Standard bleibt
+                                           library, MS3b zurückgestellt)
   mode               ui        ui            Phase 1: nur UI
   ax25_portnum       private   private|text  PRIVATE_APP (256) oder TEXT_MESSAGE_APP (1)
   channel_index      0         0..7          Mesh-Kanal für AX.25 und Brücke
@@ -110,8 +110,27 @@ Dateien
   NET/ROM, IP, ARP, FlexNet, Segmentierung. NODES/IP aus dem Mesh gehen nicht
   ans Routing.
   Empfang: Broadcasts nur auf channel_index, Direktnachrichten nur an die
-  eigene Node-ID. Gelernte Tabelle Rufzeichen -> Node-ID (nur im Speicher,
-  max. 512, port.mesh_nodes()).
+  eigene Node-ID. Gelernte Tabelle Rufzeichen -> Node-ID (max. 512,
+  port.mesh_nodes()).
+  Über Neustarts (R40, mesh/node_store.py): data/mesh/nodes_<port_id>.json
+  (cfg.constant.CFG_mesh_data_path), Laufzeitdaten, nie im Repo, in keinem
+  Export. Inhalt nur Rufzeichen -> node, hops, seen; dazu version und ein
+  Port-Fingerabdruck (Hash aus Port-Typ und Verbindungsparametern). Passt
+  der Fingerabdruck nicht, wird neu gelernt (INFO).
+  Laden beim Port-Start, streng: höchstens 1 MiB, kein Symlink, Rufzeichen
+  mit SSID 1-15, Node-ID !8hex (nicht !00000000), hops -1..7, seen nicht
+  älter als NODE_KEEP_DAYS = 7 (feste Konstante) und höchstens 1 Tag in der
+  Zukunft; falsche Einträge fallen einzeln weg, höchstens 512 (die neuesten).
+  Kaputte Datei: WARNING, leere Tabelle.
+  Schreiben: atomar (write_file_atomic), Modus 0600, nie durch einen
+  Symlink; nur bei Änderung, im Port-Task höchstens alle 10 min und beim
+  close_device(), nie je empfangenem Paket.
+  Geladene Einträge sind nur ein Hinweis für die Anzeige (Statistik,
+  Mesh-Chat, CLI MESH). Sie geben keine Identität, keine Rechte und keinen
+  Login; die Textbrücke nimmt Identitäten nur aus bridge_nodes (L21).
+  Nimmt ein Export, Backup oder Debug-Bundle die Knotentabelle auf, werden
+  Node-IDs wie Hostadressen anonymisiert (mask_host bzw. gleiches Verfahren;
+  DEV-Security SECURITY>MESHTASTIC-3). Heute nimmt keiner sie auf.
 
 
 5. Threads und Puffer (link.py)
@@ -137,6 +156,12 @@ Dateien
   • Volle Puffer: Paket verworfen und gezählt, WARNING gedrosselt.
   • Einzelne abgewiesene Pakete lösen nie AX25DeviceFAIL aus.
   • Logs: Host und Gerät nur maskiert (mask_host).
+  • Eigene Treiber (meshtastic_stream, meshcore_driver): Lesethread, MeshCore-
+    Abholschleife und Meshtastic-Heartbeat sind je Frame bzw. Runde gegen
+    unerwartete Fehler geschützt (mesh/thread_guard.py). Ein kaputter Frame
+    wird verworfen, gezählt (dev_unexpected) und gedrosselt geloggt (Typ,
+    kein Inhalt); nach 20 Fehlern in Folge an einer Stelle gilt das Gerät
+    als verloren und der Link baut mit Backoff neu auf.
 
 
 6. Textbrücke (text_bridge.py)
@@ -268,8 +293,10 @@ Dateien
   'from', Heartbeat-Abstand seriell, Baudrate, Debug-Text beim Öffnen.
   MS3a: Option driver = builtin im Port (GUI: Treiber „PoPT (eingebaut,
   Test)“); dann prüft der Port die Lib nicht, mesh_status() zeigt
-  driver und die Gerätezähler als dev_*. MS3b (nach Lese- und Sendetest
-  des Nutzers): builtin wird Standard, auch für bestehende Ports.
+  driver und die Gerätezähler als dev_*. MS3b (builtin als Standard) ist
+  zurückgestellt (Nutzer 2026-12-22: kein Gerät zum Testen; warten auf
+  Fehlerberichte). Für Berichte gibt es tools/meshtastic_probe.py
+  (nur lesen, Anleitung doc/meshtastic_install.txt §6).
 
   Herkunft der Feldnummern (nur Quellenangabe; keine .proto im Repo,
   nichts davon kopiert oder generiert, abgerufen 2026-12-20):
