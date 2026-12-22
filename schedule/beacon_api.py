@@ -134,20 +134,30 @@ def _write(fnc, cfg=None):
         return result
 
 
-def count_origin(origin: str, port_id=None, cfg=None) -> int:
-    """ beacons created by origin (e.g. 'cli:MD1XXX', CLI BEACON), on port_id if given """
+def _origin_match(beacon: dict, origin: Optional[str], prefix: Optional[str]) -> bool:
+    got = beacon.get('origin')
+    if not isinstance(got, str):
+        return False
+    return got.startswith(prefix) if prefix is not None else got == origin
+
+
+def count_origin(origin: Optional[str] = None, port_id=None, cfg=None, prefix: Optional[str] = None) -> int:
+    """ beacons created by origin (e.g. 'cli:MD1XXX'), or by every origin starting with prefix ('cli:' = all
+    CLI callers), on port_id if given """
     cfg = cfg or _cfg()
     return sum(1 for b in cfg.get_Beacon_tasks()
-               if b.get('origin') == origin and (port_id is None or b.get('port_id') == port_id))
+               if _origin_match(b, origin, prefix) and (port_id is None or b.get('port_id') == port_id))
 
 
 def create(port_id: int, repeat_min: float, dest_call: str, via_calls=(), text: str = '', own_call: str = 'NOCALL',
            enabled: bool = True, typ: str = 'Text', port_ids: Optional[Iterable] = None, cfg=None,
-           origin: Optional[str] = None, origin_max: Optional[int] = None, **extra) -> Tuple[bool, object]:
+           origin: Optional[str] = None, origin_max: Optional[int] = None, origin_prefix: Optional[str] = None,
+           **extra) -> Tuple[bool, object]:
     """ a new beacon at the end -> (True, nr) or (False, [error codes]). cmd_poll etc. from getNew_BEACON_cfg
     (E1: command with poll bit), extra keys (e.g. move, pid) as given. origin: who created it ('cli:<CALL>'),
     kept in the beacon; update() never changes it. origin_max: refuse with 'origin_max' when origin already has
-    that many beacons on port_id - counted and appended in one step under the lock (CLI>SCHEDULER-7). """
+    that many beacons on port_id - counted and appended in one step under the lock (CLI>SCHEDULER-7).
+    origin_prefix: count every origin starting with it instead ('cli:' = all CLI callers together, CLI-8). """
     beacon = getNew_BEACON_cfg()
     beacon.update(extra)
     if origin is not None:
@@ -161,9 +171,9 @@ def create(port_id: int, repeat_min: float, dest_call: str, via_calls=(), text: 
         return False, errs
 
     def _do(beacons):
-        if origin_max is not None and origin is not None and sum(
-                1 for b in beacons if b.get('origin') == origin and b.get('port_id') == beacon['port_id']) \
-                >= int(origin_max):
+        if origin_max is not None and (origin is not None or origin_prefix is not None) and sum(
+                1 for b in beacons if _origin_match(b, origin, origin_prefix)
+                and b.get('port_id') == beacon['port_id']) >= int(origin_max):
             return False, ['origin_max']
         beacons.append(beacon)
         return True, len(beacons)
