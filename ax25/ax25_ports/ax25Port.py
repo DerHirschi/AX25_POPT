@@ -18,7 +18,7 @@ from cfg.log_helpers import Throttle, log_ctx, log_throttled, fmt_hex
 from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
-from ax25.ax25_ports.port_limits import RX_WAIT_BYPASS_MODES
+from ax25.ax25_ports.port_limits import RX_WAIT_BYPASS_MODES, KISS_DEFAULTS
 from core.security import get_security
 from ax25.ax25_ports.dama_master import DamaMasterPortMixin
 from ax25.ax25_ports.dama_slave import DamaSlavePortMixin
@@ -223,13 +223,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         logger.debug(f"{log_ctx(self.port_id, self.portname)} parameter {self._port_cfg.get('parm_PortParm', None)}")
 
     def _port_profile(self) -> str:
-        """ 'type=KISSSER, kiss txd=35 pers=160 slot=30 tail=15 duplex=0, tnc_ch=1 master' """
+        """ 'type=KISSSER, kiss txd=30 pers=80 slot=40 tail=15 duplex=0, tnc_ch=1 master' """
         cfg = self._port_cfg
         text = f"type={self.port_typ}"
         if cfg.get('parm_kiss_is_on', True):
-            text += (f", kiss txd={cfg.get('parm_kiss_TXD', 35)} pers={cfg.get('parm_kiss_Pers', 160)}"
-                     f" slot={cfg.get('parm_kiss_Slot', 30)} tail={cfg.get('parm_kiss_Tail', 15)}"
-                     f" duplex={cfg.get('parm_kiss_F_Duplex', 0)}")
+            val = {key: cfg.get(key, default) for key, default in KISS_DEFAULTS.items()}
+            text += (f", kiss txd={val['parm_kiss_TXD']} pers={val['parm_kiss_Pers']}"
+                     f" slot={val['parm_kiss_Slot']} tail={val['parm_kiss_Tail']}"
+                     f" duplex={val['parm_kiss_F_Duplex']}")
         else:
             text += ", kiss off"
         if self.is_multi_ch_tnc():

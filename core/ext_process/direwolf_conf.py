@@ -199,6 +199,31 @@ def build_conf(gen: dict, kiss_port: int) -> str:
     return '\n'.join(lines)
 
 
+_ADEVICE_RE = re.compile(r'^ADEVICE(\d?)\b', re.IGNORECASE)
+_ACHANNELS_RE = re.compile(r'^ACHANNELS\s+(\d+)', re.IGNORECASE)
+
+
+def conf_channels(text: str) -> set:
+    """ Radio channels a direwolf.conf sets up (R41-4). Dire Wolf: audio device n (ADEVICE, ADEVICE1, ...)
+        has channel 2n, and 2n+1 with ACHANNELS 2 (ACHANNELS belongs to the device line above it).
+        Without any ADEVICE line: device 0, one channel. """
+    devices = {}
+    current = 0
+    for raw in str(text).splitlines():
+        line = raw.split('#', 1)[0].strip()
+        m = _ADEVICE_RE.match(line)
+        if m:
+            current = int(m.group(1) or 0)
+            devices.setdefault(current, 1)
+            continue
+        m = _ACHANNELS_RE.match(line)
+        if m:
+            devices[current] = 2 if int(m.group(1)) >= 2 else 1
+    if not devices:
+        devices[0] = 1
+    return {2 * dev + i for dev, count in devices.items() for i in range(count)}
+
+
 def conf_digest(text: str) -> str:
     return hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]
 

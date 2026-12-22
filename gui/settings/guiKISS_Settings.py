@@ -5,7 +5,9 @@ from tkinter.messagebox import showerror
 
 from ax25.ax25_l2.ax25Kiss import SMACK_MODES
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
-from ax25.ax25_ports.port_limits import PORT_LIMITS
+from ax25.ax25_ports.port_limits import PORT_LIMITS, KISS_DEFAULTS as KD
+
+KISS_UNIT_10MS = '×10ms'      # TXD/SLOT/TAIL go to the TNC in 10 ms steps (KISS spec)
 from cfg.constant import TNC_KISS_CMD, TNC_KISS_CMD_END, TNC_KISS_START_CMD, TNC_KISS_END_CMD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -48,10 +50,11 @@ class GuiKissSettings(tk.Toplevel):
         # ================================
         # GUI Vars
 
-        self._kiss_txd_var      = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_TXD', 30)))
-        self._kiss_pers_var     = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_Pers', 16)))
-        self._kiss_slot_var     = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_Slot', 30)))
-        self._kiss_tail_var     = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_Tail', 15)))
+        setting = self.port_setting
+        self._kiss_txd_var      = tk.StringVar(self, value=str(setting.get('parm_kiss_TXD', KD['parm_kiss_TXD'])))
+        self._kiss_pers_var     = tk.StringVar(self, value=str(setting.get('parm_kiss_Pers', KD['parm_kiss_Pers'])))
+        self._kiss_slot_var     = tk.StringVar(self, value=str(setting.get('parm_kiss_Slot', KD['parm_kiss_Slot'])))
+        self._kiss_tail_var     = tk.StringVar(self, value=str(setting.get('parm_kiss_Tail', KD['parm_kiss_Tail'])))
         self._kiss_smack_var    = tk.StringVar(self, value=str(self.port_setting.get('parm_kiss_smack', 'auto')))
         self._kiss_fduplex_var  = tk.IntVar(   self, value=int(self.port_setting.get('parm_kiss_F_Duplex', 0)))
 
@@ -121,6 +124,7 @@ class GuiKissSettings(tk.Toplevel):
         txd_ent = ttk.Entry(txd_f, width=3, textvariable=self._kiss_txd_var)
         txd_ent.pack(side='left')
         self._kiss_param_Gui_items.append(txd_ent)
+        ttk.Label(txd_f, text=KISS_UNIT_10MS).pack(side='left')     # R41-3: the value is in 10 ms
 
         # KISS PERS
         pers_f = ttk.Frame(kiss_param_f)
@@ -137,6 +141,7 @@ class GuiKissSettings(tk.Toplevel):
         slot_ent = ttk.Entry(slot_f, width=3, textvariable=self._kiss_slot_var)
         slot_ent.pack(side='left')
         self._kiss_param_Gui_items.append(slot_ent)
+        ttk.Label(slot_f, text=KISS_UNIT_10MS).pack(side='left')     # R41-3: the value is in 10 ms
 
 
         # KISS TAIL
@@ -146,6 +151,7 @@ class GuiKissSettings(tk.Toplevel):
         tail_ent = ttk.Entry(tail_f, width=3, textvariable=self._kiss_tail_var)
         tail_ent.pack(side='left')
         self._kiss_param_Gui_items.append(tail_ent)
+        ttk.Label(tail_f, text=KISS_UNIT_10MS).pack(side='left')     # R41-3: the value is in 10 ms
 
         # Full Duplex
         duplex_f = ttk.Frame(kiss_param_f)

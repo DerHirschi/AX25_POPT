@@ -8,6 +8,11 @@ AX25Conn.k_max clamps to what the link uses). KISS parameters are one byte (KISS
 # PRIO 50: which answers may go before the wait after RX (parm_TXD) ran out; 'off' = factory default
 RX_WAIT_BYPASS_MODES = ('off', 'poll', 'ack')
 
+# PoPT's factory values of the KISS parameters (cfg/default_config.py) - one source for every place that
+# needs a value when a port config has no such key (R41-5: before 35/30, 160/80/16, 30/40 in different places)
+KISS_DEFAULTS = dict(parm_kiss_TXD=30, parm_kiss_Pers=80, parm_kiss_Slot=40, parm_kiss_Tail=15,
+                     parm_kiss_F_Duplex=0)
+
 PORT_LIMITS = dict(
     parm_PacLen=(30, 256),            # same lower limit as the port settings window
     parm_MaxFrame=(1, 63),
