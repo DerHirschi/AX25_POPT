@@ -74,6 +74,18 @@ class TestFit(unittest.TestCase):
         self.assertEqual([(r['where'][:7], r['dx'], r['dy']) for r in rows], [('window(', 0, 300)])
         self.assertIn('+300y', fit.fit_line('Test', rows[0]))
 
+    def test_unmapped_window_is_reported_not_empty(self):
+        """ DEV-Multicast 22.12.: a transient of the withdrawn root stays unmapped - [] would read as 'fits' """
+        dialog = tk.Toplevel(self.root)
+        dialog.transient(self.root)
+        ttk.Frame(dialog, height=900, width=200).pack()
+        try:
+            rows = fit.fit_report(dialog, sizes=((800, 600),))
+            self.assertEqual(len(rows), 1)
+            self.assertIn('NOT MAPPED', rows[0]['where'])
+        finally:
+            dialog.destroy()
+
     def test_big_text_fields_shrink_and_do_not_count(self):
         """ the main window: monitor text asks for 30 lines, panes and text shrink - no cut """
         pane = ttk.PanedWindow(self.top, orient='vertical')
