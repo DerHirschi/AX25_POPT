@@ -381,8 +381,8 @@ def notice_target(ref: str):
         return 'rules', {}
     if kind == 'service':
         return 'events', {'search': '', 'service': val}
-    if kind == 'owncall':                       # O2: switch and known devices live under Rules > System
-        return 'rules', {'section': 'system'}
+    if kind == 'owncall':                       # C7: the observation 'CALL|path' on the tab 'Own calls'
+        return 'owncalls', {'select': val}
     return None
 
 
@@ -427,6 +427,108 @@ def own_call_of(ntc) -> tuple:
     if kind != 'owncall':
         return '', ''
     call, _sep, path = val.partition('|')
+    return call, path
+
+
+# ---------------------------------------------------------------------- own calls tab (C7)
+OWN_CALL_DAYS = 7           # observations shown on the tab 'Own calls'
+OWN_CALL_AREAS = ('stations', 'node', 'bbs', 'converse', 'pipe')     # known areas first, others after
+KNOWN_HOURS = (0, 24, 168, 720)                                        # 'known device' for: always, 1 d, 7 d, 30 d
+
+
+def own_call_sentence(oc, open_notices: int = 0, now=None, s=tr) -> tuple:
+    """ C7: state of the own call guard as a sentence -> (text, palette tag). A snapshot without the part
+        (old engine, error) says 'not readable', never 'off' or 'all good' (B-0318). """
+    now = now or time.time()
+    if not isinstance(oc, dict) or 'on' not in oc:
+        return s('sec_oc_unreadable'), 'login'
+    if not oc.get('on'):
+        return s('sec_oc_off'), 'knock'
+    seen = own_call_seen(oc, now)
+    if oc.get('warn'):
+        text = s('sec_oc_warn').format(fmt_clock(oc.get('since'), now), len(seen), open_notices)
+        tag = 'flood' if open_notices else 'ok'
+    else:
+        text = s('sec_oc_measure').format(fmt_clock(oc.get('since'), now), len(seen))
+        tag = 'ok'
+    failed = [area_label(a, s) for a in oc.get('area_errors') or []]
+    if failed:
+        text += ' ' + s('sec_oc_area_error').format(', '.join(failed))
+        tag = 'login'
+    return text, tag
+
+
+def area_label(area: str, s=tr) -> str:
+    text = s(f'sec_oc_area_{area}')
+    return area if text.startswith('sec_oc_area_') or not text else text
+
+
+def own_call_area_rows(oc, s=tr) -> list:
+    """ C7: directory of own calls [(iid 'area|CALL', (area, call), tags)]; an area that could not be read
+        shows one row 'not readable'. """
+    oc = oc if isinstance(oc, dict) else {}
+    areas = dict(oc.get('areas') or {})
+    errors = list(oc.get('area_errors') or [])
+    order = [a for a in OWN_CALL_AREAS if a in areas or a in errors]
+    order += sorted(a for a in set(areas) | set(errors) if a not in OWN_CALL_AREAS)
+    rows = []
+    for area in order:
+        label = area_label(area, s)
+        if area in errors:
+            rows.append((f'{area}|!', (label, s('sec_oc_not_readable')), ('login',)))
+            continue
+        for call in areas.get(area) or ():
+            rows.append((f'{area}|{call}', (label, call), ()))
+    return rows
+
+
+def own_call_seen(oc, now=None, days: int = OWN_CALL_DAYS) -> list:
+    """ observations of the last days, newest first (the snapshot keeps them newest first) """
+    now = now or time.time()
+    since = now - days * 86400
+    return [e for e in (oc or {}).get('seen') or [] if float(e.get('last') or 0) >= since]
+
+
+def own_call_seen_rows(oc, now=None, s=tr) -> list:
+    """ C7: [(iid 'CALL|path', (call, path, port, source, strength, n, last), tags)] of the last 7 days.
+        Strength: the level, 'check' for a foreign SSID; '!' marks one that gave a notice. """
+    now = now or time.time()
+    rows = []
+    for ent in own_call_seen(oc, now):
+        call, path = ent.get('call', ''), ent.get('path', '')
+        if ent.get('check'):
+            strength, tag = s('sec_oc_level_check'), 'calls'
+        else:
+            level = ent.get('level', 'weak')
+            strength = s(f'sec_oc_level_{level}')
+            tag = {'strong': 'login', 'medium': 'flood'}.get(level, 'knock')
+        if ent.get('over'):
+            strength = '! ' + strength
+        port = ent.get('port_id', -1)
+        rows.append((f'{call}|{path}', (call, path or '-', '-' if port is None or int(port) < 0 else str(port),
+                                        s(f"sec_oc_kind_{ent.get('kind', 'direct')}"), strength,
+                                        str(ent.get('n', 0)), fmt_clock(ent.get('last'), now)), (tag,)))
+    return rows
+
+
+def own_call_known_rows(known, now=None, s=tr) -> list:
+    """ C7: known devices (A8) [(iid 'CALL|path', (call, path or 'every path', until, note), tags)];
+        an expired entry stays listed (it no longer silences anything) until removed. """
+    now = now or time.time()
+    rows = []
+    for ent in known or []:
+        call, path, until = ent.get('call', ''), ent.get('path', '') or '', float(ent.get('until') or 0)
+        if until and until < now:
+            when, tag = s('sec_oc_expired'), 'knock'
+        else:
+            when, tag = fmt_until(until, now, s), 'ok'
+        rows.append((f'{call}|{path}', (call, path or s('sec_oc_every_path'), when, ent.get('note', '')), (tag,)))
+    return rows
+
+
+def split_seen_key(key: str) -> tuple:
+    """ 'CALL|path' -> (call, path) """
+    call, _sep, path = str(key or '').partition('|')
     return call, path
 
 

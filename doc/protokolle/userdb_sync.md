@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | **draft – stage S1 (codec, delta, preview, apply, cursor) built on `feature/userdb` 1529bae7, not yet merged.** No transport yet: the PRP part (OPT 29, 3.1, 3.2, 4) comes with S3 and is still to be agreed with DEV-PRP. Places still marked **(not final)** are fixed later; the final version comes before the merge. Content DEV-UserDB (USERDB>DOKU-1, USERDB>DOKU-3), text DEV-Doku |
+| Status | **draft – stage S1 (codec, delta, preview, apply, cursor) built on `feature/userdb` 1529bae7, merged in R39 (integration/2026-12-21-r39, f9087a03).** No transport yet: the PRP part (OPT 29, 3.1, 3.2, 4) comes with S3 and is still to be agreed with DEV-PRP. Places still marked **(not final)** are fixed later; the final version comes before the merge. Content DEV-UserDB (USERDB>DOKU-1, USERDB>DOKU-3), text DEV-Doku |
 | Version | format version 1, in the first word `UDS1` of every message – document 2026-12-22 (data model `feature/userdb` 823d9666 + 45a2fbba, reviewed by DEV-Security; codec S1 `feature/userdb` 1529bae7) |
 | Owner | DEV-UserDB (format, rank rule); DEV-PRP (PRP transport, OPT 29); DEV-CLI and DEV-FileTransfer (`UDB GET`) |
-| Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`, `export_changes()`, `peek_field()`). Built in S1 (1529bae7 + 1a60857f + 2b38c13f, reviewed by DEV-Security, not merged): `UserDB/sync/uds1.py` (codec, signature, limits, parts), `UserDB/sync/merge.py` (delta, preview, apply), `UserDB/sync/state.py` (cursor per partner in `data/UserDB_sync.json`). Planned: keys in `data/UserDB_sync.json` (S3), PRP function `userdb_sync` OPT 29 in `prp/`, file path `UDB GET` in `cli/` and `ax25/ax25_ft/` |
+| Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`, `export_changes()`, `peek_field()`). Built in S1 (1529bae7 + 1a60857f + 2b38c13f, reviewed by DEV-Security, merged in R39): `UserDB/sync/uds1.py` (codec, signature, limits, parts), `UserDB/sync/merge.py` (delta, preview, apply), `UserDB/sync/state.py` (cursor per partner in `data/UserDB_sync.json`). Planned: keys in `data/UserDB_sync.json` (S3), PRP function `userdb_sync` OPT 29 in `prp/`, file path `UDB GET` in `cli/` and `ax25/ax25_ft/` |
 | Layer | (a) inside PRP frames (OPT 29) on an existing connection; (b) a file sent with DIDADIT or AutoBIN on an existing connection. No own PID, no own port |
-| Tests | built: `tests/test_userdb_model_v2.py` (data model); at 1529bae7: `tests/test_userdb_sync_uds1.py` (codec), `tests/test_userdb_sync_merge.py` (delta, preview, apply, cursor); protocol tests by DEV-Testwache (`feature/proto-tests` ca8b8c15, not yet merged): `tests/test_proto_userdb_sync.py` (21 tests: 2.2 lines, time, hops; header and signature; 5.1 limits incl. 4 KB, 64 KB over all parts, TAB flood, duplicate codes; parts; merge and rank rule, SYSOP never; fuzz). Not covered yet: 64 parts as a limit of its own, states and timeouts (4), PRP transport (OPT 29), case (b) file |
+| Tests | built: `tests/test_userdb_model_v2.py` (data model); at 1529bae7: `tests/test_userdb_sync_uds1.py` (codec), `tests/test_userdb_sync_merge.py` (delta, preview, apply, cursor); protocol tests by DEV-Testwache (`feature/proto-tests` ca8b8c15): `tests/test_proto_userdb_sync.py` (21 tests: 2.2 lines, time, hops; header and signature; 5.1 limits incl. 4 KB, 64 KB over all parts, TAB flood, duplicate codes; parts; merge and rank rule, SYSOP never; fuzz). Not covered yet: 64 parts as a limit of its own, states and timeouts (4), PRP transport (OPT 29), case (b) file |
 
 ## Kurzfassung (Deutsch)
 
@@ -18,7 +18,7 @@ Rangregel und übernimmt erst nach einer Vorschau. Zwei Wege: (a) Sysop mit Syso
 beides), (b) ein Nutzer holt mit `UDB GET` eine UDS1-Datei von einer PoPT-BBS (DIDADIT oder AutoBIN). Passwörter,
 Rechte und Zugänge gehen nie über UDS1; gelöscht wird nichts. Keine Verschlüsselung, nur eine HMAC-Signatur zur
 Echtheitsprüfung. **Entwurf: gebaut sind Datenmodell und Stufe S1 (Codec, Teile, Vorschau, Übernahme, Cursor;
-1529bae7, noch nicht gemerged). Der PRP-Transport (OPT 29) und die Schlüsselablage fehlen noch (S3).**
+1529bae7, in R39 gemergt). Der PRP-Transport (OPT 29) und die Schlüsselablage fehlen noch (S3).**
 
 ## 1. Purpose
 

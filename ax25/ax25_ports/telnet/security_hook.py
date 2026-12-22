@@ -7,10 +7,13 @@ The security system is optional for the Telnet port: if core.security is not the
 branch) or not started, a small own protection works instead (FailLock: n failed logins of one
 IP in a time window lock that IP for some minutes, memory only). With an active security system
 the IP bans, rules, archive and statistics are done there – FailLock then only counts, it never
-locks (no double bans).
+locks (no double bans). "Active" is sec.is_active() (master switch on), not sec.active: that one is
+True even when the system is switched off, which then brakes nothing (SECURITY>TELNET-10 MUSS-1).
+IPv6 addresses count per /64 (ip_group), a host usually holds a whole /64 (SOLL-3).
 
 All methods are called from the telnet server thread; nothing blocks, nothing raises.
 """
+import ipaddress
 import logging
 import time
 from collections import OrderedDict, deque
@@ -42,6 +45,19 @@ def _load_probe():
         return probe
     except ImportError:
         return None
+
+
+def ip_group(ip: str) -> str:
+    """ Key of the own FailLock and of the log throttles: IPv6 the /64 prefix (like web/session.py), IPv4 and
+    anything unparsable unchanged. """
+    ip = str(ip or '')
+    if ':' not in ip:
+        return ip
+    try:
+        net = ipaddress.ip_network(ip.split('%')[0] + '/64', strict=False)
+    except ValueError:
+        return ip
+    return str(net)
 
 
 def fallback_probe(data: bytes, expect: str = 'text') -> str:
@@ -139,8 +155,28 @@ class TelnetSecurity:
 
     @property
     def external(self) -> bool:
-        """ True if the PoPT security system is running (it does the IP bans). """
+        """ True if the PoPT security system is running (reports go there; it may be switched off). """
         return self._sec() is not None
+
+    @staticmethod
+    def _switched_on(sec) -> bool:
+        """ Does the security system brake logins? Only with is_active() True (master switch on). Missing or
+        raising -> False: then the own FailLock brakes (B-0318: an error never means "no brake"). """
+        check = getattr(sec, 'is_active', None)
+        if not callable(check):
+            return False
+        try:
+            return check() is True
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('telnet_sec_is_active', type(ex).__name__),
+                          f'Telnet security: is_active: {ex}')
+            return False
+
+    @property
+    def braking(self) -> bool:
+        """ True if the security system brakes logins (bans, login waits); else the own FailLock locks. """
+        sec = self._sec()
+        return sec is not None and self._switched_on(sec)
 
     def _call(self, name: str, *args, fail=None, **kwargs):
         """ fail: the answer if the security system raises. Checks that let someone in pass fail=False
@@ -167,7 +203,7 @@ class TelnetSecurity:
     def admit(self, ip: str) -> str:
         """ Right after accept(). '' = ok, else the reason (locked | banned).
         Security API 1: sec.accept() reports tcp_connect / not_whitelisted itself. """
-        if self.faillock.is_locked(ip):
+        if self.faillock.is_locked(ip_group(ip)):
             return 'locked'
         sec = self._sec()
         if sec is None:
@@ -181,7 +217,10 @@ class TelnetSecurity:
         return 'banned' if ok is False else ''
 
     def rx_allowed(self, ip: str) -> bool:
-        """ Every receive of a session: False = IP banned in the meantime. """
+        """ Every receive of a session: False = IP banned or locked by the own FailLock in the meantime (SOLL-2:
+        a lock also ends the sessions of that address that are already open). """
+        if self.faillock.is_locked(ip_group(ip)):
+            return False
         return self._call('allow', SERVICE, ip, fail=False) is not False
 
     def allow_tx(self, ip: str) -> bool:
@@ -217,7 +256,9 @@ class TelnetSecurity:
         """ Seconds this login attempt has to wait (SECURITY>TELNET-5 T-a): the security system's wait per call
         (LoginGuard) and per IP, the larger one. 0.0 = check the password now. Without security system 0.0: the
         own FailLock brakes (admit/login_fail). If a wait check raises (B-0318): 0.0 for this attempt, and the
-        own FailLock locks from now on for LOCAL_BRAKE_SEC - never "no brake". """
+        own FailLock locks from now on for LOCAL_BRAKE_SEC - never "no brake". Asked also while the system is
+        switched off: its login brake works in both states (SECURITY>TELNET-11, c076366a); the own FailLock then
+        locks as well (MUSS-1, harmless twice). """
         sec = self._sec()
         if sec is None:
             return 0.0
@@ -225,6 +266,17 @@ class TelnetSecurity:
         waits = [self._call('login_wait', SERVICE, base, fail=CALL_FAILED)]
         if hasattr(sec, 'login_wait_ip'):
             waits.append(self._call('login_wait_ip', SERVICE, ip, fail=CALL_FAILED))
+        return self._max_wait(waits)
+
+    def ip_wait(self, ip: str) -> float:
+        """ Seconds a login from this address has to wait, the call left aside (MUSS-2: invalid calls count against
+        the address too). Same rules as login_wait. """
+        sec = self._sec()
+        if sec is None or not hasattr(sec, 'login_wait_ip'):
+            return 0.0
+        return self._max_wait([self._call('login_wait_ip', SERVICE, ip, fail=CALL_FAILED)])
+
+    def _max_wait(self, waits: list) -> float:
         if any(w is CALL_FAILED for w in waits):
             self._local_brake_until = self._clock() + LOCAL_BRAKE_SEC
             return 0.0
@@ -272,7 +324,7 @@ class TelnetSecurity:
                          reason=str(reason), attempt=int(attempt), fail=CALL_FAILED)
         # with the security system its rules lock the IP; if the report raised they never see this failure,
         # so the own FailLock locks (B-0318 rule 1: an error never means "no login brake")
-        return self.faillock.fail(ip, lock=not self.external or res is CALL_FAILED or self._local_brake())
+        return self.faillock.fail(ip_group(ip), lock=not self.braking or res is CALL_FAILED or self._local_brake())
 
     def audit_takeover(self, ip: str, call: str):
         """ Sysop audit: a new login of the same call from the same IP took over the old session. """
@@ -280,7 +332,7 @@ class TelnetSecurity:
 
     def login_ok(self, ip: str, call: str):
         self._call('report', SERVICE, ip, 'login_ok', port_id=self.port_id, call=str(call))
-        self.faillock.ok(ip)
+        self.faillock.ok(ip_group(ip))
 
     def count(self, ip: str, rx: int = 0, tx: int = 0):
         if rx or tx:

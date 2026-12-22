@@ -8,7 +8,6 @@ from collections import deque
 from ax25.ax25_ports.ax25Port_Classes import (RxBuf, DEVICE_RUNNING, DEVICE_RECONNECTING, DEVICE_FAILED,
                                              DEVICE_CLOSED)
 from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
-from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 
 from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule
 from ax25.ax25_l3.ax25Connection import AX25Conn
@@ -174,7 +173,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         """ """
         self._digi_connections  = {}
         self._unProto_buf       = ListBuffer() # TX
-        self.pipes              = {}
         self._ui_endpoints      = ()            # UI pipe endpoints (S3): a tuple, replaced under the lock
         self._ui_ep_lock        = threading.Lock()
         self.connections        = {}
@@ -465,9 +463,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 if self._rx_new_conn_handler(ax25_frame=ax25_frame):
                     # New Connections
                     return True
-            if self._rx_pipe_handler(ax25_frame=ax25_frame):
-                # Pipe
-                return True
             if isUI and self._rx_ui_endpoints(ax25_frame):
                 return True
         return False
@@ -550,20 +545,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 log_throttled(logger, logging.ERROR, ('ui_ep_tx', self.port_id, getattr(ep, 'uid', '?')),
                               f"Port {self.port_id}: UI pipe endpoint TX failed: {ex!r}")
         return sent
-
-    def _rx_pipe_handler(self, ax25_frame):
-        uid = ax25_frame.get_frame_conf().get('uid', '')
-        # logger.debug(uid)
-        # logger.debug(self.pipes.keys())
-        if uid not in self.pipes.keys():
-            # logger.debug('UI-Pipe: No UID')
-            return False
-        if self.pipes[uid].get_pipe_connection() is not None:
-            # logger.debug('UI-Pipe: connection')
-            return False
-        # logger.debug('UI-Pipe: OK')
-        self.pipes[uid].handle_rx(ax25_frame=ax25_frame)
-        return True
 
     def _rx_mail_beacon(self, ax25_frame_conf: dict):
         """ FBB (to MAIL) / OpenBCM (to MAILS) mail beacon: to the BBS (DEV-BBS PRIO 9). on_ui_frame only queues
@@ -1116,7 +1097,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 # allowlist per port (DEV-Security, SKIZZE_PORT_ALLOWLIST.md): after the block list, connects
                 # (SABM/SABME) of new links only (a running link stays when the list is switched on); log book and
                 # event by call_allowed. Other first frames (XID, RR, I of no link) are not connects: S1 answers
-                # or ignores them as before (KOORDINATION B2: a peer sends XID without end - no DM, no event each)
+                # or ignores them (KOORDINATION B2/B5: an XID gets its XID answer, no event each)
                 verdict = (AX25Port._call_allowed(self, ax25_frame, 'sabm', alias_of or ax25_frame.to_call.call_str)
                            if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', 'SABM') in ('SABM', 'SABME')
                            else '')
@@ -1710,9 +1691,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if not self._dama_others_may_send() or not self._dama_m_others_may_send():
             """ DAMA slave: pipe, UI/beacons, digi, RX echo wait for a poll of our master; master: for a pause """
             return False
-        """Pipe-Tool"""
-        if self._tx_pipe_buf():
-            return True
         self._tx_ui_endpoints()             # queues UI frames; they go out with the UI buffer below
         """UI Frame Buffer Like Beacons"""
         if self._tx_UI_buf():
@@ -1809,20 +1787,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 self.tx(frame=frame)
             return True
         return False
-
-    def _tx_pipe_buf(self):
-        tr = False
-        for uid in self.pipes.keys():
-            pipe = self.pipes[uid]
-            # pipe.tx_crone()
-            while not pipe.tx_frame_buf.is_empty:
-                frame = pipe.tx_frame_buf.buffer_read
-                try:
-                    self.tx(frame=frame)
-                    tr = True
-                except AX25DeviceFAIL as e:
-                    raise e
-        return tr
 
     def _tx_UI_buf(self):
         if self._unProto_buf.is_empty:
@@ -2131,58 +2095,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             del self.dualPort_monitor_buf[:]
 
     ############################################################
-    # Pipe-Tool
-    def _close_same_pipes(self, pipe_cfg: dict):
-        """ Close the pipes of the same identity (own call + destination) before a new one is built, so it
-        can bind and no old socket/thread stays behind (pipe P1, M5/M13). The entry is overwritten by the
-        new pipe, not removed: the port thread walks self.pipes without a lock. """
-        ident = (pipe_cfg.get('pipe_parm_own_call', ''), pipe_cfg.get('pipe_parm_address_str', ''))
-        for uid, old in list(self.pipes.items()):
-            if old is None:
-                continue
-            try:
-                old_cfg = old.get_cfg_fm_pipe()
-                if (old_cfg.get('pipe_parm_own_call', ''), old_cfg.get('pipe_parm_address_str', '')) != ident:
-                    continue
-                if old.get_pipe_connection() is not None:
-                    continue                            # pipe of a connection: not ours to replace
-                old.close_pipe()
-            except Exception as ex:
-                logger.warning(f"Port {self.port_id}: closing old pipe {uid} failed: {ex!r}")
-
-    def add_pipe(self, pipe_cfg=None, pipe=None):
-        if pipe is None and not pipe_cfg:
-            return None
-        if pipe is None:
-            self._close_same_pipes(pipe_cfg)
-            try:
-                pipe = AX25Pipe(pipe_cfg=pipe_cfg)
-            except AttributeError:
-                logger.error(f"Port {self.port_id}: AttributeError while adding AX25Pipe")
-                return None
-            except Exception as ex:
-                logger.error(f"Port {self.port_id}: adding AX25Pipe failed: {ex!r}", exc_info=True)
-                return None
-        old = self.pipes.get(pipe.get_pipe_uid())
-        if old is not None and old is not pipe:
-            try:
-                old.close_pipe()
-            except Exception as ex:
-                logger.warning(f"Port {self.port_id}: closing replaced pipe failed: {ex!r}")
-        self.pipes[pipe.get_pipe_uid()] = pipe
-        return pipe
-
-    def del_pipe(self, pipe):
-        if not pipe:
-            return False
-        if pipe.get_pipe_uid() in self.pipes.keys():
-            # self.port_handler.del_pipe_PH(pipe.uid)
-            self.pipes[pipe.get_pipe_uid()] = None
-            del self.pipes[pipe.get_pipe_uid()]
-            return True
-        return False
-
-    ############################################################
     # L3 Connection
     def build_new_connection(self,
                              own_call: str,
@@ -2271,8 +2183,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def del_connections(self, conn):
         self._popt_handler.connection_manager.del_link(conn.uid)
-        if conn.uid in self.pipes.keys():
-            del self.pipes[conn.uid]
         for conn_uid in list(self.connections.keys()):
             if conn == self.connections[conn_uid]:
                 del self.connections[conn_uid]
@@ -2565,7 +2475,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 # the exceptions do not log themselves any more: one line here; when the port is
                 # being closed (loop flag already off) the device error is expected -> DEBUG
                 if self._loop_is_running:
-                    logger.error(f"Port {self.port_id}: port loop stopped: {ex}")
                     self._note_device_lost(ex, 'RX')
                 else:
                     logger.debug(f"Port {self.port_id}: port loop ended while closing: {ex}")
@@ -2592,7 +2501,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     active = bool(self._tx_handler()) or active
                 except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
                     if self._loop_is_running:
-                        logger.error(f"Port {self.port_id}: port loop stopped (TX): {ex}")
                         self._note_device_lost(ex, 'TX')
                     break
                 except Exception as ex:
@@ -2603,7 +2511,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     active = bool(self._tx_bypass_rx_wait()) or active
                 except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
                     if self._loop_is_running:
-                        logger.error(f"Port {self.port_id}: port loop stopped (TX): {ex}")
                         self._note_device_lost(ex, 'TX')
                     break
                 except Exception as ex:
@@ -2626,6 +2533,11 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def _note_device_lost(self, ex, where: str):
         """ device error in RX or TX: the port loop ends; a restart follows when wanted (not after
             LOOP_ERROR_MAX unexpected errors: that is no device loss) """
+        # R40 (DIREWOLF>TNC-8 SOLL): with a device restart the loss is no error of its own - the restart logs
+        # 'device lost' (WARNING) and 'device back' (INFO); ERROR only when the port stays off
+        level = logging.DEBUG if self._reconnect_enabled() and not self._close_requested() else logging.ERROR
+        suffix = '' if where == 'RX' else f' ({where})'
+        logger.log(level, f"Port {self.port_id}: port loop stopped{suffix}: {ex}")
         detail = getattr(ex, 'error', None) if isinstance(ex, AX25DeviceERROR) else None
         detail = detail if detail is not None else (str(ex) or repr(ex))
         self.device_error = f"{where}: {detail}"

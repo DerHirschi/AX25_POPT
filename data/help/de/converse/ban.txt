@@ -1,0 +1,7 @@
+# PoPT-Converse-Hilfe (ban, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Sysop: Host, Rufzeichen oder Kanal im Host-Netz sperren
+@syntax /ban host|call|channel <Name> [Minuten] [Grund]
+host: Zeilen mit diesem Ursprung werden verworfen, das Ziel wird nicht
+weitergereicht. call: im Netz stumm, kein Login hier. channel: der Kanal
+geht nicht ins Host-Netz und kommt nicht herein. Ohne Minuten gilt die
+Sperre ohne Ende. Sie wird gespeichert. Aufheben mit /unban.

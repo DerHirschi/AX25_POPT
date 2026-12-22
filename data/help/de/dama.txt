@@ -1,0 +1,14 @@
+# PoPT CLI-Hilfe (dama, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short DAMA-Diagnose (Sysop)
+@syntax DAMA
+@syntax DAMA <port>
+@syntax DAMA <port> E
+Ohne Port: die Ports mit DAMA (Slave oder Master eingeschaltet) und Ports,
+auf denen ein DAMA-Master gehört wird, obwohl der Slave aus ist, jeweils
+mit ihrem Zustand.
+Mit Port: der Slave (aktiver Master, Polls, zurückgehaltene Rahmen, die
+gehörten Master und warum einer nicht übernommen wird) und der Master
+(Zyklus, Poll-Last, Nutzer mit Zustand, Polls und Versuchen).
+E: die letzten 20 Ereignisse von Slave und Master des Ports.
+Nur lesen, dieselben Daten wie im Fenster Netz > DAMA-Diagnose.
+Nur nach dem Sysop-Login (SYS).

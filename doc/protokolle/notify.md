@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | draft, content DEV-Plan-Headless (answer to DOKU>PLAN-HEADLESS-6, PLAN-HEADLESS>DOKU-7), text DEV-Doku |
-| Version | configuration `NOTIFY_CFG_VERSION = 1`; no wire protocol – document 2026-12-22, code base feature/notify-o2 591753fa (base r39). The O2 events `own_call_suspect` and `own_call_check` are valid only after the merge |
+| Version | configuration `NOTIFY_CFG_VERSION = 1`; no wire protocol – document 2026-12-22, code base feature/notify-o2 591753fa, merged in R39 (integration/2026-12-21-r39, f9087a03) |
 | Owner | DEV-Plan-Headless |
 | Code | `core/notify/hub.py` (`NotifyHub`, `PortWatch`), `core/notify/__init__.py` (`create_notify`, `publish`, `alarm`), `core/notify/targets.py` (`NotifyTarget`, `LogTarget`, `mask_ips`), `core/notify/telegram.py`, `core/notify/bbs_mail.py` (`PrMailTarget`, `build_mail`), `core/notify/popup.py` (`PopupTarget`), `core/notify/texts.py` (DE/EN), `cfg/notify_cfg.py`, `cfg/schema/notify.py`, `gui/settings/guiNotifySettings.py`; event sources in `core/core_api.py` and `bbs/bbs_main.py` |
 | Layer | inside PoPT only; targets: PoPT log, GUI window, local BBS mail, HTTPS (Telegram). **No radio protocol** |
@@ -56,7 +56,7 @@ There is no radio or network protocol of its own. A notification is text.
 | `pms_fwd` | off | PMS forward exchanged mails | `PMS forward` | – |
 | `aprs_mail` | on | APRS message to the station | `New APRS message` | – |
 | `dx_alarm` | off | DX alarm of the MH list | `DX alarm` | – |
-| `dx_mode` | off | DX mode switched on or off (not yet merged, `feature/notify-o2` 1078add5) | – | – |
+| `dx_mode` | off | DX mode switched on or off (`feature/notify-o2` 1078add5) | – | – |
 | `tracer` | off | APRS tracer alarm | `APRS tracer alarm` | – |
 | `port_down` | on | port watch: a port stopped, or did not start within 120 s | `Port {port} is not running` | – |
 | `port_up` | on | port watch: the port runs again after `port_down` | `Port {port} is running again` | – |
@@ -175,7 +175,7 @@ There is no radio or network protocol of its own. A notification is text.
 |---|---|---|
 | 1 | 2026-12 | hub, log and Telegram targets (Headless S2/S6) |
 | 1 | 2026-12 | targets `pr_mail` and `popup`; settings tab |
-| 1 | 2026-12-21 | O2: `own_call_suspect`, `own_call_check` (feature/notify-o2, valid after merge) |
+| 1 | 2026-12-21 | O2: `own_call_suspect`, `own_call_check` (feature/notify-o2, merged in R39) |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 

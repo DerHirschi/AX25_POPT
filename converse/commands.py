@@ -4,6 +4,8 @@ Command recognition like TNN: lower case, the first table entry that starts with
 typed word wins (/q = quit, /l = links, /lis = list, /m = msg, /w = who, /n = nickname).
 Host commands (/\\377\\200...) from users are ignored, as in TNN (host links: hostcmds.py).
 """
+import time
+
 from cfg.logger_config import logger
 from converse import hostproto as hp
 from converse import texts
@@ -34,10 +36,13 @@ class ConverseCommands:
         ('beep',         '_c_beep',     'BEEP', False),
         ('bell',         '_c_beep',     'BEEP', False),
         ('bye',          '_c_quit',     'QUIT', False),
+        ('ban',          '_c_ban',      None,   True),
+        ('bans',         '_c_bans',     None,   True),
         ('channel',      '_c_channel',  'JOIN', False),
         ('charset',      '_c_charset',  'CHAR', False),
         ('cstat',        '_c_cstat',    'CSTA', False),
         ('destinations', '_c_hosts',    'DEST', False),
+        ('drops',        '_c_drops',    None,   True),
         ('exit',         '_c_quit',     'QUIT', False),
         ('exclude',      '_c_imsg',     'EXCL', False),
         ('filter',       '_c_filter',   'FILT', False),
@@ -76,6 +81,7 @@ class ConverseCommands:
         ('width',        '_c_width',    'WIDT', False),
         ('wall',         '_c_wall',     None,   True),
         ('write',        '_c_msg',      'MSG',  False),
+        ('unban',        '_c_unban',    None,   True),
     )
 
     @classmethod
@@ -704,3 +710,69 @@ class ConverseCommands:
         line = f"{self._ts()}Message from the sysop {user.display_name()}@{user.host}:\r    {arg}\r"
         for p in self._users.values():
             self._emit(p, line)
+
+    ##########################################################
+    # Protection of the host network (PRIO 56 S3, sysop only)
+    _BAN_USAGE = "*** Usage: /ban host|call|channel <name> [minutes] [reason]\r"
+
+    def _c_ban(self, user, arg):
+        """ /ban host|call|channel <name> [minutes] [reason]: 0 or no minutes = no end """
+        words = arg.split(None, 3)
+        if len(words) < 2 or words[0].lower() not in ('host', 'call', 'channel'):
+            self._emit(user, self._BAN_USAGE)
+            return
+        minutes, reason = 0, ''
+        if len(words) > 2:
+            if words[2].isdigit():
+                minutes = min(int(words[2]), 525600)
+                reason = words[3] if len(words) > 3 else ''
+            else:
+                reason = ' '.join(words[2:])
+        ok, text = self._ban_call(words[0].lower(), words[1], reason, minutes, True, who=user.call)
+        if ok:
+            end = f" for {minutes} min" if minutes else ''
+            self._emit(user, f"*** Ban of {words[0].lower()} {text} set{end}.\r")
+        else:
+            self._emit(user, f"*** Ban not set ({text}).\r")
+
+    def _c_unban(self, user, arg):
+        words = arg.split()
+        if len(words) < 2 or words[0].lower() not in ('host', 'call', 'channel'):
+            self._emit(user, "*** Usage: /unban host|call|channel <name>\r")
+            return
+        ok, text = self._ban_call(words[0].lower(), words[1], '', 0, False, who=user.call)
+        self._emit(user, f"*** Ban of {words[0].lower()} {text} lifted.\r" if ok
+                   else f"*** No ban lifted ({text}).\r")
+
+    def _ban_call(self, kind, value, reason, minutes, on, who='') -> tuple:
+        try:
+            return self.ban_set(kind, value, reason, minutes, on, who=who)
+        except Exception as ex:
+            logger.warning(f"Converse: /ban failed: {ex}")
+            return False, 'error'
+
+    def _c_bans(self, user, arg):
+        now = self._clock()
+        bans = self.guard.bans(now)
+        if not bans:
+            self._emit(user, "*** No bans.\r")
+            return
+        lines = [f"Kind     Name            End    Reason"]
+        for b in bans:
+            end = f"{max(1, int((b['until'] - now) // 60))}m" if b['until'] else '-'
+            lines.append(f"{b['kind']:<8} {b['value']:<15} {end:>6} {b['reason']}")
+        self._emit(user, '\r'.join(lines) + '\r')
+
+    def _c_drops(self, user, arg):
+        """ /drops [n]: the newest lines the protection dropped (time, link, origin, command,
+        reason; never the text) """
+        count = int(arg) if arg.isdigit() else 20
+        drops = self.guard.drops(min(max(count, 1), 100))
+        counts = self.guard.counts
+        lines = [f"*** Dropped: {counts['rate']} rate, {counts['ban']} ban, {counts['filter']} filter; "
+                 f"{counts['counted']} counted only."]
+        for d in drops:
+            when = time.strftime('%H:%M:%S', time.localtime(d['time']))
+            who = f"{d['user'] or '?'}@{d['origin'] or '?'}"
+            lines.append(f"{when} {d['dir']:<3} {d['link'][:15]:<15} {who[:31]:<31} {d['cmd']:<4} {d['reason']}")
+        self._emit(user, '\r'.join(lines) + '\r')

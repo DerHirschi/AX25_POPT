@@ -13,7 +13,7 @@ area off - the default - nothing listens and nothing is imported beyond this mod
 Per area (cfg['bbs'], cfg['sys']):
     enabled False           -> not started ('off')
     start_problem(...)      -> not started, the reason is logged and kept in status()
-    'sys'                   -> not started before C2 (W4): 'System-Web comes with W4'
+    'sys'                   -> stage A, read only (api_sys.py, sys_facade.py), loopback host only, no proxy
 The BBS area gets the BBS API (api_bbs.py): accounts from the user DB, mailbox through the read
 facade on the PoPT database (DEV-DB queries; missing queries -> mailbox routes answer 503).
 
@@ -28,8 +28,10 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 AREAS = ('bbs', 'sys')
-SYS_AVAILABLE = False           # System-Web (W4) not built yet: the GUI greys its switch out
+SYS_AVAILABLE = True            # System-Web stage A (read only); False would grey the GUI switch out
 SYS_NOT_BUILT = 'System-Web comes with W4 (after C2)'
+SYS_LOOPBACK_ONLY = ('System-Web stage A (read only) is for this computer only: loopback host, '
+                     'no behind_proxy, no allowed_hosts')
 FACADE_QUERIES = ('bbs_web_in_page', 'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_out_page', 'bbs_web_rubrics')
 
 
@@ -57,6 +59,10 @@ def _is_loopback(host) -> bool:
         return False
 
 
+# C5: (config key of an area, audit action prefix) - action e.g. 'area_on', 'plain_off' with detail area
+AUDIT_SWITCHES = (('enabled', 'area'), ('allow_plain', 'plain'))
+
+
 def _area_cfg(cfg: dict, area: str) -> dict:
     raw = cfg.get(area) if isinstance(cfg, dict) else None
     return raw if isinstance(raw, dict) else {}
@@ -64,11 +70,13 @@ def _area_cfg(cfg: dict, area: str) -> dict:
 
 class WebService:
     """ get_cfg: callable -> {'bbs': {...}, 'sys': {...}}; popt_core: for the database (facade);
-    accounts/facade/notify/get_bbs: injected in tests (None = the real ones). """
+    accounts/facade/notify/get_bbs/sys_accounts: injected in tests (None = the real ones). """
 
     def __init__(self, popt_core=None, get_cfg=None, accounts=None, facade=None, notify=None,
-                 listener_factory=None, get_bbs=None):
+                 listener_factory=None, get_bbs=None, sys_accounts=None, get_security=None):
         self.popt_core = popt_core
+        self._get_security = get_security       # tests; else core.security.get_security (C5 audit)
+        self._sys_accounts = sys_accounts
         self._get_cfg = get_cfg or _config_web_cfg
         self._accounts = accounts
         self._facade = facade
@@ -116,6 +124,10 @@ class WebService:
             if getattr(listener, 'cfg', {}).get('aprs_map') is True:     # PRIO 66, default off
                 self._install_map(listener, api)
             self._install_mail(listener, api)
+        elif area == 'sys':
+            from web.api_sys import install_sys_api
+            from web.sys_facade import SysFacade
+            self.apis[area] = install_sys_api(listener, self._sys_accounts, SysFacade(self.popt_core))
 
     def _install_mail(self, listener, api):
         """ Webmail stages 2/3: read mark, delete own, write (switches checked on every request). """
@@ -132,13 +144,20 @@ class WebService:
         from web.api_map import install_map_api
         core = self.popt_core
 
-        def snapshot(bbox, max_age_s, limit):
+        def aprs():
             get_ais = getattr(core, 'get_aprs_ais', None) if core is not None else None
-            ais = get_ais() if callable(get_ais) else None
-            fn = getattr(ais, 'map_snapshot', None)
+            return get_ais() if callable(get_ais) else None
+
+        def snapshot(bbox, max_age_s, limit):
+            fn = getattr(aprs(), 'map_snapshot', None)
             return fn(bbox=bbox, max_age_s=max_age_s, limit=limit) if callable(fn) else None
+
+        def track(ident, max_age_s, max_points):
+            # DEV-APRS map_track (WEB>APRS-6, 3151bf4b): {'call', 'points': [(ts, lat, lon)], 'truncated'}
+            fn = getattr(aprs(), 'map_track', None)
+            return fn(ident, max_age_s=max_age_s, max_points=max_points) if callable(fn) else None
         install_map_api(listener, snapshot, listener.cfg.get('map_max_age_min', 120),
-                        tiles=listener.cfg.get('map_tiles', 'off'))
+                        tiles=listener.cfg.get('map_tiles', 'off'), get_track=track)
         api.aprs_map = True
         logger.info('Web bbs: APRS map on')
 
@@ -189,6 +208,13 @@ class WebService:
             self.problems[area] = SYS_NOT_BUILT
             logger.info(f'Web {area}: not started: {SYS_NOT_BUILT}')
             return
+        if area == 'sys' and (not _is_loopback(area_cfg.get('host')) or area_cfg.get('behind_proxy')
+                              or area_cfg.get('allowed_hosts')):
+            # user decision 22.12. (F5): stage A without C2 only on this computer - also not with TLS, and not
+            # through a reverse proxy on this computer that forwards to the loopback port (SECURITY>WEB-15)
+            self.problems[area] = SYS_LOOPBACK_ONLY
+            logger.warning(f'Web {area}: not started: {SYS_LOOPBACK_ONLY}')
+            return
         try:
             listener = self._new_listener(area, area_cfg)
             self._install(area, listener)
@@ -229,11 +255,12 @@ class WebService:
         from web import register
         register.set_active(None)
 
-    def apply(self) -> dict:
+    def apply(self, who: str = '') -> dict:
         """ After a config change (GUI): areas whose settings changed are restarted, others keep
-        running (their sessions stay). -> like start() """
+        running (their sessions stay). who: who switched, for the audit (C5). -> like start() """
         with self._lock:
             new = self._get_cfg() or {}
+            self._audit_switches(self._cfg, new, who)
             for area in AREAS:
                 if _area_cfg(new, area) != _area_cfg(self._cfg, area):
                     self._stop_area(area)
@@ -243,6 +270,24 @@ class WebService:
                 if area not in self.listeners:
                     self._start_area(area)
             return dict(self.problems)
+
+    def _audit_switches(self, old: dict, new: dict, who: str = ''):
+        """ C5 (SECURITY>WEB-16): switching an area on/off and allow_plain (web_plain) goes into the security
+        audit, as DEV-Converse does. The switch holds anyway; a failing audit is one throttled ERROR line. """
+        for area in AREAS:
+            before, after = _area_cfg(old, area), _area_cfg(new, area)
+            for key, name in AUDIT_SWITCHES:
+                was, now = before.get(key) is True, after.get(key) is True
+                if was == now:
+                    continue
+                try:
+                    get_security = self._get_security
+                    if get_security is None:
+                        from core.security import get_security
+                    get_security().audit('web', f'{name}_{"on" if now else "off"}', call=str(who or ''), area=area)
+                except Exception as ex:     # noqa: BLE001 - the switch holds; the audit is best effort
+                    log_throttled(logger, logging.ERROR, ('web_audit', 'switch', ex.__class__.__name__),
+                                  f'Web: switch {name} of area {area} not audited ({ex.__class__.__name__})')
 
     def status(self) -> dict:
         """ For the GUI and the sysop: per area running, address, sessions, problem; for the system schema
@@ -354,14 +399,15 @@ def stop_web():
             logger.error(f'Web: stop failed: {ex}', exc_info=True)
 
 
-def apply_web():
-    """ After saving the web settings (GUI): restart changed areas without a PoPT restart.
+def apply_web(who: str = 'GUI'):
+    """ After saving the web settings (GUI): restart changed areas without a PoPT restart. who: for the audit
+    of switches (C5, SECURITY>WEB-17) - the local GUI is the only caller today.
     -> status() of the service, or None while the core has not started the web (start_web). Never raises. """
     service = get_web_service()
     if service is None:
         return None
     try:
-        service.apply()
+        service.apply(who)
         return service.status()
     except Exception as ex:
         logger.error(f'Web: apply failed: {ex}', exc_info=True)

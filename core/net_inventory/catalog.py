@@ -56,6 +56,9 @@ DEFAULTS = {
     'rank_expire_d': 90,
     'buffer_max': 20000, 'batch_max_items': 5000,
     'tx_max_items': 1000, 'tx_pause_ms': 50,
+    # retention in days, 0 = never delete (SKIZZE_NETZINVENTAR_TABELLEN N1-N4; core/net_inventory/retention.py)
+    'keep_station_d': 400, 'keep_link_d': 400, 'keep_seen_day_d': 90, 'keep_link_day_d': 90,
+    'keep_pos_hist_d': 365, 'keep_event_d': 365,
 }
 # source -> switch
 SRC_SWITCH = {'NR': 'src_nr', 'MH': 'src_mh', 'ARF': 'src_aprs_rf', 'AIS': 'src_aprs_is', 'BBS': 'src_bbs',

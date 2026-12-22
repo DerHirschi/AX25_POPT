@@ -3,7 +3,7 @@ Mach mit,
 mach nach,
 mach besser.
 """
-VER = '2.127.55'
+VER = '2.127.57'
 
 CONSOLE_LOG     = True
 DEBUG_LOG       = False
@@ -119,6 +119,14 @@ STATION_ID_NODE = [
     'TNN',
 ]
 
+STATION_ID_CONV = [     # converse servers: never get //N, //QTH, //SI ...
+    'WinSTOPConv',
+]
+
+BBS_SID_NO_FLAGS = (    # BBS whose SID has no feature flags (no '$'): BBS without forward
+    'WinSTOPBox',
+)
+
 STATION_ID_BBS = [
     'WinSTOPBox',
     'FBB',
@@ -148,6 +156,7 @@ POPT_CMD_LIST = {
 }
 """
 # Encoding
+from cfg.charset_codecs import ASCII_AE, C64    # registers both codecs
 ENCODINGS = (
     'CP437',
     'ASCII',
@@ -155,12 +164,14 @@ ENCODINGS = (
     'UTF-8',
     'KOI8-R',
     'KOI8-U',
+    ASCII_AE,       # station ID flag 1 (cfg/charset_codecs.py)
+    C64,            # station ID flag 2
 )
 
 STATION_ID_ENCODING = {
     0: 'CP437',
-    1: 'ASCII',  # TODO Eigentlich ä > ae
-    2: 'ASCII',  # TODO Eigentlich c64 Zeichensatz
+    1: ASCII_AE,    # umlauts written out (ä > ae)
+    2: C64,         # for now like ASCII_AE (cfg/charset_codecs.py)
     3: 'LATIN_1',
     4: 'UTF-8',
     5: 'KOI8-R',
@@ -169,8 +180,9 @@ STATION_ID_ENCODING = {
 
 STATION_ID_ENCODING_REV = {
     'CP437': 0,
-    'ASCII': 1,  # TODO Eigentlich ä > ae
-    # 'ASCII': 2,     # TODO Eigentlich c64 Zeichensatz
+    'ASCII': 1,     # old User-DB entries
+    ASCII_AE: 1,
+    C64: 2,
     'LATIN_1': 3,
     'UTF-8': 4,
     'KOI8-R': 5,

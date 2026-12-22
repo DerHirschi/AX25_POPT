@@ -224,7 +224,7 @@ class AX25StatusFrame(ttk.Frame):
             # uid = station.ax25_out_frame.addr_uid
             n2 = station.n2
             unAck = f" nACK: {station.get_unACK_buff_len} "
-            vs_vr = f"VS/VR: {station.vr}/{station.vs}"
+            vs_vr = f"VS/VR: {station.vs}/{station.vr}"
             n2_text = f"N2: {n2}"
             t1_text = f"T1: {max(0, int(station.t1 - time.time()))}"
             rtt_text = 'RTT: {:.1f}/{:.1f}'.format(station.RTT_Timer.rtt_last, station.RTT_Timer.rtt_average)
@@ -261,14 +261,14 @@ class AX25StatusFrame(ttk.Frame):
                 ret = True
             if self._status_n2_var.get() != n2_text:
                 self._status_n2_var.set(n2_text)
-                if n2 > 4:
-                    if self._status_n2.cget('bg') != 'yellow':
-                        self._status_n2.configure(fg='black')
-                        self._status_n2.configure(bg='yellow')
-                elif n2 > 10:
+                if n2 > 10:
                     if self._status_n2.cget('bg') != 'orange':
                         self._status_n2.configure(fg='black')
                         self._status_n2.configure(bg='orange')
+                elif n2 > 4:
+                    if self._status_n2.cget('bg') != 'yellow':
+                        self._status_n2.configure(fg='black')
+                        self._status_n2.configure(bg='yellow')
                 else:
                     if self._status_n2.cget('bg') != bg:
                         self._status_n2.configure(bg=bg)

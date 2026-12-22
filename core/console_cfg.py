@@ -23,6 +23,15 @@ EXIT_OK    = 0
 EXIT_ERROR = 2
 
 
+def _console_user() -> str:
+    """ the operating system user at the console, for the audit of a config import (C5); '' if unknown """
+    try:
+        import getpass
+        return getpass.getuser()
+    except Exception:       # no user database (container) or no environment: the audit keeps 'console'
+        return ''
+
+
 def parse_sections(text):
     """ 'ports,stations' -> ['ports', 'stations'], None/'' -> None (all). Raises TransferError """
     if not text:
@@ -103,7 +112,7 @@ def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=p
         if error:
             raise TransferError(error)
         watch = FileWatch(_target_files(doc, use))
-        result = apply_import(cfg, doc, modes=modes, sections=use)
+        result = apply_import(cfg, doc, modes=modes, sections=use, who='CONSOLE ' + _console_user())
         not_written = watch.not_written() if result.get('sections') else []
         if not_written:
             raise TransferError('not written (see log): {}'.format(', '.join(not_written)))

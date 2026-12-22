@@ -16,6 +16,7 @@ LIMITS = {
     'pipe_parm_MaxPacDelay':     (1, 3600),      # s
     'pipe_parm_pipe_loop_timer': (1, 3600),      # s, file poll
     'pipe_be_queue_kib':         (4, 1024),      # KiB per direction and pipe (SKIZZE_P3b §11)
+    'pipe_parm_rx_max_kib':      (1, 1048576),   # KiB, size limit of the receive file (S9, SECURITY>CORE-3)
 }
 ADDRESS_STR_MAX = 120               # 'DEST VIA1 VIA2 ...'
 C_TEXT_MAX = 1024

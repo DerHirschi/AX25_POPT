@@ -3,7 +3,10 @@
 Engine only (converse.engine.ConverseEngine), fake clock, no network. Host names and calls are
 invented (md<n>tw<x>). Findings stay as expectedFailure until the owner fixes them.
 """
+import glob
+import json
 import logging
+import os
 import unittest
 
 import cli  # noqa: F401  (import order as in PoPT)
@@ -123,6 +126,65 @@ class TestConverseHostFuzz(unittest.TestCase):
                        ' '.join(self._tok(r) for _ in range(r.randint(0, 7)))
                 raw = line.encode('latin-1')
                 if r.random() < .2:
+                    raw = mutate(r, raw, keep_head=3)
+                lid = 'L%d' % r.randint(0, 2)
+                if not e.link_input(lid, raw):
+                    open_host(e, lid, b'md9tw' + lid.encode(), 'MD9TW' + lid)
+        self.assertEqual(0, logs.count, [x.getMessage()[:120] for x in logs.records[:3]])
+        self.assertLessEqual(len(e._dests), int(e.limits['dests_max']))
+        self.assertLessEqual(len(e._remote), int(e.limits['remote_users_max']))
+
+
+class TestConverseHostDestNames(unittest.TestCase):
+    """ Real TNN traffic (anonymized corpus, KOORDINATION 22.12.): 'DEST  28 pp-3.13t' with an EMPTY name """
+
+    def _dests_after(self, *lines):
+        e, clk = engine()
+        open_host(e, 'L0', b'md2twx', 'MD2TWX')
+        with LogCounter() as logs:
+            for line in lines:
+                clk.t += 1
+                self.assertTrue(e.link_input('L0', HOST + line))
+        self.assertEqual(0, logs.count)
+        return set(e._dests) - {'md2twx'}
+
+    def test_real_dest_with_name_kept(self):
+        self.assertEqual(self._dests_after(b'DEST md3twy 5 pp-3.13t'), {'md3twy'})
+
+    def test_bare_dest_ignored(self):
+        self.assertEqual(self._dests_after(b'DEST', b'DEST ', b'DEST   '), set())
+
+    def test_empty_name_makes_no_destination(self):
+        self.assertEqual(self._dests_after(b'DEST  28 pp-3.13t', b'DEST  3 pp-3.13t'), set())
+
+    def test_dest_name_must_be_a_host_name(self):
+        self.assertEqual(self._dests_after(b'DEST \t 5 x', b'DEST :x 5 r', b'DEST 28 5 r'), set())
+
+
+# the replay fixture of DEV-Converse (name follows the corpus length: host_link_anon_3h.json, _5h.json, ...)
+_CORPUS = (sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'converse_replay',
+                                         'host_link_anon_*.json'))) or [''])[-1]
+
+
+@unittest.skipUnless(bool(_CORPUS), 'no converse replay corpus (DEV-Converse)')
+class TestConverseHostCorpusFuzz(unittest.TestCase):
+    """ the received lines of the real corpus (DEV-Converse replay), mutated: no error, limits hold """
+
+    def test_mutated_corpus_lines(self):
+        with open(_CORPUS, encoding='utf-8') as fh:
+            rows = json.load(fh)
+        lines = [('/\xff\x80' + r['cmd'] + ''.join(' ' + a for a in r.get('args', []))).encode('latin-1', 'replace')
+                 for r in rows if r.get('dir') == 'rx']
+        self.assertTrue(lines)
+        r = rng('converse-corpus')
+        e, clk = engine()
+        for i in range(3):
+            open_host(e, 'L%d' % i, b'md%dtwx' % (i + 2), 'MD%dTWX' % (i + 2))
+        with LogCounter() as logs:
+            for _ in range(FUZZ_CASES * 10):
+                clk.t += r.random()
+                raw = r.choice(lines)
+                for _ in range(r.randint(0, 3)):
                     raw = mutate(r, raw, keep_head=3)
                 lid = 'L%d' % r.randint(0, 2)
                 if not e.link_input(lid, raw):

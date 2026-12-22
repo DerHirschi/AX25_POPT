@@ -226,6 +226,7 @@ class TestFailLockAndProbe(unittest.TestCase):
 
     def test_external_security_api1(self):
         sec = MagicMock(active=True)
+        sec.is_active.return_value = True               # switched on (SECURITY>TELNET-10 MUSS-1)
         sec.accept.return_value = False
         sec.check_data.return_value = False
         sec.allow.return_value = False
@@ -683,6 +684,9 @@ class FakePort:
 
     def release_call(self, call):
         self._reserved.discard(call)
+
+    def is_reserved(self, call):
+        return call in self._reserved
 
     def submit_session(self, session):
         self.sessions.append(session)

@@ -12,7 +12,7 @@ PORT_TYPE = 'TNC2-EMU'
 # the mesh ports carry UI frames only) - review R20a SOLL-2
 NOT_RADIO_TYPES = ('TELNET', PORT_TYPE, 'MESHTASTIC', 'MESHCORE')
 TRANSPORTS = ('tcp', 'pty', 'serial')
-START_MODES = ('terminal', 'host', 'kiss')
+START_MODES = ('terminal', 'host', 'kiss', 'tapr')
 RADIO_PARAMS = ('virtual', 'port')
 KISS_MODES = ('bridge', 'virtual')
 CHANNELS_MIN, CHANNELS_MAX = 1, 27

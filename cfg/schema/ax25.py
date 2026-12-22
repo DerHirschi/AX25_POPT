@@ -304,6 +304,13 @@ ENTRIES = [
     _port_num('parm_eax_burst_max_s', 'ax25.eax', ('Längster I-Frame-Block', 'Longest I frame block'),
               ('Längste Sendezeit eines Blocks von I-Frames am Stück. Ab Werk 10 s.',
                'Longest air time of one block of I frames. Default 10 s.'), 's', _eax_limits('parm_eax_burst_max_s')),
+    _port_num('parm_eax_xid_answer_s', 'ax25.eax', ('XID-Antwort je Station', 'XID answer per station'),
+              ('Fragt eine Station vor dem Verbindungsaufbau per XID nach unseren Werten, antwortet PoPT ihr '
+               'höchstens einmal in dieser Zeit. Weitere XID bleiben bis dahin unbeantwortet, die Station ruft dann '
+               'mit SABM. 0 = jedes XID beantworten. Ab Werk 60 s.',
+               'If a station asks for our values with XID before the link, PoPT answers it at most once in this '
+               'time. Further XID stay unanswered until then and the station calls with SABM. 0 = answer every '
+               'XID. Default 60 s.'), 's', _eax_limits('parm_eax_xid_answer_s')),
     _port_bool('parm_eax_xid', 'ax25.eax', ('XID senden', 'Send XID'),
                ('Nach UA auf eigenes SABME die eigenen Werte per XID melden. Ab Werk aus: TNN und andere '
                 'AX.25-2.0-Knoten lehnen XID mit FRMR ab. PoPT setzt den Link dann zurück und schickt dieser Station '

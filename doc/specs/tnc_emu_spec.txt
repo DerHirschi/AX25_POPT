@@ -81,7 +81,9 @@ oder Ergänzungen gegenüber TF.
   mycalls          Liste von Rufzeichen             erlaubte Rufzeichen für "I".
                                                     Jedes wird als PoPT-Station mit
                                                     CLI-Typ 'TNC' angelegt
-  start_mode       'terminal' | 'host' | 'kiss'     Modus nach Start oder QRES (TF: terminal)
+  start_mode       'terminal' | 'host' | 'kiss' | 'tapr'
+                                                    Modus nach Start oder QRES (TF: terminal;
+                                                    tapr: TAPR-Oberfläche, Abschnitt 14)
   radio_params     'virtual' | 'port'               virtual: T P W X @D @F R nur speichern
   kiss_mode        'bridge' | 'virtual'             Bedeutung von KISS (Abschnitt 6)
   resync_timeout   0 (aus) | Sekunden               [PoPT] verwirft einen halben
@@ -101,6 +103,8 @@ oder Ergänzungen gegenüber TF.
   TERMINAL ──ESC @K CR──────> KISS ──KISS-Befehl 0xFF (C0 FF C0)────> Start-Modus
   HOST ──Befehl QRES (ohne Quittung)──> Start-Modus (Kaltstart, Standardwerte)
   TERMINAL ──ESC QRES CR──> Start-Modus
+  TAPR ──KISS ON + RESTART oder KISSM──> KISS ──C0 FF C0──> TAPR
+  TAPR ──RESTART (KISS OFF)──> Start-Modus (Kaltstart)
 
   Regeln für alle Modi:
   - Nach einem Kaltstart sind die TF-Parameter wieder auf den Standardwerten
@@ -671,3 +675,54 @@ oder Ergänzungen gegenüber TF.
     · Start und Ende des Ports.
   - Hinweis: Die Ereignisse (CONNECTED/DISCONNECTED) kamen im Test von
     einem Platzhalter für den Haken _emit_event (DEV-AX25, noch offen).
+
+
+14. TAPR-Oberfläche (start_mode 'tapr', Plan T10)
+══════════════════════════════════════════════════════════════════════════
+
+  Für Programme und Nutzer, die einen TAPR-TNC-2 erwarten (Befehlsmodus mit
+  "cmd:"). Die TAPR-Befehle werden intern in TF-Befehle übersetzt; beide
+  Oberflächen teilen also dieselben Werte (Tab. 5). Eigener Code nach dem
+  beschriebenen TAPR-Verhalten.
+
+  Unterzustände:
+  - Befehlsmodus: Prompt "cmd:". Eine Zeile mit CR ist ein Befehl.
+  - Konvers (CONVERS oder K): jede Zeile mit CR geht an die Verbindung,
+    ohne Verbindung als UI an UNPROTO. ^C führt zurück zum Befehlsmodus.
+  - Transparent (TRANS oder T): jedes Byte geht unverändert hinaus, ohne
+    Echo und ohne Monitor. Zurück: mindestens 1 s Pause (CMDTIME), dann
+    dreimal ^C. Weniger als drei ^C gehen als Daten hinaus.
+  - Nach CONNECTED geht es in Konvers (CONMODE CONVERS), nach dem Ende der
+    Verbindung zurück in den Befehlsmodus (NEWMODE ON).
+
+  Nur ein Datenstrom (Kanal 1, Stream A). USERS 0 oder 1; beim Eintritt
+  in den TAPR-Modus ist Y höchstens 1. Weitere Connects bekommen DM und
+  "*** CONNECT REQUEST fm …".
+
+  Befehle (Großbuchstaben = kürzeste Abkürzung; ohne Wert: Anzeige,
+  mit Wert: setzen, Antwort "was <alter Wert>"):
+
+    AUtolf ON|OFF        → A           MYcall call      → I (Kanal 0)
+    Connect call [VIA d,d] → C (Kanal 1)  PACLEN 0..255 (0 = 256), teilt
+    CONVers, K           → Konvers                       Konvers-/TRANS-Daten
+    CMSG ON|OFF          → U 1 / U 0   RESTART          → Kaltstart (QRES)
+    CText text           → U-Text                         bzw. KISS (KISS ON)
+    Disconnect           → D (Kanal 1) REtry 0..127     → N
+    DISPlay              → alle Werte  Trans, T         → Transparent
+    Echo ON|OFF          → E           TXdelay 0..64    → T
+    FRack 1..15 (s)      → F           Unproto call [VIA d,d] → C (Kanal 0)
+    KIss ON|OFF          → nur Merker  USers 0|1        → Y
+    KISSM                → sofort KISS
+    Monitor ON|OFF       → M IU (+S bei MCOM, +C bei MCON)
+    MAxframe 1..7        → O           MCOM / MCON ON|OFF, MStamp ON|OFF (→ K 2/0)
+
+  Meldungen:
+  - "*** CONNECTED to CALL [via DIGI …]", "*** DISCONNECTED";
+  - "*** retry count exceeded" bzw. "*** CALL busy", danach "*** DISCONNECTED";
+  - unbekannter Befehl "?EH", falscher Wert "?bad parameter",
+    Fehler aus dem TF-Teil als "?" + TF-Text (z. B. "?INVALID CALLSIGN").
+  - KISS ohne KISS-Teil am Port: "?KISS not available".
+
+  [PoPT] Nicht umgesetzt: BEACON/BTEXT, STREAMSW (mehrere Streams), DWAIT,
+  PACTIME, CMDTIME (fest 1 s), XFLOW, die Pause nach den drei ^C. Der
+  Monitorkopf hat das TF-Format (Abschnitt 9).

@@ -2,8 +2,10 @@
     PoPT - route audit provider 'ax25_routes': AX.25 digipeater routes (PRIO 73 R1, planung/ROUTEN_AUDIT/PLAN.md).
 
     Two sources, both read only:
-      * MH list (ax25/ax25_util/ax25MHList.py): per station and port the last heard route and all heard
-        routes (without time or count - the route counter E1 follows in R2)
+      * MH list (ax25/ax25_util/ax25MHList.py): per station and port the last heard route, all heard
+        routes and the route counter E1 (MHList.path_stats(): first/last heard and frames per path, at most
+        8 paths per station). A path a station is heard over later than its first one is an event
+        'path_new' (derived from E1, no extra storage).
       * connect history (MH.get_conn_hist_range): every connect with its via path; the disconnect entry tells
         whether it worked (duration > OK_MIN_S and data)
     A heard route comes as the station sent it (station -> digis -> us); it is turned round, so every path
@@ -14,9 +16,9 @@ import time
 from datetime import datetime
 
 from core.statistics.provider import RouteProvider, log_source_error
-from core.statistics.types import ColumnDef, Kpi, Table, TableDef
+from core.statistics.types import ColumnDef, Event, Kpi, Table, TableDef
 
-OK_MIN_S = 30.0             # a connect counts as successful with at least this duration and some data
+OK_MIN_S = 30.0             # a connect counts as successful with more than this duration and some data (E5 alike)
 DETAIL_MAX = 50             # connects listed in route_detail
 WEAK_MIN = 3                # routes with at least this many connects and quality below WEAK_PCT are 'weak'
 WEAK_PCT = 30.0
@@ -60,7 +62,7 @@ def _duration_s(ent) -> float:
 
 def connect_ok(disco_entry) -> bool:
     data = int(disco_entry.get('rx_bytes_n', 0) or 0) + int(disco_entry.get('tx_bytes_n', 0) or 0)
-    return _duration_s(disco_entry) >= OK_MIN_S and data > 0
+    return _duration_s(disco_entry) > OK_MIN_S and data > 0
 
 
 class Ax25RoutesProvider(RouteProvider):
@@ -105,8 +107,31 @@ class Ax25RoutesProvider(RouteProvider):
         name = getattr(port, 'portname', '') or ''
         return f'{port_id} {name}'.strip() if port_id is not None else ''
 
-    def _heard(self, mh) -> dict:
-        """ {(port_id, target, path tuple): heard time or None} from the MH list (copies) """
+    def _path_stats(self, mh) -> dict:
+        """ E1: {(port_id, target, path tuple): (first, last, frames)}, times as epoch s; {} without E1 """
+        getter = getattr(mh, 'path_stats', None)
+        if not callable(getter):
+            return {}
+        try:
+            stats = getter() or {}
+        except Exception:
+            log_source_error(self.id, 'MH route counter')
+            return {}
+        out = {}
+        for (port_id, call), paths in stats.items():
+            target = clean_call(call)
+            for key, row in (paths or {}).items():
+                try:
+                    first, last, frames = row
+                except (TypeError, ValueError):
+                    continue
+                path = tuple(reversed([clean_call(c) for c in str(key or '').split(',') if clean_call(c)]))
+                out[(port_id, target, path)] = (_ts(first), _ts(last), int(frames or 0))
+        return out
+
+    def _heard(self, mh, stats=None) -> dict:
+        """ {(port_id, target, path tuple): heard time or None} from the MH list (copies); with E1 every
+        counted path has its own last heard time """
         out = {}
         try:
             ports = list((getattr(mh, 'MH_db', None) or {}).items())
@@ -122,16 +147,31 @@ class Ax25RoutesProvider(RouteProvider):
                     path = tuple(reversed([clean_call(c) for c in list(route or [])]))
                     out.setdefault((port_id, target, path), None)
                 out[(port_id, target, current)] = last          # the last route was heard last_seen
+        for key, (_first, last, _frames) in (self._path_stats(mh) if stats is None else stats).items():
+            if last is not None and (out.get(key) or 0) < last:
+                out[key] = last
         return out
 
-    def _connects(self, mh, start, end) -> dict:
-        """ {(port_id, target, path tuple): [connects, ok, last time, [(time, incoming, ok or None)]]} """
+    def _connects(self, mh, start, end, target=None) -> dict:
+        """ {(port_id, target, path tuple): [connects, ok, last time, [(time, incoming, ok or None)]]}.
+        Without target: grouped in the database (E5, MH.get_conn_hist_route_stats) if there is one - no list of
+        single connects then; else (and for one target, route_detail) from the single entries. """
+        if target is None:
+            grouped = self._grouped(mh, start, end)
+            if grouped is not None:
+                return grouped
         out = {}
-        getter = getattr(mh, 'get_conn_hist_range', None)
+        by_call = getattr(mh, 'get_conn_hist_by_call', None) if target else None
+        getter = by_call if callable(by_call) else getattr(mh, 'get_conn_hist_range', None)
         if not callable(getter):
             return out
         try:
-            entries = getter(datetime.fromtimestamp(start), datetime.fromtimestamp(end)) or []
+            if getter is by_call:           # one station: index on the call instead of the whole range
+                since, until = datetime.fromtimestamp(start), datetime.fromtimestamp(end)
+                entries = [e for e in getter(target) or [] if clean_call(e.get('from_call', '')) == target
+                           and isinstance(e.get('time'), datetime) and since <= e['time'] < until]
+            else:
+                entries = getter(datetime.fromtimestamp(start), datetime.fromtimestamp(end)) or []
         except Exception:
             log_source_error(self.id, 'connect history')
             return out
@@ -155,6 +195,32 @@ class Ax25RoutesProvider(RouteProvider):
                 row[2] = when
         for row in out.values():
             row[1] = min(row[1], row[0])
+        return out
+
+    def _grouped(self, mh, start, end):
+        """ E5: connects per way from the database, None without it (MH.get_conn_hist_route_stats) """
+        getter = getattr(mh, 'get_conn_hist_route_stats', None)
+        if not callable(getter):
+            return None
+        try:
+            rows = getter(datetime.fromtimestamp(start), datetime.fromtimestamp(end))
+        except Exception:
+            log_source_error(self.id, 'connect history (grouped)')
+            return None
+        if rows is None:
+            return None
+        out = {}
+        for row in rows:
+            path = tuple(clean_call(v) for v in str(row.get('via') or '').split(',') if clean_call(v))
+            key = (row.get('port_id'), clean_call(row.get('from_call', '')), path)
+            item = out.setdefault(key, [0, 0, None, []])
+            item[0] += int(row.get('connects') or 0)
+            item[1] += int(row.get('ok') or 0)
+            when = _ts(row.get('last'))
+            if when is not None and (item[2] is None or when > item[2]):
+                item[2] = when
+        for item in out.values():
+            item[1] = min(item[1], item[0])
         return out
 
     def _rows(self, start, end, filters=None) -> list:
@@ -199,19 +265,25 @@ class Ax25RoutesProvider(RouteProvider):
         if mh is None:
             return None
         key = (port_id, target, tuple(path))
-        conns = self._connects(mh, start, end).get(key)
-        heard = self._heard(mh)
+        conns = self._connects(mh, start, end, target=target).get(key)
+        stats = self._path_stats(mh)
+        heard = self._heard(mh, stats)
+        first, _last, frames = stats.get(key, (None, None, None))
         rows = []
         for when, incoming, ok in (conns[3] if conns else [])[-DETAIL_MAX:]:
             state = 'ra_d_open' if ok is None else ('ra_d_ok' if ok else 'ra_d_failed')
             rows.append([when, 'ra_d_connect_in' if incoming else 'ra_d_connect_out', {'state': state}])
-        if key in heard:
+        if first is not None:
+            rows.append([first, 'ra_d_path_first', {}])
+        if key in heard and frames:
+            rows.append([heard[key], 'ra_d_heard_n', {'n': frames}])
+        elif key in heard:
             rows.append([heard[key], 'ra_d_heard', {}])
         rows.sort(key=lambda r: r[0] or 0)
         return {'chain': ['*'] + list(path) + [target], 'rows': rows,
                 'facts': {'port': self._port_name(port_id), 'hops': len(path),
                           'connects': conns[0] if conns else 0, 'ok': conns[1] if conns else 0,
-                          'heard': heard.get(key)}}
+                          'heard': heard.get(key), 'first_heard': first, 'frames': frames}}
 
     def kpis(self, start, end):
         if self._mh() is None:
@@ -225,6 +297,32 @@ class Ax25RoutesProvider(RouteProvider):
                 Kpi('via_digi', 'ra_k_via_digi', float(len(via)), 'count', cli_label='Via digi', public=False),
                 Kpi('weak', 'ra_k_weak', float(len(weak)), 'count', severity='warn' if weak else 'ok',
                     cli_label='Weak', public=False)]
+
+    def events(self, start, end, kinds=None):
+        """ E1: a station heard over a path it was not heard over before (first heard of every path but the
+        oldest one; a direct path is its own kind) """
+        if kinds and not set(kinds) & {'path_new', 'path_direct'}:
+            return []
+        mh = self._mh()
+        if mh is None:
+            return []
+        by_station = {}
+        for (port_id, target, path), (first, _last, _frames) in self._path_stats(mh).items():
+            if first is not None:
+                by_station.setdefault((port_id, target), []).append((first, path))
+        out = []
+        for (port_id, target), paths in by_station.items():
+            paths.sort()
+            for first, path in paths[1:]:
+                if not start <= first < end:
+                    continue
+                kind = 'path_new' if path else 'path_direct'
+                if kinds and kind not in kinds:
+                    continue
+                title = 'ra_e_path_new' if path else 'ra_e_path_direct'
+                out.append(Event(first, kind, title,
+                                 {'target': target, 'path': '>'.join(path), 'port': port_id}, target, 'info'))
+        return sorted(out, key=lambda ev: ev.ts)
 
     def facts(self):
         return {'kind': self.route_kind}

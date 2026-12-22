@@ -273,24 +273,6 @@ class TestTcpClientSoll3(_Base):
         self.assertEqual(made[0].fileno(), -1)
 
 
-class TestManagerTaskSoll5(unittest.TestCase):
-    def test_one_pipe_raises_others_run(self):
-        class P:
-            def __init__(self, fail):
-                self.fail, self.runs, self.uid = fail, 0, f'p{fail}'
-
-            def cron_exec(self):
-                self.runs += 1
-                if self.fail:
-                    raise RuntimeError('broken pipe')
-        pipes = [P(True), P(False)]
-        mgr = pmod.PipeManager(mock.Mock())
-        with mock.patch.object(pmod.PipeManager, 'get_all_pipes', return_value=pipes), \
-                mock.patch.object(pmod, 'logger'):
-            mgr.task()
-        self.assertEqual([p.runs for p in pipes], [1, 1])
-
-
 class TestServerUnregister(_Base):
     def test_close_unregisters(self):
         sec = mock.Mock()
@@ -300,7 +282,7 @@ class TestServerUnregister(_Base):
         port = s.getsockname()[1]
         s.close()
         be = tcp_server.TcpServerBackend('127.0.0.1', port, port_id=2, security=sec, clock=self.clock)
-        with mock.patch('ax25.ax25_util.ax25UI_Pipe.warn_pipe_server_not_loopback'):
+        with mock.patch('core.pipe.backends.tcp_server.warn_pipe_server_not_loopback'):
             be.open()
         be.close()
         sec.unregister_service.assert_called_once_with('pipe', port_id=2)

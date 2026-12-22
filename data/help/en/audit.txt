@@ -1,0 +1,12 @@
+# PoPT CLI help (audit, en) - lines <= 79 characters, see data/help/README.txt
+@short Event list and log ring (sysop)
+@syntax AUDIT [<n>] [ALL|LOG|EV] [<text>]
+@see DUMP, DEBUG
+The last n entries (default 20, at most 200) of the last 24 hours, oldest
+first: events of the statistics (alarms and warnings) and the cleaned log
+ring (errors and warnings). ALL adds the info events, LOG shows only the log
+ring, EV only the events. A text after it filters. No addresses, passwords
+or e-mail addresses (cleaned like in the audit window). The list comes a
+moment later. Only after the SYS login.
+Example:
+  AUDIT 50 LOG timeout

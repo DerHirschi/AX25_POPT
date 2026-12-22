@@ -6,14 +6,6 @@ def reverse_uid(inp=''):
     return ':'.join(addr + via)
 
 
-def get_call_wo_ssid(call: str):
-    ind = call.find('-')
-    if ind != -1:
-        return call[:ind]
-    else:
-        return call
-
-
 def get_call_str(call: str, ssid=0):
     if ssid:
         return call + '-' + str(ssid)

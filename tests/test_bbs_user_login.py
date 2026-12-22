@@ -154,6 +154,10 @@ class FakeSecurity:
     def login_wait(self, service, call):
         return 30.0 if self.fails.get((service, call), 0) >= 5 else 0.0
 
+    def is_active(self):                    # like SecurityAPI.is_active (engine.is_active)
+        enabled = self.engine.enabled
+        return enabled() if callable(enabled) else enabled
+
 
 class TestBoxLogin(unittest.TestCase):
     def setUp(self):
@@ -363,6 +367,19 @@ class TestBoxLogin(unittest.TestCase):
         with self.assertLogs('PoPT', level='INFO'):
             c._s0()
         self.assertIn('Login locked', self.out(sent))
+
+    def test_guard_follows_is_active_like_the_real_api(self):
+        """ SECURITY>BBS-21: SecurityAPI has 'active' True also while off and no 'engine' attribute;
+            only is_active() tells. Off -> the BBS call lock; a security without is_active -> call lock. """
+        c, _ = self.box()
+        for is_on, expected in ((False, False), (True, True)):
+            stub = SimpleNamespace(active=True, _engine=SimpleNamespace(enabled=is_on),
+                                   login_wait=lambda service, call: 0.0, is_active=lambda v=is_on: v)
+            with patch('cli.cli_frontends.cliBOX.get_security', return_value=stub):
+                self.assertIs(c._login_guard_on(), expected)
+        old = SimpleNamespace(active=True, login_wait=lambda service, call: 0.0)
+        with patch('cli.cli_frontends.cliBOX.get_security', return_value=old):
+            self.assertFalse(c._login_guard_on())
 
     def test_unreadable_security_state_logs(self):
         """ AP-10 A2 (2): the state cannot be read -> False (call lock) and a log line. """

@@ -109,14 +109,15 @@ class RightLevelEditorTest(_Case):
         self.select('friends')
         for right, text in CLI_FUNCTION_RIGHTS.items():
             self.assertIn(right, self.win._functions)
-            self.assertIn(right, self.win._no_login_vars['friends'])
+            self.assertIn(right, self.win._no_login_vars['friends'].tree.get_children())
             self.assertEqual(self.win._get_function_name(right), text)
+            self.assertEqual(self.win._no_login_vars['friends'].tree.item(right, 'text'), text)
 
     def test_saving_keeps_entries_without_check_box(self):
         """ a click in a level tab saved only the boxes: 'all' and other names were lost """
         self.win._levels['friends'] = {'no_login': ['QUIT', 'mesh_console', 'XYZOTHER'], 'with_login': ['all']}
-        self.win._no_login_vars['friends']['NODES'].set(True)
-        self.win._no_login_vars['friends']['mesh_console'].set(True)     # has a box: comes from the box
+        box = self.win._no_login_vars['friends']
+        box.set(box.get() | {'NODES', 'mesh_console'})     # mesh_console has a row: comes from the list
         self.win._save_level('friends')
         saved = self.win._levels['friends']
         self.assertEqual(set(saved['no_login']), {'QUIT', 'NODES', 'mesh_console', 'XYZOTHER'})
@@ -160,7 +161,93 @@ class RightLevelEditorTest(_Case):
         self.msg.showinfo.assert_called_once()
 
 
+    def test_list_switch_saves_and_disables_with_login(self):
+        """ guiCL_cmd_rights: switching a row without login saves the level, the same row with login is cleared
+        and shown as (✓) """
+        from cfg.popt_config import POPT_CFG
+        self.select('friends')
+        no_box, with_box = self.win._no_login_vars['friends'], self.win._with_login_vars['friends']
+        with_box.set({'MH'})
+        no_box.tree.selection_set('MH')
+        no_box.toggle(no_box.tree.selection())
+        self.assertIn('MH', self.win._levels['friends']['no_login'])
+        self.assertNotIn('MH', with_box.get())
+        self.assertEqual(with_box.tree.set('MH', 'check'), '(✓)')
+        with_box.toggle(['MH'])                     # disabled: stays off
+        self.assertNotIn('MH', with_box.get())
+        POPT_CFG.set_right_level_tab.assert_called()
+        self.assertEqual(self.win._levels['friends']['with_login'], ['all'])     # no row: kept
+
+    def test_groups_from_the_help_areas(self):
+        box = self.win._no_login_vars['friends']
+        t = self.win._getTabStr
+        self.assertEqual(box.tree.set('NODES', 'group'), t('rights_group_routing'))
+        self.assertEqual(box.tree.set('mesh_console', 'group'), t('rights_group_function'))
+        self.assertEqual(box.tree.set('QUIT', 'group'), t('rights_group_general'))
+
+
+class RightLevelEditorFitTest(_Case):
+    """ user 22.12.: no scroll bar around the form at 1280x720 and 1536x810, also with 10 % larger fonts;
+    every level tab x without/with login (the 6 levels of a new config) """
+
+    def setUp(self):
+        super().setUp()
+        self.gui_root.style_name = 'default'
+        from cfg.popt_config import POPT_CFG
+        from cfg.default_config import getNew_RightLevelTab
+        import gui.guiRightLevelEditor as editor_mod
+        levels = getNew_RightLevelTab()
+        patches = [
+            mock.patch.object(type(POPT_CFG), 'right_level_tab', new_callable=mock.PropertyMock,
+                              return_value=levels),
+            mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
+                              return_value={'default_level': 'guest', 'remote_access_allowed': True}),
+            mock.patch.object(POPT_CFG, 'set_right_level_tab'),
+            mock.patch.object(POPT_CFG, 'set_global_rights'),
+            mock.patch.object(POPT_CFG, 'request_save'),
+            mock.patch.object(editor_mod, 'USER_DB'),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.levels = levels
+
+    def tearDown(self):
+        self.tm.destroy_win()
+        super().tearDown()
+
+    def _fit(self):
+        from gui.gui_classes import guiCL_fit as fit
+        self.tm.open_window('right_level_editor')
+        win = self.tm.right_level_win
+        self.assertEqual(fit.fit_report(win), [])
+        self.assertEqual([r for r in fit.scroll_report(win) if r['scrolls']], [])
+        paths = list(fit.each_tab(win))
+        self.assertEqual(len(paths), 2 * len(self.levels), paths)      # every level x without/with login
+
+    def test_fits_without_scrolling(self):
+        self._fit()
+
+    def test_fits_with_larger_fonts(self):
+        from gui.gui_classes import guiCL_fit as fit
+        # the Tk root is new for every test (_Case): no need to scale the fonts back
+        fit.scale_fonts(self.tk_root, 1.1)
+        self._fit()
+
 class RightLevelHelpersTest(unittest.TestCase):
+    def test_every_command_has_a_group(self):
+        """ the groups come from the command declarations (CliCmd.area); only converse commands have none """
+        from cli.cli_const import CLI_DEF_CMD_ALL, CLI_DEF_CMD_CONV
+        from cli.cli_help.registry import AREAS
+        from gui.guiRightLevelEditor import cmd_areas, rights_rows, GROUP_CONV
+        areas = cmd_areas()
+        self.assertEqual([c for c in CLI_DEF_CMD_ALL if c not in areas and c not in CLI_DEF_CMD_CONV], [])
+        self.assertTrue(set(areas.values()) <= set(AREAS))
+        self.assertEqual(areas['C!'], 'node')
+        self.assertEqual(areas['CH'], 'node')                     # DefaultCLI before the MCast CH
+        rows = dict(rights_rows(['QUIT', 'H'], [], [], ['H', 'L'], areas))
+        self.assertEqual(rows, {'QUIT': 'general', 'H': GROUP_CONV, 'L': GROUP_CONV})
+
     def test_function_rights_match_the_commands(self):
         from cli.cli_const import CLI_FUNCTION_RIGHTS, CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP, \
             CLI_RIGHT_MESH_CONSOLE

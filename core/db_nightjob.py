@@ -15,6 +15,11 @@ WX retention: days from the APRS config (DEV-APRS ax25aprs.aprs_wx.wx_purge_old,
 batches by DEV-DB (aprsWX_delete_older); missing module or DB -> skipped.
 Connection history retention (DB>CORE-3): 'conn_hist_keep_days' (365, 0 = never), after the WX retention
 and before the backup, also on MySQL; DEV-DB sql_db.db_conn_hist.conn_hist_purge_old deletes in windows.
+Network inventory retention (USERDB>KOORDINATION-55 6a): 'net_inventory_purge_on' (True), after the connection
+history and before the backup, also on MySQL and also while the inventory is switched off (old rows still go).
+The cutoffs per table come from DEV-UserDB (core.net_inventory.retention.purge_cutoffs(cfg, now) -> {table:
+epoch}, {} = nothing), DEV-DB's net_inventory_purge deletes them in portions; a stop request works between
+portions. One log line per run with the rows per table.
 
 Days/weeks already done are remembered in memory; the backup day also from the newest backup file, so
 a restart on the same day does not copy the database again. PoPT off in the window of the check
@@ -44,6 +49,7 @@ DB_MAINT_DEFAULTS = {
     'check_on':      True,      # weekly quick_check (read only)
     'check_weekday': 6,         # 0 = Monday ... 6 = Sunday
     'conn_hist_keep_days': 365, # connection history retention in days, 0 = keep for ever (DB>CORE-3)
+    'net_inventory_purge_on': True,     # network inventory retention (cutoffs: DEV-UserDB)
 }
 CONN_HIST_DAYS_MAX = 36500
 STARTUP_GRACE_S = 600           # no job in the first 10 min after start (start already loads the disk)
@@ -83,6 +89,7 @@ def merged_cfg(cfg) -> dict:
         out.update({k: v for k, v in cfg.items() if k in DB_MAINT_DEFAULTS})
     out['backup_on'] = bool(out['backup_on'])
     out['check_on'] = bool(out['check_on'])
+    out['net_inventory_purge_on'] = bool(out['net_inventory_purge_on'])
     out['time'] = '%02d:%02d' % parse_hhmm(out['time'])
     # keep at least 1: 0 would rotate away the backup just made and still report ok (R17 C3)
     out['keep_daily'] = _int_in(out['keep_daily'], 1, KEEP_MAX, DB_MAINT_DEFAULTS['keep_daily'])
@@ -164,6 +171,24 @@ class _CountResult:
         return f"{self.label}: {self.count} rows deleted in {self.secs:.1f} s"
 
 
+class _InvResult:
+    """ Result of the network inventory retention for _call: rows per table """
+    level = LEVEL_INFO
+
+    def __init__(self, counts, secs, stopped=False):
+        self.counts = {t: int(n or 0) for t, n in (counts or {}).items()}
+        self.count = sum(self.counts.values())
+        self.secs = secs
+        self.ok = not stopped
+        self.reason = 'stopped' if stopped else ''
+        self.level = LEVEL_WARN if stopped else LEVEL_INFO
+
+    def line(self):
+        parts = ', '.join(f'{t} {n}' for t, n in sorted(self.counts.items()) if n)
+        text = f"NetInventory retention: {self.count} rows deleted" + (f" ({parts})" if parts else '')
+        return text + (" - stopped" if not self.ok else '') + f" in {self.secs:.1f} s"
+
+
 class _NightJobShutdownStep(ShutdownStep):
     name = 'db_nightjob'
 
@@ -183,7 +208,7 @@ class _NightJobShutdownStep(ShutdownStep):
 class DbNightJob:
     def __init__(self, get_cfg=None, jobs=None, is_mysql=False,
                  now_fn=datetime.now, clock=time.monotonic, run_async=True,
-                 get_db=None, wx_purge=None, conn_purge=None):
+                 get_db=None, wx_purge=None, conn_purge=None, inv_cutoffs=None):
         """
         get_cfg:  callable -> dict (default: POPT_CFG.get_CFG_by_key('db_maint_cfg'))
         jobs:     object with db_path/backup_dir/last_backup_date/backup/check (default: db_maint adapter)
@@ -191,6 +216,8 @@ class DbNightJob:
         wx_purge: callable(should_stop) -> rows deleted (default: ax25aprs.aprs_wx.wx_purge_old(get_db()))
         conn_purge: callable(keep_days, should_stop) -> rows deleted
                   (default: sql_db.db_conn_hist.conn_hist_purge_old(get_db(), ...))
+        inv_cutoffs: callable(now_epoch) -> {table: epoch} for get_db().net_inventory_purge
+                  (default: core.net_inventory.retention.purge_cutoffs with the 'net_inventory' config)
         run_async False: run in the calling thread (tests)
         """
         self._get_cfg   = get_cfg or self._cfg_from_popt
@@ -211,6 +238,9 @@ class DbNightJob:
         self._wx_day     = None     # day of the last WX retention run
         self._conn_purge = conn_purge   # callable, False = not available
         self._conn_day   = None     # day of the last connection history retention run
+        self._inv_cutoffs = inv_cutoffs     # callable, False = not available
+        self._inv_day    = None     # day of the last network inventory retention run
+        self._epoch      = time.time
         self._current    = ''       # label of the running action (shutdown progress)
         self._listeners  = []
         self._last       = {}       # action -> event dict
@@ -269,23 +299,26 @@ class DbNightJob:
         week = start.isocalendar()[:2]
         do_purge = self._wx_day != today and self._load_wx()
         do_conn = (self._conn_day != today and cfg['conn_hist_keep_days'] > 0 and self._load_conn())
+        do_inv = (self._inv_day != today and cfg['net_inventory_purge_on'] and self._load_inv())
         do_backup = do_check = False
         if (cfg['backup_on'] or cfg['check_on']) and self._maint_possible() and self._load_jobs():
             do_backup = cfg['backup_on'] and self._backup_due(cfg, today)
             do_check = (cfg['check_on'] and start.weekday() == cfg['check_weekday']
                         and self._check_week != week)
-        if not (do_purge or do_conn or do_backup or do_check):
+        if not (do_purge or do_conn or do_inv or do_backup or do_check):
             return
         # count as done before the run: a failure is not retried every 30 s (next day/week again)
         if do_purge:
             self._wx_day = today
         if do_conn:
             self._conn_day = today
+        if do_inv:
+            self._inv_day = today
         if do_backup:
             self._backup_day = today
         if do_check:
             self._check_week = week
-        args = (cfg, now, do_backup, do_check, do_purge, do_conn)
+        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv)
         if self._async:
             self._thread = threading.Thread(target=self._run, args=args, name='DB-Nightjob', daemon=True)
             self._thread.start()
@@ -334,6 +367,24 @@ class DbNightJob:
                                                                           should_stop=should_stop)
         return self._conn_purge is not False
 
+    def _load_inv(self) -> bool:
+        """ Network inventory retention available? (cutoffs from DEV-UserDB, imported late) """
+        if self._inv_cutoffs is None:
+            if self._get_db is None:
+                self._inv_cutoffs = False
+            else:
+                try:
+                    fnc = importlib.import_module('core.net_inventory.retention').purge_cutoffs
+                except (ImportError, AttributeError) as ex:
+                    logger.info(f"DB-Nightjob: network inventory retention not available ({ex})")
+                    self._inv_cutoffs = False
+                else:
+                    def cutoffs(now_epoch, _fnc=fnc):
+                        from cfg.popt_config import POPT_CFG
+                        return _fnc(POPT_CFG.get_net_inventory_cfg(), now_epoch)
+                    self._inv_cutoffs = cutoffs
+        return self._inv_cutoffs is not False
+
     def _load_jobs(self) -> bool:
         if self._disabled:
             return False
@@ -359,7 +410,7 @@ class DbNightJob:
                 logger.warning(f"DB-Nightjob: cannot read backup dir: {ex!r}")
         return self._backup_day != today
 
-    def _run(self, cfg, now, do_backup, do_check, do_purge=False, do_conn=False):
+    def _run(self, cfg, now, do_backup, do_check, do_purge=False, do_conn=False, do_inv=False):
         try:
             if do_purge and not self._stop.is_set():
                 self._current = 'APRS-WX'
@@ -367,6 +418,9 @@ class DbNightJob:
             if do_conn and not self._stop.is_set():
                 self._current = 'ConnHistory'
                 self._call('conn_hist_purge', lambda: self._run_conn_purge(cfg['conn_hist_keep_days']))
+            if do_inv and not self._stop.is_set():
+                self._current = 'NetInventory'
+                self._call('net_inventory_purge', self._run_inv_purge)
             if do_backup and not self._stop.is_set():
                 self._current = 'DB-Backup'
                 self._call('backup', lambda: self._jobs.backup(cfg, now, self._stop.is_set))
@@ -386,10 +440,27 @@ class DbNightJob:
         count = self._conn_purge(keep_days, self._stop.is_set)
         return _CountResult(count, self._clock() - t0, label='ConnHistory retention')
 
+    def _run_inv_purge(self):
+        """ -> _InvResult, or None when there is nothing to do (no cutoffs, DB off, tables not made yet) """
+        t0 = self._clock()
+        cutoffs = self._inv_cutoffs(int(self._epoch()))
+        if not cutoffs:
+            return None
+        db = self._get_db() if self._get_db is not None else None
+        purge = getattr(db, 'net_inventory_purge', None)
+        if purge is None:
+            return None
+        counts = purge(dict(cutoffs), should_stop=self._stop.is_set)
+        if not counts:                  # None: DB off; {}: inventory never used on this DB (DB>CORE-7)
+            return None
+        return _InvResult(counts, self._clock() - t0, stopped=self._stop.is_set())
+
     def _call(self, action, fnc):
         t0 = self._clock()
         try:
             result = fnc()
+            if result is None:          # nothing to do (e.g. no inventory tables): no line, no event
+                return
             line = result.line() if hasattr(result, 'line') else str(result)
             ok = bool(getattr(result, 'ok', False))
             reason = getattr(result, 'reason', '')
