@@ -104,6 +104,8 @@ class GuiTasker:
         self._core_t_delta = 0.0
         self._guarded('win_gc', self._win_gc_tasker)
         self._guarded('tk_gc', self._tk_gc_tick)
+        if not self.quit and hasattr(self._gui_root, 'check_stop_request'):
+            self._guarded('stop_request', self._gui_root.check_stop_request)    # sets self.quit
         if self.quit:
             if self._tasker_quit():
                 return None                         # tasker() stops the profiler

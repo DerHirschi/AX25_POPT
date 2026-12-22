@@ -2016,6 +2016,12 @@ Fixes:
 - Dateitransfer, Senden-Dialog: Ist die Verbindung weg, während der Dialog offen ist, meldet OK das jetzt
   („Die Verbindung besteht nicht mehr …“), und der Dialog bleibt mit seiner Dateiliste offen. Bisher schloss er sich
   ohne Hinweis, und nichts wurde gesendet.
+- PoPT mit GUI: SIGTERM, SIGHUP und SIGINT (systemctl stop, Neustart des Rechners, Abmelden, Strg+C)
+  beenden PoPT jetzt wie „Fenster schließen“, ohne Rückfrage: Daten werden gespeichert, Ports geschlossen.
+  Bisher endete PoPT mit GUI sofort, und alles seit der letzten Sicherung ging verloren (z. B. eine
+  Neuanmeldung). Ein zweites Signal beendet sofort. Windows: Strg+C, Strg+Pause und das Schließen des
+  Konsolenfensters, Abmelden oder Herunterfahren werden abgefangen, wenn PoPT mit Konsole läuft; ohne Konsole
+  (pythonw, Verknüpfung) sieht tkinter das Abmelden/Herunterfahren nicht, dann vorher PoPT schließen.
 - Kern: core_api.send_UI meldet Erfolg nur noch, wenn ein sendefähiger Port den UI-Rahmen angenommen hat. Fehlt der
   Port, läuft sein Gerät nicht oder lehnt er den Rahmen ab, kommt False; send_UI_status nennt den Grund (bad_conf,
   no_port, device_down, not_queued). Die MAIL-Bake der BBS zählt so nur noch wirklich gesendete Rahmen (M8).

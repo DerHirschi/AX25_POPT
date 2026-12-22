@@ -56,7 +56,9 @@ def _has_shutdown_disconnect() -> bool:
 
 
 class PoPT_GUI_Main(GuiAlarmMixin):
-    def __init__(self, popt_handler: PoPTCore):
+    def __init__(self, popt_handler: PoPTCore, stop_request=None):
+        # core.headless.ShutdownRequest (signals SIGTERM/SIGHUP/SIGINT, Windows console events) or None
+        self._stop_request = stop_request
         try:
             self._init_and_run(popt_handler)
         except BaseException:
@@ -384,6 +386,17 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     ##############################################################
     def quit_popt(self):
         self._destroy_win()
+
+    def check_stop_request(self) -> bool:
+        """ GUI tasker, Tk thread: a stop signal arrived (systemctl stop, reboot, logoff, Ctrl+C) -> close PoPT
+        like 'close window', without a question. The signal handler itself only sets the request (it may run
+        inside any Tk callback); this runs at the start of a tasker round. True = closing started. """
+        req = getattr(self, '_stop_request', None)
+        if req is None or self._quit or not req.is_set():
+            return False
+        logger.info(self._logTag + f"stop requested ({req.reason}), closing PoPT without asking")
+        self._destroy_win()
+        return True
 
     def _destroy_win(self):
         if self._quit:

@@ -238,12 +238,11 @@ def _run_locked(args, gui, tool, first_setup):
     # ========================================
     # Popt Core
     from core.popt_core import PoPTCore
-    shutdown = None
-    if not gui:
-        # Signals before the core starts its threads: a stop during the init is seen, too
-        from core.headless import ShutdownRequest
-        shutdown = ShutdownRequest()
-        shutdown.install()
+    # Signals before the core starts its threads: a stop during the init is seen, too. With GUI as well
+    # (KOORDINATION>PLAN-HEADLESS-14): SIGTERM/SIGHUP/SIGINT close PoPT like 'close window', data saved.
+    from core.headless import ShutdownRequest
+    shutdown = ShutdownRequest(tag='GUI' if gui else 'Headless')
+    shutdown.install()
     logger.debug("PoPT: starting core")
     popt_core = PoPTCore(gui_app=gui, start_blocked=args.start_blocked)
     logger.info(f"PoPT {VER}: core started")
@@ -254,7 +253,10 @@ def _run_locked(args, gui, tool, first_setup):
         # Popt GUI
         from gui.guiMain.guiMain import PoPT_GUI_Main
         logger.info("PoPT: starting GUI")
-        PoPT_GUI_Main(popt_core)
+        try:
+            PoPT_GUI_Main(popt_core, stop_request=shutdown)
+        finally:
+            shutdown.done.set()                 # Windows console close/logoff handler waits for this
     else:
         from core.headless import run_core
         from core.headless_status import Heartbeat, HEARTBEAT_DEFAULT_MIN
