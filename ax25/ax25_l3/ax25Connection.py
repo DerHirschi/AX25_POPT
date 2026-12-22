@@ -2316,7 +2316,8 @@ class AX25Conn:
             change; n2, RTT and Karn untouched). True: held, the state's _t1_fail is not called.
             Today's behaviour (False) without anchor or tx_frame_id, outside the data phase, when the port has no
             is_frame_pending or answers False/None (on the air, confirmed, 'none', tracker off - the port has a
-            tracker only with parm_tx_confirm 'ptt', so the default is off), and after TX_HOLD_MAX_S per T1 start.
+            tracker only with parm_tx_confirm 'ptt': new KISS ports have it since R42, older configs 'off'), and
+            after TX_HOLD_MAX_S per T1 start.
             The 'ptt' confirmation ends the hold through on_frame_transmitted (T1 from the end of transmission). """
         anchor = self._t1_anchor
         if anchor is None or not self.t1 or self.l3_state_id < 5:
