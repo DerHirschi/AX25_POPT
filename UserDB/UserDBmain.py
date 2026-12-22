@@ -10,6 +10,8 @@ import re
 import shutil
 import threading
 import time
+import logging
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 
@@ -19,6 +21,9 @@ from UserDB import userdb_meta as udb_meta
 from fnc.loc_fnc import locator_to_coordinates, locator_distance, coordinates_to_locator, clean_locator
 from fnc.str_fnc import conv_time_for_sorting, conv_time_DE_str, str_to_datetime
 from cfg.constant import CFG_user_db, MH_BEACON_FILTER, CFG_user_db_json, CFG_data_path
+
+HOLD_NEW_MAX = 1000               # calls held at once (hold_new), more -> refused
+HOLD_NEW_TTL = 24 * 3600         # a hold without release falls away after this (seconds)
 
 # Copy of UserDB.json as loaded at the last good start (report U1)
 CFG_user_db_json_bak = CFG_user_db_json + '.bak'
@@ -191,6 +196,9 @@ class UserDB:
         self._save_lock = threading.Lock()      # one write at a time, newest snapshot last
         self._logTag = "User-DB: "
         self._missing_profiles = set()          # PRIO 62: profile ids already warned about
+        self._hold_new = {}                     # call -> [count, ts]: no new entry (Telnet guests, SECURITY SOLL-1)
+        self._hold_lock = threading.Lock()
+        self._hold_clock = time.time
         logger.info("User-DB: Init")
         self.not_public_vars = [    # TODO public Vars or new CLI CMD / CLI-Tab
             'not_public_vars',
@@ -445,6 +453,8 @@ class UserDB:
 
     @_locked
     def get_entry(self, call_str: str, add_new=True, with_ssid=False):
+        """ The entry of call_str (or of its base call). add_new: creates one if there is none, unless the call is
+            held (hold_new). None when there is no entry (never False, ax25Connection checks for None). """
         if not hasattr(call_str, 'upper'):
             call_str = str(call_str)
 
@@ -455,19 +465,62 @@ class UserDB:
         if call_str in self.db.keys():
             return self.db[call_str]
         elif with_ssid and add_new:
-            return self._new_entry(call_str)
+            return None if self._is_held(call_str) else (self._new_entry(call_str) or None)
 
         call_tup = call_tuple_fm_call_str(call_str)
         if call_tup[0] in self.db.keys():
             return self.db[call_tup[0]]
 
-        if add_new:
-            # return self._new_entry(call_str)
-            #return self._new_entry(call_tup[0]) # Ignore SSID
-            return self._new_entry(call_str)
+        if add_new and not self._is_held(call_str):
+            return self._new_entry(call_str) or None
 
         return None
 
+    ##########################################
+    # Härte-Review R40 SOLL-1 (DEV-Security, DEV-Telnet): a Telnet guest login must not create a lasting entry
+    # for every invented call. While a call is held get_entry() creates nothing; existing entries stay as they are.
+    def hold_new(self, call_str: str) -> bool:
+        """ Counts one hold for call_str (two guest sessions with the same call each hold once). False when the
+            call is invalid or HOLD_NEW_MAX calls are already held: then the caller refuses the guest (fail closed). """
+        call = validate_aprs_call(str(call_str).upper()) if call_str else ''
+        if not call or not validate_ax25Call(call):     # nothing to hold: such a call never gets an entry
+            return False
+        with self._hold_lock:
+            self._expire_holds()
+            hold = self._hold_new.get(call)
+            if hold is None:
+                if len(self._hold_new) >= HOLD_NEW_MAX:
+                    return False
+                hold = self._hold_new[call] = [0, 0.0]
+            hold[0] += 1
+            hold[1] = self._hold_clock()
+            return True
+
+    def release_new(self, call_str: str):
+        """ Takes back one hold_new(); at 0 the call is free again. Unknown calls are ignored. """
+        call = validate_aprs_call(str(call_str).upper()) if call_str else ''
+        with self._hold_lock:
+            hold = self._hold_new.get(call)
+            if hold is None:
+                return
+            hold[0] -= 1
+            if hold[0] <= 0:
+                del self._hold_new[call]
+
+    def _is_held(self, call: str) -> bool:
+        with self._hold_lock:
+            self._expire_holds()
+            return call in self._hold_new
+
+    def _expire_holds(self):
+        """ Safety net (a missing release after a crash): holds older than HOLD_NEW_TTL fall away. Lock held. """
+        limit = self._hold_clock() - HOLD_NEW_TTL
+        old = [c for c, (_n, ts) in self._hold_new.items() if ts < limit]
+        for call in old:
+            del self._hold_new[call]
+        if old:
+            log_throttled(logger, logging.WARNING, ('userdb_hold_expired',),
+                          f"User-DB: {len(old)} hold(s) for new entries expired without release")
 
     @_locked
     def _new_entry(self, call_str):
