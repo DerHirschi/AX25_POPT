@@ -3390,12 +3390,13 @@ STR_TABLE = {
         'Data',
         'Gegevens',
         'Données',
-        '',
-        '',
+        'Data',
+        'Dane',
         'Dados',
-        '',
-        '',
-        ''),
+        'Dati',
+        'Данные',
+        'Дані',
+        'Datos'),
 
     'multicast_warning': (
         'Vorsicht bei Nodenanbindungen wie TNN. Verlinkungen mehrerer Noden via Multicast kann zu Problemen führen!',
