@@ -979,7 +979,9 @@ ordinary PRP frame (section 2), never compressed:
    6 s apart; further repeats are dropped. "Seen again" (appendix C, C.3.1): valid tag, counter above the last
    one (point 5 as always), and the same SERVICE, REQ_ID and DATA as a request in the cache (16 per peer). Same
    REQ_ID with other DATA is a new request. The stored answer is signed again on release with a new counter and
-   REQ_COUNTER = the counter of the repeat. (Before appendix C: same SERVICE, REQ_ID, COUNTER, TAG.)
+   REQ_COUNTER = the counter of the repeat. Second match, kept for senders without appendix C: the same COUNTER
+   and TAG as a request in the cache is an old-style repeat; the stored answer is sent again, signed anew, without
+   the counter check of point 5 (the service does not run; same limits). (Before appendix C only this match.)
 
 ### B.5 Send
 
@@ -1032,7 +1034,7 @@ The handler runs in the hub thread and checks its own rights per call (for GPIO 
 
 | | |
 |---|---|
-| Status | **draft 2 for review** (PRIO 76, DEV-PRP 2026-12-22, base R42 `d20aee7e`); draft 1 `c11c8e1a` not accepted (PLAN-PROTOKOLL>PRP-3: MUSS 1 counter order, MUSS 2 unsigned pieces, SOLL 3–6, KANN 7 – all taken in). Nothing of it is built. Acceptance: DEV-Plan-Protokoll; tests: DEV-Testwache (C.12). No code before release. No OTA update (user 21.12.). |
+| Status | **accepted** by DEV-Plan-Protokoll (PLAN-PROTOKOLL>PRP-7, ff061203 + SOLL old-style repeat), subject to DEV-Security's ok on B.4 point 7. (PRIO 76, DEV-PRP 2026-12-22, base R42 `d20aee7e`); draft 1 `c11c8e1a` not accepted (PLAN-PROTOKOLL>PRP-3: MUSS 1 counter order, MUSS 2 unsigned pieces, SOLL 3–6, KANN 7 – all taken in). Nothing of it is built. Acceptance: DEV-Plan-Protokoll; tests: DEV-Testwache (C.12). No code before release. No OTA update (user 21.12.). |
 | Builds on | appendix B (keys, tag, counters, channel rules, burst planner, hub), section 2 (PRP frame) |
 | Changes B | B.5 send side (counter at release, also for repeats) and B.4 point 7 receive side (repeat known by SERVICE, REQ_ID, DATA), C.3.1; nothing on the wire. DEV-Security asked (B was accepted by SECURITY>PRP-23/-24) |
 | Planned code | `prp/prp_ui/obj_frame.py` (format), `prp/prp_ui/obj_send.py`, `prp/prp_ui/obj_recv.py`, `prp/prp_ui/obj_store.py` (piece store), hub hooks; monitor `prp/prp_mon_decoder.py`. Display and acceptance in the file transfer manager: DEV-FileTransfer (C.10) |
@@ -1338,6 +1340,7 @@ profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must 
 | T17a | both stations ask at the same time; A's first request is lost, B's request is answered by A (newer counter) | A's repeat (new counter) is accepted, the service runs exactly once |
 | T17b | A's request arrives, B's answer is lost; A repeats | B sends the stored answer, new counter, REQ_COUNTER = counter of the repeat; A takes it; service ran once |
 | T17c | same REQ_ID with other DATA | treated as a new request |
+| T17d | old-style sender: answer lost, repeat with the same COUNTER and TAG | stored answer again (signed anew), service not run, at most 3 times / 6 s apart |
 | T18 | OID collision: two objects with equal OID, different HASH | treated as two objects; no piece of one counts for the other |
 | T19 | forged broadcast `GAPS` (all pieces, every round) | resends stop at `bc_resend_max`, log line, `DONE given up` |
 | T20 | forged `QRY` to `PRPDAT` with old / far ROUND, and repeated | ignored, or at most one `GAPS` per OID and round |
@@ -1368,7 +1371,7 @@ profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must 
   taken by the hub). No version gate needed.
 - Appendix B is unchanged on the wire. B.5 (send) and B.4 point 7 (receive) change (C.3.1). Mixed versions work:
   a new sender's repeat at an old receiver counts as a new request (the service may run twice – B.5 already asks
-  for absolute commands); an old sender's repeat with its old counter is treated as before (cache hit if the
-  original arrived, else refused as old).
+  for absolute commands); an old sender's repeat with its old counter hits the second match of B.4 point 7 (same
+  COUNTER and TAG: stored answer again) if the original arrived, else it is refused as old – as before.
 - Foreign software sees UI frames with PID F0 to the station or to `PRPDAT`: binary text in their monitor, as
   with OPT 40 today.
