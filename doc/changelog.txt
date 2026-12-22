@@ -26,6 +26,12 @@ Neu:
   zu hören war. Danach läuft T1 wieder normal und N2 zählt. Bei Dauerträger und stummer Gegenstation gibt die
   Verbindung so nach etwa 10 Minuten auf statt nach fast einer Stunde (N2 20). Ein kurzer fremder Träger wirkt
   wie bisher. Einstellbar je Port als „T1-Halt gesamt“ (parm_T1_hold_total, 0 bis 3600 s, 0 = ohne Gesamtgrenze).
+- Weiter-Connect über einen Knoten, ACHTUNG, geändert: PoPT übernimmt die neue Gegenstation nur noch, wenn
+  man über diese Verbindung selbst einen Connect-Befehl geschickt hat (C, CONNECT …) und die Antwort des Knotens
+  innerhalb von 3 Minuten kommt. Fremder Text mit „*** connected to …“ (z. B. der Monitor eines Knotens) ändert
+  Rufzeichen, User-DB, Rechte und Logbuch nicht mehr. Neu erkannt wird das Format von TheNet, NET/ROM und BPQ
+  („ALIAS:CALL} Connected to …“). „Reconnected to …“ führt nur zu einer früheren Station dieser Verbindung
+  zurück. „Busy from“, „Failure with“ und „no route“ beenden das Warten ohne Wechsel.
 - APRS: Rechtsklick in den Tabellen IGate-Status, IGate-Monitor, DIGI-Monitor und im Nachrichtenfenster
   (Gespräche, Bulletins, Ausgang) bietet „Auf der Karte zeigen“, „Nachricht an …“ und „In User-DB öffnen“.
   „Nachricht an …“ öffnet nur das Fenster für eine neue Nachricht mit dem Empfänger; gesendet wird erst mit
