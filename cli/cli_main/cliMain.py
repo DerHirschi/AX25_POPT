@@ -319,8 +319,8 @@ class DefaultCLI(object):
         self._raw_input         = b''
         self._banner            = None      # B6/Z2: first text of the remote station (own connections)
         self._banner_noted      = False
-        self._line_buf          = b''       # NODE: start of a line without end of line yet (TNN waits for CR)
-        self._line_drop         = False     # NODE: an over-long line is dropped up to its end of line
+        self._node_line_buf     = b''       # NODE: line start without CR yet (TNN); not ConverseCLI._line_buf
+        self._node_line_drop    = False     # NODE: an over-long line is dropped up to its end of line
         self._cmd_rest          = b''       # input after the command line (split_cmd_line)
         self._cmd               = b''
         self._last_line         = b''
@@ -1777,7 +1777,7 @@ class DefaultCLI(object):
         self._feed_banner(data)
         if not self._splits_frame():
             # a dialog started by a line before (SYS, connect ...) gets a held start of a line too
-            data, self._line_buf, self._line_drop = self._line_buf + data, b'', False
+            data, self._node_line_buf, self._node_line_drop = self._node_line_buf + data, b'', False
             self._exec_input(data)
             return
         data = self._complete_lines(data)
@@ -1797,7 +1797,7 @@ class DefaultCLI(object):
             self._exec_input(line.rstrip(b'\r\n') + b'\r' if line[-1:] in (b'\r', b'\n') else line)
             new_cli = getattr(self._connection, 'cli', self)
             if new_cli is not self or self._crone_state_index == 100 or self.state_index != 1:
-                rest, self._line_buf = rest + self._line_buf, b''     # a held start of a line goes along
+                rest, self._node_line_buf = rest + self._node_line_buf, b''     # a held start of a line goes along
             if new_cli is not self and new_cli is not None:
                 # e.g. CONV: the rest of the frame belongs to the new CLI, unchanged
                 if rest:
@@ -1816,25 +1816,25 @@ class DefaultCLI(object):
             3000 chars gave the time and 11 times 'Invalid command'). BS/DEL edit the line. A line longer
             than CLI_MAX_LINE_LEN is refused once and dropped up to its end of line. Returns the complete
             lines, b'' if none yet. """
-        if self._line_drop:
+        if self._node_line_drop:
             eol = min([i for i in (data.find(b'\r'), data.find(b'\n')) if i >= 0] or [-1])
             if eol < 0:
                 return b''
-            self._line_drop = False
+            self._node_line_drop = False
             data = data[eol + 1:]
-        data = self._line_buf + data
-        self._line_buf = b''
+        data = self._node_line_buf + data
+        self._node_line_buf = b''
         cut = max(data.rfind(b'\r'), data.rfind(b'\n')) + 1
         complete, tail = edit_line_bytes(data[:cut]), data[cut:]
         too_long = len(tail) > CLI_MAX_LINE_LEN or any(len(line) > CLI_MAX_LINE_LEN
                                                         for line in complete.replace(b'\n', b'\r').split(b'\r'))
         if too_long:
             # the whole input of this call goes; a tail without end of line is dropped up to its end
-            self._line_drop = len(tail) > CLI_MAX_LINE_LEN
+            self._node_line_drop = len(tail) > CLI_MAX_LINE_LEN
             self.send_output(f'\r # {self._getTabStr_CLI("cli_line_too_long")}\r' + self.get_ts_prompt(),
                              env_vars=False)
             return b''
-        self._line_buf = tail
+        self._node_line_buf = tail
         return complete
 
     def _splits_frame(self) -> bool:

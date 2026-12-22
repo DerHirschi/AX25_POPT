@@ -111,7 +111,7 @@ class TestNodeLineByLine(unittest.TestCase):
         c._command_set['CONV'] = (c._command_set['CONV'][0], conv) + tuple(c._command_set['CONV'][2:])
         c.cli_exec(b'CONV\r/who')
         self.assertEqual(other, [b'/who'])
-        self.assertEqual(c._line_buf, b'')
+        self.assertEqual(c._node_line_buf, b'')
 
     def test_other_types_as_before(self):
         for typ in ('BOX', 'MCAST'):
@@ -161,7 +161,7 @@ class TestNodeLineInput(unittest.TestCase):
         c, sent, ran = node()
         for _ in range(100):                                    # no CR at all: memory and answers stay small
             c.cli_exec(b'y' * 256)
-        self.assertLessEqual(len(c._line_buf), CLI_MAX_LINE_LEN)
+        self.assertLessEqual(len(c._node_line_buf), CLI_MAX_LINE_LEN)
         self.assertEqual(b''.join(sent).count(b'Command line too long'), 1)
         c.cli_exec(b'yyy\rMH 2\r')                               # end of the long line, then a good one
         self.assertEqual(ran, [('MH', ['2'])])
@@ -199,7 +199,7 @@ class TestNodeLineInput(unittest.TestCase):
         for typ in ('BOX', 'MCAST'):
             c, sent, ran = node(typ)
             c.cli_exec(b'L')
-            self.assertEqual(c._line_buf, b'', typ)
+            self.assertEqual(c._node_line_buf, b'', typ)
 
 
 if __name__ == '__main__':
