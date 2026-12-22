@@ -62,10 +62,10 @@ REASON_QUEUED = 'queued'
 REASON_GATE = 'gate'
 REASON_EXCEPTION = 'exception'
 
-CLOCK_FWD_SLACK_S = 600.0           # hunt R43: wall clock ahead of the monotonic clock by more within one tick
 TRIGGER_CATCHUP = 'catchup'
 CATCHUP_BY = 'catchup:planner'      # caller name for the send brake
 CATCHUP_SCAN_S = 120.0              # L5: only entries seen in the first 2 min after the start are caught up
+CLOCK_FWD_SLACK_S = 600.0           # hunt R43: wall clock ahead of the monotonic clock by more within one tick
 CATCHUP_SPREAD_MIN_S = 30.0         # L5: gap between two caught-up runs when burst_spread_s is 0 (default)
 REMOTE_PREFIXES = ('prp:', 'mqtt:', 'cli:')
 _ROW_REASONS = (REASON_WINDOW, REASON_PAUSED, REASON_SUSPENDED)     # recorded once per row, counted every time
@@ -211,12 +211,13 @@ class Planner:
         self._late_max = 0.0
         self._stats = {}                                    # kind -> {ok, skipped, error}
         self._paused_by = None                              # GUI-103: who paused all; runtime only (a restart ends it)
-        self._last_tick = None                              # (wall, monotonic) of the last tick: clock jumps
-        self._start_t = clock()                             # L5 catchup: only right after the start
+        self._start_mono = self._mono()                      # L5 catchup: only right after the start (a clock
+                                                            # jump must not stretch the window, hunt R43)
         self._catchup_seen = set()                          # eids looked at (once per start)
         self._catchup_q = []                                # [run_at, eid, missed_ts], by run_at
         self._catchup_last = -CATCHUP_SPREAD_MIN_S * 1e6    # run time of the last catchup (spread)
         self.on_catchup = None                              # callable(title, missed_ts): the monitor line
+        self._last_tick = None                              # (wall, monotonic) of the last tick: clock jumps
 
     # ------------------------------------------------------------------ config
     def set_cfg(self, cfg):
@@ -628,7 +629,8 @@ class Planner:
         old and the history holds no record since it. At most one catchup per entry; several are spread by
         burst_spread_s; radio entries go through the send brake. Off by default. """
         cfg = self._cfg
-        if cfg['catchup'] == 'once' and cfg['history_file'] and now - self._start_t <= CATCHUP_SCAN_S:
+        early = self._mono() - self._start_mono <= CATCHUP_SCAN_S
+        if cfg['catchup'] == 'once' and cfg['history_file'] and early:
             span = cfg['catchup_max_min'] * 60.0
             for entry in entries:
                 if entry.eid in self._catchup_seen or entry.mode != MODE_RUN or not entry.enabled:
