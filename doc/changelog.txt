@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Ohne GUI: `--web sys|bbs on|off` nimmt jetzt auch `--web-host ADRESSE` und `--web-tls ZERTIFIKAT,SCHLÜSSEL`
+  (oder `--web-tls off`). Gespeichert wird nur, wenn die Weboberfläche damit starten könnte (z. B. außerhalb von
+  127.0.0.1 nur mit TLS); sonst bleibt alles, wie es war. Das System-Web läuft vorerst nur auf diesem Rechner:
+  dort geht nur eine Loopback-Adresse und kein TLS. Ist die Schlüsseldatei für andere lesbar, kommt ein Hinweis.
 - NODE-CLI: "B" meldet wieder ab (BYE), wie bei TNN, FBB und BPQ; zuletzt kam die Liste "BYE BWSTAT BELL ?".
 - Systemprofil einer Station (UserDB, Reiter Login) wirkt jetzt beim SYS-Login: Die Wahl des Sysops
   entscheidet über Login-Befehl, Antwortform und Erfolgstext; leer = automatisch aus dem ersten Text der eigenen
