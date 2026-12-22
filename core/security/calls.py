@@ -13,6 +13,13 @@ the extra data the old format has no room for in data/security/call_bans.json:
 
 until = 0: no end (as before). A timed block is removed by the security worker (expire()).
 Entries from older configs (former guiBlockList window) appear without extra data, source 'legacy'.
+
+Wildcards (R41 S6, syntax core/call_pattern.py): a key with '*' or '?' is a pattern ('DL*', 'MD?ABC',
+'*-15'), stored in the same dict. match()/state() check the exact base call first - a plain dict lookup,
+nothing else when the port has no pattern -, then the precompiled patterns of the port (most specific wins).
+A pattern NEVER hits an own call (stations, BBS, node, pipes: the OwnCallGuard providers): 'MD*' must not
+lock out the sysop or his node. An exact entry of an own call stays possible, as before. Own calls unknown
+(provider error before the first good read): patterns hit nothing (a block list is no login gate).
 """
 import copy
 import logging
@@ -20,6 +27,7 @@ import threading
 import time
 
 from cfg.log_helpers import log_throttled
+from core.call_pattern import CallPatterns, normalize_pattern
 
 logger = logging.getLogger('PoPT')
 
@@ -28,10 +36,21 @@ REJECT = 2
 STATES = (IGNORE, REJECT)
 STATE_NAMES = {IGNORE: 'ignore', REJECT: 'reject'}
 MAX_IPS_PER_CALL = 5
+MAX_PATTERNS = 200          # patterns per port (R41 S6): memory and check time stay small
+REBUILD_SEC = 5.0           # patterns/own calls are rebuilt at most this often (changes from outside: import, PRP)
+MAX_CALL_LEN = 12           # longer 'calls' from outside (Telnet, Mesh text) never reach the matcher
+WILD = frozenset('*?')
+
+
+def is_pattern(call) -> bool:
+    return any(c in WILD for c in str(call or ''))
 
 
 def norm_call(call) -> str:
-    """ Block list key: upper case, without SSID. """
+    """ Block list key: upper case, without SSID. A pattern ('DL*', '*-15') keeps its form (core/call_pattern);
+        an invalid pattern gives '' (refused). """
+    if is_pattern(call):
+        return normalize_pattern(str(call)) or ''
     return str(call or '').strip().upper().split('-')[0]
 
 
@@ -40,9 +59,10 @@ def _key(port_id, call) -> str:
 
 
 class CallBlockList:
-    def __init__(self, cfg_get, cfg_set, port_ids=None, clock=time.time):
+    def __init__(self, cfg_get, cfg_set, port_ids=None, clock=time.time, own_calls=None):
         """ cfg_get() -> block_list dict (POPT_CFG.get_block_list), cfg_set(dict) (POPT_CFG.set_block_list),
-        port_ids() -> configured port ids ('all'). """
+        port_ids() -> configured port ids ('all'), own_calls() -> own calls (base calls are taken; patterns never
+        hit them). """
         self._get = cfg_get
         self._set = cfg_set
         self._port_ids = port_ids or (lambda: [])
@@ -51,12 +71,32 @@ class CallBlockList:
         self._meta = {}
         self.generation = 0
         self.dirty = False
+        self._own_fnc = own_calls
+        self._own = None            # frozenset of own base calls, None = unknown
+        self._wild = {}             # port_id -> (CallPatterns of the wildcard keys, (frozenset of keys, own calls))
+        self._built = None          # (generation, clock) of the last rebuild
 
     # ------------------------------------------------------------------ reading
     def state(self, port_id, call) -> int:
-        """ 0 = not blocked, 1 = ignore, 2 = reject (same lookup as ax25Port). """
+        """ 0 = not blocked, 1 = ignore, 2 = reject (same lookup as ax25Port, plus patterns). """
+        return self.match(port_id, call)[0]
+
+    def match(self, port_id, call) -> tuple:
+        """ (state, entry): entry is the exact base call or the pattern that blocks, ('0', '') if none.
+            Never raises. Exact entries first (dict lookup); patterns only when the port has some. """
         try:
-            return int(self._get().get(int(port_id), {}).get(norm_call(call), 0) or 0)
+            tab = self._get().get(int(port_id), {})
+            base = str(call or '').strip().upper().split('-')[0]
+            state = int(tab.get(base, 0) or 0)
+            if state:
+                return state, base
+            wild = self._patterns(int(port_id), tab)
+            if wild is None or len(str(call)) > MAX_CALL_LEN:
+                return 0, ''
+            pattern = wild.match(call)          # never an own call: CallPatterns(protected=own calls)
+            if pattern is None or not is_pattern(pattern):
+                return 0, ''
+            return int(tab.get(pattern, 0) or 0), pattern
         except (TypeError, ValueError, AttributeError) as ex:
             # AP-10 S1: broken block list data (the list is checked when loaded, so a program error).
             # Stays 0 on purpose: 'blocked' for every call of the port would silence the whole port and the
@@ -64,7 +104,42 @@ class CallBlockList:
             log_throttled(logger, logging.ERROR, ('sec_call_state', type(ex).__name__),
                           f'Security: call block list unreadable for port {port_id!r}, call counts as not '
                           f'blocked: {ex!r}')
-            return 0
+            return 0, ''
+
+    def _patterns(self, port_id: int, tab: dict):
+        """ CallPatterns of the wildcard keys of the port, None if it has none or own calls are unknown.
+            Rebuilt when the list changed here or every REBUILD_SEC (changes from outside). """
+        now = self._clock()
+        built = self._built
+        if built is None or built[0] != self.generation or not 0 <= now - built[1] < REBUILD_SEC:
+            self._rebuild(now)
+        ent = self._wild.get(port_id)
+        if ent is None or self._own is None:
+            return None
+        return ent[0]
+
+    def _rebuild(self, now):
+        with self._lock:
+            own = self._own
+            if self._own_fnc is None:
+                own = frozenset()
+            else:
+                try:
+                    own = frozenset(str(c).strip().upper().split('-')[0] for c in (self._own_fnc() or ()) if c)
+                except Exception as ex:          # keep the last good set; unknown -> patterns hit nothing
+                    log_throttled(logger, logging.ERROR, ('sec_call_own', type(ex).__name__),
+                                  f'Security: own calls for the block list patterns not readable: {ex!r}')
+            wild = {}
+            if own is not None:
+                for pid, ptab in list((self._get() or {}).items()):
+                    keys = [k for k, v in list((ptab or {}).items()) if v and is_pattern(k)][:MAX_PATTERNS]
+                    if keys:
+                        old = self._wild.get(int(pid))
+                        frozen = (frozenset(keys), own)
+                        wild[int(pid)] = (old if old is not None and old[1] == frozen
+                                          else (CallPatterns(keys, protected=own), frozen))
+            self._wild, self._own = wild, own
+            self._built = (self.generation, now)
 
     def list(self) -> list:
         """ [{'port_id', 'call', 'state', 'since', 'until', 'reason', 'source', 'note', 'hits', 'last_hit', 'ips'}] """
@@ -100,6 +175,7 @@ class CallBlockList:
         state = int(state)
         if not call or state not in STATES:
             return []
+        pattern = is_pattern(call)
         now = self._clock()
         until = now + float(duration) if duration else 0
         port_ids = self._ports(ports)
@@ -108,6 +184,9 @@ class CallBlockList:
             port_ids = [p for p in port_ids if p in known]
         with self._lock:
             cfg = copy.deepcopy(self._get() or {})
+            if pattern:         # at most MAX_PATTERNS per port: a port that is full gets no new pattern
+                port_ids = [p for p in port_ids if call in cfg.get(p, {}) or
+                            sum(1 for k in cfg.get(p, {}) if is_pattern(k)) < MAX_PATTERNS]
             for port_id in port_ids:
                 tab = cfg.get(port_id, {})
                 tab[call] = state
@@ -140,9 +219,10 @@ class CallBlockList:
                 self._changed()
         return removed
 
-    def hit(self, port_id, call, ip=''):
-        """ Called by the worker for a 'call_blocked' event (counts, remembers the IP). """
-        key = _key(port_id, call)
+    def hit(self, port_id, call, ip='', entry=''):
+        """ Called by the worker for a 'call_blocked' event (counts, remembers the IP). entry: the pattern that
+            blocked (event detail 'pattern'), the hit counts there. """
+        key = _key(port_id, entry if entry and is_pattern(entry) else call)
         with self._lock:
             meta = self._meta.get(key)
             if meta is None:

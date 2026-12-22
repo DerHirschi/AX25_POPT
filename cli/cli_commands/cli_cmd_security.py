@@ -21,7 +21,8 @@ from cli.cli_help.registry import CliCmd, ACCESS_SYSOP
 from cli.cli_modulBase import CliModulBase
 from core.security import get_security
 from core.security import cli_view
-from core.security.calls import norm_call
+from core.call_pattern import is_broad
+from core.security.calls import is_pattern, norm_call
 
 
 def _is_number(word: str) -> bool:
@@ -255,10 +256,17 @@ class CliCmdSecurity(CliModulBase):
         return cli_view.show_allow(port_allow, sec.port_allow_state, port_id)
 
     def _call(self, sec, args) -> str:
-        usage = '\r # SEC CALL <call> I|R [port|*] [min]   /   SEC CALL <call> - [port|*]\r'
+        usage = ('\r # SEC CALL <call|pattern> I|R [port|*] [min]   /   SEC CALL <call|pattern> - [port|*]'
+                 '\r # pattern: * and ? (MD2*, *-15), own calls are never hit\r')
         if len(args) < 2:
             return usage
-        call, action = norm_call(args[0]), args[1].upper()
+        raw = str(args[0])
+        force = raw.endswith('!')                   # a broad pattern ('D*') needs a trailing '!' (asked first)
+        raw = raw.rstrip('!')
+        call, action = norm_call(raw), args[1].upper()
+        if not call and is_pattern(raw):
+            return ('\r # Invalid pattern: * and ?, A-Z, 0-9, at most one -, up to 10 characters, at least one fixed'
+                    ' character\r')
         if not call or action not in ('I', 'R', '-'):
             return usage
         ports = 'all'
@@ -271,12 +279,15 @@ class CliCmdSecurity(CliModulBase):
             if not done:
                 return f'\r # {call} is not blocked\r'
             return f'\r # {call} unblocked on port {",".join(str(p) for p in done)}\r'
+        if is_broad(call) and not force:
+            return (f'\r # {call} has fewer than 3 fixed characters and hits very many calls (never own calls).'
+                    f'\r # To block it anyway: SEC CALL {call}! {action} ...\r')
         duration = int(rest[0]) * 60 if rest and _is_number(rest[0]) and int(rest[0]) > 0 else None
         reason = ' '.join(rest[1:] if duration else rest) or 'manual (CLI)'
         done = sec.block_call(call, 1 if action == 'I' else 2, ports, duration, reason=reason,
                               note=self._who())
         if not done:
-            return f'\r # Error: no such port\r'
+            return (f'\r # Error: no such port{" or 200 patterns on it already" if is_pattern(call) else ""}\r')
         logger.info(f'Security: {self._who()} blocked call {call} ({action}) on {done}')
         return (f'\r # {call} {"ignored" if action == "I" else "rejected"} on port '
                 f'{",".join(str(p) for p in done)}'
