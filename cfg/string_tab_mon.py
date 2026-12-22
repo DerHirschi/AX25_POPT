@@ -278,6 +278,7 @@ _DE_EN = {
     'web_settings': ('Web', 'Web'),
     'web_grp_conn': ('Verbindung', 'Connection'),
     'web_grp_limits': ('Grenzwerte', 'Limits'),
+    'web_grp_funcs': ('Funktionen der Webseite', 'Web page functions'),
     'web_restart_note': ('Nur hier lokal einstellbar, nie per Fernwartung. Änderungen gelten beim Speichern sofort.',
                          'Can only be set here, locally, never by remote admin. Changes take effect at once when '
                          'saved.'),
@@ -1006,6 +1007,9 @@ _TR_MON = {
                      'З’єднання', 'Conexión'),
     'web_grp_limits': ('Grenzen', 'Limites', 'Limity', 'Limity', 'Limites', 'Limiti', 'Ограничения', 'Обмеження',
                        'Límites'),
+    'web_grp_funcs': ('Functies van de webpagina', 'Fonctions de la page web', 'Funkce webové stránky',
+                      'Funkcje strony WWW', 'Funções da página web', 'Funzioni della pagina web',
+                      'Функции веб-страницы', 'Функції веб-сторінки', 'Funciones de la página web'),
     'web_restart_note': (
         'Alleen hier lokaal in te stellen, nooit via beheer op afstand. Wijzigingen gelden direct bij het opslaan.',
         'Réglable uniquement ici, en local, jamais à distance. Les modifications prennent effet dès l’enregistrement.',
