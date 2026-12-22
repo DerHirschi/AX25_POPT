@@ -20,9 +20,10 @@ De sysop start regels met de trigger CLI na SYS met RULE FIRE <command>
 (lijst: RULE). Geïmporteerde regels lopen nooit, tot ze op de
 PoPT-computer zijn ingeschakeld, ook niet via RULE FIRE.
 Regels uit een vreemde configuratie komen uitgeschakeld binnen en gemarkeerd
-als "geïmporteerd", regels met een GPIO-actie nooit. Ze worden alleen op de
-PoPT-computer in het tabblad "Regels" ingeschakeld, nadat PoPT heeft
-getoond wat ze zenden.
+als "geïmporteerd"; ze worden alleen op de PoPT-computer in het tabblad
+"Regels" ingeschakeld, nadat PoPT heeft getoond wat ze zenden. Regels met een
+GPIO-actie worden helemaal niet overgenomen (de pinnen verschillen per
+computer); maak ze opnieuw aan op de PoPT-computer.
 Een foute regel wordt met reden geweigerd (log), de andere lopen door. Een
 tijdregel loopt één keer per dag, ook na een herstart; in het gat bij de
 overgang naar zomertijd om 03:00.

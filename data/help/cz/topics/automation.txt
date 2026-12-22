@@ -18,8 +18,9 @@ nepočítá.
 Sysop spouští pravidla se spouštěčem CLI po SYS příkazem RULE FIRE
 <command> (seznam: RULE). Importovaná pravidla nikdy neběží, dokud nejsou
 zapnuta na počítači PoPT, ani přes RULE FIRE.
-Pravidla z cizí konfigurace přicházejí vypnutá a označená "importováno",
-pravidla s akcí GPIO nikdy. Zapínají se jen na počítači PoPT v záložce
-"Pravidla", až PoPT ukáže, co vysílají.
+Pravidla z cizí konfigurace přicházejí vypnutá a označená "importováno";
+zapínají se jen na počítači PoPT v záložce "Pravidla", až PoPT ukáže, co
+vysílají. Pravidla s akcí GPIO se vůbec nepřevezmou (piny jsou na každém
+počítači jiné); je nutné je na počítači PoPT založit znovu.
 Chybné pravidlo se odmítne s důvodem (log), ostatní běží dál. Časové
 pravidlo běží jednou denně, i přes restart; v mezeře letního času v 03:00.

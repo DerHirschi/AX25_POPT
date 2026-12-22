@@ -20,8 +20,10 @@ Sysop wyzwala reguły z wyzwalaczem CLI po SYS poleceniem RULE FIRE
 <command> (lista: RULE). Zaimportowane reguły nigdy nie działają, dopóki
 nie zostaną włączone na komputerze PoPT, także nie przez RULE FIRE.
 Reguły z obcej konfiguracji przychodzą wyłączone i oznaczone jako
-"zaimportowana", reguły z akcją GPIO nigdy. Włącza się je tylko na
-komputerze PoPT w zakładce "Reguły", gdy PoPT pokaże, co nadają.
+"zaimportowana"; włącza się je tylko na komputerze PoPT w zakładce "Reguły",
+gdy PoPT pokaże, co nadają. Reguły z akcją GPIO nie są w ogóle przejmowane
+(piny są na każdym komputerze inne); trzeba je utworzyć na nowo na komputerze
+PoPT.
 Błędna reguła jest odrzucana z podaniem powodu (log), pozostałe działają
 dalej. Reguła czasowa działa raz dziennie, także przez restart; w luce
 czasu letniego o 03:00.

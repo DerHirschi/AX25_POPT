@@ -21,8 +21,10 @@ Il sysop attiva le regole con trigger CLI dopo SYS con RULE FIRE <command>
 (elenco: RULE). Le regole importate non girano mai finché non vengono
 attivate sul computer PoPT, nemmeno con RULE FIRE.
 Le regole da una configurazione estranea arrivano disattivate e marcate
-"importata", quelle con un'azione GPIO mai. Si attivano solo sul computer
-PoPT nella scheda "Regole", dopo che PoPT ha mostrato cosa trasmettono.
+"importata"; si attivano solo sul computer PoPT nella scheda "Regole", dopo che
+PoPT ha mostrato cosa trasmettono. Le regole con un'azione GPIO non vengono
+riprese affatto (i pin cambiano da computer a computer); vanno create di nuovo
+sul computer PoPT.
 Una regola difettosa viene rifiutata con un motivo (log), le altre
 continuano. Una regola a orario gira una volta al giorno, anche dopo un
 riavvio; nel salto dell'ora legale alle 03:00.

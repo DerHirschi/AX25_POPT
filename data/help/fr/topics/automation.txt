@@ -22,9 +22,10 @@ Le sysop déclenche les règles à déclencheur CLI après SYS avec RULE FIRE
 qu'elles ne sont pas activées sur l'ordinateur PoPT, pas même par
 RULE FIRE.
 Les règles d'une configuration étrangère arrivent désactivées et marquées
-"importée", celles avec une action GPIO jamais. Elles ne s'activent que
-sur l'ordinateur PoPT dans l'onglet "Règles", après que PoPT a montré ce
-qu'elles émettent.
+"importée" ; elles ne s'activent que sur l'ordinateur PoPT dans l'onglet
+"Règles", après que PoPT a montré ce qu'elles émettent. Les règles avec une
+action GPIO ne sont pas reprises du tout (les broches diffèrent d'un ordinateur
+à l'autre) ; il faut les recréer sur l'ordinateur PoPT.
 Une règle défectueuse est refusée avec un motif (log), les autres
 continuent. Une règle horaire tourne une fois par jour, même après un
 redémarrage ; dans le trou du passage à l'heure d'été, à 03:00.

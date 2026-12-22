@@ -21,9 +21,10 @@ El sysop dispara las reglas con disparador CLI después de SYS con RULE FIRE
 <command> (lista: RULE). Las reglas importadas nunca se ejecutan hasta que
 se activan en el ordenador de PoPT, tampoco con RULE FIRE.
 Las reglas de una configuración ajena llegan desactivadas y marcadas como
-"importada", las reglas con acción GPIO nunca. Solo se activan en el
-ordenador de PoPT, en la pestaña "Reglas", después de que PoPT haya
-mostrado lo que envían.
+"importada"; solo se activan en el ordenador de PoPT, en la pestaña "Reglas",
+después de que PoPT haya mostrado lo que envían. Las reglas con acción GPIO no
+se adoptan en absoluto (los pines cambian de un ordenador a otro); hay que
+crearlas de nuevo en el ordenador de PoPT.
 Una regla defectuosa se rechaza con un motivo (log), las demás siguen
 funcionando. Una regla horaria se ejecuta una vez al día, también tras un
 reinicio; en el hueco del cambio al horario de verano, a las 03:00.
