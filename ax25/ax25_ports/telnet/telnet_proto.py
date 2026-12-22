@@ -35,7 +35,7 @@ OPT_ECHO = 1
 OPT_SGA = 3
 
 MAX_SB_LEN = 512          # sub negotiation longer than this is dropped up to its IAC SE (garbage / attack)
-MAX_LINE_LEN = 1024       # longer input lines are split into pieces of this length (each one a line)
+MAX_LINE_LEN = 1024       # longer input lines are cut to this length, the rest up to the line end is dropped
 
 _ST_DATA = 0
 _ST_IAC = 1
@@ -182,6 +182,12 @@ class LineEditor:
         self._buf = bytearray()
         self._max_len = int(max_len)
         self._after_cr = False
+        self._overflow = False      # the current line reached max_len: the rest up to its end is dropped
+        self.cut_lines = 0          # lines cut since the last take_cut() (the server tells the user once)
+
+    def take_cut(self) -> int:
+        count, self.cut_lines = self.cut_lines, 0
+        return count
 
     @property
     def pending(self) -> bytes:
@@ -190,21 +196,25 @@ class LineEditor:
     def clear(self):
         self._buf = bytearray()
         self._after_cr = False
+        self._overflow = False
 
     def feed(self, data: bytes) -> list:
+        """ Complete lines of this input. A line longer than max_len stays ONE line: cut to max_len, the rest
+        up to its line end dropped (before: every max_len bytes became a line of their own - a pasted long line
+        ran its pieces as commands, a long call cost several login attempts; telnet bug hunt R42). """
         lines = []
         for byte in bytes(data or b''):
             if self._after_cr:
                 self._after_cr = False
                 if byte in (0x0A, 0x00):        # CR LF / CR NUL: already ended
                     continue
-            if byte == 0x0D:
+            if byte in (0x0D, 0x0A):
                 lines.append(bytes(self._buf))
                 self._buf = bytearray()
-                self._after_cr = True
-            elif byte == 0x0A:
-                lines.append(bytes(self._buf))
-                self._buf = bytearray()
+                self._after_cr = byte == 0x0D
+                self._overflow = False
+            elif self._overflow:
+                continue
             elif byte in (0x08, 0x7F):
                 if self._buf:
                     del self._buf[-1]
@@ -213,8 +223,8 @@ class LineEditor:
             else:
                 self._buf.append(byte)
                 if len(self._buf) >= self._max_len:
-                    lines.append(bytes(self._buf))
-                    self._buf = bytearray()
+                    self._overflow = True
+                    self.cut_lines += 1
         return lines
 
 

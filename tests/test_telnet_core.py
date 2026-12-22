@@ -68,8 +68,9 @@ class TestLineEditor(unittest.TestCase):
     def test_backspace_and_limit(self):
         ed = LineEditor(max_len=5)
         self.assertEqual(ed.feed(b'abx\x08c\x7fd\r'), [b'abd'])
-        self.assertEqual(ed.feed(b'1234567'), [b'12345'])
-        self.assertEqual(ed.pending, b'67')
+        self.assertEqual(ed.feed(b'1234567'), [])          # cut at 5, the rest dropped up to the line end
+        self.assertEqual(ed.pending, b'12345')
+        self.assertEqual(ed.feed(b'89\rok\r'), [b'12345', b'ok'])
 
     def test_encode_output(self):
         self.assertEqual(encode_output(b'a\rb\r\nc\nd\xff'), b'a\r\nb\r\nc\r\nd\xff\xff')

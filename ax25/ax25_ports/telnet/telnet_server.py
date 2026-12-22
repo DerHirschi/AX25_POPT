@@ -23,7 +23,7 @@ from ax25.ax25_ports.telnet import own_calls
 from ax25.ax25_ports.telnet.access_log import TelnetAccessLog, safe_text, MAX_CALL_LEN
 from ax25.ax25_ports.telnet.security_hook import TelnetSecurity, ip_group
 from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
-from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output
+from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output, MAX_LINE_LEN
 from cfg.log_helpers import Throttle, log_throttled, mask_host
 from cfg.logger_config import logger, LOG_BOOK
 from fnc.socket_fnc import set_listen_reuse
@@ -63,6 +63,7 @@ WAIT_SHOW_MAX = 60             # longer waits are shown without the number
 MSG_BUSY = 'Too many connections, try again later.'
 MSG_ALREADY = 'Already connected.'
 MSG_IDLE = '*** Idle timeout. Bye.'
+MSG_LINE_CUT = '*** Line too long, cut to {n} characters.'
 MSG_TAKEN_OVER = '*** Session taken over by a new login.'
 TAKEOVER_WAIT_SEC = 10.0       # the new login waits this long for the old session to end (call free again)
 MSG_SHUTDOWN = '*** Telnet port closed. Bye.'
@@ -611,7 +612,10 @@ class TelnetServer:
                     session.input_added(len(clean))
                     self._port.submit_input(session, clean)
                 continue
-            for line in session.editor.feed(clean):
+            lines = session.editor.feed(clean)
+            if session.editor.take_cut():
+                session.send(f'\r{MSG_LINE_CUT.format(n=MAX_LINE_LEN)}\r'.encode())
+            for line in lines:
                 if session.state == LOGIN:
                     session.send_raw(session.login.on_line(line, now))
                     self._after_login_step(session)
