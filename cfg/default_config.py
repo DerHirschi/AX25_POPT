@@ -647,7 +647,9 @@ def getNew_pipe_cfg():
         # (pipe_be_c_address was never read: removed)
         pipe_be_send_at_init          = '', # Send to Pipe (not to AX25) at init
         pipe_be_flush_rx_at_init      = False,
-        # pipe_be_reinit_conn           = False,
+        pipe_be_reinit_conn           = False,  # connected pipe: build the link again after a loss (S8)
+        pipe_be_queue_kib             = 64,     # queue limit per direction, 4..1024 KiB (S8, cfg/pipe_cfg.py)
+        pipe_parm_line_mode           = 'raw',  # 'raw' | 'text' (line ends at the AX.25 edge, S8)
     )
 
 #######################################
