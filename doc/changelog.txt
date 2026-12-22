@@ -944,6 +944,10 @@ Neu:
   Puffer der Pipe, des Digis oder des Dateitransfers), läuft T1 für eigene noch nicht quittierte I-Frames weiter;
   bisher wurde T1 angehalten und erst T3 fragte nach. Mehrere Gründe für RNR (Pipe, Digi, Dateitransfer,
   RNR-Knopf, Höflichkeit) heben sich nicht mehr gegenseitig auf: RR geht erst, wenn keiner mehr besteht.
+- Dateitransfer, RNR: Die Empfangspause (Pause-Knopf, DX-Modus, Sendepause W) hält die Gegenstation jetzt mit
+  einem eigenen Grund. Endet die RNR-Kanalhöflichkeit, geht während der Pause kein RR mehr hinaus. Das Ende des
+  Transfers nimmt nur noch das eigene RNR zurück; ein RNR vom Knopf oder vom Digi bleibt stehen. Über NET/ROM-
+  Verbindungen versucht der Dateitransfer kein RNR mehr, denn diese Verbindungen kennen keins.
 - APRS: Rechtsklick in den Tabellen IGate-Status, IGate-Monitor, DIGI-Monitor und im Nachrichtenfenster
   (Gespräche, Bulletins, Ausgang) bietet „Auf der Karte zeigen“, „Nachricht an …“ und „In User-DB öffnen“.
   „Nachricht an …“ öffnet nur das Fenster für eine neue Nachricht mit dem Empfänger; gesendet wird erst mit
