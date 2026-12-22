@@ -2847,6 +2847,11 @@ Fixes:
   und zeigte sie in der Vorschau, die Bake blieb dann still. Jetzt öffnet der Wähler data/beacon und lehnt eine
   Datei von woanders mit einem Hinweis ab; Dateien aus data/beacon werden mit kurzem Namen gespeichert. Steht in einer
   alten Einstellung noch ein solcher Pfad, zeigt der Planer „übersprungen: Bakendatei nicht in data/beacon“.
+- Mesh (Meshtastic, MeshCore): Geht ein MeshCore-Gerät gleich nach dem Verbindungsaufbau wieder verloren, verbindet
+  PoPT jetzt neu (vorher blieb der Port ohne Sendeverkehr scheinbar verbunden). Schneidet die MeshCore-Firmware
+  einen Text mitten in einem Umlaut ab, fehlt nur dieses Zeichen, statt „�“ zu zeigen. Converse-Antworten an
+  Mesh-Nutzer gehen in so wenigen Paketen wie möglich raus (vorher ein Paket je Bildschirmzeile). Wird ein Teil
+  eines langen Textes nicht angenommen, endet der Text dort, statt mit einer Lücke weiterzugehen.
 - BBS, MAIL-Bake (Empfang): Eine gefälschte Bake mit Sonderzeichen im Call (z. B. „²“) schreibt keinen Fehler
   mit Traceback mehr ins Log. Ein Absender mit vielen SSIDs belegt nur noch einen Platz und kann echte Baken
   nicht mehr verdrängen. Der Hinweis „Neue Mail für …“ kommt je Box und Call höchstens einmal pro Stunde.
