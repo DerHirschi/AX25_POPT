@@ -23,17 +23,17 @@ def all_langs() -> tuple:
     return tuple(sorted(set(LANG_IND.values())))
 
 
-def tab_column_shift(lang, keys) -> int:
-    """ px the left tab column of the settings window is wider in lang than in German: the page room shrinks by
-    that much (the column holds get_strTab(key).ljust(12) of every page, guiSettingsMain; FR is wider, GUI>GUI-2-8).
-    Measured with the current fonts, so it follows scale_fonts and the font family. """
-    import tkinter.font as tkfont
-    from fnc.str_fnc import get_strTab
-    font = tkfont.nametofont('TkDefaultFont')
+NAV_FRAME = 32      # px around the navigation column of the settings window: gap 8, window paddings 2 x 10, borders
 
-    def widest(index):
-        return max(font.measure(get_strTab(str_key=key, lang_index=index).ljust(12)) for key in keys)
-    return max(0, widest(lang) - widest(0))
+
+def tab_column_shift(lang, keys) -> int:
+    """ px the navigation column of the settings window (gui/settings/settings_nav.py, R41: one column like the
+    statistics window) takes beyond the 216 px ROOMS assume, in language lang: the page room shrinks by that much
+    (PT/ES are wider). Measured with the current fonts, so it follows scale_fonts and the font family. """
+    import tkinter.font as tkfont
+    from gui.settings.settings_nav import nav_rows, nav_width
+    font = tkfont.nametofont('TkDefaultFont')
+    return max(0, nav_width(nav_rows(keys, lang), font) + NAV_FRAME - (1280 - ROOMS[0][0]))
 
 
 class _no_patch:

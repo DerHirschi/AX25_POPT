@@ -417,11 +417,10 @@ class FileTransferManager(PoPTToplevel):
     def _open_settings(self):
         manager = self._root_win.toplevel_manager
         manager.open_settings_window('all_sett')
-        try:                        # show the file transfer tab (SettingsMain._tab_list)
+        try:                        # show the file transfer page (built on first show, settings_nav R41)
             for win in manager.get_settings_windows():
-                tab = getattr(win, '_tab_list', {}).get('ft_settings')
-                if tab is not None:
-                    win._tabControl.select(tab)
+                if hasattr(win, 'show_tab'):
+                    win.show_tab('ft_settings')
         except (AttributeError, tk.TclError):
             pass
 
