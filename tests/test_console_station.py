@@ -22,7 +22,7 @@ stations = {c: POPT_CFG.get_stat_CFG_fm_call(c).get('stat_parm_cli') for c in PO
 print('STATIONS', json.dumps(stations, sort_keys=True))
 print('PORTS', json.dumps({str(k): v.get('parm_StationCalls') for k, v in POPT_CFG.get_port_CFGs().items()}))
 e = USER_DB.get_entry('MD1ABC', add_new=False)
-print('TYP', json.dumps(getattr(e, 'TYP', None) if e else None))
+print('TYP', json.dumps([getattr(e, 'TYP', None), getattr(e, 'Name', None)] if e else None))
 '''
 
 
@@ -59,17 +59,19 @@ class _Base(unittest.TestCase):
 
 class TestSetupCli(_Base):
     def test_setup_node(self):
-        self.run_popt('--setup', '--call', 'MD1ABC', '--lang', 'EN', '--cli', 'node',
+        self.run_popt('--setup', '--call', 'MD1ABC', '--lang', 'EN', '--cli', 'node', '--name', 'Otto',
                       '--add-port', 'AXIP,0.0.0.0,10093')
-        stations, ports, _typ = self.show()
+        stations, ports, typ = self.show()
         self.assertEqual(stations, {'MD1ABC': 'NODE'})
         self.assertEqual(ports, {'0': ['MD1ABC']})
+        self.assertEqual(typ, ['NODE', 'Otto'])         # CORE>CLI-11: UserDB saved with a console tool
 
     def test_setup_default_stays_sysop(self):
         """ counter-check: without --cli as before """
         self.run_popt('--setup', '--call', 'MD1ABC', '--lang', 'EN', '--add-port', 'AXIP,0.0.0.0,10093')
-        stations, _ports, _typ = self.show()
+        stations, _ports, typ = self.show()
         self.assertEqual(stations, {'MD1ABC': 'USER'})
+        self.assertEqual(typ[0], 'SYSOP')
 
     def test_unknown_cli_refused(self):
         self.run_popt('--setup', '--call', 'MD1ABC', '--cli', 'GATE', '--add-port', 'AXIP,0.0.0.0,10093', rc=2)

@@ -122,6 +122,8 @@ def run_add_station(cfg, call, cli=None, name='', ports='', dry_run=False, out=p
         return EXIT_ERROR
     for port_id in port_ids:
         if not cfg.add_station_call_to_port(port_id, call):
+            # partial roll back on purpose (CORE>CLI-11): ports added before keep the call in memory only;
+            # save_PORT_CFG_to_file does not run and the process ends. Saving ports here would need a full undo.
             cfg.del_stat_CFG_fm_call(call)
             out(f"Station not added: port {port_id} refused the call")
             return EXIT_ERROR

@@ -84,6 +84,8 @@ def save_setup(call: str, name='', locator='', qth='', lang=None, cli=None):
             user_db_ent.QTH      = str(qth or '')
             user_db_ent.LOC      = str(locator or '')
             user_db_ent.Language = int(lang_ind)
+            # CORE>CLI-11: with a console tool PoPT ends without its own UserDB save - save here (twice is harmless)
+            USER_DB.save_data()
     POPT_CFG.set_first_setup(True)
     POPT_CFG.save_MAIN_CFG_to_file()
     logger.info(f"Console-Setup: done, station {call} ({cli_word})")
