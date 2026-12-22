@@ -8,9 +8,10 @@ TF 2.7 / WA8DED behaviour.
 """
 import time
 
+from cfg.logger_config import logger
 from .adapter import CoreAdapter
 from .channels import ChannelTable, MonitorFrame, INFO, STATUS
-from .commands import TFState, TFCommands, A_POLL, A_HOST_ON, A_HOST_OFF, A_KISS, A_QRES
+from .commands import TFState, TFCommands, A_POLL, A_HOST_ON, A_HOST_OFF, A_KISS, A_QRES, CH_BUF_LIMIT
 from .hostmode import (
     HostParser, resp_short, resp_text, resp_data, resp_xhost, XHOST_CHANNEL,
     C_OK, C_STATUS, C_MON_HEAD, C_MON_HEAD_INFO, C_MON_INFO, C_CONN_INFO,
@@ -31,6 +32,7 @@ MODES = (MODE_TERMINAL, MODE_HOST, MODE_KISS, MODE_TAPR)
 DEFAULT_CHANNELS = 10
 MAX_CHANNELS = 27
 LINE_MAX = 256                  # terminal line incl. CR (spec §4.1)
+CH_RX_MAX = 8 * CH_BUF_LIMIT    # [PoPT] unread RX bytes per channel; above: link cut (HAERTE R40 MUSS-4)
 
 ESC, CR, LF, BS, DEL, BEL, TAB = 0x1B, 0x0D, 0x0A, 0x08, 0x7F, 0x07, 0x09
 CTRL_Q, CTRL_R, CTRL_S, CTRL_U, CTRL_X = 0x11, 0x12, 0x13, 0x15, 0x18
@@ -399,7 +401,19 @@ class TncSession:
                 and self.table.get(channel).active):
             self.adapter.disconnect(channel)
             return
-        self.table.get(channel).queue.put_info(data, self.clock())
+        ch = self.table.get(channel)
+        if ch.overflow:
+            return                      # cut already, the rest of this link is dropped
+        if ch.queue.byte_count() + len(data) > CH_RX_MAX:
+            # the client does not take the data (or there is none): never grow without a limit - cut the
+            # link like the RX queue of the core adapter does (core_adapter.ChannelBinder.on_rx)
+            ch.overflow = True
+            self._log(f'({channel}) RX buffer full ({CH_RX_MAX} bytes unread), link {ch.dest} cut')
+            logger.warning(f'TNC2-EMU: channel {channel}: {CH_RX_MAX} bytes not read by the client, '
+                           f'link {ch.dest} cut')
+            self.adapter.disconnect(channel)
+            return
+        ch.queue.put_info(data, self.clock())
         self._terminal_flush()
 
     def incoming_connect(self, own_call: str, call: str, digis=()) -> int:
