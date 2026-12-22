@@ -82,7 +82,7 @@ Every offer line is `NEG <key> <value>`.
 | Key | Value | Meaning |
 |---|---|---|
 | `HADDR` | H address of A, e.g. `MD1BBS.#AB.DEU.EU` | home address |
-| `PATH` | path as a list of calls, e.g. `MD7NOD,MD3BBS` | how B reaches A; **calls only, no IP addresses, no host names**; sent only while the switch "send PATH" is on (default on; section 10.2) |
+| `PATH` | path as a list of calls, e.g. `MD7NOD,MD3BBS` | how B reaches A; **calls only, no IP addresses, no host names**; sent only while the switch "send PATH" is on (default on; section 10.2). A missing `PATH` line or an empty `NEG PATH` means "no path given": not an error, no `proto`; the path field in the draft at B stays empty and sysop B fills it in if needed |
 | `BIN` | `B`, `B1`, `B2` (list) | binary capabilities |
 | `PN` | `yes`/`no` | exchange private mail |
 | `BL` | `yes`/`no` | exchange bulletins |
