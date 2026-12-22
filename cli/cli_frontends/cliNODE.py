@@ -8,6 +8,7 @@ from cli.cli_commands.cli_cmd_extproc import CliCmdExtProc
 from cli.cli_commands.cli_cmd_guestbook import CliCmdGuestbook, guestbook_cfg
 from cli.cli_commands.cli_cmd_text import CliCmdText
 from cli.cli_commands.cli_cmd_tnn import CliCmdTnn
+from cli.cli_commands.cli_cmd_dama import CliCmdDama
 from cli.cli_main.cliMain import DefaultCLI, GUEST_NO_RADIO_TEXT
 
 
@@ -33,6 +34,7 @@ class NodeCLI(DefaultCLI):
         ('_guestbook_cmds', CliCmdGuestbook, 'CLI_CMDS'),  # SHOUT / GUEST, off by default
         ('_text_cmds',    CliCmdText,    'CLI_CMDS'),   # TEXT: station text variants (SYS or right)
         ('_tnn_cmds',     CliCmdTnn,     'CLI_CMDS'),   # TIME, TALK (TNN user commands, U1)
+        ('_dama_cmds',    CliCmdDama,    'CLI_CMDS'),   # DAMA diagnosis (SYS only, PRIO 46)
     )
 
     def init(self):

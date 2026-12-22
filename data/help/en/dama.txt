@@ -1,0 +1,13 @@
+# PoPT CLI help (dama, en) - lines <= 79 characters, see data/help/README.txt
+@short DAMA diagnosis (sysop)
+@syntax DAMA
+@syntax DAMA <port>
+@syntax DAMA <port> E
+Without a port: the ports with DAMA (slave or master switched on) and ports
+where a DAMA master is heard although the slave is off, each with its state.
+With a port: the slave (active master, polls, held frames, the masters
+heard and why one is not taken) and the master (cycle, poll load, users
+with state, polls and tries).
+E: the last 20 events of slave and master of the port.
+Read only, the same data as the window Net > DAMA diagnosis.
+Only after the sysop login (SYS).
