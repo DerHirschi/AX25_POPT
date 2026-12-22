@@ -6,7 +6,8 @@ guiMain).
 The check walks the AST of every tracked .py file outside tests/ and compares each use of get_MH with lists:
 - CALL_OK: files whose x.get_MH() calls go to guiMain (the method);
 - STR_OK: files that take getattr(x, 'get_MH') right for the property (or for both forms);
-- KNOWN_WRONG: found in R41, with the owner; an entry must go once fixed (the test then says so).
+- KNOWN_WRONG: found in R41, with the owner and the fix commit. The fixes come on other branches, so a fixed
+  entry passes (fewer uses than listed); only MORE uses than listed fail. Remove an entry once its fix is in.
 A new x.get_MH() call or 'get_MH' string elsewhere fails: use get_mh(), or check the target and add it here.
 Using the property without a call (core.get_MH) is the old form and stays allowed."""
 import ast
@@ -27,12 +28,12 @@ STR_OK = {
     'gui/plots/statistic/window.py',            # getattr(PoPTCore, 'get_MH') -> the MH
     'core/notify/__init__.py',                  # create_notify takes property or method (7b9c49f5)
 }
-KNOWN_WRONG = {                                 # file: (calls, strings), owner - fix, then remove the entry
-    'cli/cli_commands/cli_cmd_dama.py':  ((1, 0), 'DEV-CLI'),          # self._popt_handler.get_MH()
-    'core/routing/link_manager.py':      ((1, 0), 'DEV-NetRom'),       # self.e.popt.get_MH() in a try
-    'gui/dama/window.py':                ((1, 0), 'DEV-GUI'),          # self._ph.get_MH() (PoPTCore)
-    'bbs/bbs_main.py':                   ((0, 1), 'DEV-BBS'),          # getattr + callable(): never the MH
-    'web/sys_facade.py':                 ((0, 2), 'DEV-Web'),          # _get(): callable() -> LookupError
+KNOWN_WRONG = {                                 # file: (calls, strings), owner - remove once the fix is in
+    'cli/cli_commands/cli_cmd_dama.py':  ((1, 0), 'DEV-CLI 7c534a8b'),     # self._popt_handler.get_MH()
+    'core/routing/link_manager.py':      ((1, 0), 'DEV-NetRom 216f516f'),  # self.e.popt.get_MH() in a try
+    'gui/dama/window.py':                ((1, 0), 'DEV-GUI'),              # self._ph.get_MH() (PoPTCore)
+    'bbs/bbs_main.py':                   ((0, 1), 'DEV-BBS 12f0e3c2'),     # getattr + callable(): never the MH
+    'web/sys_facade.py':                 ((0, 2), 'DEV-Web'),              # _get(): callable() -> LookupError
 }
 
 
@@ -96,14 +97,14 @@ class TestGetMhUsage(unittest.TestCase):
                 bad.append(f"{rel}: {strs}x 'get_MH' as a name - check the form or use get_mh()")
         self.assertEqual(bad, [])
 
-    def test_known_wrong_still_there(self):
-        """ a fixed entry must leave KNOWN_WRONG, so the list stays true """
-        gone = []
+    def test_known_wrong_not_more(self):
+        """ a listed file may lose its wrong uses (fixed on the owner's branch), never get more """
+        more = []
         for rel, (want, owner) in sorted(KNOWN_WRONG.items()):
             have = tuple(self.uses.get(rel, (0, 0)))
-            if have != want:
-                gone.append(f'{rel} ({owner}): now {have}, listed {want} - update KNOWN_WRONG')
-        self.assertEqual(gone, [])
+            if have[0] > want[0] or have[1] > want[1]:
+                more.append(f'{rel} ({owner}): now {have}, listed {want} - new wrong use of get_MH')
+        self.assertEqual(more, [])
 
 
 if __name__ == '__main__':
