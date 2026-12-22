@@ -778,6 +778,17 @@ _TR_FT = {
         'Не вибрано підключений канал – спершу підключіться.',
         'Ningún canal conectado elegido – conecte primero.',
     ),
+    'ft_send_link_gone': (
+        'De verbinding bestaat niet meer – de bestanden zijn niet verzonden.',
+        "La connexion n'existe plus – les fichiers n'ont pas été envoyés.",
+        'Spojení již neexistuje – soubory nebyly odeslány.',
+        'Połączenie już nie istnieje – pliki nie zostały wysłane.',
+        'A ligação já não existe – os ficheiros não foram enviados.',
+        'La connessione non esiste più – i file non sono stati inviati.',
+        'Соединение больше не существует – файлы не отправлены.',
+        'З’єднання більше не існує – файли не надіслано.',
+        'La conexión ya no existe – los archivos no se enviaron.',
+    ),
     'ft_send_app_bind': (
         'Deze verbinding hoort bij een extern programma (TNC-emulatie). Dat programma verzendt daar de bestanden.',
         "Cette connexion appartient à un programme externe (émulation TNC). C'est ce programme qui y envoie les fichiers.",

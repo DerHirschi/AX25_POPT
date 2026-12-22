@@ -1986,6 +1986,9 @@ Fixes:
   unter Windows gesperrt), liegt die fertige Datei jetzt trotzdem unter ihrem Namen und der Transfer gilt als
   fertig; die Teildatei bleibt mit einer Warnung im Log liegen. Bisher entstanden weitere Kopien unter _1, _2, …
   und der Empfang endete ohne Datei. Gleiches beim Verschieben hochgeladener Dateien in den Dateibereich.
+- Dateitransfer, Senden-Dialog: Ist die Verbindung weg, während der Dialog offen ist, meldet OK das jetzt
+  („Die Verbindung besteht nicht mehr …“), und der Dialog bleibt mit seiner Dateiliste offen. Bisher schloss er sich
+  ohne Hinweis, und nichts wurde gesendet.
 - Kern: core_api.send_UI meldet Erfolg nur noch, wenn ein sendefähiger Port den UI-Rahmen angenommen hat. Fehlt der
   Port, läuft sein Gerät nicht oder lehnt er den Rahmen ab, kommt False; send_UI_status nennt den Grund (bad_conf,
   no_port, device_down, not_queued). Die MAIL-Bake der BBS zählt so nur noch wirklich gesendete Rahmen (M8).
