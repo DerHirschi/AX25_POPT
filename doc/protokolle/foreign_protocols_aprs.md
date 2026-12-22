@@ -304,20 +304,32 @@ normalised by `normalize_aprs_srv_cfg`):
 
 Start conditions (`check_config`): outside loopback only with a server password of at least `SECRET_MIN_LEN` =
 12 characters. A public `allow` network, or an empty `allow` with a non-loopback bind, needs `public = True`.
-A change of bind or allow list resets `public` (`cfg_from_form`). Private means RFC 1918, fc00::/7, link-local,
+A change of bind or allow list resets `public` (`cfg_from_form`). An unreadable `allow` entry stops the start
+(`bad_allow`): a list of only unreadable entries would otherwise act as "no list", i.e. a wider reach
+(SECURITY>APRS-9 SOLL-4). Private means RFC 1918, fc00::/7, link-local,
 loopback; CGNAT and unreadable addresses count as public (`aprs_srv_sec.address_class`).
 
 Connection and login (`_accept`, `_login`):
 1. Before the first byte: address check (loopback always; with loopback bind only loopback; else allow list,
    or private, or `public`), then the security system (`sec.admit`). Refused → closed without a byte.
-2. Limits: `max_clients`, `MAX_PER_IP` = 2, at most half of the places without login.
+2. Limits: `max_clients`, `MAX_PER_IP` = 2, at most half of the places without login. Clients on this
+   machine (127.0.0.1, ::1) have their own `LOOPBACK_MAX` = 4 places outside these limits, so outside clients
+   cannot lock them out (SOLL-3).
 3. Greeting `# PoPT aprs-srv`, with version only for non-public clients.
 4. The first received bytes are checked for foreign protocols (`aprs_srv_sec.check_first`).
 5. Lines before `user …` are ignored. Login `user CALL [pass X] [vers …] [filter …]`; call 1–9 alphanumeric,
    SSID at most 2 characters (`_valid_call`).
 6. Outside loopback the server password is required. An APRS-IS passcode alone counts as failed login: reply
    `# logresp CALL unverified, server NAME`, then close
-   (`test_passcode_alone_is_login_fail_outside_loopback`). Loopback may log in without password.
+   (`test_passcode_alone_is_login_fail_outside_loopback`). Loopback may log in without password, **also when
+   the server listens on a network address** (bind not loopback): every program on this machine can read.
+   The password is checked (PBKDF2) only if it has `SECRET_MIN_LEN`–`SECRET_MAX_LEN` (12–128) characters, and
+   at most `PBKDF2_BUDGET` = 6 times in `PBKDF2_WINDOW` = 10 s for all clients together; over the budget an
+   outside client is closed without check and without counting a failed login (`counts['busy']`), loopback
+   logs in without the password check (SECURITY>APRS-9 MUSS-1).
+   Login brake (`aprs_srv_sec`): the own FailLock always counts and brakes, also with the security system on
+   and for addresses on its protection list; IPv6 per /64. The security system counts only if
+   `sec.is_active()` (master switch on); its wait is asked per address only (`login_wait_ip`), never per call.
 7. `verified` = server password correct **or** passcode matches the call. Reply
    `# logresp CALL verified|unverified, server NAME`.
 8. Server name = `ais_call`, else the first station call, else `POPT`; at most 9 characters (`_srv_name`).
@@ -387,6 +399,8 @@ run for node and IGate tables every `APRS_RUNTIME_PURGE_INTERVAL` = 3600 s.
 | `WX_KEEP_DAYS_DEFAULT` | 365 d | weather data, 0 = never |
 | Server `MAX_CLIENTS` / `max_clients` | 16 / 4 | not yet merged |
 | `MAX_PER_IP` | 2 | connections per address (not yet merged) |
+| `LOOPBACK_MAX` | 4 | own places of clients on this machine (not yet merged) |
+| `PBKDF2_BUDGET` / `PBKDF2_WINDOW` | 6 / 10 s | password checks of all clients together (not yet merged) |
 | `LOGIN_TIMEOUT_LOCAL` / `LOGIN_TIMEOUT_PUBLIC` | 15 s / 10 s | time to login (not yet merged) |
 | `IDLE_TIMEOUT` / `STALL_TIMEOUT` | 1800 s / 60 s | no traffic / client does not read (not yet merged) |
 | `KEEPALIVE` | 20 s | comment line to clients (not yet merged) |

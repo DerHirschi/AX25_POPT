@@ -1897,6 +1897,14 @@ Fixes:
   Verbindung verloren, Anmeldung fehlgeschlagen, Server nicht erreichbar sowie „ohne Daten, neu
   verbinden“ (Watchdog). PoPT hält die letzten 200 davon im Speicher. Gespeichert werden nur Zeitpunkt
   und Art, keine Serveradresse.
+- Eingebauter APRS-Server, Härtung:
+  - Die Passwortprüfung lässt sich nicht mehr als Last missbrauchen: zu kurze Passwörter werden ohne
+    Rechnung abgelehnt, und es gibt höchstens 6 Prüfungen in 10 s für alle zusammen.
+  - Die eigene Login-Bremse zählt immer, auch bei eingeschaltetem Sicherheitssystem. Sie greift auch, wenn das
+    Sicherheitssystem ausgeschaltet ist. IPv6 wird je /64 gebremst.
+  - Ein Fremder kann einen echten Nutzer nicht mehr über dessen Rufzeichen aussperren.
+  - Programme auf diesem Rechner haben eigene Plätze und können nicht von außen verdrängt werden.
+  - Ein unlesbarer Eintrag in der Liste erlaubter Netze verhindert den Start.
 - APRS-Tracer, Auswertung (Schritt 1, ohne neues Fenster):
   - Echos werden jeder gesendeten Bake zugeordnet, nicht mehr nur der letzten. Ein spätes Echo nach der
     nächsten Bake oder nach dem Speichern der Einstellungen geht nicht mehr verloren.
