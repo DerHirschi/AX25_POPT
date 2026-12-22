@@ -570,6 +570,8 @@ _DE_EN = {
     'ptab_pipe_err_exists': ('Es gibt schon eine Pipe {}.', 'There is already a pipe {}.'),
     'ptab_pipe_err_start': ('Pipe startet nicht: {}', 'Pipe does not start: {}'),
     'ptab_pipe_err_value': ('Ungültiger Zahlenwert: {}', 'Invalid number: {}'),
+    'ptab_pipe_applied_before': ('Die Reiter davor sind schon übernommen: {}',
+                                 'The tabs before are already applied: {}'),
     'ptab_pipe_warn_loopback': ('Die Pipe verbindet zu einem Dienst auf diesem Rechner. Jeder, der die Pipe '
                                 'erreicht, erreicht damit diesen Dienst.',
                                 'The pipe connects to a service on this computer. Anyone who reaches the pipe '
@@ -627,6 +629,13 @@ _TR_MON = {
     'ptab_pipe_err_start': ('Pipe start niet: {}', 'Le pipe ne démarre pas : {}', 'Pipe se nespustí: {}',
                             'Pipe nie startuje: {}', 'O pipe não arranca: {}', 'Il pipe non si avvia: {}',
                             'Pipe не запускается: {}', 'Pipe не запускається: {}', 'El pipe no arranca: {}'),
+    'ptab_pipe_applied_before': ('De tabbladen ervoor zijn al overgenomen: {}',
+                                 'Les onglets précédents sont déjà appliqués : {}',
+                                 'Předchozí karty jsou už převzaty: {}', 'Wcześniejsze karty są już zastosowane: {}',
+                                 'Os separadores anteriores já foram aplicados: {}',
+                                 'Le schede precedenti sono già applicate: {}',
+                                 'Предыдущие вкладки уже применены: {}', 'Попередні вкладки вже застосовано: {}',
+                                 'Las pestañas anteriores ya están aplicadas: {}'),
     'ptab_pipe_err_value': ('Ongeldige getalwaarde: {}', 'Valeur numérique invalide : {}', 'Neplatné číslo: {}',
                             'Nieprawidłowa liczba: {}', 'Número inválido: {}', 'Numero non valido: {}',
                             'Неверное число: {}', 'Неправильне число: {}', 'Número no válido: {}'),
