@@ -509,7 +509,10 @@ class ConverseHost:
         its SABM as a reset of the old session (AXIP hunt R42: PoPT and TNN do so) - its new handshake
         lands here. Before, it was ignored and the partner waited for PING or its HOST timeout (60-75 s).
         Now the old state of the partner ends (its users leave, its destinations go) and the handshake runs
-        again on the same connection: our HOST answer and the dump. """
+        again on the same connection: our HOST answer and the dump. A HOST without a name changes
+        nothing (it would leave the link without a host until the timeout; SECURITY>CONVERSE-20 NIT). """
+        if not hp.cut_name(hp.Args(rest).lc()):
+            return
         logger.info(f"Converse: host link {link.name or link.link_id}: HOST again, the partner restarted - "
                     f"its old state ends, new handshake")
         # as _link_gone: out of the table while its users leave, so their USER -1 goes to the other links only

@@ -177,6 +177,9 @@ class TestHandshake(_Two):
         self.assertEqual(self.net.wire, [])
         self.assertNotIn('left', b.out())
         self.clock.t += 31                                           # the restart takes its time
+        self.B.link_input(idb, b'/\xff\x80HOST')                    # no name: changes nothing
+        self.assertEqual(self.net.wire, [])
+        self.assertEqual([(l['state'], l['host']) for l in self.B.link_items()], [('host', 'md1nod')])
         with self.assertLogs('', 'INFO') as logs:
             self.B.link_input(idb, b'convers')                       # a node command: ignored
             self.B.link_input(idb, b'/\xff\x80HOST md1nod PoPT-cv2 Admpun')
