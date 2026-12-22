@@ -350,6 +350,17 @@ class TestConnection(_Base):
         self.assertEqual((self.backends(), backend.closed), ([], 1))
         self.assertEqual(self.mgr.status('-1-MD1ABC-5')['state'], 'off')
 
+    def test_detached_pipe_is_not_closed_before_task(self):
+        # TESTWACHE>CORE-1: detach, then backend error / port close / exit before task() saw the on_end
+        conn = _Conn(self.ports[1])
+        self.mgr.attach_to_conn(conn, self.proto())
+        self.assertTrue(self.mgr.detach_from_conn(conn))
+        self.backends()[0]._set_state('error', 'server gone')
+        self.mgr.task()
+        self.mgr.close_port(1)
+        self.mgr.close_all()
+        self.assertEqual(conn.disco, [])                        # the link stays
+
     def test_backend_error_ends_link(self):
         conn = _Conn(self.ports[1])
         self.mgr.attach_to_conn(conn, self.proto())
