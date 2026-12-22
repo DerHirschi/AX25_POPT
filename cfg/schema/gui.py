@@ -63,6 +63,15 @@ ENTRIES = [
            '(userdata/<call>/boxmail) and are not part of the config export.')),
     *_stat_bar('top', 'Obere', 'Upper'),
     *_stat_bar('bottom', 'Untere', 'Lower'),
+    P(_BASE + 'gui_parm_text_font', 'gui', ('Schrift der Textfenster', 'Font of the text windows'),
+      ('Für QSO, Monitor und Eingabe. Leer = automatisch eine Unicode-fähige Monospace-Schrift (DejaVu Sans Mono, '
+       'Noto Sans Mono, Consolas, Courier: die erste vorhandene). Sonst der Name einer Schriftfamilie.',
+       'For QSO, monitor and input. Empty = automatically a Unicode capable monospace font (DejaVu Sans Mono, '
+       'Noto Sans Mono, Consolas, Courier: the first one there). Else the name of a font family.'),
+      'str', max_len=64, owner=_OWNER),
+    _bool('gui_parm_qso_timestamp', 'gui', ('Zeitstempel im QSO', 'Time stamp in the QSO'),
+          ('Zeit vor jeder Zeile im QSO-Fenster. Ab Werk aus.',
+           'Time in front of every line in the QSO window. Off by default.')),
     P(_BASE + 'param_autosave', 'gui', ('Automatisch speichern', 'Autosave'),
       ('Abstand zwischen zwei automatischen Speicherungen der Konfiguration, 0 = aus.',
        'Interval between two automatic saves of the configuration, 0 = off.'),

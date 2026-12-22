@@ -75,7 +75,8 @@ RUNTIME_SECTIONS = frozenset((
 # writes keep the local ones).
 RUNTIME_SUBKEYS = {
     'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
-    'gui_main_parm': ('gui_parm_connect_history',),
+    # ax25_details_open: window state, saved on close (GUI>CONFIG-20)
+    'gui_main_parm': ('gui_parm_connect_history', 'gui_parm_ax25_details_open'),
     'mh_cfg':        ('dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive'),   # last_alive: downtime (A16)
 }
 
