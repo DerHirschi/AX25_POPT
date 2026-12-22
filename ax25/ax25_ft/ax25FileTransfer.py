@@ -21,6 +21,7 @@ from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, load_
 from ax25.ax25_ft.ft_resume import ResumableRxFile
 from ax25.ax25_ft import share_upload, ft_ask, ft_history, ft_zip, ft_resume
 from ax25.ax25_ft.ft_log import trace_frame, trace_end
+from ax25.ax25_l3.fwd_connect import fwd_state
 try:        # statistics window, provider 'filetransfer' (DEV-Statistik, core/statistics/ft_stats.py; R22c ticket)
     from core.statistics.ft_stats import FT_STATS
 except ImportError:                     # branch without the statistics part
@@ -1330,6 +1331,19 @@ class DefaultMODE(object):
     def send_data(self, data):
         self.ft_root.ft_tx(data=data)
 
+    def header_lead(self) -> bytes:
+        """
+        #BIN# header: a CR before it only when our last text on the link left the line open (spec '<CR>#BIN#').
+        A BBS waiting for the header takes the empty line as input: FBB (BPUT) left the upload for its prompt
+        and read '#BIN#...' as a command (FT bug hunt r42, live against MD2BBS). Our text is known on links we
+        set up (fwd_connect notes it, at the time the header goes); on links the peer set up the CR stays (the
+        CLI prompt before a share download ends without CR).
+        """
+        conn = self.ft_root.connection
+        if conn is None or getattr(conn, 'is_incoming_conn', True):
+            return b'\r'
+        return b'\r' if fwd_state(conn).tx_tail else b''
+
     def exec_abort(self):
         pass
 
@@ -1418,9 +1432,8 @@ class AutoBinMODE(DefaultMODE):
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
         self.filename = self.filename.replace(' ', '_').upper()
-        # '?': we can continue where the receiver stopped (#OK#name#$n#crc)
-        # leading CR: the header starts a line at the peer even after text without CR (spec: '<CR>#BIN#')
-        self.header = b'\r' + build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
+        # '?': we can continue where the receiver stopped (#OK#name#$n#crc); the leading CR: header_lead()
+        self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
                                                self.ft_root.file_dos_date(), self.filename, resume=True)
         self.state = 0
         self.e = False
@@ -1445,7 +1458,7 @@ class AutoBinMODE(DefaultMODE):
             self.state = 1
 
     def mode_init(self):
-        self.send_data(self.header)
+        self.send_data(self.header_lead() + self.header)
         self.state = 2
 
     def _mode_init_rx(self):
@@ -1620,8 +1633,8 @@ class BinMODE(DefaultMODE):
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
         self.filename = self.filename.replace(' ', '_').upper()
-        # leading CR: the header starts a line at the peer even after text without CR (spec: '<CR>#BIN#')
-        self.header = b'\r' + build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
+        # the leading CR: header_lead()
+        self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
                                                self.ft_root.file_dos_date(), self.filename)
         self.state = 0
         self.e = False
@@ -1645,7 +1658,7 @@ class BinMODE(DefaultMODE):
             self.state = 1
 
     def mode_init(self):
-        self.send_data(self.header)
+        self.send_data(self.header_lead() + self.header)
         # self.state = 2
         if self.ft_root.stepwise:
             self.state = 4
