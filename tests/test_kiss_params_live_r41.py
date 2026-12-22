@@ -52,7 +52,7 @@ class FakeTnc:
     def __init__(self):
         self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.srv.bind((HOST, 0))
-        self.srv.listen(4)
+        self.srv.listen(64)          # a full test (closed ports not yet accepted) never blocks a connect
         self.port = self.srv.getsockname()[1]
         self.conns = []
         self._lock = threading.Lock()
