@@ -319,8 +319,10 @@ class TestFacade(unittest.TestCase):
 
     def test_netrom_admin_only_via_a_radio_neighbour(self):
         """ Bug hunt 22.12.: the NET/ROM user call is written by the origin node. By call alone only when the
-        L3 neighbour of the circuit is linked on an AX.25 radio port; a neighbour over AXIP, an unknown
-        neighbour (the routing engine files it under port 0) or any error: only with SYS """
+        neighbour the circuit's frames came from (circuit.rx_peer) is linked on an AX.25 radio port; a
+        neighbour over AXIP, no neighbour, an outgoing circuit or any error: only with SYS.
+        Review of d0b7b405: the route back to the claimed origin node (l3node) is no proof - a CONREQ over
+        an AXIP neighbour may name an origin node whose best route is on a radio port. """
         import threading
         from types import SimpleNamespace as NS
         lc = self.lc
@@ -329,23 +331,33 @@ class TestFacade(unittest.TestCase):
         lc._port_handler.get_port_by_index.side_effect = lambda i: NS() if i in cfg else None
         from cfg.popt_config import POPT_CFG
         POPT_CFG.get_port_CFG_fm_id.side_effect = lambda i: cfg.get(i)
-        peers = {'MD2NOD': NS(port_id=1), 'MD3NOD': NS(port_id=6)}
-        db = NS(lock=threading.RLock(), iscall=lambda call: (None, peers.get(call), 0))
+        radio, axip = NS(port_id=1), NS(port_id=6)
+        routes = {'MD2NOD': radio, 'MD3NOD': axip}              # best routes back to the origin nodes
+        db = NS(lock=threading.RLock(), iscall=lambda call, *a, **k: (None, routes.get(call), 0))
         lc._port_handler.get_routing_engine.return_value = NS(db=db)
 
-        def session(l3node, port_id=0):
-            return NS(net_label='NET/ROM', port_id=port_id, circuit=NS(l3node=l3node))
-        cases = {'radio neighbour': (session('MD2NOD'), True),
-                 'neighbour over AXIP': (session('MD3NOD', port_id=0), False),
-                 'unknown neighbour, port 0 fallback': (session('MD9XXX', port_id=0), False),
-                 'no l3node': (session(''), False),
+        def session(l3node, rx_peer, port_id=0, outgoing=False):
+            return NS(net_label='NET/ROM', port_id=port_id,
+                      circuit=NS(l3node=l3node, rx_peer=rx_peer, outgoing=outgoing))
+        cases = {'radio neighbour': (session('MD2NOD', radio), True),
+                 'neighbour over AXIP': (session('MD3NOD', axip), False),
+                 'over AXIP, origin claims a node with a radio route': (session('MD2NOD', axip), False),
+                 'unknown neighbour, port 0 fallback': (session('MD9XXX', None, port_id=0), False),
+                 'no rx_peer': (session('MD2NOD', None), False),
+                 'outgoing circuit': (session('MD2NOD', radio, outgoing=True), False),
                  'no circuit': (NS(net_label='NET/ROM', port_id=0), False)}
         for name, (conn, want) in cases.items():
             self.assertIs(lc._ax25_for_sure(conn), want, name)
-        self.assertFalse(lc._may_admin(session('MD3NOD'), True, False))      # AXIP neighbour: no admin ...
-        self.assertTrue(lc._may_admin(session('MD3NOD'), True, True))        # ... unless SYS
-        lc._port_handler.get_routing_engine.side_effect = AttributeError('no engine yet')
-        self.assertFalse(lc._ax25_for_sure(session('MD2NOD')))
+        attack = session('MD2NOD', axip)
+        self.assertFalse(lc._may_admin(attack, True, False))         # AXIP neighbour: no admin ...
+        self.assertTrue(lc._may_admin(attack, True, True))           # ... unless SYS
+        class BrokenCircuit:
+            outgoing = False
+
+            @property
+            def rx_peer(self):
+                raise RuntimeError('circuit gone')
+        self.assertFalse(lc._ax25_for_sure(NS(net_label='NET/ROM', port_id=0, circuit=BrokenCircuit())))
 
     def test_needs_sys_switch_lowers_logged_in_admins(self):
         lc = self.lc

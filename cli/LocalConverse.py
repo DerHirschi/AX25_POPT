@@ -186,18 +186,20 @@ class LocalConverse:
             return self._admin_port(self._netrom_neighbour_port(connection))
         return self._admin_port(getattr(connection, 'port_id', None))
 
-    def _netrom_neighbour_port(self, connection):
-        """ port of the L3 neighbour of an incoming NET/ROM session, None when unclear """
+    @staticmethod
+    def _netrom_neighbour_port(connection):
+        """ Port of the neighbour the frames of this incoming NET/ROM circuit came from (circuit.rx_peer,
+        set by the L4 at the CONREQ and on every frame); None when unclear.
+        Not the route back to circuit.l3node: l3node is the origin node the CONREQ claims, and its best
+        route may well be on a radio port while the CONREQ came over an AXIP neighbour (review of
+        d0b7b405: the origin node is as claimed as the user call). """
         try:
-            l3node = str(getattr(getattr(connection, 'circuit', None), 'l3node', '') or '')
-            if not l3node or self._port_handler is None:
-                return None
-            engine = self._port_handler.get_routing_engine()
-            with engine.db.lock:
-                _node, peer, _q = engine.db.iscall(l3node)
-            return getattr(peer, 'port_id', None) if peer is not None else None
+            cir = getattr(connection, 'circuit', None)
+            if cir is None or getattr(cir, 'outgoing', True) is not False:
+                return None         # no circuit, or our own outgoing one: no user call to trust
+            return getattr(getattr(cir, 'rx_peer', None), 'port_id', None)
         except Exception:
-            return None             # no routing engine, no circuit: unclear
+            return None             # unclear
 
     def _admin_port(self, port_id) -> bool:
         """ port_id is a running AX.25 radio port (see _ax25_for_sure); unclear = False """
