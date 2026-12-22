@@ -25,6 +25,9 @@ Neu:
 - APRS-Einstellungen: Ungültige Zahlen in den Reitern IGate und Digi, Breite/Länge mit Komma oder ein ungültiger
   Server-Port im Reiter APRS-IS melden sich jetzt mit einem Hinweis; was gespeichert wird, ist wie bisher.
   Ein fehlgeschlagener CSV-Export im Wetterfenster zeigt eine Fehlermeldung.
+- MH-Fenster, DX-Alarm: Der Stations-Alarm ist jetzt einstellbar („Selten gehört“ an/aus mit Tagen, Stationen
+  nicht in der User-DB, Drosseln je Station und je Stunde, Rufzeichen-Muster „immer/nie melden“).
+- Statistikfenster: Die Knöpfe ◀/▶ (früher/später) haben einen Tooltip.
 - Statistik, Audit: Der laufende Export der Ereignisse in eine Datei lässt sich jetzt einschalten und einstellen
   (Knopf „Datei-Export …“; vorher nur per Hand in der Konfiguration).
 - Statistik: Passen die Kennzahl-Kacheln der Übersicht nicht ins Fenster (alle Bereiche, große Schrift, andere

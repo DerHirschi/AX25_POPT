@@ -939,6 +939,38 @@ for _key, _texts in _AUDIT_FILE.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# U5 (gap audit R42): station alarm R41 S3 in the MH window - DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_STATION_ALARM = {
+    'sta_title': ('Stations-Alarm:', 'Station alarm:', 'Stationsalarm:', 'Alarme station :', 'Alarm stanice:',
+                  'Alarm stacji:', 'Alarme estação:', 'Allarme stazione:', 'Тревога станции:', 'Тривога станції:',
+                  'Alarma estación:'),
+    'sta_rare': ('Selten gehört', 'Rarely heard', 'Zelden gehoord', 'Rarement entendue', 'Zřídka slyšena',
+                 'Rzadko słyszana', 'Raramente ouvida', 'Sentita di rado', 'Редко слышна', 'Рідко чута',
+                 'Rara vez oída'),
+    'sta_rare_days': ('an ≤', 'on ≤', 'op ≤', 'sur ≤', 'v ≤', 'w ≤', 'em ≤', 'in ≤', 'в ≤', 'у ≤', 'en ≤'),
+    'sta_rare_window': ('von Tagen', 'of days', 'van dagen', 'de jours', 'z dnů', 'z dni', 'de dias',
+                        'di giorni', 'из дней', 'з днів', 'de días'),
+    'sta_unknown': ('Nicht in User-DB', 'Not in user DB', 'Niet in user-DB', 'Absente de la BD',
+                    'Není v DB uživ.', 'Brak w bazie', 'Fora da BD', 'Non nel DB', 'Нет в базе', 'Немає в базі',
+                    'No en la BD'),
+    'sta_per_call_h': ('je Station alle (h)', 'per station every (h)', 'per station elke (u)',
+                       'par station toutes (h)', 'na stanici každých (h)', 'na stację co (h)',
+                       'por estação a cada (h)', 'per stazione ogni (h)', 'на станцию раз в (ч)',
+                       'на станцію раз на (год)', 'por estación cada (h)'),
+    'sta_flood_h': ('max. je Stunde', 'max. per hour', 'max. per uur', 'max. par heure', 'max. za hodinu',
+                    'maks. na godzinę', 'máx. por hora', 'max. all’ora', 'макс. в час', 'макс. за годину',
+                    'máx. por hora'),
+    'sta_white': ('Immer melden:', 'Always alarm:', 'Altijd melden:', 'Toujours :', 'Vždy hlásit:',
+                  'Zawsze zgłaszaj:', 'Sempre avisar:', 'Segnala sempre:', 'Всегда:', 'Завжди:',
+                  'Avisar siempre:'),
+    'sta_black': ('Nie melden:', 'Never alarm:', 'Nooit melden:', 'Jamais :', 'Nikdy nehlásit:',
+                  'Nigdy nie zgłaszaj:', 'Nunca avisar:', 'Mai segnalare:', 'Никогда:', 'Ніколи:',
+                  'Nunca avisar:'),
+}
+for _key, _texts in _STATION_ALARM.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 # PRIO 73 R1: route audit window (gui/route_audit): DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _ROUTE_AUDIT = {
     'ra_win_title': (

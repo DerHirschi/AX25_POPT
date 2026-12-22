@@ -16,6 +16,7 @@ from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, mh_row, m
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
 from gui.guiMH.dx_alarm_model import alarm_row, alarm_ports, parse_int_field, distance_setting_km
+from gui.guiMH.station_alarm_fields import StationAlarmFields
 from cfg.units import distance_unit, to_display_distance
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
@@ -270,6 +271,9 @@ class MHWin(PoPTToplevel):
                            )
         spin.pack(side='left')
         self._bind_typed(spin, self._set_alarm_auto_reset)
+        # U5 (gap audit R42): station alarm R41 S3 - 'rarely heard' (on by default) was not switchable here
+        self._station_alarm = StationAlarmFields(alarm_f4, self._getTabStr, self.get_mh, self._apply_alarm_cfg,
+                                                 self._bind_typed)
         # ###################### Connection History ######################
         # co_frame
         co_lable_f = ttk.Frame(co_frame)
@@ -607,6 +611,8 @@ class MHWin(PoPTToplevel):
         if self._has_alarm_keys():
             self._alarm_autoReset_var.set(str(mh.parm_alarm_auto_reset_min))
             self._alarm_directOnly_var.set(bool(mh.parm_distance_direct_only))
+        if getattr(self, '_station_alarm', None) is not None:
+            self._station_alarm.load()
 
     def _has_alarm_keys(self) -> bool:
         """STATISTIK-9: the core knows auto acknowledge / direct only (feature/statistik 42393f22)"""
