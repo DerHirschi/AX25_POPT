@@ -201,9 +201,9 @@ class ConfigTab(ttk.Frame):
     def _build_params(self, frame):
         s = self._getTabStr
         box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=6)
-        box.pack(side=tk.LEFT, anchor='n', padx=4, pady=4)
+        box.grid(row=0, column=0, sticky='nw', padx=4, pady=4)
         self._params = {}
-        half = (len(PARAMS) + 1) // 2           # two column groups: the frame must not scroll (B-0400)
+        half = len(PARAMS)      # one column group, the status beacon beside it: neither scrolls (B-0400, fit check 22.12.)
         for index, (key, text_key) in enumerate(PARAMS):
             low, high = PARAM_LIMITS[key]
             row, col = index % half, 3 * (index // half)
@@ -222,7 +222,7 @@ class ConfigTab(ttk.Frame):
         """Status beacon (like TNN Statusbake): interval and the radio ports it goes out on."""
         s = self._getTabStr
         box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=6)
-        box.pack(side=tk.LEFT, anchor='n', padx=4, pady=4)
+        box.grid(row=0, column=1, sticky='nw', padx=4, pady=4)
         # the hint behind ⓘ (user 22.12.: the page fits 1280x720 with wider fonts, no scroll bar)
         _default, low, high = BEACON_LIMITS['status_interval']
         label = ttk.Label(box, text=s('rt_beacon_interval'))

@@ -2,7 +2,8 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 """Routing window without cut widgets at 1280x720 and 1536x810, also with wider fonts (user 22.12., approved sketch
 'Einstellungen ohne Scrollbalken'; GUI smoke on vps with DejaVu Sans: Network filter row +46 px, Configuration IP
 +8 px, +52/+46 px with 10 % wider fonts):
-* Network: the four switches of the filter in a row of their own, the legend of the schema wraps at 760 px;
+* Network: text filter and counter in the row of the schema/map options (DEV-NetRom 4784068d), the legend of the
+  schema wraps at 760 px; exactly one text filter (a merge of two fixes once left a dead second one, 22.12.);
 * Configuration: the hints 'my IP', 'no IP links' and 'status beacon' behind ⓘ (same string keys).
 The tabs sit in the area and sub notebooks of the routing window, as RoutingWindow builds them. German and English,
 normal and 10 % wider fonts."""
@@ -77,6 +78,28 @@ class TestRoutingFits(unittest.TestCase):
         finally:
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)
+
+    def test_network_has_one_text_filter_and_one_counter(self):
+        from fnc.str_fnc import get_strTab
+        from gui.routing.tab_network import NetworkTab
+        with patch(LANG, return_value=1):
+            _top, tab = self.build(NetworkTab, *SIZES[0])
+        entries, labels = [], []
+
+        def walk(w):
+            if w.winfo_class() == 'TEntry':
+                entries.append(str(w.cget('textvariable')))
+            elif w.winfo_class() == 'TLabel':
+                labels.append(w)
+            for c in w.winfo_children():
+                walk(c)
+        walk(tab)
+        self.assertEqual(entries.count(str(tab._f_text)), 1)
+        self.assertEqual(len([e for e in entries if e != str(tab._f_text)]), 0, entries)   # no dead second filter
+        filter_text = get_strTab('rt_filter', 1) + ':'
+        self.assertEqual([str(w.cget('text')) for w in labels].count(filter_text), 1)
+        self.assertEqual([w for w in labels if w is tab._count], [tab._count])
+        self.assertTrue(tab._count.winfo_ismapped())
 
     def test_config_hints_are_info_icons(self):
         from fnc.str_fnc import get_strTab
