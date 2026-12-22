@@ -77,7 +77,7 @@ class TestHub(_Base):
 
     def test_texts_both_languages(self):
         for lang in ('DE', 'EN'):
-            for key in ('station_alarm', 'station_alarm_port', 'station_alarm_more'):
+            for key in ('station_alarm', 'station_alarm_port', 'station_alarm_more', 'station_alarm_plain'):
                 self.assertIn(key, texts.TEXTS[lang])
             for reason in STATION_ALARM_REASONS:
                 self.assertIn('sa_' + reason, texts.TEXTS[lang])
@@ -148,7 +148,8 @@ class TestCoreApiDxAlarm(unittest.TestCase):
         self.assertEqual(self._run(True), [])
 
     def test_dx_alarm_when_not_subscribed(self):
-        self.assertEqual(self._run(False), ['dx_alarm'])     # MH has the method, hub missed it: not silent
+        self.assertEqual(self._run(False), ['station_alarm', 'dx_alarm'])  # hub missed it: not silent
+        # the config knows only one of them (DEV-Config 02cd102f: station_alarm); the hub drops the other
 
 if __name__ == '__main__':
     unittest.main()

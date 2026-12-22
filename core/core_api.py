@@ -91,9 +91,11 @@ class CoreAPI:
 
             if self._gui():
                 self._gui().dx_alarm()
-            # R41 D7: notify gets the station alarm event with its reason (core/notify hub.on_station_alarm);
-            # 'dx_alarm' only while the hub is not subscribed to it (older MH, no hub)
+            # R41 D7: notify gets the station alarm event with its reason (core/notify hub.on_station_alarm).
+            # Not subscribed (older MH): a plain message under whichever category the config knows -
+            # 'station_alarm' since DEV-Config 02cd102f, 'dx_alarm' before; the other one is not wanted
             if not notify.station_alarm_subscribed():
+                notify.publish('station_alarm', notify.message('station_alarm_plain'), key='station_alarm/old')
                 notify.publish('dx_alarm')
         else:
             if self._mh():
