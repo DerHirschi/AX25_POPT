@@ -19,6 +19,7 @@ from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
 from cfg.guestbook_cfg import getNew_guestbook_cfg, normalize_guestbook_cfg
+from cfg.printer_cfg import getNew_printer_cfg, normalize_printer_cfg
 from cfg.net_inventory_cfg import getNew_net_inventory_cfg, normalize_net_inventory_cfg
 from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
@@ -120,6 +121,7 @@ class Main_CFG:
             'net_inventory': getNew_net_inventory_cfg,   # network inventory, default off (cfg/net_inventory_cfg.py, DEV-UserDB)
             'dx_mode_cfg': getNew_dx_mode_cfg,   # DX mode, by hand only (cfg/dx_mode_cfg.py, DEV-Core PRIO 53)
             'planner_cfg': getNew_planner_cfg,   # planner settings (cfg/planner_cfg.py, DEV-Scheduler PRIO 69)
+            'printer_cfg': getNew_printer_cfg,  # dot matrix/line printer, default off (cfg/printer_cfg.py, DEV-TNC)
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
             'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
@@ -389,6 +391,16 @@ class Main_CFG:
     def set_guestbook_cfg(self, guestbook_cfg: dict):
         """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
         self._config['guestbook'] = normalize_guestbook_cfg(guestbook_cfg)
+
+    # Printer output (DEV-TNC; cfg/printer_cfg.py). Local only (LOCAL_ONLY_SECTIONS), never set remotely.
+    def get_printer_cfg(self) -> dict:
+        """ target, form and echo printing settings, a normalized copy """
+        return normalize_printer_cfg(self._config.get('printer_cfg', {}))
+
+    @_locked
+    def set_printer_cfg(self, printer_cfg: dict):
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
+        self._config['printer_cfg'] = normalize_printer_cfg(printer_cfg)
 
     # Managed external programs (DEV-Direwolf; cfg/ext_process_cfg.py). Local only, never set remotely.
     def get_ext_process_cfg(self) -> list:
