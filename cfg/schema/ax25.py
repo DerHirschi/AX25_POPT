@@ -152,6 +152,18 @@ ENTRIES = [
                'Upper limit of T1 when PoPT has to poll again and again (T1 grows with every poll). Never shorter '
                'than the measured answer time of the link. Together with N2 it sets how fast a vanished peer is '
                'found. Factory 30000 ms. 5000 to 300000.'), 'ms'),
+    P(_PORT + 'parm_tx_confirm', 'ax25.timer', ('Sendebestätigung', 'TX confirmation'),
+      ('Nur KISS-Port mit verwaltetem Dire Wolf im Halbduplex: PoPT startet T1 erst, wenn Dire Wolf das Frame '
+       'tatsächlich gesendet hat (PTT-Zeilen im Log; Instanz-Schalter „Sendebestätigung“, -d o), statt beim '
+       'Übergeben. Vermeidet Nachfragen, während das Frame noch in der Warteschlange des TNC liegt. Ohne '
+       'verwaltete Instanz oder ohne PTT-Zeilen von selbst aus. Neue KISS-Ports ab Werk an (R42), gespeicherte '
+       'Ports behalten ihren Wert.',
+       'Only a KISS port with a managed Dire Wolf in half duplex: PoPT starts T1 when Dire Wolf has really sent '
+       'the frame (PTT lines in its log; instance switch "TX confirmation", -d o), not when handing it over. '
+       'Avoids polls while the frame still waits in the TNC queue. Off by itself without a managed instance or '
+       'without PTT lines. New KISS ports on by default (R42), saved ports keep their value.'),
+      'choice', choices=(('off', ('aus', 'off')), ('ptt', ('PTT von Dire Wolf', 'PTT of Dire Wolf'))),
+      restart=True, protect='access_port', owner=_OWNER),
     _port_int('parm_T1_jitter', 'ax25.timer', ('T1 Zufallszuschlag', 'T1 random addition'),
               ('Zufälliger Zuschlag auf T1 in Prozent, je Verbindung neu gewürfelt. Zwei Stationen, die sich nicht hören '
                '(versteckt hinter einem Digi), laufen sonst im Gleichschritt: Beide antworten auf dieselbe Wiederholung '
