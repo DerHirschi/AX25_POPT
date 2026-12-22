@@ -12,6 +12,9 @@ Neu:
 - Hauptfenster, QSO: Zeitstempel je Kanal. Die Checkbox „Zeit“ in der oberen Statusleiste (neben ANSI) setzt die
   Uhrzeit (HH:MM) vor jede neue Zeile, gesendet und empfangen; nicht vor umbrochene Folgezeilen und nicht in die
   Sprachausgabe. Wird mit dem Kanal gespeichert. Die alte, abgeschaltete „T-S“-Checkbox ist damit ersetzt.
+- Hauptfenster: Die erweiterte obere Statusleiste (Pfeil ▸ mit den aufklappbaren Protokoll-Details) ist
+  abschaltbar – im Reiter Global („Erweiterte Leiste“) und unter Einstellungen › Allgemein in der Zeile der
+  Statusleisten. Aus: die obere Leiste wie bisher. Die Einstellung wird gespeichert; ab Werk an, Details zu.
 - Hauptfenster, Kanalknöpfe: Eine kleine Marke rechts im Knopf zeigt die Kompression des Kanals (⇅● an, ⇅◐ eine
   Richtung, ⇅? wird ausgehandelt, ⇅! Fehler, blasses ⇅: aus, die Gegenstation könnte). Sichtbar, sobald die
   Kompression an der Verbindung hängt (DEV-FileTransfer); bis dahin gibt es keine Marke.

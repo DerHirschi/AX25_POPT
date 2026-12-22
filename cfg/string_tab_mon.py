@@ -559,6 +559,11 @@ _DE_EN = {
                        'saved and applies as soon as the window has room.'),
     # pipe tool settings: problems PipeManager.validate/save reports (SECURITY>GUI-15 MUSS-3)
     'gtab_ts': ('Zeit', 'Time'),
+    'gtab_ax25d_switch': ('Erweiterte Leiste', 'Extended bar'),
+    'gtab_ax25d_switch_tip': ('Obere Statusleiste mit Pfeil ▸ und aufklappbaren Protokoll-Details. Aus: die Leiste '
+                              'wie bisher.',
+                              'Upper status bar with the arrow ▸ and the fold-out protocol details. Off: the bar as '
+                              'before.'),
     # text window font (sketch 22.12.)
     'gtab_text_font': ('Schrift Textfenster', 'Text window font'),
     'gtab_text_font_auto': ('automatisch ({})', 'automatic ({})'),
@@ -608,6 +613,27 @@ _DE_EN = {
 
 _TR_MON = {
     'gtab_ts': ('Tijd', 'Heure', 'Čas', 'Czas', 'Hora', 'Ora', 'Время', 'Час', 'Hora'),
+    'gtab_ax25d_switch': ('Uitgebreide balk', 'Barre étendue', 'Rozšířená lišta', 'Rozszerzony pasek',
+                          'Barra estendida', 'Barra estesa', 'Расширенная строка', 'Розширений рядок',
+                          'Barra ampliada'),
+    'gtab_ax25d_switch_tip': ('Bovenste statusbalk met pijl ▸ en uitklapbare protocoldetails. Uit: de balk zoals '
+                              'voorheen.',
+                              'Barre d\'état supérieure avec la flèche ▸ et les détails du protocole dépliables. '
+                              'Désactivée : la barre comme avant.',
+                              'Horní stavová lišta se šipkou ▸ a rozbalovacími podrobnostmi protokolu. Vypnuto: '
+                              'lišta jako dříve.',
+                              'Górny pasek stanu ze strzałką ▸ i rozwijanymi szczegółami protokołu. Wyłączony: '
+                              'pasek jak dotąd.',
+                              'Barra de estado superior com a seta ▸ e os detalhes do protocolo expansíveis. '
+                              'Desligada: a barra como antes.',
+                              'Barra di stato superiore con la freccia ▸ e i dettagli del protocollo espandibili. '
+                              'Spenta: la barra come prima.',
+                              'Верхняя строка состояния со стрелкой ▸ и раскрываемыми деталями протокола. '
+                              'Выключено: строка как раньше.',
+                              'Верхній рядок стану зі стрілкою ▸ і розгортаними деталями протоколу. Вимкнено: '
+                              'рядок як раніше.',
+                              'Barra de estado superior con la flecha ▸ y los detalles del protocolo desplegables. '
+                              'Desactivada: la barra como antes.'),
     # text window font (sketch 22.12., AI translated): NL FR CZ PL PT IT RU UA ES
     'gtab_text_font': ('Lettertype tekstvenster', 'Police des fenêtres texte', 'Písmo textových oken',
                        'Czcionka okien tekstu', 'Fonte das janelas de texto', 'Carattere finestre testo',

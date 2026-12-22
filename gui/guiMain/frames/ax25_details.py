@@ -14,6 +14,8 @@ import tkinter as tk
 from cfg.constant import FONT_STAT_BAR
 from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE
 
+DETAILS_ENABLED_KEY = 'gui_parm_ax25_details'     # user 22.12.: extended status bar on/off (default on)
+
 VALUE_FONT = 'DejaVu Sans Mono'     # Tk falls back to the default monospace font when it is missing
 ROWS, PAIRS = 3, 5
 

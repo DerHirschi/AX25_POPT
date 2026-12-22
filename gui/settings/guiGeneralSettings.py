@@ -191,6 +191,11 @@ class GeneralSettings(SettingsTab):
                 if what == 'size':
                     tip = self._get('sbsz_limit_tip').format(high) + ' ' + tip
                 Tooltip(box, tip)
+        # user 22.12.: the extended upper bar (arrow + protocol details) is optional
+        box = ttk.Checkbutton(line, text=self._get('gtab_ax25d_switch'),
+                              variable=self._var('ax25_details', bool(form['ax25_details']), kind=tk.BooleanVar))
+        box.pack(side='left', padx=(10, 0))
+        Tooltip(box, self._get('gtab_ax25d_switch_tip'))
 
     def _stat_bar_limits(self) -> dict:
         get_main = getattr(self._root_win, 'get_root_gui', None)
@@ -330,6 +335,7 @@ class GeneralSettings(SettingsTab):
             self._apply_autosave()
             self._apply_stat_bars()
             self._apply_text_font()
+            self._apply_ax25_details(result['gui'].get(model.AX25_DETAILS_KEY, True))
         if 'unit' in parts:
             POPT_CFG.set_unit_cfg(result['unit'])
         if 'log' in parts:
@@ -354,6 +360,13 @@ class GeneralSettings(SettingsTab):
         apply = getattr(get_main() if get_main else None, 'apply_text_font', None)
         if apply is not None:
             apply()
+
+    def _apply_ax25_details(self, on: bool):
+        """ the upper status bar of the main window shows or hides the extended part at once """
+        get_main = getattr(self._root_win, 'get_root_gui', None)
+        apply = getattr(get_main() if get_main else None, 'apply_ax25_details', None)
+        if apply is not None:
+            apply(on)
 
     def _apply_autosave(self):
         try:

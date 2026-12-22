@@ -6,7 +6,7 @@ from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB
 from cfg.constant import FONT_STAT_BAR, STAT_BAR_TXT_CLR, COLOR_MAP, STATUS_BG
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact, bar_cfg, fit_size
-from gui.guiMain.frames.ax25_details import DetailsPane
+from gui.guiMain.frames.ax25_details import DetailsPane, DETAILS_ENABLED_KEY
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from fnc.str_fnc import get_strTab
 
@@ -41,7 +41,10 @@ class AX25StatusFrame(ttk.Frame):
         self.ansi_var           = tk.IntVar(self)       # G8
         # ================================
         # user 22.12.: protocol details fold out under the bar (closed by default, remembered)
-        self.details_open = bool(POPT_CFG.load_guiPARM_main().get('gui_parm_ax25_details_open', False))
+        gui_parm = POPT_CFG.load_guiPARM_main()
+        self.details_open = bool(gui_parm.get('gui_parm_ax25_details_open', False))
+        # user 22.12.: the extended bar is optional - off = the bar as before (no arrow, no details)
+        self.details_enabled = bool(gui_parm.get(DETAILS_ENABLED_KEY, True))
         self._init_ax25status_frame()
         self._init_details()
         compact(self)                   # GUI-79 (a): no vertical padding
@@ -84,11 +87,26 @@ class AX25StatusFrame(ttk.Frame):
 
     def _place_details(self):
         self._details_arrow.configure(text='\u25be' if self.details_open else '\u25b8')     # down / right
+        if not self.details_enabled:
+            self._details_arrow.pack_forget()
+            self._details.pack_forget()
+            return
+        if not self._details_arrow.winfo_manager():
+            first = self._details_arrow.master.pack_slaves()
+            if first:
+                self._details_arrow.pack(side='left', before=first[0])
+            else:
+                self._details_arrow.pack(side='left')
         if self.details_open:
             self._details.pack(side='top', fill='x', expand=False)
             self._details.show(self._gui_root.get_conn(self._gui_root.channel_index))
         else:
             self._details.pack_forget()
+
+    def set_details_enabled(self, on: bool):
+        """ settings / Global tab: offer the extended bar (arrow + details) or show the bar as before """
+        self.details_enabled = bool(on)
+        self._place_details()
 
     def toggle_details(self):
         """ the arrow: open or close the protocol details (saved with the window, guiMain._save_GUIvars) """
@@ -255,7 +273,7 @@ class AX25StatusFrame(ttk.Frame):
     def update_status_bar(self):
         ret = False
         station = self._gui_root.get_conn(self._gui_root.channel_index)
-        if self.details_open:
+        if self.details_enabled and self.details_open:
             self._details.show(station)
         fg, bg = self._get_colorMap()
         if station is not None:

@@ -6,6 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from cfg.popt_config import POPT_CFG
 from gui.guiMain.frames import ax25_details as det
 from test_gui_main_status_bars import _Base, _station
 from gui.guiMain.frames.guiMain_AX25StatusFrame import AX25StatusFrame
@@ -105,6 +106,74 @@ class TestFold(_Base):
         self.bar._details_arrow.event_generate('<Button-1>', x=1, y=1)
         self.root.update()
         self.assertTrue(self.bar.details_open)
+
+
+class TestOptional(_Base):
+    """ user 22.12.: approved 'if the extended upper status bar is optional' - off = the bar as before """
+    def setUp(self):
+        super().setUp()
+        self.bar = AX25StatusFrame(self.gui, self.root)
+        self.bar.pack(fill='x')
+        self.root.deiconify()
+        self.root.update()
+        self.row = self.bar._details_arrow.master
+
+    def test_default_on_arrow_first(self):
+        self.assertTrue(self.bar.details_enabled)
+        self.assertIs(self.row.pack_slaves()[0], self.bar._details_arrow)
+
+    def test_off_is_the_bar_as_before(self):
+        before = [w for w in self.row.pack_slaves() if w is not self.bar._details_arrow]
+        self.bar.toggle_details()                   # even when it was open
+        self.bar.set_details_enabled(False)
+        self.root.update()
+        self.assertEqual(self.row.pack_slaves(), before)
+        self.assertFalse(self.bar._details.winfo_manager())
+        self.gui.conn = _station(vs=2, vr=5)
+        self.bar._details.show = lambda station: self.fail('details shown while off')
+        self.bar.update_status_bar()
+        self.assertEqual(self.bar._status_vs_var.get(), 'VS/VR: 2/5')
+
+    def test_on_again_arrow_back_in_front_and_open_state_kept(self):
+        self.bar.toggle_details()
+        self.bar.set_details_enabled(False)
+        self.bar.set_details_enabled(True)
+        self.root.update()
+        self.assertIs(self.row.pack_slaves()[0], self.bar._details_arrow)
+        self.assertTrue(self.bar._details.winfo_ismapped())
+
+    def test_config_off(self):
+        with mock.patch.object(POPT_CFG, 'load_guiPARM_main', return_value={det.DETAILS_ENABLED_KEY: False}):
+            bar = AX25StatusFrame(self.gui, self.root)
+        self.assertFalse(bar.details_enabled)
+        self.assertFalse(bar._details_arrow.winfo_manager())
+
+
+class TestOptionalSaved(unittest.TestCase):
+    def test_settings_round_trip(self):
+        from gui.settings import general_model as model
+        from test_cfg_general_settings import start
+        gui, unit, log = start()
+        gui.pop(model.AX25_DETAILS_KEY, None)
+        form = model.form_from_cfg(gui, unit, log)
+        self.assertTrue(form['ax25_details'])                       # old config: on, no change
+        result, _errors = model.collect(form, gui, unit, log)
+        self.assertNotIn('gui', model.changed_parts(result, gui, unit, log))
+        form['ax25_details'] = False
+        result, _errors = model.collect(form, gui, unit, log)
+        self.assertIs(result['gui'][model.AX25_DETAILS_KEY], False)
+        self.assertIn('gui', model.changed_parts(result, gui, unit, log))
+        self.assertEqual(model.AX25_DETAILS_KEY, det.DETAILS_ENABLED_KEY)
+
+    def test_main_window_saves_and_global_tab_switches(self):
+        import inspect
+        from gui.guiMain import guiMain
+        from gui.guiMain.frames import guiMain_TabbedSideFrame
+        src = inspect.getsource(guiMain)
+        self.assertIn('guiCfg[DETAILS_ENABLED_KEY] = bool(self.setting_ax25_details.get())', src)
+        side = inspect.getsource(guiMain_TabbedSideFrame)
+        self.assertIn('variable=self._root_class.setting_ax25_details', side)
+        self.assertIn('command=self._root_class.apply_ax25_details', side)
 
 
 

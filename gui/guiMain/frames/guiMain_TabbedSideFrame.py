@@ -448,6 +448,12 @@ class SideTabbedFrame:
                         variable=self._root_class.setting_stat_bar_bottom,
                         command=self._root_class.apply_status_bars,
                         ).place(x=150, y=85)
+        # user 22.12.: extended upper status bar (arrow + protocol details) on/off
+        ttk.Checkbutton(tab4_settings,
+                        text=self._getTabStr('gtab_ax25d_switch'),
+                        variable=self._root_class.setting_ax25_details,
+                        command=self._root_class.apply_ax25_details,
+                        ).place(x=150, y=110)
         ############
         # CH ECHO
         # self._chk_btn_default_clr = self._autotracer_chk_btn.cget('bg')

@@ -40,6 +40,7 @@ from fnc.gui_fnc import get_all_tags
 from sound.popt_sound import SOUND
 from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
+from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 
 
 
@@ -165,6 +166,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_dx_alarm       = tk.BooleanVar(self.main_win)
         self.setting_noty_bell      = tk.BooleanVar(self.main_win)
         self.setting_stat_bar_top   = tk.BooleanVar(self.main_win, value=True)     # GUI-79: AX25StatusFrame
+        self.setting_ax25_details   = tk.BooleanVar(self.main_win, value=True)     # user 22.12.: extended top bar
         self.setting_sprech_gtts    = tk.BooleanVar(self.main_win)     # B-0195: Google voice (online) instead of local
         self.setting_stat_bar_bottom = tk.BooleanVar(self.main_win, value=True)    # GUI-79: ConnStatusBar
         self.setting_mon_encoding   = tk.StringVar( self.main_win)
@@ -448,6 +450,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_parm_channel_index']    = int(self.channel_index)
         guiCfg['gui_parm_text_size']        = int(self.text_size)
         guiCfg['gui_parm_ax25_details_open'] = bool(getattr(self.AX25StatusBar, 'details_open', False))
+        guiCfg[DETAILS_ENABLED_KEY] = bool(self.setting_ax25_details.get())
         guiCfg['gui_parm_connect_history']  = trim_conn_history(dict(self.connect_history))   # cleanup 13g
         # guiCfg['gui_cfg_locator'] = str(self.own_loc)
         # guiCfg['gui_cfg_qth'] = str(self.own_qth)
@@ -500,6 +503,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_noty_bell.set(guiCfg.get('gui_cfg_noty_bell', False))
         self.setting_sprech_gtts.set(SOUND.get_speech_engine() == ENGINE_GTTS)     # B-0195
         self.setting_stat_bar_top.set(bool(guiCfg.get('gui_cfg_stat_bar_top', True)))
+        self.setting_ax25_details.set(bool(guiCfg.get(DETAILS_ENABLED_KEY, True)))
         self.setting_stat_bar_bottom.set(bool(guiCfg.get('gui_cfg_stat_bar_bottom', True)))
         self.apply_status_bars()
         self.setting_mon_encoding.set(guiCfg.get('gui_cfg_mon_encoding', 'Auto'))
@@ -919,6 +923,15 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                 bar.apply_size()
             except tk.TclError as ex:
                 logger.warning(f"GUI-Main: status bar size: {ex}")
+
+    def apply_ax25_details(self, on=None):
+        """ user 22.12.: the extended upper status bar (arrow + protocol details) on/off - Global tab and
+        GUI settings; off = the bar as before. on None: take the Global tab switch """
+        if on is not None:
+            self.setting_ax25_details.set(bool(on))
+        bar = getattr(self, 'AX25StatusBar', None)
+        if bar is not None and hasattr(bar, 'set_details_enabled'):
+            bar.set_details_enabled(bool(self.setting_ax25_details.get()))
 
     def apply_text_font(self):
         """ sketch 22.12.: the text windows take the font of the GUI settings at once """
