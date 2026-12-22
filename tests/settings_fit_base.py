@@ -15,6 +15,9 @@ from unittest.mock import MagicMock, patch
 # room of a page in the settings window: window minus side navigation, buttons and title (as the General test)
 ROOMS = ((1280 - 216, 720 - 110), (1536 - 216, 810 - 110))
 CALLS = ('MD1ABC', 'MD2XYZ', 'MD3QWE-7')
+# ttk themes the user can choose that every test host has (awdark/awlight need data/awthemes-10.4.0, which the
+# remote test copies leave out): KOORDINATION>GUI-2-2, the fit rule holds in every theme
+THEMES = ('default', 'clam', 'alt', 'classic')
 
 
 def all_langs() -> tuple:
@@ -103,11 +106,24 @@ class PageFitTest(unittest.TestCase):
             top.update()
         return top, page
 
-    def misfits(self, page_cls, owner=None, prepare=None, langs=None, tab_keys=None) -> list:
+    def misfits(self, page_cls, owner=None, prepare=None, langs=None, tab_keys=None, themes=None) -> list:
         """ [(room width, tab path, (where, dx, dy))] of every cut or form scroll bar in both rooms;
         prepare(page) may fill the page first (warnings shown, long state texts);
         langs: GUI language indexes to build the page in (default: the configured one), e.g. all_langs();
-        tab_keys: the page keys of the settings window, to narrow the room by the wider tab column of a language """
+        tab_keys: the page keys of the settings window, to narrow the room by the wider tab column of a language;
+        themes: ttk themes to build the page in (default: the current one), e.g. THEMES - rows then start with the
+        theme """
+        if themes:
+            style = ttk.Style(self.root)
+            theme0 = style.theme_use()
+            rows = []
+            try:
+                for theme in [t for t in themes if t in style.theme_names()]:
+                    style.theme_use(theme)
+                    rows += [(theme,) + row for row in self.misfits(page_cls, owner, prepare, langs, tab_keys)]
+            finally:
+                style.theme_use(theme0)
+            return rows
         from cfg.popt_config import POPT_CFG
         from gui.gui_classes import guiCL_fit
         rows = []
@@ -133,12 +149,13 @@ class PageFitTest(unittest.TestCase):
     def assertFits(self, page_cls, owner=None, prepare=None, langs=None, tab_keys=None):
         self.assertEqual(self.misfits(page_cls, owner, prepare, langs, tab_keys), [])
 
-    def assertFitsWiderFonts(self, page_cls, owner=None, factor=1.1, prepare=None, langs=None, tab_keys=None):
+    def assertFitsWiderFonts(self, page_cls, owner=None, factor=1.1, prepare=None, langs=None, tab_keys=None,
+                             themes=None):
         from gui.gui_classes import guiCL_fit
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         try:
             guiCL_fit.scale_fonts(self.root, factor)
-            self.assertEqual(self.misfits(page_cls, owner, prepare, langs, tab_keys), [])
+            self.assertEqual(self.misfits(page_cls, owner, prepare, langs, tab_keys, themes), [])
         finally:
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)

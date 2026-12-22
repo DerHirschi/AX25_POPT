@@ -5,14 +5,15 @@ room of 1280x720 and 1536x810, also with 10 % wider fonts, with three ports, sta
 
 The pages are read from gui/settings/guiSettingsMain.py (self._win_tab and its .update() calls), so a new page is
 checked at once (GUI>GUI-2-2). A page that grows past its room fails here instead of getting a scroll bar.
-Every page in all GUI languages (GUI>GUI-2-8: French was 18 px too wide on the monitor colours with DejaVu).
+Every page in all GUI languages (GUI>GUI-2-8: French was 18 px too wide on the monitor colours with DejaVu), with
++10 % also in the built-in themes clam/alt/classic (KOORDINATION>GUI-2-2).
 OWN_TEST: pages with a fit test of their own; PENDING: pages still being rebuilt - the set only shrinks."""
 import ast
 import importlib
 import os
 import unittest
 
-from settings_fit_base import PageFitTest, all_langs
+from settings_fit_base import THEMES, PageFitTest, all_langs
 
 MAIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'gui', 'settings', 'guiSettingsMain.py')
 OWN_TEST = {
@@ -23,6 +24,13 @@ OWN_TEST = {
     'converse_settings': 'test_gui_converse_settings_fit',
 }
 PENDING = {'notify_settings'}
+# pages that do not fit yet in one of the other themes at +10 % (ws 22.12., bottom row cut by 5-33 px): their
+# owners have the numbers (GUI-2 posts); the set only shrinks
+THEME_PENDING = {
+    'beacon_settings',      # classic: per-beacon button row 5 px
+    'ft_settings',          # alt: section labels 15 px
+    'cfg_transfer_tab',     # classic 33 px, clam 8 px: button under the second frame
+}
 
 
 def window_pages() -> dict:
@@ -74,6 +82,17 @@ class TestPagesFit(PageFitTest):
             with self.subTest(page=key):
                 self.assertFitsWiderFonts(page_class(entry), langs=all_langs(), tab_keys=keys)
 
+    def test_every_page_fits_in_every_theme_with_ten_percent_wider_fonts(self):
+        """ KOORDINATION>GUI-2-2: the built-in themes need more room than 'default' (classic: thicker borders and
+        focus rings) - the worst case of fonts, every language, the other themes """
+        keys = list(window_pages())
+        for key, entry in checked_pages().items():
+            if key in THEME_PENDING:
+                continue
+            with self.subTest(page=key):
+                self.assertFitsWiderFonts(page_class(entry), langs=all_langs(), tab_keys=keys,
+                                          themes=[t for t in THEMES if t != 'default'])
+
 
 class TestPageList(unittest.TestCase):
     def test_all_pages_found(self):
@@ -86,9 +105,9 @@ class TestPageList(unittest.TestCase):
         self.assertEqual(pages['cfg_transfer_tab'], ('gui.settings.cfg_transfer.tab', 'ConfigTransferTab'))
 
     def test_exceptions_name_real_pages(self):
-        """ a renamed page must not hide in OWN_TEST or PENDING """
+        """ a renamed page must not hide in OWN_TEST, PENDING or THEME_PENDING """
         pages = window_pages()
-        for key in list(OWN_TEST) + list(PENDING):
+        for key in list(OWN_TEST) + list(PENDING) + list(THEME_PENDING):
             self.assertIn(key, pages)
         here = os.path.dirname(os.path.abspath(__file__))
         for module in OWN_TEST.values():
