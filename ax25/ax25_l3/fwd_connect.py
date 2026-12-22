@@ -200,6 +200,13 @@ class FwdConnect:
             elif is_leave_command(line):
                 self.expect_back = now + FWD_CONNECT_WINDOW_S
 
+    def note_tx_gap(self):
+        """ text of our CLI went out (from_cli): it may mirror the remote side ('ECHO C BOX'), so it sets nothing, and
+            the line our operator is typing is no line start any more """
+        if self.tx_tail:
+            self.tx_broken = True
+        self.tx_tail = b''
+
     def expect_target(self, target: str, now: float, explicit=False):
         """ an onward connect to target is on its way (a connect command, or a node command of a connect script
             that has no 'C' in it, e.g. a bare alias; explicit: told by the program, expect_onward_connect).

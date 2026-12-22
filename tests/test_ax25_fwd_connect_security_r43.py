@@ -115,6 +115,32 @@ class TestReconnectWindow(_Sec):
         self.assertIs(self.conn.call_by_line, True)
 
 
+class TestFromCli(unittest.TestCase):
+    """ Security AX25-36 (open question), DEV-CLI CLI>AX25-8: on an outgoing link with cli_remote our CLI runs the
+        remote side's lines (ECHO 'C BOX') and sends them over send_data: from_cli=True is no command of ours """
+
+    def conn(self):
+        return SimpleNamespace(_await_disco=False, ft_obj=None, _link_holder_reset=mock.Mock(), is_incoming_conn=False,
+                               tx_buf_rawData=mock.Mock(), _send_gui_QSO_tx=mock.Mock())
+
+    def test_cli_text_sets_nothing(self):
+        conn = self.conn()
+        self.assertTrue(AX25Conn.send_data(conn, b'C BOX\r', from_cli=True))
+        self.assertIsNone(fwd_state(conn).expect)
+        AX25Conn.send_data(conn, b'B\r', from_cli=True)
+        self.assertFalse(fwd_state(conn).expect_back)
+        self.assertTrue(AX25Conn.SEND_FROM_CLI)
+
+    def test_operator_line_split_by_cli_text_is_none(self):
+        conn = self.conn()
+        AX25Conn.send_data(conn, b'C MD4')
+        AX25Conn.send_data(conn, b'ECHO text\r', from_cli=True)
+        AX25Conn.send_data(conn, b'XXX\r')
+        self.assertIsNone(fwd_state(conn).expect)
+        AX25Conn.send_data(conn, b'C MD4XXX\r')                 # a whole line after the CLI text counts
+        self.assertEqual(fwd_state(conn).expect['target'], 'MD4XXX')
+
+
 class TestSoll2LineStart(_Sec):
     def test_line_start_over_frame_borders(self):
         self.send(b'C BOX\r')

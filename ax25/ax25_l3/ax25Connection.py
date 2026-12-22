@@ -157,6 +157,7 @@ class AX25Conn:
     _eax_sent = False       # last connect request was SABME (P3c/P3d)
     # TX confirmation (R41, doc/protokolle/TX_BESTAETIGUNG.md section 5): class defaults for subclasses without __init__
     _t1_anchor = None       # the queued frame (I, or command with P) that started T1 last; its confirmation moves T1
+    SEND_FROM_CLI = True    # send_data takes from_cli (L4 sessions, Telnet, local links do not: check this first)
     _t1_dur = 0.0           # duration of T1 set by set_T1, s (incl. retry growth, without the EAX block)
     _srtt_end = None        # smoothed answer time measured from the end of our transmission, s (None: no sample yet)
     _t1_hold_since = None   # rule 6: time of the first hold of this T1 start (None: not held)
@@ -583,7 +584,8 @@ class AX25Conn:
                   data: bytes,
                   gui_echo=True,
                   file_trans=False,
-                  use_prp=False
+                  use_prp=False,
+                  from_cli=False
                   ):
         """
         Normale Daten von CLI oder GUI(QSO)
@@ -591,6 +593,8 @@ class AX25Conn:
         :param gui_echo:    bool = TX-Echo an GUI zurück
         :param file_trans:  bool = Ist Filetransfer (Daten sind für Dateiübertragung)
         :param use_prp:     bool = PRP nutzen, wenn es Sinn macht (Daten komprimiert werden können)
+        :param from_cli:    bool = text of our CLI (its answers, ECHO of the remote side's line): never a connect
+                            command of ours for the onward connect detection (Security AX25-36, DEV-CLI CLI>AX25-8)
         :return: bool
         """
         if self._await_disco:
@@ -605,7 +609,10 @@ class AX25Conn:
             return False
         self._link_holder_reset()
         if not file_trans and not self.is_incoming_conn:
-            fwd_state(self).note_tx(data, time.time())     # a connect command to the node (fwd_connect)
+            if from_cli:
+                fwd_state(self).note_tx_gap()               # our CLI's text: no command, its line is none either
+            else:
+                fwd_state(self).note_tx(data, time.time())  # a connect command to the node (fwd_connect)
         # Send via PRP CLI-ESC
         if use_prp:
             # Version Check & CLI-ESC enabled & is sendet compressed?
