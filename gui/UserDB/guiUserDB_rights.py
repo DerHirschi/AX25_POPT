@@ -6,7 +6,7 @@ from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
-from core.rights.legacy import NO_LOGIN_WARN_RIGHTS, no_login_warn_rights
+from core.rights.legacy import no_login_warn_rights
 from fnc.str_fnc import get_strTab
 from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
 from gui.gui_classes.guiCL_cmd_rights import confirm_no_login
@@ -310,9 +310,6 @@ class GUI_PRP_Rights(ttk.Frame):
         allowed_w = set()
 
         allowed_wo.update(rights.get('no_login', []))
-        # F-RM1: what is ticked by loading is not asked again ('all' ticks every box)
-        loaded = NO_LOGIN_WARN_RIGHTS if 'all' in allowed_wo else no_login_warn_rights(list(allowed_wo))
-        self._no_login_ok = set(loaded)
         allowed_w.update(rights.get('with_login', []))
         for func, var in self._vars_wo.items():
             if func in allowed_wo or 'all' in allowed_wo:
@@ -327,6 +324,8 @@ class GUI_PRP_Rights(ttk.Frame):
                     var[1].configure(state='disabled')
                 else:
                     self._vars_w[func][0].set(False)
+        # F-RM1 (DEV-Rechte): what loading ticked without login is not asked again
+        self._no_login_ok = set(no_login_warn_rights([f for f, var in self._vars_wo.items() if var[0].get()]))
 
 
     def _load_current(self):
