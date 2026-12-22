@@ -1704,6 +1704,8 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Start: „PoPT.py --setup --call …“ mit Bildschirm und ohne --nogui hat die Angaben bisher still übergangen und den
+  Einrichtungsassistenten geöffnet. Jetzt bricht der Start mit einem klaren Hinweis ab (--nogui ergänzen).
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.
