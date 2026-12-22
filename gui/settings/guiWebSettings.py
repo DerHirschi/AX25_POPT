@@ -40,7 +40,7 @@ class WebSettings(SettingsTab):
         self._inner_tabs = {}           # area -> inner notebook (BBS web: connection, functions)
 
         areas = ttk.Notebook(self)
-        areas.pack(fill='both', expand=True, padx=10, pady=(10, 4))
+        areas.pack(fill='both', expand=True, padx=10, pady=(4, 2))     # user 22.12.: height for wider fonts
         for area in AREAS:
             areas.add(self._build_area(areas, area), text=f' {wm.area_title(area, self._lang)} ')
         foot = ttk.Frame(self)
@@ -59,12 +59,12 @@ class WebSettings(SettingsTab):
         """ One sub-tab: left connection and TLS (with the hints), right the limits. BBS web: the functions of the
         web page on an inner tab of their own (user 22.12., settings without scroll bars). """
         has_funcs = any(f['key'] in FUNC_KEYS for f in wm.fields(area))
-        outer = page = ttk.Frame(parent, padding=(6, 6))
+        outer = page = ttk.Frame(parent, padding=(4, 2))
         funcs = None
         if has_funcs:
             inner = ttk.Notebook(outer)
             inner.pack(fill='both', expand=True)
-            page = ttk.Frame(inner, padding=(6, 6))
+            page = ttk.Frame(inner, padding=(4, 4))
             funcs = ttk.Frame(inner, padding=(10, 8))
             funcs.columnconfigure(1, weight=1)
             inner.add(page, text=f' {self._get("web_grp_conn")} ')
