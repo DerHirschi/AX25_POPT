@@ -17,7 +17,7 @@ class TestPages(unittest.TestCase):
     def test_flat_row_every_page_a_short_text(self):
         self.assertEqual(set(sp.SHORT), set(sp.PAGES))
         self.assertEqual(sp.PAGES[0], 'kanal')
-        self.assertEqual(sp.GROUPS, {'settings': ('kanal', 'global'), 'post': ('bbs', 'boxmail')})   # user 22.12.
+        self.assertEqual(sp.GROUPS, {'settings': ('kanal', 'global'), 'post': ('bbs', 'boxmail', 'aprs')})
         self.assertEqual(sp.main_row(), ['settings', 'connects', 'mh', 'tracer', 'routing', 'schema', 'monitor',
                                          'post', 'prp', 'plot'])
         self.assertEqual(sp.group_of('boxmail'), 'post')
@@ -155,13 +155,25 @@ class TestShowHide(unittest.TestCase):
         self.side.show_page('mh', True)
         self.assertEqual(self.shown(), [sp.GROUP_SHORT.get(i) or sp.SHORT[i] for i in sp.main_row(sp.PAGES[:-1])])
 
+    def test_aprs_alarm_off_while_shown(self):
+        calls = []
+        self.side._aprs_msgs = SimpleNamespace(tasker=lambda: False)
+        alarm = {'on': True}
+        self.side._root_class = SimpleNamespace(
+            Alarm_Frame=SimpleNamespace(is_aprsMail_alarm=lambda: alarm['on']),
+            reset_aprsMail_alarm=lambda: (calls.append(1), alarm.update(on=False)))
+        self.side._update_aprs_msgs()
+        self.side._update_aprs_msgs()
+        self.assertEqual(calls, [1])
+
     def test_post_inner_tabs(self):
         self.assertTrue(self.side.select_page('boxmail'))
         self.assertEqual(self.side._page_now(), 'boxmail')
         self.side.show_page('bbs', False)
-        self.assertEqual(self.shown(self.side._sub_nbs['post']), ['Box'])
+        self.assertEqual(self.shown(self.side._sub_nbs['post']), ['Box', 'APRS'])
         self.assertIn('Post', self.shown())
-        self.side.show_page('boxmail', False)                   # no shown page left: the group goes too
+        self.side.show_page('boxmail', False)
+        self.side.show_page('aprs', False)                      # no shown page left: the group goes too
         self.assertNotIn('Post', self.shown())
         self.assertEqual(self.side._page_now(), 'kanal')
         self.side.show_page('bbs', True)

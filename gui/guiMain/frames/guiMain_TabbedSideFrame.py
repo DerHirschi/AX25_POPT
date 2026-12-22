@@ -25,6 +25,7 @@ from gui.routing.status_view import RoutingStatusView
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
 from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
+from gui.aprs.aprs_side_view import APRSMsgSideView
 from sound.popt_sound import SOUND
 
 
@@ -117,6 +118,9 @@ class SideTabbedFrame:
         # Box mail list (DEV-GUI 22.12., WinSTOP idea): passive list of a foreign box
         self._boxmail = BoxMailView(post, self._root_class, self._getTabStr, height=8)
         self._add_page(post, 'boxmail', self._boxmail)
+        # APRS messages (DEV-APRS, KOORDINATION>APRS-31 / GUI-98): list like the BBS tab, opens the message window
+        self._aprs_msgs = APRSMsgSideView(post, self._root_class, self._getTabStr, height=8)
+        self._add_page(post, 'aprs', self._aprs_msgs)
         tab_prp         = self._add_page(nb, 'prp', ttk.Frame(nb))
         if plot_frame:
             self.side_plot = self._side_frame(plot_frame)
@@ -859,10 +863,20 @@ class SideTabbedFrame:
             return self._schema.tasker()
         if page == 'boxmail':
             return self._boxmail.tasker()
+        if page == 'aprs':
+            return self._update_aprs_msgs()
         if page in self._tasker_dict:
             self._tasker_dict[page]()
             return True
         return False
+
+    def _update_aprs_msgs(self):
+        """ APRS tab shown: its list is seen, so the APRS mail alarm sign goes off (as with the message window) """
+        ret = self._aprs_msgs.tasker()
+        alarm = getattr(getattr(self._root_class, 'Alarm_Frame', None), 'is_aprsMail_alarm', None)
+        if callable(alarm) and alarm() and hasattr(self._root_class, 'reset_aprsMail_alarm'):
+            self._root_class.reset_aprsMail_alarm()
+        return ret
 
     def _update_routing_status(self):
         """Routing tab: published engine snapshot, no lock in the Tk thread."""
@@ -1311,7 +1325,7 @@ class SideTabbedFrame:
 
     # ================================ pages (side_pages.py)
     _FULL_KEY = {'kanal': 'channel', 'routing': 'rt_side_tab', 'schema': 'sy_side_tab', 'bbs': 'bbs_side_tab',
-                 'boxmail': 'bxm_side_tab', 'prp': 'prp_settings', 'plot': 'stat_bw_tab'}
+                 'boxmail': 'bxm_side_tab', 'prp': 'prp_settings', 'plot': 'stat_bw_tab', 'aprs': 'aprs_side_tab_tip'}
     _FULL_TEXT = {'global': 'Global', 'connects': 'Connects', 'mh': 'MH', 'tracer': 'Tracer', 'monitor': 'Monitor'}
 
     def _full_text(self, page: str) -> str:

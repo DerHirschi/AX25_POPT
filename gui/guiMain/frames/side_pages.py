@@ -10,13 +10,13 @@ An old value (< CODE_BASE, the index in the flat notebook of up to R40) is read 
 No Tk here: the layout and the saved values are testable without a display.
 """
 PAGES = ('kanal', 'global', 'connects', 'mh', 'tracer', 'routing', 'schema', 'monitor', 'bbs', 'boxmail', 'prp',
-         'plot')
+         'plot', 'aprs')         # new pages at the end: the saved codes stay
 # short tab texts (the full, translated name is the tooltip); language-neutral, easy to change here
 SHORT = {'kanal': 'Ch', 'global': 'Gl', 'connects': 'Con', 'mh': 'MH', 'tracer': 'Tr', 'routing': 'Rt',
-         'schema': 'Sy', 'monitor': 'Mon', 'bbs': 'BBS', 'boxmail': 'Box', 'prp': 'PRP', 'plot': 'BW'}
+         'schema': 'Sy', 'monitor': 'Mon', 'bbs': 'BBS', 'boxmail': 'Box', 'prp': 'PRP', 'plot': 'BW', 'aprs': 'APRS'}
 # groups with inner tabs (user 22.12. ~18:10/~18:20, KOORDINATION>GUI-99/-100): Einstellungen (channel, Global) and
-# Post (APRS messages will join it, KOORDINATION>GUI-98); every other page is a tab of its own
-GROUPS = {'settings': ('kanal', 'global'), 'post': ('bbs', 'boxmail')}
+# Post (with the APRS messages of DEV-APRS, KOORDINATION>GUI-98); every other page is a tab of its own
+GROUPS = {'settings': ('kanal', 'global'), 'post': ('bbs', 'boxmail', 'aprs')}
 GROUP_SHORT = {'settings': 'Set', 'post': 'Post'}
 GROUP_KEY = {'settings': 'settings', 'post': 'gtab_side_post'}     # full name (tooltip)
 TAB_STYLE = 'Side.TNotebook'       # the side frames' notebooks: less padding per tab (~425 px, +10 % fonts)
