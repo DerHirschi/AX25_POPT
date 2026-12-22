@@ -62,7 +62,8 @@ PUBLIC_METHODS = [
     'net_seen_day_add', 'net_station_get', 'net_station_info',
     'net_station_upsert', 'net_stations', 'net_summary',
     'check_tables_exists', 'close_db', 'conn_hist_count', 'conn_hist_delete_all', 'conn_hist_delete_older', 'conn_hist_import',
-    'conn_hist_insert', 'conn_hist_page', 'create_db_tables', 'db_commit', 'fwd_node_get', 'pms_copy_outMsg_by_MID',
+    'conn_hist_insert', 'conn_hist_page', 'conn_hist_route_stats', 'create_db_tables', 'db_commit', 'fwd_node_get',
+    'pms_copy_outMsg_by_MID',
     'pms_get_active_fwd_q', 'pms_get_active_fwd_q_for_GUI', 'pms_get_bid', 'pms_save_outMsg_by_MID',
     'pms_setFlag_fwdQ_by_MID', 'pms_setFlag_outMsg_by_MID', 'pms_set_bid', 'transaction', 'update_db_tables',
 ]
