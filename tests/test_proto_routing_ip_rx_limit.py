@@ -10,7 +10,7 @@ DEV-NetRom's tests/test_routing_ip_rx_limit.py:
    ip.limits.ax25_mtu 256, DF gives ICMP 'fragmentation needed'). The fragments: offsets in 8-octet steps without
    gap or overlap, MF on all but the last, the same ident; 256 octets one frame, 257 two; forwarded with DF the
    sender gets 'fragmentation needed' with the next-hop MTU 256.
-3. B is the destination of the fragments. expectedFailure IP-RX2: PoPT does not reassemble; a fragment for the own
+3. B is the destination of the fragments (IP-RX2, fixed in 954a7a4c: reassembly). Before: a fragment for the own
    address goes to 'unknown protocol' - B answers ICMP 'protocol unreachable' to each fragment (RFC 1122 3.2.2: no
    ICMP error for a fragment other than the first) and the ping of 600 octets gets no echo reply.
 Calls MD<n>xxx / the sim nodes, addresses 10.91.x.x, invented.
@@ -190,17 +190,57 @@ class TestReassemblyAtThePeer(TestPoptToPopt):
     def b_answers(self):
         return [c.parse_ip(s[3]) for s in self.sent_b if s[2] == c.PID_IP]
 
-    @unittest.expectedFailure       # IP-RX2 (Testwache 22.12.): no reassembly, ping over 256 octets unanswered
+    def b_gets(self, frames):
+        for data in frames:
+            self.port_rx(self.b, _ui_conf(self.b.node_call, data))
+
+    def a_frames(self, size):
+        """ A's fragments of a ping, not yet at B """
+        with self.a.db.lock:
+            self.a.ip.router.send(self.a.ip.my_ip, IP('10.91.1.2'), c.ICMP_PTCL,
+                                  c.build_echo(c.ICMP_ECHO, 9, 1, b'y' * (size - c.IPLEN - 8)))
+        frames = [s[3] for s in self.sent_a if s[2] == c.PID_IP]
+        self.sent_a.clear()
+        return frames
+
+    def reply_at_a(self):
+        """ B's answer back to A: A takes one datagram (the echo reply, reassembled) """
+        before = self.a.ip.mib['ipInDelivers']
+        frames = [s[3] for s in self.sent_b if s[2] == c.PID_IP]
+        self.sent_b.clear()
+        for data in frames:
+            self.port_rx(self.a, _ui_conf(self.a.node_call, data))
+        return frames, self.a.ip.mib['ipInDelivers'] - before
+
     def test_ping_600_answered(self):
         self.a_sends(600)
-        self.assertEqual(self.b.ip.counters.get('ipInDelivers', 0), 1)
-        replies = []
-        for h, payload in self.b_answers():
-            if not h.is_fragment:
-                replies.append(c.parse_icmp(payload)['type'])
-        self.assertTrue(replies or any(h.is_fragment for h, _p in self.b_answers()), 'no echo reply')
+        self.assertEqual(self.b.ip.mib['ipInDelivers'], 1)
+        frames, delivered = self.reply_at_a()
+        self.assertGreater(len(frames), 1, 'echo reply of 600 octets not fragmented')
+        self.assertTrue(all(len(f) <= 256 for f in frames))
+        self.assertEqual(delivered, 1, 'echo reply not delivered at A')
 
-    @unittest.expectedFailure       # IP-RX2: ICMP 'protocol unreachable' to every fragment
+    def test_fragments_in_reverse_order_and_doubled(self):
+        frames = self.a_frames(1000)
+        self.assertGreater(len(frames), 2)
+        self.b_gets(list(reversed(frames)) + frames[1:2])
+        self.assertEqual(self.b.ip.mib['ipInDelivers'], 1)
+        self.assertEqual(self.reply_at_a()[1], 1)
+
+    def test_a_lost_fragment_gives_nothing(self):
+        frames = self.a_frames(1000)
+        self.b_gets(frames[:1] + frames[2:])
+        self.assertEqual(self.b.ip.mib['ipInDelivers'], 0)
+        self.assertEqual([s for s in self.sent_b if s[2] == c.PID_IP], [], 'answer to an incomplete datagram')
+
+    def test_two_pings_interleaved(self):
+        f1 = self.a_frames(600)
+        f2 = self.a_frames(700)
+        self.assertNotEqual(c.parse_ip(f1[0])[0].ident, c.parse_ip(f2[0])[0].ident)
+        mixed = [f for pair in zip(f1, f2) for f in pair] + f2[len(f1):] + f1[len(f2):]
+        self.b_gets(mixed)
+        self.assertEqual(self.b.ip.mib['ipInDelivers'], 2)
+
     def test_no_icmp_error_for_later_fragments(self):
         """ RFC 1122 3.2.2: an ICMP error message is not sent for a datagram fragment other than the first """
         frames = self.a_sends(600)
