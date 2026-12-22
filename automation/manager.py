@@ -48,6 +48,7 @@ _CTRL = re.compile(r'[\x00-\x1f\x7f]')
 SET_ALARMS = ('pms', 'aprs', 'sysop')
 # day of the last 'time' event per rule: a restart inside the 2 min of catch-up does not run it twice
 TIME_STATE_FILE = os.path.join('automation', 'time_done.json')
+BRAKE_STATE_FILE = os.path.join('automation', 'send_brake.json')     # sends of the last hour(s)
 
 
 def _popt_cfg():
@@ -105,6 +106,7 @@ class AutomationManager:
         self.plan_provider = RuleProvider(self.engine.rules, clock)
         self.engine.on_result = self.plan_provider.on_result
         self.engine.on_time_done = self._write_time_done
+        self.engine.brake.on_send = self._write_brake
 
     # ------------------------------------------------------------ rules
     def set_user_rules(self, rules):
@@ -156,6 +158,7 @@ class AutomationManager:
         if not self._time_loaded:
             self._time_loaded = True
             self.engine.load_time_done(self._read_time_done())
+            self.engine.brake.load_state(self._read_json(BRAKE_STATE_FILE, 'send brake state'))
         if not self._stored_loaded:
             try:
                 self._load_stored()
@@ -179,7 +182,7 @@ class AutomationManager:
         self._pulse_tick()
 
     # ------------------------------------------------------------ 'time' events over a restart
-    def _time_path(self):
+    def _state_path(self, name):
         base = self._data_dir
         if base is None:
             try:
@@ -187,10 +190,13 @@ class AutomationManager:
                 base = CFG_data_path
             except ImportError:
                 return None
-        return os.path.join(base, TIME_STATE_FILE)
+        return os.path.join(base, name)
 
-    def _read_time_done(self) -> dict:
-        path = self._time_path()
+    def _time_path(self):
+        return self._state_path(TIME_STATE_FILE)
+
+    def _read_json(self, name, what) -> dict:
+        path = self._state_path(name)
         if path is None or not os.path.exists(path):
             return {}
         try:
@@ -198,31 +204,42 @@ class AutomationManager:
                 data = json.load(f)
             return data if isinstance(data, dict) else {}
         except (OSError, ValueError) as ex:
-            logger.warning(LOG_TAG + f"time state not read: {ex!r}")
+            logger.warning(LOG_TAG + f"{what} not read: {ex!r}")
             return {}
 
-    def _write_time_done(self, data: dict):
-        """ engine.on_time_done: at most once per day and time rule """
-        path = self._time_path()
+    def _read_time_done(self) -> dict:
+        return self._read_json(TIME_STATE_FILE, 'time state')
+
+    def _write_json(self, name, data: dict, what):
+        """ whole file or nothing (mkstemp + os.replace) """
+        path = self._state_path(name)
         if path is None:
             return
         tmp = None
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.time_done_')
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.state_')
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 json.dump(data, f)
             os.replace(tmp, path)
             tmp = None
         except OSError as ex:
-            log_throttled(logger, logging.WARNING, 'automation_time_state',
-                          LOG_TAG + f"time state not written: {ex!r}", throttle=self._throttle)
+            log_throttled(logger, logging.WARNING, f'automation_state_{name}',
+                          LOG_TAG + f"{what} not written: {ex!r}", throttle=self._throttle)
         finally:
             if tmp is not None:
                 try:
                     os.remove(tmp)
                 except OSError as ex:
-                    logger.debug(LOG_TAG + f"time state temp file: {ex!r}")
+                    logger.debug(LOG_TAG + f"{what} temp file: {ex!r}")
+
+    def _write_time_done(self, data: dict):
+        """ engine.on_time_done: at most once per day and time rule """
+        self._write_json(TIME_STATE_FILE, data, 'time state')
+
+    def _write_brake(self, data: dict):
+        """ brake.on_send: after each radio send (at most BRAKE_GLOBAL_PER_HOUR per hour) """
+        self._write_json(BRAKE_STATE_FILE, data, 'send brake state')
 
     def _plan_sync(self):
         """ register at the planner of the scheduler tasker (once it exists), then keep it up to date """

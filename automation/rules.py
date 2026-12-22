@@ -67,6 +67,7 @@ BRAKE_WARN_BELOW = 60.0         # GUI: lower only after a warning
 BRAKE_REMOTE_MIN = 60.0         # from remote: hard lower limit
 BRAKE_HARD_MIN = 10.0           # local: hard lower limit of the interval (review R20c)
 BRAKE_HARD_MAX_PER_HOUR = 60    # per rule: hard upper limit of sends per hour
+BRAKE_MAX_INTERVAL = 7 * 86400.0    # upper limit of min_interval_s (brake_limits)
 
 DX_MAX_MIN = (5, 480)            # same range as dx_mode_cfg max_min
 DX_BY = ('hand', 'dx_alarm', 'rule', 'cli')       # who switched the DX mode (core/dx_mode.py start/stop by)
@@ -289,7 +290,7 @@ def brake_limits(rule: dict) -> tuple:
     """ (interval s, sends per hour) of a rule, clamped to the hard limits """
     brake = rule.get('brake') or {}
     floor = BRAKE_REMOTE_MIN if rule.get('source') == 'remote' else BRAKE_HARD_MIN
-    interval = _num(brake.get('min_interval_s', BRAKE_MIN_INTERVAL), BRAKE_MIN_INTERVAL, floor, 7 * 86400.0)
+    interval = _num(brake.get('min_interval_s', BRAKE_MIN_INTERVAL), BRAKE_MIN_INTERVAL, floor, BRAKE_MAX_INTERVAL)
     per_hour = int(_num(brake.get('max_per_hour', BRAKE_PER_HOUR), BRAKE_PER_HOUR, 1, BRAKE_HARD_MAX_PER_HOUR))
     return interval, per_hour
 
@@ -305,6 +306,9 @@ class SendBrake:
         self._hist = {}             # rule id: deque of send times (last hour)
         self._global = deque()
         self.denied = 0
+        # fnc(state dict) after each allowed send, e.g. to keep it in a file, so a restart does not open the
+        # brake again (decision Koordination 22.12. b, all triggers); None = memory only
+        self.on_send = None
 
     @staticmethod
     def _trim(dq, now):
@@ -333,7 +337,54 @@ class SendBrake:
         self._last[(rid, action_idx)] = now
         hist.append(now)
         self._global.append(now)
+        if self.on_send is not None:
+            try:
+                self.on_send(self.state())
+            except Exception as ex:         # the send itself is allowed; only the copy on disk is missing
+                logger.error(LOG_TAG + f"send brake listener: {ex!r}")
         return True, ''
+
+    def state(self) -> dict:
+        """ the sends of the brake as JSON-ready data: {'last': [[rule id, action, time]], 'hist': {rule id:
+        [time]}, 'global': [time]} (wall clock, so it is still right after a restart) """
+        now = self._clock()
+        self._trim(self._global, now)
+        return {
+            'last': [[rid, idx, t] for (rid, idx), t in self._last.items() if now - t < BRAKE_MAX_INTERVAL],
+            'hist': {rid: list(dq) for rid, dq in self._hist.items() if dq and dq[-1] > now - 3600.0},
+            'global': list(self._global),
+        }
+
+    def load_state(self, data):
+        """ sends of the last run (state()); wrong entries are left out. A time in the future (clock set back)
+        counts as now: the brake stays closed rather than open. """
+        now = self._clock()
+        bad = 0
+
+        def when(val):
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or val != val:
+                return None
+            return min(float(val), now)
+
+        last, hist, glob = {}, {}, deque()
+        data = data if isinstance(data, dict) else {}
+        for item in data.get('last') or []:
+            ok = isinstance(item, (list, tuple)) and len(item) == 3 and isinstance(item[0], str) \
+                and isinstance(item[1], int) and not isinstance(item[1], bool) and when(item[2]) is not None
+            if not ok:
+                bad += 1
+                continue
+            last[(item[0], item[1])] = when(item[2])
+        for rid, times in (data.get('hist') or {}).items() if isinstance(data.get('hist'), dict) else ():
+            got = sorted(t for t in map(when, times if isinstance(times, list) else []) if t is not None)
+            if isinstance(rid, str) and got:
+                hist[rid] = deque(t for t in got if t > now - 3600.0)
+            else:
+                bad += 1
+        glob.extend(sorted(t for t in map(when, data.get('global') or []) if t is not None and t > now - 3600.0))
+        if bad:
+            logger.warning(LOG_TAG + f"send brake state: {bad} wrong entr(y/ies) left out")
+        self._last, self._hist, self._global = last, hist, glob
 
 
 # ---------------------------------------------------------------------------- facts

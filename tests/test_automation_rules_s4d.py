@@ -3,6 +3,8 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 DEV-Automation S4d: radio actions of the rule core (beacon, APRS beacon, AutoMail) behind the
 send brake, and the time window of the scheduler (PoPTSchedule.is_active).
 """
+import shutil
+import tempfile
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -84,8 +86,11 @@ class RadioBase(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def make(self, rules):
+        tmp = tempfile.mkdtemp(prefix='auto_s4d_')        # own send brake file per test (decision b)
+        self.addCleanup(shutil.rmtree, tmp, True)
         self.mgr = AutomationManager(get_port_handler=lambda: self.ph, store=SensorStore(clock=self.clock),
-                                     clock=self.clock, cfg=self.cfg, now=lambda: datetime(2026, 12, 21, 12, 0))
+                                     clock=self.clock, cfg=self.cfg, now=lambda: datetime(2026, 12, 21, 12, 0),
+                                     data_dir=tmp)
         self.mgr.set_user_rules(rules)
         return self.mgr
 
