@@ -1,0 +1,21 @@
+# PoPT CLI-Hilfe (automation, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Automation: eigene Regeln, Sendebremse und Meldungen
+@see SCHED, BEACON, SYS
+@sysop
+Regeln verbinden einen Auslöser (Uhrzeit, Zeitfenster, GPIO, Alarm, Sensor,
+DX-Modus, CLI, MQTT) mit Aktionen (GPIO, Variable, Sysop-Meldung, Bake,
+APRS-Bake, AutoMail, DX-Modus). Eingerichtet werden sie am PoPT-Rechner.
+Sendebremse: Bake, APRS-Bake und AutoMail senden je Aktion höchstens alle
+600 s (mindestens 10 s), je Regel 6 mal pro Stunde (1 bis 60), alle Regeln
+zusammen 20 mal pro Stunde. Sie lässt sich nicht abschalten und gilt auch
+über einen Neustart von PoPT.
+Ist der Port einer Bake ausgefallen, sendet PoPT nicht nach. Der Monitor
+und die Benachrichtigung (Kategorie „Port läuft nicht“) melden je Regel
+höchstens alle 15 Minuten: nicht gesendet, Port down. Der Planer zeigt
+„nicht gesendet“. Die Sendebremse zählt den Versuch nicht.
+Regeln aus einer fremden Konfiguration kommen ausgeschaltet und als
+„importiert“ markiert, Regeln mit GPIO-Aktion nie. Eingeschaltet werden sie
+nur am PoPT-Rechner, nachdem PoPT gezeigt hat, was sie senden.
+Eine fehlerhafte Regel wird mit Grund abgelehnt (Log), die anderen laufen
+weiter. Eine Uhrzeit-Regel läuft einmal am Tag, auch über einen Neustart;
+in der Lücke beim Wechsel auf Sommerzeit um 03:00.

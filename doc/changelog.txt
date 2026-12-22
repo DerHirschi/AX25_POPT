@@ -1,6 +1,14 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Automation: Die Sendebremse der Regeln gilt jetzt auch über einen Neustart von PoPT, für jeden Auslöser.
+  Ist der Port einer Bake ausgefallen, sendet die Regel nicht und PoPT sendet nicht nach. Im Monitor und über
+  die Benachrichtigung (Kategorie „Port läuft nicht“) kommt je Regel höchstens alle 15 Minuten „nicht
+  gesendet, Port down“; der Planer zeigt „nicht gesendet“. Die Sendebremse zählt solche Versuche nicht, auch
+  nicht bei ausgeschalteten Baken oder ruhigem DX-Modus. Eine fehlerhafte oder absichtlich verbogene Regel wird
+  mit Grund abgelehnt, die übrigen Regeln und die GPIO-Alarmregeln laufen weiter. Nur ein neuer Name startet
+  eine Regel nicht mehr neu. Uhrzeit-Regeln in der Lücke beim Wechsel auf Sommerzeit laufen einmal um 03:00.
+  Neues Hilfethema für Sysops: HELP AUTOMATION.
 - Statistik: Ansichten über lange Zeiträume (Monat, Jahr) rechnen deutlich schneller. Mit einem Jahr Minutenwerten
   wurde die Jahresansicht auf einem Raspberry Pi vorher nicht fertig.
 - Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Schalter "altes PoPT-Prompt erlauben" je Station
