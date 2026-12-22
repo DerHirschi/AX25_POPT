@@ -34,11 +34,14 @@ The nightly backup and check of PoPT (and tools/popt_dbtool.py) only work
 with SQLite so far. With MySQL/MariaDB the night job says once in the log
 that it does not back up; cleaning up old entries still runs.
 Back up the database yourself, e.g. every night:
-  mariadb-dump --single-transaction --routines --databases popt_db | gzip > popt_db_$(date +%F).sql.gz
+  mariadb-dump --single-transaction --routines popt_db | gzip > popt_db_$(date +%F).sql.gz
 (with MySQL the program is called mysqldump). --single-transaction backs up
 while PoPT runs, without locks, as long as all tables are InnoDB (default).
 Do not put the password on the command line; put it into ~/.my.cnf
 (section [client], mode 600).
-Restore with PoPT stopped, into an empty database:
-  gunzip < file.sql.gz | mariadb
-Then check the database name in the settings under "Database".
+Restore with PoPT stopped, into a new, empty database:
+  mariadb -e "CREATE DATABASE popt_db_restore"
+  gunzip < popt_db_DATE.sql.gz | mariadb popt_db_restore
+Then give the PoPT user rights on it (GRANT as in section 2) and set the
+database name in the settings under "Database" to popt_db_restore. The old
+database stays untouched until you are sure.
