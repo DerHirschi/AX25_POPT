@@ -1889,6 +1889,8 @@ Fixes:
   UTC. Andere unbekannte $-Variablen bleiben wie bei FBB stehen.
 - Baken: Eine Bake, deren Absender noch auf NOCALL stand, verschwand beim nächsten OK in den Einstellungen. Sie
   bleibt jetzt als Entwurf gespeichert und sendet erst, wenn ein Absender eingetragen ist.
+- Start: „PoPT.py --setup --call …“ mit Bildschirm und ohne --nogui hat die Angaben bisher still übergangen und den
+  Einrichtungsassistenten geöffnet. Jetzt bricht der Start mit einem klaren Hinweis ab (--nogui ergänzen).
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.
