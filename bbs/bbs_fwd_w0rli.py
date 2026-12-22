@@ -12,7 +12,7 @@ Pure module: no Tk, no core, no database.
 """
 import re
 
-from bbs.bbs_charset import prop_addr_ok
+from bbs.bbs_charset import prop_addr_ok, prop_bid_ok
 from bbs.bbs_constant import (FWD_RESP_OK, FWD_RESP_N_OK, FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_HLD,
                               FWD_RESP_ERR, GET_MSG_STRUC)
 
@@ -112,8 +112,8 @@ def parse_send_cmd(line, partner_call=''):
         elif not to_call:
             to_call = tok
         i += 1
-    if not to_call or len(bid) > 12:
-        return None
+    if not to_call or not prop_bid_ok(bid, empty=True):
+        return None                     # SECURITY>BBS-17: the BID printable too
     if not (prop_addr_ok(to_call) and prop_addr_ok(to_bbs, empty=True) and prop_addr_ok(from_call, empty=True)):
         return None                     # TESTWACHE>BBS-3: control bytes or overlong; the session answers NO
     if not typ:

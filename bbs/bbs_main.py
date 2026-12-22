@@ -34,7 +34,7 @@ from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, GET_MSG_ST
 # from bbs.bbs_email_server import BBSMailServer
 from bbs.bbs_charset import subject_to_bytes
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
-    join_fwd_header_text, guard_text_eom
+    join_fwd_header_text, guard_text_eom, split_fwd_message
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
 from bbs.bbs_mail_import import get_mail_import
@@ -591,6 +591,7 @@ class BBS:
                 '_build_new_fwd_Q':         self._build_new_fwd_Q_task,
                 '_check_new_port_tasks':    self._check_new_port_task,
                 '_exec_fwdQ':               self._exec_fwdQ_task,
+                '_pn_balance_move':         self._pn_balance_move_task,
             }[task])            # the schedulers queue it again (60 s check, 5 s ports)
             return True
         elif self._tasker_q:
@@ -627,6 +628,12 @@ class BBS:
             self._step('mail_import', self._mail_import)
             self._step('check_msg2fwd', self._check_msg2fwd)
             self._step('status_counts', self._status_counts_task)
+            self._step('pn_balance', self._pn_balance_schedule)
+
+    def _pn_balance_schedule(self):
+        """ 58d stage 2: only with a partner that has the switch; runs in the worker like the queue build """
+        if any((cfg or {}).get('fwd_balance_pn', False) for cfg in self._fwd_cfg.values()):
+            self._add_tasker_q('_pn_balance_move')
 
     def _status_counts_task(self):
         """ PRIO 58b: mailbox counts for the overview, in the BBS worker (never in the Tk thread) """
@@ -2508,6 +2515,73 @@ class BBS:
             if (self._fwd_cfg.get(nxt) or {}).get('fwd_balance_pn', False):
                 cands.append(nxt)
         return self._pick_balanced(cands)
+
+    BALANCE_MOVE_MAX = 20   # 58d: moves per run at most
+
+    def _pn_balance_move_task(self):
+        """ 58d stage 2: a PN waiting for a partner with 'fwd_balance_pn' that is down for fwd_balance_fail_h
+            hours goes to the best other partner with the switch (_get_fwd_bbs_pn without the old one). The PN
+            stays in exactly one queue: the entry leaves the memory queue first, then the old partner must have
+            no forward session, then one DB UPDATE (bbs_fwd_q_move) hands the row over; if that does not happen
+            the entry goes back unchanged. Never for a direct partner (the target BBS itself). """
+        status = self._st()
+        hours = self._balance_hours()
+        moved = 0
+        for old, q_vars in list(self._fwd_BBS_q.items()):
+            if not (self._fwd_cfg.get(old) or {}).get('fwd_balance_pn', False) or not status.is_down(old, hours):
+                continue
+            if self._get_fwd_conns(call=old):
+                continue
+            fwd_q = q_vars.get('bbs_fwd_q', {})
+            for bid, entry in list(fwd_q.items()):
+                if moved >= self.BALANCE_MOVE_MAX:
+                    return moved
+                if entry.get('typ') != 'P' or entry.get('flag') != 'F' or entry.get('to_bbs_call') == old:
+                    continue
+                new = self._get_fwd_bbs_pn(self._balance_msg(entry), skip=(old,))
+                if not new or new == old or not (self._fwd_cfg.get(new) or {}).get('fwd_balance_pn', False) \
+                        or status.is_down(new, hours):
+                    continue
+                if self._balance_move_one(old, new, bid, entry):
+                    moved += 1
+        return moved
+
+    def _balance_msg(self, entry: dict) -> dict:
+        """ routing input of a queued PN: address and the R: path from the queued text (loop check) """
+        text = (entry.get('text_msg') or b'').replace(CR + LF, CR).replace(LF, CR)
+        stamps = split_fwd_message(text, CR)['stamps'] if text else []
+        return dict(mid=entry.get('mid', 0), bid_mid=entry.get('bid', ''), message_type='P',
+                    receiver=entry.get('to_call', ''), recipient_bbs=entry.get('to_bbs', ''),
+                    recipient_bbs_call=entry.get('to_bbs_call', ''),
+                    path=[line.decode('ASCII', 'ignore') for line in stamps])
+
+    def _balance_move_one(self, old: str, new: str, bid: str, entry: dict) -> bool:
+        q_vars = self._fwd_BBS_q.get(old, {})
+        fwd_q = q_vars.get('bbs_fwd_q', {})
+        next_q = q_vars.get('bbs_fwd_next_q', [])
+        if fwd_q.pop(bid, None) is None:
+            return False
+        was_next = bid in next_q
+        if was_next:
+            next_q.remove(bid)
+        res, err = '', ''
+        if self._get_fwd_conns(call=old):
+            err = 'session started'             # it may have seen the entry: leave it there
+        else:
+            try:
+                res = self._db.bbs_fwd_q_move(entry.get('fwd_id', ''), new, reserved=True)
+            except (TypeError, ValueError) as ex:   # TypeError: a DB without 'reserved' (DB>BBS-17 follow up)
+                err = repr(ex)
+        if not res:
+            fwd_q[bid] = entry                  # unchanged in the DB: back into the old queue
+            if was_next:
+                next_q.append(bid)
+            log_throttled(BBS_LOG, logging.INFO, f'pn_balance_{bid}',
+                          self._logTag + f"PN balance: {bid} stays with {old} ({err or 'DB did not move it'})")
+            return False
+        BBS_LOG.info(self._logTag + f"PN balance: {bid} moved from {old} (down) to {new} ({res})")
+        self._build_new_fwd_Q()
+        return True
 
     def _balance_hours(self) -> float:
         try:

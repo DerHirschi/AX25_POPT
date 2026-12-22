@@ -1831,6 +1831,12 @@ _TR_BBS = {
         'Часы без успешного сеанса forward, от 1 до 168, по умолчанию 6. Затем распределение берёт другого партнёра.',
         'Години без успішного сеансу forward, від 1 до 168, типово 6. Потім розподіл бере іншого партнера.',
         'Horas sin una sesión de forward correcta, de 1 a 168, de fábrica 6. Después el reparto toma otro socio.'),
+    'bbs_hint_route_all': ('leeg = alle', 'vide = tous', 'prázdné = vše', 'puste = wszystkie', 'vazio = todos',
+                           'vuoto = tutti', 'пусто = все', 'порожньо = усі', 'vacío = todos'),
+    'bbs_hint_route_block': ('leeg = niets geblokkeerd', 'vide = rien de bloqué', 'prázdné = nic neblokováno',
+                             'puste = nic nie jest blokowane', 'vazio = nada bloqueado', 'vuoto = niente bloccato',
+                             'пусто = ничего не заблокировано', 'порожньо = нічого не заблоковано',
+                             'vacío = nada bloqueado'),
 }
 
 
