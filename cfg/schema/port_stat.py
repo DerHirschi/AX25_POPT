@@ -19,10 +19,12 @@ _PORT_KIND_NAMES = {
 
 ENTRIES = [
     P('port_cfgs.*.parm_port_kind', 'port.stat', ('Port zählt als', 'Port counts as'),
-      ('Nur für die Statistik (Funk- und IP-Summen im Monatsbericht). Automatisch: KISS, seriell, Direwolf, '
+      ('Für die Statistik (Funk- und IP-Summen im Monatsbericht) und das BBS-Sendelimit ab Werk: IP hat kein '
+       'Sendelimit und 2 Verbindungen, solange für den Port nichts in den BBS-Ports gespeichert ist. Automatisch: KISS, seriell, Direwolf, '
        'Kernel, AGWPE und Mesh zählen als Funk, AXIP, Telnet und alles andere als IP. Für einen KISS-TCP- oder '
        'Kernel-Port, der in Wirklichkeit eine IP-Verbindung ist, hier IP wählen.',
-       'Statistics only (radio and IP sums of the monthly report). Automatic: KISS, serial, Direwolf, kernel, '
+       'For the statistics (radio and IP sums of the monthly report) and the factory BBS send limit: IP has no '
+      'send limit and 2 connects as long as nothing is stored for the port in the BBS ports. Automatic: KISS, serial, Direwolf, kernel, '
        'AGWPE and mesh count as radio, AXIP, Telnet and everything else as IP. For a KISS TCP or kernel port '
        'that is in fact an IP link, choose IP here.'),
       'choice', choices=tuple((kind, _PORT_KIND_NAMES[kind]) for kind in PORT_KINDS), owner='DEV-Config'),

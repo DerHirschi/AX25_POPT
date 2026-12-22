@@ -1,13 +1,16 @@
 """
-Port kind for statistics: does a port go on the air (radio) or is it an IP/virtual link (PRIO 43, DEV-Config).
-Tk-free core module, read by the monthly report (core/statistics/port_provider.py, table port_kinds).
+Port kind: does a port go on the air (radio) or is it an IP/virtual link (PRIO 43, DEV-Config).
+Tk-free core module, read by the monthly report (core/statistics/port_provider.py, table port_kinds) and, since
+R43, by the BBS for the factory forward limits of a port without a stored entry (bbs/bbs_main._port_cfg, BBS
+ports tab; cfg/default_config.getNew_BBS_Port_cfg(kind)).
 
 Port config key PORT_KIND_KEY ('parm_port_kind'):
     'auto'   (default) derived from the port type, follows a later type change
     'radio'  counted as radio port
     'ip'     counted as IP port (e.g. a KISS-TCP or kernel port that is in fact a node link over IP)
 
-Nothing here changes what goes on air: the value is only used for counting.
+The value decides the counting and the BBS factory send limit (radio 3 min / 1 kB / 1 connect, ip 3 min / no
+limit / 2 connects); a stored BBS port entry wins. Nothing else on air depends on it.
 """
 
 PORT_KIND_KEY = 'parm_port_kind'
