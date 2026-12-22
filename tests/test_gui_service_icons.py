@@ -104,7 +104,12 @@ class TestIconFrame(unittest.TestCase):
             self.root = tk.Tk()
         except tk.TclError as e:
             self.skipTest(f'no display: {e}')
+        from gui.guiMain.frames import guiMain_AlarmFrame as af
         from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
+        self.lock = {'locked': False, 'by': '', 'since': 0.0, 'error': ''}
+        patcher = mock.patch.object(af.remote_lock, 'lock_state', side_effect=lambda: dict(self.lock))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.opened = []
         self.settings = NS(show_tab=lambda key: self.opened.append(('tab', key)))
         tm = NS(open_security_win=lambda tab='': self.opened.append('security' + tab),
@@ -125,7 +130,7 @@ class TestIconFrame(unittest.TestCase):
         with mock.patch.object(icons, 'set_icon_state', wraps=icons.set_icon_state) as setter:
             self.frame.service_icons_tasker()
             self.assertEqual(sorted(c.args for c in setter.call_args_list),
-                             [('router', False), ('security', True), ('web', False)])
+                             [('remote_lock', False), ('router', False), ('security', True), ('web', False)])
             setter.reset_mock()
             self.frame.service_icons_tasker()                           # nothing changed: no Tk call
             self.assertEqual(setter.call_count, 0)
@@ -163,6 +168,22 @@ class TestIconFrame(unittest.TestCase):
             self.frame.show_router_health({'level': 'warn', 'links_up': 2, 'links_total': 4,
                                            'problem': 'neighbour_lost'})
             self.assertEqual(setter.call_count, 0)
+
+    def test_remote_lock_icon(self):
+        """ GUI-103 / SECURITY>GUI-18: red lock while locked, tooltip since / by / error, a click opens Security """
+        icon = self.frame._status_frame.icon_tab['remote_lock']
+        self.frame.service_icons_tasker()
+        self.assertFalse(icon.icon_state)
+        self.lock.update(locked=True, by='gui', since=1.0e9, error='not saved (OSError)')
+        self.frame.service_icons_tasker()
+        self.assertTrue(icon.icon_state)
+        self.assertEqual(icon.icon.cget('foreground'), '#fa2020')
+        tip = self.frame._tips['remote_lock']._text
+        self.assertIn('gui', tip)
+        self.assertIn('not saved (OSError)', tip)
+        icon.icon.event_generate('<Button-1>', x=2, y=2)
+        self.root.update()
+        self.assertEqual(self.opened, ['security'])
 
     def test_click_goes_to_notices_when_open(self):
         seen = []
