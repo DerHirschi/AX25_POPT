@@ -510,7 +510,6 @@ class TestFileTransfer(_Base):
         self.assertTrue(res.ok['verbunden'][0] and res.ok['ende'][0], res.ok)
 
     @unittest.skipUnless(LANG, 'seed 9 is in the long set only')
-    @unittest.expectedFailure       # FT-QSO1 (Testwache 22.12.): blocks after the timeout abort land in the QSO
     def test_didadit_after_giving_up_no_blocks_in_the_qso(self):
         """ after B's timeout abort A's blocks still coming show up as binary in B's QSO window (1152 octets) """
         qso = _didadit_qso_after_abort(9)
