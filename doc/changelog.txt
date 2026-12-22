@@ -342,7 +342,9 @@ Neu:
   Passen mehrere teilnehmende Partner für eine persönliche Nachricht, geht sie an den schnellsten, der nicht
   ausgefallen ist. Ausgefallen heißt: so viele Stunden ohne erfolgreiche Sitzung, wie unter „Partner gilt als
   ausgefallen nach (h)“ steht (1–168, ab Werk 6). Ein direkter Partner (die Ziel-BBS selbst) hat immer Vorrang.
-  Ein Import schaltet den Schalter nie ein.
+  Ein Import schaltet den Schalter nie ein. Wartet eine PN schon auf einen teilnehmenden Partner, der so lange
+  ausgefallen ist, geht sie an den besten anderen teilnehmenden Partner. Sie steht dabei immer in genau einer
+  Warteschlange; läuft gerade eine Sitzung mit dem alten Partner, bleibt sie dort.
 - BBS: Geschwindigkeit je Forward-Partner. Aus den letzten 20 Forward-Sitzungen errechnet PoPT den Median in
   Byte/s (nur sauber beendete Sitzungen ab 2 KB und 1 s) und zählt die Abbrüche. FWDINFO STATUS <Rufzeichen>
   zeigt beides in einer eigenen Zeile. Die Werte stehen nur im Speicher und beginnen nach einem Neustart neu.
