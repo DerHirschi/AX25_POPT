@@ -203,6 +203,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.schema.stat_compaction"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.schema.web"
     },
     {
