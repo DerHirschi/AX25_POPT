@@ -17,7 +17,7 @@ class TestModel(unittest.TestCase):
     def test_every_key_has_a_field_and_text(self):
         from cfg.string_tab_ft import STR_TABLE_FT
         keys = {k for k, _t, _e in fm.fields()}
-        self.assertEqual(keys - {fm.LOG_KEY}, set(self.cfg))
+        self.assertEqual(keys - {fm.LOG_KEY}, set(self.cfg) - fm.CONFIG_ONLY)
         self.assertTrue(set(k for k, t, _e in fm.fields() if t == 'int') <= set(RANGES))
         for key in keys:
             self.assertIn(fm.label_key(key), STR_TABLE_FT)
