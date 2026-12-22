@@ -134,6 +134,15 @@ class TestDisconnectAfterBufferedText(unittest.TestCase):
         s.cron()
         self.assertEqual(eng.events, [('data', b'FQ\r'), ('disc', None)])
 
+    def test_refused_by_the_circuit_is_never_silent(self):
+        """The circuit ends from elsewhere while text is parked: dropped with a WARNING."""
+        eng, s = _session(real_prp=True)
+        s.send_data(b'FQ\r', gui_echo=False)
+        eng.disc_wanted = True                          # e.g. DISREQ of the other side
+        with self.assertLogs(l4s.logger, 'WARNING') as cm:
+            s.cron()
+        self.assertIn('NET/ROM L4 MD1NOD>MD2BBS: circuit refused data, 3 bytes dropped', cm.output[0])
+
 
 if __name__ == '__main__':
     unittest.main()

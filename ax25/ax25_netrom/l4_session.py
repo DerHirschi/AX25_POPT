@@ -217,6 +217,8 @@ class NetRomL4Session:
             if not payload:
                 break
             if not engine.l4_send(cir, bytes(payload)):
+                # taken from the buffer, refused by the L4 (circuit ending from elsewhere): never silent
+                logger.warning(f'{self._log_ctx()} circuit refused data, {len(payload)} bytes dropped')
                 break
             self.tx_byte_count += len(payload)
 
@@ -872,6 +874,8 @@ class NetRomL4Session:
             if data and engine is not None and self.circuit is not None:
                 if engine.l4_send(self.circuit, bytes(data)):
                     self.tx_byte_count += len(data)
+                else:
+                    logger.warning(f'{self._log_ctx()} circuit refused data, {len(data)} bytes dropped')
         self._disc_flush_cron()
 
 
