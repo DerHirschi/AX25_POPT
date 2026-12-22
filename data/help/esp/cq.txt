@@ -1,0 +1,13 @@
+# Ayuda CLI PoPT (cq, esp) - líneas <= 79, ver data/help/README.txt
+# AI-generated translation of en/cq.txt (README.md, Supported languages)
+@short Llamar CQ: una emisión en tu puerto
+@syntax CQ [texto]
+@see TALK, CONV, MH
+Envía una vez "CQ de <tu indicativo>: <texto>" a CQ, en el puerto por el que
+estás conectado a este nodo. El remitente es el nodo. Quien quiera responder
+conecta al nodo y te encuentra con TALK o en CONV.
+Como máximo 79 caracteres, solo caracteres simples. Un CQ por indicativo
+cada 5 minutos, 6 por hora para todo el nodo. Solo por radio, no por Telnet
+sin login.
+Ejemplos:
+  CQ ¿Quién está en CONV esta noche?

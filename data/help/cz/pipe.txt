@@ -1,0 +1,9 @@
+# Nápověda PoPT CLI (pipe, cz) - řádky <= 79 znaků, viz data/help/README.txt
+# AI-generated translation of en/pipe.txt (README.md, Supported languages)
+@short Roury (pipes): zobrazit jejich stav (sysop)
+@syntax PIPE
+@see DXMODE
+Zobrazí každou rouru s názvem, portem, druhem, backendem, stavem (vyp,
+start, běží, čeká, chyba), bajty z rádia do backendu (RX) a zpět (TX) a
+cílovou značkou. Pod tím cíl bez úplné adresy a případně poslední chyba.
+Jen čtení; roury se nastavují v GUI. Jen po SYS.

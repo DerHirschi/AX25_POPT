@@ -1,0 +1,16 @@
+# Pomoc PoPT CLI (dxmode, pl) - wiersze <= 79 znaków, zob. data/help/README.txt
+# AI-generated translation of en/dxmode.txt (README.md, Supported languages)
+@short Tryb DX: zwolnij kanał radiowy (sysop)
+@syntax DXMODE [STATUS]
+@syntax DXMODE ON [port ...] [nM]
+@syntax DXMODE OFF
+@see DXLIST, BEACON, PIPE
+Tryb DX zwalnia kanał, gdy pojawia się DX: beacony i forward BBS robią
+przerwę, NODES rzadziej, transfery plików czekają (wg ustawień). Potem wraca
+poprzedni stan.
+Bez portu działają ustawione porty albo port ostatniego alarmu DX. nM =
+najwyżej n minut (5 do 480). Jeśli już jest włączony, ON tylko dodaje porty;
+koniec zostaje. Tylko po SYS.
+Przykłady:
+  DXMODE ON 1 90M
+  DXMODE OFF

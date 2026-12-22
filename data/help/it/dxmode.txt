@@ -1,0 +1,16 @@
+# Aiuto CLI PoPT (dxmode, it) - righe <= 79 caratteri, vedi data/help/README.txt
+# AI-generated translation of en/dxmode.txt (README.md, Supported languages)
+@short Modo DX: liberare il canale radio (sysop)
+@syntax DXMODE [STATUS]
+@syntax DXMODE ON [porta ...] [nM]
+@syntax DXMODE OFF
+@see DXLIST, BEACON, PIPE
+Il modo DX libera il canale quando arriva il DX: beacon e forward BBS in
+pausa, NODES meno spesso, trasferimenti di file in attesa (come impostato).
+Dopo torna lo stato precedente.
+Senza porta valgono le porte impostate o la porta dell'ultimo allarme DX. nM
+= al massimo n minuti (da 5 a 480). Se è già attivo, ON aggiunge solo porte;
+la fine resta. Solo dopo SYS.
+Esempi:
+  DXMODE ON 1 90M
+  DXMODE OFF

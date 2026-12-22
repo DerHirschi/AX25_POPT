@@ -1,0 +1,21 @@
+# PoPT CLI-hulp (beacon, nl) - regels <= 79 tekens, zie data/help/README.txt
+# AI-generated translation of en/beacon.txt (README.md, Supported languages)
+@short Bakens zoals TNN: tonen; sysop: aanmaken, wijzigen, wissen
+@syntax BEACON
+@syntax BEACON <nr>
+@syntax BEACON <poort> <min> <doel> [via ...]
+@syntax BEACON <nr> TEXT <tekst>
+@syntax BEACON <nr> ON|OFF
+@syntax BEACON <nr> DEL [Y]
+@see SCHED, MH
+BEACON toont alle bakens met poort, doel, digi's, interval in minuten,
+aan/uit en tekst. Bestands- en MH-bakens verschijnen als (File) en (MH).
+BEACON <nr> toont één baken met zijn hele tekst. Korte vorm BE zoals bij TNN
+(de bel is BEL).
+Wijzigen vraagt SYS of het recht beacon_sysop. Een nieuw baken: BEACON
+<poort> <min> <doel> [via ...], daarna vraagt PoPT om de tekst (één regel,
+hoogstens 79 eenvoudige tekens; leeg breekt af). Afzender is de stationscall
+van de poort. DEL vraagt eerst, DEL Y wist.
+Voorbeelden:
+  BEACON 1 30 BEACON MD1DIG
+  BEACON 2 OFF

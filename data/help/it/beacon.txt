@@ -1,0 +1,21 @@
+# Aiuto CLI PoPT (beacon, it) - righe <= 79 caratteri, vedi data/help/README.txt
+# AI-generated translation of en/beacon.txt (README.md, Supported languages)
+@short Beacon come TNN: mostrare; sysop: creare, modificare, cancellare
+@syntax BEACON
+@syntax BEACON <nr>
+@syntax BEACON <porta> <min> <dest> [via ...]
+@syntax BEACON <nr> TEXT <testo>
+@syntax BEACON <nr> ON|OFF
+@syntax BEACON <nr> DEL [Y]
+@see SCHED, MH
+BEACON mostra tutti i beacon con porta, destinazione, digi, intervallo in
+minuti, acceso/spento e testo. I beacon da file e MH appaiono come (File) e
+(MH). BEACON <nr> mostra un beacon con tutto il testo. Forma breve BE come
+TNN (il campanello è BEL).
+Le modifiche richiedono SYS o il diritto beacon_sysop. Nuovo beacon: BEACON
+<porta> <min> <dest> [via ...], poi PoPT chiede il testo (una riga, al
+massimo 79 caratteri semplici; vuoto annulla). Il mittente è il nominativo
+di stazione della porta. DEL chiede prima, DEL Y cancella.
+Esempi:
+  BEACON 1 30 BEACON MD1DIG
+  BEACON 2 OFF
