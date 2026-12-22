@@ -1,7 +1,7 @@
-#from ax25.ax25Error import AX25DecodingERROR
 import logging
 import time
 
+from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr, AX25Frame
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -202,12 +202,12 @@ class PRPProtocolHandler:
         # Checking Checksum
         crc16 = crc16_ccitt(data[2:-2])
         if crc16 != checksum:
-            logger.error(f"PRP: Checksum Error - UID: {self._prp_root.uid}")
-            logger.error(f"PRP: Packet CRC: {checksum} - Calc CRC: {crc16}")
-            # logger.error(f"PRP: Packet CRC: {checksum.to_bytes(2, 'little')} - Calc CRC: {crc16.to_bytes(2, 'little')}")
-            logger.error("PRP: PRP-Frame:")
-            logger.error(f"PRP:   ORG: {data}")
-            logger.error(f"PRP:   HEX: {bytearray2hexstr(data)}")
+            # spec 2.1: a CRC error is normal resync (8D 81 in plain text) - one throttled line, details at debug
+            # (TESTWACHE>PRP-3 b: before 5 ERROR lines per damaged frame)
+            log_throttled(logger, logging.WARNING, ('prp_crc', str(self._prp_root.uid)),
+                          f"PRP: checksum error, frame dropped - UID: {self._prp_root.uid}")
+            logger.debug(f"PRP: packet CRC {bytes(checksum).hex()} - calc CRC {bytes(crc16).hex()} - "
+                         f"frame {bytearray2hexstr(data)}")
             raise EncodingWarning
         ################################################################
         # Unescaping
@@ -254,11 +254,12 @@ class PRPProtocolHandler:
                 self._prp_root.prp_mon_feed(mon_conf)   # PRP der Gegenstation mitlesbar (3a)
                 self._prp_root.port_handler.handle_remote_monitor_rx(mon_conf, self._prp_root.uid)
                 return b''
-            except (IndexError, ValueError, KeyError, TypeError) as e:
-
-                logger.warning(f"PRP Remote Monitor: Decoding error UID: {self._prp_root.uid}")
-                logger.warning(e)
-                logger.warning(f"PRP Frame HEX: {bytearray2hexstr(data)}")
+            except (IndexError, ValueError, KeyError, TypeError, AX25DecodingERROR) as e:
+                # TESTWACHE>PRP-3 a: a broken AX.25 part drops this frame only, never the rest of the block
+                log_throttled(logger, logging.WARNING, ('prp_mon_decode', str(self._prp_root.uid)),
+                              f"PRP Remote Monitor: decoding error, frame dropped - UID: {self._prp_root.uid}: "
+                              f"{type(e).__name__}")
+                logger.debug(f"PRP Frame HEX: {bytearray2hexstr(data)}")
                 return b''
 
         ################################################################
@@ -327,11 +328,12 @@ class PRPProtocolHandler:
                 self._prp_root.prp_mon_feed(mon_conf)   # PRP der Gegenstation mitlesbar (3a)
                 self._prp_root.port_handler.handle_remote_monitor_rx(mon_conf, self._prp_root.uid)
                 return b''
-            except (IndexError, ValueError, KeyError, TypeError) as e:
-
-                logger.warning(f"PRP Remote Monitor: Decoding error UID: {self._prp_root.uid}")
-                logger.warning(e)
-                logger.warning(f"PRP Frame HEX: {bytearray2hexstr(payload)}")
+            except (IndexError, ValueError, KeyError, TypeError, AX25DecodingERROR) as e:
+                # TESTWACHE>PRP-3 a: a broken AX.25 part drops this frame only, never the rest of the block
+                log_throttled(logger, logging.WARNING, ('prp_mon_decode', str(self._prp_root.uid)),
+                              f"PRP Remote Monitor: decoding error, frame dropped - UID: {self._prp_root.uid}: "
+                              f"{type(e).__name__}")
+                logger.debug(f"PRP Frame HEX: {bytearray2hexstr(payload)}")
                 return b''
 
         ################################################################
