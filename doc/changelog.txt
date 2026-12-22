@@ -164,6 +164,7 @@ Neu:
   popt_dbtool import führt keine SQL-Befehle aus der Sicherung aus. Der Nachtlauf meldet nicht löschbare alte
   Sicherungen als WARNING.
 - Hilfe: neue Themen HELP PRP, HELP FWDNEG, HELP SYSWEB; HELP STAT, PARMS und ABBREV in allen 11 Sprachen.
+- Sicherheitssystem: Eine beschädigte Konfiguration (falscher Typ bei Schutzliste, Allowlist, Proxys oder Regeln) bringt Laden und Import nicht mehr zum Absturz; die Prüfung meldet den Fehler.
 - Neustart: PoPT startet nur mit --nogui, --start-blocked und --heartbeat neu; --setup --call ... lief vorher bei jedem Neustart erneut (überschrieb Stationsdaten oder wartete am Terminal).
 - Beenden und Neustart, ACHTUNG, Funkverhalten geändert: Beim Beenden trennt PoPT eingehende AX.25-Verbindungen
   wieder sauber mit DISC und wartet auf das UA der Gegenstation. Bisher fand der Port solche Verbindungen beim
@@ -255,6 +256,9 @@ Neu:
 - Routing: Ein Link auf ein eigenes Rufzeichen (Knoten-Call, jede eigene Station oder jeder Port-Call mit
   genauer SSID) oder auf den eigenen Alias wird abgelehnt, in GUI, CLI und Konsole. Ein solcher Link ergäbe
   eine Schleife.
+- Routing/Sicherheit: Eine eingehende NET/ROM-Verbindung bekommt den Port des Nachbarn, über den sie wirklich
+  hereinkam. Ist er unklar, bekommt sie keinen Port mehr statt Port 0. Vorher galt ein Nutzer über einen
+  unbekannten Nachbarn als einer auf Port 0 (oft Funk), bei Rechten nach Port (Converse-Admin, BBS-Partner, C-Text).
 - Routing: Der Dialog „Neuer Link“ passt wieder auf 1280×720. Die Hinweise stehen hinter ⓘ, und Export-Filter
   und Transit-Sperre stehen nebeneinander. Vorher lagen die Knöpfe bis zu 240 px unterhalb der Bildschirmkante.
 - Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Häkchen „Auto-Login: altes PoPT-Prompt (2.127.11)
@@ -2511,11 +2515,10 @@ Fixes:
   gesendet. Jetzt steht dort, was tatsächlich hinausging.
 - Einstellungen › Dateiübertragung: Im Theme „alt“ war mit größerer Schrift die Fußzeile unten abgeschnitten; die
   Feldzeilen stehen jetzt etwas enger.
-- Dateitransfer DIDADIT, Empfang selbst abgebrochen: Blöcke, die schon unterwegs waren, erschienen danach als
-  Binärsalat im QSO. Sie werden jetzt bis zum ersten Text der Gegenstation (oder Ruhezeit „AutoBIN/DIDADIT: Rest nach
-  eigenem Abbruch verwerfen“) verworfen, eine QSO-Zeile nennt die Menge.
-  Ebenso, wenn der Empfang wegen Zeitüberschreitung aufgibt: Die Gegenstation sendet dann weiter, bis
-  der Abbruch bei ihr ankommt (schlechte Strecke).
+- Dateitransfer DIDADIT, Empfang abgebrochen (selbst oder wegen Zeitüberschreitung): Blöcke, die noch unterwegs
+  waren, erschienen danach als Binärsalat im QSO – auf schlechter Strecke noch minutenlang. Sie werden jetzt für
+  die Verbindung verworfen, ohne Zeitgrenze, bis die Gegenstation wieder Text schreibt, eine neue Übertragung
+  beginnt oder getrennt wird; eine QSO-Zeile nennt die Menge.
 - Dateitransfer, AutoBIN-Senden selbst abgebrochen: Im QSO steht jetzt, wie viele Byte nicht gesendet wurden.
   Eine FBB (BPUT) kennt den Abbruch nicht und wartet weiter auf diese Byte – alles danach Getippte landet in der
   Datei; dann hilft nur Trennen. Der Hinweis sagt das.
@@ -2534,6 +2537,12 @@ Fixes:
   for proposals“. Jetzt steht dort, wie viele Mails gesendet wurden und ob noch Bytes in der Leitung hingen.
 - BBS-Forward: Eine lange PN, die im Binärmodus (B1) noch im Hintergrund kodiert wurde, ging trotz „PN vor
   Bulletins“ erst nach den Bulletins raus. Der Anruf wartet jetzt bis zu 2 Minuten auf sie.
+- BBS-Forward: Verlangte ein Partner für eine Mail immer wieder eine Wiederaufnahme ab einer Stelle (FS „!“), ohne
+  dass das ausgehandelt war, ging keine Mail mehr an ihn. Nach dem dritten Mal wird diese eine Mail als Fehler
+  (EO) zurückgestellt, und der Sysop bekommt eine PN; die übrigen Mails gehen wieder.
+- BBS-Forward: Auch ohne „PN vor Bulletins“ verpasste eine lange Mail, die im Binärmodus noch im Hintergrund
+  kodiert wurde, den laufenden Anruf ganz und ging erst beim nächsten. Der Anruf wartet jetzt bei jeder solchen Mail
+  bis zu 2 Minuten.
 - BBS-Umlaute: Titel aus Windows-Programmen (cp1252, z. B. mit €) wurden als DOS-Zeichen gezeigt („Ç … ⁿ“). Ein
   auf 80 Bytes gekürzter UTF-8-Titel (B1-Forward) zeigte alle Umlaute falsch („Ã¼“); jetzt wird an der
   Zeichengrenze gekürzt, und gekürzte Titel fremder Boxen werden richtig angezeigt.
