@@ -3,6 +3,7 @@ from tkinter import ttk
 
 from fnc.gui_fnc import delete_tree
 from gui.bbs_gui.bbs_MSGcenter_gui.guiBBS_MSG_c_base import MSG_Center_base
+from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO
 
 
 class MSG_Center_PMS(MSG_Center_base):
@@ -45,10 +46,10 @@ class MSG_Center_PMS(MSG_Center_base):
         except (tk.TclError, AttributeError):
             return
         enc = {
-            0: self._selected_msg['P'].get('enc', 'UTF-8'),
-            1: self._selected_msg['B'].get('enc', 'UTF-8'),
-            2: self._selected_msg['O'].get('enc', 'UTF-8'),
-            3: self._selected_msg['S'].get('enc', 'UTF-8'),
+            0: self._selected_msg['P'].get('enc', ENC_AUTO),
+            1: self._selected_msg['B'].get('enc', ENC_AUTO),
+            2: self._selected_msg['O'].get('enc', ENC_AUTO),
+            3: self._selected_msg['S'].get('enc', ENC_AUTO),
         }.get(ind, 'UTF-8')
         self._var_encoding.set(enc)
         self.tree_update_task()

@@ -15,6 +15,7 @@ from tkinter import ttk
 from bbs.bbs_hold import REASON_RULE
 from cfg.constant import FONT
 from cfg.logger_config import logger
+from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body
 
 POLL_MS     = 100           # Tk thread: deliver finished jobs while one is running
 COUNT_MS    = 5000          # Tk thread: 'Hold (n)' and the counter from held_summary()
@@ -139,12 +140,12 @@ def action_text(get, action: str) -> str:
     return action if text == key else text
 
 
-def body_text(body, enc: str = 'UTF-8') -> str:
-    """ cleaned body bytes of BBSHold.view() -> text for the Text widget (CR, CRLF -> LF) """
+def body_text(body, enc: str = ENC_AUTO) -> str:
+    """ cleaned body bytes of BBSHold.view() -> text for the Text widget (CR, CRLF -> LF); 'Auto' guesses """
     if isinstance(body, str):
         return body.replace('\r\n', '\n').replace('\r', '\n')
     body = bytes(body or b'').replace(b'\r\n', b'\n').replace(b'\r', b'\n')
-    return body.decode(enc or 'UTF-8', 'replace')
+    return decode_body(body, enc, 'replace')
 
 
 # --- windows ----------------------------------------------------------------------------------------------------
@@ -182,7 +183,7 @@ class HoldLogWin(tk.Toplevel):
 class HoldReadWin(tk.Toplevel):
     """ One held mail, header and cleaned text (BBSHold.view()), read only """
 
-    def __init__(self, master, get, entry: dict, text_size: int = 12, enc: str = 'UTF-8'):
+    def __init__(self, master, get, entry: dict, text_size: int = 12, enc: str = ENC_AUTO):
         tk.Toplevel.__init__(self, master)
         self.title(f"Hold {entry.get('bid', '')}")
         self.geometry(VIEW_SIZE)
