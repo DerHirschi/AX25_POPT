@@ -5,14 +5,17 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 * Network: text filter and counter in the row of the schema/map options (DEV-NetRom 4784068d), the legend of the
   schema wraps at 760 px; exactly one text filter (a merge of two fixes once left a dead second one, 22.12.);
 * Configuration: the hints 'my IP', 'no IP links' and 'status beacon' behind ⓘ (same string keys).
-The tabs sit in the area and sub notebooks of the routing window, as RoutingWindow builds them. German and English,
-normal and 10 % wider fonts."""
+The tabs sit in the area and sub notebooks of the routing window, as RoutingWindow builds them.
+All eleven GUI languages, normal and 10 % wider fonts; the four switches of the filter in a row of their own
+(FR/PT/RU/UK were too wide in one row)."""
 import os
 import tkinter as tk
 import tkinter.font as tkfont
 import unittest
 from tkinter import ttk
 from unittest.mock import MagicMock, patch
+
+from cfg.constant import LANG_IND
 
 SIZES = ((1280, 720), (1536, 810))
 LANG = 'gui.routing.tab_network.POPT_CFG.get_guiCFG_language'
@@ -56,7 +59,7 @@ class TestRoutingFits(unittest.TestCase):
         from gui.routing.tab_config import ConfigTab
         from gui.routing.tab_network import NetworkTab
         rows = []
-        for lang in (0, 1):
+        for lang in range(len(LANG_IND)):           # all GUI languages (GUI>GUI-2-8)
             with patch(LANG, return_value=lang):
                 for cls in (NetworkTab, ConfigTab):
                     for width, height in SIZES:
