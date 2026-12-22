@@ -90,3 +90,15 @@ class TkAdapter:
         """ events were lost (queue overflow): refresh what the window shows from the core's state """
         self._call('ch_status_update')
         self._call('conn_btn_update')
+
+    def _ev_prp(self, f: dict):
+        """ PRP (U3, U6): handshake init, remote monitor data, response of the remote station """
+        kind, uid = f.get('kind'), f.get('uid')
+        if kind == 'init':
+            self._call('init_popt_remote', uid)
+        elif kind == 'remote_mon':
+            self._call('remote_monitor_update_gui', f.get('data'), uid)
+        elif kind == 'response':
+            self._call('prp_response_update', f.get('data'), uid)
+        else:
+            raise ValueError(f"unknown prp kind {kind!r}")

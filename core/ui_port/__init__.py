@@ -13,6 +13,7 @@ Event kinds (plain fields only):
   port_block_hit(port_id)             (coalesced)
   job_done(name, ok, error, id, tag)  result of a JobRunner job (error is for the sysop, not for end users)
   resync(dropped)                     from the bus: events were lost, read the state again
+  prp(kind, uid[, data])              kind: init, remote_mon (data: frame dict), response (data: str)
 Catalogue: events.KINDS. A collector in its own thread: sub.wait(timeout), then sub.drain().
 """
 from core.ui_port.events import KINDS, UiEvents, Subscription  # noqa: F401

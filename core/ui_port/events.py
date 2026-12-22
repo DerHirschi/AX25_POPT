@@ -42,6 +42,7 @@ KINDS = {
     'port_block_hit':  ('port_id',),
     'job_done':        ('name', 'ok', 'error', 'id', 'tag'),    # error: for the sysop, not for end users (W4)
     'resync':          ('dropped',),                        # only from the bus itself, after an overflow
+    'prp':             ('kind', 'uid'),                     # kind 'init'|'remote_mon'|'response', [data] (U3, U6)
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)

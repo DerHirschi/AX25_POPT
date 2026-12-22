@@ -139,6 +139,18 @@ class TestKinds(unittest.TestCase):
             for kind in KINDS:
                 events.publish(kind)
 
+    def test_prp(self):
+        gui = FakeGui()
+        ad = TkAdapter(gui)
+        ad('prp', {'kind': 'init', 'uid': 'u1'})
+        ad('prp', {'kind': 'remote_mon', 'uid': 'u1', 'data': {'to': 'MD1ABC'}})
+        ad('prp', {'kind': 'response', 'uid': 'u1', 'data': 'ok'})
+        self.assertEqual(gui.calls, [('init_popt_remote', ('u1',), {}),
+                                     ('remote_monitor_update_gui', ({'to': 'MD1ABC'}, 'u1'), {}),
+                                     ('prp_response_update', ('ok', 'u1'), {})])
+        with self.assertRaises(ValueError):
+            ad('prp', {'kind': 'nope', 'uid': 'u1'})
+
     def test_tk_adapter_maps_every_kind(self):
         for kind in KINDS:
             self.assertTrue(hasattr(TkAdapter, '_ev_' + kind), kind)
