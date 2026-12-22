@@ -3,6 +3,8 @@ R41-4/R41-5 (DEV-Direwolf): one set of KISS factory values for every place that 
 port's KISS channel is no radio channel of its managed Dire Wolf.
 """
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -65,6 +67,24 @@ class TestChannelMismatch(unittest.TestCase):
         self.assertIsNone(channel_mismatch(dict(parm_kiss_channel=3), inst))
         self.assertIsNone(channel_mismatch(dict(parm_kiss_channel='x'), self.inst('')))
 
+
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class TestImportFirst(unittest.TestCase):
+    """ every module that uses KISS_DEFAULTS imports cleanly as the FIRST import of a fresh interpreter
+        (ax25.ax25_ports/__init__ loads ax25Port -> ax25Connection: a module level import of port_limits in
+        ax25Connection was a cycle, found by funk_sim / test_proto_funk_*) """
+    MODULES = ('ax25.ax25_l3.ax25Connection', 'ax25.ax25_l2.ax25Kiss', 'ax25.ax25_ports.ax25Port',
+               'ax25.ax25_ports.dama_slave', 'ax25.ax25_ports.port_limits')
+
+    def test_each_module_first(self):
+        for mod in self.MODULES:
+            with self.subTest(mod=mod):
+                res = subprocess.run([sys.executable, '-c', f'import {mod}'], cwd=ROOT, capture_output=True,
+                                     text=True, timeout=120)
+                self.assertEqual(res.returncode, 0, res.stderr[-1500:])
 
 if __name__ == '__main__':
     unittest.main()
