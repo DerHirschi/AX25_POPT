@@ -226,11 +226,22 @@ Regeln R6 (Schwellen in route_audit_cfg, Grenzen rules.LIMITS):
              ohne Sperre. facts check: {'ziel|nachbar': Zustand} oder
              {'ziel|nachbar': {'state', 'since', 'blocked'}}; ohne 'since'
              kein Vorschlag.                                       mittel
+  N4 netrom  Ein Nachbar war in 24 h an >= n4_changes (12) Wechseln des
+             besten Wegs bei >= n4_dests (3) Zielen beteiligt.
+             facts suspects: {nachbar: {'changes': n, 'dests': m}}  hoch
+  N5 netrom  Der beste Weg zu einem Ziel wechselte in 24 h >= n5_changes (6)-mal
+             nur zwischen zwei Nachbarn, deren Qualität sich um weniger als
+             n5_diff_pct (20) % unterscheidet (Basis: die höhere).
+             facts pingpong: [{'dest', 'a', 'qa', 'b', 'qb', 'changes'}],
+             qa/qb jetzige Qualität 0..255 (Form DEV-NetRom, NETROM>STATISTIK-17).
+                                                                   hoch
+  N4/N5 wirken aufs ganze Netz: nur Hinweis und Sprung ins Routing-Fenster,
+  nie Übernehmen (auch nicht in R7).
 Es laufen nur Regeln, deren Art Daten hat. Eine fehlerhafte Regel wird
 gezählt und gedrosselt geloggt; die anderen laufen weiter.
 Später:
   - P1/P2 (APRS) und B1/B2 (BBS) mit den Anbietern R4/R5;
-  - N4/N5 und die Zeitachse mit den Verdachtsdaten von DEV-NetRom (S4);
+  - die Zeitachse (route_detail['bands']) mit den Verdachtsdaten von DEV-NetRom (S4);
   - Übernehmen erst in R7.
 
 Engine: core/route_audit/engine.py, RouteAuditEngine. Sie läuft im

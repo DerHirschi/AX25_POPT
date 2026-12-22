@@ -111,6 +111,28 @@ class TestNetRom(unittest.TestCase):
         self.assertEqual(ids(found), ['N3|netrom|MD1NOD|MD5NBR'])
         self.assertEqual(found[0].reason_params['h'], 30)
 
+    def test_n4(self):
+        sus = {'MD1NBR': {'changes': 20, 'dests': 5}, 'MD2NBR': {'changes': 20, 'dests': 1},
+               'MD3NBR': {'changes': 4, 'dests': 9}, 'MD4NBR': 'bad'}
+        found = rl.rule_n4({'netrom': {'facts': {'suspects': sus}}}, NOW, None)
+        self.assertEqual(ids(found), ['N4|netrom|MD1NBR'])
+        self.assertEqual((found[0].risk, found[0].reason_params['n'], found[0].reason_params['m']), ('high', 20, 5))
+        self.assertEqual(len(rl.rule_n4({'netrom': {'facts': {'suspects': sus}}}, NOW, {'n4_dests': 1})), 2)
+
+    def test_n5(self):
+        pp = [{'dest': 'MD1NOD', 'a': 'MD5NBR', 'qa': 200, 'b': 'MD4NBR', 'qb': 180, 'changes': 9},
+              {'dest': 'MD2NOD', 'a': 'MD5NBR', 'qa': 200, 'b': 'MD4NBR', 'qb': 100, 'changes': 9},   # 50 %
+              {'dest': 'MD3NOD', 'a': 'MD5NBR', 'qa': 200, 'b': 'MD4NBR', 'qb': 199, 'changes': 2},   # few
+              {'dest': 'MD6NOD', 'a': 'MD5NBR', 'qa': 0, 'b': 'MD4NBR', 'qb': 0, 'changes': 9},       # no quality
+              'bad']
+        found = rl.rule_n5({'netrom': {'facts': {'pingpong': pp}}}, NOW, None)
+        self.assertEqual(ids(found), ['N5|netrom|MD1NOD'])
+        self.assertEqual((found[0].params['a'], found[0].params['b']), ('MD4NBR', 'MD5NBR'))
+        self.assertEqual(found[0].reason_params['diff'], 10)
+        swapped = dict(pp[0], a='MD4NBR', qa=180, b='MD5NBR', qb=200)
+        self.assertEqual(rl.rule_n5({'netrom': {'facts': {'pingpong': [swapped]}}}, NOW, None)[0].basis_sig,
+                         found[0].basis_sig)
+
 
 class TestEvaluate(unittest.TestCase):
 
