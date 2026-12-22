@@ -17,7 +17,10 @@ def timestamp(now: float) -> str:
 
 def ts(then: float, now: float) -> str:
     """ TNN ts(): ' hh:mm' within the last 24 h, else 'Mon dd' """
-    tm = time.localtime(then)
+    try:
+        tm = time.localtime(then)
+    except (OverflowError, OSError, ValueError):
+        return ' --:--'                 # a time from the net out of range (SECURITY>CONVERSE-10 MUSS-2)
     if then + 86400 > now:
         return f" {tm.tm_hour:2d}:{tm.tm_min:02d}"
     return f"{time.strftime('%b', tm)[:3]:<3} {tm.tm_mday:2d}"

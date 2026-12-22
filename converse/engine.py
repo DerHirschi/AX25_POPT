@@ -126,7 +126,18 @@ class ConverseEngine(ConverseCommands, ConverseHost):
                         self._emit(other, f"*** Nickname removed, {name} has logged in.\r")
                 self._users[handle] = user
                 self.stats['logins'] += 1
-                self._as_actor(user, self._login, user, channel)
+                try:
+                    self._as_actor(user, self._login, user, channel)
+                except Exception as ex:
+                    # never half logged in (in _users without a channel): SECURITY>CONVERSE-10 MUSS-2
+                    log_throttled(logger, logging.ERROR, ('converse-login', type(ex).__name__),
+                                  f"Converse: login of {call} failed: {ex!r}", exc_info=True)
+                    try:
+                        self._logout(user, 'error')
+                    except Exception as ex2:
+                        logger.warning(f"Converse: cleanup after the failed login of {call}: {ex2!r}")
+                    self._users.pop(handle, None)
+                    user = None
         self._flush()
         if user is None:
             logger.info(f"Converse: login of {call} refused (already logged in or barred)")
@@ -431,6 +442,8 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         with self._send_lock:
             with self._lock:
                 out, self._out = self._out, []
+                for link in self._links.values():
+                    link.burst = 0
                 closing, self._closing = self._closing, []
                 traced, self._trace_out = self._trace_out, []
                 subs = list(self._trace_subs)

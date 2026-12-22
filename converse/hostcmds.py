@@ -202,11 +202,15 @@ class ConverseHost:
             return
         if not self._guard_line(link, line):
             return
-        if link.backlog:
-            # the dump is still going out: later lines queue behind it (order of the state)
+        queue = int(self.limits['link_queue'])
+        if link.backlog or (queue and link.burst + len(line) > self._part()):
+            # the dump is still going out, or this delivery is full (a link that goes away sends all
+            # its leave lines at once: SECURITY>CONVERSE-10 MUSS-1, cascade of 'queue overflow'):
+            # later lines queue behind and go out in pieces (_pump), in order
             link.backlog.append(line)
             link.backlog_bytes += len(line)
             return
+        link.burst += len(line)
         self._out.append((link, line))
         link.lines_tx += 1
         self._trace('TX', link, line)
@@ -237,11 +241,15 @@ class ConverseHost:
                       f"dropped ({reason})")
         return False
 
+    def _part(self) -> int:
+        """ Bytes per link and delivery: a piece of the dump, the most of live lines at once """
+        return max(1024, int(self.limits['link_queue']) // DUMP_PARTS)
+
     def _pump(self, link):
         """ Under the lock: the next piece of the backlog (dump) of a link, if the transport has room """
         if not link.backlog or self._links.get(link.link_id) is not link:
             return
-        part = max(1024, int(self.limits['link_queue']) // DUMP_PARTS)
+        part = self._part()
         if link.backlog_bytes > int(self.limits['dump_max']) + int(self.limits['link_queue']):
             # live lines behind the dump pile up: the partner does not take them
             self.stats['dropped'] += 1
@@ -260,6 +268,7 @@ class ConverseHost:
             line = link.backlog.popleft()
             link.backlog_bytes -= len(line)
             sent += len(line)
+            link.burst += len(line)
             self._out.append((link, line))
             link.lines_tx += 1
             self._trace('TX', link, line)
@@ -376,6 +385,11 @@ class ConverseHost:
                     and (link_id is None or ru.link_id == link_id):
                 return ru
         return None
+
+    def _net_time(self, when: int):
+        """ A time from a host line: 1..now+1 day, else None (SECURITY>CONVERSE-10 MUSS-2: a time far
+        in the future broke localtime() and blocked every later topic) """
+        return when if 0 < when <= self._clock() + 86400 else None
 
     def _wire_time(self, when) -> int:
         """ TNN: a time equal to now is sent as now+1 """
@@ -586,7 +600,7 @@ class ConverseHost:
                 or old > hp.MAX_CHANNEL or new > hp.MAX_CHANNEL:
             return
         now = self._clock()
-        when = when or now
+        when = self._net_time(when) or now
         ru = self._remote_find(name, host, link.link_id)
         if ru is None:
             if new < 0:
@@ -709,6 +723,9 @@ class ConverseHost:
         text = hp.clean(a.all(), hp.TEXT_LEN)
         if when <= 32767:
             return                      # old style (spec), ignored like TNN
+        if self._net_time(when) is None:
+            self.stats['dropped'] += 1
+            return
         ru = self._remote_find(name, host, link_id=link.link_id)
         if ru is None or ru.away == text:
             return                      # TNN would crash on an unknown user (cmds:3323)
@@ -803,6 +820,9 @@ class ConverseHost:
         when = a.num()
         number = a.num(-1)
         text = hp.clean(a.all(), hp.TOPIC_LEN)
+        if self._net_time(when) is None:
+            self.stats['dropped'] += 1
+            return
         ch = self._channels.get(number)
         if ch is None or ch.topic_time > when:
             return                      # TNN CONVTOPIC_FIX: unknown channel or older topic
