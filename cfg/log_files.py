@@ -153,6 +153,9 @@ class PrivateRotatingFileHandler(_PrivateOpen, logging.handlers.RotatingFileHand
         return logging.handlers.RotatingFileHandler.shouldRollover(self, record)
 
     def doRollover(self):
+        if self.backupCount <= 0:
+            self._start_anew()
+            return
         try:
             logging.handlers.RotatingFileHandler.doRollover(self)
         except OSError as ex:   # Windows: file held open by another program; no rights; disk full on the rename
@@ -169,6 +172,17 @@ class PrivateRotatingFileHandler(_PrivateOpen, logging.handlers.RotatingFileHand
         if self._failed:
             failed, self._failed, self._noted_at = self._failed, 0, None
             self._note(logging.INFO, f'Log rotation works again (after {failed} failed tries)')
+
+    def _start_anew(self):
+        """ one file only (settings 'Number of files' = 1, backupCount 0): the stdlib reopened it for appending at
+        every record and it grew without limit; here it starts empty again, with a note line """
+        if self.stream:
+            self.stream.close()
+            self.stream = None
+        self.stream = open_private(self.baseFilename, 'w', encoding=self.encoding,
+                                   errors=getattr(self, 'errors', None))
+        self._note(logging.INFO, f'Log file reached {self.maxBytes // 1024} kB and starts anew '
+                                 f'(one file only, no older copy kept)')
 
     def _note(self, level: int, text: str):
         """ one line straight into the file (not a log record: no recursion into this handler, no PRP stream) """

@@ -2,7 +2,9 @@
 - Windows: a log another program holds open cannot be renamed. The stdlib RotatingFileHandler then lost every
   later record and printed a traceback for each; PrivateRotatingFileHandler keeps writing into the current file,
   notes it once in the file and tries again ROTATE_RETRY_S later.
-Simulated with os.rename raising PermissionError (WinError 32 arrives as PermissionError, errno 13)."""
+  Simulated with os.rename raising PermissionError (WinError 32 arrives as PermissionError, errno 13).
+- One file only (settings 'Number of files' = 1 -> backupCount 0): the stdlib reopened the file at every record
+  and it grew without limit; now it starts anew at maxBytes with a note line."""
 import io
 import logging
 import os
@@ -115,6 +117,31 @@ class RenameRefusedTest(RotationBase):
         h.stream.write('next\n')
         h.flush()
         self.assertEqual(self.lines()[-1], 'next')
+
+
+
+class OneFileOnlyTest(RotationBase):
+    def test_one_file_stays_below_the_limit(self):
+        h, lg = self.handler(max_bytes=300, backups=0)
+        opens = []
+        real_open = h._open
+        h._open = lambda: opens.append(1) or real_open()
+        for i in range(40):
+            lg.warning('line %02d %s', i, 'x' * 40)
+        self.assertEqual(self.files(), ['main.log'])
+        self.assertLessEqual(os.path.getsize(self.path), 300 + 120)          # stdlib: 2000 bytes and growing
+        self.assertLess(len(opens), 5)                                       # stdlib: one reopen per record
+        text = self.lines()
+        self.assertTrue(text[0].startswith('INFO PoPT.logfile: Log file reached 0 kB and starts anew'), text)
+        self.assertTrue(text[-1].endswith('line 39 ' + 'x' * 40), text)
+
+    def test_new_file_is_owner_only(self):
+        if os.name != 'posix':
+            self.skipTest('POSIX modes')
+        h, lg = self.handler(max_bytes=200, backups=0)
+        for i in range(10):
+            lg.warning('line %02d %s', i, 'x' * 40)
+        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
 
 
 if __name__ == '__main__':

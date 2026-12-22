@@ -2080,6 +2080,8 @@ Fixes:
   ohne laufendes PoPT). --clear entfernt Rolle und Passwort, nur mit --yes oder nach Rückfrage am Terminal.
   --for sys wurde aus Optionen und Hilfe genommen: Es schlug immer fehl, solange PRP- und SYS-Passwort ein
   Feld sind (N50); bis dahin gilt --for prp.
+- Logs, Einstellung „Anzahl Dateien“ = 1: Das Hauptlog wuchs über die eingestellte Größe hinaus ohne Grenze und
+  wurde für jede Zeile neu geöffnet. Jetzt beginnt die Datei an der Größengrenze neu, mit einer Hinweiszeile.
 - Logs unter Windows: Hielt ein anderes Programm (Editor, Virenscanner, Sicherung, zweites PoPT) eine Logdatei
   offen, scheiterte das Umbenennen beim Rotieren. Danach gingen alle weiteren Logzeilen verloren, und jede brachte
   einen Traceback auf der Konsole. Jetzt schreibt PoPT in die bisherige Datei weiter, vermerkt das dort einmal
