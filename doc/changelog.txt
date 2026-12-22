@@ -1523,6 +1523,16 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Monitor: Ein Text, der nicht zur gewählten Dekodierung passte (etwa UTF-8 gewählt, die Gegenstation sendet CP437
+  oder Latin-1), erschien als „<BIN> n Bytes“. Jetzt greift eine Rückfallkette (gewählte Dekodierung, UTF-8, dann
+  CP437 oder Latin-1 – je nachdem, was zu den Umlauten bzw. Rahmen- und Blockzeichen passt). Im Kopf steht dezent,
+  welche gegriffen hat, z. B. „(UTF-8→CP437)“. <BIN> gibt es nur noch bei echten Binärdaten (NUL im Text, viele
+  Steuerzeichen, Datei-Kennungen wie ZIP, LZH, gzip); 7PLUS-Zeilen erscheinen als <7PLUS>. ASCII-Art, Tabellen
+  mit ┌─┐ und ░▒▓ bleiben damit lesbar. Auch „Auto“ hielt solche Texte bisher oft für binär. Gilt für den
+  Text-Monitor, den Monitor in der CLI und den tabellarischen Monitor (der bisher Umlaute und Rahmen still verlor).
+- Hauptfenster, Seitenrahmen: War die obere Hälfte zusammengeschoben, stand ihre Reiterzeile halb verdeckt über der
+  unteren – die Reiter erschienen doppelt. Jede Hälfte bleibt jetzt mindestens so hoch wie Reiter und ein paar
+  Zeilen Inhalt.
 - Pipe-Werkzeug: Der Kern kennt das alte Pipe-Werkzeug (AX25Pipe, port.pipes) nicht mehr; alle Pipes laufen über
   den PipeManager mit seinen Grenzen. Gespeicherte Pipes alter Versionen startet der PipeManager wie bisher.
   Die alten Methodennamen pipeTool_task, pipeTool_init_by_port, close_pipes_by_port, close_all_pipes und

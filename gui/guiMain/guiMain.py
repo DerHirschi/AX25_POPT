@@ -27,6 +27,7 @@ from gui.guiMain.frames.guiMain_MonTreeFrame import MonitorTreeFrame
 from gui.guiMain.frames.guiMain_PreTxtFrame import PreTxtFrame
 from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
 from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+from gui.guiMain.frames import side_pane_guard
 from gui.guiMain.guiMain_ChVars import GUIChannels
 from gui.guiMain.guiMain_Icons import GuiIcons
 from gui.guiMain.guiMain_Tasker import GuiTasker
@@ -312,6 +313,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.tabbed_sideFrame2  = SideTabbedFrame(self, tabbedF_lower_frame,
                                                   plot_frame=lambda nb: BwPlotFrame(self, nb))
         self.BwPlot             = self.tabbed_sideFrame2.side_plot
+        self._side_guard        = side_pane_guard.install(self._side_pw)     # user report 22.12.: tabs twice
 
         ######################################################################
         # GUI Utility Stuff
@@ -566,6 +568,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                 old_h = guiCfg.get('gui_parm_main_height', main_h)
                 old = guiCfg.get('gui_parm_side_pan_pos', int(main_h / 2))
                 self._side_pw.sashpos(0, int(old * side_h / old_h) if old_h > 0 else int(side_h / 2))
+            self._side_guard()
             self.main_win.update_idletasks()
 
         # _pw (vertical) – Höhe nach _side_pw-Layout messen
