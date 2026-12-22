@@ -74,8 +74,13 @@ def _clean(value, limit: int) -> str:
     return value.upper()
 
 
-def _has_ctrl(text: str) -> bool:
-    return any(ord(c) < 32 or ord(c) == 0x7F for c in text)
+# C1 controls and the bidi embeddings/overrides/isolates: they reach radio readers as raw bytes or turn the
+# shown text around (SECURITY>WEB-23 N1)
+_BAD_WIDE = frozenset(list(range(0x80, 0xA0)) + list(range(0x202A, 0x202F)) + list(range(0x2066, 0x206A)))
+
+
+def _has_ctrl(text: str, allowed: str = '') -> bool:
+    return any((ord(c) < 32 and c not in allowed) or ord(c) == 0x7F or ord(c) in _BAD_WIDE for c in text)
 
 
 class MailApi:
@@ -301,7 +306,7 @@ class MailApi:
                 raise _Refused(400, 'mail_subject_long', (SUBJECT_MAX,))
             if not isinstance(text, str):
                 raise _Refused(400, 'mail_text')
-            if any(ord(c) < 32 and c not in '\r\n\t' or ord(c) == 0x7F for c in text):
+            if _has_ctrl(text, '\r\n\t'):
                 raise _Refused(400, 'bbs_err_text_ctrl')
             enc = _codec(account.encoding) or FALLBACK
             try:

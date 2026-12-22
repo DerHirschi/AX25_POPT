@@ -448,6 +448,11 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         if not self.path.startswith('/') or url.scheme or url.netloc:
             self._refuse(400, 'url', rx=rx)
             return
+        if getattr(self.headers, 'defects', None):
+            # 'Forwarded : x' (space before the colon) is no header for the parser: it and every line after it
+            # vanish, so no check below would see them - such a request is refused (RFC 9112 5.1, W-23 N6)
+            self._refuse(400, 'header', rx=rx)
+            return
         for name in SINGLE_HEADERS:         # request smuggling / ambiguity behind a proxy
             if len(self.headers.get_all(name) or ()) > 1:
                 self._refuse(400, 'dup_header', rx=rx)
@@ -603,6 +608,9 @@ class WebListener:
         """ '' if the listener runs, else the reason it does not start (logged). """
         problem = start_problem(self.area, self.cfg, self.security.proxy_support, self.security.active,
                                 self.security.proxy_ready if self.cfg['behind_proxy'] else True)
+        if not problem and '/index.html' not in self.static:
+            # exe built without web/static (gap audit R42 P5): say it instead of 404 for every page
+            problem = 'web pages missing (web/static/%s not found - exe built without its data?)' % self.area
         if not problem and uses_tls(self.cfg):
             try:
                 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -752,16 +760,30 @@ class WebListener:
         route, allowed = self.app.find(req.method, req.path)
         if route is None:
             if allowed:
-                return error_response(405)
+                resp = error_response(405)
+                allow = sorted(set(allowed) | ({'HEAD'} if 'GET' in allowed else set()))
+                resp.headers.append(('Allow', ', '.join(allow)))        # RFC 9110 (SECURITY>WEB-23 N3)
+                return resp
             return error_response(404)
         req.cookie = self._cookie(req.headers)
-        req.session = self.sessions.get(req.cookie) if req.cookie else None
+        # a background poll of the page (X-Poll: 1, only on GET) is no activity: an open tab nobody uses ends
+        # by the idle timeout, not only after abs_hours (hunt R42 W-H4)
+        touch = not (req.method in ('GET', 'HEAD') and req.headers.get('X-Poll') == '1')
+        req.session = self.sessions.get(req.cookie, touch) if req.cookie else None
         if req.method in ('POST', 'DELETE') and not self.origin_allowed(req.headers):
             return error_response(403, 'origin')
-        if route.csrf and (req.session is None or not req.session.check_csrf(req.headers.get('X-CSRF'))):
-            return error_response(403, 'csrf')
         if route.auth and (req.session is None or not req.session.user):
+            # not logged in (any more): 401 before the CSRF check - an ended session is no attack, and the page
+            # shows the login (hunt R42 W-H1). Nothing runs either way.
             return error_response(401)
+        if route.csrf and req.session is None and req.cookie:
+            # the cookie of a session that ended (idle, logout in another tab): the page fetches a new token
+            # and asks once more; not reported as http_bad (normal use, hunt R42 W-H1)
+            return json_response({'error': 403, 'key': 'session'}, 403)
+        if route.csrf and (req.session is None or not req.session.check_csrf(req.headers.get('X-CSRF'))):
+            resp = json_response({'error': 403, 'key': 'csrf'}, 403)
+            resp.reason = 'csrf'
+            return resp
         if route.auth and not self._session_still_valid(req):
             self.sessions.drop(req.cookie)
             return error_response(401)

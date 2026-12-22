@@ -189,7 +189,10 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.root.withdraw()
         self.cfg = Main_CFG()
         self._patches = [patch('gui.settings.guiWebSettings.POPT_CFG', self.cfg),
-                         patch('gui.settings.settings_base.POPT_CFG', self.cfg)]
+                         patch('gui.settings.settings_base.POPT_CFG', self.cfg),
+                         # the accounts tab lists at once: never the user DB of the test machine
+                         patch('web.sysop_accounts.overview',
+                               return_value={'accounts': [], 'open': [], 'running': False})]
         for p in self._patches:
             p.start()
         from gui.settings.guiWebSettings import WebSettings
@@ -204,6 +207,70 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
             p.stop()
         self.root.destroy()
         super().tearDown()
+
+    # ------------------------------------------------------------------ accounts (gap audit A3/A4)
+    def wait_worker(self, worker):
+        self.assertIsNotNone(worker)
+        worker.join(5)
+        for _ in range(20):
+            self.root.update()
+            self.root.after(20)
+
+    def accounts_view(self):
+        return {'running': False,
+                'accounts': [{'call': 'MD2XYZ', 'state': 'limited', 'pw_set': '2026-12-01', 'blocked': False},
+                             {'call': 'MD3BAD', 'state': 'full', 'pw_set': '', 'blocked': True}],
+                'open': [{'call': 'MD1ABC', 'minutes': 12, 'ip': '192.0.2.10'}]}
+
+    def select(self, call, kind='account'):
+        tab = self.tab
+        item = next(i for i, row in tab._acc_rows.items() if row == (kind, call))
+        tab._acc_tree.selection_set(item)
+        self.root.update()
+
+    def test_accounts_listed_and_changed(self):
+        from web import sysop_accounts as mod
+        tab = self.tab
+        with patch.object(mod, 'overview', return_value=self.accounts_view()), \
+                patch.object(mod, 'set_state', return_value=True) as set_state, \
+                patch.object(mod, 'reset', return_value=True) as reset, \
+                patch.object(mod, 'cancel_open', return_value=True) as cancel:
+            self.wait_worker(tab._acc_refresh())
+            rows = [tab._acc_tree.item(i, 'values') for i in tab._acc_tree.get_children()]
+            self.assertEqual([r[0] for r in rows], ['MD2XYZ', 'MD3BAD', 'MD1ABC'])
+            self.assertIn(tab._get('web_acc_blocked'), rows[1][1])
+            self.assertIn('192.0.2.10', rows[2][1])
+            self.assertEqual(tab._acc_info.cget('text'), tab._get('web_acc_stopped'))
+            self.assertIn('disabled', tab._acc_buttons['full'].state())            # nothing chosen yet
+            self.select('MD2XYZ')
+            self.assertNotIn('disabled', tab._acc_buttons['full'].state())
+            self.assertIn('disabled', tab._acc_buttons['cancel'].state())
+            self.wait_worker(tab._acc_set_state('full'))
+            set_state.assert_called_once_with('MD2XYZ', 'full')
+            self.assertIn('MD2XYZ', tab._acc_status.cget('text'))
+            self.select('MD2XYZ')
+            self.wait_worker(tab._acc_reset(ask=False))
+            reset.assert_called_once_with('MD2XYZ')
+            self.select('MD1ABC', 'open')
+            self.assertIsNone(tab._acc_set_state('off'))                             # open code: no account
+            self.wait_worker(tab._acc_cancel_open())
+            cancel.assert_called_once_with('MD1ABC')
+
+    def test_account_created_only_with_matching_passwords(self):
+        from web import sysop_accounts as mod
+        tab = self.tab
+        with patch.object(mod, 'overview', return_value=self.accounts_view()), \
+                patch.object(mod, 'create', return_value='') as create:
+            self.assertIsNone(tab._acc_create('md5new', 'korrekt-pferd-42', 'korrekt-pferd-43', 'full'))
+            create.assert_not_called()
+            self.assertEqual(tab._acc_status.cget('text').split(' ', 1)[1], tab._get('web_acc_mismatch'))
+            self.wait_worker(tab._acc_create(' md5new ', 'korrekt-pferd-42', 'korrekt-pferd-42', 'limited'))
+            create.assert_called_once_with('MD5NEW', 'korrekt-pferd-42', 'limited')
+        with patch.object(mod, 'overview', return_value=self.accounts_view()), \
+                patch.object(mod, 'create', return_value='web_pw_call'):
+            self.wait_worker(tab._acc_create('MD5NEW', 'xx-md5new-xx', 'xx-md5new-xx', 'full'))
+            self.assertIn(tab._get('web_acc_e_pw'), tab._acc_status.cget('text'))
+            self.assertNotIn('xx-md5new-xx', tab._acc_status.cget('text'))             # never the password
 
     def test_no_changes_and_nothing_saved(self):
         self.assertFalse(self.tab.has_changes())
@@ -313,6 +380,20 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         widget = self.tab._widgets['sys']['enabled']
         self.assertFalse(widget.instate(['disabled']))                 # SYS-Web stage A is built
         self.assertNotIn('W4', self.tab._start_labels['sys'].cget('text'))
+
+    def test_sys_stage_a_fields_greyed_out_and_login_hint(self):
+        """ gap audit A29/A27: TLS, proxy, allowed hosts do nothing in stage A (loopback only); the page says
+        where the login is set up and that every role sees the same. BBS web fields stay usable. """
+        tab = self.tab
+        for key in wm.SYS_STAGE_A_FIXED:
+            self.assertTrue(tab._widgets['sys'][key].instate(['disabled']), key)
+            self.assertFalse(tab._widgets['bbs'][key].instate(['disabled']), key)
+        self.assertTrue(tab._browse_buttons[('sys', 'tls_cert')].instate(['disabled']))
+        self.assertFalse(tab._browse_buttons[('bbs', 'tls_cert')].instate(['disabled']))
+        self.assertFalse(tab._widgets['sys']['enabled'].instate(['disabled']))
+        note = tab._sys_note.cget('text')
+        self.assertIn(tab._get('web_sys_login_hint'), note)
+        self.assertIn(tab._get('web_sys_stage_a'), note)
 
     def test_sys_switch_greyed_out_with_note_if_not_available(self):
         from unittest import mock

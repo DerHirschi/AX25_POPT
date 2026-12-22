@@ -19,8 +19,10 @@
 
   function status(text) { $('status').textContent = text || ''; }
 
-  function api(method, path, body) {
+  // poll: the timer of the page - no activity for the idle timeout of the sysop session (hunt R42 W-H4)
+  function api(method, path, body, poll) {
     const opt = { method: method, credentials: 'same-origin', cache: 'no-store', headers: {} };
+    if (poll && method === 'GET') { opt.headers['X-Poll'] = '1'; }
     if (method !== 'GET') {
       opt.headers['X-CSRF'] = csrf;
       opt.headers['Content-Type'] = 'application/json';
@@ -260,11 +262,11 @@
   const NEEDS = { overview: ['overview', 'ports', 'conns'], ports: ['ports'], conns: ['conns'], mh: ['mh'], bbs: ['bbs'],
     accounts: ['accounts'], security: ['security'], log: ['log'] };
 
-  function load() {
+  function load(poll) {
     if (busy) { return; }
     busy = true;
     const want = NEEDS[current];
-    Promise.all(want.map(function (s) { return api('GET', '/api/' + s); })).then(function (res) {
+    Promise.all(want.map(function (s) { return api('GET', '/api/' + s, null, poll === true); })).then(function (res) {
       busy = false;
       if (res.some(function (r) { return r.status === 401 || r.status === 403; })) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
       res.forEach(function (r, i) {
@@ -276,7 +278,7 @@
   }
   function schedule() {
     if (timer) { clearTimeout(timer); }
-    timer = setTimeout(function () { load(); schedule(); }, document.hidden ? POLL_HIDDEN_MS : POLL_MS);
+    timer = setTimeout(function () { load(true); schedule(); }, document.hidden ? POLL_HIDDEN_MS : POLL_MS);
   }
 
   function show(v) {

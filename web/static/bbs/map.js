@@ -77,7 +77,9 @@
 
   function bboxText() {
     const b = box();
-    if (b.w >= worldSize(view.z)) { return ''; }                  // whole width visible: no box
+    // the box below is 10 % wider on each side: from 1/1.2 of the world on it would wrap around and become a
+    // date-line box that leaves out most stations (hunt R42 W-H10) - whole width then, no box
+    if (b.w * 1.2 >= worldSize(view.z)) { return ''; }
     const nw = latLonAt(-b.w * 0.1, -b.h * 0.1);
     const se = latLonAt(b.w * 1.1, b.h * 1.1);
     return [se.lat, nw.lon, nw.lat, se.lon].map(function (v) { return v.toFixed(4); }).join(',');
@@ -232,9 +234,9 @@
     g.restore();
   }
 
-  function loadTrack(id) {
+  function loadTrack(id, poll) {
     if (!meta || !meta.tracks) { return; }
-    api('GET', '/api/map/track?id=' + encodeURIComponent(id)).then(function (r) {
+    api('GET', '/api/map/track?id=' + encodeURIComponent(id), null, poll === true).then(function (r) {
       const box = $('map-info');
       if (box.hidden || box.getAttribute('data-id') !== id) { return; }     // another station meanwhile
       const pts = r.status === 200 && Array.isArray(r.data.points) ? r.data.points : [];
@@ -372,11 +374,11 @@
   // ------------------------------------------------------------------ data
   function say(text) { $('map-status').textContent = text || ''; }
 
-  function load() {
+  function load(poll) {
     if (!shown || busy) { return; }
     busy = true;
     const bb = view ? bboxText() : '';
-    api('GET', '/api/map/items' + (bb ? '?bbox=' + bb : '')).then(function (r) {
+    api('GET', '/api/map/items' + (bb ? '?bbox=' + bb : ''), null, poll === true).then(function (r) {
       busy = false;
       if (r.status === 503) { meta = null; say('Die Karte ist gerade nicht verfügbar.'); return; }
       if (r.status !== 200) { meta = null; say('Kartendaten nicht geladen (' + r.status + ').'); return; }
@@ -399,7 +401,7 @@
       if (!view) { firstView(); }
       view.z = Math.min(view.z, zmax());
       redraw();
-      if (track && !$('map-info').hidden) { loadTrack(track.id); }        // the track grows with the station
+      if (track && !$('map-info').hidden) { loadTrack(track.id, poll); }  // the track grows with the station
     }).catch(function () { busy = false; say('Server nicht erreichbar.'); });
   }
 
@@ -476,7 +478,7 @@
       shown = true;
       if (view) { redraw(); }
       load();
-      if (!timer) { timer = setInterval(function () { if (!document.hidden) { load(); } }, POLL_MS); }
+      if (!timer) { timer = setInterval(function () { if (!document.hidden) { load(true); } }, POLL_MS); }   // no activity (W-H4)
     },
     hide: function () {
       shown = false;
