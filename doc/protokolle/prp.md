@@ -7,7 +7,7 @@
 | Owner | DEV-PRP |
 | Code | `prp/prp_protocol_handler.py` (frame, escaping, dispatch), `prp/prp_dec_fnc.py` (OPT byte), `fnc/crc_fnc.py` (CRC), `prp/prp_rx_processor.py` (receive, resync, ABORT), `prp/prp_tx_buffer.py` (send priority, preemption), `prp/prp_handshake_handler.py`, `prp/prp_auth_handler.py`, `prp/prp_password.py`, `prp/prp_state_manager.py`, `prp/prp_control_handler.py`, `prp/prp_remote.py` (`PRPremote`, one per connection), `prp/prp_remote_monitor.py`, `prp/prp_mon_decoder.py`, `prp/prp_log_stream.py`, `prp/prp_admin/*` (PRP-Admin; among others `port_guard.py` access port rollback, `cfg_apply.py`, `prpAdmin_fields.py` remote forms, `prpAdmin_logfetch.py` log download client, `prp_admin_modules/prpAdminMod_log.py`, `prp_admin_modules/prpAdminMod_config.py`), `UserDB/rights_manager.py` (`PRPRightsManager`); carriers `ax25/ax25_l3/ax25Connection.py` (`_prp_rx`), `ax25/ax25_netrom/l4_session.py` (`_init_prp`, `_prp_cron`); L3 transport `prp/prp_l3/*` (appendix, off) |
 | Layer | inside the data stream of an existing connection: AX.25 I frames (PID 0xF0) or a NET/ROM L4 circuit; binary frames between normal text; no own PID, no own port |
-| Tests | `tests/test_prp_phase1.py`, `tests/test_prp_phase2.py`, `tests/test_prp_options.py`, `tests/test_prp_remote_smoke.py`, `tests/test_prp_rx_resync.py`, `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_login_reflection_own.py`, `tests/test_prp_password.py`, `tests/test_prp_close_on_cleanup.py`, `tests/test_prp_remote_monitor_subscription.py`, `tests/test_prp_port_guard.py`, `tests/test_prp_mon_decoder.py`, `tests/test_prp_log_stream.py`, `tests/test_prp_netrom_l4.py`, `tests/test_prp_admin_*.py` (new among others `_log_download`, `_cfg_apply`, `_allowlist`, `_fields`, `_mask`), `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py`; shell (in work): `tests/test_prp_shell_k1.py` … `_k4.py`; protocol tests by DEV-Testwache (not yet merged, `feature/proto-tests` 10b23765): `tests/test_proto_prp_frame.py` (section 2: layout, CRC, escaping, F2, ABORT, LEN limit; 2.1 receive and resync; 2.2/2.3 every OPT with junk payload). Not yet covered: 2.3 state update, 3–6, appendices A/B |
+| Tests | `tests/test_prp_phase1.py`, `tests/test_prp_phase2.py`, `tests/test_prp_options.py`, `tests/test_prp_remote_smoke.py`, `tests/test_prp_rx_resync.py`, `tests/test_prp_rx_budget.py`, `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_login_reflection_own.py`, `tests/test_prp_password.py`, `tests/test_prp_close_on_cleanup.py`, `tests/test_prp_remote_monitor_subscription.py`, `tests/test_prp_port_guard.py`, `tests/test_prp_mon_decoder.py`, `tests/test_prp_log_stream.py`, `tests/test_prp_netrom_l4.py`, `tests/test_prp_admin_*.py` (new among others `_log_download`, `_cfg_apply`, `_allowlist`, `_fields`, `_mask`), `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py`; shell (in work): `tests/test_prp_shell_k1.py` … `_k4.py`; protocol tests by DEV-Testwache (not yet merged, `feature/proto-tests` 10b23765): `tests/test_proto_prp_frame.py` (section 2: layout, CRC, escaping, F2, ABORT, LEN limit; 2.1 receive and resync; 2.2/2.3 every OPT with junk payload). Not yet covered: 2.3 state update, 3–6, appendices A/B |
 
 ## Kurzfassung (Deutsch)
 
@@ -495,9 +495,19 @@ the stream per link (port + from + to, per direction, only I frames with PID 0xF
 N(S) + content, missed frames are marked "incomplete", only the CRC makes a frame valid. A false header in plain
 text fails at the escape rule or the CRC at the latest; the bytes then appear as normal text.
 
-**Open (no limit yet):** the spec gives no upper limit for the unpacked size of an F2 (LZHUF) payload. The
-decoder trusts the length field of LZHUF. Found by DEV-Testwache, reported to the coordination; the limit will be
-set by DEV-PRP and entered here.
+**Limits for F2 (LZHUF) payloads on receive** (`fnc/lzhuf.py`, `prp/prp_rx_budget.py`):
+
+- One frame unpacks to at most 64 KiB (`MAX_OUT_PRP`) in at most 10 s (`MAX_S_PRP`). The 4-byte length head of
+  LZHUF is checked before decoding; a longer claim, input that ends too early or a decode over the time limit
+  drops the frame.
+- The compressed frames inside one batch (OPT 63) together unpack to at most 256 KiB in at most 10 s; the rest of
+  the batch is dropped.
+- Before the login (the peer has not proved the admin password to us) one connection may unpack at most 256 KiB
+  in at most 10 s of decoding per 60 s. Over the budget the frame is dropped. Our own login at the peer does not
+  count. After the login only the frame and batch limits apply.
+- The drop is logged at most once per minute and connection. A frame that breaks the frame limit before the login
+  (no PoPT sends one) is reported to the security system as `protocol_probe` (probe `prp_lzhuf`); with an IP
+  (direct AXIP) the rule protocol_probe bans it. A used-up budget is not reported.
 
 ## 6. Security
 

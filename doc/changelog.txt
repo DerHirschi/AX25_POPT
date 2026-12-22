@@ -1263,6 +1263,11 @@ Fixes:
   und beim mitgehörten FBB-Forward. Jetzt gilt je Verwendung eine Obergrenze: PRP-Frame 64 KiB, Binärmail 1 MiB,
   Admin-Antwort 4 MiB. Daten, die vor der angekündigten Länge enden, werden sofort verworfen, und es gibt eine
   Zeitgrenze je Aufruf. Ein betroffenes PRP-Frame wird verworfen, eine betroffene Binärmail abgelehnt.
+- Sicherheit, PRP: Auch viele kleine Frames hintereinander können das Auspacken nicht mehr dauerhaft belasten.
+  Vor dem Login darf eine Verbindung je Minute höchstens 256 KiB auspacken und dafür höchstens 10 s rechnen, ein
+  Batch-Frame insgesamt höchstens 256 KiB. Darüber wird das Frame verworfen. Die Logzeile dazu kommt höchstens einmal
+  je Minute und Verbindung. Ein Frame mit gefälschter Längenangabe vor dem Login geht als Protokoll-Probe an das
+  Security-System und führt über AXIP zur Sperre der IP.
 - Planer: Ein geplanter Lauf, der ohne Ausnahme mit Fehler endet (zum Beispiel Mail nicht gespeichert), stand
   nur in der Verlaufsliste. Jetzt steht er auch als Warnung im Log, höchstens einmal je Minute und Eintrag.
 - MCast-Station: Der C-Text folgt jetzt derselben Regel wie bei NODE und BOX. Vorher bekam ein Converse-Host
