@@ -28,6 +28,7 @@ MH_HOUR = 3600
 BBS_STATES = ('connected', 'waiting', 'error', 'blocked', 'off', 'pms')
 SECTIONS = ('overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'log')
 RULE_ACTIONS_MAX = 10       # action types shown per rule
+RULE_COMMAND_ROLES = ('admin', 'operator')     # see the RULE FIRE command of a CLI rule (decision Koordination 22.12.)
 
 
 def _ts(value):
@@ -81,11 +82,14 @@ class SysFacade:
             raise LookupError(name)
         return fn()
 
-    def section(self, name: str):
-        """ One section as dict, or None if it is not available (logged, throttled). """
+    def section(self, name: str, role: str = ''):
+        """ One section as dict, or None if it is not available (logged, throttled). role: the GUI role of the
+        session; only 'rules' uses it (no role given = the narrowest view). """
         if name not in SECTIONS:
             return None
         try:
+            if name == 'rules':
+                return self._rules(role)
             return getattr(self, '_' + name)()
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('web_sys', name, ex.__class__.__name__),
@@ -178,12 +182,21 @@ class SysFacade:
                          'error': _mask_ips(_txt(item.get('last_err'), 80))})
         return {'items': rows}
 
-    def _rules(self):
+    def _rules(self, role: str = ''):
         """ Automation rules, view only (PLAN-AUTOMATION>WEB-1 W1, stage A): what the planner list shows - name,
         on/off, imported, builtin, trigger and action types, radio, active, the short text and the rules the last
         load refused. Never action texts, targets or beacon keys: only list_rules() and describe() of rule_api,
         whose texts DEV-Plan-Automation keeps free of them (their test). """
         from automation.rule_api import RuleApi, describe
+        hide = role not in RULE_COMMAND_ROLES      # viewer, or unknown: without the command of CLI rules
+
+        def short(rule):
+            if not hide:
+                return describe(rule, 'de')
+            try:
+                return describe(rule, 'de', hide_command=True)
+            except TypeError:       # rule_api before 3f93557f: no short text rather than the command
+                return ''
         api = self._rule_api
         if api is None:
             get_manager = getattr(self.core, 'get_automation', None) if self.core is not None else None
@@ -206,7 +219,7 @@ class SysFacade:
                 'builtin': rule.get('builtin') is True, 'radio': rule.get('radio') is True,
                 'active': rule.get('active') is True, 'trigger': _txt(rule.get('trigger'), 20),
                 'actions': [_txt(a, 20) for a in list(rule.get('actions') or [])[:RULE_ACTIONS_MAX]],
-                'text': _mask_ips(_txt(describe(api.get_rule(rule.get('id')), 'de'), 120)),
+                'text': _mask_ips(_txt(short(api.get_rule(rule.get('id'))), 120)),
                 'rejected': _mask_ips(_txt(why or '', 120)),
             })
         listed = {r['id'] for r in rows}

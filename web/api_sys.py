@@ -87,7 +87,7 @@ class SysApi:
             refused = self._locked_out(req, 'SYS-Web read')     # at once, not only at the next recheck
             if refused is not None:
                 return refused
-            data = self.facade.section(name)
+            data = self.facade.section(name, role=req.session.data.get('gui_role', ''))
             if not isinstance(data, dict):
                 return json_response({'available': False})
             return json_response(dict(data, available=True))

@@ -101,7 +101,8 @@ class StubFacade:
     def __init__(self):
         self.data = {name: {'items': [], 'name': name} for name in SECTIONS}
 
-    def section(self, name):
+    def section(self, name, role=''):
+        self.role = role
         return self.data.get(name)
 
 
@@ -142,6 +143,7 @@ class TestSysApi(WebEnv):
         for name in SECTIONS:
             status, got, _ = self.request('GET', '/api/' + name, cookie=cookie)
             self.assertEqual((status, got['available'], got['name']), (200, True, name))
+            self.assertEqual(self.facade.role, 'admin')             # the role of the session reaches the facade
         self.assertTrue(any(c[1][1] == 'login' and c[2]['call'] == 'MD1SYS' for c in self.sec.names('audit')))
 
     def test_wrong_password_bbs_account_blocked(self):
@@ -430,14 +432,14 @@ class TestSysRules(unittest.TestCase):
     def rule(self, rid='r1', **kw):
         rule = {'id': rid, 'name': 'Morgenbake', 'enabled': True, 'source': 'local',
                 'trigger': {'type': 'time', 'at': '08:00'},
-                'actions': [{'type': 'sysop_msg', 'on': self.SECRET}, {'type': 'beacon', 'key': 'MD1ABC-' + self.SECRET}]}
+                'actions': [{'type': 'sysop_msg', 'on': self.SECRET}, {'type': 'beacon', 'beacon_id': 'MD1ABC-' + self.SECRET}]}
         rule.update(kw)
         return rule
 
     def test_list_without_texts(self):
         api = self.api([self.rule(), self.rule('r2', name='<b>x</b>', imported=True)],
                        rejected=[('r9', 'unknown trigger 192.0.2.7')])
-        data = SysFacade(rule_api=api).section('rules')
+        data = SysFacade(rule_api=api).section('rules', role='admin')
         self.assertEqual([r['id'] for r in data['items']], ['r1', 'r2'])
         first = data['items'][0]
         self.assertEqual((first['name'], first['enabled'], first['trigger'], first['actions']),
@@ -470,6 +472,30 @@ class TestSysRules(unittest.TestCase):
         data = SysFacade(rule_api=api).section('rules')
         self.assertEqual([r['rejected'] for r in data['items']], ['', 'port 9 gone'])
         self.assertEqual([r['id'] for r in data['rejected']], ['r9'])
+
+    def test_cli_command_only_for_operator_and_admin(self):
+        """ PLAN-AUTOMATION>WEB-5 (decision Koordination 22.12.): the RULE FIRE words of a CLI rule only for
+        operator and admin; viewer and no role without them; a rule_api without hide_command: no text (fail
+        closed) """
+        api = self.api([self.rule('c1', trigger={'type': 'cli', 'command': 'FIRE-WORT-MD1'})])
+        texts = {}
+
+        def fake_describe(rule, lang='de', hide_command=False):
+            return 'CLI' + ('' if hide_command else ' ' + rule['trigger']['command']) + ' -> Bake'
+        with mock.patch('automation.rule_api.describe', fake_describe):
+            for role in ('admin', 'operator', 'viewer', '', 'ADMIN'):
+                texts[role] = SysFacade(rule_api=api).section('rules', role=role)['items'][0]['text']
+        self.assertIn('FIRE-WORT-MD1', texts['admin'])
+        self.assertIn('FIRE-WORT-MD1', texts['operator'])
+        for role in ('viewer', '', 'ADMIN'):
+            self.assertEqual(texts[role], 'CLI -> Bake', role)
+
+        def old_describe(rule, lang='de'):
+            return 'CLI ' + rule['trigger']['command']
+        with mock.patch('automation.rule_api.describe', old_describe):
+            row = SysFacade(rule_api=api).section('rules', role='viewer')['items'][0]
+        self.assertEqual(row['text'], '')
+        self.assertEqual(row['name'], 'Morgenbake')                     # the rest stays
 
     def test_without_rule_core_not_available(self):
         with self.assertLogs('PoPT', level='ERROR'):
