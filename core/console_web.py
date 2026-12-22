@@ -29,6 +29,7 @@ SWITCHES = ('on', 'off')
 SERVICE  = {'sys': 'web_sys', 'bbs': 'web_bbs'}
 NAMES    = {'sys': 'System-Web', 'bbs': 'BBS-Web'}
 SAVE_WAIT_S = 10
+PORT_MIN, PORT_MAX = 1, 65535   # = cfg.web_cfg.RANGES['port'] (test)
 
 AUDIT_NOT_WRITTEN = 'note: audit line not written (see log)'
 NO_SYS_LOGIN = "note: no System-Web login yet - set one with --set-password CALL --for web --role admin"
@@ -103,6 +104,9 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
         out(f"--web {which}: unknown switch '{switch}' ({'/'.join(SWITCHES)})")
         return EXIT_ERROR
     enabled = switch == 'on'
+    if port is not None and (isinstance(port, bool) or not isinstance(port, int) or not PORT_MIN <= port <= PORT_MAX):
+        out(f'--web-port: must be {PORT_MIN}-{PORT_MAX}, nothing changed')
+        return EXIT_ERROR
     error = check_writable()
     if error:
         out(f'--web: {error}')
@@ -110,7 +114,7 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
     main_file = CFG_data_path + CFG_MAIN_data_file
     watch = FileWatch([main_file])
     if not cfg.set_web_listener(which, enabled=enabled, port=port):
-        out(f'--web {which}: not stored (port 1-65535?), nothing changed')
+        out(f'--web {which}: not stored (web settings refused, see log), nothing changed')
         return EXIT_ERROR
     cfg.save_MAIN_CFG_to_file()
     flushed = cfg.flush_saves(SAVE_WAIT_S)

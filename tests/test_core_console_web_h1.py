@@ -94,7 +94,13 @@ class TestUnits(unittest.TestCase):
                 cfg = FakeCfg(ok='port' not in kw)
                 self.assertEqual(self.run_web(cfg, *args, **kw), 2)
                 self.assertFalse(cfg.web['sys']['enabled'])
-        self.assertIn('not stored (port 1-65535?)', self.out[-1])
+        self.assertIn('--web-port: must be 1-65535', self.out[-1])                # the cause: the port
+        cfg = FakeCfg(ok=False)                                                      # another cause
+        self.assertEqual(self.run_web(cfg, 'sys', 'on', port=10094), 2)
+        self.assertIn('not stored (web settings refused', self.out[-1])
+        self.assertNotIn('port', self.out[-1].split('not stored')[1])
+        from cfg.web_cfg import RANGES
+        self.assertEqual((cw.PORT_MIN, cw.PORT_MAX), RANGES['port'])
         self.assertEqual(self.audit, [])
 
     def test_not_written_rc2(self):
