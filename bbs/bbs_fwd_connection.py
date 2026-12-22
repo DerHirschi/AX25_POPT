@@ -1513,6 +1513,9 @@ class BBSConnection:
             self._keep_rx_error(msg, bid, f"parser error: {type(ex).__name__}")
         # _parse_msg removes the BID on success and on DB errors; make sure it is gone
         self._rx_msg_header.pop(bid, None)
+        # R42 BBS hunt: free the BID for later offers whatever the result. Kept after a failed store, every later
+        # offer of this mail (any partner) got '=' until restart; after a good store the DB check answers '-'.
+        self._bbs.delete_incoming_fwd_bid(bid)
 
     def _keep_rx_error(self, msg: bytes, bid: str, reason: str):
         subject = self._rx_msg_header.get(bid, {}).get('subject', b'') or b''
