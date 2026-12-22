@@ -338,6 +338,12 @@ class TestSysFacade(unittest.TestCase):
         o = self.f.section('overview')
         self.assertEqual((o['forward_waiting'], o['forward_errors']), (7, 1))
 
+    def test_bbs_calls_printable_ascii_only(self):
+        """ BBS>WEB-10: call fields with ESC or bidi characters reach the page as '?' """
+        self.core.get_bbs = lambda: SimpleNamespace(get_partner_states=lambda: {'MD7\x1b[2J': {'state': 'idle'},
+                                                                              'MD8\u202eX': {'state': 'idle'}})
+        self.assertEqual(sorted(r['bbs'] for r in self.f.section('bbs')['items']), ['MD7?[2J', 'MD8?X'])
+
     def test_bbs_missing_not_available(self):
         self.assertIsNone(self.f.section('bbs'))                    # BBS object without get_partner_states
         self.core.get_bbs = lambda: None                            # no BBS at all
