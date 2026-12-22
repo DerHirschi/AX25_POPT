@@ -2097,6 +2097,10 @@ Neu:
   sie nach einem Linkabbruch weiter und scheiterte erst nach rund 2 min an den L4-Wiederholungen, obwohl die
   Gegenstelle (TheNetNode) sie längst verworfen hatte. Frist unter Routing › Konfiguration › Parameter
   „L4: Frist Knoten weg“, Vorgabe 60 s, 0 = aus. Eine Verbindung im Abbau endet sofort.
+- Routing › Statistik: Unter dem Diagramm stehen neben den Ereignissen zwei neue Unterreiter für den gewählten
+  Zeitraum. „Flaps (Top)“ zeigt die Knoten, die am häufigsten kamen und gingen, mit Anzahl, Stunden mit Flaps und
+  dem letzten Link. „Link-Verfügbarkeit“ zeigt je Link den Anteil der Zeit, in der er oben war, und die
+  L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als

@@ -4,7 +4,8 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 +8 px, +52/+46 px with 10 % wider fonts):
 * Network: text filter and counter in the row of the schema/map options (DEV-NetRom 4784068d), the legend of the
   schema wraps at 760 px; exactly one text filter (a merge of two fixes once left a dead second one, 22.12.);
-* Configuration: the hints 'my IP', 'no IP links' and 'status beacon' behind ⓘ (same string keys).
+* Configuration: the hints 'my IP', 'no IP links' and 'status beacon' behind ⓘ (same string keys);
+* Statistics: the sub-tabs events / flaps / link availability below the chart (NETROM-84 K).
 The tabs sit in the area and sub notebooks of the routing window, as RoutingWindow builds them.
 All eleven GUI languages, normal and 10 % wider fonts; the four switches of the filter in a row of their own
 (FR/PT/RU/UK were too wide in one row)."""
@@ -58,10 +59,11 @@ class TestRoutingFits(unittest.TestCase):
         from gui.gui_classes import guiCL_fit
         from gui.routing.tab_config import ConfigTab
         from gui.routing.tab_network import NetworkTab
+        from gui.routing.tab_stats import StatsTab
         rows = []
         for lang in range(len(LANG_IND)):           # all GUI languages (GUI>GUI-2-8)
             with patch(LANG, return_value=lang):
-                for cls in (NetworkTab, ConfigTab):
+                for cls in (NetworkTab, ConfigTab, StatsTab):
                     for width, height in SIZES:
                         top, _tab = self.build(cls, width, height)
                         for path in guiCL_fit.each_tab(top):
