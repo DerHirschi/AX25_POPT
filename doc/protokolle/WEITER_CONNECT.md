@@ -218,9 +218,9 @@ The hop stack lives as long as the link; it starts empty (the start call goes on
    `no route`. Add `node not available` (and the manual spelling `node not avilabile`), `node busy`,
    `link table full`, `circuit table full`, `port not in use` (2.2).
 4a. **Acceptance 13e34829 (2026-12-22): points 1–3 done** (7fad68e2, CLI af0a7eac). Open from the acceptance:
-   SOLL `reconnected to` without our leave command and back over several hops (3.3; built: only after B/BYE/Q/…
-   and only one hop); NIT end answers need a word end (`Node busyness` is no end answer); KANN the CLI passes
-   `from_cli=True` (3.1 step 1).
+   SOLL `reconnected to` without our leave command and back over several hops (3.3) and NIT end answers with a
+   word end (`Node busyness` is no end answer): both done in fb99b070/ac6ad409, accepted 2026-12-22. Still open:
+   KANN the CLI passes `from_cli=True` (3.1 step 1).
 4. **KANN, not now:** ending the expectation on our next own line (TNN aborts on input); `C -n` short form;
    one-character aliases. Each would widen or narrow recognition; decide on captures, not now.
 
