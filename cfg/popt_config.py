@@ -221,6 +221,7 @@ class Main_CFG:
         self._update_old_PORT_CFGs()
         """ MCast CFGs"""
         self._update_old_MCast_ch_cfgs()
+        self._update_old_PIPE_CFGs()    # new pipe fields get their defaults (PIPE S8)
         """
         print('---------- PIPE CFG -------------')
         for call, cfg in self._config['pipe_cfgs'].items():
@@ -1197,6 +1198,18 @@ class Main_CFG:
 
     ###########################################
     # MCAST
+    def _update_old_PIPE_CFGs(self):
+        """ Pipe entries of older versions get the fields they miss (PIPE S8, cfg/pipe_cfg.py); nothing else
+        changes. pipe_be_address has no default on purpose and is not added. """
+        from cfg.default_config import getNew_pipe_cfg
+        from cfg.pipe_cfg import fill_pipe_cfg
+        pipes = self._config.get('pipe_cfgs')
+        if not isinstance(pipes, dict):
+            return
+        for cfg in pipes.values():
+            if isinstance(cfg, dict):
+                fill_pipe_cfg(cfg, getNew_pipe_cfg())
+
     def _update_old_MCast_ch_cfgs(self):
         logger.debug('Main CFG: update MCast channel configs')
         new_ch_cfgs = {}
