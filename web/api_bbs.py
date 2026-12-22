@@ -23,6 +23,7 @@ from urllib.parse import parse_qs
 
 from web.app import json_response, error_response
 from web.auth import RESULT_BUSY, RESULT_OK, STATE_FULL, STATE_LIMITED, UserDBAccounts, WebAuth, encodable
+from web.mail_body import display_body
 from web.register import BOX_COMMAND, REG_BUSY, REG_OK, REG_OFF, REG_WAIT, Registrations, set_active
 from web.text import decode_addr, decode_line, decode_radio
 
@@ -221,7 +222,8 @@ class BbsApi:
         ret = self._item(item, enc)
         ret['rx_time'] = decode_line(item.get('rx_time'), enc, 30)
         ret['header'] = decode_radio(item.get('header'), enc)[:4096]
-        ret['text'] = decode_radio(item.get('msg'), enc)
+        # U5 (a): old mails with the text in the header column (display only, BBS>WEB-11)
+        ret['text'] = decode_radio(display_body(item.get('header'), item.get('msg'), item.get('subject')), enc)
         return json_response(ret)
 
     def outbox(self, req):
