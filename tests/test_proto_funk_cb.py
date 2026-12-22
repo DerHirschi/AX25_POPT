@@ -453,13 +453,11 @@ class TestFileTransfer(_Base):
             with self.subTest(seed=seed):
                 self.assertRun(run_ft('Yapp', 'digi', 'zeitplan', seed, n=6000))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (FT-F1): DIDADIT receiver times out inside a block on air
     def test_didadit_file_arrives_unchanged(self):
         for v in self.each():
             with self.subTest(' '.join(map(str, v))):
                 self.assertRun(run_ft('DIDADIT', *v, n=6000 if LANG else 2500))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (FT-F1)
     def test_didadit_block_longer_than_the_timeout(self):
         """ FT-F1 as small as it gets: no loss, no foreign traffic, only the answer delay of the profile. A block
             of 2048 byte then takes longer than didadit_timeout_s (120 s), although I frames arrive all the time.
@@ -500,7 +498,6 @@ class TestLinkResetSlowPeer(unittest.TestCase):
 
     CASES = (('cli', 'alle', 'zeitplan', 6), ('cli', 'versteckt', 'zeitplan', 9), ('fwd', 'alle', 'zeitplan', 6))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D3): unexpected UA -> SABM, the reset loses / doubles data
     def test_double_sabm_to_a_slow_peer_loses_nothing(self):
         for kind, hoeren, fremd, seed in self.CASES:
             with self.subTest(f'{kind} {hoeren} {fremd} {seed}'):
@@ -521,12 +518,13 @@ class TestRepeatRules(unittest.TestCase):
                     run_text(hoeren, fremd, seed, n=8000 if LANG else 3000)
         return list(_RUNS.values())
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D2): partial / late ack stops T1, repetition at once
+    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D2, rest on r41 -> R42): a frame repeated again 1.3 s after its
+    # first repetition, no REJ, no F (likely the peer's RR P command in timer recovery); main part fixed in R41b
     def test_no_repetition_before_t1_lower_bound(self):
         bad = [(_desc(r.key), e) for r in self._runs() for e in r.early if 'T1 lower bound' in e]
         self.assertEqual(bad[:10], [], f'{len(bad)} early repetitions')
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D1): T1 expiry repeats without a poll
+    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D1, rest on r41 -> R42): same repeat as AX-D2 above, without poll
     def test_t1_repetition_polls_first(self):
         bad = [(_desc(r.key), e) for r in self._runs() for e in r.early if 'without poll' in e]
         self.assertEqual(bad[:10], [], f'{len(bad)} repetitions without poll or REJ')

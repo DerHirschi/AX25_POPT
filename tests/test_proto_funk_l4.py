@@ -23,8 +23,11 @@ LANG = os.environ.get('POPT_FUNK_LANG', '') not in ('', '0')
 SEEDS = list(range(1, 9)) if LANG else [1, 2]
 CLEAN = dict(fremd=None, rauschen=0.0, peer='popt')
 ON_AIR = [dict(hoeren='alle', fremd='zeitplan', peer='popt'), dict(hoeren='versteckt', fremd='zeitplan', peer='popt')]
+WINBOX = dict(hoeren='alle', fremd='zeitplan', peer='winbox')
 if LANG:
-    ON_AIR += [dict(hoeren='alle', fremd='poisson', peer='popt'), dict(hoeren='alle', fremd='zeitplan', peer='winbox')]
+    ON_AIR += [dict(hoeren='alle', fremd='poisson', peer='popt'), WINBOX]
+# YAPP and PRP over the slow peer: known limit of R41, see TestL4SlowPeer
+ON_AIR_FAST = [kw for kw in ON_AIR if kw is not WINBOX]
 WORK_MAX_S = 2 * 3600.0
 END_MAX_S = 900.0
 USER_A = 'MD1AAA-1'             # A's operator call on the circuit
@@ -85,6 +88,7 @@ class _Run:
         cir_stats = dict(self._stats.get('a', {}))
         f = self.s.figures(payload, t0)
         f.update(l4_wiederholungen=cir_stats.get('retries', 0), l4_bytes=cir_stats.get('tx_bytes', 0),
+                 l4_fenster=self._stats.get('fenster', 0),
                  l2_l3_warteschlange_max=self.maxq, link_reset=len(self.l4.link_resets),
                  circuit_ende=sorted(self.l4.ends.values()))
         res.figures = f
@@ -96,7 +100,7 @@ class _Run:
         """ called every step: the deepest L2 queue of L3 frames, the last circuit stats of A """
         self.maxq = max(self.maxq, len(self.s.a.conn._tx_buf_l3))
         if a.circuit is not None:
-            self._stats = dict(self._stats, a=dict(a.circuit.stats))
+            self._stats = dict(self._stats, a=dict(a.circuit.stats), fenster=a.circuit.window)
 
     def circuit_ok(self, sess):
         return sess.circuit is not None and sess.circuit.state == 2
@@ -384,14 +388,26 @@ class TestL4CleanChannel(_Base):
                 self.assertRun(run_text(CLEAN, seed))
 
     def test_no_l4_repetition_on_a_clean_channel(self):
-        """ nothing is lost on this channel, so no L4 frame has to be sent twice. Before the fix of NR-F1
+        """ no L4 frame has to be sent twice while L2 loses nothing. Before the fix of NR-F1
             (feature/netrom-r41-nrf1): the L4 retransmission timer (33 s with the initial SRTT) ran from the
             hand-over to the link, while the frames waited in the L2 queue; the repetitions queued up behind (up
-            to 25 L3 frames), the link carried the data 2 to 3 times. """
+            to 25 L3 frames), the link carried the data 2 to 3 times.
+            The channel is clean but half duplex: if A and B key up inside each other's DCD time, L2 loses frames
+            (figures 'halbduplex', 'kollision', 'rauschen'). L2 recovery (poll after T1) can then take 25-33 s
+            on the way back, and the L4 T1 (33 s, factory value as TNN) runs out on purpose (DEV-NetRom,
+            NETROM>TESTWACHE-6, r41 seeds 1 and 3). Such runs must still deliver everything with the circuit
+            kept, and each lost L2 frame may cost at most one L4 window of repetitions. """
         for seed in SEEDS:
             with self.subTest(seed=seed):
                 res = run_text(CLEAN, seed)
-                self.assertEqual(res.figures.get('l4_wiederholungen'), 0, res.figures)
+                f = res.figures
+                self.assertEqual(res.bad(), {}, f)
+                l2_lost = f.get('halbduplex', 0) + f.get('kollision', 0) + f.get('rauschen', 0)
+                if not l2_lost:
+                    self.assertEqual(f.get('l4_wiederholungen'), 0, f)
+                else:
+                    self.assertGreater(f.get('l4_fenster', 0), 0, f)
+                    self.assertLessEqual(f.get('l4_wiederholungen'), l2_lost * f['l4_fenster'], f)
 
     def test_text_with_maxframe_7(self):
         for seed in SEEDS:
@@ -417,7 +433,7 @@ class TestL4Prp(_Base):
                 self.assertRun(run_prp(CLEAN, seed))
 
     def test_prp_on_air(self):
-        for kw in ON_AIR:
+        for kw in ON_AIR_FAST:
             for seed in SEEDS:
                 with self.subTest(_desc(kw), seed=seed):
                     self.assertRun(run_prp(kw, seed))
@@ -434,7 +450,7 @@ class TestL4OnAir(_Base):
 
     def test_file_transfer(self):
         for proto in ('AutoBin', 'Yapp'):
-            for kw in ON_AIR:
+            for kw in (ON_AIR if proto == 'AutoBin' else ON_AIR_FAST):
                 for seed in SEEDS:
                     with self.subTest(_desc(kw), proto=proto, seed=seed):
                         self.assertRun(run_ft(proto, kw, seed))
@@ -444,6 +460,28 @@ class TestL4OnAir(_Base):
             for seed in SEEDS:
                 with self.subTest(_desc(kw), seed=seed):
                     self.assertRun(run_fwd(kw, seed))
+
+
+
+@unittest.skipUnless(LANG, 'slow peer over L4 only in the long run (POPT_FUNK_LANG=1)')
+class TestL4SlowPeer(_Base):
+    """ the WinBox-like peer of the capture (answers 1.8-32 s late) behind the L4 circuit. One L4 frame can need
+        about 120 s on this link; text and FBB get through, YAPP and PRP do not yet. Known limit of R41, decision
+        DEV-Koordination 22.12.: to R42. """
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (FT-F2 over L4 -> R42): the YAPP Tc (120 s) runs out while the
+    # answer is still on the way over the circuit (seed 4 on r41: about 119 s); 6 of 8 seeds on r41 204fffb3
+    def test_yapp_over_a_slow_peer(self):
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_ft('Yapp', WINBOX, seed))
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (slow peer over L4 -> R42): no answer to the signed admin
+    # request, seed 3 on r41 204fffb3
+    def test_prp_over_a_slow_peer(self):
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_prp(WINBOX, seed))
 
 
 if __name__ == '__main__':
