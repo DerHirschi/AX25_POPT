@@ -955,6 +955,9 @@ class RoutingEngine:
         self.l4.second_tick()
         self.l4.node_gone_service()
         self.nrr.second_tick()
+        ip_second = getattr(self.ip, 'second_tick', None)
+        if ip_second is not None:
+            ip_second()                     # IP reassembly timeout (cheap with no buffers)
         self.check.tick()
         self._guarded('status_beacon', self.status_beacon.tick)
         if second % 10 == 0:

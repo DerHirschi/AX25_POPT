@@ -3,9 +3,10 @@ IP reassembly for datagrams to the own address (RFC 791 3.2, RFC 815; IP-RX2, ne
 
 One buffer per (src, dst, protocol, ident). Fragments never reach the protocol switch on their own. A buffer
 lives ip.limits.reasm_timeout seconds from its first fragment; on timeout ICMP time exceeded (code 1, fragment
-reassembly) goes back only if fragment 0 was there (RFC 792 / RFC 1122 3.3.2). A datagram grows to 65535 bytes at
-most, all buffers together to REASM_MEMORY bytes; what does not fit is dropped and counted (ipReasmFails).
-Runs under engine.db.lock like the router.
+reassembly) goes back only if fragment 0 was there (RFC 792 / RFC 1122 3.3.2); checked every second and on each
+fragment. A datagram grows to 65535 bytes at most, all buffers together to REASM_MEMORY bytes; what does not fit is
+dropped and counted (ipReasmFails). With REASM_MAX_BUFFERS in use the oldest buffer gives way (no ICMP), so one
+sender of half datagrams cannot block all others. Runs under engine.db.lock like the router.
 """
 import time
 
@@ -39,7 +40,7 @@ class _Buffer:
     def payload(self) -> bytes:
         data = bytearray(self.total)
         for offset in sorted(self.pieces):
-            piece = self.pieces[offset][:max(0, self.total - offset)]
+            piece = self.pieces[offset]
             data[offset:offset + len(piece)] = piece
         return bytes(data)
 
@@ -68,16 +69,21 @@ class Reassembly:
         buf = self.buffers.get(key)
         if buf is None:
             if len(self.buffers) >= REASM_MAX_BUFFERS:
-                return self._fail(key, None, 'too many buffers', header)
+                oldest = min(self.buffers, key=lambda k: self.buffers[k].born)
+                self._fail(oldest, self.buffers[oldest], 'buffer table full, oldest dropped')
             buf = self.buffers[key] = _Buffer(now)
         if end > REASM_MAX_DATAGRAM - header.ihl or self.memory() + len(payload) > REASM_MEMORY:
-            return self._fail(key, buf, f'too large ({end} bytes, buffers {self.memory()})', header)
+            return self._fail(key, buf, f'too large ({end} bytes, buffers {self.memory()})')
         if header.mf and len(payload) % 8:
-            return self._fail(key, buf, 'fragment not a multiple of 8', header)
+            return self._fail(key, buf, 'fragment not a multiple of 8')
         if not header.mf:
             if buf.total is not None and buf.total != end:
-                return self._fail(key, buf, 'two last fragments', header)
+                return self._fail(key, buf, 'two last fragments')
+            if any(off + len(piece) > end for off, piece in buf.pieces.items()):
+                return self._fail(key, buf, 'fragment beyond the end')
             buf.total = end
+        elif buf.total is not None and end > buf.total:
+            return self._fail(key, buf, 'fragment beyond the end')
         if header.offset == 0:
             buf.first = (header, payload)
         if header.offset not in buf.pieces or len(buf.pieces[header.offset]) < len(payload):
@@ -105,11 +111,11 @@ class Reassembly:
                 header, payload = buf.first
                 self.svc.router.icmp_output(header, payload, c.ICMP_TIME_EXCEED, 1)
 
-    def _fail(self, key, buf, reason: str, header: c.IpHeader):
+    def _fail(self, key, buf, reason: str):
         if buf is not None:
             self.buffers.pop(key, None)
         self.svc.count('ipReasmFails')
-        self.svc.drop('reasm_failed', f'{c.int2ip(header.src)} id {header.ident}: {reason}')
+        self.svc.drop('reasm_failed', f'{c.int2ip(key[0])} id {key[3]}: {reason}')
         return None
 
     def clear(self):

@@ -117,9 +117,33 @@ class TestTimeout(ReasmBase):
         self.rx(frames[:2])
         self.clock.now += 30
         with self.a.db.lock:
-            self.a.ip.minute_tick()
+            self.a.ip.second_tick()
         self.assertEqual(self.icmp_types(), [(c.ICMP_TIME_EXCEED, 1)])
         self.assertEqual(self.a.ip.mib['ipReasmFails'], 1)
+        self.assertEqual(self.a.ip.reasm.buffers, {})
+
+    def test_second_tick_without_traffic(self):
+        """expires within a second of the time, not only on the next fragment or minute"""
+        with self.a.db.lock:
+            self.a.ip.cfg['limits']['reasm_timeout'] = 5
+        frames, _payload = self.fragments(600)
+        self.rx(frames[:1])
+        self.clock.now += 4
+        with self.a.db.lock:
+            self.a.ip.second_tick()
+        self.assertEqual(len(self.a.ip.reasm.buffers), 1)
+        self.clock.now += 1
+        with self.a.db.lock:
+            self.a.ip.second_tick()
+        self.assertEqual(self.a.ip.reasm.buffers, {})
+        self.assertEqual(self.icmp_types(), [(c.ICMP_TIME_EXCEED, 1)])
+
+    def test_engine_second_tick_expires(self):
+        frames, _payload = self.fragments(600)
+        self.rx(frames[:1])
+        self.clock.now += 30
+        with self.a.db.lock:
+            self.a._second_tick(1)
         self.assertEqual(self.a.ip.reasm.buffers, {})
 
     def test_timeout_without_fragment_0_silent(self):
@@ -175,8 +199,24 @@ class TestLimits(ReasmBase):
         for ident in range(ip_reasm.REASM_MAX_BUFFERS + 3):
             frames, _payload = self.fragments(600, ident=ident)
             self.rx(frames[:1])
-        self.assertEqual(len(self.a.ip.reasm.buffers), ip_reasm.REASM_MAX_BUFFERS)
+        buffers = self.a.ip.reasm.buffers
+        self.assertEqual(len(buffers), ip_reasm.REASM_MAX_BUFFERS)
         self.assertEqual(self.a.ip.mib['ipReasmFails'], 3)
+        self.assertEqual(sorted(k[3] for k in buffers)[:2], [3, 4])           # the oldest gave way
+        self.assertEqual(self.answers(), [])                                 # without ICMP
+        self.clock.now += 1
+        frames, _payload = self.fragments(600, ident=900)                    # a new sender still gets through
+        self.rx(frames)
+        self.assertEqual(self.a.ip.mib['ipReasmOKs'], 1)
+
+    def test_piece_beyond_the_end_drops_the_buffer(self):
+        frames, _payload = self.fragments(600)
+        self.rx(frames[2:])                                                  # last piece: end known
+        header, payload = c.parse_ip(frames[1])
+        header.offset = 576                                                  # MF piece reaching past 580
+        self.rx([c.build_ip(header, payload)])
+        self.assertEqual(self.a.ip.reasm.buffers, {})
+        self.assertEqual(self.a.ip.mib['ipReasmFails'], 1)
 
     def test_forwarded_fragments_not_reassembled(self):
         """only the own address: fragments passing through go on as they are"""

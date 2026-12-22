@@ -191,8 +191,11 @@ class IpService:
         self.inp.node_removed(call)
 
     # ------------------------------------------------------------------ timers
+    def second_tick(self):
+        if self.reasm.buffers:
+            self.reasm.expire()
+
     def minute_tick(self):
-        self.reasm.expire()             # buffers also expire on the next fragment
         for entry in self.arp.minute_tick():
             # arpsrv(): with the entry its automatic /32 route goes
             self.routes.drop(entry.dest, 32, automatic=True)
