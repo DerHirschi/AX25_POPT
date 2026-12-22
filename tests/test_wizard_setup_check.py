@@ -184,30 +184,62 @@ class TestSetupCenterWindow(unittest.TestCase):
             out += self._all(child, cls)
         return out
 
+    def _rows(self):
+        return [(self.win.tree.item(i, 'text'), str(self.win.tree.item(i, 'values')[0]))
+                for i in self.win.tree.get_children()]
+
     def test_lists_findings_and_opens_fix(self):
-        from tkinter import ttk
-        texts = [str(lbl.cget('text')) for lbl in self._all(self.win.list, ttk.Label)]
-        self.assertTrue(any('keinen Port' in t for t in texts), texts)
-        buttons = {str(b.cget('text')): b for b in self._all(self.win.list, ttk.Button)}
-        self.assertIn('Port-Assistent', buttons)
-        buttons['Port-Assistent'].invoke()
-        self.assertEqual(self.opened, ['port'])
+        rows = self._rows()
+        self.assertTrue(any('keinen Port' in t for _m, t in rows), rows)
+        self.assertEqual(rows[0][0], '✖')                       # errors first, marked
         self.assertIn('2 Fehler', str(self.win.summary.cget('text')))
+        # the chosen finding in full below the list, with the button that fixes it
+        port = next(i for i in self.win.tree.get_children() if 'keinen Port' in str(self.win.tree.item(i, 'values')[0]))
+        self.win.tree.selection_set(port)
+        self.win.tree.event_generate('<<TreeviewSelect>>')     # a click sends it; a hidden window not always
+        self.root.update()
+        self.assertIn('keinen Port', str(self.win.detail.cget('text')))
+        self.assertEqual(str(self.win.fix_button.cget('text')), 'Port-Assistent')
+        self.win.fix_button.invoke()
+        self.assertEqual(self.opened, ['port'])
+        self.win.fix()                                          # double click does the same
+        self.assertEqual(self.opened, ['port', 'port'])
 
     def test_tiles_open_assistants(self):
         self.win.open('beacon')
         self.assertEqual(self.opened, ['beacon'])
-        self.assertEqual(sorted(self.win.tiles), ['aprs', 'beacon', 'converse', 'netrom', 'node', 'port', 'tnn'])
-        # two tiles per row (more assistants follow)
+        self.assertEqual(sorted(self.win.tiles), ['access', 'aprs', 'bbs', 'beacon', 'converse', 'netrom', 'node', 'port', 'tnn'])
+        # three tiles per row
         rows = sorted({int(tile.grid_info()['row']) for tile in self.win.tiles.values()})
-        self.assertEqual(rows, [0, 1, 2, 3])
+        self.assertEqual(rows, list(range((len(self.win.tiles) + 2) // 3)))
+
+    def test_window_does_not_scroll(self):
+        # user rule (DEV-GUI, GUI>PLAN-WIZARD-2): no scrolling window at 1280x720 and 1536x810, also with
+        # 10 % larger fonts; only the finding list (a Treeview) scrolls inside itself
+        from gui.gui_classes.guiCL_fit import overflow, scale_fonts, scroll_report
+        for factor in (1.0, 1.1):
+            with self.subTest(fonts=factor):
+                if factor != 1.0:
+                    scale_fonts(self.root, factor)
+                self.win.close()
+                from gui.wizard.center_app import SetupCenter
+                self.win = SetupCenter(self.root, lang=0, check=lambda: self.result, opener=self.opened.append)
+                self.assertEqual(scroll_report(self.win.win), [])
+                for width, height in ((1280, 720), (1536, 810)):
+                    # the window as _center() sizes it on that screen
+                    self.win.win.geometry(f'980x{min(660, height - 60)}')
+                    self.win.win.update()
+                    self.assertEqual(overflow(self.win.win), [], (factor, width, height))
+                    # grid squeezes the tile rows without a cut widget: the window must not ask for more
+                    self.assertLessEqual(self.win.win.winfo_reqheight(), min(660, height - 60) + 4,
+                                         (factor, width, height))
 
     def test_all_ok_and_refresh(self):
-        from tkinter import ttk
         self.result = []
         self.win.refresh()
-        texts = [str(lbl.cget('text')) for lbl in self._all(self.win.list, ttk.Label)]
-        self.assertTrue(any('Alles in Ordnung' in t for t in texts), texts)
+        self.assertTrue(any('Alles in Ordnung' in t for _m, t in self._rows()), self._rows())
+        self.assertIsNone(self.win.selected())
+        self.assertFalse(self.win.fix_button.winfo_ismapped())
         closed = []
         self.win._on_close = lambda: closed.append(1)
         self.win.close()

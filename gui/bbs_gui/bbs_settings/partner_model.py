@@ -247,10 +247,13 @@ def suggestion_rows(sugs) -> list:
             continue
         if kind == 'direct':
             med = h.get('med_s')
-            info_key = 'bbs_suggest_info_direct'
+            how = _HOW.get(h.get('how', ''), str(h.get('how', '')))
             args = (h.get('n', 0), h.get('days', 0), round(100 * float(h.get('share') or 0)), h.get('hops', '-'),
-                    h.get('via', ''), '-' if med is None else int(med) // 60,
-                    _HOW.get(h.get('how', ''), str(h.get('how', ''))))
+                    h.get('via', ''))
+            if med is None:         # no transit time known: a text without the median (MULTICAST>BBS-12)
+                info_key, args = 'bbs_suggest_info_direct_nomed', args + (how,)
+            else:
+                info_key, args = 'bbs_suggest_info_direct', args + (int(med) // 60, how)
         elif kind == 'second':
             info_key, args = 'bbs_suggest_info_second', (h.get('n', 0), h.get('via', ''))
         else:

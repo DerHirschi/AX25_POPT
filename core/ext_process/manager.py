@@ -49,7 +49,7 @@ import subprocess
 import threading
 import time
 from collections import deque
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, NamedTuple, Optional
 
 from cfg.logger_config import logger
 from core.statistics.hourly import HourlyCounters
@@ -87,6 +87,16 @@ READY_TIMEOUT_MIN = 1.0                       # s, allowed range of ready_timeou
 READY_TIMEOUT_MAX = 120.0
 LOG_LINE_READ    = 4096                       # bytes per readline (a line without newline cannot grow)
 LOG_LINE_MAX     = 1000                       # characters kept per log line
+# Level of an output line, set once when it is read (DW monitor sketch §5). Only a few general words, nothing taken
+# from the programs' own texts; a line of PoPT itself starts with POPT_PREFIX.
+LEVEL_INFO = 'info'
+LEVEL_WARN = 'warn'
+LEVEL_ERR  = 'err'
+LEVEL_POPT = 'popt'
+LEVELS     = (LEVEL_INFO, LEVEL_WARN, LEVEL_ERR, LEVEL_POPT)
+POPT_PREFIX = '[PoPT]'
+ERR_WORDS   = ('error', 'fatal', 'could not', 'cannot', "can't", 'failed', 'failure')
+WARN_WORDS  = ('warning',)
 KILL_WAIT        = 2.0                        # s, wait for the end after kill
 
 FOREIGN_NOTE = ('program not started by PoPT (maybe left over from an earlier PoPT run); '
@@ -203,6 +213,33 @@ class ExtProcessSpec:
                 self.restart_backoff, self.restart_max, self.restart_window, self.stop_timeout, self.conf_key)
 
 
+def line_level(line: str) -> str:
+    """ LEVEL_* of one output line (case ignored); PoPT's own lines always LEVEL_POPT """
+    if line.startswith(POPT_PREFIX):
+        return LEVEL_POPT
+    low = line.lower()
+    if any(w in low for w in ERR_WORDS):
+        return LEVEL_ERR
+    if any(w in low for w in WARN_WORDS):
+        return LEVEL_WARN
+    return LEVEL_INFO
+
+
+class LogEntry(NamedTuple):
+    seq: int            # 1, 2, ... per instance, never reused
+    gen: int            # generation of the process the line belongs to (0 = before the first start)
+    level: str          # LEVEL_*
+    text: str
+
+
+class LogSlice(NamedTuple):
+    """ Result of get_log_since(): new lines after a sequence number """
+    next_seq: int       # pass this to the next call
+    entries: tuple      # LogEntry, oldest first
+    skipped: int        # lines the ring dropped before the caller could read them
+    reset: bool         # the caller's number is unknown here (new instance): read from the start
+
+
 class ExtProcessInstance:
     """ One managed program. All public methods are thread safe. """
     def __init__(self, spec: ExtProcessSpec,
@@ -241,6 +278,7 @@ class ExtProcessInstance:
         self._next_restart_at = None
         self._spawning       = False      # Popen/probe running outside the lock
         self._gen            = 0          # generation of the started process
+        self._log_seq        = 0          # sequence number of the last output line (get_log_since)
         self._note           = ''         # hint for the status (e.g. foreign instance)
 
     # == Info
@@ -274,9 +312,28 @@ class ExtProcessInstance:
     def get_log(self, last: Optional[int] = None) -> List[str]:
         with self._lock:
             lines = list(self._log)
+        lines = [e.text for e in lines]
         if last is not None:
             return lines[-int(last):] if last > 0 else []
         return lines
+
+    def get_log_since(self, seq: int = 0, limit: Optional[int] = None) -> LogSlice:
+        """ Lines after sequence number seq (0 = all in the ring), at most limit of them (oldest first).
+            For a monitor that only fetches what is new; get_log() stays for the full view. """
+        with self._lock:
+            entries = list(self._log)
+            last = self._log_seq
+        seq = int(seq)
+        reset = seq > last or seq < 0
+        if reset:
+            seq = 0
+        first = entries[0].seq if entries else last + 1
+        skipped = max(0, first - seq - 1)
+        new = entries[max(0, seq + 1 - first):]
+        if limit is not None:
+            new = new[:max(0, int(limit))]
+        next_seq = new[-1].seq if new else max(seq, first - 1)
+        return LogSlice(next_seq, tuple(new), skipped, reset)
 
     def snapshot(self) -> dict:
         """ Plain dict for GUI / CLI / PRP status (no objects) """
@@ -464,11 +521,14 @@ class ExtProcessInstance:
             except Exception as ex:
                 logger.error(f"ExtProc {self.name}: state listener: {ex}")
 
-    def _add_log(self, line: str):
+    def _add_log(self, line: str, gen: Optional[int] = None):
+        """ gen: the process the line comes from (reader thread); a late line of an ended process keeps its own """
         if len(line) > LOG_LINE_MAX:
             line = line[:LOG_LINE_MAX] + ' [...]'
+        level = line_level(line)
         with self._lock:
-            self._log.append(line)
+            self._log_seq += 1
+            self._log.append(LogEntry(self._log_seq, self._gen if gen is None else gen, level, line))
         if self._on_log is not None:
             try:
                 self._on_log(self.name, line)
@@ -561,7 +621,7 @@ class ExtProcessInstance:
                 self._stop_deadline = None
                 logger.info(f"ExtProc {self.name}: started (PID {proc.pid})")
                 self._add_log(f"[PoPT] started, PID {proc.pid}")
-                self._reader = threading.Thread(target=self._read_output, args=(proc,),
+                self._reader = threading.Thread(target=self._read_output, args=(proc, gen),
                                                 name=f"ExtProc-{self.name}", daemon=True)
                 self._reader.start()
                 if self._stop_requested:
@@ -661,14 +721,14 @@ class ExtProcessInstance:
         self._add_log(f"[PoPT] restart in {wait:.0f} s")
         self._set_state(STATE_CRASHED)
 
-    def _read_output(self, proc):
+    def _read_output(self, proc, gen: Optional[int] = None):
         stream = proc.stdout
         if stream is None:
             return
         try:
             for raw in iter(lambda: stream.readline(LOG_LINE_READ), b''):
                 line = raw.decode('utf-8', errors='replace').rstrip('\r\n')
-                self._add_log(line)
+                self._add_log(line, gen)
         except (OSError, ValueError):
             pass
         finally:
@@ -853,6 +913,11 @@ class ExtProcessManager:
     def get_log(self, name: str, last: Optional[int] = None) -> List[str]:
         inst = self.get_instance(name)
         return inst.get_log(last) if inst is not None else []
+
+    def get_log_since(self, name: str, seq: int = 0, limit: Optional[int] = None) -> Optional[LogSlice]:
+        """ New output lines of one instance (None: no such instance) """
+        inst = self.get_instance(name)
+        return inst.get_log_since(seq, limit) if inst is not None else None
 
     # == Supervision
     def tick(self):

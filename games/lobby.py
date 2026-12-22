@@ -231,11 +231,12 @@ class Lobby:
         lines += wrap_words([c + m for c, m in people])
         if any(m for _, m in people):
             lines.append('  ' + _t('present_hint', lang))
-        if not gm.tables:
+        shown = [tid for tid in sorted(gm.tables) if gm.tables[tid].state != 'over']   # finished: not open
+        if not shown:
             lines.append(_t('no_tables', lang))
         else:
             lines.append(_t('tables', lang))
-            for tid in sorted(gm.tables):
+            for tid in shown:
                 tb = gm.tables[tid]
                 st = {'wait': 'st_wait', 'run': 'st_run', 'over': 'st_over'}.get(tb.state, 'st_wait')
                 names = [s.name for s in tb.seats if not s.left]
@@ -287,6 +288,8 @@ class Lobby:
         del self.members[link.call]
         if announce:
             self._event(self._went, self._came, link.call)
+        elif link.call in self._came:       # straight on to a table: a late 'arrives' line would be stale
+            self._came.remove(link.call)
 
     def _event(self, add_to, remove_from, call):
         if call in remove_from:             # came and went before anybody was told

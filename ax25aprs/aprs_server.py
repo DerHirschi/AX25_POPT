@@ -9,6 +9,10 @@
 
     Off by default, 127.0.0.1:14580. Outside loopback the own server password is required (else the server does
     not start there); public clients may only read (#filter). One thread with selectors for all connections.
+    Clients from the machine itself (127.0.0.1 / ::1) log in without the server password also when the server
+    listens on a network address; they have their own slots, outside clients cannot fill them (R40 SOLL-3).
+    The password check (pbkdf2) runs only for passwords of the minimum length and at most PBKDF2_BUDGET times in
+    PBKDF2_WINDOW seconds for all clients together (SECURITY>APRS-9 MUSS-1: no CPU DoS of the server thread).
 
         srv = APRSServer(cfg, server_name='MD1ABC-10', on_client_packet=fnc)
         ok, reason = srv.start()
@@ -34,6 +38,10 @@ from cfg.logger_config import logger
 # fixed limits (SECURITY>APRS-2 MUSS-P3: no setting goes beyond them)
 MAX_CLIENTS = 16
 MAX_PER_IP = 2
+LOOPBACK_MAX = 4                # own slots of clients on this machine (R40 SOLL-3)
+PBKDF2_BUDGET = 6               # password checks for all clients together per window (R40 MUSS-1)
+PBKDF2_WINDOW = 10.0
+SECRET_MAX_LEN = 128
 LOGIN_TIMEOUT_LOCAL = 15.0
 LOGIN_TIMEOUT_PUBLIC = 10.0
 IDLE_TIMEOUT = 30 * 60.0
@@ -85,7 +93,10 @@ def check_config(cfg: dict) -> str:
             return 'bad_bind'
         if not cfg.get('secret'):
             return 'no_secret'          # MUSS-P1: outside loopback only with server password
-        nets = parse_allow(cfg.get('allow'))
+        allow = [a for a in (cfg.get('allow') or ()) if str(a).strip()]
+        nets = parse_allow(allow)
+        if len(nets) != len(allow):
+            return 'bad_allow'          # R40 SOLL-4: an unreadable entry would widen the reach, not narrow it
         if any(not network_is_private(n) for n in nets) or not nets:
             if not cfg.get('public'):
                 return 'not_confirmed'  # public reach only after the local confirmation
@@ -199,7 +210,8 @@ class APRSServer:
         self._clients = {}
         self._nets = parse_allow(self._cfg.get('allow'))
         self._public = False
-        self.counts = {'accepted': 0, 'rx': 0, 'tx': 0, 'drop': 0, 'refused': 0, 'login_fail': 0}
+        self.counts = {'accepted': 0, 'rx': 0, 'tx': 0, 'drop': 0, 'refused': 0, 'login_fail': 0, 'busy': 0}
+        self._pbkdf2_times = deque()
         self.problem = ''
 
     # ------------------------------------------------------------------ control
@@ -220,6 +232,7 @@ class APRSServer:
         if bind == 'localhost':
             bind = '127.0.0.1'
         family = socket.AF_INET6 if ':' in bind else socket.AF_INET
+        lsock = None
         try:
             lsock = socket.socket(family, socket.SOCK_STREAM)
             lsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -227,6 +240,8 @@ class APRSServer:
             lsock.listen(8)
             lsock.setblocking(False)
         except OSError as ex:
+            if lsock is not None:
+                lsock.close()           # R40 NIT: no socket left open after a failed bind
             self.problem = 'bind_failed'
             logger.warning(f'APRS server: cannot listen on port {port}: {ex.strerror or ex}')
             return False, 'bind_failed'
@@ -349,11 +364,17 @@ class APRSServer:
             sock.close()
             return
         now = self._clock()
-        same_ip = sum(1 for c in self._clients.values() if c.ip == ip)
-        pre_login = sum(1 for c in self._clients.values() if not c.logged_in)
-        max_clients = max(1, min(MAX_CLIENTS, int(self._cfg.get('max_clients', 4) or 4)))
-        if (len(self._clients) >= max_clients or same_ip >= MAX_PER_IP
-                or pre_login >= max(1, max_clients // 2)):
+        if address_class(ip) == 'loopback':
+            # R40 SOLL-3: own slots, before the limits that outside clients can fill
+            full = sum(1 for c in self._clients.values() if c.cls == 'loopback') >= LOOPBACK_MAX
+        else:
+            others = [c for c in self._clients.values() if c.cls != 'loopback']
+            same_ip = sum(1 for c in others if c.ip == ip)
+            pre_login = sum(1 for c in others if not c.logged_in)
+            max_clients = max(1, min(MAX_CLIENTS, int(self._cfg.get('max_clients', 4) or 4)))
+            full = (len(others) >= max_clients or same_ip >= MAX_PER_IP
+                    or pre_login >= max(1, max_clients // 2))
+        if full:
             self.counts['refused'] += 1
             sock.close()
             return
@@ -471,7 +492,16 @@ class APRSServer:
         if client.cls != 'loopback' and self.sec.login_wait(client.ip, call) > 0:
             self._close(client)         # waiting address: no check, no new report (SECURITY>APRS-2 P2)
             return False
-        secret_ok = verify_secret(password, self._cfg.get('secret', ''))
+        secret_ok = False
+        if SECRET_MIN_LEN <= len(password) <= SECRET_MAX_LEN and self._cfg.get('secret'):
+            # R40 MUSS-1: pbkdf2 only for a password that can be right, and within the budget of all clients
+            if not self._pbkdf2_allowed():
+                self.counts['busy'] += 1
+                if client.cls != 'loopback':
+                    self._close(client)     # no check now; not counted as a failed login
+                    return False
+            else:
+                secret_ok = verify_secret(password, self._cfg.get('secret', ''))
         passcode_ok = passcode_matches(call, password)
         if client.cls != 'loopback' and not secret_ok:
             reason = 'no_secret' if password.lstrip('-').isdigit() or not password else 'bad_secret'
@@ -491,6 +521,15 @@ class APRSServer:
             client.filter.set(flt)
         state = 'verified' if client.verified else 'unverified'
         self._queue(client, f'# logresp {call} {state}, server {self.name}')
+        return True
+
+    def _pbkdf2_allowed(self) -> bool:
+        now = self._clock()
+        while self._pbkdf2_times and now - self._pbkdf2_times[0] > PBKDF2_WINDOW:
+            self._pbkdf2_times.popleft()
+        if len(self._pbkdf2_times) >= PBKDF2_BUDGET:
+            return False
+        self._pbkdf2_times.append(now)
         return True
 
     def _client_packet(self, client, text: str):

@@ -131,6 +131,7 @@ def getNew_port_cfg():
         parm_eax_dm_fallback    = True,     # 'try': DM on SABME -> SABM at once
         parm_eax_burst_max_s    = 10.0,     # longest I-frame block on air, seconds
         parm_eax_xid            = False,    # own XID after UA on links set up with SABME (TNN: FRMR, 21.12.)
+        parm_eax_xid_answer_s   = 60,       # XID before the link: one answer per station in this time, s (0: all)
         # DAMA slave (PLAN_PROTOKOLL P7, ax25/ax25_ports/dama_slave.py; N21: off by default)
         parm_dama_slave_mode    = 'off',    # 'off' / 'fixed' (only parm_dama_masters) / 'auto'
         parm_dama_masters       = [],       # calls with SSID, first = preferred
@@ -174,6 +175,7 @@ def getNew_BBS_cfg():
         local_dist      = ['LOCAL', 'LOKAL', 'HOME'],   # Local Distributor - Default ['<OWN-BBS-CALL>']
         web_bl_dist     = [],           # distributors web users may write bulletins to; empty = none (DEV-BBS)
         guest_sp_sysop  = False,        # a guest without login may send one SP to the sysop (DEV-BBS); default off
+        fwd_balance_fail_h = 6,         # PN distribution (58d): a waiting PN moves on after this many hours (1-168)
         block_bbs       = [],           # Global BBS/Recipient Rejecting
         block_call      = [],           # Global Call/Topic Rejecting
         pn_auto_path    = 1,            # Find BBS to FWD
@@ -230,6 +232,7 @@ def getNew_BBS_FWD_cfg():
         l4_hint_sent    = False,    # sysop got the one-time note 'reachable over NET/ROM, fwd_in_l4 off' (BBS-42)
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
         fwd_on_beacon   = False,    # start a forward when this partner's MAIL beacon lists us (F7, off by default)
+        fwd_balance_pn  = False,    # partner takes part in the PN distribution: the fastest one fitting wins (58d)
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD
@@ -409,6 +412,10 @@ def getNew_APRS_ais_cfg():
         'be_auto_tracer_duration': 60,
         'be_tracer_active': False,
         'be_auto_tracer_active': False,
+        # tracer statistics (T1, coordinator decision T2 22.12.): beacon runs, days, ways
+        'be_tracer_runs_max': 200,
+        'be_tracer_keep_days': 30,
+        'be_tracer_ways_max': 500,
         # Beacon
         'aprs_beacons'      : {},
         # Runtime data (node table ...) is in data/aprs_runtime.popt (Autosave V2 S2):
@@ -437,6 +444,8 @@ def getNew_APRS_ais_cfg():
         'aprs_msg_port_paths': {},
         # APRS 1.1 reply-acks (Q4) only to stations that use them themselves; on (user decision 2026-12-21)
         'aprs_msg_reply_ack': True,
+        # APRS message window (PRIO 32 M5): sash ratios and map open/closed, saved on closing
+        'aprs_msgwin_layout': {},
         # telemetry (PRIO 37, user decision Q1/Q2): received reports in memory only, per station / stations
         'aprs_telem_max_reports': 500,
         'aprs_telem_max_stations': 300,
@@ -452,6 +461,7 @@ def getNew_aprs_runtime():
         'aprs_IGate_tab':           {},     # call -> IGate status frames
         'be_tracer_traced_packets': {},
         'be_tracer_alarm_hist':     {},
+        'be_tracer_model':          {},     # tracer runs, echoes, way statistics (T1)
         'aprs_msg_pool':            {'message': [], 'bulletin': []},
         'aprs_msg_ack_c':           0,
         'aprs_retention':           {'last_run': None, 'pauses': []},   # running time for the retention
@@ -652,6 +662,7 @@ def getNew_pipe_cfg():
         # File <> Pipe
         pipe_parm_pipe_tx           ='',
         pipe_parm_pipe_rx           ='',
+        pipe_parm_rx_max_kib        =10240,     # receive file at most 10 MiB, then the pipe is in error (S9)
         # Backend Param. pipe_be_address has no default on purpose: its meaning and default depend on the
         # backend (tcp server: loopback, SECURITY-57; serial: device/baud), the code gives it (CONFIG>PRP-8).
         # (pipe_be_c_address was never read: removed)

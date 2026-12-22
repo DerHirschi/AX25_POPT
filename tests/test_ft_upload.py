@@ -173,8 +173,11 @@ class TestUploadTransfer(_Base):
         self.assertEqual(self.stored('Wunsch name.txt'), DATA)
 
     def test_too_large_refused(self):
-        with self.assertLogs('PoPT', level='WARNING'):
+        with self.assertLogs('PoPT', level='WARNING') as log:
             self.run_upload('Yapp', data=b'x' * 3000, ok=False, share_upload_max_file_kb=2)
+        text = '\n'.join(log.output)
+        self.assertIn('File too large', text)                           # refused as too large ...
+        self.assertNotIn('internal error', text)                        # ... not by a NameError
         self.assertFalse(os.path.exists(os.path.join(self.qroot, 'MD1TX', 'up.bin')))
 
     def test_without_grant_normal_policy(self):

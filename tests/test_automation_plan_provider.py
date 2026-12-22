@@ -187,6 +187,12 @@ class TestProviderInPlanner(unittest.TestCase):
         self.prov.on_result({'id': 'm'}, 'strange', 'x')    # the planner may log it; not checked here
         self.assertEqual(self.planner.history(1)[0]['result'], ERROR)
 
+    def test_not_attached_to_a_mock(self):
+        from unittest import mock
+        self.assertFalse(self.prov.attach(mock.MagicMock()))         # register() gives a Mock, not True
+        self.assertFalse(self.prov.attach(object()))
+        self.assertIsNone(self.prov.planner)
+
     def test_no_planner_no_report(self):
         self.prov.on_result({'id': 'm'}, OK, '')                  # must not raise
         self.prov.sync()
@@ -273,6 +279,18 @@ class TestManagerWiring(unittest.TestCase):
         with self.assertLogs(level='ERROR'):
             man.tick()
         self.assertIsNone(man.plan_provider.planner)
+
+    def test_mock_port_handler(self):
+        from unittest import mock
+        man = self.manager(mock.MagicMock())
+        man.set_user_rules([r_time('m', '09:30')])
+        man.tick()
+        self.assertIsNone(man.plan_provider.planner)
+
+    def test_one_beacon_key(self):
+        from automation import manager
+        from schedule import plan_ids
+        self.assertIs(manager.beacon_key, plan_ids.beacon_key)
 
     def test_no_rules_no_entries(self):
         man = self.manager(self.ph)

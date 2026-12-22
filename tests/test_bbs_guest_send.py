@@ -149,5 +149,36 @@ class TestTypedBBSWins(unittest.TestCase):
                 self.assertEqual((msg['receiver'], msg['recipient_bbs']), ('MD7FAR', bbs))
 
 
+
+class TestOneFrame(unittest.TestCase):
+    """ TESTBBS>BBS-32: subject, text and /EX in one frame are stored and confirmed at once """
+
+    def test_subject_text_end_in_one_frame(self):
+        for chunks in ([b'Subj\rtext\r/EX\r'], [b'Subj\rtext\r', b'/EX\r'], [b'Subj\r', b'text\r/EX\r'],
+                       [b'Subj\rtext\r\x1a\r']):
+            with self.subTest(chunks=chunks):
+                c, bbs_obj, sent = _box(guest=False)
+                bbs_obj.submit_prepared.return_value = dict(ok=True, mid=5, bid='A0000KMD1BBS', fwd_bbs=['MD3BBS'],
+                                                            queued=True, text_key='', args=(), size=5)
+                _cmd(c, '_cmd_box_sp', 'MD7FAR@MD9BBS.#AB.DEU.EU')
+                n = len(sent)
+                for chunk in chunks:
+                    c._raw_input = chunk
+                    c._s8()
+                (msg,), _kw = bbs_obj.submit_prepared.call_args
+                self.assertEqual((msg['subject'], msg['msg']), ('Subj', b'text\r'))
+                out = b''.join(sent[n:])
+                self.assertIn(b'MD7FAR @ MD9BBS.#AB.DEU.EU', out)
+                self.assertIn(b'A0000KMD1BBS', out)
+
+    def test_subject_alone_waits_for_text(self):
+        c, bbs_obj, _sent = _box(guest=False)
+        _cmd(c, '_cmd_box_sp', 'MD7FAR@MD9BBS.#AB.DEU.EU')
+        c._raw_input = b'Subj\r'
+        c._s8()
+        bbs_obj.submit_prepared.assert_not_called()
+        self.assertEqual(c._send_msg_state, 1)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -12,7 +12,7 @@ from fnc.file_fnc import get_bin_fm_file
 from fnc.gui_fnc import text_widget_select_all
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
-from schedule.guiPoPT_Scheduler import PoPT_Set_Scheduler
+from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.popt_sched import getNew_schedule_config
 
 
@@ -437,7 +437,8 @@ class BeaconSettings(ttk.Frame):
                   relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
                   highlightthickness=0,
                   )
-        del_btn.place(x=self.win_width - 141, y=self.win_height - 530)
+        # right-aligned: a wider text or font must not push it past the page (fit test, all languages, R40)
+        del_btn.place(relx=1.0, x=-20, y=self.win_height - 530, anchor='ne')
         if self.is_remote:
             new_btn.configure(state='disabled')
             del_btn.configure(state='disabled')

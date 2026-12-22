@@ -5,8 +5,8 @@ from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
 from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, CNTRL_Z
-from bbs.bbs_charset import display_text
-from bbs.bbs_fnc import generate_sid, reply_subject
+from bbs.bbs_charset import display_text, display_addr
+from bbs.bbs_fnc import generate_sid, reply_subject, display_body
 from bbs.bbs_status import format_cli as format_status_cli
 from bbs.bbs_submit import end_of_text, is_abort, is_call, split_address, ROUTE_LOCAL
 from cfg.constant import BBS_SW_ID, LANG_IND, CLI_TYP_BOX
@@ -286,9 +286,13 @@ class BoxCLI(DefaultCLI):
         sec = get_security()
         if not getattr(sec, 'active', False) or not callable(getattr(sec, 'login_wait', None)):
             return False
-        enabled = getattr(getattr(sec, 'engine', None), 'enabled', True)
+        # SECURITY>BBS-21: 'active' is True also while the system is switched off, and SecurityAPI has no
+        # 'engine' attribute; is_active() is the switch. A security without it: call lock.
+        is_active = getattr(sec, 'is_active', None)
+        if not callable(is_active):
+            return False
         try:
-            return bool(enabled() if callable(enabled) else enabled)
+            return bool(is_active())
         except Exception as ex:
             # fail closed: Telnet gets the call lock (AP-10 A2)
             log_throttled(logger, logging.ERROR, ('bbs_login_guard_on', type(ex).__name__),
@@ -692,7 +696,10 @@ class BoxCLI(DefaultCLI):
             # Text eingeben ... (Ende mit /EX oder Ctrl-Z) :
             self.send_output(self._getTabStr_CLI('box_cmd_sp_enter_msg'), env_vars=False)
             self._send_msg_state = 1
-            return
+            if not self._input:
+                return
+            # subject, text and '/EX' in one frame (TESTBBS>BBS-32): the text goes on at once, not only
+            # with the next input
         if self._send_msg_state == 1:
             # Save Msg Text
             msg_lines = self._input.split(eol)
@@ -1036,9 +1043,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1073,9 +1081,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1116,9 +1125,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1152,9 +1162,9 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@{display_addr(data[3]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1189,9 +1199,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1228,9 +1239,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1308,9 +1320,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1411,17 +1424,18 @@ class BoxCLI(DefaultCLI):
         if new:
             stat += '/N'
         ret = '\r'
-        ret += f"{str(self._getTabStr_CLI('from')).ljust(13)}: {from_call}@{from_bbs}\r"
-        ret += f"{str(self._getTabStr_CLI('to')).ljust(13)}: {to_call}@{to_bbs}\r"
+        ret += f"{str(self._getTabStr_CLI('from')).ljust(13)}: {display_addr(from_call)}@{display_addr(from_bbs)}\r"
+        ret += f"{str(self._getTabStr_CLI('to')).ljust(13)}: {display_addr(to_call)}@{display_addr(to_bbs)}\r"
         ret += f"{'Typ/Status'.ljust(13)}: {stat}\r"
         ret += f"{str(self._getTabStr_CLI('date_time')).ljust(13)}: {msg_time}\r"
         ret += f"RX {str(self._getTabStr_CLI('date_time')).ljust(10)}: {rx_time[2:]}\r"
-        ret += f"{'BID'.ljust(13)}: {BID}\r"
+        ret += f"{'BID'.ljust(13)}: {display_addr(BID)}\r"
         ret += f"{str(self._getTabStr_CLI('message') + ' #').ljust(13)}: {MSGID}\r"
         ret += zeilenumbruch(f"{str(self._getTabStr_CLI('titel')).ljust(13)}: {display_text(subject)}\r\r")
-        ret += msg.decode(self._encoding[0], self._encoding[1])
+        # U5 (a): a mail stored before F1 has its text in the header column (display only)
+        ret += display_body(header, msg, subject).decode(self._encoding[0], self._encoding[1])
         ret += self._getTabStr_CLI('box_msg_foter').format(
-            MSGID, to_call, from_call, BID
+            MSGID, display_addr(to_call), display_addr(from_call), display_addr(BID)
         )
         if all((new, typ == 'P')):
             bbs = self._port_handler.get_bbs()
@@ -1569,7 +1583,8 @@ class BoxCLI(DefaultCLI):
         ))
         self.change_cli_state(8)
         self._send_msg_state = 1
-        ret_msg = self._getTabStr_CLI('box_cmd_sr_enter_msg').format(f"{from_call}@{from_bbs}") + self._getTabStr_CLI('box_cmd_sp_enter_msg')
+        ret_msg = self._getTabStr_CLI('box_cmd_sr_enter_msg').format(
+            f"{display_addr(from_call)}@{display_addr(from_bbs)}") + self._getTabStr_CLI('box_cmd_sp_enter_msg')
         return ret_msg
 
     ###########################################################

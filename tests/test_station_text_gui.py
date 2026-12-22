@@ -250,7 +250,7 @@ class TestStationWindow(unittest.TestCase):
     def test_tab_is_in_the_text_notebook(self):
         tabs = [self.stat._textTab.tab(t, 'text') for t in self.stat._textTab.tabs()]
         news = tabs.index(self.stat._getTabStr('news_text'))
-        self.assertEqual(tabs[news + 1], self.stat._getTabStr('stx_tab'))
+        self.assertEqual(tabs[news + 2], self.stat._getTabStr('stx_tab'))      # after 'Unknown command'
         self.assertEqual(sorted(p for p, _n in self.stat.text_variant_tab._ports), [0, 1, 2])   # 1 from the cfg
 
     def test_delete_then_cancel_keeps_files(self):
@@ -288,6 +288,19 @@ class TestStationWindow(unittest.TestCase):
         tab._remove_window(len(tab._sched_rows) - 1)
         self.assertTrue(StationSettingsWin._text_vali(win))
 
+    def test_unknown_command_text(self):
+        """ U1 decision 3: own tab after News; text saved as <Call>.utx, empty deletes the file """
+        tabs = [self.stat._textTab.tab(t, 'text') for t in self.stat._textTab.tabs()]
+        news = tabs.index(self.stat._getTabStr('news_text'))
+        self.assertEqual(tabs[news + 1], self.stat._getTabStr('stx_unknown_tab'))
+        with patch('gui.settings.guiStationSettings.POPT_CFG.del_pipe_CFG'):
+            self.stat._unknown_text_ent.insert('1.0', 'Kenne ich nicht.')
+            self.stat.set_vars_to_cfg()
+            self.assertIn('MD1NODE.utx', self._files())
+            self.stat._unknown_text_ent.delete('1.0', 'end')
+            self.stat.set_vars_to_cfg()
+            self.assertNotIn('MD1NODE.utx', self._files())
+
     def test_prompt_template(self):
         """ U1 decision 2: prompt per station; the PoPT preset and '' store no key """
         from types import SimpleNamespace
@@ -309,6 +322,19 @@ class TestStationWindow(unittest.TestCase):
         self.assertIn('60', err.call_args[0][1])
         self.stat._prompt_var.set('')
         self.assertTrue(StationSettingsWin._text_vali(win))
+
+    def test_winstop_switches(self):
+        """ WinSTOP name exchange: five switches; the key is stored only when it differs from the defaults """
+        from cli import cli_winstop
+        self.assertEqual({k: v.get() for k, v in self.stat._ws_vars.items()}, cli_winstop.DEFAULTS)
+        with patch('gui.settings.guiStationSettings.POPT_CFG.del_pipe_CFG'):
+            self.stat._ws_vars['si_answer'].set(False)
+            self.stat.set_vars_to_cfg()
+            self.assertEqual(self.stat.get_new_stat_sett()[cli_winstop.WINSTOP_KEY],
+                             dict(cli_winstop.DEFAULTS, si_answer=False))
+            self.stat._ws_vars['si_answer'].set(True)
+            self.stat.set_vars_to_cfg()
+            self.assertNotIn(cli_winstop.WINSTOP_KEY, self.stat.get_new_stat_sett())
 
     def test_all_variants_gone_removes_the_key(self):
         tab = self.stat.text_variant_tab

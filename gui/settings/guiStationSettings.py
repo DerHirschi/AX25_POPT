@@ -14,12 +14,14 @@ from cfg.popt_config import POPT_CFG
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
 from cli import CLI_OPT
 from cli import cli_prompt
+from cli import cli_winstop
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 from fnc.gui_fnc import text_widget_select_all
 from fnc.str_fnc import zeilenumbruch_lines, get_strTab, format_number
 from gui.guiMsgBoxes import AskMsg, call_vali_warning
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
+from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.guiStationTextTab import StationTextTab
 
@@ -40,6 +42,7 @@ class StatSetTab:
         i_text  = self._load_fm_file(self._stat_call + '.itx')
         li_text = self._load_fm_file(self._stat_call + '.litx')
         a_text  = self._load_fm_file(self._stat_call + '.atx')
+        u_text  = self._load_fm_file(self._stat_call + '.utx') or ''     # unknown command (U1, TNN)
 
         if c_text is None:
             c_text = zeilenumbruch_lines(self._getTabStr('default_ctext'))
@@ -71,6 +74,9 @@ class StatSetTab:
         self._name_var         = tk.StringVar(self.own_tab, value=stat_name)
         self._max_pac_var      = tk.StringVar(self.own_tab, value=str(stat_maxframe))
         self._len_pac_var      = tk.StringVar(self.own_tab, value=str(stat_paclen))
+        # WinSTOP name exchange switches (cli/cli_winstop.py), defaults when not stored
+        ws_cfg = cli_winstop.winstop_cfg(self._new_station_setting)
+        self._ws_vars = {k: tk.BooleanVar(self.own_tab, value=v) for k, v in ws_cfg.items()}
         self._prompt_var       = tk.StringVar(
             self.own_tab, value=self._new_station_setting.get(cli_prompt.PROMPT_KEY, '') or cli_prompt.PROMPT_POPT)
         # Bytes Counter
@@ -112,15 +118,16 @@ class StatSetTab:
         # Upper Frame
         u_frame = ttk.Frame(upper_frame)
         l_frame = ttk.Frame(upper_frame)
-        u_frame.pack(padx=5, pady=10,fill='x')
-        l_frame.pack(padx=5, pady=10,fill='x')
+        # pady 4 (was 10): the text variants tab needs the height with 10 % wider fonts (user 22.12.)
+        u_frame.pack(padx=5, pady=(6, 2), fill='x')
+        l_frame.pack(padx=5, pady=(2, 4), fill='x')
         # u_frame
         call_f = ttk.Frame(u_frame)
         cli_f  = ttk.Frame(u_frame)
         name_f = ttk.Frame(u_frame)
         call_f.pack(side='left', padx=10)
-        cli_f.pack( side='left', padx=50)
-        name_f.pack(side='left', padx=50)
+        cli_f.pack( side='left', padx=20)     # was 50: room for the converse hint with wider fonts (user 22.12.)
+        name_f.pack(side='left', padx=20)
         # l_frame
         maxPac_f = ttk.Frame(l_frame)
         lenPac_f = ttk.Frame(l_frame)
@@ -144,7 +151,8 @@ class StatSetTab:
         cli = ttk.OptionMenu(cli_f, self._cli_select_var, *opt, command=self.chk_CLI)
         cli.pack(side='left')
         # station type CONV (PRIO 55, DEV-Converse): short hint, the long text as tooltip
-        self._conv_hint = ttk.Label(cli_f, text='')
+        # wraps: in FR/IT/ES/PT the row was up to 92 px too wide with DejaVu +10 % (all-language fit test, R40)
+        self._conv_hint = ttk.Label(cli_f, text='', wraplength=230, justify='left')
         self._conv_hint.pack(side='left', padx=(8, 0))
         Tooltip(self._conv_hint, lambda: self._getTabStr('stat_conv_tip'))
         self._show_conv_hint()
@@ -179,7 +187,8 @@ class StatSetTab:
         self._prompt = ttk.Combobox(prompt_f, textvariable=self._prompt_var,
                                     values=cli_prompt.PRESETS, width=34)
         self._prompt.pack(side='left')
-        ttk.Label(prompt_f, text=cli_prompt.VARIABLES).pack(side='left', padx=5)
+        # the variables behind ⓘ: as a label the row was 37 px too wide at 1280x720 with DejaVu Sans (user 22.12.)
+        info_icon(prompt_f, cli_prompt.VARIABLES).pack(side='left', padx=5)
 
         # ========================================================================================
         # ========================================================================================
@@ -263,6 +272,19 @@ class StatSetTab:
         # Byte Counter
         ttk.Label(a_text_frame, textvariable=self._a_text_count_var).pack(anchor='w', )
         self._update_bytes_counter(self._a_text_count_var, a_text)
+        # ########################################################################################
+        # ========================================================================================
+        # Unknown command tab (U1 decision 3: a text, never a program; empty = the PoPT line)
+        tab_unknown = ttk.Frame(self._textTab)
+        tab_unknown.pack(expand=True, fill='both')
+        u_text_frame = ttk.Frame(tab_unknown)
+        u_text_frame.pack(padx=50, pady=10)
+        ttk.Label(u_text_frame, text=self._getTabStr('stx_unknown_hint'), wraplength=700,
+                  justify='left').pack(anchor='w', pady=(0, 5))
+        self._unknown_text_ent = tk.scrolledtext.ScrolledText(u_text_frame, font=("Courier", 12))
+        self._unknown_text_ent.configure(width=80, height=8)
+        self._unknown_text_ent.pack()
+        self._unknown_text_ent.insert(tk.END, u_text)
         # ########################################################################################
         # ========================================================================================
         # Pipe Tab
@@ -442,6 +464,7 @@ class StatSetTab:
         self._textTab.add(tab_infotext,     text=self._getTabStr('i_text'))
         self._textTab.add(tab_loinfotext,   text=self._getTabStr('li_text'))
         self._textTab.add(tab_akttext,      text=self._getTabStr('news_text'))
+        self._textTab.add(tab_unknown,      text=self._getTabStr('stx_unknown_tab'))
         # PRIO 52 P52-4: text variants per port / schedule (gui/settings/guiStationTextTab.py)
         self.text_variant_tab = StationTextTab(
             self._textTab, self._stat_call, POPT_CFG.get_station_text_cfg(self._stat_call),
@@ -449,6 +472,8 @@ class StatSetTab:
         self._textTab.add(self.text_variant_tab, text=self._getTabStr('stx_tab'))
         self._textTab.add(tab_pipe,         text='Pipe')
         self._textTab.add(tab_colors,       text=self._getTabStr('qso_win_color'))
+        self._textTab.add(self._winstop_tab(), text='WinSTOP')
+        self._pipe_tab = tab_pipe   # selected by the widget: index 5 has not been 'Pipe' since more text tabs came
 
         self._c_text_ent.bind(          "<KeyRelease>", lambda e:self._chk_umbruch(self._c_text_ent, self._c_text_count_var))
         self._info_text_ent.bind(       "<KeyRelease>", lambda e:self._chk_umbruch(self._info_text_ent, self._i_text_count_var))
@@ -457,7 +482,7 @@ class StatSetTab:
         self._bye_text_ent.bind(        "<KeyRelease>", lambda e:self._chk_umbruch(self._bye_text_ent, self._b_text_count_var))
         self._update_backend_fields()
         if pipe_cfg:
-            self._textTab.select(5)
+            self._textTab.select(self._pipe_tab)
 
         self._init_r_click_menu()
 
@@ -634,6 +659,20 @@ class StatSetTab:
             is_conv = self._cli_select_var.get() == CLI_TYP_CONVERSE
             hint.configure(text=self._getTabStr('stat_conv_hint') if is_conv else '')
 
+    def _winstop_tab(self):
+        """ WinSTOP name exchange ('?' in its station ID, //SI), a tab of its own: as a row above the text tabs
+        it cost the C text tab its height with 10 % wider fonts (fit test, R40) """
+        tab = ttk.Frame(self._textTab)
+        frame = ttk.Frame(tab)
+        frame.pack(padx=50, pady=10, anchor='w')
+        ttk.Label(frame, text=self._getTabStr('stx_ws')).pack(anchor='w', pady=(0, 5))
+        for key, text in (('qth', '//QTH'), ('loc', '//LOC'),
+                          ('si_ask', self._getTabStr('stx_ws_si_ask')),
+                          ('si_answer', self._getTabStr('stx_ws_si_answer')),
+                          ('all_sysop', self._getTabStr('stx_ws_all'))):
+            ttk.Checkbutton(frame, text=text, variable=self._ws_vars[key]).pack(anchor='w', padx=10, pady=2)
+        return tab
+
     def chk_CLI(self, event=None):
         self._show_conv_hint()
         if self._cli_select_var.get() != CLI_TYP_PIPE:
@@ -660,7 +699,7 @@ class StatSetTab:
             #self._rx_filename.configure(state='normal')
 
             # self.loop_timer_var.set(str(pipe.parm_tx_file_check_timer))
-            self._textTab.select(5)
+            self._textTab.select(self._pipe_tab)
 
     def _update_backend_fields(self):
         backend = self._backend_var.get()
@@ -801,6 +840,11 @@ class StatSetTab:
         self._save_to_file(self._stat_call + '.itx', self._info_text_ent.get('1.0', tk.END)[:-1])
         self._save_to_file(self._stat_call + '.litx', self._long_info_text_ent.get('1.0', tk.END)[:-1])
         self._save_to_file(self._stat_call + '.atx', self._akt_info_text_ent.get('1.0', tk.END)[:-1])
+        u_text = self._unknown_text_ent.get('1.0', tk.END)[:-1]
+        if u_text.strip():
+            self._save_to_file(self._stat_call + '.utx', u_text)
+        else:
+            self._delete_file(self._stat_call + '.utx')          # no file: the PoPT line again
         # text variants (PRIO 52): files written/deleted only now; errors were checked before (_text_vali)
         text_cfg = self.text_variant_tab.apply(self._stat_call, self._save_to_file, self._delete_file)
         if text_cfg:
@@ -814,6 +858,13 @@ class StatSetTab:
             self._new_station_setting[cli_prompt.PROMPT_KEY] = prompt
         else:
             self._new_station_setting.pop(cli_prompt.PROMPT_KEY, None)
+
+        # WinSTOP switches: stored only when they differ from the defaults
+        ws_cfg = cli_winstop.normalize_winstop_cfg({k: bool(v.get()) for k, v in self._ws_vars.items()})
+        if ws_cfg != cli_winstop.DEFAULTS:
+            self._new_station_setting[cli_winstop.WINSTOP_KEY] = ws_cfg
+        else:
+            self._new_station_setting.pop(cli_winstop.WINSTOP_KEY, None)
 
         #######################################################
         # New CFG

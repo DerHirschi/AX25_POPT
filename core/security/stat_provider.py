@@ -8,16 +8,23 @@
     masked (cfg/log_helpers.mask_host), also in tables, events and therefore in the CSV export.
     Agreed with DEV-Statistik: DEV-Statistik/berichte/ABSTIMMUNG_SECURITY_ANBIETER.md
 """
+import logging
 import time
 from datetime import datetime
 
-from cfg.log_helpers import mask_host
+from cfg.log_helpers import log_throttled, mask_host
+from cfg.logger_config import logger
 from core.security.stats import GROUP_IDS, NOT_COUNTED, group_of
 from core.statistics.periods import bucket_of, bucket_seconds, bucket_starts
 from core.statistics.provider import StatProvider
 from core.statistics.types import (ColumnDef, Entity, Event, Kpi, MetricDef, PanelDef, Series, SeriesSet,
                                    Snapshot, Table, TableDef, ViewDef)
+try:
+    from core.statistics.types import Condition     # hub contract C6 (feature/statistik 20d76c23)
+except ImportError:                                 # older hub: no states NOW
+    Condition = None
 
+NOTICE_SEVERITIES = ('info', 'warn', 'alarm')
 NOW_MAX_AGE = 120.0         # s: state 'now' (active bans, traffic) only for periods ending about now
 COVERAGE_TTL = 3600.0       # s: oldest archive hour is looked up once an hour
 TOP_EVENTS_LIMIT = 50000    # archive event records read at most for the host table (newest first)
@@ -423,6 +430,51 @@ class SecurityStatProvider(StatProvider):
             result = {'hour': float(oldest), 'day': float(oldest)}
             self._coverage = (now, result)              # an empty result is looked up again next time
         return dict(result)
+
+    # ---------------------------------------------------------------- states NOW (C6, spec section 10)
+    acks = True         # one acknowledgement state: the notices of the security system ('seen' is audited)
+
+    def conditions(self):
+        """ Every open notice (all areas) as a Condition: key 'notice:<id>', severity 1:1, since = first,
+            open ['security', 'notices', '<id>']. Memory only (published snapshot). A notice with a finished
+            text gets title_key 'sec_ntc_plain' with {'text'}. """
+        if Condition is None:
+            return []
+        out = []
+        for ntc in self._snap().get('notices') or []:
+            if ntc.get('state', 'open') != 'open' or ntc.get('id') is None:
+                continue
+            nid = str(ntc['id'])
+            key = str(ntc.get('text_key') or '')
+            args = dict(ntc.get('args') or {})
+            if key:
+                args.setdefault('text', str(ntc.get('text') or ''))
+            else:
+                key, args = 'sec_ntc_plain', {'text': str(ntc.get('text') or ntc.get('kind') or '')}
+            sev = ntc.get('severity') if ntc.get('severity') in NOTICE_SEVERITIES else 'warn'
+            out.append(Condition(f'notice:{nid}', key, args, sev, None,
+                                 float(ntc['first']) if ntc.get('first') else None, ['security', 'notices', nid]))
+        return out
+
+    def ack(self, keys, who: str = 'GUI') -> int:
+        """ 'seen' for own keys 'notice:<id>' at the security system (audited with who). Foreign or broken keys
+            are skipped; an error acknowledges nothing (0, logged throttled). """
+        ids = []
+        for key in keys or []:
+            kind, _, nid = str(key).partition(':')
+            if kind == 'notice' and nid.isdigit():
+                ids.append(int(nid))
+        if not ids:
+            return 0
+        sec = self._sec()
+        if sec is None:
+            return 0
+        try:
+            return len(sec.admin.notice_state(ids, 'seen', who=str(who or 'GUI')[:40]) or [])
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('sec-stat', 'ack'),
+                          f"Security statistics: acknowledging notices failed: {ex!r}")
+            return 0
 
     def snapshot(self):
         snap = self._snap()

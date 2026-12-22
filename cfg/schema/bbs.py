@@ -31,6 +31,7 @@ GROUPS = {
     'bbs.passive_fwd': ('BBS: Passiver Forward', 'BBS: Passive forward'),
     'bbs.web': ('BBS: Web', 'BBS: Web'),
     'bbs.guest': ('BBS: Gäste', 'BBS: Guests'),
+    'bbs.balance': ('BBS: PN-Verteilung', 'BBS: Mail balancing'),
 }
 
 _OWNER = 'DEV-BBS'
@@ -112,6 +113,20 @@ _ALL = [
        'A Telnet guest without login may write a personal message to the sysop of this box, local only, with '
        "'[unverified]' before the subject. Otherwise a guest cannot send anything. Off by default."),
       'bool', owner=_OWNER),
+    # PN balancing (PRIO 58d stage 2, bbs_main._get_fwd_bbs_pn): off by default, never switched on by an import
+    P('bbs_main.fwd_bbs_cfg.*.fwd_balance_pn', 'bbs.balance',
+      ('An der PN-Verteilung teilnehmen', 'Take part in mail balancing'),
+      ('Je Partner: Passen mehrere teilnehmende Partner für eine persönliche Nachricht, geht sie an den schnellsten, '
+       'der nicht ausgefallen ist. Ab Werk aus. Wird beim Import nicht eingeschaltet.',
+       'Per partner: if several taking part partners fit a personal message, it goes to the fastest one that is '
+       'not down. Off by default. Not switched on by an import.'),
+      'bool', owner=_OWNER),
+    P('bbs_main.fwd_balance_fail_h', 'bbs.balance', ('Ausfallzeit bis zum Wechsel', 'Outage before switching'),
+      ('So lange ohne erfolgreiche Forward-Sitzung gilt ein teilnehmender Partner als ausgefallen; danach nimmt die '
+       'PN-Verteilung einen anderen. Ab Werk 6 h.',
+       'After this long without a clean forward session a taking part partner counts as down; the mail '
+       'balancing then takes another one. Default 6 h.'),
+      'int', range=(1, 168), unit='h', owner=_OWNER),
 ]
 
 

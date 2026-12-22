@@ -117,8 +117,10 @@ class TestBaycomLogin(LoginEnv):
         self.assertFalse(self.eng.bans.is_banned(IP))          # default mode warn
 
     def test_r3_login_ok_resets_series(self):
+        from cli.cli_main import BaycomLoginServer as mod
         srv = self.server()
         self.fakes(srv, 20)
+        mod._FAIL_SERIES[mod._base_call(srv._to_call_str)][2] = 0.0   # the SYS brake (R40 MUSS-1) is over
         srv._positions = [1, 2, 3, 4, 5]           # a new SYS challenge (one answer per challenge)
         srv._text_input = 'xxk3x9qyy'
         srv._check_response()

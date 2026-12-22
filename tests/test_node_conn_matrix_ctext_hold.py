@@ -73,9 +73,6 @@ class NodeSideConn(simmod.SimConn):
     def _l3_rx(self, pid, data):
         return None
 
-    def _pipe_rx(self, data):
-        return False
-
     def _bbsFwd_rx(self, data):
         return False
 

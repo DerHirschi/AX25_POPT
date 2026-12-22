@@ -1,0 +1,83 @@
+"""
+JSON API of System-Web, stage A: read only (user decision 22.12.2026: SYS-Web yes; F5 stage A without C2,
+loopback only; stage B actions after DEV-Security).
+
+    POST /api/login     {"call", "password"} -> {"user", "role", "csrf"} | 401 | 503   (sysop: gui_role + gui_pw_hash)
+    POST /api/logout
+    GET  /api/me        -> {"user", "role", "sections"}
+    GET  /api/<section> -> {"available": true, ...} | {"available": false}
+         section: overview, ports, conns, mh, bbs, accounts, security, log  (web/sys_facade.py)
+
+Login, backoff and hash slots are the ones of BBS-Web (web/auth.WebAuth), the accounts come from
+web/sys_auth.SysAccounts: a BBS account is never sysop. Every logged-in request rechecks the account at
+most every SESSION_RECHECK s (server.py): blocked, role taken away or password changed -> session ends.
+Every role of GUI_ROLES may read in stage A; nothing here writes.
+"""
+from web.api_bbs import _field, _pw_fingerprint
+from web.app import error_response, json_response
+from web.auth import RESULT_BUSY, RESULT_OK, WebAuth
+from web.sys_auth import SysAccounts
+from web.sys_facade import SECTIONS, SysFacade
+
+ROLE_SYSOP = 'sysop'
+
+
+class SysApi:
+    def __init__(self, listener, accounts=None, facade=None):
+        self.listener = listener
+        self.accounts = accounts or SysAccounts()
+        self.auth = WebAuth(self.accounts, listener.security)
+        self.facade = facade if facade is not None else SysFacade()
+        listener.account_check = self._account_ok
+        listener.refuse_proxy_headers = True             # stage A: no reverse proxy in front (SECURITY>WEB-15)
+        app = listener.app
+        app.route('POST', '/api/login', self.login)
+        app.route('POST', '/api/logout', self.logout)
+        app.route('GET', '/api/me', self.me, role=ROLE_SYSOP)
+        for name in SECTIONS:
+            app.route('GET', '/api/' + name, self._reader(name), role=ROLE_SYSOP)
+
+    def login(self, req):
+        data = req.json() or {}
+        result, account = self.auth.login(_field(data, 'call'), _field(data, 'password'), req.ip)
+        if result == RESULT_BUSY:
+            return error_response(503)
+        if result != RESULT_OK:
+            return error_response(401)
+        token, sess = self.listener.sessions.rotate(req.cookie, account.call, ROLE_SYSOP, req.ip)
+        self.listener.security.audit('login', account.call, req.ip)
+        sess.data['pwfp'] = _pw_fingerprint(account.pw_hash)
+        sess.data['gui_role'] = account.role
+        return json_response({'user': account.call, 'role': account.role, 'csrf': sess.csrf},
+                             headers=[self.listener.cookie_header(token)])
+
+    def logout(self, req):
+        sess = req.session
+        if sess is not None and sess.user:
+            self.listener.security.audit('logout', sess.user, req.ip)
+        self.listener.sessions.drop(req.cookie)
+        return json_response({'ok': True}, headers=[self.listener.cookie_header('', expire=True)])
+
+    def me(self, req):
+        sess = req.session
+        return json_response({'user': sess.user, 'role': sess.data.get('gui_role', ''), 'sections': list(SECTIONS)})
+
+    def _reader(self, name: str):
+        def read(req):
+            data = self.facade.section(name)
+            if not isinstance(data, dict):
+                return json_response({'available': False})
+            return json_response(dict(data, available=True))
+        return read
+
+    def _account_ok(self, call: str, data=None) -> bool:
+        """ Session recheck: still a sysop with the same role and the password of the login (else 401). """
+        account = self.accounts.lookup(call)
+        if account is None or not account.can_login:
+            return False
+        data = data or {}
+        return data.get('pwfp') == _pw_fingerprint(account.pw_hash) and data.get('gui_role') == account.role
+
+
+def install_sys_api(listener, accounts=None, facade=None) -> SysApi:
+    return SysApi(listener, accounts, facade)

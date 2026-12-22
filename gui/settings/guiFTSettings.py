@@ -15,6 +15,7 @@ from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
 
 WRAP = 560
+ROW_PAD = 1         # px above/below a field row: 'Receive' has 15 fields, 2 px was 13 px too tall at +10 % (R40)
 
 
 class FTSettings(SettingsTab):
@@ -45,7 +46,7 @@ class FTSettings(SettingsTab):
             row = self._build_field(page, key, typ, extra, row)
         if group == 'ft_grp_rx':
             self._hint = ttk.Label(page, wraplength=WRAP, justify='left')
-            self._hint.grid(row=row, column=0, columnspan=3, sticky='w', pady=(8, 0))
+            self._hint.grid(row=row, column=0, columnspan=3, sticky='w', pady=(6, 0))
         return page
 
     def _build_field(self, frame, key, typ, extra, row) -> int:
@@ -54,12 +55,12 @@ class FTSettings(SettingsTab):
         if typ == 'bool':
             var = tk.BooleanVar(self, value=value)
             ttk.Checkbutton(frame, text=label, variable=var, command=self._update_hint).grid(
-                row=row, column=0, columnspan=3, sticky='w', pady=2)
+                row=row, column=0, columnspan=3, sticky='w', pady=ROW_PAD)
             self._vars[key] = var
             return row + 1
-        ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=2)
+        ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=ROW_PAD)
         cell = ttk.Frame(frame)
-        cell.grid(row=row, column=1, columnspan=2, sticky='we', pady=2, padx=(6, 0))
+        cell.grid(row=row, column=1, columnspan=2, sticky='we', pady=ROW_PAD, padx=(6, 0))
         var = tk.StringVar(self, value=value)
         if typ == 'choice':
             texts = {fm.choice_text(key, v, self._lang): v for v in extra}

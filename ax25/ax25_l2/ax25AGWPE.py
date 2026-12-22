@@ -22,6 +22,8 @@ AGW_PORT_ALL = -1                   # parm_agw_port default: TX on AGW port 0, R
 AGW_OUTSTANDING_DEFAULT = 8
 AGW_Y_POLL_S = 0.1                  # flow control: ask again for the outstanding frames at most this often
 AGW_Y_SILENT_S = 5.0                # ... and give up the flow control after this long without any answer
+                                    # (only a server that never answered 'y' on this connection, R40-A1)
+AGW_Y_HOLD_POLL_S = 1.0             # a server that answered before and is silent now: hold, ask this often
 _AGW_BAUD = {0: 1200, 1: 2400, 2: 4800, 3: 9600}
 
 
@@ -73,6 +75,8 @@ class AGWPEHandler:
         self.outstanding     = 0         # last count from 'y' plus own 'K' frames since
         self._y_asked        = 0.0       # monotonic time of the last 'y' query
         self._y_unanswered   = 0.0       # first query without an answer since (0: none open)
+        self._y_answered     = False     # the server answered 'y' on this connection at least once
+        self._y_hold_logged  = False     # 'server silent, holding' logged for this silence
         # what the server told
         self.server_ports    = None      # list of port names from 'G'
         self.port_info       = None      # dict from 'g'
@@ -124,16 +128,24 @@ class AGWPEHandler:
         return not self.flow or self.outstanding < self.outstanding_max
 
     def y_query_due(self, now: float = None) -> bool:
-        """ flow control blocked: time for the next 'y'? Gives the flow control up when the server stays
-            silent for AGW_Y_SILENT_S (a server without 'y' would block the port for ever) """
+        """ flow control blocked: time for the next 'y'? A server that never answered 'y' on this connection
+            gives the flow control up after AGW_Y_SILENT_S (it would block the port for ever). A server that
+            answered before and is silent now (hangs, e.g. stopped) is held: the port keeps the frames and asks
+            every AGW_Y_HOLD_POLL_S, so no burst goes out when it runs again (R40-A1, DIREWOLF>TNC-9) """
         if self.tx_ready():
             return False
         now = time.monotonic() if now is None else now
         if self._y_unanswered and now - self._y_unanswered >= AGW_Y_SILENT_S:
-            logger.warning(self._log_tag + f"AGWPE: the server does not answer 'y' (outstanding frames) for "
-                                           f"{AGW_Y_SILENT_S:.0f} s - flow control off for this connection")
-            self.flow = False
-            return False
+            if not self._y_answered:
+                logger.warning(self._log_tag + f"AGWPE: the server does not answer 'y' (outstanding frames) for "
+                                               f"{AGW_Y_SILENT_S:.0f} s - flow control off for this connection")
+                self.flow = False
+                return False
+            if not self._y_hold_logged:
+                self._y_hold_logged = True
+                logger.warning(self._log_tag + f"AGWPE: the server is silent for {AGW_Y_SILENT_S:.0f} s "
+                                               f"('y' answered before) - holding the frames")
+            return now - self._y_asked >= AGW_Y_HOLD_POLL_S
         return now - self._y_asked >= AGW_Y_POLL_S
 
     def y_query(self, now: float = None) -> bytes:
@@ -148,6 +160,8 @@ class AGWPEHandler:
         self.outstanding = 0
         self._y_asked = 0.0
         self._y_unanswered = 0.0
+        self._y_answered = False
+        self._y_hold_logged = False
 
     # ================================================================== decoding
     def decode_tnc(self, raw: bytes):
@@ -191,7 +205,11 @@ class AGWPEHandler:
     def _dec_y_frame(self, data: bytes):
         if len(data) >= 4:
             self.outstanding = int.from_bytes(data[:4], 'little')
+            if self._y_hold_logged:
+                logger.info(self._log_tag + "AGWPE: the server answers 'y' again")
             self._y_unanswered = 0.0
+            self._y_answered = True
+            self._y_hold_logged = False
 
     def _dec_R_frame(self, data: bytes):
         if len(data) >= 8:

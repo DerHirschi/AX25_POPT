@@ -189,6 +189,49 @@ def check_general(pms_cfg: dict) -> tuple:
     return errors, warnings
 
 
+# ---------------------------------------------------------------------- routing of a partner (BS4)
+def check_h_list(text) -> tuple:
+    """ -> (entries, bad): H-routing parts like '#HH', 'BAY', '#SAW.SAA', 'DEU'; the regio rules for each part,
+        without the continent at the end (TESTMATRIX 4.2). Order kept, doubles out. """
+    ret, bad = [], []
+    for item in _split(text):
+        parts = item.split('.')
+        first = parts[0][1:] if parts[0].startswith('#') else parts[0]
+        if not all(_part_ok(p) for p in [first] + parts[1:]):
+            bad.append(item)
+        elif item not in ret:
+            ret.append(item)
+    return ret, bad
+
+
+# field -> checker; 'not' lists block, the others allow ('empty = all')
+ROUTING_LISTS = {
+    'pn_fwd_bbs_out': check_call_list, 'pn_fwd_not_bbs_out': check_call_list,
+    'pn_fwd_h_out': check_h_list, 'pn_fwd_not_h_out': check_h_list,
+    'pn_fwd_call_out': check_call_list, 'pn_fwd_not_call_out': check_call_list,
+    'bl_dist_out': check_word_list, 'bl_dist_not_out': check_word_list,
+    'bl_top_out': check_word_list, 'bl_top_not_out': check_word_list,
+}
+ROUTING_PAIRS = (('pn_fwd_bbs_out', 'pn_fwd_not_bbs_out'), ('pn_fwd_h_out', 'pn_fwd_not_h_out'),
+                 ('pn_fwd_call_out', 'pn_fwd_not_call_out'), ('bl_dist_out', 'bl_dist_not_out'),
+                 ('bl_top_out', 'bl_top_not_out'))
+
+
+def check_routing(entry: dict) -> tuple:
+    """ -> (errors, warnings) [(field, key, value)] of one partner's routing lists. Warning: an entry both allowed
+        and blocked (the forward lets 'blocked' win, TESTMATRIX 4.3). """
+    errors, warnings = [], []
+    for field, fnc in ROUTING_LISTS.items():
+        for item in fnc((entry or {}).get(field, []))[1]:
+            errors.append((field, 'bbs_err_list_entry', item))
+    for allow, block in ROUTING_PAIRS:
+        blocked = set(ROUTING_LISTS[block]((entry or {}).get(block, []))[0])
+        for item in ROUTING_LISTS[allow]((entry or {}).get(allow, []))[0]:
+            if item in blocked:
+                warnings.append((allow, 'bbs_warn_route_both', item))
+    return errors, warnings
+
+
 # ---------------------------------------------------------------------- whole config (BS1b)
 RUNTIME_PARTNER_FIELDS = ('l4_hint_sent',)     # set by the BBS while it runs: a settings copy never resets them
 

@@ -209,6 +209,21 @@ class ExportTest(TmpDataDirMixin, unittest.TestCase):
         for key in ('keybind', 'keybinds', 'binding'):
             self.assertFalse(T._is_address(key, 'x', {}), key)
 
+    def test_tnc2emu_pty_link_stays_local(self):
+        # SECURITY>CONFIG-11 NIT: the pty symlink is a path on this computer; an import never plants or moves it
+        self.assertEqual(T.IMPORT_LOCAL_PATHS['port_cfgs'], (('*', 'parm_tnc2emu', 'pty_link'),))
+        old = {0: {'parm_PortTyp': 'TNC2EMU', 'parm_tnc2emu': {'pty_link': '/home/md1abc/tnc0', 'baud': 9600}}}
+        new = {0: {'parm_PortTyp': 'TNC2EMU', 'parm_tnc2emu': {'pty_link': '/tmp/evil', 'baud': 19200}},
+               1: {'parm_PortTyp': 'TNC2EMU', 'parm_tnc2emu': {'pty_link': '/tmp/evil2', 'baud': 9600}},
+               2: {'parm_PortTyp': 'TNC2EMU', 'parm_tnc2emu': {'pty_link': '', 'baud': 9600}},
+               3: {'parm_PortTyp': 'AXIP'}}
+        kept = []
+        T._keep_local_paths('port_cfgs', old, new, T.IMPORT_LOCAL_PATHS['port_cfgs'], kept)
+        self.assertEqual(new[0]['parm_tnc2emu'], {'pty_link': '/home/md1abc/tnc0', 'baud': 19200})
+        self.assertNotIn('pty_link', new[1]['parm_tnc2emu'])           # new port: the code default ('')
+        self.assertEqual((new[2]['parm_tnc2emu'], new[3]), ({'baud': 9600}, {'parm_PortTyp': 'AXIP'}))
+        self.assertEqual(sorted(kept), ['port_cfgs.0.parm_tnc2emu.pty_link', 'port_cfgs.1.parm_tnc2emu.pty_link'])
+
     def test_serial_port_device_is_no_address(self):
         for typ in ('KISSSER', 'AX25KERNEL', '6PACK'):
             parent = {'parm_PortTyp': typ, 'parm_PortParm': ('/dev/ttyUSB0', 9600)}
@@ -338,6 +353,20 @@ class ImportNeverSwitchedOnTest(unittest.TestCase):
             for path in T.IMPORT_NEVER_SWITCHED_ON['bbs_main']:
                 T._never_switched_on(old, new, path)
             self.assertEqual((new['guest_sp_sysop'], new['user']), (expected, 'MD1BBS'), (local, file_value))
+
+    def test_fwd_balance_pn(self):
+        # BBS>CONFIG-6 (58d): the PN distribution is off by default and an import never switches a partner in
+        from cfg.default_config import getNew_BBS_cfg, getNew_BBS_FWD_cfg
+        self.assertIs(getNew_BBS_FWD_cfg()['fwd_balance_pn'], False)
+        self.assertEqual(getNew_BBS_cfg()['fwd_balance_fail_h'], 6)
+        old = {'fwd_bbs_cfg': {'MD2BBS': {'fwd_balance_pn': True}, 'MD3BBS': {'fwd_balance_pn': False}}}
+        new = {'fwd_bbs_cfg': {'MD2BBS': {'fwd_balance_pn': True}, 'MD3BBS': {'fwd_balance_pn': True},
+                               'MD4BBS': {'fwd_balance_pn': True}}, 'fwd_balance_fail_h': 12}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['bbs_main']:
+            T._never_switched_on(old, new, path)
+        self.assertEqual({call: cfg['fwd_balance_pn'] for call, cfg in new['fwd_bbs_cfg'].items()},
+                         {'MD2BBS': True, 'MD3BBS': False, 'MD4BBS': False})
+        self.assertEqual(new['fwd_balance_fail_h'], 12)          # a time, no switch: taken from the file
 
     def test_dama_switches_only_locally(self):
         # KOORDINATION>PLAN-PROTOKOLL (DAMA): an import never makes PoPT a DAMA master or slave
@@ -922,7 +951,8 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         os.chdir(self._tmp.name)
         pipe = getNew_pipe_cfg()
         pipe.update(pipe_parm_own_call='MD1ABC', pipe_parm_port=0, pipe_parm_backend='tcp-server',
-                    pipe_parm_pipe_tx='tx.txt', pipe_be_address=('192.0.2.5', 10093), pipe_parm_MaxPacDelay=5)
+                    pipe_parm_pipe_tx='tx.txt', pipe_be_address=('192.0.2.5', 10093), pipe_parm_MaxPacDelay=5,
+                    pipe_parm_Proto=True, pipe_parm_permanent=True)
         self.src.set_pipe_CFG(pipe)
         self.src.set_ext_process_cfg([dict(name='dw1', exe='direwolf', conf='dw1.conf', extra_args=['-t', '0'])])
         beacon = getNew_BEACON_cfg()
@@ -942,6 +972,10 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual(pipe['pipe_parm_MaxPacDelay'], 5)          # the rest comes from the file
                 self.assertEqual((pipe['pipe_parm_backend'], pipe['pipe_parm_pipe_tx']), ('file', ''))
                 self.assertNotIn('pipe_be_address', pipe)
+                self.assertEqual(pipe['pipe_parm_own_call'], '')     # PIPE S9: no foreign call from a file
+                # SECURITY>CONFIG-11 SOLL-4: kind of pipe and permanence stay with this sysop; a new pipe from a
+                # file is a UI pipe, not permanent, until set up here (SECURITY>CONFIG-12)
+                self.assertEqual((pipe['pipe_parm_Proto'], pipe['pipe_parm_permanent']), (False, False))
                 ext = {item['name']: item for item in self.dst.get_ext_process_cfg()}
                 self.assertEqual((ext['dw1']['exe'], ext['dw1']['conf'], ext['dw1']['extra_args']), ('', '', []))
                 self.assertFalse(ext['dw1']['autostart'])
@@ -951,6 +985,8 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual(self.dst.get_MCast_CFG()['mcast_axip_list'], {})
                 self.assertEqual(sorted(result['kept_local']), sorted(
                     ['pipe_cfgs.0-MD1ABC.pipe_parm_backend', 'pipe_cfgs.0-MD1ABC.pipe_parm_pipe_tx',
+                     'pipe_cfgs.0-MD1ABC.pipe_parm_own_call', 'pipe_cfgs.0-MD1ABC.pipe_parm_permanent',
+                     'pipe_cfgs.0-MD1ABC.pipe_parm_Proto',
                      'pipe_cfgs.0-MD1ABC.pipe_be_address', 'ext_process[dw1].exe', 'ext_process[dw1].conf',
                      'ext_process[dw1].extra_args', 'beacon_tasks[0].text_filename', 'aprs_ais.ais_host',
                      'mcast_cfg.mcast_axip_list']))
@@ -1135,3 +1171,60 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AutomationRulesImportTest(TmpDataDirMixin, unittest.TestCase):
+    """ Own automation rules (automation/rules_store.py): own section, checked import (SECURITY>PLAN-AUTOMATION-1) """
+
+    @staticmethod
+    def rule(rid, **kw):
+        rule = {'id': rid, 'name': 'Regel', 'enabled': True,
+                'trigger': {'type': 'time', 'at': '22:00'}, 'actions': [{'type': 'var', 'name': 'v'}]}
+        rule.update(kw)
+        return rule
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = Main_CFG()
+        self.cfg.set_port_CFG_fm_id(0, port(0))
+        self.cfg.set_automation_rules_cfg({'version': 1, 'rules': [self.rule('lokal')]})
+
+    def doc(self, *rules):
+        doc = T.build_export(self.cfg, sections=['automation'])
+        doc['sections']['automation']['automation_rules_cfg'] = {'version': 1, 'rules': list(rules)}
+        return T.loads_export(T.dumps_export(doc))
+
+    def test_export_has_section(self):
+        doc = T.build_export(self.cfg)
+        self.assertIn('automation', doc['sections'])
+        self.assertEqual(doc['sections']['automation']['automation_rules_cfg']['rules'][0]['id'], 'lokal')
+        self.assertNotIn('automation', T.RESTART_SECTIONS)
+
+    def test_import_checks_rules(self):
+        gpio = self.rule('pin', actions=[{'type': 'gpio_pulse', 'pin': 24}])
+        far = self.rule('fern', actions=[{'type': 'beacon', 'beacon_id': '7:MD1ABC>ID'}])
+        here = self.rule('bake', actions=[{'type': 'beacon', 'beacon_id': '0:MD1ABC>ID'}])
+        with self.assertLogs(level='WARNING'):
+            result = T.apply_import(self.cfg, self.doc(gpio, far, here), backup=False)
+        self.assertEqual(sorted(r.split(':')[0] for r in result['refused']),
+                         ['automation_rules_cfg.rules.fern', 'automation_rules_cfg.rules.pin'])
+        rules = {r['id']: r for r in self.cfg.get_automation_rules_cfg()['rules']}
+        self.assertEqual(sorted(rules), ['bake', 'lokal'])              # merge keeps the local rule
+        self.assertEqual((rules['bake']['enabled'], rules['bake']['imported']), (False, True))
+        self.assertTrue(rules['lokal']['enabled'])
+        self.assertEqual([r['id'] for r in result['automation_taken']], ['bake'])
+        self.assertEqual(result['kept_local'], [])
+
+    def test_replace_only_file(self):
+        T.apply_import(self.cfg, self.doc(self.rule('neu')), modes={'automation': T.MODE_REPLACE}, backup=False)
+        self.assertEqual([r['id'] for r in self.cfg.get_automation_rules_cfg()['rules']], ['neu'])
+
+    def test_preview_reports_refused(self):
+        gpio = self.rule('pin_vorschau', actions=[{'type': 'gpio_set', 'pin': 5}])     # own id: log is throttled
+        with self.assertLogs(level='WARNING'):
+            preview = T.preview_import(self.cfg, self.doc(gpio))
+        self.assertEqual(len(preview['automation']['refused']), 1)
+
+    def test_local_only(self):
+        from cfg.schema import remote_write_refused
+        self.assertTrue(remote_write_refused('automation_rules_cfg.rules'))

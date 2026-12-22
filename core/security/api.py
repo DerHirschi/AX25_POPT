@@ -146,6 +146,9 @@ class NullSecurity:
 
 
 class SecurityAPI:
+    # True: the security system is installed (not NullSecurity). It does NOT say the system is switched on:
+    # that is is_active(). The login brake (login_wait, login_wait_ip, report login_fail/login_ok) works
+    # in both states (HAERTE R40), so a service asking only `active` keeps its brake.
     active = True
 
     def __init__(self, engine, admin):

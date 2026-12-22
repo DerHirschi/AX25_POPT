@@ -74,6 +74,61 @@ class TestFit(unittest.TestCase):
         self.assertEqual([(r['where'][:7], r['dx'], r['dy']) for r in rows], [('window(', 0, 300)])
         self.assertIn('+300y', fit.fit_line('Test', rows[0]))
 
+    def test_page_cut_by_its_own_frame_is_reported(self):
+        """ DEV-Plan-Headless 22.12.: a page too small for its content, a footer below it - the cut widgets are still
+        inside the window, only under the footer """
+        self.top.geometry('400x300')
+        page = ttk.Frame(self.top, height=200, width=300)
+        page.pack(side='top', fill='x')
+        page.pack_propagate(False)
+        page.grid_propagate(False)
+        for row in range(12):
+            ttk.Label(page, text=f'row {row}').grid(row=row, column=0, sticky='w')
+        ttk.Label(self.top, text='footer').pack(side='top')
+        self.top.update()
+        rows = fit.overflow(self.top)
+        self.assertTrue(rows, 'cut page not reported')
+        self.assertGreater(rows[0][2], fit.TOLERANCE)
+
+    def test_tiles_squeezed_by_grid_weights_are_reported(self):
+        """ PLAN-WIZARD>GUI-3: tiles (frame + label + button) in grid rows with weight get squeezed, pack unmaps
+        their children - no single widget sticks out, the frames are just smaller than they ask for """
+        self.top.geometry('400x150')
+        grid = ttk.Frame(self.top)
+        grid.pack(fill='both', expand=True)
+        for row in range(6):
+            tile = ttk.Frame(grid, relief='ridge', borderwidth=2)
+            tile.grid(row=row, column=0, sticky='nsew')
+            grid.rowconfigure(row, weight=1)
+            ttk.Label(tile, text=f'tile {row}').pack()
+            ttk.Button(tile, text='go').pack()
+        self.top.update()
+        rows = fit.overflow(self.top)
+        self.assertTrue(rows, 'squeezed tiles not reported')
+        self.assertGreater(rows[0][2], 100)
+
+    def test_a_frame_with_a_text_field_may_be_smaller_than_it_asks(self):
+        """ the squeeze rule leaves frames alone that hold something that shrinks (Text asks for 24 lines) """
+        self.top.geometry('400x150')
+        frame = ttk.Frame(self.top)
+        frame.pack(fill='both', expand=True)
+        ttk.Label(frame, text='head').pack(side='top')
+        tk.Text(frame).pack(fill='both', expand=True)
+        self.top.update()
+        self.assertEqual(fit.overflow(self.top), [])
+
+    def test_unmapped_window_is_reported_not_empty(self):
+        """ DEV-Multicast 22.12.: a transient of the withdrawn root stays unmapped - [] would read as 'fits' """
+        dialog = tk.Toplevel(self.root)
+        dialog.transient(self.root)
+        ttk.Frame(dialog, height=900, width=200).pack()
+        try:
+            rows = fit.fit_report(dialog, sizes=((800, 600),))
+            self.assertEqual(len(rows), 1)
+            self.assertIn('NOT MAPPED', rows[0]['where'])
+        finally:
+            dialog.destroy()
+
     def test_big_text_fields_shrink_and_do_not_count(self):
         """ the main window: monitor text asks for 30 lines, panes and text shrink - no cut """
         pane = ttk.PanedWindow(self.top, orient='vertical')

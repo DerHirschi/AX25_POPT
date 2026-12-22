@@ -40,6 +40,36 @@ _DE_EN = {
                               "{} entries without own rights follow the default level '{}'."),
     'rights_report_none': ('keine', 'none'),
     'rights_report_more': ('… und {} weitere', '… and {} more'),
+    # ------------------------------------------------------------ command rights list (gui/gui_classes/guiCL_cmd_rights.py)
+    'cmd_rights_filter': ('Filter:', 'Filter:'),
+    'cmd_rights_all_groups': ('Alle Gruppen', 'All groups'),
+    'cmd_rights_all': ('Alle', 'All'),
+    'cmd_rights_none': ('Keine', 'None'),
+    'cmd_rights_col_cmd': ('Befehl / Recht', 'Command / right'),
+    'cmd_rights_col_group': ('Gruppe', 'Group'),
+    'cmd_rights_count': ('{} von {} erlaubt', '{} of {} allowed'),
+    'cmd_rights_info': ('Doppelklick oder Leertaste schaltet die markierten Zeilen. „Alle“ und „Keine“ gelten für die '
+                        'angezeigten Zeilen (Filter und Gruppe). (✓) = schon ohne Login erlaubt.',
+                        'Double click or space switches the selected rows. "All" and "None" apply to the rows shown '
+                        '(filter and group). (✓) = already allowed without login.'),
+    # ------------------------------------------------------------ groups (CLI help areas, cli/cli_help/registry.py)
+    'rights_group_general': ('Allgemein', 'General'),
+    'rights_group_node': ('Node / Connect', 'Node / connect'),
+    'rights_group_mh': ('MH / gehört', 'MH / heard'),
+    'rights_group_stat': ('Statistik', 'Statistics'),
+    'rights_group_info': ('Info', 'Info'),
+    'rights_group_user': ('Benutzerdaten', 'User data'),
+    'rights_group_aprs': ('APRS', 'APRS'),
+    'rights_group_cli': ('CLI-Einstellungen', 'CLI settings'),
+    'rights_group_game': ('Spiele', 'Games'),
+    'rights_group_routing': ('Routing', 'Routing'),
+    'rights_group_ip': ('IP', 'IP'),
+    'rights_group_bbs': ('BBS / Mail', 'BBS / mail'),
+    'rights_group_mcast': ('Multicast', 'Multicast'),
+    'rights_group_conv': ('Converse', 'Converse'),
+    'rights_group_sysop': ('Sysop', 'Sysop'),
+    'rights_group_prp': ('PRP-Funktionen', 'PRP functions'),
+    'rights_group_function': ('Sysop-Rechte ohne SYS', 'Sysop rights without SYS'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -185,6 +215,60 @@ _TR_RIGHTS = {
     'rights_report_more': (
         '… en {} meer', '… et {} de plus', '… a {} dalších', '… i {} więcej', '… e mais {}', '… e altri {}',
         '… и ещё {}', '… і ще {}', '… y {} más'),
+    'cmd_rights_filter': ('Filter:', 'Filtre :', 'Filtr:', 'Filtr:', 'Filtro:', 'Filtro:', 'Фильтр:', 'Фільтр:',
+                          'Filtro:'),
+    'cmd_rights_all_groups': ('Alle groepen', 'Tous les groupes', 'Všechny skupiny', 'Wszystkie grupy',
+                              'Todos os grupos', 'Tutti i gruppi', 'Все группы', 'Усі групи', 'Todos los grupos'),
+    'cmd_rights_all': ('Alle', 'Tous', 'Vše', 'Wszystkie', 'Todos', 'Tutti', 'Все', 'Усі', 'Todos'),
+    'cmd_rights_none': ('Geen', 'Aucun', 'Nic', 'Żadne', 'Nenhum', 'Nessuno', 'Ничего', 'Нічого', 'Ninguno'),
+    'cmd_rights_col_cmd': ('Commando / recht', 'Commande / droit', 'Příkaz / právo', 'Polecenie / prawo',
+                           'Comando / direito', 'Comando / diritto', 'Команда / право', 'Команда / право',
+                           'Comando / derecho'),
+    'cmd_rights_col_group': ('Groep', 'Groupe', 'Skupina', 'Grupa', 'Grupo', 'Gruppo', 'Группа', 'Група', 'Grupo'),
+    'cmd_rights_count': ('{} van {} toegestaan', '{} sur {} autorisés', '{} z {} povoleno', '{} z {} dozwolonych',
+                         '{} de {} permitidos', '{} di {} consentiti', 'разрешено {} из {}', 'дозволено {} з {}',
+                         '{} de {} permitidos'),
+    'cmd_rights_info': (
+        'Dubbelklik of spatie schakelt de gemarkeerde regels. "Alle" en "Geen" gelden voor de getoonde regels '
+        '(filter en groep). (✓) = al toegestaan zonder login.',
+        'Double-clic ou espace bascule les lignes sélectionnées. « Tous » et « Aucun » valent pour les lignes '
+        'affichées (filtre et groupe). (✓) = déjà autorisé sans connexion.',
+        'Dvojklik nebo mezerník přepne označené řádky. „Vše“ a „Nic“ platí pro zobrazené řádky (filtr a skupina). '
+        '(✓) = již povoleno bez přihlášení.',
+        'Podwójne kliknięcie lub spacja przełącza zaznaczone wiersze. „Wszystkie” i „Żadne” dotyczą widocznych '
+        'wierszy (filtr i grupa). (✓) = już dozwolone bez logowania.',
+        'Duplo clique ou espaço alterna as linhas selecionadas. "Todos" e "Nenhum" valem para as linhas mostradas '
+        '(filtro e grupo). (✓) = já permitido sem login.',
+        'Doppio clic o spazio commuta le righe selezionate. "Tutti" e "Nessuno" valgono per le righe mostrate '
+        '(filtro e gruppo). (✓) = già consentito senza login.',
+        'Двойной щелчок или пробел переключает выбранные строки. «Все» и «Ничего» действуют на показанные строки '
+        '(фильтр и группа). (✓) = уже разрешено без входа.',
+        'Подвійний клік або пробіл перемикає вибрані рядки. «Усі» та «Нічого» діють на показані рядки '
+        '(фільтр і група). (✓) = вже дозволено без входу.',
+        'Doble clic o espacio cambia las filas seleccionadas. "Todos" y "Ninguno" valen para las filas mostradas '
+        '(filtro y grupo). (✓) = ya permitido sin inicio de sesión.'),
+    'rights_group_general': ('Algemeen', 'Général', 'Obecné', 'Ogólne', 'Geral', 'Generale', 'Общее', 'Загальне',
+                             'General'),
+    'rights_group_node': ('Node / connect', 'Nœud / connexion', 'Uzel / spojení', 'Węzeł / połączenie',
+                          'Nó / ligação', 'Nodo / connessione', 'Узел / соединение', 'Вузол / з’єднання',
+                          'Nodo / conexión'),
+    'rights_group_mh': ('MH / gehoord', 'MH / entendus', 'MH / slyšené', 'MH / słyszane', 'MH / ouvidos',
+                        'MH / ascoltati', 'MH / слышимые', 'MH / чуті', 'MH / escuchados'),
+    'rights_group_stat': ('Statistiek', 'Statistiques', 'Statistika', 'Statystyka', 'Estatísticas', 'Statistiche',
+                          'Статистика', 'Статистика', 'Estadísticas'),
+    'rights_group_user': ('Gebruikersgegevens', 'Données utilisateur', 'Uživatelská data', 'Dane użytkownika',
+                          'Dados do utilizador', 'Dati utente', 'Данные пользователя', 'Дані користувача',
+                          'Datos de usuario'),
+    'rights_group_cli': ('CLI-instellingen', 'Réglages CLI', 'Nastavení CLI', 'Ustawienia CLI', 'Definições CLI',
+                         'Impostazioni CLI', 'Настройки CLI', 'Налаштування CLI', 'Ajustes CLI'),
+    'rights_group_game': ('Spellen', 'Jeux', 'Hry', 'Gry', 'Jogos', 'Giochi', 'Игры', 'Ігри', 'Juegos'),
+    'rights_group_bbs': ('BBS / mail', 'BBS / courrier', 'BBS / pošta', 'BBS / poczta', 'BBS / correio',
+                         'BBS / posta', 'BBS / почта', 'BBS / пошта', 'BBS / correo'),
+    'rights_group_prp': ('PRP-functies', 'Fonctions PRP', 'Funkce PRP', 'Funkcje PRP', 'Funções PRP', 'Funzioni PRP',
+                         'Функции PRP', 'Функції PRP', 'Funciones PRP'),
+    'rights_group_function': ('Sysop-rechten zonder SYS', 'Droits sysop sans SYS', 'Práva sysopa bez SYS',
+                              'Prawa sysopa bez SYS', 'Direitos de sysop sem SYS', 'Diritti sysop senza SYS',
+                              'Права сисопа без SYS', 'Права сисопа без SYS', 'Derechos de sysop sin SYS'),
 }
 
 

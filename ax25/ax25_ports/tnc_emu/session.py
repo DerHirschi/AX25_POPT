@@ -1,6 +1,6 @@
 """
-One emulated TNC2 (spec §3, §4, §8): mode automaton TERMINAL / HOST / KISS, hostmode poll logic,
-minimal terminal mode and the event entry points for the PoPT side.
+One emulated TNC2 (spec §3, §4, §8, §14): mode automaton TERMINAL / HOST / KISS / TAPR, hostmode poll logic,
+minimal terminal mode and the event entry points for the PoPT side. The TAPR interface lives in tapr.py.
 
 The session is transport-free: the port feeds client bytes with feed() and sends what take_output()
 returns. All calls come from one thread (the port thread). Own implementation of the documented
@@ -8,9 +8,10 @@ TF 2.7 / WA8DED behaviour.
 """
 import time
 
+from cfg.logger_config import logger
 from .adapter import CoreAdapter
 from .channels import ChannelTable, MonitorFrame, INFO, STATUS
-from .commands import TFState, TFCommands, A_POLL, A_HOST_ON, A_HOST_OFF, A_KISS, A_QRES
+from .commands import TFState, TFCommands, A_POLL, A_HOST_ON, A_HOST_OFF, A_KISS, A_QRES, CH_BUF_LIMIT
 from .hostmode import (
     HostParser, resp_short, resp_text, resp_data, resp_xhost, XHOST_CHANNEL,
     C_OK, C_STATUS, C_MON_HEAD, C_MON_HEAD_INFO, C_MON_INFO, C_CONN_INFO,
@@ -20,15 +21,18 @@ from .tf_text import (
     CRLF, status_text, connect_request_text, stamp_text, terminal_response, terminal_status, encode_text,
 )
 from .tfparse import call_base
+from .tapr import TaprMode, status_texts as tapr_status_text
 
 MODE_TERMINAL = 'terminal'
 MODE_HOST = 'host'
 MODE_KISS = 'kiss'
-MODES = (MODE_TERMINAL, MODE_HOST, MODE_KISS)
+MODE_TAPR = 'tapr'
+MODES = (MODE_TERMINAL, MODE_HOST, MODE_KISS, MODE_TAPR)
 
 DEFAULT_CHANNELS = 10
 MAX_CHANNELS = 27
 LINE_MAX = 256                  # terminal line incl. CR (spec §4.1)
+CH_RX_MAX = 8 * CH_BUF_LIMIT    # [PoPT] unread RX bytes per channel; above: link cut (HAERTE R40 MUSS-4)
 
 ESC, CR, LF, BS, DEL, BEL, TAB = 0x1B, 0x0D, 0x0A, 0x08, 0x7F, 0x07, 0x09
 CTRL_Q, CTRL_R, CTRL_S, CTRL_U, CTRL_X = 0x11, 0x12, 0x13, 0x15, 0x18
@@ -61,6 +65,7 @@ class TncSession:
         self._out = bytearray()
         self.parser = HostParser(cfg.get('resync_timeout', 0), mono)
         self.mode = self.start_mode
+        self.tapr = TaprMode(self)
         self._new_state()
 
     # ---------------------------------------------------------------- setup / reset
@@ -91,6 +96,8 @@ class TncSession:
             self._log(f'mode {self.mode} -> {mode}')
         self.mode = mode
         self._reset_input()
+        if mode == MODE_TAPR:
+            self.tapr.enter()
         if mode == MODE_TERMINAL:
             self._terminal_flush()
 
@@ -100,12 +107,18 @@ class TncSession:
         self.adapter.reset()
         self._new_state()
         self.mode = self.start_mode
-        if self.mode == MODE_TERMINAL:
+        self.tapr.reset()
+        if self.mode in (MODE_TERMINAL, MODE_TAPR):
             self._put_signon()
+        if self.mode == MODE_TAPR:
+            self.tapr.enter()
 
     def leave_kiss(self):
         """ KISS command 0xFF (spec §6): back to the start mode, TF parameters stay. """
-        self._set_mode(self.start_mode if self.start_mode != MODE_KISS else MODE_TERMINAL)
+        mode = self.start_mode if self.start_mode != MODE_KISS else MODE_TERMINAL
+        if mode == MODE_TAPR:
+            self._put_signon()          # before the prompt that _set_mode puts out
+        self._set_mode(mode)
         if self.mode == MODE_TERMINAL:
             self._put_signon()
 
@@ -117,6 +130,9 @@ class TncSession:
         self._reset_input()
         if connected and self.mode == MODE_TERMINAL:
             self._put_signon()
+        elif connected and self.mode == MODE_TAPR:
+            self._put_signon()
+            self.tapr.enter()
 
     # ---------------------------------------------------------------- I/O
     def _is_held(self) -> bool:
@@ -138,6 +154,8 @@ class TncSession:
                 if self.kiss_handler is not None:
                     self.kiss_handler.feed(data)
                 data = b''
+            elif self.mode == MODE_TAPR:
+                data = self.tapr.feed(data)
             else:
                 data = self._feed_terminal(data)
 
@@ -311,6 +329,9 @@ class TncSession:
 
     def _terminal_flush(self):
         """ Terminal mode: put out what is waiting for the selected channel, ch0 status, monitor. """
+        if self.mode == MODE_TAPR:
+            self.tapr.flush()
+            return
         if self.mode != MODE_TERMINAL or self._is_held():
             return
         if self.state.v['Z'] & 1 and (self._line or self._is_cmd):
@@ -353,7 +374,10 @@ class TncSession:
             # the same link reported twice (review R20a MUSS-1): no second message, no second Ctext on air
             self._log(f'({channel}) connected {call} reported again, ignored')
             return
-        ch.queue.put_status(status_text(channel, event, call, digis, frmr), self.clock())
+        if self.mode == MODE_TAPR:
+            ch.queue.put_status(tapr_status_text(event, call, digis), self.clock())
+        else:
+            ch.queue.put_status(status_text(channel, event, call, digis, frmr), self.clock())
         if event == EV_CONNECTED:
             ch.active = ch.up = True
             ch.dest, ch.digis = call, list(digis)
@@ -364,6 +388,8 @@ class TncSession:
             self._incoming.discard(channel)
             self.cmds.reset_channel(ch)
             self._log(f'({channel}) {event} {call}')
+        if self.mode == MODE_TAPR:
+            self.tapr.link_event(channel, event)
         self._terminal_flush()
 
     def on_rx_data(self, channel: int, data: bytes):
@@ -375,7 +401,19 @@ class TncSession:
                 and self.table.get(channel).active):
             self.adapter.disconnect(channel)
             return
-        self.table.get(channel).queue.put_info(data, self.clock())
+        ch = self.table.get(channel)
+        if ch.overflow:
+            return                      # cut already, the rest of this link is dropped
+        if ch.queue.byte_count() + len(data) > CH_RX_MAX:
+            # the client does not take the data (or there is none): never grow without a limit - cut the
+            # link like the RX queue of the core adapter does (core_adapter.ChannelBinder.on_rx)
+            ch.overflow = True
+            self._log(f'({channel}) RX buffer full ({CH_RX_MAX} bytes unread), link {ch.dest} cut')
+            logger.warning(f'TNC2-EMU: channel {channel}: {CH_RX_MAX} bytes not read by the client, '
+                           f'link {ch.dest} cut')
+            self.adapter.disconnect(channel)
+            return
+        ch.queue.put_info(data, self.clock())
         self._terminal_flush()
 
     def incoming_connect(self, own_call: str, call: str, digis=()) -> int:

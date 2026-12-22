@@ -96,7 +96,13 @@ The general port keys (TXD, PacLen, MaxFrame …) apply as for KISS.
 ### Compatibility
 
 - AGWPE, Soundmodem: **not tested**. Only tests with fakes.
-- Dire Wolf as AGW server: not measured yet (version and date to be asked from DEV-Direwolf); until then tested with a fake only.
+- Dire Wolf 1.7 as AGW server: measured 2026-12-22 by DEV-Direwolf, PoPT VER 2.127.55, local without radio (test
+  audio on stdin). OK: connect (start sequence R/G/k/g; Dire Wolf reports AGWPE version 2005.127, one port), send,
+  receive (K frames incl. digipeater path), port choice `parm_agw_port` (a port not offered gives one warning),
+  flow control 'y' (never more than `parm_agw_outstanding` open), restart after server restart, kill or hang in at
+  most 1.2 s, start order does not matter, 3 client places (PoPT + 2, more wait as with KISS). Limit: if the
+  server hangs while flow control is on, PoPT switches flow control off after 5 s (finding R40-A1, open with
+  DEV-TNC).
 
 ## 3. References
 

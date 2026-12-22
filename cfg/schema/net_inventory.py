@@ -11,6 +11,7 @@ GROUPS = {
     'net_inventory.src': ('Netz-Inventar: Quellen', 'Network inventory: sources'),
     'net_inventory.pos': ('Netz-Inventar: Positionen', 'Network inventory: positions'),
     'net_inventory.load': ('Netz-Inventar: Last', 'Network inventory: load'),
+    'net_inventory.keep': ('Netz-Inventar: Aufbewahrung', 'Network inventory: retention'),
 }
 
 _OWNER = 'DEV-UserDB'
@@ -22,6 +23,16 @@ def _src(key, label):
              ('Diese Quelle trägt ins Netz-Inventar ein. Ab Werk an; wirkt nur mit dem Hauptschalter.',
               'This source feeds the network inventory. On by default; only with the master switch.'),
              'bool', owner=_OWNER)
+
+
+_KEEP_HELP = (' Der Nachtlauf löscht ältere Daten in kleinen Portionen. 0 = nie löschen; kleinere Werte als 7 '
+              'gelten als 7 Tage.',
+              ' The night job deletes older data in small portions. 0 = never delete; values below 7 count as '
+              '7 days.')
+
+
+def _keep(key, label, what):
+    return _num(key, 'net_inventory.keep', label, (what[0] + _KEEP_HELP[0], what[1] + _KEEP_HELP[1]), unit='d')
 
 
 def _num(key, group, label, help_, unit=''):
@@ -74,4 +85,20 @@ ENTRIES = [
          ('Wartezeit zwischen zwei Datenbank-Transaktionen, damit andere Zugriffe drankommen.',
           'Wait between two database transactions, so other accesses get their turn.'),
          unit='ms'),
+    _keep('keep_station_d', ('Stationen', 'Stations'),
+          ('Stationen ohne Sichtung so lange behalten; Stationen mit User-DB-Eintrag bleiben immer.',
+           'Keep stations without a sighting this long; stations with a user DB entry always stay.')),
+    _keep('keep_link_d', ('Verbindungswege', 'Links'),
+          ('Wege zwischen Stationen ohne Sichtung so lange behalten.',
+           'Keep links between stations without a sighting this long.')),
+    _keep('keep_seen_day_d', ('Sichtungen je Tag', 'Sightings per day'),
+          ('Tageszeilen „wann wo gehört“ so lange behalten.', 'Keep the day rows "when heard where" this long.')),
+    _keep('keep_link_day_d', ('Wege je Tag', 'Links per day'),
+          ('Tageszeilen der Wege (Zahl, Qualität) so lange behalten.',
+           'Keep the day rows of links (count, quality) this long.')),
+    _keep('keep_pos_hist_d', ('Positionswechsel', 'Position changes'),
+          ('Gespeicherte Positionswechsel so lange behalten.', 'Keep stored position changes this long.')),
+    _keep('keep_event_d', ('Ereignisse', 'Events'),
+          ('Ereignisse (neue Station, Typ- und Softwarewechsel …) so lange behalten.',
+           'Keep events (new station, type and software change …) this long.')),
 ]

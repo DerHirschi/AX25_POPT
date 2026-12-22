@@ -15,7 +15,8 @@ from gui.settings.port_settings import tnc2emu_model as m
 from gui.settings.port_settings.common import show_state
 
 TRANSPORT_KEYS = {'tcp': 't2e_tr_tcp', 'pty': 't2e_tr_pty', 'serial': 't2e_tr_serial'}
-START_KEYS = {'terminal': 't2e_mode_terminal', 'host': 't2e_mode_host', 'kiss': 't2e_mode_kiss'}
+START_KEYS = {'terminal': 't2e_mode_terminal', 'host': 't2e_mode_host', 'kiss': 't2e_mode_kiss',
+              'tapr': 't2e_mode_tapr'}
 RP_KEYS = {'virtual': 't2e_rp_virtual', 'port': 't2e_rp_port'}
 KISS_KEYS = {'bridge': 't2e_km_bridge', 'virtual': 't2e_km_virtual'}
 FIELD_LABELS = dict(transport='t2e_transport', tcp_bind='t2e_tcp_bind', tcp_port='t2e_tcp_port',
