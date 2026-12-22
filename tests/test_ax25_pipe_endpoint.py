@@ -113,6 +113,14 @@ class TestConnPipe(unittest.TestCase):
         self.assertEqual(ends, ['closed: backend error'])           # once, also after the disconnected event
         self.assertEqual(ch.to_ax25.get(), b'left over')            # nothing read after close()
 
+    def test_rx_after_close_counted(self):
+        """ CORE>AX25-17 NIT-1: data after close() is dropped (DISC runs) but shows in status() """
+        ends = _Ends()
+        ep = ConnPipeEndpoint(_channel(), len, ends)
+        ep.close('stop')
+        ep.on_rx(SimpleNamespace(uid='u'), b'12345')
+        self.assertEqual((ep.status()['rx_dropped'], ep.status()['rx']), (5, 0))
+
     def test_peer_disconnects(self):
         sim, ch, ep, ends = self._sim()
         sim.b.conn_disco()
@@ -213,6 +221,19 @@ class TestUiPipe(unittest.TestCase):
         self.assertEqual(b''.join(kw['text'] for kw in sent), _data(45)[:40])
 
 
+    def test_refused_frame_is_kept_and_logged_throttled(self):
+        """ CORE>AX25-17 SOLL-1/-2: the port refuses: the bytes go back in front of to_ax25 (order kept), one
+            log line for many rounds """
+        ch, ep = self._ep(paclen=10, maxframe=2, max_pac_delay_s=0)
+        ch.to_ax25.put(_data(25))
+        port = SimpleNamespace(port_id=7, send_UI_frame=lambda **kw: False)
+        with self.assertLogs('PoPT', 'WARNING') as cm:
+            for i in range(20):
+                self.assertFalse(ep.tick(port, now=100.0 + i))
+        self.assertEqual(len(cm.output), 1)
+        self.assertEqual(ch.to_ax25.get(), _data(25))
+
+
 class TestPortUiEndpoints(unittest.TestCase):
     def _port(self):
         port = SimpleNamespace(port_id=1, _ui_endpoints=(), _ui_ep_lock=threading.Lock())
@@ -234,12 +255,13 @@ class TestPortUiEndpoints(unittest.TestCase):
 
     def test_a_failing_endpoint_does_not_break_the_port(self):
         port = self._port()
-        bad = SimpleNamespace(uid='x', matches=lambda f: 1 / 0, tick=lambda p: 1 / 0)
+        bad = SimpleNamespace(uid='bad-ep', matches=lambda f: 1 / 0, tick=lambda p: 1 / 0)
         port.add_ui_endpoint(bad)
-        with self.assertLogs('PoPT', 'ERROR'):
-            self.assertFalse(port._rx_ui_endpoints(_ui_frame('MD2BBB', 'MD1AAA', [])))
-        with self.assertLogs('PoPT', 'ERROR'):
-            self.assertFalse(port._tx_ui_endpoints())
+        with self.assertLogs('PoPT', 'ERROR') as cm:
+            for _i in range(10):
+                self.assertFalse(port._rx_ui_endpoints(_ui_frame('MD2BBB', 'MD1AAA', [])))
+                self.assertFalse(port._tx_ui_endpoints())
+        self.assertEqual(len(cm.output), 2)                         # one line each for RX and TX (throttled)
 
 
 if __name__ == '__main__':

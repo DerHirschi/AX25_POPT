@@ -534,7 +534,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     ep.rx(ax25_frame.payload)
                     return True
             except Exception as ex:
-                logger.error(f"Port {self.port_id}: UI pipe endpoint RX failed: {ex!r}")
+                log_throttled(logger, logging.ERROR, ('ui_ep_rx', self.port_id, getattr(ep, 'uid', '?')),
+                              f"Port {self.port_id}: UI pipe endpoint RX failed: {ex!r}")
         return False
 
     def _tx_ui_endpoints(self) -> bool:
@@ -543,7 +544,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             try:
                 sent = ep.tick(self) or sent
             except Exception as ex:
-                logger.error(f"Port {self.port_id}: UI pipe endpoint TX failed: {ex!r}")
+                log_throttled(logger, logging.ERROR, ('ui_ep_tx', self.port_id, getattr(ep, 'uid', '?')),
+                              f"Port {self.port_id}: UI pipe endpoint TX failed: {ex!r}")
         return sent
 
     def _rx_pipe_handler(self, ax25_frame):
