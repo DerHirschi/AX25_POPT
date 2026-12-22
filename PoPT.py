@@ -124,7 +124,8 @@ EXIT_CODES_HELP = """exit codes:
   0  done (PoPT ended normally, or the console tool did its work)
   1  --status-report: wrong --month
   2  error: wrong options, PoPT already running, a console tool failed or was refused
-  3  the core could not start (see the log)"""
+  3  the core could not start (see the log)
+  4  restart requested (as a systemd service: the service manager starts PoPT again)"""
 
 # console tools: only one per call (audit R42 Z14). The notification options are one tool together.
 TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_password', '--set-password'),
@@ -339,7 +340,7 @@ def main(argv=None, nogui=None):
     instance_lock = InstanceLock()
     # One PoPT per data directory (N49): console tools never run next to a PoPT (it would
     # write back), a second start stops before setup/core. The start waits a moment: a
-    # restart may overlap the old process shortly (Windows os.execl).
+    # restart may overlap the old process shortly (Windows: the new process starts before the old one ends).
     if not instance_lock.acquire(wait=0.0 if tool else START_WAIT_S):
         _refuse_second_start(instance_lock.holder_pid(), tool=tool, gui=gui)
         return 2
@@ -444,6 +445,7 @@ def _run_locked(args, gui, tool, first_setup):
     if popt_core is None:
         shutdown.done.set()
         return 3
+    popt_core.attach_stop_request(shutdown)     # request_restart() ends PoPT the normal way
     logger.info(f"PoPT {VER}: core started")
     LOG_BOOK.info(f"PoPT_{VER} erfolgreich gestartet....")
 
@@ -466,16 +468,21 @@ def _run_locked(args, gui, tool, first_setup):
     # Popt Ende
     logger.info(f"PoPT {VER}: stopped")
     LOG_BOOK.info(f"PoPT_{VER} beendet.")
+    if getattr(popt_core, 'restart_by', ''):
+        from core.restart import RESTART_RC
+        logger.info(f"PoPT: restart requested by {popt_core.restart_by}")
+        return RESTART_RC
     return 0
 
 
 EXIT_GRACE_S = 15.0     # s: threads that still run after the end get this long, then the process ends anyway
 
 
-def exit_guard(rc, grace: float = EXIT_GRACE_S):
+def exit_guard(rc, grace: float = EXIT_GRACE_S, final=None):
     """ After main(): threads that are not daemons and still run would keep the process alive for ever (a part
         that did not stop, diag D/E2 of the storage bug hunt). They get `grace` seconds; then they are named in
-        the log and the process ends with rc. Returns rc when every thread ended (normal case). """
+        the log and the process ends with rc. Returns rc when every thread ended (normal case).
+        final(rc) -> rc runs last in both cases (the restart: it must not be lost to a hanging thread). """
     import threading
     import time
     end = time.monotonic() + grace
@@ -486,10 +493,15 @@ def exit_guard(rc, grace: float = EXIT_GRACE_S):
     left = [th.name for th in threading.enumerate()
             if th is not threading.current_thread() and not th.daemon and th.is_alive()]
     if not left:
-        return rc
+        return final(rc) if final else rc
     try:
         logger.error(f"PoPT: {len(left)} thread(s) did not end within {grace:.0f} s: {', '.join(left)} - "
                      f"ending the process")
+    except Exception:       # noqa: a full disk must not stop the end
+        pass
+    if final:
+        rc = final(rc)
+    try:
         import logging
         logging.shutdown()
     except Exception:       # noqa: a full disk must not stop the end
@@ -516,6 +528,37 @@ def safe_console_streams(streams=None):
             pass
 
 
+def restart_if_requested(rc, service=None, argv=None, relaunch=None):
+    """ rc RESTART_RC: start PoPT again (core/restart.py). As a systemd service rc stays and the service manager
+        restarts. POSIX: os.execv does not return. Windows: the new process runs, this one ends with 0.
+        A failed start: CRITICAL line, rc RESTART_RC. Every other rc is returned as it is. """
+    from core import restart
+    if rc != restart.RESTART_RC:
+        return rc
+    if restart.under_service() if service is None else service:
+        logger.info(f"PoPT: ending with rc {rc}, the service manager starts PoPT again")
+        return rc
+    new_argv = restart.restart_argv() if argv is None else argv
+    try:
+        logger.info(f"PoPT: restarting: {new_argv!r}")
+        import logging
+        logging.shutdown()          # flush and close the log files: execv keeps no Python buffers
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:       # noqa: the restart goes on
+        pass
+    try:
+        (relaunch or restart.relaunch)(new_argv)
+    except (OSError, ValueError) as ex:
+        logger.critical(f"PoPT: restart failed ({type(ex).__name__}: {ex}) - start PoPT by hand")
+        try:
+            print(f"PoPT: restart failed ({type(ex).__name__}: {ex}) - start PoPT by hand", file=sys.stderr)
+        except Exception:       # noqa
+            pass
+        return rc
+    return 0
+
+
 def main_guarded(argv=None):
     """ main() for the start as program: every end ends the process, also an uncaught error """
     safe_console_streams()
@@ -526,7 +569,7 @@ def main_guarded(argv=None):
     except BaseException:
         logger.critical("PoPT: uncaught error, ending", exc_info=True)
         rc = 3
-    return exit_guard(rc)
+    return exit_guard(rc, final=restart_if_requested)
 
 
 #############################################

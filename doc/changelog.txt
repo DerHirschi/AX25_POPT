@@ -2258,6 +2258,11 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Neustart von PoPT (über die PRP-Fernwartung): Bisher startete PoPT sofort neu, ohne zu speichern. Alles seit
+  dem letzten automatischen Speichern ging verloren (Benutzer, MH-Liste, Einstellungen), Verbindungen endeten
+  ohne Abmeldung. Mit der exe kam PoPT gar nicht wieder hoch, unter Windows auch nicht bei einem Leerzeichen im
+  Ordnernamen (z. B. im Benutzernamen). Jetzt beendet PoPT sich normal und startet danach neu. Als
+  systemd-Dienst endet es mit Rückgabecode 4, und der Dienst startet PoPT wieder.
 - Windows: Liegt PoPT in einem von OneDrive (oder einem anderen Sync-Programm) synchronisierten Ordner wie
   Desktop oder Dokumente, scheiterte das Speichern des DX-Modus und der privaten Export-Dateien der
   Konsolen-Werkzeuge manchmal, weil das Sync-Programm oder ein Virenscanner die Datei kurz geöffnet hielt.
