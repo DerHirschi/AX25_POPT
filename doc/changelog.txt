@@ -146,8 +146,10 @@ Neu:
   Knoten. CH <Nr> <Text>: höchstens 200 Zeichen.
 - MCast-Server, Sicherheit: CH nur für Mitglieder; CH, CHINFO und SETAXIP nur über den MCast-Port von der eigenen
   Adresse (vorher konnte jeder eine fremde IP lesen oder ändern). Beim Start bekommen Mitglieder ohne Adresse die
-  aus der User-DB. Eine ungültige oder doppelte Kanal-ID ist ein Eingabefehler; ein Reiterwechsel setzt Eingaben
-  nicht mehr zurück.
+  aus der User-DB. Eine ungültige oder doppelte Kanal-ID ist ein Eingabefehler.
+- MCast-Einstellungen: Ein Wechsel des Kanal-Reiters (und Mitglied anlegen, verschieben, löschen) setzt
+  Mitglieds-Timeout, Init-Timeout, Hinweis-Pause und den Anmeldeschalter nicht mehr auf den gespeicherten Stand
+  zurück. Vorher gingen eingegebene, noch nicht gespeicherte Werte verloren.
 - MH: Bei einer Frame-Flut hält die MH höchstens eine feste Zahl wartender Frames (älteste verworfen, WARNING).
   Zahlen sortieren als Zahlen. Ohne Datenbank steht im MH-Fenster ein Hinweis über dem Verbindungsverlauf.
 - GPIO: Ein Pin, der nach einem Lese-/Schreibfehler steht, meldet sich im Monitor und rot in der Tabelle; der Reiter
