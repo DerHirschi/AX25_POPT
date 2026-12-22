@@ -240,7 +240,8 @@ PoPT (`l4.py` `_remember_gone`, `_gone_partner`, `rx_frame`):
 - Visible to the neighbour: a TNN partner whose circuit PoPT has ended now gets a DISREQ that ends it;
   for frames of circuits PoPT never had (or ended more than 900 s ago) there is no answer instead of a
   misaddressed DISREQ. The partner then ends after its retries or no-activity, as it effectively did before.
-- Kept entries are bounded (at most 4 × 200, expired ones dropped).
+- Kept entries are bounded: at most 4 × 200; expired ones are dropped first, then the oldest, since late
+  frames come for the newest circuits.
 
 ## 4. States
 
