@@ -234,6 +234,10 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Fehler behoben: Bei 'SP CALL@BBS' (Box und Webmail) hat eine für CALL gelernte Heimat-BBS das
+  ausdrücklich angegebene @BBS überstimmt; die Mail ging an die falsche Box. Jetzt gilt das angegebene @BBS
+  immer, die gelernte Heimat-BBS nur ohne @ (wie bei FBB und OpenBCM). 'Lokale Nachricht' erscheint nur
+  noch, wenn die Mail wirklich hier bleibt, sonst 'Routing: …'.
 - BBS: Netzdaten (58c): Beim ersten Start liest PoPT die Laufwege (R:-Zeilen) der schon gespeicherten Mails
   einmal im Hintergrund ein, seitenweise und nach einem Neustart fortgesetzt. Gibt es Partnervorschläge,
   bekommt der Sysop einmal im Monat eine lokale PN damit (nie weitergeleitet). Es wird nichts geändert
