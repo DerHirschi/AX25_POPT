@@ -46,6 +46,7 @@ DUMP_PARTS    = 4
 LINK_SHARE    = (3, 4)  # share of remote_users_max/dests_max one link may fill (with other links up)
 MODE_NAMES_MAX = 16     # names of one MODE line (+o); more are ignored (hardening R40)
 PING_FIRST    = 60      # s after the handshake
+HOST_AGAIN_MIN = 30         # s after the handshake: a HOST before is a duplicate, after it a restart of the partner
 PING_NOREPLY  = 7300    # s without PONG: rtt reset, destinations unreachable
 
 
@@ -482,6 +483,10 @@ class ConverseHost:
                 self._link_drop(link, hp.STALE_REASON)
             return
         if cmd == 'host':
+            # a second HOST right after the handshake is a duplicate (TNN sends it so, replay fixture: 0.1 s);
+            # a later one on an incoming link: the partner restarted (_h_host_again)
+            if not link.outgoing and self._clock() - link.statetime >= HOST_AGAIN_MIN:
+                self._h_host_again(link, rest)
             return
         if cmd is None:
             self._h_unknown(link, text)
@@ -498,6 +503,26 @@ class ConverseHost:
             self.stats['dropped'] += 1
             return
         self._lflood(text + '\r', exclude=link)
+
+    def _h_host_again(self, link, rest: str):
+        """ HOST on an established incoming link: the partner restarted and dialed again, and our L2 took
+        its SABM as a reset of the old session (AXIP hunt R42: PoPT and TNN do so) - its new handshake
+        lands here. Before, it was ignored and the partner waited for PING or its HOST timeout (60-75 s).
+        Now the old state of the partner ends (its users leave, its destinations go) and the handshake runs
+        again on the same connection: our HOST answer and the dump. """
+        logger.info(f"Converse: host link {link.name or link.link_id}: HOST again, the partner restarted - "
+                    f"its old state ends, new handshake")
+        # as _link_gone: out of the table while its users leave, so their USER -1 goes to the other links only
+        del self._links[link.link_id]
+        old, self._net_actor = self._net_actor, self._net_actor or link.net
+        try:
+            self._link_gone_users(link, f"{self.hostname}<>{link.host or link.name} broken")
+        finally:
+            self._net_actor = old
+            self._links[link.link_id] = link
+        link.state = ST_UNKNOWN
+        link.host = ''
+        self._h_host(link, hp.Args(rest))
 
     def _h_host(self, link, a):
         host = hp.cut_name(a.lc())

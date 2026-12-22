@@ -163,6 +163,39 @@ class TestHandshake(_Two):
         self.assertIn('Test topic', b.out())
         self.assertEqual([c['flags'] for c in snap['channels'] if c['number'] == 7], ['t'])
 
+    def test_partner_restart_on_the_same_session(self):
+        """ AXIP hunt R42: the dialing partner restarted at once; our L2 took its SABM as a reset, so its
+        new 'convers' and HOST arrive on the established link. Before: ignored, the partner waited for
+        PING or its HOST timeout. Now: its old users leave, we answer HOST and dump our state at once. """
+        ida, idb = self.net.link(self.A, self.B)
+        a = User(self.A, 'MD1AAA', channel=7)
+        b = User(self.B, 'MD2BBB', channel=7)
+        self.net.pump()
+        b.out()
+        self.net.wire.clear()
+        self.B.link_input(idb, b'/\xff\x80HOST md1nod PoPT-cv2 Admpun')   # duplicate right after: ignored
+        self.assertEqual(self.net.wire, [])
+        self.assertNotIn('left', b.out())
+        self.clock.t += 31                                           # the restart takes its time
+        with self.assertLogs('', 'INFO') as logs:
+            self.B.link_input(idb, b'convers')                       # a node command: ignored
+            self.B.link_input(idb, b'/\xff\x80HOST md1nod PoPT-cv2 Admpun')
+        self.assertIn('HOST again, the partner restarted', '\n'.join(logs.output))
+        self.assertIn('md1aaa@md1nod left channel 7 (md2nod<>md1nod broken)', b.out())
+        sent = b''.join(d for h, d in self.net.wire if h == 'md2nod')
+        self.assertTrue(sent.startswith(b'/\xff\x80HOST md2nod '), sent[:60])
+        self.assertIn(b'md2bbb', sent)                               # our users in the dump
+        self.assertEqual([(l['state'], l['host']) for l in self.B.link_items()], [('host', 'md1nod')])
+        self.assertEqual(self.B.snapshot()['remote_users'], [])
+        # the restarted partner announces its users again: they are back
+        self.B.link_input(idb, b'/\xff\x80USER md1aaa md1nod 0 -1 7')
+        self.assertIn('md1aaa@md1nod joined channel 7', b.out())
+        # a HOST on our own outgoing link stays ignored (the partner never re-handshakes there)
+        self.net.wire.clear()
+        self.A.link_input(ida, b'/\xff\x80HOST md2nod PoPT-cv2 Admpun')
+        self.assertEqual(self.net.wire, [])
+        a.out()
+
     def test_unknown_host_times_out(self):
         closed = []
         self.B.link_open('x', lambda d: None, closed.append, peer='md1nod')
