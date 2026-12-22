@@ -235,7 +235,7 @@ class SideTabbedFrame:
         # Monitor Filter
         # =============================================
         # 'Options/Filter' is now two inner tabs 'Display' and 'Filter' (sketch GUI-2>GUI-18 accepted), side_monitor.py
-        build_mon_options(mon_nb, self, list(port_handler.port_manager.ax25_ports))
+        build_mon_options(mon_nb, self, sorted(self._root_class.mon_port_on_vars))   # also ports not open now
 
         ######################################################################################
         # TRACER

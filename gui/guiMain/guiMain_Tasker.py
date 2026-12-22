@@ -391,9 +391,12 @@ class GuiTasker:
 
             self._gui_root.mon_tree_frame.mon_pack_buff.append(dict(axframe_conf))
             if port_id not in self._gui_root.mon_port_on_vars:
-                logger.error(self._logTag +
-                    f"_monitor_task: port_id ({port_id}) not in mon_port_on_vars({self._gui_root.mon_port_on_vars.keys()})")
-                continue
+                make = getattr(self._gui_root, 'mon_port_on_var', None)
+                if not (callable(make) and isinstance(port_id, int) and port_id >= 0):
+                    logger.error(self._logTag +
+                        f"_monitor_task: port_id ({port_id}) not in mon_port_on_vars({self._gui_root.mon_port_on_vars.keys()})")
+                    continue
+                make(port_id)       # a port set up or opened after the start
             if not self._gui_root.mon_port_on_vars[port_id].get():
                 continue
             if mon_filter is not None and not mon_filter.match(axframe_conf):   # G4: text and table

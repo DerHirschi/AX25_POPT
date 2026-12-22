@@ -202,9 +202,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_prp_dec_var        = tk.StringVar(self.main_win)
         self.mon_port_on_vars       = {}
         all_ports = self._popt_handler.port_manager.ax25_ports
-        for port_id in all_ports:
-            self.mon_port_on_vars[port_id] = tk.BooleanVar(self.main_win)
-            self.mon_port_on_vars[port_id].set(True)
+        # also the configured ports that did not open at the start (device unplugged): their stored 'monitor off'
+        # was dropped on load and lost on the next save (bug hunt 22.12.)
+        for port_id in sorted(set(all_ports) | set(POPT_CFG.get_port_CFGs())):
+            self.mon_port_on_var(port_id)
         self.mon_filter             = MonitorFilter()   # G4: replaced from cfg in _init_GUI_vars_fm_CFG
         self.mon_freeze             = MonitorFreeze()   # GUI-103: monitor pause without loss (not saved)
         self.setting_mon_freeze     = tk.BooleanVar(self.main_win, value=False)
@@ -1286,6 +1287,15 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         return self.guiChannels.get_ch_var(ch_index=ch_index)
 
     # =====================================
+    def mon_port_on_var(self, port_id: int):
+        """ monitor on/off of a port; made on first use for a port set up or opened after the start (on, like
+        every port at the start) - before, its frames were dropped with an ERROR each until a restart """
+        var = self.mon_port_on_vars.get(port_id)
+        if var is None:
+            var = tk.BooleanVar(self.main_win, value=True)
+            self.mon_port_on_vars[port_id] = var
+        return var
+
     def get_PH_mainGUI(self):
         return self._popt_handler
 
