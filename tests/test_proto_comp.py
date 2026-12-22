@@ -362,7 +362,7 @@ class TestHandshakeEdges(unittest.TestCase):
     def test_top_lost_answer_gives_up(self):
         a = Station(FAMILY_TOP, 'A')
         a.c.start()                     # #HUF:1# never comes
-        self.assertTrue(a.c.tx)
+        self.assertEqual(a.c.state(), 'ask')     # MUSS 2: TX only with #HUF:1#, the text is held till then
         a.now[0] = 61.0
         a.c.check()
         self.assertFalse(a.c.tx or a.c.rx)
@@ -434,11 +434,9 @@ class TestPeerWithoutComp(unittest.TestCase):
         self.assertTrue(set(got) <= set(self.TEXT), (fam, got[:60]))
         self.assertIn(self.TEXT, got, fam)       # the text still arrives, as it is
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (COMP-M2): SP start() switches on without peer_can
     def test_sp(self):
         self._check(FAMILY_SP)
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (COMP-M2): TOP sends packed text while #HUF:1# is pending
     def test_top(self):
         self._check(FAMILY_TOP)
 
