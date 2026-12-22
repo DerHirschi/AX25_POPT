@@ -376,6 +376,10 @@ _DE_EN = {
                                   '{0} of {1} offers were duplicates, {2} of {3} connects failed'),
     'bbs_suggest_info_direct_nomed': ('{0} Mails an {1} Tagen ({2} %), {3} Hops über {4}, erreichbar über {5}',
                                       '{0} mails on {1} days ({2} %), {3} hops via {4}, reachable via {5}'),
+    'bbs_warn_route_both': ('{} steht in beiden Listen: gesperrt gewinnt',
+                            '{} is in both lists: blocked wins'),
+    'bbs_hint_route_all': ('leer = alle', 'empty = all'),
+    'bbs_hint_route_block': ('leer = keine Sperre', 'empty = nothing blocked'),
 }
 
 _TR_BBS = {
