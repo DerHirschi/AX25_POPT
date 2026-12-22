@@ -297,8 +297,9 @@ class RoutingWindow:
             self.set_status(msg, 'up')
             try:
                 self._gui_root.switch_channel(session.ch_index)
-            except Exception:
-                pass
+            except Exception as ex:   # noqa: BLE001 - the L4 session stands; only the view did not follow
+                logger.warning(f'Routing window: L4 session to {dest} up, channel switch '
+                               f'to {getattr(session, "ch_index", "?")} failed: {ex!r}')
         self.submit(self._engine.l4_connect, own_call, dest, on_done=done)
 
     # ---- window -------------------------------------------------------------------------------

@@ -87,6 +87,22 @@ class TestRouteAuditWindow(unittest.TestCase):
         self.assertEqual(len(text.splitlines()), 5)
         self.assertNotIn('MD1AAA', text)
         self.assertIn('Station 1', text)
+        # Fehlerjagd r42: the result reaches the status line (Tk thread, via the inbox)
+        self.assertTrue(self.pump(lambda: path in self.win._status.cget('text')))
+        self.assertIn(self.win._getTabStr('ra_csv_saved').format(path=path), self.win._status.cget('text'))
+
+    def test_export_failure_in_status(self):
+        # Fehlerjagd r42: a write error (no rights, disk full) must not only be in the log
+        self.open_area()
+        path = os.path.join(tempfile.mkdtemp(), 'missing_dir', 'routes.csv')
+        with mock.patch('gui.route_audit.window.filedialog.asksaveasfilename', return_value=path), \
+                mock.patch('gui.route_audit.window.logger.error') as log:
+            self.win._export()
+            self.assertTrue(self.pump(lambda: path in self.win._status.cget('text'), timeout=5))
+        text = self.win._status.cget('text')
+        self.assertIn(self.win._getTabStr('ra_csv_failed').format(path=path, error='').rstrip(), text)
+        self.assertEqual(log.call_count, 1)
+        self.assertFalse(os.path.exists(path))
 
     def test_suggestions_tab(self):
         # R6: list, reason of the chosen one, hide / show again; read only (no 'take over')
@@ -179,6 +195,7 @@ class TestRouteAuditFindings(TestRouteAuditWindow):
 
     # the inherited ax25 tests do not apply to this provider
     test_overview_tiles = test_table_chain_and_detail = test_filter_and_export_without_calls = None
+    test_export_failure_in_status = None
 
     def open_area(self):
         self.win._nav.selection_set('nr_fake')

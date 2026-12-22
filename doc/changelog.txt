@@ -3243,6 +3243,10 @@ Fixes:
   stellt PoPT beim Start um. Symlinks folgt es dabei nicht, und eine Logdatei, die ein Symlink ist, öffnet es nicht.
   Ist eine Logdatei ein Symlink, startet PoPT nicht und nennt auf der Konsole die Datei und was zu tun ist.
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
+- Wege-Audit: Der CSV-Export meldet jetzt in der Statuszeile, ob und wohin gespeichert wurde, oder warum
+  nicht (z. B. keine Schreibrechte, Platte voll); bisher stand ein Fehler nur im Log.
+- Routing-Fenster: Gelingt nach einem NET/ROM-Connect (L4) der Wechsel auf den neuen Kanal nicht, steht das
+  jetzt als Warnung im Log; die Verbindung selbst bleibt bestehen.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.
 - Connect-Dialog: Steht derselbe Digi zweimal im Pfad (z. B. „MD9DIG,MD9DIG“), sagt der Dialog das jetzt klar und
