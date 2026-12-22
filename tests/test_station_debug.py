@@ -167,6 +167,18 @@ class TestEvents(_Base):
         diag.event('i_rx', ns=0)
         self.assertEqual(len(st.buf), D.RATE_MAX + 1)
 
+    def test_win_full_only_on_the_edge(self):
+        """ D3b calls win_full on every send try the window stops: one line per full period """
+        diag = self._diag()
+        for _ in range(30):
+            diag.event('win_full', unack=7, k=7)
+        diag.event('i_tx', ns=0, len=10)
+        for _ in range(5):
+            diag.event('win_full', unack=7, k=7)
+        st = self.dbg._stations['MD1XYZ']
+        self.assertEqual([e[2] for e in st.buf], ['win_full', 'i_tx', 'win_full'])
+        self.assertEqual(st.dropped, 0)
+
     def test_event_never_raises(self):
         diag = self._diag()
         diag._st = None                                             # broken state

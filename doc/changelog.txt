@@ -21,6 +21,10 @@ Neu:
   bekannten Geräte mit Dauer und Notiz; eintragen (dauerhaft, 1, 7 oder 30 Tage) und entfernen mit Rückfrage, beides
   im Audit. 'Zur Ursache' eines Hinweises springt jetzt auf die Zeile in diesem Reiter. Calls für bekannte Geräte
   müssen echte AX.25-Calls sein (1 bis 6 Buchstaben/Ziffern, SSID 0-15).
+- Auswertung für Live-Tests: tools/station_eval.py fasst die Dump-Datei (popt_dump.jsonl) und das
+  Stations-Debug (station_debug.log) je Station und Port zusammen: Zustände, T1-Abläufe, REJ/SREJ,
+  Wiederholungen, Puffer-Spitzen, Bytes; als Text oder JSON, wahlweise für ein Rufzeichen und einen
+  Zeitraum. Es liest nur die Dateien, startet PoPT nicht und geht nicht ins Netz.
 - Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie
