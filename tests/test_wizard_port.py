@@ -307,7 +307,16 @@ class TestManagedDirewolf(unittest.TestCase):
         run.set('dw_ptt_device', '/dev/ttyUSB0')
         self.assertTrue(run.next(), run.errors)
         self.assertEqual(port_wizard.dw_gen(run.state),
-                         {'adevice': 'plughw:2,0', 'ptt_type': 'serial', 'ptt_device': '/dev/ttyUSB0', 'ptt_line': 'RTS'})
+                         {'adevice': 'plughw:2,0', 'ptt_type': 'serial', 'ptt_device': '/dev/ttyUSB0',
+                          'ptt_line': 'RTS', 'modem': 1200})
+        # Lückenprüfung L4: the modem is chosen here (factory 1200), it reaches the instance
+        self.assertEqual([c.value for c in port_wizard.modem_choices()], ['300', '1200', '2400', '4800', '9600'])
+        run.set('dw_modem', '9600')
+        self.assertEqual(port_wizard.dw_gen(run.state)['modem'], 9600)
+        inst, errors = port_wizard.dw_instance(run.state, {'parm_PortNr': 0, 'parm_StationCalls': ['MD1ABC'],
+                                                           'parm_PortParm': ('127.0.0.1', 10094)}, check_files=False)
+        self.assertEqual(errors, [])
+        self.assertEqual(inst['gen']['modem'], 9600)
 
     def test_apply_without_tick(self):
         cfg = _DwCfg()

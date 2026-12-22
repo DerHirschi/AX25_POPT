@@ -59,12 +59,19 @@ TXC_KINDS = (KIND_MODEM,)
 PTT_NONE, PTT_SERIAL, PTT_CM108, PTT_GPIO = 'none', 'serial', 'cm108', 'gpio'
 PTT_LINES = ('RTS', 'DTR')
 DW_HOST = '127.0.0.1'
+DW_MODEM = 1200                 # factory value of direwolf_conf.GEN_DEFAULTS (Lückenprüfung L4: now chosen here)
 DW_ADEVICE = 'plughw:1,0'       # factory value of direwolf_conf.GEN_DEFAULTS     # a managed Dire Wolf sits behind a KISS TCP port only (direwolf_model)
 TX_CONFIRM_MODES = ('off', 'ptt')
 LINK_KEYS = ('parm_tx_confirm', 'parm_T1_max', 'parm_T1_jitter')
 START_TIMEOUT = 15.0
 
 
+
+
+def modem_choices(_state=None) -> list:
+    """ Dire Wolf modems PoPT writes into the generated conf (direwolf_conf.MODEMS), label = baud """
+    from core.ext_process import direwolf_conf as dwc
+    return [Choice(str(m), f'{m} Bd') for m in dwc.MODEMS]
 
 def ptt_choices(_state=None) -> list:
     """ PTT kinds of this system: GPIO only on Linux (Lücken-Audit P16, direwolf_conf.ptt_types) """
@@ -152,6 +159,8 @@ def dw_gen(state) -> dict:
     """ the WIZARD_GEN_KEYS of direwolf_setup.new_port_instance from the answers """
     ptt = state.get('dw_ptt') or PTT_NONE
     gen = dict(adevice=str(state.get('dw_adevice') or DW_ADEVICE).strip(), ptt_type=ptt)
+    modem = checks.to_int(state.get('dw_modem'))
+    gen['modem'] = DW_MODEM if modem is None else modem         # a wrong value is reported by check_gen
     if ptt in (PTT_SERIAL, PTT_CM108):
         gen['ptt_device'] = str(state.get('dw_ptt_device') or '').strip()
     if ptt == PTT_SERIAL:
@@ -361,6 +370,7 @@ def build(port_cfgs: dict = None, stations: dict = None, devices=serial_devices,
                  Field('dw_adevice', KIND_TEXT, 'wz_pw_dw_adevice', help_key='wz_pw_dw_adevice_hint', width=20,
                        choices=audio_choices, default=lambda s: next(iter(c.value for c in audio_choices(s)),
                                                                      DW_ADEVICE)),
+                 Field('dw_modem', KIND_CHOICE, 'wz_pw_dw_modem', default=str(DW_MODEM), choices=modem_choices),
                  Field('dw_ptt', KIND_CHOICE, 'wz_pw_dw_ptt', default=PTT_NONE, choices=ptt_choices),
                  Field('dw_ptt_device', KIND_TEXT, 'wz_pw_dw_ptt_device', help_key='wz_pw_dw_ptt_device_hint',
                        width=20, choices=device_choices, visible=ptt_is(PTT_SERIAL, PTT_CM108)),

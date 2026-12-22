@@ -329,6 +329,7 @@ _DE_EN_NL = {
                               'and macOS enter the number of the device.',
                               'De kaart aan de zender, bijv. plughw:1,0. Namen met spaties werken niet: onder '
                               'Windows en macOS het nummer van het apparaat invullen.'),
+    'wz_pw_dw_modem': ('Modem (Baud)', 'Modem (baud)', 'Modem (baud)'),
     'wz_pw_dw_ptt': ('Sender tasten (PTT)', 'Key the transmitter (PTT)', 'Zender sleutelen (PTT)'),
     'wz_pw_dw_ptt_none': ('VOX / keine Leitung', 'VOX / no line', 'VOX / geen lijn'),
     'wz_pw_dw_ptt_serial': ('Seriell (RTS/DTR)', 'Serial (RTS/DTR)', 'Serieel (RTS/DTR)'),
