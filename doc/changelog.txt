@@ -1738,6 +1738,8 @@ Fixes:
   einem eigenen Thread in die Datenbank geschrieben, und die MH arbeitet je Takt höchstens etwa 0,1 s an neuen Frames, den
   Rest im nächsten Takt. Dauert ein Takt länger als 0,5 s, steht eine Zeile mit der Aufteilung im Log (höchstens alle
   15 Minuten je Ursache).
+- Kern: Nach einem überlasteten Durchgang steht für die noch wartenden Aufgaben nur noch eine Sammelzeile im Log statt
+  einer Warnung je Aufgabe. Die Takte des Kerns laufen bei einer Uhrumstellung weiter.
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.
