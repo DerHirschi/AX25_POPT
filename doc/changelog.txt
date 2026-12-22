@@ -1961,6 +1961,8 @@ Fixes:
 - Kern: Die Überlast-Meldung des Core-Taskers nennt jetzt die langsamste Aufgabe des Durchgangs mit ihrer Zeit
   (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
   nur noch INFO statt WARNING (LOGS>CORE-9).
+- Statistik BBS: Der Verlauf je Stunde und Partner (Mails, Bytes, Sitzungen) blieb leer, weil die BBS ihn
+  nicht fütterte. Jetzt zählt sie mit (48 Stunden, nur im Speicher).
 - BBS-Aushandlung (FWDNEG): NEG END eines Blocks muss jetzt binnen 120 s ab Blockbeginn kommen (vorher ab
   der letzten Zeile), und die Grenze von 40 Zeilen gilt in jedem Block, unbekannte Schlüssel zählen mit.
 - 7PLUS: War der Kopf von Teil 1 beschädigt und wurde repariert, ging der lange Dateiname verloren

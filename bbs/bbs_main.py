@@ -58,6 +58,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger, BBS_LOG
 from bbs.bbs_bin_encode import BinEncoder
+from core.statistics.hourly import HourlyCounters
 from cli.StringVARS import replace_StringVARS
 from fnc.str_fnc import format_number, find_eol, get_strTab
 
@@ -167,6 +168,8 @@ class BBS:
         self._passive_fwd           = PassiveForward(self)
         # PRIO 58b: status overview (side frame tab, FWDINFO STATUS), memory only
         self._status                = BBSStatus()
+        # KOORDINATION>BBS-52: forward figures per clock hour, 48 h, memory only (core/statistics/bbs_provider)
+        self.fwd_hourly             = HourlyCounters()
 
         self._fwd_BBS_q             = {}   # BBS FWD Q
         self._fwd_ports             = {}   # Ports equivalent to port handler ports
@@ -4137,6 +4140,12 @@ class BBS:
             logger.error(f'BBS-Statistic Error({bbs_call}): {ex}')
             BBS_LOG.error(f'BBS-Statistic Error({bbs_call}): {ex}')
             return
+        hourly = self.__dict__.get('fwd_hourly')
+        if hourly is not None:
+            try:
+                hourly.add(f'{stat_key}:{bbs_call}', int(val))
+            except (TypeError, ValueError) as ex:
+                BBS_LOG.error(f'BBS-Statistic hourly ({bbs_call}, {stat_key}): {ex!r}')
 
     def _save_bbs_statistic(self):
         for bbs_call, fwd_BBS_q in self._fwd_BBS_q.items():
