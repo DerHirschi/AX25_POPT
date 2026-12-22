@@ -625,6 +625,18 @@ class Planner:
             if cb in self._listeners:
                 self._listeners.remove(cb)
 
+    def load_history(self, records):
+        """ S1b: records of the history file (oldest first) go before the ones of this run """
+        with self._lock:
+            keep = list(self._history)
+            self._history.clear()
+            for rec in list(records or ())[-(self._history.maxlen or 0):]:
+                if isinstance(rec, dict):
+                    self._history.append(dict(rec))
+            for rec in keep:
+                self._history.append(rec)
+            self._changed()
+
     def clear_history(self):
         with self._lock:
             self._history.clear()
