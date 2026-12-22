@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sicherheit: Automatische Sperren erreichen jetzt die Benachrichtigungen (vorher kam keine an). Fällt die
+  DNS-Auflösung eines DynDNS-Partners kurz aus, bleibt seine letzte bekannte Adresse auf der Schutzliste.
 - Sicherheit: Neuer Kern für den Schalter „Fernsteuerung für alle Verbindungen sperren“ (der Schalter selbst
   kommt in die Gruppe „Dienste“). Solange er an ist, bekommt keine eingehende Verbindung Sysop-Rechte: kein
   SYS-Login in der CLI (ein laufender endet sofort), keine Sysop-Rechte über die Rechteverwaltung, kein PRP-Login,
