@@ -353,13 +353,11 @@ def run_cli(kw, seed, cmds=(b'\r', b'H\r', b'?\r', b'P\r', b'V\r')):
 
 
 class TestL4Cli(_Base):
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1): the INFOACK for A's next command waits in B's L2 queue
-    def test_cli_long_output_clean_channel(self):          # behind the help text, A's circuit fails ('failure')
+    def test_cli_long_output_clean_channel(self):
         for seed in SEEDS:
             with self.subTest(seed=seed):
                 self.assertRun(run_cli(CLEAN, seed))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1)
     def test_cli_long_output_on_air(self):
         for kw in ON_AIR:
             for seed in SEEDS:
@@ -370,8 +368,7 @@ class TestL4Cli(_Base):
 class TestL4CleanChannel(_Base):
     """ 1200 Bd half duplex without foreign traffic and loss """
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F2): the DISREQ for the unknown circuit carries the INFO
-    def test_peer_circuit_ends_when_ours_is_gone(self):     # sequence numbers (b2/b3) as circuit index/id
+    def test_peer_circuit_ends_when_ours_is_gone(self):
         for seed in SEEDS:
             with self.subTest(seed=seed):
                 self.assertRun(run_orphan(seed))
@@ -386,12 +383,11 @@ class TestL4CleanChannel(_Base):
             with self.subTest(seed=seed):
                 self.assertRun(run_text(CLEAN, seed))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1): L4 T1 runs while the frames wait in the L2 queue
     def test_no_l4_repetition_on_a_clean_channel(self):
-        """ nothing is lost on this channel, so no L4 frame has to be sent twice. Today: the L4 retransmission
-            timer (33 s with the initial SRTT) runs from the hand-over to the link, while the frames wait in the
-            L2 queue of the link; the repetitions queue up behind (up to 25 L3 frames), the link carries the data
-            2 to 3 times. """
+        """ nothing is lost on this channel, so no L4 frame has to be sent twice. Before the fix of NR-F1
+            (feature/netrom-r41-nrf1): the L4 retransmission timer (33 s with the initial SRTT) ran from the
+            hand-over to the link, while the frames waited in the L2 queue; the repetitions queued up behind (up
+            to 25 L3 frames), the link carried the data 2 to 3 times. """
         for seed in SEEDS:
             with self.subTest(seed=seed):
                 res = run_text(CLEAN, seed)
@@ -420,7 +416,6 @@ class TestL4Prp(_Base):
             with self.subTest(seed=seed):
                 self.assertRun(run_prp(CLEAN, seed))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1): the circuit fails while the text runs next to PRP
     def test_prp_on_air(self):
         for kw in ON_AIR:
             for seed in SEEDS:
@@ -431,7 +426,6 @@ class TestL4Prp(_Base):
 class TestL4OnAir(_Base):
     """ the channel of the capture: foreign traffic, collisions, half duplex, hidden stations """
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1): the circuit fails (L4 repetitions flood the link)
     def test_text_arrives(self):
         for kw in ON_AIR:
             for seed in SEEDS:
