@@ -13,7 +13,7 @@ from datetime import datetime
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
 from ax25.ax25_l3.ax25RTT import RTT
 from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
-from ax25.ax25_l3.fwd_connect import fwd_state, is_end_answer, parse_answer, target_matches
+from ax25.ax25_l3.fwd_connect import by_alias, fwd_state, is_end_answer, parse_answer, target_matches
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
@@ -226,6 +226,9 @@ class AX25Conn:
         self._stat_cfg      = {}
         self._my_call_alias = ''
         self._to_call_alias = ''
+        # the remote call was taken from a node's answer to an alias we typed (fwd_connect): unproven for CLI rights
+        # and the user DB type (Security NIT to 7dd85bd2, R43, evaluated by the CLI)
+        self.call_by_alias = False
         """ IO Buffer AX25 Packet Handling """
         self.tx_buf_ctl   = []     # Buffer for CTL (S) Frame to send on next Cycle
         self.tx_buf_2send = []     # Buffer for Sending. Will be processed in ax25PortHandler
@@ -3028,9 +3031,11 @@ class AX25Conn:
             again, call, alias = answer
             tmp_line = line.decode('ASCII', 'ignore').strip()
             if again:
-                if fwd.back_to(call, alias) is None:
+                hop = fwd.back_to(call, alias)
+                if hop is None:
                     logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} is no earlier hop of this link")
                     continue
+                unproven = bool(hop[2]) if len(hop) > 2 else False
             else:
                 expect = fwd.expecting(now)
                 if expect is None:
@@ -3040,10 +3045,16 @@ class AX25Conn:
                     # never another destination than typed (Security SOLL S1): foreign text in the window
                     logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
                     continue
-                fwd.hops.append((str(self.to_call_str), str(getattr(self, '_to_call_alias', '') or '')))
+                unproven = by_alias(expect['target'])
+                fwd.hops.append((str(self.to_call_str), str(getattr(self, '_to_call_alias', '') or ''),
+                                 getattr(self, 'call_by_alias', False) is True))
                 fwd.expect = None
             self.to_call_str = call
             self._to_call_alias = alias
+            self.call_by_alias = unproven       # before the user DB entry and the CLI (R43)
+            if unproven:
+                logger.info(f"Conn {uid}: {call} taken from the node's answer to an alias, unproven for CLI rights "
+                            f"and the user DB type")
             self.tx_byte_count  = 0
             self.rx_byte_count  = 0
             self.rx_buf_rawData = bytearray()

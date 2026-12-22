@@ -110,13 +110,20 @@ def target_matches(target: str, call: str, alias: str) -> bool:
     return bool(typed)
 
 
+def by_alias(target: str) -> bool:
+    """ the typed destination is an alias: the call of the answer is the node's word only, not ours (Security NIT to
+        7dd85bd2, R43): CLI rights and user DB type take it as unproven (conn.call_by_alias, DEV-CLI) """
+    typed = (target or '').upper().rpartition(':')[2]
+    return bool(typed) and not is_call(typed)
+
+
 class FwdConnect:
     """ per link: the expected onward connect and the hop stack """
 
     def __init__(self):
         self.tx_tail = b''
         self.expect = None          # dict(target, until)
-        self.hops = []              # [(call, alias)], the start call at the bottom
+        self.hops = []              # [(call, alias, call_by_alias)], the start call at the bottom
 
     def note_tx(self, data: bytes, now: float):
         """ text our side sends over the link: a connect command line sets the expectation """
@@ -139,9 +146,9 @@ class FwdConnect:
         return self.expect
 
     def back_to(self, call: str, alias: str):
-        """ 'reconnected to': the earlier hop (call, alias) and the stack back to it, else None """
+        """ 'reconnected to': the earlier hop (call, alias, call_by_alias) and the stack back to it, else None """
         for i in range(len(self.hops) - 1, -1, -1):
-            h_call, h_alias = self.hops[i]
+            h_call, h_alias = self.hops[i][:2]
             if _norm(h_call) == _norm(call) or (alias and h_alias and h_alias.upper() == alias.upper()):
                 hop = self.hops[i]
                 del self.hops[i:]
