@@ -31,6 +31,7 @@ Own calls come from providers: register(area, fnc) with fnc() -> iterable of cal
 They are read in the worker (refresh), never in a port thread.
 """
 import hashlib
+import re
 import logging
 import threading
 from collections import OrderedDict
@@ -71,13 +72,16 @@ def getNew_own_call_guard_cfg() -> dict:
             'foreign_ssid': False, 'shared_ports': [], 'known': []}
 
 
+_BASE_RE = re.compile(r'^[A-Z0-9]{1,6}$')
+
+
 def split_call(call) -> tuple:
     """ 'md2saw-7' -> ('MD2SAW', 7); bad SSID -> None. """
     call = str(call or '').strip().upper()
     if not call:
         return None
     base, _, ssid = call.partition('-')
-    if not base:
+    if not _BASE_RE.match(base):              # AX.25: 1-6 letters/digits (C7: 'NOT A CALL' is no known device)
         return None
     try:
         ssid = int(ssid) if ssid else 0
@@ -169,6 +173,8 @@ class OwnCallGuard:
         self.counts = {}
         self.errors = 0
         self._refreshed = None
+        self._areas = {}                         # C7: area -> own calls (last refresh)
+        self._area_errors = []                   # C7: areas whose provider failed at the last refresh
         self._started = 0.0
         self.cfg = getNew_own_call_guard_cfg()
         self.on = False
@@ -205,17 +211,23 @@ class OwnCallGuard:
         now = self._clock() if now is None else now
         self._refreshed = now
         exact = set()
+        areas, failed = {}, []
         for area, fnc in list(self._providers.items()):
             try:
                 calls = list(fnc() or ())
             except Exception as ex:
                 self.errors += 1
+                failed.append(area)
                 _log_err(logging.ERROR, ('own_call_provider', area), f'Security: own calls of {area!r} failed: {ex!r}')
                 continue
+            mine = set()
             for call in calls:
                 parsed = split_call(call)
                 if parsed is not None:
                     exact.add(parsed)
+                    mine.add(call_str(*parsed))
+            areas[area] = sorted(mine)
+        self._areas, self._area_errors = areas, failed     # C7: the directory per area for the GUI tab
         self._exact = frozenset(exact)
         self._bases = frozenset(base for base, _ssid in exact)
         return len(exact)
@@ -434,7 +446,11 @@ class OwnCallGuard:
             seen = [{k: v for k, v in ent.items() if k not in _PRIVATE} for ent in reversed(self._seen.values())]
             counts = dict(self.counts)
         return {'on': self.on, 'warn': self.warn, 'measure': bool(self.cfg['measure']), 'since': self._started if self.on else 0, 'counts': counts, 'seen': seen,
-                'calls': len(self._exact), 'errors': self.errors}
+                'calls': len(self._exact), 'errors': self.errors,
+                # C7 (tab 'Own calls'): directory per area, areas not readable, known devices (A8)
+                'areas': {area: list(calls) for area, calls in self._areas.items()},
+                'area_errors': list(self._area_errors),
+                'known': [dict(ent) for ent in self.cfg['known']]}
 
 
 def masked(ip: str) -> str:
