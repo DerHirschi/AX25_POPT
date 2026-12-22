@@ -32,6 +32,8 @@ from gui.routing import param_tips as pt
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
+WRAP_POPT = 240            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
+                           # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check)
 WRAP_LIMIT = 160           # px: IP > kernel and limits; 49 px too wide in RU/UK/ES with 10 % wider fonts (R40)
 PARAMS = [
     ('min_quality', 'rt_par_min_quality'),
@@ -216,14 +218,14 @@ class ConfigTab(ttk.Frame):
         self._param_rows(box, [p for p in PARAMS if p not in PARAMS_POPT])
         box = ttk.LabelFrame(frame, text=s('rt_cfg_params_popt'), padding=6)
         box.grid(row=1, column=1, sticky='nw', padx=4, pady=4)
-        self._param_rows(box, PARAMS_POPT)
+        self._param_rows(box, PARAMS_POPT, WRAP_POPT)
         self._build_beacon(frame)
 
-    def _param_rows(self, box, params):
+    def _param_rows(self, box, params, wrap=WRAP_PARAM):
         s = self._getTabStr
         for row, (key, text_key) in enumerate(params):
             low, high = PARAM_LIMITS[key]
-            label = ttk.Label(box, text=s(text_key), wraplength=WRAP_PARAM, justify=tk.LEFT)
+            label = ttk.Label(box, text=s(text_key), wraplength=wrap, justify=tk.LEFT)
             label.grid(row=row, column=0, sticky='w', padx=(2, 2), pady=1)
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
