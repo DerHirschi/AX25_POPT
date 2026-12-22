@@ -9,10 +9,13 @@ database between SQLite and MySQL. Only the standard library and the driver PoPT
                                               table in portions to <table>.jsonl.gz, manifest.json last, self check,
                                               then the directory gets its final name; rotation like db_maint
     verify_export(src_dir)                    rows and SHA-256 of every file against the manifest
-    import_neutral(conn, mysql, src_dir)      PoPT stopped, into an EMPTY database: mode 'create' (same backend:
-                                              tables and indexes from the manifest) or 'existing' (tables created
-                                              by PoPT before, all empty; columns by name - the move between
-                                              backends); ids and AUTO_INCREMENT/sqlite_sequence as exported (BID!)
+    import_neutral(conn, mysql, src_dir)      PoPT stopped, into an EMPTY database: mode 'create' (only tables
+                                              PoPT knows, created with PoPT's own DDL of the target backend) or
+                                              'existing' (tables created by PoPT before, all empty); columns by
+                                              name, so also the move between backends; ids and AUTO_INCREMENT /
+                                              sqlite_sequence as exported (BID!)
+    An export may come from elsewhere: the manifest is checked (names, types, sizes, DDL allowlist), its DDL is
+    never run, and SQLite refuses ATTACH, PRAGMA, triggers and views while the import creates tables.
     check_mysql(conn)                         CHECK TABLE ... QUICK for every table (weekly check on MySQL)
 
 Format 'popt-neutral-1': directory popt_db_export_<YYYYmmdd-HHMMSS>/ with manifest.json and one <table>.jsonl.gz
@@ -30,6 +33,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import time
 from datetime import datetime
 from typing import Optional
@@ -46,6 +50,19 @@ MANIFEST = 'manifest.json'
 EXPORT_CHUNK = 1000
 EXPORT_MAX_SECONDS = 1800       # a snapshot kept open longer holds old row versions (InnoDB undo): give up
 _AUTO_RE = re.compile(r'\bAUTO_INCREMENT=(\d+)', re.I)
+# an export may come from elsewhere: its manifest is checked before anything is read or run (SECURITY>DB-1)
+MANIFEST_MAX_BYTES = 16_000_000
+LINE_MAX_BYTES = 64_000_000     # one row (a mail of a few MB is base64 in it)
+BATCH_MAX_BYTES = 16_000_000    # rows kept in memory for one INSERT batch
+NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,63}$')
+_SHA_RE = re.compile(r'^[0-9a-f]{64}$')
+_QUOTED_RE = re.compile(r"`[^`]*`|\"[^\"]*\"|'(?:[^']|'')*'")
+# words that never belong into CREATE TABLE / INDEX of PoPT (ON UPDATE / ON DELETE of a column or key are removed
+# before; TEMP and VIRTUAL tables fail the CREATE TABLE pattern itself)
+_DDL_FORBIDDEN = re.compile(r'\b(ATTACH|DETACH|PRAGMA|TRIGGER|VIEW|DROP|ALTER|INSERT|UPDATE|DELETE|REPLACE|SELECT|'
+                            r'GRANT|REVOKE|DIRECTORY|OUTFILE|DUMPFILE|DATABASE|SCHEMA)\b', re.I)
+_ON_ACTION_RE = re.compile(r'\bON\s+(UPDATE|DELETE)\b', re.I)
+_ENGINE_RE = re.compile(r'\bENGINE\s*=\s*(\w+)', re.I)
 
 
 class _Stop(Exception):
@@ -56,6 +73,12 @@ class _Stop(Exception):
 
 class _CheckError(Exception):
     pass
+
+
+class _Refused(Exception):
+    def __init__(self, reason, details):
+        super().__init__(reason)
+        self.reason, self.details = reason, details
 
 
 def _q(name: str) -> str:
@@ -150,7 +173,7 @@ class _Dialect:
         return int(pages) * int(self.rows("PRAGMA page_size;")[0][0])
 
     def ddl(self, table) -> list:
-        """ statements that create the table and its indexes on the same backend """
+        """ statements that create the table and its indexes (manifest only: checked, never run) """
         if self.mysql:
             create = self.rows(f"SHOW CREATE TABLE {_q(table)};")[0][1]
             return [_AUTO_RE.sub('', str(create)).rstrip() + ';']
@@ -182,8 +205,10 @@ class _Dialect:
             return int(m.group(1)) if m else None
         try:
             ret = self.rows("SELECT seq FROM sqlite_sequence WHERE name = ?;", (table,))
-        except Exception:                           # no AUTOINCREMENT table in this file: no sqlite_sequence
-            return None
+        except sqlite3.OperationalError as e:
+            if 'no such table' not in str(e):
+                raise                               # e.g. 'locked': the export fails, never a lost BID counter
+            return None                             # no AUTOINCREMENT table in this file: no sqlite_sequence
         return int(ret[0][0]) if ret else None
 
     def order(self, table, pk) -> tuple:
@@ -285,13 +310,13 @@ def export_neutral(conn, mysql: bool, target_dir: str, now: Optional[datetime] =
     start = time.monotonic()
     now = now or datetime.now()
     d = _Dialect(conn, mysql)
-    _make_private_dir(target_dir)
-    for name in os.listdir(target_dir):             # leftovers of an aborted run (only our own names)
-        if name.endswith(PART_SUFFIX) and _EXPORT_RE.match(name[:-len(PART_SUFFIX)]):
-            shutil.rmtree(os.path.join(target_dir, name), ignore_errors=True)
     final = os.path.join(target_dir, export_name(now))
     part = final + PART_SUFFIX
     try:
+        _make_private_dir(target_dir)
+        for name in os.listdir(target_dir):         # leftovers of an aborted run (only our own names)
+            if name.endswith(PART_SUFFIX) and _EXPORT_RE.match(name[:-len(PART_SUFFIX)]):
+                shutil.rmtree(os.path.join(target_dir, name), ignore_errors=True)
         bad = sorted(t for t, e in d.engines().items() if e.upper() != 'INNODB')
         if bad:
             return MaintResult(False, 'export', 'not_innodb', time.monotonic() - start, '', {'tables': bad})
@@ -346,16 +371,88 @@ def export_neutral(conn, mysql: bool, target_dir: str, now: Optional[datetime] =
 
 
 def _load_manifest(src_dir: str) -> dict:
+    """ The manifest, checked: names, types and the DDL (_check_ddl). _CheckError for anything else. """
     with open(os.path.join(src_dir, MANIFEST), 'rb') as f:
-        manifest = json.loads(f.read().decode('utf-8'))
-    if manifest.get('format') != EXPORT_FORMAT:
-        raise _CheckError(f"unknown format {manifest.get('format')!r}")
+        raw = f.read(MANIFEST_MAX_BYTES + 1)
+    if len(raw) > MANIFEST_MAX_BYTES:
+        raise _CheckError('manifest too large')
+    try:
+        manifest = json.loads(raw.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as e:
+        raise _CheckError(f'manifest not readable: {e}') from e
+    if not isinstance(manifest, dict) or manifest.get('format') != EXPORT_FORMAT:
+        raise _CheckError(f"unknown format {manifest.get('format') if isinstance(manifest, dict) else None!r}")
+    if manifest.get('backend') not in ('sqlite', 'mysql') or not isinstance(manifest.get('tables'), dict):
+        raise _CheckError('manifest: backend or tables missing')
+    for table, spec in manifest['tables'].items():
+        _check_spec(table, spec, manifest['backend'] == 'mysql')
     return manifest
 
 
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _check_spec(table, spec, mysql):
+    if not isinstance(table, str) or not NAME_RE.match(table):
+        raise _CheckError(f'manifest: table name not allowed: {str(table)[:70]!r}')
+    if not isinstance(spec, dict):
+        raise _CheckError(f'manifest: {table}: no table entry')
+    cols, pk, ddl = spec.get('columns'), spec.get('primary_key'), spec.get('ddl')
+    if (not isinstance(cols, list) or not cols or len(cols) > 500
+            or not all(isinstance(c, str) and NAME_RE.match(c) for c in cols) or len(set(cols)) != len(cols)):
+        raise _CheckError(f'manifest: {table}: columns not allowed')
+    if not isinstance(pk, list) or not all(c in cols for c in pk):
+        raise _CheckError(f'manifest: {table}: primary key not allowed')
+    if not _is_int(spec.get('rows')) or spec['rows'] < 0 or not _SHA_RE.match(str(spec.get('sha256', ''))):
+        raise _CheckError(f'manifest: {table}: rows / sha256 not allowed')
+    auto = spec.get('auto_increment')
+    if auto is not None and (not _is_int(auto) or auto < 0):
+        raise _CheckError(f'manifest: {table}: auto_increment not allowed')
+    if not isinstance(ddl, list) or not ddl or not all(isinstance(x, str) for x in ddl):
+        raise _CheckError(f'manifest: {table}: ddl missing')
+    for i, stmt in enumerate(ddl):
+        _check_ddl(stmt, table, mysql, first=(i == 0))
+
+
+def _check_ddl(stmt: str, table: str, mysql: bool, first: bool):
+    """ One statement only: the first CREATE TABLE <table> (...), the others CREATE [UNIQUE] INDEX <name> ON <table>
+    (...). No ATTACH, PRAGMA, TRIGGER, VIEW, DROP, SELECT, file options; on MySQL only ENGINE=InnoDB. """
+    text = stmt.strip()
+    if text.endswith(';'):
+        text = text[:-1]
+    bare = _QUOTED_RE.sub('""', text)              # identifiers and literals do not count as words
+    if ';' in bare or '--' in bare or '/*' in bare or '#' in bare:
+        raise _CheckError(f'manifest: {table}: more than one statement or a comment in the ddl')
+    m = _DDL_FORBIDDEN.search(_ON_ACTION_RE.sub(' ', bare))
+    if m:
+        raise _CheckError(f'manifest: {table}: {m.group(1).upper()} not allowed in the ddl')
+    name = r'[`"]?' + re.escape(table) + r'[`"]?'
+    if first:
+        pattern = r'^\s*CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?' + name + r'\s*\('
+    else:
+        pattern = (r'^\s*CREATE\s+(UNIQUE\s+)?INDEX\s+(IF\s+NOT\s+EXISTS\s+)?[`"]?[A-Za-z_][A-Za-z0-9_]{0,63}[`"]?'
+                   r'\s+ON\s+' + name + r'\s*\(')
+    if not re.match(pattern, text, re.I):
+        raise _CheckError(f'manifest: {table}: ddl is not CREATE {"TABLE" if first else "INDEX"} of this table')
+    engine = _ENGINE_RE.search(bare)
+    if mysql and engine and engine.group(1).upper() != 'INNODB':
+        raise _CheckError(f'manifest: {table}: engine {engine.group(1)} not allowed')
+
+
 def _lines(src_dir, table):
-    with gzip.open(os.path.join(src_dir, table + '.jsonl.gz'), 'rb') as f:
-        yield from f
+    """ lines of a table file; a line over LINE_MAX_BYTES is a damaged (or hostile) export """
+    path = os.path.join(src_dir, table + '.jsonl.gz')
+    if os.path.dirname(os.path.realpath(path)) != os.path.realpath(src_dir):
+        raise _CheckError(f'{table}: file outside the export')
+    with gzip.open(path, 'rb') as f:
+        while True:
+            line = f.readline(LINE_MAX_BYTES + 1)
+            if not line:
+                return
+            if len(line) > LINE_MAX_BYTES:
+                raise _CheckError(f'{table}: line longer than {LINE_MAX_BYTES} bytes')
+            yield line
 
 
 def verify_export(src_dir: str) -> MaintResult:
@@ -365,7 +462,7 @@ def verify_export(src_dir: str) -> MaintResult:
         manifest = _load_manifest(src_dir)
     except (OSError, ValueError, _CheckError) as e:
         return MaintResult(False, 'verify', 'check_failed', time.monotonic() - start, src_dir,
-                           {'messages': [f'manifest: {e}']})
+                           {'messages': [str(e) if isinstance(e, _CheckError) else f'manifest: {e}']})
     messages = []
     for table, spec in sorted(manifest['tables'].items()):
         digest, n = hashlib.sha256(), 0
@@ -373,7 +470,7 @@ def verify_export(src_dir: str) -> MaintResult:
             for line in _lines(src_dir, table):
                 digest.update(line)
                 n += 1
-        except (OSError, EOFError, ValueError) as e:
+        except (OSError, EOFError, ValueError, _CheckError) as e:
             messages.append(f'{table}: {e}')
             continue
         if n != spec['rows'] or digest.hexdigest() != spec['sha256']:
@@ -385,16 +482,19 @@ def verify_export(src_dir: str) -> MaintResult:
 
 # ----------------------------------------------------------------------------------------- import
 def import_neutral(conn, mysql: bool, src_dir: str, mode: str = 'create', chunk: int = EXPORT_CHUNK,
-                   should_stop=None) -> MaintResult:
+                   should_stop=None, schema: Optional[dict] = None) -> MaintResult:
     """
     PoPT stopped. Reads an export into an empty database of the connection.
-    mode 'create': the tables must not exist; they are created from the manifest (only from an export of the
-    same backend). mode 'existing': every table of the export exists (created by PoPT) and is empty; columns
-    are matched by name, a column of the export missing in the target is refused (reason 'columns').
+    mode 'create': the tables must not exist; only tables PoPT knows (schema, default db_main.popt_schema of the
+    target backend) are created, with PoPT's own DDL - the DDL in the manifest is checked but never run
+    (SECURITY>DB-1 M1); also from an export of the other backend. mode 'existing': every table of the export
+    exists (created by PoPT) and is empty. Both: columns are matched by name, a column of the export missing in
+    the target is refused (reason 'columns').
     Afterwards AUTO_INCREMENT / sqlite_sequence as exported (never below the highest id: the BID counter) and
     every table is read back: rows always, checksum when both backends are the same (details['checksum']).
     A failed import is undone (details['undone']): the target is empty again.
-    reason when not ok: check_failed (export damaged), not_empty, wrong_backend, columns, stopped, error.
+    reason when not ok: check_failed (export damaged or hostile), unknown_tables, not_empty, columns, stopped,
+    error.
     """
     start = time.monotonic()
     pre = verify_export(src_dir)
@@ -412,32 +512,32 @@ def import_neutral(conn, mysql: bool, src_dir: str, mode: str = 'create', chunk:
         present = {t.lower() for t in d.tables()}
         tables = sorted(manifest['tables'])
         if mode == 'create':
-            if not same:
-                return MaintResult(False, 'import', 'wrong_backend', time.monotonic() - start, src_dir,
-                                   {'backend': manifest['backend']})
+            if schema is None:
+                from sql_db.db_main import popt_schema      # late: the module needs no PoPT for export/verify
+                schema = popt_schema(mysql)
+            unknown = [t for t in tables if t not in schema]
+            if unknown:
+                raise _Refused('unknown_tables', {'tables': unknown})
             clash = [t for t in tables if t.lower() in present]
             if clash:
-                return MaintResult(False, 'import', 'not_empty', time.monotonic() - start, src_dir,
-                                   {'tables': clash})
+                raise _Refused('not_empty', {'tables': clash})
             for t in tables:
                 created.append(t)
-                for stmt in manifest['tables'][t]['ddl']:
-                    d.run(stmt)
-        else:
-            missing = [t for t in tables if t.lower() not in present]
-            if missing:
-                return MaintResult(False, 'import', 'columns', time.monotonic() - start, src_dir,
-                                   {'missing_tables': missing})
-            full = [t for t in tables if d.rows(f"SELECT COUNT(*) FROM {_q(t)};")[0][0]]
-            if full:
-                return MaintResult(False, 'import', 'not_empty', time.monotonic() - start, src_dir,
-                                   {'tables': full})
-            for t in tables:
-                have = {c.lower() for c in d.columns(t)}
-                lost = [c for c in manifest['tables'][t]['columns'] if c.lower() not in have]
-                if lost:
-                    return MaintResult(False, 'import', 'columns', time.monotonic() - start, src_dir,
-                                       {'table': t, 'columns': lost})
+                with _ddl_guard(conn, mysql):       # PoPT's own DDL; the guard only as a second line
+                    for stmt in schema[t]:
+                        d.run(stmt)
+            present = {x.lower() for x in d.tables()}
+        missing = [t for t in tables if t.lower() not in present]
+        if missing:
+            raise _Refused('columns', {'missing_tables': missing})
+        full = [t for t in tables if d.rows(f"SELECT COUNT(*) FROM {_q(t)};")[0][0]]
+        if full:
+            raise _Refused('not_empty', {'tables': full})
+        for t in tables:
+            have = {c.lower() for c in d.columns(t)}
+            lost = [c for c in manifest['tables'][t]['columns'] if c.lower() not in have]
+            if lost:
+                raise _Refused('columns', {'table': t, 'columns': lost})
         rows_in = {}
         for t in tables:
             spec = manifest['tables'][t]
@@ -449,13 +549,18 @@ def import_neutral(conn, mysql: bool, src_dir: str, mode: str = 'create', chunk:
             touched.append(t)
             if not mysql:
                 d.run("BEGIN;")
+            size = 0
             for line in _lines(src_dir, t):
-                batch.append(tuple(_dec(v) for v in json.loads(line)))
-                if len(batch) >= chunk:
+                row = json.loads(line)
+                if not isinstance(row, list) or len(row) != len(cols):
+                    raise _CheckError(f'{t}: row does not fit the columns')
+                batch.append(tuple(_dec(v) for v in row))
+                size += len(line)
+                if len(batch) >= chunk or size >= BATCH_MAX_BYTES:
                     _ask(should_stop, None)
                     d.run_many(query, batch)
                     n += len(batch)
-                    batch = []
+                    batch, size = [], 0
             if batch:
                 d.run_many(query, batch)
                 n += len(batch)
@@ -463,6 +568,8 @@ def import_neutral(conn, mysql: bool, src_dir: str, mode: str = 'create', chunk:
             conn.commit() if mysql else d.run("COMMIT;")
             rows_in[t] = n
         result = _read_back(d, manifest, same, start, src_dir, rows_in)
+    except _Refused as e:
+        result = MaintResult(False, 'import', e.reason, time.monotonic() - start, src_dir, e.details)
     except _Stop as e:
         result = MaintResult(False, 'import', e.reason, time.monotonic() - start, src_dir)
     except Exception as e:
@@ -483,6 +590,28 @@ def _rollback(conn, mysql):
         pass                                        # connection already gone: the caller reports the first error
 
 
+# SQLite authorizer codes refused while the DDL of a manifest runs (defence in depth behind _check_ddl)
+_DDL_DENY = {getattr(sqlite3, n) for n in (
+    'SQLITE_ATTACH', 'SQLITE_DETACH', 'SQLITE_PRAGMA', 'SQLITE_CREATE_TRIGGER', 'SQLITE_CREATE_TEMP_TRIGGER',
+    'SQLITE_CREATE_VIEW', 'SQLITE_CREATE_TEMP_VIEW', 'SQLITE_CREATE_TEMP_TABLE', 'SQLITE_CREATE_TEMP_INDEX',
+    'SQLITE_CREATE_VTABLE', 'SQLITE_DROP_TABLE', 'SQLITE_DROP_INDEX', 'SQLITE_DROP_TRIGGER', 'SQLITE_DROP_VIEW',
+    'SQLITE_ALTER_TABLE', 'SQLITE_FUNCTION') if hasattr(sqlite3, n)}
+
+
+class _ddl_guard:
+    def __init__(self, conn, mysql):
+        self.conn = None if mysql else conn
+
+    def __enter__(self):
+        if self.conn is not None:
+            self.conn.set_authorizer(lambda code, *_a: sqlite3.SQLITE_DENY if code in _DDL_DENY else sqlite3.SQLITE_OK)
+
+    def __exit__(self, *_exc):
+        if self.conn is not None:
+            self.conn.set_authorizer(None)
+        return False
+
+
 def _undo(d: _Dialect, created, touched) -> bool:
     """ After a failed import the target is as before: tables of mode 'create' dropped, rows of mode 'existing'
     deleted (an empty database again, never a half filled one PoPT could start on). False when that failed too. """
@@ -494,8 +623,10 @@ def _undo(d: _Dialect, created, touched) -> bool:
             if not d.mysql:
                 try:
                     d.run("DELETE FROM sqlite_sequence WHERE name = ?;", (t,))
-                except Exception:
-                    pass                            # no AUTOINCREMENT table in the target: nothing to reset
+                except sqlite3.OperationalError as e:
+                    if 'no such table' not in str(e):
+                        raise                       # reported as undone False
+                    # no AUTOINCREMENT table in the target: nothing to reset
         if d.mysql:
             d.conn.commit()
         return True
@@ -522,8 +653,10 @@ def _set_auto_increment(d: _Dialect, table, spec):
         return                                      # no AUTOINCREMENT table (SQLite counts by MAX(rowid))
     try:
         has = d.rows("SELECT COUNT(*) FROM sqlite_sequence WHERE name = ?;", (table,))[0][0]
-    except Exception:
-        return                                      # target table without AUTOINCREMENT
+    except sqlite3.OperationalError as e:
+        if 'no such table' not in str(e):
+            raise                                   # the import fails and is undone, never a lost BID counter
+        return                                      # target without AUTOINCREMENT table
     value = max(int(want), int(top or 0))
     if has:
         d.run("UPDATE sqlite_sequence SET seq = ? WHERE name = ?;", (value, table))
@@ -591,6 +724,8 @@ class MysqlMaintMixin:
             return MaintResult(False, action, 'error', time.monotonic() - start, '', {'error': str(e)[:300]})
         try:
             return work(conn)
+        except Exception as e:                      # never into the night job thread
+            return MaintResult(False, action, 'error', time.monotonic() - start, '', {'error': str(e)[:300]})
         finally:
             try:
                 conn.close()

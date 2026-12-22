@@ -66,6 +66,32 @@ def db_settings() -> dict:
     }
 
 
+def popt_schema(mysql: bool) -> dict:
+    """
+    {table: [CREATE TABLE, CREATE INDEX ...]} of every table PoPT creates (all groups of check_tables_exists, the
+    statistics tables, popt_schema), for the given backend. The import of a neutral export creates only these
+    tables, with this DDL, never with DDL from the export (SECURITY>DB-1 M1, sql_db/db_export.py).
+    """
+    if mysql:
+        groups = (SQL_BBS_TABLES, USERDB_TABLES, APRS_TABLES, PORT_STATISTIK_TAB, CONN_HIST_TABLES, GUESTBOOK_TABLES,
+                  BBS_BID_TABLES, net_tables(True), bbs_net_tables(True), stat_tables(True), SCHEMA_TABLES)
+    else:
+        groups = (SQLITE_BBS_TABLES, SQLITE_USERDB_TABLES, SQLITE_APRS_TABLES, SQLITE_PORT_STATISTIK_TAB,
+                  SQLITE_CONN_HIST_TABLES, SQLITE_GUESTBOOK_TABLES, SQLITE_BBS_BID_TABLES, net_tables(False),
+                  bbs_net_tables(False), stat_tables(False), SCHEMA_TABLES)
+    out = {}
+    for group in groups:
+        for table, ddl in group.items():
+            out.setdefault(table, [ddl])
+    indexes = [ix for group in GROUP_INDEXES.values() for ix in group]
+    indexes += list(net_group_indexes()) + list(bbs_net_group_indexes())
+    for table, _name, sqlite_ddl, mysql_ddl in indexes:
+        ddl = mysql_ddl if mysql else sqlite_ddl
+        if ddl and table in out and ddl not in out[table]:
+            out[table].append(ddl)
+    return out
+
+
 class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, BbsNetDBMixin, BbsReadDBMixin,
                    AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, BbsHoldMixin, DbSizeMixin,
                    IndexBuildMixin, MysqlMaintMixin):

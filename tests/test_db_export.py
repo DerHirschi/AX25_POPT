@@ -4,6 +4,7 @@ test_db_mysql_live (TestExportLive, skipped without a test server). Invented dat
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import gzip
+import hashlib
 import json
 import os
 import shutil
@@ -16,6 +17,7 @@ from datetime import datetime
 from unittest import mock
 
 from sql_db import db_export
+from sql_db.db_main import popt_schema
 from sql_db.db_export import (MANIFEST, check_mysql, export_neutral, import_neutral, list_exports, verify_export)
 from test_db_maint_all_groups import T0, dump, fill, open_db
 
@@ -26,6 +28,11 @@ EXTRA = (
     "CREATE TABLE t_nopk (x TEXT, y INTEGER);",
     "CREATE INDEX idx_t_nopk_y ON t_nopk (y);",
 )
+
+
+def extra_schema():
+    """ PoPT's tables plus the extra test tables (an import creates only tables of its schema) """
+    return dict(popt_schema(False), t_auto=[EXTRA[0]], t_norowid=[EXTRA[1]], t_nopk=[EXTRA[2], EXTRA[3]])
 
 
 def connect(path):
@@ -99,7 +106,9 @@ class TestRoundTrip(ExportBase):
         self.assertTrue(res.ok, res)
         self.assertEqual(os.path.basename(res.file), 'popt_db_export_20261222-033000')
         target = self.new_target()
-        back = self.import_into(target, res.file, chunk=5)
+        self.assertEqual(self.import_into(target, res.file).reason, 'unknown_tables')     # not PoPT's tables
+        self.assertEqual(dump(target), {})
+        back = self.import_into(target, res.file, chunk=5, schema=extra_schema())
         self.assertTrue(back.ok, back)
         self.assertTrue(back.details['checksum'])
         self.assertEqual(dump(target), dump(self.path))
@@ -214,7 +223,8 @@ class TestRefusals(ExportBase):
         self.assertEqual((back.ok, back.reason, back.details['columns']), (False, 'columns', ['f', 's']))
         self.assertEqual(connect(target).execute("SELECT COUNT(*) FROM pms_in_msg;").fetchone()[0], 0)
 
-    def test_wrong_backend_for_create(self):
+    def test_create_from_the_other_backend(self):
+        """ mode create uses the target's own DDL: an export of the other backend works the same """
         res = self.export()
         path = os.path.join(res.file, MANIFEST)
         with open(path) as f:
@@ -222,8 +232,10 @@ class TestRefusals(ExportBase):
         manifest['backend'] = 'mysql'
         with open(path, 'w') as f:
             json.dump(manifest, f)
-        back = self.import_into(self.new_target(), res.file)
-        self.assertEqual((back.ok, back.reason), (False, 'wrong_backend'))
+        target = self.new_target()
+        back = self.import_into(target, res.file)
+        self.assertEqual((back.ok, back.details['checksum']), (True, False))
+        self.assertEqual(dump(target), dump(self.path))
 
     def test_damaged_export_is_refused(self):
         res = self.export()
@@ -294,6 +306,160 @@ class TestRefusals(ExportBase):
             self.import_into(self.new_target(), res.file, 'replace')
 
 
+class TestHostileExport(ExportBase):
+    """ SECURITY>DB-1: an export from elsewhere must not run or read anything but its own tables """
+
+    def setUp(self):
+        super().setUp()
+        res = self.export()
+        self.src = res.file
+        self.mpath = os.path.join(self.src, MANIFEST)
+        with open(self.mpath) as f:
+            self.manifest = json.load(f)
+        self.evil = os.path.join(self.dir, 'evil.db')
+
+    def save(self):
+        with open(self.mpath, 'w') as f:
+            json.dump(self.manifest, f)
+
+    def refused(self, text_part=''):
+        check = verify_export(self.src)
+        self.assertEqual((check.ok, check.reason), (False, 'check_failed'))
+        if text_part:
+            self.assertIn(text_part, ' '.join(check.details['messages']))
+        target = self.new_target()
+        back = self.import_into(target, self.src)
+        self.assertEqual((back.ok, back.reason), (False, 'check_failed'))
+        self.assertEqual(dump(target), {})
+        self.assertFalse(os.path.exists(self.evil))
+
+    def set_ddl(self, *stmts, table='gb_dummy'):
+        spec = self.manifest['tables']['cli_guestbook']
+        spec['ddl'] = list(stmts)
+        self.save()
+
+    def test_attach_trigger_and_more_refused(self):
+        evil = self.evil.replace("'", "''")
+        create = self.manifest['tables']['cli_guestbook']['ddl'][0]
+        for stmts, word in (
+                ([f"ATTACH DATABASE '{evil}' AS x;"], 'ATTACH'),
+                ([create, f"ATTACH DATABASE '{evil}' AS x;"], 'ATTACH'),
+                ([create.rstrip(';') + f"; ATTACH DATABASE '{evil}' AS x;"], 'more than one statement'),
+                ([create, "CREATE TRIGGER tr AFTER INSERT ON cli_guestbook BEGIN DELETE FROM pms_in_msg; END;"],
+                 'more than one statement'),
+                ([create, "CREATE TRIGGER tr AFTER INSERT ON cli_guestbook BEGIN SELECT 1 END"], 'TRIGGER'),
+                (["CREATE TABLE cli_guestbook2 (x INTEGER);"], 'CREATE TABLE'),
+                ([create, "CREATE INDEX i ON pms_in_msg (BID);"], 'CREATE INDEX'),
+                (["CREATE TABLE pms_in_msg (x INTEGER);"], 'CREATE TABLE'),
+                (["CREATE TEMP TABLE cli_guestbook (x INTEGER);"], 'CREATE TABLE'),
+                (["CREATE TABLE cli_guestbook (x INTEGER) -- c"], 'comment'),
+                (["CREATE TABLE cli_guestbook AS SELECT * FROM pms_in_msg;"], 'SELECT'),
+                (["CREATE VIEW cli_guestbook AS SELECT 1;"], 'VIEW')):
+            with self.subTest(stmts=stmts):
+                self.set_ddl(*stmts)
+                self.refused(word)
+
+    def test_names_and_types_refused(self):
+        spec = self.manifest['tables'].pop('cli_guestbook')
+        for name in ('../../etc/x', '/abs', 'a b', 'x' * 65):
+            with self.subTest(name=name):
+                self.manifest['tables'][name] = spec
+                self.save()
+                self.refused('table name')
+                del self.manifest['tables'][name]
+        self.manifest['tables']['cli_guestbook'] = spec
+        for key, value in (('columns', ['ok', 'x;y']), ('columns', []), ('rows', -1), ('rows', True),
+                           ('sha256', 'abc'), ('primary_key', ['nope']), ('auto_increment', 'x'), ('ddl', 'x')):
+            with self.subTest(key=key, value=value):
+                old = spec[key]
+                spec[key] = value
+                self.save()
+                self.refused()
+                spec[key] = old
+
+    def test_broken_manifest_is_a_result(self):
+        for content in (b'{', b'[]', b'\xff\xfe', b'{"format": "popt-neutral-1"}'):
+            with self.subTest(content=content):
+                with open(self.mpath, 'wb') as f:
+                    f.write(content)
+                self.refused()
+
+    def test_size_limits(self):
+        with mock.patch.object(db_export, 'MANIFEST_MAX_BYTES', 100):
+            self.refused('manifest too large')
+        with mock.patch.object(db_export, 'LINE_MAX_BYTES', 50):
+            self.refused('line longer')
+
+    def test_manifest_ddl_is_never_run(self):
+        """ even if _check_ddl let it through, the import creates tables with PoPT's own DDL only """
+        evil = self.evil.replace("'", "''")
+        create = self.manifest['tables']['cli_guestbook']['ddl'][0]
+        self.set_ddl(create, f"ATTACH DATABASE '{evil}' AS x;")
+        target = self.new_target()
+        with mock.patch.object(db_export, '_check_ddl'):
+            self.assertTrue(verify_export(self.src).ok)
+            back = self.import_into(target, self.src)
+        self.assertTrue(back.ok, back)
+        self.assertFalse(os.path.exists(self.evil))
+
+    def test_authorizer_behind_the_schema(self):
+        """ second line: SQLite refuses ATTACH, triggers and views while the import creates tables """
+        evil = self.evil.replace("'", "''")
+        for bad in (f"ATTACH DATABASE '{evil}' AS x;",
+                    "CREATE TRIGGER tr AFTER INSERT ON cli_guestbook BEGIN DELETE FROM pms_in_msg; END;",
+                    "CREATE VIEW v AS SELECT 1;", "PRAGMA writable_schema=1;"):
+            with self.subTest(bad=bad):
+                schema = popt_schema(False)
+                schema['cli_guestbook'] = schema['cli_guestbook'] + [bad]
+                target = self.new_target()
+                back = self.import_into(target, self.src, schema=schema)
+                self.assertEqual((back.ok, back.reason, back.details['undone']), (False, 'error', True))
+                self.assertFalse(os.path.exists(self.evil))
+                self.assertEqual(dump(target), {})
+
+    def test_unknown_table_refused(self):
+        add_extra(self.path)
+        res = self.export(now=datetime(2026, 12, 22, 4, 0))
+        target = self.new_target()
+        back = self.import_into(target, res.file)
+        self.assertEqual((back.ok, back.reason, sorted(back.details['tables'])),
+                         (False, 'unknown_tables', ['t_auto', 't_nopk', 't_norowid']))
+        self.assertEqual(dump(target), {})
+
+    def test_row_not_fitting_the_columns(self):
+        path = os.path.join(self.src, 'cli_guestbook.jsonl.gz')
+        line = b'[1]\n'
+        with gzip.open(path, 'wb') as f:
+            f.write(line)
+        spec = self.manifest['tables']['cli_guestbook']
+        spec['rows'], spec['sha256'] = 1, hashlib.sha256(line).hexdigest()
+        self.save()
+        target = self.new_target()
+        back = self.import_into(target, self.src)
+        self.assertEqual((back.ok, back.reason, back.details['undone']), (False, 'error', True))
+        self.assertEqual(dump(target), {})
+
+    def test_ddl_of_popt_accepted(self):
+        db_export._check_ddl("CREATE TABLE `t` (`a` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, "
+                             "`drop` TEXT DEFAULT 'select; drop', KEY `k` (`a`) USING BTREE) ENGINE=InnoDB "
+                             "DEFAULT CHARSET=utf8mb4;", 't', True, True)
+        db_export._check_ddl('CREATE UNIQUE INDEX IF NOT EXISTS idx_t ON t (a);', 't', False, False)
+        with self.assertRaises(db_export._CheckError):
+            db_export._check_ddl("CREATE TABLE t (a INT) ENGINE=MyISAM;", 't', True, True)
+        with self.assertRaises(db_export._CheckError):
+            db_export._check_ddl("CREATE TABLE t (a INT) DATA DIRECTORY='/tmp';", 't', True, True)
+
+    def test_export_target_not_usable_is_a_result(self):
+        blocker = os.path.join(self.dir, 'a_file')
+        open(blocker, 'w').close()
+        conn = connect(self.path)
+        try:
+            res = export_neutral(conn, False, blocker, now=NOW)
+        finally:
+            conn.close()
+        self.assertEqual((res.ok, res.reason), (False, 'error'))
+
+
 class TestRotation(ExportBase):
 
     def test_rotation_and_leftovers(self):
@@ -314,6 +480,13 @@ class TestMysqlMaintMixin(ExportBase):
         self.assertIsNone(self.db.mysql_export(self.out))
         self.assertIsNone(self.db.mysql_check())
         self.assertFalse(os.path.exists(self.out))
+
+    def test_failure_inside_is_a_result(self):
+        self.db.MYSQL = True
+        with mock.patch.object(type(self.db), '_mysql_maint_connection', return_value=mock.Mock()), \
+                mock.patch.object(db_export, 'export_neutral', side_effect=OSError('disk gone')):
+            res = self.db.mysql_export(self.out)
+        self.assertEqual((res.ok, res.reason), (False, 'error'))
 
     def test_connection_failure_is_a_result(self):
         self.db.MYSQL = True
