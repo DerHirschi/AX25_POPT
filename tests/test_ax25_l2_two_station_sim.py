@@ -310,9 +310,9 @@ class TestDataTransfer(unittest.TestCase):
             self.assertNotIn('REJ', ' '.join(sim.chan.mon()))
             self.characterize(sim, 'clean')
 
-    def test_l12_first_data_of_caller_waits_for_t1(self):
-        """ L12: S2 accepts the UA without stopping T1; the caller sends its first I frame only
-        when T1 runs out (3 x IRTT, here 8.8 s at 1200 Bd). The called side sends at once. """
+    def test_l12_first_data_of_caller_goes_after_ua(self):
+        """ L12, R41c (AX.25 2.2): S2 stops T1 with the UA, both sides send their first I frame at once.
+        Before the caller waited for T1 of the SABM (3 x IRTT, here 8.8 s at 1200 Bd). """
         with Sim() as sim:
             self._connect(sim)
             sim.a.tx_raw += b'x'
@@ -320,7 +320,7 @@ class TestDataTransfer(unittest.TestCase):
             self.assertTrue(sim.run_until(lambda: sim.a.rx_data and sim.b.rx_data))
             first_i = {src: tick for tick, src, mon, _d in reversed(sim.chan.log) if mon.startswith('I')}
             self.assertLess(first_i['B'], 10)
-            self.assertGreater(first_i['A'], 80)
+            self.assertLess(first_i['A'], 10)
 
     def test_rej_repeats_from_nr(self):
         """ L3: after REJ every open frame from its N(R) is repeated at once (go back N, AX.25 2.0 2.4.4.6 / 2.2;
@@ -395,10 +395,10 @@ class TestDataTransfer(unittest.TestCase):
     # (T1 expiry polls with RR P instead of sending the window again): lost_rr from (7, 3, 196), loss7 from
     # (40, 37, 966) - one poll more per loss, the I frames only once
     EXPECTED = {
-        'clean':   (19, 13, 203),
-        'lost_i':  (11, 6, 184),      # R41b: REJ go back N (R41: 11, 8, 222)
-        'lost_rr': (5, 3, 181),
-        'loss7':   (44, 32, 758),      # R41b (R41: 44, 41, 967)
+        'clean':   (19, 13, 120),     # R41c: first data right after the UA (R41b: 203)
+        'lost_i':  (11, 6, 101),      # R41b: REJ go back N (R41: 11, 8, 222); R41c 184 -> 101
+        'lost_rr': (5, 3, 98),        # R41c (R41b: 181)
+        'loss7':   (44, 32, 583),     # R41b (R41: 44, 41, 967); R41c 758 -> 583
     }
 
     def characterize(self, sim, name):

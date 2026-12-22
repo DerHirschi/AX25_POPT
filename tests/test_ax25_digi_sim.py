@@ -63,7 +63,7 @@ class TestManagedConnect(unittest.TestCase):
 
 class TestManagedData(unittest.TestCase):
     def test_data_both_ways_and_disconnect_by_a(self):
-        n = 1000
+        n = 3000        # R41c: first data right after the UA, less waits at the digi (1000 gave no RNR any more)
         # rnr_frames_factor 1: since R41 a T1 expiry polls instead of sending the window again, so less waits at
         # the digi and 2 x MaxFrame was no longer reached in this run; the RNR path is the same with factor 1
         with DigiSim(digi_cfg=dict(rnr_frames_factor=1)) as sim:

@@ -219,10 +219,14 @@ class TestRoutingCallerFirstFrame(unittest.TestCase):
                 self.assertIsNotNone(delay)
                 self.assertLess(delay, 1.0)
 
-    def test_person_caller_keeps_l12(self):
-        """Not a routing link: unchanged, the caller's first I-frame waits for T1 (8.8 s at 1200 Bd)."""
-        delay = self._first_i_after_ua(1200, l3_link=None)
-        self.assertTrue(delay is None or delay > 5.0, delay)
+    def test_person_caller_sends_first_data_after_ua(self):
+        """R41c (L12, AX.25 2.2, decision DEV-Koordination 22.12.): every caller, not only a routing link, sends
+        its first I-frame right after the UA. Before a person's link waited for T1 (8.8 s at 1200 Bd)."""
+        for baud in (1200, 9600):
+            with self.subTest(baud=baud):
+                delay = self._first_i_after_ua(baud, l3_link=None)
+                self.assertIsNotNone(delay)
+                self.assertLess(delay, 1.0)
 
 
 if __name__ == '__main__':
