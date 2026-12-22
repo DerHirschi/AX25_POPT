@@ -33,6 +33,23 @@ class TestWebmailPage(unittest.TestCase):
         self.assertIn('loadTrack(track.id, poll)', texts['bbs/map.js'])
         self.assertIn('load(true); schedule();', texts['sys/sys.js'])
 
+    def test_page_fixes_of_the_hunt(self):
+        """ Hunt R42: list answers by generation and no double page step (W-H7), Enter on a focused button stays
+        the button's (W-H8), 'Passwort geändert' after the list (W-H9), no wrapped map box at low zoom (W-H10). """
+        import os
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'bbs')
+        with open(os.path.join(root, 'bbs.js'), encoding='utf-8') as f:
+            bbs = f.read()
+        with open(os.path.join(root, 'map.js'), encoding='utf-8') as f:
+            map_js = f.read()
+        self.assertIn('if ((dir === 1 || dir === -1) && listBusy) { return Promise.resolve(); }', bbs)
+        self.assertIn('if (gen !== listGen) { return; }', bbs)
+        self.assertIn("t.tagName === 'BUTTON' || t.tagName === 'A'", bbs)
+        self.assertIn("Promise.resolve(selectBox(box, rubric)).then(function () { status('Passwort geändert.'); });",
+                      bbs)
+        self.assertIn('return load(null);', bbs)
+        self.assertIn('if (b.w * 1.2 >= worldSize(view.z)) { return \'\'; }', map_js)
+
     def test_every_id_of_the_scripts_is_in_the_page(self):
         """ $('x') of a missing element throws and stops the whole page (it happened with old ids). """
         for name, js in (('bbs.js', self.js), ('map.js', self.map_js)):

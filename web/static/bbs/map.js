@@ -77,7 +77,9 @@
 
   function bboxText() {
     const b = box();
-    if (b.w >= worldSize(view.z)) { return ''; }                  // whole width visible: no box
+    // the box below is 10 % wider on each side: from 1/1.2 of the world on it would wrap around and become a
+    // date-line box that leaves out most stations (hunt R42 W-H10) - whole width then, no box
+    if (b.w * 1.2 >= worldSize(view.z)) { return ''; }
     const nw = latLonAt(-b.w * 0.1, -b.h * 0.1);
     const se = latLonAt(b.w * 1.1, b.h * 1.1);
     return [se.lat, nw.lon, nw.lat, se.lon].map(function (v) { return v.toFixed(4); }).join(',');

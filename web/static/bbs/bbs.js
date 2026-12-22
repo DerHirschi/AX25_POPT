@@ -251,8 +251,8 @@
       $('pw-old').value = ''; $('pw-new').value = ''; $('pw-new2').value = '';
       if (r.status === 200) {
         csrf = r.data.csrf || csrf;
-        status('Passwort geändert.');
-        selectBox(box, rubric);
+        // after the list: load() clears the status line on success (hunt R42 W-H9)
+        Promise.resolve(selectBox(box, rubric)).then(function () { status('Passwort geändert.'); });
       } else if (r.status === 400) {
         status(pwError(r.data.key));
       } else if (r.status === 401) {
@@ -296,7 +296,7 @@
     $('show').hidden = which !== 'P';
     if (which !== 'P') { $('show').value = ''; }
     closeReader();
-    load(null);
+    return load(null);
   }
 
   function loadRubrics() {
@@ -319,7 +319,12 @@
   // ------------------------------------------------------------------ list (pages of 50, newest first)
   // The server pages by cursor (MSGID of the last row); 'back' walks the cursors seen so far. Sorting and the
   // 'unread' filter work inside the page; the search asks the server (subject).
+  // Hunt R42 W-H7: only the answer of the newest request fills the list (a slow bulletin page must not land
+  // under the title Postfach), and no second page step while one runs (double click on ›).
+  let listGen = 0;
+  let listBusy = false;
   function load(dir) {
+    if ((dir === 1 || dir === -1) && listBusy) { return Promise.resolve(); }
     if (dir === null) { page.cursors = [null]; page.offsets = [0]; page.idx = 0; page.total = null; }
     else if (dir === 1 && page.next) {
       page.offsets[page.idx + 1] = page.offsets[page.idx] + page.items.length;
@@ -339,15 +344,25 @@
       if (q) { p.set('q', q); }
       path = '/api/mail?' + p.toString();
     }
+    const gen = ++listGen;
+    listBusy = true;
     return api('GET', path).then(function (r) {
+      if (gen !== listGen) { return; }
+      listBusy = false;
       if (r.status === 401) { showLogin(); return; }
-      if (r.status !== 200) { status('Liste nicht verfügbar.'); return; }
+      if (r.status !== 200) {
+        if (dir === 1) { page.idx -= 1; }      // the step did not happen
+        status('Liste nicht verfügbar.');
+        return;
+      }
       status('');
       page.items = r.data.items || [];
       page.next = r.data.next || null;
       if (page.idx === 0 && typeof r.data.total === 'number') { page.total = r.data.total; }
       render(null);
       $('list-scroll').scrollTop = 0;
+    }).catch(function () {
+      if (gen === listGen) { listBusy = false; status('Server nicht erreichbar.'); }
     });
   }
 
@@ -722,7 +737,11 @@
     switch (ev.key) {
       case 'j': case 'ArrowDown': ev.preventDefault(); choose(Math.min(sel + 1, shown.length - 1), true); break;
       case 'k': case 'ArrowUp': ev.preventDefault(); choose(Math.max(sel - 1, 0), true); break;
-      case 'Enter': if (sel >= 0) { ev.preventDefault(); openMail(shown[sel]); } break;
+      case 'Enter':
+        // a focused button or link keeps its own Enter (Antworten, Löschen, Abmelden ...) - hunt R42 W-H8
+        if (t && (t.tagName === 'BUTTON' || t.tagName === 'A' || t.getAttribute('role') === 'button')) { break; }
+        if (sel >= 0) { ev.preventDefault(); openMail(shown[sel]); }
+        break;
       case 'u': case 'Escape': if (reading) { ev.preventDefault(); backToList(); } menu(false); break;
       case 'n': ev.preventDefault(); load(1); break;
       case 'p': ev.preventDefault(); load(-1); break;
