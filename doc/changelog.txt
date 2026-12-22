@@ -297,7 +297,7 @@ Neu:
   genommen hat; ohne Filter nimmt AX.25 eine solche Kopie nach dem Umlauf der Folgenummern als neue Daten, ein
   verspätetes SABM setzt die Verbindung zurück. ACHTUNG, eingeschaltet: Auf eine verworfene I-Kopie antwortet
   PoPT mit REJ; sendet die Gegenstelle dieselben Bytes als neue Daten (Nullblöcke), schaltet sich der Filter für sie
-  ein Fenster lang ab. Die verworfenen Kopien zählt der Port.
+  sechs Fenster lang ab (eine Minute bei 10 s). Die verworfenen Kopien zählt der Port.
 - NODE-CLI: "B" meldet wieder ab (BYE), wie bei TNN, FBB und BPQ; zuletzt kam die Liste "BYE BWSTAT BELL ?".
 - Systemprofil einer Station (UserDB, Reiter Login) wirkt jetzt beim SYS-Login: Die Wahl des Sysops
   entscheidet über Login-Befehl, Antwortform und Erfolgstext; leer = automatisch aus dem ersten Text der eigenen
