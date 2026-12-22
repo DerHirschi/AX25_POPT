@@ -2,6 +2,9 @@
 (P)oPT (R)emote (P)rotocol
 """
 from UserDB.rights_manager import PRPRightsManager
+import logging
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from .prp_admin.prpAdmin_handler import PRPAdminHandler
 from .prp_auth_handler import PRPAuthHandler
@@ -62,6 +65,7 @@ class PRPremote:
         self._prp_auth       = PRPAuthHandler(self)
         # == TX Buffer
         self._tx_buffer      = PrpTxBuffer()
+        self._tx_buffer.gate = self.stream_ok       # KOORDINATION>PRP-36: every PRP frame passes the BINARY gate
         # == RX Processor
         self._rx_processor   = PRP_RX_Processor(self)
         # == Transport Layer (L3, EXPERIMENTELL): auf AX.25-L2 aus (L2 sichert bereits, W8).
@@ -110,7 +114,9 @@ class PRPremote:
         try:
             ok = bool(check(self._to_call_str))
         except Exception as ex:
-            logger.warning(f"PRP [{getattr(self, '_uid', '?')}]: Telnet BINARY check failed: {ex}")
+            # called for every frame in and out, so a check that keeps failing must not flood the log
+            log_throttled(logger, logging.WARNING, ('prp_binary_check', str(getattr(self, '_uid', '?'))),
+                          f"PRP [{getattr(self, '_uid', '?')}]: Telnet BINARY check failed: {ex}")
             ok = False          # fail closed: no PRP on a stream that may not be transparent
         if not ok and not getattr(self, '_stream_warned', False):
             self._stream_warned = True
