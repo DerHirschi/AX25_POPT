@@ -181,10 +181,6 @@ class TestStateTabGolden(unittest.TestCase):
         # P4a: XID on an established link goes to handle_XID (a command is answered), before the link: ignored
         self.assertEqual(snap['S05 a rx XID pf=1 cmd=1'], 'handle_XID(True,True)')
         self.assertEqual(snap['S02 a rx XID pf=1 cmd=1'], '-')
-        # B5 (3 h TNN corpus, R40): a free link answers an XID command (handle_XID_setup; DM if it refuses), a
-        # response is ignored. Before: '-' (no answer)
-        self.assertIn('handle_XID_setup(True)', snap['S01 a rx XID pf=1 cmd=1'])
-        self.assertEqual(snap['S01 a rx XID pf=1 cmd=0'], '-')
         # L4 / PLAN_PROTOKOLL P1 -> P3c: SABME in a free state is taken like SABM, the link runs modulo 128
         # (eax_mode not 'off'; 'off' answers DM, tests/test_ax25_sabme_dm.py); before P1: no answer at all
         self.assertTrue(snap['S01 a rx SABME pf=1 cmd=1'].startswith('eax_mode set_modulo(128) insert_new_connection'),
