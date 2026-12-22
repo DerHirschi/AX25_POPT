@@ -155,10 +155,13 @@ def save_to_pickle_file(filename: str, data):
     # Format unchanged (pickle protocol 2). The old file stays valid if dumping fails, so the
     # former "load the old file first and write it back on error" fallback is not needed.
     # Same exceptions handled as before; others still reach the caller (old file kept).
+    # Returns False when the file was not written (CLEANUP>CONFIG-15 NIT).
     try:
         write_file_atomic(CFG_data_path + filename, lambda file: pickle.dump(data, file, 2), mode=CFG_SECRET_MODE)
     except (EOFError, TypeError) as e:
         logger.error(f"save_to_file Error: {filename}: {e!r} - old file kept")
+        return False
+    return True
 
 
 # what pickle.load raises for a damaged file (ImportError: a class of another version, raised on as before)
@@ -275,8 +278,7 @@ def save_station_CFG_to_file(conf: dict):
     exist_userpath(conf.get('stat_parm_Call', ''))
     file = '{1}{0}/stat{0}.popt'.format(conf.get('stat_parm_Call', ''), CFG_usertxt_path)
 
-    save_to_pickle_file(file, conf)
-    return True
+    return save_to_pickle_file(file, conf)
 
 
 def del_user_data(call: str):
