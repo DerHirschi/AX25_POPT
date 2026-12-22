@@ -23,7 +23,7 @@ from ax25.ax25_ports.telnet import own_calls
 from ax25.ax25_ports.telnet.access_log import TelnetAccessLog, safe_text, MAX_CALL_LEN
 from ax25.ax25_ports.telnet.security_hook import TelnetSecurity, ip_group
 from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
-from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output, MAX_LINE_LEN
+from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output, MAX_LINE_LEN, IAC, NOP
 from cfg.log_helpers import Throttle, log_throttled, mask_host
 from cfg.logger_config import logger, LOG_BOOK
 from fnc.socket_fnc import set_listen_reuse
@@ -65,6 +65,12 @@ MSG_ALREADY = 'Already connected.'
 MSG_IDLE = '*** Idle timeout. Bye.'
 MSG_LINE_CUT = '*** Line too long, cut to {n} characters.'
 MSG_TAKEN_OVER = '*** Session taken over by a new login.'
+# Client EOF (half close, e.g. 'printf ... | nc host port', KOORDINATION 22.12. decision A): the complete lines
+# received before it still run (at most EOF_MAX_LINES waiting ones), their output goes out, then the session ends -
+# at the latest EOF_DRAIN_SEC after the EOF. Without a complete line waiting the session ends at once, as before.
+EOF_MAX_LINES = 16
+EOF_DRAIN_SEC = 10.0
+EOF_QUIET_SEC = 1.0            # ONLINE: no output for this long and no input waiting = done
 TAKEOVER_WAIT_SEC = 10.0       # the new login waits this long for the old session to end (call free again)
 MSG_SHUTDOWN = '*** Telnet port closed. Bye.'
 
@@ -99,6 +105,14 @@ class TelnetSession:
         self._end_requested = ''
         self._input_queued = 0     # bytes in the port's command queue (T3)
         self.read_paused = False
+        self.eof_at = 0.0          # client EOF seen (half close): the waiting lines still run (decision A)
+        self.eof_done = False      # ... and the end is under way
+        self.last_line_at = 0.0    # last complete input line handed on (ONLINE)
+        self.out_total = 0         # bytes queued for the client so far (quiet check after EOF)
+        self._eof_out_seen = 0
+        self._eof_quiet_since = 0.0
+        self._eof_state = ''
+        self.online_out = 0        # out_total when the session went online: the link answered once it grows
 
     # ------------------------------------------------------------------ port thread
     def send(self, data: bytes):
@@ -118,6 +132,7 @@ class TelnetSession:
                 self._end_requested = self._end_requested or 'overflow'
                 return
             self._out += data
+            self.out_total += len(data)
 
     def end(self, by: str):
         """ PoPT ended the session (disconnect, refused): send the rest, then close. """
@@ -579,7 +594,7 @@ class TelnetServer:
             data = b''
         now = self._clock()
         if not data:
-            self._client_gone(session)
+            self._client_eof(session)
             return
         session.last_activity = now
         session.rx_count += len(data)
@@ -621,6 +636,7 @@ class TelnetServer:
                     self._after_login_step(session)
                 elif session.state == ONLINE:
                     session.input_added(len(line) + 1)
+                    session.last_line_at = now
                     self._port.submit_input(session, line + b'\r')
 
     def _after_login_step(self, session):
@@ -676,6 +692,9 @@ class TelnetServer:
 
     def _auth_result(self, session, ok: bool, reason: str, now: float):
         if session.state != LOGIN or session.login.state != AUTH_WAIT:
+            return
+        if session.eof_at and self._peer_reset(session):
+            self._client_gone(session)               # gone during the check (not a half close): never online
             return
         login = session.login
         call = login.call
@@ -777,6 +796,7 @@ class TelnetServer:
         session.queued_lines = list(login.queued_lines)
         login.pop_events()
         login.queued_lines = []
+        session.online_out = session.out_total
         session.queued_lines += session.editor.feed(b'')
         session.decoder.allow_binary(True)        # RFC 856 from now on, never in the login dialog
         self.security.login_ok(session.ip, call)
@@ -795,7 +815,7 @@ class TelnetServer:
             pass
 
     def _resume_reading(self, session):
-        if not session.read_paused or session.input_queued > RESUME_INPUT:
+        if not session.read_paused or session.input_queued > RESUME_INPUT or session.eof_at:
             return
         try:
             self._sel.register(session.sock, selectors.EVENT_READ, session)
@@ -817,6 +837,10 @@ class TelnetServer:
                 self._port.submit_client_closed(session)
         if session.state == LOGIN and session.takeover_until:
             self._takeover_step(session, now)
+        if session.eof_at and session.state in (LOGIN, ONLINE):
+            self._eof_step(session, now)
+            if session.state == CLOSED:
+                return
         if session.state == LOGIN:
             session.send_raw(session.login.tick(now))
             if session.login.state == CLOSED:
@@ -858,6 +882,75 @@ class TelnetServer:
             session.state = CLOSING
             session.end_by = reason
             session.close_at = self._clock() + FLUSH_TIMEOUT
+
+    def _client_eof(self, session):
+        """ recv() gave EOF: the client closed its sending side (or the whole connection). Complete lines that
+        still wait (auth result pending, typed ahead, handed to the port just now) run first (decision A). """
+        now = self._clock()
+        login = session.login
+        waiting = False
+        if session.state == LOGIN:
+            waiting = login.state == AUTH_WAIT or bool(session.takeover_until)
+            del login.queued_lines[EOF_MAX_LINES:]
+        elif session.state == ONLINE:
+            del session.queued_lines[EOF_MAX_LINES:]
+            waiting = bool(session.input_queued or session.queued_lines
+                           or (session.last_line_at and now - session.last_line_at < EOF_QUIET_SEC))
+        if not waiting:
+            self._client_gone(session)
+            return
+        # FIN alone does not tell a half close from a client that is gone (connect, send, close: auth flood
+        # R42). A harmless IAC NOP makes a gone client answer with RST -> _eof_step sees it and closes at once.
+        session.send_raw(bytes((IAC, NOP)))
+        if session.state == ONLINE:
+            session.online_out += 2                 # the NOP is no answer of the link
+        self._flush(session, now)
+        if session.state == CLOSED:
+            return
+        session.eof_at = now
+        session._eof_out_seen = session.out_total
+        session._eof_quiet_since = now
+        session._eof_state = session.state
+        self._pause_reading(session)                # nothing more to read; never resumed
+        session.read_paused = True
+
+    @staticmethod
+    def _peer_reset(session) -> bool:
+        try:
+            return bool(session.sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR))
+        except OSError:
+            return True
+
+    def _eof_step(self, session, now: float):
+        if self._peer_reset(session):
+            self._client_gone(session)               # fully closed (RST): no password check, no commands
+            return
+        if session.eof_done:
+            if now >= session.eof_at + EOF_DRAIN_SEC + FLUSH_TIMEOUT:
+                self._close(session, 'client')      # the port did not end it: close anyway
+            return
+        if session.state != session._eof_state:
+            # the login finished after the EOF: the typed-ahead lines go with the link (port thread)
+            session._eof_state = session.state
+            session._eof_out_seen = session.out_total
+            session._eof_quiet_since = now
+        if session.out_total != session._eof_out_seen:
+            session._eof_out_seen = session.out_total
+            session._eof_quiet_since = now
+        late = now >= session.eof_at + EOF_DRAIN_SEC
+        if session.state == LOGIN:
+            if not late and (session.login.state == AUTH_WAIT or session.takeover_until):
+                return
+            # login failed (or still no result): send what is queued, then close
+            session.eof_done = True
+            self._begin_close(session, 'client')
+            return
+        # the link may still wait for the old link of the call (port: OPEN_WAIT_SEC): quiet counts once it answered
+        link_quiet = session.out_total > session.online_out and now - session._eof_quiet_since >= EOF_QUIET_SEC
+        if not late and (session.input_queued or not link_quiet):
+            return
+        session.eof_done = True
+        self._port.submit_client_closed(session)    # the port ends the link -> session.end -> flush, close
 
     def _client_gone(self, session):
         """ TCP connection closed by the client (or broken). """

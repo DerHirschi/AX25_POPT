@@ -161,12 +161,19 @@ class TestTelnetLoginSoak(dauer._Stack):
         self._login(c, call, random.choice((PASSWORD, WRONG)), what)
 
     def _a_half_close(self, c, call, what):
-        if self._login(c, call, random.choice((PASSWORD, WRONG)), what):
+        # 'printf ... | nc' (decision A, R42): the lines sent before the EOF still run,
+        # their output comes, then the server closes (at the latest after EOF_DRAIN_SEC + FLUSH_TIMEOUT)
+        good = random.random() < 0.5
+        if self._login(c, call, PASSWORD if good else WRONG, what):
+            mark = b'piped-' + call.encode()
+            c.send(b'ECHO ' + mark + b'\r\n')
             try:
                 c.sock.shutdown(socket.SHUT_WR)
             except OSError:
                 pass
-            if not c.closed(15):
+            if good:
+                self.expect(c, mark, what)
+            if not c.closed(20):
                 self.problem(f'{what}: server kept a half closed login')
 
     def _a_type_ahead(self, c, call, what):

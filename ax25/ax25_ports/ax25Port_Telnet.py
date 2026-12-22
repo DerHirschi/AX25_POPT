@@ -42,6 +42,7 @@ MAX_CMDS_PER_LOOP = 200
 # a new login of a call whose last link to the node is still ending (DISC/UA, cleanup) waits this long for it:
 # a SABM on the old link would get DM ("Node refused the connection") - R42 soak
 OPEN_WAIT_SEC = 10.0
+OPEN_WAIT_MAX_DATA = 16 * 1024   # input kept while a login waits for the old link of its call
 
 
 def enforce_fixed_params(port_id: int) -> dict:
@@ -71,6 +72,7 @@ class TelnetPort(AX25Port):
         self._cmd_q = queue.SimpleQueue()
         self._stations = {}             # user call -> (VirtualStation, session)
         self._open_wait = {}            # user call -> (session, deadline): old link of the call still ending
+        self._open_wait_data = {}       # user call -> [bytes]: typed while waiting, sent once the link opens
         self._rx_frames = []
         self._next_tick = 0.0
         self._reserved = set()          # calls with a login in progress or a session
@@ -174,6 +176,7 @@ class TelnetPort(AX25Port):
         server = self.server
         for call, (session, _deadline) in list(self._open_wait.items()):
             self._open_wait.pop(call, None)
+            self._open_wait_data.pop(call, None)
             session.end(by)
             self.release_call(call)
         for call, (station, session) in list(self._stations.items()):
@@ -323,8 +326,17 @@ class TelnetPort(AX25Port):
                 self._open(session)
             elif cmd == 'data':
                 entry = self._stations.get(call)
+                waiting = self._open_wait.get(call)
                 if entry is not None and entry[1] is session:
                     if not entry[0].send_data(data):
+                        session.send(b'\r*** Input buffer full, input dropped.\r')
+                elif waiting is not None and waiting[0] is session:
+                    # the link is not open yet (old link of the call still ending): keep the input for it,
+                    # before it was dropped without a word (R42 login soak, half close)
+                    kept = self._open_wait_data.setdefault(call, [])
+                    if sum(len(chunk) for chunk in kept) + len(data) <= OPEN_WAIT_MAX_DATA:
+                        kept.append(bytes(data))
+                    else:
                         session.send(b'\r*** Input buffer full, input dropped.\r')
                 done = getattr(session, 'input_done', None)
                 if done is not None:
@@ -337,6 +349,7 @@ class TelnetPort(AX25Port):
                 if waiting is not None and waiting[0] is session:
                     # the client left while its login waited for the old link: nothing was opened
                     self._open_wait.pop(call, None)
+                    self._open_wait_data.pop(call, None)
                     session.end('client')
                     self.release_call(call)
 
@@ -344,6 +357,7 @@ class TelnetPort(AX25Port):
         call = session.call
         node = self.node_station()
         if not node or call in self._stations or own_call(call, node):     # L4: never our own call
+            self._open_wait_data.pop(call, None)
             session.end('refused')
             self.release_call(call)
             return
@@ -360,6 +374,9 @@ class TelnetPort(AX25Port):
         station.connect()
         for line in getattr(session, 'queued_lines', []) or []:
             station.send_line(line)
+        for chunk in self._open_wait_data.pop(call, []):
+            if not station.send_data(chunk):
+                session.send(b'\r*** Input buffer full, input dropped.\r')
 
     def _old_link(self, call: str, node: str) -> bool:
         """ The node still has a link with this call (the last session of the call is ending). """
