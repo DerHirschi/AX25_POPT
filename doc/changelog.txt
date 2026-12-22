@@ -12,6 +12,14 @@ Neu:
 - Hauptfenster, QSO: Zeitstempel je Kanal. Die Checkbox „Zeit“ in der oberen Statusleiste (neben ANSI) setzt die
   Uhrzeit (HH:MM) vor jede neue Zeile, gesendet und empfangen; nicht vor umbrochene Folgezeilen und nicht in die
   Sprachausgabe. Wird mit dem Kanal gespeichert. Die alte, abgeschaltete „T-S“-Checkbox ist damit ersetzt.
+- Hauptfenster, Seitenrahmen: Statt 13 Reitern mit abgeschnittenen Namen gibt es 6 Hauptreiter – Kanal, Global,
+  Stationen (Connects, MH, Tracer), Netz (Routing, Schema, Monitor), Post (BBS, Box-Mail, PRP) und den Plot. Die
+  zuletzt gewählten Reiter bleiben erhalten, auch die aus älteren Versionen.
+- Hauptfenster, Reiter Global: Schnellschalter in drei Gruppen. Betrieb: FWD aktiv (Weiterleiten der Box an/aus,
+  gespeichert; braucht die neue BBS-Schnittstelle, sonst ausgegraut), DX-Modus (ⓘ öffnet das DX-Fenster), Sperre
+  (eingehende Connects auf allen Ports abweisen), RX-Echo. Station: Baken, Tracer, Auto-Tracer, DX-Alarm. Ton /
+  Anzeige: Sound, Bell, Sprachausgabe (die Stimme im kleinen Menü daneben), Leisten (obere, untere, erweiterte
+  Statusleiste). Die Schalter folgen dem Zustand, auch wenn er im Menü, per CLI oder durch eine Regel geändert wird.
 - Hauptfenster: Die erweiterte obere Statusleiste (Pfeil ▸ mit den aufklappbaren Protokoll-Details) ist
   abschaltbar – im Reiter Global („Erweiterte Leiste“) und unter Einstellungen › Allgemein in der Zeile der
   Statusleisten. Aus: die obere Leiste wie bisher. Die Einstellung wird gespeichert; ab Werk an, Details zu.

@@ -168,12 +168,12 @@ class TestOptionalSaved(unittest.TestCase):
     def test_main_window_saves_and_global_tab_switches(self):
         import inspect
         from gui.guiMain import guiMain
-        from gui.guiMain.frames import guiMain_TabbedSideFrame
+        from gui.guiMain.frames import side_global
         src = inspect.getsource(guiMain)
         self.assertIn('guiCfg[DETAILS_ENABLED_KEY] = bool(self.setting_ax25_details.get())', src)
-        side = inspect.getsource(guiMain_TabbedSideFrame)
-        self.assertIn('variable=self._root_class.setting_ax25_details', side)
-        self.assertIn('command=self._root_class.apply_ax25_details', side)
+        side = inspect.getsource(side_global)          # Global tab, menu 'Bars' (side frame R41)
+        self.assertIn('variable=self._root.setting_ax25_details', side)
+        self.assertIn('command=self._root.apply_ax25_details', side)
 
 
 
