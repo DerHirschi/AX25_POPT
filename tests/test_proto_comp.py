@@ -448,10 +448,10 @@ class TestControlLineInsideText(unittest.TestCase):
         allow_peer. Only a frame that is the control line itself counts. """
 
     CASES = {
-        FAMILY_SP: (b'Hallo MD2ABC,\r//COMP 1\rschaltet bei mir die Kompression ein.\r73\r',
+        'sp': (b'Hallo MD2ABC,\r//COMP 1\rschaltet bei mir die Kompression ein.\r73\r',
                     b'R:261222/0512Z @:MD1BBS\r//COMP 1\r',
                     b'Text davor\r//comp on\r'),
-        FAMILY_TOP: (b'Hallo MD2ABC,\r#HUF:ON#\rist der Befehl bei TOP.\r73\r',
+        'top': (b'Hallo MD2ABC,\r#HUF:ON#\rist der Befehl bei TOP.\r73\r',
                      b'R:261222/0512Z @:MD1BBS\r#HUF:ON#\r',
                      b'Text davor\r#HUF:ON#\r'),
     }
