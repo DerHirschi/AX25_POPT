@@ -70,6 +70,31 @@ Neu:
   Partner oft Doppel liefert oder nicht erreichbar ist. „Als Partner anlegen…“ füllt nur den Partner-Editor
   vor; gespeichert wird erst mit OK/Speichern, eine Verbindung wird nicht aufgebaut. „Ablehnen“ blendet einen
   Vorschlag für 3 Monate aus, „Liegen lassen“ ändert nichts.
+- Hauptfenster: Protokoll-Details zum Aufklappen. Ein kleiner Pfeil links in der oberen Statusleiste öffnet darunter
+  drei Zeilen mit T1/T2/T3 samt Grenzen, N2 und Höchstwert, VS/VR, offenen Frames und MaxFrame, PacLen, RTT,
+  TX-Puffer, Bytes TX/RX, Protokoll (AX.25, mod 128), Port, Digis und Kompression. Die Statusleiste selbst bleibt
+  wie sie war. Zu (Standard) kosten die Details keinen Platz; offen/zu wird gespeichert.
+- Hauptfenster, Textfenster: QSO, Monitor und Eingabe nutzen eine Unicode-fähige Monospace-Schrift (DejaVu Sans
+  Mono, Noto Sans Mono, Liberation Mono, Consolas … – die erste vorhandene, sonst Courier wie bisher). Pfeile,
+  Kartensymbole und andere Zeichen kommen damit aus derselben Schrift, Tabellen und ASCII-Art bleiben spaltengenau.
+  Unter Einstellungen › Allgemein › Anzeige lässt sich eine andere Monospace-Schrift wählen; sie wirkt sofort.
+- Hauptfenster, QSO: Zeitstempel je Kanal. Die Checkbox „Zeit“ in der oberen Statusleiste (neben ANSI) setzt die
+  Uhrzeit (HH:MM) vor jede neue Zeile, gesendet und empfangen; nicht vor umbrochene Folgezeilen und nicht in die
+  Sprachausgabe. Wird mit dem Kanal gespeichert. Die alte, abgeschaltete „T-S“-Checkbox ist damit ersetzt.
+- Hauptfenster, Seitenrahmen: Statt 13 Reitern mit abgeschnittenen Namen gibt es 6 Hauptreiter – Kanal, Global,
+  Stationen (Connects, MH, Tracer), Netz (Routing, Schema, Monitor), Post (BBS, Box-Mail, PRP) und den Plot. Die
+  zuletzt gewählten Reiter bleiben erhalten, auch die aus älteren Versionen.
+- Hauptfenster, Reiter Global: Schnellschalter in drei Gruppen. Betrieb: FWD aktiv (Weiterleiten der Box an/aus,
+  gespeichert; braucht die neue BBS-Schnittstelle, sonst ausgegraut), DX-Modus (ⓘ öffnet das DX-Fenster), Sperre
+  (eingehende Connects auf allen Ports abweisen), RX-Echo. Station: Baken, Tracer, Auto-Tracer, DX-Alarm. Ton /
+  Anzeige: Sound, Bell, Sprachausgabe (die Stimme im kleinen Menü daneben), Leisten (obere, untere, erweiterte
+  Statusleiste). Die Schalter folgen dem Zustand, auch wenn er im Menü, per CLI oder durch eine Regel geändert wird.
+- Hauptfenster: Die erweiterte obere Statusleiste (Pfeil ▸ mit den aufklappbaren Protokoll-Details) ist
+  abschaltbar – im Reiter Global („Erweiterte Leiste“) und unter Einstellungen › Allgemein in der Zeile der
+  Statusleisten. Aus: die obere Leiste wie bisher. Die Einstellung wird gespeichert; ab Werk an, Details zu.
+- Hauptfenster, Kanalknöpfe: Eine kleine Marke rechts im Knopf zeigt die Kompression des Kanals (⇅● an, ⇅◐ eine
+  Richtung, ⇅? wird ausgehandelt, ⇅! Fehler, blasses ⇅: aus, die Gegenstation könnte). Sichtbar, sobald die
+  Kompression an der Verbindung hängt (DEV-FileTransfer); bis dahin gibt es keine Marke.
 - Direwolf-Monitor im Hauptfenster: Startet PoPT über einen Port ein Programm wie Dire Wolf, erscheint zwischen
   Text- und Tabellenmonitor eine schmale Leiste „≡ Dire Wolf“ mit dem Zustand (läuft, startet, abgestürzt …) und
   den Warnungen und Fehlern seit dem letzten Start. Ein Klick auf die Leiste oder Ziehen am Trenner öffnet die
@@ -1554,6 +1579,8 @@ Fixes:
   TCP-Server wartete ewig auf seine Adresse.
 - Betrieb ohne GUI: Der Zwischenspeicher für QSO-Texte hält je Verbindung höchstens 2048 Einträge. Bisher war er
   nur in Bytes begrenzt; viele kleine Einträge (ein Zeichen je Paket) brauchten so ein Vielfaches an Speicher.
+- Hauptfenster: Strg+Minus konnte die Textgröße unter 3 Punkt bringen (die Untergrenze wurde in einer falschen
+  Variablen gesetzt).
 - Hauptfenster, Monitor: Der Text-Monitor bleibt immer sichtbar (mindestens 4 Zeilen, höchstens die halbe
   Monitorhöhe). Vorher nahm beim Verkleinern des Fensters nur er ab: Mit einem neuen Profil auf einem
   1280×720-Bildschirm war er 1 Pixel hoch und nur der Tabellen-Monitor zu sehen. Der Platz kommt jetzt vom
