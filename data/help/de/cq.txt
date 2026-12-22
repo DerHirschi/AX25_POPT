@@ -1,0 +1,12 @@
+# PoPT CLI-Hilfe (cq, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short CQ rufen: eine Aussendung auf deinem Port
+@syntax CQ [Text]
+@see TALK, CONV, MH
+Sendet einmal "CQ de <dein Call>: <Text>" an CQ, auf dem Port, über den du
+mit diesem Knoten verbunden bist. Absender ist der Knoten. Wer antworten
+will, connectet den Knoten und erreicht dich mit TALK oder in CONV.
+Höchstens 79 Zeichen, nur einfache Zeichen (ohne Umlaute). Ein CQ je Call in
+5 Minuten, für den ganzen Knoten 6 je Stunde. Nur über Funk, nicht über
+Telnet ohne Login.
+Beispiel:
+  CQ Wer ist heute Abend in CONV?

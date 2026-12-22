@@ -23,6 +23,7 @@
   "CONNECT",
   "CONV",
   "CONVERS",
+  "CQ",
   "CSTAT",
   "DEST",
   "DXLIST",
@@ -315,7 +316,8 @@
   "BIRTHDAY",
   "GEB",
   "COMP",
-  "STAT"
+  "STAT",
+  "CQ"
  ],
  "ROUTING": [
   "NODES",
