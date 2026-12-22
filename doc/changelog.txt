@@ -1257,6 +1257,12 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Sicherheit, LZHUF: Komprimierte Daten einer Gegenstation konnten PoPT minutenlang beschäftigen und viel
+  Speicher belegen. Die Längenangabe vorn in den Daten wurde ungeprüft geglaubt: 8 Bytes, die 256 KiB ankündigten,
+  banden den Port-Thread rund 6 s, größere Angaben entsprechend länger. Möglich war das bei PRP schon vor dem Login
+  und beim mitgehörten FBB-Forward. Jetzt gilt je Verwendung eine Obergrenze: PRP-Frame 64 KiB, Binärmail 1 MiB,
+  Admin-Antwort 4 MiB. Daten, die vor der angekündigten Länge enden, werden sofort verworfen, und es gibt eine
+  Zeitgrenze je Aufruf. Ein betroffenes PRP-Frame wird verworfen, eine betroffene Binärmail abgelehnt.
 - Planer: Ein geplanter Lauf, der ohne Ausnahme mit Fehler endet (zum Beispiel Mail nicht gespeichert), stand
   nur in der Verlaufsliste. Jetzt steht er auch als Warnung im Log, höchstens einmal je Minute und Eintrag.
 - MCast-Station: Der C-Text folgt jetzt derselben Regel wie bei NODE und BOX. Vorher bekam ein Converse-Host

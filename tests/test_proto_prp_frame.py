@@ -272,7 +272,7 @@ class TestPrpLzhufBomb(unittest.TestCase):
             return None
         return float(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else -1.0
 
-    @unittest.expectedFailure   # TESTWACHE: LZHUF decode trusts the size header (8 byte payload -> 256 KiB loop ~6 s, 1 MiB ~25 s, 2 GiB alloc possible)
+    # fixed by DEV-FileTransfer (feature/lzhuf-fix): fnc/lzhuf.py refuses a lying size header
     def test_lying_size_header_is_refused_fast(self):
         took = self._time(1 << 18, limit=3)
         self.assertIsNotNone(took, '8-byte payload claiming 256 KiB: still decoding after 3 s (port thread)')

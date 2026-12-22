@@ -32,7 +32,7 @@ from bbs.bbs_fwd_pw import split_sid_line
 from cfg.constant import KISSDEVICES
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
-from fnc.lzhuf import LZHUF_Comp
+from fnc.lzhuf import LZHUF_Comp, MAX_OUT_MAIL, MAX_S_MAIL
 
 CFG_ON       = 'passive_fwd'            # main switch, off by default
 CFG_CALLS    = 'passive_fwd_calls'      # listed stations (base calls), empty by default
@@ -130,7 +130,7 @@ def decode_passive_bin(raw: bytes, crc16: bool):
         return None
     size = int.from_bytes(data[:4], 'little')
     try:
-        text = LZHUF_Comp().decode(data)
+        text = LZHUF_Comp().decode(data, max_out=MAX_OUT_MAIL, max_s=MAX_S_MAIL)
     except Exception:                   # broken data: any error of the decoder means "drop it"
         return None
     if not text or len(text) != size:
