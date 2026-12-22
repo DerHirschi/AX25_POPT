@@ -52,6 +52,12 @@ def encode(dg: Datagram) -> bytes:
     return bytes(PRP_FLAG + out + crc16_ccitt(bytes(out)))
 
 
+def est_len(data_len: int, answer: bool) -> int:
+    """ info length of a datagram before it is signed (air time estimate): frame 7 + body, ~1 % escaping """
+    body = _FIXED + (4 if answer else 0) + int(data_len) + TAG_LEN
+    return 2 + 3 + body + body // 100 + 2
+
+
 def _unescape(data: bytes) -> bytes:
     out = bytearray()
     i = 0
