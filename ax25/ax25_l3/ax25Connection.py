@@ -3018,7 +3018,6 @@ class AX25Conn:
         now = time.time()
         fwd = fwd_state(self)
         answers = [parse_answer(line) for line in data]
-        n_connected = sum(1 for a in answers if a is not None and not a[0])
         uid = getattr(self, 'uid', '')
         for line, answer in zip(data, answers):
             if answer is None:
@@ -3037,8 +3036,8 @@ class AX25Conn:
                 if expect is None:
                     logger.debug(f"Conn {uid}: '{tmp_line}' ignored, no connect command of ours before it")
                     continue
-                expect['seen'] += 1
-                if not target_matches(expect['target'], call, alias) and (expect['seen'] > 1 or n_connected > 1):
+                if not target_matches(expect['target'], call, alias):
+                    # never another destination than typed (Security SOLL S1): foreign text in the window
                     logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
                     continue
                 fwd.hops.append((str(self.to_call_str), str(getattr(self, '_to_call_alias', '') or '')))
