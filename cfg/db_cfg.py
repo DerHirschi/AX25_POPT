@@ -54,6 +54,7 @@ def getNew_db_maint_cfg() -> dict:
         check_on=True,
         check_weekday=6,
         conn_hist_keep_days=365,    # days the connection history is kept, 0 = never delete (DEV-DB)
+        net_inventory_purge_on=True,    # night job empties old rows of the network inventory (CORE>DB-5)
     )
 
 
@@ -86,7 +87,7 @@ def normalize_db_maint_cfg(raw) -> dict:
     if not isinstance(raw, dict):
         return default
     cfg = dict(raw)
-    for key in ('backup_on', 'check_on'):
+    for key in ('backup_on', 'check_on', 'net_inventory_purge_on'):
         cfg[key] = cfg[key] if isinstance(cfg.get(key), bool) else default[key]
     time = cfg.get('time')
     cfg['time'] = time.strip() if isinstance(time, str) and _TIME_RE.match(time.strip()) else default['time']

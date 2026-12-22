@@ -14,7 +14,8 @@ PN_AUTO_PATH = (0, 1, 2)                    # off / most current / best (fewest 
 LIST_FIELDS = ('local_dist', 'local_theme', 'block_bbs', 'block_call', 'web_bl_dist')
 BOOL_FIELDS = ('enable_fwd', 'auto_conn', 'single_auto_conn', 'bin_mode')
 TEXT_FIELDS = ('user', 'sysop', 'regio')
-FIELDS = TEXT_FIELDS + BOOL_FIELDS + LIST_FIELDS + ('pn_auto_path',)
+BALANCE_HOURS = (1, 168)                    # fwd_balance_fail_h (58d stage 2), default 6
+FIELDS = TEXT_FIELDS + BOOL_FIELDS + LIST_FIELDS + ('pn_auto_path', 'fwd_balance_fail_h')
 _LIST_CHECK = dict(local_dist=chk.check_word_list, local_theme=chk.check_word_list, web_bl_dist=chk.check_word_list,
                    block_bbs=chk.check_call_list, block_call=chk.check_call_list)
 
@@ -25,6 +26,7 @@ def form_from_cfg(pms_cfg: dict) -> dict:
     form.update({k: bool(pms.get(k, False)) for k in BOOL_FIELDS})
     form.update({k: ' '.join(str(x) for x in (pms.get(k) or [])) for k in LIST_FIELDS})
     form['pn_auto_path'] = str(pms.get('pn_auto_path', 1))
+    form['fwd_balance_fail_h'] = str(pms.get('fwd_balance_fail_h', 6))
     return form
 
 
@@ -65,6 +67,12 @@ def collect(pms_cfg: dict, form: dict) -> tuple:
     elif value is None:
         errors.append(('pn_auto_path', 'bbs_err_number', raw))
     # an unknown number (from a newer version) stays until the sysop changes it: only a warning (see warnings)
+    if 'fwd_balance_fail_h' in form:
+        hours, err = chk.check_int(form['fwd_balance_fail_h'], *BALANCE_HOURS)
+        if err:
+            errors.append(('fwd_balance_fail_h', err, str(form['fwd_balance_fail_h']).strip()))
+        else:
+            new['fwd_balance_fail_h'] = hours
     return new, errors
 
 

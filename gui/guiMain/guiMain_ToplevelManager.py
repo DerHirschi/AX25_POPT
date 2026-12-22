@@ -7,7 +7,7 @@ from cfg.logger_config import logger
 from gui.UserDB.guiUserDB import UserDB
 from gui.UserDB.guiUserDBoverview import UserDBtreeview
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon import AISmonitor
-from gui.aprs.guiAPRS_SMS.guiAPRS_pn_msg import APRS_msg_SYS_PN
+from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Main import APRSSettingsMain
 from gui.aprs.guiAPRS_wx_win import WXWin
 from gui.bbs_gui.bbs_MSGcenter_gui.guiBBS_MSG_center import MSG_Center
@@ -31,6 +31,7 @@ from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.statistic.window import StatWindow
 from gui.route_audit.window import RouteAuditWindow
+from gui.planner.window import PlannerWin
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
 from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
@@ -86,6 +87,7 @@ class ToplevelManager:
         self.wx_window              = None
         self.port_stat_win          = None
         self.route_audit_win        = None      # PRIO 73 route audit (gui/route_audit)
+        self.planner_win            = None      # PRIO 69 S4 planner window (gui/planner)
         self.mon_filter_win         = None   # G4 monitor filter dialog
         self.qso_export_win         = None   # G8b QSO export dialog
         self.locator_calc_window    = None
@@ -235,6 +237,9 @@ class ToplevelManager:
         if hasattr(self.BBS_fwd_q_list, 'tasker'):
             # TODO 2 Sec Tasker
             self.BBS_fwd_q_list.tasker()
+        planner_win = getattr(self, 'planner_win', None)    # PRIO 69 S4: only on a new planner state / gui_refresh_s
+        if hasattr(planner_win, 'tasker'):
+            planner_win.tasker()
         # APRS SMS
         #self.update_aprs_spooler_task()
 
@@ -334,7 +339,7 @@ class ToplevelManager:
             'wx_win': (self.wx_window, WXWin),
             'locator_calc': (self.locator_calc_window, LocatorCalculator),
             'aprs_mon': (self.aprs_mon_win, AISmonitor),
-            'aprs_msg': (self.aprs_pn_msg_win, APRS_msg_SYS_PN),
+            'aprs_msg': (self.aprs_pn_msg_win, APRSMessageWindow),       # PRIO 32 M5
             'pms_fwq_q': (self.BBS_fwd_q_list, BBS_fwd_Q),
             'pms_msg_center': (self.MSG_Center_win, MSG_Center),
             'pms_new_msg': (self.newPMS_MSG_win, BBS_newMSG),
@@ -343,6 +348,7 @@ class ToplevelManager:
             'PortStat': (self.port_stat_win, lambda root: StatWindow(root, manager_attr='port_stat_win')),
             'route_audit': (self.route_audit_win,
                             lambda root: RouteAuditWindow(root, manager_attr='route_audit_win')),
+            'planner': (self.planner_win, PlannerWin),
             'fwdPath': (self.fwd_Path_plot_win, FwdGraph),
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
@@ -501,6 +507,7 @@ class ToplevelManager:
             self.wx_window,
             self.port_stat_win,
             self.route_audit_win,
+            self.planner_win,
             self.userdb_win,
             self.userDB_tree_win,
             self.aprs_mon_win,

@@ -191,5 +191,18 @@ class TestTextsAndImports(unittest.TestCase):
         self.assertEqual(res.stdout.strip().splitlines()[-1:], ['ok'], res.stderr[-2000:])
 
 
+
+class TestBalanceHours58d(unittest.TestCase):
+    def test_form_and_bounds(self):
+        cfg = getNew_BBS_cfg()
+        form = general_model.form_from_cfg(cfg)
+        self.assertEqual(form['fwd_balance_fail_h'], '6')
+        for raw, value, err in (('12', 12, ''), ('1', 1, ''), ('168', 168, ''), ('0', 6, 'bbs_err_range'),
+                                ('169', 6, 'bbs_err_range'), ('x', 6, 'bbs_err_number')):
+            new, errors = general_model.collect(cfg, dict(form, fwd_balance_fail_h=raw))
+            self.assertEqual(new['fwd_balance_fail_h'], value, raw)
+            self.assertEqual([e[1] for e in errors if e[0] == 'fwd_balance_fail_h'], [err] if err else [], raw)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -30,7 +30,9 @@ class TestSystemPn(unittest.TestCase):
     def setUp(self):
         logging.disable(logging.CRITICAL)
         self.addCleanup(logging.disable, logging.NOTSET)
-        p = mock.patch('bbs.bbs_main.build_msg_header', side_effect=lambda row, addr, *_bid: {'mid': row[1], 'addr': addr})
+        def header(row, addr, *_bid):
+            return {'mid': row[1], 'addr': addr, 'bid_mid': f'{row[1]}_MD1BBS'}     # the real one always sets a BID
+        p = mock.patch('bbs.bbs_main.build_msg_header', side_effect=header)
         self.header = p.start()
         self.addCleanup(p.stop)
 
@@ -46,7 +48,8 @@ class TestSystemPn(unittest.TestCase):
         msg = bbs.new_msg.call_args[0][0]
         self.assertEqual((msg['message_type'], msg['receiver'], msg['recipient_bbs']), ('P', 'MD3USR', ''))
         self.assertEqual((msg['sender'], msg['subject'], msg['msg']), ('MD1BBS', 'PoPT: Port 1 down', b'a\rb'))
-        bbs._db.bbs_insert_msg_fm_fwd.assert_called_once_with(msg_struc={'mid': 41, 'addr': 'MD1BBS.#TEST.DEU.EU'})
+        bbs._db.bbs_insert_msg_fm_fwd.assert_called_once_with(msg_struc={'mid': 41, 'addr': 'MD1BBS.#TEST.DEU.EU',
+                                                                                   'bid_mid': '41_MD1BBS'})
         self.assertEqual(bbs._sys_pn_q, [])
 
     def test_local_only_no_forward_no_redirect(self):

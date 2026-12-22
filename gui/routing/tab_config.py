@@ -22,6 +22,7 @@ from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.auto_model import mode_texts, collect_auto, link_from_auto, link_off_from_auto, auto_iid, \
     auto_peers_for_config, is_auto_link
@@ -30,6 +31,8 @@ from gui.routing.link_dialog import LinkDialog, port_choices
 from gui.routing import param_tips as pt
 
 # (key, string key); TNN PARMS number in the text
+WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
+WRAP_LIMIT = 160           # px: IP > kernel and limits; 49 px too wide in RU/UK/ES with 10 % wider fonts (R40)
 PARAMS = [
     ('min_quality', 'rt_par_min_quality'),
     ('l3_max_lt', 'rt_par_l3_max_lt'),
@@ -200,13 +203,13 @@ class ConfigTab(ttk.Frame):
     def _build_params(self, frame):
         s = self._getTabStr
         box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=6)
-        box.pack(side=tk.LEFT, anchor='n', padx=4, pady=4)
+        box.grid(row=0, column=0, sticky='nw', padx=4, pady=4)
         self._params = {}
-        half = (len(PARAMS) + 1) // 2           # two column groups: the frame must not scroll (B-0400)
+        half = len(PARAMS)      # one column group, the status beacon beside it (B-0400, fit check 22.12.)
         for index, (key, text_key) in enumerate(PARAMS):
             low, high = PARAM_LIMITS[key]
             row, col = index % half, 3 * (index // half)
-            label = ttk.Label(box, text=s(text_key))
+            label = ttk.Label(box, text=s(text_key), wraplength=WRAP_PARAM, justify=tk.LEFT)
             label.grid(row=row, column=col, sticky='w', padx=(2 if not col else 12, 2), pady=1)
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
@@ -221,9 +224,8 @@ class ConfigTab(ttk.Frame):
         """Status beacon (like TNN Statusbake): interval and the radio ports it goes out on."""
         s = self._getTabStr
         box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=6)
-        box.pack(side=tk.LEFT, anchor='n', padx=4, pady=4)
-        ttk.Label(box, text=s('rt_hint_beacon'), wraplength=320, justify=tk.LEFT).grid(
-            row=0, column=0, columnspan=3, sticky='w', pady=(0, 6))
+        box.grid(row=0, column=1, sticky='nw', padx=4, pady=4)
+        # the hint behind ⓘ (user 22.12.: the page fits 1280x720 with wider fonts, no scroll bar)
         _default, low, high = BEACON_LIMITS['status_interval']
         label = ttk.Label(box, text=s('rt_beacon_interval'))
         label.grid(row=1, column=0, sticky='w', padx=2, pady=1)
@@ -234,7 +236,9 @@ class ConfigTab(ttk.Frame):
         ttk.Label(box, text=f'{low}…{high}').grid(row=1, column=2, sticky='w')
         param_tip(pt.BEACON_INTERVAL, label, spin)
         ports = ttk.Label(box, text=s('rt_beacon_ports'))
-        ports.grid(row=2, column=0, columnspan=3, sticky='w', pady=(6, 1))
+        ports.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 1))
+        # the hint behind ⓘ, in a column that is there anyway (user 22.12.: fits 1280x720 with wider fonts)
+        info_icon(box, s('rt_hint_beacon')).grid(row=2, column=2, sticky='e', pady=(6, 1))
         param_tip(pt.BEACON_PORTS, ports)
         self._beacon_ports = {}         # port_id -> BooleanVar
         choices = sorted(port_choices(self._win.popt).items())
@@ -287,8 +291,7 @@ class ConfigTab(ttk.Frame):
         my_ip_entry.grid(row=0, column=1, padx=4)
         param_tip(pt.IP_MY, my_ip_label, my_ip_entry)
         trace_owned(self, self._my_ip, 'write', lambda *_a: self._mark())
-        ttk.Label(own, text=s('rt_hint_my_ip'), wraplength=340, justify=tk.LEFT).grid(
-            row=1, column=0, columnspan=3, sticky='w')
+        info_icon(own, s('rt_hint_my_ip')).grid(row=0, column=2, sticky='w')      # user 22.12.: hint behind ⓘ
 
         routes = ttk.LabelFrame(left, text=s('rt_ip_static_routes'), padding=4)
         routes.pack(fill=tk.BOTH, expand=True, pady=4)
@@ -313,12 +316,18 @@ class ConfigTab(ttk.Frame):
         kernel = ttk.LabelFrame(right, text=s('rt_ip_kernel'), padding=4)
         kernel.pack(fill=tk.X)
         self._k_enabled = tk.BooleanVar(self)
-        k_on = ttk.Checkbutton(kernel, text=s('rt_chk_kernel_on'), variable=self._k_enabled, command=self._mark)
-        k_on.grid(row=0, column=0, columnspan=2, sticky='w')
-        param_tip(pt.ip_kernel_key('enabled'), k_on)
+        # the text wraps beside the box (a ttk.Checkbutton cannot wrap): it was 32 px too wide in UK/ES, R40
+        k_row = ttk.Frame(kernel)
+        k_row.grid(row=0, column=0, columnspan=2, sticky='w')
+        k_on = ttk.Checkbutton(k_row, variable=self._k_enabled, command=self._mark)
+        k_on.pack(side=tk.LEFT)
+        k_text = ttk.Label(k_row, text=s('rt_chk_kernel_on'), wraplength=WRAP_LIMIT, justify=tk.LEFT)
+        k_text.pack(side=tk.LEFT)
+        k_text.bind('<Button-1>', lambda _e: k_on.invoke())
+        param_tip(pt.ip_kernel_key('enabled'), k_on, k_text)
         self._k_dev, self._k_ip = tk.StringVar(self), tk.StringVar(self)
         for row, (key, text_key, var, width) in enumerate((('dev', 'rt_lbl_kernel_dev', self._k_dev, 10),
-                                                           ('ip', 'rt_lbl_kernel_ip', self._k_ip, 18)), start=1):
+                                                           ('ip', 'rt_lbl_kernel_ip', self._k_ip, 16)), start=1):
             label = ttk.Label(kernel, text=s(text_key))
             label.grid(row=row, column=0, sticky='w')
             entry = ttk.Entry(kernel, textvariable=var, width=width)
@@ -335,7 +344,7 @@ class ConfigTab(ttk.Frame):
         self._limits = {}
         for row, key in enumerate(LIMITS_RANGE):
             low, high = LIMITS_RANGE[key]
-            label = ttk.Label(limits, text=s(f'rt_lim_{key}'))
+            label = ttk.Label(limits, text=s(f'rt_lim_{key}'), wraplength=WRAP_LIMIT, justify=tk.LEFT)
             label.grid(row=row, column=0, sticky='w')
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
@@ -362,7 +371,7 @@ class ConfigTab(ttk.Frame):
 
         noip = ttk.LabelFrame(third, text=s('rt_ip_no_ip_links'), padding=4)
         noip.pack(fill=tk.BOTH, expand=True, pady=4)
-        ttk.Label(noip, text=s('rt_hint_no_ip_links'), wraplength=220, justify=tk.LEFT).pack(anchor='w')
+        info_icon(noip, s('rt_hint_no_ip_links')).pack(anchor='w')       # user 22.12.: hint behind ⓘ
         self._noip = tk.Listbox(noip, selectmode=tk.MULTIPLE, height=4, exportselection=False)
         self._noip.pack(fill=tk.BOTH, expand=True)
         param_tip(pt.IP_NO_IP_LINKS, self._noip)

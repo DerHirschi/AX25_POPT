@@ -10,7 +10,7 @@ from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import get_strTab
 from gui.aprs.guiAPRS_symbol_tab import APRSymbolTab
-from schedule.guiPoPT_Scheduler import PoPT_Set_Scheduler
+from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.popt_sched import getNew_schedule_config
 
 

@@ -24,8 +24,10 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'notify',           # notification targets and bot tokens: no remote redirect of alerts (B-0224)
     'gpio_cfg',         # pin direction and start values switch hardware (PTT, relays) (SECURITY-58 L3)
     'aprs_srv',         # built-in APRS server: listener, bind, allowed networks, password hash (PRIO 74)
+    'stat_audit_export',    # audit export: writes a file on this computer (DEV-Statistik U8)
     'dx_mode_cfg',      # DX mode: stops beacons, forward and transfers on radio ports (PRIO 53, B-0403)
     'printer_cfg',      # devices, files and lpr: no remote redirect of printed QSOs (CONFIG>TNC-5)
+    'automation_rules_cfg',     # own rules: radio and GPIO actions, PRP/web never write them (R40)
 ))
 
 
@@ -37,10 +39,12 @@ LOCAL_ONLY_SECTIONS = frozenset((
 # key starting with the rest). Whole local only sections: LOCAL_ONLY_SECTIONS above.
 LOCAL_FIELDS = {
     # own_call: a UI pipe must not send under a foreign call set remotely or by an import (PIPE S9 SOLL-2);
-    # rx_max_kib: the disk limit of the receive file stays with the local sysop (S9)
+    # rx_max_kib: the disk limit of the receive file stays with the local sysop (S9);
+    # Proto/permanent: a file must not turn a pipe into a connected station that takes connects to the own call
+    # into a local backend, nor keep it over a restart (SECURITY>CONFIG-11 SOLL-4, hardening review R40)
     'pipe_cfgs':    frozenset(('pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_address',
                                'pipe_parm_own_call', 'pipe_parm_rx_max_kib',
-                               'pipe_be_send_at_init')),
+                               'pipe_be_send_at_init', 'pipe_parm_Proto', 'pipe_parm_permanent')),
     # program, its config file and arguments, the generated config (devices, PTT) and whether PoPT writes
     # it, start on launch, local KISS port (DEV-Security, SECURITY>CONFIG-2)
     'ext_process':  frozenset(('exe', 'conf', 'extra_args', 'gen', 'conf_mode', 'autostart', 'kiss_port')),
@@ -71,7 +75,8 @@ RUNTIME_SECTIONS = frozenset((
 # Runtime sub keys inside config keys: always the local values (export leaves them out, import and remote
 # writes keep the local ones).
 RUNTIME_SUBKEYS = {
-    'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
+    'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c',
+                      'aprs_msgwin_layout'),     # window state of this machine (CONFIG>APRS-9)
     'gui_main_parm': ('gui_parm_connect_history',),
     'mh_cfg':        ('dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive'),   # last_alive: downtime (A16)
 }

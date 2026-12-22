@@ -35,7 +35,7 @@ class RxEchoSettings(SettingsTab):
         warn = ttk.Label(self, anchor='w')
         warn.grid(row=0, column=0, sticky='w')
         show_state(warn, 'wait', self._get('echo_warning'))
-        ttk.Label(self, text=self._get('cfg_echo_hint'), wraplength=1000, justify='left',
+        ttk.Label(self, text=self._get('cfg_echo_hint'), wraplength=900, justify='left',
                   foreground=state_color(self, 'off')).grid(row=1, column=0, sticky='w', pady=(2, 8))
         if len(self._port_ids) < 2:
             ttk.Label(self, text=self._get('cfg_echo_no_ports')).grid(row=2, column=0, sticky='w')

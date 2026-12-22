@@ -87,7 +87,6 @@ class SimConn(AX25Conn):
         self.RTT_Timer = RTT(self)
         self.tx_byte_count = self.rx_byte_count = self.tx_pack_count = self.rx_pack_count = 0
         self.ft_obj = None
-        self.pipe = None
         self.bbs_connection = None
         # simulation side
         self.tx_raw = bytearray()       # application data to send
@@ -146,9 +145,6 @@ class SimConn(AX25Conn):
         self.l2_end_reason = 'failed'
         self._event('n2_fail')
         self.send_DISC_ctlBuf()
-
-    def _del_pipe(self):
-        pass
 
     def _bbsFwd_disc(self):
         return False

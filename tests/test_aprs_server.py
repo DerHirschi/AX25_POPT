@@ -7,12 +7,13 @@ import selectors
 import socket
 import time
 import unittest
+from unittest import mock
 
 from ax25aprs import aprs_server
 from ax25aprs.aprs_passcode import passcode_matches
 from ax25aprs.aprs_server import APRSServer, check_config, getNew_APRS_srv_cfg
 from ax25aprs.aprs_srv_filter import APRSServerFilter, parse_filter
-from ax25aprs.aprs_srv_sec import APRSServerSecurity, address_class, norm_ip
+from ax25aprs.aprs_srv_sec import APRSServerSecurity, address_class, brake_key, norm_ip
 
 POS = {'from': 'MD1ABC', 'to': 'APRS', 'format': 'uncompressed', 'latitude': 50.0, 'longitude': 8.0,
        'symbol_table': '/', 'symbol': '>', 'path': ['MD9DIG*', 'WIDE2-1']}
@@ -64,7 +65,7 @@ class SecStub:
 
     def login_wait_ip(self, service, ip):
         self._do('login_wait_ip', service, ip)
-        return 0.0
+        return self._wait
 
     def report(self, service, ip, kind, **kw):
         self._do('report', service, ip, kind, **kw)
@@ -215,7 +216,7 @@ class TestLoginRules(unittest.TestCase):
         peer.close()
 
     def test_raising_wait_check_falls_back_to_own_lock(self):
-        self.stub._raise = {'login_wait'}
+        self.stub._raise = {'login_wait_ip'}
         for _ in range(5):
             client, peer = _fake_client(self.srv, '203.0.113.9')
             self.srv._line(client, b'user MD1ABC pass wrong', time.time())
@@ -325,10 +326,12 @@ class TestServerSockets(unittest.TestCase):
         scanner.sendall(b'GET / HTTP/1.1\r\n\r\n')
         self.read_until(scanner, 'never', 0.5)
         self.assertEqual(len(self.stub.names('check_data')), 1)
-        a, b, c = self.connect(), self.connect(), self.connect()
+        socks = [self.connect() for _ in range(aprs_server.LOOPBACK_MAX + 1)]
         time.sleep(0.3)
-        self.assertEqual(self.srv.status()['clients'], 2)                 # at most 2 per address
+        # this machine has its own slots (R40 SOLL-3); per address for outside: TestHardeningR40
+        self.assertEqual(self.srv.status()['clients'], aprs_server.LOOPBACK_MAX)
         self.assertGreaterEqual(self.srv.counts['refused'], 1)
+        self.assertEqual(len(socks), aprs_server.LOOPBACK_MAX + 1)
 
     def test_refused_by_security_gets_no_byte(self):
         self.stub._accept = False
@@ -494,3 +497,157 @@ class TestPublicNotice(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class _Active:
+    """ security system with master switch (is_active), counting like SecStub """
+
+    def __init__(self, on=True, boom=False):
+        self.active = True
+        self.on, self.boom, self.calls = on, boom, []
+
+    def is_active(self):
+        if self.boom:
+            raise RuntimeError('state broken')
+        return self.on
+
+    def __getattr__(self, name):
+        def fnc(*a, **kw):
+            self.calls.append((name, a))
+            return 0.0 if name.startswith('login_wait') else True
+        return fnc
+
+
+class TestHardeningR40(unittest.TestCase):
+    """ SECURITY>APRS-9 (R40) """
+
+    def _five_fails(self, sec, ip='203.0.113.5'):
+        for _ in range(5):
+            sec.login_fail(ip, 'MD1ABC', 'bad_secret')
+
+    def test_system_switched_off_own_brake(self):
+        """ SOLL-1: active True but is_active() False -> the own FailLock brakes """
+        stub = _Active(on=False)
+        sec = APRSServerSecurity(get_security=lambda: stub)
+        self.assertFalse(sec.external)
+        self._five_fails(sec)
+        self.assertGreater(sec.login_wait('203.0.113.5', 'MD1ABC'), 0)
+        self.assertFalse(sec.admit('203.0.113.5'))
+        self.assertEqual(stub.calls, [])
+
+    def test_active_system_own_brake_too(self):
+        """ MUSS-1: also with the system on, the own FailLock counts and brakes """
+        stub = _Active(on=True)
+        sec = APRSServerSecurity(get_security=lambda: stub)
+        self.assertTrue(sec.external)
+        self._five_fails(sec, '192.168.1.5')                 # private address, too
+        self.assertGreater(sec.login_wait('192.168.1.5', 'MD1ABC'), 0)
+        self.assertFalse(sec.admit('192.168.1.5'))
+
+    def test_state_raises_fails_closed(self):
+        sec = APRSServerSecurity(get_security=lambda: _Active(boom=True))
+        self.assertFalse(sec.admit('203.0.113.5'))
+        self.assertFalse(sec.external)
+
+    def test_ipv6_per_64(self):
+        sec = APRSServerSecurity(get_security=lambda: None)
+        for n in range(1, 6):
+            sec.login_fail(f'2001:db8::{n}', 'MD1ABC', 'bad_secret')
+        self.assertFalse(sec.admit('2001:db8::abcd'))
+        self.assertTrue(sec.admit('2001:db8:1::1'))
+        self.assertEqual(brake_key('::ffff:198.51.100.7'), '198.51.100.7')
+        self.assertEqual(brake_key('::1'), '::1')
+
+    def test_wait_per_address_only(self):
+        """ SOLL-2: no wait per call - a stranger cannot lock out the real user by his call """
+        stub = _Active(on=True)
+        sec = APRSServerSecurity(get_security=lambda: stub)
+        sec.login_wait('203.0.113.5', 'MD1ABC')
+        self.assertEqual([c[0] for c in stub.calls], ['login_wait_ip'])
+
+    def _srv(self, **cfg):
+        stub = SecStub()
+        sec = APRSServerSecurity(get_security=lambda: stub)
+        base = dict(getNew_APRS_srv_cfg(), secret=aprs_server.hash_secret('a-long-server-pw'))
+        return APRSServer(dict(base, **cfg), 'MD9SRV-10', security=sec), stub
+
+    def test_short_password_without_pbkdf2(self):
+        srv, stub = self._srv()
+        with mock.patch.object(aprs_server, 'verify_secret', return_value=False) as ver:
+            client, peer = _fake_client(srv, '203.0.113.5')
+            srv._line(client, b'user MD1ABC pass short', time.time())
+            peer.close()
+        ver.assert_not_called()
+        self.assertEqual(srv.counts['login_fail'], 1)
+        self.assertEqual(len(stub.names('report')), 1)
+
+    def test_pbkdf2_budget(self):
+        srv, _stub = self._srv()
+        with mock.patch.object(aprs_server, 'verify_secret', return_value=False) as ver:
+            for n in range(aprs_server.PBKDF2_BUDGET + 4):
+                client, peer = _fake_client(srv, f'203.0.113.{n + 10}')
+                srv._line(client, b'user MD1ABC pass a-wrong-long-password', time.time())
+                self.assertEqual(client.sock.fileno(), -1)
+                peer.close()
+        self.assertEqual(ver.call_count, aprs_server.PBKDF2_BUDGET)
+        self.assertEqual(srv.counts['busy'], 4)
+        self.assertEqual(srv.counts['login_fail'], aprs_server.PBKDF2_BUDGET)   # busy is no failed login
+        # loopback still logs in while the budget is used up (without the password check)
+        client, peer = _fake_client(srv, '127.0.0.1')
+        srv._line(client, b'user MD1ABC pass a-long-server-pw', time.time())
+        self.assertTrue(client.logged_in)
+        self.assertFalse(client.secret_ok)
+        peer.close()
+
+    def test_loopback_own_slots(self):
+        """ SOLL-3: outside clients fill the pre-login slots, 127.0.0.1 still gets in """
+        srv, _stub = self._srv(bind='192.168.1.2', allow=['203.0.113.0/24'], public=True, max_clients=4)
+        srv._sel = selectors.DefaultSelector()
+        peers = []
+
+        class LSock:
+            def __init__(self, ip):
+                self.ip = ip
+
+            def accept(self):
+                a, b = socket.socketpair()
+                peers.append(b)
+                return a, (self.ip, 40000)
+        try:
+            for n in range(4):
+                srv._lsock = LSock(f'203.0.113.{n + 1}')
+                srv._accept()
+            outside = len(srv._clients)
+            self.assertEqual(outside, 2)                     # pre-login limit max_clients // 2
+            for c in list(srv._clients.values()):
+                c.logged_in = True
+            for _ in range(3):
+                srv._lsock = LSock('203.0.113.1')
+                srv._accept()
+            self.assertEqual(sum(1 for c in srv._clients.values() if c.ip == '203.0.113.1'),
+                             aprs_server.MAX_PER_IP)           # at most 2 per outside address
+            outside = len(srv._clients)
+            for _ in range(aprs_server.LOOPBACK_MAX + 1):
+                srv._lsock = LSock('127.0.0.1')
+                srv._accept()
+            self.assertEqual(len(srv._clients) - outside, aprs_server.LOOPBACK_MAX)
+        finally:
+            for c in list(srv._clients.values()):
+                c.sock.close()
+            for p in peers:
+                p.close()
+
+    def test_bad_allow_does_not_start(self):
+        """ SOLL-4: only unreadable allow entries must not mean 'no list' (= wider reach) """
+        base = dict(getNew_APRS_srv_cfg(), bind='192.168.1.2', secret='x', public=True)
+        self.assertEqual(aprs_server.check_config(dict(base, allow=['kaputt'])), 'bad_allow')
+        self.assertEqual(aprs_server.check_config(dict(base, allow=['192.168.1.0/24', 'x'])), 'bad_allow')
+        self.assertEqual(aprs_server.check_config(dict(base, allow=['192.168.1.0/24', ' '])), '')
+
+    def test_bind_error_closes_socket(self):
+        srv, _stub = self._srv(port=10093 + 341)
+        fake = mock.MagicMock()
+        fake.bind.side_effect = OSError(98, 'in use')
+        with mock.patch.object(aprs_server.socket, 'socket', return_value=fake):
+            self.assertEqual(srv.start(), (False, 'bind_failed'))
+        fake.close.assert_called_once()

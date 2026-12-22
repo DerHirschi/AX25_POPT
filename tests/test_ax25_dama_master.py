@@ -297,8 +297,7 @@ class TestMasterPortHook(unittest.TestCase):
         def other():
             port.others += 1
             return False
-        port._tx_pipe_buf = other
-        port._tx_UI_buf = lambda: False
+        port._tx_UI_buf = other             # first stage after the links (the old pipe stage is gone, R40)
         port._tx_digi_buf = lambda: False
         port._tx_rxecho_buf = lambda: False
         port.connections = {c.uid: c for c in conns}

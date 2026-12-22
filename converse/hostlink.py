@@ -43,6 +43,7 @@ class HostLink:
         # state dump to this new neighbour, passed on in pieces (and the lines behind it)
         self.backlog    = deque()
         self.backlog_bytes = 0
+        self.burst      = 0                 # bytes for this link in the current delivery (_lsend/_pump)
         self.pending    = None              # callable() -> bytes the transport still has to send
         self._rate      = deque()
         self._rate_warned = False

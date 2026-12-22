@@ -25,7 +25,7 @@ MAIN = (('eax_mode', 'parm_eax_mode'), ('dama_slave_mode', 'parm_dama_slave_mode
         ('dama_masters', 'parm_dama_masters'), ('dama_master', 'parm_dama_master'))
 EXPERT_EAX = (('eax_maxframe', 'parm_eax_maxframe'), ('eax_fallback_tries', 'parm_eax_fallback_tries'),
               ('eax_burst_max_s', 'parm_eax_burst_max_s'), ('eax_dm_fallback', 'parm_eax_dm_fallback'),
-              ('eax_xid', 'parm_eax_xid'))
+              ('eax_xid', 'parm_eax_xid'), ('eax_xid_answer_s', 'parm_eax_xid_answer_s'))
 EXPERT_SLAVE = (('dama_min_frames', 'parm_dama_min_frames'), ('dama_window_s', 'parm_dama_window_s'),
                 ('dama_lost_s', 'parm_dama_lost_s'), ('dama_back_s', 'parm_dama_back_s'))
 EXPERT_MASTER = (('dama_tout_s', 'parm_dama_tout_s'), ('dama_max_prio', 'parm_dama_max_prio'),

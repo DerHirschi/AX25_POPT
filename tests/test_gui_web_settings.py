@@ -139,8 +139,8 @@ class TestRunState(unittest.TestCase):
         self.assertEqual(wm.run_state(None, True), ('wait', 'web_run_noservice', ''))
         self.assertIsNone(wm.run_state(None, False))
 
-    def test_sys_not_available_yet(self):
-        self.assertFalse(wm.sys_available())
+    def test_sys_available_stage_a(self):
+        self.assertTrue(wm.sys_available())         # SYS-Web stage A (read only) is built
 
     def test_plain_on_net(self):
         cfg = getNew_web_cfg()
@@ -260,12 +260,20 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(self.tab.save_config())
         self.assertEqual(self.cfg.get_web_cfg()['bbs']['map_tiles'], 'fetch')
 
-    def test_sys_switch_greyed_out_with_note(self):
+    def test_sys_switch_usable_stage_a(self):
         widget = self.tab._widgets['sys']['enabled']
-        self.assertTrue(widget.instate(['disabled']))
-        self.assertIn('W4', self.tab._start_labels['sys'].cget('text'))
-        self.tab._vars['sys']['host'].set('0.0.0.0')                  # typing keeps the note
-        self.assertIn('W4', self.tab._start_labels['sys'].cget('text'))
+        self.assertFalse(widget.instate(['disabled']))                 # SYS-Web stage A is built
+        self.assertNotIn('W4', self.tab._start_labels['sys'].cget('text'))
+
+    def test_sys_switch_greyed_out_with_note_if_not_available(self):
+        from unittest import mock
+        with mock.patch.object(wm, 'sys_available', return_value=False):
+            self.tab._sys_unavailable()
+            widget = self.tab._widgets['sys']['enabled']
+            self.assertTrue(widget.instate(['disabled']))
+            self.assertIn('W4', self.tab._start_labels['sys'].cget('text'))
+            self.tab._vars['sys']['host'].set('0.0.0.0')              # typing keeps the note
+            self.assertIn('W4', self.tab._start_labels['sys'].cget('text'))
 
     def pump(self, until, timeout=3.0):
         import time

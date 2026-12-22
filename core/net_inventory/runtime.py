@@ -8,6 +8,7 @@ import threading
 
 from cfg.logger_config import logger
 from core.net_inventory import catalog as cat
+from core.net_inventory import profiles
 from core.net_inventory.inventory import NetInventory, register_netrom
 from core.shutdown_steps import ShutdownStep
 
@@ -95,6 +96,7 @@ def start_net_inventory(handler, shutdown=None):
     try:
         inv = NetInventory(store, cfg, ports=lambda: _port_names(handler), own_bases=lambda: _own_bases(handler))
         register_netrom(inv, handler)
+        inv.register_profiles(profiles.FEED)      # T1: profiles of own connections (switched on only here)
         inv.start()
     except Exception as ex:
         logger.error(f"NetInventory: start failed: {ex!r}", exc_info=True)

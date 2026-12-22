@@ -25,6 +25,22 @@ class CliCmdUserDB(CliModulBase):
         CliCmd('PRMAIL', 2, 'cmd_set_pr_mail',    short_key='cmd_help_set_prmail', area='user'),
         CliCmd('EMAIL',  0, 'cmd_set_e_mail',     short_key='cmd_help_set_email', area='user'),
         CliCmd('WEB',    3, 'cmd_set_http',       short_key='cmd_help_set_http', area='user'),
+        # WinSTOP remote commands (cli/cli_winstop.py): hidden, whole words only, same rights as NAME
+        CliCmd('CITY',     0, 'cmd_set_qth',      short='WinSTOP: like QTH', help_key='si', area='user',
+               hidden=True),
+        CliCmd('LOCATOR',  0, 'cmd_set_loc',      short='WinSTOP: like LOC', help_key='si', area='user',
+               hidden=True),
+        CliCmd('SI',       0, 'cmd_winstop_si',   short='WinSTOP: send own name, QTH, locator', help_key='si',
+               area='user', hidden=True),
+        CliCmd('PERSONAL', 0, 'cmd_winstop_si',   short='WinSTOP: like SI', help_key='si', area='user',
+               hidden=True),
+        # private data of WinSTOP users: ignored, nothing stored, not in the command log
+        CliCmd('TEL',      0, 'cmd_winstop_ignore', short='WinSTOP: ignored', help_key='si', area='user',
+               hidden=True, log_args='none'),
+        CliCmd('BIRTHDAY', 0, 'cmd_winstop_ignore', short='WinSTOP: ignored', help_key='si', area='user',
+               hidden=True, log_args='none'),
+        CliCmd('GEB',      0, 'cmd_winstop_ignore', short='WinSTOP: ignored', help_key='si', area='user',
+               hidden=True, log_args='none'),
     )
 
     def __init__(self, cli_main):
@@ -113,7 +129,7 @@ class CliCmdUserDB(CliModulBase):
         if not self._parameter:
             return ''                       # only shows the stored value
         try:
-            guest = self._cliMain.is_unproven_guest()
+            guest = self._cliMain.call_unproven()   # a passed BBS login proves the call (NIT-1)
         except Exception as ex:             # unknown: refuse, the value stays as it was
             logger.error(f"User-DB guest check failed: {ex!r}")
             guest = True
@@ -136,12 +152,33 @@ class CliCmdUserDB(CliModulBase):
                 replace('\n', ''). \
                 replace('\r', '')
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             return "\r" \
                    f"{self._getTabStr_CLI('cli_name_set')}: {self._user_db_ent.Name}" \
                    "\r"
 
         logger.error("User-DB Error. cmd_set_name NO ENTRY FOUND !")
         return "\r # USER-DB Error !\r"
+
+    # ============================================
+    # User-DB sync (DEV-UserDB A3 S0): a field the station set itself has the source 'U'
+    def _note_self_edit(self):
+        note = getattr(self._user_db, 'note_local_edit', None)
+        if not callable(note):
+            return
+        try:
+            note(self._user_db_ent.call_str, 'U')
+        except Exception as ex:     # never lose the stored value because of the source mark
+            logger.error(f"User-DB note_local_edit failed: {ex!r}")
+
+    # ============================================
+    # WinSTOP: //SI answer, private fields ignored
+    def cmd_winstop_si(self):
+        return self._cliMain.winstop_si_answer()
+
+    @staticmethod
+    def cmd_winstop_ignore():
+        return ''
 
     # ============================================
     # QTH  & STR CMD
@@ -160,6 +197,7 @@ class CliCmdUserDB(CliModulBase):
                 replace('\n', ''). \
                 replace('\r', '')
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             return "\r" \
                    f"{self._getTabStr_CLI('cli_qth_set')}: {self._user_db_ent.QTH}" \
                    "\r"
@@ -186,6 +224,7 @@ class CliCmdUserDB(CliModulBase):
                 replace('\n', ''). \
                 replace('\r', '')
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             # self._connection.set_distance()
             self._user_db.set_distance(self._user_db_ent.call_str)
             if self._user_db_ent.Distance:
@@ -216,6 +255,7 @@ class CliCmdUserDB(CliModulBase):
                 replace('\n', ''). \
                 replace('\r', '')
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             return "\r" \
                    f"{self._getTabStr_CLI('cli_zip_set')}: {self._user_db_ent.ZIP}" \
                    "\r"
@@ -240,6 +280,7 @@ class CliCmdUserDB(CliModulBase):
                                         .replace('\n', '')
                                         .replace('\r', '')).upper()
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             return "\r" \
                    f"{self._getTabStr_CLI('cli_prmail_set')}: {self._user_db_ent.PRmail}" \
                    "\r"
@@ -288,6 +329,7 @@ class CliCmdUserDB(CliModulBase):
                 replace('\n', ''). \
                 replace('\r', '')
             self._user_db_ent.last_edit = conv_time_DE_str()
+            self._note_self_edit()
             return "\r" \
                    f"{self._getTabStr_CLI('cli_http_set')}: {self._user_db_ent.HTTP}" \
                    "\r"

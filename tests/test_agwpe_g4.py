@@ -12,7 +12,7 @@ from unittest import mock
 
 from ax25.ax25_l2 import ax25AGWPE
 from ax25.ax25_l2.ax25AGWPE import (AGWPEHandler, AGW_PORT_ALL, AGW_OUTSTANDING_DEFAULT, AGW_Y_POLL_S,
-                                    AGW_Y_SILENT_S)
+                                    AGW_Y_SILENT_S, AGW_Y_HOLD_POLL_S)
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_AGWPE_TCP import AGWPE_TCP
 from cfg.default_config import getNew_port_cfg
@@ -156,6 +156,32 @@ class TestFlowControl(unittest.TestCase):
         self.agw.y_query(100.0 + AGW_Y_SILENT_S)
         self.assertTrue(self.agw.y_query_due(100.0 + AGW_Y_SILENT_S + 1.0))
         self.assertTrue(self.agw.flow)
+
+    def test_hanging_server_is_held(self):
+        # R40-A1: answered 'y' before, then silent (stopped): no burst, flow control stays on, slower queries
+        self.agw.outstanding = 3
+        self.agw.y_query(100.0)
+        self.agw.decode_tnc(agw_frame('y', data=struct.pack('<I', 8)))
+        self.agw.y_query(101.0)
+        with self.assertLogs(LOGGER, 'WARNING'):
+            self.assertTrue(self.agw.y_query_due(101.0 + AGW_Y_SILENT_S))
+        self.agw.y_query(101.0 + AGW_Y_SILENT_S)
+        self.assertFalse(self.agw.y_query_due(101.0 + AGW_Y_SILENT_S + AGW_Y_POLL_S * 2))
+        self.assertTrue(self.agw.y_query_due(101.0 + AGW_Y_SILENT_S + AGW_Y_HOLD_POLL_S))
+        self.assertTrue(self.agw.flow)
+        self.assertFalse(self.agw.tx_ready())
+        with self.assertLogs(LOGGER, 'INFO'):
+            self.agw.decode_tnc(agw_frame('y', data=struct.pack('<I', 0)))
+        self.assertTrue(self.agw.tx_ready())
+
+    def test_reset_link_forgets_the_answer(self):
+        self.agw.decode_tnc(agw_frame('y', data=struct.pack('<I', 0)))
+        self.agw.reset_link()
+        self.agw.outstanding = 3
+        self.agw.y_query(100.0)
+        with self.assertLogs(LOGGER, 'WARNING'):
+            self.assertFalse(self.agw.y_query_due(100.0 + AGW_Y_SILENT_S))
+        self.assertFalse(self.agw.flow)
 
     def test_reset_link(self):
         self.agw.outstanding = 3

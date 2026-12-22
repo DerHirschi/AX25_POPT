@@ -84,6 +84,36 @@ def main():
             time.sleep(0.05)
 
 
+def _feed(s, clients: dict, a) -> bool:
+    """ one recv of a client: frames counted, EOF closes it. True = data read (there may be more) """
+    num, buf, frames = clients[s]
+    try:
+        data = s.recv(4096)
+    except BlockingIOError:
+        return False                # nothing more right now
+    except OSError:
+        data = b''
+    if not data:
+        print(f'client {num} closed', flush=True)
+        del clients[s]
+        s.close()
+        return False
+    buf += data
+    parts = buf.split(b'\xc0')
+    buf = parts.pop()
+    for part in parts:
+        if part:
+            frames += 1
+            print(f'kiss frame {num} {len(part)}', flush=True)
+    clients[s] = [num, buf, frames]
+    if a.close_after and frames >= a.close_after:
+        print(f'client {num} closed by fake', flush=True)
+        del clients[s]
+        s.close()
+        return False
+    return True
+
+
 def _kiss_loop(a, srv):
     """ fake Dire Wolf KISS TCP server; ends like the plain loop (exit_after) """
     t0 = time.monotonic()
@@ -100,6 +130,12 @@ def _kiss_loop(a, srv):
                 except OSError:
                     continue
                 if len(clients) >= a.max_clients:
+                    # a client that closed may still have unread data (the reconnect closes it just before the
+                    # new connect): read everything that is there first, so its place is free (deterministic)
+                    for old in list(clients):
+                        while old in clients and _feed(old, clients, a):
+                            pass
+                if len(clients) >= a.max_clients:
                     print(f'client refused (max {a.max_clients})', flush=True)
                     c.close()
                     continue
@@ -108,28 +144,8 @@ def _kiss_loop(a, srv):
                 clients[c] = [count, b'', 0]
                 print(f'client {count} connected', flush=True)
                 continue
-            num, buf, frames = clients[s]
-            try:
-                data = s.recv(4096)
-            except OSError:
-                data = b''
-            if not data:
-                print(f'client {num} closed', flush=True)
-                del clients[s]
-                s.close()
-                continue
-            buf += data
-            parts = buf.split(b'\xc0')
-            buf = parts.pop()
-            for part in parts:
-                if part:
-                    frames += 1
-                    print(f'kiss frame {num} {len(part)}', flush=True)
-            clients[s] = [num, buf, frames]
-            if a.close_after and frames >= a.close_after:
-                print(f'client {num} closed by fake', flush=True)
-                del clients[s]
-                s.close()
+            if s in clients:
+                _feed(s, clients, a)
     print('fake: exiting', flush=True)
     for c in clients:
         c.close()
