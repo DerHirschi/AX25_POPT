@@ -270,6 +270,11 @@ class DxMode:
         if variant and new_ports:
             self._set_variant(new_ports, variant)
         self._write_state(True)
+        if not new_ports:
+            # already on for all these ports (KOORDINATION>CORE-31): no log line, message or dx_mode event;
+            # a takeover by hand/rule (alarm tail off) is kept in the state file above
+            logger.debug(f"DX mode: already on for port(s) {sorted(chosen)} ({by})")
+            return True
         end = time.strftime('%H:%M', time.localtime(until)) if until else '-'
         text = f"DX mode on: port(s) {', '.join(map(str, sorted(chosen)))}, by {by}, ends at {end} at the latest"
         logger.info(text)
