@@ -13,6 +13,7 @@ import threading
 import time
 
 from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from converse.engine import ConverseEngine
 from cfg.converse_cfg import normalize_host_link, normalize_hostname, normalize_station_call, base_call, \
@@ -395,6 +396,11 @@ class LocalConverse:
             return False
         if p.held:
             logger.info(f"Converse: incoming host link from {p.name} over TCP refused: held by the sysop")
+            return False
+        if p.locked and p.retrytime > self._engine._clock():
+            # locked after 'loop detect' (TNN: one hour): not again at once over TCP (R40 SOLL-5)
+            log_throttled(logger, logging.INFO, ('converse-tcp-locked', p.name),
+                          f"Converse: incoming host link from {p.name} over TCP refused: locked")
             return False
         from cli.converse_tcp import TcpHostLink
         link = TcpHostLink.accepted(self, p.name, sock, ip, port, to_radio=p.cfg.get('to_radio', False))
@@ -1141,6 +1147,10 @@ class LocalConverse:
         if ok:
             logger.info(f"Converse: host links switched {text}")
         return ok, text
+
+    def link_queue(self) -> int:
+        """ Bytes per link and delivery the engine may send at most (TCP send queue sizing) """
+        return int(self._engine.limits.get('link_queue') or 0)
 
     def host_status(self) -> dict:
         rows = self.link_rows()

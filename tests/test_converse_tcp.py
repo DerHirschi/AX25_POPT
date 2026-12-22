@@ -544,6 +544,29 @@ class TestServer(unittest.TestCase):
         c.settimeout(3)
         self.assertTrue(c.recv(100).startswith(b'/\xff\x80HOST md1pop'))
 
+    def test_a_broken_link_does_not_end_the_thread(self):
+        """ R40 SOLL-4: an exception in the work of one link drops that link, not the thread and server """
+        from cli import converse_tcp
+        self.srv.configure(True, '127.0.0.1', self.port, [('bb1', '127.0.0.1')])
+        real = converse_tcp.TcpHostLink.received
+        broken = []
+
+        def received(link, data):
+            if not broken:
+                broken.append(link)
+                raise RuntimeError('test')
+            return real(link, data)
+
+        with patch.object(converse_tcp.TcpHostLink, 'received', received), \
+                self.assertLogs('PoPT', 'ERROR') as logs:
+            c1 = raw_client(self.port, b'/\xff\x80HOST md2pop 9.9 n\r')
+            self.assertTrue(closed_by_server(c1))
+            c1.close()
+            c2 = raw_client(self.port, b'/\xff\x80HOST md2pop 9.9 n\r')
+            self.addCleanup(c2.close)
+            self.assertTrue(wait_for(lambda: any(l is not broken[0] and f.lines for l, f in self.links)))
+        self.assertIn('failed', '\n'.join(logs.output))
+
     def test_foreign_protocol_and_no_host_line(self):
         self.srv.configure(True, '127.0.0.1', self.port, [('bb1', '127.0.0.1')])
         self.sec.ok_check = False                       # e.g. HTTP: the security system says so
@@ -775,6 +798,18 @@ class TestLocalServer(unittest.TestCase):
         c.close()
         self.assertEqual(B.lc.engine.link_items(), [])
 
+
+    def test_partner_locked_after_loop_is_refused(self):
+        """ R40 SOLL-5: a partner locked after 'loop detect' may not come back over TCP at once """
+        B = self.server([dict(name='md1nod', call='', mode='accept', addr='127.0.0.1', enabled=True)])
+        p = B.lc._permlinks.get('md1nod')
+        p.locked, p.retrytime = True, self.clock.t + 3600
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            c = raw_client(self.port, b'/\xff\x80HOST md1nod 9.9 n\r')
+            self.assertTrue(closed_by_server(c))
+        c.close()
+        self.assertTrue(any('refused: locked' in x for x in logs.output), logs.output)
+        self.assertEqual(B.lc.engine.link_items(), [])
 
 # ---------------------------------------------------------------------------------- CONV C (sysop CLI)
 class TestConvC(unittest.TestCase):
