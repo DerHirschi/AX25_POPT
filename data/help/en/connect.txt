@@ -12,6 +12,8 @@ with a port filter (e.g. Telnet) the best allowed way is used; without one:
 An own station of this host (call or alias, see ALIAS) is linked inside
 the host, nothing goes on the air; C! always uses AX.25.
 C -12 is C <call of this node>-12 (TNN, like Flexnet).
+A line typed while the link is set up cancels it and runs as a command
+(TI, MH, another C; B logs out); an empty line only cancels.
 Examples:
   C MD1ABC
   C MD1ABC 1

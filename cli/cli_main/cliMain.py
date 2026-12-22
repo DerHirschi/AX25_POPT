@@ -325,6 +325,7 @@ class DefaultCLI(object):
         self._banner_noted      = False
         self._node_line_buf     = b''       # NODE: line start without CR yet (TNN); not ConverseCLI._line_buf
         self._node_line_drop    = False     # NODE: an over-long line is dropped up to its end of line
+        self._quiet_unknown     = False     # NODE: line that cancelled a connect setup - unknown word: no text
         self._cmd_rest          = b''       # input after the command line (split_cmd_line)
         self._cmd               = b''
         self._last_line         = b''
@@ -1322,7 +1323,7 @@ class DefaultCLI(object):
                     self._log_cmd(known[0], cmd_log.RES_DENIED)
                 else:
                     self._log_cmd(inp_cmd, cmd_log.RES_UNKNOWN)
-                return self._unknown_cmd_text()
+                return '' if self._quiet_unknown else self._unknown_cmd_text()
 
             # == Mehrere Treffer
             if len(treffer) > 1:
@@ -1861,8 +1862,14 @@ class DefaultCLI(object):
                 self.send_output(f'\r # Max. {self.max_frame_lines} lines per frame\r', env_vars=False)
                 return
             # CR, LF and CRLF alike: the command sees one CR (a CRLF client was 'unknown command')
-            self._exec_input(line.rstrip(b'\r\n') + b'\r' if line[-1:] in (b'\r', b'\n') else line)
+            line = line.rstrip(b'\r\n') + b'\r' if line[-1:] in (b'\r', b'\n') else line
+            if self.state_index == 4:
+                self._cancel_setup_and_run(line)
+            else:
+                self._exec_input(line)
             new_cli = getattr(self._connection, 'cli', self)
+            if self.state_index == 4 and self._crone_state_index != 100 and new_cli is self:
+                continue            # 'C ...' set up: the next line of the frame cancels it (TNN)
             if new_cli is not self or self._crone_state_index == 100 or self.state_index != 1:
                 rest, self._node_line_buf = rest + self._node_line_buf, b''     # a held start of a line goes along
             if new_cli is not self and new_cli is not None:
@@ -1905,8 +1912,22 @@ class DefaultCLI(object):
         return complete
 
     def _splits_frame(self) -> bool:
-        """ Line by line only for a CLI without prefix that allows it, in the command state (1) """
-        return self.split_frame_lines and not self.prefix and self.state_index == 1
+        """ Line by line only for a CLI without prefix that allows it, in the command state (1) and while an
+            onward connect is set up (4): TNN waits for the end of line there too """
+        return self.split_frame_lines and not self.prefix and self.state_index in (1, 4)
+
+    def _cancel_setup_and_run(self, line: bytes):
+        """ NODE like TNN (TEST03 22.12., mitschnitte/tnn03_connect_pending*): a line while the onward connect
+            is set up cancels it without a word and then runs as a command line - TI, MH, a new C, B logs out;
+            an unknown word gives only the prompt. An empty line is the plain cancel of _s4. """
+        if self._connection.LINK_Connection:
+            self._connection.link_disco()
+        self.change_cli_state(1)
+        self._quiet_unknown = True
+        try:
+            self._exec_input(line)
+        finally:
+            self._quiet_unknown = False
 
     def _exec_input(self, data: bytes):
         self._raw_input = bytes(data)
