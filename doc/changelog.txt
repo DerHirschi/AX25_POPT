@@ -1,9 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
-- Weiter-Connect über einen Knoten: „reconnected to“ schaltet nur noch zur Station direkt davor zurück, und zwar
-  auf das gespeicherte Rufzeichen, nicht auf das aus der Zeile. Danach gibt es keinen automatischen SYS-Login,
-  ebenso nicht nach einem Connect auf einen Alias. Erkannt werden nur noch echte Zeilenanfänge (keine
+- Weiter-Connect über einen Knoten: „reconnected to“ zählt nur noch nach einem eigenen Verlassen-Befehl (B, BYE,
+  Q, QUIT, D …, innerhalb von 3 Minuten) und schaltet nur zur Station direkt davor zurück, und zwar auf das
+  gespeicherte Rufzeichen, nicht auf das aus der Zeile. Beendet die Gegenstation selbst, bleibt das Rufzeichen
+  stehen. Nach einem Wechsel des Rufzeichens durch eine Zeile des Knotens gibt es nie einen automatischen
+  SYS-Login. Erkannt werden nur noch echte Zeilenanfänge (keine
   Monitor-Ausgabe, kein Text, der über Rahmengrenzen zusammengesetzt ist). Chat-Zeilen wie „c ok“ gelten nicht
   mehr als Connect-Befehl.
 - APRS: Datenquelle und Ansicht für den neuen Seitenreiter „APRS“ (APRS-Nachrichten wie die BBS-Liste): Zeit, Von,

@@ -1,16 +1,18 @@
 """
 Onward connect, Security bug hunt on r42 (SECURITY>AX25-36): MUSS 1 'reconnected to' took the call of the answer
-line and armed the SYS auto login again; SOLL 2 line start faked over frame borders; SOLL 3 monitor payload; SOLL 4
+line and armed the SYS auto login again (KOORDINATION>AX25-44: only after our leave command, in the window; no SYS
+auto login after any call change by a line); SOLL 2 line start faked over frame borders; SOLL 3 monitor payload; SOLL 4
 '-0'; SOLL 5 AutoConnTask's exact destination replaced by the alias of its command; NIT 6 chat as alias, NIT 7
 LF line ends, NIT 8 non ASCII command and the cut TX tail. Calls and aliases are free inventions (MD<n>xxx).
 """
 import cli  # noqa: F401  (import order: avoids circular imports)
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from ax25.ax25_l3.ax25Connection import AX25Conn
-from ax25.ax25_l3.fwd_connect import RX_LINE_MAX, command_target, fwd_state
+from ax25.ax25_l3.fwd_connect import FWD_CONNECT_WINDOW_S, RX_LINE_MAX, command_target, fwd_state, is_leave_command
 from test_ax25_fwd_connect_r42 import _Base
 
 
@@ -19,6 +21,7 @@ class _Sec(_Base):
         super().setUp()
         self.conn.call_by_alias = False
         self.conn.call_by_reconnect = False
+        self.conn.call_by_line = False
 
     def onward(self):
         """ start MD6NOD -> C BOX (MD1BBS) -> C MD1DX """
@@ -31,6 +34,7 @@ class _Sec(_Base):
 class TestMust1Reconnected(_Sec):
     def test_alias_hit_with_another_call_not_taken(self):
         self.onward()
+        self.send(b'B\r')
         self.assertFalse(self.rx(b'*** reconnected to BOX:MD1SYS\r'))
         self.assertEqual(self.remote(), ('MD1DX', ''))
         self.assertTrue(self.rx(b'*** reconnected to BOX:MD1BBS\r'))
@@ -40,30 +44,35 @@ class TestMust1Reconnected(_Sec):
 
     def test_only_the_hop_directly_below(self):
         self.onward()
+        self.send(b'B\r')
         self.assertFalse(self.rx(b'*** reconnected to MD6NOD\r'))       # the start call, two hops down
         self.assertEqual(self.remote(), ('MD1DX', ''))
         self.assertTrue(self.rx(b'*** reconnected to BOX\r'))           # the node names the alias only
         self.assertEqual(self.remote(), ('MD1BBS', 'BOX'))
+        self.send(b'BYE\r')
         self.assertTrue(self.rx(b'*** reconnected to MD6NOD-0\r'))
         self.assertEqual(self.remote(), ('MD6NOD', ''))                # SOLL 4: -0 dropped
         self.assertIs(self.conn.call_by_alias, False)
         self.assertTrue(self.conn.call_by_reconnect, 'back on the start call by a line: unproven')
 
     def test_reconnected_without_hops(self):
+        self.send(b'B\r')
         self.assertFalse(self.rx(b'*** reconnected to MD6NOD\r'))
         self.assertIs(self.conn.call_by_reconnect, False)
 
     def test_a_new_onward_connect_is_no_reconnect(self):
         self.onward()
+        self.send(b'B\r')
         self.assertTrue(self.rx(b'*** reconnected to BOX:MD1BBS\r'))
         self.send(b'C MD4XXX\r')
         self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
         self.assertIs(self.conn.call_by_reconnect, False)
 
     def test_no_sys_auto_login_on_an_unproven_call(self):
-        for unproven, state in ((True, 1), (False, 6)):
+        for unproven, by_line, state in ((True, True, 1), (False, True, 1), (False, False, 6)):
             conn = SimpleNamespace(cli_type=None, pipe=None, _init_cli=mock.Mock(), cli=mock.Mock(),
-                                   user_db_ent=SimpleNamespace(sys_pw_autologin=True), call_unproven=unproven)
+                                   user_db_ent=SimpleNamespace(sys_pw_autologin=True), call_unproven=unproven,
+                                   call_by_line=by_line)
             AX25Conn._reinit_cli(conn)
             conn.cli.change_cli_state.assert_called_once_with(state=state)
 
@@ -72,6 +81,38 @@ class TestMust1Reconnected(_Sec):
             conn = SimpleNamespace(call_by_alias=alias, call_by_reconnect=reconnect)
             self.assertIs(AX25Conn.call_unproven.fget(conn), unproven)
         self.assertIs(AX25Conn.call_unproven.fget(SimpleNamespace()), False)
+
+
+class TestReconnectWindow(_Sec):
+    """ KOORDINATION>AX25-44: a reconnect only after our own leave command, within the window """
+
+    def test_without_a_leave_command_ignored(self):
+        self.onward()
+        self.assertFalse(self.rx(b'*** reconnected to BOX:MD1BBS\r'))
+        self.assertEqual(self.remote(), ('MD1DX', ''))
+
+    def test_window_runs_out(self):
+        self.onward()
+        self.send(b'B\r', now=time.time() - FWD_CONNECT_WINDOW_S - 1)
+        self.assertFalse(self.rx(b'*** reconnected to BOX:MD1BBS\r'))
+
+    def test_one_leave_command_one_reconnect(self):
+        self.onward()
+        self.send(b'B\r')
+        self.assertTrue(self.rx(b'*** reconnected to BOX:MD1BBS\r'))
+        self.assertFalse(self.rx(b'*** reconnected to MD6NOD\r'))
+        self.assertEqual(self.remote(), ('MD1BBS', 'BOX'))
+
+    def test_leave_words(self):
+        for line in (b'B', b'bye', b' Q ', b'quit', b'D', b'disc', b'exit'):
+            self.assertTrue(is_leave_command(line), line)
+        for line in (b'B MD1ABC', b'by', b'Bye now', b'', b'\xc3B'):
+            self.assertFalse(is_leave_command(line), line)
+
+    def test_any_call_change_by_a_line_no_auto_login(self):
+        self.send(b'C MD4XXX\r')
+        self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
+        self.assertIs(self.conn.call_by_line, True)
 
 
 class TestSoll2LineStart(_Sec):

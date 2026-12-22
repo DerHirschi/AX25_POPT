@@ -232,6 +232,8 @@ class AX25Conn:
         # ... went back to an earlier hop on a node's 'reconnected to' line (fwd_connect): unproven too, never SYS
         # auto login (Security MUSS AX25-36); call_unproven is either
         self.call_by_reconnect = False
+        # ... any call change by a node's line (fwd_connect): never the SYS auto login (KOORDINATION>AX25-44)
+        self.call_by_line = False
         """ IO Buffer AX25 Packet Handling """
         self.tx_buf_ctl   = []     # Buffer for CTL (S) Frame to send on next Cycle
         self.tx_buf_2send = []     # Buffer for Sending. Will be processed in ax25PortHandler
@@ -1582,8 +1584,9 @@ class AX25Conn:
         if self.pipe:
             return
         self._init_cli()
-        if hasattr(self.user_db_ent, 'sys_pw_autologin') and not self.call_unproven:
-            # never for a call a node's line gave (fwd_connect: alias answer, 'reconnected to'; Security MUSS 36)
+        if hasattr(self.user_db_ent, 'sys_pw_autologin') and not self.call_unproven \
+                and getattr(self, 'call_by_line', False) is not True:
+            # never for a call a node's line gave (fwd_connect; Security MUSS 36, KOORDINATION>AX25-44)
             if self.user_db_ent.sys_pw_autologin :
                 self.cli.change_cli_state(state=6)
                 return
@@ -3048,11 +3051,16 @@ class AX25Conn:
             again, call, alias = answer
             tmp_line = line.decode('ASCII', 'ignore').strip()
             if again:
+                if not fwd.expecting_back(now):
+                    # KOORDINATION>AX25-44: no leave command of ours before it (or the hop ended by itself)
+                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, no leave command of ours before it")
+                    continue
                 hop = fwd.back_to(call, alias)
                 if hop is None:
                     logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} is not the hop below on this link")
                     continue
                 call, alias = hop[0], hop[1] or alias   # MUSS AX25-36: the stored hop, never the answer's call
+                fwd.expect_back = 0.0
                 unproven = bool(hop[2]) if len(hop) > 2 else False
                 reconnect = True
             else:
@@ -3074,6 +3082,7 @@ class AX25Conn:
             self._to_call_alias = alias
             self.call_by_alias = unproven       # before the user DB entry and the CLI (R43)
             self.call_by_reconnect = reconnect
+            self.call_by_line = True
             if unproven:
                 logger.info(f"Conn {uid}: {call} taken from the node's answer to an alias, unproven for CLI rights "
                             f"and the user DB type")

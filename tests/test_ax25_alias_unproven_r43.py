@@ -57,9 +57,11 @@ class TestCallByAlias(_Base):
         self.send(b'C MD4XXX\r')
         self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
         self.assertIs(self.conn.call_by_alias, False)
+        self.send(b'B\r')
         self.assertTrue(self.rx(b'*** reconnected to BOX:MD5BOX\r'))
         self.assertEqual(self.remote(), ('MD5BOX', 'BOX'))
         self.assertTrue(self.conn.call_by_alias)
+        self.send(b'B\r')
         self.assertTrue(self.rx(b'NOD:MD6NOD} Reconnected to NOD:MD6NOD\r'))
         self.assertEqual(self.conn.to_call_str, 'MD6NOD')
         self.assertIs(self.conn.call_by_alias, False)       # the call we connected ourselves

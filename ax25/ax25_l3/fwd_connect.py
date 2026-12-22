@@ -21,6 +21,10 @@ a mail, a foreign station's text): the link took a call it never connected to. N
    the bottom), its call SSID exact (an answer with the alias only: the alias of that hop). The link goes back to
    the STORED hop (call, alias), never to the call of the answer line (Security MUSS AX25-36). A call we went back
    to this way is unproven (conn.call_by_reconnect): no SYS auto login, the line may be foreign text.
+   KOORDINATION>AX25-44: like a connect, a reconnect counts only after our own leave command over this link
+   (LEAVE_WORDS: B, BYE, Q, QUIT, D, DISC, ... as the whole line) within FWD_CONNECT_WINDOW_S; a hop that ends by
+   itself leaves the link on its call (only a debug line). No SYS auto login after any call change by a node's
+   line (conn.call_by_line).
 3. Lines that are plainly monitor output ('fm X to Y ctl ...', a time stamp, 'X>Y') are never looked at, nor the
    lines after such a head in the same frame (its payload; a head as the last line of a frame: also the first line
    of the next one, Security SOLL 3).
@@ -35,6 +39,9 @@ import re
 
 FWD_CONNECT_WINDOW_S = 180.0
 CONNECT_WORDS = frozenset(('c', 'co', 'conn', 'connect'))
+# a whole line that leaves the current hop of a node (TNN, TheNet/NET/ROM, BPQ, FlexNet): the node answers
+# 'reconnected to' the hop below (KOORDINATION>AX25-44)
+LEAVE_WORDS = frozenset(('b', 'bye', 'q', 'quit', 'd', 'disc', 'disconnect', 'e', 'exit', 'end', 'logout'))
 _SKIP_WORDS = frozenset(('via', 'v'))
 _TX_TAIL_MAX = 256
 RX_LINE_MAX = 512
@@ -99,6 +106,15 @@ def command_target(line: bytes):
     return target
 
 
+def is_leave_command(line: bytes) -> bool:
+    """ the whole line is a leave command of a node ('B', 'quit') """
+    try:
+        words = bytes(line).decode('ASCII').split()
+    except UnicodeDecodeError:
+        return False
+    return len(words) == 1 and words[0].lower() in LEAVE_WORDS
+
+
 def is_call(text: str) -> bool:
     """ a call (letters and a digit, optional SSID), not an alias like 'BOX' """
     text = (text or '').upper()
@@ -151,6 +167,7 @@ class FwdConnect:
         self.tx_tail = b''
         self.tx_broken = False      # the tail is cut (longer than _TX_TAIL_MAX): its line is no command
         self.expect = None          # dict(target, until, explicit)
+        self.expect_back = 0.0      # our leave command: a 'reconnected to' counts until then (0: none)
         self.hops = []              # [(call, alias, call_by_alias)], the start call at the bottom
         self.rx_buf = b''           # the line in work (no CR yet)
         self.rx_broken = False      # ... does not start at a line start (too long, data passed by: rx_gap)
@@ -173,6 +190,8 @@ class FwdConnect:
             target = command_target(line)
             if target:
                 self.expect_target(target, now)
+            elif is_leave_command(line):
+                self.expect_back = now + FWD_CONNECT_WINDOW_S
 
     def expect_target(self, target: str, now: float, explicit=False):
         """ an onward connect to target is on its way (a connect command, or a node command of a connect script
@@ -185,6 +204,11 @@ class FwdConnect:
             old['until'] = now + FWD_CONNECT_WINDOW_S
             return
         self.expect = dict(target=target, until=now + FWD_CONNECT_WINDOW_S, explicit=bool(explicit))
+
+    def expecting_back(self, now: float) -> bool:
+        if self.expect_back and now > self.expect_back:
+            self.expect_back = 0.0
+        return bool(self.expect_back)
 
     def rx_lines(self, data: bytes) -> list:
         """ the complete lines this data ends, each only if it starts at a real line start and is no monitor
