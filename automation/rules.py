@@ -53,6 +53,8 @@ EVENT_TRIGGERS = ('gpio_edge', 'time', 'cli', 'mqtt', 'dx_mode')
 TRIGGERS = STATE_TRIGGERS + EVENT_TRIGGERS
 CONDITIONS = ('window', 'gpio_level', 'sensor', 'dx_mode')
 ALARMS = ('dx', 'conn', 'pms', 'aprs', 'sysop', 'fwd')
+SYSMSG_HOLD_DEFAULT = 60       # s: the same sysop message of a rule at most this often (decision Koordination 22.12.)
+SYSMSG_HOLD_MAX = 86400        # s: one day; 0 = every message
 RADIO_ACTIONS = ('beacon', 'aprs_beacon', 'automail', 'connect_cmd')
 # dx_mode only lessens radio traffic (beacons, forward, NODES): local, no send brake (PRIO 53 X-G2)
 LOCAL_ACTIONS = ('gpio_set', 'gpio_follow', 'gpio_pulse', 'var', 'sysop_msg', 'mqtt_publish', 'text_variant',
@@ -262,6 +264,9 @@ def validate_rule(rule: dict) -> tuple:
             errors.append(f"action {idx + 1}: subject missing")
         elif kind == 'var' and not _VAR_NAME.match(str(act.get('name', ''))):
             errors.append(f"action {idx + 1}: variable name must be 1-16 letters/digits/_ (no $)")
+        elif kind == 'sysop_msg' and not (_finite(act.get('hold_s', 0))
+                                          and 0 <= float(act.get('hold_s', 0)) <= SYSMSG_HOLD_MAX):
+            errors.append(f"action {idx + 1}: hold_s must be 0 to {SYSMSG_HOLD_MAX} s (0 = every message)")
         elif kind == 'gpio_pulse' and not _finite(act.get('seconds', 1.0)):
             errors.append(f"action {idx + 1}: seconds must be a number")
         elif kind == 'text_variant' and not str(act.get('call', '') or '').strip():

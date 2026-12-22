@@ -32,7 +32,8 @@ from cfg.logger_config import logger
 
 from automation import rules_store as rs
 from automation.gpio_actions import BUILTIN_PREFIX
-from automation.rules import ALARMS, CONDITIONS, DX_BY, RADIO_ACTIONS, is_radio_rule, validate_rule
+from automation.rules import (ALARMS, CONDITIONS, DX_BY, RADIO_ACTIONS, SYSMSG_HOLD_DEFAULT, is_radio_rule,
+                              validate_rule)
 
 LOG_TAG = 'Automation API: '
 _CLI_CMD = re.compile(r'^[A-Za-z][A-Za-z0-9]{0,11}$')      # same as the 'cli' trigger (rules._check_part)
@@ -54,9 +55,20 @@ _TEMPLATE_TRIGGERS = {
 # ---------------------------------------------------------------------------- field description (editor forms)
 # Stable field names = the keys of the stored rule (rules_store schema; a test keeps both equal).
 # typ: int, float, str, bool, hhmm, days (0..6), choice, ports (list of int), pin, call, text (free text, 80)
-def _f(key, typ, required=False, choices=None, default=None, unit=None):
-    return {'key': key, 'typ': typ, 'required': required, 'choices': list(choices) if choices else None,
-            'default': default, 'unit': unit}
+def _f(key, typ, required=False, choices=None, default=None, unit=None, label=None):
+    out = {'key': key, 'typ': typ, 'required': required, 'choices': list(choices) if choices else None,
+           'default': default, 'unit': unit}
+    if label:
+        out['label'] = list(label)      # per GUI language (DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+    return out
+
+
+_HOLD_LABEL = ('Gleiche Meldung höchstens alle (0 = aus)', 'Same message at most every (0 = off)',
+               'Zelfde melding hoogstens elke (0 = uit)', 'Même message au plus toutes les (0 = désactivé)',
+               'Stejná zpráva nejvýše každých (0 = vyp.)', 'Ta sama wiadomość najwyżej co (0 = wył.)',
+               'Mesma mensagem no máximo a cada (0 = desligado)', 'Stesso messaggio al massimo ogni (0 = off)',
+               'То же сообщение не чаще раза в (0 = выкл.)', 'Те саме повідомлення не частіше разу на (0 = вимк.)',
+               'Mismo mensaje como máximo cada (0 = desactivado)')
 
 
 _TRIGGER_FIELDS = {
@@ -79,7 +91,8 @@ _ACTION_FIELDS = {
     'gpio_set': [_f('pin', 'pin', True), _f('on', 'bool', default=True), _f('off', 'bool')],
     'gpio_pulse': [_f('pin', 'pin', True), _f('seconds', 'float', default=1.0, unit='s')],
     'var': [_f('name', 'str', True), _f('on', 'text', default='1'), _f('off', 'text')],
-    'sysop_msg': [_f('on', 'text'), _f('off', 'text')],
+    'sysop_msg': [_f('on', 'text'), _f('off', 'text'),
+                  _f('hold_s', 'int', default=SYSMSG_HOLD_DEFAULT, unit='s', label=_HOLD_LABEL)],
     'text_variant': [_f('call', 'call', True), _f('variant', 'str', True)],
     'dx_mode': [_f('on', 'bool', default=True), _f('ports', 'ports'), _f('max_min', 'int', unit='min'),
                 _f('follow', 'bool', default=False)],

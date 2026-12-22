@@ -30,7 +30,7 @@ from datetime import datetime
 
 from automation.gpio_actions import GpioFollowExecutor, rules_from_gpio_cfg
 from automation.plan_provider import RuleProvider
-from automation.rules import Facts, RuleEngine
+from automation.rules import SYSMSG_HOLD_DEFAULT, SYSMSG_HOLD_MAX, Facts, RuleEngine
 from automation.rules_store import load_rules_cfg
 from automation.sensors import STORE, TEXT
 from cfg.log_helpers import Throttle, log_throttled
@@ -49,6 +49,7 @@ SET_ALARMS = ('pms', 'aprs', 'sysop')
 # day of the last 'time' event per rule: a restart inside the 2 min of catch-up does not run it twice
 TIME_STATE_FILE = os.path.join('automation', 'time_done.json')
 PORT_DOWN_MSG_EVERY = 900.0     # s: 'not sent, port down' at most this often per rule
+SYSMSG_HOLD_KEYS_MAX = 512      # (rule, text) entries of the sysop message hold; more: the oldest go
 BRAKE_STATE_FILE = os.path.join('automation', 'send_brake.json')     # sends of the last hour(s)
 
 
@@ -88,6 +89,7 @@ class AutomationManager:
         self._pulses = {}               # (rule id, pin): time to switch off
         self._port_down_said = {}       # rule id: time of the last 'not sent, port down' message
         self.port_down_msgs = 0         # how many were given (tests, statistics)
+        self._msg_hold = {}             # (rule id, text): [time of the last message shown, suppressed since]
         self._alarms = dict.fromkeys(SET_ALARMS, False)     # set_alarm: plain assignment, no lock
         self._follow = GpioFollowExecutor(self._pin_get, self._pin_set, clock=clock)
         self._follow.on_error = self._gpio_error     # L11: once per pin and error, to the user
@@ -152,6 +154,8 @@ class AutomationManager:
         self.engine.set_rules(builtin + own)       # changed/removed rules get 'off' first
         self._follow.prepare(builtin)              # init values, as the old alarm tasks did
         self._pulses = {}
+        ids = {r.get('id') for r in builtin + own}
+        self._msg_hold = {k: v for k, v in self._msg_hold.items() if k[0] in ids}
         logger.info(LOG_TAG + f"{len(builtin)} GPIO alarm rule(s), {len(own)} own rule(s)")
 
     def tick(self):
@@ -400,10 +404,39 @@ class AutomationManager:
         text = var_text(act.get(event, rule.get('name', rule['id'])))
         if not text.strip():
             return      # an empty text ('off': '') means no message (soak run R42: empty monitor lines)
+        more = self._hold_msg(rule['id'], text, act.get('hold_s', SYSMSG_HOLD_DEFAULT))
+        if more is None:
+            return
+        if more:
+            text = f"{text} (+{more})"
         logger.info(LOG_TAG + f"rule {rule['id']!r}: {text}")
         api = getattr(self._get_ph(), 'api', None)
         if hasattr(api, 'sysmsg_to_gui'):
             api.sysmsg_to_gui(f"Automation: {text}")
+
+    def _hold_msg(self, rid, text, hold):
+        """ the same message of a rule at most every hold seconds (decision Koordination 22.12.; soak run R42: a
+        flapping trigger, e.g. connections on a busy node, filled monitor and log). None: hold it back (counted);
+        else the number held back since the last one shown, for '(+n)'. hold 0 = every message. """
+        try:
+            hold = float(hold)
+        except (TypeError, ValueError):
+            hold = SYSMSG_HOLD_DEFAULT
+        if not 0 <= hold <= SYSMSG_HOLD_MAX:        # nan, negative, too big (a rule from before the check)
+            hold = SYSMSG_HOLD_DEFAULT
+        if hold == 0:
+            return 0
+        key, now = (rid, text), self._clock()
+        entry = self._msg_hold.get(key)
+        if entry is not None and 0 <= now - entry[0] < hold:      # a clock set back counts as time over
+            entry[1] += 1
+            return None
+        if entry is None and len(self._msg_hold) >= SYSMSG_HOLD_KEYS_MAX:
+            for old in sorted(self._msg_hold, key=lambda k: self._msg_hold[k][0])[:SYSMSG_HOLD_KEYS_MAX // 2]:
+                del self._msg_hold[old]
+        more = entry[1] if entry is not None else 0
+        self._msg_hold[key] = [now, 0]
+        return more
 
     def _exec_text_variant(self, act, event, rule):
         """ P52-3: station text variant of an own station (DX mode, GPIO, sensor). 'on' sets it, 'off' ends it,

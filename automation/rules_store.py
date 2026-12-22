@@ -66,7 +66,7 @@ _ACTION_FIELDS = {
     'gpio_pulse':   {'pin': 'int', 'seconds': 'num'},
     'gpio_follow':  {'pin': 'int', 'blink': 'num', 'hold': 'num', 'task_timer': 'num', 'value': 'value'},
     'var':          {'name': 'text', 'on': 'value', 'off': 'value'},
-    'sysop_msg':    {'on': 'text', 'off': 'text'},
+    'sysop_msg':    {'on': 'text', 'off': 'text', 'hold_s': 'num'},
     'text_variant': {'call': 'text', 'variant': 'text'},
     'beacon':       {'beacon_id': 'text'},
     'aprs_beacon':  {'from_call': 'text'},

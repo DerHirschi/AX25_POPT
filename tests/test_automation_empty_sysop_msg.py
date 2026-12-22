@@ -38,15 +38,15 @@ class EmptySysopMsgTest(unittest.TestCase):
             self.man.tick()
 
     def test_empty_off_text(self):
-        self.flap({'type': 'sysop_msg', 'on': 'Link up', 'off': ''})
+        self.flap({'type': 'sysop_msg', 'on': 'Link up', 'off': '', 'hold_s': 0})
         self.assertEqual(self.msgs, ['Automation: Link up'] * 2)
 
     def test_blank_on_text(self):
-        self.flap({'type': 'sysop_msg', 'on': '  ', 'off': 'down'})
+        self.flap({'type': 'sysop_msg', 'on': '  ', 'off': 'down', 'hold_s': 0})
         self.assertEqual(self.msgs, ['Automation: down'] * 2)
 
     def test_counter_check_both_texts(self):
-        self.flap({'type': 'sysop_msg', 'on': 'up', 'off': 'down'})
+        self.flap({'type': 'sysop_msg', 'on': 'up', 'off': 'down', 'hold_s': 0})
         self.assertEqual(self.msgs, ['Automation: up', 'Automation: down'] * 2)
 
 
