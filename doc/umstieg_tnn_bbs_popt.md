@@ -41,23 +41,20 @@ Vor jedem Schritt eine vollständige Sicherung beider Systeme anlegen und an ein
   python3 -I tools/popt_dbtool.py backup --apply
   ```
   (legt die Kopie unter `data/backup/db/` ab; ohne `--apply` zeigt das Werkzeug nur an, was es tun würde).
-- Wer MySQL oder MariaDB statt SQLite nutzt, sichert die Datenbank selbst: Die nächtliche Sicherung
-  und `popt_dbtool.py` können bisher nur SQLite (mit MySQL meldet der Nachtjob das einmal im Log; das
-  Aufräumen alter Einträge läuft trotzdem). Zum Beispiel jede Nacht:
+- Mit MySQL oder MariaDB sichert und prüft der Nachtlauf die Datenbank ebenso (gleiche Schalter, alle
+  Tabellen InnoDB). Von Hand, im laufenden Betrieb:
   ```
-  mariadb-dump --single-transaction --routines popt_db | gzip > popt_db_$(date +%F).sql.gz
+  python3 -I tools/popt_dbtool.py --mysql-db popt_db export --apply
   ```
-  (bei MySQL heißt das Programm `mysqldump`). `--single-transaction` sichert im laufenden Betrieb ohne
-  Sperren, solange alle Tabellen InnoDB sind (Standard). Das Passwort nicht auf die Befehlszeile
-  schreiben, sondern in `~/.my.cnf` (Abschnitt `[client]`, Rechte 600). Zurückspielen bei gestopptem
-  PoPT in eine neue, leere Datenbank:
+  Das Passwort kommt aus `--mysql-password-file` oder wird abgefragt, nie auf der Befehlszeile.
+  Zurückspielen bei gestopptem PoPT in eine neue, leere Datenbank (`CREATE DATABASE popt_db_restore`,
+  GRANT wie in `doc/mysql_setup.txt`, Abschnitt 2):
   ```
-  mariadb -e "CREATE DATABASE popt_db_restore"
-  gunzip < popt_db_DATUM.sql.gz | mariadb popt_db_restore
+  python3 -I tools/popt_dbtool.py --mysql-db popt_db_restore import ORDNER --apply
   ```
-  Danach dem PoPT-Benutzer Rechte darauf geben (GRANT wie in `doc/mysql_setup.txt`, Abschnitt 2) und in
-  den Einstellungen unter „Datenbank“ den Namen auf `popt_db_restore` stellen. Die alte Datenbank
-  bleibt unberührt, bis du sicher bist.
+  Danach in den Einstellungen unter „Datenbank“ den Namen auf `popt_db_restore` stellen. Ein Fehler
+  macht den Import ganz rückgängig; die alte Datenbank bleibt unberührt, bis du sicher bist. Ein
+  `mariadb-dump` geht weiterhin (siehe `doc/mysql_setup.txt`, Abschnitt 5).
 
 Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem neuen System neu gesetzt.
 
@@ -243,8 +240,9 @@ Hinweise:
 - Die Box-Einstellungen und Forward-Partner kommen aus dem Konfigurationsexport (Abschnitt 2), nicht
   aus der Datenbank. Beides muss zusammenpassen (gleiches Box-Rufzeichen MD1BBS).
 - Neue BIDs bleiben eindeutig; die Box prüft vor jeder Vergabe gegen alle bekannten BIDs.
-- Mit MySQL wird die Datenbank mit den Mitteln von MySQL übertragen; die neue Instanz zeigt dann über
-  `db_cfg` auf diese Datenbank.
+- Mit MySQL wird die Datenbank mit `popt_dbtool.py export` / `import` übertragen (oder mit den Mitteln
+  von MySQL); die neue Instanz zeigt dann über `db_cfg` auf diese Datenbank. Derselbe Weg zieht von SQLite
+  nach MySQL um und zurück (`import ORDNER --mode existing --apply`).
 
 ---
 
