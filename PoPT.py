@@ -47,8 +47,8 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--sections', metavar='A,B', help="export/import only these sections, e.g. stations,ports")
     tools.add_argument('--replace', action='store_true', help="import: replace the sections instead of merging")
     tools.add_argument('--dry-run', action='store_true',
-                       help="--import-cfg, --add-station: only show what would change (the other tools have no "
-                            "trial run and refuse it)")
+                       help="--import-cfg, --add-station, --node, --node-link: only show what would change (the "
+                            "other tools have no trial run and refuse it)")
     tools.add_argument('--local', action='store_true',
                        help="import: also local fields (programs, listeners, protection); terminal only, asks first")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
@@ -80,6 +80,16 @@ def parse_args(argv=None, nogui_default=None):
                             "stored only if the listener could start")
     tools.add_argument('--web-tls', metavar='CERT,KEY|off', default=None,
                        help="--web: TLS certificate and key (PEM files), or off (not for the System-Web)")
+    tools.add_argument('--node', metavar='on|off', choices=('on', 'off'), default=None,
+                       help="switch the NET/ROM node on or off (with the next start; local only)")
+    tools.add_argument('--node-call', metavar='CALL', default=None,
+                       help="--node: node call, a station with CLI NODE (default: the only one)")
+    tools.add_argument('--node-alias', metavar='ALIAS', default=None, help="--node: node alias, up to 6 characters")
+    tools.add_argument('--node-link', nargs=2, metavar=('add|del', 'CALL,PORT[,TYPE[,HOST,UDP_PORT]]'), default=None,
+                       help="add or remove a NET/ROM neighbour (TYPE N | N+ | N- | I | F, default N; HOST,UDP_PORT "
+                            "on an AXIP port; del: CALL,PORT removes the link of that call on that port, whatever its type)")
+    tools.add_argument('--node-qual', metavar='Q', default=None,
+                       help="--node-link add with TYPE N-: fixed quality 10-255")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
                             "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
@@ -129,19 +139,22 @@ EXIT_CODES_HELP = """exit codes:
 # console tools: only one per call (audit R42 Z14). The notification options are one tool together.
 TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_password', '--set-password'),
          ('add_port', '--add-port'), ('add_station', '--add-station'), ('set_level', '--set-level'),
-         ('bbs_partner', '--bbs-partner'), ('web', '--web'), ('extproc', '--extproc'),
+         ('bbs_partner', '--bbs-partner'), ('web', '--web'), ('extproc', '--extproc'), ('node', '--node'),
+         ('node_link', '--node-link'),
          ('status_report', '--status-report'), ('notify_telegram', '--notify-telegram'), ('notify', '--notify'),
          ('notify_test', '--notify-test'))
 NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
 # extra options and the tools they go with (audit R42 Z13); alone they started PoPT as if not given
 EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', ('set_password',)),
               ('pw_for', '--for', ('set_password',)), ('pw_yes', '--yes', ('set_password', 'extproc')),
-              ('station_ports', '--port', ('add_station',)), ('dry_run', '--dry-run', ('import_cfg', 'add_station')),
+              ('station_ports', '--port', ('add_station',)), ('dry_run', '--dry-run', ('import_cfg', 'add_station', 'node', 'node_link')),
               ('sections', '--sections', ('export_cfg', 'import_cfg')), ('replace', '--replace', ('import_cfg',)),
               ('with_secrets', '--with-secrets', ('export_cfg',)),
               ('password_stdin', '--password-stdin', ('set_password', 'notify_telegram')),
               ('web_port', '--web-port', ('web',)), ('web_host', '--web-host', ('web',)),
-              ('web_tls', '--web-tls', ('web',)), ('local', '--local', ('import_cfg',)))
+              ('web_tls', '--web-tls', ('web',)), ('local', '--local', ('import_cfg',)),
+              ('node_call', '--node-call', ('node',)), ('node_alias', '--node-alias', ('node',)),
+              ('node_qual', '--node-qual', ('node_link',)))
 
 
 def _level_names() -> str:
@@ -154,7 +167,7 @@ def _level_names() -> str:
 
 def _given(args, dest) -> bool:
     value = getattr(args, dest, None)
-    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls'):
+    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls', 'node_call', 'node_alias', 'node_qual'):
         return value is not None
     return bool(value)
 
@@ -200,7 +213,7 @@ def has_console_tool(args):
                 or args.bbs_partner or args.add_station or args.web or args.web_port is not None
                 or args.web_host is not None or args.web_tls is not None
                 or args.extproc is not None or _dw_options(args)
-                or args.set_level
+                or args.set_level or args.node or args.node_link
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -247,6 +260,14 @@ def run_console_tools(args):
     if args.web_port is not None or args.web_host is not None or args.web_tls is not None:
         print("--web-port/--web-host/--web-tls only go with --web sys|bbs on|off")
         return 2
+    if args.node:
+        # K1 (Pi node audit): local only, the module checks like the GUI and audits
+        from core.console_node import run_node
+        return run_node(POPT_CFG, args.node, call=args.node_call, alias=args.node_alias, dry_run=args.dry_run)
+    if args.node_link:
+        from core.console_node import run_node_link
+        return run_node_link(POPT_CFG, args.node_link[0], args.node_link[1], qual=args.node_qual,
+                             dry_run=args.dry_run)
     if args.extproc is not None:
         from core.console_extproc import run_extproc
         return run_extproc(POPT_CFG, args.extproc, exe=args.dw_exe, conf=args.dw_conf, adevice=args.dw_adevice,
